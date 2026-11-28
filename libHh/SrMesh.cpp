@@ -1056,10 +1056,24 @@ inline bool SrMesh::big_error(const SrVertexGeometry* vg, const SrVsplit* vspl) 
 
 // ***
 
+const SrVsplit* SrMesh::effective_vsplit(int vspli, SrVsplit& tmp) const {
+  if (!_paging) return &_vsplits[vspli];
+  tmp = SrVsplit{};
+  tmp.dir_error_mag2 = _paging->bounds_dir[vspli];
+  tmp.radius_neg = _paging->bounds_radiusneg[vspli];
+#if !defined(SR_NOR001)
+  tmp.uni_error_mag2 = _paging->bounds_uni[vspli];
+  tmp.sin2alpha = _paging->bounds_sin2alpha[vspli];
+#endif
+  return &tmp;
+}
+
 bool SrMesh::qrefine(const SrVertex* vs) const {
   ASSERTX(is_splitable(vs) && is_active_v(vs));
   const SrVertexGeometry* vg = refined_vg(vs->avertex);
-  const SrVsplit* vspl = &_vsplits[vs->vspli];
+  SrVsplit tmp;
+  // In paging mode the real record may be absent; effective_vsplit() substitutes the directory bounds.
+  const SrVsplit* vspl = effective_vsplit(vs->vspli, tmp);
   return is_visible(vg, vspl) && big_error(vg, vspl);
 }
 
@@ -1067,8 +1081,9 @@ bool SrMesh::qcoarsen(const SrVertex* vt) const {
   ASSERTX(is_active_v(vt));
   ASSERTX(get_vt(vt->parent->vspli) == vt);  // The left child of its parent!
   const SrVertex* vs = vt->parent;
-  const SrVsplit* vspl = &_vsplits[vs->vspli];
   const SrVertexGeometry* vg = refined_vg(vt->avertex);
+  SrVsplit tmp;
+  const SrVsplit* vspl = effective_vsplit(vs->vspli, tmp);
   return !(is_visible(vg, vspl) && big_error(vg, vspl));
 }
 
@@ -1246,6 +1261,7 @@ void SrMesh::apply_vspl(SrVertex* vs, IntrusiveListNode*& pn) {
   }
   _num_active_vertices++;
   _num_active_faces += 2;
+  paging_note_split_executed(vspli);
 }
 
 void SrMesh::apply_ecol(SrVertex* vs, IntrusiveListNode*& pn) {
@@ -1335,6 +1351,7 @@ void SrMesh::apply_ecol(SrVertex* vs, IntrusiveListNode*& pn) {
   (fl + 1)->aface = &_isolated_aface;
   --_num_active_vertices;
   --_num_active_faces;
+  paging_note_split_merged(vspli);
 }
 
 GMesh SrMesh::extract_gmesh() const {
@@ -1565,9 +1582,41 @@ void SrMesh::verify_optimality() const {
   }
 }
 
-void SrMesh::force_vsplit(SrVertex* vsf, IntrusiveListNode*& n) {
+bool SrMesh::force_vsplit(SrVertex* vsf, IntrusiveListNode*& n) {
   Stack<SrVertex*> stack_split;
   stack_split.push(vsf);
+  if (!_paging) {
+    while (!stack_split.empty()) {
+      SrVertex* vs = stack_split.top();
+      if (has_been_split(vs)) {
+        stack_split.pop();
+      } else if (!has_been_created(vs)) {
+        SrVertex* vp = vs->parent;
+        ASSERTX(vp);
+        stack_split.push(vp);
+      } else {
+        SrVsplit* vspl = &_vsplits[vs->vspli];
+        for_int(i, 4) {
+          const SrFace* fn = vspl->fn[i];
+          if (!is_active_f(fn) && fn != &_isolated_face) stack_split.push(get_vt(get_vspli(fn))->parent);
+        }
+        if (stack_split.top() == vs) {
+          stack_split.pop();
+          ASSERTX((vs == vsf) == stack_split.empty());
+          apply_vspl(vs, n);
+        }
+      }
+    }
+    return true;
+  }
+  // On-demand paging: run the same incremental dependency DFS, but only read a split record once its page is
+  //  confirmed resident.  A missing page registers a request and abandons just that branch; a blocked prerequisite
+  //  propagates a per-call mark so it is never re-pushed.  Completed ancestor splits stay applied, and the active
+  //  front is always left legal because apply_vspl() runs only on a fully ready, resident split.
+  SrPagingState& ps = *_paging;
+  const int mark = ++ps.visit_clock;
+  if (int(ps.blocked_mark.size()) != _vertices.num()) ps.blocked_mark.assign(_vertices.num(), 0);
+  bool made_progress = false;
   while (!stack_split.empty()) {
     SrVertex* vs = stack_split.top();
     if (has_been_split(vs)) {
@@ -1575,20 +1624,45 @@ void SrMesh::force_vsplit(SrVertex* vsf, IntrusiveListNode*& n) {
     } else if (!has_been_created(vs)) {
       SrVertex* vp = vs->parent;
       ASSERTX(vp);
-      stack_split.push(vp);
+      if (ps.blocked_mark[int(vp - _vertices.data())] == mark) {
+        // The ancestor this uncreated vertex is waiting on is itself blocked; propagate the mark so this branch is
+        //  abandoned rather than re-pushed forever.
+        ps.blocked_mark[int(vs - _vertices.data())] = mark;
+        stack_split.pop();
+      } else {
+        stack_split.push(vp);
+      }
+    } else if (!ps.page_resident[split_page(vs->vspli)]) {
+      const int pid = split_page(vs->vspli);
+      ps.pending.insert(pid);  // std::set keeps requests deduplicated and sorted.
+      ps.blocked_mark[int(vs - _vertices.data())] = mark;
+      stack_split.pop();  // Its fn[] quadruplet is unavailable; revisit on a later adapt_refinement().
     } else {
-      SrVsplit* vspl = &_vsplits[vs->vspli];
+      const int vsi = int(vs - _vertices.data());
+      const SrVsplit* vspl = &_vsplits[vs->vspli];  // Resident: the real record is safe to read.
+      bool dep_blocked = false;
       for_int(i, 4) {
         const SrFace* fn = vspl->fn[i];
-        if (!is_active_f(fn) && fn != &_isolated_face) stack_split.push(get_vt(get_vspli(fn))->parent);
+        if (is_active_f(fn) || fn == &_isolated_face) continue;
+        const SrVertex* dep = get_vt(get_vspli(fn))->parent;  // A neighbor split that must execute first.
+        if (ps.blocked_mark[int(dep - _vertices.data())] == mark) {
+          dep_blocked = true;  // A prerequisite could not be satisfied this call.
+          break;
+        }
+        stack_split.push(const_cast<SrVertex*>(dep));
       }
-      if (stack_split.top() == vs) {
+      if (dep_blocked) {
+        ps.blocked_mark[vsi] = mark;
         stack_split.pop();
-        ASSERTX((vs == vsf) == stack_split.empty());
+      } else if (stack_split.top() == vs) {
+        stack_split.pop();
         apply_vspl(vs, n);
+        made_progress = true;  // Topology changed, so the caller must re-traverse the relinked nodes.
       }
     }
   }
+  paging_recompute_blocked();
+  return made_progress;
 }
 
 // Given:   00011'1010'1000
@@ -1620,17 +1694,22 @@ void SrMesh::adapt_refinement(int pnvtraverse) {
     const SrVertexGeometry* rvg = refined_vg(vsa);
     bool new_vis = false;
     if (is_splitable(vs)) {
-      const SrVsplit* cvspl = &_vsplits[vs->vspli];
+      SrVsplit tmp_vspl;  // Only used in paging mode when the real split record is not resident.
+      const SrVsplit* cvspl = effective_vsplit(vs->vspli, tmp_vspl);
       new_vis = is_visible(rvg, cvspl);
       if (!new_vis) {
         vsa->visible = false;
       } else {
         if (big_error(rvg, cvspl)) {
-          is_modified = true;
           // Variable tn to help SGI compiler assign n to register.
           IntrusiveListNode* tn = n->prev();
-          force_vsplit(vs, tn);
-          n = tn;
+          const bool applied = force_vsplit(vs, tn);
+          if (applied) {
+            is_modified = true;
+            n = tn;  // Re-traverse the new/relinked nodes; in resident mode force_vsplit always applies.
+          }
+          // Paging block: tn is untouched, so keep n advancing and let other ready regions refine; the missing
+          //  pages are now in the pending set and the blocked region resumes on a later adapt_refinement().
           continue;
         }
         if (!vsa->visible) _ar_tobevisible.push(vs);
@@ -2096,5 +2175,56 @@ void SrMesh::refine_in_best_dflclw_order() {
 }
 
 #endif  // defined(ANALYZE_PM_COMPRESSION_WITH_XIA_VARSHNEY)
+
+// *** On-demand paging hooks
+
+int SrMesh::split_page(int vspli) const {
+  if (!_paging) return 0;
+  ASSERTX(_paging->splits_per_page >= 1);
+  return vspli / _paging->splits_per_page;
+}
+
+bool SrMesh::split_is_resident(int vspli) const {
+  return _paging && bool(_paging->split_resident[vspli]);
+}
+
+bool SrMesh::split_is_active(int vspli) const {
+  // A split is executed (and not yet legally merged) exactly while its left face is active.
+  return _paging && is_active_f(get_fl(vspli));
+}
+
+int SrMesh::num_pinned_pages() const { return _paging ? _paging->pinned_page_count : 0; }
+
+int SrMesh::num_resident_pages() const { return _paging ? _paging->resident_page_count : 0; }
+
+void SrMesh::check_active_front() const { ok(); }
+
+void SrMesh::paging_note_split_executed(int vspli) {
+  if (!_paging) return;
+  SrPagingState& ps = *_paging;
+  const int pid = split_page(vspli);
+  ASSERTX(ps.page_resident[pid]);
+  if (ps.page_pin_count[pid] == 0) ps.pinned_page_count++;
+  ps.page_pin_count[pid]++;
+  ps.page_last_used[pid] = ++ps.clock;  // Actual topology use refreshes the LRU stamp.
+}
+
+void SrMesh::paging_note_split_merged(int vspli) {
+  if (!_paging) return;
+  SrPagingState& ps = *_paging;
+  const int pid = split_page(vspli);
+  ASSERTX(ps.page_pin_count[pid] > 0);
+  ps.page_pin_count[pid]--;
+  if (ps.page_pin_count[pid] == 0) ps.pinned_page_count--;  // Last split on the page released the pin.
+  ps.page_last_used[pid] = ++ps.clock;
+}
+
+void SrMesh::paging_recompute_blocked() {
+  if (!_paging) return;
+  SrPagingState& ps = *_paging;
+  const bool cache_full = ps.resident_page_count >= ps.page_budget;
+  const bool all_resident_pinned = ps.pinned_page_count >= ps.resident_page_count;
+  ps.blocked_by_budget = !ps.pending.empty() && cache_full && all_resident_pinned;
+}
 
 }  // namespace hh

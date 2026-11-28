@@ -2,6 +2,10 @@
 #ifndef MESH_PROCESSING_LIBHH_SRMESH_H_
 #define MESH_PROCESSING_LIBHH_SRMESH_H_
 
+#include <cstdint>
+#include <set>
+#include <vector>
+
 #include "libHh/Bbox.h"
 #include "libHh/IntrusiveList.h"
 #include "libHh/LinearFunc.h"
@@ -159,6 +163,37 @@ class SrGeomorphInfo : noncopyable {
   Vec2<Map<SrVertex*, SrVertexGeometry>> _ancestors;
 };
 
+// Mutable residency and bookkeeping state for the on-demand paging path (see SrMeshPages.h).
+// It is a separate, heap-allocated object so that the fully-resident read_pm()/read_srm()/write_srm()
+// entry points keep their original layout and behavior.  When absent, SrMesh behaves exactly as before.
+// No per-split neighbor quadruplets or subdivision geometry live here: the only split payload is the
+// resident flag; the real SrVsplit records are populated exclusively from supplied pages.
+struct SrPagingState {
+  int splits_per_page{1};     // Caller-chosen page grouping, in [1, 64].
+  int num_pages{0};           // Total number of pages covering the split sequence.
+  int page_budget{0};         // Maximum number of simultaneously resident (non-evicted) pages.
+  std::vector<uint8_t> split_resident;  // Per-split residency; size == number of vsplits.
+  std::vector<uint8_t> page_resident;   // Per-page residency; size == num_pages.
+  std::vector<int> page_pin_count;      // Number of executed (un-merged) splits pinning each page.
+  std::vector<unsigned long long> page_last_used;  // LRU stamp; 0 if never used while resident.
+  int resident_page_count{0};           // Real cache occupancy; always <= page_budget.
+  int pinned_page_count{0};             // Resident pages whose pin count is positive.
+  // Conservative view-admission scalars for every split, copied from the linear-sized directory.  These let
+  //  qrefine()/qcoarsen() make visibility/error decisions for non-resident splits without any page payload;
+  //  they contain no neighbor quadruplets and no subdivision geometry.
+  std::vector<float> bounds_uni;
+  std::vector<float> bounds_dir;
+  std::vector<float> bounds_radiusneg;
+  std::vector<float> bounds_sin2alpha;
+  std::set<int> pending;      // Requested but not-yet-supplied page ids; kept sorted and deduplicated.
+  std::vector<int> blocked_mark;  // Per-vertex stamp: split blocked by a missing page during one force_vsplit.
+  int visit_clock{0};            // Monotonic stamp so the marker needs no clearing between calls.
+  unsigned long long clock{0};       // Monotonic LRU clock.
+  bool blocked_by_budget{false};      // True when a desired split could not proceed for lack of budget.
+};
+
+class SrMeshPaged;
+
 class SrViewParams {
  public:
   // frame.p() = eyepoint; frame.v(0) = view_direction; frame.v(1) = left_dir;
@@ -197,6 +232,8 @@ class SrViewParams {
 // Selectively refinable progressive mesh.
 class SrMesh {
  public:
+  friend class SrMeshPages;
+  friend class SrMeshPaged;
   SrMesh();
   ~SrMesh();
   // SrMesh must be empty prior to read_*().  SrMesh is left coarsened.
@@ -221,6 +258,24 @@ class SrMesh {
   void ok() const;
   [[nodiscard]] const Bbox<float, 3>& get_bbox() const { return _bbox; }
 
+  // *** On-demand paging interface (implemented alongside SrMeshPages).
+  // Paging is inert until a SrMeshPaged drives it; the resident read_pm()/read_srm()/write_srm()
+  // entry points never create this state and keep their original behavior.
+  [[nodiscard]] bool paging_active() const { return static_cast<bool>(_paging); }
+  [[nodiscard]] const SrPagingState* paging_state() const { return _paging.get(); }
+  // Stable page id (0-based) of a vsplit index under the current page grouping.
+  [[nodiscard]] int split_page(int vspli) const;
+  // True if the page carrying vspli is currently resident, i.e. its split payload is loaded.
+  [[nodiscard]] bool split_is_resident(int vspli) const;
+  // True while vspli is executed and not yet legally merged, so its page must stay pinned.
+  [[nodiscard]] bool split_is_active(int vspli) const;
+  // Number of resident pages currently pinned by executed splits.
+  [[nodiscard]] int num_pinned_pages() const;
+  // Number of resident pages (the real cache occupancy).
+  [[nodiscard]] int num_resident_pages() const;
+  // Re-validate the half-edge adjacency of the active front (same checks as ok()).
+  void check_active_front() const;
+
   // Interface: Rendering using OpenGL:
   void ogl_render_faces_individually(bool unlit_texture);
   void ogl_render_faces_strips(bool unlit_texture);
@@ -232,6 +287,7 @@ class SrMesh {
   int ogl_render_tvclines();  // Returns the number of cache misses.
 
  private:
+  friend class SrMeshPaged;
   Bbox<float, 3> _bbox;
   Materials _materials;
   Array<SrVertex> _vertices;
@@ -239,6 +295,7 @@ class SrMesh {
   Array<SrVsplit> _vsplits;
   Array<SrAVertex> _base_vertices;
   Array<SrAFace> _base_faces;
+  std::unique_ptr<SrPagingState> _paging;  // Null in the fully-resident path.
   IntrusiveList _active_vertices;
   IntrusiveList _active_faces;
   int _num_active_vertices{-1};
@@ -314,12 +371,24 @@ class SrMesh {
   void compute_nspheres(CArrayView<SrVertexGeometry> vgeoms);
   [[nodiscard]] bool is_visible(const SrVertexGeometry* vg, const SrVsplit* vspl) const;
   [[nodiscard]] bool big_error(const SrVertexGeometry* vg, const SrVsplit* vspl) const;
+  // In paging mode, return view-admission bounds for a possibly non-resident split (directory scalars copied into
+  //  tmp); otherwise return the real record.  Never exposes neighbor geometry of a non-resident split.
+  [[nodiscard]] const SrVsplit* effective_vsplit(int vspli, SrVsplit& tmp) const;
   [[nodiscard]] bool qrefine(const SrVertex* vs) const;
   [[nodiscard]] bool qcoarsen(const SrVertex* vt) const;
   void apply_vspl(SrVertex* vs, IntrusiveListNode*& pn);
   void apply_ecol(SrVertex* vs, IntrusiveListNode*& pn);
+
+  // On-demand paging hooks (no-ops unless _paging is set).  See SrMeshPages.cpp.
+  // Called by apply_vspl()/apply_ecol(): keep the pin count and LRU stamp of a split's page correct.
+  void paging_note_split_executed(int vspli);
+  void paging_note_split_merged(int vspli);
+  // Recompute blocked_by_budget from the current pending set and free budget.
+  void paging_recompute_blocked();
   void set_initial_view_params();
-  void force_vsplit(SrVertex* vsf, IntrusiveListNode*& n);
+  // In paging mode, returns true only if at least one vsplit was actually applied (so the caller re-traverses the
+  //  relinked nodes); a fully blocked split applies nothing, registers its missing pages, and returns false.
+  bool force_vsplit(SrVertex* vsf, IntrusiveListNode*& n);
   void finish_vmorph(SrAVertex* va);
   void start_coarsen_morphing(SrVertex* vt);
   void abort_coarsen_morphing(SrVertex* vc);
