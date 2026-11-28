@@ -29,5 +29,16 @@ int INT123_raw_formats(out123_handle *);
 int INT123_wav_formats(out123_handle *);
 void INT123_wav_drain(out123_handle *);
 
+/* Write cue/LIST chunks for the chapters registered in the handle after the
+   PCM data and patch the header sizes to cover them.  Intended for the WAV
+   close path.  Returns 0 on success (also when there is nothing to write), -1
+   on error. */
+int INT123_wav_write_cues(out123_handle *ao);
+
+/* PCM bytes actually written to the WAV file, -1 if not a WAV writer. */
+long long INT123_wav_written(out123_handle *ao);
+/* Nonzero if this is a started WAV writer able to hold cue chunks. */
+int INT123_wav_cue_ready(out123_handle *ao);
+
 #endif
 

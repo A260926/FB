@@ -18,7 +18,7 @@
  * This must be incremented at least each time a new symbol is added
  * to the header.
  */
-#define OUT123_API_VERSION 5
+#define OUT123_API_VERSION 6
 /** library patch level at client build time */
 #define OUT123_PATCHLEVEL  2
 
@@ -675,6 +675,36 @@ void out123_stop(out123_handle *ao);
 MPG123_EXPORT
 size_t out123_play( out123_handle *ao
                   , void *buffer, size_t bytes );
+
+/** Mark a named chapter (cue point) in a WAV output file.
+ *
+ *  The position of the cue is the number of complete PCM frames that have
+ *  been successfully accepted before this call, counting from the start of
+ *  the written audio.  With the optional buffer process enabled, this also
+ *  includes audio that is still queued in the shared ring buffer and not yet
+ *  written to the file.  The cue becomes effective only once all preceding
+ *  audio has actually been written out.
+ *
+ *  This is only supported for the "wav" driver with a seekable, regular
+ *  little-endian RIFF/WAVE output containing a single data chunk whose total
+ *  length fits into the 32-bit RIFF fields (no RF64).  Cue registration is
+ *  possible while live or paused.
+ *
+ *  If out123_drop() discards audio that has not been written yet, pending
+ *  cues beyond the actual written tail are cancelled, while cues that have
+ *  already been reached are kept.  A cancelled ID may be used again.
+ *
+ *  \param ao handle
+ *  \param id chapter ID, in the range 1 to 0xffffffff (nonzero)
+ *  \param label UTF-8 chapter name, at most 255 bytes, without embedded NUL
+ *    bytes; may be NULL for an empty name.  The name is copied on success.
+ *  \return 0 on success, -1 on error.  On failure, out123_errcode() is set to
+ *    #OUT123_ARG_ERROR for invalid arguments or a duplicate valid ID,
+ *    #OUT123_NOT_LIVE if playback is not started, or
+ *    #OUT123_NOT_SUPPORTED if the output is not a suitable WAV file.
+ */
+MPG123_EXPORT
+int out123_wav_cue(out123_handle *ao, unsigned long id, const char *label);
 
 /** Drop any buffered data, making next provided data play right away.
  *  This does not imply an actual pause in playback.

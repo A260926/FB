@@ -146,6 +146,10 @@ out123_handle* attribute_align_arg out123_new(void)
 	ao->verbose = 0;
 	ao->device_buffer = 0.;
 	ao->bindir = NULL;
+	ao->wavcue = 0;
+	ao->cue_bytes = 0;
+	ao->cues = NULL;
+	ao->cue_tail = NULL;
 	return ao;
 }
 
@@ -163,7 +167,104 @@ void attribute_align_arg out123_del(out123_handle *ao)
 		free(ao->name);
 	if(ao->bindir)
 		free(ao->bindir);
+	INT123_out123_cues_clear(ao);
 	free(ao);
+}
+
+/* WAV chapter/cue bookkeeping. */
+
+void INT123_out123_cues_clear(out123_handle *ao)
+{
+	struct out123_cue *c = ao->cues;
+	while(c)
+	{
+		struct out123_cue *next = c->next;
+		free(c->label);
+		free(c);
+		c = next;
+	}
+	ao->cues = NULL;
+	ao->cue_tail = NULL;
+}
+
+struct out123_cue* INT123_out123_cue_new(unsigned long id
+,	unsigned long long offset, const char *label, size_t label_len)
+{
+	struct out123_cue *c = malloc(sizeof(*c));
+	if(!c)
+		return NULL;
+	c->label = NULL;
+	if(label_len)
+	{
+		c->label = malloc(label_len+1);
+		if(!c->label)
+		{
+			free(c);
+			return NULL;
+		}
+		memcpy(c->label, label, label_len);
+		c->label[label_len] = 0;
+	}
+	c->label_len = label_len;
+	c->id = id;
+	c->offset = offset;
+	c->next = NULL;
+	return c;
+}
+
+void INT123_out123_cue_free(struct out123_cue *c)
+{
+	if(!c)
+		return;
+	free(c->label);
+	free(c);
+}
+
+void INT123_out123_cue_link(out123_handle *ao, struct out123_cue *c)
+{
+	c->next = NULL;
+	if(ao->cue_tail)
+		ao->cue_tail->next = c;
+	else
+		ao->cues = c;
+	ao->cue_tail = c;
+}
+
+struct out123_cue* INT123_out123_cue_find(out123_handle *ao, unsigned long id)
+{
+	struct out123_cue *c;
+	for(c = ao->cues; c; c = c->next)
+		if(c->id == id)
+			return c;
+	return NULL;
+}
+
+void INT123_out123_cues_cancel(out123_handle *ao, unsigned long long written)
+{
+	struct out123_cue *c = ao->cues;
+	struct out123_cue *prev = NULL;
+	while(c)
+	{
+		struct out123_cue *next = c->next;
+		if(c->offset > written)
+		{
+			/* This and all later cues lie beyond the written tail.
+			   The list is in registration order, but offsets are not
+			   necessarily monotonic (reuse after cancellation), so keep
+			   scanning rather than truncating here. */
+			if(prev)
+				prev->next = next;
+			else
+				ao->cues = next;
+			if(ao->cue_tail == c)
+				ao->cue_tail = prev;
+			free(c->label);
+			free(c);
+		}
+		else
+			prev = c;
+		c = next;
+	}
 }
 
 void attribute_align_arg out123_free(void *ptr)
@@ -530,6 +631,11 @@ void attribute_align_arg out123_close(out123_handle *ao)
 		free(ao->realname);
 	ao->realname = NULL;
 
+	/* Closing ends the chapter list; a later open/start starts fresh. */
+	INT123_out123_cues_clear(ao);
+	ao->cue_bytes = 0;
+	ao->wavcue = 0;
+
 	ao->state = play_dead;
 }
 
@@ -571,6 +677,10 @@ out123_start(out123_handle *ao, long rate, int channels, int encoding)
 	{
 		if(!INT123_buffer_start(ao))
 		{
+			/* The buffer process has reset its own chapter list; mirror. */
+			INT123_out123_cues_clear(ao);
+			ao->cue_bytes = 0;
+			ao->wavcue = (ao->driver && !strcmp(ao->driver, "wav"));
 			ao->state = play_live;
 			return OUT123_OK;
 		}
@@ -582,6 +692,10 @@ out123_start(out123_handle *ao, long rate, int channels, int encoding)
 	{
 		if(aoopen(ao) < 0)
 			return out123_seterr(ao, OUT123_DEV_OPEN);
+		/* New stream: reset chapter bookkeeping and note if cues apply. */
+		INT123_out123_cues_clear(ao);
+		ao->cue_bytes = 0;
+		ao->wavcue = (ao->driver && !strcmp(ao->driver, "wav"));
 		ao->state = play_live;
 		return OUT123_OK;
 	}
@@ -706,7 +820,11 @@ out123_play(out123_handle *ao, void *bytes, size_t count)
 
 #ifndef NOXFERMEM
 	if(have_buffer(ao))
-		return INT123_buffer_write(ao, bytes, count);
+	{
+		size_t written = INT123_buffer_write(ao, bytes, count);
+		ao->cue_bytes += written;
+		return written;
+	}
 	else
 #endif
 	{
@@ -751,10 +869,98 @@ out123_play(out123_handle *ao, void *bytes, size_t count)
 				break;
 			}
 		} while(count && ao->flags & OUT123_KEEP_PLAYING);
+		ao->cue_bytes += sum;
 	}
 	debug3( "out123_play(%p, %p, ...) = %zu"
 	,	(void*)ao, bytes, sum );
 	return sum;
+}
+
+/* Register a named chapter in the WAV output.
+
+   Positions are byte offsets into the PCM data chunk, counted over the
+   complete frames successfully accepted before the call.  With the buffer
+   process, accepted bytes include those still queued in the ring buffer.
+   The bookkeeping is kept in every process (writer and buffer) so that the
+   buffer process, being the file writer, can decide which cues are actually
+   effective when the written tail is known. */
+static int wav_cue_check_label(const char *label, size_t *len)
+{
+	size_t n = 0;
+	if(!label)
+	{
+		*len = 0;
+		return 0;
+	}
+	while(n <= 255 && label[n])
+		++n;
+	if(n > 255)
+		return -1;
+	*len = n;
+	return 0;
+}
+
+int attribute_align_arg
+out123_wav_cue(out123_handle *ao, unsigned long id, const char *label)
+{
+	size_t label_len;
+
+	debug4("[%ld]out123_wav_cue(%p, %lu, %s)", (long)getpid(), (void*)ao
+	,	id, label ? label : "<nil>");
+	if(!ao)
+		return OUT123_ERR;
+	ao->errcode = 0;
+
+	/* ID must fit the 32-bit cue field and be nonzero. */
+	if(sizeof(unsigned long) > 4 && id > 0xffffffffUL)
+		return out123_seterr(ao, OUT123_ARG_ERROR);
+	if(id == 0)
+		return out123_seterr(ao, OUT123_ARG_ERROR);
+	if(wav_cue_check_label(label, &label_len) < 0)
+		return out123_seterr(ao, OUT123_ARG_ERROR);
+	/* Live or paused only, but the output must be started. */
+	if(ao->state != play_live && ao->state != play_paused)
+		return out123_seterr(ao, OUT123_NOT_LIVE);
+	if(!ao->wavcue)
+		return out123_seterr(ao, OUT123_NOT_SUPPORTED);
+#ifndef NOXFERMEM
+	if(!have_buffer(ao))
+#endif
+	if(!INT123_wav_cue_ready(ao))
+		return out123_seterr(ao, OUT123_NOT_SUPPORTED);
+	/* Duplicate IDs are rejected before consuming anything. */
+	if(INT123_out123_cue_find(ao, id))
+		return out123_seterr(ao, OUT123_ARG_ERROR);
+
+	/* Offset of the end of accepted data. Complete frames only. */
+	{
+		struct out123_cue *node;
+		unsigned long long offset = ao->cue_bytes;
+		offset -= offset % (unsigned long long)ao->framesize;
+
+		/* Prepare the local node before consuming anything, so a failure
+		   leaves neither a half cue nor an consumed sound. */
+		if(!(node = INT123_out123_cue_new(id, offset, label, label_len)))
+			return out123_seterr(ao, OUT123_DOOM);
+
+#ifndef NOXFERMEM
+		if(have_buffer(ao))
+		{
+			/* The buffer process owns the file and registers the cue
+			   locally; the parent mirrors it for duplicate checks. */
+			if(INT123_buffer_wav_cue(ao, id, offset, label, label_len) < 0)
+			{
+				INT123_out123_cue_free(node);
+				if(ao->errcode == OUT123_OK)
+					ao->errcode = OUT123_BUFFER_ERROR;
+				return OUT123_ERR;
+			}
+		}
+#endif
+		INT123_out123_cue_link(ao, node);
+	}
+
+	return 0;
 }
 
 /* Drop means to flush it down. Quickly. */
@@ -766,13 +972,36 @@ void attribute_align_arg out123_drop(out123_handle *ao)
 	ao->errcode = 0;
 #ifndef NOXFERMEM
 	if(have_buffer(ao))
-		INT123_buffer_drop(ao);
-	else
+	{
+		/* The buffer process cancels its own cues beyond the real written
+		   tail and reports that tail; mirror the cancellation here. */
+		long long written = INT123_buffer_drop(ao);
+		if(written >= 0)
+		{
+			INT123_out123_cues_cancel(ao, (unsigned long long)written);
+			/* Subsequent audio continues from the real file tail. */
+			ao->cue_bytes = (unsigned long long)written;
+		}
+		return;
+	}
 #endif
 	if(ao->state == play_live)
 	{
 		if(ao->propflags & OUT123_PROP_LIVE && ao->flush)
 			ao->flush(ao);
+	}
+	/* Any chapter beyond the actually written tail is cancelled; chapters
+	   that already reached the file keep their position.  The accepted-byte
+	   counter drops back to the written tail so later chapters are placed
+	   relative to the real end of the file. */
+	if(ao->wavcue)
+	{
+		long long written = INT123_wav_written(ao);
+		if(written >= 0)
+		{
+			INT123_out123_cues_cancel(ao, (unsigned long long)written);
+			ao->cue_bytes = (unsigned long long)written;
+		}
 	}
 }
 

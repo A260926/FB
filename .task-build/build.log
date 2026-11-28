@@ -1,0 +1,15 @@
+[ 16%] Building C object src/libout123/modules/CMakeFiles/defaultmodule.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/modules/dummy.c.o
+[ 16%] Building C object src/compat/CMakeFiles/compat.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/compat/compat.c.o
+[ 25%] Linking C static library libdefaultmodule.a
+[ 33%] Building C object src/compat/CMakeFiles/compat.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/compat/compat_str.c.o
+[ 33%] Built target compat
+[ 33%] Built target defaultmodule
+[ 50%] Building C object src/libout123/CMakeFiles/libout123.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/libout123.c.o
+[ 50%] Building C object src/libout123/CMakeFiles/libout123.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/stringlists.c.o
+[ 58%] Building C object src/libout123/CMakeFiles/libout123.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/wav.c.o
+[ 66%] Building C object src/libout123/CMakeFiles/libout123.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/hextxt.c.o
+[ 75%] Building C object src/libout123/CMakeFiles/libout123.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/buffer.c.o
+[ 83%] Building C object src/libout123/CMakeFiles/libout123.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/xfermem.c.o
+[ 91%] Building C object src/libout123/CMakeFiles/libout123.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/legacy_module.c.o
+[100%] Linking C static library libout123.a
+[100%] Built target libout123

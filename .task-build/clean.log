@@ -1,0 +1,33 @@
+REQUIRED_CUE_API_CALL_OK
+Wrote .task-build/example.wav with 2 chapters.
+EXAMPLE_WAVE_OK nonzero_pcm=1
+CASE queue arg_errors checks=19
+CASE queue unbuffered_positions checks=13
+CASE queue same_position checks=18
+CASE queue odd_padding checks=9
+GROUP queue cases=4 checks=59 COMPLETE
+CASE container encodings checks=75
+CASE container float_fact checks=8
+CASE container no_cue checks=6
+CASE container empty_labels checks=10
+CASE container batched_play checks=15
+GROUP container cases=5 checks=114 COMPLETE
+CASE lifecycle buffered_accumulate checks=18
+CASE lifecycle drop_reuse checks=13
+CASE lifecycle drop_keeps_written checks=8
+CASE lifecycle two_handles_reopen checks=26
+CASE lifecycle buffered_pause checks=13
+CASE lifecycle ring_wrap checks=18
+CASE lifecycle failure_no_consume checks=11
+GROUP lifecycle cases=7 checks=107 COMPLETE
+TARGET_COMPLETE cases=16
+WAVE_PROBE buffered=0 encoding=s16 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=0 encoding=float32 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=0 encoding=s16 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=0 encoding=float32 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=1 encoding=s16 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=0 encoding=s16 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=0 encoding=float32 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=1 encoding=s16 frames=17 pcm=exact riff=valid
+WAVE_PROBE buffered=1 encoding=float32 frames=17 pcm=exact riff=valid
+WAVE_BASELINE_OK cases=4

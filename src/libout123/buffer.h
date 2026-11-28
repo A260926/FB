@@ -33,6 +33,12 @@ int INT123_buffer_formats( out123_handle *ao, const long *rates, int ratecount
 int INT123_buffer_start(out123_handle *ao);
 void INT123_buffer_ndrain(out123_handle *ao, size_t bytes);
 
+/* Register a WAV chapter in the buffer process, which is the one writing the
+   file and thus knows the real written tail. Position is in accepted PCM
+   bytes. */
+int INT123_buffer_wav_cue(out123_handle *ao, unsigned long id
+,	unsigned long long offset, const char *label, size_t label_len);
+
 /* Simple messages to be deal with after playback. */
 
 void INT123_buffer_stop(out123_handle *ao);
@@ -46,10 +52,13 @@ void INT123_buffer_end(out123_handle *ao);
 /* Simple messages with interruption of playback. */
 
 void INT123_buffer_pause(out123_handle *ao);
-void INT123_buffer_drop(out123_handle *ao);
 
 /* The actual work: Hand over audio data. */
 size_t INT123_buffer_write(out123_handle *ao, void *buffer, size_t bytes);
+
+/* Drop buffered data.  Returns the buffer process's PCM byte count actually
+   written to the file so far (or -1 if unknown / not a WAV output). */
+long long INT123_buffer_drop(out123_handle *ao);
 
 /* Thin wrapper over xfermem giving the current buffer fill. */
 size_t INT123_buffer_fill(out123_handle *ao);

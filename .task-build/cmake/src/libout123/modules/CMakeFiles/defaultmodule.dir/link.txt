@@ -1,0 +1,2 @@
+/usr/bin/ar qc libdefaultmodule.a CMakeFiles/defaultmodule.dir/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/src/libout123/modules/dummy.c.o
+/usr/bin/ranlib libdefaultmodule.a

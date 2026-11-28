@@ -3,6 +3,7 @@ targets = \
   mpg123_to_out123 \
   mpg123_to_wav_replaced_io \
   mpg123_to_wav_reader64 \
+  wav_cues \
   scan \
   id3dump \
   mpglib \
@@ -43,6 +44,9 @@ mpg123_to_wav_replaced_io: mpg123_to_wav_replaced_io.c
 
 mpg123_to_wav_reader64: mpg123_to_wav_reader64.c
 	$(compile) -o $@ $< $(OUT123_CFLAGS) $(OUT123_LDFLAGS) $(linkflags)
+
+wav_cues: wav_cues.c
+	$(compile) -o $@ $< $(OUT123_CFLAGS) $(OUT123_LDFLAGS)
 
 feedseek: feedseek.c
 	$(compile) -o feedseek feedseek.c $(OUT123_CFLAGS) $(OUT123_LDFLAGS) $(linkflags)

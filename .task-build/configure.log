@@ -1,0 +1,138 @@
+-- The C compiler identification is AppleClang 21.0.0.21000334
+-- The ASM compiler identification is AppleClang
+-- Found assembler: /usr/bin/cc
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Looking for arpa/inet.h
+-- Looking for arpa/inet.h - found
+-- Looking for dirent.h
+-- Looking for dirent.h - found
+-- Looking for dlfcn.h
+-- Looking for dlfcn.h - found
+-- Looking for langinfo.h
+-- Looking for langinfo.h - found
+-- Looking for locale.h
+-- Looking for locale.h - found
+-- Looking for netdb.h
+-- Looking for netdb.h - found
+-- Looking for netinet/in.h
+-- Looking for netinet/in.h - found
+-- Looking for sched.h
+-- Looking for sched.h - found
+-- Looking for signal.h
+-- Looking for signal.h - found
+-- Looking for strings.h
+-- Looking for strings.h - found
+-- Looking for sys/ioctl.h
+-- Looking for sys/ioctl.h - found
+-- Looking for sys/ipc.h
+-- Looking for sys/ipc.h - found
+-- Looking for sys/param.h
+-- Looking for sys/param.h - found
+-- Looking for sys/resource.h
+-- Looking for sys/resource.h - found
+-- Looking for sys/select.h
+-- Looking for sys/select.h - found
+-- Looking for sys/shm.h
+-- Looking for sys/shm.h - found
+-- Looking for sys/signal.h
+-- Looking for sys/signal.h - found
+-- Looking for sys/socket.h
+-- Looking for sys/socket.h - found
+-- Looking for sys/stat.h
+-- Looking for sys/stat.h - found
+-- Looking for sys/time.h
+-- Looking for sys/time.h - found
+-- Looking for sys/types.h
+-- Looking for sys/types.h - found
+-- Looking for sys/wait.h
+-- Looking for sys/wait.h - found
+-- Looking for termios.h
+-- Looking for termios.h - found
+-- Looking for unistd.h
+-- Looking for unistd.h - found
+-- Looking for windows.h
+-- Looking for windows.h - not found
+-- Looking for sin
+-- Looking for sin - found
+-- Looking for clock_gettime
+-- Looking for clock_gettime - not found
+-- Looking for atoll
+-- Looking for atoll - found
+-- Looking for getaddrinfo
+-- Looking for getaddrinfo - found
+-- Looking for mkfifo
+-- Looking for mkfifo - found
+-- Looking for mmap
+-- Looking for mmap - found
+-- Looking for nl_langinfo
+-- Looking for nl_langinfo - found
+-- Looking for random
+-- Looking for random - found
+-- Looking for setenv
+-- Looking for setenv - found
+-- Looking for unsetenv
+-- Looking for unsetenv - found
+-- Looking for setlocale
+-- Looking for setlocale - found
+-- Looking for uselocale
+-- Looking for uselocale - found
+-- Looking for setpriority
+-- Looking for setpriority - found
+-- Looking for shmget
+-- Looking for shmget - found
+-- Looking for shmat
+-- Looking for shmat - found
+-- Looking for shmdt
+-- Looking for shmdt - found
+-- Looking for shmctl
+-- Looking for shmctl - found
+-- Looking for strerror
+-- Looking for strerror - found
+-- Looking for strerror_l
+-- Looking for strerror_l - not found
+-- Looking for strtok_r
+-- Looking for strtok_r - found
+-- Looking for strtok_s
+-- Looking for strtok_s - not found
+-- Looking for fork
+-- Looking for fork - found
+-- Looking for execvp
+-- Looking for execvp - found
+-- Looking for ctermid
+-- Looking for ctermid - found
+-- Looking for clock_gettime
+-- Looking for clock_gettime - found
+-- Looking for stdint.h
+-- Looking for stdint.h - found
+-- Looking for stddef.h
+-- Looking for stddef.h - found
+-- Check size of off_t
+-- Check size of off_t - done
+-- Performing Test ASMALIGN_BALIGN
+-- Performing Test ASMALIGN_BALIGN - Success
+-- Performing Test ASMALIGN_EXP
+-- Performing Test ASMALIGN_EXP - Success
+-- Performing Test CCALIGN
+-- Performing Test CCALIGN - Success
+-- Performing Test LFS_INSENSITIVE
+-- Performing Test LFS_INSENSITIVE - Success
+-- Looking for dlopen
+-- Looking for dlopen - found
+-- Check CPU architecture is x86
+-- Check CPU architecture is x86 - no
+-- Check CPU architecture is x64
+-- Check CPU architecture is x64 - no
+-- Check CPU architecture is arm32
+-- Check CPU architecture is arm32 - no
+-- Check CPU architecture is arm64
+-- Check CPU architecture is arm64 - yes
+-- Looking for 4 include files initguid.h, ..., avrt.h
+-- Looking for 4 include files initguid.h, ..., avrt.h - not found
+-- Detected machine: arm64
+-- Configuring done (7.3s)
+-- Generating done (0.0s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake

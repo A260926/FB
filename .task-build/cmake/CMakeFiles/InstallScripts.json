@@ -1,0 +1,13 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake/src/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake/src/compat/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake/src/libmpg123/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake/src/libout123/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake/src/libout123/modules/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/cmake/src/libsyn123/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

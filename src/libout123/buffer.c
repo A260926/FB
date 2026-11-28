@@ -32,6 +32,7 @@
 
 #include "buffer.h"
 #include "out123_int.h"
+#include "wav.h"
 #include "xfermem.h"
 #include <errno.h>
 #ifdef HAVE_SYS_WAIT_H
@@ -55,6 +56,7 @@
 #define BUF_CMD_PARAM    XF_CMD_CUSTOM6
 #define BUF_CMD_NDRAIN   XF_CMD_CUSTOM7
 #define BUF_CMD_AUDIOFMT XF_CMD_CUSTOM8
+#define BUF_CMD_WAVCUE   XF_CMD_CUSTOM9
 
 /* TODO: Dynamically allocate that to allow multiple instances. */
 int outburst = 32768;
@@ -408,11 +410,76 @@ void name(out123_handle *ao) \
 }
 
 BUFFER_SIGNAL_CONTROL(INT123_buffer_pause, XF_CMD_PAUSE)
-BUFFER_SIGNAL_CONTROL(INT123_buffer_drop, XF_CMD_DROP)
+
+/* Drop is special: after the buffer process has dropped its pending data, we
+   need to know the actual written tail to cancel now-ineffective chapters.
+   The buffer process reports the written PCM byte count (or -1). */
+long long INT123_buffer_drop(out123_handle *ao)
+{
+	int fd = ao->buffermem->fd[XF_WRITER];
+	long long written = -1;
+	int cmd;
+	kill(ao->buffer_pid, SIGINT);
+	INT123_xfermem_putcmd(fd, XF_CMD_DROP);
+	cmd = INT123_xfermem_getcmd(fd, TRUE);
+	if(cmd == XF_CMD_OK)
+	{
+		if(!GOOD_READVAL(fd, written))
+			written = -1;
+	}
+	else if(cmd == XF_CMD_ERROR)
+	{
+		if(!GOOD_READVAL(fd, ao->errcode))
+			ao->errcode = OUT123_BUFFER_ERROR;
+	}
+	else
+		ao->errcode = OUT123_BUFFER_ERROR;
+	return written;
+}
 
 size_t INT123_buffer_fill(out123_handle *ao)
 {
 	return INT123_xfermem_get_usedspace(ao->buffermem);
+}
+
+/* Send a WAV chapter registration to the buffer process.  The position is
+   an absolute byte offset of accepted PCM. */
+static int buffer_wav_cue_msg(out123_handle *ao, unsigned long id
+,	unsigned long long offset, const char *label, size_t label_len)
+{
+	int writerfd = ao->buffermem->fd[XF_WRITER];
+
+	if(INT123_xfermem_putcmd(writerfd, BUF_CMD_WAVCUE) != 1)
+	{
+		ao->errcode = OUT123_BUFFER_ERROR;
+		return -1;
+	}
+	if(  !GOOD_WRITEVAL(writerfd, id)
+	  || !GOOD_WRITEVAL(writerfd, offset)
+	  || !GOOD_WRITEVAL(writerfd, label_len)
+	  || (label_len && !GOOD_WRITEBUF(writerfd, label, label_len)) )
+	{
+		ao->errcode = OUT123_BUFFER_ERROR;
+		return -1;
+	}
+	if(buffer_cmd_finish(ao) == 0)
+	{
+		/* The child reports its current written tail for symmetry. */
+		long long written = -1;
+		if(!GOOD_READVAL(writerfd, written))
+		{
+			ao->errcode = OUT123_BUFFER_ERROR;
+			return -1;
+		}
+		return 0;
+	}
+	return -1;
+}
+
+int INT123_buffer_wav_cue(out123_handle *ao, unsigned long id
+,	unsigned long long offset, const char *label, size_t label_len)
+{
+	return buffer_wav_cue_msg(ao, id, offset, label, label_len);
 }
 
 void INT123_buffer_ndrain(out123_handle *ao, size_t bytes)
@@ -1007,11 +1074,93 @@ int buffer_loop(out123_handle *ao)
 					INT123_xfermem_putcmd(my_fd, XF_CMD_OK);
 				break;
 				case XF_CMD_DROP:
+				{
+					long long written = -1;
 					intflag = FALSE;
 					draining = FALSE;
 					xf->readindex = xf->freeindex;
+					/* out123_drop() also cancels cues beyond the written
+					   tail for WAV outputs. */
 					out123_drop(ao);
+					written = INT123_wav_written(ao);
 					INT123_xfermem_putcmd(my_fd, XF_CMD_OK);
+					if(!GOOD_WRITEVAL(my_fd, written))
+						return 2;
+				}
+				break;
+				case BUF_CMD_WAVCUE:
+				{
+					unsigned long id;
+					unsigned long long offset;
+					size_t label_len;
+					char *label = NULL;
+					struct out123_cue *node = NULL;
+					int success = 0;
+					long long written;
+
+					intflag = FALSE;
+					if(
+						!GOOD_READVAL_BUF(my_fd, id)
+					||	!GOOD_READVAL_BUF(my_fd, offset)
+					||	!GOOD_READVAL_BUF(my_fd, label_len)
+					){
+						return 2;
+					}
+					if(label_len > 255)
+					{
+						/* Protocol violation; the parent never sends this. */
+						ao->errcode = OUT123_ARG_ERROR;
+						goto wavcue_respond;
+					}
+					if(label_len)
+					{
+						if(!(label = malloc(label_len+1)))
+						{
+							ao->errcode = OUT123_DOOM;
+							goto wavcue_respond;
+						}
+						if(read_buf(my_fd, label, label_len
+						,	cmd, &i, cmdcount))
+						{
+							free(label);
+							return 2;
+						}
+						label[label_len] = 0;
+					}
+					/* Register in the buffer process, which writes the file
+					   and knows the real written tail.  Build the node first
+					   so a failure consumes no sound data and leaves no half
+					   cue. */
+					if(!ao->wavcue || !INT123_wav_cue_ready(ao))
+						ao->errcode = OUT123_NOT_SUPPORTED;
+					else if(INT123_out123_cue_find(ao, id))
+						ao->errcode = OUT123_ARG_ERROR;
+					else if(!(node = INT123_out123_cue_new(id, offset
+					,	label, label_len)))
+						ao->errcode = OUT123_DOOM;
+					else
+					{
+						INT123_out123_cue_link(ao, node);
+						node = NULL;
+						success = 1;
+					}
+wavcue_respond:
+					INT123_out123_cue_free(node);
+					free(label);
+					if(success)
+					{
+						INT123_xfermem_putcmd(my_fd, XF_CMD_OK);
+						written = INT123_wav_written(ao);
+						if(!GOOD_WRITEVAL(my_fd, written))
+							return 2;
+					}
+					else
+					{
+						INT123_xfermem_putcmd(my_fd, XF_CMD_ERROR);
+						if(!GOOD_WRITEVAL(my_fd, ao->errcode))
+							return 2;
+					}
+				}
 				break;
 				default:
 					if(!AOQUIET)

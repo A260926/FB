@@ -67,8 +67,12 @@ struct wavdata
 	long datalen;
 	int flipendian;
 	int bytes_per_sample;
+	int framesize; /* bytes of one full PCM frame (channels * sample size) */
 	int floatwav; /* If we write a floating point WAV file. */
-	/* 
+	/* Bytes of PCM actually present in the file (the written tail). This
+	   can lag behind datalen on writes that have not been flushed. */
+	long long written;
+	/*
 		Open routines only prepare a header, stored here and written on first
 		actual data write. If no data is written at all, proper files will
 		still get a header via the update at closing; non-seekable streams will
@@ -87,7 +91,9 @@ static struct wavdata* wavdata_new(void)
 		wdat->datalen = 0;
 		wdat->flipendian = 0;
 		wdat->bytes_per_sample = -1;
+		wdat->framesize = 0;
 		wdat->floatwav = 0;
+		wdat->written = 0;
 		wdat->the_header = NULL;
 		wdat->the_header_size = 0;
 	}
@@ -514,6 +520,8 @@ int INT123_wav_open(out123_handle *ao)
 	if(open_file(wdat, ao->device) < 0)
 		goto wav_open_bad;
 
+	wdat->framesize = ao->channels * (bps>>3);
+
 	if(wdat->floatwav)
 	{
 		long2littleendian(wdat->datalen, floathead->WAVE.data.datalen
@@ -609,6 +617,7 @@ if(fflush(wdat->wavfp))
 }
 #endif
 	wdat->datalen += temp;
+	wdat->written += temp;
 
 	return temp;
 }
@@ -632,6 +641,24 @@ int INT123_wav_close(out123_handle *ao)
 	}
 	if(fseek(wdat->wavfp, 0L, SEEK_SET) >= 0)
 	{
+		long long riffextra = 0;
+		long long endpos;
+		/* Write the chapter chunks after the PCM data (if any) and note how
+		   many bytes they occupy so the RIFF size can cover them. */
+		if(INT123_wav_write_cues(ao) < 0)
+		{
+			if(!AOQUIET)
+				warning("cannot append WAV chapter chunks");
+		}
+		endpos = (long long)ftell(wdat->wavfp);
+		if(endpos > (long long)(wdat->datalen+wdat->the_header_size))
+			riffextra = endpos - (long long)(wdat->datalen+wdat->the_header_size);
+		if(fseek(wdat->wavfp, 0L, SEEK_SET) < 0)
+		{
+			if(!AOQUIET)
+				warning("Cannot rewind WAV file. File-format isn't fully conform now.");
+			return close_file(ao);
+		}
 		if(wdat->floatwav)
 		{
 			struct riff_float *floathead = wdat->the_header;
@@ -639,6 +666,7 @@ int INT123_wav_close(out123_handle *ao)
 			,	floathead->WAVE.data.datalen
 			,	sizeof(floathead->WAVE.data.datalen));
 			long2littleendian(wdat->datalen+sizeof(floathead->WAVE)
+			+	riffextra
 			,	floathead->WAVElen
 			,	sizeof(floathead->WAVElen));
 			long2littleendian( wdat->datalen
@@ -654,7 +682,8 @@ int INT123_wav_close(out123_handle *ao)
 			struct riff *inthead = wdat->the_header;
 			long2littleendian(wdat->datalen, inthead->WAVE.data.datalen
 			,	sizeof(inthead->WAVE.data.datalen));
-			long2littleendian(wdat->datalen+sizeof(inthead->WAVE), inthead->WAVElen
+			long2littleendian(wdat->datalen+sizeof(inthead->WAVE)+riffextra
+			,	inthead->WAVElen
 			,	sizeof(inthead->WAVElen));
 		}
 		/* Always (over)writing the header here; also for stdout, when
@@ -742,6 +771,29 @@ int INT123_wav_formats(out123_handle *ao)
 	|	MPG123_ENC_SIGNED_32;
 }
 
+/* Bytes of PCM actually written to the file, or -1 if this handle does not
+   refer to a WAV driver instance. */
+long long INT123_wav_written(out123_handle *ao)
+{
+	struct wavdata *wdat = ao->userptr;
+	if(!wdat || !wdat->wavfp)
+		return -1;
+	return wdat->written;
+}
+
+/* Check if this handle is a started WAV writer capable of cue chunks:
+   a regular, seekable RIFF/WAVE file with a known frame size. */
+int INT123_wav_cue_ready(out123_handle *ao)
+{
+	struct wavdata *wdat = ao->userptr;
+	if(!wdat || !wdat->wavfp || !wdat->the_header || wdat->framesize < 1)
+		return 0;
+	/* A no-op seek probes for a seekable stream (regular file). */
+	if(fseek(wdat->wavfp, 0L, SEEK_CUR) < 0)
+		return 0;
+	return 1;
+}
+
 /* Draining is flushing to disk. Words do suck at times.
    One could call fsync(), too, but to be safe, that would need to
    be called on the directory, too. Also, apps randomly calling
@@ -755,4 +807,197 @@ void INT123_wav_drain(out123_handle *ao)
 
 	if(fflush(wdat->wavfp) && !AOQUIET)
 		error1("flushing failed: %s\n", INT123_strerror(errno));
+}
+
+/* WAV chapter/cue support.
+
+   Chapter positions are byte offsets into the PCM data chunk.  With the
+   optional buffer process, cues are registered in the writer process and
+   transferred (as plain offsets) to the buffer process, which is the one
+   that actually writes the file and knows the real written tail.
+
+   The cue chunk is written after the data chunk on closing, followed by a
+   LIST/adtl chunk holding the labl sub-chunks.  Odd-sized data, labl and
+   LIST payloads are padded individually; chunk sizes do not include the
+   padding. */
+
+static void cue_long2le(unsigned long val, byte *out, int b)
+{
+	int i;
+	for(i = 0; i < b; ++i)
+		out[i] = (byte)((val >> (i*8)) & 0xff);
+}
+
+static int cue_write_block(FILE *fp, const void *buf, size_t len)
+{
+	if(!len)
+		return 0;
+	return fwrite(buf, 1, len, fp) == len ? 0 : -1;
+}
+
+static int cue_write_pad(FILE *fp, size_t len)
+{
+	byte zero = 0;
+	if(len & 1)
+		return fwrite(&zero, 1, 1, fp) == 1 ? 0 : -1;
+	return 0;
+}
+
+/* Count cues. */
+static size_t cue_count(out123_handle *ao)
+{
+	size_t count = 0;
+	struct out123_cue *c;
+	for(c = ao->cues; c; c = c->next)
+		++count;
+	return count;
+}
+
+/* Append the cue and LIST/adtl chunks after the PCM data, if any.
+   Returns 0 on success (also when there is nothing to do), -1 on error. */
+static int wav_append_cues(out123_handle *ao)
+{
+	struct wavdata *wdat = ao->userptr;
+	FILE *fp;
+	size_t count, cuetotal, listtotal;
+	struct out123_cue *c;
+
+	if(!wdat || !wdat->wavfp || !wdat->framesize)
+		return 0;
+	fp = wdat->wavfp;
+	if(!ao->cues)
+		return 0;
+	/* Chunks always go right after the PCM data, regardless of where the
+	   stream position currently is. */
+	if(fseek(fp, (long)(wdat->the_header_size + wdat->datalen), SEEK_SET) < 0)
+		return -1;
+	/* The data chunk itself needs its own pad byte when appending chunks. */
+	if(cue_write_pad(fp, (size_t)wdat->datalen))
+		return -1;
+
+	count = cue_count(ao);
+	/* cue chunk payload: 4-byte count, then 24 bytes per entry. */
+	cuetotal = 4 + 24*count;
+	/* LIST payload: "adtl" plus labl sub-chunks for non-empty labels,
+	   including the sub-chunk padding that resides inside the LIST. */
+	listtotal = 4;
+	for(c = ao->cues; c; c = c->next)
+	{
+		if(c->label_len)
+		{
+			size_t labl = 4 + c->label_len + 1;
+			listtotal += 8 + labl + (labl & 1);
+		}
+	}
+
+	{
+		byte head[8];
+		byte cnt[4];
+		memcpy(head, "cue ", 4);
+		cue_long2le((unsigned long)cuetotal, head+4, 4);
+		cue_long2le((unsigned long)count, cnt, 4);
+		if(cue_write_block(fp, head, 8) || cue_write_block(fp, cnt, 4))
+			return -1;
+	}
+	for(c = ao->cues; c; c = c->next)
+	{
+		byte entry[24];
+		unsigned long frame =
+			(unsigned long)(c->offset / (unsigned long long)wdat->framesize);
+		cue_long2le(c->id, entry, 4);                   /* cue ID */
+		cue_long2le(frame, entry+4, 4);                 /* position */
+		memcpy(entry+8, "data", 4);                     /* dataChunkId */
+		cue_long2le(0, entry+12, 4);                    /* chunkStart */
+		cue_long2le(0, entry+16, 4);                    /* blockStart */
+		cue_long2le(frame, entry+20, 4);                /* sampleOffset */
+		if(cue_write_block(fp, entry, 24))
+			return -1;
+	}
+	if(cue_write_pad(fp, cuetotal))
+		return -1;
+
+	{
+		byte head[8];
+		memcpy(head, "LIST", 4);
+		cue_long2le((unsigned long)listtotal, head+4, 4);
+		if(cue_write_block(fp, head, 8))
+			return -1;
+	}
+	if(cue_write_block(fp, "adtl", 4))
+		return -1;
+	for(c = ao->cues; c; c = c->next)
+	{
+		size_t labl;
+		byte head[8];
+		byte id[4];
+		if(!c->label_len)
+			continue;
+		labl = 4 + c->label_len + 1;
+		memcpy(head, "labl", 4);
+		cue_long2le((unsigned long)labl, head+4, 4);
+		cue_long2le(c->id, id, 4);
+		if(  cue_write_block(fp, head, 8)
+		  || cue_write_block(fp, id, 4)
+		  || cue_write_block(fp, c->label, c->label_len+1) /* incl. NUL */
+		  || cue_write_pad(fp, labl) )
+			return -1;
+	}
+	if(cue_write_pad(fp, listtotal))
+		return -1;
+
+	return 0;
+}
+
+/* Update the RIFF/data sizes in the stored header to cover datalen and the
+   appended chunk bytes. Returns 0 on success, -1 on failure. */
+int INT123_wav_patch_cue_sizes(out123_handle *ao, long datalen
+,	long long riffextra);
+
+/* Write the current cue chunks right after the PCM data, then update the
+   header sizes to cover them.  Returns 0 on success, -1 on error. */
+int INT123_wav_write_cues(out123_handle *ao)
+{
+	struct wavdata *wdat = ao->userptr;
+	long long riffextra = 0;
+	long long endpos;
+
+	if(!wdat || !wdat->wavfp || !wdat->the_header)
+		return 0;
+	if(!ao->cues)
+		return 0;
+	if(wav_append_cues(ao) < 0)
+		return -1;
+	endpos = (long long)ftell(wdat->wavfp);
+	if(endpos > (long long)(wdat->datalen+wdat->the_header_size))
+		riffextra = endpos - (long long)(wdat->datalen+wdat->the_header_size);
+	return INT123_wav_patch_cue_sizes(ao, wdat->datalen, riffextra);
+}
+
+/* Rewrite RIFF size and data size, taking the appended chunks into account.
+   Returns 0 on success, -1 on failure. */
+int INT123_wav_patch_cue_sizes(out123_handle *ao, long datalen
+,	long long riffextra)
+{
+	struct wavdata *wdat = ao->userptr;
+	if(!wdat || !wdat->wavfp)
+		return -1;
+	if(wdat->floatwav)
+	{
+		struct riff_float *floathead = wdat->the_header;
+		long2littleendian(datalen, floathead->WAVE.data.datalen
+		,	sizeof(floathead->WAVE.data.datalen));
+		long2littleendian((long)(datalen + sizeof(floathead->WAVE)
+		+	riffextra), floathead->WAVElen
+		,	sizeof(floathead->WAVElen));
+	}
+	else
+	{
+		struct riff *inthead = wdat->the_header;
+		long2littleendian(datalen, inthead->WAVE.data.datalen
+		,	sizeof(inthead->WAVE.data.datalen));
+		long2littleendian((long)(datalen + sizeof(inthead->WAVE)
+		+	riffextra), inthead->WAVElen
+		,	sizeof(inthead->WAVElen));
+	}
+	return 0;
 }

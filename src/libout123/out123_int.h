@@ -61,7 +61,7 @@ struct out123_struct
 
 	int fn;			/* filenumber */
 	void *userptr;	/* driver specific pointer */
-	
+
 	/* Callbacks */
 	int (*open)(out123_handle *);
 	int (*get_formats)(out123_handle *);
@@ -73,6 +73,14 @@ struct out123_struct
 	// Enumerate the available devices, if possible. NULL pointer if module doesn't support this.
 	int (*enumerate)(out123_handle *, int (*store_device)(void *devlist
 	,	const char *name, const char *description), void *devlist);
+
+	/* WAV chapter/cue support.  cue_bytes counts the PCM bytes accepted
+	   into the output (including those still in the ring buffer) since the
+	   last out123_start().  The cue list is in registration order. */
+	int wavcue;                     /* active output is the wav file driver */
+	unsigned long long cue_bytes;   /* accepted bytes of current stream */
+	struct out123_cue *cues;
+	struct out123_cue *cue_tail;
 
 	/* the loaded that has set the above */
 	mpg123_module_t *module;
@@ -111,6 +119,37 @@ struct audio_format_name {
 	char *name;
 	char *sname;
 };
+
+/* A WAV chapter/cue point as registered via out123_wav_cue().
+   Offset is the byte offset into the PCM data chunk, counting from its
+   beginning; the frame position is that divided by the frame size.
+   Entries with offset beyond the actually written data tail are pending
+   and are removed again on out123_drop() if the data never got written. */
+struct out123_cue
+{
+	unsigned long id;
+	char *label;              /* NULL for empty name */
+	size_t label_len;         /* length excluding terminating NUL */
+	unsigned long long offset;/* byte offset into PCM data */
+	struct out123_cue *next;
+};
+
+/* Free the cue list. */
+void INT123_out123_cues_clear(out123_handle *ao);
+/* Allocate a cue node (not yet linked), or NULL on failure.  The label is
+   copied; label_len excludes the terminating NUL. */
+struct out123_cue* INT123_out123_cue_new(unsigned long id
+,	unsigned long long offset, const char *label, size_t label_len);
+/* Release a node that was not linked (or after unlinking). */
+void INT123_out123_cue_free(struct out123_cue *c);
+/* Append an allocated node, preserving registration order. */
+void INT123_out123_cue_link(out123_handle *ao, struct out123_cue *c);
+/* Find a registered cue by ID, NULL if absent. */
+struct out123_cue* INT123_out123_cue_find(out123_handle *ao
+,	unsigned long id);
+/* Remove all cues with offset beyond the given written byte count. */
+void INT123_out123_cues_cancel(out123_handle *ao
+,	unsigned long long written);
 
 #endif
 

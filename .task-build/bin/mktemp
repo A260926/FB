@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/mktemp "${TMPDIR:-/Volumes/UserFBWorkspace/questions/FSD29E27D88E24U16937/attempts/20261128T161558492058Z/repo/.task-build/tmp}/tmp.XXXXXX"
