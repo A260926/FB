@@ -211,6 +211,15 @@ struct Dwarf_Frame_s {
     Dwarf_Frame fr_next; /* For DW_CFA_remember_state,
         DW_CFA_restore_state. */
     Dwarf_Bool  fr_owns_regtable; /* To know when/not to free */
+
+    /*  AADWARF64 2026Q3 AArch64 return-address signing
+        state.  Carried alongside the register rules so it is
+        initialized, advanced, cached and saved/restored with
+        the row.  fr_ra_state is 0/1/2, fr_ra_signing_pc is
+        the captured code location for state 2.  The key is a
+        CIE property, not stored here. */
+    Dwarf_Unsigned fr_ra_state;
+    Dwarf_Addr     fr_ra_signing_pc;
 };
 
 /* See dwarf_frame.c for the heuristics used to set the
@@ -306,6 +315,13 @@ struct Dwarf_Cie_s {
         find address_size from the compilation-unit. */
     Dwarf_Half   ci_address_size;
     Dwarf_Half   ci_segment_size;
+
+    /*  AADWARF64 2026Q3: TRUE if the augmentation string
+        carries the 'B' marker, selecting the B key for
+        return-address signing.  Absent the marker the A key
+        is used.  For eh_frame 'zBR' the B consumes no
+        augmentation data. */
+    Dwarf_Bool   ci_ra_b_key;
 };
 
 /*
@@ -372,8 +388,13 @@ struct Dwarf_Fde_s {
     Dwarf_Bool     fd_fde_owns_cie;
 };
 
-int
-_dwarf_validate_register_numbers(Dwarf_Debug dbg,Dwarf_Error *error);
+int _dwarf_validate_register_numbers(Dwarf_Debug dbg,Dwarf_Error *error);
+
+/*  AADWARF64 2026Q3: TRUE when the object identifies itself as
+    AArch64 (ELF e_machine EM_AARCH64).  Only on such objects
+    do CFI opcodes 0x2b, 0x2c and 0x2d carry return-address
+    signing meaning. */
+int _dwarf_frame_object_is_aarch64(Dwarf_Debug dbg);
 
 int
 _dwarf_frame_address_offsets(Dwarf_Debug dbg, Dwarf_Addr ** addrlist,

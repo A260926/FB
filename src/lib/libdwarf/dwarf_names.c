@@ -3668,6 +3668,13 @@ dwarf_get_CFA_name (unsigned int val,
         return DW_DLV_OK;
     /*  Skipping alternate spelling of value
         0x1d. DW_CFA_TI_def_cfa_soffset */
+    /*  AADWARF64 2026Q3 AArch64 opcodes. */
+    case DW_CFA_AARCH64_set_ra_state:
+        *s_out = "DW_CFA_AARCH64_set_ra_state";
+        return DW_DLV_OK;
+    case DW_CFA_AARCH64_toggle_ra_state_pc:
+        *s_out = "DW_CFA_AARCH64_toggle_ra_state_pc";
+        return DW_DLV_OK;
     case DW_CFA_GNU_window_save:
         *s_out = "DW_CFA_GNU_window_save";
         return DW_DLV_OK;

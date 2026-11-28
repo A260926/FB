@@ -598,6 +598,39 @@ typedef struct Dwarf_Regtable3_s {
     struct Dwarf_Regtable_Entry3_s * rt3_rules;
 } Dwarf_Regtable3;
 
+/*! @typedef Dwarf_Ra_State
+    AArch64 return-address signing state from the
+    AADWARF64 2026Q3 frame instructions (opcodes
+    0x2b, 0x2c and 0x2d).  This is descriptive metadata:
+    libdwarf records the state without authenticating any
+    address and without performing stack unwinding.
+
+    ra_state has three defined values:
+        0  the return address is unsigned.
+        1  the return address is signed with the SP value.
+        2  the return address is signed with the SP and PC
+           values.
+    Values outside 0..2 are rejected while reading the
+    CFI instructions.
+
+    ra_signing_pc is the code location recorded when state 2
+    is entered (adjusted by the factored offset of an explicit
+    set instruction). It is zero for states 0 and 1.
+
+    ra_b_key is TRUE when the associated CIE carries the
+    AADWARF64 'B' augmentation marker, meaning the B key is
+    used. Without the marker the A key is used and ra_b_key
+    is FALSE.
+*/
+typedef struct Dwarf_Ra_State_s {
+    /*  0 unsigned, 1 signed with SP, 2 signed with SP and PC */
+    Dwarf_Unsigned ra_state;
+    /*  Code location captured for state 2, zero otherwise */
+    Dwarf_Addr     ra_signing_pc;
+    /*  TRUE for the B key, FALSE for the A key */
+    Dwarf_Bool     ra_b_key;
+} Dwarf_Ra_State;
+
 /* Opaque types for Consumer Library. */
 /*! @typedef Dwarf_Error
 
@@ -6356,6 +6389,54 @@ DW_API int dwarf_get_fde_info_for_cfa_reg3_b(Dwarf_Fde dw_fde,
     Dwarf_Bool    * dw_has_more_rows,
     Dwarf_Addr    * dw_subsequent_pc,
     Dwarf_Error   * dw_error);
+
+/*! @brief Return the AArch64 return-address signing state
+    for a particular pc value.
+
+    Implements the AADWARF64 2026Q3 return-address signing
+    CFI metadata (opcodes 0x2b, 0x2c and 0x2d) for both
+    .debug_frame and GNU .eh_frame.  The state is evaluated
+    by the same frame instruction interpreter used for the
+    CFA and register rules, so it is initialized, advanced,
+    cached and saved/restored together with the ordinary row
+    data (including DW_CFA_remember_state and
+    DW_CFA_restore_state).
+
+    This is a descriptive interface only: libdwarf neither
+    authenticates addresses nor unwinds the stack.
+
+    @param dw_fde
+    The FDE of interest.
+    @param dw_pc_requested
+    The pc value whose row is required.
+    @param dw_ra_state
+    On success the signing state for that row is written here.
+    ra_state is 0 (unsigned), 1 (signed with SP) or
+    2 (signed with SP and PC); ra_signing_pc is the recorded
+    signing code location for state 2 and zero otherwise;
+    ra_b_key reflects the CIE 'B' marker.
+    @param dw_row_pc
+    The pc of the row actually selected, following the same
+    boundary rules as dwarf_get_fde_info_for_reg3_c().
+    @param dw_has_more_rows
+    TRUE if more rows follow the selected row.
+    @param dw_subsequent_pc
+    The pc of the following row when dw_has_more_rows is TRUE.
+    @param dw_error
+    The usual error detail return pointer.
+    @return
+    DW_DLV_OK on success. For an object whose machine is not
+    AArch64 it returns DW_DLV_NO_ENTRY. Out-of-range pc values
+    and corrupt CFI return DW_DLV_ERROR as the other frame
+    queries do.
+*/
+DW_API int dwarf_get_fde_ra_state(Dwarf_Fde dw_fde,
+    Dwarf_Addr       dw_pc_requested,
+    Dwarf_Ra_State * dw_ra_state,
+    Dwarf_Addr     * dw_row_pc,
+    Dwarf_Bool     * dw_has_more_rows,
+    Dwarf_Addr     * dw_subsequent_pc,
+    Dwarf_Error    * dw_error);
 
 /*! @brief Get the fde given DW_AT_MIPS_fde in a DIE.
 

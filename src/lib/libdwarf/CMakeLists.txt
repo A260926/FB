@@ -23,6 +23,7 @@ dwarf_frame.c
 dwarf_frame2.c
 dwarf_frame_iter.c
 dwarf_frame_cfa_read.c
+dwarf_frame_ra_state.c
 dwarf_gdbindex.c
 dwarf_global.c
 dwarf_gnu_index.c

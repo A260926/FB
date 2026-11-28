@@ -1520,6 +1520,15 @@ most-likely-useful name. */
 /* GNU extensions. */
 #define DW_CFA_GNU_window_save               0x2d /* GNU */
 #define DW_CFA_AARCH64_negate_ra_state       0x2d
+
+/*  AADWARF64 2026Q3 AArch64 return-address signing state.
+    0x2b explicitly sets the state (ULEB128 state plus
+    SLEB128 factored offset), 0x2c toggles between the
+    unsigned state and the SP-and-PC signed state. */
+#define DW_CFA_AARCH64_set_ra_state          0x2b
+#define DW_CFA_AARCH64_toggle_ra_state_pc    0x2c
+/*  0x2d above doubles as the AArch64 toggle between the
+    unsigned state and the SP-signed state. */
 #define DW_CFA_GNU_args_size                 0x2e /* GNU */
 #define DW_CFA_GNU_negative_offset_extended  0x2f /* GNU */
 #define DW_CFA_LLVM_def_aspace_cfa           0x30

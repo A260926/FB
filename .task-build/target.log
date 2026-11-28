@@ -1,0 +1,14 @@
+CASE Rows boundaries checks=41
+CASE Rows shared_cie checks=18
+GROUP Rows cases=2 checks=59 COMPLETE
+CASE State toggles_set checks=13
+CASE State remember_restore checks=12
+CASE State b_key checks=12
+CASE State eh_aug_align checks=11
+CASE State non_aarch64 checks=5
+CASE State overflow checks=2
+GROUP State cases=6 checks=55 COMPLETE
+CASE Decode three_opcodes checks=23
+CASE Decode errors checks=6
+GROUP Decode cases=2 checks=29 COMPLETE
+TARGET_COMPLETE cases=10

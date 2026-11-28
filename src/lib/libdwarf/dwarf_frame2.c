@@ -1114,6 +1114,14 @@ _dwarf_create_cie_from_after_start(Dwarf_Debug dbg,
     /* The Following new in DWARF4 */
     new_cie->ci_address_size = address_size;
     new_cie->ci_segment_size = segment_size;
+    /*  AADWARF64 2026Q3: the 'B' augmentation marker (in a
+        plain "B" .debug_frame string or anywhere in a
+        z* .eh_frame string) selects the B key.  It adds no
+        header data, so only this flag is needed. */
+    new_cie->ci_ra_b_key =
+        (augmentation &&
+            strchr((const char *)augmentation, 'B')) ?
+        TRUE : FALSE;
     validate_length(dbg,new_cie,new_cie->ci_length,
         new_cie->ci_length_size, new_cie->ci_extension_size,
         new_cie->ci_section_ptr,
@@ -1723,6 +1731,14 @@ _dwarf_gnu_aug_encodings(Dwarf_Debug dbg, char *augmentation,
             */
             break;
 
+        case 'B':
+            /*  AADWARF64 2026Q3 AArch64 B-key marker for
+                return-address signing.  It carries no
+                augmentation data, so cur_aug_p is deliberately
+                not advanced; the surrounding R, P and L fields
+                stay aligned. */
+            break;
+
         case 'L':
             if (cur_aug_p >= end_aug_p) {
                 _dwarf_error_string(dbg, error,
@@ -2003,6 +2019,13 @@ _dwarf_get_augmentation_type(Dwarf_Debug dbg,
             2006-12/msg00249.html
             for details. */
         t = aug_armcc;
+    } else if (!strcmp(ag_string, "B")) {
+        /*  AADWARF64 2026Q3 AArch64: the B key is used for
+            return-address signing.  The marker adds no fields
+            to the CIE header, so it is parsed like an empty
+            augmentation; the key itself is recorded on the
+            CIE when it is created.  */
+        t = aug_empty_string;
     } else if (!strcmp(ag_string, "HC")) {
         t = aug_metaware;
     } else {

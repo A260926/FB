@@ -3301,3 +3301,82 @@ int example_rnglist_for_attribute(Dwarf_Attribute attr,
     return DW_DLV_OK;
 }
 /*! @endcode */
+
+/*! @defgroup examplerastate Reading AArch64 RA signing state
+
+    @brief Reading the AADWARF64 2026Q3 return-address
+    signing state for every row of an FDE.
+
+    The signing state is descriptive only: libdwarf neither
+    authenticates an address nor unwinds the stack.  On a
+    non-AArch64 object dwarf_get_fde_ra_state() returns
+    DW_DLV_NO_ENTRY.
+
+    @code
+*/
+int
+examplerastate(const char *path, Dwarf_Addr pc)
+{
+    Dwarf_Error error = 0;
+    Dwarf_Debug dbg = 0;
+    Dwarf_Cie *cies = 0;
+    Dwarf_Fde *fdes = 0;
+    Dwarf_Signed ncie = 0;
+    Dwarf_Signed nfde = 0;
+    Dwarf_Fde fde = 0;
+    Dwarf_Addr lopc = 0;
+    Dwarf_Addr hipc = 0;
+    int res = 0;
+
+    res = dwarf_init_path(path,0,0,DW_GROUPNUMBER_ANY,0,0,
+        &dbg,&error);
+    if (res != DW_DLV_OK) {
+        return res;
+    }
+    res = dwarf_get_fde_list(dbg,&cies,&ncie,&fdes,&nfde,
+        &error);
+    if (res != DW_DLV_OK) {
+        dwarf_finish(dbg);
+        return res;
+    }
+    res = dwarf_get_fde_at_pc(fdes,pc,&fde,&lopc,&hipc,
+        &error);
+    if (res != DW_DLV_OK) {
+        dwarf_dealloc_fde_cie_list(dbg,cies,ncie,fdes,nfde);
+        dwarf_finish(dbg);
+        return res;
+    }
+    /*  Walk the rows using the same has_more_rows /
+        subsequent_pc boundary data the register rows use. */
+    for (;;) {
+        Dwarf_Ra_State ra;
+        Dwarf_Addr row_pc = 0;
+        Dwarf_Addr subsequent_pc = 0;
+        Dwarf_Bool has_more_rows = 0;
+
+        res = dwarf_get_fde_ra_state(fde,pc,&ra,&row_pc,
+            &has_more_rows,&subsequent_pc,&error);
+        if (res == DW_DLV_NO_ENTRY) {
+            /*  Not an AArch64 object: no signing metadata. */
+            break;
+        }
+        if (res == DW_DLV_ERROR) {
+            dwarf_dealloc_error(dbg,error);
+            error = 0;
+            break;
+        }
+        /*  ra.ra_state is 0 (unsigned), 1 (signed with SP)
+            or 2 (signed with SP and PC); ra.ra_signing_pc is
+            meaningful only for state 2; ra.ra_b_key reports
+            the CIE B marker. */
+        (void)row_pc;
+        if (!has_more_rows) {
+            break;
+        }
+        pc = subsequent_pc;
+    }
+    dwarf_dealloc_fde_cie_list(dbg,cies,ncie,fdes,nfde);
+    dwarf_finish(dbg);
+    return DW_DLV_OK;
+}
+/*! @endcode */

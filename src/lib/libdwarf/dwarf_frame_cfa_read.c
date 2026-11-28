@@ -112,6 +112,27 @@ _dwarf_free_dfi_list(Dwarf_Frame_Instr fr)
     }
 }
 
+/*  Emit the standard error for a frame opcode the
+    interpreter does not recognize for this object.  Used for
+    the AADWARF64 return-address signing opcodes, which only
+    have their signing meaning on AArch64 objects.  */
+static void
+_dwarf_unknown_frame_opcode_error(Dwarf_Debug dbg,
+    Dwarf_Small opcode,
+    Dwarf_Error *error)
+{
+    dwarfstring ms;
+
+    dwarfstring_constructor(&ms);
+    dwarfstring_append_printf_u(&ms,
+        "DW_DLE_DF_FRAME_DECODING_ERROR:  "
+        "instr opcode 0x%x unknown",opcode);
+    _dwarf_error_string(dbg,error,
+        DW_DLE_DF_FRAME_DECODING_ERROR,
+        dwarfstring_string(&ms));
+    dwarfstring_destructor(&ms);
+}
+
 /*
     _dwarf_exec_frame_instr() is the heart of the
     debug_frame stuff.  Don't even think of reading
@@ -432,6 +453,19 @@ _dwarf_exec_frame_instr(Dwarf_Bool make_instr,
     Dwarf_Unsigned i = 0;
     Dwarf_Bool local_has_more_rows = FALSE;
 
+    /*  AADWARF64 2026Q3 AArch64 return-address signing state
+        for the row being built.  Kept next to the register
+        rules so it advances and is saved/restored with them.
+        ra_state is 0/1/2 and ra_signing_pc is the captured
+        code location for state 2.  It defaults to unsigned. */
+    Dwarf_Unsigned ra_state = 0;
+    Dwarf_Addr     ra_signing_pc = 0;
+    /*  TRUE only on AArch64 objects, where 0x2b/0x2c/0x2d are
+        signing instructions.  On other objects 0x2d keeps its
+        GNU window-save meaning. */
+    Dwarf_Bool     ra_aarch64 =
+        (_dwarf_frame_object_is_aarch64(dbg) ? TRUE : FALSE);
+
     if (has_more_rows) {
         local_has_more_rows = *has_more_rows;
     }
@@ -464,12 +498,21 @@ _dwarf_exec_frame_instr(Dwarf_Bool make_instr,
             }
             *cfa_reg =
                 cie->ci_initial_table->fr_regtable->rt3_cfa_rule;
+            /*  The CIE initial instructions may have set a
+                signing state (0 or 1); start the FDE row from
+                exactly that state and signing location. */
+            ra_state =
+                cie->ci_initial_table->fr_ra_state;
+            ra_signing_pc =
+                cie->ci_initial_table->fr_ra_signing_pc;
         } else {
             /* No cie table, so just set sensible zeros */
             _dwarf_init_reg_rules_dw3(localregtab,0,reg_count,
                 dbg->de_frame_rule_initial_value);
             _dwarf_init_reg_rules_dw3(cfa_reg,0, 1,
                 dbg->de_frame_rule_initial_value);
+            ra_state = 0;
+            ra_signing_pc = 0;
         }
     }
     /*  The idea here is that the code_alignment_factor and
@@ -1186,6 +1229,11 @@ _dwarf_exec_frame_instr(Dwarf_Bool make_instr,
                 regtab->rt3_rules[i] = localregtab[i];
             }
             regtab->rt3_cfa_rule = *cfa_reg;
+            /*  Save the signing state with the rest of the
+                row.  The current code location is not part of
+                the saved row and is not touched. */
+            stack_table->fr_ra_state = ra_state;
+            stack_table->fr_ra_signing_pc = ra_signing_pc;
             if (top_stack != NULL) {
                 stack_table->fr_next = top_stack;
             }
@@ -1209,6 +1257,11 @@ _dwarf_exec_frame_instr(Dwarf_Bool make_instr,
                 localregtab[i] = regtab->rt3_rules[i];
             }
             *cfa_reg = regtab->rt3_cfa_rule;
+            /*  Restore the signing state, but leave
+                current_loc (the running code position)
+                exactly where it was. */
+            ra_state = stack_table->fr_ra_state;
+            ra_signing_pc = stack_table->fr_ra_signing_pc;
             dwarf_dealloc(dbg, stack_table, DW_DLA_FRAME);
             if (make_instr) {
                 dfi->fi_fields = "";
@@ -1750,16 +1803,147 @@ _dwarf_exec_frame_instr(Dwarf_Bool make_instr,
 
 #ifdef DW_CFA_GNU_window_save
         case DW_CFA_GNU_window_save: {
-            /*  No information: this just tells
-                unwinder to restore
-                the window registers from the previous frame's
-                window save area */
+            /*  Historically this just tells the unwinder to
+                restore the window registers from the previous
+                frame's window save area (no data).  On AArch64
+                AADWARF64 2026Q3 reuses 0x2d to toggle the
+                return-address signing state between unsigned
+                (0) and signed-with-SP (1). */
+            if (ra_aarch64) {
+                if (ra_state == 1) {
+                    ra_state = 0;
+                } else {
+                    /*  Legal toggle sequences only use 0<->1,
+                        so a non-1 state here is the unsigned
+                        state 0. */
+                    ra_state = 1;
+                }
+                /*  State 1 carries no signing location. */
+                ra_signing_pc = 0;
+            }
             if (make_instr) {
                 dfi->fi_fields = "";
             }
         }
         break;
 #endif
+        /*  AADWARF64 2026Q3 AArch64 signing opcodes.  These are
+            user-range opcodes without a standard meaning on
+            other machines, so a non-AArch64 object rejects them
+            through the ordinary unknown-opcode path. */
+        case DW_CFA_AARCH64_toggle_ra_state_pc: { /* 0x2c */
+            if (!ra_aarch64) {
+                _dwarf_unknown_frame_opcode_error(dbg,
+                    opcode,error);
+                FREELOCALMALLOC;
+                return DW_DLV_ERROR;
+            }
+            /*  Toggle 0 <-> 2.  Entering state 2 records the
+                current code location; leaving it clears the
+                recorded location. */
+            if (ra_state == 2) {
+                ra_state = 0;
+                ra_signing_pc = 0;
+            } else {
+                ra_state = 2;
+                ra_signing_pc = current_loc;
+            }
+            if (make_instr) {
+                dfi->fi_fields = "";
+            }
+        }
+        break;
+        case DW_CFA_AARCH64_set_ra_state: {       /* 0x2b */
+            Dwarf_Unsigned set_state = 0;
+            Dwarf_Signed set_offset = 0;
+            Dwarf_Signed factored_offset = 0;
+            Dwarf_Unsigned adjusted_pc = 0;
+            int adres = 0;
+
+            if (!ra_aarch64) {
+                _dwarf_unknown_frame_opcode_error(dbg,
+                    opcode,error);
+                FREELOCALMALLOC;
+                return DW_DLV_ERROR;
+            }
+            adres = _dwarf_leb128_uword_wrapper(dbg,
+                &instr_ptr,final_instr_ptr,
+                &set_state,error);
+            if (adres != DW_DLV_OK) {
+                FREELOCALMALLOC;
+                return adres;
+            }
+            adres = _dwarf_leb128_sword_wrapper(dbg,
+                &instr_ptr,final_instr_ptr,
+                &set_offset,error);
+            if (adres != DW_DLV_OK) {
+                FREELOCALMALLOC;
+                return adres;
+            }
+            CUR_INSTR_POS;
+            if (set_state > 2) {
+                SERSTRING(DW_DLE_DF_FRAME_DECODING_ERROR,
+                    "DW_DLE_DF_FRAME_DECODING_ERROR: "
+                    "DW_CFA_AARCH64_set_ra_state state must "
+                    "be 0, 1 or 2");
+            }
+            ra_state = set_state;
+            if (set_state == 2 && !make_instr) {
+                /*  signing_pc is the current code location plus
+                    the offset multiplied by the code alignment
+                    factor.  Multiply and add failures use the
+                    ordinary arithmetic-overflow error path.
+                    In make_instr (expansion) mode there is no
+                    code location, so only the raw operands are
+                    recorded below; the row interpreter computes
+                    the real signing location. */
+                if (need_augmentation) {
+                    SER(DW_DLE_DF_NO_CIE_AUGMENTATION);
+                }
+                adres = _dwarf_int64_mult(set_offset,
+                    code_alignment_factor,
+                    &factored_offset,dbg,error);
+                if (adres == DW_DLV_ERROR) {
+                    FREELOCALMALLOC;
+                    return adres;
+                }
+                if (factored_offset >= 0) {
+                    adres = _dwarf_uint64_add(current_loc,
+                        (Dwarf_Unsigned)factored_offset,
+                        &adjusted_pc);
+                    if (adres == DW_DLV_ERROR) {
+                        SERSTRING(DW_DLE_ARITHMETIC_OVERFLOW,
+                            "DW_DLE_ARITHMETIC_OVERFLOW "
+                            "ra_state signing pc add overflowed");
+                    }
+                } else {
+                    Dwarf_Unsigned magnitude =
+                        (Dwarf_Unsigned)(-factored_offset);
+
+                    if (magnitude > current_loc) {
+                        SERSTRING(DW_DLE_ARITHMETIC_OVERFLOW,
+                            "DW_DLE_ARITHMETIC_OVERFLOW "
+                            "ra_state signing pc underflowed");
+                    }
+                    adjusted_pc = current_loc - magnitude;
+                }
+                ra_signing_pc = adjusted_pc;
+            } else if (set_state != 2) {
+                ra_signing_pc = 0;
+            }
+            if (make_instr) {
+                /*  u0 and s0 are the raw, unfactored operands;
+                    0x2c and 0x2d above have no operands. */
+                dfi->fi_fields = "us";
+                dfi->fi_u0 = set_state;
+                dfi->fi_s0 = set_offset;
+                if (set_state == 2) {
+                    dfi->fi_code_align_factor =
+                        code_alignment_factor;
+                }
+            }
+        }
+        break;
 #ifdef  DW_CFA_GNU_args_size
             /*  Single uleb128 is the current arg area
                 size in bytes. No
@@ -1917,6 +2101,11 @@ _dwarf_exec_frame_instr(Dwarf_Bool make_instr,
     }
     /* ASSERT instr_area_pos == instr_area_length+1 */
     table->fr_loc = current_loc;
+    /*  Publish the signing state for the selected row.  This
+        is the single write-back point, so the state moves with
+        the same row model that holds fr_loc and the rules. */
+    table->fr_ra_state = ra_state;
+    table->fr_ra_signing_pc = ra_signing_pc;
     if (iter_data) {
         /* Final row */
         int fres = 0;
