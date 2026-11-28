@@ -15,6 +15,7 @@
 
 #define __SDL_SOUND_INTERNAL__
 #include "SDL_sound_internal.h"
+#include "SDL_sound_loop.h"
 
 #if SOUND_SUPPORTS_WAV
 
@@ -123,6 +124,10 @@ typedef struct S_WAV_FMT_T
             Uint32 samples_left_in_block;
             int nibble_state;
             Sint8 nibble;
+            /* Set by a frame-accurate seek: the next read() must emit the
+               block's first sample frame (iSamp2) directly, without
+               re-reading a block header. */
+            int frame_queued;
         } adpcm;
 
         /* put other format-specific data here... */
@@ -449,6 +454,17 @@ static Uint32 read_sample_fmt_adpcm(Sound_Sample *sample)
 
     while (bw < internal->buffer_size)
     {
+        /* A frame-accurate seek may have positioned us inside a block whose
+           header is already decoded: emit its first frame without I/O. */
+        if (fmt->fmt.adpcm.frame_queued)
+        {
+            fmt->fmt.adpcm.frame_queued = 0;
+            put_adpcm_sample_frame2((Uint8 *) internal->buffer + bw, fmt);
+            fmt->fmt.adpcm.samples_left_in_block--;
+            bw += fmt->sample_frame_size;
+            continue;
+        } /* if */
+
         /* write ongoing sample frame before reading more data... */
         switch (fmt->fmt.adpcm.samples_left_in_block)
         {
@@ -507,6 +523,7 @@ static int rewind_sample_fmt_adpcm(Sound_Sample *sample)
     Sound_SampleInternal *internal = (Sound_SampleInternal *) sample->opaque;
     wav_t *w = (wav_t *) internal->decoder_private;
     w->fmt->fmt.adpcm.samples_left_in_block = 0;
+    w->fmt->fmt.adpcm.frame_queued = 0;
     return 1;
 } /* rewind_sample_fmt_adpcm */
 
@@ -553,6 +570,147 @@ static int seek_sample_fmt_adpcm(Sound_Sample *sample, Uint32 ms)
     w->bytesLeft = fmt->total_bytes - skipsize;
     return 1;  /* success. */
 } /* seek_sample_fmt_adpcm */
+
+
+/*****************************************************************************
+ * Frame-accurate positioning for finite region looping.                     *
+ * These never round to milliseconds and may land inside an ADPCM block.     *
+ *****************************************************************************/
+
+static int seek_frame_fmt_normal(Sound_Sample *sample, Uint64 frame)
+{
+    Sound_SampleInternal *internal = (Sound_SampleInternal *) sample->opaque;
+    wav_t *w = (wav_t *) internal->decoder_private;
+    fmt_t *fmt = w->fmt;
+    const Sint64 offset = (Sint64) frame * fmt->sample_frame_size;
+    const Sint64 pos = fmt->data_starting_offset + offset;
+    const Sint64 rc = SDL_SeekIO(internal->io, pos, SDL_IO_SEEK_SET);
+    BAIL_IF_MACRO(rc != pos, ERR_IO_ERROR, 0);
+    w->bytesLeft = fmt->total_bytes - (Uint32) offset;
+    return 1;
+} /* seek_frame_fmt_normal */
+
+
+static int seek_frame_fmt_adpcm(Sound_Sample *sample, Uint64 frame)
+{
+    Sound_SampleInternal *internal = (Sound_SampleInternal *) sample->opaque;
+    wav_t *w = (wav_t *) internal->decoder_private;
+    fmt_t *fmt = w->fmt;
+    const Uint32 spb = fmt->fmt.adpcm.wSamplesPerBlock;
+    const Uint64 block_count = (Uint64) fmt->total_bytes / fmt->wBlockAlign;
+    const Uint64 block = frame / spb;
+    const Uint32 within = (Uint32) (frame % spb);
+    const Sint64 pos = fmt->data_starting_offset +
+                       (Sint64) block * fmt->wBlockAlign;
+    const Sint64 origpos = SDL_TellIO(internal->io);
+    const Uint32 origsampsleft = fmt->fmt.adpcm.samples_left_in_block;
+    const int origqueued = fmt->fmt.adpcm.frame_queued;
+    Uint32 i;
+    Sint64 rc;
+
+    rc = SDL_SeekIO(internal->io, pos, SDL_IO_SEEK_SET);
+    BAIL_IF_MACRO(rc != pos, ERR_IO_ERROR, 0);
+
+    /* Seeking to the very end is legal: leave an empty, EOF-ready state. */
+    if (block == block_count && within == 0)
+    {
+        w->bytesLeft = 0;
+        fmt->fmt.adpcm.samples_left_in_block = 0;
+        fmt->fmt.adpcm.frame_queued = 0;
+        return 1;
+    } /* if */
+
+    /* Include the current block: reading its header consumes one block
+       worth of bytesLeft on its own. */
+    w->bytesLeft = (Uint32) (fmt->total_bytes -
+                             block * fmt->wBlockAlign);
+
+    if (!read_adpcm_block_headers(sample))
+    {
+        SDL_SeekIO(internal->io, origpos, SDL_IO_SEEK_SET);
+        fmt->fmt.adpcm.samples_left_in_block = origsampsleft;
+        fmt->fmt.adpcm.frame_queued = origqueued;
+        return 0;
+    } /* if */
+
+    /*
+     * The header supplies frame 0 (iSamp2) and frame 1 (iSamp1). Decode
+     *  forward to the requested frame: after decoding nibbles 1..within-1,
+     *  iSamp1 holds frame `within`. That is exactly the state the normal
+     *  read loop is in right after emitting frame within-1, so no special
+     *  output flag is needed; only frame 0 of a block needs the queued
+     *  iSamp2 emit.
+     */
+    for (i = 1; i < within; i++)
+    {
+        if (!decode_adpcm_sample_frame(sample))
+        {
+            SDL_SeekIO(internal->io, origpos, SDL_IO_SEEK_SET);
+            fmt->fmt.adpcm.samples_left_in_block = origsampsleft;
+            fmt->fmt.adpcm.frame_queued = origqueued;
+            return 0;
+        } /* if */
+    } /* for */
+
+    if (within == 0)
+    {
+        fmt->fmt.adpcm.samples_left_in_block = spb;
+        fmt->fmt.adpcm.frame_queued = 1;
+    } /* if */
+    else
+    {
+        fmt->fmt.adpcm.samples_left_in_block = spb - within;
+        fmt->fmt.adpcm.frame_queued = 0;
+    } /* else */
+    return 1;
+} /* seek_frame_fmt_adpcm */
+
+
+int __Sound_WAV_LoopInfo(Sound_Sample *sample, Uint64 *total_frames,
+                         int *loop_capable)
+{
+    Sound_SampleInternal *internal = (Sound_SampleInternal *) sample->opaque;
+    wav_t *w = (wav_t *) internal->decoder_private;
+    fmt_t *fmt = w->fmt;
+
+    *loop_capable = 0;
+    *total_frames = 0;
+
+    if ((sample->actual.channels != 1) && (sample->actual.channels != 2))
+        return 1;  /* reported as not capable, not an I/O failure. */
+
+    if (fmt->wFormatTag == FMT_NORMAL && fmt->wBitsPerSample == 16)
+    {
+        if (fmt->sample_frame_size == 0)
+            return 1;
+        *total_frames = (Uint64) fmt->total_bytes / fmt->sample_frame_size;
+        *loop_capable = 1;
+    } /* if */
+    else if (fmt->wFormatTag == FMT_ADPCM)
+    {
+        const Uint32 spb = fmt->fmt.adpcm.wSamplesPerBlock;
+        const Uint64 block_count =
+            (spb != 0) ? (Uint64) fmt->total_bytes / fmt->wBlockAlign : 0;
+        if (spb == 0 || fmt->wBlockAlign == 0)
+            return 1;
+        *total_frames = block_count * spb;
+        *loop_capable = 1;
+    } /* if */
+
+    return 1;
+} /* __Sound_WAV_LoopInfo */
+
+
+int __Sound_WAV_SeekFrame(Sound_Sample *sample, Uint64 frame)
+{
+    Sound_SampleInternal *internal = (Sound_SampleInternal *) sample->opaque;
+    wav_t *w = (wav_t *) internal->decoder_private;
+    fmt_t *fmt = w->fmt;
+
+    if (fmt->wFormatTag == FMT_ADPCM)
+        return seek_frame_fmt_adpcm(sample, frame);
+    return seek_frame_fmt_normal(sample, frame);
+} /* __Sound_WAV_SeekFrame */
 
 
 /*

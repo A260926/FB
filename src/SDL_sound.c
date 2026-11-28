@@ -15,6 +15,7 @@
 
 #define __SDL_SOUND_INTERNAL__
 #include "SDL_sound_internal.h"
+#include "SDL_sound_loop.h"
 
 /* The various decoder drivers... */
 
@@ -566,6 +567,7 @@ void Sound_FreeSample(Sound_Sample *sample)
     SDL_UnlockMutex(samplelist_mutex);
 
     /* nuke it... */
+    __Sound_LoopDestroy(sample);
     internal->funcs->close(sample);
 
     if (internal->io != NULL)  /* this condition is a "just in case" thing. */
@@ -592,6 +594,11 @@ int Sound_SetBufferSize(Sound_Sample *sample, Uint32 newSize)
     internal->buffer = sample->buffer = newBuf;
     internal->buffer_size = sample->buffer_size = newSize;
 
+    /* Keep the loop scene's private decoder buffer in step; this neither
+       drops audio nor resets the repeat counters. */
+    if (!__Sound_LoopResizeStaging(sample, newSize))
+        return 0;
+
     return 1;
 } /* Sound_SetBufferSize */
 
@@ -604,6 +611,11 @@ int Sound_SetDesiredFormat(Sound_Sample *sample, const SDL_AudioSpec *desired)
     BAIL_IF_MACRO(!initialized, ERR_NOT_INITIALIZED, 0);
     BAIL_IF_MACRO(sample == NULL, ERR_INVALID_ARGUMENT, 0);
     internal = ((Sound_SampleInternal *) sample->opaque);
+
+    /* The loop clock is derived from the current desired spec; changing it
+       mid-generation would invalidate that math, so refuse while looping. */
+    if (internal->loop != NULL)
+        BAIL_MACRO("Loop: reconfigure the desired format without a loop", 0);
 
     /* no conversion necessary. */
     if (!desired || (SDL_memcmp(desired, &sample->actual, sizeof (*desired)) == 0)) {
@@ -654,12 +666,23 @@ Uint32 Sound_Decode(Sound_Sample *sample)
     SDL_assert(internal->buffer != NULL);
     SDL_assert(internal->buffer_size > 0);
 
+    /* A loop configuration can only be installed before the first decode
+       of a playback generation; Rewind() clears this again. */
+    internal->decode_started = true;
+
     /* No AudioStream? No conversion. Decode right into the buffer and return it. */
     if (!internal->stream)
     {
+        Uint32 br;
+
         /* reset EAGAIN. Decoder can flip it back on if it needs to. */
         sample->flags &= ~SOUND_SAMPLEFLAG_EAGAIN;
-        return internal->funcs->read(sample);
+        br = internal->loop ? __Sound_LoopRead(sample)
+                           : internal->funcs->read(sample);
+        if (br > 0)
+            __Sound_LoopClockDelivered(
+                sample, (Uint32) br / (Uint32) SDL_AUDIO_FRAMESIZE(sample->desired));
+        return br;
     } /* if */
 
     /* call into the decoder several times until we have enough data. */
@@ -673,7 +696,8 @@ Uint32 Sound_Decode(Sound_Sample *sample)
 
         /* reset EAGAIN. Decoder can flip it back on if it needs to. */
         sample->flags &= ~SOUND_SAMPLEFLAG_EAGAIN;
-        br = internal->funcs->read(sample);
+        br = internal->loop ? __Sound_LoopRead(sample)
+                            : internal->funcs->read(sample);
 
         /* if the sample hit an error or EOF, note it, but don't let these flags
            be set for the calling app until the stream is empty too. */
@@ -715,6 +739,10 @@ Uint32 Sound_Decode(Sound_Sample *sample)
         } /* if */
 
         SDL_assert(br > 0);
+        /* Clock only fully delivered desired-format frames; internal
+           readahead still held in the stream does not advance it. */
+        __Sound_LoopClockDelivered(
+            sample, (Uint32) br / (Uint32) SDL_AUDIO_FRAMESIZE(sample->desired));
         return (Uint32) br;
     } /* if */
 
@@ -779,11 +807,21 @@ int Sound_Rewind(Sound_Sample *sample)
     BAIL_IF_MACRO(!initialized, ERR_NOT_INITIALIZED, 0);
 
     internal = (Sound_SampleInternal *) sample->opaque;
+
+    /* With a loop scene, rewinding restarts the logical input at frame zero
+       (zero converter history) while keeping the loop configuration. */
+    if (internal->loop != NULL)
+        return __Sound_LoopRewind(sample);
+
     if (!internal->funcs->rewind(sample))
     {
         sample->flags |= SOUND_SAMPLEFLAG_ERROR;
         return 0;
     } /* if */
+
+    /* Rewind returns to a pre-decode position, so a loop may be configured
+       afterwards. */
+    internal->decode_started = false;
 
     sample->flags &= ~SOUND_SAMPLEFLAG_EAGAIN;
     sample->flags &= ~SOUND_SAMPLEFLAG_ERROR;
@@ -802,6 +840,11 @@ int Sound_Seek(Sound_Sample *sample, Uint32 ms)
         BAIL_MACRO(ERR_CANNOT_SEEK, 0);
 
     internal = (Sound_SampleInternal *) sample->opaque;
+
+    /* Millisecond seeking cannot express frame-accurate loop positions. */
+    if (internal->loop != NULL)
+        BAIL_MACRO("Loop: use Sound_SeekLoopFrame() while looping", 0);
+
     BAIL_IF_MACRO(!internal->funcs->seek(sample, ms), NULL, 0);
 
     sample->flags &= ~SOUND_SAMPLEFLAG_EAGAIN;
@@ -809,7 +852,7 @@ int Sound_Seek(Sound_Sample *sample, Uint32 ms)
     sample->flags &= ~SOUND_SAMPLEFLAG_EOF;
 
     return 1;
-} /* Sound_Rewind */
+} /* Sound_Seek */
 
 
 Sint32 Sound_GetDuration(Sound_Sample *sample)
@@ -819,6 +862,28 @@ Sint32 Sound_GetDuration(Sound_Sample *sample)
     internal = (Sound_SampleInternal *) sample->opaque;
     return internal->total_time;
 } /* Sound_GetDuration */
+
+
+int Sound_SetLoop(Sound_Sample *sample, Uint64 start, Uint64 end,
+                  Uint32 additional_repeats)
+{
+    BAIL_IF_MACRO(!initialized, ERR_NOT_INITIALIZED, 0);
+    return __Sound_LoopConfigure(sample, start, end, additional_repeats);
+} /* Sound_SetLoop */
+
+
+int Sound_SeekLoopFrame(Sound_Sample *sample, Uint64 logical_frame)
+{
+    BAIL_IF_MACRO(!initialized, ERR_NOT_INITIALIZED, 0);
+    return __Sound_LoopSeek(sample, logical_frame);
+} /* Sound_SeekLoopFrame */
+
+
+int Sound_GetLoopPosition(Sound_Sample *sample, Sound_LoopPosition *pos)
+{
+    BAIL_IF_MACRO(!initialized, ERR_NOT_INITIALIZED, 0);
+    return __Sound_LoopGetPosition(sample, pos);
+} /* Sound_GetLoopPosition */
 
 
 /* Utility functions ... */

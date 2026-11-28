@@ -1,0 +1,2 @@
+/usr/bin/ar qc libtask_sound.a CMakeFiles/task_sound.dir/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/src/SDL_sound.c.o CMakeFiles/task_sound.dir/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/src/SDL_sound_wav.c.o CMakeFiles/task_sound.dir/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/src/SDL_sound_loop.c.o
+/usr/bin/ranlib libtask_sound.a

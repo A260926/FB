@@ -44,6 +44,39 @@ SDL_sound always supports the following file formats internally:
 
 Please read docs/INSTALL.txt.
 
+## Finite loop regions (WAV)
+
+For seekable 16-bit PCM and Microsoft ADPCM mono/stereo RIFF/WAVE files,
+`Sound_SetLoop()` configures a finite loop in native sample frames without
+storing an expanded copy: the logical input is the source material `[0,end)`,
+the region `[start,end)` repeated `additional_repeats` times, then the tail
+`[end,N)`. A repeat count of zero leaves the material unchanged while still
+enabling the frame-accurate position query and seek.
+
+There are two kinds of repositioning, and they treat converter history
+differently:
+
+- **Natural backjumps** happen inside the decoder. When the playhead reaches
+  `end` while repeats remain, the decoder is re-seeked to `start`, but the
+  same `SDL_AudioStream` keeps receiving every repeat and the tail. It is
+  never flushed, cleared or recreated, so resampling stays continuous across
+  the whole logical input; the stream is only flushed once, when the logical
+  input ends.
+- **Explicit seeks** through `Sound_SeekLoopFrame()` start a new playback
+  generation from the target frame (zero to the logical total, inclusive).
+  Queued PCM, pending EOF/error state and the converter's filter history are
+  cleared, the output frame counter restarts at zero, and the loop
+  configuration and repeat relationship are retained. The millisecond
+  `Sound_Seek()` is refused while a loop is installed; `Sound_Rewind()` is
+  equivalent to seeking to logical frame zero.
+
+`Sound_GetLoopPosition()` reports the delivered-frame clock (frames actually
+handed to the caller, not the decoder's readahead) with exact integer math,
+and maps the logical playhead back to the source frame and the repeats still
+ahead. Loop configuration may only be installed before the first decode of a
+generation or after `Sound_Rewind()`; invalid regions, overflowing totals and
+unsupported formats are rejected with the previous configuration preserved.
+
 ## Reporting bugs/commenting:
 
 Please visit https://github.com/icculus/SDL_sound/issues for the bug tracker.

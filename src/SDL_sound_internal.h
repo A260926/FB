@@ -260,6 +260,11 @@ typedef struct __SOUND_SAMPLEINTERNAL__
     Sint32 total_time;
     Uint32 mix_position;
     MixFunc mix;
+
+    /* Finite region looping; NULL unless Sound_SetLoop() succeeded. */
+    void *loop;
+    /* Set once the decoder has been asked for data, until Sound_Rewind(). */
+    bool decode_started;
 } Sound_SampleInternal;
 
 

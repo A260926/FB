@@ -745,6 +745,116 @@ extern SDL_DECLSPEC int SDLCALL Sound_Rewind(Sound_Sample *sample);
  */
 extern SDL_DECLSPEC int SDLCALL Sound_Seek(Sound_Sample *sample, Uint32 ms);
 
+
+/**
+ * Position information for a finite loop region.
+ *
+ * All frame counts are in complete sample frames (one sample per channel).
+ *
+ * \since This struct is available since SDL_sound 3.3.0.
+ *
+ * \sa Sound_GetLoopPosition
+ */
+typedef struct Sound_LoopPosition
+{
+    Uint64 logical_frame;    /**< Playhead in the expanded logical input. */
+    Uint64 source_frame;     /**< Same playhead mapped onto the source WAV. */
+    Uint64 output_frame;     /**< Desired-format frames delivered since the
+                                  last explicit seek. */
+    Uint64 remaining_repeats;/**< Extra loop passes still ahead. */
+} Sound_LoopPosition;
+
+
+/**
+ * Configure a finite loop region for a seekable WAV sample.
+ *
+ * The logical input becomes the source material frames [0,end), then the
+ * region [start,end) repeated additional_repeats times, then the tail
+ * [end,N). Only the region and repeat count are stored; the expanded audio
+ * is never materialized. A repeat count of zero reproduces the original
+ * material while still enabling position queries and frame seeking.
+ *
+ * Currently only 16-bit PCM and Microsoft ADPCM mono/stereo RIFF/WAVE files
+ * are accepted; other formats fail without changing existing state.
+ *
+ * The natural backjumps happen inside the decoder and keep using the same
+ * SDL_AudioStream, so resampling history stays continuous across repeats;
+ * the stream is neither flushed, cleared nor recreated until the logical
+ * input ends.
+ *
+ * Loop configuration is only allowed before the first Sound_Decode() of a
+ * playback generation, or after Sound_Rewind(). Invalid regions, repeat
+ * counts whose total length would overflow Uint64, and unsupported formats
+ * are rejected with the previous configuration left intact.
+ *
+ * On success playback starts at logical frame zero with no converter
+ * history.
+ *
+ * \param sample the seekable WAV Sound_Sample.
+ * \param start first frame of the loop region, with 0 <= start < end.
+ * \param end one past the last frame of the loop region, with end <= N.
+ * \param additional_repeats number of extra plays of [start,end).
+ * \returns nonzero on success, zero on error; see Sound_GetError().
+ *
+ * \since This function is available since SDL_sound 3.3.0.
+ *
+ * \sa Sound_SeekLoopFrame
+ * \sa Sound_GetLoopPosition
+ * \sa Sound_Rewind
+ */
+extern SDL_DECLSPEC int SDLCALL Sound_SetLoop(Sound_Sample *sample,
+                                              Uint64 start, Uint64 end,
+                                              Uint32 additional_repeats);
+
+
+/**
+ * Seek to a frame of the expanded logical input.
+ *
+ * The target, which may range from zero to the logical total inclusive,
+ * starts a new playback generation: the decoder is repositioned (frame
+ * accurately, including inside ADPCM blocks), queued PCM, pending EOF/error
+ * state and converter filter history are cleared, and the output frame
+ * counter restarts at zero. The loop configuration and the configured
+ * repeat count are retained; only the repeats still ahead are recomputed.
+ *
+ * Out-of-range targets are rejected before the backend is touched, leaving
+ * the current scene unchanged. If the underlying seek fails, the sample is
+ * put in SOUND_SAMPLEFLAG_ERROR and no previously queued audio is
+ * delivered; a later successful seek recovers it.
+ *
+ * \param sample the looping Sound_Sample.
+ * \param logical_frame target frame in the expanded logical input.
+ * \returns nonzero on success, zero on error; see Sound_GetError().
+ *
+ * \since This function is available since SDL_sound 3.3.0.
+ *
+ * \sa Sound_SetLoop
+ * \sa Sound_GetLoopPosition
+ */
+extern SDL_DECLSPEC int SDLCALL Sound_SeekLoopFrame(Sound_Sample *sample,
+                                                    Uint64 logical_frame);
+
+
+/**
+ * Report the delivered-frame position of a looping sample.
+ *
+ * This tracks frames actually delivered to the caller, not the decoder's
+ * readahead position: internal buffering and queries themselves do not move
+ * the clock. The logical position is advanced with exact integer
+ * quotient/remainder math from the desired-format output frame count.
+ *
+ * \param sample the looping Sound_Sample.
+ * \param pos filled in with the current position on success.
+ * \returns nonzero on success, zero if no loop is configured.
+ *
+ * \since This function is available since SDL_sound 3.3.0.
+ *
+ * \sa Sound_LoopPosition
+ * \sa Sound_SetLoop
+ */
+extern SDL_DECLSPEC int SDLCALL Sound_GetLoopPosition(Sound_Sample *sample,
+                                                      Sound_LoopPosition *pos);
+
 #ifdef __cplusplus
 }
 #endif

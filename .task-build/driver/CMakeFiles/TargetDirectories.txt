@@ -1,0 +1,12 @@
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/task_sound.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/native-baseline.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/api-probe.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/loop-example.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/task-target.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/output-probe.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/sdl/CMakeFiles/SDL3-static.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/sdl/CMakeFiles/SDL_uclibc.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/sdl/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS75FE31DB2B18U16946/attempts/20261128T162054544139Z/repo/.task-build/driver/sdl/CMakeFiles/rebuild_cache.dir
