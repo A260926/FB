@@ -291,6 +291,22 @@ typedef struct DMirEffects {
     int32_t shape;
 } DMirEffects;
 
+// Inputs for temporal reprojection of a batched geometry instance.
+// All fields describe the PREVIOUS frame, in the same view-space as the
+// cage passed to dmir_batcher_add_motion describes the current frame.
+// * previous_cage: array of 8 triplets of (x,y,z) view-space coordinates
+//   of the previous frame's cage corners (same layout as cage).
+// * previous_viewport: viewport used when the previous frame was rendered.
+// * previous_frustum: frustum parameters used when the previous frame
+//   was rendered.
+// dmir_batcher_add_motion copies all of these values, so the caller may
+//   reuse or free the struct (and the previous_cage array) afterwards.
+typedef struct DMirMotionInput {
+    float previous_cage[24];
+    DMirRect previous_viewport;
+    DMirFrustum previous_frustum;
+} DMirMotionInput;
+
 // Each batched geometry may be split into one or more
 // of these structs (depending on the cage deformation).
 // * group: same value that was passed to dmir_batcher_add(...)
@@ -340,6 +356,15 @@ enum DMirStats {
 typedef struct DMirFramebuffer {
     DMirDepth* depth;
     DMirVoxelRef* voxel;
+    // Temporal reprojection channels, laid out with the same row stride
+    // as depth/voxel (see dmir_row_size). motion stores two consecutive
+    // floats (dx, dy) per pixel, so its allocation holds 2 pixels-per-row
+    // values per row. When motion_valid[i] is non-zero, motion[2*i] and
+    // motion[2*i+1] hold the previous-frame screen position of the same
+    // sample minus the current-frame screen position, in pixels. When
+    // motion_valid[i] is zero, both motion components are zero.
+    float* motion;
+    uint8_t* motion_valid;
     uint32_t size_x;
     uint32_t size_y;
     uint32_t row_shift;
@@ -452,6 +477,20 @@ void dmir_batcher_free(DMirBatcher* batcher);
 void dmir_batcher_reset(DMirBatcher* batcher, DMirRect viewport, DMirFrustum frustum);
 void dmir_batcher_add(DMirBatcher* batcher, DMirFramebuffer* framebuffer,
     uint32_t group, float* cage, DMirGeometry* geometry, DMirAddress root, DMirEffects effects);
+// Like dmir_batcher_add, but also stores the previous-frame cage/viewport/
+// frustum needed to emit per-pixel motion vectors for this instance. The
+// motion input is copied by value; the caller keeps ownership of it.
+// Pixels drawn by an instance added through this function carry a valid
+// motion vector (unless the reprojected sample falls outside the previous
+// frustum's depth range, in which case motion_valid is 0 and the vector
+// is zeroed). Instances added through dmir_batcher_add never write valid
+// motion: pixels they win keep motion_valid cleared. The same geometry
+// may be submitted multiple times with independent motion inputs; the
+// group value does not need to be unique. Motion is computed for
+// DMIR_SHAPE_RECT splats only.
+void dmir_batcher_add_motion(DMirBatcher* batcher, DMirFramebuffer* framebuffer,
+    uint32_t group, float* cage, DMirGeometry* geometry, DMirAddress root,
+    DMirEffects effects, const DMirMotionInput* motion);
 void dmir_batcher_sort(DMirBatcher* batcher);
 void dmir_batcher_affine_get(DMirBatcher* batcher, DMirAffineInfo** affine_infos, uint32_t* count);
 

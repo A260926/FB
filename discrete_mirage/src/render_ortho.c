@@ -30,9 +30,11 @@ static void RENDER_ORTHO(MODE)(LocalVariables* v, OrthoStackItem* stack,
         v->position.z = stack->center.z + stack->deltas[v->octant].z;
         #if defined(MODE_TREE)
         v->node_ref = stack->traversal.node[v->octant];
-        #elif defined(MODE_EVAL)
-        node_box_child(&stack->node_box, v->octant, &v->node_box);
         #endif
+        // Both modes need the actual node box: motion vectors must
+        // identify the exact spatial node providing the voxel reference,
+        // even when several nodes share the same data_ref.
+        node_box_child(&stack->node_box, v->octant, &v->node_box);
         
         skip_initialization:;
         

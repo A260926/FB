@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "discrete_mirage.h"
 
@@ -319,10 +320,16 @@ typedef struct Fragment {
     int32_t y;
     Depth z;
     Address data_ref;
+    float motion_dx;
+    float motion_dy;
+    uint8_t motion_valid;
 } Fragment;
 
 typedef struct Subtree {
     AffineID affine_id;
+    // Index into BatcherInternal.motions, or -1 for instances added
+    // through dmir_batcher_add (no valid motion for their pixels).
+    SInt motion_id;
     ProjectedVertex cage[CAGE_SIZE];
     NodeBox node_box;
     uint64_t node_ref;
@@ -332,6 +339,23 @@ typedef struct Subtree {
     Rect rect;
     SInt next;
 } Subtree;
+
+// Per-instance temporal reprojection state. Every subtree produced by a
+// dmir_batcher_add_motion call refers (by index) to one of these entries.
+// The values are owned copies of the corresponding DMirMotionInput fields.
+typedef struct MotionInfo {
+    Vector3F previous_cage[CAGE_SIZE];
+    Rect previous_viewport;
+    Frustum previous_frustum;
+    // Cached projection parameters derived from previous_viewport/frustum
+    float prev_scale_xy;
+    float prev_scale_c;
+    float prev_scale_z;
+    float prev_offset_x;
+    float prev_offset_y;
+    float prev_clamp_z;
+    SInt prev_valid;
+} MotionInfo;
 
 #ifdef DMIR_ROW_POW2
 #define PIXEL_INDEX(buf, x, y) ((x) + ((y) << (buf)->api.row_shift))
@@ -456,11 +480,14 @@ typedef struct BatcherInternal {
     Batcher api;
     AffineInfo* affine;
     Subtree* subtrees;
+    MotionInfo* motions;
     GridStackItem* stack;
     SInt affine_size;
     SInt subtrees_size;
+    SInt motions_size;
     SInt affine_count;
     SInt subtrees_count;
+    SInt motions_count;
     SInt sorted_head;
     float scale_xy;
     float scale_c;
@@ -600,6 +627,64 @@ static inline void project(ProjectedVertex* vertex, BatcherInternal* batcher) {
     vertex->projection.y = batcher->offset_y + vertex->position.y * vertex->scale;
     // If not valid, assign NaN afterwards so that it's ignored in max scale calculations
     if (vertex->position.z <= batcher->clamp_z) vertex->scale = NAN;
+}
+
+// Trilinear interpolation of a cage's view-space positions.
+// Cage corners follow the GRID2(x,y,z) = x + 2*(y + 2*z) layout, and
+// (u,v,w) are normalized [0,1] coordinates inside that cage.
+static inline Vector3F trilerp_cage(const Vector3F* cage, float u, float v, float w) {
+    float wx[2] = {1.0f - u, u};
+    float wy[2] = {1.0f - v, v};
+    float wz[2] = {1.0f - w, w};
+    Vector3F result = {0.0f, 0.0f, 0.0f};
+    for (SInt iz = 0; iz < 2; iz++) {
+        for (SInt iy = 0; iy < 2; iy++) {
+            for (SInt ix = 0; ix < 2; ix++) {
+                float weight = wx[ix] * wy[iy] * wz[iz];
+                const Vector3F* corner = cage + GRID2(ix, iy, iz);
+                result.x += corner->x * weight;
+                result.y += corner->y * weight;
+                result.z += corner->z * weight;
+            }
+        }
+    }
+    return result;
+}
+
+// Same as trilerp_cage, but for the renderer's projected cage whose
+// positions are the first field of each ProjectedVertex entry.
+static inline Vector3F trilerp_projected(const ProjectedVertex* cage, float u, float v, float w) {
+    float wx[2] = {1.0f - u, u};
+    float wy[2] = {1.0f - v, v};
+    float wz[2] = {1.0f - w, w};
+    Vector3F result = {0.0f, 0.0f, 0.0f};
+    for (SInt iz = 0; iz < 2; iz++) {
+        for (SInt iy = 0; iy < 2; iy++) {
+            for (SInt ix = 0; ix < 2; ix++) {
+                float weight = wx[ix] * wy[iy] * wz[iz];
+                const Vector3F* corner = &cage[GRID2(ix, iy, iz)].position;
+                result.x += corner->x * weight;
+                result.y += corner->y * weight;
+                result.z += corner->z * weight;
+            }
+        }
+    }
+    return result;
+}
+
+// Projects a view-space point with explicitly supplied camera parameters.
+// clamp_z follows the same NaN-on-ortho convention as the batcher's field;
+// the MAX macro keeps the finite input value when comparing against NaN.
+static inline Vector2F project_with_params(Vector3F position,
+    float scale_xy, float scale_c, float scale_z,
+    float offset_x, float offset_y, float clamp_z)
+{
+    float clamped_z = MAX(position.z, clamp_z);
+    float scale = scale_xy / (scale_c + scale_z * clamped_z);
+    Vector2F result;
+    result.x = offset_x + position.x * scale;
+    result.y = offset_y + position.y * scale;
+    return result;
 }
 
 #define GRID_CENTER(grid, component) (grid[GRID3(1,1,1)].component)
@@ -872,11 +957,16 @@ static inline void write_pixel(FramebufferInternal* framebuffer, SInt i,
     framebuffer->api.voxel[i].voxel_id = data_ref;
 }
 
-static inline void add_fragment(Fragment** fragments, SInt x, SInt y, Depth depth, Address data_ref) {
+static inline void add_fragment(Fragment** fragments, SInt x, SInt y, Depth depth,
+    Address data_ref, float motion_dx, float motion_dy, uint8_t motion_valid)
+{
     fragments[0]->x = x;
     fragments[0]->y = y;
     fragments[0]->z = depth;
     fragments[0]->data_ref = data_ref;
+    fragments[0]->motion_dx = motion_dx;
+    fragments[0]->motion_dy = motion_dy;
+    fragments[0]->motion_valid = motion_valid;
     fragments[0]++;
 }
 
@@ -899,24 +989,30 @@ static inline void add_fragment(Fragment** fragments, SInt x, SInt y, Depth dept
 
 #ifdef DMIR_USE_SPLAT_DEFERRED
 #if STENCIL_BITS > 0
-#define SPLAT(framebuffer, fragments, x, y, depth, affine_id, data_ref, stop) {\
+#define SPLAT(framebuffer, fragments, x, y, depth, affine_id, data_ref,\
+    motion_dx, motion_dy, motion_valid, stop) {\
     STAT_INCREMENT(framebuffer, DMIR_FRAGMENTS_ADDED);\
-    add_fragment(&(fragments), x, y, depth, data_ref);\
+    add_fragment(&(fragments), x, y, depth, data_ref, motion_dx, motion_dy, motion_valid);\
 }
 #else
-#define SPLAT(framebuffer, fragments, x, y, depth, affine_id, data_ref, stop) {\
+#define SPLAT(framebuffer, fragments, x, y, depth, affine_id, data_ref,\
+    motion_dx, motion_dy, motion_valid, stop) {\
     STAT_INCREMENT(framebuffer, DMIR_FRAGMENTS_ADDED);\
     CHECK_AND_WRITE_DEPTH(framebuffer, x, y, depth, stop);\
-    add_fragment(&(fragments), x, y, depth, data_ref);\
+    add_fragment(&(fragments), x, y, depth, data_ref, motion_dx, motion_dy, motion_valid);\
 }
 #endif
 #else
-#define SPLAT(framebuffer, fragments, x, y, depth, affine_id, data_ref, stop) {\
+#define SPLAT(framebuffer, fragments, x, y, depth, affine_id, data_ref,\
+    motion_dx, motion_dy, motion_valid, stop) {\
     STAT_INCREMENT(framebuffer, DMIR_FRAGMENTS_ADDED);\
     CHECK_AND_WRITE_DEPTH(framebuffer, x, y, depth, stop);\
     {\
         SInt i = PIXEL_INDEX(framebuffer, x, y);\
         write_pixel(framebuffer, i, affine_id, data_ref);\
+        framebuffer->api.motion_valid[i] = motion_valid;\
+        framebuffer->api.motion[2*i] = motion_dx;\
+        framebuffer->api.motion[2*i+1] = motion_dy;\
     }\
 }
 #endif
@@ -1215,6 +1311,12 @@ typedef struct LocalVariables {
     MapInfo map;
     Stencil* local_stencil;
     AffineID affine_id;
+    SInt motion_id;
+    // Cage and model-root node box of the subtree currently being rendered;
+    // the cage is stored locally so ortho traversal can interpolate it
+    // without walking back through the cage-subdivision grid stack.
+    ProjectedVertex motion_cage[CAGE_SIZE];
+    NodeBox motion_subtree_box;
     int32_t max_stack_level;
     int32_t max_level;
     int32_t shape;
@@ -1235,6 +1337,66 @@ typedef struct LocalVariables {
     uint32_t map_traversals_exist;
     Traversal map_traversals[9];
 } LocalVariables;
+
+// Calculates the motion vector for the node identified by global_box,
+// whose coordinates are model-root [0,1]^3 node boxes (the same convention
+// used by DMirNodeBox during traversal). The current frame samples the
+// subtree's cage with the node's subtree-local coordinate, while the
+// previous frame samples the stored model-root cage with the global
+// coordinate. Returns 0 (and zeroes the vector) when no motion input
+// exists or the reprojected view point lies outside the previous
+// frustum's valid depth range.
+static uint8_t calculate_motion(LocalVariables* v, const NodeBox* global_box,
+    float* out_dx, float* out_dy)
+{
+    *out_dx = 0.0f;
+    *out_dy = 0.0f;
+
+    if (v->motion_id < 0) return 0;
+
+    MotionInfo* motion = v->batcher->motions + v->motion_id;
+    if (!motion->prev_valid) return 0;
+
+    SInt local_level = global_box->level - v->motion_subtree_box.level;
+    float local_denom = (float)(1 << local_level);
+    float lu = ((float)global_box->x + 0.5f) / local_denom - (float)v->motion_subtree_box.x;
+    float lv = ((float)global_box->y + 0.5f) / local_denom - (float)v->motion_subtree_box.y;
+    float lw = ((float)global_box->z + 0.5f) / local_denom - (float)v->motion_subtree_box.z;
+
+    float global_denom = (float)(1 << global_box->level);
+    float gu = ((float)global_box->x + 0.5f) / global_denom;
+    float gv = ((float)global_box->y + 0.5f) / global_denom;
+    float gw = ((float)global_box->z + 0.5f) / global_denom;
+
+    Vector3F current_view = trilerp_projected(v->motion_cage, lu, lv, lw);
+    Vector3F previous_view = trilerp_cage(motion->previous_cage, gu, gv, gw);
+
+    // Only the previous depth range invalidates the vector; previous-frame
+    // occlusion is deliberately not taken into account.
+    if (!(previous_view.z >= motion->previous_frustum.min_depth)) return 0;
+    if (!(previous_view.z <= motion->previous_frustum.max_depth)) return 0;
+
+    BatcherInternal* batcher = v->batcher;
+    Vector2F current_screen = project_with_params(current_view,
+        batcher->scale_xy, batcher->scale_c, batcher->scale_z,
+        batcher->offset_x, batcher->offset_y, batcher->clamp_z);
+    Vector2F previous_screen = project_with_params(previous_view,
+        motion->prev_scale_xy, motion->prev_scale_c, motion->prev_scale_z,
+        motion->prev_offset_x, motion->prev_offset_y, motion->prev_clamp_z);
+
+    *out_dx = previous_screen.x - current_screen.x;
+    *out_dy = previous_screen.y - current_screen.y;
+    return 1;
+}
+
+// Resolves the motion payload for a splat sample; always produces the
+// full (dx, dy, valid) triple so that overwriting a pixel also clears
+// any motion written by an older instance.
+static inline void resolve_motion(LocalVariables* v, const NodeBox* sample_box,
+    float* dx, float* dy, uint8_t* valid)
+{
+    *valid = calculate_motion(v, sample_box, dx, dy);
+}
 
 typedef struct CircleParams {
     Coord radius;
@@ -1306,10 +1468,12 @@ static void draw_circle(LocalVariables* v, OrthoStackItem* stack) {
             SInt abs_x = x + v->offset_x;
             SInt abs_y = y + v->offset_y;
             CHECK_AND_WRITE_STENCIL(v->framebuffer, abs_x, abs_y, continue);
+            float mdx, mdy; uint8_t mvalid;
+            resolve_motion(v, &v->node_box, &mdx, &mdy, &mvalid);
             SPLAT(v->framebuffer, v->fragments, abs_x, abs_y, v->position.z,
-                v->affine_id, v->data_ref, continue);
+                v->affine_id, v->data_ref, mdx, mdy, mvalid, continue);
         }
-        
+
         c.distance_2_y += c.start_dy + c.step_add_2;
         c.start_dy += c.step_add;
     }
@@ -1335,14 +1499,17 @@ static inline void draw_splat(LocalVariables* v, OrthoStackItem* stack) {
     }
     
     RECT_CLIP(v->rect, v->clip_rect);
-    
+
+    float mdx, mdy; uint8_t mvalid;
+    resolve_motion(v, &v->node_box, &mdx, &mdy, &mvalid);
+
     for (SInt y = v->rect.min_y; y <= v->rect.max_y; y++) {
         for (SInt x = v->rect.min_x; x <= v->rect.max_x; x++) {
             SInt abs_x = x + v->offset_x;
             SInt abs_y = y + v->offset_y;
             CHECK_AND_WRITE_STENCIL(v->framebuffer, abs_x, abs_y, continue);
             SPLAT(v->framebuffer, v->fragments, abs_x, abs_y, v->position.z,
-                v->affine_id, v->data_ref, continue);
+                v->affine_id, v->data_ref, mdx, mdy, mvalid, continue);
         }
     }
     
@@ -1386,7 +1553,7 @@ static void draw_map8(LocalVariables* v, OrthoStackItem* stack) {
             
             uint32_t octant = v->queues_forward[mask_xy].octants & 7;
             Depth z = v->position.z + stack->deltas[octant].z;
-            
+
             if (!v->is_cube) {
                 if (!v->map_traversals_exist) {
                     if (!v->geometry->traverse_next(
@@ -1396,9 +1563,16 @@ static void draw_map8(LocalVariables* v, OrthoStackItem* stack) {
                 }
                 v->data_ref = v->map_traversals[8].data[octant];
             }
-            
+
+            // The pixel references the selected child node, not the
+            // parent node whose center v->position describes.
+            NodeBox sample_box;
+            node_box_child(&v->node_box, (SInt)octant, &sample_box);
+            float mdx, mdy; uint8_t mvalid;
+            resolve_motion(v, &sample_box, &mdx, &mdy, &mvalid);
+
             SPLAT(v->framebuffer, v->fragments, abs_x, abs_y, z,
-                v->affine_id, v->data_ref, continue);
+                v->affine_id, v->data_ref, mdx, mdy, mvalid, continue);
         }
     }
 }
@@ -1462,12 +1636,17 @@ static void draw_map64(LocalVariables* v, OrthoStackItem* stack) {
             SInt bit0 = ((mask_xy & v->map.mask_bit0) == 0) & 1;
             SInt queue_item = bit0 | (bit1 << 1) | (bit2 << 2);
             SInt octant64 = (v->map.full_queue >> (queue_item << 2)) & 7;
-            
+
             Depth z = v->position.z + stack->deltas[octant64].z;
-            
+
+            // Default sample node is the selected child; the sub-octant
+            // path below replaces it with the actual grandchild.
+            NodeBox sample_box;
+            node_box_child(&v->node_box, octant64, &sample_box);
+
             if (!v->is_cube) {
                 v->data_ref = v->map_traversals[8].data[octant64];
-                
+
                 if (use_suboctants) {
                     uint8_t sub_mask_full = v->map_traversals[8].mask[octant64];
                     if (sub_mask_full != 0) {
@@ -1481,12 +1660,16 @@ static void draw_map64(LocalVariables* v, OrthoStackItem* stack) {
                         uint32_t octant = v->queues_forward[sub_mask].octants & 7;
                         z += DEPTH_HALVE(stack->deltas[octant].z);
                         v->data_ref = v->map_traversals[octant64].data[octant];
+                        node_box_child(&sample_box, (SInt)octant, &sample_box);
                     }
                 }
             }
-            
+
+            float mdx, mdy; uint8_t mvalid;
+            resolve_motion(v, &sample_box, &mdx, &mdy, &mvalid);
+
             SPLAT(v->framebuffer, v->fragments, abs_x, abs_y, z,
-                v->affine_id, v->data_ref, continue);
+                v->affine_id, v->data_ref, mdx, mdy, mvalid, continue);
         }
     }
 }
@@ -1668,12 +1851,14 @@ Bool initialize_ortho(LocalVariables* v, OrthoStackItem* stack, ProjectedVertex*
     }
     
     stack->queue = 0;
-    
+
+    stack->node_box = v->node_box;
+
     v->local_stencil = NULL;
     v->offset_x = 0;
     v->offset_y = 0;
     v->clip_rect = stack->rect;
-    
+
     return TRUE;
 }
 
@@ -1722,13 +1907,15 @@ Framebuffer* dmir_framebuffer_make(uint32_t size_x, uint32_t size_y) {
     if (framebuffer) {
         framebuffer->api.depth = NULL;
         framebuffer->api.voxel = NULL;
-        
+        framebuffer->api.motion = NULL;
+        framebuffer->api.motion_valid = NULL;
+
         framebuffer->stencil_tiles = NULL;
         framebuffer->stencil_x_base = NULL;
         framebuffer->stencil_y_base = NULL;
         framebuffer->stencil_x = NULL;
         framebuffer->stencil_y = NULL;
-        
+
         dmir_framebuffer_resize((Framebuffer*)framebuffer, size_x, size_y);
     }
     
@@ -1738,6 +1925,8 @@ Framebuffer* dmir_framebuffer_make(uint32_t size_x, uint32_t size_y) {
 void framebuffer_free_channels(FramebufferInternal* framebuffer) {
     if (framebuffer->api.depth) free(framebuffer->api.depth);
     if (framebuffer->api.voxel) free(framebuffer->api.voxel);
+    if (framebuffer->api.motion) free(framebuffer->api.motion);
+    if (framebuffer->api.motion_valid) free(framebuffer->api.motion_valid);
     if (framebuffer->stencil_tiles) free(framebuffer->stencil_tiles);
     if (framebuffer->stencil_x_base) free(framebuffer->stencil_x_base);
     if (framebuffer->stencil_y_base) free(framebuffer->stencil_y_base);
@@ -1779,6 +1968,9 @@ void dmir_framebuffer_resize(Framebuffer* framebuffer_ptr, uint32_t size_x, uint
     buffer_size = MAX(buffer_size, 1); // safeguard if width or height is 0
     framebuffer->api.depth = malloc(buffer_size * sizeof(Depth));
     framebuffer->api.voxel = malloc(buffer_size * sizeof(VoxelRef));
+    // Two consecutive floats (dx, dy) per pixel, same row stride as depth/voxel
+    framebuffer->api.motion = malloc((size_t)buffer_size * 2 * sizeof(float));
+    framebuffer->api.motion_valid = malloc(buffer_size * sizeof(uint8_t));
     
     #if STENCIL_BITS > 0
     framebuffer->api.stencil_size_x = STENCIL_SIZE_X;
@@ -1812,9 +2004,14 @@ void dmir_framebuffer_resize(Framebuffer* framebuffer_ptr, uint32_t size_x, uint
 
 void dmir_framebuffer_clear(Framebuffer* framebuffer_ptr) {
     FramebufferInternal* framebuffer = (FramebufferInternal*)framebuffer_ptr;
-    
+
     VoxelRef voxel = {.affine_id = -1, .voxel_id = 0};
-    
+
+    SInt buffer_size = dmir_row_size((Framebuffer*)framebuffer) * framebuffer->api.size_y;
+    memset(framebuffer->api.motion_valid, 0, buffer_size * sizeof(uint8_t));
+    // All-bits-zero is the representation of 0.0f
+    memset(framebuffer->api.motion, 0, (size_t)buffer_size * 2 * sizeof(float));
+
     for (SInt y = 0; y < framebuffer->api.size_y; y++) {
         Depth* depth_row = framebuffer->api.depth + PIXEL_INDEX(framebuffer, 0, y);
         VoxelRef* voxel_row = framebuffer->api.voxel + PIXEL_INDEX(framebuffer, 0, y);
@@ -1849,43 +2046,50 @@ Bool dmir_is_occluded_quad(Framebuffer* framebuffer_ptr, Rect rect, Depth depth)
 
 Batcher* dmir_batcher_make() {
     BatcherInternal* batcher = malloc(sizeof(BatcherInternal));
-    
+
     if (batcher) {
         batcher->affine_size = 1024;
         batcher->affine = malloc(batcher->affine_size * sizeof(AffineInfo));
-        
+
         batcher->subtrees_size = 2048;
         batcher->subtrees = malloc(batcher->subtrees_size * sizeof(Subtree));
-        
+
+        batcher->motions_size = 64;
+        batcher->motions = malloc(batcher->motions_size * sizeof(MotionInfo));
+        batcher->motions_count = 0;
+
         batcher->stack = malloc(MAX_STACK_DEPTH * sizeof(GridStackItem));
-        
+
         batcher->api.split_factor = INFINITY;
         batcher->api.affine_distortion = 1;
         batcher->api.ortho_distortion = 1;
-        
+
         dmir_batcher_reset((Batcher*)batcher, DMIR_RECT_EMPTY, DMIR_FRUSTUM_DEFAULT);
     }
-    
+
     return (Batcher*)batcher;
 }
 
 void dmir_batcher_free(Batcher* batcher_ptr) {
     BatcherInternal* batcher = (BatcherInternal*)batcher_ptr;
-    
+
     if (batcher->affine) free(batcher->affine);
-    
+
     if (batcher->subtrees) free(batcher->subtrees);
-    
+
+    if (batcher->motions) free(batcher->motions);
+
     if (batcher->stack) free(batcher->stack);
-    
+
     free(batcher);
 }
 
 void dmir_batcher_reset(Batcher* batcher_ptr, Rect viewport, Frustum frustum) {
     BatcherInternal* batcher = (BatcherInternal*)batcher_ptr;
-    
+
     batcher->affine_count = 0;
     batcher->subtrees_count = 0;
+    batcher->motions_count = 0;
     batcher->sorted_head = -1;
     
     batcher->api.viewport = viewport;
@@ -1971,15 +2175,75 @@ Subtree* batcher_add_subtree(BatcherInternal* batcher) {
         batcher->subtrees_size *= 2;
         batcher->subtrees = realloc(batcher->subtrees, batcher->subtrees_size * sizeof(Subtree));
     }
-    
+
     Subtree* subtree = batcher->subtrees + batcher->subtrees_count;
     subtree->next = -1;
     batcher->subtrees_count++;
     return subtree;
 }
 
-void dmir_batcher_add(Batcher* batcher_ptr, Framebuffer* framebuffer_ptr,
-    uint32_t group, float* cage_ptr, Geometry* geometry, Address root, Effects effects)
+// Derives the projection parameters (matching dmir_batcher_reset's math)
+// for an arbitrary viewport/frustum pair. Returns FALSE for an empty
+// viewport, in which case the output parameters are still assigned.
+static SInt compute_view_params(const Rect* viewport, const Frustum* frustum,
+    float* scale_xy, float* scale_c, float* scale_z,
+    float* offset_x, float* offset_y, float* clamp_z)
+{
+    if (!((viewport->max_x >= viewport->min_x) & (viewport->max_y >= viewport->min_y))) {
+        *scale_xy = 0;
+        *scale_c = 1;
+        *scale_z = 0;
+        *offset_x = 0;
+        *offset_y = 1;
+        *clamp_z = 0;
+        return FALSE;
+    }
+
+    float viewport_size_x = viewport->max_x - viewport->min_x + 1;
+    float viewport_size_y = viewport->max_y - viewport->min_y + 1;
+
+    float half_x = viewport_size_x * 0.5f;
+    float half_y = viewport_size_y * 0.5f;
+
+    *scale_xy = ((half_x > half_y) ? half_x : half_y) / frustum->focal_extent;
+    *scale_c = 1 - frustum->perspective;
+    *scale_z = frustum->perspective / frustum->focal_depth;
+
+    *offset_x = viewport->min_x + half_x + frustum->offset_x;
+    *offset_y = viewport->min_y + half_y + frustum->offset_y;
+
+    float eye_z = -*scale_c / *scale_z;
+    *clamp_z = eye_z + MAX(-eye_z, 1) * 1e-8f;
+    return TRUE;
+}
+
+// Stores an owned copy of the motion input and returns its index.
+// A NULL input yields -1, i.e. pixels without valid motion.
+static SInt batcher_add_motion_info(BatcherInternal* batcher, const DMirMotionInput* motion) {
+    if (!motion) return -1;
+
+    if (batcher->motions_count == batcher->motions_size) {
+        batcher->motions_size *= 2;
+        batcher->motions = realloc(batcher->motions, batcher->motions_size * sizeof(MotionInfo));
+    }
+
+    SInt motion_id = batcher->motions_count;
+    MotionInfo* info = batcher->motions + motion_id;
+
+    memcpy(info->previous_cage, motion->previous_cage, sizeof(info->previous_cage));
+    info->previous_viewport = motion->previous_viewport;
+    info->previous_frustum = motion->previous_frustum;
+    info->prev_valid = compute_view_params(&info->previous_viewport, &info->previous_frustum,
+        &info->prev_scale_xy, &info->prev_scale_c, &info->prev_scale_z,
+        &info->prev_offset_x, &info->prev_offset_y, &info->prev_clamp_z);
+
+    batcher->motions_count++;
+    return motion_id;
+}
+
+static void batcher_add_internal(Batcher* batcher_ptr, Framebuffer* framebuffer_ptr,
+    uint32_t group, float* cage_ptr, Geometry* geometry, Address root,
+    Effects effects, SInt motion_id)
 {
     BatcherInternal* batcher = (BatcherInternal*)batcher_ptr;
     FramebufferInternal* framebuffer = (FramebufferInternal*)framebuffer_ptr;
@@ -2141,6 +2405,7 @@ void dmir_batcher_add(Batcher* batcher_ptr, Framebuffer* framebuffer_ptr,
             if (is_pixel | is_splat | (size_max < max_subtree_size)) {
                 Subtree* subtree = batcher_add_subtree(batcher);
                 subtree->affine_id = stack->affine_id;
+                subtree->motion_id = motion_id;
                 subtree->bounds = bounds;
                 subtree->rect = rect;
                 cage_from_grid(stack->grid, subtree->cage);
@@ -2150,7 +2415,7 @@ void dmir_batcher_add(Batcher* batcher_ptr, Framebuffer* framebuffer_ptr,
                 subtree->effects = effects;
                 subtree->effects.max_level -= stack->level;
                 subtree->effects.dilation_rel *= (1 << stack->level);
-                
+
                 RECT_EXPAND(batcher->api.rect, rect);
                 continue;
             }
@@ -2188,6 +2453,24 @@ void dmir_batcher_add(Batcher* batcher_ptr, Framebuffer* framebuffer_ptr,
         Queue* queues_forward = lookups.sparse + (((octant_order << 3) | (starting_octant)) << 8);
         stack->queue = queues_forward[mask].octants;
     } while (stack > stack_start);
+}
+
+void dmir_batcher_add(Batcher* batcher_ptr, Framebuffer* framebuffer_ptr,
+    uint32_t group, float* cage, Geometry* geometry, Address root, Effects effects)
+{
+    batcher_add_internal(batcher_ptr, framebuffer_ptr, group, cage,
+        geometry, root, effects, -1);
+}
+
+void dmir_batcher_add_motion(Batcher* batcher_ptr, Framebuffer* framebuffer_ptr,
+    uint32_t group, float* cage, Geometry* geometry, Address root,
+    Effects effects, const DMirMotionInput* motion)
+{
+    BatcherInternal* batcher = (BatcherInternal*)batcher_ptr;
+    // Owned copy: the caller may modify or free "motion" immediately afterwards
+    SInt motion_id = batcher_add_motion_info(batcher, motion);
+    batcher_add_internal(batcher_ptr, framebuffer_ptr, group, cage,
+        geometry, root, effects, motion_id);
 }
 
 void dmir_batcher_sort(Batcher* batcher_ptr) {
@@ -2377,6 +2660,12 @@ void write_fragments(RendererInternal* renderer, FramebufferInternal* framebuffe
         {
             SInt i = PIXEL_INDEX(framebuffer, fragment->x, fragment->y);
             write_pixel(framebuffer, i, affine_id, fragment->data_ref);
+            // The winning fragment owns all three channels; an instance
+            // without motion (valid=0) also clears any previously written
+            // motion vector when it overwrites the pixel.
+            framebuffer->api.motion_valid[i] = fragment->motion_valid;
+            framebuffer->api.motion[2*i] = fragment->motion_dx;
+            framebuffer->api.motion[2*i+1] = fragment->motion_dy;
         }
     }
     
@@ -2425,9 +2714,17 @@ void clear_self_stencil(FramebufferInternal* framebuffer, Rect* rect) {
 void render_cage(LocalVariables* v, Subtree* subtree) {
     v->affine_id = subtree->affine_id;
     v->geometry = v->batcher->affine[v->affine_id].geometry;
-    
+
     Effects effects = subtree->effects;
     v->shape = effects.shape;
+
+    // Temporal reprojection is only defined for RECT splats; the other
+    // splat shapes keep their original behavior (no valid motion output).
+    v->motion_id = (effects.shape == DMIR_SHAPE_RECT) ? subtree->motion_id : -1;
+    v->motion_subtree_box = subtree->node_box;
+    for (SInt i = 0; i < CAGE_SIZE; i++) {
+        v->motion_cage[i] = subtree->cage[i];
+    }
     
     GridStackItem* stack_start = v->renderer->stack;
     GridStackItem* stack = stack_start;
@@ -2675,6 +2972,7 @@ void dmir_renderer_draw(Renderer* renderer_ptr) {
         .batcher = batcher,
         .renderer = renderer,
         .framebuffer = framebuffer,
+        .motion_id = -1,
     };
     
     Subtree* subtrees = batcher->subtrees;
