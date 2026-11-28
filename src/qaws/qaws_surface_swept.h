@@ -40,4 +40,22 @@ qaws_status qaws_surface_create_swept(
 	qaws_surface** out_surface,
 	qaws_surface_swept_desc const* desc);
 
+/* Hang the cross-section on the adaptive Bishop (rotation-minimizing) frame field of
+   qaws_sweep_rmf.c instead of the Frenet frame: one frame table over the path's own knot
+   spans, each span sampled as densely as its turning asks for to keep the section's
+   angular error within angular_tolerance radians (1e-7 .. 1e-3), the frame carried along
+   the curve between the table's samples. The field is continuous through straight pieces
+   and curvature zeros, free of the Frenet frame's flips and twist, and the same whatever
+   order evaluations arrive in. Calling again with a new tolerance rebuilds the field;
+   angular_tolerance 0 releases it and restores the Frenet behavior.
+   initial_normal: the section normal at the path's start, projected on the normal plane
+   of the start tangent (NULL: a perpendicular chosen from the tangent alone).
+   A degenerate (zero-speed) path, an invalid normal, a NaN tolerance or one outside the
+   band keeps the mode the surface is in and returns the fitting non-success status.
+   Not thread-safe with concurrent evaluation of this surface. */
+qaws_status qaws_surface_swept_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance);
+
 #endif /* QAWS_SURFACE_SWEPT_H */

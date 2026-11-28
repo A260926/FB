@@ -1,6 +1,7 @@
 #include "qaws_surface_swept.h"
 #include "qaws_eval.h"
 #include "qaws_inspect.h"
+#include "qaws_sweep_rmf.h"
 #include "internal/qaws_internal_surface.h"
 #include "internal/qaws_internal_curve.h"
 #include <stdlib.h>
@@ -15,11 +16,39 @@ typedef struct qaws_surface_swept_impl
 	qaws_scalar scale;
 	qaws_range path_range;
 	qaws_range prof_range;
+	qaws_sweep_rmf_field* rmf;   /* NULL: the Frenet frame; else the adaptive Bishop field (qaws_surface_swept_set_rmf) */
 } qaws_surface_swept_impl;
 
-/* dS/du at u for the profile point (px, py) (scaled), and the frame's rates N', B' in u: the Frenet-Serret formulas in the
-   path parameter t, N' = |C'| (-k T + t B), B' = -|C'| t N (k, t: curvature and torsion, from D1 to D3); where D1 x D2
-   vanishes the frame is the constant one qaws_curve_compute_frenet_frame_3d picks, so it does not turn */
+/* the frame the section is hung on at u: the adaptive Bishop field when one is set, else the Frenet frame */
+static qaws_status swept_frame(qaws_surface_swept_impl const* impl, qaws_scalar u, qaws_vec3* T, qaws_vec3* N, qaws_vec3* B)
+{
+	qaws_scalar s_path = impl->path_range.max_value - impl->path_range.min_value;
+	qaws_scalar t_path = impl->path_range.min_value + u * s_path;
+	if (impl->rmf)
+	{
+		qaws_eval_result_3d c;
+		qaws_status st;
+		qaws_scalar tl;
+		memset(&c, 0, sizeof c);
+		st = qaws_curve_evaluate_3d(&c, impl->path, t_path, QAWS_EVAL_FLAG_POSITION | QAWS_EVAL_FLAG_D1);
+		if (st != QAWS_STATUS_OK)
+			return st;
+		*T = c.d1;
+		tl = QAWS_SQRT(T->x * T->x + T->y * T->y + T->z * T->z);
+		if (!(tl > QAWS_ZERO))
+			return QAWS_STATUS_DEGENERATE_CURVE;
+		T->x /= tl; T->y /= tl; T->z /= tl;
+		qaws_sweep_rmf_frame(N, B, impl->rmf, u, c.position, *T);
+		return QAWS_STATUS_OK;
+	}
+	return qaws_curve_compute_frenet_frame_3d(T, N, B, impl->path, t_path);
+}
+
+/* dS/du at u for the profile point (px, py) (scaled), and the frame's rates N', B' in u. With the Frenet
+   frame: the Frenet-Serret formulas in the path parameter t, N' = |C'| (-k T + t B), B' = -|C'| t N (k, t:
+   curvature and torsion, from D1 to D3); where D1 x D2 vanishes the frame is the constant one
+   qaws_curve_compute_frenet_frame_3d picks, so it does not turn. With the Bishop field: the frame turns with
+   the tangent only, N' = -(T' . N) T, B' = -(T' . B) T, with T' = (C'' - (C'' . T) T) / |C'| */
 static qaws_status swept_du(qaws_surface_swept_impl const* impl, qaws_scalar u, qaws_scalar px, qaws_scalar py, qaws_vec3* out_du,
 	qaws_vec3* out_dn, qaws_vec3* out_db)
 {
@@ -32,24 +61,39 @@ static qaws_status swept_du(qaws_surface_swept_impl const* impl, qaws_scalar u, 
 	memset(&c, 0, sizeof c);
 	if ((st = qaws_curve_evaluate_3d(&c, impl->path, t_path, QAWS_EVAL_FLAG_D1 | QAWS_EVAL_FLAG_D2 | QAWS_EVAL_FLAG_D3)) != QAWS_STATUS_OK)
 		return st;
-	if ((st = qaws_curve_compute_frenet_frame_3d(&T, &N, &B, impl->path, t_path)) != QAWS_STATUS_OK)
+	if ((st = swept_frame(impl, u, &T, &N, &B)) != QAWS_STATUS_OK)
 		return st;
-	x[0] = (double)c.d1.y * c.d2.z - (double)c.d1.z * c.d2.y;
-	x[1] = (double)c.d1.z * c.d2.x - (double)c.d1.x * c.d2.z;
-	x[2] = (double)c.d1.x * c.d2.y - (double)c.d1.y * c.d2.x;
-	xl2 = x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
 	sp = sqrt((double)c.d1.x * c.d1.x + (double)c.d1.y * c.d1.y + (double)c.d1.z * c.d1.z);
-	/* the threshold of qaws_curve_compute_frenet_frame_3d */
-	if (sqrt(xl2) >= 1.0e-12 && sp > 0)
+	if (impl->rmf)
 	{
-		kappa_s = sqrt(xl2) / (sp * sp);      /* |C'| k */
-		tau = (x[0] * c.d3.x + x[1] * c.d3.y + x[2] * c.d3.z) / xl2;
-		dn.x = (qaws_scalar)(-kappa_s * T.x + sp * tau * B.x);
-		dn.y = (qaws_scalar)(-kappa_s * T.y + sp * tau * B.y);
-		dn.z = (qaws_scalar)(-kappa_s * T.z + sp * tau * B.z);
-		db.x = (qaws_scalar)(-sp * tau * N.x);
-		db.y = (qaws_scalar)(-sp * tau * N.y);
-		db.z = (qaws_scalar)(-sp * tau * N.z);
+		if (sp > 0)
+		{
+			double a = (double)c.d2.x * T.x + (double)c.d2.y * T.y + (double)c.d2.z * T.z;
+			double dtx = ((double)c.d2.x - a * T.x) / sp, dty = ((double)c.d2.y - a * T.y) / sp, dtz = ((double)c.d2.z - a * T.z) / sp;
+			double kn = dtx * N.x + dty * N.y + dtz * N.z;
+			double kb = dtx * B.x + dty * B.y + dtz * B.z;
+			dn.x = (qaws_scalar)(-kn * T.x); dn.y = (qaws_scalar)(-kn * T.y); dn.z = (qaws_scalar)(-kn * T.z);
+			db.x = (qaws_scalar)(-kb * T.x); db.y = (qaws_scalar)(-kb * T.y); db.z = (qaws_scalar)(-kb * T.z);
+		}
+	}
+	else
+	{
+		x[0] = (double)c.d1.y * c.d2.z - (double)c.d1.z * c.d2.y;
+		x[1] = (double)c.d1.z * c.d2.x - (double)c.d1.x * c.d2.z;
+		x[2] = (double)c.d1.x * c.d2.y - (double)c.d1.y * c.d2.x;
+		xl2 = x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
+		/* the threshold of qaws_curve_compute_frenet_frame_3d */
+		if (sqrt(xl2) >= 1.0e-12 && sp > 0)
+		{
+			kappa_s = sqrt(xl2) / (sp * sp);      /* |C'| k */
+			tau = (x[0] * c.d3.x + x[1] * c.d3.y + x[2] * c.d3.z) / xl2;
+			dn.x = (qaws_scalar)(-kappa_s * T.x + sp * tau * B.x);
+			dn.y = (qaws_scalar)(-kappa_s * T.y + sp * tau * B.y);
+			dn.z = (qaws_scalar)(-kappa_s * T.z + sp * tau * B.z);
+			db.x = (qaws_scalar)(-sp * tau * N.x);
+			db.y = (qaws_scalar)(-sp * tau * N.y);
+			db.z = (qaws_scalar)(-sp * tau * N.z);
+		}
 	}
 	out_du->x = s_path * (c.d1.x + px * dn.x + py * db.x);
 	out_du->y = s_path * (c.d1.y + px * dn.y + py * db.y);
@@ -96,10 +140,9 @@ static qaws_status swept_surface_eval(
 		if (s != QAWS_STATUS_OK) return s;
 	}
 
-	/* Get Frenet frame at path point */
+	/* Get the frame at the path point (the Bishop field when set, else Frenet) */
 	{
-		qaws_status s = qaws_curve_compute_frenet_frame_3d(
-			&T, &N, &B, impl->path, t_path);
+		qaws_status s = swept_frame(impl, u, &T, &N, &B);
 		if (s != QAWS_STATUS_OK) return s;
 	}
 
@@ -207,6 +250,9 @@ static qaws_status swept_surface_eval(
 
 static void swept_surface_destroy(void* impl, qaws_allocator const* allocator)
 {
+	qaws_surface_swept_impl* s = (qaws_surface_swept_impl*)impl;
+	if (s->rmf)
+		qaws_sweep_rmf_destroy(s->rmf, allocator);
 	qaws_internal_dealloc(impl, allocator);
 }
 
@@ -259,6 +305,7 @@ qaws_status qaws_surface_create_swept_ex(
 	impl->scale = (desc->scale > 0) ? desc->scale : QAWS_ONE;
 	impl->path_range = qaws_curve_get_parameter_range(desc->path);
 	impl->prof_range = qaws_curve_get_parameter_range(desc->profile);
+	impl->rmf = NULL;
 
 	surface->impl = impl;
 	*out_surface = surface;
@@ -270,4 +317,36 @@ qaws_status qaws_surface_create_swept(
 	qaws_surface_swept_desc const* desc)
 {
 	return qaws_surface_create_swept_ex(out_surface, desc, NULL);
+}
+
+qaws_status qaws_surface_swept_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance)
+{
+	qaws_surface_swept_impl* impl;
+	qaws_sweep_rmf_field* field = NULL;
+	qaws_status st;
+
+	if (!surface || surface->kind != QAWS_SURFACE_KIND_SWEPT || !surface->impl)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	impl = (qaws_surface_swept_impl*)surface->impl;
+	if (angular_tolerance == QAWS_ZERO)
+	{
+		/* off: the field goes, the Frenet frame is back */
+		if (impl->rmf)
+		{
+			qaws_sweep_rmf_destroy(impl->rmf, surface->allocator);
+			impl->rmf = NULL;
+		}
+		return QAWS_STATUS_OK;
+	}
+	/* a failure keeps the mode the surface is in */
+	st = qaws_sweep_rmf_build(&field, impl->path, initial_normal, angular_tolerance, surface->allocator);
+	if (st != QAWS_STATUS_OK)
+		return st;
+	if (impl->rmf)
+		qaws_sweep_rmf_destroy(impl->rmf, surface->allocator);
+	impl->rmf = field;
+	return QAWS_STATUS_OK;
 }

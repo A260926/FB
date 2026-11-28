@@ -1,6 +1,7 @@
 #include "qaws_surface_pipe.h"
 #include "qaws_eval.h"
 #include "qaws_inspect.h"
+#include "qaws_sweep_rmf.h"
 #include "internal/qaws_internal_surface.h"
 #include "internal/qaws_internal_curve.h"
 #include "core/qaws_frame_core.h"
@@ -11,12 +12,18 @@
 
 #define PIPE_FRAME_SAMPLES 256
 
+/* the adaptive Bishop field's angular tolerance right after creation (radians) */
+#define PIPE_RMF_DEFAULT_TOLERANCE QAWS_LITERAL(1e-5)
+
 typedef struct qaws_surface_pipe_impl
 {
 	qaws_curve const* path;
 	qaws_range path_range;
 	qaws_scalar radius_x;
 	qaws_scalar radius_y;
+	/* the adaptive Bishop frame field over the path's spans (qaws_sweep_rmf.c), the default; NULL: the
+	   fixed table below (qaws_surface_pipe_set_rmf with tolerance 0, or a creation-time fallback) */
+	qaws_sweep_rmf_field* rmf;
 	/* rotation-minimizing frames at uniform u samples, by double reflection (Wang et al. 2008): the path's point and unit
 	   tangent there, the frame's normal and binormal */
 	qaws_vec3 frame_P[PIPE_FRAME_SAMPLES + 1];
@@ -120,12 +127,18 @@ static void precompute_frames(qaws_surface_pipe_impl* impl)
 	}
 }
 
-/* the frame at u: one double reflection from the sample at or below u, so it meets the samples and is smooth between */
+/* the frame at u: the adaptive Bishop field when it is set, else one double reflection from the fixed
+   table's sample at or below u, so it meets the samples and is smooth between */
 static void pipe_frame(qaws_surface_pipe_impl const* impl, qaws_scalar u, qaws_eval_result_3d* c, qaws_vec3* T, qaws_vec3* N, qaws_vec3* B)
 {
 	qaws_scalar ui = u * (qaws_scalar)PIPE_FRAME_SAMPLES;
 	unsigned int i = ui <= QAWS_ZERO ? 0 : ui >= (qaws_scalar)PIPE_FRAME_SAMPLES ? PIPE_FRAME_SAMPLES - 1 : (unsigned int)ui;
 	pipe_path(impl, u, impl->frame_T[i], c, T);
+	if (impl->rmf)
+	{
+		qaws_sweep_rmf_frame(N, B, impl->rmf, u, c->position, *T);
+		return;
+	}
 	pipe_reflect(impl->frame_P[i], impl->frame_T[i], impl->frame_N[i], c->position, *T, N, B);
 }
 
@@ -274,6 +287,9 @@ static qaws_status pipe_surface_eval(
 
 static void pipe_surface_destroy(void* impl, qaws_allocator const* allocator)
 {
+	qaws_surface_pipe_impl* p = (qaws_surface_pipe_impl*)impl;
+	if (p->rmf)
+		qaws_sweep_rmf_destroy(p->rmf, allocator);
 	qaws_internal_dealloc(impl, allocator);
 }
 
@@ -327,9 +343,16 @@ qaws_status qaws_surface_create_pipe_ex(
 	impl->path_range = qaws_curve_get_parameter_range(desc->path);
 	impl->radius_x = desc->radius_x;
 	impl->radius_y = ry;
+	impl->rmf = NULL;
 
-	/* rotation-minimizing frames along the path */
+	/* rotation-minimizing frames along the path: the fixed table, then the adaptive Bishop field over the
+	   path's spans at the default tolerance (a path the field cannot follow keeps the table's behavior) */
 	precompute_frames(impl);
+	{
+		qaws_sweep_rmf_field* field = NULL;
+		if (qaws_sweep_rmf_build(&field, desc->path, NULL, PIPE_RMF_DEFAULT_TOLERANCE, allocator) == QAWS_STATUS_OK)
+			impl->rmf = field;
+	}
 
 	surface->impl = impl;
 	*out_surface = surface;
@@ -341,4 +364,36 @@ qaws_status qaws_surface_create_pipe(
 	qaws_surface_pipe_desc const* desc)
 {
 	return qaws_surface_create_pipe_ex(out_surface, desc, NULL);
+}
+
+qaws_status qaws_surface_pipe_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance)
+{
+	qaws_surface_pipe_impl* impl;
+	qaws_sweep_rmf_field* field = NULL;
+	qaws_status st;
+
+	if (!surface || surface->kind != QAWS_SURFACE_KIND_PIPE || !surface->impl)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	impl = (qaws_surface_pipe_impl*)surface->impl;
+	if (angular_tolerance == QAWS_ZERO)
+	{
+		/* off: the field goes, the fixed table's frames are back */
+		if (impl->rmf)
+		{
+			qaws_sweep_rmf_destroy(impl->rmf, surface->allocator);
+			impl->rmf = NULL;
+		}
+		return QAWS_STATUS_OK;
+	}
+	/* a failure keeps the mode the surface is in */
+	st = qaws_sweep_rmf_build(&field, impl->path, initial_normal, angular_tolerance, surface->allocator);
+	if (st != QAWS_STATUS_OK)
+		return st;
+	if (impl->rmf)
+		qaws_sweep_rmf_destroy(impl->rmf, surface->allocator);
+	impl->rmf = field;
+	return QAWS_STATUS_OK;
 }
