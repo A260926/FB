@@ -38,6 +38,7 @@
 
 #include <cinolib/meshes/abstract_mesh.h>
 #include <cinolib/meshes/mesh_attributes.h>
+#include <cinolib/meshes/mesh_edit_report.h>
 #include <cinolib/ipair.h>
 #include <cinolib/symbols.h>
 
@@ -130,10 +131,10 @@ class AbstractPolygonMesh : public AbstractMesh<M,V,E,P>
         double            vert_mass               (const uint vid) const override;
         bool              vert_is_boundary        (const uint vid) const;
         bool              vert_is_manifold        (const uint vid) const override;
-        void              vert_switch_id          (const uint vid0, const uint vid1);
-        void              vert_remove             (const uint vid);
-        void              vert_remove_unreferenced(const uint vid);
-        uint              vert_add                (const vec3d & pos);
+        void              vert_switch_id          (const uint vid0, const uint vid1, MeshEditReport * report = nullptr);
+        void              vert_remove             (const uint vid, MeshEditReport * report = nullptr);
+        void              vert_remove_unreferenced(const uint vid, MeshEditReport * report = nullptr);
+        uint              vert_add                (const vec3d & pos, MeshEditReport * report = nullptr);
         bool              vert_merge              (const uint vid0, const uint vid1);
         void              vert_cluster_one_ring   (const uint vid, std::vector<std::vector<uint>> & clusters, const bool marked_edges_are_borders);
         bool              vert_is_visible         (const uint vid) const;
@@ -161,10 +162,10 @@ class AbstractPolygonMesh : public AbstractMesh<M,V,E,P>
         double edge_dihedral_angle              (const uint eid) const override;
         bool   edges_share_poly               (const uint eid1, const uint eid2) const;
         uint   edge_shared                    (const uint pid0, const uint pid1) const;
-        void   edge_switch_id                 (const uint eid0, const uint eid1);
-        uint   edge_add                       (const uint vid0, const uint vid1);
-        void   edge_remove                    (const uint eid);
-        void   edge_remove_unreferenced       (const uint eid);
+        void   edge_switch_id                 (const uint eid0, const uint eid1, MeshEditReport * report = nullptr);
+        uint   edge_add                       (const uint vid0, const uint vid1, MeshEditReport * report = nullptr);
+        void   edge_remove                    (const uint eid, MeshEditReport * report = nullptr);
+        void   edge_remove_unreferenced       (const uint eid, MeshEditReport * report = nullptr);
         void   edge_mark_labeling_boundaries  ();
         void   edge_mark_color_discontinuities();
         void   edge_mark_boundaries           ();
@@ -183,12 +184,12 @@ class AbstractPolygonMesh : public AbstractMesh<M,V,E,P>
               std::vector<uint>    polys_adjacent_along    (const uint pid, const uint vid0, const uint vid1) const;
               std::vector<uint>    polys_adjacent_along    (const uint pid, const uint eid) const;
               void                 poly_flip_winding_order (const uint pid);
-              void                 poly_switch_id          (const uint pid0, const uint pid1);
+              void                 poly_switch_id          (const uint pid0, const uint pid1, MeshEditReport * report = nullptr);
               bool                 poly_is_boundary        (const uint pid) const;
-              uint                 poly_add                (const std::vector<uint> & vlist);
-              void                 poly_remove_unreferenced(const uint pid);
-              void                 poly_remove             (const uint pid);
-              void                 polys_remove            (const std::vector<uint> & pids);
+              uint                 poly_add                (const std::vector<uint> & vlist, MeshEditReport * report = nullptr);
+              void                 poly_remove_unreferenced(const uint pid, MeshEditReport * report = nullptr);
+              void                 poly_remove             (const uint pid, MeshEditReport * report = nullptr);
+              void                 polys_remove            (const std::vector<uint> & pids, MeshEditReport * report = nullptr);
               int                  poly_opposite_to        (const uint eid, const uint pid) const;
               bool                 poly_verts_are_CCW      (const uint pid, const uint curr, const uint prev) const;
               std::vector<vec3d>   poly_vlist              (const uint pid) const;

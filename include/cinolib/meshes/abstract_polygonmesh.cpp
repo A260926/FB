@@ -900,7 +900,7 @@ std::vector<uint> AbstractPolygonMesh<M,V,E,P>::vert_adj_visible_polys(const uin
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-uint AbstractPolygonMesh<M,V,E,P>::vert_add(const vec3d & pos)
+uint AbstractPolygonMesh<M,V,E,P>::vert_add(const vec3d & pos, MeshEditReport * report)
 {
     uint vid = this->num_verts();
     //
@@ -919,6 +919,7 @@ uint AbstractPolygonMesh<M,V,E,P>::vert_add(const vec3d & pos)
         this->bb.max = this->bb.max.max(pos);
     }
     //
+    if(report) report->vert_events.emplace_back(MEE_ADD, vid, vid);
     return vid;
 }
 
@@ -950,7 +951,7 @@ bool AbstractPolygonMesh<M,V,E,P>::vert_merge(const uint vid0, const uint vid1)
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::vert_switch_id(const uint vid0, const uint vid1)
+void AbstractPolygonMesh<M,V,E,P>::vert_switch_id(const uint vid0, const uint vid1, MeshEditReport * report)
 {
     // [28 Aug 2017] Tested on 10K random id switches : PASSED
 
@@ -961,6 +962,8 @@ void AbstractPolygonMesh<M,V,E,P>::vert_switch_id(const uint vid0, const uint vi
     std::swap(this->v2v.at(vid0),    this->v2v.at(vid1));
     std::swap(this->v2e.at(vid0),    this->v2e.at(vid1));
     std::swap(this->v2p.at(vid0),    this->v2p.at(vid1));
+
+    if(report) report->vert_events.emplace_back(MEE_SWAP, vid0, vid1);
 
     std::unordered_set<uint> verts_to_update;
     verts_to_update.insert(this->adj_v2v(vid0).begin(), this->adj_v2v(vid0).end());
@@ -1012,21 +1015,25 @@ void AbstractPolygonMesh<M,V,E,P>::vert_switch_id(const uint vid0, const uint vi
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::vert_remove(const uint vid)
+void AbstractPolygonMesh<M,V,E,P>::vert_remove(const uint vid, MeshEditReport * report)
 {
-    polys_remove(this->adj_v2p(vid));
+    // the vertex goes dangling while its polygons are removed, and the actual
+    // slot deletion (plus report events) happens in vert_remove_unreferenced
+    polys_remove(this->adj_v2p(vid), report);
 }
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::vert_remove_unreferenced(const uint vid)
+void AbstractPolygonMesh<M,V,E,P>::vert_remove_unreferenced(const uint vid, MeshEditReport * report)
 {
     this->v2v.at(vid).clear();
     this->v2e.at(vid).clear();
     this->v2p.at(vid).clear();
-    vert_switch_id(vid, this->num_verts()-1);
+    uint last = this->num_verts()-1;
+    if(report) report->vert_events.emplace_back(MEE_REMOVE, vid, vid);
+    vert_switch_id(vid, last, report);
     this->verts.pop_back();
     this->v_data.pop_back();
     this->v2v.pop_back();
@@ -1117,7 +1124,7 @@ uint AbstractPolygonMesh<M,V,E,P>::edge_shared(const uint pid0, const uint pid1)
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-uint AbstractPolygonMesh<M,V,E,P>::edge_add(const uint vid0, const uint vid1)
+uint AbstractPolygonMesh<M,V,E,P>::edge_add(const uint vid0, const uint vid1, MeshEditReport * report)
 {
     assert(this->edge_id(vid0, vid1)==-1); // make sure it doesn't exist already
     assert(vid0 < this->num_verts());
@@ -1142,6 +1149,7 @@ uint AbstractPolygonMesh<M,V,E,P>::edge_add(const uint vid0, const uint vid1)
     this->v2e.at(vid0).push_back(eid);
     this->v2e.at(vid1).push_back(eid);
     //
+    if(report) report->edge_events.emplace_back(MEE_ADD, eid, eid);
     return eid;
 }
 
@@ -1149,7 +1157,7 @@ uint AbstractPolygonMesh<M,V,E,P>::edge_add(const uint vid0, const uint vid1)
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::edge_switch_id(const uint eid0, const uint eid1)
+void AbstractPolygonMesh<M,V,E,P>::edge_switch_id(const uint eid0, const uint eid1, MeshEditReport * report)
 {
     // [28 Aug 2017] Tested on 10K random id switches : PASSED
 
@@ -1159,6 +1167,8 @@ void AbstractPolygonMesh<M,V,E,P>::edge_switch_id(const uint eid0, const uint ei
 
     std::swap(this->e2p.at(eid0),    this->e2p.at(eid1));
     std::swap(this->e_data.at(eid0), this->e_data.at(eid1));
+
+    if(report) report->edge_events.emplace_back(MEE_SWAP, eid0, eid1);
 
     std::unordered_set<uint> verts_to_update;
     verts_to_update.insert(this->edge_vert_id(eid0,0));
@@ -1193,19 +1203,21 @@ void AbstractPolygonMesh<M,V,E,P>::edge_switch_id(const uint eid0, const uint ei
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::edge_remove(const uint eid)
+void AbstractPolygonMesh<M,V,E,P>::edge_remove(const uint eid, MeshEditReport * report)
 {
-    polys_remove(this->adj_e2p(eid));
+    polys_remove(this->adj_e2p(eid), report);
 }
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::edge_remove_unreferenced(const uint eid)
+void AbstractPolygonMesh<M,V,E,P>::edge_remove_unreferenced(const uint eid, MeshEditReport * report)
 {
     this->e2p.at(eid).clear();
-    edge_switch_id(eid, this->num_edges()-1);
+    uint last = this->num_edges()-1;
+    if(report) report->edge_events.emplace_back(MEE_REMOVE, eid, eid);
+    edge_switch_id(eid, last, report);
     this->edges.resize(this->edges.size()-2);
     this->e_data.pop_back();
     this->e2p.pop_back();
@@ -1420,7 +1432,7 @@ bool AbstractPolygonMesh<M,V,E,P>::poly_is_boundary(const uint pid) const
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::poly_switch_id(const uint pid0, const uint pid1)
+void AbstractPolygonMesh<M,V,E,P>::poly_switch_id(const uint pid0, const uint pid1, MeshEditReport * report)
 {
     // [28 Aug 2017] Tested on 10K random id switches : PASSED
 
@@ -1431,6 +1443,8 @@ void AbstractPolygonMesh<M,V,E,P>::poly_switch_id(const uint pid0, const uint pi
     std::swap(this->p2e.at(pid0),            this->p2e.at(pid1));
     std::swap(this->p2p.at(pid0),            this->p2p.at(pid1));
     std::swap(this->poly_triangles.at(pid0), this->poly_triangles.at(pid1));
+
+    if(report) report->poly_events.emplace_back(MEE_SWAP, pid0, pid1);
 
     std::unordered_set<uint> verts_to_update;
     verts_to_update.insert(this->adj_p2v(pid0).begin(), this->adj_p2v(pid0).end());
@@ -1476,7 +1490,7 @@ void AbstractPolygonMesh<M,V,E,P>::poly_switch_id(const uint pid0, const uint pi
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-uint AbstractPolygonMesh<M,V,E,P>::poly_add(const std::vector<uint> & vlist)
+uint AbstractPolygonMesh<M,V,E,P>::poly_add(const std::vector<uint> & vlist, MeshEditReport * report)
 {
     if(poly_id(vlist)!=-1)
     {
@@ -1503,7 +1517,7 @@ uint AbstractPolygonMesh<M,V,E,P>::poly_add(const std::vector<uint> & vlist)
         uint vid1 = vlist.at((i+1)%vlist.size());
         int  eid = this->edge_id(vid0, vid1);
 
-        if (eid == -1) eid = this->edge_add(vid0, vid1);
+        if (eid == -1) eid = this->edge_add(vid0, vid1, report);
     }
 
     // update connectivity
@@ -1535,6 +1549,7 @@ uint AbstractPolygonMesh<M,V,E,P>::poly_add(const std::vector<uint> & vlist)
     this->poly_triangles.push_back(std::vector<uint>());
     update_p_tessellation(pid);
 
+    if(report) report->poly_events.emplace_back(MEE_ADD, pid, pid);
     return pid;
 }
 
@@ -1542,7 +1557,7 @@ uint AbstractPolygonMesh<M,V,E,P>::poly_add(const std::vector<uint> & vlist)
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::polys_remove(const std::vector<uint> & pids)
+void AbstractPolygonMesh<M,V,E,P>::polys_remove(const std::vector<uint> & pids, MeshEditReport * report)
 {
     // in order to avoid id conflicts remove all the
     // polys starting from the one with highest id
@@ -1550,14 +1565,14 @@ void AbstractPolygonMesh<M,V,E,P>::polys_remove(const std::vector<uint> & pids)
     std::vector<uint> tmp = pids;
     std::sort(tmp.begin(), tmp.end());
     std::reverse(tmp.begin(), tmp.end());
-    for(uint pid : tmp) poly_remove(pid);
+    for(uint pid : tmp) poly_remove(pid, report);
 }
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::poly_remove(const uint pid)
+void AbstractPolygonMesh<M,V,E,P>::poly_remove(const uint pid, MeshEditReport * report)
 {
     // [28 Aug 2017] Tested on progressive random removal until almost no polys are left: PASSED
 
@@ -1591,7 +1606,7 @@ void AbstractPolygonMesh<M,V,E,P>::poly_remove(const uint pid)
         REMOVE_FROM_VEC(this->v2e.at(vid1), eid);
         REMOVE_FROM_VEC(this->v2v.at(vid0), vid1);
         REMOVE_FROM_VEC(this->v2v.at(vid1), vid0);
-        edge_remove_unreferenced(eid);
+        edge_remove_unreferenced(eid, report);
     }
 
     // delete dangling vertices
@@ -1599,22 +1614,23 @@ void AbstractPolygonMesh<M,V,E,P>::poly_remove(const uint pid)
     {
         assert(this->adj_v2e(vid).empty());
         for(uint nbr : this->adj_v2v(vid)) REMOVE_FROM_VEC(this->v2v.at(nbr), vid);
-        vert_remove_unreferenced(vid);
+        vert_remove_unreferenced(vid, report);
     }
 
-    poly_remove_unreferenced(pid);
+    if(report) report->poly_events.emplace_back(MEE_REMOVE, pid, pid);
+    poly_remove_unreferenced(pid, report);
 }
 
 //::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-void AbstractPolygonMesh<M,V,E,P>::poly_remove_unreferenced(const uint pid)
+void AbstractPolygonMesh<M,V,E,P>::poly_remove_unreferenced(const uint pid, MeshEditReport * report)
 {
     this->polys.at(pid).clear();
     this->p2e.at(pid).clear();
     this->p2p.at(pid).clear();
-    poly_switch_id(pid, this->num_polys()-1);
+    poly_switch_id(pid, this->num_polys()-1, report);
     this->polys.pop_back();
     this->p_data.pop_back();
     this->p2e.pop_back();

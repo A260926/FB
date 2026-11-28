@@ -275,7 +275,7 @@ uint Trimesh<M,V,E,P>::vert_split(const uint eid0, const uint eid1)
 
 template<class M, class V, class E, class P>
 CINO_INLINE
-int Trimesh<M,V,E,P>::edge_collapse(const uint eid, const double lambda, const bool topologic_check, const bool geometric_check)
+int Trimesh<M,V,E,P>::edge_collapse(const uint eid, const double lambda, const bool topologic_check, const bool geometric_check, MeshEditReport * report)
 {
     if(topologic_check && !edge_is_topologically_collapsible(eid))         return -1;
     if(geometric_check && !edge_is_geometrically_collapsible(eid, lambda)) return -1;
@@ -297,14 +297,14 @@ int Trimesh<M,V,E,P>::edge_collapse(const uint eid, const double lambda, const b
         uint off   = this->poly_vert_offset(pid, vert_to_remove);
         auto vlist = this->poly_verts_id(pid);
         vlist.at(off) = vert_to_keep;
-        uint new_pid = this->poly_add(vlist);
+        uint new_pid = this->poly_add(vlist, report);
 
         this->poly_data(new_pid) = this->poly_data(pid);
         if(this->mesh_data().update_normals) this->update_p_normal(new_pid);
     }
     if(this->mesh_data().update_normals) this->update_v_normal(vert_to_keep);
 
-    this->vert_remove(vert_to_remove);
+    this->vert_remove(vert_to_remove, report);
 
     if(topologic_check)
     {
