@@ -168,3 +168,80 @@ Dolby Vision encryption now properly encrypts in a NAL-unit-aware mode
 
 ### Previous releases
 (no seaparate notes, please refer to commit logs)
+
+## Edited Sample Reader
+
+For a fast-start MP4 (a `moov` atom followed by a single trailing
+`mdat`), `AP4_EditedSampleReader` delivers the samples of one
+self-contained, unencrypted, closed-GOP video track in edited
+presentation order, while the media source is consumed strictly
+forward — no `Seek` is ever issued on it, every source byte is read
+exactly once through `ReadPartial`, and unreferenced bytes are skipped
+with a fixed in-memory buffer.
+
+### Components
+
+* `Source/C++/Core/Ap4EditedSampleReader.h/.cpp` — the reader and its
+  `Packet` type.
+* `Source/C++/Core/Ap4SampleSpool.h/.cpp` — the bounded scratch
+  allocator that parks referenced payloads, reclaims freed space and
+  compacts fragmentation with a 64 KiB move buffer.
+* `Source/C++/Apps/EditedPreview/EditedPreview.cpp` — example program
+  that exports the full packet sequence to a binary file.
+
+### Time handling
+
+All presentation windows use a common integer time base `C`, the least
+common multiple of the movie and media time scales. No milliseconds or
+floating point arithmetic are involved. Overflow while computing `C` or
+any window is rejected at creation.
+
+### Creating a reader
+
+The source stream must already be positioned on the first byte of the
+`mdat` payload; its `Tell`/`GetSize` must work but `Seek` need not. The
+scratch stream must be empty, seekable and writable, and stays owned by
+the caller.
+
+```cpp
+AP4_EditedSampleReader* reader = NULL;
+AP4_Result result = AP4_EditedSampleReader::Create(track, source, scratch,
+                                                   capacity, reader);
+if (result == AP4_ERROR_OUT_OF_RANGE) {
+    // capacity is below reader->GetRequiredSpoolBytes(); neither stream
+    // was touched, and *reader is NULL
+}
+
+for (;;) {
+    AP4_EditedSampleReader::Packet packet;
+    result = reader->ReadNext(packet);
+    if (result == AP4_ERROR_EOS) break;      // sticky on later calls
+    if (AP4_FAILED(result)) { /* terminal, sticky I/O error */ break; }
+
+    if (packet.kind == AP4_EditedSampleReader::Packet::GAP) {
+        // empty edit: no payload, source_sample_index == AP4_Ordinal(-1)
+    } else {
+        // hidden roll samples have movie_begin == movie_duration == 0;
+        // original DTS/CTS/duration are unchanged
+    }
+}
+delete reader;
+```
+
+`GetRequiredSpoolBytes()` returns the planned peak number of distinct,
+still-referenced payload bytes held in scratch, computed before any
+media is read. A capacity equal to that peak always succeeds; one byte
+less makes `Create` fail with `AP4_ERROR_OUT_OF_RANGE`.
+
+### Edit list semantics
+
+Only unit-rate media edits (`media_rate` integer half `1`, fraction half
+`0`) and empty edits (`media_time == -1`) are accepted; any other rate,
+including fractional rates such as 1.5x, is rejected. The `elst` parser
+now preserves the fractional rate half across read and write, so such
+rates are detected reliably. Each media edit's visible frames are
+selected by CTS interval intersection; the independently decodable
+chain starts at the nearest sync sample at or before the earliest
+visible frame, and samples shared across edits are emitted once per
+edit without re-reading the source.
+

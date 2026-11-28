@@ -1,0 +1,8 @@
+# CMake / build output
+.task-build/
+build/
+*.o
+*.a
+
+# EditedPreview runtime artifacts produced by task_support/run.sh
+.task-build
