@@ -189,9 +189,82 @@ The table below summaries how the parameters can be adjusted for different appli
 
  | Default value is relatively large, chosen to suit with above parameters. | If you reduce the "sequence ms" setting, you might wish to try a smaller value. | Increasing the parameter value increases computation burden |
 
-### 3.5 Performance Optimizations
+### 3.5 Pre-allocated bounded processing mode (back-pressure aware)
+
+The legacy `putSamples()`/`receiveSamples()`/`flush()` interface grows its
+internal FIFOs with the amount of audio queued and `flush()` pushes the whole
+tail out in one step. That does not fit a playback thread whose downstream may
+offer room for only one frame at a time, or no room at all for a while.
+
+`prepareBounded()`, `processBounded()` and `clearBounded()` provide a second,
+fully back-pressure aware entry point that drives the same WSOLA time stretch,
+cubic rate transposition, anti-alias FIR and FIFO production paths. The legacy
+interface is unchanged.
+
+Configure the stream first (sample rate, channels, rate, tempo; pitch stays at
+1.0) and call `prepareBounded()` once before sending any audio. It allocates
+every work FIFO and scratch buffer up front; afterwards `processBounded()` and
+`clearBounded()` never allocate, free or lock, and every production FIFO is
+capped at 65536 frames. The supported configuration is floating point samples,
+48 kHz, 1/2/6 channels, rate and tempo each within [0.5, 2], unit pitch, cubic
+interpolation and the default 64 tap anti-alias filter. `prepareBounded()`
+throws `std::invalid_argument` for an unsupported configuration (the object is
+left unchanged) and `std::logic_error` if audio has already been supplied.
+
+```cpp
+soundtouch::SoundTouch st;
+st.setSampleRate(48000);
+st.setChannels(6);
+st.setRate(1.15f);
+st.setTempo(0.85f);
+st.prepareBounded();
+
+unsigned cursor = 0;                 // frames offered so far
+bool finished = false;
+while (!finished) {
+    unsigned take = std::min(chunk, totalFrames - cursor);
+    bool isFinal = (cursor + take == totalFrames);
+    soundtouch::BoundedResult r =
+        st.processBounded(input + cursor * channels, take,
+                          output, outputFrameCapacity, isFinal);
+    cursor += r.consumed;            // re-offer the unconsumed tail later
+    // r.produced frames were written; the rest of output is untouched
+    finished = r.finished;
+}
+```
+
+**Re-offering unconsumed input.** `BoundedResult::consumed` may be smaller than
+the frames offered when the bounded input FIFO is full. Advance your input
+cursor only by `consumed` and present the remaining frames again on a later
+call; no frame is dropped. PCM is frame-interleaved, so input is always
+advanced one whole multi-channel frame at a time, never per channel.
+
+**End locking.** The `final` flag locks the end of the stream only after every
+frame offered in that call has been received. If a `final` call accepts only
+part of its input, the end is not locked yet — keep re-offering the rest with
+`final = true`. Once locked, only zero-input calls are accepted while the tail
+is drained; sending more real input throws `std::logic_error`. A zero-length
+input call never ends the stream by itself. Repeating `final` does not append
+extra padding: the end-compensation zero feed is generated once, through the
+same production path as real audio, and itself honours output back-pressure.
+`BoundedResult::finished` becomes true only after the final real sound and all
+compensation have been delivered; from then on every call reports zero
+`consumed`/`produced` with `finished` still true. For a finite stream of N
+frames the total delivered count is exactly
+`floor(N / (rate * tempo) + 0.5)`, independent of the output capacities used.
+
+**Starting the next segment.** `clearBounded()` discards the current segment
+and its end state but keeps the configuration and all pre-allocated storage, so
+the next segment can start immediately and produces bit-identical output to a
+freshly configured instance. Illegal pointers, overlapping input/output, or
+calls in the wrong order throw `std::invalid_argument` or `std::logic_error`
+without advancing the stream.
+
+### 3.6 Performance Optimizations
 
 **General optimizations:**
+
+
 
 The time-stretch routine has a 'quick' mode that substantially speeds up the algorithm but may degrade the sound quality by a small amount. This mode is activated by calling SoundTouch::setSetting() function with parameter  id of SETTING_USE_QUICKSEEK and value "1", i.e.
 

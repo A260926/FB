@@ -141,14 +141,54 @@ namespace soundtouch
 ///   tempo/pitch/rate/samplerate settings.
 #define SETTING_NOMINAL_OUTPUT_SEQUENCE		7
 
+
+/// Result of a single SoundTouch::processBounded() call. Frame counts always
+/// refer to multi-channel frames (one frame contains one sample per channel),
+/// never to individual interleaved samples.
+struct BoundedResult
+{
+    /// Number of input frames actually accepted in this call. The caller must
+    /// re-offer the remaining frames on a later call.
+    uint consumed;
+
+    /// Number of output frames written to the output buffer. Buffer positions
+    /// beyond these frames are left untouched.
+    uint produced;
+
+    /// True once the final real sound and all end-of-stream compensation have
+    /// been delivered. Every later call reports zero consumed/produced.
+    bool finished;
+};
+
+/// Pre-allocated bounded processing work area; defined in
+/// source/SoundTouch/BoundedPipeline.cpp.
+class BoundedState;
+struct BoundedDebugInfo;
+class SoundTouch;
+BoundedDebugInfo boundedGetDebugInfo(const SoundTouch &st);
+
 class SoundTouch : public FIFOProcessor
 {
+    friend BoundedDebugInfo boundedGetDebugInfo(const SoundTouch &st);
+    friend class BoundedState;
+    friend bool boundedConfigSupported(const SoundTouch &st);
+    friend BoundedState *boundedCreate(SoundTouch &st);
+    friend void boundedClear(BoundedState &state);
+    friend BoundedResult boundedProcess(BoundedState &state,
+                                        const SAMPLETYPE *input,
+                                        uint inputFrames,
+                                        SAMPLETYPE *output,
+                                        uint outputCapacity,
+                                        bool final);
 private:
     /// Rate transposer class instance
     class RateTransposer *pRateTransposer;
 
     /// Time-stretch class instance
     class TDStretch *pTDStretch;
+
+    /// Bounded-mode work area, null until prepareBounded() succeeds.
+    BoundedState *boundedState;
 
     /// Virtual pitch parameter. Effective rate & tempo are calculated from these parameters.
     float virtualRate;
@@ -161,6 +201,10 @@ private:
 
     /// Flag: Has sample rate been set?
     BOOL  bSrateSet;
+
+    /// Flag: Has any audio been delivered through the legacy putSamples()
+    /// entry point? Used to reject prepareBounded() after streaming started.
+    BOOL  bAudioDelivered;
 
     /// Calculates effective rate & tempo valuescfrom 'virtualRate', 'virtualTempo' and 
     /// 'virtualPitch' parameters.
@@ -261,6 +305,53 @@ public:
 
     /// Returns number of samples currently unprocessed.
     virtual uint numUnprocessedSamples() const;
+
+    /// Prepare the pre-allocated, back-pressure aware bounded processing mode.
+    /// Call this once, after setSampleRate/setChannels and the rate/tempo/pitch
+    /// settings are in place and before any audio has been supplied. All
+    /// bounded work FIFOs and scratch storage are allocated here; afterwards
+    /// processBounded() and clearBounded() neither allocate nor free nor lock.
+    ///
+    /// Supported configuration: floating point samples, 48 kHz, 1/2/6
+    /// channels, rate and tempo within [0.5, 2], pitch fixed at 1.0, cubic
+    /// interpolation and the default 64 tap anti-alias filter enabled.
+    ///
+    /// Throws std::invalid_argument when the configuration is unsupported (the
+    /// object is left unchanged) and std::logic_error when called after audio
+    /// has already been delivered or when bounded mode is already prepared.
+    void prepareBounded();
+
+    /// Process one bounded chunk.
+    ///
+    /// \param input            Interleaved input frames; may be null only when
+    ///                         inputFrames is zero. A zero-length input does not
+    ///                         end the stream.
+    /// \param inputFrames      Number of multi-channel frames offered.
+    /// \param output           Output buffer; may be null only when
+    ///                         outputCapacity is zero.
+    /// \param outputCapacity   Maximum number of frames that may be written;
+    ///                         positions beyond BoundedResult::produced are
+    ///                         left untouched.
+    /// \param final            Locks the end of the stream only once every
+    ///                         frame offered in this call has been received.
+    ///                         After locking, only zero-input drain calls are
+    ///                         accepted until BoundedResult::finished is true.
+    ///
+    /// Returns the frames actually consumed (the rest must be re-offered) and
+    /// the frames actually produced. Throws std::invalid_argument for illegal
+    /// pointers or overlapping buffers and std::logic_error for wrong call
+    /// ordering; such calls never advance the stream.
+    BoundedResult processBounded(const SAMPLETYPE *input,
+                                 uint inputFrames,
+                                 SAMPLETYPE *output,
+                                 uint outputCapacity,
+                                 bool final);
+
+    /// Drop the current segment and its end-of-stream state. The configuration
+    /// and all pre-allocated bounded storage are retained, so a new segment can
+    /// be processed immediately with results identical to a freshly configured
+    /// instance.
+    void clearBounded();
 
 
     /// Other handy functions that are implemented in the ancestor classes (see

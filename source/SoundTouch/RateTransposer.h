@@ -55,6 +55,8 @@
 namespace soundtouch
 {
 
+class BoundedState;
+
 /// Abstract base class for transposer implementations (linear, advanced vs integer, float etc)
 class TransposerBase
 {
@@ -79,6 +81,8 @@ protected:
                         int &srcSamples) = 0;
 
     static ALGORITHM algorithm;
+
+    friend class BoundedState;
 
 public:
     float rate;
@@ -119,6 +123,8 @@ protected:
     FIFOSampleBuffer outputBuffer;
 
     BOOL bUseAAFilter;
+
+    friend class BoundedState;
 
 
     /// Transposes sample rate by applying anti-alias filter to prevent folding. 

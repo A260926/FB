@@ -134,6 +134,8 @@ protected:
     BOOL bAutoSeqSetting;
     BOOL bAutoSeekSetting;
 
+    friend class BoundedState;
+
     void acceptNewOverlapLength(int newOverlapLength);
 
     virtual void clearCrossCorrState();

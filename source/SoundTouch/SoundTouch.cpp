@@ -74,10 +74,12 @@
 #include <memory.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdexcept>
 
 #include "SoundTouch.h"
 #include "TDStretch.h"
 #include "RateTransposer.h"
+#include "BoundedPipeline.h"
 #include "cpu_detect.h"
 
 using namespace soundtouch;
@@ -102,6 +104,8 @@ SoundTouch::SoundTouch()
 
     setOutPipe(pTDStretch);
 
+    boundedState = NULL;
+
     rate = tempo = 0;
 
     virtualPitch = 
@@ -112,12 +116,14 @@ SoundTouch::SoundTouch()
 
     channels = 0;
     bSrateSet = FALSE;
+    bAudioDelivered = FALSE;
 }
 
 
 
 SoundTouch::~SoundTouch()
 {
+    boundedDestroy(boundedState);
     delete pRateTransposer;
     delete pTDStretch;
 }
@@ -293,11 +299,11 @@ void SoundTouch::setSampleRate(uint srate)
 // the input of the object.
 void SoundTouch::putSamples(const SAMPLETYPE *samples, uint nSamples)
 {
-    if (bSrateSet == FALSE) 
+    if (bSrateSet == FALSE)
     {
         ST_THROW_RT_ERROR("SoundTouch : Sample rate not defined");
-    } 
-    else if (channels == 0) 
+    }
+    else if (channels == 0)
     {
         ST_THROW_RT_ERROR("SoundTouch : Number of channels not defined");
     }
@@ -318,18 +324,20 @@ void SoundTouch::putSamples(const SAMPLETYPE *samples, uint nSamples)
     } 
     */
 #ifndef SOUNDTOUCH_PREVENT_CLICK_AT_RATE_CROSSOVER
-    else if (rate <= 1.0f) 
+    else if (rate <= 1.0f)
     {
         // transpose the rate down, output the transposed sound to tempo changer buffer
         assert(output == pTDStretch);
+        bAudioDelivered = TRUE;
         pRateTransposer->putSamples(samples, nSamples);
         pTDStretch->moveSamples(*pRateTransposer);
-    } 
-    else 
+    }
+    else
 #endif
     {
-        // evaluate the tempo changer, then transpose the rate up, 
+        // evaluate the tempo changer, then transpose the rate up,
         assert(output == pRateTransposer);
+        bAudioDelivered = TRUE;
         pTDStretch->putSamples(samples, nSamples);
         pRateTransposer->moveSamples(*pTDStretch);
     }
@@ -499,4 +507,48 @@ uint SoundTouch::numUnprocessedSamples() const
         }
     }
     return 0;
+}
+
+
+// Allocates and locks the pre-allocated bounded processing work area. The
+// configuration must be complete and supported, and no audio may have been
+// delivered yet. See BoundedPipeline.cpp for the actual production logic.
+void SoundTouch::prepareBounded()
+{
+    if (boundedState != NULL)
+    {
+        throw std::logic_error(
+            "SoundTouch::prepareBounded: bounded mode already prepared");
+    }
+    boundedState = boundedCreate(*this);
+}
+
+
+// Drives one bounded, back-pressure aware processing step.
+BoundedResult SoundTouch::processBounded(const SAMPLETYPE *input,
+                                         uint inputFrames,
+                                         SAMPLETYPE *output,
+                                         uint outputCapacity,
+                                         bool final)
+{
+    if (boundedState == NULL)
+    {
+        throw std::logic_error(
+            "SoundTouch::processBounded: prepareBounded() has not been called");
+    }
+    return boundedProcess(*boundedState, input, inputFrames, output,
+                          outputCapacity, final);
+}
+
+
+// Drops the current segment and end-of-stream state but retains the
+// configuration and every pre-allocated bounded buffer.
+void SoundTouch::clearBounded()
+{
+    if (boundedState == NULL)
+    {
+        throw std::logic_error(
+            "SoundTouch::clearBounded: prepareBounded() has not been called");
+    }
+    boundedClear(*boundedState);
 }
