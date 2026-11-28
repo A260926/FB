@@ -168,6 +168,43 @@ Example code for some common use cases is in the [examples](examples) directory:
   (one fragment per GOP)
 * [stream-encrypt](examples/stream-encrypt) is an HTTP server that encrypts and refragments an mp4 file
   on the fly
+* [editcompact](examples/editcompact) compacts an edited progressive mp4 file, dropping the media that its
+  edit lists do not present
+
+### Compacting edited files
+
+An NLE that trims a movie by editing only its edit lists (`elst`) leaves the unused parts of the original media
+in the `mdat` box, so the file stays as large as the original capture. [`mp4.CompactEditedFile`](mp4/edit_compact.go)
+writes a new self-contained progressive file that keeps only the media the edit lists present:
+
+```go
+inFile, err := os.Open("edited.mp4")
+if err != nil {
+    log.Fatal(err)
+}
+defer inFile.Close()
+outFile, err := os.Create("edited_compact.mp4")
+if err != nil {
+    log.Fatal(err)
+}
+defer outFile.Close()
+if err := mp4.CompactEditedFile(inFile, outFile); err != nil {
+    log.Fatal(err)
+}
+```
+
+The input box tree and the input bytes are never modified. The movie and media timescales, the `mvhd`/`tkhd`
+display durations, track IDs, track attributes and sample descriptions are preserved, while the per-sample tables
+(`stts`, `ctts`, `stss`, `stsz`, `stsc` and `stco`/`co64`) and the `mdat` payload are rebuilt. The retained
+payload is streamed with a bounded buffer from the lazily decoded input. The supported input is one closed-GOP
+video track plus an optional audio track: unencrypted, non-fragmented, with a single `mdat`, possibly interleaved
+chunks and description switches. Edit lists use positive-duration rate-1 media edits and `media_time -1` empty
+edits; a track without an edit list is treated as one full interval from media time zero. The same logic is
+available as the [editcompact](examples/editcompact) example:
+
+```sh
+go run ./examples/editcompact edited.mp4 edited_compact.mp4
+```
 
 ## Contributing
 
