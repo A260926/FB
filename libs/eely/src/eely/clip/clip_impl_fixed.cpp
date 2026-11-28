@@ -13,6 +13,7 @@
 #include <gsl/util>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace eely::internal {
@@ -282,5 +283,10 @@ const clip_metadata_base* clip_impl_fixed::get_metadata() const
 std::unique_ptr<clip_player_base> clip_impl_fixed::create_player() const
 {
   return std::make_unique<clip_player_fixed>(_metadata, _data);
+}
+
+std::span<const uint16_t> clip_impl_fixed::get_data() const
+{
+  return _data;
 }
 }  // namespace eely::internal

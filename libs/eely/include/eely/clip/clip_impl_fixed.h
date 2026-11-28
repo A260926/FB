@@ -8,6 +8,7 @@
 #include <gsl/util>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace eely::internal {
@@ -42,6 +43,11 @@ public:
   [[nodiscard]] const clip_metadata_base* get_metadata() const override;
 
   [[nodiscard]] std::unique_ptr<clip_player_base> create_player() const override;
+
+  // Read-only access to the quantized uint16_t stream.
+  // Does not change the serialized layout or behavior; used to verify that
+  // `fixed_seek` stores the same stream for the same input.
+  [[nodiscard]] std::span<const uint16_t> get_data() const;
 
 private:
   clip_metadata_fixed _metadata;

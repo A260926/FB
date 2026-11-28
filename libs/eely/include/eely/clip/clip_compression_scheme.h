@@ -14,7 +14,12 @@ enum class clip_compression_scheme {
   fixed,
 
   // Clip is compressed using ACL library.
-  acl
+  acl,
+
+  // Clip data is compressed into the same fixed bits stream as `fixed`,
+  // but is cooked together with sparse decoding checkpoints
+  // that allow seeking backwards without replaying the whole stream.
+  fixed_seek
 };
 
 namespace internal {
