@@ -119,6 +119,32 @@ Default: `true`
 
 Set to `true` to remux audio and video into a single MP4 segment.
 
+##### inbandMetadata
+
+Type: `boolean`
+
+Default: `false`
+
+Only supported for MPEG2-TS input with `remux` enabled (the default). When set to `true`, every complete ID3 v2.4 tag found in the transport stream is also carried inside a version 1 `emsg` box, placed before the first `moof` of each remuxed segment, in addition to the existing `metadata` and `id3Frame` events.
+
+The boxes follow the [ID3 in emsg convention](https://aomediacodec.github.io/id3-emsg/): `timescale` is 90000, `scheme_id_uri` is `https://aomedia.org/emsg/ID3`, `value` is empty, `event_duration` is `0xffffffff`, and `message_data` is the complete, original ID3 tag (header and unknown frames included). The initialization segment's `ftyp` gains the `aid3` compatible brand. Tags are only attached to a segment when their presentation time falls inside the segment's half-open presentation range; earlier tags are dropped with a `log` event and later tags are held for a subsequent segment.
+
+Raw AAC input or `remux: false` combined with this option are rejected through an `error` event, with no media data emitted. When the option is omitted or `false`, output bytes and metadata events are unchanged.
+
+```js
+var transmuxer = new muxjs.mp4.Transmuxer({ inbandMetadata: true });
+
+transmuxer.on('data', function (segment) {
+  // segment.data starts with zero or more emsg boxes, followed by the
+  // usual moof/mdat boxes. Existing trun data offsets are unchanged.
+  console.log(segment.initSegment, segment.data, segment.metadata);
+});
+
+// feed real 188-byte MPEG2-TS packets containing ID3 v2.4 metadata
+transmuxer.push(new Uint8Array(transportStreamBytes));
+transmuxer.flush();
+```
+
 #### CaptionParser
 
 `muxjs.mp4.CaptionParser`
