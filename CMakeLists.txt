@@ -1016,6 +1016,7 @@ if (NOT EVENT__DISABLE_SAMPLES)
         hello-world
         signal-test
         http-connect
+        buffer-shared-retry
         time-test)
 
     foreach(SAMPLE ${SAMPLES})

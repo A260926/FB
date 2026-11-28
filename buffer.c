@@ -904,16 +904,22 @@ APPEND_CHAIN(struct evbuffer *dst, struct evbuffer *src)
 	dst->total_len += src->total_len;
 }
 
-static inline void
+static inline int
 APPEND_CHAIN_MULTICAST(struct evbuffer *dst, struct evbuffer *src)
 {
 	struct evbuffer_chain *tmp;
 	struct evbuffer_chain *chain = src->first;
 	struct evbuffer_multicast_parent *extra;
+	struct evbuffer_chain *pending = NULL;
+	struct evbuffer_chain **pending_tail = &pending;
 
 	ASSERT_EVBUFFER_LOCKED(dst);
 	ASSERT_EVBUFFER_LOCKED(src);
 
+	/* First pass: allocate and describe every new referencing chain
+	 * without touching any refcount, flag, or buffer.  If an
+	 * allocation fails partway, release what we prepared and leave
+	 * both buffers exactly as they were. */
 	for (; chain; chain = chain->next) {
 		if (!chain->off || chain->flags & EVBUFFER_DANGLING) {
 			/* skip empty chains */
@@ -923,25 +929,43 @@ APPEND_CHAIN_MULTICAST(struct evbuffer *dst, struct evbuffer *src)
 		tmp = evbuffer_chain_new(sizeof(struct evbuffer_multicast_parent));
 		if (!tmp) {
 			event_warn("%s: out of memory", __func__);
-			return;
+			/* The prepared chains carry no flags and hold no
+			 * references yet, so plain frees are enough. */
+			evbuffer_free_all_chains(pending);
+			return -1;
 		}
 		extra = EVBUFFER_CHAIN_EXTRA(struct evbuffer_multicast_parent, tmp);
+		extra->source = src;
+		extra->parent = chain;
+		tmp->buffer_len = chain->buffer_len;
+		tmp->misalign = chain->misalign;
+		tmp->off = chain->off;
+		tmp->buffer = chain->buffer;
+
+		*pending_tail = tmp;
+		pending_tail = &tmp->next;
+	}
+
+	/* Second pass: everything is prepared, so this cannot fail.  Take
+	 * the references and link the prepared chains into dst. */
+	while ((tmp = pending) != NULL) {
+		pending = tmp->next;
+		tmp->next = NULL;
+
+		extra = EVBUFFER_CHAIN_EXTRA(struct evbuffer_multicast_parent, tmp);
+		chain = extra->parent;
 		/* reference evbuffer containing source chain so it
 		 * doesn't get released while the chain is still
 		 * being referenced to */
 		evbuffer_incref_(src);
-		extra->source = src;
 		/* reference source chain which now becomes immutable */
 		evbuffer_chain_incref(chain);
-		extra->parent = chain;
 		chain->flags |= EVBUFFER_IMMUTABLE;
-		tmp->buffer_len = chain->buffer_len;
-		tmp->misalign = chain->misalign;
-		tmp->off = chain->off;
 		tmp->flags |= EVBUFFER_MULTICAST|EVBUFFER_IMMUTABLE;
-		tmp->buffer = chain->buffer;
 		evbuffer_chain_insert(dst, tmp);
 	}
+
+	return 0;
 }
 
 static void
@@ -1011,13 +1035,12 @@ done:
 int
 evbuffer_add_buffer_reference(struct evbuffer *outbuf, struct evbuffer *inbuf)
 {
-	size_t in_total_len, out_total_len;
+	size_t in_total_len;
 	struct evbuffer_chain *chain;
 	int result = 0;
 
 	EVBUFFER_LOCK2(inbuf, outbuf);
 	in_total_len = inbuf->total_len;
-	out_total_len = outbuf->total_len;
 	chain = inbuf->first;
 
 	if (in_total_len == 0)
@@ -1036,12 +1059,13 @@ evbuffer_add_buffer_reference(struct evbuffer *outbuf, struct evbuffer *inbuf)
 		}
 	}
 
-	if (out_total_len == 0) {
-		/* There might be an empty chain at the start of outbuf; free
-		 * it. */
-		evbuffer_free_all_chains(outbuf->first);
+	/* Any empty chains of outbuf are released by evbuffer_chain_insert
+	 * as the prepared chains get linked in.  If the preparation runs
+	 * out of memory, both buffers are left untouched. */
+	if (APPEND_CHAIN_MULTICAST(outbuf, inbuf) < 0) {
+		result = -1;
+		goto done;
 	}
-	APPEND_CHAIN_MULTICAST(outbuf, inbuf);
 
 	outbuf->n_add_for_cb += in_total_len;
 	evbuffer_invoke_callbacks_(outbuf);
@@ -1264,6 +1288,8 @@ evbuffer_remove_buffer(struct evbuffer *src, struct evbuffer *dst,
 
 	/*XXX can fail badly on sendfile case. */
 	struct evbuffer_chain *chain, *previous;
+	struct evbuffer_chain **src_last_with_datap;
+	struct evbuffer_chain *tail = NULL;
 	size_t nread = 0;
 	int result;
 
@@ -1284,12 +1310,17 @@ evbuffer_remove_buffer(struct evbuffer *src, struct evbuffer *dst,
 	/* short-cut if there is no more data buffered */
 	if (datlen >= src->total_len) {
 		datlen = src->total_len;
-		evbuffer_add_buffer(dst, src);
+		if (evbuffer_add_buffer(dst, src) < 0) {
+			/* Nothing was moved; report the failure. */
+			result = -1;
+			goto done;
+		}
 		result = (int)datlen; /*XXXX should return ev_ssize_t*/
 		goto done;
 	}
 
 	/* removes chains if possible */
+	src_last_with_datap = src->last_with_datap;
 	while (chain->off <= datlen) {
 		/* We can't remove the last with data from src unless we
 		 * remove all chains, in which case we would have done the if
@@ -1303,6 +1334,23 @@ evbuffer_remove_buffer(struct evbuffer *src, struct evbuffer *dst,
 		chain = chain->next;
 	}
 
+	/* The remaining 'datlen' bytes only cover part of the current
+	 * chain, so they have to be copied.  Allocate and fill the copy
+	 * before changing anything, so that an allocation failure leaves
+	 * both buffers exactly as they were. */
+	if (datlen) {
+		tail = evbuffer_chain_new(datlen);
+		if (tail == NULL) {
+			src->last_with_datap = src_last_with_datap;
+			result = -1;
+			goto done;
+		}
+		memcpy(tail->buffer, chain->buffer + chain->misalign, datlen);
+		tail->off = datlen;
+	}
+
+	/* Everything is prepared now; the rest of this function cannot
+	 * fail. */
 	if (chain != src->first) {
 		/* we can remove the chain */
 		struct evbuffer_chain **chp;
@@ -1324,14 +1372,14 @@ evbuffer_remove_buffer(struct evbuffer *src, struct evbuffer *dst,
 
 	/* we know that there is more data in the src buffer than
 	 * we want to read, so we manually drain the chain */
-	evbuffer_add(dst, chain->buffer + chain->misalign, datlen);
+	if (tail) {
+		evbuffer_chain_insert(dst, tail);
+		dst->n_add_for_cb += datlen;
+	}
 	chain->misalign += datlen;
 	chain->off -= datlen;
 	nread += datlen;
 
-	/* You might think we would want to increment dst->n_add_for_cb
-	 * here too.  But evbuffer_add above already took care of that.
-	 */
 	src->total_len -= nread;
 	src->n_del_for_cb += nread;
 
