@@ -13,11 +13,12 @@
 #define MP3D_SEEK_TO_BYTE   0      /* mp3dec_ex_seek seeks to byte in stream */
 #define MP3D_SEEK_TO_SAMPLE 1      /* mp3dec_ex_seek precisely seeks to sample using index (created during duration calculation scan or when mp3dec_ex_seek called) */
 #define MP3D_DO_NOT_SCAN    2      /* do not scan whole stream for duration if vbrtag not found, mp3dec_ex_t::samples will be filled only if mp3dec_ex_t::vbr_tag_found == 1 */
+#define MP3D_HALF_RATE      8      /* every other decoded frame, half sample rate preview; needs MP3D_SEEK_TO_SAMPLE, no MP3D_DO_NOT_SCAN, MPEG-1/2 Layer III fixed mono/stereo */
 #ifdef MINIMP3_ALLOW_MONO_STEREO_TRANSITION
 #define MP3D_ALLOW_MONO_STEREO_TRANSITION  4
-#define MP3D_FLAGS_MASK 7
+#define MP3D_FLAGS_MASK 15
 #else
-#define MP3D_FLAGS_MASK 3
+#define MP3D_FLAGS_MASK 11
 #endif
 
 /* compile-time config */
@@ -99,6 +100,15 @@ typedef struct
     int free_format_bytes;
     int buffer_samples, buffer_consumed, to_skip, start_delay;
     int last_error;
+    /* half rate preview, in native per-channel frames relative to the first
+       decodable output frame: half_d0 is the absolute frame index the trimmed
+       stream starts on, half_phase its parity, half_skip the packed frames to
+       drop before the next read. */
+    uint64_t half_d0;
+    int half_phase;
+    int half_skip;
+    int half_src_hz;
+    int half_active;
 } mp3dec_ex_t;
 
 typedef int (*MP3D_ITERATE_CB)(void *user_data, const uint8_t *frame, int frame_size, int free_format_bytes, size_t buf_size, uint64_t offset, mp3dec_frame_info_t *info);
@@ -664,6 +674,11 @@ static int mp3dec_load_index(void *user_data, const uint8_t *frame, int frame_si
         uint32_t frames;
         int delay, padding;
         dec->info = *info;
+        if (dec->flags & MP3D_HALF_RATE)
+        {
+            dec->half_src_hz = info->hz;   /* original rate, for format checks */
+            dec->info.hz >>= 1;            /* half rate coordinates throughout */
+        }
         dec->start_offset = dec->offset = offset;
         dec->end_offset   = offset + buf_size;
         dec->free_format_bytes = free_format_bytes; /* should not change */
@@ -714,9 +729,119 @@ static int mp3dec_load_index(void *user_data, const uint8_t *frame, int frame_si
     return 0;
 }
 
+/* Count the leading audio frames that decode to no output (bit reservoir
+   warm-up) and detect the samples-per-frame of the stream. Run with a scratch
+   decoder so the real one stays untouched. */
+static void mp3dec_half_probe(mp3dec_ex_t *dec, int *warm, int *spf)
+{
+    mp3dec_t probe;
+    int s, guard = 0;
+    *warm = 0;
+    *spf = 0;
+    if (!dec->vbr_tag_found)
+        return;
+    mp3dec_init(&probe);
+    /* first audio frame is at start_offset */
+    const uint8_t *frame = dec->file.buffer + dec->start_offset;
+    size_t avail = dec->file.size - dec->start_offset;
+    while (guard++ < 256)
+    {
+        mp3dec_frame_info_t info;
+        if (!avail)
+            break;
+        s = mp3dec_decode_frame(&probe, frame, (int)MINIMP3_MIN(avail, (size_t)INT_MAX), dec->buffer, &info);
+        if (!info.frame_bytes)
+            break;
+        if (s > 0)
+        {
+            *spf = s;
+            break;
+        }
+        (*warm)++;
+        frame += info.frame_bytes;
+        avail -= info.frame_bytes;
+    }
+    if (!*spf && dec->info.hz)
+        *spf = 1152; /* fallback, only used to size the trim */
+}
+
+/* After the initial scan, switch exposed coordinates to half rate. The native
+   stream is: warm undecodable frames, then audio. The VBR tag's delay/padding
+   are counted from the first audio frame. The trimmed native stream starts at
+   frame d0 = max(delay - warm, 0) from the first audio frame (the warm-up
+   frames already consumed part or all of the delay), and the half stream keeps
+   every other frame from d0, so its phase is d0 & 1 and its length is
+   ceil(kept/2). The delay is not halved: odd values must keep their parity. */
+static void mp3dec_half_rate_scan_setup(mp3dec_ex_t *dec)
+{
+    uint64_t ch, delay_fr, kept;
+    int warm, spf;
+    if (!(dec->flags & MP3D_HALF_RATE) || !dec->info.channels)
+        return;
+    ch = (uint64_t)dec->info.channels;
+    if (!dec->vbr_tag_found)
+    {   /* no tag: no delay or padding; the native scan counted every frame */
+        dec->half_d0 = 0;
+        dec->half_phase = 0;
+        dec->half_skip = 0;
+        dec->samples = ((dec->samples/ch + 1)/2)*ch;    /* every other native frame */
+        dec->to_skip = 0;
+        return;
+    }
+    mp3dec_half_probe(dec, &warm, &spf);
+    if (!spf)
+        spf = 1152;
+    delay_fr = (uint64_t)dec->start_delay/ch;   /* per-channel samples */
+    /* The native read loop applies the tag delay as a per-channel sample
+       count and consumes a whole source frame from it for every undecodable
+       warm-up frame, so only what is left after those frames is actually
+       skipped. */
+    {
+        uint64_t warm_samples = (uint64_t)warm*(uint64_t)spf;
+        dec->half_d0 = delay_fr > warm_samples ? delay_fr - warm_samples : 0;
+    }
+    dec->half_phase = (int)(dec->half_d0 & 1);
+    /* native trimmed frame count: tag frames minus delay and padding, all in
+       per-channel frames */
+    kept = (uint64_t)dec->detected_samples/ch;
+    dec->samples = (kept + 1)/2*ch;
+    dec->detected_samples = dec->samples;
+    /* emitted half frame m maps to native output frame phase + 2*m; keep those
+       at or past d0, i.e. drop d0/2 whole packed frames */
+    dec->half_skip = (int)(dec->half_d0/2);
+    dec->to_skip = 0;
+}
+
+static int mp3dec_half_rate_flags_ok(int flags)
+{
+    if (!(flags & MP3D_HALF_RATE))
+        return 1;
+    /* half rate is a sample-accurate preview: byte seeking and a partial scan
+       cannot express it, and the format must be known to size the coordinates */
+    if (!(flags & MP3D_SEEK_TO_SAMPLE))
+        return 0;
+    if (flags & MP3D_DO_NOT_SCAN)
+        return 0;
+    return 1;
+}
+
+/* Reject format combinations the half rate preview does not cover: only
+   MPEG-1/2 Layer III at a fixed sample rate and channel count. MPEG-2.5 uses
+   the 8000/11025/12000 Hz rates and is not covered. */
+static int mp3dec_half_rate_format_ok(int layer, int hz)
+{
+    if (layer != 3)
+        return 0;
+    if (hz == 8000 || hz == 11025 || hz == 12000)
+        return 0;
+    return 1;
+}
+
 int mp3dec_ex_open_buf(mp3dec_ex_t *dec, const uint8_t *buf, size_t buf_size, int flags)
 {
     if (!dec || !buf || (size_t)-1 == buf_size || (flags & (~MP3D_FLAGS_MASK)))
+        return MP3D_E_PARAM;
+    if (!mp3dec_half_rate_flags_ok(flags))
         return MP3D_E_PARAM;
     memset(dec, 0, sizeof(*dec));
     dec->file.buffer = buf;
@@ -726,10 +851,21 @@ int mp3dec_ex_open_buf(mp3dec_ex_t *dec, const uint8_t *buf, size_t buf_size, in
     int ret = mp3dec_iterate_buf(dec->file.buffer, dec->file.size, mp3dec_load_index, dec);
     if (ret && MP3D_E_USER != ret)
         return ret;
+    if ((flags & MP3D_HALF_RATE) && !mp3dec_half_rate_format_ok(dec->info.layer, dec->half_src_hz))
+    {
+        dec->flags = 0;
+        return MP3D_E_PARAM;
+    }
     mp3dec_init(&dec->mp3d);
     dec->buffer_samples = 0;
     dec->indexes_built = !(dec->vbr_tag_found || (flags & MP3D_DO_NOT_SCAN));
     dec->flags &= (~MP3D_DO_NOT_SCAN);
+    if (flags & MP3D_HALF_RATE)
+    {
+        mp3dec_half_rate_scan_setup(dec);
+        dec->half_active = 1;
+        dec->to_skip = 0;
+    }
     return 0;
 }
 
@@ -760,8 +896,13 @@ static size_t mp3dec_idx_binary_search(mp3dec_index_t *idx, uint64_t position)
 int mp3dec_ex_seek(mp3dec_ex_t *dec, uint64_t position)
 {
     size_t i;
+    uint64_t start_delay;
+    int half;
     if (!dec)
         return MP3D_E_PARAM;
+    half = (dec->flags & MP3D_HALF_RATE) != 0;
+    if (half && dec->info.channels && position % (uint64_t)dec->info.channels)
+        return MP3D_E_PARAM; /* half rate positions must be frame aligned; state untouched */
     if (!(dec->flags & MP3D_SEEK_TO_SAMPLE))
     {
         if (dec->io)
@@ -774,13 +915,35 @@ int mp3dec_ex_seek(mp3dec_ex_t *dec, uint64_t position)
         dec->cur_sample = 0;
         goto do_exit;
     }
-    if (dec->samples && position > dec->samples)
-        position = dec->samples;
-    dec->cur_sample = position;
-    if (position > (UINT64_MAX - (uint64_t)dec->start_delay))
-        position = UINT64_MAX;
-    else
-        position += dec->start_delay;
+    if (half)
+    {
+        /* position is a half rate interleaved sample count; past-the-end
+           clamps to the end (frame alignment was checked up front) */
+        if (dec->samples && position > dec->samples)
+            position = dec->samples;
+        dec->cur_sample = position;              /* half rate coordinates */
+        {
+            /* half frame k maps to native output frame d0 + 2*k from the first
+               audio frame. The index stores native interleaved positions that
+               include the tag delay, i.e. frame (d0 + 2*k). */
+            uint64_t d = (uint64_t)dec->info.channels*dec->half_d0;
+            if (position > (UINT64_MAX - d)/2)
+                position = UINT64_MAX;
+            else
+                position = position*2 + d;
+        }
+        start_delay = 0;
+    } else
+    {
+        if (dec->samples && position > dec->samples)
+            position = dec->samples;
+        dec->cur_sample = position;
+        start_delay = (uint64_t)dec->start_delay;
+        if (position > (UINT64_MAX - start_delay))
+            position = UINT64_MAX;
+        else
+            position += start_delay;
+    }
     if (0 == position)
     {   /* optimize seek to zero, no index needed */
 seek_zero:
@@ -905,6 +1068,26 @@ do_exit:
     dec->input_consumed  = 0;
     dec->input_filled    = 0;
     dec->last_error      = 0;
+    if (half && dec->info.channels)
+    {   /* position was built as 2*half + d0*ch in native interleaved samples,
+           the coordinate the index stores. to_skip is the native distance into
+           the frame decoding resumes at, measured from the first audio frame.
+           The emitted half frames are the native frames whose index parity
+           equals half_phase; count those in [base, base + to_skip/ch). */
+        int chh = dec->info.channels;
+        uint64_t base = (uint64_t)dec->index.frames[i].sample/chh;
+        uint64_t nfr = (uint64_t)dec->to_skip/chh;
+        uint64_t skip = 0;
+        if (nfr)
+        {
+            int match = (((base ^ (uint64_t)dec->half_phase) & 1) == 0);
+            skip = match ? (nfr + 1)/2 : nfr/2;
+        }
+        dec->half_skip = (skip > (uint64_t)INT_MAX) ? INT_MAX : (int)skip;
+        dec->to_skip = 0;
+        dec->buffer_samples = 0;
+    }
+    dec->half_active = half;
     mp3dec_init(&dec->mp3d);
     return 0;
 }
@@ -924,6 +1107,7 @@ size_t mp3dec_ex_read_frame(mp3dec_ex_t *dec, mp3d_sample_t **buf, mp3dec_frame_
     *buf = NULL;
     uint64_t end_offset = dec->end_offset ? dec->end_offset : dec->file.size;
     int eof = 0;
+    int half = (dec->flags & MP3D_HALF_RATE) != 0;
     while (dec->buffer_consumed == dec->buffer_samples)
     {
         const uint8_t *dec_buf;
@@ -949,7 +1133,10 @@ size_t mp3dec_ex_read_frame(mp3dec_ex_t *dec, mp3d_sample_t **buf, mp3dec_frame_
             dec_buf = dec->file.buffer + dec->input_consumed;
             if (!(dec->input_filled - dec->input_consumed))
                 return 0;
-            dec->buffer_samples = mp3dec_decode_frame(&dec->mp3d, dec_buf, (int)(dec->input_filled - dec->input_consumed), dec->buffer, frame_info);
+            if (half)
+                dec->buffer_samples = mp3dec_decode_frame_half(&dec->mp3d, dec_buf, (int)(dec->input_filled - dec->input_consumed), dec->buffer, frame_info, dec->half_phase);
+            else
+                dec->buffer_samples = mp3dec_decode_frame(&dec->mp3d, dec_buf, (int)(dec->input_filled - dec->input_consumed), dec->buffer, frame_info);
             dec->input_consumed += frame_info->frame_bytes;
         } else
         {
@@ -959,7 +1146,10 @@ size_t mp3dec_ex_read_frame(mp3dec_ex_t *dec, mp3d_sample_t **buf, mp3dec_frame_
             uint64_t buf_size = end_offset - dec->offset;
             if (!buf_size)
                 return 0;
-            dec->buffer_samples = mp3dec_decode_frame(&dec->mp3d, dec_buf, (int)MINIMP3_MIN(buf_size, (uint64_t)INT_MAX), dec->buffer, frame_info);
+            if (half)
+                dec->buffer_samples = mp3dec_decode_frame_half(&dec->mp3d, dec_buf, (int)MINIMP3_MIN(buf_size, (uint64_t)INT_MAX), dec->buffer, frame_info, dec->half_phase);
+            else
+                dec->buffer_samples = mp3dec_decode_frame(&dec->mp3d, dec_buf, (int)MINIMP3_MIN(buf_size, (uint64_t)INT_MAX), dec->buffer, frame_info);
         }
         dec->buffer_consumed = 0;
         if (dec->info.hz != frame_info->hz || dec->info.layer != frame_info->layer)
@@ -967,6 +1157,30 @@ size_t mp3dec_ex_read_frame(mp3dec_ex_t *dec, mp3d_sample_t **buf, mp3dec_frame_
 return_e_decode:
             dec->last_error = MP3D_E_DECODE;
             return 0;
+        }
+        if (half)
+        {
+            /* half_skip counts packed frames still to drop (the codec delay is
+               applied here, a seek offset is added by mp3dec_ex_seek). A
+               decoded frame yields buffer_samples packed frames per channel. */
+            int have = dec->buffer_samples;
+            if (have)
+            {
+                int skip = MINIMP3_MIN(have, dec->half_skip);
+                dec->buffer_consumed = skip*frame_info->channels;
+                dec->half_skip -= skip;
+                dec->buffer_samples = have*frame_info->channels;
+            } else if (dec->half_skip > 0)
+            {   /* undecodable frame: its output would have been half as many
+                   packed frames as the source frame has */
+                dec->half_skip -= MINIMP3_MIN(hdr_frame_samples(dec_buf)/2, dec->half_skip);
+            }
+            if (dec->buffer_consumed != dec->buffer_samples && dec->info.channels != frame_info->channels)
+                goto return_e_decode;
+            dec->offset += frame_info->frame_bytes;
+            if (dec->buffer_consumed == dec->buffer_samples)
+                continue;
+            break;
         }
         if (dec->buffer_samples)
         {
@@ -999,6 +1213,12 @@ return_e_decode:
         if (dec->cur_sample + out_samples >= dec->detected_samples)
             out_samples = dec->detected_samples - dec->cur_sample;
     }
+    if (half && dec->info.channels && (out_samples % (size_t)dec->info.channels))
+    {   /* a half rate read must be a whole number of interleaved frames: leave
+           the caller's count untouched, but do not consume or advance */
+        dec->last_error = MP3D_E_PARAM;
+        return 0;
+    }
     dec->cur_sample += out_samples;
     *buf = dec->buffer + dec->buffer_consumed;
     dec->buffer_consumed += out_samples;
@@ -1011,6 +1231,13 @@ size_t mp3dec_ex_read(mp3dec_ex_t *dec, mp3d_sample_t *buf, size_t samples)
     {
         if (dec)
             dec->last_error = MP3D_E_PARAM;
+        return 0;
+    }
+    if ((dec->flags & MP3D_HALF_RATE) && dec->info.channels &&
+        (samples % (size_t)dec->info.channels))
+    {   /* a half rate read must be a whole number of interleaved frames; reject
+           the request without consuming or advancing any state */
+        dec->last_error = MP3D_E_PARAM;
         return 0;
     }
     mp3dec_frame_info_t frame_info;
@@ -1035,6 +1262,8 @@ int mp3dec_ex_open_cb(mp3dec_ex_t *dec, mp3dec_io_t *io, int flags)
 {
     if (!dec || !io || (flags & (~MP3D_FLAGS_MASK)))
         return MP3D_E_PARAM;
+    if (!mp3dec_half_rate_flags_ok(flags))
+        return MP3D_E_PARAM;
     memset(dec, 0, sizeof(*dec));
 #ifdef MINIMP3_HAVE_RING
     int ret;
@@ -1054,12 +1283,23 @@ int mp3dec_ex_open_cb(mp3dec_ex_t *dec, mp3dec_io_t *io, int flags)
     int ret = mp3dec_iterate_cb(io, (uint8_t *)dec->file.buffer, dec->file.size, mp3dec_load_index, dec);
     if (ret && MP3D_E_USER != ret)
         return ret;
+    if ((flags & MP3D_HALF_RATE) && !mp3dec_half_rate_format_ok(dec->info.layer, dec->half_src_hz))
+    {
+        dec->flags = 0;
+        return MP3D_E_PARAM;
+    }
     if (dec->io->seek(dec->start_offset, dec->io->seek_data))
         return MP3D_E_IOERROR;
     mp3dec_init(&dec->mp3d);
     dec->buffer_samples = 0;
     dec->indexes_built = !(dec->vbr_tag_found || (flags & MP3D_DO_NOT_SCAN));
     dec->flags &= (~MP3D_DO_NOT_SCAN);
+    if (flags & MP3D_HALF_RATE)
+    {
+        mp3dec_half_rate_scan_setup(dec);
+        dec->half_active = 1;
+        dec->to_skip = 0;
+    }
     return 0;
 }
 

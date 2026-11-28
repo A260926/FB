@@ -297,7 +297,61 @@ Example of file decoding with seek capability:
     }
 ```
 
-## Bindings
+## Half rate preview
+
+Some workloads only need a cheap preview at half the source sample rate. The
+half rate path emits every other decoded frame (frames 0, 2, 4, ... of the
+native output) without adding any low pass filter: it is exactly the native PCM
+decimated by two. It does so by skipping the final QMF weighting accumulation for
+the unselected phase while still advancing DCT, IMDCT, bit reservoir and QMF
+history over the complete source frame, so the decoder state stays identical to
+a full rate decode and a single instance can mix the two entry points.
+
+Frame level entry point (in ``minimp3.h``):
+
+```c
+int mp3dec_decode_frame_half(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes,
+                             mp3d_sample_t *pcm, mp3dec_frame_info_t *info, int phase);
+```
+
+``phase`` is 0 or 1 and selects which half of the native output is returned:
+the result contains native frames ``phase``, ``phase + 2``, ... packed as
+``out[2*k + ch] = full[(2*(phase + 2*k)) + ch]``. The return value is frames per
+channel (half of ``mp3dec_decode_frame``'s), ``info.hz`` is halved, and the
+compressed byte consumption and the other format fields are unchanged. An
+invalid ``phase`` returns 0, clears ``info`` and leaves the instance untouched.
+
+Only MPEG-1/2 Layer III at a fixed sample rate and fixed mono/stereo layout is
+supported by this entry point; other formats keep using ``mp3dec_decode_frame``.
+
+High level API: add ``MP3D_HALF_RATE`` (8) to the flags of ``mp3dec_ex_open``,
+``mp3dec_ex_open_buf`` or ``mp3dec_ex_open_cb``. It must be combined with
+``MP3D_SEEK_TO_SAMPLE`` and cannot be used with byte seeking or
+``MP3D_DO_NOT_SCAN``; incompatible combinations return ``MP3D_E_PARAM``.
+
+In half rate mode the whole streaming interface uses half rate coordinates:
+
+* ``read``, ``read_frame``, ``seek``, ``samples`` and ``cur_sample`` count
+  interleaved half rate samples. ``info.hz`` is the original rate divided by two.
+* ``seek`` targets must be aligned to a whole frame (a multiple of the channel
+  count), otherwise ``MP3D_E_PARAM`` is returned and nothing changes. Positions
+  past the end are clamped to the end.
+* Reads whose size is not a multiple of the channel count return 0 and set
+  ``last_error = MP3D_E_PARAM`` without consuming anything; a zero sized read
+  does not advance.
+
+Delay trimming keeps native parity: after the Xing/LAME delay and padding are
+cut, a stream with N native frames per channel yields ``ceil(N/2)`` half rate
+frames, starting at the first kept native frame. The delay is never halved,
+which would drop the odd phase. The compressed frame index and the bit reservoir
+pre-roll keep using native positions internally, so no whole track PCM is stored
+and seeks do not replay from the beginning.
+
+Frequency response: decimation by two with no low pass folds content above the
+new Nyquist frequency back into the band, so the preview is not suitable for
+measuring audio when the source contains significant energy near the original
+Nyquist. It is a compute-saving preview, not a resampler.
+
 
  * https://github.com/tosone/minimp3 - go bindings
  * https://github.com/cowork-ai/go-minimp3 - go bindings

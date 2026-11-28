@@ -34,6 +34,10 @@ typedef float mp3d_sample_t;
 void mp3dec_f32_to_s16(const float *in, int16_t *out, int num_samples);
 #endif /* MINIMP3_FLOAT_OUTPUT */
 int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info);
+/* Decode one frame but only produce every other output frame: samples phase, phase + 2, ...
+   out[2*k + ch] = full[2*(phase + 2*k) + ch]. Returns samples per channel (0 on invalid phase/unsupported format).
+   DCT/IMDCT/reservoir/QMF history are advanced for the complete source frame, exactly like mp3dec_decode_frame. */
+int mp3dec_decode_frame_half(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info, int phase);
 
 #ifdef __cplusplus
 }
@@ -1455,7 +1459,7 @@ static float mp3d_scale_pcm(float sample)
 }
 #endif /* MINIMP3_FLOAT_OUTPUT */
 
-static void mp3d_synth_pair(mp3d_sample_t *pcm, int nch, const float *z)
+static void mp3d_synth_pair_stride(mp3d_sample_t *pcm, int nch, const float *z, int stride)
 {
     float a;
     a  = (z[14*64] - z[    0]) * 29;
@@ -1477,7 +1481,12 @@ static void mp3d_synth_pair(mp3d_sample_t *pcm, int nch, const float *z)
     a += z[ 4*64] * -45;
     a += z[ 2*64] * 146;
     a += z[ 0*64] * -5;
-    pcm[16*nch] = mp3d_scale_pcm(a);
+    pcm[stride*nch] = mp3d_scale_pcm(a);
+}
+
+static void mp3d_synth_pair(mp3d_sample_t *pcm, int nch, const float *z)
+{
+    mp3d_synth_pair_stride(pcm, nch, z, 16);
 }
 
 static void mp3d_synth(float *xl, mp3d_sample_t *dstl, int nch, float *lins)
@@ -1520,6 +1529,9 @@ static void mp3d_synth(float *xl, mp3d_sample_t *dstl, int nch, float *lins)
     mp3d_synth_pair(dstr + 32*nch, nch, lins + 4*15 + 64 + 1);
     mp3d_synth_pair(dstl, nch, lins + 4*15);
     mp3d_synth_pair(dstl + 32*nch, nch, lins + 4*15 + 64);
+#ifdef MINIMP3_SYNTH_WORK
+    MINIMP3_SYNTH_WORK(4*16); /* synth_pair: 2 outputs x 8 weighting terms, 4 calls */
+#endif
 
 #if HAVE_SIMD
     if (have_simd()) for (i = 14; i >= 0; i--)
@@ -1539,6 +1551,9 @@ static void mp3d_synth(float *xl, mp3d_sample_t *dstl, int nch, float *lins)
         zlin[4*i - 64 + 3] = xr[18*(1 + i)];
 
         V0(0) V2(1) V1(2) V2(3) V1(4) V2(5) V1(6) V2(7)
+#ifdef MINIMP3_SYNTH_WORK
+        MINIMP3_SYNTH_WORK(8*16); /* 8 window taps x 4 lanes x (a,b): 128 scalar weighting terms */
+#endif
 
         {
 #ifndef MINIMP3_FLOAT_OUTPUT
@@ -1620,6 +1635,198 @@ static void mp3d_synth(float *xl, mp3d_sample_t *dstl, int nch, float *lins)
         zlin[4*(i - 16) + 3] = xr[18*(1 + i)];
 
         S0(0) S2(1) S1(2) S2(3) S1(4) S2(5) S1(6) S2(7)
+#ifdef MINIMP3_SYNTH_WORK
+        MINIMP3_SYNTH_WORK(8*16);
+#endif
+
+        dstr[(15 - i)*nch] = mp3d_scale_pcm(a[1]);
+        dstr[(17 + i)*nch] = mp3d_scale_pcm(b[1]);
+        dstl[(15 - i)*nch] = mp3d_scale_pcm(a[0]);
+        dstl[(17 + i)*nch] = mp3d_scale_pcm(b[0]);
+        dstr[(47 - i)*nch] = mp3d_scale_pcm(a[3]);
+        dstr[(49 + i)*nch] = mp3d_scale_pcm(b[3]);
+        dstl[(47 - i)*nch] = mp3d_scale_pcm(a[2]);
+        dstl[(49 + i)*nch] = mp3d_scale_pcm(b[2]);
+    }
+#endif /* MINIMP3_ONLY_SIMD */
+}
+
+/* Half rate variant of mp3d_synth: same windowing and accumulation as the
+   full path (bit-identical per selected frame), but iterations whose output
+   frames all fall on the unselected phase skip the final QMF weighting
+   accumulation and the stores. The input-domain zlin workspace is still
+   written on every iteration: it is the QMF history the next granule reads,
+   and must match the full path exactly. */
+static void mp3d_synth_half(float *xl, mp3d_sample_t *dstl, int nch, float *lins, int phase)
+{
+    int i;
+    float *xr = xl + 576*(nch - 1);
+    mp3d_sample_t *dstr = dstl + (nch - 1);
+
+    static const float g_win[] = {
+        -1,26,-31,208,218,401,-519,2063,2000,4788,-5517,7134,5959,35640,-39336,74992,
+        -1,24,-35,202,222,347,-581,2080,1952,4425,-5879,7640,5288,33791,-41176,74856,
+        -1,21,-38,196,225,294,-645,2087,1893,4063,-6237,8092,4561,31947,-43006,74630,
+        -1,19,-41,190,227,244,-711,2085,1822,3705,-6589,8492,3776,30112,-44821,74313,
+        -1,17,-45,183,228,197,-779,2075,1739,3351,-6935,8840,2935,28289,-46617,73908,
+        -1,16,-49,176,228,153,-848,2057,1644,3004,-7271,9139,2037,26482,-48390,73415,
+        -2,14,-53,169,227,111,-919,2032,1535,2663,-7597,9389,1082,24694,-50137,72835,
+        -2,13,-58,161,224,72,-991,2001,1414,2330,-7910,9592,70,22929,-51853,72169,
+        -2,11,-63,154,221,36,-1064,1962,1280,2006,-8209,9750,-998,21189,-53534,71420,
+        -2,10,-68,147,215,2,-1137,1919,1131,1692,-8491,9863,-2122,19478,-55178,70590,
+        -3,9,-73,139,208,-29,-1210,1870,970,1388,-8755,9935,-3300,17799,-56778,69679,
+        -3,8,-79,132,200,-57,-1283,1817,794,1095,-8998,9966,-4533,16155,-58333,68692,
+        -4,7,-85,125,189,-83,-1356,1759,605,814,-9219,9959,-5818,14548,-59838,67629,
+        -4,7,-91,117,177,-106,-1428,1698,402,545,-9416,9916,-7154,12980,-61289,66494,
+        -5,6,-97,111,163,-127,-1498,1634,185,288,-9585,9838,-8540,11455,-62684,65290
+    };
+    float *zlin = lins + 15*64;
+
+    zlin[4*15]     = xl[18*16];
+    zlin[4*15 + 1] = xr[18*16];
+    zlin[4*15 + 2] = xl[0];
+    zlin[4*15 + 3] = xr[0];
+
+    zlin[4*31]     = xl[1 + 18*16];
+    zlin[4*31 + 1] = xr[1 + 18*16];
+    zlin[4*31 + 2] = xl[1];
+    zlin[4*31 + 3] = xr[1];
+
+    /* The scalar QMF-pair outputs are frames 0, 16, 32 and 48 (all even), so
+       they are only selected for phase 0. */
+    if ((phase & 1) == 0)
+    {
+        mp3d_synth_pair(dstr, nch, lins + 4*15 + 1);
+        mp3d_synth_pair(dstr + 32*nch, nch, lins + 4*15 + 64 + 1);
+        mp3d_synth_pair(dstl, nch, lins + 4*15);
+        mp3d_synth_pair(dstl + 32*nch, nch, lins + 4*15 + 64);
+#ifdef MINIMP3_SYNTH_WORK
+        MINIMP3_SYNTH_WORK(4*16); /* 4 calls x 2 outputs x 8 weighting terms */
+#endif
+    }
+
+#if HAVE_SIMD
+    if (have_simd()) for (i = 14; i >= 0; i--)
+    {
+        int sel = (((15 - i) ^ phase) & 1) == 0;
+        const float *w = g_win + (14 - i)*16;
+        f4 va, vb;
+#define HVLOAD(k) f4 w0 = VSET(*w++); f4 w1 = VSET(*w++); f4 vz = VLD(&zlin[4*i - 64*k]); f4 vy = VLD(&zlin[4*i - 64*(15 - k)]);
+        zlin[4*i]     = xl[18*(31 - i)];
+        zlin[4*i + 1] = xr[18*(31 - i)];
+        zlin[4*i + 2] = xl[1 + 18*(31 - i)];
+        zlin[4*i + 3] = xr[1 + 18*(31 - i)];
+        zlin[4*i + 64] = xl[1 + 18*(1 + i)];
+        zlin[4*i + 64 + 1] = xr[1 + 18*(1 + i)];
+        zlin[4*i - 64 + 2] = xl[18*(1 + i)];
+        zlin[4*i - 64 + 3] = xr[18*(1 + i)];
+
+        if (!sel)
+            continue;
+
+#define HV0(k) { HVLOAD(k) vb =         VADD(VMUL(vz, w1), VMUL(vy, w0)) ; va =         VSUB(VMUL(vz, w0), VMUL(vy, w1));  }
+#define HV1(k) { HVLOAD(k) vb = VADD(vb, VADD(VMUL(vz, w1), VMUL(vy, w0))); va = VADD(va, VSUB(VMUL(vz, w0), VMUL(vy, w1))); }
+#define HV2(k) { HVLOAD(k) vb = VADD(vb, VADD(VMUL(vz, w1), VMUL(vy, w0))); va = VADD(va, VSUB(VMUL(vy, w1), VMUL(vz, w0))); }
+        HV0(0) HV2(1) HV1(2) HV2(3) HV1(4) HV2(5) HV1(6) HV2(7)
+#undef HVLOAD
+#undef HV0
+#undef HV1
+#undef HV2
+#ifdef MINIMP3_SYNTH_WORK
+        MINIMP3_SYNTH_WORK(8*16); /* 8 lanes x 8 taps x (a,b) = 128 terms */
+#endif
+        {
+#ifndef MINIMP3_FLOAT_OUTPUT
+#if HAVE_SSE
+            static const f4 g_max = { 32767.0f, 32767.0f, 32767.0f, 32767.0f };
+            static const f4 g_min = { -32768.0f, -32768.0f, -32768.0f, -32768.0f };
+            __m128i pcm8 = _mm_packs_epi32(_mm_cvtps_epi32(_mm_max_ps(_mm_min_ps(va, g_max), g_min)),
+                                           _mm_cvtps_epi32(_mm_max_ps(_mm_min_ps(vb, g_max), g_min)));
+            dstr[(15 - i)*nch] = _mm_extract_epi16(pcm8, 1);
+            dstr[(17 + i)*nch] = _mm_extract_epi16(pcm8, 5);
+            dstl[(15 - i)*nch] = _mm_extract_epi16(pcm8, 0);
+            dstl[(17 + i)*nch] = _mm_extract_epi16(pcm8, 4);
+            dstr[(47 - i)*nch] = _mm_extract_epi16(pcm8, 3);
+            dstr[(49 + i)*nch] = _mm_extract_epi16(pcm8, 7);
+            dstl[(47 - i)*nch] = _mm_extract_epi16(pcm8, 2);
+            dstl[(49 + i)*nch] = _mm_extract_epi16(pcm8, 6);
+#else /* HAVE_SSE */
+            int16x4_t pcma, pcmb;
+            va = VADD(va, VSET(0.5f));
+            vb = VADD(vb, VSET(0.5f));
+            pcma = vqmovn_s32(vqaddq_s32(vcvtq_s32_f32(va), vreinterpretq_s32_u32(vcltq_f32(va, VSET(0)))));
+            pcmb = vqmovn_s32(vqaddq_s32(vcvtq_s32_f32(vb), vreinterpretq_s32_u32(vcltq_f32(vb, VSET(0)))));
+            vst1_lane_s16(dstr + (15 - i)*nch, pcma, 1);
+            vst1_lane_s16(dstr + (17 + i)*nch, pcmb, 1);
+            vst1_lane_s16(dstl + (15 - i)*nch, pcma, 0);
+            vst1_lane_s16(dstl + (17 + i)*nch, pcmb, 0);
+            vst1_lane_s16(dstr + (47 - i)*nch, pcma, 3);
+            vst1_lane_s16(dstr + (49 + i)*nch, pcmb, 3);
+            vst1_lane_s16(dstl + (47 - i)*nch, pcma, 2);
+            vst1_lane_s16(dstl + (49 + i)*nch, pcmb, 2);
+#endif /* HAVE_SSE */
+#else /* MINIMP3_FLOAT_OUTPUT */
+            static const f4 g_scale = VSET(1.0f/32768.0f);
+            va = VMUL(va, g_scale);
+            vb = VMUL(vb, g_scale);
+#if HAVE_SSE
+            _mm_store_ss(dstr + (15 - i)*nch, _mm_shuffle_ps(va, va, _MM_SHUFFLE(1, 1, 1, 1)));
+            _mm_store_ss(dstr + (17 + i)*nch, _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(1, 1, 1, 1)));
+            _mm_store_ss(dstl + (15 - i)*nch, _mm_shuffle_ps(va, va, _MM_SHUFFLE(0, 0, 0, 0)));
+            _mm_store_ss(dstl + (17 + i)*nch, _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(0, 0, 0, 0)));
+            _mm_store_ss(dstr + (47 - i)*nch, _mm_shuffle_ps(va, va, _MM_SHUFFLE(3, 3, 3, 3)));
+            _mm_store_ss(dstr + (49 + i)*nch, _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(3, 3, 3, 3)));
+            _mm_store_ss(dstl + (47 - i)*nch, _mm_shuffle_ps(va, va, _MM_SHUFFLE(2, 2, 2, 2)));
+            _mm_store_ss(dstl + (49 + i)*nch, _mm_shuffle_ps(vb, vb, _MM_SHUFFLE(2, 2, 2, 2)));
+#else /* HAVE_SSE */
+            vst1q_lane_f32(dstr + (15 - i)*nch, va, 1);
+            vst1q_lane_f32(dstr + (17 + i)*nch, vb, 1);
+            vst1q_lane_f32(dstl + (15 - i)*nch, va, 0);
+            vst1q_lane_f32(dstl + (17 + i)*nch, vb, 0);
+            vst1q_lane_f32(dstr + (47 - i)*nch, va, 3);
+            vst1q_lane_f32(dstr + (49 + i)*nch, vb, 3);
+            vst1q_lane_f32(dstl + (47 - i)*nch, va, 2);
+            vst1q_lane_f32(dstl + (49 + i)*nch, vb, 2);
+#endif /* HAVE_SSE */
+#endif /* MINIMP3_FLOAT_OUTPUT */
+        }
+    } else
+#endif /* HAVE_SIMD */
+#ifdef MINIMP3_ONLY_SIMD
+    {} /* for HAVE_SIMD=1, MINIMP3_ONLY_SIMD=1 case we do not need non-intrinsic "else" branch */
+#else /* MINIMP3_ONLY_SIMD */
+    for (i = 14; i >= 0; i--)
+    {
+        int sel = (((15 - i) ^ phase) & 1) == 0;
+        const float *w = g_win + (14 - i)*16;
+        float a[4], b[4];
+#define HLOAD(k) float w0 = *w++; float w1 = *w++; float *vz = &zlin[4*i - k*64]; float *vy = &zlin[4*i - (15 - k)*64];
+#define HS0(k) { int j; HLOAD(k); for (j = 0; j < 4; j++) b[j]  = vz[j]*w1 + vy[j]*w0, a[j]  = vz[j]*w0 - vy[j]*w1; }
+#define HS1(k) { int j; HLOAD(k); for (j = 0; j < 4; j++) b[j] += vz[j]*w1 + vy[j]*w0, a[j] += vz[j]*w0 - vy[j]*w1; }
+#define HS2(k) { int j; HLOAD(k); for (j = 0; j < 4; j++) b[j] += vz[j]*w1 + vy[j]*w0, a[j] += vy[j]*w1 - vz[j]*w0; }
+
+        zlin[4*i]     = xl[18*(31 - i)];
+        zlin[4*i + 1] = xr[18*(31 - i)];
+        zlin[4*i + 2] = xl[1 + 18*(31 - i)];
+        zlin[4*i + 3] = xr[1 + 18*(31 - i)];
+        zlin[4*(i + 16)]   = xl[1 + 18*(1 + i)];
+        zlin[4*(i + 16) + 1] = xr[1 + 18*(1 + i)];
+        zlin[4*(i - 16) + 2] = xl[18*(1 + i)];
+        zlin[4*(i - 16) + 3] = xr[18*(1 + i)];
+
+        if (!sel)
+            continue;
+
+        a[0] = a[1] = a[2] = a[3] = 0;
+        b[0] = b[1] = b[2] = b[3] = 0;
+        HS0(0) HS2(1) HS1(2) HS2(3) HS1(4) HS2(5) HS1(6) HS2(7)
+#undef HLOAD
+#undef HS0
+#undef HS1
+#undef HS2
+#ifdef MINIMP3_SYNTH_WORK
+        MINIMP3_SYNTH_WORK(8*16);
+#endif
 
         dstr[(15 - i)*nch] = mp3d_scale_pcm(a[1]);
         dstr[(17 + i)*nch] = mp3d_scale_pcm(b[1]);
@@ -1647,6 +1854,46 @@ static void mp3d_synth_granule(float *qmf_state, float *grbuf, int nbands, int n
     for (i = 0; i < nbands; i += 2)
     {
         mp3d_synth(grbuf + i, pcm + 32*nch*i, nch, lins + i*64);
+    }
+#ifndef MINIMP3_NONSTANDARD_BUT_LOGICAL
+    if (nch == 1)
+    {
+        for (i = 0; i < 15*64; i += 2)
+        {
+            qmf_state[i] = lins[nbands*64 + i];
+        }
+    } else
+#endif /* MINIMP3_NONSTANDARD_BUT_LOGICAL */
+    {
+        memcpy(qmf_state, lins + nbands*64, sizeof(float)*15*64);
+    }
+}
+
+/* Half rate granule: identical DCT and QMF history updates, but the selected
+   phase only is emitted, packed as out[2*k + ch] = full[2*(phase + 2*k) + ch]. */
+static void mp3d_synth_granule_half(float *qmf_state, float *grbuf, int nbands, int nch, mp3d_sample_t *pcm, float *lins, int phase)
+{
+    int i, m, total;
+    for (i = 0; i < nch; i++)
+    {
+        mp3d_DCT_II(grbuf + 576*i, nbands);
+    }
+
+    memcpy(lins, qmf_state, sizeof(float)*15*64);
+    memset(lins + 15*64, 0, sizeof(float)*64*nbands);
+
+    for (i = 0; i < nbands; i += 2)
+    {
+        mp3d_synth_half(grbuf + i, pcm + 32*nch*i, nch, lins + i*64, phase);
+    }
+    /* pcm still holds the full-rate layout (32*nbands frames); compact it in
+       place to out[m] = full[phase + 2*m]. The destination always trails the
+       source, so a forward walk is safe. */
+    total = 16*nbands;
+    for (m = 0; m < total; m++)
+    {
+        for (i = 0; i < nch; i++)
+            pcm[m*nch + i] = pcm[(phase + 2*m)*nch + i];
     }
 #ifndef MINIMP3_NONSTANDARD_BUT_LOGICAL
     if (nch == 1)
@@ -1718,7 +1965,21 @@ void mp3dec_init(mp3dec_t *dec)
     dec->header[0] = 0;
 }
 
-int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info)
+/* Supports MPEG-1/2 Layer III only, fixed sample rate and fixed mono/stereo
+   (one frame cannot change those anyway, but mp3dec_decode_frame_half must not
+   be used to mix formats on one instance). */
+static int mp3dec_decode_frame_half_supported(const uint8_t *hdr)
+{
+    if (HDR_GET_LAYER(hdr) != 1) /* layer III */
+        return 0;
+    if (HDR_IS_FREE_FORMAT(hdr))
+        return 0;
+    if (!HDR_TEST_NOT_MPEG25(hdr)) /* MPEG-2.5 not covered */
+        return 0;
+    return 1;
+}
+
+static int mp3dec_decode_frame_core(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info, int half, int phase)
 {
     int i = 0, igr, frame_size = 0, success = 1;
     const uint8_t *hdr;
@@ -1746,17 +2007,22 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
     }
 
     hdr = mp3 + i;
+    if (half && !mp3dec_decode_frame_half_supported(hdr))
+    {
+        memset(info, 0, sizeof(*info));
+        return 0;
+    }
     memcpy(dec->header, hdr, HDR_SIZE);
     info->frame_bytes = i + frame_size;
     info->frame_offset = i;
     info->channels = HDR_IS_MONO(hdr) ? 1 : 2;
-    info->hz = hdr_sample_rate_hz(hdr);
+    info->hz = hdr_sample_rate_hz(hdr) >> (half ? 1 : 0);
     info->layer = 4 - HDR_GET_LAYER(hdr);
     info->bitrate_kbps = hdr_bitrate_kbps(hdr);
 
     if (!pcm)
     {
-        return hdr_frame_samples(hdr);
+        return hdr_frame_samples(hdr) >> (half ? 1 : 0);
     }
 
     bs_init(bs_frame, hdr + HDR_SIZE, frame_size - HDR_SIZE);
@@ -1776,11 +2042,19 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
         success = L3_restore_reservoir(dec, bs_frame, &scratch, main_data_begin);
         if (success)
         {
-            for (igr = 0; igr < (HDR_TEST_MPEG1(hdr) ? 2 : 1); igr++, pcm += 576*info->channels)
+            for (igr = 0; igr < (HDR_TEST_MPEG1(hdr) ? 2 : 1); igr++)
             {
                 memset(scratch.grbuf, 0, sizeof(scratch.grbuf));
                 L3_decode(dec, &scratch, scratch.gr_info + igr*info->channels, info->channels);
-                mp3d_synth_granule(dec->qmf_state, scratch.grbuf[0], 18, info->channels, pcm, scratch.syn[0]);
+                if (half)
+                {
+                    mp3d_synth_granule_half(dec->qmf_state, scratch.grbuf[0], 18, info->channels, pcm, scratch.syn[0], phase);
+                    pcm += 288*info->channels;
+                } else
+                {
+                    mp3d_synth_granule(dec->qmf_state, scratch.grbuf[0], 18, info->channels, pcm, scratch.syn[0]);
+                    pcm += 576*info->channels;
+                }
             }
         }
         L3_save_reservoir(dec, &scratch);
@@ -1811,7 +2085,22 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
         }
 #endif /* MINIMP3_ONLY_MP3 */
     }
-    return success*hdr_frame_samples(dec->header);
+    return success*(hdr_frame_samples(dec->header) >> (half ? 1 : 0));
+}
+
+int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info)
+{
+    return mp3dec_decode_frame_core(dec, mp3, mp3_bytes, pcm, info, 0, 0);
+}
+
+int mp3dec_decode_frame_half(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_sample_t *pcm, mp3dec_frame_info_t *info, int phase)
+{
+    if (phase != 0 && phase != 1)
+    {
+        memset(info, 0, sizeof(*info));
+        return 0;
+    }
+    return mp3dec_decode_frame_core(dec, mp3, mp3_bytes, pcm, info, 1, phase);
 }
 
 #ifdef MINIMP3_FLOAT_OUTPUT
