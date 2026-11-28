@@ -59,6 +59,9 @@ extern SDL_AudioTrack *SDL_CreateAudioTrack(SDL_AudioQueue *queue,
 // REQUIRES: `track != NULL`
 extern void SDL_AddTrackToAudioQueue(SDL_AudioQueue *queue, SDL_AudioTrack *track);
 
+// Release a track that was created with SDL_CreateAudioTrack but never added to the queue, without firing its callback
+extern void SDL_ReleaseUnlinkedAudioTrack(SDL_AudioQueue *queue, SDL_AudioTrack *track);
+
 // Iterate over the tracks in the queue
 extern void *SDL_BeginAudioQueueIter(SDL_AudioQueue *queue);
 

@@ -120,6 +120,8 @@ extern void ConvertAudioSwapEndian(void *dst, const void *src, int num_samples, 
 
 extern bool SDL_ChannelMapIsDefault(const int *map, int channels);
 extern bool SDL_ChannelMapIsBogus(const int *map, int channels);
+extern bool SDL_IsSupportedAudioFormat(const SDL_AudioFormat fmt);
+extern bool SDL_IsSupportedChannelCount(const int channels);
 
 // this gets used from the audio device threads. It has rules, don't use this if you don't know how to use it!
 extern void ConvertAudio(int num_frames,
@@ -205,6 +207,9 @@ typedef struct SDL_AudioDriver
 } SDL_AudioDriver;
 
 struct SDL_AudioQueue; // forward decl.
+struct SDL_AudioTap; // forward decl.
+struct SDL_AudioTapBuffer; // forward decl.
+struct SDL_AudioTapContext; // forward decl.
 
 struct SDL_AudioStream
 {
@@ -242,7 +247,30 @@ struct SDL_AudioStream
 
     SDL_AudioStream *prev;  // linked list of all existing streams (so we can free them on shutdown).
     SDL_AudioStream *next;  // linked list of all existing streams (so we can free them on shutdown).
+
+    // Audio stream tap support; see SDL_audiotap.c. Only valid on regular (non-tap) streams.
+    struct SDL_AudioTapContext *tap_ctx; // shared context while at least one tap exists
+    struct SDL_AudioTap *taps;           // linked list of taps attached to this producer stream
+
+    // Non-zero on streams that are themselves taps (such streams reject Puts and input reconfiguration).
+    struct SDL_AudioTap *is_tap;
 };
+
+// Tap engine entry points (implemented in SDL_audiotap.c). The caller holds stream->lock, except where noted.
+extern bool SDL_AudioTapCreate(SDL_AudioStream *producer, const SDL_AudioSpec *dst_spec, SDL_AudioStream **out_tap);
+extern void SDL_AudioTapProducerDestroy(SDL_AudioStream *producer);
+extern bool SDL_AudioTapWrite(SDL_AudioStream *producer, const SDL_AudioSpec *spec, const int *chmap,
+                              const Uint8 *data, size_t len,
+                              SDL_AudioStreamDataCompleteCallback callback, void *userdata);
+extern void SDL_AudioTapFlush(SDL_AudioStream *producer);
+extern void SDL_AudioTapProducerClear(SDL_AudioStream *producer);
+extern int SDL_AudioTapGetData(SDL_AudioStream *tap, void *buf, int len);
+extern int SDL_AudioTapGetAvailable(SDL_AudioStream *tap);
+extern int SDL_AudioTapGetQueued(SDL_AudioStream *tap);
+extern bool SDL_AudioTapClear(SDL_AudioStream *tap);
+extern void SDL_AudioTapDestroy(SDL_AudioStream *tap);
+extern void SDL_AudioTapProducerInputSpecChanged(SDL_AudioStream *producer, const SDL_AudioSpec *spec);
+extern void SDL_AudioTapProducerInputChannelMapChanged(SDL_AudioStream *producer, const int *chmap, int channels);
 
 /* Logical devices are an abstraction in SDL3; you can open the same physical
    device multiple times, and each will result in an object with its own set

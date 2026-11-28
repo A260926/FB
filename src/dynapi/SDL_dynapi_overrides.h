@@ -1348,3 +1348,4 @@
 #define SDL_SetRenderHDRHeadroom SDL_SetRenderHDRHeadroom_REAL
 #define SDL_GetRenderHDRHeadroom SDL_GetRenderHDRHeadroom_REAL
 #define SDL_GetCurrentThreadName SDL_GetCurrentThreadName_REAL
+#define SDL_CreateAudioStreamTap SDL_CreateAudioStreamTap_REAL

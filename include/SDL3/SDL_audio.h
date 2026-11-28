@@ -1133,6 +1133,55 @@ extern SDL_DECLSPEC SDL_AudioDeviceID SDLCALL SDL_GetAudioStreamDevice(SDL_Audio
 extern SDL_DECLSPEC SDL_AudioStream * SDLCALL SDL_CreateAudioStream(const SDL_AudioSpec *src_spec, const SDL_AudioSpec *dst_spec);
 
 /**
+ * Create a read-only tap on an existing audio stream.
+ *
+ * A tap is an additional consumer of the data put into `producer`: every
+ * buffer later put into the producer is converted independently by each tap
+ * to the tap's own destination format, while the input audio itself is only
+ * stored once. The producer keeps its existing behavior, and data read from a
+ * tap is never fed back into the producer.
+ *
+ * `producer` must be a regular audio stream; taps cannot be created from
+ * another tap. A tap cannot be used with SDL_PutAudioStreamData(),
+ * SDL_PutAudioStreamDataNoCopy(), SDL_PutAudioStreamPlanarData(),
+ * SDL_FlushAudioStream(), SDL_SetAudioStreamFormat() on its input side,
+ * SDL_SetAudioStreamInputChannelMap(), or the put/get callbacks; calls that
+ * try will fail. Its output format, channel map, gain and frequency ratio are
+ * independent of every other tap and of the producer.
+ *
+ * A tap only receives data put into the producer after the tap is created.
+ * Audio already queued in the producer at that point is not replayed.
+ *
+ * Buffers put through SDL_PutAudioStreamDataNoCopy() stay alive until both
+ * the producer and every tap created before the corresponding Put are done
+ * with them; the completion callback fires exactly once at that point, even
+ * if the producer has already been destroyed.
+ *
+ * SDL_ClearAudioStream() on a tap only discards the data queued for that tap;
+ * the producer and the other taps are unaffected. Destroying a tap removes
+ * that consumer and leaves the producer untouched. If the producer is
+ * destroyed first, surviving taps keep working and can drain all the audio
+ * that had been accepted before the final flush.
+ *
+ * \param producer the regular audio stream to tap.
+ * \param dst_spec the format details of this tap's output audio.
+ * \returns a new audio stream on success or NULL on failure; call
+ *          SDL_GetError() for more information.
+ *
+ * \threadsafety It is safe to call this function from any thread. Control
+ *               operations on the producer should be serialized by the
+ *               application with its Put calls; reads from any tap may run
+ *               concurrently on another thread.
+ *
+ * \since This function is available since SDL 3.4.0.
+ *
+ * \sa SDL_CreateAudioStream
+ * \sa SDL_GetAudioStreamData
+ * \sa SDL_DestroyAudioStream
+ */
+extern SDL_DECLSPEC SDL_AudioStream * SDLCALL SDL_CreateAudioStreamTap(SDL_AudioStream *producer, const SDL_AudioSpec *dst_spec);
+
+/**
  * Get the properties associated with an audio stream.
  *
  * The application can hang any data it wants here, but the following

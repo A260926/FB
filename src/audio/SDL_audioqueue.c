@@ -287,6 +287,14 @@ static SDL_AudioTrack *CreateChunkedAudioTrack(SDL_AudioQueue *queue, const SDL_
     return track;
 }
 
+void SDL_ReleaseUnlinkedAudioTrack(SDL_AudioQueue *queue, SDL_AudioTrack *track)
+{
+    // The track was never added to the queue, so its release callback must not fire.
+    if (track) {
+        FreeMemoryPoolBlock(&queue->track_pool, track);
+    }
+}
+
 void SDL_AddTrackToAudioQueue(SDL_AudioQueue *queue, SDL_AudioTrack *track)
 {
     SDL_AudioTrack *tail = queue->tail;

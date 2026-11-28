@@ -1,0 +1,2 @@
+tap demo: 2048 input frames -> 2048 playback frames, 1366 recording frames (32 kHz)
+AUDIO_TAP_DEMO_OK
