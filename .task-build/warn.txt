@@ -1,0 +1,82 @@
+In file included from enc/input_stream.c:46:
+In file included from common/common_frame.h:31:
+In file included from common/simd.h:128:
+In file included from common/simd/v256_intrinsics_arm.h:32:
+In file included from common/simd/v256_intrinsics_v128.h:33:
+In file included from common/simd/v128_intrinsics_arm.h:33:
+common/simd/v64_intrinsics_arm.h:70:30: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+   70 | SIMD_INLINE uint32_t u32_zero() { return 0; }
+      |                              ^
+      |                               void
+common/simd/v64_intrinsics_arm.h:122:25: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  122 | SIMD_INLINE v64 v64_zero() { return vreinterpret_s64_u8(vdup_n_u8(0)); }
+      |                         ^
+      |                          void
+common/simd/v64_intrinsics_arm.h:165:43: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  165 | SIMD_INLINE sad64_internal v64_sad_u8_init() { return vdupq_n_u16(0); }
+      |                                           ^
+      |                                            void
+common/simd/v64_intrinsics_arm.h:179:43: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  179 | SIMD_INLINE ssd64_internal v64_ssd_u8_init() {
+      |                                           ^
+      |                                            void
+In file included from enc/input_stream.c:46:
+In file included from common/common_frame.h:31:
+In file included from common/simd.h:128:
+In file included from common/simd/v256_intrinsics_arm.h:32:
+In file included from common/simd/v256_intrinsics_v128.h:33:
+common/simd/v128_intrinsics_arm.h:105:27: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  105 | SIMD_INLINE v128 v128_zero() {
+      |                           ^
+      |                            void
+common/simd/v128_intrinsics_arm.h:109:27: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  109 | SIMD_INLINE v128 v128_ones() {
+      |                           ^
+      |                            void
+common/simd/v128_intrinsics_arm.h:171:45: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  171 | SIMD_INLINE sad128_internal v128_sad_u8_init() {
+      |                                             ^
+      |                                              void
+common/simd/v128_intrinsics_arm.h:197:45: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  197 | SIMD_INLINE ssd128_internal v128_ssd_u8_init() {
+      |                                             ^
+      |                                              void
+common/simd/v128_intrinsics_arm.h:856:50: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  856 | SIMD_INLINE sad128_internal_u16 v128_sad_u16_init() {
+      |                                                  ^
+      |                                                   void
+common/simd/v128_intrinsics_arm.h:872:50: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  872 | SIMD_INLINE ssd128_internal_s16 v128_ssd_s16_init() {
+      |                                                  ^
+      |                                                   void
+In file included from enc/input_stream.c:46:
+In file included from common/common_frame.h:31:
+In file included from common/simd.h:128:
+In file included from common/simd/v256_intrinsics_arm.h:32:
+common/simd/v256_intrinsics_v128.h:91:27: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+   91 | SIMD_INLINE v256 v256_zero() {
+      |                           ^
+      |                            void
+common/simd/v256_intrinsics_v128.h:133:45: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  133 | SIMD_INLINE sad256_internal v256_sad_u8_init() {
+      |                                             ^
+      |                                              void
+common/simd/v256_intrinsics_v128.h:156:45: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  156 | SIMD_INLINE ssd256_internal v256_ssd_u8_init() {
+      |                                             ^
+      |                                              void
+common/simd/v256_intrinsics_v128.h:743:50: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  743 | SIMD_INLINE sad256_internal_u16 v256_sad_u16_init() {
+      |                                                  ^
+      |                                                   void
+common/simd/v256_intrinsics_v128.h:769:50: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  769 | SIMD_INLINE ssd256_internal_s16 v256_ssd_s16_init() {
+      |                                                  ^
+      |                                                   void
+In file included from enc/input_stream.c:46:
+In file included from common/common_frame.h:31:
+common/simd.h:139:31: warning: a function declaration without a prototype is deprecated in all versions of C [-Wstrict-prototypes]
+  139 | SIMD_INLINE void init_use_simd()
+      |                               ^
+      |                                void
+16 warnings generated.

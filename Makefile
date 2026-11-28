@@ -54,6 +54,7 @@ COMMON_SOURCES = \
 ENCODER_SOURCES = \
 	enc/encode_block.c \
 	enc/encode_frame.c \
+	enc/input_stream.c \
 	enc/mainenc.c \
 	enc/putbits.c \
 	enc/putvlc.c \

@@ -286,6 +286,7 @@ enc_params *parse_config_params(int argc, char **argv)
 
   add_param_to_list(&list, "-cf",                   NULL, ARG_FILENAME, NULL);
   add_param_to_list(&list, "-if",                   NULL, ARG_FILENAME, &params->infilestr);
+  add_param_to_list(&list, "-stream_input",         "0", ARG_INTEGER,  &params->stream_input);
   add_param_to_list(&list, "-ph",                    "0", ARG_INTEGER,  &params->file_headerlen);
   add_param_to_list(&list, "-fh",                    "0", ARG_INTEGER,  &params->frame_headerlen);
   add_param_to_list(&list, "-of",                   NULL, ARG_FILENAME, &params->outfilestr);
@@ -373,8 +374,11 @@ enc_params *parse_config_params(int argc, char **argv)
   if (parse_params(argc, argv, params, &list) < 0)
     return NULL;
 
-  /* Check if input file is y4m and if so use its geometry */
-  if ((infile = fopen(params->infilestr, "rb"))) {
+  /* Check if input file is y4m and if so use its geometry.  In streaming
+   * mode the byte source is owned exclusively by the stream_input object, so
+   * it must not be opened again here; the stream parser handles the Y4M
+   * header itself before any picture is allocated. */
+  if (!params->stream_input && (infile = fopen(params->infilestr, "rb"))) {
     char buf[256];
     int len = (int)fread(buf, 1, sizeof(buf), infile);
     int pos = 10;
@@ -551,5 +555,23 @@ void check_parameters(enc_params *params)
 
   if (params->bitdepth > 8) {
     params->frame_bitdepth = 16;
+  }
+
+  if (params->stream_input) {
+    static const int supported_reorder[] = {0, 1, 3, 7, 15};
+    int reorder_ok = 0;
+    for (int i = 0; i < (int)(sizeof(supported_reorder)/sizeof(supported_reorder[0])); ++i) {
+      if (params->num_reorder_pics == supported_reorder[i])
+        reorder_ok = 1;
+    }
+    if (!reorder_ok) {
+      fatalerror("Streaming input supports num_reorder_pics of 0, 1, 3, 7 or 15 only.\n");
+    }
+    if (params->subsample != 420) {
+      fatalerror("Streaming input supports I420 sources only.\n");
+    }
+    if (params->input_bitdepth != 8 && params->input_bitdepth != 10) {
+      fatalerror("Streaming input supports 8 or 10 bit sources only.\n");
+    }
   }
 }

@@ -32,7 +32,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "types.h"
 #include "rc.h"
 
-typedef struct
+typedef struct enc_params
 {
   unsigned int width;
   unsigned int height;
@@ -44,6 +44,7 @@ typedef struct
   char *statfilestr;
   unsigned int file_headerlen;
   unsigned int frame_headerlen;
+  int stream_input;
   int num_frames;
   int skip;
   float frame_rate;

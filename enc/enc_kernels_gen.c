@@ -902,7 +902,7 @@ int calc_cbp_simd(int32_t *block, int size, int threshold) {
     sum = v128_add_32(sum, v128_load_aligned(block+2*size));
     sum = v128_add_32(sum, v128_load_aligned(block+3*size));
     sum = v128_add_64(v128_shr_n_s64(sum, 16),
-                     v128_shr_n_s64(v128_shl_n_64(v256_abs_s32(sum), 16), 16));
+                     v128_shr_n_s64(v128_shl_n_64(v128_abs_s32(sum), 16), 16));
     cbp = v128_high_v64(sum) > threshold || v128_low_v64(sum) > threshold;
   }
   return cbp;

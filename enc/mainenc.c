@@ -27,6 +27,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <limits.h>
 #include <math.h>
 #include <string.h>
 #include <memory.h>
@@ -46,6 +47,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "rc.h"
 #include "wt_matrix.h"
 #include "write_bits.h"
+#include "input_stream.h"
 
 // Coding order to display order
 static const int cd1[1] = {0};
@@ -81,6 +83,7 @@ int main(int argc, char **argv)
   FILE *infile, *strfile, *reconfile;
 
   long input_file_size;
+  stream_input_t *stream_in = NULL;
   yuv_frame_t orig,ref[MAX_REF_FRAMES];
   yuv_frame_t rec[MAX_REORDER_BUFFER+1];  // Last one is for temp use
   int rec_available[MAX_REORDER_BUFFER] = {0};
@@ -105,6 +108,9 @@ int main(int argc, char **argv)
   int y4m_output;
   // Keep track of last P frame for using the right references for the tail of a sequence in re-ordered modes
   int last_PorI_frame;
+  stream_status_t istat = STREAM_OK;
+  int stream_fatal = 0;  /* truncated or malformed streaming input */
+  int ret = 0;
 
   init_use_simd();
 
@@ -121,10 +127,28 @@ int main(int argc, char **argv)
   }
   check_parameters(params);
 
-  /* Open files */
-  if (!(infile = fopen(params->infilestr,"rb")))
-  {
-    fatalerror("Could not open in-file for reading.");
+  /* Open files.  In streaming mode the input is a single non-seekable byte
+   * source owned by stream_input; opening it also parses any Y4M header and
+   * finalizes the geometry before any picture is allocated. */
+  infile = NULL;
+  if (params->stream_input) {
+    stream_in = stream_input_open(params);
+    if (stream_in == NULL)
+    {
+      /* stream_input_open already described the malformed header. */
+      delete_config_params(params);
+      return 1;
+    }
+    /* No seekable size exists; the frame loop is bounded by -n and EOF. */
+    input_file_size = LONG_MAX;
+  } else {
+    if (!(infile = fopen(params->infilestr,"rb")))
+    {
+      fatalerror("Could not open in-file for reading.");
+    }
+    fseek(infile, 0, SEEK_END);
+    input_file_size = ftell(infile);
+    fseek(infile, 0, SEEK_SET);
   }
   if (!(strfile = fopen(params->outfilestr,"wb")))
   {
@@ -141,10 +165,6 @@ int main(int argc, char **argv)
     p = strrchr(params->reconfilestr,'.');
     y4m_output = p != NULL && strcmp(p,".y4m") == 0;
   }
-  
-  fseek(infile, 0, SEEK_END);
-  input_file_size = ftell(infile);
-  fseek(infile, 0, SEEK_SET);
 
   if (y4m_output) {
     fprintf(reconfile,
@@ -243,8 +263,29 @@ int main(int argc, char **argv)
     init_rate_control_per_sequence(&rc, target_bits, num_sb);
   }
 
-  for (frame_num0 = params->skip; frame_num0 < (params->skip + params->num_frames) && (frame_num0+1)*frame_size <= input_file_size; frame_num0+=sub_gop)
+  frame_num0 = params->skip;
+  while (frame_num0 < (params->skip + params->num_frames) &&
+         (frame_num0+1)*frame_size <= input_file_size && !stream_fatal)
   {
+    int broke_early = 0;
+
+    /* Streaming mode: this iteration codes anchor frame_num0 first, so it can
+     * only start once that frame has arrived.  If the anchor is beyond the
+     * end of the stream the remaining frames form the PPP tail.  The anchor
+     * probe never pulls more than the bounded look-ahead window because every
+     * coding-order offset inside a sub-GOP is <= its anchor. */
+    if (stream_in != NULL) {
+      istat = stream_input_prepare(stream_in, frame_num0);
+      if (istat == STREAM_EOF) {
+        break;
+      }
+      if (istat == STREAM_ERROR) {
+        stream_fatal = 1;
+        ret = 1;
+        break;
+      }
+    }
+
     for (k=0; k<sub_gop; k++) {
       int r,r1,r2,r3;
       /* Initialize frame info */
@@ -252,6 +293,23 @@ int main(int argc, char **argv)
       frame_num = frame_num0 + frame_offset;
       // If there is an initial I frame and reordering need to jump to the next P frame
       if (frame_num<params->skip) continue;
+
+      /* Streaming input: make sure this coding-order frame has actually
+       * arrived.  Frames are read in display order from a bounded window, so
+       * this may block until the producer catches up.  A clean boundary EOF
+       * ends coding; truncated input is a hard error. */
+      if (stream_in != NULL) {
+        istat = stream_input_prepare(stream_in, frame_num);
+        if (istat == STREAM_EOF) {
+          broke_early = 1;
+          break;
+        }
+        if (istat == STREAM_ERROR) {
+          stream_fatal = 1;
+          ret = 1;
+          break;
+        }
+      }
 
       encoder_info.frame_info.frame_num = frame_num - params->skip;
       rec_buffer_idx = encoder_info.frame_info.frame_num%MAX_REORDER_BUFFER;
@@ -538,14 +596,33 @@ int main(int argc, char **argv)
       }
 #endif
 
-      /* Read input frame */
-      fseek(infile, frame_num*(frame_size+params->frame_headerlen)+params->file_headerlen+params->frame_headerlen, SEEK_SET);
-      TEMPLATE(read_yuv_frame)(&orig,infile);
-      orig.frame_num = encoder_info.frame_info.frame_num;
+      /* Read input frame.  The seekable entry point positions and reads the
+       * single orig picture as before; the streaming entry point borrows the
+       * matching frame from the bounded look-ahead window. */
+      yuv_frame_t *orig_in;
+      if (stream_in != NULL) {
+        orig_in = stream_input_frame(stream_in, frame_num);
+        if (orig_in == NULL) {
+          fprintf(stderr, "Streaming input lost frame %d\n", frame_num);
+          stream_fatal = 1;
+          ret = 1;
+          break;
+        }
+      } else {
+        fseek(infile, frame_num*(frame_size+params->frame_headerlen)+params->file_headerlen+params->frame_headerlen, SEEK_SET);
+        TEMPLATE(read_yuv_frame)(&orig,infile);
+        orig_in = &orig;
+      }
+      orig_in->frame_num = encoder_info.frame_info.frame_num;
+      encoder_info.orig = orig_in;
 
       /* Encode frame */
       start_bits = get_bit_pos(&stream);
       TEMPLATE(encode_frame)(&encoder_info);
+
+      /* The source frame is no longer needed once it has been coded. */
+      if (stream_in != NULL)
+        stream_input_release(stream_in, frame_num);
 
       rec_available[rec_buffer_idx]=1;
       end_bits =  get_bit_pos(&stream);
@@ -554,7 +631,7 @@ int main(int argc, char **argv)
 
       /* Compute SNR */
       if (params->snrcalc){
-        TEMPLATE(snr_yuv)(&psnr,&orig,&rec[rec_buffer_idx],height,width,encoder_info.params->input_bitdepth);
+        TEMPLATE(snr_yuv)(&psnr,orig_in,&rec[rec_buffer_idx],height,width,encoder_info.params->input_bitdepth);
       }
       else{
         psnr.y =  psnr.u = psnr.v = 0.0;
@@ -612,15 +689,39 @@ int main(int argc, char **argv)
       last_PorI_frame = (encoder_info.frame_info.frame_type != B_FRAME ? 0 : last_PorI_frame+1);
     }
 
+    if (broke_early || stream_fatal)
+      break;
+
     /* Revert to PPP coding if our subgop does not fit in. Keeping track of the last anchor frame
        should mean that the first reference is correct when we do, although subsequent references
        may not be ideal.
      */
-    if (((frame_num0+sub_gop+1)*frame_size > input_file_size || frame_num0+sub_gop >= params->skip+params->num_frames )&& sub_gop>=2) {
+    int tail_does_not_fit;
+    if (stream_in != NULL) {
+      /* Probe the anchor of the next sub-GOP without consuming it. */
+      if (frame_num0+sub_gop >= params->skip+params->num_frames) {
+        tail_does_not_fit = 1;
+      } else {
+        istat = stream_input_prepare(stream_in, frame_num0+sub_gop);
+        if (istat == STREAM_ERROR) {
+          stream_fatal = 1;
+          ret = 1;
+          break;
+        }
+        tail_does_not_fit = (istat == STREAM_EOF);
+      }
+    } else {
+      tail_does_not_fit = (frame_num0+sub_gop+1)*frame_size > input_file_size;
+    }
+    if ((tail_does_not_fit || frame_num0+sub_gop >= params->skip+params->num_frames) && sub_gop>=2) {
       params->HQperiod = sub_gop;
       sub_gop = 1;
       params->num_reorder_pics = 0;
     };
+
+    /* Advance by the (possibly reduced) sub-GOP length, matching the seekable
+     * loop's frame_num0 += sub_gop after the PPP switch. */
+    frame_num0 += sub_gop;
   }
   // Write out the tail
   int i;
@@ -639,18 +740,23 @@ int main(int argc, char **argv)
   }
 
 
-  bit_rate_in_kbps = 0.001*params->frame_rate*(double)acc_num_bits/num_encoded_frames;
+  if (num_encoded_frames > 0) {
+    bit_rate_in_kbps = 0.001*params->frame_rate*(double)acc_num_bits/num_encoded_frames;
 
-  /* Finised encoding sequence */
-  fprintf(stdout,"------------------- Average data for all frames ------------------------------\n");
-  fprintf(stdout,"kbps            : %12.3f\n",bit_rate_in_kbps);
-  fprintf(stdout,"PSNR Y          : %12.3f\n",accsnr.y/num_encoded_frames);
-  fprintf(stdout,"PSNR U          : %12.3f\n",accsnr.u/num_encoded_frames);
-  fprintf(stdout,"PSNR V          : %12.3f\n",accsnr.v/num_encoded_frames);
-  fprintf(stdout,"------------------------------------------------------------------------------\n");
+    /* Finised encoding sequence */
+    fprintf(stdout,"------------------- Average data for all frames ------------------------------\n");
+    fprintf(stdout,"kbps            : %12.3f\n",bit_rate_in_kbps);
+    fprintf(stdout,"PSNR Y          : %12.3f\n",accsnr.y/num_encoded_frames);
+    fprintf(stdout,"PSNR U          : %12.3f\n",accsnr.u/num_encoded_frames);
+    fprintf(stdout,"PSNR V          : %12.3f\n",accsnr.v/num_encoded_frames);
+    fprintf(stdout,"------------------------------------------------------------------------------\n");
+  } else {
+    bit_rate_in_kbps = 0.0;
+    fprintf(stdout,"No frames encoded.\n");
+  }
 
   /* Append one line of statistics to a file */
-  if (params->statfilestr) {
+  if (params->statfilestr && num_encoded_frames > 0) {
     FILE *cumu_fp;
 
     int not_exists = !(cumu_fp = fopen(params->statfilestr, "r"));
@@ -683,7 +789,12 @@ int main(int argc, char **argv)
     }
   }
 
-  fclose(infile);
+  if (stream_in != NULL) {
+    stream_input_close(stream_in);
+  }
+  if (infile != NULL) {
+    fclose(infile);
+  }
   fclose(strfile);
   if (reconfile)
   {
@@ -699,6 +810,12 @@ int main(int argc, char **argv)
     delete_rate_control_per_sequence(&rc);
   }
 
+  if (stream_fatal) {
+    delete_config_params(params);
+    fprintf(stderr, "Streaming input failed; encoding aborted.\n");
+    return ret;
+  }
+
   delete_config_params(params);
   return 0;
-}    
+}

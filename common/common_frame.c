@@ -681,14 +681,16 @@ void TEMPLATE(pad_yuv_frame)(yuv_frame_t * f)
       for (int j = 0; j < f->pad_hor_y; j++)
         f->y[i*sy+w+j] = val;
   }
-  /* Top and bottom */
+  /* Top and bottom.  The padded row width can equal the frame stride (it does
+   * for PADDING_Y reference frames), so adjacent rows may overlap; memmove is
+   * required instead of memcpy for that case. */
   for (i=-f->pad_ver_y;i<0;i++)
   {
-    memcpy(&f->y[i*sy-f->pad_hor_y], &f->y[-f->pad_hor_y], (w+2*f->pad_hor_y)*frame_bitdepth / 8);
+    memmove(&f->y[i*sy-f->pad_hor_y], &f->y[-f->pad_hor_y], (w+2*f->pad_hor_y)*frame_bitdepth / 8);
   }
   for (i=h;i<h+f->pad_ver_y;i++)
   {
-    memcpy(&f->y[i*sy-f->pad_hor_y], &f->y[(h-1)*sy-f->pad_hor_y], (w+2*f->pad_hor_y)*frame_bitdepth / 8);
+    memmove(&f->y[i*sy-f->pad_hor_y], &f->y[(h-1)*sy-f->pad_hor_y], (w+2*f->pad_hor_y)*frame_bitdepth / 8);
   }
 
   if (f->subsample == 400)
@@ -729,16 +731,17 @@ void TEMPLATE(pad_yuv_frame)(yuv_frame_t * f)
         f->v[i*sc+w+j] = val;
   }
 
-  /* Top and bottom */
+  /* Top and bottom: memmove because the padded row width can equal the
+   * chroma stride, making adjacent rows overlap. */
   for (i=-f->pad_ver_c;i<0;i++)
   {
-    memcpy(&f->u[i*sc-f->pad_hor_c], &f->u[-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
-    memcpy(&f->v[i*sc-f->pad_hor_c], &f->v[-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
+    memmove(&f->u[i*sc-f->pad_hor_c], &f->u[-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
+    memmove(&f->v[i*sc-f->pad_hor_c], &f->v[-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
   }
   for (i=h;i<h+f->pad_ver_c;i++)
   {
-    memcpy(&f->u[i*sc-f->pad_hor_c], &f->u[(h-1)*sc-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
-    memcpy(&f->v[i*sc-f->pad_hor_c], &f->v[(h-1)*sc-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
+    memmove(&f->u[i*sc-f->pad_hor_c], &f->u[(h-1)*sc-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
+    memmove(&f->v[i*sc-f->pad_hor_c], &f->v[(h-1)*sc-f->pad_hor_c], (w+2*f->pad_hor_c)*frame_bitdepth / 8);
   }
 }
 
