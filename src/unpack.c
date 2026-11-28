@@ -121,6 +121,8 @@ int32_t unpack_samples (WavpackStream *wps, int32_t *buffer, uint32_t sample_cou
         if (i != sample_count)
             goto get_word_eof;
 
+        WAVPACK_DECORR_OBS_RESIDUALS (wps, flags, buffer, sample_count);
+
 #ifdef DECORR_MONO_PASS_CONT
         if (sample_count < 16)
             for (tcount = wps->num_terms, dpp = wps->decorr_passes; tcount--; dpp++)
@@ -177,6 +179,8 @@ int32_t unpack_samples (WavpackStream *wps, int32_t *buffer, uint32_t sample_cou
 
         if (i != sample_count)
             goto get_word_eof;
+
+        WAVPACK_DECORR_OBS_RESIDUALS (wps, flags, buffer, sample_count);
 
 #ifdef DECORR_STEREO_PASS_CONT
         if (sample_count < 16 || !DECORR_STEREO_PASS_CONT_AVAILABLE) {
@@ -496,6 +500,8 @@ get_word_eof:
             *--dptr = *sptr;
         }
     }
+
+    WAVPACK_DECORR_OBS_PASSES (wps, flags, i);
 
     wps->sample_index += i;
     wps->crc = crc;

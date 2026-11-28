@@ -479,6 +479,28 @@ struct WavpackContext {
         weight = (weight ^ s) - s; \
     }
 
+// Read-only observation hooks used only by the decorrelation reference tests.  When
+// WAVPACK_DECORR_OBSERVE is not defined these expand to nothing and the library adds no
+// callbacks, state, or extra work.  When it is defined the decoder reports the entropy
+// residuals it has just produced (before any decorrelation) and the full decorrelation
+// state at the end of unpack_samples().  The hooks only read existing state.
+
+#ifdef WAVPACK_DECORR_OBSERVE
+#define WAVPACK_DECORR_OBS_RESIDUALS(wps, flags, buffer, count) \
+    wavpack_decorr_observe_residuals ((wps)->stream_index, GET_BLOCK_INDEX ((wps)->wphdr), \
+        (wps)->sample_index, (flags), (buffer), (count))
+#define WAVPACK_DECORR_OBS_PASSES(wps, flags, count) \
+    wavpack_decorr_observe_passes ((wps)->stream_index, GET_BLOCK_INDEX ((wps)->wphdr), \
+        (wps)->sample_index, (flags), (wps)->decorr_passes, (wps)->num_terms, (count))
+void wavpack_decorr_observe_residuals (int stream_index, int64_t block_index, int64_t sample_index,
+    uint32_t flags, const int32_t *buffer, uint32_t count);
+void wavpack_decorr_observe_passes (int stream_index, int64_t block_index, int64_t sample_index,
+    uint32_t flags, const struct decorr_pass *passes, int num_terms, uint32_t count);
+#else
+#define WAVPACK_DECORR_OBS_RESIDUALS(wps, flags, buffer, count) ((void) 0)
+#define WAVPACK_DECORR_OBS_PASSES(wps, flags, count) ((void) 0)
+#endif
+
 void pack_init (WavpackStream *wps);
 int pack_block (WavpackStream *wps, int32_t *buffer);
 void send_general_metadata (WavpackStream *wps);
