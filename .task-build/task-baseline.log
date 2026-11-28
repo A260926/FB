@@ -1,0 +1,152 @@
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:256:46
+    |
+256 |         assert_eq!(eval.eval(&tape, &vs(1.0, 2.0)).unwrap().0, [2.0]);
+    |                                              ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+    = note: `#[warn(float_literal_f32_fallback)]` (part of `#[warn(future_incompatible)]`) on by default
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:271:46
+    |
+271 |         assert_eq!(eval.eval(&tape, &vs(1.0, 2.0)).unwrap().0, [1.0]);
+    |                                              ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:283:46
+    |
+283 |         assert_eq!(eval.eval(&tape, &vs(1.0, 2.0)).unwrap().0, [1.0]);
+    |                                              ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:295:46
+    |
+295 |         assert_eq!(eval.eval(&tape, &vs(1.0, 2.0)).unwrap().0, [2.0]);
+    |                                              ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:352:46
+    |
+352 |         assert_eq!(eval.eval(&tape, &vs(1.0, 2.0)).unwrap().0, [6.0]);
+    |                                              ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:369:39
+    |
+369 |         assert!(eval.eval(&tape, 1.0, 2.0, 0.0).is_err());
+    |                                       ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:372:41
+    |
+372 |         assert!(eval.eval_v(&tape, 1.0, 2.0, 0.0, &h).is_err());
+    |                                         ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:376:44
+    |
+376 |         assert_eq!(eval.eval_v(&tape, 1.0, 2.0, 0.0, &h).unwrap().0, 6.0);
+    |                                            ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:377:25
+    |
+377 |         h.insert(index, 4.0);
+    |                         ^^^ help: explicitly specify the type as `f32`: `4.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:378:44
+    |
+378 |         assert_eq!(eval.eval_v(&tape, 1.0, 2.0, 0.0, &h).unwrap().0, 7.0);
+    |                                            ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: falling back to `f32` as the trait bound `f32: From<f64>` is not satisfied
+   --> fidget/src/core/eval/test/point.rs:620:55
+    |
+620 |         let (out, _trace) = eval.eval(&tape, &vs(1.0, 2.0)).unwrap();
+    |                                                       ^^^ help: explicitly specify the type as `f32`: `2.0_f32`
+    |
+    = warning: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+    = note: for more information, see issue #154024 <https://github.com/rust-lang/rust/issues/154024>
+
+warning: method `put` is never used
+   --> fidget/src/shapes/types.rs:393:19
+    |
+388 | impl Value {
+    | ---------- method in this implementation
+...
+393 |     pub(crate) fn put<'facet>(
+    |                   ^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `validate` is never used
+   --> fidget/src/shapes/types.rs:524:15
+    |
+524 | pub(crate) fn validate<T: Facet<'static>>() -> facet::StructType {
+    |               ^^^^^^^^
+
+warning: `fidget` (lib test) generated 13 warnings (run `cargo fix --lib -p fidget --tests` to apply 11 suggestions)
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.04s
+     Running unittests src/lib.rs (.task-build/debug/deps/fidget-0ca3d8cc052cba06)
+
+running 24 tests
+PARENT_TABLE_OK mask=0x81 pieces=2 edges=[[DirectedEdge { start: Corner(0), end: Corner(1) }, DirectedEdge { start: Corner(0), end: Corner(2) }, DirectedEdge { start: Corner(0), end: Corner(4) }], [DirectedEdge { start: Corner(7), end: Corner(6) }, DirectedEdge { start: Corner(7), end: Corner(5) }, DirectedEdge { start: Corner(7), end: Corner(3) }]]
+test mesh::cell::test::test_cell_corner ... ok
+TWO_PLANE_BASELINE_OK legacy_children=8 parent_pieces=2 planes=0.75,2.25
+test mesh::octree::cpu_baseline::two_plane_fixture ... ok
+test mesh::octree::test::test_cube_verts ... ok
+test mesh::octree::test::test_cube_edge ... ok
+test mesh::octree::test::test_cone_vert ... ok
+test mesh::octree::test::test_empty_collapse ... ok
+test mesh::octree::test::test_mesh_basic ... ok
+test mesh::octree::test::test_octree_cancel ... ok
+test mesh::octree::test::test_plane_center ... ok
+test mesh::octree::test::test_qef_merging ... ok
+CPU_BASELINE_OK vertices=830 triangles=1656 closed=true
+test mesh::octree::cpu_baseline::cpu_baseline ... ok
+test mesh::octree::test::test_octree_camera ... ok
+test mesh::octree::test::test_collapsible ... ok
+test mesh::qef::test::qef_near_planar ... ok
+test mesh::octree::test::test_sphere_verts ... ok
+test mesh::qef::test::qef_rank2 ... ok
+test mesh::octree::test::test_qef_near_planar ... ok
+test mesh::octree::test::test_mesh_vars ... ok
+test mesh::octree::test::test_colonnade_manifold ... ok
+test mesh::octree::test::test_sphere_manifold ... ok
+test mesh::octree::test::test_mesh_manifold_single_thread ... ok
+test mesh::octree::test::test_mesh_manifold_multi_thread ... ok
+test mesh::octree::test::bear_bounds ... ok
+test mesh::octree::test::colonnade_bounds ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 276 filtered out; finished in 1.00s
+

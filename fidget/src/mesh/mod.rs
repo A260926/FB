@@ -46,6 +46,7 @@ mod cell;
 mod codegen;
 mod dc;
 mod frame;
+mod multipatch;
 mod octree;
 mod output;
 mod qef;
@@ -92,6 +93,20 @@ pub struct Settings<'a> {
 
     /// Token to cancel rendering
     pub cancel: CancelToken,
+
+    /// Optional relative error threshold for multi-patch coarsening
+    ///
+    /// If `None`, then the original single-patch collapse behavior is used and
+    /// leaves containing multiple disconnected surface patches are never
+    /// collapsed into their parent.
+    ///
+    /// If `Some(eps)`, then an octree cell may collapse even when its children
+    /// contain several disconnected surface patches, provided that the fine
+    /// topology matches the coarse topology exactly and every coarse patch's
+    /// independently-solved mean squared QEF residual is at most
+    /// `(eps * L)^2`, where `L` is the parent cell's edge length in tree
+    /// coordinates.  `eps` must be finite and non-negative.
+    pub multi_patch_error: Option<f32>,
 }
 
 impl Default for Settings<'_> {
@@ -101,6 +116,7 @@ impl Default for Settings<'_> {
             world_to_model: View3::default().world_to_model(),
             threads: Some(&ThreadPool::Global),
             cancel: CancelToken::new(),
+            multi_patch_error: None,
         }
     }
 }

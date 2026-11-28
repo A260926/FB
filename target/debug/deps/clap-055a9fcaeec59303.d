@@ -1,0 +1,7 @@
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/target/debug/deps/clap-055a9fcaeec59303.d: /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/lib.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/../examples/demo.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/../examples/demo.md
+
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/target/debug/deps/libclap-055a9fcaeec59303.rmeta: /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/lib.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/../examples/demo.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/../examples/demo.md
+
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/lib.rs:
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/../examples/demo.rs:
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/clap-4.5.43/src/../examples/demo.md:

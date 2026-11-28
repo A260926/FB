@@ -41,6 +41,110 @@ pub struct Leaf<const D: usize> {
 
     /// Index of first vertex in [`Octree::verts`](super::octree::Octree::verts)
     pub index: usize,
+
+    /// Multi-patch connection records, only populated for leaves produced by
+    /// the multi-patch coarsening path (i.e. when
+    /// [`Settings::multi_patch_error`](crate::mesh::Settings) is `Some`).
+    ///
+    /// `None` for every ordinary leaf built directly at the maximum depth.
+    pub patches: Option<LeafPatches>,
+}
+
+/// Connection records for a leaf that contains more than one surface patch.
+///
+/// Each entry describes a single coarse surface patch: its surface vertex is
+/// stored at `leaf.index + vertex_offset`, and `edge_verts` records which of
+/// the leaf's sign-change edges belong to that patch (as offsets into the
+/// leaf's edge-intersection vertex block).
+///
+/// Every sign-change edge of the leaf belongs to exactly one patch, so these
+/// records give an explicit, topology-derived mapping from a fine edge to the
+/// coarse patch whose surface vertex must be used when dual contouring
+/// crosses that edge.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct LeafPatches {
+    /// One entry per coarse surface patch, ordered by increasing
+    /// `vertex_offset`.
+    pub entries: [LeafPatch; LeafPatches::MAX_PATCHES],
+
+    /// Number of valid entries in `entries`
+    pub count: u8,
+}
+
+impl LeafPatches {
+    /// Maximum number of disconnected surface patches in a single leaf.
+    ///
+    /// The MDC table produces at most four vertices for a cube configuration.
+    pub const MAX_PATCHES: usize = 4;
+
+    /// Finds the patch that owns the given edge-intersection vertex offset
+    /// within the leaf's vertex block.
+    ///
+    /// # Panics
+    /// If no patch owns the edge (which would indicate a corrupted record).
+    pub fn patch_for_edge_offset(&self, edge_offset: u8) -> usize {
+        self.entries[..self.count as usize]
+            .iter()
+            .position(|p| p.contains_edge_offset(edge_offset))
+            .expect("edge is not assigned to any coarse patch")
+    }
+
+    /// Finds the patch that owns a local undirected edge.
+    pub fn edge_to_patch(&self, edge: u8) -> Option<u8> {
+        self.entries[..self.count as usize]
+            .iter()
+            .position(|p| p.contains_edge_index(edge))
+            .map(|i| i as u8)
+    }
+
+    /// Finds the patch that owns an edge-intersection vertex at the given
+    /// local offset.
+    pub fn offset_to_patch(&self, edge_offset: u8) -> Option<u8> {
+        self.entries[..self.count as usize]
+            .iter()
+            .position(|p| p.contains_edge_offset(edge_offset))
+            .map(|i| i as u8)
+    }
+}
+
+/// A single coarse surface patch within a multi-patch leaf.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct LeafPatch {
+    /// Offset of the patch's surface vertex relative to `Leaf::index`
+    pub vertex_offset: u8,
+
+    /// Undirected edge indices (0..12) of the sign-change edges owned by this
+    /// patch; unused slots are `u8::MAX`.
+    pub edge_indices: [u8; LeafPatch::MAX_EDGES],
+
+    /// Offsets (relative to `Leaf::index`) of the edge-intersection vertices
+    /// owned by this patch, in the same order as `edge_indices`; unused slots
+    /// are `u8::MAX`.
+    pub edge_offsets: [u8; LeafPatch::MAX_EDGES],
+
+    /// Number of valid entries in `edge_indices` / `edge_offsets`
+    pub edge_count: u8,
+}
+
+impl LeafPatch {
+    /// Maximum number of sign-change edges owned by a single patch.
+    pub const MAX_EDGES: usize = 12;
+
+    /// Returns whether this patch owns an edge with the given local
+    /// undirected edge index.
+    pub fn contains_edge_index(&self, edge: u8) -> bool {
+        self.edge_indices[..self.edge_count as usize]
+            .iter()
+            .any(|&e| e == edge)
+    }
+
+    /// Returns whether this patch owns an edge-intersection vertex at the
+    /// given offset.
+    pub fn contains_edge_offset(&self, offset: u8) -> bool {
+        self.edge_offsets[..self.edge_count as usize]
+            .iter()
+            .any(|&e| e == offset)
+    }
 }
 
 impl<const D: usize> Leaf<D> {
@@ -236,6 +340,7 @@ mod test {
         let c = Cell::<3>::Leaf(Leaf {
             mask: CellMask::new(0b00000010),
             index: 0,
+            patches: None,
         });
         assert!(!c.corner(Corner::new(0)));
         assert!(c.corner(Corner::new(1)));

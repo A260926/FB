@@ -6,6 +6,7 @@ use super::{
     cell::{Cell, CellIndex, CellVertex, Leaf},
     codegen::CELL_TO_VERT_TO_EDGES,
     frame::Frame,
+    multipatch,
     qef::QuadraticErrorSolver,
     types::{Axis, CellMask, Corner, Edge},
 };
@@ -28,6 +29,42 @@ pub struct Octree {
     /// This is indexed by cell leaf index; the exact shape depends heavily on
     /// the number of intersections and vertices within each leaf.
     pub(crate) verts: Vec<CellVertex<3>>,
+
+    /// Side table of conserved per-patch constraints for leaves produced by
+    /// the multi-patch coarsening path, keyed by [`Leaf::index`].
+    ///
+    /// Ordinary leaves have no entry here.
+    pub(crate) multi_patch_records: Vec<MultiPatchRecord>,
+}
+
+/// Conserved Hermite constraints for a single patch of a multi-patch leaf
+#[derive(Clone, Default, Debug)]
+pub(crate) struct PatchConstraints {
+    /// Local undirected edge indices (0..12) of the constraints
+    pub(crate) edges: Vec<u8>,
+
+    /// Child index (0..8 within the collapsed cell) that sampled each
+    /// constraint, aligned one-to-one with `edges`
+    pub(crate) owners: Vec<u8>,
+
+    /// Sampled intersections, aligned one-to-one with `edges`
+    pub(crate) intersections: Vec<LeafIntersection>,
+}
+
+/// Side-table record for one leaf produced by multi-patch coarsening
+#[derive(Clone, Debug)]
+pub(crate) struct MultiPatchRecord {
+    /// Value of the leaf's [`Leaf::index`]
+    pub(crate) leaf_index: usize,
+
+    /// One conserved constraint set per surface patch, in table order
+    pub(crate) patches: [PatchConstraints; multipatch::MAX_PATCHES],
+
+    /// Nesting depth: 0 when the conserved constraints were sampled directly
+    /// by ordinary maximum-depth leaves, 1 when this leaf re-coarsens cells
+    /// that already contain a multi-patch leaf.  Deeper nesting is rejected
+    /// conservatively during collapse.
+    pub(crate) nesting: u8,
 }
 
 impl Octree {
@@ -37,6 +74,7 @@ impl Octree {
             root: Cell::Invalid,
             cells: vec![],
             verts: vec![],
+            multi_patch_records: vec![],
         }
     }
 
@@ -88,6 +126,13 @@ impl Octree {
         vars: &ShapeVars<f32>,
         settings: &Settings,
     ) -> Option<Self> {
+        // The caller promises a finite, non-negative relative error; reject
+        // anything else rather than silently misbehaving.
+        if let Some(eps) = settings.multi_patch_error {
+            if !eps.is_finite() || eps < 0.0 {
+                return None;
+            }
+        }
         if let Some(threads) = settings.threads {
             Self::build_inner_mt(
                 shape,
@@ -95,6 +140,7 @@ impl Octree {
                 settings.depth,
                 &settings.cancel,
                 threads,
+                settings.multi_patch_error,
             )
         } else {
             let mut eval = RenderHandle::new(shape.clone());
@@ -107,6 +153,7 @@ impl Octree {
                 settings.depth,
                 &settings.cancel,
                 &mut hermite,
+                settings.multi_patch_error,
             ) {
                 Some(out.octree)
             } else {
@@ -122,6 +169,7 @@ impl Octree {
         max_depth: u8,
         cancel: &CancelToken,
         threads: &ThreadPool,
+        multi_patch_error: Option<f32>,
     ) -> Option<Self> {
         let mut root = Octree::new();
         let mut todo = VecDeque::new();
@@ -175,6 +223,7 @@ impl Octree {
                             max_depth,
                             cancel,
                             &mut hermite,
+                            multi_patch_error,
                         ) {
                             return None;
                         }
@@ -210,9 +259,10 @@ impl Octree {
             assert_eq!(cell_offsets[i], root.cells.len());
             assert_eq!(vert_offsets[i], root.verts.len());
             let remap_cell = |c| match c {
-                Cell::Leaf(Leaf { mask, index }) => Cell::Leaf(Leaf {
+                Cell::Leaf(Leaf { mask, index, patches }) => Cell::Leaf(Leaf {
                     mask,
                     index: index + vert_offsets[i],
+                    patches,
                 }),
                 Cell::Branch { index } => Cell::Branch {
                     index: index + cell_offsets[i],
@@ -224,6 +274,19 @@ impl Octree {
                 o.octree.cells.into_iter().map(|cs| cs.map(remap_cell)),
             );
             root.verts.extend(o.octree.verts);
+
+            // Remap the per-patch constraint side table; its leaf indices
+            // point into the local vertex array and must follow the same
+            // offset as the leaf data itself.
+            root.multi_patch_records.extend(
+                o.octree
+                    .multi_patch_records
+                    .into_iter()
+                    .map(|mut r| {
+                        r.leaf_index += vert_offsets[i];
+                        r
+                    }),
+            );
             root[o.cell] = remap_cell(o.octree.root);
         }
 
@@ -237,6 +300,7 @@ impl Octree {
                 cell.index
                     .map(|(i, j)| &mut hermites[i][j as usize])
                     .unwrap_or(&mut LeafHermiteData::default()),
+                multi_patch_error,
             );
         }
         Some(root)
@@ -288,6 +352,7 @@ impl Octree {
         index: usize,
         hermite_data: [LeafHermiteData; 8],
         hermite: &mut LeafHermiteData, // output
+        multi_patch_error: Option<f32>,
     ) -> Cell<3> {
         // Check out the children
         let mut full_count = 0;
@@ -319,6 +384,21 @@ impl Octree {
             self.try_collapse(cell, index, hermite_data, hermite)
         {
             Cell::Leaf(leaf)
+        } else if let Some(eps) = multi_patch_error {
+            // The legacy single-patch path refused this configuration; try
+            // the multi-patch path, which keeps disconnected patches
+            // separate and conservatively bails out to the children on any
+            // topology or error mismatch.
+            match self.try_multi_patch_collapse(
+                cell,
+                index,
+                hermite_data,
+                hermite,
+                eps,
+            ) {
+                Some(leaf) => Cell::Leaf(leaf),
+                None => Cell::Branch { index },
+            }
         } else {
             Cell::Branch { index }
         };
@@ -383,7 +463,70 @@ impl Octree {
             self.verts.push(CellVertex { pos: i.pos.xyz() });
         }
 
-        Some(Leaf { mask, index })
+        Some(Leaf {
+            mask,
+            index,
+            patches: None,
+        })
+    }
+
+    /// Multi-patch counterpart to [`Octree::try_collapse`].
+    ///
+    /// Conserves per-patch Hermite constraints in the side table and returns
+    /// a leaf carrying explicit patch connection records.  Returns `None`
+    /// whenever the conservative topology or error checks fail, in which case
+    /// the eight children are kept.
+    fn try_multi_patch_collapse(
+        &mut self,
+        cell: CellIndex<3>,
+        index: usize,
+        hermite_data: [LeafHermiteData; 8],
+        hermite: &mut LeafHermiteData, // output
+        eps: f32,
+    ) -> Option<Leaf<3>> {
+        let cells = self.cells[index];
+
+        // Constraint records belonging to the eight children, if any of them
+        // are themselves multi-patch leaves.
+        let child_records: Vec<MultiPatchRecord> = self
+            .multi_patch_records
+            .iter()
+            .filter(|r| {
+                cells.iter().any(|c| match c {
+                    Cell::Leaf(leaf) => leaf.index == r.leaf_index,
+                    _ => false,
+                })
+            })
+            .cloned()
+            .collect();
+
+        let outcome = multipatch::try_multi_collapse(
+            &cells,
+            &hermite_data,
+            &child_records,
+            &cell.bounds,
+            eps,
+        )?;
+
+        let leaf_index = self.verts.len();
+        self.verts.extend(outcome.surface_verts);
+        self.verts.extend(outcome.edge_verts.iter().map(|(_, v)| *v));
+
+        // Conserve this leaf's per-patch constraints so that further
+        // collapses upwards have access to the original fine crossings.
+        self.multi_patch_records.push(MultiPatchRecord {
+            leaf_index,
+            patches: outcome.records,
+            nesting: outcome.nesting,
+        });
+
+        *hermite = outcome.merged_hermite;
+
+        Some(Leaf {
+            mask: outcome.mask,
+            index: leaf_index,
+            patches: Some(outcome.patches),
+        })
     }
 
     /// Checks whether the set of 8 cells beginning at `root` can be collapsed.
@@ -545,6 +688,7 @@ impl<F: Function + RenderHints> OctreeBuilder<F> {
         max_depth: u8,
         cancel: &CancelToken,
         hermite: &mut LeafHermiteData,
+        multi_patch_error: Option<f32>,
     ) -> bool {
         if cancel.is_cancelled() {
             return false;
@@ -594,13 +738,20 @@ impl<F: Function + RenderHints> OctreeBuilder<F> {
                         max_depth,
                         cancel,
                         &mut hermite_child[i.index()],
+                        multi_patch_error,
                     ) {
                         return false;
                     }
                 }
 
                 // Figure out whether the children can be collapsed
-                self.octree.check_done(cell, index, hermite_child, hermite)
+                self.octree.check_done(
+                    cell,
+                    index,
+                    hermite_child,
+                    hermite,
+                    multi_patch_error,
+                )
             }
         };
         true
@@ -853,18 +1004,22 @@ impl<F: Function + RenderHints> OctreeBuilder<F> {
                 .map(|pos| CellVertex { pos: cell.pos(pos) }),
         );
 
-        Cell::Leaf(Leaf { mask, index })
+        Cell::Leaf(Leaf {
+            mask,
+            index,
+            patches: None,
+        })
     }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 
 #[derive(Copy, Clone, Default, Debug)]
-struct LeafIntersection {
+pub(crate) struct LeafIntersection {
     /// Intersection position is xyz; w is 1 if the intersection is present
-    pos: nalgebra::Vector4<f32>,
+    pub(crate) pos: nalgebra::Vector4<f32>,
     /// Gradient is xyz; w is the distance field value at this point
-    grad: nalgebra::Vector4<f32>,
+    pub(crate) grad: nalgebra::Vector4<f32>,
 }
 
 impl From<LeafIntersection> for QuadraticErrorSolver {
@@ -879,12 +1034,12 @@ impl From<LeafIntersection> for QuadraticErrorSolver {
 
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct LeafHermiteData {
-    intersections: [LeafIntersection; 12],
+    pub(crate) intersections: [LeafIntersection; 12],
     face_qefs: [QuadraticErrorSolver; 6],
     center_qef: QuadraticErrorSolver,
 
     /// Error found when solving this QEF (if positive), or a special value
-    qef_err: f32,
+    pub(crate) qef_err: f32,
 }
 
 /// This QEF is not populated
@@ -909,7 +1064,7 @@ impl LeafHermiteData {
     ///
     /// Returns `None` if any of the leafs have invalid QEFs (typically due to
     /// NANs in normal computation).
-    fn merge(leafs: [LeafHermiteData; 8]) -> Option<Self> {
+    pub(crate) fn merge(leafs: [LeafHermiteData; 8]) -> Option<Self> {
         let mut out = Self::default();
         use super::types::{X, Y, Z};
 
@@ -1154,7 +1309,7 @@ mod test {
 
         // Each cell is a leaf with 4 vertices (3 edges, 1 center)
         for o in octree.cells[0].iter() {
-            let Cell::Leaf(Leaf { index, mask }) = *o else {
+            let Cell::Leaf(Leaf { index, mask, .. }) = *o else {
                 panic!()
             };
             assert_eq!(mask.count_ones(), 1);

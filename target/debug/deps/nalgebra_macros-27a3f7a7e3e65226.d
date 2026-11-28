@@ -1,0 +1,7 @@
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/target/debug/deps/nalgebra_macros-27a3f7a7e3e65226.d: /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/lib.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/matrix_vector_impl.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/stack_impl.rs
+
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/target/debug/deps/libnalgebra_macros-27a3f7a7e3e65226.dylib: /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/lib.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/matrix_vector_impl.rs /Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/stack_impl.rs
+
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/lib.rs:
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/matrix_vector_impl.rs:
+/Volumes/UserFBWorkspace/questions/FSDFF91960F270U16891/attempts/20261128T161221551573Z/repo/vendor/nalgebra-macros-0.3.0/src/stack_impl.rs:

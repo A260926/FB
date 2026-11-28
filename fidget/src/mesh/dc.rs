@@ -166,13 +166,37 @@ pub fn dc_edge<T: Frame>(
         // lines up.
         let mut verts = [None; 4];
         for i in 0..4 {
-            if cs[i].depth == cs[deepest].depth {
-                let (start, end) = edges[i].corners();
+            let local = edges[i];
+            if let Some(patches) = leafs[i].patches {
+                // A multi-patch leaf: select the surface vertex of the patch
+                // that explicitly owns the edge on this geometric line, using
+                // the leaf's stored connection records.  This never defaults
+                // to the first patch and never guesses by nearest distance,
+                // whether the leaf is at the deepest depth or coarser than
+                // its neighbors.
+                let Some(intersection) = leafs[i].edge(local) else {
+                    // The fine side sees a sign change but this leaf has no
+                    // matching crossing: no legal fan can be emitted here.
+                    return;
+                };
+                let Some(patch) =
+                    patches.edge_to_patch(local.index() as u8)
+                else {
+                    return;
+                };
+                verts[i] = Some(crate::mesh::types::Intersection {
+                    vert: crate::mesh::types::Offset(
+                        patches.entries[patch as usize].vertex_offset,
+                    ),
+                    edge: intersection.edge,
+                });
+            } else if cs[i].depth == cs[deepest].depth {
+                let (start, end) = local.corners();
                 let s = !(leafs[i].mask & start);
                 let e = !(leafs[i].mask & end);
                 debug_assert_eq!(s, starting_sign);
                 debug_assert_eq!(e, !starting_sign);
-                verts[i] = leafs[i].edge(edges[i]);
+                verts[i] = leafs[i].edge(local);
             } else {
                 // We declare that only *manifold* leaf cells can be neighbors
                 // to smaller leaf cells.  This means that there's only one
