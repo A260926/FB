@@ -575,6 +575,7 @@ libarchive_test_SOURCES= \
 	libarchive/test/test_ustar_filename_encoding.c \
 	libarchive/test/test_warn_missing_hardlink_target.c \
 	libarchive/test/test_write_disk.c \
+	libarchive/test/test_write_disk_anchored.c \
 	libarchive/test/test_write_disk_appledouble.c \
 	libarchive/test/test_write_disk_failures.c \
 	libarchive/test/test_write_disk_fixup.c \
@@ -663,7 +664,8 @@ libarchive_test_CPPFLAGS= \
 	-I$(top_srcdir)/libarchive/test \
 	-I$(top_srcdir)/test_utils \
 	-I$(top_builddir)/libarchive/test \
-	-DLIBARCHIVE_STATIC $(PLATFORMCPPFLAGS)
+	-DLIBARCHIVE_STATIC -DARCHIVE_WRITE_DISK_TEST_HOOKS \
+	$(PLATFORMCPPFLAGS)
 
 libarchive_test_LDADD= $(LTLIBICONV)
 

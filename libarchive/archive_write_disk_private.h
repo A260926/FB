@@ -40,4 +40,21 @@ struct archive_write_disk;
 int archive_write_disk_set_acls(struct archive *, int, const char *,
     struct archive_acl *, __LA_MODE_T);
 
+/*
+ * Test-only synchronization hooks.  These are compiled only when
+ * ARCHIVE_WRITE_DISK_TEST_HOOKS is defined (test builds) so they are
+ * never part of a normal library.  The hook is invoked at decisive
+ * points in anchored mode with an operation id, the relevant name, and
+ * the caller-supplied opaque pointer.
+ */
+#ifdef ARCHIVE_WRITE_DISK_TEST_HOOKS
+#define ANCHOR_HOOK_PARENT	1
+#define ANCHOR_HOOK_CREATE	2
+#define ANCHOR_HOOK_HARDLINK	3
+#define ANCHOR_HOOK_COMMIT	4
+#define ANCHOR_HOOK_FIXUP_OPEN	5
+void __archive_write_disk_set_test_hook(struct archive *,
+    void (*)(struct archive *, int, const char *, void *), void *);
+#endif
+
 #endif

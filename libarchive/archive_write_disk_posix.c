@@ -145,6 +145,7 @@
 #include "archive_endian.h"
 #include "archive_entry.h"
 #include "archive_private.h"
+#include "archive_random_private.h"
 #include "archive_write_disk_private.h"
 
 #ifndef O_BINARY
@@ -168,6 +169,38 @@
 #define AT_FDCWD -100
 #endif
 
+/*
+ * Root-anchored extraction ("directory handle anchored mode").
+ *
+ * In this mode every archive pathname is interpreted relative to a
+ * directory descriptor that the library owns.  All filesystem access
+ * goes through the POSIX *at() family using descriptors that were
+ * opened without following symlinks, so no path string is ever
+ * re-resolved after it has been checked.  This requires a fairly
+ * complete set of the *at() interfaces.
+ */
+#if defined(HAVE_OPENAT) && defined(HAVE_FSTATAT) && \
+    defined(HAVE_UNLINKAT) && defined(HAVE_MKDIRAT) && \
+    defined(HAVE_RENAMEAT) && defined(HAVE_LINKAT) && \
+    defined(HAVE_SYMLINKAT) && defined(HAVE_FUTIMENS) && \
+    defined(HAVE_UTIMENSAT)
+#define ARCHIVE_WRITE_DISK_ANCHORED 1
+#else
+#define ARCHIVE_WRITE_DISK_ANCHORED 0
+#endif
+
+/* Object kinds that can be anchored to an open descriptor for fixups. */
+#define FIXOBJ_NONE	0
+#define FIXOBJ_FD	1	/* Regular file or directory opened by fd. */
+#define FIXOBJ_LINK	2	/* Symlink; only parent dir fd plus basename. */
+#define FIXOBJ_HARDLINK	3	/* Hardlink target; never has its own meta. */
+
+/* Pending anchored-mode rename (SAFE_WRITES / hardlink publication). */
+#define TXN_NONE	0
+#define TXN_FILE	1	/* Temporary regular file to rename. */
+#define TXN_SYMLINK	2	/* Temporary symlink to rename. */
+#define TXN_HARDLINK	3	/* Temporary hardlink to rename. */
+
 struct fixup_entry {
 	struct fixup_entry	*next;
 	struct archive_acl	 acl;
@@ -186,6 +219,17 @@ struct fixup_entry {
 	void			*mac_metadata;
 	int			 fixup; /* bitmask of what needs fixing */
 	char			*name;
+	/*
+	 * Anchored mode only: bound object for deferred fixups.  A
+	 * directory (or regular file) is held open by 'obj_fd'; a
+	 * symlink is only addressable by the (pinned) parent directory
+	 * descriptor 'obj_dir_fd' plus 'obj_base'.  'name' above is
+	 * retained purely as diagnostic text in this mode.
+	 */
+	int			 obj_fd;
+	int			 obj_dir_fd;
+	char			*obj_base;
+	int			 obj_kind;
 };
 
 /*
@@ -255,6 +299,38 @@ struct archive_write_disk {
 	struct archive_string	 _name_data; /* backing store for 'name' */
 	char			*tmpname; /* Temporary name * */
 	struct archive_string	 _tmpname_data; /* backing store for 'tmpname' */
+	/*
+	 * Anchored-mode state.  root_fd < 0 selects the historical
+	 * pathname-based behaviour.  root_live becomes 1 once the first
+	 * header is written, after which the anchor is immutable.
+	 */
+	int			 root_fd;	/* Library-owned root dir fd, or -1. */
+	int			 root_live;	/* First header seen. */
+	/* Anchored-mode: pinned parent directory for the current entry. */
+	int			 parent_fd;	/* Pinned parent dir fd, or -1. */
+	char			*parent_base;	/* Last component within parent. */
+	struct archive_string	 _pbase_data;	/* backing store for parent_base */
+	/*
+	 * Anchored-mode SAFE_WRITES state: a temporary entry created in
+	 * the destination parent directory, to be committed by renameat()
+	 * at finish_entry().  txn_kind records what the temporary is.
+	 */
+	int			 txn_kind;	/* TXN_* below. */
+	int			 txn_parent_fd;	/* Destination parent dir fd. */
+	char			*txn_tmpname;	/* Temp basename in parent. */
+	char			*txn_finalname;	/* Final basename in parent. */
+	struct archive_string	 _txn_tmp_data;
+	struct archive_string	 _txn_final_data;
+	/*
+	 * Test-only synchronization hook.  Compiled in only for test
+	 * builds (ARCHIVE_WRITE_DISK_TEST_HOOKS); always NULL otherwise.
+	 * Called immediately before an anchored operation reaches its
+	 * decisive point so a regression test can simulate a concurrent
+	 * attacker without probabilistic retry loops.
+	 */
+	void			(*hook)(struct archive *, int, const char *,
+				    void *);
+	void			*hook_data;
 	/* Tasks remaining for this object. */
 	int			 todo;
 	/* Tasks deferred until end-of-archive. */
@@ -409,6 +485,17 @@ static ssize_t	_archive_write_disk_data(struct archive *, const void *,
 static ssize_t	_archive_write_disk_data_block(struct archive *, const void *,
 		    size_t, int64_t);
 
+#if ARCHIVE_WRITE_DISK_ANCHORED
+static int	anchored_supported(void);
+static int	anchored_free(struct archive_write_disk *);
+static int	anchored_write_header(struct archive_write_disk *,
+		    struct archive_entry *);
+static int	anchored_finish_entry(struct archive_write_disk *);
+static int	anchored_close_fixups(struct archive_write_disk *);
+static void	anchored_end_entry(struct archive_write_disk *);
+static int	anchored_reset_txn(struct archive_write_disk *);
+#endif
+
 static int
 la_mktemp(struct archive_write_disk *a)
 {
@@ -558,6 +645,1330 @@ archive_write_disk_set_options(struct archive *_a, int flags)
 	return (ARCHIVE_OK);
 }
 
+#if ARCHIVE_WRITE_DISK_ANCHORED
+/*
+ * True if this platform has the complete POSIX *at() set we need.
+ */
+static int
+anchored_supported(void)
+{
+	return (1);
+}
+#else
+static int
+anchored_supported(void)
+{
+	return (0);
+}
+#endif
+
+/*
+ * Anchor this writer to an already-open directory descriptor.
+ *
+ * On success the library owns a private close-on-exec duplicate of
+ * 'fd', and the caller may close its own descriptor.  Passing -1
+ * before the first header restores the default pathname-based mode.
+ * Once a header has been written the anchor is immutable.
+ *
+ * On failure the writer's previous configuration is left intact.
+ */
+int
+archive_write_disk_set_root_fd(struct archive *_a, int fd)
+{
+	struct archive_write_disk *a = (struct archive_write_disk *)_a;
+	struct stat st;
+	int newfd;
+
+	archive_check_magic(&a->archive, ARCHIVE_WRITE_DISK_MAGIC,
+	    ARCHIVE_STATE_ANY, "archive_write_disk_set_root_fd");
+
+	/* Once extraction has begun, the anchor cannot change. */
+	if (a->root_live) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Cannot change the extraction root after the first "
+		    "header");
+		return (ARCHIVE_FAILED);
+	}
+
+	if (!anchored_supported()) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Root-anchored extraction is not supported on this "
+		    "platform");
+		return (ARCHIVE_FAILED);
+	}
+
+	if (fd < 0) {
+		/* Restore the historical pathname-based behaviour. */
+		if (a->root_fd >= 0) {
+			close(a->root_fd);
+			a->root_fd = -1;
+		}
+		return (ARCHIVE_OK);
+	}
+
+	/*
+	 * Duplicate the caller's descriptor before touching any of our
+	 * state, so that a failure here leaves the old anchor in place.
+	 */
+#ifdef F_DUPFD_CLOEXEC
+	newfd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+#else
+	newfd = dup(fd);
+#endif
+	if (newfd < 0) {
+		archive_set_error(&a->archive, errno,
+		    "Cannot duplicate root directory descriptor");
+		return (ARCHIVE_FAILED);
+	}
+	__archive_ensure_cloexec_flag(newfd);
+
+	/* Verify that the duplicated descriptor refers to a directory. */
+	if (fstat(newfd, &st) != 0) {
+		int oerrno = errno;
+		close(newfd);
+		archive_set_error(&a->archive, oerrno,
+		    "Cannot stat root directory descriptor");
+		return (ARCHIVE_FAILED);
+	}
+	if (!S_ISDIR(st.st_mode)) {
+		close(newfd);
+		archive_set_error(&a->archive, ENOTDIR,
+		    "Root descriptor does not refer to a directory");
+		return (ARCHIVE_FAILED);
+	}
+
+	/* Commit the new anchor, releasing any previous one. */
+	if (a->root_fd >= 0)
+		close(a->root_fd);
+	a->root_fd = newfd;
+	a->root_live = 0;
+	return (ARCHIVE_OK);
+}
+
+#ifdef ARCHIVE_WRITE_DISK_TEST_HOOKS
+/*
+ * Install a test-only synchronization hook.  This entry point exists
+ * only in test builds and is not part of the public API or ABI.
+ */
+void
+__archive_write_disk_set_test_hook(struct archive *_a,
+    void (*hook)(struct archive *, int, const char *, void *), void *data)
+{
+	struct archive_write_disk *a = (struct archive_write_disk *)_a;
+	a->hook = hook;
+	a->hook_data = data;
+}
+#endif
+
+
+#if ARCHIVE_WRITE_DISK_ANCHORED
+/*
+ * =====================================================================
+ * Root-anchored extraction.
+ *
+ * Everything below implements the directory-handle-anchored mode
+ * selected by archive_write_disk_set_root_fd().  Pathnames are
+ * interpreted relative to a->root_fd and every filesystem access uses
+ * the POSIX *at() family against descriptors opened with O_NOFOLLOW.
+ * We never call chdir()/fchdir(), never consult /proc/self/fd or
+ * /dev/fd, and never re-resolve a path string after it has been
+ * validated.
+ * =====================================================================
+ */
+
+#ifndef O_DIRECTORY
+#define O_DIRECTORY 0
+#endif
+
+/*
+ * Test-only synchronization hook.  Invoked at each decisive anchored
+ * operation.  Compiles to nothing in normal builds.
+ */
+#ifdef ARCHIVE_WRITE_DISK_TEST_HOOKS
+#define ANCHOR_HOOK(a, id, path)					\
+	do {								\
+		if ((a)->hook != NULL)					\
+			(a)->hook(&(a)->archive, (id), (path),		\
+			    (a)->hook_data);				\
+	} while (0)
+#else
+#define ANCHOR_HOOK(a, id, path) do { } while (0)
+#endif
+
+/* Duplicate a descriptor as close-on-exec. */
+static int
+anchored_dup(int fd)
+{
+	int nfd;
+#ifdef F_DUPFD_CLOEXEC
+	nfd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+	if (nfd >= 0)
+		return (nfd);
+#endif
+	nfd = dup(fd);
+	__archive_ensure_cloexec_flag(nfd);
+	return (nfd);
+}
+
+/*
+ * Validate an anchored-mode pathname and locate its final component.
+ * The path must be non-empty and relative and must not contain a ".."
+ * component.  On success 'path' is left unmodified, *leaf_alloc is a
+ * freshly allocated copy of the final component (which may be "." for
+ * the root/current directory), and *parent_len is the length of the
+ * parent prefix (0 if the path has a single component).
+ */
+static int
+anchored_split_path(struct archive_write_disk *a, const char *path,
+    size_t *parent_len, char **leaf_alloc)
+{
+	const char *seg, *p, *last_sep;
+
+	if (path == NULL || path[0] == '\0') {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Invalid empty pathname");
+		return (ARCHIVE_FAILED);
+	}
+	if (path[0] == '/') {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Path is absolute: %s", path);
+		return (ARCHIVE_FAILED);
+	}
+	for (seg = path; *seg != '\0'; ) {
+		while (*seg == '/')
+			seg++;
+		if (*seg == '\0')
+			break;
+		p = seg;
+		while (*p != '\0' && *p != '/')
+			p++;
+		if (p - seg == 2 && seg[0] == '.' && seg[1] == '.') {
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "Path contains '..': %s", path);
+			return (ARCHIVE_FAILED);
+		}
+		seg = p;
+	}
+
+	/* Find the last component and its preceding separator. */
+	p = path + strlen(path);
+	while (p > path && p[-1] == '/')
+		p--;		/* p now points just past the final component */
+	last_sep = p;
+	while (last_sep > path && last_sep[-1] != '/')
+		last_sep--;
+	*leaf_alloc = malloc((size_t)(p - last_sep) + 1);
+	if (*leaf_alloc == NULL) {
+		archive_set_error(&a->archive, ENOMEM, "Can't allocate path");
+		return (ARCHIVE_FATAL);
+	}
+	memcpy(*leaf_alloc, last_sep, (size_t)(p - last_sep));
+	(*leaf_alloc)[p - last_sep] = '\0';
+	if (last_sep == path)
+		*parent_len = 0;
+	else
+		*parent_len = (size_t)(last_sep - path); /* includes '/' */
+	return (ARCHIVE_OK);
+}
+
+/*
+ * Open (creating as needed) the directory named by the first
+ * parent_len bytes of 'path' beneath the root, never following a
+ * symlink.  'path' is a private, mutable buffer; it is restored before
+ * returning.  Returns an owned descriptor in *out_fd.  When
+ * 'autocreate' is nonzero, missing intermediate directories are
+ * created (subject to ARCHIVE_EXTRACT_NO_AUTODIR); otherwise a missing
+ * component is an error.
+ */
+static int
+anchored_open_parent(struct archive_write_disk *a, char *path,
+    size_t parent_len, int *out_fd, int autocreate)
+{
+	char *seg, *next;
+	int dirfd;
+
+	dirfd = anchored_dup(a->root_fd);
+	if (dirfd < 0) {
+		archive_set_error(&a->archive, errno,
+		    "Cannot duplicate root descriptor");
+		return (ARCHIVE_FAILED);
+	}
+
+	if (parent_len == 0) {
+		*out_fd = dirfd;
+		return (ARCHIVE_OK);
+	}
+
+	seg = path;
+	path[parent_len] = '\0';
+	while (*seg != '\0') {
+		int fd;
+		while (*seg == '/')
+			seg++;
+		if (*seg == '\0')
+			break;
+		next = strchr(seg, '/');
+		if (next != NULL)
+			*next = '\0';
+		if (strcmp(seg, ".") == 0) {
+			/* current directory: no-op */
+		} else {
+			ANCHOR_HOOK(a, ANCHOR_HOOK_PARENT, seg);
+			fd = openat(dirfd, seg,
+			    O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC |
+			    O_BINARY);
+			if (fd < 0 && errno == ENOENT && autocreate) {
+				if (a->flags & ARCHIVE_EXTRACT_NO_AUTODIR) {
+					archive_set_error(&a->archive, ENOENT,
+					    "Cannot open parent directory "
+					    "'%s'", seg);
+					close(dirfd);
+					return (ARCHIVE_FAILED);
+				}
+				if (mkdirat(dirfd, seg, MINIMUM_DIR_MODE) != 0 &&
+				    errno != EEXIST) {
+					int e = errno;
+					archive_set_error(&a->archive, e,
+					    "Failed to create directory "
+					    "'%s'", seg);
+					close(dirfd);
+					return (ARCHIVE_FAILED);
+				}
+				fd = openat(dirfd, seg,
+				    O_RDONLY | O_DIRECTORY | O_NOFOLLOW |
+				    O_CLOEXEC | O_BINARY);
+			}
+			if (fd < 0) {
+				int e = errno;
+				archive_set_error(&a->archive, e,
+				    "Could not open directory '%s' "
+				    "while resolving '%s'", seg, a->name);
+				close(dirfd);
+				return (ARCHIVE_FAILED);
+			}
+			close(dirfd);
+			dirfd = fd;
+		}
+		if (next == NULL)
+			break;
+		*next = '/';
+		seg = next + 1;
+	}
+	*out_fd = dirfd;
+	return (ARCHIVE_OK);
+}
+
+/* Open a subdirectory relative to 'dirfd', refusing a symlink. */
+static int
+anchored_openat_dir(struct archive_write_disk *a, int dirfd, const char *name)
+{
+	int fd;
+	(void)a;
+	fd = openat(dirfd, name,
+	    O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC | O_BINARY);
+	return (fd);
+}
+
+/*
+ * Resolve a->name down to a pinned parent directory and leaf.  On
+ * success a->parent_fd is an owned descriptor and a->parent_base names
+ * the final component within it (possibly ".").
+ */
+static int
+anchored_resolve_parent(struct archive_write_disk *a)
+{
+	char *path, *leaf;
+	size_t parent_len;
+	int dirfd, r;
+
+	path = strdup(a->name);
+	if (path == NULL) {
+		archive_set_error(&a->archive, ENOMEM, "Can't allocate path");
+		return (ARCHIVE_FATAL);
+	}
+	r = anchored_split_path(a, path, &parent_len, &leaf);
+	if (r != ARCHIVE_OK) {
+		free(path);
+		return (r);
+	}
+	r = anchored_open_parent(a, path, parent_len, &dirfd, 1);
+	free(path);
+	if (r != ARCHIVE_OK) {
+		free(leaf);
+		return (r);
+	}
+	if (a->parent_fd >= 0)
+		close(a->parent_fd);
+	a->parent_fd = dirfd;
+	archive_strcpy(&a->_pbase_data, leaf);
+	a->parent_base = a->_pbase_data.s;
+	free(leaf);
+	return (ARCHIVE_OK);
+}
+
+static void
+anchored_release_parent(struct archive_write_disk *a)
+{
+	if (a->parent_fd >= 0) {
+		close(a->parent_fd);
+		a->parent_fd = -1;
+	}
+	a->parent_base = NULL;
+}
+
+/* Release all resources associated with a single fixup entry. */
+static void
+anchored_clear_fixup(struct fixup_entry *p)
+{
+	archive_acl_clear(&p->acl);
+	free(p->mac_metadata);
+	p->mac_metadata = NULL;
+	free(p->name);
+	p->name = NULL;
+	free(p->obj_base);
+	p->obj_base = NULL;
+	if (p->obj_fd >= 0) {
+		close(p->obj_fd);
+		p->obj_fd = -1;
+	}
+	if (p->obj_dir_fd >= 0) {
+		close(p->obj_dir_fd);
+		p->obj_dir_fd = -1;
+	}
+}
+
+static void
+anchored_end_entry(struct archive_write_disk *a)
+{
+	anchored_release_parent(a);
+	if (a->entry) {
+		archive_entry_free(a->entry);
+		a->entry = NULL;
+	}
+	a->archive.state = ARCHIVE_STATE_HEADER;
+}
+
+/*
+ * Bind a deferred fixup to an already-open descriptor.  The fixup owns
+ * its own duplicate; the caller may close 'usefd'.
+ */
+static struct fixup_entry *
+anchored_fixup_fd(struct archive_write_disk *a, int usefd)
+{
+	struct fixup_entry *fe;
+
+	fe = current_fixup(a, a->name);
+	if (fe == NULL)
+		return (NULL);
+	fe->filetype = archive_entry_filetype(a->entry);
+	fe->obj_kind = FIXOBJ_FD;
+	fe->obj_fd = anchored_dup(usefd);
+	if (fe->obj_fd < 0) {
+		archive_set_error(&a->archive, errno,
+		    "Cannot pin object descriptor");
+		return (NULL);
+	}
+	return (fe);
+}
+
+static int
+anchored_set_times(struct archive_write_disk *a, struct fixup_entry *p)
+{
+	struct timespec ts[2];
+
+	ts[0].tv_sec = p->atime;
+	ts[0].tv_nsec = p->atime_nanos;
+	ts[1].tv_sec = p->mtime;
+	ts[1].tv_nsec = p->mtime_nanos;
+	if (p->obj_kind == FIXOBJ_FD && p->obj_fd >= 0) {
+		if (futimens(p->obj_fd, ts) != 0) {
+			archive_set_error(&a->archive, errno,
+			    "Can't restore time on '%s'", p->name);
+			return (ARCHIVE_WARN);
+		}
+		return (ARCHIVE_OK);
+	}
+	return (ARCHIVE_OK);
+}
+
+static int
+anchored_set_mode(struct archive_write_disk *a, struct fixup_entry *p)
+{
+	if (p->obj_kind == FIXOBJ_FD && p->obj_fd >= 0) {
+		if (fchmod(p->obj_fd, p->mode & 07777) != 0) {
+			archive_set_error(&a->archive, errno,
+			    "Can't set permissions to 0%o on '%s'",
+			    (int)(p->mode & 07777), p->name);
+			return (ARCHIVE_WARN);
+		}
+		return (ARCHIVE_OK);
+	}
+	/* Symlinks: permissions are not meaningful; never follow. */
+	return (ARCHIVE_OK);
+}
+
+static int
+anchored_apply_fixup(struct archive_write_disk *a, struct fixup_entry *p)
+{
+	int ret = ARCHIVE_OK;
+	int r;
+
+	if (p->fixup & TODO_TIMES) {
+		r = anchored_set_times(a, p);
+		if (r < ret)
+			ret = r;
+	}
+	if (p->fixup & TODO_MODE_BASE) {
+		r = anchored_set_mode(a, p);
+		if (r < ret)
+			ret = r;
+	}
+	return (ret);
+}
+
+static int
+anchored_close_fixups(struct archive_write_disk *a)
+{
+	struct fixup_entry *p, *next;
+	int ret = ARCHIVE_OK;
+
+	p = sort_dir_list(a->fixup_list);
+	while (p != NULL) {
+		int r = anchored_apply_fixup(a, p);
+		if (r < ret)
+			ret = r;
+		next = p->next;
+		anchored_clear_fixup(p);
+		free(p);
+		p = next;
+	}
+	a->fixup_list = NULL;
+	a->current_fixup = NULL;
+	return (ret);
+}
+
+static int
+anchored_free(struct archive_write_disk *a)
+{
+	struct fixup_entry *p, *next;
+
+	anchored_release_parent(a);
+	/*
+	 * Remove any uncommitted temporary entry (e.g. an aborted
+	 * SAFE_WRITES write) before dropping its directory descriptor.
+	 */
+	(void)anchored_reset_txn(a);
+	p = a->fixup_list;
+	while (p != NULL) {
+		next = p->next;
+		anchored_clear_fixup(p);
+		free(p);
+		p = next;
+	}
+	a->fixup_list = NULL;
+	a->current_fixup = NULL;
+	return (ARCHIVE_OK);
+}
+
+/* Roll back any pending temporary entry. */
+static int
+anchored_reset_txn(struct archive_write_disk *a)
+{
+	int r = ARCHIVE_OK;
+
+	if (a->txn_kind != TXN_NONE && a->txn_parent_fd >= 0 &&
+	    a->txn_tmpname != NULL) {
+		if (unlinkat(a->txn_parent_fd, a->txn_tmpname, 0) != 0 &&
+		    errno != ENOENT)
+			r = ARCHIVE_WARN;
+	}
+	if (a->txn_parent_fd >= 0) {
+		close(a->txn_parent_fd);
+		a->txn_parent_fd = -1;
+	}
+	a->txn_kind = TXN_NONE;
+	a->txn_tmpname = NULL;
+	a->txn_finalname = NULL;
+	return (r);
+}
+
+/*
+ * Generate a fresh random temporary basename of the form
+ * ".libarchive-tmp-XXXXXX".  Writes into 'buf'.
+ */
+static void
+anchored_tempname(char *buf, size_t bufsize)
+{
+	static const char num[] =
+	    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+	unsigned char rnd[6];
+	size_t j;
+
+	archive_random(rnd, sizeof(rnd));
+	for (j = 0; j < sizeof(rnd); j++)
+		rnd[j] = (unsigned char)num[rnd[j] % (sizeof(num) - 1)];
+	snprintf(buf, bufsize, ".libarchive-tmp-%c%c%c%c%c%c",
+	    rnd[0], rnd[1], rnd[2], rnd[3], rnd[4], rnd[5]);
+}
+
+/* Record a pending rename(tmp -> final) in destination parent 'dirfd'. */
+static void
+anchored_record_txn(struct archive_write_disk *a, int dirfd, int kind,
+    const char *tmp, const char *final)
+{
+	if (a->txn_parent_fd >= 0)
+		close(a->txn_parent_fd);
+	a->txn_parent_fd = dirfd;
+	a->txn_kind = kind;
+	archive_strcpy(&a->_txn_tmp_data, tmp);
+	archive_strcpy(&a->_txn_final_data, final);
+	a->txn_tmpname = a->_txn_tmp_data.s;
+	a->txn_finalname = a->_txn_final_data.s;
+}
+
+/* Commit the pending rename, atomically, within the destination dir. */
+static int
+anchored_commit_txn(struct archive_write_disk *a)
+{
+	if (a->txn_kind == TXN_NONE)
+		return (ARCHIVE_OK);
+	ANCHOR_HOOK(a, ANCHOR_HOOK_COMMIT, a->txn_finalname);
+	if (renameat(a->txn_parent_fd, a->txn_tmpname,
+	    a->txn_parent_fd, a->txn_finalname) != 0) {
+		int e = errno;
+		archive_set_error(&a->archive, e,
+		    "Failed to rename temporary file into place");
+		(void)anchored_reset_txn(a);
+		return (ARCHIVE_FAILED);
+	}
+	close(a->txn_parent_fd);
+	a->txn_parent_fd = -1;
+	a->txn_kind = TXN_NONE;
+	a->txn_tmpname = NULL;
+	a->txn_finalname = NULL;
+	return (ARCHIVE_OK);
+}
+
+/* Apply the entry's atime/mtime to a symlink named within 'dirfd'. */
+static int
+anchored_set_symlink_times(struct archive_write_disk *a, int dirfd,
+    const char *name)
+{
+	struct timespec ts[2];
+
+	if ((a->flags & ARCHIVE_EXTRACT_TIME) == 0)
+		return (ARCHIVE_OK);
+	if (!archive_entry_mtime_is_set(a->entry) &&
+	    !archive_entry_atime_is_set(a->entry))
+		return (ARCHIVE_OK);
+	ts[0].tv_sec = archive_entry_atime_is_set(a->entry) ?
+	    archive_entry_atime(a->entry) : a->start_time;
+	ts[0].tv_nsec = archive_entry_atime_is_set(a->entry) ?
+	    archive_entry_atime_nsec(a->entry) : 0;
+	ts[1].tv_sec = archive_entry_mtime_is_set(a->entry) ?
+	    archive_entry_mtime(a->entry) : a->start_time;
+	ts[1].tv_nsec = archive_entry_mtime_is_set(a->entry) ?
+	    archive_entry_mtime_nsec(a->entry) : 0;
+	if (utimensat(dirfd, name, ts, AT_SYMLINK_NOFOLLOW) != 0) {
+		archive_set_error(&a->archive, errno,
+		    "Can't restore time on symlink '%s'", name);
+		return (ARCHIVE_WARN);
+	}
+	return (ARCHIVE_OK);
+}
+
+/*
+ * Create a symlink entry.  Takes ownership of 'dirfd'.  Replacing an
+ * existing non-directory is allowed (atomically under SAFE_WRITES);
+ * an existing directory is only replaceable when it is empty.
+ */
+static int
+anchored_create_symlink(struct archive_write_disk *a, int dirfd,
+    const char *leaf, const char *target)
+{
+	struct stat st;
+	int have;
+	char tmpl[64];
+
+	have = (fstatat(dirfd, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0);
+	if (have && S_ISDIR(st.st_mode)) {
+		archive_set_error(&a->archive, EISDIR,
+		    "Can't replace directory '%s' with a symlink", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+	if (have && (a->flags & ARCHIVE_EXTRACT_NO_OVERWRITE)) {
+		archive_set_error(&a->archive, EEXIST,
+		    "Refusing to overwrite '%s'", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+
+	if (a->flags & ARCHIVE_EXTRACT_SAFE_WRITES) {
+		int i, r = -1;
+		for (i = 0; i < 100; i++) {
+			anchored_tempname(tmpl, sizeof(tmpl));
+			r = symlinkat(target, dirfd, tmpl);
+			if (r == 0 || errno != EEXIST)
+				break;
+		}
+		if (r != 0) {
+			archive_set_error(&a->archive, errno,
+			    "Can't create temporary symlink for '%s'", leaf);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+		/*
+		 * Set times on the temporary symlink now, by descriptor-
+		 * relative name with AT_SYMLINK_NOFOLLOW.  This happens
+		 * while the name is private to us, so there is no window
+		 * in which a replacement could be affected.  The target is
+		 * never touched.
+		 */
+		if (anchored_set_symlink_times(a, dirfd, tmpl) < ARCHIVE_OK) {
+			unlinkat(dirfd, tmpl, 0);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+		anchored_record_txn(a, dirfd, TXN_SYMLINK, tmpl, leaf);
+		return (ARCHIVE_OK);
+	}
+
+	/* Direct replacement: unlink any existing leaf, never following. */
+	if (have && unlinkat(dirfd, leaf, 0) != 0) {
+		archive_set_error(&a->archive, errno,
+		    "Can't replace '%s'", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+	ANCHOR_HOOK(a, ANCHOR_HOOK_CREATE, leaf);
+	if (symlinkat(target, dirfd, leaf) != 0) {
+		int e = errno;
+		archive_set_error(&a->archive, e,
+		    "Can't create symlink '%s'", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+	(void)anchored_set_symlink_times(a, dirfd, leaf);
+	close(dirfd);
+	return (ARCHIVE_OK);
+}
+
+/*
+ * Create a hardlink entry.  Takes ownership of 'dirfd'.  The source is
+ * resolved beneath the root without following symlinks and opened; a
+ * private temporary link is created in the destination parent and
+ * verified against the opened source (device, inode, type).  Only then
+ * is it published, atomically, via renameat() in the destination
+ * parent.  A mismatch removes the temporary link and fails without
+ * ever publishing the final name.
+ */
+static int
+anchored_create_hardlink(struct archive_write_disk *a, int dirfd,
+    const char *leaf, const char *sourcename)
+{
+	char *srcpath, *sleaf;
+	size_t sparent_len;
+	struct stat sst, tst;
+	int src_parent_fd, src_fd, tmp_fd, r, i;
+	int syserr;
+	char tmpl[64];
+	int have;
+
+	if (sourcename == NULL || sourcename[0] == '\0') {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Invalid empty hardlink target");
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+	/* Destination must not be an existing directory or symlink. */
+	have = (fstatat(dirfd, leaf, &tst, AT_SYMLINK_NOFOLLOW) == 0);
+	if (have && S_ISDIR(tst.st_mode)) {
+		archive_set_error(&a->archive, EISDIR,
+		    "Can't replace directory '%s' with a hardlink", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+	if (have && S_ISLNK(tst.st_mode)) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Refusing to replace symlink '%s' with a hardlink", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+
+	srcpath = strdup(sourcename);
+	if (srcpath == NULL) {
+		archive_set_error(&a->archive, ENOMEM, "Can't allocate path");
+		close(dirfd);
+		return (ARCHIVE_FATAL);
+	}
+	r = anchored_split_path(a, srcpath, &sparent_len, &sleaf);
+	if (r != ARCHIVE_OK) {
+		free(srcpath);
+		close(dirfd);
+		return (r);
+	}
+	if (strcmp(sleaf, ".") == 0) {
+		free(sleaf);
+		free(srcpath);
+		close(dirfd);
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Invalid hardlink target '%s'", sourcename);
+		return (ARCHIVE_FAILED);
+	}
+	r = anchored_open_parent(a, srcpath, sparent_len, &src_parent_fd, 0);
+	free(srcpath);
+	if (r != ARCHIVE_OK) {
+		free(sleaf);
+		close(dirfd);
+		return (r);
+	}
+
+	if (fstatat(src_parent_fd, sleaf, &sst, AT_SYMLINK_NOFOLLOW) != 0) {
+		int e = errno;
+		close(src_parent_fd);
+		free(sleaf);
+		close(dirfd);
+		archive_set_error(&a->archive, e,
+		    "Hardlink target '%s' does not exist", sourcename);
+		return (ARCHIVE_FAILED);
+	}
+	if (!S_ISREG(sst.st_mode)) {
+		close(src_parent_fd);
+		free(sleaf);
+		close(dirfd);
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Hardlink target '%s' is not a regular file", sourcename);
+		return (ARCHIVE_FAILED);
+	}
+	src_fd = openat(src_parent_fd, sleaf,
+	    O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_BINARY);
+	__archive_ensure_cloexec_flag(src_fd);
+	if (src_fd < 0) {
+		int e = errno;
+		close(src_parent_fd);
+		free(sleaf);
+		close(dirfd);
+		archive_set_error(&a->archive, e,
+		    "Cannot open hardlink target '%s'", sourcename);
+		return (ARCHIVE_FAILED);
+	}
+	if (fstat(src_fd, &sst) != 0 || !S_ISREG(sst.st_mode)) {
+		int e = errno;
+		close(src_fd);
+		close(src_parent_fd);
+		free(sleaf);
+		close(dirfd);
+		archive_set_error(&a->archive, e ? e : ARCHIVE_ERRNO_MISC,
+		    "Hardlink target '%s' changed unexpectedly", sourcename);
+		return (ARCHIVE_FAILED);
+	}
+
+	/*
+	 * Create a private temporary link.  The hook fires here so a test
+	 * can swap the source between the stat/open above and this link;
+	 * the verification below will then detect the substitution.
+	 */
+	ANCHOR_HOOK(a, ANCHOR_HOOK_HARDLINK, leaf);
+	r = -1;
+	for (i = 0; i < 100; i++) {
+		anchored_tempname(tmpl, sizeof(tmpl));
+		r = linkat(src_parent_fd, sleaf, dirfd, tmpl, 0);
+		if (r == 0 || errno != EEXIST)
+			break;
+	}
+	if (r != 0) {
+		int e = errno;
+		close(src_fd);
+		close(src_parent_fd);
+		free(sleaf);
+		close(dirfd);
+		archive_set_error(&a->archive, e,
+		    "Can't create hardlink for '%s'", leaf);
+		return (ARCHIVE_FAILED);
+	}
+
+	/* Verify the temporary link against the descriptor we validated. */
+	tmp_fd = openat(dirfd, tmpl,
+	    O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_BINARY);
+	__archive_ensure_cloexec_flag(tmp_fd);
+	syserr = 0;
+	if (tmp_fd < 0)
+		syserr = errno;
+	else if (fstat(tmp_fd, &tst) != 0)
+		syserr = errno;
+	if (tmp_fd < 0 ||
+	    syserr != 0 ||
+	    !S_ISREG(tst.st_mode) ||
+	    tst.st_dev != sst.st_dev ||
+	    tst.st_ino != sst.st_ino) {
+		if (tmp_fd >= 0)
+			close(tmp_fd);
+		unlinkat(dirfd, tmpl, 0);
+		close(src_fd);
+		close(src_parent_fd);
+		free(sleaf);
+		close(dirfd);
+		archive_set_error(&a->archive,
+		    syserr ? syserr : ARCHIVE_ERRNO_MISC,
+		    "Hardlink target '%s' was replaced during extraction",
+		    sourcename);
+		return (ARCHIVE_FAILED);
+	}
+	close(tmp_fd);
+	close(src_fd);
+	close(src_parent_fd);
+	free(sleaf);
+
+	/* The temporary link is verified; record the final publication. */
+	anchored_record_txn(a, dirfd, TXN_HARDLINK, tmpl, leaf);
+	a->fd = -1;
+	a->filesize = 0;
+	return (ARCHIVE_OK);
+}
+
+/* Create a regular file entry.  Takes ownership of 'dirfd'. */
+static int
+anchored_create_regular(struct archive_write_disk *a, int dirfd,
+    const char *leaf, mode_t mode)
+{
+	struct stat st;
+	int have, fd, i, r;
+	char tmpl[64];
+
+	have = (fstatat(dirfd, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0);
+	if (have) {
+		if (S_ISLNK(st.st_mode)) {
+			archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+			    "Refusing to replace symlink '%s' with a "
+			    "regular file", leaf);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+		if (S_ISDIR(st.st_mode)) {
+			archive_set_error(&a->archive, EISDIR,
+			    "Can't replace directory '%s' with a file", leaf);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+		if (a->flags & ARCHIVE_EXTRACT_NO_OVERWRITE) {
+			archive_set_error(&a->archive, EEXIST,
+			    "Refusing to overwrite '%s'", leaf);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+	}
+
+	if (a->flags & ARCHIVE_EXTRACT_SAFE_WRITES) {
+		ANCHOR_HOOK(a, ANCHOR_HOOK_CREATE, leaf);
+		r = -1;
+		for (i = 0; i < 100; i++) {
+			anchored_tempname(tmpl, sizeof(tmpl));
+			fd = openat(dirfd, tmpl, O_WRONLY | O_CREAT | O_EXCL |
+			    O_NOFOLLOW | O_CLOEXEC | O_BINARY, mode);
+			if (fd >= 0) {
+				r = 0;
+				break;
+			}
+			if (errno != EEXIST)
+				break;
+		}
+		if (r != 0) {
+			archive_set_error(&a->archive, errno,
+			    "Can't create temporary file for '%s'", leaf);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+		__archive_ensure_cloexec_flag(fd);
+		anchored_record_txn(a, dirfd, TXN_FILE, tmpl, leaf);
+		a->fd = fd;
+		a->fd_offset = 0;
+		a->offset = 0;
+		return (ARCHIVE_OK);
+	}
+
+	/* Non-SAFE_WRITES: replace in place at the final name. */
+	if (have && unlinkat(dirfd, leaf, 0) != 0) {
+		archive_set_error(&a->archive, errno,
+		    "Can't replace '%s'", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+	ANCHOR_HOOK(a, ANCHOR_HOOK_CREATE, leaf);
+	fd = openat(dirfd, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW |
+	    O_CLOEXEC | O_BINARY, mode);
+	__archive_ensure_cloexec_flag(fd);
+	if (fd < 0) {
+		int e = errno;
+		archive_set_error(&a->archive, e,
+		    "Can't create '%s'", leaf);
+		close(dirfd);
+		return (ARCHIVE_FAILED);
+	}
+	close(dirfd);
+	a->fd = fd;
+	a->fd_offset = 0;
+	a->offset = 0;
+	return (ARCHIVE_OK);
+}
+
+/*
+ * Create a directory entry.  Takes ownership of 'dirfd'.  If
+ * 'self_is_dir' is set, the entry denotes the parent directory itself
+ * ("."), so no object is created.
+ */
+static int
+anchored_create_dir(struct archive_write_disk *a, int dirfd,
+    const char *leaf, int self_is_dir)
+{
+	mode_t final_mode = a->mode & 07777;
+	mode_t create_mode;
+	struct stat st;
+	struct fixup_entry *fe;
+	int fd, existing, created;
+
+	create_mode = (final_mode & 0777 & ~a->user_umask);
+	create_mode = (create_mode | MINIMUM_DIR_MODE) & MAXIMUM_DIR_MODE;
+
+	if (self_is_dir) {
+		existing = 1;
+		created = 0;
+		fd = anchored_openat_dir(a, dirfd, ".");
+		if (fd < 0) {
+			archive_set_error(&a->archive, errno,
+			    "Can't open directory '%s'", a->name);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+	} else {
+		existing = (fstatat(dirfd, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0);
+		created = 0;
+		if (existing && !S_ISDIR(st.st_mode)) {
+			if (S_ISLNK(st.st_mode)) {
+				archive_set_error(&a->archive,
+				    ARCHIVE_ERRNO_MISC,
+				    "Refusing to replace symlink '%s' with a "
+				    "directory", leaf);
+				close(dirfd);
+				return (ARCHIVE_FAILED);
+			}
+			if (a->flags & ARCHIVE_EXTRACT_NO_OVERWRITE) {
+				archive_set_error(&a->archive, EEXIST,
+				    "Can't create directory '%s'", leaf);
+				close(dirfd);
+				return (ARCHIVE_FAILED);
+			}
+			if (unlinkat(dirfd, leaf, 0) != 0) {
+				archive_set_error(&a->archive, errno,
+				    "Can't replace '%s' with a directory",
+				    leaf);
+				close(dirfd);
+				return (ARCHIVE_FAILED);
+			}
+			existing = 0;
+		}
+		if (!existing) {
+			ANCHOR_HOOK(a, ANCHOR_HOOK_CREATE, leaf);
+			if (mkdirat(dirfd, leaf, create_mode) != 0 &&
+			    errno != EEXIST) {
+				int e = errno;
+				archive_set_error(&a->archive, e,
+				    "Failed to create dir '%s'", leaf);
+				close(dirfd);
+				return (ARCHIVE_FAILED);
+			}
+			created = 1;
+		}
+		ANCHOR_HOOK(a, ANCHOR_HOOK_FIXUP_OPEN, leaf);
+		fd = anchored_openat_dir(a, dirfd, leaf);
+		if (fd < 0) {
+			archive_set_error(&a->archive, errno,
+			    "Can't open directory '%s'", leaf);
+			close(dirfd);
+			return (ARCHIVE_FAILED);
+		}
+	}
+
+	/* Decide which directory metadata is deferred to close. */
+	a->deferred = 0;
+	if (created) {
+		if (create_mode != final_mode ||
+		    (a->flags & ARCHIVE_EXTRACT_PERM))
+			a->deferred |= (a->todo & TODO_MODE);
+		if ((a->flags & ARCHIVE_EXTRACT_TIME) &&
+		    (archive_entry_mtime_is_set(a->entry) ||
+		     archive_entry_atime_is_set(a->entry)))
+			a->deferred |= TODO_TIMES;
+	} else if (self_is_dir) {
+		if ((a->flags & ARCHIVE_EXTRACT_PERM))
+			a->deferred |= (a->todo & TODO_MODE);
+		if ((a->flags & ARCHIVE_EXTRACT_TIME) &&
+		    (archive_entry_mtime_is_set(a->entry) ||
+		     archive_entry_atime_is_set(a->entry)))
+			a->deferred |= TODO_TIMES;
+	} else {
+		if ((a->mode != st.st_mode) &&
+		    (a->todo & TODO_MODE_FORCE))
+			a->deferred |= (a->todo & TODO_MODE);
+	}
+	a->todo &= ~(TODO_MODE | TODO_TIMES);
+
+	if (a->deferred & (TODO_MODE | TODO_TIMES)) {
+		fe = anchored_fixup_fd(a, fd);
+		if (fe == NULL) {
+			close(fd);
+			close(dirfd);
+			return (ARCHIVE_FATAL);
+		}
+		fe->mode = a->mode;
+		if (a->deferred & TODO_MODE)
+			fe->fixup |= TODO_MODE_BASE;
+		if ((a->deferred & TODO_TIMES)) {
+			fe->fixup |= TODO_TIMES;
+			fe->atime = archive_entry_atime_is_set(a->entry) ?
+			    archive_entry_atime(a->entry) : a->start_time;
+			fe->atime_nanos = archive_entry_atime_is_set(a->entry) ?
+			    archive_entry_atime_nsec(a->entry) : 0;
+			fe->mtime = archive_entry_mtime_is_set(a->entry) ?
+			    archive_entry_mtime(a->entry) : a->start_time;
+			fe->mtime_nanos = archive_entry_mtime_is_set(a->entry) ?
+			    archive_entry_mtime_nsec(a->entry) : 0;
+		}
+	}
+	close(fd);
+	close(dirfd);
+	a->fd = -1;
+	return (ARCHIVE_OK);
+}
+
+/* Apply final metadata to the current regular file, then commit. */
+static int
+anchored_finish_entry(struct archive_write_disk *a)
+{
+	int ret = ARCHIVE_OK;
+	int r;
+
+	if (a->archive.state & ARCHIVE_STATE_HEADER)
+		return (ARCHIVE_OK);
+
+	/* Pad or truncate the file to the recorded size, via its handle. */
+	if (a->fd >= 0) {
+		if (a->filesize >= 0 && a->fd_offset != a->filesize) {
+			if (ftruncate(a->fd, a->filesize) != 0) {
+				if (a->filesize == 0) {
+					archive_set_error(&a->archive, errno,
+					    "File size could not be restored");
+					close(a->fd);
+					a->fd = -1;
+					(void)anchored_reset_txn(a);
+					anchored_end_entry(a);
+					return (ARCHIVE_FAILED);
+				}
+				/* Fall back to extending via write. */
+				if (a->filesize > 0) {
+					const char nul = '\0';
+					if (lseek(a->fd, a->filesize - 1,
+					    SEEK_SET) < 0 ||
+					    write(a->fd, &nul, 1) < 0) {
+						archive_set_error(&a->archive,
+						    errno,
+						    "Write to restore size "
+						    "failed");
+						close(a->fd);
+						a->fd = -1;
+						(void)anchored_reset_txn(a);
+						anchored_end_entry(a);
+						return (ARCHIVE_FATAL);
+					}
+				}
+			}
+		}
+		if (a->todo & TODO_MODE) {
+			if (fchmod(a->fd, a->mode & 07777) != 0) {
+				archive_set_error(&a->archive, errno,
+				    "Can't set permissions to 0%o",
+				    (int)(a->mode & 07777));
+				ret = ARCHIVE_WARN;
+			}
+		}
+		if (a->todo & TODO_TIMES) {
+			struct timespec ts[2];
+			ts[0].tv_sec = archive_entry_atime_is_set(a->entry) ?
+			    archive_entry_atime(a->entry) : a->start_time;
+			ts[0].tv_nsec = archive_entry_atime_is_set(a->entry) ?
+			    archive_entry_atime_nsec(a->entry) : 0;
+			ts[1].tv_sec = archive_entry_mtime_is_set(a->entry) ?
+			    archive_entry_mtime(a->entry) : a->start_time;
+			ts[1].tv_nsec = archive_entry_mtime_is_set(a->entry) ?
+			    archive_entry_mtime_nsec(a->entry) : 0;
+			if (futimens(a->fd, ts) != 0) {
+				archive_set_error(&a->archive, errno,
+				    "Can't restore time");
+				if (ret == ARCHIVE_OK)
+					ret = ARCHIVE_WARN;
+			}
+		}
+		close(a->fd);
+		a->fd = -1;
+	}
+
+	/* Publish any SAFE_WRITES / hardlink transaction. */
+	r = anchored_commit_txn(a);
+	if (r < ret)
+		ret = r;
+
+	anchored_end_entry(a);
+	return (ret);
+}
+
+/* Extract one entry in anchored mode. */
+static int
+anchored_write_header(struct archive_write_disk *a, struct archive_entry *entry)
+{
+	const char *linkname, *pathname;
+	int special_ft;
+	int r, dirfd;
+	mode_t mode;
+
+	/* Reset per-entry state. */
+	if (a->entry) {
+		archive_entry_free(a->entry);
+		a->entry = NULL;
+	}
+	a->pst = NULL;
+	a->current_fixup = NULL;
+	a->deferred = 0;
+	a->todo = 0;
+	a->fd = -1;
+	a->fd_offset = 0;
+	a->offset = 0;
+	a->restore_pwd = -1;
+	a->tmpname = NULL;
+	a->txn_kind = TXN_NONE;
+	a->uid = a->user_uid;
+	a->entry = archive_entry_clone(entry);
+	if (a->entry == NULL) {
+		archive_set_error(&a->archive, ENOMEM, "Can't allocate entry");
+		anchored_end_entry(a);
+		return (ARCHIVE_FATAL);
+	}
+	a->mode = archive_entry_mode(a->entry);
+	if (archive_entry_size_is_set(a->entry))
+		a->filesize = archive_entry_size(a->entry);
+	else
+		a->filesize = -1;
+	pathname = archive_entry_pathname(a->entry);
+	if (pathname == NULL)
+		pathname = "";
+	archive_strcpy(&a->_name_data, pathname);
+	a->name = a->_name_data.s;
+
+	/* Reject options anchored mode cannot honour, before any I/O. */
+	if (a->flags & (ARCHIVE_EXTRACT_ACL | ARCHIVE_EXTRACT_XATTR |
+	    ARCHIVE_EXTRACT_OWNER | ARCHIVE_EXTRACT_FFLAGS |
+	    ARCHIVE_EXTRACT_MAC_METADATA)) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Requested extraction option is not supported in "
+		    "root-anchored mode");
+		anchored_end_entry(a);
+		return (ARCHIVE_FAILED);
+	}
+
+	/* Determine object type; treat unset as a regular file. */
+	special_ft = 0;
+	switch (archive_entry_filetype(a->entry)) {
+	case 0:
+	case AE_IFREG:
+		break;
+	case AE_IFDIR:
+		break;
+	case AE_IFLNK:
+		break;
+	default:
+		special_ft = 1;
+		break;
+	}
+	if (special_ft) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Unsupported file type in root-anchored mode");
+		anchored_end_entry(a);
+		return (ARCHIVE_FAILED);
+	}
+
+	/* A hardlink to itself is meaningless, exactly as in legacy mode. */
+	linkname = archive_entry_hardlink(a->entry);
+	if (linkname != NULL && strcmp(a->name, linkname) == 0) {
+		archive_set_error(&a->archive, ARCHIVE_ERRNO_MISC,
+		    "Skipping hardlink pointing to itself: %s", a->name);
+		anchored_end_entry(a);
+		return (ARCHIVE_WARN);
+	}
+
+	/* Validate and pin the parent directory before touching anything. */
+	if ((r = anchored_resolve_parent(a)) != ARCHIVE_OK) {
+		anchored_end_entry(a);
+		return (r);
+	}
+
+	/* Compute the desired final mode, mirroring the legacy writer. */
+	a->todo = TODO_MODE_BASE;
+	/*
+	 * Query the umask before deriving the effective mode; when
+	 * ARCHIVE_EXTRACT_PERM is not set, a->mode is masked below.
+	 */
+	umask(a->user_umask = umask(0));
+	if (a->flags & ARCHIVE_EXTRACT_PERM) {
+		a->todo |= TODO_MODE_FORCE;
+		if (a->mode & S_ISGID)
+			a->todo |= TODO_SGID | TODO_SGID_CHECK;
+		if (a->mode & S_ISUID)
+			a->todo |= TODO_SUID | TODO_SUID_CHECK;
+	} else {
+		a->mode &= ~S_ISUID;
+		a->mode &= ~S_ISGID;
+		a->mode &= ~S_ISVTX;
+		a->mode &= ~a->user_umask;
+	}
+	if (a->flags & ARCHIVE_EXTRACT_TIME)
+		a->todo |= TODO_TIMES;
+
+	mode = a->mode & 0777 & ~a->user_umask;
+
+	dirfd = a->parent_fd;
+	a->parent_fd = -1;
+
+	/* Dispatch.  Each create helper takes ownership of dirfd. */
+	if (linkname != NULL) {
+		r = anchored_create_hardlink(a, dirfd, a->parent_base, linkname);
+	} else if ((linkname = archive_entry_symlink(a->entry)) != NULL) {
+		/*
+		 * Symlink times, if requested, are bound inside
+		 * anchored_create_symlink() to the object itself (temporary
+		 * name under SAFE_WRITES, final name otherwise); the target
+		 * is never touched.
+		 */
+		r = anchored_create_symlink(a, dirfd, a->parent_base, linkname);
+	} else if (archive_entry_filetype(a->entry) == AE_IFDIR) {
+		int self = (strcmp(a->parent_base, ".") == 0);
+		r = anchored_create_dir(a, dirfd, a->parent_base, self);
+	} else {
+		r = anchored_create_regular(a, dirfd, a->parent_base, mode);
+	}
+	if (r != ARCHIVE_OK) {
+		anchored_end_entry(a);
+		return (r);
+	}
+
+	a->archive.state = ARCHIVE_STATE_DATA;
+	if (a->fd < 0) {
+		/* No payload for this entry. */
+		archive_entry_set_size(entry, 0);
+		a->filesize = 0;
+	}
+	return (ARCHIVE_OK);
+}
+#endif /* ARCHIVE_WRITE_DISK_ANCHORED */
+
 
 /*
  * Extract this entry to disk.
@@ -587,6 +1998,17 @@ _archive_write_disk_header(struct archive *_a, struct archive_entry *entry)
 		if (r == ARCHIVE_FATAL)
 			return (r);
 	}
+
+	/*
+	 * The extraction root (anchored or not) becomes immutable once the
+	 * first header has been written.
+	 */
+	a->root_live = 1;
+
+#if ARCHIVE_WRITE_DISK_ANCHORED
+	if (a->root_fd >= 0)
+		return (anchored_write_header(a, entry));
+#endif
 
 	/* Set up for this particular entry. */
 	a->pst = NULL;
@@ -1708,6 +3130,11 @@ _archive_write_disk_finish_entry(struct archive *_a)
 		return (ARCHIVE_OK);
 	archive_clear_error(&a->archive);
 
+#if ARCHIVE_WRITE_DISK_ANCHORED
+	if (a->root_fd >= 0)
+		return (anchored_finish_entry(a));
+#endif
+
 	/* Pad or truncate file to the right size. */
 	if (a->fd < 0) {
 		/* There's no file. */
@@ -1999,6 +3426,11 @@ archive_write_disk_new(void)
 	a->archive.state = ARCHIVE_STATE_HEADER;
 	a->archive.vtable = &archive_write_disk_vtable;
 	a->start_time = time(NULL);
+	a->root_fd = -1;
+	a->root_live = 0;
+	a->parent_fd = -1;
+	a->txn_kind = TXN_NONE;
+	a->txn_parent_fd = -1;
 	/* Query and restore the umask. */
 	umask(a->user_umask = umask(0));
 #ifdef HAVE_GETEUID
@@ -2517,6 +3949,16 @@ _archive_write_disk_close(struct archive *_a)
 	    "archive_write_disk_close");
 	ret = _archive_write_disk_finish_entry(&a->archive);
 
+#if ARCHIVE_WRITE_DISK_ANCHORED
+	if (a->root_fd >= 0) {
+		int r2 = anchored_close_fixups(a);
+		if (r2 < ret)
+			ret = r2;
+		a->current_fixup = NULL;
+		return (ret);
+	}
+#endif
+
 	/* Sort dir list so directories are fixed up in depth-first order. */
 	p = sort_dir_list(a->fixup_list);
 
@@ -2656,6 +4098,16 @@ _archive_write_disk_free(struct archive *_a)
 	archive_entry_free(a->entry);
 	archive_string_free(&a->_name_data);
 	archive_string_free(&a->_tmpname_data);
+	archive_string_free(&a->_pbase_data);
+	archive_string_free(&a->_txn_tmp_data);
+	archive_string_free(&a->_txn_final_data);
+#if ARCHIVE_WRITE_DISK_ANCHORED
+	anchored_free(a);
+#endif
+	if (a->root_fd >= 0) {
+		close(a->root_fd);
+		a->root_fd = -1;
+	}
 	archive_string_free(&a->archive.error_string);
 	archive_string_free(&a->path_safe);
 	a->archive.magic = 0;
@@ -2768,6 +4220,9 @@ new_fixup(struct archive_write_disk *a, const char *pathname)
 	a->fixup_list = fe;
 	fe->fixup = 0;
 	fe->filetype = 0;
+	fe->obj_fd = -1;
+	fe->obj_dir_fd = -1;
+	fe->obj_kind = FIXOBJ_NONE;
 	fe->name = strdup(pathname);
 	return (fe);
 }

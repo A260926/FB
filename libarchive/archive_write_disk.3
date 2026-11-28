@@ -28,6 +28,7 @@
 .Sh NAME
 .Nm archive_write_disk_new ,
 .Nm archive_write_disk_set_options ,
+.Nm archive_write_disk_set_root_fd ,
 .Nm archive_write_disk_set_skip_file ,
 .Nm archive_write_disk_set_group_lookup ,
 .Nm archive_write_disk_set_standard_lookup ,
@@ -41,6 +42,8 @@ Streaming Archive Library (libarchive, -larchive)
 .Fn archive_write_disk_new "void"
 .Ft int
 .Fn archive_write_disk_set_options "struct archive *" "int flags"
+.Ft int
+.Fn archive_write_disk_set_root_fd "struct archive *" "int fd"
 .Ft int
 .Fn archive_write_disk_set_skip_file "struct archive *" "dev_t" "ino_t"
 .Ft int
@@ -193,6 +196,97 @@ or
 .Pq FreeBSD
 for more information on extended file attributes.
 .El
+.It Fn archive_write_disk_set_root_fd
+Anchor subsequent extraction to an already-open directory descriptor.
+This selects a
+.Dq directory-handle-anchored
+mode in which every archive pathname is interpreted relative to
+.Fa fd
+and resolved using descriptor-relative
+.Pq Dq *at
+operations.
+.Pp
+When
+.Fa fd
+is non-negative it must refer to a directory.
+The library takes its own close-on-exec duplicate of the descriptor,
+so the caller may close
+.Fa fd
+as soon as the call returns
+.Cm ARCHIVE_OK .
+Passing
+.Fa -1
+restores the default pathname-based behaviour; this is permitted only
+before the first header has been written.
+Once a header has been written the anchor is immutable and subsequent
+calls return
+.Cm ARCHIVE_FAILED .
+On error, any previously configured anchor is left unchanged.
+If the platform lacks the required POSIX
+.Dq *at
+interfaces, this function returns
+.Cm ARCHIVE_FAILED
+with an explanatory error.
+.Pp
+In anchored mode:
+.Bl -bullet -compact
+.It
+Pathnames must be relative to the anchor.
+Absolute paths and any
+.Pa ..
+component are rejected.
+.It
+Intermediate directory components are opened with
+.Dv O_NOFOLLOW
+and are never traversed through a symlink.
+A final component that already exists as a symlink is rejected for
+regular-file and directory entries.
+.It
+Every create, replace, remove, attribute update and final rename is
+performed through an already-opened parent directory or object
+descriptor.
+No
+.Xr chdir 2
+or
+.Xr fchdir 2
+is used, and
+.Pa /proc/self/fd
+and
+.Pa /dev/fd
+are not consulted.
+.It
+Hardlink targets follow the same rules as entry pathnames and must
+name a regular file within the anchor.
+An unverified object is never published: the object is first linked to a
+private temporary name in the destination directory and its device,
+inode and type are checked against a descriptor opened for the source
+before it is renamed into place.
+.It
+With
+.Cm ARCHIVE_EXTRACT_SAFE_WRITES ,
+temporary files and the final commit rename occur inside the
+destination parent directory, and temporaries are removed on failure.
+.It
+Device nodes, FIFOs and sockets are rejected without creating a
+partial object.
+.It
+Directory permissions and timestamps that are deferred until close are
+bound to the directory object opened when it was created, not to its
+pathname, so renaming or replacing the directory after extraction does
+not redirect the fixup.
+.El
+.Pp
+Anchored mode does not support restoring ACLs, extended attributes,
+ownership or file flags; requesting
+.Cm ARCHIVE_EXTRACT_ACL ,
+.Cm ARCHIVE_EXTRACT_XATTR ,
+.Cm ARCHIVE_EXTRACT_OWNER ,
+.Cm ARCHIVE_EXTRACT_FFLAGS
+or
+.Cm ARCHIVE_EXTRACT_MAC_METADATA
+causes each entry to fail with
+.Cm ARCHIVE_FAILED
+before it is created.
 .It Xo
 .Fn archive_write_disk_set_group_lookup ,
 .Fn archive_write_disk_set_user_lookup

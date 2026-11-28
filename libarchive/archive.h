@@ -926,6 +926,26 @@ __LA_DECL int archive_write_disk_set_skip_file(struct archive *,
 __LA_DECL int		 archive_write_disk_set_options(struct archive *,
 		     int flags);
 /*
+ * Anchor subsequent extraction to an already-open directory
+ * descriptor.  All archive pathnames are then resolved relative to
+ * that directory using descriptor-relative ("*at") operations, and
+ * symlinks in intermediate components are never followed.
+ *
+ * fd must refer to a directory.  The library takes its own
+ * close-on-exec duplicate of fd, so the caller may close fd as soon
+ * as this call returns ARCHIVE_OK.  Passing -1 restores the default
+ * pathname-based behaviour; this is only permitted before the first
+ * header is written.  Once a header has been written the anchor can
+ * no longer be changed and subsequent calls return ARCHIVE_FAILED.
+ *
+ * Returns ARCHIVE_OK on success, or ARCHIVE_FAILED on error (in
+ * which case any previously configured anchor is left unchanged).
+ * On platforms lacking the required POSIX "*at" interfaces this
+ * returns ARCHIVE_FAILED with an explanatory error.
+ */
+__LA_DECL int		 archive_write_disk_set_root_fd(struct archive *,
+		     int fd);
+/*
  * The lookup functions are given uname/uid (or gname/gid) pairs and
  * return a uid (gid) suitable for this system.  These are used for
  * restoring ownership and for setting ACLs.  The default functions

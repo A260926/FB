@@ -922,6 +922,15 @@ typedef uint64_t uintmax_t;
 /* Define to 1 if you have the `openat' function. */
 #cmakedefine HAVE_OPENAT 1
 
+/* Define to 1 if you have the `mkdirat' function. */
+#cmakedefine HAVE_MKDIRAT 1
+
+/* Define to 1 if you have the `renameat' function. */
+#cmakedefine HAVE_RENAMEAT 1
+
+/* Define to 1 if you have the `symlinkat' function. */
+#cmakedefine HAVE_SYMLINKAT 1
+
 /* Define to 1 if you have the <openssl/evp.h> header file. */
 #cmakedefine HAVE_OPENSSL_EVP_H 1
 

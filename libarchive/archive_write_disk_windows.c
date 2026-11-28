@@ -2919,5 +2919,20 @@ older(BY_HANDLE_FILE_INFORMATION *st, struct archive_entry *entry)
 	return (0);
 }
 
+/*
+ * Root-anchored extraction is implemented only by the POSIX disk
+ * writer.  Provide a stub so the symbol is always available.
+ */
+int
+archive_write_disk_set_root_fd(struct archive *_a, int fd)
+{
+	(void)fd; /* UNUSED */
+	archive_check_magic(_a, ARCHIVE_WRITE_DISK_MAGIC,
+	    ARCHIVE_STATE_ANY, "archive_write_disk_set_root_fd");
+	archive_set_error(_a, ARCHIVE_ERRNO_MISC,
+	    "Root-anchored extraction is not supported on this platform");
+	return (ARCHIVE_FAILED);
+}
+
 #endif /* _WIN32 && !__CYGWIN__ */
 
