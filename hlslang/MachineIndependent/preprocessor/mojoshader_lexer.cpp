@@ -35,6 +35,16 @@ typedef unsigned char uchar;
 
 static uchar sentinel[YYMAXFILL];
 
+// Track the start of the current physical line so origin fragments can report
+// UTF-8 byte columns. Logical line numbers (s->line, remapped by #line) are
+// kept separate from the physical line counter.
+static void advance_line(hlmojo_IncludeState *s, const uchar *afterNewline)
+{
+    s->line++;
+    s->phys_line++;
+    s->line_start = afterNewline;
+}
+
 static Token update_state(hlmojo_IncludeState *s, int eoi, const uchar *cur,
                           const uchar *tok, const Token val)
 {
@@ -356,7 +366,7 @@ yy64:
 yy65:
 	++YYCURSOR;
 yy66:
-	{ s->line++; RET('\n'); }
+	{ advance_line(s, cursor); RET('\n'); }
 yy67:
 	yych = *++YYCURSOR;
 	if (yych == '\n') goto yy69;
@@ -1138,7 +1148,7 @@ yy177:
 yy178:
 	++YYCURSOR;
 yy179:
-	{ s->line++; goto scanner_loop; }
+	{ advance_line(s, cursor); goto scanner_loop; }
 yy180:
 	++YYCURSOR;
 	if ((yych = *YYCURSOR) == '\n') goto yy178;
@@ -1171,7 +1181,7 @@ yy185:
 	++YYCURSOR;
 yy186:
 	{
-                        s->line++;
+                        advance_line(s, cursor);
                         goto multilinecomment;
                     }
 yy187:
@@ -1227,7 +1237,7 @@ singlelinecomment:
 	++YYCURSOR;
 yy197:
 	{
-                        s->line++;
+                        advance_line(s, cursor);
                         token = matchptr;
                         RET('\n');
                     }

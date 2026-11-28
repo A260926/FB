@@ -452,7 +452,7 @@ typedef union YYSTYPE
     } interm;
 }
 /* Line 193 of yacc.c.  */
-#line 456 "checks/generated/hlslang_tab.cpp"
+#line 456 "hlslang/MachineIndependent/hlslang_tab.cpp"
 	YYSTYPE;
 # define yystype YYSTYPE /* obsolescent; will be withdrawn */
 # define YYSTYPE_IS_DECLARED 1
@@ -468,7 +468,7 @@ typedef union YYSTYPE
 
 
 /* Line 216 of yacc.c.  */
-#line 472 "checks/generated/hlslang_tab.cpp"
+#line 472 "hlslang/MachineIndependent/hlslang_tab.cpp"
 
 #ifdef short
 # undef short
@@ -893,37 +893,37 @@ static const yytype_uint16 yyrline[] =
 {
        0,   174,   174,   212,   215,   220,   225,   230,   236,   239,
      303,   306,   393,   403,   416,   430,   546,   549,   567,   571,
-     578,   582,   589,   598,   610,   618,   645,   657,   667,   670,
-     680,   690,   708,   743,   744,   745,   746,   752,   753,   754,
-     755,   759,   760,   761,   765,   766,   767,   771,   772,   773,
-     774,   775,   779,   780,   781,   785,   786,   790,   791,   795,
-     796,   800,   801,   805,   806,   810,   811,   815,   816,   831,
-     832,   846,   847,   848,   849,   850,   851,   852,   853,   854,
-     855,   856,   860,   863,   874,   882,   883,   887,   920,   957,
-     960,   967,   975,   996,  1028,  1039,  1052,  1064,  1076,  1094,
-    1123,  1128,  1138,  1143,  1153,  1156,  1159,  1162,  1168,  1175,
-    1178,  1196,  1220,  1248,  1275,  1308,  1342,  1345,  1363,  1386,
-    1412,  1438,  1468,  1516,  1519,  1536,  1539,  1542,  1545,  1548,
-    1556,  1559,  1574,  1577,  1580,  1583,  1586,  1589,  1592,  1603,
-    1614,  1625,  1629,  1633,  1637,  1641,  1645,  1649,  1653,  1657,
-    1661,  1665,  1669,  1673,  1677,  1681,  1685,  1689,  1694,  1699,
-    1704,  1708,  1713,  1718,  1723,  1727,  1731,  1736,  1741,  1746,
-    1750,  1755,  1760,  1765,  1769,  1773,  1778,  1783,  1788,  1792,
-    1797,  1802,  1807,  1811,  1814,  1817,  1820,  1823,  1826,  1829,
-    1832,  1835,  1838,  1841,  1844,  1847,  1850,  1853,  1856,  1860,
-    1872,  1882,  1890,  1893,  1908,  1941,  1945,  1951,  1956,  1962,
-    1972,  1988,  1989,  1990,  1994,  1998,  1999,  2005,  2006,  2007,
-    2008,  2009,  2013,  2014,  2014,  2014,  2022,  2023,  2028,  2031,
-    2039,  2042,  2048,  2049,  2053,  2061,  2065,  2075,  2080,  2097,
-    2097,  2102,  2102,  2109,  2109,  2122,  2125,  2131,  2134,  2140,
-    2144,  2151,  2158,  2165,  2172,  2192,  2203,  2207,  2214,  2217,
-    2220,  2224,  2224,  2313,  2316,  2323,  2327,  2331,  2335,  2342,
-    2346,  2352,  2356,  2363,  2369,  2370,  2371,  2372,  2373,  2374,
-    2375,  2376,  2377,  2378,  2379,  2380,  2381,  2382,  2383,  2384,
-    2385,  2386,  2387,  2388,  2389,  2393,  2394,  2395,  2396,  2400,
-    2403,  2406,  2412,  2416,  2417,  2421,  2425,  2431,  2435,  2436,
-    2437,  2438,  2439,  2440,  2441,  2442,  2446,  2451,  2456,  2457,
-    2461,  2462,  2463,  2464,  2465,  2466
+     578,   582,   589,   598,   610,   618,   645,   660,   671,   674,
+     684,   694,   712,   747,   748,   749,   750,   756,   757,   758,
+     759,   763,   764,   765,   769,   770,   771,   775,   776,   777,
+     778,   779,   783,   784,   785,   789,   790,   794,   795,   799,
+     800,   804,   805,   809,   810,   814,   815,   819,   820,   835,
+     836,   850,   851,   852,   853,   854,   855,   856,   857,   858,
+     859,   860,   864,   867,   878,   886,   887,   891,   924,   961,
+     964,   971,   979,  1000,  1032,  1043,  1056,  1068,  1080,  1098,
+    1127,  1132,  1142,  1147,  1157,  1160,  1163,  1166,  1172,  1179,
+    1182,  1200,  1224,  1252,  1279,  1312,  1346,  1349,  1367,  1390,
+    1416,  1442,  1472,  1520,  1523,  1540,  1543,  1546,  1549,  1552,
+    1560,  1563,  1578,  1581,  1584,  1587,  1590,  1593,  1596,  1607,
+    1618,  1629,  1633,  1637,  1641,  1645,  1649,  1653,  1657,  1661,
+    1665,  1669,  1673,  1677,  1681,  1685,  1689,  1693,  1698,  1703,
+    1708,  1712,  1717,  1722,  1727,  1731,  1735,  1740,  1745,  1750,
+    1754,  1759,  1764,  1769,  1773,  1777,  1782,  1787,  1792,  1796,
+    1801,  1806,  1811,  1815,  1818,  1821,  1824,  1827,  1830,  1833,
+    1836,  1839,  1842,  1845,  1848,  1851,  1854,  1857,  1860,  1864,
+    1876,  1886,  1894,  1897,  1912,  1945,  1949,  1955,  1960,  1966,
+    1976,  1992,  1993,  1994,  1998,  2002,  2003,  2009,  2010,  2011,
+    2012,  2013,  2017,  2018,  2018,  2018,  2026,  2027,  2032,  2035,
+    2043,  2046,  2052,  2053,  2057,  2065,  2069,  2079,  2084,  2101,
+    2101,  2106,  2106,  2113,  2113,  2126,  2129,  2135,  2138,  2144,
+    2148,  2155,  2162,  2169,  2176,  2196,  2207,  2211,  2218,  2221,
+    2224,  2228,  2228,  2317,  2320,  2327,  2331,  2335,  2339,  2346,
+    2350,  2356,  2360,  2367,  2373,  2374,  2375,  2376,  2377,  2378,
+    2379,  2380,  2381,  2382,  2383,  2384,  2385,  2386,  2387,  2388,
+    2389,  2390,  2391,  2392,  2393,  2397,  2398,  2399,  2400,  2404,
+    2407,  2410,  2416,  2420,  2421,  2425,  2429,  2435,  2439,  2440,
+    2441,  2442,  2443,  2444,  2445,  2446,  2450,  2455,  2460,  2461,
+    2465,  2466,  2467,  2468,  2469,  2470
 };
 #endif
 
@@ -3197,7 +3197,7 @@ yyreduce:
   case 26:
 #line 645 "hlslang/MachineIndependent/hlslang.y"
     {
-		if (parseContext.reservedErrorCheck((yyvsp[(1) - (1)].lex).line, *(yyvsp[(1) - (1)].lex).string)) 
+		if (parseContext.reservedErrorCheck((yyvsp[(1) - (1)].lex).line, *(yyvsp[(1) - (1)].lex).string))
 			parseContext.recover();
 		TType type(EbtVoid, EbpUndefined);
 		const TString *mangled;
@@ -3206,30 +3206,34 @@ yyreduce:
 		else
 			mangled = (yyvsp[(1) - (1)].lex).string;
 		TFunction *function = new TFunction( mangled, type);
+		// Keep the name token location (with macro origin) for diagnostics,
+		// independent of the closing-paren location used for code generation.
+		function->setNameLoc((yyvsp[(1) - (1)].lex).line);
 		(yyval.interm.function) = function;
 	;}
     break;
 
   case 27:
-#line 657 "hlslang/MachineIndependent/hlslang.y"
+#line 660 "hlslang/MachineIndependent/hlslang.y"
     {
-		if (parseContext.reservedErrorCheck((yyvsp[(1) - (1)].lex).line, *(yyvsp[(1) - (1)].lex).string)) 
+		if (parseContext.reservedErrorCheck((yyvsp[(1) - (1)].lex).line, *(yyvsp[(1) - (1)].lex).string))
 			parseContext.recover();
 		TType type(EbtVoid, EbpUndefined);
 		TFunction *function = new TFunction((yyvsp[(1) - (1)].lex).string, type);
+		function->setNameLoc((yyvsp[(1) - (1)].lex).line);
 		(yyval.interm.function) = function;
     ;}
     break;
 
   case 28:
-#line 667 "hlslang/MachineIndependent/hlslang.y"
+#line 671 "hlslang/MachineIndependent/hlslang.y"
     {
 		(yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode);
     ;}
     break;
 
   case 29:
-#line 670 "hlslang/MachineIndependent/hlslang.y"
+#line 674 "hlslang/MachineIndependent/hlslang.y"
     {
 		if (parseContext.lValueErrorCheck((yyvsp[(1) - (2)].lex).line, "++", (yyvsp[(2) - (2)].interm.intermTypedNode)))
 			parseContext.recover();
@@ -3243,7 +3247,7 @@ yyreduce:
     break;
 
   case 30:
-#line 680 "hlslang/MachineIndependent/hlslang.y"
+#line 684 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.lValueErrorCheck((yyvsp[(1) - (2)].lex).line, "--", (yyvsp[(2) - (2)].interm.intermTypedNode)))
             parseContext.recover();
@@ -3257,7 +3261,7 @@ yyreduce:
     break;
 
   case 31:
-#line 690 "hlslang/MachineIndependent/hlslang.y"
+#line 694 "hlslang/MachineIndependent/hlslang.y"
     {
 		if ((yyvsp[(1) - (2)].interm).op != EOpNull) {
 			(yyval.interm.intermTypedNode) = ir_add_unary_math((yyvsp[(1) - (2)].interm).op, (yyvsp[(2) - (2)].interm.intermTypedNode), (yyvsp[(1) - (2)].interm).line, parseContext);
@@ -3279,7 +3283,7 @@ yyreduce:
     break;
 
   case 32:
-#line 708 "hlslang/MachineIndependent/hlslang.y"
+#line 712 "hlslang/MachineIndependent/hlslang.y"
     {
         // cast operator, insert constructor
         TOperator op = ir_get_constructor_op((yyvsp[(2) - (4)].interm.type), parseContext, true);
@@ -3314,183 +3318,183 @@ yyreduce:
     break;
 
   case 33:
-#line 743 "hlslang/MachineIndependent/hlslang.y"
+#line 747 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpNull; ;}
     break;
 
   case 34:
-#line 744 "hlslang/MachineIndependent/hlslang.y"
+#line 748 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpNegative; ;}
     break;
 
   case 35:
-#line 745 "hlslang/MachineIndependent/hlslang.y"
+#line 749 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpLogicalNot; ;}
     break;
 
   case 36:
-#line 746 "hlslang/MachineIndependent/hlslang.y"
+#line 750 "hlslang/MachineIndependent/hlslang.y"
     { UNSUPPORTED_FEATURE("~", (yyvsp[(1) - (1)].lex).line);
               (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpBitwiseNot; ;}
     break;
 
   case 37:
-#line 752 "hlslang/MachineIndependent/hlslang.y"
+#line 756 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 38:
-#line 753 "hlslang/MachineIndependent/hlslang.y"
+#line 757 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpMul, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "*", false); ;}
     break;
 
   case 39:
-#line 754 "hlslang/MachineIndependent/hlslang.y"
+#line 758 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpDiv, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "/", false); ;}
     break;
 
   case 40:
-#line 755 "hlslang/MachineIndependent/hlslang.y"
+#line 759 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpMod, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "%", false); ;}
     break;
 
   case 41:
-#line 759 "hlslang/MachineIndependent/hlslang.y"
+#line 763 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 42:
-#line 760 "hlslang/MachineIndependent/hlslang.y"
+#line 764 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpAdd, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "+", false); ;}
     break;
 
   case 43:
-#line 761 "hlslang/MachineIndependent/hlslang.y"
+#line 765 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpSub, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "-", false); ;}
     break;
 
   case 44:
-#line 765 "hlslang/MachineIndependent/hlslang.y"
+#line 769 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 45:
-#line 766 "hlslang/MachineIndependent/hlslang.y"
+#line 770 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpLeftShift, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "<<", false); ;}
     break;
 
   case 46:
-#line 767 "hlslang/MachineIndependent/hlslang.y"
+#line 771 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpRightShift, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, ">>", false); ;}
     break;
 
   case 47:
-#line 771 "hlslang/MachineIndependent/hlslang.y"
+#line 775 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 48:
-#line 772 "hlslang/MachineIndependent/hlslang.y"
+#line 776 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpLessThan, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "<", true); ;}
     break;
 
   case 49:
-#line 773 "hlslang/MachineIndependent/hlslang.y"
+#line 777 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpGreaterThan, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, ">", true); ;}
     break;
 
   case 50:
-#line 774 "hlslang/MachineIndependent/hlslang.y"
+#line 778 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpLessThanEqual, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "<=", true); ;}
     break;
 
   case 51:
-#line 775 "hlslang/MachineIndependent/hlslang.y"
+#line 779 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpGreaterThanEqual, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, ">=", true); ;}
     break;
 
   case 52:
-#line 779 "hlslang/MachineIndependent/hlslang.y"
+#line 783 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 53:
-#line 780 "hlslang/MachineIndependent/hlslang.y"
+#line 784 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpEqual, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "==", true); ;}
     break;
 
   case 54:
-#line 781 "hlslang/MachineIndependent/hlslang.y"
+#line 785 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpNotEqual, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "!=", true); ;}
     break;
 
   case 55:
-#line 785 "hlslang/MachineIndependent/hlslang.y"
+#line 789 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 56:
-#line 786 "hlslang/MachineIndependent/hlslang.y"
+#line 790 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpAnd, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "&", false); ;}
     break;
 
   case 57:
-#line 790 "hlslang/MachineIndependent/hlslang.y"
+#line 794 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 58:
-#line 791 "hlslang/MachineIndependent/hlslang.y"
+#line 795 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpExclusiveOr, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "^", false); ;}
     break;
 
   case 59:
-#line 795 "hlslang/MachineIndependent/hlslang.y"
+#line 799 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 60:
-#line 796 "hlslang/MachineIndependent/hlslang.y"
+#line 800 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpInclusiveOr, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "|", false); ;}
     break;
 
   case 61:
-#line 800 "hlslang/MachineIndependent/hlslang.y"
+#line 804 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 62:
-#line 801 "hlslang/MachineIndependent/hlslang.y"
+#line 805 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpLogicalAnd, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "&&", true); ;}
     break;
 
   case 63:
-#line 805 "hlslang/MachineIndependent/hlslang.y"
+#line 809 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 64:
-#line 806 "hlslang/MachineIndependent/hlslang.y"
+#line 810 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpLogicalXor, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "^^", true); ;}
     break;
 
   case 65:
-#line 810 "hlslang/MachineIndependent/hlslang.y"
+#line 814 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 66:
-#line 811 "hlslang/MachineIndependent/hlslang.y"
+#line 815 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = parseContext.add_binary(EOpLogicalOr, (yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line, "||", true); ;}
     break;
 
   case 67:
-#line 815 "hlslang/MachineIndependent/hlslang.y"
+#line 819 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 68:
-#line 816 "hlslang/MachineIndependent/hlslang.y"
+#line 820 "hlslang/MachineIndependent/hlslang.y"
     {
        if (parseContext.boolOrVectorErrorCheck((yyvsp[(2) - (5)].lex).line, (yyvsp[(1) - (5)].interm.intermTypedNode)))
             parseContext.recover();
@@ -3506,12 +3510,12 @@ yyreduce:
     break;
 
   case 69:
-#line 831 "hlslang/MachineIndependent/hlslang.y"
+#line 835 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 70:
-#line 832 "hlslang/MachineIndependent/hlslang.y"
+#line 836 "hlslang/MachineIndependent/hlslang.y"
     {        
         if (parseContext.lValueErrorCheck((yyvsp[(2) - (3)].interm).line, "assign", (yyvsp[(1) - (3)].interm.intermTypedNode)))
             parseContext.recover();
@@ -3526,69 +3530,69 @@ yyreduce:
     break;
 
   case 71:
-#line 846 "hlslang/MachineIndependent/hlslang.y"
+#line 850 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpAssign; ;}
     break;
 
   case 72:
-#line 847 "hlslang/MachineIndependent/hlslang.y"
+#line 851 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpMulAssign; ;}
     break;
 
   case 73:
-#line 848 "hlslang/MachineIndependent/hlslang.y"
+#line 852 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpDivAssign; ;}
     break;
 
   case 74:
-#line 849 "hlslang/MachineIndependent/hlslang.y"
+#line 853 "hlslang/MachineIndependent/hlslang.y"
     { UNSUPPORTED_FEATURE("%=", (yyvsp[(1) - (1)].lex).line);  (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpModAssign; ;}
     break;
 
   case 75:
-#line 850 "hlslang/MachineIndependent/hlslang.y"
+#line 854 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpAddAssign; ;}
     break;
 
   case 76:
-#line 851 "hlslang/MachineIndependent/hlslang.y"
+#line 855 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpSubAssign; ;}
     break;
 
   case 77:
-#line 852 "hlslang/MachineIndependent/hlslang.y"
+#line 856 "hlslang/MachineIndependent/hlslang.y"
     { UNSUPPORTED_FEATURE("<<=", (yyvsp[(1) - (1)].lex).line); (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpLeftShiftAssign; ;}
     break;
 
   case 78:
-#line 853 "hlslang/MachineIndependent/hlslang.y"
+#line 857 "hlslang/MachineIndependent/hlslang.y"
     { UNSUPPORTED_FEATURE("<<=", (yyvsp[(1) - (1)].lex).line); (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpRightShiftAssign; ;}
     break;
 
   case 79:
-#line 854 "hlslang/MachineIndependent/hlslang.y"
+#line 858 "hlslang/MachineIndependent/hlslang.y"
     { UNSUPPORTED_FEATURE("&=",  (yyvsp[(1) - (1)].lex).line); (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpAndAssign; ;}
     break;
 
   case 80:
-#line 855 "hlslang/MachineIndependent/hlslang.y"
+#line 859 "hlslang/MachineIndependent/hlslang.y"
     { UNSUPPORTED_FEATURE("^=",  (yyvsp[(1) - (1)].lex).line); (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpExclusiveOrAssign; ;}
     break;
 
   case 81:
-#line 856 "hlslang/MachineIndependent/hlslang.y"
+#line 860 "hlslang/MachineIndependent/hlslang.y"
     { UNSUPPORTED_FEATURE("|=",  (yyvsp[(1) - (1)].lex).line); (yyval.interm).line = (yyvsp[(1) - (1)].lex).line; (yyval.interm).op = EOpInclusiveOrAssign; ;}
     break;
 
   case 82:
-#line 860 "hlslang/MachineIndependent/hlslang.y"
+#line 864 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode);
     ;}
     break;
 
   case 83:
-#line 863 "hlslang/MachineIndependent/hlslang.y"
+#line 867 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermTypedNode) = ir_add_comma((yyvsp[(1) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(2) - (3)].lex).line);
         if ((yyval.interm.intermTypedNode) == 0) {
@@ -3600,7 +3604,7 @@ yyreduce:
     break;
 
   case 84:
-#line 874 "hlslang/MachineIndependent/hlslang.y"
+#line 878 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.constErrorCheck((yyvsp[(1) - (1)].interm.intermTypedNode)))
             parseContext.recover();
@@ -3609,17 +3613,17 @@ yyreduce:
     break;
 
   case 85:
-#line 882 "hlslang/MachineIndependent/hlslang.y"
+#line 886 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermDeclaration) = 0; ;}
     break;
 
   case 86:
-#line 883 "hlslang/MachineIndependent/hlslang.y"
+#line 887 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermDeclaration) = (yyvsp[(1) - (2)].interm.intermDeclaration); ;}
     break;
 
   case 87:
-#line 887 "hlslang/MachineIndependent/hlslang.y"
+#line 891 "hlslang/MachineIndependent/hlslang.y"
     {
         //
         // Multiple declarations of the same function are allowed.
@@ -3656,7 +3660,7 @@ yyreduce:
     break;
 
   case 88:
-#line 920 "hlslang/MachineIndependent/hlslang.y"
+#line 924 "hlslang/MachineIndependent/hlslang.y"
     {
         //
         // Multiple declarations of the same function are allowed.
@@ -3694,21 +3698,21 @@ yyreduce:
     break;
 
   case 89:
-#line 957 "hlslang/MachineIndependent/hlslang.y"
+#line 961 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.function) = (yyvsp[(1) - (1)].interm.function);
     ;}
     break;
 
   case 90:
-#line 960 "hlslang/MachineIndependent/hlslang.y"
+#line 964 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.function) = (yyvsp[(1) - (1)].interm.function);
     ;}
     break;
 
   case 91:
-#line 967 "hlslang/MachineIndependent/hlslang.y"
+#line 971 "hlslang/MachineIndependent/hlslang.y"
     {
         // Add the parameter
         (yyval.interm.function) = (yyvsp[(1) - (2)].interm.function);
@@ -3720,7 +3724,7 @@ yyreduce:
     break;
 
   case 92:
-#line 975 "hlslang/MachineIndependent/hlslang.y"
+#line 979 "hlslang/MachineIndependent/hlslang.y"
     {
         //
         // Only first parameter of one-parameter functions can be void
@@ -3742,7 +3746,7 @@ yyreduce:
     break;
 
   case 93:
-#line 996 "hlslang/MachineIndependent/hlslang.y"
+#line 1000 "hlslang/MachineIndependent/hlslang.y"
     {
         if ((yyvsp[(1) - (3)].interm.type).qualifier != EvqGlobal && (yyvsp[(1) - (3)].interm.type).qualifier != EvqTemporary) {
 			if ((yyvsp[(1) - (3)].interm.type).qualifier == EvqConst || (yyvsp[(1) - (3)].interm.type).qualifier == EvqStatic)
@@ -3774,7 +3778,7 @@ yyreduce:
     break;
 
   case 94:
-#line 1028 "hlslang/MachineIndependent/hlslang.y"
+#line 1032 "hlslang/MachineIndependent/hlslang.y"
     {
         if ((yyvsp[(1) - (2)].interm.type).type == EbtVoid) {
             parseContext.error((yyvsp[(2) - (2)].lex).line, "illegal use of type 'void'", (yyvsp[(2) - (2)].lex).string->c_str(), "");
@@ -3789,7 +3793,7 @@ yyreduce:
     break;
 
   case 95:
-#line 1039 "hlslang/MachineIndependent/hlslang.y"
+#line 1043 "hlslang/MachineIndependent/hlslang.y"
     {
         if ((yyvsp[(1) - (4)].interm.type).type == EbtVoid) {
             parseContext.error((yyvsp[(2) - (4)].lex).line, "illegal use of type 'void'", (yyvsp[(2) - (4)].lex).string->c_str(), "");
@@ -3806,7 +3810,7 @@ yyreduce:
     break;
 
   case 96:
-#line 1052 "hlslang/MachineIndependent/hlslang.y"
+#line 1056 "hlslang/MachineIndependent/hlslang.y"
     {
         // Parameter with register
         if ((yyvsp[(1) - (3)].interm.type).type == EbtVoid) {
@@ -3822,7 +3826,7 @@ yyreduce:
     break;
 
   case 97:
-#line 1064 "hlslang/MachineIndependent/hlslang.y"
+#line 1068 "hlslang/MachineIndependent/hlslang.y"
     {
         //Parameter with semantic
         if ((yyvsp[(1) - (4)].interm.type).type == EbtVoid) {
@@ -3838,7 +3842,7 @@ yyreduce:
     break;
 
   case 98:
-#line 1076 "hlslang/MachineIndependent/hlslang.y"
+#line 1080 "hlslang/MachineIndependent/hlslang.y"
     {
         // Check that we can make an array out of this type
         if (parseContext.arrayTypeErrorCheck((yyvsp[(3) - (5)].lex).line, (yyvsp[(1) - (5)].interm.type)))
@@ -3860,7 +3864,7 @@ yyreduce:
     break;
 
   case 99:
-#line 1094 "hlslang/MachineIndependent/hlslang.y"
+#line 1098 "hlslang/MachineIndependent/hlslang.y"
     {
         // Check that we can make an array out of this type
         if (parseContext.arrayTypeErrorCheck((yyvsp[(3) - (7)].lex).line, (yyvsp[(1) - (7)].interm.type)))
@@ -3882,7 +3886,7 @@ yyreduce:
     break;
 
   case 100:
-#line 1123 "hlslang/MachineIndependent/hlslang.y"
+#line 1127 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm) = (yyvsp[(3) - (3)].interm);
         if (parseContext.paramErrorCheck((yyvsp[(3) - (3)].interm).line, (yyvsp[(1) - (3)].interm.type).qualifier, (yyvsp[(2) - (3)].interm.qualifier), (yyval.interm).param.type))
@@ -3891,7 +3895,7 @@ yyreduce:
     break;
 
   case 101:
-#line 1128 "hlslang/MachineIndependent/hlslang.y"
+#line 1132 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm) = (yyvsp[(2) - (2)].interm);
         if (parseContext.parameterSamplerErrorCheck((yyvsp[(2) - (2)].interm).line, (yyvsp[(1) - (2)].interm.qualifier), *(yyvsp[(2) - (2)].interm).param.type))
@@ -3902,7 +3906,7 @@ yyreduce:
     break;
 
   case 102:
-#line 1138 "hlslang/MachineIndependent/hlslang.y"
+#line 1142 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm) = (yyvsp[(3) - (3)].interm);
         if (parseContext.paramErrorCheck((yyvsp[(3) - (3)].interm).line, (yyvsp[(1) - (3)].interm.type).qualifier, (yyvsp[(2) - (3)].interm.qualifier), (yyval.interm).param.type))
@@ -3911,7 +3915,7 @@ yyreduce:
     break;
 
   case 103:
-#line 1143 "hlslang/MachineIndependent/hlslang.y"
+#line 1147 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm) = (yyvsp[(2) - (2)].interm);
         if (parseContext.parameterSamplerErrorCheck((yyvsp[(2) - (2)].interm).line, (yyvsp[(1) - (2)].interm.qualifier), *(yyvsp[(2) - (2)].interm).param.type))
@@ -3922,35 +3926,35 @@ yyreduce:
     break;
 
   case 104:
-#line 1153 "hlslang/MachineIndependent/hlslang.y"
+#line 1157 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.qualifier) = EvqIn;
     ;}
     break;
 
   case 105:
-#line 1156 "hlslang/MachineIndependent/hlslang.y"
+#line 1160 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.qualifier) = EvqIn;
     ;}
     break;
 
   case 106:
-#line 1159 "hlslang/MachineIndependent/hlslang.y"
+#line 1163 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.qualifier) = EvqOut;
     ;}
     break;
 
   case 107:
-#line 1162 "hlslang/MachineIndependent/hlslang.y"
+#line 1166 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.qualifier) = EvqInOut;
     ;}
     break;
 
   case 108:
-#line 1168 "hlslang/MachineIndependent/hlslang.y"
+#line 1172 "hlslang/MachineIndependent/hlslang.y"
     {
         TParameter param = { 0, 0, new TType((yyvsp[(1) - (1)].interm.type)) };
         (yyval.interm).param = param;
@@ -3958,14 +3962,14 @@ yyreduce:
     break;
 
   case 109:
-#line 1175 "hlslang/MachineIndependent/hlslang.y"
+#line 1179 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermDeclaration) = (yyvsp[(1) - (1)].interm.intermDeclaration);
     ;}
     break;
 
   case 110:
-#line 1178 "hlslang/MachineIndependent/hlslang.y"
+#line 1182 "hlslang/MachineIndependent/hlslang.y"
     {
 		TPublicType type = ir_get_decl_type_noarray((yyvsp[(1) - (4)].interm.intermDeclaration));
 		
@@ -3987,7 +3991,7 @@ yyreduce:
     break;
 
   case 111:
-#line 1196 "hlslang/MachineIndependent/hlslang.y"
+#line 1200 "hlslang/MachineIndependent/hlslang.y"
     {
 		TPublicType type = ir_get_decl_type_noarray((yyvsp[(1) - (6)].interm.intermDeclaration));
 		
@@ -4015,7 +4019,7 @@ yyreduce:
     break;
 
   case 112:
-#line 1220 "hlslang/MachineIndependent/hlslang.y"
+#line 1224 "hlslang/MachineIndependent/hlslang.y"
     {
 		TPublicType type = ir_get_decl_type_noarray((yyvsp[(1) - (7)].interm.intermDeclaration));
 		
@@ -4047,7 +4051,7 @@ yyreduce:
     break;
 
   case 113:
-#line 1248 "hlslang/MachineIndependent/hlslang.y"
+#line 1252 "hlslang/MachineIndependent/hlslang.y"
     {
 		TPublicType type = ir_get_decl_type_noarray((yyvsp[(1) - (8)].interm.intermDeclaration));
 		
@@ -4078,7 +4082,7 @@ yyreduce:
     break;
 
   case 114:
-#line 1275 "hlslang/MachineIndependent/hlslang.y"
+#line 1279 "hlslang/MachineIndependent/hlslang.y"
     {
 		TPublicType type = ir_get_decl_type_noarray((yyvsp[(1) - (9)].interm.intermDeclaration));
 		int array_size;
@@ -4115,7 +4119,7 @@ yyreduce:
     break;
 
   case 115:
-#line 1308 "hlslang/MachineIndependent/hlslang.y"
+#line 1312 "hlslang/MachineIndependent/hlslang.y"
     {
 		TPublicType type = ir_get_decl_type_noarray((yyvsp[(1) - (6)].interm.intermDeclaration));
 		
@@ -4150,14 +4154,14 @@ yyreduce:
     break;
 
   case 116:
-#line 1342 "hlslang/MachineIndependent/hlslang.y"
+#line 1346 "hlslang/MachineIndependent/hlslang.y"
     {
 		(yyval.interm.intermDeclaration) = 0;
     ;}
     break;
 
   case 117:
-#line 1345 "hlslang/MachineIndependent/hlslang.y"
+#line 1349 "hlslang/MachineIndependent/hlslang.y"
     {				
 		bool error = false;
         if (error &= parseContext.structQualifierErrorCheck((yyvsp[(2) - (3)].lex).line, (yyvsp[(1) - (3)].interm.type)))
@@ -4179,7 +4183,7 @@ yyreduce:
     break;
 
   case 118:
-#line 1363 "hlslang/MachineIndependent/hlslang.y"
+#line 1367 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.structQualifierErrorCheck((yyvsp[(2) - (5)].lex).line, (yyvsp[(1) - (5)].interm.type)))
             parseContext.recover();
@@ -4206,7 +4210,7 @@ yyreduce:
     break;
 
   case 119:
-#line 1386 "hlslang/MachineIndependent/hlslang.y"
+#line 1390 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.structQualifierErrorCheck((yyvsp[(2) - (6)].lex).line, (yyvsp[(1) - (6)].interm.type)))
             parseContext.recover();
@@ -4236,7 +4240,7 @@ yyreduce:
     break;
 
   case 120:
-#line 1412 "hlslang/MachineIndependent/hlslang.y"
+#line 1416 "hlslang/MachineIndependent/hlslang.y"
     {
 		if (parseContext.structQualifierErrorCheck((yyvsp[(2) - (7)].lex).line, (yyvsp[(1) - (7)].interm.type)))
 			parseContext.recover();
@@ -4266,7 +4270,7 @@ yyreduce:
     break;
 
   case 121:
-#line 1438 "hlslang/MachineIndependent/hlslang.y"
+#line 1442 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.structQualifierErrorCheck((yyvsp[(2) - (8)].lex).line, (yyvsp[(1) - (8)].interm.type)))
             parseContext.recover();
@@ -4300,7 +4304,7 @@ yyreduce:
     break;
 
   case 122:
-#line 1468 "hlslang/MachineIndependent/hlslang.y"
+#line 1472 "hlslang/MachineIndependent/hlslang.y"
     {
 		if (parseContext.structQualifierErrorCheck((yyvsp[(2) - (5)].lex).line, (yyvsp[(1) - (5)].interm.type)))
 			parseContext.recover();
@@ -4337,14 +4341,14 @@ yyreduce:
     break;
 
   case 123:
-#line 1516 "hlslang/MachineIndependent/hlslang.y"
+#line 1520 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type) = (yyvsp[(1) - (1)].interm.type);
     ;}
     break;
 
   case 124:
-#line 1519 "hlslang/MachineIndependent/hlslang.y"
+#line 1523 "hlslang/MachineIndependent/hlslang.y"
     {
         if ((yyvsp[(2) - (2)].interm.type).array && parseContext.arrayQualifierErrorCheck((yyvsp[(2) - (2)].interm.type).line, (yyvsp[(1) - (2)].interm.type))) {
             parseContext.recover();
@@ -4362,35 +4366,35 @@ yyreduce:
     break;
 
   case 125:
-#line 1536 "hlslang/MachineIndependent/hlslang.y"
+#line 1540 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type).setBasic(EbtVoid, EvqConst, (yyvsp[(1) - (1)].lex).line);
     ;}
     break;
 
   case 126:
-#line 1539 "hlslang/MachineIndependent/hlslang.y"
+#line 1543 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type).setBasic(EbtVoid, EvqStatic, (yyvsp[(1) - (1)].lex).line);
     ;}
     break;
 
   case 127:
-#line 1542 "hlslang/MachineIndependent/hlslang.y"
+#line 1546 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type).setBasic(EbtVoid, EvqConst, (yyvsp[(1) - (2)].lex).line); // same as "const" really
     ;}
     break;
 
   case 128:
-#line 1545 "hlslang/MachineIndependent/hlslang.y"
+#line 1549 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type).setBasic(EbtVoid, EvqConst, (yyvsp[(1) - (2)].lex).line); // same as "const" really
     ;}
     break;
 
   case 129:
-#line 1548 "hlslang/MachineIndependent/hlslang.y"
+#line 1552 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.globalErrorCheck((yyvsp[(1) - (1)].lex).line, parseContext.symbolTable.atGlobalLevel(), "uniform"))
             parseContext.recover();
@@ -4399,14 +4403,14 @@ yyreduce:
     break;
 
   case 130:
-#line 1556 "hlslang/MachineIndependent/hlslang.y"
+#line 1560 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type) = (yyvsp[(1) - (1)].interm.type);
     ;}
     break;
 
   case 131:
-#line 1559 "hlslang/MachineIndependent/hlslang.y"
+#line 1563 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type) = (yyvsp[(1) - (4)].interm.type);
 
@@ -4422,49 +4426,49 @@ yyreduce:
     break;
 
   case 132:
-#line 1574 "hlslang/MachineIndependent/hlslang.y"
+#line 1578 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtVoid,EbpUndefined);
     ;}
     break;
 
   case 133:
-#line 1577 "hlslang/MachineIndependent/hlslang.y"
+#line 1581 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
     ;}
     break;
 
   case 134:
-#line 1580 "hlslang/MachineIndependent/hlslang.y"
+#line 1584 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
     ;}
     break;
 
   case 135:
-#line 1583 "hlslang/MachineIndependent/hlslang.y"
+#line 1587 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
     ;}
     break;
 
   case 136:
-#line 1586 "hlslang/MachineIndependent/hlslang.y"
+#line 1590 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtInt,EbpHigh);
     ;}
     break;
 
   case 137:
-#line 1589 "hlslang/MachineIndependent/hlslang.y"
+#line 1593 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtBool,EbpHigh);
     ;}
     break;
 
   case 138:
-#line 1592 "hlslang/MachineIndependent/hlslang.y"
+#line 1596 "hlslang/MachineIndependent/hlslang.y"
     {
         TQualifier qual = parseContext.getDefaultQualifier();
         if ( (yyvsp[(5) - (6)].lex).i > 4 || (yyvsp[(5) - (6)].lex).i < 1 ) {
@@ -4479,7 +4483,7 @@ yyreduce:
     break;
 
   case 139:
-#line 1603 "hlslang/MachineIndependent/hlslang.y"
+#line 1607 "hlslang/MachineIndependent/hlslang.y"
     {
         TQualifier qual = parseContext.getDefaultQualifier();
         if ( (yyvsp[(5) - (6)].lex).i > 4 || (yyvsp[(5) - (6)].lex).i < 1 ) {
@@ -4494,7 +4498,7 @@ yyreduce:
     break;
 
   case 140:
-#line 1614 "hlslang/MachineIndependent/hlslang.y"
+#line 1618 "hlslang/MachineIndependent/hlslang.y"
     {
         TQualifier qual = parseContext.getDefaultQualifier();
         if ( (yyvsp[(5) - (6)].lex).i > 4 || (yyvsp[(5) - (6)].lex).i < 1 ) {
@@ -4509,7 +4513,7 @@ yyreduce:
     break;
 
   case 141:
-#line 1625 "hlslang/MachineIndependent/hlslang.y"
+#line 1629 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
         (yyval.interm.type).setVector(2);
@@ -4517,7 +4521,7 @@ yyreduce:
     break;
 
   case 142:
-#line 1629 "hlslang/MachineIndependent/hlslang.y"
+#line 1633 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
         (yyval.interm.type).setVector(3);
@@ -4525,7 +4529,7 @@ yyreduce:
     break;
 
   case 143:
-#line 1633 "hlslang/MachineIndependent/hlslang.y"
+#line 1637 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
         (yyval.interm.type).setVector(4);
@@ -4533,7 +4537,7 @@ yyreduce:
     break;
 
   case 144:
-#line 1637 "hlslang/MachineIndependent/hlslang.y"
+#line 1641 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
         (yyval.interm.type).setVector(2);
@@ -4541,7 +4545,7 @@ yyreduce:
     break;
 
   case 145:
-#line 1641 "hlslang/MachineIndependent/hlslang.y"
+#line 1645 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
         (yyval.interm.type).setVector(3);
@@ -4549,7 +4553,7 @@ yyreduce:
     break;
 
   case 146:
-#line 1645 "hlslang/MachineIndependent/hlslang.y"
+#line 1649 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
         (yyval.interm.type).setVector(4);
@@ -4557,7 +4561,7 @@ yyreduce:
     break;
 
   case 147:
-#line 1649 "hlslang/MachineIndependent/hlslang.y"
+#line 1653 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
         (yyval.interm.type).setVector(2);
@@ -4565,7 +4569,7 @@ yyreduce:
     break;
 
   case 148:
-#line 1653 "hlslang/MachineIndependent/hlslang.y"
+#line 1657 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
         (yyval.interm.type).setVector(3);
@@ -4573,7 +4577,7 @@ yyreduce:
     break;
 
   case 149:
-#line 1657 "hlslang/MachineIndependent/hlslang.y"
+#line 1661 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
         (yyval.interm.type).setVector(4);
@@ -4581,7 +4585,7 @@ yyreduce:
     break;
 
   case 150:
-#line 1661 "hlslang/MachineIndependent/hlslang.y"
+#line 1665 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtBool,EbpHigh);
         (yyval.interm.type).setVector(2);
@@ -4589,7 +4593,7 @@ yyreduce:
     break;
 
   case 151:
-#line 1665 "hlslang/MachineIndependent/hlslang.y"
+#line 1669 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtBool,EbpHigh);
         (yyval.interm.type).setVector(3);
@@ -4597,7 +4601,7 @@ yyreduce:
     break;
 
   case 152:
-#line 1669 "hlslang/MachineIndependent/hlslang.y"
+#line 1673 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtBool,EbpHigh);
         (yyval.interm.type).setVector(4);
@@ -4605,7 +4609,7 @@ yyreduce:
     break;
 
   case 153:
-#line 1673 "hlslang/MachineIndependent/hlslang.y"
+#line 1677 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtInt,EbpHigh);
         (yyval.interm.type).setVector(2);
@@ -4613,7 +4617,7 @@ yyreduce:
     break;
 
   case 154:
-#line 1677 "hlslang/MachineIndependent/hlslang.y"
+#line 1681 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtInt,EbpHigh);
         (yyval.interm.type).setVector(3);
@@ -4621,7 +4625,7 @@ yyreduce:
     break;
 
   case 155:
-#line 1681 "hlslang/MachineIndependent/hlslang.y"
+#line 1685 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtInt,EbpHigh);
         (yyval.interm.type).setVector(4);
@@ -4629,7 +4633,7 @@ yyreduce:
     break;
 
   case 156:
-#line 1685 "hlslang/MachineIndependent/hlslang.y"
+#line 1689 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
         (yyval.interm.type).setMatrix(2, 2);
@@ -4637,7 +4641,7 @@ yyreduce:
     break;
 
   case 157:
-#line 1689 "hlslang/MachineIndependent/hlslang.y"
+#line 1693 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("float2x3", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
@@ -4646,7 +4650,7 @@ yyreduce:
     break;
 
   case 158:
-#line 1694 "hlslang/MachineIndependent/hlslang.y"
+#line 1698 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("float2x4", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
@@ -4655,7 +4659,7 @@ yyreduce:
     break;
 
   case 159:
-#line 1699 "hlslang/MachineIndependent/hlslang.y"
+#line 1703 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("float3x2", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
@@ -4664,7 +4668,7 @@ yyreduce:
     break;
 
   case 160:
-#line 1704 "hlslang/MachineIndependent/hlslang.y"
+#line 1708 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
         (yyval.interm.type).setMatrix(3, 3);
@@ -4672,7 +4676,7 @@ yyreduce:
     break;
 
   case 161:
-#line 1708 "hlslang/MachineIndependent/hlslang.y"
+#line 1712 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("float3x4", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
@@ -4681,7 +4685,7 @@ yyreduce:
     break;
 
   case 162:
-#line 1713 "hlslang/MachineIndependent/hlslang.y"
+#line 1717 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("float4x2", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
@@ -4690,7 +4694,7 @@ yyreduce:
     break;
 
   case 163:
-#line 1718 "hlslang/MachineIndependent/hlslang.y"
+#line 1722 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("float4x3", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
@@ -4699,7 +4703,7 @@ yyreduce:
     break;
 
   case 164:
-#line 1723 "hlslang/MachineIndependent/hlslang.y"
+#line 1727 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpHigh);
         (yyval.interm.type).setMatrix(4, 4);
@@ -4707,7 +4711,7 @@ yyreduce:
     break;
 
   case 165:
-#line 1727 "hlslang/MachineIndependent/hlslang.y"
+#line 1731 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
         (yyval.interm.type).setMatrix(2, 2);
@@ -4715,7 +4719,7 @@ yyreduce:
     break;
 
   case 166:
-#line 1731 "hlslang/MachineIndependent/hlslang.y"
+#line 1735 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("half2x3", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
@@ -4724,7 +4728,7 @@ yyreduce:
     break;
 
   case 167:
-#line 1736 "hlslang/MachineIndependent/hlslang.y"
+#line 1740 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("half2x4", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
@@ -4733,7 +4737,7 @@ yyreduce:
     break;
 
   case 168:
-#line 1741 "hlslang/MachineIndependent/hlslang.y"
+#line 1745 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("half3x2", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
@@ -4742,7 +4746,7 @@ yyreduce:
     break;
 
   case 169:
-#line 1746 "hlslang/MachineIndependent/hlslang.y"
+#line 1750 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
         (yyval.interm.type).setMatrix(3, 3);
@@ -4750,7 +4754,7 @@ yyreduce:
     break;
 
   case 170:
-#line 1750 "hlslang/MachineIndependent/hlslang.y"
+#line 1754 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("half3x4", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
@@ -4759,7 +4763,7 @@ yyreduce:
     break;
 
   case 171:
-#line 1755 "hlslang/MachineIndependent/hlslang.y"
+#line 1759 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("half4x2", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
@@ -4768,7 +4772,7 @@ yyreduce:
     break;
 
   case 172:
-#line 1760 "hlslang/MachineIndependent/hlslang.y"
+#line 1764 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("half4x3", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
@@ -4777,7 +4781,7 @@ yyreduce:
     break;
 
   case 173:
-#line 1765 "hlslang/MachineIndependent/hlslang.y"
+#line 1769 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpMedium);
         (yyval.interm.type).setMatrix(4, 4);
@@ -4785,7 +4789,7 @@ yyreduce:
     break;
 
   case 174:
-#line 1769 "hlslang/MachineIndependent/hlslang.y"
+#line 1773 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
         (yyval.interm.type).setMatrix(2, 2);
@@ -4793,7 +4797,7 @@ yyreduce:
     break;
 
   case 175:
-#line 1773 "hlslang/MachineIndependent/hlslang.y"
+#line 1777 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("fixed2x3", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
@@ -4802,7 +4806,7 @@ yyreduce:
     break;
 
   case 176:
-#line 1778 "hlslang/MachineIndependent/hlslang.y"
+#line 1782 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("fixed2x4", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
@@ -4811,7 +4815,7 @@ yyreduce:
     break;
 
   case 177:
-#line 1783 "hlslang/MachineIndependent/hlslang.y"
+#line 1787 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("fixed3x2", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
@@ -4820,7 +4824,7 @@ yyreduce:
     break;
 
   case 178:
-#line 1788 "hlslang/MachineIndependent/hlslang.y"
+#line 1792 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
         (yyval.interm.type).setMatrix(3, 3);
@@ -4828,7 +4832,7 @@ yyreduce:
     break;
 
   case 179:
-#line 1792 "hlslang/MachineIndependent/hlslang.y"
+#line 1796 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("fixed3x4", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
@@ -4837,7 +4841,7 @@ yyreduce:
     break;
 
   case 180:
-#line 1797 "hlslang/MachineIndependent/hlslang.y"
+#line 1801 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("fixed4x2", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
@@ -4846,7 +4850,7 @@ yyreduce:
     break;
 
   case 181:
-#line 1802 "hlslang/MachineIndependent/hlslang.y"
+#line 1806 "hlslang/MachineIndependent/hlslang.y"
     {
 		NONSQUARE_MATRIX_CHECK("fixed4x3", (yyvsp[(1) - (1)].lex).line);
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
@@ -4855,7 +4859,7 @@ yyreduce:
     break;
 
   case 182:
-#line 1807 "hlslang/MachineIndependent/hlslang.y"
+#line 1811 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtFloat,EbpLow);
         (yyval.interm.type).setMatrix(4, 4);
@@ -4863,112 +4867,112 @@ yyreduce:
     break;
 
   case 183:
-#line 1811 "hlslang/MachineIndependent/hlslang.y"
+#line 1815 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtTexture,EbpUndefined);
     ;}
     break;
 
   case 184:
-#line 1814 "hlslang/MachineIndependent/hlslang.y"
+#line 1818 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSamplerGeneric,EbpUndefined);
     ;}
     break;
 
   case 185:
-#line 1817 "hlslang/MachineIndependent/hlslang.y"
+#line 1821 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler1D,EbpUndefined);
     ;}
     break;
 
   case 186:
-#line 1820 "hlslang/MachineIndependent/hlslang.y"
+#line 1824 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler2D,EbpUndefined);
     ;}
     break;
 
   case 187:
-#line 1823 "hlslang/MachineIndependent/hlslang.y"
+#line 1827 "hlslang/MachineIndependent/hlslang.y"
     {
 		SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler2D,EbpMedium);
 	;}
     break;
 
   case 188:
-#line 1826 "hlslang/MachineIndependent/hlslang.y"
+#line 1830 "hlslang/MachineIndependent/hlslang.y"
     {
 		SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler2D,EbpHigh);
 	;}
     break;
 
   case 189:
-#line 1829 "hlslang/MachineIndependent/hlslang.y"
+#line 1833 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler3D,EbpLow);
     ;}
     break;
 
   case 190:
-#line 1832 "hlslang/MachineIndependent/hlslang.y"
+#line 1836 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSamplerCube,EbpUndefined);
     ;}
     break;
 
   case 191:
-#line 1835 "hlslang/MachineIndependent/hlslang.y"
+#line 1839 "hlslang/MachineIndependent/hlslang.y"
     {
 		SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSamplerCube,EbpMedium);
 	;}
     break;
 
   case 192:
-#line 1838 "hlslang/MachineIndependent/hlslang.y"
+#line 1842 "hlslang/MachineIndependent/hlslang.y"
     {
 		SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSamplerCube,EbpHigh);
 	;}
     break;
 
   case 193:
-#line 1841 "hlslang/MachineIndependent/hlslang.y"
+#line 1845 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSamplerRect,EbpUndefined);
     ;}
     break;
 
   case 194:
-#line 1844 "hlslang/MachineIndependent/hlslang.y"
+#line 1848 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSamplerRectShadow,EbpLow); // ES3 doesn't have default precision for shadow samplers, so always emit lowp
     ;}
     break;
 
   case 195:
-#line 1847 "hlslang/MachineIndependent/hlslang.y"
+#line 1851 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler1DShadow,EbpLow); // ES3 doesn't have default precision for shadow samplers, so always emit lowp
     ;}
     break;
 
   case 196:
-#line 1850 "hlslang/MachineIndependent/hlslang.y"
+#line 1854 "hlslang/MachineIndependent/hlslang.y"
     {
         SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler2DShadow,EbpLow); // ES3 doesn't have default precision for shadow samplers, so always emit lowp
     ;}
     break;
 
   case 197:
-#line 1853 "hlslang/MachineIndependent/hlslang.y"
+#line 1857 "hlslang/MachineIndependent/hlslang.y"
     {
 		SET_BASIC_TYPE((yyval.interm.type),(yyvsp[(1) - (1)].lex),EbtSampler2DArray,EbpLow);
 	;}
     break;
 
   case 198:
-#line 1856 "hlslang/MachineIndependent/hlslang.y"
+#line 1860 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.type) = (yyvsp[(1) - (1)].interm.type);
         (yyval.interm.type).qualifier = parseContext.getDefaultQualifier();
@@ -4976,7 +4980,7 @@ yyreduce:
     break;
 
   case 199:
-#line 1860 "hlslang/MachineIndependent/hlslang.y"
+#line 1864 "hlslang/MachineIndependent/hlslang.y"
     {
         //
         // This is for user defined type names.  The lexical phase looked up the
@@ -4989,7 +4993,7 @@ yyreduce:
     break;
 
   case 200:
-#line 1872 "hlslang/MachineIndependent/hlslang.y"
+#line 1876 "hlslang/MachineIndependent/hlslang.y"
     {
         TType* structure = new TType((yyvsp[(4) - (5)].interm.typeList), *(yyvsp[(2) - (5)].lex).string, EbpUndefined, (yyvsp[(2) - (5)].lex).line);
         TVariable* userTypeDef = new TVariable((yyvsp[(2) - (5)].lex).string, *structure, true);
@@ -5003,7 +5007,7 @@ yyreduce:
     break;
 
   case 201:
-#line 1882 "hlslang/MachineIndependent/hlslang.y"
+#line 1886 "hlslang/MachineIndependent/hlslang.y"
     {
         TType* structure = new TType((yyvsp[(3) - (4)].interm.typeList), TString(""), EbpUndefined, (yyvsp[(1) - (4)].lex).line);
         (yyval.interm.type).setBasic(EbtStruct, EvqTemporary, (yyvsp[(1) - (4)].lex).line);
@@ -5012,14 +5016,14 @@ yyreduce:
     break;
 
   case 202:
-#line 1890 "hlslang/MachineIndependent/hlslang.y"
+#line 1894 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeList) = (yyvsp[(1) - (1)].interm.typeList);
     ;}
     break;
 
   case 203:
-#line 1893 "hlslang/MachineIndependent/hlslang.y"
+#line 1897 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeList) = (yyvsp[(1) - (2)].interm.typeList);
         for (unsigned int i = 0; i < (yyvsp[(2) - (2)].interm.typeList)->size(); ++i) {
@@ -5035,7 +5039,7 @@ yyreduce:
     break;
 
   case 204:
-#line 1908 "hlslang/MachineIndependent/hlslang.y"
+#line 1912 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeList) = (yyvsp[(2) - (3)].interm.typeList);
 
@@ -5069,7 +5073,7 @@ yyreduce:
     break;
 
   case 205:
-#line 1941 "hlslang/MachineIndependent/hlslang.y"
+#line 1945 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeList) = NewPoolTTypeList();
         (yyval.interm.typeList)->push_back((yyvsp[(1) - (1)].interm.typeLine));
@@ -5077,14 +5081,14 @@ yyreduce:
     break;
 
   case 206:
-#line 1945 "hlslang/MachineIndependent/hlslang.y"
+#line 1949 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeList)->push_back((yyvsp[(3) - (3)].interm.typeLine));
     ;}
     break;
 
   case 207:
-#line 1951 "hlslang/MachineIndependent/hlslang.y"
+#line 1955 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeLine).type = new TType(EbtVoid, EbpUndefined);
         (yyval.interm.typeLine).line = (yyvsp[(1) - (1)].lex).line;
@@ -5093,7 +5097,7 @@ yyreduce:
     break;
 
   case 208:
-#line 1956 "hlslang/MachineIndependent/hlslang.y"
+#line 1960 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeLine).type = new TType(EbtVoid, EbpUndefined);
         (yyval.interm.typeLine).line = (yyvsp[(1) - (3)].lex).line;
@@ -5103,7 +5107,7 @@ yyreduce:
     break;
 
   case 209:
-#line 1962 "hlslang/MachineIndependent/hlslang.y"
+#line 1966 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeLine).type = new TType(EbtVoid, EbpUndefined);
         (yyval.interm.typeLine).line = (yyvsp[(1) - (4)].lex).line;
@@ -5117,7 +5121,7 @@ yyreduce:
     break;
 
   case 210:
-#line 1972 "hlslang/MachineIndependent/hlslang.y"
+#line 1976 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.typeLine).type = new TType(EbtVoid, EbpUndefined);
         (yyval.interm.typeLine).line = (yyvsp[(1) - (6)].lex).line;
@@ -5132,77 +5136,77 @@ yyreduce:
     break;
 
   case 211:
-#line 1988 "hlslang/MachineIndependent/hlslang.y"
+#line 1992 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 212:
-#line 1989 "hlslang/MachineIndependent/hlslang.y"
+#line 1993 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 213:
-#line 1990 "hlslang/MachineIndependent/hlslang.y"
+#line 1994 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode); ;}
     break;
 
   case 214:
-#line 1994 "hlslang/MachineIndependent/hlslang.y"
+#line 1998 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermDeclaration); ;}
     break;
 
   case 215:
-#line 1998 "hlslang/MachineIndependent/hlslang.y"
+#line 2002 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermAggregate); ;}
     break;
 
   case 216:
-#line 1999 "hlslang/MachineIndependent/hlslang.y"
+#line 2003 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
     break;
 
   case 217:
-#line 2005 "hlslang/MachineIndependent/hlslang.y"
-    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
-    break;
-
-  case 218:
-#line 2006 "hlslang/MachineIndependent/hlslang.y"
-    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
-    break;
-
-  case 219:
-#line 2007 "hlslang/MachineIndependent/hlslang.y"
-    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
-    break;
-
-  case 220:
-#line 2008 "hlslang/MachineIndependent/hlslang.y"
-    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
-    break;
-
-  case 221:
 #line 2009 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
     break;
 
-  case 222:
+  case 218:
+#line 2010 "hlslang/MachineIndependent/hlslang.y"
+    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
+    break;
+
+  case 219:
+#line 2011 "hlslang/MachineIndependent/hlslang.y"
+    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
+    break;
+
+  case 220:
+#line 2012 "hlslang/MachineIndependent/hlslang.y"
+    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
+    break;
+
+  case 221:
 #line 2013 "hlslang/MachineIndependent/hlslang.y"
+    { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
+    break;
+
+  case 222:
+#line 2017 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermAggregate) = 0; ;}
     break;
 
   case 223:
-#line 2014 "hlslang/MachineIndependent/hlslang.y"
+#line 2018 "hlslang/MachineIndependent/hlslang.y"
     { parseContext.symbolTable.push(); ;}
     break;
 
   case 224:
-#line 2014 "hlslang/MachineIndependent/hlslang.y"
+#line 2018 "hlslang/MachineIndependent/hlslang.y"
     { parseContext.symbolTable.pop(); ;}
     break;
 
   case 225:
-#line 2014 "hlslang/MachineIndependent/hlslang.y"
+#line 2018 "hlslang/MachineIndependent/hlslang.y"
     {
         if ((yyvsp[(3) - (5)].interm.intermAggregate) != 0)
             (yyvsp[(3) - (5)].interm.intermAggregate)->setOperator(EOpSequence);
@@ -5211,24 +5215,24 @@ yyreduce:
     break;
 
   case 226:
-#line 2022 "hlslang/MachineIndependent/hlslang.y"
+#line 2026 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
     break;
 
   case 227:
-#line 2023 "hlslang/MachineIndependent/hlslang.y"
+#line 2027 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode); ;}
     break;
 
   case 228:
-#line 2028 "hlslang/MachineIndependent/hlslang.y"
+#line 2032 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = 0;
     ;}
     break;
 
   case 229:
-#line 2031 "hlslang/MachineIndependent/hlslang.y"
+#line 2035 "hlslang/MachineIndependent/hlslang.y"
     {
         if ((yyvsp[(2) - (3)].interm.intermAggregate))
             (yyvsp[(2) - (3)].interm.intermAggregate)->setOperator(EOpSequence);
@@ -5237,31 +5241,31 @@ yyreduce:
     break;
 
   case 230:
-#line 2039 "hlslang/MachineIndependent/hlslang.y"
+#line 2043 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermAggregate) = ir_make_aggregate((yyvsp[(1) - (1)].interm.intermNode), gNullSourceLoc); 
     ;}
     break;
 
   case 231:
-#line 2042 "hlslang/MachineIndependent/hlslang.y"
+#line 2046 "hlslang/MachineIndependent/hlslang.y"
     { 
         (yyval.interm.intermAggregate) = ir_grow_aggregate((yyvsp[(1) - (2)].interm.intermAggregate), (yyvsp[(2) - (2)].interm.intermNode), gNullSourceLoc);
     ;}
     break;
 
   case 232:
-#line 2048 "hlslang/MachineIndependent/hlslang.y"
+#line 2052 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = 0; ;}
     break;
 
   case 233:
-#line 2049 "hlslang/MachineIndependent/hlslang.y"
+#line 2053 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = static_cast<TIntermNode*>((yyvsp[(1) - (2)].interm.intermTypedNode)); ;}
     break;
 
   case 234:
-#line 2053 "hlslang/MachineIndependent/hlslang.y"
+#line 2057 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.boolErrorCheck((yyvsp[(1) - (5)].lex).line, (yyvsp[(3) - (5)].interm.intermTypedNode)))
             parseContext.recover();
@@ -5270,7 +5274,7 @@ yyreduce:
     break;
 
   case 235:
-#line 2061 "hlslang/MachineIndependent/hlslang.y"
+#line 2065 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.nodePair).node1 = (yyvsp[(1) - (3)].interm.intermNode);
         (yyval.interm.nodePair).node2 = (yyvsp[(3) - (3)].interm.intermNode);
@@ -5278,7 +5282,7 @@ yyreduce:
     break;
 
   case 236:
-#line 2065 "hlslang/MachineIndependent/hlslang.y"
+#line 2069 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.nodePair).node1 = (yyvsp[(1) - (1)].interm.intermNode);
         (yyval.interm.nodePair).node2 = 0;
@@ -5286,7 +5290,7 @@ yyreduce:
     break;
 
   case 237:
-#line 2075 "hlslang/MachineIndependent/hlslang.y"
+#line 2079 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode);
         if (parseContext.boolErrorCheck((yyvsp[(1) - (1)].interm.intermTypedNode)->getLine(), (yyvsp[(1) - (1)].interm.intermTypedNode)))
@@ -5295,7 +5299,7 @@ yyreduce:
     break;
 
   case 238:
-#line 2080 "hlslang/MachineIndependent/hlslang.y"
+#line 2084 "hlslang/MachineIndependent/hlslang.y"
     {
         TIntermSymbol* symbol;
         if (parseContext.structQualifierErrorCheck((yyvsp[(2) - (4)].lex).line, (yyvsp[(1) - (4)].interm.type)))
@@ -5313,12 +5317,12 @@ yyreduce:
     break;
 
   case 239:
-#line 2097 "hlslang/MachineIndependent/hlslang.y"
+#line 2101 "hlslang/MachineIndependent/hlslang.y"
     { parseContext.symbolTable.push(); ++parseContext.loopNestingLevel; ;}
     break;
 
   case 240:
-#line 2097 "hlslang/MachineIndependent/hlslang.y"
+#line 2101 "hlslang/MachineIndependent/hlslang.y"
     {
         parseContext.symbolTable.pop();
         (yyval.interm.intermNode) = ir_add_loop(ELoopWhile, (yyvsp[(4) - (6)].interm.intermTypedNode), 0, (yyvsp[(6) - (6)].interm.intermNode), (yyvsp[(1) - (6)].lex).line);
@@ -5327,12 +5331,12 @@ yyreduce:
     break;
 
   case 241:
-#line 2102 "hlslang/MachineIndependent/hlslang.y"
+#line 2106 "hlslang/MachineIndependent/hlslang.y"
     { ++parseContext.loopNestingLevel; ;}
     break;
 
   case 242:
-#line 2102 "hlslang/MachineIndependent/hlslang.y"
+#line 2106 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.boolErrorCheck((yyvsp[(8) - (8)].lex).line, (yyvsp[(6) - (8)].interm.intermTypedNode)))
             parseContext.recover();
@@ -5343,12 +5347,12 @@ yyreduce:
     break;
 
   case 243:
-#line 2109 "hlslang/MachineIndependent/hlslang.y"
+#line 2113 "hlslang/MachineIndependent/hlslang.y"
     { parseContext.symbolTable.push(); ++parseContext.loopNestingLevel; ;}
     break;
 
   case 244:
-#line 2109 "hlslang/MachineIndependent/hlslang.y"
+#line 2113 "hlslang/MachineIndependent/hlslang.y"
     {
         parseContext.symbolTable.pop();
         (yyval.interm.intermNode) = ir_make_aggregate((yyvsp[(4) - (7)].interm.intermNode), (yyvsp[(2) - (7)].lex).line);
@@ -5362,35 +5366,35 @@ yyreduce:
     break;
 
   case 245:
-#line 2122 "hlslang/MachineIndependent/hlslang.y"
+#line 2126 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode);
     ;}
     break;
 
   case 246:
-#line 2125 "hlslang/MachineIndependent/hlslang.y"
+#line 2129 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode);
     ;}
     break;
 
   case 247:
-#line 2131 "hlslang/MachineIndependent/hlslang.y"
+#line 2135 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermTypedNode) = (yyvsp[(1) - (1)].interm.intermTypedNode);
     ;}
     break;
 
   case 248:
-#line 2134 "hlslang/MachineIndependent/hlslang.y"
+#line 2138 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermTypedNode) = 0;
     ;}
     break;
 
   case 249:
-#line 2140 "hlslang/MachineIndependent/hlslang.y"
+#line 2144 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.nodePair).node1 = (yyvsp[(1) - (2)].interm.intermTypedNode);
         (yyval.interm.nodePair).node2 = 0;
@@ -5398,7 +5402,7 @@ yyreduce:
     break;
 
   case 250:
-#line 2144 "hlslang/MachineIndependent/hlslang.y"
+#line 2148 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.nodePair).node1 = (yyvsp[(1) - (3)].interm.intermTypedNode);
         (yyval.interm.nodePair).node2 = (yyvsp[(3) - (3)].interm.intermTypedNode);
@@ -5406,7 +5410,7 @@ yyreduce:
     break;
 
   case 251:
-#line 2151 "hlslang/MachineIndependent/hlslang.y"
+#line 2155 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.loopNestingLevel <= 0) {
             parseContext.error((yyvsp[(1) - (2)].lex).line, "continue statement only allowed in loops", "", "");
@@ -5417,7 +5421,7 @@ yyreduce:
     break;
 
   case 252:
-#line 2158 "hlslang/MachineIndependent/hlslang.y"
+#line 2162 "hlslang/MachineIndependent/hlslang.y"
     {
         if (parseContext.loopNestingLevel <= 0) {
             parseContext.error((yyvsp[(1) - (2)].lex).line, "break statement only allowed in loops", "", "");
@@ -5428,7 +5432,7 @@ yyreduce:
     break;
 
   case 253:
-#line 2165 "hlslang/MachineIndependent/hlslang.y"
+#line 2169 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = ir_add_branch(EOpReturn, (yyvsp[(1) - (2)].lex).line);
         if (parseContext.currentFunctionType->getBasicType() != EbtVoid) {
@@ -5439,7 +5443,7 @@ yyreduce:
     break;
 
   case 254:
-#line 2172 "hlslang/MachineIndependent/hlslang.y"
+#line 2176 "hlslang/MachineIndependent/hlslang.y"
     {
         TIntermTyped *temp = (yyvsp[(2) - (3)].interm.intermTypedNode);
         if (parseContext.currentFunctionType->getBasicType() == EbtVoid) {
@@ -5463,7 +5467,7 @@ yyreduce:
     break;
 
   case 255:
-#line 2192 "hlslang/MachineIndependent/hlslang.y"
+#line 2196 "hlslang/MachineIndependent/hlslang.y"
     {
 		// Jim: using discard when compiling vertex shaders should not be considered a syntactic error, instead,
 		// we should issue a semantic error only if the code path is actually executed. (Not yet implemented)
@@ -5473,7 +5477,7 @@ yyreduce:
     break;
 
   case 256:
-#line 2203 "hlslang/MachineIndependent/hlslang.y"
+#line 2207 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode);
         parseContext.treeRoot = (yyval.interm.intermNode);
@@ -5481,7 +5485,7 @@ yyreduce:
     break;
 
   case 257:
-#line 2207 "hlslang/MachineIndependent/hlslang.y"
+#line 2211 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = ir_grow_aggregate((yyvsp[(1) - (2)].interm.intermNode), (yyvsp[(2) - (2)].interm.intermNode), gNullSourceLoc);
         parseContext.treeRoot = (yyval.interm.intermNode);
@@ -5489,26 +5493,26 @@ yyreduce:
     break;
 
   case 258:
-#line 2214 "hlslang/MachineIndependent/hlslang.y"
+#line 2218 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermNode);
     ;}
     break;
 
   case 259:
-#line 2217 "hlslang/MachineIndependent/hlslang.y"
+#line 2221 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.intermNode) = (yyvsp[(1) - (1)].interm.intermDeclaration);
     ;}
     break;
 
   case 260:
-#line 2220 "hlslang/MachineIndependent/hlslang.y"
+#line 2224 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.intermNode) = 0; ;}
     break;
 
   case 261:
-#line 2224 "hlslang/MachineIndependent/hlslang.y"
+#line 2228 "hlslang/MachineIndependent/hlslang.y"
     {
         TFunction& function = *((yyvsp[(1) - (1)].interm).function);
         TFunction* prevDec = static_cast<TFunction*>(parseContext.symbolTable.find(function.getMangledName()));
@@ -5581,7 +5585,7 @@ yyreduce:
     break;
 
   case 262:
-#line 2293 "hlslang/MachineIndependent/hlslang.y"
+#line 2297 "hlslang/MachineIndependent/hlslang.y"
     {
         //?? Check that all paths return a value if return type != void ?
         //   May be best done as post process phase on intermediate code
@@ -5602,21 +5606,21 @@ yyreduce:
     break;
 
   case 263:
-#line 2313 "hlslang/MachineIndependent/hlslang.y"
+#line 2317 "hlslang/MachineIndependent/hlslang.y"
     {
 		(yyval.interm.intermTypedNode) = (yyvsp[(2) - (3)].interm.intermAggregate);
     ;}
     break;
 
   case 264:
-#line 2316 "hlslang/MachineIndependent/hlslang.y"
+#line 2320 "hlslang/MachineIndependent/hlslang.y"
     {
 		(yyval.interm.intermTypedNode) = (yyvsp[(2) - (4)].interm.intermAggregate);
     ;}
     break;
 
   case 265:
-#line 2323 "hlslang/MachineIndependent/hlslang.y"
+#line 2327 "hlslang/MachineIndependent/hlslang.y"
     {
         //create a new aggNode
        (yyval.interm.intermAggregate) = ir_make_aggregate( (yyvsp[(1) - (1)].interm.intermTypedNode), (yyvsp[(1) - (1)].interm.intermTypedNode)->getLine());       
@@ -5624,7 +5628,7 @@ yyreduce:
     break;
 
   case 266:
-#line 2327 "hlslang/MachineIndependent/hlslang.y"
+#line 2331 "hlslang/MachineIndependent/hlslang.y"
     {
        //take the inherited aggNode and return it
        (yyval.interm.intermAggregate) = (yyvsp[(1) - (1)].interm.intermTypedNode)->getAsAggregate();
@@ -5632,7 +5636,7 @@ yyreduce:
     break;
 
   case 267:
-#line 2331 "hlslang/MachineIndependent/hlslang.y"
+#line 2335 "hlslang/MachineIndependent/hlslang.y"
     {
         // append to the aggNode
        (yyval.interm.intermAggregate) = ir_grow_aggregate( (yyvsp[(1) - (3)].interm.intermAggregate), (yyvsp[(3) - (3)].interm.intermTypedNode), (yyvsp[(3) - (3)].interm.intermTypedNode)->getLine());       
@@ -5640,7 +5644,7 @@ yyreduce:
     break;
 
   case 268:
-#line 2335 "hlslang/MachineIndependent/hlslang.y"
+#line 2339 "hlslang/MachineIndependent/hlslang.y"
     {
        // append all children or $3 to $1
        (yyval.interm.intermAggregate) = parseContext.mergeAggregates( (yyvsp[(1) - (3)].interm.intermAggregate), (yyvsp[(3) - (3)].interm.intermTypedNode)->getAsAggregate());
@@ -5648,7 +5652,7 @@ yyreduce:
     break;
 
   case 269:
-#line 2342 "hlslang/MachineIndependent/hlslang.y"
+#line 2346 "hlslang/MachineIndependent/hlslang.y"
     {
         //empty annotation
       (yyval.interm.ann) = 0;
@@ -5656,14 +5660,14 @@ yyreduce:
     break;
 
   case 270:
-#line 2346 "hlslang/MachineIndependent/hlslang.y"
+#line 2350 "hlslang/MachineIndependent/hlslang.y"
     {
       (yyval.interm.ann) = (yyvsp[(2) - (3)].interm.ann);
     ;}
     break;
 
   case 271:
-#line 2352 "hlslang/MachineIndependent/hlslang.y"
+#line 2356 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.interm.ann) = new TAnnotation;
 		(yyval.interm.ann)->addKey( *(yyvsp[(1) - (1)].lex).string);
@@ -5671,7 +5675,7 @@ yyreduce:
     break;
 
   case 272:
-#line 2356 "hlslang/MachineIndependent/hlslang.y"
+#line 2360 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyvsp[(1) - (2)].interm.ann)->addKey( *(yyvsp[(2) - (2)].lex).string);
 		(yyval.interm.ann) = (yyvsp[(1) - (2)].interm.ann);
@@ -5679,232 +5683,232 @@ yyreduce:
     break;
 
   case 273:
-#line 2363 "hlslang/MachineIndependent/hlslang.y"
+#line 2367 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.lex).string = (yyvsp[(2) - (5)].lex).string;
     ;}
     break;
 
   case 274:
-#line 2369 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 275:
-#line 2370 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 276:
-#line 2371 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 277:
-#line 2372 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 278:
 #line 2373 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 279:
+  case 275:
 #line 2374 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 280:
+  case 276:
 #line 2375 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 281:
+  case 277:
 #line 2376 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 282:
+  case 278:
 #line 2377 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 283:
+  case 279:
 #line 2378 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 284:
+  case 280:
 #line 2379 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 285:
+  case 281:
 #line 2380 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 286:
+  case 282:
 #line 2381 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 287:
+  case 283:
 #line 2382 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 288:
+  case 284:
 #line 2383 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 289:
+  case 285:
 #line 2384 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 290:
+  case 286:
 #line 2385 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 291:
+  case 287:
 #line 2386 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 292:
+  case 288:
 #line 2387 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 293:
+  case 289:
 #line 2388 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 294:
+  case 290:
 #line 2389 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 295:
+  case 291:
+#line 2390 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 292:
+#line 2391 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 293:
+#line 2392 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 294:
 #line 2393 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
+  case 295:
+#line 2397 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
   case 296:
-#line 2394 "hlslang/MachineIndependent/hlslang.y"
+#line 2398 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
   case 297:
-#line 2395 "hlslang/MachineIndependent/hlslang.y"
+#line 2399 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
   case 298:
-#line 2396 "hlslang/MachineIndependent/hlslang.y"
+#line 2400 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
   case 299:
-#line 2400 "hlslang/MachineIndependent/hlslang.y"
+#line 2404 "hlslang/MachineIndependent/hlslang.y"
     {
 		(yyval.lex).f = (float)(yyvsp[(1) - (1)].lex).i;
 	;}
     break;
 
   case 300:
-#line 2403 "hlslang/MachineIndependent/hlslang.y"
+#line 2407 "hlslang/MachineIndependent/hlslang.y"
     {
 		(yyval.lex).f = ((yyvsp[(1) - (1)].lex).b) ? 1.0f : 0.0f;
 	;}
     break;
 
   case 301:
-#line 2406 "hlslang/MachineIndependent/hlslang.y"
+#line 2410 "hlslang/MachineIndependent/hlslang.y"
     {
 		(yyval.lex).f = (yyvsp[(1) - (1)].lex).f;
 	;}
     break;
 
   case 302:
-#line 2412 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 303:
 #line 2416 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 304:
-#line 2417 "hlslang/MachineIndependent/hlslang.y"
+  case 303:
+#line 2420 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 305:
+  case 304:
 #line 2421 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 306:
+  case 305:
 #line 2425 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 306:
+#line 2429 "hlslang/MachineIndependent/hlslang.y"
     {
         (yyval.lex) = (yyvsp[(4) - (5)].lex);
     ;}
     break;
 
   case 307:
-#line 2431 "hlslang/MachineIndependent/hlslang.y"
+#line 2435 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.lex).string = (yyvsp[(2) - (2)].lex).string;;}
     break;
 
   case 308:
-#line 2435 "hlslang/MachineIndependent/hlslang.y"
+#line 2439 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = 0;;}
     break;
 
   case 309:
-#line 2436 "hlslang/MachineIndependent/hlslang.y"
+#line 2440 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = new TTypeInfo( *(yyvsp[(1) - (1)].lex).string, 0); ;}
     break;
 
   case 310:
-#line 2437 "hlslang/MachineIndependent/hlslang.y"
+#line 2441 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = new TTypeInfo( "", *(yyvsp[(1) - (1)].lex).string, 0); ;}
     break;
 
   case 311:
-#line 2438 "hlslang/MachineIndependent/hlslang.y"
+#line 2442 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = new TTypeInfo( "", (yyvsp[(1) - (1)].interm.ann)); ;}
     break;
 
   case 312:
-#line 2439 "hlslang/MachineIndependent/hlslang.y"
+#line 2443 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = new TTypeInfo( *(yyvsp[(1) - (2)].lex).string, (yyvsp[(2) - (2)].interm.ann)); ;}
     break;
 
   case 313:
-#line 2440 "hlslang/MachineIndependent/hlslang.y"
+#line 2444 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = new TTypeInfo( *(yyvsp[(1) - (2)].lex).string, *(yyvsp[(2) - (2)].lex).string, 0); ;}
     break;
 
   case 314:
-#line 2441 "hlslang/MachineIndependent/hlslang.y"
+#line 2445 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = new TTypeInfo( "", *(yyvsp[(1) - (2)].lex).string, (yyvsp[(2) - (2)].interm.ann)); ;}
     break;
 
   case 315:
-#line 2442 "hlslang/MachineIndependent/hlslang.y"
+#line 2446 "hlslang/MachineIndependent/hlslang.y"
     { (yyval.interm.typeInfo) = new TTypeInfo( *(yyvsp[(1) - (3)].lex).string, *(yyvsp[(2) - (3)].lex).string, (yyvsp[(3) - (3)].interm.ann)); ;}
     break;
 
   case 316:
-#line 2446 "hlslang/MachineIndependent/hlslang.y"
+#line 2450 "hlslang/MachineIndependent/hlslang.y"
     {
 		TIntermConstant* constant = ir_add_constant(TType(EbtFloat, EbpUndefined, EvqConst, 1), (yyvsp[(1) - (4)].lex).line);
 		constant->setValue(0.f);
@@ -5913,54 +5917,54 @@ yyreduce:
     break;
 
   case 317:
-#line 2451 "hlslang/MachineIndependent/hlslang.y"
+#line 2455 "hlslang/MachineIndependent/hlslang.y"
     {
 	;}
     break;
 
   case 318:
-#line 2456 "hlslang/MachineIndependent/hlslang.y"
+#line 2460 "hlslang/MachineIndependent/hlslang.y"
     { ;}
     break;
 
   case 319:
-#line 2457 "hlslang/MachineIndependent/hlslang.y"
+#line 2461 "hlslang/MachineIndependent/hlslang.y"
     { ;}
     break;
 
   case 320:
-#line 2461 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 321:
-#line 2462 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 322:
-#line 2463 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 323:
-#line 2464 "hlslang/MachineIndependent/hlslang.y"
-    {;}
-    break;
-
-  case 324:
 #line 2465 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
-  case 325:
+  case 321:
 #line 2466 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 322:
+#line 2467 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 323:
+#line 2468 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 324:
+#line 2469 "hlslang/MachineIndependent/hlslang.y"
+    {;}
+    break;
+
+  case 325:
+#line 2470 "hlslang/MachineIndependent/hlslang.y"
     {;}
     break;
 
 
 /* Line 1267 of yacc.c.  */
-#line 5964 "checks/generated/hlslang_tab.cpp"
+#line 5968 "hlslang/MachineIndependent/hlslang_tab.cpp"
       default: break;
     }
   YY_SYMBOL_PRINT ("-> $$ =", yyr1[yyn], &yyval, &yyloc);
@@ -6174,6 +6178,6 @@ yyreturn:
 }
 
 
-#line 2469 "hlslang/MachineIndependent/hlslang.y"
+#line 2473 "hlslang/MachineIndependent/hlslang.y"
 
 

@@ -53,6 +53,8 @@ typedef struct Context
     hlmojo_Define *file_macro;
     hlmojo_Define *line_macro;
     hlmojo_StringCache *filename_cache;
+    hlmojo_OriginPool *origin_pool;
+    const hlmojo_Origin *last_origin;
     MOJOSHADER_hlslang_includeOpen open_callback;
     MOJOSHADER_hlslang_includeClose close_callback;
     MOJOSHADER_hlslang_malloc malloc;
@@ -100,6 +102,7 @@ static inline char *StrDup(Context *ctx, const char *str)
 } // StrDup
 
 static void failf(Context *ctx, const char *fmt, ...) ISPRINTF(2,3);
+static hlmojo_Origin *current_token_origin(Context *ctx, hlmojo_IncludeState *state);
 static void failf(Context *ctx, const char *fmt, ...)
 {
     ctx->isfail = 1;
@@ -107,6 +110,11 @@ static void failf(Context *ctx, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(ctx->failstr, sizeof (ctx->failstr), fmt, ap);
     va_end(ap);
+
+    // Remember where the failing directive/token was so the error token handed
+    // out next carries a structured origin.
+    if (ctx->include_stack != NULL)
+        ctx->last_origin = current_token_origin(ctx, ctx->include_stack);
 } // failf
 
 static inline void fail(Context *ctx, const char *reason)
@@ -357,7 +365,9 @@ static inline uint8 hash_define(const char *sym)
 
 
 static int add_define(Context *ctx, const char *sym, const char *val,
-                      char **parameters, int paramcount)
+                      char **parameters, int paramcount, int functionLike,
+                      hlmojo_Fragment defName,
+                      hlmojo_OriginMapEntry *bodyMap, int bodyMapCount)
 {
     const uint8 hash = hash_define(sym);
     hlmojo_Define *bucket = ctx->define_hashtable[hash];
@@ -382,6 +392,14 @@ static int add_define(Context *ctx, const char *sym, const char *val,
     bucket->parameters = (const char **) parameters;
     bucket->paramcount = paramcount;
     bucket->next = ctx->define_hashtable[hash];
+    bucket->is_function_like = functionLike;
+    bucket->def_name = defName;
+    bucket->body_map = bodyMap;
+    bucket->body_map_count = bodyMapCount;
+    bucket->arg_map = NULL;
+    bucket->arg_map_count = 0;
+    bucket->orig_map = NULL;
+    bucket->orig_map_count = 0;
     ctx->define_hashtable[hash] = bucket;
     return 1;
 } // add_define
@@ -510,6 +528,332 @@ static const hlmojo_Define *find_macro_arg(const hlmojo_IncludeState *state,
 } // find_macro_arg
 
 
+// ----------------------------------------------------------------------------
+// Origin tracking helpers
+// ----------------------------------------------------------------------------
+
+// Defined below; declared here so expansion code can nest source states.
+static int push_source(Context *ctx, const char *fname, const char *source,
+                       unsigned int srclen, unsigned int linenum,
+                       MOJOSHADER_hlslang_includeClose close_callback,
+                       hlmojo_OriginMapEntry *originMap, int originMapCount,
+                       hlmojo_Expansion *expansion, int isMacroState,
+                       hlmojo_IncludeLink *includeLink);
+static void pop_source(Context *ctx);
+static Token lexer(hlmojo_IncludeState *state);
+static inline void pushback(hlmojo_IncludeState *state);
+static void close_define_include(const char *data, MOJOSHADER_hlslang_malloc m,
+                                 MOJOSHADER_hlslang_free f, void *d);
+
+static unsigned int token_offset(const hlmojo_IncludeState *state)
+{
+    return (unsigned int) (state->token - state->source_base);
+}
+
+
+// Origin for the token currently sitting in state->token. Plain file states
+// get a fresh fragment; macro expansion states resolve through their map and
+// attach the state's expansion frame when needed.
+static hlmojo_Origin *current_token_origin(Context *ctx, hlmojo_IncludeState *state)
+{
+    if (state->is_macro_state && state->origin_map)
+    {
+        const hlmojo_OriginMapEntry *entry =
+            hlmojo_origin_map_find(state->origin_map, state->origin_map_count,
+                                   token_offset(state));
+        if (entry && entry->origin)
+        {
+            if (entry->origin->expansion == NULL && state->state_expansion != NULL)
+                return hlmojo_clone_origin(ctx->origin_pool, entry->origin,
+                                           state->state_expansion);
+            return entry->origin;
+        }
+    }
+
+    hlmojo_Fragment frag = hlmojo_make_fragment(ctx->origin_pool, state,
+                                                state->token, state->tokenlen);
+    return hlmojo_make_token_origin(ctx->origin_pool, frag, state->state_expansion);
+}
+
+
+// First spelling fragment of the current token (physical source location).
+static hlmojo_Fragment current_token_fragment(Context *ctx, hlmojo_IncludeState *state)
+{
+    hlmojo_Origin *origin = current_token_origin(ctx, state);
+    if (origin && origin->fragCount > 0)
+        return origin->frags[0];
+    return hlmojo_make_fragment(ctx->origin_pool, state, state->token, state->tokenlen);
+}
+
+
+static hlmojo_Expansion *make_expansion(Context *ctx, const hlmojo_Define *def,
+                                        hlmojo_IncludeState *caller,
+                                        hlmojo_Fragment callName)
+{
+    hlmojo_Expansion *frame = (hlmojo_Expansion *)
+        hlmojo_origin_alloc(ctx->origin_pool, sizeof(hlmojo_Expansion));
+    if (!frame)
+        return NULL;
+    frame->name = hlmojo_origin_strdup(ctx->origin_pool, def->identifier);
+    frame->functionLike = def->is_function_like;
+    frame->defName = def->def_name;
+    frame->callName = callName;
+    frame->parent = caller ? caller->state_expansion : NULL;
+    return frame;
+}
+
+
+// Append a mapped byte range to the expansion buffer, shifting the map into
+// the buffer's coordinate space.
+static int append_mapped_text(Context *ctx, hlmojo_Buffer *buffer,
+                              hlmojo_OriginMapEntry **map, int *mapCount, int *mapCapacity,
+                              const char *text,
+                              const hlmojo_OriginMapEntry *sourceMap, int sourceMapCount,
+                              unsigned int sourceOffset, unsigned int sourceLen)
+{
+    const unsigned int start = (unsigned int) hlmojo_buffer_size(buffer);
+    if (!hlmojo_buffer_append(buffer, text, sourceLen))
+        return 0;
+
+    for (int i = 0; i < sourceMapCount; ++i)
+    {
+        const hlmojo_OriginMapEntry *src = &sourceMap[i];
+        if (src->end <= sourceOffset || src->start >= sourceOffset + sourceLen)
+            continue;
+        if (!hlmojo_origin_map_push(ctx->origin_pool, map, mapCount, mapCapacity,
+                                    start + (src->start - sourceOffset),
+                                    start + (src->end - sourceOffset), src->origin))
+            return 0;
+    }
+    return 1;
+}
+
+
+// Merge the already-appended right-hand token into the pending left-hand
+// '##' operand, producing one map entry whose fragments preserve both sides in
+// order. Returns 0 on allocation failure.
+static int finish_paste(Context *ctx, hlmojo_OriginMapEntry *map, int mapCount,
+                        int leftEntryIndex, const hlmojo_Origin *rightOrigin,
+                        hlmojo_Expansion *frame, unsigned int endOffset)
+{
+    if (leftEntryIndex < 0 || leftEntryIndex >= mapCount || !rightOrigin)
+        return 0;
+
+    hlmojo_Origin *merged = hlmojo_make_paste_origin(ctx->origin_pool,
+                                                     map[leftEntryIndex].origin,
+                                                     rightOrigin, frame);
+    if (!merged)
+        return 0;
+    map[leftEntryIndex].origin = merged;
+    map[leftEntryIndex].end = endOffset;
+    return 1;
+}
+
+
+static int replace_and_push_macro(Context *ctx, const hlmojo_Define *def,
+                                  const hlmojo_Define *params,
+                                  hlmojo_Expansion *frame, hlmojo_IncludeState *caller,
+                                  hlmojo_IncludeLink *includeLink)
+{
+    char *final = NULL;
+
+    // We push the #define and lex it, building a buffer with argument
+    //  replacement, stringification, and concatenation.
+    hlmojo_Buffer *buffer = hlmojo_buffer_create(128, MallocBridge, FreeBridge, ctx);
+    if (buffer == NULL)
+        return 0;
+
+    // Origin map parallel to the flattened expansion buffer.
+    hlmojo_OriginMapEntry *map = NULL;
+    int mapCount = 0;
+    int mapCapacity = 0;
+
+    // State for '##': when non-negative, this is the index of the map entry for
+    // the left operand waiting for its right operand.
+    int pasteLeftIndex = -1;
+
+    hlmojo_IncludeState *state = ctx->include_stack;
+    if (!push_source(ctx, state->filename, def->definition,
+                     (unsigned int) strlen(def->definition), state->line, NULL,
+                     def->body_map, def->body_map_count, frame, 1, includeLink))
+    {
+        hlmojo_buffer_destroy(buffer);
+        return 0;
+    } // if
+
+    state = ctx->include_stack;
+    while (lexer(state) != TOKEN_EOI)
+    {
+        const hlmojo_Define *arg = NULL;
+
+        // '##' introduces the right operand, which is the next token.
+        if (state->tokenval == TOKEN_HASHHASH)
+        {
+            // The most recently appended entry is the left operand.
+            pasteLeftIndex = mapCount - 1;
+            lexer(state);
+            assert(state->tokenval != TOKEN_EOI);
+        }
+        else if (pasteLeftIndex < 0 && hlmojo_buffer_size(buffer) > 0)
+        {
+            // Separate ordinary tokens with a space; never inside a paste.
+            if (!hlmojo_buffer_append(buffer, " ", 1))
+                goto replace_and_push_macro_failed;
+        }
+
+        hlmojo_Origin *bodyOrigin = current_token_origin(ctx, state);
+        const char *data = state->token;
+        unsigned int len = state->tokenlen;
+
+        if (state->tokenval == TOKEN_HASH)  // stringify?
+        {
+            lexer(state);
+            assert(state->tokenval != TOKEN_EOI);  // we checked for this.
+
+            if (!hlmojo_buffer_append(buffer, "\"", 1))
+                goto replace_and_push_macro_failed;
+
+            hlmojo_Origin *stringOrigin = bodyOrigin;
+            if (state->tokenval == TOKEN_IDENTIFIER)
+            {
+                arg = find_macro_arg(state, params);
+                if (arg != NULL)
+                {
+                    data = arg->original;
+                    len = (unsigned int) strlen(data);
+                    // The string literal is spelled at the argument's own
+                    // call site, not in the macro body.
+                    if (arg->orig_map_count && arg->orig_map[0].origin)
+                        stringOrigin = hlmojo_make_token_origin(
+                            ctx->origin_pool, arg->orig_map[0].origin->frags[0], frame);
+                } // if
+            } // if
+
+            const unsigned int contentStart = (unsigned int) hlmojo_buffer_size(buffer);
+            if (!hlmojo_buffer_append(buffer, data, len))
+                goto replace_and_push_macro_failed;
+            if (!hlmojo_buffer_append(buffer, "\"", 1))
+                goto replace_and_push_macro_failed;
+
+            if (arg != NULL)
+            {
+                // Cover the whole stringified argument with one entry whose
+                // fragments are the argument's ordered spelling fragments.
+                hlmojo_Origin *combined = stringOrigin;
+                for (int i = 1; i < arg->orig_map_count; ++i)
+                {
+                    if (arg->orig_map[i].origin)
+                        combined = hlmojo_make_paste_origin(ctx->origin_pool, combined,
+                                                             arg->orig_map[i].origin, frame);
+                }
+                if (!hlmojo_origin_map_push(ctx->origin_pool, &map, &mapCount, &mapCapacity,
+                                            contentStart,
+                                            (unsigned int) hlmojo_buffer_size(buffer) - 1,
+                                            combined))
+                    goto replace_and_push_macro_failed;
+            }
+            else if (!hlmojo_origin_map_push(ctx->origin_pool, &map, &mapCount, &mapCapacity,
+                                             contentStart,
+                                             (unsigned int) hlmojo_buffer_size(buffer) - 1,
+                                             stringOrigin))
+                goto replace_and_push_macro_failed;
+
+            continue;
+        } // if
+
+        int isPaste = (pasteLeftIndex >= 0);
+        hlmojo_Origin *rightOrigin = bodyOrigin;
+
+        if (state->tokenval == TOKEN_IDENTIFIER)
+        {
+            arg = find_macro_arg(state, params);
+            if (arg != NULL)
+            {
+                // A parameter keeps its unexpanded spelling when it is an
+                // operand of '##'; otherwise the pre-expanded argument is used.
+                int wantorig = isPaste;
+                if (!wantorig)
+                {
+                    Token peek = lexer(state);
+                    pushback(state);
+                    wantorig = (peek == TOKEN_HASHHASH);
+                }
+
+                if (wantorig)
+                {
+                    data = arg->original;
+                    len = (unsigned int) strlen(data);
+                    if (!append_mapped_text(ctx, buffer, &map, &mapCount, &mapCapacity,
+                                            data, arg->orig_map, arg->orig_map_count, 0, len))
+                        goto replace_and_push_macro_failed;
+                }
+                else
+                {
+                    data = arg->definition;
+                    len = (unsigned int) strlen(data);
+                    if (!append_mapped_text(ctx, buffer, &map, &mapCount, &mapCapacity,
+                                            data, arg->arg_map, arg->arg_map_count, 0, len))
+                        goto replace_and_push_macro_failed;
+                }
+                rightOrigin = mapCount ? map[mapCount - 1].origin : bodyOrigin;
+            }
+            else
+            {
+                const unsigned int appendStart = (unsigned int) hlmojo_buffer_size(buffer);
+                if (!hlmojo_buffer_append(buffer, data, len))
+                    goto replace_and_push_macro_failed;
+                if (!hlmojo_origin_map_push(ctx->origin_pool, &map, &mapCount, &mapCapacity,
+                                            appendStart,
+                                            (unsigned int) hlmojo_buffer_size(buffer),
+                                            bodyOrigin))
+                    goto replace_and_push_macro_failed;
+            }
+        }
+        else
+        {
+            // Ordinary body token: its origin comes from the definition map.
+            const unsigned int appendStart = (unsigned int) hlmojo_buffer_size(buffer);
+            if (!hlmojo_buffer_append(buffer, data, len))
+                goto replace_and_push_macro_failed;
+            if (!hlmojo_origin_map_push(ctx->origin_pool, &map, &mapCount, &mapCapacity,
+                                        appendStart,
+                                        (unsigned int) hlmojo_buffer_size(buffer), bodyOrigin))
+            goto replace_and_push_macro_failed;
+        }
+
+        if (isPaste)
+        {
+            // Fold the right operand into the pending left '##' entry.
+            if (!finish_paste(ctx, map, mapCount, pasteLeftIndex, rightOrigin, frame,
+                              (unsigned int) hlmojo_buffer_size(buffer)))
+                goto replace_and_push_macro_failed;
+            pasteLeftIndex = -1;
+        }
+    } // while
+
+    final = hlmojo_buffer_flatten(buffer);
+    if (!final)
+        goto replace_and_push_macro_failed;
+
+    hlmojo_buffer_destroy(buffer);
+    pop_source(ctx);  // ditch the macro.
+    state = ctx->include_stack;
+    if (!push_source(ctx, state->filename, final, (unsigned int) strlen(final), state->line,
+                     close_define_include, map, mapCount, frame, 1, includeLink))
+    {
+        Free(ctx, final);
+        return 0;
+    } // if
+
+    return 1;
+
+replace_and_push_macro_failed:
+    pop_source(ctx);
+    hlmojo_buffer_destroy(buffer);
+    return 0;
+} // replace_and_push_macro
+
+
 static void put_all_defines(Context *ctx)
 {
     size_t i;
@@ -529,7 +873,10 @@ static void put_all_defines(Context *ctx)
 
 static int push_source(Context *ctx, const char *fname, const char *source,
                        unsigned int srclen, unsigned int linenum,
-                       MOJOSHADER_hlslang_includeClose close_callback)
+                       MOJOSHADER_hlslang_includeClose close_callback,
+                       hlmojo_OriginMapEntry *originMap, int originMapCount,
+                       hlmojo_Expansion *expansion, int isMacroState,
+                       hlmojo_IncludeLink *includeLink)
 {
     hlmojo_IncludeState *state = get_include(ctx);
     if (state == NULL)
@@ -553,6 +900,13 @@ static int push_source(Context *ctx, const char *fname, const char *source,
     state->orig_length = srclen;
     state->bytes_left = srclen;
     state->line = linenum;
+    state->line_start = (const unsigned char *) source;
+    state->phys_line = 1;
+    state->is_macro_state = isMacroState;
+    state->state_expansion = expansion;
+    state->origin_map = originMap;
+    state->origin_map_count = originMapCount;
+    state->include_link = includeLink;
     state->next = ctx->include_stack;
 
     print_debug_lexing_position(state);
@@ -630,6 +984,9 @@ hlmojo_Preprocessor *hlmojo_preprocessor_start(const char *fname, const char *so
     ctx->filename_cache = hlmojo_stringcache_create(MallocBridge, FreeBridge, ctx);
     okay = ((okay) && (ctx->filename_cache != NULL));
 
+    ctx->origin_pool = hlmojo_origin_pool_create(MallocBridge, FreeBridge, ctx);
+    okay = ((okay) && (ctx->origin_pool != NULL));
+
     ctx->file_macro = get_define(ctx);
     okay = ((okay) && (ctx->file_macro != NULL));
     if ((okay) && (ctx->file_macro))
@@ -662,14 +1019,16 @@ hlmojo_Preprocessor *hlmojo_preprocessor_start(const char *fname, const char *so
         hlmojo_buffer_destroy(predefbuf);
     } // if
 
-    if ((okay) && (!push_source(ctx,fname,source,sourcelen,1,NULL)))
+    if ((okay) && (!push_source(ctx,fname,source,sourcelen,1,NULL,
+                                NULL,0,NULL,0,NULL)))
         okay = 0;
 
     if ((okay) && (define_include_len > 0))
     {
         assert(define_include != NULL);
         okay = push_source(ctx, "<predefined macros>", define_include,
-                           define_include_len, 1, close_define_include);
+                           define_include_len, 1, close_define_include,
+                           NULL,0,NULL,0,NULL);
     } // if
 
     if (!okay)
@@ -695,6 +1054,9 @@ void hlmojo_preprocessor_end(hlmojo_Preprocessor *_ctx)
 
     if (ctx->filename_cache != NULL)
         hlmojo_stringcache_destroy(ctx->filename_cache);
+
+    if (ctx->origin_pool != NULL)
+        hlmojo_origin_pool_destroy(ctx->origin_pool);
 
     free_define(ctx, ctx->file_macro);
     free_define(ctx, ctx->line_macro);
@@ -755,6 +1117,20 @@ static int token_to_int(hlmojo_IncludeState *state)
 static void handle_pp_include(Context *ctx)
 {
     hlmojo_IncludeState *state = ctx->include_stack;
+
+    // Record the directive site before consuming the include line. Preprocessor
+    // directives begin at the start of the physical line; point at the '#' so
+    // the range stays correct even for whitespace like "# include".
+    hlmojo_Fragment directive;
+    memset(&directive, 0, sizeof(directive));
+    directive.file = state->filename;
+    directive.line = (int) state->line;
+    directive.colBegin = 1;
+    directive.colEnd = 2;
+    directive.text = hlmojo_origin_strdup(ctx->origin_pool, "#");
+    directive.textLen = 1;
+    directive.link = state->include_link;
+
     Token token = lexer(state);
     MOJOSHADER_hlslang_includeType incltype;
     char *filename = NULL;
@@ -821,7 +1197,20 @@ static void handle_pp_include(Context *ctx)
     } // if
 
     MOJOSHADER_hlslang_includeClose callback = ctx->close_callback;
-    if (!push_source(ctx, filename, newdata, newbytes, 1, callback))
+    hlmojo_IncludeLink *link = (hlmojo_IncludeLink *)
+        hlmojo_origin_alloc(ctx->origin_pool, sizeof(hlmojo_IncludeLink));
+    if (!link)
+    {
+        assert(ctx->out_of_memory || 1);
+        ctx->close_callback(newdata, ctx->malloc, ctx->free, ctx->malloc_data);
+        ctx->out_of_memory = 1;
+        return;
+    }
+    link->includeSite = directive;
+    link->parent = state->include_link;
+
+    if (!push_source(ctx, filename, newdata, newbytes, 1, callback,
+                     NULL, 0, NULL, 0, link))
     {
         assert(ctx->out_of_memory);
         ctx->close_callback(newdata, ctx->malloc, ctx->free, ctx->malloc_data);
@@ -878,6 +1267,20 @@ static void handle_pp_line(Context *ctx)
 static void handle_pp_error(Context *ctx)
 {
     hlmojo_IncludeState *state = ctx->include_stack;
+
+    // Anchor the diagnostic at the start of the #error directive line.
+    hlmojo_Fragment directive;
+    memset(&directive, 0, sizeof(directive));
+    directive.file = state->filename;
+    directive.line = (int) state->line;
+    directive.colBegin = 1;
+    directive.colEnd = 2;
+    directive.text = hlmojo_origin_strdup(ctx->origin_pool, "#");
+    directive.textLen = 1;
+    directive.link = state->include_link;
+    ctx->last_origin = hlmojo_make_token_origin(ctx->origin_pool, directive,
+                                                state->state_expansion);
+
     char *ptr = ctx->failstr;
     int avail = sizeof (ctx->failstr) - 1;
     int cpy = 0;
@@ -970,6 +1373,9 @@ static void handle_pp_define(Context *ctx)
         return;
     } // if
 
+    // Physical spelling of the macro name, kept for definition-site frames.
+    hlmojo_Fragment defName = current_token_fragment(ctx, state);
+
     char *definition = NULL;
     char *sym = (char *) Malloc(ctx, state->tokenlen+1);
     if (sym == NULL)
@@ -1015,11 +1421,18 @@ static void handle_pp_define(Context *ctx)
 	int hashhash_error = 0;
 	hlmojo_Buffer *buffer = NULL;
 	size_t buflen = 0;
+	int functionLike = 0;
+
+	// Origin map parallel to the flattened definition buffer.
+	hlmojo_OriginMapEntry *bodyMap = NULL;
+	int bodyMapCount = 0;
+	int bodyMapCapacity = 0;
 
     if (state->tokenval == ((Token) ' '))
         lexer(state);  // skip it.
     else if (state->tokenval == ((Token) '('))
     {
+        functionLike = 1;
         hlmojo_IncludeState saved;
         memcpy(&saved, state, sizeof (hlmojo_IncludeState));
         while (1)
@@ -1109,8 +1522,16 @@ static void handle_pp_define(Context *ctx)
                 break;
 
             default:
+            {
+                const unsigned int mapStart = (unsigned int) hlmojo_buffer_size(buffer);
+                hlmojo_Origin *origin = current_token_origin(ctx, state);
                 hlmojo_buffer_append(buffer, state->token, state->tokenlen);
+                const unsigned int mapEnd = (unsigned int) hlmojo_buffer_size(buffer);
+                if (!hlmojo_origin_map_push(ctx->origin_pool, &bodyMap, &bodyMapCount,
+                                            &bodyMapCapacity, mapStart, mapEnd, origin))
+                    ctx->out_of_memory = 1;
                 break;
+            }
         } // switch
     } // while
     state->report_whitespace = 0;
@@ -1130,6 +1551,12 @@ static void handle_pp_define(Context *ctx)
         hashhash_error = 1;
         buflen -= 2;
         memmove(definition, definition + 2, buflen);
+        // Keep the body map aligned with the shifted buffer.
+        for (int i = 0; i < bodyMapCount; ++i)
+        {
+            bodyMap[i].start = (bodyMap[i].start >= 2) ? bodyMap[i].start - 2 : 0;
+            bodyMap[i].end = (bodyMap[i].end >= 2) ? bodyMap[i].end - 2 : 0;
+        }
     } // if
 
     if (buflen > 2)
@@ -1153,7 +1580,8 @@ static void handle_pp_define(Context *ctx)
 
     assert(done);
 
-    if (!add_define(ctx, sym, definition, idents, params))
+    if (!add_define(ctx, sym, definition, idents, params, functionLike,
+                    defName, bodyMap, bodyMapCount))
         goto handle_pp_define_failed;
 
     return;
@@ -1270,119 +1698,6 @@ static inline void handle_pp_ifndef(Context *ctx)
 } // handle_pp_ifndef
 
 
-static int replace_and_push_macro(Context *ctx, const hlmojo_Define *def,
-                                  const hlmojo_Define *params)
-{
-    char *final = NULL;
-
-    // We push the #define and lex it, building a buffer with argument
-    //  replacement, stringification, and concatenation.
-    hlmojo_Buffer *buffer = hlmojo_buffer_create(128, MallocBridge, FreeBridge, ctx);
-    if (buffer == NULL)
-        return 0;
-
-    hlmojo_IncludeState *state = ctx->include_stack;
-    if (!push_source(ctx, state->filename, def->definition,
-                     strlen(def->definition), state->line, NULL))
-    {
-        hlmojo_buffer_destroy(buffer);
-        return 0;
-    } // if
-
-    state = ctx->include_stack;
-    while (lexer(state) != TOKEN_EOI)
-    {
-        int wantorig = 0;
-        const hlmojo_Define *arg = NULL;
-
-        // put a space between tokens if we're not concatenating.
-        if (state->tokenval == TOKEN_HASHHASH)  // concatenate?
-        {
-            wantorig = 1;
-            lexer(state);
-            assert(state->tokenval != TOKEN_EOI);
-        } // if
-        else
-        {
-            if (hlmojo_buffer_size(buffer) > 0)
-            {
-                if (!hlmojo_buffer_append(buffer, " ", 1))
-                    goto replace_and_push_macro_failed;
-            } // if
-        } // else
-
-        const char *data = state->token;
-        unsigned int len = state->tokenlen;
-
-        if (state->tokenval == TOKEN_HASH)  // stringify?
-        {
-            lexer(state);
-            assert(state->tokenval != TOKEN_EOI);  // we checked for this.
-
-            if (!hlmojo_buffer_append(buffer, "\"", 1))
-                goto replace_and_push_macro_failed;
-
-            if (state->tokenval == TOKEN_IDENTIFIER)
-            {
-                arg = find_macro_arg(state, params);
-                if (arg != NULL)
-                {
-                    data = arg->original;
-                    len = strlen(data);
-                } // if
-            } // if
-
-            if (!hlmojo_buffer_append(buffer, data, len))
-                goto replace_and_push_macro_failed;
-
-            if (!hlmojo_buffer_append(buffer, "\"", 1))
-                goto replace_and_push_macro_failed;
-
-            continue;
-        } // if
-
-        if (state->tokenval == TOKEN_IDENTIFIER)
-        {
-            arg = find_macro_arg(state, params);
-            if (arg != NULL)
-            {
-                if (!wantorig)
-                {
-                    wantorig = (lexer(state) == TOKEN_HASHHASH);
-                    pushback(state);
-                } // if
-                data = wantorig ? arg->original : arg->definition;
-                len = strlen(data);
-            } // if
-        } // if
-
-        if (!hlmojo_buffer_append(buffer, data, len))
-            goto replace_and_push_macro_failed;
-    } // while
-
-    final = hlmojo_buffer_flatten(buffer);
-    if (!final)
-        goto replace_and_push_macro_failed;
-
-    hlmojo_buffer_destroy(buffer);
-    pop_source(ctx);  // ditch the macro.
-    state = ctx->include_stack;
-    if (!push_source(ctx, state->filename, final, strlen(final), state->line,
-                     close_define_include))
-    {
-        Free(ctx, final);
-        return 0;
-    } // if
-
-    return 1;
-
-replace_and_push_macro_failed:
-    pop_source(ctx);
-    hlmojo_buffer_destroy(buffer);
-    return 0;
-} // replace_and_push_macro
-
-
 static int handle_macro_args(Context *ctx, const char *sym, const hlmojo_Define *def)
 {
     int retval = 0;
@@ -1393,6 +1708,20 @@ static int handle_macro_args(Context *ctx, const char *sym, const hlmojo_Define 
     hlmojo_IncludeState saved;  // can't pushback, we need the original token.
 	int void_call = 0;
 	int paren = 1;
+
+    // Spelling of the invocation name in the caller; becomes the call site.
+    hlmojo_Fragment callName = current_token_fragment(ctx, state);
+    hlmojo_Expansion *frame = NULL;
+
+    // Hoisted out of the loop so goto-based failure handling can leave scope
+    // without bypassing initializations.
+    hlmojo_Buffer *buffer = NULL;
+    hlmojo_Buffer *origbuffer = NULL;
+    hlmojo_OriginMapEntry *argMap = NULL;
+    int argMapCount = 0, argMapCapacity = 0;
+    hlmojo_OriginMapEntry *origMap = NULL;
+    int origMapCount = 0, origMapCapacity = 0;
+
     memcpy(&saved, state, sizeof (hlmojo_IncludeState));
     if (lexer(state) != ((Token) '('))
     {
@@ -1404,8 +1733,12 @@ static int handle_macro_args(Context *ctx, const char *sym, const hlmojo_Define 
 
     while (paren > 0)
     {
-        hlmojo_Buffer *buffer = hlmojo_buffer_create(128, MallocBridge, FreeBridge, ctx);
-        hlmojo_Buffer *origbuffer = hlmojo_buffer_create(128, MallocBridge, FreeBridge, ctx);
+        buffer = hlmojo_buffer_create(128, MallocBridge, FreeBridge, ctx);
+        origbuffer = hlmojo_buffer_create(128, MallocBridge, FreeBridge, ctx);
+        argMap = NULL;
+        argMapCount = argMapCapacity = 0;
+        origMap = NULL;
+        origMapCount = origMapCapacity = 0;
 
         Token t = lexer(state);
 
@@ -1445,12 +1778,12 @@ static int handle_macro_args(Context *ctx, const char *sym, const hlmojo_Define 
 
             else if (t == TOKEN_IDENTIFIER)
             {
-                const hlmojo_Define *def = find_define_by_token(ctx);
+                const hlmojo_Define *nested = find_define_by_token(ctx);
                 // don't replace macros with arguments so they replace correctly, later.
-                if ((def) && (def->paramcount == 0))
+                if ((nested) && (nested->paramcount == 0))
                 {
-                    expr = def->definition;
-                    exprlen = strlen(def->definition);
+                    expr = nested->definition;
+                    exprlen = (unsigned int) strlen(nested->definition);
                 } // if
             } // else if
 
@@ -1463,11 +1796,62 @@ static int handle_macro_args(Context *ctx, const char *sym, const hlmojo_Define 
 
             assert(expr != NULL);
 
-            if (!hlmojo_buffer_append(buffer, expr, exprlen))
-                goto handle_macro_args_failed;
+            // Unexpanded argument spelling: keep the caller's own origin.
+            if (origexprlen > 0)
+            {
+                const unsigned int oStart = (unsigned int) hlmojo_buffer_size(origbuffer);
+                hlmojo_Origin *oOrigin = (t == TOKEN_IDENTIFIER)
+                    ? current_token_origin(ctx, state)
+                    : current_token_origin(ctx, state);
+                if (!hlmojo_buffer_append(origbuffer, origexpr, origexprlen))
+                    goto handle_macro_args_failed;
+                if (!hlmojo_origin_map_push(ctx->origin_pool, &origMap, &origMapCount,
+                                            &origMapCapacity, oStart,
+                                            (unsigned int) hlmojo_buffer_size(origbuffer),
+                                            oOrigin))
+                    goto handle_macro_args_failed;
+            }
 
-            if (!hlmojo_buffer_append(origbuffer, origexpr, origexprlen))
-                goto handle_macro_args_failed;
+            // Expanded argument text; an inlined object macro keeps its own
+            // definition origin so arguments stay distinguishable from body.
+            if (exprlen > 0)
+            {
+                if (t == TOKEN_IDENTIFIER)
+                {
+                    const hlmojo_Define *nested = find_define_by_token(ctx);
+                    const unsigned int eStart = (unsigned int) hlmojo_buffer_size(buffer);
+                    if (nested && nested->paramcount == 0)
+                    {
+                        if (!append_mapped_text(ctx, buffer, &argMap, &argMapCount,
+                                                &argMapCapacity, expr, nested->body_map,
+                                                nested->body_map_count, 0, exprlen))
+                            goto handle_macro_args_failed;
+                    }
+                    else
+                    {
+                        hlmojo_Origin *eOrigin = current_token_origin(ctx, state);
+                        if (!hlmojo_buffer_append(buffer, expr, exprlen))
+                            goto handle_macro_args_failed;
+                        if (!hlmojo_origin_map_push(ctx->origin_pool, &argMap, &argMapCount,
+                                                    &argMapCapacity, eStart,
+                                                    (unsigned int) hlmojo_buffer_size(buffer),
+                                                    eOrigin))
+                            goto handle_macro_args_failed;
+                    }
+                }
+                else
+                {
+                    const unsigned int eStart = (unsigned int) hlmojo_buffer_size(buffer);
+                    hlmojo_Origin *eOrigin = current_token_origin(ctx, state);
+                    if (!hlmojo_buffer_append(buffer, expr, exprlen))
+                        goto handle_macro_args_failed;
+                    if (!hlmojo_origin_map_push(ctx->origin_pool, &argMap, &argMapCount,
+                                                &argMapCapacity, eStart,
+                                                (unsigned int) hlmojo_buffer_size(buffer),
+                                                eOrigin))
+                        goto handle_macro_args_failed;
+                }
+            }
 
             t = lexer(state);
         } // while
@@ -1514,6 +1898,10 @@ static int handle_macro_args(Context *ctx, const char *sym, const hlmojo_Define 
             p->definition = definition;
             p->original = origdefinition;
             p->next = params;
+            p->arg_map = argMap;
+            p->arg_map_count = argMapCount;
+            p->orig_map = origMap;
+            p->orig_map_count = origMapCount;
             params = p;
         } // if
 
@@ -1538,8 +1926,17 @@ static int handle_macro_args(Context *ctx, const char *sym, const hlmojo_Define 
         goto handle_macro_args_failed;
     } // if
 
+    // Build the expansion frame before producing the replacement buffer; its
+    // parent is the frame of the state the invocation was found in.
+    frame = make_expansion(ctx, def, state, callName);
+    if (!frame)
+    {
+        ctx->out_of_memory = 1;
+        goto handle_macro_args_failed;
+    }
+
     // this handles arg replacement and the '##' and '#' operators.
-    retval = replace_and_push_macro(ctx, def, params);
+    retval = replace_and_push_macro(ctx, def, params, frame, state, state->include_link);
 
 handle_macro_args_failed:
     while (params)
@@ -1577,8 +1974,20 @@ static int handle_pp_identifier(Context *ctx)
     else if (def->paramcount != 0)
         return handle_macro_args(ctx, sym, def);
 
+    // Object-like macro: push the definition body with its origin map and a
+    // fresh expansion frame whose call site is the current invocation.
+    hlmojo_Fragment callName = current_token_fragment(ctx, state);
+    hlmojo_Expansion *frame = make_expansion(ctx, def, state, callName);
+    if (!frame)
+    {
+        ctx->out_of_memory = 1;
+        return 0;
+    }
+
     const size_t deflen = strlen(def->definition);
-    return push_source(ctx, fname, def->definition, deflen, line, NULL);
+    return push_source(ctx, fname, def->definition, (unsigned int) deflen, line, NULL,
+                       def->body_map, def->body_map_count, frame, 1,
+                       state->include_link);
 } // handle_pp_identifier
 
 
@@ -2046,6 +2455,7 @@ static inline const char *_hlmojo_preprocessor_nexttoken(hlmojo_Preprocessor *_c
         {
             *_token = TOKEN_EOI;
             *_len = 0;
+            ctx->last_origin = NULL;
             return NULL;  // we're done!
         } // if
 
@@ -2170,6 +2580,7 @@ static inline const char *_hlmojo_preprocessor_nexttoken(hlmojo_Preprocessor *_c
         assert(!skipping);
         *_token = token;
         *_len = state->tokenlen;
+        ctx->last_origin = current_token_origin(ctx, state);
         return state->token;
     } // while
 
@@ -2201,6 +2612,13 @@ const char *hlmojo_preprocessor_sourcepos(hlmojo_Preprocessor *_ctx, unsigned in
     *pos = ctx->include_stack->line;
     return ctx->include_stack->filename;
 } // hlmojo_preprocessor_sourcepos
+
+
+const hlmojo_Origin *hlmojo_preprocessor_last_origin(hlmojo_Preprocessor *_ctx)
+{
+    Context *ctx = (Context *) _ctx;
+    return ctx ? ctx->last_origin : NULL;
+} // hlmojo_preprocessor_last_origin
 
 
 

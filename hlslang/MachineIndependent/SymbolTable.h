@@ -136,19 +136,22 @@ public:
 	TSymbol(0),
 	returnType(TType(EbtVoid, EbpUndefined)),
 	op(o),
-	defined(false) { }
-	TFunction(const TString *name, TType& retType, TOperator tOp = EOpNull) : 
-	TSymbol(name), 
+	defined(false),
+	nameLoc() { }
+	TFunction(const TString *name, TType& retType, TOperator tOp = EOpNull) :
+	TSymbol(name),
 	returnType(retType),
 	mangledName(*name + '('),
 	op(tOp),
-	defined(false) { }
-	TFunction(const TString *name, const TTypeInfo* info, TType& retType, TOperator tOp = EOpNull) : 
-	TSymbol(name, info), 
+	defined(false),
+	nameLoc() { }
+	TFunction(const TString *name, const TTypeInfo* info, TType& retType, TOperator tOp = EOpNull) :
+	TSymbol(name, info),
 	returnType(retType),
 	mangledName(*name + '('),
 	op(tOp),
-	defined(false) { }
+	defined(false),
+	nameLoc() { }
 	virtual ~TFunction();
 	virtual bool isFunction() const { return true; }    
     
@@ -160,6 +163,13 @@ public:
     
 	const TString& getMangledName() const { return mangledName; }
 	const TType& getReturnType() const { return returnType; }
+
+	// Location of the function name token as written (including macro origin).
+	// Distinct from the call aggregate's location, which follows the closing
+	// parenthesis and is used for code generation line directives.
+	void setNameLoc(const TSourceLoc& loc) { nameLoc = loc; }
+	const TSourceLoc& getNameLoc() const { return nameLoc; }
+
 	void relateToOperator(TOperator o) { op = o; }
 	TOperator getBuiltInOp() const { return op; }
 	void setDefined() { defined = true; }
@@ -180,6 +190,7 @@ protected:
 	TString mangledName;
 	TOperator op;
 	bool defined;
+	TSourceLoc nameLoc;
 };
 
 

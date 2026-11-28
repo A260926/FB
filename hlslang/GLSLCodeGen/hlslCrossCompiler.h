@@ -13,15 +13,17 @@
 #include "glslStruct.h"
 
 class HlslLinker;
+class HlslDiagnosticStore;
 
 class HlslCrossCompiler
 {
-public:   
+public:
    HlslCrossCompiler(EShLanguage l);
    ~HlslCrossCompiler();
 
    EShLanguage getLanguage() const { return language; }
    TInfoSink& getInfoSink() { return infoSink; }
+   HlslDiagnosticStore* getDiagnosticStore() { return diagnosticStore; }
 
    void TransformAST (TIntermNode* root);
    void ProduceGLSL (TIntermNode* root, ETargetVersion version, unsigned options);
@@ -42,6 +44,9 @@ public:
 	std::vector<GlslStruct*> structList;
 	std::stringstream m_DeferredArrayInit;
 	std::stringstream m_DeferredMatrixInit;
+
+private:
+	HlslDiagnosticStore* diagnosticStore;
 };
 
 #endif //HLSL_CROSS_COMPILER_H

@@ -643,7 +643,7 @@ function_identifier
         }
     }
     | IDENTIFIER {
-		if (parseContext.reservedErrorCheck($1.line, *$1.string)) 
+		if (parseContext.reservedErrorCheck($1.line, *$1.string))
 			parseContext.recover();
 		TType type(EbtVoid, EbpUndefined);
 		const TString *mangled;
@@ -652,13 +652,17 @@ function_identifier
 		else
 			mangled = $1.string;
 		TFunction *function = new TFunction( mangled, type);
+		// Keep the name token location (with macro origin) for diagnostics,
+		// independent of the closing-paren location used for code generation.
+		function->setNameLoc($1.line);
 		$$ = function;
 	}
     | FIELD_SELECTION {
-		if (parseContext.reservedErrorCheck($1.line, *$1.string)) 
+		if (parseContext.reservedErrorCheck($1.line, *$1.string))
 			parseContext.recover();
 		TType type(EbtVoid, EbpUndefined);
 		TFunction *function = new TFunction($1.string, type);
+		function->setNameLoc($1.line);
 		$$ = function;
     }
     ;

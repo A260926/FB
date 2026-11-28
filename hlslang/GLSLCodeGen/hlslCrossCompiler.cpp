@@ -9,11 +9,13 @@
 #include "typeSamplers.h"
 #include "propagateMutable.h"
 #include "hlslLinker.h"
+#include "../MachineIndependent/diag_store.h"
 
 HlslCrossCompiler::HlslCrossCompiler(EShLanguage l)
 :	language(l)
 ,	m_ASTTransformed(false)
 ,	m_GlslProduced(false)
+,	diagnosticStore(new HlslDiagnosticStore())
 {
 	linker = new HlslLinker(infoSink);
 }
@@ -30,6 +32,7 @@ HlslCrossCompiler::~HlslCrossCompiler()
       delete *it;
    }
    delete linker;
+   delete diagnosticStore;
 }
 
 

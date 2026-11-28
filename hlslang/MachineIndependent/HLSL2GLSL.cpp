@@ -13,6 +13,7 @@
 
 #include "../GLSLCodeGen/hlslCrossCompiler.h"
 #include "../GLSLCodeGen/hlslLinker.h"
+#include "diag_store.h"
 
 #include "../Include/InitializeGlobals.h"
 #include "../Include/InitializeParseContext.h"
@@ -312,6 +313,11 @@ int C_DECL Hlsl2Glsl_Parse(
    compiler->infoSink.info.erase();
    compiler->infoSink.debug.erase();
 
+   // Structured reports are per-Parse: drop any from a previous run.
+   HlslDiagnosticStore* diagnosticStore = compiler->getDiagnosticStore();
+   if (diagnosticStore)
+      diagnosticStore->clear();
+
    if (!shaderString)
 	   return 1;
 
@@ -337,7 +343,8 @@ int C_DECL Hlsl2Glsl_Parse(
       parseContext.infoSink.info.message(EPrefixInternalError, "Wrong symbol table level");
 
 
-   int ret = PaParseString(const_cast<char*>(shaderString), parseContext, callbacks);
+   int ret = PaParseString(const_cast<char*>(shaderString), parseContext, callbacks,
+                           diagnosticStore);
    if (ret)
       success = false;
 
@@ -490,4 +497,23 @@ bool C_DECL Hlsl2Glsl_VersionUsesPrecision (ETargetVersion version)
 {
 	assert (version >= 0 && version < ETargetVersionCount);
 	return kVersionUsesPrecision[version];
+}
+
+
+int C_DECL Hlsl2Glsl_GetDiagnosticCount( const ShHandle handle )
+{
+	if (!handle)
+		return 0;
+	HlslDiagnosticStore* store = handle->getDiagnosticStore();
+	return store ? store->count() : 0;
+}
+
+
+const Hlsl2Glsl_Diagnostic* C_DECL Hlsl2Glsl_GetDiagnostic(
+	const ShHandle handle, int index )
+{
+	if (!handle)
+		return 0;
+	HlslDiagnosticStore* store = handle->getDiagnosticStore();
+	return store ? store->at(index) : 0;
 }

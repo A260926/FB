@@ -19,6 +19,7 @@ extern "C" {
 #include <assert.h>
 
 #include "mojoshader.h"
+#include "pp_origin.h"
 
 #define DEBUG_LEXER 0
 #define DEBUG_PREPROCESSOR 0
@@ -229,6 +230,19 @@ typedef struct hlmojo_Define
     const char **parameters;
     int paramcount;
     struct hlmojo_Define *next;
+
+    // Origin tracking. For real #define records, def_name is the spelling of
+    // the macro name and body_map covers definition[] token ranges. When the
+    // record is reused as a macro-argument holder, arg_map/orig_map cover the
+    // expanded/unexpanded argument buffers instead.
+    int is_function_like;
+    hlmojo_Fragment def_name;
+    hlmojo_OriginMapEntry *body_map;
+    int body_map_count;
+    hlmojo_OriginMapEntry *arg_map;
+    int arg_map_count;
+    hlmojo_OriginMapEntry *orig_map;
+    int orig_map_count;
 } hlmojo_Define;
 
 typedef struct hlmojo_IncludeState
@@ -245,9 +259,19 @@ typedef struct hlmojo_IncludeState
     unsigned int orig_length;
     unsigned int bytes_left;
     unsigned int line;
+    const unsigned char *line_start;  // first byte of the current physical line
+    unsigned int phys_line;           // one-based physical line within source_base
     hlmojo_Conditional *conditional_stack;
     MOJOSHADER_hlslang_includeClose close_callback;
     struct hlmojo_IncludeState *next;
+
+    // Origin tracking. Macro expansion states carry an origin map parallel to
+    // source_base; ordinary file states leave it NULL.
+    int is_macro_state;
+    hlmojo_Expansion *state_expansion;
+    hlmojo_OriginMapEntry *origin_map;
+    int origin_map_count;
+    hlmojo_IncludeLink *include_link;
 } hlmojo_IncludeState;
 
 Token hlmojo_preprocessor_lexer(hlmojo_IncludeState *s);
@@ -267,6 +291,12 @@ int hlmojo_preprocessor_outofmemory(hlmojo_Preprocessor *pp);
 const char *hlmojo_preprocessor_nexttoken(hlmojo_Preprocessor *_ctx,
                                    unsigned int *_len, Token *_token);
 const char *hlmojo_preprocessor_sourcepos(hlmojo_Preprocessor *pp, unsigned int *pos);
+
+// Origin record (spelling fragments, macro expansion and include chains) for
+// the token most recently returned by hlmojo_preprocessor_nexttoken(). NULL at
+// end of input or before the first token. Records stay valid for the lifetime
+// of the preprocessor instance.
+const hlmojo_Origin *hlmojo_preprocessor_last_origin(hlmojo_Preprocessor *pp);
 
 
 void MOJOSHADER_hlslang_print_debug_token(const char *subsystem, const char *token,

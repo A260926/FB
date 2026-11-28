@@ -6,7 +6,9 @@
 #include "ParseHelper.h"
 #include "../Include/InitializeParseContext.h"
 #include "osinclude.h"
+#include "diag_store.h"
 #include <stdarg.h>
+#include <string>
 
 
 // ------------------------------------------------------------------
@@ -345,7 +347,7 @@ void TParseContext::recover()
 //
 // Used by flex/bison to output all syntax and parsing errors.
 //
-void C_DECL TParseContext::error(TSourceLoc nLine, const char *szReason, const char *szToken, 
+void C_DECL TParseContext::error(TSourceLoc nLine, const char *szReason, const char *szToken,
                                  const char *szExtraInfoFormat, ...)
 {
    char szExtraInfo[400];
@@ -363,6 +365,22 @@ void C_DECL TParseContext::error(TSourceLoc nLine, const char *szReason, const c
    va_end(marker);
 
    ++numErrors;
+
+   // Structured origin capture on the same diagnostic path.
+   if (diagnosticStore != 0)
+   {
+      std::string message;
+      message.append("'");
+      if (szToken)
+         message.append(szToken);
+      message.append("' : ");
+      if (szReason)
+         message.append(szReason);
+      message.append(" ");
+      if (szExtraInfo)
+         message.append(szExtraInfo);
+      diagnosticStore->capture(nLine, message);
+   }
 }
 
 //
@@ -1187,17 +1205,20 @@ const TFunction* TParseContext::findFunction(const TSourceLoc& line, TFunction* 
 
       if (symbol == 0)
       {
+         // Point name-resolution diagnostics at the function name token
+         // (including its macro origin), not the closing parenthesis.
+         const TSourceLoc& nameLoc = call->getNameLoc();
          if (ambiguous)
-            error(line, "cannot resolve function call unambiguously", call->getName().c_str(), "(check parameter types)");
+            error(nameLoc, "cannot resolve function call unambiguously", call->getName().c_str(), "(check parameter types)");
          else
-            error(line, "no matching overloaded function found", call->getName().c_str(), "");
+            error(nameLoc, "no matching overloaded function found", call->getName().c_str(), "");
          return 0;
       }
    }
 
    if (! symbol->isFunction())
    {
-      error(line, "function name expected", call->getName().c_str(), "");
+      error(call->getNameLoc(), "function name expected", call->getName().c_str(), "");
       return 0;
    }
 

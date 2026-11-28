@@ -3,13 +3,13 @@
 
 void SetLineNumber(TSourceLoc line, TSourceLoc& outLine)
 {
+	outLine = line;
 	outLine.file = NULL;
-	outLine.line = line.line;
-	
+
 	if (line.file && line.file[0])
 	{
 		// GLSL does not permit quoted strings in #line directives
-		
+
 		if(line.file[0] == '"')
 		{
 			TString stripped(line.file + 1);
@@ -18,7 +18,7 @@ void SetLineNumber(TSourceLoc line, TSourceLoc& outLine)
 			{
 				stripped.resize(len - 1);
 			}
-			
+
 			outLine.file = NewPoolTString(stripped.c_str())->c_str();
 		}
 		else

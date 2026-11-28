@@ -337,11 +337,24 @@ static int cpp_get_token (hlmojo_Preprocessor* pp, char* buf, int maxSize)
 	
 	unsigned int line = 0;
 	const char* fname = hlmojo_preprocessor_sourcepos (pp, &line);
+	const hlmojo_Origin* origin = hlmojo_preprocessor_last_origin (pp);
 	TSourceLoc loc;
 	loc.file = fname;
 	loc.line = line;
+	loc.colBegin = 0;
+	loc.colEnd = 0;
+	loc.origin = origin;
+	if (origin != NULL && hlmojo_origin_frag_count (origin) > 0)
+	{
+		const hlmojo_Fragment* frag = hlmojo_origin_frag (origin, 0);
+		// The fragment carries the authoritative logical line and physical
+		// UTF-8 byte columns of the token's real spelling site.
+		loc.line = frag->line;
+		loc.colBegin = frag->colBegin;
+		loc.colEnd = frag->colEnd;
+	}
 	SetLineNumber (loc, lexlineno);
-	
+
 	if (token == TOKEN_PREPROCESSING_ERROR)
 	{
 		g_parseContext->error (lexlineno, tokstr, "", "");
@@ -423,7 +436,8 @@ void IncludeCloseCallback(const char *data,
 //
 // Returns 0 for success, as per yyparse().
 //
-int PaParseString(char* source, TParseContext& parseContextLocal, Hlsl2Glsl_ParseCallbacks* callbacks)
+int PaParseString(char* source, TParseContext& parseContextLocal, Hlsl2Glsl_ParseCallbacks* callbacks,
+                  HlslDiagnosticStore* diagnosticStore)
 {
 	int sourceLen;
 
@@ -460,6 +474,10 @@ int PaParseString(char* source, TParseContext& parseContextLocal, Hlsl2Glsl_Pars
     (&parseContextLocal)->AfterEOF = false;
 	lexlineno.file = NULL;
     lexlineno.line = 1;
+	lexlineno.colBegin = 0;
+	lexlineno.colEnd = 0;
+	lexlineno.origin = NULL;
+	parseContextLocal.diagnosticStore = diagnosticStore;
 	
 	int result = 0;
    

@@ -305,6 +305,90 @@ SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_SetUserAttributeNames ( ShHandle handle,
 
 SH_IMPORT_EXPORT bool C_DECL Hlsl2Glsl_VersionUsesPrecision (ETargetVersion version);
 
+
+// -----------------------------------------------------------------------------
+// Structured source diagnostics
+//
+// In addition to the plain-text info log, every preprocessing, syntax or type
+// error carries structured source information: a primary position, the
+// fragments that actually spell the offending token, the macro expansion
+// chain and the include chain.
+//
+// Positions use the logical file name and line number (as adjusted by #line),
+// while columns count raw UTF-8 bytes on the corresponding *physical* line and
+// are one-based. End positions are half-open: [begin, end).
+//
+// All pointers handed out here are owned by the compiler handle. They stay
+// valid until the next Hlsl2Glsl_Parse() on that handle or until the handle is
+// destroyed, whichever comes first.
+// -----------------------------------------------------------------------------
+
+/// One position in (possibly macro-expanded or #line-remapped) source.
+typedef struct Hlsl2Glsl_SourcePos
+{
+	const char* file;    ///< Logical file name; never NULL (empty string if unknown).
+	int line;            ///< Logical one-based line number, as adjusted by #line.
+	int column;          ///< One-based column, counted as UTF-8 bytes on the physical line.
+} Hlsl2Glsl_SourcePos;
+
+/// Half-open source range [begin, end).
+typedef struct Hlsl2Glsl_SourceRange
+{
+	Hlsl2Glsl_SourcePos begin;
+	Hlsl2Glsl_SourcePos end;
+} Hlsl2Glsl_SourceRange;
+
+/// One ordered piece of an offending token's spelling. A normal token has a
+/// single fragment; a token produced by '##' concatenation carries one
+/// fragment per contributing side, in source order.
+typedef struct Hlsl2Glsl_SourceFragment
+{
+	Hlsl2Glsl_SourceRange range; ///< Where this fragment was physically written.
+	const char* text;            ///< The exact source bytes contributed by this fragment.
+} Hlsl2Glsl_SourceFragment;
+
+/// One level of macro expansion. Frames are ordered from the outermost macro
+/// invocation down to the innermost one.
+typedef struct Hlsl2Glsl_MacroFrame
+{
+	const char* macroName;             ///< Name of the macro at this level.
+	Hlsl2Glsl_SourceRange definition;  ///< Spelling position of the macro name in its #define.
+	Hlsl2Glsl_SourceRange callSite;    ///< Spelling position of this particular invocation.
+	int functionLike;                  ///< Non-zero for function-like macros, zero for object macros.
+} Hlsl2Glsl_MacroFrame;
+
+/// One structured diagnostic. The message text is the same message that is
+/// written to the info log. All arrays remain owned by the compiler handle.
+typedef struct Hlsl2Glsl_Diagnostic
+{
+	const char* message;               ///< Original diagnostic message (never NULL).
+
+	Hlsl2Glsl_SourceRange primary;     ///< Outermost macro call if the error came from a macro,
+	                                   ///< otherwise the position of the original token itself.
+
+	int fragmentCount;                 ///< Number of spelling fragments (always at least one).
+	const Hlsl2Glsl_SourceFragment* fragments;
+
+	int expansionDepth;                ///< Number of macro expansion frames (zero for plain code).
+	const Hlsl2Glsl_MacroFrame* expansion; ///< Frames, outermost first.
+
+	int includeDepth;                  ///< Number of #include levels (zero for the root file).
+	const Hlsl2Glsl_SourceRange* includes; ///< Include directive sites, outermost first.
+} Hlsl2Glsl_Diagnostic;
+
+
+/// Number of structured diagnostics produced by the most recent
+/// Hlsl2Glsl_Parse() on this handle. Zero after a successful parse or before
+/// the first parse.
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_GetDiagnosticCount( const ShHandle handle );
+
+/// Retrieve a structured diagnostic by index (0 <= index < count).
+/// Returns NULL for an invalid index. The returned pointer (and everything it
+/// references) is owned by the handle and is invalidated by the next
+/// Hlsl2Glsl_Parse() on that handle or by destroying the handle.
+SH_IMPORT_EXPORT const Hlsl2Glsl_Diagnostic* C_DECL Hlsl2Glsl_GetDiagnostic(
+	const ShHandle handle, int index );
+
 } // extern "C"
 
 #endif // _HLSL2GLSL_INTERFACE_INCLUDED_

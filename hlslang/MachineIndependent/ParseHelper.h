@@ -9,6 +9,8 @@
 #include "SymbolTable.h"
 #include "localintermediate.h"
 
+class HlslDiagnosticStore;
+
 //
 // The following are extra variables needed during parsing, grouped together so
 // they can be passed to the parser without needing a global.
@@ -27,6 +29,7 @@ struct TParseContext
 	, lexAfterType(false)
 	, loopNestingLevel(0)
 	, inTypeParen(false)
+	, diagnosticStore(0)
 	{
 	}
 	
@@ -100,9 +103,14 @@ public:
 	const TType* currentFunctionType;  // the return type of the function that's currently being parsed
 	bool functionReturnsValue;   // true if a non-void function has a return
 	bool AfterEOF;
+
+	// When non-null, every error() is additionally captured here with its
+	// structured preprocessor origin. Not owned by the parse context.
+	HlslDiagnosticStore* diagnosticStore;
 };
 
-int PaParseString(char* source, TParseContext&, Hlsl2Glsl_ParseCallbacks* = NULL);
+int PaParseString(char* source, TParseContext&, Hlsl2Glsl_ParseCallbacks* = NULL,
+                  HlslDiagnosticStore* = NULL);
 void PaReservedWord();
 int PaIdentOrType(TString& id, TParseContext&, TSymbol*&);
 int PaParseComment(TSourceLoc &lineno, TParseContext&);

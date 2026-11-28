@@ -275,6 +275,7 @@ TFunction::TFunction(const TFunction& copyOf, TStructureMap& remapper) : TSymbol
 	mangledName = copyOf.mangledName;
 	op = copyOf.op;
 	defined = copyOf.defined;
+	nameLoc = copyOf.nameLoc;
 }
 
 TFunction* TFunction::clone(TStructureMap& remapper) 
