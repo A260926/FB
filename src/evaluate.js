@@ -8,6 +8,7 @@ var accessorPreamble = require('./utils/accessor-preamble');
 var inferType = require('./utils/infer-type');
 var isArrayLike = require('./utils/is-array-like');
 var sizeGetter = require('./utils/size-getter');
+var createRationalEvaluator = require('./utils/rational-derivatives').createEvaluator;
 
 var evaluatorCache = {};
 var codeCache = {};
@@ -34,7 +35,20 @@ module.exports = function (cacheKey, nurbs, accessors, debug, checkBounds, isBas
       totalDerivativeOrder += derivative[i];
     }
     if (hasWeights && totalDerivativeOrder > 1) {
+      if (!isBasis && totalDerivativeOrder <= 2) {
+        // Complete the homogeneous quotient rule for the second order. The
+        // generated code below stays the path for every other case.
+        return createRationalEvaluator(nurbs, derivative);
+      }
       throw new Error('Analytical derivative not implemented for rational b-splines with order n = ' + totalDerivativeOrder + '.');
+    }
+
+    if (hasWeights && totalDerivativeOrder > 0 && !isBasis && splineDimension === 2) {
+      // Rational surface derivatives are evaluated with the independent
+      // homogeneous quotient rule so that derivatives are exact when the
+      // weights vary in either or both parameter axes (the generated path is
+      // kept for basis evaluation and for rational curves).
+      return createRationalEvaluator(nurbs, derivative);
     }
   }
 

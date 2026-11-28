@@ -336,6 +336,101 @@ Compute the [support][support] of a point on the spline. That is, the integer in
 
 Transform a spline in-place using gl-matrix-style matrices (e.g. [gl-mat3](https://github.com/stackgl/gl-mat3) or [gl-mat4](https://github.com/stackgl/gl-mat4)). Modifies spline data and returns a reference to the spline.
 
+## Fairing
+
+`extras/fairing.js` provides direct sample-point dragging for NURBS surfaces:
+the user specifies fixed parameter anchors and, per solve, the 3D positions
+those anchors should reach. The surface deforms smoothly between them and the
+result is a new NURBS object with the same degree, knots, weights and boundary
+mode as the source; only the control point positions change.
+
+```javascript
+var createFairingPlan = require('nurbs/extras/fairing');
+
+// anchors are fixed [u, v] parameter pairs on the reference surface
+var plan = createFairingPlan(surface, { anchors: [[0.3, 0.4], [0.6, 0.5]], lambda: 0.01 });
+
+var result = plan.solve([
+  [x0, y0, z0],   // desired 3D position of anchor 0
+  [x1, y1, z1]    // desired 3D position of anchor 1
+]);
+
+result.status;                // 'ok' | 'inconsistent' | 'numerical_failure'
+result.surface;               // new nurbs object (null unless status === 'ok')
+result.energy;                // discrete fairing energy of the displacement
+result.constraintResidual;    // max per-coordinate anchor position error
+result.stationarityResidual;  // relative KKT stationarity residual
+```
+
+### Energy
+
+The displacement field `D(u, v)` uses the same rational basis as the source
+surface, with control point displacements as coefficients. The minimized
+quantity is
+
+```
+E = ∫ [ g^ac g^bd H_ab(D)·H_cd(D) + λ D·D ] sqrt(det(g)) du dv
+```
+
+where `g_ab = S_a·S_b` is the reference metric, `g^ab` its inverse,
+`H_ab(D) = D_ab − Σ_c Γ^c_ab D_c` is the covariant Hessian built from the
+Christoffel symbols `Γ^c_ab = Σ_d g^cd S_d·S_ab`, and `λ` is the supplied
+mass coefficient. Each environment coordinate uses this scalar covariant
+Hessian; this is a fairing energy, not a shell mechanics model. Second
+derivatives are analytical (the homogeneous quotient rule), never finite
+differences. The integral is a 6×6 Gauss-Legendre product rule on every
+nonzero knot rectangle, and that discrete energy is the definition used by
+the solver. Control-grid Laplacians, plain UV second differences and
+Laplace–Beltrami-only smoothing are *not* used.
+
+### Snapshot and solve lifecycle
+
+Construction deep-copies the reference surface, the anchor parameters, the
+weights and the knots. The energy matrix and the fixed constraint system are
+assembled and factorized exactly once (`plan.assemblyCount` and
+`plan.factorizationCount` stay at 1). Every `solve(targets)` only updates the
+constraint right-hand side, so later mutation of the source spline, or
+transforming a returned surface, cannot affect the plan. The anchor constraints
+are imposed exactly (`Σ R_ij(anchor) ΔP_ij = target − S(anchor)`), not with a
+penalty. Duplicate and linearly dependent rows are accepted; a consistent
+system yields the unique minimum-energy solution, while conflicting targets
+return `status: 'inconsistent'` with `surface: null`.
+
+### Status and residuals
+
+- `'ok'`: constraints satisfied and the minimum-energy solution found. The
+  position residual and the relative KKT stationarity residual are both at
+  most `1e-8` at normal scale and are reported as computed.
+- `'inconsistent'`: the hard constraints cannot be satisfied (the residual is
+  reported; `surface` is `null`).
+- `'numerical_failure'`: the fixed factorization or the reported residuals
+  could not be computed reliably; `surface` is `null`. A stagnated solve is
+  never reported as `'ok'`.
+
+The stationarity residual is
+`||A ΔP + Bᵀ μ||∞ / max(1, ||A ΔP||∞, ||Bᵀ μ||∞)`.
+
+### Scope
+
+Only 3D two-parameter surfaces with nested-array control points, degree 2 or
+3 in each direction, explicitly clamped open knots, single interior knots and
+positive weights are accepted. The parameter domain need not be the unit
+square. Up to 128 control points and 1–32 anchors are supported, `λ ∈
+[1e-5, 1]`, coordinates and weights are bounded as documented in
+`createFairingPlan`, and the reference surface must be regular at every
+integration point (tangent sine at least `1e-6`). Violations throw
+`RangeError` before any input is modified. Periodic axes, poles and ndarray
+control input are not supported by this entry point.
+
+The operator assembly lives in `src/variational/surface-operator.js` and the
+constraint solver / result lifecycle in `src/variational/fairing-plan.js`.
+`examples/fairing_obj.cjs` drags sample points on a nonplanar positive-weight
+surface and writes the faired mesh (v/vn/f) as OBJ:
+
+```bash
+$ node examples/fairing_obj.cjs out.obj
+```
+
 ## References
 
 - \[1\] Floater, M. S. [Evaluation and Properties of the Derivative of a NURBS Curve][floater]. Mathematical Methods in Computer Aided Geometric Design II 261–274 (1992). doi:10.1016/b978-0-12-460510-7.50023-9
