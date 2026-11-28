@@ -18,6 +18,7 @@
 #include <blend2d/pipeline/piperuntime_p.h>
 #include <blend2d/pixelops/scalar_p.h>
 #include <blend2d/pipeline/reference/fixedpiperuntime_p.h>
+#include <blend2d/raster/affinemask_p.h>
 #include <blend2d/raster/edgebuilder_p.h>
 #include <blend2d/raster/rastercontext_p.h>
 #include <blend2d/raster/rastercontextops_p.h>
@@ -1009,8 +1010,13 @@ static BL_INLINE void release_batch_fetch_data(BLRasterContextImpl* ctx_impl, Re
         if (command.retains_style_fetch_data())
           command._source.fetch_data->release(ctx_impl);
 
-        if (command.retains_mask_image_data())
-          ImageInternal::release_impl<RCMode::kMaybe>(command._payload.box_mask_a.mask_image_i.ptr);
+        if (command.retains_mask_image_data()) {
+          // Both mask payloads keep the retained image impl as their first member.
+          BLImageImpl* mask_impl = command.is_fill_box_mask_affine()
+            ? command._payload.box_mask_affine.mask_image_i.ptr
+            : command._payload.box_mask_a.mask_image_i.ptr;
+          ImageInternal::release_impl<RCMode::kMaybe>(mask_impl);
+        }
       }
       command_data += IntOps::bit_size_of<BLBitWord>();
     }
@@ -3170,6 +3176,143 @@ BL_NOINLINE BLResult fill_clipped_box_masked_a<kAsync>(
 
   return enqueue_command(ctx_impl, command, qy0, ds.fetch_data, [&](RenderCommand* command) noexcept {
     ObjectInternal::retain_impl<RCMode::kMaybe>(command->_payload.box_mask_a.mask_image_i.ptr);
+    // Mark the retained image so it is released once the batch is fully processed.
+    command->add_flags(RenderCommandFlags::kRetainsMaskImageData);
+    ctx_impl->worker_mgr()._command_appender.mark_fetch_data();
+  });
+}
+
+// bl::RasterEngine - ContextImpl - Internals - Fill Mask (Affine)
+// ===============================================================
+
+// Geometry of a transformed A8 mask fill that is shared by both rendering modes: the inverse mapping parameters and
+// the clipped device box that has to be rasterized.
+struct AffineMaskGeometry {
+  AffineMask::AffineMaskParams params;
+  BLBoxI box;
+  bool visible;
+};
+
+static BLResult compute_affine_mask_geometry(
+    BLRasterContextImpl* ctx_impl, const BLPoint& origin, const BLRectI& mask_rect,
+    AffineMaskGeometry& out) noexcept {
+
+  const BLMatrix2D& m = ctx_impl->final_transform();
+  if (!Math::is_finite(m.m00, m.m01, m.m10, m.m11, m.m20, m.m21, origin.x, origin.y))
+    return bl_make_error(BL_ERROR_INVALID_VALUE);
+
+  BLMatrix2D inv;
+  BLResult result = BLMatrix2D::invert(inv, m);
+  if (result != BL_SUCCESS)
+    return result;
+
+  // A device pixel can get non-zero coverage only when one of its four bilinear taps lands inside the selection. In
+  // mask coordinates that is the region [area-0.5, area+size+0.5); in user space, relative to the origin, it spans
+  // [-0.5, w+0.5] x [-0.5, h+0.5]. Mapping these (already half-pixel-expanded) corners through the final transform
+  // and taking the bounding box gives the exact device bounds for any scale (including magnification), rotation or
+  // shear, without relying on a fixed one-pixel ring.
+  double x0u = origin.x - 0.5;
+  double y0u = origin.y - 0.5;
+  double x1u = origin.x + double(mask_rect.w) + 0.5;
+  double y1u = origin.y + double(mask_rect.h) + 0.5;
+
+  BLPoint c0 = m.map_point(x0u, y0u);
+  BLPoint c1 = m.map_point(x1u, y0u);
+  BLPoint c2 = m.map_point(x1u, y1u);
+  BLPoint c3 = m.map_point(x0u, y1u);
+
+  double bx0 = bl_min(bl_min(c0.x, c1.x), bl_min(c2.x, c3.x));
+  double by0 = bl_min(bl_min(c0.y, c1.y), bl_min(c2.y, c3.y));
+  double bx1 = bl_max(bl_max(c0.x, c1.x), bl_max(c2.x, c3.x));
+  double by1 = bl_max(bl_max(c0.y, c1.y), bl_max(c2.y, c3.y));
+
+  // Convert the device-space coverage region to integer pixel bounds. A pixel at integer index `i` has its center at
+  // `i + 0.5`, so a pixel can be non-zero only while `bx0 <= center < bx1`. Rounding with a half-pixel slack on every
+  // edge guarantees no covered pixel is ever excluded under magnification (the extra boundary pixels sample to zero
+  // coverage and leave the destination untouched).
+  int32_t dx0 = Math::floor_to_int(bx0 - 0.5);
+  int32_t dy0 = Math::floor_to_int(by0 - 0.5);
+  int32_t dx1 = Math::floor_to_int(bx1 - 0.5) + 1;
+  int32_t dy1 = Math::floor_to_int(by1 - 0.5) + 1;
+
+  // The clip box is already in device pixel coordinates and bounded by the destination image.
+  const BLBoxI& clip = ctx_impl->final_clip_box_i();
+  dx0 = bl_max(dx0, clip.x0);
+  dy0 = bl_max(dy0, clip.y0);
+  dx1 = bl_min(dx1, clip.x1);
+  dy1 = bl_min(dy1, clip.y1);
+
+  out.visible = dx0 < dx1 && dy0 < dy1;
+  out.box.reset(dx0, dy0, dx1, dy1);
+
+  out.params.area_x = mask_rect.x;
+  out.params.area_y = mask_rect.y;
+  out.params.area_w = mask_rect.w;
+  out.params.area_h = mask_rect.h;
+  out.params.origin_x = origin.x;
+  out.params.origin_y = origin.y;
+  out.params.inv_m00 = inv.m00;
+  out.params.inv_m01 = inv.m01;
+  out.params.inv_m10 = inv.m10;
+  out.params.inv_m11 = inv.m11;
+  out.params.inv_m20 = inv.m20;
+  out.params.inv_m21 = inv.m21;
+
+  return BL_SUCCESS;
+}
+
+template<RenderingMode kRM>
+static BLResult fill_clipped_box_mask_affine(
+    BLRasterContextImpl* ctx_impl, DispatchInfo di, DispatchStyle ds,
+    const BLImageCore* mask, const AffineMaskGeometry& geometry) noexcept;
+
+template<>
+BL_NOINLINE BLResult fill_clipped_box_mask_affine<kSync>(
+    BLRasterContextImpl* ctx_impl, DispatchInfo di, DispatchStyle ds,
+    const BLImageCore* mask, const AffineMaskGeometry& geometry) noexcept {
+
+  Pipeline::DispatchData dispatch_data;
+
+  di.add_fill_type(Pipeline::FillType::kMask);
+  BL_PROPAGATE(ensure_fetch_and_dispatch_data(ctx_impl, di.signature, ds.fetch_data, &dispatch_data));
+
+  RenderCommand::FillBoxMaskAffine payload;
+  payload.mask_image_i.ptr = ImageInternal::get_impl(mask);
+  payload.params.ptr = const_cast<AffineMask::AffineMaskParams*>(&geometry.params);
+  payload.box_i = geometry.box;
+
+  return CommandProcSync::fill_box_mask_affine(ctx_impl->sync_work_data, dispatch_data, di.alpha, payload, ds.fetch_data->get_pipeline_data());
+}
+
+template<>
+BL_NOINLINE BLResult fill_clipped_box_mask_affine<kAsync>(
+    BLRasterContextImpl* ctx_impl, DispatchInfo di, DispatchStyle ds,
+    const BLImageCore* mask, const AffineMaskGeometry& geometry) noexcept {
+
+  WorkerManager& mgr = ctx_impl->worker_mgr();
+
+  // The parameters must outlive this call, so they live in the command arena that is reset only after the batch is
+  // fully processed.
+  AffineMask::AffineMaskParams* params = mgr._allocator.allocNoAlignT<AffineMask::AffineMaskParams>();
+  if (BL_UNLIKELY(!params))
+    return bl_make_error(BL_ERROR_OUT_OF_MEMORY);
+  *params = geometry.params;
+
+  RenderCommand* command = mgr.current_command();
+
+  di.add_fill_type(Pipeline::FillType::kMask);
+  BL_PROPAGATE(ensure_fetch_and_dispatch_data(ctx_impl, di.signature, ds.fetch_data, command->pipe_dispatch_data()));
+
+  command->init_command(di.alpha);
+  command->init_fill_box_mask_affine(geometry.box, mask, params);
+
+  uint8_t qy0 = uint8_t(geometry.box.y0 >> ctx_impl->command_quantization_shift_aa());
+
+  return enqueue_command(ctx_impl, command, qy0, ds.fetch_data, [&](RenderCommand* command) noexcept {
+    ObjectInternal::retain_impl<RCMode::kMaybe>(command->_payload.box_mask_affine.mask_image_i.ptr);
+    command->add_flags(RenderCommandFlags::kRetainsMaskImageData);
+    // Ensure the command is visited during batch finalization even when the fill style is solid.
+    mgr._command_appender.mark_fetch_data();
   });
 }
 
@@ -3592,6 +3735,10 @@ static BLResult BL_CDECL fill_text_op_i_ext_impl(BLContextImpl* base_impl, const
 
 template<RenderingMode kRM>
 static BL_INLINE BLResult fill_unclipped_mask_d(BLRasterContextImpl* ctx_impl, DispatchInfo di, DispatchStyle ds, BLPoint dst, const BLImageCore* mask, BLRectI mask_rect) noexcept {
+  // The general affine path must always see the original selection rectangle; the aligned fast path may adjust a
+  // local copy below, but that adjustment must never leak into the fall-through.
+  const BLRectI original_mask_rect = mask_rect;
+
   if (ctx_impl->final_transform_type() <= BL_TRANSFORM_TYPE_TRANSLATE) {
     double startX = dst.x * ctx_impl->final_transform_fixed().m00 + ctx_impl->final_transform_fixed().m20;
     double startY = dst.y * ctx_impl->final_transform_fixed().m11 + ctx_impl->final_transform_fixed().m21;
@@ -3630,49 +3777,25 @@ static BL_INLINE BLResult fill_unclipped_mask_d(BLRasterContextImpl* ctx_impl, D
         return fill_clipped_box_masked_a<kRM>(ctx_impl, di, ds, BLBoxI(x0, y0, x1, y1), mask, BLPointI(mask_rect.x, mask_rect.y));
       }
 
-      // TODO: [Rendering Context] Masking support.
-      /*
-      BL_PROPAGATE(serializer.init_fetch_data_for_mask(ctx_impl));
-      serializer.mask_fetch_data()->init_image_source(mask, mask_rect);
-      if (!serializer.mask_fetch_data()->setup_pattern_blit(x0, y0))
-        return BL_SUCCESS;
-      */
+      // Non 24x8-aligned boxes fall through to the general affine path, which produces identical coverage.
     }
     else {
-      // TODO: [Rendering Context] Masking support.
-      /*
-      BL_PROPAGATE(serializer.init_fetch_data_for_mask(ctx_impl));
-      serializer.mask_fetch_data()->init_image_source(mask, mask_rect);
-      if (!serializer.mask_fetch_data()->setup_pattern_fx_fy(BL_RASTER_CONTEXT_PREFERRED_BLIT_EXTEND, ctx_impl->hints().pattern_quality, start_fx, start_fy))
-        return BL_SUCCESS;
-      */
-    }
-
-    /*
-    return fill_clipped_box_u<RenderCommandSerializerFlags::kMask>(ctx_impl, serializer, dst_box_u);
-    */
-  }
-
-  return bl_make_error(BL_ERROR_NOT_IMPLEMENTED);
-
-  // TODO: [Rendering Context] Masking support.
-  /*
-  else {
-    BLMatrix2D m(ctx_impl->final_transform());
-    m.translate(dst.x, dst.y);
-
-    BL_PROPAGATE(serializer.init_fetch_data_for_mask(ctx_impl));
-    serializer.mask_fetch_data()->init_image_source(mask, mask_rect);
-    if (!serializer.mask_fetch_data()->setup_pattern_affine(BL_RASTER_CONTEXT_PREFERRED_BLIT_EXTEND, ctx_impl->hints().pattern_quality, m)) {
-      serializer.rollback_fetch_data(ctx_impl);
-      return BL_SUCCESS;
+      // Fractional translation - handled by the general affine path below.
     }
   }
 
-  BLBox final_box(dst.x, dst.y, dst.x + double(mask_rect.w), dst.y + double(mask_rect.h));
-  return bl_raster_context_impl_finalize_blit(ctx_impl, serializer,
-         fill_unclipped_box<RenderCommandSerializerFlags::kMask>(ctx_impl, serializer, final_box));
-  */
+  // General path: arbitrary affine transformation and/or fractional origin. The mask is positioned through the
+  // context's final transformation and bilinearly sampled; the fill style keeps its own transformation untouched.
+  AffineMaskGeometry geometry;
+  BLResult result = compute_affine_mask_geometry(ctx_impl, dst, original_mask_rect, geometry);
+  if (result != BL_SUCCESS)
+    return result;
+
+  // Empty selection or fully clipped out - a successful operation that writes no pixels.
+  if (!geometry.visible)
+    return BL_SUCCESS;
+
+  return fill_clipped_box_mask_affine<kRM>(ctx_impl, di, ds, mask, geometry);
 }
 
 template<RenderingMode kRM>

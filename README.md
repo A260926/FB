@@ -93,3 +93,52 @@ License
 -------
 
   * [LICENSE.md](./LICENSE.md)
+
+Transformed Mask Fills (`BLContext::fill_mask`)
+-----------------------------------------------
+
+`fill_mask()` paints a fill style through an A8 mask image. In addition to the original integer, pixel-aligned
+fast path, the raster engine supports a general affine path that handles fractional (double) origins and any finite
+invertible context transformation - translation, rotation/reflection, scaling (including non-uniform), and shear.
+
+### Selection origin and coordinates
+
+  * The optional `mask_area` selects a sub-rectangle of the source A8 image. When omitted the whole image is used.
+  * The **top-left corner of the selection rectangle** is placed at the fill `origin` in user space - never the
+    `(0, 0)` corner of the full mask image. Passing a `mask_area` therefore does not shift the placement; pixels
+    outside the selection are simply not part of the rendered geometry.
+  * Mask pixel centers are at `(i + 0.5, j + 0.5)`. For every destination pixel center, the engine maps the device
+    coordinate back through the inverse of the context's final transformation and evaluates the mask with bilinear
+    interpolation.
+
+### Transparent filtering boundary
+
+  * Only mask pixels inside the selection rectangle are read. Any bilinear tap that falls outside the selection
+    contributes **zero** coverage. The footprint is not clamped to the edge and the last row/column is never
+    repeated, so a scaled or rotated mask fades out across its selection boundary instead of smearing border pixels.
+  * Non-zero pixels adjacent to the selection do not bleed in: they are outside the selected geometry and are never
+    sampled.
+
+### Two independent coordinate systems
+
+  * The mask is positioned using the context's final transformation.
+  * The fill style (a solid color, a `BLGradient`, or a `BLPattern`) keeps its own matrix, combined with the context
+    transformation through the regular style-transform machinery. The mask origin and `mask_area` offset are never
+    added to the style, so gradient/pattern coordinates are unaffected by where the mask is placed.
+  * The rectangular clip, global alpha and fill alpha continue to apply. Coverage is multiplied by the combined
+    alpha exactly once. With `BL_COMP_OP_SRC_COPY` a partially covered pixel interpolates between the old
+    destination and the source (a translucent source cannot erase the rest of the destination); `SRC_OVER` keeps its
+    standard source-over semantics.
+
+### Asynchronous ownership (copy-on-write)
+
+  * When a render call is queued on an asynchronous context, the mask image impl is retained for the lifetime of the
+    render batch and released once the batch has been fully processed.
+  * After queueing you may therefore release the caller-held `BLImage`, or call `make_mutable()`/modify a shared
+    image. Copy-on-write detaches your copy, so the queued command keeps rendering the pixels that were present at
+    call time; replacing the fill style or changing the transformation after the call likewise does not affect the
+    already queued operation. No target-sized temporary image is created and the context is never force-flushed.
+
+See `examples/affine_mask.cpp` for a self-contained program that generates an A8 mask and writes a rotated,
+fractionally positioned rendering to a PPM image.
+

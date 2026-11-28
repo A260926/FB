@@ -9,6 +9,7 @@
 #include <blend2d/core/context_p.h>
 #include <blend2d/geometry/commons_p.h>
 #include <blend2d/pipeline/pipedefs_p.h>
+#include <blend2d/raster/affinemask_p.h>
 #include <blend2d/raster/analyticrasterizer_p.h>
 #include <blend2d/raster/edgebuilder_p.h>
 #include <blend2d/raster/rendercommand_p.h>
@@ -82,6 +83,15 @@ static BL_INLINE BLResult fill_box_masked_a(WorkData& work_data, const Pipeline:
   fill_func(&work_data.ctx_data, &fill_data, fetch_data);
 
   return BL_SUCCESS;
+}
+
+static BL_INLINE BLResult fill_box_mask_affine(
+    WorkData& work_data, const Pipeline::DispatchData& dispatch_data, uint32_t alpha,
+    const RenderCommand::FillBoxMaskAffine& payload, const void* fetch_data) noexcept {
+
+  return AffineMask::render(
+    work_data.ctx_data, dispatch_data, fetch_data, alpha,
+    payload.mask_image_i.ptr, *payload.params.ptr, payload.box_i, work_data.work_zone);
 }
 
 static BL_NOINLINE BLResult fill_analytic(WorkData& work_data, const Pipeline::DispatchData& dispatch_data, uint32_t alpha, const EdgeStorage<int>* edge_storage, BLFillRule fill_rule, const void* fetch_data) noexcept {
