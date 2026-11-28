@@ -1,0 +1,6 @@
+binding_image 1 0.218751
+binding_graph 1 0.00698046
+binding_export0 1 0.00583508
+binding_export1 1 0.00459837
+binding_export2 1 0.0312998
+---

@@ -506,6 +506,20 @@ int mlt_frame_get_image(mlt_frame self,
                         int writable)
 {
     mlt_properties properties = MLT_FRAME_PROPERTIES(self);
+    int strict = mlt_properties_get_int(properties, "consumer.strict_video");
+
+    // In strict mode a failure is sticky: the lazy get_image stack has already
+    // been consumed, so subsequent calls must not retry it or fall back to a
+    // cached/test image. Return the first error unchanged.
+    if (strict) {
+        int prior = mlt_properties_get_int(properties, "video_error");
+        if (prior) {
+            if (buffer)
+                *buffer = NULL;
+            return prior;
+        }
+    }
+
     mlt_get_image get_image = mlt_frame_pop_get_image(self);
     mlt_image_format requested_format = *format;
     int error = 0;
@@ -515,6 +529,29 @@ int mlt_frame_get_image(mlt_frame self,
                                "image_count",
                                mlt_properties_get_int(properties, "image_count") - 1);
         error = get_image(self, buffer, format, width, height, writable);
+
+        if (strict) {
+            // A callback that reports success but produces no image is an error,
+            // not a reason to synthesize a test card.
+            if (!error && (!buffer || !*buffer))
+                error = 1;
+            if (!error && mlt_frame_has_convert_image(self) && requested_format != mlt_image_none) {
+                error = mlt_frame_convert_image(self, buffer, format, requested_format);
+                if (!error && (!buffer || !*buffer))
+                    error = 1;
+            }
+            if (error) {
+                mlt_properties_set_int(properties, "video_error", error);
+                if (buffer)
+                    *buffer = NULL;
+                return error;
+            }
+            mlt_properties_set_int(properties, "width", *width);
+            mlt_properties_set_int(properties, "height", *height);
+            mlt_properties_set_int(properties, "format", *format);
+            return 0;
+        }
+
         if (!error && buffer && *buffer) {
             mlt_properties_set_int(properties, "width", *width);
             mlt_properties_set_int(properties, "height", *height);
@@ -530,10 +567,26 @@ int mlt_frame_get_image(mlt_frame self,
         *width = mlt_properties_get_int(properties, "width");
         *height = mlt_properties_get_int(properties, "height");
         if (mlt_frame_has_convert_image(self) && *buffer && requested_format != mlt_image_none) {
-            mlt_frame_convert_image(self, buffer, format, requested_format);
+            error = mlt_frame_convert_image(self, buffer, format, requested_format);
+            if (strict && error) {
+                // Fall back to the original buffer/format the frame held; the
+                // conversion failure is still a hard error in strict mode.
+                *buffer = mlt_properties_get_data(properties, "image", NULL);
+                *format = mlt_properties_get_int(properties, "format");
+                mlt_properties_set_int(properties, "video_error", error);
+                if (buffer)
+                    *buffer = NULL;
+                return error;
+            }
             mlt_properties_set_int(properties, "format", *format);
         }
+        if (strict && (!buffer || !*buffer)) {
+            mlt_properties_set_int(properties, "video_error", 1);
+            return 1;
+        }
     } else {
+        // A truly blank frame (timeline gap) is still allowed to generate a test
+        // image in strict mode; only real sources can fail decoding.
         error = generate_test_image(properties, buffer, format, width, height, writable);
     }
 
@@ -1223,7 +1276,18 @@ static int get_image_from_service(mlt_frame self,
 
     copy_consumer_image_hints(frame, self);
     flatten_foreign_movit(self, frame, format);
-    mlt_frame_get_image(frame, buffer, format, width, height, writable);
+    // The strict-video contract must reach the actual source frame; an outer
+    // frame's property is not enough to make a nested source fail loudly.
+    if (mlt_properties_get_int(MLT_FRAME_PROPERTIES(self), "consumer.strict_video"))
+        mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "consumer.strict_video", 1);
+    int error = mlt_frame_get_image(frame, buffer, format, width, height, writable);
+    if (error) {
+        // Propagate the source's first error rather than hiding it behind a
+        // successful outer frame. Do not share a partial image upward.
+        if (buffer)
+            *buffer = NULL;
+        return error;
+    }
     share_image(self, frame, (buffer && *buffer) ? *buffer : NULL);
     return 0;
 }

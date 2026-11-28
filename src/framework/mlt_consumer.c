@@ -109,6 +109,11 @@ typedef struct
     int process_head;
     atomic_int started;
     pthread_t *threads; /**< used to deallocate all threads */
+    /* strict video state */
+    int strict_video;                 /**< strict video rendering is active for this run */
+    atomic_int strict_failed;         /**< a strict render reported failure */
+    atomic_int strict_stopped;        /**< rt_frame already reported a failure */
+    atomic_int strict_failure_position; /**< earliest failing program position + 1, or 0 */
 } consumer_private;
 
 static void mlt_consumer_property_changed(mlt_properties owner, mlt_consumer self, mlt_event_data);
@@ -186,6 +191,7 @@ int mlt_consumer_init(mlt_consumer self, void *child, mlt_profile profile)
         mlt_events_register(properties, "consumer-stopped");
         mlt_events_register(properties, "consumer-thread-create");
         mlt_events_register(properties, "consumer-thread-join");
+        mlt_events_register(properties, "consumer-video-error");
         mlt_events_listen(properties,
                           self,
                           "consumer-frame-show",
@@ -469,6 +475,147 @@ static void set_image_format(mlt_consumer self)
     }
 }
 
+/** Render one frame's video, honouring strict-video mode.
+ *
+ * In strict mode a failed image fetch marks the frame as failed (\c rendered is
+ * only ever set on success) and latches the consumer's strict failure. The
+ * caller decides when the failure is reported so that reporting happens in
+ * program order on the thread calling mlt_consumer_rt_frame().
+ *
+ * \private \memberof mlt_consumer_s
+ * \return true if the render failed
+ */
+
+static int consumer_render_video(mlt_consumer self,
+                                 mlt_frame frame,
+                                 mlt_image_format *format,
+                                 int *width,
+                                 int *height,
+                                 int *error_out)
+{
+    consumer_private *priv = self->local;
+    mlt_properties properties = MLT_CONSUMER_PROPERTIES(self);
+    mlt_properties frame_properties = MLT_FRAME_PROPERTIES(frame);
+    int strict = priv->strict_video;
+    uint8_t *image = NULL;
+
+    mlt_events_fire(properties, "consumer-frame-render", mlt_event_data_from_frame(frame));
+    mlt_properties_set_int(frame_properties, "consumer.strict_video", strict ? 1 : 0);
+
+    int error = 0;
+    mlt_log_timings_begin();
+    error = mlt_frame_get_image(frame, &image, format, width, height, 0);
+    mlt_log_timings_end(NULL, "mlt_frame_get_image");
+
+    if (!strict) {
+        mlt_properties_set_int(frame_properties, "rendered", 1);
+        if (error_out)
+            *error_out = 0;
+        return 0;
+    }
+
+    // A callback reporting success without leaving an image is treated as an
+    // error so a later get_image cannot hand the caller a test card.
+    if (!error && !image)
+        error = 1;
+
+    if (error) {
+        if (!mlt_properties_get_int(frame_properties, "video_error"))
+            mlt_properties_set_int(frame_properties, "video_error", error);
+        mlt_properties_set_int(frame_properties, "_strict_video_failed", 1);
+        mlt_properties_set_int(frame_properties, "rendered", 0);
+        // Latch the earliest failing program position so workers racing in
+        // completion order still report the failure that breaks program order.
+        int position = (int) mlt_frame_get_position(frame) + 1;
+        int current = atomic_load(&priv->strict_failure_position);
+        while (current == 0 || position < current) {
+            if (atomic_compare_exchange_weak(&priv->strict_failure_position,
+                                             &current,
+                                             position))
+                break;
+        }
+        atomic_store(&priv->strict_failed, 1);
+        if (error_out)
+            *error_out = error;
+        return error;
+    }
+
+    mlt_properties_set_int(frame_properties, "rendered", 1);
+    if (error_out)
+        *error_out = 0;
+    return 0;
+}
+
+/** True when a strict-video frame has finished rendering, successfully or not.
+ *
+ * \private \memberof mlt_consumer_s
+ */
+static int consumer_frame_complete(mlt_frame frame)
+{
+    if (!frame)
+        return 0;
+    mlt_properties properties = MLT_FRAME_PROPERTIES(frame);
+    return mlt_properties_get_int(properties, "rendered")
+           || mlt_properties_get_int(properties, "_strict_video_failed");
+}
+
+/** Report a strict-video failure exactly once.
+ *
+ * Sets \c video_error and \c video_error_position on the consumer and fires
+ * the \c consumer-video-error event with the failed frame. Must be called on
+ * the thread invoking mlt_consumer_rt_frame() and without the queue lock held.
+ *
+ * \private \memberof mlt_consumer_s
+ */
+
+static void consumer_report_video_error(mlt_consumer self, mlt_frame frame, int error)
+{
+    consumer_private *priv = self->local;
+    mlt_properties properties = MLT_CONSUMER_PROPERTIES(self);
+    int expected = 0;
+
+    if (!atomic_compare_exchange_strong(&priv->strict_stopped, &expected, 1))
+        return;
+
+    // Wake any worker parked in its wait loop so it can observe the stop
+    // without waiting for stop(). Done before the event is fired so user
+    // callbacks never run with the queue lock held.
+    pthread_mutex_lock(&priv->queue_mutex);
+    pthread_cond_broadcast(&priv->queue_cond);
+    pthread_mutex_unlock(&priv->queue_mutex);
+
+    // Keep a reference for the event callback so listeners may retain the
+    // frame beyond the synchronous fire; the delivery path closes its own
+    // reference afterwards.
+    mlt_properties_inc_ref(MLT_FRAME_PROPERTIES(frame));
+    mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "video_error", error);
+    mlt_properties_set_int(properties, "video_error", error);
+    mlt_properties_set_position(properties,
+                                "video_error_position",
+                                mlt_frame_get_position(frame));
+    mlt_events_fire(properties, "consumer-video-error", mlt_event_data_from_frame(frame));
+    mlt_frame_close(frame);
+}
+
+/** Clear strict-video failure state for a fresh run.
+ *
+ * \private \memberof mlt_consumer_s
+ */
+
+static void consumer_reset_strict_state(mlt_consumer self)
+{
+    consumer_private *priv = self->local;
+    mlt_properties properties = MLT_CONSUMER_PROPERTIES(self);
+
+    priv->strict_video = mlt_properties_get_int(properties, "strict_video");
+    atomic_store(&priv->strict_failed, 0);
+    atomic_store(&priv->strict_stopped, 0);
+    atomic_store(&priv->strict_failure_position, 0);
+    mlt_properties_clear(properties, "video_error");
+    mlt_properties_clear(properties, "video_error_position");
+}
+
+
 /** Start the consumer.
  *
  * \public \memberof mlt_consumer_s
@@ -566,6 +713,9 @@ int mlt_consumer_start(mlt_consumer self)
 
     // Set the real_time preference
     priv->real_time = mlt_properties_get_int(properties, "real_time");
+
+    // Reset strict-video state for a fresh run (clears the previous error).
+    consumer_reset_strict_state(self);
 
     // For worker threads implementation, buffer must be at least # threads
     if (abs(priv->real_time) > 1
@@ -853,22 +1003,31 @@ static void *consumer_read_ahead_thread(void *arg)
 
         // Get the image of the first frame
         if (!video_off) {
-            mlt_events_fire(MLT_CONSUMER_PROPERTIES(self),
-                            "consumer-frame-render",
-                            mlt_event_data_from_frame(frame));
-            mlt_frame_get_image(frame, &image, &priv->image_format, &width, &height, 0);
+            consumer_render_video(self, frame, &priv->image_format, &width, &height, NULL);
+            last_pos = start_pos = pos = mlt_frame_get_position(frame);
+        } else {
+            mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
+            last_pos = start_pos = pos = mlt_frame_get_position(frame);
         }
+    }
 
-        // Mark as rendered
-        mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
-        last_pos = start_pos = pos = mlt_frame_get_position(frame);
+    // A first-frame strict failure must still deliver that frame so rt_frame can
+    // report it in program order before stopping intake.
+    if (frame && priv->strict_video && atomic_load(&priv->strict_failed)) {
+        pthread_mutex_lock(&priv->queue_mutex);
+        mlt_deque_push_back(priv->queue, frame);
+        pthread_cond_broadcast(&priv->queue_cond);
+        pthread_mutex_unlock(&priv->queue_mutex);
+        frame = NULL;
     }
 
     // Get the starting time (can ignore the times above)
     gettimeofday(&ante, NULL);
 
-    // Continue to read ahead
-    while (priv->ahead) {
+    // Continue to read ahead. A strict failure queues the failed frame above
+    // and then stops intake; frames already queued remain for delivery.
+    while (priv->ahead && !(priv->strict_video && atomic_load(&priv->strict_failed))
+           && frame) {
         // Get the maximum size of the buffer
         int buffer = (priv->speed == 0) ? 1
                                         : MAX(mlt_properties_get_int(properties, "buffer"), 0) + 1;
@@ -885,6 +1044,11 @@ static void *consumer_read_ahead_thread(void *arg)
         }
         pthread_cond_broadcast(&priv->queue_cond);
         pthread_mutex_unlock(&priv->queue_mutex);
+
+        // Stop pulling new program frames once a failure has been reported.
+        // Already queued frames are valid and must still be delivered first.
+        if (priv->strict_video && atomic_load(&priv->strict_failed))
+            break;
 
         mlt_log_timings_begin();
         // Get the next frame
@@ -933,16 +1097,11 @@ static void *consumer_read_ahead_thread(void *arg)
                 height = mlt_properties_get_int(properties, "height");
 
                 // Get the image
-                mlt_events_fire(MLT_CONSUMER_PROPERTIES(self),
-                                "consumer-frame-render",
-                                mlt_event_data_from_frame(frame));
-                mlt_log_timings_begin();
-                mlt_frame_get_image(frame, &image, &priv->image_format, &width, &height, 0);
-                mlt_log_timings_end(NULL, "mlt_frame_get_image");
+                consumer_render_video(self, frame, &priv->image_format, &width, &height, NULL);
+            } else {
+                // Indicate the rendered image is available.
+                mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
             }
-
-            // Indicate the rendered image is available.
-            mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
 
             // Reset consecutively-skipped counter
             skipped = 0;
@@ -958,6 +1117,17 @@ static void *consumer_read_ahead_thread(void *arg)
                 count = 1;
                 mlt_log_verbose(self, "too many frames dropped - forcing next frame\n");
             }
+        }
+
+        // Strict mode: a failed render stops intake. Queue the failed frame so
+        // rt_frame can report it in program order, then stop pulling frames.
+        if (priv->strict_video && atomic_load(&priv->strict_failed)) {
+            pthread_mutex_lock(&priv->queue_mutex);
+            mlt_deque_push_back(priv->queue, frame);
+            pthread_cond_broadcast(&priv->queue_cond);
+            pthread_mutex_unlock(&priv->queue_mutex);
+            frame = NULL;
+            break;
         }
 
         // Get the time to process this frame
@@ -1011,18 +1181,35 @@ static void *consumer_read_ahead_thread(void *arg)
         }
     }
 
-    // Remove the last frame
-    mlt_frame_close(frame);
+    // Remove the last frame. On a strict failure stop() may still need this
+    // frame to be visible to delivery; it is the failed frame we just queued.
+    if (frame)
+        mlt_frame_close(frame);
 
-    // Wipe the queue
+    // A strict failure leaves the queued frames for mlt_consumer_rt_frame to
+    // deliver (frames before the failure) and to discard (the failure and
+    // everything after it). Park here until stop() releases us instead of
+    // destroying the queue underneath the delivery thread.
+    if (priv->strict_video && atomic_load(&priv->strict_failed) && priv->ahead) {
+        pthread_mutex_lock(&priv->queue_mutex);
+        while (priv->ahead)
+            pthread_cond_wait(&priv->queue_cond, &priv->queue_mutex);
+        pthread_mutex_unlock(&priv->queue_mutex);
+    }
+
+    // Wipe the queue. Take ownership of the deque and close its frames under
+    // the lock so a waiting mlt_consumer_rt_frame observes the empty queue.
     pthread_mutex_lock(&priv->queue_mutex);
-    while (mlt_deque_count(priv->queue))
-        mlt_frame_close(mlt_deque_pop_back(priv->queue));
-
-    // Close the queue
-    mlt_deque_close(priv->queue);
+    mlt_deque queue = priv->queue;
     priv->queue = NULL;
+    while (queue && mlt_deque_count(queue))
+        mlt_frame_close(mlt_deque_pop_back(queue));
+    pthread_cond_broadcast(&priv->queue_cond);
+    priv->ahead = 0;
     pthread_mutex_unlock(&priv->queue_mutex);
+
+    if (queue)
+        mlt_deque_close(queue);
 
     mlt_events_fire(MLT_CONSUMER_PROPERTIES(self), "consumer-thread-stopped", mlt_event_data_none());
 
@@ -1091,12 +1278,15 @@ static void *consumer_worker_thread(void *arg)
 
     mlt_events_fire(properties, "consumer-thread-started", mlt_event_data_none());
 
-    // Continue to read ahead
-    while (priv->ahead) {
+    // Continue to read ahead. Once a strict-video failure is latched, keep
+    // rendering frames that come before the failure so delivery stays in
+    // program order; do not start frames at or after it.
+    while (priv->ahead && !(priv->strict_video && atomic_load(&priv->strict_stopped))) {
         // Get the next unprocessed frame from the work queue
         pthread_mutex_lock(&priv->queue_mutex);
         int index = first_unprocessed_frame(self);
-        while (priv->ahead && index >= mlt_deque_count(priv->queue)) {
+        while (priv->ahead && !(priv->strict_video && atomic_load(&priv->strict_stopped))
+               && index >= mlt_deque_count(priv->queue)) {
             mlt_log_debug(MLT_CONSUMER_SERVICE(self),
                           "waiting in worker index = %d queue count = %d\n",
                           index,
@@ -1105,8 +1295,17 @@ static void *consumer_worker_thread(void *arg)
             index = first_unprocessed_frame(self);
         }
 
-        // Mark the frame for processing
-        frame = mlt_deque_peek(priv->queue, index);
+        frame = NULL;
+        if (priv->ahead && index < mlt_deque_count(priv->queue)
+            && !(priv->strict_video && atomic_load(&priv->strict_stopped))) {
+            mlt_frame candidate = MLT_FRAME(mlt_deque_peek(priv->queue, index));
+            int failure_position = atomic_load(&priv->strict_failure_position);
+            // After a failure has been seen, ignore frames at or beyond it:
+            // they cannot be delivered, and rendering them wastes work.
+            if (!(priv->strict_video && failure_position && candidate
+                  && (int) mlt_frame_get_position(candidate) + 1 >= failure_position))
+                frame = candidate;
+        }
         if (frame) {
             mlt_log_debug(MLT_CONSUMER_SERVICE(self),
                           "worker processing index = %d frame " MLT_POSITION_FMT
@@ -1139,12 +1338,10 @@ static void *consumer_worker_thread(void *arg)
             // Fetch width/height again
             width = mlt_properties_get_int(properties, "width");
             height = mlt_properties_get_int(properties, "height");
-            mlt_events_fire(MLT_CONSUMER_PROPERTIES(self),
-                            "consumer-frame-render",
-                            mlt_event_data_from_frame(frame));
-            mlt_frame_get_image(frame, &image, &format, &width, &height, 0);
+            consumer_render_video(self, frame, &format, &width, &height, NULL);
+        } else {
+            mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
         }
-        mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
         mlt_frame_close(frame);
 
         // Tell a waiting thread (non-realtime main consumer thread) that we are done.
@@ -1418,10 +1615,24 @@ void mlt_consumer_purge(mlt_consumer self)
 
 static mlt_frame worker_get_frame(mlt_consumer self, mlt_properties properties)
 {
-    // Frame to return
+    // Buffer to return
     mlt_frame frame = NULL;
     consumer_private *priv = self->local;
     int threads = abs(priv->real_time);
+
+    // Once a strict-video failure has been reported this run yields nothing
+    // more. Return immediately rather than waiting for frames that will never
+    // be produced.
+    if (priv->strict_video && atomic_load(&priv->strict_stopped)) {
+        pthread_mutex_lock(&priv->queue_mutex);
+        mlt_frame dropped = priv->queue ? mlt_deque_pop_front(priv->queue) : NULL;
+        pthread_cond_broadcast(&priv->queue_cond);
+        pthread_mutex_unlock(&priv->queue_mutex);
+        if (dropped)
+            mlt_frame_close(dropped);
+        return NULL;
+    }
+
     int audio_off = mlt_properties_get_int(properties, "audio_off");
     int samples = 0;
     void *audio = NULL;
@@ -1442,7 +1653,8 @@ static mlt_frame worker_get_frame(mlt_consumer self, mlt_properties properties)
 
         // Fill the work queue.
         int i = buffer;
-        while (priv->ahead && i--) {
+        while (priv->ahead && i--
+               && !(priv->strict_video && atomic_load(&priv->strict_failed))) {
             frame = mlt_consumer_get_frame(self);
             if (frame) {
                 // Process the audio
@@ -1478,8 +1690,10 @@ static mlt_frame worker_get_frame(mlt_consumer self, mlt_properties properties)
     //	mlt_log_verbose( MLT_CONSUMER_SERVICE(self), "size %d done count %d work count %d process_head %d\n",
     //		threads, first_unprocessed_frame( self ), mlt_deque_count( priv->queue ), priv->process_head );
 
-    // Feed the work queupriv->speede
-    while (priv->ahead && mlt_deque_count(priv->queue) < buffer) {
+    // Feed the work queue. Stop pulling new frames after a strict failure, but
+    // leave already-queued frames for delivery.
+    while (priv->ahead && !(priv->strict_video && atomic_load(&priv->strict_failed))
+           && mlt_deque_count(priv->queue) < buffer) {
         frame = mlt_consumer_get_frame(self);
         if (frame) {
             // Process the audio
@@ -1503,11 +1717,20 @@ static mlt_frame worker_get_frame(mlt_consumer self, mlt_properties properties)
         }
     }
 
-    // Wait if not realtime.
-    while (priv->ahead && priv->real_time < 0 && !priv->is_purge
-           && !(mlt_properties_get_int(MLT_FRAME_PROPERTIES(
-                                           MLT_FRAME(mlt_deque_peek_front(priv->queue))),
-                                       "rendered"))) {
+    // Wait if not realtime. A frame counts as done when it either rendered
+    // successfully or was marked as a strict-video failure. After a strict
+    // failure also stop waiting on frames at or beyond the failure position:
+    // they will never render and must not block delivery of the failure.
+    while (priv->ahead && priv->real_time < 0 && !priv->is_purge && priv->queue) {
+        pthread_mutex_lock(&priv->queue_mutex);
+        mlt_frame head = priv->queue ? MLT_FRAME(mlt_deque_peek_front(priv->queue)) : NULL;
+        int failure_position = atomic_load(&priv->strict_failure_position);
+        int done = !priv->queue || priv->is_purge || consumer_frame_complete(head)
+                   || (priv->strict_video && failure_position && head
+                       && (int) mlt_frame_get_position(head) + 1 >= failure_position);
+        pthread_mutex_unlock(&priv->queue_mutex);
+        if (done)
+            break;
         pthread_mutex_lock(&priv->done_mutex);
         pthread_cond_wait(&priv->done_cond, &priv->done_mutex);
         pthread_mutex_unlock(&priv->done_mutex);
@@ -1573,6 +1796,54 @@ static mlt_frame worker_get_frame(mlt_consumer self, mlt_properties properties)
     return frame;
 }
 
+/** Apply strict-video delivery policy to a frame popped from the queue.
+ *
+ * Returns the frame unchanged when it rendered successfully, reports and
+ * returns NULL when it is the failed frame, and discards incomplete frames that
+ * will never render because intake stopped after a failure. Reporting happens
+ * here on the caller's thread, in program order, never in a worker.
+ *
+ * \private \memberof mlt_consumer_s
+ */
+static mlt_frame consumer_strict_deliver(mlt_consumer self, mlt_frame frame)
+{
+    consumer_private *priv = self->local;
+
+    if (!priv->strict_video)
+        return frame;
+    if (!frame)
+        return NULL;
+    if (atomic_load(&priv->strict_stopped)) {
+        // A failure was already reported; this run delivers nothing more.
+        mlt_frame_close(frame);
+        return NULL;
+    }
+
+    mlt_properties frame_properties = MLT_FRAME_PROPERTIES(frame);
+    int failure_position = atomic_load(&priv->strict_failure_position);
+    int position = (int) mlt_frame_get_position(frame) + 1;
+
+    // Report only once this frame is at or before the earliest failure. A
+    // frame after the failure must never be handed to the caller.
+    if (failure_position && position >= failure_position) {
+        if (mlt_properties_get_int(frame_properties, "_strict_video_failed")) {
+            int error = mlt_properties_get_int(frame_properties, "video_error");
+            if (!error)
+                error = 1;
+            consumer_report_video_error(self, frame, error);
+        }
+        mlt_frame_close(frame);
+        return NULL;
+    }
+
+    if (mlt_properties_get_int(frame_properties, "rendered"))
+        return frame;
+
+    // Not rendered and not the failure: it cannot be delivered.
+    mlt_frame_close(frame);
+    return NULL;
+}
+
 /** Get the next frame from the producer connected to a consumer.
  *
  * Typically, one uses this instead of \p mlt_consumer_get_frame to make
@@ -1596,7 +1867,7 @@ mlt_frame mlt_consumer_rt_frame(mlt_consumer self)
     // Check if the user has requested real time or not
     if (priv->real_time > 1 || priv->real_time < -1) {
         // see above
-        return worker_get_frame(self, properties);
+        return consumer_strict_deliver(self, worker_get_frame(self, properties));
     } else if (priv->real_time == 1 || priv->real_time == -1) {
         int size = 1;
         int buffer = mlt_properties_get_int(properties, "buffer");
@@ -1615,7 +1886,10 @@ mlt_frame mlt_consumer_rt_frame(mlt_consumer self)
         // Get frame from queue
         pthread_mutex_lock(&priv->queue_mutex);
         mlt_log_timings_begin();
-        while (priv->ahead && mlt_deque_count(priv->queue) < size) {
+        while (priv->ahead
+               && mlt_deque_count(priv->queue) < size
+               && !(priv->strict_video && atomic_load(&priv->strict_stopped))
+               && priv->queue != NULL) {
             pthread_cond_wait(&priv->queue_cond, &priv->queue_mutex);
             if (priv->speed == 0) {
                 size = 1;
@@ -1625,31 +1899,61 @@ mlt_frame mlt_consumer_rt_frame(mlt_consumer self)
                 priv->preroll = 0;
             }
         }
-        frame = mlt_deque_pop_front(priv->queue);
+        frame = priv->queue ? mlt_deque_pop_front(priv->queue) : NULL;
         mlt_log_timings_end(NULL, "wait_for_frame_queue");
         pthread_cond_broadcast(&priv->queue_cond);
         pthread_mutex_unlock(&priv->queue_mutex);
-        if (priv->real_time == 1 && frame
-            && !mlt_properties_get_int(MLT_FRAME_PROPERTIES(frame), "rendered")) {
+        if (priv->real_time == 1 && frame && priv->strict_video
+            && !mlt_properties_get_int(MLT_FRAME_PROPERTIES(frame), "rendered")
+            && !mlt_properties_get_int(MLT_FRAME_PROPERTIES(frame), "_strict_video_failed")) {
+            // A frame that never rendered but is not the failure: it cannot be
+            // delivered, so discard it and return nothing.
+            mlt_frame_close(frame);
+            frame = NULL;
+        } else if (priv->real_time == 1 && frame
+                   && !priv->strict_video
+                   && !mlt_properties_get_int(MLT_FRAME_PROPERTIES(frame), "rendered")) {
             int dropped = mlt_properties_get_int(properties, "drop_count");
             mlt_properties_set_int(properties, "drop_count", ++dropped);
             mlt_log_verbose(MLT_CONSUMER_SERVICE(self), "dropped video frame %d\n", dropped);
         }
+        return consumer_strict_deliver(self, frame);
     } else // real_time == 0
     {
         if (!priv->ahead) {
             priv->ahead = 1;
             mlt_events_fire(properties, "consumer-thread-started", mlt_event_data_none());
         }
+
+        if (priv->strict_video && atomic_load(&priv->strict_stopped))
+            return NULL;
+
         // Get the frame in non real time
         frame = mlt_consumer_get_frame(self);
 
         // This isn't true, but from the consumers perspective it is
         if (frame != NULL) {
-            mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
-
             // WebVfx uses this to setup a consumer-stopping event handler.
             mlt_properties_set_data(MLT_FRAME_PROPERTIES(frame), "consumer", self, 0, NULL, NULL);
+
+            if (priv->strict_video) {
+                mlt_image_format format = priv->image_format;
+                int width = mlt_properties_get_int(properties, "width");
+                int height = mlt_properties_get_int(properties, "height");
+                int error = 0;
+                if (mlt_properties_get_int(properties, "video_off")) {
+                    mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
+                } else {
+                    consumer_render_video(self, frame, &format, &width, &height, &error);
+                }
+                if (error) {
+                    consumer_report_video_error(self, frame, error);
+                    mlt_frame_close(frame);
+                    return NULL;
+                }
+            } else {
+                mlt_properties_set_int(MLT_FRAME_PROPERTIES(frame), "rendered", 1);
+            }
         }
     }
 

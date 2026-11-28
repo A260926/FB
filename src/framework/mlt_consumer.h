@@ -85,6 +85,20 @@
  * \properties \em mlt_audio_format the audio format to request in rendering threads, defaults to f32le
  * \properties \em audio_off set non-zero to disable audio processing
  * \properties \em video_off set non-zero to disable video processing
+ * \properties \em strict_video set non-zero for strict video export. When
+ *   enabled, a frame whose video cannot be rendered is never delivered to the
+ *   caller and no test image is substituted. Starting a run resets the error
+ *   state; the properties below report the first failure and the event below is
+ *   fired once per run on the thread calling mlt_consumer_rt_frame().
+ *   Supported with real_time 0 (synchronous), -1 (single prefetch thread) and
+ *   -2 (two render workers); video_off suppresses strict video fetching.
+ *   The setting is also propagated onto the frames it renders so the frame,
+ *   tractor and luma transition layers fail loudly. Preview (non-strict) mode
+ *   is unchanged.
+ * \properties \em video_error the error code of the first strict-video failure
+ *   in the current run (read only; cleared on the next start)
+ * \properties \em video_error_position the program position of the first
+ *   strict-video failure in the current run (read only; cleared on next start)
  * \properties \em drop_count the number of video frames not rendered since starting consumer
  * \properties \em color_range the color range as tv/mpeg (limited) or pc/jpeg (full); default is unset, which implies tv/mpeg
  * \properties \em color_trc the color transfer characteristic (gamma), default is unset, use mlt_color_trc string values
@@ -92,6 +106,12 @@
  * \properties \em deinterlacer the deinterlace algorithm to pass to deinterlace filters, defaults to "yadif"
  * \properties \em ante the shell command to run before rendering (DEPRECATED)
  * \properties \em post the shell command to run after rendering (DEPRECATED)
+ * \event \em consumer-video-error Fired once per strict-video run when the
+ *   first frame fails to render. The event data is that failed frame; the
+ *   listener may retain it via the frame's reference count. Fired on the
+ *   thread calling mlt_consumer_rt_frame(), after the frames preceding the
+ *   failure have been delivered and the consumer's \em video_error and
+ *   \em video_error_position have been set.
  * \envvar \em MLT_CONSUMER_ANTE_POST_ALLOWED If set to "1" (or any non-empty value other than "0"),
  *   allows the deprecated consumer properties \p ante and \p post to run shell commands.
  */

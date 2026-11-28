@@ -163,19 +163,23 @@ static void request_transparent_padding(mlt_frame frame)
 /* Fetch both frames as yuv422. Padding is requested before either fetch.
  * A side with no mask gets an opaque one only when fix_background_alpha is on
  * and the other side is translucent.
+ *
+ * Returns the first error reported by either source. In strict mode a failed
+ * source must abort the pair fetch: mixing a failed frame with a test card or
+ * a stale buffer would publish a bogus composite.
  */
-static void prepare_yuv422_pair(mlt_frame dst_frame,
-                                mlt_frame src_frame,
-                                int *dst_width,
-                                int *dst_height,
-                                int *src_width,
-                                int *src_height,
-                                int fix_background_alpha,
-                                uint8_t **dst_image,
-                                uint8_t **src_image,
-                                uint8_t **dst_alpha,
-                                uint8_t **src_alpha,
-                                int *is_translucent)
+static int prepare_yuv422_pair(mlt_frame dst_frame,
+                               mlt_frame src_frame,
+                               int *dst_width,
+                               int *dst_height,
+                               int *src_width,
+                               int *src_height,
+                               int fix_background_alpha,
+                               uint8_t **dst_image,
+                               uint8_t **src_image,
+                               uint8_t **dst_alpha,
+                               uint8_t **src_alpha,
+                               int *is_translucent)
 {
     mlt_image_format format = mlt_image_yuv422;
 
@@ -184,10 +188,14 @@ static void prepare_yuv422_pair(mlt_frame dst_frame,
         request_transparent_padding(src_frame);
     }
 
-    mlt_frame_get_image(dst_frame, dst_image, &format, dst_width, dst_height, 1);
+    int error = mlt_frame_get_image(dst_frame, dst_image, &format, dst_width, dst_height, 1);
+    if (error)
+        return error;
     *dst_alpha = mlt_frame_get_alpha(dst_frame);
     format = mlt_image_yuv422;
-    mlt_frame_get_image(src_frame, src_image, &format, src_width, src_height, 0);
+    error = mlt_frame_get_image(src_frame, src_image, &format, src_width, src_height, 0);
+    if (error)
+        return error;
     *src_alpha = mlt_frame_get_alpha(src_frame);
     *is_translucent = (*dst_alpha && !is_opaque(*dst_alpha, *dst_width, *dst_height))
                       || (*src_alpha && !is_opaque(*src_alpha, *src_width, *src_height));
@@ -200,6 +208,7 @@ static void prepare_yuv422_pair(mlt_frame dst_frame,
         if (!*src_alpha)
             *src_alpha = add_opaque_alpha(src_frame, *src_width, *src_height);
     }
+    return 0;
 }
 
 static inline int dissolve_yuv422(mlt_frame frame,
@@ -219,18 +228,24 @@ static inline int dissolve_yuv422(mlt_frame frame,
     int is_translucent = 0;
     int mix = weight * (1 << 16);
 
-    prepare_yuv422_pair(frame,
-                        that,
-                        &width,
-                        &height,
-                        &width_src,
-                        &height_src,
-                        fix_background_alpha,
-                        &p_dest,
-                        &p_src,
-                        &alpha_dst,
-                        &alpha_src,
-                        &is_translucent);
+    ret = prepare_yuv422_pair(frame,
+                              that,
+                              &width,
+                              &height,
+                              &width_src,
+                              &height_src,
+                              fix_background_alpha,
+                              &p_dest,
+                              &p_src,
+                              &alpha_dst,
+                              &alpha_src,
+                              &is_translucent);
+
+    // Do not blend when either side failed to produce an image.
+    if (ret)
+        return ret;
+    if (!p_dest || !p_src)
+        return 1;
 
     struct dissolve_slice_context context = {.dst_image = p_dest,
                                              .src_image = p_src,
@@ -385,20 +400,20 @@ static float smoothstep_float(float edge1, float edge2, float a)
     \param field_order -1 = progressive, 0 = lower field first, 1 = top field
    first
 */
-static void luma_composite_yuv422(mlt_frame a_frame,
-                                  mlt_frame b_frame,
-                                  int luma_width,
-                                  int luma_height,
-                                  uint16_t *luma_bitmap,
-                                  float pos,
-                                  float frame_delta,
-                                  float softness,
-                                  int field_order,
-                                  int *width,
-                                  int *height,
-                                  int invert,
-                                  int fix_background_alpha,
-                                  int alpha_over)
+static int luma_composite_yuv422(mlt_frame a_frame,
+                                 mlt_frame b_frame,
+                                 int luma_width,
+                                 int luma_height,
+                                 uint16_t *luma_bitmap,
+                                 float pos,
+                                 float frame_delta,
+                                 float softness,
+                                 int field_order,
+                                 int *width,
+                                 int *height,
+                                 int invert,
+                                 int fix_background_alpha,
+                                 int alpha_over)
 {
     int width_src = *width, height_src = *height;
     int width_dest = *width, height_dest = *height;
@@ -408,27 +423,34 @@ static void luma_composite_yuv422(mlt_frame a_frame,
     int stride_src;
     int stride_dest;
     int is_translucent = 0;
+    int ret;
 
     if (mlt_properties_get(&a_frame->parent, "distort"))
         mlt_properties_set(&b_frame->parent,
                            "distort",
                            mlt_properties_get(&a_frame->parent, "distort"));
 
-    prepare_yuv422_pair(a_frame,
-                        b_frame,
-                        &width_dest,
-                        &height_dest,
-                        &width_src,
-                        &height_src,
-                        fix_background_alpha,
-                        &p_dest,
-                        &p_src,
-                        &alpha_dest,
-                        &alpha_src,
-                        &is_translucent);
+    ret = prepare_yuv422_pair(a_frame,
+                              b_frame,
+                              &width_dest,
+                              &height_dest,
+                              &width_src,
+                              &height_src,
+                              fix_background_alpha,
+                              &p_dest,
+                              &p_src,
+                              &alpha_dest,
+                              &alpha_src,
+                              &is_translucent);
+
+    // A failed side must not reach the blend below.
+    if (ret)
+        return ret;
+    if (!p_dest || !p_src)
+        return 1;
 
     if (*width == 0 || *height == 0)
-        return;
+        return 0;
 
     // Blend the overlap. Each image keeps its own full width as the row stride.
     int blend_width = MIN(width_src, width_dest);
@@ -534,6 +556,7 @@ static void luma_composite_yuv422(mlt_frame a_frame,
 
         field++;
     }
+    return 0;
 }
 
 static int luma_composite_rgba32(mlt_frame a_frame,
@@ -827,6 +850,14 @@ static int transition_get_image(mlt_frame a_frame,
     // Get the properties of the b frame
     mlt_properties b_props = MLT_FRAME_PROPERTIES(b_frame);
 
+    // Propagate the strict-video contract to the frames the transition will
+    // read. This must be done here (not only checked on the outer frame) so
+    // the actual sources return their own first error.
+    if (mlt_properties_get_int(a_props, "consumer.strict_video")) {
+        mlt_properties_set_int(a_props, "consumer.strict_video", 1);
+        mlt_properties_set_int(b_props, "consumer.strict_video", 1);
+    }
+
     mlt_service_lock(MLT_TRANSITION_SERVICE(transition));
 
     // The cached luma map information
@@ -1065,20 +1096,20 @@ static int transition_get_image(mlt_frame a_frame,
                                         alpha_over);
         } else {
             *format = mlt_image_yuv422;
-            luma_composite_yuv422(!invert ? a_frame : b_frame,
-                                  !invert ? b_frame : a_frame,
-                                  luma_width,
-                                  luma_height,
-                                  luma_bitmap,
-                                  mix,
-                                  frame_delta,
-                                  luma_softness,
-                                  progressive ? -1 : top_field_first,
-                                  width,
-                                  height,
-                                  invert,
-                                  fix_background_alpha,
-                                  alpha_over);
+            ret = luma_composite_yuv422(!invert ? a_frame : b_frame,
+                                        !invert ? b_frame : a_frame,
+                                        luma_width,
+                                        luma_height,
+                                        luma_bitmap,
+                                        mix,
+                                        frame_delta,
+                                        luma_softness,
+                                        progressive ? -1 : top_field_first,
+                                        width,
+                                        height,
+                                        invert,
+                                        fix_background_alpha,
+                                        alpha_over);
         }
     } else {
         if (mlt_properties_get(&a_frame->parent, "distort"))
@@ -1120,6 +1151,16 @@ static int transition_get_image(mlt_frame a_frame,
     }
     if (producer) {
         mlt_service_unlock(MLT_TRANSITION_SERVICE(transition));
+    }
+
+    // In strict mode publish no image at all on failure so the caller's strict
+    // handler cannot mistake a stale or test image for a successful composite.
+    // Non-strict preview keeps the legacy behaviour of reporting the error
+    // while still handing back whatever the frames hold.
+    if (ret && mlt_properties_get_int(a_props, "consumer.strict_video")) {
+        if (image)
+            *image = NULL;
+        return ret;
     }
 
     // Extract the a_frame image info

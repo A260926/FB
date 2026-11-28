@@ -69,6 +69,15 @@ typedef int (*mlt_convert_image)(mlt_frame self,
  * \extends mlt_properties
  * \properties \em test_image set if the frame holds a "test card" image
  * \properties \em test_audio set if the frame holds "test card" audio
+ * \properties \em consumer.strict_video set non-zero to make mlt_frame_get_image()
+ *   strict. A non-zero return from the get_image callback or a failed image
+ *   conversion is returned unchanged (and stored in \em video_error) instead of
+ *   falling back to a test image; the output image pointer is set to NULL. The
+ *   error is sticky for later calls on the same frame. A blank frame with no
+ *   image source still generates a test image. The property is propagated to
+ *   nested source frames during delegation.
+ * \properties \em video_error the sticky first error code observed by a strict
+ *   mlt_frame_get_image() call on this frame
  * \properties \em _producer holds a reference to the frame's end producer
  * \properties \em _speed the current speed of the producer that generated the frame
  * \properties \em _position the position of the frame
