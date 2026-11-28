@@ -42,9 +42,11 @@
 #include <stdio.h>
 #include <math.h>
 #include <limits.h>
+#include <string.h>
 
 #include "../xvid.h"
 #include "../image/image.h"
+#include "plugin_2pass2_internal.h"
 
 /*****************************************************************************
  * Some default settings
@@ -89,6 +91,10 @@ typedef struct {
 	int zone_mode;   /* XVID_ZONE_xxx */
 	double weight;
 } twopass_stat_t;
+
+/* Largest legal cumulative tick count; avoids relying on INT64_MAX being
+ * provided by the platform headers */
+#define VFR_TICKS_MAX ((int64_t)(((uint64_t)1 << 63) - 1))
 
 /* Context struct */
 typedef struct
@@ -219,8 +225,37 @@ typedef struct
 	 *--------------------------------*/
 	double desired_total;
 	double real_total;
-	
+
 	int scaled_frames;
+
+	/*----------------------------------
+	 * Variable framerate timing data
+	 *--------------------------------*/
+
+	/* Nonzero when the stats file carries a VFR timing header */
+	int vfr;
+
+	/* Encoder time base/increment as given at creation; the CFR VBV model
+	 * derives its frame rate from these */
+	int enc_fincr;
+	int enc_fbase;
+
+	/* Time base recorded in the stats file; must match the encoder fbase */
+	int timing_fbase;
+
+	/* Per frame duration in timing_fbase units, one entry per stat line */
+	int64_t * fincr;
+
+	/* Cumulative time (in timing_fbase ticks) at which each frame starts.
+	 * Tstart[0] == 0 and Tstart[i] == sum(fincr[0..i-1]) */
+	int64_t * Tstart;
+
+	/* Sum of every fincr, i.e. the total stream duration in ticks */
+	int64_t total_fincr;
+
+	/* Number of frames already presented through rc_2pass2_before(), used to
+	 * check that the caller's fincr sequence matches the stats file */
+	int next_input_frame;
 } rc_2pass2_t;
 
 
@@ -272,8 +307,8 @@ static void zone_process(rc_2pass2_t *rc, const xvid_plg_create_t * create);
 static void first_pass_stats_prepare_data(rc_2pass2_t * rc);
 static void first_pass_scale_curve_internal(rc_2pass2_t *rc);
 static void scaled_curve_apply_advanced_parameters(rc_2pass2_t * rc);
-static  int check_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps);
-static  int scale_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps);
+static  int check_curve_for_vbv_compliancy(rc_2pass2_t * rc);
+static  int scale_curve_for_vbv_compliancy(rc_2pass2_t * rc);
 #if 0
 static void stats_print(rc_2pass2_t * rc);
 #endif
@@ -348,10 +383,39 @@ rc_2pass2_create(xvid_plg_create_t * create, rc_2pass2_t **handle)
 	rc->min_quant = 1;
 	rc->scaled_frames = 0;
 
+	/* No timing data until the stats file proves it carries the extension */
+	rc->vfr = 0;
+	rc->timing_fbase = 0;
+	rc->fincr = NULL;
+	rc->Tstart = NULL;
+	rc->total_fincr = 0;
+	rc->next_input_frame = 0;
+
+	/* Remember the encoder timing for the legacy fixed framerate VBV model */
+	rc->enc_fincr = create->fincr;
+	rc->enc_fbase = create->fbase;
+
 	/* Count frames (and intra frames) in the stats file, store the result into
-	 * the rc structure */
+	 * the rc structure. A VFR timing header, if present, is detected here. */
 	if (statsfile_count_frames(rc, param->filename) == -1) {
 		DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- ERROR: fopen %s failed\n", param->filename);
+		free(rc);
+		return(XVID_ERR_FAIL);
+	}
+
+	/* Variable framerate second pass: the complete timing table has to come
+	 * from the stats file. Never guess it from the frames fed in later, and
+	 * never run a VFR encoder against a legacy fixed framerate stats file. */
+	if (create->fincr == 0 && !rc->vfr) {
+		DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- ERROR: variable framerate requires a timing enabled stats file\n");
+		free(rc);
+		return(XVID_ERR_FAIL);
+	}
+
+	/* A timing enabled stats file is meaningless for a fixed framerate
+	 * encoder: its fincr values would be ignored. */
+	if (create->fincr > 0 && rc->vfr) {
+		DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- ERROR: timing enabled stats file used with a fixed framerate encoder\n");
 		free(rc);
 		return(XVID_ERR_FAIL);
 	}
@@ -362,28 +426,96 @@ rc_2pass2_create(xvid_plg_create_t * create, rc_2pass2_t **handle)
 		return(XVID_ERR_MEMORY);
 	}
 
+	/* VFR timing tables, one duration per frame */
+	if (rc->vfr) {
+		rc->fincr = malloc(rc->num_frames * sizeof(int64_t));
+		rc->Tstart = malloc(rc->num_frames * sizeof(int64_t));
+		if (rc->fincr == NULL || rc->Tstart == NULL) {
+			free(rc->Tstart);
+			free(rc->fincr);
+			free(rc->stats);
+			free(rc);
+			return(XVID_ERR_MEMORY);
+		}
+	}
+
 	/* Allocate keyframes location's memory
 	 * PS: see comment in pre_process0 for the +1 location requirement */
 	rc->keyframe_locations = malloc((rc->num_keyframes + 1) * sizeof(int));
 	if (rc->keyframe_locations == NULL) {
+		free(rc->Tstart);
+		free(rc->fincr);
 		free(rc->stats);
 		free(rc);
 		return(XVID_ERR_MEMORY);
 	}
 
-	/* Load the first pass stats */
+	/* Load the first pass stats (and the VFR timing table) */
 	if (statsfile_load(rc, param->filename) == -1) {
 		DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- ERROR: fopen %s failed\n", param->filename);
 		free(rc->keyframe_locations);
+		free(rc->Tstart);
+		free(rc->fincr);
 		free(rc->stats);
 		free(rc);
 		return XVID_ERR_FAIL;
+	}
+
+	/* Validate the timing table and build the cumulative start times. All
+	 * arithmetic stays in 64 bit so legal streams longer than 32 bits of
+	 * ticks are handled. */
+	if (rc->vfr) {
+		int64_t acc = 0;
+		int i;
+
+		if (rc->timing_fbase != create->fbase) {
+			DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- ERROR: stats time base %d does not match encoder fbase %d\n",
+					rc->timing_fbase, create->fbase);
+			free(rc->keyframe_locations);
+			free(rc->Tstart);
+			free(rc->fincr);
+			free(rc->stats);
+			free(rc);
+			return XVID_ERR_FAIL;
+		}
+
+		for (i = 0; i < rc->num_frames; i++) {
+			if (rc->fincr[i] <= 0) {
+				DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- ERROR: missing or non positive duration for frame %d\n", i);
+				free(rc->keyframe_locations);
+				free(rc->Tstart);
+				free(rc->fincr);
+				free(rc->stats);
+				free(rc);
+				return XVID_ERR_FAIL;
+			}
+			rc->Tstart[i] = acc;
+			if (acc > VFR_TICKS_MAX - rc->fincr[i]) {
+				DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- ERROR: cumulative duration overflow at frame %d\n", i);
+				free(rc->keyframe_locations);
+				free(rc->Tstart);
+				free(rc->fincr);
+				free(rc->stats);
+				free(rc);
+				return XVID_ERR_FAIL;
+			}
+			acc += rc->fincr[i];
+		}
+		rc->total_fincr = acc;
 	}
 
 	/* Compute the target filesize */
 	if (rc->param.bitrate<0) {
 		/* if negative, bitrate equals the target (in kbytes) */
 		rc->target = ((uint64_t)(-rc->param.bitrate)) * 1024;
+	} else if (rc->vfr) {
+		/* Target filesize = bitrate/8 * total duration, with the real
+		 * duration even when the sequence is shorter than one second.
+		 * floor(bitrate * sum(fincr) / (8 * fbase)) computed exactly in
+		 * 64 bit arithmetic. */
+		rc->target =
+			((uint64_t)rc->param.bitrate * (uint64_t)rc->total_fincr) /
+			((uint64_t)rc->timing_fbase * 8);
 	} else if (rc->num_frames  < create->fbase/create->fincr) {
 		/* Source sequence is less than 1s long, we do as if it was 1s long */
 		rc->target = rc->param.bitrate / 8;
@@ -395,9 +527,13 @@ rc_2pass2_create(xvid_plg_create_t * create, rc_2pass2_t **handle)
 			((uint64_t)create->fbase * 8);
 	}
 
-	DPRINTF(XVID_DEBUG_RC, "[xvid rc] -- Frame rate: %d/%d (%ffps)\n",
-			create->fbase, create->fincr,
-			(double)create->fbase/(double)create->fincr);
+	if (rc->vfr)
+		DPRINTF(XVID_DEBUG_RC, "[xvid rc] -- Variable framerate time base: %d\n",
+				rc->timing_fbase);
+	else
+		DPRINTF(XVID_DEBUG_RC, "[xvid rc] -- Frame rate: %d/%d (%ffps)\n",
+				create->fbase, create->fincr,
+				(double)create->fbase/(double)create->fincr);
 	DPRINTF(XVID_DEBUG_RC, "[xvid rc] -- Number of frames: %d\n", rc->num_frames);
 	if(rc->param.bitrate>=0)
 		DPRINTF(XVID_DEBUG_RC, "[xvid rc] -- Target bitrate: %ld\n", rc->param.bitrate);
@@ -467,19 +603,25 @@ rc_2pass2_create(xvid_plg_create_t * create, rc_2pass2_t **handle)
 
 	/* vbv_size==0 switches VBV check off */
 	if (rc->param.vbv_size > 0)  {
-		const float fps = (float) ((double)create->fbase/(double)create->fincr);
-		int status = check_curve_for_vbv_compliancy(rc, fps);
+		int status = check_curve_for_vbv_compliancy(rc);
 
 		if (status) {
 			DPRINTF(XVID_DEBUG_RC, "[xvid rc] Underflow detected - Scaling Curve for compliancy.\n");
 		}
 
-		status = scale_curve_for_vbv_compliancy(rc, fps);
+		status = scale_curve_for_vbv_compliancy(rc);
 
 		if (status == 0) {
 			DPRINTF(XVID_DEBUG_RC, "[xvid rc] VBV compliant curve scaling done.\n");
 		} else {
 			DPRINTF(XVID_DEBUG_RC, "[xvid rc] VBV compliant curve scaling impossible.\n");
+		}
+
+		/* The scaling may have reshaped the curve; recheck it against the
+		 * same timing based VBV model. Fixed framerate keeps its historical
+		 * single check behavior. */
+		if (rc->vfr && check_curve_for_vbv_compliancy(rc)) {
+			DPRINTF(XVID_DEBUG_RC, "[xvid rc] VBV curve still not compliant after scaling.\n");
 		}
 	}
 	*handle = rc;
@@ -500,6 +642,8 @@ rc_2pass2_destroy(rc_2pass2_t * rc, xvid_plg_destroy_t * destroy)
 			100*rc->real_total/(double)rc->target);
 
 	free(rc->keyframe_locations);
+	free(rc->Tstart);
+	free(rc->fincr);
 	free(rc->stats);
 	free(rc);
 	return(0);
@@ -530,6 +674,19 @@ rc_2pass2_before(rc_2pass2_t * rc, xvid_plg_data_t * data)
 		DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- stats file too short (now processing frame %d)",
 			data->frame_num);
 		return(0);
+	}
+
+	/* Variable framerate: the duration of the frame actually presented must
+	 * match the duration recorded for this statistics entry. */
+	if (rc->vfr) {
+		if (data->frame_num != rc->next_input_frame ||
+			(int64_t)data->fincr != rc->fincr[data->frame_num]) {
+			DPRINTF(XVID_DEBUG_RC,"[xvid rc] -- frame %d fincr %d does not match stats fincr %lld\n",
+				data->frame_num, data->fincr,
+				(long long)rc->fincr[data->frame_num]);
+			return(XVID_ERR_FAIL);
+		}
+		rc->next_input_frame++;
 	}
 
 	/* Third case: We are in a Quant zone
@@ -892,7 +1049,8 @@ static int iscomment(char *string);
 static char *readline(FILE *f);
 
 /* This function counts the number of frame entries in the stats file
- * It also counts the number of I Frames */
+ * It also counts the number of I Frames. When the file carries the VFR
+ * timing extension, the time base is detected and validated here. */
 static int
 statsfile_count_frames(rc_2pass2_t * rc, char * filename)
 {
@@ -902,6 +1060,8 @@ statsfile_count_frames(rc_2pass2_t * rc, char * filename)
 
 	rc->num_frames = 0;
 	rc->num_keyframes = 0;
+	rc->vfr = 0;
+	rc->timing_fbase = 0;
 
 	if ((f = fopen(filename, "rb")) == NULL)
 		return(-1);
@@ -920,6 +1080,27 @@ statsfile_count_frames(rc_2pass2_t * rc, char * filename)
 
 		/* Skip coment lines or empty lines */
 		if(iscomment(ptr) || *ptr == '\0') {
+			/* A timing header may appear on a comment line */
+			if (strncmp(ptr, VFR_TIMING_MAGIC,
+						sizeof(VFR_TIMING_MAGIC) - 1) == 0) {
+				int fbase = 0;
+
+				if (rc->vfr) {
+					/* More than one timing header: malformed file */
+					free(line);
+					fclose(f);
+					return(-1);
+				}
+				if (sscanf(ptr + sizeof(VFR_TIMING_MAGIC) - 1, " %d",
+						   &fbase) != 1 ||
+					fbase < 1 || fbase > 65535) {
+					free(line);
+					fclose(f);
+					return(-1);
+				}
+				rc->vfr = 1;
+				rc->timing_fbase = fbase;
+			}
 			free(line);
 			continue;
 		}
@@ -974,6 +1155,12 @@ statsfile_load(rc_2pass2_t *rc, char * filename)
 	if ((f = fopen(filename, "rb"))==NULL)
 		return(-1);
 
+	/* In VFR mode every statistics line must be introduced by one
+	 * XVID_DURATION comment whose frame number matches the statistics
+	 * position exactly. */
+	int dur_pending = 0;
+	int64_t dur_value = 0;
+
 	processed_entries = 0;
 	while(processed_entries < rc->num_frames) {
 		char type;
@@ -990,8 +1177,38 @@ statsfile_load(rc_2pass2_t *rc, char * filename)
 
 		/* Skip comment lines or empty lines */
 		if(iscomment(ptr) || *ptr == '\0') {
+			if (rc->vfr &&
+				strncmp(ptr, VFR_DURATION_MAGIC,
+						sizeof(VFR_DURATION_MAGIC) - 1) == 0) {
+				long long frame_num = -1;
+				long long fincr = 0;
+
+				if (dur_pending) {
+					/* Two duration lines for the same statistics slot */
+					free(line);
+					fclose(f);
+					return(-1);
+				}
+				if (sscanf(ptr + sizeof(VFR_DURATION_MAGIC) - 1,
+						   " %lld %lld", &frame_num, &fincr) != 2 ||
+					frame_num != (long long)processed_entries ||
+					fincr <= 0) {
+					free(line);
+					fclose(f);
+					return(-1);
+				}
+				dur_pending = 1;
+				dur_value = (int64_t)fincr;
+			}
 			free(line);
 			continue;
+		}
+
+		/* A statistics line without its duration line is invalid */
+		if (rc->vfr && !dur_pending) {
+			free(line);
+			fclose(f);
+			return(-1);
 		}
 
 		/* Reset this field that is optional */
@@ -1009,10 +1226,17 @@ statsfile_load(rc_2pass2_t *rc, char * filename)
 		/* Free line buffer, we don't need it anymore */
 		free(line);
 
-		/* Fail silently, this has probably been warned in
-		 * statsfile_count_frames */
-		if(fields != 7 && fields != 8)
+		/* In variable framerate mode every statistics entry must be valid and
+		 * carry a duration; silently dropping a line would silently shift the
+		 * timing table, so reject the file. Legacy fixed framerate files keep
+		 * their historical lenient behavior. */
+		if(fields != 7 && fields != 8) {
+			if (rc->vfr) {
+				fclose(f);
+				return(-1);
+			}
 			continue;
+		}
 
 		/* Convert frame type and compute the invariant length part */
 		switch(type) {
@@ -1035,11 +1259,42 @@ statsfile_load(rc_2pass2_t *rc, char * filename)
 			break;
 		default:
 			/* Same as before, fail silently */
+			if (rc->vfr) {
+				fclose(f);
+				return(-1);
+			}
 			continue;
+		}
+
+		/* Attach the validated duration, statistics and durations stay
+		 * indexed the same way */
+		if (rc->vfr) {
+			rc->fincr[processed_entries] = dur_value;
+			dur_pending = 0;
 		}
 
 		/* Ok it seems it's been processed correctly */
 		processed_entries++;
+	}
+
+	/* VFR files must provide exactly one in-order duration per statistics
+	 * line: no missing tail duration, no leftover duration line. Also reject
+	 * any extra statistics line beyond the counted frames. */
+	if (rc->vfr && (processed_entries != rc->num_frames || dur_pending)) {
+		fclose(f);
+		return(-1);
+	}
+	if (rc->vfr) {
+		char *extra;
+		while ((extra = readline(f)) != NULL) {
+			char *ep = skipspaces(extra);
+			int stray = (*ep != '\0' && !iscomment(ep));
+			free(extra);
+			if (stray) {
+				fclose(f);
+				return(-1);
+			}
+		}
 	}
 
 	/* Close the file */
@@ -1453,13 +1708,8 @@ scaled_curve_apply_advanced_parameters(rc_2pass2_t * rc)
  *
  *****************************************************************************/
 
-#define VBV_COMPLIANT 0
-#define VBV_UNDERFLOW 1  /* video buffer runs empty */
-#define VBV_OVERFLOW  2  /* doesn't exist for VBR encoding */
-#define VBV_PEAKRATE  4  /* peak bitrate (within 1s) violated */
-
 static int
-check_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
+check_curve_for_vbv_compliancy(rc_2pass2_t * rc)
 {
 	/* We do all calculations in float, for higher accuracy,
 	 * and in bytes for convenience.
@@ -1480,40 +1730,99 @@ check_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
 
 	const float maxrate = (float)rc->param.vbv_maxrate;
 	const float peakrate = (float)rc->param.vbv_peakrate;
-	const float r0 = (int)(maxrate/fps+0.5)/8.f;
-
-	int bytes1s = 0;
-	int offset1s = (int)(1.f*fps+0.5);
 	int i;
 
 	/* 1Gbit should be enough to inuitialize the vbvmin
 	 *	an arbitrary high value */
 	vbvmin = 1000*1000*1000;
 
-	for (i=0; i<rc->num_frames; i++) {
-		/* DivX 1s peak bitrate check  */
-		bytes1s += rc->stats[i].scaled_length;
-		if (i>=offset1s)
-			bytes1s -= rc->stats[i-offset1s].scaled_length;
+	if (!rc->vfr) {
+		/* Legacy fixed framerate model: every frame is assumed to last the
+		 * same amount of time */
+		const float fps = (float) ((double)rc->enc_fbase/(double)rc->enc_fincr);
+		const float r0 = (int)(maxrate/fps+0.5)/8.f;
 
-    /* ignore peakrate constraint if peakrate is <= 0.f */
-		if (peakrate>0.f && 8.f*bytes1s > peakrate)
-			return(VBV_PEAKRATE);
+		int bytes1s = 0;
+		int offset1s = (int)(1.f*fps+0.5);
 
-		/* update vbv fill level */
-		vbvfill += r0 - rc->stats[i].scaled_length;
+		for (i=0; i<rc->num_frames; i++) {
+			/* DivX 1s peak bitrate check  */
+			bytes1s += rc->stats[i].scaled_length;
+			if (i>=offset1s)
+				bytes1s -= rc->stats[i-offset1s].scaled_length;
 
-		/* this check is _NOT_ an "overflow"! only reading from disk stops then */
-		if (vbvfill > vbv_size)
-			vbvfill = vbv_size;
+	    /* ignore peakrate constraint if peakrate is <= 0.f */
+			if (peakrate>0.f && 8.f*bytes1s > peakrate)
+				return(VBV_PEAKRATE);
 
-		/* but THIS would be an underflow. report it! */
-		if (vbvfill < 0)
-			return(VBV_UNDERFLOW);
+			/* update vbv fill level */
+			vbvfill += r0 - rc->stats[i].scaled_length;
 
-		/* Store the minimum buffer filling */
-		if (vbvfill < vbvmin)
-			vbvmin = vbvfill;
+			/* this check is _NOT_ an "overflow"! only reading from disk stops then */
+			if (vbvfill > vbv_size)
+				vbvfill = vbv_size;
+
+			/* but THIS would be an underflow. report it! */
+			if (vbvfill < 0)
+				return(VBV_UNDERFLOW);
+
+			/* Store the minimum buffer filling */
+			if (vbvfill < vbvmin)
+				vbvmin = vbvfill;
+		}
+
+		DPRINTF(XVID_DEBUG_RC, "[xvid rc] Minimum buffer fill: %f bytes\n", vbvmin);
+
+		return(VBV_COMPLIANT);
+	}
+
+	/* Variable framerate model. Frame i occupies the time interval
+	 * [Tstart[i], Tstart[i]+fincr[i]) expressed in timing_fbase ticks. */
+	{
+		const int64_t ticks_per_sec = rc->timing_fbase;
+
+		/* Running sum of the complete frames in the current one second peak
+		 * window; peak_start is the first frame still inside the window */
+		int peak_start = 0;
+		int64_t peak_bytes = 0;
+
+		for (i=0; i<rc->num_frames; i++) {
+			int64_t t_end;
+			double refill;
+			double fill;
+
+			/* Refill for this frame's duration before consuming its bytes.
+			 * The refill is clamped to vbv_size first, then the planned frame
+			 * demand is subtracted; a negative result is an underflow. */
+			refill = maxrate * ((double)rc->fincr[i] /
+								(double)ticks_per_sec) / 8.0;
+			fill = (double)vbvfill + refill;
+			if (fill > (double)vbv_size)
+				fill = (double)vbv_size;
+			fill -= (double)rc->stats[i].scaled_length;
+			if (fill < 0.0)
+				return(VBV_UNDERFLOW);
+			vbvfill = (float)fill;
+
+			if (vbvfill < vbvmin)
+				vbvmin = vbvfill;
+
+			/* Peak check at the frame end time. A frame belongs to the window
+			 * when its end time lies in (T_end-1s, T_end]; a frame ending
+			 * exactly one second ago is excluded. */
+			t_end = rc->Tstart[i] + rc->fincr[i];
+			peak_bytes += rc->stats[i].scaled_length;
+			while (peak_start <= i &&
+				   rc->Tstart[peak_start] + rc->fincr[peak_start]
+						<= t_end - ticks_per_sec) {
+				peak_bytes -= rc->stats[peak_start].scaled_length;
+				peak_start++;
+			}
+
+			/* ignore peakrate constraint if peakrate is <= 0.f */
+			if (peakrate>0.f && 8.0*(double)peak_bytes > (double)peakrate)
+				return(VBV_PEAKRATE);
+		}
 	}
 
 	DPRINTF(XVID_DEBUG_RC, "[xvid rc] Minimum buffer fill: %f bytes\n", vbvmin);
@@ -1523,7 +1832,7 @@ check_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
 
 
 static int
-scale_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
+scale_curve_for_vbv_compliancy(rc_2pass2_t * rc)
 {
 	/* correct any VBV violations. Peak bitrate violations disappears
 	 * by this automatically
@@ -1546,7 +1855,6 @@ scale_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
 
 	const float maxrate = 0.9f*rc->param.vbv_maxrate;
 	const float vbv_low = 0.10f*vbv_size;
-	const float r0 = (int)(maxrate/fps+0.5)/8.f;
 
 	int i,k,l,n,violation = 0;
 	float *scenefactor;
@@ -1557,14 +1865,28 @@ scale_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
 	 * boundaries we could get all this from existing keyframe_positions,
 	 * somehow, but there we don't have a min_scenelength, and it's no big
 	 * deal to get it again. */
-
-	const int min_scenelength = (int)(fps+0.5);
+	/* In fixed framerate the minimum scene length is one second worth of
+	 * frames; in variable framerate the same one second rule is evaluated on
+	 * the accumulated start times. */
+	const int min_scenelength = rc->vfr ? 0 :
+		(int)((float)rc->enc_fbase/(float)rc->enc_fincr+0.5);
 	int num_scenes = 0;
 	int last_scene = -999;
-	for (i=0; i<rc->num_frames; i++) {
-		if ((rc->stats[i].type == XVID_TYPE_IVOP) && (i-last_scene>min_scenelength)) {
-			last_scene = i;
-			num_scenes++;
+	if (rc->vfr) {
+		for (i=0; i<rc->num_frames; i++) {
+			if ((rc->stats[i].type == XVID_TYPE_IVOP) &&
+				(last_scene < 0 ||
+				 rc->Tstart[i] - rc->Tstart[last_scene] > rc->timing_fbase)) {
+				last_scene = i;
+				num_scenes++;
+			}
+		}
+	} else {
+		for (i=0; i<rc->num_frames; i++) {
+			if ((rc->stats[i].type == XVID_TYPE_IVOP) && (i-last_scene>min_scenelength)) {
+				last_scene = i;
+				num_scenes++;
+			}
 		}
 	}
 
@@ -1584,21 +1906,41 @@ scale_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
 
 	num_scenes = 0;
 	last_scene = -999;
-	for (i=0; i<rc->num_frames; i++) {
-		if ((rc->stats[i].type == XVID_TYPE_IVOP) && (i-last_scene>min_scenelength)) {
-			if (num_scenes>0) {
-				scenelength[num_scenes-1]=i-last_scene;
+	if (rc->vfr) {
+		for (i=0; i<rc->num_frames; i++) {
+			if ((rc->stats[i].type == XVID_TYPE_IVOP) &&
+				(last_scene < 0 ||
+				 rc->Tstart[i] - rc->Tstart[last_scene] > rc->timing_fbase)) {
+				if (num_scenes>0) {
+					scenelength[num_scenes-1]=i-last_scene;
+				}
+				scenestart[num_scenes]=i;
+				num_scenes++;
+				last_scene = i;
 			}
-			scenestart[num_scenes]=i;
-			num_scenes++;
-			last_scene = i;
+		}
+	} else {
+		for (i=0; i<rc->num_frames; i++) {
+			if ((rc->stats[i].type == XVID_TYPE_IVOP) && (i-last_scene>min_scenelength)) {
+				if (num_scenes>0) {
+					scenelength[num_scenes-1]=i-last_scene;
+				}
+				scenestart[num_scenes]=i;
+				num_scenes++;
+				last_scene = i;
+			}
 		}
 	}
 	scenelength[num_scenes-1]=i-last_scene;
 
 	/* second step: check for each scene, how much we can scale its frames up or
-	 * down such that the VBV restriction is just fulfilled */
-#define R(k,n) (((n)+1-(k))*r0)     /* how much enters the buffer between frame k and n */
+	 * down such that the VBV restriction is just fulfilled.
+	 *
+	 * R(k,n) is the number of bytes that enter the buffer over the span of
+	 * frames k..n. The fixed framerate path keeps the original per frame
+	 * constant; the variable framerate path integrates the maxrate over the
+	 * actual accumulated duration of those frames. */
+#define R_CFR(k,n) (((n)+1-(k))*r0)
 	for (l=0; l<num_scenes;l++) {
 		const int start = scenestart[l];
 		const int length = scenelength[l];
@@ -1607,43 +1949,108 @@ scale_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
 		float S0n,Skn;
 		float f,minf = 99999.f;
 
-		S0n=0.;
-		for (n=0;n<=length-1;n++) {
-			S0n += frames[n].scaled_length;
+		if (!rc->vfr) {
+			const float fps = (float) ((double)rc->enc_fbase/(double)rc->enc_fincr);
+			const float r0 = (int)(maxrate/fps+0.5)/8.f;
 
-			k = 0;
+			S0n=0.;
+			for (n=0;n<=length-1;n++) {
+				S0n += frames[n].scaled_length;
+
+				k = 0;
+				Skn = S0n;
+				f = (R_CFR(k,n-1) + (vbv_initial - vbv_low)) / Skn;
+				if (f < minf)
+					minf = f;
+
+				for (k=1;k<=n;k++) {
+					Skn -= frames[k].scaled_length;
+
+					f = (R_CFR(k,n-1) + (vbv_size - vbv_low)) / Skn;
+					if (f < minf)
+						minf = f;
+				}
+			}
+
+			/* special case: at the end, fill buffer up to vbv_initial again
+			 *
+			 * TODO: Allow other values for buffer fill between scenes
+			 * e.g. if n=N is smallest f-value, then check for better value */
+
+			n=length;
+			k=0;
 			Skn = S0n;
-			f = (R(k,n-1) + (vbv_initial - vbv_low)) / Skn;
+			f = R_CFR(k,n-1)/Skn;
 			if (f < minf)
 				minf = f;
 
-			for (k=1;k<=n;k++) {
+			for (k=1;k<=n-1;k++) {
 				Skn -= frames[k].scaled_length;
 
-				f = (R(k,n-1) + (vbv_size - vbv_low)) / Skn;
+				f = (R_CFR(k,n-1) + (vbv_initial - vbv_low)) / Skn;
 				if (f < minf)
 					minf = f;
 			}
-		}
+		} else {
+			/* Prefix sum of frame durations inside this scene, in time base
+			 * ticks; prefix[m] covers scene frames 0..m-1 */
+			int64_t * prefix = malloc((length+1) * sizeof(int64_t));
+			/* bytes entering the buffer per tick */
+			const double rate_per_tick = maxrate /
+				(8.0 * (double)rc->timing_fbase);
 
-		/* special case: at the end, fill buffer up to vbv_initial again
-		 *
-		 * TODO: Allow other values for buffer fill between scenes
-		 * e.g. if n=N is smallest f-value, then check for better value */
+			if (prefix == NULL) {
+				free(scenefactor);
+				free(scenestart);
+				free(scenelength);
+				return(-1);
+			}
+			prefix[0] = 0;
+			for (n=0; n<length; n++)
+				prefix[n+1] = prefix[n] + rc->fincr[start+n];
 
-		n=length;
-		k=0;
-		Skn = S0n;
-		f = R(k,n-1)/Skn;
-		if (f < minf)
-			minf = f;
+			/* R over frames k..n (empty span when k>n) in bytes */
+			#define R_VFR(k,n) ((k)>(n) ? 0.0 : \
+				(double)(prefix[(n)+1] - prefix[(k)]) * rate_per_tick)
 
-		for (k=1;k<=n-1;k++) {
-			Skn -= frames[k].scaled_length;
+			S0n=0.;
+			for (n=0;n<=length-1;n++) {
+				S0n += frames[n].scaled_length;
 
-			f = (R(k,n-1) + (vbv_initial - vbv_low)) / Skn;
+				k = 0;
+				Skn = S0n;
+				f = (R_VFR(k,n-1) + (vbv_initial - vbv_low)) / Skn;
+				if (f < minf)
+					minf = f;
+
+				for (k=1;k<=n;k++) {
+					Skn -= frames[k].scaled_length;
+
+					f = (R_VFR(k,n-1) + (vbv_size - vbv_low)) / Skn;
+					if (f < minf)
+						minf = f;
+				}
+			}
+
+			/* special case: at the end, fill buffer up to vbv_initial again */
+
+			n=length;
+			k=0;
+			Skn = S0n;
+			f = R_VFR(k,n-1)/Skn;
 			if (f < minf)
 				minf = f;
+
+			for (k=1;k<=n-1;k++) {
+				Skn -= frames[k].scaled_length;
+
+				f = (R_VFR(k,n-1) + (vbv_initial - vbv_low)) / Skn;
+				if (f < minf)
+					minf = f;
+			}
+
+			#undef R_VFR
+			free(prefix);
 		}
 
 		DPRINTF(XVID_DEBUG_RC, "[xvid rc] Scene %d (Frames %d-%d): VBVfactor %f\n",
@@ -1651,7 +2058,7 @@ scale_curve_for_vbv_compliancy(rc_2pass2_t * rc, const float fps)
 
 		scenefactor[l] = minf;
 	}
-#undef R
+#undef R_CFR
 
 	/* last step: now we know of any scene how much it can be scaled up or down
 	 * without violating VBV. Next, distribute bits from the evil scenes to the
@@ -1860,3 +2267,95 @@ stats_print(rc_2pass2_t * rc)
 	}
 }
 #endif
+
+/*****************************************************************************
+ * Test accessors (see plugin_2pass2_internal.h). Defined here so they can
+ * reach the otherwise file local context and VBV helpers.
+ ****************************************************************************/
+
+int xvid_rc2_test_is_vfr(void * handle)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	return rc ? rc->vfr : 0;
+}
+
+int xvid_rc2_test_num_frames(void * handle)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	return rc ? rc->num_frames : 0;
+}
+
+int64_t xvid_rc2_test_fincr(void * handle, int frame)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (!rc || !rc->fincr || frame < 0 || frame >= rc->num_frames)
+		return -1;
+	return rc->fincr[frame];
+}
+
+int64_t xvid_rc2_test_tstart(void * handle, int frame)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (!rc || !rc->Tstart || frame < 0 || frame >= rc->num_frames)
+		return -1;
+	return rc->Tstart[frame];
+}
+
+int64_t xvid_rc2_test_total_fincr(void * handle)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	return rc ? rc->total_fincr : -1;
+}
+
+uint64_t xvid_rc2_test_target(void * handle)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	return rc ? rc->target : 0;
+}
+
+int xvid_rc2_test_scaled_length(void * handle, int frame)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (!rc || frame < 0 || frame >= rc->num_frames)
+		return -1;
+	return rc->stats[frame].scaled_length;
+}
+
+int xvid_rc2_test_stat_length(void * handle, int frame)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (!rc || frame < 0 || frame >= rc->num_frames)
+		return -1;
+	return rc->stats[frame].length;
+}
+
+int xvid_rc2_test_stat_type(void * handle, int frame)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (!rc || frame < 0 || frame >= rc->num_frames)
+		return -1;
+	return rc->stats[frame].type;
+}
+
+void xvid_rc2_test_set_scaled_length(void * handle, int frame, int len)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (rc && frame >= 0 && frame < rc->num_frames && len >= 0)
+		rc->stats[frame].scaled_length = len;
+}
+
+int xvid_rc2_test_check_vbv(void * handle)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (!rc)
+		return -1;
+	return check_curve_for_vbv_compliancy(rc);
+}
+
+int xvid_rc2_test_scale_vbv(void * handle)
+{
+	rc_2pass2_t * rc = (rc_2pass2_t *)handle;
+	if (!rc)
+		return -1;
+	return scale_curve_for_vbv_compliancy(rc);
+}

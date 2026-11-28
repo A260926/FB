@@ -171,11 +171,23 @@ enc_create(xvid_enc_create_t * create)
 	pEnc->mbParam.edged_width = 16 * pEnc->mbParam.mb_width + 2 * EDGE_SIZE;
 	pEnc->mbParam.edged_height = 16 * pEnc->mbParam.mb_height + 2 * EDGE_SIZE;
 
-	/* framerate */
+	/* framerate.
+	 * A fincr of zero selects variable framerate: fbase is kept verbatim as
+	 * the time base (the MPEG-4 VOL header stores it on 16 bits) and every
+	 * input frame carries its own positive fincr duration. Fixed framerate
+	 * keeps the historical fraction simplification. */
 	pEnc->mbParam.fincr = MAX(create->fincr, 0);
-	pEnc->mbParam.fbase = create->fincr <= 0 ? 25 : create->fbase;
-	if (pEnc->mbParam.fincr>0)
+	if (pEnc->mbParam.fincr == 0) {
+		if (create->fbase < 1 || create->fbase > 65535) {
+			xvid_free(pEnc);
+			create->handle = NULL;
+			return XVID_ERR_FAIL;
+		}
+		pEnc->mbParam.fbase = create->fbase;
+	} else {
+		pEnc->mbParam.fbase = create->fbase;
 		simplify_time((int*)&pEnc->mbParam.fincr, (int*)&pEnc->mbParam.fbase);
+	}
 
 	/* zones */
 	if(create->num_zones > 0) {
@@ -223,9 +235,24 @@ enc_create(xvid_enc_create_t * create)
 		pcreate.param = create->plugins[n].param;
 
 		pEnc->plugins[n].func = NULL;   /* disable plugins that fail */
-		if (create->plugins[n].func(NULL, XVID_PLG_CREATE, &pcreate, &pEnc->plugins[n].param) >= 0) {
-			pEnc->plugins[n].func = create->plugins[n].func;
+		if (create->plugins[n].func(NULL, XVID_PLG_CREATE, &pcreate, &pEnc->plugins[n].param) < 0) {
+			/* A plugin refused the configuration (e.g. an invalid VFR timing
+			 * table). Disabling it silently would produce a broken stream, so
+			 * tear down the plugins created so far and fail the creation. */
+			int m;
+			for (m=0; m<n; m++) {
+				if (pEnc->plugins[m].func) {
+					pEnc->plugins[m].func(pEnc->plugins[m].param,
+										  XVID_PLG_DESTROY, NULL, NULL);
+				}
+			}
+			xvid_free(pEnc->plugins);
+			xvid_free(pEnc->zones);
+			xvid_free(pEnc);
+			create->handle = NULL;
+			return XVID_ERR_FAIL;
 		}
+		pEnc->plugins[n].func = create->plugins[n].func;
 	}
 
 	if ((pEnc->mbParam.global_flags & XVID_GLOBAL_EXTRASTATS_ENABLE) ||
@@ -264,7 +291,17 @@ enc_create(xvid_enc_create_t * create)
 	pEnc->mbParam.frame_drop_ratio = MAX(create->frame_drop_ratio, 0);
 
 	/* max keyframe interval */
-	pEnc->mbParam.iMaxKeyInterval = create->max_key_interval <= 0 ? (10 * (int)pEnc->mbParam.fbase) / (int)pEnc->mbParam.fincr : create->max_key_interval;
+	if (create->max_key_interval <= 0) {
+		if (pEnc->mbParam.fincr > 0)
+			pEnc->mbParam.iMaxKeyInterval = (10 * (int)pEnc->mbParam.fbase) / (int)pEnc->mbParam.fincr;
+		else
+			/* Variable framerate has no fixed frames-per-second; use the time
+			 * base as a frame-count default, callers normally set an explicit
+			 * key interval anyway. */
+			pEnc->mbParam.iMaxKeyInterval = (int)pEnc->mbParam.fbase;
+	} else {
+		pEnc->mbParam.iMaxKeyInterval = create->max_key_interval;
+	}
 
 	/* allocate working frame-image memory */
 
@@ -745,11 +782,12 @@ enc_destroy(Encoder * pEnc)
   call the plugins
   */
 
-static void call_plugins(Encoder * pEnc, FRAMEINFO * frame, IMAGE * original,
+static int call_plugins(Encoder * pEnc, FRAMEINFO * frame, IMAGE * original,
 						 int opt, int * type, int * quant, xvid_enc_stats_t * stats)
 {
 	unsigned int i, j, k;
 	xvid_plg_data_t data;
+	int ret = 0;
 
 	/* set data struct */
 
@@ -894,8 +932,13 @@ static void call_plugins(Encoder * pEnc, FRAMEINFO * frame, IMAGE * original,
 	for (i=0; i<(unsigned int)pEnc->num_plugins;i++) {
 		emms();
 		if (pEnc->plugins[i].func) {
-			if (pEnc->plugins[i].func(pEnc->plugins[i].param, opt, &data, NULL) < 0) {
-				continue;
+			int rc = pEnc->plugins[i].func(pEnc->plugins[i].param, opt, &data, NULL);
+			if (rc < 0) {
+				/* A rate control plugin refused this frame (e.g. a VFR
+				 * fincr mismatch); report it instead of silently continuing
+				 * with an unconfigured frame. */
+				ret = rc;
+				break;
 			}
 		}
 	}
@@ -943,7 +986,7 @@ static void call_plugins(Encoder * pEnc, FRAMEINFO * frame, IMAGE * original,
 		frame->mbs[0].quant = data.quant; /* FRAME will not affect the quant in stats */
 	}
 
-
+	return ret;
 }
 
 
@@ -958,7 +1001,10 @@ static __inline void inc_frame_num(Encoder * pEnc)
 
 static __inline void dec_frame_num(Encoder * pEnc)
 {
-	pEnc->mbParam.m_stamp -= pEnc->mbParam.fincr;
+	/* In variable framerate mode the global fincr is zero; undo exactly the
+	 * duration of the frame that is being pushed back. */
+	pEnc->mbParam.m_stamp -= (pEnc->mbParam.fincr > 0)
+		? pEnc->mbParam.fincr : pEnc->current->fincr;
 	pEnc->m_framenum--;	/* debug ticker */
 }
 
@@ -995,9 +1041,13 @@ MBSetDquant(MACROBLOCK * pMB, int x, int y, MBParam * mbParam)
 static __inline void
 set_timecodes(FRAMEINFO* pCur,FRAMEINFO *pRef, int32_t time_base)
 {
+	/* Keep the divisions in 64 bit: in variable framerate mode the cumulative
+	 * stamp may legitimately grow past 32 bits. */
+	int64_t cur_sec = pCur->stamp / time_base;
+	int64_t ref_sec = pRef->stamp / time_base;
 
-	pCur->ticks = (int32_t)pCur->stamp % time_base;
-	pCur->seconds =  ((int32_t)pCur->stamp / time_base)	- ((int32_t)pRef->stamp / time_base) ;
+	pCur->ticks = (uint32_t)(pCur->stamp % time_base);
+	pCur->seconds = (uint32_t)(cur_sec - ref_sec);
 
 #if 0 	/* HEAVY DEBUG OUTPUT */
 	fprintf(stderr,"WriteVop:   %d - %d \n",
@@ -1077,6 +1127,14 @@ enc_encode(Encoder * pEnc,
 	if (xFrame->input.csp != XVID_CSP_NULL)
 	{
 		QUEUEINFO * q = &pEnc->queue[pEnc->queue_tail];
+
+		/* Variable framerate: every input frame must state a positive
+		 * duration that fits the same 16 bit time base as the VOL header. */
+		if (pEnc->mbParam.fincr == 0 &&
+			(xFrame->fincr < 1 || xFrame->fincr > 65535)) {
+			emms();
+			return XVID_ERR_FAIL;
+		}
 
 		start_timer();
 		if (image_input
@@ -1271,7 +1329,12 @@ repeat:
 	type = frame->type;
 	pEnc->current->quant = frame->quant;
 
-	call_plugins(pEnc, pEnc->current, NULL, XVID_PLG_BEFORE, &type, (int*)&pEnc->current->quant, stats);
+	if (call_plugins(pEnc, pEnc->current, NULL, XVID_PLG_BEFORE, &type, (int*)&pEnc->current->quant, stats) < 0) {
+		/* The rate control plugin rejected this frame; abort the encode so
+		 * invalid timing never produces a silently wrong stream. */
+		emms();
+		return XVID_ERR_FAIL;
+	}
 
 	if (type > 0){ 	/* XVID_TYPE_?VOP */
 		type = type2coding(type);	/* convert XVID_TYPE_?VOP to bitstream coding type */

@@ -47,6 +47,10 @@ typedef struct
 	FILE * stat_file;
 
     double fq_error;
+
+	/* variable framerate timing bookkeeping */
+	int vfr;            /* nonzero when the encoder runs in variable framerate */
+	int frame_num;      /* next frame number, written into the stats file */
 } rc_2pass1_t;
 
 
@@ -67,6 +71,15 @@ static int rc_2pass1_create(xvid_plg_create_t * create, rc_2pass1_t ** handle)
 
     /* Initialize safe defaults for 2pass 1 */
     rc->stat_file = NULL;
+    rc->vfr = (create->fincr == 0);
+    rc->frame_num = 0;
+
+    /* Variable framerate relies on the caller supplied time base; the MPEG-4
+     * VOL header stores it on 16 bits, so only the 1..65535 range is legal */
+    if (rc->vfr && (create->fbase < 1 || create->fbase > 65535)) {
+    	free(rc);
+    	return XVID_ERR_FAIL;
+    }
 
 	/* Open the 1st pass file */
 	if((rc->stat_file = fopen(param->filename, "w+b")) == NULL)
@@ -106,7 +119,16 @@ static int rc_2pass1_create(xvid_plg_create_t * create, rc_2pass1_t ** handle)
 			XVID_VERSION_MAJOR(XVID_VERSION),
 			XVID_VERSION_MINOR(XVID_VERSION),
 			XVID_VERSION_PATCH(XVID_VERSION));
-	fprintf(rc->stat_file, "# Please do not modify this file\n\n");
+	fprintf(rc->stat_file, "# Please do not modify this file\n");
+
+	/* Variable framerate first passes additionally record the time base and
+	 * the per frame duration (fincr) expressed in that time base. Fixed
+	 * framerate passes keep the legacy file layout so old second pass builds
+	 * can still read them. */
+	if (rc->vfr)
+		fprintf(rc->stat_file, "# XVID_TIMING_V1 %d\n", create->fbase);
+
+	fprintf(rc->stat_file, "\n");
 
     rc->fq_error = 0;
 
@@ -209,6 +231,17 @@ static int rc_2pass1_after(rc_2pass1_t * rc, xvid_plg_data_t * data)
 	}
 
 	/* write the resulting statistics */
+
+	/* In variable framerate mode, a duration comment precedes every original
+	 * statistics line. frame_num starts at zero and grows without holes as
+	 * long as no frame is dropped. */
+	if (rc->vfr) {
+		if (data->fincr <= 0)
+			return(XVID_ERR_FAIL);
+		fprintf(rc->stat_file, "# XVID_DURATION %d %d\n",
+				rc->frame_num, data->fincr);
+		rc->frame_num++;
+	}
 
 	fprintf(rc->stat_file, "%c %d %d %d %d %d %d\n",
 			type,
