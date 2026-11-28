@@ -416,6 +416,115 @@ Word16 InitPsyConfigurationLong(Word32 bitrate,
              psyConf->sfbActive,
              psyConf->sfbMinSnr);
 
+  return(0);
+}
+
+/*****************************************************************************
+*
+* function name: UpdatePsyConfigurationLong
+* description:  live bitrate update of the long block configuration without
+*               touching the sample rate tables or any runtime history
+*
+*****************************************************************************/
+Word16 UpdatePsyConfigurationLong(Word32 bitrate,
+                                  Word32 samplerate,
+                                  Word16 bandwidth,
+                                  PSY_CONFIGURATION_LONG *psyConf)
+{
+  Word16 sfbBarcVal[MAX_SFB_LONG];
+  Word16 sfb;
+
+  /* bark values only depend on the sample rate, recompute locally for minSnr */
+  initBarcValues(psyConf->sfbCnt,
+                 psyConf->sfbOffset,
+                 psyConf->sfbOffset[psyConf->sfbCnt],
+                 samplerate,
+                 sfbBarcVal);
+
+  /* spreading energy factors carry the long-block low bitrate switch */
+  initSpreading(psyConf->sfbCnt,
+                sfbBarcVal,
+                psyConf->sfbMaskLowFactor,
+                psyConf->sfbMaskHighFactor,
+                psyConf->sfbMaskLowFactorSprEn,
+                psyConf->sfbMaskHighFactorSprEn,
+                bitrate,
+                LONG_WINDOW);
+
+  psyConf->ratio = c_ratio;
+  psyConf->maxAllowedIncreaseFactor = 2;
+  psyConf->minRemainingThresholdFactor = c_minRemainingThresholdFactor;
+  psyConf->clipEnergy = c_maxClipEnergyLong;
+
+  psyConf->lowpassLine = extract_l((bandwidth<<1) * FRAME_LEN_LONG / samplerate);
+
+  for (sfb = 0; sfb < psyConf->sfbCnt; sfb++) {
+    if (sub(psyConf->sfbOffset[sfb], psyConf->lowpassLine) >= 0)
+      break;
+  }
+  psyConf->sfbActive = sfb;
+
+  initMinSnr(bitrate,
+             samplerate,
+             psyConf->sfbOffset[psyConf->sfbCnt],
+             psyConf->sfbOffset,
+             sfbBarcVal,
+             psyConf->sfbActive,
+             psyConf->sfbMinSnr);
+
+  return(0);
+}
+
+/*****************************************************************************
+*
+* function name: UpdatePsyConfigurationShort
+* description:  live bitrate update of the short block configuration without
+*               touching the sample rate tables or any runtime history
+*
+*****************************************************************************/
+Word16 UpdatePsyConfigurationShort(Word32 bitrate,
+                                   Word32 samplerate,
+                                   Word16 bandwidth,
+                                   PSY_CONFIGURATION_SHORT *psyConf)
+{
+  Word16 sfbBarcVal[MAX_SFB_SHORT];
+  Word16 sfb;
+
+  initBarcValues(psyConf->sfbCnt,
+                 psyConf->sfbOffset,
+                 psyConf->sfbOffset[psyConf->sfbCnt],
+                 samplerate,
+                 sfbBarcVal);
+
+  initSpreading(psyConf->sfbCnt,
+                sfbBarcVal,
+                psyConf->sfbMaskLowFactor,
+                psyConf->sfbMaskHighFactor,
+                psyConf->sfbMaskLowFactorSprEn,
+                psyConf->sfbMaskHighFactorSprEn,
+                bitrate,
+                SHORT_WINDOW);
+
+  psyConf->ratio = c_ratio;
+  psyConf->maxAllowedIncreaseFactor = 2;
+  psyConf->minRemainingThresholdFactor = c_minRemainingThresholdFactor;
+  psyConf->clipEnergy = c_maxClipEnergyShort;
+
+  psyConf->lowpassLine = extract_l(((bandwidth << 1) * FRAME_LEN_SHORT) / samplerate);
+
+  for (sfb = 0; sfb < psyConf->sfbCnt; sfb++) {
+    if (psyConf->sfbOffset[sfb] >= psyConf->lowpassLine)
+      break;
+  }
+  psyConf->sfbActive = sfb;
+
+  initMinSnr(bitrate,
+             samplerate,
+             psyConf->sfbOffset[psyConf->sfbCnt],
+             psyConf->sfbOffset,
+             sfbBarcVal,
+             psyConf->sfbActive,
+             psyConf->sfbMinSnr);
 
   return(0);
 }

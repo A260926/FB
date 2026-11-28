@@ -72,6 +72,11 @@ Word16  AacEncOpen(  AAC_ENCODER*      hAacEnc,        /* pointer to an encoder 
   }
 
   if (!error) {
+    /* a full (re)initialization discards any pending live request */
+    hAacEnc->liveBitratePending = 0;
+  }
+
+  if (!error) {
     error = InitElementInfo (config.nChannelsOut,
                              &hAacEnc->elInfo);
   }
@@ -135,6 +140,79 @@ Word16  AacEncOpen(  AAC_ENCODER*      hAacEnc,        /* pointer to an encoder 
 
 /********************************************************************************
 *
+* function name: AacEncRequestLiveBitrate
+* description:  remember a validated live bitrate request until the next full
+*               frame is encoded
+*
+**********************************************************************************/
+void AacEncRequestLiveBitrate(AAC_ENCODER *hAacEnc,
+                              Word32 bitRate)
+{
+  hAacEnc->liveBitratePending = bitRate;
+}
+
+/********************************************************************************
+*
+* function name: AacEncApplyLiveBitrate
+* description:  apply the pending live bitrate while preserving all psy and QC
+*               history; returns 1 when a request was applied
+*
+**********************************************************************************/
+Word16 AacEncApplyLiveBitrate(AAC_ENCODER *hAacEnc)
+{
+  Word32 newBitRate;
+  Word16 bandwidth;
+  Word16 tnsMask;
+  int i, tmp;
+  Word32 bitratePerChannel;
+
+  if (hAacEnc->liveBitratePending == 0)
+    return 0;
+
+  newBitRate = hAacEnc->liveBitratePending;
+  hAacEnc->liveBitratePending = 0;
+
+  /* bandwidth follows the same BandwithCoefTab selection rules as AacEncOpen */
+  tmp = 441;
+  if (hAacEnc->config.sampleRate % 8000 == 0)
+    tmp = 480;
+
+  bitratePerChannel = newBitRate / hAacEnc->config.nChannelsOut;
+  bitratePerChannel = bitratePerChannel * tmp / hAacEnc->config.sampleRate;
+
+  for (i = 0; rates[i]; i++) {
+    if (rates[i] >= bitratePerChannel)
+      break;
+  }
+  bandwidth = BandwithCoefTab[i][hAacEnc->psyKernel.sampleRateIdx];
+
+  hAacEnc->config.bitRate = newBitRate;
+  hAacEnc->config.bandWidth = bandwidth;
+
+  tnsMask = 3;
+
+  /* psy configuration, TNS and block switching parameters, keeping history */
+  psyMainUpdate(&hAacEnc->psyKernel,
+                hAacEnc->config.sampleRate,
+                newBitRate,
+                hAacEnc->elInfo.nChannelsInEl,
+                tnsMask,
+                bandwidth);
+
+  /* quantization budgets, reservoir capacity and threshold constants */
+  QCLiveBitrateUpdate(&hAacEnc->qcKernel,
+                      &hAacEnc->elInfo,
+                      newBitRate,
+                      hAacEnc->config.sampleRate);
+
+  /* bitstream encoder init data, used by the ADTS/raw writer */
+  hAacEnc->bseInit.bitrate = newBitRate;
+
+  return 1;
+}
+
+/********************************************************************************
+*
 * function name: AacEncEncode
 * description:  encode pcm to aac data core function
 * returns:      0 if success
@@ -153,6 +231,10 @@ Word16 AacEncEncode(AAC_ENCODER *aacEnc,		/*!< an encoder handle */
   Word16 ancDataBytes, ancDataBytesLeft;
 
   ancDataBytes = ancDataBytesLeft = *numAncBytes;
+
+  /* a deferred live bitrate request becomes effective with this full frame;
+     no extra PCM analysis is performed, the half-frame buffer is untouched */
+  AacEncApplyLiveBitrate(aacEnc);
 
   /* init output aac data buffer and length */
   aacEnc->hBitStream = CreateBitBuffer(&aacEnc->bitStream, outBytes, *numOutBytes);

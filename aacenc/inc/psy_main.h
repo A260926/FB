@@ -53,6 +53,18 @@ Word16 psyMainInit( PSY_KERNEL *hPsy,
                     Word16 tnsMask,
                     Word16 bandwidth);
 
+/*
+ * Live bitrate update: refresh the bitrate/bandwidth dependent psy, TNS and
+ * block switching parameters. All accumulated psy history (MDCT delay,
+ * window sequences, block switching energies, pre-echo thresholds) is kept.
+ */
+Word16 psyMainUpdate( PSY_KERNEL *hPsy,
+                      Word32 sampleRate,
+                      Word32 bitRate,
+                      Word16 channels,
+                      Word16 tnsMask,
+                      Word16 bandwidth);
+
 
 Word16 psyMain(Word16                   nChannels,   /*!< total number of channels */
                ELEMENT_INFO             *elemInfo,

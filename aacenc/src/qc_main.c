@@ -58,7 +58,7 @@ static Word16 calcMaxValueInSfb(Word16 sfbCnt,
 * description: estimate the frame length according the bitrates
 *
 *****************************************************************************/
-static Word16 calcFrameLen(Word32 bitRate,
+static Word32 calcFrameLen(Word32 bitRate,
                            Word32 sampleRate,
                            FRAME_LEN_RESULT_MODE mode)
 {
@@ -66,6 +66,8 @@ static Word16 calcFrameLen(Word32 bitRate,
   Word32 result;
   Word32 quot;
 
+  /* 128*bitRate needs the full 32 bit width, and the modulo may be as large
+     as sampleRate-1, so the result must not be narrowed to Word16 */
   result = (FRAME_LEN_LONG >> 3) * bitRate;
   quot = result / sampleRate;
 
@@ -92,7 +94,7 @@ static Word16 framePadding(Word32 bitRate,
                            Word32 *paddingRest)
 {
   Word16 paddingOn;
-  Word16 difference;
+  Word32 difference;
 
   paddingOn = 0;
 
@@ -573,6 +575,68 @@ Word16 AdjustBitrate(QC_STATE        *hQC,
   }
 
   hQC->averageBitsTot = frameLen;
+
+  return 0;
+}
+
+/*********************************************************************************
+*
+* function name: QCLiveBitrateUpdate
+* description:  apply a live bitrate change to the quantization stage while
+*               keeping the measured reservoir and threshold adaptation history
+*
+**********************************************************************************/
+Word16 QCLiveBitrateUpdate(QC_STATE        *hQC,
+                           ELEMENT_INFO    *elInfo,
+                           Word32           bitRate,
+                           Word32           sampleRate)
+{
+  ELEMENT_BITS *elBits = &hQC->elementBits;
+  Word16 nChannels = elInfo->nChannelsInEl;
+  Word16 maxBits = (Word16)(MAXBITS_COEF * nChannels);
+  Word16 averageBits;
+  Word16 codeBits;
+  Word16 totalBits = 0;
+  Word16 newMaxBitResBits;
+
+  /* average frame budget for the new bitrate */
+  averageBits = (Word16)((bitRate * FRAME_LEN_LONG) / sampleRate);
+
+  /* byte aligned reservoir capacity:
+     C = 8*floor((MAXBITS_COEF*nChannels - averageBits)/8) */
+  newMaxBitResBits = maxBits - averageBits;
+  newMaxBitResBits = newMaxBitResBits - (newMaxBitResBits & 7);
+
+  hQC->maxBitsTot     = maxBits;
+  hQC->averageBitsTot = averageBits;
+
+  hQC->maxBitFac = (Word16)((100 * (MAXBITS_COEF - MINBITS_COEF) * nChannels) /
+                            (averageBits ? averageBits : 1));
+
+  /* per channel bitrate, same convention as InitElementBits */
+  if (nChannels == 2)
+    elBits->chBitrate = bitRate >> 1;
+  else
+    elBits->chBitrate = bitRate;
+
+  elBits->maxBits = maxBits;
+  elBits->maxBitResBits = newMaxBitResBits;
+
+  /* keep the actually accumulated reservoir, only clamp to the new capacity */
+  if (elBits->bitResLevel > newMaxBitResBits)
+    elBits->bitResLevel = newMaxBitResBits;
+
+  /* split the new budget with the existing relative distribution */
+  codeBits = averageBits - hQC->globStatBits;
+  elBits->averageBits = (elBits->relativeBits * codeBits) >> 16;
+  totalBits += elBits->averageBits;
+  elBits->averageBits = elBits->averageBits + (codeBits - totalBits);
+
+  /* element and total reservoir stay consistent */
+  hQC->bitResTot = elBits->bitResLevel;
+
+  /* threshold adaptation: refresh bitrate constants, keep measured history */
+  AdjThrUpdateBitrate(&hQC->adjThr, elBits->chBitrate);
 
   return 0;
 }

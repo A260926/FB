@@ -87,6 +87,12 @@ VO_U32 VO_API voAACEncInit(VO_HANDLE * phCodec,VO_AUDIO_CODINGTYPE vType, VO_COD
 
 	if(!error)
 	{
+		/* no live bitrate request until the first VO_PID_AAC_LIVE_BITRATE call */
+		hAacEnc->liveBitratePending = 0;
+	}
+
+	if(!error)
+	{
 		/* init the aac encoder intra memory */
 		hAacEnc->intbuf = (short *)mem_malloc(pMemOP, AACENC_BLOCKSIZE*MAX_CHANNELS*sizeof(short), 32, VO_INDEX_ENC_AAC);
 		if(NULL == hAacEnc->intbuf)
@@ -394,6 +400,39 @@ VO_U32 VO_API voAACEncSetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 		if(ret)
 			return VO_ERR_AUDIO_UNSFEATURE;
 		break;
+	case VO_PID_AAC_LIVE_BITRATE: /* continuous bitrate update, applied on the next full frame */
+	{
+		VO_S32 requested;
+		Word32 sampleRate;
+		Word16 nChannels;
+
+		if(pData == NULL)
+			return VO_ERR_INVALID_ARG;
+
+		requested = *(VO_S32*)pData;
+		sampleRate = hAacEnc->config.sampleRate;
+		nChannels = hAacEnc->config.nChannelsOut;
+
+		/* strict validation: no silent correction; an illegal value must not
+		   replace a request already waiting to be applied */
+		if(requested <= 0 ||
+		   (requested / nChannels < 4000) ||
+		   (requested / nChannels > 160000) ||
+		   (requested > sampleRate * 6 * nChannels))
+			return VO_ERR_INVALID_ARG;
+
+		if(requested == hAacEnc->config.bitRate)
+		{
+			/* setting the current value cancels a pending change; with no
+			   pending request the call has no side effect */
+			hAacEnc->liveBitratePending = 0;
+		}
+		else
+		{
+			AacEncRequestLiveBitrate(hAacEnc, requested);
+		}
+		break;
+	}
 	case VO_PID_AUDIO_FORMAT:	/* init pcm channel and samplerate*/
 		AacInitDefaultConfig(&config);
 		if(pData == NULL)
@@ -477,11 +516,20 @@ VO_U32 VO_API voAACEncSetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 */
 VO_U32 VO_API voAACEncGetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 {
-        UNUSED(hCodec);
-        UNUSED(uParamID);
-        UNUSED(pData);
+	AAC_ENCODER* hAacEnc = (AAC_ENCODER*)hCodec;
 
-	return VO_ERR_NONE;
+	if(NULL == hCodec || NULL == pData)
+		return VO_ERR_INVALID_ARG;
+
+	switch(uParamID)
+	{
+	case VO_PID_AAC_LIVE_BITRATE:
+		/* the bitrate that is currently in effect, not a pending request */
+		*(VO_S32*)pData = (VO_S32)hAacEnc->config.bitRate;
+		return VO_ERR_NONE;
+	default:
+		return VO_ERR_WRONG_PARAM_ID;
+	}
 }
 
 /**

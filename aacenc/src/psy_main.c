@@ -235,6 +235,56 @@ Word16 psyMainInit(PSY_KERNEL *hPsy,
 
 /*****************************************************************************
 *
+* function name: psyMainUpdate
+* description:  apply a live bitrate change without resetting any psy history
+* returns:      an error code
+*
+*****************************************************************************/
+
+Word16 psyMainUpdate(PSY_KERNEL *hPsy,
+                     Word32 sampleRate,
+                     Word32 bitRate,
+                     Word16 channels,
+                     Word16 tnsMask,
+                     Word16 bandwidth)
+{
+  Word16 ch, err;
+  Word32 channelBitRate = bitRate/channels;
+
+  err = UpdatePsyConfigurationLong(channelBitRate,
+                                   sampleRate,
+                                   bandwidth,
+                                   &(hPsy->psyConfLong));
+
+  if (!err) {
+      err = InitTnsConfigurationLong(bitRate, sampleRate, channels,
+                                    &hPsy->psyConfLong.tnsConf, &hPsy->psyConfLong, tnsMask&2);
+  }
+
+  if (!err)
+    err = UpdatePsyConfigurationShort(channelBitRate,
+                                      sampleRate,
+                                      bandwidth,
+                                      &hPsy->psyConfShort);
+
+  if (!err) {
+    err = InitTnsConfigurationShort(bitRate, sampleRate, channels,
+                                    &hPsy->psyConfShort.tnsConf, &hPsy->psyConfShort, tnsMask&1);
+  }
+
+  if (!err)
+    for(ch=0;ch < channels;ch++){
+      UpdateBlockSwitching(&hPsy->psyData[ch].blockSwitchingControl,
+                           bitRate, channels);
+      /* pre-echo thresholds (sfbThresholdnm1) and mdctScalenm1 keep their
+         accumulated values, so InitPreEchoControl is intentionally not called */
+    }
+
+  return(err);
+}
+
+/*****************************************************************************
+*
 * function name: psyMain
 * description:  psychoacoustic main function
 * returns:      an error code

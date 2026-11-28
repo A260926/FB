@@ -58,6 +58,10 @@ typedef struct{
 Word16 InitBlockSwitching(BLOCK_SWITCHING_CONTROL *blockSwitchingControl,
                           const Word32 bitRate, const Word16 nChannels);
 
+/* update only the bitrate dependent attack ratio, keeping all history */
+Word16 UpdateBlockSwitching(BLOCK_SWITCHING_CONTROL *blockSwitchingControl,
+                            const Word32 bitRate, const Word16 nChannels);
+
 Word16 BlockSwitching(BLOCK_SWITCHING_CONTROL *blockSwitchingControl,
                       Word16 *timeSignal,
 					  Word32  sampleRate,

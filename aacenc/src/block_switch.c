@@ -85,6 +85,13 @@ Word16 InitBlockSwitching(BLOCK_SWITCHING_CONTROL *blockSwitchingControl,
   return(TRUE);
 }
 
+Word16 UpdateBlockSwitching(BLOCK_SWITCHING_CONTROL *blockSwitchingControl,
+                            const Word32 bitRate, const Word16 nChannels)
+{
+  /* only the attack ratio depends on bitrate; window/energy history is kept */
+  return InitBlockSwitching(blockSwitchingControl, bitRate, nChannels);
+}
+
 static Word16 suggestedGroupingTable[TRANS_FAC][MAX_NO_OF_GROUPS] = {
   /* Attack in Window 0 */ {1,  3,  3,  1},
   /* Attack in Window 1 */ {1,  1,  3,  3},

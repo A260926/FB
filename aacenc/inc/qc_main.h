@@ -61,4 +61,17 @@ Word16 AdjustBitrate(QC_STATE *hQC,
                      Word32 bitRate,
                      Word32 sampleRate);
 
+/*
+ * Live bitrate change for the quantization stage. The average bit budget,
+ * per-channel bitrate, maxBitFac and the byte aligned reservoir capacity are
+ * recomputed. The accumulated bit reservoir level is preserved (and only
+ * clamped to the new capacity), and the threshold adaptation measured history
+ * is kept. The padding phase in hQC->padding is untouched and continued by
+ * AdjustBitrate.
+ */
+Word16 QCLiveBitrateUpdate(QC_STATE *hQC,
+                           ELEMENT_INFO *elInfo,
+                           Word32 bitRate,
+                           Word32 sampleRate);
+
 #endif /* _QC_MAIN_H */

@@ -63,6 +63,9 @@ typedef struct {
   HANDLE_BIT_BUF  hBitStream;
   int			  initOK;
 
+  /* live bitrate update (VO_PID_AAC_LIVE_BITRATE) */
+  Word32          liveBitratePending;   /* requested bitrate waiting for the next full frame, 0 if none */
+
   short			*intbuf;
   short			*encbuf;
   short			*inbuf;
@@ -104,6 +107,21 @@ Word16 AacEncEncode(AAC_ENCODER		   *hAacEnc,
                     UWord8             *outBytes,      /*!< pointer to output buffer            */
                     VO_U32             *numOutBytes    /*!< number of bytes in output buffer */
                     );
+
+/*
+ * Store a validated live bitrate request; it is applied just before the next
+ * complete 1024-sample frame is encoded. A later valid request overwrites an
+ * earlier pending one.
+ */
+void AacEncRequestLiveBitrate(AAC_ENCODER *hAacEnc,
+                              Word32 bitRate);
+
+/*
+ * Apply a pending live bitrate request without resetting any encoder state
+ * (no AacEncOpen, psyMainInit or QCInit). Returns 1 when a request was
+ * applied, 0 otherwise.
+ */
+Word16 AacEncApplyLiveBitrate(AAC_ENCODER *hAacEnc);
 
 /*---------------------------------------------------------------------------
 

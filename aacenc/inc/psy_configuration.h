@@ -101,6 +101,21 @@ Word16 InitPsyConfigurationShort(Word32 bitrate,
                                  Word16 bandwidth,
                                  PSY_CONFIGURATION_SHORT *psyConf);
 
+/*
+ * Recompute only the bitrate/bandwidth dependent parts of the psy
+ * configuration for a live bitrate change. The sample rate dependent
+ * tables and all runtime history of the psy kernel stay untouched.
+ */
+Word16 UpdatePsyConfigurationLong(Word32 bitrate,
+                                  Word32 samplerate,
+                                  Word16 bandwidth,
+                                  PSY_CONFIGURATION_LONG *psyConf);
+
+Word16 UpdatePsyConfigurationShort(Word32 bitrate,
+                                   Word32 samplerate,
+                                   Word16 bandwidth,
+                                   PSY_CONFIGURATION_SHORT *psyConf);
+
 #endif /* _PSY_CONFIGURATION_H */
 
 

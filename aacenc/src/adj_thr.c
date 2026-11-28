@@ -1068,6 +1068,39 @@ void AdjThrInit(ADJ_THR_STATE *hAdjThr,
 
 /*****************************************************************************
 *
+* function name: AdjThrUpdateBitrate
+* description:  live bitrate change: refresh only the bitrate dependent
+*               constants, preserving every measured adaptation value
+*
+*****************************************************************************/
+void AdjThrUpdateBitrate(ADJ_THR_STATE *hAdjThr,
+                         Word32 chBitrate)
+{
+  ATS_ELEMENT* atsElem = &hAdjThr->adjThrStateElem;
+
+  /* additional pe offset to correct pe2bits for low bitrates */
+  atsElem->peOffset = 0;
+  if (chBitrate < 32000) {
+    atsElem->peOffset = max(50, (100 - extract_l((100 * chBitrate) / 32000)));
+  }
+
+  /* avoid hole parameters */
+  if (chBitrate > 20000) {
+    atsElem->ahParam.modifyMinSnr = TRUE;
+    atsElem->ahParam.startSfbL = 15;
+    atsElem->ahParam.startSfbS = 3;
+  }
+  else {
+    atsElem->ahParam.modifyMinSnr = FALSE;
+    atsElem->ahParam.startSfbL = 0;
+    atsElem->ahParam.startSfbS = 0;
+  }
+
+  /* peMin/peMax, peLast, dynBitsLast and peCorrectionFactor are preserved */
+}
+
+/*****************************************************************************
+*
 * function name: calcPeCorrection
 * description:  calculates the desired perceptual entropy factor
 *				It is between 0.85 and 1.15

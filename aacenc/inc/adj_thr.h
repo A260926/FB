@@ -38,6 +38,14 @@ void AdjThrInit(ADJ_THR_STATE *hAdjThr,
                 const Word32 peMean,
                 Word32 chBitrate);
 
+/*
+ * Recompute only the channel bitrate dependent constants (peOffset and the
+ * avoid hole params). peMin/peMax, peLast, dynBitsLast and
+ * peCorrectionFactor keep their measured values.
+ */
+void AdjThrUpdateBitrate(ADJ_THR_STATE *hAdjThr,
+                         Word32 chBitrate);
+
 void AdjustThresholds(ADJ_THR_STATE *adjThrState,
                       ATS_ELEMENT* AdjThrStateElement,
                       PSY_OUT_CHANNEL psyOutChannel[MAX_CHANNELS],

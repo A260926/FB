@@ -5,3 +5,99 @@ Coding (AAC) audio codec. The library is based on a codec implementation
 by VisualOn as part of the Stagefright framework from the Google
 Android project.
 
+Live bitrate update
+====================
+
+The encoder can change its target bitrate on a continuous AAC-LC stream
+without reopening the coding core. Psychoacoustic history (MDCT input and
+overlap, window sequences, block switching energy history, pre-echo
+thresholds) and the threshold adaptation measurement history are preserved,
+so audio history carries across the change instead of being reset the way
+VO_PID_AAC_ENCPARAM does.
+
+The parameter id is VO_PID_AAC_LIVE_BITRATE (declared in
+common/include/voAAC.h). It is used through the existing SetParam/GetParam
+entry points and takes a pointer to a VO_S32 holding bit/s:
+
+    VO_S32 bitrate = 64000;
+    h->SetParam(handle, VO_PID_AAC_LIVE_BITRATE, &bitrate);
+
+    VO_S32 current;
+    h->GetParam(handle, VO_PID_AAC_LIVE_BITRATE, &current);
+
+Behavior:
+
+  * Legal range, per the original configuration: 4000 to 160000 bit/s per
+    channel, and a total no larger than sampleRate * 6 * nChannels. An
+    illegal value, a NULL parameter or a NULL handle returns
+    VO_ERR_INVALID_ARG; values are never silently corrected. An illegal
+    request does not overwrite a previously accepted, still pending value.
+  * SetParam only stores the request. It is applied immediately before the
+    next complete 1024-sample frame is encoded. Partial input that only
+    returns VO_ERR_INPUT_BUFFER_SMALL never applies the request and never
+    touches the history or the buffered half frame.
+  * Several requests before one full frame collapse to the last legal one.
+  * GetParam returns the bitrate currently in effect, not a pending request.
+  * Setting the current value with no pending request has no side effect;
+    while a different value is pending, setting the current value cancels it.
+  * The legacy VO_PID_AAC_ENCPARAM entry point keeps its original
+    reinitialization behavior (it resets the phase and clears any pending
+    live request).
+
+When applied, the bandwidth follows the same BandwithCoefTab selection rule
+as initialization; long/short window, TNS and block switching bitrate
+dependent parameters are refreshed. The bit reservoir capacity is recomputed
+byte aligned as
+
+    C = 8 * floor((MAXBITS_COEF * nChannels
+                   - floor(newBitrate * 1024 / sampleRate)) / 8)
+
+The actual reservoir level is preserved and only clamped to C when it
+exceeds the new capacity; it is neither refilled nor scaled. Average bit
+budget, per-channel bitrate, maxBitFac and static bit overhead use the new
+configuration, while peLast, dynBitsLast, peCorrectionFactor and the observed
+peMin/peMax are retained and only the bitrate dependent constants are
+recalculated.
+
+The fractional frame-length phase is kept across switches. For every encoded
+frame, with R initialized to sampleRate:
+
+    q = floor(128 * bitrate / sampleRate)
+    r = (128 * bitrate) mod sampleRate
+    R -= r; if R <= 0 { one extra padding byte; R += sampleRate; }
+    average budget = 8 * (q + padding)
+
+R is never reset on a bitrate change and always stays in [1, sampleRate].
+The previous Word16 narrowing (which turned the 33500 remainder negative at
+44.1 kHz / 64 kbit/s) has been fixed; configurations that never overflowed
+produce byte identical streams, overflowed configurations follow the correct
+phase above.
+
+Building and testing
+=====================
+
+Everything is plain C and only needs the system C library and libm.
+
+Baseline reference (builds the library, emits 96 ADTS frames and shows the
+effect of resetting parameters through the legacy entry point):
+
+    sh devcheck/baseline.sh
+
+Live bitrate test suite (builds and runs tests/live_bitrate.c, covering
+frame-length phase, preserved history, reservoir behavior, chunked streaming
+and API compatibility):
+
+    sh devcheck/target.sh
+
+The same generic build helper can compile any single test or example:
+
+    sh devcheck/build.sh tests/live_bitrate.c devcheck/build/live_bitrate
+    sh devcheck/build.sh examples/live_bitrate_example.c \
+        devcheck/build/live_bitrate_example
+
+The example generates 96 frames of interleaved stereo PCM from a fixed
+integer generator, switches bitrate at frame 32 and frame 64, writes a
+continuous ADTS file and reports the effective frames:
+
+    devcheck/build/live_bitrate_example live_bitrate.aac
+
