@@ -63,6 +63,13 @@ bool KaxCluster::AddFrameInternal(const KaxTrackEntry & track, std::uint64_t tim
   if (!currentNewBlock || static_cast<std::uint32_t>(track.TrackNumber()) != static_cast<std::uint32_t>(currentNewBlock->TrackNumber()) || PastBlock || ForwBlock) {
     KaxBlockGroup & aNewBlock = GetNewBlock();
     MyNewBlock = currentNewBlock = &aNewBlock;
+  } else {
+    // never append to a block whose frames were already moved to a store
+    auto * theBlock = FindChild<KaxBlock>(*currentNewBlock);
+    if (theBlock && !theBlock->mySpooledFrames.empty()) {
+      KaxBlockGroup & aNewBlock = GetNewBlock();
+      MyNewBlock = currentNewBlock = &aNewBlock;
+    }
   }
 
   if (PastBlock) {
@@ -199,9 +206,22 @@ KaxBlockGroup & KaxCluster::GetNewBlock()
 
 void KaxCluster::ReleaseFrames()
 {
-  for (const auto& element : GetElementList()) {
-    if (EbmlId(*element) == EBML_ID(KaxBlockGroup)) {
-      static_cast<KaxBlockGroup *>(element)->ReleaseFrames();
+  if (Blobs.empty()) {
+    for (const auto& element : GetElementList()) {
+      if (EbmlId(*element) == EBML_ID(KaxBlockGroup)) {
+        static_cast<KaxBlockGroup *>(element)->ReleaseFrames();
+      }
+    }
+  } else {
+    // new school: the blocks live in the blobs or in the element list after
+    // rendering, not in the element list as KaxBlockGroups
+    for (auto * blob : Blobs)
+      static_cast<KaxInternalBlock &>(*blob).ReleaseFrames();
+    for (const auto& element : GetElementList()) {
+      if (EbmlId(*element) == EBML_ID(KaxSimpleBlock))
+        static_cast<KaxSimpleBlock *>(element)->ReleaseFrames();
+      else if (EbmlId(*element) == EBML_ID(KaxBlockGroup))
+        static_cast<KaxBlockGroup *>(element)->ReleaseFrames();
     }
   }
 }

@@ -10,6 +10,8 @@
 #ifndef LIBMATROSKA_CLUSTER_H
 #define LIBMATROSKA_CLUSTER_H
 
+#include <memory>
+
 #include "matroska/KaxTypes.h"
 #include <ebml/EbmlMaster.h>
 #include "matroska/KaxTracks.h"
@@ -20,6 +22,7 @@
 namespace libmatroska {
 
 class KaxSegment;
+class KaxFrameStore;
 
 DECLARE_MKX_MASTER_CONS(KaxCluster)
   public:
@@ -98,6 +101,21 @@ DECLARE_MKX_MASTER_CONS(KaxCluster)
     }
 
     bool AddBlockBlob(KaxBlockBlob * NewBlob);
+
+    /*!
+      \brief move the payload of every resident frame of this Cluster into \p store
+      \param store backing store to write the compressed frame bytes to
+      \return false when the cluster holds frames belonging to another store, when
+      \p store is null, or when the store could not be written completely. In that
+      case no resident frame is released and the Cluster can still be rendered.
+
+      Block objects, timestamps, references, flags, duration, lacing and cue
+      relations are preserved. The payload is released only after all of it has been
+      written successfully. Calling it again with the same store only moves frames
+      added since the previous call. Copying a Cluster or Block after spooling is not
+      supported.
+    */
+    bool SpoolFrames(const std::shared_ptr<KaxFrameStore> & store);
 
     const KaxSegment *GetParentSegment() const { return ParentSegment; }
 

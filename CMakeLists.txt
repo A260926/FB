@@ -68,6 +68,7 @@ set(libmatroska_SOURCES
   src/KaxContexts.cpp
   src/KaxCues.cpp
   src/KaxCuesData.cpp
+  src/KaxFrameStore.cpp
   src/KaxSeekHead.cpp
   src/KaxSegment.cpp
   src/KaxSemantic.cpp
@@ -83,6 +84,7 @@ set(libmatroska_PUBLIC_HEADERS
   matroska/KaxCuesData.h
   matroska/KaxCues.h
   matroska/KaxDefines.h
+  matroska/KaxFrameStore.h
   matroska/KaxSeekHead.h
   matroska/KaxSegment.h
   matroska/KaxSemantic.h

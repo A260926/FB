@@ -10,6 +10,7 @@
 #ifndef LIBMATROSKA_BLOCK_H
 #define LIBMATROSKA_BLOCK_H
 
+#include <memory>
 #include <vector>
 
 #include "matroska/KaxTypes.h"
@@ -24,8 +25,21 @@ class KaxCluster;
 class KaxReferenceBlock;
 class KaxInternalBlock;
 class KaxBlockBlob;
+class KaxFrameStore;
+
+/*!
+  \brief description of a frame whose payload has been moved to a KaxFrameStore
+  \note internal to libmatroska
+*/
+struct SpooledFrame {
+  std::shared_ptr<KaxFrameStore> Store;
+  std::uint64_t Offset{0};
+  std::uint32_t Size{0};
+};
 
 class MATROSKA_DLL_API DataBuffer {
+  friend class KaxFrameStore;
+  friend class KaxInternalBlock;
   protected:
     libebml::binary  *myBuffer{nullptr};
     std::uint32_t mySize;
@@ -207,8 +221,17 @@ class MATROSKA_DLL_API KaxInternalBlock : public libebml::EbmlBinary {
     */
     std::uint64_t ReadInternalHead(libebml::IOCallback & input);
 
-    unsigned int NumberFrames() const { return SizeList.size();}
-    DataBuffer & GetBuffer(unsigned int iIndex) {return *myBuffers[iIndex];}
+    unsigned int NumberFrames() const {
+      // resident frames live in myBuffers, spooled ones in mySpooledFrames
+      if (!mySpooledFrames.empty() || !myBuffers.empty())
+        return static_cast<unsigned int>(mySpooledFrames.size() + myBuffers.size());
+      return static_cast<unsigned int>(SizeList.size());
+    }
+    /*!
+      \brief return the in-memory payload of a frame
+      \throw std::logic_error if the frame has been spooled to a KaxFrameStore
+    */
+    DataBuffer & GetBuffer(unsigned int iIndex);
 
     bool AddFrame(const KaxTrackEntry & track, std::uint64_t timestamp, DataBuffer & buffer, LacingType lacing = LACING_AUTO, bool invisible = false);
 
@@ -265,6 +288,29 @@ class MATROSKA_DLL_API KaxInternalBlock : public libebml::EbmlBinary {
     std::uint64_t             FirstFrameLocation;
 
     KaxCluster               *ParentCluster{nullptr};
+
+    /*!
+      \brief the frames of this block that live in a KaxFrameStore instead of myBuffers
+      \note internal use by KaxFrameStore
+    */
+    std::vector<SpooledFrame> mySpooledFrames;
+
+    friend class KaxFrameStore;
+    friend class KaxCluster;
+    friend class KaxBlockBlob;
+
+    /*!
+      \brief size of a frame payload, whether it is still resident or spooled
+      \note this never reads the backing store
+    */
+    std::uint32_t FramePayloadSize(std::size_t Index) const;
+
+    /*!
+      \brief copy a spooled frame payload to \p output in bounded chunks
+      \throw std::logic_error when the frame store is gone
+      \throw std::runtime_error on a short read
+    */
+    static void CopySpooledFrame(libebml::IOCallback & output, const SpooledFrame & frame, std::vector<libebml::binary> & workspace);
 
     libebml::filepos_t RenderData(libebml::IOCallback & output, bool bForceRender, const ShouldWrite & writeFilter = WriteSkipDefault) override;
 };

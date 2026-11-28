@@ -8,6 +8,7 @@
   \author Moritz Bunkus <moritz@bunkus.org>
 */
 #include <cassert>
+#include <stdexcept>
 
 //#include <streams.h>
 
@@ -19,6 +20,7 @@
 #include "matroska/KaxBlockData.h"
 #include "matroska/KaxCluster.h"
 #include "matroska/KaxDefines.h"
+#include "matroska/KaxFrameStore.h"
 
 using namespace libebml;
 
@@ -79,6 +81,10 @@ KaxInternalBlock::KaxInternalBlock(const KaxInternalBlock & ElementToClone)
   ,TrackNumber(ElementToClone.TrackNumber)
   ,ParentCluster(ElementToClone.ParentCluster) ///< \todo not exactly
 {
+  // copying a block whose payload was moved to a KaxFrameStore is not supported
+  if (!ElementToClone.mySpooledFrames.empty())
+    throw std::logic_error("cloning a KaxInternalBlock that was spooled to a KaxFrameStore is not supported");
+
   // add a clone of the list
   myBuffers.reserve(ElementToClone.myBuffers.size());
   for (const auto& buffer : ElementToClone.myBuffers)
@@ -179,7 +185,7 @@ static std::int64_t ReadSignedVINT(const binary * InBuffer, std::uint32_t & Buff
 bool KaxInternalBlock::AddFrame(const KaxTrackEntry & track, std::uint64_t timestamp, DataBuffer & buffer, LacingType lacing, bool invisible)
 {
   SetValueIsSet();
-  if (myBuffers.empty()) {
+  if (myBuffers.empty() && mySpooledFrames.empty()) {
     // first frame
     Timestamp = timestamp;
     TrackNumber = static_cast<std::uint64_t>(track.TrackNumber());
@@ -187,6 +193,11 @@ bool KaxInternalBlock::AddFrame(const KaxTrackEntry & track, std::uint64_t times
     mLacing = lacing;
   }
   myBuffers.push_back(&buffer);
+
+  // never append to a lace that was already spooled: MyNewBlock is not set and
+  // the cluster starts a new block for the next frame
+  if (!mySpooledFrames.empty())
+    return false;
 
   // we don't allow more than 8 frames in a Block because the overhead improvement is minimal
   if (myBuffers.size() >= 8 || lacing == LACING_NONE)
@@ -208,19 +219,20 @@ LacingType KaxInternalBlock::GetBestLacingType() const {
   int XiphLacingSize, EbmlLacingSize, i;
   bool SameSize = true;
 
-  if (myBuffers.size() <= 1)
+  const unsigned int NumFrames = NumberFrames();
+  if (NumFrames <= 1)
     return LACING_NONE;
 
   XiphLacingSize = 1; // Number of laces is stored in 1 byte.
   EbmlLacingSize = 1;
-  for (i = 0; i < static_cast<int>(myBuffers.size()) - 1; i++) {
-    if (myBuffers[i]->Size() != myBuffers[i + 1]->Size())
+  for (i = 0; i < static_cast<int>(NumFrames) - 1; i++) {
+    if (FramePayloadSize(i) != FramePayloadSize(i + 1))
       SameSize = false;
-    XiphLacingSize += myBuffers[i]->Size() / 255 + 1;
+    XiphLacingSize += FramePayloadSize(i) / 255 + 1;
   }
-  EbmlLacingSize += CodedSizeLength(myBuffers[0]->Size(), 0, IsFiniteSize());
-  for (i = 1; i < static_cast<int>(myBuffers.size()) - 1; i++)
-    EbmlLacingSize += SignedVINTLength(static_cast<std::int64_t>(myBuffers[i]->Size()) - static_cast<std::int64_t>(myBuffers[i - 1]->Size()));
+  EbmlLacingSize += CodedSizeLength(FramePayloadSize(0), 0, IsFiniteSize());
+  for (i = 1; i < static_cast<int>(NumFrames) - 1; i++)
+    EbmlLacingSize += SignedVINTLength(static_cast<std::int64_t>(FramePayloadSize(i)) - static_cast<std::int64_t>(FramePayloadSize(i - 1)));
   if (SameSize)
     return LACING_FIXED;
   if (XiphLacingSize < EbmlLacingSize)
@@ -236,13 +248,15 @@ filepos_t KaxInternalBlock::UpdateSize(const ShouldWrite &, bool /* bForceRender
   assert(TrackNumber < 0x4000); // no more allowed for the moment
   unsigned int i;
 
+  const unsigned int NumFrames = NumberFrames();
+
   // compute the final size of the data
-  switch (myBuffers.size()) {
+  switch (NumFrames) {
     case 0:
       SetSize_(0);
       break;
     case 1:
-      SetSize_(4 + myBuffers[0]->Size());
+      SetSize_(4 + FramePayloadSize(0));
       break;
     default:
       SetSize_(4 + 1); // 1 for the lacing head
@@ -252,19 +266,20 @@ filepos_t KaxInternalBlock::UpdateSize(const ShouldWrite &, bool /* bForceRender
         LacingHere = mLacing;
       switch (LacingHere) {
         case LACING_XIPH:
-          for (i=0; i<myBuffers.size()-1; i++) {
-            SetSize_(GetSize() + myBuffers[i]->Size() + (myBuffers[i]->Size() / 0xFF + 1));
+          for (i=0; i<NumFrames-1; i++) {
+            const std::uint32_t FrameSize = FramePayloadSize(i);
+            SetSize_(GetSize() + FrameSize + (FrameSize / 0xFF + 1));
           }
           break;
         case LACING_EBML:
-          SetSize_(GetSize() + myBuffers[0]->Size() + CodedSizeLength(myBuffers[0]->Size(), 0, IsFiniteSize()));
-          for (i=1; i<myBuffers.size()-1; i++) {
-            SetSize_(GetSize() + myBuffers[i]->Size() + SignedVINTLength(static_cast<std::int64_t>(myBuffers[i]->Size()) - static_cast<std::int64_t>(myBuffers[i-1]->Size())));
+          SetSize_(GetSize() + FramePayloadSize(0) + CodedSizeLength(FramePayloadSize(0), 0, IsFiniteSize()));
+          for (i=1; i<NumFrames-1; i++) {
+            SetSize_(GetSize() + FramePayloadSize(i) + SignedVINTLength(static_cast<std::int64_t>(FramePayloadSize(i)) - static_cast<std::int64_t>(FramePayloadSize(i-1))));
           }
           break;
         case LACING_FIXED:
-          for (i=0; i<myBuffers.size()-1; i++) {
-            SetSize_(GetSize() + myBuffers[i]->Size());
+          for (i=0; i<NumFrames-1; i++) {
+            SetSize_(GetSize() + FramePayloadSize(i));
           }
           break;
         default:
@@ -272,7 +287,7 @@ filepos_t KaxInternalBlock::UpdateSize(const ShouldWrite &, bool /* bForceRender
           assert(0);
       }
       // Size of the last frame (not in lace)
-      SetSize_(GetSize() + myBuffers[i]->Size());
+      SetSize_(GetSize() + FramePayloadSize(i));
       break;
   }
 
@@ -329,13 +344,45 @@ filepos_t KaxBlockVirtual::UpdateSize(const ShouldWrite &, bool /* bForceRender 
   return GetSize();
 }
 
+static constexpr std::size_t FrameCopyChunkSize = 64 * 1024;
+
+/*!
+  \brief copy a frame payload from the backing store to the output
+  \note the payload is moved in bounded chunks so the temporary workspace does
+  not grow with the frame size
+*/
+void KaxInternalBlock::CopySpooledFrame(libebml::IOCallback & output, const SpooledFrame & frame, std::vector<binary> & workspace)
+{
+  if (frame.Size == 0)
+    return;
+
+  if (!frame.Store->IsAlive())
+    throw std::logic_error("KaxFrameStore used for rendering has been destroyed");
+
+  libebml::IOCallback & input = *frame.Store->Stream();
+  input.setFilePointer(static_cast<std::int64_t>(frame.Offset), seek_beginning);
+
+  std::uint32_t remaining = frame.Size;
+  while (remaining != 0) {
+    const std::size_t chunk = std::min<std::size_t>(remaining, workspace.size());
+    const std::size_t got = input.read(workspace.data(), chunk);
+    if (got != chunk) {
+      // a short read must never turn into a shorter frame in the output
+      throw std::runtime_error("EOF while reading a frame from the KaxFrameStore");
+    }
+    output.writeFully(workspace.data(), chunk);
+    remaining -= static_cast<std::uint32_t>(chunk);
+  }
+}
+
 /*!
   \todo more optimisation is possible (render the Block head and don't copy the buffer in memory, care should be taken with the allocation of Data)
   \todo the actual timestamp to write should be retrieved from the Cluster from here
 */
 filepos_t KaxInternalBlock::RenderData(IOCallback & output, bool /* bForceRender */, const ShouldWrite &)
 {
-  if (myBuffers.empty())
+  const unsigned int NumFrames = NumberFrames();
+  if (NumFrames == 0)
     return 0;
 
   assert(TrackNumber < 0x4000);
@@ -343,7 +390,7 @@ filepos_t KaxInternalBlock::RenderData(IOCallback & output, bool /* bForceRender
   auto cursor = BlockHead;
   unsigned int i;
 
-  if (myBuffers.size() == 1) {
+  if (NumFrames == 1) {
     SetSize_(4);
     mLacing = LACING_NONE;
   } else {
@@ -408,13 +455,13 @@ filepos_t KaxInternalBlock::RenderData(IOCallback & output, bool /* bForceRender
   switch (mLacing) {
     case LACING_XIPH:
       // number of laces
-      tmpValue = myBuffers.size()-1;
+      tmpValue = NumFrames-1;
       output.writeFully(&tmpValue, 1);
 
       // set the size of each member in the lace
-      for (i=0; i<myBuffers.size()-1; i++) {
+      for (i=0; i<NumFrames-1; i++) {
         tmpValue = 0xFF;
-        std::uint16_t tmpSize = myBuffers[i]->Size();
+        std::uint16_t tmpSize = FramePayloadSize(i);
         while (tmpSize >= 0xFF) {
           output.writeFully(&tmpValue, 1);
           SetSize_(GetSize() + 1);
@@ -427,14 +474,14 @@ filepos_t KaxInternalBlock::RenderData(IOCallback & output, bool /* bForceRender
       break;
     case LACING_EBML:
       // number of laces
-      tmpValue = myBuffers.size()-1;
+      tmpValue = NumFrames-1;
       output.writeFully(&tmpValue, 1);
       {
         std::int64_t _Size;
         int _CodedSize;
         binary _FinalHead[8]; // 64 bits max coded size
 
-        _Size = myBuffers[0]->Size();
+        _Size = FramePayloadSize(0);
 
         _CodedSize = CodedSizeLength(_Size, 0, IsFiniteSize());
 
@@ -444,8 +491,8 @@ filepos_t KaxInternalBlock::RenderData(IOCallback & output, bool /* bForceRender
         SetSize_(GetSize() + _CodedSize);
 
         // set the size of each member in the lace
-        for (i=1; i<myBuffers.size()-1; i++) {
-          _Size = static_cast<std::int64_t>(myBuffers[i]->Size()) - static_cast<std::int64_t>(myBuffers[i-1]->Size());
+        for (i=1; i<NumFrames-1; i++) {
+          _Size = static_cast<std::int64_t>(FramePayloadSize(i)) - static_cast<std::int64_t>(FramePayloadSize(i-1));
           _CodedSize = SignedVINTLength(_Size);
           SignedVINTValue(_Size, _CodedSize, _FinalHead);
           output.writeFully(_FinalHead, _CodedSize);
@@ -455,7 +502,7 @@ filepos_t KaxInternalBlock::RenderData(IOCallback & output, bool /* bForceRender
       break;
     case LACING_FIXED:
       // number of laces
-      tmpValue = myBuffers.size()-1;
+      tmpValue = NumFrames-1;
       output.writeFully(&tmpValue, 1);
       break;
     case LACING_NONE:
@@ -464,8 +511,18 @@ filepos_t KaxInternalBlock::RenderData(IOCallback & output, bool /* bForceRender
       assert(0);
   }
 
-  // put the data of each frame
+  // put the data of each frame; spooled frames always precede frames added later
+  if (!mySpooledFrames.empty()) {
+    // do not let the temporary workspace grow with the payloads
+    std::vector<binary> workspace(FrameCopyChunkSize);
+    for (const auto& frame : mySpooledFrames) {
+      KaxInternalBlock::CopySpooledFrame(output, frame, workspace);
+      SetSize_(GetSize() + frame.Size);
+    }
+  }
   for (const auto& myBuf : myBuffers) {
+    if (!myBuf)
+      continue;
     output.writeFully(myBuf->Buffer(), myBuf->Size());
     SetSize_(GetSize() + myBuf->Size());
   }
@@ -948,6 +1005,27 @@ void KaxInternalBlock::ReleaseFrames()
       myBuffers[i] = nullptr;
     }
   }
+  myBuffers.clear();
+  // spooled frames never point at freed input; only drop the store references
+  mySpooledFrames.clear();
+}
+
+std::uint32_t KaxInternalBlock::FramePayloadSize(std::size_t Index) const
+{
+  if (Index >= mySpooledFrames.size()) {
+    assert(Index - mySpooledFrames.size() < myBuffers.size());
+    return myBuffers[Index - mySpooledFrames.size()]->Size();
+  }
+  return mySpooledFrames[Index].Size;
+}
+
+DataBuffer & KaxInternalBlock::GetBuffer(unsigned int iIndex)
+{
+  if (iIndex < mySpooledFrames.size()) {
+    // don't silently make a spooled frame resident again
+    throw std::logic_error("KaxInternalBlock::GetBuffer: frame payload has been spooled to a KaxFrameStore");
+  }
+  return *myBuffers[iIndex - mySpooledFrames.size()];
 }
 
 void KaxBlockGroup::SetBlockDuration(std::uint64_t TimeLength)
@@ -1049,7 +1127,17 @@ bool KaxBlockBlob::AddFrameAuto(const KaxTrackEntry & track, std::uint64_t times
     assert(bUseSimpleBlock == true);
     if (!Block.simpleblock) {
       Block.simpleblock = new KaxSimpleBlock();
-      Block.simpleblock->SetParent(*ParentCluster);
+      if (ParentCluster)
+        Block.simpleblock->SetParent(*ParentCluster);
+    }
+    else if (!Block.simpleblock->mySpooledFrames.empty() ||
+             Block.simpleblock->TrackNumber != static_cast<std::uint64_t>(track.TrackNumber())) {
+      // the previous frames were spooled or belong to another track; start a
+      // fresh block instead of appending to a lace that is no longer resident
+      auto * fresh = new KaxSimpleBlock();
+      if (ParentCluster)
+        fresh->SetParent(*ParentCluster);
+      Block.simpleblock = fresh;
     }
 
     bResult = Block.simpleblock->AddFrame(track, timestamp, buffer, lacing);
