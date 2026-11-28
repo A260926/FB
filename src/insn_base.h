@@ -24,6 +24,7 @@
 #include "dis_memory.h"
 #include "error_reporter.h"
 #include "float80.h"
+#include "memory_operand.h"
 #include "str_buffer.h"
 
 namespace libasm {
@@ -50,6 +51,24 @@ struct Insn final : ErrorAt {
     // re-displays the same bytes/address (e.g. a TMS320 parallel pair).
     uint8_t continueOffset() const { return _continueOffset; }
     void setContinueOffset(uint8_t offset) { _continueOffset = offset; }
+
+    /**
+     * Structured integer memory operands recorded during the last decode.
+     * The returned array is owned by this Insn and is valid until the
+     * next decode(), reset() or a failed decode clears it. Register-only
+     * and immediate operands produce no entry.
+     */
+    const MemoryOperand *memoryOperands() const { return _memoryOperands; }
+    uint8_t memoryOperandCount() const { return _memoryOperandCount; }
+
+    /**
+     * Decoder-side recording hooks. Not part of the read-only consumer
+     * interface; the architecture disassemblers fill the model while an
+     * instruction is being decoded. beginMemoryOperands() empties any
+     * previously recorded result.
+     */
+    void beginMemoryOperands();
+    MemoryOperand *addMemoryOperand();
 
     /** No copy constructor. */
     Insn(Insn const &) = delete;
@@ -139,6 +158,7 @@ struct Insn final : ErrorAt {
 #endif
 
     static constexpr size_t MAX_NAME = 31;
+    static constexpr size_t MAX_MEMORY_OPERANDS = 4;
 
     /**
      * Per-Insn opaque slot for architectures whose encode/decode must
@@ -192,6 +212,10 @@ private:
 
     static constexpr size_t MAX_CODE = 64;
     uint8_t _bytes[MAX_CODE];
+
+    /** Owned storage for the structured integer memory operand model. */
+    MemoryOperand _memoryOperands[MAX_MEMORY_OPERANDS];
+    uint8_t _memoryOperandCount = 0;
 
     /**
      * Raw storage for state<T>(); a byte array so that reading it back as T

@@ -35,6 +35,21 @@ void Insn::reset(uint32_t addr, uint8_t length) {
     _continueOffset = 0;
     memset(_bytes + length, 0, sizeof(_bytes) - length);
     _buffer.reset();
+    beginMemoryOperands();
+}
+
+void Insn::beginMemoryOperands() {
+    _memoryOperandCount = 0;
+    for (auto &operand : _memoryOperands)
+        operand = MemoryOperand();
+}
+
+MemoryOperand *Insn::addMemoryOperand() {
+    if (_memoryOperandCount >= MAX_MEMORY_OPERANDS)
+        return nullptr;
+    MemoryOperand *operand = &_memoryOperands[_memoryOperandCount++];
+    *operand = MemoryOperand();
+    return operand;
 }
 
 uint32_t Insn::align(uint8_t step) {

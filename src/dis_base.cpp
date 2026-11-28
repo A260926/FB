@@ -161,14 +161,22 @@ Error Disassembler::setOption(const char *name, const char *text) {
 Error Disassembler::decode(
         DisMemory &memory, Insn &insn, char *operands, size_t size, SymbolTable *symtab) {
     _symtab = symtab;
+    // The structured memory operand model is per-decode and must never
+    // leak from a previous Insn. The opaque per-Insn continuation state
+    // (state<T>()) has a different lifetime and is deliberately preserved.
+    insn.beginMemoryOperands();
     // This setError also reset error of Disassembler.
-    if (insn.setError(config().checkAddr(insn.address())))
+    if (insn.setError(config().checkAddr(insn.address()))) {
+        insn.beginMemoryOperands();
         return insn.getError();
+    }
     StrCaseBuffer out(operands, size, _uppercase);
     insn.nameBuffer().reset();
     decodeImpl(memory, insn, out);
     if (insn.isOK())
         insn.setError(out);
+    if (insn.hasError())
+        insn.beginMemoryOperands();
     return insn.getError();
 }
 

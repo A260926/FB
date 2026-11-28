@@ -315,11 +315,45 @@ StrBuffer &DisMc68000::outDecimalString(StrBuffer &out, const DecimalString &v) 
 
 #endif
 
+namespace {
+
+// Encode an MC68000 family effective address element size in bytes.
+uint8_t elementBytes(OprSize size) {
+    switch (size) {
+    case SZ_BYTE:
+        return 1;
+    case SZ_WORD:
+        return 2;
+    case SZ_LONG:
+        return 4;
+    default:
+        return 0;
+    }
+}
+
+}  // namespace
+
 void DisMc68000::decodeBriefExtension(
-        DisInsn &insn, StrBuffer &out, uint16_t ext, RegName base) const {
+        DisInsn &insn, StrBuffer &out, MemoryOperand *mem, uint16_t ext, RegName base) const {
     if (firstGen() && (ext & 0x0700))
         insn.setErrorIf(out, UNKNOWN_POSTBYTE);
     const auto disp8 = static_cast<int8_t>(ext & 0xFF);
+    if (mem) {
+        mem->base = static_cast<int8_t>(base);
+        mem->baseSuppressed = false;
+        mem->baseDisplacement = disp8;
+        mem->hasBaseDisplacement = true;
+        if (base == REG_PC) {
+            mem->pcRelative = true;
+            mem->pcBaseAddress = insn.address() + insn.length() - 2;
+        }
+        mem->index = static_cast<int8_t>(decodeGeneralReg(ext >> 12));
+        mem->indexSuppressed = false;
+        mem->indexSize = (ext & 0x800) ? 4 : 2;
+        const auto indexScale = (ext >> 9) & 3;
+        mem->indexScale = indexScale ? (1 << indexScale) : 1;
+        mem->indirect = MemoryOperand::INDIRECT_NONE;
+    }
     out.letter('(');
     if (base == REG_PC) {
         const Config::uintptr_t target =
@@ -351,21 +385,13 @@ const char *DisMc68000::outIndexReg(StrBuffer &out, uint16_t ext, const char *de
     return PSTR_COMMA;
 }
 
-Config::uintptr_t DisMc68000::readDisplacement(
-        DisInsn &insn, RegName base, uint_fast8_t bdSize) const {
-    if (base == REG_PC) {
-        Config::uintptr_t target = insn.address() + insn.length() - 2;
-        if (bdSize == 2) {
-            target += static_cast<int16_t>(insn.readUint16());
-        } else if (bdSize == 3) {
-            target += static_cast<int32_t>(insn.readUint32());
-        }
-        return target;
-    }
-    if (bdSize == 2)
-        return insn.readUint16();
-    if (bdSize == 3)
-        return insn.readUint32();
+int32_t DisMc68000::readSignedDisplacement(DisInsn &insn, uint_fast8_t dispSize) const {
+    // Encoded displacement sizes are 2 (word) and 3 (long); size 0/1 is a
+    // null displacement for which no word is present in the stream.
+    if (dispSize == 2)
+        return static_cast<int16_t>(insn.readUint16());
+    if (dispSize == 3)
+        return static_cast<int32_t>(insn.readUint32());
     return 0;
 }
 
@@ -393,42 +419,92 @@ const char *DisMc68000::outDisplacement(DisInsn &insn, StrBuffer &out, RegName b
 }
 
 void DisMc68000::decodeFullExtension(
-        DisInsn &insn, StrBuffer &out, uint16_t ext, RegName base, OprSize size) const {
+        DisInsn &insn, StrBuffer &out, MemoryOperand *mem, uint16_t ext, RegName base,
+        OprSize size) const {
     if (ext & 8)
         insn.setErrorIf(out, UNKNOWN_POSTBYTE);
     const auto bdSize = (ext >> 4) & 3;
     if (bdSize == 0)
         insn.setErrorIf(out, UNKNOWN_POSTBYTE);
-    if (ext & 0x80)  // base suppress; a suppressed PC still reads program space
-        base = (base == REG_PC) ? REG_ZPC : REG_UNDEF;
-    if ((ext & 7) == 0) {
-        const auto disp = readDisplacement(insn, base, bdSize);
-        if ((ext & 0xC0) == 0xC0 || (base == REG_PC && (ext & 0x40) != 0)) {
-            if (size != SZ_BYTE && disp % 2)
+    // The extension word has just been read; its own address is the PC
+    // base position, independent of how many displacement words follow.
+    const auto extWordAddr = insn.address() + insn.length() - 2;
+
+    // --- Structured model: decode the extension word once, then let the
+    // textual rendering consume the recorded values. ---
+    const bool baseSuppressed = (ext & 0x80) != 0;
+    const bool indexSuppressed = (ext & 0x40) != 0;
+    const auto iis = (ext & 0107);
+    const bool indirect = (ext & 7) != 0;
+    const bool postIndex = indirect && iis >= 4 && iis < 8;
+    if (indirect && (iis == 4 || iis >= 0104))
+        insn.setErrorIf(out, UNKNOWN_POSTBYTE);
+    if (mem) {
+        mem->baseSuppressed = baseSuppressed;
+        mem->indexSuppressed = indexSuppressed;
+        if (base == REG_PC) {
+            mem->pcRelative = true;
+            // A suppressed PC still addresses program space.
+            mem->pcSpace = baseSuppressed;
+            mem->pcBaseAddress = extWordAddr;
+        }
+        mem->base = baseSuppressed ? static_cast<int8_t>(REG_UNDEF) : static_cast<int8_t>(base);
+        if (!indexSuppressed) {
+            mem->index = static_cast<int8_t>(decodeGeneralReg(ext >> 12));
+            mem->indexSize = (ext & 0x800) ? 4 : 2;
+            const auto indexScale = (ext >> 9) & 3;
+            mem->indexScale = indexScale ? (1 << indexScale) : 1;
+        }
+        if (indirect)
+            mem->indirect = postIndex ? MemoryOperand::INDIRECT_POSTINDEX
+                                      : MemoryOperand::INDIRECT_PREINDEX;
+    }
+
+    // The displacement read needs the effective base: a suppressed PC
+    // reads an absolute (non-PC-relative) displacement.
+    const auto dispBase = baseSuppressed ? (base == REG_PC ? REG_ZPC : REG_UNDEF) : base;
+    const auto bd = readSignedDisplacement(insn, bdSize);
+    if (mem) {
+        // Base displacement size 1 encodes a null displacement; 2 and 3
+        // encode a word or long displacement (zero is still encoded).
+        mem->hasBaseDisplacement = bdSize == 2 || bdSize == 3;
+        mem->baseDisplacement = bd;
+    }
+    // The textual PC base is the extension word address: length() still
+    // excludes the not-yet-read displacement words, so this is independent
+    // of displacement width.
+    const Config::uintptr_t textDisp =
+            (dispBase == REG_PC) ? (extWordAddr + bd)
+                                 : static_cast<Config::uintptr_t>(bd);
+    if ((ext & 0xC0) == 0xC0 || (base == REG_PC && (ext & 0x40) != 0)) {
+        if (!indirect) {
+            if (size != SZ_BYTE && textDisp % 2)
+                insn.setErrorIf(out, OPERAND_NOT_ALIGNED);
+        } else {
+            if (textDisp % 2)
                 insn.setErrorIf(out, OPERAND_NOT_ALIGNED);
         }
+    }
+
+    // Textual base register name: a suppressed PC is rendered ZPC, a
+    // suppressed address register disappears.
+    const auto textBase = dispBase;
+
+    if (!indirect) {
         out.letter('(');
-        auto delim = outDisplacement(insn, out, base, disp, bdSize, TEXT_null);
-        if (base != REG_UNDEF) {
-            outReg(out.text(delim), base);
+        auto delim = outDisplacement(insn, out, textBase, textDisp, bdSize, TEXT_null);
+        if (textBase != REG_UNDEF) {
+            outReg(out.text(delim), textBase);
             delim = PSTR_COMMA;
         }
         delim = outIndexReg(out, ext, delim);
         if (delim == TEXT_null)
             out.letter('0');  // null displacement is the only element left
     } else {
-        const auto iis = (ext & 0107);
-        if (iis == 4 || iis >= 0104)
-            insn.setErrorIf(out, UNKNOWN_POSTBYTE);
-        const auto disp = readDisplacement(insn, base, bdSize);
-        if ((ext & 0xC0) == 0xC0 || (base == REG_PC && (ext & 0x40) != 0)) {
-            if (disp % 2)
-                insn.setErrorIf(out, OPERAND_NOT_ALIGNED);
-        }
         out.letter('(').letter('[');
-        auto delim = outDisplacement(insn, out, base, disp, bdSize, TEXT_null);
-        if (base != REG_UNDEF) {
-            outReg(out.text(delim), base);
+        auto delim = outDisplacement(insn, out, textBase, textDisp, bdSize, TEXT_null);
+        if (textBase != REG_UNDEF) {
+            outReg(out.text(delim), textBase);
             delim = PSTR_COMMA;
         }
         if (iis < 4)
@@ -437,15 +513,21 @@ void DisMc68000::decodeFullExtension(
             out.letter('0');  // null displacement is the only element left
         out.letter(']');
         delim = PSTR_COMMA;
-        if (iis >= 4 && iis < 8)
+        if (postIndex)
             delim = outIndexReg(out, ext, delim);
-        const auto outer = readDisplacement(insn, REG_UNDEF, ext & 3);
-        outDisplacement(insn, out, REG_UNDEF, outer, ext & 3, delim);
+        const auto odSize = ext & 3;
+        const auto od = readSignedDisplacement(insn, odSize);
+        if (mem) {
+            // Outer displacement size 0/1 is null; 2 and 3 are encoded.
+            mem->hasOuterDisplacement = odSize == 2 || odSize == 3;
+            mem->outerDisplacement = od;
+        }
+        outDisplacement(insn, out, REG_UNDEF, static_cast<Config::uintptr_t>(od), odSize, delim);
     }
 }
 
-void DisMc68000::outEffectiveAddr(
-        DisInsn &insn, StrBuffer &out, AddrMode mode, RegName reg, OprSize size) const {
+void DisMc68000::outEffectiveAddr(DisInsn &insn, StrBuffer &out, MemoryOperand *mem, AddrMode mode,
+        RegName reg, OprSize size) const {
     if (mode == M_DREG || mode == M_AREG) {
 #if !defined(LIBASM_MC68000_NOPMMU)
         if (insn.src() == M_PREG || insn.dst() == M_PREG) {
@@ -461,37 +543,64 @@ void DisMc68000::outEffectiveAddr(
         return;
     }
 
+    if (mem) {
+        mem->mode = static_cast<uint8_t>(mode);
+        mem->elementSize = elementBytes(size);
+        mem->preDecrement = mode == M_PDEC;
+        mem->postIncrement = mode == M_PINC;
+    }
+
     if (mode == M_PDEC)
         out.letter('-');
     if (mode == M_DISP || mode == M_PCDSP) {
-        const auto base = (mode == M_DISP) ? reg : REG_PC;
+        const auto base = (mode == M_PCDSP) ? REG_PC : reg;
         const auto val16 = insn.readUint16();
         if (mode == M_PCDSP) {
-            const Config::uintptr_t target =
-                    insn.address() + insn.length() - 2 + static_cast<int16_t>(val16);
+            const auto pcBase = insn.address() + insn.length() - 2;
+            const Config::uintptr_t target = pcBase + static_cast<int16_t>(val16);
             if (size != SZ_BYTE && (target % 2) != 0)
                 insn.setErrorIf(out, OPERAND_NOT_ALIGNED);
             outRelAddr(out.letter('('), target, insn.address(), 16);
+            if (mem) {
+                mem->base = static_cast<int8_t>(REG_PC);
+                mem->pcRelative = true;
+                mem->pcBaseAddress = pcBase;
+                mem->baseDisplacement = static_cast<int16_t>(val16);
+                mem->hasBaseDisplacement = true;
+            }
         } else {
             outHex(out.letter('('), val16, -16);
+            if (mem) {
+                mem->base = static_cast<int8_t>(reg);
+                mem->baseDisplacement = static_cast<int16_t>(val16);
+                mem->hasBaseDisplacement = true;
+            }
         }
         out.letter(',');
         outReg(out, base);
     } else if (mode == M_AIND || mode == M_PINC || mode == M_PDEC) {
         outReg(out.letter('('), reg);
+        if (mem)
+            mem->base = static_cast<int8_t>(reg);
     } else if (mode == M_AWORD || mode == M_ALONG) {
         const Config::uintptr_t target =
                 (mode == M_AWORD) ? static_cast<int16_t>(insn.readUint16()) : insn.readUint32();
         if (size != SZ_BYTE && (target % 2) != 0)
             insn.setErrorIf(out, OPERAND_NOT_ALIGNED);
         outAbsAddr(out.letter('('), target, _gnuAs ? 16 : 0);
+        if (mem) {
+            // Absolute short is sign-extended to 32 bits; absolute long
+            // keeps its encoded value. No base or index register.
+            mem->baseDisplacement = static_cast<int32_t>(target);
+            mem->hasBaseDisplacement = true;
+        }
     } else if (mode == M_INDX || mode == M_PCIDX) {
         const auto base = (mode == M_INDX) ? reg : REG_PC;
         const auto ext = insn.readUint16();
         if (firstGen() || (ext & 0x0100) == 0) {
-            decodeBriefExtension(insn, out, ext, base);
+            decodeBriefExtension(insn, out, mem, ext, base);
         } else {
-            decodeFullExtension(insn, out, ext, base, size);
+            decodeFullExtension(insn, out, mem, ext, base, size);
         }
     }
     out.letter(')');
@@ -776,10 +885,25 @@ bool DisMc68000::isFloatOpOnSameFpreg(const DisInsn &insn) const {
 }
 
 void DisMc68000::decodeOperand(DisInsn &insn, StrBuffer &out, AddrMode type, OprPos pos,
-        OprSize size, uint16_t opr16, Error opr16Error) const {
+        OprSize size, uint8_t operandIndex, uint16_t opr16, Error opr16Error) const {
     const auto m = modeVal(insn, pos);
     const auto r = regVal(insn, pos);
     const auto mode = decodeAddrMode(m, r);
+    // Register-direct and immediate operands produce no memory entry. A
+    // memory operand is recognized either from the resolved effective
+    // address, or from an explicitly memory table type whose position has
+    // no ea field (e.g. MOVE16's M_ALONG at OP___).
+    const auto resolvedMemory = mode == M_AIND || mode == M_PINC || mode == M_PDEC ||
+                                mode == M_DISP || mode == M_INDX || mode == M_AWORD ||
+                                mode == M_ALONG || mode == M_PCDSP || mode == M_PCIDX;
+    const auto explicitMemory = type == M_AIND || type == M_PINC || type == M_PDEC ||
+                                type == M_DISP || type == M_ALONG;
+    MemoryOperand *mem = nullptr;
+    if (resolvedMemory || explicitMemory) {
+        mem = insn.insnBase().addMemoryOperand();
+        if (mem)
+            mem->operandIndex = operandIndex;
+    }
 #if !defined(LIBASM_MC68000_NOFPU)
     if (mode == M_DREG && inFloatOperand(insn, type)) {
         if (size == SZ_DUBL || size == SZ_XTND || size == SZ_PBCD)
@@ -788,20 +912,20 @@ void DisMc68000::decodeOperand(DisInsn &insn, StrBuffer &out, AddrMode type, Opr
 #endif
     switch (type) {
     case M_DREG:
-        outEffectiveAddr(insn, out, type, decodeDataReg(r), size);
+        outEffectiveAddr(insn, out, nullptr, type, decodeDataReg(r), size);
         break;
     case M_AREG:
     case M_AIND:
     case M_PDEC:
     case M_PINC:
     case M_DISP:
-        outEffectiveAddr(insn, out, type, decodeAddrReg(r), size);
+        outEffectiveAddr(insn, out, mem, type, decodeAddrReg(r), size);
         break;
     case M_GREG:
         outReg(out, decodeGeneralReg(r));
         break;
     case M_ALONG:
-        outEffectiveAddr(insn, out, type, REG_UNDEF, SZ_NONE);
+        outEffectiveAddr(insn, out, mem, type, REG_UNDEF, SZ_NONE);
         break;
     case M_RADDR:
     case M_WADDR:
@@ -820,7 +944,7 @@ void DisMc68000::decodeOperand(DisInsn &insn, StrBuffer &out, AddrMode type, Opr
     case M_MROOT:
     case M_BITFR:
     case M_BITFW:
-        outEffectiveAddr(insn, out, mode, decodeRegNo(m, r), size);
+        outEffectiveAddr(insn, out, mem, mode, decodeRegNo(m, r), size);
         break;
     case M_IM3:
         if (pos == OP__3) {
@@ -1053,7 +1177,7 @@ Error DisMc68000::decodeImpl(DisMemory &memory, Insn &_insn, StrBuffer &out) con
     const auto opr16 = (dst == M_MULT || dst == M_IMDSP) ? insn.readUint16() : 0;
     const auto opr16Error = insn.getError();
 
-    decodeOperand(insn, out, insn.src(), insn.srcPos(), osize);
+    decodeOperand(insn, out, insn.src(), insn.srcPos(), osize, 0);
     if (dst != M_NONE
 #if !defined(LIBASM_MC68000_NOFPU)
             && !isFloatOpOnSameFpreg(insn)
@@ -1061,7 +1185,7 @@ Error DisMc68000::decodeImpl(DisMemory &memory, Insn &_insn, StrBuffer &out) con
     ) {
         if (dst != M_BITOW)
             out.comma();
-        decodeOperand(insn, out, dst, insn.dstPos(), osize, opr16, opr16Error);
+        decodeOperand(insn, out, dst, insn.dstPos(), osize, 1, opr16, opr16Error);
     }
     const auto ex1 = insn.ex1();
     if (ex1 != M_NONE) {
@@ -1071,11 +1195,11 @@ Error DisMc68000::decodeImpl(DisMemory &memory, Insn &_insn, StrBuffer &out) con
 #endif
                 ex1 != M_BITOW)
             out.comma();
-        decodeOperand(insn, out, ex1, insn.ex1Pos(), osize);
+        decodeOperand(insn, out, ex1, insn.ex1Pos(), osize, 2);
     }
     const auto ex2 = insn.ex2();
     if (ex2 != M_NONE)
-        decodeOperand(insn, out.comma(), ex2, insn.ex2Pos(), osize);
+        decodeOperand(insn, out.comma(), ex2, insn.ex2Pos(), osize, 3);
     return _insn.setError(insn);
 }
 
