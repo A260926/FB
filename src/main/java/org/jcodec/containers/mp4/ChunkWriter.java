@@ -92,8 +92,8 @@ public class ChunkWriter {
 
     public void write(Chunk chunk) throws IOException {
         SampleEntry se = entries[chunk.getEntry() - 1];
-        if (se.getDrefInd() != 1)
-            throw new IOException("Multiple sample entries not supported");
+        if (se.getDrefInd() < 1)
+            throw new IOException("Invalid data reference index: " + se.getDrefInd());
 
         long pos = out.position();
 
@@ -106,6 +106,21 @@ public class ChunkWriter {
         out.write(chunkData);
         offsets[curChunk++] = pos;
 
+        recordSizes(chunk);
+    }
+
+    /**
+     * Keeps the chunk at its original address instead of copying it. Used by
+     * on-top flattening for chunks that already live in the output file and are
+     * not processed: no payload is appended, only the original offset and the
+     * sample size bookkeeping are recorded.
+     */
+    public void skip(Chunk chunk) {
+        offsets[curChunk++] = chunk.getOffset();
+        recordSizes(chunk);
+    }
+
+    private void recordSizes(Chunk chunk) {
         if (chunk.getSampleSize() == Chunk.UNEQUAL_SIZES) {
             if (sampleCount != 0) {
                 unpackSampleSizes();

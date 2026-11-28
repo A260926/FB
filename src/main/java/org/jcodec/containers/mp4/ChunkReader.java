@@ -22,11 +22,21 @@ import org.jcodec.platform.Platform;
 /**
  * This class is part of JCodec ( www.jcodec.org ) This software is distributed
  * under FreeBSD License
- * 
+ *
  * @author The JCodec project
  *
  */
 public class ChunkReader {
+
+    /**
+     * Selects the input channel a chunk is read from. The index is the 1-based
+     * sample description index (stsc entry); the implementation is free to
+     * route it through the sample entry's data reference.
+     */
+    public interface SourceResolver {
+        SeekableByteChannel channelForEntry(int entryNo) throws IOException;
+    }
+
     private int curChunk;
     private int sampleNo;
     private int s2cIndex;
@@ -39,9 +49,18 @@ public class ChunkReader {
     private TimeToSampleEntry[] tts;
     private SampleDescriptionBox stsd;
     private final SeekableByteChannel input;
+    private final SourceResolver sourceResolver;
     private final SampleEntry[] entries;
 
     public ChunkReader(TrakBox trakBox, SeekableByteChannel input) {
+        this(trakBox, singleSource(input), null);
+    }
+
+    public ChunkReader(TrakBox trakBox, SourceResolver sourceResolver) {
+        this(trakBox, null, sourceResolver);
+    }
+
+    private ChunkReader(TrakBox trakBox, SeekableByteChannel input, SourceResolver sourceResolver) {
         TimeToSampleBox stts = trakBox.getStts();
         tts = stts.getEntries();
         ChunkOffsetsBox stco = trakBox.getStco();
@@ -57,6 +76,18 @@ public class ChunkReader {
         stsd = trakBox.getStsd();
         entries = trakBox.getSampleEntries();
         this.input = input;
+        this.sourceResolver = sourceResolver;
+    }
+
+    private static SourceResolver singleSource(final SeekableByteChannel input) {
+        if (input == null)
+            return null;
+        return new SourceResolver() {
+            @Override
+            public SeekableByteChannel channelForEntry(int entryNo) {
+                return input;
+            }
+        };
     }
 
     public boolean hasNext() {
@@ -98,7 +129,9 @@ public class ChunkReader {
 
         int eno = sampleToChunk[s2cIndex].getEntry();
         SampleEntry se = entries[eno - 1];
-        if (se.getDrefInd() != 1)
+        // A sample entry may point at any data reference of the track; the
+        // source resolver decides which physical channel holds the chunk.
+        if (sourceResolver == null && se.getDrefInd() != 1)
             throw new IOException("Multiple sample entries not supported");
 
         Chunk chunk = new Chunk(chunkOffsets[curChunk], chunkTv, sampleCount, size, sizes, sampleDur, samplesDur, eno);
@@ -107,9 +140,10 @@ public class ChunkReader {
         sampleNo += sampleCount;
         ++curChunk;
 
-        if (input != null) {
-        	input.setPosition(chunk.getOffset());
-        	chunk.setData(NIOUtils.fetchFromChannel(input, (int) chunk.getSize()));
+        SeekableByteChannel chunkInput = sourceResolver != null ? sourceResolver.channelForEntry(eno) : input;
+        if (chunkInput != null) {
+            chunkInput.setPosition(chunk.getOffset());
+            chunk.setData(NIOUtils.fetchFromChannel(chunkInput, (int) chunk.getSize()));
         }
         return chunk;
     }
@@ -119,7 +153,7 @@ public class ChunkReader {
     }
 
     public List<Chunk> readAll() throws IOException {
-        if (input != null)
+        if (input != null || sourceResolver != null)
             throw new IllegalStateException("Reading all chunk data to memory is costy.");
         List<Chunk> result = new ArrayList<Chunk>();
         Chunk chunk = null;

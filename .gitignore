@@ -2,6 +2,7 @@
 .project
 .settings
 target
+.task-build/
 tmp/*
 *.patch
 .idea/
