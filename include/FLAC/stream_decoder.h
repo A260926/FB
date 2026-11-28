@@ -297,6 +297,54 @@ typedef enum {
 extern FLAC_API const char * const FLAC__StreamDecoderInitStatusString[];
 
 
+/** Return values for FLAC__stream_decoder_process_available().
+ *
+ *  This function decodes a native FLAC stream incrementally: it consumes
+ *  whatever input the read callback can supply right now, makes as much
+ *  parsing progress as that input allows, and then returns to the caller
+ *  instead of blocking inside the read callback.  It is intended for
+ *  sources that only have bytes available intermittently.
+ */
+typedef enum {
+
+	FLAC__STREAM_DECODER_PUMP_PROGRESS = 0,
+	/**< One complete metadata block or audio frame was processed (and the
+	 * corresponding callback, if any, was invoked).  The caller may call
+	 * the function again immediately to make further progress.
+	 */
+
+	FLAC__STREAM_DECODER_PUMP_NEED_INPUT = 1,
+	/**< The decoder needs more input before it can make further progress;
+	 * the read callback reported FLAC__STREAM_DECODER_READ_STATUS_WOULD_BLOCK.
+	 * No decoding error occurred.  Call the function again once more input
+	 * is available; it resumes from the exact point at which it stopped.
+	 */
+
+	FLAC__STREAM_DECODER_PUMP_END = 2,
+	/**< The end of the stream was reached at a clean stream boundary after
+	 * all metadata and audio frames were processed.  Subsequent calls
+	 * return this value as well.
+	 */
+
+	FLAC__STREAM_DECODER_PUMP_ERROR = 3,
+	/**< A fatal error occurred (for example a CRC mismatch, invalid syntax,
+	 * an aborted read, a truncated final metadata block or frame, an
+	 * unsupported configuration, or a NULL decoder).  The error callback
+	 * has been invoked where applicable, and this value is sticky:
+	 * subsequent calls return it as well.  The condition is cleared by
+	 * FLAC__stream_decoder_flush() or FLAC__stream_decoder_reset().
+	 */
+
+} FLAC__StreamDecoderPumpStatus;
+
+/** Maps a FLAC__StreamDecoderPumpStatus to a C string.
+ *
+ *  Using a FLAC__StreamDecoderPumpStatus as the index to this array
+ *  will give the string equivalent.  The contents should not be modified.
+ */
+extern FLAC_API const char * const FLAC__StreamDecoderPumpStatusString[];
+
+
 /** Return values for the FLAC__StreamDecoder read callback.
  */
 typedef enum {
@@ -318,9 +366,21 @@ typedef enum {
 	FLAC__STREAM_DECODER_READ_STATUS_ABORT,
 	/**< An unrecoverable error occurred.  The decoder will return from the process call. */
 
-	FLAC__STREAM_DECODER_READ_STATUS_END_OF_LINK
+	FLAC__STREAM_DECODER_READ_STATUS_END_OF_LINK,
 	/**< The read was attempted while at the end of the link.  The semantics
 	 * are the same as for FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM.
+	 */
+
+	FLAC__STREAM_DECODER_READ_STATUS_WOULD_BLOCK
+	/**< No data is available right now, but more may arrive later.  This
+	 * value is only meaningful for the resumable decoding entry point
+	 * FLAC__stream_decoder_process_available(); the synchronous
+	 * FLAC__stream_decoder_process_*() functions do not treat it specially.
+	 *
+	 * The callback must set \a *bytes to \c 0 when returning this value;
+	 * the decoder does not consume any input and no decoding error is
+	 * reported.  A later call to FLAC__stream_decoder_process_available()
+	 * resumes exactly where this one stopped.
 	 */
 
 } FLAC__StreamDecoderReadStatus;
@@ -1683,6 +1743,64 @@ FLAC_API FLAC__bool FLAC__stream_decoder_process_until_end_of_link(FLAC__StreamD
  *    FLAC__stream_decoder_get_state().
  */
 FLAC_API FLAC__bool FLAC__stream_decoder_process_until_end_of_stream(FLAC__StreamDecoder *decoder);
+
+/** Decode incrementally from a source that may temporarily run dry.
+ *  This entry point is the resumable counterpart of
+ *  FLAC__stream_decoder_process_single().  Each call consumes whatever
+ *  input the read callback currently has, decodes at most until one
+ *  complete metadata block or one complete audio frame has been delivered
+ *  to its callback, and then returns to the caller.  It never blocks
+ *  waiting for input and does not re-parse from the start of a frame when
+ *  more bytes appear.
+ *
+ *  When the read callback returns
+ *  \c FLAC__STREAM_DECODER_READ_STATUS_WOULD_BLOCK (with a byte count of
+ *  0), the function stops immediately and returns
+ *  \c FLAC__STREAM_DECODER_PUMP_NEED_INPUT without reporting a decoding
+ *  error.  The decoder remembers its exact position within the stream,
+ *  including positions inside a metadata block or inside a frame (a frame
+ *  header, a UTF-8 frame/sample number, predictor warm-up samples, LPC
+ *  coefficients, a Rice unary prefix or remainder, a channel boundary, or
+ *  between the two bytes of the frame CRC-16).  A later call resumes from
+ *  that point; each complete audio frame is delivered to the write
+ *  callback exactly once and each metadata block is delivered at most
+ *  once.
+ *
+ *  An audio frame is passed to the write callback only after its CRC-16
+ *  has been verified.  A CRC error, invalid syntax, a read abort, or a
+ *  stream that ends in the middle of a metadata block or frame is a fatal
+ *  error: the error callback is invoked where appropriate and the function
+ *  returns \c FLAC__STREAM_DECODER_PUMP_ERROR.  A stream that ends exactly
+ *  at a frame boundary returns \c FLAC__STREAM_DECODER_PUMP_END.
+ *
+ *  Error and end conditions are sticky; once either has been returned,
+ *  subsequent calls return the same value until the decoder is flushed or
+ *  reset.  FLAC__stream_decoder_flush() and
+ *  FLAC__stream_decoder_reset() discard any partially decoded data, as do
+ *  FLAC__stream_decoder_finish() and FLAC__stream_decoder_delete().
+ *
+ *  Only native FLAC streams initialized with
+ *  FLAC__stream_decoder_init_stream() (not the Ogg or FILE variants) are
+ *  supported.  The seek, tell, length and EOF callbacks must be NULL; the
+ *  end of the stream is reported solely through the read callback's
+ *  \c FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM status.  Supported
+ *  channel counts (1-8) and integer bit depths (4-32) are the same as for
+ *  the synchronous decoder.  An unsupported configuration or a NULL
+ *  \a decoder yields \c FLAC__STREAM_DECODER_PUMP_ERROR.
+ *
+ *  The caller must not interleave this function with the synchronous
+ *  FLAC__stream_decoder_process_*() or seek entry points while a partially
+ *  decoded metadata block or frame is outstanding, and must not use the
+ *  same decoder from multiple threads concurrently.
+ *
+ * \param  decoder  An initialized decoder instance.
+ * \assert
+ *    \code decoder != NULL \endcode
+ * \retval FLAC__StreamDecoderPumpStatus
+ *    \c FLAC__STREAM_DECODER_PUMP_PROGRESS, \c ..._NEED_INPUT, \c ..._END,
+ *    or \c ..._ERROR, as described above.
+ */
+FLAC_API FLAC__StreamDecoderPumpStatus FLAC__stream_decoder_process_available(FLAC__StreamDecoder *decoder);
 
 /** Skip one audio frame.
  *  This version instructs the decoder to 'skip' a single frame and stop,

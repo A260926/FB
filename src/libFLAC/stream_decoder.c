@@ -43,6 +43,7 @@
 #include "FLAC/assert.h"
 #include "share/alloc.h"
 #include "protected/stream_decoder.h"
+#include "private/stream_decoder.h"
 #include "private/bitreader.h"
 #include "private/bitmath.h"
 #include "private/cpu.h"
@@ -120,63 +121,80 @@ static void reset_decoder_internal_(FLAC__StreamDecoder* decoder);
  *
  ***********************************************************************/
 
-typedef struct FLAC__StreamDecoderPrivate {
-	FLAC__bool is_ogg;
-	FLAC__StreamDecoderReadCallback read_callback;
-	FLAC__StreamDecoderSeekCallback seek_callback;
-	FLAC__StreamDecoderTellCallback tell_callback;
-	FLAC__StreamDecoderLengthCallback length_callback;
-	FLAC__StreamDecoderEofCallback eof_callback;
-	FLAC__StreamDecoderWriteCallback write_callback;
-	FLAC__StreamDecoderMetadataCallback metadata_callback;
-	FLAC__StreamDecoderErrorCallback error_callback;
-	void *client_data;
-	FILE *file; /* only used if FLAC__stream_decoder_init_file()/FLAC__stream_decoder_init_file() called, else NULL */
-	FLAC__BitReader *input;
-	FLAC__int32 *output[FLAC__MAX_CHANNELS];
-	FLAC__int32 *residual[FLAC__MAX_CHANNELS]; /* WATCHOUT: these are the aligned pointers; the real pointers that should be free()'d are residual_unaligned[] below */
-	FLAC__int64 *side_subframe;
-	FLAC__bool side_subframe_in_use;
-	FLAC__EntropyCodingMethod_PartitionedRiceContents partitioned_rice_contents[FLAC__MAX_CHANNELS];
-	uint32_t output_capacity, output_channels;
-	FLAC__uint32 fixed_block_size, next_fixed_block_size;
-	FLAC__uint64 samples_decoded;
-	FLAC__bool has_stream_info, has_seek_table;
-	FLAC__StreamMetadata stream_info;
-	FLAC__StreamMetadata seek_table;
-	FLAC__bool metadata_filter[128]; /* MAGIC number 128 == total number of metadata block types == 1 << 7 */
-	FLAC__byte *metadata_filter_ids;
-	size_t metadata_filter_ids_count, metadata_filter_ids_capacity; /* units for both are IDs, not bytes */
-	FLAC__Frame frame;
-	FLAC__bool cached; /* true if there is a byte in lookahead */
-	FLAC__CPUInfo cpuinfo;
-	FLAC__byte header_warmup[2]; /* contains the sync code and reserved bits */
-	FLAC__byte lookahead; /* temp storage when we need to look ahead one byte in the stream */
-	/* unaligned (original) pointers to allocated data */
-	FLAC__int32 *residual_unaligned[FLAC__MAX_CHANNELS];
-	FLAC__bool do_md5_checking; /* initially gets protected_->md5_checking but is turned off after a seek or if the metadata has a zero MD5 */
-	FLAC__bool internal_reset_hack; /* used only during init() so we can call reset to set up the decoder without rewinding the input */
-	FLAC__bool is_seeking;
-	FLAC__bool is_indexing; /* to be able to seek in chained streams */
-	FLAC__MD5Context md5context;
-	FLAC__byte computed_md5sum[16]; /* this is the sum we computed from the decoded data */
-	/* (the rest of these are only used for seeking) */
-	FLAC__Frame last_frame; /* holds the info of the last frame we decoded or seeked to */
-	FLAC__bool last_frame_is_set;
-	FLAC__uint64 first_frame_offset; /* hint to the seek routine of where in the stream the first audio frame starts */
-	FLAC__uint64 last_seen_framesync; /* if tell callback works, the location of the last seen frame sync code, to rewind to if needed */
-	FLAC__uint64 target_sample;
-	uint32_t unparseable_frame_count; /* used to tell whether we're decoding a future version of FLAC or just got a bad sync */
-	FLAC__bool got_a_frame; /* hack needed in Ogg FLAC seek routine and find_total_samples to check when process_single() actually writes a frame */
-	FLAC__bool (*local_bitreader_read_rice_signed_block)(FLAC__BitReader *br, int vals[], uint32_t nvals, uint32_t parameter);
-	FLAC__bool error_has_been_sent; /* To check whether a missing frame has been signalled yet */
-#if FLAC__HAS_OGG
-	FLAC__bool ogg_decoder_aspect_allocation_failure;
-#endif
-#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
-	uint32_t fuzzing_rewind_count; /* To stop excessive rewinding, as it causes timeouts */
-#endif
-} FLAC__StreamDecoderPrivate;
+/*
+ * Release the metadata block owned by the resumable front-end.  Kept here
+ * (rather than in stream_decoder_resumable.c) so that builds which do not
+ * link the resumable front-end can still tear a decoder down cleanly.
+ */
+void FLAC__stream_decoder_resumable_block_free(FLAC__StreamMetadata *block)
+{
+	uint32_t i;
+	if(!block)
+		return;
+	switch(block->type) {
+		case FLAC__METADATA_TYPE_PADDING:
+		case FLAC__METADATA_TYPE_STREAMINFO:
+		case FLAC__METADATA_TYPE_SEEKTABLE:
+			break;
+		case FLAC__METADATA_TYPE_APPLICATION:
+			if(block->data.application.data) {
+				free(block->data.application.data);
+				block->data.application.data = NULL;
+			}
+			break;
+		case FLAC__METADATA_TYPE_VORBIS_COMMENT:
+			if(block->data.vorbis_comment.vendor_string.entry) {
+				free(block->data.vorbis_comment.vendor_string.entry);
+				block->data.vorbis_comment.vendor_string.entry = NULL;
+			}
+			if(block->data.vorbis_comment.comments) {
+				for(i = 0; i < block->data.vorbis_comment.num_comments; i++)
+					free(block->data.vorbis_comment.comments[i].entry);
+				free(block->data.vorbis_comment.comments);
+				block->data.vorbis_comment.comments = NULL;
+			}
+			block->data.vorbis_comment.num_comments = 0;
+			break;
+		case FLAC__METADATA_TYPE_CUESHEET:
+			if(block->data.cue_sheet.tracks) {
+				for(i = 0; i < block->data.cue_sheet.num_tracks; i++)
+					free(block->data.cue_sheet.tracks[i].indices);
+				free(block->data.cue_sheet.tracks);
+				block->data.cue_sheet.tracks = NULL;
+			}
+			block->data.cue_sheet.num_tracks = 0;
+			break;
+		case FLAC__METADATA_TYPE_PICTURE:
+			free(block->data.picture.mime_type);
+			free(block->data.picture.description);
+			free(block->data.picture.data);
+			memset(&block->data.picture, 0, sizeof(block->data.picture));
+			break;
+		default:
+			if(block->data.unknown.data) {
+				free(block->data.unknown.data);
+				block->data.unknown.data = NULL;
+			}
+			break;
+	}
+}
+
+void FLAC__stream_decoder_resumable_clear(FLAC__StreamDecoder *decoder)
+{
+	FLAC__StreamDecoderResumable *rs;
+	if(!decoder || !decoder->private_)
+		return;
+	rs = decoder->private_->resum;
+	if(!rs)
+		return;
+	free(rs->buf);
+	free(rs->meta_body);
+	FLAC__stream_decoder_resumable_block_free(&rs->block);
+	free(rs);
+	decoder->private_->resum = NULL;
+}
+
+
 
 /***********************************************************************
  *
@@ -211,7 +229,8 @@ FLAC_API const char * const FLAC__StreamDecoderReadStatusString[] = {
 	"FLAC__STREAM_DECODER_READ_STATUS_CONTINUE",
 	"FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM",
 	"FLAC__STREAM_DECODER_READ_STATUS_ABORT",
-	"FLAC__STREAM_DECODER_READ_STATUS_END_OF_LINK"
+	"FLAC__STREAM_DECODER_READ_STATUS_END_OF_LINK",
+	"FLAC__STREAM_DECODER_READ_STATUS_WOULD_BLOCK"
 };
 
 FLAC_API const char * const FLAC__StreamDecoderSeekStatusString[] = {
@@ -617,6 +636,11 @@ FLAC_API FLAC__bool FLAC__stream_decoder_finish(FLAC__StreamDecoder *decoder)
 	uint32_t i;
 
 	FLAC__ASSERT(0 != decoder);
+
+	/* Drop any partially decoded resumable state even if the decoder is
+	 * already uninitialized; no further pump progress may be made. */
+	FLAC__stream_decoder_resumable_clear(decoder);
+
 	FLAC__ASSERT(0 != decoder->private_);
 	FLAC__ASSERT(0 != decoder->protected_);
 
@@ -937,6 +961,10 @@ FLAC_API FLAC__bool FLAC__stream_decoder_flush(FLAC__StreamDecoder *decoder)
 	if(decoder->protected_->state == FLAC__STREAM_DECODER_MEMORY_ALLOCATION_ERROR)
 		return false;
 
+	/* Discard any partially decoded resumable block or frame.  MD5 handling
+	 * below is left exactly as before. */
+	FLAC__stream_decoder_resumable_clear(decoder);
+
 	decoder->private_->samples_decoded = 0;
 	decoder->private_->do_md5_checking = false;
 	decoder->private_->last_seen_framesync = 0;
@@ -961,6 +989,8 @@ void reset_decoder_internal_(FLAC__StreamDecoder* decoder) {
 	 * nor the input buffering etc. This is used to prepare the FLAC
 	 * decoder to receive another Ogg chain link */
 	decoder->protected_->state = FLAC__STREAM_DECODER_SEARCH_FOR_METADATA;
+
+	FLAC__stream_decoder_resumable_clear(decoder);
 
 	decoder->private_->has_stream_info = false;
 
