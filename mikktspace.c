@@ -1,5 +1,11 @@
 /** \file mikktspace/mikktspace.c
  *  \ingroup mikktspace
+ *
+ *  ALTERED SOURCE (see restriction 2 above): the derivative, quad-diagonal,
+ *  texture-area, corner-contribution and quad-averaging stages are factored
+ *  into shared helpers (declared in mikktspace_edit_internal.h) so that the
+ *  incremental edit session added in mikktspace_edit.c reuses the exact same
+ *  arithmetic.  The public entry points and their behaviour are unchanged.
  */
 /**
  *  Copyright (C) 2011 by Morten S. Mikkelsen
@@ -29,6 +35,7 @@
 #include <stdlib.h>
 
 #include "mikktspace.h"
+#include "mikktspace_edit_internal.h"
 
 #define TFALSE		0
 #define TTRUE		1
@@ -184,31 +191,190 @@ static void IndexToData(int * piFace, int * piVert, const int iIndexIn)
 static STSpace AvgTSpace(const STSpace * pTS0, const STSpace * pTS1)
 {
 	STSpace ts_res;
+	MikkCoreVec3 os0, ot0, os1, ot1;
+	float ms = pTS0->fMagS, mt = pTS0->fMagT;
+	os0.x = pTS0->vOs.x; os0.y = pTS0->vOs.y; os0.z = pTS0->vOs.z;
+	ot0.x = pTS0->vOt.x; ot0.y = pTS0->vOt.y; ot0.z = pTS0->vOt.z;
+	os1.x = pTS1->vOs.x; os1.y = pTS1->vOs.y; os1.z = pTS1->vOs.z;
+	ot1.x = pTS1->vOt.x; ot1.y = pTS1->vOt.y; ot1.z = pTS1->vOt.z;
 
-	// this if is important. Due to floating point precision
-	// averaging when ts0==ts1 will cause a slight difference
-	// which results in tangent space splits later on
-	if (pTS0->fMagS==pTS1->fMagS && pTS0->fMagT==pTS1->fMagT &&
-	   veq(pTS0->vOs,pTS1->vOs)	&& veq(pTS0->vOt, pTS1->vOt))
-	{
-		ts_res.fMagS = pTS0->fMagS;
-		ts_res.fMagT = pTS0->fMagT;
-		ts_res.vOs = pTS0->vOs;
-		ts_res.vOt = pTS0->vOt;
-	}
-	else
-	{
-		ts_res.fMagS = 0.5f*(pTS0->fMagS+pTS1->fMagS);
-		ts_res.fMagT = 0.5f*(pTS0->fMagT+pTS1->fMagT);
-		ts_res.vOs = vadd(pTS0->vOs,pTS1->vOs);
-		ts_res.vOt = vadd(pTS0->vOt,pTS1->vOt);
-		if ( VNotZero(ts_res.vOs) ) ts_res.vOs = Normalize(ts_res.vOs);
-		if ( VNotZero(ts_res.vOt) ) ts_res.vOt = Normalize(ts_res.vOt);
-	}
+	// shared production stage (bit-identical average)
+	mikk_core_avg_tspace(&ms, &os0, &mt, &ot0, pTS1->fMagS, os1, pTS1->fMagT, ot1);
 
+	ts_res.fMagS = ms; ts_res.fMagT = mt;
+	ts_res.vOs.x = os0.x; ts_res.vOs.y = os0.y; ts_res.vOs.z = os0.z;
+	ts_res.vOt.x = ot0.x; ts_res.vOt.y = ot0.y; ts_res.vOt.z = ot0.z;
 	return ts_res;
 }
 
+/////////////////////////////////////////////////////////////////////////////////////////////////////
+// Shared production stages.
+//
+// These wrap the same arithmetic the original routines below perform.  The
+// offline path and the incremental edit session both call them, so an edit can
+// never drift into a different (approximating) tangent algorithm.  See
+// mikktspace_edit_internal.h for the declarations.
+
+static MikkCoreVec3 CoreVec3(const SVec3 v)
+{
+	MikkCoreVec3 r;
+	r.x = v.x; r.y = v.y; r.z = v.z;
+	return r;
+}
+
+static SVec3 ToSVec3(const MikkCoreVec3 v)
+{
+	SVec3 r;
+	r.x = v.x; r.y = v.y; r.z = v.z;
+	return r;
+}
+
+void mikk_core_tri_info(const MikkCoreVec3 pos[3], const float uv[3][2], MikkCoreTriInfo *out)
+{
+	const SVec3 v1 = ToSVec3(pos[0]);
+	const SVec3 v2 = ToSVec3(pos[1]);
+	const SVec3 v3 = ToSVec3(pos[2]);
+	const float t21x = uv[1][0]-uv[0][0];
+	const float t21y = uv[1][1]-uv[0][1];
+	const float t31x = uv[2][0]-uv[0][0];
+	const float t31y = uv[2][1]-uv[0][1];
+	const SVec3 d1 = vsub(v2,v1);
+	const SVec3 d2 = vsub(v3,v1);
+	const float fSignedAreaSTx2 = t21x*t31y - t21y*t31x;
+	SVec3 vOs = vsub(vscale(t31y,d1), vscale(t21y,d2));	// eq 18
+	SVec3 vOt = vadd(vscale(-t31x,d1), vscale(t21x,d2)); // eq 19
+
+	out->orient_preserving = (fSignedAreaSTx2>0) ? 1 : 0;
+	// InitTriInfo() zero-initializes vOs/vOt and only overwrites them inside
+	// the non-degenerate branch (normalization is also skipped when a length is
+	// zero, leaving the value zero).  Reproduce that exactly.
+	out->vOs.x = 0.0f; out->vOs.y = 0.0f; out->vOs.z = 0.0f;
+	out->vOt.x = 0.0f; out->vOt.y = 0.0f; out->vOt.z = 0.0f;
+	out->mag_s = 0.0f;
+	out->mag_t = 0.0f;
+	out->group_with_any = 1;	// assume bad unless proven otherwise
+
+	if ( NotZero(fSignedAreaSTx2) )
+	{
+		const float fAbsArea = fabsf(fSignedAreaSTx2);
+		const float fLenOs = Length(vOs);
+		const float fLenOt = Length(vOt);
+		const float fS = (out->orient_preserving==0) ? (-1.0f) : 1.0f;
+		if ( NotZero(fLenOs) ) { vOs = vscale(fS/fLenOs, vOs); out->vOs = CoreVec3(vOs); }
+		if ( NotZero(fLenOt) ) { vOt = vscale(fS/fLenOt, vOt); out->vOt = CoreVec3(vOt); }
+
+		// magnitudes are evaluated prior to normalization of vOs and vOt
+		out->mag_s = fLenOs / fAbsArea;
+		out->mag_t = fLenOt / fAbsArea;
+
+		if ( NotZero(out->mag_s) && NotZero(out->mag_t) )
+			out->group_with_any = 0;
+	}
+}
+
+int mikk_core_quad_diag_02(const MikkCoreVec3 pos[4], const float uv[4][2])
+{
+	const SVec3 T0 = {uv[0][0], uv[0][1], 1.0f};
+	const SVec3 T1 = {uv[1][0], uv[1][1], 1.0f};
+	const SVec3 T2 = {uv[2][0], uv[2][1], 1.0f};
+	const SVec3 T3 = {uv[3][0], uv[3][1], 1.0f};
+	const float distSQ_02 = LengthSquared(vsub(T2,T0));
+	const float distSQ_13 = LengthSquared(vsub(T3,T1));
+	if (distSQ_02<distSQ_13)
+		return 1;
+	else if (distSQ_13<distSQ_02)
+		return 0;
+	else
+	{
+		const SVec3 P0 = ToSVec3(pos[0]);
+		const SVec3 P1 = ToSVec3(pos[1]);
+		const SVec3 P2 = ToSVec3(pos[2]);
+		const SVec3 P3 = ToSVec3(pos[3]);
+		const float d02 = LengthSquared(vsub(P2,P0));
+		const float d13 = LengthSquared(vsub(P3,P1));
+		return d13<d02 ? 0 : 1;
+	}
+}
+
+float mikk_core_tex_area(const float uv[3][2])
+{
+	const float t21x = uv[1][0]-uv[0][0];
+	const float t21y = uv[1][1]-uv[0][1];
+	const float t31x = uv[2][0]-uv[0][0];
+	const float t31y = uv[2][1]-uv[0][1];
+	const float fSignedAreaSTx2 = t21x*t31y - t21y*t31x;
+	return fSignedAreaSTx2<0 ? (-fSignedAreaSTx2) : fSignedAreaSTx2;
+}
+
+MikkCoreVec3 mikk_core_project_normalize(MikkCoreVec3 v, MikkCoreVec3 n)
+{
+	const SVec3 vs = ToSVec3(v);
+	const SVec3 ns = ToSVec3(n);
+	SVec3 r = vsub(vs, vscale(vdot(ns,vs), ns));
+	if ( VNotZero(r) ) r = Normalize(r);
+	return CoreVec3(r);
+}
+
+int mikk_core_eval_contrib(const MikkCoreTriInfo *tri, MikkCoreVec3 n,
+                           MikkCoreVec3 p_prev, MikkCoreVec3 p_rep, MikkCoreVec3 p_next,
+                           MikkCoreContrib *out)
+{
+	const SVec3 ns = ToSVec3(n);
+	SVec3 vOs = vsub(ToSVec3(tri->vOs), vscale(vdot(ns,ToSVec3(tri->vOs)), ns));
+	SVec3 vOt = vsub(ToSVec3(tri->vOt), vscale(vdot(ns,ToSVec3(tri->vOt)), ns));
+	SVec3 v1, v2;
+	float fCos, fAngle;
+	if ( VNotZero(vOs) ) vOs = Normalize(vOs);
+	if ( VNotZero(vOt) ) vOt = Normalize(vOt);
+
+	v1 = vsub(ToSVec3(p_prev), ToSVec3(p_rep));
+	v2 = vsub(ToSVec3(p_next), ToSVec3(p_rep));
+	v1 = vsub(v1, vscale(vdot(ns,v1),ns)); if ( VNotZero(v1) ) v1 = Normalize(v1);
+	v2 = vsub(v2, vscale(vdot(ns,v2),ns)); if ( VNotZero(v2) ) v2 = Normalize(v2);
+
+	fCos = vdot(v1,v2); fCos=fCos>1?1:(fCos<(-1) ? (-1) : fCos);
+	fAngle = (float) acos(fCos);
+
+	out->vOs = CoreVec3(vOs);
+	out->vOt = CoreVec3(vOt);
+	out->mag_s = tri->mag_s;
+	out->mag_t = tri->mag_t;
+	out->angle = fAngle;
+	return 1;
+}
+
+void mikk_core_avg_tspace(float *mag_s, MikkCoreVec3 *os, float *mag_t, MikkCoreVec3 *ot,
+                          float mag_s2, MikkCoreVec3 os2, float mag_t2, MikkCoreVec3 ot2)
+{
+	const SVec3 vOs0 = ToSVec3(*os);
+	const SVec3 vOt0 = ToSVec3(*ot);
+	const SVec3 vOs1 = ToSVec3(os2);
+	const SVec3 vOt1 = ToSVec3(ot2);
+	SVec3 rOs, rOt;
+	float rMs, rMt;
+
+	// this branch is important. Due to floating point precision
+	// averaging when ts0==ts1 will cause a slight difference
+	// which results in tangent space splits later on
+	if (*mag_s==mag_s2 && *mag_t==mag_t2 && veq(vOs0,vOs1) && veq(vOt0,vOt1))
+	{
+		rMs = *mag_s; rMt = *mag_t; rOs = vOs0; rOt = vOt0;
+	}
+	else
+	{
+		rMs = 0.5f*(*mag_s+mag_s2);
+		rMt = 0.5f*(*mag_t+mag_t2);
+		rOs = vadd(vOs0,vOs1);
+		rOt = vadd(vOt0,vOt1);
+		if ( VNotZero(rOs) ) rOs = Normalize(rOs);
+		if ( VNotZero(rOt) ) rOt = Normalize(rOt);
+	}
+
+	*mag_s = rMs; *os = CoreVec3(rOs);
+	*mag_t = rMt; *ot = CoreVec3(rOt);
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////
 
 
 static SVec3 GetPosition(const SMikkTSpaceContext * pContext, const int index);
@@ -798,37 +964,22 @@ static int GenerateInitialVerticesIndexList(STriInfo pTriInfos[], int piTriList_
 			}
 
 			{
-				// need an order independent way to evaluate
-				// tspace on quads. This is done by splitting
-				// along the shortest diagonal.
 				const int i0 = MakeIndex(f, 0);
 				const int i1 = MakeIndex(f, 1);
 				const int i2 = MakeIndex(f, 2);
 				const int i3 = MakeIndex(f, 3);
-				const SVec3 T0 = GetTexCoord(pContext, i0);
-				const SVec3 T1 = GetTexCoord(pContext, i1);
-				const SVec3 T2 = GetTexCoord(pContext, i2);
-				const SVec3 T3 = GetTexCoord(pContext, i3);
-				const float distSQ_02 = LengthSquared(vsub(T2,T0));
-				const float distSQ_13 = LengthSquared(vsub(T3,T1));
-				tbool bQuadDiagIs_02;
-				if (distSQ_02<distSQ_13)
-					bQuadDiagIs_02 = TTRUE;
-				else if (distSQ_13<distSQ_02)
-					bQuadDiagIs_02 = TFALSE;
-				else
+				MikkCoreVec3 cpos[4];
+				float cuv[4][2];
+				int c;
+				for (c=0; c<4; c++)
 				{
-					const SVec3 P0 = GetPosition(pContext, i0);
-					const SVec3 P1 = GetPosition(pContext, i1);
-					const SVec3 P2 = GetPosition(pContext, i2);
-					const SVec3 P3 = GetPosition(pContext, i3);
-					const float distSQ_02 = LengthSquared(vsub(P2,P0));
-					const float distSQ_13 = LengthSquared(vsub(P3,P1));
-
-					bQuadDiagIs_02 = distSQ_13<distSQ_02 ? TFALSE : TTRUE;
+					const SVec3 vP = GetPosition(pContext, MakeIndex(f, c));
+					const SVec3 vT = GetTexCoord(pContext, MakeIndex(f, c));
+					cpos[c] = CoreVec3(vP);
+					cuv[c][0] = vT.x; cuv[c][1] = vT.y;
 				}
-
-				if (bQuadDiagIs_02)
+				// shared production stage: order independent quad diagonal
+				if (mikk_core_quad_diag_02(cpos, cuv))
 				{
 					{
 						unsigned char * pVerts_A = pTriInfos[iDstTriIndex].vert_num;
@@ -927,18 +1078,14 @@ static void BuildNeighborsSlow(STriInfo pTriInfos[], const int piTriListIn[], co
 // returns the texture area times 2
 static float CalcTexArea(const SMikkTSpaceContext * pContext, const int indices[])
 {
-	const SVec3 t1 = GetTexCoord(pContext, indices[0]);
-	const SVec3 t2 = GetTexCoord(pContext, indices[1]);
-	const SVec3 t3 = GetTexCoord(pContext, indices[2]);
-
-	const float t21x = t2.x-t1.x;
-	const float t21y = t2.y-t1.y;
-	const float t31x = t3.x-t1.x;
-	const float t31y = t3.y-t1.y;
-
-	const float fSignedAreaSTx2 = t21x*t31y - t21y*t31x;
-
-	return fSignedAreaSTx2<0 ? (-fSignedAreaSTx2) : fSignedAreaSTx2;
+	float uv[3][2];
+	int c;
+	for (c=0; c<3; c++)
+	{
+		const SVec3 t = GetTexCoord(pContext, indices[c]);
+		uv[c][0] = t.x; uv[c][1] = t.y;
+	}
+	return mikk_core_tex_area(uv);
 }
 
 static void InitTriInfo(STriInfo pTriInfos[], const int piTriListIn[], const SMikkTSpaceContext * pContext, const int iNrTrianglesIn)
@@ -965,45 +1112,27 @@ static void InitTriInfo(STriInfo pTriInfos[], const int piTriListIn[], const SMi
 	// evaluate first order derivatives
 	for (f=0; f<iNrTrianglesIn; f++)
 	{
-		// initial values
-		const SVec3 v1 = GetPosition(pContext, piTriListIn[f*3+0]);
-		const SVec3 v2 = GetPosition(pContext, piTriListIn[f*3+1]);
-		const SVec3 v3 = GetPosition(pContext, piTriListIn[f*3+2]);
-		const SVec3 t1 = GetTexCoord(pContext, piTriListIn[f*3+0]);
-		const SVec3 t2 = GetTexCoord(pContext, piTriListIn[f*3+1]);
-		const SVec3 t3 = GetTexCoord(pContext, piTriListIn[f*3+2]);
-
-		const float t21x = t2.x-t1.x;
-		const float t21y = t2.y-t1.y;
-		const float t31x = t3.x-t1.x;
-		const float t31y = t3.y-t1.y;
-		const SVec3 d1 = vsub(v2,v1);
-		const SVec3 d2 = vsub(v3,v1);
-
-		const float fSignedAreaSTx2 = t21x*t31y - t21y*t31x;
-		//assert(fSignedAreaSTx2!=0);
-		SVec3 vOs = vsub(vscale(t31y,d1), vscale(t21y,d2));	// eq 18
-		SVec3 vOt = vadd(vscale(-t31x,d1), vscale(t21x,d2)); // eq 19
-
-		pTriInfos[f].iFlag |= (fSignedAreaSTx2>0 ? ORIENT_PRESERVING : 0);
-
-		if ( NotZero(fSignedAreaSTx2) )
+		MikkCoreVec3 pos[3];
+		float uv[3][2];
+		MikkCoreTriInfo ci;
+		int c;
+		for (c=0; c<3; c++)
 		{
-			const float fAbsArea = fabsf(fSignedAreaSTx2);
-			const float fLenOs = Length(vOs);
-			const float fLenOt = Length(vOt);
-			const float fS = (pTriInfos[f].iFlag&ORIENT_PRESERVING)==0 ? (-1.0f) : 1.0f;
-			if ( NotZero(fLenOs) ) pTriInfos[f].vOs = vscale(fS/fLenOs, vOs);
-			if ( NotZero(fLenOt) ) pTriInfos[f].vOt = vscale(fS/fLenOt, vOt);
-
-			// evaluate magnitudes prior to normalization of vOs and vOt
-			pTriInfos[f].fMagS = fLenOs / fAbsArea;
-			pTriInfos[f].fMagT = fLenOt / fAbsArea;
-
-			// if this is a good triangle
-			if ( NotZero(pTriInfos[f].fMagS) && NotZero(pTriInfos[f].fMagT))
-				pTriInfos[f].iFlag &= (~GROUP_WITH_ANY);
+			const SVec3 vP = GetPosition(pContext, piTriListIn[f*3+c]);
+			const SVec3 vT = GetTexCoord(pContext, piTriListIn[f*3+c]);
+			pos[c] = CoreVec3(vP);
+			uv[c][0] = vT.x; uv[c][1] = vT.y;
 		}
+		// shared production stage (identical arithmetic to the edit session)
+		mikk_core_tri_info(pos, uv, &ci);
+
+		pTriInfos[f].vOs = ToSVec3(ci.vOs);
+		pTriInfos[f].vOt = ToSVec3(ci.vOt);
+		pTriInfos[f].fMagS = ci.mag_s;
+		pTriInfos[f].fMagT = ci.mag_t;
+		if (ci.orient_preserving) pTriInfos[f].iFlag |= ORIENT_PRESERVING;
+		if (ci.group_with_any) pTriInfos[f].iFlag |= GROUP_WITH_ANY;
+		else pTriInfos[f].iFlag &= (~GROUP_WITH_ANY);
 	}
 
 	// force otherwise healthy quads to a fixed orientation
@@ -1381,48 +1510,41 @@ static STSpace EvalTspace(int face_indices[], const int iFaces, const int piTriL
 		// only valid triangles get to add their contribution
 		if ( (pTriInfos[f].iFlag&GROUP_WITH_ANY)==0 )
 		{
-			SVec3 n, vOs, vOt, p0, p1, p2, v1, v2;
-			float fCos, fAngle, fMagS, fMagT;
+			MikkCoreTriInfo ci;
+			MikkCoreContrib contrib;
+			MikkCoreVec3 n, p_prev, p_rep, p_next;
 			int i=-1, index=-1, i0=-1, i1=-1, i2=-1;
 			if (piTriListIn[3*f+0]==iVertexRepresentitive) i=0;
 			else if (piTriListIn[3*f+1]==iVertexRepresentitive) i=1;
 			else if (piTriListIn[3*f+2]==iVertexRepresentitive) i=2;
 			assert(i>=0 && i<3);
 
-			// project
 			index = piTriListIn[3*f+i];
-			n = GetNormal(pContext, index);
-			vOs = vsub(pTriInfos[f].vOs, vscale(vdot(n,pTriInfos[f].vOs), n));
-			vOt = vsub(pTriInfos[f].vOt, vscale(vdot(n,pTriInfos[f].vOt), n));
-			if ( VNotZero(vOs) ) vOs = Normalize(vOs);
-			if ( VNotZero(vOt) ) vOt = Normalize(vOt);
+			n = CoreVec3(GetNormal(pContext, index));
 
 			i2 = piTriListIn[3*f + (i<2?(i+1):0)];
 			i1 = piTriListIn[3*f + i];
 			i0 = piTriListIn[3*f + (i>0?(i-1):2)];
 
-			p0 = GetPosition(pContext, i0);
-			p1 = GetPosition(pContext, i1);
-			p2 = GetPosition(pContext, i2);
-			v1 = vsub(p0,p1);
-			v2 = vsub(p2,p1);
+			p_prev = CoreVec3(GetPosition(pContext, i0));
+			p_rep  = CoreVec3(GetPosition(pContext, i1));
+			p_next = CoreVec3(GetPosition(pContext, i2));
 
-			// project
-			v1 = vsub(v1, vscale(vdot(n,v1),n)); if ( VNotZero(v1) ) v1 = Normalize(v1);
-			v2 = vsub(v2, vscale(vdot(n,v2),n)); if ( VNotZero(v2) ) v2 = Normalize(v2);
+			ci.vOs = CoreVec3(pTriInfos[f].vOs);
+			ci.vOt = CoreVec3(pTriInfos[f].vOt);
+			ci.mag_s = pTriInfos[f].fMagS;
+			ci.mag_t = pTriInfos[f].fMagT;
+			ci.orient_preserving = ((pTriInfos[f].iFlag&ORIENT_PRESERVING)!=0);
+			ci.group_with_any = 0;
 
-			// weight contribution by the angle
-			// between the two edge vectors
-			fCos = vdot(v1,v2); fCos=fCos>1?1:(fCos<(-1) ? (-1) : fCos);
-			fAngle = (float) acos(fCos);
-			fMagS = pTriInfos[f].fMagS;
-			fMagT = pTriInfos[f].fMagT;
+			// shared production stage: one weighted corner contribution
+			mikk_core_eval_contrib(&ci, n, p_prev, p_rep, p_next, &contrib);
 
-			res.vOs=vadd(res.vOs, vscale(fAngle,vOs));
-			res.vOt=vadd(res.vOt,vscale(fAngle,vOt));
-			res.fMagS+=(fAngle*fMagS);
-			res.fMagT+=(fAngle*fMagT);
-			fAngleSum += fAngle;
+			res.vOs=vadd(res.vOs, vscale(contrib.angle, ToSVec3(contrib.vOs)));
+			res.vOt=vadd(res.vOt, vscale(contrib.angle, ToSVec3(contrib.vOt)));
+			res.fMagS+=(contrib.angle*contrib.mag_s);
+			res.fMagT+=(contrib.angle*contrib.mag_t);
+			fAngleSum += contrib.angle;
 		}
 	}
 
