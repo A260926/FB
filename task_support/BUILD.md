@@ -1,0 +1,1 @@
+使用系统 C++17/C 编译器、Bash；arm64选GLM_FORCE_NEON，x86_64需AVX2。bash task_support/run.sh baseline 只画上游BasicSoft三角；target会编译新增案例与示例，不接受缺文件或空注册。checks/view_target.cpp不定义main，包含check.h，定义TaskCase task_cases[]和size_t task_case_count；每个int回调返回0，以TASK_CHECK(expr)执行内容断言。源码只选离屏CPU依赖闭包，原GUI/GL/Vulkan/assimp不在运行链。GLM许可证见third_party/glm/copying.txt，stb许可证见头尾，md5.c/md5.h保留RSA Data Security原许可。
