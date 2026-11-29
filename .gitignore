@@ -1,0 +1,8 @@
+*.iml
+.idea
+.classpath
+.project
+.settings/
+bin/
+target/
+failed-gui-tests/
