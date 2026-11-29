@@ -16,7 +16,6 @@ package gotestrunner
 // to get real, coverage-guided fuzzing.
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -26,7 +25,6 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -76,11 +74,11 @@ type FuzzSchedule struct {
 // Floored says so, so the caller can surface the stretch instead of
 // silently overrunning.
 func PlanFuzzSchedule(total time.Duration, n, jobs int) FuzzSchedule {
+	if n <= 0 {
+		return FuzzSchedule{Targets: n}
+	}
 	jobs = min(resolveFuzzJobs(jobs), n)
 	s := FuzzSchedule{Targets: n, Jobs: jobs}
-	if n <= 0 {
-		return s
-	}
 	s.Waves = (n + jobs - 1) / jobs
 	if total <= 0 {
 		return s
@@ -325,12 +323,34 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 	}
 	before := snapshotCrashers(t)
 	cmd := buildFuzzCmd(ctx, t, cfg, budget)
+	stdoutW := newLineWriter(os.Stdout, t.Func, out)
+	stderrW := newLineWriter(os.Stderr, t.Func, out)
+	return runFuzzProcess(ctx, t, cmd, env, before, stdoutW, stderrW, out)
+}
+
+// runFuzzProcess runs one prepared `go test -fuzz` command to completion,
+// streaming its output through the two stream writers and returning its
+// outcome. It is the single execution path shared by RunFuzzTargets (console
+// writers) and the keyed FuzzController (event writers), and owns the
+// process, the fixture environment, the crasher scan and the outcome
+// interpretation. out is the console mutex for the post-run diagnostics, nil
+// when there is no console.
+//
+// Output is streamed by assigning a writer directly to cmd.Stdout /
+// cmd.Stderr (rather than reading from cmd.StdoutPipe()/StderrPipe() on a
+// separate goroutine). ManagedProcess feeds such a writer through a pipe of
+// its own and finishes the copy before Done — the same mechanism
+// RunSingleSuite's bytes.Buffer relies on elsewhere in this package. Reading
+// from StdoutPipe/StderrPipe instead would race its internal async
+// cmd.Wait() call: the os/exec docs are explicit that Wait must not be called
+// before all pipe reads complete, since Wait closes the pipes as soon as it
+// sees the process exit, silently truncating whatever the reader hadn't
+// drained yet (exactly where a FAIL summary or a crasher path would go
+// missing).
+func runFuzzProcess(ctx context.Context, t FuzzTarget, cmd *exec.Cmd, env []string, before map[string]bool, stdoutW, stderrW fuzzStreamWriter, out *sync.Mutex) FuzzTargetOutcome { //nolint:gocritic // hugeParam: stable API
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-
-	stdoutW := newLineWriter(os.Stdout, t.Func, out)
-	stderrW := newLineWriter(os.Stderr, t.Func, out)
 	cmd.Stdout = stdoutW
 	cmd.Stderr = stderrW
 
@@ -342,7 +362,13 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 		CtrlC:         true,
 	})
 	if err := mp.Start(); err != nil {
-		fmt.Fprintf(os.Stderr, "[%s] FAIL: %s\n", t.Func, err)
+		_ = stdoutW.Close()
+		_ = stderrW.Close()
+		if out != nil {
+			out.Lock()
+			fmt.Fprintf(os.Stderr, "[%s] FAIL: %s\n", t.Func, err)
+			out.Unlock()
+		}
 		return FuzzTargetOutcome{Func: t.Func, ExitCode: 2}
 	}
 
@@ -358,19 +384,16 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 	_ = stderrW.Close()
 
 	exitCode := 0
+	var how string
 	if cmd.ProcessState != nil {
-		var how string
 		// A target the session stopped reports a status it never chose; read
 		// as a verdict it would outrank every real finding.
 		exitCode, how = ExitStatusVerdict(cmd.ProcessState.ExitCode())
-		if how != "" {
-			fmt.Fprintf(os.Stderr, "[%s] fuzz target terminated %s\n", t.Func, how)
-		}
 	}
 
-	progress := stdoutW.progress
-	if stderrW.progress.Execs > progress.Execs {
-		progress = stderrW.progress
+	progress := stdoutW.fuzzStreamProgress()
+	if stderrW.fuzzStreamProgress().Execs > progress.Execs {
+		progress = stderrW.fuzzStreamProgress()
 	}
 	outcome := FuzzTargetOutcome{
 		Func:           t.Func,
@@ -379,10 +402,16 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 		NewCrashers:    newCrasherNames(before, snapshotCrashers(t)),
 		Execs:          progress.Execs,
 		Interesting:    progress.Interesting,
-		EngineDeadline: exitCode == 1 && (stdoutW.deadlineFail || stderrW.deadlineFail),
+		EngineDeadline: exitCode == 1 && (stdoutW.fuzzStreamDeadlineFail() || stderrW.fuzzStreamDeadlineFail()),
 	}
 
+	if out == nil {
+		return outcome
+	}
 	out.Lock()
+	if how != "" {
+		fmt.Fprintf(os.Stderr, "[%s] fuzz target terminated %s\n", t.Func, how)
+	}
 	switch {
 	case len(outcome.NewCrashers) > 0:
 		for _, name := range outcome.NewCrashers {
@@ -408,101 +437,17 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 // back out except on a '\n' or on Close.
 const lineWriterMaxBuf = 1 << 20 // 1MB
 
-// lineWriter is an io.WriteCloser that splits whatever is written to it on
-// '\n', writing each complete line to dst prefixed with "[<label>] ". A
-// trailing, not-yet-terminated line is held in an internal buffer until
-// either the next '\n' arrives or Close flushes it. mu is shared across
-// potentially many concurrently-active lineWriters (a target's stdout and
-// stderr, and other targets running at the same time) so their lines are
-// never interleaved mid-write.
+// lineWriter is the console sink of one fuzz stream: an io.WriteCloser that
+// splits whatever is written to it on '\n', writing each complete, filtered
+// line to dst prefixed with "[<label>] ". A trailing, not-yet-terminated line
+// is held in an internal buffer until either the next '\n' arrives or Close
+// flushes it. mu is shared across potentially many concurrently-active
+// writers (a target's stdout and stderr, and other targets running at the
+// same time) so their lines are never interleaved mid-write.
 type lineWriter struct {
-	dst          io.Writer
-	label        string
-	mu           *sync.Mutex
-	buf          []byte
-	skipNext     bool         // the line after "To re-run:" is the engine's go test command
-	afterFail    bool         // the previous line was the target's own "--- FAIL:"
-	deadlineFail bool         // that failure's only message was "context deadline exceeded"
-	progress     FuzzProgress // from the latest "fuzz: elapsed: ..." line seen
+	*fuzzConsoleWriter
 }
-
-// fuzzProgressRe matches the engine's periodic progress line, e.g.
-// "fuzz: elapsed: 10s, execs: 1407280 (131111/sec), new interesting: 1 (total: 77)".
-var fuzzProgressRe = regexp.MustCompile(`^fuzz: elapsed: .*execs: (\d+) .*new interesting: (\d+)`)
 
 func newLineWriter(dst io.Writer, label string, mu *sync.Mutex) *lineWriter {
-	return &lineWriter{dst: dst, label: label, mu: mu}
-}
-
-// Write implements io.Writer. It always consumes all of p and never
-// returns an error: emitting to dst is best-effort console output, not
-// something a failure here should propagate back into the child process's
-// write path.
-func (w *lineWriter) Write(p []byte) (int, error) {
-	w.buf = append(w.buf, p...)
-
-	for {
-		i := bytes.IndexByte(w.buf, '\n')
-		if i < 0 {
-			break
-		}
-		w.emit(w.buf[:i], false)
-		w.buf = w.buf[i+1:]
-	}
-
-	// No newline is in sight yet, but the buffered remainder has grown
-	// past the cap: force it out in capped chunks rather than buffering
-	// without bound. Each forced chunk is tagged so the split is visible
-	// as a deliberate cap, not a corrupted line boundary.
-	for len(w.buf) > lineWriterMaxBuf {
-		w.emit(w.buf[:lineWriterMaxBuf], true)
-		w.buf = w.buf[lineWriterMaxBuf:]
-	}
-
-	return len(p), nil
-}
-
-// Close flushes any remaining partial (unterminated) line. It is safe to
-// call once the underlying command has finished writing.
-func (w *lineWriter) Close() error {
-	if len(w.buf) > 0 {
-		w.emit(w.buf, false)
-		w.buf = nil
-	}
-	return nil
-}
-
-func (w *lineWriter) emit(line []byte, continued bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if continued {
-		fmt.Fprintf(w.dst, "[%s] (line continued) %s\n", w.label, line)
-		return
-	}
-	// The engine's re-run advice names a go test command that cannot see a
-	// generated suite target; the crasher hint printed after the run is the
-	// working one. Both advice lines are dropped.
-	trimmed := bytes.TrimSpace(line)
-	if w.skipNext {
-		w.skipNext = false
-		if bytes.HasPrefix(trimmed, []byte("go test -run=")) {
-			return
-		}
-	}
-	if bytes.Equal(trimmed, []byte("To re-run:")) {
-		w.skipNext = true
-		return
-	}
-	if w.afterFail {
-		w.afterFail = false
-		w.deadlineFail = bytes.Equal(trimmed, []byte("context deadline exceeded"))
-	} else if bytes.HasPrefix(trimmed, []byte("--- FAIL: "+w.label+" (")) {
-		w.afterFail = true
-	}
-	if m := fuzzProgressRe.FindSubmatch(trimmed); m != nil {
-		execs, _ := strconv.ParseInt(string(m[1]), 10, 64)
-		interesting, _ := strconv.Atoi(string(m[2]))
-		w.progress = FuzzProgress{Execs: execs, Interesting: interesting}
-	}
-	fmt.Fprintf(w.dst, "[%s] %s\n", w.label, line)
+	return &lineWriter{fuzzConsoleWriter: &fuzzConsoleWriter{dst: dst, label: label, mu: mu}}
 }
