@@ -52,6 +52,7 @@
 #include "define.h"
 #include "mathops.h"
 #include "cpu_support.h"
+#include "opus_resampler_44100.h"
 
 #ifdef ENABLE_DEEP_PLC
 #include "dred_rdovae_dec_data.h"
@@ -72,6 +73,14 @@ struct OpusDecoder {
    int          complexity;
    int          ignore_extensions;
    int          arch;
+   /* Rate of the public API (44100 in the resampled output mode). */
+   opus_int32   api_Fs;
+#if OPUS_R44100_AVAILABLE
+   /* FIR resampler state; only used when api_Fs == 44100. It lives outside
+      the RESET_START region so its placement does not affect the reset area,
+      and RESET_STATE clears it explicitly alongside the codec state. */
+   OpusResampler44100 r44100;
+#endif
 #ifdef ENABLE_DEEP_PLC
     LPCNetPLCState lpcnet;
 #endif
@@ -142,6 +151,9 @@ int opus_decoder_init(OpusDecoder *st, opus_int32 Fs, int channels)
 #ifdef ENABLE_QEXT
          &&Fs!=96000
 #endif
+#if OPUS_R44100_AVAILABLE
+         &&Fs!=44100
+#endif
          )
     || (channels!=1&&channels!=2))
       return OPUS_BAD_ARG;
@@ -160,22 +172,29 @@ int opus_decoder_init(OpusDecoder *st, opus_int32 Fs, int channels)
    st->stream_channels = st->channels = channels;
    st->complexity = 0;
 
-   st->Fs = Fs;
+   /* The 44.1 kHz mode keeps the whole codec running at 48 kHz and converts
+      the float output with the dedicated FIR clock. */
+   st->api_Fs = Fs;
+   st->Fs = opus_r44100_enabled(Fs) ? 48000 : Fs;
    st->DecControl.API_sampleRate = st->Fs;
    st->DecControl.nChannelsAPI      = st->channels;
+#if OPUS_R44100_AVAILABLE
+   if (opus_r44100_enabled(Fs))
+      opus_r44100_init(&st->r44100, channels);
+#endif
 
    /* Reset decoder */
    ret = silk_InitDecoder( silk_dec );
    if(ret)return OPUS_INTERNAL_ERROR;
 
    /* Initialize CELT decoder */
-   ret = celt_decoder_init(celt_dec, Fs, channels);
+   ret = celt_decoder_init(celt_dec, st->Fs, channels);
    if(ret!=OPUS_OK)return OPUS_INTERNAL_ERROR;
 
    celt_decoder_ctl(celt_dec, CELT_SET_SIGNALLING(0));
 
    st->prev_mode = 0;
-   st->frame_size = Fs/400;
+   st->frame_size = st->Fs/400;
 #ifdef ENABLE_DEEP_PLC
     lpcnet_plc_init( &st->lpcnet);
 #endif
@@ -190,6 +209,9 @@ OpusDecoder *opus_decoder_create(opus_int32 Fs, int channels, int *error)
    if ((Fs!=48000&&Fs!=24000&&Fs!=16000&&Fs!=12000&&Fs!=8000
 #ifdef ENABLE_QEXT
          &&Fs!=96000
+#endif
+#if OPUS_R44100_AVAILABLE
+         &&Fs!=44100
 #endif
          )
     || (channels!=1&&channels!=2))
@@ -267,6 +289,50 @@ static int opus_packet_get_mode(const unsigned char *data)
    }
    return mode;
 }
+
+#if OPUS_R44100_AVAILABLE
+static int opus_decoder_is_44100(const OpusDecoder *st)
+{
+   return opus_r44100_enabled(st->api_Fs);
+}
+
+/* Output frames the next ordinary packet decode would produce in 44.1 kHz
+   mode, given the current resampler clock. Repeated calls do not move the
+   clock because opus_r44100_frames_for is purely observational. */
+static int opus_44100_predict_nb_samples(const OpusDecoder *st,
+      const unsigned char *packet, opus_int32 len)
+{
+   int count;
+   int src_frame_size;
+   int src_samples;
+   if (len<1)
+      return OPUS_BAD_ARG;
+   count = opus_packet_get_nb_frames(packet, len);
+   if (count<0)
+      return count;
+   /* Packet timing always lives in the 48 kHz domain. */
+   src_frame_size = opus_packet_get_samples_per_frame(packet, 48000);
+   src_samples = count*src_frame_size;
+   /* Can't have more than 120 ms. */
+   if (src_samples*25 > 48000*3)
+      return OPUS_INVALID_PACKET;
+   return opus_r44100_frames_for(&st->r44100, src_samples);
+}
+
+/* PLC/FEC requests in 44.1 kHz mode use frame_size = 441*k for 10*k ms,
+   k = 1..12; the codec itself is fed the matching 480*k source frames. */
+static int opus_44100_plc_src_frame_size(int frame_size, int *src_frame_size)
+{
+   int k;
+   if (frame_size <= 0)
+      return OPUS_BAD_ARG;
+   k = frame_size/441;
+   if (k<1 || k>12 || frame_size != 441*k)
+      return OPUS_BAD_ARG;
+   *src_frame_size = 480*k;
+   return OPUS_OK;
+}
+#endif
 
 static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
       opus_int32 len, opus_res *pcm, int frame_size, int decode_fec ARG_QEXT(opus_extension_data *ext))
@@ -726,7 +792,10 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
 
 }
 
-int opus_decode_native(OpusDecoder *st, const unsigned char *data,
+/* Native 48 kHz-domain decode. In 44.1 kHz output mode st->Fs is still 48000,
+   so all the sizing logic below is unchanged; opus_decode_native() wraps this
+   with the FIR resampler and the 44.1 kHz request conventions. */
+static int opus_decode_native_48k(OpusDecoder *st, const unsigned char *data,
       opus_int32 len, opus_res *pcm, int frame_size, int decode_fec,
       int self_delimited, opus_int32 *packet_offset, int soft_clip, const OpusDRED *dred, opus_int32 dred_offset)
 {
@@ -816,12 +885,12 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
       int ret;
       /* If no FEC can be present, run the PLC (recursive call) */
       if (frame_size < packet_frame_size || packet_mode == MODE_CELT_ONLY || st->mode == MODE_CELT_ONLY)
-         return opus_decode_native(st, NULL, 0, pcm, frame_size, 0, 0, NULL, soft_clip, NULL, 0);
+         return opus_decode_native_48k(st, NULL, 0, pcm, frame_size, 0, 0, NULL, soft_clip, NULL, 0);
       /* Otherwise, run the PLC on everything except the size for which we might have FEC */
       duration_copy = st->last_packet_duration;
       if (frame_size-packet_frame_size!=0)
       {
-         ret = opus_decode_native(st, NULL, 0, pcm, frame_size-packet_frame_size, 0, 0, NULL, soft_clip, NULL, 0);
+         ret = opus_decode_native_48k(st, NULL, 0, pcm, frame_size-packet_frame_size, 0, 0, NULL, soft_clip, NULL, 0);
          if (ret<0)
          {
             st->last_packet_duration = duration_copy;
@@ -893,6 +962,125 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
    return nb_samples;
 }
 
+int opus_decode_native(OpusDecoder *st, const unsigned char *data,
+      opus_int32 len, opus_res *pcm, int frame_size, int decode_fec,
+      int self_delimited, opus_int32 *packet_offset, int soft_clip, const OpusDRED *dred, opus_int32 dred_offset)
+{
+#if OPUS_R44100_AVAILABLE
+   if (opus_decoder_is_44100(st))
+   {
+      /* The 44.1 kHz mode is only offered through the float entry points. */
+      VARDECL(float, src_pcm);
+      int src_frame_size;
+      int native_ret;
+      int out_ret;
+      ALLOC_STACK;
+      if (dred != NULL)
+      {
+         RESTORE_STACK;
+         return OPUS_UNIMPLEMENTED;
+      }
+      if (decode_fec<0 || decode_fec>1 || len<0 || frame_size<=0)
+      {
+         RESTORE_STACK;
+         return OPUS_BAD_ARG;
+      }
+      ALLOC(src_pcm, OPUS_R44100_MAX_SRC_FRAMES*st->channels, float);
+
+      if (len==0 || data==NULL)
+      {
+         /* PLC: 441*k output frames request 10*k ms, decoded as 480*k
+            source frames. Anything else is rejected before any state change. */
+         int err = opus_44100_plc_src_frame_size(frame_size, &src_frame_size);
+         if (err != OPUS_OK)
+         {
+            RESTORE_STACK;
+            return err;
+         }
+         native_ret = opus_decode_native_48k(st, NULL, 0, src_pcm,
+               src_frame_size, 0, 0, NULL, 0, NULL, 0);
+         if (native_ret < 0)
+         {
+            RESTORE_STACK;
+            return native_ret;
+         }
+         out_ret = opus_r44100_process(&st->r44100, src_pcm, native_ret,
+               (float*)pcm, frame_size);
+         if (out_ret < 0)
+         {
+            RESTORE_STACK;
+            return out_ret;
+         }
+         st->last_packet_duration = out_ret;
+         RESTORE_STACK;
+         return out_ret;
+      }
+      else if (decode_fec)
+      {
+         int err = opus_44100_plc_src_frame_size(frame_size, &src_frame_size);
+         if (err != OPUS_OK)
+         {
+            RESTORE_STACK;
+            return err;
+         }
+         native_ret = opus_decode_native_48k(st, data, len, src_pcm,
+               src_frame_size, 1, self_delimited, packet_offset, 0, NULL, 0);
+         if (native_ret < 0)
+         {
+            RESTORE_STACK;
+            return native_ret;
+         }
+         out_ret = opus_r44100_process(&st->r44100, src_pcm, native_ret,
+               (float*)pcm, frame_size);
+         if (out_ret < 0)
+         {
+            RESTORE_STACK;
+            return out_ret;
+         }
+         st->last_packet_duration = out_ret;
+         RESTORE_STACK;
+         return out_ret;
+      }
+      else
+      {
+         /* Predict the exact output count from the current FIR clock and
+            enforce the capacity before the codec consumes anything. */
+         int predicted = opus_44100_predict_nb_samples(st, data, len);
+         if (predicted < 0)
+         {
+            RESTORE_STACK;
+            return predicted;
+         }
+         if (predicted > frame_size)
+         {
+            RESTORE_STACK;
+            return OPUS_BUFFER_TOO_SMALL;
+         }
+         native_ret = opus_decode_native_48k(st, data, len, src_pcm,
+               OPUS_R44100_MAX_SRC_FRAMES, 0, self_delimited, packet_offset,
+               soft_clip, NULL, 0);
+         if (native_ret < 0)
+         {
+            RESTORE_STACK;
+            return native_ret;
+         }
+         out_ret = opus_r44100_process(&st->r44100, src_pcm, native_ret,
+               (float*)pcm, frame_size);
+         if (out_ret < 0)
+         {
+            RESTORE_STACK;
+            return out_ret;
+         }
+         st->last_packet_duration = out_ret;
+         RESTORE_STACK;
+         return out_ret;
+      }
+   }
+#endif
+   return opus_decode_native_48k(st, data, len, pcm, frame_size, decode_fec,
+         self_delimited, packet_offset, soft_clip, dred, dred_offset);
+}
+
 #ifdef FIXED_POINT
 #define OPTIONAL_CLIP 0
 #else
@@ -920,6 +1108,12 @@ int opus_decode(OpusDecoder *st, const unsigned char *data,
        {
           RESTORE_STACK;
           return OPUS_BAD_ARG;
+       }
+       /* 44.1 kHz output is float-only; reject without touching the state. */
+       if (opus_r44100_enabled(st->api_Fs))
+       {
+          RESTORE_STACK;
+          return OPUS_UNIMPLEMENTED;
        }
        if (data != NULL && len > 0 && !decode_fec)
        {
@@ -969,6 +1163,12 @@ int opus_decode24(OpusDecoder *st, const unsigned char *data,
        {
           RESTORE_STACK;
           return OPUS_BAD_ARG;
+       }
+       /* 44.1 kHz output is float-only; reject without touching the state. */
+       if (opus_r44100_enabled(st->api_Fs))
+       {
+          RESTORE_STACK;
+          return OPUS_UNIMPLEMENTED;
        }
        if (data != NULL && len > 0 && !decode_fec)
        {
@@ -1131,6 +1331,10 @@ int opus_decoder_ctl(OpusDecoder *st, int request, ...)
       silk_ResetDecoder( silk_dec );
       st->stream_channels = st->channels;
       st->frame_size = st->Fs/400;
+#if OPUS_R44100_AVAILABLE
+      /* Clear the FIR clock and history together with the codec state. */
+      opus_r44100_reset(&st->r44100);
+#endif
 #ifdef ENABLE_OSCE_BWE
       /* DecControl is not part of the cleared area */
       st->DecControl.prev_osce_extended_mode = OSCE_MODE_CELT_ONLY;
@@ -1147,7 +1351,7 @@ int opus_decoder_ctl(OpusDecoder *st, int request, ...)
       {
          goto bad_arg;
       }
-      *value = st->Fs;
+      *value = st->api_Fs;
    }
    break;
    case OPUS_GET_PITCH_REQUEST:
@@ -1353,6 +1557,12 @@ int opus_packet_has_lbrr(const unsigned char packet[], opus_int32 len)
 int opus_decoder_get_nb_samples(const OpusDecoder *dec,
       const unsigned char packet[], opus_int32 len)
 {
+#if OPUS_R44100_AVAILABLE
+   /* In 44.1 kHz mode the packet's 48 kHz duration is mapped through the
+      running FIR clock; repeated queries do not advance the clock. */
+   if (opus_r44100_enabled(dec->api_Fs))
+      return opus_44100_predict_nb_samples(dec, packet, len);
+#endif
    return opus_packet_get_nb_samples(packet, len, dec->Fs);
 }
 

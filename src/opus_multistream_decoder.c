@@ -32,6 +32,7 @@
 #include "opus_multistream.h"
 #include "opus.h"
 #include "opus_private.h"
+#include "opus_resampler_44100.h"
 #include "stack_alloc.h"
 #include <stdarg.h>
 #include "float_cast.h"
@@ -188,6 +189,7 @@ int opus_multistream_decode_native(
 )
 {
    opus_int32 Fs;
+   int native_fs;
    int coupled_size;
    int mono_size;
    int s, c;
@@ -205,7 +207,11 @@ int opus_multistream_decode_native(
    /* Limit frame_size to avoid excessive stack allocations. */
    MUST_SUCCEED(opus_multistream_decoder_ctl(st, OPUS_GET_SAMPLE_RATE(&Fs)));
    frame_size = IMIN(frame_size, Fs/25*3);
-   ALLOC(buf, 2*frame_size, opus_res);
+   /* In 44.1 kHz output mode the per-stream codec still runs at 48 kHz, so
+      the scratch buffer must hold 48 kHz packets even though the caller only
+      provides 44.1 kHz capacity. */
+   native_fs = opus_r44100_enabled(Fs) ? OPUS_R44100_NATIVE_RATE : Fs;
+   ALLOC(buf, 2*IMAX(frame_size, native_fs/25*3), opus_res);
    ptr = (char*)st + align(sizeof(OpusMSDecoder));
    coupled_size = opus_decoder_get_size(2);
    mono_size = opus_decoder_get_size(1);
@@ -224,11 +230,29 @@ int opus_multistream_decode_native(
    }
    if (!do_plc)
    {
-      int ret = opus_multistream_packet_validate(data, len, st->layout.nb_streams, Fs);
+      /* Self-delimited packet timing and boundaries are always examined in
+         the 48 kHz domain; in 44.1 kHz mode the capacity check uses the
+         output count predicted by the first sub-decoder's FIR clock. */
+      int ret = opus_multistream_packet_validate(data, len,
+            st->layout.nb_streams, native_fs);
       if (ret < 0)
       {
          RESTORE_STACK;
          return ret;
+      } else if (opus_r44100_enabled(Fs))
+      {
+         OpusDecoder *first = (OpusDecoder*)ptr;
+         int out_samples = opus_decoder_get_nb_samples(first, data, len);
+         if (out_samples < 0)
+         {
+            RESTORE_STACK;
+            return out_samples;
+         }
+         if (out_samples > frame_size)
+         {
+            RESTORE_STACK;
+            return OPUS_BUFFER_TOO_SMALL;
+         }
       } else if (ret > frame_size)
       {
          RESTORE_STACK;
@@ -401,6 +425,11 @@ int opus_multistream_decode(
       int decode_fec
 )
 {
+   opus_int32 Fs;
+   /* 44.1 kHz output is float-only; reject without touching the state. */
+   if (opus_multistream_decoder_ctl(st, OPUS_GET_SAMPLE_RATE(&Fs)) == OPUS_OK
+         && opus_r44100_enabled(Fs))
+      return OPUS_UNIMPLEMENTED;
    return opus_multistream_decode_native(st, data, len,
        pcm, opus_copy_channel_out_short, frame_size, decode_fec, OPTIONAL_CLIP, NULL);
 }
@@ -414,6 +443,11 @@ int opus_multistream_decode24(
       int decode_fec
 )
 {
+   opus_int32 Fs;
+   /* 44.1 kHz output is float-only; reject without touching the state. */
+   if (opus_multistream_decoder_ctl(st, OPUS_GET_SAMPLE_RATE(&Fs)) == OPUS_OK
+         && opus_r44100_enabled(Fs))
+      return OPUS_UNIMPLEMENTED;
    return opus_multistream_decode_native(st, data, len,
        pcm, opus_copy_channel_out_int24, frame_size, decode_fec, 0, NULL);
 }

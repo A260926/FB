@@ -299,6 +299,11 @@ endif()
 add_library(opus ${opus_headers} ${opus_sources} ${opus_sources_float} ${Opus_PUBLIC_HEADER})
 add_library(Opus::opus ALIAS opus)
 
+# 44.1 kHz float output mode (guarded internally by DISABLE_FLOAT_API).
+target_sources(opus PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/opus_resampler_44100.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/opus_resampler_44100.h)
+
 get_library_version(OPUS_LIBRARY_VERSION OPUS_LIBRARY_VERSION_MAJOR)
 message(DEBUG "Opus library version: ${OPUS_LIBRARY_VERSION}")
 

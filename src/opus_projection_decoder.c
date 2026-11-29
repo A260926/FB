@@ -36,6 +36,7 @@
 #include "opus_projection.h"
 #include "opus_multistream.h"
 #include "mapping_matrix.h"
+#include "opus_resampler_44100.h"
 #include "stack_alloc.h"
 
 struct OpusProjectionDecoder
@@ -240,7 +241,12 @@ int opus_projection_decode(OpusProjectionDecoder *st, const unsigned char *data,
                            opus_int32 len, opus_int16 *pcm, int frame_size,
                            int decode_fec)
 {
-  return opus_multistream_decode_native(get_multistream_decoder(st), data, len,
+   opus_int32 Fs;
+   /* 44.1 kHz output is float-only; reject without touching the state. */
+   if (opus_projection_decoder_ctl(st, OPUS_GET_SAMPLE_RATE(&Fs)) == OPUS_OK
+         && opus_r44100_enabled(Fs))
+      return OPUS_UNIMPLEMENTED;
+   return opus_multistream_decode_native(get_multistream_decoder(st), data, len,
     pcm, opus_projection_copy_channel_out_short, frame_size, decode_fec, OPTIONAL_CLIP,
     get_dec_demixing_matrix(st));
 }
@@ -249,7 +255,12 @@ int opus_projection_decode24(OpusProjectionDecoder *st, const unsigned char *dat
                            opus_int32 len, opus_int32 *pcm, int frame_size,
                            int decode_fec)
 {
-  return opus_multistream_decode_native(get_multistream_decoder(st), data, len,
+   opus_int32 Fs;
+   /* 44.1 kHz output is float-only; reject without touching the state. */
+   if (opus_projection_decoder_ctl(st, OPUS_GET_SAMPLE_RATE(&Fs)) == OPUS_OK
+         && opus_r44100_enabled(Fs))
+      return OPUS_UNIMPLEMENTED;
+   return opus_multistream_decode_native(get_multistream_decoder(st), data, len,
     pcm, opus_projection_copy_channel_out_int24, frame_size, decode_fec, 0,
     get_dec_demixing_matrix(st));
 }
