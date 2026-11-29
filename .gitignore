@@ -1,0 +1,4 @@
+
+# Vendored runtime sources must be part of the task snapshot.
+!vendor/
+!vendor/**
