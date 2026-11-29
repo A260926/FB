@@ -625,8 +625,24 @@ int mlt_frame_get_audio(mlt_frame self,
     int hide = mlt_properties_get_int(properties, "test_audio");
     mlt_audio_format requested_format = *format;
 
+    // A producer callback that already failed stays failed: never substitute
+    // silence and never replay its (now popped) callback on a repeated read.
+    if (mlt_properties_get_int(properties, "audio_failed")) {
+        *buffer = NULL;
+        *samples = 0;
+        return 1;
+    }
+
     if (hide == 0 && get_audio != NULL) {
-        get_audio(self, buffer, format, frequency, channels, samples);
+        int error = get_audio(self, buffer, format, frequency, channels, samples);
+        if (error || *buffer == NULL) {
+            // The producer could not supply this window. Publish no partial PCM
+            // and do not let the framework synthesize a silent replacement.
+            *buffer = NULL;
+            *samples = 0;
+            mlt_properties_set_int(properties, "audio_failed", 1);
+            return 1;
+        }
         mlt_properties_set_int(properties, "audio_frequency", *frequency);
         mlt_properties_set_int(properties, "audio_channels", *channels);
         mlt_properties_set_int(properties, "audio_samples", *samples);

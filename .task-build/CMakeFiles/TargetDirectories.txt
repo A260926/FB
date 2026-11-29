@@ -1,0 +1,8 @@
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/task_mlt.dir
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/baseline.dir
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/wave_check.dir
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/target.dir
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/binding.dir
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/conform_render.dir
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/.task-build/CMakeFiles/rebuild_cache.dir

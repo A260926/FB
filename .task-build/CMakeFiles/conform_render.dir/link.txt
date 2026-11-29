@@ -1,0 +1,1 @@
+/usr/bin/cc -g -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/conform_render.dir/Volumes/UserFBWorkspace/questions/FS62480C486F29U45696/attempts/20261129T161202475102Z/repo/examples/conform_render.c.o -o conform_render  libtask_mlt.a -lm
