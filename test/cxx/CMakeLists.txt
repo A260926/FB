@@ -25,6 +25,38 @@ if(${CMAKE_SYSTEM_NAME} STREQUAL "Windows")
 endif()
 
 # ##############################################################################
+# Intersection regression suite (independent QA harness).
+#
+# The QA harness lives in task_support and defines its own main() that runs
+# the cases registered by register_intersections().
+# ##############################################################################
+set(TINYSPLINE_INTERSECTION_REGRESS_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../regress"
+)
+set(TINYSPLINE_INTERSECTION_QA_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../task_support"
+)
+if(EXISTS "${TINYSPLINE_INTERSECTION_REGRESS_DIR}/intersections.cpp")
+  add_executable(
+    tinyspline_intersections_tests
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../task_support/main.cpp"
+    "${TINYSPLINE_INTERSECTION_REGRESS_DIR}/intersections.cpp"
+  )
+  target_include_directories(
+    tinyspline_intersections_tests
+    PRIVATE "${TINYSPLINE_INTERSECTION_QA_DIR}"
+  )
+  target_link_libraries(tinyspline_intersections_tests PRIVATE tinysplinecxx)
+  set_target_properties(
+    tinyspline_intersections_tests PROPERTIES FOLDER "tests/cxx"
+  )
+  add_test(
+    NAME tinyspline_intersections_tests
+    COMMAND tinyspline_intersections_tests
+  )
+endif()
+
+# ##############################################################################
 # Create code coverage.
 # ##############################################################################
 if(TINYSPLINE_COVERAGE_AVAILABLE)

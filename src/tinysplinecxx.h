@@ -472,6 +472,92 @@ public:
 
 
 
+/*! @name Intersection Result
+ *
+ * Owning value object for the result of ::BSpline::intersect.  The object
+ * owns copies of all data and never borrows knots or control points from the
+ * input splines.  Instances can be copied and moved.
+ *
+ * @{
+ */
+class TINYSPLINECXX_API IntersectionResult {
+public:
+	/**
+	 * An isolated intersection point.  All parameters refer to the
+	 * original knot domains of the two splines.
+	 */
+	struct Point {
+		size_t span0;      /**< Left knot index of the first interval. */
+		size_t span1;      /**< Left knot index of the second interval. */
+		real u0Min;        /**< Lower parameter bound on spline 0. */
+		real u0Max;        /**< Upper parameter bound on spline 0. */
+		real u1Min;        /**< Lower parameter bound on spline 1. */
+		real u1Max;        /**< Upper parameter bound on spline 1. */
+		real u0;           /**< Representative parameter on spline 0. */
+		real u1;           /**< Representative parameter on spline 1. */
+		Vec3 position;     /**< Intersection position (z is 0 for 2D). */
+	};
+
+	/**
+	 * A maximal algebraically coincident parameter segment with
+	 * u1 = a * u0 + b on the given pair of original intervals.
+	 */
+	struct Overlap {
+		size_t span0;
+		size_t span1;
+		real u0Min;
+		real u0Max;
+		real u1AtU0Min;
+		real u1AtU0Max;
+		real a;
+		real b;
+	};
+
+	/** An unresolved parameter box of an incomplete result. */
+	struct Pending {
+		size_t span0;
+		size_t span1;
+		real u0Min;
+		real u0Max;
+		real u1Min;
+		real u1Max;
+	};
+
+	IntersectionResult();
+	IntersectionResult(const IntersectionResult &other);
+	IntersectionResult(IntersectionResult &&other);
+	virtual ~IntersectionResult();
+
+	IntersectionResult &operator=(const IntersectionResult &other);
+	IntersectionResult &operator=(IntersectionResult &&other);
+
+	const std::vector<Point> &points() const;
+	const std::vector<Overlap> &overlaps() const;
+	const std::vector<Pending> &pending() const;
+
+	/** True if no parameter region is left unresolved. */
+	bool complete() const;
+	/** Number of parameter boxes expanded by the query. */
+	size_t numBoxes() const;
+	/** Reason for an incomplete result (empty if complete). */
+	std::string reason() const;
+
+	std::string toString() const;
+
+private:
+	std::vector<Point> m_points;
+	std::vector<Overlap> m_overlaps;
+	std::vector<Pending> m_pending;
+	bool m_complete;
+	size_t m_numBoxes;
+	std::string m_reason;
+
+	friend class BSpline;
+};
+/*! @} */
+
+
+
 /*! @name DeBoorNet
  *
  * Wrapper class for ::tsDeBoorNet.
@@ -631,6 +717,21 @@ public:
 	                 size_t maxIter = 50) const;
 	Domain domain() const;
 	bool isClosed(real epsilon = TS_POINT_EPSILON) const;
+	/**
+	 * Computes the intersection with \p other.  See ::ts_bspline_intersect
+	 * for the supported inputs and the meaning of the tolerances and the
+	 * box budget.  \p paramTolerance0 and \p paramTolerance1 are the
+	 * maximum widths of the reported parameter intervals on the
+	 * respective original parameter axes.  Throws std::runtime_error on
+	 * invalid input.  An incomplete result (budget exhausted or
+	 * resolution limit) is a normal return value; inspect
+	 * IntersectionResult::complete.
+	 */
+	IntersectionResult intersect(const BSpline &other,
+	                             real spatialTolerance = (real) 1e-6,
+	                             real paramTolerance0 = (real) 1e-6,
+	                             real paramTolerance1 = (real) 1e-6,
+	                             size_t boxBudget = 100000) const;
 	FrameSeq computeRMF(std_real_vector_in knots,
 	                    Vec3 *firstNormal = nullptr) const;
 	BSpline subSpline(real knot0, real knot1) const;

@@ -1,5 +1,6 @@
 #define TINYSPLINE_EXPORT
 #include "tinysplinecxx.h"
+#include "tinyspline_intersect.h"
 
 #include <stdlib.h>
 #include <cstring>
@@ -695,6 +696,125 @@ tinyspline::Domain::toString() const
 
 
 
+/*! @name Intersection Result
+ *
+ * @{
+ */
+tinyspline::IntersectionResult::IntersectionResult()
+: m_complete(true), m_numBoxes(0)
+{}
+
+tinyspline::IntersectionResult::IntersectionResult(
+		const IntersectionResult &other)
+: m_points(other.m_points)
+, m_overlaps(other.m_overlaps)
+, m_pending(other.m_pending)
+, m_complete(other.m_complete)
+, m_numBoxes(other.m_numBoxes)
+, m_reason(other.m_reason)
+{}
+
+tinyspline::IntersectionResult::IntersectionResult(
+		IntersectionResult &&other)
+: m_points(std::move(other.m_points))
+, m_overlaps(std::move(other.m_overlaps))
+, m_pending(std::move(other.m_pending))
+, m_complete(other.m_complete)
+, m_numBoxes(other.m_numBoxes)
+, m_reason(std::move(other.m_reason))
+{
+	other.m_complete = true;
+	other.m_numBoxes = 0;
+	other.m_reason.clear();
+}
+
+tinyspline::IntersectionResult::~IntersectionResult()
+{}
+
+tinyspline::IntersectionResult &
+tinyspline::IntersectionResult::operator=(const IntersectionResult &other)
+{
+	if (this != &other) {
+		m_points = other.m_points;
+		m_overlaps = other.m_overlaps;
+		m_pending = other.m_pending;
+		m_complete = other.m_complete;
+		m_numBoxes = other.m_numBoxes;
+		m_reason = other.m_reason;
+	}
+	return *this;
+}
+
+tinyspline::IntersectionResult &
+tinyspline::IntersectionResult::operator=(IntersectionResult &&other)
+{
+	if (this != &other) {
+		m_points = std::move(other.m_points);
+		m_overlaps = std::move(other.m_overlaps);
+		m_pending = std::move(other.m_pending);
+		m_complete = other.m_complete;
+		m_numBoxes = other.m_numBoxes;
+		m_reason = std::move(other.m_reason);
+		other.m_complete = true;
+		other.m_numBoxes = 0;
+		other.m_reason.clear();
+	}
+	return *this;
+}
+
+const std::vector<tinyspline::IntersectionResult::Point> &
+tinyspline::IntersectionResult::points() const
+{
+	return m_points;
+}
+
+const std::vector<tinyspline::IntersectionResult::Overlap> &
+tinyspline::IntersectionResult::overlaps() const
+{
+	return m_overlaps;
+}
+
+const std::vector<tinyspline::IntersectionResult::Pending> &
+tinyspline::IntersectionResult::pending() const
+{
+	return m_pending;
+}
+
+bool
+tinyspline::IntersectionResult::complete() const
+{
+	return m_complete;
+}
+
+size_t
+tinyspline::IntersectionResult::numBoxes() const
+{
+	return m_numBoxes;
+}
+
+std::string
+tinyspline::IntersectionResult::reason() const
+{
+	return m_reason;
+}
+
+std::string
+tinyspline::IntersectionResult::toString() const
+{
+	std::ostringstream oss;
+	oss << "IntersectionResult{"
+	    << "points: " << m_points.size()
+	    << ", overlaps: " << m_overlaps.size()
+	    << ", pending: " << m_pending.size()
+	    << ", complete: " << (m_complete ? "true" : "false")
+	    << ", boxes: " << m_numBoxes
+	    << "}";
+	return oss.str();
+}
+/*! @} */
+
+
+
 /*! @name DeBoorNet
  *
  * @{
@@ -1182,6 +1302,71 @@ tinyspline::BSpline::isClosed(real epsilon) const
 	if (ts_bspline_is_closed(&m_spline, epsilon, &closed, &status))
 		throw std::runtime_error(status.message);
 	return closed == 1;
+}
+
+tinyspline::IntersectionResult
+tinyspline::BSpline::intersect(const BSpline &other,
+                               real spatialTolerance,
+                               real paramTolerance0,
+                               real paramTolerance1,
+                               size_t boxBudget) const
+{
+	tsIntersectionResult data = ts_intersection_result_init();
+	tsStatus status;
+	if (ts_bspline_intersect(&m_spline, &other.m_spline,
+	                         spatialTolerance, paramTolerance0,
+	                         paramTolerance1, boxBudget,
+	                         &data, &status))
+		throw std::runtime_error(status.message);
+
+	IntersectionResult result;
+	result.m_points.reserve(data.num_points);
+	for (size_t i = 0; i < data.num_points; i++) {
+		const tsIntersectionPoint &p = data.points[i];
+		IntersectionResult::Point point;
+		point.span0 = p.span0;
+		point.span1 = p.span1;
+		point.u0Min = p.u0_min;
+		point.u0Max = p.u0_max;
+		point.u1Min = p.u1_min;
+		point.u1Max = p.u1_max;
+		point.u0 = p.u0;
+		point.u1 = p.u1;
+		point.position = Vec3(p.position[0], p.position[1],
+		                      p.position[2]);
+		result.m_points.push_back(point);
+	}
+	result.m_overlaps.reserve(data.num_overlaps);
+	for (size_t i = 0; i < data.num_overlaps; i++) {
+		const tsIntersectionOverlap &o = data.overlaps[i];
+		IntersectionResult::Overlap overlap;
+		overlap.span0 = o.span0;
+		overlap.span1 = o.span1;
+		overlap.u0Min = o.u0_min;
+		overlap.u0Max = o.u0_max;
+		overlap.u1AtU0Min = o.u1_at_u0_min;
+		overlap.u1AtU0Max = o.u1_at_u0_max;
+		overlap.a = o.a;
+		overlap.b = o.b;
+		result.m_overlaps.push_back(overlap);
+	}
+	result.m_pending.reserve(data.num_pending);
+	for (size_t i = 0; i < data.num_pending; i++) {
+		const tsIntersectionPending &p = data.pending[i];
+		IntersectionResult::Pending pending;
+		pending.span0 = p.span0;
+		pending.span1 = p.span1;
+		pending.u0Min = p.u0_min;
+		pending.u0Max = p.u0_max;
+		pending.u1Min = p.u1_min;
+		pending.u1Max = p.u1_max;
+		result.m_pending.push_back(pending);
+	}
+	result.m_complete = data.complete != 0;
+	result.m_numBoxes = data.num_boxes;
+	result.m_reason = data.reason;
+	ts_intersection_result_free(&data);
+	return result;
 }
 
 tinyspline::FrameSeq
