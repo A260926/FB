@@ -1,0 +1,5 @@
+Source: https://github.com/mtrebi/Rasterizer
+Commit: 75ade449cd873552ededb86af62b2f867410d08d
+Production and bundled dependencies come from this same commit, with portability-only aliases/include fixes and original notices. No ThinLens implementation or earlier task support is included.
+Excluded upstream: repository metadata, image/model assets, doc images, CMake/VS launch files, unused GLM docs/tests/utilities and EasyBMP sample programs. src/main.cpp is retained as source but not the headless entry point.
+License inventory: SOURCE-LICENSES.md; root MIT, bundled GLM/EasyBMP notices, original Point/Vector GPL-2.0 plus non-commercial notices retain unresolved coexistence.
