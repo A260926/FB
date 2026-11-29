@@ -1,0 +1,6 @@
+# Independent decoder boundary adaptation
+
+This is test-driver behavior, not a change to the stitched file or the vendor.
+Load the single merged avcC once into a single h264bsd context. Locate segment starts from manifest cumulative durations and output media DTS. Stop feeding before the next segment first IDR; while the old SPS is still active, invoke public h264bsdFlushBuffer and drain all h264bsdNextOutputPicture outputs. Continue feeding rewritten media in the SAME context. At end flush/drain once. Do not shutdown/reinitialize or resend parameters between segments. Limit each decode input span to the next boundary so internal consumption cannot cross it before draining. Use cropping parameters of the active SPS to compare visible YUV planes; coded stride and cropped visible width are distinct.
+
+All IDR no_output_of_prior_pics_flag values must still be zero. This adaptation addresses the fixed decoder's skip-old-DPB-flush branch when SPS maxDpbSize/coded dimensions change; it does not authorize ignoring corrupt bitstreams, lowering frame counts, changing vendor behavior or independently decoding segments as the only merged-file oracle. The supplied 16MiB decode_flv.c is a normal-fixture reader; extend its driver for target tests, not production stitch logic.
