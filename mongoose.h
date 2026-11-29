@@ -2372,6 +2372,29 @@ void mg_mqtt_send_header(struct mg_connection *, uint8_t cmd, uint8_t flags,
 void mg_mqtt_ping(struct mg_connection *);
 void mg_mqtt_pong(struct mg_connection *);
 void mg_mqtt_disconnect(struct mg_connection *, const struct mg_mqtt_opts *);
+// Read one MQTT5 property from msg's property section.
+//
+// *offset is relative to the start of the property section; start a walk by
+// passing *offset == 0. On success the return value is 1, *prop describes the
+// property and *offset is advanced to the start of the next one. When the
+// walk is exactly at the end of the section the return value is 0. An
+// invalid section description, *offset past the section end, an unknown
+// property identifier, or an incomplete property make the return value -1.
+// On 0 or -1 neither *prop nor *offset is modified, so a half-decoded string
+// or string pair is never observed.
+//
+// msg->dgram.buf must point to msg->dgram.len readable bytes and may be NULL
+// when that length is 0. A NULL msg, prop or offset argument returns -1
+// without dereferencing. Integer values land in prop->iv; strings and binary
+// data land in prop->val; user properties use both prop->key and prop->val.
+// String and binary views borrow msg->dgram.buf and stay valid only while
+// that storage (and its content) outlives the use of the views.
+int mg_mqtt_prop_next(const struct mg_mqtt_message *msg,
+                      struct mg_mqtt_prop *prop, size_t *offset);
+// Compatibility iterator: returns the new relative offset after a property,
+// or 0 both at the clean end of the section and on any malformed input. It
+// shares the bounds-checked decode path with mg_mqtt_prop_next() and leaves
+// *prop unchanged when it returns 0.
 size_t mg_mqtt_next_prop(struct mg_mqtt_message *, struct mg_mqtt_prop *,
                          size_t ofs);
 
