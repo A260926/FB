@@ -17,7 +17,7 @@
 
 #define LSX_EFF_ALIAS
 #include "sox_i.h"
-#include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef HAVE_STRINGS_H
   #include <strings.h>
@@ -399,13 +399,26 @@ static int drain_effect(sox_effects_chain_t * chain, size_t n)
   return effstatus == SOX_SUCCESS? SOX_SUCCESS : SOX_EOF;
 }
 
-/* Flow data through the effects chain until an effect or callback gives EOF */
-int sox_flow_effects(sox_effects_chain_t * chain, int (* callback)(sox_bool all_done, void * client_data), void * client_data)
+/* Flow/drain scheduling state.  sox_flow_effects() uses one for the
+ * duration of a single (synchronous) run; a resumable render session keeps
+ * one for its whole lifetime so that buffer contents, interleave layout
+ * and upstream end-of-stream state survive between steps. */
+typedef struct {
+  size_t source_e;             /* Next effect index to start draining from */
+  size_t e;                    /* Effect currently being scheduled */
+  sox_bool draining;           /* Next move on the source effect is a drain */
+  int flow_status;             /* Latched SOX_EOF once a run has failed */
+  sox_bool sink_error;         /* The final sink effect (not a trim etc.) failed */
+  sox_bool * keep_flowing;     /* Set by the sink gate while complete input remains */
+} flow_ctl_t;
+
+/* Allocate chain buffers and put the chain into the layout the flow/drain
+ * engine expects.  Idempotent: a resumed session keeps its buffers and
+ * layout, and sox_flow_effects() still works on a chain that has flowed
+ * before. */
+static int flow_prepare(sox_effects_chain_t * chain)
 {
-  int flow_status = SOX_SUCCESS;
-  size_t e, source_e = 0;               /* effect indices */
-  size_t max_flows = 0;
-  sox_bool draining = sox_true;
+  size_t e, max_flows = 0;
 
   for (e = 0; e < chain->length; ++e) {
     sox_effect_t *effp = chain->effects[e];
@@ -422,7 +435,8 @@ int sox_flow_effects(sox_effects_chain_t * chain, int (* callback)(sox_bool all_
     max_flows = max(max_flows, effp->flows);
   }
   if (max_flows > 1) /* might need interleave buffer */
-    chain->il_buf = lsx_malloc(sox_globals.bufsiz * sizeof(sox_sample_t));
+    chain->il_buf = lsx_realloc(chain->il_buf,
+        sox_globals.bufsiz * sizeof(sox_sample_t));
   else
     chain->il_buf = NULL;
 
@@ -436,37 +450,14 @@ int sox_flow_effects(sox_effects_chain_t * chain, int (* callback)(sox_bool all_
           chain->il_buf, effp->obuf, sox_globals.bufsiz, effp->obeg);
     }
   }
+  return SOX_SUCCESS;
+}
 
-  e = chain->length - 1;
-  while (source_e < chain->length) {
-#define have_imin (e > 0 && e < chain->length && chain->effects[e - 1]->oend - chain->effects[e - 1]->obeg >= chain->effects[e]->imin)
-    size_t osize = chain->effects[e]->oend - chain->effects[e]->obeg;
-    if (e == source_e && (draining || !have_imin)) {
-      if (drain_effect(chain, e) == SOX_EOF) {
-        ++source_e;
-        draining = sox_false;
-      }
-    } else if (have_imin && flow_effect(chain, e) == SOX_EOF) {
-      flow_status = SOX_EOF;
-      if (e == chain->length - 1)
-        break;
-      source_e = e;
-      draining = sox_true;
-    }
-    if (e < chain->length && chain->effects[e]->oend - chain->effects[e]->obeg > osize) /* False for output */
-      ++e;
-    else if (e == source_e)
-      draining = sox_true;
-    else if (e < source_e)
-      e = source_e;
-    else
-      --e;
-
-    if (callback && callback(source_e == chain->length, client_data) != SOX_SUCCESS) {
-      flow_status = SOX_EOF; /* Client has requested to stop the flow. */
-      break;
-    }
-  }
+/* Reverse the deinterleaving done by flow_prepare() and by the engine,
+ * so the chain is left in the interleaved layout it had before a run. */
+static void flow_cleanup(sox_effects_chain_t * chain)
+{
+  size_t e;
 
   /* If an effect's output buffer still has samples, and if it is
      uninterleaved, then re-interleave it. Necessary since it might
@@ -481,7 +472,374 @@ int sox_flow_effects(sox_effects_chain_t * chain, int (* callback)(sox_bool all_
   }
 
   free(chain->il_buf);
-  return flow_status;
+  chain->il_buf = NULL;
+}
+
+#define have_imin (ctl->e > 0 && ctl->e < chain->length && chain->effects[ctl->e - 1]->oend - chain->effects[ctl->e - 1]->obeg >= chain->effects[ctl->e]->imin)
+
+/* One scheduling move of the classic flow/drain engine, exactly the body
+ * of the original sox_flow_effects() loop.  Returns sox_false when the run
+ * has completely drained (or failed); ctl keeps every piece of state
+ * needed to continue on the next call. */
+static sox_bool flow_pump_once(sox_effects_chain_t * chain, flow_ctl_t * ctl)
+{
+  size_t e = ctl->e;
+  size_t osize = chain->effects[e]->oend - chain->effects[e]->obeg;
+
+  if (ctl->source_e >= chain->length)
+    return sox_false;
+
+  if (e == ctl->source_e && (ctl->draining || !have_imin)) {
+    if (drain_effect(chain, e) == SOX_EOF) {
+      ++ctl->source_e;
+      ctl->draining = sox_false;
+    }
+  } else if (have_imin && flow_effect(chain, e) == SOX_EOF) {
+    ctl->flow_status = SOX_EOF;
+    if (e == chain->length - 1) {
+      ctl->sink_error = sox_true; /* Final sink failed: run is dead */
+      ctl->source_e = chain->length;
+      return sox_false;
+    }
+    ctl->source_e = e;
+    ctl->draining = sox_true;
+  }
+  if (chain->effects[e]->oend - chain->effects[e]->obeg > osize) /* False for output */
+    ++ctl->e;
+  else if (e == ctl->source_e) {
+    /* In a resumable session the sink may have left complete input frames
+     * untouched (frame budget spent, or a short-accepting sink).  Keep it
+     * in flow mode instead of escalating to drain, which would falsely
+     * finish the chain while upstream data is still buffered. */
+    sox_bool held = ctl->keep_flowing != NULL &&
+        e == chain->length - 1 && *ctl->keep_flowing;
+    ctl->draining = held? sox_false : sox_true;
+  }
+  else if (e < ctl->source_e)
+    ctl->e = ctl->source_e;
+  else
+    --ctl->e;
+
+  if (ctl->source_e >= chain->length)
+    return sox_false;
+  return sox_true;
+}
+
+/* Flow data through the effects chain until an effect or callback gives EOF */
+int sox_flow_effects(sox_effects_chain_t * chain, int (* callback)(sox_bool all_done, void * client_data), void * client_data)
+{
+  flow_ctl_t ctl;
+
+  if (chain->session != NULL) {
+    lsx_fail_impl("effects chain already has an active render session");
+    return SOX_EOF;
+  }
+
+  ctl.source_e = 0;
+  ctl.e = chain->length - 1;
+  ctl.draining = sox_true;
+  ctl.flow_status = SOX_SUCCESS;
+  ctl.sink_error = sox_false;
+  ctl.keep_flowing = NULL;
+
+  flow_prepare(chain);
+
+  while (flow_pump_once(chain, &ctl)) {
+    if (callback && callback(ctl.source_e == chain->length, client_data) != SOX_SUCCESS) {
+      ctl.flow_status = SOX_EOF; /* Client has requested to stop the flow. */
+      break;
+    }
+  }
+
+  flow_cleanup(chain);
+  return ctl.flow_status;
+}
+
+/*--------------------------- Resumable rendering ---------------------------*/
+
+/* A session enforces its frame budget at the sink handler boundary: the
+ * sink effect's handler is replaced by a gate that offers it no more than
+ * the remaining number of complete input frames per step.  The original
+ * handler and private data are saved and restored when the session is
+ * deleted, so the chain is untouched again afterwards. */
+typedef struct {
+  sox_effect_handler_t inner_handler; /* Original sink handler */
+  void * inner_priv;                  /* Original effect private data */
+  sox_render_session_t * session;     /* Owning session */
+} sink_gate_t;
+
+struct sox_render_session_t {
+  sox_effects_chain_t * chain;  /* Borrowed, never owned */
+  flow_ctl_t ctl;               /* Persistent flow/drain scheduler state */
+  sink_gate_t * gates;          /* One gate per sink flow */
+  size_t flows;                 /* Number of sink flows */
+  size_t budget_remaining;      /* Frames the sink may still accept */
+  size_t round_remaining;       /* Budget snapshot for one multi-flow round */
+  size_t step_frames;           /* Complete frames delivered in this step */
+  sox_bool keep_flowing;        /* Complete frames still queued for the sink */
+  sox_bool finished;            /* Chain has drained normally */
+  sox_bool failed;              /* Final sink reported SOX_EOF */
+  sox_bool prepared;            /* flow_prepare() has run for this session */
+};
+
+/* After a sink flow call, remember whether its predecessor still holds
+ * complete frames once the samples the engine is about to account for have
+ * been consumed, so the scheduler keeps flowing instead of draining.
+ * consumed is the number of samples taken from the predecessor; for a
+ * per-channel sink it is the per-channel count. */
+static void gate_note_remaining(sox_render_session_t * session, size_t consumed,
+    sox_bool per_channel, unsigned sink_flows)
+{
+  sox_effects_chain_t * chain = session->chain;
+  sox_effect_t * prev = chain->effects[chain->length - 2];
+  unsigned channels = chain->effects[chain->length - 1]->in_signal.channels;
+  size_t left = prev->oend - prev->obeg;
+
+  if (per_channel) {
+    left /= sink_flows? sink_flows : 1;
+    session->keep_flowing = left > consumed? sox_true : sox_false;
+  } else {
+    left -= min(left, consumed);
+    session->keep_flowing = left >= (size_t)channels? sox_true : sox_false;
+  }
+}
+
+/* Gate for a multi-channel sink (one flow handles every channel). */
+static int gate_mchan_flow(sox_effect_t * effp, sox_sample_t const * ibuf,
+    sox_sample_t * obuf, size_t * isamp, size_t * osamp)
+{
+  sink_gate_t * gate = effp->priv;
+  sox_render_session_t * session = gate->session;
+  size_t channels = effp->in_signal.channels;
+  size_t take, rc;
+  void * priv;
+
+  /* Only offer complete frames, and no more than the remaining budget. */
+  take = min(*isamp / channels, session->budget_remaining);
+  *isamp = take * channels;
+  if (take == 0) {            /* Budget spent: do not bother the sink */
+    *osamp = 0;
+    return SOX_SUCCESS;
+  }
+
+  priv = effp->priv;
+  effp->priv = gate->inner_priv;
+  rc = gate->inner_handler.flow(effp, ibuf, obuf, isamp, osamp);
+  effp->priv = priv;
+
+  gate_note_remaining(session, *isamp, sox_false, 0);
+  session->step_frames += *isamp / channels;
+  session->budget_remaining -= *isamp / channels;
+  return (int)rc;
+}
+
+static int gate_mchan_drain(sox_effect_t * effp, sox_sample_t * obuf,
+    size_t * osamp)
+{
+  sink_gate_t * gate = effp->priv;
+  sox_render_session_t * session = gate->session;
+  size_t channels = effp->out_signal.channels;
+  size_t take, rc;
+  void * priv;
+
+  take = min(*osamp / channels, session->budget_remaining);
+  *osamp = take * channels;
+
+  priv = effp->priv;
+  effp->priv = gate->inner_priv;
+  rc = gate->inner_handler.drain(effp, obuf, osamp);
+  effp->priv = priv;
+
+  gate_note_remaining(session, 0, sox_false, 0);
+  session->step_frames += *osamp / channels;
+  session->budget_remaining -= *osamp / channels;
+  return (int)rc;
+}
+
+/* Gate for a sink that processes each channel in its own flow.  All flows
+ * of one scheduling round are capped by the same snapshot so that they
+ * stay symmetric. */
+static int gate_perflow_flow(sox_effect_t * effp, sox_sample_t const * ibuf,
+    sox_sample_t * obuf, size_t * isamp, size_t * osamp)
+{
+  sink_gate_t * gate = effp->priv;
+  sox_render_session_t * session = gate->session;
+  size_t rc;
+  void * priv;
+
+  if (effp->flow == 0)
+    session->round_remaining = session->budget_remaining;
+  *isamp = min(*isamp, session->round_remaining);
+  if (*isamp == 0) {          /* Budget spent: do not bother the sink */
+    *osamp = 0;
+    return SOX_SUCCESS;
+  }
+
+  priv = effp->priv;
+  effp->priv = gate->inner_priv;
+  rc = gate->inner_handler.flow(effp, ibuf, obuf, isamp, osamp);
+  effp->priv = priv;
+
+  if (effp->flow + 1 == effp->flows) {
+    /* Each flow consumes the same number of per-channel samples; that is
+     * exactly the number of complete frames accepted. */
+    gate_note_remaining(session, *isamp, sox_true, (unsigned)effp->flows);
+    session->step_frames += *isamp;
+    session->budget_remaining -= *isamp;
+  }
+  return (int)rc;
+}
+
+static int gate_perflow_drain(sox_effect_t * effp, sox_sample_t * obuf,
+    size_t * osamp)
+{
+  sink_gate_t * gate = effp->priv;
+  sox_render_session_t * session = gate->session;
+  size_t rc;
+  void * priv;
+
+  if (effp->flow == 0)
+    session->round_remaining = session->budget_remaining;
+  *osamp = min(*osamp, session->round_remaining);
+
+  priv = effp->priv;
+  effp->priv = gate->inner_priv;
+  rc = gate->inner_handler.drain(effp, obuf, osamp);
+  effp->priv = priv;
+
+  if (effp->flow + 1 == effp->flows) {
+    gate_note_remaining(session, *osamp, sox_true, (unsigned)effp->flows);
+    session->step_frames += *osamp;
+    session->budget_remaining -= *osamp;
+  }
+  return (int)rc;
+}
+
+sox_render_session_t * sox_render_session_create(sox_effects_chain_t * chain)
+{
+  sox_render_session_t * session;
+  sox_effect_t * sink;
+  size_t f;
+
+  if (chain == NULL || chain->length < 2) {
+    lsx_fail_impl("render session needs a chain with at least a source and a sink effect");
+    return NULL;
+  }
+  if (chain->session != NULL) {
+    lsx_fail_impl("effects chain already has an active render session");
+    return NULL;
+  }
+  sink = chain->effects[chain->length - 1];
+  if (sink->in_signal.channels == 0) {
+    lsx_fail_impl("render session sink has no channel information");
+    return NULL;
+  }
+
+  session = lsx_calloc(1, sizeof(*session));
+  session->chain = chain;
+  session->ctl.source_e = 0;
+  session->ctl.e = chain->length - 1;
+  session->ctl.draining = sox_true;
+  session->ctl.flow_status = SOX_SUCCESS;
+  session->ctl.sink_error = sox_false;
+  session->ctl.keep_flowing = &session->keep_flowing;
+  session->keep_flowing = sox_false;
+  session->flows = sink->flows;
+  session->gates = lsx_calloc(session->flows, sizeof(*session->gates));
+
+  /* Install the budget gate on every sink flow. */
+  for (f = 0; f < session->flows; ++f) {
+    sox_effect_t * effp = chain->effects[chain->length - 1] + f;
+    sink_gate_t * gate = &session->gates[f];
+    gate->inner_handler = effp->handler;
+    gate->inner_priv = effp->priv;
+    gate->session = session;
+    effp->priv = gate;
+    if (effp->flows == 1) {
+      effp->handler.flow = gate_mchan_flow;
+      effp->handler.drain = gate_mchan_drain;
+    } else {
+      effp->handler.flow = gate_perflow_flow;
+      effp->handler.drain = gate_perflow_drain;
+    }
+  }
+
+  chain->session = session;
+  return session;
+}
+
+int sox_render_session_step(sox_render_session_t * session,
+    size_t frame_budget, size_t * frames_written, sox_bool * finished)
+{
+  sox_effects_chain_t * chain;
+
+  if (frames_written == NULL || finished == NULL) {
+    lsx_fail_impl("render session output arguments must not be null");
+    return SOX_EOF;
+  }
+  *frames_written = 0;
+  if (session == NULL) {
+    lsx_fail_impl("render session is null");
+    return SOX_EOF;
+  }
+  chain = session->chain;
+
+  if (session->failed) {
+    /* Sticky failure: never re-enter any effect */
+    *finished = session->finished;
+    return SOX_EOF;
+  }
+  *finished = session->finished;
+  if (session->finished || frame_budget == 0)
+    return SOX_SUCCESS;         /* No progress, including a zero budget */
+
+  if (!session->prepared) {
+    flow_prepare(chain);
+    session->prepared = sox_true;
+  }
+
+  session->step_frames = 0;
+  session->budget_remaining = frame_budget;
+  session->keep_flowing = sox_false;
+
+  while (session->step_frames < frame_budget) {
+    if (session->ctl.source_e >= chain->length) {
+      session->finished = sox_true; /* Whole chain has drained */
+      break;
+    }
+    if (!flow_pump_once(chain, &session->ctl)) {
+      if (session->ctl.sink_error)
+        session->failed = sox_true; /* Final sink reported SOX_EOF */
+      else
+        session->finished = sox_true;
+      break;
+    }
+  }
+
+  *frames_written = session->step_frames;
+  *finished = session->finished;
+  return session->failed? SOX_EOF : SOX_SUCCESS;
+}
+
+void sox_render_session_delete(sox_render_session_t * session)
+{
+  size_t f;
+
+  if (session == NULL)
+    return;
+  if (session->prepared)
+    flow_cleanup(session->chain);
+
+  /* Hand the original sink handlers and private data back to the chain. */
+  for (f = 0; f < session->flows; ++f) {
+    sox_effect_t * effp = session->chain->effects[session->chain->length - 1] + f;
+    effp->handler = session->gates[f].inner_handler;
+    effp->priv = session->gates[f].inner_priv;
+  }
+
+  session->chain->session = NULL;
+  free(session->gates);
+  free(session);
 }
 
 sox_uint64_t sox_effects_clips(sox_effects_chain_t * chain)

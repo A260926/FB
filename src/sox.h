@@ -1599,6 +1599,17 @@ struct sox_effect_t {
 
 /**
 Client API:
+Resumable render session for an effects chain.  The structure is opaque;
+use sox_render_session_create() to allocate one and
+sox_render_session_delete() to release it.  A session drives an already
+assembled sox_effects_chain_t in fixed-size steps without background
+threads, so a single chain can be rendered incrementally (e.g. for an
+offline editing preview).
+*/
+typedef struct sox_render_session_t sox_render_session_t;
+
+/**
+Client API:
 Chain of effects to be applied to a stream.
 */
 typedef struct sox_effects_chain_t {
@@ -1610,6 +1621,7 @@ typedef struct sox_effects_chain_t {
   /* The following items are private to the libSoX effects chain functions. */
   size_t table_size;                       /**< Size of effects table (including unused entries) */
   sox_sample_t *il_buf;                    /**< Channel interleave buffer */
+  sox_render_session_t * session;          /**< Active resumable render session, if any */
 } sox_effects_chain_t;
 
 /*****************************************************************************
@@ -2107,6 +2119,72 @@ sox_flow_effects(
     LSX_PARAM_INOUT  sox_effects_chain_t * chain, /**< Effects chain to run. */
     LSX_PARAM_IN_OPT sox_flow_effects_callback callback, /**< Callback for monitoring flow progress. */
     LSX_PARAM_IN_OPT void * client_data /**< Data to pass into callback. */
+    );
+
+/**
+Client API:
+Creates a resumable render session for an already assembled effects chain.
+The chain must contain at least a source effect (first effect, whose flow
+or drain produces samples) and a final sink effect (last effect).  The
+chain is borrowed, not owned: it is not started again and no PCM is
+consumed by this call; effects remain in whatever state sox_add_effect()
+left them.  Only one session may exist for a chain at a time; while a
+session is alive the chain must not be edited and sox_flow_effects() must
+not be called on it.  The chain must stay valid until the session is
+deleted; deleting a session never deletes the chain.
+@returns Session handle, or null on failure (bad arguments, out of memory,
+or a session already active for the chain).
+*/
+LSX_RETURN_OPT
+sox_render_session_t *
+LSX_API
+sox_render_session_create(
+    LSX_PARAM_IN sox_effects_chain_t * chain /**< Assembled effects chain to render. */
+    );
+
+/**
+Client API:
+Advances the render session by at most frame_budget complete frames and
+yields control back to the caller.  A frame contains all channels of the
+final sink effect's input signal; frame_budget is counted in such frames,
+not in individual samples.  The sink never accepts more than frame_budget
+frames per call; a frame_budget of 0 makes no progress at all.  All flow
+and drain scheduling, buffered PCM (including samples already read but not
+yet delivered), per-channel buffer layouts and upstream end-of-stream
+state are preserved between calls; the chain is never replayed.
+The *frames_written and *finished arguments must not be null.  On return,
+*frames_written is the number of complete frames delivered to the sink by
+this call and *finished is true once the whole chain has drained normally.
+After a normal finish, further calls succeed with *frames_written 0 and
+*finished true.  If the final sink reports SOX_EOF, the session is
+terminated as an error: the complete frames already consumed in that call
+are kept, and this and every later call (until the session is deleted)
+return SOX_EOF without re-entering any effect.  An early SOX_EOF from an
+intermediate effect such as trim is a normal trim completion, not an
+error; the remaining effects are drained.
+@returns SOX_SUCCESS while the session is usable, SOX_EOF after a sink
+error or for invalid arguments.
+*/
+int
+LSX_API
+sox_render_session_step(
+    LSX_PARAM_INOUT sox_render_session_t * session, /**< Session to advance. */
+    size_t frame_budget, /**< Maximum complete frames the sink may accept. */
+    LSX_PARAM_OUT size_t * frames_written, /**< Frames delivered to the sink by this call. */
+    LSX_PARAM_OUT sox_bool * finished /**< Set true when the chain has fully drained. */
+    );
+
+/**
+Client API:
+Releases a render session.  The borrowed chain is not deleted and its
+effects are not stopped; a session may be deleted before it has finished
+(abandoning the render), after which the chain can still be deleted
+normally.
+*/
+void
+LSX_API
+sox_render_session_delete(
+    LSX_PARAM_IN sox_render_session_t * session /**< Session to delete; null is ignored. */
     );
 
 /**

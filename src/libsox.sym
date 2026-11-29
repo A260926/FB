@@ -85,6 +85,9 @@ sox_precision
 sox_push_effect_last
 sox_quit
 sox_read
+sox_render_session_create
+sox_render_session_delete
+sox_render_session_step
 sox_seek
 sox_stop_effect
 sox_strerror

@@ -1,0 +1,674 @@
+Making clean in lpc10
+rm -rf .libs _libs
+rm -f  liblpc10.la
+rm -f ./so_locations
+rm -f *.o
+rm -f *.lo
+Making clean in src
+rm -f  sox
+test -z "" || rm -f  sox
+rm -f  libsox.la
+rm -f ./so_locations
+rm -rf .libs _libs
+rm -f  play rec soxi
+rm -f  sox_sample_test
+rm -f  example0 example1 example2 example3 example4 example5 example6
+rm -f                   
+rm -f
+rm -f *.o
+rm -f win32/*.o
+rm -f *.lo
+rm -rf .libs _libs
+rm -f *.lo
+Making all in lpc10
+  CC       analys.lo
+  CC       bsynz.lo
+  CC       chanwr.lo
+  CC       dcbias.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-zdgVOeLJ' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4gkjtH7g' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-HNhrfHvM' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ee4r336F' (errno=Operation not permitted)
+  CC       decode.lo
+  CC       deemp.lo
+  CC       difmag.lo
+  CC       dyptrk.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-hyUg67uC' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-BLbF9p7N' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-c9w1h4UB' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-tN1fjOaG' (errno=Operation not permitted)
+  CC       encode.lo
+  CC       energy.lo
+  CC       f2clib.lo
+  CC       ham84.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-RkkkKcXG' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-HYtA0bJs' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-3mWyBnQd' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-3XGnnZCZ' (errno=Operation not permitted)
+  CC       hp100.lo
+  CC       invert.lo
+  CC       irc2pc.lo
+  CC       ivfilt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-T8mNPZaL' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Hdfib8vA' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-QZyxCACg' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-WLLHtIwq' (errno=Operation not permitted)
+  CC       lpcdec.lo
+  CC       lpcenc.lo
+  CC       lpcini.lo
+  CC       lpfilt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-JHkbosrr' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ZgQpMSxw' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-TQvKpQq3' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-nwIJ4gV2' (errno=Operation not permitted)
+  CC       median.lo
+  CC       mload.lo
+  CC       onset.lo
+  CC       pitsyn.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Nic822KK' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-OJT39QIP' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-RFLWhZPR' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-zhxmlIay' (errno=Operation not permitted)
+  CC       placea.lo
+  CC       placev.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Z0Kem8Kr' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-7UbLfaFG' (errno=Operation not permitted)
+  CC       preemp.lo
+  CC       prepro.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-nn9gqYPS' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-pJycCIvV' (errno=Operation not permitted)
+  CC       random.lo
+  CC       rcchk.lo
+  CC       synths.lo
+  CC       tbdm.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-MCIvWmTN' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-lx5sUtCy' (errno=Operation not permitted)
+  CC       voicin.lo
+  CC       vparms.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-tirlmIwI' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-CtiCk31A' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-aKAOWSXp' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-at3ueBwk' (errno=Operation not permitted)
+  CCLD     liblpc10.la
+../libtool: line 11709: test: : integer expression expected
+../libtool: line 11709: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+Making all in src
+  CC       sox.o
+  CC       libsox_la-adpcms.lo
+  CC       libsox_la-cvsd.lo
+  CC       libsox_la-aiff.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-kDsmAvnn' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-q1BY8zZh' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-3EkQVPLj' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ttGLw2wP' (errno=Operation not permitted)
+  CC       libsox_la-g711.lo
+  CC       libsox_la-g721.lo
+  CC       libsox_la-g723_24.lo
+  CC       libsox_la-g723_40.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-FLNPfiLx' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-XlVZFtIh' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-TFsgKYco' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ddRC4I2F' (errno=Operation not permitted)
+  CC       libsox_la-g72x.lo
+  CC       libsox_la-vox.lo
+  CC       libsox_la-raw.lo
+  CC       libsox_la-formats.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-r4PMZwUE' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Yz0gXGf8' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-AOtxSRpP' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4cwv1aGs' (errno=Operation not permitted)
+  CC       libsox_la-formats_i.lo
+  CC       libsox_la-skelform.lo
+  CC       libsox_la-xmalloc.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-189NffC3' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-wV0zGOLY' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-u5ewTd6j' (errno=Operation not permitted)
+  CC       libsox_la-getopt.lo
+  CC       libsox_la-util.lo
+  CC       libsox_la-libsox.lo
+  CC       libsox_la-libsox_i.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ZvcIShYo' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-e0kxRWmv' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-0bdF33mi' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-5Cs2cVrg' (errno=Operation not permitted)
+  CC       libsox_la-sox-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-pT7RCyDN' (errno=Operation not permitted)
+  CC       libsox_la-bend.lo
+  CC       libsox_la-biquad.lo
+  CC       libsox_la-biquads.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-9d2PWQ1G' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-gw8HmJBT' (errno=Operation not permitted)
+  CC       libsox_la-chorus.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-di0BGya1' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-52Y4bAkB' (errno=Operation not permitted)
+  CC       libsox_la-compand.lo
+../../src/chorus.c:262:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  262 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:11: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |        ~~ ^
+../../src/chorus.c:262:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  262 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:43: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |                                        ~~ ^
+../../src/chorus.c:299:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  299 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:11: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |        ~~ ^
+../../src/chorus.c:299:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  299 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:43: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |                                        ~~ ^
+  CC       libsox_la-compandt.lo
+4 warnings generated.
+  CC       libsox_la-contrast.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ty4AcfAp' (errno=Operation not permitted)
+  CC       libsox_la-dcshift.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-lbmuOMiq' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-IMvDkxII' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-t0cbO6Kj' (errno=Operation not permitted)
+  CC       libsox_la-delay.lo
+  CC       libsox_la-dft_filter.lo
+  CC       libsox_la-dither.lo
+  CC       libsox_la-divide.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-GKLyHMDN' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-OizQCCKp' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-uFJiSTHO' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Dk4OKtcx' (errno=Operation not permitted)
+  CC       libsox_la-downsample.lo
+  CC       libsox_la-earwax.lo
+  CC       libsox_la-echo.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-h1cCXZ4x' (errno=Operation not permitted)
+  CC       libsox_la-echos.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-boj24Jt7' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-TcVjfPhe' (errno=Operation not permitted)
+  CC       libsox_la-effects.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-khFSDZ7k' (errno=Operation not permitted)
+../../src/echo.c:191:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  191 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:11: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |        ~~ ^
+../../src/echo.c:191:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  191 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:43: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |                                        ~~ ^
+../../src/echo.c:225:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  225 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:11: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |        ~~ ^
+../../src/echo.c:225:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  225 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:43: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |                                        ~~ ^
+  CC       libsox_la-effects_i.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-cUXofwjP' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-TjT5ekdK' (errno=Operation not permitted)
+4 warnings generated.
+../../src/echos.c:186:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  186 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:11: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |        ~~ ^
+../../src/echos.c:186:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  186 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:43: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |                                        ~~ ^
+../../src/echos.c:226:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  226 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:11: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |        ~~ ^
+../../src/echos.c:226:23: warning: shifting a negative signed value is undefined [-Wshift-negative-value]
+  226 |                 out = SOX_24BIT_CLIP_COUNT((sox_sample_t) d_out, effp->clips);
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1024:39: note: expanded from macro 'SOX_24BIT_CLIP_COUNT'
+ 1024 | #define SOX_24BIT_CLIP_COUNT(i,clips) SOX_INTEGER_CLIP_COUNT(24,i,clips)
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:1004:43: note: expanded from macro 'SOX_INTEGER_CLIP_COUNT'
+ 1004 |   (i) <-1 << ((bits)-1)    ? ++(clips),-1 << ((bits)-1) : (i))
+      |                                        ~~ ^
+  CC       libsox_la-effects_i_dsp.lo
+4 warnings generated.
+  CC       libsox_la-fade.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-DIZpWL5R' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-9DxVLbEW' (errno=Operation not permitted)
+  CC       libsox_la-fir.lo
+  CC       libsox_la-fft4g.lo
+  CC       libsox_la-firfit.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-bajO2wZy' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Af1EkCp2' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-W5qNqw9a' (errno=Operation not permitted)
+  CC       libsox_la-flanger.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-lqQPMABG' (errno=Operation not permitted)
+  CC       libsox_la-gain.lo
+  CC       libsox_la-hilbert.lo
+  CC       libsox_la-input.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-lzeh90oE' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-vJZmpcRn' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-azZBUF0t' (errno=Operation not permitted)
+  CC       libsox_la-ladspa.lo
+  CC       libsox_la-mcompand.lo
+  CC       libsox_la-loudness.lo
+  CC       libsox_la-noiseprof.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-jGJS5k48' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-gIj5YR1r' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-dkC3DtTq' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-P3nmsCDE' (errno=Operation not permitted)
+  CC       libsox_la-noisered.lo
+  CC       libsox_la-output.lo
+  CC       libsox_la-overdrive.lo
+  CC       libsox_la-pad.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-xAQJBrfA' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-nN9DygY3' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4VNl7rgG' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-UzLpc3GS' (errno=Operation not permitted)
+  CC       libsox_la-phaser.lo
+  CC       libsox_la-rate.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-GwsfATjx' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-bNQxsndq' (errno=Operation not permitted)
+  CC       libsox_la-repeat.lo
+  CC       libsox_la-remix.lo
+  CC       libsox_la-reverb.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-WhKn512h' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Dhgpqy49' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-fLp07VyE' (errno=Operation not permitted)
+  CC       libsox_la-reverse.lo
+  CC       libsox_la-silence.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-R6Rc9Fg2' (errno=Operation not permitted)
+  CC       libsox_la-sinc.lo
+  CC       libsox_la-skeleff.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-PatSh5bA' (errno=Operation not permitted)
+  CC       libsox_la-speed.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-CdynmsxA' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-RpRh6N3M' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-RSsl0Z8p' (errno=Operation not permitted)
+  CC       libsox_la-splice.lo
+  CC       libsox_la-stat.lo
+  CC       libsox_la-stats.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ZzgBlg9T' (errno=Operation not permitted)
+  CC       libsox_la-stretch.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-35yCYD1p' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-eFo2Ku0Q' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-T5rAonDv' (errno=Operation not permitted)
+../../src/stats.c:163:77: warning: variable 'sigma_x' set but not used [-Wunused-but-set-variable]
+  163 |     double min_runs = 0, max_count = 0, min = 2, max = -2, max_sigma_x = 0, sigma_x = 0, sigma_x2 = 0, min_sigma_x2 = 2, max_sigma_x2 = 0, avg_peak = 0;
+      |                                                                             ^
+  CC       libsox_la-swap.lo
+1 warning generated.
+  CC       libsox_la-synth.lo
+../../src/stretch.c:244:9: warning: implicit conversion from 'sox_sample_t' (aka 'int') to 'float' changes value from 2147483647 to 2147483648 [-Wimplicit-const-int-float-conversion]
+  244 |         SOX_SAMPLE_CLIP_COUNT(f, effp->clips);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:975:16: note: expanded from macro 'SOX_SAMPLE_CLIP_COUNT'
+  975 |     if (samp > SOX_SAMPLE_MAX) \
+      |              ~ ^~~~~~~~~~~~~~
+../../src/sox.h:690:24: note: expanded from macro 'SOX_SAMPLE_MAX'
+  690 | #define SOX_SAMPLE_MAX (sox_sample_t)SOX_INT_MAX(32)
+      |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/stretch.c:244:9: warning: implicit conversion from 'sox_sample_t' (aka 'int') to 'float' changes value from 2147483647 to 2147483648 [-Wimplicit-const-int-float-conversion]
+  244 |         SOX_SAMPLE_CLIP_COUNT(f, effp->clips);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:976:16: note: expanded from macro 'SOX_SAMPLE_CLIP_COUNT'
+  976 |       { samp = SOX_SAMPLE_MAX; clips++; } \
+      |              ~ ^~~~~~~~~~~~~~
+../../src/sox.h:690:24: note: expanded from macro 'SOX_SAMPLE_MAX'
+  690 | #define SOX_SAMPLE_MAX (sox_sample_t)SOX_INT_MAX(32)
+      |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/stretch.c:292:5: warning: implicit conversion from 'sox_sample_t' (aka 'int') to 'float' changes value from 2147483647 to 2147483648 [-Wimplicit-const-int-float-conversion]
+  292 |     SOX_SAMPLE_CLIP_COUNT(f, effp->clips);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:975:16: note: expanded from macro 'SOX_SAMPLE_CLIP_COUNT'
+  975 |     if (samp > SOX_SAMPLE_MAX) \
+      |              ~ ^~~~~~~~~~~~~~
+../../src/sox.h:690:24: note: expanded from macro 'SOX_SAMPLE_MAX'
+  690 | #define SOX_SAMPLE_MAX (sox_sample_t)SOX_INT_MAX(32)
+      |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/stretch.c:292:5: warning: implicit conversion from 'sox_sample_t' (aka 'int') to 'float' changes value from 2147483647 to 2147483648 [-Wimplicit-const-int-float-conversion]
+  292 |     SOX_SAMPLE_CLIP_COUNT(f, effp->clips);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/sox.h:976:16: note: expanded from macro 'SOX_SAMPLE_CLIP_COUNT'
+  976 |       { samp = SOX_SAMPLE_MAX; clips++; } \
+      |              ~ ^~~~~~~~~~~~~~
+../../src/sox.h:690:24: note: expanded from macro 'SOX_SAMPLE_MAX'
+  690 | #define SOX_SAMPLE_MAX (sox_sample_t)SOX_INT_MAX(32)
+      |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC       libsox_la-tempo.lo
+4 warnings generated.
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-iAR6uocl' (errno=Operation not permitted)
+  CC       libsox_la-tremolo.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Rn8aPVes' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-kOHo8Bft' (errno=Operation not permitted)
+  CC       libsox_la-trim.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-7TUdg2A9' (errno=Operation not permitted)
+  CC       libsox_la-upsample.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-7RyU2WvA' (errno=Operation not permitted)
+  CC       libsox_la-vad.lo
+  CC       libsox_la-vol.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-L5Pz50vy' (errno=Operation not permitted)
+  CC       libsox_la-raw-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ddMqq3xd' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-S7YhTH3U' (errno=Operation not permitted)
+  CC       libsox_la-s1-fmt.lo
+../../src/vad.c:238:26: warning: using the result of an assignment as a condition without parentheses [-Wparentheses]
+  238 |         if (hasTriggered |= c->meanMeas >= p->triggerLevel) {
+      |             ~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../src/vad.c:238:26: note: place parentheses around the assignment to silence this warning
+  238 |         if (hasTriggered |= c->meanMeas >= p->triggerLevel) {
+      |                          ^                                
+      |             (                                             )
+../../src/vad.c:238:26: note: use '!=' to turn this compound assignment into an inequality comparison
+  238 |         if (hasTriggered |= c->meanMeas >= p->triggerLevel) {
+      |                          ^~
+      |                          !=
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-XIjV1Ave' (errno=Operation not permitted)
+1 warning generated.
+  CC       libsox_la-s2-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-uvHm96Jr' (errno=Operation not permitted)
+  CC       libsox_la-s3-fmt.lo
+  CC       libsox_la-s4-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-5s89rA9w' (errno=Operation not permitted)
+  CC       libsox_la-u1-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-pdbgfxpg' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4PYmyT0K' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-L54o24AV' (errno=Operation not permitted)
+  CC       libsox_la-u2-fmt.lo
+  CC       libsox_la-u3-fmt.lo
+  CC       libsox_la-u4-fmt.lo
+  CC       libsox_la-al-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-1x4SnUhV' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-AZX87oKD' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-IGfuJ9fV' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-zjVhgSUv' (errno=Operation not permitted)
+  CC       libsox_la-la-fmt.lo
+  CC       libsox_la-ul-fmt.lo
+  CC       libsox_la-lu-fmt.lo
+  CC       libsox_la-8svx.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-8ZKZpwey' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-U7MaaCHr' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-WnSYbwJg' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-wOuUgDmR' (errno=Operation not permitted)
+  CC       libsox_la-aiff-fmt.lo
+  CC       libsox_la-aifc-fmt.lo
+  CC       libsox_la-au.lo
+  CC       libsox_la-avr.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-qhZqeHWO' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-JN9JzHU9' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Aj4AItWB' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-PM23fAPq' (errno=Operation not permitted)
+../../src/au.c:146:38: warning: implicit conversion from enumeration type 'sox_bool' (aka 'enum sox_bool') to different enumeration type 'sox_option_t' (aka 'enum sox_option_t') [-Wimplicit-enum-enum-cast]
+  146 |   ft->encoding.reverse_bytes = id[i].reverse_bytes;
+      |                              ~ ~~~~~~^~~~~~~~~~~~~
+  CC       libsox_la-cdr.lo
+  CC       libsox_la-cvsd-fmt.lo
+1 warning generated.
+  CC       libsox_la-dvms-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-I7nj5cKP' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-juVoZxxD' (errno=Operation not permitted)
+  CC       libsox_la-dat.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-wZxdOfG2' (errno=Operation not permitted)
+  CC       libsox_la-hcom.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-MD0OKuIO' (errno=Operation not permitted)
+  CC       libsox_la-htk.lo
+  CC       libsox_la-maud.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-bddXOiuY' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-tTeDzqeL' (errno=Operation not permitted)
+  CC       libsox_la-prc.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-JzuMlFxO' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-06pCNGsS' (errno=Operation not permitted)
+  CC       libsox_la-sf.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-7Xb15cfn' (errno=Operation not permitted)
+  CC       libsox_la-smp.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-i8u2vOo2' (errno=Operation not permitted)
+  CC       libsox_la-sounder.lo
+../../src/sf.c:88:38: warning: implicit conversion from enumeration type 'sox_bool' (aka 'enum sox_bool') to different enumeration type 'sox_option_t' (aka 'enum sox_option_t') [-Wimplicit-enum-enum-cast]
+   88 |   ft->encoding.reverse_bytes = id[i].reverse_bytes;
+      |                              ~ ~~~~~~^~~~~~~~~~~~~
+1 warning generated.
+  CC       libsox_la-soundtool.lo
+  CC       libsox_la-sphere.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-99g31pAJ' (errno=Operation not permitted)
+  CC       libsox_la-tx16w.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-jQ3Pf1d3' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-kP1SwMqO' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-7lGkMLvi' (errno=Operation not permitted)
+  CC       libsox_la-voc.lo
+  CC       libsox_la-vox-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-fr3UI04C' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-tvLoMDmq' (errno=Operation not permitted)
+  CC       libsox_la-ima-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-2ezCTtp6' (errno=Operation not permitted)
+  CC       libsox_la-adpcm.lo
+  CC       libsox_la-ima_rw.lo
+  CC       libsox_la-wav.lo
+  CC       libsox_la-wve.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-5Lu1Sg53' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-HbcgTASS' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-0NILu3fu' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-tUAYHVZW' (errno=Operation not permitted)
+  CC       libsox_la-xa.lo
+  CC       libsox_la-nulfile.lo
+  CC       libsox_la-f4-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-6pFPqGdi' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-79qlDWh0' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-YlVPSRuV' (errno=Operation not permitted)
+  CC       libsox_la-f8-fmt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-sn0exDfb' (errno=Operation not permitted)
+  CC       libsox_la-id3.lo
+  CC       libsox_la-gsrt.lo
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-LGzriSsV' (errno=Operation not permitted)
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Mbd0fWHj' (errno=Operation not permitted)
+  CCLD     libsox.la
+../libtool: line 11709: test: : integer expression expected
+../libtool: line 11709: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+../libtool: line 11745: test: : integer expression expected
+  CCLD     sox
+gcc: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-fz62X2rr' (errno=Operation not permitted)
+/Library/Developer/CommandLineTools/usr/bin/make  all-am
+for n in ; do rm -f  $n && ln -s sox $n; done
+make[1]: Nothing to be done for `all-am'.
