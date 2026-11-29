@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/task_example.dir/Volumes/UserFBWorkspace/questions/FS457FE0BD53FFU45683/attempts/20261129T162031650857Z/repo/examples/iso_split.cpp.o -o task_example  upstream/libopennurbsStatic.a -framework CoreGraphics -framework CoreText -framework Foundation upstream/zlib/libzlib.a

@@ -1,0 +1,9 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS457FE0BD53FFU45683/attempts/20261129T162031650857Z/repo/.task-build/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS457FE0BD53FFU45683/attempts/20261129T162031650857Z/repo/.task-build/upstream/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS457FE0BD53FFU45683/attempts/20261129T162031650857Z/repo/.task-build/upstream/zlib/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -28,6 +28,49 @@ Please see ["Getting started"](https://developer.rhino3d.com/guides/opennurbs/ge
 
 There's also a collection of [example 3dm files](example_files/) available for testing.
 
+## Isoparametric face splitting
+
+`ON_SplitBrepFaceIso()` (declared in
+[opennurbs_brep_isosplit.h](opennurbs_brep_isosplit.h)) splits one face of a
+brep along a fixed-u or fixed-v isoparametric curve so that the connected
+material regions on either side of the cut become independent faces that can
+carry separate rendering materials.
+
+### Supported input
+
+* A valid, compact, oriented manifold brep with no singular edges and no
+  periodic seams.
+* The split face uses an `ON_NurbsSurface` whose degrees are 1..3 in both
+  directions, whose control weights are strictly positive, and whose knot
+  vectors are clamped.
+* Every 2d trimming curve involved, including all trims of every edge crossed
+  by the cut, is a 2d `ON_LineCurve` whose boundary stays inside the face's
+  valid parameter rectangle. Domains may be arbitrary increasing intervals.
+* 3d edge curves may be rational and may be referenced through restricted or
+  reversed `ON_CurveProxy` objects; the edge domain is never assumed to equal
+  the underlying curve domain.
+* Other faces and loop shapes are not restricted beyond the global brep
+  requirements.
+
+### Behavior and guarantees
+
+* The result is a complete new brep; the source brep and the output arguments
+  are untouched on failure, and `result` must not alias `source`.
+* Holes are preserved rather than filled. A single side of the cut can yield
+  several faces when the cut crosses holes or a concave outer boundary.
+* Each new cut edge is an exact restriction of the surface's isoparametric
+  curve (no fitting or polyline conversion) and is shared by two opposing
+  trims on two distinct faces.
+* Every original shared edge is partitioned by one ordered split table that is
+  applied to all of its trims, including trims on other faces. Proxy direction
+  and loop ordering are preserved.
+* `ON_IsoSplitMap` reports complete, duplicate-free face and edge images and
+  lists only the newly created cut edges.
+
+A runnable demonstration that builds a concave, holed model, performs the
+split and round-trips the result through a `.3dm` archive is provided in
+[examples/iso_split.cpp](examples/iso_split.cpp).
+
 ## Questions?
 
 For technical support, please head over to [Discourse](https://discourse.mcneel.com/category/opennurbs).
