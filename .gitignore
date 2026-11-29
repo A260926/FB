@@ -63,3 +63,7 @@ codec/build/iOS/dec/welsdec/build/
 /gradle/
 /gradlew.bat
 /local.properties
+
+# Task harness build output
+/.task-build/
+/.task-scratch/

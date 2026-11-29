@@ -21,6 +21,45 @@ Encoder Features
 - Dynamic changes to bit rate, frame rate, and resolution
 - Annex B byte stream output
 - YUV 4:2:0 planar input
+- Custom H.264 scaling lists (High profile, fixed-QP single-layer I/P coding), see "Custom Scaling Lists" below
+
+Custom Scaling Lists
+--------------------
+The encoder can be configured with six custom 4x4 quantization scaling lists
+through `SEncParamExt`:
+
+- `bEnableScalingLists` (`bool`): when `false` (the default) the feature is
+  fully disabled and the bit stream is unchanged from the legacy behavior.
+- `uiScalingLists4x4[6][16]` (`unsigned char`): the six lists in raster order,
+  indexed as `0` intra Y, `1` intra U, `2` intra V, `3` inter Y, `4` inter U,
+  `5` inter V. Each of the 16 entries is a weight in the valid H.264 range
+  `[1,255]`. A zero entry is rejected during initialization.
+
+The lists are emitted in the SPS using the H.264 delta-scale syntax and drive
+the quantization of the luma/chroma intra and inter 4x4 AC coefficients, the
+I16x16 luma DC coefficients and the 2x2 chroma DC coefficients. The encoder's
+reconstruction uses the same inverse-quantization arithmetic as the decoder, so
+the stored reference pictures match the decoded output sample for sample.
+
+Supported configuration (any other combination is rejected by
+`InitializeExt`/`Initialize`):
+
+- High profile (`PRO_HIGH`), 8-bit, 4:2:0 (`videoFormatI420`)
+- single spatial and single temporal layer
+- rate control off with a fixed QP in `[0,50]` (`RC_OFF_MODE`)
+- I and P picture types only
+- single slice or a fixed number of slices, with one or two threads
+- both CAVLC and CABAC entropy coding
+
+The encoder takes its own deep copy of the lists at initialization. Changing
+the caller's arrays afterwards, or supplying different lists through a later
+`SetOption(ENCODER_OPTION_SVC_ENCODE_PARAM_EXT, ...)`, does not affect the
+running encoder; re-initialization is required to change the matrix. After an
+unsupported configuration is rejected, the same encoder instance can be
+re-initialized with a valid one.
+
+An end-to-end example that encodes and decodes a sequence using custom lists is
+provided in `examples/scaling_lists.cpp`.
 
 Decoder Features
 ----------------

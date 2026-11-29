@@ -100,6 +100,14 @@ static int32_t WelsGenerateNewSps (sWelsEncCtx* pCtx, const bool kbUseSubsetSps,
                               pParam->iMaxNumRefFrame,
                               kiSpsId, pParam->bEnableFrameCroppingFlag, pParam->iRCMode != RC_OFF_MODE, iDlayerCount);
   }
+  if (iRet == 0) {
+    // attach the custom scaling lists (held by the encoder, not the caller's SEncParamExt)
+    SWelsSPS* pTargetSps = kbUseSubsetSps ? &pSubsetSps->pSps : pSps;
+    pTargetSps->bScalingListPresent = pParam->bEnableScalingLists;
+    if (pParam->bEnableScalingLists) {
+      memcpy (pTargetSps->uiScalingList4x4, pParam->uiScalingLists4x4, sizeof (pTargetSps->uiScalingList4x4));
+    }
+  }
   return iRet;
 }
 
@@ -134,6 +142,12 @@ static bool CheckMatchedSps (SWelsSPS* const pSps1, SWelsSPS* const pSps2) {
       || (pSps1->bConstraintSet2Flag != pSps2->bConstraintSet2Flag)
       || (pSps1->bConstraintSet3Flag != pSps2->bConstraintSet3Flag)
       || (pSps1->iLevelIdc != pSps2->iLevelIdc)) {
+    return false;
+  }
+
+  if (pSps1->bScalingListPresent != pSps2->bScalingListPresent ||
+      (pSps1->bScalingListPresent &&
+       memcmp (pSps1->uiScalingList4x4, pSps2->uiScalingList4x4, sizeof (pSps1->uiScalingList4x4)) != 0)) {
     return false;
   }
 

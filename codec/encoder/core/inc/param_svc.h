@@ -351,6 +351,10 @@ typedef struct TagWelsSvcCodingParam: SEncParamExt {
     bPsnrY = pCodingParam.bPsnrY;
     bPsnrU = pCodingParam.bPsnrU;
     bPsnrV = pCodingParam.bPsnrV;
+    // custom scaling lists: the encoder keeps its own copy, later changes to the
+    // caller's struct must not affect the initialized encoder
+    bEnableScalingLists = pCodingParam.bEnableScalingLists;
+    memcpy (uiScalingLists4x4, pCodingParam.uiScalingLists4x4, sizeof (uiScalingLists4x4));
     if (iUsageType == SCREEN_CONTENT_REAL_TIME && !bIsLosslessLink && bEnableLongTermReference) {
       bEnableLongTermReference = false;
     }

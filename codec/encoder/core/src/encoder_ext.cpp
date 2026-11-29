@@ -55,6 +55,7 @@
 #include "slice_multi_threading.h"
 #include "measure_time.h"
 #include "svc_set_mb_syn.h"
+#include "scaling_list.h"
 
 namespace WelsEnc {
 
@@ -664,6 +665,49 @@ int32_t ParamValidationExt (SLogContext* pLogCtx, SWelsSvcCodingParam* pCodingPa
         pLayerInfo->uiProfileIdc = (pCodingParam->iEntropyCodingModeFlag) ? PRO_HIGH : PRO_BASELINE;
       } else {
         pLayerInfo->uiProfileIdc = PRO_SCALABLE_BASELINE;
+      }
+    }
+  }
+
+  if (pCodingParam->bEnableScalingLists) {
+    // Custom scaling lists are only supported for the single-layer, single-temporal,
+    // fixed-QP High profile I/P path.
+    if (pCodingParam->iSpatialLayerNum != 1 || pCodingParam->iTemporalLayerNum != 1) {
+      WelsLog (pLogCtx, WELS_LOG_ERROR,
+               "ParamValidationExt(), scaling lists require a single spatial and single temporal layer.");
+      return ENC_RETURN_UNSUPPORTED_PARA;
+    }
+    if (pCodingParam->iRCMode != RC_OFF_MODE) {
+      WelsLog (pLogCtx, WELS_LOG_ERROR,
+               "ParamValidationExt(), scaling lists require fixed QP mode (RC_OFF_MODE).");
+      return ENC_RETURN_UNSUPPORTED_PARA;
+    }
+    if (pCodingParam->sSpatialLayers[0].uiProfileIdc != PRO_HIGH) {
+      WelsLog (pLogCtx, WELS_LOG_ERROR,
+               "ParamValidationExt(), scaling lists require the High profile.");
+      return ENC_RETURN_UNSUPPORTED_PARA;
+    }
+    const SliceModeEnum eSliceMode = pCodingParam->sSpatialLayers[0].sSliceArgument.uiSliceMode;
+    if (eSliceMode != SM_SINGLE_SLICE && eSliceMode != SM_FIXEDSLCNUM_SLICE) {
+      WelsLog (pLogCtx, WELS_LOG_ERROR,
+               "ParamValidationExt(), scaling lists only support single or fixed-number slices.");
+      return ENC_RETURN_UNSUPPORTED_PARA;
+    }
+    // The reference decoder only builds scaling-list inverse quantization tables
+    // for QP 0..50, so a fixed QP of 51 could not be reconstructed exactly.
+    if (pCodingParam->sSpatialLayers[0].iDLayerQp >= SCALING_LIST_QP_MAX) {
+      WelsLog (pLogCtx, WELS_LOG_ERROR,
+               "ParamValidationExt(), scaling lists require a fixed QP in [0,50].");
+      return ENC_RETURN_UNSUPPORTED_PARA;
+    }
+    for (int32_t iList = 0; iList < 6; ++iList) {
+      for (int32_t i = 0; i < 16; ++i) {
+        if (pCodingParam->uiScalingLists4x4[iList][i] == 0 ||
+            pCodingParam->uiScalingLists4x4[iList][i] > 255) {
+          WelsLog (pLogCtx, WELS_LOG_ERROR,
+                   "ParamValidationExt(), scaling list entry (%d,%d) must be in [1,255].", iList, i);
+          return ENC_RETURN_UNSUPPORTED_PARA;
+        }
       }
     }
   }
@@ -2346,6 +2390,10 @@ int32_t WelsInitEncoderExt (sWelsEncCtx** ppCtx, SWelsSvcCodingParam* pCodingPar
     return 1;
   }
   InitFunctionPointers (pCtx, pCtx->pSvcParam, uiCpuFeatureFlags);
+
+  if (pCtx->pSvcParam->bEnableScalingLists) {
+    WelsInitScalingListTables (pCtx->pSvcParam->uiScalingLists4x4, &pCtx->sScalingListTables);
+  }
 
   pCtx->iActiveThreadsNum = pCodingParam->iMultipleThreadIdc;
   pCtx->iMaxSliceCount = iSliceNum;

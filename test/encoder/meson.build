@@ -15,6 +15,7 @@ test_sources = [
   'EncUT_MotionEstimate.cpp',
   'EncUT_ParameterSetStrategy.cpp',
   'EncUT_Reconstruct.cpp',
+  'EncUT_ScalingLists_task.cpp',
   'EncUT_Sample.cpp',
   'EncUT_SVC_me.cpp',
   'EncUT_SliceBufferReallocate.cpp',

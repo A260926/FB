@@ -41,6 +41,7 @@
 #include "au_set.h"
 #include "svc_enc_golomb.h"
 #include "macros.h"
+#include "scaling_list.h"
 
 #include "wels_common_defs.h"
 
@@ -291,7 +292,11 @@ int32_t WelsWriteSpsSyntax (SWelsSPS* pSps, SBitStringAux* pBitStringAux, int32_
     BsWriteUE (pLocalBitStringAux, 0); //uiBitDepthLuma
     BsWriteUE (pLocalBitStringAux, 0); //uiBitDepthChroma
     BsWriteOneBit (pLocalBitStringAux, 0); //qpprime_y_zero_transform_bypass_flag
-    BsWriteOneBit (pLocalBitStringAux, 0); //seq_scaling_matrix_present_flag
+    if (pSps->bScalingListPresent) {
+      WelsWriteSpsScalingLists (pSps->uiScalingList4x4, pLocalBitStringAux);
+    } else {
+      BsWriteOneBit (pLocalBitStringAux, 0); //seq_scaling_matrix_present_flag
+    }
   }
 
   BsWriteUE (pLocalBitStringAux, pSps->uiLog2MaxFrameNum - 4);  // log2_max_frame_num_minus4

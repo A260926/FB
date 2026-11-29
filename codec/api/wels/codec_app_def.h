@@ -595,6 +595,14 @@ typedef struct TagEncParamExt {
   bool    bPsnrY;                      ///< get Y PSNR stats for the whole video sequence
   bool    bPsnrU;                      ///< get U PSNR stats for the whole video sequence
   bool    bPsnrV;                      ///< get V PSNR stats for the whole video sequence
+
+  /* custom scaling lists (High profile only) */
+  bool    bEnableScalingLists;         ///< false (default): custom scaling lists disabled, bitstream is unchanged;
+                                       ///< true: use uiScalingLists4x4 for quant/dequant (see restrictions below)
+  unsigned char uiScalingLists4x4[6][16]; ///< 6 4x4 lists in raster order, indexed as:
+                                       ///< 0 intra Y, 1 intra U, 2 intra V, 3 inter Y, 4 inter U, 5 inter V.
+                                       ///< Each entry is a weight in [1, 255]; 0 is rejected at initialization.
+                                       ///< Only effective when bEnableScalingLists is true.
 } SEncParamExt;
 
 /**

@@ -42,6 +42,7 @@
 #include "encode_mb_aux.h"
 #include "decode_mb_aux.h"
 #include "ls_defines.h"
+#include "scaling_list.h"
 
 namespace WelsEnc {
 void WelsDctMb (int16_t* pRes, uint8_t* pEncMb, int32_t iEncStride, uint8_t* pBestPred, PDctFunc pfDctFourT4) {
@@ -64,6 +65,7 @@ void WelsEncRecI16x16Y (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache) {
   const uint8_t* kpNoneZeroCountIdx = &g_kuiMbCountScan4Idx[0];
   uint8_t i, uiQp               = pCurMb->uiLumaQp;
   uint32_t uiNoneZeroCount, uiNoneZeroCountMbAc = 0, uiCountI16x16Dc;
+  const bool bScaling           = pEncCtx->sScalingListTables.bEnabled;
 
   const int16_t* pMF = g_kiQuantMF[uiQp];
   const int16_t* pFF = g_iQuantIntraFF[uiQp];
@@ -71,12 +73,21 @@ void WelsEncRecI16x16Y (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache) {
   WelsDctMb (pRes,  pMbCache->SPicData.pEncMb[0], kiEncStride, pBestPred, pEncCtx->pFuncList->pfDctFourT4);
 
   pFuncList->pfTransformHadamard4x4Dc (aDctT4Dc, pRes);
-  pFuncList->pfQuantizationDc4x4 (aDctT4Dc, pFF[0] << 1, pMF[0]>>1);
+  if (bScaling) {
+    WelsQuant4x4DcScaled (aDctT4Dc, pFF[0] << 1, pMF[0] >> 1,
+                          pEncCtx->sScalingListTables.iQuantWeight[SCALING_LIST_INTRA_Y][0]);
+  } else {
+    pFuncList->pfQuantizationDc4x4 (aDctT4Dc, pFF[0] << 1, pMF[0] >> 1);
+  }
   pFuncList->pfScan4x4 (pMbCache->pDct->iLumaI16x16Dc, aDctT4Dc);
   uiCountI16x16Dc = pFuncList->pfGetNoneZeroCount (pMbCache->pDct->iLumaI16x16Dc);
 
   for (i = 0; i < 4; i++) {
-    pFuncList->pfQuantizationFour4x4 (pRes, pFF,  pMF);
+    if (bScaling) {
+      WelsQuantFour4x4Scaled (pRes, pFF, pMF, pEncCtx->sScalingListTables.iQuantWeight[SCALING_LIST_INTRA_Y]);
+    } else {
+      pFuncList->pfQuantizationFour4x4 (pRes, pFF,  pMF);
+    }
     pFuncList->pfScan4x4Ac (pBlock,      pRes);
     pFuncList->pfScan4x4Ac (pBlock + 16, pRes + 16);
     pFuncList->pfScan4x4Ac (pBlock + 32, pRes + 32);
@@ -95,7 +106,9 @@ void WelsEncRecI16x16Y (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache) {
   }
 
   if (uiCountI16x16Dc > 0) {
-    if (uiQp < 12) {
+    if (bScaling) {
+      WelsDequantLumaDc4x4Scaled (aDctT4Dc, &pEncCtx->sScalingListTables, uiQp);
+    } else if (uiQp < 12) {
       WelsIHadamard4x4Dc (aDctT4Dc);
       WelsDequantLumaDc4x4 (aDctT4Dc, uiQp);
     } else
@@ -104,10 +117,17 @@ void WelsEncRecI16x16Y (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache) {
 
   if (uiNoneZeroCountMbAc > 0) {
     pCurMb->uiCbp = 15;
-    pFuncList->pfDequantizationFour4x4 (pRes, g_kuiDequantCoeff[uiQp]);
-    pFuncList->pfDequantizationFour4x4 (pRes + 64, g_kuiDequantCoeff[uiQp]);
-    pFuncList->pfDequantizationFour4x4 (pRes + 128, g_kuiDequantCoeff[uiQp]);
-    pFuncList->pfDequantizationFour4x4 (pRes + 192, g_kuiDequantCoeff[uiQp]);
+    if (bScaling) {
+      WelsDequantFour4x4Scaled (pRes,        &pEncCtx->sScalingListTables, SCALING_LIST_INTRA_Y, uiQp);
+      WelsDequantFour4x4Scaled (pRes + 64,   &pEncCtx->sScalingListTables, SCALING_LIST_INTRA_Y, uiQp);
+      WelsDequantFour4x4Scaled (pRes + 128,  &pEncCtx->sScalingListTables, SCALING_LIST_INTRA_Y, uiQp);
+      WelsDequantFour4x4Scaled (pRes + 192,  &pEncCtx->sScalingListTables, SCALING_LIST_INTRA_Y, uiQp);
+    } else {
+      pFuncList->pfDequantizationFour4x4 (pRes, g_kuiDequantCoeff[uiQp]);
+      pFuncList->pfDequantizationFour4x4 (pRes + 64, g_kuiDequantCoeff[uiQp]);
+      pFuncList->pfDequantizationFour4x4 (pRes + 128, g_kuiDequantCoeff[uiQp]);
+      pFuncList->pfDequantizationFour4x4 (pRes + 192, g_kuiDequantCoeff[uiQp]);
+    }
 
     pRes[0]  = aDctT4Dc[0];
     pRes[16] = aDctT4Dc[1];
@@ -155,6 +175,7 @@ void WelsEncRecI4x4Y (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache, uin
 
   const int16_t* pMF = g_kiQuantMF[uiQp];
   const int16_t* pFF = g_iQuantIntraFF[uiQp];
+  const bool bScaling = pEncCtx->sScalingListTables.bEnabled;
 
   int32_t* pStrideEncBlockOffset = pEncCtx->pStrideTab->pStrideEncBlockOffset[pEncCtx->uiDependencyId];
   int32_t* pStrideDecBlockOffset = pEncCtx->pStrideTab->pStrideDecBlockOffset[pEncCtx->uiDependencyId][0 ==
@@ -162,7 +183,11 @@ void WelsEncRecI4x4Y (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache, uin
   int32_t iNoneZeroCount = 0;
 
   pFuncList->pfDctT4 (pResI4x4, & (pEncMb[pStrideEncBlockOffset[uiI4x4Idx]]), iEncStride, pBestPred, 4);
-  pFuncList->pfQuantization4x4 (pResI4x4, pFF, pMF);
+  if (bScaling) {
+    WelsQuant4x4Scaled (pResI4x4, pFF, pMF, pEncCtx->sScalingListTables.iQuantWeight[SCALING_LIST_INTRA_Y]);
+  } else {
+    pFuncList->pfQuantization4x4 (pResI4x4, pFF, pMF);
+  }
   pFuncList->pfScan4x4 (pBlock, pResI4x4);
 
   iNoneZeroCount = pFuncList->pfGetNoneZeroCount (pBlock);
@@ -171,13 +196,18 @@ void WelsEncRecI4x4Y (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache, uin
   pPredI4x4 = pPred + pStrideDecBlockOffset[uiI4x4Idx];
   if (iNoneZeroCount > 0) {
     pCurMb->uiCbp |= 1 << (uiI4x4Idx >> 2);
-    pFuncList->pfDequantization4x4 (pResI4x4, g_kuiDequantCoeff[uiQp]);
+    if (bScaling) {
+      WelsDequant4x4Scaled (pResI4x4, &pEncCtx->sScalingListTables, SCALING_LIST_INTRA_Y, uiQp);
+    } else {
+      pFuncList->pfDequantization4x4 (pResI4x4, g_kuiDequantCoeff[uiQp]);
+    }
     pFuncList->pfIDctT4 (pPredI4x4, iRecStride, pBestPred, 4, pResI4x4);
   } else
     pFuncList->pfCopy4x4 (pPredI4x4, iRecStride, pBestPred, 4);
 }
 
-void WelsEncInterY (SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCache) {
+void WelsEncInterY (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache) {
+  SWelsFuncPtrList* pFuncList = pEncCtx->pFuncList;
   PQuantizationMaxFunc pfQuantizationFour4x4Max         = pFuncList->pfQuantizationFour4x4Max;
   PSetMemoryZero pfSetMemZeroSize64                     = pFuncList->pfSetMemZeroSize64;
   PScanFunc pfScan4x4                                   = pFuncList->pfScan4x4;
@@ -192,9 +222,15 @@ void WelsEncInterY (SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCache
   const int16_t* pFF = g_kiQuantInterFF[uiQp];
   int16_t aMax[16];
   int32_t i, j, iNoneZeroCount = 0;
+  const bool bScaling = pEncCtx->sScalingListTables.bEnabled;
+  const int16_t* pScalingWeight = bScaling ?
+                                  pEncCtx->sScalingListTables.iQuantWeight[SCALING_LIST_INTER_Y] : NULL;
 
   for (i = 0; i < 4; i++) {
-    pfQuantizationFour4x4Max (pRes, pFF,  pMF, aMax + (i << 2));
+    if (bScaling)
+      WelsQuantFour4x4MaxScaled (pRes, pFF, pMF, pScalingWeight, aMax + (i << 2));
+    else
+      pfQuantizationFour4x4Max (pRes, pFF,  pMF, aMax + (i << 2));
     iSingleCtr8x8[i] = 0;
     for (j = 0; j < 4; j++) {
       if (aMax[ (i << 2) + j] == 0)
@@ -228,7 +264,10 @@ void WelsEncInterY (SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCache
           pCurMb->pNonZeroCount[*kpNoneZeroCountIdx++] = iNoneZeroCount;
           pBlock += 16;
         }
-        pfDequantizationFour4x4 (pRes, g_kuiDequantCoeff[uiQp]);
+        if (bScaling)
+          WelsDequantFour4x4Scaled (pRes, &pEncCtx->sScalingListTables, SCALING_LIST_INTER_Y, uiQp);
+        else
+          pfDequantizationFour4x4 (pRes, g_kuiDequantCoeff[uiQp]);
         pCurMb->uiCbp |= 1 << i;
       } else { // set zero for an 8x8 pBlock
         pfSetMemZeroSize64 (pRes, 128); // confirmed_safe_unsafe_usage
@@ -240,7 +279,8 @@ void WelsEncInterY (SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCache
   }
 }
 
-void    WelsEncRecUV (SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCache, int16_t* pRes, int32_t iUV) {
+void    WelsEncRecUV (sWelsEncCtx* pEncCtx, SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCache,
+                      int16_t* pRes, int32_t iUV) {
   PQuantizationHadamardFunc pfQuantizationHadamard2x2   = pFuncList->pfQuantizationHadamard2x2;
   PQuantizationMaxFunc pfQuantizationFour4x4Max         = pFuncList->pfQuantizationFour4x4Max;
   PSetMemoryZero pfSetMemZeroSize64                     = pFuncList->pfSetMemZeroSize64;
@@ -258,10 +298,20 @@ void    WelsEncRecUV (SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCac
   int32_t iSingleCtr8x8 = 0;
   const int16_t* pMF = g_kiQuantMF[kiQp];
   const int16_t* pFF = g_kiQuantInterFF[ (!kiInterFlag) * 6 + kiQp];
+  const bool bScaling = pEncCtx->sScalingListTables.bEnabled;
+  // list 1/2 are the intra U/V lists, 4/5 the inter U/V lists
+  const int32_t iList = (kiInterFlag ? SCALING_LIST_INTER_U : SCALING_LIST_INTRA_U) + (iUV - 1);
+  const int16_t* pScalingWeight = bScaling ? pEncCtx->sScalingListTables.iQuantWeight[iList] : NULL;
 
-  uiNoneZeroCountMbDc = pfQuantizationHadamard2x2 (pRes, pFF[0] << 1, pMF[0]>>1, aDct2x2, iChromaDc);
+  if (bScaling)
+    uiNoneZeroCountMbDc = WelsHadamardQuant2x2Scaled (pRes, pFF[0] << 1, pMF[0] >> 1, pScalingWeight[0], aDct2x2, iChromaDc);
+  else
+    uiNoneZeroCountMbDc = pfQuantizationHadamard2x2 (pRes, pFF[0] << 1, pMF[0]>>1, aDct2x2, iChromaDc);
 
-  pfQuantizationFour4x4Max (pRes, pFF,  pMF, aMax);
+  if (bScaling)
+    WelsQuantFour4x4MaxScaled (pRes, pFF, pMF, pScalingWeight, aMax);
+  else
+    pfQuantizationFour4x4Max (pRes, pFF,  pMF, aMax);
 
   for (j = 0; j < 4; j++) {
     if (aMax[j] == 0)
@@ -293,13 +343,19 @@ void    WelsEncRecUV (SWelsFuncPtrList* pFuncList, SMB* pCurMb, SMbCache* pMbCac
       pCurMb->pNonZeroCount[*kpNoneZeroCountIdx++] = uiNoneZeroCount;
       pBlock += 16;
     }
-    pfDequantizationFour4x4 (pRes, g_kuiDequantCoeff[pCurMb->uiChromaQp]);
+    if (bScaling)
+      WelsDequantFour4x4Scaled (pRes, &pEncCtx->sScalingListTables, iList, pCurMb->uiChromaQp);
+    else
+      pfDequantizationFour4x4 (pRes, g_kuiDequantCoeff[pCurMb->uiChromaQp]);
     pCurMb->uiCbp &= 0x0F;
     pCurMb->uiCbp |= 0x20;
   }
 
   if (uiNoneZeroCountMbDc > 0) {
-    WelsDequantIHadamard2x2Dc (aDct2x2, g_kuiDequantCoeff[kiQp][0]);
+    if (bScaling)
+      WelsDequantChromaDc2x2Scaled (aDct2x2, &pEncCtx->sScalingListTables, iList, kiQp);
+    else
+      WelsDequantIHadamard2x2Dc (aDct2x2, g_kuiDequantCoeff[kiQp][0]);
     if (2 != (pCurMb->uiCbp >> 4))
       pCurMb->uiCbp |= (0x01 << 4) ;
     pRes[0]  = aDct2x2[0];
@@ -326,16 +382,23 @@ bool WelsTryPYskip (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache) {
   const uint8_t kuiQp = pCurMb->uiLumaQp;
 
   int16_t* pBlock = pMbCache->pDct->iLumaBlock[0];
-  uint16_t aMax[4], i, j;
+  uint16_t i, j;
   const int16_t* pMF = g_kiQuantMF[kuiQp];
   const int16_t* pFF = g_kiQuantInterFF[kuiQp];
+  const bool bScaling = pEncCtx->sScalingListTables.bEnabled;
+  const int16_t* pScalingWeight = bScaling ?
+                                  pEncCtx->sScalingListTables.iQuantWeight[SCALING_LIST_INTER_Y] : NULL;
 
   for (i = 0; i < 4; i++) {
-    pEncCtx->pFuncList->pfQuantizationFour4x4Max (pRes, pFF,  pMF, (int16_t*)aMax);
+    int16_t aMaxLocal[4];
+    if (bScaling)
+      WelsQuantFour4x4MaxScaled (pRes, pFF, pMF, pScalingWeight, aMaxLocal);
+    else
+      pEncCtx->pFuncList->pfQuantizationFour4x4Max (pRes, pFF,  pMF, (int16_t*)aMaxLocal);
 
     for (j = 0; j < 4; j++) {
-      if (aMax[j] > 1) return false; // iSingleCtrMb += 9, can't be P_SKIP
-      else if (aMax[j] == 1) {
+      if (aMaxLocal[j] > 1) return false; // iSingleCtrMb += 9, can't be P_SKIP
+      else if (aMaxLocal[j] == 1) {
         pEncCtx->pFuncList->pfScan4x4 (pBlock, pRes); //
         iSingleCtrMb += pEncCtx->pFuncList->pfCalculateSingleCtr4x4 (pBlock);
       }
@@ -355,18 +418,30 @@ bool    WelsTryPUVskip (sWelsEncCtx* pEncCtx, SMB* pCurMb, SMbCache* pMbCache, i
 
   const int16_t* pMF = g_kiQuantMF[kuiQp];
   const int16_t* pFF = g_kiQuantInterFF[kuiQp];
+  const bool bScaling = pEncCtx->sScalingListTables.bEnabled;
+  const int32_t iList = SCALING_LIST_INTER_U + (iUV - 1);
+  const int16_t* pScalingWeight = bScaling ? pEncCtx->sScalingListTables.iQuantWeight[iList] : NULL;
 
-  if (pEncCtx->pFuncList->pfQuantizationHadamard2x2Skip (pRes, pFF[0] << 1, pMF[0]>>1))
-    return false;
-  else {
-    uint16_t aMax[4], j;
+  if (bScaling) {
+    if (WelsHadamardQuant2x2SkipScaled (pRes, pFF[0] << 1, pMF[0] >> 1, pScalingWeight[0]))
+      return false;
+  } else {
+    if (pEncCtx->pFuncList->pfQuantizationHadamard2x2Skip (pRes, pFF[0] << 1, pMF[0]>>1))
+      return false;
+  }
+  {
+    uint16_t j;
     int32_t iSingleCtrMb = 0;
+    int16_t aMaxLocal[4];
     int16_t* pBlock = pMbCache->pDct->iChromaBlock[ (iUV - 1) << 2];
-    pEncCtx->pFuncList->pfQuantizationFour4x4Max (pRes, pFF,  pMF, (int16_t*)aMax);
+    if (bScaling)
+      WelsQuantFour4x4MaxScaled (pRes, pFF, pMF, pScalingWeight, aMaxLocal);
+    else
+      pEncCtx->pFuncList->pfQuantizationFour4x4Max (pRes, pFF,  pMF, (int16_t*)aMaxLocal);
 
     for (j = 0; j < 4; j++) {
-      if (aMax[j] > 1) return false;   // iSingleCtrMb += 9, can't be P_SKIP
-      else if (aMax[j] == 1) {
+      if (aMaxLocal[j] > 1) return false;   // iSingleCtrMb += 9, can't be P_SKIP
+      else if (aMaxLocal[j] == 1) {
         pEncCtx->pFuncList->pfScan4x4Ac (pBlock, pRes);
         iSingleCtrMb += pEncCtx->pFuncList->pfCalculateSingleCtr4x4 (pBlock);
       }

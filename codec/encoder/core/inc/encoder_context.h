@@ -59,6 +59,7 @@
 #include "mt_defs.h" // for multiple threadin,
 #include "WelsThreadLib.h"
 #include "wels_task_management.h"
+#include "scaling_list.h"
 
 namespace WelsEnc {
 
@@ -235,6 +236,10 @@ typedef struct TagWelsEncCtx {
 #endif
   int64_t            uiLastTimestamp;
   uint8_t*           pDynamicBsBuffer[MAX_THREADS_NUM];
+
+  // custom scaling list quantization/dequantization tables; bEnabled is false
+  // unless bEnableScalingLists was accepted at initialization
+  SScalingListTables sScalingListTables;
 } sWelsEncCtx/*, *PWelsEncCtx*/;
 }
 #endif//sWelsEncCtx_H__

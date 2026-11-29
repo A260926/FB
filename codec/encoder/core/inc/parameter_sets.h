@@ -104,6 +104,10 @@ ESampleAspectRatio  eAspectRatio;
 uint16_t            sAspectRatioExtWidth;
 uint16_t            sAspectRatioExtHeight;
 
+// custom scaling lists (High profile); bScalingListPresent flags the SPS scaling matrix syntax
+bool            bScalingListPresent;
+uint8_t         uiScalingList4x4[6][16];   // raster order, same indexing as SEncParamExt
+
 } SWelsSPS, *PWelsSPS;
 
 
