@@ -1,0 +1,1 @@
+TRE is BSD-2-Clause. See LICENSE. Production C/H is unmodified at the pinned commit. tre-config.h, task_support and this notice are original build scaffolding. Build selects byte-only mode, no approximate matcher or multibyte support.
