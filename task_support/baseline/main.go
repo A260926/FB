@@ -1,0 +1,4 @@
+package main
+import("fmt";"github.com/google/go-flow-levee/task_support/fixture";"github.com/google/go-flow-levee/internal/pkg/config";"github.com/google/go-flow-levee/internal/pkg/propagation";"golang.org/x/tools/go/ssa")
+func count(f *ssa.Function)int{p:=propagation.Taint(f.Params[0],&config.Config{},nil);n:=0;for _,b:=range f.Blocks{for _,i:=range b.Instrs{if c,ok:=i.(*ssa.Call);ok&&c.Call.StaticCallee()!=nil&&c.Call.StaticCallee().Name()=="Sink"&&p.IsTainted(c){n++}}};return n}
+func main(){u,e:=fixture.Build(fixture.Program);if e!=nil{panic(e)};names:=[]string{"Direct","Clean","FIFO","Closed","Handshake","Impossible","SelectEmpty"};want:=[]int{1,0,2,2,0,1,1};for i,n:=range names{v:=count(u.Pkg.Func(n));fmt.Printf("%s=%d\n",n,v);if v!=want[i]{panic("unexpected upstream behavior")}};fmt.Println("CHANNEL_BASELINE_COMPLETE direct=1 clean=0 fifo=2 closed=2 handshake=0 impossible=1 select_empty=1")}
