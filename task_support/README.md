@@ -1,0 +1,1 @@
+baseline直接调用原DemBones类的computeTranformations、computeWeights及rmse，实际恢复已知骨变换、权重并输出蒙皮OBJ。target要求新增tests/ObservedTarget.cpp和examples/ObservedSkinning.cpp，强制包含真实生产头文件。测试不定义main，包含task_support/check.h，定义const task_case task_cases[]与const size_t task_case_count，注册confidence、temporal、alternating三组；用例返回int，用TASK_CHECK断言。运行器逐组检查非零用例和断言、全数完成，示例必须新生成至少两份OBJ和能量CSV。本目录不提供缺测拟合实现。

@@ -1,0 +1,10 @@
+/build
+/ExtLibs/*
+!/ExtLibs/Eigen
+!/ExtLibs/tclap
+!/ExtLibs/Alembic
+!/ExtLibs/FBXSDK
+!/ExtLibs/zlib
+.DS_Store
+# Local numerical build outputs
+.task-build/
