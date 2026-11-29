@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Fixed Three.js production source and offline LOD collection support"
+}
