@@ -106,6 +106,109 @@ static void sstrinfo_free(void *ptr) {
 	free(sstrinfo);
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// Function-class / this-adjustment (thunk) parsing
+//
+// The shared SThunkCtx lives in microsoft_demangle.h. These helpers perform
+// the strict encoded-number reading while the outer function-class letter is
+// being parsed, so the same structure records classic adjustor thunks and the
+// virtual vtordisp / vtordispex thunks.
+///////////////////////////////////////////////////////////////////////////////
+
+void thunk_ctx_init(SThunkCtx *ctx, const char *origin, bool strict) {
+	memset(ctx, 0, sizeof(*ctx));
+	ctx->origin = origin;
+	ctx->active = true;
+	ctx->strict = strict;
+	ctx->access = -1;
+}
+
+void thunk_ctx_fini(SThunkCtx *ctx) {
+	if (ctx) {
+		RZ_FREE(ctx->this_modifier);
+	}
+}
+
+int32_t thunk_field_value(const SThunkField *f) {
+	if (f->negative) {
+		// thunk_parse_number() guarantees raw <= 0x80000000 for negatives
+		if (f->raw == 0x80000000u) {
+			return INT32_MIN;
+		}
+		return -(int32_t)f->raw;
+	}
+	// unsigned bit pattern reinterpreted as two's complement
+	return (int32_t)f->raw;
+}
+
+static void thunk_record_error(SThunkCtx *ctx, const char *at, EThunkErrDomain domain) {
+	if (!ctx || !ctx->active || ctx->err != eDemanglerErrOK) {
+		return;
+	}
+	ctx->err = eDemanglerErrUncorrectMangledSymbol;
+	ctx->err_domain = domain;
+	ctx->err_offset = at && ctx->origin ? (size_t)(at - ctx->origin) : 0;
+}
+
+/// Strict MSVC encoded-number reader. Returns true only when a complete number
+/// (digit form '0'..'9', hex form 'A'..'P' terminated by '@', or bare '@' for
+/// zero) fits in 32 bits. A negated number additionally rejects magnitudes
+/// above INT32_MIN (0x80000000). The optional leading '?' is handled by the
+/// caller. Over-wide values, missing terminators and garbage are rejected.
+static bool thunk_parse_number(const char **pp, SThunkField *out, bool negative) {
+	const char *p = *pp;
+	ut32 raw = 0;
+	if (*p == '@') { // explicit zero
+		*pp = p + 1;
+	} else if (*p >= '0' && *p <= '9') { // 1..10, single encoded digit
+		raw = (ut32)(*p - '0' + 1);
+		p++;
+	} else if (*p >= 'A' && *p <= 'P') { // base-16 nibble run, '@' terminated
+		const char *q = p;
+		while (*q >= 'A' && *q <= 'P') {
+			ut32 nib = (ut32)(*q - 'A');
+			if (raw > (UT32_MAX - nib) / 16u) {
+				return false; // over-wide 32-bit pattern
+			}
+			raw = raw * 16u + nib;
+			q++;
+		}
+		if (*q != '@') { // every hex-form number needs its terminator
+			return false;
+		}
+		p = q + 1;
+	} else {
+		return false;
+	}
+	if (negative && raw > 0x80000000u) {
+		return false; // magnitude cannot be represented as signed 32-bit
+	}
+	out->present = true;
+	out->negative = negative;
+	out->raw = raw;
+	*pp = p;
+	return true;
+}
+
+/// Read one adjustment field (optional '?' then a number) at *pp, recording
+/// its absolute half-open range against the symbol origin.
+static bool thunk_read_field(SThunkCtx *ctx, const char **pp, SThunkField *f) {
+	const char *base = *pp;
+	bool negative = false;
+	if (*base == '?') {
+		negative = true;
+		base++;
+	}
+	if (!thunk_parse_number(&base, f, negative)) {
+		thunk_record_error(ctx, *pp, eThunkErrNumber);
+		return false;
+	}
+	f->start = (size_t)(*pp - ctx->origin);
+	f->end = (size_t)(base - ctx->origin);
+	*pp = base;
+	return true;
+}
+
 #define DECL_STATE_ACTION(action) static void tc_state_##action(SAbbrState *abbr, SStateInfo *state, STypeCodeStr *type_code_str);
 DECL_STATE_ACTION(start)
 DECL_STATE_ACTION(end)
@@ -188,8 +291,8 @@ static EDemanglerErr parse_data_type(SAbbrState *abbr, const char *sym, SDataTyp
 static size_t get_namespace_and_name(SAbbrState *abbr, const char *buf, STypeCodeStr *type_code_str, size_t *amount_of_names, bool memorize);
 static inline EDemanglerErr get_storage_class(const char encoded, const char **storage_class);
 static inline size_t get_ptr_modifier(const char *encoded, SDataType *ptr_modifier);
-static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCodeStr *type_code_str, char **demangled_function, size_t *chars_read);
-static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *sym, char **demangled_name, size_t *chars_read);
+static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCodeStr *type_code_str, char **demangled_function, size_t *chars_read, SThunkCtx *thunk);
+static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *sym, char **demangled_name, size_t *chars_read, SThunkCtx *thunk);
 static EDemanglerErr parse_microsoft_rtti_mangled_name(SAbbrState *abbr, const char *sym, char **demangled_name, size_t *chars_read);
 
 static void run_state(SAbbrState *abbr, SStateInfo *state_info, STypeCodeStr *type_code_str) {
@@ -306,7 +409,9 @@ static int get_template_params(SAbbrState *abbr, const char *sym, size_t *amount
 				sdatatype_fini(&data_type);
 			} else {
 				char *tmp = NULL;
-				err = parse_function(abbr, sym, &str, &tmp, &ret);
+				// nested function type inside a template parameter: it must not
+				// touch the outer symbol's thunk information
+				err = parse_function(abbr, sym, &str, &tmp, &ret, NULL);
 				*str_type_code = dem_str_newf("&%s", tmp);
 				free(tmp);
 			}
@@ -1047,7 +1152,9 @@ static size_t get_namespace_and_name(SAbbrState *abbr, const char *buf, STypeCod
 			}
 			char *demangled = NULL;
 			if (nested_name) {
-				parse_microsoft_mangled_name(abbr, tmp, &demangled, &len);
+				// nested function type inside a qualified name: never let it
+				// overwrite the outer symbol's thunk information
+				parse_microsoft_mangled_name(abbr, tmp, &demangled, &len, NULL);
 				tmp += len;
 				read_len += len;
 			}
@@ -2204,64 +2311,158 @@ static EDemanglerErr parse_data_type(SAbbrState *abbr, const char *sym, SDataTyp
 }
 
 static EDemanglerErr parse_function_type(const char *sym, SDataType *data_type,
-	size_t *len, bool *is_static, bool *is_implicit_this_pointer) {
+	size_t *len, bool *is_static, bool *is_implicit_this_pointer, SThunkCtx *thunk) {
 	const char *curr_pos = sym;
 	*is_static = *is_implicit_this_pointer = false;
-#define SET_THUNK_MODIFIER(letter, modifier_str) \
-	case letter: { \
-		SStateInfo state; \
-		init_state_struct(&state, curr_pos); \
-		char *num = get_num(&state); \
-		if (!num) { \
-			return eDemanglerErrUncorrectMangledSymbol; \
-		} \
-		data_type->left = strdup(modifier_str); \
-		data_type->right = dem_str_newf("`adjustor{%s}'", num); \
-		free(num); \
-		*is_implicit_this_pointer = true; \
-		curr_pos += state.amount_of_read_chars; \
-		break; \
-	}
 
-#define SET_ACCESS_MODIFIER(letter, flag_set, modifier_str) \
-	case letter: \
-		data_type->left = strdup(modifier_str); \
-		*flag_set = true; \
-		break;
-
-	/* Functions */
-	switch (*curr_pos++) {
-		SET_ACCESS_MODIFIER('A', is_implicit_this_pointer, "private");
-		SET_ACCESS_MODIFIER('B', is_implicit_this_pointer, "private");
-		SET_ACCESS_MODIFIER('C', is_static, "private: static");
-		SET_ACCESS_MODIFIER('D', is_static, "private: static");
-		SET_ACCESS_MODIFIER('E', is_implicit_this_pointer, "private virtual");
-		SET_ACCESS_MODIFIER('F', is_implicit_this_pointer, "private virtual");
-		SET_THUNK_MODIFIER('G', "[thunk]:private virtual");
-		SET_THUNK_MODIFIER('H', "[thunk]:private virtual");
-		SET_ACCESS_MODIFIER('I', is_implicit_this_pointer, "protected");
-		SET_ACCESS_MODIFIER('J', is_implicit_this_pointer, "protected");
-		SET_ACCESS_MODIFIER('K', is_static, "protected: static");
-		SET_ACCESS_MODIFIER('L', is_static, "protected: static");
-		SET_ACCESS_MODIFIER('M', is_implicit_this_pointer, "protected virtual");
-		SET_ACCESS_MODIFIER('N', is_implicit_this_pointer, "protected virtual");
-		SET_THUNK_MODIFIER('O', "[thunk]:protected virtual");
-		SET_THUNK_MODIFIER('P', "[thunk]:protected virtual");
-		SET_ACCESS_MODIFIER('Q', is_implicit_this_pointer, "public");
-		SET_ACCESS_MODIFIER('R', is_implicit_this_pointer, "public");
-		SET_ACCESS_MODIFIER('S', is_static, "public: static");
-		SET_ACCESS_MODIFIER('T', is_static, "public: static");
-		SET_ACCESS_MODIFIER('U', is_implicit_this_pointer, "public virtual");
-		SET_ACCESS_MODIFIER('V', is_implicit_this_pointer, "public virtual");
-		SET_THUNK_MODIFIER('W', "[thunk]:public virtual");
-		SET_THUNK_MODIFIER('X', "[thunk]:public virtual");
-	case 'Y': // near
-	case 'Z': // far
-		break;
-	default:
+	char letter = *curr_pos++;
+	if (!letter) {
+		if (thunk) {
+			thunk_record_error(thunk, sym, eThunkErrSyntax);
+		}
 		return eDemanglerErrUncorrectMangledSymbol;
 	}
-#undef SET_ACCESS_MODIFIER
+
+	if (letter == '$') {
+		// Virtual this-adjustment thunk: '$0'..'$5' (vtordisp) or
+		// '$R0'..'$R5' (vtordispex). A shadow context keeps the strict number
+		// reader available even through the loose legacy handler.
+		SThunkCtx shadow;
+		bool have_thunk = thunk && thunk->active;
+		SThunkCtx *ctx = have_thunk ? thunk : &shadow;
+		if (!have_thunk) {
+			thunk_ctx_init(&shadow, sym, false);
+		}
+
+		const char *variant_p = curr_pos;
+		bool extended = false;
+		if (*variant_p == 'R') {
+			extended = true;
+			variant_p++;
+		}
+		if (*variant_p < '0' || *variant_p > '5') {
+			thunk_record_error(ctx, curr_pos, eThunkErrSyntax);
+			if (!have_thunk) {
+				thunk_ctx_fini(&shadow);
+			}
+			return eDemanglerErrUncorrectMangledSymbol;
+		}
+		int variant = *variant_p - '0';
+		curr_pos = variant_p + 1;
+
+		ctx->kind = extended ? eThunkVtordispex : eThunkVtordisp;
+		ctx->access = variant / 2;
+		ctx->far = (variant & 1) != 0;
+		ctx->virt = true;
+		*is_implicit_this_pointer = true;
+
+		// vtordisp:    {vtordisp displacement, static offset}
+		// vtordispex:  {vbptr displacement, vbtable slot displacement,
+		//               vtordisp displacement, static offset}
+		int first = extended ? 0 : 2;
+		for (int i = first; i < 4; i++) {
+			if (!thunk_read_field(ctx, &curr_pos, &ctx->fields[i])) {
+				if (!have_thunk) {
+					thunk_ctx_fini(&shadow);
+				}
+				return eDemanglerErrUncorrectMangledSymbol;
+			}
+		}
+
+		static const char *const vaccess_names[] = { "private", "protected", "public" };
+		data_type->left = dem_str_newf("[thunk]:%s virtual", vaccess_names[ctx->access]);
+		if (extended) {
+			data_type->right = dem_str_newf("`vtordispex{%d,%d,%d,%d}'",
+				(int)thunk_field_value(&ctx->fields[0]), (int)thunk_field_value(&ctx->fields[1]),
+				(int)thunk_field_value(&ctx->fields[2]), (int)thunk_field_value(&ctx->fields[3]));
+		} else {
+			data_type->right = dem_str_newf("`vtordisp{%d,%d}'",
+				(int)thunk_field_value(&ctx->fields[2]), (int)thunk_field_value(&ctx->fields[3]));
+		}
+		if (!have_thunk) {
+			thunk_ctx_fini(&shadow);
+		}
+		if (!data_type->left || !data_type->right) {
+			return eDemanglerErrMemoryAllocation;
+		}
+		if (len) {
+			*len = curr_pos - sym;
+		}
+		return eDemanglerErrOK;
+	}
+
+	// Regular function-class letters 'A'..'X', plus legacy near/far 'Y'/'Z'.
+	if (letter != 'Y' && letter != 'Z' && (letter < 'A' || letter > 'X')) {
+		if (thunk) {
+			thunk_record_error(thunk, sym, eThunkErrSyntax);
+		}
+		return eDemanglerErrUncorrectMangledSymbol;
+	}
+
+	static const char *const access_names[] = { "private", "protected", "public" };
+	if (letter >= 'A' && letter <= 'X') {
+		int index = letter - 'A'; // 0..23, eight letters per access level
+		int access = index / 8; // 0 private (A..H), 1 protected (I..P), 2 public (Q..X)
+		int group = index % 8; // 0/1 plain, 2/3 static, 4/5 virtual, 6/7 adjustor thunk
+		bool far = (group & 1) != 0; // odd letter of each pair = far
+
+		if (thunk && thunk->active) {
+			thunk->access = access;
+			thunk->far = far;
+		}
+
+		switch (group) {
+		case 0: // near plain member function
+		case 1: // far plain member function
+			*is_implicit_this_pointer = true;
+			data_type->left = strdup(access_names[access]);
+			break;
+		case 2: // near static member function
+		case 3: // far static member function
+			*is_static = true;
+			if (thunk && thunk->active) {
+				thunk->is_static = true;
+			}
+			data_type->left = dem_str_newf("%s: static", access_names[access]);
+			break;
+		case 4: // near virtual member function
+		case 5: // far virtual member function
+			*is_implicit_this_pointer = true;
+			if (thunk && thunk->active) {
+				thunk->virt = true;
+			}
+			data_type->left = dem_str_newf("%s virtual", access_names[access]);
+			break;
+		default: { // group 6/7: static adjustor thunk ('G','H','O','P','W','X')
+			*is_implicit_this_pointer = true;
+			if (thunk && thunk->active) {
+				thunk->virt = true;
+				thunk->kind = eThunkStatic;
+				if (!thunk_read_field(thunk, &curr_pos, &thunk->fields[3])) {
+					return eDemanglerErrUncorrectMangledSymbol;
+				}
+			} else {
+				// loose or nested parse: keep the classic tolerant number reader
+				SStateInfo state;
+				init_state_struct(&state, curr_pos);
+				char *num = get_num(&state);
+				if (!num) {
+					return eDemanglerErrUncorrectMangledSymbol;
+				}
+				data_type->right = dem_str_newf("`adjustor{%s}'", num);
+				free(num);
+				curr_pos += state.amount_of_read_chars;
+			}
+			if (thunk && thunk->active) {
+				data_type->right = dem_str_newf("`adjustor{%d}'",
+					(int)thunk_field_value(&thunk->fields[3]));
+			}
+			data_type->left = dem_str_newf("[thunk]:%s virtual", access_names[access]);
+			break;
+		}
+		}
+	}
+
 	if (len) {
 		*len = curr_pos - sym;
 	}
@@ -2271,14 +2472,18 @@ static EDemanglerErr parse_function_type(const char *sym, SDataType *data_type,
 	if (!data_type->right) {
 		data_type->right = strdup("");
 	}
+	if (!data_type->left || !data_type->right) {
+		return eDemanglerErrMemoryAllocation;
+	}
 	return eDemanglerErrOK;
 }
 
-static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCodeStr *type_code_str, char **demangled_function, size_t *chars_read) {
+static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCodeStr *type_code_str, char **demangled_function, size_t *chars_read, SThunkCtx *thunk) {
 	EDemanglerErr err = eDemanglerErrOK;
 	bool is_implicit_this_pointer;
 	bool is_static;
 	const char *memb_func_access_code = NULL;
+	const char *this_cv = NULL; // declared up top: print_function is reached by goto
 	const char *call_conv = NULL;
 	char *demangled_args = NULL;
 	char *ret_type = NULL;
@@ -2287,7 +2492,6 @@ static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCode
 	const char *curr_pos = sym;
 	bool __64ptr = false;
 	size_t len;
-
 	STypeCodeStr func_str;
 	if (!init_type_code_str_struct(&func_str)) {
 		err = eDemanglerErrMemoryAllocation;
@@ -2299,13 +2503,12 @@ static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCode
 		curr_pos += 3;
 	}
 
-	err = parse_function_type(curr_pos, &data_type, &len, &is_static, &is_implicit_this_pointer);
+	err = parse_function_type(curr_pos, &data_type, &len, &is_static, &is_implicit_this_pointer, thunk);
 	if (err != eDemanglerErrOK) {
 		goto parse_function_err;
 	}
 
 	curr_pos += len;
-
 	if (*curr_pos == 'E') {
 		__64ptr = true;
 		curr_pos++;
@@ -2327,8 +2530,12 @@ static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCode
 		curr_pos += get_ptr_modifier(curr_pos, &this_pointer_modifier);
 		err = get_storage_class(*curr_pos, &memb_func_access_code);
 		if (err != eDemanglerErrOK) {
+			if (thunk && thunk->active) {
+				thunk_record_error(thunk, curr_pos, eThunkErrSyntax);
+			}
 			goto parse_function_err;
 		}
+		this_cv = memb_func_access_code;
 		curr_pos++;
 	}
 
@@ -2344,6 +2551,9 @@ static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCode
 	call_conv = get_calling_convention(*curr_pos);
 	if (!call_conv) {
 		err = eDemanglerErrUncorrectMangledSymbol;
+		if (thunk && thunk->active) {
+			thunk_record_error(thunk, curr_pos, eThunkErrSyntax);
+		}
 		goto parse_function_err;
 	}
 	curr_pos++;
@@ -2434,6 +2644,30 @@ print_function:
 		*demangled_function = type_code_str_get(&func_str);
 	}
 
+	// Record the this-pointer qualifier as one owned string for the strict
+	// info chain; an absent qualifier stays NULL rather than "".
+	if (thunk && thunk->active) {
+		char *mod = NULL;
+		mod = dem_str_append(mod, this_pointer_modifier.left);
+		if (this_cv) {
+			mod = dem_str_append(mod, this_cv);
+		}
+		if (__64ptr) {
+			mod = dem_str_append(mod, " __ptr64");
+		}
+		mod = dem_str_append(mod, this_pointer_modifier.right);
+		if (mod && mod[0] == ' ') {
+			// get_ptr_modifier() pads with a leading space even when empty
+			char *trimmed = strdup(mod + 1);
+			free(mod);
+			mod = trimmed;
+		}
+		thunk->this_modifier = mod;
+		if (thunk->err != eDemanglerErrOK) {
+			err = thunk->err;
+		}
+	}
+
 parse_function_err:
 	if (chars_read) {
 		*chars_read = curr_pos - sym;
@@ -2452,7 +2686,7 @@ parse_function_err:
 /// mangled name of a static class member object:
 /// <public name> ::= ?<name>@[<classname>@](1->inf)@2<type><storage class>
 ///////////////////////////////////////////////////////////////////////////////
-static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *sym, char **demangled_name, size_t *chars_read) {
+static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *sym, char **demangled_name, size_t *chars_read, SThunkCtx *thunk) {
 	STypeCodeStr type_code_str;
 	EDemanglerErr err = eDemanglerErrOK;
 
@@ -2466,6 +2700,9 @@ static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *
 	size_t len = get_namespace_and_name(abbr, curr_pos, &type_code_str, &i, false);
 	if (!len) {
 		err = eDemanglerErrUncorrectMangledSymbol;
+		if (thunk) {
+			thunk_record_error(thunk, curr_pos, eThunkErrSyntax);
+		}
 		goto parse_microsoft_mangled_name_err;
 	}
 
@@ -2473,6 +2710,9 @@ static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *
 
 	if (!*curr_pos) {
 		*demangled_name = type_code_str_get(&type_code_str);
+		if (thunk) { // strict info expects a complete function, not a bare name
+			thunk_record_error(thunk, curr_pos, eThunkErrSyntax);
+		}
 		goto parse_microsoft_mangled_name_err;
 	}
 
@@ -2488,11 +2728,21 @@ static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *
 		curr_pos++;
 	}
 
-	if (isdigit(*curr_pos)) {
+	if (curr_pos[0] == '$') {
+		// virtual this-adjustment thunk ('$0'..'$5' / '$R0'..'$R5'); the
+		// adjustment fields are consumed inside parse_function_type(). A NULL
+		// (loose) context uses a shadow context so the legacy handler gains the
+		// same output while keeping its tolerant input policy.
+		err = parse_function(abbr, curr_pos, &type_code_str, demangled_name, &len, thunk);
+		curr_pos += len;
+	} else if (isdigit(*curr_pos)) {
 		SDataType data_type = { 0 };
 		err = parse_data_type(abbr, curr_pos, &data_type, &len);
 		if (err != eDemanglerErrOK) {
 			sdatatype_fini(&data_type);
+			if (thunk) {
+				thunk_record_error(thunk, curr_pos, eThunkErrSyntax);
+			}
 			goto parse_microsoft_mangled_name_err;
 		}
 		curr_pos += len;
@@ -2504,9 +2754,18 @@ static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *
 		*demangled_name = dem_str_append(*demangled_name, data_type.right);
 		sdatatype_fini(&data_type);
 	} else if (isalpha(*curr_pos)) {
-		err = parse_function(abbr, curr_pos, &type_code_str, demangled_name, &len);
+		err = parse_function(abbr, curr_pos, &type_code_str, demangled_name, &len, thunk);
 		curr_pos += len;
 	} else {
+		err = eDemanglerErrUncorrectMangledSymbol;
+		if (thunk) {
+			thunk_record_error(thunk, curr_pos, eThunkErrSyntax);
+		}
+	}
+
+	if (err == eDemanglerErrOK && thunk && thunk->active && thunk->strict && *curr_pos) {
+		// strict entry points must consume the whole symbol
+		thunk_record_error(thunk, curr_pos, eThunkErrTrailing);
 		err = eDemanglerErrUncorrectMangledSymbol;
 	}
 
@@ -2551,6 +2810,10 @@ static EDemanglerErr parse_microsoft_rtti_mangled_name(SAbbrState *abbr, const c
 
 ///////////////////////////////////////////////////////////////////////////////
 EDemanglerErr microsoft_demangle(SDemangler *demangler, char **demangled_name) {
+	return microsoft_demangle_ex(demangler, demangled_name, NULL);
+}
+
+EDemanglerErr microsoft_demangle_ex(SDemangler *demangler, char **demangled_name, SThunkCtx *thunk) {
 	EDemanglerErr err = eDemanglerErrOK;
 	//	DemListIter *it = NULL;
 	//	char *tmp = NULL;
@@ -2567,8 +2830,17 @@ EDemanglerErr microsoft_demangle(SDemangler *demangler, char **demangled_name) {
 
 	if (!strncmp(demangler->symbol, ".?", 2)) {
 		err = parse_microsoft_rtti_mangled_name(&abbr, demangler->symbol + 2, demangled_name, NULL);
+		if (thunk) { // RTTI names never carry function-class / thunk data
+			thunk_record_error(thunk, demangler->symbol, eThunkErrSyntax);
+		}
 	} else {
-		err = parse_microsoft_mangled_name(&abbr, demangler->symbol + 1, demangled_name, NULL);
+		err = parse_microsoft_mangled_name(&abbr, demangler->symbol + 1, demangled_name, NULL, thunk);
+	}
+
+	if (thunk && err != eDemanglerErrOK && thunk->err == eDemanglerErrOK) {
+		// make sure any parser failure not raised through the context still
+		// surfaces with a defined category/offset
+		thunk->err = err;
 	}
 
 microsoft_demangle_err:
