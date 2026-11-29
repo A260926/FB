@@ -324,6 +324,8 @@
 #include "Ap4Ac3Parser.h"
 #include "Ap4HevcParser.h"
 #include "Ap4SegmentBuilder.h"
+#include "Ap4SampleSpool.h"
+#include "Ap4EditedSampleReader.h"
 
 /*----------------------------------------------------------------------
 |   global functions

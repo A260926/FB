@@ -1,0 +1,63 @@
+=================================================================
+==27404==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x602000002bfc at pc 0x0001029e6d94 bp 0x00016dd48b00 sp 0x00016dd482b0
+READ of size 16 at 0x602000002bfc thread T0
+    #0 0x0001029e6d90 in __asan_memcpy+0x400 (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x3ed90)
+    #1 0x0001020f3890 in void std::__1::__uninitialized_allocator_relocate[abi:nqe220106]<std::__1::allocator<unsigned int>, unsigned int*>(std::__1::allocator<unsigned int>&, unsigned int*, unsigned int*, unsigned int*) uninitialized_algorithms.h:567
+    #2 0x0001020f2d7c in std::__1::vector<unsigned int, std::__1::allocator<unsigned int>>::__swap_out_circular_buffer(std::__1::__split_buffer<unsigned int, std::__1::allocator<unsigned int>&>&) vector.h:860
+    #3 0x0001020f2868 in unsigned int* std::__1::vector<unsigned int, std::__1::allocator<unsigned int>>::__emplace_back_slow_path<unsigned int const&>(unsigned int const&) vector.h:1111
+    #4 0x0001020f2050 in void std::__1::vector<unsigned int, std::__1::allocator<unsigned int>>::emplace_back<unsigned int const&>(unsigned int const&)::'lambda0'()::operator()() const vector.h:1149
+    #5 0x00010217ad8c in AP4_EditedSampleReader::ReadNext(AP4_EditedSampleReader::Packet&)+0x244 (target_asan:arm64+0x1000c6d8c)
+    #6 0x0001020d6820 in DrainAndCheck(AP4_EditedSampleReader*, std::__1::vector<ExpectedPacket, std::__1::allocator<ExpectedPacket>> const&, unsigned long long*) edited_reader_cases.cpp:692
+    #7 0x0001020b6768 in forward_basic() edited_reader_cases.cpp:982
+    #8 0x0001020b54d0 in main driver.c:21
+    #9 0x000181f5be7c in start+0x1a1c (dyld:arm64e+0x31e7c)
+
+0x602000002c00 is located 0 bytes after 16-byte region [0x602000002bf0,0x602000002c00)
+allocated by thread T0 here:
+    #0 0x0001029f8150 in _Znwm+0x74 (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x50150)
+    #1 0x0001020e4454 in unsigned int* std::__1::__libcpp_allocate[abi:nqe220106]<unsigned int>(std::__1::__element_count, unsigned long) allocate.h:60
+    #2 0x0001020e43ac in std::__1::allocator<unsigned int>::allocate[abi:nqe220106](unsigned long) allocator.h:92
+    #3 0x0001020e3ffc in std::__1::__allocation_result<std::__1::allocator_traits<std::__1::allocator<unsigned int>>::pointer, std::__1::allocator_traits<std::__1::allocator<unsigned int>>::size_type> std::__1::__allocate_at_least[abi:nqe220106]<std::__1::allocator<unsigned int>, std::__1::allocator_traits<std::__1::allocator<unsigned int>>>(std::__1::allocator<unsigned int>&, unsigned long) allocate_at_least.h:46
+    #4 0x0001020f3444 in std::__1::__split_buffer<unsigned int, std::__1::allocator<unsigned int>&>::__split_buffer(unsigned long, unsigned long, std::__1::allocator<unsigned int>&) __split_buffer:330
+    #5 0x0001020f2a8c in std::__1::__split_buffer<unsigned int, std::__1::allocator<unsigned int>&>::__split_buffer(unsigned long, unsigned long, std::__1::allocator<unsigned int>&) __split_buffer:326
+    #6 0x0001020f272c in unsigned int* std::__1::vector<unsigned int, std::__1::allocator<unsigned int>>::__emplace_back_slow_path<unsigned int const&>(unsigned int const&) vector.h:1107
+    #7 0x0001020f2050 in void std::__1::vector<unsigned int, std::__1::allocator<unsigned int>>::emplace_back<unsigned int const&>(unsigned int const&)::'lambda0'()::operator()() const vector.h:1149
+    #8 0x00010217ad8c in AP4_EditedSampleReader::ReadNext(AP4_EditedSampleReader::Packet&)+0x244 (target_asan:arm64+0x1000c6d8c)
+    #9 0x0001020d6820 in DrainAndCheck(AP4_EditedSampleReader*, std::__1::vector<ExpectedPacket, std::__1::allocator<ExpectedPacket>> const&, unsigned long long*) edited_reader_cases.cpp:692
+    #10 0x0001020b6768 in forward_basic() edited_reader_cases.cpp:982
+    #11 0x0001020b54d0 in main driver.c:21
+    #12 0x000181f5be7c in start+0x1a1c (dyld:arm64e+0x31e7c)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow uninitialized_algorithms.h:567 in void std::__1::__uninitialized_allocator_relocate[abi:nqe220106]<std::__1::allocator<unsigned int>, unsigned int*>(std::__1::allocator<unsigned int>&, unsigned int*, unsigned int*, unsigned int*)
+Shadow bytes around the buggy address:
+  0x602000002900: fa fa fd fd fa fa fd fa fa fa fd fd fa fa 00 03
+  0x602000002980: fa fa fd fa fa fa 07 fa fa fa fd fd fa fa 00 05
+  0x602000002a00: fa fa fd fa fa fa 05 fa fa fa fd fd fa fa 00 01
+  0x602000002a80: fa fa fd fa fa fa 00 fa fa fa 06 fa fa fa fd fa
+  0x602000002b00: fa fa fd fa fa fa fd fd fa fa fd fa fa fa fd fa
+=>0x602000002b80: fa fa 00 fa fa fa fd fa fa fa fd fa fa fa 00[04]
+  0x602000002c00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x602000002c80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x602000002d00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x602000002d80: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x602000002e00: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==27404==ABORTING

@@ -148,9 +148,85 @@ Alternatively, you can build and install Bento4 using [vcpkg](https://github.com
 
 The Bento4 port in vcpkg is kept up to date by Microsoft team members and community contributors. If the version is out of date, please [create an issue or pull request](https://github.com/Microsoft/vcpkg) on the vcpkg repository.
 
+Reading Edited Video With Forward-Only Input
+--------------------------------------------
+
+`AP4_EditedSampleReader` (in `Ap4EditedSampleReader.h`) delivers the compressed
+samples of one video track in presentation (edit) order using only forward reads
+of the source stream. It is meant for the "fast start" preview case where the
+`moov` atom has been parsed but the media data can only be consumed once, in
+physical order — for example when the input is an already-open pipe.
+
+Samples that must be delivered later but whose bytes lie behind the physical
+read frontier are copied into a caller-supplied scratch stream. The amount of
+scratch space required is bounded and can be queried before any media is read:
+
+```cpp
+#include "Ap4.h"
+
+// The caller owns both streams and the track.
+//   source : positioned at the first byte of the mdat payload;
+//            Tell()/GetSize() work, Seek() is never used.
+//   scratch: empty, seekable, read/write; all accesses stay in [0, capacity).
+AP4_EditedSampleReader* reader = NULL;
+AP4_Result result = AP4_EditedSampleReader::Create(track,
+                                                   source,
+                                                   scratch,
+                                                   capacity,
+                                                   reader);
+if (AP4_FAILED(result)) { /* AP4_ERROR_OUT_OF_RANGE if capacity is too small */ }
+
+// The time base used by the movie_begin/movie_duration fields below is the
+// least common multiple of the movie and media time scales.
+AP4_UI32 common_time_scale = reader->GetTimeScale();
+AP4_UI64 required           = reader->GetRequiredSpoolBytes();
+
+AP4_EditedSampleReader::Packet packet;
+for (;;) {
+    result = reader->ReadNext(packet);
+    if (result == AP4_ERROR_EOS) break;
+    if (AP4_FAILED(result)) break;
+
+    if (packet.kind == AP4_EditedSampleReader::GAP) {
+        // an empty edit: no payload, movie_begin/movie_duration give the hole
+    } else {
+        // packet.payload holds the compressed bytes; dts/cts/duration are the
+        // original media values; movie_begin/movie_duration place the visible
+        // part of the frame on the movie timeline.
+    }
+}
+delete reader;
+```
+
+Semantics worth knowing:
+
+ * `GetRequiredSpoolBytes()` is computed at creation time by simulating the
+   delivery order: advance the physical read frontier to the end of each
+   sample, spool every sample that still has a current or future reference,
+   deliver it, and release it after its last use. The peak live byte count is
+   the requirement. Values below it are rejected at `Create` time; a capacity
+   exactly equal to it always works.
+ * `Packet::source_sample_index` is `AP4_Ordinal(-1)` for a GAP packet, whose
+   payload is empty and whose source fields are zero.
+ * A MEDIA packet may be a hidden pre-roll frame that is delivered only to seed
+   an independently decodable chain; its `movie_begin` and `movie_duration` are
+   both zero.
+ * A track without an `elst` plays in full. `elst` entries with rate 1 and a
+   non-negative `media_time` are supported, as are empty entries
+   (`media_time == -1`); other rates, including 1.5, are rejected.
+ * Only forward `ReadPartial` calls and a fixed skip buffer are used on the
+   source; the reader never seeks it. The scratch stream is only ever accessed
+   within `[0, capacity)`.
+
+The `Source/C++/Apps/EditedPreview` example exercises the reader end to end:
+
+    editedpreview <input.mp4> <scratch-file> <output.bin> <capacity>
+
+It exports every MEDIA payload (together with the timing fields) to
+`output.bin`.
+
 Release Notes
 -------------
-
 ### 1.6.0-638
   * support multi-bitrate audio
   * new docs using MkDocs

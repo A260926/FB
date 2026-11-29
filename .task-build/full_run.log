@@ -1,0 +1,26 @@
+CASE forward basic checks=14
+CASE forward repeated_edits checks=7
+CASE forward preview_input checks=7
+CASE forward description_switch checks=10
+GROUP forward cases=4 checks=38 COMPLETE
+CASE budget peak_and_minus_one checks=16
+CASE budget fragmented_reuse checks=6
+CASE budget all_empty_zero checks=8
+CASE budget empty_no_elst checks=8
+GROUP budget cases=4 checks=38 COMPLETE
+CASE timeline signed_ctts_v1 checks=5
+CASE timeline elst_rates_windows checks=6
+GROUP timeline cases=2 checks=11 COMPLETE
+CASE errors rate_1_5 checks=10
+CASE errors short_read checks=5
+CASE errors scratch_failure checks=4
+CASE errors physical_overlap checks=4
+CASE errors old_reading checks=20
+GROUP errors cases=5 checks=43 COMPLETE
+TARGET_COMPLETE cases=15
+WROTE 6 MEDIA packets, peak spool = 31
+VERIFIED 6 MEDIA packets
+ROUNDTRIP sample=0 dts=0 bytes=IJKL
+ROUNDTRIP sample=1 dts=10 bytes=ABCD
+ROUNDTRIP sample=2 dts=20 bytes=EFGH
+BASELINE_REAL_FILE_WRITER_AND_SAMPLE_READ_OK
