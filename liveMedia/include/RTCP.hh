@@ -30,6 +30,9 @@ along with this library; if not, write to the Free Software Foundation, Inc.,
 #ifndef _SRTP_CRYPTOGRAPHIC_CONTEXT_HH
 #include "SRTPCryptographicContext.hh"
 #endif
+#ifndef _RTCP_BITRATE_CONTROLLER_HH
+#include "RTCPBitrateController.hh"
+#endif
 #include <time.h>
 
 class SDESItem {
@@ -129,6 +132,17 @@ public:
   void injectReport(u_int8_t const* packet, unsigned packetSize, struct sockaddr_storage const& fromAddress);
     // Allows an outside party to inject an RTCP report (from other than the network interface)
 
+  // Receive-side TMMBR bitrate control (disabled by default).  Only for a
+  // plaintext sender (a RTPSink, no SRTCP).  See RTCPBitrateController.hh.
+  Boolean enableTMMBR(unsigned ttlUS, unsigned guardUS, unsigned packetsPerSecond,
+                      TMMBRLimitHandler* limitHandler, void* limitData,
+                      TMMBRClock* clock = NULL, void* clockData = NULL,
+                      TMMBRSendHandler* sendHandler = NULL, void* sendData = NULL);
+  void disableTMMBR();
+  void setTMMBRPacketRate(unsigned packetsPerSecond);
+  void tickTMMBR();
+  uint64_t currentTMMBRLimit() const;
+
 protected:
   RTCPInstance(UsageEnvironment& env, Groupsock* RTPgs, unsigned totSessionBW,
 	       unsigned char const* cname,
@@ -147,6 +161,8 @@ private:
   // redefined virtual functions:
   virtual Boolean isRTCPInstance() const;
 
+  friend class RTCPBitrateController;
+
 private:
   Boolean addReport(Boolean alwaysAdd = False);
     void addSR();
@@ -160,12 +176,19 @@ private:
 
   void sendBuiltPacket();
 
+  // Used by RTCPBitrateController:
+  Boolean sendTMMBNNotification(unsigned char const* fci, unsigned numFCI,
+                                TMMBRSendHandler* sendHandler, void* sendData);
+  void enqueueTMMBNCompound(unsigned char const* fci, unsigned numFCI);
+  void resetOutBuf();
+
   static void onExpire(RTCPInstance* instance);
   void onExpire1();
 
   static void incomingReportHandler(RTCPInstance* instance, int /*mask*/);
   void processIncomingReport(unsigned packetSize, struct sockaddr_storage const& fromAddressAndPort,
 			     int tcpSocketNum, unsigned char tcpStreamChannelId);
+  void processTMMBRFeedback(unsigned char const* packet, unsigned packetSize);
   void onReceive(int typeOfPacket, int totPacketSize, u_int32_t ssrc);
 
 private:
@@ -210,6 +233,8 @@ private:
   AddressPortLookupTable* fSpecificRRHandlerTable;
   RTCPAppHandlerFunc* fAppHandlerTask;
   void* fAppHandlerClientData;
+
+  RTCPBitrateController* fTMMBR;
 
 public: // because this stuff is used by an external "C" function
   void schedule(double nextTime);

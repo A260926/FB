@@ -182,6 +182,7 @@ RTCPInstance::RTCPInstance(UsageEnvironment& env, Groupsock* RTCPgs,
   fprintf(stderr, "RTCPInstance[%p]::RTCPInstance()\n", this);
 #endif
   setupForSRTCP();
+  fTMMBR = new RTCPBitrateController(*this);
 
   if (fTotSessionBW == 0) { // not allowed!
     env << "RTCPInstance::RTCPInstance error: totSessionBW parameter should not be zero!\n";
@@ -257,6 +258,7 @@ RTCPInstance::~RTCPInstance() {
   delete fKnownMembers;
   delete fOutBuf;
   delete[] fInBuf;
+  delete fTMMBR;
 }
 
 void RTCPInstance::noteArrivingRR(struct sockaddr_storage const& fromAddressAndPort,
@@ -433,6 +435,100 @@ void RTCPInstance::sendAppPacket(u_int8_t subtype, char const* name,
   sendBuiltPacket();
 }
 
+////////// TMMBR bitrate control //////////
+
+Boolean RTCPInstance
+::enableTMMBR(unsigned ttlUS, unsigned guardUS, unsigned packetsPerSecond,
+              TMMBRLimitHandler* limitHandler, void* limitData,
+              TMMBRClock* clock, void* clockData,
+              TMMBRSendHandler* sendHandler, void* sendData) {
+  if (fTMMBR == NULL) return False;
+  return fTMMBR->enable(ttlUS, guardUS, packetsPerSecond,
+                        limitHandler, limitData, clock, clockData,
+                        sendHandler, sendData);
+}
+
+void RTCPInstance::disableTMMBR() {
+  if (fTMMBR != NULL) fTMMBR->disable(True);
+}
+
+void RTCPInstance::setTMMBRPacketRate(unsigned packetsPerSecond) {
+  if (fTMMBR != NULL) fTMMBR->setPacketRate(packetsPerSecond);
+}
+
+void RTCPInstance::tickTMMBR() {
+  if (fTMMBR != NULL) fTMMBR->tick();
+}
+
+uint64_t RTCPInstance::currentTMMBRLimit() const {
+  return fTMMBR != NULL ? fTMMBR->currentLimit() : UINT64_MAX;
+}
+
+void RTCPInstance::resetOutBuf() {
+  if (fOutBuf != NULL) fOutBuf->resetOffset();
+}
+
+void RTCPInstance::enqueueTMMBNCompound(unsigned char const* fci, unsigned numFCI) {
+  if (fSink == NULL) return;
+  // A local SR, built from our sink, with no risk of disturbing the sink's
+  // preset-timestamp bookkeeping:
+  enqueueCommonReportPrefix(RTCP_PT_SR, fSink->SSRC(), 5 /* extra words */);
+
+  struct timeval timeNow;
+  gettimeofday(&timeNow, NULL);
+  fOutBuf->enqueueWord(timeNow.tv_sec + 0x83AA7E80);
+  double fractionalPart = (timeNow.tv_usec/15625.0)*0x04000000;
+  fOutBuf->enqueueWord((unsigned)(fractionalPart+0.5));
+
+  unsigned rtpTimestamp = 0;
+  if (!fSink->nextTimestampHasBeenPreset()) {
+    rtpTimestamp = fSink->convertToRTPTimestamp(timeNow);
+  }
+  fOutBuf->enqueueWord(rtpTimestamp);
+
+  fOutBuf->enqueueWord(fSink->packetCount());
+  fOutBuf->enqueueWord(fSink->octetCount());
+
+  enqueueCommonReportSuffix();
+
+  // Then a SDES:
+  addSDES();
+
+  // Finally, the TMMBN.  FMT=4 (in the 'count' field), common media SSRC 0;
+  // each FCI identifies the boundary owner and keeps its original word.
+  u_int32_t rtcpHdr = 0x80000000; // version 2, no padding
+  rtcpHdr |= (4<<24); // FMT=4: TMMBN
+  rtcpHdr |= (RTCP_PT_RTPFB<<16);
+  rtcpHdr |= (2 + 2*numFCI); // words after the header word: SSRC + media SSRC + one word per FCI
+  fOutBuf->enqueueWord(rtcpHdr);
+  fOutBuf->enqueueWord(fSink->SSRC());
+  fOutBuf->enqueueWord(0);
+  for (unsigned i = 0; i < numFCI; ++i) {
+    fOutBuf->enqueue(fci + 8*i, 8);
+  }
+}
+
+Boolean RTCPInstance
+::sendTMMBNNotification(unsigned char const* fci, unsigned numFCI,
+                        TMMBRSendHandler* sendHandler, void* sendData) {
+  if (fSink == NULL || fOutBuf == NULL || fCrypto != NULL) return False;
+
+  resetOutBuf();
+  enqueueTMMBNCompound(fci, numFCI);
+  unsigned packetSize = fOutBuf->curPacketSize();
+
+  if (sendHandler != NULL) {
+    // The replacement sink gets the complete plaintext compound packet.
+    Boolean ok = (*sendHandler)(sendData, fOutBuf->packet(), packetSize);
+    fOutBuf->resetOffset();
+    return ok;
+  }
+
+  // Use the existing RTCP output path:
+  sendBuiltPacket();
+  return True;
+}
+
 void RTCPInstance::setStreamSocket(int sockNum, unsigned char streamChannelId,
 				   TLSState* tlsState) {
   // Turn off background read handling:
@@ -594,6 +690,7 @@ void RTCPInstance
     fprintf(stderr, "\n");
 #endif
     int totPacketSize = IP_UDP_HDR_SIZE + packetSize;
+    unsigned const compoundPacketSize = packetSize; // "packetSize" is consumed below
 
     // Check the RTCP packet for validity:
     // It must at least contain a header (4 bytes), and this header
@@ -934,6 +1031,13 @@ void RTCPInstance
 #endif
     }
 
+    // If TMMBR bitrate control is enabled, let it process the whole compound
+    // report (validating any TMMBR/BYE before committing anything).  This uses
+    // the same production path as the network receive path.
+    if (fTMMBR != NULL && fTMMBR->enabled()) {
+      processTMMBRFeedback(fInBuf, compoundPacketSize);
+    }
+
     onReceive(typeOfPacket, totPacketSize, reportSenderSSRC);
 
     // Finally, if we need to call a "BYE" handler, do so now (in case it causes "this" to get deleted):
@@ -950,6 +1054,10 @@ void RTCPInstance
       }
     }
   } while (0);
+}
+
+void RTCPInstance::processTMMBRFeedback(unsigned char const* packet, unsigned packetSize) {
+  if (fTMMBR != NULL) fTMMBR->processCompound(packet, packetSize);
 }
 
 void RTCPInstance::onReceive(int typeOfPacket, int totPacketSize, u_int32_t ssrc) {
