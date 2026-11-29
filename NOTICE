@@ -1,0 +1,17 @@
+Source: https://github.com/Distrotech/libmpeg2
+Commit: 82f416d4504447a61bf1d49f69d67e895c25cc30
+The retained include/ and libmpeg2/ production files are unmodified upstream
+GPL-2.0-or-later sources. See COPYING and per-file copyright notices.
+This is a scalar synthetic build; SIMD, video devices, converters, upstream
+frontends and autotools distribution scaffolding were omitted.
+Makefile, config.h and task_support are local portable build/test scaffolding.
+The fixture generator and its synthetic source pixels are CC0-1.0.
+fixtures/telecine.m2v was encoded from those pixels by FFmpeg,
+then completed with sequence_end_code and zero parser lookahead bytes.
+The target build does not use FFmpeg, Python, package caches or network services.
+
+Repair additions: fixtures/witness-a.m2v and witness-b.m2v are encoded from
+CC0-1.0 task_support/witness_source.c constant-plane pixels. Their fixed bytes
+were completed with sequence_end_code and zero lookahead. task_support's
+witness contract, source decoder and stricter consumers are runtime scaffolding,
+not an IVTC implementation.
