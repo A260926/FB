@@ -16,6 +16,8 @@ experimental/
 example
 dist*/
 .idea/
+.task-build/
+*.o
 
 # vscode
 .vscode/*

@@ -349,7 +349,10 @@ $ g++ -std=c++17 -fopenmp -O3 -w minpt.cpp -lstdc++fs -o minpt
 
 ### Usage
 
-All command line arguments are positional and required.
+All command line arguments are positional and required. An optional
+`--grin y0 y1 n0 k maxArc` block can be appended after the 19 arguments to
+render through a gradient-index medium; without it the original path tracer
+runs unchanged.
 
 ```bash
 $ ./minpt \
@@ -357,8 +360,53 @@ $ ./minpt \
     spp max_path_length envmap_rotation image_width image_height \
     camera_pos_x camera_pos_y camera_pos_z \
     camera_lookat_pos_x camera_lookat_pos_y camera_lookat_pos_z \
-    vertical_fov focus_distance sensor_diagonal_length sensor_sensitivity
+    vertical_fov focus_distance sensor_diagonal_length sensor_sensitivity \
+    [--grin y0 y1 n0 k maxArc]
 ```
+
+#### Gradient-index (GRIN) mode
+
+The optional `--grin` arguments describe a stratified index field that varies
+only with the world height `y`:
+
+- `y < y0`: index `n = n0`
+- `y0 <= y <= y1`: index `n = n0 * exp(k * (y - y0))`
+- `y > y1`: index `n = n0 * exp(k * (y1 - y0))`
+
+The profile is continuous, with no boundary reflection, absorption or volume
+scattering. Rays follow the ray equation `dx/ds = u`,
+`du/ds = (grad n - u dot(u,grad n)) / n`, where `s` is the **true arc length**
+measured from the ray origin, so `maxArc` is a per-segment far clip in physical
+distance rather than the non-unit ray parameter used by the straight-line
+intersector.
+
+- The horizontal optical momentum `n*(u.x,u.z)` is conserved, so inside the
+  exponential layer the trajectory is integrated analytically and supports
+  turning points (a ray can reverse its vertical motion without leaving the
+  layer).
+- Each curved segment carries the radiance factor `(n_start/n_end)^2`. On a
+  miss, the environment light is queried with the tangent at the far end of
+  the arc, and the segment end index enters the factor as well.
+- GRIN mode reuses the original camera (`Obj::samp` on the sensor) and the
+  original triangle materials. Explicit light sampling and its MIS are
+  disabled; emitters are accumulated with full weight on a BSDF hit. Surface
+  scattering depth and Russian roulette follow the original convention; layer
+  boundaries and turning points consume neither depth nor random numbers.
+- Configuration validation: `y1 > y0`, `maxArc > arcMin >= 0`, `|k| <= 2`, and
+  the whole layer must keep `n` within `[0.25, 4]`; illegal values and
+  non-finite/zero rays raise `std::invalid_argument`.
+
+The curved-ray intersector (`intersectGrin`) walks the original scene BVH
+(`Scene::ns/ti/trs`) using conservative bounds derived from the true arc
+extrema, then solves the curve/triangle-plane roots inside the reached leaves.
+A trajectory embedded in a triangle plane is ignored, zero-area faces are
+skipped, tangential contacts count, and equal-distance ties resolve by object
+index then face order. `grinCounters.boundsTests` /
+`grinCounters.triangleTests` expose the real tree workload of the last query.
+
+When `k = 0` the medium is uniform and the GRIN path degenerates to an
+ordinary straight line (with every `(n_start/n_end)^2` factor equal to one).
+
 - General arguments
   - `scene_path`: Input path to `.obj` file
   - `envmap_path`: Input path to `.pfm` file for environment map ("": black background)
