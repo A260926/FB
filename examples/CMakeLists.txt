@@ -55,3 +55,7 @@ install(TARGETS vttsegmenter DESTINATION bin)
 #add_executable(rtmpspit rtmpspit.c  flv.c)
 #target_link_libraries(rtmpspit caption rtmp)
 #install(TARGETS rtmpspit DESTINATION bin)
+
+add_executable(flv-split flv_split_main.c)
+target_link_libraries(flv-split caption)
+install(TARGETS flv-split DESTINATION bin)

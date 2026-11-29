@@ -52,8 +52,10 @@ set(CAPTION_SOURCES
   src/eia608.c
   src/eia608_charmap.c
   src/eia608_from_utf8.c
+  src/flv_splitter.c
   src/mpeg.c
   src/scc.c
+  src/sei_wire.c
   src/srt.c
   src/utf8.c
   src/vtt.c
@@ -65,7 +67,9 @@ set(CAPTION_HEADERS
   caption/cea708.h
   caption/eia608.h
   caption/eia608_charmap.h
+  caption/flv_splitter.h
   caption/mpeg.h
+  caption/sei_wire.h
   caption/scc.h
   caption/srt.h
   caption/utf8.h

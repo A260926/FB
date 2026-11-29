@@ -16,6 +16,7 @@ All tools accept flv as either a file path, or via stdio. use `-` to specify std
 - `flv+scc` - same as flv+srt, but accepts an scc as input. However pin on/rool up is available as it is already encoded in the scc.
 - `scc2srt` - converts an scc file to a srt file
 - `ts2srt` - same as flv2srt, but reads from a mpeg2 transport stream
+- `flv-split` - splits one AVC/FLV into four FLVs, one per caption service (CC1..CC4), without re-encoding audio or video. Audio, script and non-caption SEI data are passed through; only the ATSC GA94 608 entries are projected. Usage: `flv-split in.flv out1.flv out2.flv out3.flv out4.flv`
 
 - add_captions - A shell script that utilizes ffmpeg to remux files to/from flv to simplify captioning
 non flv file. This tool is not installed by `make install`, and serves primarily as an example.

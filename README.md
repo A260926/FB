@@ -14,6 +14,55 @@ In addition, utility functions to create h.264 SEI (Supplementary enhancement in
 
 H.264 utility functions are limited to wrapping the 708 payload into a SEI NALU. This is accomplished by prepending the 708 payload with 3 bytes (nal_unit_type = 6, payloadType = 4, and PayloadSize = variable), and appending a stop bit encoded into a full byte (with a value of 127). In addition if the 708 payload contains an emulated start code, a three byte sequence equaling 0,0,1 an emulation prevention byte (3) is inserted. Functions to reverse this operation are also provided.
 
+## SEI wire codec
+`caption/sei_wire.h` exposes a standalone SEI wire codec that shares the message
+chain (`sei_t` / `sei_message_t`) with the rest of the library:
+
+- `caption_sei_decode(sei_t *out, const uint8_t *nal, size_t size)` takes a
+  complete H.264 SEI NAL (including the `0x06` header and the trailing stop
+  byte) and fills `out` (which must already be `sei_init`ed and empty) with an
+  independent message chain at timestamp 0. On failure it returns -1 and
+  `out` stays empty.
+- `caption_sei_encode(const sei_t *in, uint8_t **out, size_t *size)` allocates
+  an independent NAL (owned by the caller). An empty chain becomes `06 80`.
+  Escaping is applied over the complete RBSP, so zero runs that span a message
+  header or a payload boundary are escaped too.
+
+The legacy `sei_parse` (payload without the NAL header) and `sei_render`
+(result with the NAL header) entry points use the same implementation.
+
+## FLV caption splitter
+`caption/flv_splitter.h` distributes one AVC/FLV stream to four caption
+services without re-encoding audio or video. Service 1..4 carry CC1..CC4.
+Every output is a complete FLV (header plus tags); only US ATSC GA94
+`user_data_type_code` 3 SEI 608 entries are projected. Native 708, invalid
+entries, padding, other providers/countries and non-caption SEI messages pass
+through untouched, and message order is preserved.
+
+Routing is derived from the original input stream, not from the four filtered
+outputs: each field starts on its first channel, and preambles, mid-row codes,
+special/extended characters and channel-carrying controls update the selection
+while basic characters inherit it. Field 1 maps to CC1/CC2 and field 2 to
+CC3/CC4. Field 2 XDS sequences (which may span tags) are kept in all four
+outputs and do not change the selection.
+
+Backpressure and ownership:
+
+- `caption_flv_splitter_new(max_tag, emit, opaque)` requires `max_tag >= 13`
+  (one complete tag: 11-byte header + body + 4-byte PreviousTagSize).
+- The callback receives a borrowed buffer that is valid only for the call; the
+  splitter never frees caller memory and the callback must not modify the
+  buffer. Return 0 to accept, 1 to pause, -1 to abort. Services are offered in
+  order 1..4; after a pause only the not-yet-accepted service is retried with
+  the same bytes.
+- `caption_flv_splitter_feed(ctx, data, size, &consumed)` consumes whole
+  headers/tags only after all four outputs are accepted, so `*consumed` is the
+  number of input bytes actually taken. Feed zero bytes to re-drive pending
+  output.
+- `caption_flv_splitter_finish` is idempotent after success; a truncated or
+  malformed stream, or a callback abort, permanently fails the splitter.
+- `caption_flv_splitter_free` discards pending output; it never flushes it.
+
 ## Characters
 | | | | | | | | | | | | | | | | | |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
