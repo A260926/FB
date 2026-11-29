@@ -1,0 +1,25 @@
+CASE generation primitives_have_tangents checks=22
+CASE generation mirrored_uv_split checks=21
+CASE generation shared_quad_no_split checks=14
+CASE generation fallback_frames checks=9
+CASE generation periodic_uv_copies checks=28
+CASE generation sphere_poles checks=7
+CASE generation nonunit_normals checks=10
+CASE generation recompute_twice checks=4
+GROUP generation cases=8 checks=115 COMPLETE
+CASE records clone_records checks=12
+CASE records merge_records checks=14
+CASE records unweld_records checks=37
+GROUP records cases=3 checks=63 COMPLETE
+CASE transforms rotate_translate checks=7
+CASE transforms nonuniform_reflect_scale checks=6
+CASE transforms pipeline_chain checks=13
+GROUP transforms cases=3 checks=26 COMPLETE
+CASE invalidation normals_recompute checks=16
+CASE invalidation weld_and_degenerate checks=6
+CASE invalidation singular_scale checks=4
+CASE invalidation bad_inputs checks=12
+CASE invalidation alloc_failure_injection checks=68
+CASE invalidation capacity_overflow checks=5
+GROUP invalidation cases=6 checks=111 COMPLETE
+TARGET_COMPLETE cases=20

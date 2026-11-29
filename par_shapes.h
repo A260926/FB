@@ -17,9 +17,9 @@
 // also a flattened list of three-tuples (16-bit uints).  Triangles are always
 // oriented such that their front face winds counter-clockwise.
 //
-// Optionally, meshes can contain 3D normals (one per vertex), and 2D texture
-// coordinates (one per vertex).  That's it!  If you need something fancier,
-// look elsewhere.
+// Optionally, meshes can contain 3D normals (one per vertex), 2D texture
+// coordinates (one per vertex), and 4-tuple tangent frames (one per vertex).
+// That's it!  If you need something fancier, look elsewhere.
 //
 // Distributed under the MIT License, see bottom of file.
 
@@ -54,6 +54,7 @@ typedef struct par_shapes_mesh_s {
     int ntriangles;          // Number of triangles
     float* normals;          // Optional list of 3-tuples (X Y Z X Y Z...)
     float* tcoords;          // Optional list of 2-tuples (U V U V U V...)
+    float* tangents;         // Optional list of 4-tuples (X Y Z W X Y Z W...)
 } par_shapes_mesh;
 
 void par_shapes_free_mesh(par_shapes_mesh*);
@@ -175,6 +176,18 @@ par_shapes_mesh* par_shapes_weld(par_shapes_mesh const*, float epsilon,
 // Compute smooth normals by averaging adjacent facet normals.
 void par_shapes_compute_normals(par_shapes_mesh* m);
 
+// Compute per-point tangent frames from the existing positions, normals, and
+// texture coordinates.  Each tangent is a 4-tuple: XYZ is a unit tangent
+// orthogonal to the point normal, and W is +-1 such that the bitangent is
+// W * cross(N, T).  Corners whose UV derivatives disagree in handedness are
+// split: the first-handedness class stays on the original point and copies
+// for the other class are appended after the original points.  On success
+// the mesh arrays (and any previous tangents) are replaced and true is
+// returned.  Returns false, leaving the mesh untouched, when required
+// streams are missing or invalid, when indices are out of range, or when
+// the result cannot be represented with PAR_SHAPES_T indices.
+bool par_shapes_compute_tangents(par_shapes_mesh*);
+
 // Global Config ---------------------------------------------------------------
 
 void par_shapes_set_epsilon_welded_normals(float epsilon);
@@ -225,6 +238,7 @@ void par_shapes__connect(par_shapes_mesh* scene, par_shapes_mesh* cylinder,
 #include <string.h>
 #include <math.h>
 #include <errno.h>
+#include <limits.h>
 
 static float par_shapes__epsilon_welded_normals = 0.001;
 static float par_shapes__epsilon_degenerate_sphere = 0.0001;
@@ -237,6 +251,8 @@ static void par_shapes__cylinder(float const* uv, float* xyz, void*);
 static void par_shapes__cone(float const* uv, float* xyz, void*);
 static void par_shapes__torus(float const* uv, float* xyz, void*);
 static void par_shapes__trefoil(float const* uv, float* xyz, void*);
+static par_shapes_mesh* par_shapes__create_parametric_grid(par_shapes_fn,
+    int slices, int stacks, void* userdata);
 
 struct osn_context;
 static int par__simplex_noise(int64_t seed, struct osn_context** ctx);
@@ -326,6 +342,8 @@ static float par_shapes__sqrdist3(float const* a, float const* b)
 void par_shapes__compute_welded_normals(par_shapes_mesh* m)
 {
     const float epsilon = par_shapes__epsilon_welded_normals;
+    PAR_FREE(m->tangents);
+    m->tangents = 0;
     m->normals = PAR_MALLOC(float, m->npoints * 3);
     PAR_SHAPES_T* weldmap = PAR_MALLOC(PAR_SHAPES_T, m->npoints);
     par_shapes_mesh* welded = par_shapes_weld(m, epsilon, weldmap);
@@ -374,9 +392,15 @@ par_shapes_mesh* par_shapes_create_parametric_sphere(int slices, int stacks)
     if (slices < 3 || stacks < 3) {
         return 0;
     }
-    par_shapes_mesh* m = par_shapes_create_parametric(par_shapes__sphere,
-        slices, stacks, 0);
-    par_shapes_remove_degenerate(m, par_shapes__epsilon_degenerate_sphere);
+    par_shapes_mesh* m = par_shapes__create_parametric_grid(
+        par_shapes__sphere, slices, stacks, 0);
+    if (m) {
+        par_shapes_remove_degenerate(m, par_shapes__epsilon_degenerate_sphere);
+        if (!par_shapes_compute_tangents(m)) {
+            par_shapes_free_mesh(m);
+            return 0;
+        }
+    }
     return m;
 }
 
@@ -385,9 +409,15 @@ par_shapes_mesh* par_shapes_create_hemisphere(int slices, int stacks)
     if (slices < 3 || stacks < 3) {
         return 0;
     }
-    par_shapes_mesh* m = par_shapes_create_parametric(par_shapes__hemisphere,
-        slices, stacks, 0);
-    par_shapes_remove_degenerate(m, par_shapes__epsilon_degenerate_sphere);
+    par_shapes_mesh* m = par_shapes__create_parametric_grid(
+        par_shapes__hemisphere, slices, stacks, 0);
+    if (m) {
+        par_shapes_remove_degenerate(m, par_shapes__epsilon_degenerate_sphere);
+        if (!par_shapes_compute_tangents(m)) {
+            par_shapes_free_mesh(m);
+            return 0;
+        }
+    }
     return m;
 }
 
@@ -445,6 +475,18 @@ par_shapes_mesh* par_shapes_create_plane(int slices, int stacks)
 }
 
 par_shapes_mesh* par_shapes_create_parametric(par_shapes_fn fn,
+    int slices, int stacks, void* userdata)
+{
+    par_shapes_mesh* mesh = par_shapes__create_parametric_grid(fn, slices,
+        stacks, userdata);
+    if (mesh && !par_shapes_compute_tangents(mesh)) {
+        par_shapes_free_mesh(mesh);
+        return 0;
+    }
+    return mesh;
+}
+
+static par_shapes_mesh* par_shapes__create_parametric_grid(par_shapes_fn fn,
     int slices, int stacks, void* userdata)
 {
     par_shapes_mesh* mesh = PAR_CALLOC(par_shapes_mesh, 1);
@@ -506,6 +548,7 @@ void par_shapes_free_mesh(par_shapes_mesh* mesh)
     PAR_FREE(mesh->triangles);
     PAR_FREE(mesh->normals);
     PAR_FREE(mesh->tcoords);
+    PAR_FREE(mesh->tangents);
     PAR_FREE(mesh);
 }
 
@@ -687,11 +730,21 @@ void par_shapes_merge(par_shapes_mesh* dst, par_shapes_mesh const* src)
     int old_dst_npoints = dst->npoints;
     int npoints = dst->npoints + src->npoints;
     int vecsize = sizeof(float) * 3;
+    bool dst_empty = dst->npoints == 0 && dst->ntriangles == 0;
+    bool src_empty = src->npoints == 0 && src->ntriangles == 0;
+    bool both = !dst_empty && !src_empty;
+    bool keep_normals = !both || (dst->normals && src->normals);
+    bool keep_tcoords = !both || (dst->tcoords && src->tcoords);
+    bool keep_tangents = !both || (dst->tangents && src->tangents &&
+        keep_normals && keep_tcoords);
     dst->points = PAR_SHAPES_REALLOC(float, dst->points, 3 * npoints,
         3 * old_dst_npoints);
     memcpy(dst->points + 3 * dst->npoints, src->points, vecsize * src->npoints);
     dst->npoints = npoints;
-    if (src->normals || dst->normals) {
+    if (!keep_normals) {
+        PAR_FREE(dst->normals);
+        dst->normals = 0;
+    } else if (src->normals || dst->normals) {
         dst->normals = PAR_SHAPES_REALLOC(float, dst->normals, 3 * npoints,
             3 * old_dst_npoints);
         if (src->normals) {
@@ -699,13 +752,27 @@ void par_shapes_merge(par_shapes_mesh* dst, par_shapes_mesh const* src)
                 vecsize * src->npoints);
         }
     }
-    if (src->tcoords || dst->tcoords) {
+    if (!keep_tcoords) {
+        PAR_FREE(dst->tcoords);
+        dst->tcoords = 0;
+    } else if (src->tcoords || dst->tcoords) {
         int uvsize = sizeof(float) * 2;
         dst->tcoords = PAR_SHAPES_REALLOC(float, dst->tcoords, 2 * npoints,
             2 * old_dst_npoints);
         if (src->tcoords) {
             memcpy(dst->tcoords + 2 * offset, src->tcoords,
                 uvsize * src->npoints);
+        }
+    }
+    if (!keep_tangents) {
+        PAR_FREE(dst->tangents);
+        dst->tangents = 0;
+    } else if (src->tangents || dst->tangents) {
+        dst->tangents = PAR_SHAPES_REALLOC(float, dst->tangents, 4 * npoints,
+            4 * old_dst_npoints);
+        if (src->tangents) {
+            memcpy(dst->tangents + 4 * offset, src->tangents,
+                sizeof(float) * 4 * src->npoints);
         }
     }
     int ntriangles = dst->ntriangles + src->ntriangles;
@@ -827,10 +894,24 @@ void par_shapes_rotate(par_shapes_mesh* mesh, float radians, float const* axis)
             n[2] = z;
         }
     }
+    float* t = mesh->tangents;
+    if (t) {
+        for (int i = 0; i < mesh->npoints; i++, t += 4) {
+            float x = col0[0] * t[0] + col1[0] * t[1] + col2[0] * t[2];
+            float y = col0[1] * t[0] + col1[1] * t[1] + col2[1] * t[2];
+            float z = col0[2] * t[0] + col1[2] * t[1] + col2[2] * t[2];
+            t[0] = x;
+            t[1] = y;
+            t[2] = z;
+        }
+    }
 }
 
 void par_shapes_scale(par_shapes_mesh* m, float x, float y, float z)
 {
+    float sx = x;
+    float sy = y;
+    float sz = z;
     float* points = m->points;
     for (int i = 0; i < m->npoints; i++) {
         *points++ *= x;
@@ -856,6 +937,35 @@ void par_shapes_scale(par_shapes_mesh* m, float x, float y, float z)
             n[1] *= y;
             n[2] *= z;
             par_shapes__normalize3(n);
+        }
+    }
+    if (m->tangents) {
+        if (sx == 0 || sy == 0 || sz == 0) {
+            PAR_FREE(m->tangents);
+            m->tangents = 0;
+        } else {
+            float wsign = sx * sy * sz < 0 ? -1.0f : 1.0f;
+            float* t = m->tangents;
+            for (int i = 0; i < m->npoints; i++, t += 4) {
+                float tvec[3] = {t[0] * sx, t[1] * sy, t[2] * sz};
+                float const* nrm = m->normals ? m->normals + 3 * i : 0;
+                if (nrm) {
+                    float nn = nrm[0] * nrm[0] + nrm[1] * nrm[1] +
+                        nrm[2] * nrm[2];
+                    if (nn > 0) {
+                        float d = (tvec[0] * nrm[0] + tvec[1] * nrm[1] +
+                            tvec[2] * nrm[2]) / nn;
+                        tvec[0] -= d * nrm[0];
+                        tvec[1] -= d * nrm[1];
+                        tvec[2] -= d * nrm[2];
+                    }
+                }
+                par_shapes__normalize3(tvec);
+                t[0] = tvec[0];
+                t[1] = tvec[1];
+                t[2] = tvec[2];
+                t[3] *= wsign;
+            }
         }
     }
 }
@@ -1324,8 +1434,10 @@ par_shapes_mesh* par_shapes_create_lsystem(char const* text, int slices,
     // with L-systems, so remove them from the template shape.
     PAR_FREE(tube->normals);
     PAR_FREE(tube->tcoords);
+    PAR_FREE(tube->tangents);
     tube->normals = 0;
     tube->tcoords = 0;
+    tube->tangents = 0;
 
     const float xaxis[] = {1, 0, 0};
     const float yaxis[] = {0, 1, 0};
@@ -1444,6 +1556,45 @@ void par_shapes_unweld(par_shapes_mesh* mesh, bool create_indices)
     PAR_FREE(mesh->points);
     mesh->points = points;
     mesh->npoints = npoints;
+    if (mesh->normals) {
+        float* normals = PAR_MALLOC(float, 3 * npoints);
+        float* ndst = normals;
+        PAR_SHAPES_T const* nindex = mesh->triangles;
+        for (int i = 0; i < npoints; i++) {
+            float const* src = mesh->normals + 3 * (*nindex++);
+            *ndst++ = src[0];
+            *ndst++ = src[1];
+            *ndst++ = src[2];
+        }
+        PAR_FREE(mesh->normals);
+        mesh->normals = normals;
+    }
+    if (mesh->tcoords) {
+        float* tcoords = PAR_MALLOC(float, 2 * npoints);
+        float* tdst = tcoords;
+        PAR_SHAPES_T const* tindex = mesh->triangles;
+        for (int i = 0; i < npoints; i++) {
+            float const* src = mesh->tcoords + 2 * (*tindex++);
+            *tdst++ = src[0];
+            *tdst++ = src[1];
+        }
+        PAR_FREE(mesh->tcoords);
+        mesh->tcoords = tcoords;
+    }
+    if (mesh->tangents) {
+        float* tangents = PAR_MALLOC(float, 4 * npoints);
+        float* tdst = tangents;
+        PAR_SHAPES_T const* tindex = mesh->triangles;
+        for (int i = 0; i < npoints; i++) {
+            float const* src = mesh->tangents + 4 * (*tindex++);
+            *tdst++ = src[0];
+            *tdst++ = src[1];
+            *tdst++ = src[2];
+            *tdst++ = src[3];
+        }
+        PAR_FREE(mesh->tangents);
+        mesh->tangents = tangents;
+    }
     if (create_indices) {
         PAR_SHAPES_T* tris = PAR_MALLOC(PAR_SHAPES_T, 3 * mesh->ntriangles);
         PAR_SHAPES_T* index = tris;
@@ -1457,6 +1608,8 @@ void par_shapes_unweld(par_shapes_mesh* mesh, bool create_indices)
 
 void par_shapes_compute_normals(par_shapes_mesh* m)
 {
+    PAR_FREE(m->tangents);
+    m->tangents = 0;
     PAR_FREE(m->normals);
     m->normals = PAR_CALLOC(float, m->npoints * 3);
     PAR_SHAPES_T const* triangle = m->triangles;
@@ -1488,6 +1641,268 @@ void par_shapes_compute_normals(par_shapes_mesh* m)
     for (int p = 0; p < m->npoints; p++, normal += 3) {
         par_shapes__normalize3(normal);
     }
+}
+
+bool par_shapes_compute_tangents(par_shapes_mesh* mesh)
+{
+    if (!mesh || !mesh->points || !mesh->normals || !mesh->tcoords ||
+            !mesh->triangles || mesh->npoints <= 0 || mesh->ntriangles <= 0) {
+        return false;
+    }
+    int npoints = mesh->npoints;
+    int ntriangles = mesh->ntriangles;
+    if (npoints > INT_MAX / 2 || ntriangles > INT_MAX / 3) {
+        return false;
+    }
+    float const* points = mesh->points;
+    float const* normals = mesh->normals;
+    float const* tcoords = mesh->tcoords;
+    PAR_SHAPES_T const* triangles = mesh->triangles;
+    for (int i = 0; i < ntriangles * 3; i++) {
+        int64_t index = (int64_t) triangles[i];
+        if (index < 0 || index >= npoints) {
+            return false;
+        }
+    }
+    for (int i = 0; i < npoints; i++) {
+        float const* p = points + 3 * i;
+        float const* n = normals + 3 * i;
+        float const* uv = tcoords + 2 * i;
+        if (!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2]) ||
+                !isfinite(n[0]) || !isfinite(n[1]) || !isfinite(n[2]) ||
+                !isfinite(uv[0]) || !isfinite(uv[1])) {
+            return false;
+        }
+        double nlength = sqrt((double) n[0] * n[0] + (double) n[1] * n[1] +
+            (double) n[2] * n[2]);
+        if (!(nlength > 0.0) || !isfinite(nlength)) {
+            return false;
+        }
+    }
+
+    // Accumulate per-vertex frames in two independent handedness classes.
+    bool ok = false;
+    double* acc = 0;         // 2 classes x (T xyz, B xyz) per vertex
+    signed char* first = 0;  // first valid class seen: +1 / -1 / 0 (none)
+    int* other = 0;          // appended index + 1 for the second class
+    int* appsrc = 0;         // source vertex of each appended copy
+    PAR_SHAPES_T* ntris = 0;
+    float* npts = 0;
+    float* nnrm = 0;
+    float* nuv = 0;
+    float* ntan = 0;
+    int nappended = 0;
+    acc = PAR_CALLOC(double, (size_t) npoints * 12);
+    first = PAR_CALLOC(signed char, npoints);
+    other = PAR_CALLOC(int, npoints);
+    appsrc = PAR_MALLOC(int, npoints);
+    ntris = PAR_MALLOC(PAR_SHAPES_T, 3 * ntriangles);
+    if (!acc || !first || !other || !appsrc || !ntris) {
+        goto done;
+    }
+    memcpy(ntris, triangles, sizeof(PAR_SHAPES_T) * 3 * ntriangles);
+    for (int f = 0; f < ntriangles; f++) {
+        int i0 = ntris[3 * f + 0];
+        int i1 = ntris[3 * f + 1];
+        int i2 = ntris[3 * f + 2];
+        float const* p0 = points + 3 * i0;
+        float const* p1 = points + 3 * i1;
+        float const* p2 = points + 3 * i2;
+        // Edge and UV derivatives are computed in double precision: float
+        // products then stay exact, so exactly-degenerate faces measure a
+        // zero cross-product length even with fused multiply-add enabled.
+        double e1[3] = {(double) p1[0] - p0[0], (double) p1[1] - p0[1],
+            (double) p1[2] - p0[2]};
+        double e2[3] = {(double) p2[0] - p0[0], (double) p2[1] - p0[1],
+            (double) p2[2] - p0[2]};
+        double cp[3] = {
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0]
+        };
+        double area = sqrt(cp[0] * cp[0] + cp[1] * cp[1] + cp[2] * cp[2]);
+        float const* uv0 = tcoords + 2 * i0;
+        float const* uv1 = tcoords + 2 * i1;
+        float const* uv2 = tcoords + 2 * i2;
+        double du1 = (double) uv1[0] - uv0[0];
+        double dv1 = (double) uv1[1] - uv0[1];
+        double du2 = (double) uv2[0] - uv0[0];
+        double dv2 = (double) uv2[1] - uv0[1];
+        double det = du1 * dv2 - du2 * dv1;
+        if (area <= 1e-12 || fabs(det) <= 1e-12) {
+            continue;
+        }
+        double tdir[3] = {
+            (e1[0] * dv2 - e2[0] * dv1) / det,
+            (e1[1] * dv2 - e2[1] * dv1) / det,
+            (e1[2] * dv2 - e2[2] * dv1) / det
+        };
+        double bdir[3] = {
+            (e2[0] * du1 - e1[0] * du2) / det,
+            (e2[1] * du1 - e1[1] * du2) / det,
+            (e2[2] * du1 - e1[2] * du2) / det
+        };
+        for (int c = 0; c < 3; c++) {
+            int v = c == 0 ? i0 : (c == 1 ? i1 : i2);
+            float const* np = normals + 3 * v;
+            double nl = sqrt((double) np[0] * np[0] + (double) np[1] * np[1] +
+                (double) np[2] * np[2]);
+            double nx = np[0] / nl;
+            double ny = np[1] / nl;
+            double nz = np[2] / nl;
+            double cx = ny * tdir[2] - nz * tdir[1];
+            double cy = nz * tdir[0] - nx * tdir[2];
+            double cz = nx * tdir[1] - ny * tdir[0];
+            double s = cx * bdir[0] + cy * bdir[1] + cz * bdir[2];
+            if (fabs(s) <= 1e-12) {
+                continue;
+            }
+            int cls = s > 0 ? 0 : 1;
+            double* a = acc + ((size_t) v * 2 + cls) * 6;
+            a[0] += area * tdir[0];
+            a[1] += area * tdir[1];
+            a[2] += area * tdir[2];
+            a[3] += area * bdir[0];
+            a[4] += area * bdir[1];
+            a[5] += area * bdir[2];
+            signed char sgn = s > 0 ? 1 : -1;
+            if (first[v] == 0) {
+                first[v] = sgn;
+            } else if (first[v] != sgn) {
+                if (other[v] == 0) {
+                    other[v] = npoints + nappended + 1;
+                    appsrc[nappended++] = v;
+                }
+                ntris[3 * f + c] = (PAR_SHAPES_T) (other[v] - 1);
+            }
+        }
+    }
+    if ((uint64_t) (npoints + nappended) - 1 >
+            (uint64_t) ((PAR_SHAPES_T) -1) ||
+            (uint64_t) (npoints + nappended) >
+            (uint64_t) ((size_t) -1) / (sizeof(float) * 4)) {
+        goto done;
+    }
+    {
+        int total = npoints + nappended;
+        npts = PAR_MALLOC(float, 3 * total);
+        nnrm = PAR_MALLOC(float, 3 * total);
+        nuv = PAR_MALLOC(float, 2 * total);
+        ntan = PAR_MALLOC(float, 4 * total);
+        if (!npts || !nnrm || !nuv || !ntan) {
+            goto done;
+        }
+        memcpy(npts, points, sizeof(float) * 3 * npoints);
+        memcpy(nnrm, normals, sizeof(float) * 3 * npoints);
+        memcpy(nuv, tcoords, sizeof(float) * 2 * npoints);
+        for (int j = 0; j < nappended; j++) {
+            int src = appsrc[j];
+            memcpy(npts + 3 * (npoints + j), points + 3 * src,
+                sizeof(float) * 3);
+            memcpy(nnrm + 3 * (npoints + j), normals + 3 * src,
+                sizeof(float) * 3);
+            memcpy(nuv + 2 * (npoints + j), tcoords + 2 * src,
+                sizeof(float) * 2);
+        }
+        for (int v = 0; v < total; v++) {
+            int src = v < npoints ? v : appsrc[v - npoints];
+            int cls;
+            double const* a = 0;
+            double nx, ny, nz, nl, tx, ty, tz, w;
+            bool have = false;
+            if (v < npoints) {
+                cls = first[v] == 0 ? -1 : (first[v] > 0 ? 0 : 1);
+            } else {
+                cls = first[src] > 0 ? 1 : 0;
+            }
+            nx = nnrm[3 * v + 0];
+            ny = nnrm[3 * v + 1];
+            nz = nnrm[3 * v + 2];
+            nl = sqrt(nx * nx + ny * ny + nz * nz);
+            nx /= nl;
+            ny /= nl;
+            nz /= nl;
+            if (cls >= 0) {
+                double d, l2;
+                a = acc + ((size_t) src * 2 + cls) * 6;
+                d = nx * a[0] + ny * a[1] + nz * a[2];
+                tx = a[0] - d * nx;
+                ty = a[1] - d * ny;
+                tz = a[2] - d * nz;
+                l2 = tx * tx + ty * ty + tz * tz;
+                have = l2 > 1e-28;
+            }
+            if (have) {
+                double l = sqrt(tx * tx + ty * ty + tz * tz);
+                double cx, cy, cz, s;
+                tx /= l;
+                ty /= l;
+                tz /= l;
+                cx = ny * tz - nz * ty;
+                cy = nz * tx - nx * tz;
+                cz = nx * ty - ny * tx;
+                s = cx * a[3] + cy * a[4] + cz * a[5];
+                w = s < 0 ? -1.0 : 1.0;
+            } else {
+                double ax = fabs(nx);
+                double ay = fabs(ny);
+                double az = fabs(nz);
+                double bx, by, bz, d, l;
+                if (ax <= ay && ax <= az) {
+                    bx = 1;
+                    by = 0;
+                    bz = 0;
+                } else if (ay <= az) {
+                    bx = 0;
+                    by = 1;
+                    bz = 0;
+                } else {
+                    bx = 0;
+                    by = 0;
+                    bz = 1;
+                }
+                d = nx * bx + ny * by + nz * bz;
+                tx = bx - d * nx;
+                ty = by - d * ny;
+                tz = bz - d * nz;
+                l = sqrt(tx * tx + ty * ty + tz * tz);
+                tx /= l;
+                ty /= l;
+                tz /= l;
+                w = 1;
+            }
+            ntan[4 * v + 0] = (float) tx;
+            ntan[4 * v + 1] = (float) ty;
+            ntan[4 * v + 2] = (float) tz;
+            ntan[4 * v + 3] = (float) w;
+        }
+    }
+    ok = true;
+done:
+    PAR_FREE(acc);
+    PAR_FREE(first);
+    PAR_FREE(other);
+    PAR_FREE(appsrc);
+    if (ok) {
+        PAR_FREE(mesh->points);
+        PAR_FREE(mesh->normals);
+        PAR_FREE(mesh->tcoords);
+        PAR_FREE(mesh->triangles);
+        PAR_FREE(mesh->tangents);
+        mesh->points = npts;
+        mesh->normals = nnrm;
+        mesh->tcoords = nuv;
+        mesh->triangles = ntris;
+        mesh->tangents = ntan;
+        mesh->npoints += nappended;
+    } else {
+        PAR_FREE(ntris);
+        PAR_FREE(npts);
+        PAR_FREE(nnrm);
+        PAR_FREE(nuv);
+        PAR_FREE(ntan);
+    }
+    return ok;
 }
 
 static void par_shapes__subdivide(par_shapes_mesh* mesh)
@@ -1576,6 +1991,9 @@ par_shapes_mesh* par_shapes_clone(par_shapes_mesh const* mesh,
     if (!clone) {
         clone = PAR_CALLOC(par_shapes_mesh, 1);
     }
+    if (mesh == clone) {
+        return clone;
+    }
     int old_clone_npoints = clone->npoints;
     clone->npoints = mesh->npoints;
     clone->points = PAR_SHAPES_REALLOC(float, clone->points,
@@ -1592,12 +2010,27 @@ par_shapes_mesh* par_shapes_clone(par_shapes_mesh const* mesh,
             3 * clone->npoints, 3 * old_clone_npoints);
         memcpy(clone->normals, mesh->normals,
             sizeof(float) * 3 * clone->npoints);
+    } else {
+        PAR_FREE(clone->normals);
+        clone->normals = 0;
     }
     if (mesh->tcoords) {
         clone->tcoords = PAR_SHAPES_REALLOC(float, clone->tcoords,
             2 * clone->npoints, 2 * old_clone_npoints);
         memcpy(clone->tcoords, mesh->tcoords,
             sizeof(float) * 2 * clone->npoints);
+    } else {
+        PAR_FREE(clone->tcoords);
+        clone->tcoords = 0;
+    }
+    if (mesh->tangents) {
+        clone->tangents = PAR_SHAPES_REALLOC(float, clone->tangents,
+            4 * clone->npoints, 4 * old_clone_npoints);
+        memcpy(clone->tangents, mesh->tangents,
+            sizeof(float) * 4 * clone->npoints);
+    } else {
+        PAR_FREE(clone->tangents);
+        clone->tangents = 0;
     }
     return clone;
 }
@@ -1818,6 +2251,12 @@ par_shapes_mesh* par_shapes_weld(par_shapes_mesh const* mesh, float epsilon,
     PAR_SHAPES_T* weldmap)
 {
     par_shapes_mesh* clone = par_shapes_clone(mesh, 0);
+    PAR_FREE(clone->normals);
+    clone->normals = 0;
+    PAR_FREE(clone->tcoords);
+    clone->tcoords = 0;
+    PAR_FREE(clone->tangents);
+    clone->tangents = 0;
     float aabb[6];
     int gridsize = 20;
     float maxcell = gridsize - 1;
@@ -2147,6 +2586,10 @@ void par_shapes_remove_degenerate(par_shapes_mesh* mesh, float mintriarea)
             *dst++ = src[2];
             ntriangles++;
         }
+    }
+    if (ntriangles != mesh->ntriangles) {
+        PAR_FREE(mesh->tangents);
+        mesh->tangents = 0;
     }
     mesh->ntriangles = ntriangles;
     PAR_FREE(mesh->triangles);
