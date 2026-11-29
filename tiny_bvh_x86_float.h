@@ -2243,6 +2243,11 @@ template <> int32_t impl::BVH4_CPU<float, uint32_t>::IntersectBundle( Ray* rays 
 
 template <> int32_t impl::BVH<float, uint32_t>::IntersectBundle( Ray* rays ) const
 {
+	// Binary float BLAS: route through the pausable wave kernel when the build includes it.
+	// A TLAS keeps its native WiVeC packet traversal.
+#if defined TINYBVH_WAVEFRONT_BUNDLES && defined ENABLE_WAVEFRONT_BUNDLES_FLOAT
+	if (!isTLAS()) return tinybvh_wave_bundle( this, rays, nullptr );
+#endif
 	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IntersectBundle, not a TLAS." );
 	return tinybvh_intersect_bundle( this, rays );
 }
@@ -2593,6 +2598,9 @@ template <> int32_t impl::BVH4_CPU<float, uint32_t>::IsOccludedBundle( Ray* rays
 
 template <> int32_t impl::BVH<float, uint32_t>::IsOccludedBundle( Ray* rays, bool* occluded ) const
 {
+#if defined TINYBVH_WAVEFRONT_BUNDLES && defined ENABLE_WAVEFRONT_BUNDLES_FLOAT
+	if (!isTLAS()) return tinybvh_wave_bundle( this, rays, occluded );
+#endif
 	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IsOccludedBundle, not a TLAS." );
 	return tinybvh_isoccluded_bundle( this, rays, occluded );
 }

@@ -723,6 +723,16 @@ void BVHBuildNEONSubtree( void* payload );
 // Set by the platform headers for the instantiations that have a SIMD builder.
 TEMPLATED struct BVHSIMDBuilders { static constexpr bool available = false; };
 
+// True for the instantiations the pausable wavefront bundle kernel serves: the 32-bit float
+// binary layout. Other instantiations keep their scalar / native bundle code.
+TEMPLATED struct BVHWaveBundles { static constexpr bool value = false; };
+template <> struct BVHWaveBundles<float, uint32_t> { static constexpr bool value = true; };
+
+#if defined ENABLE_WAVEFRONT_BUNDLES_FLOAT
+// Defined in wavefront.cpp; traces a fixed bundle through one WaveBatch (see wavefront.h).
+int32_t tinybvh_wave_bundle( const BVHBase<float, uint32_t>* base, Ray<float, uint32_t>* rays, bool* occluded );
+#endif
+
 // bin bounds in a single record: the negated minimum, then the maximum.
 template <typename Float> struct ALIGNED( 32 ) BVHBinBox
 {
@@ -760,6 +770,7 @@ public:
 protected:
 	bool refittable = true;			// refits are safe only if the tree has no spatial splits.
 	bool rebuildable = true;		// false after ConvertFrom an external tree, for layouts that refit or optimize it in place.
+	bool spatialSplits = false;		// the tree was produced by SBVH / Bonsai HQ: triangles may be split.
 	bool hasHoles = false;	// threaded builds and MergeLeafs produce BVHs with unused nodes.
 	bool orderedNodes = true;		// depth-first: children follow their parents, subtree prims are contiguous. Not after Bonsai.
 	bool bvhOverAabbs = false;	// a BVH over AABBs is useful for e.g. TLAS traversal.
@@ -769,6 +780,7 @@ public:
 	// read-only queries on the flags.
 	bool isRefittable() const { return refittable; }
 	bool isRebuildable() const { return rebuildable; }
+	bool isSpatiallySplit() const { return spatialSplits; }
 	bool mayHaveHoles() const { return hasHoles; }
 	bool hasOrderedNodes() const { return orderedNodes; }
 	bool isOverAABBs() const { return bvhOverAabbs; }
@@ -890,6 +902,7 @@ public:
 	using Base::opmap;
 protected:
 	using Base::refittable;
+	using Base::spatialSplits;
 	using Base::hasHoles;
 	using Base::orderedNodes;
 	using Base::bvhOverAabbs;
@@ -990,6 +1003,11 @@ public:
 	bool isBLAS() const { return instList == 0; }
 	bool isIndexed() const { return vertIdx != 0; }
 	bool hasCustomGeom() const { return customIntersect != 0; }
+	// Narrow adapters for pausable batch traversal (wavefront). They perform exactly one
+	// original-primitive test with the production triangle test and opacity test, and do not
+	// traverse: the batch kernel owns scheduling, cursors and budgets.
+	bool WaveIntersectPrim( Ray& ray, const Index prim ) const;
+	bool WaveOccludesPrim( const Ray& ray, const Index prim ) const;
 private:
 	// Compact's depth-first walk, and the subtrees that spread work over the pool.
 	template <bool COPY, bool STOP, typename F> void CompactWalk( BVHNode* dst, Index* idx, Index node, Index& nodePtr, Index& idxPtr, const uint32_t stopDepth, F&& atStop ) const;
@@ -2449,6 +2467,7 @@ TEMPLATED void BVHBase<Float, Index>::AlignedFree( void* ptr ) const
 TEMPLATED void BVHBase<Float, Index>::CopyBasePropertiesFrom( const BVHBase& original )
 {
 	this->refittable = original.refittable;
+	this->spatialSplits = original.spatialSplits;
 	this->hasHoles = original.hasHoles;
 	this->orderedNodes = original.orderedNodes;
 	this->bvhOverAabbs = original.bvhOverAabbs;
@@ -2645,6 +2664,7 @@ TEMPLATED void BVH<Float, Index>::Build( const Slice& vertices, const Index* ind
 	if (indexed) df.write( (char*)indices, pcount * 3 * sizeof( Index ) );
 #endif
 	const bool simd = BVHSIMDBuilders<Float, Index>::available&& settings.useSIMDifavailable;
+	spatialSplits = settings.useSpatialSplits; // a fresh build: forget the provenance of a previous tree
 	// special builders: full-sweep, H-PLOC.
 	if (settings.useFullSweep) PrepareBuild( vertices, indices, prims ), BuildFullSweep();
 	else if (settings.useHPLOC) PrepareBuild( vertices, indices, prims ), BuildHPLOC();
@@ -2694,6 +2714,7 @@ TEMPLATED void BVH<Float, Index>::Build( BLASInstance* instances, const Index in
 TEMPLATED template <typename F> void BVH<Float, Index>::BuildFromBounds( const Index n, const F& bounds )
 {
 	triCount = idxCount = n;
+	spatialSplits = false; // no triangle data to split: AABB / custom / TLAS input
 	ReserveNodes( n * 2 );
 	BVHNode& root = bvhNode[0];
 	root.leftFirst = 0, root.triCount = n, root.aabbMin = Vec3( bvh_far<Float> ), root.aabbMax = Vec3( -bvh_far<Float> );
@@ -2745,6 +2766,7 @@ TEMPLATED void BVH<Float, Index>::BuildQuick( const Slice& vertices )
 	ReserveNodes( primCount * 2 );
 	SetInput( vertices, 0 ); // note: we're not copying this data; don't delete.
 	bvhOverIndices = false, bvhOverAabbs = false;
+	spatialSplits = false; // mid-point splits never split triangles
 	idxCount = triCount = primCount, newNodePtr = 2;
 	// assign all triangles to the root node
 	BVHNode& root = bvhNode[0];
@@ -3348,6 +3370,7 @@ TEMPLATED void BVH<Float, Index>::BuildHQ()
 	AlignedFree( idxTmp );
 	aabbMin = bvhNode[0].aabbMin, aabbMax = bvhNode[0].aabbMax;
 	refittable = false; // can't refit an SBVH
+	spatialSplits = true; // triangles may have been split: not a plain object-split tree
 	hasHoles = false, orderedNodes = true; // there may be holes in the index list, but not in the node list; Compact removes them
 	StopNodeCounter( false ); // BuildHQTask waited for the spawned tasks
 #ifdef ENABLE_THREADED_BUILDS
@@ -9367,6 +9390,7 @@ TEMPLATED void BVH<Float, Index>::BuildSIMD( const Slice& v, const Index* i, con
 	// The SIMD steps are specialized in the platform headers for the instantiations that have a SIMD
 	// builder; the generic versions trap. Bonsai HQ prepares and finalizes itself.
 	if (settings.useSpatialSplits && !settings.binnedBVH) { BuildBonsaiHQ( v, i, p ); return; }
+	spatialSplits = settings.useSpatialSplits; // direct BuildSIMD() call: record the provenance
 	PrepareSIMDBuild( v, i, p );
 	if (!settings.binnedBVH) BuildBonsai(); else BuildSIMDSubtree( 0u, 0u );
 	BuildSIMDFinalize();
@@ -9896,6 +9920,7 @@ TEMPLATED void BVH<Float, Index>::BuildBonsaiHQ( const Slice& vertices, const In
 	// leaves now hold fragment indices; replace them by primitive indices.
 	run( [&]( uint32_t s ) { for (Index i = lo( s, F ), last = lo( s + 1, F ); i < last; i++) primIdx[i] = fragment[primIdx[i]].primIdx; } );
 	triCount = N, idxCount = F, refittable = false, orderedNodes = false; // as BuildBonsai
+	spatialSplits = true; // Bonsai HQ splits triangles during partitioning
 }
 
 // H-PLOC builder: "H-PLOC: Hierarchical Parallel Locally-Ordered Clustering for Bounding Volume
@@ -10384,9 +10409,39 @@ TEMPLATED void BVH_Verbose<Float, Index>::MergeSubtree( const Index nodeIdx, Ind
 	MergeSubtree( node.right, newIdx, newIdxPtr );
 }
 
+// Narrow adapters used by the pausable wavefront kernel (wavefront.cpp). Each applies exactly one
+// original-primitive test with the production triangle / opacity rules; neither traverses.
+TEMPLATED bool BVH<Float, Index>::WaveIntersectPrim( Ray& ray, const Index prim ) const
+{
+	Index i0 = prim * 3, i1 = i0 + 1, i2 = i0 + 2;
+#ifdef ENABLE_INDEXED_GEOMETRY
+	if (vertIdx) i0 = vertIdx[prim * 3], i1 = vertIdx[prim * 3 + 1], i2 = vertIdx[prim * 3 + 2];
+#endif
+	Float t, u, v;
+	if (!Base::TriHit( ray, verts, i0, i1, i2, t, u, v )) return false;
+	if (opmap && !tinybvh_opmap_opaque( opmap, opmapN, prim, tinybvh_opmap_index( u, v, opmapN ) )) return false;
+	ray.hit.t = t, ray.hit.u = u, ray.hit.v = v;
+	ray.SetHitPrim( prim );
+	return true;
+}
+TEMPLATED bool BVH<Float, Index>::WaveOccludesPrim( const Ray& ray, const Index prim ) const
+{
+	Index i0 = prim * 3, i1 = i0 + 1, i2 = i0 + 2;
+#ifdef ENABLE_INDEXED_GEOMETRY
+	if (vertIdx) i0 = vertIdx[prim * 3], i1 = vertIdx[prim * 3 + 1], i2 = vertIdx[prim * 3 + 2];
+#endif
+	return Base::TriOccludes( ray, verts, prim, i0, i1, i2 );
+}
+
 // Bundle traversal - scalar fallback.
 TEMPLATED int32_t BVH4_CPU<Float, Index>::IntersectBundle( Ray* rays ) const
 {
+#if defined TINYBVH_WAVEFRONT_BUNDLES && defined ENABLE_WAVEFRONT_BUNDLES_FLOAT
+	// No native wide bundle kernel for this instantiation: use the pausable wave kernel over the
+	// native binary BVH this layout was built from. The dispatch is declared in tiny_bvh.h.
+	if constexpr (BVHWaveBundles<Float, Index>::value)
+		return tinybvh_wave_bundle( &this->bvh4.bvh, rays, nullptr );
+#endif
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) cost += Intersect( rays[i] );
 	return cost;
@@ -10394,6 +10449,11 @@ TEMPLATED int32_t BVH4_CPU<Float, Index>::IntersectBundle( Ray* rays ) const
 
 TEMPLATED int32_t BVH<Float, Index>::IntersectBundle( Ray* rays ) const
 {
+#if defined TINYBVH_WAVEFRONT_BUNDLES && defined ENABLE_WAVEFRONT_BUNDLES_FLOAT
+	// Binary float BLAS: route the fixed bundle through the pausable wave kernel.
+	if constexpr (BVHWaveBundles<Float, Index>::value)
+		return tinybvh_wave_bundle( this, rays, nullptr );
+#endif
 	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IntersectBundle, not a TLAS." );
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) cost += Intersect( rays[i] );
@@ -10402,6 +10462,10 @@ TEMPLATED int32_t BVH<Float, Index>::IntersectBundle( Ray* rays ) const
 
 TEMPLATED int32_t BVH4_CPU<Float, Index>::IsOccludedBundle( Ray* rays, bool* occluded ) const
 {
+#if defined TINYBVH_WAVEFRONT_BUNDLES && defined ENABLE_WAVEFRONT_BUNDLES_FLOAT
+	if constexpr (BVHWaveBundles<Float, Index>::value)
+		return tinybvh_wave_bundle( &this->bvh4.bvh, rays, occluded );
+#endif
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) occluded[i] = IsOccluded( rays[i] ), cost++;
 	return cost;
@@ -10409,6 +10473,10 @@ TEMPLATED int32_t BVH4_CPU<Float, Index>::IsOccludedBundle( Ray* rays, bool* occ
 
 TEMPLATED int32_t BVH<Float, Index>::IsOccludedBundle( Ray* rays, bool* occluded ) const
 {
+#if defined TINYBVH_WAVEFRONT_BUNDLES && defined ENABLE_WAVEFRONT_BUNDLES_FLOAT
+	if constexpr (BVHWaveBundles<Float, Index>::value)
+		return tinybvh_wave_bundle( this, rays, occluded );
+#endif
 	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IsOccludedBundle, not a TLAS." );
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) occluded[i] = IsOccluded( rays[i] ), cost++;

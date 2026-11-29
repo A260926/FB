@@ -16,7 +16,7 @@ On the GPU, (multicore) CPU performance is dwarfed: TinyBVH traces up to _5 bill
 
 ---
 
-**Contents:** [Getting started](#getting-started) &middot; [Builders](#builders) &middot; [Layouts](#layouts) &middot; [Geometry and traversal](#geometry-and-traversal) &middot; [TLAS and custom geometry](#tlas-instancing-and-custom-geometry) &middot; [Maintaining a BVH](#maintaining-a-bvh) &middot; [bvhopt](#offline-optimization-bvhopt) &middot; [Tools](#tools) &middot; [C API](#c-api) &middot; [Memory and threading](#memory-and-threading) &middot; [Configuration](#configuration) &middot; [Examples](#examples) &middot; [GPU and platforms](#gpu-and-platforms) &middot; [TinyBVH in the wild](#tinybvh-in-the-wild)
+**Contents:** [Getting started](#getting-started) &middot; [Builders](#builders) &middot; [Layouts](#layouts) &middot; [Geometry and traversal](#geometry-and-traversal) &middot; [Pausable wavefront batches](#pausable-wavefront-batches) &middot; [TLAS and custom geometry](#tlas-instancing-and-custom-geometry) &middot; [Maintaining a BVH](#maintaining-a-bvh) &middot; [bvhopt](#offline-optimization-bvhopt) &middot; [Tools](#tools) &middot; [C API](#c-api) &middot; [Memory and threading](#memory-and-threading) &middot; [Configuration](#configuration) &middot; [Examples](#examples) &middot; [GPU and platforms](#gpu-and-platforms) &middot; [TinyBVH in the wild](#tinybvh-in-the-wild)
 
 ---
 
@@ -103,9 +103,51 @@ Geometry passed to `Build` is referenced, not copied. The exception: `BVH::Save`
 
 * **Hit record.** `t`, barycentrics `u` and `v`, `prim`, and the instance index: a separate field, or the top bits of `prim` when `INST_IDX_BITS` is below 32. Plus 64 bytes of user data (a `void*` and a 56-byte union).
 * **Ray masks.** 16-bit masks on rays and `BLASInstance`s; instances are skipped when they do not overlap, as in OptiX (by [Romain Augier](https://github.com/romainaugier)).
-* **Bundles.** `IntersectBundle` and `IsOccludedBundle` on `BVH` and `BVH4_CPU` trace `TINYBVH_BUNDLE_RAYS` rays at a time (WiVeC, AVX2).
+* **Bundles.** `IntersectBundle` and `IsOccludedBundle` on `BVH` and `BVH4_CPU` trace `TINYBVH_BUNDLE_RAYS` rays at a time (WiVeC, AVX2). For a binary float BLAS these entry points dispatch to the pausable wave kernel described below; TLAS bundles keep the WiVeC packet path.
 * **Opacity micro maps.** `SetOpacityMicroMaps( mapData, N )` attaches an N×N opacity map per triangle ([Gruen et al., 2020](https://dl.acm.org/doi/10.1145/3406180)), applied in the SIMD leaf tests.
 * **Triangle tests.** Möller & Trumbore by default; [Baldwin & Weber (2016)](https://jcgt.org/published/0005/03/03/paper.pdf) for the precomputed leaf formats; `WATERTIGHT_TRITEST` selects [watertight intersection](https://jcgt.org/published/0002/01/05/paper.pdf) (Woop et al., 2013).
+
+# Pausable wavefront batches
+
+`wavefront.h` / `wavefront.cpp` add `tinybvh::WaveBatch`: a batch of closest-hit or any-hit queries over one **binary float triangle BLAS**, traversed in a node-major wavefront that can be paused and resumed at every counted operation. It is intended for interleaving previews, e.g. a batch of primary rays followed by a batch of finite shadow rays.
+
+```cpp
+#include "wavefront.h"      // includes tiny_bvh.h
+using namespace tinybvh;
+
+WaveBatch batch( bvh, rays, queries );      // validates + copies; registers the root task only
+size_t ops = batch.Step( 2000 );            // at most 2000 node loads + box tests + triangle tests
+while (!batch.Done()) batch.Step( 2000 );
+const std::vector<WaveResult>& results = batch.Results();
+size_t firstNew = batch.Append( moreRays, moreQueries );    // any time, also after Done()
+```
+
+Supported input is the object-split result of `Build` / `BuildQuick` on the 32-bit `float` binary layout (`LAYOUT_BVH`), including indexed geometry and `Slice` strides. Spatial splits (`BuildHQ`), TLAS input, custom geometry, wide layouts, double precision and GPU layouts are rejected by the constructor with `std::invalid_argument`; an unbuilt, empty BVH is accepted and resolves everything as a miss. The constructor and `Append` fully validate the input (size match, known `WaveQuery`, finite `O`/`D`, non-zero `D`, positive finite `hit.t`) before touching any state.
+
+Per lane, `WaveResult::state` stays `Pending` until the lane is settled, then becomes `Miss` or `Hit`. A nearest query's `ray` carries the production hit (`t`, `u`, `v`, `prim`) when it hits, and the exact input record when it misses; an any-hit (`occluded == true`) keeps the input ray unchanged. All input fields (`O`, `D`, `rD`, `mask`, `instIdx`, user data) are preserved, and results are always indexed by the order in which lanes were appended.
+
+Semantics:
+
+* **Shared node work.** All active lanes on the same native node form one task. Node metadata is copied out of the original tree the first time it is needed and reused for the rest of the session, including later `Append` calls, so a node is loaded at most once per `WaveBatch`.
+* **Pause anywhere.** A budget may cut after a node load, after a single child box test, or between two triangle tests inside a leaf. Cursors per lane remember the exact position; a resumed lane never restarts. Box tests and triangle tests are counted per lane; an interior lane pays one box test per child.
+* **Nearest bounds.** Each lane's nearest distance starts at `hit.t` and shrinks only on an opacity-accepted hit, exactly as in `Intersect`; an opacity-rejected candidate never tightens it.
+* **Any-hit early out.** Once an any-hit lane is occluded, every queued reference to that lane stops; no further box or triangle test is performed for it.
+* **Appends.** `Append` may run between steps or after `Done()`. A lane that arrives while an older lane is part-way through the same leaf is given its own cursor at the first primitive, while the older lane continues from where it was; the two cohorts share the node's metadata. Results of finished lanes are never recomputed, and the completed count accumulates.
+* **Deterministic budgets.** The same external append schedule at the same executed-operation count yields identical results and statistics for every budget sequence, including `peakTasks`.
+
+`WaveStats` reports:
+
+| field | meaning |
+| --- | --- |
+| `nodeLoads` | distinct native nodes whose metadata was read from the original tree |
+| `boxTests` | lane × child box tests |
+| `triangleTests` | lane × original-primitive triangle tests, whether hit, rejected, or opacity-rejected |
+| `completed` | lanes settled as `Miss` or `Hit` |
+| `peakTasks` | maximum number of non-empty node tasks held at once |
+
+Conversion of the original tree, the original primitives and the original opacity maps are used throughout; a nearest hit and an any-hit verdict match `Intersect` and `IsOccluded` exactly. `Step( budget )` returns the sum of the three counters it added and never exceeds the budget.
+
+In addition to the public batch, the binary-float `BVH::IntersectBundle` / `IsOccludedBundle` and the scalar `BVH4_CPU` fallbacks are routed through the same kernel when a translation unit includes `wavefront.h` (the target build force-includes it everywhere). Native wide SIMD bundle paths, TLAS bundles, double precision and single-ray traversal are unchanged.
 
 # TLAS, instancing and custom geometry
 
@@ -216,6 +258,13 @@ g++ -mavx2 -mfma -Ofast examples/tiny_bvh_speedtest.cpp -I. -o tiny_bvh_speedtes
 ```
 
 On macOS, use `c++ --std=c++17 -framework Cocoa` for the windowed examples and `-framework OpenCL` for the speedtest. The benchmark tool, which times and validates all builders and traversal kernels, builds with [build.bat](https://github.com/jbikker/tinybvh/tree/main/build.bat) / [build.sh](https://github.com/jbikker/tinybvh/tree/main/build.sh).
+
+The pausable wavefront batch has its own single-file demo: `examples/wavefront.cpp` builds a small triangle scene in code, traces a primary closest-hit batch, then one finite shadow batch from every hit, and writes a P3 PPM (64×48) to the file given as its only argument:
+
+```
+c++ --std=c++17 -O2 -I. examples/wavefront.cpp wavefront.cpp -o wavefront_demo
+./wavefront_demo out.ppm
+```
 
 The [examples folder](https://github.com/jbikker/tinybvh/tree/main/examples) has many more small demos, among them OpenCL TLAS/BLAS traversal (`tiny_bvh_gpu2.cpp`), AMD hardware ray tracing with BVH4 and BVH8 (`tiny_bvh_amd_hwrt.cpp`, `tiny_bvh_amd_hwrt_bvh8.cpp`), a DOBB-BVH viewer (`tiny_bvh_dobb_test.cpp`), and OpenGL compute (`tiny_bvh_gl_compute`) and interop demos. The 'external' folder holds DXR and Vulkan benchmarks against TinyBVH; the Vulkan one also has OpenCL backends for the AMD hardware layouts.
 
