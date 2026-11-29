@@ -29,6 +29,9 @@
 #include <cstddef>
 #include <list>
 #include <string>
+#include <vector>
+
+#include "xml.h"
 
 class TestBufferOverrun : public TestFixture {
 public:
@@ -302,6 +305,9 @@ private:
         TEST_CASE(ctu_array);
         TEST_CASE(ctu_variable);
         TEST_CASE(ctu_arithmetic);
+        TEST_CASE(ctuParameterIndex);
+        TEST_CASE(ctuParameterCorrelation);
+        TEST_CASE(ctuParameterXml);
 
         TEST_CASE(objectIndex);
 
@@ -5235,6 +5241,10 @@ private:
 #define ctu(code) ctu_(code, __FILE__, __LINE__)
     template<size_t size>
     void ctu_(const char (&code)[size], const char* file, int line) {
+        ctu_(std::string(code), file, line);
+    }
+
+    void ctu_(const std::string &code, const char* file, int line) {
         // Tokenize..
         SimpleTokenizer tokenizer(settings0, *this);
         ASSERT_LOC(tokenizer.tokenize(code), file, line);
@@ -5244,7 +5254,9 @@ private:
         // Check code..
         std::list<Check::FileInfo*> fileInfo;
         Check& c = getCheck<CheckBufferOverrun>();
-        fileInfo.push_back(c.getFileInfo(tokenizer, settings0, ""));
+        Check::FileInfo *fi = c.getFileInfo(tokenizer, settings0, "");
+        if (fi)
+            fileInfo.push_back(fi);
         c.analyseWholeProgram(*ctu, fileInfo, settings0, *this); // TODO: check result
         while (!fileInfo.empty()) {
             delete fileInfo.back();
@@ -5331,8 +5343,8 @@ private:
             "    char str[5];\n"
             "    memclr( 10, str );\n"
             "}");
-        TODO_ASSERT_EQUALS("[test.cpp:9] -> [test.cpp:3]: (possible error) Array index out of bounds.\n",
-                           "", errout_str());
+        ASSERT_EQUALS("[test.cpp:9:11] -> [test.cpp:3:5]: (error) Array index out of bounds; 'data' buffer size is 5 and it is accessed at offset 10. [ctuArrayIndex]\n",
+                      errout_str());
 
         // This is not an error
         ctu("static void memclr( char *data, int size )\n"
@@ -5449,6 +5461,214 @@ private:
             "    f(s);\n"
             "}\n");
         ASSERT_EQUALS("", errout_str());
+    }
+
+    // Helpers for the parameter-index CTU tests below.
+
+    void ctuParameterIndex() {
+        // One dimensional char array, index parameter exactly one past the end.
+        ctu("void leaf(char *p, int i) { p[i] = 1; }\n"
+            "void entry(void) { char a[4] = {0}; leaf(a, 4); }");
+        ASSERT_EQUALS("[test.cpp:2:41] -> [test.cpp:1:29]: (error) Array index out of bounds; 'p' buffer size is 4 and it is accessed at offset 4. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Safe access is quiet.
+        ctu("void leaf(char *p, int i) { p[i] = 1; }\n"
+            "void entry(void) { char a[4] = {0}; leaf(a, 3); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // int arrays are sized in bytes using the platform element size.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 4); }");
+        ASSERT_EQUALS("[test.cpp:2:40] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 16 and it is accessed at offset 16. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // p[i+k]
+        ctu("void leaf(int *p, int i) { p[i + 1] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 3); }");
+        ASSERT_EQUALS("[test.cpp:2:40] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 16 and it is accessed at offset 16. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // p[k+i]
+        ctu("void leaf(int *p, int i) { p[1 + i] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 3); }");
+        ASSERT_EQUALS("[test.cpp:2:40] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 16 and it is accessed at offset 16. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // p[i-k] leads to a negative offset.
+        ctu("void leaf(int *p, int i) { p[i - 1] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 0); }");
+        ASSERT_EQUALS("[test.cpp:2:40] -> [test.cpp:1:28]: (error) Array index out of bounds; buffer 'p' is accessed at offset -4. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Straight-line forwarding with the parameters swapped and a constant added.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void relay(int n, int *q) { leaf(q, n + 1); }\n"
+            "void entry(void) { int a[4] = {0}; relay(3, a); }");
+        ASSERT_EQUALS("[test.cpp:3:41] -> [test.cpp:2:33] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 16 and it is accessed at offset 16. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Multiple layers of straight-line forwarding.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void relay2(int k, int *r) { leaf(r, k); }\n"
+            "void relay1(int n, int *q) { relay2(n - 1, q); }\n"
+            "void entry(void) { int a[4] = {0}; relay1(5, a); }");
+        ASSERT_EQUALS("[test.cpp:4:42] -> [test.cpp:3:36] -> [test.cpp:2:34] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 16 and it is accessed at offset 16. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Unknown integer argument: no speculation.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void entry(int x) { int a[4] = {0}; leaf(a, x); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // Unknown buffer size: no speculation.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void entry(int *a) { leaf(a, 4); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // Conditionally executed access is not reported.
+        ctu("void leaf(int *p, int i) { if (i) p[i] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 4); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // An early return guarding the access makes it conditional.
+        ctu("void leaf(int *p, int i) { if (i >= 4) return; p[i] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 4); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // Index parameter modified before the access.
+        ctu("void leaf(int *p, int i) { i = 0; p[i] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 4); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // Pointer parameter forwarded through a mutable reference to another function.
+        ctu("void touch(int *&p) { p = 0; }\n"
+            "void leaf(int *p, int i) { touch(p); p[i] = 1; }\n"
+            "void entry(void) { int a[4] = {0}; leaf(a, 4); }");
+        ASSERT_EQUALS("", errout_str());
+    }
+
+    void ctuParameterCorrelation() {
+        // Two safe calls with different buffers on one line: neither may be flagged.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void entry(void) { int a2[2] = {0}; int a20[20] = {0}; leaf(a2, 1); leaf(a20, 10); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // The small buffer does not pair with the large index.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void entry(void) { int a2[2] = {0}; int a20[20] = {0}; leaf(a20, 10); leaf(a2, 2); }");
+        ASSERT_EQUALS("[test.cpp:2:75] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 8 and it is accessed at offset 8. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Two calls on the same line, one safe and one out of bounds: report only the real one.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void entry(void) { int a[2] = {0}; leaf(a, 1); leaf(a, 2); }");
+        ASSERT_EQUALS("[test.cpp:2:52] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 8 and it is accessed at offset 8. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Correlation is preserved across a relay that changes argument position and offset.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void relay(int n, int *q) { leaf(q, n + 1); }\n"
+            "void entry(void) { int a2[4] = {0}; int a20[20] = {0}; relay(1, a2); relay(19, a20); }");
+        ASSERT_EQUALS("[test.cpp:3:75] -> [test.cpp:2:33] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 80 and it is accessed at offset 80. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Safe and out of bounds calls through the same relay: only the out of bounds chain is reported.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void relay(int n, int *q) { leaf(q, n + 1); }\n"
+            "void entry(void) { int a2[4] = {0}; int a20[20] = {0}; relay(0, a2); relay(20, a20); }");
+        ASSERT_EQUALS("[test.cpp:3:75] -> [test.cpp:2:33] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 80 and it is accessed at offset 84. [ctuArrayIndex]\n",
+                      errout_str());
+
+        // Two identical relay calls with distinct buffers on one line.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void relay(int n, int *q) { leaf(q, n); }\n"
+            "void entry(void) { int a2[2] = {0}; int a20[20] = {0}; relay(1, a2); relay(10, a20); }");
+        ASSERT_EQUALS("", errout_str());
+
+        // Correlation survives a chain where the buffer and the index both travel through
+        // the same relay call while a sibling call is safe.
+        ctu("void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void relay(int n, int *q) { leaf(q, n + 1); }\n"
+            "void entry(void) { int a2[4] = {0}; int a20[20] = {0}; relay(1, a2); relay(19, a20); }");
+        ASSERT_EQUALS("[test.cpp:3:75] -> [test.cpp:2:33] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 80 and it is accessed at offset 80. [ctuArrayIndex]\n",
+                      errout_str());
+    }
+
+    void ctuParameterXml() {
+        // Build the CTU summaries, serialise them, reload them from the serialised XML and
+        // check that the whole program analysis gives exactly the same result. This exercises
+        // the save/load round trip used by the build directory.
+        const std::string code =
+            "void leaf(int *p, int i) { p[i] = 1; }\n"
+            "void relay(int n, int *q) { leaf(q, n + 1); }\n"
+            "void entry(void) { int a[4] = {0}; relay(3, a); }\n";
+
+        auto compute = [&](bool viaXml) -> std::string {
+            SimpleTokenizer tokenizer(settings0, *this);
+            ASSERT(tokenizer.tokenize(code));
+            Check& c = getCheck<CheckBufferOverrun>();
+            CTU::FileInfo *ctuDirect = CTU::getFileInfo(tokenizer);
+            Check::FileInfo *fiDirect = c.getFileInfo(tokenizer, settings0, "");
+            ASSERT(fiDirect != nullptr);
+            fiDirect->file0 = "test.cpp";
+
+            CTU::FileInfo ctu;
+            std::list<Check::FileInfo*> fileInfo;
+            if (!viaXml) {
+                ctu = *ctuDirect;
+                fileInfo.push_back(fiDirect);
+                delete ctuDirect;
+            } else {
+                // Serialise both summaries, parse them back and reload the analysis data.
+                const std::string ctuXml = "<FileInfo>" + ctuDirect->toString() + "</FileInfo>";
+                tinyxml2::XMLDocument ctuDoc;
+                ASSERT_EQUALS(tinyxml2::XML_SUCCESS, ctuDoc.Parse(ctuXml.c_str()));
+                ctu.loadFromXml(ctuDoc.FirstChildElement());
+                delete ctuDirect;
+
+                const std::string checkXml = "<FileInfo>" + fiDirect->toString() + "</FileInfo>";
+                tinyxml2::XMLDocument checkDoc;
+                ASSERT_EQUALS(tinyxml2::XML_SUCCESS, checkDoc.Parse(checkXml.c_str()));
+                Check::FileInfo *loaded = c.loadFileInfoFromXml(checkDoc.FirstChildElement());
+                ASSERT(loaded != nullptr);
+                loaded->file0 = "test.cpp";
+                fileInfo.push_back(loaded);
+                delete fiDirect;
+            }
+
+            c.analyseWholeProgram(ctu, fileInfo, settings0, *this);
+            const std::string result = errout_str();
+            while (!fileInfo.empty()) {
+                delete fileInfo.back();
+                fileInfo.pop_back();
+            }
+            return result;
+        };
+
+        const std::string direct = compute(false);
+        const std::string viaXml = compute(true);
+        ASSERT_EQUALS(direct, viaXml);
+        ASSERT_EQUALS("[test.cpp:3:41] -> [test.cpp:2:33] -> [test.cpp:1:28]: (error) Array index out of bounds; 'p' buffer size is 16 and it is accessed at offset 16. [ctuArrayIndex]\n",
+                      direct);
+
+        // A serialised summary without the new information must not synthesize a zero index.
+        {
+            tinyxml2::XMLDocument doc;
+            ASSERT_EQUALS(tinyxml2::XML_SUCCESS,
+                          doc.Parse("<FileInfo check=\"Bounds checking\"><array-index>"
+                                    "<unsafe-usage my-id=\"test.cpp:1:6\" my-argnr=\"1\" my-argname=\"p\" file=\"test.cpp\" line=\"1\" col=\"1\" value=\"0\"/>"
+                                    "</array-index></FileInfo>"));
+            Check& c = getCheck<CheckBufferOverrun>();
+            Check::FileInfo *loaded = c.loadFileInfoFromXml(doc.FirstChildElement());
+            ASSERT(loaded != nullptr);
+            std::list<Check::FileInfo*> fileInfo;
+            fileInfo.push_back(loaded);
+            CTU::FileInfo ctu;
+            c.analyseWholeProgram(ctu, fileInfo, settings0, *this);
+            ASSERT_EQUALS("", errout_str());
+            delete loaded;
+        }
     }
 
     void objectIndex() {

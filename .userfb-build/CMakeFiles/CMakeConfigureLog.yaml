@@ -1,0 +1,2923 @@
+
+---
+events:
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineSystem.cmake:12 (find_program)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_UNAME"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "uname"
+    candidate_directories:
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/Users/solo/.local/bin/uname"
+      - "/Users/solo/pro/UserFB/.tools/bin/uname"
+      - "/Users/solo/pro/UserFB/.venv/bin/uname"
+      - "/opt/homebrew/bin/uname"
+      - "/usr/local/bin/uname"
+      - "/System/Cryptexes/App/usr/bin/uname"
+    found: "/usr/bin/uname"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineSystem.cmake:218 (message)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      The system is: Darwin - 27.0.0 - arm64
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeUnixFindMake.cmake:5 (find_program)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_MAKE_PROGRAM"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "gmake"
+      - "make"
+      - "smake"
+    candidate_directories:
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/Users/solo/.local/bin/gmake"
+      - "/Users/solo/pro/UserFB/.tools/bin/gmake"
+      - "/Users/solo/pro/UserFB/.venv/bin/gmake"
+      - "/opt/homebrew/bin/gmake"
+      - "/usr/local/bin/gmake"
+      - "/System/Cryptexes/App/usr/bin/gmake"
+      - "/usr/bin/gmake"
+      - "/bin/gmake"
+      - "/usr/sbin/gmake"
+      - "/sbin/gmake"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/gmake"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/gmake"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/gmake"
+      - "/pkg/env/global/bin/gmake"
+      - "/Users/solo/.docker/bin/gmake"
+      - "/Users/solo/.local/bin/make"
+      - "/Users/solo/pro/UserFB/.tools/bin/make"
+      - "/Users/solo/pro/UserFB/.venv/bin/make"
+      - "/opt/homebrew/bin/make"
+      - "/usr/local/bin/make"
+      - "/System/Cryptexes/App/usr/bin/make"
+    found: "/usr/bin/make"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompiler.cmake:73 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:69 (_cmake_find_compiler)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_CXX_COMPILER"
+    description: "CXX compiler"
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "c++"
+      - "g++"
+      - "cl"
+      - "bcc"
+      - "icpx"
+      - "icx"
+      - "clang++"
+    candidate_directories:
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/Users/solo/.local/bin/c++"
+      - "/Users/solo/pro/UserFB/.tools/bin/c++"
+      - "/Users/solo/pro/UserFB/.venv/bin/c++"
+      - "/opt/homebrew/bin/c++"
+      - "/usr/local/bin/c++"
+      - "/System/Cryptexes/App/usr/bin/c++"
+    found: "/usr/bin/c++"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:501 (find_file)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:538 (CMAKE_DETERMINE_COMPILER_ID_WRITE)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:8 (CMAKE_DETERMINE_COMPILER_ID_BUILD)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:125 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "file"
+    variable: "src_in"
+    description: "Path to a file."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "CMakeCXXCompilerId.cpp.in"
+    candidate_directories:
+      - "/opt/homebrew/share/cmake/Modules/"
+    found: "/opt/homebrew/share/cmake/Modules/CMakeCXXCompilerId.cpp.in"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:125 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Compiling the CXX compiler identification source file "CMakeCXXCompilerId.cpp" succeeded.
+      Compiler: /usr/bin/c++ 
+      Build flags: 
+      Id flags:  
+      
+      The output was:
+      0
+      c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Q0zaIuFb' (errno=Operation not permitted)
+      
+      
+      Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "a.out"
+      
+      The CXX compiler identification is AppleClang, found in:
+        /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/4.4.5/CompilerIdCXX/a.out
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerId.cmake:323 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:125 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Detecting CXX compiler apple sysroot: "/usr/bin/c++" "-E" "apple-sdk.cpp"
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-IarJU6xq' (errno=Operation not permitted)
+        # 1 "apple-sdk.cpp"
+        # 1 "<built-in>" 1
+        # 1 "<built-in>" 3
+        # 533 "<built-in>" 3
+        # 1 "<command line>" 1
+        # 1 "<built-in>" 2
+        # 1 "apple-sdk.cpp" 2
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityMacros.h" 1 3 4
+        # 89 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityMacros.h" 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityVersions.h" 1 3 4
+        # 90 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityMacros.h" 2 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/TargetConditionals.h" 1 3 4
+        # 91 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityMacros.h" 2 3 4
+        # 207 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityMacros.h" 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/Availability.h" 1 3 4
+        # 196 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/Availability.h" 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityVersions.h" 1 3 4
+        # 197 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/Availability.h" 2 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityInternal.h" 1 3 4
+        # 33 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityInternal.h" 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityVersions.h" 1 3 4
+        # 34 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityInternal.h" 2 3 4
+        # 198 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/Availability.h" 2 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityInternalLegacy.h" 1 3 4
+        # 34 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityInternalLegacy.h" 3 4
+        # 1 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityInternal.h" 1 3 4
+        # 35 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityInternalLegacy.h" 2 3 4
+        # 199 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/Availability.h" 2 3 4
+        # 208 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/AvailabilityMacros.h" 2 3 4
+        # 2 "apple-sdk.cpp" 2
+        
+        
+      Found apple sysroot: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_AR"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "ar"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    found: "/usr/bin/ar"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_RANLIB"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "ranlib"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    found: "/usr/bin/ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_STRIP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "strip"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    found: "/usr/bin/strip"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_LINKER"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "ld"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    found: "/usr/bin/ld"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_NM"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "nm"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    found: "/usr/bin/nm"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJDUMP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "objdump"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    found: "/usr/bin/objdump"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJCOPY"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "objcopy"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/usr/bin/objcopy"
+      - "/Users/solo/.local/bin/objcopy"
+      - "/Users/solo/pro/UserFB/.tools/bin/objcopy"
+      - "/Users/solo/pro/UserFB/.venv/bin/objcopy"
+      - "/opt/homebrew/bin/objcopy"
+      - "/usr/local/bin/objcopy"
+      - "/System/Cryptexes/App/usr/bin/objcopy"
+      - "/bin/objcopy"
+      - "/usr/sbin/objcopy"
+      - "/sbin/objcopy"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/objcopy"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/objcopy"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/objcopy"
+      - "/pkg/env/global/bin/objcopy"
+      - "/Users/solo/.docker/bin/objcopy"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_READELF"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "readelf"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/usr/bin/readelf"
+      - "/Users/solo/.local/bin/readelf"
+      - "/Users/solo/pro/UserFB/.tools/bin/readelf"
+      - "/Users/solo/pro/UserFB/.venv/bin/readelf"
+      - "/opt/homebrew/bin/readelf"
+      - "/usr/local/bin/readelf"
+      - "/System/Cryptexes/App/usr/bin/readelf"
+      - "/bin/readelf"
+      - "/usr/sbin/readelf"
+      - "/sbin/readelf"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/readelf"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/readelf"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/readelf"
+      - "/pkg/env/global/bin/readelf"
+      - "/Users/solo/.docker/bin/readelf"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_DLLTOOL"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "dlltool"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/usr/bin/dlltool"
+      - "/Users/solo/.local/bin/dlltool"
+      - "/Users/solo/pro/UserFB/.tools/bin/dlltool"
+      - "/Users/solo/pro/UserFB/.venv/bin/dlltool"
+      - "/opt/homebrew/bin/dlltool"
+      - "/usr/local/bin/dlltool"
+      - "/System/Cryptexes/App/usr/bin/dlltool"
+      - "/bin/dlltool"
+      - "/usr/sbin/dlltool"
+      - "/sbin/dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/dlltool"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/dlltool"
+      - "/pkg/env/global/bin/dlltool"
+      - "/Users/solo/.docker/bin/dlltool"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_ADDR2LINE"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "addr2line"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/usr/bin/addr2line"
+      - "/Users/solo/.local/bin/addr2line"
+      - "/Users/solo/pro/UserFB/.tools/bin/addr2line"
+      - "/Users/solo/pro/UserFB/.venv/bin/addr2line"
+      - "/opt/homebrew/bin/addr2line"
+      - "/usr/local/bin/addr2line"
+      - "/System/Cryptexes/App/usr/bin/addr2line"
+      - "/bin/addr2line"
+      - "/usr/sbin/addr2line"
+      - "/sbin/addr2line"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/addr2line"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/addr2line"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/addr2line"
+      - "/pkg/env/global/bin/addr2line"
+      - "/Users/solo/.docker/bin/addr2line"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeFindBinUtils.cmake:247 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCXXCompiler.cmake:206 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_TAPI"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "tapi"
+    candidate_directories:
+      - "/usr/bin/"
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/usr/bin/tapi"
+      - "/Users/solo/.local/bin/tapi"
+      - "/Users/solo/pro/UserFB/.tools/bin/tapi"
+      - "/Users/solo/pro/UserFB/.venv/bin/tapi"
+      - "/opt/homebrew/bin/tapi"
+      - "/usr/local/bin/tapi"
+      - "/System/Cryptexes/App/usr/bin/tapi"
+      - "/bin/tapi"
+      - "/usr/sbin/tapi"
+      - "/sbin/tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/tapi"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/tapi"
+      - "/pkg/env/global/bin/tapi"
+      - "/Users/solo/.docker/bin/tapi"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Platform/Darwin.cmake:66 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeSystemSpecificInformation.cmake:32 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_INSTALL_NAME_TOOL"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "install_name_tool"
+    candidate_directories:
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+    searched_directories:
+      - "/Users/solo/.local/bin/install_name_tool"
+      - "/Users/solo/pro/UserFB/.tools/bin/install_name_tool"
+      - "/Users/solo/pro/UserFB/.venv/bin/install_name_tool"
+      - "/opt/homebrew/bin/install_name_tool"
+      - "/usr/local/bin/install_name_tool"
+      - "/System/Cryptexes/App/usr/bin/install_name_tool"
+    found: "/usr/bin/install_name_tool"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:123 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    checks:
+      - "Detecting CXX compiler ABI info"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_SCAN_FOR_MODULES: "OFF"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "CMAKE_CXX_ABI_COMPILED"
+      cached: false
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_295dc/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-XLUs6UQs' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-UiIYsl5z' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_295dc.dir/build.make CMakeFiles/cmTC_295dc.dir/build
+        Building CXX object CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o
+        /usr/bin/c++   -v -Wl,-v -MD -MT CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -c /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-USwD8D8I' (errno=Operation not permitted)
+        Apple clang version 21.0.0 (clang-2100.3.34.2)
+        Target: arm64-apple-darwin27.0.0
+        Thread model: posix
+        InstalledDir: /Library/Developer/CommandLineTools/usr/bin
+        clang++: warning: -Wl,-v: 'linker' input unused [-Wunused-command-line-argument]
+        ignoring nonexistent directory "/Library/Developer/CommandLineTools/usr/bin/../include/c++/v1"
+         "/Library/Developer/CommandLineTools/usr/bin/clang" -cc1 -triple arm64-apple-macosx27.0.0 -Wundef-prefix=TARGET_OS_ -Wdeprecated-objc-isa-usage -Werror=deprecated-objc-isa-usage -Werror=implicit-function-declaration -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -mframe-pointer=non-leaf -fno-strict-return -ffp-contract=on -fno-rounding-math -funwind-tables=1 -fobjc-msgsend-selector-stubs -fno-sized-deallocation -target-sdk-version=27.0 -fdepfile-entry=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/SDKSettings.json -fvisibility-inlines-hidden-static-local-var -fno-modulemap-allow-subdirectory-search -fdefine-target-os-macros -fno-assume-unique-vtables -fno-modulemap-allow-subdirectory-search -enable-tlsdesc -target-cpu apple-m1 -target-feature +v8.5a -target-feature +aes -target-feature +altnzcv -target-feature +ccdp -target-feature +ccpp -target-feature +complxnum -target-feature +crc -target-feature +dotprod -target-feature +flagm -target-feature +fp-armv8 -target-feature +fp16fml -target-feature +fptoint -target-feature +fullfp16 -target-feature +jsconv -target-feature +lse -target-feature +neon -target-feature +pauth -target-feature +perfmon -target-feature +predres -target-feature +ras -target-feature +rcpc -target-feature +rdm -target-feature +sb -target-feature +sha2 -target-feature +sha3 -target-feature +specrestrict -target-feature +ssbs -target-abi darwinpcs -debugger-tuning=lldb -fdebug-compilation-dir=/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx -target-linker-version 1166.2 -v -fcoverage-compilation-dir=/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx -resource-dir /Library/Developer/CommandLineTools/usr/lib/clang/21 -dependency-file CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o.d -skip-unused-modulemap-deps -MT CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -I/usr/local/include -internal-isystem /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1 -internal-isystem /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/local/include -internal-isystem /Library/Developer/CommandLineTools/usr/lib/clang/21/include -internal-externc-isystem /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include -internal-externc-isystem /Library/Developer/CommandLineTools/usr/include -internal-iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks -internal-iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/SubFrameworks -internal-iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/Library/Frameworks -Wno-elaborated-enum-base -fdeprecated-macro -ferror-limit 19 -stack-protector 1 -fstack-check -mdarwin-stkchk-strong-link -fblocks -fencode-extended-block-signature -fregister-global-dtors-with-atexit -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -fmax-type-align=16 -fcommon -clang-vendor-feature=+disableNonDependentMemberExprInCurrentInstantiation -fno-odr-hash-protocols -clang-vendor-feature=+enableAggressiveVLAFolding -clang-vendor-feature=+revert09abecef7bbf -clang-vendor-feature=+thisNoAlignAttr -clang-vendor-feature=+thisNoNullAttr -clang-vendor-feature=+disableAtImportPrivateFrameworkInImplementationError -Wno-error=allocator-wrappers -fdwarf2-cfi-asm -o CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -x c++ /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp
+        clang -cc1 version 21.0.0 (clang-2100.3.34.2) default target arm64-apple-darwin27.0.0
+        ignoring nonexistent directory "/usr/local/include"
+        ignoring nonexistent directory "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/local/include"
+        ignoring nonexistent directory "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/Library/Frameworks"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1
+         /Library/Developer/CommandLineTools/usr/lib/clang/21/include
+         /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include
+         /Library/Developer/CommandLineTools/usr/include
+         /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks (framework directory)
+         /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/SubFrameworks (framework directory)
+        End of search list.
+        Linking CXX executable cmTC_295dc
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_295dc.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Pw7J4ZSN' (errno=Operation not permitted)
+        Apple clang version 21.0.0 (clang-2100.3.34.2)
+        Target: arm64-apple-darwin27.0.0
+        Thread model: posix
+        InstalledDir: /Library/Developer/CommandLineTools/usr/bin
+         "/Library/Developer/CommandLineTools/usr/bin/ld" -demangle -lto_library /Library/Developer/CommandLineTools/usr/lib/libLTO.dylib -dynamic -arch arm64 -platform_version macos 27.0.0 27.0 -syslibroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -mllvm -enable-linkonceodr-outlining -o cmTC_295dc -L/usr/local/lib -search_paths_first -headerpad_max_install_names -v CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -lc++ -lSystem /Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin/libclang_rt.osx.a
+        @(#)PROGRAM:ld PROJECT:ld-27037.1
+        BUILD 21:17:51 Aug 25 2026
+        configured to support archs: armv6 armv7 armv7s arm64 arm64e arm64_32 i386 x86_64 x86_64h armv6m armv7k armv7m armv7em armv8m.main armv8.1m.main
+        LTO support using: LLVM version 21.0.0 (static support for 30, runtime is 30)
+        TAPI support using: Apple TAPI version 21.0.0 (tapi-2100.3.8.1)
+        Library search paths:
+        	/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib
+        	/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/swift
+        Framework search paths:
+        	/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names  -v -Wl,-v CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -o cmTC_295dc
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:160 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Effective list of requested architectures (possibly empty)  : ""
+      Effective list of architectures found in the ABI info binary: "arm64"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:255 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Parsed CXX implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1]
+          add: [/Library/Developer/CommandLineTools/usr/lib/clang/21/include]
+          add: [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include]
+          add: [/Library/Developer/CommandLineTools/usr/include]
+        end of search list found
+        collapse include dir [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1] ==> [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1]
+        collapse include dir [/Library/Developer/CommandLineTools/usr/lib/clang/21/include] ==> [/Library/Developer/CommandLineTools/usr/lib/clang/21/include]
+        collapse include dir [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include] ==> [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include]
+        collapse include dir [/Library/Developer/CommandLineTools/usr/include] ==> [/Library/Developer/CommandLineTools/usr/include]
+        implicit include dirs: [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1;/Library/Developer/CommandLineTools/usr/lib/clang/21/include;/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include;/Library/Developer/CommandLineTools/usr/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:291 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Parsed CXX implicit link information:
+        link line regex: [^( *|.*[/\\])(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        linker tool regex: [^[ 	]*(->|"|[0-9]+>[ 	-]*Build:[ 	0-9]+ ms[ 	]*)?[ 	]*(([^"]*[/\\])?(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)))("|,| |$)]
+        ignore line: [Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx']
+        ignore line: []
+        ignore line: [Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_295dc/fast]
+        ignore line: [make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-XLUs6UQs' (errno=Operation not permitted)]
+        ignore line: [make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-UiIYsl5z' (errno=Operation not permitted)]
+        ignore line: [/Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_295dc.dir/build.make CMakeFiles/cmTC_295dc.dir/build]
+        ignore line: [Building CXX object CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o]
+        ignore line: [/usr/bin/c++   -v -Wl -v -MD -MT CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -MF CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o.d -o CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -c /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-USwD8D8I' (errno=Operation not permitted)]
+        ignore line: [Apple clang version 21.0.0 (clang-2100.3.34.2)]
+        ignore line: [Target: arm64-apple-darwin27.0.0]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /Library/Developer/CommandLineTools/usr/bin]
+        ignore line: [clang++: warning: -Wl -v: 'linker' input unused [-Wunused-command-line-argument]]
+        ignore line: [ignoring nonexistent directory "/Library/Developer/CommandLineTools/usr/bin/../include/c++/v1"]
+        ignore line: [ "/Library/Developer/CommandLineTools/usr/bin/clang" -cc1 -triple arm64-apple-macosx27.0.0 -Wundef-prefix=TARGET_OS_ -Wdeprecated-objc-isa-usage -Werror=deprecated-objc-isa-usage -Werror=implicit-function-declaration -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCXXCompilerABI.cpp -mrelocation-model pic -pic-level 2 -mframe-pointer=non-leaf -fno-strict-return -ffp-contract=on -fno-rounding-math -funwind-tables=1 -fobjc-msgsend-selector-stubs -fno-sized-deallocation -target-sdk-version=27.0 -fdepfile-entry=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/SDKSettings.json -fvisibility-inlines-hidden-static-local-var -fno-modulemap-allow-subdirectory-search -fdefine-target-os-macros -fno-assume-unique-vtables -fno-modulemap-allow-subdirectory-search -enable-tlsdesc -target-cpu apple-m1 -target-feature +v8.5a -target-feature +aes -target-feature +altnzcv -target-feature +ccdp -target-feature +ccpp -target-feature +complxnum -target-feature +crc -target-feature +dotprod -target-feature +flagm -target-feature +fp-armv8 -target-feature +fp16fml -target-feature +fptoint -target-feature +fullfp16 -target-feature +jsconv -target-feature +lse -target-feature +neon -target-feature +pauth -target-feature +perfmon -target-feature +predres -target-feature +ras -target-feature +rcpc -target-feature +rdm -target-feature +sb -target-feature +sha2 -target-feature +sha3 -target-feature +specrestrict -target-feature +ssbs -target-abi darwinpcs -debugger-tuning=lldb -fdebug-compilation-dir=/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx -target-linker-version 1166.2 -v -fcoverage-compilation-dir=/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-oc0qNx -resource-dir /Library/Developer/CommandLineTools/usr/lib/clang/21 -dependency-file CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o.d -skip-unused-modulemap-deps -MT CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -sys-header-deps -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -I/usr/local/include -internal-isystem /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1 -internal-isystem /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/local/include -internal-isystem /Library/Developer/CommandLineTools/usr/lib/clang/21/include -internal-externc-isystem /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include -internal-externc-isystem /Library/Developer/CommandLineTools/usr/include -internal-iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks -internal-iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/SubFrameworks -internal-iframework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/Library/Frameworks -Wno-elaborated-enum-base -fdeprecated-macro -ferror-limit 19 -stack-protector 1 -fstack-check -mdarwin-stkchk-strong-link -fblocks -fencode-extended-block-signature -fregister-global-dtors-with-atexit -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -fcxx-exceptions -fexceptions -fmax-type-align=16 -fcommon -clang-vendor-feature=+disableNonDependentMemberExprInCurrentInstantiation -fno-odr-hash-protocols -clang-vendor-feature=+enableAggressiveVLAFolding -clang-vendor-feature=+revert09abecef7bbf -clang-vendor-feature=+thisNoAlignAttr -clang-vendor-feature=+thisNoNullAttr -clang-vendor-feature=+disableAtImportPrivateFrameworkInImplementationError -Wno-error=allocator-wrappers -fdwarf2-cfi-asm -o CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -x c++ /opt/homebrew/share/cmake/Modules/CMakeCXXCompilerABI.cpp]
+        ignore line: [clang -cc1 version 21.0.0 (clang-2100.3.34.2) default target arm64-apple-darwin27.0.0]
+        ignore line: [ignoring nonexistent directory "/usr/local/include"]
+        ignore line: [ignoring nonexistent directory "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/local/include"]
+        ignore line: [ignoring nonexistent directory "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/Library/Frameworks"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1]
+        ignore line: [ /Library/Developer/CommandLineTools/usr/lib/clang/21/include]
+        ignore line: [ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include]
+        ignore line: [ /Library/Developer/CommandLineTools/usr/include]
+        ignore line: [ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks (framework directory)]
+        ignore line: [ /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/SubFrameworks (framework directory)]
+        ignore line: [End of search list.]
+        ignore line: [Linking CXX executable cmTC_295dc]
+        ignore line: [/opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_295dc.dir/link.txt --verbose=1]
+        ignore line: [c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Pw7J4ZSN' (errno=Operation not permitted)]
+        ignore line: [Apple clang version 21.0.0 (clang-2100.3.34.2)]
+        ignore line: [Target: arm64-apple-darwin27.0.0]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /Library/Developer/CommandLineTools/usr/bin]
+        link line: [ "/Library/Developer/CommandLineTools/usr/bin/ld" -demangle -lto_library /Library/Developer/CommandLineTools/usr/lib/libLTO.dylib -dynamic -arch arm64 -platform_version macos 27.0.0 27.0 -syslibroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -mllvm -enable-linkonceodr-outlining -o cmTC_295dc -L/usr/local/lib -search_paths_first -headerpad_max_install_names -v CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -lc++ -lSystem /Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin/libclang_rt.osx.a] ==> linker [/Library/Developer/CommandLineTools/usr/bin/ld]
+        link line: [ "/Library/Developer/CommandLineTools/usr/bin/ld" -demangle -lto_library /Library/Developer/CommandLineTools/usr/lib/libLTO.dylib -dynamic -arch arm64 -platform_version macos 27.0.0 27.0 -syslibroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk -mllvm -enable-linkonceodr-outlining -o cmTC_295dc -L/usr/local/lib -search_paths_first -headerpad_max_install_names -v CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o -lc++ -lSystem /Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin/libclang_rt.osx.a]
+          arg [/Library/Developer/CommandLineTools/usr/bin/ld] ==> ignore
+          arg [-demangle] ==> ignore
+          arg [-lto_library] ==> ignore, skip following value
+          arg [/Library/Developer/CommandLineTools/usr/lib/libLTO.dylib] ==> skip value of -lto_library
+          arg [-dynamic] ==> ignore
+          arg [-arch] ==> ignore
+          arg [arm64] ==> ignore
+          arg [-platform_version] ==> ignore
+          arg [macos] ==> ignore
+          arg [27.0.0] ==> ignore
+          arg [27.0] ==> ignore
+          arg [-syslibroot] ==> ignore
+          arg [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk] ==> ignore
+          arg [-mllvm] ==> ignore
+          arg [-enable-linkonceodr-outlining] ==> ignore
+          arg [-o] ==> ignore
+          arg [cmTC_295dc] ==> ignore
+          arg [-L/usr/local/lib] ==> dir [/usr/local/lib]
+          arg [-search_paths_first] ==> ignore
+          arg [-headerpad_max_install_names] ==> ignore
+          arg [-v] ==> ignore
+          arg [CMakeFiles/cmTC_295dc.dir/CMakeCXXCompilerABI.cpp.o] ==> ignore
+          arg [-lc++] ==> lib [c++]
+          arg [-lSystem] ==> lib [System]
+          arg [/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin/libclang_rt.osx.a] ==> lib [/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin/libclang_rt.osx.a]
+        linker tool for 'CXX': /Library/Developer/CommandLineTools/usr/bin/ld 
+        Library search paths: [;/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib;/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/swift]
+        Framework search paths: [;/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks]
+        remove lib [System]
+        remove lib [/Library/Developer/CommandLineTools/usr/lib/clang/21/lib/darwin/libclang_rt.osx.a]
+        collapse library dir [/usr/local/lib] ==> [/usr/local/lib]
+        collapse library dir [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib] ==> [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib]
+        collapse library dir [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/swift] ==> [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/swift]
+        collapse framework dir [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks] ==> [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks]
+        implicit libs: [c++]
+        implicit objs: []
+        implicit dirs: [/usr/local/lib;/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib;/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/swift]
+        implicit fwks: [/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CMakeDetermineLinkerId.cmake:41 (message)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeDetermineCompilerABI.cmake:337 (cmake_determine_linker_id)"
+      - "/opt/homebrew/share/cmake/Modules/CMakeTestCXXCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Running the CXX compiler's linker: "/Library/Developer/CommandLineTools/usr/bin/ld" "-v"
+      @(#)PROGRAM:ld PROJECT:ld-27037.1
+      BUILD 21:17:51 Aug 25 2026
+      configured to support archs: armv6 armv7 armv7s arm64 arm64e arm64_32 i386 x86_64 x86_64h armv6m armv7k armv7m armv7em armv8m.main armv8.1m.main
+      LTO support using: LLVM version 21.0.0 (static support for 30, runtime is 30)
+      TAPI support using: Apple TAPI version 21.0.0 (tapi-2100.3.8.1)
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/FindPython/Support.cmake:2333 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/FindPython.cmake:749 (include)"
+      - "cmake/findDependencies.cmake:56 (find_package)"
+      - "CMakeLists.txt:17 (include)"
+    mode: "program"
+    variable: "_Python_EXECUTABLE"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: false
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "python3.15mu"
+      - "python3.15m"
+      - "python3.15u"
+      - "python3.15"
+      - "python3.15dmu"
+      - "python3.15dm"
+      - "python3.15du"
+      - "python3.15d"
+      - "python3mu"
+      - "python3m"
+      - "python3u"
+      - "python3"
+      - "python3dmu"
+      - "python3dm"
+      - "python3du"
+      - "python3d"
+      - "pythonmu"
+      - "pythonm"
+      - "pythonu"
+      - "python"
+      - "pythondmu"
+      - "pythondm"
+      - "pythondu"
+      - "pythond"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+        - "/sw"
+        - "/opt/local"
+      CMAKE_SYSTEM_APPBUNDLE_PATH:
+        - "/Applications"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/FindPython/Support.cmake:2333 (find_program)"
+      - "/opt/homebrew/share/cmake/Modules/FindPython.cmake:749 (include)"
+      - "cmake/findDependencies.cmake:56 (find_package)"
+      - "CMakeLists.txt:17 (include)"
+    mode: "program"
+    variable: "_Python_EXECUTABLE"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: false
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "python3.13mu"
+      - "python3.13m"
+      - "python3.13u"
+      - "python3.13"
+      - "python3.13dmu"
+      - "python3.13dm"
+      - "python3.13du"
+      - "python3.13d"
+      - "python3mu"
+      - "python3m"
+      - "python3u"
+      - "python3"
+      - "python3dmu"
+      - "python3dm"
+      - "python3du"
+      - "python3d"
+      - "pythonmu"
+      - "pythonm"
+      - "pythonu"
+      - "python"
+      - "pythondmu"
+      - "pythondm"
+      - "pythondu"
+      - "pythond"
+    candidate_directories:
+      - "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/bin/"
+      - "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/Scripts/"
+      - "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/"
+    searched_directories:
+      - "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/bin/python3.13mu"
+      - "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/bin/python3.13m"
+      - "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/bin/python3.13u"
+    found: "/opt/homebrew/Frameworks/Python.framework/Versions/3.13/bin/python3.13"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+        - "/sw"
+        - "/opt/local"
+      CMAKE_SYSTEM_APPBUNDLE_PATH:
+        - "/Applications"
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXSourceCompiles.cmake:103 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/FindThreads.cmake:162 (check_cxx_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/FindThreads.cmake:226 (_threads_check_libc)"
+      - "cmake/findDependencies.cmake:85 (find_package)"
+      - "CMakeLists.txt:17 (include)"
+    checks:
+      - "Performing Test CMAKE_HAVE_LIBC_PTHREAD"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-rzfEBy"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-rzfEBy"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "CMAKE_HAVE_LIBC_PTHREAD"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-rzfEBy'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_5e77a/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-I1gE5d7b' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-3HZ2WIaR' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_5e77a.dir/build.make CMakeFiles/cmTC_5e77a.dir/build
+        Building CXX object CMakeFiles/cmTC_5e77a.dir/src.cxx.o
+        /usr/bin/c++ -DCMAKE_HAVE_LIBC_PTHREAD  -std=c++11 -MD -MT CMakeFiles/cmTC_5e77a.dir/src.cxx.o -MF CMakeFiles/cmTC_5e77a.dir/src.cxx.o.d -o CMakeFiles/cmTC_5e77a.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-rzfEBy/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-8hXZhL7Y' (errno=Operation not permitted)
+        Linking CXX executable cmTC_5e77a
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_5e77a.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-UeuSA86P' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_5e77a.dir/src.cxx.o -o cmTC_5e77a
+        
+      exitCode: 0
+  -
+    kind: "find-v1"
+    backtrace:
+      - "cmake/findDependencies.cmake:99 (find_program)"
+      - "CMakeLists.txt:17 (include)"
+    mode: "program"
+    variable: "LIBXML2_XMLLINT_EXECUTABLE"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "xmllint"
+    candidate_directories:
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/bin/"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/sbin/"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/opt/homebrew/"
+      - "/usr/local/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/"
+      - "/usr/bin/"
+      - "/usr/sbin/"
+      - "/usr/"
+      - "/bin/"
+      - "/sbin/"
+      - "/usr/X11R6/bin/"
+      - "/usr/X11R6/sbin/"
+      - "/usr/X11R6/"
+      - "/usr/pkg/bin/"
+      - "/usr/pkg/sbin/"
+      - "/usr/pkg/"
+      - "/opt/bin/"
+      - "/opt/sbin/"
+      - "/opt/"
+      - "/sw/bin/"
+      - "/sw/sbin/"
+      - "/sw/"
+      - "/opt/local/bin/"
+      - "/opt/local/sbin/"
+      - "/opt/local/"
+      - "/Applications/"
+    searched_directories:
+      - "/Users/solo/.local/bin/xmllint"
+      - "/Users/solo/pro/UserFB/.tools/bin/xmllint"
+      - "/Users/solo/pro/UserFB/.venv/bin/xmllint"
+      - "/opt/homebrew/bin/xmllint"
+      - "/usr/local/bin/xmllint"
+      - "/System/Cryptexes/App/usr/bin/xmllint"
+    found: "/usr/bin/xmllint"
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+        - "/sw"
+        - "/opt/local"
+      CMAKE_SYSTEM_APPBUNDLE_PATH:
+        - "/Applications"
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:109 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_documentation_unknown_command"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pCzG4G"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pCzG4G"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_documentation_unknown_command"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pCzG4G'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_3499e/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-WlBZhVZA' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-2E8TO4Dc' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_3499e.dir/build.make CMakeFiles/cmTC_3499e.dir/build
+        Building CXX object CMakeFiles/cmTC_3499e.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_documentation_unknown_command  -std=c++11   -Wno-documentation-unknown-command -MD -MT CMakeFiles/cmTC_3499e.dir/src.cxx.o -MF CMakeFiles/cmTC_3499e.dir/src.cxx.o.d -o CMakeFiles/cmTC_3499e.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pCzG4G/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-c5u2srrt' (errno=Operation not permitted)
+        Linking CXX executable cmTC_3499e
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_3499e.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-24lNVNeM' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_3499e.dir/src.cxx.o -o cmTC_3499e
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:110 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_unused_exception_parameter"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-9Ui8Cd"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-9Ui8Cd"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_unused_exception_parameter"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-9Ui8Cd'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_36753/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-nQf48WMQ' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-VuTSajzc' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_36753.dir/build.make CMakeFiles/cmTC_36753.dir/build
+        Building CXX object CMakeFiles/cmTC_36753.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_unused_exception_parameter  -std=c++11   -Wno-unused-exception-parameter -MD -MT CMakeFiles/cmTC_36753.dir/src.cxx.o -MF CMakeFiles/cmTC_36753.dir/src.cxx.o.d -o CMakeFiles/cmTC_36753.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-9Ui8Cd/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-kYs0SWOh' (errno=Operation not permitted)
+        Linking CXX executable cmTC_36753
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_36753.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-DVLBfB6t' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_36753.dir/src.cxx.o -o cmTC_36753
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:111 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_sign_conversion"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-WTYJhw"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-WTYJhw"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_sign_conversion"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-WTYJhw'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_8f334/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-lRqntI3P' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Yd12Nodf' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_8f334.dir/build.make CMakeFiles/cmTC_8f334.dir/build
+        Building CXX object CMakeFiles/cmTC_8f334.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_sign_conversion  -std=c++11   -Wno-sign-conversion -MD -MT CMakeFiles/cmTC_8f334.dir/src.cxx.o -MF CMakeFiles/cmTC_8f334.dir/src.cxx.o.d -o CMakeFiles/cmTC_8f334.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-WTYJhw/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-FL3pulc0' (errno=Operation not permitted)
+        Linking CXX executable cmTC_8f334
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_8f334.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4T7g04KU' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_8f334.dir/src.cxx.o -o cmTC_8f334
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:112 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_shadow_field_in_constructor"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FMiNtS"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FMiNtS"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_shadow_field_in_constructor"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FMiNtS'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_713da/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-BQjyKZOA' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-qQzMSL6u' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_713da.dir/build.make CMakeFiles/cmTC_713da.dir/build
+        Building CXX object CMakeFiles/cmTC_713da.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_shadow_field_in_constructor  -std=c++11   -Wno-shadow-field-in-constructor -MD -MT CMakeFiles/cmTC_713da.dir/src.cxx.o -MF CMakeFiles/cmTC_713da.dir/src.cxx.o.d -o CMakeFiles/cmTC_713da.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FMiNtS/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-370OA0KD' (errno=Operation not permitted)
+        Linking CXX executable cmTC_713da
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_713da.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-w0rAz5qt' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_713da.dir/src.cxx.o -o cmTC_713da
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:113 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_covered_switch_default"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-KCRkn9"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-KCRkn9"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_covered_switch_default"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-KCRkn9'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_ef70a/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4oF3KVrd' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-VJmb7dAi' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_ef70a.dir/build.make CMakeFiles/cmTC_ef70a.dir/build
+        Building CXX object CMakeFiles/cmTC_ef70a.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_covered_switch_default  -std=c++11   -Wno-covered-switch-default -MD -MT CMakeFiles/cmTC_ef70a.dir/src.cxx.o -MF CMakeFiles/cmTC_ef70a.dir/src.cxx.o.d -o CMakeFiles/cmTC_ef70a.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-KCRkn9/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-XHyCesyi' (errno=Operation not permitted)
+        Linking CXX executable cmTC_ef70a
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_ef70a.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-rnfICl4Q' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_ef70a.dir/src.cxx.o -o cmTC_ef70a
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:114 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_shorten_64_to_32"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-dUZcd7"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-dUZcd7"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_shorten_64_to_32"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-dUZcd7'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_253c3/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-OGzfkIKC' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-oVfzvOLT' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_253c3.dir/build.make CMakeFiles/cmTC_253c3.dir/build
+        Building CXX object CMakeFiles/cmTC_253c3.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_shorten_64_to_32  -std=c++11   -Wno-shorten-64-to-32 -MD -MT CMakeFiles/cmTC_253c3.dir/src.cxx.o -MF CMakeFiles/cmTC_253c3.dir/src.cxx.o.d -o CMakeFiles/cmTC_253c3.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-dUZcd7/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-KSu3gE5H' (errno=Operation not permitted)
+        Linking CXX executable cmTC_253c3
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_253c3.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-wFicJ1MP' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_253c3.dir/src.cxx.o -o cmTC_253c3
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:115 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_implicit_int_conversion"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Bbblyp"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Bbblyp"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_implicit_int_conversion"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Bbblyp'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_9d1f1/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-yUFILFTV' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-IHceP8fx' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_9d1f1.dir/build.make CMakeFiles/cmTC_9d1f1.dir/build
+        Building CXX object CMakeFiles/cmTC_9d1f1.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_implicit_int_conversion  -std=c++11   -Wno-implicit-int-conversion -MD -MT CMakeFiles/cmTC_9d1f1.dir/src.cxx.o -MF CMakeFiles/cmTC_9d1f1.dir/src.cxx.o.d -o CMakeFiles/cmTC_9d1f1.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Bbblyp/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-eBGm6WGM' (errno=Operation not permitted)
+        Linking CXX executable cmTC_9d1f1
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_9d1f1.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-2wxyQbDa' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_9d1f1.dir/src.cxx.o -o cmTC_9d1f1
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:116 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_double_promotion"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lj9izJ"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lj9izJ"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_double_promotion"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lj9izJ'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_452bd/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-jCjkm0Mv' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-raE4JVJp' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_452bd.dir/build.make CMakeFiles/cmTC_452bd.dir/build
+        Building CXX object CMakeFiles/cmTC_452bd.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_double_promotion  -std=c++11   -Wno-double-promotion -MD -MT CMakeFiles/cmTC_452bd.dir/src.cxx.o -MF CMakeFiles/cmTC_452bd.dir/src.cxx.o.d -o CMakeFiles/cmTC_452bd.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lj9izJ/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Z7U8dbSz' (errno=Operation not permitted)
+        Linking CXX executable cmTC_452bd
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_452bd.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-cpeWLxon' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_452bd.dir/src.cxx.o -o cmTC_452bd
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:117 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_shadow_field"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-csr2tN"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-csr2tN"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_shadow_field"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-csr2tN'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_8ab19/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-xXK9W9fo' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-7YFtW21b' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_8ab19.dir/build.make CMakeFiles/cmTC_8ab19.dir/build
+        Building CXX object CMakeFiles/cmTC_8ab19.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_shadow_field  -std=c++11   -Wno-shadow-field -MD -MT CMakeFiles/cmTC_8ab19.dir/src.cxx.o -MF CMakeFiles/cmTC_8ab19.dir/src.cxx.o.d -o CMakeFiles/cmTC_8ab19.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-csr2tN/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-xRcDaQu7' (errno=Operation not permitted)
+        Linking CXX executable cmTC_8ab19
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_8ab19.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-LTuYoGGk' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_8ab19.dir/src.cxx.o -o cmTC_8ab19
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:118 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_shadow_uncaptured_local"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FFWVoX"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FFWVoX"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_shadow_uncaptured_local"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FFWVoX'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_edfe2/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-tXfGSuaP' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-g6F6q86Z' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_edfe2.dir/build.make CMakeFiles/cmTC_edfe2.dir/build
+        Building CXX object CMakeFiles/cmTC_edfe2.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_shadow_uncaptured_local  -std=c++11   -Wno-shadow-uncaptured-local -MD -MT CMakeFiles/cmTC_edfe2.dir/src.cxx.o -MF CMakeFiles/cmTC_edfe2.dir/src.cxx.o.d -o CMakeFiles/cmTC_edfe2.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-FFWVoX/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-rDdCPn8Z' (errno=Operation not permitted)
+        Linking CXX executable cmTC_edfe2
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_edfe2.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-PT7f805P' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_edfe2.dir/src.cxx.o -o cmTC_edfe2
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:119 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_implicit_float_conversion"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-OsEyaH"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-OsEyaH"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_implicit_float_conversion"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-OsEyaH'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_f8387/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4WxoCQvS' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-IuXrnQO7' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_f8387.dir/build.make CMakeFiles/cmTC_f8387.dir/build
+        Building CXX object CMakeFiles/cmTC_f8387.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_implicit_float_conversion  -std=c++11   -Wno-implicit-float-conversion -MD -MT CMakeFiles/cmTC_f8387.dir/src.cxx.o -MF CMakeFiles/cmTC_f8387.dir/src.cxx.o.d -o CMakeFiles/cmTC_f8387.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-OsEyaH/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-5R3nu63T' (errno=Operation not permitted)
+        Linking CXX executable cmTC_f8387
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_f8387.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-RWd1E7pS' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_f8387.dir/src.cxx.o -o cmTC_f8387
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:120 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_switch_enum"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-tUEJZo"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-tUEJZo"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_switch_enum"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-tUEJZo'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_c33b4/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Wz9MIt3T' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-NLUJUkoe' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_c33b4.dir/build.make CMakeFiles/cmTC_c33b4.dir/build
+        Building CXX object CMakeFiles/cmTC_c33b4.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_switch_enum  -std=c++11   -Wno-switch-enum -MD -MT CMakeFiles/cmTC_c33b4.dir/src.cxx.o -MF CMakeFiles/cmTC_c33b4.dir/src.cxx.o.d -o CMakeFiles/cmTC_c33b4.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-tUEJZo/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ukPuETJq' (errno=Operation not permitted)
+        Linking CXX executable cmTC_c33b4
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_c33b4.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-MMyO2KUY' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_c33b4.dir/src.cxx.o -o cmTC_c33b4
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:121 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_date_time"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lNgzoM"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lNgzoM"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_date_time"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lNgzoM'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_69351/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ymX4i5m7' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-lFsGGxB2' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_69351.dir/build.make CMakeFiles/cmTC_69351.dir/build
+        Building CXX object CMakeFiles/cmTC_69351.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_date_time  -std=c++11   -Wno-date-time -MD -MT CMakeFiles/cmTC_69351.dir/src.cxx.o -MF CMakeFiles/cmTC_69351.dir/src.cxx.o.d -o CMakeFiles/cmTC_69351.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-lNgzoM/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-gplPtTei' (errno=Operation not permitted)
+        Linking CXX executable cmTC_69351
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_69351.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Y6ofu3zs' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_69351.dir/src.cxx.o -o cmTC_69351
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:123 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_bitwise_instead_of_logical"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-SkzZTq"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-SkzZTq"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_bitwise_instead_of_logical"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-SkzZTq'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_e9400/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Y0GZ64YP' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-k5ds3cWF' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_e9400.dir/build.make CMakeFiles/cmTC_e9400.dir/build
+        Building CXX object CMakeFiles/cmTC_e9400.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_bitwise_instead_of_logical  -std=c++11   -Wno-bitwise-instead-of-logical -MD -MT CMakeFiles/cmTC_e9400.dir/src.cxx.o -MF CMakeFiles/cmTC_e9400.dir/src.cxx.o.d -o CMakeFiles/cmTC_e9400.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-SkzZTq/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-v9ZyBIiD' (errno=Operation not permitted)
+        Linking CXX executable cmTC_e9400
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_e9400.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-FzWwec1Z' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_e9400.dir/src.cxx.o -o cmTC_e9400
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:127 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_unsafe_buffer_usage"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Uxyd6V"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Uxyd6V"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_unsafe_buffer_usage"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Uxyd6V'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_ec54d/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-mpa9MRLi' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-euJXEk1U' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_ec54d.dir/build.make CMakeFiles/cmTC_ec54d.dir/build
+        Building CXX object CMakeFiles/cmTC_ec54d.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_unsafe_buffer_usage  -std=c++11   -Wno-unsafe-buffer-usage -MD -MT CMakeFiles/cmTC_ec54d.dir/src.cxx.o -MF CMakeFiles/cmTC_ec54d.dir/src.cxx.o.d -o CMakeFiles/cmTC_ec54d.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Uxyd6V/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-JIlbwrvJ' (errno=Operation not permitted)
+        Linking CXX executable cmTC_ec54d
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_ec54d.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-k05VBR1K' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_ec54d.dir/src.cxx.o -o cmTC_ec54d
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:128 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_global_constructors"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-k0TAdv"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-k0TAdv"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_global_constructors"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-k0TAdv'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_1606b/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Vcvf0apC' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-2ZFjCqFu' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_1606b.dir/build.make CMakeFiles/cmTC_1606b.dir/build
+        Building CXX object CMakeFiles/cmTC_1606b.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_global_constructors  -std=c++11   -Wno-global-constructors -MD -MT CMakeFiles/cmTC_1606b.dir/src.cxx.o -MF CMakeFiles/cmTC_1606b.dir/src.cxx.o.d -o CMakeFiles/cmTC_1606b.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-k0TAdv/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-qIE2NsCw' (errno=Operation not permitted)
+        Linking CXX executable cmTC_1606b
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_1606b.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-gPyHc5Tj' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_1606b.dir/src.cxx.o -o cmTC_1606b
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:129 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_exit_time_destructors"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TvCgKL"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TvCgKL"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_exit_time_destructors"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TvCgKL'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_4cc8e/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-I3qCecpu' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-yE6Huc2h' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_4cc8e.dir/build.make CMakeFiles/cmTC_4cc8e.dir/build
+        Building CXX object CMakeFiles/cmTC_4cc8e.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_exit_time_destructors  -std=c++11   -Wno-exit-time-destructors -MD -MT CMakeFiles/cmTC_4cc8e.dir/src.cxx.o -MF CMakeFiles/cmTC_4cc8e.dir/src.cxx.o.d -o CMakeFiles/cmTC_4cc8e.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TvCgKL/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-2YV3e3ep' (errno=Operation not permitted)
+        Linking CXX executable cmTC_4cc8e
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_4cc8e.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-G5vTjPtQ' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_4cc8e.dir/src.cxx.o -o cmTC_4cc8e
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:139 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_return_std_move_in_c__11"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-96sfpH"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-96sfpH"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_return_std_move_in_c__11"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-96sfpH'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_f415d/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-4aSlAadb' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-HWiTHNH1' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_f415d.dir/build.make CMakeFiles/cmTC_f415d.dir/build
+        Building CXX object CMakeFiles/cmTC_f415d.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_return_std_move_in_c__11  -std=c++11   -Wno-return-std-move-in-c++11 -MD -MT CMakeFiles/cmTC_f415d.dir/src.cxx.o -MF CMakeFiles/cmTC_f415d.dir/src.cxx.o.d -o CMakeFiles/cmTC_f415d.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-96sfpH/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-pCUQNPZQ' (errno=Operation not permitted)
+        warning: unknown warning option '-Wno-return-std-move-in-c++11' [-Wunknown-warning-option]
+        1 warning generated.
+        Linking CXX executable cmTC_f415d
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_f415d.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ykFJp53K' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_f415d.dir/src.cxx.o -o cmTC_f415d
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:5 (check_cxx_compiler_flag)"
+      - "cmake/compileroptions.cmake:142 (add_compile_options_safe)"
+      - "CMakeLists.txt:18 (include)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_switch_default"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-seECVF"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-seECVF"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_switch_default"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-seECVF'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_7b08e/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-qiqRBQ5f' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-5qTkTzLb' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_7b08e.dir/build.make CMakeFiles/cmTC_7b08e.dir/build
+        Building CXX object CMakeFiles/cmTC_7b08e.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_switch_default  -std=c++11   -Wno-switch-default -MD -MT CMakeFiles/cmTC_7b08e.dir/src.cxx.o -MF CMakeFiles/cmTC_7b08e.dir/src.cxx.o.d -o CMakeFiles/cmTC_7b08e.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-seECVF/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-v5QeSfuy' (errno=Operation not permitted)
+        Linking CXX executable cmTC_7b08e
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_7b08e.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-8b6CNiuf' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_7b08e.dir/src.cxx.o -o cmTC_7b08e
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "externals/tinyxml2/CMakeLists.txt:15 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_implicit_fallthrough"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-VNXIY9"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-VNXIY9"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_implicit_fallthrough"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-VNXIY9'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_2be77/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-qdRnAjKv' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-kgipk10N' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_2be77.dir/build.make CMakeFiles/cmTC_2be77.dir/build
+        Building CXX object CMakeFiles/cmTC_2be77.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_implicit_fallthrough  -std=c++11   -Wno-implicit-fallthrough -MD -MT CMakeFiles/cmTC_2be77.dir/src.cxx.o -MF CMakeFiles/cmTC_2be77.dir/src.cxx.o.d -o CMakeFiles/cmTC_2be77.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-VNXIY9/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-nH6Qdxuq' (errno=Operation not permitted)
+        Linking CXX executable cmTC_2be77
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_2be77.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-gLO2rXP7' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_2be77.dir/src.cxx.o -o cmTC_2be77
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "externals/tinyxml2/CMakeLists.txt:16 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_suggest_destructor_override"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Q6hgeT"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Q6hgeT"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_suggest_destructor_override"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Q6hgeT'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_88e44/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-KT3B2pUa' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-w16Q73fR' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_88e44.dir/build.make CMakeFiles/cmTC_88e44.dir/build
+        Building CXX object CMakeFiles/cmTC_88e44.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_suggest_destructor_override  -std=c++11   -Wno-suggest-destructor-override -MD -MT CMakeFiles/cmTC_88e44.dir/src.cxx.o -MF CMakeFiles/cmTC_88e44.dir/src.cxx.o.d -o CMakeFiles/cmTC_88e44.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-Q6hgeT/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-FVDJUao7' (errno=Operation not permitted)
+        Linking CXX executable cmTC_88e44
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_88e44.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-CClSwvGU' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_88e44.dir/src.cxx.o -o cmTC_88e44
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "externals/tinyxml2/CMakeLists.txt:17 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_zero_as_null_pointer_constant"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-qKkYMq"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-qKkYMq"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_zero_as_null_pointer_constant"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-qKkYMq'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_bcb29/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-W0t6EPil' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-TvzWj5Zw' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_bcb29.dir/build.make CMakeFiles/cmTC_bcb29.dir/build
+        Building CXX object CMakeFiles/cmTC_bcb29.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_zero_as_null_pointer_constant  -std=c++11   -Wno-zero-as-null-pointer-constant -MD -MT CMakeFiles/cmTC_bcb29.dir/src.cxx.o -MF CMakeFiles/cmTC_bcb29.dir/src.cxx.o.d -o CMakeFiles/cmTC_bcb29.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-qKkYMq/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ySrcHWO7' (errno=Operation not permitted)
+        Linking CXX executable cmTC_bcb29
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_bcb29.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-gVSs92II' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_bcb29.dir/src.cxx.o -o cmTC_bcb29
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "externals/tinyxml2/CMakeLists.txt:18 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_format_nonliteral"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-nwR1kl"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-nwR1kl"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_format_nonliteral"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-nwR1kl'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_c6e22/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-CiXhuFAt' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-cAhz8CFo' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_c6e22.dir/build.make CMakeFiles/cmTC_c6e22.dir/build
+        Building CXX object CMakeFiles/cmTC_c6e22.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_format_nonliteral  -std=c++11   -Wno-format-nonliteral -MD -MT CMakeFiles/cmTC_c6e22.dir/src.cxx.o -MF CMakeFiles/cmTC_c6e22.dir/src.cxx.o.d -o CMakeFiles/cmTC_c6e22.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-nwR1kl/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-SfLHLoZz' (errno=Operation not permitted)
+        Linking CXX executable cmTC_c6e22
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_c6e22.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-ZilAFvqG' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_c6e22.dir/src.cxx.o -o cmTC_c6e22
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "externals/tinyxml2/CMakeLists.txt:19 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_inconsistent_missing_destructor_override"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-HxkgL4"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-HxkgL4"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_inconsistent_missing_destructor_override"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-HxkgL4'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_e42ac/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-hN6nriAl' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-RAWOUWu9' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_e42ac.dir/build.make CMakeFiles/cmTC_e42ac.dir/build
+        Building CXX object CMakeFiles/cmTC_e42ac.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_inconsistent_missing_destructor_override  -std=c++11   -Wno-inconsistent-missing-destructor-override -MD -MT CMakeFiles/cmTC_e42ac.dir/src.cxx.o -MF CMakeFiles/cmTC_e42ac.dir/src.cxx.o.d -o CMakeFiles/cmTC_e42ac.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-HxkgL4/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-uG3DLFDA' (errno=Operation not permitted)
+        Linking CXX executable cmTC_e42ac
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_e42ac.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-PxsO0nKT' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_e42ac.dir/src.cxx.o -o cmTC_e42ac
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "test/signal/CMakeLists.txt:8 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_missing_declarations"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TnGpUH"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TnGpUH"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_missing_declarations"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TnGpUH'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_37a71/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-MXKWw4SD' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-d37xJLtq' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_37a71.dir/build.make CMakeFiles/cmTC_37a71.dir/build
+        Building CXX object CMakeFiles/cmTC_37a71.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_missing_declarations  -std=c++11   -Wno-missing-declarations -MD -MT CMakeFiles/cmTC_37a71.dir/src.cxx.o -MF CMakeFiles/cmTC_37a71.dir/src.cxx.o.d -o CMakeFiles/cmTC_37a71.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-TnGpUH/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Hf1EqgAX' (errno=Operation not permitted)
+        Linking CXX executable cmTC_37a71
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_37a71.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-SFWnOpLL' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_37a71.dir/src.cxx.o -o cmTC_37a71
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "test/signal/CMakeLists.txt:9 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_missing_prototypes"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pbTEWR"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pbTEWR"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_missing_prototypes"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pbTEWR'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_4960f/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-6vKllR1m' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-vTTc9pa0' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_4960f.dir/build.make CMakeFiles/cmTC_4960f.dir/build
+        Building CXX object CMakeFiles/cmTC_4960f.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_missing_prototypes  -std=c++11   -Wno-missing-prototypes -MD -MT CMakeFiles/cmTC_4960f.dir/src.cxx.o -MF CMakeFiles/cmTC_4960f.dir/src.cxx.o.d -o CMakeFiles/cmTC_4960f.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-pbTEWR/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-PMFqae3A' (errno=Operation not permitted)
+        Linking CXX executable cmTC_4960f
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_4960f.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-rvPANsCL' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_4960f.dir/src.cxx.o -o cmTC_4960f
+        
+      exitCode: 0
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckSourceCompiles.cmake:81 (try_compile)"
+      - "/opt/homebrew/share/cmake/Modules/Internal/CheckCompilerFlag.cmake:18 (cmake_check_source_compiles)"
+      - "/opt/homebrew/share/cmake/Modules/CheckCXXCompilerFlag.cmake:103 (cmake_check_compiler_flag)"
+      - "cmake/compileroptions.cmake:13 (check_cxx_compiler_flag)"
+      - "test/CMakeLists.txt:56 (target_compile_options_safe)"
+    checks:
+      - "Performing Test HAS_CXX_FLAG_Wno_dollar_in_identifier_extension"
+    directories:
+      source: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-U9OKDO"
+      binary: "/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-U9OKDO"
+    cmakeVariables:
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-O0 -g0"
+      CMAKE_CXX_STDLIB_MODULES_JSON: ""
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_OSX_ARCHITECTURES: ""
+      CMAKE_OSX_DEPLOYMENT_TARGET: ""
+      CMAKE_OSX_SYSROOT: ""
+    buildResult:
+      variable: "HAS_CXX_FLAG_Wno_dollar_in_identifier_extension"
+      cached: true
+      stdout: |
+        Change Dir: '/Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-U9OKDO'
+        
+        Run Build Command(s): /opt/homebrew/bin/cmake -E env VERBOSE=1 /usr/bin/make -f Makefile cmTC_a36b4/fast
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-u1eOHBbR' (errno=Operation not permitted)
+        make: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-Y0RS3JDO' (errno=Operation not permitted)
+        /Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/cmTC_a36b4.dir/build.make CMakeFiles/cmTC_a36b4.dir/build
+        Building CXX object CMakeFiles/cmTC_a36b4.dir/src.cxx.o
+        /usr/bin/c++ -DHAS_CXX_FLAG_Wno_dollar_in_identifier_extension  -std=c++11   -Wno-dollar-in-identifier-extension -MD -MT CMakeFiles/cmTC_a36b4.dir/src.cxx.o -MF CMakeFiles/cmTC_a36b4.dir/src.cxx.o.d -o CMakeFiles/cmTC_a36b4.dir/src.cxx.o -c /Volumes/UserFBWorkspace/questions/FS1BC2710D1BE0U45692/attempts/20261129T161955490008Z/repo/.userfb-build/CMakeFiles/CMakeScratch/TryCompile-U9OKDO/src.cxx
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-y3JJBju9' (errno=Operation not permitted)
+        Linking CXX executable cmTC_a36b4
+        /opt/homebrew/bin/cmake -E cmake_link_script CMakeFiles/cmTC_a36b4.dir/link.txt --verbose=1
+        c++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-QbmIP9Lk' (errno=Operation not permitted)
+        /usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/cmTC_a36b4.dir/src.cxx.o -o cmTC_a36b4
+        
+      exitCode: 0
+  -
+    kind: "find-v1"
+    backtrace:
+      - "cmake/clang_tidy.cmake:18 (find_program)"
+      - "CMakeLists.txt:111 (include)"
+    mode: "program"
+    variable: "RUN_CLANG_TIDY"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "FIRST"
+      SearchAppBundle: "FIRST"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "run-clang-tidy-21"
+    candidate_directories:
+      - "/Users/solo/.local/bin/"
+      - "/Users/solo/pro/UserFB/.tools/bin/"
+      - "/Users/solo/pro/UserFB/.venv/bin/"
+      - "/opt/homebrew/bin/"
+      - "/usr/local/bin/"
+      - "/System/Cryptexes/App/usr/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/usr/sbin/"
+      - "/sbin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/"
+      - "/pkg/env/global/bin/"
+      - "/Users/solo/.docker/bin/"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/bin/"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/sbin/"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/"
+      - "/opt/homebrew/bin/"
+      - "/opt/homebrew/sbin/"
+      - "/opt/homebrew/"
+      - "/usr/local/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/"
+      - "/usr/bin/"
+      - "/usr/sbin/"
+      - "/usr/"
+      - "/bin/"
+      - "/sbin/"
+      - "/usr/X11R6/bin/"
+      - "/usr/X11R6/sbin/"
+      - "/usr/X11R6/"
+      - "/usr/pkg/bin/"
+      - "/usr/pkg/sbin/"
+      - "/usr/pkg/"
+      - "/opt/bin/"
+      - "/opt/sbin/"
+      - "/opt/"
+      - "/sw/bin/"
+      - "/sw/sbin/"
+      - "/sw/"
+      - "/opt/local/bin/"
+      - "/opt/local/sbin/"
+      - "/opt/local/"
+      - "/Applications/"
+    searched_directories:
+      - "/Users/solo/.local/bin/run-clang-tidy-21"
+      - "/Users/solo/pro/UserFB/.tools/bin/run-clang-tidy-21"
+      - "/Users/solo/pro/UserFB/.venv/bin/run-clang-tidy-21"
+      - "/opt/homebrew/bin/run-clang-tidy-21"
+      - "/usr/local/bin/run-clang-tidy-21"
+      - "/System/Cryptexes/App/usr/bin/run-clang-tidy-21"
+      - "/usr/bin/run-clang-tidy-21"
+      - "/bin/run-clang-tidy-21"
+      - "/usr/sbin/run-clang-tidy-21"
+      - "/sbin/run-clang-tidy-21"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin/run-clang-tidy-21"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin/run-clang-tidy-21"
+      - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin/run-clang-tidy-21"
+      - "/pkg/env/global/bin/run-clang-tidy-21"
+      - "/Users/solo/.docker/bin/run-clang-tidy-21"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/bin/run-clang-tidy-21"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/sbin/run-clang-tidy-21"
+      - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/run-clang-tidy-21"
+      - "/opt/homebrew/bin/run-clang-tidy-21"
+      - "/opt/homebrew/sbin/run-clang-tidy-21"
+      - "/opt/homebrew/run-clang-tidy-21"
+      - "/usr/local/bin/run-clang-tidy-21"
+      - "/usr/local/sbin/run-clang-tidy-21"
+      - "/usr/local/run-clang-tidy-21"
+      - "/usr/bin/run-clang-tidy-21"
+      - "/usr/sbin/run-clang-tidy-21"
+      - "/usr/run-clang-tidy-21"
+      - "/bin/run-clang-tidy-21"
+      - "/sbin/run-clang-tidy-21"
+      - "/usr/X11R6/bin/run-clang-tidy-21"
+      - "/usr/X11R6/sbin/run-clang-tidy-21"
+      - "/usr/X11R6/run-clang-tidy-21"
+      - "/usr/pkg/bin/run-clang-tidy-21"
+      - "/usr/pkg/sbin/run-clang-tidy-21"
+      - "/usr/pkg/run-clang-tidy-21"
+      - "/opt/bin/run-clang-tidy-21"
+      - "/opt/sbin/run-clang-tidy-21"
+      - "/opt/run-clang-tidy-21"
+      - "/sw/bin/run-clang-tidy-21"
+      - "/sw/sbin/run-clang-tidy-21"
+      - "/sw/run-clang-tidy-21"
+      - "/opt/local/bin/run-clang-tidy-21"
+      - "/opt/local/sbin/run-clang-tidy-21"
+      - "/opt/local/run-clang-tidy-21"
+      - "/Applications/run-clang-tidy-21"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/pro/UserFB/.tools/bin"
+        - "/Users/solo/pro/UserFB/.venv/bin"
+        - "/usr/local/bin"
+        - "/System/Cryptexes/App/usr/bin"
+        - "/usr/bin"
+        - "/bin"
+        - "/usr/sbin"
+        - "/sbin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin"
+        - "/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin"
+        - "/pkg/env/global/bin"
+        - "/opt/homebrew/bin"
+        - "/Users/solo/.local/bin"
+        - "/Users/solo/.docker/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr"
+        - "/"
+        - "/opt/homebrew"
+        - "/usr/local"
+        - "/usr/X11R6"
+        - "/usr/pkg"
+        - "/opt"
+        - "/sw"
+        - "/opt/local"
+      CMAKE_SYSTEM_APPBUNDLE_PATH:
+        - "/Applications"
+...

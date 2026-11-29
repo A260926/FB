@@ -118,6 +118,9 @@ private:
     static bool analyseWholeProgram1(const std::map<std::string, std::list<const CTU::FileInfo::CallBase *>> &callsMap, const CTU::FileInfo::UnsafeUsage &unsafeUsage,
                                      int type, ErrorLogger &errorLogger, int maxCtuDepth, const std::string& file0);
 
+    /** @brief whole program analysis of accesses that use an int parameter as array index */
+    bool analyseParameterIndexWholeProgram(const CTU::FileInfo &ctu, const Settings& settings, ErrorLogger &errorLogger);
+
 
     static std::string myName() {
         return "Bounds checking";

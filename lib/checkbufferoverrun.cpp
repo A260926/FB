@@ -42,7 +42,9 @@
 #include <functional>
 #include <iterator>
 #include <numeric> // std::accumulate
+#include <set>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 #include "xml.h"
@@ -902,6 +904,9 @@ namespace
         /** unsafe pointer arithmetics */
         std::list<CTU::FileInfo::UnsafeUsage> unsafePointerArith;
 
+        /** unconditional array access where the index is an int parameter */
+        std::list<CTU::FileInfo::ParameterIndexUsage> parameterIndexUsages;
+
         /** Convert data into xml string */
         std::string toString() const override
         {
@@ -910,6 +915,8 @@ namespace
                 xml = "    <array-index>\n" + CTU::toString(unsafeArrayIndex) + "    </array-index>\n";
             if (!unsafePointerArith.empty())
                 xml += "    <pointer-arith>\n" + CTU::toString(unsafePointerArith) + "    </pointer-arith>\n";
+            if (!parameterIndexUsages.empty())
+                xml += "    <parameter-index-usage>\n" + CTU::toString(parameterIndexUsages) + "    </parameter-index-usage>\n";
             return xml;
         }
     };
@@ -951,12 +958,14 @@ Check::FileInfo *CheckBufferOverrun::getFileInfo(const Tokenizer &tokenizer, con
 {
     const std::list<CTU::FileInfo::UnsafeUsage> &unsafeArrayIndex = CTU::getUnsafeUsage(tokenizer, settings, isCtuUnsafeArrayIndex);
     const std::list<CTU::FileInfo::UnsafeUsage> &unsafePointerArith = CTU::getUnsafeUsage(tokenizer, settings, isCtuUnsafePointerArith);
-    if (unsafeArrayIndex.empty() && unsafePointerArith.empty()) {
+    const std::list<CTU::FileInfo::ParameterIndexUsage> &parameterIndex = CTU::getParameterIndexUsages(tokenizer, settings);
+    if (unsafeArrayIndex.empty() && unsafePointerArith.empty() && parameterIndex.empty()) {
         return nullptr;
     }
     auto *fileInfo = new MyFileInfo(tokenizer.list.getFiles()[0]);
     fileInfo->unsafeArrayIndex = unsafeArrayIndex;
     fileInfo->unsafePointerArith = unsafePointerArith;
+    fileInfo->parameterIndexUsages = parameterIndex;
     return fileInfo;
 }
 
@@ -965,6 +974,7 @@ Check::FileInfo * CheckBufferOverrun::loadFileInfoFromXml(const tinyxml2::XMLEle
     // cppcheck-suppress shadowFunction - TODO: fix this
     const std::string arrayIndex("array-index");
     const std::string pointerArith("pointer-arith");
+    const std::string parameterIndex("parameter-index-usage");
 
     auto *fileInfo = new MyFileInfo;
     for (const tinyxml2::XMLElement *e = xmlElement->FirstChildElement(); e; e = e->NextSiblingElement()) {
@@ -973,9 +983,11 @@ Check::FileInfo * CheckBufferOverrun::loadFileInfoFromXml(const tinyxml2::XMLEle
             fileInfo->unsafeArrayIndex = CTU::loadUnsafeUsageListFromXml(e);
         else if (name == pointerArith)
             fileInfo->unsafePointerArith = CTU::loadUnsafeUsageListFromXml(e);
+        else if (name == parameterIndex)
+            fileInfo->parameterIndexUsages = CTU::loadParameterIndexUsageListFromXml(e);
     }
 
-    if (fileInfo->unsafeArrayIndex.empty() && fileInfo->unsafePointerArith.empty()) {
+    if (fileInfo->unsafeArrayIndex.empty() && fileInfo->unsafePointerArith.empty() && fileInfo->parameterIndexUsages.empty()) {
         delete fileInfo;
         return nullptr;
     }
@@ -990,12 +1002,16 @@ bool CheckBufferOverrun::analyseWholeProgram(const CTU::FileInfo &ctu, const std
     dummy.
     logChecker("CheckBufferOverrun::analyseWholeProgram");
 
+    bool foundErrors = false;
+
+    // Parameter-index usages live in the (global) CTU file info, so this can run even
+    // when there is no check-specific file info for this run.
+    foundErrors |= dummy.analyseParameterIndexWholeProgram(ctu, settings, errorLogger);
+
     if (fileInfo.empty())
-        return false;
+        return foundErrors;
 
     const std::map<std::string, std::list<const CTU::FileInfo::CallBase *>> callsMap = ctu.getCallsMap();
-
-    bool foundErrors = false;
 
     for (const Check::FileInfo* fi1 : fileInfo) {
         const auto *fi = dynamic_cast<const MyFileInfo*>(fi1);
@@ -1051,6 +1067,220 @@ bool CheckBufferOverrun::analyseWholeProgram1(const std::map<std::string, std::l
     errorLogger.reportErr(errorMessage);
 
     return true;
+}
+
+namespace {
+    /**
+     * A concrete pair of buffer size (in bytes) and index value (in elements) that are
+     * valid for one and the same call. The pair is built from a single call site so the
+     * buffer size and index value always belong together.
+     */
+    struct ParameterIndexMatch {
+        const CTU::FileInfo::ParameterArgument *buffer{};
+        MathLib::bigint indexValue{};
+        MathLib::bigint elementSize{};
+        /** call chain, innermost (the function that indexes) first */
+        std::vector<const CTU::FileInfo::ParameterForward *> forwards;
+    };
+
+    /**
+     * Try to resolve the buffer (pointer argument) and the index value for one call site
+     * of @p callId, where @p ptrArgNr and @p indexArgNr are the parameter numbers in the
+     * callee. @p calleeBaseIndex is the value that the callee adds to the index parameter.
+     *
+     * The buffer value and index value are only ever taken from the same call site, so
+     * unrelated calls can not be combined. @p depth bounds the forwarding recursion.
+     */
+    void resolveCallSite(const std::map<std::string, std::list<const CTU::FileInfo::ParameterArgument *>> &argMap,
+                         const std::map<std::string, std::list<const CTU::FileInfo::ParameterForward *>> &fwdMap,
+                         const std::string &callId,
+                         int ptrArgNr,
+                         int indexArgNr,
+                         MathLib::bigint calleeBaseIndex,
+                         int calleeElementType,
+                         MathLib::bigint elementSize,
+                         int depth,
+                         std::vector<const CTU::FileInfo::ParameterForward *> &forwards,
+                         std::vector<ParameterIndexMatch> &matches)
+    {
+        if (depth < 0)
+            return;
+        // Every call site here is identified by its call-id + location. Find the arguments
+        // supplied at this call for the specific pointer and index parameter positions.
+        const auto argIt = argMap.find(callId);
+
+        // Group arguments by call site (call-id + location).
+        struct SiteKey {
+            std::string callId;
+            std::string file;
+            nonneg int line;
+            nonneg int column;
+            bool operator<(const SiteKey &o) const {
+                return std::tie(callId, file, line, column) < std::tie(o.callId, o.file, o.line, o.column);
+            }
+        };
+        if (argIt != argMap.end()) {
+            std::map<SiteKey, std::vector<const CTU::FileInfo::ParameterArgument *>> sites;
+            for (const CTU::FileInfo::ParameterArgument *arg : argIt->second)
+                sites[SiteKey{arg->callId, arg->location.fileName, arg->location.lineNumber, arg->location.column}].push_back(arg);
+
+            for (const auto &site : sites) {
+                const CTU::FileInfo::ParameterArgument *bufArg = nullptr;
+                const CTU::FileInfo::ParameterArgument *idxArg = nullptr;
+                for (const CTU::FileInfo::ParameterArgument *arg : site.second) {
+                    if (arg->callArgNr == ptrArgNr && !bufArg)
+                        bufArg = arg;
+                    else if (arg->callArgNr == indexArgNr && !idxArg)
+                        idxArg = arg;
+                }
+                if (!bufArg || !idxArg)
+                    continue;
+                if (bufArg->kind != CTU::FileInfo::ParameterArgument::Kind::buffer)
+                    continue;
+                if (idxArg->kind != CTU::FileInfo::ParameterArgument::Kind::integer)
+                    continue;
+                // The buffer element type must match the callee's pointed-to type.
+                if (calleeElementType != 0 && bufArg->elementType != 0 && bufArg->elementType != calleeElementType)
+                    continue;
+
+                // Reject implausible values so the synthesized constants cannot overflow.
+                constexpr MathLib::bigint INDEX_LIMIT = 100000000LL;
+                if (idxArg->value > INDEX_LIMIT || idxArg->value < -INDEX_LIMIT ||
+                    calleeBaseIndex > INDEX_LIMIT || calleeBaseIndex < -INDEX_LIMIT)
+                    continue;
+
+                ParameterIndexMatch match;
+                match.buffer = bufArg;
+                match.elementSize = bufArg->elementSize > 0 ? bufArg->elementSize : elementSize;
+                match.indexValue = idxArg->value + calleeBaseIndex;
+                match.forwards = forwards;
+                matches.push_back(std::move(match));
+            }
+        }
+
+        // Follow forwards: the same call site forwards our parameter. A forward record
+        // and the call it targets share the call site location, which is what keeps the
+        // pointer/int pairing intact through multiple layers.
+        const auto fwdIt = fwdMap.find(callId);
+        if (fwdIt == fwdMap.end())
+            return;
+        for (const CTU::FileInfo::ParameterForward *fwd : fwdIt->second) {
+            if (fwd->callArgNr != ptrArgNr && fwd->callArgNr != indexArgNr)
+                continue;
+            // locate the matching counterpart forward for the other argument at the same site
+            const CTU::FileInfo::ParameterForward *ptrFwd = nullptr;
+            const CTU::FileInfo::ParameterForward *idxFwd = nullptr;
+            for (const CTU::FileInfo::ParameterForward *cand : fwdIt->second) {
+                if (cand->location.fileName != fwd->location.fileName ||
+                    cand->location.lineNumber != fwd->location.lineNumber ||
+                    cand->location.column != fwd->location.column)
+                    continue;
+                if (cand->callId != fwd->callId)
+                    continue;
+                if (cand->kind == CTU::FileInfo::ParameterForward::Kind::pointer && cand->callArgNr == ptrArgNr && !ptrFwd)
+                    ptrFwd = cand;
+                else if (cand->kind == CTU::FileInfo::ParameterForward::Kind::integer && cand->callArgNr == indexArgNr && !idxFwd)
+                    idxFwd = cand;
+            }
+            if (!ptrFwd || !idxFwd)
+                continue;
+            constexpr MathLib::bigint INDEX_LIMIT = 100000000LL;
+            const MathLib::bigint nextBase = calleeBaseIndex + idxFwd->offset;
+            if (nextBase > INDEX_LIMIT || nextBase < -INDEX_LIMIT)
+                continue;
+            forwards.push_back(ptrFwd);
+            resolveCallSite(argMap, fwdMap, ptrFwd->myId, ptrFwd->myArgNr, idxFwd->myArgNr,
+                            nextBase, ptrFwd->elementType, ptrFwd->elementSize, depth - 1,
+                            forwards, matches);
+            forwards.pop_back();
+        }
+    }
+
+    bool computeAccessOffset(MathLib::bigint indexValue, MathLib::bigint elementSize, MathLib::bigint &offset)
+    {
+        // Reject implausibly large values to avoid overflow when synthesizing constants.
+        constexpr MathLib::bigint LIMIT = 100000000LL;
+        if (indexValue > LIMIT || indexValue < -LIMIT)
+            return false;
+        offset = indexValue * elementSize;
+        return offset <= LIMIT * 16 && offset >= -LIMIT * 16;
+    }
+}
+
+bool CheckBufferOverrun::analyseParameterIndexWholeProgram(const CTU::FileInfo &ctu, const Settings& settings, ErrorLogger &errorLogger)
+{
+    if (ctu.parameterIndexUsages.empty() || ctu.parameterArguments.empty())
+        return false;
+
+    const std::map<std::string, std::list<const CTU::FileInfo::ParameterArgument *>> argMap = ctu.getParameterArgumentsMap();
+    const std::map<std::string, std::list<const CTU::FileInfo::ParameterForward *>> fwdMap = ctu.getParameterForwardsMap();
+
+    bool foundErrors = false;
+
+    std::set<std::string> reported;
+    for (const CTU::FileInfo::ParameterIndexUsage &usage : ctu.parameterIndexUsages) {
+        std::vector<const CTU::FileInfo::ParameterForward *> forwards;
+        std::vector<ParameterIndexMatch> matches;
+        resolveCallSite(argMap, fwdMap, usage.myId, usage.ptrArgNr, usage.indexArgNr, usage.indexOffset,
+                        usage.elementType, usage.elementSize, settings.maxCtuDepth, forwards, matches);
+
+        for (const ParameterIndexMatch &match : matches) {
+            if (!match.buffer)
+                continue;
+            MathLib::bigint offset = 0;
+            if (!computeAccessOffset(match.indexValue, match.elementSize, offset))
+                continue;
+            const MathLib::bigint bufferSize = match.buffer->value;
+            if (offset < 0 || offset >= bufferSize) {
+                // The same usage can be present in both the "ctu" and the check-specific
+                // file info. Only report it once.
+                const std::string key = usage.location.fileName + ':' + std::to_string(usage.location.lineNumber) + ':' +
+                                        std::to_string(usage.location.column) + ':' + match.buffer->location.fileName + ':' +
+                                        std::to_string(match.buffer->location.lineNumber) + ':' +
+                                        std::to_string(match.buffer->location.column) + ':' + MathLib::toString(offset);
+                if (!reported.insert(key).second)
+                    continue;
+                std::string errmsg;
+                if (offset >= 0)
+                    errmsg = "Array index out of bounds; '" + usage.ptrArgumentName + "' buffer size is " +
+                             MathLib::toString(bufferSize) + " and it is accessed at offset " + MathLib::toString(offset) + ".";
+                else
+                    errmsg = "Array index out of bounds; buffer '" + usage.ptrArgumentName + "' is accessed at offset " +
+                             MathLib::toString(offset) + ".";
+                const CWE cwe = (offset >= 0) ? CWE_BUFFER_OVERRUN : CWE_BUFFER_UNDERRUN;
+
+                std::list<ErrorMessage::FileLocation> locationList;
+                // Same display order as the existing CTU buffer overruns: the location that
+                // supplies the concrete value first, then each call in the chain, and the
+                // final array access last.
+                const CTU::FileInfo::ParameterArgument *outer = match.buffer;
+                const std::string outerInfo = "Calling function " + outer->callFunctionName + ", " +
+                                              std::to_string(outer->callArgNr) + getOrdinalText(outer->callArgNr) +
+                                              " argument has buffer size " + MathLib::toString(bufferSize);
+                locationList.emplace_back(outer->location.fileName, outerInfo, outer->location.lineNumber, outer->location.column);
+                for (auto it = match.forwards.crbegin(); it != match.forwards.crend(); ++it) {
+                    const CTU::FileInfo::ParameterForward *fwd = *it;
+                    const std::string info = "Calling function " + fwd->callFunctionName + ", " +
+                                             std::to_string(fwd->callArgNr) + getOrdinalText(fwd->callArgNr) +
+                                             " argument is forwarded";
+                    locationList.emplace_back(fwd->location.fileName, info, fwd->location.lineNumber, fwd->location.column);
+                }
+                locationList.emplace_back(usage.location.fileName, "Using argument " + usage.ptrArgumentName,
+                                          usage.location.lineNumber, usage.location.column);
+
+                const ErrorMessage errorMessage(std::move(locationList),
+                                                match.buffer->location.fileName,
+                                                Severity::error,
+                                                errmsg,
+                                                "ctuArrayIndex",
+                                                cwe, Certainty::normal);
+                errorLogger.reportErr(errorMessage);
+                foundErrors = true;
+            }
+        }
+    }
+
+    return foundErrors;
 }
 
 void CheckBufferOverrun::objectIndex()

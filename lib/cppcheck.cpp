@@ -2034,6 +2034,9 @@ bool CppCheck::analyseWholeProgram()
             if (fi2) {
                 ctu.functionCalls.insert(ctu.functionCalls.end(), fi2->functionCalls.cbegin(), fi2->functionCalls.cend());
                 ctu.nestedCalls.insert(ctu.nestedCalls.end(), fi2->nestedCalls.cbegin(), fi2->nestedCalls.cend());
+                ctu.parameterIndexUsages.insert(ctu.parameterIndexUsages.end(), fi2->parameterIndexUsages.cbegin(), fi2->parameterIndexUsages.cend());
+                ctu.parameterForwards.insert(ctu.parameterForwards.end(), fi2->parameterForwards.cbegin(), fi2->parameterForwards.cend());
+                ctu.parameterArguments.insert(ctu.parameterArguments.end(), fi2->parameterArguments.cbegin(), fi2->parameterArguments.cend());
             }
         }
     }
