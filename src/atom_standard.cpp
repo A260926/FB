@@ -383,6 +383,7 @@ MP4StandardAtom::MP4StandardAtom (MP4File &file, const char *type) : MP4Atom(fil
         ExpectChildAtom("ipir", Optional, OnlyOne);
         ExpectChildAtom("mpod", Optional, OnlyOne);
         ExpectChildAtom("sync", Optional, OnlyOne);
+        ExpectChildAtom("tmcd", Optional, OnlyOne);
 
     } else if (ATOMID(type) == ATOMID("trex")) {
         AddVersionAndFlags();   /* 0, 1 */

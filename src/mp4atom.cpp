@@ -986,6 +986,16 @@ MP4Atom::factory( MP4File &file, MP4Atom* parent, const char* type )
         case 't':
             if( ATOMID(type) == ATOMID("text") )
                 return new MP4TextAtom(file);
+            if( ATOMID(type) == ATOMID("tmcd") ) {
+                // "tmcd" appears as a timecode sample description (stsd
+                // child), a track reference (tref child) or a generic media
+                // header sub-box (gmhd child); construct the right one.
+                if( parent && ATOMID(parent->GetType()) == ATOMID("stsd") )
+                    return new MP4TmcdDescAtom(file);
+                if( parent && ATOMID(parent->GetType()) == ATOMID("tref") )
+                    return new MP4TrefTypeAtom( file, type );
+                break; // fall through to the generic standard atom
+            }
             if( ATOMID(type) == ATOMID("tx3g") )
                 return new MP4Tx3gAtom(file);
             if( ATOMID(type) == ATOMID("tkhd") )

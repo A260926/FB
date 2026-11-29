@@ -52,6 +52,8 @@ typedef MP4SizedIntegerProperty<uint32_t, 24> MP4Integer24Property;
 typedef MP4SizedIntegerProperty<uint32_t, 32> MP4Integer32Property;
 typedef MP4SizedIntegerProperty<uint64_t, 64> MP4Integer64Property;
 
+class MP4VideoTimeCodeReader;
+
 class MP4Track
 {
 public:
@@ -294,6 +296,8 @@ protected:
     uint32_t    m_cachedSfoSampleOffset;
 
     string m_sdtpLog; // records frame types for H264 samples
+
+    friend class MP4VideoTimeCodeReader;
 };
 
 typedef MP4Array<MP4Track*> MP4TrackArray;

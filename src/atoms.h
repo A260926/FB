@@ -118,6 +118,19 @@ private:
     MP4UrlAtom &operator= ( const MP4UrlAtom &src );
 };
 
+/// QuickTime timecode sample description ("tmcd").
+class MP4TmcdDescAtom : public MP4Atom {
+public:
+    MP4TmcdDescAtom(MP4File &file);
+    void Read();
+private:
+    MP4TmcdDescAtom();
+    MP4TmcdDescAtom( const MP4TmcdDescAtom &src );
+    MP4TmcdDescAtom &operator= ( const MP4TmcdDescAtom &src );
+
+    MP4BytesProperty* m_pExtension;
+};
+
 /***********************************************************************
  * Sound and Video atoms - use the generic atoms when possible
  * (MP4SoundAtom and MP4VideoAtom)

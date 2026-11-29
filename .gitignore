@@ -47,3 +47,4 @@ mp4v2--r*
 *.dll
 *.exe
 *.tar.bz2
+.task-build/
