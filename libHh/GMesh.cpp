@@ -335,13 +335,78 @@ void GMesh::update_string_ptr(unique_ptr<char[]>& ss, const char* key, const cha
   if (arnew) ss = std::move(arnew);
 }
 
-void GMesh::update_string(Vertex v, const char* key, const char* val) { update_string_ptr(v->_string, key, val); }
+// I/O
 
-void GMesh::update_string(Face f, const char* key, const char* val) { update_string_ptr(f->_string, key, val); }
+static const char* get_sinfo(const char* s_const);  // Defined below; used by the string-change replay below.
 
-void GMesh::update_string(Edge e, const char* key, const char* val) { update_string_ptr(e->_string, key, val); }
+void GMesh::record_string_change(Vertex v) {
+  if (!_os) return;
+  const char* sinfo = get_string(v);
+  if (sinfo)
+    *_os << sform("SVertex %d {%s}\n", vertex_id(v), sinfo);
+  else
+    *_os << "SVertex " << vertex_id(v) << '\n';
+}
 
-void GMesh::update_string(Corner c, const char* key, const char* val) { update_string_ptr(c->_string, key, val); }
+void GMesh::record_string_change(Face f) {
+  if (!_os) return;
+  const char* sinfo = get_string(f);
+  if (sinfo)
+    *_os << sform("SFace %d {%s}\n", face_id(f), sinfo);
+  else
+    *_os << "SFace " << face_id(f) << '\n';
+}
+
+void GMesh::record_string_change(Edge e) {
+  if (!_os) return;
+  const char* sinfo = get_string(e);
+  if (sinfo)
+    *_os << sform("SEdge %d %d {%s}\n", vertex_id(vertex1(e)), vertex_id(vertex2(e)), sinfo);
+  else
+    *_os << "SEdge " << vertex_id(vertex1(e)) << ' ' << vertex_id(vertex2(e)) << '\n';
+}
+
+void GMesh::record_string_change(Corner c) {
+  if (!_os) return;
+  const char* sinfo = get_string(c);
+  if (sinfo)
+    *_os << sform("SCorner %d %d {%s}\n", vertex_id(corner_vertex(c)), face_id(corner_face(c)), sinfo);
+  else
+    *_os << "SCorner " << vertex_id(corner_vertex(c)) << ' ' << face_id(corner_face(c)) << '\n';
+}
+
+void GMesh::read_string_change(char* sline) {
+  if (const char* s = after_prefix(sline, "SVertex ")) {
+    const int vi = int_from_chars(s);
+    const char* sinfo = get_sinfo(s);  // nullptr when the string was cleared.
+    set_string(id_vertex(vi), sinfo);
+    return;
+  }
+  if (const char* s = after_prefix(sline, "SFace ")) {
+    const int fi = int_from_chars(s);
+    const char* sinfo = get_sinfo(s);
+    set_string(id_face(fi), sinfo);
+    return;
+  }
+  if (const char* s = after_prefix(sline, "SEdge ")) {
+    const int vi1 = int_from_chars(s), vi2 = int_from_chars(s);
+    const char* sinfo = get_sinfo(s);
+    Edge e = query_edge(id_vertex(vi1), id_vertex(vi2));
+    if (!e) assertnever("GMesh::read_line(): Did not find edge in mesh");
+    set_string(e, sinfo);
+    return;
+  }
+  if (const char* s = after_prefix(sline, "SCorner ")) {
+    const int vi = int_from_chars(s), fi = int_from_chars(s);
+    const char* sinfo = get_sinfo(s);
+    Vertex v = id_retrieve_vertex(vi);
+    Face f = id_retrieve_face(fi);
+    if (!v || !f) assertnever("GMesh::read_line(): Corner vertex or face does not exist");
+    set_string(corner(v, f), sinfo);
+    return;
+  }
+  assertnever("GMesh::read_string_change(): unrecognized line");
+}
 
 // I/O
 
@@ -492,6 +557,27 @@ void GMesh::read_line(char* sline) {
         return;
       }
       break;
+    case 'S':
+      if (after_prefix(sline, "SVertex ") || after_prefix(sline, "SFace ") || after_prefix(sline, "SEdge ") ||
+          after_prefix(sline, "SCorner ")) {
+        read_string_change(sline);
+        return;
+      }
+      break;
+    case 'B':
+      if (const char* s = after_prefix(sline, "Bevl ")) {
+        const float width = float_from_chars(s);
+        Array<Edge> ear;
+        for (;;) {
+          while (std::isspace(static_cast<unsigned char>(*s))) s++;
+          if (!*s) break;
+          const int vi1 = int_from_chars(s), vi2 = int_from_chars(s);
+          ear.push(ordered_edge(id_vertex(vi1), id_vertex(vi2)));
+        }
+        bevel_edges(ear, width);
+        return;
+      }
+      break;
     default: break;
   }
   if (Warning("GMesh::read: cannot parse line")) SHOW(sline);
@@ -500,7 +586,8 @@ void GMesh::read_line(char* sline) {
 bool GMesh::recognize_line(std::string_view line) {
   static constexpr auto k_prefixes =
       to_Vec<std::string_view>({"Vertex ", "Face ", "Corner ", "Edge ", "MVertex ", "CVertex ", "DVertex ", "DFace ",
-                                "Ecol ", "Eswa ", "Espl ", "Vspl ", "Vmerge "});
+                                "Ecol ", "Eswa ", "Espl ", "Vspl ", "Vmerge ", "SVertex ", "SFace ", "SEdge ",
+                                "SCorner ", "Bevl "});
   return ranges::any_of(k_prefixes, [&](std::string_view prefix) { return line.starts_with(prefix); });
 }
 

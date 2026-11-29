@@ -62,6 +62,11 @@ class GMesh : public Mesh {
   Edge remove_vertex_between_edges(Vertex vr) override;
   Array<Vertex> fix_vertex(Vertex v) override;
 
+  // Bevel the selected edges in place on an outward-oriented, closed, strictly convex triangle surface.
+  // The solid is intersected with one cutting halfspace per selected edge; `width` is the distance measured
+  // in the two incident face planes, perpendicular to the edge.  Throws std::invalid_argument on bad input.
+  void bevel_edges(CArrayView<Edge> edges, float width);
+
   // ** Geometry:
   [[nodiscard]] const Point& point(Vertex v) const { return v->_point; }
   void set_point(Vertex v, const Point& p);
@@ -86,19 +91,31 @@ class GMesh : public Mesh {
   [[nodiscard]] const char* corner_key(string& str, Corner c, const char* key) const;  // Corner | Vertex
   bool parse_corner_key_vec(Corner c, const char* key, ArrayView<float> ar) const;     // Corner | Vertex
   // Copies the string.
-  void set_string(Vertex v, const char* s) { v->_string = make_unique_c_string(s); }
-  void set_string(Face f, const char* s) { f->_string = make_unique_c_string(s); }
-  void set_string(Edge e, const char* s) { e->_string = make_unique_c_string(s); }
-  void set_string(Corner c, const char* s) { c->_string = make_unique_c_string(s); }
-  void set_string(Vertex v, unique_ptr<char[]> s) { v->_string = std::move(s); }
-  void set_string(Face f, unique_ptr<char[]> s) { f->_string = std::move(s); }
-  void set_string(Edge e, unique_ptr<char[]> s) { e->_string = std::move(s); }
-  void set_string(Corner c, unique_ptr<char[]> s) { c->_string = std::move(s); }
+  void set_string(Vertex v, const char* s) { v->_string = make_unique_c_string(s); record_string_change(v); }
+  void set_string(Face f, const char* s) { f->_string = make_unique_c_string(s); record_string_change(f); }
+  void set_string(Edge e, const char* s) { e->_string = make_unique_c_string(s); record_string_change(e); }
+  void set_string(Corner c, const char* s) { c->_string = make_unique_c_string(s); record_string_change(c); }
+  void set_string(Vertex v, unique_ptr<char[]> s) { v->_string = std::move(s); record_string_change(v); }
+  void set_string(Face f, unique_ptr<char[]> s) { f->_string = std::move(s); record_string_change(f); }
+  void set_string(Edge e, unique_ptr<char[]> s) { e->_string = std::move(s); record_string_change(e); }
+  void set_string(Corner c, unique_ptr<char[]> s) { c->_string = std::move(s); record_string_change(c); }
   [[nodiscard]] static string string_update(const string& s, const char* key, const char* val);
-  void update_string(Vertex v, const char* key, const char* val);
-  void update_string(Face f, const char* key, const char* val);
-  void update_string(Edge e, const char* key, const char* val);
-  void update_string(Corner c, const char* key, const char* val);
+  void update_string(Vertex v, const char* key, const char* val) {
+    update_string_ptr(v->_string, key, val);
+    record_string_change(v);
+  }
+  void update_string(Face f, const char* key, const char* val) {
+    update_string_ptr(f->_string, key, val);
+    record_string_change(f);
+  }
+  void update_string(Edge e, const char* key, const char* val) {
+    update_string_ptr(e->_string, key, val);
+    record_string_change(e);
+  }
+  void update_string(Corner c, const char* key, const char* val) {
+    update_string_ptr(c->_string, key, val);
+    record_string_change(c);
+  }
   static void update_string_ptr(unique_ptr<char[]>& ss, const char* key, const char* val);
 
   // ** Standard I/O for my meshes (see format below):
@@ -126,6 +143,13 @@ class GMesh : public Mesh {
 
  private:
   std::ostream* _os{nullptr};  // For record_changes().
+
+  // Append the current string of an element to the change stream, or a key-less record when it was cleared.
+  void record_string_change(Vertex v);
+  void record_string_change(Face f);
+  void record_string_change(Edge e);
+  void record_string_change(Corner c);
+  void read_string_change(char* sline);  // Replay an S{Vertex,Face,Edge,Corner} record.
 };
 
 // Format a vector string "(%g ... %g)".
