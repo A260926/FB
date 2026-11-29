@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {rig} from './fixture.mjs';
+const r=rig();
+r.parent.position.x=1;r.bone.position.x=2;r.render();
+assert.equal(r.skin.boneMatrices[12],3);
+assert.equal(r.gl.draws.length,1);
+const first=r.gl.draws[0].textures.find(t=>t.pixels?.length===64);
+assert.equal(first.pixels[12],3);
+r.bone.position.x=4;r.render();
+assert.equal(r.skin.boneMatrices[12],5);
+assert.equal(r.gl.draws[1].textures.find(t=>t.pixels?.length===64).pixels[12],5);
+assert.equal(first.pixels[12],3);
+assert.ok(r.gl.calls.some(c=>c.name==='uniformMatrix4fv'));
+assert.ok(r.gl.calls.some(c=>c.name==='texImage2D'));
+console.log('OGL_BASELINE_OK draws=2 uploaded_translation=3,5');
