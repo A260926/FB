@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const env=vm.createContext({});
+vm.runInContext(fs.readFileSync(require.resolve('../csg.js'),'utf8'),env);
+const scene=vm.runInContext(`const outer=CSG.cube({radius:2});
+    const cutter=CSG.cube({center:[1.5,0.3,0],radius:1});
+    outer.subtract(cutter).toPolygons()`,env);
+assert(scene.length > 6);
+assert(scene.every(p=>p.vertices.every(v=>Number.isFinite(v.pos.x) && Number.isFinite(v.normal.z))));
+console.log('BASELINE cut-polygons=1 position-normal-retained=1');
