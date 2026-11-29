@@ -1,0 +1,85 @@
+{
+  "repo": "GameTechDev/MaskedOcclusionCulling",
+  "commit": "1fd7974456cffa481a1a534328a1d02523d19ce8",
+  "license": "Apache-2.0",
+  "upstream_archive_sha256": "200e437b403693a37bc68bb3a89958aea8f193c2071d3ae143b871115f917634",
+  "upstream_files": [
+    {
+      "path": "CompilerSpecific.inl",
+      "upstream_sha256": "b66d0216207725613718fdc814e9944ed4b9ef883fd273e9be492eab9c5192d1",
+      "upstream_git_blob": "a6203ff939390cbb508b8493e906a5d523947163",
+      "upstream_mode": "100644",
+      "seed_sha256": "8c90638c68a19601b2b855ee0a220f523f4e4c820384d661963bed81104f8b9b",
+      "modified": true
+    },
+    {
+      "path": "Example/ExampleMain.cpp",
+      "upstream_sha256": "e9e0fead6550f84a5cbbece28b2744d876884cec2e4b97d947f106b7afc5cc49",
+      "upstream_git_blob": "6c164512204ddb21e8ad637683371ad5de62a1e3",
+      "upstream_mode": "100644",
+      "seed_sha256": "e9e0fead6550f84a5cbbece28b2744d876884cec2e4b97d947f106b7afc5cc49",
+      "modified": false
+    },
+    {
+      "path": "MaskedOcclusionCulling.cpp",
+      "upstream_sha256": "ff8e6b0f8e94db74181a6c7a0bd7874d92919624d6d1df2916573c3fb6dd7ece",
+      "upstream_git_blob": "2844fbde00da3dfa062e1cf691e18c2ca6706c3a",
+      "upstream_mode": "100644",
+      "seed_sha256": "ff8e6b0f8e94db74181a6c7a0bd7874d92919624d6d1df2916573c3fb6dd7ece",
+      "modified": false
+    },
+    {
+      "path": "MaskedOcclusionCulling.h",
+      "upstream_sha256": "797896a4bd71e306f94504eac4a11d6bfed86e730add8a7cb895929dd74966ef",
+      "upstream_git_blob": "4ace5258870bb2f62741afaa9e800e0823c98ea2",
+      "upstream_mode": "100644",
+      "seed_sha256": "797896a4bd71e306f94504eac4a11d6bfed86e730add8a7cb895929dd74966ef",
+      "modified": false
+    },
+    {
+      "path": "MaskedOcclusionCullingAVX2.cpp",
+      "upstream_sha256": "74a9ef26d3b581477a15f0c6cbc42055d21c62790515b74097ea51bbb313622f",
+      "upstream_git_blob": "b129f129439832337170836a3c3929c213dc936b",
+      "upstream_mode": "100644",
+      "seed_sha256": "74a9ef26d3b581477a15f0c6cbc42055d21c62790515b74097ea51bbb313622f",
+      "modified": false
+    },
+    {
+      "path": "MaskedOcclusionCullingAVX512.cpp",
+      "upstream_sha256": "1648ca82f43e19e2eac54ff254b4dda57b6c263a4f4091c00c3815ab109ae16c",
+      "upstream_git_blob": "1dccccd83ebff6de0ed6ffd56281b700cb674904",
+      "upstream_mode": "100644",
+      "seed_sha256": "1648ca82f43e19e2eac54ff254b4dda57b6c263a4f4091c00c3815ab109ae16c",
+      "modified": false
+    },
+    {
+      "path": "MaskedOcclusionCullingCommon.inl",
+      "upstream_sha256": "ef275f111ddb7d5d54fd9602565cc7ee36d112f06c1ea364ebfff045f4307fad",
+      "upstream_git_blob": "db19bd0f2d4b5b7930775df0f9ebc11d48b2cc1c",
+      "upstream_mode": "100644",
+      "seed_sha256": "ef275f111ddb7d5d54fd9602565cc7ee36d112f06c1ea364ebfff045f4307fad",
+      "modified": false
+    },
+    {
+      "path": "README.md",
+      "upstream_sha256": "30980f6132db18fc5c2a473e6fc01394e7ffaa067ba52861574fb95d95fe392c",
+      "upstream_git_blob": "0ad4a7d4e201a01f82b395f807979d46918c0904",
+      "upstream_mode": "100644",
+      "seed_sha256": "30980f6132db18fc5c2a473e6fc01394e7ffaa067ba52861574fb95d95fe392c",
+      "modified": false
+    },
+    {
+      "path": "license.txt",
+      "upstream_sha256": "be3cb07dcb1bb6b191d4fa72910d9ccfcdd7d035d2be92c97a7e84a476406c54",
+      "upstream_git_blob": "e71036ef65967bc780427b94313459f9da2d8981",
+      "upstream_mode": "100644",
+      "seed_sha256": "be3cb07dcb1bb6b191d4fa72910d9ccfcdd7d035d2be92c97a7e84a476406c54",
+      "modified": false
+    }
+  ],
+  "slice_reason": "Offline production dependency closure only. CI, optional models, assets, GPU demos and unrelated SDK bindings are excluded. No selected source includes them.",
+  "local_changes": [
+    "CompilerSpecific.inl: POSIX aligned allocation and namespaced Clang intrinsic compatibility only"
+  ],
+  "dependency_closure": "C++ standard library, system compiler, pthread; x86 SIMD intrinsics for . No downloads during build."
+}
