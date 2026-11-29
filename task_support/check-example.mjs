@@ -1,0 +1,5 @@
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';
+const entry='example/skin-codec.mjs';assert.ok(fs.statSync(entry).isFile()&&fs.statSync(entry).size>0,'required example');
+const out=fs.mkdtempSync(path.join(os.tmpdir(),'clay-codec-example-'));const p=spawnSync(process.execPath,['--import','./task_support/register.mjs',entry,out],{stdio:'inherit',timeout:180000});assert.equal(p.status,0,'example failed');
+const r=JSON.parse(fs.readFileSync(path.join(out,'codec.json')));assert.ok(r.frames?.length>=3);let compressed=false,fallback=false;
+for(const f of r.frames){assert.ok(Number.isInteger(f.rank));assert.equal(typeof f.fallback,'boolean');assert.ok(Array.isArray(f.positions)&&f.positions.length>=3&&f.positions.length%3===0&&f.positions.every(Number.isFinite));if(f.fallback){assert.equal(f.rank,-1);fallback=true;}else{assert.ok(f.rank>=0);compressed=true;}}assert.ok(compressed&&fallback,'example must exercise both branches');console.log('CODEC_EXAMPLE_OK');

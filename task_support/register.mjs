@@ -1,0 +1,2 @@
+import {registerHooks} from 'node:module';import fs from 'node:fs';import {fileURLToPath,pathToFileURL} from 'node:url';
+registerHooks({resolve(spec,context,next){if(spec.startsWith('.')&&context.parentURL){const u=new URL(spec,context.parentURL);for(const candidate of [u.pathname+'.js',u.pathname+'/index.js'])if(fs.existsSync(candidate)&&fs.statSync(candidate).isFile())return next(pathToFileURL(candidate).href,context);}return next(spec,context);}});
