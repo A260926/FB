@@ -1,0 +1,1 @@
+Synchronous Node.js entry: task_support/load-verb.cjs loads the original shipped verbHaxe.js and provides the window alias expected by its Haxe runtime. No web-worker dependency is imported, and no npm install or Haxe build is used. The original Haxe source and upstream testEval.js are included as references. Only new JavaScript functionality is required.
