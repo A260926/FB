@@ -1620,6 +1620,51 @@ namespace SoLoud
 				!(voice->mFlags & AudioSourceInstance::PAUSED) &&
 				!(voice->mFlags & AudioSourceInstance::INAUDIBLE))
 			{
+				if (voice->mDirectionEnabled)
+				{
+					// Bidirectional WavStream path: coordinate-based rendering
+					// with its own fixed-size decode window.
+					unsigned int dirOutofs = 0;
+					if (voice->mDelaySamples)
+					{
+						if (voice->mDelaySamples > aSamplesToRead)
+						{
+							dirOutofs = aSamplesToRead;
+							voice->mDelaySamples -= aSamplesToRead;
+						}
+						else
+						{
+							dirOutofs = voice->mDelaySamples;
+							voice->mDelaySamples = 0;
+						}
+						unsigned int k;
+						for (k = 0; k < voice->mChannels; k++)
+						{
+							memset(aScratch + k * aBufferSize, 0, sizeof(float) * dirOutofs);
+						}
+					}
+
+					unsigned int dirCount = aSamplesToRead - dirOutofs;
+					// Rendering zero frames still synchronizes the position query.
+					unsigned int sounded = voice->renderDirection(aScratch, dirCount, aBufferSize,
+						dirOutofs, aSamplerate, aResampler);
+					// Stream time only counts output frames that actually sounded;
+					// delayed and out-of-range frames contribute nothing.
+					unsigned int silent = dirOutofs + (dirCount - sounded);
+					if (silent)
+					{
+						voice->mStreamTime -= (double)silent / (double)mSamplerate;
+					}
+
+					panAndExpand(voice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels);
+
+					if (!(voice->mFlags & (AudioSourceInstance::LOOPING | AudioSourceInstance::DISABLE_AUTOSTOP)) && voice->hasEnded())
+					{
+						stopVoice_internal(mActiveVoice[i]);
+					}
+					continue;
+				}
+
 				float step = voice->mSamplerate / aSamplerate;
 				// avoid step overflow
 				if (step > (1 << (32 - FIXPOINT_FRAC_BITS)))
@@ -1788,8 +1833,11 @@ namespace SoLoud
 
 					// Move source pointer onwards (writesamples may be zero)
 					voice->mSrcOffset += writesamples * step_fixed;
+					// Absolute coordinate actually delivered by the resampler;
+					// used to seed bidirectional playback without decoder read-ahead.
+					voice->mDirectionAccumFixed += (unsigned long long)writesamples * step_fixed;
 				}
-				
+
 				// Handle panning and channel expansion (and/or shrinking)
 				panAndExpand(voice, aBuffer, aSamplesToRead, aBufferSize, aScratch, aChannels);
 
@@ -1806,6 +1854,13 @@ namespace SoLoud
 					(voice->mFlags & AudioSourceInstance::INAUDIBLE) &&
 					(voice->mFlags & AudioSourceInstance::INAUDIBLE_TICK))
 			{
+				if (voice->mDirectionEnabled)
+				{
+					// Bidirectional voices own their coordinate; while inaudible
+					// the coordinate is frozen and no output time is counted.
+					voice->mStreamTime -= (double)aSamplesToRead / (double)mSamplerate;
+					continue;
+				}
 				// Inaudible but needs ticking. Do minimal work (keep counters up to date and ask audiosource for data)
 				float step = voice->mSamplerate / aSamplerate;
 				int step_fixed = (int)floor(step * FIXPOINT_FRAC_MUL);

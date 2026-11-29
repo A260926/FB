@@ -102,6 +102,10 @@ namespace SoLoud
 		mDelaySamples = 0;
 		mOverallVolume = 0;
 		mOverallRelativePlaySpeed = 1;
+		mDirectionEnabled = 0;
+		mDirection = 1;
+		mDirectionX = 0;
+		mDirectionAccumFixed = 0;
 	}
 
 	AudioSourceInstance::~AudioSourceInstance()
@@ -348,6 +352,21 @@ namespace SoLoud
 	    return 0;
 	}
 
+	result AudioSourceInstance::setWavDirection(int /*aDirection*/)
+	{
+		// Bidirectional playback is only implemented for eligible WavStream
+		// instances; every other audio source keeps the legacy forward path.
+		return INVALID_PARAMETER;
+	}
+
+	unsigned int AudioSourceInstance::renderDirection(float * /*aScratch*/,
+		unsigned int /*aSamplesToRead*/, unsigned int /*aBufferSize*/,
+		unsigned int /*aStartFrame*/,
+		float /*aOutputSamplerate*/, unsigned int /*aResampler*/)
+	{
+		// Only enabled WavStream instances ever reach this through the mixer.
+		return 0;
+	}
 
 };
 

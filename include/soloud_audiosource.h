@@ -188,6 +188,23 @@ namespace SoLoud
 		// When looping, start playing from this time
 		time mLoopPoint;
 
+		// Bidirectional WavStream playback. Disabled by default; the first
+		// successful Soloud::setWavStreamDirection() call enables it.
+		// 0 = legacy forward-only pipeline, 1 = bidirectional coordinate mixer.
+		int mDirectionEnabled;
+		// Current playback direction: +1 forward, -1 reverse.
+		int mDirection;
+		// Source-sample-frame coordinate x of the next output frame, kept as
+		// a signed 20-bit fixed-point value (floor(x) = floor division by 2^20,
+		// fractional part is the remainder). Signed so reverse playback can
+		// walk past frame 0 without losing the out-of-range state.
+		long long mDirectionX;
+		// Total source coordinate delivered by the legacy resampler, in the
+		// same 20-bit fixed-point units. Accumulated for every voice so the
+		// bidirectional pipeline can start from the actually delivered
+		// position rather than the decoder's read-ahead position.
+		unsigned long long mDirectionAccumFixed;
+
 		// Get N samples from the stream to the buffer. Report samples written.
 		virtual unsigned int getAudio(float *aBuffer, unsigned int aSamplesToRead, unsigned int aBufferSize) = 0;
 		// Has the stream ended?
@@ -198,6 +215,19 @@ namespace SoLoud
 		virtual result rewind();
 		// Get information. Returns 0 by default.
 		virtual float getInfo(unsigned int aInfoKey);
+
+		// Enable bidirectional playback and set the first direction. Returns
+		// INVALID_PARAMETER on sources/configurations that cannot support it.
+		// Only root-mixer, non-looping, unfiltered WavStream PCM supports it.
+		virtual result setWavDirection(int aDirection);
+		// Render up to aSamplesToRead output frames through the bidirectional
+		// coordinate pipeline, starting at scratch frame aStartFrame. Returns
+		// the number of frames that actually sounded; frames outside the
+		// source material are written as silence.
+		virtual unsigned int renderDirection(float *aScratch,
+			unsigned int aSamplesToRead, unsigned int aBufferSize,
+			unsigned int aStartFrame,
+			float aOutputSamplerate, unsigned int aResampler);
 	};
 
 	class Soloud;

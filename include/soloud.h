@@ -349,6 +349,11 @@ namespace SoLoud
 		void setPauseAll(bool aPause);
 		// Set the relative play speed
 		result setRelativePlaySpeed(handle aVoiceHandle, float aSpeed);
+		// Switch a supported WavStream voice between forward (+1) and reverse
+		// (-1) playback. The first successful call enables the bidirectional
+		// pipeline; unsupported handles/configurations return INVALID_PARAMETER
+		// and leave playback state unchanged.
+		result setWavStreamDirection(handle aVoiceHandle, int aDirection);
 		// Set the voice protection state
 		void setProtectVoice(handle aVoiceHandle, bool aProtect);
 		// Set the sample rate

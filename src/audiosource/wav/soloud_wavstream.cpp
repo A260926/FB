@@ -88,6 +88,13 @@ namespace SoLoud
 		mCodec.mOgg = 0;
 		mCodec.mFlac = 0;
 		mFile = 0;
+		mDirWindow = 0;
+		mDirRaw = 0;
+		mDirWindowStart = 0;
+		mDirWindowFrames = 0;
+		mDirWindowValid = 0;
+		mDirBytesPerFrame = 0;
+		mDirPcm16 = 1;
 		if (aParent->mMemFile)
 		{
 			MemoryFile *mf = new MemoryFile();
@@ -179,6 +186,8 @@ namespace SoLoud
 
 	WavStreamInstance::~WavStreamInstance()
 	{
+		delete[] mDirWindow;
+		delete[] mDirRaw;
 		switch (mParent->mFiletype)
 		{
 		case WAVSTREAM_OGG:
@@ -341,6 +350,30 @@ namespace SoLoud
 
 	result WavStreamInstance::seek(double aSeconds, float* mScratch, unsigned int mScratchSize)
 	{
+		if (mDirectionEnabled)
+		{
+			// Bidirectional seek: material seconds, range [0, length).
+			double length = mParent->getLength();
+			if (!(aSeconds >= 0.0) || aSeconds >= length)
+			{
+				// Illegal position: keep all state.
+				return INVALID_PARAMETER;
+			}
+			unsigned long long frame = (unsigned long long)floor(aSeconds * (double)mBaseSamplerate);
+			if (frame >= mParent->mSampleCount)
+			{
+				return INVALID_PARAMETER;
+			}
+			// x = floor(seconds * source rate); direction and stream time kept.
+			mDirectionX = (long long)(frame << DIR_FRAC_BITS);
+			// Old decode window and resampler leftovers are discarded.
+			mDirWindowValid = 0;
+			mDirWindowFrames = 0;
+			mSrcOffset = 0;
+			mLeftoverSamples = 0;
+			mStreamPosition = (double)frame / (double)mBaseSamplerate;
+			return SO_NO_ERROR;
+		}
 		if (mCodec.mOgg)
 		{
 			int pos = (int)floor(mBaseSamplerate * aSeconds);
@@ -392,13 +425,285 @@ namespace SoLoud
 		return 0;
 	}
 
+	// floor(x) for a signed 20-bit fixed-point coordinate.
+	static long long dirFloorFrame(long long aFixed)
+	{
+		long long q = aFixed / (1LL << DIR_FRAC_BITS);
+		if (aFixed < 0 && (aFixed & ((1LL << DIR_FRAC_BITS) - 1)) != 0)
+			q--;
+		return q;
+	}
+
 	bool WavStreamInstance::hasEnded()
 	{
+		if (mDirectionEnabled)
+		{
+			// Ended once the coordinate of the next output frame leaves the
+			// material in the current travel direction. The mixer's auto-stop
+			// rule then applies exactly as for the legacy path.
+			long long integer = dirFloorFrame(mDirectionX);
+			if (mDirection < 0)
+			{
+				// Reverse: x leaves the material by crossing frame 0.
+				return mDirectionX < 0 || (unsigned long long)integer >= mParent->mSampleCount;
+			}
+			return integer < 0 || (unsigned long long)integer >= mParent->mSampleCount;
+		}
 		if (mOffset >= mParent->mSampleCount)
 		{
 			return 1;
 		}
 		return 0;
+	}
+
+	// (Re)load the window with PCM starting at source frame aFrame. Data is
+	// read in fixed 512-frame raw blocks and decoded into the float window.
+	void WavStreamInstance::directionReloadWindow(unsigned int aFrame)
+	{
+		const unsigned int total = mParent->mSampleCount;
+		unsigned int count = DIRECTION_WINDOW_FRAMES;
+		if (aFrame + count > total)
+			count = total - aFrame;
+
+		// Nothing is resident until the decoder has actually supplied data,
+		// so a failed seek never leaves a window that pretends to cover frames.
+		mDirWindowValid = 0;
+		mDirWindowFrames = 0;
+		mDirWindowStart = aFrame;
+
+		if (count == 0 || mCodec.mWav == 0)
+			return;
+
+		// Position the decoder exactly at the first wanted frame.
+		if (!drwav_seek_to_pcm_frame(mCodec.mWav, aFrame))
+			return;
+
+		unsigned int done = 0;
+		const unsigned int channels = mChannels;
+		while (done < count)
+		{
+			unsigned int block = count - done;
+			if (block > DIRECTION_READ_BLOCK)
+				block = DIRECTION_READ_BLOCK;
+
+			// One raw read per 512-frame block; sequential window reads never
+			// seek per output frame.
+			unsigned int got = (unsigned int)drwav_read_raw(mCodec.mWav,
+				(size_t)block * mDirBytesPerFrame, mDirRaw);
+			unsigned int frames = mDirBytesPerFrame ? got / mDirBytesPerFrame : 0;
+			if (frames == 0)
+				break;
+
+			float *dst = mDirWindow + (size_t)done * channels;
+			if (mDirPcm16)
+			{
+				const short *src = (const short *)mDirRaw;
+				for (unsigned int s = 0; s < frames * channels; s++)
+					dst[s] = (float)src[s] * (1.0f / 32768.0f);
+			}
+			else
+			{
+				memcpy(dst, mDirRaw, (size_t)frames * channels * sizeof(float));
+			}
+			done += frames;
+			if (frames < block)
+				break;
+		}
+		mDirWindowFrames = done;
+		mDirWindowValid = (done != 0);
+	}
+
+	bool WavStreamInstance::directionEnsure(unsigned int aFirst, unsigned int aLast)
+	{
+		if (mDirWindowValid &&
+			aFirst >= mDirWindowStart &&
+			aLast < mDirWindowStart + mDirWindowFrames)
+		{
+			return true;
+		}
+		// The fixed-size window always covers both interpolation neighbours
+		// (aFirst and aFirst+1). While reversing the window is placed with the
+		// current frame near its top so continuous reverse travel reloads only
+		// once per ~DIRECTION_WINDOW_FRAMES frames; forward playback anchors at
+		// the current frame instead. Window size never depends on file length.
+		unsigned int anchor;
+		if (mDirection < 0 && aFirst + 2 >= DIRECTION_WINDOW_FRAMES)
+		{
+			anchor = aFirst + 2 - DIRECTION_WINDOW_FRAMES;
+		}
+		else
+		{
+			anchor = aFirst;
+			unsigned int maxAnchor = (mParent->mSampleCount > DIRECTION_WINDOW_FRAMES)
+				? mParent->mSampleCount - DIRECTION_WINDOW_FRAMES : 0;
+			if (anchor > maxAnchor)
+				anchor = maxAnchor;
+		}
+		directionReloadWindow(anchor);
+		return mDirWindowValid &&
+			aFirst >= mDirWindowStart &&
+			aLast < mDirWindowStart + mDirWindowFrames;
+	}
+
+	void WavStreamInstance::directionSample(unsigned int aFrame, float *aOut)
+	{
+		const unsigned int channels = mChannels;
+		unsigned int idx = aFrame - mDirWindowStart;
+		const float *p = mDirWindow + (size_t)idx * channels;
+		for (unsigned int c = 0; c < channels; c++)
+			aOut[c] = p[c];
+	}
+
+	result WavStreamInstance::setWavDirection(int aDirection)
+	{
+		if (aDirection != 1 && aDirection != -1)
+			return INVALID_PARAMETER;
+
+		// Only PCM16/float32 RIFF WAV streams are supported.
+		if (mParent->mFiletype != WAVSTREAM_WAV || mCodec.mWav == 0)
+			return INVALID_PARAMETER;
+		if (mChannels != 1 && mChannels != 2)
+			return INVALID_PARAMETER;
+		if (mParent->mSampleCount == 0 || mBaseSamplerate <= 0.0f)
+			return INVALID_PARAMETER;
+
+		unsigned int tag = mCodec.mWav->translatedFormatTag;
+		unsigned int bits = mCodec.mWav->bitsPerSample;
+		int pcm16 = (tag == DR_WAVE_FORMAT_PCM && bits == 16);
+		int f32 = (tag == DR_WAVE_FORMAT_IEEE_FLOAT && bits == 32);
+		if (!pcm16 && !f32)
+			return INVALID_PARAMETER;
+		unsigned int bytesPerFrame = (f32 ? 4u : 2u) * mChannels;
+
+		if (!mDirectionEnabled)
+		{
+			// Allocate the fixed-size window and the raw block scratch once.
+			float *window = new float[(size_t)DIRECTION_WINDOW_FRAMES * mChannels];
+			unsigned char *raw = new unsigned char[(size_t)DIRECTION_READ_BLOCK * bytesPerFrame];
+
+			mDirWindow = window;
+			mDirRaw = raw;
+			mDirBytesPerFrame = bytesPerFrame;
+			mDirPcm16 = pcm16;
+			mDirWindowValid = 0;
+			mDirWindowFrames = 0;
+			mDirWindowStart = 0;
+
+			// Continue from the coordinate actually delivered by the legacy
+			// resampler, never from the decoder's read-ahead position.
+			mDirectionX = (long long)mDirectionAccumFixed;
+			mDirection = 1;
+			// Legacy decode window and resampler leftovers are abandoned.
+			mSrcOffset = 0;
+			mLeftoverSamples = 0;
+			// From now on the position query follows the full-precision
+			// material coordinate (including the fractional part).
+			mStreamPosition = (double)mDirectionX /
+				((double)(1ULL << DIR_FRAC_BITS) * (double)mBaseSamplerate);
+
+			mDirectionEnabled = 1;
+		}
+
+		// Same direction repeated: no effect. Switching keeps x (including the
+		// fractional part); the window is reloaded lazily on the next render.
+		mDirection = aDirection;
+		return SO_NO_ERROR;
+	}
+
+	unsigned int WavStreamInstance::renderDirection(float *aScratch,
+		unsigned int aSamplesToRead, unsigned int aBufferSize,
+		unsigned int aStartFrame,
+		float aOutputSamplerate, unsigned int aResampler)
+	{
+		const unsigned long long fracMul = 1ULL << DIR_FRAC_BITS;
+		const unsigned int channels = mChannels;
+		const unsigned int total = mParent->mSampleCount;
+
+		// Same 20-bit fixed step as the legacy mixer:
+		// floor((source rate * relative speed / output rate) * 2^20) / 2^20.
+		double step = (double)mSamplerate / (double)aOutputSamplerate;
+		unsigned long long stepFixed = (unsigned long long)floor(step * (double)fracMul);
+		if (stepFixed == 0)
+			stepFixed = 1;
+
+		unsigned int sounded = 0;
+		float frame[2];
+		float next[2];
+
+		for (unsigned int i = 0; i < aSamplesToRead; i++)
+		{
+			unsigned int out = aStartFrame + i;
+			long long integer = dirFloorFrame(mDirectionX);
+			long long fraction = mDirectionX - integer * (long long)fracMul;
+			int audible = (integer >= 0 && (unsigned long long)integer < total);
+
+			if (audible)
+			{
+				unsigned int f0 = (unsigned int)integer;
+				unsigned int f1 = f0 + 1;
+				int clampRight = (f1 >= total);
+				if (clampRight)
+					f1 = total - 1;
+
+				if (!directionEnsure(f0, f1))
+				{
+					// Window unavailable (e.g. a failed disk read): emit silence
+					// rather than indexing a stale window.
+					for (unsigned int c = 0; c < channels; c++)
+						aScratch[c * aBufferSize + out] = 0.0f;
+				}
+				else
+				{
+					directionSample(f0, frame);
+					if (aResampler == Soloud::RESAMPLER_POINT)
+					{
+						for (unsigned int c = 0; c < channels; c++)
+							aScratch[c * aBufferSize + out] = frame[c];
+					}
+					else
+					{
+						// LINEAR (and any other setting): interpolate between
+						// floor(x) and floor(x)+1; the last frame copies its right
+						// neighbour. The fractional part is never reversed.
+						if (clampRight)
+						{
+							for (unsigned int c = 0; c < channels; c++)
+								aScratch[c * aBufferSize + out] = frame[c];
+						}
+						else
+						{
+							directionSample(f1, next);
+							float t = (float)fraction / (float)fracMul;
+							for (unsigned int c = 0; c < channels; c++)
+								aScratch[c * aBufferSize + out] =
+									frame[c] + (next[c] - frame[c]) * t;
+						}
+					}
+					sounded++;
+				}
+			}
+			else
+			{
+				// Outside 0 <= x < frames: the rest of this mix contributes zero.
+				for (unsigned int c = 0; c < channels; c++)
+					aScratch[c * aBufferSize + out] = 0.0f;
+			}
+
+			// Sample first, then advance by direction * h.
+			mDirectionX += (mDirection < 0) ? -(long long)stepFixed : (long long)stepFixed;
+		}
+
+		// getStreamPosition reports the next-frame coordinate in source seconds,
+		// clamped to the material endpoints.
+		long long posFixed = mDirectionX;
+		if (posFixed < 0)
+			posFixed = 0;
+		unsigned long long maxFixed = (unsigned long long)total * fracMul;
+		if ((unsigned long long)posFixed > maxFixed)
+			posFixed = maxFixed;
+		mStreamPosition = (double)posFixed / ((double)fracMul * (double)mBaseSamplerate);
+
+		return sounded;
 	}
 
 	WavStream::WavStream()
