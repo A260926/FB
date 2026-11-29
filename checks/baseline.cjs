@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const {load,cpuRenderer}=require('../task_support/load.cjs');
+const c=load(),{RD,mat4,BBox}=c,r=cpuRenderer(c);
+const scene=new RD.Scene(),camera=new RD.Camera();
+camera.lookAt([0,0,5],[0,0,0],[0,1,0]);camera.updateMatrices();camera.extractPlanes();
+const mesh={name:'synthetic-box',bounding:BBox.fromCenterHalfsize([0,0,0],[0.5,0.5,0.5]),getBoundingBox(){return this.bounding;}};
+const mat=new RD.Material();mat.register('baseline');
+const a=new RD.SceneNode(),b=new RD.SceneNode();
+a.name='a';b.name='b';a._mesh=mesh;b._mesh=mesh;a.material='baseline';b.material='baseline';b.position=[0.5,0,0];
+scene.root.addChild(a);scene.root.addChild(b);a.getGlobalMatrix();b.getGlobalMatrix();
+const source=r.getAllRenderables([a,b],0xffff,camera);
+assert.equal(source.length,2);const grouped=r.groupRenderablesForInstancing(source);assert.equal(grouped.length,1);assert.equal(grouped[0].instances.length,2);
+let seen=[];r.render(scene,camera,[a,b],0xffff,{render(renderer,items){seen=items.slice();assert.equal(renderer,r);}});
+assert.equal(seen.length,2);assert.equal(scene.frame,1);assert.equal(r.frame,1);
+const missing=typeof RD.OcclusionCuller==='undefined';assert.ok(missing);
+console.log('BASELINE_OK collected=2 grouped=1 instances=2 submitted=2 occlusionAPI=absent');
