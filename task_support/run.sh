@@ -21,11 +21,11 @@ c++ -std=c++17 -O0 -pthread -I. -Ilibs/yocto task_support/probe.cpp .task-build/
 .task-build/probe
 c++ -std=c++17 -O0 -pthread -I. -Ilibs/yocto -x c++ task_support/driver.c tests/reaction_cases.cpp -x none .task-build/reaction.o .task-build/bake.o .task-build/original.a -o .task-build/target
 c++ -std=c++17 -O0 -pthread -I. -Ilibs/yocto examples/reaction_texture.cpp .task-build/reaction.o .task-build/bake.o .task-build/original.a -o .task-build/example
-output_dir=$(mktemp -d)
+output_dir=$(mktemp -d "${TMPDIR:-/tmp}/reaction.XXXXXX")
 .task-build/example "$output_dir/reaction.ppm"
 c++ -std=c++17 task_support/ppm_check.cpp -o .task-build/ppm-check
 .task-build/ppm-check "$output_dir/reaction.ppm"
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/reaction-log.XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

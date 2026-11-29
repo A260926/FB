@@ -39,6 +39,10 @@ See each header file for documentation.
   Pbrt format
 - `yocto/yocto_cli.{h}`: printing utilities and command line parsing
 - `yocto/yocto_parallel.h`: concurrency utilities (deprecated)
+- `yocto/yocto_reaction.{h,cpp}`: persistent Gray-Scott reaction-diffusion
+  state on a triangle surface
+- `yocto/yocto_reaction_bake.{h,cpp}`: baking of reaction state into linear
+  concentration and tangent-space normal textures
 
 You can see Yocto/GL in action in the following applications written to
 test the library:
@@ -123,3 +127,56 @@ Yocto/GL optionally supports the use of Intel's Open Image Denoise for denoising
 See the main CMake file for how to link to it. Open Image Denoise support
 is enabled by defining the cmake option `YOCTO_DENOISE`.
 OIDN needs to be installed separately.
+
+## Surface reaction-diffusion textures
+
+`yocto/yocto_reaction.{h,cpp}` keeps a persistent Gray-Scott state on a
+triangle surface. Concentration lives on the geometric vertices of the shared
+surface, so cutting, rotating or mirroring UV islands never changes the
+evolution. UVs are only used when baking.
+
+The discrete operators are the P1 finite-element ones built once from the rest
+geometry: an area-lumped mass matrix and the cotangent stiffness matrix, with
+natural zero-flux boundaries. Negative cotangent weights are kept as assembled
+and concentrations are not clamped. Each step applies the reaction explicitly
+from the old state, then solves the two diffusion systems implicitly with a
+preconditioned conjugate-gradient solver. `advance()` is transactional: if any
+step fails, the state stays exactly as it was before the call. Disconnected
+shells do not exchange concentration.
+
+`yocto/yocto_reaction_bake.{h,cpp}` turns the state into two textures with
+`bake_reaction(surface, width, height, height_scale)`:
+
+- `concentration`: RGB = `(u, u, u)`, A = 1, sampled per pixel center by
+  barycentric interpolation inside the UV triangles;
+- `normal`: a tangent-space normal encoded as `(n + 1) / 2`, where the world
+  normal is `normalize(N - height_scale * grad_v)` with `N` the face normal and
+  `grad_v` the piecewise-linear surface gradient of `v`.
+
+Both textures are created with `linear = true`, `nearest = true`,
+`clamp = true` and row-major `pixelsf`, exactly matching the
+`texture_data` conventions used by `eval_normalmap`. Pixels whose center is
+outside every UV triangle are `(0,0,0,0)`. A pixel center exactly on a shared
+edge or vertex belongs to the lowest-index face. Baking rejects any UV layout
+with positive-area overlap (including a chart overlapping itself) and publishes
+no partial result on failure; baking never advances the simulation. Because the
+normal is encoded in the same frame that `eval_normalmap` decodes, reading a
+sample back through a scene returns the same world normal, including on
+mirrored islands.
+
+The example `examples/reaction_texture.cpp` builds a folded surface with a UV
+seam, advances the simulation and writes a P3 PPM preview of the baked
+concentration:
+
+```sh
+c++ -std=c++17 -O2 -Ilibs/yocto examples/reaction_texture.cpp \
+    libs/yocto/yocto_reaction.cpp libs/yocto/yocto_reaction_bake.cpp \
+    libs/yocto/yocto_shape.cpp libs/yocto/yocto_scene.cpp \
+    libs/yocto/yocto_image.cpp libs/yocto/yocto_modelio.cpp \
+    exts/stb_image/stb_image/stb_image.cpp -Iexts/stb_image/stb_image \
+    -Iexts/fast_float/include -o reaction_texture
+./reaction_texture reaction.ppm
+```
+
+The PPM is a display preview only: the concentration texture itself is linear
+float data, and the preview applies a display-only gamma to make it visible.
