@@ -1,0 +1,107 @@
+{
+  "repo": "jbikker/tinybvh",
+  "commit": "58439efd892f6738f7ffc4e7fcf3cd50ecb9a3b2",
+  "license": "MIT",
+  "upstream_archive_sha256": "8b3d67dee35fa178abc283aab00bf9872c6badeb2bd79b3e4544a01347fcac6e",
+  "upstream_files": [
+    {
+      "path": "LICENSE",
+      "upstream_sha256": "f50e32f96aacf63d90362309a85de33d133192acb3fc9178c55e23cec92bc8dc",
+      "upstream_git_blob": "ad02ffd493a461b6429ec6485f23d61c7d71ec31",
+      "upstream_mode": "100644",
+      "seed_sha256": "f50e32f96aacf63d90362309a85de33d133192acb3fc9178c55e23cec92bc8dc",
+      "modified": false
+    },
+    {
+      "path": "README.md",
+      "upstream_sha256": "afa4d4936f42d2658e4e18b0654837016b2d9e1f37d96e8b7f7ffc83badfab52",
+      "upstream_git_blob": "3e5a3a81434287ec3afff73aefba3c9fb4a0d64c",
+      "upstream_mode": "100644",
+      "seed_sha256": "afa4d4936f42d2658e4e18b0654837016b2d9e1f37d96e8b7f7ffc83badfab52",
+      "modified": false
+    },
+    {
+      "path": "tests/tiny_bvh_axis_ray_test.cpp",
+      "upstream_sha256": "82d52d87336f3fb88b3e3932a19565b6d15746c068bfafebeec0c89e2d5024f6",
+      "upstream_git_blob": "567f9698234a042cbef54bb790a14ecc80fd0823",
+      "upstream_mode": "100644",
+      "seed_sha256": "82d52d87336f3fb88b3e3932a19565b6d15746c068bfafebeec0c89e2d5024f6",
+      "modified": false
+    },
+    {
+      "path": "tests/tiny_bvh_double_test.cpp",
+      "upstream_sha256": "d360975ca50f30117328cb11c2741916807c57cc86f81f3b8a7b066f181dbfae",
+      "upstream_git_blob": "30eea15eddd87be804e48cbc81564d3c149ce709",
+      "upstream_mode": "100644",
+      "seed_sha256": "d360975ca50f30117328cb11c2741916807c57cc86f81f3b8a7b066f181dbfae",
+      "modified": false
+    },
+    {
+      "path": "tests/tiny_bvh_simd_reference_test.cpp",
+      "upstream_sha256": "5edaa59e400585c06e688fe504ebaa1f0c77fcaaabc6fa086a8de76a638b1db0",
+      "upstream_git_blob": "264412a218e67395f020a0d4853c4982f58ed29c",
+      "upstream_mode": "100644",
+      "seed_sha256": "5edaa59e400585c06e688fe504ebaa1f0c77fcaaabc6fa086a8de76a638b1db0",
+      "modified": false
+    },
+    {
+      "path": "tests/tiny_bvh_tlas_state_test.cpp",
+      "upstream_sha256": "cf51de64e2a57dad201d9ebb6d81f3a54c71f4ccfb8ae99aaec3e384cdd1b4f5",
+      "upstream_git_blob": "b5226e99a1019bb84380c2f76c408e604ed3f3dd",
+      "upstream_mode": "100644",
+      "seed_sha256": "cf51de64e2a57dad201d9ebb6d81f3a54c71f4ccfb8ae99aaec3e384cdd1b4f5",
+      "modified": false
+    },
+    {
+      "path": "tiny_bvh.h",
+      "upstream_sha256": "3e19ae7e4dd587d6392bf0fe61cc99efac765633ec1e565689a10a494495fdb7",
+      "upstream_git_blob": "3ee95aa8ff03d6d40b2fefa8f5aa211b03324c53",
+      "upstream_mode": "100644",
+      "seed_sha256": "3e19ae7e4dd587d6392bf0fe61cc99efac765633ec1e565689a10a494495fdb7",
+      "modified": false
+    },
+    {
+      "path": "tiny_bvh_arm_double.h",
+      "upstream_sha256": "941d0682af0c8cddc632b9284311b9b40d2bd83feeee8186059aa2a01a7075e0",
+      "upstream_git_blob": "c06d7913e8a456975f3db26d31f378eaf4a6d223",
+      "upstream_mode": "100644",
+      "seed_sha256": "941d0682af0c8cddc632b9284311b9b40d2bd83feeee8186059aa2a01a7075e0",
+      "modified": false
+    },
+    {
+      "path": "tiny_bvh_arm_float.h",
+      "upstream_sha256": "c6536e678bc12cb66751f77ffc939aac0b15a3fc4826beb6fc29d616fc601a86",
+      "upstream_git_blob": "789f1d142d63dafc8a03f43e2319dbd4452d6df9",
+      "upstream_mode": "100644",
+      "seed_sha256": "c6536e678bc12cb66751f77ffc939aac0b15a3fc4826beb6fc29d616fc601a86",
+      "modified": false
+    },
+    {
+      "path": "tiny_bvh_base.h",
+      "upstream_sha256": "60b9ae208661f2ec6910049678499cb00abf74fb4c7b9aa7805ff9f83879e187",
+      "upstream_git_blob": "576e5e7bcca5ccde873c5f5f2c5e158b38a33387",
+      "upstream_mode": "100644",
+      "seed_sha256": "60b9ae208661f2ec6910049678499cb00abf74fb4c7b9aa7805ff9f83879e187",
+      "modified": false
+    },
+    {
+      "path": "tiny_bvh_x86_double.h",
+      "upstream_sha256": "aed9ffa75a06f667ac33dd0d37c6f6f0860395db36c804e334d9e17734a58f5f",
+      "upstream_git_blob": "d784778419a55814a0dd05d143c556217fe14a0b",
+      "upstream_mode": "100644",
+      "seed_sha256": "aed9ffa75a06f667ac33dd0d37c6f6f0860395db36c804e334d9e17734a58f5f",
+      "modified": false
+    },
+    {
+      "path": "tiny_bvh_x86_float.h",
+      "upstream_sha256": "568cb93ff178e12a29e3c3be72f818190bb338f612ed08da3992ac1d356c0734",
+      "upstream_git_blob": "d4ac59d2303a114d1ce62636ab5a3368b71a7f74",
+      "upstream_mode": "100644",
+      "seed_sha256": "568cb93ff178e12a29e3c3be72f818190bb338f612ed08da3992ac1d356c0734",
+      "modified": false
+    }
+  ],
+  "slice_reason": "Offline production dependency closure only. CI, optional models, assets, GPU demos and unrelated SDK bindings are excluded. No selected source includes them.",
+  "local_changes": [],
+  "dependency_closure": "C++ standard library, system compiler, pthread; x86 SIMD intrinsics for . No downloads during build."
+}
