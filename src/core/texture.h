@@ -137,6 +137,13 @@ template <typename T> class Texture : public ReferenceCounted {
 public:
     // Texture Interface
     virtual T Evaluate(const DifferentialGeometry &) const = 0;
+    // Replay introspection (see integrators/replay.h).  Only constant,
+    // untextured textures override this to report their value; everything else
+    // reports "not a replay constant".  `id` lets callers compare identity.
+    virtual bool GetReplayConstant(T *value, const void **id) const {
+        if (id) *id = NULL;
+        return false;
+    }
     virtual ~Texture() { }
 };
 

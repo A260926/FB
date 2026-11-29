@@ -35,6 +35,7 @@
 #include "primitive.h"
 #include "light.h"
 #include "intersection.h"
+#include "replaycapture.h"
 
 // Primitive Method Definitions
 uint32_t Primitive::nextprimitiveId = 1;
@@ -97,8 +98,19 @@ bool TransformedPrimitive::Intersect(const Ray &r,
     Transform w2p;
     WorldToPrimitive.Interpolate(r.time, &w2p);
     Ray ray = w2p(r);
-    if (!primitive->Intersect(ray, isect))
+    // Replay provenance (see core/replaycapture.h) is captured only while the
+    // replay interface enables it; ordinary rendering does none of this work.
+    ReplayCapture saved;
+    bool capture = gReplayCapture.active;
+    if (capture) {
+        saved = gReplayCapture;
+        gReplayCapture.ClearTriangle();
+        gReplayCapture.numInstances = 0;
+    }
+    if (!primitive->Intersect(ray, isect)) {
+        if (capture) gReplayCapture = saved;
         return false;
+    }
     r.maxt = ray.maxt;
     isect->primitiveId = primitiveId;
     if (!w2p.IsIdentity()) {
@@ -114,6 +126,16 @@ bool TransformedPrimitive::Intersect(const Ray &r,
         isect->dg.dpdv = PrimitiveToWorld(isect->dg.dpdv);
         isect->dg.dndu = PrimitiveToWorld(isect->dg.dndu);
         isect->dg.dndv = PrimitiveToWorld(isect->dg.dndv);
+    }
+    // Prepend this instance layer (innermost first) for replay provenance
+    if (capture && gReplayCapture.numInstances < 8) {
+        for (int i = gReplayCapture.numInstances; i > 0; --i) {
+            gReplayCapture.instancePrims[i] = gReplayCapture.instancePrims[i-1];
+            gReplayCapture.instanceToWorld[i] = gReplayCapture.instanceToWorld[i-1];
+        }
+        gReplayCapture.instancePrims[0] = this;
+        gReplayCapture.instanceToWorld[0] = Inverse(w2p);
+        ++gReplayCapture.numInstances;
     }
     return true;
 }
@@ -198,4 +220,23 @@ BSSRDF *GeometricPrimitive::GetBSSRDF(const DifferentialGeometry &dg,
     return material->GetBSSRDF(dg, dgs, arena);
 }
 
+// Transient replay capture (see core/replaycapture.h)
+ReplayCapture::ReplayCapture() { Reset(); }
 
+void ReplayCapture::Reset() {
+    active = false;
+    meshShape = NULL;
+    triangleIndex = -1;
+    triangleVertex[0] = triangleVertex[1] = triangleVertex[2] = -1;
+    alphaTexture = false;
+    numInstances = 0;
+}
+
+void ReplayCapture::ClearTriangle() {
+    meshShape = NULL;
+    triangleIndex = -1;
+    triangleVertex[0] = triangleVertex[1] = triangleVertex[2] = -1;
+    alphaTexture = false;
+}
+
+ReplayCapture gReplayCapture;

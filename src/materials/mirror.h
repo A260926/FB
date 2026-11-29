@@ -49,6 +49,8 @@ public:
         bumpMap = bump;
     }
     BSDF *GetBSDF(const DifferentialGeometry &dgGeom, const DifferentialGeometry &dgShading, MemoryArena &arena) const;
+    bool GetReplayParameters(ReplayMaterialKind *kind, Spectrum *kr,
+                             Spectrum *kd, bool *hasBump) const;
 private:
     // MirrorMaterial Private Data
     Reference<Texture<Spectrum> > Kr;

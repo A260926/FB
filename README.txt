@@ -169,3 +169,72 @@ metal.pbrt: Metropolis light transport, measured BRDFs
 prt-teapot.pbrt: precomputed radiance transfer
 
 ss-envmap.pbrt: subsurface scattering
+
+
+Mirror-path replay and its adjoint (src/integrators/replay.h)
+=============================================================
+
+For mirror-placement fitting, pbrt gains a deterministic replay interface and
+its exact adjoint.  It reuses the ordinary Scene::Intersect / BVH / TriangleMesh
+refinement / TransformedPrimitive machinery; it does not add a second
+intersector.
+
+Supported scene subset (anything else is rejected with a descriptive error):
+  * TriangleMesh shapes with a static, finite, invertible affine ObjectToWorld;
+  * any nesting of static, finite, invertible affine TransformedPrimitive
+    instances, including negative-determinant (mirrored) instances;
+  * MirrorMaterial with a constant, untextured Kr and no bump map;
+  * MatteMaterial with a constant, untextured Kd, sigma == 0 and no bump map;
+  * PointLight sources (a black background otherwise).
+
+Forward semantics: fixed world rays; a mirror follows the ideal specular
+reflection direction and is scaled by the constant Kr; a matte surface ends the
+path with per-PointLight Lambert direct lighting (max(0, N.L), visibility tested
+with Scene::IntersectP); exceeding the mirror budget or missing everything
+returns black.  No importance sampling, tone mapping or clamping is performed.
+
+Reverse semantics: given per-ray RGB adjoints g, Reverse() returns the gradient
+of sum(g . RGB) with respect to (i) each source mesh's vertex positions (the P
+array handed to the TriangleMesh constructor, not per-instance copies) and
+(ii) each instance's local-to-parent 3x4 affine, row-major.  The source shapes'
+own ObjectToWorld is held fixed and is not differentiated.  Shared vertices and
+paths sharing a parameter id accumulate; distinct instances reduce separately.
+The gradient is exact (hand-written adjoints; no finite differences, no
+retracing, no autodiff library) and includes hit t, barycentrics, world
+position, the normalized geometric ("winding") normal, the reflected ray, and
+the terminal light distance and cosine.  Both mirror and matte use the real
+transformed three-vertex winding normal, so mirrored instances are handled.
+
+Records own everything they need and stay valid - and independently
+back-propagatable - after the meshes, instances, materials, scenes and
+parameter arrays are destroyed or re-placed.  Each Reverse() starts from zero,
+so a record can be re-used with different g and interleaved with others.
+
+Minimal usage:
+
+    #include "integrators/replay.h"
+
+    replay::ReplayBuilder builder(scene, /*maxMirrorBounces=*/4);
+    builder.AddMesh(triangleMeshShape, /*meshParamId=*/100);
+    builder.AddInstance(transformedPrimitive, /*instanceParamId=*/200);
+    builder.SetRays(origins, directions, nRays);   // unit-normalized internally
+    replay::ReplayRecord record;
+    if (!builder.Build(&record)) {
+        fprintf(stderr, "%s\n", builder.GetError().c_str());
+    }
+    float rgb[3];
+    record.GetColor(0, rgb);                       // forward linear RGB
+    float g[3] = {1.f, 0.f, 0.f};                  // dLoss/dRGB for ray 0
+    replay::Gradients grad = record.Reverse(g);
+    // grad.meshVertex[100]      -> 3 * vertexCount doubles, source P order
+    // grad.instanceMatrix[200]  -> 12 doubles, row-major local-to-parent 3x4
+    // grad.GetMeshVertex(100, v, xyz) reads one vertex's gradient.
+
+AddMesh(const Shape*, id) and AddInstance(const Primitive*, id) take the live
+objects and must be called before Build(); the resulting record copies the
+source geometry.  The shape's ObjectToWorld and the instance's matrix must be
+affine and invertible; animated (motion) instances are refused.
+
+See examples/replay_fit.cpp for a no-window gradient-descent fit that writes
+fit.ppm, loss.txt and parameters.txt, and task_tests/replay.cpp for regression
+tests (primal colors, adjoint finite-difference checks, and record lifetime).

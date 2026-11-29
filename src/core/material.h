@@ -39,6 +39,14 @@
 // core/material.h*
 #include "pbrt.h"
 #include "memory.h"
+#include "spectrum.h"
+
+// Replay material kinds (see integrators/replay.h)
+enum ReplayMaterialKind {
+    REPLAY_MATERIAL_UNSUPPORTED = 0,
+    REPLAY_MATERIAL_MIRROR      = 1,
+    REPLAY_MATERIAL_MATTE       = 2
+};
 
 // Material Declarations
 class Material : public ReferenceCounted {
@@ -51,6 +59,17 @@ public:
                               const DifferentialGeometry &dgShading,
                               MemoryArena &arena) const {
         return NULL;
+    }
+    // Replay introspection (see integrators/replay.h).  Unsupported materials
+    // leave this as the base implementation, which reports "unsupported".
+    // A supported material returns true and reports its constant, untextured
+    // parameters: the mirror Kr / matte Kd and whether a bump map is present.
+    // Sigma for matte must be zero and the color textures constant; materials
+    // failing those conditions return false.
+    virtual bool GetReplayParameters(ReplayMaterialKind *kind, Spectrum *kr,
+                                     Spectrum *kd, bool *hasBump) const {
+        if (kind) *kind = REPLAY_MATERIAL_UNSUPPORTED;
+        return false;
     }
     virtual ~Material();
     static void Bump(const Reference<Texture<float> > &d, const DifferentialGeometry &dgGeom,

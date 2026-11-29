@@ -75,6 +75,14 @@ public:
     }
     virtual float Pdf(const Point &p, const Vector &wi) const;
 
+    // Replay introspection (see integrators/replay.h): true when this shape's
+    // own ObjectToWorld is affine with an invertible 3x3 part.  Replay only
+    // supports such source shapes; on success *det receives its determinant.
+    virtual bool GetReplayAffine(float *det) const {
+        if (det) *det = 0.f;
+        return false;
+    }
+
     // Shape Public Data
     const Transform *ObjectToWorld, *WorldToObject;
     const bool ReverseOrientation, TransformSwapsHandedness;

@@ -58,6 +58,10 @@ public:
         const Transform &ObjectToWorld, MemoryArena &arena) const = 0;
     virtual BSSRDF *GetBSSRDF(const DifferentialGeometry &dg,
         const Transform &ObjectToWorld, MemoryArena &arena) const = 0;
+    // Replay introspection (see integrators/replay.h).  Returns the material
+    // bound at the most recent geometric hit (a GeometricPrimitive); NULL for
+    // aggregates and instances.
+    virtual const Material *GetReplayMaterial() const { return NULL; }
 
     // Primitive Public Data
     const uint32_t primitiveId;
@@ -84,6 +88,8 @@ public:
                   const Transform &ObjectToWorld, MemoryArena &arena) const;
     BSSRDF *GetBSSRDF(const DifferentialGeometry &dg,
                       const Transform &ObjectToWorld, MemoryArena &arena) const;
+    // Replay accessor (see integrators/replay.h)
+    const Material *GetReplayMaterial() const { return material.GetPtr(); }
 private:
     // GeometricPrimitive Private Data
     Reference<Shape> shape;
@@ -113,6 +119,13 @@ public:
     }
     BBox WorldBound() const {
         return WorldToPrimitive.MotionBounds(primitive->WorldBound(), true);
+    }
+    // Replay accessors (see integrators/replay.h): the instance must be a
+    // static (non-animated) transform, and its local-to-parent affine is the
+    // inverse of the stored WorldToPrimitive.
+    bool IsReplayStatic() const { return !WorldToPrimitive.HasMotion(); }
+    Transform GetReplayInstanceTransform() const {
+        return Inverse(WorldToPrimitive.GetStartTransform());
     }
 private:
     // TransformedPrimitive Private Data

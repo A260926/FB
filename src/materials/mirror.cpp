@@ -37,6 +37,7 @@
 #include "reflection.h"
 #include "paramset.h"
 #include "texture.h"
+#include "textures/constant.h"
 
 // MirrorMaterial Method Definitions
 BSDF *MirrorMaterial::GetBSDF(const DifferentialGeometry &dgGeom, const DifferentialGeometry &dgShading, MemoryArena &arena) const {
@@ -60,6 +61,21 @@ MirrorMaterial *CreateMirrorMaterial(const Transform &xform,
     Reference<Texture<Spectrum> > Kr = mp.GetSpectrumTexture("Kr", Spectrum(0.9f));
     Reference<Texture<float> > bumpMap = mp.GetFloatTextureOrNull("bumpmap");
     return new MirrorMaterial(Kr, bumpMap);
+}
+
+
+
+bool MirrorMaterial::GetReplayParameters(ReplayMaterialKind *kind, Spectrum *kr,
+                                         Spectrum *kd, bool *hasBump) const {
+    if (kind) *kind = REPLAY_MATERIAL_MIRROR;
+    if (hasBump) *hasBump = bumpMap.GetPtr() != NULL;
+    if (bumpMap) return false;
+    Spectrum value;
+    const void *id = NULL;
+    if (!Kr.GetPtr() || !Kr->GetReplayConstant(&value, &id))
+        return false;
+    if (kr) *kr = value;
+    return true;
 }
 
 

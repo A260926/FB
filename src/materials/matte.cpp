@@ -35,6 +35,7 @@
 #include "materials/matte.h"
 #include "paramset.h"
 #include "reflection.h"
+#include "textures/constant.h"
 #include "diffgeom.h"
 #include "texture.h"
 
@@ -69,6 +70,26 @@ MatteMaterial *CreateMatteMaterial(const Transform &xform,
     Reference<Texture<float> > sigma = mp.GetFloatTexture("sigma", 0.f);
     Reference<Texture<float> > bumpMap = mp.GetFloatTextureOrNull("bumpmap");
     return new MatteMaterial(Kd, sigma, bumpMap);
+}
+
+
+
+bool MatteMaterial::GetReplayParameters(ReplayMaterialKind *kind, Spectrum *kr,
+                                        Spectrum *kd, bool *hasBump) const {
+    if (kind) *kind = REPLAY_MATERIAL_MATTE;
+    if (hasBump) *hasBump = bumpMap.GetPtr() != NULL;
+    // Replay accepts matte only with no bump, constant Kd, and sigma == 0.
+    if (bumpMap) return false;
+    float sig;
+    const void *sid = NULL;
+    if (!sigma.GetPtr() || !sigma->GetReplayConstant(&sig, &sid) || sig != 0.f)
+        return false;
+    Spectrum value;
+    const void *id = NULL;
+    if (!Kd.GetPtr() || !Kd->GetReplayConstant(&value, &id))
+        return false;
+    if (kd) *kd = value;
+    return true;
 }
 
 

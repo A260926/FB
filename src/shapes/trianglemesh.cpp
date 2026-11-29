@@ -37,6 +37,7 @@
 #include "textures/constant.h"
 #include "paramset.h"
 #include "montecarlo.h"
+#include "replaycapture.h"
 
 // TriangleMesh Method Definitions
 TriangleMesh::TriangleMesh(const Transform *o2w, const Transform *w2o,
@@ -69,6 +70,24 @@ TriangleMesh::TriangleMesh(const Transform *o2w, const Transform *w2o,
     // Transform mesh vertices to world space
     for (int i = 0; i < nverts; ++i)
         p[i] = (*ObjectToWorld)(P[i]);
+
+    // Keep the untransformed source positions for replay provenance
+    sourceP = new Point[nverts];
+    memcpy(sourceP, P, nverts * sizeof(Point));
+}
+
+
+bool TriangleMesh::GetReplayAffine(float *det) const {
+    const Matrix4x4 &m = ObjectToWorld->GetMatrix();
+    if (m.m[3][0] != 0.f || m.m[3][1] != 0.f || m.m[3][2] != 0.f ||
+        m.m[3][3] != 1.f)
+        return false;
+    float d = m.m[0][0] * (m.m[1][1] * m.m[2][2] - m.m[1][2] * m.m[2][1])
+            - m.m[0][1] * (m.m[1][0] * m.m[2][2] - m.m[1][2] * m.m[2][0])
+            + m.m[0][2] * (m.m[1][0] * m.m[2][1] - m.m[1][1] * m.m[2][0]);
+    if (!isfinite(d) || d == 0.f) return false;
+    if (det) *det = d;
+    return true;
 }
 
 
@@ -78,6 +97,7 @@ TriangleMesh::~TriangleMesh() {
     delete[] s;
     delete[] n;
     delete[] uvs;
+    delete[] sourceP;
 }
 
 
@@ -201,6 +221,19 @@ bool Triangle::Intersect(const Ray &ray, float *tHit, float *rayEpsilon,
     *dg = DifferentialGeometry(ray(t), dpdu, dpdv,
                                Normal(0,0,0), Normal(0,0,0),
                                tu, tv, this);
+    // Publish source-triangle provenance for the optional replay capture
+    if (gReplayCapture.active) {
+        gReplayCapture.ClearTriangle();
+        gReplayCapture.meshShape = mesh.GetPtr();
+        gReplayCapture.triangleIndex = int(v - mesh->vertexIndex) / 3;
+        gReplayCapture.triangleVertex[0] = v[0];
+        gReplayCapture.triangleVertex[1] = v[1];
+        gReplayCapture.triangleVertex[2] = v[2];
+        gReplayCapture.alphaTexture = mesh->alphaTexture.GetPtr() != NULL;
+        // The instance chain belongs to the previous candidate surface;
+        // TransformedPrimitive re-adds it during unwinding.
+        gReplayCapture.numInstances = 0;
+    }
     *tHit = t;
     *rayEpsilon = 1e-3f * *tHit;
     PBRT_RAY_TRIANGLE_INTERSECTION_HIT(const_cast<Ray *>(&ray), t);

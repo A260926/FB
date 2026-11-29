@@ -49,6 +49,14 @@ public:
     T Evaluate(const DifferentialGeometry &) const {
         return value;
     }
+    // Replay introspection (see integrators/replay.h): report the constant
+    // value without evaluating a texture mapping.  `id` identifies the
+    // dynamic type so callers can distinguish constant from other textures.
+    bool GetReplayConstant(T *v, const void **id) const {
+        if (v) *v = value;
+        if (id) *id = (const void *)this;
+        return true;
+    }
 private:
     T value;
 };

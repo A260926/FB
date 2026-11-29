@@ -54,6 +54,19 @@ public:
     BBox WorldBound() const;
     bool CanIntersect() const { return false; }
     void Refine(vector<Reference<Shape> > &refined) const;
+    // Replay introspection (see integrators/replay.h): report the stable
+    // source-mesh parameters (the vertex array handed to the constructor,
+    // before this mesh's own ObjectToWorld is applied) and per-triangle
+    // source vertex indices.  These are additive and do not affect
+    // intersection.
+    int NumReplayTriangles() const { return ntris; }
+    int NumReplayVertices() const { return nverts; }
+    const int *ReplayTriangleVertices(int tri) const {
+        return &vertexIndex[3*tri];
+    }
+    const Point *ReplaySourcePositions() const { return sourceP; }
+    const Transform *ReplayObjectToWorld() const { return ObjectToWorld; }
+    bool GetReplayAffine(float *det) const;
     friend class Triangle;
     template <typename T> friend class VertexTexture;
 protected:
@@ -65,6 +78,7 @@ protected:
     Vector *s;
     float *uvs;
     Reference<Texture<float> > alphaTexture;
+    Point *sourceP;   // copy of the P array passed to the constructor
 };
 
 
