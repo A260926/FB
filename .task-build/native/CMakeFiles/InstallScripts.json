@@ -1,0 +1,9 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FSFF3C371163C9U45710/attempts/20261129T161133744433Z/repo/.task-build/native/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSFF3C371163C9U45710/attempts/20261129T161133744433Z/repo/.task-build/native/src/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSFF3C371163C9U45710/attempts/20261129T161133744433Z/repo/.task-build/native/bindings/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -43,6 +43,7 @@ ExecutionParams& ManifoldParams();
 
 class CsgNode;
 class CsgLeafNode;
+class EditableCSG;
 
 /** @addtogroup Core
  *  @brief The central classes of the library
@@ -329,6 +330,10 @@ class Manifold {
 
   struct Impl;
 
+  // EditableCSG builds live Manifolds on internal editable CSG nodes and needs
+  // the node-based constructor to do so without exposing it publicly.
+  friend class EditableCSG;
+
   /// @internal Wrap a fully-built Impl into a leaf-node Manifold.
   /// Caller is responsible for the invariants the public ctors enforce
   /// (in particular, calling `MakeEmpty(status)` on error). Used by
@@ -343,6 +348,11 @@ class Manifold {
   mutable std::shared_ptr<std::mutex> pNodeMutex_ =
       std::make_shared<std::mutex>();
   mutable std::shared_ptr<CsgNode> pNode_;
+  // Only used for live (EditableCSG) expressions: the most recently resolved
+  // materialized leaf, kept alive so GetCsgLeafNode() can return a reference
+  // without replacing the live DAG in pNode_. Accessed solely under
+  // pNodeMutex_. Immutable Manifolds never touch this.
+  mutable std::shared_ptr<CsgLeafNode> pResolvedLeaf_;
   // Optional attached ExecutionContext. shared_ptr so the Impl outlives
   // the user's ExecutionContext if a ctx-attached Manifold survives it.
   // Propagates through copy ctor / op= (raw copy preserves the attachment).

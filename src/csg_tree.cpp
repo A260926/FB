@@ -18,9 +18,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <stdexcept>
 
 #include "boolean3.h"
 #include "csg_tree.h"
+#include "editable_csg_internal.h"
 #include "execution_impl.h"
 #include "impl.h"
 #include "mesh_fixes.h"
@@ -561,7 +563,111 @@ CsgOpNode::CsgOpNode() {}
 
 CsgOpNode::CsgOpNode(const std::vector<std::shared_ptr<CsgNode>>& children,
                      OpType op)
-    : impl_(children), op_(op) {}
+    : impl_(children), op_(op) {
+  for (const auto& child : children) {
+    if (child->HasEditableLeaf()) {
+      hasEditable_ = true;
+      const void* childKey = child->EditableSessionKey();
+      if (sessionKey_ != nullptr && childKey != sessionKey_) {
+        // Live leaves from different EditableCSG sessions must never share an
+        // expression: their operand handles name unrelated stores and a
+        // single snapshot could not pin both consistently.
+        throw std::invalid_argument(
+            "EditableCSG: cannot mix live leaves from different sessions in "
+            "one expression");
+      }
+      sessionKey_ = childKey;
+      session_ = child->EditableSessionPtr();
+    }
+  }
+  // Any op node whose DAG contains a live editable leaf is itself live: it
+  // must keep its boundary so shared sub-results stay shareable, and cache
+  // against operand versions rather than one immutable result. Nodes without
+  // editable leaves keep the native flattening fast path untouched.
+  if (hasEditable_) {
+    editable_ = true;
+    editableCache_ = std::make_shared<EditableCacheTable>();
+  }
+}
+
+std::shared_ptr<CsgLeafNode> CsgOpNode::EditableCacheLookup(
+    const EditableCacheKey& key) const {
+  if (!editableCache_) return nullptr;
+  std::lock_guard<std::mutex> lock(editableCache_->mutex);
+  for (const auto& entry : editableCache_->entries) {
+    if (entry.ready && entry.key == key) return entry.leaf;
+  }
+  return nullptr;
+}
+
+bool CsgOpNode::EditableCacheBegin(const EditableCacheKey& key) const {
+  if (!editableCache_) return true;
+  std::unique_lock<std::mutex> lock(editableCache_->mutex);
+  for (const auto& entry : editableCache_->entries) {
+    if (entry.key != key) continue;
+    if (entry.ready)
+      return false;  // another thread already finished this key
+    // Another evaluation of this key is in flight: wait it out and report a
+    // miss so the caller re-checks the ordinary lookup after waking.
+    editableCache_->cv.wait(lock, [&] {
+      for (const auto& e : editableCache_->entries)
+        if (e.key == key) return e.ready;
+      return true;  // entry was aborted and removed
+    });
+    return false;
+  }
+  editableCache_->entries.push_back(EditableCacheEntry{key, nullptr, false});
+  return true;
+}
+
+void CsgOpNode::EditableCachePublish(
+    const EditableCacheKey& key, std::shared_ptr<CsgLeafNode> leaf) const {
+  if (!editableCache_) return;
+  std::lock_guard<std::mutex> lock(editableCache_->mutex);
+  for (auto& entry : editableCache_->entries) {
+    if (entry.key == key) {
+      // Never overwrite an existing ready entry: an older generation finishing
+      // late must not replace a result computed for a newer generation.
+      if (entry.ready) return;
+      entry.leaf = std::move(leaf);
+      entry.ready = true;
+      editableCache_->cv.notify_all();
+      return;
+    }
+  }
+  // No claim existed (e.g. a previous claim was aborted): store a ready entry.
+  editableCache_->entries.push_back(
+      EditableCacheEntry{key, std::move(leaf), true});
+  // Bound the table without ever evicting a result that is still in use: an
+  // entry whose leaf is referenced only by the table has no in-flight
+  // evaluation, snapshot or returned Manifold depending on it, so dropping it
+  // only forces a recompute if that generation is revisited later. Entries
+  // still referenced elsewhere are retained regardless of table size, which
+  // keeps the "one actual evaluation per node per generation" guarantee for
+  // every generation a reader still holds.
+  constexpr size_t kMaxEntries = 16;
+  if (editableCache_->entries.size() > kMaxEntries) {
+    auto& entries = editableCache_->entries;
+    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                                 [](const EditableCacheEntry& entry) {
+                                   return entry.ready &&
+                                          entry.leaf.use_count() == 1;
+                                 }),
+                  entries.end());
+  }
+}
+
+void CsgOpNode::EditableCacheAbort(const EditableCacheKey& key) const {
+  if (!editableCache_) return;
+  std::lock_guard<std::mutex> lock(editableCache_->mutex);
+  auto& entries = editableCache_->entries;
+  entries.erase(std::remove_if(entries.begin(), entries.end(),
+                               [&key](const EditableCacheEntry& e) {
+                                 return !e.ready && e.key == key;
+                               }),
+                entries.end());
+  editableCache_->cv.notify_all();
+}
 
 CsgOpNode::~CsgOpNode() {
   if (impl_.UseCount() == 1) {
@@ -607,6 +713,14 @@ std::shared_ptr<CsgNode> CsgOpNode::Transform(const mat3x4& m) const {
   node->impl_ = impl_;
   node->transform_ = m * Mat4(transform_);
   node->op_ = op_;
+  node->hasEditable_ = hasEditable_;
+  node->editable_ = editable_;
+  node->sessionKey_ = sessionKey_;
+  node->session_ = session_;
+  // Transform copies are the same logical node: share the generation-keyed
+  // result table so an evaluated untransformed result is reused under every
+  // affine frame.
+  node->editableCache_ = editableCache_;
   return node;
 }
 
@@ -636,6 +750,12 @@ struct CsgStackFrame {
 std::shared_ptr<CsgLeafNode> CsgOpNode::ToLeafNode(
     ExecutionContext::Impl* ctx) const {
   ZoneScoped;
+  if (editable_) {
+    // Live graphs take the revision-aware evaluator: node boundaries stay
+    // intact for sharing, caches are keyed by subtree operand versions, and a
+    // whole read pins one generation before any geometry is touched.
+    return EditableEvaluateOp(*this, ctx);
+  }
   {
     // cache_ is published under impl_'s guard below; read it under the same
     // lock so a concurrent eval of a shared op node can't tear it.

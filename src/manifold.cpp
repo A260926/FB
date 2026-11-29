@@ -229,6 +229,16 @@ CsgLeafNode& Manifold::GetCsgLeafNode(ExecutionContext::Impl* ctx) const {
     ctx->totalPhases.store(booleans * kPhasesPerBoolean,
                            std::memory_order_relaxed);
   }
+  if (pNode_->IsEditableLeaf() || pNode_->HasEditableLeaf()) {
+    // A live expression: materialize against a generation pinned inside
+    // ToLeafNode(), but keep pNode_ pointing at the live DAG so this same
+    // Manifold tracks subsequent commits on the next query. The resolved leaf
+    // is held by pResolvedLeaf_ for the returned reference's lifetime; op-node
+    // caches make re-resolving on every query cheap.
+    pResolvedLeaf_ =
+        std::static_pointer_cast<CsgLeafNode>(pNode_->ToLeafNode(ctx));
+    return *pResolvedLeaf_;
+  }
   if (pNode_->GetNodeType() != CsgNodeType::Leaf) {
     pNode_ = pNode_->ToLeafNode(ctx);
   }

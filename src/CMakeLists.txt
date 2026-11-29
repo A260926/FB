@@ -24,6 +24,7 @@ set(
   constructors.cpp
   cross_section.cpp
   csg_tree.cpp
+  editable_csg.cpp
   edge_op.cpp
   execution_impl.cpp
   face_op.cpp
@@ -48,6 +49,7 @@ set(
   boolean3.h
   collider.h
   csg_tree.h
+  editable_csg_internal.h
   execution_impl.h
   hashtable.h
   impl.h
