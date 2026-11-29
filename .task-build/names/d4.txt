@@ -1,0 +1,6 @@
+1605,1609d1604
+< #define qaws_sweep_rmf_build QAWS_SFX(qaws_sweep_rmf_build)
+< #define qaws_sweep_rmf_field QAWS_SFX(qaws_sweep_rmf_field)
+< #define qaws_sweep_rmf_frame QAWS_SFX(qaws_sweep_rmf_frame)
+< #define qaws_sweep_rmf_node QAWS_SFX(qaws_sweep_rmf_node)
+< #define qaws_sweep_rmf_release QAWS_SFX(qaws_sweep_rmf_release)

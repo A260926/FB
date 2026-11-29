@@ -40,4 +40,23 @@ qaws_status qaws_surface_create_swept(
 	qaws_surface** out_surface,
 	qaws_surface_swept_desc const* desc);
 
+/* Replace the Frenet frame of an existing swept surface with an adaptive
+   rotation-minimizing (Bishop) frame field built per source knot span, or
+   release it.
+
+   angular_tolerance is the construction target in radians: a positive value
+   in [1e-7, 1e-3] (re)builds the field so a stored frame is within that
+   angular error of a per-span dense reference, however narrow a knot span
+   is; zero releases the field and restores the Frenet behavior.
+   initial_normal is projected onto the normal plane of the path's start
+   tangent (NULL: a perpendicular chosen from the tangent alone); a normal
+   parallel to the tangent, a non-finite value or an out-of-range tolerance
+   is refused and the surface keeps its current mode. The surface identity
+   and the borrowed path/profile are unchanged; the field's blocks come from
+   the surface's own allocator. */
+qaws_status qaws_surface_swept_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance);
+
 #endif /* QAWS_SURFACE_SWEPT_H */

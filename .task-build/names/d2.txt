@@ -1,0 +1,153 @@
+127,128d126
+< #define qaws_batch_executor QAWS_SFX(qaws_batch_executor)
+< #define qaws_batch_task_fn QAWS_SFX(qaws_batch_task_fn)
+525a524,531
+> #define qaws_exact_bernstein_isolate QAWS_SFX(qaws_exact_bernstein_isolate)
+> #define qaws_exact_bernstein_refine QAWS_SFX(qaws_exact_bernstein_refine)
+> #define qaws_exact_bernstein_restrict QAWS_SFX(qaws_exact_bernstein_restrict)
+> #define qaws_exact_bernstein_restrict_pair QAWS_SFX(qaws_exact_bernstein_restrict_pair)
+> #define qaws_exact_bezout QAWS_SFX(qaws_exact_bezout)
+> #define qaws_exact_bezout_poly QAWS_SFX(qaws_exact_bezout_poly)
+> #define qaws_exact_binom64 QAWS_SFX(qaws_exact_binom64)
+> #define qaws_exact_blossom QAWS_SFX(qaws_exact_blossom)
+526a533,534
+> #define qaws_exact_box3 QAWS_SFX(qaws_exact_box3)
+> #define qaws_exact_clear_denominators QAWS_SFX(qaws_exact_clear_denominators)
+528a537
+> #define qaws_exact_constraint QAWS_SFX(qaws_exact_constraint)
+533a543
+> #define qaws_exact_curve_eval_rational QAWS_SFX(qaws_exact_curve_eval_rational)
+544a555
+> #define qaws_exact_curve_surface_hits_overlap QAWS_SFX(qaws_exact_curve_surface_hits_overlap)
+546a558,559
+> #define qaws_exact_det_cofactors QAWS_SFX(qaws_exact_det_cofactors)
+> #define qaws_exact_hfrac QAWS_SFX(qaws_exact_hfrac)
+547a561,584
+> #define qaws_exact_homogeneous_derivative QAWS_SFX(qaws_exact_homogeneous_derivative)
+> #define qaws_exact_int QAWS_SFX(qaws_exact_int)
+> #define qaws_exact_int_add QAWS_SFX(qaws_exact_int_add)
+> #define qaws_exact_int_bits QAWS_SFX(qaws_exact_int_bits)
+> #define qaws_exact_int_cmp QAWS_SFX(qaws_exact_int_cmp)
+> #define qaws_exact_int_cmp_abs QAWS_SFX(qaws_exact_int_cmp_abs)
+> #define qaws_exact_int_ctz QAWS_SFX(qaws_exact_int_ctz)
+> #define qaws_exact_int_divexact_u32 QAWS_SFX(qaws_exact_int_divexact_u32)
+> #define qaws_exact_int_divmod QAWS_SFX(qaws_exact_int_divmod)
+> #define qaws_exact_int_from_i64 QAWS_SFX(qaws_exact_int_from_i64)
+> #define qaws_exact_int_from_text QAWS_SFX(qaws_exact_int_from_text)
+> #define qaws_exact_int_gcd QAWS_SFX(qaws_exact_int_gcd)
+> #define qaws_exact_int_is_zero QAWS_SFX(qaws_exact_int_is_zero)
+> #define qaws_exact_int_mul QAWS_SFX(qaws_exact_int_mul)
+> #define qaws_exact_int_mul_i64 QAWS_SFX(qaws_exact_int_mul_i64)
+> #define qaws_exact_int_neg QAWS_SFX(qaws_exact_int_neg)
+> #define qaws_exact_int_shl QAWS_SFX(qaws_exact_int_shl)
+> #define qaws_exact_int_shr QAWS_SFX(qaws_exact_int_shr)
+> #define qaws_exact_int_sign QAWS_SFX(qaws_exact_int_sign)
+> #define qaws_exact_int_sub QAWS_SFX(qaws_exact_int_sub)
+> #define qaws_exact_int_to_double QAWS_SFX(qaws_exact_int_to_double)
+> #define qaws_exact_int_to_text QAWS_SFX(qaws_exact_int_to_text)
+> #define qaws_exact_int_zero QAWS_SFX(qaws_exact_int_zero)
+> #define qaws_exact_local_hit QAWS_SFX(qaws_exact_local_hit)
+548a586
+> #define qaws_exact_merge_overlaps QAWS_SFX(qaws_exact_merge_overlaps)
+551a590,591
+> #define qaws_exact_param_shift_for QAWS_SFX(qaws_exact_param_shift_for)
+> #define qaws_exact_patch_box QAWS_SFX(qaws_exact_patch_box)
+552a593,611
+> #define qaws_exact_poly QAWS_SFX(qaws_exact_poly)
+> #define qaws_exact_poly_acc QAWS_SFX(qaws_exact_poly_acc)
+> #define qaws_exact_poly_const QAWS_SFX(qaws_exact_poly_const)
+> #define qaws_exact_poly_derivative QAWS_SFX(qaws_exact_poly_derivative)
+> #define qaws_exact_poly_det QAWS_SFX(qaws_exact_poly_det)
+> #define qaws_exact_poly_div_exact QAWS_SFX(qaws_exact_poly_div_exact)
+> #define qaws_exact_poly_from_bernstein QAWS_SFX(qaws_exact_poly_from_bernstein)
+> #define qaws_exact_poly_gcd QAWS_SFX(qaws_exact_poly_gcd)
+> #define qaws_exact_poly_is_zero QAWS_SFX(qaws_exact_poly_is_zero)
+> #define qaws_exact_poly_mul QAWS_SFX(qaws_exact_poly_mul)
+> #define qaws_exact_poly_pad QAWS_SFX(qaws_exact_poly_pad)
+> #define qaws_exact_poly_scale QAWS_SFX(qaws_exact_poly_scale)
+> #define qaws_exact_poly_squarefree QAWS_SFX(qaws_exact_poly_squarefree)
+> #define qaws_exact_poly_to_bernstein QAWS_SFX(qaws_exact_poly_to_bernstein)
+> #define qaws_exact_poly_trim QAWS_SFX(qaws_exact_poly_trim)
+> #define qaws_exact_poly_zero QAWS_SFX(qaws_exact_poly_zero)
+> #define qaws_exact_quantize QAWS_SFX(qaws_exact_quantize)
+> #define qaws_exact_ratio_enclose QAWS_SFX(qaws_exact_ratio_enclose)
+> #define qaws_exact_ratio_to_double QAWS_SFX(qaws_exact_ratio_to_double)
+554a614,626
+> #define qaws_exact_root QAWS_SFX(qaws_exact_root)
+> #define qaws_exact_solve3 QAWS_SFX(qaws_exact_solve3)
+> #define qaws_exact_solve3_to QAWS_SFX(qaws_exact_solve3_to)
+> #define qaws_exact_solve_system QAWS_SFX(qaws_exact_solve_system)
+> #define qaws_exact_solve_system_multiple QAWS_SFX(qaws_exact_solve_system_multiple)
+> #define qaws_exact_span QAWS_SFX(qaws_exact_span)
+> #define qaws_exact_span_box QAWS_SFX(qaws_exact_span_box)
+> #define qaws_exact_span_implicit_on QAWS_SFX(qaws_exact_span_implicit_on)
+> #define qaws_exact_span_invert QAWS_SFX(qaws_exact_span_invert)
+> #define qaws_exact_span_pair_hits QAWS_SFX(qaws_exact_span_pair_hits)
+> #define qaws_exact_span_param_to_double QAWS_SFX(qaws_exact_span_param_to_double)
+> #define qaws_exact_span_patch_hits QAWS_SFX(qaws_exact_span_patch_hits)
+> #define qaws_exact_split_double QAWS_SFX(qaws_exact_split_double)
+558a631,632
+> #define qaws_exact_ssi_solve QAWS_SFX(qaws_exact_ssi_solve)
+> #define qaws_exact_substitute QAWS_SFX(qaws_exact_substitute)
+565a640
+> #define qaws_exact_surface_eval_rational QAWS_SFX(qaws_exact_surface_eval_rational)
+568a644
+> #define qaws_exact_surface_normal_rational QAWS_SFX(qaws_exact_surface_normal_rational)
+573a650
+> #define qaws_exact_winding_2d_hom QAWS_SFX(qaws_exact_winding_2d_hom)
+616,618d692
+< #define qaws_internal_add2 QAWS_SFX(qaws_internal_add2)
+< #define qaws_internal_alloc QAWS_SFX(qaws_internal_alloc)
+< #define qaws_internal_alloc_from QAWS_SFX(qaws_internal_alloc_from)
+630d703
+< #define qaws_internal_block_size QAWS_SFX(qaws_internal_block_size)
+638d710
+< #define qaws_internal_calloc QAWS_SFX(qaws_internal_calloc)
+651,652d722
+< #define qaws_internal_cpu_features QAWS_SFX(qaws_internal_cpu_features)
+< #define qaws_internal_cpu_override QAWS_SFX(qaws_internal_cpu_override)
+656d725
+< #define qaws_internal_current_allocator QAWS_SFX(qaws_internal_current_allocator)
+667d735
+< #define qaws_internal_dealloc QAWS_SFX(qaws_internal_dealloc)
+686d753
+< #define qaws_internal_free QAWS_SFX(qaws_internal_free)
+695d761
+< #define qaws_internal_grow QAWS_SFX(qaws_internal_grow)
+701d766
+< #define qaws_internal_malloc QAWS_SFX(qaws_internal_malloc)
+712,714d776
+< #define qaws_internal_mul2 QAWS_SFX(qaws_internal_mul2)
+< #define qaws_internal_mul3 QAWS_SFX(qaws_internal_mul3)
+< #define qaws_internal_mul4 QAWS_SFX(qaws_internal_mul4)
+735d796
+< #define qaws_internal_realloc QAWS_SFX(qaws_internal_realloc)
+771,774d831
+< #define qaws_internal_scratch QAWS_SFX(qaws_internal_scratch)
+< #define qaws_internal_scratch_malloc QAWS_SFX(qaws_internal_scratch_malloc)
+< #define qaws_internal_scratch_release QAWS_SFX(qaws_internal_scratch_release)
+< #define qaws_internal_scratch_zalloc QAWS_SFX(qaws_internal_scratch_zalloc)
+814d870
+< #define qaws_internal_zalloc QAWS_SFX(qaws_internal_zalloc)
+1276a1333,1335
+> #define qaws_simd QAWS_SFX(qaws_simd)
+> #define qaws_simdd QAWS_SFX(qaws_simdd)
+> #define qaws_simdf QAWS_SFX(qaws_simdf)
+1546,1550d1604
+< #define qaws_sweep_rmf_build QAWS_SFX(qaws_sweep_rmf_build)
+< #define qaws_sweep_rmf_field QAWS_SFX(qaws_sweep_rmf_field)
+< #define qaws_sweep_rmf_frame QAWS_SFX(qaws_sweep_rmf_frame)
+< #define qaws_sweep_rmf_node QAWS_SFX(qaws_sweep_rmf_node)
+< #define qaws_sweep_rmf_release QAWS_SFX(qaws_sweep_rmf_release)
+1657,1665d1710
+< #define rp_add QAWS_SFX(rp_add)
+< #define rp_const QAWS_SFX(rp_const)
+< #define rp_cross2 QAWS_SFX(rp_cross2)
+< #define rp_cross3 QAWS_SFX(rp_cross3)
+< #define rp_dot QAWS_SFX(rp_dot)
+< #define rp_mul QAWS_SFX(rp_mul)
+< #define rp_pow QAWS_SFX(rp_pow)
+< #define rp_scale QAWS_SFX(rp_scale)
+< #define rp_sub QAWS_SFX(rp_sub)
+1667d1711
+< #define rp_var QAWS_SFX(rp_var)

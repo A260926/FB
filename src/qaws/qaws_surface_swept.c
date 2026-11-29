@@ -3,6 +3,7 @@
 #include "qaws_inspect.h"
 #include "internal/qaws_internal_surface.h"
 #include "internal/qaws_internal_curve.h"
+#include "internal/qaws_sweep_rmf.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -15,6 +16,9 @@ typedef struct qaws_surface_swept_impl
 	qaws_scalar scale;
 	qaws_range path_range;
 	qaws_range prof_range;
+	/* NULL: the Frenet frame (the surface's original behavior); otherwise the
+	   adaptive rotation-minimizing frame field that replaces it */
+	qaws_sweep_rmf_field* rmf;
 } qaws_surface_swept_impl;
 
 /* dS/du at u for the profile point (px, py) (scaled), and the frame's rates N', B' in u: the Frenet-Serret formulas in the
@@ -62,11 +66,69 @@ static qaws_status swept_du(qaws_surface_swept_impl const* impl, qaws_scalar u, 
 	return QAWS_STATUS_OK;
 }
 
+/* dS/du for the rotation-minimizing field: a Bishop frame turns with the
+   tangent only, N'(u) = -(T'(u).N) T, B'(u) = -(T'(u).B) T, where T'(u) is
+   the unit tangent's rate in the normalized surface parameter u */
+static qaws_status swept_du_rmf(qaws_surface_swept_impl const* impl, qaws_scalar u, qaws_scalar px, qaws_scalar py, qaws_vec3* out_du,
+	qaws_vec3* out_dn, qaws_vec3* out_db)
+{
+	qaws_scalar s_path = impl->path_range.max_value - impl->path_range.min_value;
+	qaws_eval_result_3d c;
+	qaws_vec3 T, N, B, dt = { 0, 0, 0 }, dn, db;
+	qaws_scalar sp, a, kn, kb;
+	qaws_sweep_rmf_frame(impl->rmf, u, &c, &T, &N, &B);
+	sp = QAWS_SQRT(c.d1.x * c.d1.x + c.d1.y * c.d1.y + c.d1.z * c.d1.z);
+	if (sp > QAWS_LITERAL(1.0e-15))
+	{
+		a = c.d2.x * T.x + c.d2.y * T.y + c.d2.z * T.z;
+		dt.x = s_path * (c.d2.x - a * T.x) / sp;
+		dt.y = s_path * (c.d2.y - a * T.y) / sp;
+		dt.z = s_path * (c.d2.z - a * T.z) / sp;
+	}
+	kn = dt.x * N.x + dt.y * N.y + dt.z * N.z;
+	kb = dt.x * B.x + dt.y * B.y + dt.z * B.z;
+	dn.x = -kn * T.x; dn.y = -kn * T.y; dn.z = -kn * T.z;
+	db.x = -kb * T.x; db.y = -kb * T.y; db.z = -kb * T.z;
+	out_du->x = s_path * c.d1.x + px * dn.x + py * db.x;
+	out_du->y = s_path * c.d1.y + px * dn.y + py * db.y;
+	out_du->z = s_path * c.d1.z + px * dn.z + py * db.z;
+	if (out_dn)
+	{
+		*out_dn = dn;
+		*out_db = db;
+	}
+	return QAWS_STATUS_OK;
+}
+
+/* the frame at u: Frenet, or the adaptive rotation-minimizing field, with
+   the path's position in either case */
+static qaws_status swept_frame(qaws_surface_swept_impl const* impl, qaws_scalar u, qaws_vec3* out_position,
+	qaws_vec3* out_tangent, qaws_vec3* out_normal, qaws_vec3* out_binormal)
+{
+	qaws_scalar s_path = impl->path_range.max_value - impl->path_range.min_value;
+	qaws_scalar t_path = impl->path_range.min_value + u * s_path;
+	if (impl->rmf)
+	{
+		qaws_eval_result_3d c;
+		qaws_sweep_rmf_frame(impl->rmf, u, &c, out_tangent, out_normal, out_binormal);
+		*out_position = c.position;
+		return QAWS_STATUS_OK;
+	}
+	{
+		qaws_eval_result_3d c;
+		qaws_status st = qaws_curve_evaluate_3d(&c, impl->path, t_path, QAWS_EVAL_FLAG_POSITION);
+		if (st != QAWS_STATUS_OK) return st;
+		*out_position = c.position;
+		return qaws_curve_compute_frenet_frame_3d(out_tangent, out_normal, out_binormal, impl->path, t_path);
+	}
+}
+
 /* Swept surface: S(u,v) = P(u) + scale * [profile_x(v) * N(u) + profile_y(v) * B(u)]
    u follows the path, v follows the profile cross-section.
-   N, B are Frenet normal and binormal of the path curve.
+   N, B are the Frenet normal and binormal, or the adaptive rotation-minimizing
+   frame field when one is installed.
 
-   dS/dv, dS/du and the mixed derivative are analytic (swept_du); duu is the central difference of the analytic dS/du
+   dS/dv, dS/du and the mixed derivative are analytic (swept_du*); duu is the central difference of the analytic dS/du
    (the torsion's rate would need the path's fourth derivative). */
 static qaws_status swept_surface_eval(
 	qaws_surface const* surface,
@@ -77,42 +139,33 @@ static qaws_status swept_surface_eval(
 {
 	qaws_surface_swept_impl const* impl =
 		(qaws_surface_swept_impl const*)surface->impl;
-	qaws_scalar s_path = impl->path_range.max_value - impl->path_range.min_value;
 	qaws_scalar s_prof = impl->prof_range.max_value - impl->prof_range.min_value;
-	qaws_scalar t_path = impl->path_range.min_value + u * s_path;
 	qaws_scalar t_prof = impl->prof_range.min_value + v * s_prof;
 	qaws_scalar scale = impl->scale;
 
-	qaws_eval_result_3d path_r;
 	qaws_eval_result_2d prof_r;
 	qaws_vec3 T, N, B, pos;
 	qaws_scalar px, py;
+	qaws_status s;
 
-	/* Evaluate path position */
-	memset(&path_r, 0, sizeof(path_r));
+	/* Get the path position and the frame from one continuous field */
 	{
-		qaws_status s = qaws_curve_evaluate_3d(&path_r, impl->path,
-			t_path, QAWS_EVAL_FLAG_POSITION);
+		qaws_vec3 path_pos;
+		s = swept_frame(impl, u, &path_pos, &T, &N, &B);
 		if (s != QAWS_STATUS_OK) return s;
-	}
-
-	/* Get Frenet frame at path point */
-	{
-		qaws_status s = qaws_curve_compute_frenet_frame_3d(
-			&T, &N, &B, impl->path, t_path);
-		if (s != QAWS_STATUS_OK) return s;
+		pos.x = path_pos.x;
+		pos.y = path_pos.y;
+		pos.z = path_pos.z;
 	}
 
 	/* Evaluate profile (2D) - need position and optionally D1 */
 	{
 		unsigned int pf = QAWS_EVAL_FLAG_POSITION;
-		qaws_status s;
+		memset(&prof_r, 0, sizeof(prof_r));
 		if (eval_flags & (QAWS_SURFACE_EVAL_DV | QAWS_SURFACE_EVAL_DVV | QAWS_SURFACE_EVAL_DUV))
 			pf |= QAWS_EVAL_FLAG_D1;
 		if (eval_flags & QAWS_SURFACE_EVAL_DVV)
 			pf |= QAWS_EVAL_FLAG_D2;
-
-		memset(&prof_r, 0, sizeof(prof_r));
 		s = qaws_curve_evaluate_2d(&prof_r, impl->profile, t_prof, pf);
 		if (s != QAWS_STATUS_OK) return s;
 	}
@@ -121,9 +174,9 @@ static qaws_status swept_surface_eval(
 	py = prof_r.position.y * scale;
 
 	/* Position: P(u) + px * N(u) + py * B(u) */
-	pos.x = path_r.position.x + px * N.x + py * B.x;
-	pos.y = path_r.position.y + px * N.y + py * B.y;
-	pos.z = path_r.position.z + px * N.z + py * B.z;
+	pos.x += px * N.x + py * B.x;
+	pos.y += px * N.y + py * B.y;
+	pos.z += px * N.z + py * B.z;
 
 	if (eval_flags & QAWS_SURFACE_EVAL_POSITION)
 	{
@@ -158,7 +211,9 @@ static qaws_status swept_surface_eval(
 		| QAWS_SURFACE_EVAL_DUV | QAWS_SURFACE_EVAL_NORMAL))
 	{
 		qaws_vec3 du, dn, db;
-		qaws_status s = swept_du(impl, u, px, py, &du, &dn, &db);
+		s = impl->rmf
+			? swept_du_rmf(impl, u, px, py, &du, &dn, &db)
+			: swept_du(impl, u, px, py, &du, &dn, &db);
 		if (s != QAWS_STATUS_OK) return s;
 
 		if (eval_flags & (QAWS_SURFACE_EVAL_DU | QAWS_SURFACE_EVAL_NORMAL))
@@ -173,9 +228,17 @@ static qaws_status swept_surface_eval(
 			qaws_scalar h = QAWS_LITERAL(1e-4);
 			qaws_scalar u_lo = u - h < 0 ? 0 : u - h, u_hi = u + h > 1 ? 1 : u + h;
 			qaws_vec3 d_lo = { 0, 0, 0 }, d_hi = { 0, 0, 0 };
-			s = swept_du(impl, u_lo, px, py, &d_lo, NULL, NULL);
+			if (impl->rmf)
+				s = swept_du_rmf(impl, u_lo, px, py, &d_lo, NULL, NULL);
+			else
+				s = swept_du(impl, u_lo, px, py, &d_lo, NULL, NULL);
 			if (s == QAWS_STATUS_OK)
-				s = swept_du(impl, u_hi, px, py, &d_hi, NULL, NULL);
+			{
+				if (impl->rmf)
+					s = swept_du_rmf(impl, u_hi, px, py, &d_hi, NULL, NULL);
+				else
+					s = swept_du(impl, u_hi, px, py, &d_hi, NULL, NULL);
+			}
 			if (s != QAWS_STATUS_OK) return s;
 			out_result->duu.x = (d_hi.x - d_lo.x) / (u_hi - u_lo);
 			out_result->duu.y = (d_hi.y - d_lo.y) / (u_hi - u_lo);
@@ -207,7 +270,12 @@ static qaws_status swept_surface_eval(
 
 static void swept_surface_destroy(void* impl, qaws_allocator const* allocator)
 {
-	qaws_internal_dealloc(impl, allocator);
+	qaws_surface_swept_impl* s = (qaws_surface_swept_impl*)impl;
+	if (s)
+	{
+		qaws_sweep_rmf_release(s->rmf, allocator);
+		qaws_internal_dealloc(s, allocator);
+	}
 }
 
 static int swept_surface_is_rational(qaws_surface const* s)
@@ -259,6 +327,7 @@ qaws_status qaws_surface_create_swept_ex(
 	impl->scale = (desc->scale > 0) ? desc->scale : QAWS_ONE;
 	impl->path_range = qaws_curve_get_parameter_range(desc->path);
 	impl->prof_range = qaws_curve_get_parameter_range(desc->profile);
+	impl->rmf = NULL;   /* a new swept surface keeps the Frenet behavior */
 
 	surface->impl = impl;
 	*out_surface = surface;
@@ -270,4 +339,45 @@ qaws_status qaws_surface_create_swept(
 	qaws_surface_swept_desc const* desc)
 {
 	return qaws_surface_create_swept_ex(out_surface, desc, NULL);
+}
+
+qaws_status qaws_surface_swept_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance)
+{
+	qaws_surface_swept_impl* impl;
+	qaws_sweep_rmf_field* field = NULL;
+	qaws_status st;
+
+	if (!surface || surface->kind != QAWS_SURFACE_KIND_SWEPT)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	impl = (qaws_surface_swept_impl*)surface->impl;
+	if (!impl)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	if (!isfinite((double)angular_tolerance) || angular_tolerance < QAWS_ZERO)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	if (angular_tolerance > QAWS_ZERO
+		&& (angular_tolerance < QAWS_SWEEP_RMF_TOLERANCE_MIN || angular_tolerance > QAWS_SWEEP_RMF_TOLERANCE_MAX))
+		return QAWS_STATUS_OUT_OF_RANGE;
+	if (initial_normal
+		&& (!isfinite((double)initial_normal->x) || !isfinite((double)initial_normal->y) || !isfinite((double)initial_normal->z)))
+		return QAWS_STATUS_INVALID_ARGUMENT;
+
+	/* zero: release the field and restore the Frenet behavior */
+	if (angular_tolerance == QAWS_ZERO)
+	{
+		qaws_sweep_rmf_release(impl->rmf, surface->allocator);
+		impl->rmf = NULL;
+		return QAWS_STATUS_OK;
+	}
+
+	/* build the replacement first: on failure the current mode stays usable */
+	st = qaws_sweep_rmf_build(&field, impl->path, impl->path_range,
+		initial_normal, angular_tolerance, surface->allocator);
+	if (st != QAWS_STATUS_OK)
+		return st;
+	qaws_sweep_rmf_release(impl->rmf, surface->allocator);
+	impl->rmf = field;
+	return QAWS_STATUS_OK;
 }

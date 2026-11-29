@@ -3,6 +3,7 @@
 #include "qaws_inspect.h"
 #include "internal/qaws_internal_surface.h"
 #include "internal/qaws_internal_curve.h"
+#include "internal/qaws_sweep_rmf.h"
 #include "core/qaws_frame_core.h"
 #include <stdlib.h>
 #include <string.h>
@@ -18,11 +19,14 @@ typedef struct qaws_surface_pipe_impl
 	qaws_scalar radius_x;
 	qaws_scalar radius_y;
 	/* rotation-minimizing frames at uniform u samples, by double reflection (Wang et al. 2008): the path's point and unit
-	   tangent there, the frame's normal and binormal */
+	   tangent there, the frame's normal and binormal. The pipe's original fixed table; still used while no adaptive field
+	   is installed (qaws_surface_pipe_set_rmf with tolerance 0 restores it). */
 	qaws_vec3 frame_P[PIPE_FRAME_SAMPLES + 1];
 	qaws_vec3 frame_T[PIPE_FRAME_SAMPLES + 1];
 	qaws_vec3 frame_N[PIPE_FRAME_SAMPLES + 1];
 	qaws_vec3 frame_B[PIPE_FRAME_SAMPLES + 1];
+	/* the adaptive per-span rotation-minimizing field; non-NULL from creation (the 1e-5 default), NULL in the legacy mode */
+	qaws_sweep_rmf_field* rmf;
 } qaws_surface_pipe_impl;
 
 /* ------------------------------------------------------------------ */
@@ -120,13 +124,22 @@ static void precompute_frames(qaws_surface_pipe_impl* impl)
 	}
 }
 
-/* the frame at u: one double reflection from the sample at or below u, so it meets the samples and is smooth between */
+/* the frame at u: the adaptive per-span field when installed, else one
+   double reflection from the fixed table's sample at or below u, so the
+   legacy mode meets its samples and is smooth between them */
 static void pipe_frame(qaws_surface_pipe_impl const* impl, qaws_scalar u, qaws_eval_result_3d* c, qaws_vec3* T, qaws_vec3* N, qaws_vec3* B)
 {
-	qaws_scalar ui = u * (qaws_scalar)PIPE_FRAME_SAMPLES;
-	unsigned int i = ui <= QAWS_ZERO ? 0 : ui >= (qaws_scalar)PIPE_FRAME_SAMPLES ? PIPE_FRAME_SAMPLES - 1 : (unsigned int)ui;
-	pipe_path(impl, u, impl->frame_T[i], c, T);
-	pipe_reflect(impl->frame_P[i], impl->frame_T[i], impl->frame_N[i], c->position, *T, N, B);
+	if (impl->rmf)
+	{
+		qaws_sweep_rmf_frame(impl->rmf, u, c, T, N, B);
+		return;
+	}
+	{
+		qaws_scalar ui = u * (qaws_scalar)PIPE_FRAME_SAMPLES;
+		unsigned int i = ui <= QAWS_ZERO ? 0 : ui >= (qaws_scalar)PIPE_FRAME_SAMPLES ? PIPE_FRAME_SAMPLES - 1 : (unsigned int)ui;
+		pipe_path(impl, u, impl->frame_T[i], c, T);
+		pipe_reflect(impl->frame_P[i], impl->frame_T[i], impl->frame_N[i], c->position, *T, N, B);
+	}
 }
 
 /* dS/du at (u, cos and sin of the angle), and the frame's rates in u: a rotation-minimizing frame turns with the tangent
@@ -274,7 +287,12 @@ static qaws_status pipe_surface_eval(
 
 static void pipe_surface_destroy(void* impl, qaws_allocator const* allocator)
 {
-	qaws_internal_dealloc(impl, allocator);
+	qaws_surface_pipe_impl* p = (qaws_surface_pipe_impl*)impl;
+	if (p)
+	{
+		qaws_sweep_rmf_release(p->rmf, allocator);
+		qaws_internal_dealloc(p, allocator);
+	}
 }
 
 static int pipe_surface_is_rational(qaws_surface const* s)
@@ -327,9 +345,23 @@ qaws_status qaws_surface_create_pipe_ex(
 	impl->path_range = qaws_curve_get_parameter_range(desc->path);
 	impl->radius_x = desc->radius_x;
 	impl->radius_y = ry;
+	impl->rmf = NULL;
 
-	/* rotation-minimizing frames along the path */
+	/* the fixed table is always built: it is the legacy frame and the mode a
+	   tolerance-0 switch returns to */
 	precompute_frames(impl);
+
+	/* a new pipe defaults to the adaptive per-span field at 1e-5, started
+	 * from the same normal as the fixed table (its original start
+	 * direction), passed explicitly so the field cannot pick another one */
+	{
+		qaws_sweep_rmf_field* field = NULL;
+		qaws_status st = qaws_sweep_rmf_build(&field, impl->path, impl->path_range,
+			&impl->frame_N[0], QAWS_SWEEP_RMF_DEFAULT_TOLERANCE, allocator);
+		if (st == QAWS_STATUS_OK)
+			impl->rmf = field;
+		/* a path that cannot carry an RMF (zero speed) keeps the legacy table */
+	}
 
 	surface->impl = impl;
 	*out_surface = surface;
@@ -341,4 +373,49 @@ qaws_status qaws_surface_create_pipe(
 	qaws_surface_pipe_desc const* desc)
 {
 	return qaws_surface_create_pipe_ex(out_surface, desc, NULL);
+}
+
+qaws_status qaws_surface_pipe_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance)
+{
+	qaws_surface_pipe_impl* impl;
+	qaws_sweep_rmf_field* field = NULL;
+	qaws_status st;
+
+	if (!surface || surface->kind != QAWS_SURFACE_KIND_PIPE)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	impl = (qaws_surface_pipe_impl*)surface->impl;
+	if (!impl)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	if (!isfinite((double)angular_tolerance) || angular_tolerance < QAWS_ZERO)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	if (angular_tolerance > QAWS_ZERO
+		&& (angular_tolerance < QAWS_SWEEP_RMF_TOLERANCE_MIN || angular_tolerance > QAWS_SWEEP_RMF_TOLERANCE_MAX))
+		return QAWS_STATUS_OUT_OF_RANGE;
+	if (initial_normal
+		&& (!isfinite((double)initial_normal->x) || !isfinite((double)initial_normal->y) || !isfinite((double)initial_normal->z)))
+		return QAWS_STATUS_INVALID_ARGUMENT;
+
+	/* zero: release the adaptive field and restore the fixed-table behavior */
+	if (angular_tolerance == QAWS_ZERO)
+	{
+		qaws_sweep_rmf_release(impl->rmf, surface->allocator);
+		impl->rmf = NULL;
+		return QAWS_STATUS_OK;
+	}
+
+	/* NULL keeps the pipe's original start direction: its fixed table's N0 */
+	if (!initial_normal)
+		initial_normal = &impl->frame_N[0];
+
+	/* build the replacement first: on failure the current mode stays usable */
+	st = qaws_sweep_rmf_build(&field, impl->path, impl->path_range,
+		initial_normal, angular_tolerance, surface->allocator);
+	if (st != QAWS_STATUS_OK)
+		return st;
+	qaws_sweep_rmf_release(impl->rmf, surface->allocator);
+	impl->rmf = field;
+	return QAWS_STATUS_OK;
 }

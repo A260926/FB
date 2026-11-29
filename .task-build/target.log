@@ -1,0 +1,20 @@
+CASE span_transport narrow_pipe checks=15
+CASE span_transport inflection_swept checks=8
+CASE span_transport straight_and_nurbs checks=20
+GROUP span_transport cases=3 checks=43 COMPLETE
+  swept RMF: du 4.4e-09 dv 8.1e-13 duu 6.7e-05 duv 2.9e-08 dvv 7.9e-09 normal 9.7e-11
+CASE surface_differentials swept_differentials checks=223
+  pipe RMF: du 9.7e-09 dv 2.5e-11 duu 1.5e-04 duv 5.9e-08 dvv 1.9e-08 normal 1.2e-10
+CASE surface_differentials pipe_differentials checks=207
+GROUP surface_differentials cases=2 checks=430 COMPLETE
+CASE mode_allocator lifecycle checks=25
+CASE mode_allocator pipe_allocator_default checks=10
+CASE mode_allocator refusals_keep_mode checks=21
+GROUP mode_allocator cases=3 checks=56 COMPLETE
+  tol 1e-03 cross=0.000e+00
+  tol 1e-05 cross=0.000e+00
+  tol 1e-07 cross=1.635e-07
+CASE precision_batch order_and_precision checks=227
+CASE precision_batch tightening checks=17
+GROUP precision_batch cases=2 checks=244 COMPLETE
+TARGET_COMPLETE cases=10

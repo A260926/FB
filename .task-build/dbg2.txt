@@ -1,0 +1,97 @@
+span 0 segs 4 angle 3.227e-05 target 2.500e-06
+span 0 segs 8 angle 2.062e-06 target 2.500e-06
+span 1 segs 4 angle 7.558e-09 target 2.500e-06
+span 2 segs 4 angle 1.128e-09 target 2.500e-06
+span 3 segs 4 angle 0.000e+00 target 2.500e-06
+span 4 segs 4 angle 5.346e-09 target 2.500e-06
+span 5 segs 4 angle 2.179e-03 target 2.500e-06
+span 5 segs 8 angle 1.523e-04 target 2.500e-06
+span 5 segs 16 angle 9.908e-06 target 2.500e-06
+span 5 segs 32 angle 6.258e-07 target 2.500e-06
+span 0 segs 4 angle 3.227e-05 target 2.500e-04
+span 1 segs 4 angle 7.558e-09 target 2.500e-04
+span 2 segs 4 angle 1.128e-09 target 2.500e-04
+span 3 segs 4 angle 1.570e-16 target 2.500e-04
+span 4 segs 4 angle 5.346e-09 target 2.500e-04
+span 5 segs 4 angle 2.179e-03 target 2.500e-04
+span 5 segs 8 angle 1.523e-04 target 2.500e-04
+query u=0.2500 sub=1 angle=0.000e+00 work=2.500e-04
+query u=0.2500 sub=1 angle=0.000e+00 work=2.500e-04
+query u=0.2500 sub=1 angle=0.000e+00 work=2.500e-04
+query u=0.2500 sub=1 angle=0.000e+00 work=2.500e-04
+query u=0.2500 sub=1 angle=0.000e+00 work=2.500e-04
+query u=0.2500 sub=1 angle=0.000e+00 work=2.500e-04
+query u=0.2500 sub=1 angle=0.000e+00 work=2.500e-04
+span 0 segs 4 angle 3.227e-05 target 2.500e-05
+span 0 segs 8 angle 2.062e-06 target 2.500e-05
+span 1 segs 4 angle 7.558e-09 target 2.500e-05
+span 2 segs 4 angle 1.128e-09 target 2.500e-05
+span 3 segs 4 angle 0.000e+00 target 2.500e-05
+span 4 segs 4 angle 5.346e-09 target 2.500e-05
+span 5 segs 4 angle 2.179e-03 target 2.500e-05
+span 5 segs 8 angle 1.523e-04 target 2.500e-05
+span 5 segs 16 angle 9.908e-06 target 2.500e-05
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-05
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-05
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-05
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-05
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-05
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-05
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-05
+span 0 segs 4 angle 3.227e-05 target 2.500e-06
+span 0 segs 8 angle 2.062e-06 target 2.500e-06
+span 1 segs 4 angle 7.558e-09 target 2.500e-06
+span 2 segs 4 angle 1.128e-09 target 2.500e-06
+span 3 segs 4 angle 0.000e+00 target 2.500e-06
+span 4 segs 4 angle 5.346e-09 target 2.500e-06
+span 5 segs 4 angle 2.179e-03 target 2.500e-06
+span 5 segs 8 angle 1.523e-04 target 2.500e-06
+span 5 segs 16 angle 9.908e-06 target 2.500e-06
+span 5 segs 32 angle 6.258e-07 target 2.500e-06
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-06
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-06
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-06
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-06
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-06
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-06
+query u=0.2500 sub=1 angle=5.562e-17 work=2.500e-06
+span 0 segs 4 angle 3.227e-05 target 2.500e-07
+span 0 segs 8 angle 2.062e-06 target 2.500e-07
+span 0 segs 16 angle 1.296e-07 target 2.500e-07
+span 1 segs 4 angle 7.558e-09 target 2.500e-07
+span 2 segs 4 angle 1.128e-09 target 2.500e-07
+span 3 segs 4 angle 0.000e+00 target 2.500e-07
+span 4 segs 4 angle 5.346e-09 target 2.500e-07
+span 5 segs 4 angle 2.179e-03 target 2.500e-07
+span 5 segs 8 angle 1.523e-04 target 2.500e-07
+span 5 segs 16 angle 9.908e-06 target 2.500e-07
+span 5 segs 32 angle 6.258e-07 target 2.500e-07
+span 5 segs 64 angle 3.922e-08 target 2.500e-07
+query u=0.2500 sub=1 angle=1.111e-16 work=2.500e-07
+query u=0.2500 sub=1 angle=1.111e-16 work=2.500e-07
+query u=0.2500 sub=1 angle=1.111e-16 work=2.500e-07
+query u=0.2500 sub=1 angle=1.111e-16 work=2.500e-07
+query u=0.2500 sub=1 angle=1.111e-16 work=2.500e-07
+query u=0.2500 sub=1 angle=1.111e-16 work=2.500e-07
+query u=0.2500 sub=1 angle=1.111e-16 work=2.500e-07
+span 0 segs 4 angle 3.227e-05 target 2.500e-08
+span 0 segs 8 angle 2.062e-06 target 2.500e-08
+span 0 segs 16 angle 1.296e-07 target 2.500e-08
+span 0 segs 32 angle 8.113e-09 target 2.500e-08
+span 1 segs 4 angle 7.558e-09 target 2.500e-08
+span 2 segs 4 angle 1.128e-09 target 2.500e-08
+span 3 segs 4 angle 1.110e-16 target 2.500e-08
+span 4 segs 4 angle 5.346e-09 target 2.500e-08
+span 5 segs 4 angle 2.179e-03 target 2.500e-08
+span 5 segs 8 angle 1.523e-04 target 2.500e-08
+span 5 segs 16 angle 9.908e-06 target 2.500e-08
+span 5 segs 32 angle 6.258e-07 target 2.500e-08
+span 5 segs 64 angle 3.922e-08 target 2.500e-08
+span 5 segs 128 angle 2.453e-09 target 2.500e-08
+query u=0.2500 sub=1 angle=1.241e-16 work=2.500e-08
+query u=0.2500 sub=1 angle=1.241e-16 work=2.500e-08
+query u=0.2500 sub=1 angle=1.241e-16 work=2.500e-08
+query u=0.2500 sub=1 angle=1.241e-16 work=2.500e-08
+query u=0.2500 sub=1 angle=1.241e-16 work=2.500e-08
+query u=0.2500 sub=1 angle=1.241e-16 work=2.500e-08
+query u=0.2500 sub=1 angle=1.241e-16 work=2.500e-08

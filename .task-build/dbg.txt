@@ -1,0 +1,16 @@
+span 0 segs 4 angle 3.227e-05 target 1.000e-05
+span 0 segs 8 angle 2.062e-06 target 1.000e-05
+span 1 segs 4 angle 7.558e-09 target 1.000e-05
+span 2 segs 4 angle 1.128e-09 target 1.000e-05
+span 3 segs 4 angle 0.000e+00 target 1.000e-05
+span 4 segs 4 angle 5.346e-09 target 1.000e-05
+span 5 segs 4 angle 2.179e-03 target 1.000e-05
+span 5 segs 8 angle 1.523e-04 target 1.000e-05
+span 5 segs 16 angle 9.908e-06 target 1.000e-05
+span 0 segs 4 angle 3.227e-05 target 1.000e-03
+span 1 segs 4 angle 7.558e-09 target 1.000e-03
+span 2 segs 4 angle 1.128e-09 target 1.000e-03
+span 3 segs 4 angle 1.570e-16 target 1.000e-03
+span 4 segs 4 angle 5.346e-09 target 1.000e-03
+span 5 segs 4 angle 2.179e-03 target 1.000e-03
+span 5 segs 8 angle 1.523e-04 target 1.000e-03

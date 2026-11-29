@@ -35,4 +35,23 @@ qaws_status qaws_surface_create_pipe(
 	qaws_surface** out_surface,
 	qaws_surface_pipe_desc const* desc);
 
+/* Replace the adaptive rotation-minimizing (Bishop) frame field of an
+   existing pipe, or release it. A pipe is created with an adaptive field at
+   the 1e-5 angular target, started from the pipe's original start direction.
+
+   angular_tolerance is the construction target in radians: a positive value
+   in [1e-7, 1e-3] (re)builds the field per source knot span so a stored
+   frame is within that angular error of a per-span dense reference, however
+   narrow a knot span is; zero releases the field and restores the pipe's
+   original fixed-table frame behavior. initial_normal is projected onto the
+   normal plane of the path's start tangent (NULL: the pipe's original start
+   direction); a normal parallel to the tangent, a non-finite value or an
+   out-of-range tolerance is refused and the pipe keeps its current mode.
+   The surface identity and the borrowed path are unchanged; the field's
+   blocks come from the surface's own allocator. */
+qaws_status qaws_surface_pipe_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance);
+
 #endif /* QAWS_SURFACE_PIPE_H */

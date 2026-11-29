@@ -1,0 +1,3 @@
+# Hashes of file build rules.
+56f1f81fc9bc1d47dab92c07ee16f3ee CMakeFiles/amalgamate
+6de2cffd364dec8e6308766434fc8703 amalgam/qaws.h

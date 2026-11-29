@@ -1,0 +1,6 @@
+src/qaws/exact/qaws_exact_curve.h
+src/qaws/exact/qaws_exact_int.h
+src/qaws/exact/qaws_exact_poly.h
+src/qaws/exact/qaws_exact_roots.h
+src/qaws/exact/qaws_exact_solve.h
+src/qaws/exact/qaws_exact_surface.h

@@ -1,0 +1,22 @@
+1332a1333,1335
+> #define qaws_simd QAWS_SFX(qaws_simd)
+> #define qaws_simdd QAWS_SFX(qaws_simdd)
+> #define qaws_simdf QAWS_SFX(qaws_simdf)
+1602,1606d1604
+< #define qaws_sweep_rmf_build QAWS_SFX(qaws_sweep_rmf_build)
+< #define qaws_sweep_rmf_field QAWS_SFX(qaws_sweep_rmf_field)
+< #define qaws_sweep_rmf_frame QAWS_SFX(qaws_sweep_rmf_frame)
+< #define qaws_sweep_rmf_node QAWS_SFX(qaws_sweep_rmf_node)
+< #define qaws_sweep_rmf_release QAWS_SFX(qaws_sweep_rmf_release)
+1713,1721d1710
+< #define rp_add QAWS_SFX(rp_add)
+< #define rp_const QAWS_SFX(rp_const)
+< #define rp_cross2 QAWS_SFX(rp_cross2)
+< #define rp_cross3 QAWS_SFX(rp_cross3)
+< #define rp_dot QAWS_SFX(rp_dot)
+< #define rp_mul QAWS_SFX(rp_mul)
+< #define rp_pow QAWS_SFX(rp_pow)
+< #define rp_scale QAWS_SFX(rp_scale)
+< #define rp_sub QAWS_SFX(rp_sub)
+1723d1711
+< #define rp_var QAWS_SFX(rp_var)
