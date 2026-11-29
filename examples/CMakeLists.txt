@@ -28,3 +28,7 @@ add_example(ObjFile
   ObjFile.cpp
   tiny_obj_loader.h
   tiny_obj_loader.cc)
+
+add_example(deferred_preview
+  deferred_preview.cpp
+  deferred_preview.h)

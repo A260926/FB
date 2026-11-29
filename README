@@ -9,9 +9,115 @@ The entire build and intersection test functionality is recursion-less and is mu
 the one found in say, PBRT (Physically Based Rendering, by Pharr + Humphreys). With that said, if you
 see another cool trick to speed things up, I'd love to see it!
 
-The BVH itself makes minimal assumptions on the items it may contain: Objects need only implement the 
+The BVH itself makes minimal assumptions on the items it may contain: Objects need only implement the
 getIntersection(), getBBox(), and getCentroid() functions in order to be queryable.
-The included example code renders a million spheres distributed inside of a cube using the BVH (in <3 seconds on my old MacBook!)   
+The included example code renders a million spheres distributed inside of a cube using the BVH (in <3 seconds on my old MacBook!)
 
-I have attempted to comment this code well and make everything well-understood. If there is an issue 
+I have attempted to comment this code well and make everything well-understood. If there is an issue
 with the code, a question as to how something works, or if you use this in a project, please let me know!
+
+Deferred traversal
+------------------
+
+DeferredTraverser (include/FastBVH/DeferredTraverser.h, exported by
+include/FastBVH.h) is an incremental ray query for cases where the material
+of a hit is not known when the geometry is.  It is built for streaming or
+asynchronous asset loading: geometry work can run far ahead of the material
+decisions, and the caller supplies those decisions later.
+
+Construction:
+
+    DeferredTraverser<Float, Primitive, Intersector, Filter> query(
+        bvh, intersector, filter, ray, tmin, tmax);
+
+Float is float or double.  The ray direction must be finite and non-zero; it
+does not need to be normalized.  The distance window [tmin, tmax] is a finite
+closed interval with 0 <= tmin <= tmax; tmin == tmax is a legal point window.
+No intersection work happens in the constructor.
+
+The intersector has the existing signature
+Intersection<Float, Primitive> operator()(const Primitive&, const Ray<Float>&)
+and its result must point at the primitive that was passed in.  Only finite
+candidates whose scale lies in the closed window are handed to the filter.
+
+The filter is called exactly once per such candidate:
+
+    FilterDecision filter(const Intersection<Float, Primitive>&);
+
+with three outcomes:
+
+  Accept  The candidate is opaque.  It becomes a visible hit and, if closest,
+          tightens the search bound.
+  Reject  The candidate is transparent.  It is discarded and the search
+          continues past it.
+  Defer   The verdict is unknown.  The candidate is stored as
+          PendingHit<Float, Primitive>{ticket, intersection} and traversal
+          keeps searching for other candidates.  A deferred candidate never
+          acts as an occluder.
+
+Status and progress:
+
+  DeferredStatus::Running  More geometry work can still change the result.
+  DeferredStatus::Waiting  Geometry can make no further progress, but at
+                           least one pending candidate could still change the
+                           result.
+  DeferredStatus::Hit      A visible hit was accepted and nothing closer can
+                           appear; result() succeeds.
+  DeferredStatus::Miss     There is no visible hit in the window.
+
+advance(budget) performs at most budget units of geometry work, where one
+unit is one node AABB check or one intersector call.  Filter calls and ticket
+resolution are not geometry work.  last_work() reports the number of units
+the last advance actually performed, and stats() reports lifetime totals in
+DeferredStats{node_tests, primitive_tests, filter_calls}.  A budget of zero
+never advances; once the query reaches a terminal state, further advances
+report zero work and change no counters.  Traversal is fully resumable, keeps
+its frontier on the heap, and never restarts or pre-scans the ray.  Each node
+box and each leaf slot is tested at most once.
+
+Resolution and tickets:
+
+  query.pending()                 outstanding PendingHit records
+  query.resolve(ticket, accept)   settle one of them
+
+resolve() returns true only for a ticket that belongs to this query and is
+still outstanding.  Accept commits the candidate (it may replace or be
+replaced by the current best); reject discards it and lets the search
+continue.  Tickets from another live query, repeated tickets, zero, and
+tickets whose candidate has been cancelled or already settled all return
+false and change nothing.  Tickets are non-zero, need not be spatially
+ordered, and are allocated so that two live queries never share one.
+
+Only accepted candidates tighten the closest-hit bound.  A pending candidate
+that can no longer strictly beat the accepted hit is cancelled immediately:
+its ticket is invalidated and it is dropped from pending().  This is what
+makes "defer near, accept far, then reject near" yield the far hit while
+still allowing the near one to win if it is accepted instead.
+
+Exactly equal distances are resolved in favour of the smaller leaf slot index
+(the primitive's position in the flattened, built primitive array).  The
+winner of that tie-break, not the order in which callbacks or resolutions
+happened, determines object, normal and uv.
+
+result(out) returns true only in the Hit state and copies the final record to
+out.  In every other state it returns false and leaves out untouched.
+
+Queries are non-copyable and movable.  Moving transfers the outstanding
+tickets to the destination; a captured ticket remains valid there.  The
+moved-from query owns nothing and cannot make progress.  Tickets are invalid
+once their query is destroyed.  The BVH, its primitives, the intersector and
+the filter must outlive the query, and none of them are modified.  Two
+queries over the same tree can be advanced in an interleaved fashion.
+
+The classic Traverser (closest hit, and the OnlyTestOcclusion entry point)
+uses the same traversal core, so the two front-ends share all node and leaf
+advancement rather than duplicating a triangle scanner.
+
+examples/deferred_preview.cpp renders a 48x32 P3 image of a two-layer hollow
+material: a transparent front checker over an opaque back layer.  The filter
+defers every candidate and the caller resolves each ticket from its material,
+rejecting transparent hits so the search continues to the layer behind.
+
+tests/deferred_cases.cpp exercises suspension, resolution, integration and
+render behaviour; it is run through task_support/driver.c and linked against
+the production headers by task_support/run.sh.

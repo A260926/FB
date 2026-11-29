@@ -12,19 +12,23 @@ headers := include/FastBVH.h \
            include/FastBVH/BuildStrategy.h \
            include/FastBVH/BVH.h \
            include/FastBVH/Config.h \
+           include/FastBVH/DeferredTraverser.h \
            include/FastBVH/Intersection.h \
            include/FastBVH/Iterable.h \
            include/FastBVH/Ray.h \
+           include/FastBVH/TraversalCore.h \
            include/FastBVH/Traverser.h \
            include/FastBVH/Vector3.h
 
 example_headers := examples/Log.h \
                    examples/SimpleScheduler.h \
                    examples/Stopwatch.h \
+                   examples/deferred_preview.h \
                    examples/tiny_obj_loader.h
 
 examples := examples/CubeOfSpheres \
-            examples/ObjFile
+            examples/ObjFile \
+            examples/deferred_preview
 
 .PHONY: all
 all: simple-target
@@ -33,6 +37,8 @@ all: simple-target
 simple-target: $(examples)
 
 examples/CubeOfSpheres: examples/CubeOfSpheres.cpp $(headers) $(example_headers)
+
+examples/deferred_preview: examples/deferred_preview.cpp $(headers) $(example_headers)
 
 examples/ObjFile: examples/ObjFile.cpp $(headers) $(example_headers)
 	$(CXX) $(CXXFLAGS) -I $(CURDIR)/examples examples/tiny_obj_loader.cc $< -o $@
