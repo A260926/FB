@@ -1,0 +1,22 @@
+CASE cut branching_seam checks=10
+CASE cut torus_to_disk checks=6
+CASE cut multi_component checks=3
+CASE cut slot_holes_and_isolated checks=5
+CASE cut corner_normal_sources checks=68
+CASE cut seam_side_pins checks=9
+CASE cut invalid_seams_keep_state checks=5
+GROUP cut cases=7 checks=106 COMPLETE
+CASE conformal flat_disk_identity checks=193
+CASE conformal dense_reference checks=9
+CASE conformal pin_validation checks=8
+CASE conformal large_sparse_disk checks=5
+CASE conformal obj_roundtrip checks=221
+GROUP conformal cases=5 checks=436 COMPLETE
+CASE reuse target_only_reuse checks=4
+CASE reuse constraint_set_rebuilds checks=2
+CASE reuse seam_change_clears_cache checks=5
+CASE reuse failure_then_reuse checks=5
+CASE reuse source_destroyed checks=4
+CASE reuse result_independence checks=5
+GROUP reuse cases=6 checks=25 COMPLETE
+TARGET_COMPLETE cases=18

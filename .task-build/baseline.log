@@ -1,0 +1,3 @@
+OBJ_CORNERS count=6 seam=preserved
+EDIT_SPLIT vertices=5
+POLYMESH_BASELINE_OK
