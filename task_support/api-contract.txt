@@ -1,0 +1,44 @@
+新增code/PathEpoch.h定义全局结构，并由ScreamTx.h包含；实现放code/PathEpoch.cpp：
+struct PathEpochStats {
+ uint64_t epoch;                         // 0=未启用
+ uint64_t activeBytesInFlight;           // 本代次仍占发送额度的字节
+ uint64_t drainingBytesInFlight;         // 旧代次未结清字节
+ uint64_t drainingAckedBytes;            // 启用后累计以真实正ACK结清的旧字节
+ uint64_t drainingExpiredBytes;          // 启用后累计因排空超时/环槽覆盖结清的旧字节
+};
+ScreamV2Tx新增：
+ bool beginPathEpoch(uint32_t now_ntp, uint64_t epoch, uint32_t drainGrace_ntp);
+ PathEpochStats getPathEpochStats() const;
+
+首次开启须在第一次addTransmitted之前，可已有排队媒体；epoch非零，grace为1..0x7fffffff。
+ 后续epoch必须严格大于当前值；非法调用返回false且任何状态不变。当前epoch最后可为UINT64_MAX，不能回绕。
+ 每次成功切换把当前仍占额度的包移为排空记录，截止=切换now+该次grace；之前已在排空的包截止不变。
+ 旧代次包已经按原逻辑越过接收边界并释放额度的，不得又作为在途量搬入排空账本。
+ 收到正ACK但此前仍占额度的旧包立即结清，累计drainingAckedBytes只增加一次。
+ 排空截止按模32位NTP差判断，到期先退休，再处理同刻反馈；退休后到达的确认不能改累计值。
+ 环槽被新发送覆盖前，若其中仍是排空记录，将其退休到drainingExpiredBytes一次。
+ 无需保留已经结清代次的独立堆表：额外状态应受现有每流4096槽及流数约束，不随切换次数增长。
+ getPathEpochStats只读已处理状态；beginPathEpoch、isOkToTransmit、newMediaFrame、addTransmitted及两种反馈入口
+ 进入时都推进排空时钟。未启用返回epoch0，activeBytesInFlight对应原有活动在途，其他累计0。
+ 所有时间输入相对最近事件单调前进、相邻跨度小于2^31，包存活小于2^31；允许Q16时钟跨零。
+ 每流实际发送序号前向推进且不重复，任意存活发送记录总跨度小于32768；允许模4096碰撞，不跨完整16位圈复用身份。
+
+成功切换后的路径估计，以相同构造参数和当前控制配置/流配置的新发送器为参照，从now开始：
+ 窗口取配置的初始窗口（未显式配置则按上游初值），RTT/OWD基线及其历史、CE/丢失控制状态、pacing期限、
+ 拥塞增减计时与网络ACK/发送速率窗口重启；逐流初始码率用注册startBitrate在当前min/max内裁剪。
+ 当前流优先级、最大总码率等显式控制设置保留，队列引用和队列字节、帧时间、SSRC/序号不能改变。
+ 不重建替换ScreamV2Tx或Stream对象，不重建/清空媒体队列，不借虚构ACK/Loss腾新路径窗口。
+ 新路径媒体按原算法继续仲裁、更新窗口与码率；新路径内部的正常丢包仍能触发修复信号。
+
+记录的身份是实际发送时的epoch+SSRC+seqNr，不由ACK到达时刻猜路径。
+ 旧反馈只能确认匹配排空槽、更新新结构中的旧账累计；旧CE、时间戳、ACK边界与判丢不得流入本代次
+ 的窗口/RTT/OWD、pacing、交付/ACK/CE/丢失速率、逐流credit、修复请求或时间戳高水位。
+ 两种incomingStandardizedFeedback入口都走相同分类。直接入口isLast为本调用批尾；
+ 连续调用可先有本代次isLast=false再以旧代次isLast=true收尾，此时仍须恰好结束此前本代次批次。
+ 字节入口每SSRC报告块中的本代次有效正ACK构成一批，最后有效项应承担批尾，与尾部旧包无关；
+ 同报文多SSRC独立结批。只有旧包、重复ACK或未知序号的批次不触发本代次反馈更新。
+ 正ACK与接收边界推进不同：已释放活动额度但仍等乱序正ACK的本代次记录，仍应按原算法记真正接收。
+ 不要求扩展解析器去接收损坏RFC8888：测试提供合法报文；正常原有路径行为须保留。
+
+测试应比较真实getCwnd/getSRtt/getTargetBitrate、实际调度返回与PathEpochStats，
+ 不能仅比较新结构自行维护的影子计数。未启用的ScreamRx→ScreamV2Tx生产反馈对照仍须通过。
