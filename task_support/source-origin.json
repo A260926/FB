@@ -1,0 +1,14 @@
+{
+  "repo": "https://github.com/project-arcana/polymesh",
+  "commit": "84b9a5db7e2cf7e8c361fa847673db9ffbface67",
+  "license": "MIT",
+  "source_manifest": "原始生产文件及排除清单见外层source-manifest.json",
+  "dependencies": [
+    {
+      "repo": "https://github.com/project-arcana/clean-core",
+      "commit": "08aa8fc4a042ac3900ab3d7a54e5acbb2c8dbbcd",
+      "license": "MIT",
+      "scope": "原样string_view头文件闭包"
+    }
+  ]
+}
