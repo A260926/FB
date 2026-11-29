@@ -32,6 +32,7 @@
 AUD_NAMESPACE_BEGIN
 
 class ISound;
+class IReader;
 
 /**
  * This class represents a sequenced entry in a sequencer sound.
@@ -39,6 +40,9 @@ class ISound;
 class AUD_API SequenceEntry : public ILockable
 {
 	friend class SequenceHandle;
+	friend class DuckingKey;
+	friend struct DuckingState;
+	friend std::shared_ptr<IReader> createDuckingEntryReader(std::shared_ptr<SequenceEntry> entry, Specs specs);
 private:
 	/// The status of the entry. Changes every time a non-animated parameter changes.
 	int m_status;

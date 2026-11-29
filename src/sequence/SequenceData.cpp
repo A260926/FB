@@ -17,8 +17,10 @@
 #include "sequence/SequenceData.h"
 #include "sequence/SequenceReader.h"
 #include "sequence/SequenceEntry.h"
+#include "DuckingInternal.h"
 
 #include <mutex>
+#include <stdexcept>
 
 AUD_NAMESPACE_BEGIN
 
@@ -166,7 +168,71 @@ void SequenceData::remove(std::shared_ptr<SequenceEntry> entry)
 	std::lock_guard<std::recursive_mutex> lock(m_mutex);
 
 	m_entries.remove(entry);
+
+	// Removing either end of a rule removes the rule as well.
+	for(auto it = m_ducking_rules.begin(); it != m_ducking_rules.end();)
+	{
+		if(it->first == entry || it->second.key == entry)
+			it = m_ducking_rules.erase(it);
+		else
+			++it;
+	}
+
 	m_entry_status++;
+}
+
+void SequenceData::setDucking(std::shared_ptr<SequenceEntry> target,
+							  std::shared_ptr<SequenceEntry> key,
+							  const DuckingSettings& settings)
+{
+	std::lock_guard<std::recursive_mutex> lock(m_mutex);
+
+	duckingCheckSettings(settings);
+
+	bool target_found = false;
+	bool key_found = false;
+	for(auto& entry : m_entries)
+	{
+		if(entry == target)
+			target_found = true;
+		if(entry == key)
+			key_found = true;
+	}
+
+	if(!target_found || !key_found || target == key)
+		throw std::invalid_argument("ducking target and key must be different members of the sequence");
+
+	DuckingRule rule;
+	rule.key = key;
+	rule.settings = settings;
+
+	for(auto& existing : m_ducking_rules)
+	{
+		if(existing.first == target)
+		{
+			// Replacing an existing rule; the old rule is kept until the new
+			// settings have been validated above.
+			existing.second = rule;
+			return;
+		}
+	}
+
+	m_ducking_rules.emplace_back(target, rule);
+}
+
+void SequenceData::clearDucking(std::shared_ptr<SequenceEntry> target)
+{
+	std::lock_guard<std::recursive_mutex> lock(m_mutex);
+
+	for(auto it = m_ducking_rules.begin(); it != m_ducking_rules.end(); ++it)
+	{
+		if(it->first == target)
+		{
+			m_ducking_rules.erase(it);
+			return;
+		}
+	}
+	// Clearing a rule that does not exist does nothing.
 }
 
 AUD_NAMESPACE_END

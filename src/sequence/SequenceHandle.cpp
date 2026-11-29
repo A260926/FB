@@ -115,7 +115,8 @@ SequenceHandle::SequenceHandle(std::shared_ptr<SequenceEntry> entry, ReadDevice&
 	m_status(0),
 	m_pos_status(0),
 	m_sound_status(0),
-	m_device(device)
+	m_device(device),
+	m_ducking_excluded(false)
 {
 }
 
@@ -131,6 +132,19 @@ int SequenceHandle::compare(std::shared_ptr<SequenceEntry> entry) const
 	else if(m_entry->getID() == entry->getID())
 		return 0;
 	return 1;
+}
+
+std::shared_ptr<SequenceEntry> SequenceHandle::getEntry() const
+{
+	return m_entry;
+}
+
+void SequenceHandle::excludeFromMix(bool excluded)
+{
+	m_ducking_excluded = excluded;
+
+	if(excluded && m_handle.get())
+		m_handle->pause();
 }
 
 void SequenceHandle::stop()
@@ -228,6 +242,11 @@ void SequenceHandle::update(double position, float frame, float fps)
 
 	if(m_entry->m_muted)
 		m_handle->setVolume(0);
+
+	if(m_ducking_excluded && m_handle.get())
+		// The ducking runtime renders this entry itself, keep it out of the
+		// regular mix without stopping the handle and losing its position.
+		m_handle->pause();
 }
 
 bool SequenceHandle::seek(double position)

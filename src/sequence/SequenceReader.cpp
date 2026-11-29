@@ -18,6 +18,7 @@
 #include "sequence/SequenceData.h"
 #include "Exception.h"
 #include "SequenceHandle.h"
+#include "DuckingInternal.h"
 
 #include <algorithm>
 #include <mutex>
@@ -29,6 +30,7 @@ SequenceReader::SequenceReader(std::shared_ptr<SequenceData> sequence, ResampleQ
 	m_position(0), m_device(sequence->m_specs), m_sequence(sequence), m_status(0), m_entry_status(0)
 {
 	m_device.setQuality(quality);
+	m_ducking = std::unique_ptr<DuckingRuntime>(new DuckingRuntime(sequence->m_specs));
 }
 
 SequenceReader::~SequenceReader()
@@ -51,6 +53,10 @@ void SequenceReader::seek(int position)
 	{
 		handle->seek(position / (double)m_sequence->m_specs.rate);
 	}
+
+	// The envelope has to represent the scene rendered from frame 0 with the
+	// first position frames discarded, not a freshly zeroed envelope.
+	m_ducking->seek(position);
 }
 
 int SequenceReader::getLength() const
@@ -75,12 +81,17 @@ void SequenceReader::read(int& length, bool& eos, sample_t* buffer)
 	if(m_sequence->m_status != m_status)
 	{
 		m_device.changeSpecs(m_sequence->m_specs);
+		m_ducking->setSpecs(m_sequence->m_specs);
 		m_device.setSpeedOfSound(m_sequence->m_speed_of_sound);
 		m_device.setDistanceModel(m_sequence->m_distance_model);
 		m_device.setDopplerFactor(m_sequence->m_doppler_factor);
 
 		m_status = m_sequence->m_status;
 	}
+
+	m_ducking->sync(m_sequence->m_ducking_rules, m_position);
+
+	bool ducking_active = m_ducking->hasTargets();
 
 	if(m_sequence->m_entry_status != m_entry_status)
 	{
@@ -168,6 +179,12 @@ void SequenceReader::read(int& length, bool& eos, sample_t* buffer)
 		for(auto& handle : m_handles)
 		{
 			handle->update(time, frame, m_sequence->m_fps);
+
+			// Keys and targets are rendered at sample frame boundaries by the
+			// ducking runtime, so they must not enter the frame quantized
+			// device mix.
+			handle->excludeFromMix(ducking_active &&
+								   m_ducking->isAssociated(handle->getEntry().get()));
 		}
 
 		m_sequence->m_volume.read(frame, &volume);
@@ -184,6 +201,13 @@ void SequenceReader::read(int& length, bool& eos, sample_t* buffer)
 		m_device.setListenerVelocity(v2 * m_sequence->m_fps);
 
 		m_device.read(reinterpret_cast<data_t*>(buffer + specs.channels * pos), len);
+
+		if(ducking_active && volume != 0.0f)
+		{
+			// The target PCM keeps its entry volume; the scene volume is
+			// applied here to match the regular mixing path.
+			m_ducking->apply(buffer + specs.channels * pos, m_position + pos, len, volume);
+		}
 
 		pos += len;
 		time += double(len) / double(specs.rate);

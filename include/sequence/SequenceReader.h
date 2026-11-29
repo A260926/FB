@@ -25,10 +25,13 @@
 #include "IReader.h"
 #include "devices/ReadDevice.h"
 
+#include <memory>
+
 AUD_NAMESPACE_BEGIN
 
 class SequenceHandle;
 class SequenceData;
+class DuckingRuntime;
 
 /**
  * This reader plays back sequenced entries.
@@ -65,6 +68,11 @@ private:
 	 * Last entry status read from the sequence.
 	 */
 	int m_entry_status;
+
+	/**
+	 * Per reader lookahead ducking state, independent between readers.
+	 */
+	std::unique_ptr<DuckingRuntime> m_ducking;
 
 	// delete copy constructor and operator=
 	SequenceReader(const SequenceReader&) = delete;

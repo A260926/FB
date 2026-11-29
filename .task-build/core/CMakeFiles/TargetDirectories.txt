@@ -1,0 +1,7 @@
+/Volumes/UserFBWorkspace/questions/FS73D77EBC38EDU45699/attempts/20261129T162043134755Z/repo/.task-build/core/CMakeFiles/audaspace.dir
+/Volumes/UserFBWorkspace/questions/FS73D77EBC38EDU45699/attempts/20261129T162043134755Z/repo/.task-build/core/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS73D77EBC38EDU45699/attempts/20261129T162043134755Z/repo/.task-build/core/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS73D77EBC38EDU45699/attempts/20261129T162043134755Z/repo/.task-build/core/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS73D77EBC38EDU45699/attempts/20261129T162043134755Z/repo/.task-build/core/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS73D77EBC38EDU45699/attempts/20261129T162043134755Z/repo/.task-build/core/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS73D77EBC38EDU45699/attempts/20261129T162043134755Z/repo/.task-build/core/CMakeFiles/install/strip.dir

@@ -1,0 +1,14 @@
+CASE scene_clock staggered_mono_cuts checks=4
+CASE scene_clock stereo_sources checks=3
+CASE scene_clock end_cut_and_muted_key checks=2
+GROUP scene_clock cases=3 checks=9 COMPLETE
+CASE envelope_seek seek_suffix checks=1
+CASE envelope_seek whole_vs_chunk_reads checks=3
+CASE envelope_seek two_targets_shared_key checks=3
+CASE envelope_seek independent_readers checks=2
+GROUP envelope_seek cases=4 checks=9 COMPLETE
+CASE entry_changes move_mute_setsound checks=3
+CASE entry_changes no_recursion checks=2
+CASE entry_changes lifecycle_validation checks=5
+GROUP entry_changes cases=3 checks=10 COMPLETE
+TARGET_COMPLETE cases=10

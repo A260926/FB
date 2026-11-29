@@ -24,17 +24,29 @@
 
 #include "respec/Specification.h"
 #include "sequence/AnimateableProperty.h"
+#include "sequence/Ducking.h"
 #include "devices/I3DDevice.h"
 #include "util/ILockable.h"
 
 #include <list>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 AUD_NAMESPACE_BEGIN
 
 class SequenceEntry;
 class ISound;
+
+/**
+ * One stored ducking rule: the key entry and its detector settings.
+ * The target entry is the owner of the rule.
+ */
+struct DuckingRule
+{
+	std::shared_ptr<SequenceEntry> key;
+	DuckingSettings settings;
+};
 
 /**
  * This class represents sequenced entries to play a sound scene.
@@ -57,6 +69,9 @@ private:
 
 	/// The sequenced entries.
 	std::list<std::shared_ptr<SequenceEntry> > m_entries;
+
+	/// The ducking rules, keyed by their target entry, at most one rule per target.
+	std::list<std::pair<std::shared_ptr<SequenceEntry>, DuckingRule> > m_ducking_rules;
 
 	/// Whether the whole scene is muted.
 	bool m_muted;
@@ -211,6 +226,25 @@ public:
 	 * \param entry The entry to remove.
 	 */
 	void remove(std::shared_ptr<SequenceEntry> entry);
+
+	/**
+	 * Adds or replaces the ducking rule of a target entry.
+	 * \param target The attenuated entry, must be a member of the scene.
+	 * \param key The entry whose rendered signal drives the detector, must be
+	 *            another member of the scene.
+	 * \param settings The detector settings.
+	 * \exception std::invalid_argument If the settings are invalid or the two
+	 *            entries are not different members of the scene.
+	 */
+	void setDucking(std::shared_ptr<SequenceEntry> target, std::shared_ptr<SequenceEntry> key,
+					const DuckingSettings& settings);
+
+	/**
+	 * Removes the ducking rule of a target entry. Does nothing if the target
+	 * has no rule.
+	 * \param target The entry whose rule is removed.
+	 */
+	void clearDucking(std::shared_ptr<SequenceEntry> target);
 };
 
 AUD_NAMESPACE_END

@@ -57,6 +57,9 @@ private:
 	/// The read device this handle is played on.
 	ReadDevice& m_device;
 
+	/// Whether ducking mixes this entry itself, keeping it out of the device mix.
+	bool m_ducking_excluded;
+
 	// delete copy constructor and operator=
 	SequenceHandle(const SequenceHandle&) = delete;
 	SequenceHandle& operator=(const SequenceHandle&) = delete;
@@ -92,6 +95,20 @@ public:
 	 * \return Whether the entries ID is smaller, equal or bigger.
 	 */
 	int compare(std::shared_ptr<SequenceEntry> entry) const;
+
+	/**
+	 * Retrieves the entry this handle plays.
+	 * \return The entry.
+	 */
+	std::shared_ptr<SequenceEntry> getEntry() const;
+
+	/**
+	 * Pauses or resumes the device playback of this entry. While excluded the
+	 * entry is not mixed by the read device because the ducking runtime mixes
+	 * it itself.
+	 * \param excluded Whether to keep the entry out of the device mix.
+	 */
+	void excludeFromMix(bool excluded);
 
 	/**
 	 * Stops playing back the handle.

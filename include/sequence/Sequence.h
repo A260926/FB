@@ -26,6 +26,7 @@
 #include "respec/Specification.h"
 #include "devices/I3DDevice.h"
 #include "sequence/AnimateableProperty.h"
+#include "sequence/Ducking.h"
 
 #include <list>
 
@@ -158,6 +159,37 @@ public:
 	 * \param entry The entry to remove.
 	 */
 	void remove(std::shared_ptr<SequenceEntry> entry);
+
+	/**
+	 * Adds or replaces the lookahead ducking rule of a target entry.
+	 * The target is attenuated according to the key entry's rendered signal.
+	 * A target keeps at most one rule, so calling this again replaces the
+	 * previous rule. Rules do not add an audible source on their own and are
+	 * removed together with either of their entries.
+	 * \param target The attenuated entry, must be a current member of this
+	 *               sequence.
+	 * \param key The entry whose pre-ducking PCM drives the detector, must be
+	 *            a different current member of this sequence.
+	 * \param settings The detector and envelope settings.
+		 * \exception std::invalid_argument If the settings are invalid or the two
+	 *            entries are not different members of this sequence. The old
+	 *            rule of the target, if any, is kept in that case.
+	 *
+	 * The sample accurate ducking path only supports relative entries with the
+	 * default panning, fixed pitch 1, frame aligned begin/end/skip and a
+	 * constant entry volume. A rule referencing an entry outside of this subset
+	 * is not activated and the entry keeps playing through the regular mixing
+	 * path instead.
+	 */
+	void setDucking(std::shared_ptr<SequenceEntry> target, std::shared_ptr<SequenceEntry> key,
+					const DuckingSettings& settings);
+
+	/**
+	 * Removes the ducking rule of a target entry. Does nothing if the target
+	 * currently has no rule.
+	 * \param target The entry whose rule is removed.
+	 */
+	void clearDucking(std::shared_ptr<SequenceEntry> target);
 
 	/**
 	 * Creates a new reader with indicated resampling quality.
