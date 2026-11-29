@@ -1,0 +1,1 @@
+离线构建使用系统 rustc 1.98.1（edition 2021），运行 bash task_support/run.sh baseline。所有生产源码原样保留。直接编译 vendor/clipline 和 src/lib.rs，因此不解析原 Cargo 的可选/开发依赖；窗口示例不在本次运行路径。target 需要另写 checks/fetch_target.rs、examples/fetch_layers.rs；TaskCase 字段是 group、name、run: fn(&mut Checks)，CASES 是 pub static &[TaskCase]，Checks::check(bool,&str)。不要使用 Cargo 临时下载依赖。
