@@ -1,0 +1,50 @@
+# Prerequisites
+*.d
+
+# Compiled Object files
+*.slo
+*.lo
+*.o
+*.obj
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Compiled Dynamic libraries
+*.so
+*.dylib
+*.dll
+
+# Fortran module files
+*.mod
+*.smod
+
+# Compiled Static libraries
+*.lai
+*.la
+*.a
+*.lib
+
+# Executables
+*.exe
+*.out
+*.app
+/.vs*
+/out
+/build
+/enc_temp_folder
+/cpm-cache
+/old
+
+emsdk
+/*build*/
+/.*
+
+# Retain only the pinned dependency original dotfiles and their parent directories.
+!/.clang-format
+!/.gitignore
+!/.github/
+!/.github/FUNDING.yml
+!/.github/workflows/
+!/.github/workflows/ci.yml
