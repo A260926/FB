@@ -139,6 +139,110 @@ Shadow Mapping (based on "low poly house" [Link](https://sketchfab.com/3d-models
 Screen-space ambient occlussion ("Pokemon FireRed - Player's Room" [Link](https://sketchfab.com/3d-models/pokemon-firered-players-room-b23b6b253207463c97db2a7092adff74) by [Wesai](https://sketchfab.com/Wesai) licensed under [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/))
 ![alt](img/example_ssao.png)
 
+## Surface Line Integral Convolution (`surface_lic`)
+
+`rasterizer/surface_lic.{h,cpp}` adds a camera-independent grayscale material
+that convolves a scalar noise field along the streamlines of a tangent line
+field directly on an oriented triangle surface. There is no UV atlas, no
+texture unfolding, and no screen-space 2D convolution: the same surface point
+produces the same convolution value from any viewing camera.
+
+### Input model and topology
+
+The `surface_lic::Mesh` holds shared `positions`, indexed oriented
+`triangles`, and per-corner world-space `directions` and `noise` values
+(`noise` is finite and in `[0,1]`). `SurfaceLIC` owns an independent copy, so
+the input mesh can be destroyed after construction. The constructor rejects
+non-finite data, out-of-range indices, degenerate or duplicate faces, edges
+shared by more than two triangles, and shared edges traversed in the same
+direction by both incident faces. Boundary edges and disconnected components
+are allowed.
+
+### Line field and the cross-edge sign convention
+
+Each corner direction is a **line field**, i.e. an unoriented tangent where
+`d` and `-d` describe the same field. Inside a face the direction is
+barycentrically interpolated, projected onto the face tangent plane, and
+normalized. Two sign rules keep the streamline unambiguous:
+
+- the initial tangent of every walk is given a deterministic, world-space
+  canonical orientation (the largest-magnitude component points along its
+  positive world axis), so globally reversing all input directions never
+  changes any result;
+- after that, each step flips the local sign whenever it points opposite the
+  incoming tangent, making the integrated curve continuous.
+
+When a streamline reaches a shared edge it is located **exactly on the edge**
+(the point is never allowed to cross and then get clamped back). The incoming
+tangent is rotated about the oriented common edge into the neighbor's tangent
+plane (the unfolding rotation), and the neighbor's line-field sign is chosen
+from that rotated tangent. The edge point is recorded once per incident face
+with both face identities, the same physical position, and a continuous arc
+length. Across a fold the walk therefore advances by physical surface arc
+length, and a folded pair of faces gives the same intrinsic trace and
+convolution as the unfolded plane.
+
+A tangent running parallel to an edge keeps advancing on the current face
+instead of jumping to the third face. Vertex events, boundary edges, and a
+projected field shorter than `1e-12` terminate that walk direction.
+
+### Transport and error control
+
+The streamline is the unit-arc-length ODE `dp/ds = t(p)` integrated on the
+surface. Within a face it uses adaptive RK4 with step doubling: one full step
+is compared against two half steps and the local error estimate
+`|p_full - p_two_half| / 15` is driven below the requested `tolerance` per unit
+arc; the step is halved on failure and grown conservatively on success, so the
+trace and the quadrature both converge as `tolerance` is tightened rather than
+using a fixed step count. The integrator stops precisely at the next edge
+event or requested arc target — step accumulation is never reset on a face
+change.
+
+`trace(face, bary, signed_length, tolerance)` returns ordered records carrying
+the face, the original face barycentric coordinates, and a non-negative
+accumulated arc length `s`. A zero-length trace returns the query point alone
+with `s = 0`.
+
+### Convolution
+
+`evaluate(face, bary, half_length, tolerance)` walks up to `L = half_length`
+to both sides of the query, samples noise barycentrically (linearly) along the
+actually traversed arcs, and computes
+
+```
+value  = ∫ w(s) noise(s) ds / ∫ w(s) ds,   w(s) = 1 - |s| / L
+support_weight = ∫ w(s) ds
+```
+
+over the union of the two walks. A walk that ends early at a boundary, vertex,
+or zero-field region simply truncates its interval; the denominator
+(`support_weight`) is computed over the same truncated interval, so the result
+is always renormalized. When `L = 0`, or both directions stop immediately, the
+local noise is returned with `support_weight = 0`.
+
+### Rendering
+
+`SurfaceLIC::draw(renderer, world_to_clip, half_length, tolerance, light)`
+submits the whole mesh as a single indexed `BufferIndexed` through the
+existing `Renderer`/`Program`. Each original triangle is clipped against the
+six homogeneous clip planes **before** the perspective divide; the clipped fan
+vertices keep the original face id and original face barycentric coordinates
+(with perspective-correct `a/w` interpolation at clip intersections), and
+duplicate boundary samples are not submitted twice. The rasterizer's built-in
+depth rules, perspective-correct varying interpolation, `Buffer`/
+`BufferIndexed` usage, and custom framebuffer attachments are all reused
+unchanged. Fragments query the LIC at their perspective-correct original
+barycentric point and are shaded
+
+```
+gray = value * (0.1 + 0.9 * max(0, dot(unit_face_normal, unit_light_direction)))
+```
+
+With face culling disabled, reversing triangle winding leaves the coverage
+mask identical. The headless example `examples/surface_lic.cpp` procedurally
+builds a folded band, renders it offscreen, and writes a binary P6 PPM without
+opening a window.
+
 ## :books: Useful Resources
 [Tiny Renderer](https://github.com/ssloy/tinyrenderer/wiki/Lesson-0:-getting-started)   
 [Scratchpixel Lesson](https://www.scratchapixel.com/lessons/3d-basic-rendering/rasterization-practical-implementation/overview-rasterization-algorithm.html)
