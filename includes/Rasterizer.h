@@ -2,20 +2,57 @@
 #define RASTERIZER_H
 
 #include <string>
+#include <vector>
 #include "Renderer.h"
 #include "ShadowMap.h"
+#include "HorizonAO.h"
 
 class Rasterizer : public Renderer {
 protected:
   std::vector<double> m_depth_buffer;
   std::vector<ShadowMap*> m_shadow_maps;
+
+  // Horizon AO state. The settings are copied by setHorizon; the result is
+  // owned here and replaced on every render that runs the horizon path.
+  bool m_horizon_enabled = false;
+  horizon::Settings m_horizon_settings {};
+  horizon::Result m_horizon_result;
+  // Winning-surface data captured during the geometry pass.
+  std::vector<Vector3D> m_horizon_normals;
+  std::vector<Fragment> m_horizon_fragments;
+  std::vector<unsigned char> m_horizon_valid;
 public:
   Rasterizer();
   Rasterizer(const World* world);
   ~Rasterizer();
-  
+
   inline const std::vector<double> get_depth_buffer() const { return m_depth_buffer; }
 
+  // Copies the horizon settings and enables the path. Passing nullptr
+  // disables it; the retained result is replaced on the next render.
+  void setHorizon(const horizon::Settings* settings);
+  const horizon::Result& horizonResult() const { return m_horizon_result; }
+
+protected:
+  // True only when the horizon path may run for this render: enabled,
+  // shaded, shadow maps off and a perspective camera.
+  bool horizonActive(const bool use_shade, const bool use_shadow_maps) const;
+  // Builds an immutable sampling frame from the final depth winners.
+  horizon::Frame buildHorizonFrame() const;
+  // Runs the evaluator and stores the result for this render only.
+  void runHorizon();
+  // Sutherland-Hodgman clip of a world triangle against the camera
+  // near/far planes in camera space. Vertices crossing the near plane are
+  // interpolated in world space before any projection, so position,
+  // material attributes and depth always describe the same surface.
+  std::vector<Triangle3D> clipTriangleFrustum(const Triangle3D& triangle_world) const;
+  // Scales only the fixed 0.1 ambient term of a shaded fragment color;
+  // the direct diffuse/specular terms keep their original composition.
+  const RGBColor applyHorizonAmbient(const RGBColor& shaded,
+                                     const RGBColor& vertex_color,
+                                     double ao) const;
+
+public:
   virtual void render(const bool use_shade = true, const bool use_shadow_maps = true) = 0;
   virtual void export_output(const std::string output_path) const = 0;
 

@@ -1,5 +1,8 @@
 #include "Rasterizer.h"
+#include <cmath>
+#include <stdexcept>
 #include "OrthographicCamera.h"
+#include "PERSPECTIVECAMERA.H"
 #include "ForwardRasterizer.h"
 
 Rasterizer::Rasterizer()
@@ -13,6 +16,146 @@ Rasterizer::Rasterizer(const World* world)
 }
 
 Rasterizer::~Rasterizer() {
+}
+
+void Rasterizer::setHorizon(const horizon::Settings* settings) {
+  if (settings == nullptr) {
+    m_horizon_enabled = false;
+    return;
+  }
+  // Validate on entry so a bad configuration fails before rendering.
+  if (!std::isfinite(settings->radius) || settings->radius <= 0.0 ||
+      !std::isfinite(settings->bias) || settings->bias < 0.0 ||
+      settings->directions < 4) {
+    throw std::invalid_argument("Rasterizer::setHorizon: invalid horizon settings");
+  }
+  m_horizon_enabled = true;
+  m_horizon_settings = *settings;
+}
+
+bool Rasterizer::horizonActive(const bool use_shade,
+                               const bool use_shadow_maps) const {
+  return m_horizon_enabled && use_shade && !use_shadow_maps &&
+         dynamic_cast<const PerspectiveCamera*>(m_camera) != nullptr;
+}
+
+void Rasterizer::runHorizon() {
+  m_horizon_result = horizon::evaluate(buildHorizonFrame(), *m_camera,
+                                       m_horizon_settings, true);
+}
+
+horizon::Frame Rasterizer::buildHorizonFrame() const {
+  const unsigned width = m_camera->get_width();
+  const unsigned height = m_camera->get_height();
+  horizon::Frame frame;
+  frame.width = width;
+  frame.height = height;
+  frame.samples.resize(static_cast<std::size_t>(width) * height);
+  for (std::size_t i = 0; i < frame.samples.size(); ++i) {
+    horizon::Sample sample;
+    sample.valid = m_horizon_valid[i] != 0;
+    if (sample.valid) {
+      sample.position = m_horizon_fragments[i].position;
+      sample.normal = m_horizon_normals[i];
+    }
+    frame.samples[i] = sample;
+  }
+  return frame;
+}
+
+const RGBColor Rasterizer::applyHorizonAmbient(const RGBColor& shaded,
+                                               const RGBColor& vertex_color,
+                                               const double ao) const {
+  // shaded = vertex_color * (0.1 + direct); replace 0.1 by 0.1 * ao while
+  // leaving every other term and the original composition order untouched.
+  const float ambient = 0.1f;
+  RGBColor adjusted;
+  adjusted.r = shaded.r - vertex_color.r * ambient * (1.0f - static_cast<float>(ao));
+  adjusted.g = shaded.g - vertex_color.g * ambient * (1.0f - static_cast<float>(ao));
+  adjusted.b = shaded.b - vertex_color.b * ambient * (1.0f - static_cast<float>(ao));
+  return adjusted;
+}
+
+namespace {
+
+Vertex3D interpolateVertex(const Vertex3D& s, const Vertex3D& e, double t,
+                           const Vector3D& original_normal) {
+  const Point3D position = s.position + (e.position - s.position) * t;
+  const RGBColor color(
+      s.color.r + static_cast<float>(t) * (e.color.r - s.color.r),
+      s.color.g + static_cast<float>(t) * (e.color.g - s.color.g),
+      s.color.b + static_cast<float>(t) * (e.color.b - s.color.b));
+  const Vector2D texture_coords =
+      s.texture_coords + (e.texture_coords - s.texture_coords) * t;
+  return Vertex3D(position, color, texture_coords, original_normal);
+}
+
+// One Sutherland-Hodgman pass. keep_near selects the half space: true keeps
+// z >= plane (near plane), false keeps z <= plane (far plane).
+std::vector<Vertex3D> clipVerticesPlane(const Camera* camera,
+                                        const std::vector<Vertex3D>& input,
+                                        double plane,
+                                        bool keep_near,
+                                        const Vector3D& original_normal) {
+  std::vector<Vertex3D> output;
+  if (input.empty()) {
+    return output;
+  }
+  const auto inside = [&](double z) {
+    return keep_near ? (z >= plane) : (z <= plane);
+  };
+  output.reserve(input.size() + 1);
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    const Vertex3D& s = input[i];
+    const Vertex3D& e = input[(i + 1) % input.size()];
+    const double zs = camera->viewTransform(s.position).z;
+    const double ze = camera->viewTransform(e.position).z;
+    const bool s_inside = inside(zs);
+    const bool e_inside = inside(ze);
+    if (e_inside) {
+      if (!s_inside) {
+        const double t = (plane - zs) / (ze - zs);
+        output.push_back(interpolateVertex(s, e, t, original_normal));
+      }
+      output.push_back(e);
+    } else if (s_inside) {
+      const double t = (plane - zs) / (ze - zs);
+      output.push_back(interpolateVertex(s, e, t, original_normal));
+    }
+  }
+  return output;
+}
+
+} // namespace
+
+std::vector<Triangle3D> Rasterizer::clipTriangleFrustum(
+    const Triangle3D& triangle_world) const {
+  std::vector<Vertex3D> vertices{triangle_world.v1, triangle_world.v2,
+                                 triangle_world.v3};
+  vertices = clipVerticesPlane(m_camera, vertices, m_camera->get_near_plane(),
+                               true, triangle_world.normal);
+  if (vertices.empty()) {
+    return {};
+  }
+  vertices = clipVerticesPlane(m_camera, vertices, m_camera->get_far_plane(),
+                               false, triangle_world.normal);
+  if (vertices.size() < 3) {
+    return {};
+  }
+
+  // Fan triangulation of the convex clipped polygon. Every produced
+  // triangle keeps the original surface normal and interpolated material
+  // attributes, so shading and depth still describe one surface.
+  std::vector<Triangle3D> result;
+  for (std::size_t i = 1; i + 1 < vertices.size(); ++i) {
+    Triangle3D triangle(vertices[0], vertices[i], vertices[i + 1]);
+    triangle.normal = triangle_world.normal;
+    triangle.v1.normal = triangle_world.normal;
+    triangle.v2.normal = triangle_world.normal;
+    triangle.v3.normal = triangle_world.normal;
+    result.push_back(triangle);
+  }
+  return result;
 }
 
 
@@ -165,9 +308,20 @@ const void Rasterizer::createShadowMaps() {
 
 // Calculate shadows using shadow maps
 const double Rasterizer::shadowFactor(const Point3D& point_world) {
-  double shadow = 0.0;         // No shadow     
+  double shadow = 0.0;         // No shadow
   for (auto& shadow_map : m_shadow_maps) {
     shadow += shadow_map->pointInShadow(point_world);
   }
   return shadow;
 }
+
+// Baseline builds compile this file without linking HorizonAO.cpp. This weak
+// fallback keeps the unchanged renderer linkable; target builds link the
+// strong definition in HorizonAO.cpp, which the linker prefers.
+namespace horizon {
+__attribute__((weak))
+Result evaluate(const Frame&, const Camera&, const Settings&, bool) {
+  throw std::runtime_error(
+      "horizon::evaluate unavailable: HorizonAO.cpp was not linked");
+}
+} // namespace horizon
