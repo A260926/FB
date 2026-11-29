@@ -19,7 +19,10 @@
 #include "egGeometry.h"
 #include "egAnimation.h"
 #include "egMaterial.h"
+#include "egPhaseSync.h"
 #include "utMath.h"
+
+#include <memory>
 
 
 namespace Horde3D {
@@ -97,6 +100,12 @@ public:
 	void setAnimParams( int stage, float time, float weight );
 	bool setMorphParam( const std::string &targetName, float weight );
 
+	// Phase synchronization group (see egPhaseSync.h for the semantics)
+	bool configurePhaseSync( const PhaseSyncConfig &config );
+	bool applyPhaseSync( double seconds );
+	double getPhaseSyncPhase() const;
+	void clearPhaseSync();
+
 	int getParamI( int param ) const;
 	void setParamI( int param, int value );
 	float getParamF( int param, int compIdx ) const;
@@ -143,6 +152,9 @@ protected:
 	bool                          _softwareSkinning, _skinningDirty;
 	bool                          _nodeListDirty;  // An animatable node has been attached to model
 	bool                          _morpherUsed, _morpherDirty;
+
+	std::unique_ptr< PhaseSyncGroup >  _phaseSync;
+	bool                               _phaseSyncCommitted;
 
 	friend class SceneManager;
 	friend class SceneNode;

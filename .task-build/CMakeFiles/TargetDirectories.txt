@@ -1,0 +1,7 @@
+/Volumes/UserFBWorkspace/questions/FS5C5F76B2BB84U45711/attempts/20261129T172940106544Z/repo/.task-build/CMakeFiles/Horde3D.dir
+/Volumes/UserFBWorkspace/questions/FS5C5F76B2BB84U45711/attempts/20261129T172940106544Z/repo/.task-build/CMakeFiles/motion_baseline.dir
+/Volumes/UserFBWorkspace/questions/FS5C5F76B2BB84U45711/attempts/20261129T172940106544Z/repo/.task-build/CMakeFiles/task_cases.dir
+/Volumes/UserFBWorkspace/questions/FS5C5F76B2BB84U45711/attempts/20261129T172940106544Z/repo/.task-build/CMakeFiles/api_probe.dir
+/Volumes/UserFBWorkspace/questions/FS5C5F76B2BB84U45711/attempts/20261129T172940106544Z/repo/.task-build/CMakeFiles/phase_example.dir
+/Volumes/UserFBWorkspace/questions/FS5C5F76B2BB84U45711/attempts/20261129T172940106544Z/repo/.task-build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS5C5F76B2BB84U45711/attempts/20261129T172940106544Z/repo/.task-build/CMakeFiles/rebuild_cache.dir

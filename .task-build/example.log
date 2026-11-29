@@ -1,0 +1,5 @@
+phase(t=1.0) = 0.5 (expected 0.5)
+stage0 time=1 weight=2
+stage1 time=1 weight=0
+root rel translation x=3 (expected 3)
+PHASE_SYNC_DEMO_OK

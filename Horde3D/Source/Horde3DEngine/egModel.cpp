@@ -30,7 +30,8 @@ ModelNode::ModelNode( const ModelNodeTpl &modelTpl ) :
 	_lodDist1( modelTpl.lodDist1 ), _lodDist2( modelTpl.lodDist2 ),
 	_lodDist3( modelTpl.lodDist3 ), _lodDist4( modelTpl.lodDist4 ),
 	_softwareSkinning( modelTpl.softwareSkinning ), _skinningDirty( false ),
-	_nodeListDirty( false ), _morpherUsed( false ), _morpherDirty( false )
+	_nodeListDirty( false ), _morpherUsed( false ), _morpherDirty( false ),
+	_phaseSyncCommitted( false )
 {
 	if( _geometryRes != 0x0 )
 		setParamI( ModelNodeParams::GeoResI, _geometryRes->getHandle() );
@@ -131,8 +132,15 @@ void ModelNode::recreateNodeList()
 void ModelNode::setupAnimStage( int stage, AnimationResource *anim, int layer,
                                 const string &startNode, bool additive )
 {
+	// Stages owned by a phase sync group cannot be reconfigured through the normal API
+	if( _phaseSync && _phaseSync->ownsStage( stage ) )
+	{
+		Modules::setError( "Stage is owned by a phase sync group" );
+		return;
+	}
+
 	if( _nodeListDirty ) recreateNodeList();
-	
+
 	if( _animCtrl.setupAnimStage( stage, anim, layer, startNode, additive ) ) markDirty();
 }
 
@@ -145,6 +153,13 @@ void ModelNode::getAnimParams( int stage, float *time, float *weight ) const
 
 void ModelNode::setAnimParams( int stage, float time, float weight )
 {
+	// Stages owned by a phase sync group are driven exclusively by applyPhaseSync
+	if( _phaseSync && _phaseSync->ownsStage( stage ) )
+	{
+		Modules::setError( "Stage is owned by a phase sync group" );
+		return;
+	}
+
 	if( _animCtrl.setAnimParams( stage, time, weight ) ) markDirty();
 }
 

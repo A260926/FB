@@ -135,6 +135,9 @@ public:
 	int  getAnimCount() const;
 	void getAnimParams( int stage, float *time, float *weight ) const;
 
+	bool isStageActive( int stage ) const
+		{ return (unsigned)stage < _animStages.size() && _animStages[stage].anim != 0x0; }
+
 protected:
 	void mapAnimRes( uint32 node, uint32 stage );
 	void updateActiveList();
