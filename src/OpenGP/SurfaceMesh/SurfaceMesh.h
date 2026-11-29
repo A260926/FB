@@ -3,6 +3,7 @@
 #include <OpenGP/headeronly.h>
 #include <OpenGP/SurfaceMesh/internal/Global_properties.h>
 #include <OpenGP/SurfaceMesh/internal/properties.h>
+#include <array>
 
 //=============================================================================
 namespace OpenGP {
@@ -1618,6 +1619,50 @@ public: //--------------------------------------------- higher-level operations
 
     /// deletes the face \c f from the mesh
     HEADERONLY_INLINE void delete_face(Face f);
+
+
+    /** Remove the interior edge \c e by merging its two incident triangles
+     into a single face. The edge must not be a boundary edge, and its two
+     incident faces must be triangles sharing exactly the edge. The handle of
+     the first incident face is reused for the merged face, the second face is
+     marked deleted (call garbage_collection() to reclaim it). All other
+     handles stay valid.
+     \sa insert_edge()
+     */
+    HEADERONLY_INLINE Face merge_faces(Edge e);
+
+
+    /** Insert a diagonal halfedge into the triangle \c f, splitting it into two
+     triangles. \c a and \c b must be two distinct vertices of \c f; the
+     returned halfedge runs from \c a to \c b. The original face handle is
+     reused for the triangle containing the returned halfedge, while the other
+     new triangle gets a freshly allocated face handle.
+     */
+    HEADERONLY_INLINE Halfedge split_triangle(Face f, Vertex a, Vertex b);
+
+
+    /** Build a whole patch of triangles in one pass. Each entry of \c tris is
+     a counter-clockwise triple of vertex handles; edges already present in the
+     mesh are reused through their free boundary halfedge and missing edges are
+     created. After all faces are linked, the free boundary halfedge loops and
+     the per-vertex outgoing halfedges are rebuilt globally, so this also works
+     on a detached region whose kept edges temporarily have two boundary
+     halfedges. Returns one face handle per input triangle (invalid for any
+     triangle that could not be added). No garbage collection is performed and
+     existing faces are not modified.
+     */
+    HEADERONLY_INLINE std::vector<Face>
+    build_patch_faces(const std::vector<std::array<Vertex,3> >& tris);
+
+    /** Detach the faces \c fs from the mesh while keeping the edges listed in
+     \c keep_edges (and their two halfedges) alive as boundary edges. The
+     detached faces are marked deleted, all other edges incident only to
+     detached faces are marked deleted and unlinked from the boundary cycles.
+     No vertex is deleted and no garbage collection is performed. The edges in
+     \c keep_edges must be incident to at least one of the faces \c fs.
+     */
+    HEADERONLY_INLINE void detach_faces_keep_edges(const std::vector<Face>& fs,
+                                                   const std::vector<Edge>& keep_edges);
 
     //@}
 

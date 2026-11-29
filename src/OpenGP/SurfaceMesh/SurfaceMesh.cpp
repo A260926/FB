@@ -1,6 +1,10 @@
 #include <OpenGP/SurfaceMesh/SurfaceMesh.h>
 #include <OpenGP/SurfaceMesh/IO/IO.h>
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
+#include <set>
 
 //== NAMESPACE ================================================================
 namespace OpenGP {
@@ -1527,6 +1531,472 @@ delete_face(Face f)
                                   v_end(vertices.end());
     for (; v_it!=v_end; ++v_it)
         adjust_outgoing_halfedge(*v_it);
+
+    garbage_ = true;
+}
+
+
+//-----------------------------------------------------------------------------
+
+
+SurfaceMesh::Face
+SurfaceMesh::
+merge_faces(Edge e)
+{
+    // Merge the two triangles incident to an interior edge:
+    //
+    //        v3                          v3
+    //        /\                          /|\
+    //   h1  /  \  h2                    / | \
+    //      / f1 \          ----->      /  |  \
+    //  v1 *----e----* v0            v1 * f1|f0 * v0
+    //      \ f0   /                    \  |  /
+    //       \    /                      \ | /
+    //        \  /                        \|/
+    //        v2                          v2
+    //
+    // f0 keeps its handle, f1 is deleted. The edge and its two halfedges are
+    // marked deleted (no connectivity references them any more).
+
+    assert(!is_boundary(e));
+
+    Halfedge h0 = halfedge(e, 0);   // v1 -> v0, incident face f0
+    Halfedge h1 = opposite_halfedge(h0); // v0 -> v1, incident face f1
+
+    Face f0 = face(h0);
+    Face f1 = face(h1);
+
+    assert(valence(f0) == 3 && valence(f1) == 3);
+
+    Halfedge h0_prev = prev_halfedge(h0); // v2 -> v1
+    Halfedge h0_next = next_halfedge(h0); // v0 -> v2
+    Halfedge h1_prev = prev_halfedge(h1); // v3 -> v0
+    Halfedge h1_next = next_halfedge(h1); // v1 -> v3
+
+    // relink the outer ring into one (quad) face
+    set_next_halfedge(h0_prev, h1_next);
+    set_next_halfedge(h1_prev, h0_next);
+
+    // both outer chains belong to f0 now
+    set_face(h1_prev, f0);
+    set_face(h1_next, f0);
+
+    set_halfedge(f0, h0_next);
+
+    // the removed halfedges no longer belong to any face
+    set_face(h0, Face());
+    set_face(h1, Face());
+
+    // fix outgoing halfedge handles if they pointed at the removed edge
+    Vertex v0 = to_vertex(h0);
+    Vertex v1 = to_vertex(h1);
+    if (halfedge(v0) == h1) set_halfedge(v0, h0_next);
+    if (halfedge(v1) == h0) set_halfedge(v1, h1_next);
+    adjust_outgoing_halfedge(v0);
+    adjust_outgoing_halfedge(v1);
+
+    if (!fdeleted_) fdeleted_ = face_property<bool>("f:deleted", false);
+    if (!edeleted_) edeleted_ = edge_property<bool>("e:deleted", false);
+
+    fdeleted_[f1] = true; ++deleted_faces_;
+    edeleted_[e]   = true; ++deleted_edges_;
+    garbage_ = true;
+
+    return f0;
+}
+
+
+//-----------------------------------------------------------------------------
+
+
+SurfaceMesh::Halfedge
+SurfaceMesh::
+split_triangle(Face f, Vertex a, Vertex b)
+{
+    // Insert the diagonal (a,b) into the (polygonal) face f, splitting it into
+    // two faces. No edge between a and b may exist yet. The halfedge a->b
+    // belongs to the (reused) face f; b->a belongs to the newly allocated
+    // face.
+
+    assert(!find_halfedge(a, b).is_valid());
+
+    Halfedge h = halfedge(f);
+    Halfedge hA, hB;          // halfedges of f pointing *to* a and b
+    Halfedge hx = h;
+    do {
+        if (to_vertex(hx) == a) hA = hx;
+        if (to_vertex(hx) == b) hB = hx;
+        hx = next_halfedge(hx);
+    } while (hx != h);
+    assert(hA.is_valid() && hB.is_valid() && hA != hB);
+
+    // first halfedge on each boundary path between a and b
+    Halfedge a_to_b = next_halfedge(hA); // starts at a
+    Halfedge b_to_a = next_halfedge(hB); // starts at b
+
+    Halfedge diag  = new_edge(a, b);      // a -> b
+    Halfedge odiag = opposite_halfedge(diag); // b -> a
+
+    Face fnew = new_face();
+    set_halfedge(fnew, b_to_a);
+    set_halfedge(f, diag);
+
+    // face f (reused): diag(a->b), then the old path b ... a, back to diag
+    set_next_halfedge(diag, b_to_a);
+    set_next_halfedge(hA, diag);
+
+    // new face: odiag(b->a), then the old path a ... b, back to odiag
+    set_next_halfedge(odiag, a_to_b);
+    set_next_halfedge(hB, odiag);
+
+    // reassign the two chains to their faces
+    set_face(diag, f);
+    Halfedge q = b_to_a;
+    while (q != diag) { set_face(q, f); q = next_halfedge(q); }
+    set_face(odiag, fnew);
+    q = a_to_b;
+    while (q != odiag) { set_face(q, fnew); q = next_halfedge(q); }
+
+    // outgoing halfedges of the two vertices stay valid; prefer boundary ones
+    adjust_outgoing_halfedge(a);
+    adjust_outgoing_halfedge(b);
+
+    return diag;
+}
+
+
+//-----------------------------------------------------------------------------
+
+
+
+
+//-----------------------------------------------------------------------------
+
+
+std::vector<SurfaceMesh::Face>
+SurfaceMesh::
+build_patch_faces(const std::vector<std::array<Vertex,3> >& tris)
+{
+    // Build a whole triangle patch in one pass, reusing existing edges through
+    // their free boundary halfedges and creating the missing ones. The free
+    // boundary halfedge loops (and the per-vertex outgoing halfedges) are
+    // rebuilt globally by vertex matching, which also handles detached kept
+    // edges whose two halfedges are both boundary.
+
+    std::vector<Face> result(tris.size(), Face());
+    if (tris.empty()) return result;
+
+    std::map<std::pair<int,int>, Edge> edge_map;
+
+    // index every pre-existing (non-deleted) edge by its vertex pair; a direct
+    // scan avoids relying on find_halfedge(), whose vertex circulation cannot
+    // cross the two boundary cycles a detached kept edge can produce.
+    for (int ei = 0; ei < (int)edges_size(); ++ei)
+    {
+        Edge e(ei);
+        if (is_deleted(e)) continue;
+        Halfedge h0 = halfedge(e, 0);
+        int a = to_vertex(h0).idx();
+        int b = to_vertex(opposite_halfedge(h0)).idx();
+        edge_map[std::make_pair(std::min(a,b), std::max(a,b))] = e;
+    }
+
+    std::set<Vertex, bool (*)(Vertex, Vertex)> touched(
+        [](Vertex x, Vertex y) { return x.idx() < y.idx(); });
+
+    for (size_t k = 0; k < tris.size(); ++k)
+    {
+        Vertex v[3] = {tris[k][0], tris[k][1], tris[k][2]};
+        if (v[0] == v[1] || v[1] == v[2] || v[2] == v[0])
+            continue;                       // degenerate request
+        for (Vertex x : v) touched.insert(x);
+    }
+
+    // Phase 1: decide which triangles can be added without creating any edge.
+    // A vertex pair is either an existing edge or a key that still needs an
+    // edge; usage counts ensure no edge is claimed by more than two faces.
+    std::map<std::pair<int,int>, int> usage;
+    for (auto& kv : edge_map)
+    {
+        Edge e = kv.second;
+        int cnt = (face(halfedge(e,0)).is_valid() ? 1 : 0)
+                + (face(halfedge(e,1)).is_valid() ? 1 : 0);
+        usage[kv.first] = cnt;
+    }
+    auto pair_key = [](Vertex s, Vertex t) {
+        return std::make_pair(std::min(s.idx(), t.idx()),
+                              std::max(s.idx(), t.idx()));
+    };
+
+    struct Accepted {
+        std::array<Vertex,3> v;
+        std::array<std::pair<int,int>,3> keys;
+        size_t src;
+    };
+    std::vector<Accepted> accepted;
+
+    // directed halfedges (from -> to) that already carry a face, either from a
+    // pre-existing face or claimed by an accepted triangle. Two roof triangles
+    // must never share the same oriented halfedge (that would overwrite a
+    // face and corrupt its cycle); opposite halfedges remain shareable.
+    std::set<std::pair<int,int> > used_dir;
+    for (auto& kv : edge_map)
+    {
+        Edge e = kv.second;
+        Halfedge h0 = halfedge(e, 0);
+        Halfedge h1 = opposite_halfedge(h0);
+        if (face(h0).is_valid())
+            used_dir.insert(std::make_pair(to_vertex(h1).idx(),
+                                           to_vertex(h0).idx()));
+        if (face(h1).is_valid())
+            used_dir.insert(std::make_pair(to_vertex(h0).idx(),
+                                           to_vertex(h1).idx()));
+    }
+
+    for (size_t k = 0; k < tris.size(); ++k)
+    {
+        Vertex v[3] = {tris[k][0], tris[k][1], tris[k][2]};
+        if (v[0] == v[1] || v[1] == v[2] || v[2] == v[0])
+            continue;
+        std::array<std::pair<int,int>,3> keys{
+            pair_key(v[0], v[1]), pair_key(v[1], v[2]), pair_key(v[2], v[0])};
+        bool ok = true;
+        for (auto& key : keys)
+            if (usage[key] >= 2) { ok = false; break; }
+        // same-side (directed halfedge) overlap
+        if (ok)
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                if (used_dir.count(std::make_pair(v[i].idx(),
+                                                   v[(i+1)%3].idx())))
+                { ok = false; break; }
+            }
+        }
+        if (!ok) continue;
+        for (auto& key : keys) ++usage[key];
+        for (int i = 0; i < 3; ++i)
+            used_dir.insert(std::make_pair(v[i].idx(), v[(i+1)%3].idx()));
+        accepted.push_back(Accepted{{v[0], v[1], v[2]}, keys, k});
+    }
+
+    auto resolve_edge = [&](Vertex s, Vertex t) -> Halfedge {
+        auto key = pair_key(s, t);
+        Edge e  = edge_map[key];
+        Halfedge h0 = halfedge(e, 0);
+        return (to_vertex(h0) == t) ? h0 : opposite_halfedge(h0);
+    };
+
+    // Phase 2: create only the edges actually needed by accepted triangles.
+    for (const Accepted& ac : accepted)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            Vertex s = ac.v[i], t = ac.v[(i+1) % 3];
+            auto key = pair_key(s, t);
+            if (!edge_map.count(key))
+            {
+                Halfedge nh = new_edge(s, t);
+                edge_map[key] = edge(nh);
+            }
+        }
+    }
+
+    // Phase 3: link the accepted faces.
+    for (const Accepted& ac : accepted)
+    {
+        Vertex v[3] = {ac.v[0], ac.v[1], ac.v[2]};
+        Halfedge h[3];
+        for (int i = 0; i < 3; ++i) h[i] = resolve_edge(v[i], v[(i+1) % 3]);
+
+        Face f = new_face();
+        set_halfedge(f, h[0]);
+        for (int i = 0; i < 3; ++i)
+        {
+            set_next_halfedge(h[i], h[(i+1) % 3]);
+            set_face(h[i], f);
+        }
+        result[ac.src] = f;
+    }
+
+    // Re-link every free (boundary) halfedge into loops by matching its end
+    // vertex to the free halfedge leaving that vertex. Face-owned halfedges
+    // are never touched, so face cycles cannot be corrupted.
+    std::map<int, Halfedge> free_from;
+    for (int hi = 0; hi < (int)halfedges_size(); ++hi)
+    {
+        Halfedge h(hi);
+        if (is_deleted(edge(h))) continue;
+        if (!face(h).is_valid())
+            free_from[to_vertex(opposite_halfedge(h)).idx()] = h;
+    }
+    for (auto& kv : free_from)
+    {
+        Halfedge h = kv.second;
+        auto it = free_from.find(to_vertex(h).idx());
+        if (it != free_from.end())
+            set_next_halfedge(h, it->second);
+    }
+
+    // choose a boundary outgoing halfedge per touched vertex when one exists
+    for (Vertex v : touched)
+    {
+        Halfedge chosen;
+        for (auto& kv : free_from)
+        {
+            if (to_vertex(opposite_halfedge(kv.second)) == v)
+            {
+                chosen = kv.second;
+                break;
+            }
+        }
+        if (chosen.is_valid()) set_halfedge(v, chosen);
+        else
+        {
+            // interior vertex: any incident halfedge
+            for (int hi = 0; hi < (int)halfedges_size(); ++hi)
+            {
+                Halfedge h(hi);
+                if (is_deleted(edge(h))) continue;
+                if (to_vertex(opposite_halfedge(h)) == v)
+                {
+                    set_halfedge(v, h);
+                    break;
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
+
+//-----------------------------------------------------------------------------
+
+
+void
+SurfaceMesh::
+detach_faces_keep_edges(const std::vector<Face>& fs,
+                        const std::vector<Edge>& keep_edges)
+{
+    // Detach a set of faces without deleting their boundary edges. Edges in
+    // keep_edges (plus every edge shared with a face outside the set) survive
+    // as boundary edges; purely interior edges are unlinked and marked
+    // deleted. No vertex is removed, no garbage collection runs.
+
+    if (fs.empty()) return;
+
+    std::vector<bool> fmark(faces_size(), false);
+    std::vector<bool> keep(edges_size(), false);
+    for (Face f : fs)
+    {
+        assert(is_valid(f) && !is_deleted(f));
+        fmark[f.idx()] = true;
+    }
+    for (Edge e : keep_edges)
+    {
+        assert(is_valid(e) && !is_deleted(e));
+        keep[e.idx()] = true;
+    }
+
+    if (!fdeleted_) fdeleted_ = face_property<bool>("f:deleted", false);
+    if (!edeleted_) edeleted_ = edge_property<bool>("e:deleted", false);
+
+    std::vector<Halfedge> boundary_halfedges;
+    std::vector<Edge>     touched_edges;
+    std::vector<Vertex>   touched_vertices;
+    std::vector<bool>     vmark(vertices_size(), false);
+
+    // classify the edges *before* invalidating any face handle: an edge is on
+    // the boundary of the detached set iff its other halfedge belongs to no
+    // face or to a face outside the set.
+    for (Face f : fs)
+    {
+        Halfedge_around_face_circulator hc = halfedges(f), hend = hc;
+        do
+        {
+            Halfedge h  = *hc;
+            Halfedge oh = opposite_halfedge(h);
+            Edge     e  = edge(h);
+            Face     of = face(oh);
+
+            if (!of.is_valid() || !fmark[of.idx()])
+            {
+                keep[e.idx()] = true;
+                boundary_halfedges.push_back(h);
+            }
+            touched_edges.push_back(e);
+
+            Vertex v0 = to_vertex(h), v1 = to_vertex(oh);
+            if (!vmark[v0.idx()]) { vmark[v0.idx()] = true; touched_vertices.push_back(v0); }
+            if (!vmark[v1.idx()]) { vmark[v1.idx()] = true; touched_vertices.push_back(v1); }
+        } while (++hc != hend);
+    }
+
+    // detach the faces (invalidate their halfedge face handles)
+    for (Face f : fs)
+    {
+        fdeleted_[f] = true;
+        ++deleted_faces_;
+
+        Halfedge_around_face_circulator hc = halfedges(f), hend = hc;
+        do
+        {
+            set_face(*hc, Face());
+        } while (++hc != hend);
+    }
+
+    // remove the purely interior edges
+    std::vector<bool> edone(edges_size(), false);
+    for (Edge e : touched_edges)
+    {
+        if (edone[e.idx()] || keep[e.idx()]) continue;
+        edone[e.idx()] = true;
+
+        Halfedge h0 = halfedge(e, 0);
+        Halfedge h1 = halfedge(e, 1);
+        Halfedge next0 = next_halfedge(h0);
+        Halfedge prev0 = prev_halfedge(h0);
+        Halfedge next1 = next_halfedge(h1);
+        Halfedge prev1 = prev_halfedge(h1);
+
+        set_next_halfedge(prev0, next0);
+        set_next_halfedge(prev1, next1);
+
+        edeleted_[e] = true;
+        ++deleted_edges_;
+    }
+
+    // relink the surviving region-side boundary halfedges into clean loops
+    std::map<int, Halfedge> from;
+    for (Halfedge h : boundary_halfedges)
+        from[from_vertex(h).idx()] = h;
+    for (Halfedge h : boundary_halfedges)
+    {
+        auto it = from.find(to_vertex(h).idx());
+        if (it != from.end())
+            set_next_halfedge(h, it->second);
+    }
+
+    // fix outgoing halfedge handles
+    for (Vertex v : touched_vertices)
+    {
+        bool alive_edge = false;
+        Halfedge h = halfedge(v);
+        if (h.is_valid())
+        {
+            Halfedge hh = h;
+            do
+            {
+                if (!is_deleted(edge(h))) { alive_edge = true; break; }
+                h = cw_rotated_halfedge(h);
+            } while (h != hh);
+        }
+        if (!alive_edge)
+            set_halfedge(v, Halfedge());
+        else
+            adjust_outgoing_halfedge(v);
+    }
 
     garbage_ = true;
 }
