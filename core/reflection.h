@@ -27,6 +27,7 @@
 #include "pbrt.h"
 #include "geometry.h"
 #include "shape.h"
+#include "spectral_transfer.h"
 // BSDF Inline Functions
 inline float CosTheta(const Vector &w) { return w.z; }
 inline float SinTheta(const Vector &w) {
@@ -75,6 +76,13 @@ public:
 	Spectrum Sample_f(const Vector &wo, Vector *wi,
 		BxDFType flags = BSDF_ALL,
 		BxDFType *sampledType = NULL) const;
+	SpectralOperator Sample_fOperator(const Vector &o, Vector *wi,
+		float u1, float u2, float u3, float *pdf,
+		BxDFType flags = BSDF_ALL,
+		BxDFType *sampledType = NULL) const;
+	SpectralOperator Sample_fOperator(const Vector &wo, Vector *wi,
+		BxDFType flags = BSDF_ALL,
+		BxDFType *sampledType = NULL) const;
 	float Pdf(const Vector &wo,
 	          const Vector &wi,
 			  BxDFType flags = BSDF_ALL) const;
@@ -96,6 +104,8 @@ public:
 		              sn.z * v.x + tn.z * v.y + nn.z * v.z);
 	}
 	Spectrum f(const Vector &woW, const Vector &wiW,
+		BxDFType flags = BSDF_ALL) const;
+	SpectralOperator fOperator(const Vector &woW, const Vector &wiW,
 		BxDFType flags = BSDF_ALL) const;
 	Spectrum rho(BxDFType flags = BSDF_ALL) const;
 	Spectrum rho(const Vector &wo,
@@ -129,8 +139,23 @@ public:
 	}
 	virtual Spectrum f(const Vector &wo,
 	                   const Vector &wi) const = 0;
+	// Operator-valued response.  The default treats the BxDF's own
+	// Spectrum response as a diagonal operator; a BxDF that transfers
+	// energy between channels overrides this.
+	virtual SpectralOperator fOperator(const Vector &wo,
+	                   const Vector &wi) const {
+		return SpectralOperator::Diagonal(f(wo, wi));
+	}
 	virtual Spectrum Sample_f(const Vector &wo, Vector *wi,
 		float u1, float u2, float *pdf) const;
+	// Operator-valued counterpart of Sample_f.  The default is the
+	// diagonal operator built from Sample_f's Spectrum response.  A
+	// channel-transferring BxDF must override this so that sampling and
+	// its returned operator agree.
+	virtual SpectralOperator Sample_fOperator(const Vector &wo,
+		Vector *wi, float u1, float u2, float *pdf) const {
+		return SpectralOperator::Diagonal(Sample_f(wo, wi, u1, u2, pdf));
+	}
 	virtual Spectrum rho(const Vector &wo,
 	                     int nSamples = 16,
 		                 float *samples = NULL) const;
@@ -159,7 +184,12 @@ public:
 		return brdf->rho(nSamples, samples);
 	}
 	Spectrum f(const Vector &wo, const Vector &wi) const;
+	SpectralOperator fOperator(const Vector &wo, const Vector &wi) const {
+		return brdf->fOperator(wo, otherHemisphere(wi));
+	}
 	Spectrum Sample_f(const Vector &wo, Vector *wi,
+		float u1, float u2, float *pdf) const;
+	SpectralOperator Sample_fOperator(const Vector &wo, Vector *wi,
 		float u1, float u2, float *pdf) const;
 	float Pdf(const Vector &wo, const Vector &wi) const;
 private:
@@ -256,6 +286,36 @@ public:
 private:
 	// Lambertian Private Data
 	Spectrum R, RoverPI;
+};
+// ChannelTransfer is a diffuse reflection lobe whose response is
+// C * INV_PI, where C is a discrete linear channel operator mapping
+// incident channel j to outgoing channel i.  It is cosine-sampled
+// exactly like a Lambertian lobe.
+class COREDLL ChannelTransfer : public BxDF {
+public:
+	// ChannelTransfer Public Methods
+	ChannelTransfer(const SpectralTransfer &transfer)
+		: BxDF(BxDFType(BSDF_REFLECTION | BSDF_DIFFUSE)), C(transfer) { }
+	// The legacy Spectrum query is, by definition, the diagonal part of
+	// the operator response.
+	Spectrum f(const Vector &wo, const Vector &wi) const {
+		return C.DiagonalSpectrum() * INV_PI;
+	}
+	SpectralOperator fOperator(const Vector &wo,
+		const Vector &wi) const {
+		return C * INV_PI;
+	}
+	SpectralOperator Sample_fOperator(const Vector &wo, Vector *wi,
+		float u1, float u2, float *pdf) const;
+	Spectrum rho(const Vector &, int, float *) const {
+		return C.DiagonalSpectrum();
+	}
+	Spectrum rho(int, float *) const {
+		return C.DiagonalSpectrum();
+	}
+private:
+	// ChannelTransfer Private Data
+	SpectralTransfer C;
 };
 class COREDLL OrenNayar : public BxDF {
 public:

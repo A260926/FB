@@ -70,6 +70,12 @@ Spectrum BRDFToBTDF::Sample_f(const Vector &wo, Vector *wi,
 	*wi = otherHemisphere(*wi);
 	return f;
 }
+SpectralOperator BRDFToBTDF::Sample_fOperator(const Vector &wo,
+		Vector *wi, float u1, float u2, float *pdf) const {
+	SpectralOperator op = brdf->Sample_fOperator(wo, wi, u1, u2, pdf);
+	*wi = otherHemisphere(*wi);
+	return op;
+}
 Fresnel::~Fresnel() { }
 Spectrum FresnelConductor::Evaluate(float cosi) const {
 	return FrCond(fabsf(cosi), eta, k);
@@ -128,6 +134,14 @@ Spectrum SpecularTransmission::Sample_f(const Vector &wo,
 Spectrum Lambertian::f(const Vector &wo,
 		const Vector &wi) const {
 	return RoverPI;
+}
+SpectralOperator ChannelTransfer::Sample_fOperator(const Vector &wo,
+		Vector *wi, float u1, float u2, float *pdf) const {
+	// Cosine-sample the hemisphere exactly like a Lambertian lobe
+	*wi = CosineSampleHemisphere(u1, u2);
+	if (wo.z < 0.) wi->z *= -1.f;
+	*pdf = Pdf(wo, *wi);
+	return C * INV_PI;
 }
 Spectrum OrenNayar::f(const Vector &wo,
 		const Vector &wi) const {
@@ -394,20 +408,36 @@ Spectrum BxDF::rho(int nSamples, float *samples) const {
 Spectrum BSDF::Sample_f(const Vector &wo, Vector *wi, BxDFType flags,
 	BxDFType *sampledType) const {
 	float pdf;
-	Spectrum f = Sample_f(wo, wi, RandomFloat(), RandomFloat(),
-		RandomFloat(), &pdf, flags, sampledType);
+	SpectralOperator operatorF = Sample_fOperator(wo, wi, RandomFloat(),
+		RandomFloat(), RandomFloat(), &pdf, flags, sampledType);
+	Spectrum f = operatorF.DiagonalSpectrum();
 	if (!f.Black() && pdf > 0.) f /= pdf;
 	return f;
 }
 Spectrum BSDF::Sample_f(const Vector &woW, Vector *wiW,
 		float u1, float u2, float u3, float *pdf,
 		BxDFType flags, BxDFType *sampledType) const {
-	// Choose which _BxDF_ to sample
+	SpectralOperator operatorF = Sample_fOperator(woW, wiW,
+		u1, u2, u3, pdf, flags, sampledType);
+	return operatorF.DiagonalSpectrum();
+}
+SpectralOperator BSDF::Sample_fOperator(const Vector &wo, Vector *wi,
+		BxDFType flags, BxDFType *sampledType) const {
+	float pdf;
+	SpectralOperator f = Sample_fOperator(wo, wi, RandomFloat(),
+		RandomFloat(), RandomFloat(), &pdf, flags, sampledType);
+	if (!f.IsZero() && pdf > 0.) f /= pdf;
+	return f;
+}
+SpectralOperator BSDF::Sample_fOperator(const Vector &woW,
+		Vector *wiW, float u1, float u2, float u3, float *pdf,
+		BxDFType flags, BxDFType *sampledType) const {
+	// Choose which _BxDF_ to sample; this follows BSDF::Sample_f exactly
 	int matchingComps = NumComponents(flags);
 	if (matchingComps == 0) {
 		*pdf = 0.f;
 		if (sampledType) *sampledType = BxDFType(0);
-		return Spectrum(0.f);
+		return SpectralOperator::Zero();
 	}
 	int which = min(Floor2Int(u3 * matchingComps),
 		matchingComps-1);
@@ -424,10 +454,11 @@ Spectrum BSDF::Sample_f(const Vector &woW, Vector *wiW,
 	Vector wi;
 	Vector wo = WorldToLocal(woW);
 	*pdf = 0.f;
-	Spectrum f = bxdf->Sample_f(wo, &wi, u1, u2, pdf);
+	SpectralOperator f = bxdf->Sample_fOperator(wo, &wi,
+		u1, u2, pdf);
 	if (*pdf == 0.f) {
 		if (sampledType) *sampledType = BxDFType(0);
-		return 0.f;
+		return SpectralOperator::Zero();
 	}
 	if (sampledType) *sampledType = bxdf->type;
 	*wiW = LocalToWorld(wi);
@@ -442,7 +473,7 @@ Spectrum BSDF::Sample_f(const Vector &woW, Vector *wiW,
 	if (matchingComps > 1) *pdf /= matchingComps;
 	// Compute value of BSDF for sampled direction
 	if (!(bxdf->type & BSDF_SPECULAR)) {
-		f = 0.;
+		f = SpectralOperator::Zero();
 		if (Dot(*wiW, ng) * Dot(woW, ng) > 0)
 			// ignore BTDFs
 			flags = BxDFType(flags & ~BSDF_TRANSMISSION);
@@ -451,7 +482,7 @@ Spectrum BSDF::Sample_f(const Vector &woW, Vector *wiW,
 			flags = BxDFType(flags & ~BSDF_REFLECTION);
 		for (int i = 0; i < nBxDFs; ++i)
 			if (bxdfs[i]->MatchesFlags(flags))
-				f += bxdfs[i]->f(wo, wi);
+				f += bxdfs[i]->fOperator(wo, wi);
 	}
 	return f;
 }
@@ -490,6 +521,21 @@ Spectrum BSDF::f(const Vector &woW,
 	for (int i = 0; i < nBxDFs; ++i)
 		if (bxdfs[i]->MatchesFlags(flags))
 			f += bxdfs[i]->f(wo, wi);
+	return f;
+}
+SpectralOperator BSDF::fOperator(const Vector &woW,
+		const Vector &wiW, BxDFType flags) const {
+	Vector wi = WorldToLocal(wiW), wo = WorldToLocal(woW);
+	if (Dot(wiW, ng) * Dot(woW, ng) > 0)
+		// ignore BTDFs
+		flags = BxDFType(flags & ~BSDF_TRANSMISSION);
+	else
+		// ignore BRDFs
+		flags = BxDFType(flags & ~BSDF_REFLECTION);
+	SpectralOperator f;
+	for (int i = 0; i < nBxDFs; ++i)
+		if (bxdfs[i]->MatchesFlags(flags))
+			f += bxdfs[i]->fOperator(wo, wi);
 	return f;
 }
 Spectrum BSDF::rho(BxDFType flags) const {

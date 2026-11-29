@@ -58,8 +58,12 @@ void PathIntegrator::RequestSamples(Sample *sample,
 Spectrum PathIntegrator::Li(const Scene *scene,
 		const RayDifferential &r, const Sample *sample,
 		float *alpha) const {
-	// Declare common path integration variables
-	Spectrum pathThroughput = 1., L = 0.;
+	// Declare common path integration variables.  The throughput is a
+	// linear operator composed from eye vertex outwards: scattering
+	// operators are appended on the right, so pathThroughput maps an
+	// incident spectrum arriving from the light end into the eye end.
+	SpectralOperator pathThroughput = SpectralOperator::Identity();
+	Spectrum L = 0.;
 	RayDifferential ray(r);
 	bool specularBounce = false;
 	for (int pathLength = 0; ; ++pathLength) {
@@ -69,7 +73,7 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 			// Stop path sampling since no intersection was found
 			if (pathLength == 0) {
 			    for (u_int i = 0; i < scene->lights.size(); ++i)
-			       L += scene->lights[i]->Le(ray);
+			       L += pathThroughput.Apply(scene->lights[i]->Le(ray));
 			    if (alpha) {
 			        if (L != 0.) *alpha = 1.;
 			        else *alpha = 0.;
@@ -77,7 +81,7 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 			}
 			else if (pathLength > 0 && alpha && specularBounce) {
 			    for (u_int i = 0; i < scene->lights.size(); ++i)
-			       L += pathThroughput * scene->lights[i]->Le(ray);
+			       L += pathThroughput.Apply(scene->lights[i]->Le(ray));
 			}
 			break;
 		}
@@ -85,11 +89,16 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 			r.maxt = ray.maxt;
 			if (alpha) *alpha = 1.;
 		}
-		else
-			pathThroughput *= scene->Transmittance(ray);
+		else {
+			// Volumetric attenuation is a per-channel Spectrum, so it is
+			// inserted as a diagonal operator at the position it actually
+			// occurs: after the previous scattering operator was appended.
+			pathThroughput = pathThroughput.Compose(
+				SpectralOperator::Diagonal(scene->Transmittance(ray)));
+		}
 		// Possibly add emitted light at path vertex
 		if (pathLength == 0 || specularBounce)
-			L += pathThroughput * isect.Le(-ray.d);
+			L += pathThroughput.Apply(isect.Le(-ray.d));
 		// Evaluate BSDF at hit point
 		BSDF *bsdf = isect.GetBSDF(ray);
 		// Sample illumination from lights to find path contribution
@@ -97,17 +106,17 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 		const Normal &n = bsdf->dgShading.nn;
 		Vector wo = -ray.d;
 		if (pathLength < SAMPLE_DEPTH)
-			L += pathThroughput *
+			L += pathThroughput.Apply(
 				UniformSampleOneLight(scene, p, n,
 					wo, bsdf, sample,
 					lightPositionOffset[pathLength],
 					lightNumOffset[pathLength],
 					bsdfDirectionOffset[pathLength],
-					bsdfComponentOffset[pathLength]);
+					bsdfComponentOffset[pathLength]));
 		else
-			L += pathThroughput *
+			L += pathThroughput.Apply(
 				UniformSampleOneLight(scene, p, n,
-					wo, bsdf, sample);
+					wo, bsdf, sample));
 		// Sample BSDF to get new path direction
 		// Get random numbers for sampling new direction, _bs1_, _bs2_, and _bcs_
 		float bs1, bs2, bcs;
@@ -124,12 +133,19 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 		Vector wi;
 		float pdf;
 		BxDFType flags;
-		Spectrum f = bsdf->Sample_f(wo, &wi, bs1, bs2, bcs,
-			&pdf, BSDF_ALL, &flags);
-		if (f.Black() || pdf == 0.)
+		SpectralOperator f = bsdf->Sample_fOperator(wo, &wi, bs1,
+			bs2, bcs, &pdf, BSDF_ALL, &flags);
+		if (f.IsZero() || pdf == 0.)
 			break;
 		specularBounce = (flags & BSDF_SPECULAR) != 0;
-		pathThroughput *= f * AbsDot(wi, n) / pdf;
+		// The new scattering operator is appended on the right.  Scale the
+		// local operator by the cosine/probability factors first and then
+		// compose, matching the original spectrum arithmetic exactly for
+		// diagonal (ordinary) materials: entries become
+		// ((F[i][j] * cos) * (1/pdf)), then T[i][k] *= that.
+		SpectralOperator step = f * AbsDot(wi, n);
+		step /= pdf;
+		pathThroughput = pathThroughput.Compose(step);
 		ray = RayDifferential(p, wi);
 		// Possibly terminate the path
 		if (pathLength > 3) {

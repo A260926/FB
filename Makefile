@@ -45,7 +45,8 @@ ACCELERATORS = grid kdtree
 CAMERAS      = environment orthographic perspective
 CORE         = api camera color dynload exrio film geometry light material mc \
                paramset parser primitive reflection sampling scene shape \
-               texture timer transform transport util volume pbrtparse pbrtlex
+               texture timer transform transport util volume pbrtparse pbrtlex \
+               spectral_transfer
 FILM         = image
 FILTERS      = box gaussian mitchell sinc triangle
 INTEGRATORS  = directlighting emission irradiancecache \
@@ -53,7 +54,7 @@ INTEGRATORS  = directlighting emission irradiancecache \
 LIGHTS       = area distant goniometric infinite point projection spot infinitesample
 MATERIALS    = bluepaint brushedmetal clay felt \
                glass matte mirror plastic primer \
-               shinymetal skin substrate translucent uber
+               shinymetal skin substrate translucent uber spectralmix
 SAMPLERS     = bestcandidate lowdiscrepancy random stratified
 SHAPES       = cone cylinder disk heightfield hyperboloid loopsubdiv nurbs \
                paraboloid sphere trianglemesh
@@ -101,8 +102,8 @@ RENDERER_BINARY = bin/pbrt
 CORE_HEADERFILES = api.h camera.h color.h dynload.h film.h geometry.h \
                   kdtree.h light.h pbrt.h material.h mc.h mipmap.h octree.h \
                   paramset.h primitive.h reflection.h sampling.h scene.h \
-                  shape.h texture.h timer.h tonemap.h transform.h transport.h \
-                  volume.h 
+                  shape.h spectral_transfer.h texture.h timer.h tonemap.h \
+                  transform.h transport.h volume.h
 
 CORE_HEADERS := $(addprefix core/, $(CORE_HEADERFILES) )
 
