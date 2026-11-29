@@ -1,0 +1,4 @@
+Public synthetic primes and values, decimal. No key material.
+p=17 n=0,1,4,9,13,3; Q=1 S=4; nonresidue=3
+p=65537 n=0,1,4,9,81,3; Q=1 S=16; nonresidue=3
+p=23 n=0,1,4,9,5; Q=11 S=1; nonresidue=5
