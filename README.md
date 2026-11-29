@@ -69,3 +69,91 @@ Other software for importing and manipulating 3D models:
  * [Tiny OBJ Loader](https://github.com/syoyo/tinyobjloader) (by @syoyo)
  * [Tiny PLY](https://github.com/ddiakopoulos/tinyply) (by @ddiakopoulos)
  * [Open Asset Import Library](http://www.assimp.org/) (ASSIMP)
+
+## Texture label planning
+
+`TextureLabelPlan` (`include/TextureLabelPlan.h`, implemented in
+`libsrc/texture_label_graph.cc` and `libsrc/texture_label_solve.cc`) turns a
+UV-charted mesh into a discrete labeling problem for texture synthesis.
+
+### Chart texels
+
+For every face, the plan looks at the texels whose square has a *positive
+area* overlap with the face's UV triangle. A texel merely touched along an
+edge or at a corner does not count, and a texel containing only a triangle
+vertex or edge midpoint does not count either. Nodes are identified by
+`(chart, x, y)`: the same texel coordinate in two different charts yields two
+distinct nodes, so charts never share labels or colors by accident. Node
+order is chart, then row `y`, then column `x`. Inside one chart, orthogonally
+adjacent nodes are connected with weight `spatial_weight`; diagonal
+neighbors that only touch at a corner are not connected.
+
+### Seam weights use world length
+
+Consider a real geometric edge shared by two faces in *different* charts. The
+plan orients it from the smaller vertex index to the larger one and walks
+`t` from 0 to 1. On each side it collects the `t` values where the UV image
+of that edge crosses a vertical or horizontal texel line, merges values that
+coincide within `1e-12`, sorts the union, and emits one undirected edge per
+segment. The segment's midpoint picks the node on each side. The weight is
+
+    seam_weight * (world-space length of the geometric edge) * (segment's t length)
+
+so a seam contributes in proportion to the real surface distance it covers,
+not to the (possibly different) UV density on either side. Values that land
+exactly on a texel line are resolved by stepping an infinitesimal amount from
+the segment midpoint towards that face's UV corner opposite the shared edge;
+this keeps mirrored charts and charts of differing sampling density
+consistent. Contributions between the same pair of nodes are summed, and
+edges are sorted by `(a, b)` with `a < b`.
+
+All faces are unpacked on a private copy of the `TriMesh` (via
+`need_faces`/`need_across_edge`), so the input mesh and its lazily computed
+caches are never modified. Faces, `tstrips`, and grid inputs are supported.
+
+### Solving
+
+`solve` runs deterministic alpha-expansion over the fixed palette. For each
+label `alpha`, the binary subproblem "keep the current label or switch to
+`alpha`" is solved globally with a max-flow/min-cut on the exact
+Kolmogorov–Zabih construction. Each candidate is rescored from the original
+energy before acceptance, and a step is kept only if it improves the energy by
+more than `1e-10 * max(1, E_old)`. A full sweep with no accepted move sets
+`converged`. After the sweep budget is exhausted, `max_expansion_decrease`
+reports the largest still-available expansion improvement (computed from the
+final labeling, independently of the accepted trace); for a converged result
+it is at most the same tolerance.
+
+The energy is
+
+    E = sum_p unary[p, label[p]] + sum_{edges (p,q)} weight[p,q] * d(label[p], label[q])
+
+with `d(a,b) = sum_RGB |palette[a] - palette[b]| + 0.01 * (a != b)`.
+
+**Local optimality is not global optimality.** Alpha-expansion is a
+strong-move local search: it guarantees that no single-label expansion can
+improve the result, but a multi-label change can still lower the true energy.
+The trap used in the tests is a four-node patch initialized to a uniform
+label; switching any single node to the preferred color raises the energy,
+while switching the entire patch at once lowers it. Pointwise greedy descent
+stalls, alpha-expansion succeeds, and yet some other configuration may still
+be globally better. Do not treat `converged` as a certificate of a global
+optimum.
+
+### API sketch
+
+```cpp
+std::vector<std::array<std::array<double,2>,3>> uv; // per corner
+std::vector<unsigned> chart_ids;                    // per face
+triMesh::TextureLabelPlan plan(mesh, uv, chart_ids, width, height,
+                               palette, spatial_weight, seam_weight);
+
+triMesh::TextureLabelResult r =
+    plan.solve(unary, initial_labels, 64);
+```
+
+`nodes()` and `edges()` return const references. Invalid arguments (bad
+sizes, bad property lengths, malformed or non-manifold meshes, discontinuous
+same-chart UVs, overlapping same-chart UV triangles, bad labels or budgets)
+throw `std::invalid_argument`; more than 4096 effective nodes throws
+`std::length_error`.
