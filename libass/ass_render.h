@@ -49,11 +49,28 @@
 #define PARSED_FADE (1<<0)
 #define PARSED_A    (1<<1)
 
+// Hit-testing source data. One word describes a run of ASS_Event.Text bytes
+// that produced at least one glyph of the current frame.
+typedef struct {
+    size_t byte_start, byte_end;    // half-open raw UTF-8 byte range
+    int read_order;                 // owning event's ReadOrder
+} ASS_HitWord;
+
+// Per-pixel word id map for one produced fill bitmap, in that bitmap's layout.
+typedef struct ass_hit_pixel_map {
+    int width, height;
+    int *data;                      // row-major, width * height
+    size_t ref_count;
+} ASS_HitPixelMap;
+
 typedef struct {
     ASS_Image result;
     CompositeHashValue *source;
     unsigned char *buffer;
     size_t ref_count;
+    // source word per pixel of this image's fill (hit rendering only)
+    ASS_HitPixelMap *hit_map;
+    int hit_map_x, hit_map_y;       // screen position of map pixel (0, 0)
 } ASS_ImagePriv;
 
 typedef struct {
@@ -115,6 +132,10 @@ typedef struct {
     int x, y;
     Bitmap *bm, *bm_o, *bm_s;   // glyphs, outline, shadow bitmaps
     CompositeHashValue *image;
+    // hit-testing: word id of each glyph fill bitmap in this run
+    int *hit_ref_words;
+    // per-pixel word id of the combined fill bitmap (hit rendering only)
+    ASS_HitPixelMap *hit_bm_map;
 } CombinedBitmapInfo;
 
 typedef struct {
@@ -175,6 +196,9 @@ typedef struct glyph_info {
 
     ASS_Vector shift;
     Bitmap *bm, *bm_o;
+    // hit-testing: source word id of the glyph fill bitmap
+    int hit_word;
+    int hb_cluster;             // HarfBuzz cluster label, -1 if unshaped
 
     // next glyph in this cluster
     struct glyph_info *next;
@@ -315,6 +339,14 @@ struct ass_renderer {
     size_t num_emfonts;
     ASS_Settings settings;
     int render_id;
+    // hit-testing: while set, rendering records source provenance per pixel
+    bool hit;
+    bool hit_capture;           // capture parser source data this frame
+    // per-frame source words, captured during parsing; ids are glyph.hit_word
+    ASS_HitWord *hit_words;
+    size_t hit_n_words, hit_max_words;
+    int hit_next_word;          // next word id to hand out for this frame
+    bool hit_failed;            // a required allocation failed this frame
 
     ASS_Image *images_root;     // rendering result is stored here
     ASS_Image *prev_images_root;

@@ -34,6 +34,7 @@
 #include "ass_parse.h"
 #include "ass_priv.h"
 #include "ass_shaper.h"
+#include "ass_hit_test.h"
 
 #define MAX_GLYPHS_INITIAL 1024
 #define MAX_LINES_INITIAL 64
@@ -195,6 +196,8 @@ void ass_renderer_done(ASS_Renderer *render_priv)
         FT_Done_FreeType(render_priv->ftlibrary);
     free(render_priv->eimg);
 
+    ass_hit_free(render_priv);
+
     free(render_priv->settings.default_font);
     free(render_priv->settings.default_family);
 
@@ -210,7 +213,9 @@ void ass_renderer_done(ASS_Renderer *render_priv)
 static ASS_Image *my_draw_bitmap(unsigned char *bitmap, int bitmap_w,
                                  int bitmap_h, int stride, int dst_x,
                                  int dst_y, uint32_t color,
-                                 CompositeHashValue *source)
+                                 CompositeHashValue *source,
+                                 ASS_HitPixelMap *hit_map,
+                                 int hit_map_x, int hit_map_y)
 {
     ASS_ImagePriv *img = malloc(sizeof(ASS_ImagePriv));
     if (!img) {
@@ -231,7 +236,10 @@ static ASS_Image *my_draw_bitmap(unsigned char *bitmap, int bitmap_w,
     ass_cache_inc_ref(source);
     img->buffer = source ? NULL : bitmap;
     img->ref_count = 0;
-
+    img->hit_map = hit_map;
+    img->hit_map_x = hit_map_x;
+    img->hit_map_y = hit_map_y;
+    ass_hit_map_ref(hit_map);
     return &img->result;
 }
 
@@ -320,7 +328,8 @@ static ASS_Image **render_glyph_i(RenderContext *state,
                                   Bitmap *bm, int dst_x, int dst_y,
                                   uint32_t color, uint32_t color2, int brk,
                                   ASS_Image **tail, unsigned type,
-                                  CompositeHashValue *source)
+                                  CompositeHashValue *source,
+                                  ASS_HitPixelMap *hit_map)
 {
     ASS_Renderer *render_priv = state->renderer;
     int i, j, x0, y0, x1, y1, cx0, cy0, cx1, cy1, sx, sy, zx, zy;
@@ -330,6 +339,7 @@ static ASS_Image **render_glyph_i(RenderContext *state,
     dst_x += bm->left;
     dst_y += bm->top;
     brk -= dst_x;
+    const int map_x = dst_x, map_y = dst_y;
 
     // we still need to clip against screen boundaries
     zx = x2scr_pos_scaled(render_priv, 0);
@@ -388,7 +398,8 @@ static ASS_Image **render_glyph_i(RenderContext *state,
             if (lbrk > r[j].x1) lbrk = r[j].x1;
             img = my_draw_bitmap(bm->buffer + r[j].y0 * bm->stride + r[j].x0,
                                  lbrk - r[j].x0, r[j].y1 - r[j].y0, bm->stride,
-                                 dst_x + r[j].x0, dst_y + r[j].y0, color, source);
+                                 dst_x + r[j].x0, dst_y + r[j].y0, color, source,
+                                 hit_map, map_x, map_y);
             if (!img) break;
             img->type = type;
             *tail = img;
@@ -398,7 +409,8 @@ static ASS_Image **render_glyph_i(RenderContext *state,
             if (lbrk < r[j].x0) lbrk = r[j].x0;
             img = my_draw_bitmap(bm->buffer + r[j].y0 * bm->stride + lbrk,
                                  r[j].x1 - lbrk, r[j].y1 - r[j].y0, bm->stride,
-                                 dst_x + lbrk, dst_y + r[j].y0, color2, source);
+                                 dst_x + lbrk, dst_y + r[j].y0, color2, source,
+                                 hit_map, map_x, map_y);
             if (!img) break;
             img->type = type;
             *tail = img;
@@ -424,12 +436,12 @@ static ASS_Image **render_glyph_i(RenderContext *state,
 static ASS_Image **
 render_glyph(RenderContext *state, Bitmap *bm, int dst_x, int dst_y,
              uint32_t color, uint32_t color2, int brk, ASS_Image **tail,
-             unsigned type, CompositeHashValue *source)
+             unsigned type, CompositeHashValue *source, ASS_HitPixelMap *hit_map)
 {
     // Inverse clipping in use?
     if (state->clip_mode)
         return render_glyph_i(state, bm, dst_x, dst_y, color, color2,
-                              brk, tail, type, source);
+                              brk, tail, type, source, hit_map);
 
     // brk is absolute
     // color = color left of brk
@@ -443,6 +455,7 @@ render_glyph(RenderContext *state, Bitmap *bm, int dst_x, int dst_y,
     dst_x += bm->left;
     dst_y += bm->top;
     brk -= dst_x;
+    const int map_x = dst_x, map_y = dst_y;
 
     // clipping
     clip_x0 = FFMINMAX(state->clip_x0, 0, render_priv->width);
@@ -475,7 +488,8 @@ render_glyph(RenderContext *state, Bitmap *bm, int dst_x, int dst_y,
             brk = b_x1;
         img = my_draw_bitmap(bm->buffer + bm->stride * b_y0 + b_x0,
                              brk - b_x0, b_y1 - b_y0, bm->stride,
-                             dst_x + b_x0, dst_y + b_y0, color, source);
+                             dst_x + b_x0, dst_y + b_y0, color, source,
+                             hit_map, map_x, map_y);
         if (!img) return tail;
         img->type = type;
         *tail = img;
@@ -486,7 +500,8 @@ render_glyph(RenderContext *state, Bitmap *bm, int dst_x, int dst_y,
             brk = b_x0;
         img = my_draw_bitmap(bm->buffer + bm->stride * b_y0 + brk,
                              b_x1 - brk, b_y1 - b_y0, bm->stride,
-                             dst_x + brk, dst_y + b_y0, color2, source);
+                             dst_x + brk, dst_y + b_y0, color2, source,
+                             hit_map, map_x, map_y);
         if (!img) return tail;
         img->type = type;
         *tail = img;
@@ -831,7 +846,7 @@ static ASS_Image *render_text(RenderContext *state)
 
         tail =
             render_glyph(state, info->bm_s, info->x, info->y, info->c[3], 0,
-                         1000000, tail, IMAGE_TYPE_SHADOW, info->image);
+                         1000000, tail, IMAGE_TYPE_SHADOW, info->image, NULL);
     }
 
     for (unsigned i = 0; i < n_bitmaps; i++) {
@@ -845,7 +860,8 @@ static ASS_Image *render_text(RenderContext *state)
         } else {
             tail =
                 render_glyph(state, info->bm_o, info->x, info->y, info->c[2],
-                             0, 1000000, tail, IMAGE_TYPE_OUTLINE, info->image);
+                             0, 1000000, tail, IMAGE_TYPE_OUTLINE, info->image,
+                             NULL);
         }
     }
 
@@ -860,21 +876,25 @@ static ASS_Image *render_text(RenderContext *state)
                 tail =
                     render_glyph(state, info->bm, info->x, info->y,
                                  info->c[0], 0, 1000000, tail,
-                                 IMAGE_TYPE_CHARACTER, info->image);
+                                 IMAGE_TYPE_CHARACTER, info->image,
+                                 info->hit_bm_map);
             else
                 tail =
                     render_glyph(state, info->bm, info->x, info->y,
                                  info->c[1], 0, 1000000, tail,
-                                 IMAGE_TYPE_CHARACTER, info->image);
+                                 IMAGE_TYPE_CHARACTER, info->image,
+                                 info->hit_bm_map);
         } else if (info->effect_type == EF_KARAOKE_KF) {
             tail =
                 render_glyph(state, info->bm, info->x, info->y, info->c[0],
                              info->c[1], info->effect_timing, tail,
-                             IMAGE_TYPE_CHARACTER, info->image);
+                             IMAGE_TYPE_CHARACTER, info->image,
+                             info->hit_bm_map);
         } else
             tail =
                 render_glyph(state, info->bm, info->x, info->y, info->c[0],
-                             0, 1000000, tail, IMAGE_TYPE_CHARACTER, info->image);
+                             0, 1000000, tail, IMAGE_TYPE_CHARACTER, info->image,
+                             info->hit_bm_map);
     }
 
     *tail = 0;
@@ -1412,7 +1432,6 @@ get_bitmap_glyph(RenderContext *state, GlyphInfo *info,
     info->bm = ass_cache_get(render_priv->cache.bitmap_cache, &key, state);
     if (!info->bm || !info->bm->buffer)
         info->bm = NULL;
-
     *pos_o = *pos;
 
     OutlineHashKey ol_key;
@@ -2054,6 +2073,7 @@ static bool parse_events(RenderContext *state, ASS_Event *event)
     ASS_Renderer *render_priv = state->renderer;
 
     char *p = event->Text, *q;
+    const char *event_text_start = event->Text;
 
     // Event parsing.
     while (true) {
@@ -2062,6 +2082,7 @@ static bool parse_events(RenderContext *state, ASS_Event *event)
         // get next char, executing style override
         // this affects render_context
         unsigned code = 0;
+        const char *char_start = NULL;
         while (*p) {
             if ((*p == '{') && (q = strchr(p, '}'))) {
                 p = ass_parse_tags(state, p, q, 1., false);
@@ -2079,6 +2100,7 @@ static bool parse_events(RenderContext *state, ASS_Event *event)
                 p = q;
                 break;
             } else {
+                char_start = p;
                 code = ass_get_next_char(state, &p);
                 break;
             }
@@ -2108,6 +2130,18 @@ static bool parse_events(RenderContext *state, ASS_Event *event)
 
         // Clear current GlyphInfo
         memset(info, 0, sizeof(GlyphInfo));
+
+        // Record the raw source range this glyph was parsed from.
+        info->hit_word = -1;
+        info->hb_cluster = -1;
+        if (render_priv->hit_capture) {
+            if (!drawing_text.str && code != '\n' && code != '\r' && char_start) {
+                size_t start = char_start - event_text_start;
+                size_t len = ass_hit_char_len(char_start, state->wrap_style);
+                info->hit_word = ass_hit_word_begin(render_priv, event->ReadOrder,
+                                                    start, start + len);
+            }
+        }
 
         // Parse drawing
         if (drawing_text.str) {
@@ -2443,12 +2477,67 @@ static double restore_blur(int qblur)
     return sigma * sigma;
 }
 
+// Saves the geometry needed to resolve the provenance map of a composite
+// bitmap, because ass_cache_get() frees the caller's bitmaps array.
+typedef struct {
+    const Bitmap *bm;
+    int pos_x, pos_y;
+    int word;
+} HitCompositeRef;
+
+static ASS_HitPixelMap *build_hit_bm_map(const HitCompositeRef *refs,
+                                         size_t n_refs, const Bitmap *dst)
+{
+    if (!dst || !dst->buffer || !n_refs)
+        return NULL;
+    ASS_HitPixelMap *map = ass_hit_map_new(dst->w, dst->h);
+    if (!map)
+        return NULL;
+    for (int i = 0; i < dst->w * dst->h; i++)
+        map->data[i] = -1;
+
+    for (size_t i = 0; i < n_refs; i++) {
+        const Bitmap *src = refs[i].bm;
+        if (!src || !src->buffer)
+            continue;
+        int x0 = refs[i].pos_x + src->left - dst->left;
+        int y0 = refs[i].pos_y + src->top - dst->top;
+        for (int y = 0; y < src->h; y++) {
+            int dy = y0 + y;
+            if (dy < 0 || dy >= dst->h)
+                continue;
+            for (int x = 0; x < src->w; x++) {
+                int dx = x0 + x;
+                if (dx < 0 || dx >= dst->w)
+                    continue;
+                if (src->buffer[y * src->stride + x])
+                    map->data[dy * dst->w + dx] = refs[i].word;
+            }
+        }
+    }
+    return map;
+}
+
+// Release hit-testing data attached to combined runs from a previous frame.
+static void clear_hit_combined(TextInfo *text_info)
+{
+    for (unsigned i = 0; i < text_info->n_bitmaps; i++) {
+        CombinedBitmapInfo *info = &text_info->combined_bitmaps[i];
+        ass_hit_map_unref(info->hit_bm_map);
+        info->hit_bm_map = NULL;
+        free(info->hit_ref_words);
+        info->hit_ref_words = NULL;
+    }
+    text_info->n_bitmaps = 0;
+}
+
 // Convert glyphs to bitmaps, combine them, apply blur, generate shadows.
 static void render_and_combine_glyphs(RenderContext *state,
                                       double device_x, double device_y)
 {
     ASS_Renderer *render_priv = state->renderer;
     TextInfo *text_info = &state->text_info;
+    clear_hit_combined(text_info);
     int left = render_priv->settings.left_margin;
     device_x = (device_x - left) * render_priv->par_scale_x + left;
     unsigned nb_bitmaps = 0;
@@ -2531,6 +2620,12 @@ static void render_and_combine_glyphs(RenderContext *state,
                 current_info->bitmaps = malloc(MAX_SUB_BITMAPS_INITIAL * sizeof(BitmapRef));
                 if (!current_info->bitmaps)
                     continue;
+                current_info->hit_ref_words = NULL;
+                current_info->hit_bm_map = NULL;
+                if (render_priv->hit_capture) {
+                    current_info->hit_ref_words =
+                        malloc(MAX_SUB_BITMAPS_INITIAL * sizeof(int));
+                }
 
                 current_info->max_bitmap_count = MAX_SUB_BITMAPS_INITIAL;
 
@@ -2552,6 +2647,9 @@ static void render_and_combine_glyphs(RenderContext *state,
                 size_t new_size = 2 * current_info->max_bitmap_count;
                 if (!ASS_REALLOC_ARRAY(current_info->bitmaps, new_size))
                     continue;
+                if (render_priv->hit_capture) {
+                    ASS_REALLOC_ARRAY(current_info->hit_ref_words, new_size);
+                }
 
                 current_info->max_bitmap_count = new_size;
             }
@@ -2559,6 +2657,10 @@ static void render_and_combine_glyphs(RenderContext *state,
             current_info->bitmaps[current_info->bitmap_count].bm_o = info->bm_o;
             current_info->bitmaps[current_info->bitmap_count].pos   = pos;
             current_info->bitmaps[current_info->bitmap_count].pos_o = pos_o;
+            if (render_priv->hit_capture) {
+                if (current_info->hit_ref_words)
+                    current_info->hit_ref_words[current_info->bitmap_count] = info->hit_word;
+            }
             current_info->bitmap_count++;
 
             current_info->x = FFMIN(current_info->x, pos.x);
@@ -2570,6 +2672,9 @@ static void render_and_combine_glyphs(RenderContext *state,
         CombinedBitmapInfo *info = &combined_info[i];
         if (!info->bitmap_count) {
             free(info->bitmaps);
+            info->bitmaps = NULL;
+            free(info->hit_ref_words);
+            info->hit_ref_words = NULL;
             continue;
         }
 
@@ -2588,9 +2693,26 @@ static void render_and_combine_glyphs(RenderContext *state,
         key.filter = info->filter;
         key.bitmap_count = info->bitmap_count;
         key.bitmaps = info->bitmaps;
+        // Snapshot the glyph geometry before ass_cache_get() frees the array.
+        HitCompositeRef *hit_refs = NULL;
+        size_t hit_nrefs = 0;
+        if (render_priv->hit_capture && info->bitmap_count) {
+            hit_refs = malloc(info->bitmap_count * sizeof(*hit_refs));
+            if (hit_refs) {
+                for (size_t j = 0; j < info->bitmap_count; j++) {
+                    hit_refs[j].bm = info->bitmaps[j].bm;
+                    hit_refs[j].pos_x = info->bitmaps[j].pos.x;
+                    hit_refs[j].pos_y = info->bitmaps[j].pos.y;
+                    hit_refs[j].word = info->hit_ref_words ? info->hit_ref_words[j] : -1;
+                }
+                hit_nrefs = info->bitmap_count;
+            }
+        }
         CompositeHashValue *val = ass_cache_get(render_priv->cache.composite_cache, &key, render_priv);
-        if (!val)
+        if (!val) {
+            free(hit_refs);
             continue;
+        }
 
         if (val->bm.buffer)
             info->bm = &val->bm;
@@ -2599,6 +2721,14 @@ static void render_and_combine_glyphs(RenderContext *state,
         if (val->bm_s.buffer)
             info->bm_s = &val->bm_s;
         info->image = val;
+        if (hit_refs) {
+            info->hit_bm_map = build_hit_bm_map(hit_refs, hit_nrefs, info->bm);
+            free(hit_refs);
+            // A fill bitmap without a provenance map would silently drop
+            // hits; treat it as an allocation failure for this frame.
+            if (info->bm && !info->hit_bm_map)
+                render_priv->hit_failed = true;
+        }
         continue;
     }
 
@@ -2782,7 +2912,7 @@ static void add_background(RenderContext *state, EventImages *event_images)
     uint32_t clr = state->c[3];
     ass_apply_fade(&clr, state->fade);
     ASS_Image *img = my_draw_bitmap(nbuffer, w, h, w, left, top,
-                                    clr, NULL);
+                                    clr, NULL, NULL, 0, 0);
     if (img) {
         img->next = event_images->imgs;
         event_images->imgs = img;
@@ -2833,6 +2963,51 @@ ass_render_event(RenderContext *state, ASS_Event *event,
         ass_msg(render_priv->library, MSGL_ERR, "Failed to shape text");
         free_render_context(state);
         return false;
+    }
+
+    // Merge the source ranges of all glyphs that HarfBuzz shaped into one
+    // cluster, and give every glyph of the cluster (including glyphs appended
+    // by the shaper) the same word id. Glyphs sharing a cluster label form a
+    // contiguous range of the input array.
+    if (render_priv->hit_capture) {
+        for (int i = 0; i < text_info->length; i++) {
+            GlyphInfo *g = &text_info->glyphs[i];
+            int label = g->hb_cluster;
+            if (label < 0)
+                continue;
+            int first = i, last = i;
+            for (int j = 0; j < text_info->length; j++) {
+                if (text_info->glyphs[j].hb_cluster == label) {
+                    if (j < first) first = j;
+                    if (j > last) last = j;
+                }
+            }
+            // The word of the cluster covers all its source characters.
+            int word = -1;
+            size_t ws = SIZE_MAX, we = 0;
+            for (int j = first; j <= last; j++) {
+                int ow = text_info->glyphs[j].hit_word;
+                if (ow < 0)
+                    continue;
+                if (word < 0)
+                    word = ow;
+                const ASS_HitWord *other = &render_priv->hit_words[ow];
+                if (other->byte_start < ws) ws = other->byte_start;
+                if (other->byte_end > we) we = other->byte_end;
+            }
+            if (word < 0)
+                continue;
+            ASS_HitWord *w = &render_priv->hit_words[word];
+            w->byte_start = ws;
+            w->byte_end = we;
+            for (int j = first; j <= last; j++) {
+                if (text_info->glyphs[j].hb_cluster != label)
+                    continue;
+                text_info->glyphs[j].hit_word = word;
+                for (GlyphInfo *cur = text_info->glyphs[j].next; cur; cur = cur->next)
+                    cur->hit_word = word;
+            }
+        }
     }
 
     retrieve_glyphs(state);
@@ -3009,6 +3184,9 @@ ass_render_event(RenderContext *state, ASS_Event *event,
     if (state->border_style == 4)
         add_background(state, event_images);
 
+    if (render_priv->hit)
+        clear_hit_combined(text_info);
+
     ass_shaper_cleanup(state->shaper, text_info);
     free_render_context(state);
 
@@ -3092,6 +3270,14 @@ ass_start_frame(ASS_Renderer *render_priv, ASS_Track *track,
     render_priv->prev_images_root = render_priv->images_root;
     render_priv->images_root = NULL;
 
+    // Hit testing collects a frame-wide source table as events are parsed.
+    if (render_priv->hit) {
+        ass_hit_reset(render_priv);
+        render_priv->hit_capture = true;
+    } else {
+        render_priv->hit_capture = false;
+    }
+
     check_cache_limits(render_priv, &render_priv->cache);
 
     return true;
@@ -3147,12 +3333,16 @@ shift_event(ASS_Renderer *render_priv, EventImages *ei, int shift)
     ASS_Image *cur = ei->imgs;
     while (cur) {
         cur->dst_y += shift;
+        ASS_ImagePriv *priv = (ASS_ImagePriv *) cur;
+        priv->hit_map_y += shift;
         // clip top and bottom
         if (cur->dst_y < 0) {
             int clip = -cur->dst_y;
             cur->h -= clip;
             cur->bitmap += clip * cur->stride;
             cur->dst_y = 0;
+            // The hit map is indexed relative to the bitmap's first row.
+            priv->hit_map_y += clip;
         }
         if (cur->dst_y + cur->h >= render_priv->height) {
             int clip = cur->dst_y + cur->h - render_priv->height;
@@ -3352,6 +3542,7 @@ static ASS_Image *ass_free_image(ASS_Image *img) {
 
     ASS_ImagePriv *priv = (ASS_ImagePriv *) img;
     ass_cache_dec_ref(priv->source);
+    ass_hit_map_unref(priv->hit_map);
     ass_aligned_free(priv->buffer);
     free(priv);
 

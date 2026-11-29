@@ -42,6 +42,37 @@ and there are no stability guarantees for these manual defines.
   - `2` enable additional asserts that may seriously impact performance
   - `3` additionally assert assumptions usually pledged to the compiler for optimization purposes
 
+Hit-testing API
+---------------
+
+`ass_render_hit_snapshot()` renders one frame and returns an `ASS_HitSnapshot`
+mapping the visible file pixels back to the dialogue source. Query a pixel of
+the final video frame with `ass_hit_snapshot_query()`; on a hit it fills an
+`ASS_Hit` with the event's `ReadOrder` and a byte range. Release the snapshot
+with `ass_hit_snapshot_free()` (safe on `NULL`).
+
+Byte rules:
+
+- `byte_start`/`byte_end` are a half-open range into the raw UTF-8 bytes of
+  `ASS_Event.Text` as stored in the track, not into any re-encoded text.
+- Override tags (`{...}`) and line breaks (`\N`, `\n`, hard newlines) have no
+  glyph source and are never reported on their own.
+- Escapes are counted as raw bytes: `\h`, `\{`, `\}` and `\n`/`\N` cover
+  exactly the bytes they occupy in the source.
+- A HarfBuzz cluster (ligature, base plus combining marks, ...) reports one
+  range spanning all source characters it consumed, including any override
+  bytes in between.
+- Drawing-mode content has no textual source and clears the pixel.
+
+Lifetime rules:
+
+- The snapshot is independent of the renderer, the track and all caches. It
+  remains queryable after further `ass_render_frame()` calls, after the track
+  is freed, and after the renderer is destroyed.
+- Repeated and out-of-order queries return the same result.
+- The snapshot covers the configured `frame_width` × `frame_height` pixels;
+  out-of-frame or empty pixels return 0 and leave the output untouched.
+
 Information about the ASS format:
 =================================
 - [ASS format overview](https://github.com/libass/libass/wiki/ASS-File-Format-Guide)

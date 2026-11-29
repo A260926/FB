@@ -22,6 +22,7 @@
 
 #include <stdio.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include "ass_types.h"
 
 #define LIBASS_VERSION 0x01705000
@@ -616,6 +617,57 @@ void ass_set_cache_limits(ASS_Renderer *priv, int glyph_max,
  */
 ASS_Image *ass_render_frame(ASS_Renderer *priv, ASS_Track *track,
                             long long now, int *detect_change);
+
+/*
+ * Hit testing: map video-frame pixels back to the source text of the
+ * dialogue that produced the visible fill there.
+ *
+ * A snapshot is independent of the renderer, track and cache; it remains
+ * valid after ass_render_frame() calls, ass_free_track() and
+ * ass_renderer_done(), until it is released with ass_hit_snapshot_free().
+ *
+ * Byte ranges refer to the raw UTF-8 bytes of ASS_Event.Text (the string
+ * as stored in the track), as a half-open [byte_start, byte_end) range.
+ * Escape sequences such as \h or \{ cover both of their source bytes;
+ * line breaks (\N, \n, hard newlines) and drawing-mode content have no
+ * glyph source. Clusters that HarfBuzz shapes into a single unit (ligatures,
+ * combining marks) report one range spanning all consumed source characters.
+ */
+typedef struct ass_hit_snapshot ASS_HitSnapshot;
+
+typedef struct {
+    int read_order;             // ASS_Event.ReadOrder of the owning event
+    size_t byte_start;          // byte range in ASS_Event.Text, inclusive
+    size_t byte_end;            // byte range in ASS_Event.Text, exclusive
+} ASS_Hit;
+
+/**
+ * \brief Render a frame and build a hit-test snapshot for it.
+ * \param priv renderer handle
+ * \param track subtitle track
+ * \param now video timestamp in milliseconds
+ * \return snapshot, or NULL on allocation failure
+ *
+ * The snapshot covers the configured frame_width x frame_height pixels.
+ * Coordinates passed to ass_hit_snapshot_query() are pixels of the final
+ * video frame, with (0, 0) at the top-left corner. A valid but empty
+ * snapshot (no active event, or no glyphs) is still returned.
+ */
+ASS_HitSnapshot *ass_render_hit_snapshot(ASS_Renderer *priv, ASS_Track *track,
+                                         long long now);
+
+/**
+ * \brief Query the source of the visible fill at a pixel.
+ * \return 1 and writes *out on a hit, 0 and leaves *out untouched otherwise
+ * (out-of-frame or empty pixel).
+ */
+int ass_hit_snapshot_query(const ASS_HitSnapshot *snapshot, int x, int y,
+                           ASS_Hit *out);
+
+/**
+ * \brief Free a snapshot. Passing NULL is allowed.
+ */
+void ass_hit_snapshot_free(ASS_HitSnapshot *snapshot);
 
 
 /*

@@ -737,6 +737,27 @@ static bool shape_harfbuzz(ASS_Shaper *shaper, GlyphInfo *glyphs, size_t len)
 
         shape_harfbuzz_process_run(glyphs, buf,
                 shaper->whole_text_layout ? 0 : offset - lead_context);
+        // Record HarfBuzz's cluster grouping on the input glyphs, so the
+        // renderer can merge all source words shaped into one cluster. The
+        // cluster start of each output glyph partitions the run into groups;
+        // every input position takes the greatest start not exceeding it.
+        {
+            int run_start = offset;
+            int run_end = i + 1;
+            int base = shaper->whole_text_layout ? 0 : offset - lead_context;
+            hb_glyph_info_t *ginfo = hb_buffer_get_glyph_infos(buf, NULL);
+            int nglyphs = hb_buffer_get_length(buf);
+            for (int pos = run_start; pos < run_end; pos++) {
+                int best = -1;
+                for (int g = 0; g < nglyphs; g++) {
+                    int idx = (int) ginfo[g].cluster + base;
+                    if (idx <= pos && idx > best)
+                        best = idx;
+                }
+                if (best >= run_start)
+                    glyphs[pos].hb_cluster = best;
+            }
+        }
         hb_buffer_reset(buf);
 
         hb_font_destroy(font);

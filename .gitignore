@@ -42,3 +42,6 @@ Makefile.in
 
 # Meson
 /subprojects
+
+# Task build artifacts
+/.task-build
