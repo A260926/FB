@@ -477,12 +477,68 @@ struct SOpcodeProp {
 struct SATracer {
    uint8  Regist[16];                            // Defines the type of information contained in each g.p. register
    uint32 Value[16];                             // Meaning depends on the value of Regist[i]
+   // The following arrays implement a small value-range analysis used for
+   // finding the length of switch/case jump tables. See UpdateRangeTracer().
+   uint8  RangeValid[16];                        // Entry i holds a proven number of values
+   uint32 RangeHigh[16];                         // Entry i: highest possible value (inclusive)
+   uint8  RangeWidth[16];                        // Entry i: width of the compare that proved the range (32 or 64)
+   uint8  ZeroExt[16];                           // Entry i: high 32 bits known to be zero (after a 32 bit write)
+   uint8  PendingValid;                          // A compare is waiting for a ja/jae
+   uint8  PendingReg;                            // Register compared
+   uint8  PendingWidth;                          // Width of the compare
+   uint32 PendingHigh;                           // Highest value allowed on the fall-through path
+   uint8  ElemIndex[16];                         // Entry i was loaded as an array element using this index register (16 = none)
+   uint8  ElemValid[16];                         // Entry i carries a proven table bound from the load
+   uint32 ElemCount[16];                         // Bound carried by the array element in entry i
    void Reset() {                                // Set to zero
-      *(uint64*)Regist = 0; *(uint64*)(Regist+8) = 0; 
+      *(uint64*)Regist = 0; *(uint64*)(Regist+8) = 0;
+      memset(RangeValid, 0, sizeof(RangeValid));
+      memset(ZeroExt, 0, sizeof(ZeroExt));
+      memset(ElemIndex, 16, sizeof(ElemIndex));
+      memset(ElemValid, 0, sizeof(ElemValid));
+      PendingValid = 0;
    }
 };
 
-// Structure for defining section 
+// Structure for a use of one jump/call table by one indirect jump.
+// Multiple uses of the same table are merged by taking the longest length.
+struct SJumpTableUse {
+   int32   Section;                              // Section of the indirect jump
+   uint32  Offset;                               // Offset of the indirect jump
+   int32   FunctionIndex;                        // Function containing the indirect jump
+   int32   TableSection;                         // Section of table
+   uint32  TableOffset;                          // Offset of table into section
+   uint32  Length;                               // Longest table length found at this use (0 = unknown)
+   int32   operator < (const SJumpTableUse & y) const { // Sort by use address and table
+      return Section < y.Section || (Section == y.Section && (Offset < y.Offset
+         || (Offset == y.Offset && (TableSection < y.TableSection
+         || (TableSection == y.TableSection && TableOffset < y.TableOffset)))));}
+   int operator == (const SJumpTableUse & y) const {
+      return Section == y.Section && Offset == y.Offset
+         && TableSection == y.TableSection && TableOffset == y.TableOffset;}
+};
+
+// Structure for a jump/call table found during pass 1. A table may be used by
+// several indirect jumps. Each use contributes a length: the length proven by
+// an index range guard if there is one, or the length found by the classic
+// heuristic otherwise. The table length is the maximum over all uses, so the
+// result does not depend on the order in which the uses are found. See
+// FormJumpTable(), FinalizeJumpTables() and ProcessJumpTable().
+struct SJumpTableRecord {
+   int32   Section;                              // Section of table
+   uint32  Offset;                               // Offset of table into section
+   uint32  Size;                                 // Size of each table entry (bytes)
+   uint32  RefPoint;                             // Symbol old index of reference point if RelType = 0x10
+   uint32  RelType;                              // Relocation type: 1 = direct, 4 = image relative, 0x10 = relative to ref. point
+   uint32  TargetType;                           // Symbol type for table targets (0x82 = jump, 0x83 = call)
+   uint32  HeuristicLength;                      // Entries covered by the classic traversal
+   int32   operator < (const SJumpTableRecord & y) const { // Sort by table address
+      return Section < y.Section || (Section == y.Section && Offset < y.Offset);}
+   int     operator == (const SJumpTableRecord & y) const {
+      return Section == y.Section && Offset == y.Offset;}
+};
+
+// Structure for defining section
 struct SASection {
    uint8 * Start;                                // Point to start of binary data
    uint32  SectionAddress;                       // Address of section (image relative)
@@ -654,7 +710,9 @@ protected:
    CSList<SASection> Sections;                   // List of sections. First is 0
    CSList<SARelocation> Relocations;             // List of cross references. First is 0
    CMemoryBuffer NameBuffer;                     // String buffer for names of sections. First is 0.
-   CSList<SFunctionRecord> FunctionList;         // List of functions 
+   CSList<SFunctionRecord> FunctionList;         // List of functions
+   CSList<SJumpTableRecord> JumpTables;          // List of jump/call tables found during pass 1
+   CSList<SJumpTableUse> JumpTableUses;          // List of uses of jump/call tables
    int64   ImageBase;                            // Image base for executable files
    uint32  ExeType;                              // File type: 0 = object, 1 = position independent shared object, 2 = executable
    uint32  RelocationsInSource;                  // Number of relocations in source file
@@ -720,10 +778,30 @@ protected:
    void    CheckForNops();                       // Check if warnings are caused by multi-byte NOP
    void    UpdateSymbols();                      // Find unnamed symbols, determine symbol types, update symbol list, call CheckJumpTarget if jump/call
    void    UpdateTracer();                       // Trace register values
+   void    UpdateRangeTracer();                  // Trace and prove value ranges of switch indices
+   uint32  DestRegister();                       // General purpose register written by the current instruction
+   int     IsCmpImm(uint32 * Reg, uint32 * Imm, uint32 * Size);// Is this a compare of a register with a constant?
+   int     WritesFlags();                        // Does the current instruction write the flags?
+   int     IsArrayElementLoad(uint32 * Reg, uint32 * IndexReg);// Is this a load of an array element?
+   int     IsEqualWidthCopy(uint32 Dest);        // Is this an equal-width register copy?
+   uint32  CopySource();                         // Register copied by the current instruction
+   int     IsConditionalJump();                  // Is this a conditional jump?
+   int     IsGuardJump();                        // Is this the ja or jae of a range guard?
+   int     IsJumpAbove();                        // Is this a ja rather than a jae?
+   int     IsUnconditionalJump();                // Is this an unconditional jump or return?
+   int     IsCall();                             // Is this a call instruction?
+   void    FormJumpTable(uint32 symi, uint32 RelType);// Register a jump/call table found at an indirect jump
+   void    NoteJumpTableUse(uint32 TableIndex, uint32 IndexReg, uint32 ExtraBound);// Record a table use and its proven length
+   void    ClearRangeState();                    // Forget index range proofs at a control flow join
+   uint32  GetProvenCount(uint32 Reg);           // Number of entries proven from the index range in Reg
+   uint32  GetRegisterBound(uint32 Reg);         // Longest table length proven for a register
+
+   void    FinalizeJumpTables();                 // Determine jump table lengths and follow targets
+   void    ProcessJumpTable(SJumpTableRecord & Table, uint32 Length);// Follow one jump table
    void    MarkCodeAsDubious();                  // Remember that this may be data in a code segment
    void    CheckRelocationTarget(uint32 IRel, uint32 TargetType, uint32 TargetSize);// Update relocation record and its target
    void    CheckJumpTarget(uint32 symi);         // Extend range of current function to jump target, if needed
-   void    FollowJumpTable(uint32 symi, uint32 RelType);// Check jump/call table and its targets
+   void    ExtendFunctionToTarget(uint32 funIndex, uint32 symi);// Extend a function to include a jump table target
    uint32  MakeMissingRelocation(int32 Section, uint32 Offset, uint32 RelType, uint32 TargetType, uint32 TargetScope, uint32 SourceSize = 0, uint32 RefPoint = 0); // Make a relocation and its target symbol from inline address
    void    CheckImportSymbol(uint32 symi);       // Check for indirect jump to import table entry
    void    CheckForFunctionBegin();              // Check if function begins at current position

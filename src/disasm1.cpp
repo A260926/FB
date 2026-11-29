@@ -450,8 +450,10 @@ CDisassembler::CDisassembler() {
     // Constructor
     Sections.PushZero();                          // Make first section entry zero
     Relocations.PushZero();                       // Make first relocation entry zero
-    NameBuffer.Push(0, 1);                        // Make first string entry zero   
+    NameBuffer.Push(0, 1);                        // Make first string entry zero
     FunctionList.PushZero();                      // Make first function entry zero
+    JumpTables.PushZero();                        // Make first jump table entry zero
+    JumpTableUses.PushZero();                     // Make first jump table use entry zero
     // Initialize variables
     Buffer = 0;
     InstructionSetMax = InstructionSetAMDMAX = 0;
@@ -686,6 +688,10 @@ void CDisassembler::Go() {
         Pass1();
     }
 
+    // All jump/call table uses and index range proofs are now known. Decide
+    // the length of every table and follow its targets.
+    FinalizeJumpTables();
+
     // Put names on unnamed symbols
     Symbols.AssignNames();
 
@@ -794,6 +800,13 @@ void CDisassembler::Pass1() {
 
                 // Find any label here
                 FindLabels();
+
+                // Reset index range proofs at a label. The label may be
+                // reached from a path that is not visible here, so nothing
+                // proven before the label can be carried across it.
+                if (LabelBegin == IBegin && IBegin != 0) {
+                    ClearRangeState();
+                }
 
                 // Check if code
                 if (CodeMode < 4) {
@@ -1193,18 +1206,28 @@ void CDisassembler::CheckRelocationTarget(uint32 IRel, uint32 TargetType, uint32
 
 void CDisassembler::CheckJumpTarget(uint32 symi) {
     // Extend range of current function to jump target, if needed
+    ExtendFunctionToTarget(IFunction, symi);
+}
 
-    // Check if current section is valid
-    if (Section == 0 || Section >= Sections.GetNumEntries()) return;
+void CDisassembler::ExtendFunctionToTarget(uint32 funIndex, uint32 symi) {
+    // Extend function funIndex to include a jump target, if needed.
+    // The section is taken from the function itself so that the call works
+    // after pass 1, when the global Section no longer refers to the table's
+    // section.
 
     // Check if current function is valid
-    if (IFunction == 0 || IFunction >= FunctionList.GetNumEntries()) return;
+    if (funIndex == 0 || funIndex >= FunctionList.GetNumEntries()) return;
+
+    int32 FunSection = FunctionList[funIndex].Section;
+
+    // Check if current section is valid
+    if (FunSection <= 0 || (uint32)FunSection >= Sections.GetNumEntries()) return;
 
     // Check if target is in same section
-    if (Symbols[symi].Section != (int32)Section) return;
+    if (Symbols[symi].Section != FunSection) return;
 
     // Check if target extends current function
-    if (Symbols[symi].Offset > FunctionList[IFunction].End && Symbols[symi].Offset <= Sections[Section].InitSize) {
+    if (Symbols[symi].Offset > FunctionList[funIndex].End && Symbols[symi].Offset <= Sections[FunSection].InitSize) {
         // Target is after tentative end of current function but within section
 
         // Check if it is a known function
@@ -1214,10 +1237,10 @@ void CDisassembler::CheckJumpTarget(uint32 symi) {
                 return;
         }
         // Extend current function forward to include target offset
-        FunctionList[IFunction].End = Symbols[symi].Offset;
-        FunctionList[IFunction].Scope |= 0x10000;
+        FunctionList[funIndex].End = Symbols[symi].Offset;
+        FunctionList[funIndex].Scope |= 0x10000;
     }
-    else if (Symbols[symi].Offset < FunctionList[IFunction].Start) {
+    else if (Symbols[symi].Offset < FunctionList[funIndex].Start) {
         // Target is before tentative begin of current function but within section
 
         // Check if target is already in function table
@@ -1718,6 +1741,391 @@ void CDisassembler::UpdateTracer() {
 }
 
 
+void CDisassembler::UpdateRangeTracer() {
+    // Trace value ranges of registers used as switch indices.
+    // This is a small forward analysis proving an upper limit on an index from
+    // a range guard: a compare of a register with a constant immediately
+    // followed by a ja or jae. Only the fall-through path of the guard (the
+    // path where the branch is not taken) carries the range, so the index is
+    // not greater than the constant and the table has at most constant + 1
+    // entries.
+    //
+    // A compare may be preceded by a subtraction that normalizes the index.
+    // The bounded value is whatever the compare saw; the original input value
+    // is not reconstructed.
+    //
+    // The proof survives an instruction that does not change flags (such as
+    // mov or lea) and an equal-width register copy of the index. It is dropped
+    // when the index register or an alias that carries the proof is written,
+    // when an instruction changes the flags, at a call that may clobber
+    // registers, at an unconditional jump, and at a label or unknown join. For
+    // full 64 bit addressing the proof also requires that the high 32 bits of
+    // the index are known to be zero, which a 32 bit write guarantees.
+    //
+    // The proven bound is carried through an array element load and an
+    // optional base addition so that a jump through the loaded element
+    // inherits the bound of the index that selected it.
+    uint32 i;                                     // Loop counter
+
+    if (Opcodei == 0) return;
+
+    // Get the register written by this instruction, if any
+    uint32 DestReg = DestRegister();
+
+    // The index register of a memory operand, if any
+    uint32 IndexReg = 16;
+    if ((s.MFlags & 1) && s.IndexReg) IndexReg = s.IndexReg - 1;
+
+    // Capture what is known about the index before this instruction modifies
+    // anything. A load may both use and write the same register.
+    uint8  IndexValid = 0, IndexZeroExt = 0;
+    uint32 IndexHigh = 0, IndexCount = 0;
+    if (IndexReg < 16) {
+        IndexValid   = t.RangeValid[IndexReg];
+        IndexZeroExt = t.ZeroExt[IndexReg];
+        IndexHigh    = t.RangeHigh[IndexReg];
+        if (t.RangeValid[IndexReg] && IndexHigh != 0xFFFFFFFFu) IndexCount = IndexHigh + 1;
+        if (t.ElemValid[IndexReg] && t.ElemCount[IndexReg] > IndexCount) IndexCount = t.ElemCount[IndexReg];
+    }
+
+    // Capture any element bound carried by the destination before the write
+    uint8  DestElem = (DestReg < 16) ? t.ElemValid[DestReg] : 0;
+    uint32 DestElemCount = (DestReg < 16) ? t.ElemCount[DestReg] : 0;
+
+    // A compare of a register with a constant starts a possible range guard
+    // that must be confirmed by the immediately following ja or jae.
+    uint32 CmpReg, CmpImm, CmpSize;
+    int IsCmp = IsCmpImm(&CmpReg, &CmpImm, &CmpSize);
+
+    if (IsCmp) {
+        t.PendingValid = 1;
+        t.PendingReg   = (uint8)CmpReg;
+        t.PendingHigh  = CmpImm;
+        t.PendingWidth = (uint8)CmpSize;
+        return;
+    }
+
+    if (t.PendingValid) {
+        // The instruction after the compare. A ja or jae makes it a guard.
+        if (IsGuardJump()) {
+            uint8 Reg = t.PendingReg;
+            if (IsJumpAbove() && t.PendingHigh != 0xFFFFFFFFu) {
+                // ja: fall through when index <= imm
+                t.RangeValid[Reg] = 1;
+                t.RangeHigh[Reg]  = t.PendingHigh;
+                t.RangeWidth[Reg] = t.PendingWidth;
+                t.ElemValid[Reg]  = 0;
+            }
+            else if (!IsJumpAbove() && t.PendingHigh > 0) {
+                // jae: fall through when index < imm
+                t.RangeValid[Reg] = 1;
+                t.RangeHigh[Reg]  = t.PendingHigh - 1;
+                t.RangeWidth[Reg] = t.PendingWidth;
+                t.ElemValid[Reg]  = 0;
+            }
+        }
+        t.PendingValid = 0;
+    }
+
+    // An instruction that changes the flags destroys every older proof. The
+    // compare itself sets the flags but creates the pending proof instead.
+    if (!IsCmp && WritesFlags()) {
+        for (i = 0; i < 16; i++) t.RangeValid[i] = 0;
+    }
+
+    // A conditional jump other than the guard makes the fall-through path a
+    // join whose flag and register state cannot be trusted. Drop all proofs.
+    if (IsConditionalJump() && !IsGuardJump()) {
+        for (i = 0; i < 16; i++) t.RangeValid[i] = 0;
+    }
+
+    // An unconditional jump or return ends the block. A call may clobber any
+    // register, so no proof survives it either.
+    if (IsUnconditionalJump() || IsCall()) {
+        ClearRangeState();
+        return;
+    }
+
+    // An equal-width register copy carries the proof to the destination
+    if (DestReg < 16 && IsEqualWidthCopy(DestReg)) {
+        uint32 Src = CopySource();
+        if (Src < 16) {
+            t.RangeValid[DestReg] = t.RangeValid[Src];
+            t.RangeHigh[DestReg]  = t.RangeHigh[Src];
+            t.RangeWidth[DestReg] = t.RangeWidth[Src];
+            t.ElemValid[DestReg]  = t.ElemValid[Src];
+            t.ElemCount[DestReg]  = t.ElemCount[Src];
+            t.ElemIndex[DestReg]  = t.ElemIndex[Src];
+            // A 32 bit write clears the high 32 bits even when copying a
+            // register to itself. A 64 bit copy keeps the source's high bits.
+            t.ZeroExt[DestReg] = (s.OperandSize == 32) ? 1 : t.ZeroExt[Src];
+        }
+        return;
+    }
+
+    // An array element load. If the selecting index is guarded, the loaded
+    // element carries the bound. The bound applies to the element value, so a
+    // later base addition and register jump can still use it.
+    uint32 ElemReg, ElemIdx;
+    if (IsArrayElementLoad(&ElemReg, &ElemIdx)) {
+        t.RangeValid[ElemReg] = 0;
+        t.ElemIndex[ElemReg]  = 16;                // Index value is not preserved
+        t.ElemValid[ElemReg]  = 0;
+        t.ElemCount[ElemReg]  = 0;
+        if (ElemIdx < 16 && IndexValid && (IndexZeroExt || s.AddressSize != 64)) {
+            t.ElemValid[ElemReg] = 1;
+            t.ElemCount[ElemReg] = IndexCount;
+        }
+        t.ZeroExt[ElemReg] = (s.OperandSize == 32) ? 1 : 0;
+        return;
+    }
+
+    // Any other write to a register invalidates its range and element state
+    if (DestReg < 16) {
+        t.RangeValid[DestReg] = 0;
+        t.ElemValid[DestReg]  = 0;
+        t.ElemIndex[DestReg]  = 16;
+        t.ZeroExt[DestReg]    = (s.OperandSize == 32) ? 1 : 0;
+    }
+
+    // An addition combines an array element with a base. The bound of the
+    // element survives the addition.
+    if (DestReg < 16 && (Opcodei == 0x01 || Opcodei == 0x03 || Opcodei == 0x8D)) {
+        uint32 Src = (Opcodei == 0x03) ? s.RM : s.Reg;
+        if (DestElem) {
+            t.ElemValid[DestReg] = 1;
+            t.ElemCount[DestReg] = DestElemCount;
+        }
+        else if (Src < 16 && t.ElemValid[Src]) {
+            t.ElemValid[DestReg] = 1;
+            t.ElemCount[DestReg] = t.ElemCount[Src];
+        }
+    }
+}
+
+
+void CDisassembler::ClearRangeState() {
+    // Forget all index range proofs after a control flow join
+    t.PendingValid = 0;
+    memset(t.RangeValid, 0, sizeof(t.RangeValid));
+    memset(t.ElemValid, 0, sizeof(t.ElemValid));
+}
+
+
+uint32 CDisassembler::GetProvenCount(uint32 Reg) {
+    // Return the number of table entries proven for a register used as a
+    // direct table index, or zero if there is no usable proof.
+    if (Reg >= 16) return 0;
+    if (!t.RangeValid[Reg]) return 0;
+    if (s.AddressSize == 64 && !t.ZeroExt[Reg] && t.RangeWidth[Reg] != 64) {
+        // The index is used with full 64 bit addressing. A compare on the low
+        // 32 bits says nothing about the unknown high bits.
+        return 0;
+    }
+    if (t.RangeHigh[Reg] == 0xFFFFFFFFu) return 0;
+    return t.RangeHigh[Reg] + 1;
+}
+
+
+uint32 CDisassembler::GetRegisterBound(uint32 Reg) {
+    // Return the longest table length proven for a register, either as a
+    // directly guarded index or as a value loaded through a guarded index.
+    if (Reg >= 16) return 0;
+    uint32 Count = GetProvenCount(Reg);
+    if (t.ElemValid[Reg] && t.ElemCount[Reg] > Count) Count = t.ElemCount[Reg];
+    return Count;
+}
+
+
+int CDisassembler::IsCall() {
+    // Check if this is a call instruction
+    return Opcodei == 0xE8 || Opcodei == 0x2702 || Opcodei == 0x1A02 || Opcodei == 0x1B02
+        || Opcodei == 0x1C02 || Opcodei == 0x1D02;
+}
+
+
+uint32 CDisassembler::DestRegister() {
+    // Return the general purpose register written by this instruction, or 16.
+    uint32 Operand = s.Operands[0];
+    if (!(Operand & 0xFF) || !(Operand & 0x1000)) {
+        // No explicit register destination
+        return 16;
+    }
+    switch (Operand & 0xF0000) {
+    case 0x20000:
+        {
+            uint32 Reg = Get<uint8>(s.OpcodeStart2) & 7;
+            if (s.Prefixes[7] & 1) Reg |= 8;
+            return Reg;
+        }
+    case 0x30000:
+        return s.RM;
+    case 0x40000:
+        return s.Reg;
+    case 0x60000:
+        return s.Vreg;
+    }
+    if ((Operand & 0xFF) >= 0xA0 && (Operand & 0xFF) <= 0xA9) return 0;
+    return 16;
+}
+
+
+int CDisassembler::IsCmpImm(uint32 * Reg, uint32 * Imm, uint32 * Size) {
+    // Check if this instruction compares a register with a constant and give
+    // the register, the constant and the operation width (32 or 64).
+    // Returns 0 if this is not such a compare. Any output pointer may be zero.
+    //
+    // Opcodei is (map number << 8) | index. The immediate group 1 instructions
+    // 80, 81, 82 and 83 are in maps 1A, 1B, 1C and 1D with the index equal to
+    // the reg field. The compare is the /7 entry.
+    uint32 iReg;
+    uint32 Value = 0;
+    int    Is64 = 0;
+
+    switch (Opcodei) {
+    case 0x1A07: case 0x1B07: case 0x1C07: case 0x1D07:
+        // cmp r/m, imm. Destination operand must be a register.
+        if (!(s.Operands[0] & 0x1000)) return 0;
+        iReg = s.RM;
+        Is64 = (s.OperandSize == 64);
+        break;
+    case 0x3D:
+        // cmp eax/rax, imm
+        iReg = 0;
+        Is64 = (s.OperandSize == 64);
+        break;
+    default:
+        return 0;
+    }
+    if (s.OperandSize < 32) {
+        // A 16 bit compare leaves the upper bits of the register unchanged,
+        // so it cannot bound an index used with 32 or 64 bit addressing.
+        return 0;
+    }
+
+    // Read the immediate value from the immediate field
+    switch (s.ImmediateFieldSize) {
+    case 1:
+        Value = Get<uint8>(s.ImmediateField);  break;
+    case 2:
+        Value = Get<uint16>(s.ImmediateField);  break;
+    case 4: case 8:
+        Value = Get<uint32>(s.ImmediateField);  break;
+    default:
+        return 0;
+    }
+    if (Is64) {
+        // The immediate is sign extended to 64 bits. A negative immediate does
+        // not give a useful upper limit.
+        if (s.ImmediateFieldSize == 1 && (int8)Value < 0) return 0;
+        if (s.ImmediateFieldSize == 2 && (int16)Value < 0) return 0;
+        if (s.ImmediateFieldSize == 4 && (int32)Value < 0) return 0;
+    }
+
+    if (Reg)  *Reg  = iReg;
+    if (Imm)  *Imm  = Value;
+    if (Size) *Size = Is64 ? 64 : 32;
+    return 1;
+}
+
+
+int CDisassembler::WritesFlags() {
+    // Check if this instruction writes the arithmetic flags.
+    // Register moves, lea, push, pop and the like do not.
+    if (IsCmpImm(0, 0, 0)) return 1;              // compare sets flags
+    switch (Opcodei) {
+    case 0x8D:                                    // lea
+    case 0x88: case 0x89: case 0x8A: case 0x8B:   // mov
+    case 0x8C: case 0x8E:                         // mov segment register
+    case 0x68: case 0x6A:                         // push immediate
+    case 0x8F:                                    // pop r/m
+    case 0x98: case 0x99:                         // cbw/cwde/cdqe; cwd/cdq/cqo
+    case 0x90:                                    // nop
+    case 0xCC:                                    // int3
+    case 0x0B00: case 0x10B:                      // ud2
+    case 0xE8:                                    // call relative
+    case 0xE9: case 0xEB:                         // jmp relative
+    case 0x2704:                                  // jmp r/m
+    case 0x2702:                                  // call r/m
+        return 0;
+    }
+    if ((Opcodei & 0xFFF8) == 0xB8) return 0;     // mov reg, imm
+    if ((Opcodei & 0xFFF8) == 0x50 || (Opcodei & 0xFFF8) == 0x58) return 0; // push/pop reg
+    if ((Opcodei & 0xFFF0) == 0x9000) return 0;   // xchg eax, reg
+    if ((Opcodei & 0xFF00) == 0x3000) return 0;   // mov r/m, imm (group 11)
+    if (IsConditionalJump()) return 0;            // jcc reads flags
+    return 1;
+}
+
+
+int CDisassembler::IsArrayElementLoad(uint32 * Reg, uint32 * IndexReg) {
+    // Check if this instruction loads an array element into a register using
+    // an index register, as in the access pattern before an indirect jump
+    // through a table of relative addresses.
+    uint32 Dest = DestRegister();
+    if (Dest >= 16) return 0;
+    if (!(s.MFlags & 1)) return 0;                // Must have a memory operand
+    if (!s.BaseReg || !s.IndexReg || s.Scale == 0) return 0;
+    if (Opcodei != 0x8B && Opcodei != 0x3B02) return 0;
+    if (Reg) *Reg = Dest;
+    if (IndexReg) *IndexReg = s.IndexReg - 1;
+    return 1;
+}
+
+
+int CDisassembler::IsEqualWidthCopy(uint32 Dest) {
+    // Check if this instruction copies one register to another with the same
+    // width and without changing flags.
+    if (s.OperandSize < 32) return 0;
+    if (s.MFlags & 1) return 0;                   // Source must be a register
+    if (!(s.Operands[1] & 0x1000)) return 0;
+    if (Opcodei == 0x8B || Opcodei == 0x89) return 1;
+    return 0;
+}
+
+
+uint32 CDisassembler::CopySource() {
+    // Return the register copied to the destination by the current
+    // instruction, or 16 if there is none.
+    if (Opcodei == 0x8B) return s.RM;             // MOV reg,rm
+    if (Opcodei == 0x89) return s.Reg;            // MOV rm,reg
+    if (Opcodei == 0x3B02) return s.RM;           // MOVSXD reg,rm (map 3B index 2)
+    return 16;
+}
+
+
+int CDisassembler::IsConditionalJump() {
+    // Check if this is a conditional jump
+    if (Opcodei >= 0x70 && Opcodei <= 0x7F) return 1;
+    if ((Opcodei & 0xFF00) == 0x0100 && (Opcodei & 0xF0) == 0x80) return 1;
+    return 0;
+}
+
+
+int CDisassembler::IsGuardJump() {
+    // Check if this is the ja or jae of a range guard
+    return Opcodei == 0x77 || Opcodei == 0x73 || Opcodei == 0x0187 || Opcodei == 0x0183;
+}
+
+
+int CDisassembler::IsJumpAbove() {
+    // Check if the current guard jump is ja rather than jae
+    return Opcodei == 0x77 || Opcodei == 0x0187;
+}
+
+
+int CDisassembler::IsUnconditionalJump() {
+    // Check if this is an unconditional jump or a return
+    switch (Opcodei) {
+    case 0xE9: case 0xEB:                         // jmp relative
+    case 0x2704:                                  // jmp r/m
+    case 0xC3: case 0xC2: case 0xCB: case 0xCA:   // ret, ret imm, retf, retf imm
+        return 1;
+    }
+    return 0;
+}
+
+
 void CDisassembler::UpdateSymbols() {
     // Find unnamed symbols, determine symbol types,
     // update symbol list, call CheckJumpTarget if jump/call.
@@ -1929,8 +2337,10 @@ void CDisassembler::UpdateSymbols() {
                         Symbols[SymNewI].Size = WordSize / 8; // Direct
                     }
 
-                    // Follow what the jump/call table points to
-                    FollowJumpTable(SymNewI, RelocationType);
+                    // Register what the jump/call table points to. The length
+                    // of the table is decided in FinalizeJumpTables() when all
+                    // uses and all range proofs are known.
+                    FormJumpTable(SymNewI, RelocationType);
                 }
             }
         }
@@ -1938,22 +2348,16 @@ void CDisassembler::UpdateSymbols() {
 }
 
 
-void CDisassembler::FollowJumpTable(uint32 symi, uint32 RelType) {
-    // Check jump/call table and its targets
-    uint32 sym1, sym2, sym3 = 0;                  // Symbol indices
-    uint32 NextLabel;                             // Offset of next label
-    uint32 Pos;                                   // Current position
-    SARelocation rel;                             // Relocation record for searching
-    int32  Reli;                                  // Index to relocation
+void CDisassembler::FormJumpTable(uint32 symi, uint32 RelType) {
+    // Register a jump/call table found at an indirect jump or call.
+    // Determine the table entry size and reference point and add the table to
+    // the table list. The length is not decided here; see FinalizeJumpTables().
     uint32 NewType = 0;                           // Type to assign to symbol
-    int32  SourceSection;                         // Section of relocation source
-    uint32 SourceOffset;                          // Offset of relocation source
-    uint32 SourceSize;                            // Size of relocation source
-    uint32 TargetType;                            // Type for relocation target
     uint32 RefPoint = 0;                          // Reference point if relocationtype = 0x10
-    int32  Addend = 0;                            // Inline addend
+    SJumpTableRecord Table;                       // New table record
+    int32 TableIndex;                             // Index into JumpTables
 
-    // Check if sym is  valid
+    // Check if sym is valid
     if (Symbols[symi].OldIndex == 0) return;
 
     // Get type of target
@@ -1987,20 +2391,176 @@ void CDisassembler::FollowJumpTable(uint32 symi, uint32 RelType) {
         Symbols[symi].Type = s.OpcodeDef->Destination | 0x4000000;
     }
     // Make sure symbol is marked as data
-    Symbols[symi].Type |= 0x4000000;   
+    Symbols[symi].Type |= 0x4000000;
 
     // Check if symbol has a scope assigned
     if (Symbols[symi].Scope == 0) Symbols[symi].Scope = 2;
 
-    // Save symbol properties
-    // (The reference to sym will become invalid when new symbols are created)
-    SourceSection = Symbols[symi].Section;
-    SourceOffset  = Symbols[symi].Offset;
-    SourceSize    = Symbols[symi].Size;
-    TargetType    = 0x82; 
-    
-    // Target type = jump label
-    if ((Symbols[symi].Type & 0xFF) == 0x0C) TargetType++;  // Target type = call label
+    // Save table properties. (Symbols[symi] may move when new symbols are made)
+    Table.Section    = Symbols[symi].Section;
+    Table.Offset     = Symbols[symi].Offset;
+    Table.Size       = Symbols[symi].Size;
+    Table.RefPoint   = RefPoint;
+    Table.RelType    = RelType;
+    Table.TargetType = NewType;
+
+    // Jump tables are discovered and finalized during the analysis pass.
+    // Pass 2 must not add new uses.
+    if (!(Pass & 0x0F)) return;
+
+    // Find or make a table record for this address
+    TableIndex = JumpTables.Exists(Table);
+    if (TableIndex > 0) {
+        // Existing record. Merge information from all uses
+        if (RelType & ~JumpTables[TableIndex].RelType) {
+            JumpTables[TableIndex].RelType |= RelType;
+        }
+        if (NewType > JumpTables[TableIndex].TargetType) {
+            JumpTables[TableIndex].TargetType = NewType;
+        }
+        if (!JumpTables[TableIndex].RefPoint) {
+            JumpTables[TableIndex].RefPoint = RefPoint;
+        }
+    }
+    else {
+        TableIndex = JumpTables.PushSort(Table);
+    }
+
+    // Find the index register used by this indirect jump. A proof of the index
+    // range is only useful if the register that addresses the table is the
+    // guarded register.
+    uint32 IndexReg = 16;                         // 16 = none
+    uint32 ExtraBound = 0;                        // Bound carried by a register jump
+    if (s.Operands[0] & 0x2000) {
+        // Memory operand. Use the index register of the addressing mode.
+        if (s.IndexReg) IndexReg = s.IndexReg - 1;
+    }
+    else {
+        // Jump/call through a register. The register may hold an element
+        // loaded from a table with a guarded index, or a guarded index that
+        // was copied since.
+        uint32 Reg = s.RM;
+        if (t.ElemIndex[Reg] != 16) IndexReg = t.ElemIndex[Reg];
+        ExtraBound = GetRegisterBound(Reg);
+    }
+    NoteJumpTableUse(TableIndex, IndexReg, ExtraBound);
+}
+
+
+void CDisassembler::NoteJumpTableUse(uint32 TableIndex, uint32 IndexReg, uint32 ExtraBound) {
+    // Record a use of a jump/call table and the table length proven at this
+    // use. A length comes from an extra bound carried by an array element, or
+    // from the guarded index register of the current path.
+    SJumpTableUse Use;
+    uint32 Length = ExtraBound;
+
+    if (!Length && IndexReg < 16) {
+        Length = GetRegisterBound(IndexReg);
+    }
+
+    // One use is recorded per function rather than per instruction. The
+    // function that owns the indirect jump is what matters for extending the
+    // function range to the case targets. Merging per function also makes the
+    // result independent of how many instructions in the function touch the
+    // table.
+    Use.Section       = Section;
+    Use.Offset        = IBegin;
+    Use.FunctionIndex = IFunction;
+    Use.TableSection  = JumpTables[TableIndex].Section;
+    Use.TableOffset   = JumpTables[TableIndex].Offset;
+    Use.Length        = Length;
+
+    int32 UseIndex = JumpTableUses.Exists(Use);
+    if (UseIndex > 0) {
+        // Multiple uses at the same instruction: keep the longest proof
+        if (Length > JumpTableUses[UseIndex].Length) {
+            JumpTableUses[UseIndex].Length = Length;
+        }
+    }
+    else {
+        JumpTableUses.PushSort(Use);
+    }
+}
+
+
+void CDisassembler::FinalizeJumpTables() {
+    // Decide the length of every jump/call table and follow its targets.
+    //
+    // A table may be used by several indirect jumps. Each use that has an
+    // index range proof contributes the proven length. A use without a proof
+    // falls back to the classic heuristic, which stops at the next label or
+    // the first invalid entry. The table length is the longest of these, so:
+    //  - a proven use can extend a table past a label or invalid entry,
+    //  - a use without a proof is never cut short by another use's bound,
+    //  - the result does not depend on the order in which uses were found.
+    //
+    // When every use is proven, the heuristic is not run at all, so entries
+    // after the proven end are never interpreted as table entries.
+    for (uint32 i = 1; i < JumpTables.GetNumEntries(); i++) {
+        uint32 Longest = 0;                       // Longest proven length
+        uint32 Unproven = 0;                      // Number of uses without a proof
+        for (uint32 u = 0; u < JumpTableUses.GetNumEntries(); u++) {
+            if (JumpTableUses[u].TableSection != JumpTables[i].Section
+            ||  JumpTableUses[u].TableOffset != JumpTables[i].Offset) continue;
+            if (JumpTableUses[u].Length) {
+                if (JumpTableUses[u].Length > Longest) Longest = JumpTableUses[u].Length;
+            }
+            else {
+                Unproven++;
+            }
+        }
+        if (Longest == 0) {
+            // No proof at all. Keep the existing heuristic behaviour.
+            ProcessJumpTable(JumpTables[i], 0);
+        }
+        else if (Unproven) {
+            // At least one use has no proof. Run the heuristic and take the
+            // longer of the two results. The heuristic runs first so that its
+            // length is known before deciding whether a second pass is needed.
+            ProcessJumpTable(JumpTables[i], 0);
+            if (Longest > JumpTables[i].HeuristicLength) {
+                ProcessJumpTable(JumpTables[i], Longest);
+            }
+        }
+        else {
+            // Every use has a proof. The proven length is authoritative even
+            // when it is shorter than what the heuristic would read, because
+            // that is exactly the trailing data the proof is meant to exclude.
+            ProcessJumpTable(JumpTables[i], Longest);
+        }
+    }
+}
+
+
+void CDisassembler::ProcessJumpTable(SJumpTableRecord & Table, uint32 Length) {
+    // Follow one jump/call table and its targets.
+    // Length = 0 means use the classic heuristic: stop at the next label or at
+    // the first entry that does not point into a code section.
+    // Length > 0 means the table has this many entries. Every entry up to that
+    // length is followed, even if a later entry is invalid. The table may
+    // extend beyond the next label but never beyond the section.
+    uint32 sym1, sym2, sym3 = 0;                  // Symbol indices
+    uint32 NextLabel;                             // Offset of next label
+    uint32 Pos;                                   // Current position
+    SARelocation rel;                             // Relocation record for searching
+    int32  Reli;                                  // Index to relocation
+    int32  SourceSection;                         // Section of relocation source
+    uint32 SourceOffset;                          // Offset of relocation source
+    uint32 SourceSize;                            // Size of relocation source
+    uint32 TargetType;                            // Type for relocation target
+    uint32 RefPoint = Table.RefPoint;             // Reference point if relocationtype = 0x10
+    uint32 RelType  = Table.RelType;              // Relocation type
+    uint32 NewType  = Table.TargetType;           // Type to assign to table targets
+    uint32 TableEnd;                              // End of table
+    int32  Addend = 0;                            // Inline addend
+
+    SourceSection = Table.Section;
+    SourceOffset  = Table.Offset;
+    SourceSize    = Table.Size;
+    TargetType    = Table.TargetType;
+
+    if (SourceSection <= 0 || (uint32)SourceSection >= Sections.GetNumEntries() || !Sections[SourceSection].Start) return;
+    if (SourceSize == 0) return;
 
     // Find next label
     sym1 = Symbols.FindByAddress(SourceSection, SourceOffset, &sym2, &sym3);
@@ -2013,8 +2573,22 @@ void CDisassembler::FollowJumpTable(uint32 symi, uint32 RelType) {
         NextLabel = Sections[SourceSection].InitSize;
     }
 
+    if (Length) {
+        // Proven length. The table extends exactly this far, even beyond a
+        // label that the heuristic would have stopped at.
+        TableEnd = SourceOffset + Length * SourceSize;
+        if (TableEnd > Sections[SourceSection].InitSize) {
+            TableEnd = Sections[SourceSection].InitSize;
+        }
+    }
+    else {
+        TableEnd = NextLabel;
+    }
+
     // Loop through table of jump/call addresses
-    for (Pos = SourceOffset; Pos < NextLabel; Pos += SourceSize) {
+    for (Pos = SourceOffset; Pos < TableEnd; Pos += SourceSize) {
+
+        uint32 EntryIndex = (Pos - SourceOffset) / SourceSize;
 
         // Search for relocation source at table entry
         rel.Section = SourceSection;
@@ -2025,32 +2599,47 @@ void CDisassembler::FollowJumpTable(uint32 symi, uint32 RelType) {
             // Relocation found. Check target
             CheckRelocationTarget(Reli, TargetType, 0);
         }
+        else if (Length && !ExeType) {
+            // Inside a proven table in an object file. A real code pointer in
+            // an object file always carries a relocation because the address
+            // is unknown before linking. Without one this slot is not a table
+            // entry (a hole or trailing data), so leave it as plain data
+            // instead of inventing a target from an unrelocated inline value.
+            continue;
+        }
         else {
             // No relocation here. Make one if possible
 
             uint32 symi = MakeMissingRelocation(rel.Section, rel.Offset, RelType, TargetType, 2, 0, RefPoint);
             if (!symi) {
                 // Failed to make a meaningful relocation. End jump table
+                if (Length) continue;             // Keep going inside a proven table
                 break;
             }
-            int32 TargetSection = Symbols[symi].Section;
-            if (!TargetSection || (Sections[TargetSection].Type & 0xFF) != 1) {
+            int32 TargetSec = Symbols[symi].Section;
+            if (!TargetSec || (Sections[TargetSec].Type & 0xFF) != 1) {
                 // Target is not in code section. End jump table
+                if (Length) continue;             // Keep going inside a proven table
                 break;
             }
             // Find the newly made relocation
             Reli = Relocations.Exists(rel);
-            if (Reli <= 0) break;
+            if (Reli <= 0) {
+                if (Length) continue;
+                break;
+            }
         }
         // Relocation found. Check if valid
         if (!(Relocations[Reli].Type & 0x37) || !Relocations[Reli].TargetOldIndex) {
             // Wrong relocation type or invalid. Stop searching
+            if (Length) continue;
             break;
         }
         // Find relocation target
         uint32 TargetSymI = Symbols.Old2NewIndex(Relocations[Reli].TargetOldIndex);
         if (!TargetSymI) {
             // Target invalid
+            if (Length) continue;
             break;
         }
 
@@ -2073,7 +2662,7 @@ void CDisassembler::FollowJumpTable(uint32 symi, uint32 RelType) {
                 // Make new symbol at target address
                 uint32 NewSymOffset = Addend;
                 if (Relocations[Reli].Type & 2) {  // relative
-                    if (RelType == 0x10) {  // arbitrary reference point                       
+                    if (RelType == 0x10) {  // arbitrary reference point
                         NewSymOffset -= (Relocations[Reli].Offset - SourceOffset);
                     }
                 }
@@ -2086,21 +2675,53 @@ void CDisassembler::FollowJumpTable(uint32 symi, uint32 RelType) {
         if ((Symbols[TargetSymI].Type & 0xFF) < NewType) {
             Symbols[TargetSymI].Type = (Symbols[TargetSymI].Type & ~0xFF) | NewType;
         }
-        // Extend current function to include target
-        CheckJumpTarget(TargetSymI);
+        // Extend the range of every function that uses this table far enough
+        // to reach this entry. A table shared by several functions therefore
+        // gives each function the case targets its own use can reach, instead
+        // of attaching them all to one of the users.
+        for (uint32 u = 0; u < JumpTableUses.GetNumEntries(); u++) {
+            if (JumpTableUses[u].TableSection != SourceSection
+            ||  JumpTableUses[u].TableOffset != SourceOffset) continue;
+            uint32 UseLen = JumpTableUses[u].Length;
+            if (UseLen == 0 || UseLen > EntryIndex) {
+                // The use reaches this entry. A use with no proof reaches
+                // every entry that the traversal finds.
+                ExtendFunctionToTarget(JumpTableUses[u].FunctionIndex, TargetSymI);
+            }
+        }
 
-        // Update NextLabel in case new target is between Pos and NextLabel
-        if (Symbols[TargetSymI].Section == SourceSection && Symbols[TargetSymI].Offset > Pos && Symbols[TargetSymI].Offset < NextLabel) {
-            NextLabel = Symbols[TargetSymI].Offset;
+        // Update NextLabel in case new target is between Pos and NextLabel.
+        // This stops the heuristic at a target that lies inside the table, and
+        // it also limits a proven traversal so that it does not swallow code.
+        if (!Length && Symbols[TargetSymI].Section == SourceSection
+            && Symbols[TargetSymI].Offset > Pos && Symbols[TargetSymI].Offset < NextLabel) {
+                NextLabel = Symbols[TargetSymI].Offset;
+                if (TableEnd > NextLabel) TableEnd = NextLabel;
         }
     }
 
-    if (Pos < NextLabel) {
+    if (!Length) {
+        // Remember how far the heuristic reached so that a proven length that
+        // does not extend the table can be skipped later.
+        if (Pos > SourceOffset) Table.HeuristicLength = (Pos - SourceOffset) / SourceSize;
+    }
+
+    if (Pos < TableEnd) {
         // There is no label after jump table. Make one with zero scope
         SASymbol SymAfter;
         SymAfter.Reset();
         SymAfter.Section = SourceSection;
         SymAfter.Offset  = Pos;
+        SymAfter.Type    = (Sections[SourceSection].Type & 0xFF) == 1 ? 0x82 : 0;
+        Symbols.NewSymbol(SymAfter);
+    }
+    else if (Length) {
+        // A proven table has a definite end. Make sure a label delimits it so
+        // that any following data is written separately.
+        SASymbol SymAfter;
+        SymAfter.Reset();
+        SymAfter.Section = SourceSection;
+        SymAfter.Offset  = TableEnd;
         SymAfter.Type    = (Sections[SourceSection].Type & 0xFF) == 1 ? 0x82 : 0;
         Symbols.NewSymbol(SymAfter);
     }
@@ -2427,6 +3048,13 @@ void CDisassembler::ParseInstruction() {
 
         // Trace register values
         UpdateTracer();
+
+        if (Pass & 0x0F) {
+            // Value range tracing and jump table discovery are part of the
+            // analysis pass only. Pass 2 writes the output and must not change
+            // the analysis results.
+            UpdateRangeTracer();
+        }
     }
 }
 
