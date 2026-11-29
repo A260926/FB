@@ -11,7 +11,7 @@
 
 #ifndef __GEOMETRY_HGRID_H
 #define __GEOMETRY_HGRID_H
-// Author: J. Andreas Bærentzen,
+// Author: J. Andreas Bï¿½rentzen,
 // Created: Wed Jan 24 18:29:0
 
 #include <vector>
@@ -83,6 +83,102 @@ namespace Geometry
 		{
 			assert(this->in_domain(p));
 			top_grid[get_top_index(p)].store(p, vox);
+		}
+
+		/** Fill the half-open voxel box [lo, hi) with a single value.
+
+				The box is clipped against the grid domain, so parts outside
+				the grid are ignored. If the clipped box is empty, the grid
+				is left unchanged. Voxels outside the box retain their values.
+
+				A cell completely covered by the box is coalesced directly to
+				the fill value without being expanded and written voxel by
+				voxel. Partially covered cells are subdivided (if needed) and
+				only the affected voxels are touched; afterwards the cell is
+				coalesced again if all of its valid voxels hold the same
+				value. Padding voxels of cells at the grid boundary (the grid
+				dimensions need not be multiples of the cell dimension) are
+				not part of the voxel domain and never influence this
+				decision. */
+		void fill_box(const CGLA::Vec3i& lo, const CGLA::Vec3i& hi, const T& value)
+		{
+			// Clip the half-open box against the domain [0, dims).
+			const CGLA::Vec3i& dims = this->get_dims();
+			const CGLA::Vec3i clo = CGLA::v_max(lo, CGLA::Vec3i(0));
+			const CGLA::Vec3i chi = CGLA::v_min(hi, dims);
+			if(clo[0]>=chi[0] || clo[1]>=chi[1] || clo[2]>=chi[2])
+				return;
+
+			const int D = CellT::get_dim();
+			const CGLA::Vec3i cell_lo = clo / D;
+			// First cell not touched (exclusive upper bound).
+			const CGLA::Vec3i cell_hi = (chi - CGLA::Vec3i(1)) / D + CGLA::Vec3i(1);
+
+			for(int cz=cell_lo[2]; cz<cell_hi[2]; ++cz)
+				for(int cy=cell_lo[1]; cy<cell_hi[1]; ++cy)
+					for(int cx=cell_lo[0]; cx<cell_hi[0]; ++cx)
+					{
+						const int ci = (cz*top_dims[1]+cy)*top_dims[0]+cx;
+						CellT& cell = top_grid[ci];
+						const CGLA::Vec3i origin(cx*D, cy*D, cz*D);
+						// Extent of the voxel domain inside this cell: the
+						// last cell in each axis may be clipped by dims.
+						const CGLA::Vec3i valid_hi =
+							CGLA::v_min(origin + CGLA::Vec3i(D), dims);
+						const CGLA::Vec3i n_valid = valid_hi - origin;
+						// Intersection of the fill box with this cell.
+						const CGLA::Vec3i rlo = CGLA::v_max(clo, origin);
+						const CGLA::Vec3i rhi = CGLA::v_min(chi, valid_hi);
+						if(rlo[0]>=rhi[0] || rlo[1]>=rhi[1] || rlo[2]>=rhi[2])
+							continue;
+						const CGLA::Vec3i rsize = rhi - rlo;
+
+						if(rsize == n_valid)
+						{
+							// The whole logical cell is covered: merge
+							// into one value, no expansion or per-voxel
+							// writes (whether or not it was subdivided).
+							cell.coalesce(value);
+							continue;
+						}
+
+						if(cell.is_coalesced())
+						{
+							if(cell[origin] == value)
+								continue; // nothing changes, stay coalesced
+							cell.split();
+						}
+
+						// Partial coverage (or an already subdivided cell):
+						// touch only the voxels inside the fill box.
+						T* data = cell.get();
+						const CGLA::Vec3i llo = rlo - origin;
+						for(int lz=llo[2]; lz<llo[2]+rsize[2]; ++lz)
+							for(int ly=llo[1]; ly<llo[1]+rsize[1]; ++ly)
+							{
+								int row = (lz*D + ly)*D + llo[0];
+								for(int lx=0; lx<rsize[0]; ++lx)
+									data[row+lx] = value;
+							}
+
+						// Re-merge if every valid voxel (padding excluded)
+						// now holds the same value.
+						const T& v0 = data[0];
+						bool all_equal = true;
+						for(int lz=0; lz<n_valid[2] && all_equal; ++lz)
+							for(int ly=0; ly<n_valid[1] && all_equal; ++ly)
+							{
+								int row = (lz*D + ly)*D;
+								for(int lx=0; lx<n_valid[0]; ++lx)
+									if(!(data[row+lx] == v0))
+									{
+										all_equal = false;
+										break;
+									}
+							}
+						if(all_equal)
+							cell.coalesce(v0);
+					}
 		}
 
 
