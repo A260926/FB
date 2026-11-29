@@ -1,0 +1,6 @@
+{
+  "repo": "aseprite/pixman",
+  "commit": "285b9a907caffeb979322e629d4e57aa42061b5a",
+  "license": "MIT and retained notices in COPYING/source files",
+  "portable_configuration": "task_support/config.h; no product source modifications"
+}

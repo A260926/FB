@@ -1,0 +1,11 @@
+#define PACKAGE "pixman"
+#define PACKAGE_VERSION "0.40.1"
+#define SIZEOF_LONG __SIZEOF_LONG__
+#define HAVE_STDINT_H 1
+#define HAVE_STDLIB_H 1
+#define HAVE_STRING_H 1
+#define HAVE_SYS_TYPES_H 1
+#define HAVE_UNISTD_H 1
+#define HAVE_POSIX_MEMALIGN 1
+#define HAVE_PTHREADS 1
+#define TLS __thread
