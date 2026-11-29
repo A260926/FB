@@ -25,7 +25,42 @@ Directory:
 
 - `doc` Ogg specification and libogg API documents
 
+- `examples` Example programs, including the Theora splice tool below
+
+- `tests` Test suites and fixtures
+
 - `win32` Win32 projects and build automation
+
+## Theora splice API and example ##
+
+The header `include/ogg/theora_edit.h` declares a small
+recompression-free editing API for chained Ogg/Theora sources.  A
+plan built with `ogg_theora_plan_create()` validates the whole
+source and records where every frame packet lives; cuts are given as
+zero-based, half-open frame intervals `[begin, end)` per logical
+stream and may be reordered, overlapped and repeated, as long as
+every segment begins exactly on a keyframe.  `ogg_theora_plan_write()`
+then re-reads the selected packets from the source and re-pages them
+into one new Theora stream whose granule positions start from zero;
+no video is re-encoded.
+
+The example program in `examples/theora_edit.c` splices frame
+intervals from the command line:
+
+    cc -std=c99 -Iinclude -I<build>/include examples/theora_edit.c \
+        src/theora_index.c src/theora_edit.c <build>/libogg.a -o theora_edit
+    ./theora_edit input.ogv output.ogv 0 0 24 1 10 30
+
+Each `STREAM BEGIN END` triple appends frames `[BEGIN, END)` of the
+given logical stream to the output; any number of triples may be
+given.  The command above writes frames 0-23 of stream 0 followed by
+frames 10-29 of stream 1 to `output.ogv`.  To try it against the
+bundled 12-frame fixture:
+
+    ./theora_edit tests/fixtures/frames.ogv out.ogv 0 0 2
+
+The accompanying test suite in `tests/theora_edit.c` can be built and
+run with `bash task_support/run.sh target`.
 
 ## Contact ##
 
