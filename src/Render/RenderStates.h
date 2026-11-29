@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "Base/GLMInc.h"
 
 namespace SoftGL {
@@ -89,6 +91,10 @@ struct RenderStates {
   PolygonMode polygonMode = PolygonMode_FILL;
 
   float lineWidth = 1.f;
+
+  // Identifies the thin-sheet surface drawn by the current draw call.  Used by
+  // layered distortion capture so clipped fans of one surface share an id.
+  uint64_t distortionSurfaceId = 0;
 };
 
 struct ClearStates {

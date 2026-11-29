@@ -54,6 +54,83 @@ programming.
 - Multi-Threading: rasterization is block based with multi-threading support
 - SIMD: barycentric coordinate calculation, shader's varying interpolation, etc.
 
+#### Layered thin-sheet distortion (software backend)
+
+The software backend can approximate double-sided thin sheets that both
+transmit and reflect across screen-space offsets.  This is intended for thin
+layered materials (glass, film, layered foliage); there is no attempt to trace
+the refracted path inside the material.  It is only available when drawing
+triangles in `PolygonMode_FILL`; the GPU backends are unchanged.
+
+**Lifecycle.** `RendererSoft::beginDistortionCapture()` is called inside an
+existing render pass.  It freezes every 1x or 4x sample of the color and depth
+attachments at that moment.  The frozen color is the opaque background; the
+frozen depth is the opaque occluder used to decide which thin sheets are
+visible.  Subsequent `draw()` calls run the normal vertex shader, homogeneous
+clipping, fragment shader and coverage path, but only fragments that are
+strictly in front of the frozen opaque depth are collected.  Capture never
+writes the attachments and thin sheets never occlude one another during
+capture, so every layer is recorded.  `endDistortionCapture()` returns a
+`std::shared_ptr<const DistortionCaptureSoft>` that owns its background,
+opaque depth and fragment records; destroying the source framebuffer, clearing
+or starting another capture does not affect it.  The capture is rejected
+(null) when a fragment reports illegal weights or when a non-triangle
+primitive is drawn while capturing; rejection leaves the attachments
+untouched.
+
+Fragment shaders describe a sheet through the fields added to
+`ShaderBuiltin` (all reset before every fragment: `discard` false, offsets and
+weights zero):
+
+| field | meaning |
+|---|---|
+| `TransmissionOffset`, `ReflectionOffset` | tap displacement in pixels |
+| `TransmissionWeight`, `ReflectionWeight` | per-channel `[0, 0.95]` mix weights |
+| `FragColor.rgb` | local color, `[0, 1]` |
+| `RenderStates.distortionSurfaceId` | surface identity, shared by clipped fans |
+
+The two weights must be non-negative and sum to at most `0.95` per channel;
+offsets must be finite.  One surface contributes at most one layer per pixel
+sample; different surfaces may share a depth, in which case the smaller
+`distortionSurfaceId` is in front.  Clipped fan triangles keep the same id, so
+target samples on shared interior edges are recorded only once.
+
+**Sampling.** `resolveDistortion(capture)` returns a `DistortionImageSoft` with
+`width`, `height` and row-major linear `glm::vec3` `pixels`; it does not mutate
+the capture.  For each fragment, each branch adds its own offset to the
+fragment's pixel center, then performs the bilinear rule: subtract `0.5`,
+`floor`, and take the four neighbouring texels.  Out-of-bounds taps are not
+renormalized.  With 4x MSAA each tap only reads the same sample index.  The
+transmission branch independently selects the nearest strictly deeper sheet,
+and the reflection branch independently selects the nearest strictly nearer
+one; equal depths are not connected.  Both branches only accept sheets in
+front of that tap's opaque surface.  When a tap has no sheet successor, it
+returns the frozen background color if the tap's opaque depth lies in the
+branch direction, otherwise black; out-of-bounds taps are black.  This is a
+discrete screen-space approximation; geometry outside the frame is not
+chased.
+
+**Solving.** Per channel a fragment color satisfies
+`C = (1 - T - R) * local + T * bilinearTransmission + R * bilinearReflection`.
+Near-to-far transmission and far-to-near reflection create cycles.  The
+resolver first fixes a sparse dependency graph (every per-pixel layer list is
+indexed once and successor taps are located by binary search), then solves the
+unique steady state with Gauss-Seidel relaxation.  Because every row sum is at
+most `0.95`, the iteration is a contraction; the returned `residual` is the
+actual infinity-norm residual `max|A x - b|` and `errorBound` is
+`residual / (1 - maxRowSum)`, certifying the per-channel absolute error is
+below `1e-6` (in the pre-quantization linear color).  `iterations`,
+`recordCount`, `successorQueries` and `matrixNonZeros` are reported.  On
+failure nothing is published (`pixels` empty, `errorBound` infinite).
+Finally each pixel sample takes its frontmost layer (or the untouched
+background) and the samples are averaged; all loop and layer math is floating
+point.
+
+The result is independent of submission order and of Early-Z.  With `R = 0`
+the sheet degrades to one-way transmission.  See
+`examples/layered_distortion.cpp` for a three-sheet example that writes a P6
+PPM.
+
 ### Viewer
 
 - Config panel based on `imgui`

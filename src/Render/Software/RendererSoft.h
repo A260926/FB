@@ -10,6 +10,7 @@
 #include "Base/Geometry.h"
 #include "Base/ThreadPool.h"
 #include "Render/Renderer.h"
+#include "Render/Software/DistortionSoft.h"
 #include "Render/Software/VertexSoft.h"
 #include "Render/Software/FramebufferSoft.h"
 
@@ -49,6 +50,15 @@ class RendererSoft : public Renderer {
   void endRenderPass() override;
   void waitIdle() override;
 
+  // Layered thin-sheet distortion capture.
+  // beginDistortionCapture() freezes every color/depth sample of the current
+  // render pass attachments.  Subsequent draws run the full vertex/clip/shade
+  // path but only record thin-sheet fragments that pass the frozen opaque
+  // depth; attachments are not written.  Returns null when the capture is
+  // rejected (invalid weights, unsupported primitive mode, ...).
+  void beginDistortionCapture();
+  std::shared_ptr<const DistortionCaptureSoft> endDistortionCapture();
+
  public:
   inline void setEnableEarlyZ(bool enable) { earlyZ_ = enable; };
 
@@ -80,7 +90,11 @@ class RendererSoft : public Renderer {
 
   void rasterizationPoint(VertexHolder *v, float pointSize);
   void rasterizationLine(VertexHolder *v0, VertexHolder *v1, float lineWidth);
-  void rasterizationTriangle(VertexHolder *v0, VertexHolder *v1, VertexHolder *v2, bool frontFacing);
+  void rasterizationTriangle(VertexHolder *v0, VertexHolder *v1, VertexHolder *v2, bool frontFacing,
+                             uint64_t surfaceId);
+  void rasterizationTriangleSetup(PixelQuadContext &quad, VertexHolder *const *vert);
+  void rasterizationTriangleBlock(PixelQuadContext &quad, const BoundingBox &bounds, int blockSize, int blockX,
+                                  int blockY);
   void rasterizationPolygons(std::vector<PrimitiveHolder> &primitives);
   void rasterizationPolygonsPoint(std::vector<PrimitiveHolder> &primitives);
   void rasterizationPolygonsLine(std::vector<PrimitiveHolder> &primitives);
@@ -89,6 +103,10 @@ class RendererSoft : public Renderer {
 
   bool earlyZTest(PixelQuadContext &quad);
   void multiSampleResolve();
+
+  // distortion capture helpers
+  void distortionRecordFragment(PixelQuadContext &quad, PixelContext &pixel, SampleContext &sample, int sampleIndex);
+
  private:
   inline RGBA *getFrameColor(int x, int y, int sample);
   inline float *getFrameDepth(int x, int y, int sample);
@@ -129,6 +147,29 @@ class RendererSoft : public Renderer {
 
   ThreadPool threadPool_;
   std::vector<PixelQuadContext> threadQuadCtx_;
+
+  // ---- layered distortion capture state ----
+  struct FrozenPlane {
+    int width = 0;
+    int height = 0;
+    int sampleCount = 1;
+    std::vector<glm::vec3> background;      // linear rgb per pixel sample
+    std::vector<float> backgroundDepth;     // window depth per pixel sample
+  };
+
+  bool distortionActive_ = false;
+  bool distortionRejected_ = false;
+  FrozenPlane distortionFrozen_;
+
+  // Fragment records are gathered concurrently and reconciled at end time:
+  // one record per (pixel sample, surfaceId), keeping the smallest depth (then
+  // the smallest surface id).  Task scheduling therefore cannot change the
+  // captured layer set.
+  struct DistortionRecord {
+    DistortionFragmentSoft fragment;
+    size_t order = 0; // deterministic tie-break for exact duplicates
+  };
+  std::vector<DistortionRecord> distortionRecords_;
 };
 
 }

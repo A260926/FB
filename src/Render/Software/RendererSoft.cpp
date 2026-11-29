@@ -4,9 +4,14 @@
  *
  */
 
+#include <algorithm>
+#include <thread>
+#include <vector>
+
 #include "RendererSoft.h"
 #include "Base/SIMD.h"
 #include "Base/HashUtils.h"
+#include "DistortionSoft.h"
 #include "FramebufferSoft.h"
 #include "TextureSoft.h"
 #include "UniformSoft.h"
@@ -18,6 +23,44 @@
 namespace SoftGL {
 
 #define RASTER_MULTI_THREAD
+
+namespace {
+
+// Weight validation tolerances already applied by the shader / resolver.
+constexpr float kDistortionWeightSlack = 1e-5f;
+constexpr float kDistortionColorSlack = 1e-5f;
+
+// Capture-side validation.  Kept local so the renderer does not depend on the
+// resolver translation unit (the baseline consumer links RendererSoft alone).
+bool distortionCaptureWeightsValid(const DistortionCaptureSoft &capture) {
+  for (const auto &f : capture.fragments) {
+    if (!std::isfinite(f.depth) || f.x < 0 || f.y < 0 || f.x >= capture.width || f.y >= capture.height ||
+        f.sample < 0 || f.sample >= capture.sampleCount) {
+      return false;
+    }
+    if (!std::isfinite(f.transmissionOffset.x) || !std::isfinite(f.transmissionOffset.y) ||
+        !std::isfinite(f.reflectionOffset.x) || !std::isfinite(f.reflectionOffset.y)) {
+      return false;
+    }
+    for (int c = 0; c < 3; c++) {
+      const float l = f.localColor[c];
+      const float t = f.transmissionWeight[c];
+      const float r = f.reflectionWeight[c];
+      if (!std::isfinite(l) || l < -kDistortionColorSlack || l > 1.f + kDistortionColorSlack) {
+        return false;
+      }
+      if (!std::isfinite(t) || !std::isfinite(r) || t < -kDistortionWeightSlack || r < -kDistortionWeightSlack) {
+        return false;
+      }
+      if (t + r > 0.95f + kDistortionWeightSlack) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+} // namespace
 
 // framebuffer
 std::shared_ptr<FrameBuffer> RendererSoft::createFrameBuffer(bool offscreen) {
@@ -142,6 +185,14 @@ void RendererSoft::draw() {
   fboDepth_ = fbo_->getDepthBuffer();
   primitiveType_ = renderState_->primitiveType;
 
+  if (distortionActive_) {
+    // Distortion capture is only defined for the triangle fill path.
+    if (primitiveType_ != Primitive_TRIANGLE || renderState_->polygonMode != PolygonMode_FILL) {
+      distortionRejected_ = true;
+      return;
+    }
+  }
+
   if (fboColor_) {
     rasterSamples_ = fboColor_->sampleCnt;
   } else if (fboDepth_) {
@@ -158,6 +209,12 @@ void RendererSoft::draw() {
   processFaceCulling();
   processRasterization();
 
+  if (distortionActive_) {
+    // All rasterization tasks have been drained by processRasterization().
+    // Reconciliation happens in endDistortionCapture().
+    return;
+  }
+
   if (fboColor_ && fboColor_->multiSample) {
     multiSampleResolve();
   }
@@ -166,6 +223,134 @@ void RendererSoft::draw() {
 void RendererSoft::endRenderPass() {}
 
 void RendererSoft::waitIdle() {}
+
+void RendererSoft::beginDistortionCapture() {
+  // Make sure no capture state leaks from a previous (un-ended) session.
+  distortionActive_ = false;
+  distortionRejected_ = false;
+  distortionRecords_.clear();
+  distortionRecords_.shrink_to_fit();
+
+  fboColor_ = fbo_ ? fbo_->getColorBuffer() : nullptr;
+  fboDepth_ = fbo_ ? fbo_->getDepthBuffer() : nullptr;
+
+  distortionFrozen_ = FrozenPlane();
+  distortionRejected_ = true;
+
+  if (!fbo_ || !fboColor_ || !fboDepth_) {
+    return; // nothing to freeze -> capture will be rejected
+  }
+
+  const int width = fboColor_->width;
+  const int height = fboColor_->height;
+  const int samples = fboColor_->sampleCnt;
+  if (width <= 0 || height <= 0 || samples <= 0 || fboDepth_->width != width || fboDepth_->height != height ||
+      fboDepth_->sampleCnt != samples) {
+    return;
+  }
+
+  FrozenPlane &frozen = distortionFrozen_;
+  frozen.width = width;
+  frozen.height = height;
+  frozen.sampleCount = samples;
+  const size_t planeSize = (size_t) width * (size_t) height * (size_t) samples;
+  frozen.background.resize(planeSize);
+  frozen.backgroundDepth.resize(planeSize);
+
+  // Freeze every 1x or 4x sample of the color and depth attachments.
+  for (size_t idx = 0; idx < planeSize; idx++) {
+    RGBA color;
+    float depth;
+    if (fboColor_->multiSample) {
+      color = fboColor_->bufferMs4x->getRawDataPtr()[idx / samples][idx % samples];
+      depth = (&fboDepth_->bufferMs4x->getRawDataPtr()[idx / samples].x)[idx % samples];
+    } else {
+      color = fboColor_->buffer->getRawDataPtr()[idx];
+      depth = fboDepth_->buffer->getRawDataPtr()[idx];
+    }
+    frozen.background[idx] = glm::vec3(color.r / 255.f, color.g / 255.f, color.b / 255.f);
+    frozen.backgroundDepth[idx] = depth;
+  }
+
+  distortionActive_ = true;
+  distortionRejected_ = false;
+}
+
+std::shared_ptr<const DistortionCaptureSoft> RendererSoft::endDistortionCapture() {
+  if (!distortionActive_) {
+    return nullptr;
+  }
+  distortionActive_ = false;
+
+  const FrozenPlane &frozen = distortionFrozen_;
+  const bool rejected = distortionRejected_;
+  distortionRejected_ = false;
+
+  if (rejected || frozen.width <= 0 || frozen.height <= 0 || frozen.sampleCount <= 0) {
+    distortionRecords_.clear();
+    distortionFrozen_ = FrozenPlane();
+    return nullptr;
+  }
+
+  // Reconcile the concurrently gathered records: at most one layer per
+  // (pixel sample, surfaceId).  When several primitives of the same surface
+  // hit one sample (clipped fans sharing edges, or overlapping geometry),
+  // keep the nearest one; exact duplicates fall back to the deterministic
+  // record order.  This makes the captured layers independent of both task
+  // scheduling and the order in which the draws were submitted.
+  auto capture = std::make_shared<DistortionCaptureSoft>();
+  capture->width = frozen.width;
+  capture->height = frozen.height;
+  capture->sampleCount = frozen.sampleCount;
+  capture->background = frozen.background;
+  capture->backgroundDepth = frozen.backgroundDepth;
+
+  const uint64_t w = (uint64_t) frozen.width;
+  auto planeOf = [&](const DistortionFragmentSoft &f) {
+    return ((uint64_t) f.y * w + (uint64_t) f.x) * (uint64_t) frozen.sampleCount + (uint64_t) f.sample;
+  };
+  std::stable_sort(distortionRecords_.begin(), distortionRecords_.end(),
+                   [&](const DistortionRecord &a, const DistortionRecord &b) {
+                     uint64_t pa = planeOf(a.fragment);
+                     uint64_t pb = planeOf(b.fragment);
+                     if (pa != pb) {
+                       return pa < pb;
+                     }
+                     if (a.fragment.surfaceId != b.fragment.surfaceId) {
+                       return a.fragment.surfaceId < b.fragment.surfaceId;
+                     }
+                     if (a.fragment.depth != b.fragment.depth) {
+                       return a.fragment.depth < b.fragment.depth;
+                     }
+                     return a.order < b.order;
+                   });
+
+  capture->fragments.reserve(distortionRecords_.size());
+  uint64_t lastPlane = ~0ULL;
+  uint64_t lastSurface = ~0ULL;
+  for (const auto &rec : distortionRecords_) {
+    uint64_t plane = planeOf(rec.fragment);
+    uint64_t surface = rec.fragment.surfaceId;
+    if (plane == lastPlane && surface == lastSurface) {
+      continue;
+    }
+    lastPlane = plane;
+    lastSurface = surface;
+    capture->fragments.push_back(rec.fragment);
+  }
+
+  distortionRecords_.clear();
+  distortionRecords_.shrink_to_fit();
+  distortionFrozen_ = FrozenPlane();
+
+  // Validate the collected surface: the capture is accepted only when every
+  // recorded weight is legal.  Rejection returns null and leaves the
+  // attachments untouched.
+  if (!distortionCaptureWeightsValid(*capture)) {
+    return nullptr;
+  }
+  return capture;
+}
 
 void RendererSoft::processVertexShader() {
   // init shader varyings
@@ -320,7 +505,9 @@ void RendererSoft::processRasterization() {
       }
       break;
     case Primitive_TRIANGLE:
-      threadQuadCtx_.resize(threadPool_.getThreadCnt());
+      // One extra context slot is used by the serialized distortion capture
+      // path so its records are gathered deterministically and do not race.
+      threadQuadCtx_.resize(distortionActive_ ? threadPool_.getThreadCnt() + 1 : threadPool_.getThreadCnt());
       for (auto &ctx : threadQuadCtx_) {
         ctx.SetVaryingsSize(varyingsAlignedCnt_);
         ctx.shaderProgram = shaderProgram_->clone();
@@ -351,11 +538,24 @@ void RendererSoft::processFragmentShader(glm::vec4 &screenPos,
   builtin.FragCoord = screenPos;
   builtin.FrontFacing = front_facing;
 
+  // Reset the layered output before each fragment run.
+  builtin.discard = false;
+  builtin.TransmissionOffset = glm::vec2(0.f);
+  builtin.ReflectionOffset = glm::vec2(0.f);
+  builtin.TransmissionWeight = glm::vec3(0.f);
+  builtin.ReflectionWeight = glm::vec3(0.f);
+
   shader->bindFragmentShaderVaryings(varyings);
   shader->execFragmentShader();
 }
 
 void RendererSoft::processPerSampleOperations(int x, int y, float depth, const glm::vec4 &color, int sample) {
+  if (distortionActive_) {
+    // Capture mode: attachment reads/writes are disabled.  The layer records
+    // are gathered from the main rasterization path.
+    return;
+  }
+
   // depth test
   if (!processDepthTest(x, y, depth, sample, false)) {
     return;
@@ -433,6 +633,8 @@ void RendererSoft::processPolygonAssembly() {
     triangle.indices[1] = vao_->indices[idx * 3 + 1];
     triangle.indices[2] = vao_->indices[idx * 3 + 2];
     triangle.discard = false;
+    // Clipped fans inherit this id, so one drawn surface shares one id.
+    triangle.surfaceId = renderState_ ? renderState_->distortionSurfaceId : 0;
   }
 }
 
@@ -525,7 +727,8 @@ void RendererSoft::clippingTriangle(PrimitiveHolder &triangle, std::vector<Primi
 
         if (std::signbit(dPre) != std::signbit(d)) {
           float t = d < 0 ? dPre / (dPre - d) : -dPre / (d - dPre);
-          // create new vertex
+          // create new vertex (shared by every fan of this surface that meets
+          // the same edge, so an interior shared edge is not captured twice)
           auto vertIdx = clippingNewVertex(idxPre, idx, t);
           indicesOut.push_back(vertIdx);
         }
@@ -555,6 +758,7 @@ void RendererSoft::clippingTriangle(PrimitiveHolder &triangle, std::vector<Primi
     ph.indices[1] = indicesIn[i - 1];
     ph.indices[2] = indicesIn[i];
     ph.frontFacing = triangle.frontFacing;
+    ph.surfaceId = triangle.surfaceId;
   }
 }
 
@@ -629,7 +833,8 @@ void RendererSoft::rasterizationPolygonsTriangle(std::vector<PrimitiveHolder> &p
     rasterizationTriangle(&vertexes_[triangle.indices[0]],
                           &vertexes_[triangle.indices[1]],
                           &vertexes_[triangle.indices[2]],
-                          triangle.frontFacing);
+                          triangle.frontFacing,
+                          triangle.surfaceId);
   }
 }
 
@@ -717,7 +922,8 @@ void RendererSoft::rasterizationLine(VertexHolder *v0, VertexHolder *v1, float l
   }
 }
 
-void RendererSoft::rasterizationTriangle(VertexHolder *v0, VertexHolder *v1, VertexHolder *v2, bool frontFacing) {
+void RendererSoft::rasterizationTriangle(VertexHolder *v0, VertexHolder *v1, VertexHolder *v2, bool frontFacing,
+                                         uint64_t surfaceId) {
   // TODO top-left rule
   VertexHolder *vert[3] = {v0, v1, v2};
   glm::aligned_vec4 screenPos[3] = {vert[0]->fragPos, vert[1]->fragPos, vert[2]->fragPos};
@@ -727,6 +933,36 @@ void RendererSoft::rasterizationTriangle(VertexHolder *v0, VertexHolder *v1, Ver
   auto blockSize = rasterBlockSize_;
   int blockCntX = (bounds.max.x - bounds.min.x + blockSize - 1.f) / blockSize;
   int blockCntY = (bounds.max.y - bounds.min.y + blockSize - 1.f) / blockSize;
+
+#ifdef RASTER_MULTI_THREAD
+  if (distortionActive_) {
+    // Capture runs on the extra serialized context slot so record gathering is
+    // race free; the results must not depend on thread scheduling.
+    auto pixelQuad = threadQuadCtx_[threadPool_.getThreadCnt()];
+    pixelQuad.frontFacing = frontFacing;
+    pixelQuad.surfaceId = surfaceId;
+    rasterizationTriangleSetup(pixelQuad, vert);
+    for (int blockY = 0; blockY < blockCntY; blockY++) {
+      for (int blockX = 0; blockX < blockCntX; blockX++) {
+        rasterizationTriangleBlock(pixelQuad, bounds, blockSize, blockX, blockY);
+      }
+    }
+    return;
+  }
+#else
+  if (distortionActive_) {
+    auto pixelQuad = threadQuadCtx_[0];
+    pixelQuad.frontFacing = frontFacing;
+    pixelQuad.surfaceId = surfaceId;
+    rasterizationTriangleSetup(pixelQuad, vert);
+    for (int blockY = 0; blockY < blockCntY; blockY++) {
+      for (int blockX = 0; blockX < blockCntX; blockX++) {
+        rasterizationTriangleBlock(pixelQuad, bounds, blockSize, blockX, blockY);
+      }
+    }
+    return;
+  }
+#endif
 
   for (int blockY = 0; blockY < blockCntY; blockY++) {
     for (int blockX = 0; blockX < blockCntX; blockX++) {
@@ -738,32 +974,38 @@ void RendererSoft::rasterizationTriangle(VertexHolder *v0, VertexHolder *v1, Ver
         auto pixelQuad = threadQuadCtx_[0];
 #endif
         pixelQuad.frontFacing = frontFacing;
-
-        for (int i = 0; i < 3; i++) {
-          pixelQuad.vertPos[i] = vert[i]->fragPos;
-          pixelQuad.vertZ[i] = &vert[i]->fragPos.z;
-          pixelQuad.vertW[i] = vert[i]->fragPos.w;
-          pixelQuad.vertVaryings[i] = vert[i]->varyings;
-        }
-
-        glm::aligned_vec4 *vertPos = pixelQuad.vertPos;
-        pixelQuad.vertPosFlat[0] = {vertPos[2].x, vertPos[1].x, vertPos[0].x, 0.f};
-        pixelQuad.vertPosFlat[1] = {vertPos[2].y, vertPos[1].y, vertPos[0].y, 0.f};
-        pixelQuad.vertPosFlat[2] = {vertPos[0].z, vertPos[1].z, vertPos[2].z, 0.f};
-        pixelQuad.vertPosFlat[3] = {vertPos[0].w, vertPos[1].w, vertPos[2].w, 0.f};
-
-        // block rasterization
-        int blockStartX = bounds.min.x + blockX * blockSize;
-        int blockStartY = bounds.min.y + blockY * blockSize;
-        for (int y = blockStartY + 1; y < blockStartY + blockSize && y <= bounds.max.y; y += 2) {
-          for (int x = blockStartX + 1; x < blockStartX + blockSize && x <= bounds.max.x; x += 2) {
-            pixelQuad.Init((float) x, (float) y, rasterSamples_);
-            rasterizationPixelQuad(pixelQuad);
-          }
-        }
+        pixelQuad.surfaceId = surfaceId;
+        rasterizationTriangleSetup(pixelQuad, vert);
+        rasterizationTriangleBlock(pixelQuad, bounds, blockSize, blockX, blockY);
 #ifdef RASTER_MULTI_THREAD
       });
 #endif
+    }
+  }
+}
+
+void RendererSoft::rasterizationTriangleSetup(PixelQuadContext &quad, VertexHolder *const *vert) {
+  for (int i = 0; i < 3; i++) {
+    quad.vertPos[i] = vert[i]->fragPos;
+    quad.vertZ[i] = &vert[i]->fragPos.z;
+    quad.vertW[i] = vert[i]->fragPos.w;
+    quad.vertVaryings[i] = vert[i]->varyings;
+  }
+  glm::aligned_vec4 *vertPos = quad.vertPos;
+  quad.vertPosFlat[0] = {vertPos[2].x, vertPos[1].x, vertPos[0].x, 0.f};
+  quad.vertPosFlat[1] = {vertPos[2].y, vertPos[1].y, vertPos[0].y, 0.f};
+  quad.vertPosFlat[2] = {vertPos[0].z, vertPos[1].z, vertPos[2].z, 0.f};
+  quad.vertPosFlat[3] = {vertPos[0].w, vertPos[1].w, vertPos[2].w, 0.f};
+}
+
+void RendererSoft::rasterizationTriangleBlock(PixelQuadContext &quad, const BoundingBox &bounds, int blockSize,
+                                              int blockX, int blockY) {
+  int blockStartX = bounds.min.x + blockX * blockSize;
+  int blockStartY = bounds.min.y + blockY * blockSize;
+  for (int y = blockStartY + 1; y < blockStartY + blockSize && y <= bounds.max.y; y += 2) {
+    for (int x = blockStartX + 1; x < blockStartX + blockSize && x <= bounds.max.x; x += 2) {
+      quad.Init((float) x, (float) y, rasterSamples_);
+      rasterizationPixelQuad(quad);
     }
   }
 }
@@ -804,7 +1046,9 @@ void RendererSoft::rasterizationPixelQuad(PixelQuadContext &quad) {
   }
 
   // early z
-  if (earlyZ_ && renderState_->depthTest) {
+  // In capture mode this step is skipped: thin sheets must not occlude each
+  // other, and coverage is determined solely by the frozen opaque depth.
+  if (earlyZ_ && renderState_->depthTest && !distortionActive_) {
     if (!earlyZTest(quad)) {
       return;
     }
@@ -834,6 +1078,25 @@ void RendererSoft::rasterizationPixelQuad(PixelQuadContext &quad) {
     // sample coverage
     auto &builtIn = quad.shaderProgram->getShaderBuiltin();
 
+    if (distortionActive_) {
+      // Record one layer per covered target sample that lies in front of the
+      // frozen opaque depth.  The builtin.fragCoord holds the shading sample.
+      if (!builtIn.discard) {
+        if (pixel.sampleCount > 1) {
+          for (int idx = 0; idx < pixel.sampleCount; idx++) {
+            auto &sample = pixel.samples[idx];
+            if (!sample.inside) {
+              continue;
+            }
+            distortionRecordFragment(quad, pixel, sample, idx);
+          }
+        } else {
+          distortionRecordFragment(quad, pixel, *pixel.sampleShading, 0);
+        }
+      }
+      continue;
+    }
+
     // per-sample operations
     if (pixel.sampleCount > 1) {
       for (int idx = 0; idx < pixel.sampleCount; idx++) {
@@ -848,6 +1111,41 @@ void RendererSoft::rasterizationPixelQuad(PixelQuadContext &quad) {
       processPerSampleOperations(sample.fboCoord.x, sample.fboCoord.y, sample.position.z, builtIn.FragColor, 0);
     }
   }
+}
+
+void RendererSoft::distortionRecordFragment(PixelQuadContext &quad, PixelContext &pixel, SampleContext &sample,
+                                            int sampleIndex) {
+  (void) pixel;
+  auto &builtin = quad.shaderProgram->getShaderBuiltin();
+  const int x = sample.fboCoord.x;
+  const int y = sample.fboCoord.y;
+  if (x < 0 || y < 0 || x >= distortionFrozen_.width || y >= distortionFrozen_.height) {
+    return;
+  }
+  const float depth = sample.position.z;
+  const size_t plane =
+      ((size_t) y * distortionFrozen_.width + x) * distortionFrozen_.sampleCount + (size_t) sampleIndex;
+  // Only thin sheets in front of the frozen opaque depth are collected.
+  if (!(depth < distortionFrozen_.backgroundDepth[plane])) {
+    return;
+  }
+
+  DistortionFragmentSoft frag;
+  frag.x = x;
+  frag.y = y;
+  frag.sample = sampleIndex;
+  frag.surfaceId = quad.surfaceId;
+  frag.depth = depth;
+  frag.localColor = glm::vec3(builtin.FragColor);
+  frag.transmissionOffset = builtin.TransmissionOffset;
+  frag.reflectionOffset = builtin.ReflectionOffset;
+  frag.transmissionWeight = builtin.TransmissionWeight;
+  frag.reflectionWeight = builtin.ReflectionWeight;
+
+  DistortionRecord rec;
+  rec.fragment = frag;
+  rec.order = distortionRecords_.size();
+  distortionRecords_.push_back(rec);
 }
 
 bool RendererSoft::earlyZTest(PixelQuadContext &quad) {

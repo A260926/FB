@@ -1,0 +1,3 @@
+#!/bin/sh
+f=$(/usr/bin/mktemp "$2/tmp.XXXXXX" 2>/dev/null) || f=$(/usr/bin/mktemp /private/tmp/claude/tmp.XXXXXX)
+echo "$f"

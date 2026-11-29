@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "Base/MemoryUtils.h"
 #include "Render/Software/ShaderProgramSoft.h"
 
@@ -46,6 +48,7 @@ struct PrimitiveHolder {
   bool discard = false;
   bool frontFacing = true;
   size_t indices[3] = {0, 0, 0};
+  uint64_t surfaceId = 0;     // layered distortion surface id, shared by clipped fans
 };
 
 class SampleContext {
@@ -176,6 +179,9 @@ class PixelQuadContext {
 
   // triangle Facing
   bool frontFacing = true;
+
+  // layered distortion surface id for this primitive
+  uint64_t surfaceId = 0;
 
   // shader program
   std::shared_ptr<ShaderProgramSoft> shaderProgram = nullptr;

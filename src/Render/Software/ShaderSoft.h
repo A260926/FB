@@ -44,6 +44,12 @@ struct ShaderBuiltin {
   glm::vec4 FragColor;
   bool discard = false;
 
+  // layered thin-sheet distortion (filled by the fragment shader, reset before each run)
+  glm::vec2 TransmissionOffset = glm::vec2(0.f);
+  glm::vec2 ReflectionOffset = glm::vec2(0.f);
+  glm::vec3 TransmissionWeight = glm::vec3(0.f);
+  glm::vec3 ReflectionWeight = glm::vec3(0.f);
+
   // derivative
   DerivativeContext dfCtx;
 };
