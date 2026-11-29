@@ -3,6 +3,7 @@
 #pragma once
 
 #include "tinyspline.h"
+#include "tinyspline_intersect.h"
 #include <vector>
 #include <string>
 
@@ -566,6 +567,72 @@ public:
 
 
 
+/*! @name Intersections
+ *
+ * Owning value type for the result of ::BSpline::intersect. Instances are
+ * copyable and movable and own all of their data; the input splines can be
+ * released as soon as the query returns.
+ *
+ * @{
+ */
+class TINYSPLINECXX_API Intersections {
+public:
+	struct Isolated {
+		real uFirst, uLast;
+		real vFirst, vLast;
+		real u, v;
+		Vec3 point;
+		size_t intervalA;
+		size_t intervalB;
+	};
+
+	struct Overlap {
+		real uFirst, uLast;
+		real vAtUFirst, vAtULast;
+		real alpha, beta;
+		Vec3 pointFirst, pointLast;
+		size_t intervalA;
+		size_t intervalB;
+	};
+
+	struct PendingBox {
+		real uFirst, uLast;
+		real vFirst, vLast;
+		size_t intervalA;
+		size_t intervalB;
+	};
+
+	Intersections();
+	Intersections(const Intersections &other);
+	Intersections(Intersections &&other) noexcept;
+	~Intersections();
+
+	Intersections &operator=(const Intersections &other);
+	Intersections &operator=(Intersections &&other) noexcept;
+
+	const std::vector<Isolated> &isolated() const;
+	const std::vector<Overlap> &overlaps() const;
+	const std::vector<PendingBox> &pending() const;
+	bool complete() const;
+	size_t boxesExpanded() const;
+	int reason() const;
+
+	std::string toString() const;
+
+private:
+	std::vector<Isolated> m_isolated;
+	std::vector<Overlap> m_overlaps;
+	std::vector<PendingBox> m_pending;
+	bool m_complete;
+	size_t m_boxesExpanded;
+	int m_reason;
+
+	friend class BSpline;
+};
+/*! @} */
+
+
+
 /*! @name BSpline
  *
  * Wrapper class for ::tsBSpline.
@@ -666,6 +733,17 @@ public:
 	                  real eps = TS_POINT_EPSILON) const;
 	Morphism morphTo(const BSpline &other,
 	                 real eps = TS_POINT_EPSILON) const;
+
+	/* Double-spline intersection query (see tinyspline_intersect.h).
+	 * Throws std::runtime_error on invalid input. An incomplete result
+	 * (Intersections::complete() == false) is a normal return value, not
+	 * an exception. */
+	class Intersections intersect(
+		const BSpline &other,
+		real spatialTolerance = TS_POINT_EPSILON,
+		real paramToleranceA = TS_KNOT_EPSILON,
+		real paramToleranceB = TS_KNOT_EPSILON,
+		size_t boxBudget = 1000000) const;
 
 	/* Debug */
 	std::string toString() const;

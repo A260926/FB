@@ -1481,6 +1481,180 @@ std::string tinyspline::BSpline::toString() const
 
 
 
+/*! @name Intersections
+ *
+ * @{
+ */
+tinyspline::Intersections::Intersections()
+: m_complete(true), m_boxesExpanded(0),
+  m_reason(TS_INTERSECTION_COMPLETE) {}
+
+tinyspline::Intersections::Intersections(const Intersections &other)
+: m_isolated(other.m_isolated),
+  m_overlaps(other.m_overlaps),
+  m_pending(other.m_pending),
+  m_complete(other.m_complete),
+  m_boxesExpanded(other.m_boxesExpanded),
+  m_reason(other.m_reason) {}
+
+tinyspline::Intersections::Intersections(Intersections &&other) noexcept
+: m_isolated(std::move(other.m_isolated)),
+  m_overlaps(std::move(other.m_overlaps)),
+  m_pending(std::move(other.m_pending)),
+  m_complete(other.m_complete),
+  m_boxesExpanded(other.m_boxesExpanded),
+  m_reason(other.m_reason) {}
+
+tinyspline::Intersections::~Intersections() {}
+
+tinyspline::Intersections &
+tinyspline::Intersections::operator=(const Intersections &other)
+{
+	if (this != &other) {
+		m_isolated = other.m_isolated;
+		m_overlaps = other.m_overlaps;
+		m_pending = other.m_pending;
+		m_complete = other.m_complete;
+		m_boxesExpanded = other.m_boxesExpanded;
+		m_reason = other.m_reason;
+	}
+	return *this;
+}
+
+tinyspline::Intersections &
+tinyspline::Intersections::operator=(Intersections &&other) noexcept
+{
+	if (this != &other) {
+		m_isolated = std::move(other.m_isolated);
+		m_overlaps = std::move(other.m_overlaps);
+		m_pending = std::move(other.m_pending);
+		m_complete = other.m_complete;
+		m_boxesExpanded = other.m_boxesExpanded;
+		m_reason = other.m_reason;
+	}
+	return *this;
+}
+
+const std::vector<tinyspline::Intersections::Isolated> &
+tinyspline::Intersections::isolated() const
+{ return m_isolated; }
+
+const std::vector<tinyspline::Intersections::Overlap> &
+tinyspline::Intersections::overlaps() const
+{ return m_overlaps; }
+
+const std::vector<tinyspline::Intersections::PendingBox> &
+tinyspline::Intersections::pending() const
+{ return m_pending; }
+
+bool
+tinyspline::Intersections::complete() const
+{ return m_complete; }
+
+size_t
+tinyspline::Intersections::boxesExpanded() const
+{ return m_boxesExpanded; }
+
+int
+tinyspline::Intersections::reason() const
+{ return m_reason; }
+
+std::string
+tinyspline::Intersections::toString() const
+{
+	std::ostringstream oss;
+	oss << "Intersections{"
+	    << "isolated: " << m_isolated.size()
+	    << ", overlaps: " << m_overlaps.size()
+	    << ", pending: " << m_pending.size()
+	    << ", complete: " << (m_complete ? "true" : "false")
+	    << ", boxes: " << m_boxesExpanded
+	    << "}";
+	return oss.str();
+}
+
+tinyspline::Intersections
+tinyspline::BSpline::intersect(const BSpline &other,
+                               real spatialTolerance,
+                               real paramToleranceA,
+                               real paramToleranceB,
+                               size_t boxBudget) const
+{
+	tsIntersections raw = ts_intersections_init();
+	tsStatus status;
+	if (ts_bspline_intersect(&m_spline, &other.m_spline,
+	                         spatialTolerance,
+	                         paramToleranceA,
+	                         paramToleranceB,
+	                         boxBudget, &raw, &status))
+		throw std::runtime_error(status.message);
+
+	Intersections result;
+	result.m_complete = raw.complete != 0;
+	result.m_boxesExpanded = raw.boxes_expanded;
+	result.m_reason = raw.reason;
+
+	try {
+		size_t i;
+		result.m_isolated.reserve(raw.num_isolated);
+		for (i = 0; i < raw.num_isolated; i++) {
+			const tsIntersection *s = &raw.isolated[i];
+			Intersections::Isolated v;
+			v.uFirst = s->u_first;
+			v.uLast = s->u_last;
+			v.vFirst = s->v_first;
+			v.vLast = s->v_last;
+			v.u = s->u;
+			v.v = s->v;
+			v.point = Vec3(s->point[0], s->point[1],
+			               s->point[2]);
+			v.intervalA = s->interval_a;
+			v.intervalB = s->interval_b;
+			result.m_isolated.push_back(v);
+		}
+		result.m_overlaps.reserve(raw.num_overlaps);
+		for (i = 0; i < raw.num_overlaps; i++) {
+			const tsCoincidence *s = &raw.overlaps[i];
+			Intersections::Overlap v;
+			v.uFirst = s->u_first;
+			v.uLast = s->u_last;
+			v.vAtUFirst = s->v_at_u_first;
+			v.vAtULast = s->v_at_u_last;
+			v.alpha = s->alpha;
+			v.beta = s->beta;
+			v.pointFirst = Vec3(s->point_first[0],
+			                    s->point_first[1],
+			                    s->point_first[2]);
+			v.pointLast = Vec3(s->point_last[0],
+			                   s->point_last[1],
+			                   s->point_last[2]);
+			v.intervalA = s->interval_a;
+			v.intervalB = s->interval_b;
+			result.m_overlaps.push_back(v);
+		}
+		result.m_pending.reserve(raw.num_pending);
+		for (i = 0; i < raw.num_pending; i++) {
+			const tsPendingBox *s = &raw.pending[i];
+			Intersections::PendingBox v;
+			v.uFirst = s->u_first;
+			v.uLast = s->u_last;
+			v.vFirst = s->v_first;
+			v.vLast = s->v_last;
+			v.intervalA = s->interval_a;
+			v.intervalB = s->interval_b;
+			result.m_pending.push_back(v);
+		}
+	} catch (...) {
+		ts_intersections_free(&raw);
+		throw;
+	}
+	ts_intersections_free(&raw);
+	return result;
+}
+/*! @} */
+
+
+
 /*! @name Morphism
  *
  * @{
