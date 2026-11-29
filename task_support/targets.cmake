@@ -1,0 +1,7 @@
+add_library(task_core STATIC $<TARGET_OBJECTS:lib> $<TARGET_OBJECTS:common>)
+target_include_directories(task_core PUBLIC ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/lib)
+add_executable(task_base task_support/baseline.c)
+target_link_libraries(task_base PRIVATE task_core pthread m ${CMAKE_DL_LIBS})
+if(TASK_TARGET_MODE STREQUAL "target")
+ target_compile_options(lib PRIVATE -include ${CMAKE_SOURCE_DIR}/src/lib/accelerators/normal_cone.h)
+endif()
