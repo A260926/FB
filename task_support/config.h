@@ -1,0 +1,14 @@
+#define HAVE_STDINT_H 1
+#define HAVE_INTTYPES_H 1
+#define HAVE_ASSERT_H 1
+#define HAVE_STDLIB_H 1
+#define HAVE_STRING_H 1
+#define HAVE_STRINGS_H 1
+#define HAVE_MEMORY_H 1
+#define HAVE_UNISTD_H 1
+#define STDC_HEADERS 1
+#define PACKAGE_VERSION "0.4.0-fixed-source"
+#define PACKAGE_URL "https://www.twolame.org/"
+#define PACKAGE_BUGREPORT "twolame-discuss@lists.sourceforge.net"
+#define SIZEOF_FLOAT 4
+#define SIZEOF_SHORT 2

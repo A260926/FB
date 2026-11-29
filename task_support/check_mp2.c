@@ -1,0 +1,3 @@
+#include <stdio.h>
+#include <stdlib.h>
+int main(int argc,char**argv){if(argc!=2)return 1;FILE*f=fopen(argv[1],"rb");if(!f)return 1;unsigned char h[4];int count=0;const int br1[16]={0,32,48,56,64,80,96,112,128,160,192,224,256,320,384,0},br2[16]={0,8,16,24,32,40,48,56,64,80,96,112,128,144,160,0},sr[4]={44100,48000,32000,0};size_t got;while((got=fread(h,1,4,f))==4){if(h[0]!=255||(h[1]&0xe0)!=0xe0||((h[1]>>1)&3)!=2)return 1;int v=(h[1]>>3)&3;int r=sr[(h[2]>>2)&3];if(v==2)r/=2;else if(v!=3)return 1;int b=(v==3?br1:br2)[h[2]>>4];if(!r||!b)return 1;int n=144000*b/r+((h[2]>>1)&1);for(int i=4;i<n;i++)if(fgetc(f)==EOF)return 1;count++;}if(got!=0||ferror(f)||!feof(f)||count<2)return 1;fclose(f);printf("EXAMPLE_MP2 frames=%d\n",count);return 0;}
