@@ -143,6 +143,54 @@ func (*Xxxx) GetType() BoxType {
 go-mp4 does not buffer I/O.
 If you need to reduce the number of Read calls, you can wrap your io.ReadSeeker with [bufseekio](https://github.com/sunfish-shogi/bufseekio).
 
+## Exporting AVC edits
+
+[ExportAVCEdits](https://pkg.go.dev/github.com/abema/go-mp4#ExportAVCEdits) turns one AVC track of a plain, self-contained, unencrypted MP4 into an Annex B stream whose every edit can be decoded independently. No pixels are decoded and no NAL unit is re-encoded: the parameter sets effective at each edit's IDR are replayed from the scan history and all other bytes are copied verbatim.
+
+The input is limited to non-fragmented files. The selected track may contain multiple `avc1`/`avc3` sample descriptions (the `stsc` table decides which one each chunk uses) and NAL units with 1, 2 or 4 byte length prefixes.
+
+```go
+in, _ := os.Open("input.mp4")
+defer in.Close()
+
+var out bytes.Buffer
+report, err := mp4.ExportAVCEdits(in, &out, trackID)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+`report.Edits` lists every edit list entry in movie order, including empty (`media_time == -1`) entries. `report.Samples` gives the byte range of each exported sample plus its DTS/PTS and, for visible samples, the exact rational movie-tick interval `VisibleStartNum/VisibleDen .. VisibleEndNum/VisibleDen`. Invisible samples are the roll-out needed to reach the edit's first visible frame.
+
+Each edit starts with its own SPS/PPS prefix (counted into the first sample's byte range), so a consumer must reset its decoder whenever the `EditIndex` changes:
+
+```go
+stream := out.Bytes()
+firstOffset := map[uint32]uint64{}
+for _, sample := range report.Samples {
+    if _, ok := firstOffset[sample.EditIndex]; !ok {
+        firstOffset[sample.EditIndex] = sample.ByteOffset
+    }
+}
+var decoder *avc.Decoder
+for _, sample := range report.Samples {
+    if sample.ByteOffset == firstOffset[sample.EditIndex] {
+        decoder = avc.NewDecoder() // reset at every edit boundary
+    }
+    decoder.DecodeAnnexB(stream[sample.ByteOffset : sample.ByteOffset+sample.ByteSize])
+}
+```
+
+The same entry point is exposed as a command line tool, which also writes the JSON report:
+
+```sh
+go install github.com/abema/go-mp4/cmd/avcedits@latest
+
+avcedits -track 1 input.mp4 output.h264 output.json
+```
+
+On any validation failure nothing is written to the output and the reader is restored to its original position.
+
 ## Command Line Tool
 
 Install mp4tool as follows:
