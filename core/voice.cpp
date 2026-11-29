@@ -611,6 +611,55 @@ void LoadBufferQueue(VoiceBufferItem *buffer, VoiceBufferItem *bufferLoopItem,
 }
 
 
+/* Calculates how many of the requested output frames have valid source
+ * material behind them. The remaining frames of the mix block would be filled
+ * by repeating the last sample (or silence) after the source's queue ran dry,
+ * and must not count towards the source's active output frame clock or its
+ * gain envelope.
+ */
+uint CalcValidOutputFrames(const VoiceBufferItem *buffer, const VoiceBufferItem *loopitem,
+    const int intPos, const uint fracPos, const uint increment, const uint maxFrames)
+{
+    if(!buffer || maxFrames == 0)
+        return 0;
+
+    /* A looping FMOD voice never runs dry within the mix. */
+    if(loopitem)
+        return maxFrames;
+
+    /* Walk the queue, tracking how many source samples (from the current read
+     * position onward) are available in total. A negative starting position
+     * represents pre-buffer silence that still counts as active playback.
+     */
+    std::int64_t available{0};
+    bool first{true};
+    for(const VoiceBufferItem *item{buffer};item;item = item->mNext.load(std::memory_order_relaxed))
+    {
+        if(first)
+        {
+            first = false;
+            if(intPos < 0)
+                available += -std::int64_t{intPos} + std::int64_t{item->mSampleLen};
+            else if(intPos < static_cast<int>(item->mSampleLen))
+                available += std::int64_t{item->mSampleLen} - intPos;
+        }
+        else
+            available += item->mSampleLen;
+    }
+    if(available <= 0)
+        return 0;
+
+    /* Determine how many output frames fit within the available source
+     * samples, accounting for the fractional position and step.
+     */
+    const std::int64_t availFixed{(available<<MixerFracBits) - std::int64_t{fracPos}};
+    if(availFixed <= 0)
+        return 0;
+    const auto frames = static_cast<std::uint64_t>((availFixed + increment - 1) / increment);
+    return static_cast<uint>(std::min<std::uint64_t>(frames, maxFrames));
+}
+
+
 void DoHrtfMix(const al::span<const float> samples, DirectParams &parms, const float TargetGain,
     const size_t Counter, size_t OutPos, const bool IsPlaying, DeviceBase *Device)
 {
@@ -1010,6 +1059,27 @@ void Voice::mix(const State vstate, ContextBase *Context, const nanoseconds devi
     if(mDecoder)
         mDecoder->decode(MixingSamples, samplesToMix, (vstate==Playing));
 
+    /* Apply the source's gain envelope to the resampled channels, before they
+     * are panned to the direct and auxiliary send paths. This uses the active
+     * output frame clock, so it advances only with real playback.
+     */
+    if(!mProps.Envelope.empty())
+    {
+        std::int64_t frame{0};
+        if(mRenderedClock)
+            frame = mRenderedClock->mFrames.load(std::memory_order_relaxed);
+
+        /* Only the channels that actually carry source data are scaled; extra
+         * (zeroed or duplicated) mixing channels don't affect the result.
+         */
+        for(size_t ch{0};ch < realChannels;++ch)
+        {
+            auto samples = MixingSamples[ch];
+            for(uint i{0u};i < samplesToMix;++i)
+                samples[i] *= mProps.Envelope.gainAt(frame + i);
+        }
+    }
+
     if(mFlags.test(VoiceIsAmbisonic))
     {
         auto voiceSamples = MixingSamples.begin();
@@ -1098,6 +1168,24 @@ void Voice::mix(const State vstate, ContextBase *Context, const nanoseconds devi
     {
         mPlayState.store(Stopped, std::memory_order_release);
         return;
+    }
+
+    /* Advance the active output frame clock by the number of frames that had
+     * real source material behind them. Frames filled in after the queue ran
+     * dry must not count. The clock is only touched while this voice is still
+     * the source's current playback generation, so a lingering voice from an
+     * earlier playback can't add to a newer one.
+     */
+    {
+        const uint playedFrames{std::min(samplesToMix,
+            CalcValidOutputFrames(BufferListItem, BufferLoopItem, DataPosInt, DataPosFrac,
+                increment, samplesToMix))};
+        if(mRenderedClock && playedFrames > 0
+            && mRenderedClock->mGeneration.load(std::memory_order_relaxed)
+                == mRenderedGenerationValue)
+        {
+            mRenderedClock->mFrames.fetch_add(playedFrames, std::memory_order_relaxed);
+        }
     }
 
     /* Update voice positions and buffers as needed. */
@@ -1205,6 +1293,9 @@ void Voice::mix(const State vstate, ContextBase *Context, const nanoseconds devi
         mPlayState.store(Stopping, std::memory_order_release);
         if(enabledevt.test(al::to_underlying(AsyncEnableBits::SourceState)))
             SendSourceStoppedEvent(Context, SourceID);
+
+        /* The voice no longer references the source's clock. */
+        mRenderedClock = nullptr;
     }
 }
 

@@ -702,6 +702,8 @@ set(CORE_OBJS
     core/mixer.cpp
     core/mixer.h
     core/resampler_limits.h
+    core/sourceenvelope.cpp
+    core/sourceenvelope.h
     core/storage_formats.cpp
     core/storage_formats.h
     core/uhjfilter.cpp
@@ -1801,6 +1803,11 @@ if(ALSOFT_EXAMPLES)
     target_link_libraries(aldebug PRIVATE ${LINKER_FLAGS} alsoft.excommon ${UNICODE_FLAG}
         alsoft::fmt)
     set_target_properties(aldebug PROPERTIES ${ALSOFT_STD_VERSION_PROPS})
+
+    add_executable(source_envelope_render examples/source_envelope_render.cpp)
+    target_link_libraries(source_envelope_render PRIVATE ${LINKER_FLAGS} ${MATH_LIB}
+        ${UNICODE_FLAG})
+    set_target_properties(source_envelope_render PROPERTIES ${ALSOFT_STD_VERSION_PROPS})
 
     add_executable(allafplay examples/allafplay.cpp)
     target_link_libraries(allafplay PRIVATE ${LINKER_FLAGS} alsoft.common alsoft.excommon

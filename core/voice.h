@@ -21,6 +21,7 @@
 #include "mixer/hrtfdefs.h"
 #include "opthelpers.h"
 #include "resampler_limits.h"
+#include "sourceenvelope.h"
 #include "uhjfilter.h"
 #include "vector.h"
 
@@ -165,6 +166,11 @@ struct VoiceProps {
         float LFReference;
     };
     std::array<SendData,MaxSendCount> Send;
+
+    /** The source's gain envelope, applied to the resampled channels before any
+     * dry or wet panning.
+     */
+    SourceEnvelope Envelope;
 };
 
 struct VoicePropsItem : public VoiceProps {
@@ -206,6 +212,20 @@ struct SIMDALIGN Voice {
     std::atomic<int> mPosition{};
     /** Fractional (fixed-point) offset to the next sample. */
     std::atomic<uint> mPositionFrac{};
+
+    /**
+     * Active output frame clock. The mixer adds the number of output frames the
+     * source actually contributed to this mix. It points into the owning
+     * context's clock pool, so it outlives any individual source. It's only set
+     * while the voice has a source.
+     */
+    SourceClock *mRenderedClock{nullptr};
+    /**
+     * Playback generation this voice belongs to. A newer playback bumps the
+     * source clock's generation so a lingering fading voice from a previous
+     * playback can't write to the clock.
+     */
+    uint mRenderedGenerationValue{0u};
 
     /* Current buffer queue item being played. */
     std::atomic<VoiceBufferItem*> mCurrentBuffer{};

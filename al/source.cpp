@@ -185,6 +185,8 @@ void UpdateSourceProps(const ALsource *source, Voice *voice, ALCcontext *context
     if(!props->Send[0].Slot && context->mDefaultSlot)
         props->Send[0].Slot = context->mDefaultSlot->mSlot;
 
+    props->Envelope = source->mEnvelope;
+
     /* Set the new container for updating internal parameters. */
     props = voice->mUpdate.exchange(props, std::memory_order_acq_rel);
     if(props)
@@ -548,6 +550,13 @@ void InitVoice(Voice *voice, ALsource *source, ALbufferQueueItem *BufferList, AL
     source->mPropsDirty = false;
     UpdateSourceProps(source, voice, context);
 
+    /* Link the voice's frame clock to the source. The clock starts fresh for
+     * each new playback generation.
+     */
+    voice->mRenderedClock = source->RenderedClock;
+    voice->mRenderedGenerationValue =
+        source->RenderedClock->mGeneration.load(std::memory_order_relaxed);
+
     voice->mSourceID.store(source->id, std::memory_order_release);
 }
 
@@ -655,6 +664,11 @@ auto SetVoiceOffset(Voice *oldvoice, const VoicePos &vpos, ALsource *source, ALC
         || vpos.bufferitem != &source->mQueue.front())
         newvoice->mFlags.set(VoiceIsFading);
     InitVoice(newvoice, source, vpos.bufferitem, context, device);
+
+    /* Seeking during playback doesn't reset the active frame clock, so the new
+     * voice shares the same playback generation as the old one.
+     */
+    newvoice->mRenderedGenerationValue = oldvoice->mRenderedGenerationValue;
     source->VoiceIdx = vidx;
 
     /* Set the old voice as having a pending change, and send it off with the
@@ -667,6 +681,7 @@ auto SetVoiceOffset(Voice *oldvoice, const VoicePos &vpos, ALsource *source, ALC
     vchg->mVoice = newvoice;
     vchg->mSourceID = source->id;
     vchg->mState = VChangeState::Restart;
+    vchg->mResetClock = false;
     SendVoiceChanges(context, vchg);
 
     /* If the old voice still has a sourceID, it's still active and the change-
@@ -691,6 +706,7 @@ auto SetVoiceOffset(Voice *oldvoice, const VoicePos &vpos, ALsource *source, ALC
      */
     newvoice->mCurrentBuffer.store(nullptr, std::memory_order_relaxed);
     newvoice->mLoopBuffer.store(nullptr, std::memory_order_relaxed);
+    newvoice->mRenderedClock = nullptr;
     newvoice->mSourceID.store(0u, std::memory_order_relaxed);
     newvoice->mPlayState.store(Voice::Stopped, std::memory_order_relaxed);
     return false;
@@ -755,6 +771,14 @@ ALsource *AllocSource(ALCcontext *context) noexcept
     source->eaxInitialize(context);
 #endif // ALSOFT_EAX
 
+    /* Take the clock for this source slot. It lives until the context is
+     * destroyed, so stale voices can always read it safely. Bump its playback
+     * generation so no stale voice from a previous owner can add to it.
+     */
+    source->RenderedClock = context->getSourceClock((size_t{lidx}<<6) | slidx);
+    source->RenderedClock->mFrames.store(0, std::memory_order_relaxed);
+    source->RenderedClock->mGeneration.fetch_add(1, std::memory_order_relaxed);
+
     /* Add 1 to avoid source ID 0. */
     source->id = ((lidx<<6) | slidx) + 1;
 
@@ -780,9 +804,34 @@ void FreeSource(ALCcontext *context, ALsource *source)
         vchg->mVoice = voice;
         vchg->mSourceID = source->id;
         vchg->mState = VChangeState::Stop;
+        vchg->mResetClock = false;
 
         SendVoiceChanges(context, vchg);
     }
+
+    /* Any voice that referenced this source's clock must let go before the
+     * source storage is destroyed. The stop voice change above handles the
+     * linked voice, but wait for the mixer so the detached voice can't still be
+     * mid-mix with the clock pointer.
+     */
+    {
+        std::ignore = context->mALDevice->waitForMix();
+        auto voicelist = context->getVoicesSpan();
+        for(Voice *voice : voicelist)
+        {
+            if(voice->mRenderedClock == source->RenderedClock)
+            {
+                voice->mRenderedClock = nullptr;
+            }
+        }
+    }
+
+    /* Bump the slot's playback generation so any voice still holding this
+     * clock from a previous playback (which may have been deleted) can no
+     * longer add to it. The clock itself lives on in the context.
+     */
+    if(source->RenderedClock)
+        source->RenderedClock->mGeneration.fetch_add(1, std::memory_order_relaxed);
 
     std::destroy_at(source);
 
@@ -1019,6 +1068,9 @@ enum SourceProp : ALenum {
     /* AL_SOFT_source_panning */
     srcPanningEnabledSOFT = AL_PANNING_ENABLED_SOFT,
     srcPanSOFT = AL_PAN_SOFT,
+
+    /* AL_SOFT_source_gain_envelope */
+    srcRenderedFramesSOFT = AL_SOURCE_RENDERED_FRAMES_SOFT,
 };
 
 
@@ -1161,6 +1213,9 @@ constexpr ALuint Int64ValsByProp(ALenum prop)
     case AL_SAMPLE_OFFSET_CLOCK_SOFT:
     case AL_STEREO_ANGLES:
         return 2;
+
+    case AL_SOURCE_RENDERED_FRAMES_SOFT:
+        return 1;
 
     case AL_AUXILIARY_SEND_FILTER:
         return 3;
@@ -1439,6 +1494,7 @@ NOINLINE void SetProperty(ALsource *const Source, ALCcontext *const Context, con
     case AL_SEC_OFFSET_LATENCY_SOFT:
     case AL_SAMPLE_OFFSET_CLOCK_SOFT:
     case AL_SEC_OFFSET_CLOCK_SOFT:
+    case AL_SOURCE_RENDERED_FRAMES_SOFT:
         /* Query only */
         Context->throw_error(AL_INVALID_OPERATION, "Setting read-only source property {:#04x}",
             as_unsigned(al::to_underlying(prop)));
@@ -2179,6 +2235,15 @@ NOINLINE void GetProperty(ALsource *const Source, ALCcontext *const Context, con
         values[0] = static_cast<T>(Source->mPan);
         return;
 
+    case AL_SOURCE_RENDERED_FRAMES_SOFT:
+        if constexpr(std::is_same_v<T,int64_t>)
+        {
+            CheckSize(1);
+            values[0] = Source->RenderedClock->mFrames.load(std::memory_order_relaxed);
+            return;
+        }
+        break;
+
     case AL_STEREO_ANGLES:
         if constexpr(std::is_floating_point_v<T>)
         {
@@ -2540,6 +2605,19 @@ void StartSources(ALCcontext *const context, const al::span<ALsource*> srchandle
     VoiceChange *tail{}, *cur{};
     for(ALsource *source : srchandles)
     {
+        /* Capture the source's last playback state before it's touched. A
+         * source that reported playing but has no live voice finished its
+         * queue naturally, which counts as stopped so replaying resets it.
+         */
+        Voice *priorvoice{GetSourceVoice(source, context)};
+        if(!priorvoice && source->state == AL_PLAYING)
+            source->state = AL_STOPPED;
+        /* Every playback below either resumes (paused) or starts a fresh
+         * playback. Starting fresh resets the active output frame clock now,
+         * so a query right after this call sees 0 before the next mix.
+         */
+        if(source->state != AL_PAUSED)
+            source->RenderedClock->mFrames.store(0, std::memory_order_relaxed);
         /* Check that there is a queue containing at least one valid, non zero
          * length buffer.
          */
@@ -2557,6 +2635,32 @@ void StartSources(ALCcontext *const context, const al::span<ALsource*> srchandle
             source->Offset = 0.0;
             source->OffsetType = AL_NONE;
             source->state = AL_STOPPED;
+
+            /* If the last playback finished, make sure it's properly retired so
+             * a replay starts from the beginning. The mixer will also clear the
+             * clock.
+             */
+            if(Voice *voice{GetSourceVoice(source, context)})
+            {
+                if(!cur)
+                    cur = tail = GetVoiceChanger(context);
+                else
+                {
+                    cur->mNext.store(GetVoiceChanger(context), std::memory_order_relaxed);
+                    cur = cur->mNext.load(std::memory_order_relaxed);
+                }
+                voice->mPendingChange.store(true, std::memory_order_relaxed);
+                cur->mVoice = voice;
+                cur->mSourceID = source->id;
+                cur->mState = VChangeState::Stop;
+                cur->mResetClock = false;
+            }
+            else
+            {
+                /* No voice: reset the clock directly. */
+                source->RenderedClock->mFrames.store(0, std::memory_order_relaxed);
+                source->RenderedClock->mGeneration.fetch_add(1, std::memory_order_relaxed);
+            }
             continue;
         }
 
@@ -2568,18 +2672,20 @@ void StartSources(ALCcontext *const context, const al::span<ALsource*> srchandle
             cur = cur->mNext.load(std::memory_order_relaxed);
         }
 
-        Voice *voice{GetSourceVoice(source, context)};
-        switch(GetSourceState(source, voice))
+        Voice *sourcevoice{GetSourceVoice(source, context)};
+        switch(GetSourceState(source, sourcevoice))
         {
         case AL_PAUSED:
             /* A source that's paused simply resumes. If there's no voice, it
              * was lost from a disconnect, so just start over with a new one.
              */
             cur->mOldVoice = nullptr;
-            if(!voice) break;
-            cur->mVoice = voice;
+            if(!sourcevoice) break;
+            cur->mVoice = sourcevoice;
             cur->mSourceID = source->id;
             cur->mState = VChangeState::Play;
+            /* Resuming keeps the active output frame clock. */
+            cur->mResetClock = false;
             source->state = AL_PLAYING;
 #if ALSOFT_EAX
             if(context->hasEax())
@@ -2592,15 +2698,19 @@ void StartSources(ALCcontext *const context, const al::span<ALsource*> srchandle
              * Stop the current voice and start a new one so it properly cross-
              * fades back to the beginning.
              */
-            if(voice)
-                voice->mPendingChange.store(true, std::memory_order_relaxed);
-            cur->mOldVoice = voice;
-            voice = nullptr;
+            if(sourcevoice)
+                sourcevoice->mPendingChange.store(true, std::memory_order_relaxed);
+            cur->mOldVoice = sourcevoice;
             break;
 
         default:
-            assert(voice == nullptr);
-            cur->mOldVoice = nullptr;
+            /* Starting from a stopped/initial state. If a voice from an
+             * earlier playback is somehow still linked, retire it first so it
+             * can't cross-fade into or write to the new playback.
+             */
+            if(sourcevoice)
+                sourcevoice->mPendingChange.store(true, std::memory_order_relaxed);
+            cur->mOldVoice = sourcevoice;
 #if ALSOFT_EAX
             if(context->hasEax())
                 source->eaxCommit();
@@ -2609,6 +2719,7 @@ void StartSources(ALCcontext *const context, const al::span<ALsource*> srchandle
         }
 
         /* Find the next unused voice to play this source with. */
+        Voice *voice{nullptr};
         for(;voiceiter != voicelist.end();++voiceiter,++vidx)
         {
             Voice *v{*voiceiter};
@@ -2649,6 +2760,13 @@ void StartSources(ALCcontext *const context, const al::span<ALsource*> srchandle
 
         source->VoiceIdx = vidx;
         source->state = AL_PLAYING;
+
+        /* Starting (or restarting) a playback resets the active output frame
+         * clock on the next mixer update. The mixer also bumps the generation
+         * so a lingering fading voice from the previous playback can't write
+         * to the new one.
+         */
+        cur->mResetClock = true;
 
         cur->mVoice = voice;
         cur->mSourceID = source->id;
@@ -3325,6 +3443,52 @@ catch(std::exception &e) {
 }
 
 
+AL_API DECL_FUNCEXT4(void, alSourceGainEnvelope,SOFT, ALuint,source, ALsizei,count,
+    const ALint64SOFT*,frames, const ALfloat*,gains)
+FORCE_ALIGN void AL_APIENTRY alSourceGainEnvelopeDirectSOFT(ALCcontext *context, ALuint source,
+    ALsizei count, const ALint64SOFT *frames, const ALfloat *gains) noexcept
+try {
+    std::lock_guard<std::mutex> sourcelock{context->mSourceLock};
+    ALsource *Source{LookupSource(context, source)};
+    if(!Source)
+        context->throw_error(AL_INVALID_NAME, "Invalid source ID {}", source);
+
+    if(count < 0 || count > static_cast<ALsizei>(SourceEnvelope::MaxPoints))
+        context->throw_error(AL_INVALID_VALUE, "Invalid envelope point count {}", count);
+    if(count > 0 && (!frames || !gains))
+        context->throw_error(AL_INVALID_VALUE, "NULL envelope array");
+
+    /* Validate the whole update before touching the source, so an invalid
+     * update leaves the previous envelope, clock, and playback untouched.
+     */
+    SourceEnvelope envelope;
+    if(count > 0)
+    {
+        envelope.mCount = static_cast<unsigned int>(count);
+        std::int64_t lastFrame{-1};
+        for(ALsizei i{0};i < count;++i)
+        {
+            const ALint64SOFT frame{frames[i]};
+            const ALfloat gain{gains[i]};
+            if(!(frame >= 0) || frame <= lastFrame
+                || !std::isfinite(gain) || !(gain >= 0.0f) || !(gain <= 1.0f))
+                context->throw_error(AL_INVALID_VALUE, "Invalid envelope point {}", i);
+            lastFrame = frame;
+            envelope.mFrames[static_cast<size_t>(i)] = frame;
+            envelope.mGains[static_cast<size_t>(i)] = gain;
+        }
+    }
+
+    Source->mEnvelope = envelope;
+    UpdateSourceProps(Source, context);
+}
+catch(al::base_exception&) {
+}
+catch(std::exception &e) {
+    ERR("Caught exception: {}", e.what());
+}
+
+
 AL_API DECL_FUNC1(void, alSourcePause, ALuint,source)
 FORCE_ALIGN void AL_APIENTRY alSourcePauseDirect(ALCcontext *context, ALuint source) noexcept
 { alSourcePausevDirect(context, 1, &source); }
@@ -3446,11 +3610,17 @@ try {
             cur->mVoice = voice;
             cur->mSourceID = source->id;
             cur->mState = VChangeState::Stop;
+            cur->mResetClock = false;
             source->state = AL_STOPPED;
         }
         source->Offset = 0.0;
         source->OffsetType = AL_NONE;
         source->VoiceIdx = InvalidVoiceIndex;
+        /* A stopped source's next playback starts from 0. Bumping the
+         * generation invalidates any voice still winding down.
+         */
+        source->RenderedClock->mFrames.store(0, std::memory_order_relaxed);
+        source->RenderedClock->mGeneration.fetch_add(1, std::memory_order_relaxed);
     }
     if(tail) LIKELY
         SendVoiceChanges(context, tail);
@@ -3510,11 +3680,15 @@ try {
             cur->mVoice = voice;
             cur->mSourceID = source->id;
             cur->mState = VChangeState::Reset;
+            cur->mResetClock = false;
             source->state = AL_INITIAL;
         }
         source->Offset = 0.0;
         source->OffsetType = AL_NONE;
         source->VoiceIdx = InvalidVoiceIndex;
+        /* Rewinding resets the active output frame clock. */
+        source->RenderedClock->mFrames.store(0, std::memory_order_relaxed);
+        source->RenderedClock->mGeneration.fetch_add(1, std::memory_order_relaxed);
     }
     if(tail) LIKELY
         SendVoiceChanges(context, tail);

@@ -482,6 +482,17 @@ AL_API const ALchar* AL_APIENTRY alGetStringiSOFT(ALenum pname, ALsizei index) A
 #define AL_AUTO_SOFT                             0x0002
 #endif
 
+#ifndef AL_SOFT_source_gain_envelope
+#define AL_SOFT_source_gain_envelope 1
+#define AL_SOURCE_RENDERED_FRAMES_SOFT           0x19F0
+typedef void (AL_APIENTRY*LPALSOURCEGAINENVELOPESOFT)(ALuint source, ALsizei count,
+    const ALint64SOFT *frames, const ALfloat *gains) AL_API_NOEXCEPT17;
+#ifdef AL_ALEXT_PROTOTYPES
+AL_API void AL_APIENTRY alSourceGainEnvelopeSOFT(ALuint source, ALsizei count,
+    const ALint64SOFT *frames, const ALfloat *gains) AL_API_NOEXCEPT;
+#endif
+#endif
+
 #ifndef ALC_SOFT_output_limiter
 #define ALC_SOFT_output_limiter
 #define ALC_OUTPUT_LIMITER_SOFT                  0x199A
@@ -900,6 +911,8 @@ typedef void (AL_APIENTRY *LPALGETBUFFERPTRVDIRECTSOFT)(ALCcontext *context, ALu
 /* AL_SOFT_source_start_delay */
 typedef void (AL_APIENTRY *LPALSOURCEPLAYATTIMEDIRECTSOFT)(ALCcontext *context, ALuint source, ALint64SOFT start_time) AL_API_NOEXCEPT17;
 typedef void (AL_APIENTRY *LPALSOURCEPLAYATTIMEVDIRECTSOFT)(ALCcontext *context, ALsizei n, const ALuint *sources, ALint64SOFT start_time) AL_API_NOEXCEPT17;
+/* AL_SOFT_source_gain_envelope */
+typedef void (AL_APIENTRY *LPALSOURCEGAINENVELOPEDIRECTSOFT)(ALCcontext *context, ALuint source, ALsizei count, const ALint64SOFT *frames, const ALfloat *gains) AL_API_NOEXCEPT17;
 /* EAX */
 typedef ALenum (AL_APIENTRY *LPEAXSETDIRECT)(ALCcontext *context, const struct _GUID *property_set_id, ALuint property_id, ALuint source_id, ALvoid *value, ALuint value_size) AL_API_NOEXCEPT17;
 typedef ALenum (AL_APIENTRY *LPEAXGETDIRECT)(ALCcontext *context, const struct _GUID *property_set_id, ALuint property_id, ALuint source_id, ALvoid *value, ALuint value_size) AL_API_NOEXCEPT17;
@@ -1071,6 +1084,8 @@ void AL_APIENTRY alGetBufferPtrvDirectSOFT(ALCcontext *context, ALuint buffer, A
 
 void AL_APIENTRY alSourcePlayAtTimeDirectSOFT(ALCcontext *context, ALuint source, ALint64SOFT start_time) AL_API_NOEXCEPT;
 void AL_APIENTRY alSourcePlayAtTimevDirectSOFT(ALCcontext *context, ALsizei n, const ALuint *sources, ALint64SOFT start_time) AL_API_NOEXCEPT;
+
+void AL_APIENTRY alSourceGainEnvelopeDirectSOFT(ALCcontext *context, ALuint source, ALsizei count, const ALint64SOFT *frames, const ALfloat *gains) AL_API_NOEXCEPT;
 
 ALenum AL_APIENTRY EAXSetDirect(ALCcontext *context, const struct _GUID *property_set_id, ALuint property_id, ALuint source_id, ALvoid *value, ALuint value_size) AL_API_NOEXCEPT;
 ALenum AL_APIENTRY EAXGetDirect(ALCcontext *context, const struct _GUID *property_set_id, ALuint property_id, ALuint source_id, ALvoid *value, ALuint value_size) AL_API_NOEXCEPT;

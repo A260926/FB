@@ -4,10 +4,12 @@
 #include "config.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <utility>
 
@@ -143,6 +145,21 @@ struct ALsource {
 
     /** Source Buffer Queue head. */
     std::deque<ALbufferQueueItem> mQueue;
+
+    /**
+     * Active output frame clock and playback generation. The clock counts the
+     * output frames the source's voices have actually contributed since it
+     * last started from the initial/stopped state, and is used as the timebase
+     * for the gain envelope and the rendered frames query. It's borrowed from
+     * the context's clock pool, which outlives any individual source, so a
+     * voice from a previous playback can safely finish reading it.
+     */
+    SourceClock *RenderedClock{nullptr};
+
+    /** The source's gain envelope, published to the mixer through the voice
+     * property updates.
+     */
+    SourceEnvelope mEnvelope;
 
     bool mPropsDirty{true};
 

@@ -207,6 +207,8 @@ inline const FuncExport alcFunctions[]{
     DECL(alSourcePlayAtTimeSOFT),
     DECL(alSourcePlayAtTimevSOFT),
 
+    DECL(alSourceGainEnvelopeSOFT),
+
     DECL(alBufferSubDataSOFT),
 
     DECL(alBufferDataStatic),
@@ -908,6 +910,8 @@ inline const EnumExport alcEnumerations[]{
 
     DECL(AL_PANNING_ENABLED_SOFT),
     DECL(AL_PAN_SOFT),
+
+    DECL(AL_SOURCE_RENDERED_FRAMES_SOFT),
 
     DECL(AL_STOP_SOURCES_ON_DISCONNECT_SOFT),
 };

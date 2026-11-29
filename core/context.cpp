@@ -14,6 +14,7 @@
 #include "effectslot.h"
 #include "logging.h"
 #include "ringbuffer.h"
+#include "sourceenvelope.h"
 #include "voice.h"
 #include "voice_change.h"
 
@@ -24,6 +25,12 @@ static_assert(std::atomic<ContextBase::AsyncEventBitset>::is_always_lock_free, "
 
 ContextBase::ContextBase(DeviceBase *device) : mDevice{device}
 { assert(mEnabledEvts.is_lock_free()); }
+
+SourceClock *ContextBase::getSourceClock(size_t slot)
+{
+    mSourceClocks.resize(std::max(mSourceClocks.size(), slot+1));
+    return &mSourceClocks[slot];
+}
 
 ContextBase::~ContextBase()
 {

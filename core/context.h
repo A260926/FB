@@ -7,6 +7,7 @@
 #include <atomic>
 #include <bitset>
 #include <cstddef>
+#include <deque>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "atomic.h"
 #include "flexarray.h"
 #include "opthelpers.h"
+#include "sourceenvelope.h"
 #include "vecmat.h"
 
 struct DeviceBase;
@@ -159,6 +161,17 @@ struct ContextBase {
 
     using VoicePropsCluster = std::unique_ptr<std::array<VoicePropsItem,32>>;
     std::vector<VoicePropsCluster> mVoicePropClusters;
+
+    /**
+     * Source frame clocks, indexed by source slot. They live as long as the
+     * context, so a voice from an older playback (or a deleted source) can
+     * safely finish reading its clock. Each reuse bumps the playback
+     * generation, which keeps such a stale voice from adding to a newer
+     * playback that lands on the same slot.
+     */
+    std::deque<SourceClock> mSourceClocks;
+
+    auto getSourceClock(size_t slot) -> SourceClock*;
 
 
     EffectSlot *getEffectSlot();

@@ -1,5 +1,7 @@
 openal-soft-1.24.3:
 
+    Implemented the AL_SOFT_source_gain_envelope extension.
+
     Fixed using as a static library when linked into another project that uses
     fmtlib.
 

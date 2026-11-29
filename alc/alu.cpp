@@ -1863,6 +1863,7 @@ void ProcessVoiceChanges(ContextBase *ctx)
                  * gets a reset/stop event.
                  */
                 sendevt = voice->mSourceID.exchange(0u, std::memory_order_relaxed) != 0u;
+                voice->mRenderedClock = nullptr;
                 Voice::State oldvstate{Voice::Playing};
                 voice->mPlayState.compare_exchange_strong(oldvstate, Voice::Stopping,
                     std::memory_order_relaxed, std::memory_order_acquire);
@@ -1893,6 +1894,7 @@ void ProcessVoiceChanges(ContextBase *ctx)
                 oldvoice->mCurrentBuffer.store(nullptr, std::memory_order_relaxed);
                 oldvoice->mLoopBuffer.store(nullptr, std::memory_order_relaxed);
                 oldvoice->mSourceID.store(0u, std::memory_order_relaxed);
+                oldvoice->mRenderedClock = nullptr;
                 Voice::State oldvstate{Voice::Playing};
                 sendevt = !oldvoice->mPlayState.compare_exchange_strong(oldvstate, Voice::Stopping,
                     std::memory_order_relaxed, std::memory_order_acquire);
@@ -1902,6 +1904,18 @@ void ProcessVoiceChanges(ContextBase *ctx)
                 sendevt = true;
 
             Voice *voice{cur->mVoice};
+            /* A new playback resets the source's active output frame clock on
+             * the mixer thread. Bumping the clock generation invalidates any
+             * lingering voice from the previous playback, and the new voice is
+             * tagged with the new generation.
+             */
+            if(cur->mResetClock && voice && voice->mRenderedClock)
+            {
+                SourceClock *clock{voice->mRenderedClock};
+                clock->mFrames.store(0, std::memory_order_relaxed);
+                voice->mRenderedGenerationValue =
+                    clock->mGeneration.fetch_add(1, std::memory_order_relaxed) + 1;
+            }
             voice->mPlayState.store(Voice::Playing, std::memory_order_release);
         }
         else if(cur->mState == VChangeState::Restart)
@@ -1927,6 +1941,10 @@ void ProcessVoiceChanges(ContextBase *ctx)
                 voice->mPlayState.store((oldvstate == Voice::Playing) ? Voice::Playing
                     : Voice::Stopped, std::memory_order_release);
             }
+            /* The old voice is done with the source's clock. The new voice may
+             * still share the same clock (a seek), so only clear the old one.
+             */
+            oldvoice->mRenderedClock = nullptr;
             oldvoice->mPendingChange.store(false, std::memory_order_release);
         }
         if(sendevt && enabledevt.test(al::to_underlying(AsyncEnableBits::SourceState)))

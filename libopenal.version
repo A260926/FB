@@ -183,6 +183,7 @@ alSource3dSOFT;
 alSource3i64SOFT;
 alSourcedSOFT;
 alSourcedvSOFT;
+alSourceGainEnvelopeSOFT;
 alSourcei64SOFT;
 alSourcei64vSOFT;
 alSourceQueueBufferLayersSOFT;

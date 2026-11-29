@@ -20,6 +20,10 @@ struct VoiceChange {
     Voice *mVoice{nullptr};
     uint mSourceID{0};
     VChangeState mState{};
+    /** Whether this playback change resets the source's active output frame
+     * clock (a new playback), as opposed to resuming a paused one.
+     */
+    bool mResetClock{false};
 
     std::atomic<VoiceChange*> mNext{nullptr};
 };
