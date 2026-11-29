@@ -1,0 +1,5 @@
+
+
+# Track fixed public source and fixtures required by the prepared snapshot.
+!/.gitignore
+!/Makefile.in
