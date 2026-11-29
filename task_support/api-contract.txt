@@ -1,0 +1,47 @@
+应用策略与公开接口（只实现明文发送端；不是完整AVPF协商或编码器实现）：
+新增头 liveMedia/include/RTCPBitrateController.hh；新增实现 liveMedia/RTCPBitrateController.cpp。
+头定义以下全局类型，并由RTCP.hh包含：
+typedef uint64_t TMMBRClock(void*);
+typedef void TMMBRLimitHandler(void*, uint64_t bitsPerSecond);
+typedef Boolean TMMBRSendHandler(void*, unsigned char const*, unsigned size);
+RTCPInstance新增：
+ Boolean enableTMMBR(unsigned ttlUS, unsigned guardUS, unsigned packetsPerSecond,
+   TMMBRLimitHandler* limit, void* limitData,
+   TMMBRClock* clock = NULL, void* clockData = NULL,
+   TMMBRSendHandler* send = NULL, void* sendData = NULL);
+ void disableTMMBR();
+ void setTMMBRPacketRate(unsigned packetsPerSecond);
+ void tickTMMBR();
+ uint64_t currentTMMBRLimit() const;
+ ttlUS须正；guardUS可0；包率0..1000000；limit不能为空；须有sink且无SRTCP。
+ 非法配置返回False且原状态不变；成功重配清所有旧状态/任务，初值UINT64_MAX（无限制）。
+ clock默认单调微秒，替代clock须单调；回调借用参数只在调用期间有效，不得重入/销毁实例。
+ send替代真实RTCP输出，参数为完整明文复合报文；返回False表示该次通知没有发布。
+ 未提供send时经原有RTPInterface发送；RR/APP回调与SR/RR统计保持原有行为。
+
+输入使用injectReport或原网络收包链，二者共用处理；开启模式的限码操作先扫描整个复合报文。
+ 第一子包仍须符合原有SR/RR/APP准入；各子包版本、长度、末包padding完整合法。
+ TMMBR为PT205/FMT3，公共media SSRC必须0；FCI非空且8字节对齐；目标在FCI的前4字节。
+ FCI后4字节：exp=高6位，mantissa=中17位，overhead=低9位；总码率B=mantissa<<exp。
+ B超出uint64_t的相关请求使本份限码事务不生效；无关目标不占状态；畸形长度仍拒绝。
+ 请求者是该TMMBR的sender SSRC；同报文多次相关FCI取最后一个。B=0是有效停发约束。
+ BYE须处理所有列出的SSRC，移除对应请求；先后顺序按报文线序提交，最终只求值/通知一次。
+ 请求最多64名；提交后的集合超额则本份限码事务整体不变。更新刷新该请求ttl，不延长其他请求。
+ now>=最后更新+ttl时过期；被包络遮蔽的请求仍保留至过期/离开/替换。
+
+每请求定义净码率直线B-8*overhead*p，p为每秒包数；有效包络是所有约束的下包络。
+ TMMBN保留在p>=0且净码率>=0区域内占据非零长度边界的请求；B=0时选overhead最大的停发约束，仍相同时取最小请求者SSRC。
+ 重合直线只取数值最小的请求者SSRC；只在单点相等不增加成员；按overhead递增输出。
+ 不得用浮点舍入丢掉很短但非空边界。当前目标上限为max(0,min(B-8*OH*当前包率))，无请求为UINT64_MAX。
+ 通知为PT205/FMT4，sender为本sink SSRC，公共media SSRC为0，FCI SSRC为边界所有者；
+ 保留请求的原exp/mantissa/OH，外层复合包含本地SR与SDES，格式长度正确；空集合也发送空FCI。
+ 相关有效TMMBR即使重复/被遮蔽也置通知待发，多个更新合并；BYE或过期改变集合也置待发。
+ 一次tick或收包最多尝试一次通知；失败留待下次推进，不能将失败当作已通知。
+
+生效上限L与当前目标C分开：C<L立即收紧并仅在L改变时回调；C>L须先成功通知当前边界，
+ 再等待guardUS连续稳定的候选C。候选变化取消旧等待；C==L取消等待；重复/相同C更新不重置等待。
+ 等待中C仍大于L时不得提前放宽，即使它比先前候选低。到期重新求值后才放宽，回调一次。
+ 包率改变也重新求值，若使C增加，则重发当前TMMBN后等待。收紧不因通知失败而延后。
+ tickTMMBR按clock处理到期与重试；真实TaskScheduler须自动调度最近的过期或放宽期限，失败通知
+ 不做零延时忙等（可在下一次显式tick/收包重试）。禁用、重配、销毁必须取消全部本模式任务。
+ 禁用恢复无限制，已启用且原L有限时通知应用一次；未启用模式不触发限码/通知，不改旧RTP序号和SR计数。
