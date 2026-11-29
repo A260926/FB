@@ -1,0 +1,6 @@
+{
+  "repo": "https://github.com/TimothyGu/libilbc",
+  "commit": "dab5fa75ee3cf0d5df615bae449fa0755a28d15a",
+  "license": "BSD-3-Clause (COPYING; bundled support file notices apply)",
+  "source": "Unmodified v2.0.2 production source; task_support contains only baseline and runner."
+}

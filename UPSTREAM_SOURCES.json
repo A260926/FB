@@ -1,0 +1,1110 @@
+{
+  "repo": "https://github.com/TimothyGu/libilbc",
+  "commit": "dab5fa75ee3cf0d5df615bae449fa0755a28d15a",
+  "license": "BSD-3-Clause",
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "04961437924c476c0fd039040065168c7e87b9a9bdafbe994d509ce4669cbf12",
+      "upstream_path": ".gitignore",
+      "upstream_sha256": "eb6d9fec30718f5ee4fcb8c653bfef4313725e1b1baf9b844ee701e510c862f7",
+      "origin": "upstream-packaging-change",
+      "change": "Exact tracking exception for upstream-tracked m4/ltsugar.m4; production source unchanged"
+    },
+    {
+      "path": ".travis.sh",
+      "sha256": "c6e592bb42d0a40a98f895f3452b5bc8c90c41ed211061c2bfd3046ec4f8b4a9",
+      "upstream_path": ".travis.sh"
+    },
+    {
+      "path": ".travis.yml",
+      "sha256": "cfcd450c44a3dc031fece81465e44b86073f14d0f6c740e1257ef86d8f3e7093",
+      "upstream_path": ".travis.yml"
+    },
+    {
+      "path": "CMakeLists.txt",
+      "sha256": "e7b6d3d71ccf4ace9592ff680cfbd74617a7d1f2073048f9bcbb7589175cf895",
+      "upstream_path": "CMakeLists.txt"
+    },
+    {
+      "path": "COPYING",
+      "sha256": "ab00a482b6a3902e40211b43c5d0441962ea99b6cc7c25c0f243fa270b78d482",
+      "upstream_path": "COPYING"
+    },
+    {
+      "path": "INSTALL",
+      "sha256": "91826b889739b720e0da7055b74a5a579dd31ad2f3b683b15302039df676e34f",
+      "upstream_path": "INSTALL"
+    },
+    {
+      "path": "Makefile.am",
+      "sha256": "ca3aa8ac32e5bc374d4e23700ad25d9150999afce30040d4afd051040b53a889",
+      "upstream_path": "Makefile.am"
+    },
+    {
+      "path": "NEWS.md",
+      "sha256": "81afa5549005c9a68ba3fcfea98cf0882e1822e746a990b41c4d334175a2bddf",
+      "upstream_path": "NEWS.md"
+    },
+    {
+      "path": "README.md",
+      "sha256": "6410400113528e5ec2489b6fa7c6a58cbac90b2909477274ac8f7a90a6d6e610",
+      "upstream_path": "README.md"
+    },
+    {
+      "path": "config.h.cmakein",
+      "sha256": "5133c1b1d3299bd2f6eb1de0ed71141f744845de3530011bab18ac7aec32cc74",
+      "upstream_path": "config.h.cmakein"
+    },
+    {
+      "path": "configure.ac",
+      "sha256": "720682373287663624f780009ea1215a3f311d060f6a959345fef5626d7000d6",
+      "upstream_path": "configure.ac"
+    },
+    {
+      "path": "ilbc/OWNERS",
+      "sha256": "e2194f73309d511378fe164808647f153f88f2a611fb0de45bbf8bad85c85d08",
+      "upstream_path": "ilbc/OWNERS"
+    },
+    {
+      "path": "ilbc/abs_quant.c",
+      "sha256": "b25c3a094c53ffaba6816f894cf3ff8832f83c36b3660e480c8e180e6c65d707",
+      "upstream_path": "ilbc/abs_quant.c"
+    },
+    {
+      "path": "ilbc/abs_quant.h",
+      "sha256": "51b1b3b07edaea3c56153e4b1b53d665b0b166329f33ecc6729bad0c3a58e39b",
+      "upstream_path": "ilbc/abs_quant.h"
+    },
+    {
+      "path": "ilbc/abs_quant_loop.c",
+      "sha256": "84a4f873f1ccb0e12cbb0bf4c57b1a3ac1f0d625094a03b80e2d5a749bda229f",
+      "upstream_path": "ilbc/abs_quant_loop.c"
+    },
+    {
+      "path": "ilbc/abs_quant_loop.h",
+      "sha256": "64174add74868101dcf41dc8a91f95fc054d65e2aec467d5d76b74e11f673bb0",
+      "upstream_path": "ilbc/abs_quant_loop.h"
+    },
+    {
+      "path": "ilbc/augmented_cb_corr.c",
+      "sha256": "d4fa65da37ff1f4b92890e7808781dc4994f82d4d9ce77c7219312fc71e20f01",
+      "upstream_path": "ilbc/augmented_cb_corr.c"
+    },
+    {
+      "path": "ilbc/augmented_cb_corr.h",
+      "sha256": "c5cd2939373a19f95c1e2ff0933a3cf967d827a6467b98f455a6b829e2b66548",
+      "upstream_path": "ilbc/augmented_cb_corr.h"
+    },
+    {
+      "path": "ilbc/bw_expand.c",
+      "sha256": "99e1be017752a790ab21702eeda957cf9a287e6fa9ca5b99cfcfe965c20e7d42",
+      "upstream_path": "ilbc/bw_expand.c"
+    },
+    {
+      "path": "ilbc/bw_expand.h",
+      "sha256": "5bc9b54cefd603e8872717aacd6a2dc793885cf0f04cc68707d5acc7d317a51c",
+      "upstream_path": "ilbc/bw_expand.h"
+    },
+    {
+      "path": "ilbc/cb_construct.c",
+      "sha256": "0627ee6ff182ba0576ed9b4828bafd41dc2604ffb0e2a87cf3c6415a4b677994",
+      "upstream_path": "ilbc/cb_construct.c"
+    },
+    {
+      "path": "ilbc/cb_construct.h",
+      "sha256": "024d75d23d8dba66d9e7aab29184690a3a5f01d9c2823ab5091906c09cf5fd78",
+      "upstream_path": "ilbc/cb_construct.h"
+    },
+    {
+      "path": "ilbc/cb_mem_energy.c",
+      "sha256": "2bc7a82ad2285e3833031d883aeb4739ec6d50ce681133199c55f17566ddf0d6",
+      "upstream_path": "ilbc/cb_mem_energy.c"
+    },
+    {
+      "path": "ilbc/cb_mem_energy.h",
+      "sha256": "efa45d44c2e110a32dcc5fd2ab8c008a1fc6b7d56bdd22e37167cbc1b19e2ac9",
+      "upstream_path": "ilbc/cb_mem_energy.h"
+    },
+    {
+      "path": "ilbc/cb_mem_energy_augmentation.c",
+      "sha256": "65fe067a2c03d613e3385c080fa5c96164183c89ed9f9bb7f6d4f3755c9632b2",
+      "upstream_path": "ilbc/cb_mem_energy_augmentation.c"
+    },
+    {
+      "path": "ilbc/cb_mem_energy_augmentation.h",
+      "sha256": "d732f4ecd4e347ac56a3cd5349247f14fc16c48c006610649227daf19c2cefdd",
+      "upstream_path": "ilbc/cb_mem_energy_augmentation.h"
+    },
+    {
+      "path": "ilbc/cb_mem_energy_calc.c",
+      "sha256": "05c263eb2001fb1245d3274991b3c96831e29a88f7010c1d2b95ce40c4eef70d",
+      "upstream_path": "ilbc/cb_mem_energy_calc.c"
+    },
+    {
+      "path": "ilbc/cb_mem_energy_calc.h",
+      "sha256": "a3f8323c1e2f3182e3b51e492c6d5d091b1dc2a0737fe57697cb7c2f91360771",
+      "upstream_path": "ilbc/cb_mem_energy_calc.h"
+    },
+    {
+      "path": "ilbc/cb_search.c",
+      "sha256": "8315009d44ac4917d8216aea085670a69056d7fbe141f108ef2c787e5ca56f5e",
+      "upstream_path": "ilbc/cb_search.c"
+    },
+    {
+      "path": "ilbc/cb_search.h",
+      "sha256": "b26f1ad3ca847193ef63b48b59117f93c53fde3b70a105359be935e737decbbf",
+      "upstream_path": "ilbc/cb_search.h"
+    },
+    {
+      "path": "ilbc/cb_search_core.c",
+      "sha256": "b07893b86252188bf6702120c202572c2911d2106abcf66488aae4f4f787b087",
+      "upstream_path": "ilbc/cb_search_core.c"
+    },
+    {
+      "path": "ilbc/cb_search_core.h",
+      "sha256": "f0a40b418d560639917ec9830b937f87828dd612e2213bd3d918f488aab6fb37",
+      "upstream_path": "ilbc/cb_search_core.h"
+    },
+    {
+      "path": "ilbc/cb_update_best_index.c",
+      "sha256": "9e7a8db03a99ead68274d62b14ec7066a2f768d2ed13546c85f9d005c200cbd3",
+      "upstream_path": "ilbc/cb_update_best_index.c"
+    },
+    {
+      "path": "ilbc/cb_update_best_index.h",
+      "sha256": "ac80ada9357249d4e8641737aace2f774c576c6f5bfd9a228f91723ceb426505",
+      "upstream_path": "ilbc/cb_update_best_index.h"
+    },
+    {
+      "path": "ilbc/chebyshev.c",
+      "sha256": "655bc6517f33b7ddb1beb21975e5e9b243445417677a97406ee0f84a6aaa7a90",
+      "upstream_path": "ilbc/chebyshev.c"
+    },
+    {
+      "path": "ilbc/chebyshev.h",
+      "sha256": "71c60f7cd7f5d7e25793d1a9a1aa4798de148465a389b695ef396c536146f56c",
+      "upstream_path": "ilbc/chebyshev.h"
+    },
+    {
+      "path": "ilbc/comp_corr.c",
+      "sha256": "1e31fb34807483b7322383ade673eb86a809cedba2a53917345bf55a25f0c1ee",
+      "upstream_path": "ilbc/comp_corr.c"
+    },
+    {
+      "path": "ilbc/comp_corr.h",
+      "sha256": "30c3eaacea4bfd475ad2d7150f45ec0ef865dba62869ebbed6c23bb5b02ccfe0",
+      "upstream_path": "ilbc/comp_corr.h"
+    },
+    {
+      "path": "ilbc/complexityMeasures.m",
+      "sha256": "3de416b8907b94203c073af9748b6422b79f842dced9b1a2abe0968ba15d9014",
+      "upstream_path": "ilbc/complexityMeasures.m"
+    },
+    {
+      "path": "ilbc/constants.c",
+      "sha256": "5516b7bfbf4c32b8a3f471e2583294683f85cb3b4afc5b9322e12347c96d7c93",
+      "upstream_path": "ilbc/constants.c"
+    },
+    {
+      "path": "ilbc/constants.h",
+      "sha256": "752309fd9561cdf1393cada005f89712307992600cab89adb57b008dd2ceedd6",
+      "upstream_path": "ilbc/constants.h"
+    },
+    {
+      "path": "ilbc/create_augmented_vec.c",
+      "sha256": "f53b39c0055bf4f77ba87d7ec2726f1563f2cb4ffd7e7b70b58ac7740ad48939",
+      "upstream_path": "ilbc/create_augmented_vec.c"
+    },
+    {
+      "path": "ilbc/create_augmented_vec.h",
+      "sha256": "4564176bb4f3a10a3645a9dbe1a0788f2f24a1ffde8b3ab50e076d1a708cb5d9",
+      "upstream_path": "ilbc/create_augmented_vec.h"
+    },
+    {
+      "path": "ilbc/decode.c",
+      "sha256": "4d5affea3df8cc6699004c0316e644173cbbf4c98095b65783de3ffdd5f88532",
+      "upstream_path": "ilbc/decode.c"
+    },
+    {
+      "path": "ilbc/decode.h",
+      "sha256": "486d9509352f15d16150303caa0aa0627c561e8a1d5c889e5f4163482f0219e6",
+      "upstream_path": "ilbc/decode.h"
+    },
+    {
+      "path": "ilbc/decode_residual.c",
+      "sha256": "75820cd99fbed73e9f1358716e281fd26d8c38bd113000aeb0c11320f3d9d840",
+      "upstream_path": "ilbc/decode_residual.c"
+    },
+    {
+      "path": "ilbc/decode_residual.h",
+      "sha256": "2dc82278bb4a1924c071e4d9083b7bed3c6543c8db19acde57d907b06514affc",
+      "upstream_path": "ilbc/decode_residual.h"
+    },
+    {
+      "path": "ilbc/decoder_interpolate_lsf.c",
+      "sha256": "167c97801ac0048df2077c642c326eca333061487584fde6e35d249c0ee2abde",
+      "upstream_path": "ilbc/decoder_interpolate_lsf.c"
+    },
+    {
+      "path": "ilbc/decoder_interpolate_lsf.h",
+      "sha256": "55660714608a7e2503e1fda9e8af776f57d37153639f0f7dc2ffb39da8c2166f",
+      "upstream_path": "ilbc/decoder_interpolate_lsf.h"
+    },
+    {
+      "path": "ilbc/defines.h",
+      "sha256": "ca7c0e555e07f690777cb4be8bd1613aa8f25eb0be2e47c8d20b155676a8b2fa",
+      "upstream_path": "ilbc/defines.h"
+    },
+    {
+      "path": "ilbc/do_plc.c",
+      "sha256": "0af3d9a82d96ae67c588096a9bd9ff004b2e7e0b5479d6766e8ab8be83a4d8a4",
+      "upstream_path": "ilbc/do_plc.c"
+    },
+    {
+      "path": "ilbc/do_plc.h",
+      "sha256": "45e2b3607ac6040517c2d997e69035e9075cd37273a31c4bef0624959b603070",
+      "upstream_path": "ilbc/do_plc.h"
+    },
+    {
+      "path": "ilbc/encode.c",
+      "sha256": "8eb29aca0e736b2ec63f57d729c0016c69924dd35ce031c917f5e40dcef58216",
+      "upstream_path": "ilbc/encode.c"
+    },
+    {
+      "path": "ilbc/encode.h",
+      "sha256": "596c92e44bb8d0df9184bf2b643d9674fc39b8475e9847be99e8dd63af0252fe",
+      "upstream_path": "ilbc/encode.h"
+    },
+    {
+      "path": "ilbc/energy_inverse.c",
+      "sha256": "dcf78fb05d2f540e6746e2441dae49af371501e5d3b24690dd4da2e00698ecca",
+      "upstream_path": "ilbc/energy_inverse.c"
+    },
+    {
+      "path": "ilbc/energy_inverse.h",
+      "sha256": "4016eea5d0ba43888e40d479af73e3dbca0c43e3f7f87e0bf4eb51a4c89a3443",
+      "upstream_path": "ilbc/energy_inverse.h"
+    },
+    {
+      "path": "ilbc/enh_upsample.c",
+      "sha256": "2d84321530cfba81dadbac5d592820b6d9e495b6516bb62bd2d108dbba4e14fc",
+      "upstream_path": "ilbc/enh_upsample.c"
+    },
+    {
+      "path": "ilbc/enh_upsample.h",
+      "sha256": "fa505b4584ab28a7113f39d6fa84c568d2dcc1a75f9456e462a33554c305abbc",
+      "upstream_path": "ilbc/enh_upsample.h"
+    },
+    {
+      "path": "ilbc/enhancer.c",
+      "sha256": "f0bb1790f9680943b3a85aff191c3018502d8e177f9136cf8e772cb66d0b5cde",
+      "upstream_path": "ilbc/enhancer.c"
+    },
+    {
+      "path": "ilbc/enhancer.h",
+      "sha256": "a7509fefae3537543299137d6203605247944334e316adc2bb3dc4d4049b9036",
+      "upstream_path": "ilbc/enhancer.h"
+    },
+    {
+      "path": "ilbc/enhancer_interface.c",
+      "sha256": "e71e9c8ca84f43159c186f12435e1c6fdb2d30ee7a4319913ecc1bb4497b6086",
+      "upstream_path": "ilbc/enhancer_interface.c"
+    },
+    {
+      "path": "ilbc/enhancer_interface.h",
+      "sha256": "dd7205f4279cca0dbe28a3c2d2d8272abb1b5f0557cb9af5ba9948435cdf9888",
+      "upstream_path": "ilbc/enhancer_interface.h"
+    },
+    {
+      "path": "ilbc/filtered_cb_vecs.c",
+      "sha256": "c23261803b574fe0dd2b6d22b5b2706177e36147481aad8edc844532da3374c4",
+      "upstream_path": "ilbc/filtered_cb_vecs.c"
+    },
+    {
+      "path": "ilbc/filtered_cb_vecs.h",
+      "sha256": "c884654326b98f03fe1baa6cc7e44e04cdee55b2f4ac042ca51267c3c3cb2ea1",
+      "upstream_path": "ilbc/filtered_cb_vecs.h"
+    },
+    {
+      "path": "ilbc/frame_classify.c",
+      "sha256": "64f243d268f30257bc01e7145fe0d391898646ae720761be5f8fde761ca58419",
+      "upstream_path": "ilbc/frame_classify.c"
+    },
+    {
+      "path": "ilbc/frame_classify.h",
+      "sha256": "58bf12a63abb11330cadbaee9bea84a06e3a8b054946be053dcff768614c5eb4",
+      "upstream_path": "ilbc/frame_classify.h"
+    },
+    {
+      "path": "ilbc/gain_dequant.c",
+      "sha256": "377b2e10b7d0997b982f72af04799db38d8a4bb29efffe3cb03a681be9ee3baf",
+      "upstream_path": "ilbc/gain_dequant.c"
+    },
+    {
+      "path": "ilbc/gain_dequant.h",
+      "sha256": "84973e71edfabaff6f5b180334dfe334ca32cc5163c785746716bf40fca93a32",
+      "upstream_path": "ilbc/gain_dequant.h"
+    },
+    {
+      "path": "ilbc/gain_quant.c",
+      "sha256": "26fc3a85c7e82237867d82288cec43d384226ab26d59e054ec35bd2013cba606",
+      "upstream_path": "ilbc/gain_quant.c"
+    },
+    {
+      "path": "ilbc/gain_quant.h",
+      "sha256": "13a8e3f6766760ddbf7d651f89770ff106cb6a1b78e9386ec3a7fccd9ef7c3d5",
+      "upstream_path": "ilbc/gain_quant.h"
+    },
+    {
+      "path": "ilbc/get_cd_vec.c",
+      "sha256": "397d61a0e5ccb70bd4ddf3c7ae28eed548c3f6e9a086c131da48119541fcb563",
+      "upstream_path": "ilbc/get_cd_vec.c"
+    },
+    {
+      "path": "ilbc/get_cd_vec.h",
+      "sha256": "1c8e81e9b4cb8e15b6e3e9f36a2bafd77d62418602f438c5ccd9fc15834e440e",
+      "upstream_path": "ilbc/get_cd_vec.h"
+    },
+    {
+      "path": "ilbc/get_lsp_poly.c",
+      "sha256": "3345d9b082445b4c2aa1503f5048ae7e9fbc1ac6d2c669ab046cc83fa68ff50e",
+      "upstream_path": "ilbc/get_lsp_poly.c"
+    },
+    {
+      "path": "ilbc/get_lsp_poly.h",
+      "sha256": "d187cd36ac6be4c55e879db435e269d416c3cd3f885496d102b585885b87c11b",
+      "upstream_path": "ilbc/get_lsp_poly.h"
+    },
+    {
+      "path": "ilbc/get_sync_seq.c",
+      "sha256": "70fad10f143f3d5212e4e0be6ec412843b45e99ae6f3f97b544f9cfe28d98bfd",
+      "upstream_path": "ilbc/get_sync_seq.c"
+    },
+    {
+      "path": "ilbc/get_sync_seq.h",
+      "sha256": "ea3c3dce792b5d445f8ba635a97bd9132f913110ffdb6907022faa0bdcb3084e",
+      "upstream_path": "ilbc/get_sync_seq.h"
+    },
+    {
+      "path": "ilbc/hp_input.c",
+      "sha256": "88af52cafbdf32958b2b5712b018c345416df748664741e1e472b91b42bb1103",
+      "upstream_path": "ilbc/hp_input.c"
+    },
+    {
+      "path": "ilbc/hp_input.h",
+      "sha256": "e3ce3f9810980dbe5da8fbedfafe011f8fe8faaf6cf7e1f83b01655079ae6be4",
+      "upstream_path": "ilbc/hp_input.h"
+    },
+    {
+      "path": "ilbc/hp_output.c",
+      "sha256": "22d87bc6237bccedf30473c9271efca3242bbdf05ee23b8d8993d2d808a86f11",
+      "upstream_path": "ilbc/hp_output.c"
+    },
+    {
+      "path": "ilbc/hp_output.h",
+      "sha256": "706d11681dbf9b9c3c722f7cf9aceff7bee57d0a73c5db1d047977769a2df242",
+      "upstream_path": "ilbc/hp_output.h"
+    },
+    {
+      "path": "ilbc/ilbc.c",
+      "sha256": "fc12f9f66bcfd96039dec2d866e7a55d51da8fc28e304ad0b0b7ccacbff1c1a5",
+      "upstream_path": "ilbc/ilbc.c"
+    },
+    {
+      "path": "ilbc/ilbc.gypi",
+      "sha256": "2815c1e27961da9b7e635b4f30834c0f8146b40abac0b6125ca120fdaef40f67",
+      "upstream_path": "ilbc/ilbc.gypi"
+    },
+    {
+      "path": "ilbc/index_conv_dec.c",
+      "sha256": "950dffb53aeb4106043fb1342658c2a983bcd423ab929231202bd5a3f41e16df",
+      "upstream_path": "ilbc/index_conv_dec.c"
+    },
+    {
+      "path": "ilbc/index_conv_dec.h",
+      "sha256": "69c920a9ff7666acfa7f52b239a7467daa4a3dd27fdd84e873895259c41bb5ff",
+      "upstream_path": "ilbc/index_conv_dec.h"
+    },
+    {
+      "path": "ilbc/index_conv_enc.c",
+      "sha256": "0daa6fe2bf4b93cee00e2fa69f24fdd9dc3a77ea7f5e39d5656f5ae3cb46dc51",
+      "upstream_path": "ilbc/index_conv_enc.c"
+    },
+    {
+      "path": "ilbc/index_conv_enc.h",
+      "sha256": "3789e23e23c8791394ac2d0bc9e7d91ba30fa023a8fcff89d00bad440721f678",
+      "upstream_path": "ilbc/index_conv_enc.h"
+    },
+    {
+      "path": "ilbc/init_decode.c",
+      "sha256": "a1f04e0a3e581bce18bb9d62b9326b306b3a54342cda671340932786e9a7a97d",
+      "upstream_path": "ilbc/init_decode.c"
+    },
+    {
+      "path": "ilbc/init_decode.h",
+      "sha256": "109dbf50066c23181997ceb9ffe7ecbf0339d1ed5a41d4b5aaf21978d7ee7dcf",
+      "upstream_path": "ilbc/init_decode.h"
+    },
+    {
+      "path": "ilbc/init_encode.c",
+      "sha256": "37dc7fb6de211e20214db0561dc84509203fee634db1f6b10944e794809cedfe",
+      "upstream_path": "ilbc/init_encode.c"
+    },
+    {
+      "path": "ilbc/init_encode.h",
+      "sha256": "7b07d699796d63beea19868b3115e27c11e34f31dbf937457d1c4991e58afc90",
+      "upstream_path": "ilbc/init_encode.h"
+    },
+    {
+      "path": "ilbc/interface/ilbc.h",
+      "sha256": "e737efda0b6a4d7eff43e81baa38660b26ac257d80a71eeecd41a62ad9afd16c",
+      "upstream_path": "ilbc/interface/ilbc.h"
+    },
+    {
+      "path": "ilbc/interpolate.c",
+      "sha256": "da5e4a626f4937d1b0ccaf5cd913af50e5c4973d495bba230767b2d5612b098a",
+      "upstream_path": "ilbc/interpolate.c"
+    },
+    {
+      "path": "ilbc/interpolate.h",
+      "sha256": "f2daf3a658edd98689de617d46e191f0bd8456df949cf05ffeb443c5c6e70480",
+      "upstream_path": "ilbc/interpolate.h"
+    },
+    {
+      "path": "ilbc/interpolate_samples.c",
+      "sha256": "da47c4a74f7a73f50c3d2c5302eb46709284c43d8ffe24be2cf89dec99ccae50",
+      "upstream_path": "ilbc/interpolate_samples.c"
+    },
+    {
+      "path": "ilbc/interpolate_samples.h",
+      "sha256": "e547ee437ec4a1c4cbc4f77b6ad8373e7e066253993dcf8e109144c42abdab65",
+      "upstream_path": "ilbc/interpolate_samples.h"
+    },
+    {
+      "path": "ilbc/lpc_encode.c",
+      "sha256": "df7b44df896bf0a5b083825d910cce3a00a3c8dfc68b341656739c73b583a3b2",
+      "upstream_path": "ilbc/lpc_encode.c"
+    },
+    {
+      "path": "ilbc/lpc_encode.h",
+      "sha256": "7427370be41d4be47e75864ddeede63179eb57a483e216549b3bd6772430975a",
+      "upstream_path": "ilbc/lpc_encode.h"
+    },
+    {
+      "path": "ilbc/lsf_check.c",
+      "sha256": "2871f7c675edea89c96e3d00e6a87f2f31bf184b0f57eb37e84ee71e4fd3a1f2",
+      "upstream_path": "ilbc/lsf_check.c"
+    },
+    {
+      "path": "ilbc/lsf_check.h",
+      "sha256": "93a229e2ae0d3b55eb1c3b528fa1e8f62b9c664d8e92218c190c3553fb76c34e",
+      "upstream_path": "ilbc/lsf_check.h"
+    },
+    {
+      "path": "ilbc/lsf_interpolate_to_poly_dec.c",
+      "sha256": "ae07aaedd5a7b899020911d8784aff5d5e8e695b3d475b9eedc113adb7e58c43",
+      "upstream_path": "ilbc/lsf_interpolate_to_poly_dec.c"
+    },
+    {
+      "path": "ilbc/lsf_interpolate_to_poly_dec.h",
+      "sha256": "f5902f592e565e0a54810e6fb3e06bb4dffa1bb9093b4c3134d6aafaf09a4b03",
+      "upstream_path": "ilbc/lsf_interpolate_to_poly_dec.h"
+    },
+    {
+      "path": "ilbc/lsf_interpolate_to_poly_enc.c",
+      "sha256": "0f6a84bcc0e79c1a8a56094e6ef7b5cbb84f1aae5dce8a85284b88cffb0b3909",
+      "upstream_path": "ilbc/lsf_interpolate_to_poly_enc.c"
+    },
+    {
+      "path": "ilbc/lsf_interpolate_to_poly_enc.h",
+      "sha256": "7bd872e026958c4a73550628931bb161e6b040436ff86addd4098ee3042d7c3f",
+      "upstream_path": "ilbc/lsf_interpolate_to_poly_enc.h"
+    },
+    {
+      "path": "ilbc/lsf_to_lsp.c",
+      "sha256": "45ca3a9e0828a6b9c8a5b162f28e117dcec432072480f8ce73dd2fdff56bee6d",
+      "upstream_path": "ilbc/lsf_to_lsp.c"
+    },
+    {
+      "path": "ilbc/lsf_to_lsp.h",
+      "sha256": "1933d6af82cf543aac0f8efd271675ae1e328e4b2040846dbc55356ad1fa5521",
+      "upstream_path": "ilbc/lsf_to_lsp.h"
+    },
+    {
+      "path": "ilbc/lsf_to_poly.c",
+      "sha256": "726f2f92d0a15f42944bb019d6d7489236fb28dff32067bdc211ca1ec5eb8cac",
+      "upstream_path": "ilbc/lsf_to_poly.c"
+    },
+    {
+      "path": "ilbc/lsf_to_poly.h",
+      "sha256": "fd5adf2de076363e54e290f8b74f5057c2332436b642e43b3414d7504a4a304e",
+      "upstream_path": "ilbc/lsf_to_poly.h"
+    },
+    {
+      "path": "ilbc/lsp_to_lsf.c",
+      "sha256": "c645a7f441b1a4cdeebc74cf83f6a033355446bc382067c0c7f4a808775b4eb3",
+      "upstream_path": "ilbc/lsp_to_lsf.c"
+    },
+    {
+      "path": "ilbc/lsp_to_lsf.h",
+      "sha256": "9dff366a9b33ddb3a623f38d916c922fbb9b6d5c7c37551330f2a20bbe6d7a28",
+      "upstream_path": "ilbc/lsp_to_lsf.h"
+    },
+    {
+      "path": "ilbc/my_corr.c",
+      "sha256": "3415c65371a43268e056fab3d764c42d72a491c378bf838464e3e3f33d6e8038",
+      "upstream_path": "ilbc/my_corr.c"
+    },
+    {
+      "path": "ilbc/my_corr.h",
+      "sha256": "02c25aeb937c0c796f27fb362bfd2c59214673f7efcfad1809cdd36e09f1e1d7",
+      "upstream_path": "ilbc/my_corr.h"
+    },
+    {
+      "path": "ilbc/nearest_neighbor.c",
+      "sha256": "6ca1dd39356923f31d7d315800e15a6e4a6cddac8961389531ef2d5144b515f7",
+      "upstream_path": "ilbc/nearest_neighbor.c"
+    },
+    {
+      "path": "ilbc/nearest_neighbor.h",
+      "sha256": "d691793b3e3a2911ba14505dcc2d45667c5e41b2a30a28d3605dceded25b48d7",
+      "upstream_path": "ilbc/nearest_neighbor.h"
+    },
+    {
+      "path": "ilbc/pack_bits.c",
+      "sha256": "25e42a169053316f1aeeccc097994606ba976c84c0c5973e2f51fb263e70c1be",
+      "upstream_path": "ilbc/pack_bits.c"
+    },
+    {
+      "path": "ilbc/pack_bits.h",
+      "sha256": "2fc8b41be22c61fe38ef7d7fa93d5f1dcc7b59d702be63ffa01e70d98d89a1c7",
+      "upstream_path": "ilbc/pack_bits.h"
+    },
+    {
+      "path": "ilbc/poly_to_lsf.c",
+      "sha256": "682d1db3018b147c8764016b490b72699730c7dca3c6f6809862c0661f21ecd5",
+      "upstream_path": "ilbc/poly_to_lsf.c"
+    },
+    {
+      "path": "ilbc/poly_to_lsf.h",
+      "sha256": "5b39f79c14700118e0c50ee8888ee3722901ea4375129ba832f05bd40a64c06f",
+      "upstream_path": "ilbc/poly_to_lsf.h"
+    },
+    {
+      "path": "ilbc/poly_to_lsp.c",
+      "sha256": "ec2bdfddb8958524849bef01940157be80bb6f228be2876eb853ecdca53c4059",
+      "upstream_path": "ilbc/poly_to_lsp.c"
+    },
+    {
+      "path": "ilbc/poly_to_lsp.h",
+      "sha256": "2d884288bf3b11ddc18cfacb92fabc83dc67a4d67cf8f6fcbfe086c27636848f",
+      "upstream_path": "ilbc/poly_to_lsp.h"
+    },
+    {
+      "path": "ilbc/refiner.c",
+      "sha256": "c7d8ef93147f31695b8b7c0235c432f2eccd807e5283699ce739da9d886acc8b",
+      "upstream_path": "ilbc/refiner.c"
+    },
+    {
+      "path": "ilbc/refiner.h",
+      "sha256": "0c9e77499226be4863eb4bee79cd474f21c15c8b23d63c64aa5fdcdd348aa74e",
+      "upstream_path": "ilbc/refiner.h"
+    },
+    {
+      "path": "ilbc/simple_interpolate_lsf.c",
+      "sha256": "0e6b30973277e1970fd25682be5b8f22268d39b1fc521d23d84ddbf1fff1fd7f",
+      "upstream_path": "ilbc/simple_interpolate_lsf.c"
+    },
+    {
+      "path": "ilbc/simple_interpolate_lsf.h",
+      "sha256": "4e54c3b4da4c26b4e93b80516f0642e8cb83369feef060fa7fe5210eeda2d07b",
+      "upstream_path": "ilbc/simple_interpolate_lsf.h"
+    },
+    {
+      "path": "ilbc/simple_lpc_analysis.c",
+      "sha256": "446bc7bf3fa1ce11c4d8da14643cbddf113690cdcc75d24171355d5550660bc0",
+      "upstream_path": "ilbc/simple_lpc_analysis.c"
+    },
+    {
+      "path": "ilbc/simple_lpc_analysis.h",
+      "sha256": "5e802a003d1a27976f1ed8a74ea92f93c4586e0e0a965e980fc98b95daa9a7fa",
+      "upstream_path": "ilbc/simple_lpc_analysis.h"
+    },
+    {
+      "path": "ilbc/simple_lsf_dequant.c",
+      "sha256": "6f00af12c694ddc9c81551bcca8d939d07c927eaa07998878565a1ac52e20565",
+      "upstream_path": "ilbc/simple_lsf_dequant.c"
+    },
+    {
+      "path": "ilbc/simple_lsf_dequant.h",
+      "sha256": "b840aac1f940fb7f9786e296e358c06f3ffae22a15fe8bc12482a48779b0eeae",
+      "upstream_path": "ilbc/simple_lsf_dequant.h"
+    },
+    {
+      "path": "ilbc/simple_lsf_quant.c",
+      "sha256": "bf30461009b5055f5e907e8c20b261efd607698b9685a413aac6e388f9b73a33",
+      "upstream_path": "ilbc/simple_lsf_quant.c"
+    },
+    {
+      "path": "ilbc/simple_lsf_quant.h",
+      "sha256": "15f3a508e4175fa16f6f4f8ad06a2991011b159daca16343b8c6c91574403afd",
+      "upstream_path": "ilbc/simple_lsf_quant.h"
+    },
+    {
+      "path": "ilbc/smooth.c",
+      "sha256": "61c4b32073ae6cdf27a0eba7f257e8df081fe07f9f52bbbf616115c26cf063c0",
+      "upstream_path": "ilbc/smooth.c"
+    },
+    {
+      "path": "ilbc/smooth.h",
+      "sha256": "e2c5b5cc2aa4e01cfac4f7e00d36bb2e749318bb39d8641987a819d5244adbba",
+      "upstream_path": "ilbc/smooth.h"
+    },
+    {
+      "path": "ilbc/smooth_out_data.c",
+      "sha256": "4e4ac786325f0cad282dd9becede18b0cf9c556fe36dd4337a04eb97dd369e20",
+      "upstream_path": "ilbc/smooth_out_data.c"
+    },
+    {
+      "path": "ilbc/smooth_out_data.h",
+      "sha256": "96d08962cc8a296bc930e634a347048b03672cb4dcfe6e6fb6256f309584c336",
+      "upstream_path": "ilbc/smooth_out_data.h"
+    },
+    {
+      "path": "ilbc/sort_sq.c",
+      "sha256": "623c349adb82f831125646b011fd90493feee0e50ec67dd693d4217f0dc43daa",
+      "upstream_path": "ilbc/sort_sq.c"
+    },
+    {
+      "path": "ilbc/sort_sq.h",
+      "sha256": "4864e3544afba87769bf4f10d69dc709a3978bd804e30f06295fa96780f76db8",
+      "upstream_path": "ilbc/sort_sq.h"
+    },
+    {
+      "path": "ilbc/split_vq.c",
+      "sha256": "c31c083952bbd94b02c7c5e705208084d5fa243f6ea52886dab230038f3f42dc",
+      "upstream_path": "ilbc/split_vq.c"
+    },
+    {
+      "path": "ilbc/split_vq.h",
+      "sha256": "7071259df5837c71b387a84e8be01a168550a98af66bd54684dbebcd0d8de772",
+      "upstream_path": "ilbc/split_vq.h"
+    },
+    {
+      "path": "ilbc/state_construct.c",
+      "sha256": "5651af0aad36b51a4e5a0114767a6f787dc5d63ad5f93b8ccbc282b71396f8b1",
+      "upstream_path": "ilbc/state_construct.c"
+    },
+    {
+      "path": "ilbc/state_construct.h",
+      "sha256": "bd5a65d147bf60416a4373ece33bb4944308e1c10548244f2dcb788353c4ed70",
+      "upstream_path": "ilbc/state_construct.h"
+    },
+    {
+      "path": "ilbc/state_search.c",
+      "sha256": "f56bcf63afc292690739c1ad68150fdd6dd20848a7c369b897de50475f902038",
+      "upstream_path": "ilbc/state_search.c"
+    },
+    {
+      "path": "ilbc/state_search.h",
+      "sha256": "58a65f08a60bb70fcc01eafb5f68811a832ab810d3267fc1852a68400d8805b6",
+      "upstream_path": "ilbc/state_search.h"
+    },
+    {
+      "path": "ilbc/swap_bytes.c",
+      "sha256": "5d0fc77a72c88e45a6b299b6edf6733f7cd680feb23bb33d9c555b85d3390eb3",
+      "upstream_path": "ilbc/swap_bytes.c"
+    },
+    {
+      "path": "ilbc/swap_bytes.h",
+      "sha256": "c5e4bca8a28555fa5283903e76738730dab85a11c8ab299f5e1176158e09be33",
+      "upstream_path": "ilbc/swap_bytes.h"
+    },
+    {
+      "path": "ilbc/test/iLBC_test.c",
+      "sha256": "eab3bdc02520cbf482efbe9ee3e08d5b796c9c737171c27722a22a82deb055ec",
+      "upstream_path": "ilbc/test/iLBC_test.c"
+    },
+    {
+      "path": "ilbc/test/iLBC_testLib.c",
+      "sha256": "2f5fd74c19c863ba57aa76759e1eff04855378886a931d237407e5b4f7ff3e11",
+      "upstream_path": "ilbc/test/iLBC_testLib.c"
+    },
+    {
+      "path": "ilbc/test/iLBC_testprogram.c",
+      "sha256": "b6a3ba35a5db1eb7b95e3d293780bfe26723462c6b4001627693ad50be8df30c",
+      "upstream_path": "ilbc/test/iLBC_testprogram.c"
+    },
+    {
+      "path": "ilbc/test/iLBCtestscript.txt",
+      "sha256": "2c3cf140b56445d1a62af660f2cbed260305a1e867114a107b291550db3a4c01",
+      "upstream_path": "ilbc/test/iLBCtestscript.txt"
+    },
+    {
+      "path": "ilbc/unpack_bits.c",
+      "sha256": "09088aabad83e1f7e087f66715f29e86cfb04ade2de00fdbb320c04cc3b68531",
+      "upstream_path": "ilbc/unpack_bits.c"
+    },
+    {
+      "path": "ilbc/unpack_bits.h",
+      "sha256": "2258dc357b7c132de23efe90d03c2b550294be87e57e3898b35e1d950bbaf477",
+      "upstream_path": "ilbc/unpack_bits.h"
+    },
+    {
+      "path": "ilbc/vq3.c",
+      "sha256": "c8bef5622d52cd1c1cf9c5b4455f812ec4553bba55c3d6dd27ebd910bd126003",
+      "upstream_path": "ilbc/vq3.c"
+    },
+    {
+      "path": "ilbc/vq3.h",
+      "sha256": "4cbc9af0f9a407b3f87377552faeeb81824b62f8f4c0ba7402811ce3c7532576",
+      "upstream_path": "ilbc/vq3.h"
+    },
+    {
+      "path": "ilbc/vq4.c",
+      "sha256": "2e7570a64a092d5e57d3200951bdfeb724a3d6f2c1683063343481a38a9a78f6",
+      "upstream_path": "ilbc/vq4.c"
+    },
+    {
+      "path": "ilbc/vq4.h",
+      "sha256": "b6572e6d65f74ff5ec56d57f98748fea421df5c0183c645270b0de51e04c6105",
+      "upstream_path": "ilbc/vq4.h"
+    },
+    {
+      "path": "ilbc/window32_w32.c",
+      "sha256": "8279761c14097a149c634b994fdf0f375a9ba8a3846e727d153ace48406e4985",
+      "upstream_path": "ilbc/window32_w32.c"
+    },
+    {
+      "path": "ilbc/window32_w32.h",
+      "sha256": "ecbd1ddf3490fe1de1fd2ea134cae5ba21c9a63dc8f54be5f401613f1004ee94",
+      "upstream_path": "ilbc/window32_w32.h"
+    },
+    {
+      "path": "ilbc/xcorr_coef.c",
+      "sha256": "cabaf17d127072c03f4a4f3bdd73193880b61e87a75e607ef817447b7c35e126",
+      "upstream_path": "ilbc/xcorr_coef.c"
+    },
+    {
+      "path": "ilbc/xcorr_coef.h",
+      "sha256": "96a8e07a698c2c3a00f53957f6e43af9f0fa03e3bd578eb3e9dcae30f45169f5",
+      "upstream_path": "ilbc/xcorr_coef.h"
+    },
+    {
+      "path": "libilbc.pc.in",
+      "sha256": "ba381f8e1487c6c9b7efe592ecb52bfc5e4ef75756293fb679214528c6268a7c",
+      "upstream_path": "libilbc.pc.in"
+    },
+    {
+      "path": "m4/ax_pthread.m4",
+      "sha256": "894dc48a681069315e8bc61f0d236dc5061c9b43bde42cc9f857ed8c1dd71164",
+      "upstream_path": "m4/ax_pthread.m4"
+    },
+    {
+      "path": "m4/dolt.m4",
+      "sha256": "9420f0f3f0d88fb81d943f55a46efb06c182a1a54f451b7c8384e096e5d6ff2f",
+      "upstream_path": "m4/dolt.m4"
+    },
+    {
+      "path": "m4/ltsugar.m4",
+      "sha256": "e8bfa437be7af72bf41b86e7e714bc8b8545046c339f80cfb5e69681bc97f90d",
+      "upstream_path": "m4/ltsugar.m4"
+    },
+    {
+      "path": "signal_processing/auto_corr_to_refl_coef.c",
+      "sha256": "8faf4845eb1bb60fb1c890c74a7ad40a72d8ec7f066e7fc81cf736572c57034f",
+      "upstream_path": "signal_processing/auto_corr_to_refl_coef.c"
+    },
+    {
+      "path": "signal_processing/auto_correlation.c",
+      "sha256": "4d616b39670bd131a7b17580bab68ad6b0dfdba4a580a449413b9d8c5c4cacbc",
+      "upstream_path": "signal_processing/auto_correlation.c"
+    },
+    {
+      "path": "signal_processing/complex_bit_reverse.c",
+      "sha256": "fdbe7283c88c4119eec27571d9a1cdfaba4c93b17098baff356d97c476ce65c4",
+      "upstream_path": "signal_processing/complex_bit_reverse.c"
+    },
+    {
+      "path": "signal_processing/complex_bit_reverse_arm.S",
+      "sha256": "3b73f9c6d2bab266372ffdcb63389dc253c676854a9f51db4fde52667159129a",
+      "upstream_path": "signal_processing/complex_bit_reverse_arm.S"
+    },
+    {
+      "path": "signal_processing/complex_bit_reverse_mips.c",
+      "sha256": "bf9e63fda8b0cbb175bdceec0d0dd80c41f5f0babc68834e5469b8a026de4b82",
+      "upstream_path": "signal_processing/complex_bit_reverse_mips.c"
+    },
+    {
+      "path": "signal_processing/complex_fft.c",
+      "sha256": "ddf822c3214ecedca58de2e3d41a987966d47f9fffd915b01f88ea553fa8a151",
+      "upstream_path": "signal_processing/complex_fft.c"
+    },
+    {
+      "path": "signal_processing/complex_fft_mips.c",
+      "sha256": "2359220247ee4d1f53855d9472ab6afc4c459bfc5f4dcf4313a2b7c017276633",
+      "upstream_path": "signal_processing/complex_fft_mips.c"
+    },
+    {
+      "path": "signal_processing/complex_fft_tables.h",
+      "sha256": "06c789d29f7dd382b83f38d270ed842010aa76527c3c14c384e32dd661045f0c",
+      "upstream_path": "signal_processing/complex_fft_tables.h"
+    },
+    {
+      "path": "signal_processing/copy_set_operations.c",
+      "sha256": "c86eb967d3005131fefc4d048b2bef86db441687af5864f7c1bf12f0436b0b52",
+      "upstream_path": "signal_processing/copy_set_operations.c"
+    },
+    {
+      "path": "signal_processing/cross_correlation.c",
+      "sha256": "fcaa586300cc347c68fde7b42cdd716aa8b5a9f945a26218aa70d9084074bb4d",
+      "upstream_path": "signal_processing/cross_correlation.c"
+    },
+    {
+      "path": "signal_processing/cross_correlation_mips.c",
+      "sha256": "21c1bd515cad829e1d5693e96a66b6ceff7afd9a04d44ede8e50e63d6825fd9c",
+      "upstream_path": "signal_processing/cross_correlation_mips.c"
+    },
+    {
+      "path": "signal_processing/cross_correlation_neon.S",
+      "sha256": "ef5d21b2b381f0d074cb58ef65ba7f18c5f6b78df049aea7db9e6eb322fc4d8f",
+      "upstream_path": "signal_processing/cross_correlation_neon.S"
+    },
+    {
+      "path": "signal_processing/division_operations.c",
+      "sha256": "b7866590735c73140eb2e83e92492dcafcee8f4024a2a8b553d8d6712e266784",
+      "upstream_path": "signal_processing/division_operations.c"
+    },
+    {
+      "path": "signal_processing/dot_product_with_scale.c",
+      "sha256": "6ee1cf7cc1e9e910a17e486ce38daef2236cebbddfa7e58045e9d3f4d79596f4",
+      "upstream_path": "signal_processing/dot_product_with_scale.c"
+    },
+    {
+      "path": "signal_processing/downsample_fast.c",
+      "sha256": "b4720ec75d4415e773adbec5a21eb2194e29b8eaf5c8eb2945f0151ba4c47613",
+      "upstream_path": "signal_processing/downsample_fast.c"
+    },
+    {
+      "path": "signal_processing/downsample_fast_mips.c",
+      "sha256": "f2411804f41edd4b8e5af2ecea8d0d985384ea72b4646c7a94fd509ee736bf3f",
+      "upstream_path": "signal_processing/downsample_fast_mips.c"
+    },
+    {
+      "path": "signal_processing/downsample_fast_neon.S",
+      "sha256": "1dd341386b5a1a07c6077604cc6ea5dca10e8485ed99034277cc2ed93f3c8841",
+      "upstream_path": "signal_processing/downsample_fast_neon.S"
+    },
+    {
+      "path": "signal_processing/energy.c",
+      "sha256": "43d6b00711896ad722b003733c461d5f131576ec3f60dd4d19b5255185477510",
+      "upstream_path": "signal_processing/energy.c"
+    },
+    {
+      "path": "signal_processing/filter_ar.c",
+      "sha256": "7f58f97f4ceaa909b8dc536819eefe196d300bf581a37dea9ed4f2530fc73cf8",
+      "upstream_path": "signal_processing/filter_ar.c"
+    },
+    {
+      "path": "signal_processing/filter_ar_fast_q12.c",
+      "sha256": "3877fe4de6ed8a77d820926ff75c6e93d5ee156b5b0d045ac2fa9acda6eedc7b",
+      "upstream_path": "signal_processing/filter_ar_fast_q12.c"
+    },
+    {
+      "path": "signal_processing/filter_ar_fast_q12_armv7.S",
+      "sha256": "8f1ed75718e1e480e1c6ccb48d5f5d594c01cf9ee46f48f69c50f085ce03b770",
+      "upstream_path": "signal_processing/filter_ar_fast_q12_armv7.S"
+    },
+    {
+      "path": "signal_processing/filter_ar_fast_q12_mips.c",
+      "sha256": "42fab562d0827da08dcb8e601c9ab09f9850741d62151a3ae53d45c93b4e61da",
+      "upstream_path": "signal_processing/filter_ar_fast_q12_mips.c"
+    },
+    {
+      "path": "signal_processing/filter_ma_fast_q12.c",
+      "sha256": "659023f1f8575a5fdf74b70976561784d4c76e69e7e593e9642a14d6f174757e",
+      "upstream_path": "signal_processing/filter_ma_fast_q12.c"
+    },
+    {
+      "path": "signal_processing/get_hanning_window.c",
+      "sha256": "761bfc26364aa06285ace64ffe4cc1b090a2c9a73a38e8fd5589fdbcc2f01a6f",
+      "upstream_path": "signal_processing/get_hanning_window.c"
+    },
+    {
+      "path": "signal_processing/get_scaling_square.c",
+      "sha256": "bce3143c52f7445b98522faed4421c5d414755a54627f537260fa11233dc5945",
+      "upstream_path": "signal_processing/get_scaling_square.c"
+    },
+    {
+      "path": "signal_processing/ilbc_specific_functions.c",
+      "sha256": "b915eddfbcd13abe4a9332fe0ba1617fde79e16fdf582e0eaa2614ce0e333de9",
+      "upstream_path": "signal_processing/ilbc_specific_functions.c"
+    },
+    {
+      "path": "signal_processing/include/real_fft.h",
+      "sha256": "58551a9cfbe9ecbea81f360edf739ae4e858435b4a46cd5029baeab437eea464",
+      "upstream_path": "signal_processing/include/real_fft.h"
+    },
+    {
+      "path": "signal_processing/include/signal_processing_library.h",
+      "sha256": "aa4c550efffca1737b5451760a4ded8360da3ee4549f603ca69a47230cd88ea0",
+      "upstream_path": "signal_processing/include/signal_processing_library.h"
+    },
+    {
+      "path": "signal_processing/include/spl_inl.h",
+      "sha256": "04b504c2e9b15922c14fdb55f4f03a290995bcd215f7a2e06b9cbe87cd831ade",
+      "upstream_path": "signal_processing/include/spl_inl.h"
+    },
+    {
+      "path": "signal_processing/include/spl_inl_armv7.h",
+      "sha256": "d0c719cb527051ff474a801959a1ca986957332e0a3e2a3a73841a2b8681aa88",
+      "upstream_path": "signal_processing/include/spl_inl_armv7.h"
+    },
+    {
+      "path": "signal_processing/include/spl_inl_mips.h",
+      "sha256": "9bd379875140cd566929aa64971fda48d778a24ea51d89703c2c260da1127556",
+      "upstream_path": "signal_processing/include/spl_inl_mips.h"
+    },
+    {
+      "path": "signal_processing/levinson_durbin.c",
+      "sha256": "93a675452c396067e9015f92863d7bd08d73e487e0c8cb8fbb95d8b958a951b5",
+      "upstream_path": "signal_processing/levinson_durbin.c"
+    },
+    {
+      "path": "signal_processing/lpc_to_refl_coef.c",
+      "sha256": "a3b9522e5d26409c9c21ea5a3e98db9a52953231b81b08cb7486c0d6c65f644c",
+      "upstream_path": "signal_processing/lpc_to_refl_coef.c"
+    },
+    {
+      "path": "signal_processing/min_max_operations.c",
+      "sha256": "5916de6ffb00f21884bfb9205a8ed96be16bb290d62a0f4fc7c08e970bbccc5d",
+      "upstream_path": "signal_processing/min_max_operations.c"
+    },
+    {
+      "path": "signal_processing/min_max_operations_mips.c",
+      "sha256": "dc2236213b21ed6ba382e71ebc4c168fe1ece3e813e92bd003d7dc4a87c96bbd",
+      "upstream_path": "signal_processing/min_max_operations_mips.c"
+    },
+    {
+      "path": "signal_processing/min_max_operations_neon.S",
+      "sha256": "6c43e6eb70871b0daafdcc5a58f1a2e1596b3e8070d8d1702d6f1573baac458e",
+      "upstream_path": "signal_processing/min_max_operations_neon.S"
+    },
+    {
+      "path": "signal_processing/randomization_functions.c",
+      "sha256": "2c0a99bc0ac7ae23d22af6635303e6495cd99d62c77230b2a4bf4d54b1ee121a",
+      "upstream_path": "signal_processing/randomization_functions.c"
+    },
+    {
+      "path": "signal_processing/real_fft.c",
+      "sha256": "33e7f0255a261f541ce56cd8ecb6e674cdc35b510d7441d0e1d47e7135d1d52d",
+      "upstream_path": "signal_processing/real_fft.c"
+    },
+    {
+      "path": "signal_processing/real_fft_unittest.cc",
+      "sha256": "c834064c9cb7520ca3b0502eb4327a14a5599e1b55f2d338deb247e5b3bac862",
+      "upstream_path": "signal_processing/real_fft_unittest.cc"
+    },
+    {
+      "path": "signal_processing/refl_coef_to_lpc.c",
+      "sha256": "ae037d32f6a3d89f9e1b31f2833582eee97f1c52a81917508a4343e81c7bf4f5",
+      "upstream_path": "signal_processing/refl_coef_to_lpc.c"
+    },
+    {
+      "path": "signal_processing/resample.c",
+      "sha256": "41ea4b70db2e815a6958b0ef9d98e65b3824f457c4833b86d9c218a037e34ee0",
+      "upstream_path": "signal_processing/resample.c"
+    },
+    {
+      "path": "signal_processing/resample_48khz.c",
+      "sha256": "4d5446c15e4cffe6650aee52cf149eb49248550efc51756630165364945afed2",
+      "upstream_path": "signal_processing/resample_48khz.c"
+    },
+    {
+      "path": "signal_processing/resample_by_2.c",
+      "sha256": "1c7cf28b8df22855ddc14bf77b347737ff9209b8bd8d50b192d11c04ca649f08",
+      "upstream_path": "signal_processing/resample_by_2.c"
+    },
+    {
+      "path": "signal_processing/resample_by_2_internal.c",
+      "sha256": "93e79544806a1f9de8744ffedb2a6e6faa96c1e92f3a66e19e6c38c20cc31770",
+      "upstream_path": "signal_processing/resample_by_2_internal.c"
+    },
+    {
+      "path": "signal_processing/resample_by_2_internal.h",
+      "sha256": "0017a344e96cd34f6d7f307650a496f190d17406a7163aa53253e5dbd750bd26",
+      "upstream_path": "signal_processing/resample_by_2_internal.h"
+    },
+    {
+      "path": "signal_processing/resample_by_2_mips.c",
+      "sha256": "e4248f7a8ce88b02994615c129f8d113f0d60b75e6fe19d3ed64ae1eeec11124",
+      "upstream_path": "signal_processing/resample_by_2_mips.c"
+    },
+    {
+      "path": "signal_processing/resample_fractional.c",
+      "sha256": "3db79d4b590148f410c49b138cad30e60a0271b2fecaaced9726cb735b3179e1",
+      "upstream_path": "signal_processing/resample_fractional.c"
+    },
+    {
+      "path": "signal_processing/signal_processing_unittest.cc",
+      "sha256": "b343ee874e93c4d388dd9d3afaea216aee81e8b0445f4504f27837a3601f5394",
+      "upstream_path": "signal_processing/signal_processing_unittest.cc"
+    },
+    {
+      "path": "signal_processing/spl_init.c",
+      "sha256": "568e5b8c12dd18a12d782e241981c1a2d9ea32a062eb3a7d83ed12ba0dca5b61",
+      "upstream_path": "signal_processing/spl_init.c"
+    },
+    {
+      "path": "signal_processing/spl_sqrt.c",
+      "sha256": "1ae270879186d07040142ac2ab233f48a3c1145ce0620db4370bcae25a5d41ff",
+      "upstream_path": "signal_processing/spl_sqrt.c"
+    },
+    {
+      "path": "signal_processing/spl_sqrt_floor.c",
+      "sha256": "54d9dc7e6da468d0d3eac690ecba81936c9452d409b9620eee0724edd53480e4",
+      "upstream_path": "signal_processing/spl_sqrt_floor.c"
+    },
+    {
+      "path": "signal_processing/spl_sqrt_floor_arm.S",
+      "sha256": "72db2489cc9648ba6e20663017ff72c96333f059cacf090581a23215291d5c64",
+      "upstream_path": "signal_processing/spl_sqrt_floor_arm.S"
+    },
+    {
+      "path": "signal_processing/spl_sqrt_floor_mips.c",
+      "sha256": "01dec89a3f0d99391e95872c19f028ce709b6521f3902f570953e7b350053e51",
+      "upstream_path": "signal_processing/spl_sqrt_floor_mips.c"
+    },
+    {
+      "path": "signal_processing/splitting_filter.c",
+      "sha256": "1e0ed25971794102784df5465b27e59ee8a11323dac0ff385a501907e20b4d23",
+      "upstream_path": "signal_processing/splitting_filter.c"
+    },
+    {
+      "path": "signal_processing/sqrt_of_one_minus_x_squared.c",
+      "sha256": "bb1995bbe4b95594e3a9ced0e1e9ebd6d1da35abf882b7767c93ca3dcc95a821",
+      "upstream_path": "signal_processing/sqrt_of_one_minus_x_squared.c"
+    },
+    {
+      "path": "signal_processing/vector_scaling_operations.c",
+      "sha256": "89b285e8162c9d86cf42c978f42e4375c4955f18abcfcc644d2a685d6a89c805",
+      "upstream_path": "signal_processing/vector_scaling_operations.c"
+    },
+    {
+      "path": "signal_processing/vector_scaling_operations_mips.c",
+      "sha256": "dff7706aef284c802a1dbe99c7b3da889f31256b76a4a455ff0c2857371b6d1d",
+      "upstream_path": "signal_processing/vector_scaling_operations_mips.c"
+    },
+    {
+      "path": "signal_processing/vector_scaling_operations_neon.S",
+      "sha256": "5fcb245984f1bf8d9403b14c09bd7b2b97479d1417d8850a7c1f12a32aa0c42c",
+      "upstream_path": "signal_processing/vector_scaling_operations_neon.S"
+    },
+    {
+      "path": "typedefs.h",
+      "sha256": "63781b94ff3b7bae9a8b99c7aae2c1046cab3346187be464f201bdbe7a42434d",
+      "upstream_path": "typedefs.h"
+    }
+  ]
+}
