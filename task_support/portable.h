@@ -1,0 +1,10 @@
+#define h261_get_sad_sse2 h261_get_sad_REF
+#define h261_ssd_16x16_sse2 h261_ssd_16x16_REF
+#define h261_ssd_8x8_sse2 h261_ssd_8x8_REF
+#define h261_sub_8x8_sse2 h261_sub_8x8_REF
+#define h261_add_8x8_sse2 h261_add_8x8_REF
+#define h261_compensate_8x8_mmx compensate_8x8_REF
+#define h261_compensate_8x8_filter_sse2 compensate_8x8_filter_REF
+#define h261_fdct_8x8_sse2 h261_fdct_8x8_REF
+#define h261_idct_8x8_sse2 h261_idct_8x8_REF
+#define h261_quant_inter_8x8_sse2 h261_quant8x8_inter_REF
