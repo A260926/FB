@@ -24,6 +24,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#include <cmath>
 #include <assert.h>
 
 #include <vector>
@@ -34,6 +35,9 @@
 #include <ostream>
 #include <sstream>
 #include <iostream>
+#include <array>
+
+#include "tone_map.h"
 
 
 //---------------------------------------------------------------------
@@ -1173,10 +1177,12 @@ public:
 		}
 		_color_fg = 0xffffffff;
 		_color_bg = 0xff191970;
+		CancelHDRCapture();
 	}
 
 	// 初始化 FrameBuffer，渲染前需要先调用
 	inline void Init(int width, int height) {
+		CancelHDRCapture();
 		Reset();
 		_frame_buffer = new Bitmap(width, height);
 		_fb_width = width;
@@ -1188,17 +1194,60 @@ public:
 		Clear();
 	}
 
-	// 清空 FrameBuffer 和深度缓存
+	// 清空 FrameBuffer 和深度缓存；HDR 捕获期间调用会取消未结束的捕获
 	inline void Clear() {
+		if (_hdr_capturing)
+			CancelHDRCapture();
 		if (_frame_buffer) {
 			_frame_buffer->Fill(_color_bg);
 		}
 		if (_depth_buffer) {
 			for (int j = 0; j < _fb_height; j++) {
-				for (int i = 0; i < _fb_width; i++) 
+				for (int i = 0; i < _fb_width; i++)
 					_depth_buffer[j][i] = 0.0f;
 			}
 		}
+	}
+
+	//-----------------------------------------------------------------
+	// HDR 捕获：独立的浮点 RGB 与 rhw 深度，不修改普通 Bitmap 和
+	// 普通深度缓存。期间 DrawPrimitive 复用同一套覆盖、透视 varying
+	// 与 PixelShader，但保留线性 HDR 颜色而不做字节裁剪。
+	//-----------------------------------------------------------------
+
+	// 开始一次 HDR 捕获，浮点颜色清成 background、HDR 深度清成 0。
+	// 重复 Begin 抛 std::logic_error 且不改变当前状态。
+	inline void BeginHDR(const Vec3f& background) {
+		if (_hdr_capturing)
+			throw std::logic_error("RenderHelp::BeginHDR: capture already active");
+		if (_frame_buffer == NULL)
+			throw std::logic_error("RenderHelp::BeginHDR: renderer not initialized");
+		if (!std::isfinite(background.x) || !std::isfinite(background.y) ||
+			!std::isfinite(background.z) ||
+			background.x < 0.0f || background.y < 0.0f || background.z < 0.0f)
+			throw std::invalid_argument("RenderHelp::BeginHDR: background must be finite and non-negative");
+		_hdr_capturing = true;
+		_hdr_rgb.assign((size_t)_fb_width * _fb_height,
+		                std::array<float, 3>{background.x, background.y, background.z});
+		_hdr_depth.assign((size_t)_fb_width * _fb_height, 0.0f);
+	}
+
+	// 结束捕获并返回可脱离本设备保存的线性 HDR 快照。没有捕获时
+	// 调用抛 std::logic_error 且不改变状态。
+	inline tone::Frame EndHDR() {
+		if (!_hdr_capturing)
+			throw std::logic_error("RenderHelp::EndHDR: no active capture");
+		tone::Frame frame;
+		frame.width = _fb_width;
+		frame.height = _fb_height;
+		frame.rgb.resize(_hdr_rgb.size());
+		for (size_t i = 0; i < _hdr_rgb.size(); ++i) {
+			frame.rgb[i][0] = (double)_hdr_rgb[i][0];
+			frame.rgb[i][1] = (double)_hdr_rgb[i][1];
+			frame.rgb[i][2] = (double)_hdr_rgb[i][2];
+		}
+		CancelHDRCapture();
+		return frame;
 	}
 
 	// 设置 VS/PS 着色器函数
@@ -1237,8 +1286,12 @@ public:
 
 	// 绘制一个三角形，必须先设定好着色器函数
 	inline bool DrawPrimitive() {
-		if (_frame_buffer == NULL || _vertex_shader == NULL) 
+		if (_frame_buffer == NULL || _vertex_shader == NULL)
 			return false;
+
+		// HDR 捕获不支持线框模式，且必须在改动任何像素前报错
+		if (_hdr_capturing && _render_frame)
+			throw std::logic_error("RenderHelp::DrawPrimitive: wireframe is not supported during HDR capture");
 
 		// 顶点初始化
 		for (int k = 0; k < 3; k++) {
@@ -1255,10 +1308,14 @@ public:
 
 			// 简单裁剪，任何一个顶点超过 CVV 就剔除
 			float w = vertex.pos.w;
-			
+
 			// 这里图简单，当一个点越界，立马放弃整个三角形，更精细的做法是
 			// 如果越界了就在齐次空间内进行裁剪，拆分为 0-2 个三角形然后继续
-			if (w == 0.0f) return false;
+			// HDR 与普通绘制都只接受有限、w>0 且落在已有视锥内的三角形，
+			// 不扩展裁剪规则
+			if (!std::isfinite(vertex.pos.x) || !std::isfinite(vertex.pos.y) ||
+				!std::isfinite(vertex.pos.z) || !std::isfinite(w) || w <= 0.0f)
+				return false;
 			if (vertex.pos.z < 0.0f || vertex.pos.z > w) return false;
 			if (vertex.pos.x < -w || vertex.pos.x > w) return false;
 			if (vertex.pos.y < -w || vertex.pos.y > w) return false;
@@ -1371,9 +1428,12 @@ public:
 				// 计算当前点的 1/w，因 1/w 和屏幕空间呈线性关系，故直接重心插值
 				float rhw = vtx[0]->rhw * a + vtx[1]->rhw * b + vtx[2]->rhw * c;
 
-				// 进行深度测试
-				if (rhw < _depth_buffer[cy][cx]) continue;
-				_depth_buffer[cy][cx] = rhw;   // 记录 1/w 到深度缓存
+				// 深度测试：HDR 捕获使用独立的 rhw 深度，普通绘制使用
+				// 原深度缓存，两者都按 rhw 较大者胜出
+				float& depth_ref = _hdr_capturing
+					? _hdr_depth[(size_t)cy * _fb_width + cx]
+					: _depth_buffer[cy][cx];
+				if (rhw < depth_ref) continue;
 
 				// 还原当前像素的 w
 				float w = 1.0f / ((rhw != 0.0f)? rhw : 1.0f);
@@ -1431,9 +1491,29 @@ public:
 					color = _pixel_shader(input);
 				}
 
-				// 绘制到 framebuffer 上，这里可以加判断，如果 PS 返回的颜色 alpha 分量
-				// 小于等于零则放弃绘制，不过这样的话要把前面的更新深度缓存的代码挪下来，
-				// 只有需要渲染的时候才更新深度。
+				if (_hdr_capturing) {
+					// HDR 路径：alpha 必须有限；alpha<=0 的片元丢弃，
+					// 不写颜色也不占深度，后面的片元仍可竞争该像素
+					if (!std::isfinite(color.a) || color.a <= 0.0f)
+						continue;
+					if (!std::isfinite(color.r) || !std::isfinite(color.g) ||
+						!std::isfinite(color.b) ||
+						color.r < 0.0f || color.g < 0.0f || color.b < 0.0f)
+						throw std::runtime_error("RenderHelp::DrawPrimitive: HDR fragment color must be finite and non-negative");
+					// 通过测试且保留的不透明片元才记录 rhw 深度
+					depth_ref = rhw;
+					std::array<float, 3>& dst =
+						_hdr_rgb[(size_t)cy * _fb_width + cx];
+					// 保存线性浮点 RGB，不提前裁剪到 [0,1]
+					dst[0] = color.r;
+					dst[1] = color.g;
+					dst[2] = color.b;
+					continue;
+				}
+
+				// 绘制到 framebuffer 上，普通路径维持既有行为：
+				// 无论 alpha 为何都写入并记录深度
+				depth_ref = rhw;   // 记录 1/w 到深度缓存
 				_frame_buffer->SetPixel(cx, cy, color);
 			}
 		}
@@ -1449,6 +1529,13 @@ public:
 	}
 
 protected:
+
+	// 取消未结束的 HDR 捕获并释放独立缓存，普通绘制状态不受影响
+	inline void CancelHDRCapture() {
+		_hdr_capturing = false;
+		std::vector<std::array<float, 3> >().swap(_hdr_rgb);
+		std::vector<float>().swap(_hdr_depth);
+	}
 
 	// 顶点结构体
 	struct Vertex {
@@ -1480,6 +1567,11 @@ protected:
 
 	VertexShader _vertex_shader;
 	PixelShader _pixel_shader;
+
+	// HDR 捕获状态：独立的浮点 RGB 与 rhw 深度，与普通 Bitmap/深度缓存隔离
+	bool _hdr_capturing = false;
+	std::vector<std::array<float, 3> > _hdr_rgb;
+	std::vector<float> _hdr_depth;
 };
 
 

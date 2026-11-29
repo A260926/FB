@@ -105,6 +105,51 @@ bool RenderHelp::DrawPrimitive()
 
 然后两层 for 循环迭代屏幕上三角形外接矩形的每个点，判断在三角形范围内以后就调用 VS 程序计算该点具体是什么颜色。
 
+### HDR 捕获与梯度域压缩
+
+普通绘制路径会把像素颜色量化到 8 位，亮部超过 1 就压成同一块白色。需要保留真实线性 HDR 片元时，可以用 `BeginHDR / EndHDR` 包一段绘制：
+
+```cpp
+RenderHelp rh(800, 600);
+
+// 开始捕获：独立的浮点 RGB 与 rhw 深度，清成给定背景色 / 0 深度
+rh.BeginHDR(Vec3f(0.01f, 0.01f, 0.012f));
+// ... 照常 SetVertexShader / SetPixelShader / DrawPrimitive
+// HDR 中 alpha<=0 的片元丢弃且不占深度；其余片元保存线性浮点 RGB，
+// 不提前裁色；覆盖、透视 varying 与深度竞争仍走原 DrawPrimitive 路径
+tone::Frame hdr = rh.EndHDR();   // 快照可脱离设备保存，随后回到普通绘制
+```
+
+捕获期间普通 `Bitmap` 与普通深度缓存不会被修改；HDR 不支持线框模式，`DrawPrimitive` 会在改动任何像素前抛 `std::logic_error`。重复 `BeginHDR`、没有捕获时 `EndHDR` 都抛 `std::logic_error` 且不改状态，`Clear / Init / Reset` 会取消未结束的捕获。
+
+拿到 `tone::Frame` 后调用 `tone::compress` 做梯度域压缩：它从非幂二尺寸的对数亮度金字塔计算乘性梯度衰减，再在整张图上求满足零均值约束的最小二乘解（共轭梯度，存储随像素数线性增长，无外部求解库），最后恢复压缩后的线性颜色：
+
+```cpp
+#include "tone_map.h"
+
+tone::Options opt;                 // alpha / beta / key / tolerance / max_iterations
+tone::Result out = tone::compress(hdr, opt);
+// out.linear             压缩后的线性帧（C/(1+C)，未做 gamma/量化）
+// out.attenuation        全分辨率乘性梯度衰减
+// out.log_luminance      零均值泊松解 x
+// out.relative_residual  根据实际解重算的相对残差
+// out.iterations         实际迭代次数
+```
+
+迭代耗尽未达到容差时抛 `std::runtime_error`，不会返回部分结果，也不会修改输入或此前的结果。完整可运行示例见 [examples/tone_map.cpp](examples/tone_map.cpp)，它用真实网格几何和 Blinn-Phong 材质产生高光与暗纹理，输出两张 PPM 并打印残差：
+
+```bash
+c++ -std=c++17 -O2 -I. examples/tone_map.cpp tone_map.cpp -o tone_map_example
+./tone_map_example ./out     # 写出 out/capture.ppm 与 out/compressed.ppm
+```
+
+任务测试（`tests/tone_target.cpp`，捕获 / 金字塔 / 泊松三组，main 由 `task_support/driver.c` 提供）与整体校验可直接运行：
+
+```bash
+bash task_support/run.sh target
+```
+
+
 ## 完整例子
 
 现在你想写个 D3D 12 的三角形绘制，没有一千行你搞不定，但是现在我们只需要下面几行：
@@ -154,7 +199,10 @@ int main(void)
 
 | 文件名 | 说明 |
 |-|-|
-| [RenderHelp.h](RenderHelp.h) | 渲染器的实现文件，使用时 include 它就够了 |
+| [RenderHelp.h](RenderHelp.h) | 渲染器的实现文件，使用时 include 它就够了（含 BeginHDR/EndHDR 线性捕获） |
+| [tone_map.h](tone_map.h) / [tone_map.cpp](tone_map.cpp) | 梯度域 HDR 压缩：对数亮度金字塔衰减 + 零均值泊松最小二乘 |
+| [examples/tone_map.cpp](examples/tone_map.cpp) | 真实几何/材质的 HDR 捕获与压缩示例，输出 PPM |
+| [tests/tone_target.cpp](tests/tone_target.cpp) | capture / pyramid / poisson 三组任务测试 |
 | [Model.h](Model.h) | 加载模型 |
 | [sample_01_triangle.cpp](sample_01_triangle.cpp) | 绘制三角形的例子 |
 | [sample_02_texture.cpp](sample_02_texture.cpp) | 如何使用纹理，如何设置摄像机矩阵等 |

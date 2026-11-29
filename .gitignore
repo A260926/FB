@@ -32,6 +32,7 @@
 *.dSYM/
 
 /.vscode/*
+/.task-build/
 *.bmp
 *.png
 *.jpg

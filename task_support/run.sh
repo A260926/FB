@@ -18,8 +18,10 @@ rm -f .task-build/capture.ppm .task-build/compressed.ppm
 .task-build/example .task-build
 .task-build/check_images .task-build/capture.ppm .task-build/compressed.ppm
 c++ -std=c++17 -O2 -I. task_support/driver.c tests/tone_target.cpp .task-build/tone_map.o -o .task-build/target
-  output_log=$(mktemp)
+  # 日志放到 TMPDIR（沙箱环境下系统默认临时目录可能不可写），固定文件名避免依赖 mktemp
+  output_log="${TMPDIR:-/tmp}/renderhelp_target.$$.log"
   trap 'rm -f "$output_log"' EXIT
+  : > "$output_log"
   set +e
   .task-build/target >"$output_log" 2>&1
   status=$?
