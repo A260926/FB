@@ -1,0 +1,11 @@
+*.pyc
+*.orig
+core
+obj/
+benchlog.*
+
+# Preserve upstream tracked benchmark records in the self-contained seed.
+!/benchlog/benchlog.c2
+!/benchlog/benchlog.mini
+!/benchlog/benchlog.r70
+!/benchlog/benchlog.wreck
