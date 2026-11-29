@@ -1,0 +1,12 @@
+package ln
+import("testing";"math")
+func TestFixedFieldConsumer(t *testing.T){
+ m:=NewMesh([]*Triangle{NewTriangle(Vector{0,0,0},Vector{2,0,0},Vector{0,2,0})})
+ f,err:=NewFieldSurface(m,[]Vector{{1,0,0}},[][3]complex128{{1,1,1}})
+ if err!=nil{t.Fatal(err)}
+ r,err:=f.Trace(FieldPoint{Face:0,Bary:[3]float64{0.8,0.1,0.1}},Vector{1,0,0},TraceOptions{Length:0.5,Tolerance:1e-8,MaxStep:0.1,MinMagnitude:1e-8,MaxSteps:10000})
+ if err!=nil||r.Stop!="complete"||len(r.Path)<2||len(r.Segments)==0||math.Abs(r.Distance-0.5)>1e-6{t.Fatalf("trace result: %+v err=%v",r,err)}
+ end:=r.Path[len(r.Path)-1];if end.Sub(Vector{0.7,0.2,0}).Length()>1e-6{t.Fatalf("endpoint=%+v",end)}
+ shape:=f.Shape([]FieldTrace{r});shape.Compile();if len(shape.Paths())!=1{t.Fatal("stroke path missing")}
+ hit:=shape.Intersect(Ray{Vector{0.5,0.5,2},Vector{0,0,-1}});if math.Abs(hit.T-2)>1e-8{t.Fatalf("mesh occlusion lost: %+v",hit)}
+}
