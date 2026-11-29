@@ -23,6 +23,7 @@
 - Importance sampling for BSDFs and environment light
 - Multiple importance sampling among NEE and BSDF sampling
 - Pinhole camera / realistic camera
+- Horizontal gradient-index (GRIN) medium with bent ray paths (`--grin`)
 
 ### Code
 ```c++ {.line-numbers}
@@ -344,8 +345,14 @@ Tested with Visual Studio 2017 Community (15.6).
 Tested with GCC 8.1.
 
 ```bash
-$ g++ -std=c++17 -fopenmp -O3 -w minpt.cpp -lstdc++fs -o minpt
+$ g++ -std=c++17 -fopenmp -O3 -w minpt.cpp src/grin.cpp -lstdc++fs -o minpt
 ```
+
+`minpt.cpp` includes the shared public definitions from `minpt_scene.h` and
+the gradient-index API from `minpt_grin.h`; `src/grin.cpp` is the production
+implementation. `checks/grin.cpp` and `examples/grin.cpp` are separate
+programs (the task driver and the `straight.ppm` / `bent.ppm` example) that
+link against the same production code.
 
 ### Usage
 
@@ -378,6 +385,90 @@ $ ./minpt \
     - `focus_distance`: Focus distance on the optical axis [m]
     - `sensor_diagonal_length`: Diagonal length of the sensor [mm]
     - `sensor_sensitivity`: Sensitivity multiplier of the sensor
+
+### Gradient-index medium (`--grin`)
+
+The optional `--grin y0 y1 n0 k maxArc` arguments (after the nineteen
+positional ones) switch the renderer to the gradient-index mode: the whole
+scene is immersed in a horizontally stratified, continuous medium whose index
+depends only on world `y`.  The index depends only on the world `y`:
+
+```
+n(y) = n0                                  y < y0
+n(y) = n0 * exp(k * (y - y0))              y0 <= y <= y1
+n(y) = n0 * exp(k * (y1 - y0))             y > y1
+```
+
+There is no reflection, absorption or scattering at the layer boundaries and
+the path is never reflected by the profile itself.  Light follows the ray
+equation `dx/ds = u`, `du/ds = (grad n - u (u . grad n)) / n` with `s` the true
+arc length; outside the layer it is a straight line, inside the layer the
+horizontal optical momentum `n (u.x, u.z)` is conserved, so a path may descend
+in `y`, turn and rise again without leaving the medium.
+
+- `y0`, `y1`: Layer height interval, `y1 > y0`.
+- `n0`: Index at and below `y0`; the layer index stays within `[0.25, 4]`.
+- `k`: Exponential rate, `|k| <= 2` (`k = 0` is a uniform medium).
+- `maxArc`: Arc-length far clip of each path segment. Views all follow the
+  original camera, `Obj::samp` and triangle materials.
+
+`y0`, `y1`, `n0`, `k` and `maxArc` must be finite, `y1 > y0`, `maxArc > 0`,
+`|k| <= 2`, and the index throughout the layer must stay in `[0.25, 4]`;
+otherwise the CLI and `intersectGrin` throw `std::invalid_argument`.
+
+Each segment of a path covers `[eps, maxArc]` of true arc length, both ends
+inclusive. When no surface is hit inside that interval the segment is clipped
+and the environment light is queried with the tangent at the far end. The
+radiance of every segment is multiplied by `(n_start / n_end)^2`, where
+`n_start` and `n_end` are the indices at its two ends (the far end of a clipped
+segment contributes as well). This is the ratio of the solid angle occupied by
+the beam at the two ends; it makes `L / n^2` conserved along the path.
+
+With `--grin`, path tracing uses only the original BSDF's random continuation:
+explicit light sampling and the corresponding MIS are disabled, while a path
+that lands on an emissive triangle accumulates its full weight. Bending does
+not consume a scattering depth or a random number, and the depth and Russian
+roulette conventions are otherwise unchanged. Perfect mirrors, diffuse
+surfaces, the original Fresnel/transmissive materials all continue bending;
+surface refraction at a material interface still uses that material's own
+index.
+
+`src/grin.cpp` implements the trajectory analytically (the exponential profile
+has a closed-form solution), splits it into monotone-in-`y` pieces, builds a
+conservative per-piece AABB and traverses the original `Scene` BVH
+(`ns`/`ti`/`trs`). Roots are isolated per triangle plane and checked against
+the original triangle's barycentric domain; the nearest valid root wins, with
+ties broken by original object index and then triangle order.
+
+The production entry points are declared in `minpt_grin.h`:
+
+```c++
+struct GrinConfig { double y0, y1, n0, k, maxArc; };
+struct GrinHit {
+    H hit;          // surface point with the original UV / normal and object
+    double arc;     // true arc length from the ray origin
+    V tangent;      // unit propagation direction at arrival
+    int object;     // index into Scene::os
+    int face;       // first index of the triangle in that object's fs
+};
+std::optional<GrinHit> intersectGrin(Scene& scene, const R& r,
+                                     const GrinConfig& cfg,
+                                     double arcMin = Eps);
+V traceGrin(Scene& scene, Rng& rng, V pixelUV, const GrinConfig& cfg,
+            int maxBounces);
+```
+
+`r.d` does not need to be normalized; the returned arc values are true arc
+lengths. A triangle whose plane contains the whole segment is ignored; a
+grazing (tangential) contact counts. Zero-area triangles are ignored.
+
+For a scene with constant index (`k = 0`) this reduces to ordinary
+straight-line path tracing through a uniform medium, which is what the example
+renders next to the bent image:
+
+```bash
+$ ./grin-example <output-directory>   # writes straight.ppm and bent.ppm
+```
 
 ### Input/Output Description
 
