@@ -804,6 +804,63 @@ public:
     /// Exchanges the indices of two vertices while keeping the mesh otherwise unaffected.
     virtual void swap_vertex_indices(VertexHandle _h1, VertexHandle _h2);
 
+    //=====================================================================
+    // Batch quotient topology (used by sheet collapse)
+    //=====================================================================
+
+    /**
+     * \brief Plan for a batch quotient of the incidence complex.
+     *
+     * All handles refer to entities of the unmodified mesh.  Every merge
+     * pair lists the removed entity first and the surviving entity second;
+     * the surviving handle is always the smaller one.  Entities listed for
+     * deletion are collapsed-away primitives whose slots are kept (deferred
+     * deletion), they are never physically erased.
+     */
+    struct OVM_EXPORT QuotientTopologyPlan {
+        /// (removed vertex, surviving vertex) pairs
+        std::vector<std::pair<VertexHandle, VertexHandle> > vertex_merges;
+        /// (removed duplicate edge, surviving edge) pairs
+        std::vector<std::pair<EdgeHandle, EdgeHandle> > edge_merges;
+        /// (removed cap face, surviving cap face) pairs
+        std::vector<std::pair<FaceHandle, FaceHandle> > face_merges;
+        /// edges that collapse to zero length
+        std::vector<EdgeHandle> degenerate_edges;
+        /// quad faces that collapse onto edges/vertices
+        std::vector<FaceHandle> degenerate_faces;
+        /// faces whose quotient image is a valid quad that is already
+        /// represented by another surviving face (duplicate slots)
+        std::vector<FaceHandle> deleted_faces;
+        /// cells that are eliminated by the quotient
+        std::vector<CellHandle> removed_cells;
+    };
+
+    /**
+     * \brief Apply a pre-validated batch quotient to the incidence complex.
+     *
+     * The plan is checked for internal consistency before anything is
+     * written; on conflict the mesh is left untouched and \c false is
+     * returned.  On success, all top-down incidences (edge endpoint tables,
+     * face half-edge cycles, cell half-face cycles) as well as all
+     * bottom-up incidences (outgoing half-edges per vertex, incident
+     * half-faces per half-edge, incident cell per half-face) describe the
+     * quotient complex.  Handle slots of surviving entities do not move,
+     * no garbage collection is performed.  Generic user properties stay
+     * attached to their surviving entities; half-edge properties follow
+     * the directed endpoint correspondence.
+     */
+    virtual bool commit_quotient_topology(const QuotientTopologyPlan& _plan);
+
+protected:
+
+    /// Full structural validation of a quotient plan against the current mesh.
+    bool validate_quotient_plan(const QuotientTopologyPlan& _plan) const;
+
+    /// Post-commit manifoldness/closure verification (debug aid).
+    bool verify_quotient_complex() const;
+
+public:
+
 protected:
 
     class EdgeCorrector {

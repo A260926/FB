@@ -1,0 +1,1 @@
+/usr/bin/c++ -w -O0 -g0 -g -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/example.dir/Volumes/UserFBWorkspace/questions/FS8C58144B58A4U16956/attempts/20261129T162101489516Z/repo/examples/sheet_collapse.cc.o -o example  upstream/src/libOpenVolumeMeshd.a

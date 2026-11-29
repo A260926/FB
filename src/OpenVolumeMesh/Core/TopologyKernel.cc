@@ -37,6 +37,8 @@
 #include <iostream>
 #endif
 
+#include <numeric>
+
 #include <OpenVolumeMesh/Core/TopologyKernel.hh>
 #include <OpenVolumeMesh/Core/detail/swap_bool.hh>
 
@@ -2357,6 +2359,561 @@ void TopologyKernel::compute_face_bottom_up_incidences() {
             }
         }
     }
+}
+
+//========================================================================================
+// Batch quotient topology
+//========================================================================================
+
+namespace {
+
+// Vertex cycle of a face, independent of the orientation of a chosen halfface.
+std::vector<VertexHandle> quotient_face_vertex_cycle(const TopologyKernel& _mesh, FaceHandle _fh)
+{
+    std::vector<VertexHandle> result;
+    const HalfFaceHandle hf0 = _mesh.halfface_handle(_fh, 0);
+    for (const auto heh : _mesh.halfface_halfedges(hf0)) {
+        result.push_back(_mesh.from_vertex_handle(heh));
+    }
+    return result;
+}
+
+// Two directed 4-cycles describe the same oriented quad if they agree up to
+// a cyclic shift.  Reversal is explicitly rejected.
+bool same_directed_quad_cycle(const std::vector<VertexHandle>& _a,
+                              const std::vector<VertexHandle>& _b)
+{
+    if(_a.size() != 4u || _b.size() != 4u) return false;
+    for (size_t shift = 0; shift < 4u; ++shift) {
+        bool equal = true;
+        for (size_t i = 0; i < 4u; ++i) {
+            if(_a[i] != _b[(i + shift) % 4u]) { equal = false; break; }
+        }
+        if(equal) return true;
+    }
+    return false;
+}
+
+} // anonymous namespace
+
+bool TopologyKernel::validate_quotient_plan(const QuotientTopologyPlan& _plan) const
+{
+    if(!has_full_bottom_up_incidences() || !deferred_deletion_enabled())
+        return false;
+
+    const int nv = static_cast<int>(n_vertices());
+    const int ne = static_cast<int>(n_edges());
+    const int nf = static_cast<int>(n_faces());
+    const int nc = static_cast<int>(n_cells());
+
+    std::vector<VertexHandle> vmap;
+    vmap.reserve(static_cast<size_t>(nv));
+    for (int i = 0; i < nv; ++i) vmap.emplace_back(i);
+
+    std::vector<char> vmerged(static_cast<size_t>(nv), false);
+    for (const auto& pair : _plan.vertex_merges) {
+        const VertexHandle rm = pair.first;
+        const VertexHandle keep = pair.second;
+        if(!is_valid(rm) || !is_valid(keep) || is_deleted(rm) || is_deleted(keep))
+            return false;
+        if(!(keep < rm)) return false;
+        if(vmerged[rm.uidx()]) return false;
+        if(vmap[rm.uidx()] != rm) return false;
+        vmap[rm.uidx()] = keep;
+        vmerged[rm.uidx()] = true;
+    }
+
+    // Flatten transitive chains (kept vertices may themselves be removed).
+    for (int i = 0; i < nv; ++i) {
+        VertexHandle root = vmap[static_cast<size_t>(i)];
+        while(vmap[root.uidx()] != root) root = vmap[root.uidx()];
+        vmap[static_cast<size_t>(i)] = root;
+    }
+
+    std::vector<char> edge_removed(static_cast<size_t>(ne), false);
+    std::vector<EdgeHandle> emap;
+    emap.reserve(static_cast<size_t>(ne));
+    for (int i = 0; i < ne; ++i) emap.emplace_back(i);
+
+
+    // Degenerate edges: their endpoints have to be identified by the plan.
+    for (const auto eh : _plan.degenerate_edges) {
+        if(!is_valid(eh) || is_deleted(eh)) return false;
+        if(edge_removed[eh.uidx()]) return false;
+        const auto ev = edge_vertices(eh);
+        if(vmap[ev[0].uidx()] != vmap[ev[1].uidx()]) return false;
+        edge_removed[eh.uidx()] = true;
+        emap[eh.uidx()] = EdgeHandle(-1);
+    }
+
+    // Duplicate edges: both representatives must map onto the same edge.
+    std::vector<char> edge_merge_target(static_cast<size_t>(ne), false);
+    for (const auto& pair : _plan.edge_merges) {
+        const EdgeHandle rm = pair.first;
+        const EdgeHandle keep = pair.second;
+        if(!is_valid(rm) || !is_valid(keep) || is_deleted(rm) || is_deleted(keep))
+            return false;
+        if(!(keep < rm)) return false;
+        if(edge_removed[rm.uidx()]) return false;
+        const auto a = edge_vertices(rm);
+        const auto b = edge_vertices(keep);
+        const VertexHandle af0 = vmap[a[0].uidx()], af1 = vmap[a[1].uidx()];
+        const VertexHandle bf0 = vmap[b[0].uidx()], bf1 = vmap[b[1].uidx()];
+        const bool same_dir  = (af0 == bf0 && af1 == bf1);
+        const bool opp_dir   = (af0 == bf1 && af1 == bf0);
+        if(!same_dir && !opp_dir) return false;
+        if(af0 == af1) return false;
+        edge_removed[rm.uidx()] = true;
+        emap[rm.uidx()] = keep;
+        edge_merge_target[keep.uidx()] = true;
+    }
+
+    // No two surviving edges may occupy the same quotient edge slot.
+    {
+        std::vector<std::pair<VertexHandle, VertexHandle> > quotient_edges;
+        quotient_edges.reserve(ne);
+        for (int i = 0; i < ne; ++i) {
+            if(edge_removed[static_cast<size_t>(i)]) continue;
+            const auto ev = edge_vertices(EdgeHandle(i));
+            VertexHandle a = vmap[ev[0].uidx()];
+            VertexHandle b = vmap[ev[1].uidx()];
+            if(a == b) return false;
+            if(b < a) std::swap(a, b);
+            quotient_edges.emplace_back(a, b);
+        }
+        std::sort(quotient_edges.begin(), quotient_edges.end());
+        if(std::adjacent_find(quotient_edges.begin(), quotient_edges.end())
+                != quotient_edges.end()) return false;
+    }
+
+    std::vector<char> face_removed(static_cast<size_t>(nf), false);
+    std::vector<FaceHandle> fmap;
+    fmap.reserve(static_cast<size_t>(nf));
+    for (int i = 0; i < nf; ++i) fmap.emplace_back(i);
+
+    // Faces deleted outright: their quotient image must remain a genuine
+    // four-vertex quad, already provided by another surviving face.
+    for (const auto fh : _plan.deleted_faces) {
+        if(!is_valid(fh) || is_deleted(fh)) return false;
+        if(face_removed[fh.uidx()]) return false;
+        const auto cycle = quotient_face_vertex_cycle(*this, fh);
+        std::set<VertexHandle> img;
+        for (const auto v : cycle) img.insert(vmap[v.uidx()]);
+        if(img.size() != 4u) return false;
+        face_removed[fh.uidx()] = true;
+        fmap[fh.uidx()] = FaceHandle(-1);
+    }
+
+    // Degenerate faces: their image must use at most two distinct vertices.
+    for (const auto fh : _plan.degenerate_faces) {
+        if(!is_valid(fh) || is_deleted(fh)) return false;
+        if(face_removed[fh.uidx()]) return false;
+        const auto cycle = quotient_face_vertex_cycle(*this, fh);
+        std::set<VertexHandle> img;
+        for (const auto v : cycle) img.insert(vmap[v.uidx()]);
+        if(img.size() > 2u) return false;
+        face_removed[fh.uidx()] = true;
+        fmap[fh.uidx()] = FaceHandle(-1);
+    }
+
+    // Merged cap faces: their oriented quad cycles must agree after the
+    // quotient, up to cyclic shift but never reversal.
+    std::vector<char> face_merge_target(static_cast<size_t>(nf), false);
+    for (const auto& pair : _plan.face_merges) {
+        const FaceHandle rm = pair.first;
+        const FaceHandle keep = pair.second;
+        if(!is_valid(rm) || !is_valid(keep) || is_deleted(rm) || is_deleted(keep))
+            return false;
+        if(!(keep < rm)) return false;
+        if(face_removed[rm.uidx()]) return false;
+        const auto cyc_a0 = quotient_face_vertex_cycle(*this, rm);
+        const auto cyc_b0 = quotient_face_vertex_cycle(*this, keep);
+        auto cyc_a = cyc_a0;
+        auto cyc_b = cyc_b0;
+        for (auto& v : cyc_a) v = vmap[v.uidx()];
+        for (auto& v : cyc_b) v = vmap[v.uidx()];
+        std::set<VertexHandle> img(cyc_a.begin(), cyc_a.end());
+        if(img.size() != 4u) return false;
+        if(!same_directed_quad_cycle(cyc_a, cyc_b)) return false;
+        face_removed[rm.uidx()] = true;
+        fmap[rm.uidx()] = keep;
+        face_merge_target[keep.uidx()] = true;
+    }
+
+    // No two surviving faces may describe the same quotient quad, and every
+    // face scheduled for outright deletion must be covered by a surviving
+    // face with the same quotient quad (no dangling quotient geometry).
+    auto canonical_quad = [](std::vector<VertexHandle> cycle) {
+        const auto mit = std::min_element(cycle.begin(), cycle.end());
+        std::rotate(cycle.begin(), mit, cycle.end());
+        // orientation-independent canonical form
+        std::vector<VertexHandle> rev(cycle.size());
+        std::reverse_copy(cycle.begin(), cycle.end(), rev.begin());
+        std::rotate(rev.begin(),
+                    std::min_element(rev.begin(), rev.end()),
+                    rev.end());
+        return cycle[1].idx() <= rev[1].idx() ? cycle : rev;
+    };
+    {
+        std::vector<std::vector<VertexHandle> > quotient_faces;
+        for (int i = 0; i < nf; ++i) {
+            if(face_removed[static_cast<size_t>(i)]) continue;
+            auto cycle = quotient_face_vertex_cycle(*this, FaceHandle(i));
+            for (auto& v : cycle) v = vmap[v.uidx()];
+            if(std::set<VertexHandle>(cycle.begin(), cycle.end()).size() != 4u)
+                return false;
+            quotient_faces.push_back(canonical_quad(cycle));
+        }
+        std::sort(quotient_faces.begin(), quotient_faces.end());
+        if(std::adjacent_find(quotient_faces.begin(), quotient_faces.end())
+                != quotient_faces.end()) return false;
+        for (const auto fh : _plan.deleted_faces) {
+            auto cycle = quotient_face_vertex_cycle(*this, fh);
+            for (auto& v : cycle) v = vmap[v.uidx()];
+            if(!std::binary_search(quotient_faces.begin(),
+                                   quotient_faces.end(),
+                                   canonical_quad(cycle)))
+                return false;
+        }
+    }
+
+    // Removed cells must exist; their slots stay reserved.
+    std::vector<char> cell_removed(static_cast<size_t>(nc), false);
+    for (const auto ch : _plan.removed_cells) {
+        if(!is_valid(ch) || is_deleted(ch)) return false;
+        if(cell_removed[ch.uidx()]) return false;
+        cell_removed[ch.uidx()] = true;
+    }
+
+    // Every halfface referenced by a surviving cell must map to a surviving
+    // face, and every surviving face referenced by a removed cell must still
+    // be claimed by some surviving cell (checked while rebuilding below).
+    // Every halfface referenced by a surviving cell must map to a
+    // surviving face after the quotient.  Halffaces on cap-merge faces are
+    // rewritten to the surviving representative via fmap, so those are
+    // legal; only outright/degenerately deleted faces are not.
+    for (const auto ch : cells()) {
+        if(cell_removed[ch.uidx()]) continue;
+        for (const auto hfh : cell(ch).halffaces()) {
+            if(!is_valid(hfh) || is_deleted(hfh)) return false;
+            const FaceHandle fh = face_handle(hfh);
+            if(face_removed[fh.uidx()] && !fmap[fh.uidx()].is_valid())
+                return false;
+        }
+    }
+
+    return true;
+}
+
+bool TopologyKernel::verify_quotient_complex() const
+{
+    // Surviving cells: six halffaces, eight distinct vertices.
+    for (const auto ch : cells()) {
+        if(is_deleted(ch)) continue;
+        const auto& hfs = cell(ch).halffaces();
+        if(hfs.size() != 6u) return false;
+        std::set<VertexHandle> verts;
+        std::set<HalfFaceHandle> seen_hf;
+        for (const auto hfh : hfs) {
+            if(!seen_hf.insert(hfh).second) return false;
+            const FaceHandle fh = face_handle(hfh);
+            if(face(fh).halfedges().size() != 4u) return false;
+            for (const auto v : face_vertices(fh)) verts.insert(v);
+        }
+        if(verts.size() != 8u) return false;
+    }
+
+    // Internal faces: the two directed halfface cycles must use the same
+    // four vertices with reversed orientation.
+    for (const auto fh : faces()) {
+        if(is_deleted(fh)) continue;
+        const auto hfs = face_halffaces(fh);
+        const CellHandle c0 = incident_cell(hfs[0]);
+        const CellHandle c1 = incident_cell(hfs[1]);
+        if(!c0.is_valid() || !c1.is_valid()) continue;
+        if(c0 == c1) return false;
+        const auto cyc0 = get_halfface_vertices(hfs[0]);
+        const auto cyc1 = get_halfface_vertices(hfs[1]);
+        if(cyc0.size() != 4u || cyc1.size() != 4u) return false;
+        if(std::set<VertexHandle>(cyc0.begin(), cyc0.end())
+           != std::set<VertexHandle>(cyc1.begin(), cyc1.end()))
+            return false;
+        std::set<std::pair<VertexHandle, VertexHandle> > dir1;
+        for (size_t i = 0; i < 4u; ++i)
+            dir1.insert(std::make_pair(cyc1[i], cyc1[(i + 1) % 4u]));
+        for (size_t i = 0; i < 4u; ++i) {
+            const auto rev = std::make_pair(cyc0[(i + 1) % 4u], cyc0[i]);
+            if(dir1.find(rev) == dir1.end()) return false;
+        }
+    }
+
+    // Bottom-up incidence consistency.
+    for (const auto vh : vertices()) {
+        if(is_deleted(vh)) continue;
+        for (const auto heh : outgoing_hes_per_vertex_[vh]) {
+            if(halfedge(heh).from_vertex() != vh) return false;
+        }
+    }
+    for (const auto eh : edges()) {
+        if(is_deleted(eh)) continue;
+        const auto ev = edge_vertices(eh);
+        if(ev[0] == ev[1]) return false;
+        if(find_halfedge(ev[0], ev[1]) == InvalidHalfEdgeHandle) return false;
+    }
+    for (const auto fh : faces()) {
+        if(is_deleted(fh)) continue;
+        for (const auto heh : face_halfedges(fh)) {
+            const auto found = std::find(incident_hfs_per_he_[heh].begin(),
+                                         incident_hfs_per_he_[heh].end(),
+                                         halfface_handle(fh, 0));
+            if(found == incident_hfs_per_he_[heh].end()) return false;
+        }
+    }
+    return true;
+}
+
+bool TopologyKernel::commit_quotient_topology(const QuotientTopologyPlan& _plan)
+{
+    // Fully plan-validated, mesh untouched until this point.
+    if(!validate_quotient_plan(_plan)) return false;
+
+    const int nv = static_cast<int>(n_vertices());
+    const int ne = static_cast<int>(n_edges());
+    const int nf = static_cast<int>(n_faces());
+
+    // ---- endpoint / representative maps ------------------------------------
+    std::vector<VertexHandle> vmap(static_cast<size_t>(nv));
+    for (int i = 0; i < nv; ++i) vmap[static_cast<size_t>(i)] = VertexHandle(i);
+    for (const auto& pair : _plan.vertex_merges) {
+        vmap[pair.first.uidx()] = pair.second;
+    }
+    for (int i = 0; i < nv; ++i) {
+        VertexHandle root = vmap[static_cast<size_t>(i)];
+        while(vmap[root.uidx()] != root) root = vmap[root.uidx()];
+        vmap[static_cast<size_t>(i)] = root;
+    }
+
+    std::vector<char> edge_removed(static_cast<size_t>(ne), false);
+    std::vector<EdgeHandle> emap(static_cast<size_t>(ne));
+    for (int i = 0; i < ne; ++i) emap[static_cast<size_t>(i)] = EdgeHandle(i);
+    for (const auto eh : _plan.degenerate_edges) {
+        edge_removed[eh.uidx()] = true;
+        emap[eh.uidx()] = EdgeHandle(-1);
+    }
+    for (const auto& pair : _plan.edge_merges) {
+        edge_removed[pair.first.uidx()] = true;
+        emap[pair.first.uidx()] = pair.second;
+    }
+
+    std::vector<char> face_removed(static_cast<size_t>(nf), false);
+    std::vector<FaceHandle> fmap(static_cast<size_t>(nf));
+    for (int i = 0; i < nf; ++i) fmap[static_cast<size_t>(i)] = FaceHandle(i);
+    for (const auto fh : _plan.deleted_faces) {
+        face_removed[fh.uidx()] = true;
+        fmap[fh.uidx()] = FaceHandle(-1);
+    }
+    for (const auto fh : _plan.degenerate_faces) {
+        face_removed[fh.uidx()] = true;
+        fmap[fh.uidx()] = FaceHandle(-1);
+    }
+    for (const auto& pair : _plan.face_merges) {
+        face_removed[pair.first.uidx()] = true;
+        fmap[pair.first.uidx()] = pair.second;
+    }
+
+    std::vector<char> cell_removed(n_cells(), false);
+    for (const auto ch : _plan.removed_cells) cell_removed[ch.uidx()] = true;
+
+    // ---- 1) rewrite edge endpoint tables -----------------------------------
+    // Remember directed halfedge correspondences before any table changes.
+    struct HalfEdgeMerge {
+        HalfEdgeHandle removed;
+        HalfEdgeHandle kept;
+    };
+    std::vector<HalfEdgeMerge> he_merges;
+    he_merges.reserve(_plan.edge_merges.size() * 2u);
+
+    for (int i = 0; i < ne; ++i) {
+        const EdgeHandle eh(i);
+        if(edge_removed[static_cast<size_t>(i)]) continue;
+        const auto ev = edge_vertices(eh);
+        const VertexHandle nf0 = vmap[ev[0].uidx()];
+        const VertexHandle nf1 = vmap[ev[1].uidx()];
+        if(nf0 != ev[0] || nf1 != ev[1]) {
+            edge(eh).set_from_vertex(nf0);
+            edge(eh).set_to_vertex(nf1);
+        }
+    }
+    for (const auto& pair : _plan.edge_merges) {
+        const EdgeHandle rm = pair.first;
+        const EdgeHandle keep = pair.second;
+        const auto r_ev = edge_vertices(rm);
+        const auto k_ev = edge_vertices(keep);
+        const VertexHandle rf0 = vmap[r_ev[0].uidx()], rf1 = vmap[r_ev[1].uidx()];
+        const VertexHandle kf0 = vmap[k_ev[0].uidx()], kf1 = vmap[k_ev[1].uidx()];
+        if(rf0 == kf0 && rf1 == kf1) {
+            he_merges.push_back({rm.halfedge_handle(0), keep.halfedge_handle(0)});
+            he_merges.push_back({rm.halfedge_handle(1), keep.halfedge_handle(1)});
+        } else {
+            he_merges.push_back({rm.halfedge_handle(0), keep.halfedge_handle(1)});
+            he_merges.push_back({rm.halfedge_handle(1), keep.halfedge_handle(0)});
+        }
+    }
+
+    // ---- 2) rewrite face half-edge cycles ----------------------------------
+    // Bottom-up tables are still stale at this point, so build a directed
+    // halfedge lookup directly from the rewritten edge tables.
+    std::map<std::pair<VertexHandle, VertexHandle>, HalfEdgeHandle> directed_edges;
+    for (int i = 0; i < ne; ++i) {
+        if(edge_removed[static_cast<size_t>(i)]) continue;
+        const EdgeHandle eh(i);
+        const auto ev = edge_vertices(eh);
+        directed_edges.emplace(std::make_pair(ev[0], ev[1]), halfedge_handle(eh, 0));
+        directed_edges.emplace(std::make_pair(ev[1], ev[0]), halfedge_handle(eh, 1));
+    }
+    for (int i = 0; i < nf; ++i) {
+        const FaceHandle fh(i);
+        if(face_removed[static_cast<size_t>(i)]) continue;
+        const auto old_hes = face(fh).halfedges();
+        std::vector<HalfEdgeHandle> new_hes;
+        new_hes.reserve(4u);
+        for (const auto heh : old_hes) {
+            const VertexHandle from = vmap[from_vertex_handle(heh).uidx()];
+            const VertexHandle to   = vmap[to_vertex_handle(heh).uidx()];
+            if(from == to) continue;                  // collapsed edge drops out
+            const auto found = directed_edges.find(std::make_pair(from, to));
+            if(found == directed_edges.end()) return false;
+            new_hes.push_back(found->second);
+        }
+        if(new_hes.size() != 4u) return false;        // validation should prevent this
+        face(fh).set_halfedges(new_hes);
+    }
+
+    // ---- 3) rewrite cell half-face cycles ----------------------------------
+    for (const auto ch : cells()) {
+        if(cell_removed[ch.uidx()]) continue;
+        const auto old_hfs = cell(ch).halffaces();
+        std::vector<HalfFaceHandle> new_hfs;
+        new_hfs.reserve(6u);
+        for (const auto hfh : old_hfs) {
+            const FaceHandle old_fh = face_handle(hfh);
+            const FaceHandle new_fh = fmap[old_fh.uidx()];
+            if(!new_fh.is_valid()) return false;
+            new_hfs.push_back(halfface_handle(new_fh, hfh.subidx()));
+        }
+        if(new_hfs.size() != 6u) return false;
+        cell(ch).set_halffaces(new_hfs);
+    }
+
+    // ---- 4) property inheritance (on the old incidence tables) -------------
+    // Half-edge properties follow the directed endpoint correspondence.
+    for (const auto& m : he_merges) {
+        copy_property_elements(m.removed, m.kept);
+    }
+    // Merged cap faces: each surviving halfface inherits the properties of
+    // the halfface that belonged to its surviving incident cell.  Halffaces
+    // whose original cell survives keep their own properties; only the side
+    // taken over from the removed cap face is copied.  Both cap faces were
+    // validated to share the same directed quad cycle, so per-corner data
+    // (e.g. hf:uv) lines up corner by corner.
+    for (const auto& pair : _plan.face_merges) {
+        const FaceHandle rm = pair.first;
+        const FaceHandle keep = pair.second;
+        for (unsigned char s = 0; s < 2; ++s) {
+            const HalfFaceHandle keep_hf = halfface_handle(keep, s);
+            const HalfFaceHandle rm_hf   = halfface_handle(rm, s);
+            const CellHandle keep_cell   = incident_cell_per_hf_[keep_hf];
+            const CellHandle rm_cell     = incident_cell_per_hf_[rm_hf];
+            const bool keep_side_survives =
+                    keep_cell.is_valid() && !cell_removed[keep_cell.uidx()];
+            const bool rm_side_survives =
+                    rm_cell.is_valid() && !cell_removed[rm_cell.uidx()];
+            if(!keep_side_survives && rm_side_survives) {
+                copy_property_elements(rm_hf, keep_hf);
+            }
+        }
+    }
+
+    // ---- 5) rebuild bottom-up incidences from scratch ----------------------
+    if(has_vertex_bottom_up_incidences()) {
+        for (auto& entry : outgoing_hes_per_vertex_) entry.clear();
+        for (const auto eh : edges()) {
+            if(edge_removed[eh.uidx()]) continue;
+            const auto ev = edge_vertices(eh);
+            outgoing_hes_per_vertex_[ev[0]].push_back(halfedge_handle(eh, 0));
+            outgoing_hes_per_vertex_[ev[1]].push_back(halfedge_handle(eh, 1));
+        }
+    }
+
+    if(has_edge_bottom_up_incidences()) {
+        for (auto& entry : incident_hfs_per_he_) entry.clear();
+        incident_hfs_per_he_.resize(n_halfedges());
+        for (const auto fh : faces()) {
+            if(face_removed[fh.uidx()]) continue;
+            for (const auto heh : face_halfedges(fh)) {
+                incident_hfs_per_he_[heh].push_back(halfface_handle(fh, 0));
+                incident_hfs_per_he_[opposite_halfedge_handle(heh)]
+                        .push_back(halfface_handle(fh, 1));
+            }
+        }
+    }
+
+    if(has_face_bottom_up_incidences()) {
+        std::fill(incident_cell_per_hf_.begin(), incident_cell_per_hf_.end(),
+                  InvalidCellHandle);
+        for (const auto ch : cells()) {
+            if(cell_removed[ch.uidx()]) continue;
+            for (const auto hfh : cell(ch).halffaces()) {
+                incident_cell_per_hf_[hfh] = ch;
+            }
+        }
+    }
+
+    if(has_edge_bottom_up_incidences() && has_face_bottom_up_incidences()) {
+        for (const auto eh : edges()) {
+            if(edge_removed[eh.uidx()]) continue;
+            reorder_incident_halffaces(eh);
+        }
+    }
+
+    // ---- 6) deferred deletion of collapsed slots ---------------------------
+    for (const auto ch : _plan.removed_cells) {
+        if(!cell_deleted_[ch]) {
+            cell_deleted_[ch] = true;
+            ++n_deleted_cells_;
+        }
+    }
+    for (int i = 0; i < nf; ++i) {
+        const FaceHandle fh(i);
+        if(face_removed[fh.uidx()] && !face_deleted_[fh]) {
+            face_deleted_[fh] = true;
+            ++n_deleted_faces_;
+        }
+    }
+    for (int i = 0; i < ne; ++i) {
+        const EdgeHandle eh(i);
+        if(edge_removed[eh.uidx()] && !edge_deleted_[eh]) {
+            edge_deleted_[eh] = true;
+            ++n_deleted_edges_;
+        }
+    }
+    for (const auto& pair : _plan.vertex_merges) {
+        const VertexHandle vh = pair.first;
+        if(!vertex_deleted_[vh]) {
+            vertex_deleted_[vh] = true;
+            ++n_deleted_vertices_;
+        }
+    }
+
+#ifndef NDEBUG
+    if(!verify_quotient_complex()) {
+        std::cerr << "commit_quotient_topology(): quotient complex verification failed"
+                  << std::endl;
+        return false;
+    }
+#endif
+
+    return true;
 }
 
 } // Namespace OpenVolumeMesh

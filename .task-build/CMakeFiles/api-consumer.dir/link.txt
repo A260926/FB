@@ -1,0 +1,1 @@
+/usr/bin/c++ -w -O0 -g0 -g -Wl,-search_paths_first -Wl,-headerpad_max_install_names "CMakeFiles/api-consumer.dir/api_consumer.cpp.o" -o api-consumer  upstream/src/libOpenVolumeMeshd.a
