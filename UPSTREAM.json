@@ -1,0 +1,246 @@
+{
+  "repo": "https://github.com/phoboslab/jsmpeg",
+  "commit": "924acfbd96fdf15e6748d1368a36d79d8f4cecf6",
+  "license": "MIT",
+  "export": "git archive fixed HEAD; complete tracked tree, no excluded files",
+  "excluded": [],
+  "gitlinks": [],
+  "gitmodules": false,
+  "upstream_files": [
+    {
+      "path": "LICENSE",
+      "mode": "100644",
+      "git_blob": "896c374094fafa5102757ff41da38c7e07ee6817",
+      "sha256": "10a989d947331ce0cdd5321bb52e84cfeb8adef26b37f0d6789bb3983613707d"
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "git_blob": "b09f5c058ad25c99bdee64aad1e8f7518d5ccf4b",
+      "sha256": "067e2007f583afb81ff40b0edbf44477968e449c4a6abbec86b2215afef51402"
+    },
+    {
+      "path": "build.sh",
+      "mode": "100755",
+      "git_blob": "b7bb7117c14c03fc1c28a49e0ea37e217f949010",
+      "sha256": "a19d1bf173ec90b2fe25a94fa58d94b0f647ff16a0cfc1b0be7f70e0a4424c88"
+    },
+    {
+      "path": "jsmpeg.min.js",
+      "mode": "100644",
+      "git_blob": "5c15a5569a8b140cbd1632fd0c9ac9eddcdb84a1",
+      "sha256": "c0286ac82193fc9c9d5490ade425db04c446d9115bfe6823bf9bc0b0703c7760"
+    },
+    {
+      "path": "src/ajax-progressive.js",
+      "mode": "100644",
+      "git_blob": "56785149b30586cd6acd941f60c3525a719e8747",
+      "sha256": "965a90616720e5e6ecff6b0fdc62337c9410c9d2be39908e833c1046a8ac484f"
+    },
+    {
+      "path": "src/ajax.js",
+      "mode": "100644",
+      "git_blob": "14ddb5955a2733a326a3876a2da76dbb37f39066",
+      "sha256": "10eb8a12e46997d1f3715958748307e5e1c8010b6a5d5e480c4ecb6a36c8740b"
+    },
+    {
+      "path": "src/buffer.js",
+      "mode": "100644",
+      "git_blob": "c8f9a6df72cb4214417bfbbefc54f1fbe5dc8dcf",
+      "sha256": "fd7e7b7742770e81f0f9ab8f2c5d9e2313c2fae88fdc0f5b27863cde3b796ccb"
+    },
+    {
+      "path": "src/canvas2d.js",
+      "mode": "100644",
+      "git_blob": "fd85cfb7ac9caeff561c650df667d42bf63ad97b",
+      "sha256": "4140db0d0311ed22caacc6414263f7f1d76c824d2943137c25dd314492809766"
+    },
+    {
+      "path": "src/decoder.js",
+      "mode": "100644",
+      "git_blob": "8faf358c62621b07ef3b9c9d1e61ba62bbe85ab9",
+      "sha256": "26d815569bbc4c43ef3b49d858ee6b5d902592c91b225863140c93a8d67def46"
+    },
+    {
+      "path": "src/fetch.js",
+      "mode": "100644",
+      "git_blob": "f7b79adb070ef8712d6b38ad827cb9e3069df7b4",
+      "sha256": "84ded8c9034a52b40274daa1267afc57d5a7bef3456f6d224e045608a81014ac"
+    },
+    {
+      "path": "src/jsmpeg.js",
+      "mode": "100644",
+      "git_blob": "e11dd0c6a2b4305029c4004aeb5f6946b2d07e3f",
+      "sha256": "dc2bd4b804beb36ea5de879977c2302093ac3e2f5e9ed4c2c0794ce4d9bf8657"
+    },
+    {
+      "path": "src/mp2-wasm.js",
+      "mode": "100644",
+      "git_blob": "e951af08b8e1cd3d1bcb60bf4770a6416689c90b",
+      "sha256": "406dd3f66863e19f78059a7d011e10f078e7f2db16bc0020a985afba964118c7"
+    },
+    {
+      "path": "src/mp2.js",
+      "mode": "100644",
+      "git_blob": "3e1f66b74fcce57aada0f38c2ad4eb22caa7cc0e",
+      "sha256": "5cfa2ecdd9ac327586ed0f59448d1a5651aa33541515f95e0f4787317b7ad53f"
+    },
+    {
+      "path": "src/mpeg1-wasm.js",
+      "mode": "100644",
+      "git_blob": "83eaa810ca4e45f9f0415d4f42b65f75290fe768",
+      "sha256": "2edbd703766caac4db51bb4d5b255505cef4085a116bfe7c7e3bbe16a6f99a90"
+    },
+    {
+      "path": "src/mpeg1.js",
+      "mode": "100644",
+      "git_blob": "856c58da4c654c99e3c67a045014c19cf1331305",
+      "sha256": "b4de0fa10b65d611a9ac93165f81165dc8614035a3ec221f3321ae252e5327df"
+    },
+    {
+      "path": "src/player.js",
+      "mode": "100644",
+      "git_blob": "deae9cba52d2583899e11d183a6cc1c92bf20e95",
+      "sha256": "75755b1efb71d24b717e7e7e9cc4ecd93433fcaf2e7fe75be37694301a312a18"
+    },
+    {
+      "path": "src/ts.js",
+      "mode": "100644",
+      "git_blob": "cc16d7ced33e9c02d85a27e6a24741a2c5b69206",
+      "sha256": "7035c9aca88786c48736004fbe8669e8c455d764747a4ba2408ff2e02dd37bda"
+    },
+    {
+      "path": "src/video-element.js",
+      "mode": "100644",
+      "git_blob": "2f93637bcbf0ac6dbe4d8620b0fa135cf45d0739",
+      "sha256": "0c0d197be8fddff649fbe89d0a3321d46243cf6c7663869c611bb25070a11aae"
+    },
+    {
+      "path": "src/wasm-module.js",
+      "mode": "100644",
+      "git_blob": "0425538335eea62c8645b0862833037b91793809",
+      "sha256": "4ec56e925350a5f60abd825275a47f15b60ec474a6d287b485ed4e935d093e30"
+    },
+    {
+      "path": "src/wasm/buffer.c",
+      "mode": "100644",
+      "git_blob": "954820c571e1c14dc643c2b778f9c45d92a7f06d",
+      "sha256": "c98925706a9acc2994044cc9a31b43510ae82f54406eaaa0480c46dc74e209fd"
+    },
+    {
+      "path": "src/wasm/buffer.h",
+      "mode": "100644",
+      "git_blob": "d85724777d26e4a5276bc204a3a7fafa741068ee",
+      "sha256": "e1321af3ab816ae5b4cce4f673e0d0bf53e7dbaf2afdd894c692e64189f14bff"
+    },
+    {
+      "path": "src/wasm/mp2.c",
+      "mode": "100644",
+      "git_blob": "f984a2fee754b0d81e4faee2c3b47c6d3e565196",
+      "sha256": "0cf93c94e743798d9906df2d6688ba9d2f1659e8437efdc675d842d40cfb91b3"
+    },
+    {
+      "path": "src/wasm/mp2.h",
+      "mode": "100644",
+      "git_blob": "069b2a73c4d75a360935fa9f9b7d6dcb32cb4685",
+      "sha256": "f279d9c1223d190e898d7d7a59b929ed78e78c01e78920507bf885620b5de035"
+    },
+    {
+      "path": "src/wasm/mpeg1.c",
+      "mode": "100644",
+      "git_blob": "37f49fa1655959caa2165138a96fc0d18747b940",
+      "sha256": "85501edcc33d8267057341783b7e0e5abc304ecb39b27d585d47f710de1249ec"
+    },
+    {
+      "path": "src/wasm/mpeg1.h",
+      "mode": "100644",
+      "git_blob": "2f9d8a3d9120e16649168e23a35189592dbe3b99",
+      "sha256": "b4802c5a5e2e2315b45454e66c77bc3da71000c856ba72ef27ae83f2541ceb48"
+    },
+    {
+      "path": "src/webaudio.js",
+      "mode": "100644",
+      "git_blob": "bbdc3afe9bc110e86ed8871a9c2aad01dee3e2a4",
+      "sha256": "04f32d45d8859708f0d3b988b61c4031bd7f0ada4b01daebb7023535e5ffdc9c"
+    },
+    {
+      "path": "src/webgl.js",
+      "mode": "100644",
+      "git_blob": "5d94ffdf4199c5e5daa9eb3a366155ad033a5ca0",
+      "sha256": "fcc62a33a6f41ce4a10686287cc3b99e8d4cae73dccf6946b544f5bfa98d7322"
+    },
+    {
+      "path": "src/websocket.js",
+      "mode": "100644",
+      "git_blob": "4b356e6e9effd46d1a109eb98055b1eae585e83d",
+      "sha256": "e6e1fba4ba6df30bef5281d5c1fb006c4002d759a70361a72a28fd097b810d94"
+    },
+    {
+      "path": "view-stream.html",
+      "mode": "100755",
+      "git_blob": "81a737db27a06d545bac6ee6ca7e696a015446c1",
+      "sha256": "d1ac0e3e65882a49697229adfdf2e1a600f180deafe2f3b211e9352d398b36ac"
+    },
+    {
+      "path": "websocket-relay.js",
+      "mode": "100755",
+      "git_blob": "0b9ab57a2a1ed7b8a2c3bbc95b3e9afaaa3f239a",
+      "sha256": "b1b76c59c0029110f7cf1bcee4728ecfa0087f5e3189262c206f3cf0282082f1"
+    }
+  ],
+  "borrowed_support": [
+    {
+      "source": "task_support/fixture.cjs",
+      "sha256": "8d3b241734a96f4446360e3bc71c63182c8446ef63ccf095311f0087e3b2103c",
+      "destination": "task_support/fixture.cjs",
+      "role": "仅合成素材及正常路径对照，不含旧目标实现"
+    },
+    {
+      "source": "task_support/transport-fixture.cjs",
+      "sha256": "044e28c496da08c663603d557113fb0cab6f83cc0c395167d04ee57969ae6559",
+      "destination": "task_support/transport-fixture.cjs",
+      "role": "仅合成素材及正常路径对照，不含旧目标实现"
+    },
+    {
+      "source": "task_support/load.cjs",
+      "sha256": "ab57de376a1a9e6a68b60383fbf46ca38a0045afd24965d3ddcea9733b65bcbd",
+      "destination": "task_support/load.cjs",
+      "role": "仅合成素材及正常路径对照，不含旧目标实现"
+    },
+    {
+      "source": "task_support/baseline.cjs",
+      "sha256": "7a864d734718ce0613c021e2631982e98ae6fafc7902cae346c704763f1a1e17",
+      "destination": "task_support/baseline.cjs",
+      "role": "仅合成素材及正常路径对照，不含旧目标实现"
+    },
+    {
+      "source": "task_support/nonflat.cjs",
+      "sha256": "68b54bab0ad93bb088adc8fd853ef41d32997d967d57788dafbe04106e1c9999",
+      "destination": "task_support/nonflat.cjs",
+      "role": "仅合成素材及正常路径对照，不含旧目标实现"
+    },
+    {
+      "source": "task_support/audio-ts-baseline.cjs",
+      "sha256": "6d45f07679781109221bb7afd39b6efaf7c83e9166cef581807edced9bb5a63e",
+      "destination": "task_support/audio-ts-baseline.cjs",
+      "role": "仅合成素材及正常路径对照，不含旧目标实现"
+    }
+  ],
+  "source_family": {
+    "identity": "phoboslab/jsmpeg",
+    "known_batch_family_aliases": [],
+    "production_attribution": [
+      {
+        "path": "src/mpeg1.js",
+        "lines": "3-4",
+        "text": "Inspired by Java MPEG-1 Video Decoder and Player by Zoltan Korandi"
+      },
+      {
+        "path": "src/mp2.js",
+        "lines": "3-4",
+        "text": "Based on kjmp2 by Martin J. Fiedler"
+      }
+    ],
+    "scope": "已核本批repository-source-families和claim-identities；未把fork=false当独立性证明。未发现与本批其他占仓重复的派生家族；不声称穷尽全部上游血缘。"
+  }
+}
