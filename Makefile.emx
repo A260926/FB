@@ -8,7 +8,7 @@ CC      = gcc
 AR      = ar
 RANLIB  = ranlib
 
-LIBOBJ = version.o fixed.o bit.o timer.o stream.o frame.o synth.o layer12.o layer3.o huffman.o decoder.o
+LIBOBJ = version.o fixed.o bit.o timer.o stream.o frame.o synth.o layer12.o layer3.o huffman.o decoder.o granule.o
 
 all: $(LIBNAME)
 

@@ -107,6 +107,10 @@ SOURCE=..\huffman.c
 # End Source File
 # Begin Source File
 
+SOURCE=..\granule.c
+# End Source File
+# Begin Source File
+
 SOURCE=..\layer12.c
 # End Source File
 # Begin Source File
@@ -152,6 +156,10 @@ SOURCE=..\fixed.h
 # Begin Source File
 
 SOURCE=..\frame.h
+# End Source File
+# Begin Source File
+
+SOURCE=..\granule.h
 # End Source File
 # Begin Source File
 

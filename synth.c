@@ -548,15 +548,15 @@ mad_fixed_t const D[17][32] = {
 
 # if defined(ASO_SYNTH)
 void synth_full(struct mad_synth *, struct mad_frame const *,
-		unsigned int, unsigned int);
+		unsigned int, unsigned int, unsigned int);
 # else
 /*
  * NAME:	synth->full()
- * DESCRIPTION:	perform full frequency PCM synthesis
+ * DESCRIPTION:	perform full frequency PCM synthesis over a subband range
  */
 static
 void synth_full(struct mad_synth *synth, struct mad_frame const *frame,
-		unsigned int nch, unsigned int ns)
+		unsigned int nch, unsigned int start, unsigned int ns)
 {
   unsigned int phase, ch, s, sb, pe, po;
   mad_fixed_t *pcm1, *pcm2, (*filter)[2][2][16][8];
@@ -572,7 +572,7 @@ void synth_full(struct mad_synth *synth, struct mad_frame const *frame,
     phase    = synth->phase;
     pcm1     = synth->pcm.samples[ch];
 
-    for (s = 0; s < ns; ++s) {
+    for (s = start; s < start + ns; ++s) {
       dct32((*sbsample)[s], phase >> 1,
 	    (*filter)[0][phase & 1], (*filter)[1][phase & 1]);
 
@@ -689,11 +689,11 @@ void synth_full(struct mad_synth *synth, struct mad_frame const *frame,
 
 /*
  * NAME:	synth->half()
- * DESCRIPTION:	perform half frequency PCM synthesis
+ * DESCRIPTION:	perform half frequency PCM synthesis over a subband range
  */
 static
 void synth_half(struct mad_synth *synth, struct mad_frame const *frame,
-		unsigned int nch, unsigned int ns)
+		unsigned int nch, unsigned int start, unsigned int ns)
 {
   unsigned int phase, ch, s, sb, pe, po;
   mad_fixed_t *pcm1, *pcm2, (*filter)[2][2][16][8];
@@ -709,7 +709,7 @@ void synth_half(struct mad_synth *synth, struct mad_frame const *frame,
     phase    = synth->phase;
     pcm1     = synth->pcm.samples[ch];
 
-    for (s = 0; s < ns; ++s) {
+    for (s = start; s < start + ns; ++s) {
       dct32((*sbsample)[s], phase >> 1,
 	    (*filter)[0][phase & 1], (*filter)[1][phase & 1]);
 
@@ -826,17 +826,23 @@ void synth_half(struct mad_synth *synth, struct mad_frame const *frame,
 }
 
 /*
- * NAME:	synth->frame()
- * DESCRIPTION:	perform PCM synthesis of frame subband samples
+ * NAME:	synth->range()
+ * DESCRIPTION:	perform PCM synthesis over a range of subband sample steps
+ *
+ * This is the single range synthesis primitive shared by the full-frame
+ * entry and the granule pull API. start is the first of ns 18-subband
+ * steps to synthesize and the filterbank phase is advanced by ns, so a
+ * sequence of ranges covering the frame produces exactly the same PCM and
+ * phase history as one full-frame call.
  */
-void mad_synth_frame(struct mad_synth *synth, struct mad_frame const *frame)
+void mad_synth_range(struct mad_synth *synth, struct mad_frame const *frame,
+		     unsigned int start, unsigned int ns)
 {
-  unsigned int nch, ns;
+  unsigned int nch;
   void (*synth_frame)(struct mad_synth *, struct mad_frame const *,
-		      unsigned int, unsigned int);
+		      unsigned int, unsigned int, unsigned int);
 
   nch = MAD_NCHANNELS(&frame->header);
-  ns  = MAD_NSBSAMPLES(&frame->header);
 
   synth->pcm.samplerate = frame->header.samplerate;
   synth->pcm.channels   = nch;
@@ -851,7 +857,18 @@ void mad_synth_frame(struct mad_synth *synth, struct mad_frame const *frame)
     synth_frame = synth_half;
   }
 
-  synth_frame(synth, frame, nch, ns);
+  MAD_GRANULE_SYNTH_BEGIN();
+
+  synth_frame(synth, frame, nch, start, ns);
 
   synth->phase = (synth->phase + ns) % 16;
+}
+
+/*
+ * NAME:	synth->frame()
+ * DESCRIPTION:	perform PCM synthesis of frame subband samples
+ */
+void mad_synth_frame(struct mad_synth *synth, struct mad_frame const *frame)
+{
+  mad_synth_range(synth, frame, 0, MAD_NSBSAMPLES(&frame->header));
 }

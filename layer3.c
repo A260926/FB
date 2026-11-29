@@ -59,33 +59,6 @@ enum {
   MS_STEREO = 0x2
 };
 
-struct sideinfo {
-  unsigned int main_data_begin;
-  unsigned int private_bits;
-
-  unsigned char scfsi[2];
-
-  struct granule {
-    struct channel {
-      /* from side info */
-      unsigned short part2_3_length;
-      unsigned short big_values;
-      unsigned short global_gain;
-      unsigned short scalefac_compress;
-
-      unsigned char flags;
-      unsigned char block_type;
-      unsigned char table_select[3];
-      unsigned char subblock_gain[3];
-      unsigned char region0_count;
-      unsigned char region1_count;
-
-      /* from main_data */
-      unsigned char scalefac[39];	/* scalefac_l and/or scalefac_s */
-    } ch[2];
-  } gr[2];
-};
-
 /*
  * scalefactor bit lengths
  * derived from section 2.4.2.7 of ISO/IEC 11172-3
@@ -506,7 +479,7 @@ mad_fixed_t const is_lsf_table[2][15] = {
  */
 static
 enum mad_error III_sideinfo(struct mad_bitptr *ptr, unsigned int nch,
-			    int lsf, struct sideinfo *si,
+			    int lsf, struct mad_layer3_sideinfo *si,
 			    unsigned int *data_bitlen,
 			    unsigned int *priv_bitlen)
 {
@@ -528,10 +501,10 @@ enum mad_error III_sideinfo(struct mad_bitptr *ptr, unsigned int nch,
   }
 
   for (gr = 0; gr < ngr; ++gr) {
-    struct granule *granule = &si->gr[gr];
+    struct mad_layer3_granule *granule = &si->gr[gr];
 
     for (ch = 0; ch < nch; ++ch) {
-      struct channel *channel = &granule->ch[ch];
+      struct mad_layer3_channel *channel = &granule->ch[ch];
 
       channel->part2_3_length    = mad_bit_read(ptr, 12);
       channel->big_values        = mad_bit_read(ptr, 9);
@@ -597,8 +570,8 @@ enum mad_error III_sideinfo(struct mad_bitptr *ptr, unsigned int nch,
  */
 static
 unsigned int III_scalefactors_lsf(struct mad_bitptr *ptr,
-				  struct channel *channel,
-				  struct channel *gr1ch, int mode_extension,
+				  struct mad_layer3_channel *channel,
+				  struct mad_layer3_channel *gr1ch, int mode_extension,
 				  unsigned int bits_left, unsigned int *part2_length)
 {
   struct mad_bitptr start;
@@ -720,8 +693,8 @@ unsigned int III_scalefactors_lsf(struct mad_bitptr *ptr,
  * DESCRIPTION:	decode channel scalefactors of one granule from a bitstream
  */
 static
-unsigned int III_scalefactors(struct mad_bitptr *ptr, struct channel *channel,
-			      struct channel const *gr0ch, unsigned int scfsi,
+unsigned int III_scalefactors(struct mad_bitptr *ptr, struct mad_layer3_channel *channel,
+			      struct mad_layer3_channel const *gr0ch, unsigned int scfsi,
 			      unsigned int bits_left, unsigned int *part2_length)
 {
   struct mad_bitptr start;
@@ -844,7 +817,7 @@ unsigned int III_scalefactors(struct mad_bitptr *ptr, struct channel *channel,
  * DESCRIPTION:	calculate scalefactor exponents
  */
 static
-void III_exponents(struct channel const *channel,
+void III_exponents(struct mad_layer3_channel const *channel,
 		   unsigned char const *sfbwidth, signed int exponents[39])
 {
   signed int gain;
@@ -966,7 +939,7 @@ mad_fixed_t III_requantize(unsigned int value, signed int exp)
  */
 static
 enum mad_error III_huffdecode(struct mad_bitptr *ptr, mad_fixed_t xr[576],
-			      struct channel *channel,
+			      struct mad_layer3_channel *channel,
 			      unsigned char const *sfbwidth,
 			      signed int part3_length)
 {
@@ -1341,7 +1314,7 @@ enum mad_error III_huffdecode(struct mad_bitptr *ptr, mad_fixed_t xr[576],
  * DESCRIPTION:	reorder frequency lines of a short block into subband order
  */
 static
-void III_reorder(mad_fixed_t xr[576], struct channel const *channel,
+void III_reorder(mad_fixed_t xr[576], struct mad_layer3_channel const *channel,
 		 unsigned char const sfbwidth[39])
 {
   mad_fixed_t tmp[32][3][6];
@@ -1389,7 +1362,7 @@ void III_reorder(mad_fixed_t xr[576], struct channel const *channel,
  */
 static
 enum mad_error III_stereo(mad_fixed_t xr[2][576],
-			  struct granule const *granule,
+			  struct mad_layer3_granule const *granule,
 			  struct mad_header *header,
 			  unsigned char const *sfbwidth)
 {
@@ -1408,7 +1381,7 @@ enum mad_error III_stereo(mad_fixed_t xr[2][576],
   /* intensity stereo */
 
   if (header->mode_extension & I_STEREO) {
-    struct channel const *right_ch = &granule->ch[1];
+    struct mad_layer3_channel const *right_ch = &granule->ch[1];
     mad_fixed_t const *right_xr = xr[1];
     unsigned int is_pos;
 
@@ -2406,182 +2379,236 @@ void III_freqinver(mad_fixed_t sample[18][32], unsigned int sb)
 }
 
 /*
- * NAME:	III_decode()
- * DESCRIPTION:	decode frame main_data
+ * NAME:	III_sfreqi()
+ * DESCRIPTION:	map the header sample rate onto the scalefactor table index
  */
 static
-enum mad_error III_decode(struct mad_bitptr *ptr, struct mad_frame *frame,
-			  struct sideinfo *si, unsigned int nch, unsigned int md_len)
+unsigned int III_sfreqi(struct mad_header const *header)
+{
+  unsigned int sfreq, sfreqi;
+
+  sfreq = header->samplerate;
+  if (header->flags & MAD_FLAG_MPEG_2_5_EXT)
+    sfreq *= 2;
+
+  /* 48000 => 0, 44100 => 1, 32000 => 2,
+     24000 => 3, 22050 => 4, 16000 => 5 */
+  sfreqi = ((sfreq >>  7) & 0x000f) +
+           ((sfreq >> 15) & 0x0001) - 8;
+
+  if (header->flags & MAD_FLAG_MPEG_2_5_EXT)
+    sfreqi += 3;
+
+  return sfreqi;
+}
+
+/*
+ * NAME:	layer->III_granule()
+ * DESCRIPTION:	decode one granule of Layer III main_data
+ *
+ * This is the single granule decode primitive shared by the full-frame
+ * entry and the granule pull API. It performs the scalefactor, Huffman,
+ * joint stereo, IMDCT/overlap-add and frequency inversion work of exactly
+ * one granule and advances the suspended context (bit position, remaining
+ * bit count and granule index) so the next call resumes in place.
+ */
+enum mad_error mad_layer3_granule(struct mad_layer3_context *context,
+				  struct mad_frame *frame)
 {
   struct mad_header *header = &frame->header;
-  unsigned int sfreqi, ngr, gr;
-  int bits_left = md_len * CHAR_BIT;
+  struct mad_layer3_sideinfo *si = &context->si;
+  unsigned int sfreqi, gr, nch;
+  struct mad_layer3_granule *granule;
+  unsigned char const *sfbwidth[2];
+  mad_fixed_t xr[2][576];
+  unsigned int ch;
+  enum mad_error error;
 
-  {
-    unsigned int sfreq;
+  gr  = context->gr;
+  nch = context->nch;
+  granule = &si->gr[gr];
+  sfreqi = III_sfreqi(header);
 
-    sfreq = header->samplerate;
-    if (header->flags & MAD_FLAG_MPEG_2_5_EXT)
-      sfreq *= 2;
-
-    /* 48000 => 0, 44100 => 1, 32000 => 2,
-       24000 => 3, 22050 => 4, 16000 => 5 */
-    sfreqi = ((sfreq >>  7) & 0x000f) +
-             ((sfreq >> 15) & 0x0001) - 8;
-
-    if (header->flags & MAD_FLAG_MPEG_2_5_EXT)
-      sfreqi += 3;
-  }
+  MAD_GRANULE_SPECTRAL_BEGIN();
 
   /* scalefactors, Huffman decoding, requantization */
 
-  ngr = (header->flags & MAD_FLAG_LSF_EXT) ? 1 : 2;
+  for (ch = 0; ch < nch; ++ch) {
+    struct mad_layer3_channel *channel = &granule->ch[ch];
+    unsigned int part2_length;
+    unsigned int part3_length;
 
-  for (gr = 0; gr < ngr; ++gr) {
-    struct granule *granule = &si->gr[gr];
-    unsigned char const *sfbwidth[2];
-    mad_fixed_t xr[2][576];
-    unsigned int ch;
-    enum mad_error error;
-
-    for (ch = 0; ch < nch; ++ch) {
-      struct channel *channel = &granule->ch[ch];
-      unsigned int part2_length;
-      unsigned int part3_length;
-
-      sfbwidth[ch] = sfbwidth_table[sfreqi].l;
-      if (channel->block_type == 2) {
-	sfbwidth[ch] = (channel->flags & mixed_block_flag) ?
-	  sfbwidth_table[sfreqi].m : sfbwidth_table[sfreqi].s;
-      }
-
-      if (header->flags & MAD_FLAG_LSF_EXT) {
-	error = III_scalefactors_lsf(ptr, channel,
-					    ch == 0 ? 0 : &si->gr[1].ch[1],
-					    header->mode_extension, bits_left, &part2_length);
-      }
-      else {
-	error = III_scalefactors(ptr, channel, &si->gr[0].ch[ch],
-					gr == 0 ? 0 : si->scfsi[ch], bits_left, &part2_length);
-      }
-      if (error)
-        return error;
-
-      bits_left -= part2_length;
-
-      if (part2_length > channel->part2_3_length)
-        return MAD_ERROR_BADPART3LEN;
-
-      part3_length = channel->part2_3_length - part2_length;
-      if (part3_length > bits_left)
-        return MAD_ERROR_BADPART3LEN;
-
-      error = III_huffdecode(ptr, xr[ch], channel, sfbwidth[ch], part3_length);
-      if (error)
-	return error;
-      bits_left -= part3_length;
+    sfbwidth[ch] = sfbwidth_table[sfreqi].l;
+    if (channel->block_type == 2) {
+      sfbwidth[ch] = (channel->flags & mixed_block_flag) ?
+	sfbwidth_table[sfreqi].m : sfbwidth_table[sfreqi].s;
     }
 
-    /* joint stereo processing */
-
-    if (header->mode == MAD_MODE_JOINT_STEREO && header->mode_extension) {
-      error = III_stereo(xr, granule, header, sfbwidth[0]);
-      if (error)
-	return error;
+    if (header->flags & MAD_FLAG_LSF_EXT) {
+      error = III_scalefactors_lsf(&context->ptr, channel,
+				   ch == 0 ? 0 : &si->gr[1].ch[1],
+				   header->mode_extension,
+				   context->bits_left, &part2_length);
     }
+    else {
+      error = III_scalefactors(&context->ptr, channel, &si->gr[0].ch[ch],
+			       gr == 0 ? 0 : si->scfsi[ch],
+			       context->bits_left, &part2_length);
+    }
+    if (error)
+      return error;
 
-    /* reordering, alias reduction, IMDCT, overlap-add, frequency inversion */
+    context->bits_left -= part2_length;
 
-    for (ch = 0; ch < nch; ++ch) {
-      struct channel const *channel = &granule->ch[ch];
-      mad_fixed_t (*sample)[32] = &frame->sbsample[ch][18 * gr];
-      unsigned int sb, l, i, sblimit;
-      mad_fixed_t output[36];
+    if (part2_length > channel->part2_3_length)
+      return MAD_ERROR_BADPART3LEN;
 
-      if (channel->block_type == 2) {
-	III_reorder(xr[ch], channel, sfbwidth[ch]);
+    part3_length = channel->part2_3_length - part2_length;
+    if (part3_length > (unsigned int) context->bits_left)
+      return MAD_ERROR_BADPART3LEN;
+
+    error = III_huffdecode(&context->ptr, xr[ch], channel,
+			   sfbwidth[ch], part3_length);
+    if (error)
+      return error;
+    context->bits_left -= part3_length;
+  }
+
+  /* joint stereo processing */
+
+  if (header->mode == MAD_MODE_JOINT_STEREO && header->mode_extension) {
+    error = III_stereo(xr, granule, header, sfbwidth[0]);
+    if (error)
+      return error;
+  }
+
+  /* reordering, alias reduction, IMDCT, overlap-add, frequency inversion */
+
+  for (ch = 0; ch < nch; ++ch) {
+    struct mad_layer3_channel const *channel = &granule->ch[ch];
+    mad_fixed_t (*sample)[32] = &frame->sbsample[ch][18 * gr];
+    unsigned int sb, l, i, sblimit;
+    mad_fixed_t output[36];
+
+    if (channel->block_type == 2) {
+      III_reorder(xr[ch], channel, sfbwidth[ch]);
 
 # if !defined(OPT_STRICT)
-	/*
-	 * According to ISO/IEC 11172-3, "Alias reduction is not applied for
-	 * granules with block_type == 2 (short block)." However, other
-	 * sources suggest alias reduction should indeed be performed on the
-	 * lower two subbands of mixed blocks. Most other implementations do
-	 * this, so by default we will too.
-	 */
-	if (channel->flags & mixed_block_flag)
-	  III_aliasreduce(xr[ch], 36);
+      /*
+       * According to ISO/IEC 11172-3, "Alias reduction is not applied for
+       * granules with block_type == 2 (short block)." However, other
+       * sources suggest alias reduction should indeed be performed on the
+       * lower two subbands of mixed blocks. Most other implementations do
+       * this, so by default we will too.
+       */
+      if (channel->flags & mixed_block_flag)
+	III_aliasreduce(xr[ch], 36);
 # endif
+    }
+    else
+      III_aliasreduce(xr[ch], 576);
+
+    l = 0;
+
+    /* subbands 0-1 */
+
+    if (channel->block_type != 2 || (channel->flags & mixed_block_flag)) {
+      unsigned int block_type;
+
+      block_type = channel->block_type;
+      if (channel->flags & mixed_block_flag)
+	block_type = 0;
+
+      /* long blocks */
+      for (sb = 0; sb < 2; ++sb, l += 18) {
+	III_imdct_l(&xr[ch][l], output, block_type);
+	III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
       }
-      else
-	III_aliasreduce(xr[ch], 576);
-
-      l = 0;
-
-      /* subbands 0-1 */
-
-      if (channel->block_type != 2 || (channel->flags & mixed_block_flag)) {
-	unsigned int block_type;
-
-	block_type = channel->block_type;
-	if (channel->flags & mixed_block_flag)
-	  block_type = 0;
-
-	/* long blocks */
-	for (sb = 0; sb < 2; ++sb, l += 18) {
-	  III_imdct_l(&xr[ch][l], output, block_type);
-	  III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
-	}
+    }
+    else {
+      /* short blocks */
+      for (sb = 0; sb < 2; ++sb, l += 18) {
+	III_imdct_s(&xr[ch][l], output);
+	III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
       }
-      else {
-	/* short blocks */
-	for (sb = 0; sb < 2; ++sb, l += 18) {
-	  III_imdct_s(&xr[ch][l], output);
-	  III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
-	}
-      }
+    }
 
-      III_freqinver(sample, 1);
+    III_freqinver(sample, 1);
 
-      /* (nonzero) subbands 2-31 */
+    /* (nonzero) subbands 2-31 */
 
-      i = 576;
-      while (i > 36 && xr[ch][i - 1] == 0)
-	--i;
+    i = 576;
+    while (i > 36 && xr[ch][i - 1] == 0)
+      --i;
 
-      sblimit = 32 - (576 - i) / 18;
+    sblimit = 32 - (576 - i) / 18;
 
-      if (channel->block_type != 2) {
-	/* long blocks */
-	for (sb = 2; sb < sblimit; ++sb, l += 18) {
-	  III_imdct_l(&xr[ch][l], output, channel->block_type);
-	  III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
-
-	  if (sb & 1)
-	    III_freqinver(sample, sb);
-	}
-      }
-      else {
-	/* short blocks */
-	for (sb = 2; sb < sblimit; ++sb, l += 18) {
-	  III_imdct_s(&xr[ch][l], output);
-	  III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
-
-	  if (sb & 1)
-	    III_freqinver(sample, sb);
-	}
-      }
-
-      /* remaining (zero) subbands */
-
-      for (sb = sblimit; sb < 32; ++sb) {
-	III_overlap_z((*frame->overlap)[ch][sb], sample, sb);
+    if (channel->block_type != 2) {
+      /* long blocks */
+      for (sb = 2; sb < sblimit; ++sb, l += 18) {
+	III_imdct_l(&xr[ch][l], output, channel->block_type);
+	III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
 
 	if (sb & 1)
 	  III_freqinver(sample, sb);
       }
     }
+    else {
+      /* short blocks */
+      for (sb = 2; sb < sblimit; ++sb, l += 18) {
+	III_imdct_s(&xr[ch][l], output);
+	III_overlap(output, (*frame->overlap)[ch][sb], sample, sb);
+
+	if (sb & 1)
+	  III_freqinver(sample, sb);
+      }
+    }
+
+    /* remaining (zero) subbands */
+
+    for (sb = sblimit; sb < 32; ++sb) {
+      III_overlap_z((*frame->overlap)[ch][sb], sample, sb);
+
+      if (sb & 1)
+	III_freqinver(sample, sb);
+    }
   }
+
+  ++context->gr;
+
+  return MAD_ERROR_NONE;
+}
+
+/*
+ * NAME:	III_decode()
+ * DESCRIPTION:	decode frame main_data, one granule at a time through the
+ *		shared suspendable granule primitive
+ */
+static
+enum mad_error III_decode(struct mad_bitptr *ptr, struct mad_frame *frame,
+			  struct mad_layer3_sideinfo *si,
+			  unsigned int nch, unsigned int md_len)
+{
+  struct mad_layer3_context context;
+  unsigned int gr;
+  enum mad_error error;
+
+  context.si          = *si;
+  context.ptr         = *ptr;
+  context.bits_left   = md_len * CHAR_BIT;
+  context.nch         = nch;
+  context.ngr         = (frame->header.flags & MAD_FLAG_LSF_EXT) ? 1 : 2;
+  context.gr          = 0;
+  context.md_len      = md_len;
+  context.data_bitlen = 0;
+
+  for (gr = 0; gr < context.ngr; ++gr) {
+    error = mad_layer3_granule(&context, frame);
+    if (error)
+      return error;
+  }
+
+  *ptr = context.ptr;
 
   return MAD_ERROR_NONE;
 }
@@ -2597,7 +2624,7 @@ int mad_layer_III(struct mad_stream *stream, struct mad_frame *frame)
   unsigned int si_len, data_bitlen, md_len;
   unsigned int frame_space, frame_used, frame_free;
   struct mad_bitptr ptr, bufend_ptr;
-  struct sideinfo si;
+  struct mad_layer3_sideinfo si;
   enum mad_error error;
   int result = 0;
 
@@ -2783,4 +2810,67 @@ int mad_layer_III(struct mad_stream *stream, struct mad_frame *frame)
   }
 
   return result;
+}
+
+/*
+ * NAME:	layer->III_sideinfo()
+ * DESCRIPTION:	prepare one Layer III frame for granule-at-a-time decoding
+ *
+ * This runs the header-independent frame preparation that is legal before
+ * the first granule is synthesized: the frame length check, the CRC word
+ * and the whole side information structure. CRC and side information
+ * failures are therefore reported before any PCM of the frame is produced,
+ * exactly as for the full-frame entry. On success the context records the
+ * decoded side information, channel count and granule count; the caller
+ * assembles the reservoir main_data and fills in the bit pointer before
+ * invoking mad_layer3_granule().
+ */
+enum mad_error mad_layer3_sideinfo(struct mad_stream *stream,
+				   struct mad_frame *frame,
+				   struct mad_layer3_context *context)
+{
+  struct mad_header *header = &frame->header;
+  unsigned int nch, priv_bitlen, si_len;
+  enum mad_error error;
+
+  nch = MAD_NCHANNELS(header);
+  si_len = (header->flags & MAD_FLAG_LSF_EXT) ?
+    (nch == 1 ? 9 : 17) : (nch == 1 ? 17 : 32);
+
+  /* check frame sanity */
+
+  if (stream->next_frame - mad_bit_nextbyte(&stream->ptr) <
+      (signed int) si_len) {
+    stream->error = MAD_ERROR_BADFRAMELEN;
+    stream->md_len = 0;
+    return MAD_ERROR_BADFRAMELEN;
+  }
+
+  /* check CRC word */
+
+  if (header->flags & MAD_FLAG_PROTECTION) {
+    header->crc_check =
+      mad_bit_crc(stream->ptr, si_len * CHAR_BIT, header->crc_check);
+
+    if (header->crc_check != header->crc_target &&
+	!(frame->options & MAD_OPTION_IGNORECRC))
+      return MAD_ERROR_BADCRC;
+  }
+
+  /* decode frame side information */
+
+  error = III_sideinfo(&stream->ptr, nch,
+		       header->flags & MAD_FLAG_LSF_EXT,
+		       &context->si, &context->data_bitlen, &priv_bitlen);
+  if (error)
+    return error;
+
+  header->flags        |= priv_bitlen;
+  header->private_bits |= context->si.private_bits;
+
+  context->nch = nch;
+  context->ngr = (header->flags & MAD_FLAG_LSF_EXT) ? 1 : 2;
+  context->gr  = 0;
+
+  return MAD_ERROR_NONE;
 }

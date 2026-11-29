@@ -25,6 +25,15 @@
 # include "fixed.h"
 # include "frame.h"
 
+/*
+ * Observation hooks injected by the granule pull build. When the build
+ * does not force-include a header defining them, they compile to nothing
+ * so the library remains usable on its own.
+ */
+# ifndef MAD_GRANULE_SYNTH_BEGIN
+#  define MAD_GRANULE_SYNTH_BEGIN()	/* nothing */
+# endif
+
 struct mad_pcm {
   unsigned int samplerate;		/* sampling frequency (Hz) */
   unsigned short channels;		/* number of channels */
@@ -63,6 +72,10 @@ void mad_synth_init(struct mad_synth *);
 # define mad_synth_finish(synth)  /* nothing */
 
 void mad_synth_mute(struct mad_synth *);
+
+/* synthesize ns 18-subband steps beginning at step start of this frame */
+void mad_synth_range(struct mad_synth *, struct mad_frame const *,
+		     unsigned int start, unsigned int ns);
 
 void mad_synth_frame(struct mad_synth *, struct mad_frame const *);
 

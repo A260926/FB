@@ -11,7 +11,7 @@ LIBNAME = mad.lib
 
 COMPILE = wcc386 -q $(CFLAGS) $(CPPFLAGS)
 
-OBJ = version.obj fixed.obj bit.obj timer.obj stream.obj frame.obj synth.obj layer12.obj layer3.obj huffman.obj decoder.obj
+OBJ = version.obj fixed.obj bit.obj timer.obj stream.obj frame.obj synth.obj layer12.obj layer3.obj huffman.obj decoder.obj granule.obj
 
 all: $(LIBNAME)
 
