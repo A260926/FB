@@ -1,0 +1,7 @@
+运行需要Node>=22.15（作者实际v26），无需npm安装。register.mjs把three/tsl、three/webgpu解析到固定src。
+
+compute-device.mjs用真实WGSLNodeBuilder、NodeFrame、uniform packing及storage binding生成每个ComputeNode的源和网格，再执行实际WGSL。device.read/write只模拟GPU缓冲，不提供排序操作，也不按kernel名字分派算法。CPU与GPU数组分离，可检查生产sort是否偷读主机输入。
+
+vendor/wgsl_reflect保留原commit全部src、bundle、map和许可证。锁步调度器原有两个通用限制：private全局变量未按invocation隔离，workgroup初始内存未按组恢复。register.mjs对精确匹配的已提交bundle在加载时应用interpreter-private.patch的两项设备兼容逻辑，原文件不变；没有关闭竞争检查。scheduler-selftest检查私有变量隔离、组间重置、缺barrier和分歧barrier的拒绝。与真实GPU相比，不证明设备性能、浮点硬件细节或驱动行为，跨workgroup冲突仍须由算法/测试和代码审查核对。
+
+target先强制导入并运行新生产类的固定正常消费者；新增测试和示例仍须实现。不要修改固定消费者以适配缺失API。原排序基线仅检查正常排列和dispatch，不要求旧的同桶不稳定性继续存在。

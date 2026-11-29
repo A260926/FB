@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {CountingSort} from '../examples/jsm/gpgpu/CountingSort.js';
+import {uint,instanceIndex} from '../src/Three.TSL.js';
+import {createComputeDevice} from './compute-device.mjs';
+const bins=[2,0,2,1,0,1],s=new CountingSort(6,{binCount:3,workgroupSize:4});
+s.computeCPU(i=>bins[i]);assert.deepEqual(Array.from(s.orderAttribute.array),[1,4,3,5,0,2]);
+console.log('COUNTING_CPU_OK order=1,4,3,5,0,2');
+s.setBinNode(()=>instanceIndex.mod(uint(3)));
+const device=createComputeDevice();s.compute(device.renderer);
+const order=Array.from(device.read(s.orderAttribute));
+assert.deepEqual([...order].sort((a,b)=>a-b),[0,1,2,3,4,5]);
+for(let i=1;i<order.length;i++)assert(order[i-1]%3<=order[i]%3);
+assert.equal(device.records.length,3);
+console.log('COUNTING_GPU_WGSL_EXEC_OK dispatches=3 permutation='+order.join(','));
+console.log('SCATTER_ATOMIC_CURSOR_PRESENT',device.records[2].shader.includes('atomicAdd'));
+s.dispose();

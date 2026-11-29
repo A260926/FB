@@ -1,0 +1,21 @@
+--- vendor/wgsl_reflect/src/exec/race_detector.ts (219119b6917f091c90ff58fca6593c9eef12cc8c, unchanged on disk)
++++ runtime device adapter (applied to matching committed JS bundle by register.mjs)
+@@ makeInvocation
+     const ctx = base.clone();
++    base.variables.forEach((ref, name) => {
++        if (ref.node instanceof AST.Var && ref.node.storage === "private") {
++            ctx.createVariable(name, ref.value.clone());
++        }
++    });
+     ctx.createVariable("@local_invocation_id", new VectorData([...localId], vec3u));
+@@ detectRaces, before dispatch grid loop
++    const initialWorkgroup = new Map();
++    context.variables.forEach((ref, name) => {
++        if (ref.node instanceof AST.Var && ref.node.storage === "workgroup") {
++            initialWorkgroup.set(name, ref.value.clone());
++        }
++    });
+@@ detectRaces, at beginning of each workgroup, before resource binding
++    initialWorkgroup.forEach((value, name) => {
++        context.variables.get(name).value = value.clone();
++    });
