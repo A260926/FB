@@ -1,0 +1,1 @@
+Upstream Zydis and bundled Zycore are MIT licensed. See LICENSE and dependencies/zycore/LICENSE. task_support files are original build scaffolding, not target implementations.
