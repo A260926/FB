@@ -1,0 +1,6 @@
+src/gl_api.c
+src/irregular_shadow.c
+src/lists.c
+src/raster.c
+src/textures.c
+src/vbo.c
