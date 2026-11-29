@@ -1,0 +1,7 @@
+{
+  "repo": "https://github.com/keith2018/SoftGLRender",
+  "commit": "7efae8d50a5aedb473f5a1284d85c6fb04453dbf",
+  "gitlinks": [],
+  "gitmodules": false,
+  "exclusion_reason": "未使用的GPU/窗口/Viewer/模型与图片、其第三方构建和文档测试未进入CPU生产闭包；原生产Base和Software完整保留，GLM头/stb头/md5含原许可。"
+}
