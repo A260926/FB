@@ -1,8 +1,8 @@
 // const cp = require('child_process');
 import {Corpus} from "./corpus";
 import * as fs from "fs";
-import {ChildProcess, fork} from "child_process";
-import {ManageMessageType, WorkerMessage, WorkerMessageType} from "./protocol";
+import {ChildProcess} from "child_process";
+import {ManageMessageType, WorkerMessage, WorkerMessageType, spawnWorker} from "./protocol";
 import {BuildVerse, Verse} from "./versifier";
 
 const crypto = require('crypto');
@@ -54,8 +54,7 @@ export class Fuzzer {
         this.rssLimitMb = rssLimitMb;
         this.timeout = timeout;
         this.regression = regression;
-        this.worker = fork(`${__dirname}/worker.js`,
-            [this.target],
+        this.worker = spawnWorker(this.target,
             {execArgv: [`--max-old-space-size=${this.rssLimitMb}`]});
         this.workerRss = 0;
         this.rssInterval = null;

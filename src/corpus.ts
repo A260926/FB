@@ -47,6 +47,13 @@ export class Corpus {
         return this.inputs.length;
     }
 
+    // Read-only snapshot of the admissible corpus, in admission order.  The
+    // caller receives copies so mutating them cannot alter the corpus used by
+    // the fuzzer or replay session.
+    getInputs(): Buffer[] {
+        return this.inputs.map(input => Buffer.from(input));
+    }
+
     generateInput() {
         if (this.seedLength > 0) {
             this.seedLength -= 1;
