@@ -27,6 +27,7 @@
 #include "pbrt.h"
 #include "primitive.h"
 #include "color.h"
+#include "spectral_transfer.h"
 #include "light.h"
 #include "reflection.h"
 #include "sampling.h"

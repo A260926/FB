@@ -52,6 +52,19 @@ public:
         }
 
 	friend ostream &operator<<(ostream &, const Spectrum &);
+	float operator[](int i) const {
+		Assert(i >= 0 && i < COLOR_SAMPLES);
+		return c[i];
+	}
+	float &operator[](int i) {
+		Assert(i >= 0 && i < COLOR_SAMPLES);
+		return c[i];
+	}
+	bool IsFinite() const {
+		for (int i = 0; i < COLOR_SAMPLES; ++i)
+			if (isnan(c[i]) || isinf(c[i])) return false;
+		return true;
+	}
 	Spectrum &operator+=(const Spectrum &s2) {
 		for (int i = 0; i < COLOR_SAMPLES; ++i)
 			c[i] += s2.c[i];

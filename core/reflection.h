@@ -27,6 +27,7 @@
 #include "pbrt.h"
 #include "geometry.h"
 #include "shape.h"
+#include "spectral_transfer.h"
 // BSDF Inline Functions
 inline float CosTheta(const Vector &w) { return w.z; }
 inline float SinTheta(const Vector &w) {
@@ -72,6 +73,15 @@ public:
 	Spectrum Sample_f(const Vector &o, Vector *wi, float u1, float u2,
 		float u3, float *pdf, BxDFType flags = BSDF_ALL,
 		BxDFType *sampledType = NULL) const;
+	SpectralTransfer Sample_fTransfer(const Vector &o, Vector *wi,
+		float u1, float u2, float u3, float *pdf,
+		BxDFType flags = BSDF_ALL,
+		BxDFType *sampledType = NULL) const;
+	SpectralTransfer Sample_fTransfer(const Vector &wo, Vector *wi,
+		BxDFType flags = BSDF_ALL,
+		BxDFType *sampledType = NULL) const;
+	SpectralTransfer fTransfer(const Vector &woW, const Vector &wiW,
+		BxDFType flags = BSDF_ALL) const;
 	Spectrum Sample_f(const Vector &wo, Vector *wi,
 		BxDFType flags = BSDF_ALL,
 		BxDFType *sampledType = NULL) const;
@@ -131,6 +141,14 @@ public:
 	                   const Vector &wi) const = 0;
 	virtual Spectrum Sample_f(const Vector &wo, Vector *wi,
 		float u1, float u2, float *pdf) const;
+	// Linear operator interface.  The default treats the BxDF's Spectrum
+	// response as a diagonal operator, so fTransfer() equals
+	// SpectralTransfer::FromDiagonal(f()).  Lobe types that mix channels
+	// (e.g. SpectralMix) override these.
+	virtual SpectralTransfer fTransfer(const Vector &wo,
+	                                   const Vector &wi) const;
+	virtual SpectralTransfer Sample_fTransfer(const Vector &wo,
+		Vector *wi, float u1, float u2, float *pdf) const;
 	virtual Spectrum rho(const Vector &wo,
 	                     int nSamples = 16,
 		                 float *samples = NULL) const;
@@ -159,6 +177,10 @@ public:
 		return brdf->rho(nSamples, samples);
 	}
 	Spectrum f(const Vector &wo, const Vector &wi) const;
+	SpectralTransfer fTransfer(const Vector &wo,
+	                           const Vector &wi) const;
+	SpectralTransfer Sample_fTransfer(const Vector &wo,
+		Vector *wi, float u1, float u2, float *pdf) const;
 	Spectrum Sample_f(const Vector &wo, Vector *wi,
 		float u1, float u2, float *pdf) const;
 	float Pdf(const Vector &wo, const Vector &wi) const;
@@ -256,6 +278,40 @@ public:
 private:
 	// Lambertian Private Data
 	Spectrum R, RoverPI;
+};
+// SpectralMix: a diffuse reflection lobe whose response is a discrete
+// channel transfer matrix rather than a per-channel multiplier.  The
+// transfer matrix C maps incident channel j to outgoing channel i.  This
+// class contributes only the transfer (C / pi) part; the ordinary Kd
+// Lambertian part is a separate lobe in the same BSDF.
+class COREDLL SpectralMix : public BxDF {
+public:
+	// SpectralMix Public Methods
+	SpectralMix(const SpectralTransfer &c)
+		: BxDF(BxDFType(BSDF_REFLECTION | BSDF_DIFFUSE)), C(c) {
+	}
+	// Legacy scalar query: the diagonal part of the operator.
+	Spectrum f(const Vector &wo, const Vector &wi) const {
+		return C.Diagonal() * INV_PI;
+	}
+	Spectrum rho(const Vector &, int, float *) const {
+		return C.Diagonal();
+	}
+	Spectrum rho(int, float *) const { return C.Diagonal(); }
+	// Operator interface.
+	SpectralTransfer fTransfer(const Vector &wo,
+	                           const Vector &wi) const {
+		return C * INV_PI;
+	}
+	SpectralTransfer Sample_fTransfer(const Vector &wo,
+		Vector *wi, float u1, float u2, float *pdf) const;
+	Spectrum Sample_f(const Vector &wo, Vector *wi,
+		float u1, float u2, float *pdf) const;
+	// The transfer matrix carried by this lobe.
+	const SpectralTransfer &Transfer() const { return C; }
+private:
+	// SpectralMix Private Data
+	SpectralTransfer C;
 };
 class COREDLL OrenNayar : public BxDF {
 public:

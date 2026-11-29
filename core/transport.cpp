@@ -151,25 +151,28 @@ Spectrum EstimateDirect(const Scene *scene,
 	Spectrum Li = light->Sample_L(p, n,
 		ls1, ls2, &wi, &lightPdf, &visibility);
 	if (lightPdf > 0. && !Li.Black()) {
-		Spectrum f = bsdf->f(wo, wi);
-		if (!f.Black() && visibility.Unoccluded(scene)) {
+		// Apply the BSDF operator at _wi_ to the incident radiance.  The
+		// resulting spectrum is converted back to radiance for integration.
+		SpectralTransfer fOp = bsdf->fTransfer(wo, wi);
+		if (!fOp.IsZero() && visibility.Unoccluded(scene)) {
 			// Add light's contribution to reflected radiance
 			Li *= visibility.Transmittance(scene);
+			Spectrum f = fOp.Apply(Li);
 			if (light->IsDeltaLight())
-				Ld += f * Li * AbsDot(wi, n) / lightPdf;
+				Ld += f * AbsDot(wi, n) / lightPdf;
 			else {
 				bsdfPdf = bsdf->Pdf(wo, wi);
 				float weight = PowerHeuristic(1, lightPdf, 1, bsdfPdf);
-				Ld += f * Li * AbsDot(wi, n) * weight / lightPdf;
+				Ld += f * AbsDot(wi, n) * weight / lightPdf;
 			}
 		}
 	}
 	// Sample BSDF with multiple importance sampling
 	if (!light->IsDeltaLight()) {
 		BxDFType flags = BxDFType(BSDF_ALL & ~BSDF_SPECULAR);
-		Spectrum f = bsdf->Sample_f(wo, &wi,
+		SpectralTransfer fOp = bsdf->Sample_fTransfer(wo, &wi,
 			bs1, bs2, bcs, &bsdfPdf, flags);
-		if (!f.Black() && bsdfPdf > 0.) {
+		if (!fOp.IsZero() && bsdfPdf > 0.) {
 			lightPdf = light->Pdf(p, n, wi);
 			if (lightPdf > 0.) {
 				// Add light contribution from BSDF sampling
@@ -185,7 +188,8 @@ Spectrum EstimateDirect(const Scene *scene,
 					Li = light->Le(ray);
 				if (!Li.Black()) {
 					Li *= scene->Transmittance(ray);
-					Ld += f * Li * AbsDot(wi, n) * weight / bsdfPdf;
+					Spectrum f = fOp.Apply(Li);
+					Ld += f * AbsDot(wi, n) * weight / bsdfPdf;
 				}
 			}
 		}

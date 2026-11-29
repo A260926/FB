@@ -158,6 +158,7 @@ class Filter;
 class Film;
 class ToneMap;
 class BxDF;
+class SpectralTransfer;
 class BRDF;
 class BTDF;
 class Fresnel;
