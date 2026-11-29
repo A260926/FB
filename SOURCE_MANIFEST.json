@@ -1,0 +1,193 @@
+{
+  "repo": "https://github.com/SmallVCM/SmallVCM",
+  "commit": "a13690f03d3414f76ba32b5f0e259e6e5d10ed7b",
+  "export": "unchanged selected git blobs and modes",
+  "gitlinks": [],
+  "files": [
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "762079991d181422b2c9f7f0b17b0bd11cd3f637",
+      "path": "LICENSE",
+      "sha256": "82ba4f92b2da2ee9b7526455777d2e33cc2e7cf7378a5331d8f14a6e97ed608b",
+      "bytes": 1305
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "e4c0887cd536b119dfe3ef6286ad753bf57c69f8",
+      "path": "README",
+      "sha256": "a1f728482b20ae3c578700f27d47cb917f2a10cca003de461b168b0399cb5517",
+      "bytes": 11939
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "8dd0679d0992303f15de50354748507b1aeb10da",
+      "path": "src/bsdf.hxx",
+      "sha256": "59fc6ed6be30da5e1a5243a825007ea3ee5c444b7a5ff6a9cf5cd042edb507cb",
+      "bytes": 19386
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "1957c916ab2dd695a86aca9ce36e97c997675863",
+      "path": "src/camera.hxx",
+      "sha256": "fb7952155469cb5fc28567208e43642f241fe7bf108074cf1ba21e6f01059cc6",
+      "bytes": 4271
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "bca7be8c0c35bd60881ce715a4c6f22d1caa97af",
+      "path": "src/config.hxx",
+      "sha256": "cc2ed088014dfb040f98cbc0b08867b22669d7f39919f1acae9480c9eb7b516e",
+      "bytes": 12731
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "886835c4924a0e613e681ae056776e523bf08d1e",
+      "path": "src/eyelight.hxx",
+      "sha256": "502b8ab41dacae3a460f7260b3a2ef8ab6bcfc617319c46031a959245c9a6292",
+      "bytes": 2676
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "54fe1f9176485183bc5952def0b7f8858902ee20",
+      "path": "src/frame.hxx",
+      "sha256": "f68c039d51f83819c7d4ef8f830012c0a9f62b9971aa889dd0a2991c3143b422",
+      "bytes": 2255
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "7e4403819fabd931f79511a8d7cb9c73cb84175b",
+      "path": "src/framebuffer.hxx",
+      "sha256": "4fc28fe4980dea90965b627d113a5f0e384a5b9a9ad9b9e7712922bdbb3f922d",
+      "bytes": 8294
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "f66e8adc799eafa917fdbdb499961f8110769242",
+      "path": "src/geometry.hxx",
+      "sha256": "64c31d04160a5f79a9e6635072aa840e4443ccda1a8c8a05ab58970a98e37b8c",
+      "bytes": 6982
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "5154500a3f16c19faef4b5493c386c707c18c686",
+      "path": "src/hashgrid.hxx",
+      "sha256": "46b72d3d779d819aa5f81b872516830a4c737d4bea71dbe73c88e6b2cb8a0165",
+      "bytes": 7042
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "4bf2ea8e1af507993611c426d69f7135588dc141",
+      "path": "src/html_writer.hxx",
+      "sha256": "a2462137911fd4c308b8d5d1a4880ba4ed3c956bf75debde600301508e3df35b",
+      "bytes": 23458
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "4a4e1cee7e1aae2260158226cd060e0e599775c7",
+      "path": "src/lights.hxx",
+      "sha256": "4aef18f95b54e25a05ea6b1db94849522027f538598b026b77876fc4f437238e",
+      "bytes": 16416
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "be9a4e5c84a469544af9169c86dbf4f7cf8902e3",
+      "path": "src/materials.hxx",
+      "sha256": "c097a2565a0552922f755cd82ee2e502fafe55a5467d2d861d66e18fd1b320db",
+      "bytes": 2164
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "29a9985923b86e2f39c3dba0ce272e1dd98b1d5f",
+      "path": "src/math.hxx",
+      "sha256": "f547ea6b3b65c3acbae69840e3e6efadb66c588d89e0c40feddb6c8472ed11ea",
+      "bytes": 12377
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "48d17b4b11fac47a70a160aad68ba6fa63924775",
+      "path": "src/pathtracer.hxx",
+      "sha256": "788f8a6882e4ef057107ed3897089a67d646f7db1f371d7e55e30d5b6d596c48",
+      "bytes": 8376
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "63e4d34421006192d265f4d434a1a6224480f66b",
+      "path": "src/ray.hxx",
+      "sha256": "5884167a8a22635ace6bac5da8ffe7e9e6ad35dbaf65f486dafe368df28c214e",
+      "bytes": 2071
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "d858dbbca70bf792532eac90034a8465fd2cdaef",
+      "path": "src/renderer.hxx",
+      "sha256": "b3882977949191d6bf39812c8c1369df99b355d45e51cabe12ff1e62b61fa89d",
+      "bytes": 2173
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "d5fba1fafb3cd6c5ae66dd1e7f35b86e6dda994a",
+      "path": "src/rng.hxx",
+      "sha256": "e71096ef5b4f932c42f5824b4615f0a59f201e4e63ad4c9513f2a997581f83fe",
+      "bytes": 4109
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "eeea7f9ae28f75853e31fb7a89c6604e40977b31",
+      "path": "src/scene.hxx",
+      "sha256": "fe880d8ef346dad45df53554d8e3ce9b76209ac10c468ac43ab5852ae8b31cc8",
+      "bytes": 16133
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "8d2edb6051ddd477b6e5f0d73881735e44f78d9e",
+      "path": "src/smallvcm.cxx",
+      "sha256": "3bf312cd37893b7dc1950413f4edc86b80e174345ebebc794b133faf4de8a82e",
+      "bytes": 10160
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "9c80c76511eb55a8e042b956f3fc7f801ec84159",
+      "path": "src/utils.hxx",
+      "sha256": "2109a4717f75c046632e8654a0c8d5831a6cb7770a3fe43128224452a65f663b",
+      "bytes": 6609
+    },
+    {
+      "mode": "100644",
+      "type": "blob",
+      "git_blob": "e3c30bf9d02b1348a07158415538309ea5b63dca",
+      "path": "src/vertexcm.hxx",
+      "sha256": "4af393e30380303299d095eac1ec734eb3cfc0be30a874d940dd2f44fea72bf4",
+      "bytes": 41637
+    }
+  ],
+  "excluded": [
+    ".gitignore",
+    "Makefile",
+    "Makefile.osx",
+    "SmallVCM.sln",
+    "SmallVCM.vcxproj",
+    "SmallVCM.vcxproj.filters"
+  ],
+  "exclusion_reason": "Only unused alternative platform frontends, documents and assets; CPU production source and its embedded enkiTS retained"
+}
