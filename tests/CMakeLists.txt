@@ -30,6 +30,17 @@ mrw_test(test_additive)
 mrw_test(test_ik)
 mrw_test(test_blend_batch)
 
+# Mixed-object batch (heterogeneous skeletons/clips/times/offsets in one call). The task_case table
+# lives in tests/mixed_target.c and is executed by task_support/driver.c, so the CTest target is a
+# thin driver + case table link (same TASK_CHECK / task_cases protocol run.sh uses).
+add_executable(test_mixed_target ${CMAKE_SOURCE_DIR}/task_support/driver.c mixed_target.c)
+target_link_libraries(test_mixed_target PRIVATE marrow mrw_authoring)
+target_include_directories(test_mixed_target PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/tools/authoring)
+set_target_properties(test_mixed_target PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+add_test(NAME test_mixed_target COMMAND test_mixed_target)
+
 # f16 encoder bit-identity gate vs the F16C vcvtps2ph instruction. Compiled with F16C so the
 # intrinsic is available; the test self-skips at runtime when the host lacks F16C.
 if (MSVC)

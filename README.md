@@ -177,6 +177,57 @@ palette** (`*_f16`, half the upload/fetch bandwidth). Single-pose Tier-A primiti
 **root motion**. The scalar backend is the bit-exact reference the SIMD kernels are checked
 against. See [`marrow.h`](marrow.h) for the full, documented surface.
 
+### Mixed crowd: many skeletons, one call
+
+`mrw_batch_clip_to_palette` assumes every instance shares one skeleton and clip. When a crowd
+mixes short props with long characters, **different parents, codecs, sample rates and loop flags**,
+use the mixed-object entry. Every item names its own skeleton view, clip view, time and the BYTE
+offset of its palette range in one shared output buffer:
+
+```c
+mrw_mixed_item items[N];
+items[i] = (mrw_mixed_item){ &skel_i, &clip_i, time_i, byte_offset_i };
+
+mrw_mem_req scratch_req, output_req;
+mrw_batch_mixed_to_palette_requirements(items, N, MRW_PALETTE_F32,
+                                        &scratch_req, &output_req);
+/* scratch_req.align = 64, output_req.align = 16 (f16 base/offset need only 2) */
+
+mrw_mixed_stats stats;
+mrw_batch_mixed_to_palette(&disp, items, N, MRW_PALETTE_F32,
+                           output, output_req.size, scratch, scratch_req.size, &stats);
+```
+
+- **Tiling.** The next `MRW_LANES` (8) input entries are one tile. Lane *l* keeps its own
+  skeleton, clip, time, parent table, joint count and output offset, so 1-, 3-, 5- and longer-joint
+  skeletons can sit side by side. Each tile runs a joint wave over its maximum joint count; a lane
+  whose own skeleton is shorter simply stops - it never samples, reads its parent table or
+  inverse-bind, or writes output past its own `joint_count`. Padded tail lanes are never touched.
+- **Per-lane vs wide.** The lane-crossing seams are assembled per lane: each lane's two bracket
+  keyframes (from *its* clip and frame index) and its parent-model / inverse-bind gathers (from
+  *its* skeleton's model cache). The quaternion nlerp, TRS→affine and both affine multiplies run as
+  across-lane `wide` SIMD - the same kernels that back the homogeneous crowd path. The scalar
+  backend is the bit-exact reference; SSE2, AVX2 and AVX2+FMA are selected by the dispatch.
+- **Output layout.** Item *i* writes exactly its `joint_count` contiguous 3×4 row-major entries
+  (12 components each) at `palette_offset` bytes, the same bytes the homogeneous entry writes per
+  instance. Bytes outside every item's range are left untouched. Ranges may be in any order but
+  MUST NOT duplicate or partially overlap (`MRW_E_RANGE`).
+- **Memory bounds.** Scratch depends only on the batch **maximum** joint count and one tile -
+  `max_joint_count * 12 * MRW_LANES` floats, 64-byte aligned - never on the item count or the sum of
+  joint counts. The output size is the maximum interval end over the items. All size arithmetic is
+  overflow-checked; the runtime never allocates.
+- **Validation is all-or-nothing.** Dispatch consistency, every item pointer, finite times,
+  per-item skeleton↔clip identity (joint count and skeleton id - different items may be independent
+  blobs, even identical content), format, alignment, capacity and range overlap are all checked
+  before a single output byte or stats field is written; the last item failing leaves nothing
+  behind. `count == 0` is a clean success with sizes 0 (alignments still 64/16) and may take NULL
+  data pointers. `mrw_mixed_stats` reports `tiles`, `joint_waves`, `active_lane_joints` and
+  `wide_joint_waves` (0 for scalar, equal to `joint_waves` for the vector backends).
+
+See [`examples/mixed_crowd.c`](examples/mixed_crowd.c) for a runnable two-skeleton / two-codec
+crowd that skins its vertices and writes an OBJ.
+
+
 ---
 
 ## Offline tools

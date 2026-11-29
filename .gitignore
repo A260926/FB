@@ -4,6 +4,9 @@
 *.obj
 *.elf
 
+# Task harness build directory
+.task-build/
+
 # Precompiled Headers
 *.gch
 *.pch

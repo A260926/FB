@@ -57,9 +57,10 @@ endfunction()
 # VEX-encoded 128-bit AVX op (the legacy SSE forms have no `v` prefix, so this never matches SSE2).
 set(AVX_MARKERS "ymm|zmm|vmovaps|vmovups|vmulps|vaddps|vsubps|vdivps|vsqrtps|vandps|vandnps|vorps|vxorps|vcmpps|vblendvps|vbroadcast|vfmadd|vcvtps2ph")
 
-# The clip-batch (marrow_batch_*) and the pose-combine (marrow_blend_*) SIMD TUs share the same
-# per-ISA contract and the same `wide` source, so both stems are scanned with identical rules.
-foreach(stem "marrow_batch_sse2" "marrow_blend_sse2")
+# The clip-batch (marrow_batch_*), the pose-combine (marrow_blend_*) and the mixed-object
+# (marrow_mixed_*) SIMD TUs share the same per-ISA contract and the same `wide` source, so all three
+# stems are scanned with identical rules.
+foreach(stem "marrow_batch_sse2" "marrow_blend_sse2" "marrow_mixed_sse2")
   find_obj("${stem}" obj)
   if(obj)
     disasm("${obj}" d)
@@ -73,7 +74,7 @@ foreach(stem "marrow_batch_sse2" "marrow_blend_sse2")
   endif()
 endforeach()
 
-foreach(stem "marrow_batch_avx2" "marrow_blend_avx2")   # exact stem; does NOT match *_avx2_fma
+foreach(stem "marrow_batch_avx2" "marrow_blend_avx2" "marrow_mixed_avx2")   # exact stem; does NOT match *_avx2_fma
   find_obj("${stem}" obj)
   if(obj)
     disasm("${obj}" d)
@@ -87,7 +88,7 @@ foreach(stem "marrow_batch_avx2" "marrow_blend_avx2")   # exact stem; does NOT m
   endif()
 endforeach()
 
-foreach(stem "marrow_batch_avx2_fma" "marrow_blend_avx2_fma")
+foreach(stem "marrow_batch_avx2_fma" "marrow_blend_avx2_fma" "marrow_mixed_avx2_fma")
   find_obj("${stem}" obj)
   if(obj)
     disasm("${obj}" d)

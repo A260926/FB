@@ -527,6 +527,85 @@ mrw_result mrw_batch_accumulate_to_palette_f16(
 /** @} */
 
 /**
+ * @defgroup batch_mixed Mixed-object batch
+ *
+ * Heterogeneous N-item batch: EVERY item may name a different skeleton and a different clip
+ * (different joint counts, parent tables, codecs, sample counts, fps, loop flags and times), and
+ * may land at an arbitrary byte range of ONE caller-owned output buffer. Items are processed
+ * MRW_LANES at a time (a tile = the next MRW_LANES input entries, in input order) and the pose
+ * pipeline is evaluated across the tile's lanes with the same vertical `wide` math the homogeneous
+ * batch uses: quaternion nlerp, TRS→affine and the hierarchical affine multiplies (parent model
+ * compose and the inverse-bind palette fold) all run wide. Only the lane-local seams - each lane's
+ * keyframe gather and parent-model gather - are assembled per lane.
+ *
+ * No allocation; no forest/hierarchy re-rooting, blending or IK. Inputs are the read-only views a
+ * validated blob produced; the caller guarantees items/output/scratch do not overlap each other.
+ *
+ * Output layout per item: exactly the item skeleton's joint_count contiguous 3×4 row-major entries
+ * (12 components each) starting at `palette_offset` BYTES into the output buffer - the same bytes
+ * the homogeneous entry writes for one instance (binary32, or binary16 with the same RNE rounding).
+ * Bytes of the buffer outside every item's [offset, offset + joint_count*12*elem) stay untouched.
+ *
+ * Scratch grows only with the batch MAX joint count and one MRW_LANES tile - never with the item
+ * count or the total joint count: it is max_joint_count × 12 × MRW_LANES binary32, 64-byte aligned.
+ *
+ * @{
+ */
+
+/** One heterogeneous batch entry. `skel`/`clip` are validated views (MVP: clip must pair with
+ * skel: equal joint_count and clip.skeleton_id == skel.id - items may otherwise be independent
+ * blobs with different ids). `time` is the clip-local sample time (any finite value; loop/clamp is
+ * the clip's own flag). `palette_offset` is the item's output base, in BYTES. */
+typedef struct mrw_mixed_item {
+    const mrw_skeleton_view *skel;
+    const mrw_clip_view     *clip;
+    float                    time;
+    size_t                   palette_offset;
+} mrw_mixed_item;
+
+/** Work counters for one mrw_batch_mixed_to_palette call. At least these four (integer) fields.
+ *   tiles             : number of MRW_LANES tiles actually evaluated;
+ *   joint_waves       : sum over tiles of the tile's maximum joint count (one wave = one joint
+ *                       index evaluated for the whole tile);
+ *   active_lane_joints: sum of the joint counts of the items actually processed;
+ *   wide_joint_waves  : scalar backend = 0; vector backends = joint_waves.
+ * Optional (may be NULL); on failure it keeps its previous value; count==0 zeroes it. */
+typedef struct mrw_mixed_stats {
+    uint32_t tiles;
+    uint32_t joint_waves;
+    uint32_t active_lane_joints;
+    uint64_t wide_joint_waves;
+} mrw_mixed_stats;
+
+/** Size query for the mixed batch. Dispatch-independent. Validates the items (non-NULL item
+ * pointers/views, finite times, skeleton↔clip identity) and the format, so a batch that
+ * mrw_batch_mixed_to_palette rejects is also rejected here. Overflow-checked → MRW_E_OVERFLOW.
+ *   out_scratch : size = max_joint_count × 12 × MRW_LANES × 4 bytes, rounded up to 64;
+ *                 align = 64. count==0 ⇒ size 0, align still 64.
+ *   out_output  : size = max over items of (palette_offset + joint_count*12*elem), elem = 4
+ *                 (F32) / 2 (F16); align = 16. count==0 ⇒ size 0, align still 16.
+ * Either out-param MAY be NULL; on failure neither is written. */
+mrw_result mrw_batch_mixed_to_palette_requirements(
+    const mrw_mixed_item *items, uint32_t count, mrw_palette_format format,
+    mrw_mem_req *out_scratch, mrw_mem_req *out_output);
+
+/** Evaluate the heterogeneous batch. Validation is exhaustive and happens BEFORE any output byte
+ * or stats field is written: a bad item anywhere rejects the whole call with no partial results.
+ *   - NULL `disp`/`items`, NULL skel/clip in an item, non-finite time, out-of-range format,
+ *     duplicate or partially overlapping output ranges → MRW_E_RANGE;
+ *   - skeleton/clip identity mismatch (joint_count or skeleton_id) → MRW_E_INCOMPATIBLE;
+ *   - unavailable/inconsistent dispatch → MRW_E_UNSUPPORTED (as the homogeneous entry);
+ *   - insufficient scratch/output capacity → MRW_E_CAPACITY; misaligned scratch (64) or output
+ *     base/offsets (F32: 16; F16: 2) → MRW_E_ALIGN; size arithmetic overflow → MRW_E_OVERFLOW.
+ * `count==0` succeeds (outputs 0 bytes; data pointers may be NULL; stats zeroed). */
+mrw_result mrw_batch_mixed_to_palette(
+    const mrw_dispatch *disp, const mrw_mixed_item *items, uint32_t count,
+    mrw_palette_format format, void *output, size_t output_capacity,
+    void *scratch, size_t scratch_capacity, mrw_mixed_stats *stats);
+
+/** @} */
+
+/**
  * @defgroup root_motion Root motion
  * @{
  */

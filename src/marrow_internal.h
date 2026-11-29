@@ -185,4 +185,31 @@ MRW_DECL_ACCUM_KERNEL(mrw_accum_kernel_sse2);
 MRW_DECL_ACCUM_KERNEL(mrw_accum_kernel_avx2);
 MRW_DECL_ACCUM_KERNEL(mrw_accum_kernel_avx2_fma);
 
+/* Mixed-object batch kernels (marrow_mixed.c scalar reference + marrow_mixed_{sse2,avx2,avx2_fma}.c
+ * via the shared marrow_mixed_simd.h). Called by the dispatcher in marrow_mixed.c AFTER it has
+ * validated every item, the alignment/capacity/overlap contracts and the dispatch. `model` is the
+ * validated maxj × 12 × MRW_LANES f32 SoA scratch (lane innermost); `stats` is either NULL or the
+ * zeroed caller stats to accumulate. Not part of the public ABI. */
+mrw_result mrw_mixed_kernel_scalar   (const mrw_mixed_item *items, uint32_t count,
+                                      void *output, mrw_palette_format fmt,
+                                      float *model, mrw_mixed_stats *stats);
+mrw_result mrw_mixed_kernel_sse2     (const mrw_mixed_item *items, uint32_t count,
+                                      void *output, mrw_palette_format fmt,
+                                      float *model, mrw_mixed_stats *stats);
+mrw_result mrw_mixed_kernel_avx2     (const mrw_mixed_item *items, uint32_t count,
+                                      void *output, mrw_palette_format fmt,
+                                      float *model, mrw_mixed_stats *stats);
+mrw_result mrw_mixed_kernel_avx2_fma (const mrw_mixed_item *items, uint32_t count,
+                                      void *output, mrw_palette_format fmt,
+                                      float *model, mrw_mixed_stats *stats);
+
+/* Inline skeleton readers used by the mixed kernels (views are validated; parent[j] < j for j>0). */
+static inline uint16_t mrw_mixed_parent_at(const mrw_skeleton_view *sk, uint32_t j) {
+    return mrw_rd_u16(sk->base + sk->parent_off + (size_t)j * MRW_PARENT_STRIDE);
+}
+static inline void mrw_mixed_inverse_bind_at(const mrw_skeleton_view *sk, uint32_t j, float out[12]) {
+    memcpy(out, sk->base + sk->inverse_bind_off + (size_t)j * MRW_INVERSE_BIND_STRIDE,
+           MRW_INVERSE_BIND_STRIDE);
+}
+
 #endif /* MRW_INTERNAL_H */

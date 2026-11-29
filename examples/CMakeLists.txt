@@ -11,9 +11,25 @@ set_target_properties(mrw_quickstart PROPERTIES
   C_EXTENSIONS OFF
 )
 
+# Mixed-object crowd: one heterogeneous batch call over two skeletons and two codecs. It authors
+# its .mrw blobs in memory (the checked authoring lib is an offline/test dependency, never the
+# runtime), skins vertices, and writes an OBJ under the directory given in argv[1].
+add_executable(mrw_mixed_crowd mixed_crowd.c)
+target_link_libraries(mrw_mixed_crowd PRIVATE marrow mrw_authoring)
+target_include_directories(mrw_mixed_crowd PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(mrw_mixed_crowd PROPERTIES
+  C_STANDARD 11
+  C_STANDARD_REQUIRED ON
+  C_EXTENSIONS OFF
+)
+
 # Run it against the committed golden fixture so a broken load path fails CI everywhere
 # ctest runs (which is every platform in the matrix).
 if (MRW_BUILD_TESTS)
   add_test(NAME example_quickstart
            COMMAND mrw_quickstart ${CMAKE_SOURCE_DIR}/fixtures/rig.mrw)
+  add_test(NAME example_mixed_crowd
+           COMMAND mrw_mixed_crowd ${CMAKE_BINARY_DIR})
+  set_tests_properties(example_mixed_crowd PROPERTIES
+    PASS_REGULAR_EXPRESSION "MIXED_CROWD_DEMO_OK")
 endif()
