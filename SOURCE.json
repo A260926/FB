@@ -1,0 +1,21 @@
+{
+  "repo": "https://github.com/go-audio/riff",
+  "commit": "6dc8fb4eb0bbea9d5966890969cccbdf89d6c268",
+  "files": {
+    "LICENSE": "b2a0f1c6ec7ca748b6b45dd8b0fdd435edf7ddcbcb2384231769714e126bd135",
+    "README.md": "f6d120861bba88f14a00f3a22d0e8a75a5d092cff7b2895b219d5e7c1b0a861a",
+    "chunk.go": "3aeb75a4234cbdc3b0c5cf6b267fc0d15b0719c60a4bb1d976bc3decb6a115c9",
+    "chunk_test.go": "e0bba031fe567b005bb2f1508bcaa20065d9cf1e07b007160421044a32377851",
+    "doc.go": "fd894b0237cde1f930c28af23da98c0b31439e6c48a1513f40567c8efefc3f03",
+    "fixtures/junkKick.wav": "85cd4b2597800b70ffb4b712cbe79b03a0073f1218e5b29400f4c6b429d148a4",
+    "fixtures/sample.avi": "0a6ba332e6d16efc33a9afde816e24b13b6b81be7e438a577b5d853cb934a3dd",
+    "fixtures/sample.rmi": "4331e67cb88e0b53bb05bfe2111957691b895e4b45da0e7cc990c94e310662a2",
+    "fixtures/sample.wav": "db6a64d19aa1d7c06a3fe13ed8a2d634900db092b63134fd0ce9153cae8dc4f8",
+    "go.mod": "6838a034b8c6038add1703f7485d2727665b427a550ab8c014fdf88e769d8d29",
+    "parser.go": "ae69451fd2e5ba724bf1c577ce8c43648df3ec410905f6648764392503bc47a2",
+    "parser_test.go": "06e3acf1c5413123ebd8e700be3e11925f932ab9d843b50a5683e34622907a01",
+    "riff.go": "53a92c193caeb414e8c1960253d9b3433de746e6dee711bf0b1c87792a4f5ee9",
+    "riff_test.go": "3324328dac8e6d75ae346aad0b42525bf4ae3848993fb5ce96601df2a370bb5e",
+    "riffinfo/main.go": "17b4835b020c00942c50d9abcfea1df0bb4c001ec943988f833d1b6b9638eb9e"
+  }
+}
