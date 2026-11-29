@@ -761,6 +761,69 @@ MESHOPTIMIZER_API size_t meshopt_buildMeshletsFlex(struct meshopt_Meshlet* meshl
 MESHOPTIMIZER_API size_t meshopt_buildMeshletsSpatial(struct meshopt_Meshlet* meshlets, unsigned int* meshlet_vertices, unsigned char* meshlet_triangles, const unsigned int* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride, size_t max_vertices, size_t min_triangles, size_t max_triangles, float fill_weight);
 
 /**
+ * Texture grid describes the size of a repeating texture atlas in tiles
+ * The texture is considered to repeat every columns tiles along U and every rows tiles along V.
+ * columns and rows must be in the range [1, 16].
+ */
+struct meshopt_TextureGrid
+{
+	unsigned int columns;
+	unsigned int rows;
+};
+
+/**
+ * Texture tile is a reference to a single tile within a repeating texture grid
+ * The same (x, y) coordinate refers to different tiles for different textures, so texture is part of the key.
+ */
+struct meshopt_TextureTile
+{
+	unsigned int texture;
+	unsigned int x;
+	unsigned int y;
+};
+
+/**
+ * Textured meshlet extends the regular meshlet with a range into a shared tile list
+ * tile_offset/tile_count refer to a sorted, de-duplicated list of texture tiles that the meshlet triangles cover.
+ */
+struct meshopt_TextureMeshlet
+{
+	struct meshopt_Meshlet meshlet;
+	unsigned int tile_offset;
+	unsigned int tile_count;
+};
+
+/**
+ * Texture footprint
+ * Computes the set of texture tiles covered by a single UV triangle, with a positive intersection area.
+ * The UV triangle uses unwrapped (unwrapped from texture repeats) coordinates and the result is wrapped modulo the grid.
+ * The tiles are written in ascending (texture, y, x) order; the returned count is the number of unique tiles.
+ *
+ * triangle_uv specifies 6 floats (u0, v0, u1, v1, u2, v2); texture must be a valid index into grids.
+ * grid_count must be >= 1 and all grids must have columns/rows in the range [1, 16].
+ * tiles must have tile_capacity elements if the result is non-empty; if the capacity is insufficient, SIZE_MAX is
+ * returned and tiles is not modified.
+ */
+MESHOPTIMIZER_API size_t meshopt_computeTextureFootprint(struct meshopt_TextureTile* tiles, size_t tile_capacity, const float* triangle_uv, unsigned int texture, const struct meshopt_TextureGrid* grids, size_t grid_count);
+
+/**
+ * Meshlet builder with texture tile budgets
+ * Splits the mesh into meshlets similarly to meshopt_buildMeshlets, but in addition to vertex and triangle limits,
+ * each meshlet is limited by the number of distinct texture tiles its triangles cover (max_tiles).
+ * Tiles covered by multiple triangles are only counted once, and a candidate triangle that would exceed the tile
+ * budget is skipped in favor of other candidates.
+ *
+ * meshlets, meshlet_vertices, meshlet_triangles and triangle_source must have enough space like in meshopt_buildMeshlets.
+ * tiles must have index_count / 3 * max_tiles elements; each meshlet references a contiguous, sorted, de-duplicated
+ * range of this array via tile_offset/tile_count.
+ * triangle_source must have index_count / 3 elements and stores, for each output triangle, the index of the source face
+ * (in input order, so that per-face attributes such as face_uv can be recovered; duplicate faces keep distinct indices).
+ * face_uv must have 6 floats per face (u0, v0, u1, v1, u2, v2), and face_texture must have one grid index per face.
+ * max_tiles must be in [1, 4096]; max_vertices/max_triangles/cone_weight follow meshopt_buildMeshlets rules.
+ */
+MESHOPTIMIZER_API size_t meshopt_buildMeshletsTextured(struct meshopt_TextureMeshlet* meshlets, unsigned int* meshlet_vertices, unsigned char* meshlet_triangles, unsigned int* triangle_source, struct meshopt_TextureTile* tiles, const unsigned int* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride, const float* face_uv, const unsigned int* face_texture, const struct meshopt_TextureGrid* grids, size_t grid_count, size_t max_tiles, size_t max_vertices, size_t max_triangles, float cone_weight);
+
+/**
  * Meshlet optimizer
  * Reorders meshlet vertices and triangles to maximize locality which can improve rasterizer throughput or ray tracing performance when using fast-build modes.
  *
@@ -1163,6 +1226,8 @@ template <typename T>
 inline size_t meshopt_buildMeshletsFlex(meshopt_Meshlet* meshlets, unsigned int* meshlet_vertices, unsigned char* meshlet_triangles, const T* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride, size_t max_vertices, size_t min_triangles, size_t max_triangles, float cone_weight, float split_factor);
 template <typename T>
 inline size_t meshopt_buildMeshletsSpatial(meshopt_Meshlet* meshlets, unsigned int* meshlet_vertices, unsigned char* meshlet_triangles, const T* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride, size_t max_vertices, size_t min_triangles, size_t max_triangles, float fill_weight);
+template <typename T>
+inline size_t meshopt_buildMeshletsTextured(meshopt_TextureMeshlet* meshlets, unsigned int* meshlet_vertices, unsigned char* meshlet_triangles, unsigned int* triangle_source, meshopt_TextureTile* tiles, const T* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride, const float* face_uv, const unsigned int* face_texture, const struct meshopt_TextureGrid* grids, size_t grid_count, size_t max_tiles, size_t max_vertices, size_t max_triangles, float cone_weight);
 template <typename T>
 inline meshopt_Bounds meshopt_computeClusterBounds(const T* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride);
 template <typename T>
@@ -1657,6 +1722,14 @@ inline size_t meshopt_buildMeshletsSpatial(meshopt_Meshlet* meshlets, unsigned i
 	meshopt_IndexAdapter<T> in(NULL, indices, index_count);
 
 	return meshopt_buildMeshletsSpatial(meshlets, meshlet_vertices, meshlet_triangles, in.data, index_count, vertex_positions, vertex_count, vertex_positions_stride, max_vertices, min_triangles, max_triangles, fill_weight);
+}
+
+template <typename T>
+inline size_t meshopt_buildMeshletsTextured(meshopt_TextureMeshlet* meshlets, unsigned int* meshlet_vertices, unsigned char* meshlet_triangles, unsigned int* triangle_source, meshopt_TextureTile* tiles, const T* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride, const float* face_uv, const unsigned int* face_texture, const struct meshopt_TextureGrid* grids, size_t grid_count, size_t max_tiles, size_t max_vertices, size_t max_triangles, float cone_weight)
+{
+	meshopt_IndexAdapter<T> in(NULL, indices, indices ? index_count : 0);
+
+	return meshopt_buildMeshletsTextured(meshlets, meshlet_vertices, meshlet_triangles, triangle_source, tiles, in.data, index_count, vertex_positions, vertex_count, vertex_positions_stride, face_uv, face_texture, grids, grid_count, max_tiles, max_vertices, max_triangles, cone_weight);
 }
 
 template <typename T>

@@ -1,6 +1,8 @@
 // This file is part of meshoptimizer library; see meshoptimizer.h for version/license details
 #include "meshoptimizer.h"
 
+#include "texturefootprint.h"
+
 #include <assert.h>
 #include <float.h>
 #include <math.h>
@@ -1024,6 +1026,208 @@ static void bvhSplit(const BVHBox* boxes, unsigned int* orderx, unsigned int* or
 	bvhSplit(boxes, orderx + bestsplit, ordery + bestsplit, orderz + bestsplit, boundary + bestsplit, count - bestsplit, depth + 1, scratch, used, indices, max_vertices, min_triangles, max_triangles, fill_weight);
 }
 
+// Texture tile keys are packed as (texture << 8) | (y << 4) | x for compact sorting and set operations;
+// this matches the public (texture, y, x) order and requires grids of at most 16x16.
+
+static bool findTileKey(const uint64_t* tiles, size_t count, uint64_t key)
+{
+	// tile sets are always kept sorted, so use binary search
+	size_t lo = 0, hi = count;
+
+	while (lo < hi)
+	{
+		size_t mid = lo + (hi - lo) / 2;
+
+		if (tiles[mid] < key)
+			lo = mid + 1;
+		else if (tiles[mid] > key)
+			hi = mid;
+		else
+			return true;
+	}
+
+	return false;
+}
+
+// Checks whether adding the given face footprint to the current tile set stays within the budget.
+// The footprint is a sorted unique key list; the union is computed without materializing it.
+static bool fitsTileBudget(const uint64_t* tile_set, size_t tile_count, const uint64_t* face_tiles, size_t face_count, size_t max_tiles)
+{
+	if (face_count > max_tiles)
+		return false;
+
+	size_t total = tile_count;
+
+	for (size_t i = 0; i < face_count; ++i)
+		if (!findTileKey(tile_set, tile_count, face_tiles[i]))
+			total++;
+
+	return total <= max_tiles;
+}
+
+// Inserts a face footprint into the tile set in sorted order, maintaining uniqueness.
+static size_t mergeTileSet(uint64_t* tile_set, size_t tile_count, const uint64_t* face_tiles, size_t face_count)
+{
+	size_t result = tile_count;
+
+	for (size_t i = 0; i < face_count; ++i)
+	{
+		uint64_t key = face_tiles[i];
+
+		if (findTileKey(tile_set, result, key))
+			continue;
+
+		size_t j = result;
+		while (j > 0 && tile_set[j - 1] > key)
+		{
+			tile_set[j] = tile_set[j - 1];
+			j--;
+		}
+
+		tile_set[j] = key;
+		result++;
+	}
+
+	return result;
+}
+
+// Textured neighbor selection extends the regular topology-aware scoring with a tile budget.
+// Two separate searches are used: the current meshlet adjacency (cheap, topology aware) and the global kd-tree
+// (spatial fallback); each one selects the best candidate that fits the tile budget while preserving the established
+// priority ordering. Candidates rejected by the budget are skipped so other candidates can still be used.
+static unsigned int getNeighborTriangleTextured(const meshopt_Meshlet& meshlet, const Cone& meshlet_cone, const unsigned int* meshlet_vertices, const unsigned int* indices, const TriangleAdjacency2& adjacency, const Cone* triangles, const unsigned int* live_triangles, const short* used, float meshlet_expected_radius, float cone_weight, const unsigned char* emitted_flags, const uint64_t* tile_set, size_t tile_count, const uint64_t* face_tiles, const unsigned int* face_tile_offset, const unsigned char* face_tile_count, size_t max_tiles)
+{
+	(void)emitted_flags; // emitted triangles are removed from adjacency, so neighbors are always live
+
+	unsigned int best_triangle = ~0u;
+	int best_priority = 5;
+	float best_score = FLT_MAX;
+
+	for (size_t i = 0; i < meshlet.vertex_count; ++i)
+	{
+		unsigned int index = meshlet_vertices[meshlet.vertex_offset + i];
+
+		unsigned int* neighbors = &adjacency.data[0] + adjacency.offsets[index];
+		size_t neighbors_size = adjacency.counts[index];
+
+		for (size_t j = 0; j < neighbors_size; ++j)
+		{
+			unsigned int triangle = neighbors[j];
+			assert(!emitted_flags[triangle]);
+			assert(triangle < ~0u);
+
+			// skip candidates that do not fit the texture tile budget, allowing other candidates to be considered
+			if (!fitsTileBudget(tile_set, tile_count, &face_tiles[face_tile_offset[triangle]], face_tile_count[triangle], max_tiles))
+				continue;
+
+			unsigned int a = indices[triangle * 3 + 0], b = indices[triangle * 3 + 1], c = indices[triangle * 3 + 2];
+
+			int extra = (used[a] < 0) + (used[b] < 0) + (used[c] < 0);
+			assert(extra <= 2);
+
+			int priority = -1;
+
+			// triangles that don't add new vertices to meshlets are max. priority
+			if (extra == 0)
+				priority = 0;
+			// artificially increase the priority of dangling triangles as they're expensive to add to new meshlets
+			else if (live_triangles[a] == 1 || live_triangles[b] == 1 || live_triangles[c] == 1)
+				priority = 1;
+			// if two vertices have live count of 2, removing this triangle will make another triangle dangling which is good for overall flow
+			else if ((live_triangles[a] == 2) + (live_triangles[b] == 2) + (live_triangles[c] == 2) >= 2)
+				priority = 1 + extra;
+			// otherwise adjust priority to be after the above cases, 3 or 4 based on used[] count
+			else
+				priority = 2 + extra;
+
+			// since topology-based priority is always more important than the score, we can skip scoring in some cases
+			if (priority > best_priority)
+				continue;
+
+			const Cone& tri_cone = triangles[triangle];
+
+			float dx = tri_cone.px - meshlet_cone.px, dy = tri_cone.py - meshlet_cone.py, dz = tri_cone.pz - meshlet_cone.pz;
+			float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+			float spread = tri_cone.nx * meshlet_cone.nx + tri_cone.ny * meshlet_cone.ny + tri_cone.nz * meshlet_cone.nz;
+
+			float score = getMeshletScore(distance, spread, cone_weight, meshlet_expected_radius);
+
+			// note that topology-based priority is always more important than the score
+			if (priority < best_priority || score < best_score)
+			{
+				best_triangle = triangle;
+				best_priority = priority;
+				best_score = score;
+			}
+		}
+	}
+
+	return best_triangle;
+}
+
+// Finds the nearest not-yet-emitted triangle that also fits the tile budget; unlike kdtreeNearest, the search does not
+// stop at the first (budget-exceeding) neighbor and keeps looking for a valid candidate. Leaves that have no unemitted
+// triangles are deactivated exactly like in kdtreeNearest, so fully processed regions are not rescanned.
+static void kdtreeNearestTextured(KDNode* nodes, unsigned int root, const float* points, size_t stride, const unsigned char* emitted_flags, const float* position, const uint64_t* tile_set, size_t tile_count, const uint64_t* face_tiles, const unsigned int* face_tile_offset, const unsigned char* face_tile_count, size_t max_tiles, unsigned int& result, float& limit)
+{
+	KDNode& node = nodes[root];
+
+	if (node.children == 0)
+		return;
+
+	if (node.axis == 3)
+	{
+		// leaf
+		bool inactive = true;
+
+		for (unsigned int i = 0; i < node.children; ++i)
+		{
+			unsigned int index = nodes[root + i].index;
+
+			if (emitted_flags[index])
+				continue;
+
+			inactive = false;
+
+			if (!fitsTileBudget(tile_set, tile_count, &face_tiles[face_tile_offset[index]], face_tile_count[index], max_tiles))
+				continue;
+
+			const float* point = points + index * stride;
+
+			float dx = point[0] - position[0], dy = point[1] - position[1], dz = point[2] - position[2];
+			float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+
+			if (distance < limit)
+			{
+				result = index;
+				limit = distance;
+			}
+		}
+
+		// deactivate leaves that no longer have items to emit; budget-rejected faces stay active for later clusters
+		if (inactive)
+			nodes[root].children = 0;
+	}
+	else
+	{
+		// branch; we order recursion to process the node that search position is in first
+		float delta = position[node.axis] - node.split;
+		unsigned int first = (delta <= 0) ? 0 : node.children;
+		unsigned int second = first ^ node.children;
+
+		// deactivate branches that no longer have items to emit to accelerate traversal
+		if ((nodes[root + 1 + first].children | nodes[root + 1 + second].children) == 0)
+			nodes[root].children = 0;
+
+		// recursion depth is bounded by tree depth (which is limited by construction)
+		kdtreeNearestTextured(nodes, root + 1 + first, points, stride, emitted_flags, position, tile_set, tile_count, face_tiles, face_tile_offset, face_tile_count, max_tiles, result, limit);
+
+		// only process the other node if it can have a match based on closest distance so far
+		if (fabsf(delta) <= limit)
+			kdtreeNearestTextured(nodes, root + 1 + second, points, stride, emitted_flags, position, tile_set, tile_count, face_tiles, face_tile_offset, face_tile_count, max_tiles, result, limit);
+	}
+}
+
 } // namespace meshopt
 
 size_t meshopt_buildMeshletsBound(size_t index_count, size_t max_vertices, size_t max_triangles)
@@ -1372,6 +1576,331 @@ size_t meshopt_buildMeshletsSpatial(struct meshopt_Meshlet* meshlets, unsigned i
 		meshlets[meshlet_offset++] = meshlet;
 
 	assert(meshlet_offset <= meshlet_bound);
+	assert(meshlet.triangle_offset + meshlet.triangle_count * 3 <= index_count && meshlet.vertex_offset + meshlet.vertex_count <= index_count);
+	return meshlet_offset;
+}
+
+static void decodeTileKey(uint64_t key, meshopt_TextureTile& tile)
+{
+	tile.texture = unsigned(key >> 8);
+	tile.y = unsigned((key >> 4) & 15);
+	tile.x = unsigned(key & 15);
+}
+
+// Writes the current meshlet geometry and its sorted tile list to the output, and prepares the meshlet state for the
+// next cluster (cumulative offsets are preserved, counts and local vertex map are reset).
+static void flushTexturedMeshlet(meshopt_Meshlet& meshlet, short* used, const unsigned int* meshlet_vertices, meshopt_TextureMeshlet* meshlets, size_t meshlet_offset, const uint64_t* tile_set, size_t tile_count, meshopt_TextureTile* tiles, size_t max_tiles)
+{
+	assert(meshlet.triangle_count > 0);
+	assert(tile_count <= max_tiles);
+
+	meshopt_TextureMeshlet& output = meshlets[meshlet_offset];
+	size_t tile_offset = meshlet_offset * max_tiles;
+
+	output.meshlet = meshlet;
+	output.tile_offset = unsigned(tile_offset);
+	output.tile_count = unsigned(tile_count);
+
+	for (size_t i = 0; i < tile_count; ++i)
+		decodeTileKey(tile_set[i], tiles[tile_offset + i]);
+
+	for (size_t i = 0; i < meshlet.vertex_count; ++i)
+		used[meshlet_vertices[meshlet.vertex_offset + i]] = -1;
+
+	meshlet.vertex_offset += meshlet.vertex_count;
+	meshlet.triangle_offset += meshlet.triangle_count * 3;
+	meshlet.vertex_count = 0;
+	meshlet.triangle_count = 0;
+}
+
+size_t meshopt_buildMeshletsTextured(struct meshopt_TextureMeshlet* meshlets, unsigned int* meshlet_vertices, unsigned char* meshlet_triangles, unsigned int* triangle_source, struct meshopt_TextureTile* tiles, const unsigned int* indices, size_t index_count, const float* vertex_positions, size_t vertex_count, size_t vertex_positions_stride, const float* face_uv, const unsigned int* face_texture, const struct meshopt_TextureGrid* grids, size_t grid_count, size_t max_tiles, size_t max_vertices, size_t max_triangles, float cone_weight)
+{
+	using namespace meshopt;
+
+	// scalar parameter validation is done before the empty-input early out
+	if (index_count % 3 != 0)
+		return SIZE_MAX;
+
+	if (max_tiles < 1 || max_tiles > 4096)
+		return SIZE_MAX;
+	if (max_vertices < 3 || max_vertices > 256)
+		return SIZE_MAX;
+	if (max_triangles < 1 || max_triangles > 512)
+		return SIZE_MAX;
+	if (!(cone_weight >= 0.f && cone_weight <= 1.f))
+		return SIZE_MAX;
+	if (vertex_positions_stride < 12 || vertex_positions_stride > 256 || vertex_positions_stride % sizeof(float) != 0)
+		return SIZE_MAX;
+	if (grid_count == 0)
+		return SIZE_MAX;
+
+	// non-empty input requires grid data; an empty input may pass a null grids pointer but still validates the count
+	if (grids != NULL)
+	{
+		for (size_t i = 0; i < grid_count; ++i)
+			if (grids[i].columns < 1 || grids[i].columns > 16 || grids[i].rows < 1 || grids[i].rows > 16)
+				return SIZE_MAX;
+	}
+	else if (index_count != 0)
+	{
+		return SIZE_MAX;
+	}
+
+	if (index_count == 0)
+		return 0;
+
+	if (meshlets == NULL || meshlet_vertices == NULL || meshlet_triangles == NULL || triangle_source == NULL || tiles == NULL ||
+	    indices == NULL || vertex_positions == NULL || face_uv == NULL || face_texture == NULL)
+		return SIZE_MAX;
+
+	size_t face_count = index_count / 3;
+	size_t vertex_stride_float = vertex_positions_stride / sizeof(float);
+
+	// validate indices and positions; this has to happen before any output is written
+	for (size_t i = 0; i < index_count; ++i)
+		if (indices[i] >= vertex_count)
+			return SIZE_MAX;
+
+	for (size_t i = 0; i < index_count; ++i)
+	{
+		const float* p = vertex_positions + vertex_stride_float * indices[i];
+
+		if (!isfinite(p[0]) || !isfinite(p[1]) || !isfinite(p[2]))
+			return SIZE_MAX;
+	}
+
+	for (size_t i = 0; i < face_count; ++i)
+		if (face_texture[i] >= grid_count)
+			return SIZE_MAX;
+
+	meshopt_Allocator allocator;
+
+	// compute and cache the per-face footprint; this validates the budget and is never recomputed during growth.
+	// The contract bounds every face to kTextureFootprintMaxTiles cells, so a fixed-size scratch is sufficient.
+	unsigned int* face_tile_offset = allocator.allocate<unsigned int>(face_count);
+	unsigned char* face_tile_count = allocator.allocate<unsigned char>(face_count);
+
+	size_t total_tiles = 0;
+
+	for (size_t i = 0; i < face_count; ++i)
+	{
+		const meshopt_TextureGrid& grid = grids[face_texture[i]];
+
+		uint64_t keys[kTextureFootprintMaxTiles];
+		size_t count = computeTextureFootprint(keys, sizeof(keys) / sizeof(keys[0]), face_uv + i * 6, face_texture[i], grid.columns, grid.rows);
+
+		if (count == SIZE_MAX || count > max_tiles)
+			return SIZE_MAX;
+
+		face_tile_offset[i] = unsigned(total_tiles);
+		face_tile_count[i] = (unsigned char)count;
+		total_tiles += count;
+	}
+
+	uint64_t* face_tiles = total_tiles ? allocator.allocate<uint64_t>(total_tiles) : NULL;
+
+	for (size_t i = 0; i < face_count; ++i)
+	{
+		const meshopt_TextureGrid& grid = grids[face_texture[i]];
+
+		size_t count = computeTextureFootprint(face_tiles + face_tile_offset[i], face_tile_count[i], face_uv + i * 6, face_texture[i], grid.columns, grid.rows);
+		assert(count == face_tile_count[i]);
+		(void)count;
+	}
+
+	TriangleAdjacency2 adjacency = {};
+	if (vertex_count > index_count && index_count < (1u << 31))
+		buildTriangleAdjacencySparse(adjacency, indices, index_count, vertex_count, allocator);
+	else
+		buildTriangleAdjacency(adjacency, indices, index_count, vertex_count, allocator);
+
+	// live triangle counts alias adjacency.counts, matching meshopt_buildMeshletsFlex
+	unsigned int* live_triangles = adjacency.counts;
+
+	unsigned char* emitted_flags = allocator.allocate<unsigned char>(face_count);
+	memset(emitted_flags, 0, face_count);
+
+	Cone* triangles = allocator.allocate<Cone>(face_count);
+	float mesh_area = computeTriangleCones(triangles, indices, index_count, vertex_positions, vertex_count, vertex_positions_stride);
+
+	float triangle_area_avg = face_count == 0 ? 0.f : mesh_area / float(face_count) * 0.5f;
+	float meshlet_expected_radius = sqrtf(triangle_area_avg * max_triangles) * 0.5f;
+
+	unsigned int* kdindices = allocator.allocate<unsigned int>(face_count);
+	for (size_t i = 0; i < face_count; ++i)
+		kdindices[i] = unsigned(i);
+
+	KDNode* nodes = allocator.allocate<KDNode>(face_count * 2);
+	kdtreeBuild(0, nodes, face_count * 2, &triangles[0].px, sizeof(Cone) / sizeof(float), kdindices, face_count, /* leaf_size= */ 8, 0);
+
+	float cornerx = FLT_MAX, cornery = FLT_MAX, cornerz = FLT_MAX;
+
+	for (size_t i = 0; i < face_count; ++i)
+	{
+		const Cone& tri = triangles[i];
+
+		cornerx = cornerx > tri.px ? tri.px : cornerx;
+		cornery = cornery > tri.py ? tri.py : cornery;
+		cornerz = cornerz > tri.pz ? tri.pz : cornerz;
+	}
+
+	unsigned int initial_seed = ~0u;
+	float initial_score = FLT_MAX;
+
+	for (size_t i = 0; i < face_count; ++i)
+	{
+		const Cone& tri = triangles[i];
+
+		float dx = tri.px - cornerx, dy = tri.py - cornery, dz = tri.pz - cornerz;
+		float score = sqrtf(dx * dx + dy * dy + dz * dz);
+
+		if (initial_seed == ~0u || score < initial_score)
+		{
+			initial_seed = unsigned(i);
+			initial_score = score;
+		}
+	}
+
+	short* used = allocator.allocate<short>(vertex_count);
+	clearUsed(used, vertex_count, indices, index_count);
+
+	// current meshlet tile set; sorted and unique, at most max_tiles entries
+	uint64_t* tile_set = allocator.allocate<uint64_t>(max_tiles);
+	size_t tile_count = 0;
+
+	meshopt_Meshlet meshlet = {};
+	size_t meshlet_offset = 0;
+	Cone meshlet_cone_acc = {};
+	bool initial_pending = true;
+
+	for (;;)
+	{
+		Cone meshlet_cone = getMeshletCone(meshlet_cone_acc, meshlet.triangle_count);
+
+		unsigned int best_triangle = ~0u;
+
+		if (initial_pending)
+			best_triangle = initial_seed;
+		else
+			best_triangle = getNeighborTriangleTextured(meshlet, meshlet_cone, meshlet_vertices, indices, adjacency, triangles, live_triangles, used, meshlet_expected_radius, cone_weight, emitted_flags, tile_set, tile_count, face_tiles, face_tile_offset, face_tile_count, max_tiles);
+
+		// adjacency candidates are exhausted or none fit the budget; fall back to spatial search which skips
+		// candidates that do not fit instead of stopping at the first rejection
+		if (best_triangle == ~0u)
+		{
+			float position[3] = {meshlet_cone.px, meshlet_cone.py, meshlet_cone.pz};
+			unsigned int index = ~0u;
+			float distance = FLT_MAX;
+
+			kdtreeNearestTextured(nodes, 0, &triangles[0].px, sizeof(Cone) / sizeof(float), emitted_flags, position, tile_set, tile_count, face_tiles, face_tile_offset, face_tile_count, max_tiles, index, distance);
+
+			best_triangle = index;
+		}
+
+		// no triangle can be added to the current meshlet (either the mesh is done or the budget is exhausted)
+		if (best_triangle == ~0u)
+		{
+			if (meshlet.triangle_count == 0)
+				break;
+
+			flushTexturedMeshlet(meshlet, used, meshlet_vertices, meshlets, meshlet_offset, tile_set, tile_count, tiles, max_tiles);
+			meshlet_offset++;
+			tile_count = 0;
+			memset(&meshlet_cone_acc, 0, sizeof(meshlet_cone_acc));
+			continue;
+		}
+
+		unsigned int a = indices[best_triangle * 3 + 0], b = indices[best_triangle * 3 + 1], c = indices[best_triangle * 3 + 2];
+		assert(a < vertex_count && b < vertex_count && c < vertex_count);
+
+		int best_extra = (used[a] < 0) + (used[b] < 0) + (used[c] < 0);
+
+		// when the current meshlet is full we flush it and start a new one with the same triangle; since the new tile
+		// set is empty, the candidate (whose own footprint is within max_tiles) always fits
+		if (meshlet.vertex_count + best_extra > max_vertices || meshlet.triangle_count >= max_triangles)
+		{
+			flushTexturedMeshlet(meshlet, used, meshlet_vertices, meshlets, meshlet_offset, tile_set, tile_count, tiles, max_tiles);
+			meshlet_offset++;
+			tile_count = 0;
+			memset(&meshlet_cone_acc, 0, sizeof(meshlet_cone_acc));
+
+			best_extra = (used[a] < 0) + (used[b] < 0) + (used[c] < 0);
+		}
+
+		// append triangle to the current meshlet (capacity is guaranteed by the flush above)
+		short& av = used[a];
+		short& bv = used[b];
+		short& cv = used[c];
+
+		if (av < 0)
+		{
+			av = short(meshlet.vertex_count);
+			meshlet_vertices[meshlet.vertex_offset + meshlet.vertex_count++] = a;
+		}
+
+		if (bv < 0)
+		{
+			bv = short(meshlet.vertex_count);
+			meshlet_vertices[meshlet.vertex_offset + meshlet.vertex_count++] = b;
+		}
+
+		if (cv < 0)
+		{
+			cv = short(meshlet.vertex_count);
+			meshlet_vertices[meshlet.vertex_offset + meshlet.vertex_count++] = c;
+		}
+
+		meshlet_triangles[meshlet.triangle_offset + meshlet.triangle_count * 3 + 0] = (unsigned char)av;
+		meshlet_triangles[meshlet.triangle_offset + meshlet.triangle_count * 3 + 1] = (unsigned char)bv;
+		meshlet_triangles[meshlet.triangle_offset + meshlet.triangle_count * 3 + 2] = (unsigned char)cv;
+		triangle_source[meshlet.triangle_offset / 3 + meshlet.triangle_count] = unsigned(best_triangle);
+		meshlet.triangle_count++;
+
+		// merge the face footprint into the meshlet tile set (union budget was checked during selection)
+		tile_count = mergeTileSet(tile_set, tile_count, &face_tiles[face_tile_offset[best_triangle]], face_tile_count[best_triangle]);
+		assert(tile_count <= max_tiles);
+
+		initial_pending = false;
+
+		// remove emitted triangle from adjacency data, updating live triangle counts as a byproduct
+		for (size_t k = 0; k < 3; ++k)
+		{
+			unsigned int index = indices[best_triangle * 3 + k];
+
+			unsigned int* neighbors = &adjacency.data[0] + adjacency.offsets[index];
+			size_t neighbors_size = adjacency.counts[index];
+
+			for (size_t i = 0; i < neighbors_size; ++i)
+			{
+				unsigned int tri = neighbors[i];
+
+				if (tri == best_triangle)
+				{
+					neighbors[i] = neighbors[neighbors_size - 1];
+					adjacency.counts[index]--;
+					break;
+				}
+			}
+		}
+
+		meshlet_cone_acc.px += triangles[best_triangle].px;
+		meshlet_cone_acc.py += triangles[best_triangle].py;
+		meshlet_cone_acc.pz += triangles[best_triangle].pz;
+		meshlet_cone_acc.nx += triangles[best_triangle].nx;
+		meshlet_cone_acc.ny += triangles[best_triangle].ny;
+		meshlet_cone_acc.nz += triangles[best_triangle].nz;
+
+		assert(!emitted_flags[best_triangle]);
+		emitted_flags[best_triangle] = 1;
+	}
+
+	if (meshlet.triangle_count)
+	{
+		flushTexturedMeshlet(meshlet, used, meshlet_vertices, meshlets, meshlet_offset, tile_set, tile_count, tiles, max_tiles);
+		meshlet_offset++;
+	}
+
+	assert(meshlet_offset <= face_count);
 	assert(meshlet.triangle_offset + meshlet.triangle_count * 3 <= index_count && meshlet.vertex_offset + meshlet.vertex_count <= index_count);
 	return meshlet_offset;
 }

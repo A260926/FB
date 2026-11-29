@@ -306,6 +306,35 @@ The `fill_weight` parameter (typically between 0 and 1, although values higher t
 
 When the resulting meshlets are used to generate hardware-specific acceleration structures, using fast trace (e.g. `VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR`) builds results in maximum performance; if build performance is important, using `meshopt_optimizeMeshlet` can help improve ray tracing performance when using fast build (e.g. `VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR`), although the tracing performance will still be lower than with fast trace builds.
 
+### Texture-aware meshlets
+
+When materials are stored in a tile-based texture atlas, each meshlet only needs the texture tiles that its triangles actually sample. `meshopt_buildMeshletsTextured` builds meshlets that, in addition to the vertex and triangle limits, are constrained by a per-meshlet tile budget, and publishes the exact set of tiles used by each meshlet. Unlike splitting clusters purely by vertex/triangle count, this avoids packing unrelated tiles into the same cluster, and unlike summing per-face tile counts it only charges each shared tile once (the budget is applied to the union of the tile sets).
+
+Textures are indexed by a `meshopt_TextureGrid` (columns/rows, each in [1, 16]) that describes a repeating atlas, and a tile is identified by `meshopt_TextureTile` `(texture, x, y)`; the same `(x, y)` on different textures is a different tile. Per-face UVs are associated with source face indices (not vertex indices), so a face may have UV seams relative to its neighbors:
+
+```c++
+meshopt_TextureGrid grids[2] = {{4, 4}, {4, 4}};
+
+size_t max_meshlets = meshopt_buildMeshletsBound(indices.size(), max_vertices, max_triangles);
+std::vector<meshopt_TextureMeshlet> meshlets(max_meshlets);
+std::vector<unsigned int> meshlet_vertices(indices.size());
+std::vector<unsigned char> meshlet_triangles(indices.size());
+std::vector<unsigned int> triangle_source(indices.size() / 3);
+std::vector<meshopt_TextureTile> tiles(indices.size() / 3 * max_tiles);
+
+size_t meshlet_count = meshopt_buildMeshletsTextured(meshlets.data(), meshlet_vertices.data(), meshlet_triangles.data(),
+    triangle_source.data(), tiles.data(), indices.data(), indices.size(), &vertices[0].x, vertices.size(), sizeof(Vertex),
+    face_uv.data(), face_texture.data(), grids, 2, max_tiles, max_vertices, max_triangles, cone_weight);
+```
+
+`face_uv` holds 6 floats per face (`u0, v0, u1, v1, u2, v2`) and `face_texture` holds the grid index per face. The tile set of a face is the set of grid cells whose positive-area intersection with the unwrapped UV triangle is non-empty; UVs may be negative, cross multiple periods, or be mirrored, and grid-line contacts that only touch without positive area do not contribute. Cells are wrapped modulo `columns`/`rows` and de-duplicated across textures.
+
+Each output `meshopt_TextureMeshlet` embeds a regular `meshopt_Meshlet` plus `tile_offset`/`tile_count` into the shared `tiles` array (each meshlet's slice is `max_tiles` entries). The tile list is sorted and de-duplicated in `(texture, y, x)` order and is exactly the union of the tile sets of the meshlet triangles; a meshlet's `tile_count` never exceeds `max_tiles`. `triangle_source[meshlet.triangle_offset / 3 + i]` stores the index of the source face for each output triangle, so per-face attributes (including the original UVs) can be recovered; duplicate faces keep distinct source indices. Invalid input, or any single face whose own footprint exceeds `max_tiles`, makes the call return `SIZE_MAX` without modifying any output buffer.
+
+Candidates that would exceed the tile budget are skipped during cluster growth so that other candidates can still be added; the builder reuses the existing adjacency, spatial search, and cone-based scoring, adding the union tile budget as an additional admission constraint. The legacy `meshopt_buildMeshlets` and related entry points are unchanged.
+
+`meshopt_computeTextureFootprint` exposes the same coverage computation for a single triangle, returning the sorted, de-duplicated tile list (or `SIZE_MAX` when the capacity is insufficient or the input is invalid).
+
 ### Point cloud clusterization
 
 Both of the meshlet algorithms are designed to work with triangle meshes. In some cases, splitting a point cloud into fixed size clusters can be useful; the resulting point clusters could be rendered via mesh or compute shaders, or the resulting subdivision can be used to parallelize point processing while maintaining locality of points. To that end, this library provides `meshopt_spatialClusterPoints` algorithm:
