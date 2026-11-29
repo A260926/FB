@@ -1,0 +1,5 @@
+CPU runtime export from https://github.com/keith2018/SoftGLRender at 7efae8d50a5aedb473f5a1284d85c6fb04453dbf.
+
+The renderer, shared interfaces, Base support, GLM 0.9.9.9 with copying.txt, stb_image 2.27/stb_image_write 1.16 with embedded licenses, RSA MD5 sources/notices, and project MIT LICENSE are included. Viewer/GPU/window integrations, models and unused dependency build/test trees are omitted. No gitlinks, runtime package fetches or external image assets are required.
+
+Original source bytes were checked against the fixed source archive before applying the one-line support.patch: RendererSoft owns a two-worker ThreadPool for the authorized resource window. Other selected production source remains unchanged. Build support selects the existing scalar path with GLM pure aligned types and supplies missing transitive standard headers; it does not change rendering algorithms. Build is sequential. Run bash task_support/run.sh baseline for the original real four-sample draw/depth check. The target requires new patch implementation and tests described in task_support/patch_contract.md; none is supplied here.
