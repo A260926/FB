@@ -1,0 +1,5 @@
+vendor
+
+# Keep pinned offline module sources in the initial snapshot.
+!vendor/
+!vendor/**

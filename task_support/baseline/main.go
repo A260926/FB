@@ -1,0 +1,8 @@
+package main
+import("bytes";"fmt";"io";"os";mp4 "github.com/abema/go-mp4";"github.com/abema/go-mp4/task_support/fixture")
+func must(ok bool,s string){if !ok{panic(s)}}
+func main(){
+ f,e:=os.Open("testdata/sample.mp4");must(e==nil,"sample open");defer f.Close();p,e:=mp4.Probe(f);must(e==nil&&len(p.Tracks)==2&&p.Timescale==1000&&p.Duration==1024,"sample probe");must(len(p.Tracks[0].Samples)==10&&p.Tracks[0].Samples[0].Size==3679,"sample count");fmt.Println("PROBE tracks=2 movie_timescale=1000 video_samples=10 first_size=3679 PASS")
+ f2,e:=os.Open("testdata/sample_fragmented_muxed.mp4");must(e==nil,"fragment open");defer f2.Close();q,e:=mp4.Probe(f2);must(e==nil&&len(q.Segments)==4,"fragment probe");must(q.Segments[0].TrackID==1&&q.Segments[1].TrackID==2&&q.Segments[0].Size==1466&&q.Segments[1].Size==1150,"segment numbers");fmt.Println("FRAGMENT trafs=4 first_video_bytes=1466 first_audio_bytes=1150 PASS")
+ data:=fixture.Simple();r:=bytes.NewReader(data);bs,e:=mp4.ExtractBoxWithPayload(r,nil,mp4.BoxPath{mp4.BoxTypeMoof(),mp4.BoxTypeTraf(),mp4.BoxTypeTrun()});must(e==nil&&len(bs)==1,"trun");run:=bs[0].Payload.(*mp4.Trun);must(run.SampleCount==2,"samples");off:=int(run.DataOffset);must(off>8&&off+8==len(data)&&string(data[off:])=="A001B002","physical bytes");out,e:=os.CreateTemp(".task-build","copy-*.mp4");must(e==nil,"output");defer os.Remove(out.Name());defer out.Close();boxes,e:=mp4.ExtractBoxes(r,nil,[]mp4.BoxPath{{mp4.BoxTypeMoof()},{mp4.BoxTypeMdat()}});must(e==nil&&len(boxes)==2,"two boxes");w:=mp4.NewWriter(out);for _,b:=range boxes{must(w.CopyBox(r,b)==nil,"CopyBox")};out.Seek(0,io.SeekStart);got,e:=io.ReadAll(out);must(e==nil&&bytes.Equal(got,data),"copy normal");fmt.Printf("NORMAL_COPY samples=2 payload=A001B002 bytes=%d PASS\n",len(got))
+}
