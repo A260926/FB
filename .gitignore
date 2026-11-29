@@ -1,0 +1,73 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool, specifically when used with LiteIDE
+*.out
+
+# Dependency directories (remove the comment below to include it)
+# vendor/
+
+.vscode
+*.plist
+changelog.yml
+.chglog.yml
+__debug_*
+test*
+CHANGELOG.md
+.gocache
+OPC/
+
+# Track fixed public source and fixtures required by the prepared snapshot.
+!/internal/
+!/internal/testdata/
+!/internal/testdata/clang-386-darwin-exec-with-rpath.base64
+!/internal/testdata/clang-386-darwin.obj.base64
+!/internal/testdata/clang-amd64-darwin-exec-with-rpath.base64
+!/internal/testdata/clang-amd64-darwin.obj.base64
+!/internal/testdata/dic.cc
+!/internal/testdata/dic.o
+!/internal/testdata/fat-gcc-386-amd64-darwin-exec.base64
+!/internal/testdata/gcc-386-darwin-exec.base64
+!/internal/testdata/gcc-amd64-darwin-exec-debug.base64
+!/internal/testdata/gcc-amd64-darwin-exec.base64
+!/internal/testdata/hello.c
+!/internal/testdata/test.swift
+!/vendor/
+!/vendor/github.com/
+!/vendor/github.com/blacktop/
+!/vendor/github.com/blacktop/go-dwarf/
+!/vendor/github.com/blacktop/go-dwarf/testdata/
+!/vendor/github.com/blacktop/go-dwarf/testdata/bitfields.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/bitfields.elf4
+!/vendor/github.com/blacktop/go-dwarf/testdata/cppunsuptypes.cc
+!/vendor/github.com/blacktop/go-dwarf/testdata/cppunsuptypes.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/cycle.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/cycle.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/debug_rnglists
+!/vendor/github.com/blacktop/go-dwarf/testdata/line-clang-dwarf5.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/line-clang.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/line-gcc-dwarf5.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/line-gcc-win.bin
+!/vendor/github.com/blacktop/go-dwarf/testdata/line-gcc.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/line1.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/line1.h
+!/vendor/github.com/blacktop/go-dwarf/testdata/line2.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/ranges.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/ranges.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/rnglistx.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/rnglistx.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/split.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/split.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/typedef.c
+!/vendor/github.com/blacktop/go-dwarf/testdata/typedef.elf
+!/vendor/github.com/blacktop/go-dwarf/testdata/typedef.elf4
+!/vendor/github.com/blacktop/go-dwarf/testdata/typedef.elf5
+!/vendor/github.com/blacktop/go-dwarf/testdata/typedef.macho
+!/vendor/github.com/blacktop/go-dwarf/testdata/typedef.macho4
