@@ -1,0 +1,4 @@
+<root> = <tag id=1>|<tag id=1>
+<root> = <tag>|<tag>
+<tag> = a
+<tag> = b

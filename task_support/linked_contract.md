@@ -1,0 +1,21 @@
+# Linked grammar IDs
+
+Add `void Grammar::SetLinkedIDs(bool enabled)` (default false, called before Read). Add mutators/grammar/linked_ids.h and linked_ids.cpp declaring/defining:
+
+```
+bool ValidateLinkedSample(Grammar& grammar, const Sample& sample, std::string* error);
+bool LinkedSplice(Grammar& grammar, Sample* destination,
+                  const std::vector<size_t>& destination_path,
+                  const Sample& donor, const std::vector<size_t>& donor_path,
+                  std::string* error);
+```
+
+Paths are zero-based TreeNode.children indices from the root; the empty path selects the root. Destination and donor are valid linked samples for the same grammar. Source and destination nodes must be SYMBOLTYPE with the same Symbol identity, otherwise return false. A selected descendant of a linked copy may be replaced: propagate that exact edit to all corresponding descendants in its same-rule ID peers, recursively across containing linked groups. A rule-instance's IDs do not bind another instance. Propagate the selected edit, never repair by arbitrarily preferring the first peer. All results are separately owned copies. All original nodes outside the resulting closure retain their rule choice and bytes. Donor and stored mutation contexts remain unchanged. All four production mutation operations must honor the same invariant in linked mode. In particular random Splice reuses LinkedSplice's edit machinery. Existing randomness and candidate weighting in loose mode remain unchanged.
+
+Retain actual selected production identity on each nonrepeat SYMBOLTYPE node, starting in GenerateTree (not reconstructed afterwards), and carry it through deep copy, assignment, Replace, repeat operations and serialization. Strict grammar mode rejects ID groups involving different symbols. Corresponding peer subtrees must have the same rule choices, structure and strings; equal text alone is insufficient. Repeat children remain ordered with independent ownership. Dynamic generation, string/hex constants and recursive grammars retain existing semantics and MAX_DEPTH limit.
+
+Linked samples preserve the existing uint64 target-text-length plus actual target-text bytes prefix. The tree suffix has an explicit version and exact grammar binding, production choices, ordered children and enough information to validate group scopes. Do not serialize addresses; ambiguous productions with identical RHS but different IDs are distinct. Binding must distinguish rule order, RHS constants, symbol names, IDs and repeat semantics; document the encoding. Linked DecodeSample returns nullptr on unsupported version, wrong grammar binding, invalid rule shapes, group mismatch, text/tree mismatch, truncation, trailing bytes, >1MiB sample or depth>100, without publishing a partial tree. ValidateLinkedSample also reports a nonempty diagnostic. Linked mode rejects legacy samples lacking witnesses; loose mode still reads and emits the original format. Generation/encoding failure may throw std::runtime_error before changing the output Sample. LinkedSplice rejection returns false with a diagnostic and leaves destination byte-for-byte unchanged. Valid linked samples are immutable inputs to validation; never make validation itself fix them.
+
+Add task_tests/linked_ids_test.cpp registering task_cases and task_case_count using task_support/check.h. Groups are linked_edit, linked_codec, linked_mutator; each case returns 0 and uses TASK_CHECK. Include an ambiguous pair of productions with the same shape but different ID relationships, second-copy edits, nested binding closure, equal numeric IDs in independent instances, repeat edits and cross-sample splice, malformed/wrong-grammar input, successful retry and source/context isolation. Random tests must actually run GrammarMutator::Mutate and detect local edits without replacing every root.
+
+Add examples/linked_example.cpp defining `int RunLinkedExample(const char* dir)` (0 on success; directory already exists and is empty). It reads fixtures/linked.grammar, enables linked mode, generates a|a using rule 0, encodes and decodes it, then splices b into its second tag via LinkedSplice. Save before.sample, after.sample and after.txt (exactly b|b, no newline). The caller clears output before running and independently decodes both samples. Do not change task_support fixtures or weaken its runner.
