@@ -1,0 +1,6 @@
+Build/run needs CMake, a C99 compiler and the system pthread library. No runtime download is needed.
+`bash task_support/run.sh baseline` builds the unchanged portable scalar production decoder, decodes testdata/normal.m2v via whole, 1-byte and 37-byte inputs, and asserts all frame hashes, identities and a normal numeric sum.
+`bash task_support/run.sh target` requires tests/slice_workers_cases.c and examples/slice_workers_demo.c. It compiles and runs all three assertion groups, runs the new example against the fixture in native and converted modes, then reruns the baseline.
+The scaffold CMake explicitly adds libmpeg2/slice_workers.c when it exists. The original upstream build should also be updated when implementing the feature.
+The normal video fixture was generated from repro/generate_yuv.c. Its exact encoder command, provenance, license and SHA256 are recorded in repro/fixture.json. The already encoded file is included: ffmpeg is only a fixture generation tool and is not needed to build/run.
+The local config header selects the portable C path without changing upstream source. Files under repro/ and task_support/ and the synthetic fixture are offered under CC0-1.0; original library source remains covered by its own GPL license.

@@ -1,0 +1,84 @@
+{
+  "kind": "synthetic_normal_video",
+  "license": "CC0-1.0",
+  "source_generator": "repro/generate_yuv.c",
+  "input": "12 frames, 64x64 yuv420p @25fps",
+  "encoder": "ffmpeg version 8.1.2 Copyright (c) 2000-2026 the FFmpeg developers",
+  "generation_command": "cc repro/generate_yuv.c -o generate_yuv && ./generate_yuv > normal.yuv; ffmpeg -f rawvideo -pixel_format yuv420p -video_size 64x64 -framerate 25 -i normal.yuv -frames:v 12 -c:v mpeg2video -q:v 4 -g 6 -bf 2 -slices 4 -f mpeg2video testdata/normal.m2v; append 00 00 01 b7 sequence_end",
+  "runtime_dependency": "none: encoded fixture is included; ffmpeg is not needed to build/run",
+  "sha256": "762dc80ef9508553b0948a88b0a275c955b4f16663d3c76bde8b615a816f42ac",
+  "picture_slice_codes": [
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ],
+    [
+      1,
+      2,
+      3,
+      4
+    ]
+  ]
+}
