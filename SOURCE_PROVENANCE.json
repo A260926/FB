@@ -1,0 +1,1161 @@
+{
+  "repo": "fogleman/Craft",
+  "commit": "d6888a6e1e54340358ce25b1220f410541360b6b",
+  "gitlinks": [],
+  "gitmodules": false,
+  "excluded": [],
+  "files": [
+    {
+      "path": ".gitignore",
+      "mode": "100644",
+      "git_blob": "cbe928f7ccbac706313b18cbf731590b69c4a0c3",
+      "sha256": "fd8493e764f27a30f0ec6131cc999c9743fa5a7cee581b5a38de6afda1c34950"
+    },
+    {
+      "path": "CMakeLists.txt",
+      "mode": "100644",
+      "git_blob": "851ae3ad7f372f326a90fa587b0120e3e7a04ad9",
+      "sha256": "14314b0475fb349312d5ea06c8605a086e43f37c5e02daf22a38872b1ec18017"
+    },
+    {
+      "path": "LICENSE.md",
+      "mode": "100644",
+      "git_blob": "56e8d993b58c84c62207ad6937c284b60ef90ff2",
+      "sha256": "948d8aadcd2b4417d9a9467e95d647a197f3906ca8de11e05701e26adf056305"
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "git_blob": "4972ccfd1d8284fea924bf8cf33074c4f8f6c089",
+      "sha256": "7137cb2be0a38ef39dc82ddb8793b5b4899c1de9b502f353e74e211e93c95b7d"
+    },
+    {
+      "path": "builder.py",
+      "mode": "100644",
+      "git_blob": "990ed750bfa87a0a70bec9bf3cdfc2a91169f81f",
+      "sha256": "44b1a110522678fb78597196d08f155a7804c792ddb405d06d40b37a5d89529a"
+    },
+    {
+      "path": "deps/glew/LICENSE.txt",
+      "mode": "100644",
+      "git_blob": "f7078042e95053d8e5b28a9d2024f43ddddfe89d",
+      "sha256": "8991cd11befec7c6a63662700f03c0cc42e864b6e77c7e70b80297c951a7f0ff"
+    },
+    {
+      "path": "deps/glew/include/GL/glew.h",
+      "mode": "100644",
+      "git_blob": "f72a85a58b9367d0528d430afa85ace74c8b62eb",
+      "sha256": "d9f8a508676c23b443a40a2bb56381ce694ce5798adc87ff037a118dfcf4ab68"
+    },
+    {
+      "path": "deps/glew/include/GL/glxew.h",
+      "mode": "100644",
+      "git_blob": "9335b27bcc2a059858947a50e87d740e5e1147b0",
+      "sha256": "6efa1d2e7b164aaa6b6613f940aa8f1202ba94401e0e36115fffb9290fe8bc2c"
+    },
+    {
+      "path": "deps/glew/include/GL/wglew.h",
+      "mode": "100644",
+      "git_blob": "c0f59f56da9c0399ba8c17ca87e22a576531b424",
+      "sha256": "77ed83a6e52f7bb3fad9ed6def5dea3264fc54e9635b5f3e77780e926d57d2a2"
+    },
+    {
+      "path": "deps/glew/src/glew.c",
+      "mode": "100644",
+      "git_blob": "cf430f80b46df81d2224fdf774a58740ad3a84e2",
+      "sha256": "97175ce453c0d2f0137d6aa94cbbf041fd650c2f654618a7b01fef1d938eacda"
+    },
+    {
+      "path": "deps/glew/src/glewinfo.c",
+      "mode": "100644",
+      "git_blob": "d7a733cedb6ed7cd0bd5346db07f63d86d89659f",
+      "sha256": "6c7343b68f4537337fcbd40420f85763cc3fb11e5fad5842a2ba9841b390f72f"
+    },
+    {
+      "path": "deps/glew/src/visualinfo.c",
+      "mode": "100644",
+      "git_blob": "b8bb59ef6084b91e78d870c74f1d7e0d06462164",
+      "sha256": "5f57c851038de8f732b7c34090b0e67a40e19328c98389f9cc61fb11ab27404c"
+    },
+    {
+      "path": "deps/glfw/.gitignore",
+      "mode": "100644",
+      "git_blob": "3ba142ef734f07c9b9d54add7d9581dc97793225",
+      "sha256": "12a5d5a7363c462eaa77f961a62b8d90ef1bffcbb54ac0b83ca18bc5b9f72a18"
+    },
+    {
+      "path": "deps/glfw/CMake/MacOSXBundleInfo.plist.in",
+      "mode": "100644",
+      "git_blob": "684ad79087f2baaf4374530e6ecf3fdef82959c6",
+      "sha256": "19fe6a501764fc2f37f998a53d6422c1a64ea16c8e7c844153c617ab4cf6142b"
+    },
+    {
+      "path": "deps/glfw/CMake/amd64-mingw32msvc.cmake",
+      "mode": "100644",
+      "git_blob": "705e251d3917f3787eca55aa3b3b0e303aee548f",
+      "sha256": "e6774037e5ba0ca1f51a651c963a6384a1a36c090cd03b87951ea6937f47df8b"
+    },
+    {
+      "path": "deps/glfw/CMake/i586-mingw32msvc.cmake",
+      "mode": "100644",
+      "git_blob": "393ddbda3019706378b25bb3d1abb634a3936866",
+      "sha256": "275f75b912a1270c32b781174ee34787420d2eaf96c4df3d30bbbe370cb10484"
+    },
+    {
+      "path": "deps/glfw/CMake/i686-pc-mingw32.cmake",
+      "mode": "100644",
+      "git_blob": "9a46aef7b3457c8382fe16b3ad2e5a776f7f5f7d",
+      "sha256": "b26de0278753f65217f21b31b0ab9ed0ebef92261eda7f0b7e7527aed74ca90d"
+    },
+    {
+      "path": "deps/glfw/CMake/i686-w64-mingw32.cmake",
+      "mode": "100644",
+      "git_blob": "9bd60936de2ed08f365601fbbfe404adbb37853a",
+      "sha256": "3c1feab3b66fe2bc235c4e10f1aeaa6a5485c83364a6c713052a84630710e0af"
+    },
+    {
+      "path": "deps/glfw/CMake/modules/FindEGL.cmake",
+      "mode": "100644",
+      "git_blob": "83bb9e36b57855adee3cecf0319d106ab0d7db08",
+      "sha256": "95a93539dd010cea0412acf6e4c09c8c07094a6d17abf3b821b781d8ec09ace0"
+    },
+    {
+      "path": "deps/glfw/CMake/modules/FindGLESv1.cmake",
+      "mode": "100644",
+      "git_blob": "70d3eb9fcb34e2a9cb6af555b3b1699b92771515",
+      "sha256": "8107baa26c920a4387216b53f2978e9a57eb7b5473a61e3678888a1198de69a9"
+    },
+    {
+      "path": "deps/glfw/CMake/modules/FindGLESv2.cmake",
+      "mode": "100644",
+      "git_blob": "ff5ba954c6e44884603c5d1872bc74e09c20ef56",
+      "sha256": "c348a10e26ccf2b00cc6250f5e97c12014587a40a64b0360b18cfc56812ec0f1"
+    },
+    {
+      "path": "deps/glfw/CMake/modules/FindMir.cmake",
+      "mode": "100644",
+      "git_blob": "b1a495ba191db856c27e790cecd100a7288eeb89",
+      "sha256": "d5969336275113a872da8c60d2a303bb8d60c235521180b141ad41ad5f1162ab"
+    },
+    {
+      "path": "deps/glfw/CMake/modules/FindWayland.cmake",
+      "mode": "100644",
+      "git_blob": "f93218b8739e66a50678a4b6965231438b87692f",
+      "sha256": "fd76b3e08aae1dcaaf883acf4bdf1cf872e9b81bd902f4124873b57fad71d5c5"
+    },
+    {
+      "path": "deps/glfw/CMake/modules/FindXKBCommon.cmake",
+      "mode": "100644",
+      "git_blob": "0f571eeacb5cd91d4ef72a89a066142e5a6a0d0a",
+      "sha256": "6efde4707a7ee1cc9837e558c8c5a231cb4aaf04adb05fe94056c232e44fdc22"
+    },
+    {
+      "path": "deps/glfw/CMake/x86_64-w64-mingw32.cmake",
+      "mode": "100644",
+      "git_blob": "84b2c701ec1d9e2ee0b72f3031cfccb4a81d205e",
+      "sha256": "5ea79bd202f85701ff915f4986549a63a5ed4935cd7d3bf167df42fb7f80b26a"
+    },
+    {
+      "path": "deps/glfw/CMakeLists.txt",
+      "mode": "100644",
+      "git_blob": "8f0d665095ba72468891e0fa8c4f3e81f45e9cc6",
+      "sha256": "6d34346c08b63f23a1f81d35401f7d8807e99cf4df3478b018e95a1866724b90"
+    },
+    {
+      "path": "deps/glfw/COPYING.txt",
+      "mode": "100644",
+      "git_blob": "b30c701580eba08dfd4470568ac360810a7c21c6",
+      "sha256": "da2fb2c802537710cdebe8881b55356d07b88a6dbd7e4b912ac3091f8e6b5f6a"
+    },
+    {
+      "path": "deps/glfw/README.md",
+      "mode": "100644",
+      "git_blob": "3cd9884c648fc8454a71a4ffe8671d494e99bcc0",
+      "sha256": "2a6a140d5769034cafa45db36890697a5e888ec1f75d9c3442de6593711f667f"
+    },
+    {
+      "path": "deps/glfw/cmake_uninstall.cmake.in",
+      "mode": "100644",
+      "git_blob": "4ea57b1cfb6c476f152a505710973005bb118870",
+      "sha256": "4b90bee4fba7a2fbd101f896d11b07c6b79635fc6961d4e0e0f31cc3cb1bc059"
+    },
+    {
+      "path": "deps/glfw/deps/EGL/eglext.h",
+      "mode": "100644",
+      "git_blob": "bd51114bd67dff3b47ab23e03463623d08df3fba",
+      "sha256": "bbbba8c564dd25e62cd3adc9ab84fb5c413aeaae2836497822491a5b73ad2018"
+    },
+    {
+      "path": "deps/glfw/deps/GL/glext.h",
+      "mode": "100644",
+      "git_blob": "e619fa3c11f6f84fbdb1676212342132b8d59a79",
+      "sha256": "e70bb3674ba362f4fd48cc8fa340afd5fff1b85b5ff9539a54a554dd9fb5becc"
+    },
+    {
+      "path": "deps/glfw/deps/GL/glxext.h",
+      "mode": "100644",
+      "git_blob": "174fc2186e0e2c5a431c5aed797ec471961d6f34",
+      "sha256": "f3f6888e721cfd0b4a758c50196cad70e2f86a89c4f3f088264480cab0c5efde"
+    },
+    {
+      "path": "deps/glfw/deps/GL/wglext.h",
+      "mode": "100644",
+      "git_blob": "daba41091c4422269affb7583b88f22139142650",
+      "sha256": "8647329e5dcaf83bf6388d5d73f83b7a15cf33ac92a1768122f2cad592be4b3a"
+    },
+    {
+      "path": "deps/glfw/deps/KHR/khrplatform.h",
+      "mode": "100644",
+      "git_blob": "c9e6f17d3434177459142f05e81285bd68103535",
+      "sha256": "7631de0f2ce64747bfd893486eaa41aa08b9e8c5e5c6501b81c045c6ebf04b2a"
+    },
+    {
+      "path": "deps/glfw/deps/getopt.c",
+      "mode": "100644",
+      "git_blob": "9743046f91045f049a3056562d9302f1ba4ddff8",
+      "sha256": "170fbc3e023f7a4499b3407c3633f8d4a2d8bcba9d8f3d90a44cc2316d75378d"
+    },
+    {
+      "path": "deps/glfw/deps/getopt.h",
+      "mode": "100644",
+      "git_blob": "e1eb540fd9d4a8ef2cbf9a17752f1cd26d37ca1b",
+      "sha256": "17999999aa29bca7239fee8d1c2fc98fb85682dc38d4f793b46e084f777401bd"
+    },
+    {
+      "path": "deps/glfw/deps/glad.c",
+      "mode": "100644",
+      "git_blob": "e5b643f7368740390a4cfc890c265a86267e1064",
+      "sha256": "f778fb89c8ce1ac65f1877d779a20c706af3b76f1b3b99d2e32a5ca5e4271ae6"
+    },
+    {
+      "path": "deps/glfw/deps/glad/glad.h",
+      "mode": "100644",
+      "git_blob": "8ede0522fbbe0a8d290a2c4891fd6d07dd81e86b",
+      "sha256": "24519f2d6b4a227c9dad26d5bd5c391f6a80ca50f121d79722d8af46b50fba80"
+    },
+    {
+      "path": "deps/glfw/deps/linmath.h",
+      "mode": "100644",
+      "git_blob": "ec63a040a50180866f64286af2a0932bbb4055cd",
+      "sha256": "576d892d64ea6ed5adfef6e1d9da5d532c7a098adbab79445d3d2d8e9d8c816d"
+    },
+    {
+      "path": "deps/glfw/deps/tinycthread.c",
+      "mode": "100644",
+      "git_blob": "5d4018de72991292855dbd3ce5266d8a1c5b882f",
+      "sha256": "a97b826494d02a797c657dfdf9d16dc24c69f8a8e7aa18915cf790b43b276ef7"
+    },
+    {
+      "path": "deps/glfw/deps/tinycthread.h",
+      "mode": "100644",
+      "git_blob": "86a90804600bae104a408b786c73864b16854dc9",
+      "sha256": "7a9d5e69065a8c91205d9b76cd7559ab935cac806b455db2a6a22638b7e067a9"
+    },
+    {
+      "path": "deps/glfw/docs/CMakeLists.txt",
+      "mode": "100644",
+      "git_blob": "45a6162e83e91ce41065a176375d4fa9225f0bfd",
+      "sha256": "68b7033bffe7701a2aefac5abc9b3b33d35f7100b857b3364bb9725473775179"
+    },
+    {
+      "path": "deps/glfw/docs/Doxyfile.in",
+      "mode": "100644",
+      "git_blob": "8410a850ca37b66cdd379ec0ac7c9150c28db4fe",
+      "sha256": "25a547526296483794717ba9928f63871bddd806c355794286981b4e8d74ee6b"
+    },
+    {
+      "path": "deps/glfw/docs/DoxygenLayout.xml",
+      "mode": "100644",
+      "git_blob": "7917f91ed7c41d0e6586549d5dc3bb6efb3dc358",
+      "sha256": "36fe3be934c54a88c2e92b3aea9e2c8e14136045a82da1834828bbc73d8959e1"
+    },
+    {
+      "path": "deps/glfw/docs/build.dox",
+      "mode": "100644",
+      "git_blob": "d14cf799be5c557c29f55c7df05ad1565bca5b10",
+      "sha256": "0a1de38e9ba25217fbca02b1adbffd534565125957760ab7fd6c689915cd6bd0"
+    },
+    {
+      "path": "deps/glfw/docs/compat.dox",
+      "mode": "100644",
+      "git_blob": "0837323d03113cb1009428eed48fedb0efd24c40",
+      "sha256": "d6102f9fa18dcd63c62cb6ad46588a35de8d8266c932b51e978c59d7f552ac66"
+    },
+    {
+      "path": "deps/glfw/docs/compile.dox",
+      "mode": "100644",
+      "git_blob": "cae6a5885bde1c77f624f9eae1190694e8d26a76",
+      "sha256": "93acaf9f1fe81899efdae4f39b4488d63351e621693b8a6bb2820b5630bd15de"
+    },
+    {
+      "path": "deps/glfw/docs/context.dox",
+      "mode": "100644",
+      "git_blob": "30befd8fa8a7f798d47187752f128919fb8e8aef",
+      "sha256": "52c1910952d4ffcb6132c4321702cfac70ad2be7ae5e8242bb4493104c0a1274"
+    },
+    {
+      "path": "deps/glfw/docs/extra.css",
+      "mode": "100644",
+      "git_blob": "e9896fae14e7e0e4310993ee2e82758f55264a43",
+      "sha256": "92e1b5263e1a4e8a6eb1ef5c15d49bc372b4e13d099c82e9948053c5c61e8764"
+    },
+    {
+      "path": "deps/glfw/docs/extra.less",
+      "mode": "100644",
+      "git_blob": "9d0ce9759fcbf5afb75f591dc1b52149fe2e7fb2",
+      "sha256": "83e3bda2df386b6a4555293ddf183a7de9b0cb8d6800964b4cdbc7de83e664d5"
+    },
+    {
+      "path": "deps/glfw/docs/footer.html",
+      "mode": "100644",
+      "git_blob": "b0434ca18399f03e60df68b717b12c8a96aa3aef",
+      "sha256": "f6d711ae0da8bb7b3026afc9eec953aaf821b21a7545a1688a899ff72b8a4b94"
+    },
+    {
+      "path": "deps/glfw/docs/header.html",
+      "mode": "100644",
+      "git_blob": "9759d8b0268deb393c157106be2102790e876dd6",
+      "sha256": "3b6778fe51dcf96b8790b37b797e732744b5ab2772f278890d0db3abb3a00748"
+    },
+    {
+      "path": "deps/glfw/docs/input.dox",
+      "mode": "100644",
+      "git_blob": "844bcce677e8c421e00c1bbf0a5099c6403b9056",
+      "sha256": "514ed346c0fe6832ab828fba6f938eedb40424b945fc84c259095e6133f3a395"
+    },
+    {
+      "path": "deps/glfw/docs/internal.dox",
+      "mode": "100644",
+      "git_blob": "0389af6ec5bd2764ccc8292bdc9eeceaa3f496ac",
+      "sha256": "feea44ef1202321236232e5e554e2eb2a2fed0d1600ae3944f9dfd3c9af9bf3a"
+    },
+    {
+      "path": "deps/glfw/docs/intro.dox",
+      "mode": "100644",
+      "git_blob": "5986aff60d495c0ba929311384d57ab22779be76",
+      "sha256": "a700006f8ae14394e944849b3e55861bf4298d4cbfa4475f518c487ffde89cbb"
+    },
+    {
+      "path": "deps/glfw/docs/main.dox",
+      "mode": "100644",
+      "git_blob": "e5caae0d0e6a27a5676a38d25ec0cd31d3aab078",
+      "sha256": "fff17643df7cd681cb4ad09490b2872d292a32b7256accc7a9bfcc8e502e533f"
+    },
+    {
+      "path": "deps/glfw/docs/monitor.dox",
+      "mode": "100644",
+      "git_blob": "51b9a9f576a7c29c976127e07103cc3e22aa7b38",
+      "sha256": "430a898f69a8aaf65ec82c922ff8cad4354fc8524c75663e3cd887cca3c0d52b"
+    },
+    {
+      "path": "deps/glfw/docs/moving.dox",
+      "mode": "100644",
+      "git_blob": "95aa3559c4d7f36f74dda390b08c77d6c1ec1773",
+      "sha256": "f1b48b7fc9170fca7ba3f889127b6103580c39131f4c4c7ad422c14fb173830a"
+    },
+    {
+      "path": "deps/glfw/docs/news.dox",
+      "mode": "100644",
+      "git_blob": "8ae36aa123dcebe98d4782feae680253719708f8",
+      "sha256": "31b8a2cee2c9d471d2273478922ed156c7ab6a46821920e8c6500625d7c84b99"
+    },
+    {
+      "path": "deps/glfw/docs/quick.dox",
+      "mode": "100644",
+      "git_blob": "af56c6296553cbf80877d9ac3a7df6129fd4ee01",
+      "sha256": "29e3dd1d9a2fe6584fc98ab510e3d274bdbd592c9b216f0436dd25670a6659da"
+    },
+    {
+      "path": "deps/glfw/docs/rift.dox",
+      "mode": "100644",
+      "git_blob": "edf206f76dc38a7535b9b975c54a2b875e521bff",
+      "sha256": "d56e30ccd7f8e8d346e61b3e4f35229a9792f914fca32d91fd2d482d03e9d400"
+    },
+    {
+      "path": "deps/glfw/docs/spaces.svg",
+      "mode": "100644",
+      "git_blob": "562fa8be131f384553e6f361b94fb05b940473ea",
+      "sha256": "ec24e2283727e10c5e89ddc3b1e204390765ee1f4f37f8a9470a4cbdbe3b56ea"
+    },
+    {
+      "path": "deps/glfw/docs/window.dox",
+      "mode": "100644",
+      "git_blob": "1f67e0103e475c2db2bb5836d41c850de698781a",
+      "sha256": "e36d4d7aa563d98fa7193a1806ebd885c461fb29a3fab564bb859f88c6b45966"
+    },
+    {
+      "path": "deps/glfw/examples/CMakeLists.txt",
+      "mode": "100644",
+      "git_blob": "16a25b0fdc26cb20c8edf2313c6f724703a286f0",
+      "sha256": "9f42fce5f028622ac62bf2e1bd97d1e0c2a3aa0dc8fde7fecf762c4aadbe288a"
+    },
+    {
+      "path": "deps/glfw/examples/boing.c",
+      "mode": "100644",
+      "git_blob": "cefc77cc28016a76c3f2963a72e1ee8b081d8b8d",
+      "sha256": "91aa9a6e2cf2edea80cbe4255464ae5efb83a3d1ae14e746b203b637a3c4febf"
+    },
+    {
+      "path": "deps/glfw/examples/gears.c",
+      "mode": "100644",
+      "git_blob": "5d19994647b1c54e85b70b0197ece7df3aec8125",
+      "sha256": "13c1dc60984d9dfb1229ef971f93e95d8d0737b6307351546899d83852e855b2"
+    },
+    {
+      "path": "deps/glfw/examples/heightmap.c",
+      "mode": "100644",
+      "git_blob": "9fb75e54902aaf3efcb7dc9a8dddb56bfbf6f788",
+      "sha256": "6b0ba138070e57e98226f2be0c0820ea7c52a44585d22242636b6d9eb4180bbc"
+    },
+    {
+      "path": "deps/glfw/examples/particles.c",
+      "mode": "100644",
+      "git_blob": "6911ba2c649b40a0ac2819b9ec17fe84a04d9cc6",
+      "sha256": "1f2e66304fad4e483806e54b57f44bc2e77f9d9d2534c3adca3a5a29a1f71051"
+    },
+    {
+      "path": "deps/glfw/examples/simple.c",
+      "mode": "100644",
+      "git_blob": "c39be574251e93adae2918a6fd8c5700b2cb511f",
+      "sha256": "6863e95270d33179ca19810be09e89ba4515006b48cb5f32403fc879d23f2b0a"
+    },
+    {
+      "path": "deps/glfw/examples/splitview.c",
+      "mode": "100644",
+      "git_blob": "14c11f2336e1ec25687136c89d25a3007be05c55",
+      "sha256": "5036353887a7402fbeec0d5c1067bf448b2c6dd17951bd15aeead9a664481243"
+    },
+    {
+      "path": "deps/glfw/examples/wave.c",
+      "mode": "100644",
+      "git_blob": "4b8efe68199fdcc3178477290d41f6fc7513e9a0",
+      "sha256": "4317cc56a966c53e1b5186d426b44a113a6f59a9b774f41769ec04551f630b78"
+    },
+    {
+      "path": "deps/glfw/include/GLFW/glfw3.h",
+      "mode": "100644",
+      "git_blob": "66232096cf8c8642107c0bdfbac5c9a31f1a0824",
+      "sha256": "7a130c5748f1666a88a370e0bd0926435b4e3344b6f2d3a1e793504a5b82414a"
+    },
+    {
+      "path": "deps/glfw/include/GLFW/glfw3native.h",
+      "mode": "100644",
+      "git_blob": "b3ce7482dd55c582543b6a065786732c3c4f1933",
+      "sha256": "8e249c87eb9da68702dd8f1a6a5e27812d305fd0efd2ee889478368a0ef4ccc0"
+    },
+    {
+      "path": "deps/glfw/src/CMakeLists.txt",
+      "mode": "100644",
+      "git_blob": "77a8501f6cc9f197763e43688992d5828ea3709a",
+      "sha256": "2b7e5df32ee6c180967fc7d5314cbd969002f06635ebd14d3dd570efb03dbc61"
+    },
+    {
+      "path": "deps/glfw/src/cocoa_init.m",
+      "mode": "100644",
+      "git_blob": "8bb6b4276b4abd4aafabb3e41401be162c6b30fa",
+      "sha256": "731d93027c6648ab638ad80d486785173907f226108d22049e2f4a642661bacc"
+    },
+    {
+      "path": "deps/glfw/src/cocoa_monitor.m",
+      "mode": "100644",
+      "git_blob": "82409e5090659c0ec933c9f032e7cb314fc00090",
+      "sha256": "b125767c4ab107fa66dbf937d455739f1e5c151e556561afe1a660d8d26eb975"
+    },
+    {
+      "path": "deps/glfw/src/cocoa_platform.h",
+      "mode": "100644",
+      "git_blob": "dea7a310741f2ded0f91e02bc7ff9eeb75129a5a",
+      "sha256": "f0555b94afb5f23ee35c4668bdbe3ae871c219536d15631d4600fc1b675ae386"
+    },
+    {
+      "path": "deps/glfw/src/cocoa_window.m",
+      "mode": "100644",
+      "git_blob": "b7486ad3c499260add6944305cc8a306209f75a6",
+      "sha256": "67821d789e903b6f17adaeda96cceb2a590bb2147fadc5405e9fd60682dc461d"
+    },
+    {
+      "path": "deps/glfw/src/context.c",
+      "mode": "100644",
+      "git_blob": "53c273b70ef2615a0811ab2af49539235d79bfa0",
+      "sha256": "60f2cef1e578b92f754135945a441be027c944f4ca7da43ed3b11a8c8d5f3e1b"
+    },
+    {
+      "path": "deps/glfw/src/egl_context.c",
+      "mode": "100644",
+      "git_blob": "f284a70c1268806c7e42390bec8b3186cb7e6390",
+      "sha256": "8ba65fba595edf635776c9dff51b932576fdaac0be8e2a8a0ad866e2a7c37d62"
+    },
+    {
+      "path": "deps/glfw/src/egl_context.h",
+      "mode": "100644",
+      "git_blob": "a37cbc655a322ae7d8615816966aa7f68c3a948b",
+      "sha256": "a40b3b72ed58f080b903032f0243f1b8fbcb3c30f8314ddd434fa1d9a4adefc6"
+    },
+    {
+      "path": "deps/glfw/src/glfw3.pc.in",
+      "mode": "100644",
+      "git_blob": "f2e4d97693056cf6cb79d2c16e1d25df636569e4",
+      "sha256": "5f77d23980c91eea0c06d79d353d5fe677edbeeb834f9d608d943a87c293a5dd"
+    },
+    {
+      "path": "deps/glfw/src/glfw3Config.cmake.in",
+      "mode": "100644",
+      "git_blob": "d34df06f347cd38f642ea78a67f7355cf9d6d50a",
+      "sha256": "a428431009d7e6f40cf0607b2ce783b10600b1c3ebf4e5031b762ace6ffc32dd"
+    },
+    {
+      "path": "deps/glfw/src/glfw_config.h.in",
+      "mode": "100644",
+      "git_blob": "33296f5cc13ca44781240c9295ce8da5d837d9d3",
+      "sha256": "95a8199337f49337bb1ea72242cac5e0f085eefd6b8784ccd497377d41c94700"
+    },
+    {
+      "path": "deps/glfw/src/glx_context.c",
+      "mode": "100644",
+      "git_blob": "443addc058bd63af1360249a0f03df01cbd4fa87",
+      "sha256": "35b2c7160cd7a32941d557889d6859ddda6fcf8e9ec205a8ce0e170373bb3d68"
+    },
+    {
+      "path": "deps/glfw/src/glx_context.h",
+      "mode": "100644",
+      "git_blob": "c774976c4b9c3d1176ac75a33a4e6ababc5a4a0b",
+      "sha256": "78f7a48e086079acffb120a72021ba0aec061a31decd67cb2e382c63aa930c2a"
+    },
+    {
+      "path": "deps/glfw/src/init.c",
+      "mode": "100644",
+      "git_blob": "c85de90fd2d4810caadc1d8256a560b00d88d795",
+      "sha256": "49535e9f889ecce296d27552cbdaf905d50983e2a477a98658dfc667db5831bb"
+    },
+    {
+      "path": "deps/glfw/src/input.c",
+      "mode": "100644",
+      "git_blob": "eefbf08600aaa694e60c6de8546e19007c9597d4",
+      "sha256": "ac51f53b54bc06a9101a319cf981aa535e2811a36d514dded9e97e4e8f9f4b47"
+    },
+    {
+      "path": "deps/glfw/src/internal.h",
+      "mode": "100644",
+      "git_blob": "51387fdba22851cc48444e5d4cf40a1d4b49641e",
+      "sha256": "acaaeb573a5ebb49d72ae1445f8f8ac8698d103e29912ddda42cbdb3b9536453"
+    },
+    {
+      "path": "deps/glfw/src/iokit_joystick.h",
+      "mode": "100644",
+      "git_blob": "beb888d568be34d790a2ea7d94493a1d693cdde9",
+      "sha256": "4731444c0e8711d5a684c0826000054b31468c749252bb13fc573b33d4b44305"
+    },
+    {
+      "path": "deps/glfw/src/iokit_joystick.m",
+      "mode": "100644",
+      "git_blob": "f21b2bf87d3a64216611cb9d43ed6d0a18fb0717",
+      "sha256": "142d6288fc7530b9d97ff2f69d89e237174da8d261b0242af82f3fa29589413b"
+    },
+    {
+      "path": "deps/glfw/src/linux_joystick.c",
+      "mode": "100644",
+      "git_blob": "5a9d8e2a2ede7d4dcb99ebebdc49ab595996fe67",
+      "sha256": "ee721eaf894ee3472e215618ab8eb5a80769b0bc58c17dda3165912b896ffd36"
+    },
+    {
+      "path": "deps/glfw/src/linux_joystick.h",
+      "mode": "100644",
+      "git_blob": "dca2a2da89f6840daa5894626c84dd34da896f7c",
+      "sha256": "fcc92368a2c3b0a16aef2ac0180c835588b2ed9455a43885824451294a531a4a"
+    },
+    {
+      "path": "deps/glfw/src/mach_time.c",
+      "mode": "100644",
+      "git_blob": "59916bb423a27bcfdedd9bc60f50dc400e65f9cd",
+      "sha256": "b66741790b0935ccd8891fecdbed8112f6f7c1f3b39f5f9087985bc2ea9b083b"
+    },
+    {
+      "path": "deps/glfw/src/mir_init.c",
+      "mode": "100644",
+      "git_blob": "c4b8d1d3f1872814988579fd15d9df59993988d8",
+      "sha256": "a316920c51270c67572ec9d3f0f471c57254b7bbd21d41403bbb406e29e7efe3"
+    },
+    {
+      "path": "deps/glfw/src/mir_monitor.c",
+      "mode": "100644",
+      "git_blob": "b0683539f74227381b5d666d466a697d8984580d",
+      "sha256": "60ac893d33c8132d5869b0e5831b39cb1ca4fda760f17d0ae96942f718bc5d3f"
+    },
+    {
+      "path": "deps/glfw/src/mir_platform.h",
+      "mode": "100644",
+      "git_blob": "fbd8d812d434697f4d2cb5a57b3a7055cd4ec05f",
+      "sha256": "9f86426356f12fdad0555edc472e41dd3e370ddf0f6a2a7fb9e9b73bd9894ba0"
+    },
+    {
+      "path": "deps/glfw/src/mir_window.c",
+      "mode": "100644",
+      "git_blob": "3d08f6af8d8527a84d0e368848c36cb46d108125",
+      "sha256": "55e8eef373cf0cf079791043a0588be934e45a6a6846e6d090b43df515ea0a20"
+    },
+    {
+      "path": "deps/glfw/src/monitor.c",
+      "mode": "100644",
+      "git_blob": "9a155bd732ccf91a8a7e68470d18e27aa89d5378",
+      "sha256": "343c6cc811e61900648dcad347a2b9ac67243ad62c745426a1895ed9f2621241"
+    },
+    {
+      "path": "deps/glfw/src/nsgl_context.h",
+      "mode": "100644",
+      "git_blob": "2707bafbb81a8bb9905bd79809a18294c527f139",
+      "sha256": "62715d6a0930af7ca29321faedf9052d2c432e24e724c3a149e68832eca8e020"
+    },
+    {
+      "path": "deps/glfw/src/nsgl_context.m",
+      "mode": "100644",
+      "git_blob": "f36c722b6b85642ad15ed3af1780cda766a633ee",
+      "sha256": "369140558d895932a71b156f524297581aafdf86f9515a6a9830238f16ed1a65"
+    },
+    {
+      "path": "deps/glfw/src/posix_time.c",
+      "mode": "100644",
+      "git_blob": "53ea7949fc091f2daac7c8a3e39d0e8ff7ac80bc",
+      "sha256": "2d36ff61d24ba8251c3c5f695fcb0616eb61cdb324f4e1f192898a7d9da3ab6e"
+    },
+    {
+      "path": "deps/glfw/src/posix_time.h",
+      "mode": "100644",
+      "git_blob": "8e9c1dfd3120fb78c9387b2426b946dd0585f719",
+      "sha256": "d9dde38ebe19e7724a4f1991ba2b09e10a5a747e83a05717f7aad56f366c21e6"
+    },
+    {
+      "path": "deps/glfw/src/posix_tls.c",
+      "mode": "100644",
+      "git_blob": "fe7035510c0157f57b354bee00b074a1c3f0df25",
+      "sha256": "30b5e2c055e27b722366416c83b0673681328bb3fd505ecec56d7b04488b045f"
+    },
+    {
+      "path": "deps/glfw/src/posix_tls.h",
+      "mode": "100644",
+      "git_blob": "c4ff9e33d24014df18a9947322e364832173fc7d",
+      "sha256": "77d605b943099ddb636436abda085f7b691869002392bb448a0aabfb2bdc6240"
+    },
+    {
+      "path": "deps/glfw/src/wgl_context.c",
+      "mode": "100644",
+      "git_blob": "e25b94ef020581e44113de4db7f6d989bb694625",
+      "sha256": "6a74e689c8d218489093f9ce2df81f730eccc297a316c5a30da7043a6e6c4970"
+    },
+    {
+      "path": "deps/glfw/src/wgl_context.h",
+      "mode": "100644",
+      "git_blob": "12e305d87152878d484cff39195b59ea29ef6983",
+      "sha256": "130d733f2f47f7e5c57b13311b75d0db7b0e534d8e5141d61ceae20cb8516654"
+    },
+    {
+      "path": "deps/glfw/src/win32_init.c",
+      "mode": "100644",
+      "git_blob": "60110a8c15c8ff008e0b17e476bf9bb7b2fbf5d8",
+      "sha256": "f99dbf948c4ea8f9af27f90e4261176ecd4d11afe30b6844fede5d7cc8f0efe6"
+    },
+    {
+      "path": "deps/glfw/src/win32_monitor.c",
+      "mode": "100644",
+      "git_blob": "5b235db6846014a1789ab1b22d7ae59c14782784",
+      "sha256": "c0d23c5fde39ef13ddbf21b1df77f235da66c34817320b029cdc7971616a5c91"
+    },
+    {
+      "path": "deps/glfw/src/win32_platform.h",
+      "mode": "100644",
+      "git_blob": "d3e190e98a5e4252c02f2d9d8ef9ae68681a91c7",
+      "sha256": "267115cc1d9a73edca56bf8db8346f1dad114bb2e982963429e3e19dcd5d413b"
+    },
+    {
+      "path": "deps/glfw/src/win32_time.c",
+      "mode": "100644",
+      "git_blob": "5f7adf8f5b16bc0b1f0cc920aafd0757226fc9ff",
+      "sha256": "9e5853ffe0c854f43b6267965f8c7a38bb714d615f6f066087f0feb2553c8837"
+    },
+    {
+      "path": "deps/glfw/src/win32_tls.c",
+      "mode": "100644",
+      "git_blob": "2e25e9baa4430bb8afb8d614bdc0e3a3a146ff43",
+      "sha256": "118cf04ddcc9a8427bda6bb8967478a0d2a881af47b7ce570303edc47e88b8ae"
+    },
+    {
+      "path": "deps/glfw/src/win32_tls.h",
+      "mode": "100644",
+      "git_blob": "fcc0be23615ea8acbcba5c66a1d06c164b49dcd2",
+      "sha256": "8be0d19dc8ae2b45dcaa33c272a57d11a616ab483feef9683844a540f75e8a50"
+    },
+    {
+      "path": "deps/glfw/src/win32_window.c",
+      "mode": "100644",
+      "git_blob": "bd24cfb193224bc621c5dbf91db57392a6c6976a",
+      "sha256": "5a82d9f639a308d86acfe9a9433b5ed425175e5cd39ccd7a59b1d6607ce79b1d"
+    },
+    {
+      "path": "deps/glfw/src/window.c",
+      "mode": "100644",
+      "git_blob": "b3ab45fdf3eff5d203d1419df2345208946ce558",
+      "sha256": "4d04e24014d5086bcf7c2e25b47ec7e5fef5bd397ae76800c17026f1efbbaf32"
+    },
+    {
+      "path": "deps/glfw/src/winmm_joystick.c",
+      "mode": "100644",
+      "git_blob": "fcf6d94ef5740d99c93d4a75225eeac1cb1bdfe0",
+      "sha256": "80e19aeb231694de7f5a68a57dccca6b6231e6f30a8d884bb93257cb427fa085"
+    },
+    {
+      "path": "deps/glfw/src/winmm_joystick.h",
+      "mode": "100644",
+      "git_blob": "74ea3ef836fb720a98925cee56e6f8e457708da3",
+      "sha256": "8d346fbb1a6297560b5f0d5cceba7d70665a21d1523fb3e9da71a90cb6858fae"
+    },
+    {
+      "path": "deps/glfw/src/wl_init.c",
+      "mode": "100644",
+      "git_blob": "ea621f998590e703dd23e94732cbf46320da032d",
+      "sha256": "166c88ea431170602105e63d4bac99378099714a67f0ed27906fb332104f0068"
+    },
+    {
+      "path": "deps/glfw/src/wl_monitor.c",
+      "mode": "100644",
+      "git_blob": "fbcefd38df6294a99a8a8615088dbeeda65ccc36",
+      "sha256": "cdae6740362044a2f0423b23b6c30fc69942674da47485bc5f11eca0e4498408"
+    },
+    {
+      "path": "deps/glfw/src/wl_platform.h",
+      "mode": "100644",
+      "git_blob": "dfc29c304693d8db2728cbf29cdf7daae536676a",
+      "sha256": "ee0e25770b75730d4c617516d254e274d5767f9bf2d351fc3ce76a87327addbc"
+    },
+    {
+      "path": "deps/glfw/src/wl_window.c",
+      "mode": "100644",
+      "git_blob": "4f7ffab96c811f265dfb65b5fb22433a8b0707b0",
+      "sha256": "05f1409c1c5619d63cb91827c487cf0b01d5bed6036340a49786ca5eb2ac67a7"
+    },
+    {
+      "path": "deps/glfw/src/x11_init.c",
+      "mode": "100644",
+      "git_blob": "7df3dde60990ea4e78c623a11b802013f47a4985",
+      "sha256": "9b5debf9f97935c118d6aff1464051b07166ec4937415ac9d900ce96a7dd1f8c"
+    },
+    {
+      "path": "deps/glfw/src/x11_monitor.c",
+      "mode": "100644",
+      "git_blob": "69d872531e11c6a050e6553a6308c1248caf34bd",
+      "sha256": "c50b6f22ef43c0f3ca7f5f8f81d4611a9a467de8e709ffa5d4d20395a86b5521"
+    },
+    {
+      "path": "deps/glfw/src/x11_platform.h",
+      "mode": "100644",
+      "git_blob": "5f3b8c54d373a3ca56ec92ae50279971072d4b8f",
+      "sha256": "77fbccc040f3ecbaa71c3a9b179f95f25231f3f44320035e3810037ae68875d7"
+    },
+    {
+      "path": "deps/glfw/src/x11_window.c",
+      "mode": "100644",
+      "git_blob": "d5c91f69ce8db16771ac74fde79d199cea97c942",
+      "sha256": "cd769b120a648a898708fab8ba2fbf6569057d7cf69607522b8794fe557ef573"
+    },
+    {
+      "path": "deps/glfw/src/xkb_unicode.c",
+      "mode": "100644",
+      "git_blob": "fbc25a275f0cbabadc6635eda293638813b157b0",
+      "sha256": "e7d86710605a3474d1aa849958e0d29f88d07ac25ee1ab8e5bcdfe68ecb03ffd"
+    },
+    {
+      "path": "deps/glfw/src/xkb_unicode.h",
+      "mode": "100644",
+      "git_blob": "a9eb8e996838ce94e375b09fec3d86669fb1936c",
+      "sha256": "32a8457533af3df9e2149694729b0bb49e3b709634b136da2fa20c5430936df0"
+    },
+    {
+      "path": "deps/glfw/tests/CMakeLists.txt",
+      "mode": "100644",
+      "git_blob": "bfc67d83d1c6bfaaedd54dbbe55d6db9a4087456",
+      "sha256": "ede661cb860f3df16209f66160e361b80826e0c1164f997f6250d1946723ca8f"
+    },
+    {
+      "path": "deps/glfw/tests/clipboard.c",
+      "mode": "100644",
+      "git_blob": "580876e6ef934d4bb5fe1e54a1e16d5346295897",
+      "sha256": "245441fdfe86ff1c9591267760f9b2b981672645ac755a87fafaad65aef4eb6c"
+    },
+    {
+      "path": "deps/glfw/tests/cursor.c",
+      "mode": "100644",
+      "git_blob": "915deab40003cf1d9d6a5299cb1ff5b7aea8a70c",
+      "sha256": "6322089b71f0a152d0a157776e982a7b798ec857d73408cefba4d1e4ea22ad12"
+    },
+    {
+      "path": "deps/glfw/tests/empty.c",
+      "mode": "100644",
+      "git_blob": "a4534ae50b4f501271ff7a1ecc1b0aba40b4522e",
+      "sha256": "50be7353e6a06eefe2c6edd4b48fbeb426d5dafe9e1205c5637e60cd8018e348"
+    },
+    {
+      "path": "deps/glfw/tests/events.c",
+      "mode": "100644",
+      "git_blob": "f40576d46bd24f4caa41f92339576f57db94d038",
+      "sha256": "b51d742b1d2becc950d4125a559b31071fd23fc420bf798dc96227c29aad6d67"
+    },
+    {
+      "path": "deps/glfw/tests/gamma.c",
+      "mode": "100644",
+      "git_blob": "93a24e6f713f0b7d2ac3d27dda94cb3f1a0b7a17",
+      "sha256": "f8f834e24768d66c641b75d438e9554a73232a0d00de7d6c2cbab5b902347127"
+    },
+    {
+      "path": "deps/glfw/tests/glfwinfo.c",
+      "mode": "100644",
+      "git_blob": "b599fcde55f021fd728e5c74a302e6b86131fdea",
+      "sha256": "f71305c973b24cb689a6586e4c2c6c57d4cd1e07ce42d891ac9a60c83bd240a1"
+    },
+    {
+      "path": "deps/glfw/tests/iconify.c",
+      "mode": "100644",
+      "git_blob": "aca3c1247351ee976c5bd3c53060fa9441d87715",
+      "sha256": "ed8615460a7f16756be5d52d0f35167a93b7566794f05dfb58ba20c82146449c"
+    },
+    {
+      "path": "deps/glfw/tests/joysticks.c",
+      "mode": "100644",
+      "git_blob": "0d6b2c3a3e2876ecf46e5a4455d6de9504c1d258",
+      "sha256": "92dca65803cf33eaa1fadbc6dcf35d62e5d1abd505d1d53759ec3ddb5f9ae8a4"
+    },
+    {
+      "path": "deps/glfw/tests/monitors.c",
+      "mode": "100644",
+      "git_blob": "5dc5d13f5240b3292829d0d74f2850633aec8f1b",
+      "sha256": "abefb6977366872e95299393510dac1a1ff87f9e651b25e6a8bb946d8e937a87"
+    },
+    {
+      "path": "deps/glfw/tests/msaa.c",
+      "mode": "100644",
+      "git_blob": "1635cf18fb52ebd002fcbc250e846d351a2545dd",
+      "sha256": "5089a6cd2f8e603fe3d0c2c5962736890be4ed82f2dabd83545796c81431405d"
+    },
+    {
+      "path": "deps/glfw/tests/reopen.c",
+      "mode": "100644",
+      "git_blob": "c6bc9bb11141b94f0612fc6bcd587ee796764bb4",
+      "sha256": "743c1ae79b8b9f38949e47901cd28e7faffe5e9ecf5f78901fb44cf566e8051e"
+    },
+    {
+      "path": "deps/glfw/tests/sharing.c",
+      "mode": "100644",
+      "git_blob": "54b15c81e33ed3aee3932d8a8f76c00f1dd1c9a8",
+      "sha256": "26c6f339f9c9c1b831ed37dc8919bcfaddcbc48e6bcee5025dd75a0e4b0f1f6e"
+    },
+    {
+      "path": "deps/glfw/tests/tearing.c",
+      "mode": "100644",
+      "git_blob": "ce098d6891234f3c2e7ab59811dba6d880edc495",
+      "sha256": "673c8c98c23d982fd11de496966c4cbd355522dd6fbab380b132391fb0ea6322"
+    },
+    {
+      "path": "deps/glfw/tests/threads.c",
+      "mode": "100644",
+      "git_blob": "0a3857879093112e18dd72c404aed071e959335d",
+      "sha256": "65a5abc32db698fa613372e9ea5757268c5f4c6752f26db1965a3cb2537ac75b"
+    },
+    {
+      "path": "deps/glfw/tests/title.c",
+      "mode": "100644",
+      "git_blob": "15ddb83fa47af2d28f9a86236a03a82aa5e24fa1",
+      "sha256": "bb2bba566c529ba8650a1741066de990d8255b8ed3c79d51fb09c9241d410bb6"
+    },
+    {
+      "path": "deps/glfw/tests/windows.c",
+      "mode": "100644",
+      "git_blob": "03391a1805c83b0f0a0264a31591b40eaef31150",
+      "sha256": "4cfd6e3c781df85faf8158a16cb34a231172d5fec562417fea264e227d48ae4f"
+    },
+    {
+      "path": "deps/lodepng/lodepng.c",
+      "mode": "100644",
+      "git_blob": "b4a9f68cb2ff96c0326cabbc4af1b4bb9f23c375",
+      "sha256": "ca60f38cc7bcb27f5501f2f739ca6569ceda7a7086982b7ef9e487bdb4f5f6ba"
+    },
+    {
+      "path": "deps/lodepng/lodepng.h",
+      "mode": "100644",
+      "git_blob": "384a34c6098c63fa733ee06d576f83f54db5bb69",
+      "sha256": "482436a6a7d1b47bf3e758c0dde7f776286484354e088cc69ff4ccbd843c01d0"
+    },
+    {
+      "path": "deps/noise/noise.c",
+      "mode": "100644",
+      "git_blob": "9c722cdc2fd91b5242465b627be94243783c804b",
+      "sha256": "61f90f37311a2f3d57bce2151700d984d710c3601e0f5689d87142770eef6860"
+    },
+    {
+      "path": "deps/noise/noise.h",
+      "mode": "100644",
+      "git_blob": "1de4e682d3eabd746ae728008c9a81d39fabf56b",
+      "sha256": "b488efc8e33a060054d2857c0e4f39bdcd6e21c64457dbad2881bfcf16119797"
+    },
+    {
+      "path": "deps/sqlite/shell.c",
+      "mode": "100644",
+      "git_blob": "1be2871fed9a1fdf1df7198e11253600ecba76cc",
+      "sha256": "99e58d17f3cd4a60535167b3ab9bfa50cce7ce3f16336cf67903b0eb90128e31"
+    },
+    {
+      "path": "deps/sqlite/sqlite3.c",
+      "mode": "100644",
+      "git_blob": "deef4608994d7beb4e92eb94cd37d9b423a22210",
+      "sha256": "38286d912279110582e1eb2dcc3758e8eec504c613dee1c739d77bd3b84c110b"
+    },
+    {
+      "path": "deps/sqlite/sqlite3.h",
+      "mode": "100644",
+      "git_blob": "e3988382871d455cfef7b5cbc22e17228cf02ce5",
+      "sha256": "d00d21c50f6a13582182106be5cc35f563b6ed392c9da7b567e3f5fdeda07ee6"
+    },
+    {
+      "path": "deps/sqlite/sqlite3ext.h",
+      "mode": "100644",
+      "git_blob": "928bb3bad9dd643c301dd2b0ac22287a81284884",
+      "sha256": "271b47f5deae5f487c678c6b717603320dc66c699f9b7df63b1a915aef5251cd"
+    },
+    {
+      "path": "deps/tinycthread/tinycthread.c",
+      "mode": "100644",
+      "git_blob": "670857eb8cf615ee5c599bd74ffb189953e54fd8",
+      "sha256": "1a8073f2f205c32a7996e17a5538f3a96e3391527275da35282c26ecb242fe1c"
+    },
+    {
+      "path": "deps/tinycthread/tinycthread.h",
+      "mode": "100644",
+      "git_blob": "18451ef9185cc8a1bf8ae479b7a7e0345b5ba74c",
+      "sha256": "a558872d10cd31f6ae06525bae5d03c5c2a2986fdbbe17a6ee3f7b820553e58e"
+    },
+    {
+      "path": "server.py",
+      "mode": "100644",
+      "git_blob": "df8e596d955d803b77941dd28b66c873ed36f62b",
+      "sha256": "ffb1928cfb81222ac346b4674353123c8bc402939078eab65f9d7ac2d7ec4e06"
+    },
+    {
+      "path": "shaders/block_fragment.glsl",
+      "mode": "100644",
+      "git_blob": "31092ab130023249f7327c460455ba765290fc25",
+      "sha256": "5a014af981943e0afe3077c3679d67d49e92c27d494d9e07c6e6a19317434e6a"
+    },
+    {
+      "path": "shaders/block_vertex.glsl",
+      "mode": "100644",
+      "git_blob": "30249e93507a3c7ae492224e5a9a5108c9204161",
+      "sha256": "4aae2b4ebda2cec03acc5956bfd8c712af0e858244e541c22622db1de37c7e0b"
+    },
+    {
+      "path": "shaders/line_fragment.glsl",
+      "mode": "100644",
+      "git_blob": "5e21117d99b301215746850d0d3701a3fb143cb3",
+      "sha256": "94225f0bf6efd7d9fc0d54d18b8cdde098083b9f39faf730bbd094c46ba72fe5"
+    },
+    {
+      "path": "shaders/line_vertex.glsl",
+      "mode": "100644",
+      "git_blob": "8ccd4b5985d4b6467bbef8c1677e3938089a87cd",
+      "sha256": "2eac89d0934ab280a8d89641af27edfa8e18b62449db3a940b8464f734609cbf"
+    },
+    {
+      "path": "shaders/sky_fragment.glsl",
+      "mode": "100644",
+      "git_blob": "2582896669cd7f356baeb7c67ca45bb864678c09",
+      "sha256": "ce916944204f51a78a6d4ff80d257a93e03daaf724850130225f07f56521c627"
+    },
+    {
+      "path": "shaders/sky_vertex.glsl",
+      "mode": "100644",
+      "git_blob": "fe79e517bfcf6b2dbfa5f086c8e9b5671b185bf2",
+      "sha256": "aae3977e56ba0e12e059db76e70d3217dd5d11c3f182e5d3556b059eb07cb35e"
+    },
+    {
+      "path": "shaders/text_fragment.glsl",
+      "mode": "100644",
+      "git_blob": "25ee603a9910c5115ff3fe983d9a93ee9fcd149e",
+      "sha256": "a385b3dbe926eaadef77dbd4d61a2c6d1e2700fb1b25ee1363fa7e0c13b9723a"
+    },
+    {
+      "path": "shaders/text_vertex.glsl",
+      "mode": "100644",
+      "git_blob": "b842ae9e12b7dfec6e61a9a505cac57ee705de0d",
+      "sha256": "2314113162e51403173af511b86945ee9c3cc282b346357cd9847f50e665f7cb"
+    },
+    {
+      "path": "src/auth.c",
+      "mode": "100644",
+      "git_blob": "4ff781580c7f38445d86cbb830e8d91cec25628f",
+      "sha256": "044f3de45447c86ea424cac829cf18bc304a767a6d7581a45b1694d579538e66"
+    },
+    {
+      "path": "src/auth.h",
+      "mode": "100644",
+      "git_blob": "a62522cedaf2e16d533eb34bfc25c0e3575a2a44",
+      "sha256": "13e8fa14cf14df11a9122210afd602da6a15dd2ab8a4f40b332f49c5c1da87cc"
+    },
+    {
+      "path": "src/client.c",
+      "mode": "100644",
+      "git_blob": "8bea4f708104012359dc6db8825c5df8164c7886",
+      "sha256": "a3ba18a4086fdd0e01ffc1afa6a1d79429811bc1c3a7c5b31dd65164a87a1231"
+    },
+    {
+      "path": "src/client.h",
+      "mode": "100644",
+      "git_blob": "4da81648aa591333ac251c104e346c7611cc6e65",
+      "sha256": "6cc08f8a0675ddb16502192b0b56db75a4ccf91ff974384276a54ecf81f36280"
+    },
+    {
+      "path": "src/config.h",
+      "mode": "100644",
+      "git_blob": "599bbc1813935a99b16bfb5e4248fed42a59cf0a",
+      "sha256": "e4d67657bc9fdbdcfb45010273229362ad40227a0b92b2313b9ce80c676b42d1"
+    },
+    {
+      "path": "src/cube.c",
+      "mode": "100644",
+      "git_blob": "db23a88fe77b0deedf17b4afe89f097b39b0ad61",
+      "sha256": "81af4cf08b3bc0ab45c7e0e1527b0b2b78b8da82e69442fbf2cbfbbad27b055a"
+    },
+    {
+      "path": "src/cube.h",
+      "mode": "100644",
+      "git_blob": "16cd2418d101e35879b1dd32b6ac7dd0b9141ae2",
+      "sha256": "acfc6bc729da3cb947a4f428b34937fc59b67960ef31e15795eb3a7a7f0d481d"
+    },
+    {
+      "path": "src/db.c",
+      "mode": "100644",
+      "git_blob": "cd883a8587bcb7e8b832578a1a9fd8639b07c52e",
+      "sha256": "cddfe9e68bf1de34b1ba44562c1d55fc7bafa86136bbdcd817fb351ac29b7978"
+    },
+    {
+      "path": "src/db.h",
+      "mode": "100644",
+      "git_blob": "0d1c3ce980d9aa0c3e8f840da19baa27167d0370",
+      "sha256": "401e78619a4ec3ab59b024f340c1662cb51b7a3ac0c797db9645fc6743e77d08"
+    },
+    {
+      "path": "src/item.c",
+      "mode": "100644",
+      "git_blob": "907c4c30bc0e19993a65a94ab7778c33a0b25a26",
+      "sha256": "3f7403a0061c32ae6246c2e67eb109366e075bb4555295b515e9ef7cf121471f"
+    },
+    {
+      "path": "src/item.h",
+      "mode": "100644",
+      "git_blob": "ed801cf15c8f158476e6e0c40cd292a847a4583a",
+      "sha256": "f6dcb2442c61e3a19f38a5ea909001062c9efdc9e646f3793dd463e70a3084a1"
+    },
+    {
+      "path": "src/main.c",
+      "mode": "100644",
+      "git_blob": "a0b622861fdb705383a9d2f3487a1797e376dbbb",
+      "sha256": "28b791d3d004aa111405777539c05647131928be66e628c54d4b72f0b6beb56c"
+    },
+    {
+      "path": "src/map.c",
+      "mode": "100644",
+      "git_blob": "e2258a0b34116969f8c0d4a253c2f4725ae97ed6",
+      "sha256": "106114e79467ef24854db01ba44e866950fd1474a8cb48f16edf65ff22cab832"
+    },
+    {
+      "path": "src/map.h",
+      "mode": "100644",
+      "git_blob": "8801fb2be8abfedd2fb3b3efdff883a8d3d5e019",
+      "sha256": "547ff6134de2922588484c2d49b9134c0f5766fd853d32831a6b94fc0fbe86ba"
+    },
+    {
+      "path": "src/matrix.c",
+      "mode": "100644",
+      "git_blob": "73073c6b764e30f8c34d9b92476f0a5821521430",
+      "sha256": "fa415d781545371921608b03ad33cdf07952a4bdefaab42f55d27cf787da9cfa"
+    },
+    {
+      "path": "src/matrix.h",
+      "mode": "100644",
+      "git_blob": "2caaa5df95d9808c59c21ef45039aff323f089e1",
+      "sha256": "4657be91c779b118d5797dc5c685327e8a162ba632032ea2a0bf2dcf7a99e74e"
+    },
+    {
+      "path": "src/ring.c",
+      "mode": "100644",
+      "git_blob": "88335f4986309c117697e533a24bfb7a24da7214",
+      "sha256": "98fd8ffc26bccfdda3af8f1dcebff019cc74f91e8e35f89491e630e7babae36b"
+    },
+    {
+      "path": "src/ring.h",
+      "mode": "100644",
+      "git_blob": "e53f3a789defbaf28824c4fc363b2ba6a60bfd4e",
+      "sha256": "a0f41a05ca057e8b59bfe878d9eadb4ed87d2039e0ed16af6d2fc49766ff7f66"
+    },
+    {
+      "path": "src/sign.c",
+      "mode": "100644",
+      "git_blob": "2eebb369fb9179fc21770df26d84e981dd8a1c45",
+      "sha256": "10989752ce4dc49e47ee06e0d376c3c851a1e677c1b6004652ebc96af9c8e803"
+    },
+    {
+      "path": "src/sign.h",
+      "mode": "100644",
+      "git_blob": "b81707af0222b86e0fe741c0646a16ac9b5401e2",
+      "sha256": "ace460bdfeceaa737569e1c25485f9629e52e4220b271595f2745c0a6a66db8f"
+    },
+    {
+      "path": "src/util.c",
+      "mode": "100644",
+      "git_blob": "9e1d0b1f0e5a585e04a6e7221fd03480e33ed752",
+      "sha256": "9ddbcef8d559d5a212dcba76cd12bf9b01f5d4110af78fc73267e1723a5f2ffb"
+    },
+    {
+      "path": "src/util.h",
+      "mode": "100644",
+      "git_blob": "a7bee99347a1be94e337a74a05b56ec3ebc99b00",
+      "sha256": "66abe2c6052592b5f91ddb4cd0a4a4d73073a2e5f550ede1a740c94bc63823e1"
+    },
+    {
+      "path": "src/world.c",
+      "mode": "100644",
+      "git_blob": "8ca7398217ab155f7c9d4cf6c9b7b0a85b1e4080",
+      "sha256": "6bbd4e074ea37c4c0e3bc730b7ab2c1937099953b5d823923b114130ce659862"
+    },
+    {
+      "path": "src/world.h",
+      "mode": "100644",
+      "git_blob": "7953d33fb10c4b44642d75ea1759075b48d37b5d",
+      "sha256": "3c47ada8792d619e8ccb9e55108c5fb3669ccf0ea22b49046a711b14e9242952"
+    },
+    {
+      "path": "textures/font.png",
+      "mode": "100644",
+      "git_blob": "92c99b02707fb0d4e364658a73f88c72b2f41443",
+      "sha256": "067e9d299d71d4fc7f05566558604104ce9dc0222d3786951067e1d31ae2f1c1"
+    },
+    {
+      "path": "textures/sign.png",
+      "mode": "100644",
+      "git_blob": "3f01d8780d60b19d89366ab0783de6422477c544",
+      "sha256": "a0a25b93e3bd4225ac041288596769dcd1de1e8a6df7884215388a0d9cb41357"
+    },
+    {
+      "path": "textures/sky.png",
+      "mode": "100644",
+      "git_blob": "5e53fc756d6751a5ccc0b3e95c63b64ddc92bc6c",
+      "sha256": "5ca3f1af1b5f4f55d0416fda5f42e66c2ab545c00be5d3655a9ad897a193e0d3"
+    },
+    {
+      "path": "textures/texture.png",
+      "mode": "100644",
+      "git_blob": "20d033bdc65c4d752e3dc9ee65422eebf06ae40d",
+      "sha256": "85fa47c085586a3766e6758fd5eefa89384da10f5497877bf03b862c5e1e80f2"
+    },
+    {
+      "path": "world.py",
+      "mode": "100644",
+      "git_blob": "2426b5dcd3cc7a7e17284b429520b0e6cd63afbc",
+      "sha256": "3f03e97e95dececdda51ba16ea56964ac08184dcb53f5f5199312e1760167911"
+    }
+  ]
+}
