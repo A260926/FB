@@ -1,0 +1,35 @@
+// Fixed consumer compiled in target mode, separate from submitted tests.
+package main
+import (
+ "bytes"
+ "encoding/binary"
+ "fmt"
+ er "github.com/yalue/elf_reader"
+ example "github.com/yalue/elf_reader/examples/exception_edges"
+ "github.com/yalue/elf_reader/task_support/fixture"
+)
+func must(ok bool) { if !ok { panic("exception contract content assertion failed") } }
+func check(idx *er.ExceptionIndex) {
+ must(idx!=nil && len(idx.Edges)==1)
+ edge:=idx.Edges[0]
+ must(edge.FunctionStart==0x1000 && edge.FunctionEnd==0x1100)
+ must(edge.Start==0x1010 && edge.End==0x1020 && edge.LandingPad==0x10a0)
+ must(edge.LSDAOffset==0x3000 && edge.CallSiteOffset==0x300c && edge.ActionOffset==0)
+ must(len(edge.Actions)==1 && edge.Actions[0].Kind=="cleanup" && edge.Actions[0].Filter==0)
+ for _,q:=range []struct{pc uint64;ra bool;hits int}{{0x1010,false,1},{0x101f,false,1},{0x1020,false,0},{0x1020,true,1},{0x1010,true,0},{0x1021,true,0},{0x1090,false,0}} {
+  edges,e:=idx.Lookup(q.pc,q.ra);must(e==nil && len(edges)==q.hits)
+  if len(edges)>0 {must(edges[0].Start==0x1010 && edges[0].LandingPad==0x10a0)}
+ }
+ _,e:=idx.Lookup(0,true);must(e!=nil)
+}
+func main() {
+ for _, order:=range []binary.ByteOrder{binary.LittleEndian,binary.BigEndian} {
+  raw:=fixture.SplitBases(order);saved:=append([]byte(nil),raw...)
+  f,e:=er.ParseELF64File(raw);must(e==nil)
+  idx,e:=er.ReadExceptionEdges(f);must(e==nil);check(idx);must(bytes.Equal(raw,saved))
+  // Outputs must own their data, not borrow Raw bytes.
+  for i:=range raw {raw[i]=0};check(idx)
+  idx,e=example.Read(saved);must(e==nil);check(idx)
+ }
+ fmt.Println("EXCEPTION_CONSUMER_COMPLETE protected=1010:1020 landing=10a0 return_tail=hit example=1 endian=both")
+}
