@@ -1,0 +1,3 @@
+package main
+import("bytes";"fmt";"io";"os";ogg "github.com/jfreymuth/oggvorbis")
+func main(){b,e:=os.ReadFile("testdata/test.ogg");if e!=nil{panic(e)};r,e:=ogg.NewRecoveringReader(bytes.NewBuffer(b),ogg.RecoveryOptions{MaxScanBytes:1<<20,MaxGapFrames:88200});if e!=nil{panic(e)};p:=make([]float32,113);n:=0;energy:=float32(0);for i:=0;i<10000;i++{k,e:=r.Read(p);for _,v:=range p[:k]{energy+=v*v};n+=k;if e==io.EOF{break};if e!=nil||k==0{panic("recovery read did not progress")}};if n!=44100||r.Position()!=44100||r.Length()!=44100||energy<1{panic("recovery API normal PCM")};fmt.Printf("API_PROBE frames=%d position=%d length=%d PASS\n",n,r.Position(),r.Length())}
