@@ -1,5 +1,6 @@
 #include "RtpQueue.h"
 #include "ScreamTx.h"
+#include <vector>
 #ifdef _WIN32
 #define NOMINMAX
 #include <winSock2.h>
@@ -300,7 +301,13 @@ ScreamV2Tx::ScreamV2Tx(float lossBeta_,
     lastBaseDelayRefreshT_ntp(0),
     lastRateLimitT_ntp(0),
     lastMssChange_ntp(0),
-    lastQueueDelayTargetUpdateT_ntp(0)
+    lastQueueDelayTargetUpdateT_ntp(0),
+
+    pathEpoch(NULL),
+    anyTransmitted(false),
+    lastDrainClock_ntp(0),
+    lastDrainClockSet(false),
+    configuredInitialCwnd(cwnd_)
 
 {
     strcpy(detailedLogExtraData, "");
@@ -336,6 +343,7 @@ ScreamV2Tx::ScreamV2Tx(float lossBeta_,
 ScreamV2Tx::~ScreamV2Tx() {
     for (int n = 0; n < nStreams; n++)
         delete streams[n];
+    delete pathEpoch;
 }
 
 
@@ -389,6 +397,7 @@ RtpQueueIface* ScreamV2Tx::getStreamQueue(uint32_t ssrc) {
 */
 void ScreamV2Tx::newMediaFrame(uint32_t time_ntp, uint32_t ssrc, int bytesRtp, bool isMarker) {
     if (!isInitialized) initialize(time_ntp);
+    advanceDrainClock(time_ntp);
 
     if (isMarker) {
         isNewFrame = true;
@@ -436,6 +445,7 @@ void ScreamV2Tx::newMediaFrame(uint32_t time_ntp, uint32_t ssrc, int bytesRtp, b
 */
 float ScreamV2Tx::isOkToTransmit(uint32_t time_ntp, uint32_t& ssrc) {
     if (!isInitialized) initialize(time_ntp);
+    advanceDrainClock(time_ntp);
     /*
     * Update rate estimated
     */
@@ -522,10 +532,49 @@ float ScreamV2Tx::isOkToTransmit(uint32_t time_ntp, uint32_t& ssrc) {
     * A retransmission time out mechanism to avoid deadlock
     */
     if (time_ntp - lastTransmitT_ntp > 32768 && lastTransmitT_ntp < time_ntp) {
-        for (int n = 0; n < kMaxTxPackets; n++) {
-            stream->txPackets[n].isUsed = false;
+        if (pathEpoch && pathEpoch->isEnabled()) {
+            /*
+            * Draining records are retired to the expired ledger exactly once;
+            * active records release active-path bytes in flight. No record is
+            * allowed to disappear without its ledger being settled.
+            */
+            int rtoId = -1;
+            getStream(ssrc, rtoId);
+            for (int n = 0; n < kMaxTxPackets; n++) {
+                if (stream->txPackets[n].isUsed) {
+                    int sz = stream->txPackets[n].size;
+                    if (pathEpoch->isDraining(rtoId, n)) {
+                        /*
+                        * Draining record: retire into the expired ledger once.
+                        */
+                        pathEpoch->retireDraining(rtoId, n, sz);
+                    }
+                    else if (pathEpoch->slotEpoch(rtoId, n) == pathEpoch->getEpoch()) {
+                        /*
+                        * Active record: release active-path bytes in flight while
+                        * it still occupies quota; edge-passed records already did.
+                        */
+                        if (!stream->txPackets[n].isAfterReceivedEdge) {
+                            bytesInFlight -= sz;
+                            if (bytesInFlight < 0)
+                                bytesInFlight = 0;
+                        }
+                    }
+                    /*
+                    * Old-epoch records already past the receive edge change no
+                    * balance; their slot tag is simply cleared.
+                    */
+                    pathEpoch->clearSlotTag(rtoId, n);
+                    stream->txPackets[n].isUsed = false;
+                }
+            }
         }
-        bytesInFlight = 0;
+        else {
+            for (int n = 0; n < kMaxTxPackets; n++) {
+                stream->txPackets[n].isUsed = false;
+            }
+            bytesInFlight = 0;
+        }
         exit = false;
         retVal = 0.0f;
     }
@@ -552,12 +601,40 @@ float ScreamV2Tx::addTransmitted(uint32_t time_ntp,
     uint32_t timeStamp) {
     if (!isInitialized)
         initialize(time_ntp);
+    advanceDrainClock(time_ntp);
 
     int id;
     Stream* stream = getStream(ssrc, id);
 
     int ix = seqNr % kMaxTxPackets;
     Transmitted* txPacket = &(stream->txPackets[ix]);
+
+    if (pathEpoch && pathEpoch->isEnabled() && txPacket->isUsed) {
+        /*
+        * The ring slot is being reused while it still holds a live record.
+        * A draining record is retired into the expired ledger exactly once
+        * before the overwrite. A current-epoch record releases active quota.
+        * An old-epoch record that already passed the receive edge released its
+        * quota on the old path and therefore changes no balance.
+        */
+        int oldSize = txPacket->size;
+        if (pathEpoch->isDraining(id, ix)) {
+            pathEpoch->retireDraining(id, ix, oldSize);
+        }
+        else if (pathEpoch->slotEpoch(id, ix) == pathEpoch->getEpoch()) {
+            if (!txPacket->isAfterReceivedEdge) {
+                /*
+                * Only decrement while the record still occupies active quota;
+                * detectLoss() already released it once it passed the edge.
+                */
+                bytesInFlight -= oldSize;
+                if (bytesInFlight < 0)
+                    bytesInFlight = 0;
+            }
+        }
+        pathEpoch->clearSlotTag(id, ix);
+    }
+
     stream->hiSeqTx = seqNr;
     txPacket->timeTx_ntp = time_ntp;
     txPacket->rtpQueueDelay = rtpQueueDelay;
@@ -568,6 +645,14 @@ float ScreamV2Tx::addTransmitted(uint32_t time_ntp,
     txPacket->isUsed = true;
     txPacket->isAcked = false;
     txPacket->isAfterReceivedEdge = false;
+
+    if (pathEpoch && pathEpoch->isEnabled()) {
+        /*
+        * The record identity is the epoch active at actual transmit time.
+        */
+        pathEpoch->tagTransmit(id, ix, pathEpoch->getEpoch());
+    }
+    anyTransmitted = true;
 
     /*
     * Update bytesInFlight
@@ -610,6 +695,7 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
     int size) {
 
     if (!isInitialized) initialize(time_ntp);
+    advanceDrainClock(time_ntp);
     int ptr = 2;
     /*
     * read length in 32bit words
@@ -670,6 +756,7 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
 
         uint16_t diff = end_seq - stream->hiSeqAck;
         bool isAckOoo = false;
+        bool skipBlock = false;
         if (diff > 65000 && stream->hiSeqAck != 0 && stream->timeTxAck_ntp != 0) {
             /*
             * Out of order received ACKs are ignored but we allow some slack for OOO packets
@@ -677,8 +764,25 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
             uint16_t diff = stream->hiSeqAck - end_seq;
             isAckOoo = true;
             if (diff > 512) {
-                return;
+                if (pathEpoch && pathEpoch->isEnabled()) {
+                    /*
+                    * A far-behind block is old-path feedback. Skip only this SSRC
+                    * block so later blocks (and other SSRCs) are still processed;
+                    * it can never move the active receive boundary anyway.
+                    */
+                    skipBlock = true;
+                }
+                else {
+                    return;
+                }
             }
+        }
+        if (skipBlock) {
+            ptr += 2 * (int)num_reports;
+            if (num_reports % 2 == 1) {
+                ptr += 2;
+            }
+            continue;
         }
         uint32_t size_before = stream->rtpQueue->sizeOfQueue();
         uint16_t N = end_seq - begin_seq;
@@ -687,6 +791,15 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
         uint16_t first = 0;
         uint16_t last = 0;
         unused = 0;
+        struct RxRecord {
+            uint16_t sn;
+            uint8_t ceBits;
+            uint32_t rxTime;
+            bool isActive;
+            int slotIndex;
+        };
+        std::vector<RxRecord> rxRecords;
+        rxRecords.reserve((size_t)N + 1);
         for (int n = 0; n <= N; n++) {
             uint16_t sn = begin_seq + n;
             uint16_t tmp_s;
@@ -706,8 +819,39 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
                 uint8_t ceBits = (tmp_s & 0x6FFF) >> 13;
                 uint32_t rxTime = (tmp_s & 0x1FFF) << 6; // Q10->Q16
                 rxTime = rts - rxTime;
-                incomingStandardizedFeedback(time_ntp, streamId, rxTime, sn, ceBits, n == N);
+                bool active = (!(pathEpoch && pathEpoch->isEnabled())) || isActiveAckRecord(streamId, sn);
+                rxRecords.push_back(RxRecord{ sn, ceBits, rxTime, active, n });
             }
+        }
+
+        /*
+        * The current-epoch batch tail is carried by the last valid active-epoch
+        * positive ACK in this SSRC block; old-path, duplicate or unknown records
+        * at the tail are irrelevant to the new path.
+        */
+        int lastActiveIx = -1;
+        if (pathEpoch && pathEpoch->isEnabled()) {
+            for (int k = (int)rxRecords.size() - 1; k >= 0; k--) {
+                if (rxRecords[k].isActive) {
+                    lastActiveIx = k;
+                    break;
+                }
+            }
+        }
+        for (int k = 0; k < (int)rxRecords.size(); k++) {
+            const RxRecord& rec = rxRecords[k];
+            bool effLast;
+            if (pathEpoch && pathEpoch->isEnabled()) {
+                effLast = (k == lastActiveIx);
+            }
+            else {
+                /*
+                * Disabled mode keeps the original semantics: only the record in
+                * the last reported slot is the batch tail.
+                */
+                effLast = (rec.slotIndex == N);
+            }
+            incomingStandardizedFeedback(time_ntp, streamId, rec.rxTime, rec.sn, rec.ceBits, effLast);
         }
         if (isUseExtraDetailedLog) {
             time_ntp = time_ntp;
@@ -893,11 +1037,12 @@ bool ScreamV2Tx::markAcked(uint32_t time_ntp,
 /*
 * Detect lost RTP packets
 */
-void ScreamV2Tx::detectLoss(uint32_t time_ntp, struct Transmitted* txPackets, uint16_t highestSeqNr, Stream* stream) {
+void ScreamV2Tx::detectLoss(uint32_t time_ntp, struct Transmitted* txPackets, uint16_t highestSeqNr, Stream* stream, int streamId) {
     /*
     * Loop only through the packets that are covered by the last highest ACK - 512, this saves complexity
     * There is a faint possibility that we miss to detect large bursts of lost packets with this fix
     */
+    bool epochOn = pathEpoch && pathEpoch->isEnabled();
     int ix1 = highestSeqNr;
     ix1 = ix1 % kMaxTxPackets;
     int ix0 = stream->hiSeqAck;
@@ -922,6 +1067,13 @@ void ScreamV2Tx::detectLoss(uint32_t time_ntp, struct Transmitted* txPackets, ui
     for (int m = ixL0; m < ix0; m++) {
         int n = m % kMaxTxPackets;
         if (txPackets[n].isUsed) {
+            if (epochOn && pathEpoch->slotEpoch(streamId, n) != pathEpoch->getEpoch()) {
+                /*
+                * Draining or other old-path record: it settles its own ledger and
+                * must never trigger new-path loss handling.
+                */
+                continue;
+            }
             Transmitted* tmp = &txPackets[n];
             if (!tmp->isAcked) {
                 if (time_ntp - lastLossEventT_ntp > sRtt_ntp && lossBeta < 1.0f) {
@@ -952,6 +1104,12 @@ void ScreamV2Tx::detectLoss(uint32_t time_ntp, struct Transmitted* txPackets, ui
         * Loop through TX packets
         */
         if (txPackets[n].isUsed) {
+            if (epochOn && pathEpoch->slotEpoch(streamId, n) != pathEpoch->getEpoch()) {
+                /*
+                * Old-path record, ignore for new-path receive edge and loss.
+                */
+                continue;
+            }
             Transmitted* tmp = &txPackets[n];
             /*
             * RTP packet is in flight
@@ -1243,6 +1401,75 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
     uint8_t ceBits,
     bool isLast) {
 
+    if (!isInitialized) initialize(time_ntp);
+    advanceDrainClock(time_ntp);
+
+    if (!(pathEpoch && pathEpoch->isEnabled())) {
+        /*
+        * Path epoch switching is disabled, the original behavior is unchanged.
+        */
+        legacyIncomingDirect(time_ntp, streamId, timestamp, seqNr, ceBits, isLast);
+        return;
+    }
+
+    Stream* stream = streams[streamId];
+    Transmitted* txPackets = stream->txPackets;
+    int ix = seqNr % kMaxTxPackets;
+
+    if (txPackets[ix].isUsed && txPackets[ix].seqNr == seqNr) {
+        if (pathEpoch->isDraining(streamId, ix)) {
+            /*
+            * A real positive ACK of a draining record settles the old ledger only.
+            * It never touches active bytes-in-flight, RTT/CE state or repair state.
+            */
+            if (!txPackets[ix].isAcked) {
+                handleDrainingAck(stream, streamId, ix, seqNr);
+            }
+            /*
+            * Duplicate ACKs of an already settled record change nothing.
+            */
+            if (isLast) {
+                closeEpochBatchIfOpen(time_ntp, stream, streamId);
+            }
+            return;
+        }
+        if (pathEpoch->slotEpoch(streamId, ix) == pathEpoch->getEpoch()) {
+            /*
+            * Active-epoch record: the normal congestion controller handles it.
+            */
+            bool effectiveIsLast = isLast;
+            if (!classifyDirectFeedback(time_ntp, stream, streamId, seqNr, isLast, effectiveIsLast)) {
+                return;
+            }
+            handleActiveAck(time_ntp, stream, streamId, timestamp, seqNr, ceBits, effectiveIsLast);
+            return;
+        }
+        /*
+        * The live slot holds another record (modulo 4096 reuse): the feedback
+        * matches nothing and must not move the active receive boundary.
+        */
+        handleUnknownRecord(time_ntp, stream, streamId, seqNr, isLast);
+        return;
+    }
+
+    /*
+    * No live slot matches (already settled, expired or never seen). It cannot
+    * advance the active receive boundary; only close a pending active batch.
+    */
+    handleUnknownRecord(time_ntp, stream, streamId, seqNr, isLast);
+}
+
+/*
+* Original direct feedback processing, used verbatim when path epoch switching
+* is not enabled.
+*/
+void ScreamV2Tx::legacyIncomingDirect(uint32_t time_ntp,
+    int streamId,
+    uint32_t timestamp,
+    uint16_t seqNr,
+    uint8_t ceBits,
+    bool isLast) {
+
     Stream* stream = streams[streamId];
     Transmitted* txPackets = stream->txPackets;
     completeLogItem = false;
@@ -1259,11 +1486,11 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
     * Detect lost packets
     */
     if (isUseExtraDetailedLog || isLast || isMark) {
-        detectLoss(time_ntp, txPackets, seqNr, stream);
+        detectLoss(time_ntp, txPackets, seqNr, stream, streamId);
     }
 
     if (isLast) {
-        if (time_ntp - lastLossEventT_ntp > sRtt_ntp) { 
+        if (time_ntp - lastLossEventT_ntp > sRtt_ntp) {
             if (isCeThisFeedback) {
                 isEceDetected = true;
                 relaxedPacingFactorScale = 0.0;
@@ -1331,7 +1558,7 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
 
         if (time_ntp - lastQueueDelayAvgUpdateT_ntp > std::min(kMinCongestionBackOffInterval_ntp, sRtt_ntp)) {
             /*
-            * Relaxed pacing is restricted when packets are CE marked, this avoids that a high pacing rate hits shallow L4S queues 
+            * Relaxed pacing is restricted when packets are CE marked, this avoids that a high pacing rate hits shallow L4S queues
             * when link capacity is higher than the max target bitrate
             */
             relaxedPacingFactorScale += kRelaxedPacingFactorAlpha;
@@ -1363,7 +1590,7 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
                 else {
                     queueDelayMinLongAvg = kQueueDelayMinLongAvgAlpha * queueDelayMin + (1.0f - kQueueDelayMinLongAvgAlpha) * queueDelayMinLongAvg;
                 }
-                queueDelayMin = 1000.0;
+                queueDelayMin = 1000.0f;
                 lastQueueDelayMinLongAvgUpdateT_ntp = time_ntp;
             }
 
@@ -1506,6 +1733,532 @@ void ScreamV2Tx::incomingStandardizedFeedback(uint32_t time_ntp,
             fprintf(fp_log, "\n");
         }
     }
+}
+
+bool ScreamV2Tx::classifyDirectFeedback(uint32_t time_ntp,
+    Stream* stream,
+    int streamId,
+    uint16_t seqNr,
+    bool isLast,
+    bool& effectiveIsLast) {
+
+    effectiveIsLast = isLast;
+    if (isLast) {
+        /*
+        * A real active-epoch batch tail.
+        */
+        pathEpoch->setBatchOpen(streamId, false);
+        return true;
+    }
+    /*
+    * A non-tail active record opens the current-epoch batch; it must be closed
+    * later either by an active isLast record or because the call sequence ends
+    * with old-epoch records.
+    */
+    pathEpoch->setBatchOpen(streamId, true);
+    return true;
+}
+
+void ScreamV2Tx::handleActiveAck(uint32_t time_ntp,
+    Stream* stream,
+    int streamId,
+    uint32_t timestamp,
+    uint16_t seqNr,
+    uint8_t ceBits,
+    bool isLast) {
+
+    /*
+    * Same congestion-control machinery as the legacy path, but with the batch
+    * tail computed from active-epoch records only.
+    */
+    Transmitted* txPackets = stream->txPackets;
+    completeLogItem = false;
+    prevBytesInFlight = bytesInFlight;
+    maxBytesInFlight = std::max(bytesInFlight, maxBytesInFlight);
+
+    bool isMark = false;
+    isCeThisFeedback |= markAcked(time_ntp, txPackets, seqNr, timestamp, stream, ceBits, ecnCeMarkedBytesLog, isLast, isMark);
+    if (isUseExtraDetailedLog || isLast || isMark) {
+        detectLoss(time_ntp, txPackets, seqNr, stream, streamId);
+    }
+    if (isLast) {
+        finishFeedbackBatch(time_ntp, stream, streamId, seqNr);
+    }
+}
+
+void ScreamV2Tx::handleDrainingAck(Stream* stream, int streamId, int ix, uint16_t seqNr) {
+    Transmitted* tmp = &stream->txPackets[ix];
+    int size = tmp->size;
+    /*
+    * Real positive ACK of an old-path record: settle the draining ledger once.
+    * The active congestion window, RTT/OWD, CE counters, rates and repair state
+    * are deliberately not touched.
+    */
+    tmp->isAcked = true;
+    pathEpoch->settleDrainingAck(streamId, ix, size);
+    pathEpoch->clearSlotTag(streamId, ix);
+    tmp->isUsed = false;
+}
+
+void ScreamV2Tx::handleUnknownRecord(uint32_t time_ntp, Stream* stream, int streamId, uint16_t seqNr, bool isLast) {
+    if (isLast) {
+        closeEpochBatchIfOpen(time_ntp, stream, streamId);
+    }
+}
+
+bool ScreamV2Tx::isActiveAckRecord(int streamId, uint16_t seqNr) const {
+    if (!(pathEpoch && pathEpoch->isEnabled())) {
+        return true;
+    }
+    int ix = seqNr % kMaxTxPackets;
+    Transmitted* txPackets = streams[streamId]->txPackets;
+    if (txPackets[ix].isUsed && txPackets[ix].seqNr == seqNr) {
+        return !pathEpoch->isDraining(streamId, ix) &&
+            pathEpoch->slotEpoch(streamId, ix) == pathEpoch->getEpoch();
+    }
+    return false;
+}
+
+void ScreamV2Tx::closeEpochBatchIfOpen(uint32_t time_ntp, Stream* stream, int streamId) {
+    if (!pathEpoch->batchOpen(streamId)) {
+        return;
+    }
+    pathEpoch->setBatchOpen(streamId, false);
+    /*
+    * End the active-epoch batch exactly as if its last valid active record had
+    * carried the batch tail.
+    */
+    finishFeedbackBatch(time_ntp, stream, streamId, stream->hiSeqAck);
+}
+
+void ScreamV2Tx::finishFeedbackBatch(uint32_t time_ntp, Stream* stream, int streamId, uint16_t seqNr) {
+    bool isMark = false;
+    if (time_ntp - lastLossEventT_ntp > sRtt_ntp) {
+        if (isCeThisFeedback) {
+            isEceDetected = true;
+            relaxedPacingFactorScale = 0.0;
+            ecnCeEvent = true;
+            lastLossEventT_ntp = time_ntp;
+            lastCeEventT_ntp = time_ntp;
+        }
+    }
+
+    if (!isEnablePacketPacing) {
+        if (isCeThisFeedback)
+            ceDensity += kCeDensityAlpha;
+        ceDensity *= 1.0f - kCeDensityAlpha;
+        ceDensity = std::max(0.25f, ceDensity);
+    }
+
+    isCeThisFeedback = false;
+    if (isL4s) {
+        if (time_ntp - lastL4sAlphaUpdateT_ntp > std::min(655u, sRtt_ntp)) {
+            lastL4sAlphaUpdateT_ntp = time_ntp;
+            fractionMarked = 0.0f;
+            if (bytesDeliveredThisRtt > 0) {
+                fractionMarked = float(packetsMarkedThisRtt) / float(packetsDeliveredThisRtt);
+                if (fractionMarked == 1.0f) {
+                    ceDensity = 1.0;
+                }
+                fractionMarked *= ceDensity;
+                l4sAlpha = std::min(1.0f, kL4sG * fractionMarked + (1.0f - kL4sG) * l4sAlpha);
+
+                bytesDeliveredThisRtt = 0;
+                bytesMarkedThisRtt = 0;
+                packetsDeliveredThisRtt = 0;
+                packetsMarkedThisRtt = 0;
+                lastFractionMarked = fractionMarked;
+            }
+        }
+    }
+    else {
+        l4sAlpha = 0.0f;
+    }
+
+    if (time_ntp - lastQueueDelayAvgUpdateT_ntp > std::min(kMinCongestionBackOffInterval_ntp, sRtt_ntp)) {
+        relaxedPacingFactorScale += kRelaxedPacingFactorAlpha;
+        relaxedPacingFactorScale = std::min(1.0f, relaxedPacingFactorScale);
+
+        cyclicPacingIx++;
+        if (cyclicPacingIx == kPacingCycles) {
+            cyclicPacingIx = 0;
+            if (enableCyclicPacing) {
+                cyclicPacingGain = kCyclicPacingGain;
+            }
+        }
+        else {
+            cyclicPacingGain = 1.0;
+        }
+
+        if (time_ntp - lastQueueDelayMinLongAvgUpdateT_ntp > sRtt_ntp * kQueueDelayMinLongAvgUpdateRtts) {
+            if (queueDelayMin < queueDelayMinLongAvg) {
+                queueDelayMinLongAvg = queueDelayMin;
+            }
+            else {
+                queueDelayMinLongAvg = kQueueDelayMinLongAvgAlpha * queueDelayMin + (1.0f - kQueueDelayMinLongAvgAlpha) * queueDelayMinLongAvg;
+            }
+            queueDelayMin = 1000.0f;
+            lastQueueDelayMinLongAvgUpdateT_ntp = time_ntp;
+        }
+
+        float tmp = queueDelay - queueDelayMinLongAvg;
+        if (tmp < queueDelayAvg) {
+            queueDelayAvg = tmp;
+        }
+        else {
+            queueDelayAvg = (1.0f - kQueueDelayAvgAlpha) * queueDelayAvg + kQueueDelayAvgAlpha * tmp;
+        }
+        calculateQueueDelayTarget(time_ntp);
+
+        queueDelayShortAvg = (queueDelay - queueDelayMinLongAvg) * kQueueDelayShortAvgAlpha + queueDelayShortAvg * (1.0f - kQueueDelayShortAvgAlpha);
+        queueDelayLongAvg = (queueDelay - queueDelayMinLongAvg) * kQueueDelayLongAvgAlpha + queueDelayLongAvg * (1.0f - kQueueDelayLongAvgAlpha);
+
+        if (!isCongestionDetected) {
+            queueDelayLongAvg = queueDelayShortAvg;
+        }
+
+        float latencyDiff = std::max(0.0f, queueDelayShortAvg - queueDelayLongAvg);
+
+        if (isCongestionDetected) {
+            float tmp2 = std::min(kLatencyDiffMargin1, latencyDiff - kLatencyDiffMargin1);
+            if (tmp2 > 0.0f) {
+                float tmp3 = std::min(1.0f, queueDelayAvg / kLatencyDiffMargin2);
+                latencyDiffAvg += kLatencyDiffUpGain * tmp2 * tmp3;
+            } else {
+                latencyDiffAvg += kLatencyDiffDownGain * tmp2;
+            }
+            latencyDiffAvg = std::max(0.0f, std::min(1.0f, latencyDiffAvg));
+        }
+        latencyDiffCwndScale = std::max(0.0f, 1.0f - latencyDiffAvg);
+
+        maxPolicedCwnd = std::min(1.0e8f, maxPolicedCwnd * 1.001f);
+
+        if (queueDelayAvg > queueDelayTarget / 2.0f &&
+            time_ntp - lastLossEventT_ntp > sRtt_ntp) {
+            virtualCeEvent = true;
+            virtualL4sAlpha = std::min(1.0f, std::max(0.0f, (queueDelayAvg - queueDelayTarget / 2.0f) / (queueDelayTarget / 2.0f)));
+            if (queueDelayAvg < queueDelayAvgPrev) {
+                virtualL4sAlpha = 0.0f;
+            }
+        }
+
+        lastQueueDelayAvgUpdateT_ntp = time_ntp;
+    }
+
+    if (sRttShPrev_ntp > sRttSh_ntp && fractionMarked == 1.0f) {
+        ecnCeEvent = false;
+    }
+
+    if (lossEvent || ecnCeEvent || virtualCeEvent) {
+        lastLossEventT_ntp = time_ntp;
+        isCongestionDetected = true;
+        cyclicPacingGain = 1.0;
+    }
+
+    if (lastCwndUpdateT_ntp == 0)
+        lastCwndUpdateT_ntp = time_ntp;
+
+    if (time_ntp - lastCwndUpdateT_ntp > std::min(kMinCongestionBackOffInterval_ntp, sRtt_ntp) ||
+        lossEvent || ecnCeEvent || virtualCeEvent || isNewFrame) {
+        bytesInFlightRatio = std::min(1.0f, float(prevBytesInFlight) / cwnd);
+
+        updateCwnd(time_ntp);
+        for (int n = 0; n < nStreams; n++) {
+            Stream* tmp = streams[n];
+            tmp->updateTargetBitrate(time_ntp);
+        }
+        ecnCeEvent = false;
+        virtualCeEvent = false;
+        lastCwndUpdateT_ntp = time_ntp;
+        isNewFrame = false;
+    }
+
+    if (fp_log && completeLogItem) {
+        fprintf(fp_log, " %d,%d,%d,%1.0f,%d,%d,%d,%d,%1.0f,%1.0f,%1.0f,%1.0f,%1.0f,%d,%1.0f,%3.3f, %d, %3.2f, %3.3f",
+            cwnd, bytesInFlight, 0, rateTransmittedAvg, streamId, seqNr, bytesNewlyAckedLog, ecnCeMarkedBytesLog,
+            stream->rateRtpAvg, stream->rateTransmittedAvg, stream->rateAcked, stream->rateLost, stream->rateCe,
+            isMark, stream->targetBitrate, stream->rtpQueueDelay, cwndI, latencyDiffCwndScale, queueDelayTarget);
+        if (strlen(detailedLogExtraData) > 0) {
+            fprintf(fp_log, ",%s", detailedLogExtraData);
+        }
+        fprintf(fp_log, "\n");
+        bytesNewlyAckedLog = 0;
+        ecnCeMarkedBytesLog = 0;
+    }
+}
+
+/*
+* Retire draining records whose deadline has expired. Retirement happens before
+* any feedback at the same time instant is processed.
+*/
+void ScreamV2Tx::advanceDrainClock(uint32_t time_ntp) {
+    if (!(pathEpoch && pathEpoch->isEnabled())) {
+        return;
+    }
+    if (lastDrainClockSet) {
+        int32_t step = (int32_t)(time_ntp - lastDrainClock_ntp);
+        if (step <= 0) {
+            /*
+            * Time must move forward; a same-instant or backwards call retires
+            * nothing extra.
+            */
+            return;
+        }
+    }
+    lastDrainClock_ntp = time_ntp;
+    lastDrainClockSet = true;
+
+    for (int s = 0; s < nStreams; s++) {
+        Stream* stream = streams[s];
+        for (int n = 0; n < kMaxTxPackets; n++) {
+            if (stream->txPackets[n].isUsed &&
+                pathEpoch->isDraining(s, n) &&
+                pathEpoch->isDrainExpired(s, n, time_ntp)) {
+                int size = stream->txPackets[n].size;
+                pathEpoch->retireDraining(s, n, size);
+                pathEpoch->clearSlotTag(s, n);
+                stream->txPackets[n].isUsed = false;
+            }
+        }
+    }
+}
+
+PathEpochStats ScreamV2Tx::getPathEpochStats() const {
+    PathEpochStats stats;
+    stats.epoch = 0;
+    stats.activeBytesInFlight = (uint64_t)bytesInFlight;
+    stats.drainingBytesInFlight = 0;
+    stats.drainingAckedBytes = 0;
+    stats.drainingExpiredBytes = 0;
+    if (pathEpoch && pathEpoch->isEnabled()) {
+        stats.epoch = pathEpoch->getEpoch();
+        stats.activeBytesInFlight = (uint64_t)bytesInFlight;
+        stats.drainingBytesInFlight = pathEpoch->drainingBytes();
+        stats.drainingAckedBytes = pathEpoch->ackedBytes();
+        stats.drainingExpiredBytes = pathEpoch->expiredBytes();
+    }
+    return stats;
+}
+
+bool ScreamV2Tx::beginPathEpoch(uint32_t now_ntp, uint64_t epoch, uint32_t drainGrace_ntp) {
+    if (!isInitialized) initialize(now_ntp);
+
+    uint64_t currentEpoch = (pathEpoch != NULL) ? pathEpoch->getEpoch() : 0;
+    if (!PathEpochTracker::validateRequest(currentEpoch, anyTransmitted, epoch, drainGrace_ntp)) {
+        return false;
+    }
+
+    if (pathEpoch == NULL) {
+        pathEpoch = new PathEpochTracker(kMaxStreams, kMaxTxPackets);
+        pathEpoch->enableFirst(epoch);
+    }
+    else {
+        pathEpoch->advanceEpoch(epoch);
+    }
+
+    executePathSwitch(now_ntp, drainGrace_ntp);
+    return true;
+}
+
+void ScreamV2Tx::executePathSwitch(uint32_t time_ntp, uint32_t drainGrace_ntp) {
+    /*
+    * First retire anything whose drain deadline has already passed.
+    */
+    advanceDrainClock(time_ntp);
+
+    uint32_t deadline_ntp = time_ntp + drainGrace_ntp;
+
+    /*
+    * Move every quota-occupying record of older epochs to the draining ledger.
+    * Records that already passed the receive edge released their quota on the
+    * old path and therefore are not moved into the in-flight draining balance.
+    */
+    for (int s = 0; s < nStreams; s++) {
+        Stream* stream = streams[s];
+        for (int n = 0; n < kMaxTxPackets; n++) {
+            Transmitted* tmp = &stream->txPackets[n];
+            if (!tmp->isUsed) {
+                continue;
+            }
+            if (pathEpoch->isDraining(s, n)) {
+                /*
+                * Already draining from an earlier switch; keep its original
+                * deadline.
+                */
+                continue;
+            }
+            if (!tmp->isAfterReceivedEdge) {
+                /*
+                * Still occupying send quota on the old path: move to draining and
+                * release the shared bytesInFlight so it cannot consume new-path
+                * quota.
+                */
+                pathEpoch->markDraining(s, n, tmp->size, deadline_ntp);
+                bytesInFlight -= tmp->size;
+                if (bytesInFlight < 0)
+                    bytesInFlight = 0;
+            }
+            /*
+            * Records already past the receive edge keep their old slot epoch and
+            * stay out of all active-path accounting; they are not part of the
+            * draining in-flight balance.
+            */
+        }
+        stream->restartForPathEpoch(time_ntp);
+    }
+
+    resetPathControlState(time_ntp);
+}
+
+void ScreamV2Tx::resetPathControlState(uint32_t time_ntp) {
+    /*
+    * Congestion window back to the configured initial value (or the upstream
+    * default of 2*MSS when none was configured explicitly).
+    */
+    if (configuredInitialCwnd == 0) {
+        cwnd = kInitMss * 2;
+    }
+    else {
+        cwnd = configuredInitialCwnd;
+    }
+    cwndMin = kInitMss * 2;
+    cwndI = 1;
+    cwndRatio = 0.001f;
+    cwndIUpdateBlocked = false;
+    cwndLow = 1;
+    maxPolicedCwnd = 1.0e8f;
+    isMaxPolicedCwndUpdateBlocked = false;
+
+    /*
+    * RTT and one-way-delay baseline and history restart.
+    */
+    sRtt = 0.05f;
+    sRttSh = 0.05f;
+    sRtt_ntp = 3277;
+    sRttSh_ntp = 3277;
+    sRttShPrev_ntp = 3277;
+    currRtt = -1.0f;
+    ackedOwd = 0;
+    baseOwd = UINT32_MAX;
+    canResetBaseDelayHistory = false;
+    for (int n = 0; n < kBaseOwdHistSize; n++)
+        baseOwdHist[n] = UINT32_MAX;
+    baseOwdHistMin = UINT32_MAX;
+    baseOwdHistPtr = 0;
+    for (int n = 0; n < kQueueDelayNormHistSize; n++)
+        queueDelayNormHist[n] = 0.0f;
+    queueDelayNormHistPtr = 0;
+    for (int n = 0; n < kMaxBytesInFlightHistSize; n++)
+        maxBytesInFlightHist[n] = 0;
+    maxBytesInFlightHistIx = 0;
+
+    queueDelay = 0.0f;
+    queueDelayFractionAvg = 0.0f;
+    queueDelayTarget = queueDelayTargetMin;
+    nRttsWithLargeQueueDelay = 0;
+    cwndRestoreValue = 0;
+    queueDelaySbdVar = 0.0f;
+    queueDelaySbdMean = 0.0f;
+    queueDelaySbdMeanSh = 0.0f;
+    queueDelaySbdSkew = 0;
+    queueDelayAvg = 0.0f;
+    queueDelayAvgPrev = 0.0f;
+    queueDelayMax = 0.0f;
+    queueDelayMin = 1000.0f;
+    queueDelayMinLongAvg = 0.0f;
+    queueDelayShortAvg = 0.0f;
+    queueDelayLongAvg = 0.0f;
+    latencyDiffAvg = 0.0f;
+    latencyDiffCwndScale = 1.0f;
+
+    /*
+    * CE / loss control state restarts.
+    */
+    bytesNewlyAcked = 0;
+    bytesNewlyAckedCe = 0;
+    bytesNewlyAckedLog = 0;
+    ecnCeMarkedBytesLog = 0;
+    bytesMarkedThisRtt = 0;
+    bytesDeliveredThisRtt = 0;
+    packetsMarkedThisRtt = 0;
+    packetsDeliveredThisRtt = 0;
+    lossEvent = false;
+    wasLossEvent = false;
+    lossEventRate = 0.0f;
+    ecnCeEvent = false;
+    virtualCeEvent = false;
+    isCeThisFeedback = false;
+    fractionMarked = 0.0f;
+    lastFractionMarked = 0.0f;
+    l4sAlpha = 0.1f;
+    l4sAlphaLim = 0.1f;
+    ceDensity = 1.0f;
+    virtualL4sAlpha = 0.0f;
+    postCongestionScale = 1.0f;
+    lossRate = 0.0f;
+    isCongestionDetected = false;
+    isEceDetected = false;
+    rateTransmitted = 0.0f;
+    rateRtpAvg = 0.0f;
+    maxRate = 0.0f;
+    rateTransmittedAvg = 0.0f;
+    isNewFrame = false;
+
+    /*
+    * Pacing state restarts.
+    */
+    paceInterval_ntp = 0;
+    paceInterval = 0.0f;
+    adaptivePacingRateScale = 1.0f;
+    cyclicPacingIx = 0;
+    cyclicPacingGain = 1.0;
+    if (enableCyclicPacing) {
+        adjustedPacketPacingHeadroom = std::max(1.0f, packetPacingHeadroom - (kCyclicPacingGain - 1.0f) / kPacingCycles);
+    }
+    else {
+        adjustedPacketPacingHeadroom = packetPacingHeadroom;
+    }
+    relaxedPacingFactorScale = 0.0f;
+    windowHeadroom = maxWindowHeadroom;
+
+    clockDriftCompensation = 0;
+    clockDriftCompensationInc = 0;
+
+    /*
+    * Congestion increase/decrease timers and rate windows restart from now.
+    */
+    lastCongestionDetectedT_ntp = 0;
+    lastRttT_ntp = time_ntp;
+    lastMssUpdateT_ntp = time_ntp;
+    lastSRttUpdateT_ntp = time_ntp;
+    lastBaseOwdAddT_ntp = time_ntp;
+    baseOwdResetT_ntp = time_ntp;
+    lastSlowUpdateT_ntp = time_ntp;
+    lastLossEventT_ntp = time_ntp;
+    lastCeEventT_ntp = 0;
+    lastTransmitT_ntp = time_ntp;
+    nextTransmitT_ntp = time_ntp;
+    lastRateUpdateT_ntp = time_ntp;
+    lastCwndUpdateT_ntp = time_ntp;
+    lastQueueDelayAvgUpdateT_ntp = time_ntp;
+    lastQueueDelayMinLongAvgUpdateT_ntp = time_ntp;
+    lastL4sAlphaUpdateT_ntp = time_ntp;
+    /*
+    * Do not re-arm the startup RTP-queue refresh window: a media frame arriving
+    * immediately after the switch must not clear the preserved media queue.
+    */
+    lastBaseDelayRefreshT_ntp = time_ntp - 3 * sRtt_ntp;
+    lastRateLimitT_ntp = time_ntp;
+    lastMssChange_ntp = time_ntp;
+    cwndILastUpdateT_ntp = time_ntp;
+    lastQueueDelayTargetUpdateT_ntp = time_ntp;
+
+    /*
+    * MSS restarts small and grows again from the new path's packet sizes; the
+    * configured MSS list is retained.
+    */
+    prevMss = kInitMss;
+    mss = kInitMss;
 }
 
 

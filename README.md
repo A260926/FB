@@ -241,3 +241,105 @@ A SCReAM BW test tool user guide is found at [https://github.com/EricssonResearc
 [8] Adaptive Video with SCReAM over LTE for Remote-Operated Working Machines : https://www.hindawi.com/journals/wcmc/2018/3142496/
 
 [9] https://tools.ietf.org/html/rfc8888
+
+## Explicit network path generation switching (path epochs)
+
+A mobile device can move a real-time media session from one network path to
+another (for example cellular to Wi-Fi) without tearing down the SCReAM
+sender. The path epoch API lets one `ScreamV2Tx` and its existing RTP media
+queues survive the handover: packets already in flight on the old path stay
+behind to settle, while new packets are controlled by a fresh congestion
+window, RTT/one-way-delay baseline and pacing state on the new active path.
+
+Only a single active path plus draining of the previous path is supported.
+Multipath sending and any path negotiation are intentionally out of scope.
+
+### API
+
+```cpp
+bool beginPathEpoch(uint32_t now_ntp, uint64_t epoch, uint32_t drainGrace_ntp);
+PathEpochStats getPathEpochStats() const;
+```
+
+`PathEpochStats` (declared in `code/PathEpoch.h`) reports:
+
+| field | meaning |
+| --- | --- |
+| `epoch` | active generation; `0` means the feature is disabled (default behavior) |
+| `activeBytesInFlight` | bytes of the active generation still occupying send quota |
+| `drainingBytesInFlight` | unsettled bytes inherited from previous generations |
+| `drainingAckedBytes` | old bytes settled by real positive ACKs since the feature was enabled |
+| `drainingExpiredBytes` | old bytes settled by drain timeout or ring-slot overwrite |
+
+### Application calling order
+
+1. Construct `ScreamV2Tx`, register every stream with `registerNewStream`, and
+   keep using the same `RtpQueueIface` objects for the whole session.
+2. Call `beginPathEpoch(now, epoch, drainGrace_ntp)` **before the first
+   `addTransmitted()`**. Media may already be queued at this point; the queues,
+   their packets and media timestamps, SSRCs, RTP sequence numbers and stream
+   priorities are all preserved.
+3. Run the normal loop: `newMediaFrame` -> `isOkToTransmit` -> pop the RTP queue
+   -> `addTransmitted`, and feed both feedback entry points as feedback arrives.
+4. On a handover, call `beginPathEpoch` again with a strictly larger `epoch`.
+   In-flight old-path packets move to the draining ledger and the controller
+   restarts for the new path; the same queues and sequence numbers continue.
+5. Read `getPathEpochStats()` at any time; it only reflects already processed
+   state.
+
+A call is rejected (returns `false`, changes nothing) when:
+
+- the `epoch` is zero, or a later epoch is not strictly larger than the current
+  one (`UINT64_MAX` is the final valid epoch and never wraps);
+- `drainGrace_ntp` is outside `1 .. 0x7fffffff`;
+- the very first enable is attempted after the first `addTransmitted()`.
+
+### Time and lifetime constraints
+
+All time is supplied manually as 32-bit NTP Q16 timestamps. There are no
+sockets and no sleeping; the application drives the clock.
+
+- Time inputs must advance monotonically relative to the most recent event, and
+  the span between adjacent events must be below 2^31 NTP units, so Q16
+  wraparound is handled with modular 32-bit differences.
+- A packet's lifetime must be below 2^31 NTP units.
+- Each switch gives newly drained packets a deadline of `now + drainGrace_ntp`.
+  Packets already draining from an earlier switch keep their original deadline;
+  a later switch never extends it.
+- The drain clock is advanced on entry to `beginPathEpoch`, `isOkToTransmit`,
+  `newMediaFrame`, `addTransmitted` and both `incomingStandardizedFeedback`
+  entry points. Records whose deadline has passed are retired before any
+  feedback at the same instant is processed.
+- Per stream the transmitted sequence numbers only move forward and never
+  repeat while a record is live; a live record spans less than 32768 sequence
+  numbers. Modulo-4096 ring-slot reuse is allowed, but a record's identity is
+  the epoch captured at actual transmit time together with SSRC and sequence
+  number, so a reused slot never reuses an identity across a full 16-bit cycle.
+
+### Feedback classification
+
+Both `incomingStandardizedFeedback` entry points apply the same classification
+using the epoch stored on each transmission record, never the ACK arrival time.
+
+- A positive ACK of a draining (old-path) record settles only the old ledger.
+  It cannot reduce active bytes-in-flight, raise the new path's bandwidth,
+  change the new path's RTT/CE state, or make `getTargetBitrate` emit a new
+  repair request.
+- Old-path CE marks, timestamps, ACK boundaries and loss decisions never enter
+  the active generation's window/RTT/OWD, pacing, delivery/ACK/CE/loss rates,
+  per-stream credit, repair requests or timestamp high-water mark.
+- In the direct entry, `isLast` marks the tail of the call's batch. A sequence
+  of calls may contain active records with `isLast=false` and finish with an
+  old-path record carrying `isLast=true`; the pending active batch is still
+  closed exactly once.
+- In the byte (RFC8888) entry, the valid active-generation positive ACKs inside
+  each per-SSRC report block form one batch, and the last such active record
+  carries the batch tail regardless of any old-path records after it. Multiple
+  SSRC blocks in one message finish their batches independently.
+- A batch containing only old packets, duplicate ACKs or unknown sequence
+  numbers triggers no active-generation update, and such feedback cannot move
+  the new path's receive boundary.
+
+A runnable demonstration of one switch, a late positive ACK and drain expiry is
+in [`examples/path_epoch.cpp`](examples/path_epoch.cpp); the behavioral tests
+are in [`task_tests/path_epoch.cpp`](task_tests/path_epoch.cpp).

@@ -31,8 +31,11 @@ ScreamV2Tx::Stream::Stream(ScreamV2Tx* parent_,
 	targetPriorityInv = 1.0f / targetPriority;
 	minBitrate = minBitrate_;
 	maxBitrate = maxBitrate_;
+	startBitrate = startBitrate_;
 	targetBitrate = std::min(maxBitrate, std::max(minBitrate, startBitrate_));
 	targetBitrateH = targetBitrate;
+	epochStartSeq = 0;
+	epochStartSeqSet = false;
 	maxRtpQueueDelay = maxRtpQueueDelay_;
 	isAdaptiveTargetRateScale = isAdaptiveTargetRateScale_;
 	hysteresis = hysteresis_;
@@ -322,4 +325,96 @@ bool ScreamV2Tx::Stream::isLossEpoch() {
 	bool tmp = lossEpoch;
 	lossEpoch = false;
 	return tmp;
+}
+
+/*
+* Restart the per-stream network rate window and feedback boundary for a new
+* path epoch. The media queue, SSRC, RTP sequence numbers, stream priority and
+* the registered min/max/start bitrates are preserved; transmitted records that
+* are being drained stay in txPackets.
+*/
+void ScreamV2Tx::Stream::restartForPathEpoch(uint32_t time_ntp) {
+	/*
+	* Feedback boundary: everything up to and including hiSeqTx was sent on an
+	* old path. The epoch tag on each transmission slot is the authoritative
+	* identity. hiSeqTx keeps moving forward without repeating sequence numbers,
+	* while hiSeqAck restarts so the new path's receive boundary starts clean and
+	* late old-path ACKs cannot be mistaken for out-of-order new-path feedback.
+	*/
+	epochStartSeq = hiSeqTx;
+	epochStartSeqSet = true;
+	hiSeqAck = 0;
+
+	/*
+	* Initial target bitrate from the registered start bitrate, clipped to the
+	* currently configured min/max.
+	*/
+	targetBitrate = std::min(maxBitrate, std::max(minBitrate, startBitrate));
+	targetBitrateH = targetBitrate;
+	targetRateScale = 1.0f;
+	rateAdjustFactor = 0.0f;
+	frameSizeDev = 0.0f;
+	adaptivePacingRateScale = 1.0f;
+
+	/*
+	* Restart the network rate windows.
+	*/
+	credit = 0;
+	creditLost = 0;
+	bytesTransmitted = 0;
+	bytesAcked = 0;
+	bytesLost = 0;
+	bytesCe = 0;
+	packetLost = 0;
+	packetsCe = 0;
+	rateTransmitted = 0.0f;
+	rateTransmittedAvg = 0.0f;
+	rateAcked = 0.0f;
+	rateAckedMax = 0.0f;
+	rateLost = 0.0f;
+	rateCe = 0.0f;
+	rateRtp = 0.0f;
+	rateRtpAvg = 0.0f;
+	for (int n = 0; n < kRateUpDateSize; n++) {
+		rateRtpHist[n] = 0.0f;
+	}
+	rateUpdateHistPtr = 0;
+	rateAckedHist[0] = 0.0f;
+	rateAckedHist[1] = 0.0f;
+	rateAckedHistPtr = 0;
+	numberOfUpdateRate = 0;
+	lastRateUpdateT_ntp = 0;
+	lastBitrateAdjustT_ntp = 0;
+	lastTargetBitrateIUpdateT_ntp = 0;
+
+	/*
+	* Restart media accounting and feedback timestamps; the queued packets and
+	* their media timestamps themselves are untouched.
+	*/
+	bytesRtp = 0;
+	packetsRtp = 0;
+	timeTxAck_ntp = 0;
+	timeStampAckHigh = 0;
+	timeStampAckHighSet = false;
+	lastTransmitT_ntp = 0;
+	isActive = false;
+	lastFrameT_ntp = 0;
+	initTime_ntp = 0;
+	rtpQueueDiscard = false;
+	lastRtpQueueDiscardT_ntp = 0;
+	lastFullWindowT_ntp = 0;
+	wasRepairLoss = false;
+	repairLoss = false;
+	lossEpoch = false;
+	cleared = 0;
+
+	frameSize = 0;
+	frameSizeAcc = 0;
+	frameSizePrev = 0;
+	frameSizeAvg = 0.0f;
+	framePeriod = 0.02f;
+
+	rateShare = minBitrate;
+	isMaxrate = false;
+	rtpQueueDelay = 0.0f;
 }

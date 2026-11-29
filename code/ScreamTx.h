@@ -9,6 +9,7 @@
 #include <math.h>
 #include <cmath>
 #include <cstdint>
+#include "PathEpoch.h"
 extern "C" {
     /*
     * This module implements the sender side of SCReAM,
@@ -530,6 +531,28 @@ extern "C" {
             expFeature = val;
         }
 
+        /*
+        * Explicit network path generation switch.
+        *
+        * The same ScreamV2Tx instance and the same media queues keep running.
+        * Packets already transmitted stay behind to settle on the old path while
+        * new packets are controlled by a fresh congestion window, RTT/OWD
+        * baseline and pacing state for the new active path.
+        *
+        * The first enable must happen before the first addTransmitted() (queued
+        * media is allowed); epoch must be non-zero and drainGrace_ntp must be in
+        * 1..0x7fffffff. Later epochs must be strictly larger than the current
+        * one. An illegal call returns false and changes no state.
+        */
+        bool beginPathEpoch(uint32_t now_ntp, uint64_t epoch, uint32_t drainGrace_ntp);
+
+        /*
+        * Read-only snapshot of the path epoch ledger.
+        * Returns epoch 0 with the original active bytes-in-flight when path
+        * epoch switching is not enabled.
+        */
+        PathEpochStats getPathEpochStats() const;
+
     private:
         /*
         * Struct for list of RTP packets in flight
@@ -588,6 +611,13 @@ extern "C" {
 
             bool isLossEpoch();
 
+            /*
+            * Restart the per-stream network rate window and feedback boundary for
+            * a new path epoch. Media queue, SSRC, RTP sequence numbers, priority
+            * and the registered min/max/start bitrates are preserved.
+            */
+            void restartForPathEpoch(uint32_t time_ntp);
+
             void setRateHysteresis(float aValue) {
                 hysteresis = aValue;
             }
@@ -616,6 +646,9 @@ extern "C" {
             //  priority to transmit
             int creditLost;         // Amount of lost (unused) credit, input to
             //  adjustPriorities function
+            float startBitrate;     // Registered start bitrate, reused on path restart
+            uint64_t epochStartSeq; // Per-stream feedback boundary of the active epoch
+            bool epochStartSeqSet;  // Whether epochStartSeq has been initialized
             float targetPriority;   // Stream target priority
             float targetPriorityInv;// Stream target priority inverted
             int bytesTransmitted;   // Number of bytes transmitted
@@ -742,7 +775,7 @@ extern "C" {
         /*
         * Detect lost RTP packets
         */
-        void detectLoss(uint32_t time_ntp, struct Transmitted* txPackets, uint16_t highestSeqNr, Stream* stream);
+        void detectLoss(uint32_t time_ntp, struct Transmitted* txPackets, uint16_t highestSeqNr, Stream* stream, int streamId);
 
         /*
         * Call this function at regular intervals to determine active streams
@@ -1000,6 +1033,98 @@ extern "C" {
         uint32_t lastRateLimitT_ntp;
         uint32_t lastMssChange_ntp;
         uint32_t lastQueueDelayTargetUpdateT_ntp;
+
+        /*
+        * Path epoch support. The tracker is allocated lazily and only exists
+        * once beginPathEpoch() has been accepted once.
+        */
+        PathEpochTracker* pathEpoch;
+        bool anyTransmitted;
+        uint32_t lastDrainClock_ntp;
+        bool lastDrainClockSet;
+        int configuredInitialCwnd;
+
+        /*
+        * Retire draining records whose deadline has passed, before any feedback
+        * at the same time instant is processed.
+        */
+        void advanceDrainClock(uint32_t time_ntp);
+
+        /*
+        * Move quota-occupying old-epoch records to the draining ledger and reset
+        * the congestion controller and per-stream rate state for the new path.
+        */
+        void executePathSwitch(uint32_t time_ntp, uint32_t drainGrace_ntp);
+
+        /*
+        * Reset the congestion control / pacing / estimation state to the same
+        * values a freshly constructed sender with identical configuration has,
+        * while keeping streams, queues and explicit control settings.
+        */
+        void resetPathControlState(uint32_t time_ntp);
+
+        /*
+        * Classify one record of the direct feedback entry.
+        * Returns true when the record belongs to the active epoch and must be
+        * handled by the normal congestion controller.
+        */
+        bool classifyDirectFeedback(uint32_t time_ntp,
+            Stream* stream,
+            int streamId,
+            uint16_t seqNr,
+            bool isLast,
+            bool& effectiveIsLast);
+
+        /*
+        * Finish a current-epoch feedback batch even though the call sequence ends
+        * with old-epoch records.
+        */
+        void closeEpochBatchIfOpen(uint32_t time_ntp, Stream* stream, int streamId);
+
+        /*
+        * Original direct-entry processing, retained verbatim for the default
+        * (path epoch disabled) behavior.
+        */
+        void legacyIncomingDirect(uint32_t time_ntp,
+            int streamId,
+            uint32_t timestamp,
+            uint16_t seqNr,
+            uint8_t ceBits,
+            bool isLast);
+
+        /*
+        * Congestion-control handling of an active-epoch positive ACK record.
+        */
+        void handleActiveAck(uint32_t time_ntp,
+            Stream* stream,
+            int streamId,
+            uint32_t timestamp,
+            uint16_t seqNr,
+            uint8_t ceBits,
+            bool isLast);
+
+        /*
+        * Settle a draining record with a real positive ACK; no active-path state
+        * is touched.
+        */
+        void handleDrainingAck(Stream* stream, int streamId, int ix, uint16_t seqNr);
+
+        /*
+        * A record that matches no live slot; it must never move the active-path
+        * receive boundary.
+        */
+        void handleUnknownRecord(uint32_t time_ntp, Stream* stream, int streamId, uint16_t seqNr, bool isLast);
+
+        /*
+        * True when the sequence number identifies a live record sent on the
+        * active epoch (used to compute byte-entry batch tails).
+        */
+        bool isActiveAckRecord(int streamId, uint16_t seqNr) const;
+
+        /*
+        * Run the end-of-batch congestion updates for one current-epoch batch.
+        */
+        void finishFeedbackBatch(uint32_t time_ntp, Stream* stream, int streamId, uint16_t seqNr);
     };
 }
 #endif
