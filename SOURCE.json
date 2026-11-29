@@ -1,0 +1,11 @@
+{
+  "repo": "https://github.com/velipso/sndfilter",
+  "commit": "1e45029cc5eae2ad12dc7ca1e06c59693482ff90",
+  "files": {
+    "LICENSE": "34789ce8ea4c7c3cd57ec853d001420b61963257fa76a7e764b2bab7a1db20ac",
+    "README.md": "cfc1b95cdfbef34799b4ca1c857f95073a1775d97243f6b89629ce8774aedf66",
+    "src/reverb.c": "18442c5e221e87229fffbf4961d2f64c7e7ae8d8229da44ec15f5855bd175066",
+    "src/reverb.h": "d614f484f64e0b52484284ed5772533e47d68f5af2c44e6a814baf3469d7bd79",
+    "src/snd.h": "b8faf05dfdc2bcb8a6c51b248e22da51973c70f3ef4c3d07e4186e68f414d93f"
+  }
+}
