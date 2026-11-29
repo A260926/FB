@@ -1,0 +1,637 @@
+{
+  "repo": "https://github.com/knik0/faad2",
+  "commit": "a335040022e14ff9b6c54bbd459590d4c7edffe8",
+  "license": "GPL-2.0-or-later",
+  "files": [
+    {
+      "path": "AUTHORS",
+      "sha256": "dd70437637d86b05ffa5cf1d0cccd35bba11bb8f64b523ebe28ce9a130b774f1",
+      "upstream_path": "AUTHORS"
+    },
+    {
+      "path": "BUILD.bazel",
+      "sha256": "e694e568f4bfb741c89ddccc96e57647c5d912babb7df0f0b824dfd4d5982396",
+      "upstream_path": "BUILD.bazel"
+    },
+    {
+      "path": "CMakeLists.txt",
+      "sha256": "40be17908fadf397ea2ce0857f541cfaad4f50814e3f3eb0a538bac4299c9670",
+      "upstream_path": "CMakeLists.txt"
+    },
+    {
+      "path": "COPYING",
+      "sha256": "d3baf3a54943cf12a994c85867a18dec84f810901b2f2878ddfd77efcc3c150f",
+      "upstream_path": "COPYING"
+    },
+    {
+      "path": "ChangeLog",
+      "sha256": "701fb27c5ecf6872893c62e686ffcd2079064a236ace56bdd7bf91e8ca11ae39",
+      "upstream_path": "ChangeLog"
+    },
+    {
+      "path": "README.md",
+      "sha256": "67556a52e086bb83bce7e3824cca7b367634dad0bd7ad01cf40101637d43c6ec",
+      "upstream_path": "README.md"
+    },
+    {
+      "path": "WORKSPACE.bazel",
+      "sha256": "25458df089af277d111ade5a357d87dcb4b51799eb3ee97516ce9c36cf594b06",
+      "upstream_path": "WORKSPACE.bazel"
+    },
+    {
+      "path": "docs/Ahead AAC Decoder library documentation.doc",
+      "sha256": "3172490866eef9cfa3d1190e1cd160881618c7986e1dec19c23c12ce176b0cec",
+      "upstream_path": "docs/Ahead AAC Decoder library documentation.doc"
+    },
+    {
+      "path": "docs/Ahead AAC Decoder library documentation.pdf",
+      "sha256": "153c9773f00a7fc381c57cd9fffad258fa433d1eb59d8ddd373b6796367f5b2b",
+      "upstream_path": "docs/Ahead AAC Decoder library documentation.pdf"
+    },
+    {
+      "path": "docs/libfaad.3",
+      "sha256": "d68883f33bcbe5ff39a375a18eba5d685fdf0029d8c084d4506fc7b42bbd0245",
+      "upstream_path": "docs/libfaad.3"
+    },
+    {
+      "path": "frontend/audio.c",
+      "sha256": "43dcadf0f923c24513af5a56f0989bd08d7e56854a975dc2721c92783f9ab871",
+      "upstream_path": "frontend/audio.c"
+    },
+    {
+      "path": "frontend/audio.h",
+      "sha256": "4b97042a326ea3cf00e0a32b92d2120f1d11e0c6ca069b6d5c411908e3181b81",
+      "upstream_path": "frontend/audio.h"
+    },
+    {
+      "path": "frontend/faad.man",
+      "sha256": "2b47f2b70865cf08a06f0be717ae6f4f93b78af4d3d568219f9ecb9a5a2a5645",
+      "upstream_path": "frontend/faad.man"
+    },
+    {
+      "path": "frontend/getopt.c",
+      "sha256": "79bbc2bd470559922982a6b4ba5132b5e13992371029a9a0a5e4d1452902e124",
+      "upstream_path": "frontend/getopt.c"
+    },
+    {
+      "path": "frontend/getopt.h",
+      "sha256": "57ab9e559dffca0fc0e1124fec56737ad67a65d1d4efbc19cd0f054dc7f634de",
+      "upstream_path": "frontend/getopt.h"
+    },
+    {
+      "path": "frontend/main.c",
+      "sha256": "fd7fe229586af4544ab28126208503c493bdbc3836379323d89430d783ea7a8f",
+      "upstream_path": "frontend/main.c"
+    },
+    {
+      "path": "frontend/mp4read.c",
+      "sha256": "c8fbacf7c1357f0da4a115728d89ddcd2215ac896ddb6733bbe0ad2b6061489a",
+      "upstream_path": "frontend/mp4read.c"
+    },
+    {
+      "path": "frontend/mp4read.h",
+      "sha256": "fc766d3177dc5892c64995df80f1d0554565e0e63c2d0cc734372a3ea98a4985",
+      "upstream_path": "frontend/mp4read.h"
+    },
+    {
+      "path": "frontend/unicode_support.c",
+      "sha256": "6c7bd9793df308e5408d3311e261ba14be9a7b861deb9616c8d6f867a368afc3",
+      "upstream_path": "frontend/unicode_support.c"
+    },
+    {
+      "path": "frontend/unicode_support.h",
+      "sha256": "07b108c28ba9e04c914c3f1c869d821f4838b9471ef0ceb54f7cbe753883a98e",
+      "upstream_path": "frontend/unicode_support.h"
+    },
+    {
+      "path": "fuzz/fuzz_config.c",
+      "sha256": "e0c945f98fd5d1b30f2ab3ded63eb61b68c166480008c6c4cfb5c5cb5f55b652",
+      "upstream_path": "fuzz/fuzz_config.c"
+    },
+    {
+      "path": "fuzz/fuzz_decode.c",
+      "sha256": "06c286e83725d978c0243efc2a1e97f3d4baa061728120f1d02ba09c08667f9f",
+      "upstream_path": "fuzz/fuzz_decode.c"
+    },
+    {
+      "path": "include/faad.h.in",
+      "sha256": "c763b75c247add3756cdff0ba1e580a60b9b7e0c7d8d78f5a18c8c93bfceebf9",
+      "upstream_path": "include/faad.h.in"
+    },
+    {
+      "path": "include/neaacdec.h",
+      "sha256": "e8b6251c197d3a61282c9b6c3eb647fd539796b50278ae4adc09635aca97ee35",
+      "upstream_path": "include/neaacdec.h"
+    },
+    {
+      "path": "libfaad/analysis.h",
+      "sha256": "98b74d724f0df92528d5ea8912489ac01f62bebe110078ebc347ca8f2ccc634b",
+      "upstream_path": "libfaad/analysis.h"
+    },
+    {
+      "path": "libfaad/bits.c",
+      "sha256": "304b2e034bf4f9d2dbfbd727b431dd38da46ae8fa6aea75d07d147c54b359d34",
+      "upstream_path": "libfaad/bits.c"
+    },
+    {
+      "path": "libfaad/bits.h",
+      "sha256": "81e8aacc42ff85e2b25191d241be9d946c9c71a729ad3deef8aecec53d603c57",
+      "upstream_path": "libfaad/bits.h"
+    },
+    {
+      "path": "libfaad/cfft.c",
+      "sha256": "0ea7766f49fb137d033dd57e6bd2548d9eb2701a948529c328976bb1fa531465",
+      "upstream_path": "libfaad/cfft.c"
+    },
+    {
+      "path": "libfaad/cfft.h",
+      "sha256": "14761ba5aaa4ecaa1308975cf3c062780142c27029bf509ea1c8e1e418331b36",
+      "upstream_path": "libfaad/cfft.h"
+    },
+    {
+      "path": "libfaad/cfft_tab.h",
+      "sha256": "81cd09c19c00fd2b8055cd348daf4e6b55c52bdecb90e7aadb490a9054266e4e",
+      "upstream_path": "libfaad/cfft_tab.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb.h",
+      "sha256": "c29b747115cdb5e63208cbaf4340b0b406cb5ab31f84d508487f4142e11afaa9",
+      "upstream_path": "libfaad/codebook/hcb.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_1.h",
+      "sha256": "812786639afdf9bd1577ddd10ddce3bea79370c4a6a5446277535707fba0a635",
+      "upstream_path": "libfaad/codebook/hcb_1.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_10.h",
+      "sha256": "b97e36bdc34cadc84b7af13106849bf4efa2179e387b8cc380ddb915b6223e67",
+      "upstream_path": "libfaad/codebook/hcb_10.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_11.h",
+      "sha256": "74cbea5f948917bd6cbaf514b7c222f9d02d443b0f3783d1fd17de2960273de1",
+      "upstream_path": "libfaad/codebook/hcb_11.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_2.h",
+      "sha256": "cf1392f536e917656a2aca3bf4bf438dd4b24beebd7ab319cc6cd40ea4733688",
+      "upstream_path": "libfaad/codebook/hcb_2.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_3.h",
+      "sha256": "6f3289cf4bdbfb6801a3cf277a453dc1be8240f0e51518cb44735d257e3b06b1",
+      "upstream_path": "libfaad/codebook/hcb_3.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_4.h",
+      "sha256": "e69b22f2062239f19a04fc5f6136f89d48a432b298313641727b584e252facd3",
+      "upstream_path": "libfaad/codebook/hcb_4.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_5.h",
+      "sha256": "b1583b6ebf35764aaf3cbf952f697d0619a7a858dfd31a3886c9257526cd4b03",
+      "upstream_path": "libfaad/codebook/hcb_5.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_6.h",
+      "sha256": "1a0939bafdde97cb3fb62bb8554aeacb66d104a1a74b0d3b024584de8d132c4f",
+      "upstream_path": "libfaad/codebook/hcb_6.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_7.h",
+      "sha256": "035acec6e4d28ab791fe53f8ab7450ddf1e7138b829a1839d903ec7614b16a26",
+      "upstream_path": "libfaad/codebook/hcb_7.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_8.h",
+      "sha256": "8e514b723d66661177ea00127ae1db401c93de087d586b43fffafdc4a0cc4025",
+      "upstream_path": "libfaad/codebook/hcb_8.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_9.h",
+      "sha256": "5f57474baef72243dbcecedfbecd28768dec41e651d606336aeab96047fe892e",
+      "upstream_path": "libfaad/codebook/hcb_9.h"
+    },
+    {
+      "path": "libfaad/codebook/hcb_sf.h",
+      "sha256": "75df9f00c22d23285f681620f8ea8d97922df7546a5d741e0243207a648cc74b",
+      "upstream_path": "libfaad/codebook/hcb_sf.h"
+    },
+    {
+      "path": "libfaad/common.c",
+      "sha256": "23bc661c85dee7821f7771a7313563f72c590740cb30a84fcdb605f301f757d4",
+      "upstream_path": "libfaad/common.c"
+    },
+    {
+      "path": "libfaad/common.h",
+      "sha256": "ab3becc31870a0eade97f8569c8e24ff69a887fff3dd960bb0fda833a9c4ab7a",
+      "upstream_path": "libfaad/common.h"
+    },
+    {
+      "path": "libfaad/decoder.c",
+      "sha256": "f24fb3debbc25d9c329eea7de1adb89bb70782272d42206c41ef1929e4845e05",
+      "upstream_path": "libfaad/decoder.c"
+    },
+    {
+      "path": "libfaad/drc.c",
+      "sha256": "d8cad0825b6a051d5ad04076f514d2ae72e235debdb8177189d0c7905c92df79",
+      "upstream_path": "libfaad/drc.c"
+    },
+    {
+      "path": "libfaad/drc.h",
+      "sha256": "dc331e3fcf499304650f22b8db5288440be25a1ebe5a6e166a4c2611a42f3ac0",
+      "upstream_path": "libfaad/drc.h"
+    },
+    {
+      "path": "libfaad/drm_dec.c",
+      "sha256": "74c45114c46ccb50d2fa800665fc55b94ca98c9006b1e65bef4c9bab10bff210",
+      "upstream_path": "libfaad/drm_dec.c"
+    },
+    {
+      "path": "libfaad/drm_dec.h",
+      "sha256": "2d7fbc506a6d6a3134bfd52029bb87f7eacb13b8a968a540d5a3b0ee56b6411c",
+      "upstream_path": "libfaad/drm_dec.h"
+    },
+    {
+      "path": "libfaad/error.c",
+      "sha256": "9b2d4bc9653a3c340567df5b06e5b9b4aa28aecc84668dc4e066e1e121e61fd0",
+      "upstream_path": "libfaad/error.c"
+    },
+    {
+      "path": "libfaad/error.h",
+      "sha256": "f94f1fce4610817cec133bc0a4c717143c02067ef057a1ea9c2d193bad699302",
+      "upstream_path": "libfaad/error.h"
+    },
+    {
+      "path": "libfaad/faad2.pc.in",
+      "sha256": "44c590599905a6b2b67dabe6bcadc4347b94f700ffb3086471d3724f1693c7f5",
+      "upstream_path": "libfaad/faad2.pc.in"
+    },
+    {
+      "path": "libfaad/filtbank.c",
+      "sha256": "f1948147427c5c0b249ae989f61b6f5d72be51c72724e3a747fc10c08db84eee",
+      "upstream_path": "libfaad/filtbank.c"
+    },
+    {
+      "path": "libfaad/filtbank.h",
+      "sha256": "90e81e11cac10d565117010751acc6b15254bc4396b0e7987e47420548a79962",
+      "upstream_path": "libfaad/filtbank.h"
+    },
+    {
+      "path": "libfaad/fixed.h",
+      "sha256": "5dea567bde2ca064f8d7a8ec7453e1f839b4e640c57b9c5a5b35d7656f7cdf4b",
+      "upstream_path": "libfaad/fixed.h"
+    },
+    {
+      "path": "libfaad/hcr.c",
+      "sha256": "1fae10ed88f09c38b9030eff9f607bfed61023089c25d5c62aa494e263bc3e82",
+      "upstream_path": "libfaad/hcr.c"
+    },
+    {
+      "path": "libfaad/huffman.c",
+      "sha256": "40b8c03b59a8d9f8c69412ba1a63c04a29ea4c40c9f4971b31645f40cba6cae0",
+      "upstream_path": "libfaad/huffman.c"
+    },
+    {
+      "path": "libfaad/huffman.h",
+      "sha256": "eec86c53f227b9d03308b21684da63dfeca1fbcc885d419202a3dbf8f1789a35",
+      "upstream_path": "libfaad/huffman.h"
+    },
+    {
+      "path": "libfaad/ic_predict.c",
+      "sha256": "b36661e9b2f6e3d38507d25b482c003096b59801adfaa4685c2a7830f320e515",
+      "upstream_path": "libfaad/ic_predict.c"
+    },
+    {
+      "path": "libfaad/ic_predict.h",
+      "sha256": "9f176652e5c63c7927831b33d797139fbd17e465a6df359b5e1e7c589962c652",
+      "upstream_path": "libfaad/ic_predict.h"
+    },
+    {
+      "path": "libfaad/iq_table.h",
+      "sha256": "136063089b6e9319fab1aab0d42eba58b0a42c07afc9e394fa441b28ffa583bc",
+      "upstream_path": "libfaad/iq_table.h"
+    },
+    {
+      "path": "libfaad/is.c",
+      "sha256": "0eb29ed74ae3ebce2aba27460bd3c8ec2f9ec28fad8339c93de7c63f1fcb4870",
+      "upstream_path": "libfaad/is.c"
+    },
+    {
+      "path": "libfaad/is.h",
+      "sha256": "4d6b1c58bc115dd86f4d5ba7c61ff275a07763e4c9f706198f79d1201142f9da",
+      "upstream_path": "libfaad/is.h"
+    },
+    {
+      "path": "libfaad/kbd_win.h",
+      "sha256": "70540aa3de9aea352b014506d2f285c32da7c6065f0f8c5b50ef321448588e57",
+      "upstream_path": "libfaad/kbd_win.h"
+    },
+    {
+      "path": "libfaad/lt_predict.c",
+      "sha256": "45b006c8b80c688b58ca6ca8b5cc1fe1c0f186f4f36f6228b7853b0be542f567",
+      "upstream_path": "libfaad/lt_predict.c"
+    },
+    {
+      "path": "libfaad/lt_predict.h",
+      "sha256": "0b9784a45a2eb23fa432b6c1ac9d15ec021be6cbe596a786349e2c39f4532c21",
+      "upstream_path": "libfaad/lt_predict.h"
+    },
+    {
+      "path": "libfaad/mdct.c",
+      "sha256": "481e4674ef4f9ff5b8bf29f735c7f101a20954e378b891073dc2104aa9a9d588",
+      "upstream_path": "libfaad/mdct.c"
+    },
+    {
+      "path": "libfaad/mdct.h",
+      "sha256": "d1a4dadf95dbc3940013e3ba7910ec38403a448ec72771dbc1261f54a7a68bad",
+      "upstream_path": "libfaad/mdct.h"
+    },
+    {
+      "path": "libfaad/mdct_tab.h",
+      "sha256": "bf4022ebfddf5969cd065a5c2cf42332e09d6825d015a87551796576d74f4892",
+      "upstream_path": "libfaad/mdct_tab.h"
+    },
+    {
+      "path": "libfaad/mp4.c",
+      "sha256": "05aabba3807980e19b1412b963b99e0165af61a47865101e7601b3e252a63480",
+      "upstream_path": "libfaad/mp4.c"
+    },
+    {
+      "path": "libfaad/mp4.h",
+      "sha256": "0b543f88bbedec3245a52388677dded05823483339ce2c25efc8c5f2b7e1918c",
+      "upstream_path": "libfaad/mp4.h"
+    },
+    {
+      "path": "libfaad/ms.c",
+      "sha256": "158b5c1bc9777c4adf67d17e8da0c95bf0cac395c1d887da8e45931d1f63bc0f",
+      "upstream_path": "libfaad/ms.c"
+    },
+    {
+      "path": "libfaad/ms.h",
+      "sha256": "913977cc6e5b37335ff8c494d93fe8f882a0d05ccbe34106a04123e7412d76e2",
+      "upstream_path": "libfaad/ms.h"
+    },
+    {
+      "path": "libfaad/output.c",
+      "sha256": "b2c8946ff09f51c9a4b5ca3a4023baf1efe1f113ac74630d29c869c403553501",
+      "upstream_path": "libfaad/output.c"
+    },
+    {
+      "path": "libfaad/output.h",
+      "sha256": "4fc4291a6e9207a081aa3610d9b5ad70da8d95175a6dce316b17e5579ab7f9ff",
+      "upstream_path": "libfaad/output.h"
+    },
+    {
+      "path": "libfaad/pns.c",
+      "sha256": "1cd859e02ed419301d747cf0af8568fb442a6615a80f6ee41e13d6dff2177114",
+      "upstream_path": "libfaad/pns.c"
+    },
+    {
+      "path": "libfaad/pns.h",
+      "sha256": "fed99c5b14d404c879d31e31d29e23b6e9e7b97bba7d1b509c65f9db02b1e47c",
+      "upstream_path": "libfaad/pns.h"
+    },
+    {
+      "path": "libfaad/ps_dec.c",
+      "sha256": "ba5e0ab56fa8afff78c815031524a452523e9380d6fa060f3abac75ddd17e681",
+      "upstream_path": "libfaad/ps_dec.c"
+    },
+    {
+      "path": "libfaad/ps_dec.h",
+      "sha256": "bdf72abfcb9bc3e957ad4d2905e984df009371a1cc062859d485918e67777479",
+      "upstream_path": "libfaad/ps_dec.h"
+    },
+    {
+      "path": "libfaad/ps_syntax.c",
+      "sha256": "6f1028da0d495f46e5a948f29ddd837dc23c96f94967340721a074649e45b3a0",
+      "upstream_path": "libfaad/ps_syntax.c"
+    },
+    {
+      "path": "libfaad/ps_tables.h",
+      "sha256": "f93cb99806729b56d2a439cbccf3bb2cc039fae5d2cc285206a22ac7ac4fe17a",
+      "upstream_path": "libfaad/ps_tables.h"
+    },
+    {
+      "path": "libfaad/pulse.c",
+      "sha256": "b9072dd68f62791c228e2346c4fd5c0ffcebd5d3432bd23493ff733b16607fa8",
+      "upstream_path": "libfaad/pulse.c"
+    },
+    {
+      "path": "libfaad/pulse.h",
+      "sha256": "abf0d9823322d87c47ff8c688faf45c1627e875d5e0af21d836489e35778938b",
+      "upstream_path": "libfaad/pulse.h"
+    },
+    {
+      "path": "libfaad/rvlc.c",
+      "sha256": "fee837ea516d24f6eb1ea854d642cdfee725fd5c6c48346c4fe0a0718cc3fbd6",
+      "upstream_path": "libfaad/rvlc.c"
+    },
+    {
+      "path": "libfaad/rvlc.h",
+      "sha256": "262ede8409646833fd48e1fb4a35df1f2fed9d8a57ad913d1bd52fc704b0e3c2",
+      "upstream_path": "libfaad/rvlc.h"
+    },
+    {
+      "path": "libfaad/sbr_dct.c",
+      "sha256": "ef70916bf8eace403ab7a3475b688cbef57257c551ebb91b54c4c981709eead4",
+      "upstream_path": "libfaad/sbr_dct.c"
+    },
+    {
+      "path": "libfaad/sbr_dct.h",
+      "sha256": "cf3027abd54ff02cca8cb53eef225a0f1addc349a4d55aee4856a2185fe1b1b5",
+      "upstream_path": "libfaad/sbr_dct.h"
+    },
+    {
+      "path": "libfaad/sbr_dec.c",
+      "sha256": "f5e1116f94770e443446d886514503309b1161fcf7ae1ae0ba5d0d37c0df17d2",
+      "upstream_path": "libfaad/sbr_dec.c"
+    },
+    {
+      "path": "libfaad/sbr_dec.h",
+      "sha256": "906b0d68b3ca6676d75a285f3237be7dfa5192e176870a1037806c1659a0350f",
+      "upstream_path": "libfaad/sbr_dec.h"
+    },
+    {
+      "path": "libfaad/sbr_e_nf.c",
+      "sha256": "b69fabde5cb4721bc48d7539c691d8fb570c0d408c9f950a72f6f97999c639ed",
+      "upstream_path": "libfaad/sbr_e_nf.c"
+    },
+    {
+      "path": "libfaad/sbr_e_nf.h",
+      "sha256": "0ec89825151ba5c3439aebce9974500633ecd2e2192bde0b64791238989973e7",
+      "upstream_path": "libfaad/sbr_e_nf.h"
+    },
+    {
+      "path": "libfaad/sbr_fbt.c",
+      "sha256": "32453532480bdadd008b127810ac9864ce3faa73bb8139427ef3cb8215328d14",
+      "upstream_path": "libfaad/sbr_fbt.c"
+    },
+    {
+      "path": "libfaad/sbr_fbt.h",
+      "sha256": "416d55f49dd10da3c1664785d312e5f9c65cc60fa488366b5e7aa017918a59e3",
+      "upstream_path": "libfaad/sbr_fbt.h"
+    },
+    {
+      "path": "libfaad/sbr_hfadj.c",
+      "sha256": "8001eb7764a5d0e3ddfa1f94eca93da211133d67de4e271668dd4df18b25e3c2",
+      "upstream_path": "libfaad/sbr_hfadj.c"
+    },
+    {
+      "path": "libfaad/sbr_hfadj.h",
+      "sha256": "4a53c7e9423f4ffd3a72a2ce1a02e0fe88c5ddf4860bcc8dd084a2cb98dda71d",
+      "upstream_path": "libfaad/sbr_hfadj.h"
+    },
+    {
+      "path": "libfaad/sbr_hfgen.c",
+      "sha256": "12e6351d78c509ab8d7a43e626bf871f562c150a300cb0aba1f25a771a3bfe04",
+      "upstream_path": "libfaad/sbr_hfgen.c"
+    },
+    {
+      "path": "libfaad/sbr_hfgen.h",
+      "sha256": "38fb6ac458d6f637fd1ff8c7d88005945aa25acd82b4691c5b341b6f18bb89bc",
+      "upstream_path": "libfaad/sbr_hfgen.h"
+    },
+    {
+      "path": "libfaad/sbr_huff.c",
+      "sha256": "7e7e420891bd04bfd86945f6d1fbf6ef8ef3db601a3ad5f92e1b900c6d92469c",
+      "upstream_path": "libfaad/sbr_huff.c"
+    },
+    {
+      "path": "libfaad/sbr_huff.h",
+      "sha256": "c7394a14a2dd6878be53b81b3d2079a9f28320d89640bd6517cca9d8d527082b",
+      "upstream_path": "libfaad/sbr_huff.h"
+    },
+    {
+      "path": "libfaad/sbr_noise.h",
+      "sha256": "ebf972f09441c2a607b16fc8ac8b7e830a5b8f5529595daba972ccc27bc97170",
+      "upstream_path": "libfaad/sbr_noise.h"
+    },
+    {
+      "path": "libfaad/sbr_qmf.c",
+      "sha256": "e227134d98dc175741734f0eeaf42fabfa75e99ecd71fa24381f0805c1432d3f",
+      "upstream_path": "libfaad/sbr_qmf.c"
+    },
+    {
+      "path": "libfaad/sbr_qmf.h",
+      "sha256": "b2932c1aba63f33948504a1e2786df965b7b0eedffdb869b9914fb6aa8d0992d",
+      "upstream_path": "libfaad/sbr_qmf.h"
+    },
+    {
+      "path": "libfaad/sbr_qmf_c.h",
+      "sha256": "81a7c0b46f31eb80b674b4caa16a81ed4ed48ae6f1f93f37178815188aef2a83",
+      "upstream_path": "libfaad/sbr_qmf_c.h"
+    },
+    {
+      "path": "libfaad/sbr_syntax.c",
+      "sha256": "af9740680d0655bcebdcb53f8302d50d68603e0d9d285c1d43d8b1f892c87e2f",
+      "upstream_path": "libfaad/sbr_syntax.c"
+    },
+    {
+      "path": "libfaad/sbr_syntax.h",
+      "sha256": "b99a1012f124eac127c56aa6c91b7239a5348938d8becab92d99d112e27752d3",
+      "upstream_path": "libfaad/sbr_syntax.h"
+    },
+    {
+      "path": "libfaad/sbr_tf_grid.c",
+      "sha256": "7105328e3220116e1d5d3c3ced52d0fc172360f818ff7cd4c13e7de9791b5e22",
+      "upstream_path": "libfaad/sbr_tf_grid.c"
+    },
+    {
+      "path": "libfaad/sbr_tf_grid.h",
+      "sha256": "d4d0be2de8298e9249774e7303c9cc492523f959ba561b7222c2f805222501b0",
+      "upstream_path": "libfaad/sbr_tf_grid.h"
+    },
+    {
+      "path": "libfaad/sine_win.h",
+      "sha256": "c633d41a59845923df5694bd14c8e9f1905e4fc7648a2fb5f0f25dbfc67bcb51",
+      "upstream_path": "libfaad/sine_win.h"
+    },
+    {
+      "path": "libfaad/specrec.c",
+      "sha256": "99c4d36931261cda87770d64a279032a68e2d769252f22fc18e07314fb991311",
+      "upstream_path": "libfaad/specrec.c"
+    },
+    {
+      "path": "libfaad/specrec.h",
+      "sha256": "e7d3b845c16f4c19320480b35046d1c3d0cf1351d5487571df57f8494b3d52c1",
+      "upstream_path": "libfaad/specrec.h"
+    },
+    {
+      "path": "libfaad/ssr.c",
+      "sha256": "f1edb3bf5a49c96e18ecd69889ae1af41fa28c3d247a88e35e2a1b0e8e4a6d10",
+      "upstream_path": "libfaad/ssr.c"
+    },
+    {
+      "path": "libfaad/ssr.h",
+      "sha256": "b0354a5f8b89b536bd15bf8709b917289702b8a7cfe71cee883e8a0b32c8fc7f",
+      "upstream_path": "libfaad/ssr.h"
+    },
+    {
+      "path": "libfaad/ssr_fb.c",
+      "sha256": "bbcf4e804f78acac1689c4d10a0327d2aed3d9c6724bb01dda16a04a53a5e9c3",
+      "upstream_path": "libfaad/ssr_fb.c"
+    },
+    {
+      "path": "libfaad/ssr_fb.h",
+      "sha256": "43a600bb33427a9cd27b333435a0f35d2cf6c662df5950e5ea801bda5fca8a28",
+      "upstream_path": "libfaad/ssr_fb.h"
+    },
+    {
+      "path": "libfaad/ssr_ipqf.c",
+      "sha256": "3209f62e35ec7228c106185cce97b5d905714b8f5bc3af417e14e2cb04005dfe",
+      "upstream_path": "libfaad/ssr_ipqf.c"
+    },
+    {
+      "path": "libfaad/ssr_ipqf.h",
+      "sha256": "bb9ca4ba6e70808d72808cd01449ecf1aacbeb311b7902d362fc3dbbff14e466",
+      "upstream_path": "libfaad/ssr_ipqf.h"
+    },
+    {
+      "path": "libfaad/ssr_win.h",
+      "sha256": "35645021a29c425e3b6b9a049ee22068be535b371ade4a1dd3041d956d627d25",
+      "upstream_path": "libfaad/ssr_win.h"
+    },
+    {
+      "path": "libfaad/structs.h",
+      "sha256": "6033cbed7d67272d83d084f1bd0b8368112119c9161cf9ac20eae5eff714885a",
+      "upstream_path": "libfaad/structs.h"
+    },
+    {
+      "path": "libfaad/syntax.c",
+      "sha256": "b0558270dad869acbc49c3e1b65adaebbd64b63954991a77c97fa5c6050934b8",
+      "upstream_path": "libfaad/syntax.c"
+    },
+    {
+      "path": "libfaad/syntax.h",
+      "sha256": "74cca2de950fda47a7e65361478e67125d8f68eb61607d87c4e62c764ee8fb59",
+      "upstream_path": "libfaad/syntax.h"
+    },
+    {
+      "path": "libfaad/tns.c",
+      "sha256": "3ea9dce050eefb0eaab0000c15427652fb94b1e7564797f0e1cdb9e88e2c6cd9",
+      "upstream_path": "libfaad/tns.c"
+    },
+    {
+      "path": "libfaad/tns.h",
+      "sha256": "2fb5b5ebf36b00e80109b23c9e06ed3a2f3e4a582b969126e877a813d1235272",
+      "upstream_path": "libfaad/tns.h"
+    },
+    {
+      "path": "libfaad2.def",
+      "sha256": "3fc1f26f3b7a7f87240135281db08a48b5f466d5f0dd1cce35b8e9dc03473b3f",
+      "upstream_path": "libfaad2.def"
+    },
+    {
+      "path": "properties.json",
+      "sha256": "5f02d89511e756df5a6effcfbd8a35a3c7c25b7c7b9927ddb6160f5261b51998",
+      "upstream_path": "properties.json"
+    },
+    {
+      "path": "workspace.bzl",
+      "sha256": "e4ca123f2a35f609fbfdcb0f78b69a63a9ac5febc230bf1973d49e38187dc02a",
+      "upstream_path": "workspace.bzl"
+    }
+  ]
+}

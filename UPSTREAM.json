@@ -1,0 +1,6 @@
+{
+  "repo": "https://github.com/knik0/faad2",
+  "commit": "a335040022e14ff9b6c54bbd459590d4c7edffe8",
+  "license": "GPL-2.0-or-later (Nero notice in source)",
+  "source_files": "Unmodified upstream production source; task_support is offline baseline/runner."
+}
