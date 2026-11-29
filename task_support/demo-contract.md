@@ -1,0 +1,9 @@
+# Periodic demonstration contract
+
+`examples/periodic_oracle.c` must decode the entire supplied raw stream through the new production trace API. Convert its match events to `struct periodic_match` and apply `periodic_keep` from `task_support/periodic_predicate.h`. Return 0 exactly when that predicate is true, 1 for an uninteresting ordinary candidate, and 2 or another infrastructure error code if the observation cannot be completed. Do not infer events from filenames or recognize only known fixture bytes.
+
+The predicate accepts a contiguous `ABCABCABC` occurrence with at least one overlapping-copy match (length > distance) whose whole output interval lies inside that occurrence. Prefix/suffix bytes are allowed. Intervals are zero-based half-open byte ranges. The original noisy fixture has literals `XYZABC`, match(length=6,distance=3,out_offset=6), then literals `QRS`; its 15-byte plaintext is `XYZABCABCABCQRS`. Its canonical single final fixed block, with unused last-byte bits zero, is byte-identical for this fixture and has the same observation. The periodic fixture has literals `ABC` followed by the same match at offset 3 and decodes to exactly 9 bytes. Both are accepted. The stored hello fixture is rejected; a stored encoding of `ABCABCABC` is also rejected because it has no match.
+
+The demo's *final* result must be exactly `ABCABCABC`, contain the qualifying match, and be smaller than the 12-byte noisy input. The reducer still tests the initial stream first. Running it on the stored hello fixture must exit 1 and leave neither result nor report. The example then runs the noisy command and checks a fresh result before printing `REDUCE_DEMO_OK decoded=9 overlap=1`.
+
+These supplied vectors and predicate describe a satisfiable example. They do not implement production tracing, dependency recovery, coordinate rewriting, shrinking search, or process recovery. Those capabilities remain to be added.
