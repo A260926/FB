@@ -1,0 +1,13 @@
+{
+  "repo": "https://github.com/elalish/manifold",
+  "commit": "74493803a4d8469779cdf9d8e3e23a11b349c22f",
+  "license": "Apache-2.0",
+  "source_manifest": "原始生产文件及排除清单见外层source-manifest.json",
+  "dependencies": [
+    {
+      "path": "include/manifold/linalg.h",
+      "license": "内嵌MIT许可证",
+      "source": "上游随附"
+    }
+  ]
+}
