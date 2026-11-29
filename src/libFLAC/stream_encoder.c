@@ -46,6 +46,7 @@
 #include "share/compat.h"
 #include "share/compat_threads.h"
 #include "FLAC/assert.h"
+#include "FLAC/metadata.h"
 #include "FLAC/stream_decoder.h"
 #include "protected/stream_encoder.h"
 #include "private/bitwriter.h"
@@ -63,6 +64,7 @@
 #include "private/ogg_mapping.h"
 #endif
 #include "private/stream_encoder.h"
+#include "private/stream_encoder_checkpoint.h"
 #include "private/stream_encoder_framing.h"
 #include "private/window.h"
 #include "share/alloc.h"
@@ -483,6 +485,8 @@ typedef struct FLAC__StreamEncoderPrivate {
 		} error_stats;
 	} verify;
 	FLAC__bool is_being_deleted; /* if true, call to ..._finish() from ..._delete() will not call the callbacks */
+	FLAC__bool checkpoint_restore; /* if true, init_stream_internal_() rebuilds an existing stream instead of writing a new header */
+	FLAC__StreamMetadata *checkpoint_seektable; /* SEEKTABLE object owned by a resumed encoder */
 	uint32_t num_threadtasks;
 #ifdef FLAC__USE_THREADS
 	uint32_t num_created_threads;
@@ -1334,6 +1338,18 @@ static FLAC__StreamEncoderInitStatus init_stream_internal_(
 	encoder->protected_->audio_offset = 0;
 
 	/*
+	 * Checkpoint restore: the stream header and metadata are already on
+	 * disk, so skip writing them and continue where the save point left
+	 * off.  The caller has verified the byte position.
+	 */
+	if(encoder->private_->checkpoint_restore) {
+		encoder->private_->checkpoint_restore = false;
+		if(encoder->protected_->verify)
+			encoder->private_->verify.state_hint = ENCODER_IN_AUDIO;
+		return FLAC__STREAM_ENCODER_INIT_STATUS_OK;
+	}
+
+	/*
 	 * write the stream header
 	 */
 	if(encoder->protected_->verify)
@@ -1437,6 +1453,243 @@ static FLAC__StreamEncoderInitStatus init_stream_internal_(
 		encoder->private_->verify.state_hint = ENCODER_IN_AUDIO;
 
 	return FLAC__STREAM_ENCODER_INIT_STATUS_OK;
+}
+
+/*
+ * Checkpoint support.  These helpers are the only entry points into the
+ * encoder's private state; the serialization lives in
+ * stream_encoder_checkpoint.c.
+ */
+
+FLAC__bool FLAC__stream_encoder_checkpoint_capture_(const FLAC__StreamEncoder *encoder, FLAC__EncoderCheckpointSnapshot *snapshot)
+{
+	const FLAC__StreamEncoderProtected *p;
+	uint32_t i;
+	FLAC__uint64 position = 0;
+
+	FLAC__ASSERT(0 != encoder);
+	FLAC__ASSERT(0 != snapshot);
+
+	memset(snapshot, 0, sizeof(*snapshot));
+	if(0 == encoder->protected_ || 0 == encoder->private_)
+		return false;
+	p = encoder->protected_;
+	if(p->state != FLAC__STREAM_ENCODER_OK)
+		return false;
+	if(p->verify || !p->do_md5 || !p->streamable_subset)
+		return false;
+	if(encoder->private_->num_threadtasks != 1)
+		return false;
+	if(encoder->private_->is_ogg)
+		return false;
+	/* init_stream_internal_() forces mid-side off for non-stereo. */
+	if(p->loose_mid_side_stereo || p->do_mid_side_stereo != (p->channels == 2))
+		return false;
+	if(p->channels != 1 && p->channels != 2)
+		return false;
+	if(p->bits_per_sample != 16 && p->bits_per_sample != 24)
+		return false;
+	if(p->sample_rate != 44100 && p->sample_rate != 48000)
+		return false;
+	if(p->blocksize != 256 && p->blocksize != 1024 && p->blocksize != 4096)
+		return false;
+	if(p->max_lpc_order != 8 || p->min_residual_partition_order != 0 || p->max_residual_partition_order != 5)
+		return false;
+	if(p->do_qlp_coeff_prec_search || p->do_exhaustive_model_search || p->do_escape_coding || p->rice_parameter_search_dist != 0)
+		return false;
+	if(p->qlp_coeff_precision != FLAC__encoder_checkpoint_expected_qlp(p->bits_per_sample, p->blocksize))
+		return false;
+#ifndef FLAC__INTEGER_ONLY_LIBRARY
+	if(p->num_apodizations != 1 || p->apodizations[0].type != FLAC__APODIZATION_TUKEY || p->apodizations[0].parameters.tukey.p != (FLAC__real)0.5)
+		return false;
+#endif
+	if(encoder->private_->disable_constant_subframes || encoder->private_->disable_fixed_subframes || encoder->private_->disable_verbatim_subframes)
+		return false;
+	if(p->num_metadata_blocks > 1)
+		return false;
+	if(p->num_metadata_blocks == 1) {
+		const FLAC__StreamMetadata *m = p->metadata[0];
+		if(0 == m || m->type != FLAC__METADATA_TYPE_SEEKTABLE || m->data.seek_table.num_points > 64)
+			return false;
+	}
+	if(0 == encoder->private_->tell_callback)
+		return false;
+	if(encoder->private_->tell_callback(encoder, &position, encoder->private_->client_data) != FLAC__STREAM_ENCODER_TELL_STATUS_OK)
+		return false;
+
+	snapshot->config.channels = p->channels;
+	snapshot->config.bits_per_sample = p->bits_per_sample;
+	snapshot->config.sample_rate = p->sample_rate;
+	snapshot->config.blocksize = p->blocksize;
+	snapshot->config.num_apodizations = p->num_apodizations;
+	snapshot->config.max_lpc_order = p->max_lpc_order;
+	snapshot->config.qlp_coeff_precision = p->qlp_coeff_precision;
+	snapshot->config.min_residual_partition_order = p->min_residual_partition_order;
+	snapshot->config.max_residual_partition_order = p->max_residual_partition_order;
+	snapshot->config.rice_parameter_search_dist = p->rice_parameter_search_dist;
+	snapshot->config.total_samples_estimate = p->total_samples_estimate;
+	snapshot->config.streamable_subset = true;
+	snapshot->config.do_mid_side_stereo = (p->channels == 2);
+	snapshot->config.loose_mid_side_stereo = false;
+	snapshot->config.do_qlp_coeff_prec_search = false;
+	snapshot->config.do_exhaustive_model_search = false;
+	snapshot->config.do_escape_coding = false;
+	snapshot->config.disable_constant_subframes = 0;
+	snapshot->config.disable_fixed_subframes = 0;
+	snapshot->config.disable_verbatim_subframes = 0;
+#ifndef FLAC__INTEGER_ONLY_LIBRARY
+	/* The only supported apodization is the default tukey(0.5). */
+	snapshot->config.apodizations[0].type = FLAC__APODIZATION_TUKEY;
+	snapshot->config.apodizations[0].param_f[0] = 0x3f000000u; /* 0.5f, IEEE-754 */
+	snapshot->config.apodizations[0].param_f[1] = 0;
+	snapshot->config.apodizations[0].param_f[2] = 0;
+	snapshot->config.apodizations[0].param_i0 = 0;
+	snapshot->config.apodizations[0].param_i1 = 0;
+#else
+	snapshot->config.num_apodizations = 0;
+#endif
+
+	snapshot->md5.buf[0] = encoder->private_->md5context.buf[0];
+	snapshot->md5.buf[1] = encoder->private_->md5context.buf[1];
+	snapshot->md5.buf[2] = encoder->private_->md5context.buf[2];
+	snapshot->md5.buf[3] = encoder->private_->md5context.buf[3];
+	for(i = 0; i < 16; i++)
+		snapshot->md5.in[i] = encoder->private_->md5context.in[i];
+	snapshot->md5.bytes = ((FLAC__uint64)encoder->private_->md5context.bytes[1] << 32) | encoder->private_->md5context.bytes[0];
+
+	snapshot->stream.position = position;
+	snapshot->stream.end_offset = position;
+	snapshot->stream.bytes_written = encoder->private_->bytes_written;
+	snapshot->stream.samples_written = encoder->private_->samples_written;
+	snapshot->stream.total_samples = encoder->private_->streaminfo.data.stream_info.total_samples;
+	snapshot->stream.streaminfo_offset = p->streaminfo_offset;
+	snapshot->stream.seektable_offset = (0 != encoder->private_->seek_table) ? p->seektable_offset : 0;
+	snapshot->stream.current_frame_number = encoder->private_->current_frame_number;
+	snapshot->stream.first_seekpoint_to_check = encoder->private_->first_seekpoint_to_check;
+	snapshot->stream.frames_written = encoder->private_->frames_written;
+	snapshot->stream.min_framesize = encoder->private_->streaminfo.data.stream_info.min_framesize;
+	snapshot->stream.max_framesize = encoder->private_->streaminfo.data.stream_info.max_framesize;
+	snapshot->stream.audio_offset = (uint32_t)p->audio_offset;
+
+	if(0 != encoder->private_->seek_table) {
+		const FLAC__StreamMetadata_SeekTable *st = encoder->private_->seek_table;
+		snapshot->seektable.num_points = st->num_points;
+		snapshot->seektable.points = st->points;
+	}
+
+	/* Uncommitted PCM lives in threadtask 0 for single-threaded use. */
+	snapshot->pending_samples = encoder->private_->current_sample_number;
+	for(i = 0; i < p->channels; i++)
+		snapshot->pending[i] = encoder->private_->threadtask[0]->integer_signal[i];
+
+	return true;
+}
+
+/*
+ * Marks a freshly configured encoder as a checkpoint resume before its
+ * init_stream() call.  Mirrors the SEEKTABLE bookkeeping init performs.
+ */
+void FLAC__stream_encoder_checkpoint_prepare_restore_(FLAC__StreamEncoder *encoder)
+{
+	FLAC__ASSERT(0 != encoder);
+	encoder->private_->checkpoint_restore = true;
+	encoder->private_->seek_table = 0;
+}
+
+/*
+ * Attaches a SEEKTABLE object (already in the encoder's live, partially
+ * rewritten form) to a resumed encoder after init.  Template re-validation is
+ * skipped: mid-stream points may share a frame and would be rejected even
+ * though they are exactly what the original encoder carried.  Ownership
+ * passes to the encoder.
+ */
+FLAC__bool FLAC__stream_encoder_checkpoint_attach_seektable_(FLAC__StreamEncoder *encoder, FLAC__StreamMetadata *seektable)
+{
+	FLAC__StreamMetadata **array;
+
+	FLAC__ASSERT(0 != encoder);
+	if(0 == seektable)
+		return false;
+	if(0 != encoder->private_->checkpoint_seektable || 0 != encoder->protected_->metadata)
+		return false;
+	array = safe_malloc_(sizeof(array[0]));
+	if(0 == array)
+		return false;
+	array[0] = seektable;
+	encoder->protected_->metadata = array;
+	encoder->protected_->num_metadata_blocks = 1;
+	encoder->private_->seek_table = &seektable->data.seek_table;
+	encoder->private_->checkpoint_seektable = seektable;
+	return true;
+}
+
+/*
+ * Installs a restored snapshot into a freshly initialized, single-threaded
+ * encoder: counters, STREAMINFO bookkeeping, MD5 state and uncommitted PCM.
+ */
+FLAC__bool FLAC__stream_encoder_checkpoint_install_(FLAC__StreamEncoder *encoder, const FLAC__EncoderCheckpointSnapshot *snapshot, const FLAC__int32 *pending[])
+{
+	uint32_t i;
+
+	FLAC__ASSERT(0 != encoder);
+	FLAC__ASSERT(0 != snapshot);
+
+	if(encoder->protected_->state != FLAC__STREAM_ENCODER_OK)
+		return false;
+	if(encoder->private_->num_threadtasks != 1)
+		return false;
+	if(snapshot->pending_samples > encoder->protected_->blocksize)
+		return false;
+
+	encoder->protected_->streaminfo_offset = snapshot->stream.streaminfo_offset;
+	encoder->protected_->seektable_offset = snapshot->stream.seektable_offset;
+	encoder->protected_->audio_offset = snapshot->stream.audio_offset;
+
+	/*
+	 * Rebuild the in-memory STREAMINFO exactly as init_stream_internal_()
+	 * left it just before audio: blocksizes set, frame sizes at their
+	 * sentinels, total_samples counting only committed frames.
+	 */
+	encoder->private_->streaminfo.type = FLAC__METADATA_TYPE_STREAMINFO;
+	encoder->private_->streaminfo.is_last = false;
+	encoder->private_->streaminfo.length = FLAC__STREAM_METADATA_STREAMINFO_LENGTH;
+	encoder->private_->streaminfo.data.stream_info.min_blocksize = encoder->protected_->blocksize;
+	encoder->private_->streaminfo.data.stream_info.max_blocksize = encoder->protected_->blocksize;
+	encoder->private_->streaminfo.data.stream_info.min_framesize = snapshot->stream.min_framesize;
+	encoder->private_->streaminfo.data.stream_info.max_framesize = snapshot->stream.max_framesize;
+	encoder->private_->streaminfo.data.stream_info.sample_rate = encoder->protected_->sample_rate;
+	encoder->private_->streaminfo.data.stream_info.channels = encoder->protected_->channels;
+	encoder->private_->streaminfo.data.stream_info.bits_per_sample = encoder->protected_->bits_per_sample;
+	encoder->private_->streaminfo.data.stream_info.total_samples = snapshot->stream.total_samples;
+	memset(encoder->private_->streaminfo.data.stream_info.md5sum, 0, 16);
+
+	encoder->private_->bytes_written = snapshot->stream.bytes_written;
+	encoder->private_->samples_written = snapshot->stream.samples_written;
+	encoder->private_->current_frame_number = snapshot->stream.current_frame_number;
+	encoder->private_->first_seekpoint_to_check = snapshot->stream.first_seekpoint_to_check;
+	encoder->private_->frames_written = snapshot->stream.frames_written;
+
+	/* Restore the MD5 context (init called MD5Init; overwrite it). */
+	encoder->private_->md5context.buf[0] = snapshot->md5.buf[0];
+	encoder->private_->md5context.buf[1] = snapshot->md5.buf[1];
+	encoder->private_->md5context.buf[2] = snapshot->md5.buf[2];
+	encoder->private_->md5context.buf[3] = snapshot->md5.buf[3];
+	for(i = 0; i < 16; i++)
+		encoder->private_->md5context.in[i] = (FLAC__uint32)snapshot->md5.in[i];
+	encoder->private_->md5context.bytes[0] = (FLAC__uint32)(snapshot->md5.bytes & 0xffffffffu);
+	encoder->private_->md5context.bytes[1] = (FLAC__uint32)(snapshot->md5.bytes >> 32);
+
+	encoder->private_->current_sample_number = 0;
+	for(i = 0; i < encoder->protected_->channels; i++) {
+		if(snapshot->pending_samples > 0) {
+			if(0 == pending[i])
+				return false;
+			memcpy(encoder->private_->threadtask[0]->integer_signal[i], pending[i], sizeof(FLAC__int32) * snapshot->pending_samples);
+		}
+	}
+	encoder->private_->current_sample_number = snapshot->pending_samples;
+
+	return true;
 }
 
 FLAC_API FLAC__StreamEncoderInitStatus FLAC__stream_encoder_init_stream(
@@ -2672,6 +2925,8 @@ void set_defaults_(FLAC__StreamEncoder *encoder)
 	encoder->private_->disable_fixed_subframes = false;
 	encoder->private_->disable_verbatim_subframes = false;
 	encoder->private_->is_ogg = false;
+	encoder->private_->checkpoint_restore = false;
+	encoder->private_->checkpoint_seektable = 0;
 	encoder->private_->read_callback = 0;
 	encoder->private_->write_callback = 0;
 	encoder->private_->seek_callback = 0;
@@ -2708,6 +2963,10 @@ void free_(FLAC__StreamEncoder *encoder)
 		free(encoder->protected_->metadata);
 		encoder->protected_->metadata = 0;
 		encoder->protected_->num_metadata_blocks = 0;
+	}
+	if(0 != encoder->private_->checkpoint_seektable) {
+		FLAC__metadata_object_delete(encoder->private_->checkpoint_seektable);
+		encoder->private_->checkpoint_seektable = 0;
 	}
 #ifndef FLAC__INTEGER_ONLY_LIBRARY
 	for(i = 0; i < encoder->protected_->num_apodizations; i++) {
