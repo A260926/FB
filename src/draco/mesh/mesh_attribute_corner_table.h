@@ -42,6 +42,27 @@ class MeshAttributeCornerTable {
   // attribute value ids is set to identity.
   bool RecomputeVertices(const Mesh* mesh, const PointAttribute* att);
 
+  // State used by the incremental identity-mapping variant of
+  // RecomputeVertices(). The state must start default initialized and it is
+  // only valid for the MeshAttributeCornerTable it was created for.
+  struct IdentityRecomputeState {
+    bool initialized = false;
+    int next_vertex = 0;
+    int phase = 0;  // 0 = start vertex, 1 = seam walk, 2 = ring walk.
+    int num_new_vertices = 0;
+    CornerIndex start_c = kInvalidCornerIndex;
+    CornerIndex first_c = kInvalidCornerIndex;
+    CornerIndex act_c = kInvalidCornerIndex;
+    AttributeValueIndex first_vert_id;
+  };
+
+  // Performs exactly one step of the identity-mapping RecomputeVertices()
+  // variant (one vertex or one corner is processed). |*finished| is set to true
+  // once the whole reconstruction is done. Returns false on invalid input.
+  // This is the same algorithm that RecomputeVertices(nullptr, nullptr) uses.
+  bool RecomputeVerticesIdentityStep(IdentityRecomputeState* state,
+                                     bool* finished);
+
   inline bool IsCornerOppositeToSeamEdge(CornerIndex corner) const {
     return is_edge_on_seam_[corner.value()];
   }

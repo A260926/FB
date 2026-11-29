@@ -42,6 +42,7 @@ class MeshEdgebreakerDecoder : public MeshDecoder {
 
  protected:
   bool InitializeDecoder() override;
+  std::optional<Status> DelegateDecode() override;
   bool CreateAttributesDecoder(int32_t att_decoder_id) override;
   bool DecodeConnectivity() override;
   bool OnAttributesDecoded() override;

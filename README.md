@@ -4,6 +4,116 @@
 
 [![draco-ci](https://github.com/google/draco/workflows/draco-ci/badge.svg?branch=main)](https://github.com/google/draco/actions/workflows/ci.yml)
 
+Cooperative Mesh Decode Session
+===============================
+
+Loading a Draco mesh on a render thread is awkward when the mesh is large: the
+standard Edgebreaker decoder reconstructs connectivity and all attributes in one
+call. `draco::MeshDecodeSession` (declared in
+`src/draco/compression/mesh/mesh_decode_session.h`) lets the caller own a
+compressed file and advance the *actual* decoding work in caller-sized chunks,
+one frame at a time. While it is paused nothing runs in the background, and no
+work is started before `step()` asks for it.
+
+```cpp
+#include "draco/compression/mesh/mesh_decode_session.h"
+
+draco::MeshDecodeSession session;
+// Copies the complete compressed file; the caller may release it immediately.
+if (session.begin(data, size) != draco::MeshDecodeSession::BeginResult::kOk) {
+  // busy, or the fixed header is invalid (session left unchanged)
+}
+// Optionally mirror Decoder::SetSkipAttributeTransform:
+// session.SetSkipAttributeTransform(draco::GeometryAttribute::POSITION);
+while (true) {
+  const draco::MeshDecodeSession::StepResult r = session.step(budget);
+  // r.work <= budget; render / yield the frame.
+  if (r.state != draco::MeshDecodeSession::State::kWorking) break;
+}
+if (session.state() == draco::MeshDecodeSession::State::kDone) {
+  const draco::Mesh *mesh = session.result();
+  // ...
+}
+```
+
+`begin()` copies the input and validates only the fixed 11 byte Draco header; it
+does not parse topology, attributes or entropy data. `step(budget)` accepts a
+non-negative integer budget (0 never advances) and returns the number of
+discrete operations actually performed plus the resulting state
+(`kWorking`, `kDone` or `kError`). Calling `step()` after completion keeps
+returning zero work and `kDone`.
+
+### Work accounting
+
+The budget counts discrete decoding operations, never wall-clock time. The
+session charges:
+
+| Operation | Units |
+| --- | --- |
+| One topology symbol, one start-face flag, one topology split event | 1 |
+| One decoded attribute seam bit | 1 |
+| One corner/vertex/mapping item visited by topology repair, vertex-ring scans, seam-vertex reconstruction, attribute traversal and point mapping (and their initialization/copy loops) | 1 |
+| One decoded integer residual component | 1 |
+| One tag of a tagged entropy stream | 1 |
+| One probability table entry processed | 1 |
+| One prediction direction bit | 1 |
+| One reconstructed attribute value vector | 1 |
+| One value vector inverse transformed / written as floating point | 1 |
+
+Fixed-size header parsing, state changes and memory allocation are not charged;
+input copying happens only in `begin()`. Loops that grow with the mesh or the
+stream (traversal, sequencing, mapping, reconstruction) charge one unit per
+element. A single `step()` never returns more than the requested budget.
+
+### Progress
+
+`progress()` reports the current `Stage`, the cumulative total work, and the
+actual cumulative counts collected where the operations happen: decoded
+topology symbols, seam bits, processed corners/vertices, entropy residual
+components, reconstructed (predicted) values, and inverse-transformed values.
+Every successful `begin()` resets these counters.
+
+### Supported range
+
+The session supports version 2.2 Draco triangular meshes encoded with the
+standard (Spirale Reversi) Edgebreaker traversal, with one three-component
+`FLOAT32` `POSITION` attribute and zero or one two-component `FLOAT32`
+`TEX_COORD` attribute. Both quantized and unquantized floating point attributes
+are supported, as are difference/parallelogram position prediction and
+difference/portable texture-coordinate prediction (wrap transform). Meshes may
+be open 2-manifolds with multiple connected components and UV seams, and also
+boundary-only meshes (no texture coordinates). Metadata, other or additional
+attributes, other bitstream versions and other traversal encodings are rejected
+with `Status::UNSUPPORTED_FEATURE`.
+
+For the supported streams the regular `Decoder::DecodeMeshFromBuffer` (and
+`MeshEdgebreakerDecoder`) drives the *same* session state machine to
+completion, so there is a single decoding implementation. Streams outside the
+supported range transparently fall back to the pre-existing decoder, which
+remains bit-compatible. `Decoder::SetSkipAttributeTransform` is preserved; the
+session offers the same option and reproduces the portable attribute and its
+`AttributeTransformData` identically.
+
+### Lifecycle and cancellation
+
+* While a decode is in progress, `begin()` returns `kBusy` and leaves the
+  session unchanged. In any other state, a `begin()` with an invalid fixed
+  header returns `kInvalidHeader` and also leaves the session unchanged; a
+  valid header discards any previous result/error and starts a fresh decode.
+* `cancel()` abandons the object under construction, frees its storage and
+  enters `kCancelled`. It performs no further decoding and never exposes a
+  partial mesh. `reset()` returns to `kInitial` and frees storage.
+* `result()` returns `nullptr` until the state is `kDone`. The returned mesh is
+  owned by the session, is read-only, and stays valid until the next successful
+  `begin()`, `cancel()` or `reset()`.
+* Parsing failures (including errors the regular Draco core detects for the
+  same stream) move the session to `kError` with no result. `error_status()`
+  describes the failure and the progress counters remain available for
+  diagnostics; a later valid `begin()` recovers.
+* Two sessions can be advanced interleaved; they share no mutable state. A
+  single session is not safe for concurrent use, and sessions cannot be
+  persisted across processes.
+
 News
 =======
 

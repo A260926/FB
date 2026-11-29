@@ -109,6 +109,23 @@ Status PointCloudDecoder::Decode(const DecoderOptions& options,
   buffer_->set_bitstream_version(
       DRACO_BITSTREAM_VERSION(version_major_, version_minor_));
 
+  // Derived decoders may fully delegate the decoding of supported streams to
+  // a separate implementation (the cooperative decode session). In that case
+  // they return the final status and the regular decoding path below is
+  // skipped.
+  const std::optional<Status> delegated = DelegateDecode();
+  if (delegated.has_value()) {
+    return *delegated;
+  }
+  // Restart decoding from the beginning of the input; a delegating decoder
+  // parses with an internal copy of the buffer and must not disturb the
+  // caller's position.
+  buffer_->StartDecodingFrom(0);
+  DracoHeader delegated_header;
+  DRACO_RETURN_IF_ERROR(DecodeHeader(buffer_, &delegated_header))
+  buffer_->set_bitstream_version(
+      DRACO_BITSTREAM_VERSION(version_major_, version_minor_));
+
   if (bitstream_version() >= DRACO_BITSTREAM_VERSION(1, 3) &&
       (header.flags & METADATA_FLAG_MASK)) {
     DRACO_RETURN_IF_ERROR(DecodeMetadata())

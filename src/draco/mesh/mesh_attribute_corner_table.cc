@@ -140,6 +140,20 @@ template <bool init_vertex_to_attribute_entry_map>
 bool MeshAttributeCornerTable::RecomputeVerticesInternal(
     const Mesh* mesh, const PointAttribute* att) {
   DRACO_DCHECK(GetValenceCache().IsCacheEmpty());
+  if (!init_vertex_to_attribute_entry_map) {
+    // The unmapped variant has a single implementation: the incremental state
+    // machine driven to completion. This keeps the budgeted decoder path
+    // bit-identical to the bulk path.
+    IdentityRecomputeState state;
+    bool finished = false;
+    while (!finished) {
+      if (!RecomputeVerticesIdentityStep(&state, &finished)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  // Mapped variant (records attribute entries for each attribute vertex).
   vertex_to_attribute_entry_id_map_.clear();
   vertex_to_left_most_corner_map_.clear();
   int num_new_vertices = 0;
@@ -149,51 +163,112 @@ bool MeshAttributeCornerTable::RecomputeVerticesInternal(
       continue;  // Isolated vertex?
     }
     AttributeValueIndex first_vert_id(num_new_vertices++);
-    if (init_vertex_to_attribute_entry_map) {
-      const PointIndex point_id = mesh->CornerToPointId(c.value());
-      vertex_to_attribute_entry_id_map_.push_back(att->mapped_index(point_id));
-    } else {
-      // Identity mapping
-      vertex_to_attribute_entry_id_map_.push_back(first_vert_id);
-    }
+    const PointIndex point_id = mesh->CornerToPointId(c.value());
+    vertex_to_attribute_entry_id_map_.push_back(att->mapped_index(point_id));
     CornerIndex first_c = c;
     CornerIndex act_c;
-    // Check if the vertex is on a seam edge, if it is we need to find the first
-    // attribute entry on the seam edge when traversing in the CCW direction.
     if (is_vertex_on_seam_[v.value()]) {
-      // Try to swing left on the modified corner table. We need to get the
-      // first corner that defines an attribute seam.
       act_c = SwingLeft(first_c);
       while (act_c != kInvalidCornerIndex) {
         first_c = act_c;
         act_c = SwingLeft(act_c);
         if (act_c == c) {
-          // We reached the initial corner which shouldn't happen when we swing
-          // left from |c|.
           return false;
         }
       }
     }
-    corner_to_vertex_map_[first_c.value()] = VertexIndex(first_vert_id.value());
     vertex_to_left_most_corner_map_.push_back(first_c);
+    corner_to_vertex_map_[first_c.value()] = VertexIndex(first_vert_id.value());
     act_c = corner_table_->SwingRight(first_c);
     while (act_c != kInvalidCornerIndex && act_c != first_c) {
       if (IsCornerOppositeToSeamEdge(corner_table_->Next(act_c))) {
         first_vert_id = AttributeValueIndex(num_new_vertices++);
-        if (init_vertex_to_attribute_entry_map) {
-          const PointIndex point_id = mesh->CornerToPointId(act_c.value());
-          vertex_to_attribute_entry_id_map_.push_back(
-              att->mapped_index(point_id));
-        } else {
-          // Identity mapping.
-          vertex_to_attribute_entry_id_map_.push_back(first_vert_id);
-        }
+        const PointIndex seam_point_id = mesh->CornerToPointId(act_c.value());
+        vertex_to_attribute_entry_id_map_.push_back(
+            att->mapped_index(seam_point_id));
         vertex_to_left_most_corner_map_.push_back(act_c);
       }
       corner_to_vertex_map_[act_c.value()] = VertexIndex(first_vert_id.value());
       act_c = corner_table_->SwingRight(act_c);
     }
   }
+  return true;
+}
+
+bool MeshAttributeCornerTable::RecomputeVerticesIdentityStep(
+    IdentityRecomputeState* state, bool* finished) {
+  DRACO_DCHECK(GetValenceCache().IsCacheEmpty());
+  *finished = false;
+  if (!state->initialized) {
+    vertex_to_attribute_entry_id_map_.clear();
+    vertex_to_left_most_corner_map_.clear();
+    state->initialized = true;
+    state->next_vertex = 0;
+    state->num_new_vertices = 0;
+    state->phase = 0;
+  }
+  // Start processing the next vertex when no vertex is in progress.
+  if (state->phase == 0) {
+    if (state->next_vertex >= corner_table_->num_vertices()) {
+      *finished = true;
+      return true;
+    }
+    const VertexIndex v(state->next_vertex++);
+    const CornerIndex c = corner_table_->LeftMostCorner(v);
+    if (c == kInvalidCornerIndex) {
+      return true;  // Isolated vertex; 1 unit charged by the caller.
+    }
+    state->first_vert_id = AttributeValueIndex(state->num_new_vertices++);
+    // Identity mapping.
+    vertex_to_attribute_entry_id_map_.push_back(state->first_vert_id);
+    state->start_c = c;
+    state->first_c = c;
+    state->act_c = kInvalidCornerIndex;
+    if (is_vertex_on_seam_[v.value()]) {
+      state->phase = 1;
+      state->act_c = SwingLeft(state->first_c);
+    } else {
+      // Emit the first corner exactly as the bulk loop does.
+      corner_to_vertex_map_[state->first_c.value()] =
+          VertexIndex(state->first_vert_id.value());
+      vertex_to_left_most_corner_map_.push_back(state->first_c);
+      state->phase = 2;
+      state->act_c = corner_table_->SwingRight(state->first_c);
+    }
+    return true;
+  }
+  if (state->phase == 1) {
+    // Seam walk: find the first corner that defines an attribute seam.
+    if (state->act_c != kInvalidCornerIndex) {
+      state->first_c = state->act_c;
+      state->act_c = SwingLeft(state->act_c);
+      if (state->act_c == state->start_c) {
+        return false;  // Corrupted input; same failure as the bulk loop.
+      }
+      return true;
+    }
+    corner_to_vertex_map_[state->first_c.value()] =
+        VertexIndex(state->first_vert_id.value());
+    vertex_to_left_most_corner_map_.push_back(state->first_c);
+    state->phase = 2;
+    state->act_c = corner_table_->SwingRight(state->first_c);
+    return true;
+  }
+  // Phase 2: ring walk.
+  if (state->act_c == kInvalidCornerIndex ||
+      state->act_c == state->first_c) {
+    state->phase = 0;
+    return true;
+  }
+  if (IsCornerOppositeToSeamEdge(corner_table_->Next(state->act_c))) {
+    state->first_vert_id = AttributeValueIndex(state->num_new_vertices++);
+    // Identity mapping.
+    vertex_to_attribute_entry_id_map_.push_back(state->first_vert_id);
+    vertex_to_left_most_corner_map_.push_back(state->act_c);
+  }
+  corner_to_vertex_map_[state->act_c.value()] =
+      VertexIndex(state->first_vert_id.value());
+  state->act_c = corner_table_->SwingRight(state->act_c);
   return true;
 }
 

@@ -15,6 +15,8 @@
 #ifndef DRACO_COMPRESSION_POINT_CLOUD_POINT_CLOUD_DECODER_H_
 #define DRACO_COMPRESSION_POINT_CLOUD_POINT_CLOUD_DECODER_H_
 
+#include <optional>
+
 #include "draco/compression/attributes/attributes_decoder_interface.h"
 #include "draco/compression/config/compression_shared.h"
 #include "draco/compression/config/decoder_options.h"
@@ -78,11 +80,26 @@ class PointCloudDecoder {
 
   DecoderBuffer* buffer() { return buffer_; }
   const DecoderOptions* options() const { return options_; }
+  // Releases ownership of the internal input buffer that was consumed by the
+  // header parsing. Used by decoders that delegate the actual decoding to
+  // another implementation.
+  DecoderBuffer* release_buffer() {
+    DecoderBuffer* const released = buffer_;
+    buffer_ = nullptr;
+    return released;
+  }
 
  protected:
   // Can be implemented by derived classes to perform any custom initialization
   // of the decoder. Called in the Decode() method.
   virtual bool InitializeDecoder() { return true; }
+
+  // Called once at the start of Decode(), after the header was parsed. A
+  // derived decoder can fully delegate the decoding of a supported stream to
+  // another implementation and return the final status here; the regular
+  // decoding path is then skipped entirely. Returning std::nullopt means that
+  // the stream is not delegated and the regular path proceeds.
+  virtual std::optional<Status> DelegateDecode() { return std::nullopt; }
 
   // Creates an attribute decoder.
   virtual bool CreateAttributesDecoder(int32_t att_decoder_id) = 0;
