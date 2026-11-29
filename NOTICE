@@ -1,0 +1,14 @@
+Source: https://github.com/BelledonneCommunications/bcg729
+Commit: fb195811fe630415c9bf433c0c0bebde14314ff2
+All retained src/*.c, src/*.h and include/bcg729/*.h are unmodified upstream
+GPL-3.0-or-later code; see LICENSE.txt, AUTHORS.md and per-file notices.
+src/CMakeLists.txt retains its original GPL-2.0-or-later build-file notice.
+The local Makefile builds every src/*.c into the production static library.
+Makefile and task_support are portable runtime/test scaffolding.
+task_support/input.h is a CC0-1.0 arithmetic PCM fixture.
+No Python, external codec package, downloaded audio or package cache is needed.
+
+The test-side selected-candidate reconstruction in task_support/lsf_reference.c
+is GPL-3.0-or-later; it uses upstream tables and the specified analysis acos.
+first_frame.h is a CC0-1.0 finite observation from input.h frame 0; see
+lsf_contract.md. No production exact search or pruning implementation is supplied.
