@@ -1689,7 +1689,14 @@ static void encoder_state_init_new_frame(encoder_state_t * const state, kvz_pict
     default:
       assert(0);
   }
- 
+
+  // ROI rate control: form the immutable per-picture spatial budget once,
+  // after the frame-level allocation and before any CTU starts encoding.
+  // A zero or missing ROI map leaves the normal rate control path active.
+  if (state->encoder_control->cfg.rc_algorithm == KVZ_LAMBDA) {
+    kvz_roi_rc_build_picture_budget(state);
+  }
+
   encoder_state_init_children(state);
 }
 

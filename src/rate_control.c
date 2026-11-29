@@ -33,6 +33,7 @@
 #include "rate_control.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 #include "encoder.h"
 #include "kvazaar.h"
@@ -44,6 +45,22 @@ static const double MIN_LAMBDA    = 0.1;
 static const double MAX_LAMBDA    = 10000;
 #define BETA1 1.2517
 
+// Relative floor applied to the spatial weights before the ROI solve.
+#define ROI_RC_WEIGHT_FLOOR 1e-12
+// Tightest per-CTU target relative to the area-proportional share B*p_i/P.
+#define ROI_RC_BOUND_FACTOR 4.0
+
+// Defined later in this file, shared by the regular and ROI rate control
+// paths.
+static void update_parameters(uint32_t bits,
+                              uint32_t pixels,
+                              double lambda_real,
+                              double *alpha,
+                              double *beta);
+static int8_t lambda_to_qp(const double lambda);
+static double qp_to_lambda(encoder_state_t* const state, int qp);
+
+
 
 /**
  * \brief Clip lambda value to a valid range.
@@ -51,6 +68,293 @@ static const double MAX_LAMBDA    = 10000;
 static double clip_lambda(double lambda) {
   if (isnan(lambda)) return MAX_LAMBDA;
   return CLIP(MIN_LAMBDA, MAX_LAMBDA, lambda);
+}
+
+int kvz_roi_rc_map_index(const int8_t *roi_array,
+                         int roi_width,
+                         int roi_height,
+                         int ctu_x,
+                         int ctu_y,
+                         int ctu_columns,
+                         int ctu_rows,
+                         int tile_offset_x,
+                         int tile_offset_y)
+{
+  (void)roi_array;
+  const int gx = ctu_x + tile_offset_x;
+  const int gy = ctu_y + tile_offset_y;
+  int rx = gx * roi_width / ctu_columns;
+  int ry = gy * roi_height / ctu_rows;
+  if (rx < 0) rx = 0;
+  if (ry < 0) ry = 0;
+  if (rx >= roi_width) rx = roi_width - 1;
+  if (ry >= roi_height) ry = roi_height - 1;
+  return rx + ry * roi_width;
+}
+
+double kvz_roi_rc_solve_budget(const double *b_in,
+                               const double *r,
+                               const double *pixels,
+                               double total_pixels,
+                               double B,
+                               int num_ctu,
+                               double *targets_out)
+{
+  if (num_ctu <= 0 || targets_out == NULL || b_in == NULL || r == NULL ||
+      pixels == NULL || !(B > 0.0) || !isfinite(B) ||
+      !(total_pixels > 0.0) || !isfinite(total_pixels)) {
+    return -1.0;
+  }
+
+  double *b = (double *)malloc((size_t)num_ctu * sizeof(double));
+  double *a = (double *)malloc((size_t)num_ctu * sizeof(double));
+  double *lo = (double *)malloc((size_t)num_ctu * sizeof(double));
+  double *hi = (double *)malloc((size_t)num_ctu * sizeof(double));
+  if (b == NULL || a == NULL || lo == NULL || hi == NULL) {
+    free(b);
+    free(a);
+    free(lo);
+    free(hi);
+    return -1.0;
+  }
+
+  // Floor each spatial weight to 1e-12 * p_i/P and renormalize. When every
+  // supplied weight is zero or unusable, area proportions are used so the
+  // normalization always has a solution. Individual zero weights stay in
+  // the same solve through their floor.
+  int any_usable = 0;
+  for (int i = 0; i < num_ctu; ++i) {
+    double w = b_in[i];
+    if (!isfinite(w) || w < 0.0) w = 0.0;
+    if (w > 0.0) any_usable = 1;
+    b[i] = w;
+  }
+
+  if (!any_usable) {
+    for (int i = 0; i < num_ctu; ++i) {
+      b[i] = pixels[i] / total_pixels;
+    }
+  } else {
+    double renorm = 0.0;
+    for (int i = 0; i < num_ctu; ++i) {
+      const double floor_w = ROI_RC_WEIGHT_FLOOR * pixels[i] / total_pixels;
+      if (b[i] < floor_w) b[i] = floor_w;
+      renorm += b[i];
+    }
+    if (!(renorm > 0.0) || !isfinite(renorm)) {
+      free(b);
+      free(a);
+      free(lo);
+      free(hi);
+      return -1.0;
+    }
+    for (int i = 0; i < num_ctu; ++i) b[i] /= renorm;
+  }
+
+  double max_breakpoint = 0.0;
+  for (int i = 0; i < num_ctu; ++i) {
+    double p = pixels[i];
+    if (!(p > 0.0) || !isfinite(p)) p = 0.0;
+    const double area_share = B * p / total_pixels;
+    lo[i] = area_share / ROI_RC_BOUND_FACTOR;
+    hi[i] = area_share * ROI_RC_BOUND_FACTOR;
+
+    double rr = r[i];
+    if (!isfinite(rr) || rr <= 0.0) rr = 1.0;
+    a[i] = b[i] * rr;
+
+    const double breakpoint = hi[i] / a[i];
+    if (breakpoint > max_breakpoint) max_breakpoint = breakpoint;
+  }
+
+  // g(c) = sum clamp(a_i*c, lo_i, hi_i) is continuous, monotone and runs
+  // from sum(lo) = B/4 to sum(hi) = 4B, so a shared non-negative c always
+  // exists. Bisection handles any number of CTUs saturating on either side.
+  double c_lo = 0.0;
+  double c_hi = max_breakpoint * 2.0 + 1.0;
+  for (int iter = 0; iter < 200; ++iter) {
+    const double c_mid = (c_lo + c_hi) * 0.5;
+    double g = 0.0;
+    for (int i = 0; i < num_ctu; ++i) {
+      g += CLIP(lo[i], hi[i], a[i] * c_mid);
+    }
+    if (g < B) {
+      c_lo = c_mid;
+    } else {
+      c_hi = c_mid;
+    }
+  }
+
+  const double c = (c_lo + c_hi) * 0.5;
+  for (int i = 0; i < num_ctu; ++i) {
+    targets_out[i] = CLIP(lo[i], hi[i], a[i] * c);
+  }
+
+  free(b);
+  free(a);
+  free(lo);
+  free(hi);
+  return c;
+}
+
+/**
+ * \brief Collect the pre-floor spatial weight used by lcu_allocate_bits.
+ *
+ * First pictures (up to owf) weight every CTU equally, later pictures use
+ * the normalized per-CTU complexity weights. The value is taken before the
+ * legacy one-bit minimum is applied.
+ */
+static double roi_rc_spatial_weight(const encoder_state_t *state, int index)
+{
+  const encoder_control_t * const ctrl = state->encoder_control;
+  if (state->frame->num > ctrl->cfg.owf) {
+    return state->frame->lcu_stats[index].weight;
+  }
+  const uint32_t num_lcus = (uint32_t)(ctrl->in.width_in_lcu *
+                                       ctrl->in.height_in_lcu);
+  return 1.0 / (double)num_lcus;
+}
+
+int kvz_roi_rc_build_picture_budget(encoder_state_t * const state)
+{
+  const encoder_control_t * const ctrl = state->encoder_control;
+  state->frame->roi_rc_active = false;
+
+  if (!ctrl->cfg.roi_rc) return 0;
+
+  kvz_picture * const source = state->tile->frame->source;
+  if (source == NULL || source->roi.roi_array == NULL ||
+      source->roi.width <= 0 || source->roi.height <= 0) {
+    return 0;
+  }
+
+  const int ctu_columns = ctrl->in.width_in_lcu;
+  const int ctu_rows    = ctrl->in.height_in_lcu;
+  const int num_ctu     = ctu_columns * ctu_rows;
+
+  // An all-zero map must behave exactly like a picture without ROI: the
+  // normal rate control model is used instead of the legacy QP offset path.
+  const int map_size = source->roi.width * source->roi.height;
+  int nonzero = 0;
+  for (int k = 0; k < map_size; ++k) {
+    if (source->roi.roi_array[k] != 0) {
+      nonzero = 1;
+      break;
+    }
+  }
+  if (!nonzero) return 0;
+
+  const double B = state->frame->cur_pic_target_bits;
+  if (!(B > 0.0) || !isfinite(B)) return 0;
+
+  double *b = (double *)malloc((size_t)num_ctu * sizeof(double));
+  double *r = (double *)malloc((size_t)num_ctu * sizeof(double));
+  double *p = (double *)malloc((size_t)num_ctu * sizeof(double));
+  if (b == NULL || r == NULL || p == NULL) {
+    free(b);
+    free(r);
+    free(p);
+    return 0;
+  }
+
+  double total_pixels = 0.0;
+  for (int gy = 0; gy < ctu_rows; ++gy) {
+    for (int gx = 0; gx < ctu_columns; ++gx) {
+      const int i = gx + gy * ctu_columns;
+      b[i] = roi_rc_spatial_weight(state, i);
+      p[i] = (double)state->frame->lcu_stats[i].pixels;
+      const int roi_index = kvz_roi_rc_map_index(source->roi.roi_array,
+                                                  source->roi.width,
+                                                  source->roi.height,
+                                                  gx, gy,
+                                                  ctu_columns, ctu_rows,
+                                                  0, 0);
+      const int d = source->roi.roi_array[roi_index];
+      r[i] = exp2(-(double)d / 6.0);
+      total_pixels += p[i];
+    }
+  }
+
+  const double c = kvz_roi_rc_solve_budget(
+      b, r, p, total_pixels, B, num_ctu, state->frame->roi_target_bits);
+
+  free(b);
+  free(r);
+  free(p);
+
+  if (!(c >= 0.0) || !isfinite(c)) return 0;
+
+  state->frame->roi_rc_active = true;
+  state->frame->roi_budget_generation++;
+  return 1;
+}
+
+int kvz_roi_rc_set_lcu_lambda_and_qp(encoder_state_t * const state,
+                                     vector2d_t pos)
+{
+  const encoder_control_t * const ctrl = state->encoder_control;
+  if (!ctrl->cfg.roi_rc || !state->frame->roi_rc_active) return 0;
+
+  lcu_stats_t *lcu = kvz_get_lcu_stats(state, pos.x, pos.y);
+
+  const int gx = pos.x + state->tile->lcu_offset_x;
+  const int gy = pos.y + state->tile->lcu_offset_y;
+  const int index = gx + gy * ctrl->in.width_in_lcu;
+
+  const uint32_t pixels =
+    (uint32_t)MIN(LCU_WIDTH, state->tile->frame->width  - LCU_WIDTH * pos.x) *
+    (uint32_t)MIN(LCU_WIDTH, state->tile->frame->height - LCU_WIDTH * pos.y);
+
+  // Train the per-CTU alpha/beta model on the real coding result of the
+  // previous picture, exactly like the regular lambda path.
+  if (state->frame->num > ctrl->cfg.owf) {
+    update_parameters(lcu->bits,
+                      pixels,
+                      lcu->lambda,
+                      &lcu->rc_alpha,
+                      &lcu->rc_beta);
+  } else {
+    lcu->rc_alpha = state->frame->rc_alpha;
+    lcu->rc_beta  = state->frame->rc_beta;
+  }
+
+  // The ROI changes the spatial budget only; the same alpha/beta model
+  // turns budget per pixel into lambda. No ROI offset is added to the QP.
+  const double target_bits = state->frame->roi_target_bits[index];
+  const double target_bpp  = target_bits / (double)pixels;
+  // Only the global legal lambda/QP ranges limit the spatial variation;
+  // the narrow previous-CTU/frame lambda clamps are intentionally not used.
+  const double lambda =
+    clip_lambda(lcu->rc_alpha * pow(target_bpp, lcu->rc_beta));
+
+  state->lambda      = lambda;
+  state->lambda_sqrt = sqrt(lambda);
+  state->qp          = lambda_to_qp(lambda);
+
+  lcu->lambda = state->lambda;
+  lcu->qp     = state->qp;
+
+  // VAQ is applied afterwards with the existing rules. The adjusted values
+  // are the ones actually used for search, quantization, RDO and syntax,
+  // and they are also what the next picture trains the model with.
+  if (ctrl->cfg.vaq) {
+    vector2d_t lcu_pos = { gx, gy };
+    int id = lcu_pos.x + lcu_pos.y * state->tile->frame->width_in_lcu;
+    int aq_offset = round(state->frame->aq_offsets[id]);
+    state->qp += aq_offset;
+    state->qp = CLIP(state->frame->QP + KVZ_QP_DELTA_MIN / 2,
+                     state->frame->QP + KVZ_QP_DELTA_MAX / 2, state->qp);
+    state->qp = CLIP_TO_QP(state->qp);
+    state->lambda = qp_to_lambda(state, state->qp);
+    state->lambda_sqrt = sqrt(state->lambda);
+
+    lcu->adjust_lambda = state->lambda;
+    lcu->adjust_qp = state->qp;
+    lcu->lambda = state->lambda;
+    lcu->qp = state->qp;
+  }
+
+  return 1;
 }
 
 kvz_rc_data * kvz_get_rc_data(const encoder_control_t * const encoder) {
@@ -1085,7 +1389,17 @@ void kvz_set_lcu_lambda_and_qp(encoder_state_t * const state,
   const encoder_control_t * const ctrl = state->encoder_control;
   lcu_stats_t *lcu = kvz_get_lcu_stats(state, pos.x, pos.y);
 
-  if (state->tile->frame->source->roi.roi_array) {
+  // ROI rate control handles non-zero ROI maps through the spatial budget.
+  // Everything else (no ROI, all-zero maps, feature disabled) keeps the
+  // legacy behavior, including the direct QP offset ROI path.
+  if (kvz_roi_rc_set_lcu_lambda_and_qp(state, pos)) {
+    return;
+  }
+
+  // With roi-rc enabled, missing or all-zero ROI maps must take the normal
+  // bitrate model path instead of the legacy direct QP-offset path. The
+  // legacy path is kept unchanged when roi-rc is disabled.
+  if (state->tile->frame->source->roi.roi_array && !ctrl->cfg.roi_rc) {
     vector2d_t lcu_vec = {
       pos.x + state->tile->lcu_offset_x,
       pos.y + state->tile->lcu_offset_y

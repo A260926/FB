@@ -464,6 +464,16 @@ typedef struct kvz_config
   /** \brief whether to use hadamard based bit allocation for intra frames or not */
   uint8_t intra_bit_allocation;
 
+  /**
+   * \brief ROI-driven rate control.
+   *
+   * When enabled, ROI delta QP maps are turned into a per-CTU spatial bit
+   * budget for each picture instead of being added directly to the frame QP.
+   * Requires a positive bitrate and rc-algorithm=lambda. The budget is a
+   * planning target, not a cap on the bits a CTU may actually spend.
+   */
+  uint8_t roi_rc;
+
   uint8_t clip_neighbour;
 
   enum kvz_file_format file_format;

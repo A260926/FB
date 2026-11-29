@@ -160,6 +160,8 @@ static const struct option long_options[] = {
   { "rc-algorithm",       required_argument, NULL, 0 },
   { "intra-bits",               no_argument, NULL, 0 },
   { "no-intra-bits",            no_argument, NULL, 0 },
+  { "roi-rc",                   optional_argument, NULL, 0 },
+  { "no-roi-rc",                no_argument, NULL, 0 },
   { "clip-neighbour",           no_argument, NULL, 0 },
   { "no-clip-neighbour",        no_argument, NULL, 0 },
   { "input-file-format",  required_argument, NULL, 0 },
@@ -532,6 +534,12 @@ void print_help(void)
     "                               and will be scaled to the video size. The file\n"
     "                               reading will loop if end of the file is reached.\n"
     "                               See roi.txt in the examples folder.\n"
+    "      --(no-)roi-rc [0|1]     : Turn ROI delta QP maps into a per-CTU\n"
+    "                               spatial bit budget instead of adding them\n"
+    "                               to the frame QP. Requires --bitrate and\n"
+    "                               --rc-algorithm=lambda. The budget is a\n"
+    "                               planning target, not a hard bit cap.\n"
+    "                               [disabled]\n"
     "      --set-qp-in-cu         : Set QP at CU level keeping pic_init_qp_minus26.\n"
     "                               in PPS and slice_qp_delta in slize header zero.\n"
     "      --(no-)erp-aqp         : Use adaptive QP for 360 degree video with\n"

@@ -1,0 +1,1 @@
+/usr/bin/cc -O3 -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names "CMakeFiles/kvazaar-bin.dir/src/encmain.c.o" "CMakeFiles/kvazaar-bin.dir/src/cli.c.o" "CMakeFiles/kvazaar-bin.dir/src/yuv_io.c.o" -o /Volumes/UserFBWorkspace/questions/FSDEEEEE983FABU16818R30F437F0EF0/attempts/20261129T161517616407Z/repo/src/kvazaar  libkvazaar.a -lm

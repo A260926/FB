@@ -17,6 +17,8 @@ http://ultravideo.fi/#encoder for more information.
   - [Example:](#example)
   - [Parameters](#parameters)
   - [LP-GOP syntax](#lp-gop-syntax)
+- [ROI rate control](#roi-rate-control)
+  - [Spatial weights and budget](#spatial-weights-and-budget)
 - [Presets](#presets)
 - [Kvazaar library](#kvazaar-library)
 - [Compiling Kvazaar](#compiling-kvazaar)
@@ -175,6 +177,12 @@ Video structure:
                                and will be scaled to the video size. The file
                                reading will loop if end of the file is reached.
                                See roi.txt in the examples folder.
+      --(no-)roi-rc [0|1]     : ROI rate control. Instead of adding the ROI
+                               delta QP directly to the frame QP, the map is
+                               turned into a per-CTU spatial bit budget.
+                               Requires a positive --bitrate and
+                               --rc-algorithm=lambda. [disabled]. See the
+                               "ROI rate control" section below.
       --set-qp-in-cu         : Set QP at CU level keeping pic_init_qp_minus26.
                                in PPS and slice_qp_delta in slize header zero.
       --(no-)erp-aqp         : Use adaptive QP for 360 degree video with
@@ -376,6 +384,64 @@ QP
 +1 o       o o       o o       o ooooooooo
    g8d4t1    g8d3t1    g8d2t1    g8d1t1
 ```
+
+## ROI rate control
+
+The legacy ROI path (`--roi` or a `picture.roi` map) adds each region's
+delta QP directly to the frame QP, which bypasses the per-CTU bitrate
+model. The optional `--roi-rc` mode instead turns the same map into a
+spatial bit budget, leaving the rate control model in charge of choosing
+lambda and QP. It is off by default and requires a positive `--bitrate`
+with `--rc-algorithm=lambda`; the OBA algorithm keeps its own ROI handling.
+Both ROI input methods (the `--roi` file and `picture.roi` on an input
+picture) are supported, and `--no-roi-rc` restores the legacy behavior.
+
+### Spatial weights and budget
+
+For every picture, before any CTU is encoded, a single immutable
+full-picture budget is formed. Let:
+
+- `B` be the picture target bits produced by the normal frame-level rate
+  control allocation,
+- `b_i` be the per-CTU spatial weight taken *before* the legacy one-bit
+  minimum (equal weights `1/CTU_count` on the first pictures, then the
+  normalized per-CTU complexity weights learned from real coding results),
+- `d_i` be the ROI delta QP mapped to CTU `i` and
+  `r_i = 2^(-d_i/6)` its ROI factor (a negative delta raises the factor),
+- `p_i` be the CTU area in real picture pixels and `P = sum(p_i)`.
+
+Each weight is first raised to at least `1e-12 * p_i/P` and the weights
+are renormalized; if every input weight is zero, area proportions `p_i/P`
+are used instead. The per-CTU target is then
+
+```
+t_i = clamp(c * b_i * r_i, B*p_i/(4P), 4*B*p_i/P)
+```
+
+with one shared non-negative `c` chosen so that `sum(t_i) = B`. Any number
+of CTUs may saturate against the lower or upper bound at the same time.
+The budget is kept in double precision, is never rounded per CTU and is
+not forced to a whole bit.
+
+Each CTU still converts `t_i/p_i` to lambda through the existing
+alpha/beta model and then to QP; the ROI delta is never added back to the
+QP. On the non-zero ROI path only the global legal lambda/QP ranges act as
+limits, so spatial differences are not flattened by the narrow
+previous-CTU/frame lambda clamps. VAQ, when enabled, is applied afterwards
+with its existing rules. The actual search, quantization, RDO and syntax
+all use the resulting final QP/lambda, and the adjusted per-CTU lambda is
+what trains the model for the next picture.
+
+The budget is a **planning target, not an upper bound**: the bits a CTU
+actually spends continue to come from the real CABAC write positions and
+can exceed or fall short of its target. A change in the ROI map only
+changes the current picture's budget; it never resets the learned
+alpha/beta parameters. With no ROI map, or with an all-zero map, encoding
+follows the normal non-ROI rate control path exactly.
+
+A complete library example that generates I420 content and a changing ROI
+map, encodes it and saves both the HEVC output and the reconstruction is
+in `examples/roi_rc_example.c`.
 
 ## Presets
 The names of the presets are the same as with x264: ultrafast,

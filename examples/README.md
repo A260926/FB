@@ -11,4 +11,25 @@ The included example file will split frames into four regions with the top regio
 ```
 2 2
 5 5 0 0
-``` 
+```
+
+## ROI rate control example (roi_rc_example.c)
+
+`roi_rc_example.c` is a self-contained library example: it generates an
+I420 sequence in memory, attaches a ROI delta QP map that changes every
+frame, runs the real Kvazaar encoder with `--roi-rc` enabled and writes
+both the HEVC bitstream and the planar I420 reconstruction to disk.
+
+Build it against a static library built with CMake:
+
+```
+cc -std=c99 -Isrc examples/roi_rc_example.c \
+   devcheck/build/libkvazaar.a -lm -lpthread -o roi_rc_example
+./roi_rc_example out.hevc out_rec.yuv
+```
+
+With `roi-rc` the ROI map is converted into a per-CTU spatial bit budget
+rather than added to the frame QP. The per-CTU budget is a planning
+target, not a cap: the bits actually written are measured from the
+bitstream and may be higher or lower than the planned value.
+ 

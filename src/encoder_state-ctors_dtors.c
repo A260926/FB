@@ -91,6 +91,12 @@ static int encoder_state_config_frame_init(encoder_state_t * const state) {
   if (state->frame->k_para == NULL) {
     return 0;
   }
+  state->frame->roi_target_bits = malloc(sizeof(double) * num_lcus);
+  if (state->frame->roi_target_bits == NULL) {
+    return 0;
+  }
+  state->frame->roi_rc_active = false;
+  state->frame->roi_budget_generation = 0;
 
   pthread_mutex_init(&state->frame->rc_lock, NULL);
 
@@ -105,6 +111,7 @@ static void encoder_state_config_frame_finalize(encoder_state_t * const state) {
   pthread_mutex_destroy(&state->frame->rc_lock);
   if (state->frame->c_para) FREE_POINTER(state->frame->c_para);
   if (state->frame->k_para) FREE_POINTER(state->frame->k_para);
+  if (state->frame->roi_target_bits) FREE_POINTER(state->frame->roi_target_bits);
 
   kvz_image_list_destroy(state->frame->ref);
   FREE_POINTER(state->frame->lcu_stats);

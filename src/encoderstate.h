@@ -192,6 +192,21 @@ typedef struct encoder_state_config_frame_t {
 
   double *c_para;
   double *k_para;
+
+  /**
+   * \brief ROI rate control budget per CTU for the current picture.
+   *
+   * Formed once per picture, before any CTU is encoded, and never modified
+   * afterwards. Indexed with global CTU coordinates. Only valid when
+   * roi_rc_active is true.
+   */
+  double *roi_target_bits;
+
+  //! \brief Whether the ROI rate control budget is active for this picture.
+  bool roi_rc_active;
+
+  //! \brief Number of budgets formed on this state (test observation point).
+  uint32_t roi_budget_generation;
 } encoder_state_config_frame_t;
 
 typedef struct encoder_state_config_tile_t {

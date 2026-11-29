@@ -178,6 +178,7 @@ int kvz_config_init(kvz_config *cfg)
 
   cfg->rc_algorithm = KVZ_NO_RC;
   cfg->intra_bit_allocation = false;
+  cfg->roi_rc = false;
   cfg->clip_neighbour = true;
 
   cfg->file_format = KVZ_FORMAT_AUTO;
@@ -1421,6 +1422,9 @@ int kvz_config_parse(kvz_config *cfg, const char *name, const char *value)
   else if OPT("intra-bits") {
     cfg->intra_bit_allocation = atobool(value);
   }
+  else if OPT("roi-rc") {
+    cfg->roi_rc = (uint8_t)atobool(value);
+  }
   else if OPT("clip-neighbour") {
     cfg->clip_neighbour = atobool(value);
   }
@@ -1797,6 +1801,17 @@ int kvz_config_validate(const kvz_config *const cfg)
   if(cfg->target_bitrate == 0 && cfg->rc_algorithm != KVZ_NO_RC) {
     fprintf(stderr, "Rate control algorithm set but bitrate not set.\n");
     error = 1;
+  }
+
+  if (cfg->roi_rc) {
+    if (cfg->target_bitrate <= 0) {
+      fprintf(stderr, "Input error: --roi-rc requires a positive --bitrate.\n");
+      error = 1;
+    }
+    if (cfg->rc_algorithm != KVZ_LAMBDA) {
+      fprintf(stderr, "Input error: --roi-rc is only supported with --rc-algorithm=lambda.\n");
+      error = 1;
+    }
   }
 
   if (cfg->enable_cross_component_prediction && cfg->chroma_format != KVZ_CSP_444) {

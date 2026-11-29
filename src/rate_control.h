@@ -83,4 +83,71 @@ void kvz_set_ctu_qp_lambda(encoder_state_t * const state, vector2d_t pos);
 void kvz_update_after_picture(encoder_state_t * const state);
 void kvz_estimate_pic_lambda(encoder_state_t * const state);
 
+/**
+ * \brief Form the per-picture ROI spatial bit budget.
+ *
+ * Must be called on the main encoder state after the frame-level rate
+ * control allocation and before any CTU is encoded. The budget is stored
+ * in state->frame->roi_target_bits and is immutable for the rest of the
+ * picture.
+ *
+ * \return 1 when a non-zero ROI map was found and the budget is active,
+ *         0 when the normal non-ROI rate control path must be used.
+ */
+int kvz_roi_rc_build_picture_budget(encoder_state_t * const state);
+
+/**
+ * \brief Set lambda and QP of one CTU from the ROI spatial budget.
+ *
+ * Uses the per-CTU alpha/beta model and only the global legal lambda/QP
+ * ranges as limits. VAQ is applied afterwards with the existing rules.
+ *
+ * \return 1 when the ROI path handled the CTU, 0 when the caller must
+ *         fall back to the regular rate control path.
+ */
+int kvz_roi_rc_set_lcu_lambda_and_qp(encoder_state_t * const state,
+                                     vector2d_t pos);
+
+/**
+ * \brief Solve the clamped water-filling budget for one picture.
+ *
+ * t_i = clamp(c * b_i * r_i, B*p_i/(4P), 4B*p_i/P) with a single shared
+ * c >= 0 chosen so that sum(t_i) = B. The b_i weights are floored to
+ * 1e-12*p_i/P and renormalized; if every input weight is zero or
+ * non-finite, area proportions p_i/P are used instead.
+ *
+ * \param b_in         spatial weights before the one-bit floor
+ * \param r            ROI factors 2^(-d_i/6)
+ * \param pixels       effective CTU pixel counts p_i
+ * \param total_pixels P = sum(p_i)
+ * \param B            picture target bits
+ * \param num_ctu      number of CTUs
+ * \param targets_out  solved per-CTU targets
+ * \return the chosen c, or a negative value when B is not positive and
+ *         finite (the caller must use the normal rate control path).
+ */
+double kvz_roi_rc_solve_budget(const double *b_in,
+                               const double *r,
+                               const double *pixels,
+                               double total_pixels,
+                               double B,
+                               int num_ctu,
+                               double *targets_out);
+
+/**
+ * \brief Map a (tile-local) CTU to a ROI array index.
+ *
+ * The mapping is floor((x+off_x)*roi_w/ctu_columns) and likewise for y,
+ * matching the scaling used by the legacy delta QP ROI path.
+ */
+int kvz_roi_rc_map_index(const int8_t *roi_array,
+                         int roi_width,
+                         int roi_height,
+                         int ctu_x,
+                         int ctu_y,
+                         int ctu_columns,
+                         int ctu_rows,
+                         int tile_offset_x,
+                         int tile_offset_y);
+
 #endif // RATE_CONTROL_H_
