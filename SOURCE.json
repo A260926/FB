@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/OpenVolumeMesh/OpenVolumeMesh",
+  "commit": "1ab7cf290bc38ea303e8d0403683e8cc940f67bc",
+  "production_changes": "none",
+  "selection": "src/OpenVolumeMesh/**; original root/src CMake and config; LICENSE.md; license/**; README.md; CHANGELOG",
+  "manifest": "task_support contains fixture/build/probe scaffolding and no stitch implementation."
+}
