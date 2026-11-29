@@ -148,6 +148,13 @@ func edge(a, b, c Vector) float64 {
 	return (b.X-c.X)*(a.Y-c.Y) - (b.Y-c.Y)*(a.X-c.X)
 }
 
+func rasterRecip(a float64) float64 {
+	if a == 0 {
+		return 0
+	}
+	return 1 / a
+}
+
 func (dc *Context) rasterize(v0, v1, v2 Vertex, s0, s1, s2 Vector) RasterizeInfo {
 	var info RasterizeInfo
 
@@ -173,12 +180,17 @@ func (dc *Context) rasterize(v0, v1, v2 Vertex, s0, s1, s2 Vector) RasterizeInfo
 
 	// reciprocals
 	ra := 1 / edge(s0, s1, s2)
-	r0 := 1 / v0.Output.W
-	r1 := 1 / v1.Output.W
-	r2 := 1 / v2.Output.W
-	ra12 := 1 / a12
-	ra20 := 1 / a20
-	ra01 := 1 / a01
+	// Inverted clip-space w values drive perspective-correct interpolation;
+	// a zero w cannot yield a valid fragment.
+	r0 := rasterRecip(v0.Output.W)
+	r1 := rasterRecip(v1.Output.W)
+	r2 := rasterRecip(v2.Output.W)
+	// A horizontal edge has a zero vertical span; its scanline deltas are
+	// handled below instead of dividing by zero. Previously the resulting
+	// infinities could wrap to a huge scanline offset and loop forever.
+	ra12 := rasterRecip(a12)
+	ra20 := rasterRecip(a20)
+	ra01 := rasterRecip(a01)
 
 	// iterate over all pixels in bounding box
 	for y := y0; y <= y1; y++ {
@@ -195,10 +207,18 @@ func (dc *Context) rasterize(v0, v1, v2 Vertex, s0, s1, s2 Vector) RasterizeInfo
 		if w02 < 0 && d2 > d {
 			d = d2
 		}
+		if math.IsInf(d, 0) || math.IsNaN(d) {
+			// A non-horizontal edge crosses this scanline somewhere off the
+			// integer grid; start the search at the bounding box edge.
+			d = 0
+		}
 		d = float64(int(d))
 		if d < 0 {
 			// occurs in pathological cases
 			d = 0
+		}
+		if d > float64(x1-x0) {
+			d = float64(x1 - x0)
 		}
 		w0 := w00 + a12*d
 		w1 := w01 + a20*d
