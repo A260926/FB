@@ -1,0 +1,146 @@
+{
+  "repo": "https://github.com/leonmavr/freestyle_raytracer",
+  "commit": "944ea30b621abdbbb508a81236141f7b71325e13",
+  "license": "LICENSE",
+  "scope": "All original src files, README, Makefile and LICENSE preserved byte-for-byte/mode. Unused LFS media/models, tutorials/gallery and repository metadata excluded. Adopted standard-library build explicitly omits OpenMP and generates scene data.",
+  "production_files": [
+    {
+      "path": "LICENSE",
+      "mode": "100644",
+      "git_blob": "4c18c46582954e2566a4f2ff23ba55b79308e1c5",
+      "sha256": "ea4ffa87ff9fa5b905ea7d7652431d314ac2e1949de67a69fd943d87cc10e493"
+    },
+    {
+      "path": "Makefile",
+      "mode": "100644",
+      "git_blob": "5166ab412cd39021f0551396da19534b8fdef9cb",
+      "sha256": "dbd3338bb17bfaab2bb96c75a8367270758d8ee7159c1ce484557ed7cc619377"
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "git_blob": "7340da49f0a8cf04ac2650c2067dd5be77c7802e",
+      "sha256": "0d4d93f2dd164ae92524ea97a043ad0888438b4fb6eba25cdae36cb77673daa2"
+    },
+    {
+      "path": "src/camera/camera.cpp",
+      "mode": "100644",
+      "git_blob": "080e488ccde2db7a9bc23a658548417f768a2a91",
+      "sha256": "b8eaa1c724ddb98e1d45218786deb772ed71168c2bf8dca1ce540dac330c3572"
+    },
+    {
+      "path": "src/camera/camera.hpp",
+      "mode": "100644",
+      "git_blob": "0cc799fcbad38c2e83483a650fcd918c673c75e5",
+      "sha256": "6c6a79ec11304dc0b2a3c499da85c731144a8e2b40fb89041b3df5f8294cbce6"
+    },
+    {
+      "path": "src/common/common.hpp",
+      "mode": "100644",
+      "git_blob": "437ba67d5e28403a60ddaa037db781bc3f88779f",
+      "sha256": "c1b4fe350a7e88a50d84aa487843b6fb228898ec8bff0e3c1630d18e92ce39ed"
+    },
+    {
+      "path": "src/demo00.cpp",
+      "mode": "100644",
+      "git_blob": "5e6e24b30eb9acb6331486e83a2987abe64d019c",
+      "sha256": "03619dc621c309f7170efa020220c37041793b1323b7ffe09ef35f89a3e4eca3"
+    },
+    {
+      "path": "src/demo01.cpp",
+      "mode": "100644",
+      "git_blob": "897c21f4fe21ab544a47bf9efc57d27ce968b296",
+      "sha256": "7fb2a06b1f98ea5261157f0a7dccca3a936e6a3ad7765137da85206391829c43"
+    },
+    {
+      "path": "src/demo02.cpp",
+      "mode": "100644",
+      "git_blob": "86aecbfa60e1b2b81732f45323d3f45c9780e1e3",
+      "sha256": "d0add3ff1ebf70d3b758243d0f80d22b331eeccae538fac50adaa71cf0d181fc"
+    },
+    {
+      "path": "src/demo03.cpp",
+      "mode": "100644",
+      "git_blob": "965d1b6f74aed022fbed045ac5233cabf1a7713e",
+      "sha256": "c7c28faa5cf02add1b706e5c759b80a632678e1f31e1e8a9798287c6f9840841"
+    },
+    {
+      "path": "src/demo04.cpp",
+      "mode": "100644",
+      "git_blob": "7d3b044471d8cb7cbeac71b58633998c03775c13",
+      "sha256": "3051d55c2122a733a789461fde575bd7cb2c75e4d4002195818c813507e873c4"
+    },
+    {
+      "path": "src/demo05.cpp",
+      "mode": "100644",
+      "git_blob": "c9ae9953fb739b6c35865ed3209913bae7168eb5",
+      "sha256": "63b3372683657dfe4335fe3d50deb2f4eb84d27dd9dee4e7a3e87b9e010edba0"
+    },
+    {
+      "path": "src/light/light.cpp",
+      "mode": "100644",
+      "git_blob": "f516e919e0f07dc83f496b5ca0af2014d461261a",
+      "sha256": "c5d6b7f3bc05066f6f7ea3df07912ec9829c0e2d43eb4ace63b7121284b87cd7"
+    },
+    {
+      "path": "src/light/light.hpp",
+      "mode": "100644",
+      "git_blob": "6aa1dd5fbcf93d7f5fb75d6e78b2eb4b81f53371",
+      "sha256": "2ad5bbe23c8a3741268f5f38f354ac113915cbf2bb60ab1ce7a741521b3bb422"
+    },
+    {
+      "path": "src/light/ray.hpp",
+      "mode": "100644",
+      "git_blob": "b06337b89509ceb00f5c02795c6f66bbb136958a",
+      "sha256": "563788d611642789dcd3acbc9d68033ff0c6d278018a6013040dfb8a7abfe9b7"
+    },
+    {
+      "path": "src/math/mat3x3.hpp",
+      "mode": "100644",
+      "git_blob": "bf5599c5faa0ea92d32cf10caf29e47e0be72de6",
+      "sha256": "c9003a33ebda83dd7af3c1dd004a2183a901e442325d056e1f9a917fec89f8cf"
+    },
+    {
+      "path": "src/math/vec.hpp",
+      "mode": "100644",
+      "git_blob": "f92199bd657ac41365be8dd5b951a6dafe753f5e",
+      "sha256": "b3ca331a5aad55c54c9b081d96299086b97d2162fe427f9955ee34543d40bdd2"
+    },
+    {
+      "path": "src/ppm_writer/ppm_writer.hpp",
+      "mode": "100644",
+      "git_blob": "0eb9a6979d012c46eae3e12c24d61ee8da23176d",
+      "sha256": "418a887e56d5ceb7b340ee88b9fcacff72ce657e7e79766f514c6a3b651667fd"
+    },
+    {
+      "path": "src/ray_tracer/material_builder.hpp",
+      "mode": "100644",
+      "git_blob": "1a210bc27f8eb3b36e2eb9b3246eba6768d74482",
+      "sha256": "31f083721e3ccdf6bfc1ecceab1c030f176398f17737e5dfd8c4a49cf913357b"
+    },
+    {
+      "path": "src/ray_tracer/objects.cpp",
+      "mode": "100644",
+      "git_blob": "be98aa2f9ea3d0a3cf3600908bdeb8b1d5e4d216",
+      "sha256": "76fa81cb384573590bbeb14bcd2decc603ef7da08d8935e04ab7ad6d0a9b9fab"
+    },
+    {
+      "path": "src/ray_tracer/objects.hpp",
+      "mode": "100644",
+      "git_blob": "d0219ed7c2612335614bd257c5a34a6609d33a0a",
+      "sha256": "91926bf90c3fcfdb1b9a1a4a688e4dae9dc45464577caa1c0854237afe2576a1"
+    },
+    {
+      "path": "src/ray_tracer/ray_tracer.cpp",
+      "mode": "100644",
+      "git_blob": "796e7808e1ba145f91e63d3606f1bbc62042b2bb",
+      "sha256": "f688b1ad73217b133358158127e3c9309eaf2fc54aea38c9b8b3484baa79915b"
+    },
+    {
+      "path": "src/ray_tracer/ray_tracer.hpp",
+      "mode": "100644",
+      "git_blob": "b14905585f0173cc370e5ae41b40a136f553a5b2",
+      "sha256": "8ab296117542e9b7484259e8c42c4fc216cc46a748ffb0785051d1331134a2a9"
+    }
+  ]
+}
