@@ -1,0 +1,14 @@
+LookAt 0 1 4  0 0 0  0 1 0
+Camera "perspective" "float fov" [42]
+Film "image" "integer xresolution" [12] "integer yresolution" [12] "string filename" [".task-build/baseline.pfm"]
+Sampler "halton" "integer pixelsamples" [4]
+Integrator "sppm" "integer iterations" [2] "integer photonsperiteration" [4096] "integer maxdepth" [4] "float radius" [0.5]
+WorldBegin
+AttributeBegin
+Translate 1 2 2
+LightSource "point" "rgb I" [15 12 9]
+AttributeEnd
+Material "matte" "rgb Kd" [0.6 0.5 0.3]
+Shape "sphere" "float radius" [0.6]
+Shape "trianglemesh" "point P" [-3 -0.7 -3  -3 -0.7 3  3 -0.7 3  3 -0.7 -3] "integer indices" [0 1 2 0 2 3]
+WorldEnd
