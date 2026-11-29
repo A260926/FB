@@ -59,6 +59,7 @@
 
 #include "oggz_compat.h"
 #include "oggz_private.h"
+#include "oggz_packet_seek.h"
 
 #include "oggz/oggz_packet.h"
 #include "oggz/oggz_stream.h"
@@ -188,12 +189,15 @@ oggz_read_get_next_page (OGGZ * oggz, ogg_page * og)
   long more;
   int found = 0;
 
-  /* Increment oggz->offset by length of the last page processed */
-#ifdef DEBUG_VERBOSE
-  printf ("%s: incrementing oggz->offset (0x%llx) by 0x%lx\n", __func__,
-          oggz->offset, reader->current_page_bytes);
-#endif
-  oggz->offset += reader->current_page_bytes;
+  /*
+   * This function is called repeatedly between read() calls. The
+   * previous page length must be added to the offset exactly once per
+   * page, so remember the running value and only advance when a new page
+   * is actually returned. Advancing on a "need more data" return would
+   * double-count the length whenever the next oggz_read() calls this
+   * again, corrupting offsets for small read sizes.
+   */
+  oggz_off_t candidate = oggz->offset + reader->current_page_bytes;
 
   do {
     more = ogg_sync_pageseek (&reader->ogg_sync, og);
@@ -205,12 +209,13 @@ oggz_read_get_next_page (OGGZ * oggz, ogg_page * og)
 #ifdef DEBUG_VERBOSE
   printf ("%s: skipping; incrementing oggz->offset by 0x%lx bytes\n", __func__, -more);
 #endif
-      oggz->offset += (-more);
+      candidate += (-more);
     } else {
 #ifdef DEBUG_VERBOSE
       printf ("get_next_page: page has %ld bytes\n", more);
 #endif
       reader->current_page_bytes = more;
+      oggz->offset = candidate;
       found = 1;
     }
 
@@ -316,18 +321,22 @@ oggz_read_deliver_packet(void *elem) {
     oggz_get_unit (p->oggz, p->serialno, p->zp.pos.calc_granulepos);
 
   if (p->stream->read_packet) {
-    if ((cb_ret = p->stream->read_packet(p->oggz, &(p->zp), p->serialno, 
+    if ((cb_ret = p->stream->read_packet(p->oggz, &(p->zp), p->serialno,
 			       p->stream->read_user_data)) < 0) {
       p->oggz->cb_next = cb_ret;
       if (cb_ret == -1)
         return DLIST_ITER_ERROR;
+    } else {
+      oggz_packet_seek_note_delivery (p->oggz, p->serialno);
     }
   } else if (p->reader->read_packet) {
-    if ((cb_ret = p->reader->read_packet(p->oggz, &(p->zp), p->serialno, 
+    if ((cb_ret = p->reader->read_packet(p->oggz, &(p->zp), p->serialno,
 			       p->reader->read_user_data)) < 0) {
       p->oggz->cb_next = cb_ret;
       if (cb_ret == -1)
         return DLIST_ITER_ERROR;
+    } else {
+      oggz_packet_seek_note_delivery (p->oggz, p->serialno);
     }
   }
 
@@ -391,6 +400,17 @@ oggz_read_sync (OGGZ * oggz)
 #ifdef DEBUG
           printf ("oggz_read_sync: hole in the data\n");
 #endif
+          /*
+           * After a packet/byte/time seek the framing state was reset,
+           * so a hole marker here is the synthetic one libogg records
+           * when the reset state meets a non-zero page sequence number
+           * during recovery. The pages themselves were validated against
+           * the index, so swallow it and retry rather than reporting
+           * corruption.
+           */
+          if (oggz_packet_seek_stream_reset (oggz, serialno))
+            continue;
+
           /* We can't tolerate holes in headers, so bail out. NB. as stream->packetno
            * has not yet been incremented, the current value refers to how many packets
            * have been processed prior to this one. */
@@ -417,7 +437,22 @@ oggz_read_sync (OGGZ * oggz)
           int content;
 
           stream->packetno++;
-          
+
+          /*
+           * Packet-seek replay: packets preceding the target are
+           * consumed without invoking any user callback or touching
+           * auto-generated state. The target packet clears suppression
+           * inside oggz_packet_seek_replay_packet() and falls through
+           * to the normal delivery path.
+           */
+          if (oggz_packet_seek_suppressing (oggz)) {
+            if (!oggz_packet_seek_replay_packet (oggz, serialno))
+              goto prepare_position;
+          }
+
+          /* Restore the stream-global ordinal after any seek reset. */
+          oggz_packet_seek_adjust_packetno (oggz, serialno, op);
+
           /* Got a packet.  process it ... */
           granulepos = op->granulepos;
 
@@ -518,9 +553,13 @@ oggz_read_sync (OGGZ * oggz)
           if (stream->read_packet) {
             cb_ret =
               stream->read_packet (oggz, &packet, serialno, stream->read_user_data);
+            if (cb_ret >= 0)
+              oggz_packet_seek_note_delivery (oggz, serialno);
           } else if (reader->read_packet) {
             cb_ret =
               reader->read_packet (oggz, &packet, serialno, reader->read_user_data);
+            if (cb_ret >= 0)
+              oggz_packet_seek_note_delivery (oggz, serialno);
           }
 
 #ifdef DEBUG_VERBOSE
@@ -600,13 +639,18 @@ prepare_position:
       }
     }
 
-    if (stream->read_page) {
-      cb_ret =
-        stream->read_page (oggz, &og, serialno, stream->read_page_user_data);
-    } else if (reader->read_page) {
-      cb_ret =
-        reader->read_page (oggz, &og, serialno, reader->read_page_user_data);
+    if (!oggz_packet_seek_suppressing (oggz)) {
+      if (stream->read_page) {
+        cb_ret =
+          stream->read_page (oggz, &og, serialno, stream->read_page_user_data);
+      } else if (reader->read_page) {
+        cb_ret =
+          reader->read_page (oggz, &og, serialno, reader->read_page_user_data);
+      }
     }
+
+    /* Verify the page against the packet-seek index during replay. */
+    oggz_packet_seek_note_page (oggz, &og);
 
     ogg_stream_pagein(os, &og);
     if (ogg_page_continued(&og)) {

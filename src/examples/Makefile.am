@@ -14,7 +14,7 @@ endif
 endif
 
 if OGGZ_CONFIG_READ
-oggz_read_programs = read-file read-io dump-comments
+oggz_read_programs = read-file read-io dump-comments read-packet-seek
 endif
 
 if OGGZ_CONFIG_WRITE
@@ -45,6 +45,9 @@ read_io_LDADD = $(OGGZ_LIBS)
 
 dump_comments_SOURCES = dump-comments.c
 dump_comments_LDADD = $(OGGZ_LIBS)
+
+read_packet_seek_SOURCES = read-packet-seek.c
+read_packet_seek_LDADD = $(OGGZ_LIBS)
 
 write_feed_SOURCES = write-feed.c
 write_feed_LDADD = $(OGGZ_LIBS)

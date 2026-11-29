@@ -52,6 +52,7 @@
 #include "oggz_compat.h"
 #include "oggz_private.h"
 #include "oggz_vector.h"
+#include "oggz_packet_seek.h"
 
 /* Definitions for oggz_run() */
 long oggz_read (OGGZ * oggz, long n);
@@ -90,6 +91,10 @@ oggz_new (int flags)
 
   oggz->run_blocksize = 1024;
   oggz->cb_next = 0;
+
+  oggz->packet_seek = NULL;
+  oggz->ps_marker_valid = 0;
+  oggz->ps_marker_offset = 0;
 
   oggz->streams = oggz_vector_new ();
   if (oggz->streams == NULL) {
@@ -217,7 +222,9 @@ oggz_close (OGGZ * oggz)
 
   oggz_dlist_deliter(oggz->packet_buffer, oggz_read_free_pbuffers);
   oggz_dlist_delete(oggz->packet_buffer);
-  
+
+  oggz_packet_seek_close (oggz);
+
   if (oggz->metric_internal)
     oggz_free (oggz->metric_user_data);
 

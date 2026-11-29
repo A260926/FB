@@ -53,6 +53,7 @@ typedef struct _OggzComment OggzComment;
 typedef struct _OggzIO OggzIO;
 typedef struct _OggzReader OggzReader;
 typedef struct _OggzWriter OggzWriter;
+typedef struct OggzPacketSeek OggzPacketSeek;
 
 
 typedef int (*OggzReadPacket) (OGGZ * oggz, oggz_packet * op, long serialno,
@@ -257,6 +258,17 @@ struct _OGGZ {
   } x;
 
   OggzDList * packet_buffer;
+
+  /* Page/packet index used by oggz_seek_packets(), NULL until first use */
+  OggzPacketSeek * packet_seek;
+
+  /*
+   * Set by oggz_seek()/oggz_seek_units(): the next page read starts at
+   * ps_marker_offset, which the packet index uses to rebuild cursors.
+   * Cleared once packet-seek replay or sequential reading moves past it.
+   */
+  int ps_marker_valid;
+  oggz_off_t ps_marker_offset;
 };
 
 OGGZ * oggz_read_init (OGGZ * oggz);
@@ -276,6 +288,10 @@ int oggz_set_metric_internal (OGGZ * oggz, long serialno, OggzMetric metric,
 int oggz_has_metrics (OGGZ * oggz);
 
 int oggz_purge (OGGZ * oggz);
+
+/* Reset the libogg framing state of every logical stream (used when
+ * repositioning the reader). */
+void oggz_reset_streams (OGGZ * oggz);
 
 /* metric_internal */
 

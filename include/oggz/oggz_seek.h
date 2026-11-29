@@ -142,9 +142,45 @@ oggz_off_t oggz_tell (OGGZ * oggz);
  */
 oggz_off_t oggz_seek (OGGZ * oggz, oggz_off_t offset, int whence);
 
-#ifdef _UNIMPLEMENTED
-long oggz_seek_packets (OGGZ * oggz, long serialno, long packets, int whence);
-#endif
+/**
+ * Seek to a packet ordinal within one logical bitstream.
+ *
+ * Packet ordinals are counted from the BOS packet, which is packet 0;
+ * header packets are included in the count. On success the next packet
+ * delivered to your OggzReadPacket callback is the target packet, with
+ * its original bytes, packetno, b_o_s/e_o_s flags and granulepos
+ * preserved. Subsequent reads then deliver all remaining packets in the
+ * order in which their pages complete physically; packets of other
+ * logical bitstreams that span the target page are delivered whole.
+ *
+ * The first call on a handle scans the whole container and caches a
+ * page/packet index; later calls only re-read the pages needed to
+ * recover the target and any packets open at that point. No packet
+ * payloads are cached. No read callbacks are invoked while positioning.
+ * No codec or time metric is required, so this works without OGGZ_AUTO.
+ *
+ * Per-stream packet cursors start at 0 and advance only when a packet is
+ * successfully delivered to a read callback; a successful seek sets the
+ * cursor of the target stream to the target ordinal.
+ *
+ * \param oggz An OGGZ handle previously opened for reading, with seek
+ *             and tell IO available
+ * \param serialno Identify the logical bitstream to seek within
+ * \param packets Packet offset interpreted according to \a whence:
+ *   SEEK_SET is measured from packet 0; SEEK_CUR from the next packet
+ *   that would be delivered for \a serialno; SEEK_END from the total
+ *   packet count of the stream, so SEEK_END with \a packets = -1 seeks
+ *   to the final packet
+ * \param whence One of SEEK_SET, SEEK_CUR or SEEK_END
+ * \returns the target packet ordinal
+ * \retval -1 on failure: unknown \a serialno, a write handle, missing
+ *   seek/tell IO, an out-of-range or negative target, overflow, or an
+ *   unsupported \a whence. On failure the existing read position is
+ *   preserved, so the next read continues with the same packet as
+ *   before the call.
+ */
+long oggz_seek_packets (OGGZ * oggz, long serialno, long packets,
+                        int whence);
 
 /** \}
  */

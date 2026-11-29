@@ -59,6 +59,7 @@
 
 #include "oggz_compat.h"
 #include "oggz_private.h"
+#include "oggz_packet_seek.h"
 
 /*#define DEBUG*/
 /*#define DEBUG_VERBOSE*/
@@ -135,7 +136,7 @@ oggz_stream_reset (void * data)
   return 0;
 }
 
-static void
+void
 oggz_reset_streams (OGGZ * oggz)
 {
   oggz_vector_foreach (oggz->streams, oggz_stream_reset);
@@ -152,6 +153,28 @@ oggz_reset_seek (OGGZ * oggz, oggz_off_t offset, ogg_int64_t unit, int whence)
   if (offset_at == -1) return -1;
 
   oggz->offset = offset_at;
+
+  /*
+   * The sync and stream framing state were just reset, so the packet
+   * position bookkeeping must start at the new page boundary too;
+   * otherwise stale begin offsets from before the seek would survive.
+   * The first page read re-confirms these fields.
+   */
+  reader->current_page_bytes = 0;
+  reader->current_packet_begin_page_offset = offset_at;
+  reader->current_packet_pages = 1;
+  reader->current_packet_begin_segment_index = 0;
+
+  /* Record the frontier so a packet index rebuilds its cursors here. */
+  oggz->ps_marker_valid = 1;
+  oggz->ps_marker_offset = offset_at;
+
+  /* A byte/time seek supersedes any pending packet-seek replay. */
+  oggz_packet_seek_cancel_replay (oggz);
+
+  /* Keep an existing packet index's per-stream cursors consistent with
+   * the new byte position. */
+  oggz_packet_seek_rebase (oggz);
 
 #ifdef DEBUG
   printf ("reset to %" PRI_OGGZ_OFF_T "d\n", offset_at);
@@ -896,7 +919,76 @@ oggz_seek_byorder (OGGZ * oggz, void * target)
 long
 oggz_seek_packets (OGGZ * oggz, long serialno, long packets, int whence)
 {
-  return -1;
+  OggzPacketSeek * ps;
+  OggzPSStream * st;
+  ogg_int64_t target;
+  int s;
+
+  if (oggz == NULL)
+    return -1;
+
+  if (oggz->flags & OGGZ_WRITE)
+    return -1;
+
+  if (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END)
+    return -1;
+
+  /* Packet seeking requires a repositionable input. */
+  if (oggz->file == NULL) {
+    if (oggz->io == NULL || oggz->io->seek == NULL ||
+        oggz->io->tell == NULL)
+      return -1;
+  }
+
+  /* Build the full page/packet index first; this restores the IO
+   * position on return, so a failed build leaves reading untouched. */
+  if (oggz_packet_seek_build (oggz) == -1)
+    return -1;
+
+  ps = oggz->packet_seek;
+
+  st = NULL;
+  for (s = 0; s < ps->n_streams; s++) {
+    if (ps->streams[s].serialno == serialno) {
+      st = &ps->streams[s];
+      break;
+    }
+  }
+  if (st == NULL)
+    return -1;
+
+  switch (whence) {
+  case SEEK_SET:
+    target = (ogg_int64_t) packets;
+    break;
+  case SEEK_CUR:
+    target = st->cursor + (ogg_int64_t) packets;
+    /* 64-bit add of two bounded values can only wrap across zero. */
+    if ((packets >= 0 && target < st->cursor) ||
+        (packets < 0 && target > st->cursor))
+      return -1;
+    break;
+  case SEEK_END:
+    if (packets > 0)
+      return -1;
+    target = st->n_packets + (ogg_int64_t) packets;
+    break;
+  default:
+    return -1;
+  }
+
+  if (target < 0 || target >= st->n_packets)
+    return -1;
+
+  /*
+   * Already positioned at the requested ordinal and no replay is
+   * pending: touching the framing state would discard the main reader's
+   * buffered pages, so return without disturbing anything.
+   */
+  if (target == st->cursor && !ps->replay_active)
+    return target;
+
+  return oggz_packet_seek_set (oggz, serialno, target);
 }
 
 #else
