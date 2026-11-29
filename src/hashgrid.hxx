@@ -168,6 +168,95 @@ public:
         }
     }
 
+    // Same spatial query as Process(), with the guarantee that every particle
+    // is passed to aQuery at most once and that no particle within the radius
+    // is missed.
+    //
+    // The eight neighbouring cells may hash to the same bucket (GetCellIndex
+    // reduces the coordinate through a modulo).  Process() then walks the
+    // same bucket once per colliding neighbour and visits its particles
+    // repeatedly.  Here the eight bucket indices are deduplicated first.
+    // Since every particle lives in exactly one bucket, and any particle
+    // within the radius has its bucket among the eight, skipping a repeated
+    // bucket never loses a candidate.
+    //
+    // The bounding-box early-out is also exact here: it is expanded by the
+    // radius, so it can only reject queries that are further than the radius
+    // away from every particle.  This matters when the particle set is a
+    // small reservoir: the unexpanded box of Process() would reject queries
+    // that are legitimately within range of the few kept particles.
+    template<typename tParticle, typename tQuery>
+    void ProcessUnique(
+        const std::vector<tParticle> &aParticles,
+        tQuery& aQuery)
+    {
+        const Vec3f queryPos = aQuery.GetPosition();
+
+        const Vec3f distMin = queryPos - mBBoxMin;
+        const Vec3f distMax = mBBoxMax - queryPos;
+        for(int i=0; i<3; i++)
+        {
+            if(distMin.Get(i) < -mRadius) return;
+            if(distMax.Get(i) < -mRadius) return;
+        }
+
+        const Vec3f cellPt = mInvCellSize * distMin;
+        const Vec3f coordF(
+            std::floor(cellPt.x),
+            std::floor(cellPt.y),
+            std::floor(cellPt.z));
+
+        const int  px = int(coordF.x);
+        const int  py = int(coordF.y);
+        const int  pz = int(coordF.z);
+
+        const Vec3f fractCoord = cellPt - coordF;
+
+        const int  pxo = px + (fractCoord.x < 0.5f ? -1 : +1);
+        const int  pyo = py + (fractCoord.y < 0.5f ? -1 : +1);
+        const int  pzo = pz + (fractCoord.z < 0.5f ? -1 : +1);
+
+        int cellIndex[8];
+        cellIndex[0] = GetCellIndex(Vec3i(px , py , pz ));
+        cellIndex[1] = GetCellIndex(Vec3i(px , py , pzo));
+        cellIndex[2] = GetCellIndex(Vec3i(px , pyo, pz ));
+        cellIndex[3] = GetCellIndex(Vec3i(px , pyo, pzo));
+        cellIndex[4] = GetCellIndex(Vec3i(pxo, py , pz ));
+        cellIndex[5] = GetCellIndex(Vec3i(pxo, py , pzo));
+        cellIndex[6] = GetCellIndex(Vec3i(pxo, pyo, pz ));
+        cellIndex[7] = GetCellIndex(Vec3i(pxo, pyo, pzo));
+
+        for(int j=0; j<8; j++)
+        {
+            bool duplicate = false;
+            for(int k=0; k<j; k++)
+            {
+                if(cellIndex[k] == cellIndex[j])
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if(duplicate)
+                continue;
+
+            Vec2i activeRange = GetCellRange(cellIndex[j]);
+
+            for(; activeRange.x < activeRange.y; activeRange.x++)
+            {
+                const int particleIndex   = mIndices[activeRange.x];
+                const tParticle &particle = aParticles[particleIndex];
+
+                const float distSqr =
+                    (aQuery.GetPosition() - particle.GetPosition()).LenSqr();
+
+                if(distSqr <= mRadiusSqr)
+                    aQuery.Process(particle);
+            }
+        }
+    }
+
 private:
 
     Vec2i GetCellRange(int aCellIndex) const

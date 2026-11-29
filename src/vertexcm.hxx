@@ -27,11 +27,13 @@
 
 #include <vector>
 #include <cmath>
+#include <cstring>
 #include <cassert>
 #include "renderer.hxx"
 #include "bsdf.hxx"
 #include "rng.hxx"
 #include "hashgrid.hxx"
+#include "photon_budget.hxx"
 
 ////////////////////////////////////////////////////////////////////////////////
 // A NOTE ON PATH MIS WEIGHT EVALUATION
@@ -83,6 +85,12 @@ class VertexCM : public AbstractRenderer
         Vec3f mThroughput; // Path throughput (including emission)
         uint  mPathLength; // Number of segments between source and vertex
 
+        // Original full light path and vertex identity.  In a budgeted run
+        // these refer to the path/vertex of the first pass, not to the
+        // reservoir slot order.
+        uint  mPathId;
+        uint  mVertexId;
+
         // Stores all required local information, including incoming direction.
         BSDF<tFromLight> mBsdf;
 
@@ -111,15 +119,21 @@ class VertexCM : public AbstractRenderer
     public:
 
         RangeQuery(
-            const VertexCM     &aVertexCM,
+            VertexCM           &aVertexCM,
             const Vec3f        &aCameraPosition,
             const CameraBSDF   &aCameraBsdf,
-            const SubPathState &aCameraState
-        ) : 
+            const SubPathState &aCameraState,
+            uint               aEyePathId,
+            uint               aEyeVertexId,
+            float              aMergeScale
+        ) :
             mVertexCM(aVertexCM),
             mCameraPosition(aCameraPosition),
             mCameraBsdf(aCameraBsdf),
             mCameraState(aCameraState),
+            mEyePathId(aEyePathId),
+            mEyeVertexId(aEyeVertexId),
+            mMergeScale(aMergeScale),
             mContrib(0)
         {}
 
@@ -165,16 +179,25 @@ class VertexCM : public AbstractRenderer
                 1.f :
                 1.f / (wLight + 1.f + wCamera);
 
-            mContrib += misWeight * cameraBsdfFactor * aLightVertex.mThroughput;
+            // Contribution of this single photon, before the inclusion scale.
+            const Vec3f photonContrib = misWeight * cameraBsdfFactor * aLightVertex.mThroughput;
+
+            mVertexCM.NotifyMerge(mEyePathId, mEyeVertexId,
+                aLightVertex, photonContrib, mMergeScale);
+
+            mContrib += photonContrib * Vec3f(mMergeScale);
         }
 
     private:
 
-        const VertexCM     &mVertexCM;
+        VertexCM           &mVertexCM;
         const Vec3f        &mCameraPosition;
         const CameraBSDF   &mCameraBsdf;
         const SubPathState &mCameraState;
-        Vec3f              mContrib;
+        uint                mEyePathId;
+        uint                mEyeVertexId;
+        float               mMergeScale;
+        Vec3f               mContrib;
     };
 
 public:
@@ -213,11 +236,21 @@ public:
         int           aSeed = 1234
     ) :
         AbstractRenderer(aScene),
-        mRng(aSeed),
-        mLightTraceOnly(false),
-        mUseVC(false),
         mUseVM(false),
-        mPpm(false)
+        mUseVC(false),
+        mLightTraceOnly(false),
+        mPpm(false),
+        mRng(aSeed),
+        mAlgorithm(aAlgorithm),
+        mPhotonBudgetEnabled(false),
+        mPhotonCapacity(0),
+        mPhotonReservoirSeed(0),
+        mPhotonScale(1.f),
+        mGeneratedPaths(0),
+        mReplayedPaths(0),
+        mPeakLiveVertices(0),
+        mSeenVertices(0),
+        mBudgetObserver(NULL)
     {
         switch(aAlgorithm)
         {
@@ -281,6 +314,64 @@ public:
         mRadiusAlpha = aRadiusAlpha;
     }
 
+    //////////////////////////////////////////////////////////////////////////
+    // Fixed photon capacity
+    //////////////////////////////////////////////////////////////////////////
+
+    // Enables a fixed photon capacity K with a private reservoir seed.  Can
+    // only be called before the first RunIteration(); afterwards the
+    // configuration is frozen.  capacity == 0 disables the budget entirely.
+    // Only kVcm supports a nonzero capacity in this version.
+    void SetPhotonBudget(std::size_t aCapacity, uint64_t aReservoirSeed)
+    {
+        if(mIterations > 0)
+            throw std::logic_error(
+                "SetPhotonBudget must be called before the first RunIteration");
+
+        if(aCapacity != 0 && mAlgorithm != kVcm)
+            throw std::invalid_argument(
+                "Photon budget is only supported for the VCM algorithm");
+
+        mPhotonBudgetEnabled = (aCapacity != 0);
+        mPhotonCapacity      = aCapacity;
+        mPhotonReservoirSeed = aReservoirSeed;
+
+        if(mPhotonBudgetEnabled)
+            mPhotonReservoir.Reset(aCapacity, aReservoirSeed);
+        else
+            mPhotonReservoir.Reset(0, 0);
+    }
+
+    // Statistics of the most recent RunIteration().  The values are reset at
+    // the start of every iteration and are taken from the actual allocations
+    // and container capacities, not from the configuration.
+    PhotonBudgetStats GetPhotonBudgetStats() const
+    {
+        PhotonBudgetStats stats;
+        stats.capacity             = uint64_t(mPhotonCapacity);
+        stats.seen                 = mSeenVertices;
+        stats.kept                 = uint64_t(mPhotonReservoir.Kept());
+        stats.generatedPaths       = mGeneratedPaths;
+        stats.replayedPaths        = mReplayedPaths;
+        stats.peakLiveVertices     = mPeakLiveVertices;
+        stats.pathEndEntries       = mPhotonBudgetEnabled ? 0u : uint64_t(mPathEnds.size());
+        stats.inclusionProbability = mPhotonBudgetEnabled
+            ? mPhotonReservoir.InclusionProbability() : 0.0;
+        return stats;
+    }
+
+    // Installs (or clears) the production path observer.  The renderer never
+    // owns the observer.
+    void SetPhotonBudgetObserver(PhotonBudgetObserver *aObserver)
+    {
+        mBudgetObserver = aObserver;
+    }
+
+    PhotonBudgetObserver* GetPhotonBudgetObserver() const
+    {
+        return mBudgetObserver;
+    }
+
     virtual void RunIteration(int aIteration)
     {
         // While we have the same number of pixels (camera paths)
@@ -307,21 +398,58 @@ public:
         mMisVmWeightFactor = mUseVM ? Mis(etaVCM)       : 0.f;
         mMisVcWeightFactor = mUseVC ? Mis(1.f / etaVCM) : 0.f;
 
-        // Clear path ends, nothing ends anywhere
-        mPathEnds.resize(pathCount);
-        memset(&mPathEnds[0], 0, mPathEnds.size() * sizeof(int));
+        // Reset the per-iteration budget statistics.  Values reported by
+        // GetPhotonBudgetStats() describe this iteration only.
+        mGeneratedPaths   = 0;
+        mReplayedPaths    = 0;
+        mPeakLiveVertices = 0;
+        mSeenVertices     = 0;
+        mReplayVertices.clear();
+        mReplayVertices.shrink_to_fit();
+        if(mPhotonBudgetEnabled)
+        {
+            // New stream; the private reservoir RNG cursor is retained.
+            mPhotonReservoir.ResetStream();
+            NoteLiveVertices(0, 0);
+        }
+        else
+        {
+            // Clear path ends, nothing ends anywhere
+            mPathEnds.resize(pathCount);
+            memset(&mPathEnds[0], 0, mPathEnds.size() * sizeof(int));
 
-        // Remove all light vertices and reserve space for some
-        mLightVertices.reserve(pathCount);
-        mLightVertices.clear();
+            // Remove all light vertices and reserve space for some
+            mLightVertices.reserve(pathCount);
+            mLightVertices.clear();
+            NoteLiveVertices(0, mLightVertices.capacity());
+        }
 
         //////////////////////////////////////////////////////////////////////////
         // Generate light paths
+        //
+        // In budgeted mode the light paths are first generated exactly as in
+        // the reference renderer, but the non-delta vertices are offered to a
+        // uniform reservoir instead of being stored.  ConnectToCamera only
+        // splats on this first pass.  A snapshot of the RNG taken before the
+        // first path lets the connection pass replay every path in order.
         //////////////////////////////////////////////////////////////////////////
+        // Snapshot of the round-start RNG and the private cursor used to
+        // replay the first-pass light paths for the connection pass.  The
+        // cursor is a plain local object; it never aliases mRng.
+        Rng replayLightCursor;
+        if(mPhotonBudgetEnabled)
+            replayLightCursor = mRng;
+
         for(int pathIdx = 0; pathIdx < pathCount; pathIdx++)
         {
             SubPathState lightState;
             GenerateLightSample(lightState);
+
+            if(mBudgetObserver)
+                mBudgetObserver->OnLightPathBegin(uint64_t(pathIdx), false);
+
+            uint storedVertices = 0;
+            uint pathVertexId   = 0;
 
             //////////////////////////////////////////////////////////////////////////
             // Trace light path
@@ -367,20 +495,34 @@ public:
                     lightVertex.mHitpoint   = hitPoint;
                     lightVertex.mThroughput = lightState.mThroughput;
                     lightVertex.mPathLength = lightState.mPathLength;
+                    lightVertex.mPathId     = uint(pathIdx);
+                    lightVertex.mVertexId   = pathVertexId++;
                     lightVertex.mBsdf       = bsdf;
 
                     lightVertex.dVCM = lightState.dVCM;
                     lightVertex.dVC  = lightState.dVC;
                     lightVertex.dVM  = lightState.dVM;
 
-                    mLightVertices.push_back(lightVertex);
+                    if(mPhotonBudgetEnabled)
+                        mPhotonReservoir.Offer(lightVertex);
+                    else
+                        mLightVertices.push_back(lightVertex);
+
+                    ++mSeenVertices;
+
+                    if(mBudgetObserver)
+                        mBudgetObserver->OnLightPathVertex(MakeRecord(
+                            lightVertex, lightState, false));
+
+                    ++storedVertices;
                 }
 
                 // Connect to camera, unless BSDF is purely specular
                 if(!bsdf.IsDelta() && (mUseVC || mLightTraceOnly))
                 {
                     if(lightState.mPathLength + 1 >= mMinPathLength)
-                        ConnectToCamera(lightState, hitPoint, bsdf);
+                        ConnectToCamera(lightState, hitPoint, bsdf,
+                            uint(pathIdx), true);
                 }
 
                 // Terminate if the path would become too long after scattering
@@ -392,19 +534,41 @@ public:
                     break;
             }
 
-            mPathEnds[pathIdx] = (int)mLightVertices.size();
+            if(mBudgetObserver)
+                mBudgetObserver->OnLightPathEnd(uint64_t(pathIdx), false,
+                    uint64_t(storedVertices));
+
+            if(!mPhotonBudgetEnabled)
+                mPathEnds[pathIdx] = (int)mLightVertices.size();
+
+            mGeneratedPaths++;
         }
+
+        // Inverse inclusion probability for the reservoir estimate.  With an
+        // empty stream (M == 0) there is nothing to merge and the scale is 0;
+        // the grid is still built on the empty vector below.
+        mPhotonScale = mPhotonBudgetEnabled
+            ? float(PhotonInclusionScale(
+                uint64_t(mPhotonReservoir.Seen()),
+                uint64_t(mPhotonReservoir.Kept())))
+            : 1.f;
 
         //////////////////////////////////////////////////////////////////////////
         // Build hash grid
         //////////////////////////////////////////////////////////////////////////
 
-        // Only build grid when merging (VCM, BPM, and PPM)
+        // Only build grid when merging (VCM, BPM, and PPM).  In budgeted mode
+        // the grid indexes the kept reservoir vertices only; the merge
+        // contribution is scaled by PhotonInclusionScale(M, kept), so the
+        // original N*pi*r^2 normalisation is not replaced by K.
+        std::vector<LightVertex> &mergeVertices =
+            mPhotonBudgetEnabled ? mPhotonReservoir.Items() : mLightVertices;
+
         if(mUseVM)
         {
             // The number of cells is somewhat arbitrary, but seems to work ok
             mHashGrid.Reserve(pathCount);
-            mHashGrid.Build(mLightVertices, radius);
+            mHashGrid.Build(mergeVertices, radius);
         }
 
         //////////////////////////////////////////////////////////////////////////
@@ -414,9 +578,17 @@ public:
         // Unless rendering with traditional light tracing
         for(int pathIdx = 0; (pathIdx < pathCount) && (!mLightTraceOnly); ++pathIdx)
         {
+            // Budgeted VCM: regenerate the complete light path paired with
+            // this eye path, from the round-start snapshot and in path order.
+            // The replay cursor is independent of mRng, so the eye path keeps
+            // consuming the same random stream as the reference renderer.
+            if(mPhotonBudgetEnabled && mUseVC)
+                ReplayLightPath(replayLightCursor, uint(pathIdx));
+
             SubPathState cameraState;
             const Vec2f screenSample = GenerateCameraSample(pathIdx, cameraState);
             Vec3f color(0);
+            uint eyeVertexId = 0;
 
             //////////////////////////////////////////////////////////////////////
             // Trace camera path
@@ -497,31 +669,49 @@ public:
                 // Vertex connection: Connect to light vertices
                 if(!bsdf.IsDelta() && mUseVC)
                 {
-                    // For VC, each light sub-path is assigned to a particular eye
-                    // sub-path, as in traditional BPT. It is also possible to
-                    // connect to vertices from any light path, but MIS should
-                    // be revisited.
-                    const Vec2i range(
-                        (pathIdx == 0) ? 0 : mPathEnds[pathIdx-1],
-                        mPathEnds[pathIdx]);
-
-                    for(int i = range.x; i < range.y; i++)
+                    if(mPhotonBudgetEnabled)
                     {
-                        const LightVertex &lightVertex = mLightVertices[i];
+                        // VC must use the complete light path paired with this
+                        // eye path, unaffected by the reservoir.  The path was
+                        // regenerated above; the first pass already splatted.
+                        ReplayConnectVertices(uint(pathIdx), uint(eyeVertexId),
+                            bsdf, hitPoint, cameraState, color);
+                    }
+                    else
+                    {
+                        // For VC, each light sub-path is assigned to a particular eye
+                        // sub-path, as in traditional BPT. It is also possible to
+                        // connect to vertices from any light path, but MIS should
+                        // be revisited.
+                        const Vec2i range(
+                            (pathIdx == 0) ? 0 : mPathEnds[pathIdx-1],
+                            mPathEnds[pathIdx]);
 
-                        if(lightVertex.mPathLength + 1 +
-                           cameraState.mPathLength < mMinPathLength)
-                            continue;
+                        for(int i = range.x; i < range.y; i++)
+                        {
+                            const LightVertex &lightVertex = mLightVertices[i];
 
-                        // Light vertices are stored in increasing path length
-                        // order; once we go above the max path length, we can
-                        // skip the rest
-                        if(lightVertex.mPathLength + 1 +
-                           cameraState.mPathLength > mMaxPathLength)
-                            break;
+                            if(lightVertex.mPathLength + 1 +
+                               cameraState.mPathLength < mMinPathLength)
+                                continue;
 
-                        color += cameraState.mThroughput * lightVertex.mThroughput *
-                            ConnectVertices(lightVertex, bsdf, hitPoint, cameraState);
+                            // Light vertices are stored in increasing path length
+                            // order; once we go above the max path length, we can
+                            // skip the rest
+                            if(lightVertex.mPathLength + 1 +
+                               cameraState.mPathLength > mMaxPathLength)
+                                break;
+
+                            const Vec3f contrib = cameraState.mThroughput *
+                                lightVertex.mThroughput *
+                                ConnectVertices(lightVertex, bsdf, hitPoint, cameraState);
+
+                            if(mBudgetObserver)
+                                NotifyConnection(uint(pathIdx), uint(eyeVertexId),
+                                    lightVertex, contrib);
+
+                            color += contrib;
+                        }
                     }
                 }
 
@@ -529,8 +719,22 @@ public:
                 // Vertex merging: Merge with light vertices
                 if(!bsdf.IsDelta() && mUseVM)
                 {
-                    RangeQuery query(*this, hitPoint, bsdf, cameraState);
-                    mHashGrid.Process(mLightVertices, query);
+                    const float mergeScale = mPhotonBudgetEnabled ? mPhotonScale : 1.f;
+
+                    RangeQuery query(*this, hitPoint, bsdf, cameraState,
+                        uint(pathIdx), eyeVertexId, mergeScale);
+
+                    if(mPhotonBudgetEnabled)
+                    {
+                        // Each photon must be visited exactly once, even when
+                        // the neighbouring cells collide in the hash table.
+                        mHashGrid.ProcessUnique(mergeVertices, query);
+                    }
+                    else
+                    {
+                        mHashGrid.Process(mergeVertices, query);
+                    }
+
                     color += cameraState.mThroughput * mVmNormalization * query.GetContrib();
 
                     // PPM merges only at the first non-specular surface from camera
@@ -539,6 +743,8 @@ public:
 
                 if(!SampleScattering(bsdf, hitPoint, cameraState))
                     break;
+
+                ++eyeVertexId;
             }
 
             mFramebuffer.AddColor(screenSample, color);
@@ -548,6 +754,209 @@ public:
     }
 
 private:
+
+    //////////////////////////////////////////////////////////////////////////
+    // Photon budget helpers
+    //////////////////////////////////////////////////////////////////////////
+
+    // Updates the peak number of live vertex slots.  Both values are real
+    // allocation capacities of the containers holding LightVertex objects.
+    void NoteLiveVertices(std::size_t aReservoirSlots, std::size_t aScratchSlots)
+    {
+        const uint64_t live = uint64_t(aReservoirSlots) + uint64_t(aScratchSlots);
+        if(live > mPeakLiveVertices)
+            mPeakLiveVertices = live;
+    }
+
+    // Fills the observer record for one stored light vertex.  The record is
+    // fully zero-initialised first: a defaulted constructor would leave
+    // flags uninitialised in C++17, and its garbage can collide with
+    // kPhotonBudgetReplay.
+    PhotonBudgetVertexRecord MakeRecord(
+        const LightVertex  &aVertex,
+        const SubPathState &aState,
+        bool                aReplay) const
+    {
+        PhotonBudgetVertexRecord record;
+        std::memset(&record, 0, sizeof(record));
+
+        record.pathId     = aVertex.mPathId;
+        record.vertexId   = aVertex.mVertexId;
+        record.pathLength = aVertex.mPathLength;
+
+        record.position[0]   = aVertex.mHitpoint.x;
+        record.position[1]   = aVertex.mHitpoint.y;
+        record.position[2]   = aVertex.mHitpoint.z;
+        record.throughput[0] = aVertex.mThroughput.x;
+        record.throughput[1] = aVertex.mThroughput.y;
+        record.throughput[2] = aVertex.mThroughput.z;
+
+        // Incoming direction, i.e. the direction towards the previous vertex.
+        const Vec3f dir = aVertex.mBsdf.WorldDirFix();
+        record.direction[0] = dir.x;
+        record.direction[1] = dir.y;
+        record.direction[2] = dir.z;
+
+        record.dVCM = aVertex.dVCM;
+        record.dVC  = aVertex.dVC;
+        record.dVM  = aVertex.dVM;
+
+        record.flags = aReplay ? kPhotonBudgetReplay : 0u;
+        if(aState.mSpecularPath)
+            record.flags |= kPhotonBudgetSpecularPath;
+
+        return record;
+    }
+
+    // Regenerates the complete light path with index aPathId from the
+    // round-start snapshot.
+    //
+    // aCursor is the private, independent replay cursor; it advances in path
+    // order exactly like the first pass, so no per-path RNG state has to be
+    // stored and the renderer's main RNG is untouched.  Only the vertices of
+    // this single path are staged, in mReplayVertices, and no camera splat or
+    // reservoir offer is performed.
+    void ReplayLightPath(Rng &aCursor, uint aPathId)
+    {
+        mReplayVertices.clear();
+        NoteLiveVertices(mPhotonReservoir.AllocatedSlots(),
+            mReplayVertices.capacity());
+
+        SubPathState lightState;
+        GenerateLightSampleWith(aCursor, lightState);
+
+        if(mBudgetObserver)
+            mBudgetObserver->OnLightPathBegin(uint64_t(aPathId), true);
+
+        uint storedVertices = 0;
+        uint pathVertexId   = 0;
+
+        for(;; ++lightState.mPathLength)
+        {
+            Ray ray(lightState.mOrigin + lightState.mDirection * EPS_RAY,
+                lightState.mDirection, 0);
+            Isect isect(1e36f);
+
+            if(!mScene.Intersect(ray, isect))
+                break;
+
+            const Vec3f hitPoint = ray.org + ray.dir * isect.dist;
+            isect.dist += EPS_RAY;
+
+            LightBSDF bsdf(ray, isect, mScene);
+            if(!bsdf.IsValid())
+                break;
+
+            {
+                if(lightState.mPathLength > 1 || lightState.mIsFiniteLight == 1)
+                    lightState.dVCM *= Mis(Sqr(isect.dist));
+
+                lightState.dVCM /= Mis(std::abs(bsdf.CosThetaFix()));
+                lightState.dVC  /= Mis(std::abs(bsdf.CosThetaFix()));
+                lightState.dVM  /= Mis(std::abs(bsdf.CosThetaFix()));
+            }
+
+            if(!bsdf.IsDelta() && (mUseVC || mUseVM))
+            {
+                LightVertex lightVertex;
+                lightVertex.mHitpoint   = hitPoint;
+                lightVertex.mThroughput = lightState.mThroughput;
+                lightVertex.mPathLength = lightState.mPathLength;
+                lightVertex.mPathId     = aPathId;
+                lightVertex.mVertexId   = pathVertexId++;
+                lightVertex.mBsdf       = bsdf;
+
+                lightVertex.dVCM = lightState.dVCM;
+                lightVertex.dVC  = lightState.dVC;
+                lightVertex.dVM  = lightState.dVM;
+
+                mReplayVertices.push_back(lightVertex);
+                NoteLiveVertices(mPhotonReservoir.AllocatedSlots(),
+                    mReplayVertices.capacity());
+
+                if(mBudgetObserver)
+                    mBudgetObserver->OnLightPathVertex(
+                        MakeRecord(lightVertex, lightState, true));
+
+                ++storedVertices;
+            }
+
+            // The replay must not splat to the camera; the first pass already
+            // did.  ConnectToCamera is intentionally not called here.
+
+            if(lightState.mPathLength + 2 > mMaxPathLength)
+                break;
+
+            if(!SampleScatteringWith(aCursor, bsdf, hitPoint, lightState))
+                break;
+        }
+
+        if(mBudgetObserver)
+            mBudgetObserver->OnLightPathEnd(uint64_t(aPathId), true,
+                uint64_t(storedVertices));
+
+        mReplayedPaths++;
+    }
+
+    // Connects an eye vertex to the freshly replayed light vertices, exactly
+    // like the reference VC loop does with the stored first-pass vertices.
+    void ReplayConnectVertices(
+        uint                aEyePathId,
+        uint                aEyeVertexId,
+        const CameraBSDF   &aCameraBsdf,
+        const Vec3f        &aCameraHitpoint,
+        const SubPathState &aCameraState,
+        Vec3f              &aoColor)
+    {
+        for(std::size_t i = 0; i < mReplayVertices.size(); ++i)
+        {
+            const LightVertex &lightVertex = mReplayVertices[i];
+
+            if(lightVertex.mPathLength + 1 + aCameraState.mPathLength < mMinPathLength)
+                continue;
+
+            if(lightVertex.mPathLength + 1 + aCameraState.mPathLength > mMaxPathLength)
+                break;
+
+            const Vec3f contrib = aCameraState.mThroughput * lightVertex.mThroughput *
+                ConnectVertices(lightVertex, aCameraBsdf, aCameraHitpoint, aCameraState);
+
+            if(mBudgetObserver)
+                NotifyConnection(aEyePathId, aEyeVertexId, lightVertex, contrib);
+
+            aoColor += contrib;
+        }
+    }
+
+    void NotifyConnection(
+        uint                aEyePathId,
+        uint                aEyeVertexId,
+        const LightVertex  &aLightVertex,
+        const Vec3f        &aContribution) const
+    {
+        if(!mBudgetObserver)
+            return;
+
+        mBudgetObserver->OnVertexConnection(aEyePathId, aEyeVertexId,
+            aLightVertex.mPathId, aLightVertex.mVertexId,
+            aContribution.x, aContribution.y, aContribution.z);
+    }
+
+    void NotifyMerge(
+        uint                aEyePathId,
+        uint                aEyeVertexId,
+        const LightVertex  &aLightVertex,
+        const Vec3f        &aPhotonContribution,
+        float               aScale) const
+    {
+        if(!mBudgetObserver)
+            return;
+
+        mBudgetObserver->OnVertexMerge(aEyePathId, aEyeVertexId,
+            aLightVertex.mPathId, aLightVertex.mVertexId,
+            aPhotonContribution.x, aPhotonContribution.y, aPhotonContribution.z,
+            double(aScale));
+    }
 
     // Mis power, we use balance heuristic
     float Mis(float aPdf) const
@@ -815,13 +1224,20 @@ private:
     // Samples light emission
     void GenerateLightSample(SubPathState &oLightState)
     {
+        GenerateLightSampleWith(mRng, oLightState);
+    }
+
+    // Samples light emission using an explicit random cursor.  The main RNG
+    // overload above is the production first-pass entry point.
+    void GenerateLightSampleWith(Rng &aRng, SubPathState &oLightState)
+    {
         // We sample lights uniformly
         const int   lightCount    = mScene.GetLightCount();
         const float lightPickProb = 1.f / lightCount;
 
-        const int   lightID       = int(mRng.GetFloat() * lightCount);
-        const Vec2f rndDirSamples = mRng.GetVec2f();
-        const Vec2f rndPosSamples = mRng.GetVec2f();
+        const int   lightID       = int(aRng.GetFloat() * lightCount);
+        const Vec2f rndDirSamples = aRng.GetVec2f();
+        const Vec2f rndPosSamples = aRng.GetVec2f();
 
         const AbstractLight *light = mScene.GetLightPtr(lightID);
 
@@ -836,6 +1252,10 @@ private:
         oLightState.mThroughput    /= emissionPdfW;
         oLightState.mPathLength    = 1;
         oLightState.mIsFiniteLight = light->IsFinite() ? 1 : 0;
+        // The light sub-path has had no scattering event yet.  This mirrors
+        // the camera sub-path initialisation; it also keeps the state fully
+        // initialised for observers.
+        oLightState.mSpecularPath  = 1;
 
         // Light sub-path MIS quantities. Implements [tech. rep. (31)-(33)] partially.
         // The evaluation is completed after tracing the emission ray in the light sub-path loop.
@@ -859,10 +1279,14 @@ private:
 
     // Computes contribution of light sample to camera by splatting is onto the
     // framebuffer. Multiplies by throughput (obviously, as nothing is returned).
+    // Splatting happens only on the first light pass (aAllowSplat) and only
+    // when no observer vetoes it.
     void ConnectToCamera(
         const SubPathState &aLightState,
         const Vec3f        &aHitpoint,
-        const LightBSDF    &aBsdf)
+        const LightBSDF    &aBsdf,
+        uint                aPathId,
+        bool                aAllowSplat)
     {
         const Camera &camera    = mScene.mCamera;
         Vec3f directionToCamera = camera.mPosition - aHitpoint;
@@ -925,10 +1349,18 @@ private:
 
         if(!contrib.IsZero())
         {
+            if(!aAllowSplat)
+                return;
+
             if(mScene.Occluded(aHitpoint, directionToCamera, distance))
                 return;
 
             mFramebuffer.AddColor(imagePos, contrib);
+
+            if(mBudgetObserver)
+                mBudgetObserver->OnCameraSplat(uint64_t(aPathId),
+                    double(imagePos.x), double(imagePos.y),
+                    double(contrib.x), double(contrib.y), double(contrib.z));
         }
     }
 
@@ -940,8 +1372,20 @@ private:
         const Vec3f              &aHitPoint,
         SubPathState             &aoState)
     {
+        return SampleScatteringWith(mRng, aBsdf, aHitPoint, aoState);
+    }
+
+    // Scattering with an explicit random cursor.  Used by the replay pass so
+    // that it consumes the same samples without touching the main RNG.
+    template<bool tLightSample>
+    bool SampleScatteringWith(
+        Rng                      &aRng,
+        const BSDF<tLightSample> &aBsdf,
+        const Vec3f              &aHitPoint,
+        SubPathState             &aoState)
+    {
         // x,y for direction, z for component. No rescaling happens
-        Vec3f rndTriplet  = mRng.GetVec3f();
+        Vec3f rndTriplet  = aRng.GetVec3f();
         float bsdfDirPdfW, cosThetaOut;
         uint  sampledEvent;
 
@@ -961,7 +1405,7 @@ private:
 
         // Russian roulette
         const float contProb = aBsdf.ContinuationProb();
-        if(mRng.GetFloat() > contProb)
+        if(aRng.GetFloat() > contProb)
             return false;
 
         bsdfDirPdfW *= contProb;
@@ -1028,6 +1472,24 @@ private:
     HashGrid         mHashGrid;
 
     Rng              mRng;
+
+    //////////////////////////////////////////////////////////////////////////
+    // Fixed photon capacity state
+    //////////////////////////////////////////////////////////////////////////
+    AlgorithmType    mAlgorithm;
+    bool             mPhotonBudgetEnabled;
+    std::size_t      mPhotonCapacity;
+    uint64_t         mPhotonReservoirSeed;
+    PhotonReservoir<LightVertex> mPhotonReservoir;
+    std::vector<LightVertex>     mReplayVertices; // one path scratch
+    float            mPhotonScale;                // PhotonInclusionScale(M, kept)
+
+    uint64_t         mGeneratedPaths;
+    uint64_t         mReplayedPaths;
+    uint64_t         mPeakLiveVertices;
+    uint64_t         mSeenVertices;
+
+    PhotonBudgetObserver *mBudgetObserver;
 };
 
 #endif //__VERTEXCM_HXX__
