@@ -59,6 +59,15 @@ type clientStreamProcessorFMP4 struct {
 	clientStreamTracks []*clientTrack
 	timeConv           *clientTimeConvFMP4
 	segmentWaitGroup   *sync.WaitGroup
+
+	// discontinuity epoch mode (nil when disabled)
+	epochs    *clientFMP4EpochManager
+	trackByID map[int]*clientTrack
+	leadRate  int
+
+	epochSet     bool
+	epochSeq     int
+	deliveredEnd map[int]int64
 }
 
 func (p *clientStreamProcessorFMP4) initialize() {
@@ -113,6 +122,17 @@ func (p *clientStreamProcessorFMP4) run(errGroupCtx context.Context) error {
 		return fmt.Errorf("terminated")
 	}
 
+	if p.epochs != nil {
+		p.trackByID = make(map[int]*clientTrack, len(p.init.Tracks))
+		for i, initTrack := range p.init.Tracks {
+			p.trackByID[initTrack.ID] = p.clientStreamTracks[i]
+			if initTrack.ID == p.leadingTrackID {
+				p.leadRate = int(initTrack.TimeScale)
+			}
+		}
+		p.deliveredEnd = make(map[int]int64)
+	}
+
 	for {
 		var seg *segmentData
 		seg, ok = p.segmentQueue.pull(errGroupCtx)
@@ -121,6 +141,7 @@ func (p *clientStreamProcessorFMP4) run(errGroupCtx context.Context) error {
 		}
 
 		if seg.err != nil {
+			p.onEOS()
 			p.parent.onProcessorError(errGroupCtx, seg.err)
 			<-errGroupCtx.Done()
 			return fmt.Errorf("terminated")
@@ -128,12 +149,23 @@ func (p *clientStreamProcessorFMP4) run(errGroupCtx context.Context) error {
 
 		err = p.processSegment(errGroupCtx, seg)
 		if err != nil {
+			p.onEOS()
 			return err
 		}
 	}
 }
 
+func (p *clientStreamProcessorFMP4) onEOS() {
+	if p.epochs != nil {
+		p.epochs.markEOS(p.clientStreamTracks, p.isLeading)
+	}
+}
+
 func (p *clientStreamProcessorFMP4) processSegment(errGroupCtx context.Context, seg *segmentData) error {
+	if p.epochs != nil {
+		return p.processSegmentEpoch(errGroupCtx, seg)
+	}
+
 	var parts fmp4.Parts
 	err := parts.Unmarshal(seg.payload)
 	if err != nil {
@@ -191,6 +223,186 @@ func (p *clientStreamProcessorFMP4) processSegment(errGroupCtx context.Context, 
 				p.segmentWaitGroup.Done()
 				return err
 			}
+		}
+	}
+
+	p.segmentWaitGroup.Wait()
+
+	return nil
+}
+
+// fmp4EpochPartTrack groups the preprocessed samples of a part track.
+type fmp4EpochPartTrack struct {
+	partTrack *fmp4.PartTrack
+	track     *Track
+	decoded   [][][]byte
+}
+
+func (p *clientStreamProcessorFMP4) processSegmentEpoch(
+	errGroupCtx context.Context,
+	seg *segmentData,
+) error {
+	var parts fmp4.Parts
+	err := parts.Unmarshal(seg.payload)
+	if err != nil {
+		return err
+	}
+
+	leadingPartTrack := findFirstPartTrackOfLeadingTrack(parts, p.leadingTrackID)
+	if leadingPartTrack == nil {
+		return fmt.Errorf("could not find data of leading track")
+	}
+	if len(leadingPartTrack.Samples) == 0 {
+		return fmt.Errorf("leading track has no samples")
+	}
+
+	if p.trackProcessors == nil {
+		err = p.initializeTrackProcessors(errGroupCtx)
+		if err != nil {
+			return err
+		}
+	}
+
+	if !seg.hasEpoch {
+		return fmt.Errorf("segment without discontinuity sequence information")
+	}
+
+	isNew := !p.epochSet || seg.epoch != p.epochSeq
+
+	if isNew && seg.dateTime == nil {
+		return fmt.Errorf("missing PROGRAM-DATE-TIME at a discontinuity")
+	}
+
+	// Decode the whole segment before anything is delivered, so that a
+	// corrupt segment is rejected without any partial callback.
+	epochParts, err := p.decodeEpochSegment(parts)
+	if err != nil {
+		return err
+	}
+	if len(epochParts) == 0 {
+		return fmt.Errorf("segment has no supported tracks")
+	}
+
+	req := &fmp4EpochRequest{
+		tracks:        p.clientStreamTracks,
+		leadingStream: p.isLeading,
+		sequence:      seg.epoch,
+		base:          int64(leadingPartTrack.BaseTime),
+		leadClockRate: p.leadRate,
+	}
+	if seg.dateTime != nil {
+		req.q = *seg.dateTime
+	}
+
+	// The first DTS of every track must not go backwards with respect to the
+	// samples already delivered. The check runs inside the manager, before
+	// the shared anchors are updated.
+	backwards := func(ref *fmp4EpochRef) error {
+		conv := &clientTimeConvFMP4Epoch{ref: ref}
+		for _, ep := range epochParts {
+			dts := conv.convert(int64(ep.partTrack.BaseTime), ep.track.ClockRate)
+			if end, ok := p.deliveredEnd[ep.partTrack.ID]; ok && dts < end {
+				return fmt.Errorf(
+					"first DTS of epoch %d (track %d) goes backwards: %d < %d",
+					seg.epoch, ep.partTrack.ID, dts, end)
+			}
+		}
+		return nil
+	}
+
+	// This also covers a segment that is read again inside the same epoch:
+	// it must not overlap what was already delivered.
+	req.validate = backwards
+
+	ref, err := p.epochs.begin(errGroupCtx, req)
+	if err != nil {
+		return err
+	}
+
+	if isNew {
+		p.epochSet = true
+		p.epochSeq = seg.epoch
+	}
+
+	return p.deliverEpochSegment(errGroupCtx, seg, epochParts, ref)
+}
+
+// decodeEpochSegment decodes every sample of every track of the segment.
+func (p *clientStreamProcessorFMP4) decodeEpochSegment(parts fmp4.Parts) ([]*fmp4EpochPartTrack, error) {
+	var epochParts []*fmp4EpochPartTrack
+
+	for _, part := range parts {
+		for _, partTrack := range part.Tracks {
+			trackProc, ok := p.trackProcessors[partTrack.ID]
+			if !ok {
+				continue
+			}
+
+			decoded := make([][][]byte, len(partTrack.Samples))
+			for i, sample := range partTrack.Samples {
+				var err error
+				decoded[i], err = trackProc.decodePayload(sample)
+				if err != nil {
+					return nil, err
+				}
+			}
+
+			epochParts = append(epochParts, &fmp4EpochPartTrack{
+				partTrack: partTrack,
+				track:     trackProc.track.track,
+				decoded:   decoded,
+			})
+		}
+	}
+
+	return epochParts, nil
+}
+
+// deliverEpochSegment converts and pushes the samples of the segment.
+func (p *clientStreamProcessorFMP4) deliverEpochSegment(
+	errGroupCtx context.Context,
+	seg *segmentData,
+	epochParts []*fmp4EpochPartTrack,
+	ref *fmp4EpochRef,
+) error {
+	conv := &clientTimeConvFMP4Epoch{ref: ref}
+
+	p.segmentWaitGroup = &sync.WaitGroup{}
+
+	for _, ep := range epochParts {
+		clockRate := ep.track.ClockRate
+		dts := conv.convert(int64(ep.partTrack.BaseTime), clockRate)
+
+		if seg.epoch == p.epochSeq {
+			// already-queued samples of the same epoch still carry their
+			// original time; a later segment must not overlap them.
+			if end, ok := p.deliveredEnd[ep.partTrack.ID]; ok && dts < end {
+				return fmt.Errorf(
+					"time went backwards in epoch %d (track %d): %d < %d",
+					seg.epoch, ep.partTrack.ID, dts, end)
+			}
+		}
+
+		samples := make([]*fmp4PreparedSample, len(ep.partTrack.Samples))
+		for i, sample := range ep.partTrack.Samples {
+			samples[i] = &fmp4PreparedSample{
+				dts:      dts,
+				pts:      dts + int64(sample.PTSOffset),
+				absolute: conv.absoluteTime(dts, clockRate),
+				data:     ep.decoded[i],
+			}
+			dts += int64(sample.Duration)
+		}
+
+		p.deliveredEnd[ep.partTrack.ID] = dts
+
+		p.segmentWaitGroup.Add(1)
+		err := p.trackProcessors[ep.partTrack.ID].push(errGroupCtx, &procEntryFMP4{
+			samples: samples,
+		})
+		if err != nil {
+			p.segmentWaitGroup.Done()
+			return err
 		}
 	}
 

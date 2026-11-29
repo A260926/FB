@@ -10,6 +10,11 @@ type segmentData struct {
 	dateTime *time.Time
 	payload  []byte
 	err      error
+
+	// absolute discontinuity sequence of the segment.
+	// It is meaningful only when hasEpoch is true.
+	epoch    int
+	hasEpoch bool
 }
 
 type clientSegmentQueue struct {

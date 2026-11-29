@@ -33,6 +33,17 @@ func findSegmentWithID(seqNo int, segments []*playlist.MediaSegment, id int) (*p
 	return segments[index], index, len(segments) - index
 }
 
+// findSegmentPosition returns the position of a segment inside a playlist,
+// or -1 when it cannot be found.
+func findSegmentPosition(pl *playlist.Media, seg *playlist.MediaSegment) int {
+	for i, s := range pl.Segments {
+		if s == seg {
+			return i
+		}
+	}
+	return -1
+}
+
 // segmentByteRangeStart returns the start of the byte range of the segment at position pos.
 // When the offset is not present, the byte range begins at the next byte
 // following the byte range of the previous segment.
@@ -78,6 +89,7 @@ type clientStreamDownloaderParent interface {
 
 type clientStreamDownloader struct {
 	isLeading                bool
+	fmp4Epochs               *clientFMP4EpochManager
 	startDistance            int
 	maxDistance              int
 	httpClient               *http.Client
@@ -129,6 +141,12 @@ func (d *clientStreamDownloader) run(errGroupCtx context.Context) error {
 			return err
 		}
 
+		// the discontinuity epoch machinery is meant for the traditional
+		// full-segment path only; low-latency parts keep their previous behavior.
+		lowLatency := d.firstPlaylist.ServerControl != nil &&
+			d.firstPlaylist.ServerControl.CanBlockReload &&
+			d.firstPlaylist.PreloadHint != nil
+
 		proc := &clientStreamProcessorFMP4{
 			errGroupCtx:  errGroupCtx,
 			isLeading:    d.isLeading,
@@ -137,6 +155,9 @@ func (d *clientStreamDownloader) run(errGroupCtx context.Context) error {
 			segmentQueue: d.segmentQueue,
 			errGroup:     d.errGroup,
 			parent:       d,
+		}
+		if !lowLatency {
+			proc.epochs = d.fmp4Epochs
 		}
 		proc.initialize()
 
@@ -210,10 +231,20 @@ func (d *clientStreamDownloader) runTraditional(errGroupCtx context.Context) err
 			return err
 		}
 
-		d.segmentQueue.push(&segmentData{
+		data := &segmentData{
 			dateTime: seg.DateTime,
 			payload:  payload,
-		})
+		}
+
+		if d.fmp4Epochs != nil {
+			// identity of the epoch is decided here, at download time.
+			if pos := findSegmentPosition(pl, seg); pos >= 0 {
+				data.epoch = fmp4AbsoluteEpoch(pl, pos)
+				data.hasEpoch = true
+			}
+		}
+
+		d.segmentQueue.push(data)
 
 		ok := d.segmentQueue.waitUntilSizeIsBelow(errGroupCtx, 1)
 		if !ok {

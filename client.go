@@ -99,6 +99,13 @@ type Client struct {
 	// HTTP client.
 	// It defaults to a new http.Client with cookies enabled.
 	HTTPClient *http.Client
+	// Enable support for discontinuities in fMP4 streams.
+	// When enabled, each stream is synchronized through the absolute
+	// discontinuity sequence instead of the tfdt of its first segment, so
+	// that timestamps can restart from zero after a discontinuity.
+	// MPEG-TS streams and low-latency part streams are not affected.
+	// It defaults to false.
+	EnableFMP4Discontinuities bool
 
 	//
 	// callbacks (all optional)
@@ -126,6 +133,7 @@ type Client struct {
 	ctxCancel         func()
 	playlistURL       *url.URL
 	primaryDownloader *clientPrimaryDownloader
+	fmp4Epochs        *clientFMP4EpochManager
 	tracks            map[*Track]*clientTrack
 	closeError        error
 
@@ -279,6 +287,11 @@ func (c *Client) AbsoluteTime(track *Track) (time.Time, bool) {
 
 func (c *Client) run() {
 	c.closeError = c.runInner()
+
+	if c.fmp4Epochs != nil {
+		c.fmp4Epochs.close()
+	}
+
 	close(c.done)
 }
 
@@ -294,11 +307,16 @@ func (c *Client) runInner() error {
 		}
 	})
 
+	if c.EnableFMP4Discontinuities {
+		c.fmp4Epochs = newClientFMP4EpochManager()
+	}
+
 	c.primaryDownloader = &clientPrimaryDownloader{
 		primaryPlaylistURL:        c.playlistURL,
 		startDistance:             c.StartDistance,
 		maxDistance:               c.MaxDistance,
 		httpClient:                c.HTTPClient,
+		fmp4Epochs:                c.fmp4Epochs,
 		errGroup:                  errGroup,
 		onRequest:                 c.OnRequest,
 		onDownloadPrimaryPlaylist: c.OnDownloadPrimaryPlaylist,
@@ -323,6 +341,12 @@ func (c *Client) setTracks(tracks []*Track) (map[*Track]*clientTrack, error) {
 		c.tracks[track] = &clientTrack{
 			track:  track,
 			onData: func(_, _ int64, _ [][]byte) {},
+		}
+	}
+
+	if c.fmp4Epochs != nil {
+		for _, track := range c.tracks {
+			c.fmp4Epochs.register(track)
 		}
 	}
 

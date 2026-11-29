@@ -16,6 +16,18 @@ type procEntryFMP4 struct {
 	partTrack *fmp4.PartTrack
 	dts       int64
 	ntp       *time.Time
+
+	// when not nil, samples are already decoded and their timestamps already
+	// converted; partTrack/dts/ntp are then ignored.
+	samples []*fmp4PreparedSample
+}
+
+// fmp4PreparedSample is a sample whose timestamps were already converted.
+type fmp4PreparedSample struct {
+	dts      int64
+	pts      int64
+	absolute time.Time
+	data     [][]byte
 }
 
 type clientTrackProcessorFMP4StreamProcessor interface {
@@ -110,6 +122,22 @@ func (t *clientTrackProcessorFMP4) run(errGroupCtx context.Context) error {
 
 func (t *clientTrackProcessorFMP4) process(errGroupCtx context.Context, entry *procEntryFMP4) error {
 	defer t.streamProcessor.onPartTrackProcessed()
+
+	if entry.samples != nil {
+		for _, sample := range entry.samples {
+			if sample.pts < 0 {
+				// usual rule: negative PTS samples are discarded
+				continue
+			}
+
+			ntp := sample.absolute
+			err := t.track.handleData(errGroupCtx, sample.pts, sample.dts, &ntp, sample.data)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 
 	dts := entry.dts
 
