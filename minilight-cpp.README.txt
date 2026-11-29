@@ -31,6 +31,15 @@ Description
 MiniLight is a minimal global illumination renderer. See the main MiniLight
 readme for a general description.
 
+Coherent geometry preview
+-------------------------
+
+The optional coherent preview adds scalar, vacuum, coherent geometric optics
+(mirrors, two-port beam splitters, single-sided coherent sources) alongside
+the ordinary renderer. See COHERENT.README.md for its units, material table,
+interference rules, camera entry, and worked example. The ordinary rendering
+path, its results, and its random stream are unchanged.
+
 
 
 

@@ -69,6 +69,15 @@ public:
                                 const Triangle*& id_o )                   const;
            int32    getEmittersCount()                                    const;
 
+           /**
+            * Read-only access to the triangles in their input order.
+            *
+            * Every parsed triangle occupies a slot, whether or not it emits.
+            * getTriangle() throws std::out_of_range for an invalid index.
+            */
+           int32            getTriangleCount()                             const;
+           const Triangle&  getTriangle( int32 index )                    const;
+
            Vector3f getDefaultEmission( const Vector3f& backDirection )   const;
 
 

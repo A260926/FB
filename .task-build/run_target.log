@@ -1,0 +1,26 @@
+src/SpatialIndex.cpp:255:44: warning: operator '?:' has lower precedence than '|'; '|' will be evaluated first [-Wbitwise-conditional-parentheses]
+  254 |          const int32 nextLevel = (q > 1u) | ((subBound[3] - subBound[0]) <
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  255 |             (Triangle::TOLERANCE() * 4.0)) ? MAX_LEVELS : level + 1;
+      |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^
+src/SpatialIndex.cpp:255:44: note: place parentheses around the '|' expression to silence this warning
+  254 |          const int32 nextLevel = (q > 1u) | ((subBound[3] - subBound[0]) <
+      |                                  (
+  255 |             (Triangle::TOLERANCE() * 4.0)) ? MAX_LEVELS : level + 1;
+      |                                            ^
+      |                                           )
+src/SpatialIndex.cpp:255:44: note: place parentheses around the '?:' expression to evaluate it first
+  254 |          const int32 nextLevel = (q > 1u) | ((subBound[3] - subBound[0]) <
+      |                                             (
+  255 |             (Triangle::TOLERANCE() * 4.0)) ? MAX_LEVELS : level + 1;
+      |                                            ^                       
+      |                                                                    )
+1 warning generated.
+constructive centre linear = 1.599999872 1.599999872 1.599999872
+destructive  centre linear = 1.282802298e-07 1.282802298e-07 1.282802298e-07
+centre terminal paths (constructive) = 2
+centre terminal paths (destructive)  = 2
+centre queries (constructive) = 6
+centre queries (destructive)  = 6
+clang++: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated [-Wdeprecated]
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.yybhFcA8Pv: Operation not permitted

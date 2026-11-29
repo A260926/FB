@@ -67,6 +67,17 @@ public:
            int32 getWidth()                                               const;
            int32 getHeight()                                              const;
 
+           /**
+            * Mean accumulated intensity of a pixel, before tone mapping.
+            *
+            * Coordinates are bottom-origin, matching addToPixel(). Throws
+            * std::invalid_argument for an out-of-range pixel or if iterations
+            * is not positive.
+            */
+           Vector3f getLinearPixel( int32 x,
+                                    int32 y,
+                                    int32 iterations )                   const;
+
            void  getFormatted( std::ostream& out,
                                int32         iteration )                  const;
 

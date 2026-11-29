@@ -74,6 +74,22 @@ Random::Random()
 
 
 
+/// commands -------------------------------------------------------------------
+
+void Random::copyStateFrom
+(
+   const Random& other
+) const
+{
+   for( int i = 4;  i-- > 0;  )
+   {
+      z_m[i] = other.z_m[i];
+   }
+}
+
+
+
+
 /// queries --------------------------------------------------------------------
 
 int32u Random::getInt32u() const

@@ -10,10 +10,12 @@
 
 #include <math.h>
 #include <istream>
+#include <vector>
 
 #include "Random.hpp"
 #include "RayTracer.hpp"
 #include "Image.hpp"
+#include "Coherent.hpp"
 
 #include "Camera.hpp"
 
@@ -98,22 +100,8 @@ void Camera::getFrame
       for( real64 x = width;  x-- > 0.0; )
       {
          // make sample ray direction, stratified by pixels
-         Vector3f sampleDirection;
-         {
-            // make image plane XY displacement vector [-1,+1) coefficients,
-            // with sub-pixel jitter
-            const real64 xF = ((x + random.getReal64()) * 2.0 / width ) - 1.0;
-            const real64 yF = ((y + random.getReal64()) * 2.0 / height) - 1.0;
-
-            // make image plane offset vector,
-            // by scaling the view definition by the coefficients
-            const Vector3f offset( (right_m * xF) +
-               (up_m * yF * (height / width)) );
-
-            // add image offset vector to view direction
-            sampleDirection = (viewDirection_m +
-               (offset * ::tan(viewAngle_m * 0.5))).unitize();
-         }
+         const Vector3f sampleDirection( makeSampleDirection( x, y, width,
+            height, random ) );
 
          // get radiance from RayTracer
          const Vector3f radiance( rayTracer.getRadiance(
@@ -124,6 +112,78 @@ void Camera::getFrame
             radiance );
       }
    }
+}
+
+
+void Camera::getCoherentFrame
+(
+   const CoherentTracer& tracer,
+   const Random&         random,
+   Image&                image_o
+) const
+{
+   // Work on copies, so a failed frame leaves image_o and random untouched.
+   Random            randomCopy( random );
+   const int32       width  = image_o.getWidth();
+   const int32       height = image_o.getHeight();
+   std::vector<Vector3f> pixels( static_cast<int32u>(width * height) );
+
+   const real64 widthF  = static_cast<real64>(width);
+   const real64 heightF = static_cast<real64>(height);
+
+   // same pixel order and projection as getFrame
+   for( real64 y = heightF;  y-- > 0.0; )
+   {
+      for( real64 x = widthF;  x-- > 0.0; )
+      {
+         const Vector3f sampleDirection(
+            makeSampleDirection( x, y, widthF, heightF, randomCopy ) );
+
+         // all lines and light paths of this camera sample are combined to
+         // an intensity before it is added
+         const Vector3f radiance(
+            tracer.trace( viewPosition_m, sampleDirection ).radiance );
+
+         const int32u index = static_cast<int32u>(
+            static_cast<int32>(x) +
+            ((height - 1 - static_cast<int32>(y)) * width));
+         pixels[ index ] = pixels[ index ] + radiance;
+      }
+   }
+
+   // commit: only now touch the image and advance the real random stream
+   for( int32u i = 0;  i < pixels.size();  ++i )
+   {
+      image_o.addToPixel( static_cast<int32>(i % static_cast<int32u>(width)),
+         static_cast<int32>(height - 1 -
+            static_cast<int32>(i / static_cast<int32u>(width))),
+         pixels[ i ] );
+   }
+   random.copyStateFrom( randomCopy );
+}
+
+
+Vector3f Camera::makeSampleDirection
+(
+   const real64  x,
+   const real64  y,
+   const real64  width,
+   const real64  height,
+   const Random& random
+) const
+{
+   // make image plane XY displacement vector [-1,+1) coefficients,
+   // with sub-pixel jitter
+   const real64 xF = ((x + random.getReal64()) * 2.0 / width ) - 1.0;
+   const real64 yF = ((y + random.getReal64()) * 2.0 / height) - 1.0;
+
+   // make image plane offset vector,
+   // by scaling the view definition by the coefficients
+   const Vector3f offset( (right_m * xF) +
+      (up_m * yF * (height / width)) );
+
+   // add image offset vector to view direction
+   return (viewDirection_m + (offset * ::tan(viewAngle_m * 0.5))).unitize();
 }
 
 

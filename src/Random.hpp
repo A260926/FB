@@ -47,6 +47,14 @@ public:
 
 
 /// commands -------------------------------------------------------------------
+           /**
+            * Copy the generator state from another instance.
+            *
+            * Const-qualified because the generator state is mutable, matching
+            * the const sampling methods; used to commit a copied stream's
+            * advanced state after a successful frame.
+            */
+           void copyStateFrom( const Random& )                             const;
 
 
 /// queries --------------------------------------------------------------------

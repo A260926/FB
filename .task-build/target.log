@@ -1,0 +1,19 @@
+CASE optics splitter_coefficients checks=10
+CASE optics splitter_ports checks=9
+CASE optics mirror_reflection checks=5
+CASE optics source_sidedness_and_absorb checks=21
+CASE optics configuration_validation checks=24
+GROUP optics cases=5 checks=69 COMPLETE
+CASE transport two_arm_interference checks=14
+CASE transport group_separation checks=5
+CASE transport three_spectral_lines checks=11
+CASE transport occlusion checks=6
+CASE transport depth_truncation checks=16
+CASE transport budget_and_isolation checks=11
+CASE transport scene_triangle_access checks=5
+GROUP transport cases=7 checks=68 COMPLETE
+CASE camera frame_average_and_determinism checks=14
+CASE camera frame_rollback checks=10
+CASE camera ordinary_path_unchanged checks=7
+GROUP camera cases=3 checks=31 COMPLETE
+TARGET_COMPLETE cases=15

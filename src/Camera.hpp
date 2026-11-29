@@ -60,10 +60,33 @@ public:
                            const Random&,
                            Image& )                                       const;
 
+           /**
+            * Accumulate one coherent-geometry frame.
+            *
+            * Uses the same projection, loop order, and two jitter samples per
+            * pixel as getFrame(). Intensity of all spectral lines and groups
+            * is combined per sample before addToPixel(). The frame is
+            * accumulated on a temporary image: only if every sample succeeds
+            * is it committed to image_o, together with the advanced random
+            * state (taken from a copy). On a budget error both are untouched.
+            */
+           void  getCoherentFrame( const CoherentTracer&,
+                                   const Random&,
+                                   Image& )                               const;
+
 
 /// constants ------------------------------------------------------------------
    static  real64 VIEW_ANGLE_MIN();
    static  real64 VIEW_ANGLE_MAX();
+
+
+/// implementation -------------------------------------------------------------
+private:
+           Vector3f makeSampleDirection( real64        x,
+                                         real64        y,
+                                         real64        width,
+                                         real64        height,
+                                         const Random& random )             const;
 
 
 /// fields ---------------------------------------------------------------------
