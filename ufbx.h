@@ -5219,6 +5219,28 @@ typedef struct ufbx_geometry_cache_opts {
 	uint32_t _end_zero;
 } ufbx_geometry_cache_opts;
 
+// Options for `ufbx_extract_scene()`
+// NOTE: Initialize to zero with `{ 0 }` (C) or `{ }` (C++)
+typedef struct ufbx_extract_opts {
+	ufbx_allocator_opts temp_allocator;   // < Allocator used during extraction
+	ufbx_allocator_opts result_allocator; // < Allocator used for the resulting scene
+
+	// Reserved for future use, must be set to zero.
+	uint32_t reserved;
+} ufbx_extract_opts;
+
+// Mapping from source element/node IDs to extracted scene IDs.
+// Populated by `ufbx_extract_scene()`, arrays are owned by the returned scene.
+typedef struct ufbx_extract_map {
+	// Indexed by source `ufbx_element.element_id`, length `source->elements.count`.
+	// Value is the result `element_id` or `UINT32_MAX` if not extracted.
+	ufbx_uint32_list element_ids;
+
+	// Indexed by source `ufbx_node.typed_id`, length `source->nodes.count`.
+	// Value is the result `typed_id` or `UINT32_MAX` if not extracted.
+	ufbx_uint32_list node_ids;
+} ufbx_extract_map;
+
 // Options for `ufbx_read_geometry_cache_TYPE()`
 // NOTE: Initialize to zero with `{ 0 }` (C) or `{ }` (C++)
 typedef struct ufbx_geometry_cache_data_opts {
@@ -5500,6 +5522,13 @@ ufbx_abi ufbx_scene *ufbx_evaluate_scene(const ufbx_scene *scene, const ufbx_ani
 // HINT: You can also leave `ufbx_anim_opts.layer_ids[]` empty and only specify
 // overrides to evaluate the scene with different properties or local transforms.
 ufbx_abi ufbx_anim *ufbx_create_anim(const ufbx_scene *scene, const ufbx_anim_opts *opts, ufbx_error *error);
+
+// Extract a playable sub-scene from `source` containing the nodes `node_ids[]`
+// (node `typed_id`s), their descendants and everything needed to evaluate them.
+// Returns a normal scene that must be freed with `ufbx_free_scene()`.
+// If `map` is not `NULL` it is filled with mappings from source element/node
+// IDs to result IDs, the arrays are owned by the returned scene.
+ufbx_abi ufbx_scene *ufbx_extract_scene(const ufbx_scene *source, const uint32_t *node_ids, size_t num_nodes, const ufbx_extract_opts *opts, ufbx_extract_map *map, ufbx_error *error);
 
 // Free an animation returned by `ufbx_create_anim()`.
 ufbx_abi void ufbx_free_anim(ufbx_anim *anim);
