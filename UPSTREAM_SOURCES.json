@@ -1,0 +1,1340 @@
+{
+  "repo": "https://github.com/gopro/cineform-sdk",
+  "commit": "11574d0295771edccadd17af14af74a539f924c7",
+  "license": "Apache-2.0 OR MIT",
+  "files": [
+    {
+      "path": ".github/workflows/cineform.yml",
+      "upstream_path": ".github/workflows/cineform.yml",
+      "sha256": "eb6b425f4a7f1fe401d7f914dd0ba43ed06c49746c07bf868e1e6abd95631bef",
+      "current_sha256": "eb6b425f4a7f1fe401d7f914dd0ba43ed06c49746c07bf868e1e6abd95631bef"
+    },
+    {
+      "path": ".gitignore",
+      "upstream_path": ".gitignore",
+      "sha256": "ec351b374daaa0517f9466daad827cb26caf4bef54635309bd8d3c764bc8bc04",
+      "current_sha256": "ec351b374daaa0517f9466daad827cb26caf4bef54635309bd8d3c764bc8bc04"
+    },
+    {
+      "path": "AUTHORS.md",
+      "upstream_path": "AUTHORS.md",
+      "sha256": "70d5eca3d7553be634420bd67afdc238ec974ff93eda97121d9f6118828ce868",
+      "current_sha256": "70d5eca3d7553be634420bd67afdc238ec974ff93eda97121d9f6118828ce868"
+    },
+    {
+      "path": "CMakeLists.txt",
+      "upstream_path": "CMakeLists.txt",
+      "sha256": "59de3ab4ea3a0d8bda7838a16d9bdf7fe4c6a8079799a3708f6e8d56922da087",
+      "current_sha256": "59de3ab4ea3a0d8bda7838a16d9bdf7fe4c6a8079799a3708f6e8d56922da087"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "upstream_path": "CONTRIBUTING.md",
+      "sha256": "fa271f7ced80c0350538f489b29c75f3645874a1b7efded1a582671aba7dc97a",
+      "current_sha256": "fa271f7ced80c0350538f489b29c75f3645874a1b7efded1a582671aba7dc97a"
+    },
+    {
+      "path": "Codec/DemoasicFrames.cpp",
+      "upstream_path": "Codec/DemoasicFrames.cpp",
+      "sha256": "e81bcdee9bdcdcc6f99059e67361ad3f2152a6b3fd5d39c13070c9db079de372",
+      "current_sha256": "e81bcdee9bdcdcc6f99059e67361ad3f2152a6b3fd5d39c13070c9db079de372"
+    },
+    {
+      "path": "Codec/DemoasicFrames.h",
+      "upstream_path": "Codec/DemoasicFrames.h",
+      "sha256": "21a23a15c777563b9b7179de6bcfe08d337037a37edfda20751b940c8ac7b9b3",
+      "current_sha256": "21a23a15c777563b9b7179de6bcfe08d337037a37edfda20751b940c8ac7b9b3"
+    },
+    {
+      "path": "Codec/InvertHorizontalStrip16s.c",
+      "upstream_path": "Codec/InvertHorizontalStrip16s.c",
+      "sha256": "723eb8a1b7cf027c4b8efecd79c915c7885544aeb2eda4329168ba1edaf0a9ac",
+      "current_sha256": "723eb8a1b7cf027c4b8efecd79c915c7885544aeb2eda4329168ba1edaf0a9ac"
+    },
+    {
+      "path": "Codec/RGB2YUV.c",
+      "upstream_path": "Codec/RGB2YUV.c",
+      "sha256": "f2608b92077fc21cbbc1eda4c3151b433c3208ef219c786809b6098c24cdfeee",
+      "current_sha256": "f2608b92077fc21cbbc1eda4c3151b433c3208ef219c786809b6098c24cdfeee"
+    },
+    {
+      "path": "Codec/RGB2YUV.h",
+      "upstream_path": "Codec/RGB2YUV.h",
+      "sha256": "4ae78622e989d688aa0e1d44bbad965defc60a3d7c365e89fb2ce6171f1d8d55",
+      "current_sha256": "4ae78622e989d688aa0e1d44bbad965defc60a3d7c365e89fb2ce6171f1d8d55"
+    },
+    {
+      "path": "Codec/allocator.c",
+      "upstream_path": "Codec/allocator.c",
+      "sha256": "05c38581d03689f04d31fc195287e4731ee4f6c23011351698ae983ce9936bb8",
+      "current_sha256": "05c38581d03689f04d31fc195287e4731ee4f6c23011351698ae983ce9936bb8"
+    },
+    {
+      "path": "Codec/allocator.h",
+      "upstream_path": "Codec/allocator.h",
+      "sha256": "e0f988443757bfd17a711514f328396c67c5d584528624d8d2eeb83d502d31cc",
+      "current_sha256": "e0f988443757bfd17a711514f328396c67c5d584528624d8d2eeb83d502d31cc"
+    },
+    {
+      "path": "Codec/bandfile.c",
+      "upstream_path": "Codec/bandfile.c",
+      "sha256": "70e7cd8e3d33fa86a053847c380c53fc033478b21b44575ca7e06bbea58cbad6",
+      "current_sha256": "70e7cd8e3d33fa86a053847c380c53fc033478b21b44575ca7e06bbea58cbad6"
+    },
+    {
+      "path": "Codec/bandfile.h",
+      "upstream_path": "Codec/bandfile.h",
+      "sha256": "a8ad594093a023a8235a07e3c957f0933f8a5d493a92bafe907e6c4f909039ea",
+      "current_sha256": "a8ad594093a023a8235a07e3c957f0933f8a5d493a92bafe907e6c4f909039ea"
+    },
+    {
+      "path": "Codec/bayer.c",
+      "upstream_path": "Codec/bayer.c",
+      "sha256": "702de7d5611d2ef7e5220447206fd30a585245ac8bd9cc66c17a3ba02953dfef",
+      "current_sha256": "702de7d5611d2ef7e5220447206fd30a585245ac8bd9cc66c17a3ba02953dfef"
+    },
+    {
+      "path": "Codec/bayer.h",
+      "upstream_path": "Codec/bayer.h",
+      "sha256": "959f34c1280e27c3b0abcdfbbe9c245041f1b6e8966026fea33d1d8a146fc46b",
+      "current_sha256": "959f34c1280e27c3b0abcdfbbe9c245041f1b6e8966026fea33d1d8a146fc46b"
+    },
+    {
+      "path": "Codec/bitstream.c",
+      "upstream_path": "Codec/bitstream.c",
+      "sha256": "bcbeed32c1d5ad640c48fa8f7a7974c5a87f80a1c2fd2f7ccabb9e9d13ee802d",
+      "current_sha256": "bcbeed32c1d5ad640c48fa8f7a7974c5a87f80a1c2fd2f7ccabb9e9d13ee802d"
+    },
+    {
+      "path": "Codec/bitstream.h",
+      "upstream_path": "Codec/bitstream.h",
+      "sha256": "5e0e0dac460293cef151e65a1e951197c94331871ef635247b476dd701020df7",
+      "current_sha256": "5e0e0dac460293cef151e65a1e951197c94331871ef635247b476dd701020df7"
+    },
+    {
+      "path": "Codec/buffer.c",
+      "upstream_path": "Codec/buffer.c",
+      "sha256": "4de9e0e92417ba38d58843719c152aee1444b3e9749a3fb1ceb310f452e808ea",
+      "current_sha256": "4de9e0e92417ba38d58843719c152aee1444b3e9749a3fb1ceb310f452e808ea"
+    },
+    {
+      "path": "Codec/buffer.h",
+      "upstream_path": "Codec/buffer.h",
+      "sha256": "8fe121a32fc0af8b0f97df52b7cdbbc6ae4eff4bf73c8dd04ac389301b55de9e",
+      "current_sha256": "8fe121a32fc0af8b0f97df52b7cdbbc6ae4eff4bf73c8dd04ac389301b55de9e"
+    },
+    {
+      "path": "Codec/codebooks.c",
+      "upstream_path": "Codec/codebooks.c",
+      "sha256": "c0df5850b167a8fbb356420435910ea7652ec6c60bf8fb7c635759d53c594ef6",
+      "current_sha256": "c0df5850b167a8fbb356420435910ea7652ec6c60bf8fb7c635759d53c594ef6"
+    },
+    {
+      "path": "Codec/codebooks.h",
+      "upstream_path": "Codec/codebooks.h",
+      "sha256": "6098a9f784b9a1101442c2d15b7f7df2c28fc7cd5681cf29adcabbb90c702e82",
+      "current_sha256": "6098a9f784b9a1101442c2d15b7f7df2c28fc7cd5681cf29adcabbb90c702e82"
+    },
+    {
+      "path": "Codec/codec.c",
+      "upstream_path": "Codec/codec.c",
+      "sha256": "3115d76debf130d08097edcb37f5253389ca15a683376e736de72af4223cf4cb",
+      "current_sha256": "3115d76debf130d08097edcb37f5253389ca15a683376e736de72af4223cf4cb"
+    },
+    {
+      "path": "Codec/codec.h",
+      "upstream_path": "Codec/codec.h",
+      "sha256": "aad8911c49ada10fb962fd061aaf841a434e0e023d265e8aa777e2f8cb1dd19f",
+      "current_sha256": "aad8911c49ada10fb962fd061aaf841a434e0e023d265e8aa777e2f8cb1dd19f"
+    },
+    {
+      "path": "Codec/color.h",
+      "upstream_path": "Codec/color.h",
+      "sha256": "54c9352ad289ab1ca18ffa9db05a6934b6b05be3a327c2edc693c808361d525b",
+      "current_sha256": "54c9352ad289ab1ca18ffa9db05a6934b6b05be3a327c2edc693c808361d525b"
+    },
+    {
+      "path": "Codec/config.h",
+      "upstream_path": "Codec/config.h",
+      "sha256": "53d038c2850b878cf579ffbb4db3b76d83bb74964bbd0d4a358d579550fc477f",
+      "current_sha256": "53d038c2850b878cf579ffbb4db3b76d83bb74964bbd0d4a358d579550fc477f"
+    },
+    {
+      "path": "Codec/convert.c",
+      "upstream_path": "Codec/convert.c",
+      "sha256": "18c6b1eb7331c9631d69bab7187ce592932689be8f6ad19c7fd2a0996ed24cb4",
+      "current_sha256": "18c6b1eb7331c9631d69bab7187ce592932689be8f6ad19c7fd2a0996ed24cb4"
+    },
+    {
+      "path": "Codec/convert.h",
+      "upstream_path": "Codec/convert.h",
+      "sha256": "de9b037e3aece2d3e9f6ab8f760f4703f3ae34c5814bbb8ab37ce696eb425998",
+      "current_sha256": "de9b037e3aece2d3e9f6ab8f760f4703f3ae34c5814bbb8ab37ce696eb425998"
+    },
+    {
+      "path": "Codec/counter.h",
+      "upstream_path": "Codec/counter.h",
+      "sha256": "ff0703022234400854d993c9570ddeff1935e43c1805f574e0a25cc6ca53d055",
+      "current_sha256": "ff0703022234400854d993c9570ddeff1935e43c1805f574e0a25cc6ca53d055"
+    },
+    {
+      "path": "Codec/cpuid.c",
+      "upstream_path": "Codec/cpuid.c",
+      "sha256": "9d08fcd3045518fbfc08f2a2c8082fd46aa8aed112aeab218ff03c09c5241e00",
+      "current_sha256": "9d08fcd3045518fbfc08f2a2c8082fd46aa8aed112aeab218ff03c09c5241e00"
+    },
+    {
+      "path": "Codec/cpuid.h",
+      "upstream_path": "Codec/cpuid.h",
+      "sha256": "3881614654235fe78217eb059d8c79687196e28ee4a3649879f19bf3d5c6974e",
+      "current_sha256": "3881614654235fe78217eb059d8c79687196e28ee4a3649879f19bf3d5c6974e"
+    },
+    {
+      "path": "Codec/debug.c",
+      "upstream_path": "Codec/debug.c",
+      "sha256": "01a68c9e7f48ab44fb1a5001de676f57a426519549915da215349f6ad928fdc0",
+      "current_sha256": "01a68c9e7f48ab44fb1a5001de676f57a426519549915da215349f6ad928fdc0"
+    },
+    {
+      "path": "Codec/debug.h",
+      "upstream_path": "Codec/debug.h",
+      "sha256": "5336eb6a77fa768b77adff88142a62fe7a72164a53212bc233ec11b8a99426b5",
+      "current_sha256": "5336eb6a77fa768b77adff88142a62fe7a72164a53212bc233ec11b8a99426b5"
+    },
+    {
+      "path": "Codec/decoder.c",
+      "upstream_path": "Codec/decoder.c",
+      "sha256": "acd477cb72bd314cda2d088e5a37fb956810e2f27ec893eb6272abc33fc511a6",
+      "current_sha256": "acd477cb72bd314cda2d088e5a37fb956810e2f27ec893eb6272abc33fc511a6"
+    },
+    {
+      "path": "Codec/decoder.h",
+      "upstream_path": "Codec/decoder.h",
+      "sha256": "6a6b72b5c88882317f196ce1b70458a63865597619f1b91c78b88536498a5e33",
+      "current_sha256": "6a6b72b5c88882317f196ce1b70458a63865597619f1b91c78b88536498a5e33"
+    },
+    {
+      "path": "Codec/dither.c",
+      "upstream_path": "Codec/dither.c",
+      "sha256": "b3b2a5b25a2badfa94806511dd8031920df46e8cf02ca4e238b26f12c199da5e",
+      "current_sha256": "b3b2a5b25a2badfa94806511dd8031920df46e8cf02ca4e238b26f12c199da5e"
+    },
+    {
+      "path": "Codec/dither.h",
+      "upstream_path": "Codec/dither.h",
+      "sha256": "f0d6399fa926f510b4ae6964caa995376184e9a0bdf9944eeac8fb1a6381eaff",
+      "current_sha256": "f0d6399fa926f510b4ae6964caa995376184e9a0bdf9944eeac8fb1a6381eaff"
+    },
+    {
+      "path": "Codec/draw.c",
+      "upstream_path": "Codec/draw.c",
+      "sha256": "3d8b4e72c0d93d7dd93399f284ba573c61a0108ab6105967eba255bc4817dc7e",
+      "current_sha256": "3d8b4e72c0d93d7dd93399f284ba573c61a0108ab6105967eba255bc4817dc7e"
+    },
+    {
+      "path": "Codec/draw.h",
+      "upstream_path": "Codec/draw.h",
+      "sha256": "896c963c7d9a3ba752ed0e717f00dc6d6e67b031a7b14f17c070a7a7885422f1",
+      "current_sha256": "896c963c7d9a3ba752ed0e717f00dc6d6e67b031a7b14f17c070a7a7885422f1"
+    },
+    {
+      "path": "Codec/dump.c",
+      "upstream_path": "Codec/dump.c",
+      "sha256": "6bb8171f7981fd827646a444c0f71107ac1be3012356b04e84f1a791ecdce37c",
+      "current_sha256": "6bb8171f7981fd827646a444c0f71107ac1be3012356b04e84f1a791ecdce37c"
+    },
+    {
+      "path": "Codec/dump.h",
+      "upstream_path": "Codec/dump.h",
+      "sha256": "9b5e46ebef984f4962a46ee1dc20ad8855f1245fcd6e4a50859b2dee41d8c90c",
+      "current_sha256": "9b5e46ebef984f4962a46ee1dc20ad8855f1245fcd6e4a50859b2dee41d8c90c"
+    },
+    {
+      "path": "Codec/encoder.c",
+      "upstream_path": "Codec/encoder.c",
+      "sha256": "99478b9eafacc50b1fd96a7c09dd19ed19037bd6c86f4ebcb512c1be12811be6",
+      "current_sha256": "99478b9eafacc50b1fd96a7c09dd19ed19037bd6c86f4ebcb512c1be12811be6"
+    },
+    {
+      "path": "Codec/encoder.h",
+      "upstream_path": "Codec/encoder.h",
+      "sha256": "25134b4d2818ee362c7b1fb4df191f07a715decf3e622f9c8373e3e5b39790dd",
+      "current_sha256": "25134b4d2818ee362c7b1fb4df191f07a715decf3e622f9c8373e3e5b39790dd"
+    },
+    {
+      "path": "Codec/entropy_threading.c",
+      "upstream_path": "Codec/entropy_threading.c",
+      "sha256": "32033d23498f33ee11d4e032ad46b90a426c3458fb3c4e9a01efab49d5da9874",
+      "current_sha256": "32033d23498f33ee11d4e032ad46b90a426c3458fb3c4e9a01efab49d5da9874"
+    },
+    {
+      "path": "Codec/error.h",
+      "upstream_path": "Codec/error.h",
+      "sha256": "b93b7670f24db52256f138e8be5196d63bef0bcec21735191458d8d0ebce680b",
+      "current_sha256": "b93b7670f24db52256f138e8be5196d63bef0bcec21735191458d8d0ebce680b"
+    },
+    {
+      "path": "Codec/exception.cpp",
+      "upstream_path": "Codec/exception.cpp",
+      "sha256": "07f2565fcc2dd476380cb962f9359af23e8f50b8cb76d76a2f343cd389226c25",
+      "current_sha256": "07f2565fcc2dd476380cb962f9359af23e8f50b8cb76d76a2f343cd389226c25"
+    },
+    {
+      "path": "Codec/exception.h",
+      "upstream_path": "Codec/exception.h",
+      "sha256": "6268d0ba3437dbbbdff21a495ec79dc47b259e8d077b0222e250e4a5adc9a806",
+      "current_sha256": "6268d0ba3437dbbbdff21a495ec79dc47b259e8d077b0222e250e4a5adc9a806"
+    },
+    {
+      "path": "Codec/filter.c",
+      "upstream_path": "Codec/filter.c",
+      "sha256": "2f80479a83df8f30a1fcdcc3e5f2f1be2c5627f8c42326fcb7edab814733f402",
+      "current_sha256": "2f80479a83df8f30a1fcdcc3e5f2f1be2c5627f8c42326fcb7edab814733f402"
+    },
+    {
+      "path": "Codec/filter.h",
+      "upstream_path": "Codec/filter.h",
+      "sha256": "ca496f459839ea11c1ec1be2996870b2cd3f8dd529933baa37a9d764410e9960",
+      "current_sha256": "ca496f459839ea11c1ec1be2996870b2cd3f8dd529933baa37a9d764410e9960"
+    },
+    {
+      "path": "Codec/frame.c",
+      "upstream_path": "Codec/frame.c",
+      "sha256": "cf9d60588371a59da5d4b76a3def2327f336b62a96a6f356d0ecfbdb198eb094",
+      "current_sha256": "cf9d60588371a59da5d4b76a3def2327f336b62a96a6f356d0ecfbdb198eb094"
+    },
+    {
+      "path": "Codec/frame.h",
+      "upstream_path": "Codec/frame.h",
+      "sha256": "3c6325d3b4e0d1cb5934ce1674bb9e6c8e473dadf1fdfb6992016cd614d9b904",
+      "current_sha256": "3c6325d3b4e0d1cb5934ce1674bb9e6c8e473dadf1fdfb6992016cd614d9b904"
+    },
+    {
+      "path": "Codec/image.c",
+      "upstream_path": "Codec/image.c",
+      "sha256": "b992ebf126f7ef8dceb478f62613f611b0f028d8250730b4b9b13467ad3c6769",
+      "current_sha256": "b992ebf126f7ef8dceb478f62613f611b0f028d8250730b4b9b13467ad3c6769"
+    },
+    {
+      "path": "Codec/image.h",
+      "upstream_path": "Codec/image.h",
+      "sha256": "93ed2e580030274dda46257eaf08ac90717f2a526ccc11fb5b471dcdb3bf1d52",
+      "current_sha256": "93ed2e580030274dda46257eaf08ac90717f2a526ccc11fb5b471dcdb3bf1d52"
+    },
+    {
+      "path": "Codec/keyframes.c",
+      "upstream_path": "Codec/keyframes.c",
+      "sha256": "d337505a79f3ec5e1c29065607e62ca2f6e9da1885a039fc351449ff0e9715cf",
+      "current_sha256": "d337505a79f3ec5e1c29065607e62ca2f6e9da1885a039fc351449ff0e9715cf"
+    },
+    {
+      "path": "Codec/keyframes.h",
+      "upstream_path": "Codec/keyframes.h",
+      "sha256": "f022cec63b7414a6e89b7a8310358f30ee664028f80d131cf35424e45e92b17f",
+      "current_sha256": "f022cec63b7414a6e89b7a8310358f30ee664028f80d131cf35424e45e92b17f"
+    },
+    {
+      "path": "Codec/lutpath.cpp",
+      "upstream_path": "Codec/lutpath.cpp",
+      "sha256": "52f8bc03f446a3b20f67a78e578e763a58d31ccf608529b239771126bedbfb7f",
+      "current_sha256": "52f8bc03f446a3b20f67a78e578e763a58d31ccf608529b239771126bedbfb7f"
+    },
+    {
+      "path": "Codec/lutpath.h",
+      "upstream_path": "Codec/lutpath.h",
+      "sha256": "74c0bbcd0d41cdd86437c861c1df72702e938651cd180e9c4a73a55d4416c83b",
+      "current_sha256": "74c0bbcd0d41cdd86437c861c1df72702e938651cd180e9c4a73a55d4416c83b"
+    },
+    {
+      "path": "Codec/metadata.c",
+      "upstream_path": "Codec/metadata.c",
+      "sha256": "2802840093297b68cf7a07c39eafedce22f93306dc7b8cbea611efb9f8382e73",
+      "current_sha256": "2802840093297b68cf7a07c39eafedce22f93306dc7b8cbea611efb9f8382e73"
+    },
+    {
+      "path": "Codec/metadata.h",
+      "upstream_path": "Codec/metadata.h",
+      "sha256": "d0a492bbf77a1877736df9c61e611fca2321163bd6aca042f3a332ab673b7890",
+      "current_sha256": "d0a492bbf77a1877736df9c61e611fca2321163bd6aca042f3a332ab673b7890"
+    },
+    {
+      "path": "Codec/quantize.c",
+      "upstream_path": "Codec/quantize.c",
+      "sha256": "a02f10aa6fce80df378adda041a15583c90b9f3fe95ec52bb2bc202f53e1dfa5",
+      "current_sha256": "a02f10aa6fce80df378adda041a15583c90b9f3fe95ec52bb2bc202f53e1dfa5"
+    },
+    {
+      "path": "Codec/quantize.h",
+      "upstream_path": "Codec/quantize.h",
+      "sha256": "3a956cae47cf398bbad1a4ea20c26e37d90ce74bf5c76a936db4d01b61fa67c9",
+      "current_sha256": "3a956cae47cf398bbad1a4ea20c26e37d90ce74bf5c76a936db4d01b61fa67c9"
+    },
+    {
+      "path": "Codec/recursive.c",
+      "upstream_path": "Codec/recursive.c",
+      "sha256": "e4d033810faa880c9097cc56f5fd4a5cad74799c393852d5e6a97d9eec3de8f9",
+      "current_sha256": "e4d033810faa880c9097cc56f5fd4a5cad74799c393852d5e6a97d9eec3de8f9"
+    },
+    {
+      "path": "Codec/recursive.h",
+      "upstream_path": "Codec/recursive.h",
+      "sha256": "73787490a6db208e4036cb2d88f9659165f9724ba92359ba66f608f92a478a36",
+      "current_sha256": "73787490a6db208e4036cb2d88f9659165f9724ba92359ba66f608f92a478a36"
+    },
+    {
+      "path": "Codec/scanner.c",
+      "upstream_path": "Codec/scanner.c",
+      "sha256": "255be9fb0f58be043b2dad64ed1eff029fdd0a92f522f3ecb0951e134770935c",
+      "current_sha256": "255be9fb0f58be043b2dad64ed1eff029fdd0a92f522f3ecb0951e134770935c"
+    },
+    {
+      "path": "Codec/scanner.h",
+      "upstream_path": "Codec/scanner.h",
+      "sha256": "33b0c0fb14c485954410e1f0971190d2aa9c0e66eb691b2c345f913b873cd459",
+      "current_sha256": "33b0c0fb14c485954410e1f0971190d2aa9c0e66eb691b2c345f913b873cd459"
+    },
+    {
+      "path": "Codec/spatial.c",
+      "upstream_path": "Codec/spatial.c",
+      "sha256": "97555d73195289b7a73521c0ffa52b4e824d31792b36d9f33a6d144775821ff9",
+      "current_sha256": "97555d73195289b7a73521c0ffa52b4e824d31792b36d9f33a6d144775821ff9"
+    },
+    {
+      "path": "Codec/spatial.h",
+      "upstream_path": "Codec/spatial.h",
+      "sha256": "9efa337e1a6235153c86c3280f75ec925a40619c01a9b7860af77c6bd88fc9ff",
+      "current_sha256": "9efa337e1a6235153c86c3280f75ec925a40619c01a9b7860af77c6bd88fc9ff"
+    },
+    {
+      "path": "Codec/stats.c",
+      "upstream_path": "Codec/stats.c",
+      "sha256": "6b317c5f20a2f5a88854bfc011378fa1c941d90f8b754769e1ddd255c997cd49",
+      "current_sha256": "6b317c5f20a2f5a88854bfc011378fa1c941d90f8b754769e1ddd255c997cd49"
+    },
+    {
+      "path": "Codec/stats.h",
+      "upstream_path": "Codec/stats.h",
+      "sha256": "138670d30be93e60592112441f789b4498e602d47594bd11cc91ae81de63a48a",
+      "current_sha256": "138670d30be93e60592112441f789b4498e602d47594bd11cc91ae81de63a48a"
+    },
+    {
+      "path": "Codec/stdafx.h",
+      "upstream_path": "Codec/stdafx.h",
+      "sha256": "60505aca04ad45581a0ad9662f1e98c28216f32c7ec7e4249d2c2e66ea171f02",
+      "current_sha256": "60505aca04ad45581a0ad9662f1e98c28216f32c7ec7e4249d2c2e66ea171f02"
+    },
+    {
+      "path": "Codec/swap.c",
+      "upstream_path": "Codec/swap.c",
+      "sha256": "a74ba009ee2015514c85fb359375418afcf4ec10eef90b95a017ac33dd828289",
+      "current_sha256": "a74ba009ee2015514c85fb359375418afcf4ec10eef90b95a017ac33dd828289"
+    },
+    {
+      "path": "Codec/swap.h",
+      "upstream_path": "Codec/swap.h",
+      "sha256": "60639143fafc8c49eeb9c8465eb56d5a772a3d845dce9c3b04631a1f4d1956e4",
+      "current_sha256": "60639143fafc8c49eeb9c8465eb56d5a772a3d845dce9c3b04631a1f4d1956e4"
+    },
+    {
+      "path": "Codec/temporal.c",
+      "upstream_path": "Codec/temporal.c",
+      "sha256": "c4e237f49f02cb9236c1a7eb08c54d2b943189ccb29a74648f9941513504ad87",
+      "current_sha256": "c4e237f49f02cb9236c1a7eb08c54d2b943189ccb29a74648f9941513504ad87"
+    },
+    {
+      "path": "Codec/temporal.h",
+      "upstream_path": "Codec/temporal.h",
+      "sha256": "dd94bd891292117294d32e4c2f93cc2fbe5e4641fdcc4e4e4c318dc2f8779384",
+      "current_sha256": "dd94bd891292117294d32e4c2f93cc2fbe5e4641fdcc4e4e4c318dc2f8779384"
+    },
+    {
+      "path": "Codec/thread.c",
+      "upstream_path": "Codec/thread.c",
+      "sha256": "1a86b0de39c8b36f929f22544160dadada550c78de6f0ebffb6ea954588cbdf9",
+      "current_sha256": "1a86b0de39c8b36f929f22544160dadada550c78de6f0ebffb6ea954588cbdf9"
+    },
+    {
+      "path": "Codec/thread.h",
+      "upstream_path": "Codec/thread.h",
+      "sha256": "0ce8920ec264f7f0ed5f3dae773a9414289687b03b60c4ffebbd6a5afb08881b",
+      "current_sha256": "0ce8920ec264f7f0ed5f3dae773a9414289687b03b60c4ffebbd6a5afb08881b"
+    },
+    {
+      "path": "Codec/thumbnail.c",
+      "upstream_path": "Codec/thumbnail.c",
+      "sha256": "65a0125712f80b2aad739cf3c62fc23eaf190fe82af2b49d57c3813726606b1f",
+      "current_sha256": "65a0125712f80b2aad739cf3c62fc23eaf190fe82af2b49d57c3813726606b1f"
+    },
+    {
+      "path": "Codec/thumbnail.h",
+      "upstream_path": "Codec/thumbnail.h",
+      "sha256": "0d7a7260d18af60a1a3ae56339f6761e7139d74611aff8b5f0c3742f08e5ca5c",
+      "current_sha256": "0d7a7260d18af60a1a3ae56339f6761e7139d74611aff8b5f0c3742f08e5ca5c"
+    },
+    {
+      "path": "Codec/timing.c",
+      "upstream_path": "Codec/timing.c",
+      "sha256": "fd956eab84f52a62c7181d2b74e4440bf7e35811f64f0c9ec9980ad44b97e9f6",
+      "current_sha256": "fd956eab84f52a62c7181d2b74e4440bf7e35811f64f0c9ec9980ad44b97e9f6"
+    },
+    {
+      "path": "Codec/timing.h",
+      "upstream_path": "Codec/timing.h",
+      "sha256": "9d880cd013795d434861f063a2e245dc86902f3eb439ea21eef611edea149b12",
+      "current_sha256": "9d880cd013795d434861f063a2e245dc86902f3eb439ea21eef611edea149b12"
+    },
+    {
+      "path": "Codec/vlc.c",
+      "upstream_path": "Codec/vlc.c",
+      "sha256": "14f39901effb9c8024ff6537f8d5079966cb9e56faf9e18fd0c809e4ea33ed8d",
+      "current_sha256": "14f39901effb9c8024ff6537f8d5079966cb9e56faf9e18fd0c809e4ea33ed8d"
+    },
+    {
+      "path": "Codec/vlc.h",
+      "upstream_path": "Codec/vlc.h",
+      "sha256": "4fd9271a8997f0c372c9f1d29c1082c69c4755285670563b90b8c79d069e2f6c",
+      "current_sha256": "4fd9271a8997f0c372c9f1d29c1082c69c4755285670563b90b8c79d069e2f6c"
+    },
+    {
+      "path": "Codec/wavelet.c",
+      "upstream_path": "Codec/wavelet.c",
+      "sha256": "62b3db074854a3df5ae82a6eeb1291332617706123c377774ccc5330731991fd",
+      "current_sha256": "62b3db074854a3df5ae82a6eeb1291332617706123c377774ccc5330731991fd"
+    },
+    {
+      "path": "Codec/wavelet.h",
+      "upstream_path": "Codec/wavelet.h",
+      "sha256": "d0032a2aa8bc05b1460733909027b2cd451e150b01ca19ab393cea1f47402309",
+      "current_sha256": "d0032a2aa8bc05b1460733909027b2cd451e150b01ca19ab393cea1f47402309"
+    },
+    {
+      "path": "Common/AVIExtendedHeader.h",
+      "upstream_path": "Common/AVIExtendedHeader.h",
+      "sha256": "cae3a4ac4b917312eec98d1f3a4e9d825fd5bbcfcb95735636dca04e2987498a",
+      "current_sha256": "cae3a4ac4b917312eec98d1f3a4e9d825fd5bbcfcb95735636dca04e2987498a"
+    },
+    {
+      "path": "Common/CFHDAllocator.h",
+      "upstream_path": "Common/CFHDAllocator.h",
+      "sha256": "72ff21268632c11b86453c05e1a6fb7d5397e8822e537d2694ecbe7c2e4392ec",
+      "current_sha256": "72ff21268632c11b86453c05e1a6fb7d5397e8822e537d2694ecbe7c2e4392ec"
+    },
+    {
+      "path": "Common/CFHDDecoder.h",
+      "upstream_path": "Common/CFHDDecoder.h",
+      "sha256": "6da9bc2e31f6384e67558ad68566b364a439cbf3b9258e06430793c9c40d9cc2",
+      "current_sha256": "6da9bc2e31f6384e67558ad68566b364a439cbf3b9258e06430793c9c40d9cc2"
+    },
+    {
+      "path": "Common/CFHDEncoder.h",
+      "upstream_path": "Common/CFHDEncoder.h",
+      "sha256": "715088450d6a72cf015775354515d79dd411368f1cbed3e27efe7c463b9b4190",
+      "current_sha256": "715088450d6a72cf015775354515d79dd411368f1cbed3e27efe7c463b9b4190"
+    },
+    {
+      "path": "Common/CFHDError.h",
+      "upstream_path": "Common/CFHDError.h",
+      "sha256": "80083b08cc1322d1c3f4d07c4410c6d0716327e45fbd5791321bbca716dded75",
+      "current_sha256": "80083b08cc1322d1c3f4d07c4410c6d0716327e45fbd5791321bbca716dded75"
+    },
+    {
+      "path": "Common/CFHDMetadata.h",
+      "upstream_path": "Common/CFHDMetadata.h",
+      "sha256": "4e92ce7991b6df0c97e5815e51f9a648b618aed83acdb83e660dce2b8b84da49",
+      "current_sha256": "4e92ce7991b6df0c97e5815e51f9a648b618aed83acdb83e660dce2b8b84da49"
+    },
+    {
+      "path": "Common/CFHDMetadataTags.h",
+      "upstream_path": "Common/CFHDMetadataTags.h",
+      "sha256": "672ff16f8036f2cd059cc6e205e0b3750fb3dacb30f3a5b06adc06c57d18dd92",
+      "current_sha256": "672ff16f8036f2cd059cc6e205e0b3750fb3dacb30f3a5b06adc06c57d18dd92"
+    },
+    {
+      "path": "Common/CFHDSampleHeader.h",
+      "upstream_path": "Common/CFHDSampleHeader.h",
+      "sha256": "ab810222a4dee390af52ab54d9942b99a5cd6fc39f1b3eaaa2896d2f183aa013",
+      "current_sha256": "ab810222a4dee390af52ab54d9942b99a5cd6fc39f1b3eaaa2896d2f183aa013"
+    },
+    {
+      "path": "Common/CFHDTypes.h",
+      "upstream_path": "Common/CFHDTypes.h",
+      "sha256": "777d0319f3cff8c64d9c10682fd06d654df826ee6108f150cd0223f2cbafcad2",
+      "current_sha256": "777d0319f3cff8c64d9c10682fd06d654df826ee6108f150cd0223f2cbafcad2"
+    },
+    {
+      "path": "Common/Condition.h",
+      "upstream_path": "Common/Condition.h",
+      "sha256": "a5faec09401a1313fcc990604fc7cd476ae44de889b80f64c07c8d12991ac7d4",
+      "current_sha256": "a5faec09401a1313fcc990604fc7cd476ae44de889b80f64c07c8d12991ac7d4"
+    },
+    {
+      "path": "Common/IAllocator.h",
+      "upstream_path": "Common/IAllocator.h",
+      "sha256": "041471d5a52876753891a62326ba28546cac0fd2fff9f483554288fbc96f709f",
+      "current_sha256": "041471d5a52876753891a62326ba28546cac0fd2fff9f483554288fbc96f709f"
+    },
+    {
+      "path": "Common/Lock.h",
+      "upstream_path": "Common/Lock.h",
+      "sha256": "3692d6446f69a8e8b0ad6c99a0fbb9867a688e5c44658049176b58440f4217d4",
+      "current_sha256": "3692d6446f69a8e8b0ad6c99a0fbb9867a688e5c44658049176b58440f4217d4"
+    },
+    {
+      "path": "Common/MessageQueue.cpp",
+      "upstream_path": "Common/MessageQueue.cpp",
+      "sha256": "ae1d0383ac0c0161a822120c39a96480279ba1291e56113303eab021019640e6",
+      "current_sha256": "ae1d0383ac0c0161a822120c39a96480279ba1291e56113303eab021019640e6"
+    },
+    {
+      "path": "Common/MessageQueue.h",
+      "upstream_path": "Common/MessageQueue.h",
+      "sha256": "d67b9c5625f924cbf0d103d731342cc0e27535922e7915a3e6f781516aca7c77",
+      "current_sha256": "d67b9c5625f924cbf0d103d731342cc0e27535922e7915a3e6f781516aca7c77"
+    },
+    {
+      "path": "Common/SampleMetadata.h",
+      "upstream_path": "Common/SampleMetadata.h",
+      "sha256": "901f3f9bf49d2363687102b577feadec4536003797c775d95ccb71be885e7e9b",
+      "current_sha256": "901f3f9bf49d2363687102b577feadec4536003797c775d95ccb71be885e7e9b"
+    },
+    {
+      "path": "Common/StdAfx.h",
+      "upstream_path": "Common/StdAfx.h",
+      "sha256": "0358be3ef0c0c737b428464fa49e15dcaa3914686b8b6229f8c06deac9befa58",
+      "current_sha256": "0358be3ef0c0c737b428464fa49e15dcaa3914686b8b6229f8c06deac9befa58"
+    },
+    {
+      "path": "Common/ThreadMessage.cpp",
+      "upstream_path": "Common/ThreadMessage.cpp",
+      "sha256": "48d1c1bd059e27fa01e5e035ba957508b71f08222052f7397df8fd4a7732b946",
+      "current_sha256": "48d1c1bd059e27fa01e5e035ba957508b71f08222052f7397df8fd4a7732b946"
+    },
+    {
+      "path": "Common/ThreadMessage.h",
+      "upstream_path": "Common/ThreadMessage.h",
+      "sha256": "74ce4bddf9a263a92c6bd3ddef59705c8b6b2710e6a1e89cca16f65312e967be",
+      "current_sha256": "74ce4bddf9a263a92c6bd3ddef59705c8b6b2710e6a1e89cca16f65312e967be"
+    },
+    {
+      "path": "Common/ThreadPool.cpp",
+      "upstream_path": "Common/ThreadPool.cpp",
+      "sha256": "2b59edce78b76c64f2bef673d657b2469ca6eb4a2af76c53a14bc60df562f1d6",
+      "current_sha256": "2b59edce78b76c64f2bef673d657b2469ca6eb4a2af76c53a14bc60df562f1d6"
+    },
+    {
+      "path": "Common/ThreadPool.h",
+      "upstream_path": "Common/ThreadPool.h",
+      "sha256": "0939cbafdc21e531d69131ffa2387e02dea88453f6591b544df94fc10b128cad",
+      "current_sha256": "0939cbafdc21e531d69131ffa2387e02dea88453f6591b544df94fc10b128cad"
+    },
+    {
+      "path": "Common/fsm17.inc",
+      "upstream_path": "Common/fsm17.inc",
+      "sha256": "40719a84fac3fe4e05ce17dda4da4ffe1c18963439e06b99e6a4b7eafcc80379",
+      "current_sha256": "40719a84fac3fe4e05ce17dda4da4ffe1c18963439e06b99e6a4b7eafcc80379"
+    },
+    {
+      "path": "Common/fsm18.inc",
+      "upstream_path": "Common/fsm18.inc",
+      "sha256": "38570557eb3084fa17aaa55fa2b5cc3854c3f9916d8f19d39d5b91cf5c8cffa8",
+      "current_sha256": "38570557eb3084fa17aaa55fa2b5cc3854c3f9916d8f19d39d5b91cf5c8cffa8"
+    },
+    {
+      "path": "Common/fsm9.inc",
+      "upstream_path": "Common/fsm9.inc",
+      "sha256": "5f3b5c57a8a71a4dbb82d4e2479e97e41d9607b21c72273c5e93ec55dee4893d",
+      "current_sha256": "5f3b5c57a8a71a4dbb82d4e2479e97e41d9607b21c72273c5e93ec55dee4893d"
+    },
+    {
+      "path": "Common/macdefs.h",
+      "upstream_path": "Common/macdefs.h",
+      "sha256": "9be9fd328a77721fa5a9993080248f70568d1c53b58792d121db0de1665e7b3c",
+      "current_sha256": "9be9fd328a77721fa5a9993080248f70568d1c53b58792d121db0de1665e7b3c"
+    },
+    {
+      "path": "Common/table17.inc",
+      "upstream_path": "Common/table17.inc",
+      "sha256": "678c9a99b4362d09f305e881887c7c9efbc237682e3d6389bf95b24de6087dd3",
+      "current_sha256": "678c9a99b4362d09f305e881887c7c9efbc237682e3d6389bf95b24de6087dd3"
+    },
+    {
+      "path": "Common/table18.inc",
+      "upstream_path": "Common/table18.inc",
+      "sha256": "eab491a362042dbc5ed3f541c44c6a06b6e61f9e839166de4cff6fd4e237de4a",
+      "current_sha256": "eab491a362042dbc5ed3f541c44c6a06b6e61f9e839166de4cff6fd4e237de4a"
+    },
+    {
+      "path": "Common/table9.inc",
+      "upstream_path": "Common/table9.inc",
+      "sha256": "b45c6b4da9fdd2947258830ceca0ee033c0ff0b7ef5f9c3ff82e5916b7da914a",
+      "current_sha256": "b45c6b4da9fdd2947258830ceca0ee033c0ff0b7ef5f9c3ff82e5916b7da914a"
+    },
+    {
+      "path": "Common/ver.h",
+      "upstream_path": "Common/ver.h",
+      "sha256": "b7f348e8d827bccc1f29c3855544d54cfb091829f2085924b9d39baa0e80fb12",
+      "current_sha256": "b7f348e8d827bccc1f29c3855544d54cfb091829f2085924b9d39baa0e80fb12"
+    },
+    {
+      "path": "ConvertLib/Bilinear.cpp",
+      "upstream_path": "ConvertLib/Bilinear.cpp",
+      "sha256": "64616741235092c8a902b39a298513478c625489cf1d8883ccd3242cba09557e",
+      "current_sha256": "64616741235092c8a902b39a298513478c625489cf1d8883ccd3242cba09557e"
+    },
+    {
+      "path": "ConvertLib/Bilinear.h",
+      "upstream_path": "ConvertLib/Bilinear.h",
+      "sha256": "01602e8aee199cfadcc88bf23bfe051cba2d32d0a95f97daf751428575ff4055",
+      "current_sha256": "01602e8aee199cfadcc88bf23bfe051cba2d32d0a95f97daf751428575ff4055"
+    },
+    {
+      "path": "ConvertLib/ColorFlags.h",
+      "upstream_path": "ConvertLib/ColorFlags.h",
+      "sha256": "35c51c1fe3dea9908ea698c0d1c28d8b32da9d030c48e3ece55c09b84ee97f5f",
+      "current_sha256": "35c51c1fe3dea9908ea698c0d1c28d8b32da9d030c48e3ece55c09b84ee97f5f"
+    },
+    {
+      "path": "ConvertLib/ColorMatrix.cpp",
+      "upstream_path": "ConvertLib/ColorMatrix.cpp",
+      "sha256": "d181648322569cd809b96cb911e5b97224c0540450af6469c1446363d8748cce",
+      "current_sha256": "d181648322569cd809b96cb911e5b97224c0540450af6469c1446363d8748cce"
+    },
+    {
+      "path": "ConvertLib/ColorMatrix.h",
+      "upstream_path": "ConvertLib/ColorMatrix.h",
+      "sha256": "59a8a08539afe85fb5faf1b3bb9cc403e30870bc8203ed65d9f80e1e4f1ae480",
+      "current_sha256": "59a8a08539afe85fb5faf1b3bb9cc403e30870bc8203ed65d9f80e1e4f1ae480"
+    },
+    {
+      "path": "ConvertLib/ConvertLib.h",
+      "upstream_path": "ConvertLib/ConvertLib.h",
+      "sha256": "8d9bca0f2c642bd76feee6ea543b541d5a85c542436e5ac27c702152795dae18",
+      "current_sha256": "8d9bca0f2c642bd76feee6ea543b541d5a85c542436e5ac27c702152795dae18"
+    },
+    {
+      "path": "ConvertLib/ConvertYUV8.cpp",
+      "upstream_path": "ConvertLib/ConvertYUV8.cpp",
+      "sha256": "a8bd52186118d962930258a520a6703427309afc7a223bed9d385caef65cc429",
+      "current_sha256": "a8bd52186118d962930258a520a6703427309afc7a223bed9d385caef65cc429"
+    },
+    {
+      "path": "ConvertLib/ConvertYUV8.h",
+      "upstream_path": "ConvertLib/ConvertYUV8.h",
+      "sha256": "c170e804624eb1a72f6e9ce0e6ce7c675f18d0e8222d78372b84034214a9e6b2",
+      "current_sha256": "c170e804624eb1a72f6e9ce0e6ce7c675f18d0e8222d78372b84034214a9e6b2"
+    },
+    {
+      "path": "ConvertLib/DPXConverter.cpp",
+      "upstream_path": "ConvertLib/DPXConverter.cpp",
+      "sha256": "cde3ed3c620574ae3764ac1c29bcb241e934628805ee59fda35765f9a9a6f9c4",
+      "current_sha256": "cde3ed3c620574ae3764ac1c29bcb241e934628805ee59fda35765f9a9a6f9c4"
+    },
+    {
+      "path": "ConvertLib/DPXConverter.h",
+      "upstream_path": "ConvertLib/DPXConverter.h",
+      "sha256": "175d212a5af81f9d5236719da1033a67e6fe869105a1f74a413df8a9fd42ada6",
+      "current_sha256": "175d212a5af81f9d5236719da1033a67e6fe869105a1f74a413df8a9fd42ada6"
+    },
+    {
+      "path": "ConvertLib/ImageConverter.cpp",
+      "upstream_path": "ConvertLib/ImageConverter.cpp",
+      "sha256": "ba4b81e5a19746273418f34192163567579459ffd416a4e6ade00cac0db1cf6d",
+      "current_sha256": "ba4b81e5a19746273418f34192163567579459ffd416a4e6ade00cac0db1cf6d"
+    },
+    {
+      "path": "ConvertLib/ImageConverter.h",
+      "upstream_path": "ConvertLib/ImageConverter.h",
+      "sha256": "e0e464614a0367110fa00206852a41e627ccc38c9bcd5d8eaf3e724471523c11",
+      "current_sha256": "e0e464614a0367110fa00206852a41e627ccc38c9bcd5d8eaf3e724471523c11"
+    },
+    {
+      "path": "ConvertLib/ImageScaler.cpp",
+      "upstream_path": "ConvertLib/ImageScaler.cpp",
+      "sha256": "3a30302f08121b409ebf4236f1ce0e87def988eaff64059c37da32e402864e59",
+      "current_sha256": "3a30302f08121b409ebf4236f1ce0e87def988eaff64059c37da32e402864e59"
+    },
+    {
+      "path": "ConvertLib/ImageScaler.h",
+      "upstream_path": "ConvertLib/ImageScaler.h",
+      "sha256": "d3589391f5e04ad7598d7ad4b1f97644d195f156a311269c1cb8abf901b4a6d8",
+      "current_sha256": "d3589391f5e04ad7598d7ad4b1f97644d195f156a311269c1cb8abf901b4a6d8"
+    },
+    {
+      "path": "ConvertLib/MemAlloc.cpp",
+      "upstream_path": "ConvertLib/MemAlloc.cpp",
+      "sha256": "ddbe2095287d3c0be7fc434262b069823af60dd3e52ca98c6bf09da00ff1f864",
+      "current_sha256": "ddbe2095287d3c0be7fc434262b069823af60dd3e52ca98c6bf09da00ff1f864"
+    },
+    {
+      "path": "ConvertLib/MemAlloc.h",
+      "upstream_path": "ConvertLib/MemAlloc.h",
+      "sha256": "b88113fe24d471fc8a0ec166a22093a103a86665d6485f8555aa185a3d6fbe83",
+      "current_sha256": "b88113fe24d471fc8a0ec166a22093a103a86665d6485f8555aa185a3d6fbe83"
+    },
+    {
+      "path": "ConvertLib/StdAfx.h",
+      "upstream_path": "ConvertLib/StdAfx.h",
+      "sha256": "468e8d30b41e3f76b8421480fb3d7016a1431df1be63f315fa91eec9e358cf49",
+      "current_sha256": "468e8d30b41e3f76b8421480fb3d7016a1431df1be63f315fa91eec9e358cf49"
+    },
+    {
+      "path": "DecoderSDK/CFHDDecoder.cpp",
+      "upstream_path": "DecoderSDK/CFHDDecoder.cpp",
+      "sha256": "207dc3b9d2fede1d82509bc9d8f82407ff8930ad546e6880cf63da2fbc12c7c0",
+      "current_sha256": "207dc3b9d2fede1d82509bc9d8f82407ff8930ad546e6880cf63da2fbc12c7c0"
+    },
+    {
+      "path": "DecoderSDK/CFHDMetadata.cpp",
+      "upstream_path": "DecoderSDK/CFHDMetadata.cpp",
+      "sha256": "4b73496c65761c074201465e372b543d1ab89ef29f2ffa98fae7aaf0f144e830",
+      "current_sha256": "4b73496c65761c074201465e372b543d1ab89ef29f2ffa98fae7aaf0f144e830"
+    },
+    {
+      "path": "DecoderSDK/Conversion.cpp",
+      "upstream_path": "DecoderSDK/Conversion.cpp",
+      "sha256": "ed564ded15672ea8cf13700fa88f1203050be9de4bd4f7731d6b979aff7d042e",
+      "current_sha256": "ed564ded15672ea8cf13700fa88f1203050be9de4bd4f7731d6b979aff7d042e"
+    },
+    {
+      "path": "DecoderSDK/Conversion.h",
+      "upstream_path": "DecoderSDK/Conversion.h",
+      "sha256": "f46fefd09cfb9c3369ade2a621383c9445c62d12b8c963123393d476acd49cf4",
+      "current_sha256": "f46fefd09cfb9c3369ade2a621383c9445c62d12b8c963123393d476acd49cf4"
+    },
+    {
+      "path": "DecoderSDK/ISampleDecoder.cpp",
+      "upstream_path": "DecoderSDK/ISampleDecoder.cpp",
+      "sha256": "c99f4792ecd85195c2672921f1a15ada422999e6ef260cccdaaacad6a51e9d32",
+      "current_sha256": "c99f4792ecd85195c2672921f1a15ada422999e6ef260cccdaaacad6a51e9d32"
+    },
+    {
+      "path": "DecoderSDK/ISampleDecoder.h",
+      "upstream_path": "DecoderSDK/ISampleDecoder.h",
+      "sha256": "376cfc41983843af5521d6d176a2f6a4961dda63a735cabd74b81847fa298409",
+      "current_sha256": "376cfc41983843af5521d6d176a2f6a4961dda63a735cabd74b81847fa298409"
+    },
+    {
+      "path": "DecoderSDK/SampleDecoder.cpp",
+      "upstream_path": "DecoderSDK/SampleDecoder.cpp",
+      "sha256": "8589453e548645b5563269a64cb00bc25be2b684dc92457f1ea59b0d1b20acf8",
+      "current_sha256": "8589453e548645b5563269a64cb00bc25be2b684dc92457f1ea59b0d1b20acf8"
+    },
+    {
+      "path": "DecoderSDK/SampleDecoder.h",
+      "upstream_path": "DecoderSDK/SampleDecoder.h",
+      "sha256": "59795e5fe68d1440c8a52c8f0543f6539add6500865940b459f250b2a0bc1c69",
+      "current_sha256": "59795e5fe68d1440c8a52c8f0543f6539add6500865940b459f250b2a0bc1c69"
+    },
+    {
+      "path": "DecoderSDK/SampleMetadata.cpp",
+      "upstream_path": "DecoderSDK/SampleMetadata.cpp",
+      "sha256": "bda84a3b689587879b2e0d76ac9b23f253ffead858d512389dcd62e5c3043ab8",
+      "current_sha256": "bda84a3b689587879b2e0d76ac9b23f253ffead858d512389dcd62e5c3043ab8"
+    },
+    {
+      "path": "DecoderSDK/SampleMetadata.h",
+      "upstream_path": "DecoderSDK/SampleMetadata.h",
+      "sha256": "a85bd8e5be7f5b6d5958bddd3f9cd51e05a80a5392de04c4680df49ef7f4fc93",
+      "current_sha256": "a85bd8e5be7f5b6d5958bddd3f9cd51e05a80a5392de04c4680df49ef7f4fc93"
+    },
+    {
+      "path": "DecoderSDK/StdAfx.h",
+      "upstream_path": "DecoderSDK/StdAfx.h",
+      "sha256": "cc33b87a0b8eaec44b1b3e6286e5bf4de976c678fa25c9273e39cfcce59d14f0",
+      "current_sha256": "cc33b87a0b8eaec44b1b3e6286e5bf4de976c678fa25c9273e39cfcce59d14f0"
+    },
+    {
+      "path": "DecoderSDK/resource.h",
+      "upstream_path": "DecoderSDK/resource.h",
+      "sha256": "10d4f07ac0930dd03481c419cc72936e7d1c233d30ae7fe9d7640024cfa0aae5",
+      "current_sha256": "10d4f07ac0930dd03481c419cc72936e7d1c233d30ae7fe9d7640024cfa0aae5"
+    },
+    {
+      "path": "DecoderSDK/ver.h",
+      "upstream_path": "DecoderSDK/ver.h",
+      "sha256": "6798b6db6af7d695fc7d35696070c4fe80bcd49a1980d135fc4ae32f8000b2d6",
+      "current_sha256": "6798b6db6af7d695fc7d35696070c4fe80bcd49a1980d135fc4ae32f8000b2d6"
+    },
+    {
+      "path": "EncoderSDK/Allocator.h",
+      "upstream_path": "EncoderSDK/Allocator.h",
+      "sha256": "dfb45b691bae3683082d30d46d70647420dcb15337acf39387cde877abfd4e05",
+      "current_sha256": "dfb45b691bae3683082d30d46d70647420dcb15337acf39387cde877abfd4e05"
+    },
+    {
+      "path": "EncoderSDK/AsyncEncoder.cpp",
+      "upstream_path": "EncoderSDK/AsyncEncoder.cpp",
+      "sha256": "713875c0b0552535ed37e586dce47763946fd25cb5d1eb2fa1a1348ae66368ca",
+      "current_sha256": "713875c0b0552535ed37e586dce47763946fd25cb5d1eb2fa1a1348ae66368ca"
+    },
+    {
+      "path": "EncoderSDK/AsyncEncoder.h",
+      "upstream_path": "EncoderSDK/AsyncEncoder.h",
+      "sha256": "66ab8b052494a4b91549c4caf6957178cb23872807cfeb58861067616e313366",
+      "current_sha256": "66ab8b052494a4b91549c4caf6957178cb23872807cfeb58861067616e313366"
+    },
+    {
+      "path": "EncoderSDK/CFHDEncoder.cpp",
+      "upstream_path": "EncoderSDK/CFHDEncoder.cpp",
+      "sha256": "83d4ee8b21f4480911c97a02b1bffcc2c98206efb577396c743499e51146cd48",
+      "current_sha256": "83d4ee8b21f4480911c97a02b1bffcc2c98206efb577396c743499e51146cd48"
+    },
+    {
+      "path": "EncoderSDK/CFHDEncoderMetadata.cpp",
+      "upstream_path": "EncoderSDK/CFHDEncoderMetadata.cpp",
+      "sha256": "81d40e794af931b7d1aa17ebdaf0e575c91e8f721c19dd56b5f0376aae7211f6",
+      "current_sha256": "81d40e794af931b7d1aa17ebdaf0e575c91e8f721c19dd56b5f0376aae7211f6"
+    },
+    {
+      "path": "EncoderSDK/CFHDEncoderPool.cpp",
+      "upstream_path": "EncoderSDK/CFHDEncoderPool.cpp",
+      "sha256": "d10447321383367cecb964f7fee80201c7c5a545ed3b70db55416aae0ecc9d30",
+      "current_sha256": "d10447321383367cecb964f7fee80201c7c5a545ed3b70db55416aae0ecc9d30"
+    },
+    {
+      "path": "EncoderSDK/EncoderPool.cpp",
+      "upstream_path": "EncoderSDK/EncoderPool.cpp",
+      "sha256": "296119c58b5769cf90823dacd1f3f0ab41c3cc314ab068e2f9482226c014bb46",
+      "current_sha256": "296119c58b5769cf90823dacd1f3f0ab41c3cc314ab068e2f9482226c014bb46"
+    },
+    {
+      "path": "EncoderSDK/EncoderPool.h",
+      "upstream_path": "EncoderSDK/EncoderPool.h",
+      "sha256": "e7f79016be9723dd2d9b16057528609b172e58de63469dda147d73447525fece",
+      "current_sha256": "e7f79016be9723dd2d9b16057528609b172e58de63469dda147d73447525fece"
+    },
+    {
+      "path": "EncoderSDK/EncoderQueue.cpp",
+      "upstream_path": "EncoderSDK/EncoderQueue.cpp",
+      "sha256": "4f2a0f561f0001359e1e6173e053b33ba4af030902b778bc215d2416cede3aa7",
+      "current_sha256": "4f2a0f561f0001359e1e6173e053b33ba4af030902b778bc215d2416cede3aa7"
+    },
+    {
+      "path": "EncoderSDK/EncoderQueue.h",
+      "upstream_path": "EncoderSDK/EncoderQueue.h",
+      "sha256": "fe2355b3681d04d01e704503ff8aee10771b0831ba12250c17a6ea1b1499f792",
+      "current_sha256": "fe2355b3681d04d01e704503ff8aee10771b0831ba12250c17a6ea1b1499f792"
+    },
+    {
+      "path": "EncoderSDK/Interface.h",
+      "upstream_path": "EncoderSDK/Interface.h",
+      "sha256": "c51b1d2b12346c12120efe11f96722892758e7c59264e886e16a3d1eafe9db5f",
+      "current_sha256": "c51b1d2b12346c12120efe11f96722892758e7c59264e886e16a3d1eafe9db5f"
+    },
+    {
+      "path": "EncoderSDK/MetadataWriter.cpp",
+      "upstream_path": "EncoderSDK/MetadataWriter.cpp",
+      "sha256": "6fe8b8f160086b9d1aa1b834aab30354a84f5e86e59b6c221cb2d4d184e8703b",
+      "current_sha256": "6fe8b8f160086b9d1aa1b834aab30354a84f5e86e59b6c221cb2d4d184e8703b"
+    },
+    {
+      "path": "EncoderSDK/MetadataWriter.h",
+      "upstream_path": "EncoderSDK/MetadataWriter.h",
+      "sha256": "280d5954085aa9ecc088e122919064f334b58d85bddcf74bd9f68cd35e37c386",
+      "current_sha256": "280d5954085aa9ecc088e122919064f334b58d85bddcf74bd9f68cd35e37c386"
+    },
+    {
+      "path": "EncoderSDK/SampleEncoder.cpp",
+      "upstream_path": "EncoderSDK/SampleEncoder.cpp",
+      "sha256": "910db27f55972026fb4842fd9002c6fc8d8fb78c84deadf6c5c96a3140e22a38",
+      "current_sha256": "910db27f55972026fb4842fd9002c6fc8d8fb78c84deadf6c5c96a3140e22a38"
+    },
+    {
+      "path": "EncoderSDK/SampleEncoder.h",
+      "upstream_path": "EncoderSDK/SampleEncoder.h",
+      "sha256": "f634ea217941e10a634193521acca6bc4df461f58c040bf180899cdd453a552a",
+      "current_sha256": "f634ea217941e10a634193521acca6bc4df461f58c040bf180899cdd453a552a"
+    },
+    {
+      "path": "EncoderSDK/StdAfx.h",
+      "upstream_path": "EncoderSDK/StdAfx.h",
+      "sha256": "55d481b09e666a3ecd48073151b1fae9144cee373d7584b4dd2c5a96b92b8551",
+      "current_sha256": "55d481b09e666a3ecd48073151b1fae9144cee373d7584b4dd2c5a96b92b8551"
+    },
+    {
+      "path": "EncoderSDK/VideoBuffers.cpp",
+      "upstream_path": "EncoderSDK/VideoBuffers.cpp",
+      "sha256": "6229eb23222632bd161b902f4522c6c52a62d1b57cd3034fd476d85e1684a845",
+      "current_sha256": "6229eb23222632bd161b902f4522c6c52a62d1b57cd3034fd476d85e1684a845"
+    },
+    {
+      "path": "EncoderSDK/VideoBuffers.h",
+      "upstream_path": "EncoderSDK/VideoBuffers.h",
+      "sha256": "680cec2ba746f52baec4aa57861929e2b9b67ee864cafd6edcae4d8061816116",
+      "current_sha256": "680cec2ba746f52baec4aa57861929e2b9b67ee864cafd6edcae4d8061816116"
+    },
+    {
+      "path": "EncoderSDK/ver.h",
+      "upstream_path": "EncoderSDK/ver.h",
+      "sha256": "51afc9bcaa02503a59734a36a55e90d7ae2d9ee6d364d0e553871cd084d6879f",
+      "current_sha256": "51afc9bcaa02503a59734a36a55e90d7ae2d9ee6d364d0e553871cd084d6879f"
+    },
+    {
+      "path": "Example/TestCFHD.cpp",
+      "upstream_path": "Example/TestCFHD.cpp",
+      "sha256": "88b412a260fa2d27a7c541c5eaf756dc43ebf67b31b818c7abe4c09066160cab",
+      "current_sha256": "88b412a260fa2d27a7c541c5eaf756dc43ebf67b31b818c7abe4c09066160cab"
+    },
+    {
+      "path": "Example/WaveletDemo/makefile",
+      "upstream_path": "Example/WaveletDemo/makefile",
+      "sha256": "0b4f5034dc89ac2f1a6a962cdf98b5e2b0e71341e70b7999bf2ad9272782471a",
+      "current_sha256": "0b4f5034dc89ac2f1a6a962cdf98b5e2b0e71341e70b7999bf2ad9272782471a"
+    },
+    {
+      "path": "Example/WaveletDemo/utils.c",
+      "upstream_path": "Example/WaveletDemo/utils.c",
+      "sha256": "d7e462acbe9da25859b1f6fd789294fe488da38d3ec5e92846fc58f3368d5633",
+      "current_sha256": "d7e462acbe9da25859b1f6fd789294fe488da38d3ec5e92846fc58f3368d5633"
+    },
+    {
+      "path": "Example/WaveletDemo/utils.h",
+      "upstream_path": "Example/WaveletDemo/utils.h",
+      "sha256": "e516c882a111867b8af843ef52fed13c1a7209e5b77fbe0b27ceed240dd3e15e",
+      "current_sha256": "e516c882a111867b8af843ef52fed13c1a7209e5b77fbe0b27ceed240dd3e15e"
+    },
+    {
+      "path": "Example/WaveletDemo/wavelets.c",
+      "upstream_path": "Example/WaveletDemo/wavelets.c",
+      "sha256": "6e2c7af06d90525937e7d76e72f16185c3f4d45c5167db2e8df63a2de198db4a",
+      "current_sha256": "6e2c7af06d90525937e7d76e72f16185c3f4d45c5167db2e8df63a2de198db4a"
+    },
+    {
+      "path": "Example/avi.h",
+      "upstream_path": "Example/avi.h",
+      "sha256": "75e7a1d8aac5f195b3d0a4fd840dfef8d9e1c12db92e3d0254da29ec436474cd",
+      "current_sha256": "75e7a1d8aac5f195b3d0a4fd840dfef8d9e1c12db92e3d0254da29ec436474cd"
+    },
+    {
+      "path": "Example/classicQBist.cpp",
+      "upstream_path": "Example/classicQBist.cpp",
+      "sha256": "5fb79c62f175ab82a96ae58ed931f1703cac1220cdd3965dfbecda46a3fc0269",
+      "current_sha256": "5fb79c62f175ab82a96ae58ed931f1703cac1220cdd3965dfbecda46a3fc0269"
+    },
+    {
+      "path": "Example/fileio.cpp",
+      "upstream_path": "Example/fileio.cpp",
+      "sha256": "ffd28fb42b573f6cc9c6cbd891dceea9cc06ffd5550f37a9ec39d069eb94046a",
+      "current_sha256": "ffd28fb42b573f6cc9c6cbd891dceea9cc06ffd5550f37a9ec39d069eb94046a"
+    },
+    {
+      "path": "Example/fileio.h",
+      "upstream_path": "Example/fileio.h",
+      "sha256": "7da969b8d777938dd5af2c47649dbfa2f882d615ba8a9feacc26de4194ca7f06",
+      "current_sha256": "7da969b8d777938dd5af2c47649dbfa2f882d615ba8a9feacc26de4194ca7f06"
+    },
+    {
+      "path": "Example/misc/CFHDDecoderStub.cpp",
+      "upstream_path": "Example/misc/CFHDDecoderStub.cpp",
+      "sha256": "23e951b410f191d38d93c0dc5930015d2a2be82db3001472cfe83f1a4b7a266a",
+      "current_sha256": "23e951b410f191d38d93c0dc5930015d2a2be82db3001472cfe83f1a4b7a266a"
+    },
+    {
+      "path": "Example/misc/CFHDEncoderStub.cpp",
+      "upstream_path": "Example/misc/CFHDEncoderStub.cpp",
+      "sha256": "332581023ac60066e02dff89ecb1a82e4bf534f7d6f836bbc2f5a140c5cdddab",
+      "current_sha256": "332581023ac60066e02dff89ecb1a82e4bf534f7d6f836bbc2f5a140c5cdddab"
+    },
+    {
+      "path": "Example/mp4reader.cpp",
+      "upstream_path": "Example/mp4reader.cpp",
+      "sha256": "c8359dc41a0fad4ed9323011389a8a91d3dee09638db4dc1bfe8f6309a332afb",
+      "current_sha256": "c8359dc41a0fad4ed9323011389a8a91d3dee09638db4dc1bfe8f6309a332afb"
+    },
+    {
+      "path": "Example/mp4reader.h",
+      "upstream_path": "Example/mp4reader.h",
+      "sha256": "95ee72429965c7d7084ae1198823a390bcd1b5418e75f927cdb23b361833a0e8",
+      "current_sha256": "95ee72429965c7d7084ae1198823a390bcd1b5418e75f927cdb23b361833a0e8"
+    },
+    {
+      "path": "Example/qbist.cpp",
+      "upstream_path": "Example/qbist.cpp",
+      "sha256": "a2e3b75766288f3d07ad6b4b70a5a1685650e538c2e2ba93707968d4dae224f7",
+      "current_sha256": "a2e3b75766288f3d07ad6b4b70a5a1685650e538c2e2ba93707968d4dae224f7"
+    },
+    {
+      "path": "Example/qbist.h",
+      "upstream_path": "Example/qbist.h",
+      "sha256": "d31e527b61708baa6ee9aea2c342c437e250290db8682e8b330afc95784c69d3",
+      "current_sha256": "d31e527b61708baa6ee9aea2c342c437e250290db8682e8b330afc95784c69d3"
+    },
+    {
+      "path": "Example/readavi.cpp",
+      "upstream_path": "Example/readavi.cpp",
+      "sha256": "0bac4092bb11c6a3884c722534f37fe81898d3e532f5922f19e6b2cdf79086a4",
+      "current_sha256": "0bac4092bb11c6a3884c722534f37fe81898d3e532f5922f19e6b2cdf79086a4"
+    },
+    {
+      "path": "Example/stdafx.h",
+      "upstream_path": "Example/stdafx.h",
+      "sha256": "2e9475493c2ccc1697580a71a1346768d19e1bb7b0029b35a736aef4f597fb4c",
+      "current_sha256": "2e9475493c2ccc1697580a71a1346768d19e1bb7b0029b35a736aef4f597fb4c"
+    },
+    {
+      "path": "Example/targetver.h",
+      "upstream_path": "Example/targetver.h",
+      "sha256": "b1e7a7c8267e3a68ab09c87435cf1263f68195db56eab2d4229405ef55f03291",
+      "current_sha256": "b1e7a7c8267e3a68ab09c87435cf1263f68195db56eab2d4229405ef55f03291"
+    },
+    {
+      "path": "Example/utils.cpp",
+      "upstream_path": "Example/utils.cpp",
+      "sha256": "58518137c2e0bd93b2456c958e8f57af442f23aed97d231081cf2b6b51257d67",
+      "current_sha256": "58518137c2e0bd93b2456c958e8f57af442f23aed97d231081cf2b6b51257d67"
+    },
+    {
+      "path": "Example/utils.h",
+      "upstream_path": "Example/utils.h",
+      "sha256": "12a2258e4cf8d4fbefa4f43bb57a1985b166f34cd907936f606c7ec3af57150f",
+      "current_sha256": "12a2258e4cf8d4fbefa4f43bb57a1985b166f34cd907936f606c7ec3af57150f"
+    },
+    {
+      "path": "Example/videos/CFHDsample422.AVI",
+      "upstream_path": "Example/videos/CFHDsample422.AVI",
+      "sha256": "18baa60e401a9ebddddb5691d1c23c48ab1e26bc6f6cbc1aaa5b00869a2ccb44",
+      "current_sha256": "18baa60e401a9ebddddb5691d1c23c48ab1e26bc6f6cbc1aaa5b00869a2ccb44"
+    },
+    {
+      "path": "Example/videos/CFHDsample444.AVI",
+      "upstream_path": "Example/videos/CFHDsample444.AVI",
+      "sha256": "ce018f56f9b1aa29d8844722be506315837d948eaa5da3d5c7e4cbd53818c5ea",
+      "current_sha256": "ce018f56f9b1aa29d8844722be506315837d948eaa5da3d5c7e4cbd53818c5ea"
+    },
+    {
+      "path": "GPDeps",
+      "upstream_path": "GPDeps",
+      "sha256": "396f4569c83d5d1dd25c47444c1bf4721dd636b57a0626b763725762932e9bfc",
+      "current_sha256": "396f4569c83d5d1dd25c47444c1bf4721dd636b57a0626b763725762932e9bfc"
+    },
+    {
+      "path": "LICENSE-APACHE",
+      "upstream_path": "LICENSE-APACHE",
+      "sha256": "6b033331dfcb659ce8715bae471be6d557430d25719615a3c71d4e3fa40b1bb9",
+      "current_sha256": "6b033331dfcb659ce8715bae471be6d557430d25719615a3c71d4e3fa40b1bb9"
+    },
+    {
+      "path": "LICENSE-MIT",
+      "upstream_path": "LICENSE-MIT",
+      "sha256": "bfc17dada84b9883b12c51da8fe0a99c12ce05520c4f7a718486b5dbc691ee2f",
+      "current_sha256": "bfc17dada84b9883b12c51da8fe0a99c12ce05520c4f7a718486b5dbc691ee2f"
+    },
+    {
+      "path": "LICENSE.txt",
+      "upstream_path": "LICENSE.txt",
+      "sha256": "ce9398be15d66c97bdd4b0ae8519cd37332cca3a27d6049abffbc3f33b670704",
+      "current_sha256": "ce9398be15d66c97bdd4b0ae8519cd37332cca3a27d6049abffbc3f33b670704"
+    },
+    {
+      "path": "README.md",
+      "upstream_path": "README.md",
+      "sha256": "f958ea49a8292cc10d6df520ebe5f5d71709e3a3606945f54fe4d354da9461e8",
+      "current_sha256": "f958ea49a8292cc10d6df520ebe5f5d71709e3a3606945f54fe4d354da9461e8"
+    },
+    {
+      "path": "WarpLib/GeoMesh.c",
+      "upstream_path": "WarpLib/GeoMesh.c",
+      "sha256": "ec1c2351da0007bddba5d8cc775df19d40877a89ce0df66d1916fe35d68585ee",
+      "current_sha256": "ec1c2351da0007bddba5d8cc775df19d40877a89ce0df66d1916fe35d68585ee"
+    },
+    {
+      "path": "WarpLib/GeoMesh.h",
+      "upstream_path": "WarpLib/GeoMesh.h",
+      "sha256": "a232e6da47e655e21205c306c5864644280a0e6325ed038c46cac2fa774c6a20",
+      "current_sha256": "a232e6da47e655e21205c306c5864644280a0e6325ed038c46cac2fa774c6a20"
+    },
+    {
+      "path": "WarpLib/GeoMeshApply.c",
+      "upstream_path": "WarpLib/GeoMeshApply.c",
+      "sha256": "7f8f006bc7c2869066fe346fae84d756175b3827c7d4a7fc5411c6044f380196",
+      "current_sha256": "7f8f006bc7c2869066fe346fae84d756175b3827c7d4a7fc5411c6044f380196"
+    },
+    {
+      "path": "WarpLib/GeoMeshApply.h",
+      "upstream_path": "WarpLib/GeoMeshApply.h",
+      "sha256": "9cb4084a5f3be3b564f8240e120b581adfface507c3ded7a2fa3e78ebf12b203",
+      "current_sha256": "9cb4084a5f3be3b564f8240e120b581adfface507c3ded7a2fa3e78ebf12b203"
+    },
+    {
+      "path": "WarpLib/GeoMeshCache.c",
+      "upstream_path": "WarpLib/GeoMeshCache.c",
+      "sha256": "37d12b014a362469017ecd3e595dcdb59c9c595e73a496250c3a02b7cd0ca38d",
+      "current_sha256": "37d12b014a362469017ecd3e595dcdb59c9c595e73a496250c3a02b7cd0ca38d"
+    },
+    {
+      "path": "WarpLib/GeoMeshGoPro.c",
+      "upstream_path": "WarpLib/GeoMeshGoPro.c",
+      "sha256": "0aa914779240a8ca35036ba79a6d0734d6aeacefd1cf66adef3008f1f873ca40",
+      "current_sha256": "0aa914779240a8ca35036ba79a6d0734d6aeacefd1cf66adef3008f1f873ca40"
+    },
+    {
+      "path": "WarpLib/GeoMeshInterp.c",
+      "upstream_path": "WarpLib/GeoMeshInterp.c",
+      "sha256": "11d74ae4c52e46a7c7679fd17ee8a212df5702151742429296f6f898a88b77f5",
+      "current_sha256": "11d74ae4c52e46a7c7679fd17ee8a212df5702151742429296f6f898a88b77f5"
+    },
+    {
+      "path": "WarpLib/GeoMeshInterp.h",
+      "upstream_path": "WarpLib/GeoMeshInterp.h",
+      "sha256": "2cf987443aaaa7cb1363b9debc8247246fe0ed648d2f62a1d93e6bcb96b5314c",
+      "current_sha256": "2cf987443aaaa7cb1363b9debc8247246fe0ed648d2f62a1d93e6bcb96b5314c"
+    },
+    {
+      "path": "WarpLib/GeoMeshIpl.h",
+      "upstream_path": "WarpLib/GeoMeshIpl.h",
+      "sha256": "a80e6ebd85a718b525f554f823e259da0a2c0bf0bbda53c5ff42f5e3d8581842",
+      "current_sha256": "a80e6ebd85a718b525f554f823e259da0a2c0bf0bbda53c5ff42f5e3d8581842"
+    },
+    {
+      "path": "WarpLib/GeoMeshPrivate.h",
+      "upstream_path": "WarpLib/GeoMeshPrivate.h",
+      "sha256": "a189b696d65fe5e4d05ab9b43c19714961f4d6c284e0a64f0406c7e1c9a45269",
+      "current_sha256": "a189b696d65fe5e4d05ab9b43c19714961f4d6c284e0a64f0406c7e1c9a45269"
+    },
+    {
+      "path": "WarpLib/GeoMeshTransform.c",
+      "upstream_path": "WarpLib/GeoMeshTransform.c",
+      "sha256": "877de66e4df2b93f4eaa987238c44e12ece97b3bf78a755b2ffacc301c881eb6",
+      "current_sha256": "877de66e4df2b93f4eaa987238c44e12ece97b3bf78a755b2ffacc301c881eb6"
+    },
+    {
+      "path": "WarpLib/GeoMeshYuy2.c",
+      "upstream_path": "WarpLib/GeoMeshYuy2.c",
+      "sha256": "922a35da6d4f775f7d513978c87473fd006e0c997c079f4aa7e8a8b8ddd4ff5d",
+      "current_sha256": "922a35da6d4f775f7d513978c87473fd006e0c997c079f4aa7e8a8b8ddd4ff5d"
+    },
+    {
+      "path": "WarpLib/GeoMeshYuy2.h",
+      "upstream_path": "WarpLib/GeoMeshYuy2.h",
+      "sha256": "bd9070907e61b1c7127d03af3543888fa42bcecdb3223fffb185aad0b27c6505",
+      "current_sha256": "bd9070907e61b1c7127d03af3543888fa42bcecdb3223fffb185aad0b27c6505"
+    },
+    {
+      "path": "WarpLib/WarpLib.h",
+      "upstream_path": "WarpLib/WarpLib.h",
+      "sha256": "f60a40a6d0267ea875180301c8d25789388609aeb3266b4d7b3980895f3c79b0",
+      "current_sha256": "f60a40a6d0267ea875180301c8d25789388609aeb3266b4d7b3980895f3c79b0"
+    },
+    {
+      "path": "WarpLib/sse_types.h",
+      "upstream_path": "WarpLib/sse_types.h",
+      "sha256": "d4e169b3c5427329b8477bb078ce972e30683540c4c004a6ab03ff045d6d5c3c",
+      "current_sha256": "d4e169b3c5427329b8477bb078ce972e30683540c4c004a6ab03ff045d6d5c3c"
+    },
+    {
+      "path": "data/readmegfx/level1-640.png",
+      "upstream_path": "data/readmegfx/level1-640.png",
+      "sha256": "c50d110e5083381f9c9b935fd8009e54d57e5fa724a759aaa6b81863c0e90f5e",
+      "current_sha256": "c50d110e5083381f9c9b935fd8009e54d57e5fa724a759aaa6b81863c0e90f5e"
+    },
+    {
+      "path": "data/readmegfx/level1D-640.png",
+      "upstream_path": "data/readmegfx/level1D-640.png",
+      "sha256": "537c5c670e27129fe17dc464eea6c1429576d99cca6f16d2c4d21fc641c7cc73",
+      "current_sha256": "537c5c670e27129fe17dc464eea6c1429576d99cca6f16d2c4d21fc641c7cc73"
+    },
+    {
+      "path": "data/readmegfx/level2-640.png",
+      "upstream_path": "data/readmegfx/level2-640.png",
+      "sha256": "6286ed321fa0ff10f85f01224c7cecf64abb8cf5d68f0fa2b6ef9dca986bfa2f",
+      "current_sha256": "6286ed321fa0ff10f85f01224c7cecf64abb8cf5d68f0fa2b6ef9dca986bfa2f"
+    },
+    {
+      "path": "data/readmegfx/level3-640.png",
+      "upstream_path": "data/readmegfx/level3-640.png",
+      "sha256": "6754362bd71e17d36178280c254b0b666b25bed37bb325aabd31ccb9cd2995f7",
+      "current_sha256": "6754362bd71e17d36178280c254b0b666b25bed37bb325aabd31ccb9cd2995f7"
+    },
+    {
+      "path": "data/readmegfx/source-640.png",
+      "upstream_path": "data/readmegfx/source-640.png",
+      "sha256": "b2ce633b92f12b45352c35a65aa804246c5626445d62bb6cef5f3755ef376b6f",
+      "current_sha256": "b2ce633b92f12b45352c35a65aa804246c5626445d62bb6cef5f3755ef376b6f"
+    },
+    {
+      "path": "data/testpatt.pgm",
+      "upstream_path": "data/testpatt.pgm",
+      "sha256": "5ccf8b9704df0486432a10a2da17121e336f4a2237d5d81435c3d99f703dcd76",
+      "current_sha256": "5ccf8b9704df0486432a10a2da17121e336f4a2237d5d81435c3d99f703dcd76"
+    },
+    {
+      "path": "docs/README.md",
+      "upstream_path": "docs/README.md",
+      "sha256": "8a200e694cab382708998fd48c2429c188a4fb7dc680e07add5de65b1cafec13",
+      "current_sha256": "8a200e694cab382708998fd48c2429c188a4fb7dc680e07add5de65b1cafec13"
+    },
+    {
+      "path": "docs/_config.yml",
+      "upstream_path": "docs/_config.yml",
+      "sha256": "d923e10f2df348b9658b3a4308d13fa2ecc45cb145c5fac42dbf926924313920",
+      "current_sha256": "d923e10f2df348b9658b3a4308d13fa2ecc45cb145c5fac42dbf926924313920"
+    },
+    {
+      "path": "docs/favicon.png",
+      "upstream_path": "docs/favicon.png",
+      "sha256": "8e732c467cbb95b4b8166e30faf756310b56fca40b19df0754c6caa4b3890e6a",
+      "current_sha256": "8e732c467cbb95b4b8166e30faf756310b56fca40b19df0754c6caa4b3890e6a"
+    },
+    {
+      "path": "docs/readmegfx/CF-Logo-960.png",
+      "upstream_path": "docs/readmegfx/CF-Logo-960.png",
+      "sha256": "32fac0e57eea8c111e60b3c8d06b32af60e38ab3ae96ee2d8be03061d13545ce",
+      "current_sha256": "32fac0e57eea8c111e60b3c8d06b32af60e38ab3ae96ee2d8be03061d13545ce"
+    },
+    {
+      "path": "docs/readmegfx/CF-Logo-OLDsm.png",
+      "upstream_path": "docs/readmegfx/CF-Logo-OLDsm.png",
+      "sha256": "a26c619366b0ed31a225d86a6453eac23867490b54530d7bc4b00790f9475b22",
+      "current_sha256": "a26c619366b0ed31a225d86a6453eac23867490b54530d7bc4b00790f9475b22"
+    },
+    {
+      "path": "docs/readmegfx/CF-Logo-oldest.png",
+      "upstream_path": "docs/readmegfx/CF-Logo-oldest.png",
+      "sha256": "19106ca5f934627ea2e9d6f27701ce7929d4f5a7910493553fa715246c1f78be",
+      "current_sha256": "19106ca5f934627ea2e9d6f27701ce7929d4f5a7910493553fa715246c1f78be"
+    },
+    {
+      "path": "docs/readmegfx/level1-640.png",
+      "upstream_path": "docs/readmegfx/level1-640.png",
+      "sha256": "c50d110e5083381f9c9b935fd8009e54d57e5fa724a759aaa6b81863c0e90f5e",
+      "current_sha256": "c50d110e5083381f9c9b935fd8009e54d57e5fa724a759aaa6b81863c0e90f5e"
+    },
+    {
+      "path": "docs/readmegfx/level1D-640.png",
+      "upstream_path": "docs/readmegfx/level1D-640.png",
+      "sha256": "537c5c670e27129fe17dc464eea6c1429576d99cca6f16d2c4d21fc641c7cc73",
+      "current_sha256": "537c5c670e27129fe17dc464eea6c1429576d99cca6f16d2c4d21fc641c7cc73"
+    },
+    {
+      "path": "docs/readmegfx/level2-640.png",
+      "upstream_path": "docs/readmegfx/level2-640.png",
+      "sha256": "6286ed321fa0ff10f85f01224c7cecf64abb8cf5d68f0fa2b6ef9dca986bfa2f",
+      "current_sha256": "6286ed321fa0ff10f85f01224c7cecf64abb8cf5d68f0fa2b6ef9dca986bfa2f"
+    },
+    {
+      "path": "docs/readmegfx/level3-640.png",
+      "upstream_path": "docs/readmegfx/level3-640.png",
+      "sha256": "6754362bd71e17d36178280c254b0b666b25bed37bb325aabd31ccb9cd2995f7",
+      "current_sha256": "6754362bd71e17d36178280c254b0b666b25bed37bb325aabd31ccb9cd2995f7"
+    },
+    {
+      "path": "docs/readmegfx/source-640.png",
+      "upstream_path": "docs/readmegfx/source-640.png",
+      "sha256": "b2ce633b92f12b45352c35a65aa804246c5626445d62bb6cef5f3755ef376b6f",
+      "current_sha256": "b2ce633b92f12b45352c35a65aa804246c5626445d62bb6cef5f3755ef376b6f"
+    },
+    {
+      "path": "libcineformsdk.pc.cmake",
+      "upstream_path": "libcineformsdk.pc.cmake",
+      "sha256": "1cf5258f2c2fe7aa8e41b223a546e66dcbb9445d899438d529d3549871d731a9",
+      "current_sha256": "1cf5258f2c2fe7aa8e41b223a546e66dcbb9445d899438d529d3549871d731a9"
+    },
+    {
+      "path": "ucm.cmake",
+      "upstream_path": "ucm.cmake",
+      "sha256": "aa136aba20d97d38c8f76c4100fdca977e2bd607126b0e79f6f7ee438714869e",
+      "current_sha256": "aa136aba20d97d38c8f76c4100fdca977e2bd607126b0e79f6f7ee438714869e"
+    }
+  ],
+  "packaging_patches": []
+}
