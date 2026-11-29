@@ -1,0 +1,5 @@
+[ 13%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/mesh.c.o
+[ 28%] Built target common
+[ 98%] Built target lib
+[100%] Linking C static library libtask_core.a
+[100%] Built target task_core

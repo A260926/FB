@@ -1,0 +1,8 @@
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/lib.dir
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/driver.dir
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/common.dir
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/c-ray.dir
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/task_core.dir
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/task_base.dir
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS3D8AAF82D14AU45726/attempts/20261129T172056333931Z/repo/.task-build/CMakeFiles/rebuild_cache.dir

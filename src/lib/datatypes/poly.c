@@ -14,6 +14,20 @@
 #include <renderer/pathtrace.h>
 #include <datatypes/mesh.h>
 
+bool polygon_front_facing(const struct mesh *mesh, const struct poly *poly, const struct lightRay *local_ray, bool mirrored) {
+	// Geometric winding only: dot(cross(P1-P0, P2-P0), dir) < 0 in world space.
+	// In local space the world normal is A^-T * cross(e1, e2), whose sign
+	// against the world (then local) ray direction is the sign of det(A).
+	const struct vector p0 = mesh->vbuf.vertices[poly->vertexIndex[0]];
+	const struct vector p1 = mesh->vbuf.vertices[poly->vertexIndex[1]];
+	const struct vector p2 = mesh->vbuf.vertices[poly->vertexIndex[2]];
+	const struct vector e1 = vec_sub(p1, p0);
+	const struct vector e2 = vec_sub(p2, p0);
+	const struct vector n = vec_cross(e1, e2);
+	const float side = vec_dot(n, local_ray->direction);
+	return mirrored ? side > 0.0f : side < 0.0f;
+}
+
 bool rayIntersectsWithPolygon(const struct mesh *mesh, const struct lightRay *ray, const struct poly *poly, struct hitRecord *isect) {
 	// Möller-Trumbore ray-triangle intersection routine
 	// (see "Fast, Minimum Storage Ray-Triangle Intersection", by T. Möller and B. Trumbore)
@@ -40,7 +54,7 @@ bool rayIntersectsWithPolygon(const struct mesh *mesh, const struct lightRay *ra
 				struct vector upcomp = vec_scale(mesh->vbuf.normals[poly->normalIndex[1]], u);
 				struct vector vpcomp = vec_scale(mesh->vbuf.normals[poly->normalIndex[2]], v);
 				struct vector wpcomp = vec_scale(mesh->vbuf.normals[poly->normalIndex[0]], w);
-				
+
 				isect->surfaceNormal = vec_add(vec_add(upcomp, vpcomp), wpcomp);
 			} else {
 				isect->surfaceNormal = n;

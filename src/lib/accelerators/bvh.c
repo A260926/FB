@@ -8,6 +8,7 @@
 
 #include "../../includes.h"
 #include "bvh.h"
+#include "normal_cone.h"
 
 #include <renderer/pathtrace.h>
 
@@ -45,7 +46,10 @@ typedef bool (*intersect_leaf_fn_t)(
 	const struct bvh *,
 	const struct lightRay *,
 	size_t, size_t,
-	struct hitRecord *);
+	struct hitRecord *,
+	struct bvh_query_stats *);
+// Returns true when the whole subtree at `node` can be skipped.
+typedef bool (*cull_node_fn_t)(const void *, size_t, const struct lightRay *);
 
 // This structure has the same size as `index_type`
 struct bvh_index {
@@ -464,16 +468,19 @@ static inline bool traverse_bvh_generic(
 	const void *user_data,
 	const struct bvh *bvh,
 	intersect_leaf_fn_t intersect_leaf,
+	cull_node_fn_t cull_node,
 	const struct lightRay *ray,
-	struct hitRecord *isect)
+	struct hitRecord *isect,
+	struct bvh_query_stats *stats)
 {
 	if (bvh->node_count < 1) {
 		isect->instIndex = -1;
 		return false;
 	}
 
-	struct bvh_index stack[MAX_BVH_DEPTH + 1];
 	struct bvh_index top = bvh->nodes[0].index;
+	size_t top_id = 0;
+	size_t stack[MAX_BVH_DEPTH + 1];
 	size_t stack_size = 0;
 
 	// Precompute ray octant and inverse direction
@@ -502,6 +509,14 @@ static inline bool traverse_bvh_generic(
 	bool was_hit = false;
 
 	while (true) {
+		// Binding-aware normal cone cull: when every valid face under this
+		// node is single sided and the whole cone faces away, the subtree
+		// cannot contain a front-facing hit, so skip it without touching any
+		// triangle or child bounding box.
+		if (cull_node && cull_node(user_data, top_id, ray)) {
+			if (stats) stats->cone_rejects++;
+			goto pop;
+		}
 		while (likely(top.prim_count == 0)) {
 			index_t first_child = top.first_child_or_prim;
 			const struct bvh_node *left_node  = &bvh->nodes[first_child + 0];
@@ -510,31 +525,43 @@ static inline bool traverse_bvh_generic(
 			float t_left, t_right;
 			bool hit_left  = intersect_node(left_node, &inv_dir, &start, octant, max_dist, &t_left);
 			bool hit_right = intersect_node(right_node, &inv_dir, &start, octant, max_dist, &t_right);
+			if (stats) stats->node_tests += 2;
 
+			size_t chosen_id;
 			if (hit_left) {
-				struct bvh_index first = left_node->index;
+				size_t first_id = first_child + 0;
 				if (hit_right) {
 					// Choose the child that is the closest, and push the other on the stack.
-					struct bvh_index second = right_node->index;
+					size_t second_id = first_child + 1;
 					if (t_left > t_right) {
-						struct bvh_index tmp = first;
-						first = second;
-						second = tmp;
+						size_t tmp = first_id;
+						first_id = second_id;
+						second_id = tmp;
 					}
-					stack[stack_size++] = second;
+					stack[stack_size++] = second_id;
+					if (stack_size == MAX_BVH_DEPTH + 1) goto pop;
 				}
-				top = first;
-			} else if (likely(hit_right))
-				top = right_node->index;
-			else
+				chosen_id = first_id;
+			} else if (likely(hit_right)) {
+				chosen_id = first_child + 1;
+			} else {
 				goto pop;
+			}
+
+			top_id = chosen_id;
+			top = bvh->nodes[top_id].index;
+
+			if (cull_node && cull_node(user_data, top_id, ray)) {
+				if (stats) stats->cone_rejects++;
+				goto pop;
+			}
 		}
 
 		if (intersect_leaf(
 			user_data, bvh, ray,
 			top.first_child_or_prim,
 			top.first_child_or_prim + top.prim_count,
-			isect))
+			isect, stats))
 		{
 			max_dist = isect->distance;
 			was_hit = true;
@@ -543,7 +570,8 @@ static inline bool traverse_bvh_generic(
 pop:
 		if (unlikely(stack_size == 0))
 			break;
-		top = stack[--stack_size];
+		top_id = stack[--stack_size];
+		top = bvh->nodes[top_id].index;
 	}
 	return was_hit;
 }
@@ -568,12 +596,22 @@ static inline bool intersect_bottom_level_leaf(
 	const struct bvh *bvh,
 	const struct lightRay *ray,
 	size_t begin, size_t end,
-	struct hitRecord *isect)
+	struct hitRecord *isect,
+	struct bvh_query_stats *stats)
 {
-	const struct mesh *mesh = user_data;
+	const struct blas_query *query = user_data;
+	const struct mesh *mesh = query->mesh;
 	bool found = false;
 	for (size_t i = begin; i < end; ++i) {
 		struct poly *p = &mesh->polygons[bvh->prim_indices[i]];
+		// Per-triangle side test for single-sided slots.  Rejected candidates
+		// are never intersection-tested and therefore never touch the hit
+		// record's distance, UV, polygon, BSDF or instance index.
+		if (query->summary &&
+			sidedness_summary_slot_single(query->summary, p->materialIndex) &&
+			!polygon_front_facing(mesh, p, ray, query->mirrored))
+			continue;
+		if (stats) stats->triangle_tests++;
 		if (rayIntersectsWithPolygon(mesh, ray, p, isect)) {
 			isect->polygon = p;
 			found = true;
@@ -582,12 +620,24 @@ static inline bool intersect_bottom_level_leaf(
 	return found;
 }
 
+static inline bool blas_cull_node(
+	const void *user_data,
+	size_t node,
+	const struct lightRay *ray)
+{
+	const struct blas_query *query = user_data;
+	if (!query->summary || !query->cones) return false;
+	return sidedness_summary_reject_node(
+		query->summary, query->cones, node, ray, query->mirrored);
+}
+
 static inline bool intersect_top_level_leaf(
 	const void *user_data,
 	const struct bvh *bvh,
 	const struct lightRay *ray,
 	size_t begin, size_t end,
-	struct hitRecord *isect)
+	struct hitRecord *isect,
+	struct bvh_query_stats *stats)
 {
 	const struct top_level_data *top_level_data = user_data;
 	const struct instance *instances = top_level_data->instances;
@@ -595,7 +645,7 @@ static inline bool intersect_top_level_leaf(
 	bool found = false;
 	for (size_t i = begin; i < end; ++i) {
 		size_t prim_index = bvh->prim_indices[i];
-		if (instances[prim_index].intersectFn(&instances[prim_index], ray, isect, sampler)) {
+		if (instances[prim_index].intersectFn(&instances[prim_index], ray, isect, sampler, stats)) {
 			isect->instIndex = prim_index;
 			found = true;
 		}
@@ -655,6 +705,23 @@ struct bvh *build_top_level_bvh(const struct instance *instances) {
 	return build_bvh_generic(instances, get_instance_bbox_and_center, v_arr_len(instances));
 }
 
+size_t bvh_node_count(const struct bvh *bvh) {
+	return bvh ? bvh->node_count : 0;
+}
+
+void bvh_node_get_indices(const struct bvh *bvh, size_t node, size_t *first, size_t *count) {
+	if (first) *first = bvh->nodes[node].index.first_child_or_prim;
+	if (count) *count = bvh->nodes[node].index.prim_count;
+}
+
+size_t bvh_node_child(const struct bvh *bvh, size_t node, unsigned which) {
+	return bvh->nodes[node].index.first_child_or_prim + (which ? 1 : 0);
+}
+
+size_t bvh_prim_index(const struct bvh *bvh, size_t slot) {
+	return bvh->prim_indices[slot];
+}
+
 bool traverse_bottom_level_bvh(
 	const struct mesh *mesh,
 	const struct lightRay *ray,
@@ -662,7 +729,25 @@ bool traverse_bottom_level_bvh(
 	sampler *sampler)
 {
 	(void)sampler;
-	return traverse_bvh_generic(mesh, mesh->bvh, intersect_bottom_level_leaf, ray, isect);
+	// No binding context: legacy double-sided behavior, no cone culling.
+	struct blas_query query = {
+		.mesh = mesh,
+		.summary = NULL,
+		.cones = NULL,
+		.mirrored = false,
+		.stats = NULL
+	};
+	return traverse_bvh_generic(&query, mesh->bvh, intersect_bottom_level_leaf, blas_cull_node, ray, isect, NULL);
+}
+
+bool traverse_bottom_level_bvh_query(
+	const struct mesh *mesh,
+	const struct lightRay *ray,
+	struct hitRecord *isect,
+	struct blas_query *query)
+{
+	query->mesh = mesh;
+	return traverse_bvh_generic(query, mesh->bvh, intersect_bottom_level_leaf, blas_cull_node, ray, isect, query->stats);
 }
 
 bool traverse_top_level_bvh(
@@ -672,9 +757,25 @@ bool traverse_top_level_bvh(
 	struct hitRecord *isect,
 	sampler *sampler)
 {
+	return traverse_top_level_bvh_stats(instances, bvh, ray, isect, sampler, NULL);
+}
+
+bool traverse_top_level_bvh_stats(
+	const struct instance *instances,
+	const struct bvh *bvh,
+	const struct lightRay *ray,
+	struct hitRecord *isect,
+	sampler *sampler,
+	struct bvh_query_stats *stats)
+{
+	if (stats) {
+		stats->node_tests = 0;
+		stats->triangle_tests = 0;
+		stats->cone_rejects = 0;
+	}
 	return traverse_bvh_generic(
 		&(struct top_level_data) { instances, sampler },
-		bvh, intersect_top_level_leaf, ray, isect);
+		bvh, intersect_top_level_leaf, NULL, ray, isect, stats);
 }
 
 void destroy_bvh(struct bvh *bvh) {

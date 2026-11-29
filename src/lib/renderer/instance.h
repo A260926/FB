@@ -21,13 +21,14 @@
 
 struct lightRay;
 struct hitRecord;
+struct bvh_query_stats;
 
 struct instance {
 	struct transform composite;
 	struct bsdf_buffer *bbuf;
 	size_t bbuf_idx;
 	bool emits_light;
-	bool (*intersectFn)(const struct instance *, const struct lightRay *, struct hitRecord *, sampler *);
+	bool (*intersectFn)(const struct instance *, const struct lightRay *, struct hitRecord *, sampler *, struct bvh_query_stats *);
 	void (*getBBoxAndCenterFn)(const struct instance *, struct boundingBox *, struct vector *);
 	void *object_arr;
 	size_t object_idx;

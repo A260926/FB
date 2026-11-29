@@ -259,14 +259,26 @@ void bvh_build_task(void *arg) {
 		free(bt);
 		return;
 	}
+	// Geometry cones are derived purely from the shared BLAS and the triangle
+	// winding, so build them once alongside the BLAS.
+	struct normal_cone *cones = normal_cone_build(&bt->mesh, bvh);
 	//!//!//!//!//!//!//!//!//!//!//!//!
 	v_rwlock_write_lock(bt->scene->bvh_lock);
 	struct bvh *old_bvh = bt->scene->meshes[bt->mesh_idx].bvh;
+	struct normal_cone *old_cones = bt->scene->meshes[bt->mesh_idx].cones;
 	bt->scene->meshes[bt->mesh_idx].bvh = bvh;
+	bt->scene->meshes[bt->mesh_idx].cones = cones;
+	// The node layout changed, so every binding summary of this mesh has to be
+	// rebuilt on the next sync.
+	for (size_t s = 0; s < bt->scene->meshes[bt->mesh_idx].summary_count; ++s) {
+		sidedness_summary_destroy(bt->scene->meshes[bt->mesh_idx].summaries[s]);
+		bt->scene->meshes[bt->mesh_idx].summaries[s] = NULL;
+	}
 	v_rwlock_unlock(bt->scene->bvh_lock);
 	//!//!//!//!//!//!//!//!//!//!//!//!
 	logr(debug, "BVH %s for %s (%lums)\n", old_bvh ? "updated" : "built", bt->mesh.name, ms);
 	destroy_bvh(old_bvh);
+	normal_cone_destroy(old_cones);
 	free(bt);
 }
 
@@ -387,7 +399,11 @@ bool cr_instance_bind_material_set(struct cr_scene *s_ext, cr_instance instance,
 	if ((size_t)instance > v_arr_len(scene->instances) - 1) return false;
 	if ((size_t)set > v_arr_len(scene->shader_buffers) - 1) return false;
 	struct instance *i = &scene->instances[instance];
+	if (i->bbuf_idx == (size_t)set) return true;
 	i->bbuf_idx = set;
+	// A rebound instance reads a different per-set summary; the summaries
+	// themselves are rebuilt lazily at the next sync.
+	scene_invalidate_sidedness(scene);
 	return true;
 }
 
@@ -558,6 +574,30 @@ cr_material_set cr_scene_new_material_set(struct cr_scene *s_ext) {
 	if (!s_ext) return -1;
 	struct world *scene = (struct world *)s_ext;
 	return v_arr_add(scene->shader_buffers, (struct bsdf_buffer){ 0 });
+}
+
+bool cr_material_set_sidedness(struct cr_scene *s_ext, cr_material_set set, cr_material mat, bool double_sided) {
+	if (!s_ext) return false;
+	struct world *scene = (struct world *)s_ext;
+	if (set < 0 || (size_t)set >= v_arr_len(scene->shader_buffers)) return false;
+	struct bsdf_buffer *buf = &scene->shader_buffers[set];
+	if (mat < 0 || (size_t)mat >= v_arr_len(buf->double_sided)) return false;
+	if (buf->double_sided[mat] == double_sided) return true;
+	buf->double_sided[mat] = double_sided;
+	// Sidedness lives on the slots of this material set, so its binding
+	// summaries (and only those) must be rebuilt before the next query.
+	scene_invalidate_sidedness(scene);
+	return true;
+}
+
+bool cr_material_get_sidedness(struct cr_scene *s_ext, cr_material_set set, cr_material mat, bool *double_sided) {
+	if (!s_ext || !double_sided) return false;
+	struct world *scene = (struct world *)s_ext;
+	if (set < 0 || (size_t)set >= v_arr_len(scene->shader_buffers)) return false;
+	struct bsdf_buffer *buf = &scene->shader_buffers[set];
+	if (mat < 0 || (size_t)mat >= v_arr_len(buf->double_sided)) return false;
+	*double_sided = buf->double_sided[mat];
+	return true;
 }
 
 struct cr_vector_node *vector_deepcopy(const struct cr_vector_node *in);
@@ -790,7 +830,12 @@ cr_material cr_material_set_add(struct cr_scene *s_ext, cr_material_set set, str
 	struct bsdf_buffer *buf = &s->shader_buffers[set];
 	const struct bsdfNode *node = build_bsdf_node(s_ext, desc);
 	v_arr_add(buf->descriptions, shader_deepcopy(desc));
-	return v_arr_add(buf->bsdfs, node);
+	cr_material mat = v_arr_add(buf->bsdfs, node);
+	// New slots are double sided by default, matching the legacy production path.
+	v_arr_add(buf->double_sided, true);
+	// A new slot may be referenced by triangles, so every summary is stale.
+	scene_invalidate_sidedness(s);
+	return mat;
 }
 
 void cr_material_update(struct cr_scene *s_ext, cr_material_set set, cr_material mat, struct cr_shader_node *desc) {
@@ -804,6 +849,8 @@ void cr_material_update(struct cr_scene *s_ext, cr_material_set set, cr_material
 	struct cr_shader_node *old_desc = buf->descriptions[mat];
 	cr_shader_node_free(old_desc);
 	buf->descriptions[mat] = shader_deepcopy(desc);
+	// The slot's sidedness is deliberately untouched: it belongs to the
+	// material set, not to the hash-consed BSDF node being replaced here.
 }
 
 void cr_renderer_render(struct cr_renderer *ext) {

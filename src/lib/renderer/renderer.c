@@ -110,7 +110,12 @@ void renderer_start_interactive(struct renderer *r) {
 }
 
 void update_toplevel_bvh(struct world *s) {
-	if (!s->top_level_dirty && s->topLevel) return;
+	if (!s->top_level_dirty && s->topLevel) {
+		// The TLAS itself is current, but slot edits or rebinds may still
+		// require rebuilding the binding-dependent sidedness summaries.
+		scene_sync_sidedness(s);
+		return;
+	}
 	struct bvh *new = build_top_level_bvh(s->instances);
 	//!//!//!//!//!//!//!//!//!//!//!//!
 	v_rwlock_write_lock(s->bvh_lock);
@@ -125,6 +130,9 @@ void update_toplevel_bvh(struct world *s) {
 		struct instance *inst = &s->instances[i];
 		inst->bbuf = &s->shader_buffers[inst->bbuf_idx];
 	}
+	// Rebuild the per-material-set culling summaries from the current slot
+	// sidedness and the shared geometry cones.
+	scene_sync_sidedness(s);
 	s->top_level_dirty = false;
 }
 

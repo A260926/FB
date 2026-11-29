@@ -38,8 +38,21 @@ static inline struct coord getTexMapSphere(const struct hitRecord *isect) {
 	return (struct coord){ u, v };
 }
 
-static bool intersectSphere(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler) {
+static inline bool instance_mirrored(const struct instance *instance) {
+	// Sign of the determinant of the 3x3 linear part of the world matrix.
+	// A negative determinant mirrors the triangle winding, which flips which
+	// geometric side is considered the front face.
+	const float (*m)[4] = instance->composite.A.mtx;
+	const float det =
+		m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+		m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+		m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+	return det < 0.0f;
+}
+
+static bool intersectSphere(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler, struct bvh_query_stats *stats) {
 	(void)sampler;
+	(void)stats;
 	struct lightRay copy = *ray;
 	tform_ray(&copy, instance->composite.Ainv);
 	struct sphere *sphere = &(*((struct sphere **)instance->object_arr))[instance->object_idx];
@@ -55,7 +68,8 @@ static bool intersectSphere(const struct instance *instance, const struct lightR
 	return false;
 }
 
-static bool intersectSphereVolume(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler) {
+static bool intersectSphereVolume(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler, struct bvh_query_stats *stats) {
+	(void)stats;
 	return false;
 	struct hitRecord record1, record2;
 	record1 = *isect;
@@ -153,12 +167,22 @@ static void mesh_uv(const struct mesh *mesh, struct hitRecord *isect) {
 	isect->uv = coord_add(coord_add(u, v), w);
 }
 
-static bool intersectMesh(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler) {
+static bool intersectMesh(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler, struct bvh_query_stats *stats) {
+	(void)sampler;
 	struct lightRay copy = *ray;
 	tform_ray(&copy, instance->composite.Ainv);
 	struct mesh *mesh = &(*((struct mesh **)instance->object_arr))[instance->object_idx];
 	copy.start = vec_add(copy.start, vec_scale(copy.direction, mesh->rayOffset));
-	if (traverse_bottom_level_bvh(mesh, &copy, isect, sampler)) {
+	const struct sidedness_summary *summary =
+		instance->bbuf_idx < mesh->summary_count ? mesh->summaries[instance->bbuf_idx] : NULL;
+	struct blas_query query = {
+		.mesh = mesh,
+		.summary = summary,
+		.cones = mesh->cones,
+		.mirrored = instance_mirrored(instance),
+		.stats = stats
+	};
+	if (traverse_bottom_level_bvh_query(mesh, &copy, isect, &query)) {
 		isect->bsdf = instance->bbuf->bsdfs[isect->polygon->materialIndex];
 		tform_point(&isect->hitPoint, instance->composite.A);
 		tform_vector_transpose(&isect->surfaceNormal, instance->composite.Ainv);
@@ -170,7 +194,8 @@ static bool intersectMesh(const struct instance *instance, const struct lightRay
 	return false;
 }
 
-static bool intersectMeshVolume(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler) {
+static bool intersectMeshVolume(const struct instance *instance, const struct lightRay *ray, struct hitRecord *isect, sampler *sampler, struct bvh_query_stats *stats) {
+	(void)stats;
 	return false;
 	struct hitRecord record1, record2;
 	record1 = *isect;

@@ -233,6 +233,13 @@ CR_EXPORT cr_material_set cr_scene_new_material_set(struct cr_scene *s_ext);
 CR_EXPORT cr_material cr_material_set_add(struct cr_scene *s_ext, cr_material_set set, struct cr_shader_node *desc);
 CR_EXPORT void cr_material_update(struct cr_scene *s_ext, cr_material_set set, cr_material mat, struct cr_shader_node *desc);
 
+// Sidedness is a property of a material set's slot, not of the hash-consed
+// BSDF node bound to it.  New slots default to double sided.  Invalid scene,
+// set or material indices (or a NULL output pointer) return false and leave
+// the scene untouched.
+CR_EXPORT bool cr_material_set_sidedness(struct cr_scene *s_ext, cr_material_set set, cr_material mat, bool double_sided);
+CR_EXPORT bool cr_material_get_sidedness(struct cr_scene *s_ext, cr_material_set set, cr_material mat, bool *double_sided);
+
 // -- Instancing --
 
 typedef int64_t cr_instance;

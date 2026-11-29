@@ -50,6 +50,77 @@ Things I'm looking to implement:
 - Proper physically based materials in place of the current ad-hoc implementations
 - More cool advanced techniques from research literature
 
+## Per-slot triangle sidedness and normal-cone culling
+
+Each slot of a material set carries a sidedness flag, queried and edited with
+`cr_material_get_sidedness()` / `cr_material_set_sidedness()`. A new slot
+defaults to **double sided**, which preserves the historical production
+behavior (spheres are always double sided and are unaffected). Setting a slot
+to single sided makes its triangles accept only the geometric world-space
+front face, defined strictly by winding:
+
+```
+dot(cross(P1 - P0, P2 - P0), ray.direction) < 0
+```
+
+where `P0..P2` are the instance-transformed vertices. Smooth (interpolated)
+normals and the possibly flipped `surfaceNormal` are never used for this
+decision. A rejected back-facing candidate does not update the hit record, so
+a farther front-facing triangle can still be found, and distance, UV,
+polygon, BSDF and instance index stay untouched. Ray offsets are unchanged.
+
+### Conservative normal cones
+
+`src/lib/accelerators/normal_cone.[ch]` builds one conservative cone per BLAS
+node in mesh local space, spanning the geometric normals of the node's
+non-degenerate triangles. A cone stores an axis and the cosine of its
+half-angle; a node is rejected for a ray only when even the smallest possible
+`dot(normal, ray.direction)` over every direction inside the cone is
+non-negative, i.e. no contained face can be front facing.
+
+The construction is deliberately conservative:
+
+- Opposite normals, cones wider than a fixed angular limit, or numerically
+  uncertain axis arithmetic disable the cone instead of risking a missed
+  face. Degenerate triangles are ignored while building but never disable a
+  cone on their own.
+- Every stored half-angle is widened by an epsilon at construction time, so
+  ordinary floating-point rounding cannot push a genuinely contained normal
+  outside the cone. Coplanar, same-oriented triangles always yield a usable
+  cone.
+- A subtree is skipped only when **all** of its currently bound, valid faces
+  use single-sided slots. A single double-sided slot anywhere in the subtree
+  disables culling for it, so mixed material sets never clip double-sided
+  triangles.
+
+### Mirrored (negative-determinant) instances
+
+Instances may use non-uniform scaling, shear and negative determinants, and
+ray directions do not need to be normalized. The cones live in mesh local
+space, but an instance whose world matrix has a negative determinant mirrors
+the triangle winding. The traversal flips both the cone axis and the
+per-triangle side test for such instances, so the local-space decision stays
+exactly consistent with the world-space winding rule above.
+
+### Ownership of the geometry tree and the summaries
+
+The mesh BLAS, its node connectivity and its primitive ordering — together
+with the geometry cones — are shared by every instance of the mesh regardless
+of the material set bound to it. Nothing per material set is copied into the
+geometry tree.
+
+The binding-dependent information is held separately: each mesh keeps one
+`sidedness_summary` per material set, recording which slots are single sided
+and which BVH nodes contain only single-sided, non-degenerate faces. The
+summary is rebuilt (never patched per ray) whenever slot sidedness is edited,
+a material slot is added, an instance is rebound to another set, or a mesh is
+re-finalized. These are edit-time operations; concurrent queries on a
+read-only scene remain safe.
+
+`serialize_renderer()` / `deserialize_renderer()` round-trip the per-slot
+flags and rebuild the cones and summaries on load. Payloads without a
+sidedness field are treated as fully double sided, matching older versions.
+
 ## Portability
 
 c-ray has been verified to work on the following architectures

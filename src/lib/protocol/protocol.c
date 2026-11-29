@@ -726,11 +726,19 @@ static cJSON *serialize_scene(const struct world *in) {
 	// Note: We only really need the descriptions, since we can't serialize the actual shaders anyway
 	cJSON *shader_buffers = cJSON_CreateArray();
 	for (size_t i = 0; i < v_arr_len(in->shader_buffers); ++i) {
+		cJSON *buffer = cJSON_CreateObject();
 		cJSON *descriptions = cJSON_CreateArray();
 		for (size_t j = 0; j < v_arr_len(in->shader_buffers[i].descriptions); ++j) {
 			cJSON_AddItemToArray(descriptions, serialize_shader_node(in->shader_buffers[i].descriptions[j]));
 		}
-		cJSON_AddItemToArray(shader_buffers, descriptions);
+		cJSON_AddItemToObject(buffer, "descriptions", descriptions);
+		// Per-slot sidedness.  Older peers without this field treat a missing
+		// array as "all double sided", preserving the historical behavior.
+		cJSON *sidedness = cJSON_CreateArray();
+		for (size_t j = 0; j < v_arr_len(in->shader_buffers[i].double_sided); ++j)
+			cJSON_AddItemToArray(sidedness, cJSON_CreateBool(in->shader_buffers[i].double_sided[j]));
+		cJSON_AddItemToObject(buffer, "sidedness", sidedness);
+		cJSON_AddItemToArray(shader_buffers, buffer);
 	}
 	cJSON_AddItemToObject(out, "shader_buffers", shader_buffers);
 
@@ -794,14 +802,31 @@ struct world *deserialize_scene(const cJSON *in) {
 		cJSON_ArrayForEach(s_buffer, shader_buffers) {
 			size_t idx = v_arr_add(out->shader_buffers, (struct bsdf_buffer){ 0 });
 			struct bsdf_buffer *buf = &out->shader_buffers[idx];
-			if (cJSON_IsArray(s_buffer)) {
+			// New payloads wrap each set in an object {"descriptions": [...],
+			// "sidedness": [...]}; older payloads are a bare description array.
+			const cJSON *descriptions_json = cJSON_IsObject(s_buffer)
+				? cJSON_GetObjectItem(s_buffer, "descriptions")
+				: s_buffer;
+			if (cJSON_IsArray(descriptions_json)) {
 				cJSON *description = NULL;
-				cJSON_ArrayForEach(description, s_buffer) {
+				cJSON_ArrayForEach(description, descriptions_json) {
 					struct cr_shader_node *desc = deserialize_shader_node(description);
 					v_arr_add(buf->descriptions, desc);
 					v_arr_add(buf->bsdfs, build_bsdf_node((struct cr_scene *)out, desc));
 				}
 			}
+			const cJSON *sidedness_json = cJSON_IsObject(s_buffer)
+				? cJSON_GetObjectItem(s_buffer, "sidedness")
+				: NULL;
+			if (cJSON_IsArray(sidedness_json)) {
+				cJSON *side = NULL;
+				cJSON_ArrayForEach(side, sidedness_json)
+					v_arr_add(buf->double_sided, cJSON_IsTrue(side));
+			}
+			// Old data without a sidedness array: every slot defaults to
+			// double sided, which is the legacy production behavior.
+			while (v_arr_len(buf->double_sided) < v_arr_len(buf->descriptions))
+				v_arr_add(buf->double_sided, true);
 		}
 	}
 

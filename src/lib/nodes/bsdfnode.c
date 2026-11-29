@@ -30,6 +30,7 @@ void description_free(struct cr_shader_node **s) {
 void bsdf_buffer_free(struct bsdf_buffer *b) {
 	if (!b) return;
 	v_arr_free(b->bsdfs);
+	v_arr_free(b->double_sided);
 	// FIXME: elem_free
 	// b->descriptions.elem_free = description_free;
 	for (size_t i = 0; i < v_arr_len(b->descriptions); ++i)

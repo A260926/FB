@@ -1,0 +1,96 @@
+[  2%] Building C object CMakeFiles/common.dir/src/common/base64.c.o
+[  2%] Building C object CMakeFiles/lib.dir/src/lib/accelerators/bvh.c.o
+[  3%] Building C object CMakeFiles/common.dir/src/common/color.c.o
+[  4%] Building C object CMakeFiles/common.dir/src/common/cr_assert.c.o
+[  5%] Building C object CMakeFiles/common.dir/src/common/cr_string.c.o
+[  6%] Building C object CMakeFiles/lib.dir/src/lib/accelerators/normal_cone.c.o
+[  7%] Building C object CMakeFiles/common.dir/src/common/fileio.c.o
+[  8%] Building C object CMakeFiles/lib.dir/src/lib/api/c-ray.c.o
+[ 10%] Building C object CMakeFiles/common.dir/src/common/hashtable.c.o
+[ 11%] Building C object CMakeFiles/common.dir/src/common/json_loader.c.o
+[ 12%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/camera.c.o
+[ 14%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/mesh.c.o
+[ 14%] Building C object CMakeFiles/common.dir/src/common/loaders/formats/gltf/gltf.c.o
+[ 15%] Building C object CMakeFiles/common.dir/src/common/loaders/formats/wavefront/mtlloader.c.o
+[ 16%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/poly.c.o
+[ 19%] Building C object CMakeFiles/common.dir/src/common/loaders/formats/wavefront/wavefront.c.o
+[ 19%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/scene.c.o
+[ 20%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/sphere.c.o
+[ 21%] Building C object CMakeFiles/common.dir/src/common/loaders/meshloader.c.o
+[ 22%] Building C object CMakeFiles/common.dir/src/common/loaders/textureloader.c.o
+[ 23%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/spline.c.o
+[ 24%] Building C object CMakeFiles/lib.dir/src/lib/datatypes/tile.c.o
+[ 25%] Building C object CMakeFiles/lib.dir/src/lib/nodes/bsdfnode.c.o
+[ 26%] Building C object CMakeFiles/common.dir/src/common/logging.c.o
+[ 28%] Building C object CMakeFiles/lib.dir/src/lib/nodes/colornode.c.o
+[ 29%] Building C object CMakeFiles/common.dir/src/common/mempool.c.o
+[ 30%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/blackbody.c.o
+[ 31%] Building C object CMakeFiles/common.dir/src/common/networking.c.o
+[ 32%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/color_ramp.c.o
+[ 33%] Building C object CMakeFiles/common.dir/src/common/node_parse.c.o
+[ 34%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/combinehsl.c.o
+[ 35%] Building C object CMakeFiles/common.dir/src/common/platform/terminal.c.o
+[ 37%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/combinehsv.c.o
+[ 38%] Building C object CMakeFiles/common.dir/src/common/quaternion.c.o
+[ 39%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/combinergb.c.o
+[ 40%] Building C object CMakeFiles/common.dir/src/common/textbuffer.c.o
+[ 41%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/grayscale.c.o
+[ 42%] Building C object CMakeFiles/common.dir/src/common/texture.c.o
+[ 43%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/map_range.c.o
+[ 44%] Building C object CMakeFiles/common.dir/src/common/transforms.c.o
+[ 46%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/math.c.o
+[ 47%] Building C object CMakeFiles/common.dir/src/common/v_impl.c.o
+[ 48%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/split.c.o
+[ 49%] Building C object CMakeFiles/common.dir/src/common/vendored/cJSON.c.o
+[ 50%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/vecmath.c.o
+[ 51%] Building C object CMakeFiles/common.dir/generated/gitsha1.c.o
+[ 52%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/vecmix.c.o
+[ 52%] Built target common
+[ 53%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/vectocolor.c.o
+[ 55%] Building C object CMakeFiles/lib.dir/src/lib/nodes/converter/vectovalue.c.o
+[ 56%] Building C object CMakeFiles/lib.dir/src/lib/nodes/input/fresnel.c.o
+[ 57%] Building C object CMakeFiles/lib.dir/src/lib/nodes/input/light_path.c.o
+[ 58%] Building C object CMakeFiles/lib.dir/src/lib/nodes/input/normal.c.o
+[ 59%] Building C object CMakeFiles/lib.dir/src/lib/nodes/input/uv.c.o
+[ 60%] Building C object CMakeFiles/lib.dir/src/lib/nodes/nodebase.c.o
+[ 61%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/add.c.o
+[ 62%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/background.c.o
+[ 64%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/diffuse.c.o
+[ 65%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/emission.c.o
+[ 66%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/glass.c.o
+[ 67%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/isotropic.c.o
+[ 69%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/mix.c.o
+[ 69%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/metal.c.o
+[ 70%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/plastic.c.o
+[ 71%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/translucent.c.o
+[ 73%] Building C object CMakeFiles/lib.dir/src/lib/nodes/shaders/transparent.c.o
+[ 74%] Building C object CMakeFiles/lib.dir/src/lib/nodes/textures/alpha.c.o
+[ 76%] Building C object CMakeFiles/lib.dir/src/lib/nodes/textures/checker.c.o
+[ 76%] Building C object CMakeFiles/lib.dir/src/lib/nodes/textures/colormix.c.o
+[ 78%] Building C object CMakeFiles/lib.dir/src/lib/nodes/textures/gradient.c.o
+[ 78%] Building C object CMakeFiles/lib.dir/src/lib/nodes/textures/constant.c.o
+[ 80%] Building C object CMakeFiles/lib.dir/src/lib/nodes/textures/hsv_transform.c.o
+[ 80%] Building C object CMakeFiles/lib.dir/src/lib/nodes/textures/image.c.o
+[ 83%] Building C object CMakeFiles/lib.dir/src/lib/nodes/valuenode.c.o
+[ 83%] Building C object CMakeFiles/lib.dir/src/lib/nodes/vectornode.c.o
+[ 85%] Building C object CMakeFiles/lib.dir/src/lib/protocol/server.c.o
+[ 85%] Building C object CMakeFiles/lib.dir/src/lib/protocol/protocol.c.o
+[ 86%] Building C object CMakeFiles/lib.dir/src/lib/protocol/worker.c.o
+[ 87%] Building C object CMakeFiles/lib.dir/src/lib/renderer/instance.c.o
+[ 88%] Building C object CMakeFiles/lib.dir/src/lib/renderer/pathtrace.c.o
+[ 89%] Building C object CMakeFiles/lib.dir/src/lib/renderer/renderer.c.o
+[ 91%] Building C object CMakeFiles/lib.dir/src/lib/renderer/samplers/halton.c.o
+[ 92%] Building C object CMakeFiles/lib.dir/src/lib/renderer/samplers/hammersley.c.o
+[ 93%] Building C object CMakeFiles/lib.dir/src/lib/renderer/samplers/random.c.o
+[ 94%] Building C object CMakeFiles/lib.dir/src/lib/renderer/samplers/sampler.c.o
+[ 95%] Building C object CMakeFiles/lib.dir/src/lib/renderer/sky.c.o
+[ 96%] Building C object CMakeFiles/lib.dir/src/lib/vendored/pcg_basic.c.o
+[ 96%] Built target lib
+[ 97%] Linking C static library libtask_core.a
+[ 97%] Built target task_core
+[ 98%] Building C object CMakeFiles/task_base.dir/task_support/baseline.c.o
+[100%] Linking C executable bin/task_base
+[100%] Built target task_base
+[ 27%] Built target common
+[ 98%] Built target lib
+[100%] Built target task_core

@@ -1,0 +1,1 @@
+/usr/bin/cc -Wall -Wextra -Wpedantic -Wno-missing-field-initializers -std=c99 -D_POSIX_C_SOURCE=200112L -g -O0 -g -DCRAY_DEBUG_ENABLED -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/task_base.dir/task_support/baseline.c.o -o bin/task_base  libtask_core.a -lpthread -lm

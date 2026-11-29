@@ -1,0 +1,23 @@
+CASE cones coplanar_cone_valid_with_degenerate checks=3
+CASE cones opposite_normals_disable_cone checks=4
+CASE cones root_reject_4096_stats checks=10
+CASE cones tilted_grazing_vs_reference checks=144
+GROUP cones cases=4 checks=161 COMPLETE
+CASE bindings api_validation_and_defaults checks=8
+CASE bindings two_instances_different_sets checks=6
+CASE bindings edit_then_swap_rebind checks=5
+CASE bindings update_preserves_sidedness checks=1
+GROUP bindings cases=4 checks=20 COMPLETE
+CASE transport degenerate_and_reversed_faces checks=16
+CASE transport misleading_smooth_normals checks=3
+CASE transport mirrored_shear_instance checks=32
+CASE transport back_layer_reveal checks=10
+CASE transport mixed_slots_no_cull checks=9
+CASE transport path_trace_color checks=3
+CASE transport preview_image_reference checks=6149
+GROUP transport cases=7 checks=6222 COMPLETE
+CASE protocol roundtrip_preserves_sidedness checks=5
+CASE protocol legacy_payload_double_sided checks=4
+CASE protocol roundtrip_rebuilds_cone_summary checks=4
+GROUP protocol cases=3 checks=13 COMPLETE
+TARGET_COMPLETE cases=18

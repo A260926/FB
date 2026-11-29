@@ -35,6 +35,12 @@ struct bsdfNode {
 struct bsdf_buffer {
 	const struct bsdfNode **bsdfs;
 	struct cr_shader_node **descriptions;
+	// Per-slot triangle sidedness.  true (the default for every new slot)
+	// keeps the historical two-sided behavior; false makes the slot single
+	// sided, accepting only the geometric world-space front face.
+	// This belongs to the material set's slots, not to the hash-consed BSDF
+	// nodes, so identical shaders in different sets can still differ here.
+	bool *double_sided;
 };
 
 void bsdf_buffer_free(struct bsdf_buffer *b);
