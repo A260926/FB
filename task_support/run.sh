@@ -19,7 +19,7 @@ test -s Cpp/Source/FlightMedium.cpp
 "$cxx" "${flags[@]}" -include Cpp/Source/FlightMedium.h task_support/api_consumer.cpp .task-build/FlightMedium.o "${objects[@]}" -o .task-build/api_consumer
 .task-build/api_consumer
 "$cxx" "${flags[@]}" task_support/driver.c tests/flight_transport.cpp .task-build/FlightMedium.o "${objects[@]}" -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/flight-target-log.XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

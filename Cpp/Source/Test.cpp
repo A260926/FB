@@ -1,11 +1,13 @@
 #include "Config.h"
 #include "Test.h"
 #include "Maths.h"
+#include "FlightMedium.h"
 #include <algorithm>
 #if CPU_CAN_DO_THREADS
 #include "enkiTS/TaskScheduler_c.h"
 #endif
 #include <atomic>
+#include <string.h>
 
 // 46 spheres (2 emissive) when enabled; 9 spheres (1 emissive) when disabled
 #define DO_BIG_SCENE 1
@@ -72,6 +74,56 @@ const float kMinT = 0.001f;
 const float kMaxT = 1.0e7f;
 const int kMaxDepth = 10;
 
+// ---------------------------------------------------------------------------
+// Flight medium integration (see FlightMedium.h). FlightMedium.cpp registers
+// these hooks at static-init time when it is linked; with no hooks registered
+// the medium path is skipped entirely and Trace/Scatter keep their original
+// behavior and random stream.
+// ---------------------------------------------------------------------------
+static FlightHooks g_Flight; // zero-initialized
+
+void FlightRegisterHooks(const FlightHooks* hooks)
+{
+    if (hooks)
+        g_Flight = *hooks;
+    else
+        memset(&g_Flight, 0, sizeof(g_Flight));
+}
+
+static bool FlightMediumActive()
+{
+    return g_Flight.active != 0 && g_Flight.active();
+}
+
+// One free-path sample per new origin, clamped to [2^-24, 1-2^-24].
+static double FlightSampleU(uint32_t& state)
+{
+    const double kEps = 1.0 / 16777216.0; // 2^-24
+    double u = (double)RandomFloat01(state);
+    if (u < kEps)
+        u = kEps;
+    else if (u > 1.0 - kEps)
+        u = 1.0 - kEps;
+    return u;
+}
+
+static float3 FlightAlbedo()
+{
+    float rgb[3] = {1, 1, 1};
+    g_Flight.albedo(rgb);
+    return float3(rgb);
+}
+
+// Constant sky override (default off, keeping the original gradient sky).
+static bool s_ConstantSky = false;
+static float3 s_ConstantSkyColor(0.15f, 0.21f, 0.3f);
+
+void FlightSetConstantSky(int enable, const float3& color)
+{
+    s_ConstantSky = enable != 0;
+    s_ConstantSkyColor = color;
+}
+
 
 bool HitWorld(const Ray& r, float tMin, float tMax, Hit& outHit, int& outID)
 {
@@ -128,7 +180,13 @@ static bool Scatter(const Material& mat, const Ray& r_in, const Hit& rec, float3
                 AssertUnit(rdir);
                 float3 nl = dot(rec.normal, rdir) < 0 ? rec.normal : -rec.normal;
                 float3 smatEmissive = smat.emissive.toFloat3();
-                outLightE += (matAlbedo * smatEmissive) * (std::max(0.0f, dot(l, nl)) * omega / kPI);
+                // Medium transmittance over the finite lamp segment uses the
+                // surface-origin survival law; d is the box-union arc length.
+                // Any solid in the way already failed the hitID == i test.
+                float trans = 1.0f;
+                if (FlightMediumActive())
+                    trans = (float)g_Flight.survival(SurfaceOrigin, g_Flight.length(Ray(rec.pos, l), kMinT, (double)lightHit.t));
+                outLightE += (matAlbedo * smatEmissive) * (std::max(0.0f, dot(l, nl)) * omega / kPI) * trans;
             }
         }
 #endif
@@ -192,12 +250,98 @@ static bool Scatter(const Material& mat, const Ray& r_in, const Hit& rec, float3
     return true;
 }
 
-static float3 Trace(const Ray& r, int depth, int& inoutRayCount, uint32_t& state, bool doMaterialE = true)
+// Direct light estimate at a volume collision point. Reuses the real sphere
+// lamp direction/solid-angle sampling; the finite lamp segment transmittance
+// multiplies the collision-origin survival law Sc. Phase is 1/(4*pi), so the
+// estimator is emissive * omega / (4*pi) * Sc per lamp; any solid blocking the
+// lamp gives no contribution.
+static float3 FlightCollisionLight(const float3& pos, int& inoutRayCount, uint32_t& state)
+{
+    float3 lightE(0, 0, 0);
+#if DO_LIGHT_SAMPLING
+    for (int j = 0; j < s_EmissiveSphereCount; ++j)
+    {
+        int i = s_EmissiveSpheres[j];
+        const Material& smat = s_SphereMats[i];
+        const Sphere& s = s_Spheres[i];
+
+        float3 sc = s.center.toFloat3();
+        if (sqLength(pos - sc) <= s.radius * s.radius)
+            continue; // collision inside the lamp itself: no meaningful cone
+        float3 sw = normalize(sc - pos);
+        float3 su = normalize(cross(fabs(sw.getX())>0.01f ? float3(0,1,0):float3(1,0,0), sw));
+        float3 sv = cross(sw, su);
+        float cosAMax = sqrtf(1.0f - s.radius*s.radius / sqLength(pos-sc));
+        float eps1 = RandomFloat01(state), eps2 = RandomFloat01(state);
+        float cosA = 1.0f - eps1 + eps1 * cosAMax;
+        float sinA = sqrtf(1.0f - cosA*cosA);
+        float phi = 2 * kPI * eps2;
+        float3 l = su * (cosf(phi) * sinA) + sv * (sinf(phi) * sinA) + sw * cosA;
+
+        Hit lightHit;
+        int hitID;
+        ++inoutRayCount;
+        if (HitWorld(Ray(pos, l), kMinT, kMaxT, lightHit, hitID) && hitID == i)
+        {
+            float omega = 2 * kPI * (1-cosAMax);
+            double dm = g_Flight.length(Ray(pos, l), kMinT, (double)lightHit.t);
+            float trans = (float)g_Flight.survival(CollisionOrigin, dm);
+            float3 smatEmissive = smat.emissive.toFloat3();
+            lightE += smatEmissive * (omega / (4.0f * kPI)) * trans;
+        }
+    }
+#endif
+    return lightE;
+}
+
+static float3 Trace(const Ray& r, int depth, int& inoutRayCount, uint32_t& state, bool doMaterialE = true, FlightOrigin flightOrigin = SurfaceOrigin)
 {
     Hit rec;
     int id = 0;
     ++inoutRayCount;
-    if (HitWorld(r, kMinT, kMaxT, rec, id))
+    bool hit = HitWorld(r, kMinT, kMaxT, rec, id);
+    if (FlightMediumActive())
+    {
+        // Split the finite ray (up to the solid hit or the sky) into ordered,
+        // non-overlapping medium segments and advance one sampled free path.
+        // The invisible box boundaries consume no depth, emit nothing and draw
+        // no random numbers; the sampled medium distance is carried across
+        // them without resampling.
+        double u = FlightSampleU(state);
+        double freePath = g_Flight.quantile(flightOrigin, u);
+        double tSolid = hit ? (double)rec.t : (double)kMaxT;
+        double available = 0.0;
+        double tColl = g_Flight.advance(r, kMinT, tSolid, freePath, &available);
+        bool collided = tColl >= 0.0;
+        if (g_Flight.record)
+        {
+            FlightEvent ev;
+            ev.origin = flightOrigin;
+            ev.u = u;
+            ev.freePath = freePath;
+            ev.available = available;
+            ev.consumed = collided ? freePath : available;
+            ev.position = collided ? r.pointAt((float)tColl) : float3(0, 0, 0);
+            ev.collided = collided ? 1 : 0;
+            g_Flight.record(ev);
+        }
+        if (collided)
+        {
+            if (depth >= kMaxDepth)
+                return float3(0, 0, 0); // depth end: the medium has no endpoint emission
+            float3 pos = r.pointAt((float)tColl);
+            float3 lightE = FlightCollisionLight(pos, inoutRayCount, state);
+            // Isotropic scatter with phase 1/(4*pi) cancelling the uniform
+            // sphere pdf; throughput only multiplies the scattering albedo
+            // (survival sampling already decided the arrival, so no extra
+            // density/survival factor). Direct lamp emission was estimated
+            // above, so a lamp hit without further scattering is suppressed.
+            float3 dir = RandomUnitVector(state);
+            float3 alb = FlightAlbedo();
+            return alb * lightE + alb * Trace(Ray(pos, dir), depth + 1, inoutRayCount, state, false, CollisionOrigin);
+        }
+    }
+    if (hit)
     {
         Ray scattered;
         float3 attenuation;
@@ -223,6 +367,8 @@ static float3 Trace(const Ray& r, int depth, int& inoutRayCount, uint32_t& state
     else
     {
         // sky
+        if (s_ConstantSky)
+            return s_ConstantSkyColor;
 #if DO_MITSUBA_COMPARE
         return float3(0.15f,0.21f,0.3f); // easier compare with Mitsuba's constant environment light
 #else
@@ -231,6 +377,12 @@ static float3 Trace(const Ray& r, int depth, int& inoutRayCount, uint32_t& state
         return ((1.0f-t)*float3(1.0f, 1.0f, 1.0f) + t*float3(0.5f, 0.7f, 1.0f)) * 0.3f;
 #endif
     }
+}
+
+// Single-ray production entry shared with FlightMedium.cpp (TraceFlight).
+float3 TraceFlightProduction(const Ray& r, int depth, int& rays, uint32_t& state, bool doMaterialE, FlightOrigin origin)
+{
+    return Trace(r, depth, rays, state, doMaterialE, origin);
 }
 
 #if CPU_CAN_DO_THREADS
@@ -299,25 +451,10 @@ static void TraceRowJob(uint32_t start, uint32_t end, uint32_t threadnum, void* 
     data.rayCount += rayCount;
 }
 
-void UpdateTest(float time, int frameCount, int screenWidth, int screenHeight, unsigned testFlags)
+// Rebuild derived scene data (SoA arrays and the emissive list) after any
+// sphere/material change. Extracted from UpdateTest unchanged.
+static void RebuildSceneData()
 {
-    if (testFlags & kFlagAnimate)
-    {
-        s_Spheres[1].center.y = cosf(time) + 1.0f;
-        s_Spheres[8].center.z = sinf(time) * 0.3f;
-    }
-    float3 lookfrom(0, 2, 3);
-    float3 lookat(0, 0, 0);
-    float distToFocus = 3;
-#if DO_MITSUBA_COMPARE
-    float aperture = 0.0f;
-#else
-    float aperture = 0.1f;
-#endif
-#if DO_BIG_SCENE
-    aperture *= 0.2f;
-#endif
-
     s_EmissiveSphereCount = 0;
     for (int i = 0; i < kSphereCount; ++i)
     {
@@ -337,6 +474,28 @@ void UpdateTest(float time, int frameCount, int screenWidth, int screenHeight, u
             s_EmissiveSphereCount++;
         }
     }
+}
+
+void UpdateTest(float time, int frameCount, int screenWidth, int screenHeight, unsigned testFlags)
+{
+    if (testFlags & kFlagAnimate)
+    {
+        s_Spheres[1].center.y = cosf(time) + 1.0f;
+        s_Spheres[8].center.z = sinf(time) * 0.3f;
+    }
+    float3 lookfrom(0, 2, 3);
+    float3 lookat(0, 0, 0);
+    float distToFocus = 3;
+#if DO_MITSUBA_COMPARE
+    float aperture = 0.0f;
+#else
+    float aperture = 0.1f;
+#endif
+#if DO_BIG_SCENE
+    aperture *= 0.2f;
+#endif
+
+    RebuildSceneData();
 
     s_Cam = Camera(lookfrom, lookat, float3(0, 1, 0), 60, float(screenWidth) / float(screenHeight), aperture, distToFocus);
 }
@@ -381,4 +540,75 @@ void GetSceneDesc(void* outObjects, void* outMaterials, void* outCam, void* outE
     memcpy(outCam, &s_Cam, sizeof(s_Cam));
     memcpy(outEmissives, s_EmissiveSpheres, s_EmissiveSphereCount * sizeof(s_EmissiveSpheres[0]));
     *outEmissiveCount = s_EmissiveSphereCount;
+}
+
+// ---------------------------------------------------------------------------
+// CPU scene setup/restore for tests (declared in FlightMedium.h).
+// ---------------------------------------------------------------------------
+struct FlightSceneSnapshot
+{
+    Sphere spheres[kSphereCount];
+    Material mats[kSphereCount];
+    Camera cam;
+    int emissives[kSphereCount];
+    int emissiveCount;
+    bool constantSky;
+    float3pack constantSkyColor;
+};
+
+int FlightSceneSnapshotSize()
+{
+    return (int)sizeof(FlightSceneSnapshot);
+}
+
+void FlightSaveScene(void* dst)
+{
+    FlightSceneSnapshot* s = (FlightSceneSnapshot*)dst;
+    memcpy(s->spheres, s_Spheres, sizeof(s->spheres));
+    memcpy(s->mats, s_SphereMats, sizeof(s->mats));
+    memcpy(&s->cam, &s_Cam, sizeof(s->cam));
+    memcpy(s->emissives, s_EmissiveSpheres, sizeof(s->emissives));
+    s->emissiveCount = s_EmissiveSphereCount;
+    s->constantSky = s_ConstantSky;
+    s->constantSkyColor = float3pack(s_ConstantSkyColor);
+}
+
+void FlightRestoreScene(const void* src)
+{
+    const FlightSceneSnapshot* s = (const FlightSceneSnapshot*)src;
+    memcpy(s_Spheres, s->spheres, sizeof(s_Spheres));
+    memcpy(s_SphereMats, s->mats, sizeof(s_SphereMats));
+    memcpy(&s_Cam, &s->cam, sizeof(s_Cam));
+    memcpy(s_EmissiveSpheres, s->emissives, sizeof(s_EmissiveSpheres));
+    s_EmissiveSphereCount = s->emissiveCount;
+    s_ConstantSky = s->constantSky;
+    s_ConstantSkyColor = s->constantSkyColor.toFloat3();
+    RebuildSceneData();
+}
+
+int FlightSphereCount()
+{
+    return kSphereCount;
+}
+
+void FlightSetSphere(int index, const float3& center, float radius)
+{
+    if (index < 0 || index >= kSphereCount)
+        return;
+    s_Spheres[index].center = float3pack(center);
+    s_Spheres[index].radius = radius;
+    RebuildSceneData();
+}
+
+void FlightSetMaterial(int index, int type, const float3& albedo, const float3& emissive, float roughness, float ri)
+{
+    if (index < 0 || index >= kSphereCount || type < 0 || type > 2)
+        return;
+    Material& m = s_SphereMats[index];
+    m.type = (Material::Type)type;
+    m.albedo = float3pack(albedo);
+    m.emissive = float3pack(emissive);
+    m.roughness = roughness;
+    m.ri = ri;
+    RebuildSceneData();
 }
