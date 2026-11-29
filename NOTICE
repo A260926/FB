@@ -1,0 +1,1 @@
+Production src/cmixer.c and src/cmixer.h are verbatim copies of rxi/cmixer at3592e0e26b662c7af72c36299e9c92dda0037136 under MIT; upstream LICENSE is retained. No stb_vorbis, SDL or device dependency is used. checks/ contains local synthetic PCM, build support and an API consumer under MIT; task_support/ is a local reusable test runner, not a target implementation.
