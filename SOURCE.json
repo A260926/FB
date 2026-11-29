@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/cnr-isti-vclab/vcglib",
+  "commit": "5cae2abc2f9056785b0537dcbe156c40da2aea20",
+  "production_changes": "none",
+  "selection": "vcg/**; eigenlib/Eigen/**; wrap/gl/**; wrap/io_trimesh/**; wrap/ply/**; wrap/system/**; wrap/callback.h; LICENSE.txt; README.md",
+  "manifest": "task_support is build and validation scaffolding, with no RenderSession/RenderMirror implementation."
+}
