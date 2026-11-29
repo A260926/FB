@@ -1,0 +1,4 @@
+Source: https://github.com/nikolausrauch/software-rasterizer
+Commit: 1637c50297316ede45af529e24cdf09e004c43af
+Unmodified rasterizer production source and its fixed stb_image dependency are exported, with root MIT LICENSE and inline stb license texts. README retains upstream feature descriptions. Headless support compiles both renderer and texture production paths without GLFW/OpenGL.
+Excluded: git metadata, viewer-only GLFW/glad dependencies, application programs and model/image assets, image gallery, root CMake launcher. No target implementation is included.
