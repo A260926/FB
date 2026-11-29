@@ -20,9 +20,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Main.cpp" />
+    <ClCompile Include="SimplifyTrace.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Simplify.h" />
+    <ClInclude Include="SimplifyCore.h" />
+    <ClInclude Include="SimplifyTrace.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <ProjectName>Simplify.CMD.[by Chris.Rorden]</ProjectName>

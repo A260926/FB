@@ -28,6 +28,48 @@ Note that you can compile with `make sanitize` to create an executable with debu
 
 The functionality is contained in Simplify.h. The function to call is *simplify_mesh(target_count)*. The code is kept pretty slim, so the main method has just around 400 lines of code.
 
+**Analytic reverse-mode recording**
+
+`simplify_mesh` and `simplify_mesh_lossless` also accept an optional, trailing
+`Simplify::GradientTape*` (default `nullptr`); the public type lives in
+`src.cmd/SimplifyTrace.h` and the implementation in `src.cmd/SimplifyTrace.cpp`.
+Passing a tape records the *continuous* computations performed by the original
+collapse loop and lets `tape.pullback(position_cotangents, uv_cotangents)` map a
+cotangent of the simplified mesh back to the vertices and per-corner uvs of the
+mesh as it was before simplification (an `InputGradient`, with
+`std::array<double,3>` entries). Calls without a tape are unchanged, and the
+build without `SimplifyTrace.cpp` is unaffected.
+
+The pullback is the exact derivative of the recorded forward pass, with one
+important caveat: the **discrete decisions are fixed**. The candidate order,
+threshold comparisons, flip rejection, deleted sets, border test, singular /
+non-singular branch and the final endpoint / midpoint choice are all inherited
+from the forward run and are not differentiated. Consequently:
+
+* a cotangent only flows through vertices and corners that the chosen collapses
+  actually touched — unselected candidates have no output dependency, and
+  parameters that did not contribute to the final mesh get zero gradient;
+* the gradient is meaningful only for perturbations small enough not to change
+  those decisions (and hence the output topology); if a perturbation does change
+  them, the finite-difference comparison legitimately disagrees;
+* every continuous operation is differentiated: the unit-plane quadric of each
+  initial triangle, the accumulated vertex QEM, the non-singular collapse
+  position, and the barycentric uv weights computed by `update_uvs` from the old
+  triangle before the position is committed. The singular path propagates the
+  actual endpoint or midpoint that was selected, never a generic midpoint.
+
+The tape owns its data independently of the global mesh. `pullback` is `const`
+and may be called repeatedly with different adjoints; recording a second mesh, a
+failed forward call (which restores the public mesh and leaves the tape intact),
+or freeing the source arrays cannot change earlier results. Reverse mode does no
+numerical differencing, no re-simplification and no dense Jacobian; its cost
+grows with the recorded continuous dependencies. Bad indices, mismatched adjoint
+lengths and non-finite adjoints are rejected with `std::invalid_argument`, and
+non-finite continuous operations fail explicitly.
+
+`examples/trace.cpp` is a small end-to-end example: it simplifies a generated
+mesh, pulls a mixed position/uv cotangent back, and writes `trace.txt`.
+
 **Translations, Implementations and Live Demos**
 
  - [C++](https://github.com/sp4cerat/Fast-Quadric-Mesh-Simplification) (this page).
