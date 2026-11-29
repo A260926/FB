@@ -1,0 +1,5 @@
+Local build: CMake, a C99 compiler and libm. libogg is bundled under vendor/ogg.
+Run `bash task_support/run.sh baseline` to compile the unchanged scalar production codec and encode/decode eight synthetic frames. The baseline also checks the existing post-header Huffman setter rejection. It does not implement compressed-packet rewriting.
+After adding the requested implementation, tests and example, run `bash task_support/run.sh target`. This requires tests/rehuff_cases.c and examples/rehuff_demo.c, runs all three registered assertion groups, generates and reads back an Ogg Theora example, and reruns the baseline.
+The CMake scaffold builds portable scalar sources from lib/*.c and excludes encoder_disabled.c and collect.c. New production .c files there are included on the next configure.
+The original sources are unchanged. Files under repro/ and task_support/ are local build and execution scaffolding, offered under CC0-1.0; upstream license files remain authoritative for their own source.
