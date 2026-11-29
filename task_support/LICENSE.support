@@ -1,0 +1,1 @@
+The baseline program and normal synthetic fixtures are dedicated under CC0-1.0. check.h, driver.c and run.sh are copied/generated from generic local runner templates; their provenance is recorded in source-manifest.json. All upstream and vendored license notices remain in force.
