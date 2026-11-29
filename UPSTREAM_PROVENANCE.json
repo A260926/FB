@@ -1,0 +1,31 @@
+{
+  "upstream": {
+    "name": "geometry-central",
+    "prefix": "",
+    "repo": "https://github.com/nmwsharp/geometry-central",
+    "commit": "019669ddabda05e0f71fa3587cfb3c1dadf19cb8",
+    "archive": "upstream.tar.gz",
+    "license": "MIT"
+  },
+  "dependencies": [
+    {
+      "name": "happly",
+      "prefix": "deps/happly/",
+      "repo": "https://github.com/nmwsharp/happly",
+      "commit": "88f79725d32d78e0e637ebf42d8432d519e1c7d0",
+      "archive": "happly.tar.gz",
+      "license": "MIT"
+    },
+    {
+      "name": "Eigen",
+      "prefix": "deps/eigen/",
+      "repo": "https://gitlab.com/libeigen/eigen",
+      "commit": "0fd6b4f71dd85b2009ee4d1aeb296e2c11fc9d68",
+      "archive": "eigen.tar.gz",
+      "license": "MPL-2.0 and bundled notices",
+      "tag": "3.3.9"
+    }
+  ],
+  "local_changes": "No upstream production source changes. Added task_support build, baseline, and runner only.",
+  "runtime": "C++17 compiler, CMake >=3.14, build tool; Eigen is bundled; SuiteSparse disabled."
+}
