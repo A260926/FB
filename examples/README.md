@@ -12,3 +12,18 @@ The included example file will split frames into four regions with the top regio
 2 2
 5 5 0 0
 ``` 
+## ROI-aware rate control example
+`roi_rate_control.c` is a small library example of the `--roi-rc` mode. It
+generates a deterministic I420 sequence with a per-frame changing ROI map,
+encodes it through the kvazaar library, and writes both the HEVC bitstream
+and the reconstructed frames. It is not built by CMake; compile it against
+the library, for example:
+
+```
+cc -std=c99 -I../src examples/roi_rate_control.c libkvazaar.a -lm -lpthread -o roi_rate_control
+./roi_rate_control out.hevc out.yuv
+```
+
+`--roi-rc` treats the ROI map as a spatial bit budget for the lambda rate
+control model rather than as a direct QP offset. The resulting per-CTU
+budget is a planning target, not a cap on the bits a CTU may actually use.

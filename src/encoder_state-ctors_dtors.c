@@ -68,6 +68,11 @@ static int encoder_state_config_frame_init(encoder_state_t * const state) {
   state->frame->rc_beta = -1.367;
   state->frame->icost = 0;
 
+  state->frame->roi_rc_active = false;
+  state->frame->roi_rc_ctu_count = 0;
+  state->frame->roi_rc_bits = 0.0;
+  state->frame->roi_all_zero = false;
+
   // Reset max_qp_delta_depth here, was causing problems when headers are requested before input is fed in
   state->frame->max_qp_delta_depth = 0;
 

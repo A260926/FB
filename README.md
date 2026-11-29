@@ -175,6 +175,12 @@ Video structure:
                                and will be scaled to the video size. The file
                                reading will loop if end of the file is reached.
                                See roi.txt in the examples folder.
+      --(no-)roi-rc          : Use ROI-aware spatial bit allocation on top of
+                               the lambda rate control model. The ROI delta QP
+                               map is converted to a per-CTU bit budget before
+                               encoding instead of being added to the CTU QP.
+                               Requires a positive bitrate and
+                               --rc-algorithm=lambda. [disabled]
       --set-qp-in-cu         : Set QP at CU level keeping pic_init_qp_minus26.
                                in PPS and slice_qp_delta in slize header zero.
       --(no-)erp-aqp         : Use adaptive QP for 360 degree video with
@@ -360,6 +366,54 @@ Deprecated parameters: (might be removed at some point)
 ```
 [comment]: # "END KVAZAAR HELP MESSAGE"
 
+
+## Region-of-interest rate control (roi-rc)
+
+The lambda rate control (`--rc-algorithm=lambda`) normally distributes bits
+across CTUs using a spatial weight derived from the previous frames'
+complexity. The existing `--roi` / `per-picture roi` delta QP map instead
+adds its offset directly to the CTU QP, which bypasses that model.
+
+The optional `--roi-rc` mode keeps the model but changes its spatial budget:
+
+* The ROI delta QP `d_i` of a CTU is turned into a spatial factor
+  `r_i = 2^(-d_i / 6)`, exactly as if it were a QP offset.
+* The frame rate control target `B` is split over the CTUs. The base weight
+  `b_i` is the one `lcu_allocate_bits` uses before its one-bit clamp (equal
+  for the first frame, normalized complexity afterwards). Each base weight
+  is lifted to at least `1e-12 * p_i / P` and renormalized, where `p_i` is
+  the CTU's valid picture area and `P` its total. If all base weights are
+  zero, the area proportions are used directly.
+* A single non-negative scale `c` is solved so that
+  `t_i = clamp(c * b_i * r_i, B * p_i / (4P), 4 * B * p_i / P)` sums to `B`.
+  The budget is kept in double precision; it is not rounded or clamped to
+  one bit per CTU. Several CTUs may hit either bound at the same time.
+* At each CTU the plan `t_i` goes through the unchanged alpha/beta model to
+  obtain lambda and QP. The ROI offset is never added back to the QP. Only
+  the regular lambda/QP range is enforced, so the spatial differences are
+  not flattened. VAQ is applied afterwards as before.
+* The per-CTU model is trained with the actual CABAC bits and final lambda
+  of the same CTU on the previous frame. The learned alpha/beta values
+  survive across frames; only the plan changes when the ROI map changes.
+
+When `--roi-rc` is enabled but no ROI map is supplied, or the whole map is
+zero, the regular rate control path runs exactly as if no ROI existed. The
+budget is formed once per frame before any CTU starts encoding, so tiles,
+WPP and overlapped frame encoding share the same plan instead of
+normalizing it again. `--roi-rc` requires a positive `--bitrate` and
+`--rc-algorithm=lambda`; an invalid combination makes `encoder_open`
+fail with an explanation. `ROI` data can come either from `--roi` or from a
+`roi` array attached to the input picture, and both keep working.
+
+The planned `t_i` is a **target**, not a cap: it guides lambda selection but
+does not limit the number of bits a CTU actually produces, because the
+alpha/beta model is only a model and the CABAC result is not fed back into
+the current frame. The frame-level bitrate control still governs the
+long-term rate.
+
+A complete C example is `examples/roi_rate_control.c`; it generates I420
+input with a per-frame changing ROI map, encodes it with the library, and
+writes the HEVC bitstream and reconstructed frames.
 
 ### LP-GOP syntax
 The LP-GOP syntax is "lp-g(num)d(num)t(num)", where

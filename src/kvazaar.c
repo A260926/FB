@@ -423,6 +423,73 @@ const kvz_api * kvz_api_get(int bit_depth)
 }
 
 
+int kvz_internal_get_roi_rc_stats(const kvz_encoder *encoder,
+                                  kvz_roi_rc_stats *stats)
+{
+  if (!stats) return 0;
+  memset(stats, 0, sizeof(*stats));
+  if (!encoder || !encoder->control) return 0;
+  kvz_roi_rc_get_stats(encoder->control->rc_data, stats);
+  return 1;
+}
+
+int kvz_internal_get_frame_num(const kvz_encoder *encoder,
+                               int frame_index,
+                               int *frame_num)
+{
+  if (!encoder || !frame_num) return 0;
+  if (frame_index < 0 || (unsigned)frame_index >= encoder->num_encoder_states) return 0;
+  *frame_num = encoder->states[frame_index].frame->num;
+  return 1;
+}
+
+int kvz_internal_get_frame_qp_lambda(const kvz_encoder *encoder,
+                                     int frame_index,
+                                     int *frame_num,
+                                     int *frame_qp,
+                                     double *frame_lambda)
+{
+  if (!encoder) return 0;
+  if (frame_index < 0 || (unsigned)frame_index >= encoder->num_encoder_states) return 0;
+  if (frame_num) *frame_num = encoder->states[frame_index].frame->num;
+  if (frame_qp) *frame_qp = encoder->states[frame_index].frame->QP;
+  if (frame_lambda) *frame_lambda = encoder->states[frame_index].frame->lambda;
+  return 1;
+}
+
+int kvz_internal_get_ctu_cu_qp(const kvz_encoder *encoder,
+                               int frame_index,
+                               int x_px,
+                               int y_px,
+                               int *qp,
+                               int *has_residual)
+{
+  if (!encoder || !qp) return 0;
+  if (frame_index < 0 || (unsigned)frame_index >= encoder->num_encoder_states) return 0;
+  const encoder_state_t *state = &encoder->states[frame_index];
+  if (!state->tile || !state->tile->frame || !state->tile->frame->cu_array) return 0;
+  const cu_array_t *cua = state->tile->frame->cu_array;
+  if (x_px < 0 || y_px < 0 || x_px >= cua->width || y_px >= cua->height) return 0;
+  const cu_info_t *cu = kvz_cu_array_at_const(cua, x_px, y_px);
+  *qp = cu->qp;
+  if (has_residual) {
+    *has_residual = cbf_is_set_any(cu->cbf, cu->depth) ? 1 : 0;
+  }
+  return 1;
+}
+
+int kvz_internal_get_frame_observation(const kvz_encoder *encoder,
+                                       int frame_index,
+                                       int ctu_index,
+                                       kvz_roi_rc_ctu_observation *out)
+{
+  if (!encoder || !out) return 0;
+  if (frame_index < 0 || (unsigned)frame_index >= encoder->num_encoder_states) return 0;
+  return kvz_roi_rc_get_ctu_observation(&encoder->states[frame_index],
+                                        ctu_index, out);
+}
+
+
 const char * kvz_get_version_string()
 {
     return VERSION_STRING;

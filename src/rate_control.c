@@ -53,6 +53,448 @@ static double clip_lambda(double lambda) {
   return CLIP(MIN_LAMBDA, MAX_LAMBDA, lambda);
 }
 
+/**
+ * \brief Number of valid picture pixels in a CTU.
+ *
+ * Only pixels that are part of the real (non-padded) picture are counted.
+ */
+double kvz_roi_rc_ctu_pixels(int frame_width, int frame_height, int ctu_x, int ctu_y)
+{
+  int width  = frame_width  - LCU_WIDTH * ctu_x;
+  int height = frame_height - LCU_WIDTH * ctu_y;
+  if (width <= 0 || height <= 0) return 0.0;
+  if (width  > LCU_WIDTH) width  = LCU_WIDTH;
+  if (height > LCU_WIDTH) height = LCU_WIDTH;
+  return (double)width * (double)height;
+}
+
+/**
+ * \brief Map a global CTU position to an ROI delta QP value.
+ *
+ * Uses the same mapping as the existing ROI delta QP code:
+ *   (floor(x * roi_width / ctu_columns), floor(y * roi_height / ctu_rows))
+ * Coordinates must already be in global picture CTU coordinates.
+ */
+int kvz_roi_rc_map_dqp(const int8_t *roi_array,
+                       int roi_width, int roi_height,
+                       int ctu_x, int ctu_y,
+                       int ctu_columns, int ctu_rows)
+{
+  if (!roi_array || roi_width <= 0 || roi_height <= 0 ||
+      ctu_columns <= 0 || ctu_rows <= 0) {
+    return 0;
+  }
+
+  int roi_x = (int)(((long long)ctu_x * roi_width) / ctu_columns);
+  int roi_y = (int)(((long long)ctu_y * roi_height) / ctu_rows);
+  if (roi_x < 0) roi_x = 0;
+  if (roi_y < 0) roi_y = 0;
+  if (roi_x >= roi_width)  roi_x = roi_width - 1;
+  if (roi_y >= roi_height) roi_y = roi_height - 1;
+
+  return roi_array[roi_x + roi_y * roi_width];
+}
+
+typedef struct roi_rc_breakpoint {
+  double c;
+  int index;
+  int upper;
+} roi_rc_breakpoint_t;
+
+static int roi_rc_breakpoint_cmp(const void *a, const void *b)
+{
+  const roi_rc_breakpoint_t *x = (const roi_rc_breakpoint_t *)a;
+  const roi_rc_breakpoint_t *y = (const roi_rc_breakpoint_t *)b;
+  if (x->c < y->c) return -1;
+  if (x->c > y->c) return 1;
+  return 0;
+}
+
+/**
+ * \brief Allocate ROI-aware bit budgets over a whole frame.
+ *
+ * Given the original spatial weights, CTU areas, ROI delta QPs and the
+ * frame-level rate control target, solve for a single non-negative scale
+ * factor c such that
+ *
+ *   t_i = clamp(c * b_i * 2^(-d_i/6), B*p_i/(4P), 4*B*p_i/P)
+ *
+ * and sum(t_i) = B. Returns 0 if the inputs cannot produce a finite
+ * allocation (for example when total_bits is not positive).
+ */
+int kvz_roi_rc_allocate_bits(int count,
+                             const double *weights,
+                             const double *areas,
+                             const int *roi_dqp,
+                             double total_bits,
+                             double *targets)
+{
+  if (count <= 0 || !weights || !areas || !roi_dqp || !targets) return 0;
+  if (!isfinite(total_bits) || total_bits <= 0.0) return 0;
+
+  double total_area = 0.0;
+  for (int i = 0; i < count; i++) {
+    if (!isfinite(areas[i]) || areas[i] <= 0.0) return 0;
+    total_area += areas[i];
+  }
+  if (!isfinite(total_area) || total_area <= 0.0) return 0;
+
+  double *b = malloc(sizeof(double) * count);
+  double *q = malloc(sizeof(double) * count);
+  double *lower = malloc(sizeof(double) * count);
+  double *upper = malloc(sizeof(double) * count);
+  int *state = malloc(sizeof(int) * count);
+  roi_rc_breakpoint_t *breakpoints =
+    malloc(sizeof(roi_rc_breakpoint_t) * 2 * (size_t)count);
+  int ok = 0;
+
+  if (!b || !q || !lower || !upper || !state || !breakpoints) goto done;
+
+  // Spatial weight base b_i.
+  {
+    double weight_sum = 0.0;
+    for (int i = 0; i < count; i++) {
+      if (isfinite(weights[i]) && weights[i] > 0.0) {
+        weight_sum += weights[i];
+      }
+    }
+
+    if (!isfinite(weight_sum) || weight_sum <= 0.0) {
+      // All original weights are zero (or unusable): use area proportions.
+      for (int i = 0; i < count; i++) {
+        b[i] = areas[i] / total_area;
+      }
+    } else {
+      double lifted_sum = 0.0;
+      for (int i = 0; i < count; i++) {
+        double value = (isfinite(weights[i]) && weights[i] > 0.0) ? weights[i] : 0.0;
+        double floor_value = 1e-12 * areas[i] / total_area;
+        if (value < floor_value) value = floor_value;
+        b[i] = value;
+        lifted_sum += value;
+      }
+      if (!isfinite(lifted_sum) || lifted_sum <= 0.0) {
+        for (int i = 0; i < count; i++) {
+          b[i] = areas[i] / total_area;
+        }
+      } else {
+        for (int i = 0; i < count; i++) {
+          b[i] /= lifted_sum;
+        }
+      }
+    }
+  }
+
+  for (int i = 0; i < count; i++) {
+    double r = pow(2.0, -(double)roi_dqp[i] / 6.0);
+    q[i] = b[i] * r;
+    lower[i] = total_bits * (areas[i] / (4.0 * total_area));
+    upper[i] = total_bits * (4.0 * areas[i] / total_area);
+    if (!isfinite(q[i]) || q[i] <= 0.0 ||
+        !isfinite(lower[i]) || !isfinite(upper[i])) {
+      goto done;
+    }
+  }
+
+  // Solve sum_i clamp(c*q_i, lower_i, upper_i) = total_bits.
+  // The function is continuous, non-decreasing and piecewise linear in c.
+  // Sweep the breakpoints and solve the active (free) set on each interval.
+  {
+    int num_breakpoints = 0;
+    for (int i = 0; i < count; i++) {
+      breakpoints[num_breakpoints].c = lower[i] / q[i];
+      breakpoints[num_breakpoints].index = i;
+      breakpoints[num_breakpoints].upper = 0;
+      num_breakpoints++;
+      breakpoints[num_breakpoints].c = upper[i] / q[i];
+      breakpoints[num_breakpoints].index = i;
+      breakpoints[num_breakpoints].upper = 1;
+      num_breakpoints++;
+    }
+    qsort(breakpoints, num_breakpoints, sizeof(roi_rc_breakpoint_t),
+          roi_rc_breakpoint_cmp);
+
+    double sum_lower = 0.0, sum_upper = 0.0, free_weight = 0.0;
+    for (int i = 0; i < count; i++) {
+      state[i] = 0; // clamped to the lower bound
+      sum_lower += lower[i];
+    }
+
+    int found = 0;
+    double solution = 0.0;
+    double previous_c = 0.0;
+    int pos = 0;
+
+    while (pos < num_breakpoints) {
+      double value = breakpoints[pos].c;
+
+      if (free_weight > 0.0) {
+        double candidate = (total_bits - sum_lower - sum_upper) / free_weight;
+        if (candidate >= previous_c && candidate <= value) {
+          solution = candidate;
+          found = 1;
+          break;
+        }
+      } else {
+        double constant = sum_lower + sum_upper;
+        if (fabs(constant - total_bits) <= 1e-12 * total_bits) {
+          solution = previous_c;
+          found = 1;
+          break;
+        }
+      }
+
+      // Apply all breakpoints that coincide with this value.
+      while (pos < num_breakpoints && breakpoints[pos].c == value) {
+        int i = breakpoints[pos].index;
+        if (!breakpoints[pos].upper) {
+          if (state[i] == 0) {
+            state[i] = 1;
+            sum_lower -= lower[i];
+            free_weight += q[i];
+          }
+        } else {
+          if (state[i] == 1) {
+            state[i] = 2;
+            free_weight -= q[i];
+            sum_upper += upper[i];
+          }
+        }
+        pos++;
+      }
+      previous_c = value;
+    }
+
+    if (!found) {
+      // Robust fallback: monotone bisection over a guaranteed bracket.
+      double high = 0.0;
+      for (int i = 0; i < count; i++) {
+        double bp = upper[i] / q[i];
+        if (bp > high) high = bp;
+      }
+      if (!isfinite(high) || high <= 0.0) goto done;
+
+      double low = 0.0;
+      for (int iteration = 0; iteration < 200; iteration++) {
+        double mid = (low + high) * 0.5;
+        double sum = 0.0;
+        for (int i = 0; i < count; i++) {
+          double t = mid * q[i];
+          if (t < lower[i]) t = lower[i];
+          else if (t > upper[i]) t = upper[i];
+          sum += t;
+        }
+        if (sum < total_bits) low = mid;
+        else high = mid;
+      }
+      solution = (low + high) * 0.5;
+    }
+
+    if (!isfinite(solution) || solution < 0.0) goto done;
+
+    for (int i = 0; i < count; i++) {
+      double t = solution * q[i];
+      if (t < lower[i]) t = lower[i];
+      else if (t > upper[i]) t = upper[i];
+      if (!isfinite(t)) goto done;
+      targets[i] = t;
+    }
+  }
+
+  ok = 1;
+
+done:
+  free(b);
+  free(q);
+  free(lower);
+  free(upper);
+  free(state);
+  free(breakpoints);
+  return ok;
+}
+
+/**
+ * \brief Form the whole-frame ROI budget for the current frame.
+ *
+ * This runs once, on the main encoder state, before any CTU of the frame
+ * starts encoding. The resulting targets are stored in the (shared)
+ * frame->lcu_stats array in global CTU raster order and are not modified
+ * afterwards. The alpha/beta model parameters are left untouched.
+ */
+void kvz_roi_rc_prepare_frame(encoder_state_t * const state,
+                              double frame_target_bits)
+{
+  const encoder_control_t * const ctrl = state->encoder_control;
+  const kvz_picture * const source = state->tile->frame->source;
+
+  const int columns = ctrl->in.width_in_lcu;
+  const int rows    = ctrl->in.height_in_lcu;
+  const int count   = columns * rows;
+
+  state->frame->roi_rc_active    = false;
+  state->frame->roi_rc_ctu_count = 0;
+  state->frame->roi_rc_bits      = frame_target_bits;
+
+  for (int i = 0; i < count; i++) {
+    lcu_stats_t *lcu = &state->frame->lcu_stats[i];
+    lcu->roi_target_bits = 0.0;
+    lcu->roi_dqp = 0;
+    lcu->roi_model_lambda = 0.0;
+    // roi_final_lambda is the training sample for the next frame and must
+    // survive the budget formation. Only the plan is rebuilt here.
+  }
+
+  const int8_t *roi = source ? source->roi.roi_array : NULL;
+  const int roi_w = source ? source->roi.width  : 0;
+  const int roi_h = source ? source->roi.height : 0;
+
+  // Map the ROI delta QP to each global CTU and find out whether any
+  // natural offset is nonzero. An empty map or an all-zero map means that
+  // the regular rate control path must be used, exactly as if roi-rc were
+  // disabled and no ROI supplied.
+  bool any_nonzero = false;
+  for (int y = 0; y < rows; y++) {
+    for (int x = 0; x < columns; x++) {
+      int dqp = kvz_roi_rc_map_dqp(roi, roi_w, roi_h, x, y, columns, rows);
+      state->frame->lcu_stats[x + y * columns].roi_dqp = dqp;
+      if (dqp != 0) any_nonzero = true;
+    }
+  }
+
+  if (!any_nonzero) {
+    // Empty or all-zero map. Do not let the presence of the array switch
+    // the CTU path away from the regular rate control model.
+    state->frame->roi_all_zero = true;
+    return;
+  }
+  state->frame->roi_all_zero = false;
+
+  double *weights = malloc(sizeof(double) * count);
+  double *areas   = malloc(sizeof(double) * count);
+  double *targets = malloc(sizeof(double) * count);
+  int *dqps       = malloc(sizeof(int) * count);
+  if (!weights || !areas || !targets || !dqps) {
+    free(weights);
+    free(areas);
+    free(targets);
+    free(dqps);
+    return;
+  }
+
+  const bool use_complexity_weights = state->frame->num > ctrl->cfg.owf;
+  for (int y = 0; y < rows; y++) {
+    for (int x = 0; x < columns; x++) {
+      const int i = x + y * columns;
+      // Spatial weight used by lcu_allocate_bits before its one-bit clamp.
+      weights[i] = use_complexity_weights
+        ? state->frame->lcu_stats[i].weight
+        : 1.0 / (double)count;
+      // Only valid picture pixels count towards the CTU area.
+      areas[i] = kvz_roi_rc_ctu_pixels(ctrl->in.real_width,
+                                       ctrl->in.real_height, x, y);
+      dqps[i] = state->frame->lcu_stats[i].roi_dqp;
+    }
+  }
+
+  int ok = kvz_roi_rc_allocate_bits(count, weights, areas, dqps,
+                                    frame_target_bits, targets);
+  if (ok) {
+    double sum = 0.0;
+    for (int i = 0; i < count; i++) {
+      if (!isfinite(targets[i]) || targets[i] < 0.0) {
+        ok = 0;
+        break;
+      }
+      state->frame->lcu_stats[i].roi_target_bits = targets[i];
+      sum += targets[i];
+    }
+    if (ok) {
+      kvz_rc_data * const rc = state->frame->new_ratecontrol;
+      if (rc) {
+        pthread_mutex_lock(&rc->ck_frame_lock);
+        rc->roi_rc_budget_frames++;
+        rc->roi_rc_budget_sum = sum;
+        rc->roi_rc_budget_ctu_count = count;
+        rc->roi_rc_budget_frame_num = state->frame->num;
+        if (!isfinite(sum) ||
+            fabs(sum - frame_target_bits) > 1e-8 * fabs(frame_target_bits)) {
+          rc->roi_rc_budget_failures++;
+        }
+        pthread_mutex_unlock(&rc->ck_frame_lock);
+      }
+      state->frame->roi_rc_active = true;
+      state->frame->roi_rc_ctu_count = count;
+    }
+  }
+
+  if (!ok) {
+    for (int i = 0; i < count; i++) {
+      state->frame->lcu_stats[i].roi_target_bits = 0.0;
+    }
+    state->frame->roi_rc_active = false;
+    state->frame->roi_rc_ctu_count = 0;
+  } else if (!state->frame->is_irap) {
+    // The single bitstream accounting in encoderstate.c subtracts the
+    // original (complexity) weights. Keep the frame bookkeeping balanced
+    // so that the ROI budget does not leak into the next frame and the
+    // subtraction cannot underflow. This does not feed the spatial budget,
+    // which is t_i / p_i.
+    double total_original = 0.0;
+    double total_target = 0.0;
+    for (int i = 0; i < count; i++) {
+      total_original += state->frame->lcu_stats[i].original_weight;
+      total_target += state->frame->lcu_stats[i].roi_target_bits;
+    }
+    state->frame->remaining_weight = total_original + total_target;
+  }
+
+  free(weights);
+  free(areas);
+  free(targets);
+  free(dqps);
+}
+
+void kvz_roi_rc_get_stats(const struct kvz_rc_data *rc,
+                          kvz_roi_rc_stats *stats)
+{
+  if (!stats) return;
+  memset(stats, 0, sizeof(*stats));
+  if (!rc) return;
+  stats->budget_frames = rc->roi_rc_budget_frames;
+  stats->budget_failures = rc->roi_rc_budget_failures;
+  stats->last_budget_sum = rc->roi_rc_budget_sum;
+  stats->last_budget_ctu_count = rc->roi_rc_budget_ctu_count;
+  stats->last_budget_frame_num = rc->roi_rc_budget_frame_num;
+}
+
+int kvz_roi_rc_get_ctu_observation(const encoder_state_t *state,
+                                   int index,
+                                   kvz_roi_rc_ctu_observation *out)
+{
+  if (!state || !state->frame || !out) return 0;
+  const int columns = state->encoder_control->in.width_in_lcu;
+  const int rows    = state->encoder_control->in.height_in_lcu;
+  if (index < 0 || index >= columns * rows) return 0;
+
+  const lcu_stats_t *lcu = &state->frame->lcu_stats[index];
+  memset(out, 0, sizeof(*out));
+  out->frame_num        = state->frame->num;
+  out->roi_rc_active    = state->frame->roi_rc_active;
+  out->ctu_count        = state->frame->roi_rc_ctu_count;
+  out->budget_bits      = state->frame->roi_rc_bits;
+  out->target_bits      = lcu->roi_target_bits;
+  out->roi_dqp          = lcu->roi_dqp;
+  out->model_lambda     = lcu->roi_model_lambda;
+  out->final_lambda     = lcu->roi_final_lambda;
+  out->final_qp         = lcu->roi_final_qp;
+  out->actual_bits      = lcu->bits;
+  out->train_bits       = lcu->roi_train_bits;
+  out->train_lambda     = lcu->roi_train_lambda;
+  out->rc_alpha         = lcu->rc_alpha;
+  out->rc_beta          = lcu->rc_beta;
+  return 1;
+}
+
 kvz_rc_data * kvz_get_rc_data(const encoder_control_t * const encoder) {
   kvz_rc_data* data = calloc(1, sizeof(kvz_rc_data));
 
@@ -108,6 +550,12 @@ kvz_rc_data * kvz_get_rc_data(const encoder_control_t * const encoder) {
   }
 
   data->smoothing_window = MIN_SMOOTHING_WINDOW;
+
+  data->roi_rc_budget_frames = 0;
+  data->roi_rc_budget_failures = 0;
+  data->roi_rc_budget_sum = 0.0;
+  data->roi_rc_budget_ctu_count = 0;
+  data->roi_rc_budget_frame_num = -1;
 
   return data;
 }
@@ -1033,11 +1481,14 @@ void kvz_set_picture_lambda_and_qp(encoder_state_t * const state)
     state->frame->lambda              = lambda;
     state->frame->QP                  = lambda_to_qp(lambda);
     state->frame->cur_pic_target_bits = pic_target_bits;
-
+    state->frame->roi_rc_bits         = pic_target_bits;
   } else {
     // Rate control disabled
     kvz_gop_config const * const gop = &ctrl->cfg.gop[state->frame->gop_offset];
     const int gop_len = ctrl->cfg.gop_len;
+
+    state->frame->roi_rc_active = false;
+    state->frame->roi_rc_ctu_count = 0;
 
     if (gop_len > 0 && state->frame->slicetype != KVZ_SLICE_I) {
       double qp = ctrl->cfg.qp;
@@ -1051,6 +1502,18 @@ void kvz_set_picture_lambda_and_qp(encoder_state_t * const state)
     }
 
     state->frame->lambda = qp_to_lambda(state, state->frame->QP);
+  }
+
+  if (ctrl->cfg.target_bitrate > 0 && ctrl->cfg.roi_rc) {
+    // Form the frame-wide budget after the frame-level target is known and
+    // before any CTU starts encoding. The budget belongs to this frame and
+    // is only formed here, once. The ROI delta QP map itself is left in
+    // place; the per-CTU path checks roi_rc_active first and therefore
+    // never applies the old QP-offset code on top of the budget.
+    kvz_roi_rc_prepare_frame(state, state->frame->cur_pic_target_bits);
+  } else {
+    state->frame->roi_rc_active = false;
+    state->frame->roi_rc_ctu_count = 0;
   }
 }
 
@@ -1085,7 +1548,68 @@ void kvz_set_lcu_lambda_and_qp(encoder_state_t * const state,
   const encoder_control_t * const ctrl = state->encoder_control;
   lcu_stats_t *lcu = kvz_get_lcu_stats(state, pos.x, pos.y);
 
-  if (state->tile->frame->source->roi.roi_array) {
+  if (ctrl->cfg.roi_rc && state->frame->roi_rc_active) {
+    // ROI-aware path. The budget was formed once for the whole frame
+    // before any CTU started encoding.
+    const uint32_t pixels = (uint32_t)kvz_roi_rc_ctu_pixels(
+      ctrl->in.real_width, ctrl->in.real_height,
+      pos.x + state->tile->lcu_offset_x,
+      pos.y + state->tile->lcu_offset_y);
+
+    if (state->frame->num > ctrl->cfg.owf) {
+      pthread_mutex_lock(&state->frame->rc_lock);
+      lcu->roi_train_bits = lcu->bits;
+      lcu->roi_train_lambda = lcu->roi_final_lambda;
+      pthread_mutex_unlock(&state->frame->rc_lock);
+
+      if (lcu->roi_train_bits > 0 && lcu->roi_train_lambda > 0.0) {
+        // Train with the actual result of coding this CTU on a previous
+        // frame: the real CABAC bits and the final lambda. The recorded
+        // sample is kept even when it cannot update the model (zero bits).
+        update_parameters(lcu->roi_train_bits,
+                          pixels,
+                          lcu->roi_train_lambda,
+                          &lcu->rc_alpha,
+                          &lcu->rc_beta);
+      } else if (lcu->rc_alpha <= 0.0) {
+        // No usable training sample yet. Start the per-CTU model from the
+        // frame-level model without discarding anything already learned.
+        lcu->rc_alpha = state->frame->rc_alpha;
+        lcu->rc_beta  = state->frame->rc_beta;
+      }
+    } else {
+      lcu->roi_train_bits = 0;
+      lcu->roi_train_lambda = 0.0;
+      lcu->rc_alpha = state->frame->rc_alpha;
+      lcu->rc_beta  = state->frame->rc_beta;
+    }
+
+    const double target_bits = lcu->roi_target_bits;
+    const double target_bpp  = target_bits / (double)pixels;
+    double alpha = -lcu->rc_alpha * lcu->rc_beta;
+    double beta  = lcu->rc_beta - 1.0;
+
+    double lambda = clip_lambda(alpha * pow(target_bpp, beta));
+    // Only the regular lambda range is applied. The spatial differences
+    // created by the ROI budget must not be flattened by the narrow
+    // previous-CTU/frame lambda window.
+    lambda = CLIP(MIN_LAMBDA, MAX_LAMBDA, lambda);
+
+    state->lambda      = lambda;
+    state->lambda_sqrt = sqrt(lambda);
+    state->qp          = lambda_to_qp(lambda);
+
+    lcu->roi_model_lambda = lambda;
+  }
+  else if (!ctrl->cfg.roi_rc && !state->frame->roi_all_zero &&
+           ((state->tile->frame->source->roi.roi_array) ||
+            (!state->tile->frame->source->roi.roi_array &&
+             state->tile->frame->source->roi.width > 0 &&
+             state->tile->frame->source->roi.height > 0))) {
+    // Legacy ROI delta QP path. Only used when roi-rc is disabled. When
+    // roi-rc is enabled but the map is empty or all-zero, the regular
+    // rate control path below is used instead, exactly as if no ROI had
+    // been supplied.
     vector2d_t lcu_vec = {
       pos.x + state->tile->lcu_offset_x,
       pos.y + state->tile->lcu_offset_y
@@ -1157,7 +1681,7 @@ void kvz_set_lcu_lambda_and_qp(encoder_state_t * const state,
     };
     int id = lcu_pos.x + lcu_pos.y * state->tile->frame->width_in_lcu;
     int aq_offset = round(state->frame->aq_offsets[id]);
-    state->qp += aq_offset;    
+    state->qp += aq_offset;
     // Maximum delta QP is clipped according to ITU T-REC-H.265 specification chapter 7.4.9.10 Transform unit semantics
     // Clipping range is a function of bit depth
     // Since this value will be later combined with qp_pred, clip to half of that instead to be safe
@@ -1168,5 +1692,12 @@ void kvz_set_lcu_lambda_and_qp(encoder_state_t * const state,
 
     lcu->adjust_lambda = state->lambda;
     lcu->adjust_qp = state->qp;
+  }
+
+  if (state->frame->roi_rc_active) {
+    // Record the final values that search, quantization, RDO and the
+    // bitstream writer actually use.
+    lcu->roi_final_lambda = state->lambda;
+    lcu->roi_final_qp = state->qp;
   }
 }

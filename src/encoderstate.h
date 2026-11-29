@@ -89,6 +89,50 @@ typedef struct lcu_stats_t {
   int8_t qp;
   int8_t adjust_qp;
   uint8_t skipped;
+
+  /**
+   * \brief Planned bit budget for this CTU in roi-rc mode.
+   *
+   * Set once per frame before any CTU is encoded and left untouched
+   * afterwards. Zero when the budget path was not used.
+   */
+  double roi_target_bits;
+
+  /**
+   * \brief Lambda produced by the alpha/beta model from roi_target_bits.
+   */
+  double roi_model_lambda;
+
+  /**
+   * \brief Final lambda actually used for search and quantization.
+   */
+  double roi_final_lambda;
+
+  /**
+   * \brief Final QP actually used for search and quantization.
+   */
+  int8_t roi_final_qp;
+
+  /**
+   * \brief ROI delta QP mapped to this CTU (global mapping).
+   */
+  int roi_dqp;
+
+  /**
+   * \brief Bits fed to update_parameters when this CTU was started.
+   *
+   * This is the number of bits actually written for the same CTU on the
+   * previous frame.
+   */
+  uint32_t roi_train_bits;
+
+  /**
+   * \brief Lambda fed to update_parameters when this CTU was started.
+   *
+   * This is the final lambda actually used for the same CTU on the
+   * previous frame.
+   */
+  double roi_train_lambda;
 } lcu_stats_t;
 
 
@@ -192,6 +236,28 @@ typedef struct encoder_state_config_frame_t {
 
   double *c_para;
   double *k_para;
+
+  /**
+   * \brief Whether the current frame has a nonzero ROI map and roi-rc is on.
+   */
+  bool roi_rc_active;
+
+  /**
+   * \brief Number of CTUs for which roi_target_bits were allocated.
+   *
+   * Zero unless a complete frame budget has been formed.
+   */
+  int roi_rc_ctu_count;
+
+  /**
+   * \brief Frame-level target bits used as the budget total B.
+   */
+  double roi_rc_bits;
+
+  /**
+   * \brief Set when the ROI map was present but had no nonzero offset.
+   */
+  bool roi_all_zero;
 } encoder_state_config_frame_t;
 
 typedef struct encoder_state_config_tile_t {

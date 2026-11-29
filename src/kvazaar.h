@@ -397,6 +397,17 @@ typedef struct kvz_config
     enum kvz_roi_format format;
   } roi; /*!< \brief Specify delta QPs for region of interest coding. */
 
+  /**
+   * \brief Use ROI-aware spatial bit allocation with the lambda rate
+   * control model (0: disabled, 1: enabled).
+   *
+   * When enabled, the ROI delta QP map is converted into a per-CTU bit
+   * budget derived from the frame-level rate control target instead of
+   * being added directly to the CTU QP. Requires a positive bitrate and
+   * rc_algorithm == KVZ_LAMBDA.
+   */
+  uint8_t roi_rc;
+
   unsigned slices; /*!< \since 3.15.0 \brief How to map slices to frame. */
 
   /**

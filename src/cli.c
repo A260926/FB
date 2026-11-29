@@ -135,6 +135,8 @@ static const struct option long_options[] = {
   { "implicit-rdpcm",           no_argument, NULL, 0 },
   { "no-implicit-rdpcm",        no_argument, NULL, 0 },
   { "roi",                required_argument, NULL, 0 },
+  { "roi-rc",                   no_argument, NULL, 0 },
+  { "no-roi-rc",                no_argument, NULL, 0 },
   { "erp-aqp",                  no_argument, NULL, 0 },
   { "no-erp-aqp",               no_argument, NULL, 0 },
   { "level",              required_argument, NULL, 0 },
@@ -532,6 +534,12 @@ void print_help(void)
     "                               and will be scaled to the video size. The file\n"
     "                               reading will loop if end of the file is reached.\n"
     "                               See roi.txt in the examples folder.\n"
+    "      --(no-)roi-rc          : Use ROI-aware spatial bit allocation on top of\n"
+    "                               the lambda rate control model. The ROI delta QP\n"
+    "                               map is converted to a per-CTU bit budget before\n"
+    "                               encoding instead of being added to the CTU QP.\n"
+    "                               Requires a positive bitrate and\n"
+    "                               --rc-algorithm=lambda. [disabled]\n"
     "      --set-qp-in-cu         : Set QP at CU level keeping pic_init_qp_minus26.\n"
     "                               in PPS and slice_qp_delta in slize header zero.\n"
     "      --(no-)erp-aqp         : Use adaptive QP for 360 degree video with\n"

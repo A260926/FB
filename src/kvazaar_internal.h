@@ -42,6 +42,7 @@
 
 #include "kvazaar.h"
 #include "input_frame_buffer.h"
+#include "rate_control.h"
 
 
 // Forward declarations.
@@ -74,5 +75,45 @@ struct kvz_encoder {
   unsigned frames_started;
   unsigned frames_done;
 };
+
+/**
+ * \brief Internal observation helpers for ROI-aware rate control.
+ *
+ * These are not part of the public API. They are used by the internal
+ * roi_rate_control tests to inspect the real encoder instead of replacing
+ * it with another implementation.
+ */
+int kvz_internal_get_roi_rc_stats(const kvz_encoder *encoder,
+                                  kvz_roi_rc_stats *stats);
+
+int kvz_internal_get_frame_observation(const kvz_encoder *encoder,
+                                       int frame_index,
+                                       int ctu_index,
+                                       kvz_roi_rc_ctu_observation *out);
+
+int kvz_internal_get_frame_num(const kvz_encoder *encoder,
+                               int frame_index,
+                               int *frame_num);
+
+int kvz_internal_get_frame_qp_lambda(const kvz_encoder *encoder,
+                                     int frame_index,
+                                     int *frame_num,
+                                     int *frame_qp,
+                                     double *frame_lambda);
+
+/**
+ * \brief Read the QP actually stored in the reconstruction for a pixel.
+ *
+ * \param qp          receives the QP of the CU covering the pixel
+ * \param has_residual receives 1 if that CU signals any coded block flag,
+ *                    0 otherwise (then the QP has no effect on pixels)
+ * \return 1 on success, 0 if the frame or CU array is not available.
+ */
+int kvz_internal_get_ctu_cu_qp(const kvz_encoder *encoder,
+                               int frame_index,
+                               int x_px,
+                               int y_px,
+                               int *qp,
+                               int *has_residual);
 
 #endif // KVAZAAR_INTERNAL_H_

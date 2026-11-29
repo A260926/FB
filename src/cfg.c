@@ -146,6 +146,8 @@ int kvz_config_init(kvz_config *cfg)
   cfg->roi.file_path = NULL;
   cfg->roi.format = KVZ_ROI_TXT;
 
+  cfg->roi_rc = 0;
+
   cfg->set_qp_in_cu = false;
 
   cfg->erp_aqp = false;
@@ -1313,6 +1315,9 @@ int kvz_config_parse(kvz_config *cfg, const char *name, const char *value)
       cfg->roi.format = unknown_format ? KVZ_ROI_TXT : formats[format];
     }
   }
+  else if OPT("roi-rc") {
+    cfg->roi_rc = (uint8_t)atobool(value);
+  }
   else if OPT("set-qp-in-cu") {
     cfg->set_qp_in_cu = (bool)atobool(value);
   }
@@ -1797,6 +1802,17 @@ int kvz_config_validate(const kvz_config *const cfg)
   if(cfg->target_bitrate == 0 && cfg->rc_algorithm != KVZ_NO_RC) {
     fprintf(stderr, "Rate control algorithm set but bitrate not set.\n");
     error = 1;
+  }
+
+  if (cfg->roi_rc) {
+    if (cfg->target_bitrate <= 0) {
+      fprintf(stderr, "Input error: --roi-rc requires a positive --bitrate.\n");
+      error = 1;
+    }
+    if (cfg->rc_algorithm != KVZ_LAMBDA) {
+      fprintf(stderr, "Input error: --roi-rc is only supported with --rc-algorithm=lambda.\n");
+      error = 1;
+    }
   }
 
   if (cfg->enable_cross_component_prediction && cfg->chroma_format != KVZ_CSP_444) {
