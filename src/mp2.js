@@ -37,6 +37,17 @@ var MP2 = function(options) {
 			this.sample[j][i] = [0, 0, 0];
 		}
 	}
+
+	// Exact seek: the retained suffix of a frame cut by seekExact, replayed by
+	// the next normal decode without decoding it again.
+	this._pendingSuffix = false;
+	this._suffixLength = 0;
+	this._suffixLeft = new Float32Array(1152);
+	this._suffixRight = new Float32Array(1152);
+
+	// Fixed rollback workspace for a failed exact seek (no per-seek growth).
+	this._saveV = [new Float32Array(1024), new Float32Array(1024)];
+	this._saveD = new Float32Array(1024);
 };
 
 MP2.prototype = Object.create(JSMpeg.Decoder.Base.prototype);
@@ -44,6 +55,30 @@ MP2.prototype.constructor = MP2;
 
 MP2.prototype.decode = function() {
 	var startTime = JSMpeg.Now();
+
+	// The remainder of a frame that was cut by an exact seek is handed out by
+	// this first normal decode. The frame itself was already parsed during the
+	// preroll (the synthesis history depends on it), and the read cursor
+	// already points at the following frame: emit the kept PCM verbatim
+	// without decoding anything a second time.
+	if (this._pendingSuffix) {
+		this._pendingSuffix = false;
+		var len = this._suffixLength;
+		if (this.destination && len > 0) {
+			this.destination.play(
+				this.sampleRate,
+				this._suffixLeft.subarray(0, len),
+				this._suffixRight.subarray(0, len)
+			);
+		}
+		this._suffixLength = 0;
+		this.advanceDecodedTime(len / this.sampleRate);
+
+		if (this.onDecodeCallback) {
+			this.onDecodeCallback(this, JSMpeg.Now() - startTime);
+		}
+		return true;
+	}
 
 	var pos = this.bits.index >> 3;
 	if (pos >= this.bits.byteLength) {
@@ -72,6 +107,241 @@ MP2.prototype.decode = function() {
 MP2.prototype.getCurrentTime = function() {
 	var enqueuedTime = this.destination ? this.destination.enqueuedTime : 0;
 	return this.decodedTime - enqueuedTime;
+};
+
+// Exact seek support
+//
+// MP2 frames are not independently decodable: the polyphase synthesis filter
+// carries history across frames. To cut in at an arbitrary sample the decoder
+// rewinds by up to two frames so the history has settled, decodes the target
+// frame (plus the two before it), and keeps only the suffix of the target
+// frame. That suffix is handed out by the next normal decode() without being
+// decoded again or dropped.
+
+// Byte offset and header of the first MP2 frame at or after byteOffset.
+MP2.prototype._frameAt = function(byteOffset) {
+	var bytes = this.bits.bytes,
+		limit = this.bits.byteLength;
+
+	for (var at = byteOffset; at + 4 <= limit; at++) {
+		if (bytes[at] !== 0xff || (bytes[at+1] & 0xfe) !== 0xfc) {
+			continue;
+		}
+		var version = (bytes[at+1] >> 3) & 0x03,
+			layer = (bytes[at+1] >> 1) & 0x03,
+			bitrateIndex = (bytes[at+2] >> 4) & 0x0f,
+			sampleRateIndex = (bytes[at+2] >> 2) & 0x03,
+			padding = (bytes[at+2] >> 1) & 0x01;
+		if (version !== 0x03 || layer !== 0x02) {
+			continue;
+		}
+		if (bitrateIndex === 0 || bitrateIndex === 0x0f || sampleRateIndex === 0x03) {
+			continue;
+		}
+		var sampleRate = MP2.SAMPLE_RATE[sampleRateIndex],
+			bitrate = MP2.BIT_RATE[bitrateIndex - 1],
+			frameSize = ((144000 * bitrate / sampleRate) + padding)|0;
+		return {index: at << 3, byteOffset: at, frameSize: frameSize, sampleRate: sampleRate};
+	}
+	return null;
+};
+
+MP2.prototype.buildCompressedIndex = function() {
+	var frames = [],
+		at = 0,
+		limit = this.bits.byteLength;
+
+	while (at + 4 <= limit) {
+		if (this.bits.bytes[at] !== 0xff || (this.bits.bytes[at+1] & 0xfe) !== 0xfc) {
+			at++;
+			continue;
+		}
+		var frame = this._frameAt(at);
+		if (!frame) {
+			at++;
+			continue;
+		}
+		frame.pts = null;
+		frames.push(frame);
+		at += frame.frameSize;
+	}
+	this.compressedIndex = {
+		frames: frames,
+		timestamps: this.timestamps,
+		startTime: this.startTime
+	};
+	return this.compressedIndex;
+};
+
+MP2.prototype._buildFrameTimes = function(index) {
+	var frames = index.frames,
+		timestamps = index.timestamps,
+		tsPos = -1,
+		position = 0;
+
+	for (var i = 0; i < frames.length; i++) {
+		while (
+			tsPos + 1 < timestamps.length &&
+			timestamps[tsPos + 1].index <= frames[i].index
+		) {
+			tsPos++;
+		}
+		if (tsPos < 0) {
+			frames[i].pts = null;
+			frames[i].position = null;
+			continue;
+		}
+		// The PES PTS belongs to the first frame of that packet; positions
+		// advance contiguously for every frame in the packet.
+		frames[i].pts = timestamps[tsPos].time;
+		frames[i].position = position++;
+	}
+	index.times = true;
+};
+
+// Duration of the audio stream, derived from the contiguous frame positions.
+MP2.prototype.getExactDuration = function() {
+	if (!this.bits || this.bits.byteLength === 0) {
+		return 0;
+	}
+	var index = this.compressedIndex || this.buildCompressedIndex();
+	if (!index.times) {
+		this._buildFrameTimes(index);
+	}
+	var frames = index.frames;
+	if (!frames.length) {
+		return 0;
+	}
+	var rate = frames[0].sampleRate || this.sampleRate,
+		last = 0;
+	for (var i = 0; i < frames.length; i++) {
+		if (frames[i].position !== null && frames[i].position !== undefined) {
+			last = Math.max(last, frames[i].position);
+		}
+	}
+	return (last + 1) * 1152 / rate;
+};
+
+MP2.prototype.planExactSeek = function(seconds) {
+	if (!this.collectTimestamps) {
+		return null;
+	}
+	if (this.bits.mode !== JSMpeg.BitBuffer.MODE.EXPAND) {
+		return null;
+	}
+	if (!this.bits || this.bits.byteLength === 0) {
+		return null;
+	}
+	if (typeof seconds !== 'number' || !isFinite(seconds) || seconds < 0) {
+		return null;
+	}
+
+	if (this.compressedIndex && this.compressedIndex.timestamps !== this.timestamps) {
+		this.compressedIndex = null;
+	}
+	var index = this.compressedIndex || this.buildCompressedIndex();
+	if (!index.times) {
+		this._buildFrameTimes(index);
+	}
+
+	var frames = index.frames,
+		sampleRate = frames.length ? frames[0].sampleRate : this.sampleRate,
+		targetSample = Math.ceil(seconds*sampleRate),
+		position = Math.floor(targetSample/1152),
+		offsetInFrame = targetSample - position*1152,
+		targetFrame = -1,
+		lastPosition = -1;
+
+	for (var i = 0; i < frames.length; i++) {
+		if (frames[i].position === null || frames[i].position === undefined) {
+			continue;
+		}
+		lastPosition = frames[i].position;
+		if (frames[i].position === position) {
+			targetFrame = i;
+		}
+	}
+	if (targetFrame === -1 || position > lastPosition) {
+		return null;
+	}
+
+	return {
+		index: index,
+		targetFrame: targetFrame,
+		startFrame: Math.max(0, targetFrame - 2),
+		offsetInFrame: offsetInFrame,
+		seconds: seconds
+	};
+};
+
+MP2.prototype.applyExactSeek = function(plan) {
+	var frames = plan.index.frames,
+		offsetInFrame = plan.offsetInFrame,
+		suffixLen = 1152 - offsetInFrame,
+		savedIndex = this.bits.index,
+		savedVPos = this.VPos,
+		savedSampleRate = this.sampleRate,
+		saveV = this._saveV,
+		saveD = this._saveD;
+
+	saveV[0].set(this.V[0]);
+	saveV[1].set(this.V[1]);
+	saveD.set(this.D);
+
+	try {
+		// Decode from two frames before the target so the synthesis history
+		// has settled before the target frame is produced.
+		this.VPos = 0;
+		JSMpeg.Fill(this.V[0], 0);
+		JSMpeg.Fill(this.V[1], 0);
+		JSMpeg.Fill(this.D, 0);
+		this.D.set(MP2.SYNTHESIS_WINDOW, 0);
+		this.D.set(MP2.SYNTHESIS_WINDOW, 512);
+		this.bits.index = frames[plan.startFrame].index;
+
+		for (var f = plan.startFrame; f <= plan.targetFrame; f++) {
+			var pos = this.bits.index >> 3;
+			var decoded = this.decodeFrame(this.left, this.right);
+			if (!decoded) {
+				throw new Error('audio preroll');
+			}
+			this.bits.index = (pos + decoded) << 3;
+		}
+	}
+	catch (e) {
+		this.bits.index = savedIndex;
+		this.VPos = savedVPos;
+		this.V[0].set(saveV[0]);
+		this.V[1].set(saveV[1]);
+		this.D.set(saveD);
+		this.sampleRate = savedSampleRate;
+		return false;
+	}
+
+	// Keep the target frame's suffix for the next normal decode.
+	this._suffixLeft.set(this.left.subarray(offsetInFrame, 1152));
+	this._suffixRight.set(this.right.subarray(offsetInFrame, 1152));
+	this._suffixLength = suffixLen;
+	this._pendingSuffix = true;
+
+	// The target frame has been consumed; the next decode() emits the suffix.
+	this.timestampIndex = 0;
+	for (var t = 0; t < this.timestamps.length; t++) {
+		if (this.timestamps[t].index <= this.bits.index) {
+			this.timestampIndex = t;
+		}
+	}
+	this.decodedTime = plan.index.startTime + plan.seconds;
+
+	return true;
+};
+
+MP2.prototype.seekExact = function(seconds) {
+	var plan = this.planExactSeek(seconds);
+	if (!plan) {
+		return false;
+	}
+	return this.applyExactSeek(plan);
 };
 
 MP2.prototype.decodeFrame = function(left, right) {

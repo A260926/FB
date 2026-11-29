@@ -182,6 +182,124 @@ Player.prototype.seek = function(time) {
 	this.startTime = JSMpeg.Now() - time;
 };
 
+// Exact, frame-accurate seek. Only supported for fully loaded, non-streaming
+// sources with a complete compressed index (the pure JavaScript decoders).
+//
+// On success the decoder state is moved to `seconds` after the common stream
+// start: exactly one video picture - the one covering the target - is
+// presented, and the audio decoder is primed so that its next normal decode()
+// emits the PCM suffix starting at ceil(seconds * sampleRate). The player's
+// clock is handed over as well; playback state (paused/wantsToPlay) is kept.
+//
+// Returns true on success, false if the seek is not possible. On failure the
+// cursor, picture, queued audio and playback state are left untouched.
+Player.prototype.seekExact = function(seconds) {
+	if (
+		typeof seconds !== 'number' || !isFinite(seconds) || seconds < 0
+	) {
+		return false;
+	}
+	if (this.options.streaming || !this.source.completed) {
+		return false;
+	}
+	// Streaming buffers evict old data, so the compressed index cannot be
+	// trusted even if the source claims to be complete.
+	if (this.video && this.video.bits.mode !== JSMpeg.BitBuffer.MODE.EXPAND) {
+		return false;
+	}
+	if (this.audio && this.audio.bits.mode !== JSMpeg.BitBuffer.MODE.EXPAND) {
+		return false;
+	}
+
+	var video = this.video,
+		audio = this.audio && this.audio.canPlay ? this.audio : null;
+
+	if (video && (this.options.wasmModule || video.seekExact === undefined)) {
+		return false;
+	}
+	if (audio && (this.options.wasmModule || audio.seekExact === undefined)) {
+		return false;
+	}
+	if (!video && !audio) {
+		return false;
+	}
+
+	// The enabled tracks must share a common start PTS; `seconds` is measured
+	// from it and has to lie within the range both tracks cover.
+	var startTime = null,
+		duration = null;
+
+	function intersect(s, d) {
+		if (startTime === null) {
+			startTime = s;
+			duration = d;
+			return true;
+		}
+		if (Math.abs(s - startTime) > 1e-6) {
+			return false;
+		}
+		duration = Math.min(duration, d);
+		return true;
+	}
+
+	if (video) {
+		if (typeof video.getExactDuration !== 'function' ||
+			!intersect(video.startTime, video.getExactDuration())) {
+			return false;
+		}
+	}
+	if (audio) {
+		if (typeof audio.getExactDuration !== 'function' ||
+			!intersect(audio.startTime, audio.getExactDuration())) {
+			return false;
+		}
+	}
+
+	if (duration === null || seconds >= duration) {
+		return false;
+	}
+
+	// Validate everything before mutating any state.
+	var videoPlan = video ? video.planExactSeek(seconds) : null;
+	if (video && !videoPlan) {
+		return false;
+	}
+	var audioPlan = audio ? audio.planExactSeek(seconds) : null;
+	if (audio && !audioPlan) {
+		return false;
+	}
+
+	// Apply the plans. Both were validated above; if either still fails there
+	// is no point continuing.
+	var videoOk = !video || !videoPlan || video.applyExactSeek(videoPlan);
+	if (!videoOk) {
+		return false;
+	}
+	var audioOk = !audio || !audioPlan || audio.applyExactSeek(audioPlan);
+	if (!audioOk) {
+		return false;
+	}
+
+	// Retract audio still queued for this instance's old position. The enqueue
+	// clock is restarted so the first new audio node is scheduled against the
+	// new play clock (and so currentTime reports the exact target).
+	if (this.audio && this.audioOut) {
+		this.audioOut.stop();
+		this.audioOut.resetEnqueuedTime();
+	}
+
+	// Hand the clock over. The target position is exact; video-only players
+	// additionally report a position that is sample-exact for the video track.
+	if (audio) {
+		this.startTime = JSMpeg.Now() - seconds;
+	}
+	else if (video) {
+		this.startTime = JSMpeg.Now() - (video.decodedTime - video.startTime);
+	}
+
+	return true;
+};
+
 Player.prototype.getCurrentTime = function() {
 	return this.audio && this.audio.canPlay
 		? this.audio.currentTime - this.audio.startTime
@@ -265,8 +383,11 @@ Player.prototype.updateForStaticFile = function() {
 			notEnoughData = !this.audio.decode();
 		}
 
-		// Sync video to audio
-		if (this.video && this.video.currentTime < this.audio.currentTime) {
+		// Sync video to audio. Right after an exact seek both tracks report the
+		// exact target position, so the picture covering the target is not
+		// skipped; once playback moves past its end the next picture decodes
+		// (the small tolerance absorbs float noise in the audio clock).
+		if (this.video && this.video.currentTime < this.audio.currentTime - 1e-6) {
 			notEnoughData = !this.video.decode();
 		}
 

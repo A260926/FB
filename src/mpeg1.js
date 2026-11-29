@@ -21,6 +21,10 @@ var MPEG1 = function(options) {
 
 	this.currentFrame = 0;
 	this.decodeFirstFrame = options.decodeFirstFrame !== false;
+
+	// Exact seek: while prerolling, non-target pictures are decoded for
+	// prediction only and must not be presented.
+	this._suppressRender = false;
 };
 
 MPEG1.prototype = Object.create(JSMpeg.Decoder.Base.prototype);
@@ -61,6 +65,275 @@ MPEG1.prototype.decode = function() {
 		this.onDecodeCallback(this, elapsedTime);
 	}
 	return true;
+};
+
+// Exact seek support
+//
+// The elementary stream is indexed once, on the first exact seek. The index
+// only records byte offsets of start codes and picture types - it never
+// decodes anything. An exact seek rewinds to the closest preceding I picture,
+// reconstructs every reference picture up to the target without presenting it,
+// presents only the target picture, and leaves the read cursor at the start of
+// the picture that follows it.
+
+MPEG1.prototype.buildCompressedIndex = function() {
+	var bytes = this.bits.bytes,
+		length = this.bits.byteLength,
+		items = [];
+
+	for (var i = 0; i + 3 < length; i++) {
+		if (bytes[i] !== 0x00 || bytes[i+1] !== 0x00 || bytes[i+2] !== 0x01) {
+			continue;
+		}
+		var code = bytes[i+3];
+		if (code === MPEG1.START.PICTURE) {
+			if (i + 5 < length) {
+				items.push({
+					index: (i + 4) << 3,
+					type: (bytes[i+5] >> 3) & 0x07
+				});
+			}
+		}
+		else if (code === MPEG1.START.SEQUENCE) {
+			items.push({index: i << 3, sequence: true});
+		}
+		else if (code === MPEG1.START.GOP) {
+			items.push({index: i << 3, gop: true});
+		}
+		else if (code === MPEG1.START.SEQUENCE_END) {
+			items.push({index: i << 3, end: true});
+		}
+	}
+
+	this.compressedIndex = {
+		items: items,
+		frameRate: this.frameRate,
+		startTime: this.startTime,
+		timestamps: this.timestamps,
+		times: null
+	};
+	return this.compressedIndex;
+};
+
+// Assign a presentation time and a contiguous picture position to every
+// picture. The first picture of a PES uses that packet's PTS; remaining
+// pictures in the same packet advance by one frame duration. Positions are
+// counted contiguously so frame lookup is exact regardless of the 90kHz PTS
+// rounding.
+MPEG1.prototype._buildPictureTimes = function(index) {
+	var items = index.items,
+		timestamps = index.timestamps,
+		frameDuration = 1/index.frameRate,
+		times = new Array(items.length),
+		positions = new Array(items.length),
+		tsPos = -1,
+		prevTime = null,
+		prevPos = null,
+		prevPes = -2;
+
+	for (var i = 0; i < items.length; i++) {
+		var item = items[i];
+		if (!item.type) {
+			times[i] = null;
+			positions[i] = null;
+			continue;
+		}
+		while (
+			tsPos + 1 < timestamps.length &&
+			timestamps[tsPos + 1].index <= item.index
+		) {
+			tsPos++;
+		}
+
+		var baseTime = tsPos >= 0 ? timestamps[tsPos].time : index.startTime;
+		if (prevTime === null) {
+			prevTime = baseTime;
+			prevPos = 0;
+		}
+		else if (tsPos !== prevPes) {
+			prevTime = baseTime;
+			prevPos = prevPos + 1;
+		}
+		else {
+			prevTime = prevTime + frameDuration;
+			prevPos = prevPos + 1;
+		}
+
+		times[i] = prevTime;
+		positions[i] = prevPos;
+		prevPes = tsPos;
+	}
+
+	index.times = times;
+	index.positions = positions;
+};
+
+// Duration covered by the reference pictures in the stream.
+MPEG1.prototype.getExactDuration = function() {
+	if (!this.hasSequenceHeader) {
+		return 0;
+	}
+	var index = this.compressedIndex || this.buildCompressedIndex();
+	if (!index.times) {
+		this._buildPictureTimes(index);
+	}
+	var items = index.items,
+		positions = index.positions,
+		last = -Infinity;
+	for (var i = 0; i < items.length; i++) {
+		if (items[i].type && items[i].type !== MPEG1.PICTURE_TYPE.B && positions[i] !== null) {
+			last = Math.max(last, positions[i]);
+		}
+	}
+	if (last === -Infinity) {
+		return 0;
+	}
+	return (last + 1)/index.frameRate;
+};
+
+// Advance the read cursor to the next picture start code, consuming sequence
+// headers and ignoring GOP/extension/user data.
+MPEG1.prototype._seekNextPicture = function() {
+	while (true) {
+		var code = this.bits.findNextStartCode();
+		if (code === -1) {
+			return false;
+		}
+		if (code === MPEG1.START.SEQUENCE) {
+			this.decodeSequenceHeader();
+		}
+		else if (code === MPEG1.START.PICTURE) {
+			return true;
+		}
+		else if (code === MPEG1.START.SEQUENCE_END) {
+			return false;
+		}
+		// GOP, extension and user data are simply skipped over.
+	}
+};
+
+// Validate an exact seek target without touching decoder state. Returns the
+// plan for a feasible target, or null.
+MPEG1.prototype.planExactSeek = function(seconds) {
+	if (!this.collectTimestamps) {
+		return null;
+	}
+	if (this.bits.mode !== JSMpeg.BitBuffer.MODE.EXPAND) {
+		return null;
+	}
+	if (!this.hasSequenceHeader) {
+		return null;
+	}
+	if (typeof seconds !== 'number' || !isFinite(seconds) || seconds < 0) {
+		return null;
+	}
+
+	if (this.compressedIndex && this.compressedIndex.timestamps !== this.timestamps) {
+		this.compressedIndex = null;
+	}
+	var index = this.compressedIndex || this.buildCompressedIndex();
+	if (!index.times) {
+		this._buildPictureTimes(index);
+	}
+
+	var items = index.items,
+		times = index.times,
+		positions = index.positions,
+		targetFrame = Math.floor((seconds + 1e-6) * index.frameRate),
+		targetPos = -1,
+		lastRefPos = -1;
+
+	for (var i = 0; i < items.length; i++) {
+		var type = items[i].type;
+		if (!type || type === MPEG1.PICTURE_TYPE.B || times[i] === null) {
+			continue;
+		}
+		lastRefPos = i;
+		if (positions[i] <= targetFrame) {
+			targetPos = i;
+		}
+	}
+	if (targetPos === -1) {
+		return null;
+	}
+	// The target must be covered by a picture of the stream.
+	if (targetFrame >= (lastRefPos === -1 ? 0 : positions[lastRefPos]) + 1) {
+		return null;
+	}
+
+	// Closest preceding I picture within the target's GOP.
+	var iPos = targetPos;
+	while (iPos >= 0 && items[iPos].type !== MPEG1.PICTURE_TYPE.INTRA) {
+		iPos--;
+	}
+	if (iPos < 0) {
+		return null;
+	}
+
+	return {
+		start: items[iPos].index,
+		target: items[targetPos].index,
+		seconds: seconds,
+		time: times[targetPos]
+	};
+};
+
+// Run a validated plan. Preroll pictures are reconstructed but neither shown
+// nor reported to the user callback.
+MPEG1.prototype.applyExactSeek = function(plan) {
+	var savedIndex = this.bits.index,
+		savedSuppress = this._suppressRender;
+
+	try {
+		this.bits.index = plan.start;
+		this._suppressRender = true;
+
+		var pos = 0;
+		while (true) {
+			if (pos > 0) {
+				if (!this._seekNextPicture()) {
+					throw new Error('preroll');
+				}
+			}
+			if (this.bits.index !== plan.target) {
+				this.decodePicture();
+				pos++;
+				continue;
+			}
+			// Target picture: present it and stop before the next one.
+			this._suppressRender = false;
+			this.decodePicture();
+			break;
+		}
+	}
+	catch (e) {
+		this.bits.index = savedIndex;
+		this._suppressRender = savedSuppress;
+		return false;
+	}
+
+	// The target picture is presented; the next decode() moves on to the
+	// following picture. decodedTime reports the exact requested position
+	// until then.
+	this._suppressRender = savedSuppress;
+	this.decodedTime = this.startTime + plan.seconds;
+
+	this.timestampIndex = 0;
+	for (var t = 0; t < this.timestamps.length; t++) {
+		if (this.timestamps[t].index <= this.bits.index) {
+			this.timestampIndex = t;
+		}
+	}
+
+	return true;
+};
+
+MPEG1.prototype.seekExact = function(seconds) {
+	var plan = this.planExactSeek(seconds);
+	if (!plan) {
+		return false;
+	}
+	return this.applyExactSeek(plan);
 };
 
 MPEG1.prototype.readHuffman = function(codeTable) {
@@ -213,7 +486,7 @@ MPEG1.prototype.decodePicture = function(skipOutput) {
 	}
 
 	// Invoke decode callbacks
-	if (this.destination) {
+	if (this.destination && !this._suppressRender) {
 		this.destination.render(this.currentY, this.currentCr, this.currentCb, true);
 	}
 
@@ -1673,6 +1946,8 @@ MPEG1.START = {
 	SLICE_FIRST: 0x01,
 	SLICE_LAST: 0xAF,
 	PICTURE: 0x00,
+	GOP: 0xB8,
+	SEQUENCE_END: 0xB7,
 	EXTENSION: 0xB5,
 	USER_DATA: 0xB2
 };

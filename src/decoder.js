@@ -12,6 +12,10 @@ var BaseDecoder = function(options) {
 	this.startTime = 0;
 	this.decodedTime = 0;
 
+	// Cached compressed-frame index; built lazily on the first exact seek.
+	// It is invalidated whenever new data is written.
+	this.compressedIndex = null;
+
 	Object.defineProperty(this, 'currentTime', {get: this.getCurrentTime});
 };
 
@@ -44,6 +48,10 @@ BaseDecoder.prototype.write = function(pts, buffers) {
 
 	this.bytesWritten += this.bufferWrite(buffers);
 	this.canPlay = true;
+
+	// The compressed view of the buffer changed; any existing frame index is
+	// stale and has to be rebuilt on the next exact seek.
+	this.compressedIndex = null;
 };
 
 BaseDecoder.prototype.seek = function(time) {

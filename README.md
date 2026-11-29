@@ -85,8 +85,70 @@ A `JSMpeg.Player` instance supports the following methods and properties:
 - `.nextFrame()` – advance playback by one video frame. This does not decode audio. Returns `true` on success, `false` when there's not enough data.
 - `.volume` – get or set the audio volume (0-1)
 - `.currentTime` – get or set the current playback position in seconds
+- `.seekExact(seconds)` – frame-accurate seek; see "Exact seek" below. Returns `true` on success, `false` if unsupported/out of range.
 - `.paused` – read only, wether playback is paused
 - `.destroy()` – stops playback, disconnects the source and cleans up WebGL and WebAudio state. The player can not be used afterwards. If the player created the canvas element it is removed from the document.
+
+### Exact seek
+
+`player.seekExact(seconds)` positions the player on the exact requested moment
+and returns `true` on success, `false` when the seek is not possible. Unlike the
+coarse `.seek()`/`.currentTime` assignment it does not snap to the nearest PES
+packet: the picture that covers the target instant is shown, and audio resumes
+from the requested sample.
+
+The supported input range is deliberately narrow:
+
+- static sources that are fully loaded, non-streaming, with
+  `disableWebAssembly: true` (the pure JavaScript decoders);
+- MPEG-1 video (I/P pictures) and MPEG-1 Layer II audio. Either track may be
+  disabled, but at least one must be enabled;
+- fixed encoding parameters, an identical first PTS for all enabled tracks and
+  a contiguous timeline afterwards. B pictures, timestamp wraparound and
+  changing formats are not handled;
+- every PES packet starts on a complete compressed frame boundary and may
+  contain several frames. The PES PTS refers to the first frame in the packet.
+  The TS container itself may be split at arbitrary byte boundaries.
+
+`seconds` is measured from the common first PTS and is valid in the half-open
+range `[0, duration)`, where `duration` is the time interval covered by all
+enabled tracks. The call returns `false` - leaving the cursor, the pictured
+frame, queued audio and the playback state untouched - when loading has not
+finished, the mode is unsupported, the time is invalid, or it is out of range.
+
+On success:
+
+- **Video**: only the picture covering the target is presented - the last
+  picture whose start is not later than the target. Any I/P pre-roll frames are
+  reconstructed through the real prediction path but are not displayed and do
+  not invoke the user's decode callback. The final picture equals the result of
+  a continuous decode from the start, and following pictures continue from the
+  next one.
+- **Audio**: playback resumes from the left/right sample pair at
+  `ceil(seconds * sampleRate)`. The MP2 synthesis history is restored so that
+  the samples match a continuous decode sample by sample (absolute error at
+  most `1e-6` in float). The suffix cut from the target frame is retained and
+  handed out by the next normal `decode()`; it is neither played during
+  pre-roll, decoded twice, nor dropped.
+- **Clock**: `currentTime` lands within one audio sample period of the target
+  (within `1e-9` seconds for a video-only player). Paused players only update
+  the picture and the pending audio; the audio is scheduled by the next
+  `update()`. Playing players first retract the audio queued for the old
+  position, then schedule only the new suffix on the next update. Forward,
+  backward and repeated seeks, as well as a seek after the end of the stream,
+  follow the same rules, and `paused`/`wantsToPlay` keep their previous values.
+
+The compressed stream is indexed on the first exact seek (offsets and picture
+types only - no decoding, no whole-stream PCM or picture cache). Afterwards a
+seek only reconstructs the pictures from the nearest preceding I frame up to the
+target and decodes at most the target MP2 frame and the two before it. Index
+memory grows with the number of compressed frames; decode workspaces stay fixed
+in size.
+
+`seekExact()` lives on the production `JSMpeg.Player` and hooks into the
+existing decoders (`MPEG1Video.seekExact`, `MP2Audio.seekExact`), the TS
+demuxer and the WebAudio output. The old `.seek()`/`.currentTime` entry points
+and the default playback path are unchanged.
 
 
 ## Encoding Video/Audio for JSMpeg

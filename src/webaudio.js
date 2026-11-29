@@ -12,12 +12,13 @@ var WebAudioOut = function(options) {
 	// can safely close() it when we're the only one connected to it.
 	this.gain.connect(this.context.destination);
 	this.context._connections = (this.context._connections || 0) + 1;
-	
+
 	this.startTime = 0;
 	this.buffer = null;
 	this.wallclockStartTime = 0;
 	this.volume = 1;
 	this.enabled = true;
+	this.scheduledNodes = [];
 
 	this.unlocked = !WebAudioOut.NeedsUnlocking();
 	
@@ -61,6 +62,19 @@ WebAudioOut.prototype.play = function(sampleRate, left, right) {
 	source.buffer = buffer;
 	source.connect(this.destination);
 
+	// Remember scheduled nodes so stop() can retract audio that hasn't been
+	// played yet (e.g. before handing the clock to a new seek position).
+	if (!this.scheduledNodes) {
+		this.scheduledNodes = [];
+	}
+	this.scheduledNodes.push(source);
+	source.onended = function() {
+		var i = this.scheduledNodes.indexOf(source);
+		if (i !== -1) {
+			this.scheduledNodes.splice(i, 1);
+		}
+	}.bind(this);
+
 	var now = this.context.currentTime;
 	var duration = buffer.duration;
 	if (this.startTime < now) {
@@ -74,10 +88,24 @@ WebAudioOut.prototype.play = function(sampleRate, left, right) {
 };
 
 WebAudioOut.prototype.stop = function() {
-	// Meh; there seems to be no simple way to get a list of currently
-	// active source nodes from the Audio Context, and maintaining this
-	// list ourselfs would be a pain, so we just set the gain to 0
-	// to cut off all enqueued audio instantly.
+	// There seems to be no simple way to get a list of currently active
+	// source nodes from the Audio Context, so samples that are already
+	// scheduled but not played yet are silenced by stopping their nodes.
+	// Nodes whose end event arrives late can't affect anything: stopping an
+	// already finished node is a no-op.
+	if (this.scheduledNodes) {
+		for (var i = 0; i < this.scheduledNodes.length; i++) {
+			var node = this.scheduledNodes[i];
+			try {
+				node.onended = null;
+				node.stop(0);
+			}
+			catch (e) {}
+		}
+	}
+	this.scheduledNodes = [];
+
+	// Cut off whatever is playing right now.
 	this.gain.gain.value = 0;
 };
 
