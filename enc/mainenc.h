@@ -105,6 +105,7 @@ typedef struct
   int bitdepth;
   int frame_bitdepth;
   int input_bitdepth;
+  int stream_input;
 } enc_params;
 
 struct yuv_block;

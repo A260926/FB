@@ -62,6 +62,7 @@ ENCODER_SOURCES = \
 	enc/enc_kernels.c \
 	enc/enc_kernels_hbd.c \
 	enc/rc.c \
+	enc/input_stream.c \
         enc/encode_block_hbd.c \
         enc/encode_frame_hbd.c \
         enc/encode_tables.c \

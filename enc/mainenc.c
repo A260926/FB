@@ -46,6 +46,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "rc.h"
 #include "wt_matrix.h"
 #include "write_bits.h"
+#include "input_stream.h"
 
 // Coding order to display order
 static const int cd1[1] = {0};
@@ -79,8 +80,11 @@ static int reorder_frame_offset(int idx, int sub_gop, int dyadic)
 int main(int argc, char **argv)
 {
   FILE *infile, *strfile, *reconfile;
+  input_stream_t *instream = NULL;
+  int stream_mode;
+  yuv_frame_t *cur_orig;
 
-  long input_file_size;
+  long input_file_size = 0;
   yuv_frame_t orig,ref[MAX_REF_FRAMES];
   yuv_frame_t rec[MAX_REORDER_BUFFER+1];  // Last one is for temp use
   int rec_available[MAX_REORDER_BUFFER] = {0};
@@ -119,10 +123,54 @@ int main(int argc, char **argv)
   {
     fatalerror("Error while reading encoder paramaters.");
   }
+
+  stream_mode = params->stream_input != 0;
+
+  if (stream_mode)
+  {
+    /* Stream input mode: the input is opened exactly once, here, and
+       stays owned by the input stream object until shutdown.  If the
+       stream starts with a YUV4MPEG2 header, finalize the configuration
+       from it before any encoding pictures are allocated. */
+    if (params->infilestr == NULL)
+    {
+      fatalerror("No input file specified.");
+    }
+    if (!(instream = input_stream_open(params->infilestr)))
+    {
+      fatalerror("Could not open in-file for reading.");
+    }
+    if (input_stream_is_y4m(instream))
+    {
+      input_stream_info_t info;
+      info.width = (int)params->width;
+      info.height = (int)params->height;
+      info.frame_rate = params->frame_rate;
+      info.subsample = params->subsample;
+      info.input_bitdepth = params->input_bitdepth;
+      info.frame_bitdepth = params->frame_bitdepth;
+      info.aspectnum = params->aspectnum;
+      info.aspectden = params->aspectden;
+      if (input_stream_parse_header(instream, &info))
+      {
+        fatalerror((char *)input_stream_error(instream));
+      }
+      params->width = (unsigned int)info.width;
+      params->height = (unsigned int)info.height;
+      params->frame_rate = info.frame_rate;
+      params->subsample = info.subsample;
+      params->input_bitdepth = info.input_bitdepth;
+      params->frame_bitdepth = info.frame_bitdepth;
+      params->aspectnum = info.aspectnum;
+      params->aspectden = info.aspectden;
+    }
+  }
+
   check_parameters(params);
 
   /* Open files */
-  if (!(infile = fopen(params->infilestr,"rb")))
+  infile = NULL;
+  if (!stream_mode && !(infile = fopen(params->infilestr,"rb")))
   {
     fatalerror("Could not open in-file for reading.");
   }
@@ -142,9 +190,11 @@ int main(int argc, char **argv)
     y4m_output = p != NULL && strcmp(p,".y4m") == 0;
   }
   
-  fseek(infile, 0, SEEK_END);
-  input_file_size = ftell(infile);
-  fseek(infile, 0, SEEK_SET);
+  if (infile) {
+    fseek(infile, 0, SEEK_END);
+    input_file_size = ftell(infile);
+    fseek(infile, 0, SEEK_SET);
+  }
 
   if (y4m_output) {
     fprintf(reconfile,
@@ -171,6 +221,25 @@ int main(int argc, char **argv)
   csize = ((ysize >> 2*(params->subsample != 444)) << (params->subsample == 422)) * (params->subsample != 400);
   frame_size = (ysize + 2*csize) * (1 + (params->input_bitdepth > 8));
   encoder_info.params = params;
+
+  if (instream) {
+    /* Configuration is final now: set up the stream reader and its
+       display-order lookahead window (num_reorder_pics+2 complete input
+       frames plus two 4096 byte parse buffers). */
+    input_stream_info_t info;
+    info.width = width;
+    info.height = height;
+    info.frame_rate = params->frame_rate;
+    info.subsample = params->subsample;
+    info.input_bitdepth = params->input_bitdepth;
+    info.frame_bitdepth = params->frame_bitdepth;
+    info.aspectnum = params->aspectnum;
+    info.aspectden = params->aspectden;
+    if (input_stream_configure(instream, &info, params->bitdepth, params->num_reorder_pics + 2))
+    {
+      fatalerror((char *)input_stream_error(instream));
+    }
+  }
 
   /* Create frames*/
   TEMPLATE(create_yuv_frame)(&orig,width,height,params->subsample,0,0,params->bitdepth,params->input_bitdepth);
@@ -243,8 +312,21 @@ int main(int argc, char **argv)
     init_rate_control_per_sequence(&rc, target_bits, num_sb);
   }
 
-  for (frame_num0 = params->skip; frame_num0 < (params->skip + params->num_frames) && (frame_num0+1)*frame_size <= input_file_size; frame_num0+=sub_gop)
+  for (frame_num0 = params->skip; frame_num0 < (params->skip + params->num_frames); frame_num0+=sub_gop)
   {
+    if (stream_mode) {
+      /* Pull the whole sub-GOP window [frame_num0-sub_gop+1, frame_num0]
+         (including any skipped frames before it) into the lookahead
+         window; a clean end of stream on a complete-frame boundary
+         finishes the sequence. */
+      int avail = input_stream_ensure(instream, frame_num0);
+      if (avail < 0)
+        fatalerror((char *)input_stream_error(instream));
+      if (avail == 0)
+        break;
+    } else if ((frame_num0+1)*frame_size > input_file_size) {
+      break;
+    }
     for (k=0; k<sub_gop; k++) {
       int r,r1,r2,r3;
       /* Initialize frame info */
@@ -539,9 +621,18 @@ int main(int argc, char **argv)
 #endif
 
       /* Read input frame */
-      fseek(infile, frame_num*(frame_size+params->frame_headerlen)+params->file_headerlen+params->frame_headerlen, SEEK_SET);
-      TEMPLATE(read_yuv_frame)(&orig,infile);
-      orig.frame_num = encoder_info.frame_info.frame_num;
+      if (stream_mode) {
+        /* The frame is already in the lookahead window (ensured above) */
+        cur_orig = (yuv_frame_t *)input_stream_frame(instream, frame_num);
+        if (cur_orig == NULL)
+          fatalerror("Internal error: input frame missing from lookahead window.");
+      } else {
+        fseek(infile, frame_num*(frame_size+params->frame_headerlen)+params->file_headerlen+params->frame_headerlen, SEEK_SET);
+        TEMPLATE(read_yuv_frame)(&orig,infile);
+        cur_orig = &orig;
+      }
+      encoder_info.orig = cur_orig;
+      cur_orig->frame_num = encoder_info.frame_info.frame_num;
 
       /* Encode frame */
       start_bits = get_bit_pos(&stream);
@@ -554,7 +645,7 @@ int main(int argc, char **argv)
 
       /* Compute SNR */
       if (params->snrcalc){
-        TEMPLATE(snr_yuv)(&psnr,&orig,&rec[rec_buffer_idx],height,width,encoder_info.params->input_bitdepth);
+        TEMPLATE(snr_yuv)(&psnr,cur_orig,&rec[rec_buffer_idx],height,width,encoder_info.params->input_bitdepth);
       }
       else{
         psnr.y =  psnr.u = psnr.v = 0.0;
@@ -616,11 +707,28 @@ int main(int argc, char **argv)
        should mean that the first reference is correct when we do, although subsequent references
        may not be ideal.
      */
-    if (((frame_num0+sub_gop+1)*frame_size > input_file_size || frame_num0+sub_gop >= params->skip+params->num_frames )&& sub_gop>=2) {
-      params->HQperiod = sub_gop;
-      sub_gop = 1;
-      params->num_reorder_pics = 0;
-    };
+    {
+      int incomplete_subgop;
+      if (stream_mode) {
+        if (frame_num0+sub_gop >= params->skip+params->num_frames) {
+          incomplete_subgop = 1;
+        } else {
+          /* Look one full sub-GOP ahead: if the stream ends before it is
+             complete, the remaining frames are coded as P frames. */
+          int avail = input_stream_ensure(instream, frame_num0+sub_gop);
+          if (avail < 0)
+            fatalerror((char *)input_stream_error(instream));
+          incomplete_subgop = (avail == 0);
+        }
+      } else {
+        incomplete_subgop = ((frame_num0+sub_gop+1)*frame_size > input_file_size || frame_num0+sub_gop >= params->skip+params->num_frames);
+      }
+      if (incomplete_subgop && sub_gop>=2) {
+        params->HQperiod = sub_gop;
+        sub_gop = 1;
+        params->num_reorder_pics = 0;
+      }
+    }
   }
   // Write out the tail
   int i;
@@ -683,7 +791,10 @@ int main(int argc, char **argv)
     }
   }
 
-  fclose(infile);
+  if (infile)
+    fclose(infile);
+  if (instream)
+    input_stream_close(instream);
   fclose(strfile);
   if (reconfile)
   {
