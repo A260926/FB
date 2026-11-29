@@ -1,0 +1,17 @@
+Upstream: https://github.com/x42/libltc
+Source commit: bf84b01097a1789c0296cc5fcfc3bf4608407930
+Copyright (C) 2006-2022 Robin Gareus and contributors (see AUTHORS).
+License: LGPL-3.0-or-later. Original COPYING and per-file notices are retained.
+
+src/ltc.c, src/ltc.h, src/decoder.c, src/decoder.h, src/encoder.c,
+src/encoder.h, src/timecode.c, src/Makefile.am, AUTHORS and COPYING
+are copied verbatim from that commit. No generated config.h is required unless
+HAVE_CONFIG_H is enabled; the standalone Makefile does not enable it.
+
+The root Makefile, README.md, this NOTICE, task_support/baseline.c,
+task_support/consumer.c and task_support/clock-api.md are local build,
+API specification and ordinary normal-path fixtures. No LTCClock solver is included.
+task_support/check.h, driver.c and run.sh were generated from the local
+generic C check templates; run.sh has task build commands
+substituted. All task scaffold additions are provided under LGPL-3.0-or-later.
+No other code dependencies are used. Compiler, make, ar and bash are system tools.
