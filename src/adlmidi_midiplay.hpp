@@ -708,6 +708,11 @@ public:
     //! MIDI Synthesizer mode
     uint32_t m_synthMode;
 
+    //! Has a song been successfully loaded into this instance?
+    bool m_songLoaded;
+    //! Requested state of the layered SMF2 mode (config)
+    bool m_smf2Layered;
+
     //! Installed function hooks
     MIDIEventHooks hooks;
 
@@ -829,6 +834,35 @@ public:
      * @return desired number of seconds until next call
      */
     double Tick(double s, double granularity);
+
+    /**
+     * @brief Render audio of a layered SMF2 song into the given buffers
+     * @param sampleCount Total number of samples (left and right combined)
+     * @param out_left Left channel buffer
+     * @param out_right Right channel buffer
+     * @param format Output sample format
+     * @return Number of samples written
+     *
+     * The layered song is driven frame by frame: every event that is due on or
+     * before an output frame is executed before that frame is generated, so the
+     * scheduler, the ports and the OPL voice pool are shared with the ordinary
+     * sequencer instead of mixing per-track players.
+     */
+    int playLayered(int sampleCount, ADL_UInt8 *out_left, ADL_UInt8 *out_right,
+                    const ADLMIDI_AudioFormat *format);
+
+    /**
+     * @brief Render one range of layered frames into the caller buffers
+     * @param frames Number of stereo frames to generate
+     * @param outPos Absolute output position (in samples) of the destination
+     * @param outLeft Left channel buffer
+     * @param outRight Right channel buffer
+     * @param format Output sample format
+     * @return 0 on success, -1 on an unsupported format
+     */
+    int layeredRenderFrameRange(int frames, ssize_t outPos,
+                                ADL_UInt8 *outLeft, ADL_UInt8 *outRight,
+                                const ADLMIDI_AudioFormat *format);
 #endif //ADLMIDI_DISABLE_MIDI_SEQUENCER
 
     /**

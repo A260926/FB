@@ -73,6 +73,8 @@ MIDIplay::MIDIplay(unsigned long sampleRate):
     m_cmfPercussionMode(false),
     m_sysExDeviceId(0),
     m_synthMode(Mode_XG),
+    m_songLoaded(false),
+    m_smf2Layered(false),
     m_arpeggioCounter(0)
 #if defined(ADLMIDI_AUDIO_TICK_HANDLER)
     , m_audioTickCounter(0)

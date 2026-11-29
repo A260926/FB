@@ -977,6 +977,27 @@ extern ADLMIDI_DECLSPEC int adl_openFile(struct ADL_MIDIPlayer *device, const ch
 extern ADLMIDI_DECLSPEC int adl_openData(struct ADL_MIDIPlayer *device, const void *mem, unsigned long size);
 
 /**
+ * @brief Enable or disable the layered Standard MIDI File format 2 playback mode
+ *
+ * When enabled, a Standard MIDI File of format 2 is played as a set of
+ * independent sequences: every track starts at its own tick zero, owns its own
+ * tempo map (starting from 500000 microseconds per quarter note), and is routed
+ * to its own MIDI port named "SMF2/0", "SMF2/1", and so on. All tracks share one
+ * second-based timeline and one OPL voice pool.
+ *
+ * The setting must be applied before loading a song. When disabled (the
+ * default), the original behaviour of the library is preserved, including the
+ * legacy handling of format 2 files. SMF formats 0 and 1 and all other
+ * supported formats are never affected by this switch.
+ *
+ * @param device Instance of the library
+ * @param enabled 0 - disabled, 1 - enabled
+ * @return 0 on success, -1 when the device is NULL, the value is not 0 or 1,
+ *         or the instance has already successfully loaded a song
+ */
+extern ADLMIDI_DECLSPEC int adl_setSMF2Layered(struct ADL_MIDIPlayer *device, int enabled);
+
+/**
  * @brief Switch another song if multi-song file is playing (for example, XMI)
  *
  * Note: to set the initial song to load, you should call this function

@@ -905,6 +905,31 @@ ADLMIDI_EXPORT int adl_openData(ADL_MIDIPlayer *device, const void *mem, unsigne
     return -1;
 }
 
+ADLMIDI_EXPORT int adl_setSMF2Layered(struct ADL_MIDIPlayer *device, int enabled)
+{
+    if(!device)
+        return -1;
+
+    if(enabled != 0 && enabled != 1)
+        return -1;
+
+    MidiPlayer *play = GET_MIDI_PLAYER(device);
+    assert(play);
+
+    /* The mode is a configuration knob: it may only be changed before the
+     * first successful load of a song into this instance. */
+    if(play->m_songLoaded)
+        return -1;
+
+    play->m_smf2Layered = (enabled != 0);
+
+#ifndef ADLMIDI_DISABLE_MIDI_SEQUENCER
+    play->m_sequencer->setLayeredSMF2(play->m_smf2Layered);
+#endif
+
+    return 0;
+}
+
 ADLMIDI_EXPORT void adl_selectSongNum(struct ADL_MIDIPlayer *device, int songNumber)
 {
 #ifndef ADLMIDI_DISABLE_MIDI_SEQUENCER
@@ -1165,6 +1190,9 @@ ADLMIDI_EXPORT void adl_positionSeek(struct ADL_MIDIPlayer *device, double secon
     play->realTime_panic();
     play->m_setup.delay = play->m_sequencer->seek(seconds, play->m_setup.mindelay);
     play->m_setup.carry = 0.0;
+    /* Drop any pending skip/carry samples of the previous position so the next
+     * pull can't emit audio cached before the seek. */
+    play->m_setup.tick_skip_samples_delay = 0;
 #else
     ADL_UNUSED(device);
     ADL_UNUSED(seconds);
@@ -1181,6 +1209,11 @@ ADLMIDI_EXPORT void adl_positionRewind(struct ADL_MIDIPlayer *device)
     assert(play);
     play->realTime_panic();
     play->m_sequencer->rewind();
+    /* The rewind re-establishes every track origin; the leftover delay, carry
+     * and skip samples of the old position must not leak into the new pull. */
+    play->m_setup.delay = 0.0;
+    play->m_setup.carry = 0.0;
+    play->m_setup.tick_skip_samples_delay = 0;
 #else
     ADL_UNUSED(device);
 #endif
@@ -1557,6 +1590,16 @@ static int SendStereoAudio(int        samples_requested,
 
     return 0;
 }
+
+/* Public-to-the-library bridge used by the layered SMF2 audio pump. */
+int adl_playSendStereoAudio(int samples_requested, ssize_t in_size,
+                            int32_t *_in, ssize_t out_pos,
+                            ADL_UInt8 *left, ADL_UInt8 *right,
+                            const ADLMIDI_AudioFormat *format)
+{
+    return SendStereoAudio(samples_requested, in_size, _in, out_pos, left, right, format);
+}
+
 #   else // __WATCOMC__
 
 /*
@@ -1646,6 +1689,11 @@ ADLMIDI_EXPORT int adl_playFormat(ADL_MIDIPlayer *device, int sampleCount,
     MidiPlayer *player = GET_MIDI_PLAYER(device);
     assert(player);
     MidiPlayer::Setup &setup = player->m_setup;
+
+#ifndef ADLMIDI_DISABLE_MIDI_SEQUENCER
+    if(player->m_sequencer->isLayeredActive())
+        return player->playLayered(sampleCount, out_left, out_right, format);
+#endif
 
     ssize_t gotten_len = 0;
     ssize_t n_periodCountStereo = 512;

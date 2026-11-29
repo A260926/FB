@@ -29,6 +29,8 @@
 #include "file_reader.hpp"
 #include "midi_sequencer.h"
 
+#include "../adlmidi_smf2.hpp"
+
 #include "impl/miditrack_list.hpp"
 #include "impl/miditrack_arr.hpp"
 
@@ -879,6 +881,29 @@ private:
     bool m_channelDisable[16];
 
 
+    /**********************************************************************************
+     *                         Layered SMF format 2 state                             *
+     **********************************************************************************/
+
+    //! Is the layered SMF format 2 mode enabled (must be set before loading)
+    bool m_layeredMode;
+    //! Is the currently loaded song played in the layered SMF2 mode
+    bool m_layeredActive;
+    //! Does the song-begin state (ports and reset) have to be installed?
+    bool m_layeredNeedsBegin;
+    //! Layered song data and its playback clock
+    AdlSMF2Data m_layered;
+    //! Output sample rate used by the layered clock
+    uint32_t m_layeredRate;
+
+    /**
+     * @brief Load the layered SMF2 song from a raw file image
+     * @param fr Opened source
+     * @return true on success
+     */
+    bool parseLayeredSMF(FileAndMemReader &fr);
+
+
     // KEEP HERE AS A GLOBAL STATE
 
     //! Global tempo multiplier factor
@@ -1417,6 +1442,81 @@ public:
      * IMPORTANT: This flag must be set before loading any MIDI file, otherwise it will make no effect.
      */
     void setModeEMIDI(bool enabled);
+
+    /**
+     * @brief Enable or disable the layered Standard MIDI File format 2 mode
+     * @param enabled The state of the layered mode
+     *
+     * Enables independent per-track timing of format 2 files. Must be set
+     * before loading a file.
+     */
+    void setLayeredSMF2(bool enabled);
+
+    /**
+     * @brief Set the output sample rate used by the layered SMF2 clock
+     * @param rate Output sample rate in Hz
+     *
+     * Must be set before loading a file in the layered mode. It doesn't affect
+     * the regular (non-layered) sequencer time base.
+     */
+    void setLayeredSampleRate(uint32_t rate);
+
+    /**
+     * @brief Check whether the loaded song is played in the layered SMF2 mode
+     */
+    bool isLayeredActive() const;
+
+    /**
+     * @brief Number of virtual ports of the loaded layered song
+     */
+    size_t layeredTrackCount() const;
+
+    /**
+     * @brief Does the layered song still need its begin-of-song state?
+     */
+    bool layeredBeginPending() const;
+
+    /**
+     * @brief Install the per-track ports and reset the MIDI state of the song
+     */
+    void layeredBegin();
+
+    /**
+     * @brief Dispatch every event that is due at the current real position
+     * @return true if at least one event was dispatched
+     */
+    bool layeredDispatchDue();
+
+    /**
+     * @brief Number of real output frames until the next event or the song end
+     */
+    uint64_t layeredFramesToNext() const;
+
+    /**
+     * @brief Are there still events left to dispatch?
+     */
+    bool layeredHasPending() const;
+
+    /**
+     * @brief Number of real output frames of the silence tail that are left
+     */
+    uint64_t layeredTailLeft() const;
+
+    /**
+     * @brief Advance the layered clock by the given number of real frames
+     */
+    void layeredAdvance(uint64_t frames);
+
+    /**
+     * @brief Has the layered song been fully delivered?
+     */
+    bool layeredFinished() const;
+
+    /**
+     * @brief Mark the layered song as fully delivered
+     */
+    void layeredMarkFinished();
+
 
     /**
      * @brief Check is loop enabled

@@ -44,6 +44,7 @@
 #include "impl/mididata_impl.hpp"
 
 #include "impl/process_impl.hpp"
+#include "impl/layered_impl.hpp"
 
 #include "impl/io_impl.hpp"
 #include "impl/load_music_impl.hpp"
@@ -112,6 +113,10 @@ BW_MidiSequencer::BW_MidiSequencer() :
     m_deviceMask(Device_ANY),
     m_deviceMaskAvailable(Device_ANY),
     m_trackSolo(~static_cast<size_t>(0)),
+    m_layeredMode(false),
+    m_layeredActive(false),
+    m_layeredNeedsBegin(true),
+    m_layeredRate(44100),
     m_tempoMultiplier(1.0)
 {
     m_loop.reset();
@@ -393,6 +398,27 @@ bool BW_MidiSequencer::getModeEMIDI() const
 void BW_MidiSequencer::setModeEMIDI(bool enabled)
 {
     m_modeEMIDI = enabled;
+}
+
+void BW_MidiSequencer::setLayeredSMF2(bool enabled)
+{
+    m_layeredMode = enabled;
+}
+
+void BW_MidiSequencer::setLayeredSampleRate(uint32_t rate)
+{
+    if(rate != 0)
+        m_layeredRate = rate;
+}
+
+bool BW_MidiSequencer::isLayeredActive() const
+{
+    return m_layeredActive;
+}
+
+size_t BW_MidiSequencer::layeredTrackCount() const
+{
+    return m_layered.tracks.size();
 }
 
 bool BW_MidiSequencer::getLoopEnabled() const

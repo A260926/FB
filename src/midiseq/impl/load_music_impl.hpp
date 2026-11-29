@@ -179,6 +179,12 @@ bool BW_MidiSequencer::loadMIDI(FileAndMemReader &fr)
     m_loop.fullReset();
     m_loop.caughtStart = true;
 
+    /* Drop any previously loaded layered song; a fresh load starts from a clean
+     * state. A format 2 file in layered mode sets this again below. */
+    m_layeredActive = false;
+    m_layered.clear();
+    m_layeredNeedsBegin = true;
+
     m_deviceMaskAvailable = Device_ANY;
 
     m_format = Format_MIDI;
@@ -201,6 +207,24 @@ bool BW_MidiSequencer::loadMIDI(FileAndMemReader &fr)
     if(std::memcmp(headerBuf, "MThd\0\0\0\6", 8) == 0)
     {
         fr.seek(0, FileAndMemReader::SET);
+
+        if(m_layeredMode)
+        {
+            /* Layered mode: intercept format 2 files only; everything else
+             * keeps the original behaviour. */
+            unsigned smfFormat = 0;
+            const size_t fmtPos = 8;
+
+            fr.seek(static_cast<long>(fmtPos), FileAndMemReader::SET);
+            if(fr.read(headerBuf, 1, 2) == 2)
+                smfFormat = static_cast<unsigned>(readBEint(headerBuf, 2));
+
+            fr.seek(0, FileAndMemReader::SET);
+
+            if(smfFormat == 2)
+                return parseLayeredSMF(fr);
+        }
+
         return parseSMF(fr);
     }
 

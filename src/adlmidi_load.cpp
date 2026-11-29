@@ -297,6 +297,8 @@ bool MIDIplay::LoadMIDI(const std::string &filename)
     MidiSequencer &seq = *m_sequencer;
 
     seq.setDeviceMask(m_sequencerDeviceMask);
+    seq.setLayeredSMF2(m_smf2Layered);
+    seq.setLayeredSampleRate(static_cast<uint32_t>(m_setup.PCM_RATE));
 
     if(!seq.loadMIDI(file))
     {
@@ -306,6 +308,8 @@ bool MIDIplay::LoadMIDI(const std::string &filename)
 
     if(!LoadMIDI_post())
         return false;
+
+    m_songLoaded = true;
 
 #if defined(BWMIDI_ENABLE_DEBUG_SONG_DUMP) && !defined(__DJGPP__)
     seq.debugDumpContents(filename + ".dump.txt");
@@ -325,6 +329,8 @@ bool MIDIplay::LoadMIDI(const void *data, size_t size)
     MidiSequencer &seq = *m_sequencer;
 
     seq.setDeviceMask(m_sequencerDeviceMask);
+    seq.setLayeredSMF2(m_smf2Layered);
+    seq.setLayeredSampleRate(static_cast<uint32_t>(m_setup.PCM_RATE));
 
     if(!seq.loadMIDI(file))
     {
@@ -334,6 +340,8 @@ bool MIDIplay::LoadMIDI(const void *data, size_t size)
 
     if(!LoadMIDI_post())
         return false;
+
+    m_songLoaded = true;
 
     return true;
 }

@@ -30,8 +30,9 @@
 #include "midiseq/midi_sequencer_impl.hpp"
 
 #include "adlmidi_midiplay.hpp"
-// #include "adlmidi_opl3.hpp"
+#include "adlmidi_opl3.hpp"
 #include "adlmidi_private.hpp"
+#include "chips/opl_chip_base.h"
 
 /****************************************************
  *           Real-Time MIDI calls proxies           *
@@ -165,6 +166,124 @@ double MIDIplay::Tick(double s, double granularity)
     // TickIterators(s);
 
     return ret;
+}
+
+#ifndef ADLMIDI_HW_OPL
+extern int adl_playSendStereoAudio(int samples_requested, ssize_t in_size,
+                                   int32_t *in, ssize_t out_pos,
+                                   ADL_UInt8 *left, ADL_UInt8 *right,
+                                   const ADLMIDI_AudioFormat *format);
+#endif
+
+int MIDIplay::playLayered(int sampleCount, ADL_UInt8 *out_left, ADL_UInt8 *out_right,
+                          const ADLMIDI_AudioFormat *format)
+{
+    MidiSequencer &seqr = *m_sequencer;
+    Setup &setup = m_setup;
+
+    const uint64_t maxFrames = 512; /* Same granularity as the ordinary pump */
+    ssize_t gotten_len = 0;
+    int framesLeft = sampleCount / 2;
+
+    while(framesLeft > 0)
+    {
+        if(seqr.layeredFinished())
+            break;
+
+        if(seqr.layeredBeginPending())
+            seqr.layeredBegin();
+
+        /* Execute everything due at the current real position before producing
+         * a single sample of it. */
+        seqr.layeredDispatchDue();
+
+        /* Distance to the next boundary: the next event, or the end of the
+         * silence tail. */
+        uint64_t boundary;
+
+        if(seqr.layeredHasPending())
+            boundary = seqr.layeredFramesToNext();
+        else
+        {
+            boundary = seqr.layeredTailLeft();
+
+            if(boundary == 0)
+            {
+                seqr.layeredMarkFinished();
+                break;
+            }
+        }
+
+        if(boundary == 0)
+        {
+            /* An event is due exactly here; dispatch it (no-op if already done
+             * above) and re-evaluate. */
+            if(!seqr.layeredDispatchDue())
+            {
+                /* Guard against a stuck clock. */
+                seqr.layeredAdvance(1);
+            }
+            continue;
+        }
+
+        /* Never render past the boundary, so an event always executes before
+         * the first sample of its own instant and never before samples that
+         * precede it. The interval is also capped at the usual pump size. */
+        uint64_t step = boundary < maxFrames ? boundary : maxFrames;
+        int gen = (step < static_cast<uint64_t>(framesLeft))
+                    ? static_cast<int>(step) : framesLeft;
+
+        if(layeredRenderFrameRange(gen, gotten_len, out_left, out_right, format) == -1)
+            return 0;
+
+        framesLeft -= gen;
+        gotten_len += static_cast<ssize_t>(gen) * 2;
+
+        /* Advance by exactly the samples produced; the remaining distance is
+         * recomputed on the next iteration, so no rounding is carried over. */
+        seqr.layeredAdvance(static_cast<uint64_t>(gen));
+        seqr.layeredDispatchDue();
+        TickIterators(static_cast<double>(gen) / static_cast<double>(setup.PCM_RATE));
+    }
+
+    return static_cast<int>(gotten_len);
+}
+
+int MIDIplay::layeredRenderFrameRange(int frames, ssize_t outPos,
+                                      ADL_UInt8 *outLeft, ADL_UInt8 *outRight,
+                                      const ADLMIDI_AudioFormat *format)
+{
+    Synth &synth = *m_synth;
+    int remaining = frames;
+    ssize_t pos = outPos;
+
+    while(remaining > 0)
+    {
+        int chunk = remaining > 512 ? 512 : remaining;
+        int32_t *out_buf = m_outBuf;
+        size_t phys = static_cast<size_t>(chunk) * 2;
+
+        std::memset(out_buf, 0, phys * sizeof(out_buf[0]));
+
+        unsigned int chips = synth.m_numChips;
+
+        if(chips == 1)
+            synth.m_chips[0]->generate32(out_buf, static_cast<size_t>(chunk));
+        else
+        {
+            for(size_t card = 0; card < chips; ++card)
+                synth.m_chips[card]->generateAndMix32(out_buf, static_cast<size_t>(chunk));
+        }
+
+        if(adl_playSendStereoAudio(static_cast<int>(pos + phys), chunk, out_buf,
+                                   pos, outLeft, outRight, format) == -1)
+            return -1;
+
+        pos += static_cast<ssize_t>(phys);
+        remaining -= chunk;
+    }
+
+    return 0;
 }
 
 #ifdef ENABLE_HW_OPL_DOS
