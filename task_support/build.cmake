@@ -1,0 +1,12 @@
+# Included by CMAKE_PROJECT_libgit2_INCLUDE. Task build integration only.
+add_executable(pack_baseline "${CMAKE_SOURCE_DIR}/task_support/baseline.c" "${CMAKE_SOURCE_DIR}/examples/index-pack.c")
+target_include_directories(pack_baseline PRIVATE "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/examples")
+target_link_libraries(pack_baseline PRIVATE libgit2package)
+if(TASK_PACK_TARGET)
+  enable_language(CXX)
+  file(GLOB pack_graph_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/fuzzers/pack_graph/*.cc" "${CMAKE_SOURCE_DIR}/fuzzers/pack_graph/*.c")
+  add_executable(pack_graph_replay ${pack_graph_sources} "${CMAKE_SOURCE_DIR}/task_tests/pack_graph_test.cc")
+  target_compile_features(pack_graph_replay PRIVATE cxx_std_17)
+  target_include_directories(pack_graph_replay PRIVATE "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src/util" "${CMAKE_SOURCE_DIR}/src/libgit2" "${CMAKE_SOURCE_DIR}/deps/zlib" "${CMAKE_BINARY_DIR}/src/util")
+  target_link_libraries(pack_graph_replay PRIVATE libgit2package)
+endif()
