@@ -1,0 +1,33 @@
+#ifndef TASK_LWIPOPTS_H
+#define TASK_LWIPOPTS_H
+#define NO_SYS 1
+#define SYS_LIGHTWEIGHT_PROT 0
+#define LWIP_NETCONN 0
+#define LWIP_SOCKET 0
+#define LWIP_IPV6 1
+#define LWIP_IPV6_MLD 0
+#define LWIP_IPV6_AUTOCONFIG 0
+#define LWIP_IPV6_DUP_DETECT_ATTEMPTS 0
+#define LWIP_ETHERNET 0
+#define LWIP_ARP 0
+#define LWIP_UDP 0
+#define LWIP_RAW 0
+#define LWIP_DHCP 0
+#define LWIP_DNS 0
+#define MEM_SIZE 65536
+#define MEMP_NUM_TCP_PCB 16
+#define MEMP_NUM_TCP_PCB_LISTEN 4
+#define MEMP_NUM_TCP_SEG 64
+#define PBUF_POOL_SIZE 256
+#define TCP_MSS 1460
+#define TCP_SND_BUF 5840
+#define TCP_WND 262140
+#define LWIP_WND_SCALE 1
+#define TCP_RCV_SCALE 2
+#define LWIP_TCP_SACK_OUT 1
+#define LWIP_TCP_TIMESTAMPS 1
+#define TCP_LISTEN_BACKLOG 1
+#define LWIP_STATS 1
+#define MEMP_STATS 1
+#define MEM_STATS 1
+#endif
