@@ -1,0 +1,1 @@
+baseline 编译调用旧 PagedVolume/RawVolume/CubicSurfaceExtractor，target 强制新增 tests/SnapshotTarget.cpp 和 examples/SnapshotScene.cpp。测试文件不定义 main，包含 task_support/check.h，定义 const task_case task_cases[] 与 const size_t task_case_count；三组名为 capture、ownership、render，每个用例返回 int，TASK_CHECK 失败返回 1。driver 逐组要求非零用例和断言，并核对全数完成。support 不包含快照实现。
