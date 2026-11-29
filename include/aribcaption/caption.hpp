@@ -104,6 +104,21 @@ enum class CaptionCharType {
 };
 
 /**
+ * Writing direction of a character / caption region.
+ *
+ * kHorizontal flows left-to-right and top-to-bottom (the classic behaviour of
+ * SWF 5 / 7 / 9). kVertical flows top-to-bottom and right-to-left (SWF 8 / 10).
+ *
+ * The value is stored per CaptionChar. It intentionally matches the C enum
+ * aribcc_writing_mode_t (ARIBCC_WRITING_HORIZONTAL = 0, ARIBCC_WRITING_VERTICAL = 1).
+ */
+enum WritingMode {
+    kHorizontal = 0,
+    kVertical = 1,
+    kWritingModeDefault = kHorizontal
+};
+
+/**
  * Represents a caption character.
  */
 struct CaptionChar {
@@ -154,6 +169,15 @@ struct CaptionChar {
      * Will be empty string if CaptionCharType is kDRCS because alternative codepoint is unknown.
      */
     char u8str[8] = {0};
+
+    /**
+     * Writing direction used when this character was laid out.
+     *
+     * Always kHorizontal for SWF 5 / 7 / 9, kVertical for SWF 8 / 10.
+     * x / y are always the top-left corner of the character cell on screen,
+     * regardless of the writing direction.
+     */
+    WritingMode writing_mode = kWritingModeDefault;
 public:
     CaptionChar() = default;
 

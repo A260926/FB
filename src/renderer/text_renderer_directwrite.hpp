@@ -49,7 +49,8 @@ public:
                   uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
                   float stroke_width, int char_width, int char_height, float aspect_ratio,
                   std::optional<UnderlineInfo> underline_info,
-                  TextRenderFallbackPolicy fallback_policy) -> TextRenderStatus override;
+                  TextRenderFallbackPolicy fallback_policy,
+                  WritingMode writing_mode) -> TextRenderStatus override;
 private:
     enum class SlotState {
         kUnloaded,

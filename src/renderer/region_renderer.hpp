@@ -40,6 +40,7 @@ enum class RegionRenderError {
     kFontNotFound,
     kCodePointNotFound,
     kImageTooSmall,
+    kUnsupportedWritingMode,
     kOtherError,
 };
 

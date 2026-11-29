@@ -101,7 +101,20 @@ static void ConvertCaptionRegionToCAPI(const CaptionRegion& region, aribcc_capti
     }
 
     for (uint32_t i = 0; i < out_region->char_count; i++) {
-        out_region->chars[i] = *reinterpret_cast<const aribcc_caption_char_t*>(&region.chars[i]);
+        auto& src_char = region.chars[i];
+        aribcc_caption_char_t& dst_char = out_region->chars[i];
+        // Copy the laid-out character fields, then convert the writing mode
+        // explicitly so the C enum stays independent of the C++ enum layout.
+        memcpy(&dst_char, &src_char, sizeof(aribcc_caption_char_t));
+        switch (src_char.writing_mode) {
+            case WritingMode::kVertical:
+                dst_char.writing_mode = ARIBCC_WRITING_VERTICAL;
+                break;
+            case WritingMode::kHorizontal:
+            default:
+                dst_char.writing_mode = ARIBCC_WRITING_HORIZONTAL;
+                break;
+        }
     }
 }
 
@@ -146,6 +159,7 @@ aribcc_decode_status_t aribcc_decoder_decode(aribcc_decoder_t* decoder,
                                              int64_t pts,
                                              aribcc_caption_t* out_caption) {
     static_assert(sizeof(aribcc_caption_char_t) == sizeof(CaptionChar));
+    static_assert(offsetof(aribcc_caption_char_t, writing_mode) == offsetof(CaptionChar, writing_mode));
 
     auto impl = reinterpret_cast<DecoderImpl*>(decoder);
 

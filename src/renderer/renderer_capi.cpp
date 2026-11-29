@@ -17,6 +17,7 @@
  */
 
 #include <cstdlib>
+#include <cstring>
 #include "aribcaption/aligned_alloc.hpp"
 #include "aribcaption/renderer.h"
 #include "aribcaption/renderer.hpp"
@@ -35,7 +36,15 @@ static CaptionRegion ConstructCaptionRegionFromCAPI(const aribcc_caption_region_
 
     if (src->chars) {
         region.chars.resize(src->char_count);
-        memcpy(region.chars.data(), src->chars, src->char_count * sizeof(aribcc_caption_char_t));
+        for (uint32_t i = 0; i < src->char_count; i++) {
+            const aribcc_caption_char_t& src_char = src->chars[i];
+            CaptionChar& dst_char = region.chars[i];
+            memcpy(&dst_char, &src_char, sizeof(CaptionChar));
+            // Convert the writing mode explicitly (C and C++ enums are kept separate).
+            dst_char.writing_mode = src_char.writing_mode == ARIBCC_WRITING_VERTICAL
+                                    ? WritingMode::kVertical
+                                    : WritingMode::kHorizontal;
+        }
     }
 
     return region;

@@ -30,6 +30,7 @@
 #include "aribcaption/decoder.hpp"
 #include "base/logger.hpp"
 #include "decoder/b24_codesets.hpp"
+#include "decoder/writing_layout.hpp"
 
 namespace aribcaption::internal {
 
@@ -90,6 +91,15 @@ private:
     void MoveRelativeActivePos(int x, int y);
     void MoveActivePosToNewline();
     void ApplyPendingWrap();
+    void SyncWritingGeometry();
+    [[nodiscard]]
+    bool IsVerticalWriting() const;
+    [[nodiscard]]
+    writing_layout::CellRect CurrentCellRect() const;
+    [[nodiscard]]
+    writing_layout::CellRect CellRectAt(int char_width, int char_height,
+                        int h_spacing, int v_spacing,
+                        float h_scale, float v_scale, int x, int y) const;
 public:
     DecoderImpl(const DecoderImpl&) = delete;
     DecoderImpl(DecoderImpl&&) = delete;
@@ -142,10 +152,7 @@ private:
     int display_area_height_ = 540;
     int display_area_start_x_ = 0;   // indicated by SDP
     int display_area_start_y_ = 0;
-    bool active_pos_inited_ = false; // Active position is inited
-    int active_pos_x_ = 0;           // Active position base point x
-    int active_pos_y_ = 0;           // Active position base point y (section's bottom left corner + 1 dot)
-    bool active_pos_pending_wrap_ = false;  // Active position reached the right edge, wrapping is deferred
+    writing_layout::WritingPosition writing_pos_;  // shared formatting/active position state
 
     int char_width_ = 36;            // indicated by SSM
     int char_height_ = 36;           // indicated by SSM

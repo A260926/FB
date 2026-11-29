@@ -31,14 +31,18 @@
 namespace aribcaption {
 
 struct UnderlineInfo {
-    int start_x = 0;
-    int width = 0;
+    int start_x = 0;   ///< horizontal underline: absolute bitmap x; vertical: right edge
+    int width = 0;     ///< horizontal underline width in dots
+    bool vertical = false;  ///< true when the underline runs down the right of the cell
+    int start_y = 0;   ///< vertical underline: absolute bitmap y of the top
+    int height = 0;    ///< vertical underline length in dots
 };
 
 enum class TextRenderStatus {
     kOK,
     kFontNotFound,
     kCodePointNotFound,
+    kUnsupportedWritingMode,
     kOtherError
 };
 
@@ -100,7 +104,8 @@ public:
                           uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
                           float stroke_width, int char_width, int char_height, float aspect_ratio,
                           std::optional<UnderlineInfo> underline_info,
-                          TextRenderFallbackPolicy fallback_policy) -> TextRenderStatus = 0;
+                          TextRenderFallbackPolicy fallback_policy,
+                          WritingMode writing_mode) -> TextRenderStatus = 0;
 public:
     // Disallow copy and assign
     TextRenderer(const TextRenderer&) = delete;

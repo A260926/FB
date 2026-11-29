@@ -1,0 +1,9 @@
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/aribcaption.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/package.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/package_source.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS822E26387341U45719/attempts/20261129T172035887285Z/repo/.task-build/lib/CMakeFiles/install/strip.dir

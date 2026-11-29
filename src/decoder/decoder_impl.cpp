@@ -346,10 +346,6 @@ void DecoderImpl::ResetInternalState() {
 
     display_area_start_x_ = 0;
     display_area_start_y_ = 0;
-    active_pos_inited_ = false;
-    active_pos_x_ = 0;
-    active_pos_y_ = 0;
-    active_pos_pending_wrap_ = false;
 
     if (active_encoding_ == EncodingScheme::kABNT_NBR_15606_1_Latin) {
         // Latin language: Use 1/2 x 1 middle size (MSZ) as default
@@ -360,6 +356,15 @@ void DecoderImpl::ResetInternalState() {
         char_horizontal_scale_ = 1.0f;
         char_vertical_scale_ = 1.0f;
     }
+
+    // Restore the writing format's default cell, origin and unpositioned state.
+    SyncWritingGeometry();
+    writing_pos_.Reset(writing_layout::WritingGeometry{
+        writing_layout::WritingModeForFormat(swf_),
+        display_area_start_x_, display_area_start_y_,
+        display_area_width_, display_area_height_,
+        section_width(), section_height()
+    });
 
     has_underline_ = false;
     has_bold_ = false;
@@ -1167,22 +1172,29 @@ bool DecoderImpl::HandleCSI(const uint8_t* data, size_t remain_bytes, size_t* by
                 swf_ = static_cast<uint8_t>(param1);
             }
             ResetWritingFormat();
+            // A direction switch starts the new format at its home and drops the
+            // old pending wrap; the shared position state handles both.
+            SyncWritingGeometry();
             break;
         case CSI::CCC:  // Composite Character Composition
             break;
         case CSI::SDF:  // Set Display Format
             display_area_width_ = static_cast<int>(param1);
             display_area_height_ = static_cast<int>(param2);
+            SyncWritingGeometry();
             break;
         case CSI::SSM:  // Character composition dot designation
             char_width_ = static_cast<int>(param1);
             char_height_ = static_cast<int>(param2);
+            SyncWritingGeometry();
             break;
         case CSI::SHS:  // Set Horizontal Spacing
             char_horizontal_spacing_ = static_cast<int>(param1);
+            SyncWritingGeometry();
             break;
         case CSI::SVS:  // Set Vertical Spacing
             char_vertical_spacing_ = static_cast<int>(param1);
+            SyncWritingGeometry();
             break;
         case CSI::PLD:  // Partially Line Down
         case CSI::PLU:  // Partially Line Up
@@ -1194,9 +1206,12 @@ bool DecoderImpl::HandleCSI(const uint8_t* data, size_t remain_bytes, size_t* by
             if (param_count >= 2) {
                 display_area_start_y_ = static_cast<int>(param2);
             }
-            if (!active_pos_inited_) {
-                // Reset active position to top left corner of display area
-                // APS(0, 0)
+            // Keep the unpositioned state; the display origin changes take effect
+            // through the shared position state.
+            SyncWritingGeometry();
+            if (writing_pos_.is_unpositioned()) {
+                // Reset active position to the top-left corner of the display area,
+                // i.e. APS(0, 0) of the current direction.
                 SetAbsoluteActivePos(0, 0);
             }
             break;
@@ -1467,19 +1482,42 @@ void DecoderImpl::PushCaptionChar(const CaptionChar& caption_char) {
         MakeNewCaptionRegion();
     }
     CaptionRegion& region = caption_->regions.back();
-    region.width += caption_char.section_width();
+    // Region rectangles cover the real character cells, not a horizontal accumulation.
+    writing_layout::CellRect cell = CellRectAt(caption_char.char_width, caption_char.char_height,
+                                               caption_char.char_horizontal_spacing,
+                                               caption_char.char_vertical_spacing,
+                                               caption_char.char_horizontal_scale,
+                                               caption_char.char_vertical_scale,
+                                               caption_char.x, caption_char.y);
+    if (region.chars.empty()) {
+        region.x = cell.left;
+        region.y = cell.top;
+        region.width = cell.width;
+        region.height = cell.height;
+    } else {
+        int left = std::min(region.x, cell.left);
+        int top = std::min(region.y, cell.top);
+        int right = std::max(region.x + region.width, cell.left + cell.width);
+        int bottom = std::max(region.y + region.height, cell.top + cell.height);
+        region.x = left;
+        region.y = top;
+        region.width = right - left;
+        region.height = bottom - top;
+    }
     region.chars.push_back(caption_char);
 }
 
 void DecoderImpl::ApplyCaptionCharCommonProperties(CaptionChar& caption_char) {
-    caption_char.x = active_pos_x_;
-    caption_char.y = active_pos_y_ - section_height();
+    writing_layout::CellRect cell = writing_pos_.NextCellRect();
+    caption_char.x = cell.left;
+    caption_char.y = cell.top;
     caption_char.char_width = char_width_;
     caption_char.char_height = char_height_;
     caption_char.char_horizontal_spacing = char_horizontal_spacing_;
     caption_char.char_vertical_spacing = char_vertical_spacing_;
     caption_char.char_horizontal_scale = char_horizontal_scale_;
     caption_char.char_vertical_scale = char_vertical_scale_;
+    caption_char.writing_mode = writing_layout::WritingModeForFormat(swf_);
     caption_char.text_color = text_color_;
     caption_char.back_color = back_color_;
 
@@ -1510,19 +1548,18 @@ bool DecoderImpl::NeedNewCaptionRegion() {
     }
 
     CaptionChar& prev_char = prev_region.chars.back();
+    CaptionChar current;
+    current.writing_mode = writing_layout::WritingModeForFormat(swf_);
+    current.x = writing_pos_.NextLeft();
+    current.y = writing_pos_.NextTop();
+    current.char_width = char_width_;
+    current.char_height = char_height_;
+    current.char_horizontal_spacing = char_horizontal_spacing_;
+    current.char_vertical_spacing = char_vertical_spacing_;
+    current.char_horizontal_scale = char_horizontal_scale_;
+    current.char_vertical_scale = char_vertical_scale_;
 
-    if (active_pos_x_ != prev_char.x + prev_char.section_width()) {
-        // Expected pos_x is mismatched, new region will be needed
-        return true;
-    } else if (active_pos_y_ - section_height() != prev_char.y){
-        // Caption Line (pos_y) is different, new region will be needed
-        return true;
-    } else if (section_height() != prev_char.section_height()) {
-        // Section height is different, new region will be needed
-        return true;
-    }
-
-    return false;
+    return writing_layout::NeedsNewRegion(prev_char, current, writing_pos_.NextCellRect());
 }
 
 void DecoderImpl::MakeNewCaptionRegion() {
@@ -1532,9 +1569,16 @@ void DecoderImpl::MakeNewCaptionRegion() {
 
     CaptionRegion& region = caption_->regions.back();
 
-    region.x = active_pos_x_;
-    region.y = active_pos_y_ - section_height();
-    region.height = section_height();
+    writing_layout::CellRect cell = CellRectAt(char_width_, char_height_,
+                                               char_horizontal_spacing_,
+                                               char_vertical_spacing_,
+                                               char_horizontal_scale_,
+                                               char_vertical_scale_,
+                                               writing_pos_.NextLeft(), writing_pos_.NextTop());
+    region.x = cell.left;
+    region.y = cell.top;
+    region.width = cell.width;
+    region.height = cell.height;
 
     if (IsRubyMode()) {
         region.is_ruby = true;
@@ -1569,89 +1613,55 @@ int DecoderImpl::section_height() const {
     return (int)std::floor((float)(char_height_ + char_vertical_spacing_) * char_vertical_scale_);
 }
 
+void DecoderImpl::SyncWritingGeometry() {
+    writing_pos_.ApplyFormat(writing_layout::WritingGeometry{
+        writing_layout::WritingModeForFormat(swf_),
+        display_area_start_x_, display_area_start_y_,
+        display_area_width_, display_area_height_,
+        section_width(), section_height()
+    });
+}
+
+bool DecoderImpl::IsVerticalWriting() const {
+    return writing_layout::IsVerticalWritingFormat(swf_);
+}
+
+writing_layout::CellRect DecoderImpl::CurrentCellRect() const {
+    return writing_pos_.NextCellRect();
+}
+
+writing_layout::CellRect DecoderImpl::CellRectAt(int char_width, int char_height,
+                                 int h_spacing, int v_spacing,
+                                 float h_scale, float v_scale,
+                                 int x, int y) const {
+    // Same computation as CaptionChar::section_width / section_height, but for the
+    // character being emitted (so a region rect can cover the real cell of a char
+    // whose properties differ from the current format).
+    int sw = (int)std::floor((float)(char_width + h_spacing) * h_scale);
+    int sh = (int)std::floor((float)(char_height + v_spacing) * v_scale);
+    return writing_layout::CellRect{x, y, sw, sh};
+}
+
 void DecoderImpl::SetAbsoluteActivePos(int x, int y) {
-    active_pos_inited_ = true;
-    active_pos_pending_wrap_ = false;
-    active_pos_x_ = display_area_start_x_ + x * section_width();
-    active_pos_y_ = display_area_start_y_ + (y + 1) * section_height();
+    // APS row/column raw fields; the position state interprets them per direction.
+    // x is the APS column field, y is the APS row field (as read from the PES).
+    writing_pos_.SetAbsoluteCell(y, x);
 }
 
 void DecoderImpl::SetAbsoluteActiveCoordinateDot(int x, int y) {
-    active_pos_inited_ = true;
-    active_pos_pending_wrap_ = false;
-    active_pos_x_ = x;
-    active_pos_y_ = y;
+    writing_pos_.SetAbsoluteCoordinate(x, y);
 }
 
 void DecoderImpl::MoveRelativeActivePos(int x, int y) {
-    if (active_pos_x_ < 0 || active_pos_y_ < 0) {
-        SetAbsoluteActivePos(0, 0);
-    }
-
-    active_pos_inited_ = true;
-    ApplyPendingWrap();
-
-    while (x < 0) {
-        active_pos_x_ -= section_width();
-        x++;
-        if (active_pos_x_ < display_area_start_x_) {
-            active_pos_x_ = display_area_start_x_ + display_area_width_ - section_width();
-            y--;
-        }
-    }
-
-    while (x > 0) {
-        active_pos_x_ += section_width();
-        x--;
-        if (active_pos_x_ >= display_area_start_x_ + display_area_width_) {
-            if (x == 0) {
-                // Reached the end of line, defer wrapping until the next character or movement
-                active_pos_pending_wrap_ = true;
-                break;
-            }
-            active_pos_x_ = display_area_start_x_;
-            y++;
-        }
-    }
-
-    while (y < 0) {
-        active_pos_y_ -= section_height();
-        y++;
-        if (active_pos_y_ < display_area_start_y_) {
-            active_pos_y_ = display_area_start_y_ + display_area_height_;
-        }
-    }
-
-    while (y > 0) {
-        active_pos_y_ += section_height();
-        y--;
-        if (active_pos_y_ > display_area_start_y_ + display_area_height_) {
-            active_pos_y_ = display_area_start_y_ + section_height();
-        }
-    }
+    writing_pos_.MoveRelative(x, y);
 }
 
 void DecoderImpl::MoveActivePosToNewline() {
-    if (active_pos_x_ < 0 || active_pos_y_ < 0) {
-        SetAbsoluteActivePos(0, 0);
-    }
-
-    active_pos_inited_ = true;
-    // APR: Active position down (APD) with moving to the first position of the line
-    // A pending wrap is consumed here, so a full line followed by APR moves down only once
-    active_pos_pending_wrap_ = false;
-    active_pos_x_ = display_area_start_x_;
-    MoveRelativeActivePos(0, 1);
+    writing_pos_.MoveToNewline();
 }
 
 void DecoderImpl::ApplyPendingWrap() {
-    if (!active_pos_pending_wrap_) {
-        return;
-    }
-
-    active_pos_pending_wrap_ = false;
-    active_pos_x_ = display_area_start_x_;
-    MoveRelativeActivePos(0, 1);
+    writing_pos_.ApplyPendingWrap();
 }
 
 

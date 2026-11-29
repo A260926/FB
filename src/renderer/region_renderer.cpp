@@ -109,6 +109,7 @@ auto RegionRenderer::RenderCaptionRegion(const CaptionRegion& region,
     bool has_font_not_found_error = false;
     bool has_codepoint_not_found_error = false;
     [[maybe_unused]] bool has_other_error = false;
+    bool has_unsupported_writing_mode_error = false;
 
     if (ScaleWidth(region.width, region.x) < 3 || ScaleHeight(region.height, region.y) < 3) {
         return Err(RegionRenderError::kImageTooSmall);
@@ -186,7 +187,18 @@ auto RegionRenderer::RenderCaptionRegion(const CaptionRegion& region,
         CharStyle style = ch.style;
         ColorRGBA stroke_color = ch.stroke_color;
         float stroke_width = stroke_width_ * x_magnification_;
-        UnderlineInfo underline_info{section_rect.left, section_rect.width()};
+        // In a vertical cell the underline runs down the right side of the cell;
+        // in horizontal cells it keeps the historical bottom underline.
+        UnderlineInfo underline_info;
+        if (ch.writing_mode == WritingMode::kVertical) {
+            underline_info.vertical = true;
+            underline_info.start_x = section_rect.right;
+            underline_info.start_y = section_rect.top;
+            underline_info.height = section_rect.height();
+        } else {
+            underline_info.start_x = section_rect.left;
+            underline_info.width = section_rect.width();
+        }
 
         if (force_stroke_text_ && !(ch.style & CharStyle::kCharStyleStroke)) {
             style = static_cast<CharStyle>(ch.style | CharStyle::kCharStyleStroke);
@@ -200,7 +212,7 @@ auto RegionRenderer::RenderCaptionRegion(const CaptionRegion& region,
                 return text_renderer_->DrawChar(text_render_ctx, char_x, char_y,
                                                 codepoint, style, ch.text_color, stroke_color,
                                                 stroke_width, char_width, char_height, aspect_ratio,
-                                                underline_info, policy);
+                                                underline_info, policy, ch.writing_mode);
             };
 
             TextRenderStatus status = TextRenderStatus::kOtherError;
@@ -232,6 +244,8 @@ auto RegionRenderer::RenderCaptionRegion(const CaptionRegion& region,
                     has_font_not_found_error = true;
                 } else if (status == TextRenderStatus::kCodePointNotFound) {
                     has_codepoint_not_found_error = true;
+                } else if (status == TextRenderStatus::kUnsupportedWritingMode) {
+                    has_unsupported_writing_mode_error = true;
                 } else if (status == TextRenderStatus::kOtherError) {
                     has_other_error = true;
                 }
@@ -241,7 +255,8 @@ auto RegionRenderer::RenderCaptionRegion(const CaptionRegion& region,
             TextRenderStatus status = text_renderer_->DrawChar(text_render_ctx, char_x, char_y,
                                                                ch.codepoint, style, ch.text_color, stroke_color,
                                                                stroke_width, char_width, char_height, aspect_ratio,
-                                                               underline_info, TextRenderFallbackPolicy::kAutoFallback);
+                                                               underline_info, TextRenderFallbackPolicy::kAutoFallback,
+                                                               ch.writing_mode);
             if (status == TextRenderStatus::kOK) {
                 succeed++;
             } else {
@@ -253,6 +268,8 @@ auto RegionRenderer::RenderCaptionRegion(const CaptionRegion& region,
                     log_->e("RegionRenderer: TextRenderer::DrawChar() returned error: %d", static_cast<int>(status));
                     if (status == TextRenderStatus::kFontNotFound) {
                         has_font_not_found_error = true;
+                    } else if (status == TextRenderStatus::kUnsupportedWritingMode) {
+                        has_unsupported_writing_mode_error = true;
                     } else if (status == TextRenderStatus::kOtherError) {
                         has_other_error = true;
                     }
@@ -289,7 +306,9 @@ auto RegionRenderer::RenderCaptionRegion(const CaptionRegion& region,
 
     // If there's no successfully rendered char, return RegionRenderError
     if (char_count > 0 && succeed == 0) {
-        if (has_font_not_found_error) {
+        if (has_unsupported_writing_mode_error) {
+            return Err(RegionRenderError::kUnsupportedWritingMode);
+        } else if (has_font_not_found_error) {
             return Err(RegionRenderError::kFontNotFound);
         } else if (has_codepoint_not_found_error) {
             return Err(RegionRenderError::kCodePointNotFound);

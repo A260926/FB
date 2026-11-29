@@ -54,7 +54,39 @@ public:
                   uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
                   float stroke_width, int char_width, int char_height, float aspect_ratio,
                   std::optional<UnderlineInfo> underline_info,
-                  TextRenderFallbackPolicy fallback_policy) -> TextRenderStatus override;
+                  TextRenderFallbackPolicy fallback_policy,
+                  WritingMode writing_mode) -> TextRenderStatus override;
+private:
+    /**
+     * Vertical-mode draw: Japanese punctuation uses the font's vertical alternates
+     * positioned with CoreText's vertical metrics, U+0021..U+007E is rotated 90
+     * degrees clockwise inside the cell, every other character stays upright.
+     */
+    auto DrawCharVertical(TextRenderContext& render_ctx, int target_x, int target_y,
+                          uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
+                          float stroke_width, int char_width, int char_height, float aspect_ratio,
+                          std::optional<UnderlineInfo> underline_info,
+                          TextRenderFallbackPolicy fallback_policy) -> TextRenderStatus;
+    auto DrawVerticalFormGlyph(TextRenderContext& render_ctx, int target_x, int target_y,
+                               uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
+                               float stroke_width, int char_width, int char_height,
+                               std::optional<UnderlineInfo> underline_info) -> TextRenderStatus;
+    auto DrawRotatedGlyph(TextRenderContext& render_ctx, int target_x, int target_y,
+                          uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
+                          float stroke_width, int char_width, int char_height,
+                          std::optional<UnderlineInfo> underline_info) -> TextRenderStatus;
+    auto DrawUprightGlyph(TextRenderContext& render_ctx, int target_x, int target_y,
+                          uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
+                          float stroke_width, int char_width, int char_height, float aspect_ratio,
+                          std::optional<UnderlineInfo> underline_info,
+                          TextRenderFallbackPolicy fallback_policy,
+                          bool force_main_font_only) -> TextRenderStatus;
+    // Resolves the glyph from the main/fallback chain. Returns std::nullopt on success
+    // and fills out_font / out_glyph; otherwise returns the status to report.
+    auto ResolveGlyph(uint32_t ucs4, int char_height,
+                      TextRenderFallbackPolicy fallback_policy,
+                      bool force_main_font_only,
+                      CTFontRef* out_font, CGGlyph* out_glyph) -> std::optional<TextRenderStatus>;
 private:
     enum class SlotState {
         kUnloaded,

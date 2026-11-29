@@ -198,6 +198,8 @@ add_library(aribcaption
         src/decoder/decoder_capi.cpp
         src/decoder/decoder_impl.cpp
         src/decoder/decoder_impl.hpp
+        src/decoder/writing_layout.cpp
+        src/decoder/writing_layout.hpp
 )
 
 # Append renderer-related sources if renderer not disabled

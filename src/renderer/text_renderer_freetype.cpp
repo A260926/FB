@@ -163,7 +163,15 @@ auto TextRendererFreetype::DrawChar(TextRenderContext& render_ctx, int target_x,
                                     uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
                                     float stroke_width, int char_width, int char_height, float aspect_ratio,
                                     std::optional<UnderlineInfo> underline_info,
-                                    TextRenderFallbackPolicy fallback_policy) -> TextRenderStatus {
+                                    TextRenderFallbackPolicy fallback_policy,
+                                    WritingMode writing_mode) -> TextRenderStatus {
+    if (writing_mode == WritingMode::kVertical) {
+        // The FreeType backend does not implement vertical layout. Return an explicit
+        // error rather than silently rendering the text horizontally.
+        log_->e("TextRendererFreetype: Vertical writing is not supported by this backend");
+        return TextRenderStatus::kUnsupportedWritingMode;
+    }
+
     assert(char_height > 0);
     if (stroke_width < 0.0f) {
         stroke_width = 0.0f;

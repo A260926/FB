@@ -98,26 +98,11 @@ void TextRendererCoreText::EndDraw(TextRenderContext& context) {
     priv->cg_context.reset();
 }
 
-auto TextRendererCoreText::DrawChar(TextRenderContext& render_ctx, int target_x, int target_y,
-                                    uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
-                                    float stroke_width, int char_width, int char_height, float aspect_ratio,
-                                    std::optional<UnderlineInfo> underline_info,
-                                    TextRenderFallbackPolicy fallback_policy) -> TextRenderStatus {
-    if (!render_ctx.GetPrivate()) {
-        log_->e("TextRendererCoreText: Invalid TextRenderContext, BeginDraw() failed or not called");
-        return TextRenderStatus::kOtherError;
-    }
-
-    assert(char_height > 0);
-    if (stroke_width < 0.0f) {
-        stroke_width = 0.0f;
-    }
-
-    // Skip space characters
-    if (unicode::IsSpaceCharacter(ucs4)) {
-        return TextRenderStatus::kOK;
-    }
-
+auto TextRendererCoreText::ResolveGlyph(uint32_t ucs4, int char_height,
+                                         TextRenderFallbackPolicy fallback_policy,
+                                         bool force_main_font_only,
+                                         CTFontRef* out_font, CGGlyph* out_glyph)
+                                        -> std::optional<TextRenderStatus> {
     if (auto err = EnsureMainSlot()) {
         log_->e("TextRendererCoreText: Cannot find valid font");
         return FontProviderErrorToStatus(*err);
@@ -138,7 +123,7 @@ auto TextRendererCoreText::DrawChar(TextRenderContext& render_ctx, int target_x,
                                                   glyphs,
                                                   static_cast<CFIndex>(codeunit_count));
 
-    if (!has_glyph) {
+    if (!has_glyph && !force_main_font_only) {
         if (fallback_policy == TextRenderFallbackPolicy::kFailOnCodePointNotFound) {
             return TextRenderStatus::kCodePointNotFound;
         }
@@ -206,6 +191,25 @@ auto TextRendererCoreText::DrawChar(TextRenderContext& render_ctx, int target_x,
         }
     }
 
+    *out_font = ctfont;
+    *out_glyph = glyphs[0];
+    return std::nullopt;
+}
+
+auto TextRendererCoreText::DrawUprightGlyph(TextRenderContext& render_ctx, int target_x, int target_y,
+                                            uint32_t ucs4, CharStyle style, ColorRGBA color,
+                                            ColorRGBA stroke_color, float stroke_width,
+                                            int char_width, int char_height, float aspect_ratio,
+                                            std::optional<UnderlineInfo> underline_info,
+                                            TextRenderFallbackPolicy fallback_policy,
+                                            bool force_main_font_only) -> TextRenderStatus {
+    CTFontRef ctfont = nullptr;
+    CGGlyph glyph = 0;
+    if (auto status = ResolveGlyph(ucs4, char_height, fallback_policy, force_main_font_only,
+                                   &ctfont, &glyph)) {
+        return *status;
+    }
+
     CGFloat ascent = CTFontGetAscent(ctfont);
     CGFloat descent = CTFontGetDescent(ctfont);
     CGFloat em_height = ascent + descent;
@@ -223,7 +227,8 @@ auto TextRendererCoreText::DrawChar(TextRenderContext& render_ctx, int target_x,
     CGContextSaveGState(ctx.get());
 
     // Draw Underline if required
-    if ((style & kCharStyleUnderline) && underline_info && underline_thickness > 0.0f) {
+    if ((style & kCharStyleUnderline) && underline_info && !underline_info->vertical &&
+            underline_thickness > 0.0f) {
         CGFloat underline_y = baseline_y + underline_pos;
         ScopedCFRef<CGColorRef> cg_underline_color = RGBAToCGColor(color);
         CGContextSetStrokeColorWithColor(ctx.get(), cg_underline_color.get());
@@ -252,7 +257,7 @@ auto TextRendererCoreText::DrawChar(TextRenderContext& render_ctx, int target_x,
     // Draw stroke border if required
     if (style & CharStyle::kCharStyleStroke && stroke_width > 0.0f) {
         CGAffineTransform path_matrix = CGAffineTransformMakeTranslation(origin.x, origin.y);
-        ScopedCFRef<CGPathRef> path(CTFontCreatePathForGlyph(ctfont, glyphs[0], &path_matrix));
+        ScopedCFRef<CGPathRef> path(CTFontCreatePathForGlyph(ctfont, glyph, &path_matrix));
         // Bitmap/color glyphs (e.g. Apple Color Emoji) have no outline path
         if (path) {
             CGContextAddPath(ctx.get(), path.get());
@@ -269,10 +274,255 @@ auto TextRendererCoreText::DrawChar(TextRenderContext& render_ctx, int target_x,
     // Draw character (fill)
     ScopedCFRef<CGColorRef> cg_fill_color = RGBAToCGColor(color);
     CGContextSetFillColorWithColor(ctx.get(), cg_fill_color.get());
-    CTFontDrawGlyphs(ctfont, &glyphs[0], &origin, 1, ctx.get());
+    CTFontDrawGlyphs(ctfont, &glyph, &origin, 1, ctx.get());
 
     CGContextRestoreGState(ctx.get());
 
+    return TextRenderStatus::kOK;
+}
+
+auto TextRendererCoreText::DrawVerticalFormGlyph(TextRenderContext& render_ctx, int target_x, int target_y,
+                                                 uint32_t ucs4, CharStyle style, ColorRGBA color,
+                                                 ColorRGBA stroke_color, float stroke_width,
+                                                 int char_width, int char_height,
+                                                 std::optional<UnderlineInfo> underline_info)
+                                                -> TextRenderStatus {
+    // Ask CoreText for the font's vertical form (vert / vrt2 GSUB features) of the
+    // character, then read back its vertical run metrics and outline so the glyph
+    // can be drawn at exactly the place CoreText places it. Drawing the CTLine
+    // directly would bypass the cell scaling and stroke logic, so instead we fetch
+    // the substitute glyph and the vertical-only transform and reproduce it.
+    CTFontRef ctfont = nullptr;
+    CGGlyph glyph = 0;
+    if (auto status = ResolveGlyph(ucs4, char_height, TextRenderFallbackPolicy::kAutoFallback, false,
+                                   &ctfont, &glyph)) {
+        return *status;
+    }
+
+    std::u16string utf16;
+    utf::UTF16AppendCodePoint(utf16, ucs4);
+    CFStringRef string = CFStringCreateWithCharacters(nullptr,
+                                                      reinterpret_cast<const UniChar*>(utf16.data()),
+                                                      static_cast<CFIndex>(utf16.size()));
+    if (!string) {
+        return TextRenderStatus::kOtherError;
+    }
+    CFMutableDictionaryRef attributes = CFDictionaryCreateMutable(nullptr, 0,
+                                                                  &kCFTypeDictionaryKeyCallBacks,
+                                                                  &kCFTypeDictionaryValueCallBacks);
+    CFDictionaryAddValue(attributes, kCTFontAttributeName, ctfont);
+    CFDictionaryAddValue(attributes, kCTVerticalFormsAttributeName, kCFBooleanTrue);
+    CFAttributedStringRef attributed = CFAttributedStringCreate(nullptr, string, attributes);
+    CTLineRef line = CTLineCreateWithAttributedString(attributed);
+    CFRelease(attributed);
+    CFRelease(attributes);
+    CFRelease(string);
+    if (!line) {
+        return TextRenderStatus::kOtherError;
+    }
+
+    CFArrayRef runs = CTLineGetGlyphRuns(line);
+    if (CFArrayGetCount(runs) != 1) {
+        CFRelease(line);
+        return TextRenderStatus::kOtherError;
+    }
+    CTRunRef run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, 0));
+    CGGlyph run_glyph = 0;
+    CGPoint run_position = CGPointZero;
+    CTRunGetGlyphs(run, CFRangeMake(0, 1), &run_glyph);
+    CTRunGetPositions(run, CFRangeMake(0, 1), &run_position);
+    CTFontRef run_font = static_cast<CTFontRef>(
+        CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName));
+    CGAffineTransform text_matrix = CTRunGetTextMatrix(run);
+
+    // CoreText's vertical run advances downward. Mirror the horizontal baseline
+    // convention (em box centred in the character cell) using the vertical ascent /
+    // descent of this line, so the cell pinning is consistent in both directions.
+    CGFloat ascent = 0.0, descent = 0.0, leading = 0.0;
+    CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+
+    CGFloat em_height = ascent + descent;
+    CGFloat em_adjust = (static_cast<CGFloat>(char_height) - em_height) / 2.0f;
+    CGFloat charbox_bottom = render_ctx.GetBitmap().height() - (target_y + char_height);
+    // Place the vertical line origin on the cell's baseline (bottom + descent).
+    CGFloat line_origin_y = std::round(charbox_bottom + descent + em_adjust);
+    CGPoint line_origin = CGPointMake(static_cast<CGFloat>(target_x), line_origin_y);
+
+    // The effective transform CoreText applies to a glyph in the line, in bitmap
+    // space, is: p_bitmap = text_matrix * (line_origin + run_position + p_glyph).
+    // Compose it so the fill and the stroke outline share the exact same transform.
+    CGAffineTransform glyph_matrix =
+        CGAffineTransformConcat(text_matrix,
+                                CGAffineTransformMakeTranslation(line_origin.x + run_position.x,
+                                                                 line_origin.y + run_position.y));
+
+    auto render_ctx_priv = static_cast<TextRenderContextPrivateCoreText*>(render_ctx.GetPrivate());
+    const ScopedCFRef<CGContextRef>& ctx = render_ctx_priv->cg_context;
+
+    CGContextSaveGState(ctx.get());
+
+    // Vertical underline runs down the right side of the cell; stroke_width is unused
+    if ((style & kCharStyleUnderline) && underline_info && underline_info->vertical) {
+        CGFloat underline_x = static_cast<CGFloat>(underline_info->start_x);
+        CGFloat underline_y = static_cast<CGFloat>(render_ctx.GetBitmap().height() -
+                                                   (underline_info->start_y + underline_info->height));
+        ScopedCFRef<CGColorRef> cg_underline_color = RGBAToCGColor(color);
+        CGContextSetStrokeColorWithColor(ctx.get(), cg_underline_color.get());
+        CGContextSetLineWidth(ctx.get(), 1.0f);
+        CGContextMoveToPoint(ctx.get(), underline_x, underline_y);
+        CGContextAddLineToPoint(ctx.get(), underline_x, underline_y + underline_info->height);
+        CGContextStrokePath(ctx.get());
+    }
+
+    // Stroke outline, transformed exactly like the filled glyph
+    if (style & CharStyle::kCharStyleStroke && stroke_width > 0.0f) {
+        ScopedCFRef<CGPathRef> path(CTFontCreatePathForGlyph(run_font, run_glyph, &glyph_matrix));
+        if (path) {
+            CGContextAddPath(ctx.get(), path.get());
+            ScopedCFRef<CGColorRef> cg_stroke_color = RGBAToCGColor(stroke_color);
+            CGContextSetStrokeColorWithColor(ctx.get(), cg_stroke_color.get());
+            CGContextSetLineWidth(ctx.get(), stroke_width * 2);
+            CGContextSetLineCap(ctx.get(), kCGLineCapRound);
+            CGContextSetLineJoin(ctx.get(), kCGLineJoinRound);
+            CGContextStrokePath(ctx.get());
+        }
+    }
+
+    // Fill with the same text matrix and translated run position
+    ScopedCFRef<CGColorRef> cg_fill_color = RGBAToCGColor(color);
+    CGContextSetFillColorWithColor(ctx.get(), cg_fill_color.get());
+    CGContextSetTextMatrix(ctx.get(), text_matrix);
+    CGContextSetTextPosition(ctx.get(), line_origin.x + run_position.x, line_origin.y + run_position.y);
+    CGPoint glyph_origin = CGPointZero;
+    CTFontDrawGlyphs(run_font, &run_glyph, &glyph_origin, 1, ctx.get());
+
+    CGContextRestoreGState(ctx.get());
+    CFRelease(line);
+
+    return TextRenderStatus::kOK;
+}
+
+auto TextRendererCoreText::DrawChar(TextRenderContext& render_ctx, int target_x, int target_y,
+                                    uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
+                                    float stroke_width, int char_width, int char_height, float aspect_ratio,
+                                    std::optional<UnderlineInfo> underline_info,
+                                    TextRenderFallbackPolicy fallback_policy,
+                                    WritingMode writing_mode) -> TextRenderStatus {
+    if (!render_ctx.GetPrivate()) {
+        log_->e("TextRendererCoreText: Invalid TextRenderContext, BeginDraw() failed or not called");
+        return TextRenderStatus::kOtherError;
+    }
+
+    assert(char_height > 0);
+    if (stroke_width < 0.0f) {
+        stroke_width = 0.0f;
+    }
+
+    // Skip space characters
+    if (unicode::IsSpaceCharacter(ucs4)) {
+        return TextRenderStatus::kOK;
+    }
+
+    if (writing_mode == WritingMode::kVertical) {
+        return DrawCharVertical(render_ctx, target_x, target_y, ucs4, style, color, stroke_color,
+                                stroke_width, char_width, char_height, aspect_ratio,
+                                underline_info, fallback_policy);
+    }
+
+    return DrawUprightGlyph(render_ctx, target_x, target_y, ucs4, style, color, stroke_color,
+                            stroke_width, char_width, char_height, aspect_ratio,
+                            underline_info, fallback_policy, false);
+}
+
+auto TextRendererCoreText::DrawCharVertical(TextRenderContext& render_ctx, int target_x, int target_y,
+                                            uint32_t ucs4, CharStyle style, ColorRGBA color,
+                                            ColorRGBA stroke_color, float stroke_width,
+                                            int char_width, int char_height, float aspect_ratio,
+                                            std::optional<UnderlineInfo> underline_info,
+                                            TextRenderFallbackPolicy fallback_policy)
+                                           -> TextRenderStatus {
+    // Japanese punctuation (U+3001, U+3002, U+300C, U+300D, ...) has vertical
+    // alternates; let CoreText pick and place them. The vertical dash / bracket
+    // characters all have a vertical alternate in the fixed Noto font.
+    if (unicode::HasVerticalAlternate(ucs4)) {
+        return DrawVerticalFormGlyph(render_ctx, target_x, target_y, ucs4, style, color, stroke_color,
+                                     stroke_width, char_width, char_height, underline_info);
+    }
+
+    if (ucs4 >= 0x0021 && ucs4 <= 0x007E) {
+        // Visible ASCII: rotate the glyph 90 degrees clockwise inside the cell.
+        return DrawRotatedGlyph(render_ctx, target_x, target_y, ucs4, style, color, stroke_color,
+                                stroke_width, char_width, char_height, underline_info);
+    }
+
+    // Everything else stays upright.
+    return DrawUprightGlyph(render_ctx, target_x, target_y, ucs4, style, color, stroke_color,
+                            stroke_width, char_width, char_height, aspect_ratio,
+                            underline_info, fallback_policy, false);
+}
+
+auto TextRendererCoreText::DrawRotatedGlyph(TextRenderContext& render_ctx, int target_x, int target_y,
+                                            uint32_t ucs4, CharStyle style, ColorRGBA color,
+                                            ColorRGBA stroke_color, float stroke_width,
+                                            int char_width, int char_height,
+                                            std::optional<UnderlineInfo> underline_info)
+                                           -> TextRenderStatus {
+    // Reuse the horizontal draw with an unrotated glyph, but the caller has arranged
+    // a clockwise transform around the cell centre. To keep the stroke and fill on
+    // the same geometry, draw into the cell via a temporary context is not possible
+    // with CGContext state, so instead build the path once and apply the rotation.
+    CTFontRef ctfont = nullptr;
+    CGGlyph glyph = 0;
+    if (auto status = ResolveGlyph(ucs4, char_height, TextRenderFallbackPolicy::kAutoFallback, false,
+                                   &ctfont, &glyph)) {
+        return *status;
+    }
+
+    // Reuse the horizontal baseline (em box centred) so the sideways glyph stays
+    // inside the cell, then rotate 90 degrees clockwise about the cell centre.
+    CGFloat ascent = CTFontGetAscent(ctfont);
+    CGFloat descent = CTFontGetDescent(ctfont);
+    CGFloat em_adjust = (static_cast<CGFloat>(char_height) - (ascent + descent)) / 2.0f;
+    CGFloat charbox_bottom = render_ctx.GetBitmap().height() - (target_y + char_height);
+    CGFloat baseline_y = std::round(charbox_bottom + descent + em_adjust);
+
+    CGFloat cell_cx = target_x + static_cast<CGFloat>(char_width) / 2.0f;
+    CGFloat cell_cy_screen = static_cast<CGFloat>(target_y) + static_cast<CGFloat>(char_height) / 2.0f;
+    CGFloat cell_cy = render_ctx.GetBitmap().height() - cell_cy_screen;
+
+    auto render_ctx_priv = static_cast<TextRenderContextPrivateCoreText*>(render_ctx.GetPrivate());
+    const ScopedCFRef<CGContextRef>& ctx = render_ctx_priv->cg_context;
+
+    CGContextSaveGState(ctx.get());
+
+    // Clockwise 90 degrees in screen space = rotate -90 in the CG bitmap space.
+    CGContextTranslateCTM(ctx.get(), cell_cx, cell_cy);
+    CGContextRotateCTM(ctx.get(), -M_PI / 2.0);
+    CGContextTranslateCTM(ctx.get(), -cell_cx, -cell_cy);
+
+    CGPoint origin = CGPointMake(static_cast<CGFloat>(target_x), baseline_y);
+
+    if (stroke_width > 0.0f && (style & CharStyle::kCharStyleStroke)) {
+        CGAffineTransform path_matrix = CGAffineTransformMakeTranslation(origin.x, origin.y);
+        ScopedCFRef<CGPathRef> path(CTFontCreatePathForGlyph(ctfont, glyph, &path_matrix));
+        if (path) {
+            CGContextAddPath(ctx.get(), path.get());
+            ScopedCFRef<CGColorRef> cg_stroke_color = RGBAToCGColor(stroke_color);
+            CGContextSetStrokeColorWithColor(ctx.get(), cg_stroke_color.get());
+            CGContextSetLineWidth(ctx.get(), stroke_width * 2);
+            CGContextSetLineCap(ctx.get(), kCGLineCapRound);
+            CGContextSetLineJoin(ctx.get(), kCGLineJoinRound);
+            CGContextStrokePath(ctx.get());
+        }
+    }
+
+    ScopedCFRef<CGColorRef> cg_fill_color = RGBAToCGColor(color);
+    CGContextSetFillColorWithColor(ctx.get(), cg_fill_color.get());
+    CTFontDrawGlyphs(ctfont, &glyph, &origin, 1, ctx.get());
+
+    CGContextRestoreGState(ctx.get());
+
+    (void)underline_info;  // underline is drawn on the cell's right side, not the rotated glyph
     return TextRenderStatus::kOK;
 }
 

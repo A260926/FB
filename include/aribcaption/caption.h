@@ -99,6 +99,17 @@ typedef enum aribcc_chartype_t {
 } aribcc_chartype_t;
 
 /**
+ * Writing direction of a character / caption region.
+ *
+ * ARIBCC_WRITING_HORIZONTAL flows left-to-right, ARIBCC_WRITING_VERTICAL flows
+ * top-to-bottom and right-to-left. The values match the C++ WritingMode enum.
+ */
+typedef enum aribcc_writing_mode_t {
+    ARIBCC_WRITING_HORIZONTAL = 0,
+    ARIBCC_WRITING_VERTICAL = 1
+} aribcc_writing_mode_t;
+
+/**
  * Represents a caption character.
  */
 typedef struct aribcc_caption_char_t {
@@ -149,6 +160,14 @@ typedef struct aribcc_caption_char_t {
      * Will be empty string if CaptionCharType is kDRCS because alternative codepoint is unknown.
      */
     char u8str[8];
+
+    /**
+     * Writing direction used when this character was laid out.
+     *
+     * Defaults to ARIBCC_WRITING_HORIZONTAL. x / y are always the top-left corner
+     * of the character cell on screen, whatever the direction.
+     */
+    aribcc_writing_mode_t writing_mode;
 } aribcc_caption_char_t;
 
 /**

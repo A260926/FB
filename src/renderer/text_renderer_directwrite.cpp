@@ -420,7 +420,15 @@ auto TextRendererDirectWrite::DrawChar(TextRenderContext& render_ctx, int target
                                        uint32_t ucs4, CharStyle style, ColorRGBA color, ColorRGBA stroke_color,
                                        float stroke_width, int char_width, int char_height, float aspect_ratio,
                                        std::optional<UnderlineInfo> underline_info,
-                                       TextRenderFallbackPolicy fallback_policy) -> TextRenderStatus {
+                                       TextRenderFallbackPolicy fallback_policy,
+                                       WritingMode writing_mode) -> TextRenderStatus {
+    if (writing_mode == WritingMode::kVertical) {
+        // The DirectWrite backend does not implement vertical layout. Return an
+        // explicit error rather than silently rendering the text horizontally.
+        log_->e("TextRendererDirectWrite: Vertical writing is not supported by this backend");
+        return TextRenderStatus::kUnsupportedWritingMode;
+    }
+
     if (!render_ctx.GetPrivate()) {
         log_->e("TextRendererDirectWrite: Invalid TextRenderContext, BeginDraw() failed or not called");
         return TextRenderStatus::kOtherError;

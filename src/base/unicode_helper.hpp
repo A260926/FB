@@ -48,6 +48,60 @@ inline bool IsPrivateUseArea(uint32_t codepoint) {
            (codepoint >= 0x100000 && codepoint <= 0x10FFFD);
 }
 
+/**
+ * True for characters that have a vertical writing alternate in the fixed CJK font
+ * (OpenType 'vert' / 'vrt2' features). These are the Japanese punctuation glyphs the
+ * contract explicitly routes through vertical forms; other CJK ideographs and kana
+ * keep their default glyph drawn upright.
+ */
+inline bool HasVerticalAlternate(uint32_t codepoint) {
+    switch (codepoint) {
+        case 0x3001:  // 、 ideographic comma
+        case 0x3002:  // 。 ideographic full stop
+        case 0x3008:  // 〈
+        case 0x3009:  // 〉
+        case 0x300A:  // 《
+        case 0x300B:  // 》
+        case 0x300C:  // 「
+        case 0x300D:  // 」
+        case 0x300E:  // 『
+        case 0x300F:  // 』
+        case 0x3010:  // 【
+        case 0x3011:  // 】
+        case 0x3014:  // 〔
+        case 0x3015:  // 〕
+        case 0x3016:  // 〖
+        case 0x3017:  // 〗
+        case 0x3018:  // 〘
+        case 0x3019:  // 〙
+        case 0x301A:  // 〚
+        case 0x301B:  // 〛
+        case 0x301C:  // 〜
+        case 0x301D:  // 〝
+        case 0x301E:  // 〞
+        case 0x3021:  // 〡
+        case 0x3022:  // 〢
+        case 0x3023:  // 〣
+        case 0x3024:  // 〤
+        case 0x3025:  // 〥
+        case 0x3026:  // 〦
+        case 0x3027:  // 〧
+        case 0x3028:  // 〨
+        case 0x3029:  // 〩
+        case 0x30FB:  // ・ katakana middle dot
+        case 0xFF5E:  // ～ fullwidth tilde
+        case 0xFF08:  // （
+        case 0xFF09:  // ）
+        case 0xFF3B:  // ［
+        case 0xFF3D:  // ］
+        case 0xFF5B:  // ｛
+        case 0xFF5D:  // ｝
+            return true;
+        default:
+            return false;
+    }
+}
+
 }  // namespace unicode
 
 #endif  // ARIBCAPTION_UNICODE_HELPER_HPP
