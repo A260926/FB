@@ -93,6 +93,49 @@
 // - Due to the library's small size, the accompanying automated test suite
 //     achieves 100% line coverage of the library in gcov and llvm-cov.
 
+// ======== BANDED MODE ========
+//
+// The canvas(width, height, band_rows) constructor selects a rasterization
+// mode that produces exactly the same pixels as the legacy constructor but
+// with working memory that does not scale with the canvas height or with the
+// total number of coverage events in the image.  Each fill, stroke, clip,
+// fill_rectangle, stroke_rectangle, and clear_rectangle is decomposed once
+// into device-space geometry (curve tessellation, dashing, and stroke
+// expansion happen exactly once) and that geometry is then scanned band by
+// band, regenerating only the coverage rows of the band under construction.
+//
+// Memory accounting for the bounded path, excluding the final RGBA bitmap,
+// caller-supplied image data, and the current path itself:
+//
+// - The live geometry for a drawing operation is O(width * band_rows) for
+//     the band's coverage and visibility rows plus O(edges) for the clipped
+//     edge list, where edges counts the flattened segments in the path.  All
+//     per-band scratch is bounded by these terms.
+// - Each clip level stores a compact clip geometry in device coordinates
+//     (a clipped polyline per subpath) rather than a full-canvas mask.  Its
+//     per-band coverage is recomputed when compositing, one band at a time.
+//     Nested clips keep the legacy semantics of multiplying fractional
+//     coverages; they are not converted into a geometric intersection.
+//     Saved states keep these compact geometries, so save/restore is bounded
+//     by the number of clip levels and their edge counts, not by the canvas
+//     height or by the number of coverage events in the image.
+// - Shadow blurring uses a working window of band_rows + 2 * border rows by
+//     (width + 2 * border) columns, where border is three times the box-blur
+//     radius.  The window includes the full vertical filter support of every
+//     output row in the band, so the horizontal and vertical blur history and
+//     the fractional tail weights are carried across band boundaries instead
+//     of being restarted from zero padding.  Its size grows with width, band
+//     height, and blur radius only.
+//
+// The modes are fixed at construction: save/restore saves and restores the
+// drawing and clip state but never converts a canvas between the two modes.
+// put_image_data and get_image_data always address the final bitmap.  Casting
+// or drawing-coordinate semantics, brush inverse sampling, dash phase, and
+// shadow offsets are always relative to the whole canvas, so band boundaries
+// never act as geometry boundaries.  Text (fill_text and stroke_text) still
+// uses the legacy path and is the one feature whose working memory is not
+// bounded by this mode.
+
 // ======== LIMITATIONS ========
 //
 // - Trapezoidal antialiasing overestimates coverage where paths self-
@@ -137,6 +180,7 @@
 #define CANVAS_ITY_HPP
 
 #include <cstddef>
+#include <stdexcept>
 #include <vector>
 
 namespace canvas_ity
@@ -174,6 +218,14 @@ struct line_path { std::vector< xy > points;
 struct pixel_run { unsigned short x, y; float delta; };
 typedef std::vector< pixel_run > pixel_runs;
 
+// Read-only counters for tests and diagnostics.  These record how many
+// times the cubic curves were tessellated and how many times stroke
+// outlines were expanded.  They are always present but cost only an
+// increment per drawing operation; banded rendering must not multiply them
+// by the number of bands.
+namespace detail { extern unsigned long path_expansions;
+                  extern unsigned long stroke_expansions; }
+
 class canvas
 {
 public:
@@ -194,6 +246,25 @@ public:
     canvas(
         int width,
         int height );
+
+    /// @brief  Construct a new canvas with banded (bounded-memory) rendering.
+    ///
+    /// This produces the same pixels as the two-argument constructor, but
+    /// rasterizes each drawing operation a horizontal band of rows at a time
+    /// so that the working memory does not grow with the full canvas height
+    /// or with the total number of coverage events in the image.  The band
+    /// height only affects working memory and speed, never the output.  See
+    /// the "BANDED MODE" section of this file for the precise guarantees and
+    /// for which features remain unbounded (text and font handling).
+    ///
+    /// @param width      horizontal size of the new canvas in pixels
+    /// @param height     vertical size of the new canvas in pixels
+    /// @param band_rows  number of output rows rasterized per band (1 to 64)
+    ///
+    canvas(
+        int width,
+        int height,
+        int band_rows );
 
     /// @brief  Destroy the canvas and release all associated memory.
     ///
@@ -1150,6 +1221,8 @@ public:
 private:
     int size_x;
     int size_y;
+    int band_rows;
+    bool banded;
     affine_matrix forward;
     affine_matrix inverse;
     float global_alpha;
@@ -1167,11 +1240,37 @@ private:
     line_path scratch;
     pixel_runs runs;
     pixel_runs mask;
+    std::vector< line_path > clips;
+    line_path band_lines;
+    std::vector< pixel_run > band_runs;
+    std::vector< std::vector< pixel_run > > band_clips;
+    std::vector< float > band_coverage;
+    std::vector< float > band_visibility;
+    std::vector< float > band_clip_row;
+    std::vector< size_t > clip_indices;
+    line_path shadow_lines;
+    std::vector< pixel_run > shadow_runs;
+    std::vector< float > shadow_window;
+    std::vector< float > shadow_row_a;
+    std::vector< float > shadow_row_b;
+    std::vector< float > shadow_col_a;
+    std::vector< float > shadow_col_b;
+    int shadow_left, shadow_right, shadow_top, shadow_bottom;
     font_face face;
     rgba *bitmap;
     canvas *saves;
     canvas( canvas const & );
     canvas &operator=( canvas const & );
+    void setup_bands( int );
+    void band_render( paint_brush const & );
+    void clip_lines_rect(
+        line_path const &, float, float, float, float, line_path & );
+    void band_add_runs( pixel_runs &, xy, xy, int, int );
+    void band_scan( line_path const &, int, int, pixel_runs & );
+    void band_row_values(
+        pixel_runs const &, size_t &, int, int, float * );
+    void scan_shadow_bounds(
+        line_path const &, int &, int &, int &, int &, bool & );
     void add_tessellation( xy, xy, xy, xy, float, int );
     void add_bezier( xy, xy, xy, xy, float );
     void path_to_lines( bool );
@@ -1182,6 +1281,7 @@ private:
     void add_half_stroke( size_t, size_t, bool );
     void stroke_lines();
     void add_runs( xy, xy );
+    void band_add_runs( pixel_runs &, xy, xy );
     void lines_to_runs( xy, int );
     rgba paint_pixel( xy, paint_brush const & );
     void render_shadow( paint_brush const & );
@@ -1219,6 +1319,9 @@ private:
 
 namespace canvas_ity
 {
+
+namespace detail { unsigned long path_expansions = 0;
+                   unsigned long stroke_expansions = 0; }
 
 // 2D vector math operations
 xy::xy() : x( 0.0f ), y( 0.0f ) {}
@@ -1495,6 +1598,7 @@ void canvas::add_bezier(
 void canvas::path_to_lines(
     bool stroking )
 {
+    ++detail::path_expansions;
     static float const tolerance = 0.125f;
     float ratio = tolerance / std::max( 0.5f * line_width, tolerance );
     float angular = stroking ? ( ratio - 2.0f ) * ratio * 2.0f + 1.0f : -1.0f;
@@ -2071,6 +2175,7 @@ void canvas::stroke_lines()
 {
     if ( forward.a * forward.d - forward.b * forward.c == 0.0f )
         return;
+    ++detail::stroke_expansions;
     dash_lines();
     lines.points.swap( scratch.points );
     lines.points.clear();
@@ -2628,6 +2733,7 @@ canvas::canvas(
       bitmap( new rgba[ width * height ] ),
       saves( 0 )
 {
+    setup_bands( 0 );
     affine_matrix identity = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
     forward = identity;
     inverse = identity;
@@ -2640,6 +2746,638 @@ canvas::canvas(
                               -1.0f };
         mask.push_back( piece_1 );
         mask.push_back( piece_2 );
+    }
+}
+
+canvas::canvas(
+    int width,
+    int height,
+    int rows )
+    : global_composite_operation( source_over ),
+      shadow_offset_x( 0.0f ),
+      shadow_offset_y( 0.0f ),
+      line_cap( butt ),
+      line_join( miter ),
+      line_dash_offset( 0.0f ),
+      text_align( start ),
+      text_baseline( alphabetic ),
+      size_x( width ),
+      size_y( height ),
+      global_alpha( 1.0f ),
+      shadow_blur( 0.0f ),
+      line_width( 1.0f ),
+      miter_limit( 10.0f ),
+      fill_brush(),
+      stroke_brush(),
+      image_brush(),
+      face(),
+      bitmap( 0 ),
+      saves( 0 )
+{
+    if ( rows < 1 || rows > 64 )
+        throw std::invalid_argument( "canvas_ity: band_rows" );
+    bitmap = new rgba[ width * height ];
+    setup_bands( rows );
+    affine_matrix identity = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+    forward = identity;
+    inverse = identity;
+    set_color( fill_style, 0.0f, 0.0f, 0.0f, 1.0f );
+    set_color( stroke_style, 0.0f, 0.0f, 0.0f, 1.0f );
+}
+
+// Configure the band height.  A height of zero selects the legacy,
+// full-canvas rasterizer; otherwise it must be between 1 and 64 rows.
+//
+void canvas::setup_bands(
+    int rows )
+{
+    if ( rows == 0 )
+    {
+        banded = false;
+        band_rows = 0;
+        return;
+    }
+    if ( rows < 1 || rows > 64 )
+        throw std::invalid_argument( "canvas_ity: band_rows" );
+    banded = true;
+    band_rows = rows;
+}
+
+// Clip a set of polylines to a rectangle shifted by an offset, using the
+// same Sutherland-Hodgman pass as lines_to_runs.  The result is stored as
+// cyclic polylines in the shifted coordinate system, so scan-converting it
+// one band at a time gives the original coverage without repeating any of
+// the curve or stroke expansion work.
+//
+void canvas::clip_lines_rect(
+    line_path const &in,
+    float offset_x,
+    float offset_y,
+    float width,
+    float height,
+    line_path &out )
+{
+    out.points.clear();
+    out.subpaths.clear();
+    std::vector< xy > polygon;
+    size_t ending = 0;
+    for ( size_t subpath = 0; subpath < in.subpaths.size(); ++subpath )
+    {
+        size_t beginning = ending;
+        ending += in.subpaths[ subpath ].count;
+        polygon.clear();
+        for ( size_t index = beginning; index < ending; ++index )
+            polygon.push_back( xy( offset_x + in.points[ index ].x,
+                                   offset_y + in.points[ index ].y ) );
+        for ( int edge = 0; edge < 4 && !polygon.empty(); ++edge )
+        {
+            xy normal = xy( edge == 0 ? 1.0f : edge == 2 ? -1.0f : 0.0f,
+                            edge == 1 ? 1.0f : edge == 3 ? -1.0f : 0.0f );
+            float place = edge == 2 ? width : edge == 3 ? height : 0.0f;
+            std::vector< xy > clipped;
+            clipped.reserve( polygon.size() + 1 );
+            size_t first = polygon.size();
+            for ( size_t index = 0; index < first; ++index )
+            {
+                xy from = polygon[ ( index ? index : first ) - 1 ];
+                xy to = polygon[ index ];
+                float from_side = dot( from, normal ) + place;
+                float to_side = dot( to, normal ) + place;
+                if ( from_side * to_side < 0.0f )
+                    clipped.push_back( lerp( from, to,
+                        from_side / ( from_side - to_side ) ) );
+                if ( to_side >= 0.0f )
+                    clipped.push_back( to );
+            }
+            polygon.swap( clipped );
+        }
+        size_t first = out.points.size();
+        for ( size_t index = 0; index < polygon.size(); ++index )
+            out.points.push_back( xy(
+                std::min( std::max( polygon[ index ].x, 0.0f ), width ),
+                std::min( std::max( polygon[ index ].y, 0.0f ), height ) ) );
+        subpath_data entry = { out.points.size() - first, true };
+        out.subpaths.push_back( entry );
+    }
+}
+
+// Scan-convert a single polyline segment like add_runs, but clip it in y to
+// [y0, y1) first and emit only the coverage changes for those rows.  This
+// bounds the amount of generated coverage by the band height while keeping
+// the same trapezoidal areas as the original scan conversion.
+//
+void canvas::band_add_runs(
+    pixel_runs &out,
+    xy from,
+    xy to,
+    int y0,
+    int y1 )
+{
+    static float const epsilon = 2.0e-5f;
+    if ( fabsf( to.y - from.y ) < epsilon )
+        return;
+    if ( std::max( from.y, to.y ) < static_cast< float >( y0 ) ||
+         std::min( from.y, to.y ) >= static_cast< float >( y1 ) )
+        return;
+    float top = static_cast< float >( y0 );
+    float bottom = static_cast< float >( y1 );
+    if ( from.y < top )
+        from = lerp( from, to, ( top - from.y ) / ( to.y - from.y ) );
+    else if ( from.y > bottom )
+        from = lerp( from, to, ( bottom - from.y ) / ( to.y - from.y ) );
+    if ( to.y < top )
+        to = lerp( to, from, ( top - to.y ) / ( from.y - to.y ) );
+    else if ( to.y > bottom )
+        to = lerp( to, from, ( bottom - to.y ) / ( from.y - to.y ) );
+    if ( fabsf( to.y - from.y ) < epsilon )
+        return;
+    float sign = to.y > from.y ? 1.0f : -1.0f;
+    if ( from.x > to.x )
+        std::swap( from, to );
+    xy now = from;
+    xy pixel = xy( floorf( now.x ), floorf( now.y ) );
+    xy corner = pixel + xy( 1.0f, to.y > from.y ? 1.0f : 0.0f );
+    xy slope = xy( ( to.x - from.x ) / ( to.y - from.y ),
+                   ( to.y - from.y ) / ( to.x - from.x ) );
+    xy next_x = ( to.x - from.x < epsilon ) ? to :
+        xy( corner.x, now.y + ( corner.x - now.x ) * slope.y );
+    xy next_y = xy( now.x + ( corner.y - now.y ) * slope.x, corner.y );
+    if ( ( from.y < to.y && to.y < next_y.y ) ||
+         ( from.y > to.y && to.y > next_y.y ) )
+        next_y = to;
+    float y_step = to.y > from.y ? 1.0f : -1.0f;
+    do
+    {
+        float carry = 0.0f;
+        while ( next_x.x < next_y.x )
+        {
+            float strip = std::min( std::max( ( next_x.y - now.y ) * y_step,
+                                              0.0f ), 1.0f );
+            float mid = ( next_x.x + now.x ) * 0.5f;
+            float area = ( mid - pixel.x ) * strip;
+            pixel_run piece = { static_cast< unsigned short >( pixel.x ),
+                                static_cast< unsigned short >( pixel.y ),
+                                ( carry + strip - area ) * sign };
+            out.push_back( piece );
+            carry = area;
+            now = next_x;
+            next_x.x += 1.0f;
+            next_x.y = ( next_x.x - from.x ) * slope.y + from.y;
+            pixel.x += 1.0f;
+        }
+        float strip = std::min( std::max( ( next_y.y - now.y ) * y_step,
+                                          0.0f ), 1.0f );
+        float mid = ( next_y.x + now.x ) * 0.5f;
+        float area = ( mid - pixel.x ) * strip;
+        pixel_run piece_1 = { static_cast< unsigned short >( pixel.x ),
+                              static_cast< unsigned short >( pixel.y ),
+                              ( carry + strip - area ) * sign };
+        pixel_run piece_2 = { static_cast< unsigned short >( pixel.x + 1.0f ),
+                              static_cast< unsigned short >( pixel.y ),
+                              area * sign };
+        out.push_back( piece_1 );
+        out.push_back( piece_2 );
+        now = next_y;
+        next_y.y += y_step;
+        next_y.x = ( next_y.y - from.y ) * slope.x + from.x;
+        pixel.y += y_step;
+        if ( ( from.y < to.y && to.y < next_y.y ) ||
+             ( from.y > to.y && to.y > next_y.y ) )
+            next_y = to;
+    } while ( now.y != to.y );
+}
+
+// Scan-convert a clipped polyline set for the rows [y0, y1) only, sorting
+// and coalescing the coverage changes in the same way as lines_to_runs.
+//
+void canvas::band_scan(
+    line_path const &geometry,
+    int y0,
+    int y1,
+    pixel_runs &out )
+{
+    out.clear();
+    size_t ending = 0;
+    for ( size_t subpath = 0; subpath < geometry.subpaths.size(); ++subpath )
+    {
+        size_t beginning = ending;
+        ending += geometry.subpaths[ subpath ].count;
+        size_t count = ending - beginning;
+        if ( count < 2 )
+            continue;
+        for ( size_t index = 0; index < count; ++index )
+            band_add_runs( out,
+                geometry.points[ beginning + index ],
+                geometry.points[ beginning + ( index + 1 < count ?
+                                               index + 1 : 0 ) ], y0, y1 );
+    }
+    if ( out.empty() )
+        return;
+    std::sort( out.begin(), out.end() );
+    size_t to = 0;
+    for ( size_t from = 1; from < out.size(); ++from )
+        if ( out[ from ].x == out[ to ].x && out[ from ].y == out[ to ].y )
+            out[ to ].delta += out[ from ].delta;
+        else if ( out[ from ].delta != 0.0f )
+            out[ ++to ] = out[ from ];
+    out.erase( out.begin() + static_cast< ptrdiff_t >( to ) + 1, out.end() );
+}
+
+// Recover the fractional coverage of one row from its sorted coverage-change
+// events.  The index is advanced past that row.  A pixel's coverage is the
+// clamped magnitude of the winding accumulated up to and including all events
+// at its column, exactly matching the span-by-span legacy renderer.
+//
+void canvas::band_row_values(
+    pixel_runs const &events,
+    size_t &index,
+    int y,
+    int width,
+    float *values )
+{
+    for ( int x = 0; x < width; ++x )
+        values[ x ] = 0.0f;
+    while ( index < events.size() &&
+            static_cast< int >( events[ index ].y ) < y )
+        ++index;
+    int previous = 0;
+    float sum = 0.0f;
+    while ( index < events.size() &&
+            static_cast< int >( events[ index ].y ) == y )
+    {
+        int x = std::min( std::max( static_cast< int >( events[ index ].x ),
+                                    0 ), width );
+        for ( int pixel = previous; pixel < x; ++pixel )
+            values[ pixel ] = std::min( fabsf( sum ), 1.0f );
+        sum += events[ index ].delta;
+        previous = x;
+        ++index;
+    }
+    for ( int pixel = previous; pixel < width; ++pixel )
+        values[ pixel ] = std::min( fabsf( sum ), 1.0f );
+}
+
+// Walk the shadow geometry exactly like add_runs, but only track the bounds
+// of the emitted events instead of storing them.  This reproduces the bounds
+// that render_shadow derives from its full-height run list using constant
+// memory, so the shadow working box and its zero padding match.
+//
+void canvas::scan_shadow_bounds(
+    line_path const &geometry,
+    int &left,
+    int &right,
+    int &top,
+    int &bottom,
+    bool &any )
+{
+    static float const epsilon = 2.0e-5f;
+    any = false;
+    size_t ending = 0;
+    for ( size_t subpath = 0; subpath < geometry.subpaths.size(); ++subpath )
+    {
+        size_t beginning = ending;
+        ending += geometry.subpaths[ subpath ].count;
+        size_t count = ending - beginning;
+        if ( count < 2 )
+            continue;
+        for ( size_t index = 0; index < count; ++index )
+        {
+            xy from = geometry.points[ beginning + index ];
+            xy to = geometry.points[ beginning + ( index + 1 < count ?
+                                                   index + 1 : 0 ) ];
+            if ( fabsf( to.y - from.y ) < epsilon )
+                continue;
+            any = true;
+            float sign = to.y > from.y ? 1.0f : -1.0f;
+            if ( from.x > to.x )
+                std::swap( from, to );
+            xy now = from;
+            xy pixel = xy( floorf( now.x ), floorf( now.y ) );
+            xy corner = pixel + xy( 1.0f, to.y > from.y ? 1.0f : 0.0f );
+            xy slope = xy( ( to.x - from.x ) / ( to.y - from.y ),
+                           ( to.y - from.y ) / ( to.x - from.x ) );
+            xy next_x = ( to.x - from.x < epsilon ) ? to :
+                xy( corner.x, now.y + ( corner.x - now.x ) * slope.y );
+            xy next_y = xy( now.x + ( corner.y - now.y ) * slope.x,
+                            corner.y );
+            if ( ( from.y < to.y && to.y < next_y.y ) ||
+                 ( from.y > to.y && to.y > next_y.y ) )
+                next_y = to;
+            float y_step = to.y > from.y ? 1.0f : -1.0f;
+            do
+            {
+                while ( next_x.x < next_y.x )
+                {
+                    int x = static_cast< int >( pixel.x );
+                    int y = static_cast< int >( pixel.y );
+                    left = std::min( left, x );
+                    right = std::max( right, x );
+                    top = std::min( top, y );
+                    bottom = std::max( bottom, y );
+                    now = next_x;
+                    next_x.x += 1.0f;
+                    next_x.y = ( next_x.x - from.x ) * slope.y + from.y;
+                    pixel.x += 1.0f;
+                }
+                int x_1 = static_cast< int >( pixel.x );
+                int x_2 = static_cast< int >( pixel.x + 1.0f );
+                int y = static_cast< int >( pixel.y );
+                left = std::min( left, x_1 );
+                right = std::max( right, x_2 );
+                top = std::min( top, y );
+                bottom = std::max( bottom, y );
+                now = next_y;
+                next_y.y += y_step;
+                next_y.x = ( next_y.y - from.y ) * slope.x + from.x;
+                pixel.y += y_step;
+                if ( ( from.y < to.y && to.y < next_y.y ) ||
+                     ( from.y > to.y && to.y > next_y.y ) )
+                    next_y = to;
+            } while ( now.y != to.y );
+        }
+    }
+}
+
+// One pass of the extended box blur along a row, with zero padding outside
+// the row and fractional tail weights, matching render_shadow exactly.
+//
+static void band_blur_row(
+    float const *in,
+    float *out,
+    int length,
+    int radius,
+    float weight_1,
+    float weight_2 )
+{
+    int tail = std::min( radius + 1, length - 1 );
+    float running = weight_1 * in[ tail ];
+    int head = std::min( radius, length - 1 );
+    for ( int x = 0; x <= head; ++x )
+        running += ( weight_1 + weight_2 ) * in[ x ];
+    out[ 0 ] = running;
+    for ( int x = 1; x < length; ++x )
+    {
+        if ( x >= radius + 1 )
+            running -= weight_2 * in[ x - radius - 1 ];
+        if ( x >= radius + 2 )
+            running -= weight_1 * in[ x - radius - 2 ];
+        if ( x + radius < length )
+            running += weight_2 * in[ x + radius ];
+        if ( x + radius + 1 < length )
+            running += weight_1 * in[ x + radius + 1 ];
+        out[ x ] = running;
+    }
+}
+
+// The same single pass along a column of the working image.
+//
+static void band_blur_column(
+    float const *in,
+    float *out,
+    int length,
+    int radius,
+    float weight_1,
+    float weight_2 )
+{
+    int tail = std::min( radius + 1, length - 1 );
+    float running = weight_1 * in[ tail ];
+    int head = std::min( radius, length - 1 );
+    for ( int y = 0; y <= head; ++y )
+        running += ( weight_1 + weight_2 ) * in[ y ];
+    out[ 0 ] = running;
+    for ( int y = 1; y < length; ++y )
+    {
+        if ( y >= radius + 1 )
+            running -= weight_2 * in[ y - radius - 1 ];
+        if ( y >= radius + 2 )
+            running -= weight_1 * in[ y - radius - 2 ];
+        if ( y + radius < length )
+            running += weight_2 * in[ y + radius ];
+        if ( y + radius + 1 < length )
+            running += weight_1 * in[ y + radius + 1 ];
+        out[ y ] = running;
+    }
+}
+
+// Render one drawing operation with bounded working memory.  The polylines
+// (already tessellated once and, for strokes, already expanded once) are
+// clipped to the canvas once.  Each band then regenerates only its own rows
+// of coverage from those edges and composites them.  Shadows are produced
+// with a working window of band_rows + 2 * border rows, which contains the
+// full vertical filter support for every output row of the band, so the blur
+// history is carried in the halo rather than restarted at zero.
+//
+void canvas::band_render(
+    paint_brush const &brush )
+{
+    if ( forward.a * forward.d - forward.b * forward.c == 0.0f )
+        return;
+    bool shadowing = shadow_color.a != 0.0f &&
+        ( shadow_blur != 0.0f || shadow_offset_x != 0.0f ||
+          shadow_offset_y != 0.0f );
+    float sigma_squared = 0.25f * shadow_blur * shadow_blur;
+    size_t radius = static_cast< size_t >(
+        0.5f * sqrtf( 4.0f * sigma_squared + 1.0f ) - 0.5f );
+    int border = 3 * ( static_cast< int >( radius ) + 1 );
+    float alpha = 0.0f;
+    float weight_1 = 0.0f;
+    float weight_2 = 1.0f;
+    if ( shadowing )
+    {
+        alpha = static_cast< float >( 2 * radius + 1 ) *
+            ( static_cast< float >( radius * ( radius + 1 ) ) -
+              sigma_squared ) /
+            ( 2.0f * sigma_squared -
+              static_cast< float >( 6 * ( radius + 1 ) *
+                                    ( radius + 1 ) ) );
+        float divisor = 2.0f * ( alpha + static_cast< float >( radius ) ) +
+            1.0f;
+        weight_1 = alpha / divisor;
+        weight_2 = ( 1.0f - alpha ) / divisor;
+        clip_lines_rect( lines, static_cast< float >( border ) +
+                         shadow_offset_x,
+                         static_cast< float >( border ) + shadow_offset_y,
+                         static_cast< float >( size_x + 2 * border ),
+                         static_cast< float >( size_y + 2 * border ),
+                         shadow_lines );
+        int left = size_x + 2 * border;
+        int right = 0;
+        int top = size_y + 2 * border;
+        int bottom = 0;
+        bool any = false;
+        scan_shadow_bounds( shadow_lines, left, right, top, bottom, any );
+        if ( !any )
+            shadowing = false;
+        else
+        {
+            left = std::max( left - border, 0 );
+            right = std::min( right + border, size_x + 2 * border ) + 1;
+            top = std::max( top - border, 0 );
+            bottom = std::min( bottom + border, size_y + 2 * border );
+            shadow_left = left;
+            shadow_right = right;
+            shadow_top = top;
+            shadow_bottom = bottom;
+        }
+    }
+    clip_lines_rect( lines, 0.0f, 0.0f,
+                     static_cast< float >( size_x ),
+                     static_cast< float >( size_y ), band_lines );
+    size_t working_width = static_cast< size_t >( size_x + 2 * border );
+    int operation = global_composite_operation;
+    static float const threshold = 1.0f / 8160.0f;
+    band_clips.clear();
+    band_coverage.resize( static_cast< size_t >( band_rows * size_x ) );
+    band_visibility.resize( static_cast< size_t >( band_rows * size_x ) );
+    band_clip_row.resize( static_cast< size_t >( size_x ) );
+    for ( int y0 = 0; y0 < size_y; y0 += band_rows )
+    {
+        int y1 = std::min( size_y, y0 + band_rows );
+        band_scan( band_lines, y0, y1, band_runs );
+        band_clips.clear();
+        for ( size_t index = 0; index < clips.size(); ++index )
+        {
+            band_clips.push_back( std::vector< pixel_run >() );
+            band_scan( clips[ index ], y0, y1, band_clips[ index ] );
+        }
+        bool shadow_rows = shadowing &&
+            std::max( y0, std::max( shadow_top - border, 0 ) ) <
+            std::min( y1, std::min( shadow_bottom - border, size_y ) );
+        int window_y0 = y0;
+        int window_y1 = 0;
+        size_t window_rows = 0;
+        if ( shadow_rows )
+        {
+            window_y1 = std::min( y1 + 2 * border, size_y + 2 * border );
+            window_rows = static_cast< size_t >( window_y1 - window_y0 );
+            shadow_window.resize( window_rows * working_width );
+            shadow_row_a.resize( working_width );
+            shadow_row_b.resize( working_width );
+            shadow_col_a.resize( window_rows );
+            shadow_col_b.resize( window_rows );
+            band_scan( shadow_lines, window_y0, window_y1, shadow_runs );
+            size_t shadow_index = 0;
+            for ( size_t row = 0; row < window_rows; ++row )
+            {
+                int y = window_y0 + static_cast< int >( row );
+                band_row_values( shadow_runs, shadow_index, y, size_x +
+                                 2 * border, &shadow_row_b[ 0 ] );
+                float *target = &shadow_window[ row * working_width ];
+                for ( int x = 0; x < size_x + 2 * border; ++x )
+                {
+                    float coverage = shadow_row_b[ static_cast< size_t >(
+                        x ) ];
+                    if ( coverage >= threshold )
+                        target[ x ] = coverage * paint_pixel(
+                            xy( static_cast< float >( x ) + 0.5f -
+                                static_cast< float >( border ) -
+                                shadow_offset_x,
+                                static_cast< float >( y ) + 0.5f -
+                                static_cast< float >( border ) -
+                                shadow_offset_y ), brush ).a;
+                    else
+                        target[ x ] = 0.0f;
+                }
+                for ( size_t x = 0; x < working_width; ++x )
+                    shadow_row_a[ x ] = target[ x ];
+                for ( int pass = 0; pass < 3; ++pass )
+                {
+                    band_blur_row( &shadow_row_a[ 0 ], &shadow_row_b[ 0 ],
+                                   static_cast< int >( working_width ),
+                                   static_cast< int >( radius ),
+                                   weight_1, weight_2 );
+                    shadow_row_a.swap( shadow_row_b );
+                }
+                for ( size_t x = 0; x < working_width; ++x )
+                    target[ x ] = shadow_row_a[ x ];
+            }
+            for ( int pass = 0; pass < 3; ++pass )
+                for ( size_t x = 0; x < working_width; ++x )
+                {
+                    for ( size_t row = 0; row < window_rows; ++row )
+                        shadow_col_a[ row ] =
+                            shadow_window[ row * working_width + x ];
+                    band_blur_column( &shadow_col_a[ 0 ],
+                                      &shadow_col_b[ 0 ],
+                                      static_cast< int >( window_rows ),
+                                      static_cast< int >( radius ),
+                                      weight_1, weight_2 );
+                    for ( size_t row = 0; row < window_rows; ++row )
+                        shadow_window[ row * working_width + x ] =
+                            shadow_col_b[ row ];
+                }
+        }
+        size_t path_index = 0;
+        clip_indices.assign( band_clips.size(), 0 );
+        for ( int y = y0; y < y1; ++y )
+        {
+            float *coverage_row =
+                &band_coverage[ static_cast< size_t >( y - y0 ) * size_x ];
+            float *visibility_row =
+                &band_visibility[ static_cast< size_t >( y - y0 ) * size_x ];
+            band_row_values( band_runs, path_index, y, size_x,
+                             coverage_row );
+            for ( int x = 0; x < size_x; ++x )
+                visibility_row[ x ] = 1.0f;
+            for ( size_t index = 0; index < band_clips.size(); ++index )
+            {
+                band_row_values( band_clips[ index ], clip_indices[ index ], y,
+                                 size_x, &band_clip_row[ 0 ] );
+                for ( int x = 0; x < size_x; ++x )
+                    visibility_row[ x ] *= band_clip_row[
+                        static_cast< size_t >( x ) ];
+            }
+            if ( shadow_rows &&
+                 y >= shadow_top - border && y < shadow_bottom - border )
+            {
+                int x_begin = std::max( 0, shadow_left - border );
+                int x_end = std::min( size_x, shadow_right - border );
+                size_t row = static_cast< size_t >( y + border - window_y0 );
+                float const *line =
+                    &shadow_window[ row * working_width ];
+                for ( int x = x_begin; x < x_end; ++x )
+                {
+                    float visibility = visibility_row[ x ];
+                    if ( visibility < threshold )
+                        continue;
+                    rgba &back = bitmap[ y * size_x + x ];
+                    rgba fore = global_alpha * line[ x + border ] *
+                        shadow_color;
+                    float mix_fore = operation & 1 ? back.a : 0.0f;
+                    if ( operation & 2 )
+                        mix_fore = 1.0f - mix_fore;
+                    float mix_back = operation & 4 ? fore.a : 0.0f;
+                    if ( operation & 8 )
+                        mix_back = 1.0f - mix_back;
+                    rgba blend = mix_fore * fore + mix_back * back;
+                    blend.a = std::min( blend.a, 1.0f );
+                    back = visibility * blend + ( 1.0f - visibility ) * back;
+                }
+            }
+            for ( int x = 0; x < size_x; ++x )
+            {
+                float coverage = coverage_row[ x ];
+                float visibility = visibility_row[ x ];
+                if ( ( coverage >= threshold || ~operation & 8 ) &&
+                     visibility >= threshold )
+                {
+                    rgba &back = bitmap[ y * size_x + x ];
+                    rgba fore = coverage * global_alpha *
+                        paint_pixel( xy( static_cast< float >( x ) + 0.5f,
+                                         static_cast< float >( y ) + 0.5f ),
+                                     brush );
+                    float mix_fore = operation & 1 ? back.a : 0.0f;
+                    if ( operation & 2 )
+                        mix_fore = 1.0f - mix_fore;
+                    float mix_back = operation & 4 ? fore.a : 0.0f;
+                    if ( operation & 8 )
+                        mix_back = 1.0f - mix_back;
+                    rgba blend = mix_fore * fore + mix_back * back;
+                    blend.a = std::min( blend.a, 1.0f );
+                    back = visibility * blend + ( 1.0f - visibility ) * back;
+                }
+            }
+        }
     }
 }
 
@@ -3044,19 +3782,34 @@ void canvas::rectangle(
 void canvas::fill()
 {
     path_to_lines( false );
-    render_main( fill_brush );
+    if ( banded )
+        band_render( fill_brush );
+    else
+        render_main( fill_brush );
 }
 
 void canvas::stroke()
 {
     path_to_lines( true );
     stroke_lines();
-    render_main( stroke_brush );
+    if ( banded )
+        band_render( stroke_brush );
+    else
+        render_main( stroke_brush );
 }
 
 void canvas::clip()
 {
     path_to_lines( false );
+    if ( banded )
+    {
+        line_path clipped;
+        clip_lines_rect( lines, 0.0f, 0.0f,
+                         static_cast< float >( size_x ),
+                         static_cast< float >( size_y ), clipped );
+        clips.push_back( clipped );
+        return;
+    }
     lines_to_runs( xy( 0.0f, 0.0f ), 0 );
     size_t part = runs.size();
     runs.insert( runs.end(), mask.begin(), mask.end() );
@@ -3168,7 +3921,10 @@ void canvas::fill_rectangle(
     lines.points.push_back( forward * xy( x, y + height ) );
     subpath_data entry = { 4, true };
     lines.subpaths.push_back( entry );
-    render_main( fill_brush );
+    if ( banded )
+        band_render( fill_brush );
+    else
+        render_main( fill_brush );
 }
 
 void canvas::stroke_rectangle(
@@ -3199,7 +3955,10 @@ void canvas::stroke_rectangle(
         lines.subpaths.push_back( entry );
     }
     stroke_lines();
-    render_main( stroke_brush );
+    if ( banded )
+        band_render( stroke_brush );
+    else
+        render_main( stroke_brush );
 }
 
 bool canvas::set_font(
@@ -3280,7 +4039,10 @@ void canvas::fill_text(
     float maximum_width )
 {
     text_to_lines( text, xy( x, y ), maximum_width, false );
-    render_main( fill_brush );
+    if ( banded )
+        band_render( fill_brush );
+    else
+        render_main( fill_brush );
 }
 
 void canvas::stroke_text(
@@ -3291,7 +4053,10 @@ void canvas::stroke_text(
 {
     text_to_lines( text, xy( x, y ), maximum_width, true );
     stroke_lines();
-    render_main( stroke_brush );
+    if ( banded )
+        band_render( stroke_brush );
+    else
+        render_main( stroke_brush );
 }
 
 float canvas::measure_text(
@@ -3340,7 +4105,10 @@ void canvas::draw_image(
                y + std::min( 0.0f, to_height ) );
     scale( fabsf( to_width ) / static_cast< float >( width ),
            fabsf( to_height ) / static_cast< float >( height ) );
-    render_main( image_brush );
+    if ( banded )
+        band_render( image_brush );
+    else
+        render_main( image_brush );
     forward = saved_forward;
     inverse = saved_inverse;
 }
@@ -3428,7 +4196,10 @@ void canvas::save()
     state->line_dash = line_dash;
     state->fill_brush = fill_brush;
     state->stroke_brush = stroke_brush;
-    state->mask = mask;
+    if ( banded )
+        state->clips = clips;
+    else
+        state->mask = mask;
     state->face = face;
     state->saves = saves;
     saves = state;
@@ -3457,7 +4228,10 @@ void canvas::restore()
     line_dash = state->line_dash;
     fill_brush = state->fill_brush;
     stroke_brush = state->stroke_brush;
-    mask = state->mask;
+    if ( banded )
+        clips = state->clips;
+    else
+        mask = state->mask;
     face = state->face;
     saves = state->saves;
     state->saves = 0;
