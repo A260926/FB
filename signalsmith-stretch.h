@@ -29,6 +29,54 @@ namespace _impl {
 		V r = a.real(), i = a.imag();
 		return r*r + i*i;
 	}
+
+	// Wrap a phase (radians) to [-pi, pi] - shared phase-vocoder helper
+	template<typename V>
+	static V wrapPhase(V phase) {
+		return std::remainder(phase, V(2*M_PI));
+	}
+	// Rotation from `from` to `to` (same as the stretcher's per-bin frequency twist)
+	template<typename V>
+	static std::complex<V> rotation(const std::complex<V> &to, const std::complex<V> &from) {
+		return mul<true>(to, from);
+	}
+	// Smooths an energy array along the bins, in place - the same down/up slew
+	// passes the stretcher uses before peak-picking (`state` carries between calls)
+	template<typename V>
+	static void smoothEnergyArray(V *smoothed, const V *energy, size_t bands, V slew, size_t passes, V state=V(0)) {
+		for (size_t b = 0; b < bands; ++b) smoothed[b] = energy[b];
+		V e = state;
+		for (size_t p = 0; p < passes; ++p) {
+			for (size_t i = bands; i-- > 0;) {
+				e += (smoothed[i] - e)*slew;
+				smoothed[i] = e;
+			}
+			for (size_t i = 0; i < bands; ++i) {
+				e += (smoothed[i] - e)*slew;
+				smoothed[i] = e;
+			}
+		}
+	}
+	// Finds regions where energy exceeds its smoothed version (same rule as the
+	// stretcher's findPeaks).  `emit(start, end, weightedBin)` per region.
+	template<typename V, class Emit>
+	static void findPeakRegions(const V *energy, const V *smoothed, size_t bands, Emit &&emit) {
+		size_t start = 0;
+		while (start < bands) {
+			if (energy[start] > smoothed[start]) {
+				size_t end = start;
+				V bandSum = 0, energySum = 0;
+				while (end < bands && energy[end] > smoothed[end]) {
+					bandSum += end*energy[end];
+					energySum += energy[end];
+					++end;
+				}
+				emit(start, end, bandSum/(energySum + V(1e-300)));
+				start = end;
+			}
+			++start;
+		}
+	}
 }
 
 template<typename Sample=float, class RandomEngine=void>

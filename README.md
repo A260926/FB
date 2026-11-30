@@ -139,6 +139,43 @@ The formant correction is not a sharp as monophonic algorithms (such such as PSO
 stretch.setFormantBase(200/sampleRate);
 ```
 
+## Looping time-stretch (`signalsmith-loop.h`)
+
+`LoopStretch` is a companion mode for a very specific job: changing the length of a loop that must keep playing seamlessly, without the pitch drifting with the playback rate.  Naively stretching a loop and joining the ends leaves a phase/window seam; `LoopStretch` instead co-ordinates the phase advance of every spectral peak around the loop so the result closes on itself exactly, then renders it as an endless, exactly-periodic stream.
+
+```cpp
+#include "signalsmith-loop.h"
+
+signalsmith::stretch::LoopStretch loop(channels, window, hop); // 1-2 channels, window 512 or 1024, hop = window/4
+
+const double *input[] = {left, right}; // planar loop-ready PCM
+if (!loop.setLoop(input, sourceFrames, loopFrames)) {
+	// rejected (null pointer, non-finite sample, or out-of-range length);
+	// any previously-loaded loop keeps playing
+}
+
+double *output[] = {outLeft, outRight};
+loop.render(output, frames); // plays the target loop forever, starting at frame 0
+loop.reset();                // back to the (already steady) start of the loop
+```
+
+The source must be finite and already loop-ready (its end joins its start).  Valid lengths: source between `4*window` and `65536` frames, target at least `4*window`, and target/source ratio within `[0.5, 2]`.  The target length does not have to be a multiple of the hop (odd lengths are fine) - the final, shorter frame interval is carried across the wrap without dropping samples, adding silence, or resetting the overlap windows.
+
+### Cycle rounding
+
+Time-stretching without a pitch change means each steady sinusoid keeps its frequency - but a tone only loops perfectly if it completes a whole number of cycles per target loop.  `LoopStretch` therefore nudges each spectral peak to the *nearest integer number of cycles per target loop* (an exact half-cycle rounds down).  The adjustment is at most half a cycle per loop (e.g. under 0.02 cents for a 5-second loop), so the pitch is preserved while the loop closes exactly.  Slow envelopes and the spectrum are still mapped across the loop by the length ratio, and the two channels share the phase correction while keeping their own amplitudes and phase differences.
+
+`setLoop()` analyses the source and prepares a per-frame phase plan (no audio is pre-rendered); `render()` then performs the actual spectral synthesis and overlap-add, with no heap allocation and a workspace that doesn't grow with the call size or the number of loops played.
+
+### Example
+
+```sh
+# writes one 12289-frame loop of interleaved float64 stereo PCM
+./loop_stretch loop.f64
+```
+
+This stretches an 8192-frame source (`left = 0.3*sin(2*pi*75*i/8192)`, `right = -0.5*left`) to 12289 frames.  The 75-cycle tone lands on 113 cycles per target loop (from 112.509...), demonstrating the cycle rounding above.
+
 ## Compiling
 
 ⚠️ This has mostly been tested with AppleClang (Mac), and MSVC (Windows).  We aim to support other compilers though, so please get in touch if you have any problems.
