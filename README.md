@@ -60,6 +60,77 @@ useful if this library is decoding them in situations where more compression
 or higher quality is desired. BTW, [Rockbox](https://www.rockbox.org/) provides
 excellent support for them!
 
+## Joint stereo beam search
+
+When stereo material is squeezed into 4-bit IMA ADPCM, running the two channels
+through independent lookahead searches lets each side pick its own codewords;
+the left/right *difference* (side) signal then takes uncoordinated quantization
+errors and the stereo image can wander. The optional joint stereo beam search
+in [adpcm-stereo.c](adpcm-stereo.c) picks the left/right nibble **pairs**
+together. The emitted stream is still plain, standard 4-bit IMA-ADPCM, so any
+unchanged stock decoder can play it.
+
+Enable it on a stereo context with:
+
+```c
+int adpcm_set_stereo_beam (void *ctx, unsigned width, unsigned depth,
+                           unsigned side_weight);
+```
+
+- `width` (1..64) keeps at most that many surviving paths per lookahead layer.
+- `depth` (1..8) is the number of real future frames searched ahead.
+- `side_weight` (1..8) weights the side-signal term of the per-frame cost
+
+  ```
+  (eL + eR)^2 + side_weight * (eL - eR)^2
+  ```
+
+  where `eL`/`eR` are the left/right reconstruction errors against the
+  (optionally noise-shaped) targets. Raising `side_weight` protects the
+  L-R difference at the expense of a little mid (L+R) accuracy.
+- Passing `(0, 0, 0)` disables the feature and restores the stock encoder.
+
+Only stereo contexts with noise shaping **off** or **static** are accepted;
+mono contexts and dynamic shaping are rejected with `0` and keep the previous
+settings. The search applies only to 4-bit encoding, so a non-4-bit
+`adpcm_encode_block_ex()` call while enabled returns `0` before writing any
+output or changing encoder state. The feature is off by default, and when off
+every code width, the classic lookahead flags and dynamic shaping produce
+byte-identical output to a context that never enabled it.
+
+For each output frame the committed left/right state fans out to all 256
+nibble pairs for the first lookahead layer (a single root has nothing to
+prune), then each surviving path is expanded by all 256 pairs and folded into
+the best `width` paths for the remaining layers. Paths rank by accumulated
+cost, with ties broken lexicographically on the full pair sequence; equal
+states are never merged. Only the first pair of the winning path is
+committed, after which the search restarts from the real new state. All
+reconstruction, saturation, step-index updates and static noise-shaping use
+the exact production routines, and every trial keeps private state, so
+speculative searches never touch the committed context or a later block.
+
+### Search cost
+
+Per committed frame the work is bounded by the beam layers: the first layer is
+256 pair evaluations and each subsequent layer is at most `width * 256`
+evaluations, so a frame costs roughly `256 * (1 + (depth - 1) * width)`
+reconstructions. At the maximum `width=64, depth=8` that is on the order of
+115 thousand pair evaluations per frame; typical settings such as
+`width=8, depth=3` are about 4.6 thousand. Memory is fixed up front (two beam
+layers plus bounded path records) — no allocation happens per node or per
+sample while processing.
+
+### Calling across blocks
+
+The encoder context carries the committed step indices and shaping error from
+block to block, so keep using the **same** context for every block of a stream;
+do not create a fresh context per block or the inter-block continuity (and the
+first-block header index selection) is lost. A complete runnable example that
+encodes 65 generated stereo frames into one raw block with
+`width=8, depth=3, side_weight=4` is in
+[examples/stereo_beam.c](examples/stereo_beam.c).
+
+
 Some applications like games and consoles that decode IMA ADPCM in hardware or
 microcode use modified versions of IMA ADPCM that do not use headers and do not
 divide the audio into blocks or frames of any kind. The decoding parameters are

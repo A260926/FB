@@ -41,6 +41,19 @@ int adpcm_block_size_to_sample_count (int block_size, int num_chans, int bps);
 int adpcm_align_block_size (int block_size, int num_chans, int bps, int round_up);
 void *adpcm_create_context (int num_channels, int sample_rate, int lookahead, int noise_shaping);
 void adpcm_set_shaping_weight (void *p, double shaping_weight);
+
+/* Enable or disable the optional joint stereo beam search (see adpcm-stereo.c).
+ * The search jointly picks left/right 4-bit IMA nibble pairs with the cost
+ * (eL+eR)^2 + side_weight*(eL-eR)^2, keeping the bitstream standard-compatible.
+ * width is the per-layer beam width (1..64), depth the lookahead in frames
+ * (1..8), and side_weight the weighting of the L-R difference signal (1..8).
+ * Passing all three zeroes disables the feature. Only stereo contexts with
+ * noise shaping off or static are accepted; dynamic shaping, mono contexts,
+ * out-of-range parameters, and (later) non-4-bit encodings are rejected with 0
+ * and the previous settings left intact. Returns 1 on success. Default is off.
+ */
+int adpcm_set_stereo_beam (void *ctx, unsigned width, unsigned depth, unsigned side_weight);
+
 int adpcm_encode_block_ex (void *p, uint8_t *outbuf, size_t *outbufsize, const int16_t *inbuf, int inbufcount, int bps);
 int adpcm_encode_block (void *p, uint8_t *outbuf, size_t *outbufsize, const int16_t *inbuf, int inbufcount);
 int adpcm_decode_block_ex (int16_t *outbuf, const uint8_t *inbuf, size_t inbufsize, int channels, int bps);

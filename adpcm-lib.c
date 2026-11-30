@@ -11,7 +11,7 @@
 #include <float.h>
 #include <math.h>
 
-#include "adpcm-lib.h"
+#include "adpcm-lib-internal.h"
 
 /* This module encodes and decodes ADPCM (DVI/IMA varient). It handles standard 4-bit
  * ADPCM data (where each code is a "nibble") and also the less-supported 2-bit, 3-bit,
@@ -36,39 +36,12 @@ typedef uint64_t rms_error_t;     // best if "double" or "uint64_t", "float" oka
 // typedef double rms_error_t;     // best if "double" or "uint64_t", "float" okay in a pinch
 // #define MAX_RMS_ERROR DBL_MAX
 
-#define CLIP(data, min, max) \
-if ((data) > (max)) data = max; \
-else if ((data) < (min)) data = min;
-
 // Given the code size in bits (e.g., 2 - 5), these macros convert from ADPCM "nibble"
 // values (0 - 2^n-1) to and from the equivalent deltas (+/- 2^(n-1), no zero)
 #define NIBBLE_TO_DELTA(b,n) ((n)<(1<<((b)-1))?(n)+1:(1<<((b)-1))-1-(n))
 #define DELTA_TO_NIBBLE(b,d) ((d)<0?(1<<((b)-1))-1-(d):(d)-1)
 
-#define NOISE_SHAPING_ENABLED   (NOISE_SHAPING_DYNAMIC | NOISE_SHAPING_STATIC)
-
-/* step table */
-static const uint16_t step_table[89] = {
-    7, 8, 9, 10, 11, 12, 13, 14,
-    16, 17, 19, 21, 23, 25, 28, 31,
-    34, 37, 41, 45, 50, 55, 60, 66,
-    73, 80, 88, 97, 107, 118, 130, 143,
-    157, 173, 190, 209, 230, 253, 279, 307,
-    337, 371, 408, 449, 494, 544, 598, 658,
-    724, 796, 876, 963, 1060, 1166, 1282, 1411,
-    1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
-    3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484,
-    7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
-    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
-    32767
-};
-
 /* step index tables */
-static const int index_table[] = {
-    /* adpcm data size is 4 */
-    -1, -1, -1, -1, 2, 4, 6, 8
-};
-
 static const int index_table_3bit[] = {
     /* adpcm data size is 3 */
     -1, -1, 1, 2
@@ -77,19 +50,6 @@ static const int index_table_3bit[] = {
 static const int index_table_5bit[] = {
     /* adpcm data size is 5 */
     -1, -1, -1, -1, -1, -1, -1, -1, 1, 2, 4, 6, 8, 10, 13, 16
-};
-
-struct adpcm_channel {
-    int32_t pcmdata;                        // current PCM value
-    int32_t shaping_weight, error;          // for noise shaping
-    int8_t index;                           // current index into step size table
-};
-
-struct adpcm_context {
-    struct adpcm_channel channels [2];
-    int num_channels, sample_rate, config_flags;
-    int16_t *dynamic_shaping_array, last_shaping_weight;
-    int static_shaping_weight;
 };
 
 /* With the addition of 3-bit and 5-bit ADPCM formats and various alignment requirements,
@@ -185,31 +145,10 @@ void adpcm_free_context (void *p)
 {
     struct adpcm_context *pcnxt = (struct adpcm_context *) p;
 
+    if (pcnxt->beam && pcnxt->beam_release)
+        pcnxt->beam_release (pcnxt->beam);
+
     free (pcnxt);
-}
-
-/* Apply noise-shaping to the supplied sample value using the shaping_weight
- * and accumulated error term stored in the adpcm_channel structure. Note that
- * the error term in the structure is updated, but won't be "correct" until the
- * final re-quantized sample value is added to it (and of course we don't know
- * that value yet).
- */
-
-static inline int32_t noise_shape (struct adpcm_channel *pchan, int32_t sample)
-{
-    int32_t temp = -((pchan->shaping_weight * pchan->error + 512) >> 10);
-
-    if (pchan->shaping_weight < 0 && temp) {
-        if (temp == pchan->error)
-            temp = (temp < 0) ? temp + 1 : temp - 1;
-
-        pchan->error = -sample;
-        sample += temp;
-    }
-    else
-        pchan->error = -(sample += temp);
-
-    return sample;
 }
 
 /* These recursive functions are the core of the "lookahead" feature of the library.
@@ -732,6 +671,14 @@ static void encode_chunks (struct adpcm_context *pcnxt, uint8_t *outbuf, size_t 
     const int16_t *pcmbuf;
     int ch;
 
+    // the joint stereo beam search replaces the per-channel lookahead only for
+    // standard 4-bit stereo blocks; every other configuration is untouched
+
+    if (pcnxt->beam && pcnxt->beam_encode) {
+        pcnxt->beam_encode (pcnxt, outbuf, outbufsize, inbuf, inbufcount);
+        return;
+    }
+
     for (ch = 0; ch < pcnxt->num_channels; ++ch) {
         int shiftbits = 0, numbits = 0, i, j;
 
@@ -782,6 +729,13 @@ int adpcm_encode_block_ex (void *p, uint8_t *outbuf, size_t *outbufsize, const i
 {
     struct adpcm_context *pcnxt = (struct adpcm_context *) p;
     int ch;
+
+    // the joint stereo beam search only emits standard 4-bit IMA nibbles, so a
+    // request for another code width fails before any output is written or any
+    // encoder state (index, shaping error) is modified
+
+    if (pcnxt->beam && bps != 4)
+        return 0;
 
     *outbufsize = 0;
 
