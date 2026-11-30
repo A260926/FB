@@ -40,6 +40,7 @@ set(OPENNURBS_PUBLIC_HEADERS
   opennurbs_curve.h
   opennurbs_curveonsurface.h
   opennurbs_curveproxy.h
+  opennurbs_curvedcage.h
   opennurbs_cylinder.h
   opennurbs_date.h
   opennurbs_decals.h
@@ -223,6 +224,7 @@ set(OPENNURBS_PUBLIC_SOURCES
   opennurbs_curve.cpp
   opennurbs_curveonsurface.cpp
   opennurbs_curveproxy.cpp
+  opennurbs_curvedcage.cpp
   opennurbs_cylinder.cpp
   opennurbs_date.cpp
   opennurbs_decals.cpp
