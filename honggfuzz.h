@@ -37,6 +37,7 @@
 #include <time.h>
 
 #include "libhfcommon/util.h"
+#include "libhfuzz/cmpfeedback.h"
 
 #define PROG_NAME    "honggfuzz"
 #define PROG_VERSION "2.6"
@@ -216,6 +217,10 @@ typedef struct {
     cntCacheLine_t  pidRareEdgeCnt[_HF_THREAD_MAX]; /* Rare edges hit this run */
     /* Global edge frequency tracking - indexed by (guard % size) */
     uint8_t edgeHitCnt[65536];
+
+    /* Multi-dimensional integer comparison feedback (enabled mode only) */
+    hf_cmp_profile cmpProfile;
+    bool           cmpProfileEnabled;
 } feedback_t;
 
 typedef struct {
@@ -426,6 +431,8 @@ typedef struct {
     bool         tmOutSignaled;
     char*        args[_HF_ARGS_MAX + 1];
     int          perThreadCovFeedbackFd;
+    /* Parent-side mapping of the per-thread feedback shared memory. */
+    feedback_t*  perThreadCovFeedbackMap;
     unsigned     triesLeft;
     dynfile_t*   current;
     hwcnt_t      hwCnts;

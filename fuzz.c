@@ -34,6 +34,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/mman.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
@@ -45,6 +46,7 @@
 #include "libhfcommon/files.h"
 #include "libhfcommon/log.h"
 #include "libhfcommon/util.h"
+#include "libhfuzz/instrument.h"
 #include "report.h"
 #include "sanitizers.h"
 #include "socketfuzzer.h"
@@ -222,13 +224,32 @@ static void fuzz_perfFeedback(run_t* run) {
 
     rmb();
 
+    /*
+     * Merge this finished run's integer-comparison profile into the global
+     * frontier. The target has stopped writing, the feedback mutex is held, and
+     * this runs once per finished run (after the timeout skip above). A positive
+     * result is real, joint-coverage comparison novelty; -1 means the profile
+     * overflowed or saw an invalid width, in which case nothing is published.
+     * The local profile is then reset so the next input starts from an empty
+     * frontier - an overflowed input is never partially merged, while its real
+     * PC/edge signals below can still admit it.
+     */
+    int cmpMerge = 0;
+    if (run->perThreadCovFeedbackMap != NULL) {
+        cmpMerge = hfCmpFeedbackMerge(
+            run->global->feedback.covFeedbackMap, run->perThreadCovFeedbackMap);
+        if (ATOMIC_GET(run->perThreadCovFeedbackMap->cmpProfileEnabled)) {
+            hfCmpInit(&run->perThreadCovFeedbackMap->cmpProfile);
+        }
+    }
+
     int64_t diff0 = (int64_t)run->global->feedback.hwCnts.cpuInstrCnt - run->hwCnts.cpuInstrCnt;
     int64_t diff1 = (int64_t)run->global->feedback.hwCnts.cpuBranchCnt - run->hwCnts.cpuBranchCnt;
 
-    /* Any increase in coverage (edge, pc, cmp, hw, stack) counters forces adding input to the
-     * corpus */
+    /* Any increase in coverage (edge, pc, cmp, hw, stack) or real comparison
+     * frontier expansion forces adding input to the corpus */
     if (run->hwCnts.newBBCnt > 0 || softNewPC > 0 || softNewEdge > 0 || softNewCmp > 0 ||
-        softNewStackDepth || diff0 < 0 || diff1 < 0) {
+        softNewStackDepth || diff0 < 0 || diff1 < 0 || cmpMerge > 0) {
         if (diff0 < 0) {
             run->global->feedback.hwCnts.cpuInstrCnt = run->hwCnts.cpuInstrCnt;
         }
@@ -299,9 +320,16 @@ static void fuzz_perfFeedback(run_t* run) {
             ATOMIC_GET(run->global->feedback.covFeedbackMap->pidPathHash[run->fuzzNo].val);
         ATOMIC_CLEAR(run->global->feedback.covFeedbackMap->pidPathHash[run->fuzzNo].val);
 
-        /* Track CMP progress for inputs making headway on comparisons */
-        run->dynfile->cmpProgress = (uint32_t)ATOMIC_GET(
-            run->global->feedback.covFeedbackMap->pidCmpProgress[run->fuzzNo].val);
+        /* Track CMP progress for inputs making headway on comparisons. In
+         * profile mode this is the number of comparison keys whose joint
+         * (bits, close) frontier expanded this run; in legacy mode it is the
+         * accumulated single-score bitmap gain. */
+        if (ATOMIC_GET(run->global->feedback.covFeedbackMap->cmpProfileEnabled)) {
+            run->dynfile->cmpProgress = (uint32_t)(cmpMerge > 0 ? cmpMerge : 0U);
+        } else {
+            run->dynfile->cmpProgress = (uint32_t)ATOMIC_GET(
+                run->global->feedback.covFeedbackMap->pidCmpProgress[run->fuzzNo].val);
+        }
         ATOMIC_CLEAR(run->global->feedback.covFeedbackMap->pidCmpProgress[run->fuzzNo].val);
 
         /* Track rare edges - edges hit by few corpus entries */
@@ -577,12 +605,13 @@ static void* fuzz_threadNew(void* arg) {
     }
 
     run_t run = {
-        .global         = hfuzz,
-        .pid            = 0,
-        .dynfile        = (dynfile_t*)util_Calloc(sizeof(dynfile_t) + hfuzz->io.maxFileSz),
-        .fuzzNo         = fuzzNo,
-        .persistentSock = -1,
-        .tmOutSignaled  = false,
+        .global                   = hfuzz,
+        .pid                      = 0,
+        .dynfile                  = (dynfile_t*)util_Calloc(sizeof(dynfile_t) + hfuzz->io.maxFileSz),
+        .fuzzNo                   = fuzzNo,
+        .persistentSock           = -1,
+        .tmOutSignaled            = false,
+        .perThreadCovFeedbackMap  = NULL,
     };
     defer {
         free(run.dynfile);
@@ -613,6 +642,31 @@ static void* fuzz_threadNew(void* arg) {
     defer {
         if (run.perThreadCovFeedbackFd != -1) {
             close(run.perThreadCovFeedbackFd);
+        }
+    };
+
+    /*
+     * Keep a parent-side mapping of the per-thread feedback object. The fd
+     * alone is not a profile pointer. The embedded profile starts as an empty
+     * valid profile; initialize it explicitly and copy the global enable flag
+     * before the child runs so the target follows the parent's mode. The flag
+     * is stable for the whole worker.
+     */
+    run.perThreadCovFeedbackMap =
+        mmap(NULL, sizeof(feedback_t), PROT_READ | PROT_WRITE,
+            files_getTmpMapFlags(MAP_SHARED, /* nocore= */ true), run.perThreadCovFeedbackFd, 0);
+    if (run.perThreadCovFeedbackMap == MAP_FAILED) {
+        PLOG_F("mmap(perThreadCovFeedbackFd=%d, size=%zu) failed", run.perThreadCovFeedbackFd,
+            sizeof(feedback_t));
+    }
+    hfCmpInit(&run.perThreadCovFeedbackMap->cmpProfile);
+    run.perThreadCovFeedbackMap->cmpProfileEnabled =
+        (run.global->feedback.covFeedbackMap != NULL)
+            ? ATOMIC_GET(run.global->feedback.covFeedbackMap->cmpProfileEnabled)
+            : false;
+    defer {
+        if (run.perThreadCovFeedbackMap != NULL && run.perThreadCovFeedbackMap != MAP_FAILED) {
+            munmap(run.perThreadCovFeedbackMap, sizeof(feedback_t));
         }
     };
 

@@ -23,6 +23,7 @@
 #include "libhfcommon/files.h"
 #include "libhfcommon/log.h"
 #include "libhfcommon/util.h"
+#include "libhfuzz/cmpfeedback.h"
 
 /* Cygwin doesn't support this */
 #if !defined(__CYGWIN__)
@@ -278,6 +279,14 @@ __attribute__((weak)) size_t instrumentReserveGuard(size_t cnt) {
 }
 
 void instrumentResetLocalCovFeedback(void) {
+    /*
+     * Clear the per-input comparison profile. cmpProfileEnabled lives outside
+     * the profile object, so resetting the profile keeps the mode flag intact.
+     * The caller (target between two inputs, or parent after a finished run)
+     * guarantees exclusive access.
+     */
+    hfCmpInit(&localCovFeedback->cmpProfile);
+
     if (!ATOMIC_XCHG(localGuardTouchedOverflow, false)) {
         uint32_t cnt = ATOMIC_XCHG(localGuardTouchedCnt, 0);
         if (cnt > ARRAYSIZE(localGuardTouched)) {
@@ -291,6 +300,28 @@ void instrumentResetLocalCovFeedback(void) {
 
     ATOMIC_CLEAR(localGuardTouchedCnt);
     bzero(localCovFeedback->pcGuardMap, HF_MIN(instrumentReserveGuard(0), _HF_PC_GUARD_MAX));
+}
+
+/*
+ * Weak fallbacks so this translation unit still links (and keeps the legacy
+ * comparison feedback working) when cmpfeedback.c is not part of the link, as
+ * in the legacy baseline build. When cmpfeedback.c is linked, its strong
+ * definitions override these. Profile mode is never enabled without that TU.
+ */
+__attribute__((weak)) void hfCmpInit(hf_cmp_profile* p) {
+    if (p != NULL) {
+        __builtin_memset(p, 0, sizeof(*p));
+    }
+}
+
+__attribute__((weak)) bool hfCmpObserve(
+    hf_cmp_profile* p, uintptr_t pc, unsigned width, uint64_t a, uint64_t b) {
+    (void)p;
+    (void)pc;
+    (void)width;
+    (void)a;
+    (void)b;
+    return false;
 }
 
 /* Used to limit certain expensive actions, like adding values to dictionaries */
@@ -396,61 +427,53 @@ HF_REQUIRE_SSE42_POPCNT void hfuzz_trace_pc(uintptr_t pc) {
 
 /*
  * -fsanitize-coverage=trace-cmp
+ *
+ * Shared integer-comparison core for the explicit-PC hooks and the sanitizer
+ * wrappers. In legacy mode the old single-score bbMapCmp/pidNewCmp behavior is
+ * preserved exactly; in profile mode the same (pc, width, a, b) tuple is
+ * recorded into the local per-input profile, and the global history is left
+ * untouched (the parent merges it only after the run finishes). The enable
+ * flag is read once and never changes while an input executes.
  */
-HF_REQUIRE_SSE42_POPCNT static inline void hfuzz_trace_cmp1_internal(
-    uintptr_t pc, uint8_t Arg1, uint8_t Arg2) {
-    uintptr_t pos         = (pc ^ (hfuzz_prev_cmp_pc >> 1)) & (_HF_PERF_BITMAP_SIZE_16M - 1);
-    hfuzz_prev_cmp_pc     = pc;
-    register uint8_t v    = ((sizeof(Arg1) * 8) - __builtin_popcount(Arg1 ^ Arg2));
-    uint8_t          prev = ATOMIC_GET(globalCovFeedback->bbMapCmp[pos]);
+HF_REQUIRE_SSE42_POPCNT static inline void hfuzz_trace_cmp_internal(
+    uintptr_t pc, unsigned width, uint64_t Arg1, uint64_t Arg2) {
+    if (ATOMIC_GET(localCovFeedback->cmpProfileEnabled)) {
+        hfCmpObserve(&localCovFeedback->cmpProfile, pc, width, Arg1, Arg2);
+        return;
+    }
+
+    uintptr_t pos     = (pc ^ (hfuzz_prev_cmp_pc >> 1)) & (_HF_PERF_BITMAP_SIZE_16M - 1);
+    hfuzz_prev_cmp_pc  = pc;
+    unsigned    w      = width * 8U;
+    uint64_t    mask   = (width == sizeof(uint64_t)) ? UINT64_MAX : ((1ULL << w) - 1ULL);
+    uint8_t     v      = (uint8_t)(w - __builtin_popcountll((Arg1 ^ Arg2) & mask));
+    uint8_t     prev   = ATOMIC_GET(globalCovFeedback->bbMapCmp[pos]);
     if (prev < v) {
         ATOMIC_SET(globalCovFeedback->bbMapCmp[pos], v);
         ATOMIC_POST_ADD(globalCovFeedback->pidNewCmp[my_thread_no].val, v - prev);
         /* Track CMP progress for power scheduling */
         ATOMIC_POST_ADD(globalCovFeedback->pidCmpProgress[my_thread_no].val, v - prev);
     }
+}
+
+HF_REQUIRE_SSE42_POPCNT static inline void hfuzz_trace_cmp1_internal(
+    uintptr_t pc, uint8_t Arg1, uint8_t Arg2) {
+    hfuzz_trace_cmp_internal(pc, sizeof(Arg1), Arg1, Arg2);
 }
 
 HF_REQUIRE_SSE42_POPCNT static inline void hfuzz_trace_cmp2_internal(
     uintptr_t pc, uint16_t Arg1, uint16_t Arg2) {
-    uintptr_t pos         = (pc ^ (hfuzz_prev_cmp_pc >> 1)) & (_HF_PERF_BITMAP_SIZE_16M - 1);
-    hfuzz_prev_cmp_pc     = pc;
-    register uint8_t v    = ((sizeof(Arg1) * 8) - __builtin_popcount(Arg1 ^ Arg2));
-    uint8_t          prev = ATOMIC_GET(globalCovFeedback->bbMapCmp[pos]);
-    if (prev < v) {
-        ATOMIC_SET(globalCovFeedback->bbMapCmp[pos], v);
-        ATOMIC_POST_ADD(globalCovFeedback->pidNewCmp[my_thread_no].val, v - prev);
-        /* Track CMP progress for power scheduling */
-        ATOMIC_POST_ADD(globalCovFeedback->pidCmpProgress[my_thread_no].val, v - prev);
-    }
+    hfuzz_trace_cmp_internal(pc, sizeof(Arg1), Arg1, Arg2);
 }
 
 HF_REQUIRE_SSE42_POPCNT static inline void hfuzz_trace_cmp4_internal(
     uintptr_t pc, uint32_t Arg1, uint32_t Arg2) {
-    uintptr_t pos         = (pc ^ (hfuzz_prev_cmp_pc >> 1)) & (_HF_PERF_BITMAP_SIZE_16M - 1);
-    hfuzz_prev_cmp_pc     = pc;
-    register uint8_t v    = ((sizeof(Arg1) * 8) - __builtin_popcount(Arg1 ^ Arg2));
-    uint8_t          prev = ATOMIC_GET(globalCovFeedback->bbMapCmp[pos]);
-    if (prev < v) {
-        ATOMIC_SET(globalCovFeedback->bbMapCmp[pos], v);
-        ATOMIC_POST_ADD(globalCovFeedback->pidNewCmp[my_thread_no].val, v - prev);
-        /* Track CMP progress for power scheduling */
-        ATOMIC_POST_ADD(globalCovFeedback->pidCmpProgress[my_thread_no].val, v - prev);
-    }
+    hfuzz_trace_cmp_internal(pc, sizeof(Arg1), Arg1, Arg2);
 }
 
 HF_REQUIRE_SSE42_POPCNT static inline void hfuzz_trace_cmp8_internal(
     uintptr_t pc, uint64_t Arg1, uint64_t Arg2) {
-    uintptr_t pos         = (pc ^ (hfuzz_prev_cmp_pc >> 1)) & (_HF_PERF_BITMAP_SIZE_16M - 1);
-    hfuzz_prev_cmp_pc     = pc;
-    register uint8_t v    = ((sizeof(Arg1) * 8) - __builtin_popcountll(Arg1 ^ Arg2));
-    uint8_t          prev = ATOMIC_GET(globalCovFeedback->bbMapCmp[pos]);
-    if (prev < v) {
-        ATOMIC_SET(globalCovFeedback->bbMapCmp[pos], v);
-        ATOMIC_POST_ADD(globalCovFeedback->pidNewCmp[my_thread_no].val, v - prev);
-        /* Track CMP progress for power scheduling */
-        ATOMIC_POST_ADD(globalCovFeedback->pidCmpProgress[my_thread_no].val, v - prev);
-    }
+    hfuzz_trace_cmp_internal(pc, sizeof(Arg1), Arg1, Arg2);
 }
 
 /* Standard __sanitizer_cov_trace_cmp wrappers */

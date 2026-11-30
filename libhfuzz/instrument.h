@@ -28,6 +28,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "honggfuzz.h"
+
 extern void     instrument8BitCountersCount(void);
 extern void     instrumentResetLocalCovFeedback(void);
 extern void     instrumentResetStackDepth(void);
@@ -39,5 +41,18 @@ extern void     instrumentAddConstMem(const void* m, size_t len, bool check_if_r
 extern void     instrumentAddConstStr(const char* s);
 extern void     instrumentAddConstStrN(const char* s, size_t n);
 extern bool     instrumentConstAvail();
+
+/* Explicit-PC integer comparison hooks; argument types match the suffix. */
+extern void hfuzz_trace_cmp1(uintptr_t pc, uint8_t arg1, uint8_t arg2);
+extern void hfuzz_trace_cmp2(uintptr_t pc, uint16_t arg1, uint16_t arg2);
+extern void hfuzz_trace_cmp4(uintptr_t pc, uint32_t arg1, uint32_t arg2);
+extern void hfuzz_trace_cmp8(uintptr_t pc, uint64_t arg1, uint64_t arg2);
+
+/*
+ * Parent-side production merge of one finished run's local comparison profile
+ * into the global history. Disabled mode returns 0; enabled mode returns the
+ * hfCmpMerge() result (expanded-key count, 0 for a repeat, -1 on failure).
+ */
+extern int hfCmpFeedbackMerge(feedback_t* global, const feedback_t* local);
 
 #endif /* ifdef _HF_LIBHFUZZ_INSTRUMENT_H_ */
