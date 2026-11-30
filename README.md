@@ -42,3 +42,13 @@ In addition, this package is hosted at UNPKG, and can be imported directly into 
 
 You'll find many usage examples in the [examples directory](https://github.com/pboyer/verb/blob/master/examples) and amongst the [tests](https://github.com/pboyer/verb/tree/master/test).
 
+### Displaced surfaces (Node.js, synchronous)
+
+`src/js/displaced-surface.cjs` evaluates and adaptively tessellates rational
+surfaces displaced along their (orientation-corrected) unit normal by a
+shared height field, with analytic tangents/normals, declared-seam stitching
+across reparameterized charts and a finite subdivision budget. See
+[docs/displacement.md](docs/displacement.md) for usage and error/tolerance
+options, `examples/displacement.cjs` for an OBJ + shading-image generator,
+and run the checks with `bash task_support/run.sh target`.
+
