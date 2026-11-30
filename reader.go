@@ -18,6 +18,9 @@ type Reader struct {
 	toSkip         int
 
 	length int64
+
+	// recovery is non-nil for readers created by NewRecoveringReader.
+	recovery *recoveringReader
 }
 
 // NewReader creates a new Reader.
@@ -98,6 +101,9 @@ func (r *Reader) Length() int64 { return r.length }
 // SetPosition seeks to a position in samples.
 // It will return an error if the underlying reader is not seekable.
 func (r *Reader) SetPosition(pos int64) error {
+	if r.recovery != nil {
+		return errors.New("oggvorbis: reader is not seekable")
+	}
 	if r.r.seeker == nil {
 		return errors.New("oggvorbis: reader is not seekable")
 	}
@@ -181,6 +187,9 @@ end:
 }
 
 func (r *Reader) fillBuffer() error {
+	if r.recovery != nil {
+		return r.recovery.fillBuffer()
+	}
 	n, err := r.read(r.originalBuffer)
 	r.buffer = r.originalBuffer[:n]
 	if err != nil {
@@ -193,6 +202,9 @@ func (r *Reader) fillBuffer() error {
 }
 
 func (r *Reader) read(p []float32) (int, error) {
+	if r.recovery != nil {
+		return r.recovery.readNext(p)
+	}
 	packet, err := r.r.NextPacket()
 	if err != nil {
 		return 0, err

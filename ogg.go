@@ -154,6 +154,14 @@ const (
 
 var capturePattern = [4]byte{'O', 'g', 'g', 'S'}
 
+// These errors are returned by the low level page parser. The recovery reader
+// matches them by identity to distinguish a damaged page from other failures.
+var (
+	errCapturePattern     = errors.New("ogg: missing capture pattern")
+	errUnsupportedVersion = errors.New("ogg: unsupported version")
+	errChecksum           = errors.New("ogg: wrong checksum")
+)
+
 const maxPageSize = 27 + 255 + 255*255
 
 type pageHeader struct {
@@ -196,10 +204,10 @@ func (p *page) readHeader(r io.Reader) error {
 	}
 	binary.Read(bytes.NewReader(data), binary.LittleEndian, &p.pageHeader)
 	if p.CapturePattern != capturePattern {
-		return errors.New("ogg: missing capture pattern")
+		return errCapturePattern
 	}
 	if p.StreamStructureVersion != 0 {
-		return errors.New("ogg: unsupported version")
+		return errUnsupportedVersion
 	}
 	segmentTable := make([]byte, p.PageSegments)
 	_, err = io.ReadFull(r, segmentTable)
@@ -237,7 +245,7 @@ func (p *page) readContent(r io.Reader) error {
 	}
 	checksum := crcUpdate(p.headerChecksum, content)
 	if checksum != p.PageChecksum {
-		return errors.New("ogg: wrong checksum")
+		return errChecksum
 	}
 	p.packets = make([][]byte, p.packetCount+1)
 	offset := 0
