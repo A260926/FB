@@ -1,0 +1,7 @@
+./category.go
+./class.go
+./objc.go
+./protocol.go
+./type_encoding.go
+./protocol_classprops_test.go
+./type_encoding_test.go

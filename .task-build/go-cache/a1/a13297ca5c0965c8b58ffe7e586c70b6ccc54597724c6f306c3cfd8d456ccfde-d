@@ -1,0 +1,8 @@
+=== RUN   TestAuditFiveAltenates
+dir3 type=0x1002 exp=7 hashType=1 range=[0x0,0x80) state=mismatch
+stored=1852a5789caa10368cca4237f55bfbce1ae2a4de
+want  =1852a5789caa10368cca4237f55bfbce1ae2a4de
+actual=a298ea576a0b621bb258b16a0b793c663b37cd3a
+--- PASS: TestAuditFiveAltenates (0.00s)
+PASS
+ok  	github.com/blacktop/go-macho	0.326s

@@ -1,0 +1,5 @@
+=== RUN   TestAuditFiveAlternates
+    check.go:29: TASK_GROUP_DONE TestAuditFiveAlternates checks=16
+--- PASS: TestAuditFiveAlternates (0.00s)
+PASS
+ok  	github.com/blacktop/go-macho	0.253s

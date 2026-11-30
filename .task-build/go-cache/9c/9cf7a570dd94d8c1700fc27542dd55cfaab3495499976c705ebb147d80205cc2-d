@@ -1,0 +1,6 @@
+=== RUN   TestAuditFuzzNoPanic
+--- PASS: TestAuditFuzzNoPanic (0.05s)
+=== RUN   TestAuditRejectsFat
+--- PASS: TestAuditRejectsFat (0.00s)
+PASS
+ok  	github.com/blacktop/go-macho	0.314s

@@ -1,0 +1,15 @@
+=== RUN   TestDbgBuild
+ERR: &errors.errorString{s:"EOF"}
+goroutine 20 [running]:
+runtime/debug.Stack()
+	/opt/homebrew/Cellar/go/1.27.4/libexec/src/runtime/debug/stack.go:26 +0x64
+github.com/blacktop/go-macho.TestDbgBuild(0xaa0d7716488?)
+	/Volumes/UserFBWorkspace/questions/FSA103EB9A9E81U54331/attempts/20261130T160650930455Z/repo/zz_dbg_test.go:31 +0x3c0
+testing.tRunner(0xaa0d7716488, 0x1052edf00)
+	/opt/homebrew/Cellar/go/1.27.4/libexec/src/testing/testing.go:2195 +0xc4
+created by testing.(*T).Run in goroutine 1
+	/opt/homebrew/Cellar/go/1.27.4/libexec/src/testing/testing.go:2260 +0x3b8
+
+--- PASS: TestDbgBuild (0.00s)
+PASS
+ok  	github.com/blacktop/go-macho	0.299s

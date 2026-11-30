@@ -1,0 +1,8 @@
+./cache_test.go
+./fixtures_test.go
+./metadata_test.go
+./methods_test.go
+./objects_test.go
+./protocols_test.go
+./reader_test.go
+./resilient_test.go

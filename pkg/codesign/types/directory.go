@@ -34,12 +34,25 @@ type CodeDirectory struct {
 
 	PreEncryptSlots [][]byte `json:"pre_encrypt_slots,omitempty"`
 	LinkageData     []byte   `json:"linkage_data,omitempty"`
+
+	// Vector is the complete scatter vector (including its terminator) with
+	// physical source offsets; Present is false when the directory has none.
+	Vector ScatterVector `json:"vector,omitempty"`
+
+	// Physical provenance within the embedded signature SuperBlob. These are
+	// additive diagnostics and do not change the meaning of the fields above.
+	SlotType   SlotType `json:"slot_type,omitempty"`   // original SuperBlob index type
+	BlobIndex  int      `json:"blob_index,omitempty"`  // physical order among SuperBlob index entries
+	BlobOffset uint64   `json:"blob_offset,omitempty"` // absolute file offset of the CodeDirectory magic
+	Raw        []byte   `json:"-"`                     // full CodeDirectory blob bytes
 }
 
 type SpecialSlot struct {
 	Index uint32 `json:"index,omitempty"`
 	Hash  []byte `json:"hash,omitempty"`
 	Desc  string `json:"desc,omitempty"`
+	// HashOffset is the absolute file offset of this slot's stored digest bytes.
+	HashOffset uint64 `json:"hash_offset,omitempty"`
 }
 
 type CodeSlot struct {
@@ -47,6 +60,8 @@ type CodeSlot struct {
 	Page  uint32 `json:"page,omitempty"`
 	Hash  []byte `json:"hash,omitempty"`
 	Desc  string `json:"desc,omitempty"`
+	// HashOffset is the absolute file offset of this slot's stored digest bytes.
+	HashOffset uint64 `json:"hash_offset,omitempty"`
 }
 
 type hashType uint8
@@ -351,6 +366,28 @@ type Scatter struct {
 	Base         uint32 `json:"base,omitempty"`          // first page number
 	TargetOffset uint64 `json:"target_offset,omitempty"` // byte offset in target
 	_            uint64 // reserved (must be zero)
+}
+
+// ScatterEntry is one big-endian 24-byte record of a CodeDirectory scatter
+// vector, retained with its physical source coordinates. Entries is the full
+// vector including the Count=0 terminator; HasVector reports whether the
+// directory carried a vector at all (a lone sentinel still counts as present).
+type ScatterEntry struct {
+	Count        uint32 `json:"count,omitempty"`
+	Base         uint32 `json:"base,omitempty"`
+	TargetOffset uint64 `json:"target_offset,omitempty"`
+	Spare        uint64 `json:"spare,omitempty"`
+	// Index is the packed record order inside the scatter vector.
+	Index int `json:"index,omitempty"`
+	// Offset is the absolute file offset of this record's first byte.
+	Offset uint64 `json:"offset,omitempty"`
+}
+
+// ScatterVector holds the complete scatter vector of a CodeDirectory.
+type ScatterVector struct {
+	// Present reports whether the directory's ScatterOffset pointed at a vector.
+	Present bool           `json:"present,omitempty"`
+	Entries []ScatterEntry `json:"entries,omitempty"`
 }
 
 type execSegFlag uint64

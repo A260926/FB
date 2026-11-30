@@ -914,7 +914,7 @@ func NewFile(r io.ReaderAt, config ...FileConfig) (*File, error) {
 			if _, err := f.cr.ReadAt(csdat, int64(hdr.Offset)); err != nil {
 				return nil, fmt.Errorf("failed to read CS data at offset=%#x; %v", int64(hdr.Offset), err)
 			}
-			cs, err := codesign.ParseCodeSignature(csdat)
+			cs, err := codesign.ParseCodeSignatureAt(csdat, uint64(hdr.Offset))
 			if err != nil {
 				return nil, fmt.Errorf("failed to ParseCodeSignature: %v", err)
 			}

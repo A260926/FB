@@ -91,15 +91,25 @@ func (cs *CodeSignature) MarshalJSON() ([]byte, error) {
 	})
 }
 
-// ParseCodeSignature parses the LC_CODE_SIGNATURE data
+// ParseCodeSignature parses the LC_CODE_SIGNATURE data. Offsets inside the
+// result are relative to the start of cmddat; use ParseCodeSignatureAt when
+// the data is embedded at a known absolute file offset so physical source
+// coordinates are retained.
 func ParseCodeSignature(cmddat []byte) (*CodeSignature, error) {
+	return ParseCodeSignatureAt(cmddat, 0)
+}
+
+// ParseCodeSignatureAt parses the LC_CODE_SIGNATURE data located at
+// baseOffset inside the underlying file. Every retained source offset
+// (CodeDirectory blob, digest slots, scatter records) is absolute.
+func ParseCodeSignatureAt(cmddat []byte, baseOffset uint64) (*CodeSignature, error) {
 	r := bytes.NewReader(cmddat)
 	cs := &CodeSignature{}
-	payloadLen := func(total uint32, headerSize int, baseOffset uint32) (int, error) {
+	payloadLen := func(total uint32, headerSize int, baseOffsetInBlob uint32) (int, error) {
 		if total < uint32(headerSize) {
 			return 0, fmt.Errorf("invalid blob length %d (header %d)", total, headerSize)
 		}
-		if uint64(baseOffset)+uint64(total) > uint64(len(cmddat)) {
+		if uint64(baseOffsetInBlob)+uint64(total) > uint64(len(cmddat)) {
 			return 0, fmt.Errorf("blob length %d exceeds code signature data", total)
 		}
 		return int(total) - headerSize, nil
@@ -115,15 +125,19 @@ func ParseCodeSignature(cmddat []byte) (*CodeSignature, error) {
 		return nil, err
 	}
 
-	for _, index := range csIndex {
+	for physicalIndex, index := range csIndex {
 
 		r.Seek(int64(index.Offset), io.SeekStart)
 
 		switch index.Type {
 		case types.CSSLOT_CODEDIRECTORY:
 			fallthrough
-		case types.CSSLOT_ALTERNATE_CODEDIRECTORIES:
-			cd, err := parseCodeDirectory(r, index.Offset, uint32(len(cmddat)))
+		case types.CSSLOT_ALTERNATE_CODEDIRECTORIES,
+			types.CSSLOT_ALTERNATE_CODEDIRECTORIES1,
+			types.CSSLOT_ALTERNATE_CODEDIRECTORIES2,
+			types.CSSLOT_ALTERNATE_CODEDIRECTORIES3,
+			types.CSSLOT_ALTERNATE_CODEDIRECTORIES4:
+			cd, err := parseCodeDirectory(r, index.Offset, uint32(len(cmddat)), index.Type, physicalIndex, baseOffset)
 			if err != nil {
 				return nil, err
 			}
@@ -243,8 +257,11 @@ func ParseCodeSignature(cmddat []byte) (*CodeSignature, error) {
 	return cs, nil
 }
 
-func parseCodeDirectory(r *bytes.Reader, offset uint32, maxSize uint32) (*types.CodeDirectory, error) {
+func parseCodeDirectory(r *bytes.Reader, offset uint32, maxSize uint32, slotType types.SlotType, physicalIndex int, baseOffset uint64) (*types.CodeDirectory, error) {
 	var cd types.CodeDirectory
+	cd.SlotType = slotType
+	cd.BlobIndex = physicalIndex
+	cd.BlobOffset = baseOffset + uint64(offset)
 	if err := binary.Read(r, binary.BigEndian, &cd.BlobHeader); err != nil {
 		return nil, err
 	}
@@ -267,6 +284,7 @@ func parseCodeDirectory(r *bytes.Reader, offset uint32, maxSize uint32) (*types.
 	if err := binary.Read(r, binary.LittleEndian, &cdData); err != nil {
 		return nil, err
 	}
+	cd.Raw = append([]byte(nil), cdData...)
 
 	switch cd.Header.HashType {
 	case types.HASHTYPE_SHA1:
@@ -298,6 +316,25 @@ func parseCodeDirectory(r *bytes.Reader, offset uint32, maxSize uint32) (*types.
 			r.Seek(int64(offset+cd.Header.ScatterOffset), io.SeekStart)
 			if err := binary.Read(r, binary.BigEndian, &cd.Scatter); err != nil {
 				return nil, fmt.Errorf("failed to read SUPPORTS_SCATTER @ %#x: %v", offset+cd.Header.ScatterOffset, err)
+			}
+			// Retain the complete vector with physical source coordinates.
+			// Structural validation (terminator, ordering, overflow) is the
+			// audit's job; parsing stays compatible with the legacy fields.
+			cd.Vector.Present = true
+			so := uint64(cd.Header.ScatterOffset)
+			for i := 0; so+uint64(i)*24+24 <= uint64(cd.BlobHeader.Length); i++ {
+				rec := cdData[so+uint64(i)*24 : so+uint64(i)*24+24]
+				cd.Vector.Entries = append(cd.Vector.Entries, types.ScatterEntry{
+					Count:        binary.BigEndian.Uint32(rec[0:4]),
+					Base:         binary.BigEndian.Uint32(rec[4:8]),
+					TargetOffset: binary.BigEndian.Uint64(rec[8:16]),
+					Spare:        binary.BigEndian.Uint64(rec[16:24]),
+					Index:        i,
+					Offset:       baseOffset + uint64(offset) + so + uint64(i)*24,
+				})
+				if cd.Vector.Entries[i].Count == 0 {
+					break
+				}
 			}
 		}
 	}
@@ -390,15 +427,17 @@ func parseCodeDirectory(r *bytes.Reader, offset uint32, maxSize uint32) (*types.
 	}
 	cd.ID = strings.Trim(id, "\x00")
 	// Parse Special Slots
-	r.Seek(int64(offset+cd.Header.HashOffset-(cd.Header.NSpecialSlots*uint32(cd.Header.HashSize))), io.SeekStart)
+	specialStart := offset + cd.Header.HashOffset - (cd.Header.NSpecialSlots * uint32(cd.Header.HashSize))
+	r.Seek(int64(specialStart), io.SeekStart)
 	for slot := cd.Header.NSpecialSlots; slot > 0; slot-- {
 		hash := make([]byte, cd.Header.HashSize)
 		if err := binary.Read(r, binary.BigEndian, &hash); err != nil {
 			return nil, err
 		}
 		sslot := types.SpecialSlot{
-			Index: slot,
-			Hash:  hash,
+			Index:      slot,
+			Hash:       hash,
+			HashOffset: baseOffset + uint64(specialStart) + uint64(cd.Header.NSpecialSlots-slot)*uint64(cd.Header.HashSize),
 		}
 		if bytes.Equal(hash, make([]byte, cd.Header.HashSize)) { // empty hash
 			sslot.Desc = fmt.Sprintf("Special Slot   %d %-22v Not Bound", slot, types.SlotType(slot).String()+":")
@@ -417,9 +456,10 @@ func parseCodeDirectory(r *bytes.Reader, offset uint32, maxSize uint32) (*types.
 			return nil, err
 		}
 		cslot := types.CodeSlot{
-			Index: slot,
-			Page:  slot * pageSize,
-			Hash:  hash,
+			Index:      slot,
+			Page:       slot * pageSize,
+			Hash:       hash,
+			HashOffset: baseOffset + uint64(offset) + uint64(cd.Header.HashOffset) + uint64(slot)*uint64(cd.Header.HashSize),
 		}
 		if bytes.Equal(hash, types.NULL_PAGE_SHA256_HASH) && cd.Header.HashType == types.HASHTYPE_SHA256 {
 			cslot.Desc = fmt.Sprintf("Slot   %d (File page @0x%04X):\tNULL PAGE HASH", slot, cslot.Page)

@@ -1,0 +1,14 @@
+=== RUN   TestDbgBuild
+hdr[0]=0x00feedfacf
+hdr[1]=0x0001000007
+hdr[2]=0x0000000002
+hdr[3]=0x0000000002
+hdr[4]=0x0000000058
+hdr[5]=0x003be2a4ca
+hdr[6]=0x008941bd69
+hdr[7]=0x00dc1eda41
+cmd0 cmd=0x19 size=0x48
+cmd1 cmd=0x1d size=0x10 off=0x400 sigsize=0x18e
+--- PASS: TestDbgBuild (0.00s)
+PASS
+ok  	github.com/blacktop/go-macho	0.353s

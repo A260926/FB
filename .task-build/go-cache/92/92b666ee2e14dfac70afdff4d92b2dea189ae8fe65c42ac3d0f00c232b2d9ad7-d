@@ -1,0 +1,11 @@
+./api.go
+./engine.go
+./engine_purego.go
+./normalize.go
+./api_test.go
+./engine_darwin_test.go
+./engine_purego_test.go
+./type_test.go
+_cgo_gotypes.go
+engine_darwin.cgo1.go
+_cgo_import.go

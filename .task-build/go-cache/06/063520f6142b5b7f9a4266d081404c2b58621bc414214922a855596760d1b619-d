@@ -1,0 +1,6 @@
+=== RUN   TestDbgBuild
+cs err=<nil> dirs=1
+slots=8 scatter={Count:2 Base:0 TargetOffset:0 _:0} vector=3
+--- PASS: TestDbgBuild (0.00s)
+PASS
+ok  	github.com/blacktop/go-macho	0.256s

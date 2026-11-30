@@ -1,0 +1,5 @@
+=== RUN   TestDbgBuild
+ERR: &errors.errorString{s:"EOF"}
+--- PASS: TestDbgBuild (0.00s)
+PASS
+ok  	github.com/blacktop/go-macho	0.261s
