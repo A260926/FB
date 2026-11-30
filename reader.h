@@ -8,10 +8,14 @@ namespace avilib
 		typedef struct _dmlindex {
 			FOURCC   dwChunkId;
 			uint32_t u32_flags;
-			int64_t  i64_offset;
-			uint32_t u32_size;
+			int64_t  i64_offset;   // absolute file offset of the chunk payload
+			uint32_t u32_size;     // whole-frame payload size (bit 31 stripped)
+			bool     field_entry;  // OpenDML AVI_INDEX_2FIELD record
+			bool     field_valid;  // cut point validated against the frame
+			bool     absolute;     // OpenDML: payload offset is absolute; idx1: relative to movi
+			uint64_t u64_field_offset; // absolute payload offset of field 1
 		} DMLINDEX;
-			
+
 		// AVI header stuff
 		avilib::AVIMAINHEADER m_avimHeader;
 		avilib::AVISTREAMHEADER m_avisHeader[2];
@@ -26,10 +30,13 @@ namespace avilib
 
 		std::map<int32_t, std::deque<DMLINDEX>> m_frameIdxs;
 		std::map<int32_t, std::deque<DMLINDEX>> odml_frameIdxs;
-		
+		// streams whose OpenDML indexes carry AVI_INDEX_2FIELD records
+		std::map<int32_t, bool> m_fieldStreams;
+
 		std::deque<uint64_t> m_moviOffs;
 		int32_t m_videoStreamIdx = 0;
 		bool m_useMovieOffset = false;
+		uint64_t m_fileSize = 0;
 
 	public:
 		AviReader();
@@ -38,6 +45,11 @@ namespace avilib
 		bool open( const char *filename );
 		bool close();
 		int32_t read_frame( uint32_t idx, uint32_t stream, void *data );
+		// field-aware read: returns bytes written, AVILIB_ERR_CAPACITY with the
+		// required size encoded as a negative magnitude, AVILIB_ERR_UNSUPPORTED
+		// for plain indexes or AVILIB_ERR_RANGE for malformed cut points
+		int32_t read_field( uint32_t idx, uint32_t stream, uint32_t field, void *data, uint32_t capacity );
+		bool isFieldStream( uint32_t stream, bool &is_field );
 		bool getSize( int32_t &width, int32_t &height );
 		bool getFrameRate( double &rateHz );
 		bool getFormat( uint32_t stream, avilib_BITMAPINFO &bm_info );

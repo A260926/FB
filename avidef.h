@@ -168,6 +168,14 @@ namespace avilib
 	//
 #define AVI_INDEX_SUB_2FIELD      0x01
 
+	// OpenDML 1.02 "Frame and Field Indexing": a field-coded video stream
+	// sets AVI_INDEX_2FIELD in its super index subtype and stores 3-DWORD
+	// entries (frame offset, frame size, second-field offset) in its
+	// standard indexes.
+#ifndef AVI_INDEX_2FIELD
+#define AVI_INDEX_2FIELD          0x01
+#endif
+
 
 	typedef struct _avistdindex_chunk {
 		FOURCC fcc;            // "ix##"
@@ -184,6 +192,17 @@ namespace avilib
 		DWORD dwOffset;        // qwBaseOffset + this is absolute file offset
 		DWORD dwSize;          // bit 31 is set if this is NOT a keyframe
 	} AVISTDINDEX_ENTRY;
+
+	// OpenDML 1.02 AVI_INDEX_2FIELD standard index entry: three DWORDs.
+	// dwOffset and dwFieldOffset are both relative to the chunk's
+	// qwBaseOffset and point at the field payloads (past the 8-byte chunk
+	// header). dwSize covers the whole frame; bit 31 keeps the non-keyframe
+	// semantics of AVISTDINDEX_ENTRY.
+	typedef struct _avistdindex_field_entry {
+		DWORD dwOffset;        // absolute frame start = qwBaseOffset + this
+		DWORD dwSize;          // whole frame size, bit 31 => NOT a keyframe
+		DWORD dwFieldOffset;   // absolute 2nd field start = qwBaseOffset + this
+	} AVISTDINDEX_FIELD_ENTRY;
 
 	typedef struct _avisuperindex_chunk {
 		FOURCC fcc;            // 'xdni'

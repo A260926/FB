@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <string>
 #include <array>
+#include <limits>
 #include <assert.h>
 
 #include "avilib.h"
@@ -39,9 +40,6 @@ avilib::AviReader::~AviReader()
 	_f.close();
 }
 
-// https://msdn.microsoft.com/de-de/library/ms779636.aspx
-// http://www.onicos.com/staff/iz/formats/wav.html
-
 #if defined(__GNUG__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmultichar"
@@ -57,10 +55,20 @@ bool avilib::AviReader::open( const char *filename )
 	clear_log();
 
 	m_moviOffs.clear();
+	m_frameIdxs.clear();
+	odml_frameIdxs.clear();
+	m_superIndex.clear();
+	m_fieldStreams.clear();
 	_f.open( filename, ifstream::binary );
 	if( !_f.good() ){
 		log( "Cannot parse, file is bad." );
 		return false;
+	}
+	{
+		std::streamoff begin = _f.tellg();
+		_f.seekg( 0, ifstream::end );
+		m_fileSize = (uint64_t)_f.tellg();
+		_f.seekg( begin, ifstream::beg );
 	}
 
 	_f.seekg(0,ifstream::beg);
@@ -222,10 +230,13 @@ bool avilib::AviReader::open( const char *filename )
 					continue;
 
 				DMLINDEX dml_index;
+				memset( &dml_index, 0x0, sizeof(dml_index) );
 				dml_index.dwChunkId = idx->dwChunkId;
 				dml_index.u32_flags = idx->dwFlags;
 				dml_index.i64_offset = idx->dwOffset;
 				dml_index.u32_size = idx->dwSize;
+				dml_index.field_entry = false;
+				dml_index.field_valid = false;
 				string fcc = idx->dwChunkId.fcc;
 				int32_t stream_idx = atoi(fcc.substr(0,2).c_str());
 				m_frameIdxs[stream_idx].push_back(dml_index);
@@ -271,9 +282,9 @@ bool avilib::AviReader::open( const char *filename )
 			string fcc = super_index.dwChunkId.fcc;
 			int32_t stream_idx = atoi(fcc.substr(0,2).c_str());
 
-			assert( 0 == super_index.bIndexSubType );
-			if( 0 != super_index.bIndexSubType ) log( "Warning: 0 != super_index.bIndexSubType" );
+			bool super_field = super_index.bIndexSubType == AVI_INDEX_2FIELD;
 			if( AVI_INDEX_OF_INDEXES != super_index.bIndexType ) log( "Warning: AVI_INDEX_OF_INDEXES != super_index.bIndexType" );
+			if( super_field ) m_fieldStreams[ stream_idx ] = true;
 			deque<avilib::AVISUPERINDEX_ENTRY> entries;
 
 			for( uint32_t i=0; i<super_index.nEntriesInUse; i++ )
@@ -283,7 +294,7 @@ bool avilib::AviReader::open( const char *filename )
 				entries.push_back(entry);
 			}
 
-			snprintf( message, 512, "%ux AVISUPERINDEX_ENTRY (%s)", super_index.nEntriesInUse, fcc.c_str()); log( message );
+			snprintf( message, 512, "%ux AVISUPERINDEX_ENTRY (%s)%s", super_index.nEntriesInUse, fcc.c_str(), super_field ? " [2FIELD]" : "" ); log( message );
 
 			for( avilib::AVISUPERINDEX_ENTRY &entry : entries ){
 				_f.seekg( entry.qwOffset, ifstream::beg );
@@ -300,26 +311,99 @@ bool avilib::AviReader::open( const char *filename )
 
 				if( std::find( allowed.begin(),allowed.end(), std_index.dwChunkId._ ) != allowed.end() ){
 
-					// not for audio:
 					if( AVI_INDEX_OF_CHUNKS != std_index.bIndexType ) log( "Warning: AVI_INDEX_OF_CHUNKS != std_index.bIndexType" );
-					if( 0 != std_index.bIndexSubType ) log( "Warning: 0 != std_index.bIndexSubType" );
 
-					//if( std_index.fcc._ == (uint32_t)'00xi' )
+					// validate the per-track entry width against the super index
+					uint32_t expected_longs = super_field ? 3u : 2u;
+					bool block_field = std_index.wLongsPerEntry == 3u &&
+					                   std_index.bIndexSubType == AVI_INDEX_SUB_2FIELD;
+					if( std_index.wLongsPerEntry != expected_longs || block_field != super_field ){
+						log( "Error: standard index entry width/subtype mismatch" );
+						return false;
+					}
+					uint32_t entry_bytes = std_index.wLongsPerEntry * sizeof( DWORD );
+					uint32_t header_payload = sizeof(avilib::AVISTDINDEX) - 8;
+					// validate the space the declared entries occupy inside cb
+					if( std_index.cb < header_payload ||
+					    (uint64_t)std_index.nEntriesInUse * entry_bytes >
+					        (uint64_t)std_index.cb - header_payload ){
+						log( "Error: standard index entries do not fit cb" );
+						return false;
+					}
+
 					{
 						uint8_t *p = new uint8_t[std_index.cb], *p0 = p;
 						_f.read( (char *)p, std_index.cb );
 						for( uint32_t j=0; j<std_index.nEntriesInUse; j++ )
 						{
-							avilib::AVISTDINDEX_ENTRY *idx = (avilib::AVISTDINDEX_ENTRY *)p;
-							p += sizeof(avilib::AVISTDINDEX_ENTRY);
-						
 							DMLINDEX dml_index;
+							memset( &dml_index, 0x0, sizeof(dml_index) );
 							dml_index.dwChunkId = std_index.dwChunkId;
-							dml_index.u32_flags = 0;
-							dml_index.i64_offset = std_index.qwBaseOffset + idx->dwOffset;// + 4;
-							dml_index.u32_size = idx->dwSize & 0x7FFFFFFF;
-							if(dml_index.u32_size > m_bitmapInfo.biSizeImage){
-								// int z=0;
+							dml_index.field_entry = block_field;
+							dml_index.absolute = true; // OpenDML offsets are absolute file offsets
+
+							// frame offset: validate the base addition instead of
+							// trusting a wrapped pointer
+							uint32_t raw_size;
+							if( block_field )
+							{
+								avilib::AVISTDINDEX_FIELD_ENTRY *idx = (avilib::AVISTDINDEX_FIELD_ENTRY *)p;
+								p += entry_bytes;
+
+								if( std_index.qwBaseOffset > std::numeric_limits<uint64_t>::max() - idx->dwOffset ){
+									delete [] p0; return false;
+								}
+								uint64_t frame_off = std_index.qwBaseOffset + idx->dwOffset;
+								raw_size = idx->dwSize;
+								uint32_t frame_size = raw_size & 0x7FFFFFFFu;
+
+								dml_index.i64_offset = (int64_t)frame_off;
+								dml_index.u32_size = frame_size;
+								dml_index.u32_flags = ( raw_size & 0x80000000u ) ? 0u : AVIIF_KEYFRAME;
+
+								// whole frame must stay inside the file
+								bool frame_in_file = frame_off <= m_fileSize &&
+									frame_size <= m_fileSize - frame_off;
+								if( !frame_in_file ){
+									log( "Error: 2FIELD index entry points past end of file" );
+									delete [] p0; return false;
+								}
+								// field offset uses the same base and the cut must
+								// land strictly inside the frame (both fields non-empty)
+								bool field_in_range = false;
+								if( std_index.qwBaseOffset <= std::numeric_limits<uint64_t>::max() - idx->dwFieldOffset )
+								{
+									uint64_t field_off = std_index.qwBaseOffset + idx->dwFieldOffset;
+									dml_index.u64_field_offset = field_off;
+									field_in_range =
+										field_off > frame_off &&
+										field_off < frame_off + (uint64_t)frame_size;
+								}
+								dml_index.field_valid = field_in_range;
+								if( !field_in_range )
+									log( "Warning: 2FIELD cut point outside its frame" );
+							}
+							else
+							{
+								avilib::AVISTDINDEX_ENTRY *idx = (avilib::AVISTDINDEX_ENTRY *)p;
+								p += entry_bytes;
+
+								if( std_index.qwBaseOffset > std::numeric_limits<uint64_t>::max() - idx->dwOffset ){
+									delete [] p0; return false;
+								}
+								uint64_t frame_off = std_index.qwBaseOffset + idx->dwOffset;
+								raw_size = idx->dwSize;
+
+								dml_index.i64_offset = (int64_t)frame_off;
+								dml_index.u32_size = raw_size & 0x7FFFFFFFu;
+								dml_index.u32_flags = ( raw_size & 0x80000000u ) ? 0u : AVIIF_KEYFRAME;
+								dml_index.field_valid = false;
+
+								if( frame_off > m_fileSize ||
+								    dml_index.u32_size > m_fileSize - frame_off ){
+									log( "Error: index entry points past end of file" );
+									delete [] p0; return false;
+								}
 							}
 
 							odml_frameIdxs[stream_idx].push_back(dml_index);
@@ -374,61 +458,95 @@ bool avilib::AviReader::open( const char *filename )
 
 int32_t avilib::AviReader::read_frame( uint32_t idx, uint32_t stream, void *p_data )
 {
-	// if( _f.bad() ) return false;
-	// if( _f.eof() ) return false;
 	char tag_size[8];
-	int32_t i_read = 0;
-	uint64_t //ui64_tmpMoviOff,
- 		ui64_moviOffset = 0;
 	DMLINDEX *p_aviIndex;
 
 	if( idx >= m_frameIdxs[stream].size() )
 		return false;
 
-	// if( idx >= m_frameIdxs[m_videoStreamIdx].size() ){
-	// 	idx -= m_frameIdxs[m_videoStreamIdx].size();
-	// 	if( idx >= odml_frameIdxs[m_videoStreamIdx].size() )
-	// 		return false;
-	// 	aviIndex = &odml_frameIdxs[m_videoStreamIdx][idx];
-	// }
-	// else
 	p_aviIndex = &m_frameIdxs[stream][idx];
 
 	if( !p_aviIndex->u32_size )
 		return true;
 
+	_f.clear();
+
+	// OpenDML indexes hold absolute payload offsets: read the frame directly
+	// without the legacy chunk-tag probe / movi relocation dance.
+	if( p_aviIndex->absolute )
+	{
+		_f.seekg( (std::streampos)p_aviIndex->i64_offset, ifstream::beg );
+		return (int32_t)_f.read( (char *)p_data, p_aviIndex->u32_size ).gcount();
+	}
+
+	uint64_t ui64_moviOffset = 0;
 	if( m_useMovieOffset )
 		goto skip_search;
-
-	_f.clear();
 
 	// try without offset
 	_f.seekg(p_aviIndex->i64_offset,ifstream::beg);
 	_f.read( tag_size, 8 );
-	i_read += 8;
 	if( p_aviIndex->dwChunkId._ != *((uint32_t *)tag_size) ){
 		// try with offset
 skip_search:
-		//ui64_tmpMoviOff = _f.tellg();
-		//for_each(m_moviOffs.begin(),m_moviOffs.end(),[&](uint64_t &off){
-		//	if( ui64_tmpMoviOff >= off )
-		//		ui64_moviOffset = off;
-		//});
-		
 		ui64_moviOffset = m_moviOffs[0];
+		_f.clear();
 		_f.seekg(p_aviIndex->i64_offset+ui64_moviOffset,ifstream::beg);
 		_f.read( (char *)tag_size, 8 );
-		i_read += 8;
 		m_useMovieOffset = p_aviIndex->dwChunkId._ == *((uint32_t *)tag_size);
-		if( !m_useMovieOffset )
+		if( !m_useMovieOffset ){
+			_f.clear();
 			_f.seekg(p_aviIndex->i64_offset,ifstream::beg); // probably no chunk header.
+		}
 	}
 
-	// uint64_t tell = _f.tellg().seekpos();
-	//_f.read( (char *)p_data, p_aviIndex->u32_size );
-	//return true;
-
 	return (int32_t)_f.read( (char *)p_data, p_aviIndex->u32_size ).gcount();
+}
+
+int32_t avilib::AviReader::read_field( uint32_t idx, uint32_t stream, uint32_t field, void *p_data, uint32_t capacity )
+{
+	auto it = m_frameIdxs.find( stream );
+	if( it == m_frameIdxs.end() || idx >= it->second.size() )
+		return AVILIB_ERR_ARG;
+	if( field > 1u || !p_data )
+		return AVILIB_ERR_ARG;
+
+	const DMLINDEX &entry = it->second[idx];
+
+	// a plain (idx1 or 2-DWORD OpenDML) index has no per-field boundary
+	if( !entry.field_entry )
+		return AVILIB_ERR_UNSUPPORTED;
+	// malformed cut point: refuse rather than borrow neighbour bytes
+	if( !entry.field_valid )
+		return AVILIB_ERR_RANGE;
+
+	uint64_t frame_off = (uint64_t)entry.i64_offset;
+	uint32_t frame_size = entry.u32_size;
+	uint32_t cut = (uint32_t)( entry.u64_field_offset - frame_off );
+	if( cut == 0u || cut >= frame_size )
+		return AVILIB_ERR_RANGE;
+
+	uint32_t need = ( field == 0u ) ? cut : ( frame_size - cut );
+	uint64_t pay_off = ( field == 0u ) ? frame_off : entry.u64_field_offset;
+
+	// report the required size without touching the caller's buffer
+	if( capacity < need )
+		return - (int32_t)need;
+
+	_f.clear();
+	_f.seekg( (std::streampos)pay_off, ifstream::beg );
+	std::streamsize got = _f.read( (char *)p_data, need ).gcount();
+	if( got != (std::streamsize)need )
+		return AVILIB_ERR_RANGE;
+
+	return (int32_t)need;
+}
+
+bool avilib::AviReader::isFieldStream( uint32_t stream, bool &is_field )
+{
+	auto it = m_fieldStreams.find( stream );
+	is_field = it != m_fieldStreams.end() && it->second;
+	return true;
 }
 
 bool avilib::AviReader::close()

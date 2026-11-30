@@ -45,6 +45,17 @@ AVI_DLL_DECL int32_t avireader_get_stream_count( avireader_t *p_context, uint32_
 AVI_DLL_DECL int32_t avireader_read_frame( avireader_t *p_context, uint32_t idx, uint32_t stream, void *data ){
 	return ((avilib::AviReader *)p_context)->read_frame( idx, stream, (uint8_t *)data );
 }
+AVI_DLL_DECL int32_t avireader_read_field( avireader_t *p_context, uint32_t idx, uint32_t stream, uint32_t field, void *data, uint32_t capacity ){
+	return ((avilib::AviReader *)p_context)->read_field( idx, stream, field, data, capacity );
+}
+AVI_DLL_DECL int32_t avireader_is_field_stream( avireader_t *p_context, uint32_t stream, int32_t *is_field ){
+	if( !is_field ) return AVILIB_ERR_ARG;
+	bool flag = false;
+	bool ok = ((avilib::AviReader *)p_context)->isFieldStream( stream, flag );
+	if( !ok ) return AVILIB_ERR_GENERIC;
+	*is_field = flag ? 1 : 0;
+	return 1;
+}
 AVI_DLL_DECL int32_t avireader_get_size( avireader_t *p_context, int32_t *width, int32_t *height ){
 	return ((avilib::AviReader *)p_context)->getSize( *width, *height ) ? 1 : 0;
 }
@@ -95,6 +106,15 @@ AVI_DLL_DECL int32_t aviwriter_write_frame( aviwriter_t *p_context, uint8_t stre
 }
 AVI_DLL_DECL int32_t aviwriter_write_chunk( aviwriter_t *p_context, uint8_t stream_idx, void *data, uint32_t len ){
 	return ((avilib::AviWriter *)p_context)->write_data( stream_idx, data, len ) ? 1 : 0;
+}
+AVI_DLL_DECL int32_t aviwriter_set_field_mode( aviwriter_t *p_context, uint8_t stream_idx, int32_t enabled ){
+	return ((avilib::AviWriter *)p_context)->set_field_mode( stream_idx, !!enabled ) ? 1 : 0;
+}
+AVI_DLL_DECL int32_t aviwriter_write_fields( aviwriter_t *p_context, uint8_t stream_idx, const void *field0, uint32_t len0, const void *field1, uint32_t len1, int32_t keyframe ){
+	return ((avilib::AviWriter *)p_context)->write_fields( stream_idx, field0, len0, field1, len1, !!keyframe ) ? 1 : 0;
+}
+AVI_DLL_DECL int32_t aviwriter_set_max_riff_size( aviwriter_t *p_context, uint32_t max_riff_size ){
+	return ((avilib::AviWriter *)p_context)->set_max_riff_size( max_riff_size ) ? 1 : 0;
 }
 AVI_DLL_DECL int32_t aviwriter_set_video_props( aviwriter_t *p_context, uint8_t stream_idx, int32_t width, int32_t height, uint32_t codec, uint32_t framesize, double rateHz ){
 	return ((avilib::AviWriter *)p_context)->setVideoProperties( stream_idx, width, height, codec, framesize, rateHz ) ? 1 : 0;
