@@ -115,6 +115,10 @@ if (NOT WIN32)
     foreach(FUNC_NAME ${AVS_EXPORT_NAMES})
       string(APPEND AVS_MAP_TEXT "    ${FUNC_NAME};\n")
     endforeach()
+    # The baked-call dispatch table is dllexport'd on Windows; expose it on ELF too so a
+    # directly-linked C++ host/plugin can resolve VideoInfo/VideoFrame/AVSValue member calls.
+    # It has C (unmangled) linkage, hence a plain global entry.
+    string(APPEND AVS_MAP_TEXT "    AVS_linkage;\n")
     string(APPEND AVS_MAP_TEXT "  local:\n    *;\n};\n")
     set(AVS_MAP_FILE "${CMAKE_CURRENT_BINARY_DIR}/avisynth.map")
     file(WRITE "${AVS_MAP_FILE}" "${AVS_MAP_TEXT}")

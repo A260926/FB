@@ -1466,7 +1466,9 @@ extern __declspec(dllexport) const AVS_Linkage* const AVS_linkage = &avs_linkage
 // the host links libavisynth directly, the plugin's reference may bind to this object;
 // a const one would live in read-only memory and the plugin's store would crash.
 // The plugin stores the same value (vectors == AVS_linkage), so a write here is harmless.
-const AVS_Linkage* AVS_linkage = &avs_linkage;
+// Default visibility so directly-linked C++ hosts/plugins can resolve the baked call
+// dispatch table, matching the dllexport on Windows.
+__attribute__((visibility("default"))) const AVS_Linkage* AVS_linkage = &avs_linkage;
 #endif
 
 

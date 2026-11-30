@@ -1,0 +1,3 @@
+# Hashes of file build rules.
+c214e1e378bc573d9335146c7a2a90c5 CMakeFiles/uninstall
+0b681d410f336343fe5c3094ecda55f0 avs_core/CMakeFiles/VersionGen

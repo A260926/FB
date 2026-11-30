@@ -1,0 +1,309 @@
+-- The CXX compiler identification is AppleClang 21.0.0.21000334
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Target is aarch64, turn NEON_SIMD ON.
+-- Build type: Release
+-- The C compiler identification is AppleClang 21.0.0.21000334
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Found Git: /usr/bin/git (found version "2.54.0 (Apple Git-157)")
+-- Applying compiler fixes to target: AvsCore
+-- Configuring done (0.7s)
+-- Generating done (0.0s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs
+-- Found Git: /usr/bin/git (found version "2.54.0 (Apple Git-157)")
+[  0%] Built target VersionGen
+[  1%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert.cpp.o
+[  2%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert_audio.cpp.o
+[  4%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert_bits.cpp.o
+[  5%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert_audio_c.cpp.o
+[  6%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert_helper.cpp.o
+[  8%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert_matrix.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/convert.cpp:40:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+[  9%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert_planar.cpp.o
+1 warning generated.
+[ 10%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/convert/convert_rgb.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/convert_planar.cpp:42:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+[ 12%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/AviHelper.cpp.o
+[ 13%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/BufferPool.cpp.o
+[ 14%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/DeviceManager.cpp.o
+[ 16%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/FilterConstructor.cpp.o
+[ 17%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/FilterGraph.cpp.o
+[ 18%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/MTGuard.cpp.o
+[ 20%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/PluginManager.cpp.o
+[ 21%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/Prefetcher.cpp.o
+1 warning generated.
+[ 22%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/ThreadPool.cpp.o
+[ 24%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/alignplanar.cpp.o
+[ 25%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/audio.cpp.o
+[ 26%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/avisynth.cpp.o
+[ 28%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/avisynth_c.cpp.o
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/core/audio.cpp:1550:7: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+ 1550 |       sprintf(text, "Normalize: Result not yet calculated!");
+      |       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/core/audio.cpp:1553:7: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+ 1553 |       sprintf(text, "Amplify Factor: %8.4f\nAmplify DB: %8.4f\nAt Frame: %d", max_factor, maxdb, frameno);
+      |       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+[ 29%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/bitblt.cpp.o
+[ 30%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/cache.cpp.o
+2 warnings generated.
+[ 32%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/cpuid.cpp.o
+[ 33%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/exception.cpp.o
+[ 34%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/fonts/fixedfonts.cpp.o
+[ 36%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/info.cpp.o
+[ 37%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/initguid.cpp.o
+[ 38%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/interface.cpp.o
+[ 40%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/main.cpp.o
+[ 41%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/memcpy_amd.cpp.o
+[ 42%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/parser/expression.cpp.o
+[ 44%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/parser/script.cpp.o
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/core/parser/script.cpp:1776:5: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+ 1776 |     sprintf(s, "%" PRId64, VI(args[0]).num_audio_samples);
+      |     ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/core/parser/script.cpp:1888:7: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+ 1888 |       sprintf(s, "%" PRId64, args[0].AsLong());
+      |       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/core/parser/script.cpp:1893:7: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+ 1893 |       sprintf(s, "%d", args[0].AsInt());
+      |       ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/core/parser/script.cpp:1911:3: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+ 1911 |   sprintf_s(buf, "%0*X", wid, n); // uppercase, unlike <=r2580
+      |   ^
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/core/parser/script.cpp:75:19: note: expanded from macro 'sprintf_s'
+   75 | #define sprintf_s sprintf
+      |                   ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+[ 45%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/parser/scriptparser.cpp.o
+[ 46%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/parser/tokenizer.cpp.o
+4 warnings generated.
+[ 48%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/color.cpp.o
+[ 49%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/strings.cpp.o
+[ 50%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/color_match.cpp.o
+[ 52%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/combine.cpp.o
+[ 53%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/conditional/conditional.cpp.o
+[ 54%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/conditional/conditional_functions.cpp.o
+[ 56%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/conditional/conditional_reader.cpp.o
+[ 57%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/convolution.cpp.o
+[ 58%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/debug.cpp.o
+[ 60%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/edit.cpp.o
+[ 61%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/exprfilter/exprfilter.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/exprfilter/exprfilter.cpp:58:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/exprfilter/../../convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/exprfilter/../../convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/exprfilter/../../convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+[ 62%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/field.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/field.cpp:40:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+1 warning generated.
+[ 64%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/focus.cpp.o
+[ 65%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/fps.cpp.o
+[ 66%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/greyscale.cpp.o
+[ 68%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/histogram.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/greyscale.cpp:36:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/greyscale.h:39:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+1 warning generated.
+[ 69%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/layer.cpp.o
+1 warning generated.
+[ 70%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/levels.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/histogram.cpp:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/layer.cpp:59:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+[ 72%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/limiter.cpp.o
+1 warning generated.
+[ 73%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/merge.cpp.o
+[ 74%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/misc.cpp.o
+[ 76%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/OF_add.cpp.o
+[ 77%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/OF_blend.cpp.o
+[ 78%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/OF_darken.cpp.o
+[ 80%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/OF_difference.cpp.o
+[ 81%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/OF_exclusion.cpp.o
+[ 82%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/OF_multiply.cpp.o
+[ 84%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/OF_softhardlight.cpp.o
+[ 85%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/blend_common.cpp.o
+[ 86%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/overlay/overlay.cpp.o
+[ 88%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/planeswap.cpp.o
+[ 89%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/resample.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/planeswap.cpp:59:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample.cpp:36:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+1 warning generated.
+[ 90%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/resample_functions.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample_functions.cpp:35:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+1 warning generated.
+[ 92%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/resize.cpp.o
+1 warning generated.
+[ 93%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/source.cpp.o
+[ 94%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/text-overlay.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/source.cpp:45:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/convert_planar.h:44:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/../convert/../filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+[ 96%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/transform.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/transform.cpp:41:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+[ 97%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/filters/turn.cpp.o
+1 warning generated.
+[ 98%] Building CXX object avs_core/CMakeFiles/AvsCore.dir/core/parser/os/win32_string_compat.cpp.o
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/turn.cpp:49:
+In file included from /Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample.h:39:
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/avs_core/filters/resample_functions.h:59:9: warning: 'M_PI' macro redefined [-Wmacro-redefined]
+   59 | #define M_PI 3.14159265358979323846
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/math.h:751:9: note: previous definition is here
+  751 | #define M_PI        3.14159265358979323846264338327950288   /* pi             */
+      |         ^
+1 warning generated.
+1 warning generated.
+1 warning generated.
+[100%] Linking CXX shared library libavisynth.dylib
+ld: warning: -undefined error is deprecated
+ld: warning: ignoring duplicate libraries: '-lc++'
+[100%] Built target AvsCore
+clang++: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated [-Wdeprecated]
+COLORMATCH_CONSUMER frames=2 PASS
+COLOR_MATCH_DEMO frames=6 bytes=3840 nonconstant=1 PASS
+DEMO_OUTPUT bytes=3840 nonconstant=1 PASS
+CASE covariance offdiagonal_transfer checks=7
+CASE covariance rank_deficient checks=203
+CASE covariance constant_color checks=192
+CASE covariance half_rounds_up checks=2
+GROUP covariance cases=4 checks=404 COMPLETE
+CASE sampling 420_transparent_color_edges checks=5
+CASE sampling 444_alpha_weighting checks=46
+CASE sampling mixed_bitdepth_range_size checks=4
+CASE sampling uneven_pitch checks=2
+CASE sampling strength_zero_and_blend checks=193
+CASE sampling clipping checks=3
+GROUP sampling cases=6 checks=253 COMPLETE
+CASE frames single_reference checks=6
+CASE frames matching_counts checks=3
+CASE frames count_mismatch_error checks=1
+CASE frames out_of_order_determinism checks=8
+CASE frames invalid_parameters checks=7
+CASE frames source_immutable_and_props checks=8
+CASE frames zero_weight_passthrough checks=3
+GROUP frames cases=7 checks=36 COMPLETE
+TARGET_COMPLETE cases=17
+COLORYUV_BASELINE frames=3 Y=74 U=128 V=192 checks=1152
+COLOR_MATCH_AVAILABLE=1

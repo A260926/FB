@@ -1,0 +1,8 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -1,0 +1,5 @@
+#!/bin/bash
+if [ $# -eq 0 ]; then
+  exec /usr/bin/mktemp "/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-tmp/run.XXXXXX"
+fi
+exec /usr/bin/mktemp "$@"

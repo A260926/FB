@@ -1,0 +1,15 @@
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/CMakeFiles/uninstall.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/CMakeFiles/install/strip.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/AvsCore.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/VersionGen.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS2513BF14F040U54370/attempts/20261130T161242350861Z/repo/.task-build/avs/avs_core/CMakeFiles/install/strip.dir
