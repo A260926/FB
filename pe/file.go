@@ -44,6 +44,25 @@ type File struct {
 	Net Net //If a managed executable, Net provides an interface to some of the metadata
 
 	closer io.Closer
+
+	// memoryView records that the File was opened with NewFileFromMemory.
+	// Layout planning only accepts ordinary on-disk file views.
+	memoryView bool
+	// layoutOrigin remembers the reader the File was parsed from so that
+	// LayoutVariant can recover the exact original bytes instead of guessing
+	// coordinates from in-memory fields. It is nil for memory views, for
+	// readers whose size cannot be determined, or for variants.
+	layoutOrigin *layoutOrigin
+	// layoutState is non-nil only on a File produced by LayoutVariant. It is
+	// consumed by Bytes to emit the pre-planned physical layout and to keep the
+	// planned base relocation table.
+	layoutState *layoutWriterState
+}
+
+// layoutOrigin identifies the byte source a File was parsed from.
+type layoutOrigin struct {
+	src  io.ReaderAt
+	size int64
 }
 
 // Open opens the named file using os.Open and prepares it for use as a PE binary.
@@ -94,6 +113,13 @@ func NewFileFromMemory(r io.ReaderAt) (*File, error) {
 func newFileInternal(r io.ReaderAt, memoryMode bool) (*File, error) {
 
 	f := new(File)
+	f.memoryView = memoryMode
+	// Remember the source reader for ordinary file views so LayoutVariant can
+	// recover the exact original bytes. This only reads metadata; it never
+	// alters parsing behavior.
+	if !memoryMode {
+		f.layoutOrigin = snapshotOrigin(r)
+	}
 	sr := io.NewSectionReader(r, 0, 1<<63-1)
 
 	binary.Read(sr, binary.LittleEndian, &f.DosHeader)

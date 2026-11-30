@@ -12,6 +12,18 @@ func (f *File) prepareRelocationLayout() ([]byte, uint32, error) {
 		return nil, 0, err
 	}
 
+	if f.layoutState != nil {
+		// A layout variant already planned and reserved the .reloc placement in
+		// LayoutVariant. Preserve that placement: do not re-lay-out sections.
+		if err := f.layoutState.applyTo(f); err != nil {
+			return nil, 0, err
+		}
+		if len(f.COFFSymbols) > 0 {
+			return nil, 0, errors.New("pe: layout variant with COFF symbols")
+		}
+		return nil, 0, nil
+	}
+
 	relocData := f.buildBaseRelocationData()
 	relocSection := f.Section(".reloc")
 
@@ -20,8 +32,8 @@ func (f *File) prepareRelocationLayout() ([]byte, uint32, error) {
 		if relocSection == nil {
 			relocSection = &Section{
 				SectionHeader: SectionHeader{
-					Name:             ".reloc",
-					Characteristics:  IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_DISCARDABLE,
+					Name:                 ".reloc",
+					Characteristics:      IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_DISCARDABLE,
 					PointerToLineNumbers: 0,
 					NumberOfLineNumbers:  0,
 				},

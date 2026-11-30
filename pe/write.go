@@ -5,17 +5,18 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"sort"
 )
 
 func (peFile *File) Bytes() ([]byte, error) {
 	var bytesWritten uint64
 	peBuf := bytes.NewBuffer(nil)
 
+	planned := peFile.layoutState != nil
 	coffRelocData, coffRelocStart, err := peFile.prepareRelocationLayout()
 	if err != nil {
 		return nil, err
 	}
-
 	// write DOS header and stub
 	binary.Write(peBuf, binary.LittleEndian, peFile.DosHeader)
 	bytesWritten += uint64(binary.Size(peFile.DosHeader))
@@ -30,9 +31,23 @@ func (peFile *File) Bytes() ([]byte, error) {
 		bytesWritten += uint64(len(peFile.RichHeader))
 	}
 
-	// apply padding before PE header if necessary
-	if uint32(bytesWritten) != peFile.DosHeader.AddressOfNewExeHeader {
-		padding := make([]byte, peFile.DosHeader.AddressOfNewExeHeader-uint32(bytesWritten))
+	// main PE header at its declared offset
+	peHeaderOffset := int64(peFile.DosHeader.AddressOfNewExeHeader)
+	if peFile.layoutState != nil {
+		peHeaderOffset = peFile.layoutState.peHeaderOffset
+	}
+
+	// apply padding before PE header if necessary. Layout variants keep their
+	// planned e_lfanew; legacy files always rewrite the header at e_lfanew, so
+	// only a variant can hit the negative-padding case.
+	if int64(bytesWritten) != peHeaderOffset {
+		if int64(bytesWritten) > peHeaderOffset {
+			if !planned {
+				return nil, errors.New("pe: DOS header/stub exceeds e_lfanew")
+			}
+			return nil, errors.New("pe: layout header padding negative")
+		}
+		padding := make([]byte, peHeaderOffset-int64(bytesWritten))
 		binary.Write(peBuf, binary.LittleEndian, padding)
 		bytesWritten += uint64(len(padding))
 	}
@@ -101,7 +116,20 @@ func (peFile *File) Bytes() ([]byte, error) {
 	}
 
 	// write sections' data
-	for idx, sectionHeader := range sectionHeaders {
+	// A layout variant carries independent physical offsets, so its sections
+	// are emitted in ascending raw-offset order regardless of section-header
+	// order. Legacy files keep their existing section-order emission.
+	sectionOrder := make([]int, len(sectionHeaders))
+	for i := range sectionOrder {
+		sectionOrder[i] = i
+	}
+	if planned {
+		sort.SliceStable(sectionOrder, func(a, b int) bool {
+			return sectionHeaders[sectionOrder[a]].PointerToRawData < sectionHeaders[sectionOrder[b]].PointerToRawData
+		})
+	}
+	for _, idx := range sectionOrder {
+		sectionHeader := sectionHeaders[idx]
 		section := peFile.Sections[idx]
 		sectionData, err := section.Data()
 		if err != nil {
@@ -117,7 +145,7 @@ func (peFile *File) Bytes() ([]byte, error) {
 			bytesWritten += uint64(len(pad))
 		}
 		// if our shellcode insertion address is inside this section, insert it at the correct offset in sectionData
-		if peFile.InsertionAddr >= section.Offset && int64(peFile.InsertionAddr) < (int64(section.Offset)+int64(section.Size)-int64(len(peFile.InsertionBytes))) {
+		if !planned && peFile.InsertionAddr >= section.Offset && int64(peFile.InsertionAddr) < (int64(section.Offset)+int64(section.Size)-int64(len(peFile.InsertionBytes))) {
 			sectionData = append(sectionData, peFile.InsertionBytes[:]...)
 			datalen := len(sectionData)
 			if sectionHeader.SizeOfRawData > uint32(datalen) {
@@ -130,6 +158,31 @@ func (peFile *File) Bytes() ([]byte, error) {
 
 		binary.Write(peBuf, binary.LittleEndian, sectionData)
 		bytesWritten += uint64(len(sectionData))
+		if planned && sectionHeader.SizeOfRawData > uint32(len(sectionData)) {
+			// Layout variants keep original raw sizes; pad with zeros.
+			pad := make([]byte, sectionHeader.SizeOfRawData-uint32(len(sectionData)))
+			peBuf.Write(pad)
+			bytesWritten += uint64(len(pad))
+		}
+	}
+
+	if planned {
+		// The planned variant already placed every section and its relocation
+		// table. Emit any COFF relocation bytes without re-laying-out, then
+		// stop: supported variants have no symbols, string table, certificate,
+		// or overlay to append.
+		if len(coffRelocData) > 0 {
+			if bytesWritten < uint64(coffRelocStart) {
+				pad := make([]byte, uint64(coffRelocStart)-bytesWritten)
+				peBuf.Write(pad)
+				bytesWritten += uint64(len(pad))
+			}
+			peBuf.Write(coffRelocData)
+			bytesWritten += uint64(len(coffRelocData))
+		}
+		peData := peBuf.Bytes()
+		peData = peFile.layoutState.applyFault(peData)
+		return peData, nil
 	}
 
 	if len(coffRelocData) > 0 {
@@ -171,6 +224,13 @@ func (peFile *File) Bytes() ([]byte, error) {
 	bytesWritten += uint64(len(peFile.CertificateTable))
 
 	peData := peBuf.Bytes()
+
+	// A layout variant may carry one deliberately corrupted reference field.
+	// Apply it only to this call's output; the variant state is unchanged, so
+	// repeated serializations remain byte-identical.
+	if planned {
+		peData = peFile.layoutState.applyFault(peData)
+	}
 
 	// write the offset and size of the new Certificate Table if it changed
 	if newCertTableOffset != oldCertTableOffset || newCertTableSize != oldCertTableSize {
