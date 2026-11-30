@@ -1,0 +1,11 @@
+/opt/homebrew/bin/cmake -S/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo -B/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream --check-build-system CMakeFiles/Makefile.cmake 0
+/Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/Makefile2 libipt
+/opt/homebrew/bin/cmake -S/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo -B/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream --check-build-system CMakeFiles/Makefile.cmake 0
+/opt/homebrew/bin/cmake -E cmake_progress_start /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles 28
+/Library/Developer/CommandLineTools/usr/bin/make  -f CMakeFiles/Makefile2 libipt/CMakeFiles/libipt.dir/all
+/Library/Developer/CommandLineTools/usr/bin/make  -f libipt/CMakeFiles/libipt.dir/build.make libipt/CMakeFiles/libipt.dir/depend
+cd /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream && /opt/homebrew/bin/cmake -E cmake_depends "Unix Makefiles" /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/libipt /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/libipt.dir/DependInfo.cmake libipt
+/Library/Developer/CommandLineTools/usr/bin/make  -f libipt/CMakeFiles/libipt.dir/build.make libipt/CMakeFiles/libipt.dir/build
+make[3]: Nothing to be done for `libipt/CMakeFiles/libipt.dir/build'.
+[100%] Built target libipt
+/opt/homebrew/bin/cmake -E cmake_progress_start /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles 0

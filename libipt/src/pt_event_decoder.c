@@ -50,7 +50,7 @@ static int pt_evt_init_pkt_flags(struct pt_conf_flags *pflags,
 	return 0;
 }
 
-static int pt_evt_reset(struct pt_event_decoder *decoder)
+int pt_evt_reset(struct pt_event_decoder *decoder)
 {
 	if (!decoder)
 		return -pte_internal;
@@ -61,11 +61,225 @@ static int pt_evt_reset(struct pt_event_decoder *decoder)
 	decoder->enabled = 0;
 	decoder->bound = 0;
 	decoder->mode_exec_valid = 0;
+	decoder->psb_conv = 0;
 
 	pt_last_ip_init(&decoder->ip);
 	pt_time_init(&decoder->time);
 	pt_tcal_init(&decoder->tcal);
 	pt_evq_init(&decoder->evq);
+
+	return 0;
+}
+
+static inline int pt_evt_to_user(struct pt_event *uev, size_t size,
+				 const struct pt_event *ev);
+
+/* Forward declarations for the packet decoder and PSB+ header handlers. */
+static int pt_evt_decode_packet(struct pt_event_decoder *decoder,
+				const struct pt_config *config);
+
+static int pt_evt_header_fup(struct pt_event_decoder *decoder,
+			     const struct pt_packet_ip *packet,
+			     const struct pt_config *config);
+static int pt_evt_header_mode(struct pt_event_decoder *decoder,
+			      const struct pt_packet_mode *packet,
+			      const struct pt_config *config);
+static int pt_evt_header_pip(struct pt_event_decoder *decoder,
+			     const struct pt_packet_pip *packet);
+static int pt_evt_header_vmcs(struct pt_event_decoder *decoder,
+			      const struct pt_packet_vmcs *packet);
+static int pt_evt_header_mnt(struct pt_event_decoder *decoder,
+			     const struct pt_packet_mnt *packet);
+static int pt_evt_header_tsc(struct pt_event_decoder *decoder,
+			     const struct pt_packet_tsc *packet,
+			     const struct pt_config *config);
+static int pt_evt_header_cbr(struct pt_event_decoder *decoder,
+			     const struct pt_packet_cbr *packet,
+			     const struct pt_config *config);
+static int pt_evt_header_tma(struct pt_event_decoder *decoder,
+			     const struct pt_packet_tma *packet,
+			     const struct pt_config *config);
+static int pt_evt_header_mtc(struct pt_event_decoder *decoder,
+			     const struct pt_packet_mtc *packet,
+			     const struct pt_config *config);
+static int pt_evt_header_cyc(struct pt_event_decoder *decoder,
+			     const struct pt_packet_cyc *packet,
+			     const struct pt_config *config);
+
+/* Streaming decoder support.
+ *
+ * The streaming decoder manages packet boundaries and incremental packet
+ * decoding itself.  Rather than duplicating the event-binding rules, it
+ * drives the event decoder's packet-to-event state machine one packet at a
+ * time.  PSB+ headers are processed packet by packet so that a header may
+ * span as many input chunks as needed.
+ */
+
+int pt_evt_stream_begin(struct pt_event_decoder *decoder,
+			const struct pt_config *config)
+{
+	struct pt_event *ev;
+
+	if (!decoder || !config)
+		return -pte_internal;
+
+	/* We must not carry partial events across PSB. */
+	if (pt_evq_pending(&decoder->evq, UINT32_MAX))
+		return -pte_bad_context;
+
+	pt_last_ip_init(&decoder->ip);
+	decoder->enabled = 0;
+
+	/* Create the status update event whose type is filled in at PSBEND.
+	 *
+	 * The event stays at the head of the queue while header packets are
+	 * processed, possibly across multiple chunks.
+	 */
+	ev = pt_evq_enqueue(&decoder->evq, evb_psbend);
+	if (!ev)
+		return -pte_nomem;
+
+	ev->status_update = 1;
+
+	decoder->psb_conv = 1;
+
+	return 0;
+}
+
+int pt_evt_stream_header(struct pt_event_decoder *decoder,
+			 const struct pt_packet *packet,
+			 const struct pt_config *config)
+{
+	int errcode;
+
+	if (!decoder || !packet || !config)
+		return -pte_internal;
+
+	if (!decoder->psb_conv)
+		return -pte_bad_context;
+
+	switch (packet->type) {
+	case ppt_fup:
+		errcode = pt_evt_header_fup(decoder, &packet->payload.ip,
+					    config);
+		break;
+
+	case ppt_mode:
+		errcode = pt_evt_header_mode(decoder, &packet->payload.mode,
+					     config);
+		break;
+
+	case ppt_pip:
+		errcode = pt_evt_header_pip(decoder, &packet->payload.pip);
+		break;
+
+	case ppt_vmcs:
+		errcode = pt_evt_header_vmcs(decoder, &packet->payload.vmcs);
+		break;
+
+	case ppt_mnt:
+		errcode = pt_evt_header_mnt(decoder, &packet->payload.mnt);
+		break;
+
+	case ppt_tsc:
+		errcode = pt_evt_header_tsc(decoder, &packet->payload.tsc,
+					    config);
+		break;
+
+	case ppt_cbr:
+		errcode = pt_evt_header_cbr(decoder, &packet->payload.cbr,
+					    config);
+		break;
+
+	case ppt_tma:
+		errcode = pt_evt_header_tma(decoder, &packet->payload.tma,
+					    config);
+		break;
+
+	case ppt_mtc:
+		errcode = pt_evt_header_mtc(decoder, &packet->payload.mtc,
+					    config);
+		break;
+
+	case ppt_cyc:
+		errcode = pt_evt_header_cyc(decoder, &packet->payload.cyc,
+					    config);
+		break;
+
+	case ppt_pad:
+		errcode = 0;
+		break;
+
+	default:
+		errcode = -pte_bad_context;
+		break;
+	}
+
+	return errcode;
+}
+
+int pt_evt_stream_psbend(struct pt_event_decoder *decoder,
+			 const struct pt_config *config)
+{
+	struct pt_event *ev;
+
+	if (!decoder || !config)
+		return -pte_internal;
+
+	if (!decoder->psb_conv)
+		return -pte_bad_context;
+
+	ev = pt_evq_peek(&decoder->evq, evb_psbend);
+	if (!ev)
+		return -pte_internal;
+
+	if (decoder->enabled)
+		ev->type = ptev_enabled;
+	else {
+		ev->type = ptev_disabled;
+		ev->ip_suppressed = 1;
+	}
+
+	/* PSBEND completes the header; subsequent decodes drain the queued
+	 * status update events via pt_evt_decode_psbend().
+	 */
+	decoder->psb_conv = 0;
+
+	return 0;
+}
+
+int pt_evt_stream_decode(struct pt_event_decoder *decoder,
+			 const struct pt_config *config)
+{
+	if (!decoder || !config)
+		return -pte_internal;
+
+	return pt_evt_decode_packet(decoder, config);
+}
+
+int pt_evt_stream_event(struct pt_event_decoder *decoder,
+			struct pt_event *uev, size_t size,
+			const struct pt_config *config)
+{
+	struct pt_event *ev;
+	int status;
+
+	if (!decoder || !uev || !config)
+		return -pte_invalid;
+
+	/* Only the standard event layout is supported. */
+	if (size != sizeof(struct pt_event))
+		return -pte_invalid;
+
+	ev = decoder->event;
+	if (!ev)
+		return -pte_internal;
+
+	decoder->event = NULL;
+
+	status = pt_evt_to_user(uev, size, ev);
+	if (status < 0)
+		return status;
 
 	return 0;
 }
@@ -105,6 +319,7 @@ void pt_evt_decoder_fini(struct pt_event_decoder *decoder)
 
 	pt_pkt_decoder_fini(&decoder->pacdec);
 }
+
 
 struct pt_event_decoder *pt_evt_alloc_decoder(const struct pt_config *config)
 {
@@ -296,10 +511,11 @@ static int pt_evt_apply_header_tsc(struct pt_time *time,
 }
 
 static int pt_evt_header_tsc(struct pt_event_decoder *decoder,
-			     const struct pt_packet_tsc *packet)
+			     const struct pt_packet_tsc *packet,
+			     const struct pt_config *config)
 {
 	return pt_evt_apply_header_tsc(&decoder->time, &decoder->tcal, packet,
-				       pt_evt_config(decoder));
+				       config);
 }
 
 static int pt_evt_apply_tsc(struct pt_time *time, struct pt_time_cal *tcal,
@@ -326,12 +542,13 @@ static int pt_evt_apply_tsc(struct pt_time *time, struct pt_time_cal *tcal,
 }
 
 static int pt_evt_decode_tsc(struct pt_event_decoder *decoder,
-			     const struct pt_packet_tsc *packet)
+			     const struct pt_packet_tsc *packet,
+			     const struct pt_config *config)
 {
 	int errcode;
 
 	errcode = pt_evt_apply_tsc(&decoder->time, &decoder->tcal, packet,
-				   pt_evt_config(decoder));
+				   config);
 	if (errcode < 0)
 		return errcode;
 
@@ -366,7 +583,8 @@ static int pt_evt_apply_header_cbr(struct pt_time *time,
 }
 
 static int pt_evt_header_cbr(struct pt_event_decoder *decoder,
-			     const struct pt_packet_cbr *packet)
+			     const struct pt_packet_cbr *packet,
+			     const struct pt_config *config)
 {
 	struct pt_event *ev;
 	int errcode;
@@ -375,7 +593,7 @@ static int pt_evt_header_cbr(struct pt_event_decoder *decoder,
 		return -pte_internal;
 
 	errcode = pt_evt_apply_header_cbr(&decoder->time, &decoder->tcal,
-					  packet, pt_evt_config(decoder));
+					  packet, config);
 	if (errcode < 0)
 		return errcode;
 
@@ -417,7 +635,8 @@ static int pt_evt_apply_cbr(struct pt_time *time, struct pt_time_cal *tcal,
 }
 
 static int pt_evt_decode_cbr(struct pt_event_decoder *decoder,
-			     const struct pt_packet_cbr *packet)
+			     const struct pt_packet_cbr *packet,
+			     const struct pt_config *config)
 {
 	struct pt_event *ev;
 	int errcode;
@@ -426,7 +645,7 @@ static int pt_evt_decode_cbr(struct pt_event_decoder *decoder,
 		return -pte_internal;
 
 	errcode = pt_evt_apply_cbr(&decoder->time, &decoder->tcal, packet,
-				   pt_evt_config(decoder));
+				   config);
 	if (errcode < 0)
 		return errcode;
 
@@ -468,19 +687,21 @@ static int pt_evt_apply_tma(struct pt_time *time, struct pt_time_cal *tcal,
 }
 
 static int pt_evt_header_tma(struct pt_event_decoder *decoder,
-			     const struct pt_packet_tma *packet)
+			     const struct pt_packet_tma *packet,
+			     const struct pt_config *config)
 {
 	return pt_evt_apply_tma(&decoder->time, &decoder->tcal, packet,
-				pt_evt_config(decoder));
+				config);
 }
 
 static int pt_evt_decode_tma(struct pt_event_decoder *decoder,
-			     const struct pt_packet_tma *packet)
+			     const struct pt_packet_tma *packet,
+			     const struct pt_config *config)
 {
 	int errcode;
 
 	errcode = pt_evt_apply_tma(&decoder->time, &decoder->tcal, packet,
-				   pt_evt_config(decoder));
+				   config);
 	if (errcode < 0)
 		return errcode;
 
@@ -511,19 +732,21 @@ static int pt_evt_apply_mtc(struct pt_time *time, struct pt_time_cal *tcal,
 }
 
 static int pt_evt_header_mtc(struct pt_event_decoder *decoder,
-			     const struct pt_packet_mtc *packet)
+			     const struct pt_packet_mtc *packet,
+			     const struct pt_config *config)
 {
 	return pt_evt_apply_mtc(&decoder->time, &decoder->tcal, packet,
-				pt_evt_config(decoder));
+				config);
 }
 
 static int pt_evt_decode_mtc(struct pt_event_decoder *decoder,
-			     const struct pt_packet_mtc *packet)
+			     const struct pt_packet_mtc *packet,
+			     const struct pt_config *config)
 {
 	int errcode;
 
 	errcode = pt_evt_apply_mtc(&decoder->time, &decoder->tcal, packet,
-				   pt_evt_config(decoder));
+				   config);
 	if (errcode < 0)
 		return errcode;
 
@@ -568,19 +791,21 @@ static int pt_evt_apply_cyc(struct pt_time *time, struct pt_time_cal *tcal,
 }
 
 static int pt_evt_header_cyc(struct pt_event_decoder *decoder,
-			     const struct pt_packet_cyc *packet)
+			     const struct pt_packet_cyc *packet,
+			     const struct pt_config *config)
 {
 	return pt_evt_apply_cyc(&decoder->time, &decoder->tcal, packet,
-				pt_evt_config(decoder));
+				config);
 }
 
 static int pt_evt_decode_cyc(struct pt_event_decoder *decoder,
-			     const struct pt_packet_cyc *packet)
+			     const struct pt_packet_cyc *packet,
+			     const struct pt_config *config)
 {
 	int errcode;
 
 	errcode = pt_evt_apply_cyc(&decoder->time, &decoder->tcal, packet,
-				   pt_evt_config(decoder));
+				   config);
 	if (errcode < 0)
 		return errcode;
 
@@ -639,20 +864,16 @@ static int pt_evt_check_bdm70(struct pt_event_decoder *decoder)
 }
 
 static int pt_evt_header_fup(struct pt_event_decoder *decoder,
-			     const struct pt_packet_ip *packet)
+			     const struct pt_packet_ip *packet,
+			     const struct pt_config *config)
 {
-	const struct pt_config *config;
 	unsigned int enabled;
 	int errcode;
 
-	if (!decoder || !packet)
+	if (!decoder || !packet || !config)
 		return -pte_internal;
 
 	enabled = (packet->ipc != pt_ipc_suppressed);
-
-	config = pt_evt_config(decoder);
-	if (!config)
-		return -pte_internal;
 
 	if (config->errata.bdm70) {
 		errcode = pt_evt_check_bdm70(decoder);
@@ -669,7 +890,8 @@ static int pt_evt_header_fup(struct pt_event_decoder *decoder,
 }
 
 static int pt_evt_header_mode(struct pt_event_decoder *decoder,
-			      const struct pt_packet_mode *packet)
+			      const struct pt_packet_mode *packet,
+			      const struct pt_config *config)
 {
 	struct pt_event *ev;
 
@@ -687,7 +909,7 @@ static int pt_evt_header_mode(struct pt_event_decoder *decoder,
 			/* The iflag status may be inconsistent unless Event
 			 * Tracing is enabled as we would not get all updates.
 			 */
-			if (decoder->flags.variant.event.enable_iflags_events &&
+			if (config->flags.variant.event.enable_iflags_events &&
 			    (decoder->iflag != packet->bits.exec.iflag))
 				return -pte_bad_status_update;
 
@@ -712,7 +934,7 @@ static int pt_evt_header_mode(struct pt_event_decoder *decoder,
 		ev->variant.exec_mode.mode =
 			pt_get_exec_mode(&packet->bits.exec);
 
-		if (decoder->flags.variant.event.enable_iflags_events) {
+		if (config->flags.variant.event.enable_iflags_events) {
 			ev = pt_evq_enqueue(&decoder->evq, evb_psbend);
 			if (!ev)
 				return -pte_nomem;
@@ -739,7 +961,8 @@ static int pt_evt_header_mode(struct pt_event_decoder *decoder,
 }
 
 static int pt_evt_decode_mode_exec(struct pt_event_decoder *decoder,
-				   const struct pt_packet_mode_exec *packet)
+				   const struct pt_packet_mode_exec *packet,
+				   const struct pt_config *config)
 {
 	struct pt_event *ev;
 	int nevents;
@@ -777,7 +1000,7 @@ static int pt_evt_decode_mode_exec(struct pt_event_decoder *decoder,
 		nevents += 1;
 	}
 
-	if (decoder->flags.variant.event.enable_iflags_events &&
+	if (config->flags.variant.event.enable_iflags_events &&
 	    (!decoder->mode_exec_valid || (decoder->iflag != packet->iflag))) {
 		ev = pt_evq_enqueue(&decoder->evq, evb_tip | evb_fup_bound);
 		if (!ev)
@@ -804,10 +1027,13 @@ static int pt_evt_decode_mode_exec(struct pt_event_decoder *decoder,
 }
 
 static int pt_evt_decode_mode_tsx(struct pt_event_decoder *decoder,
-				  const struct pt_packet_mode_tsx *packet)
+				  const struct pt_packet_mode_tsx *packet,
+				  const struct pt_config *config)
 {
 	struct pt_event *ev;
 	int errcode;
+
+	(void) config;
 
 	if (!decoder || !packet)
 		return -pte_internal;
@@ -846,7 +1072,8 @@ static int pt_evt_decode_mode_tsx(struct pt_event_decoder *decoder,
 }
 
 static int pt_evt_decode_mode(struct pt_event_decoder *decoder,
-			      const struct pt_packet_mode *packet)
+			      const struct pt_packet_mode *packet,
+			      const struct pt_config *config)
 {
 	if (!packet)
 		return -pte_internal;
@@ -854,11 +1081,11 @@ static int pt_evt_decode_mode(struct pt_event_decoder *decoder,
 	switch (packet->leaf) {
 	case pt_mol_exec:
 		return pt_evt_decode_mode_exec(decoder,
-					       &packet->bits.exec);
+					       &packet->bits.exec, config);
 
 	case pt_mol_tsx:
 		return pt_evt_decode_mode_tsx(decoder,
-					      &packet->bits.tsx);
+					      &packet->bits.tsx, config);
 	}
 
 	return -pte_bad_opc;
@@ -1266,13 +1493,14 @@ static int pt_evt_decode_ptw(struct pt_event_decoder *decoder,
  *
  * Returns one on success, a negative pt_error_code otherwise.
  */
-static int pt_evt_decode_psb(struct pt_event_decoder *decoder)
+static int pt_evt_decode_psb(struct pt_event_decoder *decoder,
+			     const struct pt_config *config)
 {
 	const struct pt_packet *packet;
 	struct pt_event *ev;
 	int errcode;
 
-	if (!decoder)
+	if (!decoder || !config)
 		return -pte_internal;
 
 	/* We must not carry partial events across PSB. */
@@ -1302,12 +1530,14 @@ static int pt_evt_decode_psb(struct pt_event_decoder *decoder)
 		switch (packet->type) {
 		case ppt_fup:
 			errcode = pt_evt_header_fup(decoder,
-						    &packet->payload.ip);
+						    &packet->payload.ip,
+						    config);
 			break;
 
 		case ppt_mode:
 			errcode = pt_evt_header_mode(decoder,
-						     &packet->payload.mode);
+						     &packet->payload.mode,
+						     config);
 			break;
 
 		case ppt_pip:
@@ -1327,27 +1557,32 @@ static int pt_evt_decode_psb(struct pt_event_decoder *decoder)
 
 		case ppt_tsc:
 			errcode = pt_evt_header_tsc(decoder,
-						    &packet->payload.tsc);
+						    &packet->payload.tsc,
+						    config);
 			break;
 
 		case ppt_cbr:
 			errcode = pt_evt_header_cbr(decoder,
-						    &packet->payload.cbr);
+						    &packet->payload.cbr,
+						    config);
 			break;
 
 		case ppt_tma:
 			errcode = pt_evt_header_tma(decoder,
-						    &packet->payload.tma);
+						    &packet->payload.tma,
+						    config);
 			break;
 
 		case ppt_mtc:
 			errcode = pt_evt_header_mtc(decoder,
-						    &packet->payload.mtc);
+						    &packet->payload.mtc,
+						    config);
 			break;
 
 		case ppt_cyc:
 			errcode = pt_evt_header_cyc(decoder,
-						    &packet->payload.cyc);
+						    &packet->payload.cyc,
+						    config);
 			break;
 
 		case ppt_psbend:
@@ -1357,6 +1592,8 @@ static int pt_evt_decode_psb(struct pt_event_decoder *decoder)
 				ev->type = ptev_disabled;
 				ev->ip_suppressed = 1;
 			}
+
+			decoder->psb_conv = 0;
 
 			return 1;
 
@@ -1378,6 +1615,9 @@ static int pt_evt_decode_psb(struct pt_event_decoder *decoder)
 				if (head != ev)
 					return -pte_internal;
 			}
+
+			/* The header is complete, whichever status we got. */
+			decoder->psb_conv = 0;
 
 			return 1;
 		}
@@ -1414,7 +1654,7 @@ static int pt_evt_start(struct pt_event_decoder *decoder)
 
 	switch (decoder->packet.type) {
 	case ppt_psb:
-		errcode = pt_evt_decode_psb(decoder);
+		errcode = pt_evt_decode_psb(decoder, pt_evt_config(decoder));
 		if (errcode < 0)
 			return errcode;
 
@@ -1616,17 +1856,13 @@ static int pt_evt_decode_psbend(struct pt_event_decoder *decoder)
 }
 
 static int pt_evt_decode_fup(struct pt_event_decoder *decoder,
-			     const struct pt_packet_ip *packet)
+			     const struct pt_packet_ip *packet,
+			     const struct pt_config *config)
 {
-	const struct pt_config *config;
 	struct pt_event *ev;
 	int errcode, status;
 
-	if (!decoder || !packet)
-		return -pte_internal;
-
-	config = pt_evt_config(decoder);
-	if (!config)
+	if (!decoder || !packet || !config)
 		return -pte_internal;
 
 	errcode = pt_last_ip_update_ip(&decoder->ip, packet, config);
@@ -1850,7 +2086,7 @@ static int pt_evt_decode_fup(struct pt_event_decoder *decoder,
 	case ptev_ignore:
 		decoder->event = NULL;
 
-		return pt_evt_decode_fup(decoder, packet);
+		return pt_evt_decode_fup(decoder, packet, config);
 
 	case ptev_trig:
 		errcode = pt_evt_event_time(ev, &decoder->time);
@@ -2983,19 +3219,19 @@ static int pt_evt_decode_tip_event(struct pt_event_decoder *decoder)
 }
 
 static int pt_evt_decode_tip(struct pt_event_decoder *decoder,
-			     const struct pt_packet_ip *packet)
+			     const struct pt_packet_ip *packet,
+			     const struct pt_config *config)
 {
 	struct pt_event *ev;
 	int errcode;
 
-	if (!decoder || !packet)
+	if (!decoder || !packet || !config)
 		return -pte_internal;
 
 	if (!decoder->enabled)
 		return -pte_bad_context;
 
-	errcode = pt_last_ip_update_ip(&decoder->ip, packet,
-				       pt_evt_config(decoder));
+	errcode = pt_last_ip_update_ip(&decoder->ip, packet, config);
 	if (errcode < 0)
 		return errcode;
 
@@ -3041,7 +3277,7 @@ static int pt_evt_decode_tip(struct pt_event_decoder *decoder,
 	case ptev_ignore:
 		decoder->event = NULL;
 
-		return pt_evt_decode_tip(decoder, packet);
+		return pt_evt_decode_tip(decoder, packet, config);
 
 	default:
 		errcode = -pte_bad_context;
@@ -3055,16 +3291,16 @@ static int pt_evt_decode_tip(struct pt_event_decoder *decoder,
 }
 
 static int pt_evt_decode_tip_pge(struct pt_event_decoder *decoder,
-				 const struct pt_packet_ip *packet)
+				 const struct pt_packet_ip *packet,
+				 const struct pt_config *config)
 {
 	struct pt_event *ev;
 	int errcode;
 
-	if (!decoder || !packet)
+	if (!decoder || !packet || !config)
 		return -pte_internal;
 
-	errcode = pt_last_ip_update_ip(&decoder->ip, packet,
-				       pt_evt_config(decoder));
+	errcode = pt_last_ip_update_ip(&decoder->ip, packet, config);
 	if (errcode < 0)
 		return errcode;
 
@@ -3112,7 +3348,7 @@ static int pt_evt_decode_tip_pge(struct pt_event_decoder *decoder,
 	case ptev_ignore:
 		decoder->event = NULL;
 
-		return pt_evt_decode_tip_pge(decoder, packet);
+		return pt_evt_decode_tip_pge(decoder, packet, config);
 
 	default:
 		errcode = -pte_bad_context;
@@ -3126,16 +3362,16 @@ static int pt_evt_decode_tip_pge(struct pt_event_decoder *decoder,
 }
 
 static int pt_evt_decode_tip_pgd(struct pt_event_decoder *decoder,
-				 const struct pt_packet_ip *packet)
+				 const struct pt_packet_ip *packet,
+				 const struct pt_config *config)
 {
 	struct pt_event *ev;
 	int errcode;
 
-	if (!decoder || !packet)
+	if (!decoder || !packet || !config)
 		return -pte_internal;
 
-	errcode = pt_last_ip_update_ip(&decoder->ip, packet,
-				       pt_evt_config(decoder));
+	errcode = pt_last_ip_update_ip(&decoder->ip, packet, config);
 	if (errcode < 0)
 		return errcode;
 
@@ -3947,7 +4183,8 @@ static int pt_evt_handle_srf76(struct pt_event_decoder *decoder)
 			 * packets bound to it.
 			 */
 			status = pt_evt_decode_fup(&evdec,
-						    &evdec.packet.payload.ip);
+						    &evdec.packet.payload.ip,
+						    pt_evt_config(&evdec));
 			if (status != 0) {
 				if (status < 0)
 					return status;
@@ -4001,7 +4238,8 @@ static int pt_evt_handle_srf76(struct pt_event_decoder *decoder)
 
 		case ppt_tsc:
 			status = pt_evt_decode_tsc(&evdec,
-						    &evdec.packet.payload.tsc);
+						    &evdec.packet.payload.tsc,
+						    pt_evt_config(&evdec));
 			if (status <= 0) {
 				if (!status)
 					status = -pte_internal;
@@ -4012,7 +4250,8 @@ static int pt_evt_handle_srf76(struct pt_event_decoder *decoder)
 
 		case ppt_tma:
 			status = pt_evt_decode_tma(&evdec,
-						    &evdec.packet.payload.tma);
+						    &evdec.packet.payload.tma,
+						    pt_evt_config(&evdec));
 			if (status <= 0) {
 				if (!status)
 					status = -pte_internal;
@@ -4023,7 +4262,8 @@ static int pt_evt_handle_srf76(struct pt_event_decoder *decoder)
 
 		case ppt_mtc:
 			status = pt_evt_decode_mtc(&evdec,
-						    &evdec.packet.payload.mtc);
+						    &evdec.packet.payload.mtc,
+						    pt_evt_config(&evdec));
 			if (status <= 0) {
 				if (!status)
 					status = -pte_internal;
@@ -4034,7 +4274,8 @@ static int pt_evt_handle_srf76(struct pt_event_decoder *decoder)
 
 		case ppt_cyc:
 			status = pt_evt_decode_cyc(&evdec,
-						    &evdec.packet.payload.cyc);
+						    &evdec.packet.payload.cyc,
+						    pt_evt_config(&evdec));
 			if (status <= 0) {
 				if (!status)
 					status = -pte_internal;
@@ -4047,13 +4288,13 @@ static int pt_evt_handle_srf76(struct pt_event_decoder *decoder)
 }
 
 static int pt_evt_decode_pip(struct pt_event_decoder *decoder,
-			     const struct pt_packet_pip *packet)
+			     const struct pt_packet_pip *packet,
+			     const struct pt_config *config)
 {
-	const struct pt_config *config;
 	struct pt_event *ev;
 	int errcode;
 
-	if (!decoder || !packet)
+	if (!decoder || !packet || !config)
 		return -pte_internal;
 
 	/* PIP is standalone or binds to the same TIP as an unbound FUP.
@@ -4073,10 +4314,6 @@ static int pt_evt_decode_pip(struct pt_event_decoder *decoder,
 
 		return 1;
 	}
-
-	config = pt_evt_config(decoder);
-	if (!config)
-		return -pte_internal;
 
 	/* PIP may get re-ordered with a VMENTRY event. */
 	if (config->errata.srf76) {
@@ -4109,12 +4346,13 @@ static int pt_evt_decode_unknown(struct pt_event_decoder *decoder,
 	return 1;
 }
 
-static int pt_evt_decode_packet(struct pt_event_decoder *decoder)
+static int pt_evt_decode_packet(struct pt_event_decoder *decoder,
+				const struct pt_config *config)
 {
 	const struct pt_packet *packet;
 	int errcode;
 
-	if (!decoder)
+	if (!decoder || !config)
 		return -pte_internal;
 
 	packet = &decoder->packet;
@@ -4124,53 +4362,61 @@ static int pt_evt_decode_packet(struct pt_event_decoder *decoder)
 		return pt_evt_decode_tnt(decoder, &packet->payload.tnt);
 
 	case ppt_cyc:
-		return pt_evt_decode_cyc(decoder, &packet->payload.cyc);
+		return pt_evt_decode_cyc(decoder, &packet->payload.cyc,
+					 config);
 
 	case ppt_pad:
 		return 1;
 
 	case ppt_fup:
-		return pt_evt_decode_fup(decoder, &packet->payload.ip);
+		return pt_evt_decode_fup(decoder, &packet->payload.ip, config);
 
 	case ppt_tip:
-		return pt_evt_decode_tip(decoder, &packet->payload.ip);
+		return pt_evt_decode_tip(decoder, &packet->payload.ip, config);
 
 	case ppt_mtc:
-		return pt_evt_decode_mtc(decoder, &packet->payload.mtc);
+		return pt_evt_decode_mtc(decoder, &packet->payload.mtc,
+					 config);
 
 	case ppt_tsc:
-		return pt_evt_decode_tsc(decoder, &packet->payload.tsc);
+		return pt_evt_decode_tsc(decoder, &packet->payload.tsc,
+					 config);
 
 	case ppt_cbr:
-		return pt_evt_decode_cbr(decoder, &packet->payload.cbr);
+		return pt_evt_decode_cbr(decoder, &packet->payload.cbr,
+					 config);
 
 	case ppt_tma:
-		return pt_evt_decode_tma(decoder, &packet->payload.tma);
+		return pt_evt_decode_tma(decoder, &packet->payload.tma,
+					 config);
 
 	case ppt_mode:
-		return pt_evt_decode_mode(decoder, &packet->payload.mode);
+		return pt_evt_decode_mode(decoder, &packet->payload.mode,
+					  config);
 
 	case ppt_pip:
-		return pt_evt_decode_pip(decoder, &packet->payload.pip);
+		return pt_evt_decode_pip(decoder, &packet->payload.pip, config);
 
 	case ppt_ptw:
 		return pt_evt_decode_ptw(decoder, &packet->payload.ptw);
 
 	case ppt_psb:
-		errcode = pt_evt_decode_psb(decoder);
+		errcode = pt_evt_decode_psb(decoder, config);
 		if (errcode <= 0)
 			return errcode;
 
-		return pt_evt_decode_packet(decoder);
+		return pt_evt_decode_packet(decoder, config);
 
 	case ppt_psbend:
 		return pt_evt_decode_psbend(decoder);
 
 	case ppt_tip_pge:
-		return pt_evt_decode_tip_pge(decoder, &packet->payload.ip);
+		return pt_evt_decode_tip_pge(decoder, &packet->payload.ip,
+					     config);
 
 	case ppt_tip_pgd:
-		return pt_evt_decode_tip_pgd(decoder, &packet->payload.ip);
+		return pt_evt_decode_tip_pgd(decoder, &packet->payload.ip,
+					     config);
 
 	case ppt_exstop:
 		return pt_evt_decode_exstop(decoder, &packet->payload.exstop);
@@ -4243,15 +4489,16 @@ static int pt_evt_decode_packet(struct pt_event_decoder *decoder)
  *
  * Returns zero on success, a negative pt_error_code otherwise.
  */
-static int pt_evt_fetch_event(struct pt_event_decoder *decoder)
+static int pt_evt_fetch_event(struct pt_event_decoder *decoder,
+			      const struct pt_config *config)
 {
 	int errcode;
 
-	if (!decoder)
+	if (!decoder || !config)
 		return -pte_internal;
 
 	for (;;) {
-		errcode = pt_evt_decode_packet(decoder);
+		errcode = pt_evt_decode_packet(decoder, config);
 		if (errcode <= 0)
 			break;
 
@@ -4304,7 +4551,7 @@ int pt_evt_next(struct pt_event_decoder *decoder, struct pt_event *uev,
 	if (!decoder || !uev)
 		return -pte_invalid;
 
-	errcode = pt_evt_fetch_event(decoder);
+	errcode = pt_evt_fetch_event(decoder, pt_evt_config(decoder));
 	if (errcode < 0)
 		return errcode;
 

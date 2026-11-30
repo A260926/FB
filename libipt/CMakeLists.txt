@@ -26,6 +26,7 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 include_directories(
+  include
   internal/include
 )
 
@@ -58,6 +59,7 @@ set(LIBIPT_FILES
   src/pt_block_decoder.c
   src/pt_block_cache.c
   src/pt_msec_cache.c
+  src/pt_stream_decoder.c
 )
 
 if (CMAKE_HOST_UNIX)

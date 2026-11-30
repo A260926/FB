@@ -1,0 +1,1 @@
+/usr/bin/cc  -fvisibility=hidden -Wno-disabled-macro-expansion -Wno-covered-switch-default -Wno-switch-enum -Wno-cast-align -Wno-padded -Wno-switch-default -Wno-unsafe-buffer-usage -Wl,-search_paths_first -Wl,-headerpad_max_install_names "CMakeFiles/ptunit-cpu.dir/test/src/ptunit-cpu.c.o" "CMakeFiles/ptunit-cpu.dir/src/pt_cpu.c.o" -o ../bin/ptunit-cpu  ../lib/libptunit.a

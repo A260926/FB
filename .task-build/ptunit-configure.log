@@ -1,0 +1,22 @@
+-- The C compiler identification is AppleClang 21.0.0.21000334
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Found UnixCommands: /bin/bash
+-- The CXX compiler identification is AppleClang 21.0.0.21000334
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test HAVE_C_Wno_switch_default
+-- Performing Test HAVE_C_Wno_switch_default - Success
+-- Performing Test HAVE_C_Wno_unsafe_buffer_usage
+-- Performing Test HAVE_C_Wno_unsafe_buffer_usage - Success
+-- Performing Test HAVE_C_Wno_debug_disables_optimization
+-- Performing Test HAVE_C_Wno_debug_disables_optimization - Failed
+-- Configuring done (0.8s)
+-- Generating done (0.1s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/ptunit

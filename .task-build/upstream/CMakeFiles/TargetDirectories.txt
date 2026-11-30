@@ -1,0 +1,13 @@
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/CMakeFiles/install/strip.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/libipt.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FSD21167518661U54319/attempts/20261130T160717290449Z/repo/.task-build/upstream/libipt/CMakeFiles/install/strip.dir

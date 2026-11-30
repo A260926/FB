@@ -1,0 +1,30 @@
+PT_STREAM_DEMO events=1
+CASE splits single checks=5
+CASE splits every-byte-split checks=425
+CASE splits compare-old checks=8
+CASE splits stats-retention checks=90
+CASE splits packet-once checks=8
+CASE splits psb-span checks=264
+CASE splits compressed-ip checks=459
+CASE splits overwrite checks=8
+CASE splits long-stream checks=10363
+GROUP splits cases=9 checks=11630 COMPLETE
+CASE binding mode-exec-tip checks=12
+CASE binding mode-tsx-fup checks=9
+CASE binding multi-event checks=8
+GROUP binding cases=3 checks=29 COMPLETE
+CASE backpressure one-slot checks=9
+CASE backpressure zero-capacity checks=5
+CASE backpressure repeat checks=37
+GROUP backpressure cases=3 checks=51 COMPLETE
+CASE finish minimal checks=2
+CASE finish trailing-packet checks=5
+CASE finish open-psb checks=2
+CASE finish unbound-event checks=1
+CASE finish after-done checks=4
+CASE finish reset checks=9
+CASE finish error-no-resync checks=5
+GROUP finish cases=7 checks=28 COMPLETE
+TARGET_COMPLETE cases=22
+BASELINE events=3 enabled_ip=1000 tip_ip=1010 tsc=1000
+BASELINE encoded_bytes=38

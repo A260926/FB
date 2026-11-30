@@ -1,0 +1,1 @@
+/usr/bin/c++ -Wl,-search_paths_first -Wl,-headerpad_max_install_names "CMakeFiles/ptunit-cpp.dir/test/src/ptunit-cpp.cpp.o" -o ../bin/ptunit-cpp  ../lib/libptunit.a ../lib/libipt.a

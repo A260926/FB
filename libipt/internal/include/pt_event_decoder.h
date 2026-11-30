@@ -115,6 +115,16 @@ struct pt_event_decoder {
 	 *   standalone packet once events have been processed.
 	 */
 	unsigned int bound:1;
+
+	/* - the named status update event at the head of the PSB+ queue.
+	 *
+	 * While processing a PSB+ header, new packets may show up in the
+	 * following decodes.  Stream decoders process PSB+ incrementally, so
+	 * the header spans multiple calls; this field remembers the event
+	 * created at the start of PSB+ so we do not repeat initializing the
+	 * status update.
+	 */
+	unsigned int psb_conv:1;
 };
 
 /* A special, internal-only event type used for binding packets without
@@ -138,6 +148,65 @@ extern int pt_evt_decoder_init(struct pt_event_decoder *decoder,
 
 /* Finalize the event decoder. */
 extern void pt_evt_decoder_fini(struct pt_event_decoder *decoder);
+
+/* Reset the event decoder.
+ *
+ * Clears the packet, state, and event queue.  This is used by streaming
+ * decoders that manage their own packet decoding.
+ *
+ * Returns zero on success, a negative error code otherwise.
+ */
+extern int pt_evt_reset(struct pt_event_decoder *decoder);
+
+/* Decode the current packet.
+ *
+ * Uses @config for {en,de}coding decisions.  This is the streaming decoder
+ * entry point that decodes a packet that has been set up in @decoder's
+ * @packet field, without fetching the next packet.
+ *
+ * Returns one if the packet was processed and no event was produced.
+ * Returns zero if an event was produced (in @decoder's @event field).
+ * Returns a negative pt_error_code otherwise.
+ */
+extern int pt_evt_stream_decode(struct pt_event_decoder *decoder,
+				const struct pt_config *config);
+
+/* Check whether the current packet produced an event.
+/* Convert the current event into a user event.
+ *
+ * Consumes @decoder's @event field and copies it into @uev, zeroing bytes
+ * outside the standard event size.
+ *
+ * Returns zero on success, a negative pt_error_code otherwise.
+ */
+extern int pt_evt_stream_event(struct pt_event_decoder *decoder,
+			       struct pt_event *uev, size_t size,
+			       const struct pt_config *config);
+
+/* Returns one while a PSB+ header is being processed incrementally.
+/* Begin processing a PSB+ header.
+ *
+ * Creates the status update event that is completed at PSBEND.
+ *
+ * Returns zero on success, a negative pt_error_code otherwise.
+ */
+extern int pt_evt_stream_begin(struct pt_event_decoder *decoder,
+				   const struct pt_config *config);
+
+/* Process a packet inside PSB+.
+ *
+ * Returns zero on success, a negative pt_error_code otherwise.
+ */
+extern int pt_evt_stream_header(struct pt_event_decoder *decoder,
+				const struct pt_packet *packet,
+				const struct pt_config *config);
+
+/* Process PSBEND, completing the PSB+ header.
+ *
+ * Returns zero on success, a negative pt_error_code otherwise.
+ */
+extern int pt_evt_stream_psbend(struct pt_event_decoder *decoder,
+				const struct pt_config *config);
 
 static inline const struct pt_config *
 pt_evt_config(const struct pt_event_decoder *decoder)

@@ -1,0 +1,2 @@
+/usr/bin/ar qc ../lib/libptunit.a CMakeFiles/ptunit.dir/src/ptunit.c.o CMakeFiles/ptunit.dir/src/posix/ptunit_mkfile.c.o
+/usr/bin/ranlib ../lib/libptunit.a
