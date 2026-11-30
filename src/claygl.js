@@ -118,6 +118,7 @@ import library$98 from './shader/library';
 import registerBuiltinCompositor$99 from './shader/registerBuiltinCompositor';
 import light$100 from './shader/source/header/light';
 import Skeleton$101 from './Skeleton';
+import SkinPaletteCodec$120 from './SkinPaletteCodec';
 import StandardMaterial$102 from './StandardMaterial';
 import StaticGeometry$103 from './StaticGeometry';
 import Texture$104 from './Texture';
@@ -338,6 +339,7 @@ var shader = {
 export { shader };
 
 export { Skeleton$101 as Skeleton };
+export { SkinPaletteCodec$120 as SkinPaletteCodec };
 export { StandardMaterial$102 as StandardMaterial };
 export { StaticGeometry$103 as StaticGeometry };
 export { Texture$104 as Texture };

@@ -1,5 +1,6 @@
 import lightEssl from './source/header/light';
 import utilEssl from './source/util.glsl.js';
+import skinPaletteCodecEssl from './source/skin_palette_codec.glsl.js';
 
 import basicEssl from './source/basic.glsl.js';
 import lambertEssl from './source/lambert.glsl.js';
@@ -14,6 +15,7 @@ import Shader from '../Shader';
 
 Shader['import'](lightEssl);
 Shader['import'](utilEssl);
+Shader['import'](skinPaletteCodecEssl);
 
 // Some build in shaders
 Shader['import'](basicEssl);

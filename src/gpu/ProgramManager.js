@@ -114,6 +114,12 @@ ProgramManager.prototype.getProgram = function (renderable, material, scene, ren
     }
     if (isSkinnedMesh) {
         key += ',sk' + renderable.joints.length;
+        var skinCompression = renderable._skinCompression;
+        if (skinCompression) {
+            // The codec atlas and coefficients are per draw uniforms, only
+            // the basis count is part of the program identity.
+            key += ',skc' + skinCompression.codec.basisCount;
+        }
     }
     if (isInstancedMesh) {
         key += ',is';
@@ -139,6 +145,11 @@ ProgramManager.prototype.getProgram = function (renderable, material, scene, ren
         };
         if (renderable.joints.length > renderer.getMaxJointNumber()) {
             skinDefines.USE_SKIN_MATRICES_TEXTURE = null;
+        }
+        var compression = renderable._skinCompression;
+        if (compression) {
+            skinDefines.SKIN_CODEC = null;
+            skinDefines.SKIN_CODEC_BASIS_COUNT = compression.codec.basisCount;
         }
         // TODO Add skinning code?
         extraDefineCode += '\n' + getDefineCode(skinDefines) + '\n';

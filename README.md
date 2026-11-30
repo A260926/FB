@@ -128,6 +128,70 @@ const material = new Material({
 renderer.renderPass([ { geometry, material } ]);
 ```
 
+## Shared low-rank skin palette compression
+
+When many characters share one skinned mesh, every draw normally uploads the
+full joint palette. `clay.SkinPaletteCodec` trains a shared low-rank palette
+basis from a set of reference pose palettes, so a draw only has to upload a
+few coefficients.
+
+```js
+// Train once on 2..32 reference palettes (16 * J column major
+// world * inverseBind matrices in mesh.joints slot order).
+const codec = new clay.SkinPaletteCodec(skinnedMesh, referencePalettes, 8);
+
+// Enable on every compatible mesh. Pass null to disable.
+mesh.setSkinCompression(codec, 1e-3);
+```
+
+Per draw the renderer takes the current palette from the real skeleton and
+calls `codec.project(palette, maxError)`. When the reconstruction stays
+inside the allowed error, only the shared atlas texture
+(`codec.texture`, RGBA/FLOAT, NEAREST, no mipmap, `4 * J` by
+`1 + codec.basisCount` texels: mean row plus basis rows) and
+`rank` coefficients are uploaded. Otherwise the draw falls back to the
+original full palette path with `rank = -1`, exactly as if compression were
+off.
+
+### Error units
+
+`maxError`, `error` and `errorBound` are maximum per-vertex euclidean
+distances in **world units** (the same unit as the mesh vertex coordinates),
+measured between the input palette positions and the reconstructed
+positions. `errorBound` additionally covers the shader float32 accumulation.
+The scene culling bounds of an enabled mesh are expanded by `maxError` on
+each axis (on a copy; the shared skeleton bounds are never modified), so a
+caller provided conservative bound stays conservative.
+
+### Ownership
+
+The codec copies its training palettes and the bind geometry; later mutation
+of the training arrays does not affect it. One codec can be lent to every
+mesh with identical geometry, joint mapping and skeleton structure —
+`setSkinCompression` throws a `RangeError` on incompatible meshes or illegal
+parameters and keeps the previous binding. Projection results
+(`mesh.skinCompressionState`) are independent snapshots owned by each mesh.
+Disabling compression does not destroy the borrowed codec or the skeleton.
+
+### Fallback
+
+`codec.project` returns `{ rank, coefficients, palette, error, errorBound,
+fallback }`. With `fallback: true` (`rank: -1`) `palette` is an independent
+copy of the input and the renderer uploads the untouched full palette
+through the original uniform or bone-texture branch, so the exact pose is
+always available.
+
+```js
+const result = codec.project(currentPalette, 1e-3);
+if (!result.fallback) {
+    // result.rank coefficients reconstruct the palette from the atlas.
+}
+```
+
+A runnable example is in `example/skin-codec.mjs`; it submits several frames
+with both the compressed and the fallback branch and writes
+`codec.json` to the given output directory.
+
 
 <!--
 ## Current Features

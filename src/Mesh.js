@@ -1,5 +1,6 @@
 import Renderable from './Renderable';
 import glenum from './core/glenum';
+import SkinPaletteCodec from './SkinPaletteCodec';
 
 /**
  * @constructor clay.Mesh
@@ -29,10 +30,59 @@ var Mesh = Renderable.extend(/** @lends clay.Mesh# */ {
      */
     offsetMatrix: null,
 
+    /**
+     * Snapshot of the latest skin palette projection result, updated on
+     * every draw while skin compression is enabled. Null otherwise.
+     * @type {?Object}
+     */
+    skinCompressionState: null,
+
+    /**
+     * Current skin palette compression binding.
+     * @type {?Object}
+     * @private
+     */
+    _skinCompression: null,
+
     isInstancedMesh: function () { return false; },
 
     isSkinnedMesh: function () {
         return !!(this.skeleton && this.joints && this.joints.length > 0);
+    },
+
+    /**
+     * Enable low-rank skin palette compression with a shared codec, or
+     * disable it by passing null. The codec is only borrowed: it can be
+     * shared by every compatible mesh and is not destroyed when disabled.
+     * Throws a RangeError on an incompatible codec or illegal maxError, in
+     * which case the previous binding is kept.
+     * @param {?clay.SkinPaletteCodec} codec
+     * @param {number} [maxError=1e-3] Allowed surface error in world units
+     * @return {clay.Mesh} this
+     */
+    setSkinCompression: function (codec, maxError) {
+        if (codec == null) {
+            this._skinCompression = null;
+            this.skinCompressionState = null;
+            return this;
+        }
+        if (maxError === undefined) {
+            maxError = 1e-3;
+        }
+        if (!(codec instanceof SkinPaletteCodec)) {
+            throw new RangeError('clay.Mesh#setSkinCompression: codec must be a clay.SkinPaletteCodec or null');
+        }
+        if (typeof maxError !== 'number' || !isFinite(maxError) || maxError < 0) {
+            throw new RangeError('clay.Mesh#setSkinCompression: maxError must be a finite number >= 0');
+        }
+        // Throws a RangeError on an incompatible mesh, keeping the old binding.
+        codec._assertCompatible(this);
+        this._skinCompression = {
+            codec: codec,
+            maxError: maxError
+        };
+        this.skinCompressionState = null;
+        return this;
     },
 
     clone: function () {

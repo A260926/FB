@@ -2,6 +2,7 @@ import { Renderable } from './Renderable';
 import { Skeleton } from './Skeleton';
 import { Matrix4 } from './math/Matrix4';
 import { IRenderableOption } from './Renderable';
+import { SkinPaletteCodec, ISkinPaletteProjection } from './SkinPaletteCodec';
 
 export interface IMeshOption extends IRenderableOption {
     skeleton?: Skeleton;
@@ -17,6 +18,18 @@ export class Mesh extends Renderable {
     skeleton: Skeleton;
 
     offsetMatrix: Matrix4;
+
+    /**
+     * Snapshot of the latest skin palette projection result while skin
+     * compression is enabled. Null otherwise.
+     */
+    skinCompressionState: ISkinPaletteProjection | null;
+
+    /**
+     * Enable low-rank skin palette compression with a shared codec, or
+     * disable it by passing null. Returns the mesh itself.
+     */
+    setSkinCompression(codec: SkinPaletteCodec | null, maxError?: number): Mesh;
 
     clone(): Mesh;
 

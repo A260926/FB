@@ -330,6 +330,7 @@ var Scene = Node.extend(function () {
         // http://www.cse.chalmers.se/~uffe/vfc_bbox.pdf
         var cullingBoundingBox = new BoundingBox();
         var cullingMatrix = new Matrix4();
+        var codecBoundingBox = new BoundingBox();
         return function(object, camera, worldViewMat) {
             // Bounding box can be a property of object(like light) or renderable.geometry
             // PENDING
@@ -345,6 +346,25 @@ var Scene = Node.extend(function () {
 
             if (!geoBBox) {
                 return false;
+            }
+
+            // Meshes with skin palette compression enabled get their culling
+            // bounds expanded by the allowed surface error. The expansion is
+            // done on a private copy so the (possibly shared) skeleton bounds
+            // are never modified, and the exact palette fallback stays safe.
+            var skinCompression = object._skinCompression;
+            if (skinCompression) {
+                var maxError = skinCompression.maxError;
+                codecBoundingBox.copy(geoBBox);
+                var codecMin = codecBoundingBox.min.array;
+                var codecMax = codecBoundingBox.max.array;
+                codecMin[0] -= maxError;
+                codecMin[1] -= maxError;
+                codecMin[2] -= maxError;
+                codecMax[0] += maxError;
+                codecMax[1] += maxError;
+                codecMax[2] += maxError;
+                geoBBox = codecBoundingBox;
             }
 
             cullingMatrix.array = worldViewMat;

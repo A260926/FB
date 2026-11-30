@@ -175,15 +175,24 @@ mat4 getSkinMatrix(sampler2D tex, float idx) {
         texture2D(tex, vec2(x + 3.5, y) / scale)
     );
 }
-mat4 getSkinMatrix(float idx) {
-    return getSkinMatrix(skinMatricesTexture, idx);
-}
 #else
 uniform mat4 skinMatrix[JOINT_COUNT] : SKIN_MATRIX;
-mat4 getSkinMatrix(float idx) {
-    return skinMatrix[int(idx)];
-}
 #endif
+
+@import clay.chunk.skin_palette_codec
+
+mat4 getSkinMatrix(float idx) {
+#ifdef SKIN_CODEC
+    if (skinCodecRank >= 0) {
+        return getSkinCodecMatrix(idx);
+    }
+#endif
+#ifdef USE_SKIN_MATRICES_TEXTURE
+    return getSkinMatrix(skinMatricesTexture, idx);
+#else
+    return skinMatrix[int(idx)];
+#endif
+}
 
 #endif
 

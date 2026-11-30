@@ -15,6 +15,7 @@ export * from './typescript/Renderer';
 export * from './typescript/Scene';
 export * from './typescript/Shader';
 export * from './typescript/Skeleton';
+export * from './typescript/SkinPaletteCodec';
 export * from './typescript/Texture';
 export * from './typescript/Texture2D';
 export * from './typescript/TextureCube';

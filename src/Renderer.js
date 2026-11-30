@@ -37,6 +37,17 @@ function defaultIfRender(renderable) {
 
 function noop() {}
 
+function skinCompressionKey(renderable) {
+    var compression = renderable._skinCompression;
+    return compression ? compression.codec.basisCount : -1;
+}
+
+function paddedCoefficients(coefficients, length) {
+    var padded = new Float32Array(length);
+    padded.set(coefficients);
+    return padded;
+}
+
 var attributeBufferTypeMap = {
     float: glenum.FLOAT,
     byte: glenum.BYTE,
@@ -557,6 +568,7 @@ var Renderer = Base.extend(function () {
                 if (jointsLen === prevJointsLen
                     && renderable.material === prevRenderable.material
                     && renderable.lightGroup === prevRenderable.lightGroup
+                    && skinCompressionKey(renderable) === skinCompressionKey(prevRenderable)
                 ) {
                     renderable.__program = prevRenderable.__program;
                     continue;
@@ -833,6 +845,33 @@ var Renderer = Base.extend(function () {
         if (skeleton) {
             // TODO Update before culling.
             skeleton.update();
+            var compression = object._skinCompression;
+            if (compression) {
+                var codec = compression.codec;
+                // Still take the current local palette from the real
+                // Skeleton; the caller has finished animation and world
+                // updates before this point.
+                var currentPalette = skeleton.getSubSkinMatrices(object.__uid__, object.joints);
+                var projection = codec.project(currentPalette, compression.maxError);
+                // Independent snapshot of this draw's projection on the mesh.
+                object.skinCompressionState = projection;
+                var coefficientCount = Math.max(1, codec.basisCount);
+                if (!projection.fallback) {
+                    // Compressed path: upload the shared atlas and the few
+                    // coefficients instead of the full current palette.
+                    program.useTextureSlot(this, codec.texture, slot);
+                    program.setUniform(_gl, '1i', 'skinCodecTexture', slot);
+                    program.setUniform(
+                        _gl, '1fv', 'skinCodecCoefficients',
+                        paddedCoefficients(projection.coefficients, coefficientCount)
+                    );
+                    program.setUniform(_gl, '1i', 'skinCodecRank', projection.rank);
+                    return;
+                }
+                // Fall back to the exact full palette below.
+                program.setUniform(_gl, '1fv', 'skinCodecCoefficients', new Float32Array(coefficientCount));
+                program.setUniform(_gl, '1i', 'skinCodecRank', -1);
+            }
             if (object.joints.length > this.getMaxJointNumber()) {
                 var skinMatricesTexture = skeleton.getSubSkinMatricesTexture(object.__uid__, object.joints);
                 program.useTextureSlot(this, skinMatricesTexture, slot);
