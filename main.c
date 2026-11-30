@@ -7,6 +7,7 @@ typedef enum {
 StringArray include_paths;
 bool opt_fcommon = true;
 bool opt_fpic;
+bool opt_stack_object_check;
 
 static FileType opt_x;
 static StringArray opt_include;
@@ -30,6 +31,7 @@ static StringArray std_include_paths;
 
 char *base_file;
 static char *output_file;
+static char *program_path;
 
 static StringArray input_paths;
 static StringArray tmpfiles;
@@ -268,6 +270,12 @@ static void parse_args(int argc, char **argv) {
 
     if (!strcmp(argv[i], "-fpic") || !strcmp(argv[i], "-fPIC")) {
       opt_fpic = true;
+      continue;
+    }
+
+    // Local stack object bounds checking (see runtime/stack_guard.c).
+    if (!strcmp(argv[i], "-fstack-object-check")) {
+      opt_stack_object_check = true;
       continue;
     }
 
@@ -612,6 +620,45 @@ static char *find_gcc_libpath(void) {
   error("gcc library path is not found");
 }
 
+// Compile runtime/stack_guard.c with the host C compiler and return the
+// path of the resulting object file. The stack-object-check runtime is
+// deliberately built by the host compiler, never by chibicc itself.
+static char *find_stack_guard_runtime(void) {
+  char *paths[] = {
+    format("%s/runtime/stack_guard.c", dirname(strdup(program_path))),
+    format("%s/../runtime/stack_guard.c", dirname(strdup(program_path))),
+  };
+
+  char *src = NULL;
+  for (int i = 0; i < sizeof(paths) / sizeof(*paths); i++) {
+    if (file_exists(paths[i])) {
+      src = paths[i];
+      break;
+    }
+  }
+
+  if (!src)
+    error("-fstack-object-check: runtime/stack_guard.c not found");
+
+  char *cc = getenv("CC");
+  if (!cc || !*cc)
+    cc = "cc";
+
+  char *obj = create_tmpfile();
+  char *cmd[] = {cc, "-std=c11", "-O2", "-c", src, "-o", obj, NULL};
+
+  if (fork() == 0) {
+    execvp(cmd[0], cmd);
+    _exit(1);
+  }
+
+  int status;
+  while (wait(&status) > 0);
+  if (status != 0)
+    error("-fstack-object-check: failed to build %s", src);
+  return obj;
+}
+
 static void run_linker(StringArray *inputs, char *output) {
   StringArray arr = {};
 
@@ -620,6 +667,15 @@ static void run_linker(StringArray *inputs, char *output) {
   strarray_push(&arr, output);
   strarray_push(&arr, "-m");
   strarray_push(&arr, "elf_x86_64");
+
+  // -fstack-object-check programs need our runtime. We do not wrap a
+  // host sanitizer: runtime/stack_guard.c is plain C compiled by the
+  // host compiler and linked in like any other object.
+  if (opt_stack_object_check) {
+    char *rt = find_stack_guard_runtime();
+    if (rt)
+      strarray_push(&arr, rt);
+  }
 
   char *libpath = find_libpath();
   char *gcc_libpath = find_gcc_libpath();
@@ -700,6 +756,7 @@ static FileType get_file_type(char *filename) {
 int main(int argc, char **argv) {
   atexit(cleanup);
   init_macros();
+  program_path = argv[0];
   parse_args(argc, argv);
 
   if (opt_cc1) {

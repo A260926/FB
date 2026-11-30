@@ -11,8 +11,42 @@ static char *argreg32[] = {"%edi", "%esi", "%edx", "%ecx", "%r8d", "%r9d"};
 static char *argreg64[] = {"%rdi", "%rsi", "%rdx", "%rcx", "%r8", "%r9"};
 static Obj *current_fn;
 
+// -fstack-object-check. The generated assembly carries read-only tables
+// describing every protected object (name, source line, size and its
+// offset from the frame base) and every function that owns one. The
+// runtime registry refers to these tables by address, so registering
+// does not allocate. The layout must match the structs in
+// runtime/stack_guard.h.
+typedef struct GuardObjDesc GuardObjDesc;
+struct GuardObjDesc {
+  char *name;
+  int line;
+  int size;
+  int offset; // distance from the base recorded at registration
+  int id;
+};
+
+typedef struct GuardFuncDesc GuardFuncDesc;
+struct GuardFuncDesc {
+  GuardFuncDesc *next;
+  Obj *fn;
+  char *name;
+  char *file;
+  GuardObjDesc **objs;
+  int nobjs;
+  int index;
+  int region;
+};
+
+static GuardFuncDesc *guard_funcs;
+static int guard_func_no;
+static int guard_obj_no;
+
 static void gen_expr(Node *node);
 static void gen_stmt(Node *node);
+static void check_access_line(int width, bool is_write, char *addr_reg,
+                              int line);
+static void check_copy_line(int width, char *src, char *dst, int line);
 
 __attribute__((format(printf, 1, 2)))
 static void println(char *fmt, ...) {
@@ -183,7 +217,7 @@ static void gen_addr(Node *node) {
 }
 
 // Load a value from where %rax is pointing to.
-static void load(Type *ty) {
+static void load(Type *ty, int line) {
   switch (ty->kind) {
   case TY_ARRAY:
   case TY_STRUCT:
@@ -197,6 +231,12 @@ static void load(Type *ty) {
     // This is where "array is automatically converted to a pointer to
     // the first element of the array in C" occurs.
     return;
+  }
+
+  if (opt_stack_object_check)
+    check_access_line(ty->size, false, "%rax", line);
+
+  switch (ty->kind) {
   case TY_FLOAT:
     println("  movss (%%rax), %%xmm0");
     return;
@@ -226,17 +266,25 @@ static void load(Type *ty) {
 }
 
 // Store %rax to an address that the stack top is pointing to.
-static void store(Type *ty) {
+static void store(Type *ty, int line) {
   pop("%rdi");
 
   switch (ty->kind) {
   case TY_STRUCT:
   case TY_UNION:
+    if (opt_stack_object_check)
+      check_copy_line(ty->size, "%rax", "%rdi", line);
     for (int i = 0; i < ty->size; i++) {
       println("  mov %d(%%rax), %%r8b", i);
       println("  mov %%r8b, %d(%%rdi)", i);
     }
     return;
+  }
+
+  if (opt_stack_object_check)
+    check_access_line(ty->size, true, "%rdi", line);
+
+  switch (ty->kind) {
   case TY_FLOAT:
     println("  movss %%xmm0, (%%rdi)");
     return;
@@ -279,6 +327,75 @@ static void cmp_zero(Type *ty) {
     println("  cmp $0, %%eax");
   else
     println("  cmp $0, %%rax");
+}
+
+// Save every register that a call could clobber, plus the live expression
+// stack, and align %rsp to 16 bytes for the call. The compiler's `depth`
+// counts the bytes pushed so far, so the pad makes the call ABI-correct
+// regardless of where in an expression the check is inserted.
+static int save_regs(void) {
+  // area = 128 bytes of XMM saves + 128 bytes for fnsave (x87 state). An
+  // odd `depth` (an odd number of live 8-byte expression-stack slots) is
+  // offset by an extra 8 bytes so that %rsp is 16-byte aligned at the
+  // call, as the System V ABI requires.
+  int pad = (depth % 2 == 0) ? 8 : 0;
+  int area = 256 + pad;
+
+  println("  push %%rax");
+  println("  push %%rcx");
+  println("  push %%rdx");
+  println("  push %%rsi");
+  println("  push %%rdi");
+  println("  push %%r8");
+  println("  push %%r9");
+  println("  push %%r10");
+  println("  push %%r11");
+  println("  sub $%d, %%rsp", area);
+  for (int i = 0; i < 16; i++)
+    println("  movsd %%xmm%d, %d(%%rsp)", i, i * 8);
+  // fnsave/frstor makes no assumptions about the state of the x87 unit.
+  println("  fnsave %d(%%rsp)", 128);
+  return area;
+}
+
+static void restore_regs(int area) {
+  println("  frstor %d(%%rsp)", 128);
+  for (int i = 0; i < 16; i++)
+    println("  movsd %d(%%rsp), %%xmm%d", i * 8, i);
+  println("  add $%d, %%rsp", area);
+  println("  pop %%r11");
+  println("  pop %%r10");
+  println("  pop %%r9");
+  println("  pop %%r8");
+  println("  pop %%rdi");
+  println("  pop %%rsi");
+  println("  pop %%rdx");
+  println("  pop %%rcx");
+  println("  pop %%rax");
+}
+
+// Emit a call to the stack-object-check runtime that validates an access
+// of `width` bytes to the address held in `addr_reg`. All argument
+// registers, the expression stack and %rsp are preserved, so this is safe
+// to insert between evaluating an address and using it.
+static void check_access_line(int width, bool is_write, char *addr_reg,
+                              int line) {
+  int area = save_regs();
+
+  println("  mov %s, %%rdi", addr_reg);
+  println("  mov $%d, %%rsi", width);
+  println("  mov $%d, %%rdx", is_write ? 1 : 0);
+  println("  mov $%d, %%ecx", line);
+  println("  call chibi_stack_guard_check@PLT");
+
+  restore_regs(area);
+}
+
+// Guard for a raw byte range copy. `src` and `dst` name the registers that
+// hold the source and destination addresses.
+static void check_copy_line(int width, char *src, char *dst, int line) {
+  check_access_line(width, false, src, line);
+  check_access_line(width, true, dst, line);
 }
 
 enum { I8, I16, I32, I64, U8, U16, U32, U64, F32, F64, F80 };
@@ -442,10 +559,13 @@ static bool has_flonum2(Type *ty) {
   return has_flonum(ty, 8, 16, 0);
 }
 
-static void push_struct(Type *ty) {
+static void push_struct(Type *ty, int line) {
   int sz = align_to(ty->size, 8);
   println("  sub $%d, %%rsp", sz);
   depth += sz / 8;
+
+  if (opt_stack_object_check)
+    check_access_line(ty->size, false, "%rax", line);
 
   for (int i = 0; i < ty->size; i++) {
     println("  mov %d(%%rax), %%r10b", i);
@@ -466,7 +586,7 @@ static void push_args2(Node *args, bool first_pass) {
   switch (args->ty->kind) {
   case TY_STRUCT:
   case TY_UNION:
-    push_struct(args->ty);
+    push_struct(args->ty, args->tok->line_no);
     break;
   case TY_FLOAT:
   case TY_DOUBLE:
@@ -574,6 +694,10 @@ static void copy_ret_buffer(Obj *var) {
   Type *ty = var->ty;
   int gp = 0, fp = 0;
 
+  // The small struct returned in registers is written straight into the
+  // caller's temporary buffer below. That buffer is not a protected
+  // object, so no guard is needed here.
+
   if (has_flonum1(ty)) {
     assert(ty->size == 4 || 8 <= ty->size);
     if (ty->size == 4)
@@ -607,11 +731,14 @@ static void copy_ret_buffer(Obj *var) {
   }
 }
 
-static void copy_struct_reg(void) {
+static void copy_struct_reg(int line) {
   Type *ty = current_fn->ty->return_ty;
   int gp = 0, fp = 0;
 
   println("  mov %%rax, %%rdi");
+
+  if (opt_stack_object_check)
+    check_access_line(ty->size, false, "%rax", line);
 
   if (has_flonum(ty, 0, 8, 0)) {
     assert(ty->size == 4 || 8 <= ty->size);
@@ -648,11 +775,14 @@ static void copy_struct_reg(void) {
   }
 }
 
-static void copy_struct_mem(void) {
+static void copy_struct_mem(int line) {
   Type *ty = current_fn->ty->return_ty;
   Obj *var = current_fn->params;
 
   println("  mov %d(%%rbp), %%rdi", var->offset);
+
+  if (opt_stack_object_check)
+    check_copy_line(ty->size, "%rax", "%rdi", line);
 
   for (int i = 0; i < ty->size; i++) {
     println("  mov %d(%%rax), %%dl", i);
@@ -750,11 +880,11 @@ static void gen_expr(Node *node) {
     return;
   case ND_VAR:
     gen_addr(node);
-    load(node->ty);
+    load(node->ty, node->tok->line_no);
     return;
   case ND_MEMBER: {
     gen_addr(node);
-    load(node->ty);
+    load(node->ty, node->tok->line_no);
 
     Member *mem = node->member;
     if (mem->is_bitfield) {
@@ -768,7 +898,7 @@ static void gen_expr(Node *node) {
   }
   case ND_DEREF:
     gen_expr(node->lhs);
-    load(node->ty);
+    load(node->ty, node->tok->line_no);
     return;
   case ND_ADDR:
     gen_addr(node->lhs);
@@ -782,25 +912,29 @@ static void gen_expr(Node *node) {
       println("  mov %%rax, %%r8");
 
       // If the lhs is a bitfield, we need to read the current value
-      // from memory and merge it with a new value.
+      // from memory and merge it with a new value. The guard is for the
+      // width of the storage unit the bitfield is read and written
+      // through, not for the number of bits it occupies.
       Member *mem = node->lhs->member;
       println("  mov %%rax, %%rdi");
       println("  and $%ld, %%rdi", (1L << mem->bit_width) - 1);
       println("  shl $%d, %%rdi", mem->bit_offset);
 
       println("  mov (%%rsp), %%rax");
-      load(mem->ty);
+      // load() checks the read of the storage unit at its full width.
+      load(mem->ty, node->tok->line_no);
 
       long mask = ((1L << mem->bit_width) - 1) << mem->bit_offset;
       println("  mov $%ld, %%r9", ~mask);
       println("  and %%r9, %%rax");
       println("  or %%rdi, %%rax");
-      store(node->ty);
+      // store() checks the write of the storage unit at its full width.
+      store(node->ty, node->tok->line_no);
       println("  mov %%r8, %%rax");
       return;
     }
 
-    store(node->ty);
+    store(node->ty, node->tok->line_no);
     return;
   case ND_STMT_EXPR:
     for (Node *n = node->body; n; n = n->next)
@@ -818,6 +952,9 @@ static void gen_expr(Node *node) {
     // `rep stosb` is equivalent to `memset(%rdi, %al, %rcx)`.
     println("  mov $%d, %%rcx", node->var->ty->size);
     println("  lea %d(%%rbp), %%rdi", node->var->offset);
+    if (opt_stack_object_check)
+      check_access_line(node->var->ty->size, true, "%rdi",
+                        node->tok->line_no);
     println("  mov $0, %%al");
     println("  rep stosb");
     return;
@@ -977,7 +1114,7 @@ static void gen_expr(Node *node) {
     push();
     gen_expr(node->cas_old);
     println("  mov %%rax, %%r8");
-    load(node->cas_old->ty->base);
+    load(node->cas_old->ty->base, node->tok->line_no);
     pop("%rdx"); // new
     pop("%rdi"); // addr
 
@@ -1286,9 +1423,9 @@ static void gen_stmt(Node *node) {
       case TY_STRUCT:
       case TY_UNION:
         if (ty->size <= 16)
-          copy_struct_reg();
+          copy_struct_reg(node->tok->line_no);
         else
-          copy_struct_mem();
+          copy_struct_mem(node->tok->line_no);
         break;
       }
     }
@@ -1306,6 +1443,15 @@ static void gen_stmt(Node *node) {
   error_tok(node->tok, "invalid statement");
 }
 
+// With -fstack-object-check every protected source object gets at least
+// this many inaccessible bytes on either side of it.
+#define GUARD_GAP 16
+
+// Bytes reserved in each guarded frame for the runtime's registration
+// record. Must match CHIBI_STACK_GUARD_NODE_SIZE in
+// runtime/stack_guard.h (three pointers, padded to 32).
+#define GUARD_NODE_SIZE 32
+
 // Assign offsets to local variables.
 static void assign_lvar_offsets(Obj *prog) {
   for (Obj *fn = prog; fn; fn = fn->next) {
@@ -1317,7 +1463,6 @@ static void assign_lvar_offsets(Obj *prog) {
     // The first passed-by-stack parameter resides at RBP+16.
     int top = 16;
     int bottom = 0;
-
     int gp = 0, fp = 0;
 
     // Assign offsets to pass-by-stack parameters.
@@ -1354,7 +1499,56 @@ static void assign_lvar_offsets(Obj *prog) {
       top += var->ty->size;
     }
 
-    // Assign offsets to pass-by-register parameters and local variables.
+    // In stack-object-check mode, protected objects live in the region
+    // immediately below %rbp. Each is preceded (at a lower address, i.e.
+    // "after" it in the negative-offset direction) by a GUARD_GAP-byte
+    // redzone; the remaining gap up to %rbp is the leading redzone of the
+    // object nearest to it. Every object keeps its own ABI alignment and
+    // its internal layout is untouched. The whole region is laid out
+    // first so that its extent is known; the compiler's temporaries are
+    // placed strictly below it.
+    int guard_bottom = 0;
+
+    if (opt_stack_object_check) {
+      // Reserve the leading redzone so that the first object is never
+      // adjacent to the frame's non-protected area.
+      guard_bottom = GUARD_GAP;
+
+      for (Obj *var = fn->locals; var; var = var->next) {
+        if (!var->is_guard_obj || var->offset)
+          continue;
+
+        int align = (var->ty->kind == TY_ARRAY && var->ty->size >= 16)
+          ? MAX(16, var->align) : var->align;
+        align = MAX(align, 1);
+
+        // Trailing redzone plus the object, rounded up to its alignment.
+        guard_bottom = align_to(guard_bottom + GUARD_GAP + var->ty->size, align);
+        var->offset = -guard_bottom;
+
+        // The leading redzone is reserved before the next object.
+        guard_bottom += GUARD_GAP;
+        fn->guard_objs++;
+      }
+
+      if (fn->guard_objs) {
+        fn->guard_region = align_to(guard_bottom, 16);
+        // Reserve the registration record directly below the protected
+        // region, separate from both the objects and the compiler's
+        // temporaries. The runtime writes the node there; it lives as
+        // long as the frame, so deep and recursive calls need no heap.
+        guard_bottom = fn->guard_region + GUARD_NODE_SIZE;
+        guard_bottom = align_to(guard_bottom, 16);
+        fn->guard_node_offset = -guard_bottom;
+        fn->guard_region = guard_bottom;
+      }
+    }
+
+    // Assign offsets to everything else (parameters passed by register,
+    // compiler temporaries, the return buffer, __va_area__ and the
+    // alloca bookkeeping variable). These never get a redzone and are
+    // placed strictly below the protected region.
+    bottom = fn->guard_region;
     for (Obj *var = fn->locals; var; var = var->next) {
       if (var->offset)
         continue;
@@ -1365,6 +1559,7 @@ static void assign_lvar_offsets(Obj *prog) {
       // https://github.com/hjl-tools/x86-psABI/wiki/x86-64-psABI-draft.pdf.
       int align = (var->ty->kind == TY_ARRAY && var->ty->size >= 16)
         ? MAX(16, var->align) : var->align;
+      align = MAX(align, 1);
 
       bottom += var->ty->size;
       bottom = align_to(bottom, align);
@@ -1467,6 +1662,142 @@ static void store_gp(int r, int offset, int sz) {
   }
 }
 
+// Escape a C string for use in a GNU assembler .string directive.
+static char *quote_c_string(char *s) {
+  int len = strlen(s);
+  char *buf = calloc(1, len * 4 + 3);
+  int j = 0;
+  buf[j++] = '"';
+  for (int i = 0; i < len; i++) {
+    unsigned char c = s[i];
+    if (c == '"' || c == '\\') {
+      buf[j++] = '\\';
+      buf[j++] = c;
+    } else if (c == '\n') {
+      buf[j++] = '\\';
+      buf[j++] = 'n';
+    } else if (c == '\t') {
+      buf[j++] = '\\';
+      buf[j++] = 't';
+    } else if (c < 0x20 || c >= 0x7f) {
+      j += sprintf(buf + j, "\\%03o", c);
+    } else {
+      buf[j++] = c;
+    }
+  }
+  buf[j++] = '"';
+  buf[j] = '\0';
+  return buf;
+}
+
+// Build the descriptor for every function with protected objects. This
+// must run after assign_lvar_offsets(), which assigns the offsets.
+static void build_guard_funcs(Obj *prog) {
+  for (Obj *fn = prog; fn; fn = fn->next) {
+    if (!fn->is_function || !fn->is_definition || !fn->is_live)
+      continue;
+    if (!fn->guard_objs)
+      continue;
+
+    GuardFuncDesc *fd = calloc(1, sizeof(GuardFuncDesc));
+    fd->fn = fn;
+    fd->name = fn->name;
+    fd->file = (char *)fn->guard_name_tok->file->display_name;
+    if (!fd->file)
+      fd->file = fn->guard_name_tok->file->name;
+    fd->index = guard_func_no++;
+    fd->region = fn->guard_region;
+    fn->guard_index = fd->index;
+    fd->nobjs = fn->guard_objs;
+
+    GuardObjDesc **objs = calloc(fn->guard_objs, sizeof(GuardObjDesc *));
+    int i = 0;
+    for (Obj *var = fn->locals; var; var = var->next) {
+      if (!var->is_guard_obj)
+        continue;
+      GuardObjDesc *od = calloc(1, sizeof(GuardObjDesc));
+      od->name = var->name;
+      od->line = var->guard_tok->line_no;
+      od->size = var->ty->size;
+      od->offset = -var->offset;
+      od->id = guard_obj_no++;
+      objs[i++] = od;
+    }
+    fd->objs = objs;
+
+    fd->next = guard_funcs;
+    guard_funcs = fd;
+  }
+}
+
+// Emit the tables that the runtime registry refers to. Strings and the
+// object/function records are read-only at run time; the records contain
+// absolute pointers, so they go into .data.rel.ro.local to stay valid in
+// position-independent executables.
+static void emit_guard_descriptors(void) {
+  if (!opt_stack_object_check)
+    return;
+
+  println("  .section .rodata");
+
+  // String literals: names, function names and source file names.
+  for (GuardFuncDesc *fd = guard_funcs; fd; fd = fd->next) {
+    println(".L.sg_fname%d:", fd->index);
+    println("  .string %s", quote_c_string(fd->name));
+    println(".L.sg_file%d:", fd->index);
+    println("  .string %s", quote_c_string(fd->file));
+    for (int i = 0; i < fd->nobjs; i++) {
+      GuardObjDesc *od = fd->objs[i];
+      println(".L.sg_oname%d:", od->id);
+      println("  .string %s", quote_c_string(od->name));
+    }
+  }
+
+  println("  .section .data.rel.ro.local,\"aw\",@progbits");
+
+  // Object descriptors. Layout must match stack_guard.h.
+  for (GuardFuncDesc *fd = guard_funcs; fd; fd = fd->next)
+    for (int i = 0; i < fd->nobjs; i++) {
+      GuardObjDesc *od = fd->objs[i];
+      println("  .p2align 3");
+      println(".L.sg_obj%d:", od->id);
+      println("  .quad .L.sg_oname%d", od->id);
+      println("  .long %d", od->line);
+      println("  .long %d", od->size);
+      println("  .long %d", od->offset);
+      println("  .long 0");
+    }
+
+  // Per-function object pointer arrays and function descriptors. Layout
+  // must match stack_guard.h.
+  for (GuardFuncDesc *fd = guard_funcs; fd; fd = fd->next) {
+    println("  .p2align 3");
+    println(".L.sg_objs%d:", fd->index);
+    for (int i = 0; i < fd->nobjs; i++)
+      println("  .quad .L.sg_obj%d", fd->objs[i]->id);
+
+    println("  .p2align 3");
+    println(".L.sg_func%d:", fd->index);
+    println("  .quad .L.sg_fname%d", fd->index);
+    println("  .quad .L.sg_file%d", fd->index);
+    println("  .long %d", fd->nobjs);
+    println("  .long %d", fd->region);
+    println("  .quad .L.sg_objs%d", fd->index);
+  }
+
+  println("  .text");
+}
+
+static void emit_guard_register(GuardFuncDesc *fd) {
+  println("  lea .L.sg_func%d(%%rip), %%rdi", fd->index);
+  println("  lea %d(%%rbp), %%rdx", fd->fn->guard_node_offset);
+  println("  call chibi_stack_guard_register@PLT");
+}
+
+static void emit_guard_unregister(void) {
+  println("  call chibi_stack_guard_unregister@PLT");
+}
+
 static void emit_text(Obj *prog) {
   for (Obj *fn = prog; fn; fn = fn->next) {
     if (!fn->is_function || !fn->is_definition)
@@ -1492,6 +1823,21 @@ static void emit_text(Obj *prog) {
     println("  mov %%rsp, %%rbp");
     println("  sub $%d, %%rsp", fn->stack_size);
     println("  mov %%rsp, %d(%%rbp)", fn->alloca_bottom->offset);
+
+    // Register this frame's protected objects before any user statement
+    // runs. The frame base is %rbp so that the registration does not
+    // depend on how much %rsp has moved.
+    GuardFuncDesc *gfd = NULL;
+    for (gfd = guard_funcs; gfd; gfd = gfd->next)
+      if (gfd->fn == fn)
+        break;
+
+    if (opt_stack_object_check && gfd) {
+      int area = save_regs();
+      println("  mov %%rbp, %%rsi");
+      emit_guard_register(gfd);
+      restore_regs(area);
+    }
 
     // Save arg registers if function is variadic
     if (fn->va_area) {
@@ -1576,6 +1922,16 @@ static void emit_text(Obj *prog) {
 
     // Epilogue
     println(".L.return.%s:", fn->name);
+    // Every return path passes through here. Drop this frame's
+    // registration before restoring the caller's frame, so recursion and
+    // each early return clean up exactly one frame. The return value is
+    // already in %rax/%rdx/%xmm0/%xmm1, so preserve every register the
+    // runtime call might clobber.
+    if (opt_stack_object_check && gfd) {
+      int area = save_regs();
+      emit_guard_unregister();
+      restore_regs(area);
+    }
     println("  mov %%rbp, %%rsp");
     println("  pop %%rbp");
     println("  ret");
@@ -1590,6 +1946,9 @@ void codegen(Obj *prog, FILE *out) {
     println("  .file %d \"%s\"", files[i]->file_no, files[i]->name);
 
   assign_lvar_offsets(prog);
+  if (opt_stack_object_check)
+    build_guard_funcs(prog);
   emit_data(prog);
   emit_text(prog);
+  emit_guard_descriptors();
 }

@@ -107,6 +107,69 @@ chibicc consists of the following stages:
 
 - Codegen: A code generator emits an assembly text for given AST nodes.
 
+## Local stack object checking (-fstack-object-check)
+
+`-fstack-object-check` is a debugging mode that detects out-of-bounds
+accesses to fixed-size local objects before the access happens, instead of
+relying on a stack canary that is only inspected when the function
+returns. It is intended for finding memory errors in single-threaded
+programs compiled by chibicc; it is not a wrapper around a host
+AddressSanitizer and needs no sanitizer runtime.
+
+Protected objects are fixed-size automatic objects that are explicitly
+declared in the source, are not `static`, are not parameters, and that
+survive from function entry to a normal return. Scalars, arrays, structs
+and unions all qualify. Compiler-generated temporaries, parameters, VLAs
+and `alloca()` memory are not protected. The whole object is the boundary:
+indices inside an array or between members of a struct are not tracked
+individually.
+
+In this mode:
+
+- Every protected object keeps its ordinary ABI alignment and internal
+  layout, and at least 16 inaccessible bytes ("redzones") are reserved on
+  both sides of it. The protected objects live in a separate area just
+  below the frame base so that the compiler's temporaries and parameter
+  slots are never mistaken for the tail of an object.
+- Scalar loads and stores, aggregate initialisation (including the
+  zero-fill), struct and union copies (both the source and the
+  destination), and bitfield read-modify-write cycles are all checked at
+  the width the generated code actually reads or writes.
+- The runtime call is inserted immediately before the machine access and
+  saves and restores every register (including the SSE and x87 state) and
+  the expression stack, so evaluating an expression is undisturbed.
+- A failure prints one line to stderr and exits with status 86:
+
+  ```
+  STACK_OBJECT_ERROR access=READ|WRITE width=N object=NAME function=FUNCTION line=N
+  ```
+
+When the flag is off, no guard code is generated and no runtime symbol is
+referenced.
+
+The runtime (`runtime/stack_guard.c`, compiled by the host C compiler)
+registers one frame per function in its prologue and unregisters it on
+every path through the shared epilogue, so recursion and early returns
+clean up exactly one frame each. Access checks consult the newest frame
+first and attribute a range to the object the access starts in, or to the
+preceding object when the access starts in a redzone. Accesses outside
+every registered frame — heap, globals, or memory owned by uninstrumented
+callers — keep their normal behaviour.
+
+The mode deliberately rejects, with a diagnostic, features it cannot
+protect: variable-length arrays, `alloca()`, atomic expressions, inline
+assembly and variadic function definitions. Calling external variadic
+functions is still allowed.
+
+Limitations: only single-threaded programs with ordinary calls and returns
+are supported. Heap and global objects, pointers into frames that have
+already returned, and accesses inside uninstrumented library code are not
+tracked, and very large offsets that leave every registered frame are not
+guaranteed to be caught.
+
+`checks/stack_guard.c` contains the test suite for this mode (see
+`task_support/run.sh target`).
+
 ## Contributing
 
 When I find a bug in this compiler, I go back to the original commit that

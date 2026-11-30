@@ -106,6 +106,10 @@ static Node *current_switch;
 
 static Obj *builtin_alloca;
 
+static bool is_guard_object_type(Type *ty);
+static bool contains_vla(Type *ty);
+static Obj *new_guard_object(char *name, Type *ty, Token *tok);
+
 static bool is_typename(Token *tok);
 static Type *declspec(Token **rest, Token *tok, VarAttr *attr);
 static Type *typename(Token **rest, Token *tok);
@@ -310,6 +314,35 @@ static Obj *new_var(char *name, Type *ty) {
 static Obj *new_lvar(char *name, Type *ty) {
   Obj *var = new_var(name, ty);
   var->is_local = true;
+  var->next = locals;
+  locals = var;
+  return var;
+}
+
+// Returns true if a local variable of this type is a fixed-size automatic
+// object that -fstack-object-check protects at runtime. Zero-sized
+// objects, VLAs, function types and atomic types are excluded.
+static bool is_guard_object_type(Type *ty) {
+  return ty->size > 0 && ty->kind != TY_VLA && ty->kind != TY_FUNC &&
+    !ty->is_atomic;
+}
+
+// Recursively looks for a variable-length array inside a type.
+static bool contains_vla(Type *ty) {
+  if (!ty)
+    return false;
+  if (ty->kind == TY_VLA)
+    return true;
+  if (ty->kind == TY_PTR || ty->kind == TY_ARRAY)
+    return contains_vla(ty->base);
+  return false;
+}
+
+static Obj *new_guard_object(char *name, Type *ty, Token *tok) {
+  Obj *var = new_var(name, ty);
+  var->is_local = true;
+  var->is_guard_obj = true;
+  var->guard_tok = tok;
   var->next = locals;
   locals = var;
   return var;
@@ -571,6 +604,9 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
   }
 
   if (is_atomic) {
+    if (opt_stack_object_check)
+      error_tok(tok, "atomic types are not supported"
+                " with -fstack-object-check");
     ty = copy_type(ty);
     ty->is_atomic = true;
   }
@@ -590,6 +626,7 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
   Type head = {};
   Type *cur = &head;
   bool is_variadic = false;
+  bool has_ellipsis = false;
 
   while (!equal(tok, ")")) {
     if (cur != &head)
@@ -597,6 +634,7 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
 
     if (equal(tok, "...")) {
       is_variadic = true;
+      has_ellipsis = true;
       tok = tok->next;
       skip(tok, ")");
       break;
@@ -628,6 +666,7 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
   ty = func_type(ty);
   ty->params = head.next;
   ty->is_variadic = is_variadic;
+  ty->has_ellipsis = has_ellipsis;
   *rest = tok->next;
   return ty;
 }
@@ -868,6 +907,10 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) 
     // Generate code for computing a VLA size. We need to do this
     // even if ty is not VLA because ty may be a pointer to VLA
     // (e.g. int (*foo)[n][m] where n and m are variables.)
+    if (opt_stack_object_check && contains_vla(ty))
+      error_tok(ty->name_pos, "variable-length arrays are not supported"
+                " with -fstack-object-check");
+
     cur = cur->next = new_unary(ND_EXPR_STMT, compute_vla_size(ty, tok), tok);
 
     if (ty->kind == TY_VLA) {
@@ -887,7 +930,11 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) 
       continue;
     }
 
-    Obj *var = new_lvar(get_ident(ty->name), ty);
+    Obj *var;
+    if (opt_stack_object_check && is_guard_object_type(ty))
+      var = new_guard_object(get_ident(ty->name), ty, ty->name);
+    else
+      var = new_lvar(get_ident(ty->name), ty);
     if (attr && attr->align)
       var->align = attr->align;
 
@@ -1515,6 +1562,10 @@ static bool is_typename(Token *tok) {
 
 // asm-stmt = "asm" ("volatile" | "inline")* "(" string-literal ")"
 static Node *asm_stmt(Token **rest, Token *tok) {
+  if (opt_stack_object_check)
+    error_tok(tok, "inline assembly is not supported"
+              " with -fstack-object-check");
+
   Node *node = new_node(ND_ASM, tok);
   tok = tok->next;
 
@@ -2913,6 +2964,11 @@ static Node *funcall(Token **rest, Token *tok, Node *fn) {
 
   *rest = skip(tok, ")");
 
+  if (opt_stack_object_check && fn->kind == ND_VAR && fn->var &&
+      fn->var->is_function && !strcmp(fn->var->name, "alloca"))
+    error_tok(fn->tok, "alloca() is not supported with"
+              " -fstack-object-check");
+
   Node *node = new_unary(ND_FUNCALL, fn, tok);
   node->func_ty = ty;
   node->ty = ty->return_ty;
@@ -3058,6 +3114,9 @@ static Node *primary(Token **rest, Token *tok) {
   }
 
   if (equal(tok, "__builtin_compare_and_swap")) {
+    if (opt_stack_object_check)
+      error_tok(tok, "atomic expressions are not supported"
+                " with -fstack-object-check");
     Node *node = new_node(ND_CAS, tok);
     tok = skip(tok->next, "(");
     node->cas_addr = assign(&tok, tok);
@@ -3070,6 +3129,9 @@ static Node *primary(Token **rest, Token *tok) {
   }
 
   if (equal(tok, "__builtin_atomic_exchange")) {
+    if (opt_stack_object_check)
+      error_tok(tok, "atomic expressions are not supported"
+                " with -fstack-object-check");
     Node *node = new_node(ND_EXCH, tok);
     tok = skip(tok->next, "(");
     node->lhs = assign(&tok, tok);
@@ -3225,7 +3287,12 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
   if (consume(&tok, tok, ";"))
     return tok;
 
+  if (opt_stack_object_check && ty->has_ellipsis)
+    error_tok(ty->name_pos, "variadic function definitions are not supported"
+              " with -fstack-object-check");
+
   current_fn = fn;
+  fn->guard_name_tok = ty->name_pos;
   locals = NULL;
   enter_scope();
   create_param_lvars(ty->params);

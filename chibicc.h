@@ -135,6 +135,11 @@ struct Obj {
   // Local variable
   int offset;
 
+  // Protected fixed-size automatic object (-fstack-object-check).
+  // Only source-declared, non-static, non-parameter locals are marked.
+  bool is_guard_obj;
+  Token *guard_tok; // declaration token (used for object line info)
+
   // Global variable or function
   bool is_function;
   bool is_definition;
@@ -154,6 +159,16 @@ struct Obj {
   Obj *va_area;
   Obj *alloca_bottom;
   int stack_size;
+
+  // -fstack-object-check: source token of the function name (for
+  // diagnostics), the number of protected objects in this function and
+  // the index of the function's descriptor in the generated guard table.
+  Token *guard_name_tok;
+  int guard_objs;
+  int guard_index;
+  int guard_region; // distance from frame base to the bottom of the
+                    // protected region (objects plus their redzones)
+  int guard_node_offset; // %rbp-relative offset of the registration record
 
   // Static inline function
   bool is_live;
@@ -355,6 +370,7 @@ struct Type {
   Type *return_ty;
   Type *params;
   bool is_variadic;
+  bool has_ellipsis; // declared with an explicit "..."
   Type *next;
 };
 
@@ -454,4 +470,5 @@ bool file_exists(char *path);
 extern StringArray include_paths;
 extern bool opt_fpic;
 extern bool opt_fcommon;
+extern bool opt_stack_object_check;
 extern char *base_file;
