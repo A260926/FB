@@ -32,6 +32,9 @@ See each header file for documentation.
 - `yocto/yocto_trace.{h,cpp}`: path tracing of surfaces and hairs supporting
   area and environment illumination, microfacet GGX and subsurface scattering,
   multiple importance sampling
+- `yocto/yocto_svgf.{h,cpp}`: CPU spatiotemporal denoising for low-sample
+  diffuse previews, with camera reprojection and a-trous variance-guided
+  spatial filtering
 - `yocto/yocto_sceneio.{h,cpp}`: image, shape and scene serialization
 - `yocto/yocto_modelio.{h,cpp}`: low-level parsing and writing for 
   Ply, Obj, Stl formats
@@ -123,3 +126,61 @@ Yocto/GL optionally supports the use of Intel's Open Image Denoise for denoising
 See the main CMake file for how to link to it. Open Image Denoise support
 is enabled by defining the cmake option `YOCTO_DENOISE`.
 OIDN needs to be installed separately.
+
+## CPU SVGF denoising
+
+`yocto_svgf` is a self-contained CPU spatiotemporal filter for low-sample
+diffuse previews that does not need OIDN or any external denoiser. It runs
+entirely on the CPU with the libraries in this tree.
+
+The filter works in the linear radiance domain. Each frame is first
+unmodulated by its per-pixel albedo (`E = C / max(albedo, 1e-3)`, no HDR
+clamp); all temporal and spatial filtering happens on `E`. The albedo is
+multiplied back only for the final display image. Per-pixel luminance
+`Y = (R + 2G + B)/4` drives the temporal moments, the variance, and the
+spatial edge-stopping weights.
+
+History is reconstructed by reprojecting the previous frame through the
+current pixel's `previous_pixel` / `previous_depth` with bilinear taps that are
+individually rejected on bounds, instance id, geometric normal, and relative
+depth, then renormalised. Temporal accumulation uses the reconstructed history
+length (capped at 32); freshly revealed or short-history surfaces instead take
+their variance from the current frame's 3x3 neighbourhood, so a single frame
+is not mistaken for noise-free. The spatial stage runs `iterations` a-trous
+layers (steps 2, 4, 8, ...) with a [1,4,6,4,1] product kernel, luminance and
+depth edge-stopping, and weight-squared variance propagation. The first
+spatial layer's irradiance (`feedback`) is stored for the next frame's
+reprojection; the last layer is used only for display, so repeated smoothing
+never feeds back into the statistics.
+
+The production adapter `make_svgf_frame` renders the color channel with the
+original naive path tracer using an independent per-frame seed, and takes the
+geometry channel (instance, world geometric normal, -Z depth, and old-camera
+projection) from undithered pixel-center rays through the original camera and
+scene intersection functions. It supports static opaque matte triangle
+meshes, pinhole perspective cameras, aperture 0, and non-orthographic
+projection. Transparent materials, normal maps, textures, object animation,
+or other camera models are out of scope.
+
+Minimal use:
+
+```cpp
+#include "yocto/yocto_svgf.h"
+auto frame  = make_svgf_frame(scene, params, previous_camera, sequence);
+svgf_filter filter;
+auto result = filter.resolve(frame);
+// result.image is the linear display image (last layer * albedo)
+// result.feedback is the first-layer irradiance for the next frame
+```
+
+`examples/svgf.cpp` generates a static moving-camera scene, renders raw and
+filtered previews with `raw.ppm` and `filtered.ppm`, and prints
+`SVGF_DEMO_COMPLETE`. Run it with an output directory:
+
+```
+./svgf <output-directory>
+```
+
+Filtering is best suited to diffuse, mostly static geometry viewed by a moving
+pinhole camera; it is not a general-purpose denoiser and does not guarantee
+noise reduction in every scene.

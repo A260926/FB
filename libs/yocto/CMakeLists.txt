@@ -6,6 +6,7 @@ add_library(yocto STATIC
   yocto_image.h yocto_image.cpp
   yocto_scene.h yocto_scene.cpp
   yocto_trace.h yocto_trace.cpp
+  yocto_svgf.h yocto_svgf.cpp
   yocto_modelio.h yocto_modelio.cpp
   yocto_pbrtio.h yocto_pbrtio.cpp
   yocto_sceneio.h yocto_sceneio.cpp
