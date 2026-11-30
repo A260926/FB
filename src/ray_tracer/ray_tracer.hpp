@@ -7,6 +7,9 @@
 #include "light.hpp"
 #include "camera.hpp"
 #include "ray.hpp"
+#include "texture.hpp"
+#include "transport.hpp"
+#include "inverse.hpp"
 #include <vector>
 #include <memory>
 #include <type_traits>
@@ -17,12 +20,14 @@
 
 struct TraceRecord {
   Vec3u8 color{0, 0, 0};      // final color
-  bool hit{false};        
+  bool hit{false};
   float t{std::numeric_limits<float>::infinity()}; // hit distance
   Vec3f hit_point{};          // where the hit occured
   Vec3f normal{};             // surface normal at hit
   const Object* obj{nullptr}; // hit object (nullptr if no hit)
 };
+
+class PolarSceneBridge; // defined in src/polar/transport.cpp
 
 class RayTracer {
 public:
@@ -44,6 +49,25 @@ public:
   const Image& image();
 
   void Trace(int max_reflections = 5);
+
+  //-------------------------------------------------------------------
+  // Monochromatic polarimetric tensor-texture transmission mode.
+  // These const methods reuse the scene's real geometry and never
+  // alter the ordinary traced image, materials or input texture.
+  //-------------------------------------------------------------------
+  polar::Linearization LinearizePolar(
+      const polar::TensorTexture& texture,
+      const std::vector<polar::Observation>& observations,
+      std::size_t steps_per_cell) const;
+
+  polar::Frame RenderPolar(const polar::TensorTexture& texture,
+                           polar::Stokes incident,
+                           Vec3f reference, double analyzer,
+                           std::size_t steps_per_cell) const;
+
+  polar::FitResult FitPolar(const polar::TensorTexture& texture,
+                            const std::vector<polar::Observation>& observations,
+                            const polar::FitOptions& options) const;
 
   // gamma < 1 brightens the low intensitites of the image,
   // gamma > 1 darkens the high intensities
@@ -94,6 +118,16 @@ private:
   float Schlick(float n1, float n2, float cos_i) const;
 
   TraceRecord TraceRay(const Ray& ray, int depth, float ior_current = 1.0f) const;
+
+  // Nearest positive surface hit along a world-distance ray, selected
+  // with the objects' own Object::Intersects and NormalAt. Shared by
+  // ordinary tracing and the polarimetric transmission mode so the new
+  // path never reimplements sphere/quad/etc intersection geometry.
+  TraceRecord FindNearestHit(const Ray& ray) const;
+
+  // Scene adapter implementing polar::Scene over this tracer; defined
+  // in ray_tracer.cpp. It needs access to FindNearestHit.
+  friend class PolarSceneBridge;
 
   // simple glow halo: add emission for rays that pass near emissive spheres
   Vec3u8 EmissiveGlow(const Ray& ray,

@@ -1,7 +1,6 @@
 #include "ray_tracer.hpp"
 #include <algorithm>
 
-
 static inline Vec3u8 AddScaled(Vec3u8 base, const Vec3u8& c, float s) {
   if (s <= eps) return base;
   return Vec3u8{
@@ -151,7 +150,7 @@ float RayTracer::Schlick(float n1, float n2, float cos_i) const {
   return r0*r0 + (1.0f - r0*r0) * std::pow(1.0f - cos_i, 5.0f);
 }
 
-TraceRecord RayTracer::TraceRay(const Ray& ray, int depth, float ior_current) const {
+TraceRecord RayTracer::FindNearestHit(const Ray& ray) const {
   TraceRecord ret;
   // find nearest intersection
   for (const auto& obj : objects_) {
@@ -168,6 +167,12 @@ TraceRecord RayTracer::TraceRay(const Ray& ray, int depth, float ior_current) co
       ret.normal = obj->NormalAt(hit.where);
     }
   }
+  return ret;
+}
+
+TraceRecord RayTracer::TraceRay(const Ray& ray, int depth, float ior_current) const {
+  // Polar and ordinary rendering share this exact nearest-hit selection.
+  TraceRecord ret = FindNearestHit(ray);
 
   if (!ret.hit) {
     // no hit; return background color contribution

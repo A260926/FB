@@ -184,3 +184,104 @@ https://github.com/user-attachments/assets/03360831-f8e3-4316-8e42-f1d67b59de47
 3. [Fresnel equations derivation P263](http://physics.gmu.edu/~ellswort/p263/feqn.pdf)
 4. [Pfister's slides](https://www.doc.ic.ac.uk/~dfg/graphics/graphics2010/GraphicsSlides11.pdf)
 5. [D. Sokolov's tinyraytracer](https://github.com/ssloy/tinyraytracer)
+
+## Polarimetric tensor-texture mode
+
+`src/polar` adds a monochromatic, straight-line transmission mode that
+fits a volumetric 3D optical texture to multi-angle polarization
+measurements. It reuses the existing `Object::Intersects`,
+`NormalAt`, `SampleColor` and `Camera` ray generation verbatim; the old
+`Trace`, Phong materials and byte image are unchanged. Only C++17
+standard-library facilities are used.
+
+### Data model and direction conventions
+
+* Each grid vertex stores one symmetric 3x3 tensor as six entries
+  `{B_xx, B_yy, B_zz, B_xy, B_xz, B_yz}` (`polar::Tensor`). Nodes are
+  stored x-fastest, then y, then z, and interpolated trilinearly.
+* A camera ray points toward the scene with normalized direction `d`;
+  **light propagates the other way**, along `k = -d`, with physical
+  path length `s` increasing in direction `k`.
+* The transverse basis is built from the observation reference: `u` is
+  the normalized projection of the reference perpendicular to `k`, and
+  `v = cross(k, u)`. The incident Stokes vector and the analyzer angle
+  are interpreted in this `(u, v)` basis.
+* The polarization vector `P = (Q, U, V)` obeys
+  `dP/ds = g × P`, with
+  `g = (uᵀBu − vᵀBv, 2 uᵀBv, 0)`. The intensity `I` is constant.
+* The analyzer intensity is
+  `½ (I + Q cos 2α + U sin 2α)`; values are returned as raw doubles
+  with no clamping, quantization or gamma.
+* Under a transverse change of basis `u' = cos ψ u + sin ψ v`, the
+  Stokes components rotate by the double angle
+  `Q' = cos 2ψ Q + sin 2ψ U`, `U' = −sin 2ψ Q + cos 2ψ U`, and using
+  `analyzer' = analyzer − ψ` leaves the intensity unchanged.
+* The ray is clipped against the field AABB and the nearest real object
+  hit. A hit object is an opaque unlit terminal whose
+  `SampleColor(...).x / 255` multiplies the terminal Stokes; on a miss
+  the solid background `red / 255` is used (image backgrounds are
+  rejected). Empty segments preserve the terminal Stokes exactly.
+
+### Discrete propagation (CF4)
+
+The clipped world segment is split at every crossed grid plane; each
+cell interval is divided into `steps_per_cell` equal subintervals and
+traversed far-to-near. Every step of length `h` samples the field at
+Gauss-Legendre positions `c₁ = ½ − √3/6`, `c₂ = ½ + √3/6` and applies
+the two-exponential commutator-free fourth-order map (Blanes & Moan,
+*Applied Numerical Mathematics* 56 (2006), eq. 43)
+
+```
+P_new = R(h(a₁g₁ + a₂g₂)) · R(h(a₂g₁ + a₁g₂)) · P_old
+a₁ = (3 − 2√3)/12,  a₂ = (3 + 2√3)/12
+```
+
+where `R(w) = exp([w]×)` is a genuine Rodrigues rotation (with a
+continuous small-angle Taylor limit) and the rightmost factor acts
+first. The two rotations are generally non-coaxial and do not commute,
+so the per-step order is preserved instead of averaging coefficients.
+`I` and `|P|` are conserved without post-normalization, and refinement
+against an independent RK4 ODE reference shows fourth-order convergence.
+
+### Analytic linearization and joint inversion
+
+`Linearization` records every step's trilinear stencils, both rotation
+exponentials and their surrounding ordered products. `Jvp` / `Vjp`
+differentiate the exact discrete CF4 map (both rotation exponentials,
+the tensor contractions and the shared voxel weights) analytically — no
+finite differences, frozen rotations, dense Jacobian or autodiff. The
+record owns all field-dependent data and stays valid after the source
+texture or tracer is destroyed.
+
+`FitPolar` solves one joint damped Gauss-Newton problem over all six
+components at all nodes:
+
+```
+E(B) = ½ Σᵢ wᵢ (fᵢ(B) − targetᵢ)²
+     + ½ λ Σ_edges ‖B_p − B_q‖²₆ + ½ μ Σ_nodes ‖B_p − B0_p‖²₆
+```
+
+The normal operator `JᵀWJ + λL + μI` is applied matrix-free through the
+production `Jv`/`Jᵀv` and solved by conjugate gradients; neither the
+observation×parameter Jacobian nor a parameter-square matrix is formed.
+Each accepted step is chosen by Armijo backtracking against a fully
+recomputed objective, and convergence is declared only from the
+recomputed gradient infinity norm. Inputs, the scene and prior
+linearization records are never modified.
+
+### Demonstration and tests
+
+```
+bash task_support/run.sh target     # builds, probes, tests and runs the demo
+bash task_support/run.sh baseline   # the original tracer, unchanged
+```
+
+`examples/polar_texture.cpp <output_dir>` builds a spatially varying
+truth field, generates multi-view/multi-analyzer measurements through
+the real scene, fits from a different field, and writes `before.ppm`,
+`after.ppm` and `fit.csv` (accepted iteration, full objective and
+gradient norm). `tests/polar_texture.cpp` checks ordered transport,
+non-commuting layers, world-length scaling, real geometry truncation,
+analyzer basis invariance, two-size finite-difference and adjoint
+identities for the operators, and the joint step against an
+independently assembled dense normal system.
