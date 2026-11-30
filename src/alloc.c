@@ -161,7 +161,8 @@ static inline mi_decl_restrict void* mi_heap_malloc_small_zero(mi_heap_t* heap, 
 
 // allocate a small block
 mi_decl_nodiscard extern inline mi_decl_restrict void* mi_heap_malloc_small(mi_heap_t* heap, size_t size) mi_attr_noexcept {
-  return mi_heap_malloc_small_zero(heap, size, false);
+  // publish the final returned user pointer (never a temporary/over-allocated base)
+  return _mi_checked_publish(mi_heap_malloc_small_zero(heap, size, false), heap);
 }
 
 mi_decl_nodiscard extern inline mi_decl_restrict void* mi_malloc_small(size_t size) mi_attr_noexcept {
@@ -201,7 +202,7 @@ extern inline void* _mi_heap_malloc_zero(mi_heap_t* heap, size_t size, bool zero
 }
 
 mi_decl_nodiscard extern inline mi_decl_restrict void* mi_heap_malloc(mi_heap_t* heap, size_t size) mi_attr_noexcept {
-  return _mi_heap_malloc_zero(heap, size, false);
+  return _mi_checked_publish(_mi_heap_malloc_zero(heap, size, false), heap);
 }
 
 mi_decl_nodiscard extern inline mi_decl_restrict void* mi_malloc(size_t size) mi_attr_noexcept {
@@ -210,33 +211,38 @@ mi_decl_nodiscard extern inline mi_decl_restrict void* mi_malloc(size_t size) mi
 
 // zero initialized small block
 mi_decl_nodiscard mi_decl_restrict void* mi_zalloc_small(size_t size) mi_attr_noexcept {
-  return mi_heap_malloc_small_zero(mi_prim_get_default_heap(), size, true);
+  mi_heap_t* const heap = mi_prim_get_default_heap();
+  return _mi_checked_publish(mi_heap_malloc_small_zero(heap, size, true), heap);
 }
 
 mi_decl_nodiscard extern inline mi_decl_restrict void* mi_heap_zalloc(mi_heap_t* heap, size_t size) mi_attr_noexcept {
-  return _mi_heap_malloc_zero(heap, size, true);
+  return _mi_checked_publish(_mi_heap_malloc_zero(heap, size, true), heap);
 }
 
 mi_decl_nodiscard mi_decl_restrict void* mi_zalloc(size_t size) mi_attr_noexcept {
-  return mi_heap_zalloc(mi_prim_get_default_heap(),size);
+  mi_heap_t* const heap = mi_prim_get_default_heap();
+  return _mi_checked_publish(_mi_heap_malloc_zero(heap, size, true), heap);
 }
 
 
 mi_decl_nodiscard extern inline mi_decl_restrict void* mi_heap_calloc(mi_heap_t* heap, size_t count, size_t size) mi_attr_noexcept {
   size_t total;
   if (mi_count_size_overflow(count,size,&total)) return NULL;
-  return mi_heap_zalloc(heap,total);
+  return _mi_checked_publish(_mi_heap_malloc_zero(heap, total, true), heap);
 }
 
 mi_decl_nodiscard mi_decl_restrict void* mi_calloc(size_t count, size_t size) mi_attr_noexcept {
-  return mi_heap_calloc(mi_prim_get_default_heap(),count,size);
+  size_t total;
+  if (mi_count_size_overflow(count,size,&total)) return NULL;
+  mi_heap_t* const heap = mi_prim_get_default_heap();
+  return _mi_checked_publish(_mi_heap_malloc_zero(heap, total, true), heap);
 }
 
 // Uninitialized `calloc`
 mi_decl_nodiscard extern mi_decl_restrict void* mi_heap_mallocn(mi_heap_t* heap, size_t count, size_t size) mi_attr_noexcept {
   size_t total;
   if (mi_count_size_overflow(count, size, &total)) return NULL;
-  return mi_heap_malloc(heap, total);
+  return _mi_checked_publish(_mi_heap_malloc_zero(heap, total, false), heap);
 }
 
 mi_decl_nodiscard mi_decl_restrict void* mi_mallocn(size_t count, size_t size) mi_attr_noexcept {
@@ -267,9 +273,9 @@ void* _mi_heap_realloc_zero(mi_heap_t* heap, void* p, size_t newsize, bool zero)
     // todo: do not track as the usable size is still the same in the free; adjust potential padding?
     // mi_track_resize(p,size,newsize)
     // if (newsize < size) { mi_track_mem_noaccess((uint8_t*)p + newsize, size - newsize); }
-    return p;  // reallocation still fits and not more than 50% waste
+    return p;  // reallocation still fits and not more than 50% waste (keeps the single registration)
   }
-  void* newp = mi_heap_malloc(heap,newsize);
+  void* newp = mi_heap_malloc(heap,newsize);   // registers the new pointer (returns NULL if it cannot)
   if mi_likely(newp != NULL) {
     if (zero && newsize > size) {
       // also set last word in the previous allocation to zero to ensure any padding is zero-initialized
@@ -283,9 +289,11 @@ void* _mi_heap_realloc_zero(mi_heap_t* heap, void* p, size_t newsize, bool zero)
       const size_t copysize = (newsize > size ? size : newsize);
       mi_track_mem_defined(p,copysize);  // _mi_useable_size may be too large for byte precise memory tracking..
       _mi_memcpy(newp, p, copysize);
-      mi_free(p); // only free the original pointer if successful
+      mi_free(p); // only free the original pointer if successful (also ends its registration)
     }
   }
+  // If `newp == NULL` the old object (and its single registration) is untouched:
+  // a failed move is never allowed to free the old object first.
   return newp;
 }
 

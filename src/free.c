@@ -160,6 +160,11 @@ static inline mi_page_t* mi_validate_ptr_page(const void* p, const char* msg)
 // Fast path written carefully to prevent register spilling on the stack
 void mi_free(void* p) mi_attr_noexcept
 {
+#if MI_CHECKED_FREE
+  // End the registration for this object (if any) as part of the regular free,
+  // so all internal free paths retire the same live entry as `mi_free_checked`.
+  _mi_checked_unregister(p);
+#endif
   mi_page_t* const page = mi_validate_ptr_page(p,"mi_free");
   if mi_unlikely(page==NULL) return;  // page will be NULL if p==NULL
   mi_assert_internal(p!=NULL && page!=NULL);

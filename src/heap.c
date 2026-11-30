@@ -205,6 +205,10 @@ void _mi_heap_init(mi_heap_t* heap, mi_arena_id_t arena_id, bool allow_destroy, 
     _mi_random_split(&heap->tld->heap_backing->random, &heap->random);
   }
   heap->cookie  = _mi_heap_random_next(heap) | 1;
+  // Assign a fresh checked-free heap identity. Heap structs can be recycled by the
+  // meta allocator, so the id must never repeat: derive it from a monotonic counter
+  // mixed with the (fresh) random cookie so stale ids do not alias new heaps.
+  heap->checked_heap_id = _mi_checked_heap_id_next(heap->cookie);
   //heap->keys[0] = _mi_heap_random_next(heap);
   //heap->keys[1] = _mi_heap_random_next(heap);*/
   _mi_heap_guarded_init(heap);
@@ -258,6 +262,21 @@ bool _mi_heap_memid_is_suitable(mi_heap_t* heap, mi_memid_t memid) {
 
 uintptr_t _mi_heap_random_next(mi_heap_t* heap) {
   return _mi_random_next(&heap->random);
+}
+
+// Fresh, never-reused heap identity for the checked-free index. Heap structs can
+// be recycled by the meta allocator, so a strictly monotonic counter (mixed with
+// the fresh heap cookie) guarantees two distinct heaps never share an id.
+static _Atomic(uint64_t) mi_checked_heap_counter = MI_ATOMIC_VAR_INIT(0);
+
+uint64_t _mi_checked_heap_id_next(uint64_t cookie) mi_attr_noexcept {
+  const uint64_t seq = (uint64_t)mi_atomic_add_acq_rel(&mi_checked_heap_counter, (uint64_t)1) + 1;
+  uint64_t x = seq ^ (cookie << 1) ^ (cookie >> 3);
+  x += 0x9E3779B97F4A7C15ULL;
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+  x = x ^ (x >> 31);
+  return (x == 0 ? seq : x);
 }
 
 void mi_heap_set_numa_affinity(mi_heap_t* heap, int numa_node) {
@@ -399,6 +418,12 @@ void mi_heap_destroy(mi_heap_t* heap) {
     // track all blocks as freed
     #if MI_TRACK_HEAP_DESTROY
     mi_heap_visit_blocks(heap, true, mi_heap_track_block_free, NULL);
+    #endif
+    // End the checked-free lifetime of every still-live object in this heap
+    // *before* the pages are released, using the trusted heap identity so we
+    // never have to read a revoked mapping afterwards.
+    #if MI_CHECKED_FREE
+    _mi_checked_forget_heap(heap->checked_heap_id);
     #endif
     // free all pages
     _mi_heap_destroy_pages(heap);

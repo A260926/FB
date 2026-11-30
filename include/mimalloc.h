@@ -97,6 +97,15 @@ terms of the MIT license. A copy of the license can be found in the file
 
 #include <stddef.h>     // size_t
 #include <stdbool.h>    // bool
+#include <stdint.h>     // uintptr_t (used by `mi_free_checked`)
+
+// Build time option: enable the checked-free entry point (default off).
+// When disabled, `mi_free_checked` only reports `MI_CHECKED_DISABLED` for
+// non-zero addresses and never inspects the address; the regular allocator
+// is not affected.
+#ifndef MI_CHECKED_FREE
+#define MI_CHECKED_FREE 0
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -112,6 +121,40 @@ mi_decl_nodiscard mi_decl_export void* mi_realloc(void* p, size_t newsize)      
 mi_decl_export void* mi_expand(void* p, size_t newsize)                         mi_attr_noexcept mi_attr_alloc_size(2);
 
 mi_decl_export void mi_free(void* p) mi_attr_noexcept;
+
+// Checked free: release `address` only if it is the exact user start address
+// of a currently live (still registered) allocation, and return `MI_CHECKED_FREED`.
+// The address is used only as an integer to query a trusted index that lives
+// outside the user area; no page/block metadata of the candidate is read before
+// the live registration is confirmed and claimed. Returns `MI_CHECKED_NULL` for 0,
+// `MI_CHECKED_REJECTED` for anything else that is not a live exact user start
+// address (including interior/aligned/temporary addresses of a live object,
+// freed objects, heap handles, stack addresses, and unmapped addresses), and
+// `MI_CHECKED_DISABLED` when the library was built with `MI_CHECKED_FREE=0`.
+// Concurrency: for two threads racing on the same address, at most one call
+// succeeds. Reuse: if the same address is later handed out again for a new
+// object, a stale integer address cannot be distinguished and the call operates
+// on the *current* object; no stale-reference detection across address reuse is
+// promised.
+typedef enum mi_checked_free_result_e {
+  MI_CHECKED_FREED,     // exact live user start address claimed and freed
+  MI_CHECKED_NULL,      // address was zero
+  MI_CHECKED_REJECTED,  // not a live exact user start address; nothing changed
+  MI_CHECKED_DISABLED   // built with MI_CHECKED_FREE=0; nothing was inspected or freed
+} mi_checked_free_result_t;
+
+mi_decl_nodiscard mi_decl_export mi_checked_free_result_t mi_free_checked(uintptr_t address) mi_attr_noexcept;
+
+// Test-only directed failure seam: when non-zero, the next N attempts to
+// prepare registration metadata for a new object fail (as if the index was out
+// of memory). This never fakes a user block allocation failure; the allocator
+// still obtains the object, recovers it, and returns NULL. The seam is only
+// functional in an opt-in `MI_CHECKED_FREE=1` build (used for testing) and is
+// inert in the default `MI_CHECKED_FREE=0` build. The observation helpers
+// report the current live-registration count and the index metadata capacity.
+mi_decl_export void mi_checked_free_fail_next(size_t count) mi_attr_noexcept;
+mi_decl_export size_t mi_checked_free_live_count(void) mi_attr_noexcept;
+mi_decl_export size_t mi_checked_free_metadata_capacity(void) mi_attr_noexcept;
 mi_decl_nodiscard mi_decl_export mi_decl_restrict char* mi_strdup(const char* s) mi_attr_noexcept mi_attr_malloc;
 mi_decl_nodiscard mi_decl_export mi_decl_restrict char* mi_strndup(const char* s, size_t n) mi_attr_noexcept mi_attr_malloc;
 mi_decl_nodiscard mi_decl_export mi_decl_restrict char* mi_realpath(const char* fname, char* resolved_name) mi_attr_noexcept mi_attr_malloc;

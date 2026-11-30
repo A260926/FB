@@ -278,6 +278,33 @@ void          _mi_heap_area_init(mi_heap_area_t* area, mi_page_t* page);
 bool          _mi_heap_area_visit_blocks(const mi_heap_area_t* area, mi_page_t* page, mi_block_visit_fun* visitor, void* arg);
 void          _mi_heap_page_reclaim(mi_heap_t* heap, mi_page_t* page);
 
+// "checked-free.c"  (only meaningful when MI_CHECKED_FREE is enabled)
+#if MI_CHECKED_FREE
+bool          _mi_checked_register(void* p, mi_heap_t* heap) mi_attr_noexcept;  // false if registration metadata could not be prepared
+void          _mi_checked_unregister(void* p) mi_attr_noexcept;
+bool          _mi_checked_claim(uintptr_t address) mi_attr_noexcept;            // atomically claim a live exact user start address
+void          _mi_checked_forget_heap(uint64_t heap_id) mi_attr_noexcept;       // drop all registrations owned by a destroyed heap
+#endif
+uint64_t      _mi_checked_heap_id_next(uint64_t cookie) mi_attr_noexcept;       // fresh, never-reused heap identity (0 for static heaps)
+
+// Publish a freshly allocated user object into the checked-free index and
+// return it. If the registration metadata cannot be prepared, the just
+// allocated object is recovered and NULL is returned (so a caller never hands
+// out an unprotected pointer). This is the *only* place a new object becomes
+// registrable, and it is always called with the final user start address.
+#if MI_CHECKED_FREE
+static inline void* _mi_checked_publish(void* p, mi_heap_t* heap) mi_attr_noexcept {
+  if (p != NULL && !_mi_checked_register(p, heap)) {
+    mi_free(p);        // internal recovery; the entry was never published
+    return NULL;
+  }
+  return p;
+}
+#else
+#define _mi_checked_publish(p,heap) (p)
+#endif
+
+
 // "stats.c"
 void          _mi_stats_init(void);
 void          _mi_stats_done(mi_stats_t* stats);

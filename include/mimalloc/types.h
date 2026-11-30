@@ -476,6 +476,7 @@ struct mi_heap_s {
   mi_page_t*            pages_free_direct[MI_PAGES_DIRECT];  // optimize: array where every entry points a page with possibly free blocks in the corresponding queue for that size.
   mi_page_queue_t       pages[MI_BIN_COUNT];                 // queue of pages for each size class (or "bin")
   mi_memid_t            memid;                               // provenance of the heap struct itself (meta or os)
+  uint64_t              checked_heap_id;                     // identity used by the checked-free index (0 for the static heaps; never reused)
 };
 
 

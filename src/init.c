@@ -136,7 +136,8 @@ mi_decl_cache_align const mi_heap_t _mi_heap_empty = {
   #endif
   MI_SMALL_PAGES_EMPTY,
   MI_PAGE_QUEUES_EMPTY,
-  MI_MEMID_STATIC
+  MI_MEMID_STATIC,
+  0                       // checked_heap_id (static heap: never registered)
 };
 
 extern mi_decl_hidden mi_decl_cache_align mi_heap_t heap_main;
@@ -175,7 +176,8 @@ mi_decl_cache_align mi_heap_t heap_main = {
   #endif
   MI_SMALL_PAGES_EMPTY,
   MI_PAGE_QUEUES_EMPTY,
-  MI_MEMID_STATIC
+  MI_MEMID_STATIC,
+  0                       // checked_heap_id (static heap: never registered)
 };
 
 
