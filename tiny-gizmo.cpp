@@ -8,6 +8,7 @@
 #include <vector>
 #include <iostream>
 #include <functional>
+#include <algorithm>
 #include <map>
 #include <string>
 #include <chrono>
@@ -282,6 +283,25 @@ struct interaction_state
     interact interaction_mode;              // Currently active component
 };
 
+// Frozen state of one shared-pivot selection rotation gesture (see rotate_selection_gizmo)
+struct selection_gizmo_state
+{
+    bool active{ false };                   // A drag is currently captured on one of the rings
+    bool blocked{ false };                  // Cancelled while held; recapture blocked until a release frame
+    int axis{ 0 };                          // Frozen ring axis: 0=x, 1=y, 2=z
+    float3 axis_world{ 1, 0, 0 };           // Frozen unit world-space rotation axis
+    float3 pivot{ 0, 0, 0 };                // Frozen world-space pivot
+    float4 frame{ 0, 0, 0, 1 };             // Frozen normalized ring orientation
+    float draw_scale{ 1.f };                // Frozen draw scale (screenspace or world)
+    float snap{ 0.f };                      // Frozen snap step in radians (0 disables snapping)
+    double accumulated{ 0.0 };              // Unsnapped signed angle accumulated since the press
+    float3 last_arm{ 1, 0, 0 };             // Last valid in-plane arm (unit length)
+    std::vector<uint32_t> edited_ids;       // Selected nodes without a selected ancestor, sorted by id
+    std::vector<float4x4> original_locals;  // Frozen locals of the edited nodes (for cancel)
+    std::vector<double4x4> original_worlds; // Frozen worlds of the edited nodes
+    std::vector<double4x4> inv_parent_worlds; // Frozen inverses of the edited nodes' actual parent worlds
+};
+
 struct gizmo_context::gizmo_context_impl
 {
     gizmo_context * ctx;
@@ -294,6 +314,7 @@ struct gizmo_context::gizmo_context_impl
     transform_mode mode{ transform_mode::translate };
 
     std::map<uint32_t, interaction_state> gizmos;
+    std::map<uint32_t, selection_gizmo_state> selection_gizmos;
 
     gizmo_application_state active_state;
     gizmo_application_state last_state;
@@ -781,4 +802,297 @@ bool tinygizmo::transform_gizmo(const std::string & name, gizmo_context & g, rig
     if (s.hover == true || s.active == true) activated = true;
 
     return activated;
+}
+
+///////////////////////////////////////////
+//   Shared-Pivot Selection Rotation     //
+///////////////////////////////////////////
+
+namespace
+{
+    const double4x4 selection_identity = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+    const float3 selection_axes[3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    const interact selection_rings[3] = { interact::rotate_x, interact::rotate_y, interact::rotate_z };
+
+    bool selection_finite(const float3 & v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+    bool selection_finite(const float4 & v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w); }
+    bool selection_finite(const float4x4 & m)
+    {
+        for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) if (!std::isfinite(m[c][r])) return false;
+        return true;
+    }
+
+    // Numerical rejection of unstable transforms: the inverse must be finite and the
+    // infinity-norm condition number must not exceed 1e8
+    bool selection_stable_inverse(const double4x4 & m)
+    {
+        const double4x4 inv = inverse(m);
+        double norm = 0, inv_norm = 0;
+        for (int r = 0; r < 4; ++r)
+        {
+            double row = 0, inv_row = 0;
+            for (int c = 0; c < 4; ++c)
+            {
+                if (!std::isfinite(inv[c][r])) return false;
+                row += std::abs(m[c][r]);
+                inv_row += std::abs(inv[c][r]);
+            }
+            norm = std::max(norm, row);
+            inv_norm = std::max(inv_norm, inv_row);
+        }
+        return norm * inv_norm <= 1e8;
+    }
+    bool selection_stable_inverse(const float4x4 & m) { return selection_stable_inverse(double4x4(m)); }
+
+    // Affine last row within tolerance 1e-6
+    bool selection_affine_row(const float4x4 & m)
+    {
+        return std::abs(m[0][3]) <= 1e-6f && std::abs(m[1][3]) <= 1e-6f && std::abs(m[2][3]) <= 1e-6f && std::abs(m[3][3] - 1.f) <= 1e-6f;
+    }
+
+    // One set of the existing three rotation rings, placed by the (shear-free) ring frame
+    void selection_draw_rings(gizmo_context::gizmo_context_impl & g, const float4 & frame, const float3 & pivot, const float draw_scale, const int active_axis)
+    {
+        const rigid_transform pose(frame, pivot);
+        const float4x4 model = mul(pose.matrix(), scaling_matrix(float3(draw_scale)));
+        for (int i = 0; i < 3; ++i)
+        {
+            const gizmo_mesh_component & comp = g.mesh_components[selection_rings[i]];
+            gizmo_renderable r;
+            r.mesh = comp.mesh;
+            r.color = (i == active_axis) ? comp.base_color : comp.highlight_color;
+            for (auto & v : r.mesh.vertices)
+            {
+                v.position = transform_coord(model, v.position); // transform local coordinates into worldspace
+                v.normal = transform_vector(model, v.normal);
+            }
+            g.drawlist.push_back(r);
+        }
+    }
+
+    // Nearest ring actually intersected by the ray; X, Y, Z order resolves equal distances
+    int selection_hit_rings(gizmo_context::gizmo_context_impl & g, const float4 & frame, const float3 & pivot, const float draw_scale, float3 & hit_world)
+    {
+        const rigid_transform pose(frame, pivot);
+        auto ray = detransform(pose, { g.active_state.ray_origin, g.active_state.ray_direction });
+        detransform(draw_scale, ray);
+        float best_t = std::numeric_limits<float>::infinity(), t = 0;
+        int best = -1;
+        for (int i = 0; i < 3; ++i)
+            if (intersect(g, ray, selection_rings[i], t, best_t)) { best = i; best_t = t; }
+        if (best < 0) return -1;
+        const float3 hit_local = ray.origin + ray.direction * best_t;
+        hit_world = pivot + qrot(frame, hit_local * draw_scale);
+        return best;
+    }
+}
+
+selection_feedback tinygizmo::rotate_selection_gizmo(const std::string & name, gizmo_context & context, std::vector<affine_node> & nodes, const std::vector<uint32_t> & selected, const minalg::float3 & world_pivot, const minalg::float4 & frame_orientation, bool cancel)
+{
+    gizmo_context::gizmo_context_impl & g = *context.impl;
+    selection_gizmo_state & st = g.selection_gizmos[hash_fnv1a(name)];
+    selection_feedback feedback{ selection_event::idle, 0.0 };
+
+    // Nodes are matched by stable id within this call only; no pointers into caller data are kept
+    auto find_node = [&nodes](const uint32_t id) -> affine_node *
+    {
+        for (affine_node & n : nodes) if (n.id == id) return &n;
+        return nullptr;
+    };
+
+    if (st.active)
+    {
+        if (cancel) // Cancel while captured: restore the pressed-time locals and wait for release
+        {
+            for (size_t i = 0; i < st.edited_ids.size(); ++i)
+                if (affine_node * n = find_node(st.edited_ids[i])) n->local = st.original_locals[i];
+            st.active = false;
+            st.blocked = !g.has_released;
+            selection_draw_rings(g, st.frame, st.pivot, st.draw_scale, st.axis);
+            feedback.event = selection_event::cancelled;
+            feedback.rotation_radians = st.accumulated;
+            return feedback;
+        }
+        if (g.has_released) // Release keeps the last valid preview
+        {
+            st.active = false;
+            selection_draw_rings(g, st.frame, st.pivot, st.draw_scale, st.axis);
+            feedback.event = selection_event::committed;
+            feedback.rotation_radians = st.accumulated;
+            return feedback;
+        }
+
+        // Unwrap the signed incremental angle of valid ray/plane intersections around the frozen axis
+        const float3 ray_origin = g.active_state.ray_origin, ray_direction = g.active_state.ray_direction;
+        bool valid_ray = selection_finite(ray_origin) && selection_finite(ray_direction);
+        const float dir_length = valid_ray ? length(ray_direction) : 0.f;
+        if (!(dir_length > 0.f)) valid_ray = false; // ray directions need not be unit length but must be nonzero
+        if (valid_ray)
+        {
+            const float denom = dot(st.axis_world, ray_direction / dir_length); // normalized ray/axis plane denominator
+            if (std::abs(denom) <= 1e-6f) valid_ray = false;
+            else
+            {
+                const float t = dot(st.pivot - ray_origin, st.axis_world) / dot(st.axis_world, ray_direction);
+                float3 arm = (ray_origin + ray_direction * t) - st.pivot;
+                arm -= st.axis_world * dot(arm, st.axis_world); // in-plane arm around the frozen axis
+                const float arm_length = length(arm);
+                if (!(t >= 0.f) || !(arm_length > 1e-6f)) valid_ray = false;
+                else
+                {
+                    const float3 new_arm = arm / arm_length;
+                    st.accumulated += std::atan2((double)dot(st.axis_world, cross(st.last_arm, new_arm)), (double)dot(st.last_arm, new_arm));
+                    st.last_arm = new_arm;
+                }
+            }
+        }
+
+        if (valid_ray) // The preview is derived afresh from the pressed-time snapshot; invalid rays keep it untouched
+        {
+            const double snapped = st.snap > 0.f ? std::round(st.accumulated / (double)st.snap) * (double)st.snap : st.accumulated;
+            if (snapped == 0.0)
+            {
+                for (size_t i = 0; i < st.edited_ids.size(); ++i)
+                    if (affine_node * n = find_node(st.edited_ids[i])) n->local = st.original_locals[i];
+            }
+            else
+            {
+                const double3 pivot_d(st.pivot), axis_d(st.axis_world);
+                const double4x4 rotation = mul(translation_matrix(pivot_d), mul(rotation_matrix(rotation_quat(axis_d, snapped)), translation_matrix(-pivot_d)));
+                for (size_t i = 0; i < st.edited_ids.size(); ++i)
+                    if (affine_node * n = find_node(st.edited_ids[i]))
+                        n->local = float4x4(mul(mul(st.inv_parent_worlds[i], rotation), st.original_worlds[i]));
+            }
+        }
+
+        selection_draw_rings(g, st.frame, st.pivot, st.draw_scale, st.axis);
+        feedback.event = selection_event::preview;
+        feedback.rotation_radians = st.accumulated;
+        return feedback;
+    }
+
+    if (st.blocked && g.has_released) st.blocked = false; // recapture allowed only after a release frame
+
+    // Idle-side validation, before any drawing or mutation
+    bool valid = true;
+    std::map<uint32_t, size_t> index_of;
+    for (size_t i = 0; i < nodes.size(); ++i)
+    {
+        if (nodes[i].id == 0 || index_of.count(nodes[i].id) != 0) { valid = false; continue; }
+        index_of[nodes[i].id] = i;
+    }
+    for (size_t i = 0; i < nodes.size() && valid; ++i)
+        if (nodes[i].parent != 0 && index_of.find(nodes[i].parent) == index_of.end()) valid = false;
+    for (size_t i = 0; i < nodes.size() && valid; ++i)
+    {
+        size_t cursor = i;
+        bool reaches_world = false;
+        for (size_t steps = 0; steps <= nodes.size(); ++steps) // parents exist, so only a cycle never reaches the world
+        {
+            const uint32_t parent = nodes[cursor].parent;
+            if (parent == 0) { reaches_world = true; break; }
+            cursor = index_of[parent];
+        }
+        if (!reaches_world) valid = false;
+    }
+    std::vector<uint32_t> selection_sorted(selected.begin(), selected.end());
+    std::sort(selection_sorted.begin(), selection_sorted.end());
+    for (size_t i = 0; i < selection_sorted.size() && valid; ++i)
+        if ((i != 0 && selection_sorted[i] == selection_sorted[i - 1]) || index_of.find(selection_sorted[i]) == index_of.end()) valid = false;
+    for (size_t i = 0; i < nodes.size() && valid; ++i)
+        if (!selection_finite(nodes[i].local) || !selection_affine_row(nodes[i].local) || !selection_stable_inverse(nodes[i].local)) valid = false;
+
+    std::vector<double4x4> worlds(nodes.size(), selection_identity);
+    if (valid)
+    {
+        std::vector<char> computed(nodes.size(), 0);
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            std::vector<size_t> chain;
+            size_t cursor = i;
+            while (!computed[cursor])
+            {
+                chain.push_back(cursor);
+                const uint32_t parent = nodes[cursor].parent;
+                if (parent == 0) break;
+                cursor = index_of[parent];
+            }
+            double4x4 world = computed[cursor] ? worlds[cursor] : selection_identity;
+            for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+            {
+                world = mul(world, double4x4(nodes[*it].local));
+                worlds[*it] = world;
+                computed[*it] = 1;
+            }
+        }
+        for (size_t i = 0; i < nodes.size() && valid; ++i)
+            if (nodes[i].parent != 0 && !selection_stable_inverse(worlds[index_of[nodes[i].parent]])) valid = false;
+        if (!selection_finite(frame_orientation) || std::abs(length(frame_orientation) - 1.f) > 1e-5f) valid = false;
+        if (!selection_finite(world_pivot)) valid = false;
+        if (!std::isfinite(g.active_state.snap_rotation) || g.active_state.snap_rotation < 0.f) valid = false;
+    }
+
+    if (!valid)
+    {
+        feedback.event = selection_event::invalid; // invalid requests leave the nodes unchanged and draw no rings
+        feedback.rotation_radians = 0.0;
+        return feedback;
+    }
+    if (selection_sorted.empty()) return feedback; // an empty selection is idle and emits no rings
+
+    const float draw_scale = (g.active_state.screenspace_scale > 0.f) ? scale_screenspace(g, world_pivot, g.active_state.screenspace_scale) : 1.f;
+    const float4 frame = normalize(frame_orientation);
+
+    int active_axis = -1;
+    if (g.has_clicked && !st.blocked && !cancel)
+    {
+        float3 hit_world;
+        const int axis = selection_hit_rings(g, frame, world_pivot, draw_scale, hit_world);
+        if (axis >= 0)
+        {
+            const float3 axis_world = normalize(qrot(frame, selection_axes[axis]));
+            float3 arm = hit_world - world_pivot;
+            arm -= axis_world * dot(arm, axis_world);
+            const float arm_length = length(arm);
+            if (arm_length > 1e-6f)
+            {
+                // Freeze the ring frame, draw scale, pivot, snap step, selection set and node snapshot
+                st.active = true;
+                st.axis = axis;
+                st.axis_world = axis_world;
+                st.pivot = world_pivot;
+                st.frame = frame;
+                st.draw_scale = draw_scale;
+                st.snap = g.active_state.snap_rotation;
+                st.accumulated = 0.0;
+                st.last_arm = arm / arm_length;
+                st.edited_ids.clear();
+                st.original_locals.clear();
+                st.original_worlds.clear();
+                st.inv_parent_worlds.clear();
+                for (const uint32_t id : selection_sorted)
+                {
+                    bool ancestor_selected = false;
+                    size_t cursor = index_of[id];
+                    while (nodes[cursor].parent != 0)
+                    {
+                        cursor = index_of[nodes[cursor].parent];
+                        if (std::binary_search(selection_sorted.begin(), selection_sorted.end(), nodes[cursor].id)) { ancestor_selected = true; break; }
+                    }
+                    if (ancestor_selected) continue; // rotated through its selected ancestor exactly once
+                    st.edited_ids.push_back(id);
+                    st.original_locals.push_back(nodes[index_of[id]].local);
+                    st.original_worlds.push_back(worlds[index_of[id]]);
+                    const uint32_t parent = nodes[index_of[id]].parent;
+                    st.inv_parent_worlds.push_back(parent == 0 ? selection_identity : inverse(worlds[index_of[parent]]));
+                }
+                active_axis = axis;
+                feedback.event = selection_event::preview;
+                feedback.rotation_radians = 0.0;
+            }
+        }
+    }
+
+    selection_draw_rings(g, frame, world_pivot, draw_scale, active_axis);
+    return feedback;
 }

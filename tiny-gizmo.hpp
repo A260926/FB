@@ -8,10 +8,12 @@
 
 #include <cmath>        // For various unary math functions, such as std::sqrt
 #include <cstdlib>      // To resolve std::abs ambiguity on clang
+#include <cstdint>      // For uint32_t and other fixed-width integer types
 #include <array>        // For std::array, used in the relational operator overloads
 #include <limits>       // For std::numeric_limits/epsilon
 #include <functional>   // For std::function callbacks
 #include <memory>       // For std::unique_ptr
+#include <string>       // For std::string, used by the gizmo entry points
 #include <vector>       // For ... 
 #include <ostream>      // For overloads of operator<< to std::ostream& in the operator<< overloads provided by this library
 
@@ -506,6 +508,31 @@ namespace tinygizmo
     };
 
     bool transform_gizmo(const std::string & name, gizmo_context & g, rigid_transform & t);
+
+    /////////////////////////////////////////
+    //   Shared-Pivot Selection Rotation   //
+    /////////////////////////////////////////
+
+    // One node of a hierarchy edited by `rotate_selection_gizmo(...)`. `local` is the full local affine
+    // matrix (column-major, multiplying column vectors); `parent` is the id of the parent node, or 0 for
+    // the world. Ids are nonzero and unique across the supplied scene.
+    struct affine_node { uint32_t id, parent; minalg::float4x4 local; };
+
+    enum class selection_event { idle, preview, committed, cancelled, invalid };
+    struct selection_feedback { selection_event event; double rotation_radians; };
+
+    // Immediate-mode rotation of a whole selection around one shared world-space pivot. Always displays
+    // the three rotation rings at `world_pivot` oriented by `frame_orientation` (a unit quaternion mapping
+    // the ring axes into world space), independent of the mode/local hotkeys. The full local affine
+    // matrices are preserved (shear, non-uniform and negative scale included); selected nodes without a
+    // selected ancestor are rotated exactly once and unselected descendants follow through their locals.
+    // `rotation_radians` reports the unsnapped signed angle accumulated since the press, while the applied
+    // rotation honors `snap_rotation`. Call at most one selection entry per context per update/draw frame.
+    selection_feedback rotate_selection_gizmo(
+        const std::string & name, gizmo_context & context,
+        std::vector<affine_node> & nodes, const std::vector<uint32_t> & selected,
+        const minalg::float3 & world_pivot, const minalg::float4 & frame_orientation,
+        bool cancel = false);
 
 } // end namespace tinygizmo;
 
