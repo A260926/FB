@@ -127,4 +127,7 @@ zig-cache/
 .devcontainer/
 .personal/
 
+# Local task build directory used by task_support/run.sh
+.task-build/
+
 # End

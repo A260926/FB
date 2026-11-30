@@ -961,6 +961,35 @@ if(PCRE2_BUILD_PCRE2_8)
     if(PCRE2_STATIC_PIC)
       set_target_properties(pcre2-8-static pcre2-posix-static PROPERTIES POSITION_INDEPENDENT_CODE 1)
     endif()
+
+    # ReDoS certificate analysis library (8-bit interpreter only).  It reads
+    # the byte code of a normally compiled object and links against the
+    # pcre2-8 static library for its private opcode length table.
+    if(EXISTS ${PROJECT_SOURCE_DIR}/src/pcre2_redos_graph.c)
+      add_library(pcre2-redos STATIC
+        ${PROJECT_SOURCE_DIR}/src/pcre2_redos.h
+        ${PROJECT_SOURCE_DIR}/src/pcre2_redos_graph.c
+        ${PROJECT_SOURCE_DIR}/src/pcre2_redos_search.c
+        ${PROJECT_SOURCE_DIR}/src/pcre2_redos_verify.c
+      )
+      set_target_properties(
+        pcre2-redos
+        PROPERTIES
+          COMPILE_DEFINITIONS PCRE2_CODE_UNIT_WIDTH=8
+      )
+      target_compile_definitions(pcre2-redos PUBLIC PCRE2_STATIC)
+      target_include_directories(
+        pcre2-redos
+        PUBLIC
+          "$<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/interface>"
+          "$<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/src>"
+          "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src>"
+      )
+      if(PCRE2_STATIC_PIC)
+        set_target_properties(pcre2-redos PROPERTIES POSITION_INDEPENDENT_CODE 1)
+      endif()
+      list(APPEND TARGETS pcre2-redos)
+    endif()
   endif()
 
   if(BUILD_SHARED_LIBS)
