@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900" viewBox="0 0 900 900">
+<rect x="0" y="0" width="100%" height="100%" fill="#11151c"/>
+<polyline fill="none" stroke="#4ea1ff" stroke-width="4" stroke-dasharray="10 6" points="355.000,624.375 430.000,556.875 505.000,495.000 575.000,444.375 "/>
+<polyline fill="none" stroke="#ffd166" stroke-width="3" points="378.068,624.129 388.690,590.959 389.671,566.776 383.778,542.511 "/>
+<polygon fill="#72bb90" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="367.803,572.679 378.747,688.550 388.917,668.872 "/>
+<polygon fill="#72bb90" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="367.803,572.679 388.917,668.872 367.255,560.300 "/>
+<polygon fill="#72bb90" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="388.917,668.872 374.594,606.715 367.255,560.300 "/>
+<circle cx="378.068" cy="624.129" r="5" fill="#ffd166"/>
+<polygon fill="#93c29f" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="400.079,536.045 370.096,645.729 378.921,643.577 "/>
+<polygon fill="#93c29f" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="400.079,536.045 378.921,643.577 401.599,534.221 "/>
+<polygon fill="#93c29f" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="378.921,643.577 389.958,584.846 401.599,534.221 "/>
+<circle cx="388.690" cy="590.959" r="5" fill="#ffd166"/>
+<polygon fill="#b5caaf" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="415.880,521.694 347.677,609.224 367.914,608.902 "/>
+<polygon fill="#b5caaf" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="415.880,521.694 367.914,608.902 422.264,515.415 "/>
+<polygon fill="#b5caaf" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="367.914,608.902 396.666,554.744 422.264,515.415 "/>
+<circle cx="389.671" cy="566.776" r="5" fill="#ffd166"/>
+<polygon fill="#d6d2be" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="421.328,510.953 331.788,569.522 351.907,571.928 "/>
+<polygon fill="#d6d2be" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="421.328,510.953 351.907,571.928 431.148,505.334 "/>
+<polygon fill="#d6d2be" fill-opacity="0.30" stroke="#f2f4f8" stroke-width="1.5" points="351.907,571.928 396.487,531.830 431.148,505.334 "/>
+<circle cx="383.778" cy="542.511" r="5" fill="#ffd166"/>
+</svg>

@@ -1,0 +1,4 @@
+route cost=11.3106 frames=3,9,10,11 optimal=1 expanded=5
+wrote .task-build/route.svg with 4 skinned frames
+ROUTE_DEMO_COMPLETE
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.aDraDkj8zq: Operation not permitted

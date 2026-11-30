@@ -1,0 +1,19 @@
+CASE placement sample_rigid checks=13
+CASE placement sample_segment_end checks=5
+CASE placement sample_failure_unchanged checks=7
+GROUP placement cases=3 checks=25 COMPLETE
+CASE search search_full_cost checks=29
+CASE search search_short_vs_long checks=9
+CASE search search_jump_rotation checks=12
+CASE search search_seam_velocity checks=10
+CASE search search_same_frame_placements checks=10
+CASE search search_lex_tie checks=11
+CASE search search_segment_end checks=6
+CASE search search_budget checks=467
+CASE search search_invalid checks=10
+GROUP search cases=9 checks=564 COMPLETE
+CASE skinning skinning_triangle checks=5
+CASE skinning rest_bone_rotation checks=3
+CASE skinning skinning_failure_unchanged checks=5
+GROUP skinning cases=3 checks=13 COMPLETE
+TARGET_COMPLETE cases=15
