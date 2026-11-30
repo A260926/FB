@@ -68,6 +68,17 @@ void tlsf_free(tlsf_t tlsf, void* ptr);
 /* Returns internal block size, not original request size */
 size_t tlsf_block_size(void* ptr);
 
+/*
+** Returns the original request size of a live allocation made by
+** tlsf_malloc/tlsf_memalign/tlsf_realloc. Returns 0 for NULL.
+**
+** With TLSF_ASAN enabled this is the exact byte count requested, and only
+** valid live objects are recognized; it is not an invalid-pointer checker.
+** With TLSF_ASAN disabled the request size is not stored, so the internal
+** block size (as per tlsf_block_size) is returned instead.
+*/
+size_t tlsf_requested_size(const void* ptr);
+
 /* Overheads/limits of internal structures. */
 size_t tlsf_size(void);
 size_t tlsf_align_size(void);

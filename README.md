@@ -17,6 +17,63 @@ Caveats
   * Currently, assumes architecture can make 4-byte aligned accesses
   * Not designed to be thread safe; the user must provide this
 
+Optional AddressSanitizer mode (TLSF_ASAN)
+------------------------------------------
+The allocator can be built with an optional AddressSanitizer integration,
+selected at compile time:
+
+  * `TLSF_ASAN=0` (the default): the original block layout, allocation
+    behaviour and public ABI are preserved, and the translation unit has no
+    AddressSanitizer symbol dependency. It builds with or without a
+    sanitizer enabled.
+  * `TLSF_ASAN=1`: both the library and every caller must be compiled with
+    the compiler's AddressSanitizer (`-fsanitize=address`). The interface
+    header and runtime ship with the compiler, so no extra library is used.
+    Enabling the switch without sanitizer support produces a deliberate
+    compile-time error.
+
+When enabled, the bytes returned by `tlsf_malloc`/`tlsf_memalign` are exactly
+the requested region:
+
+  * only the requested bytes are addressable; an at-least-8-byte poisoned
+    redzone follows each live object, and alignment gaps (including the
+    leading prefix trimmed by `tlsf_memalign`) stay poisoned;
+  * after `tlsf_free` every byte of the former request is inaccessible,
+    including the first words that the free list borrows;
+  * `size_t tlsf_requested_size(const void *ptr)` returns the original
+    request length of a live object (0 for NULL). It is not an invalid-pointer
+    checker and only recognizes pointers handed out by this allocator.
+
+The free-list links still borrow a free block's user body (no out-of-band
+free nodes, no system allocation, no full-heap scan, and no work proportional
+to the number of live objects on the common allocate/free path). The allocator
+keeps the whole body poisoned and opens only short, local shadow windows
+around the exact link word it is about to read or write, restoring the poison
+immediately afterwards; the sanitizer is never disabled for the allocator.
+`realloc` updates the real request boundary on in-place grow/shrink and on
+relocation, copies only the smaller of the two request lengths, and on failure
+leaves the original object's contents, request length and accessibility
+intact. Zero-length requests keep the original malloc(0)/free contract.
+
+The mode adds in-band per-block management storage (a 24-byte header on
+64-bit, 12 bytes on 32-bit) plus the redzone, so blocks are larger than in the
+default build. Unallocated pool space is protected while a pool is installed;
+`tlsf_remove_pool` and `tlsf_destroy` restore ordinary accessibility of the
+managed storage. `tlsf_check`, `tlsf_check_pool`, `tlsf_walk_pool` (which does
+not expose free bodies to its callback) and `tlsf_block_size` on live objects
+continue to work.
+
+Scope and responsibilities:
+
+  * As with the base allocator this mode is single-threaded and assumes
+    synchronous, non-reentrant calls; external locking is still required.
+  * The caller must have finished using every live object in a pool before
+    removing that pool or destroying the TLSF instance. Removing a pool only
+    restores the accessibility of its backing memory; it does not retire
+    outstanding pointers.
+
+See `examples/asan_pool.c` for a small demonstration.
+
 Notes
 -----
 This code was based on the TLSF 1.4 spec and documentation found at:

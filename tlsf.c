@@ -7,6 +7,45 @@
 
 #include "tlsf.h"
 
+/*
+** Optional AddressSanitizer integration.
+**
+** Define TLSF_ASAN=1 to build the allocator so that only the bytes actually
+** requested by the caller are addressable: tail redzones, alignment gaps and
+** freed user areas are poisoned in the ASan shadow. TLSF_ASAN=0 (the default)
+** keeps the original layout, allocation behaviour and zero ASan symbol
+** dependencies.
+**
+** When enabled, both this translation unit and every caller must be compiled
+** with the compiler's AddressSanitizer (-fsanitize=address); the interface
+** header and runtime are shipped with the compiler, so no extra library is
+** required. The free-list links still borrow the (then inaccessible) user
+** body of free blocks; the allocator only opens short, local shadow windows
+** around the exact link words it has to touch, rather than unpoisoning whole
+** blocks or disabling the sanitizer for the allocator.
+**
+** This mode adds per-block bookkeeping but never performs system allocation,
+** heap scans, or work proportional to the number of live objects on the
+** common allocation path. It is intended for single-threaded, synchronous
+** use just like the base allocator.
+*/
+#ifndef TLSF_ASAN
+#define TLSF_ASAN 0
+#endif
+
+#if TLSF_ASAN
+#if defined(__has_feature)
+#if !__has_feature(address_sanitizer)
+#error "TLSF_ASAN=1 requires AddressSanitizer: compile with -fsanitize=address"
+#endif
+#elif defined(__SANITIZE_ADDRESS__)
+/* GCC defines __SANITIZE_ADDRESS__ when ASan is enabled. */
+#else
+#error "TLSF_ASAN=1 requires AddressSanitizer: compile with -fsanitize=address"
+#endif
+#include <sanitizer/asan_interface.h>
+#endif
+
 #if defined(__cplusplus)
 #define tlsf_decl inline
 #else
@@ -332,13 +371,247 @@ static const size_t block_start_offset =
 	offsetof(block_header_t, size) + sizeof(size_t);
 
 /*
+** Fixed start of a block's body, independent of the ASan user offset.
+** Physical block arithmetic always uses this address, so the extra ASan
+** management header never changes block layout or neighbour calculations.
+*/
+static unsigned char* block_body_base(const block_header_t* block)
+{
+	return tlsf_cast(unsigned char*, block) + block_start_offset;
+}
+
+#if TLSF_ASAN
+/* Defined below with the other block_header_t member functions. */
+static size_t block_size(const block_header_t* block);
+#endif
+
+/*
 ** A free block must be large enough to store its header minus the size of
 ** the prev_phys_block field, and no larger than the number of addressable
 ** bits for FL_INDEX.
+**
+** In ASan builds a block body must additionally hold the ASan management
+** header plus the two borrowed free-list link words, so the minimum body is
+** a little larger.
 */
-static const size_t block_size_min = 
+#if TLSF_ASAN
+/* block_asan_t is three word-sized fields; the struct is defined below. */
+#define TLSF_ASAN_HDR_BYTES (3 * sizeof(size_t))
+#endif
+static const size_t block_size_min =
+#if TLSF_ASAN
+	/* ASan header plus the two borrowed free-list link words. */
+	TLSF_ASAN_HDR_BYTES + 2 * sizeof(block_header_t*);
+#else
 	sizeof(block_header_t) - sizeof(block_header_t*);
+#endif
 static const size_t block_size_max = tlsf_cast(size_t, 1) << FL_INDEX_MAX;
+
+#if TLSF_ASAN
+/*
+** Extra management storage prepended to every block in ASan builds. It lives
+** in the block body ahead of the user pointer and stays accessible (the pool
+** memory it occupies is unpoisoned while the pool is installed), so it never
+** disturbs the caller's accessible region. Keeping this metadata in-band
+** instead of in a side table preserves O(1) operation and avoids any system
+** allocation, heap scan, or work proportional to the number of live objects.
+*/
+typedef struct block_asan_t
+{
+	/* Original byte count requested by the caller for a live block; 0 free. */
+	size_t requested;
+
+	/*
+	** Intrusive pool-registry link, meaningful only in a pool's physical
+	** head block. Points at the head of the previously installed pool (or
+	** NULL). The control structure anchors the head of this list.
+	*/
+	struct block_header_t* pool_prev;
+
+	/*
+	** Managed byte span of the owning pool, meaningful only in a pool's
+	** physical head block. Cached at install time so removal/destroy can
+	** restore accessibility even after the head block has been split.
+	*/
+	size_t pool_span;
+} block_asan_t;
+
+/*
+** Every accessible user region is followed by at least this many poisoned
+** bytes.
+*/
+static const size_t asan_redzone = 8;
+
+/*
+** User payload begins after the standard block header plus the ASan header.
+** The returned pointer is therefore 8-byte aligned exactly as in the base
+** build, which keeps tlsf_memalign alignment guarantees intact.
+*/
+static const size_t asan_start_offset =
+	block_start_offset + sizeof(block_asan_t);
+
+static block_asan_t* asan_hdr_from_block(block_header_t* block)
+{
+	return tlsf_cast(block_asan_t*, block_body_base(block));
+}
+
+static block_header_t* asan_block_from_ptr(const void* ptr)
+{
+	return tlsf_cast(block_header_t*,
+		tlsf_cast(const unsigned char*, ptr) - asan_start_offset);
+}
+
+static void* asan_ptr_from_block(const block_header_t* block)
+{
+	return tlsf_cast(void*,
+		tlsf_cast(unsigned char*, block) + asan_start_offset);
+}
+
+static block_asan_t* asan_hdr_from_ptr(const void* ptr)
+{
+	return tlsf_cast(block_asan_t*,
+		tlsf_cast(const unsigned char*, ptr) - sizeof(block_asan_t));
+}
+
+/*
+** Shadow windowing around the free-list link words. A free block still borrows
+** its user body for next_free/prev_free, but that body is poisoned while the
+** block is free. The allocator opens only the exact pointer-sized window
+** around a link word for the duration of a single access, then restores the
+** poisoned state. Both words sit at the first two word slots of the user area
+** and every window is exactly one shadow granule (8 bytes, naturally aligned).
+*/
+static void* asan_link_addr(const block_header_t* block, int which)
+{
+	unsigned char* user = tlsf_cast(unsigned char*, asan_ptr_from_block(block));
+	return user + (which ? sizeof(block_header_t*) : 0);
+}
+
+static void asan_open(const void* addr)
+{
+	__asan_unpoison_memory_region(addr, sizeof(block_header_t*));
+}
+
+static void asan_close(const void* addr)
+{
+	__asan_poison_memory_region(addr, sizeof(block_header_t*));
+}
+
+/* Read a free-list link word through a short, local shadow window. */
+static block_header_t* asan_link_get(const block_header_t* block, int which)
+{
+	void* addr = asan_link_addr(block, which);
+	asan_open(addr);
+	block_header_t* value = *tlsf_cast(block_header_t**, addr);
+	asan_close(addr);
+	return value;
+}
+
+/* Write a free-list link word through a short, local shadow window. */
+static void asan_link_set(block_header_t* block, int which, block_header_t* value)
+{
+	void* addr = asan_link_addr(block, which);
+	asan_open(addr);
+	*tlsf_cast(block_header_t**, addr) = value;
+	asan_close(addr);
+}
+
+/*
+** Generic pointer-sized access through a short shadow window. Used for the
+** prev_phys_block link, which is stored in the last word of the previous
+** block's body and therefore normally sits in a poisoned user region.
+*/
+static block_header_t* asan_read_ptr(const void* addr)
+{
+	asan_open(addr);
+	block_header_t* value = *tlsf_cast(block_header_t* const*, addr);
+	asan_close(addr);
+	return value;
+}
+
+static void asan_write_ptr(void* addr, block_header_t* value)
+{
+	asan_open(addr);
+	*tlsf_cast(block_header_t**, addr) = value;
+	asan_close(addr);
+}
+
+/* Macros so the shared free-list code reads naturally in both builds. */
+#define BLOCK_NEXT_FREE(b)		asan_link_get((b), 0)
+#define BLOCK_PREV_FREE(b)		asan_link_get((b), 1)
+#define SET_BLOCK_NEXT_FREE(b, v)	asan_link_set((b), 0, (v))
+#define SET_BLOCK_PREV_FREE(b, v)	asan_link_set((b), 1, (v))
+
+/*
+** prev_phys_block physically lives in the previous block's (poisoned) body,
+** so it is also reached through a short shadow window.
+*/
+#define READ_PREV_PHYS(b)		asan_read_ptr(&(b)->prev_phys_block)
+#define WRITE_PREV_PHYS(b, v)		asan_write_ptr(&(b)->prev_phys_block, (v))
+
+/*
+** (Re)establish the shadow geometry for one block after a structural change
+** (split/merge). Only the size field and the ASan header stay accessible;
+** the prev_phys_block slot at the block's first word is the predecessor's
+** last body word and is deliberately left poisoned (it is reached only via
+** the READ/WRITE_PREV_PHYS windows). The whole user area is returned to a
+** neutral poisoned state, which the used/free helpers then refine.
+*/
+static void asan_geom_block(block_header_t* block)
+{
+	const size_t usable = block_size(block) - sizeof(block_asan_t);
+	unsigned char* mgmt =
+		tlsf_cast(unsigned char*, block) + sizeof(block_header_t*);
+	const size_t mgmt_len =
+		block_start_offset + sizeof(block_asan_t) - sizeof(block_header_t*);
+
+	__asan_unpoison_memory_region(mgmt, mgmt_len);
+	__asan_poison_memory_region(asan_ptr_from_block(block), usable);
+}
+
+/* Mark a live block: exactly the requested bytes are addressable. */
+static void asan_state_used(block_header_t* block, size_t requested)
+{
+	unsigned char* user = tlsf_cast(unsigned char*, asan_ptr_from_block(block));
+	const size_t usable = block_size(block) - sizeof(block_asan_t);
+
+	tlsf_assert(requested && "used block must carry a request");
+	tlsf_assert(usable >= requested + asan_redzone && "redzone overflow");
+	__asan_unpoison_memory_region(user, requested);
+	__asan_poison_memory_region(user + requested, usable - requested);
+	asan_hdr_from_block(block)->requested = requested;
+}
+
+/* Mark a free block: none of the borrowed user body is addressable. */
+static void asan_state_free(block_header_t* block)
+{
+	const size_t usable = block_size(block) - sizeof(block_asan_t);
+	__asan_poison_memory_region(asan_ptr_from_block(block), usable);
+	asan_hdr_from_block(block)->requested = 0;
+}
+
+/*
+** Restore ordinary accessibility over one installed pool's managed storage.
+** The span was cached in the physical head block at install time.
+*/
+static void asan_unpoison_pool(block_header_t* head)
+{
+	const size_t span = asan_hdr_from_block(head)->pool_span;
+	unsigned char* mem =
+		tlsf_cast(unsigned char*, head) + block_header_overhead;
+	__asan_unpoison_memory_region(mem, span);
+}
+#endif /* TLSF_ASAN */
+
+#if !TLSF_ASAN
+/* In the base build the free-list words are touched directly, as before. */
+#define BLOCK_NEXT_FREE(b)		((b)->next_free)
+#define BLOCK_PREV_FREE(b)		((b)->prev_free)
+#define SET_BLOCK_NEXT_FREE(b, v)	((b)->next_free = (v))
+#define SET_BLOCK_PREV_FREE(b, v)	((b)->prev_free = (v))
+#define READ_PREV_PHYS(b)		((b)->prev_phys_block)
+#define WRITE_PREV_PHYS(b, v)		((b)->prev_phys_block = (v))
+#endif
 
 
 /* The TLSF control structure. */
@@ -353,6 +626,11 @@ typedef struct control_t
 
 	/* Head of free lists. */
 	block_header_t* blocks[FL_INDEX_COUNT][SL_INDEX_COUNT];
+
+#if TLSF_ASAN
+	/* Anchor of the intrusive installed-pool registry (NULL when empty). */
+	block_header_t* asan_pool_head;
+#endif
 } control_t;
 
 /* A type used for casting when doing pointer arithmetic. */
@@ -408,16 +686,33 @@ static void block_set_prev_used(block_header_t* block)
 	block->size &= ~block_header_prev_free_bit;
 }
 
+/*
+** Fixed start of a block's body (the borrowed free-list space). Physical
+** block arithmetic always uses this address, so the extra ASan management
+** header never changes block layout or neighbour calculations. (The actual
+** helper, block_body_base, is defined alongside the other ASan geometry; the
+** base build gets the same definition just below.)
+*/
+
+/* Recover a block header from the user pointer handed back to the caller. */
 static block_header_t* block_from_ptr(const void* ptr)
 {
+#if TLSF_ASAN
+	return asan_block_from_ptr(ptr);
+#else
 	return tlsf_cast(block_header_t*,
 		tlsf_cast(unsigned char*, ptr) - block_start_offset);
+#endif
 }
 
+/* User pointer returned for a block (skips the ASan header in ASan builds). */
 static void* block_to_ptr(const block_header_t* block)
 {
-	return tlsf_cast(void*,
-		tlsf_cast(unsigned char*, block) + block_start_offset);
+#if TLSF_ASAN
+	return asan_ptr_from_block(block);
+#else
+	return tlsf_cast(void*, block_body_base(block));
+#endif
 }
 
 /* Return location of next block after block of given size. */
@@ -430,13 +725,13 @@ static block_header_t* offset_to_block(const void* ptr, size_t size)
 static block_header_t* block_prev(const block_header_t* block)
 {
 	tlsf_assert(block_is_prev_free(block) && "previous block must be free");
-	return block->prev_phys_block;
+	return READ_PREV_PHYS(block);
 }
 
 /* Return location of next existing block. */
 static block_header_t* block_next(const block_header_t* block)
 {
-	block_header_t* next = offset_to_block(block_to_ptr(block),
+	block_header_t* next = offset_to_block(block_body_base(block),
 		block_size(block) - block_header_overhead);
 	tlsf_assert(!block_is_last(block));
 	return next;
@@ -446,7 +741,7 @@ static block_header_t* block_next(const block_header_t* block)
 static block_header_t* block_link_next(block_header_t* block)
 {
 	block_header_t* next = block_next(block);
-	next->prev_phys_block = block;
+	WRITE_PREV_PHYS(next, block);
 	return next;
 }
 
@@ -456,6 +751,10 @@ static void block_mark_as_free(block_header_t* block)
 	block_header_t* next = block_link_next(block);
 	block_set_prev_free(next);
 	block_set_free(block);
+#if TLSF_ASAN
+	/* A free block's borrowed user body must not stay addressable. */
+	asan_state_free(block);
+#endif
 }
 
 static void block_mark_as_used(block_header_t* block)
@@ -487,17 +786,24 @@ static void* align_ptr(const void* ptr, size_t align)
 
 /*
 ** Adjust an allocation size to be aligned to word size, and no smaller
-** than internal minimum.
+** than internal minimum. The returned value is the required block body
+** size; in ASan builds the body also has to contain the management header
+** and an 8-byte poisoned tail redzone.
 */
 static size_t adjust_request_size(size_t size, size_t align)
 {
 	size_t adjust = 0;
 	if (size)
 	{
+#if TLSF_ASAN
+		const size_t need = size + TLSF_ASAN_HDR_BYTES + asan_redzone;
+		const size_t aligned = align_up(need, align);
+#else
 		const size_t aligned = align_up(size, align);
+#endif
 
 		/* aligned sized must not exceed block_size_max or we'll go out of bounds on sl_bitmap */
-		if (aligned < block_size_max) 
+		if (aligned < block_size_max)
 		{
 			adjust = tlsf_max(aligned, block_size_min);
 		}
@@ -575,12 +881,18 @@ static block_header_t* search_suitable_block(control_t* control, int* fli, int* 
 /* Remove a free block from the free list.*/
 static void remove_free_block(control_t* control, block_header_t* block, int fl, int sl)
 {
-	block_header_t* prev = block->prev_free;
-	block_header_t* next = block->next_free;
+	block_header_t* prev = BLOCK_PREV_FREE(block);
+	block_header_t* next = BLOCK_NEXT_FREE(block);
 	tlsf_assert(prev && "prev_free field can not be null");
 	tlsf_assert(next && "next_free field can not be null");
+#if TLSF_ASAN
+	/* block_null lives in the accessible control structure, not a pool body. */
+	if (next != &control->block_null) SET_BLOCK_PREV_FREE(next, prev);
+	if (prev != &control->block_null) SET_BLOCK_NEXT_FREE(prev, next);
+#else
 	next->prev_free = prev;
 	prev->next_free = next;
+#endif
 
 	/* If this block is the head of the free list, set new head. */
 	if (control->blocks[fl][sl] == block)
@@ -607,9 +919,14 @@ static void insert_free_block(control_t* control, block_header_t* block, int fl,
 	block_header_t* current = control->blocks[fl][sl];
 	tlsf_assert(current && "free list cannot have a null entry");
 	tlsf_assert(block && "cannot insert a null entry into the free list");
-	block->next_free = current;
-	block->prev_free = &control->block_null;
+	SET_BLOCK_NEXT_FREE(block, current);
+	SET_BLOCK_PREV_FREE(block, &control->block_null);
+#if TLSF_ASAN
+	/* Writing into block_null would touch control storage, not a pool body. */
+	if (current != &control->block_null) SET_BLOCK_PREV_FREE(current, block);
+#else
 	current->prev_free = block;
+#endif
 
 	tlsf_assert(block_to_ptr(block) == align_ptr(block_to_ptr(block), ALIGN_SIZE)
 		&& "block not aligned properly");
@@ -640,20 +957,37 @@ static void block_insert(control_t* control, block_header_t* block)
 
 static int block_can_split(block_header_t* block, size_t size)
 {
+#if TLSF_ASAN
+	/* A split must leave a viable second block (header + minimum body). */
+	return block_size(block) >= size + block_header_overhead + block_size_min;
+#else
 	return block_size(block) >= sizeof(block_header_t) + size;
+#endif
 }
 
 /* Split a block into two, the second of which is free. */
 static block_header_t* block_split(block_header_t* block, size_t size)
 {
-	/* Calculate the amount of space left in the remaining block. */
+	/* Physical arithmetic uses the fixed body base, not the shifted pointer. */
 	block_header_t* remaining =
-		offset_to_block(block_to_ptr(block), size - block_header_overhead);
+		offset_to_block(block_body_base(block), size - block_header_overhead);
 
 	const size_t remain_size = block_size(block) - (size + block_header_overhead);
 
 	tlsf_assert(block_to_ptr(remaining) == align_ptr(block_to_ptr(remaining), ALIGN_SIZE)
 		&& "remaining block not aligned properly");
+
+#if TLSF_ASAN
+	/*
+	** The new block's header is being carved out of memory that currently
+	** belongs to this block's poisoned body. Make its management words
+	** (size field plus ASan header) accessible before writing them; the
+	** geometry calls below then re-poison the user areas.
+	*/
+	__asan_unpoison_memory_region(
+		tlsf_cast(unsigned char*, remaining) + sizeof(block_header_t*),
+		block_start_offset - sizeof(block_header_t*) + sizeof(block_asan_t));
+#endif
 
 	tlsf_assert(block_size(block) == remain_size + size + block_header_overhead);
 	block_set_size(remaining, remain_size);
@@ -661,6 +995,12 @@ static block_header_t* block_split(block_header_t* block, size_t size)
 
 	block_set_size(block, size);
 	block_mark_as_free(remaining);
+
+#if TLSF_ASAN
+	/* Re-establish management access and a neutral poisoned user area. */
+	asan_geom_block(block);
+	asan_geom_block(remaining);
+#endif
 
 	return remaining;
 }
@@ -672,6 +1012,10 @@ static block_header_t* block_absorb(block_header_t* prev, block_header_t* block)
 	/* Note: Leaves flags untouched. */
 	prev->size += block_size(block) + block_header_overhead;
 	block_link_next(prev);
+#if TLSF_ASAN
+	/* The absorbed header is now interior: re-poison the grown body. */
+	asan_geom_block(prev);
+#endif
 	return prev;
 }
 
@@ -780,7 +1124,8 @@ static block_header_t* block_locate_free(control_t* control, size_t size)
 	return block;
 }
 
-static void* block_prepare_used(control_t* control, block_header_t* block, size_t size)
+static void* block_prepare_used(control_t* control, block_header_t* block,
+	size_t size, size_t request)
 {
 	void* p = 0;
 	if (block)
@@ -788,6 +1133,12 @@ static void* block_prepare_used(control_t* control, block_header_t* block, size_
 		tlsf_assert(size && "size must be non-zero");
 		block_trim_free(control, block, size);
 		block_mark_as_used(block);
+#if TLSF_ASAN
+		/* Carve out exactly the caller's requested, accessible region. */
+		asan_state_used(block, request);
+#else
+		(void)request;
+#endif
 		p = block_to_ptr(block);
 	}
 	return p;
@@ -800,6 +1151,10 @@ static void control_construct(control_t* control)
 
 	control->block_null.next_free = &control->block_null;
 	control->block_null.prev_free = &control->block_null;
+
+#if TLSF_ASAN
+	control->asan_pool_head = 0;
+#endif
 
 	control->fl_bitmap = 0;
 	for (i = 0; i < FL_INDEX_COUNT; ++i)
@@ -885,7 +1240,7 @@ int tlsf_check(tlsf_t tlsf)
 
 				mapping_insert(block_size(block), &fli, &sli);
 				tlsf_insist(fli == i && sli == j && "block size indexed in wrong list");
-				block = block->next_free;
+				block = BLOCK_NEXT_FREE(block);
 			}
 		}
 	}
@@ -927,6 +1282,26 @@ size_t tlsf_block_size(void* ptr)
 		size = block_size(block);
 	}
 	return size;
+}
+
+size_t tlsf_requested_size(const void* ptr)
+{
+	size_t requested = 0;
+	if (ptr)
+	{
+#if TLSF_ASAN
+		/*
+		** Live blocks carry the exact original request; free blocks record 0
+		** (their body is poisoned anyway). This is not an invalid-pointer
+		** checker: the caller must pass a pointer obtained from this TLSF.
+		*/
+		requested = asan_hdr_from_ptr(ptr)->requested;
+#else
+		/* The original request is not retained in the base layout. */
+		requested = block_size(block_from_ptr(ptr));
+#endif
+	}
+	return requested;
 }
 
 int tlsf_check_pool(pool_t pool)
@@ -1023,6 +1398,23 @@ pool_t tlsf_add_pool(tlsf_t tlsf, void* mem, size_t bytes)
 	block_set_used(next);
 	block_set_prev_free(next);
 
+#if TLSF_ASAN
+	{
+		control_t* ctl = tlsf_cast(control_t*, tlsf);
+		block_asan_t* hdr = asan_hdr_from_block(block);
+
+		/* Free body is poisoned; management words stay accessible. */
+		asan_geom_block(block);
+		__asan_unpoison_memory_region(&next->size, sizeof(size_t));
+
+		/* Register the pool through the physical head block. */
+		hdr->requested = 0;
+		hdr->pool_span = pool_bytes + 2 * block_header_overhead;
+		hdr->pool_prev = ctl->asan_pool_head;
+		ctl->asan_pool_head = block;
+	}
+#endif
+
 	return mem;
 }
 
@@ -1037,8 +1429,29 @@ void tlsf_remove_pool(tlsf_t tlsf, pool_t pool)
 	tlsf_assert(!block_is_free(block_next(block)) && "next block should not be free");
 	tlsf_assert(block_size(block_next(block)) == 0 && "next block size should be zero");
 
+#if TLSF_ASAN
+	/* Unlink this pool's head block from the registry. The list length is
+	** the number of pools, never the number of live objects. */
+	{
+		block_header_t** link = &control->asan_pool_head;
+		while (*link && *link != block)
+		{
+			link = &asan_hdr_from_block(*link)->pool_prev;
+		}
+		if (*link)
+		{
+			*link = asan_hdr_from_block(block)->pool_prev;
+		}
+	}
+#endif
+
 	mapping_insert(block_size(block), &fl, &sl);
 	remove_free_block(control, block, fl, sl);
+
+#if TLSF_ASAN
+	/* Hand the managed storage back to the caller fully accessible. */
+	asan_unpoison_pool(block);
+#endif
 }
 
 /*
@@ -1103,8 +1516,23 @@ tlsf_t tlsf_create_with_pool(void* mem, size_t bytes)
 
 void tlsf_destroy(tlsf_t tlsf)
 {
+#if TLSF_ASAN
+	/* Restore accessibility of every still-installed pool's storage so the
+	** caller can free/reuse the backing memory without tripping ASan. The
+	** caller must still have finished using every live object first. */
+	control_t* control = tlsf_cast(control_t*, tlsf);
+	block_header_t* head = control->asan_pool_head;
+	while (head)
+	{
+		block_header_t* prev = asan_hdr_from_block(head)->pool_prev;
+		asan_unpoison_pool(head);
+		head = prev;
+	}
+	control->asan_pool_head = 0;
+#else
 	/* Nothing to do. */
 	(void)tlsf;
+#endif
 }
 
 pool_t tlsf_get_pool(tlsf_t tlsf)
@@ -1117,7 +1545,7 @@ void* tlsf_malloc(tlsf_t tlsf, size_t size)
 	control_t* control = tlsf_cast(control_t*, tlsf);
 	const size_t adjust = adjust_request_size(size, ALIGN_SIZE);
 	block_header_t* block = block_locate_free(control, adjust);
-	return block_prepare_used(control, block, adjust);
+	return block_prepare_used(control, block, adjust, size);
 }
 
 void* tlsf_memalign(tlsf_t tlsf, size_t align, size_t size)
@@ -1132,9 +1560,14 @@ void* tlsf_memalign(tlsf_t tlsf, size_t align, size_t size)
 	** do this because the previous physical block is in use, therefore
 	** the prev_phys_block field is not valid, and we can't simply adjust
 	** the size of that block.
+	**
+	** The gap must leave a viable leading free block: a full block header
+	** plus a minimum body. In the base build this is sizeof(block_header_t);
+	** in ASan builds the minimum body also carries the management header.
 	*/
-	const size_t gap_minimum = sizeof(block_header_t);
-	const size_t size_with_gap = adjust_request_size(adjust + align + gap_minimum, align);
+	const size_t gap_minimum = block_size_min + block_header_overhead;
+	const size_t size_with_gap =
+		tlsf_max(block_size_min, align_up(adjust + align + gap_minimum, align));
 
 	/*
 	** If alignment is less than or equals base alignment, we're done.
@@ -1144,8 +1577,10 @@ void* tlsf_memalign(tlsf_t tlsf, size_t align, size_t size)
 
 	block_header_t* block = block_locate_free(control, aligned_size);
 
+#if !TLSF_ASAN
 	/* This can't be a static assert. */
 	tlsf_assert(sizeof(block_header_t) == block_size_min + block_header_overhead);
+#endif
 
 	if (block)
 	{
@@ -1174,7 +1609,7 @@ void* tlsf_memalign(tlsf_t tlsf, size_t align, size_t size)
 		}
 	}
 
-	return block_prepare_used(control, block, adjust);
+	return block_prepare_used(control, block, adjust, size);
 }
 
 void tlsf_free(tlsf_t tlsf, void* ptr)
@@ -1240,7 +1675,14 @@ void* tlsf_realloc(tlsf_t tlsf, void* ptr, size_t size)
 			p = tlsf_malloc(tlsf, size);
 			if (p)
 			{
+#if TLSF_ASAN
+				/* Copy only the smaller of the two live request lengths, so
+				** we never touch a poisoned tail of either object. */
+				const size_t old_request = asan_hdr_from_block(block)->requested;
+				const size_t minsize = tlsf_min(old_request, size);
+#else
 				const size_t minsize = tlsf_min(cursize, size);
+#endif
 				memcpy(p, ptr, minsize);
 				tlsf_free(tlsf, ptr);
 			}
@@ -1256,6 +1698,10 @@ void* tlsf_realloc(tlsf_t tlsf, void* ptr, size_t size)
 
 			/* Trim the resulting block and return the original pointer. */
 			block_trim_used(control, block, adjust);
+#if TLSF_ASAN
+			/* Re-establish the real request boundary in place. */
+			asan_state_used(block, size);
+#endif
 			p = ptr;
 		}
 	}
