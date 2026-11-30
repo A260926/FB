@@ -1,0 +1,10 @@
+prefix=/usr/local
+includedir=/usr/local/include
+libdir=/usr/local/lib
+
+Name: Concurrency Kit
+Description: Toolkit for well-specified design and implementation of concurrent systems
+URL: http://concurrencykit.org/
+Version: 0.7.2
+Libs: -L${libdir} -lck
+Cflags: -D__aarch64__ -I${includedir} -DCK_USE_CC_BUILTINS=1

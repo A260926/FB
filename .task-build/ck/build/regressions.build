@@ -1,0 +1,10 @@
+CC=/usr/bin/cc
+MAKE=make
+CORES=
+CFLAGS=-D_BSD_SOURCE -D_DEFAULT_SOURCE -std=gnu99 -pedantic -Wall -W -Wundef -Wendif-labels -Wshadow -Wpointer-arith -Wcast-align -Wcast-qual -Wwrite-strings -Wstrict-prototypes -Wmissing-prototypes -Wnested-externs -Winline -Wdisabled-optimization -fstrict-aliasing -O2 -pipe -Wno-parentheses  -DCK_USE_CC_BUILTINS=1 -fPIC -D_XOPEN_SOURCE=600 -I../../../include -DCORES=
+LD=/usr/bin/cc
+LDFLAGS=-Wl,-install_name,/usr/local/lib/libck.0.dylib  -shared -fPIC
+PTHREAD_CFLAGS=-pthread
+BUILD_DIR=/Volumes/UserFBWorkspace/questions/FS173760CE3EFCU54326/attempts/20261130T160625509355Z/repo/.task-build/ck
+
+include $(BUILD_DIR)/build/ck.build.aarch64
