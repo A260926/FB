@@ -76,8 +76,9 @@ void write_sequence_header(stream_t *stream, enc_params *params) {
   put_flc(1, params->input_bitdepth != 8, stream);
   if (params->input_bitdepth != 8)
     put_flc(1, params->input_bitdepth == 12, stream);
+  if (params->ibc)
+    put_flc(1, 1, stream); /* intra block copy present in this sequence */
 }
-
 #if CDEF
 void write_cdef_params(stream_t *stream, encoder_info_t* enc_info) {
   if (enc_info->params->cdef) {
@@ -254,17 +255,69 @@ int write_delta_qp(stream_t *stream, int delta_qp){
 }
 
 
+/* Signed copy vector: abs via universal VLC plus sign bit. */
+static void write_ibc_vector(stream_t *stream, int dx, int dy)
+{
+  int adx = abs(dx), ady = abs(dy);
+  put_vlc(0, adx, stream);
+  if (adx) put_flc(1, dx < 0, stream);
+  put_vlc(0, ady, stream);
+  if (ady) put_flc(1, dy < 0, stream);
+}
+
 void write_super_mode(stream_t *stream,encoder_info_t *encoder_info, block_info_t *block_info, block_param_t *block_param,int split_flag,int encode_this_size){
 
   int size = block_info->block_pos.size;
   block_mode_t mode = block_param->mode;
   frame_type_t frame_type = encoder_info->frame_info.frame_type;
+  int ibc = encoder_info->params->ibc ? 1 : 0;
   if (frame_type!=I_FRAME){
 
     if (!encode_this_size) {
       put_flc(1,!split_flag,stream); //Flag to signal either split or rectangular skip
       return;
     }
+
+    if (ibc) {
+      /* New-format mapping (no interior rotation): 0 SKIP, 1 SPLIT,
+         2 INTER0, 3 MERGE, [4 BIPRED], then INTRA, IBC and INTER ref>0. */
+      int bipred_possible = encoder_info->frame_info.num_ref > 1 && encoder_info->params->enable_bipred;
+      int split_possible = size > MIN_BLOCK_SIZE;
+      int maxbit = 4 + encoder_info->frame_info.num_ref + bipred_possible;
+      int code;
+      if (split_flag == 1) {
+        if (size > MAX_TR_SIZE)
+          put_flc(1, 0, stream);
+        else
+          put_vlc(10 + maxbit, 1, stream);
+        return;
+      }
+      int base_intra = bipred_possible ? 5 : 4;
+      int base_ibc = base_intra + 1;
+      int base_inter = base_ibc + 1;
+      if (mode == MODE_SKIP)
+        code = 0;
+      else if (mode == MODE_INTER && block_param->ref_idx0 == 0)
+        code = 2;
+      else if (mode == MODE_MERGE)
+        code = 3;
+      else if (mode == MODE_BIPRED)
+        code = 4;
+      else if (mode == MODE_INTRA)
+        code = base_intra;
+      else if (mode == MODE_IBC)
+        code = base_ibc;
+      else {
+        assert(mode == MODE_INTER && block_param->ref_idx0 > 0);
+        code = base_inter + block_param->ref_idx0 - 1;
+      }
+      (void)split_possible;
+      put_vlc(10 + maxbit, code, stream);
+      if (mode == MODE_IBC)
+        write_ibc_vector(stream, block_param->ibc_dx, block_param->ibc_dy);
+      return;
+    }
+
     int code = 0, maxbit;
     int bipred_possible_flag = encoder_info->frame_info.num_ref > 1 && encoder_info->params->enable_bipred;
     int split_possible_flag = size > MIN_BLOCK_SIZE;
@@ -351,9 +404,14 @@ void write_super_mode(stream_t *stream,encoder_info_t *encoder_info, block_info_
     put_vlc(10 + maxbit, code, stream);
   }
   else{
-    /* Split flag = 0 */
+    /* I-frame.  Split flag = 0. */
     if (encode_this_size && (size > MIN_BLOCK_SIZE || split_flag==1))
       put_flc(1,split_flag,stream);
+    if (ibc && encode_this_size && !split_flag) {
+      put_flc(1, mode == MODE_IBC, stream);
+      if (mode == MODE_IBC)
+        write_ibc_vector(stream, block_param->ibc_dx, block_param->ibc_dy);
+    }
   }
 }
 

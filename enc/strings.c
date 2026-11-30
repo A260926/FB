@@ -291,6 +291,8 @@ enc_params *parse_config_params(int argc, char **argv)
   add_param_to_list(&list, "-of",                   NULL, ARG_FILENAME, &params->outfilestr);
   add_param_to_list(&list, "-rf",                   NULL, ARG_FILENAME, &params->reconfilestr);
   add_param_to_list(&list, "-stat",                 NULL, ARG_FILENAME, &params->statfilestr);
+  add_param_to_list(&list, "-ibc_stats",            NULL, ARG_FILENAME, &params->ibc_statsfilestr);
+  add_param_to_list(&list, "-ibc",                  "0", ARG_INTEGER,  &params->ibc);
   add_param_to_list(&list, "-n",                   "600", ARG_INTEGER,  &params->num_frames);
   add_param_to_list(&list, "-skip",                  "0", ARG_INTEGER,  &params->skip);
   add_param_to_list(&list, "-width",              "1920", ARG_INTEGER,  &params->width);
@@ -464,6 +466,9 @@ void delete_config_params(enc_params *params)
   if (params->statfilestr != NULL)
     free(params->statfilestr);
 
+  if (params->ibc_statsfilestr != NULL)
+    free(params->ibc_statsfilestr);
+
   free(params);
 }
 
@@ -530,6 +535,19 @@ void check_parameters(enc_params *params)
 
   if (params->qmtx && (params->qmtx_offset < -32 || params->qmtx_offset>31)) {
     fatalerror("qmtrx_offset must be a value from -32 to 31\n");
+  }
+
+  if (params->ibc != 0 && params->ibc != 1) {
+    fatalerror("Illegal value for -ibc. Only 0 and 1 are supported.\n");
+  }
+
+  if (params->ibc) {
+    if (params->subsample != 420 || params->bitdepth != 8 ||
+        params->input_bitdepth != 8 || params->num_reorder_pics != 0 ||
+        params->interp_ref != 0) {
+      fatalerror("Unsupported configuration for -ibc 1: requires 8-bit I420, "
+                 "num_reorder_pics=0 and interp_ref=0.\n");
+    }
   }
 
   if (params->interp_ref == 2 && params->dyadic_coding == 0 && params->num_reorder_pics != 2) {

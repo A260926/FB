@@ -79,6 +79,8 @@ void read_sequence_header(decoder_info_t *decoder_info, stream_t *stream) {
   decoder_info->input_bitdepth = get_flc(1, stream) ? 10 : 8;
   if (decoder_info->input_bitdepth == 10)
     decoder_info->input_bitdepth += 2 * get_flc(1, stream);
+  if (decoder_info->ibc_enabled)
+    get_flc(1, stream); /* intra block copy sequence flag */
 }
 
 void read_frame_header(decoder_info_t *dec_info, stream_t *stream) {
@@ -249,6 +251,17 @@ int read_delta_qp(stream_t *stream){
   delta_qp = sign_delta_qp ? -abs_delta_qp : abs_delta_qp;
   return delta_qp;
 }
+/* Signed copy vector: abs via universal VLC plus sign bit. */
+static void read_ibc_vector(stream_t *stream, int *dx, int *dy)
+{
+  int adx = (int)get_vlc(0, stream);
+  int sx = adx ? (int)get_flc(1, stream) : 0;
+  int ady = (int)get_vlc(0, stream);
+  int sy = ady ? (int)get_flc(1, stream) : 0;
+  *dx = sx ? -adx : adx;
+  *dy = sy ? -ady : ady;
+}
+
 int read_block(decoder_info_t *decoder_info,stream_t *stream,block_info_dec_t *block_info, frame_type_t frame_type)
 {
   int width = decoder_info->width;
@@ -540,6 +553,19 @@ int read_block(decoder_info_t *decoder_info,stream_t *stream,block_info_dec_t *b
     for (int i=0;i<4;i++){
       mv_arr[i] = zerovec; //Note: This is necessary for derivation of mvp and mv_skip
     }
+    block_info->block_param.ref_idx0 = 0;
+    block_info->block_param.ref_idx1 = 0;
+    block_info->block_param.dir = -1;
+  }
+  else if (mode==MODE_IBC){
+    /* Copy vector is the only copy-mode syntax; residual follows normally. */
+    int dx = 0, dy = 0;
+    read_ibc_vector(stream, &dx, &dy);
+    block_info->block_param.ibc_dx = dx;
+    block_info->block_param.ibc_dy = dy;
+    block_info->block_param.intra_mode = MODE_DC;
+    for (int i=0;i<4;i++)
+      mv_arr[i] = zerovec;
     block_info->block_param.ref_idx0 = 0;
     block_info->block_param.ref_idx1 = 0;
     block_info->block_param.dir = -1;

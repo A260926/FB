@@ -1430,6 +1430,56 @@ static int encode_block(encoder_info_t *encoder_info, stream_t *stream, block_in
     if (cbp.u) memcpy(block_param->coeff_u, coeffq_u, 4*MAX_QUANT_SIZE*MAX_QUANT_SIZE * sizeof(uint16_t));
     if (cbp.v) memcpy(block_param->coeff_v, coeffq_v, 4*MAX_QUANT_SIZE*MAX_QUANT_SIZE * sizeof(uint16_t));
   }
+  else if (mode==MODE_IBC && encoder_info->ibc_ctx) {
+    /* Intra block copy: predict from already committed current-frame samples,
+       then run the ordinary residual transform/quantise/reconstruct path. */
+    const uint8_t *samples[3];
+    ptrdiff_t stride[3];
+    thor_ibc_plane planes[3];
+    int dx = block_param->ibc_dx;
+    int dy = block_param->ibc_dy;
+    samples[0] = (const uint8_t *)(const void *)rec->y; stride[0] = rec->stride_y;
+    samples[1] = (const uint8_t *)(const void *)rec->u; stride[1] = rec->stride_c;
+    samples[2] = (const uint8_t *)(const void *)rec->v; stride[2] = rec->stride_c;
+    thor_ibc_ctx_planes(encoder_info->ibc_ctx, samples, stride, planes);
+    {
+      uint8_t *ibc_dst[3];
+      ptrdiff_t ibc_dst_stride[3];
+      int rc;
+      ibc_dst[0] = (uint8_t *)(void *)pblock_y; ibc_dst_stride[0] = sizeY;
+      ibc_dst[1] = (uint8_t *)(void *)pblock_u; ibc_dst_stride[1] = sizeC;
+      ibc_dst[2] = (uint8_t *)(void *)pblock_v; ibc_dst_stride[2] = sizeC;
+      rc = thor_ibc_predict8(planes, xposY, yposY, sizeY, sizeY, dx, dy,
+                          ibc_dst, ibc_dst_stride);
+      if (rc != 0) {
+        /* Should never happen for a selected candidate; fall back safely. */
+        memset(pblock_y, 0, sizeY*sizeY);
+        memset(pblock_u, 0, sizeC*sizeC);
+        memset(pblock_v, 0, sizeC*sizeC);
+      }
+    }
+    if (zero_block) {
+      /* Forced zero residual: copy the prediction through unchanged. */
+      memcpy(rec_y, pblock_y, sizeY*sizeY*sizeof(SAMPLE));
+      memcpy(rec_u, pblock_u, sizeC*sizeC*sizeof(SAMPLE));
+      memcpy(rec_v, pblock_v, sizeC*sizeC*sizeof(SAMPLE));
+      cbp.y = cbp.u = cbp.v = 0;
+    } else {
+      int ql = qp_to_qlevel(qpY,encoder_info->params->qmtx_offset);
+      cbp.y = encode_and_reconstruct_block_inter(encoder_info, org_y, sizeY, sizeY, qpY, pblock_y, coeffq_y, rec_y, 0, tb_split,
+                                                encoder_info->wmatrix[ql][0][0], encoder_info->iwmatrix[ql][0][0]);
+      if (encoder_info->params->subsample != 400) {
+        cbp.u = encode_and_reconstruct_block_inter(encoder_info, org_u, sizeC, sizeC, qpC, pblock_u, coeffq_u, rec_u, 1, tb_split && sizeC > 4,
+                                                  encoder_info->wmatrix[ql][1][0], encoder_info->iwmatrix[ql][1][0]);
+        cbp.v = encode_and_reconstruct_block_inter(encoder_info, org_v, sizeC, sizeC, qpC, pblock_v, coeffq_v, rec_v, 1, tb_split && sizeC > 4,
+                                                  encoder_info->wmatrix[ql][2][0], encoder_info->iwmatrix[ql][2][0]);
+      } else
+        cbp.u = cbp.v = 0;
+      if (cbp.y) memcpy(block_param->coeff_y, coeffq_y, 4 * MAX_QUANT_SIZE*MAX_QUANT_SIZE * sizeof(uint16_t));
+      if (cbp.u) memcpy(block_param->coeff_u, coeffq_u, 4 * MAX_QUANT_SIZE*MAX_QUANT_SIZE * sizeof(uint16_t));
+      if (cbp.v) memcpy(block_param->coeff_v, coeffq_v, 4 * MAX_QUANT_SIZE*MAX_QUANT_SIZE * sizeof(uint16_t));
+    }
+  }
   else {
     int sign,split;
     if (mode == MODE_INTER || mode == MODE_BIPRED)
@@ -1539,8 +1589,7 @@ static void copy_block_to_frame(yuv_frame_t *frame, yuv_block_t *block, block_po
   }
 }
 
-static void copy_frame_to_block(yuv_block_t *block, yuv_frame_t *frame, block_pos_t *block_pos)
-{
+static void copy_frame_to_block(yuv_block_t *block, yuv_frame_t *frame, block_pos_t *block_pos){
   int size = block_pos->size;
   int ypos = block_pos->ypos;
   int xpos = block_pos->xpos;
@@ -1627,6 +1676,8 @@ static void copy_best_parameters(int size, int sub, block_info_t *block_info, bl
   block_info->block_param.cbp = block_param.cbp;
   block_info->block_param.tb_param = block_param.tb_param;
   block_info->block_param.tb_split = block_param.tb_split;
+  block_info->block_param.ibc_dx = block_param.ibc_dx;
+  block_info->block_param.ibc_dy = block_param.ibc_dy;
 
   int mode = block_param.mode;
   int skip_or_merge_idx = block_param.skip_idx;
@@ -1657,8 +1708,22 @@ static void copy_best_parameters(int size, int sub, block_info_t *block_info, bl
       block_info->block_param.mv_arr1[i].x = 0;
       block_info->block_param.mv_arr1[i].y = 0;
     }
+    block_info->block_param.dir = -1;    block_info->block_param.intra_mode = block_param.intra_mode;
+  }
+  else if (mode == MODE_IBC) {
+    /* Mirror the decoder: copy mode has no motion data, so later skip and
+       merge derivation sees the same neighbours on both sides. */
+    block_info->block_param.ref_idx0 = 0;
+    block_info->block_param.ref_idx1 = 0;
+    for (int i = 0; i < 4; i++) {
+      block_info->block_param.mv_arr0[i].x = 0;
+      block_info->block_param.mv_arr0[i].y = 0;
+      block_info->block_param.mv_arr1[i].x = 0;
+      block_info->block_param.mv_arr1[i].y = 0;
+    }
     block_info->block_param.dir = -1;
-    block_info->block_param.intra_mode = block_param.intra_mode;
+    block_info->block_param.ibc_dx = block_param.ibc_dx;
+    block_info->block_param.ibc_dy = block_param.ibc_dy;
   }
   else if (mode == MODE_INTER) {
     block_info->block_param.ref_idx0 = block_param.ref_idx0;
@@ -2069,6 +2134,39 @@ static int mode_decision_rdo(encoder_info_t *encoder_info,block_info_t *block_in
       } //if enable_bipred
     } //if frame_type != I_FRAME
 
+    /* Evaluate intra block copy against the competing intra/inter modes.  The
+       shared context only proposes already committed source regions and the
+       shared entry point revalidates legality before every copy. */
+    if (encoder_info->ibc_ctx && !rectangular_flag) {
+      int ibc_dx[THOR_IBC_MAX_CANDS], ibc_dy[THOR_IBC_MAX_CANDS];
+      yuv_frame_t *rec_frame = encoder_info->rec;
+      int ncand = thor_ibc_ctx_candidates(encoder_info->ibc_ctx,
+          (const uint8_t *)(const void *)rec_frame->y, rec_frame->stride_y,
+          (const uint8_t *)(const void *)encoder_info->orig->y, encoder_info->orig->stride_y,
+          xpos, ypos, size, size, ibc_dx, ibc_dy, THOR_IBC_MAX_CANDS);
+      for (int ci = 0; ci < ncand; ci++) {
+        const uint8_t *samples[3];
+        ptrdiff_t stride[3];
+        thor_ibc_plane planes[3];
+        samples[0] = (const uint8_t *)rec_frame->y; stride[0] = rec_frame->stride_y;
+        samples[1] = (const uint8_t *)rec_frame->u; stride[1] = rec_frame->stride_c;
+        samples[2] = (const uint8_t *)rec_frame->v; stride[2] = rec_frame->stride_c;
+        thor_ibc_ctx_planes(encoder_info->ibc_ctx, samples, stride, planes);
+        if (thor_ibc_check(planes, xpos, ypos, size, size, ibc_dx[ci], ibc_dy[ci]) != 0)
+          continue;
+        tmp_block_param.mode = MODE_IBC;
+        tmp_block_param.tb_param = 0;
+        tmp_block_param.ibc_dx = ibc_dx[ci];
+        tmp_block_param.ibc_dy = ibc_dy[ci];
+        nbits = encode_block(encoder_info, stream, block_info, &tmp_block_param);
+        cost = cost_calc(org_block, rec_block, size, size, size, block_info->sub, nbits, lambda, encoder_info->params->bitdepth);
+        if (cost < min_cost) {
+          min_cost = cost;
+          copy_best_parameters(size, block_info->sub, block_info, tmp_block_param);
+        }
+      }
+    }
+
     /* Evaluate intra mode */
     mode = MODE_INTRA;
     if (do_intra) {
@@ -2120,8 +2218,7 @@ static int mode_decision_rdo(encoder_info_t *encoder_info,block_info_t *block_in
   return min_cost;
 }
 
-static int check_early_skip_transform_coeff (int16_t *coeff, int qp, int size, double relative_threshold)
-{
+static int check_early_skip_transform_coeff (int16_t *coeff, int qp, int size, double relative_threshold){
   int tr_log2size = log2i(size);
   const int qsize = size;
   int cstride = size;
@@ -2397,6 +2494,53 @@ static const uint16_t iq_8x8[52] =
 192, 216, 242, 272, 305, 342, 384, 431, 484, 543, 610, 684,
 768, 862, 968, 1086, 1219, 1368, 1536, 1724, 1935, 2172 };
 
+static void ibc_commit_selected(encoder_info_t *encoder_info,
+                                block_info_t *block_info, block_param_t *param);
+
+/* Publish a selected block reconstruction to the shared IBC context so that
+   later blocks may copy from it.  Pixels are read back from the current-frame
+   reconstruction pointer (never from the original or earlier pictures). */
+static void ibc_commit_block(encoder_info_t *encoder_info,
+                             const block_pos_t *pos, int mode,
+                             int dx, int dy, int residual_nonzero)
+{
+  const uint8_t *samples[3];
+  ptrdiff_t stride[3];
+  yuv_frame_t *rec = encoder_info->rec;
+  int bw = pos->bwidth > 0 ? pos->bwidth : pos->size;
+  int bh = pos->bheight > 0 ? pos->bheight : pos->size;
+  if (!encoder_info->ibc_ctx)
+    return;
+  if (pos->xpos + bw > encoder_info->width) bw = encoder_info->width - pos->xpos;
+  if (pos->ypos + bh > encoder_info->height) bh = encoder_info->height - pos->ypos;
+  if (bw <= 0 || bh <= 0)
+    return;
+  samples[0] = (const uint8_t *)(const void *)rec->y; stride[0] = rec->stride_y;
+  samples[1] = (const uint8_t *)(const void *)rec->u; stride[1] = rec->stride_c;
+  samples[2] = (const uint8_t *)(const void *)rec->v; stride[2] = rec->stride_c;
+  thor_ibc_ctx_commit(encoder_info->ibc_ctx, samples, stride,
+                      pos->xpos, pos->ypos, bw, bh, mode, dx, dy,
+                      residual_nonzero);
+  if (thor_ibc_observe)
+    thor_ibc_observe((void *)encoder_info, pos->xpos, pos->ypos, bw, bh,
+                     mode, dx, dy, residual_nonzero,
+                     (const uint8_t *)(const void *)rec->y + (ptrdiff_t)pos->ypos * rec->stride_y + pos->xpos,
+                     rec->stride_y, 0);
+}
+
+static void ibc_commit_selected(encoder_info_t *encoder_info,
+                                block_info_t *block_info, block_param_t *param)
+{
+  int mode = param->mode == MODE_IBC ? THOR_IBC_OBS_IBC : (int)param->mode;
+  int nonzero = param->cbp.y || param->cbp.u || param->cbp.v;
+  if (param->mode == MODE_SKIP)
+    nonzero = 0;
+  ibc_commit_block(encoder_info, &block_info->block_pos, mode,
+                   param->mode == MODE_IBC ? param->ibc_dx : 0,
+                   param->mode == MODE_IBC ? param->ibc_dy : 0,
+                   nonzero);
+}
+
 
 int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int xpos,int qp,int sub){
 
@@ -2420,6 +2564,10 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
 
   cost_small = 1<<28;
   cost = 1<<28;
+
+  /* Snapshot the committed-source map for rollback of an abandoned branch. */
+  int ibc_mark = encoder_info->ibc_ctx ? thor_ibc_ctx_mark(encoder_info->ibc_ctx) : -1;
+  int ibc_branch_hidden = 0;
 
   /* Store bitstream state before doing anything at this block size */
   stream_pos_t stream_pos_ref;
@@ -2493,6 +2641,8 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
       /* Store deblock information for this block to frame array */
       copy_deblock_data(encoder_info,block_info);
 
+      ibc_commit_selected(encoder_info, block_info, &block_info->block_param);
+
       thor_free(block_info);
       thor_free(block_param);
       thor_free(org_block);
@@ -2514,6 +2664,14 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
     cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+1*new_size,xpos+0*new_size,qp,sub);
     cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+0*new_size,xpos+1*new_size,qp,sub);
     cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+1*new_size,xpos+1*new_size,qp,sub);
+
+    /* The split children have published local reconstructions.  While the
+       competing larger block is tried they must not be visible as copy
+       sources: if the large block wins the children are withdrawn. */
+    if (encoder_info->ibc_ctx) {
+      thor_ibc_ctx_suspend(encoder_info->ibc_ctx, ibc_mark);
+      ibc_branch_hidden = 1;
+    }
   }
 
   if (encode_this_size || encode_rectangular_size){
@@ -2533,6 +2691,10 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
       cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+1*new_size,xpos+0*new_size,qp,sub);
       cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+0*new_size,xpos+1*new_size,qp,sub);
       cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+1*new_size,xpos+1*new_size,qp,sub);
+      if (encoder_info->ibc_ctx) {
+        thor_ibc_ctx_suspend(encoder_info->ibc_ctx, ibc_mark);
+        ibc_branch_hidden = 1;
+      }
     }
 
     if (cost <= cost_small) {
@@ -2546,6 +2708,19 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
 
       /* Store deblock information for this block to frame array */
       copy_deblock_data(encoder_info, block_info);
+
+      /* The split branch lost: withdraw its local commits, then publish this
+         block's own reconstruction. */
+      if (ibc_mark >= 0) {
+        thor_ibc_ctx_rollback(encoder_info->ibc_ctx, ibc_mark);
+        thor_ibc_ctx_discard_pending(encoder_info->ibc_ctx);
+      }
+      ibc_commit_selected(encoder_info, block_info, &block_info->block_param);
+    }
+    else {
+      /* Split branch wins: restore its already-committed children. */
+      if (ibc_mark >= 0 && ibc_branch_hidden)
+        thor_ibc_ctx_resume(encoder_info->ibc_ctx, ibc_mark);
     }
   }
 

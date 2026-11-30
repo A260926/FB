@@ -106,6 +106,7 @@ typedef enum {
     MODE_INTER,
     MODE_BIPRED,
     MODE_MERGE,
+    MODE_IBC,
     NUM_BLOCK_MODES
 } block_mode_t;
 
@@ -216,6 +217,8 @@ typedef struct
   cbp_t cbp;
   int tb_param;
   int tb_split;
+  int ibc_dx;
+  int ibc_dy;
   int16_t coeff_y[4*MAX_QUANT_SIZE*MAX_QUANT_SIZE]; //TODO: Not needed in decoder
   int16_t coeff_u[4*MAX_QUANT_SIZE*MAX_QUANT_SIZE];
   int16_t coeff_v[4*MAX_QUANT_SIZE*MAX_QUANT_SIZE];

@@ -62,6 +62,9 @@ void decode_frame(decoder_info_t *decoder_info, yuv_frame_t* rec_buffer)
   int bit_start = stream->bitcnt;
   int rec_buffer_idx;
 
+  if (decoder_info->ibc_ctx)
+    thor_ibc_ctx_begin_frame(decoder_info->ibc_ctx);
+
   decoder_info->frame_info.interp_ref = 0;
   read_frame_header(decoder_info, stream);
   decoder_info->bit_count.stat_frame_type = decoder_info->frame_info.frame_type;
@@ -209,6 +212,9 @@ void decode_frame(decoder_info_t *decoder_info, yuv_frame_t* rec_buffer)
 
   /* Pad the reconstructed frame and write into ref[0] */
   TEMPLATE(create_reference_frame)(decoder_info->ref[0],decoder_info->rec);
+
+  if (decoder_info->ibc_ctx)
+    thor_ibc_ctx_end_frame(decoder_info->ibc_ctx);
 }
 
 

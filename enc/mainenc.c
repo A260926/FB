@@ -130,6 +130,12 @@ int main(int argc, char **argv)
   {
     fatalerror("Could not open out-file for writing.");
   }
+  if (params->ibc) {
+    /* New sequence identity: eight literal ASCII bytes before the first frame. */
+    if (fwrite(THOR_IBC_PREFIX, 1, THOR_IBC_PREFIX_BYTES, strfile) !=
+        THOR_IBC_PREFIX_BYTES)
+      fatalerror("Could not write intra block copy prefix.");
+  }
   reconfile = NULL;
   y4m_output = 0;
   if (params->reconfilestr) {
@@ -204,6 +210,15 @@ int main(int argc, char **argv)
   encoder_info.width = width;
   encoder_info.height = height;
   encoder_info.frame_info.max_clpf_strength = encoder_info.params->max_clpf_strength;
+
+  thor_ibc_ctx ibc_ctx;
+  encoder_info.ibc_ctx = NULL;
+  if (params->ibc) {
+    if (thor_ibc_ctx_init(&ibc_ctx, width, height, 1) != 0)
+      fatalerror("Could not allocate intra block copy context.");
+    ibc_ctx.enabled = 1;
+    encoder_info.ibc_ctx = &ibc_ctx;
+  }
 
   encoder_info.deblock_data = (deblock_data_t *)malloc((height/MIN_PB_SIZE) * (width/MIN_PB_SIZE) * sizeof(deblock_data_t));
 
@@ -545,7 +560,11 @@ int main(int argc, char **argv)
 
       /* Encode frame */
       start_bits = get_bit_pos(&stream);
+      if (encoder_info.ibc_ctx)
+        thor_ibc_ctx_begin_frame(encoder_info.ibc_ctx);
       TEMPLATE(encode_frame)(&encoder_info);
+      if (encoder_info.ibc_ctx)
+        thor_ibc_ctx_end_frame(encoder_info.ibc_ctx);
 
       rec_available[rec_buffer_idx]=1;
       end_bits =  get_bit_pos(&stream);
@@ -699,6 +718,17 @@ int main(int argc, char **argv)
     delete_rate_control_per_sequence(&rc);
   }
 
+  if (params->ibc_statsfilestr) {
+    if (thor_ibc_write_stats(params->ibc_statsfilestr,
+                             encoder_info.ibc_ctx ? &encoder_info.ibc_ctx->stats : &(thor_ibc_stats){0},
+                             (int)width, (int)height, num_encoded_frames) != 0)
+      fatalerror("Could not write intra block copy statistics.");
+  }
+  if (encoder_info.ibc_ctx) {
+    thor_ibc_ctx_free(encoder_info.ibc_ctx);
+    encoder_info.ibc_ctx = NULL;
+  }
+
   delete_config_params(params);
   return 0;
-}    
+}

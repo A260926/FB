@@ -40,6 +40,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "../common/simd.h"
 #include "wt_matrix.h"
 #include "read_bits.h"
+#include "ibc.h"
 
 void rferror(char error_text[])
 {
@@ -115,16 +116,48 @@ int main(int argc, char** argv)
     parse_arg(argc, argv, &infile, &outfile);
     char *p = strrchr(argv[2], '.');
     int y4m_output = p != NULL && !strcmp(p,".y4m");
-    
+    int file_has_ibc_prefix = 0;
+
     fseek(infile, 0, SEEK_END);
     int input_file_size = ftell(infile);
     fseek(infile, 0, SEEK_SET);
-    
+
+    /* New streams begin with the literal 8-byte sequence prefix; old streams
+       are unprefixed and keep their original framing. */
+    {
+      unsigned char magic[THOR_IBC_PREFIX_BYTES];
+      int is_ibc = 0;
+      if (input_file_size >= THOR_IBC_PREFIX_BYTES) {
+        if (fread(magic, 1, THOR_IBC_PREFIX_BYTES, infile) !=
+            (size_t)THOR_IBC_PREFIX_BYTES)
+          rferror("Could not read stream prefix.");
+        is_ibc = memcmp(magic, THOR_IBC_PREFIX, THOR_IBC_PREFIX_BYTES) == 0;
+      }
+      if (is_ibc) {
+        if (input_file_size == THOR_IBC_PREFIX_BYTES)
+          rferror("Truncated intra block copy stream.");
+        file_has_ibc_prefix = 1;
+      } else {
+        fseek(infile, 0, SEEK_SET);
+      }
+      decoder_info.ibc_enabled = file_has_ibc_prefix;
+    }
+
     initbits_dec(infile, &stream);
 
     decoder_info.stream = &stream;
 
     memset(&decoder_info.bit_count,0,sizeof(bit_count_t));
+    decoder_info.decode_error = 0;
+    decoder_info.ibc_ctx = NULL;
+    decoder_info.ibc_stats_path = NULL;
+    {
+      int ai;
+      for (ai = 3; ai + 1 < argc; ai++) {
+        if (!strcmp(argv[ai], "-ibc_stats"))
+          decoder_info.ibc_stats_path = argv[ai + 1];
+      }
+    }
 
     int bit_start = stream.bitcnt;
     /* Read sequence header */
@@ -132,6 +165,14 @@ int main(int argc, char** argv)
     read_sequence_header(&decoder_info, &stream);
     width = decoder_info.width;
     height = decoder_info.height;
+
+    thor_ibc_ctx ibc_ctx;
+    if (decoder_info.ibc_enabled) {
+      if (thor_ibc_ctx_init(&ibc_ctx, width, height, 1) != 0)
+        rferror("Could not allocate intra block copy context.");
+      ibc_ctx.enabled = 1;
+      decoder_info.ibc_ctx = &ibc_ctx;
+    }
     if (decoder_info.qmtx) {
       alloc_wmatrices(decoder_info.iwmatrix, 1);
     }
@@ -177,6 +218,12 @@ int main(int argc, char** argv)
     {
       decoder_info.frame_info.decode_order_frame_num = decode_frame_num;
       decode_frame(&decoder_info,rec);
+      if (decoder_info.decode_error) {
+        fprintf(stderr, "Decoder error: illegal intra block copy syntax.\n");
+        if (infile) fclose(infile);
+        if (outfile) fclose(outfile);
+        return 2;
+      }
       rec_buffer_idx = decoder_info.frame_info.display_frame_num%MAX_REORDER_BUFFER;
       rec_available[rec_buffer_idx]=1;
 
@@ -365,6 +412,17 @@ int main(int argc, char** argv)
       fclose(infile);
     if (outfile)
       fclose(outfile);
+
+    if (decoder_info.ibc_stats_path) {
+      thor_ibc_stats st = decoder_info.ibc_ctx ? decoder_info.ibc_ctx->stats : (thor_ibc_stats){0};
+      if (thor_ibc_write_stats(decoder_info.ibc_stats_path, &st,
+                               width, height, decode_frame_num) != 0)
+        rferror("Could not write intra block copy statistics.");
+    }
+    if (decoder_info.ibc_ctx) {
+      thor_ibc_ctx_free(decoder_info.ibc_ctx);
+      decoder_info.ibc_ctx = NULL;
+    }
 
     return 0;
 }

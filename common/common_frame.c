@@ -156,7 +156,7 @@ void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, 
         mv = mv || abs(p_mv1.y - q_mv1.y) >= 2 || abs(p_mv1.x - q_mv1.x) >= 2;
 #endif
         cbp = p_cbp || q_cbp;
-        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA;
+        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA || p_mode == MODE_IBC || q_mode == MODE_IBC;
         interior = j%q_size > 0 ? 1 : 0;
 #if MODIFIED_DEBLOCK_TEST
         do_filter = !interior && (mv || cbp || mode); //TODO: This logic needs to support 4x4TUs
@@ -292,7 +292,7 @@ void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, 
 #endif
 
         cbp = p_cbp || q_cbp;
-        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA;
+        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA || p_mode == MODE_IBC || q_mode == MODE_IBC;
         interior = i%q_size > 0 ? 1 : 0;
 #if MODIFIED_DEBLOCK_TEST
         do_filter = !interior && (mv || cbp || mode); //TODO: This logic needs to support 4x4TUs
@@ -382,7 +382,7 @@ void TEMPLATE(deblock_frame_uv)(yuv_frame_t  *rec, deblock_data_t *deblock_data,
         q_mode = deblock_data[q_index].mode;
         q_size = deblock_data[q_index].size;
 
-        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA;
+        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA || p_mode == MODE_IBC || q_mode == MODE_IBC;
         interior = j%q_size > 0 ? 1 : 0;
         do_filter = !interior && mode;
         if (do_filter){
@@ -411,7 +411,7 @@ void TEMPLATE(deblock_frame_uv)(yuv_frame_t  *rec, deblock_data_t *deblock_data,
         q_mode = deblock_data[q_index].mode;
         q_size = deblock_data[q_index].size;
 
-        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA;
+        mode = p_mode == MODE_INTRA || q_mode == MODE_INTRA || p_mode == MODE_IBC || q_mode == MODE_IBC;
         interior = i%q_size > 0 ? 1 : 0;
         do_filter = !interior && mode;
         if (do_filter){
@@ -899,7 +899,7 @@ void TEMPLATE(cdef_frame)(cdef_strengths *cdef_strengths, const yuv_frame_t *fra
             if (plane == 0)
               cdef_strengths[ci].dir[m * (bs << sub) + n] = (use_simd ? TEMPLATE(cdef_find_dir_simd) : TEMPLATE(cdef_find_dir))(src_buffer + ypos * sstride + xpos, sstride, &cdef_strengths[ci].var[m * bs + n], coeff_shift);
 
-            if (deblock_data[index].mode != MODE_SKIP) {
+            if (deblock_data[index].mode != MODE_SKIP && deblock_data[index].mode != MODE_IBC) {
 
               // Temporary buffering needed for in-place filtering
               if (cache_ptr[cache_idx]) {
@@ -1072,7 +1072,7 @@ void TEMPLATE(clpf_frame)(const yuv_frame_t *frame, const yuv_frame_t *org, cons
             sizex = min(width - xpos, bs);
             sizey = min(height - ypos, bs);
             int index = ((ypos<<sub)/MIN_PB_SIZE)*(width/MIN_PB_SIZE) + ((xpos<<sub)/MIN_PB_SIZE);
-            if (deblock_data[index].mode != MODE_SKIP) {
+            if (deblock_data[index].mode != MODE_SKIP && deblock_data[index].mode != MODE_IBC) {
               // Temporary buffering needed for in-place filtering
               if (cache_ptr[cache_idx]) {
                 // Copy filtered block back into the frame

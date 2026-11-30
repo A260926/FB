@@ -222,6 +222,36 @@ static void copy_deblock_data(decoder_info_t *decoder_info, block_info_dec_t *bl
   }
 }
 
+static void decode_ibc_commit(decoder_info_t *decoder_info,
+                              const block_info_dec_t *block_info)
+{
+  const uint8_t *samples[3];
+  ptrdiff_t stride[3];
+  yuv_frame_t *rec = decoder_info->rec;
+  int x = block_info->block_pos.xpos;
+  int y = block_info->block_pos.ypos;
+  int bw = block_info->block_pos.bwidth;
+  int bh = block_info->block_pos.bheight;
+  int mode = block_info->block_param.mode;
+  int dx = block_info->block_param.ibc_dx;
+  int dy = block_info->block_param.ibc_dy;
+  int nonzero = block_info->cbp.y || block_info->cbp.u || block_info->cbp.v;
+  if (!decoder_info->ibc_ctx || bw <= 0 || bh <= 0)
+    return;
+  samples[0] = (const uint8_t *)(const void *)rec->y; stride[0] = rec->stride_y;
+  samples[1] = (const uint8_t *)(const void *)rec->u; stride[1] = rec->stride_c;
+  samples[2] = (const uint8_t *)(const void *)rec->v; stride[2] = rec->stride_c;
+  thor_ibc_ctx_commit(decoder_info->ibc_ctx, samples, stride, x, y, bw, bh,
+                      mode, mode == MODE_IBC ? dx : 0,
+                      mode == MODE_IBC ? dy : 0, nonzero);
+  if (thor_ibc_observe)
+    thor_ibc_observe((void *)decoder_info, x, y, bw, bh, mode,
+                     mode == MODE_IBC ? dx : 0, mode == MODE_IBC ? dy : 0,
+                     nonzero,
+                     (const uint8_t *)(const void *)rec->y + (ptrdiff_t)y * rec->stride_y + x,
+                     rec->stride_y, 1);
+}
+
 static void decode_block(decoder_info_t *decoder_info,int size,int ypos,int xpos,int sub){
 
   int width = decoder_info->width;
@@ -351,6 +381,7 @@ static void decode_block(decoder_info_t *decoder_info,int size,int ypos,int xpos
         memcpy(&rec_u[j*rec->stride_c], &pblock_u[j*sizeC], (bwidth >> sub)*sizeof(SAMPLE));
         memcpy(&rec_v[j*rec->stride_c], &pblock_v[j*sizeC], (bwidth >> sub)*sizeof(SAMPLE));
       }
+      decode_ibc_commit(decoder_info, &block_info);
       copy_deblock_data(decoder_info, &block_info);
       return;
     }
@@ -398,8 +429,39 @@ static void decode_block(decoder_info_t *decoder_info,int size,int ypos,int xpos
       int sign = ref->frame_num > rec->frame_num;
       TEMPLATE(get_inter_prediction_yuv)(ref, pblock_y, pblock_u, pblock_v, &block_info.block_pos, block_info.block_param.mv_arr0, sign, width, height, bipred, decoder_info->pb_split, decoder_info->bitdepth);
     }
-    else if (mode == MODE_BIPRED){
-
+    else if (mode == MODE_IBC) {
+    /* Copy from already reconstructed current-frame samples.  The shared
+       entry point re-validates the whole source region before reading. */
+    const uint8_t *ibc_samples[3];
+    ptrdiff_t ibc_plane_stride[3];
+    ptrdiff_t ibc_dst_stride[3];
+    uint8_t *ibc_dst[3];
+    thor_ibc_plane ibc_planes[3];
+    ibc_samples[0] = (const uint8_t *)(const void *)rec->y; ibc_plane_stride[0] = rec->stride_y;
+    ibc_samples[1] = (const uint8_t *)(const void *)rec->u; ibc_plane_stride[1] = rec->stride_c;
+    ibc_samples[2] = (const uint8_t *)(const void *)rec->v; ibc_plane_stride[2] = rec->stride_c;
+    ibc_dst[0] = (uint8_t *)(void *)pblock_y; ibc_dst_stride[0] = sizeY;
+    ibc_dst[1] = (uint8_t *)(void *)pblock_u; ibc_dst_stride[1] = sizeC;
+    ibc_dst[2] = (uint8_t *)(void *)pblock_v; ibc_dst_stride[2] = sizeC;
+    if (decoder_info->ibc_ctx) {
+      thor_ibc_ctx_planes(decoder_info->ibc_ctx, ibc_samples, ibc_plane_stride, ibc_planes);
+    } else {
+      memset(ibc_planes, 0, sizeof(ibc_planes));
+    }
+    if (!decoder_info->ibc_ctx ||
+        thor_ibc_predict8(ibc_planes, xposY, yposY, sizeY, sizeY,
+                          block_info.block_param.ibc_dx,
+                          block_info.block_param.ibc_dy,
+                          ibc_dst, ibc_dst_stride) != 0) {
+      fprintf(stderr, "Illegal intra block copy vector in stream.\n");
+      decoder_info->decode_error = 1;
+      memset(pblock_y, 0, sizeY*sizeY);
+      memset(pblock_u, 0, sizeC*sizeC);
+      memset(pblock_v, 0, sizeC*sizeC);
+    }
+    /* Residual follows the ordinary block path below. */
+  }
+    else if (mode == MODE_BIPRED) {
       SAMPLE *pblock0_y = thor_alloc(MAX_SB_SIZE*MAX_SB_SIZE*sizeof(SAMPLE), 32);
       SAMPLE *pblock0_u = thor_alloc((MAX_SB_SIZE*MAX_SB_SIZE >> 2*sub)*sizeof(SAMPLE), 32);
       SAMPLE *pblock0_v = thor_alloc((MAX_SB_SIZE*MAX_SB_SIZE >> 2*sub)*sizeof(SAMPLE), 32);
@@ -439,6 +501,7 @@ static void decode_block(decoder_info_t *decoder_info,int size,int ypos,int xpos
 
   /* Copy deblock data to frame array */
   copy_deblock_data(decoder_info,&block_info);
+  decode_ibc_commit(decoder_info, &block_info);
 
   thor_free(pblock0_y);
   thor_free(pblock0_u);
@@ -454,6 +517,11 @@ static void decode_block(decoder_info_t *decoder_info,int size,int ypos,int xpos
   thor_free(coeff_v);
 }
 
+
+static int num_ref_of(const decoder_info_t *decoder_info)
+{
+  return decoder_info->frame_info.num_ref;
+}
 
 static int decode_super_mode(decoder_info_t *decoder_info, int size, int decode_this_size){
   stream_t *stream = decoder_info->stream;
@@ -474,6 +542,10 @@ static int decode_super_mode(decoder_info_t *decoder_info, int size, int decode_
       split_flag = get_flc(1, stream);
     else
       split_flag = !decode_this_size;
+    if (decoder_info->ibc_enabled && decode_this_size && !split_flag) {
+      int is_ibc = get_flc(1, stream);
+      decoder_info->mode = is_ibc ? MODE_IBC : MODE_INTRA;
+    }
     return split_flag;
   }
 
@@ -488,6 +560,37 @@ static int decode_super_mode(decoder_info_t *decoder_info, int size, int decode_
     return split_flag;
   }
 
+  if (decoder_info->ibc_enabled) {
+    /* New-format mapping: 0 SKIP, 1 SPLIT, 2 INTER0, 3 MERGE, [4 BIPRED],
+       then INTRA, IBC, INTER ref>0. */
+    int bipred_possible = num_ref_of(decoder_info) > 1 && decoder_info->bipred;
+    int split_possible = size > MIN_BLOCK_SIZE;
+    int nr = num_ref_of(decoder_info);
+    int maxbit = 4 + nr + bipred_possible;
+    int base_intra = bipred_possible ? 5 : 4;
+    int base_ibc = base_intra + 1;
+    int base_inter = base_ibc + 1;
+    int trace_before = stream->bitcnt;
+    int code = (int)get_vlc(10 + maxbit, stream);
+    if (split_possible && code == 1) {
+      decoder_info->bit_count.super_mode_stat[decoder_info->bit_count.stat_frame_type][idx][STAT_SPLIT] += 1;
+      return 1;
+    }
+    if (code == 0) { mode = MODE_SKIP; stat_mode = STAT_SKIP; }
+    else if (code == 2) { mode = MODE_INTER; decoder_info->ref_idx = 0; stat_mode = STAT_REF_IDX0; }
+    else if (code == 3) { mode = MODE_MERGE; stat_mode = STAT_MERGE; }
+    else if (bipred_possible && code == 4) { mode = MODE_BIPRED; stat_mode = STAT_BIPRED; }
+    else if (code == base_intra) { mode = MODE_INTRA; stat_mode = STAT_INTRA; }
+    else if (code == base_ibc) { mode = MODE_IBC; stat_mode = STAT_INTRA; }
+    else {
+      mode = MODE_INTER;
+      decoder_info->ref_idx = code - base_inter + 1;
+      stat_mode = STAT_REF_IDX1 + decoder_info->ref_idx - 1;
+    }
+    decoder_info->mode = mode;
+    decoder_info->bit_count.super_mode_stat[decoder_info->bit_count.stat_frame_type][idx][stat_mode] += 1;
+    return 0;
+  }
 
   num_ref = decoder_info->frame_info.num_ref;
   int bipred_possible_flag = num_ref > 1 && decoder_info->bipred;
@@ -628,7 +731,7 @@ void TEMPLATE(process_block_dec)(decoder_info_t *decoder_info,int size,int yposY
   int bit_start = stream->bitcnt;
 
   int mode = MODE_SKIP;
- 
+
   block_context_t block_context;
   TEMPLATE(find_block_contexts)(yposY, xposY, height, width, size, decoder_info->deblock_data, &block_context, decoder_info->use_block_contexts);
   decoder_info->block_context = &block_context;

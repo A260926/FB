@@ -30,6 +30,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdio.h>
 #include "getbits.h"
 #include "types.h"
+#include "ibc.h"
 
 typedef struct 
 {
@@ -67,6 +68,10 @@ typedef struct
   yuv_frame_t *interp_frames[MAX_SKIP_FRAMES];
   stream_t *stream;
   deblock_data_t *deblock_data;
+  thor_ibc_ctx *ibc_ctx;
+  int ibc_enabled;
+  int decode_error;
+  const char *ibc_stats_path;
   int width;
   int height;
   bit_count_t bit_count;

@@ -44,6 +44,7 @@ COMMON_SOURCES = \
 	common/simd.c \
         common/temporal_interp.c \
         common/wt_matrix.c \
+        common/ibc.c \
         common/common_frame_hbd.c \
         common/common_block_hbd.c \
         common/inter_prediction_hbd.c \

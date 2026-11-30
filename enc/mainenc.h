@@ -31,6 +31,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "putbits.h"
 #include "types.h"
 #include "rc.h"
+#include "ibc.h"
 
 typedef struct
 {
@@ -42,6 +43,8 @@ typedef struct
   char *outfilestr;
   char *reconfilestr;
   char *statfilestr;
+  char *ibc_statsfilestr;
+  int ibc;
   unsigned int file_headerlen;
   unsigned int frame_headerlen;
   int num_frames;
@@ -170,6 +173,7 @@ typedef struct
   stream_t *stream;
   deblock_data_t *deblock_data;
   rate_control_t *rc;
+  thor_ibc_ctx *ibc_ctx;
   int width;
   int height;
   int depth;

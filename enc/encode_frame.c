@@ -718,7 +718,12 @@ void TEMPLATE(encode_frame)(encoder_info_t *encoder_info)
         max_qp = qp+max_delta_qp;
         int pqp = encoder_info->frame_info.prev_qp; // Save prev_qp in local variable
         for (qp0=min_qp;qp0<=max_qp;qp0+=encoder_info->params->delta_qp_step){
+          int ibc_mark = encoder_info->ibc_ctx ? thor_ibc_ctx_mark(encoder_info->ibc_ctx) : -1;
           cost = TEMPLATE(process_block)(encoder_info, sb_size, yposY, xposY, qp0, sub);
+          /* Trial reconstructions must not become copy sources for later
+             trials or for the final encode of this superblock. */
+          if (ibc_mark >= 0)
+            thor_ibc_ctx_rollback(encoder_info->ibc_ctx, ibc_mark);
           if (cost < min_cost){
             min_cost = cost;
             best_qp = qp0;
