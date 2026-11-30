@@ -3959,6 +3959,9 @@ Renderer.prototype.render = function( scene, camera, nodes, layers, pipeline, ta
 
 	if(!nodes.length)//even if no nodes in the scene, somebody may want to render something using the callbacks
 	{
+		//let an attached occlusion culler reset its per-render stats and forget candidates
+		if(this.occlusion_culler && this.occlusion_culler.notifyEmptyFrame)
+			this.occlusion_culler.notifyEmptyFrame();
 		scene.frame++;
 		this.frame++;
 		return;
@@ -4008,25 +4011,92 @@ Renderer.prototype.render = function( scene, camera, nodes, layers, pipeline, ta
 	this._uniforms.u_res[3] = 1 / this._uniforms.u_res[1];
 	this._uniforms.u_point_size = this.point_size;
 
-	if( pipeline )
-		pipeline.render( this, visible_renderables, visible_lights, camera, scene, target_fbo );
-	else
-	{
-		//group by instancing
-		if( this.allow_instancing && this.supports_instancing )
-			visible_renderables = this.groupRenderablesForInstancing(visible_renderables);
+	var occlusion_culler = this.occlusion_culler;
 
-		if(target_fbo)
+	if( pipeline )
+	{
+		//occlusion results only apply to the native forward path
+		if( occlusion_culler )
 		{
-			target_fbo.bind();
-			gl.clearColor( this._bg_color[0], this._bg_color[1], this._bg_color[2], this._bg_color[3] );
-			gl.clear( GL.DEPTH_BUFFER_BIT | GL.COLOR_BUFFER_BIT );
+			this._current_scene = null;
+			throw( new Error("RD.OcclusionCuller: custom pipelines are not supported by the occlusion culler") );
 		}
 
-		this.renderForward(camera, visible_renderables, visible_lights);
+		pipeline.render( this, visible_renderables, visible_lights, camera, scene, target_fbo );
+	}
+	else
+	{
+		var occlusion_frame = null;
+		var occlusion_error = null;
+		try
+		{
+			if( occlusion_culler )
+			{
+				//the occlusion pass must run on the same framebuffer as the final draw
+				if(target_fbo)
+					target_fbo.bind();
+				else
+					gl.bindFramebuffer( gl.FRAMEBUFFER, null );
 
-		if(target_fbo)
-			target_fbo.unbind();
+				//cull before grouping, when every renderable still maps to one
+				//node / primitive / instance. A null result means the culler
+				//left the candidate list untouched (e.g. WebGL1).
+				var culled = occlusion_culler._beginFrame( this, camera, visible_renderables, target_fbo, scene );
+				if(culled)
+				{
+					visible_renderables = culled;
+					occlusion_frame = true;
+				}
+			}
+			else if(target_fbo)
+				target_fbo.bind();
+
+			if(target_fbo && !occlusion_frame)
+			{
+				gl.clearColor( this._bg_color[0], this._bg_color[1], this._bg_color[2], this._bg_color[3] );
+				gl.clear( GL.DEPTH_BUFFER_BIT | GL.COLOR_BUFFER_BIT );
+			}
+
+			if(occlusion_frame)
+			{
+				//the depth buffer already holds the occluders, but the color
+				//buffer still has to be cleared
+				if(target_fbo)
+				{
+					gl.clearColor( this._bg_color[0], this._bg_color[1], this._bg_color[2], this._bg_color[3] );
+					gl.clear( GL.COLOR_BUFFER_BIT );
+				}
+			}
+			else if(occlusion_culler && target_fbo)
+			{
+				//WebGL1 with a custom target still needs the ordinary clear
+				gl.clearColor( this._bg_color[0], this._bg_color[1], this._bg_color[2], this._bg_color[3] );
+				gl.clear( GL.DEPTH_BUFFER_BIT | GL.COLOR_BUFFER_BIT );
+			}
+
+			//group by instancing
+			if( this.allow_instancing && this.supports_instancing )
+				visible_renderables = this.groupRenderablesForInstancing(visible_renderables);
+
+			this.renderForward(camera, visible_renderables, visible_lights);
+		}
+		catch(e)
+		{
+			occlusion_error = e;
+		}
+		finally
+		{
+			if(occlusion_frame)
+				occlusion_culler._endFrame();
+			if(target_fbo)
+				target_fbo.unbind();
+		}
+
+		if(occlusion_error)
+		{
+			this._current_scene = null;
+			throw occlusion_error;
+		}
 	}
 
 	scene.frame++;

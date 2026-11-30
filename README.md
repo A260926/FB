@@ -112,6 +112,67 @@ Documentation
 -------------
 The doc folder contains the documentation. For info about [glMatrix](http://glmatrix.com) check the documentation in its website.
 
+Occlusion culling (WebGL2)
+--------------------------
+
+`src/rendeer-occlusion.js` adds an optional WebGL2 occlusion culler. It hides
+rigid opaque objects that are behind other geometry without waiting for the GPU:
+it renders the depth of the objects flagged as occluders, issues
+`ANY_SAMPLES_PASSED_CONSERVATIVE` queries for the rest and keeps drawing the
+visible candidates, so results only start filtering on a later frame.
+
+```html
+<script src="js/rendeer.js"></script>
+<script src="js/rendeer-occlusion.js"></script>
+```
+
+```js
+var renderer = new RD.Renderer(gl);
+var culler = new RD.OcclusionCuller(renderer, { maxQueries: 64 });
+renderer.occlusion_culler = culler;
+
+// once per view, and every time your set of occluders changes
+culler.setView("main", occluder_revision);
+
+function animate() {
+	requestAnimationFrame(animate);
+	renderer.render(scene, camera);
+	var stats = culler.getStats("main"); // { pending, issued, hidden }
+}
+```
+
+Mark the meshes that should write the occlusion depth with
+`node.flags.occluder = true`. Only ordinary opaque rigid triangle meshes can be
+occluders; objects with `blend`, `skin`, `morph` targets or an instance array
+are never used as occluders, and unsupported candidates simply stay visible.
+
+### Lifetime
+
+* `setView(key, revision)` selects the current view. Increment `revision`
+  whenever the occluders change; results from a previous revision are ignored.
+* `getStats(key)` reports the last render of a view: `issued` and `hidden` count
+  this render, `pending` is the number of queries still outstanding. An unknown
+  or empty view returns zeros.
+* `releaseView(key)` drops every query and result of one view. Call it as many
+  times as you like; the view can be used again afterwards.
+* `dispose()` frees every outstanding query and the helper resources. It is safe
+  to call repeatedly and the culler remains usable.
+
+Queries are tracked per view by source node, primitive slot and original
+instance index, never by the per-frame `Renderable.id`. Each view keeps at most
+`maxQueries` queries in flight (positive integer, default 64) and re-tests
+candidates in a stable round-robin, so a hidden object is tested again and
+reappears when it moves into view.
+
+Without a culler attached `Renderer.render` behaves exactly as before.
+`OcclusionCuller` only supports the native forward path: rendering with a custom
+pipeline while one is attached throws. On WebGL1 every candidate stays visible
+and no query state is touched.
+
+The headless example (`node examples/headless-occlusion.cjs out.json`) and the
+tests (`tests/occlusion.test.cjs`, run through `task_support/run.sh target`) use
+a recording WebGL2 device, so they need no window or GPU.
+
 Utils
 -----
 
