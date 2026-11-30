@@ -9,6 +9,41 @@ This project is closely related to my  [software raytracer](https://github.com/s
 In my lectures I tend to avoid third party libraries as long as it is reasonable, because it forces to understand what is happening under the hood. So, the raytracing in 180 lines of plain C++ produces this result:
 ![](https://raw.githubusercontent.com/ssloy/tinykaboom/master/out.jpg)
 
+## volumetric transport preview
+
+Alongside the original implicit-surface renderer there is a second, strictly
+separate preview mode. Instead of accumulating the surface colour along each
+camera ray, it discretizes the scene into an adaptive dyadic leaf medium and
+solves a six-direction finite-volume transport system:
+
+```sh
+# original surface render, writes ./out.ppm
+./tinykaboom
+# volumetric preview with the default albedo 0.85, writes transport.ppm
+./tinykaboom --transport transport.ppm
+# zero-scattering control (same emission, no multiple scattering)
+./transport_preview transport_single.ppm
+```
+
+Directions are fixed to `+X,-X,+Y,-Y,+Z,-Z` with equal angular weight 1/6.
+Each leaf stores a constant RGB radiance per direction; internal leaf
+interfaces are sliced by the actual overlap area, coarse faces touching several
+fine faces exchange flux by area rather than by neighbour count, and no
+uniform finest-level voxel grid is ever built. The full `6N` system (with the
+in-scattering source `sigma_s * M` coupling all six directions) is solved to a
+true residual by a preconditioned Krylov method; iterative sweeps alone or
+"the previous two rounds barely changed" are not accepted as convergence.
+
+The camera preview uses the same converged in-scattering source and integrates
+emission/absorption along each pixel ray with its actual world-space length.
+This is a **six-direction discrete approximation**: radiance is constant inside
+each leaf, so anisotropic scattering and oblique boundary layers are blurred,
+and the preview is not a physically exact solution of the radiative transfer
+equation. It is meant to show visible multiple scattering (light leaking
+around the emission region) that the original surface renderer cannot produce.
+The scene functions (`fractal_brownian_motion`, `signed_distance`,
+`palette_fire`) are shared through `fire_media.hpp`.
+
 ## compilation
 ```sh
 git clone https://github.com/ssloy/tinykaboom.git

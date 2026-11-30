@@ -22,6 +22,9 @@ enable_cxx_compiler_flag_if_supported("-O3")
 enable_cxx_compiler_flag_if_supported("-fopenmp")
 
 file(GLOB SOURCES *.h *.cpp)
+# The volumetric transport preview and its shared scene header. These are part
+# of the same executable as the original surface renderer.
+list(APPEND SOURCES transport.cpp volume_preview.cpp fire_media.hpp)
 
 add_executable(${PROJECT_NAME} ${SOURCES})
 
