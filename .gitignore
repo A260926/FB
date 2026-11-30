@@ -131,6 +131,9 @@ callgraph.txt
 # cmake build directories
 build*/
 
+# alias fuzzing task build output
+.task-build/
+
 # kdevelop section
 .kdev4/
 *.kdev4
