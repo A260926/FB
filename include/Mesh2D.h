@@ -3,6 +3,7 @@
 
 #include "Instrmnt.h"
 #include "OnePole.h"
+#include <vector>
 
 namespace stk {
 
@@ -34,6 +35,12 @@ namespace stk {
 
 const unsigned short NXMAX = 12;
 const unsigned short NYMAX = 12;
+
+// Implementation details of the optional inter-junction network are kept
+// opaque here and defined in src/Mesh2DNetwork.cpp.
+struct MeshNetworkState;
+struct MeshConnection;
+struct MeshNetworkDiagnostics;
 
 class Mesh2D : public Instrmnt
 {
@@ -93,6 +100,15 @@ class Mesh2D : public Instrmnt
   StkFloat tick1();
   void clearMesh();
 
+  //! Compute one sample using the optional inter-junction network.
+  /*!
+    This is the shared state chain used whenever a nonempty network
+    graph is installed.  It is also used for an empty graph so that
+    mid-tick configuration changes cannot corrupt the alternating
+    double buffers.
+  */
+  StkFloat tickNetwork();
+
   unsigned short NX_, NY_;
   unsigned short xInput_, yInput_;
   OnePole  filterX_[NXMAX];
@@ -110,10 +126,28 @@ class Mesh2D : public Instrmnt
   StkFloat vym1_[NXMAX][NYMAX];  // negative-y velocity wave
 
   int counter_; // time in samples
+
+  // Optional inter-junction wave connections.  The graph is installed
+  // by configureMeshNetwork() and is opaque to the public header.
+  MeshNetworkState *network_;
+
+ private:
+  // Copying would require cloning the opaque network state and the hidden
+  // filter history; disallow it rather than risk shallow/double-owned state.
+  Mesh2D( const Mesh2D & );
+  Mesh2D& operator= ( const Mesh2D & );
+
+ protected:
+  friend bool configureMeshNetwork( Mesh2D &, const std::vector<MeshConnection> & );
+  friend double meshJunctionVelocity( const Mesh2D &, unsigned short, unsigned short );
+  friend MeshNetworkDiagnostics meshNetworkDiagnostics( const Mesh2D & );
 };
 
 inline StkFrames& Mesh2D :: tick( StkFrames& frames, unsigned int channel )
 {
+  // An empty block advances no state (and avoids binding a null sample).
+  if ( frames.frames() == 0 ) return frames;
+
   unsigned int nChannels = lastFrame_.channels();
 #if defined(_STK_DEBUG_)
   if ( channel > frames.channels() - nChannels ) {

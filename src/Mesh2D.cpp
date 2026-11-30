@@ -25,12 +25,15 @@
 /***************************************************/
 
 #include "Mesh2D.h"
+#include "Mesh2DNetworkInternal.h"
 #include "SKINImsg.h"
 
 namespace stk {
 
 Mesh2D :: Mesh2D( unsigned short nX, unsigned short nY )
 {
+  network_ = new MeshNetworkState();
+
   if ( nX == 0.0 || nY == 0.0 ) {
     oStream_ << "Mesh2D::Mesh2D: one or more argument is equal to zero!";
     handleError( StkError::FUNCTION_ARGUMENT );
@@ -60,6 +63,8 @@ Mesh2D :: Mesh2D( unsigned short nX, unsigned short nY )
 
 Mesh2D :: ~Mesh2D( void )
 {
+  delete network_;
+  network_ = 0;
 }
 
 void Mesh2D :: clear( void )
@@ -74,6 +79,10 @@ void Mesh2D :: clear( void )
     filterX_[i].clear();
 
   counter_ = 0;
+
+  // The installed connection graph survives clear(); only the sound
+  // state (including link lines and diagnostics) is reset.
+  if ( network_ != 0 ) networkResetState( *network_ );
 }
 
 void Mesh2D :: clearMesh( void )
@@ -142,6 +151,11 @@ StkFloat Mesh2D :: energy( void )
 
 void Mesh2D :: setNX( unsigned short lenX )
 {
+  if ( network_ != 0 && !networkGraphEmpty( *network_ ) ) {
+    oStream_ << "Mesh2D::setNX: dimension changes are refused while a mesh network graph is installed!";
+    handleError( StkError::WARNING ); return;
+  }
+
   if ( lenX < 2 ) {
     oStream_ << "Mesh2D::setNX(" << lenX << "): Minimum length is 2!";
     handleError( StkError::WARNING ); return;
@@ -156,6 +170,11 @@ void Mesh2D :: setNX( unsigned short lenX )
 
 void Mesh2D :: setNY( unsigned short lenY )
 {
+  if ( network_ != 0 && !networkGraphEmpty( *network_ ) ) {
+    oStream_ << "Mesh2D::setNY: dimension changes are refused while a mesh network graph is installed!";
+    handleError( StkError::WARNING ); return;
+  }
+
   if ( lenY < 2 ) {
     oStream_ << "Mesh2D::setNY(" << lenY << "): Minimum length is 2!";
     handleError( StkError::WARNING ); return;
@@ -210,6 +229,8 @@ void Mesh2D :: noteOn( StkFloat frequency, StkFloat amplitude )
     vxp_[xInput_][yInput_] += amplitude;
     vyp_[xInput_][yInput_] += amplitude;
   }
+
+  // The next completed tick includes this impulse.
 }
 
 void Mesh2D :: noteOff( StkFloat amplitude )
@@ -222,26 +243,28 @@ StkFloat Mesh2D :: inputTick( StkFloat input )
   if ( counter_ & 1 ) {
     vxp1_[xInput_][yInput_] += input;
     vyp1_[xInput_][yInput_] += input;
-    lastFrame_[0] = tick1();
   }
   else {
     vxp_[xInput_][yInput_] += input;
     vyp_[xInput_][yInput_] += input;
-    lastFrame_[0] = tick0();
   }
 
+  lastFrame_[0] = this->tickNetwork();
   counter_++;
   return lastFrame_[0];
 }
 
 StkFloat Mesh2D :: tick( unsigned int )
 {
-  lastFrame_[0] = ((counter_ & 1) ? this->tick1() : this->tick0());
+  lastFrame_[0] = this->tickNetwork();
   counter_++;
   return lastFrame_[0];
 }
 
 const StkFloat VSCALE = 0.5;
+
+// Mesh2D::tickNetwork() is defined in src/Mesh2DNetwork.cpp, where it has
+// full access to the protected grid, filter and buffer state.
 
 StkFloat Mesh2D :: tick0( void )
 {
@@ -272,14 +295,20 @@ StkFloat Mesh2D :: tick0( void )
   // Loop over velocity-junction boundary faces, update edge
   // reflections, with filtering.  We're only filtering on one x and y
   // edge here and even this could be made much sparser.
+  double boundLoss = 0.0;
   for (y=0; y<NY_-1; y++) {
-    vxp1_[0][y] = filterY_[y].tick(vxm_[0][y]);
+    StkFloat in = vxm_[0][y], z = filterY_[y].lastOut(), a = filterY_[y].getGain();
+    vxp1_[0][y] = filterY_[y].tick(in);
     vxm1_[NX_-1][y] = vxp_[NX_-1][y];
+    boundLoss += (1-a*a)*in*in + 0.05*(a*in-z)*(a*in-z);
   }
   for (x=0; x<NX_-1; x++) {
-    vyp1_[x][0] = filterX_[x].tick(vym_[x][0]);
+    StkFloat in = vym_[x][0], z = filterX_[x].lastOut(), a = filterX_[x].getGain();
+    vyp1_[x][0] = filterX_[x].tick(in);
     vym1_[x][NY_-1] = vyp_[x][NY_-1];
+    boundLoss += (1-a*a)*in*in + 0.05*(a*in-z)*(a*in-z);
   }
+  if ( network_ != 0 ) network_->lastLoss = boundLoss;
 
   // Output = sum of outgoing waves at far corner.  Note that the last
   // index in each coordinate direction is used only with the other
@@ -323,14 +352,20 @@ StkFloat Mesh2D :: tick1( void )
   // Loop over velocity-junction boundary faces, update edge
   // reflections, with filtering.  We're only filtering on one x and y
   // edge here and even this could be made much sparser.
+  double boundLoss = 0.0;
   for (y=0; y<NY_-1; y++) {
-    vxp_[0][y] = filterY_[y].tick(vxm1_[0][y]);
+    StkFloat in = vxm1_[0][y], z = filterY_[y].lastOut(), a = filterY_[y].getGain();
+    vxp_[0][y] = filterY_[y].tick(in);
     vxm_[NX_-1][y] = vxp1_[NX_-1][y];
+    boundLoss += (1-a*a)*in*in + 0.05*(a*in-z)*(a*in-z);
   }
   for (x=0; x<NX_-1; x++) {
-    vyp_[x][0] = filterX_[x].tick(vym1_[x][0]);
+    StkFloat in = vym1_[x][0], z = filterX_[x].lastOut(), a = filterX_[x].getGain();
+    vyp_[x][0] = filterX_[x].tick(in);
     vym_[x][NY_-1] = vyp1_[x][NY_-1];
+    boundLoss += (1-a*a)*in*in + 0.05*(a*in-z)*(a*in-z);
   }
+  if ( network_ != 0 ) network_->lastLoss = boundLoss;
 
   // Output = sum of outgoing waves at far corner.
   outsamp = vxp1_[NX_-1][NY_-2] + vyp1_[NX_-2][NY_-1];
