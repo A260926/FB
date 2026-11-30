@@ -11,6 +11,7 @@ import { WebGLMaterials } from './WebGLMaterials.js';
 import { WebGLVertexArrayBindings } from './WebGLVertexArrayBindings.js';
 import { WebGLQuerySets } from './WebGLQuerySets.js';
 import { WebGLLights } from './WebGLLights.js';
+import { ShaderChunkTable, getShippedShaderChunk } from '../shaders/ShaderChunkTable.js';
 import { Vector4 } from '../math/Vector4.js';
 import { Matrix4 } from '../math/Matrix4.js';
 import { Matrix3 } from '../math/Matrix3.js';
@@ -117,6 +118,11 @@ class WebGLRenderer extends ThinRenderer {
 		this._state = null;
 		this._vertexArrayBindings = null;
 
+		// Chunk overrides owned by this renderer. Created before init so the same table is
+		// handed to WebGLPrograms regardless of when the renderer is initialized.
+		this._shaderChunkOverrides = new Map();
+		this._shaderChunkTable = new ShaderChunkTable(this._shaderChunkOverrides);
+
 		if (context) {
 			this.init(context);
 		}
@@ -178,7 +184,170 @@ class WebGLRenderer extends ThinRenderer {
 		this._vertexArrayBindings = vertexArrayBindings;
 		this._querySets = querySets;
 
+		// Hand the renderer's override table to the freshly created program cache. Existing
+		// overrides survive a re-init so a restored renderer keeps its chunk replacements.
+		programs.setChunkTable(this._shaderChunkTable);
+
 		return Promise.resolve(this);
+	}
+
+	/**
+	 * Replace shader chunks for this renderer only.
+	 *
+	 * The exported {@link ShaderChunk} table is not modified, and another renderer is not affected.
+	 * `updates` maps a chunk name to its new GLSL source. Names that are not overridden fall back
+	 * to the exported ShaderChunk. New overrides may be referenced by other chunks.
+	 *
+	 * All resident programs whose full vertex or fragment source reaches an updated chunk
+	 * (directly or nested) are rebuilt. This includes variants not used by the current frame.
+	 * Programs are replaced as a single transaction: every candidate is compiled and linked
+	 * synchronously first. If any candidate has a missing or circular include, or fails to
+	 * compile or link, an Error with a locatable diagnostic is thrown and the previous
+	 * programs, material program lists, reference counts, VAOs and overrides stay usable;
+	 * only the candidate resources prepared for this call are destroyed.
+	 *
+	 * Empty updates, updates whose sources are identical to the current ones, and updates that
+	 * no resident program references do not trigger a recompile and return `updatedPrograms: 0`.
+	 *
+	 * This method must be called synchronously between {@link WebGLRenderer#beginRender} and
+	 * {@link WebGLRenderer#endRender}. Mutating materials, asynchronous compilation and device
+	 * loss are not supported during the call. It throws if the renderer is not initialized or
+	 * if rendering is currently in progress.
+	 *
+	 * @param {object} updates - A plain object mapping chunk names to GLSL source strings.
+	 * @returns {{updatedPrograms: number}} The number of distinct resident programs actually replaced.
+	 */
+	replaceShaderChunks(updates) {
+		if (!updates || typeof updates !== 'object' || Array.isArray(updates)) {
+			throw new Error('WebGLRenderer.replaceShaderChunks: updates must be a plain object mapping chunk names to GLSL strings.');
+		}
+
+		if (!this._programs || !this._materials) {
+			throw new Error('WebGLRenderer.replaceShaderChunks: renderer is not initialized.');
+		}
+
+		if (this._passInfo.enabled) {
+			throw new Error(
+				'WebGLRenderer.replaceShaderChunks: must not be called while rendering. ' +
+				'Call it synchronously outside of beginRender/endRender.'
+			);
+		}
+
+		const names = Object.keys(updates);
+
+		// Validate every value before mutating anything so a bad entry cannot leave a
+		// partially applied table.
+		for (let i = 0; i < names.length; i++) {
+			if (typeof updates[names[i]] !== 'string') {
+				throw new Error('WebGLRenderer.replaceShaderChunks: override for chunk "' + names[i] + '" must be a GLSL string.');
+			}
+		}
+
+		const nextOverrides = new Map(this._shaderChunkOverrides);
+		const changedNames = new Set();
+
+		for (let i = 0; i < names.length; i++) {
+			const name = names[i];
+			const source = updates[name];
+
+			const previous = nextOverrides.has(name) ? nextOverrides.get(name) : getShippedShaderChunk(name);
+
+			if (previous === source) continue;
+
+			nextOverrides.set(name, source);
+			changedNames.add(name);
+		}
+
+		// Empty updates and updates whose content is unchanged are no-ops.
+		if (changedNames.size === 0) {
+			return { updatedPrograms: 0 };
+		}
+
+		const nextTable = new ShaderChunkTable(nextOverrides);
+
+		// A replaced chunk may itself include chunks that the resident programs recorded
+		// under their old graph. Expand the changed names so those programs are rebuilt too.
+		const affectedNames = this._programs.expandAffectedNames(changedNames, nextTable);
+		const affected = this._programs.getAffectedPrograms(affectedNames);
+
+		// No resident program references the changed names. Still publish the overrides so
+		// programs built later use them, but do not recompile anything.
+		if (affected.length === 0) {
+			this._publishChunkOverrides(nextOverrides);
+			return { updatedPrograms: 0 };
+		}
+
+		// Build and validate every candidate first. buildProgramCandidates disposes its
+		// own candidate resources and rethrows on failure, leaving this renderer untouched.
+		const candidates = this._programs.buildProgramCandidates(affected, nextTable);
+
+		// All candidates are valid; publish them in one step.
+		const replacements = new Map();
+
+		for (const [oldProgram, newProgram] of candidates) {
+			replacements.set(oldProgram, newProgram);
+		}
+
+		this._programs.commitProgramCandidates(candidates);
+		this._programs.setChunkTable(nextTable);
+
+		const detached = this._materials.remapPrograms(replacements);
+
+		this._shaderChunkOverrides = nextOverrides;
+		this._shaderChunkTable = nextTable;
+
+		this._releaseDetachedPrograms(detached);
+
+		// Programs were swapped, so any cached per-material binding decisions are stale.
+		this._currentMaterial = null;
+
+		return { updatedPrograms: candidates.size };
+	}
+
+	/**
+	 * Store a chunk override table without rebuilding resident programs.
+	 * Used when no resident program references the changed names.
+	 * @private
+	 */
+	_publishChunkOverrides(overrides) {
+		const table = new ShaderChunkTable(overrides);
+
+		this._shaderChunkOverrides = overrides;
+		this._shaderChunkTable = table;
+		this._programs.setChunkTable(table);
+	}
+
+	/**
+	 * Release old programs (and their VAOs) that are no longer referenced.
+	 * Each program is released exactly once, and programs still referenced by a material
+	 * cache are kept alive.
+	 * @private
+	 */
+	_releaseDetachedPrograms(detached) {
+		const materials = this._materials;
+		const programs = this._programs;
+		const vertexArrayBindings = this._vertexArrayBindings;
+
+		// Collect every program still referenced by any material cache.
+		const stillReferenced = new Set();
+		for (const material of materials.getMaterials()) {
+			const materialProperties = material[materials._key];
+			if (!materialProperties || !materialProperties.programList) continue;
+
+			for (let i = 0, l = materialProperties.programList.length; i < l; i++) {
+				stillReferenced.add(materialProperties.programList[i]);
+			}
+		}
+
+		for (const oldProgram of detached) {
+			if (stillReferenced.has(oldProgram)) continue;
+
+			// Every material reference to the old program was remapped to its replacement.
+			// The replacement took over the old resident slot, so the GPU program count is
+			// unchanged. Dispose the old GL program and its VAOs exactly once.
+			vertexArrayBindings.releaseByProgram(oldProgram);
+			programs.releaseReplacedProgram(oldProgram);
+		}
 	}
 
 	beginRender(renderTarget) {

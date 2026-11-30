@@ -1,6 +1,6 @@
 import { WebGLProgram } from './WebGLProgram.js';
 import { MATERIAL_TYPE, TEXEL_ENCODING_TYPE, SHADOW_TYPE, SHADING_TYPE, VERTEX_COLOR, DRAW_SIDE } from '../const.js';
-import { ShaderChunk } from '../shaders/ShaderChunk.js';
+import { ShaderChunkTable, parseShaderIncludes, collectShaderChunkDependencies } from '../shaders/ShaderChunkTable.js';
 import { ShaderLib } from '../shaders/ShaderLib.js';
 
 class WebGLPrograms {
@@ -12,6 +12,9 @@ class WebGLPrograms {
 		this._gpuMemory = gpuMemory;
 
 		this._programs = [];
+
+		// Chunk overrides owned by this renderer. Shared exported ShaderChunk is never modified.
+		this._chunkTable = new ShaderChunkTable();
 	}
 
 	getProgram(material, props, programCode, compileOptions) {
@@ -34,7 +37,7 @@ class WebGLPrograms {
 			const vertexShader = ShaderLib[material.type + '_vert'] || material.vertexShader || ShaderLib.basic_vert;
 			const fragmentShader = ShaderLib[material.type + '_frag'] || material.fragmentShader || ShaderLib.basic_frag;
 
-			program = createProgram(this._gl, customDefines, props, vertexShader, fragmentShader);
+			program = createProgram(this._gl, customDefines, props, vertexShader, fragmentShader, this._chunkTable);
 			program.name = props.shaderName;
 			program.compile(compileOptions);
 			program.code = programCode;
@@ -44,6 +47,207 @@ class WebGLPrograms {
 		}
 
 		return program;
+	}
+
+	/**
+	 * Return the resident programs whose expanded sources reach at least one of the given
+	 * chunk names. Dependency sets are recorded when a program's full source is generated,
+	 * so a chunk that was rewired by a previous replacement propagates through its new
+	 * relationship.
+	 * @param {Set<string>|string[]} chunkNames
+	 * @returns {WebGLProgram[]}
+	 */
+	getAffectedPrograms(chunkNames) {
+		const names = chunkNames instanceof Set ? chunkNames : new Set(chunkNames);
+		const affected = [];
+
+		for (let i = 0, l = this._programs.length; i < l; i++) {
+			const program = this._programs[i];
+			const dependencies = program.chunkDependencies;
+
+			if (!dependencies) continue;
+
+			for (const name of names) {
+				if (dependencies.has(name)) {
+					affected.push(program);
+					break;
+				}
+			}
+		}
+
+		return affected;
+	}
+
+	/**
+	 * Expand a set of chunk names with the chunks they include.
+	 *
+	 * Replacing a chunk that itself contains `#include <x>` affects every program that
+	 * reaches the replaced chunk, even though those programs only recorded the names they
+	 * expanded. Resolve the updated chunks against the new table and add every name they
+	 * reach. Unknown or malformed names are left alone; the candidate build reports them.
+	 * @param {Set<string>} names
+	 * @param {ShaderChunkTable} chunkTable
+	 * @returns {Set<string>}
+	 */
+	expandAffectedNames(names, chunkTable) {
+		const expanded = new Set(names);
+
+		for (const name of names) {
+			const source = chunkTable.get(name);
+			if (typeof source !== 'string') continue;
+
+			let dependencies;
+			try {
+				dependencies = collectShaderChunkDependencies(source, chunkTable, 'chunk <' + name + '>');
+			} catch (error) {
+				// Report the resolution failure when the candidate is built so it carries
+				// the offending program's context.
+				continue;
+			}
+
+			for (const dependency of dependencies) {
+				expanded.add(dependency);
+			}
+		}
+
+		return expanded;
+	}
+
+	/**
+	 * Build and synchronously validate candidate programs for the given resident programs.
+	 *
+	 * Nothing is published here. If any candidate fails, every candidate prepared so far is
+	 * disposed and an Error with a locatable diagnostic is thrown.
+	 *
+	 * @param {WebGLProgram[]} oldPrograms
+	 * @param {ShaderChunkTable} chunkTable
+	 * @returns {Map<WebGLProgram, WebGLProgram>}
+	 */
+	buildProgramCandidates(oldPrograms, chunkTable) {
+		const gl = this._gl;
+		const candidates = new Map();
+		let current = null;
+
+		const disposeAll = function() {
+			if (current !== null) {
+				current.dispose();
+				current = null;
+			}
+
+			for (const candidate of candidates.values()) {
+				candidate.dispose();
+			}
+		};
+
+		try {
+			for (let i = 0; i < oldPrograms.length; i++) {
+				const oldProgram = oldPrograms[i];
+				const source = oldProgram.source;
+
+				if (!source) {
+					throw new Error(
+						'WebGLRenderer.replaceShaderChunks: program "' + oldProgram.name + '" (id ' + oldProgram.id + ') ' +
+						'has no recorded source and cannot be rebuilt.'
+					);
+				}
+
+				// Create the candidate before touching `current`, so a failure while
+				// resolving includes leaves no GL object behind.
+				current = null;
+
+				let candidate;
+				try {
+					candidate = createProgram(gl, source.defines, source.props, source.vertex, source.fragment, chunkTable);
+				} catch (error) {
+					error.message = 'WebGLRenderer.replaceShaderChunks: failed to rebuild program "' +
+						oldProgram.name + '" (id ' + oldProgram.id + '):\n' + error.message;
+					throw error;
+				}
+
+				current = candidate;
+				current.name = oldProgram.name;
+				current.code = oldProgram.code;
+
+				// Force synchronous, silent error checking: replaceShaderChunks is a
+				// synchronous transaction and must not depend on async compilation.
+				current.compile({
+					checkErrors: true,
+					compileAsynchronously: false,
+					silent: true
+				});
+
+				const ready = current.isReady(this._capabilities.parallelShaderCompileExt);
+
+				if (!ready || current.compileError) {
+					throw new Error(
+						'WebGLRenderer.replaceShaderChunks: failed to rebuild program "' + oldProgram.name + '"' +
+						(current.compileError ? '\n\n' + current.compileError.message : '.')
+					);
+				}
+
+				candidates.set(oldProgram, current);
+				current = null;
+			}
+		} catch (error) {
+			disposeAll();
+			throw error;
+		}
+
+		return candidates;
+	}
+
+	/**
+	 * Publish a batch of candidate programs, swapping them into the resident program list.
+	 * The candidate inherits the old program's reference count, so the number of material
+	 * references does not change. GPU program accounting is transferred as a whole: the
+	 * replacement takes over the old program's slot. The caller releases the old program
+	 * with releaseReplacedProgram once no material references it.
+	 * @param {Map<WebGLProgram, WebGLProgram>} candidates
+	 * @returns {number} The number of replaced programs.
+	 */
+	commitProgramCandidates(candidates) {
+		let updated = 0;
+
+		for (const [oldProgram, newProgram] of candidates) {
+			const index = this._programs.indexOf(oldProgram);
+
+			if (index === -1) {
+				throw new Error(
+					'WebGLRenderer.replaceShaderChunks: program "' + oldProgram.name + '" (id ' + oldProgram.id + ') ' +
+					'is no longer resident.'
+				);
+			}
+
+			newProgram.usedTimes = oldProgram.usedTimes;
+
+			// Deliberately do not inherit camera/scene/light version tracking: the new
+			// program has empty uniform caches, so the next draw must re-upload them.
+
+			this._programs[index] = newProgram;
+			updated++;
+		}
+
+		return updated;
+	}
+
+	/**
+	 * Apply a new chunk table after a successful transaction.
+	 * @param {ShaderChunkTable} chunkTable
+	 */
+	setChunkTable(chunkTable) {
+		this._chunkTable = chunkTable;
+	}
+
+	/**
+	 * Dispose a program that was already swapped out of the resident list by
+	 * commitProgramCandidates. Its GPU program slot was handed over to the replacement,
+	 * so the GPU program count is not changed here; the replacement carries the count
+	 * and will release it once its own reference count drops to zero.
+	 * @param {WebGLProgram} program
+	 */
+	releaseReplacedProgram(program) {
+		program.usedTimes = 0;
+		program.dispose();
 	}
 
 	releaseProgram(program) {
@@ -335,7 +539,11 @@ function getShadowTypeDefines(shadowType) {
 	}
 }
 
-function createProgram(gl, defines, props, vertex, fragment) {
+function createProgram(gl, defines, props, vertex, fragment, chunkTable) {
+	if (!chunkTable) {
+		throw new Error('WebGLPrograms: a ShaderChunkTable is required to build a program.');
+	}
+
 	let prefixVertex = [
 		'precision ' + props.precision + ' float;',
 		'precision ' + props.precision + ' int;',
@@ -481,7 +689,7 @@ function createProgram(gl, defines, props, vertex, fragment) {
 
 		// encoding
 
-		ShaderChunk['encodings_pars_frag'],
+		chunkTable ? chunkTable.get('encodings_pars_frag') : '',
 		'#define GAMMA_FACTOR ' + props.gammaFactor,
 		getTexelEncodingFunction('linearToOutputTexel', props.outputEncoding),
 		getTexelDecodingFunction('mapTexelToLinear', props.diffuseMapEncoding),
@@ -508,8 +716,17 @@ function createProgram(gl, defines, props, vertex, fragment) {
 	let vshader = vertex;
 	let fshader = fragment;
 
-	vshader = parseIncludes(vshader);
-	fshader = parseIncludes(fshader);
+	let vertexIncludes = null;
+	let fragmentIncludes = null;
+
+	const vertexResult = parseShaderIncludes(vertex, chunkTable, 'vertex shader');
+	const fragmentResult = parseShaderIncludes(fragment, chunkTable, 'fragment shader');
+
+	vshader = vertexResult.code;
+	fshader = fragmentResult.code;
+
+	vertexIncludes = vertexResult.dependencies;
+	fragmentIncludes = fragmentResult.dependencies;
 
 	vshader = replaceLightNums(vshader, props);
 	fshader = replaceLightNums(fshader, props);
@@ -570,24 +787,28 @@ function createProgram(gl, defines, props, vertex, fragment) {
 	vshader = prefixVertex + vshader;
 	fshader = prefixFragment + fshader;
 
-	return new WebGLProgram(gl, vshader, fshader);
-}
+	const program = new WebGLProgram(gl, vshader, fshader);
 
-const parseIncludes = function(string) {
-	const pattern = /#include +<([\w\d.]+)>/g;
+	program.source = {
+		defines: defines,
+		props: props,
+		vertex: vertex,
+		fragment: fragment
+	};
 
-	function replace(match, include) {
-		const replace = ShaderChunk[include];
-
-		if (replace === undefined) {
-			throw new Error('Can not resolve #include <' + include + '>');
-		}
-
-		return parseIncludes(replace);
+	const dependencies = new Set(vertexIncludes);
+	for (const name of fragmentIncludes) {
+		dependencies.add(name);
 	}
 
-	return string.replace(pattern, replace);
-};
+	// encodings_pars_frag is inlined directly into the fragment prefix rather than through
+	// an #include directive, but it is still a chunk owned by the table.
+	dependencies.add('encodings_pars_frag');
+
+	program.chunkDependencies = dependencies;
+
+	return program;
+}
 
 function filterEmptyLine(string) {
 	return string !== '';
