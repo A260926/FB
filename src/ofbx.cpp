@@ -1846,6 +1846,8 @@ struct BlendShapeChannelImpl : BlendShapeChannel
 	double getDeformPercent() const override { return deformPercent; }
 	int getShapeCount() const override { return (int)shapes.size(); }
 	const Shape* getShape(int idx) const override { return shapes[idx]; }
+	int getFullWeightsCount() const override { return (int)fullWeights.size(); }
+	const double* getFullWeights() const override { return fullWeights.empty() ? nullptr : &fullWeights[0]; }
 
 	Type getType() const override { return Type::BLEND_SHAPE_CHANNEL; }
 

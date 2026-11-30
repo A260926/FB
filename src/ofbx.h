@@ -469,6 +469,9 @@ struct BlendShapeChannel : Object
 	virtual double getDeformPercent() const = 0;
 	virtual int getShapeCount() const = 0;
 	virtual const struct Shape* getShape(int idx) const = 0;
+	// FullWeights as read from the file, in file order. Returns nullptr for an empty array.
+	virtual int getFullWeightsCount() const = 0;
+	virtual const double* getFullWeights() const = 0;
 };
 
 
