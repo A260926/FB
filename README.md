@@ -59,3 +59,44 @@ func main() {
 	}
 }
 ```
+
+Exception Edges
+---------------
+
+For 64-bit ELF files, the package can recover the exception-handling edges
+used when reconstructing a C++ binary's control flow:
+
+```go
+raw, e := os.ReadFile("libexample.so")
+// if e != nil { ... }
+file, e := elf_reader.ParseELF64File(raw)
+// if e != nil { ... }
+index, e := elf_reader.ReadExceptionEdges(file)
+// if e != nil { ... }
+edges, e := index.Lookup(0x1010, false) // an instruction address
+```
+
+`ReadExceptionEdges` reads `.eh_frame` (CIE and FDE records, including the
+`z`, `P`, `L`, and `R` augmentations) and each referenced
+`.gcc_except_table` language-specific data area. It does not execute a
+personality routine, unwind a stack, or evaluate call-frame instructions;
+those are skipped by record length. Supported inputs are ELF64 ET_EXEC or
+ET_DYN files with a section table, in either byte order, with DWARF32-length
+`.eh_frame` records.
+
+Each `ExceptionEdge` describes one protected call-site interval with a
+half-open `[Start, End)` range in the file's own address coordinates. A
+non-zero `LandingPad` is where control transfers; zero means the exception
+propagates out of the function. `Actions` lists the catch and cleanup actions
+in their original order, with the resolved typeinfo address for each catch
+(a zero `TypeInfo` on a catch is a catch-all). `LSDAOffset`, `CallSiteOffset`,
+and `ActionOffset` are absolute offsets into the original file, as is each
+`ExceptionAction.Offset`.
+
+`Lookup` takes either an instruction address (`returnAddress` false) or a call
+return address (`returnAddress` true, which subtracts one before matching). A
+zero return address is an error. The returned edges copy their action data, so
+they remain valid if the input buffer is later modified.
+
+There is a convenience wrapper at `examples/exception_edges`, whose `Read`
+function parses the raw bytes and returns the resulting index.
