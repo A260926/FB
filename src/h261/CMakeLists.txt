@@ -52,6 +52,8 @@ add_executable(h261enc
     ${CMAKE_CURRENT_SOURCE_DIR}/h261_pixelop_x86.h
     ${CMAKE_CURRENT_SOURCE_DIR}/h261_ratectrl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/h261_ratectrl.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/h261_rtp.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/h261_rtp.h
     ${CMAKE_CURRENT_SOURCE_DIR}/h261_tables.c
     ${CMAKE_CURRENT_SOURCE_DIR}/h261_tables.h
     ${CMAKE_CURRENT_SOURCE_DIR}/h261_transform.c
