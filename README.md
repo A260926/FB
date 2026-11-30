@@ -167,6 +167,44 @@ Only exposed faces are rendered. This is an important optimization as the vast m
 
 Only visible chunks are rendered. A naive frustum-culling approach is used to test if a chunk is in the camera’s view. If it is not, it is not rendered. This results in a pretty decent performance improvement as well.
 
+#### Cave Visibility Culling
+
+Closed caves should not submit the chunks that the camera can never see. After the frustum
+and distance tests, the client runs a second filter over the remaining chunks. The filter is
+in `src/visibility.c` and `src/visibility.h` (the public declarations live in
+`task_support/visibility_contract.h`, which `src/visibility.h` includes).
+
+Each loaded chunk publishes an immutable connectivity snapshot built from its voxels: the
+transparent cells (as defined by `is_transparent`, so glass and plants count) are split into
+six-neighbour components inside the chunk. A snapshot records the worker ticket it was built
+for and owns its data, so the source `Map` can be freed or edited afterwards.
+
+At render time the camera voxel (`roundf` of the player position) is looked up in the current
+snapshot. A multi-source flood fill walks the components that are connected across chunk
+borders. Cross-chunk links exist only between side-boundary cells at the same world position;
+two different openings on the same side of a chunk are never merged, and a chunk that is not
+loaded is never treated as a bridge. A chunk is drawn when a reached component belongs to it,
+and the adjacent solid chunk across a side boundary is drawn as well, but the flood fill does
+not pass through solid cells. Chunks that are unreachable are skipped.
+
+The filter is conservative on purpose: if the camera is inside a solid cell, outside y = 0..255,
+in a chunk that is not loaded, or if any loaded chunk has no valid snapshot, every candidate is
+kept. Distance and frustum culling still come from the original code, and the orthographic
+camera keeps the legacy draw set. The connectivity snapshots are built once per chunk revision
+and reused across camera queries; they are not rebuilt per frame.
+
+Snapshots and worker meshes share a scene-monotonic ticket. An edit or unload invalidates the
+old ticket immediately, so a stale worker finishing later cannot overwrite the new mesh or
+restore invalid state. Stale mesh data and unpublished snapshots are released.
+
+`examples/visibility_demo.c` builds three closed corridors and calls the public API directly.
+It writes `.task-build/visibility.txt` with two sections. In "doors closed" only `p=0` (the
+camera's corridor) is `drawn` and the other two are `culled`. In "doors open" all three
+corridors are `drawn` because the doors were carved and the snapshots were rebuilt. Each line
+is `before|after chunk p=<p> q=<q> candidate=1 <drawn|culled>`, where `drawn` means the
+connectivity filter kept the chunk and `culled` means it was removed from the draw set. Run
+`bash task_support/run.sh target` to build and exercise all of this headlessly.
+
 Chunk buffers are completely regenerated when a block is changed in that chunk, instead of trying to update the VBO.
 
 Text is rendered using a bitmap atlas. Each character is rendered onto two triangles forming a 2D rectangle.

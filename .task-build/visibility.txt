@@ -1,0 +1,8 @@
+doors closed
+before chunk p=0 q=0 candidate=1 drawn
+before chunk p=1 q=0 candidate=1 culled
+before chunk p=2 q=0 candidate=1 culled
+doors open
+after chunk p=0 q=0 candidate=1 drawn
+after chunk p=1 q=0 candidate=1 drawn
+after chunk p=2 q=0 candidate=1 drawn

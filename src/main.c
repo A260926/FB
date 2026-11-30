@@ -18,6 +18,7 @@
 #include "sign.h"
 #include "tinycthread.h"
 #include "util.h"
+#include "visibility.h"
 #include "world.h"
 
 #define MAX_CHUNKS 8192
@@ -50,6 +51,7 @@ typedef struct {
     int dirty;
     int miny;
     int maxy;
+    uint64_t ticket;
     GLuint buffer;
     GLuint sign_buffer;
 } Chunk;
@@ -58,6 +60,7 @@ typedef struct {
     int p;
     int q;
     int load;
+    uint64_t ticket;
     Map *block_maps[3][3];
     Map *light_maps[3][3];
     int miny;
@@ -864,6 +867,10 @@ int has_lights(Chunk *chunk) {
 
 void dirty_chunk(Chunk *chunk) {
     chunk->dirty = 1;
+    /* Marking a chunk dirty means its voxels may have changed; the render
+     * filter must not trust the old connectivity until a fresh snapshot
+     * arrives.  Workers are re-dispatched with visibility_arm below. */
+    chunk->ticket = visibility_begin(visibility_global(), chunk->p, chunk->q);
     if (has_lights(chunk)) {
         for (int dp = -1; dp <= 1; dp++) {
             for (int dq = -1; dq <= 1; dq++) {
@@ -1134,11 +1141,27 @@ void compute_chunk(WorkerItem *item) {
 }
 
 void generate_chunk(Chunk *chunk, WorkerItem *item) {
+    /* Mesh and connectivity share the worker ticket.  A stale result is
+     * discarded and its mesh released without touching the current mesh or
+     * the published snapshot. */
+    if (!visibility_valid(visibility_global(), chunk->p, chunk->q,
+                          item->ticket))
+    {
+        free(item->data);
+        item->data = NULL;
+        return;
+    }
+    /* Best effort: if the connectivity build cannot be materialised the
+     * render filter simply stays conservative; the mesh is unaffected. */
+    visibility_commit(visibility_global(), &chunk->map,
+                      chunk->p, chunk->q, item->ticket);
+    chunk->ticket = item->ticket;
     chunk->miny = item->miny;
     chunk->maxy = item->maxy;
     chunk->faces = item->faces;
     del_buffer(chunk->buffer);
     chunk->buffer = gen_faces(10, item->faces, item->data);
+    item->data = NULL;
     gen_sign_buffer(chunk);
 }
 
@@ -1147,6 +1170,9 @@ void gen_chunk_buffer(Chunk *chunk) {
     WorkerItem *item = &_item;
     item->p = chunk->p;
     item->q = chunk->q;
+    /* A synchronous rebuild is driven by the chunk's current voxels, so any
+     * pending async result is superseded by its ticket. */
+    item->ticket = visibility_arm(visibility_global(), chunk->p, chunk->q);
     for (int dp = -1; dp <= 1; dp++) {
         for (int dq = -1; dq <= 1; dq++) {
             Chunk *other = chunk;
@@ -1246,6 +1272,7 @@ void delete_chunks() {
             sign_list_free(&chunk->signs);
             del_buffer(chunk->buffer);
             del_buffer(chunk->sign_buffer);
+            visibility_remove(visibility_global(), chunk->p, chunk->q);
             Chunk *other = g->chunks + (--count);
             memcpy(chunk, other, sizeof(Chunk));
         }
@@ -1261,6 +1288,7 @@ void delete_all_chunks() {
         sign_list_free(&chunk->signs);
         del_buffer(chunk->buffer);
         del_buffer(chunk->sign_buffer);
+        visibility_remove(visibility_global(), chunk->p, chunk->q);
     }
     g->chunk_count = 0;
 }
@@ -1272,7 +1300,10 @@ void check_workers() {
         if (worker->state == WORKER_DONE) {
             WorkerItem *item = &worker->item;
             Chunk *chunk = find_chunk(item->p, item->q);
-            if (chunk) {
+            int stale = chunk &&
+                !visibility_valid(visibility_global(), item->p, item->q,
+                                  item->ticket);
+            if (chunk && !stale) {
                 if (item->load) {
                     Map *block_map = item->block_maps[1][1];
                     Map *light_map = item->light_maps[1][1];
@@ -1283,6 +1314,11 @@ void check_workers() {
                     request_chunk(item->p, item->q);
                 }
                 generate_chunk(chunk, item);
+            }
+            else if (item->data) {
+                /* Unpublished mesh for a stale ticket. */
+                free(item->data);
+                item->data = NULL;
             }
             for (int a = 0; a < 3; a++) {
                 for (int b = 0; b < 3; b++) {
@@ -1390,6 +1426,7 @@ void ensure_chunks_worker(Player *player, Worker *worker) {
     item->p = chunk->p;
     item->q = chunk->q;
     item->load = load;
+    item->ticket = visibility_arm(visibility_global(), chunk->p, chunk->q);
     for (int dp = -1; dp <= 1; dp++) {
         for (int dq = -1; dq <= 1; dq++) {
             Chunk *other = chunk;
@@ -1628,6 +1665,37 @@ int render_chunks(Attrib *attrib, Player *player) {
     glUniform1f(attrib->extra3, g->render_radius * CHUNK_SIZE);
     glUniform1i(attrib->extra4, g->ortho);
     glUniform1f(attrib->timer, time_of_day());
+    /* Distance and frustum filtering stays in the original logic; the
+     * connectivity query only narrows what is drawn on top of it.  All
+     * loaded chunks are supplied to collect (a non-candidate still bridges),
+     * and the orthographic camera keeps the legacy draw set. */
+    size_t capacity = g->chunk_count ? (size_t) g->chunk_count : 1;
+    VisibilityChunk *visibility_chunks =
+        (VisibilityChunk *) malloc(capacity * sizeof(VisibilityChunk));
+    unsigned char *visibility_visible =
+        (unsigned char *) malloc(capacity * sizeof(unsigned char));
+    int visibility_ok = !g->ortho && visibility_chunks && visibility_visible;
+    if (visibility_ok) {
+        for (int i = 0; i < g->chunk_count; i++) {
+            Chunk *chunk = g->chunks + i;
+            int candidate = 1;
+            if (chunk_distance(chunk, p, q) > g->render_radius) {
+                candidate = 0;
+            }
+            else if (!chunk_visible(
+                planes, chunk->p, chunk->q, chunk->miny, chunk->maxy))
+            {
+                candidate = 0;
+            }
+            visibility_chunks[i].p = chunk->p;
+            visibility_chunks[i].q = chunk->q;
+            visibility_chunks[i].candidate = candidate;
+        }
+        visibility_collect(
+            visibility_global(), visibility_chunks, (size_t) g->chunk_count,
+            (int) roundf(s->x), (int) roundf(s->y), (int) roundf(s->z),
+            visibility_visible);
+    }
     for (int i = 0; i < g->chunk_count; i++) {
         Chunk *chunk = g->chunks + i;
         if (chunk_distance(chunk, p, q) > g->render_radius) {
@@ -1638,9 +1706,14 @@ int render_chunks(Attrib *attrib, Player *player) {
         {
             continue;
         }
+        if (visibility_ok && !visibility_visible[i]) {
+            continue;
+        }
         draw_chunk(attrib, chunk);
         result += chunk->faces;
     }
+    free(visibility_chunks);
+    free(visibility_visible);
     return result;
 }
 
@@ -2566,6 +2639,9 @@ void parse_buffer(char *buffer) {
 }
 
 void reset_model() {
+    /* A fresh model invalidates every previously published snapshot without
+     * recycling tickets, so stale workers cannot win after a restart. */
+    visibility_global_restart();
     memset(g->chunks, 0, sizeof(Chunk) * MAX_CHUNKS);
     g->chunk_count = 0;
     memset(g->players, 0, sizeof(Player) * MAX_PLAYERS);
