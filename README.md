@@ -138,6 +138,27 @@ func (*Xxxx) GetType() BoxType {
 }
 ```
 
+### Repacking a Fragment
+
+[RepackFragment](https://pkg.go.dev/github.com/abema/go-mp4#RepackFragment) compacts the top-level `moof` at a given offset into a single `moof` followed by a single `mdat`, starting at offset zero. This is useful when one fragment references several `mdat` boxes interleaved with padding, so it can be read as one contiguous media segment.
+
+```go
+err := mp4.RepackFragment(inputFile, moofOffset, outputFile)
+```
+
+Scope of the operation:
+
+- The input is a finite, self-contained fragmented MP4. Each `traf` has a non-zero, unique `trackID`; each `traf` may contain several non-empty `trun` boxes.
+- All tracks are preserved in their original order. Sample data is copied byte-for-byte; nothing is decrypted or re-encoded.
+- The output is a media fragment (`moof` + `mdat`), not a complete file and not an initialization segment. `ftyp`/`moov` are not written.
+- Sample ranges are resolved from `trun` → `tfhd` → `trex` defaults. `tfhd` may use an absolute `base_data_offset`, `default-base-is-moof`, or neither (legacy implicit base). `trex` defaults are read from the file's single `moov/mvex`; `moov` may be absent when no default is needed.
+- Every non-zero sample must lie entirely inside a top-level `mdat` payload. Zero-sized samples keep their entry in the output.
+- `tfhd` loses its absolute base and gains `default-base-is-moof`; every `trun` gets an explicit `data_offset` relative to the new `moof`. Track IDs, `mfhd` sequence numbers, `tfdt`, sample sizes, durations, composition offsets, flags, and sample-description selection are unchanged.
+- A `traf` may carry one `saiz`/`saio` pair. Auxiliary records are migrated as opaque bytes. Records referenced outside the moof are appended after all samples; records embedded in `senc` stay in place. Every output `saio` is rewritten to the real output address, choosing `version` 0 or 1 based on that address.
+- Only `mfhd`, `traf`, and `free` are accepted inside `moof`; only `tfhd`, `tfdt`, `trun`, `saiz`, `saio`, `senc`, `sgpd`, `sbgp`, `sdtp`, and `free` inside `traf`. Other boxes are rejected.
+- Structural errors are reported before anything is written. The source position is restored on both success and failure.
+- Media payloads and external records are streamed through a 64 KiB work buffer; `mdat` payloads are never loaded into memory and no temporary media files are created.
+
 ### Buffering
 
 go-mp4 does not buffer I/O.

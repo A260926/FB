@@ -1,0 +1,5 @@
+./bitio.go
+./read.go
+./write.go
+./read_test.go
+./write_test.go
