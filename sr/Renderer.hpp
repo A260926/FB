@@ -11,8 +11,10 @@
 #include <limits>
 #include "BlendState.hpp"
 #include "Color.hpp"
+#include "Constants.hpp"
 #include "DepthState.hpp"
 #include "Matrix.hpp"
+#include "Rasterization.hpp"
 #include "Rect.hpp"
 #include "RenderError.hpp"
 #include "Sampler.hpp"
@@ -58,42 +60,16 @@ namespace sr
             for (sr::Vector<float, 4>& ndcPosition : ndcPositions)
                 ndcPosition /= ndcPosition.v[3];
 
-            std::array<Vector<float, 2>, 3> viewportPositions{
-                Vector<float, 2>{ndcPositions[0].v[0], ndcPositions[0].v[1]},
-                Vector<float, 2>{ndcPositions[1].v[0], ndcPositions[1].v[1]},
-                Vector<float, 2>{ndcPositions[2].v[0], ndcPositions[2].v[1]}
-            };
+            const auto setup = raster::makeSetup(ndcPositions, viewport);
 
-            Vector<float, 2> screenMin{
-                std::numeric_limits<float>::infinity(),
-                std::numeric_limits<float>::infinity()
-            };
-            Vector<float, 2> screenMax{
-                -std::numeric_limits<float>::infinity(),
-                -std::numeric_limits<float>::infinity()
-            };
-
-            for (auto& viewportPosition : viewportPositions)
-            {
-                // transform to viewport coordinates
-                viewportPosition.v[0] = viewportPosition.v[0] * viewport.size.v[0] / 2.0F + viewport.position.v[0] + viewport.size.v[0] / 2.0F; // xndc * width / 2 + x + width / 2
-                viewportPosition.v[1] = viewportPosition.v[1] * viewport.size.v[1] / 2.0F + viewport.position.v[1] + viewport.size.v[1] / 2.0F;  // yndc * height / 2 + y + height / 2
-                //viewportPosition.v[2] = viewportPosition.v[2] * (1.0F - 0.0F) / 2.0F + (1.0F + 0.0F) / 2.0F; // zndc * (far - near) / 2 + (far + near) / 2
-
-                if (viewportPosition.v[0] < screenMin.v[0]) screenMin.v[0] = viewportPosition.v[0];
-                if (viewportPosition.v[0] > screenMax.v[0]) screenMax.v[0] = viewportPosition.v[0];
-                if (viewportPosition.v[1] < screenMin.v[1]) screenMin.v[1] = viewportPosition.v[1];
-                if (viewportPosition.v[1] > screenMax.v[1]) screenMax.v[1] = viewportPosition.v[1];
-            }
-
-            screenMin.v[0] = std::clamp(screenMin.v[0], 0.0F, static_cast<float>(frameBuffer.getWidth() - 1) * scissorRect.position.v[0]);
-            screenMax.v[0] = std::clamp(screenMax.v[0], 0.0F, static_cast<float>(frameBuffer.getWidth() - 1) * (scissorRect.position.v[0] + scissorRect.size.v[0]));
-            screenMin.v[1] = std::clamp(screenMin.v[1], 0.0F, static_cast<float>(frameBuffer.getHeight() - 1) * scissorRect.position.v[1]);
-            screenMax.v[1] = std::clamp(screenMax.v[1], 0.0F, static_cast<float>(frameBuffer.getHeight() - 1) * (scissorRect.position.v[1] + scissorRect.size.v[1]));
-
-            const auto v0 = viewportPositions[1] - viewportPositions[0];
-            const auto v1 = viewportPositions[2] - viewportPositions[0];
-            const auto den = v0.v[0] * v1.v[1] - v1.v[0] * v0.v[1];
+            Vector<float, 2> screenMin;
+            Vector<float, 2> screenMax;
+            raster::computeScreenBounds(setup,
+                                        frameBuffer.getWidth(),
+                                        frameBuffer.getHeight(),
+                                        scissorRect,
+                                        screenMin,
+                                        screenMax);
 
             for (auto screenY = static_cast<std::size_t>(screenMin.v[1]); screenY <= static_cast<std::size_t>(screenMax.v[1]); ++screenY)
                 for (auto screenX = static_cast<std::size_t>(screenMin.v[0]); screenX <= static_cast<std::size_t>(screenMax.v[0]); ++screenX)
@@ -103,24 +79,19 @@ namespace sr
                         static_cast<float>(screenY)
                     };
 
-                    const auto v2 = p - viewportPositions[0];
+                    raster::Barycentric barycentric;
+                    raster::computeBarycentric(p, setup, barycentric);
 
-                    // calculate barycentric coordinates
-                    const auto v = (v2.v[0] * v1.v[1] - v1.v[0] * v2.v[1]) / den;
-                    const auto w = (v0.v[0] * v2.v[1] - v2.v[0] * v0.v[1]) / den;
-
-                    if (v >= 0.0F && w >= 0.0F && v + w <= 1.0F)
+                    if (raster::covers(barycentric))
                     {
-                        const auto u = 1.0F - v - w;
+                        const auto clip = raster::perspectiveWeights(barycentric,
+                            std::array<Vector<float, 4>, 3>{
+                                vsOutputs[0].position,
+                                vsOutputs[1].position,
+                                vsOutputs[2].position
+                            });
 
-                        Vector<float, 3> clip{
-                            u / vsOutputs[0].position.v[3],
-                            v / vsOutputs[1].position.v[3],
-                            w / vsOutputs[2].position.v[3]
-                        };
-                        clip /= (clip.v[0] + clip.v[1] + clip.v[2]);
-
-                        const auto depth = ndcPositions[0].v[2] * clip.v[0] + ndcPositions[1].v[2] * clip.v[1] + ndcPositions[2].v[2] * clip.v[2];
+                        const auto depth = raster::interpolateDepth(clip, ndcPositions);
 
                         if (depthState.read && depthBufferData[screenY * depthBuffer.getWidth() + screenX] < depth)
                             continue; // discard the pixel
