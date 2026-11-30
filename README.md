@@ -168,3 +168,78 @@ This is `(Sphere & Cube) - (Cylinder | Cylinder | Cylinder)`.
 Unfortunately, it's difficult to compute the joint formed at the boundaries of these combined shapes, so sufficient texturing is needed on the original solids for a decent result.
 
 ![Example](http://i.imgur.com/gk8UtVK.gif)
+
+## Four-Direction Field Strokes
+
+`ln.NewFieldSurface` traces pen strokes along a *four-direction field* defined
+on a triangle mesh, instead of drawing the triangle edges. Each face supplies
+three complex coefficients; at barycentric position `b` the field is
+`z = b0*c0 + b1*c1 + b2*c2`, and the four candidate stroke tangents have frame
+angles `(arg z + 2*pi*k)/4`. The engine picks the branch nearest the initial
+direction, then *lifts* that branch continuously, so a stroke does not jump by
+90 degrees when the argument of `z` crosses `+pi` or `-pi`.
+
+At a folded shared edge the incoming direction is carried across by unfolding
+the two faces about the edge (never by projecting into a world plane or by
+snapping to the nearest triangle), and the neighbouring face's branch is then
+chosen nearest the transported direction. `Shape` uses the snapshot mesh for
+occlusion and the trace paths for line geometry, so the strokes render through
+the normal `Scene` while the original triangle mesh hides them.
+
+### Field and gauge conventions
+
+- `frames[f]` is the unit first tangent of face `f`; the second axis is
+  `normal.Cross(first)`. Rotating a face's first axis by `phi` and multiplying
+  all of its coefficients by `exp(-4*i*phi)` leaves every world-space result
+  unchanged.
+- The field is interpolated linearly in barycentric coordinates. Its low-field
+  region is where `|z| <= MinMagnitude`; a trace stops (`singular`) the first
+  time it reaches that region, including a tangential touch.
+- Vertices are welded only by exact coordinate equality. Distinct sheets that
+  merely lie close together stay separate.
+
+### Tracing
+
+```go
+surface, err := ln.NewFieldSurface(mesh, frames, corners)
+tr, err := surface.Trace(
+	ln.FieldPoint{Face: 0, Bary: [3]float64{0.2, 0.5, 0.3}},
+	ln.Vector{0, 1, 0}, // initial world direction, used only to choose the branch
+	ln.TraceOptions{
+		Length:       1.5,  // requested world arc length
+		Tolerance:    1e-8, // integration error target
+		MaxStep:      0.1,  // largest trial step in world length
+		MinMagnitude: 1e-6, // low-field threshold
+		MaxSteps:     20000, // all trials, including rejected ones
+	},
+)
+scene := &ln.Scene{}
+scene.Add(surface.Shape([]ln.FieldTrace{tr}))
+```
+
+`FieldTrace.Stop` is one of:
+
+- `complete` — reached the requested length.
+- `boundary` — reached an open edge of the surface.
+- `singular` — reached a region with `|z| <= MinMagnitude`.
+- `ambiguous` — reached a vertex, grazed an edge, or faced an exact branch tie.
+- `budget` — ran out of `MaxSteps` trials.
+
+Geometric stops and budget exhaustion return the valid accumulated prefix; a
+malformed request (bad options, non-finite data, a start outside its face)
+returns an error and an empty result. Each entry of `FieldTrace.Segments`
+records one source face, its two barycentric endpoints and its world
+arclength; `FieldTrace.Path` contains the world polyline with each crossing
+point stored once.
+
+### Example
+
+```
+go run ./examples/field_strokes out.svg
+```
+
+The example builds a folded multi-face strip, traces three distinct seeds and
+renders them through the normal `Scene` alongside a separate blocker cube,
+writing actual SVG polylines. Run `bash task_support/run.sh target` to execute
+the field tests, the fixed API consumer, this example and the older rendering
+baseline.
