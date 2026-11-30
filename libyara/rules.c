@@ -41,6 +41,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <yara/scanner.h>
 #include <yara/utils.h>
 
+#include "re_stream.h"
+
 YR_API int yr_rules_define_integer_variable(
     YR_RULES* rules,
     const char* identifier,
@@ -679,6 +681,10 @@ YR_API int yr_rules_get_stats(YR_RULES* rules, YR_RULES_STATS* stats)
 
 YR_API int yr_rules_destroy(YR_RULES* rules)
 {
+  // Release the streaming side data (if any). Rules loaded from a compiled
+  // file have no side data and keep working in the legacy mode.
+  yr_re_stream_forget_rules(rules);
+
   YR_EXTERNAL_VARIABLE* external = rules->ext_vars_table;
 
   while (!EXTERNAL_VARIABLE_IS_NULL(external))

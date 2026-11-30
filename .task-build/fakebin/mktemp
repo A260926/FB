@@ -1,0 +1,4 @@
+#!/bin/sh
+d="${TMPDIR:-$PWD/.task-build/tmp}"
+mkdir -p "$d"
+printf "%s/log.%s\n" "$d" "$$_$RANDOM"

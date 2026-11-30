@@ -49,6 +49,23 @@ YR_API void yr_scanner_set_timeout(YR_SCANNER* scanner, int timeout);
 
 YR_API void yr_scanner_set_flags(YR_SCANNER* scanner, int flags);
 
+// Enables (max_states > 0) or disables (max_states == 0) the streaming
+// "contiguous" block mode. In this mode signatures are tracked across memory
+// block boundaries and over spans longer than the legacy verification window,
+// by feeding each input byte once to per-start streaming states, without
+// reassembling the input. max_states bounds the total number of live/pending
+// matching states held by this scanner; exhausting it fails the scan with
+// ERROR_TOO_MANY_RE_FIBERS. The mode is off by default and must be toggled
+// between scans; toggling it while a scan is suspended on
+// ERROR_BLOCK_NOT_READY returns ERROR_INVALID_ARGUMENT and leaves the
+// suspended session usable. Each scanner keeps its own state even when
+// sharing the same YR_RULES. Rules compiled without the streaming
+// representation (including rules loaded from a file) reject enabling the
+// mode with ERROR_INVALID_ARGUMENT.
+YR_API int yr_scanner_set_contiguous_mode(
+    YR_SCANNER* scanner,
+    uint32_t max_states);
+
 YR_API int yr_scanner_define_integer_variable(
     YR_SCANNER* scanner,
     const char* identifier,

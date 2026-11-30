@@ -836,6 +836,11 @@ struct YR_SCAN_CONTEXT
   // profiling_info is a pointer to an array of YR_PROFILING_INFO structures,
   // one per rule. Entry N has the profiling information for rule with index N.
   YR_PROFILING_INFO* profiling_info;
+
+  // Per-scanner state for the optional streaming "contiguous" scan mode. NULL
+  // unless the mode was enabled with yr_scanner_set_contiguous_mode. Owned by
+  // the scanner and independent between scanners that share the same rules.
+  void* re_stream_state;
 };
 
 union YR_VALUE

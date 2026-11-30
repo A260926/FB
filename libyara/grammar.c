@@ -4778,6 +4778,11 @@ yyreduce:
       {
         check_type((yyvsp[-1].expression), EXPRESSION_TYPE_INTEGER, "intXXXX or uintXXXX");
 
+        // intXX/uintXX read scanned memory through the iterator; the
+        // streaming engine only retains bounded match prefixes, so these
+        // functions disqualify the rules from contiguous mode.
+        yyget_extra(yyscanner)->re_stream_blocked = 1;
+
         // _INTEGER_FUNCTION_ could be any of int8, int16, int32, uint8,
         // uint32, etc. $1 contains an index that added to OP_READ_INT results
         // in the proper OP_INTXX opcode.
@@ -4788,7 +4793,7 @@ yyreduce:
         (yyval.expression).type = EXPRESSION_TYPE_INTEGER;
         (yyval.expression).value.integer = YR_UNDEFINED;
       }
-#line 4792 "libyara/grammar.c"
+#line 4798 "libyara/grammar.c"
     break;
 
   case 147: /* primary_expression: "integer number"  */

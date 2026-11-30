@@ -2630,6 +2630,11 @@ primary_expression
       {
         check_type($3, EXPRESSION_TYPE_INTEGER, "intXXXX or uintXXXX");
 
+        // intXX/uintXX read scanned memory through the iterator; the
+        // streaming engine only retains bounded match prefixes, so these
+        // functions disqualify the rules from contiguous mode.
+        yyget_extra(yyscanner)->re_stream_blocked = 1;
+
         // _INTEGER_FUNCTION_ could be any of int8, int16, int32, uint8,
         // uint32, etc. $1 contains an index that added to OP_READ_INT results
         // in the proper OP_INTXX opcode.

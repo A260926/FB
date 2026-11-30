@@ -45,10 +45,43 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <yara/utils.h>
 #include "yara/compiler.h"
 #include "yara/types.h"
+#include "re_stream.h"
 
 #define todigit(x)                                        \
   ((x) >= 'A' && (x) <= 'F') ? ((uint8_t) (x - 'A' + 10)) \
                              : ((uint8_t) (x - '0'))
+
+// Records the streaming program built for one compiled string in the
+// compiler-side array, indexed by YR_STRING.idx.
+static int _yr_parser_collect_stream_program(
+    YR_COMPILER* compiler,
+    YR_STRING* string,
+    RE_AST* re_ast)
+{
+  if (string->idx >= compiler->re_stream_num_programs)
+  {
+    uint32_t new_cap = string->idx + 16;
+    void** grown = (void**) yr_realloc(
+        compiler->re_stream_programs,
+        new_cap * sizeof(void*));
+    if (grown == NULL)
+      return ERROR_INSUFFICIENT_MEMORY;
+    memset(
+        grown + compiler->re_stream_num_programs,
+        0,
+        (new_cap - compiler->re_stream_num_programs) * sizeof(void*));
+    compiler->re_stream_programs = grown;
+    compiler->re_stream_num_programs = new_cap;
+  }
+
+  RS_PROGRAM* program = NULL;
+  int result = yr_re_stream_program_build(re_ast, string, &program);
+  if (result != ERROR_SUCCESS)
+    return result;
+
+  compiler->re_stream_programs[string->idx] = program;
+  return ERROR_SUCCESS;
+}
 
 int yr_parser_emit(
     yyscan_t yyscanner,
@@ -613,6 +646,14 @@ static int _yr_parser_write_string(
   }
 
   (*num_atom) += c;
+
+  // Build the streaming representation for this exact string (re_ast is NULL
+  // for literals). Unsupported strings simply store a NULL program; they make
+  // enabling contiguous mode fail later instead of affecting normal rules.
+  if (result == ERROR_SUCCESS)
+  {
+    result = _yr_parser_collect_stream_program(compiler, string, re_ast);
+  }
 
 cleanup:
   if (free_literal)
@@ -1323,6 +1364,10 @@ int yr_parser_reduce_import(yyscan_t yyscanner, SIZED_STRING* module_name)
 
   YR_ARENA_REF ref;
   YR_COMPILER* compiler = yyget_extra(yyscanner);
+
+  // Module imports rely on module data unavailable to the streaming surface,
+  // so rules importing a module cannot enable contiguous mode.
+  compiler->re_stream_blocked = 1;
   YR_OBJECT* module_structure;
 
   if (!_yr_parser_valid_module_name(module_name))

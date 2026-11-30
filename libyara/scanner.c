@@ -41,6 +41,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <yara/types.h>
 
 #include "exception.h"
+#include "re_stream.h"
 
 static int _yr_scanner_scan_mem_block(
     YR_SCANNER* scanner,
@@ -203,7 +204,7 @@ _exit:
   return result;
 }
 
-static void _yr_scanner_clean_matches(YR_SCANNER* scanner)
+void _yr_scanner_clean_matches(YR_SCANNER* scanner)
 {
   YR_DEBUG_FPRINTF(2, stderr, "- %s() {} \n", __FUNCTION__);
 
@@ -372,6 +373,10 @@ YR_API void yr_scanner_destroy(YR_SCANNER* scanner)
   yr_free(scanner->strings_temp_disabled);
   yr_free(scanner->matches);
   yr_free(scanner->unconfirmed_matches);
+
+  // Releases any streaming-mode state (including suspended sessions).
+  yr_re_stream_state_destroy(scanner->re_stream_state);
+
   yr_free(scanner);
 }
 
@@ -403,6 +408,13 @@ YR_API void yr_scanner_set_flags(YR_SCANNER* scanner, int flags)
   }
 
   scanner->flags = flags;
+}
+
+YR_API int yr_scanner_set_contiguous_mode(
+    YR_SCANNER* scanner,
+    uint32_t max_states)
+{
+  return yr_re_stream_set_mode(scanner, max_states);
 }
 
 YR_API int yr_scanner_define_integer_variable(
@@ -483,6 +495,12 @@ YR_API int yr_scanner_scan_mem_blocks(
   }
 
   scanner->iterator = iterator;
+
+  // Streaming contiguous mode has its own block driver; the legacy path below
+  // is left completely untouched for the default (disabled) mode.
+  if (yr_re_stream_enabled(scanner))
+    return yr_re_stream_scan_blocks(scanner, iterator);
+
   rules = scanner->rules;
 
   if (iterator->last_error == ERROR_BLOCK_NOT_READY)

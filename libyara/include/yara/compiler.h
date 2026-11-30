@@ -314,6 +314,16 @@ typedef struct _YR_COMPILER
   YR_COMPILER_RE_AST_CALLBACK_FUNC re_ast_callback;
   YR_ATOMS_CONFIG atoms_config;
 
+  // Streaming "contiguous" mode bookkeeping. These are not part of the
+  // compiled rules file; they hold the per-string stream programs while the
+  // compiler is alive and hand them over to a side registry in
+  // yr_compiler_get_rules. re_stream_blocked is set when the rule conditions
+  // use features the streaming mode does not support (module imports or
+  // uintXX/intXX memory reads).
+  void** re_stream_programs;
+  uint32_t re_stream_num_programs;
+  int re_stream_blocked;
+
 } YR_COMPILER;
 
 #define yr_compiler_set_error_extra_info(compiler, info) \

@@ -49,4 +49,16 @@ int yr_scan_verify_match(
     uint64_t data_base,
     size_t offset);
 
+// Shared match-list insertion used by both the legacy verifier and the
+// streaming engine. When replace_if_exists is set a later match for the same
+// absolute start replaces the earlier one (greedy regexps).
+int _yr_scan_add_match_to_list(
+    YR_MATCH* match,
+    YR_MATCHES* matches_list,
+    int replace_if_exists);
+
+// Resets the per-scan bitmaps and match lists. Shared by the legacy and
+// streaming scan drivers at the end of a completed/failed scan.
+void _yr_scanner_clean_matches(YR_SCAN_CONTEXT* scanner);
+
 #endif

@@ -53,6 +53,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <yara/strutils.h>
 #include <yara/utils.h>
 
+#include "re_stream.h"
+
 static void _yr_compiler_default_include_free(
     const char* callback_result_ptr,
     void* user_data)
@@ -307,6 +309,16 @@ YR_API void yr_compiler_destroy(YR_COMPILER* compiler)
 {
   if (compiler->arena != NULL)
     yr_arena_release(compiler->arena);
+
+  // If yr_compiler_get_rules was never called the streaming programs were not
+  // transferred to a rules object, so they must be freed here.
+  if (compiler->re_stream_programs != NULL)
+  {
+    for (uint32_t i = 0; i < compiler->re_stream_num_programs; i++)
+      yr_re_stream_program_destroy(
+          (RS_PROGRAM*) compiler->re_stream_programs[i]);
+    yr_free(compiler->re_stream_programs);
+  }
 
   if (compiler->automaton != NULL)
     yr_ac_automaton_destroy(compiler->automaton);
@@ -754,6 +766,32 @@ YR_API int yr_compiler_get_rules(YR_COMPILER* compiler, YR_RULES** rules)
 
   if (compiler->rules == NULL)
     FAIL_ON_ERROR(_yr_compiler_compile_rules(compiler));
+
+  // Hand the streaming programs over to the rules' side registry in an array
+  // sized exactly like the strings table. Unsupported strings carry NULL.
+  uint32_t num_strings = compiler->rules->num_strings;
+  RS_PROGRAM** exact = NULL;
+
+  if (num_strings > 0)
+  {
+    exact = (RS_PROGRAM**) yr_malloc(num_strings * sizeof(RS_PROGRAM*));
+    if (exact == NULL)
+      return ERROR_INSUFFICIENT_MEMORY;
+    for (uint32_t i = 0; i < num_strings; i++)
+      exact[i] = i < compiler->re_stream_num_programs
+                     ? (RS_PROGRAM*) compiler->re_stream_programs[i]
+                     : NULL;
+  }
+
+  yr_free(compiler->re_stream_programs);
+  compiler->re_stream_programs = NULL;
+  compiler->re_stream_num_programs = 0;
+
+  yr_re_stream_attach_rules(
+      compiler->rules,
+      exact,
+      num_strings,
+      compiler->re_stream_blocked);
 
   *rules = compiler->rules;
 
