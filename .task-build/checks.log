@@ -1,0 +1,27 @@
+CASE projection sh_convention checks=281
+CASE projection constant_mask checks=164
+CASE projection rotated_constant_mask checks=266
+CASE projection w_cross_degree checks=11
+CASE projection noncommuting_mask_rotation checks=3
+CASE projection full_matrix checks=43
+CASE projection contraction checks=12
+GROUP projection cases=7 checks=780 COMPLETE
+CASE feedback short_pulse_unequal_delays checks=40
+CASE feedback aperiodic_multichannel checks=2
+CASE feedback in_loop_vs_output_rotation checks=3
+CASE feedback chunking_1_7_31 checks=13
+CASE feedback in_place checks=3
+CASE feedback zero_gain checks=49
+CASE feedback zero_input_tail_energy checks=42
+CASE feedback tail_energy_across_direction_change checks=51
+GROUP feedback cases=8 checks=203 COMPLETE
+CASE state constructor_validation checks=7
+CASE state invalid_submit_keeps_state checks=8
+CASE state transition_crossfade checks=3
+CASE state transition_reject_then_accept checks=8
+CASE state reset_clears_keeps_target checks=76
+CASE state zero_frame_no_advance checks=3
+GROUP state cases=6 checks=105 COMPLETE
+CASE render two_direction_pcm_csv checks=197
+GROUP render cases=1 checks=197 COMPLETE
+TARGET_COMPLETE cases=22
