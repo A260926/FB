@@ -21,6 +21,7 @@
 namespace bl::RasterEngine {
 
 struct RenderFetchData;
+struct AffineMaskCommandParams;
 
 //! Source data that belongs to a \ref RenderCommand, but stored separately.
 union RenderCommandSource {
@@ -41,7 +42,8 @@ enum class RenderCommandType : uint8_t {
   kFillBoxA = 1,
   kFillBoxU = 2,
   kFillAnalytic = 3,
-  kFillBoxMaskA = 4
+  kFillBoxMaskA = 4,
+  kFillBoxAffineMaskA = 5
 };
 
 //! Raster command flags.
@@ -110,6 +112,16 @@ struct RenderCommand {
     BLBoxI box_i;
   };
 
+  //! FillBoxAffineMaskA payload - transformed (fractional origin, rotation, scale or reflection) A8 mask fill.
+  //!
+  //! The bilinear sampling parameters are snapshotted at enqueue time into an arena-allocated
+  //! `AffineMaskCommandParams`, so later context transform or style changes cannot affect the queued command.
+  struct FillBoxAffineMaskA {
+    Ptr64<BLImageImpl> mask_image_i;
+    Ptr64<const AffineMaskCommandParams> params;
+    BLBoxI box_i;
+  };
+
   //! FillAnalytic and FillMaskAnalytic payload, used by the asynchronous rendering context implementation.
   struct FillAnalytic {
     //! Fetch data used by mask `kTypeFillMaskAnalytic` command types.
@@ -132,6 +144,8 @@ struct RenderCommand {
     FillBox box;
     //! Payload used by FillBoxAMaskA.
     FillBoxMaskA box_mask_a;
+    //! Payload used by FillBoxAffineMaskA.
+    FillBoxAffineMaskA box_affine_mask_a;
     //! Payload used by FillAnalytic in case of asynchronous rendering.
     FillAnalytic analytic;
 
@@ -145,6 +159,7 @@ struct RenderCommand {
   BL_STATIC_ASSERT(sizeof(Payload) == kPayloadDataSize);
   BL_STATIC_ASSERT(sizeof(FillBox) == kPayloadDataSize);
   BL_STATIC_ASSERT(sizeof(FillBoxMaskA) <= kPayloadDataSize);
+  BL_STATIC_ASSERT(sizeof(FillBoxAffineMaskA) <= kPayloadDataSize);
   BL_STATIC_ASSERT(sizeof(FillAnalytic) <= kPayloadDataSize);
 
   //! \}
@@ -215,6 +230,13 @@ struct RenderCommand {
     _type = RenderCommandType::kFillBoxMaskA;
   }
 
+  BL_INLINE void init_fill_box_affine_mask_a(const BLBoxI& box_a, const BLImageCore* mask_image, const AffineMaskCommandParams* params) noexcept {
+    _payload.box_affine_mask_a.mask_image_i.ptr = ImageInternal::get_impl(mask_image);
+    _payload.box_affine_mask_a.params.ptr = params;
+    _payload.box_affine_mask_a.box_i = box_a;
+    _type = RenderCommandType::kFillBoxAffineMaskA;
+  }
+
   //! Sets edges of FillAnalytic or FillMaskAnalytic command.
   BL_INLINE void set_analytic_edges(EdgeStorage<int>* edge_storage) noexcept {
     _payload.analytic.edges.ptr = edge_storage->flatten_edge_links();
@@ -243,6 +265,7 @@ struct RenderCommand {
   BL_INLINE_NODEBUG bool is_fill_box_u() const noexcept { return _type == RenderCommandType::kFillBoxU; }
   BL_INLINE_NODEBUG bool is_fill_analytic() const noexcept { return _type == RenderCommandType::kFillAnalytic; }
   BL_INLINE_NODEBUG bool is_fill_box_mask_a() const noexcept { return _type == RenderCommandType::kFillBoxMaskA; }
+  BL_INLINE_NODEBUG bool is_fill_box_affine_mask_a() const noexcept { return _type == RenderCommandType::kFillBoxAffineMaskA; }
 
   BL_INLINE_NODEBUG RenderCommandFlags flags() const noexcept { return RenderCommandFlags(_flags); }
   BL_INLINE_NODEBUG bool has_flag(RenderCommandFlags flag) const noexcept { return uint32_t(_flags & flag) != 0; }

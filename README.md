@@ -89,6 +89,37 @@ Bindings
 
   * [Download Page](https://blend2d.com/download.html#Bindings) provides a list of Blend2D bindings
 
+Transformed `fill_mask` (fractional origin, rotation, scale)
+------------------------------------------------------------
+
+`BLContext::fill_mask()` accepts both integer (`BLPointI`) and floating-point (`BLPoint`) origins and an
+optional `mask_area` selection. Integer origins with an identity/translate-only transform keep the original
+aligned A8 fast path. Fractional origins and any affine transform (rotation, reflection, shear, or non-uniform
+scale) resample the A8 mask per device pixel with bilinear interpolation.
+
+A few conventions are worth knowing when using the transformed path:
+
+  * **Selection origin.** When `mask_area` is supplied, the origin locates the *top-left corner of the
+    selection*, not the top-left of the mask image. Selection pixel `(i, j)` has its center at
+    `(i + 0.5, j + 0.5)`, so the selection's first pixel center maps to `origin + (0.5, 0.5)` through the
+    context's final transform. No `mask_area` offset is ever added to the brush (fill style) matrix.
+  * **Transparent boundary.** Taps that fall outside the selection contribute zero. The bilinear footprint is
+    never clamped to the selection edge and the last selection pixel is never repeated, so coverage fades out
+    across the half-pixel border around the selection even when the neighboring mask pixels are non-zero.
+  * **Brush coordinates.** Gradients and patterns keep their own style matrices; only the mask placement
+    follows the origin and the context transform. Global and fill alpha are combined with the coverage exactly
+    once. Under `SRC_COPY`, partial coverage interpolates between the old destination and the source rather
+    than erasing the surrounding pixels.
+
+Asynchronous contexts (`BLContextCreateInfo::thread_count > 0`) queue mask fills. The mask image's pixels are
+retained (copy-on-write) at call time, so after queueing you may release the `BLImage`, trigger
+`make_mutable()`, or modify a shared copy; a flushed batch always renders the content and state captured when
+the command was enqueued. Queued commands likewise keep their own snapshot of the transform, origin, and
+selection, so later changes to the context transform or fill style do not affect them.
+
+See `examples/affine_mask.cpp` for a self-contained program that renders a rotated and a reflected mask fill to
+a PPM image.
+
 License
 -------
 

@@ -9,6 +9,7 @@
 #include <blend2d/core/context_p.h>
 #include <blend2d/geometry/commons_p.h>
 #include <blend2d/pipeline/pipedefs_p.h>
+#include <blend2d/raster/affinemask_p.h>
 #include <blend2d/raster/analyticrasterizer_p.h>
 #include <blend2d/raster/edgebuilder_p.h>
 #include <blend2d/raster/rendercommand_p.h>
@@ -82,6 +83,33 @@ static BL_INLINE BLResult fill_box_masked_a(WorkData& work_data, const Pipeline:
   fill_func(&work_data.ctx_data, &fill_data, fetch_data);
 
   return BL_SUCCESS;
+}
+
+// Transformed A8 mask fill: resamples the mask with bilinear interpolation and runs the same Mask fill pipeline
+// as the aligned path. The temporary coverage buffer lives in the work zone and is reverted before returning.
+static BL_NOINLINE BLResult fill_box_affine_masked_a(
+    WorkData& work_data, const Pipeline::DispatchData& dispatch_data, uint32_t alpha,
+    const RenderCommand::FillBoxAffineMaskA& payload, const void* fetch_data) noexcept {
+
+  const BLImageImpl* mask_impl = payload.mask_image_i.ptr;
+  const AffineMaskCommandParams& params = *payload.params.ptr;
+  const BLBoxI& box_i = payload.box_i;
+
+  ArenaAllocator::StatePtr zone_state = work_data.work_zone.save_state();
+
+  uint8_t* coverage = AffineMask::build_coverage(
+    work_data.work_zone, mask_impl, params.area, params.origin, params.inv_final_transform, box_i);
+
+  BLResult result = BL_SUCCESS;
+  if (BL_UNLIKELY(!coverage)) {
+    result = bl_make_error(BL_ERROR_OUT_OF_MEMORY);
+  }
+  else {
+    result = AffineMask::fill_coverage(work_data, dispatch_data, alpha, box_i, coverage, fetch_data);
+  }
+
+  work_data.work_zone.restore_state(zone_state);
+  return result;
 }
 
 static BL_NOINLINE BLResult fill_analytic(WorkData& work_data, const Pipeline::DispatchData& dispatch_data, uint32_t alpha, const EdgeStorage<int>* edge_storage, BLFillRule fill_rule, const void* fetch_data) noexcept {

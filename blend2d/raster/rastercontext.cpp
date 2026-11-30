@@ -18,6 +18,7 @@
 #include <blend2d/pipeline/piperuntime_p.h>
 #include <blend2d/pixelops/scalar_p.h>
 #include <blend2d/pipeline/reference/fixedpiperuntime_p.h>
+#include <blend2d/raster/affinemask_p.h>
 #include <blend2d/raster/edgebuilder_p.h>
 #include <blend2d/raster/rastercontext_p.h>
 #include <blend2d/raster/rastercontextops_p.h>
@@ -3173,6 +3174,109 @@ BL_NOINLINE BLResult fill_clipped_box_masked_a<kAsync>(
   });
 }
 
+// bl::RasterEngine - ContextImpl - Internals - Transformed Fill Mask
+// ==================================================================
+//
+// Fractional origin, rotation/reflection/shear or non-uniform scale cannot use the aligned A8 fast path. The mask
+// is instead resampled per device pixel with bilinear interpolation; the brush (solid, gradient or pattern) keeps
+// its own style matrix untouched, only the mask placement follows the origin and context final transform.
+
+template<RenderingMode kRM>
+static BL_INLINE BLResult fill_affine_mask(
+    BLRasterContextImpl* ctx_impl, DispatchInfo di, DispatchStyle ds,
+    const BLPoint& dst, const BLImageCore* mask, const BLRectI& mask_rect) noexcept;
+
+template<>
+BL_INLINE BLResult fill_affine_mask<kSync>(
+    BLRasterContextImpl* ctx_impl, DispatchInfo di, DispatchStyle ds,
+    const BLPoint& dst, const BLImageCore* mask, const BLRectI& mask_rect) noexcept {
+
+  // The contract guarantees a finite invertible final matrix.
+  BLMatrix2D inv_final;
+  if (BL_UNLIKELY(BLMatrix2D::invert(inv_final, ctx_impl->final_transform()) != BL_SUCCESS))
+    return bl_make_error(BL_ERROR_INVALID_VALUE);
+
+  AffineMask::DeviceBox device_box = AffineMask::calc_device_box(
+    ctx_impl->final_transform(), dst, mask_rect, ctx_impl->final_clip_box_d());
+
+  // Empty selection or fully clipped out - nothing to write.
+  if (!device_box.visible)
+    return BL_SUCCESS;
+
+  Pipeline::DispatchData dispatch_data;
+  di.add_fill_type(Pipeline::FillType::kMask);
+  BL_PROPAGATE(ensure_fetch_and_dispatch_data(ctx_impl, di.signature, ds.fetch_data, &dispatch_data));
+
+  ArenaAllocator& zone = ctx_impl->sync_work_data.work_zone;
+  ArenaAllocator::StatePtr zone_state = zone.save_state();
+
+  AffineMaskCommandParams* params = zone.allocT<AffineMaskCommandParams>();
+  BLResult result = BL_SUCCESS;
+  if (BL_UNLIKELY(!params)) {
+    result = bl_make_error(BL_ERROR_OUT_OF_MEMORY);
+  }
+  else {
+    params->inv_final_transform = inv_final;
+    params->origin = dst;
+    params->area = mask_rect;
+
+    RenderCommand::FillBoxAffineMaskA payload;
+    payload.mask_image_i.ptr = ImageInternal::get_impl(mask);
+    payload.params.ptr = params;
+    payload.box_i = device_box.box;
+
+    result = CommandProcSync::fill_box_affine_masked_a(
+      ctx_impl->sync_work_data, dispatch_data, di.alpha, payload, ds.fetch_data->get_pipeline_data());
+  }
+
+  zone.restore_state(zone_state);
+  return result;
+}
+
+template<>
+BL_INLINE BLResult fill_affine_mask<kAsync>(
+    BLRasterContextImpl* ctx_impl, DispatchInfo di, DispatchStyle ds,
+    const BLPoint& dst, const BLImageCore* mask, const BLRectI& mask_rect) noexcept {
+
+  BLMatrix2D inv_final;
+  if (BL_UNLIKELY(BLMatrix2D::invert(inv_final, ctx_impl->final_transform()) != BL_SUCCESS))
+    return bl_make_error(BL_ERROR_INVALID_VALUE);
+
+  AffineMask::DeviceBox device_box = AffineMask::calc_device_box(
+    ctx_impl->final_transform(), dst, mask_rect, ctx_impl->final_clip_box_d());
+
+  if (!device_box.visible)
+    return BL_SUCCESS;
+
+  RenderCommand* command = ctx_impl->worker_mgr->current_command();
+
+  di.add_fill_type(Pipeline::FillType::kMask);
+  BL_PROPAGATE(ensure_fetch_and_dispatch_data(ctx_impl, di.signature, ds.fetch_data, command->pipe_dispatch_data()));
+
+  // Snapshot the sampling parameters into the batch allocator; they must outlive the call and survive context
+  // transform/style changes until the batch is flushed and the allocator is recycled.
+  AffineMaskCommandParams* params = ctx_impl->worker_mgr()._allocator.allocT<AffineMaskCommandParams>();
+  if (BL_UNLIKELY(!params))
+    return bl_make_error(BL_ERROR_OUT_OF_MEMORY);
+
+  params->inv_final_transform = inv_final;
+  params->origin = dst;
+  params->area = mask_rect;
+
+  command->init_command(di.alpha);
+  command->init_fill_box_affine_mask_a(device_box.box, mask, params);
+
+  uint8_t qy0 = uint8_t(device_box.box.y0 >> ctx_impl->command_quantization_shift_aa());
+
+  return enqueue_command(ctx_impl, command, qy0, ds.fetch_data, [&](RenderCommand* command) noexcept {
+    // Keep the source image pixels alive (copy-on-write) and make sure batch finalization visits this command to
+    // release the retained image, regardless of whether the brush is solid or non-solid.
+    ObjectInternal::retain_impl<RCMode::kMaybe>(command->_payload.box_affine_mask_a.mask_image_i.ptr);
+    command->add_flags(RenderCommandFlags::kRetainsMaskImageData);
+    ctx_impl->worker_mgr().command_appender().mark_fetch_data();
+  });
+}
+
 // bl::RasterEngine - ContextImpl - Internals - Stroke Unclipped Path
 // ==================================================================
 
@@ -3620,59 +3724,27 @@ static BL_INLINE BLResult fill_unclipped_mask_d(BLRasterContextImpl* ctx_impl, D
       int tx = int(start_fx >> ctx_impl->render_target_info.fpShiftI);
       int ty = int(start_fy >> ctx_impl->render_target_info.fpShiftI);
 
-      mask_rect.x += x0 - tx;
-      mask_rect.y += y0 - ty;
-      mask_rect.w = x1 - x0;
-      mask_rect.h = y1 - y0;
+      BLRectI aligned_rect = mask_rect;
+      aligned_rect.x += x0 - tx;
+      aligned_rect.y += y0 - ty;
+      aligned_rect.w = x1 - x0;
+      aligned_rect.h = y1 - y0;
 
-      // Pixel aligned fill with a pixel aligned mask.
-      if (isBoxAligned24x8(dst_box_u)) {
-        return fill_clipped_box_masked_a<kRM>(ctx_impl, di, ds, BLBoxI(x0, y0, x1, y1), mask, BLPointI(mask_rect.x, mask_rect.y));
-      }
+      // Pixel aligned fill with a pixel aligned mask - unchanged legacy fast path, used as the compatibility
+      // reference for integer origins.
+      if (isBoxAligned24x8(dst_box_u))
+        return fill_clipped_box_masked_a<kRM>(ctx_impl, di, ds, BLBoxI(x0, y0, x1, y1), mask, BLPointI(aligned_rect.x, aligned_rect.y));
 
-      // TODO: [Rendering Context] Masking support.
-      /*
-      BL_PROPAGATE(serializer.init_fetch_data_for_mask(ctx_impl));
-      serializer.mask_fetch_data()->init_image_source(mask, mask_rect);
-      if (!serializer.mask_fetch_data()->setup_pattern_blit(x0, y0))
-        return BL_SUCCESS;
-      */
-    }
-    else {
-      // TODO: [Rendering Context] Masking support.
-      /*
-      BL_PROPAGATE(serializer.init_fetch_data_for_mask(ctx_impl));
-      serializer.mask_fetch_data()->init_image_source(mask, mask_rect);
-      if (!serializer.mask_fetch_data()->setup_pattern_fx_fy(BL_RASTER_CONTEXT_PREFERRED_BLIT_EXTEND, ctx_impl->hints().pattern_quality, start_fx, start_fy))
-        return BL_SUCCESS;
-      */
+      // An aligned start combined with an unaligned box (unaligned clip) falls through to the affine path.
     }
 
-    /*
-    return fill_clipped_box_u<RenderCommandSerializerFlags::kMask>(ctx_impl, serializer, dst_box_u);
-    */
+    // Fractional translation - resample the mask with bilinear interpolation. `mask_rect` stays untouched here,
+    // so the selection origin keeps mapping to the top-left of the (possibly clipped) selection.
+    return fill_affine_mask<kRM>(ctx_impl, di, ds, dst, mask, mask_rect);
   }
 
-  return bl_make_error(BL_ERROR_NOT_IMPLEMENTED);
-
-  // TODO: [Rendering Context] Masking support.
-  /*
-  else {
-    BLMatrix2D m(ctx_impl->final_transform());
-    m.translate(dst.x, dst.y);
-
-    BL_PROPAGATE(serializer.init_fetch_data_for_mask(ctx_impl));
-    serializer.mask_fetch_data()->init_image_source(mask, mask_rect);
-    if (!serializer.mask_fetch_data()->setup_pattern_affine(BL_RASTER_CONTEXT_PREFERRED_BLIT_EXTEND, ctx_impl->hints().pattern_quality, m)) {
-      serializer.rollback_fetch_data(ctx_impl);
-      return BL_SUCCESS;
-    }
-  }
-
-  BLBox final_box(dst.x, dst.y, dst.x + double(mask_rect.w), dst.y + double(mask_rect.h));
-  return bl_raster_context_impl_finalize_blit(ctx_impl, serializer,
-         fill_unclipped_box<RenderCommandSerializerFlags::kMask>(ctx_impl, serializer, final_box));
-  */
+  // Rotation, reflection, shear or non-uniform scale.
+  return fill_affine_mask<kRM>(ctx_impl, di, ds, dst, mask, mask_rect);
 }
 
 template<RenderingMode kRM>

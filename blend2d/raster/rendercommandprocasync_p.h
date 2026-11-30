@@ -10,6 +10,7 @@
 #include <blend2d/raster/renderbatch_p.h>
 #include <blend2d/raster/rendercommandprocsync_p.h>
 #include <blend2d/raster/workdata_p.h>
+
 #include <blend2d/support/bitops_p.h>
 #include <blend2d/support/intops_p.h>
 
@@ -213,7 +214,9 @@ static CommandStatus fillBoxMaskA(ProcData& proc_data, const RenderCommand& comm
     const uint8_t* mask_data = (static_cast<const uint8_t*>(mask_impl->pixel_data) + intptr_t(maskY) * mask_impl->stride) + maskX * (mask_impl->depth / 8u);
 
     Pipeline::MaskCommand mask_commands[2];
-    Pipeline::MaskCommandType vMaskCmd = command.alpha() >= 255 ? Pipeline::MaskCommandType::kVMaskA8WithoutGA : Pipeline::MaskCommandType::kVMaskA8WithGA;
+    // Match the synchronous processor: fold global alpha into the mask only when it is fully opaque, otherwise
+    // let the pipeline multiply mask coverage by the command's global/fill alpha exactly once.
+    Pipeline::MaskCommandType vMaskCmd = command.alpha() >= 255 ? Pipeline::MaskCommandType::kVMaskA8WithGA : Pipeline::MaskCommandType::kVMaskA8WithoutGA;
 
     mask_commands[0].init_vmask(vMaskCmd, uint32_t(box_i.x0), uint32_t(box_i.x1), mask_data, mask_impl->stride);
     mask_commands[1].init_repeat();
@@ -231,6 +234,41 @@ static CommandStatus fillBoxMaskA(ProcData& proc_data, const RenderCommand& comm
     else {
       // TODO:
     }
+  }
+
+  return CommandStatus(box_i.y1 <= int(proc_data.bandY1()));
+}
+
+static CommandStatus fillBoxAffineMaskA(ProcData& proc_data, const RenderCommand& command) noexcept {
+  const RenderCommand::FillBoxAffineMaskA& payload = command._payload.box_affine_mask_a;
+  const BLBoxI& box_i = payload.box_i;
+
+  int y0 = bl_max(box_i.y0, int(proc_data.bandY0()));
+  int y1 = bl_min(box_i.y1, int(proc_data.bandY1()));
+
+  if (y0 < y1) {
+    WorkData& work_data = *proc_data.work_data();
+    ArenaAllocator::StatePtr zone_state = work_data.work_zone.save_state();
+
+    BLBoxI band_box(box_i.x0, y0, box_i.x1, y1);
+    uint8_t* coverage = AffineMask::build_coverage(
+      work_data.work_zone,
+      payload.mask_image_i.ptr,
+      payload.params.ptr->area,
+      payload.params.ptr->origin,
+      payload.params.ptr->inv_final_transform,
+      band_box);
+
+    if (BL_UNLIKELY(!coverage)) {
+      work_data.accumulate_error_flag(BL_CONTEXT_ERROR_FLAG_OUT_OF_MEMORY);
+      work_data.work_zone.restore_state(zone_state);
+      return CommandStatus::kDone;
+    }
+
+    AffineMask::fill_coverage(
+      work_data, *command.pipe_dispatch_data(), command.alpha(), band_box, coverage, command.get_pipe_fetch_data());
+
+    work_data.work_zone.restore_state(zone_state);
   }
 
   return CommandStatus(box_i.y1 <= int(proc_data.bandY1()));
@@ -482,6 +520,9 @@ static CommandStatus process_command(ProcData& proc_data, const RenderCommand& c
 
     case RenderCommandType::kFillBoxMaskA:
       return fillBoxMaskA(proc_data, command);
+
+    case RenderCommandType::kFillBoxAffineMaskA:
+      return fillBoxAffineMaskA(proc_data, command);
 
     default:
       return CommandStatus::kDone;
