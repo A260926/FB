@@ -20,6 +20,7 @@ lc3_sources = [
 	'bwdet.c',
 	'energy.c',
 	'lc3.c',
+	'lc3_stereo.c',
 	'ltpf.c',
 	'mdct.c',
 	'plc.c',
@@ -40,7 +41,8 @@ lc3lib = library('lc3',
 lc3_install_headers = [
 	'../include/lc3_private.h',
 	'../include/lc3.h',
-	'../include/lc3_cpp.h'
+	'../include/lc3_cpp.h',
+	'../include/lc3_stereo.h'
 ]
 
 install_headers(lc3_install_headers)

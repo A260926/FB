@@ -75,6 +75,40 @@ The webasm object is compiled using:
 $ make CC="clang --target=wasm32"
 ```
 
+## Joint stereo decoding (non-standard extension)
+
+The header `include/lc3_stereo.h` provides a joint decoder for a stereo
+pair made of two independently encoded LC3 channels. This is **not** part
+of the LC3 / LC3 Plus specifications; it is a local packet loss
+concealment enhancement.
+
+When one channel of a frame is lost, the standard decoder can only
+conceal it from the past of that same channel. The joint decoder instead
+brings both channels of the frame to the post-TNS/SNS spectral domain,
+and predicts the missing spectrum from the *other* channel of the same
+frame, before each side goes through its own IMDCT, overlap and LTPF
+stages as usual. A transfer model (per-band means of `L^2`, `R^2` and
+`L*R` over 8 contiguous spectral bands, smoothed over the frames where
+both channels are received) drives a per-band blend between the standard
+PLC fallback spectrum and the cross-channel prediction; the sign of the
+transfer gain is preserved, so anti-phase content stays anti-phase.
+
+Compatibility scope:
+
+- The bitstream is unchanged: each channel remains a regular LC3 frame,
+  decodable by any compliant LC3 decoder, and the single channel API of
+  `lc3.h` is unaffected.
+- Whenever a channel is correctly received, its joint decoder output is
+  bit-exact identical to `lc3_decode()` on the same stream. Only
+  concealed frames may differ from the standard PLC.
+- The configuration range is the plain LC3 one: 7.5 ms and 10 ms frame
+  durations, 8 to 48 KHz bitstream sample rates, plus the PCM output
+  upsampling rates supported by `lc3_setup_decoder()`.
+
+See `examples/stereo_preview.c` for a complete encode / drop / decode
+demonstration writing a `stereo.wav` file and a per-frame concealment
+report.
+
 ## Tools
 
 Tools can be all compiled, while invoking `make` as follows :
