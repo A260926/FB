@@ -943,6 +943,41 @@ TL_API int twolame_set_DAB_scf_crc(twolame_options * glopts,
                                        int mp2buffer_size);
 
 
+/** Enable causal subband noise shaping.
+ *
+ *  When enabled, the Layer II subband quantizer feeds the physical
+ *  amplitude reconstruction error of each sample back into the next
+ *  sample of the same channel/subband (target = x - beta * error),
+ *  pushing quantization noise toward the higher frequencies inside each
+ *  subband.  beta = 0 restores the original per-sample rounding and
+ *  produces byte-identical output.
+ *
+ *  Only finite values in [0.0, 0.95] are accepted.  The value can only
+ *  be changed before twolame_init_params(); once the encoder has been
+ *  initialised the setter refuses.  beta > 0 is only supported for
+ *  constant bit rate MPEG-1/MPEG-2 mono, stereo and joint stereo streams
+ *  with matching input/output sample rates; other combinations are
+ *  rejected by twolame_init_params().
+ *
+ *  Default: 0.0
+ *
+ *  \param glopts          pointer to twolame options pointer
+ *  \param beta            feedback strength in [0.0, 0.95]
+ *  \return                0 if successful, -1 on failure (the previous
+ *                         value is kept unchanged)
+ */
+TL_API int twolame_set_noise_shaping(twolame_options * glopts, double beta);
+
+
+/** Get the configured subband noise shaping strength.
+ *
+ *  \param glopts          pointer to twolame options pointer
+ *  \return                beta (0.0 means disabled), or -1.0 for a NULL
+ *                         pointer
+ */
+TL_API double twolame_get_noise_shaping(const twolame_options * glopts);
+
+
 #ifdef __cplusplus
 }
 #endif

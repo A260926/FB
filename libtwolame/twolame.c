@@ -43,6 +43,7 @@
 #include "subband.h"
 #include "encode.h"
 #include "energy.h"
+#include "noise_shape.h"
 #include "util.h"
 
 #include "bitbuffer_inline.h"
@@ -105,6 +106,9 @@ twolame_options *twolame_init(void)
 
     newoptions->vbr_frame_count = 0;    // only used for debugging
     newoptions->tablenum = 0;
+
+    newoptions->noise_shaping_beta = 0.0;   // noise shaping disabled by default
+    newoptions->ns_state = NULL;
 
     newoptions->twolame_init = 0;
     newoptions->subband = NULL;
@@ -389,6 +393,27 @@ int twolame_init_params(twolame_options * glopts)
         return -1;
     }
 
+    /* Noise shaping is only defined for the constant-bit-rate mono,
+       stereo and joint stereo Layer II quantizer. */
+    if (glopts->noise_shaping_beta > 0.0) {
+        if (glopts->vbr) {
+            fprintf(stderr,
+                    "twolame_init_params(): noise shaping requires constant bit rate.\n");
+            return -1;
+        }
+        if (glopts->freeformat) {
+            fprintf(stderr,
+                    "twolame_init_params(): noise shaping requires a standard CBR bitrate.\n");
+            return -1;
+        }
+        if (glopts->mode != TWOLAME_MONO &&
+                glopts->mode != TWOLAME_STEREO && glopts->mode != TWOLAME_JOINT_STEREO) {
+            fprintf(stderr,
+                    "twolame_init_params(): noise shaping only supports mono, stereo and joint stereo.\n");
+            return -1;
+        }
+    }
+
     // Initialise internal variables
     glopts->samples_in_buffer = 0;
     glopts->psycount = 0;
@@ -404,6 +429,15 @@ int twolame_init_params(twolame_options * glopts)
             ||
             glopts->sb_sample == NULL)
     {
+        TWOLAME_FREE(glopts->subband);
+        TWOLAME_FREE(glopts->j_sample);
+        TWOLAME_FREE(glopts->sb_sample);
+        return -1;
+    }
+
+    // Per channel/subband physical error history (zero initial history)
+    glopts->ns_state = twolame_ns_state_create();
+    if (glopts->ns_state == NULL) {
         TWOLAME_FREE(glopts->subband);
         TWOLAME_FREE(glopts->j_sample);
         TWOLAME_FREE(glopts->sb_sample);
@@ -610,8 +644,16 @@ static int encode_frame(twolame_options * glopts, bit_stream * bs)
     twolame_write_bit_alloc(glopts, glopts->bit_alloc, bs);
     twolame_write_scalefactors(glopts, glopts->bit_alloc, glopts->scfsi, glopts->scalar, bs);
 
-    twolame_subband_quantization(glopts, glopts->scalar, *glopts->sb_sample, glopts->j_scale,
-                                 *glopts->j_sample, glopts->bit_alloc, *glopts->subband);
+    if (glopts->noise_shaping_beta > 0.0) {
+        /* Causal noise shaping replaces the independent per-sample
+           rounding while keeping the transmitted allocations, scales
+           and Layer II sample syntax unchanged. */
+        twolame_ns_quantize_frame(glopts, glopts->scalar, *glopts->sb_sample, glopts->bit_alloc,
+                                  *glopts->subband);
+    } else {
+        twolame_subband_quantization(glopts, glopts->scalar, *glopts->sb_sample, glopts->j_scale,
+                                     *glopts->j_sample, glopts->bit_alloc, *glopts->subband);
+    }
     twolame_write_samples(glopts, *glopts->subband, glopts->bit_alloc, bs);
 
     // If not all the bits were used, write out a stack of zeros
@@ -997,6 +1039,7 @@ void twolame_close(twolame_options ** glopts)
     TWOLAME_FREE(opts->subband);
     TWOLAME_FREE(opts->j_sample);
     TWOLAME_FREE(opts->sb_sample);
+    twolame_ns_state_destroy(opts->ns_state);
 
     // Free the memory and zero the pointer
     TWOLAME_FREE(opts);

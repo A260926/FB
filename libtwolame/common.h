@@ -31,6 +31,7 @@
 #endif
 
 #include "twolame.h"
+#include "noise_shape.h"
 
 
 
@@ -366,6 +367,10 @@ struct twolame_options_struct {
     int jsbound;                // first band of joint stereo coding
     int sblimit;                // total number of sub bands
     int tablenum;
+
+    // Causal subband noise shaping
+    double noise_shaping_beta;  // feedback strength, 0 disables it
+    twolame_ns_state *ns_state; // per channel/subband physical error history
 
     int vbrstats[15];
 };

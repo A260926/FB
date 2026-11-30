@@ -28,6 +28,8 @@ libtwolame_la_SOURCES = \
 	get_set.c \
 	mem.c \
 	mem.h \
+	noise_shape.c \
+	noise_shape.h \
 	psycho_0.c \
 	psycho_0.h \
 	psycho_1.c \
