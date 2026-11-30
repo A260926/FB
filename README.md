@@ -60,6 +60,39 @@ function animate( time ) {
 
 If everything goes well, you should see [this](https://jsfiddle.net/w43x5Lgh/).
 
+### Stable GPU depth sorting for transparent instances
+
+The WebGPU addon `examples/jsm/gpgpu/DepthSortedInstances.js` sorts instance
+indices by ascending view-space depth entirely on the GPU. It runs a stable
+least-significant-digit radix sort over the full 32-bit depth key (eight
+four-bit passes), so instances with equal depth — including positive and
+negative zero — keep their original relative order and back-to-front blending
+stays stable between frames.
+
+```js
+import { StorageBufferAttribute } from 'three/webgpu';
+import { storage, instanceIndex } from 'three/tsl';
+import { DepthSortedInstances } from 'three/addons/gpgpu/DepthSortedInstances.js';
+
+// `positions` is a vec4 storage node whose first `capacity` entries are the
+// local-space instance centers (w = 1). It is borrowed and never modified.
+const sorted = new DepthSortedInstances( positions, capacity, { workgroupSize: 64 } );
+
+sorted.sort( renderer, modelViewMatrix, liveCount );
+
+// sorted.orderRead holds the original instance indices, back to front.
+material.positionNode = instancePositions
+	.element( sorted.orderRead.element( instanceIndex ) ).xyz;
+material.colorNode = instanceColors
+	.element( sorted.orderRead.element( instanceIndex ) );
+```
+
+Only the WebGPU backend is supported. Nothing is read back to the CPU, no CPU
+sorting or depth quantization is performed, and `dispose()` releases only the
+buffers and compute nodes owned by the sorter — the borrowed position node
+keeps working and a repeated `dispose()` is safe. A runnable, headless example
+lives in `examples/depth-sorted-instances.mjs`.
+
 ### Cloning this repository
 
 Cloning the repo with all its history results in a ~2 GB download. If you don't need the whole history you can use the `depth` parameter to significantly reduce download size.
