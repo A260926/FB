@@ -51,6 +51,10 @@ type Muxer struct {
 	// We use map[uint32] instead map[uint16] as go runtime provide optimized hash functions for (u)int32/64 keys
 	esContexts              map[uint32]*esContext
 	tablesRetransmitCounter int
+
+	// batchDone is set once WriteDataBatch has taken over the muxer, so the
+	// batch entry point can be used at most once on a freshly created Muxer.
+	batchDone bool
 }
 
 type esContext struct {
