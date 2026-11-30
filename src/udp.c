@@ -24,6 +24,7 @@
 #include "mpegts.h"
 #include <lz4.h>
 #include "transport-private.h"
+#include "arrival-scheduler.h"
 #include <stdlib.h>
 #include <stddef.h>
 #include <errno.h>
@@ -69,7 +70,7 @@ void _librist_log_send_error(struct rist_peer *p, int sock_errno,
 	}
 }
 
-size_t rist_send_seq_rtcp(struct rist_peer *p, uint32_t seq_rtp, uint8_t payload_type, uint8_t *payload, size_t payload_len, uint64_t source_time, uint16_t src_port, uint16_t dst_port, bool retry, uint16_t ts_null_bytes)
+ssize_t rist_send_seq_rtcp(struct rist_peer *p, uint32_t seq_rtp, uint8_t payload_type, uint8_t *payload, size_t payload_len, uint64_t source_time, uint16_t src_port, uint16_t dst_port, bool retry, uint16_t ts_null_bytes)
 {
 	struct rist_common_ctx *ctx = get_cctx(p);
 	uint8_t *data;
@@ -191,6 +192,8 @@ size_t rist_send_seq_rtcp(struct rist_peer *p, uint32_t seq_rtp, uint8_t payload
 			_librist_log_send_error(p, errorcode, (size_t)total, "advanced-profile sendto");
 
 adv_out:
+		/* A simulated drop is a "successful" suppression for accounting
+		 * purposes; real failures (ret < 0) must not increment stats. */
 		if (ret > 0) {
 			p->stats_sender_instant.sent++;
 			p->stats_sender_instant.sent_bytes += (uint64_t)ret;
@@ -200,7 +203,7 @@ adv_out:
 			rist_calculate_bitrate((size_t)ret, &p->bw);
 			rist_calculate_bitrate(ts_null_bytes, &p->ts_nulls_bw);
 		}
-		return (size_t)ret;
+		return ret;
 	}
 
 	// TODO: write directly on the payload to make it faster
@@ -277,6 +280,16 @@ adv_out:
 				errorcode = errno;
 				retries++;
 			}
+			else if (RIST_UNLIKELY((size_t)ret < len))
+			{
+				/* Short write: the full datagram was not accepted.
+				 * Count it as a failure - no success statistics and no
+				 * scheduler debt. A datagram socket never partially
+				 * sends, so do not spin retrying the remainder. */
+				errorcode = errno;
+				ret = -1;
+				break;
+			}
 			else {
 				errorcode = 0;
 				break;
@@ -296,7 +309,9 @@ out:
 		 * captured (out-of-band failure paths). PMTU-aware send errors
 		 * have already been logged above. */
 		rist_log_priv(ctx, RIST_LOG_ERROR, "\tSend failed: errno=%d, ret=%d, socket=%d\n", errno, ret, p->sd);
-	} else if (ret > 0) {
+	} else if (ret > 0 && (size_t)ret == len) {
+		/* Only a fully accepted datagram counts as sent. A short write
+		 * is converted to -1 above and must never reach the stats. */
 		p->stats_sender_instant.sent++;
 		p->stats_sender_instant.sent_bytes += (uint64_t)ret;
 		if (ts_null_bytes)
@@ -307,8 +322,12 @@ out:
 	return ret;
 }
 
-/* This function is used by receiver for all and by sender only for rist-data and oob-data */
-int rist_send_common_rtcp(struct rist_peer *p, uint8_t payload_type, uint8_t *payload, size_t payload_len, uint64_t source_time, uint16_t src_port, uint16_t dst_port, uint32_t seq_rtp, uint16_t ts_null_bytes)
+/* This function is used by receiver for all and by sender only for rist-data and oob-data.
+ * Returns the number of bytes the transport accepted (> 0), or -1 on
+ * failure. The value is signed on purpose: callers must be able to tell
+ * a rejected datagram apart from a successful one, and a negative return
+ * must never be turned into a huge size_t that looks like success. */
+ssize_t rist_send_common_rtcp(struct rist_peer *p, uint8_t payload_type, uint8_t *payload, size_t payload_len, uint64_t source_time, uint16_t src_port, uint16_t dst_port, uint32_t seq_rtp, uint16_t ts_null_bytes)
 {
 	// This can only and will most likely be zero for data packets. RTCP should always have a value.
 	assert(payload_type != RIST_PAYLOAD_TYPE_DATA_RAW && payload_type != RIST_PAYLOAD_TYPE_DATA_RAW_RTP_EXT && payload_type != RIST_PAYLOAD_TYPE_DATA_OOB ? dst_port != 0 : 1);
@@ -332,9 +351,9 @@ int rist_send_common_rtcp(struct rist_peer *p, uint8_t payload_type, uint8_t *pa
 	if (RIST_UNLIKELY(p->config.timing_mode == RIST_TIMING_MODE_ARRIVAL) && !p->receiver_mode)
 		source_time = timestampNTP_u64();
 
-	size_t ret = rist_send_seq_rtcp(p, seq_rtp, payload_type, payload, payload_len, source_time, src_port, dst_port, false, ts_null_bytes);
+	ssize_t ret = rist_send_seq_rtcp(p, seq_rtp, payload_type, payload, payload_len, source_time, src_port, dst_port, false, ts_null_bytes);
 
-	if ((!p->compression && ret < payload_len) || ret == (size_t)-1)
+	if (ret < 0 || (!p->compression && (size_t)ret < payload_len))
 	{
 		if (p->address_family == AF_INET6) {
 			// TODO: print IP and port (and error number?)
@@ -344,26 +363,17 @@ int rist_send_common_rtcp(struct rist_peer *p, uint8_t payload_type, uint8_t *pa
 			struct sockaddr_in *sin4 = (struct sockaddr_in *)&p->u.address;
 			unsigned char *ip = (unsigned char *)&sin4->sin_addr.s_addr;
 			rist_log_priv(cctx, RIST_LOG_ERROR,
-				"\tError on transmission sendto, ret=%d to %d.%d.%d.%d:%d/%d, seq #%"PRIu32", %d bytes\n",
+				"\tError on transmission sendto, ret=%zd to %d.%d.%d.%d:%d/%d, seq #%"PRIu32", %zu bytes\n",
 					ret, ip[0], ip[1], ip[2], ip[3], htons(sin4->sin_port),
 					p->local_port, seq_rtp, payload_len);
 		}
-	}
-	else
-	{
-		// update bandwidth value
-		rist_calculate_bitrate(ret, &p->bw);
-		rist_calculate_bitrate(ts_null_bytes, &p->ts_nulls_bw);
+		return -1;
 	}
 
-	// TODO:
-	// This should return something meaningful, however ret is always >= 0 by virtue of being unsigned.
-	/*if (ret >= 0)
-	 *	return 0;
-	 * else
-	 *	return -1;
-	 */
-	return 0;
+	// update bandwidth value
+	rist_calculate_bitrate((size_t)ret, &p->bw);
+	rist_calculate_bitrate(ts_null_bytes, &p->ts_nulls_bw);
+	return ret;
 }
 
 int rist_set_url(struct rist_peer *peer)
@@ -949,6 +959,35 @@ void rist_sender_send_data_balanced(struct rist_sender *ctx, struct rist_buffer 
 	uint32_t wire_seq = (ctx->common.profile == RIST_PROFILE_ADVANCED) ? buffer->seq : (uint32_t)buffer->seq_rtp;
 	uint64_t now = timestampNTP_u64();
 
+	if (rist_arrival_enabled(ctx)) {
+		/* Estimated-arrival mode. Mirror (weight = DUPLICATE) paths
+		 * still receive their copy exactly as in weighted mode, but
+		 * they neither compete for the primary transmission nor carry
+		 * or influence any virtual send-tail debt. */
+		for (peer = ctx->common.PEERS; peer; peer = peer->next) {
+			if (!peer->is_data || peer->is_rtcp || peer->parent ||
+			    peer->config.weight != RIST_PEER_WEIGHT_DUPLICATE)
+				continue;
+			bool mirror_hard_dead = peer->dead &&
+				(peer->dead_since + peer->recovery_buffer_ticks) < now;
+			if ((!peer->listening && !peer->authenticated) ||
+			    mirror_hard_dead ||
+			    (peer->listening && !peer->child_alive_count))
+				continue;
+			uint8_t *payload = buffer->data;
+			rist_send_common_rtcp(peer, buffer->type,
+				&payload[RIST_MAX_PAYLOAD_OFFSET], buffer->size,
+				buffer->source_time, buffer->src_port,
+				buffer->dst_port, wire_seq, buffer->ts_null_bytes);
+		}
+		/* The narrow internal entry: same function the production
+		 * sender thread uses, with an explicit now so replay shares
+		 * the exact selection/accounting code. */
+		rist_arrival_send_at(ctx, buffer, wire_seq,
+		                     rist_arrival_wire_len(buffer), now);
+		return;
+	}
+
 peer_select:
 
 	peercnt = 0;
@@ -1190,7 +1229,7 @@ ssize_t rist_retry_dequeue(struct rist_sender *ctx)
 
 	uint8_t *payload = buffer->data;
 
-	size_t ret = 0;
+	ssize_t ret = 0;
 	if (buffer->transmit_count >= retry->peer->config.max_retries) {
 		rist_log_priv(&ctx->common, RIST_LOG_ERROR, "Datagram %"PRIu32
 			" is missing, but nack count is too large (%u), age is %"PRIu64"ms, retry #%lu\n",
@@ -1204,15 +1243,26 @@ ssize_t rist_retry_dequeue(struct rist_sender *ctx)
 		src_port = 32768 + retry->peer->peer_data->adv_peer_id;
 	uint32_t retry_wire_seq = (ctx->common.profile == RIST_PROFILE_ADVANCED && !main_domain_retx) ? buffer->seq : (uint32_t)buffer->seq_rtp;
 	ret = rist_send_seq_rtcp(retry->peer->peer_data, retry_wire_seq, buffer->type, &payload[RIST_MAX_PAYLOAD_OFFSET], buffer->size, buffer->source_time, src_port, (retry->peer->peer_data->config.virt_dst_port & ~1UL), true, ctx->sender_queue[idx]->ts_null_bytes);
-	// update bandwidth value
-	rist_calculate_bitrate(ret, retry_bw);
 
-	if ((ret == (size_t)-1) || (!retry->peer->peer_data->compression && ret < buffer->size)) {
+	if (ret < 0 || (!retry->peer->peer_data->compression && (size_t)ret < buffer->size)) {
 		rist_log_priv(&ctx->common, RIST_LOG_ERROR,
-			"Resending of packet failed %zu != %zu for seq %"PRIu32"\n", ret, buffer->size, retry->seq);
+			"Resending of packet failed %zd != %zu for seq %"PRIu32"\n", ret, buffer->size, retry->seq);
 		retry->peer->stats_sender_instant.retrans_skip++;
 		return -1;
 	}
+
+	/* The retransmission was accepted in full. It stays addressed to
+	 * the requesting peer (the balancer never reroutes retries), but it
+	 * occupies the same physical link, so charge its serialization
+	 * debt against that peer's virtual send tail. Protocol control
+	 * traffic never enters this function, so media debt is the only
+	 * thing accounted here. */
+	rist_arrival_account_retx(retry->peer->peer_data,
+	                          rist_arrival_wire_len(buffer),
+	                          timestampNTP_u64());
+
+	// update bandwidth value
+	rist_calculate_bitrate((size_t)ret, retry_bw);
 
 	buffer->transmit_count++;
 	if (retry->peer->peer_data) {

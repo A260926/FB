@@ -23,8 +23,9 @@ config_h_target = configure_file(input: 'config.h.in',
 
 if should_install
 	install_headers('common.h',
-					'headers.h',
-					'librist_srp.h',
+		'headers.h',
+		'arrival.h',
+		'librist_srp.h',
 					'librist.h',
 					'logging.h',
 					'oob.h',

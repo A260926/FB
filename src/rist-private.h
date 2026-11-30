@@ -533,6 +533,11 @@ struct rist_sender {
 	uint64_t checks_next_time;
 	uint32_t session_timeout;
 
+	/* Estimated-arrival send scheduling (optional, Simple profile
+	 * only). When false every sender keeps the legacy weighted
+	 * balancing and the per-peer arrival_* state is never consulted. */
+	bool arrival_scheduling;
+
 	/* retry queue */
 	struct rist_retry *sender_retry_queue;
 	size_t sender_retry_queue_write_index;
@@ -648,6 +653,22 @@ struct rist_peer {
 	uint32_t seq;
 	uint64_t eight_times_rtt;
 	uint32_t w_count; /* Counter for weight in distributed send */
+
+	/* Estimated-arrival scheduling state (sender data peers only; see
+	 * arrival-scheduler.h). arrival_rate is the configured estimated
+	 * egress rate in bit/s (0 = peer does not participate), distinct
+	 * from config.weight. arrival_tail is the virtual send tail F in
+	 * NTP ticks; arrival_armed distinguishes "never scheduled / state
+	 * discarded" from a legitimately zero tail so a recovered peer
+	 * starts at the current instant with no inherited debt or idle
+	 * credit. */
+	uint64_t arrival_rate;
+	uint64_t arrival_tail;
+	bool arrival_armed;
+	/* Per-datagram "already failed this datagram" marker used only by
+	 * the selection loop in rist_arrival_send_at(); reset for every
+	 * datagram and never read outside that function. */
+	bool arrival_skipped;
 
 	/* RTT statistics */
 	uint64_t last_rtt;

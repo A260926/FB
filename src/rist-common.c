@@ -33,6 +33,7 @@
 #include "config.h"
 #include "rist-thread.h"
 #include "rist-nack-select.h"
+#include "arrival-scheduler.h"
 #include "peer.h"
 #include <stdbool.h>
 #include "stdio-shim.h"
@@ -1728,6 +1729,20 @@ void rist_peer_authenticate(struct rist_peer *peer)
 	if (peer->peer_data)
 		peer->peer_data->authenticated = true;
 
+	/* A (re-)authenticated sender leg rejoins scheduling with a tail
+	 * starting at the current instant: discard any debt from before the
+	 * outage (so nothing is inherited even if no packet happened to be
+	 * sent while the leg was down) and re-arm at now without banking
+	 * idle send credit. No-op unless arrival scheduling is enabled and
+	 * the data peer has a rate configured. */
+	uint64_t arm_now = timestampNTP_u64();
+	rist_arrival_peer_reset(peer);
+	rist_arrival_peer_arm(peer, arm_now);
+	if (peer->peer_data && peer->peer_data != peer) {
+		rist_arrival_peer_reset(peer->peer_data);
+		rist_arrival_peer_arm(peer->peer_data, arm_now);
+	}
+
 	/* Re-auth means any prior caller rebind converged; clear the backoff so
 	 * the next outage retries promptly instead of from an ever-growing gap. */
 	peer->rebind_attempts = 0;
@@ -2812,6 +2827,12 @@ static void kill_peer(struct rist_peer *peer)
 	if (peer->peer_data && (current_state != peer->peer_data->dead && peer->peer_data->parent))
 		--peer->peer_data->parent->child_alive_count;
 	peer->dead_since = timestampNTP_u64();
+	/* A peer judged unusable drops its scheduling state. If it later
+	 * becomes eligible again it starts with a fresh tail at the
+	 * current instant - no inherited debt, no idle credit. */
+	rist_arrival_peer_reset(peer);
+	if (peer->peer_data && peer->peer_data != peer)
+		rist_arrival_peer_reset(peer->peer_data);
 }
 
 /* Listener-side cname re-association for a NAT source-port rebind.
@@ -3866,6 +3887,11 @@ protocol_bypass:
 					p->adv_peer_id, dead_time / RIST_CLOCK);
 		if (p->peer_data)
 			p->peer_data->dead = 0;
+		/* Re-entering the live set: any scheduling debt was dropped
+		 * when the peer was killed, so re-arm at the current instant. */
+		rist_arrival_peer_arm(p, now);
+		if (p->peer_data && p->peer_data != p)
+			rist_arrival_peer_arm(p->peer_data, now);
 	}
 	p->last_pkt_received = now;
 	if (ts_null_bytes)

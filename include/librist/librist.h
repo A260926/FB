@@ -17,6 +17,7 @@
 #include "logging.h"
 #include "librist_srp.h"
 #include "opt.h"
+#include "arrival.h"
 #include "oob.h"
 #include "headers.h"
 #include "tun.h"

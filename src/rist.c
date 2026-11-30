@@ -11,6 +11,7 @@
 #include "rist-private.h"
 #include "log-private.h"
 #include "udp-private.h"
+#include "arrival-scheduler.h"
 #include "vcs_version.h"
 #include "rist-thread.h"
 #include "proto/rist_time.h"
@@ -1442,6 +1443,23 @@ int rist_peer_create(struct rist_ctx *ctx, struct rist_peer **peer, const struct
 		}
 		apply_url_recovery_depth(cctx, ctx, config);
 		ret  =rist_sender_peer_create(ctx->sender_ctx, peer, config);
+		if (ret == 0 && ctx->sender_ctx->arrival_scheduling) {
+			/* Mode already enabled: new peers must satisfy the same
+			 * restrictions. A positive rate is required before
+			 * rist_start() (enforced again in rist_sender_start). */
+			struct rist_peer *data_peer = *peer;
+			if (rist_arrival_validate_peer(data_peer) < 0) {
+				/* A Simple-profile data peer has a companion RTCP
+				 * peer; remove both so a rejected create leaves no
+				 * half-wired peer behind. */
+				struct rist_peer *rtcp = data_peer->peer_rtcp;
+				if (rtcp)
+					rist_peer_remove(cctx, rtcp, NULL);
+				rist_peer_remove(cctx, data_peer, NULL);
+				*peer = NULL;
+				ret = -1;
+			}
+		}
 	}
 	else
 		return -1;
@@ -1575,6 +1593,17 @@ static int rist_sender_start(struct rist_sender *ctx)
 {
 	atomic_store_explicit(&ctx->common.profile_locked, true, memory_order_release);
 	pthread_mutex_lock(&ctx->mutex);
+	pthread_mutex_lock(&ctx->common.peerlist_lock);
+	if (ctx->arrival_scheduling &&
+	    rist_arrival_validate_context(ctx) < 0) {
+		/* Every participating peer needs a positive rate, and the
+		 * supported-configuration restrictions still have to hold.
+		 * Refuse to start rather than silently falling back. */
+		pthread_mutex_unlock(&ctx->common.peerlist_lock);
+		pthread_mutex_unlock(&ctx->mutex);
+		return -1;
+	}
+	pthread_mutex_unlock(&ctx->common.peerlist_lock);
 	if (!ctx->protocol_running) {
 		if (rist_thread_create(&ctx->common, &ctx->sender_thread, NULL, sender_pthread_protocol, (void *)ctx) != 0)
 		{
