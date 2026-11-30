@@ -130,7 +130,9 @@ libzimg_internal_la_SOURCES = \
 	src/zimg/unresize/unresize.cpp \
 	src/zimg/unresize/unresize.h \
 	src/zimg/unresize/unresize_impl.cpp \
-	src/zimg/unresize/unresize_impl.h
+	src/zimg/unresize/unresize_impl.h \
+	src/zimg/api/zimg_video.hpp \
+	src/zimg/video/tonemap.cpp
 
 libzimg_internal_la_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/src/zimg $(graphengineflags)
 libzimg_internal_la_LIBADD =
