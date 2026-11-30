@@ -1,0 +1,8 @@
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/CMakeFiles/funchook-static.dir
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/CMakeFiles/test.dir
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/_deps/capstone-build/CMakeFiles/capstone.dir
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/_deps/capstone-build/CMakeFiles/test.dir
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/_deps/capstone-build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/funchook/_deps/capstone-build/CMakeFiles/rebuild_cache.dir

@@ -86,6 +86,53 @@ Tested on some versions. Not tested in CI.
 
 * Windows arm64 (version 1.1.2)
 
+Bounded AArch64 trampoline builder
+----------------------------------
+
+On AArch64 the internal entry point
+
+```c
+int funchook_make_trampoline_checked(funchook_t *funchook,
+    ip_displacement_t *disp, const insn_t *func, size_t code_size,
+    uint32_t exit_live, insn_t *trampoline, size_t *trampoline_size);
+```
+
+(declared in `src/funchook_internal.h`, implemented in
+`src/arm64_liveness.c`) builds a trampoline from a bounded analysis region
+instead of sweeping instruction words linearly.  `funchook_make_trampoline()`
+keeps its historical signature and result layout and delegates to the same
+analysis with a conservative exit set.
+
+* `code_size` is the number of readable bytes starting at `func`.  It must be
+  non-zero, a multiple of four and cover at least the two instruction words
+  the patch region overwrites.  The analysis region is capped at
+  `MAX_INSN_CHECK_SIZE` words.
+* `exit_live` is a bitmap over x9..x15 (bits 9..15 only; other bits are
+  ignored).  It is the live-in set attached to every exit edge: falling off
+  the end of the region, branches whose target lies outside the region, and
+  `RET`/`ERET`/trap instructions.  A value still needed after the hook region
+  is reached must be included.
+* The result is written to the caller supplied `trampoline` buffer and
+  `*trampoline_size` receives the number of instruction words written.  The
+  literal pool keeps the fixed `LITERAL_POOL_OFFSET` layout.  On failure
+  `*trampoline_size` is set to zero, the source bytes are not modified, and
+  a later call on the same handle succeeds normally.
+* The analysis follows sequential flow, `B`, `B.cond`, `CBZ`/`CBNZ`,
+  `TBZ`/`TBNZ` and literal loads; `RET` ends a path.  Reachable `BL`, `BLR`,
+  `BR` and instructions whose register read/write set cannot be recovered are
+  reported as unsupported.  Bytes that are never reached (data between
+  instructions) are not decoded, so they do not cause failures.  Internal
+  branches back into the two overwritten instruction words are rejected
+  (`FUNCHOOK_ERROR_FOUND_BACK_JUMP`); other in-region targets are analysed
+  but are executed in place.
+* Liveness is a backwards fixpoint over the recovered graph, so both sides of
+  conditionals and loop back edges participate.  `Wn` and `Xn` name the same
+  value (writing `Wn` kills the old `Xn`), `MOVK` reads its old destination, and
+  memory base/index/writeback registers are accounted for.  Scratch registers
+  for each expansion and for the continuation jump are chosen from the registers
+  dead at the point where they are actually read, lowest first from x9; there
+  is no stack save and no re-use of a value that is still live.
+
 Unsupported Platforms
 ---------------------
 

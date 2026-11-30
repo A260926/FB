@@ -1,0 +1,10 @@
+#IncludeRegexLine: ^[ 	]*[#%][ 	]*(include|import)[ 	]*[<"]([^">]+)([">])
+
+#IncludeRegexScan: ^.*$
+
+#IncludeRegexComplain: ^$
+
+#IncludeRegexTransform: 
+
+/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/test/libfunchook_test_aarch64_gas.S
+

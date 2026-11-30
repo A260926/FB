@@ -1,0 +1,49 @@
+Start testing: Dec 01 06:29 JST
+----------------------------------------------------------
+1/1 Testing: funchook_test_static
+1/1 Test: funchook_test_static
+Command: "/Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/pristine/b/test/funchook_test_static"
+Directory: /Volumes/UserFBWorkspace/questions/FS14AA8B47E3A2U54355/attempts/20261130T161123083587Z/repo/.task-build/pristine/b/test
+"funchook_test_static" start time: Dec 01 06:29 JST
+Output:
+----------------------------------------------------------
+*** Skip tests changing executable compiled by Xcode 11.0 or upper on macOS. ***
+[1] test_funchook_int: get_val_in_dll
+[2] test_funchook_int: call_get_val_in_dll
+[3] test_funchook_int: jump_get_val_in_dll
+[4] test_funchook_uint64: arm64_test_adr
+[5] test_funchook_uint64: arm64_test_beq
+[6] test_funchook_uint64: arm64_test_bne
+[7] test_funchook_uint64: arm64_test_cbnz
+[8] test_funchook_uint64: arm64_test_cbz
+[9] test_funchook_uint64: arm64_test_ldr_w
+[10] test_funchook_uint64: arm64_test_ldr_x
+[11] test_funchook_uint64: arm64_test_ldrsw
+[12] test_funchook_uint64: arm64_test_ldr_s
+[13] test_funchook_uint64: arm64_test_ldr_d
+[14] test_funchook_uint64: arm64_test_ldr_q
+[15] test_funchook_uint64: arm64_test_prfm
+[16] test_funchook_uint64: arm64_test_tbnz
+[17] test_funchook_uint64: arm64_test_tbz
+[18] test_hook_open_and_fopen
+ERROR: failed to install open and fopen hooks. (Failed to unprotect memory 0x184ac0000 (size=16384, prot=read,write) <- 0x184ac1a90 (size=8, error=Permission denied))
+[19] test_hook_many_funcs
+........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+[20] test_prehook: func_info
+[21] test_prehook: long_args
+[22] test_prehook: double_args
+[23] test_prehook: mixed_args
+[24] test_prehook: fastcall_args
+[25] test_cpp: thiscall
+[26] test_cpp: exception in prehook
+1 of 26 tests are failed.
+ERROR
+<end of output>
+Test time =   0.17 sec
+----------------------------------------------------------
+Test Failed.
+"funchook_test_static" end time: Dec 01 06:29 JST
+"funchook_test_static" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 01 06:29 JST

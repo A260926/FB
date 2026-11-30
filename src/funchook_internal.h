@@ -167,6 +167,19 @@ void *funchook_resolve_func(funchook_t *funchook, void *func);
 
 /* Functions in funchook_{CPU_NAME}.c */
 int funchook_make_trampoline(funchook_t *funchook, ip_displacement_t *disp, const insn_t *func, insn_t *trampoline, size_t *trampoline_size);
+#if defined(CPU_ARM64)
+/*
+ * Bounded, liveness-aware trampoline builder (src/arm64_liveness.c).
+ *
+ * code_size is the number of readable bytes from func (non-zero multiple of 4,
+ * covering at least the two instructions the original entry relocates).
+ * exit_live is the set of x9..x15 values may still be read after control
+ * leaves the analysis region; only bits 9..15 are honoured.  The result is
+ * written to trampoline / *trampoline_size exactly like the original entry.
+ * On failure *trampoline_size is zero and the source bytes are not modified.
+ */
+int funchook_make_trampoline_checked(funchook_t *funchook, ip_displacement_t *disp, const insn_t *func, size_t code_size, uint32_t exit_live, insn_t *trampoline, size_t *trampoline_size);
+#endif
 int funchook_fix_code(funchook_t *funchook, funchook_entry_t *entry, const ip_displacement_t *disp);
 #ifdef CPU_X86_64
 int funchook_page_avail(funchook_t *funchook, funchook_page_t *page, int idx, uint8_t *addr, ip_displacement_t *disp);

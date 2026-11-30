@@ -172,14 +172,27 @@ set(FUNCHOOK_SOURCES src/funchook.c src/arch_${FUNCHOOK_CPU}.c src/os_${FUNCHOOK
 
 # Local task contract: target builds must compile the submitted production module.
 option(TASK_REQUIRE_LIVENESS "Build the checked AArch64 production module" OFF)
-if(TASK_REQUIRE_LIVENESS)
-  if(NOT FUNCHOOK_CPU STREQUAL "arm64")
-    message(FATAL_ERROR "checked liveness requires arm64")
+if(TASK_REQUIRE_LIVENESS AND NOT FUNCHOOK_CPU STREQUAL "arm64")
+  message(FATAL_ERROR "checked liveness requires arm64")
+endif()
+
+# The checked builder is part of normal arm64 builds as well: it becomes the
+# implementation behind funchook_make_trampoline() and the checked entry.
+if(FUNCHOOK_CPU STREQUAL "arm64")
+  if(TASK_REQUIRE_LIVENESS)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64_liveness.h")
+      message(FATAL_ERROR "missing src/arm64_liveness.h")
+    endif()
   endif()
-  if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64_liveness.h")
-    message(FATAL_ERROR "missing src/arm64_liveness.h")
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/arm64_liveness.c")
+    list(APPEND FUNCHOOK_SOURCES src/arm64_liveness.c src/arm64_liveness.h)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/liveness_checked.c")
+      # The checked routine is part of the library so the fixed consumer can
+      # link it from there.
+      list(APPEND FUNCHOOK_SOURCES examples/liveness_checked.c)
+    endif()
+    add_compile_definitions(FUNCHOOK_ARM64_LIVENESS)
   endif()
-  list(APPEND FUNCHOOK_SOURCES src/arm64_liveness.c src/arm64_liveness.h)
 endif()
 
 
@@ -230,7 +243,10 @@ function (add_funchook_library target_name target_type)
   add_library(${target_name} ${target_type} ${FUNCHOOK_SOURCES})
   set_target_properties(${target_name} PROPERTIES ${FUNCHOOK_PROPERTIES})
   target_include_directories(${target_name} PUBLIC include)
-  target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}) # to include config.h
+  target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src) # to include config.h
+  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/liveness_checked.c")
+    target_include_directories(${target_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/task_support)
+  endif ()
   target_link_libraries(${target_name} PRIVATE ${FUNCHOOK_DEPS})
   if (HAVE_FVISIBILITY_HIDDEN)
     target_compile_options(${target_name} PRIVATE -fvisibility=hidden)
