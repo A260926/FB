@@ -70,6 +70,9 @@ class Film {
     void AddSplat(const Point2f &p, Spectrum v);
     void WriteImage(Float splatScale = 1);
     void Clear();
+    // Replica-exchange MLT needs to reject films that clamp individual
+    // sample values; the new single-stay settlement cannot express that.
+    Float GetMaxSampleLuminance() const { return maxSampleLuminance; }
 
     // Film Public Data
     const Point2i fullResolution;

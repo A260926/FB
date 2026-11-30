@@ -34,6 +34,7 @@
 // integrators/mlt.cpp*
 #include "integrators/mlt.h"
 #include "integrators/bdpt.h"
+#include "integrators/replica_exchange.h"
 #include "scene.h"
 #include "film.h"
 #include "sampler.h"
@@ -44,6 +45,10 @@
 #include "paramset.h"
 #include "sampling.h"
 #include "progressreporter.h"
+#include "../../task_support/replica_contract.h"
+#include <cmath>
+#include <limits>
+#include <mutex>
 
 namespace pbrt {
 
@@ -54,6 +59,12 @@ static const int cameraStreamIndex = 0;
 static const int lightStreamIndex = 1;
 static const int connectionStreamIndex = 2;
 static const int nSampleStreams = 3;
+
+// Replica-exchange transfer rules are declared in
+// integrators/replica_exchange.h and implemented in
+// integrators/replica_exchange.cpp so that tests can exercise them
+// independently of any rendering.
+
 
 // MLTSampler Method Definitions
 Float MLTSampler::Get1D() {
@@ -209,6 +220,179 @@ void MLTIntegrator::Render(const Scene &scene) {
         const int progressFrequency = 32768;
         ProgressReporter progress(nTotalMutations / progressFrequency,
                                   "Rendering");
+
+        if (replicaExchange) {
+            // Optional two-temperature mode: every original work chain keeps
+            // its bootstrap-selected depth and carries independent cold and
+            // hot samples of that state through the same number of local
+            // proposals as ordinary MLT. Only the cold slot settles to film.
+            std::mutex statsMutex;
+            ReplicaExchangeStats localStats;
+            localStats.enabledRenders = 1;
+            localStats.exchangeInterval = (uint64_t)exchangeInterval;
+
+            // Do not enter meaningless chains when the bootstrap has no
+            // radiance at all (no usable lights or an all-black scene).
+            if (!(b > 0)) {
+                AccumulateReplicaExchangeStats(localStats);
+                camera->film->WriteImage(b / mutationsPerPixel);
+                return;
+            }
+
+            // Hot initial states are drawn, per depth, from the bootstrap
+            // samples of that depth with probability proportional to
+            // sqrt(Y). Precompute one distribution per depth.
+            std::vector<std::unique_ptr<Distribution1D>> hotDepthDistr(
+                maxDepth + 1);
+            for (int d = 0; d <= maxDepth; ++d) {
+                std::vector<Float> weights(nBootstrapSamples, 0);
+                for (int k = d; k < nBootstrapSamples; k += maxDepth + 1)
+                    weights[k] = ReplicaTargetDensity(bootstrapWeights[k], 1);
+                hotDepthDistr[d].reset(
+                    new Distribution1D(&weights[0], nBootstrapSamples));
+            }
+
+            // Independent random sources for exchange decisions, one per
+            // chain, so they cannot disturb (or be disturbed by) the
+            // per-chain proposal/acceptance RNG.
+            struct ReplicaState {
+                // MLTSampler is non-movable (virtual destructor), so hold it
+                // behind a pointer; exchanging states swaps the two unique
+                // pointers along with the cached raster and spectrum.
+                std::unique_ptr<MLTSampler> sampler;
+                Point2f p;
+                Spectrum L;
+                ReplicaState(int mutationsPerPixel, int rngIndex, Float sigma,
+                             Float largeStepProbability, int streamCount)
+                    : sampler(new MLTSampler(mutationsPerPixel, rngIndex,
+                                             sigma, largeStepProbability,
+                                             streamCount)) {}
+            };
+
+            ParallelFor([&](int i) {
+                int64_t nChainMutations =
+                    std::min((i + 1) * nTotalMutations / nChains,
+                             nTotalMutations) -
+                    i * nTotalMutations / nChains;
+                MemoryArena arena;
+
+                // Cold replica: same bootstrap state selection as MLT. The
+                // hot replica draws its own bootstrap state, weighted by
+                // sqrt(Y) within the same depth.
+                RNG rng(i);
+                RNG exchangeRng(uint64_t(0x9e3779b97f4a7c15ULL) *
+                                uint64_t(i + 1));
+                int bootstrapIndex =
+                    bootstrap.SampleDiscrete(rng.UniformFloat());
+                int depth = bootstrapIndex % (maxDepth + 1);
+                // Draw the hot initial state from the same depth with
+                // probability proportional to sqrt(Y), using an independent
+                // RNG so the cold bootstrap choice and the proposal stream
+                // are unaffected. If no sample of this depth carries
+                // radiance there is no meaningful hot state; fall back to
+                // the cold state (its target density is zero, so the local
+                // rule simply accepts every proposal until one is lit).
+                RNG hotRng(uint64_t(0xd1b54a32d192ed03ULL) * uint64_t(i + 1));
+                int hotBootstrapIndex = bootstrapIndex;
+                if (hotDepthDistr[depth]->funcInt > 0)
+                    hotBootstrapIndex = hotDepthDistr[depth]->SampleDiscrete(
+                        hotRng.UniformFloat());
+
+                ReplicaState cold(mutationsPerPixel, bootstrapIndex, sigma,
+                                  largeStepProbability, nSampleStreams);
+                {
+                    Point2f pCold;
+                    cold.L = L(scene, arena, lightDistr, lightToIndex,
+                               *cold.sampler, depth, &pCold);
+                    cold.p = pCold;
+                }
+                ReplicaState hot(mutationsPerPixel, hotBootstrapIndex, sigma,
+                                 largeStepProbability, nSampleStreams);
+                {
+                    Point2f pHot;
+                    hot.L = L(scene, arena, lightDistr, lightToIndex,
+                              *hot.sampler, depth, &pHot);
+                    hot.p = pHot;
+                }
+
+                // Each replica's local acceptance tests use its own target
+                // density. Neither slot's sampler-handling RNG is touched by
+                // exchange decisions.
+                auto localStep = [&](ReplicaState &state, int slot,
+                                     uint64_t &accepted) {
+                    state.sampler->StartIteration();
+                    Point2f pProposed;
+                    Spectrum LProposed = L(scene, arena, lightDistr,
+                                           lightToIndex, *state.sampler,
+                                           depth, &pProposed);
+                    Float accept = ReplicaLocalAcceptance(
+                        state.L.y(), LProposed.y(), slot);
+                    if (rng.UniformFloat() < accept) {
+                        state.p = pProposed;
+                        state.L = LProposed;
+                        state.sampler->Accept();
+                        ++accepted;
+                        if (slot == 0) ++acceptedMutations;
+                    } else
+                        state.sampler->Reject();
+                    if (slot == 0) ++totalMutations;
+                };
+
+                uint64_t localProposed[2] = {0, 0};
+                uint64_t localAccepted[2] = {0, 0};
+                uint64_t exchangeAttempts = 0, exchangeAccepted = 0;
+                uint64_t coldSettlements = 0;
+
+                for (int64_t j = 0; j < nChainMutations; ++j) {
+                    localStep(cold, 0, localAccepted[0]);
+                    localStep(hot, 1, localAccepted[1]);
+                    ++localProposed[0];
+                    ++localProposed[1];
+
+                    // Every exchangeInterval composite rounds, after both
+                    // local proposals have completed, optionally exchange
+                    // the two accepted states. Temperatures stay with slots.
+                    if ((j + 1) % exchangeInterval == 0) {
+                        ++exchangeAttempts;
+                        Float pExchange = ReplicaExchangeAcceptance(
+                            cold.L.y(), hot.L.y());
+                        if (exchangeRng.UniformFloat() < pExchange) {
+                            ++exchangeAccepted;
+                            std::swap(cold.sampler, hot.sampler);
+                            std::swap(cold.L, hot.L);
+                            std::swap(cold.p, hot.p);
+                        }
+                    }
+
+                    // Settle only the cold replica once per composite round,
+                    // after the local transitions (and any exchange).
+                    film.AddSplat(cold.p,
+                                  cold.L.y() > 0 ? cold.L * (1 / cold.L.y())
+                                                 : Spectrum(0.f));
+                    ++coldSettlements;
+
+                    if ((i * nTotalMutations / nChains + j) %
+                            progressFrequency ==
+                        0)
+                        progress.Update();
+                    arena.Reset();
+                }
+
+                {
+                    std::lock_guard<std::mutex> lock(statsMutex);
+                    localStats.completedRounds += nChainMutations;
+                    localStats.localProposals[0] += localProposed[0];
+                    localStats.localProposals[1] += localProposed[1];
+                    localStats.localAccepted[0] += localAccepted[0];
+                    localStats.localAccepted[1] += localAccepted[1];
+                    localStats.exchangeAttempts += exchangeAttempts;
+                    localStats.exchangeAccepted += exchangeAccepted;
+                    localStats.coldSettlements += coldSettlements;
+                }
+            }, nChains);
+            progress.Done();
+            AccumulateReplicaExchangeStats(localStats);
+        } else {
         ParallelFor([&](int i) {
             int64_t nChainMutations =
                 std::min((i + 1) * nTotalMutations / nChains, nTotalMutations) -
@@ -259,6 +443,7 @@ void MLTIntegrator::Render(const Scene &scene) {
             }
         }, nChains);
         progress.Done();
+        }
     }
 
     // Store final image computed with MLT
@@ -274,12 +459,29 @@ MLTIntegrator *CreateMLTIntegrator(const ParamSet &params,
     Float largeStepProbability =
         params.FindOneFloat("largestepprobability", 0.3f);
     Float sigma = params.FindOneFloat("sigma", .01f);
+    bool replicaExchange = params.FindOneBool("replicaexchange", false);
+    int exchangeInterval = params.FindOneInt("exchangeinterval", 8);
     if (PbrtOptions.quickRender) {
         mutationsPerPixel = std::max(1, mutationsPerPixel / 16);
         nBootstrap = std::max(1, nBootstrap / 16);
     }
+    if (replicaExchange && exchangeInterval <= 0) {
+        Error("\"exchangeinterval\" must be positive when "
+              "\"replicaexchange\" is enabled; got %d.",
+              exchangeInterval);
+        return nullptr;
+    }
+    if (replicaExchange && camera && camera->film &&
+        std::isfinite(camera->film->GetMaxSampleLuminance())) {
+        Error("Replica-exchange MLT requires an image film without a finite "
+              "\"maxsampleluminance\" (got %f): the single-stay settlement "
+              "cannot preserve the old two-state splat's per-item clamping.",
+              camera->film->GetMaxSampleLuminance());
+        return nullptr;
+    }
     return new MLTIntegrator(camera, maxDepth, nBootstrap, nChains,
-                             mutationsPerPixel, sigma, largeStepProbability);
+                             mutationsPerPixel, sigma, largeStepProbability,
+                             replicaExchange, exchangeInterval);
 }
 
 }  // namespace pbrt

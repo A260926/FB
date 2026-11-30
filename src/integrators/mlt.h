@@ -109,14 +109,17 @@ class MLTIntegrator : public Integrator {
     // MLTIntegrator Public Methods
     MLTIntegrator(std::shared_ptr<const Camera> camera, int maxDepth,
                   int nBootstrap, int nChains, int mutationsPerPixel,
-                  Float sigma, Float largeStepProbability)
+                  Float sigma, Float largeStepProbability,
+                  bool replicaExchange = false, int exchangeInterval = 8)
         : camera(camera),
           maxDepth(maxDepth),
           nBootstrap(nBootstrap),
           nChains(nChains),
           mutationsPerPixel(mutationsPerPixel),
           sigma(sigma),
-          largeStepProbability(largeStepProbability) {}
+          largeStepProbability(largeStepProbability),
+          replicaExchange(replicaExchange),
+          exchangeInterval(exchangeInterval) {}
     void Render(const Scene &scene);
     Spectrum L(const Scene &scene, MemoryArena &arena,
                const std::unique_ptr<Distribution1D> &lightDistr,
@@ -131,6 +134,10 @@ class MLTIntegrator : public Integrator {
     const int nChains;
     const int mutationsPerPixel;
     const Float sigma, largeStepProbability;
+    // Optional replica-exchange (two-temperature) mode. Temperatures are
+    // properties of the chain slots, not of the exchanged sample states.
+    const bool replicaExchange;
+    const int exchangeInterval;
 };
 
 MLTIntegrator *CreateMLTIntegrator(const ParamSet &params,
