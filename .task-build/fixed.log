@@ -1,0 +1,4 @@
+FIXED lost_update_and_replay COMPLETE
+FIXED normal_reduction_budget_error COMPLETE
+FIXED native_shrink COMPLETE
+FIXED_CONSUMER_COMPLETE

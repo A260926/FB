@@ -1,0 +1,37 @@
+CASE exploration lost_update_random_shrink checks=7
+CASE exploration atomic_control checks=3
+CASE exploration independent_one_class checks=2
+CASE exploration pure_reads_commute checks=2
+CASE exploration same_lane_order_kept checks=2
+CASE exploration dynamic_footprint checks=5
+CASE exploration exhaustive_split_oracle checks=9
+CASE exploration exhaustive_atomic_oracle checks=8
+CASE exploration exhaustive_dynamic_oracle checks=8
+CASE exploration incomplete_budget checks=5
+CASE exploration incomplete_prefix checks=4
+CASE exploration runtime_error checks=2
+CASE exploration sibling_isolation checks=12
+CASE exploration four_lanes checks=2
+CASE exploration empty_plan_passes checks=3
+CASE exploration factory_null_error checks=1
+CASE exploration lane_count_error checks=1
+GROUP exploration cases=17 checks=76 COMPLETE
+CASE reduction irrelevant_command_shrunk checks=4
+CASE reduction rerun_after_shrink checks=7
+CASE reduction budget_exhausted_not_pass checks=5
+CASE reduction only_real_failures_accepted checks=3
+CASE reduction error_child_not_accepted checks=3
+GROUP reduction cases=5 checks=22 COMPLETE
+CASE replay matched checks=3
+CASE replay tampered_identity checks=1
+CASE replay missing_step checks=1
+CASE replay extra_suffix checks=1
+CASE replay wrong_position checks=1
+CASE replay different_system checks=1
+CASE replay action_budget checks=4
+CASE replay prefix_budget checks=2
+CASE replay action_failure checks=6
+CASE replay empty_finish_failure checks=2
+CASE replay runtime_error checks=1
+GROUP replay cases=11 checks=23 COMPLETE
+TARGET_COMPLETE cases=33

@@ -11,3 +11,40 @@
 Add `examples/cooperative_demo.cpp` with `int cooperative_demo()` (no main). This local example must build a finite client, call the public check and replay entries, assert the returned results, and return 0 on normal completion. The supplied example main links this file separately and records return only after the function returns. Document how to run it through `bash task_support/run.sh target`; footprint declarations must cover shared data used to describe the next action as well as its execution. Do not replace the fixed consumers or baseline with model-provided checks. Add your broader tests in `test/cooperative_contract.cpp` as described in the prompt.
 
 The fixed consumer tests a two-phase lost update and strict replay/tampering, atomic update pass, one independent equivalence class, incomplete budgets, ordinary exceptions, and a native shrink tree removing an irrelevant command. These small client fixtures contain no search implementation. The broader dynamic-footprint and exhaustive-oracle tests remain required from the implementation author.
+
+## Reduction and the footprint precondition
+
+The scheduler is deterministic and reduces by conflict-driven partial order. Same-lane actions are always ordered. Two actions from different lanes commute exactly when neither write set intersects the other action's read set or write set; the implementation explores one representative per Mazurkiewicz trace using a persistent set computed from the actions and footprints announced at the current prefix, plus sleep sets carried down the DFS. Because the persistent set and sleep set are recomputed from `next()` at every visited prefix, actions that appear only later and footprints that change after an execution participate directly; no first-execution footprint is cached for static pruning.
+
+This is correct **only if every action's declared `reads`/`writes` honestly cover all shared state it touches**. Footprints must include the shared resources read or written while *describing* the next action (for example, a `mode` flag that changes which step is returned), not just the resources touched inside `execute`. An under-declared footprint may let the scheduler commute two actions that actually conflict, which can hide a real interleaving; an over-declared footprint is safe but explores more. Resource IDs are opaque client-defined `std::uint64_t` values.
+
+Small exhaustive oracles in `test/cooperative_contract.cpp` enumerate every interleaving without reduction and compare the set of reachable terminal states and failures against the reduced scheduler, so the reduction is validated by reachability rather than by counting nodes.
+
+## Example
+
+`examples/cooperative_demo.cpp` builds a local two-lane counter with a non-atomic read/modify/write, calls `rc::cooperative::check` to find the lost update, then calls `rc::cooperative::replay` on the returned witness, and finally checks that an atomic variant passes:
+
+```cpp
+namespace co = rc::cooperative;
+
+const rc::Random random(20261201);
+const co::Limits limits = {64, 1000000};
+const co::Result result =
+    co::check(planGenerator(), random, 10,
+              [](const co::Plan &plan) {
+                return std::unique_ptr<co::System>(new SharedCounter(plan));
+              },
+              limits);
+if (result.status != co::Status::failure) return 1;
+if (co::replay(factory(), result.witness, limits).status !=
+    co::ReplayStatus::matched)
+  return 1;
+```
+
+The demo has no `main`; `task_support/example_main.cpp` supplies it. Run the whole target suite (contract tests, demo, fixed consumer, and the original serial generation/shrinking baseline) with:
+
+```sh
+bash task_support/run.sh target
+```
+
+Each run rebuilds from the current production sources under `src/`, including the non-inline `src/Cooperative.cpp`.
