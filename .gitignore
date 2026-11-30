@@ -43,6 +43,9 @@ Makefile.in
 # Meson
 /subprojects
 
+# Task build outputs
+/.task-build/
+
 # Track fixed public source and fixtures required by the prepared snapshot.
 !/.gitignore
 !/vendor/

@@ -617,6 +617,26 @@ void ass_set_cache_limits(ASS_Renderer *priv, int glyph_max,
 ASS_Image *ass_render_frame(ASS_Renderer *priv, ASS_Track *track,
                             long long now, int *detect_change);
 
+/**
+ * \brief Toggle local-plane karaoke (\kf) fill splitting.
+ *
+ * Disabled by default, in which case rendering is unchanged.  When enabled,
+ * the \kf primary/secondary fill boundary is a vertical line defined on the
+ * untransformed text plane and transformed together with every glyph
+ * (scale, shear, \frz, \frx/\fry and perspective): a fill pixel whose
+ * center inverse-maps to a local x below the boundary uses the primary
+ * color, the secondary color otherwise.  The legacy angle-range color swap
+ * is not applied.  Only \kf fill color assignment changes; \k, \ko,
+ * timing, outlines, shadows, geometry, blur, alpha and plain subtitles are
+ * unaffected.  The switch is per renderer and takes effect on the next
+ * ass_render_frame() call.
+ *
+ * \param priv renderer handle
+ * \param enabled 0 for the legacy screen-space split, non-zero for the
+ *                local-plane split
+ */
+void ass_set_karaoke_local(ASS_Renderer *priv, int enabled);
+
 
 /*
  * The following functions operate on track objects and do not need

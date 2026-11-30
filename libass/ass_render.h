@@ -54,6 +54,10 @@ typedef struct {
     CompositeHashValue *source;
     unsigned char *buffer;
     size_t ref_count;
+    // Set for local-plane karaoke split images, whose coverage buffer is a
+    // private per-frame allocation rather than a pointer into a cached
+    // bitmap; change detection must compare their contents, not pointers.
+    int karaoke_split;
 } ASS_ImagePriv;
 
 typedef struct {
@@ -75,6 +79,9 @@ typedef struct {
     ASS_ShapingLevel shaper;
     int selective_style_overrides; // ASS_OVERRIDE_* flags
 
+    // local-plane \kf karaoke split (off by default; see ass_karaoke.h)
+    int karaoke_local;
+
     char *default_font;
     char *default_family;
 } ASS_Settings;
@@ -95,6 +102,18 @@ typedef enum {
     EF_KARAOKE_KO
 } Effect;
 
+// Per-glyph local-plane \kf classification state (see ass_karaoke.h).
+// Outline control points are in FreeType 26.6 units on the local text
+// plane; the color boundary is the vertical line x == boundary_x.
+typedef struct ass_karaoke_plane {
+    double m[3][3];            // local text plane -> screen pixels
+    double boundary_x;         // local text plane coordinate (1/64 px)
+    bool active;               // participates in a local-plane \kf split
+} ASS_KaraokePlane;
+
+// Opaque collection of source glyph planes for one combined bitmap.
+struct karaoke_local_planes;
+
 // describes a combined bitmap
 typedef struct {
     FilterDesc filter;
@@ -108,6 +127,9 @@ typedef struct {
 
     // karaoke origin: screen coordinate of leftmost post-transform control point x in subpixels
     int32_t leftmost_x;
+
+    // local-plane \kf split planes of the source glyphs (one frame only)
+    struct karaoke_local_planes *karaoke;
 
     size_t bitmap_count, max_bitmap_count;
     BitmapRef *bitmaps;
@@ -175,6 +197,12 @@ typedef struct glyph_info {
 
     ASS_Vector shift;
     Bitmap *bm, *bm_o;
+
+    // local-plane \kf classification plane, allocated per rendered frame
+    ASS_KaraokePlane *karaoke_plane;
+    // color boundary relative to the glyph origin, in scaled layout 26.6
+    // units; converted to raw outline units when stored in the plane
+    double karaoke_boundary;
 
     // next glyph in this cluster
     struct glyph_info *next;

@@ -1022,7 +1022,7 @@ void ass_apply_transition_effects(RenderContext *state)
  * 2. sets effect_timing for all glyphs to x coordinate of the border line between the left and right karaoke parts
  * (left part is filled with PrimaryColour, right one - with SecondaryColour).
  */
-void ass_process_karaoke_effects(RenderContext *state)
+void ass_process_karaoke_effects(RenderContext *state, bool local_karaoke)
 {
     TextInfo *text_info = &state->text_info;
     long long tm_current = state->renderer->time - state->event->Start;
@@ -1087,7 +1087,9 @@ void ass_process_karaoke_effects(RenderContext *state)
             int x_end = last_visible->pos.x + last_visible->advance.x;
             double dt = (double) (tm_current - tm_start) / (tm_end - tm_start);
             double frz = fmod(start->frz, 360);
-            if (frz > 90 && frz < 270) {
+            // Local-plane mode never exchanges the fill colors; the
+            // direction is decided on the untransformed text plane.
+            if (!local_karaoke && frz > 90 && frz < 270) {
                 // Fill from right to left
                 dt = 1 - dt;
                 for (GlyphInfo *info = start; info < end; info++) {

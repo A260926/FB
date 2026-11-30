@@ -34,6 +34,7 @@
 #include "ass_parse.h"
 #include "ass_priv.h"
 #include "ass_shaper.h"
+#include "ass_karaoke.h"
 
 #define MAX_GLYPHS_INITIAL 1024
 #define MAX_LINES_INITIAL 64
@@ -231,6 +232,40 @@ static ASS_Image *my_draw_bitmap(unsigned char *bitmap, int bitmap_w,
     ass_cache_inc_ref(source);
     img->buffer = source ? NULL : bitmap;
     img->ref_count = 0;
+    img->karaoke_split = 0;
+
+    return &img->result;
+}
+
+/**
+ * \brief Create an ASS_Image referencing a private coverage buffer.
+ * Used by the local-plane karaoke split: data may point inside a larger
+ * private allocation; owner (possibly NULL) is released when the image is
+ * freed.  All images sharing one allocation belong to a single frame and
+ * are released together, with exactly one of them holding the owner.
+ */
+ASS_Image *ass_draw_karaoke_bitmap(unsigned char *data,
+                                   unsigned char *owner,
+                                   int bitmap_w, int bitmap_h, int stride,
+                                   int dst_x, int dst_y, uint32_t color)
+{
+    ASS_ImagePriv *img = malloc(sizeof(ASS_ImagePriv));
+    if (!img) {
+        ass_aligned_free(owner);
+        return NULL;
+    }
+    img->result.next = NULL;
+    img->source = NULL;
+    img->buffer = owner;
+    img->ref_count = 0;
+    img->karaoke_split = 1;
+    img->result.w = bitmap_w;
+    img->result.h = bitmap_h;
+    img->result.stride = stride;
+    img->result.bitmap = data;
+    img->result.color = color;
+    img->result.dst_x = dst_x;
+    img->result.dst_y = dst_y;
 
     return &img->result;
 }
@@ -867,10 +902,19 @@ static ASS_Image *render_text(RenderContext *state)
                                  info->c[1], 0, 1000000, tail,
                                  IMAGE_TYPE_CHARACTER, info->image);
         } else if (info->effect_type == EF_KARAOKE_KF) {
-            tail =
-                render_glyph(state, info->bm, info->x, info->y, info->c[0],
-                             info->c[1], info->effect_timing, tail,
-                             IMAGE_TYPE_CHARACTER, info->image);
+            if (ass_karaoke_local_enabled(state->renderer) && info->karaoke)
+                // Local-plane split: classify fill pixels through the
+                // glyph planes; outline/shadow above stay monochrome.
+                tail =
+                    ass_karaoke_local_render_glyph(
+                        state, info, info->bm, info->x, info->y,
+                        info->c[0], info->c[1], tail,
+                        IMAGE_TYPE_CHARACTER, info->image);
+            else
+                tail =
+                    render_glyph(state, info->bm, info->x, info->y, info->c[0],
+                                 info->c[1], info->effect_timing, tail,
+                                 IMAGE_TYPE_CHARACTER, info->image);
         } else
             tail =
                 render_glyph(state, info->bm, info->x, info->y, info->c[0],
@@ -879,6 +923,19 @@ static ASS_Image *render_text(RenderContext *state)
 
     *tail = 0;
     blend_vector_clip(state, head);
+
+    // The split planes are per-frame data; the emitted images own their
+    // private masks and no longer need the classification state.
+    for (unsigned i = 0; i < n_bitmaps; i++)
+        ass_karaoke_local_clear(&bitmaps[i]);
+    for (int i = 0; i < state->text_info.length; i++) {
+        GlyphInfo *glyph = state->text_info.glyphs + i;
+        while (glyph) {
+            free(glyph->karaoke_plane);
+            glyph->karaoke_plane = NULL;
+            glyph = glyph->next;
+        }
+    }
 
     return head;
 }
@@ -1403,6 +1460,12 @@ get_bitmap_glyph(RenderContext *state, GlyphInfo *info,
 
     if (info->effect_type == EF_KARAOKE_KF)
         ass_outline_update_min_transformed_x(&info->outline->outline[0], m, leftmost_x);
+
+    // Local-plane \kf: remember the exact fill transform before
+    // quantize_transform() mutates the matrix for bitmap cache lookups.
+    if (ass_karaoke_local_enabled(render_priv) &&
+        info->effect_type == EF_KARAOKE_KF)
+        ass_karaoke_local_attach_glyph(info, m);
 
     BitmapHashKey key;
     key.outline = info->outline;
@@ -2548,6 +2611,12 @@ static void render_and_combine_glyphs(RenderContext *state,
             if (!info->bm && !info->bm_o)
                 continue;
 
+            // Local-plane \kf: keep this glyph's split plane apart from the
+            // others instead of deriving the split from the combined box.
+            if (ass_karaoke_local_enabled(render_priv) &&
+                info->effect_type == EF_KARAOKE_KF)
+                ass_karaoke_local_add(current_info, info, info->bm, pos);
+
             if (current_info->bitmap_count >= current_info->max_bitmap_count) {
                 size_t new_size = 2 * current_info->max_bitmap_count;
                 if (!ASS_REALLOC_ARRAY(current_info->bitmaps, new_size))
@@ -2857,7 +2926,12 @@ ass_render_event(RenderContext *state, ASS_Event *event,
     wrap_lines_smart(state, max_text_width);
 
     // depends on glyph x coordinates being monotonous within runs, so it should be done before reorder
-    ass_process_karaoke_effects(state);
+    // The local-plane pass runs first: it needs the per-word durations in
+    // effect_timing that the legacy pass replaces with screen positions.
+    if (ass_karaoke_local_enabled(render_priv))
+        ass_karaoke_local_prepare(state);
+    ass_process_karaoke_effects(
+        state, ass_karaoke_local_enabled(render_priv));
 
     reorder_text(state);
 
@@ -3293,8 +3367,20 @@ static int ass_image_compare(ASS_Image *i1, ASS_Image *i2)
         return 2;
     if (i1->color != i2->color)
         return 2;
-    if (i1->bitmap != i2->bitmap)
+    ASS_ImagePriv *p1 = (ASS_ImagePriv *) i1;
+    ASS_ImagePriv *p2 = (ASS_ImagePriv *) i2;
+    if (p1->karaoke_split || p2->karaoke_split) {
+        // Split images hold private per-frame masks, so compare contents
+        // rather than (necessarily different) buffer pointers.
+        if (!p1->karaoke_split || !p2->karaoke_split)
+            return 2;
+        for (int y = 0; y < i1->h; y++)
+            if (memcmp(i1->bitmap + y * i1->stride,
+                       i2->bitmap + y * i2->stride, i1->w))
+                return 2;
+    } else if (i1->bitmap != i2->bitmap) {
         return 2;
+    }
     if (i1->dst_x != i2->dst_x)
         return 1;
     if (i1->dst_y != i2->dst_y)

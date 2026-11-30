@@ -42,6 +42,51 @@ and there are no stability guarantees for these manual defines.
   - `2` enable additional asserts that may seriously impact performance
   - `3` additionally assert assumptions usually pledged to the compiler for optimization purposes
 
+Local-plane karaoke (`ass_set_karaoke_local`)
+---------------------------------------------
+
+`void ass_set_karaoke_local(ASS_Renderer *renderer, int enabled)` toggles a
+per-renderer mode for the `\kf` karaoke fill split. It is **disabled by
+default**; while disabled every frame is bit-for-bit identical to a build
+without the feature, and `\k`, `\ko`, karaoke timing and ordinary subtitles
+behave exactly as before.
+
+When enabled, only the **fill color assignment of `\kf`** changes. Outlines,
+shadows, glyph geometry, blur and alpha are untouched.
+
+- In legacy mode the two fill colors are separated by a vertical line in
+  screen coordinates, and the primary/secondary colors are swapped for a
+  `\frz` angle between 90 and 270 degrees.
+- In local mode the color boundary is a single vertical line defined on the
+  **untransformed text plane** of each karaoke word. It is carried through
+  the same transform as every glyph — `\fscx/\fscy` scale, `\fax/\fay`
+  shear, `\frz`, `\frx/\fry` and the perspective projection. For each fill
+  pixel the screen pixel center is inverse-mapped through its source
+  glyph’s own projective matrix: when the resulting local `x` is below the
+  boundary the pixel uses the primary color, otherwise the secondary color.
+  No angle-based color swap is performed.
+
+Coordinate and timing conventions:
+
+- Progress still uses each syllable’s shaped horizontal advance and the
+  time relative to the Dialogue start, exactly like legacy `\kf`.
+- The boundary coordinate lives on the glyph’s local text plane in FreeType
+  26.6 fixed-point units, relative to the glyph origin — the same space the
+  glyph outline and its transform matrix use.
+- All glyphs of one syllable share one text-plane progress line; different
+  syllables, different in-syllable transforms and bidirectional runs are
+  classified through their own planes rather than from the final bitmap
+  bounding box.
+- At the start time a word is entirely secondary and at the end time
+  entirely primary.
+
+Cached glyph and composite bitmaps remain shared and are never modified in
+place: the split produces private per-frame coverage masks, and coverage is
+conserved (the primary and secondary masks merge to the single-color
+coverage, including after rectangular, vector and inverse clipping).
+Toggling the switch, seeking backwards or interleaving two renderers each
+produce the correct frame and change notification immediately.
+
 Information about the ASS format:
 =================================
 - [ASS format overview](https://github.com/libass/libass/wiki/ASS-File-Format-Guide)
