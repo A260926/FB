@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include "SamplerSoft.h"
 
@@ -39,6 +40,11 @@ struct ShaderBuiltin {
   // fragment shader input
   glm::vec4 FragCoord;
   bool FrontFacing;
+
+  // trimmed patch fragment shader input (RendererSoft::drawTrimmedPatches)
+  glm::vec2 PatchCoord = glm::vec2(0.f);
+  glm::vec3 PatchNormal = glm::vec3(0.f);
+  uint64_t PatchId = 0;
 
   // fragment shader output
   glm::vec4 FragColor;

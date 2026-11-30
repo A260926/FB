@@ -12,6 +12,7 @@
 #include "Render/Renderer.h"
 #include "Render/Software/VertexSoft.h"
 #include "Render/Software/FramebufferSoft.h"
+#include "Render/Software/TrimmedPatchSoft.h"
 
 namespace SoftGL {
 
@@ -48,6 +49,11 @@ class RendererSoft : public Renderer {
   void draw() override;
   void endRenderPass() override;
   void waitIdle() override;
+
+  // trimmed rational bicubic Bezier patches (single-sample offscreen targets only)
+  PatchDrawStatsSoft drawTrimmedPatches(const std::vector<TrimmedPatchSoft> &patches,
+                                        const glm::dmat4 &worldToClip,
+                                        const PatchOptionsSoft &options = {});
 
  public:
   inline void setEnableEarlyZ(bool enable) { earlyZ_ = enable; };
