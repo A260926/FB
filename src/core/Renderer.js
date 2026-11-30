@@ -1,4 +1,5 @@
 import { Vec3 } from '../math/Vec3.js';
+import { Mat4 } from '../math/Mat4.js';
 
 // TODO: Handle context loss https://www.khronos.org/webgl/wiki/HandlingContextLost
 
@@ -104,6 +105,12 @@ export class Renderer {
         this.deleteVertexArray = this.getExtension('OES_vertex_array_object', 'deleteVertexArray', 'deleteVertexArrayOES');
         this.drawBuffers = this.getExtension('WEBGL_draw_buffers', 'drawBuffers', 'drawBuffersWEBGL');
 
+        // Motion history for optional dual-pose skin motion output
+        this.motionFrame = null;
+        this.motionFrameStarted = false;
+        this.motionResetToken = 0;
+        this.motionCameras = new WeakMap();
+
         // Store device parameters
         this.parameters = {};
         this.parameters.maxTextureUnits = this.gl.getParameter(this.gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
@@ -137,6 +144,54 @@ export class Renderer {
 
     setScissor(width, height, x = 0, y = 0) {
         this.gl.scissor(x, y, width, height);
+    }
+
+    beginMotionFrame(id) {
+        if (!Number.isSafeInteger(id) || id < 0) {
+            throw new RangeError(`Renderer.beginMotionFrame: id must be a non-negative safe integer, received ${id}`);
+        }
+        if (this.motionFrame !== null && id < this.motionFrame) {
+            throw new RangeError(`Renderer.beginMotionFrame: id must not decrease, received ${id} after ${this.motionFrame}`);
+        }
+        this.motionFrame = id;
+        this.motionFrameStarted = true;
+        return this;
+    }
+
+    resetMotionHistory() {
+        this.motionFrame = null;
+        this.motionFrameStarted = false;
+        this.motionResetToken++;
+        return this;
+    }
+
+    // Freeze a camera's projection*view matrix for the given motion frame.
+    // A camera keeps the snapshot for later draws in the same frame, even if
+    // its transform or projection changes after this first render.
+    freezeMotionCamera(camera, frame) {
+        let history = this.motionCameras.get(camera);
+        if (!history) {
+            history = { frozenMatrix: new Mat4(), previousMatrix: new Mat4(), frame: null, frozen: false, valid: false, token: this.motionResetToken };
+            this.motionCameras.set(camera, history);
+        }
+
+        if (history.frame === frame && history.frozen && history.token === this.motionResetToken) return;
+
+        const previousValid = history.frozen === true && history.frame === frame - 1 && history.token === this.motionResetToken;
+
+        const current = new Mat4().multiply(camera.projectionMatrix, camera.viewMatrix);
+        if (previousValid) history.previousMatrix.copy(history.frozenMatrix);
+        else history.previousMatrix.copy(current);
+        history.frozenMatrix.copy(current);
+
+        history.frozen = true;
+        history.valid = previousValid;
+        history.frame = frame;
+        history.token = this.motionResetToken;
+    }
+
+    getMotionCamera(camera) {
+        return this.motionCameras.get(camera);
     }
 
     enable(id) {
@@ -385,6 +440,11 @@ export class Renderer {
 
         // Update camera separately, in case not in scene graph
         if (camera) camera.updateMatrixWorld();
+
+        // Freeze this camera's motion projection*view for the current motion frame
+        if (camera && this.motionFrameStarted && this.motionFrame !== null) {
+            this.freezeMotionCamera(camera, this.motionFrame);
+        }
 
         // Get render list - entails culling and sorting
         const renderList = this.getRenderList({ scene, camera, frustumCull, sort });

@@ -43,6 +43,7 @@ export { KTXTexture } from './extras/KTXTexture.js';
 export { TextureLoader } from './extras/TextureLoader.js';
 export { GLTFLoader } from './extras/GLTFLoader.js';
 export { GLTFSkin } from './extras/GLTFSkin.js';
+export { skinMotionVertex } from './extras/SkinMotion.js';
 export { GLTFAnimation } from './extras/GLTFAnimation.js';
 export { DracoManager } from './extras/DracoManager.js';
 export { BasisManager } from './extras/BasisManager.js';

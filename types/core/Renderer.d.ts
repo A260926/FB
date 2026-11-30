@@ -2,6 +2,7 @@ import type { Camera } from './Camera.js';
 import type { Transform } from './Transform.js';
 import type { Mesh } from './Mesh.js';
 import type { RenderTarget } from './RenderTarget.js';
+import type { Mat4 } from '../math/Mat4.js';
 
 export type OGLRenderingContext = (WebGL2RenderingContext | WebGLRenderingContext) & {
     renderer: Renderer;
@@ -83,6 +84,15 @@ export interface RendererSortable extends Mesh {
     zDepth: number;
 }
 
+export interface MotionCameraHistory {
+    frozenMatrix: Mat4;
+    previousMatrix: Mat4;
+    frame: number | null;
+    frozen: boolean;
+    valid: boolean;
+    token: number;
+}
+
 /**
  * The WebGL renderer.
  * @see {@link https://github.com/oframe/ogl/blob/master/src/core/Renderer.js | Source}
@@ -116,9 +126,24 @@ export class Renderer {
     width: number;
     height: number;
 
+    /** Current motion frame id set by beginMotionFrame, or null. */
+    motionFrame: number | null;
+    /** Whether beginMotionFrame has been called since the last reset. */
+    motionFrameStarted: boolean;
+    /** Incremented by resetMotionHistory to invalidate frozen histories. */
+    motionResetToken: number;
+    /** Per-camera frozen projection*view snapshots for motion output. */
+    motionCameras: WeakMap<Camera, MotionCameraHistory>;
+
     currentGeometry?: string | null; // Set from geometry
 
     constructor(options?: Partial<RendererOptions>);
+
+    /** Begin a motion frame with a non-negative safe integer id. */
+    beginMotionFrame(id: number): this;
+
+    /** Invalidate all frozen motion state, allowing a fresh id sequence. */
+    resetMotionHistory(): this;
 
     setSize(width: number, height: number): void;
 

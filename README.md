@@ -235,6 +235,30 @@ The **Core** is made up of the following:
 
 Any additional layers of abstraction will be included as **Extras**, and not part of the core as to reduce bloat. These provide a wide breadth of functionality, ranging from simple to advanced.
 
+## Skin Motion History
+
+`GLTFSkin` can optionally emit a per-vertex screen-space motion vector that follows the real skinned surface. A model-matrix velocity only sees the mesh transform, so it misses bone movement; the dual-pose output samples both the current and the previous frozen bone palette instead.
+
+```js
+import { Renderer, GLTFSkin, skinMotionVertex } from 'ogl';
+
+renderer.beginMotionFrame(frameId); // once per animation frame
+skin.setMotionHistory(true); // opt in per skin
+renderer.render({ scene, camera, target }); // shadow, main view, second camera...
+```
+
+### Frame and texture ownership
+
+-   **Frames.** A frame id is a non-negative safe integer. `renderer.beginMotionFrame(id)` starts it and returns the renderer. An id may repeat; a decreasing id, or one that is not a non-negative safe integer, throws `RangeError` and leaves the stored history untouched.
+-   **Contiguity.** `previousPose` is only valid when both the skin and the camera were last drawn on `id - 1`. The first frame, any skipped id, `renderer.resetMotionHistory()`, and a skin disabled then re-enabled all collapse the previous pose to the current one, which makes the motion output zero. Old skin or camera matrices are never mixed into a result.
+-   **Skin palettes.** On the first actual `draw` of a skin within a frame, the world-space `worldMatrix * bindInverse` palette is frozen. Later draws in the same frame reuse it even if bones, parents or rotations change. A skin skipped by visibility culling does not advance its history.
+-   **Camera matrices.** On the first `render` of a camera within a frame, after its world matrix is updated, `projectionMatrix * viewMatrix` is frozen. Later renders of that same camera and id reuse the frozen matrix; other cameras keep their own histories.
+-   **Textures.** Each opt-in skin owns an independent `boneTexture` (current frozen palette) and `previousBoneTexture` (previous pose). `setMotionHistory(false)` deletes only the previous-pose texture it allocated, exactly once; `boneTexture`, geometry, program and the borrowed skeleton are left untouched. `setMotionHistory(true)` allocates a fresh previous-pose texture.
+-   **Uniforms per draw.** `boneTexture` / `boneTextureSize` are the frozen current palette, `previousBoneTexture` / `previousBoneTextureSize` the previous pose, `motionViewProjectionMatrix` / `previousMotionViewProjectionMatrix` the camera's two matrices, and `motionHistoryValid` a boolean. When a program is shared by multiple skins, each draw rebinds these to its own skin and camera. A skin without motion enabled keeps the legacy path and always reports `motionHistoryValid = false`.
+-   **Shader.** `skinMotionVertex` (exported from `src/extras/SkinMotion.js`) is a complete GLSL ES 1.00 vertex shader for a `Program`. It uses `position`, `skinIndex` and `skinWeight` (four weights), computes world positions with both palettes, writes `gl_Position` from the current clip, and outputs `varying vec2 vMotion` as the current NDC minus the previous NDC, each divided by its own `w`. Invalid history outputs zero. It keeps the GLTFSkin identity-world convention: no model matrix is applied. Dithering, morph targets, instancing and near-plane crossing are not handled; input weights are assumed normalised and both `w` positive.
+
+Ownership is per renderer, skin and camera instance; histories are never shared between instances.
+
 ## Unlicense
 
 This is free and unencumbered software released into the public domain.
