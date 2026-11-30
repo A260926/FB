@@ -31,6 +31,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "putbits.h"
 #include "types.h"
 #include "rc.h"
+#include "roi.h"
 
 typedef struct
 {
@@ -105,6 +106,7 @@ typedef struct
   int bitdepth;
   int frame_bitdepth;
   int input_bitdepth;
+  char *roifilestr;
 } enc_params;
 
 struct yuv_block;
@@ -132,6 +134,8 @@ typedef struct
   double lambda;
   int qp;
   int sub;
+  int roi_pred;       /* QP predictor when entering this block (ROI mode) */
+  int roi_delta;      /* delta-QP to write for this leaf (ROI mode) */
 } block_info_t; //TODO: Consider merging with block_pos_t
 
 
@@ -155,6 +159,7 @@ typedef struct
   int min_ref_dist;
   int phase;
   int max_clpf_strength;
+  int roi_enabled;
 } frame_info_t;
 
 typedef struct 
@@ -170,6 +175,8 @@ typedef struct
   stream_t *stream;
   deblock_data_t *deblock_data;
   rate_control_t *rc;
+  thor_roi_t *roi;
+  int roi_frame;
   int width;
   int height;
   int depth;

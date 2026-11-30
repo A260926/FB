@@ -290,6 +290,7 @@ enc_params *parse_config_params(int argc, char **argv)
   add_param_to_list(&list, "-fh",                    "0", ARG_INTEGER,  &params->frame_headerlen);
   add_param_to_list(&list, "-of",                   NULL, ARG_FILENAME, &params->outfilestr);
   add_param_to_list(&list, "-rf",                   NULL, ARG_FILENAME, &params->reconfilestr);
+  add_param_to_list(&list, "-roi",                  NULL, ARG_FILENAME, &params->roifilestr);
   add_param_to_list(&list, "-stat",                 NULL, ARG_FILENAME, &params->statfilestr);
   add_param_to_list(&list, "-n",                   "600", ARG_INTEGER,  &params->num_frames);
   add_param_to_list(&list, "-skip",                  "0", ARG_INTEGER,  &params->skip);
@@ -464,6 +465,9 @@ void delete_config_params(enc_params *params)
   if (params->statfilestr != NULL)
     free(params->statfilestr);
 
+  if (params->roifilestr != NULL)
+    free(params->roifilestr);
+
   free(params);
 }
 
@@ -551,5 +555,33 @@ void check_parameters(enc_params *params)
 
   if (params->bitdepth > 8) {
     params->frame_bitdepth = 16;
+  }
+
+  if (params->roifilestr) {
+    /* The first ROI version only supports raw 8-bit I420 input, I/P only,
+     * no reordering or interpolated references, fixed frame QP and no CDEF. */
+    if (params->subsample != 420)
+      fatalerror("ROI mode requires subsample 420 (raw 8-bit I420)");
+    if (params->input_bitdepth != 8 || params->bitdepth != 8)
+      fatalerror("ROI mode requires 8-bit input and internal bitdepth");
+    if (params->skip != 0)
+      fatalerror("ROI mode requires -skip 0");
+    if (params->num_reorder_pics != 0)
+      fatalerror("ROI mode requires no frame reordering");
+    if (params->interp_ref != 0)
+      fatalerror("ROI mode does not support interpolated references");
+    if (params->dqpI || params->dqpP || params->dqpB || params->dqpB0 ||
+        params->dqpB1 || params->dqpB2 || params->dqpB3 ||
+        params->mqpP != 1.0f || params->mqpB != 1.0f || params->mqpB0 != 1.0f ||
+        params->mqpB1 != 1.0f || params->mqpB2 != 1.0f || params->mqpB3 != 1.0f)
+      fatalerror("ROI mode requires a fixed frame QP");
+    if (params->max_delta_qp)
+      fatalerror("ROI mode cannot be combined with max_delta_qp");
+    if (params->bitrate)
+      fatalerror("ROI mode cannot be combined with bitrate");
+#if CDEF
+    if (params->cdef != 0)
+      fatalerror("ROI mode requires -cdef 0");
+#endif
   }
 }

@@ -34,6 +34,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "common_frame.h"
 #include "common_kernels.h"
 
+extern const int chroma_qp[52];
+
 static const SAMPLE beta_table[52] = {
      0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
      16, 17, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64
@@ -44,7 +46,7 @@ static const SAMPLE tc_table[56] =
   0,0,1,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,20,22,24,26,28,30,32,36,40,44,48,52,56,60,64,68,72,80,88,96,104,112,128,144,152,160,168,176,184,192,200,208,216,224,232
 };
 
-void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, int width, int height, uint8_t qp, int bitdepth)
+void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, int width, int height, uint8_t qp, int bitdepth, int qp_per_block)
 {
   int i,j,k,l,d;
   int stride = rec->stride_y;
@@ -77,6 +79,8 @@ void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, 
   int q_size;
   int mv,mode,cbp,interior;
   int delta;
+  /* QP actually used for the edge currently being filtered. */
+  int edge_qp = qp;
 
   /* Vertical filtering */
   for (i=0;i<height;i+=MIN_BLOCK_SIZE){
@@ -137,6 +141,11 @@ void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, 
       for (m=0;m<MIN_BLOCK_SIZE;m+=MIN_PB_SIZE){
         q_index = ((i+m)/MIN_PB_SIZE)*(width/MIN_PB_SIZE) + (j/MIN_PB_SIZE);
         p_index = q_index - 1;
+        if (qp_per_block) {
+          edge_qp = (deblock_data[p_index].qp + deblock_data[q_index].qp + 1) >> 1;
+          beta = beta_table[edge_qp] << (bitdepth-8);
+          tc = bitdepth > 12 ? tc_table[edge_qp] << (bitdepth-12) : tc_table[edge_qp] >> (12-bitdepth);
+        }
         p_mv0 = deblock_data[p_index].inter_pred.mv0;
         q_mv0 = deblock_data[q_index].inter_pred.mv0;
         p_mv1 = deblock_data[p_index].inter_pred.mv1;
@@ -271,6 +280,11 @@ void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, 
       for (n=0;n<MIN_BLOCK_SIZE;n+=MIN_PB_SIZE){
         q_index = (i/MIN_PB_SIZE)*(width/MIN_PB_SIZE) + ((j+n)/MIN_PB_SIZE);
         p_index = q_index - (width/MIN_PB_SIZE);
+        if (qp_per_block) {
+          edge_qp = (deblock_data[p_index].qp + deblock_data[q_index].qp + 1) >> 1;
+          beta = beta_table[edge_qp] << (bitdepth-8);
+          tc = bitdepth > 12 ? tc_table[edge_qp] << (bitdepth-12) : tc_table[edge_qp] >> (12-bitdepth);
+        }
         p_mv0 = deblock_data[p_index].inter_pred.mv0;
         q_mv0 = deblock_data[q_index].inter_pred.mv0;
         p_mv1 = deblock_data[p_index].inter_pred.mv1;
@@ -351,7 +365,7 @@ void TEMPLATE(deblock_frame_y)(yuv_frame_t  *rec, deblock_data_t *deblock_data, 
   }
 }
 
-void TEMPLATE(deblock_frame_uv)(yuv_frame_t  *rec, deblock_data_t *deblock_data, int width, int height, uint8_t qp, int bitdepth)
+void TEMPLATE(deblock_frame_uv)(yuv_frame_t  *rec, deblock_data_t *deblock_data, int width, int height, uint8_t qp, int bitdepth, int qp_per_block)
 {
   int i,j,k,l;
   int stride = rec->stride_c;
@@ -365,6 +379,7 @@ void TEMPLATE(deblock_frame_uv)(yuv_frame_t  *rec, deblock_data_t *deblock_data,
   int q_size;
   int mode,interior;
   int delta;
+  int edge_qp = qp;
 
   for (int uv=0;uv<2;uv++){
 
@@ -377,6 +392,10 @@ void TEMPLATE(deblock_frame_uv)(yuv_frame_t  *rec, deblock_data_t *deblock_data,
         int j2 = j>>rec->sub;
         q_index = (i/MIN_PB_SIZE)*(width/MIN_PB_SIZE) + (j/MIN_PB_SIZE);
         p_index = q_index - 1;
+        if (qp_per_block) {
+          edge_qp = chroma_qp[(deblock_data[p_index].qp + deblock_data[q_index].qp + 1) >> 1];
+          tc = bitdepth > 12 ? tc_table[edge_qp] << (bitdepth-12) : tc_table[edge_qp] >> (12-bitdepth);
+        }
 
         p_mode = deblock_data[p_index].mode;
         q_mode = deblock_data[q_index].mode;
@@ -407,6 +426,10 @@ void TEMPLATE(deblock_frame_uv)(yuv_frame_t  *rec, deblock_data_t *deblock_data,
         int j2 = j>>rec->sub;
         q_index = (i/MIN_PB_SIZE)*(width/MIN_PB_SIZE) + (j/MIN_PB_SIZE);
         p_index = q_index - (width/MIN_PB_SIZE);
+        if (qp_per_block) {
+          edge_qp = chroma_qp[(deblock_data[p_index].qp + deblock_data[q_index].qp + 1) >> 1];
+          tc = bitdepth > 12 ? tc_table[edge_qp] << (bitdepth-12) : tc_table[edge_qp] >> (12-bitdepth);
+        }
         p_mode = deblock_data[p_index].mode;
         q_mode = deblock_data[q_index].mode;
         q_size = deblock_data[q_index].size;
@@ -1002,7 +1025,7 @@ void TEMPLATE(cdef_frame)(cdef_strengths *cdef_strengths, const yuv_frame_t *fra
 }
 #endif
 
-void TEMPLATE(clpf_frame)(const yuv_frame_t *frame, const yuv_frame_t *org, const deblock_data_t *deblock_data, void *stream, int enable_fb_flag, unsigned int strength, unsigned int fb_size_log2, int bitdepth, unsigned int plane, int qp,
+void TEMPLATE(clpf_frame)(const yuv_frame_t *frame, const yuv_frame_t *org, const deblock_data_t *deblock_data, void *stream, int enable_fb_flag, unsigned int strength, unsigned int fb_size_log2, int bitdepth, unsigned int plane, int qp, int qp_per_block,
                           int(*decision)(int, int, const yuv_frame_t *, const yuv_frame_t *, const deblock_data_t *, int, int, int, void *, unsigned int, unsigned int, unsigned int, unsigned int, int)) {
 
   /* Constrained low-pass filter (CLPF) */
@@ -1058,11 +1081,19 @@ void TEMPLATE(clpf_frame)(const yuv_frame_t *frame, const yuv_frame_t *org, cons
       w = min(width, (l + 1) << fb_size_log2) & ((1 << fb_size_log2) - 1);
       h += !h << fb_size_log2;
       w += !w << fb_size_log2;
+      /* A ROI stream keeps the frame-level CLPF rule, but the frame reference
+       * QP is the actual leaf QP under the filter block rather than an
+       * average over differing leaf QPs. */
+      int block_qp = qp;
+      if (plane == PLANE_Y && qp_per_block) {
+        int index = ((yoff)/MIN_PB_SIZE)*(frame->width/MIN_PB_SIZE) + (xoff/MIN_PB_SIZE);
+        block_qp = deblock_data[index].qp;
+      }
       if (!allskip &&  // Do not filter the block if all is skip encoded
           (!enable_fb_flag ||
            // Only called if fb_flag enabled (luma only)
            decision(k, l, frame, org, deblock_data, bs, w / bs, h / bs, stream, strength,
-                    fb_size_log2, bitdepth-8, bs, qp))) {
+                    fb_size_log2, bitdepth-8, bs, block_qp))) {
         // Iterate over all smaller blocks inside the filter block
         for (m = 0; m < ((h + bs - 1) >> bslog); m++) {
           for (n = 0; n < ((w + bs - 1) >> bslog); n++) {

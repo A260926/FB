@@ -47,6 +47,14 @@ extern int zigzag256[256];
 extern int YPOS,XPOS;
 
 void write_sequence_header(stream_t *stream, enc_params *params) {
+  if (params->roifilestr) {
+    /* ROI extension marker placed before the legacy sequence header.  The
+     * legacy header begins with a non-zero 16-bit width, so 16 zero bits make
+     * the extension unambiguous for older decoders and for ours. */
+    put_flc(16, 0, stream);
+    put_flc(16, 0x5251, stream);
+    put_flc(8, 1, stream);
+  }
   put_flc(16, params->width, stream);
   put_flc(16, params->height, stream);
   put_flc(3, params->log2_sb_size, stream);
@@ -388,7 +396,12 @@ int write_block(stream_t *stream,encoder_info_t *encoder_info, block_info_t *blo
     block_info->block_pos.xpos + size <= encoder_info->width;
   write_super_mode(stream, encoder_info, block_info, block_param, split_flag, encode_this_size);
 
-  if (size == (1<< encoder_info->params->log2_sb_size) && mode != MODE_SKIP && (encoder_info->params->max_delta_qp || encoder_info->params->bitrate)) {
+  if (encoder_info->roi != NULL && block_param->roi_leaf) {
+    /* ROI streams: one signed delta-QP per final leaf, placed right after the
+     * mode field and before the rest of the block body, skip leaves included. */
+    write_delta_qp(stream, block_param->roi_delta);
+  }
+  else if (encoder_info->roi == NULL && size == (1<< encoder_info->params->log2_sb_size) && mode != MODE_SKIP && (encoder_info->params->max_delta_qp || encoder_info->params->bitrate)) {
     write_delta_qp(stream, block_info->delta_qp);
   }
   /* Code intra mode */

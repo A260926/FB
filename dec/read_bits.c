@@ -47,6 +47,26 @@ int YPOS, XPOS;
 #define TEMPLATE(func) (decoder_info->bitdepth == 8 ? func ## _lbd : func ## _hbd)
 
 void read_sequence_header(decoder_info_t *decoder_info, stream_t *stream) {
+  /* ROI extension marker: 16 zero bits, then 16 bits 0x5251, then an 8-bit
+   * version.  Legacy streams start with the 16-bit width, which cannot be
+   * zero for a valid picture, so this prefix is unambiguous. */
+  int roi_prefix = showbits(stream, 16) == 0 && showbits(stream, 24) == 0x52;
+  if (roi_prefix) {
+    flushbits(stream, 16);
+    if (get_flc(16, stream) != 0x5251)
+      fatalerror("Corrupt ROI stream marker");
+    decoder_info->roi_version = get_flc(8, stream);
+    if (decoder_info->roi_version != 1) {
+      fprintf(stderr, "Unsupported ROI stream version %d\n", decoder_info->roi_version);
+      exit(1);
+    }
+    decoder_info->roi_enabled = 1;
+  }
+  else {
+    decoder_info->roi_enabled = 0;
+    decoder_info->roi_version = 0;
+  }
+
   decoder_info->width = get_flc(16, stream);
   decoder_info->height = get_flc(16, stream);
   decoder_info->log2_sb_size = get_flc(3, stream);

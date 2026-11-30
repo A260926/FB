@@ -182,6 +182,7 @@ typedef struct
   uint8_t size;
   uint8_t tb_split;
   part_t pb_part;
+  uint8_t qp;   /* QP of the leaf block covering this 4x4 unit */
   inter_pred_t inter_pred;
   inter_pred_t inter_pred_arr[16]; //TODO: MAX_GOP_SIZE
 } deblock_data_t;
@@ -216,6 +217,9 @@ typedef struct
   cbp_t cbp;
   int tb_param;
   int tb_split;
+  int qp;               /* leaf QP (ROI streams); unused otherwise */
+  int roi_delta;        /* delta-QP to emit for this leaf (ROI streams) */
+  int roi_leaf;         /* nonzero when this block is a final ROI leaf */
   int16_t coeff_y[4*MAX_QUANT_SIZE*MAX_QUANT_SIZE]; //TODO: Not needed in decoder
   int16_t coeff_u[4*MAX_QUANT_SIZE*MAX_QUANT_SIZE];
   int16_t coeff_v[4*MAX_QUANT_SIZE*MAX_QUANT_SIZE];

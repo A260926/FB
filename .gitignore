@@ -54,3 +54,8 @@ old
 #Deps
 *.d
 
+
+# Task build outputs
+.task-build/
+build/Thorenc
+build/Thordec

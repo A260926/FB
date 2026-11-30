@@ -58,9 +58,11 @@ typedef struct
   int sub;
 } block_info_dec_t;
 
-typedef struct 
+typedef struct
 {
   frame_info_t frame_info;
+  int roi_enabled;   /* stream uses the extended ROI syntax */
+  int roi_version;
   yuv_frame_t *rec;
   yuv_frame_t *tmp;
   yuv_frame_t *ref[MAX_REF_FRAMES];

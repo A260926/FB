@@ -1591,6 +1591,7 @@ static void copy_deblock_data(encoder_info_t *encoder_info, block_info_t *block_
       encoder_info->deblock_data[block_index].tb_split = tb_split;
       encoder_info->deblock_data[block_index].pb_part = pb_part;
       encoder_info->deblock_data[block_index].size = block_info->block_pos.size;
+      encoder_info->deblock_data[block_index].qp = block_info->qp;
       encoder_info->deblock_data[block_index].mode = block_info->block_param.mode;
       if (encoder_info->frame_info.frame_type == B_FRAME && encoder_info->params->interp_ref == 2 && block_info->block_param.mode == MODE_SKIP && block_info->block_param.skip_idx == 0) {
         int phase = encoder_info->frame_info.phase;
@@ -1627,6 +1628,8 @@ static void copy_best_parameters(int size, int sub, block_info_t *block_info, bl
   block_info->block_param.cbp = block_param.cbp;
   block_info->block_param.tb_param = block_param.tb_param;
   block_info->block_param.tb_split = block_param.tb_split;
+  block_info->block_param.roi_delta = block_param.roi_delta;
+  block_info->block_param.roi_leaf = block_param.roi_leaf;
 
   int mode = block_param.mode;
   int skip_or_merge_idx = block_param.skip_idx;
@@ -1859,6 +1862,14 @@ static int mode_decision_rdo(encoder_info_t *encoder_info,block_info_t *block_in
   block_mode_t mode;
   intra_mode_t intra_mode;
   block_param_t tmp_block_param;
+  memset(&tmp_block_param, 0, sizeof(tmp_block_param));
+  /* In ROI mode every candidate here is a leaf candidate, so its delta-QP is
+   * part of the coded cost. */
+  if (encoder_info->roi != NULL) {
+    tmp_block_param.roi_leaf = 1;
+    tmp_block_param.roi_delta = block_info->roi_delta;
+    tmp_block_param.qp = block_info->qp;
+  }
 
   int do_inter = 1;
   int do_intra = 1;
@@ -2364,6 +2375,7 @@ static int search_early_skip_candidates(encoder_info_t *encoder_info,block_info_
   yuv_block_t *rec_block = block_info->rec_block;
   double lambda = encoder_info->frame_info.lambda;
   block_param_t tmp_block_param;
+  memset(&tmp_block_param, 0, sizeof(tmp_block_param));
 
   /* Loop over all skip vector candidates */
   for (skip_idx=0; skip_idx<num_skip_vec; skip_idx++){
@@ -2397,6 +2409,37 @@ static const uint16_t iq_8x8[52] =
 192, 216, 242, 272, 305, 342, 384, 431, 484, 543, 610, 684,
 768, 862, 968, 1086, 1219, 1368, 1536, 1724, 1935, 2172 };
 
+/* Return the ROI luma QP of the 16x16 cell containing the given luma
+ * position.  Only called with ROI mode enabled and with positions inside the
+ * visible picture. */
+static int roi_cell_qp(const encoder_info_t *encoder_info, int ypos, int xpos)
+{
+  return thor_roi_qp(encoder_info->roi, encoder_info->roi_frame, xpos >> 4, ypos >> 4);
+}
+
+/* Check whether all visible 16x16 cells covered by the block share one QP.
+ * Out-of-picture padding never participates.  Returns 1 and stores the QP in
+ * *qp when uniform, 0 otherwise. */
+static int roi_block_uniform(const encoder_info_t *encoder_info, int size, int ypos, int xpos, int *qp)
+{
+  int width = encoder_info->width;
+  int height = encoder_info->height;
+  int cx0 = xpos >> 4;
+  int cy0 = ypos >> 4;
+  int cx1 = (min(xpos + size, width) - 1) >> 4;
+  int cy1 = (min(ypos + size, height) - 1) >> 4;
+  int cx, cy;
+  int q = roi_cell_qp(encoder_info, ypos, xpos);
+  *qp = q;
+  for (cy = cy0; cy <= cy1; cy++) {
+    for (cx = cx0; cx <= cx1; cx++) {
+      if (thor_roi_qp(encoder_info->roi, encoder_info->roi_frame, cx, cy) != q)
+        return 0;
+    }
+  }
+  return 1;
+}
+
 
 int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int xpos,int qp,int sub){
 
@@ -2417,6 +2460,21 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
   int encode_rectangular_size = !encode_this_size && frame_type != I_FRAME;
   int top_down = size == 2 * MIN_BLOCK_SIZE && encode_this_size && frame_type != I_FRAME && !encoder_info->params->sync && encoder_info->params->encoder_speed > 0;
   uint32_t top_down_threshold = size * size * iq_8x8[qp] / 8;
+  int roi_mode = encoder_info->roi != NULL;
+  int roi_leaf_qp = qp;
+  int roi_force_split = 0;
+  int cost_leaf, cost_split;
+  int leaf_done = 0, split_done = 0;
+
+  if (roi_mode) {
+    /* The QP of a leaf is the QP of the 16x16 cell it falls into.  A node can
+     * only become a leaf when every visible cell it covers shares that QP;
+     * otherwise it must split. */
+    if (!roi_block_uniform(encoder_info, size, ypos, xpos, &roi_leaf_qp))
+      roi_force_split = 1;
+    qp = roi_leaf_qp;
+    top_down_threshold = size * size * iq_8x8[qp] / 8;
+  }
 
   cost_small = 1<<28;
   cost = 1<<28;
@@ -2432,6 +2490,7 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
   block_context_t block_context;
   block_info_t *block_info = thor_alloc(sizeof(block_info_t), 32);
   block_param_t *block_param = thor_alloc(sizeof(block_param_t), 32);
+  memset(block_param, 0, sizeof(*block_param));
 
   block_info->org_block = org_block;
   block_info->rec_block = rec_block;
@@ -2446,8 +2505,12 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
   block_info->max_num_pb_part = encoder_info->params->enable_pb_split ? 4 : 1;
   block_info->qp = qp;
   block_info->sub = sub;
-  block_info->delta_qp = qp - encoder_info->frame_info.prev_qp; //TODO: clip qp to 0,51
+  block_info->delta_qp = qp - encoder_info->frame_info.prev_qp;
   block_info->block_context = &block_context;
+  block_info->roi_pred = encoder_info->frame_info.prev_qp;
+  block_info->roi_delta = qp - block_info->roi_pred;
+  block_info->block_param.roi_delta = block_info->roi_delta;
+  block_info->block_param.roi_leaf = 0;
   if (encoder_info->params->max_delta_qp > 0)
     block_info->lambda = encoder_info->frame_info.lambda_coeff*squared_lambda_QP[encoder_info->frame_info.qp];
   else
@@ -2468,7 +2531,7 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
     block_info->num_merge_vec = TEMPLATE(get_mv_merge)(ypos, xpos, width, height, size, size, 1 << encoder_info->params->log2_sb_size, encoder_info->deblock_data, block_info->merge_candidates);
   }
 
-  if (encode_this_size && frame_type != I_FRAME && encoder_info->params->early_skip_thr > 0.0){
+  if (!roi_mode && encode_this_size && frame_type != I_FRAME && encoder_info->params->early_skip_thr > 0.0){
 
     YPOS = ypos;
     XPOS = xpos;
@@ -2500,6 +2563,89 @@ int TEMPLATE(process_block)(encoder_info_t *encoder_info,int size,int ypos,int x
       thor_free(rec_block_best);
       return cost;
     }
+  }
+
+  if (roi_mode) {
+    /* ROI mode.  A leaf takes the QP of the 16x16 cell it covers and is only
+     * legal when every visible cell under it shares that QP; non-uniform
+     * nodes are forced to split.  Within a leaf the normal intra/inter/merge/
+     * skip and partition search competes unchanged, and the leaf QP drives the
+     * RD weight, quantization, reconstruction and reference samples.
+     *
+     * Each picture starts with the QP predictor at the frame-header QP.  A
+     * final leaf writes one signed delta-QP right after its mode field (skip
+     * leaves included) and advances the predictor to its own QP.  Candidates
+     * that lose only ever touched rec_block plus rewindable stream state, so
+     * they cannot affect the final stream. */
+    stream_pos_t pos0;
+    int pred = block_info->roi_pred;
+    int leaf_ok = 0, leaf_cost = 0;
+    int split_ok = 0, split_cost = 0;
+
+    read_stream_pos(&pos0, stream);
+
+    if (!roi_force_split && (encode_this_size || encode_rectangular_size)) {
+      /* Evaluate this node as a leaf before any split candidate has touched
+       * the frame's deblock records, so the losing split cannot influence the
+       * decision.  mode_decision_rdo only fills the block-local buffers and
+       * rewinds the stream. */
+      block_info->final_encode = 0;
+      encoder_info->frame_info.prev_qp = pred;
+      cost = mode_decision_rdo(encoder_info,block_info);
+      leaf_cost = (int)cost;
+      leaf_ok = !(top_down && cost > top_down_threshold);
+    }
+
+    if (leaf_ok && !encode_smaller_size) {
+      /* Smallest allowed block: commit directly. */
+    }
+    else if (encode_smaller_size) {
+      /* Explore the split.  Its children see only already-committed leaves in
+       * deblock_data and start from this node's QP predictor. */
+      new_size = size/2;
+      split_flag = 1;
+      encoder_info->frame_info.prev_qp = pred;
+      write_super_mode(stream, encoder_info, block_info, block_param, split_flag, encode_this_size);
+      cost_small = 0;
+      cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+0*new_size,xpos+0*new_size,qp,sub);
+      cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+1*new_size,xpos+0*new_size,qp,sub);
+      cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+0*new_size,xpos+1*new_size,qp,sub);
+      cost_small += TEMPLATE(process_block)(encoder_info,new_size,ypos+1*new_size,xpos+1*new_size,qp,sub);
+      split_cost = (int)cost_small;
+      split_ok = 1;
+    }
+
+    if ((encode_this_size || encode_rectangular_size) &&
+        (!split_ok || (leaf_ok && leaf_cost <= split_cost))) {
+      /* Commit this node as a leaf.  Any speculative split reconstruction in
+       * this region is overwritten. */
+      write_stream_pos(stream, &pos0);
+      encoder_info->frame_info.prev_qp = pred;
+      block_info->block_param.roi_delta = block_info->roi_delta;
+      block_info->block_param.roi_leaf = 1;
+      block_info->final_encode = 1;
+      encode_block(encoder_info, stream, block_info, &block_info->block_param);
+      copy_block_to_frame(encoder_info->rec, block_info->rec_block, &block_info->block_pos);
+      copy_deblock_data(encoder_info, block_info);
+      encoder_info->frame_info.prev_qp = qp;
+
+      thor_free(block_info);
+      thor_free(block_param);
+      thor_free(org_block);
+      thor_free(rec_block);
+      thor_free(rec_block_best);
+      return leaf_ok ? leaf_cost : split_cost;
+    }
+
+    /* The split branch was committed by its children; restore the leaf
+     * predictor they started from. */
+    (void)pred;
+    thor_free(block_info);
+    thor_free(block_param);
+    thor_free(org_block);
+    thor_free(rec_block);
+    thor_free(rec_block_best);
+    return split_cost;
   }
 
   if (encode_smaller_size && !top_down){

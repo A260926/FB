@@ -140,10 +140,10 @@ void decode_frame(decoder_info_t *decoder_info, yuv_frame_t* rec_buffer)
   }
 
   if (decoder_info->deblocking){
-    TEMPLATE(deblock_frame_y)(decoder_info->rec, decoder_info->deblock_data, width, height, qp, decoder_info->bitdepth);
+    TEMPLATE(deblock_frame_y)(decoder_info->rec, decoder_info->deblock_data, width, height, qp, decoder_info->bitdepth, decoder_info->roi_enabled);
     if (decoder_info->subsample != 400) {
       int qpc = decoder_info->subsample != 444 ? chroma_qp[qp] : qp;
-      TEMPLATE(deblock_frame_uv)(decoder_info->rec, decoder_info->deblock_data, width, height, qpc, decoder_info->bitdepth);
+      TEMPLATE(deblock_frame_uv)(decoder_info->rec, decoder_info->deblock_data, width, height, qpc, decoder_info->bitdepth, decoder_info->roi_enabled);
     }
   }
 
@@ -188,12 +188,12 @@ void decode_frame(decoder_info_t *decoder_info, yuv_frame_t* rec_buffer)
       int enable_fb_flag = fb_size_log2 != 4;
       if (fb_size_log2 == 4)
         fb_size_log2 = 7;
-      TEMPLATE(clpf_frame)(decoder_info->rec, 0, decoder_info->deblock_data, stream, enable_fb_flag, strength_y + (strength_y == 3), fb_size_log2, decoder_info->bitdepth, PLANE_Y, qp, enable_fb_flag ? clpf_bit : clpf_true);
+      TEMPLATE(clpf_frame)(decoder_info->rec, 0, decoder_info->deblock_data, stream, enable_fb_flag, strength_y + (strength_y == 3), fb_size_log2, decoder_info->bitdepth, PLANE_Y, qp, decoder_info->roi_enabled, enable_fb_flag ? clpf_bit : clpf_true);
     }
     if (strength_u)
-      TEMPLATE(clpf_frame)(decoder_info->rec, 0, decoder_info->deblock_data, stream, 0, strength_u + (strength_u == 3), 4, decoder_info->bitdepth, PLANE_U, qp, clpf_true);
+      TEMPLATE(clpf_frame)(decoder_info->rec, 0, decoder_info->deblock_data, stream, 0, strength_u + (strength_u == 3), 4, decoder_info->bitdepth, PLANE_U, qp, decoder_info->roi_enabled, clpf_true);
     if (strength_v)
-      TEMPLATE(clpf_frame)(decoder_info->rec, 0, decoder_info->deblock_data, stream, 0, strength_v + (strength_v == 3), 4, decoder_info->bitdepth, PLANE_V, qp, clpf_true);
+      TEMPLATE(clpf_frame)(decoder_info->rec, 0, decoder_info->deblock_data, stream, 0, strength_v + (strength_v == 3), 4, decoder_info->bitdepth, PLANE_V, qp, decoder_info->roi_enabled, clpf_true);
   }
 
   /* Sliding window operation for reference frame buffer by circular buffer */

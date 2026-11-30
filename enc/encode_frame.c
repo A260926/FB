@@ -705,7 +705,7 @@ void TEMPLATE(encode_frame)(encoder_info_t *encoder_info)
       }
       frame_info->best_ref = -1;
 
-      int max_delta_qp = encoder_info->params->max_delta_qp;
+      int max_delta_qp = encoder_info->roi ? 0 : encoder_info->params->max_delta_qp;
       if (max_delta_qp){
         /* RDO-based search for best QP value */
         int cost,min_cost,best_qp,qp0,max_delta_qp,min_qp,max_qp;
@@ -757,10 +757,10 @@ void TEMPLATE(encode_frame)(encoder_info_t *encoder_info)
 
   if (encoder_info->params->deblocking){
     //TODO: Use QP per SB or average QP
-    TEMPLATE(deblock_frame_y)(encoder_info->rec, encoder_info->deblock_data, width, height, qp, encoder_info->params->bitdepth);
+    TEMPLATE(deblock_frame_y)(encoder_info->rec, encoder_info->deblock_data, width, height, qp, encoder_info->params->bitdepth, encoder_info->roi != NULL);
     if (encoder_info->params->subsample != 400) {
       int qpc = encoder_info->params->subsample != 444 ? chroma_qp[qp] : qp;
-      TEMPLATE(deblock_frame_uv)(encoder_info->rec, encoder_info->deblock_data, width, height, qpc, encoder_info->params->bitdepth);
+      TEMPLATE(deblock_frame_uv)(encoder_info->rec, encoder_info->deblock_data, width, height, qpc, encoder_info->params->bitdepth, encoder_info->roi != NULL);
     }
   }
 
@@ -805,12 +805,12 @@ void TEMPLATE(encode_frame)(encoder_info_t *encoder_info)
       // Apply the filter using the chosen strengths
       if (strength_y) {
         put_flc(2, (fb_size_log2 - 4)*enable_fb_flag, stream);
-        TEMPLATE(clpf_frame)(encoder_info->rec, encoder_info->orig, encoder_info->deblock_data, stream, enable_fb_flag, strength_y, fb_size_log2, encoder_info->params->bitdepth, PLANE_Y, qp, clpf_decision);
+        TEMPLATE(clpf_frame)(encoder_info->rec, encoder_info->orig, encoder_info->deblock_data, stream, enable_fb_flag, strength_y, fb_size_log2, encoder_info->params->bitdepth, PLANE_Y, qp, encoder_info->roi != NULL, clpf_decision);
       }
       if (strength_u)
-        TEMPLATE(clpf_frame)(encoder_info->rec, encoder_info->orig, encoder_info->deblock_data, stream, 0, strength_u, 4, encoder_info->params->bitdepth, PLANE_U, qp, NULL);
+        TEMPLATE(clpf_frame)(encoder_info->rec, encoder_info->orig, encoder_info->deblock_data, stream, 0, strength_u, 4, encoder_info->params->bitdepth, PLANE_U, qp, encoder_info->roi != NULL, NULL);
       if (strength_v)
-        TEMPLATE(clpf_frame)(encoder_info->rec, encoder_info->orig, encoder_info->deblock_data, stream, 0, strength_v, 4, encoder_info->params->bitdepth, PLANE_V, qp, NULL);
+        TEMPLATE(clpf_frame)(encoder_info->rec, encoder_info->orig, encoder_info->deblock_data, stream, 0, strength_v, 4, encoder_info->params->bitdepth, PLANE_V, qp, encoder_info->roi != NULL, NULL);
     }
   }
 

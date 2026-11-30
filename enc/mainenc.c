@@ -126,6 +126,36 @@ int main(int argc, char **argv)
   {
     fatalerror("Could not open in-file for reading.");
   }
+
+  fseek(infile, 0, SEEK_END);
+  input_file_size = ftell(infile);
+  fseek(infile, 0, SEEK_SET);
+
+  /* Region-of-interest maps: validate all constraints and load the map before
+   * creating any output file, so that a bad map never leaves partial output
+   * behind. */
+  {
+    thor_roi_t *roi = NULL;
+    if (params->roifilestr) {
+      long roi_frame_size = (long)params->width * params->height * 3 / 2; /* 8-bit I420 */
+      if (roi_frame_size <= 0 || input_file_size <= 0 ||
+          input_file_size % roi_frame_size != 0 ||
+          params->num_frames != input_file_size / roi_frame_size) {
+        fprintf(stderr, "ROI mode requires -n to match the complete raw I420 frame count\n");
+        exit(1);
+      }
+      if (thor_roi_load(params->roifilestr, params->width, params->height, params->num_frames, &roi) < 0) {
+        fprintf(stderr, "Could not load ROI map: %s\n", params->roifilestr);
+        exit(1);
+      }
+      encoder_info.roi = roi;
+      encoder_info.roi_frame = 0;
+    } else {
+      encoder_info.roi = NULL;
+      encoder_info.roi_frame = 0;
+    }
+  }
+
   if (!(strfile = fopen(params->outfilestr,"wb")))
   {
     fatalerror("Could not open out-file for writing.");
@@ -141,10 +171,6 @@ int main(int argc, char **argv)
     p = strrchr(params->reconfilestr,'.');
     y4m_output = p != NULL && strcmp(p,".y4m") == 0;
   }
-  
-  fseek(infile, 0, SEEK_END);
-  input_file_size = ftell(infile);
-  fseek(infile, 0, SEEK_SET);
 
   if (y4m_output) {
     fprintf(reconfile,
@@ -312,6 +338,8 @@ int main(int argc, char **argv)
         }
       }
       encoder_info.frame_info.qp = clip(encoder_info.frame_info.qp, 0, MAX_QP);
+      encoder_info.frame_info.roi_enabled = encoder_info.roi != NULL;
+      encoder_info.roi_frame = frame_num - params->skip;
 
       encoder_info.frame_info.num_ref = encoder_info.frame_info.frame_type == I_FRAME ? 0 : min(num_encoded_frames,params->max_num_ref);
       encoder_info.frame_info.interp_ref = 0;

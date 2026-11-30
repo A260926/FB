@@ -200,6 +200,7 @@ static void copy_deblock_data(decoder_info_t *decoder_info, block_info_dec_t *bl
       decoder_info->deblock_data[block_index].tb_split = tb_split;
       decoder_info->deblock_data[block_index].pb_part = pb_part;
       decoder_info->deblock_data[block_index].size = block_info->block_pos.size;
+      decoder_info->deblock_data[block_index].qp = decoder_info->frame_info.qpb;
 
       decoder_info->deblock_data[block_index].mode = block_info->block_param.mode;
       if (decoder_info->bit_count.stat_frame_type == B_FRAME && decoder_info->interp_ref == 2 && block_info->block_param.mode == MODE_SKIP && block_info->block_param.skip_idx==0) {
@@ -286,6 +287,11 @@ static void decode_block(decoder_info_t *decoder_info,int size,int ypos,int xpos
 
   read_block(decoder_info,stream,&block_info,frame_type);
   mode = block_info.block_param.mode;
+  if (decoder_info->roi_enabled) {
+    block_info.block_param.qp = decoder_info->frame_info.qpb;
+    qpY = block_info.block_param.qp;
+    qpC = sub ? chroma_qp[qpY] : qpY;
+  }
 
   if (mode == MODE_INTRA){
     int ql = decoder_info->qmtx ? qp_to_qlevel(qpY,decoder_info->qmtx_offset) : 0;
@@ -635,17 +641,35 @@ void TEMPLATE(process_block_dec)(decoder_info_t *decoder_info,int size,int yposY
 
   split_flag = decode_super_mode(decoder_info,size,decode_this_size);
   mode = decoder_info->mode;
-  
-  /* Read delta_qp and set block-level qp */
-  if (size == (1<<decoder_info->log2_sb_size) && (split_flag || mode != MODE_SKIP) && decoder_info->max_delta_qp > 0) {
-    /* Read delta_qp */
-    int delta_qp = read_delta_qp(stream);
-    int prev_qp;
-    if (yposY == 0 && xposY == 0)
-      prev_qp = decoder_info->frame_info.qp;
-    else
-      prev_qp = decoder_info->frame_info.qpb;
-    decoder_info->frame_info.qpb = prev_qp + delta_qp;
+
+  if (decoder_info->roi_enabled) {
+    /* A split node carries no delta-QP; its mode field is followed directly
+     * by the children.  A leaf carries one signed delta-QP relative to the
+     * running predictor, even when it is skip coded. */
+    int leaf = !(split_flag && size >= MIN_BLOCK_SIZE) &&
+               (decode_this_size || decode_rectangular_size);
+    if (leaf) {
+      int delta_qp = read_delta_qp(stream);
+      int qp = decoder_info->frame_info.qpb + delta_qp;
+      if (qp < 0 || qp > MAX_QP) {
+        fprintf(stderr, "Decoded QP %d out of range\n", qp);
+        exit(1);
+      }
+      decoder_info->frame_info.qpb = qp;
+    }
+  }
+  else {
+    /* Read delta_qp and set block-level qp */
+    if (size == (1<<decoder_info->log2_sb_size) && (split_flag || mode != MODE_SKIP) && decoder_info->max_delta_qp > 0) {
+      /* Read delta_qp */
+      int delta_qp = read_delta_qp(stream);
+      int prev_qp;
+      if (yposY == 0 && xposY == 0)
+        prev_qp = decoder_info->frame_info.qp;
+      else
+        prev_qp = decoder_info->frame_info.qpb;
+      decoder_info->frame_info.qpb = prev_qp + delta_qp;
+    }
   }
 
   decoder_info->bit_count.super_mode[decoder_info->bit_count.stat_frame_type] += (stream->bitcnt - bit_start);
