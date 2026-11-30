@@ -73,24 +73,31 @@ BasisFunctions( double u, long brkPoint, double * kv, long k, double * bvals )
 
 /*
  * Compute derivatives of the basis functions Bi,k(u)'
+ *
+ * The derivatives are returned with respect to the ORIGINAL knot
+ * parameter u (the standard Cox-de Boor derivative), not with respect to
+ * a locally re-parameterized knot interval.  The earlier implementation
+ * multiplied by the carrying interval length (knotScale), which only
+ * happened to be correct for unit-length intervals; that undocumented
+ * scaling made non-uniform knot vectors report scaled tangents.  Unit
+ * parameter domains keep exactly the same output because their interval
+ * length is 1.
  */
 static void
 BasisDerivatives( double u, long brkPoint, double * kv, long k, double * dvals )
 {
     register long s, i;
-    register double omega, knotScale;
+    register double omega;
 
     BasisFunctions( u, brkPoint, kv, k - 1, dvals );
 
     dvals[k-1] = 0.0;	    /* BasisFunctions misses this */
 
-    knotScale = kv[brkPoint + 1L] - kv[brkPoint];
-
     i = brkPoint - k + 1L;
     for (s = k - 2L; s >= 0L; s--)
     {
 	i++;
-	omega = knotScale * ((double)(k-1L)) / (kv[i+k-1L] - kv[i]);
+	omega = ((double)(k-1L)) / (kv[i+k-1L] - kv[i]);
 	dvals[s + 1L] += -omega * dvals[s];
 	dvals[s] *= omega;
     }
