@@ -38,6 +38,59 @@ See [design/](design/README.md).
 
 See [configuration/](configuration/README.md) for configuration details.
 
+## Deferred-call taint flow (`DeferFlow`)
+
+The ordinary taint analysis treats a `defer` statement like any other call,
+which misses a class of leaks. A deferred call runs when the enclosing
+function exits, and Go distinguishes two ways it can observe a value:
+
+```go
+x := string(secret)
+defer Sink(x)            // x is read now, when the defer is registered
+x = "public"             // too late: the old tainted value was saved
+
+defer func() { Sink(x) }() // the closure reads the shared variable later
+x = "public"             // in time: by unwind the variable is no longer tainted
+```
+
+Set `DeferFlow: true` in the configuration to enable an additional,
+function-local analysis of these flows. It is **off by default**; when
+enabled it runs after the existing checks and never changes the ordinary
+call results, configured sources, sinks or suppression comments.
+
+The analysis walks the SSA control-flow graph maintaining an abstract defer
+stack. At every normal return and every explicit `panic`, the stack is
+unwound in last-in-first-out order and the deferred calls are simulated:
+
+* By-value arguments are evaluated at the defer's registration point, so a
+  later public assignment cannot clear a saved snapshot.
+* Variables read through a closure are evaluated at unwind time using the
+  state of the shared capture cell.
+* A public constant override clears the captured variable's taint, but never
+  a previously saved by-value argument.
+* Mutually exclusive branches keep separate defer sequences; loops may
+  register a defer zero or many times. The abstract state is finite and is
+  widened to a fixpoint, so loop back-edges neither truncate the stack nor
+  produce duplicate findings.
+
+Findings use the diagnostic `deferred source reached sink` and carry four
+positions: the taint source, the `defer` registration, the sink that receives
+the taint, and the return or panic at which the stack unwinds.
+
+Scope is intentionally limited: string values and named string types, direct
+assignment/conversion/concatenation, `if`/`for`, early returns and explicit
+panics, with at most four captured string variables per closure. Heap object
+fields, aliased pointer parameters, goroutines, `recover`, and
+interprocedural expansion of arbitrary user functions are not modeled; an
+unsupported reachable construct is reported as a positioned error rather than
+silently treated as safe. The analysis only reads SSA built from source and
+never executes the analyzed functions.
+
+The standalone implementation lives in
+[`internal/pkg/deferflow`](internal/pkg/deferflow/analyze.go) and exposes
+`deferflow.Analyze(fn, roots, isSink)`.
+
+
 ## Reporting bugs
 
 Static taint propagation analysis is a hard problem. In fact, it is [undecidable](https://en.wikipedia.org/wiki/Rice%27s_theorem). Concretely, this means two things:

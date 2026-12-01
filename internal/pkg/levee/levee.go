@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/google/go-flow-levee/internal/pkg/config"
+	"github.com/google/go-flow-levee/internal/pkg/deferflow"
 	"github.com/google/go-flow-levee/internal/pkg/earpointer"
 	"github.com/google/go-flow-levee/internal/pkg/fieldtags"
 	"github.com/google/go-flow-levee/internal/pkg/propagation"
@@ -52,9 +53,25 @@ func run(pass *analysis.Pass) (interface{}, error) {
 		return nil, err
 	}
 	if conf.UseEAR {
-		return runEAR(pass, conf) // Use the EAR-pointer based taint analysis
+		if _, err := runEAR(pass, conf); err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := runPropagation(pass, conf); err != nil {
+			return nil, err
+		}
 	}
-	return runPropagation(pass, conf) // Use the propagation based taint analysis
+
+	// The deferred-call analysis is opt-in and runs independently of the
+	// ordinary engine, so it never alters the default analysis output.
+	if conf.DeferFlow {
+		funcSources := pass.ResultOf[source.Analyzer].(source.ResultType)
+		suppressedNodes := pass.ResultOf[suppression.Analyzer].(suppression.ResultType)
+		if err := runDeferFlow(pass, conf, funcSources, suppressedNodes); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }
 
 func runPropagation(pass *analysis.Pass, conf *config.Config) (interface{}, error) {
@@ -87,6 +104,69 @@ func runPropagation(pass *analysis.Pass, conf *config.Config) (interface{}, erro
 	}
 
 	return nil, nil
+}
+
+// runDeferFlow applies the defer-stack taint analysis to every function that
+// contains a source. Diagnostics honor the same suppression comments as the
+// ordinary checks.
+func runDeferFlow(pass *analysis.Pass, conf *config.Config, funcSources source.ResultType, suppressedNodes suppression.ResultType) error {
+	isSink := func(f *ssa.Function) bool {
+		return f != nil && conf.IsSink(utils.DecomposeFunction(f))
+	}
+	for fn, sources := range funcSources {
+		var roots []ssa.Value
+		for _, s := range sources {
+			if v, ok := s.Node.(ssa.Value); ok {
+				roots = append(roots, v)
+			}
+		}
+		if len(roots) == 0 {
+			continue
+		}
+		findings, err := deferflow.Analyze(fn, roots, isSink)
+		if err != nil {
+			return err
+		}
+		for _, f := range findings {
+			if isDeferSuppressed(pass, suppressedNodes, f.Defer) || isDeferSuppressed(pass, suppressedNodes, f.Sink) {
+				continue
+			}
+			reportDeferred(pass, f)
+		}
+	}
+	return nil
+}
+
+// isDeferSuppressed reports whether a suppression comment is attached to any
+// AST node enclosing pos. A deferred sink may be suppressed either at the
+// defer statement itself or at the sink call, including a call nested inside a
+// function literal.
+func isDeferSuppressed(pass *analysis.Pass, suppressedNodes suppression.ResultType, pos token.Pos) bool {
+	if pos == token.NoPos {
+		return false
+	}
+	for _, f := range pass.Files {
+		if pos < f.Pos() || f.End() < pos {
+			continue
+		}
+		path, _ := astutil.PathEnclosingInterval(f, pos, pos)
+		for _, node := range path {
+			if suppressedNodes.IsSuppressed(node) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func reportDeferred(pass *analysis.Pass, f deferflow.Finding) {
+	var b strings.Builder
+	b.WriteString("deferred source reached sink")
+	fmt.Fprintf(&b, "\n source: %v", pass.Fset.Position(f.Source))
+	fmt.Fprintf(&b, "\n defer: %v", pass.Fset.Position(f.Defer))
+	fmt.Fprintf(&b, "\n sink: %v", pass.Fset.Position(f.Sink))
+	fmt.Fprintf(&b, "\n exit: %v", pass.Fset.Position(f.Exit))
+	pass.Reportf(f.Sink, b.String())
 }
 
 // Use the EAR pointer analysis as the propagation engine

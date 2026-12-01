@@ -1,0 +1,4 @@
+snapshot=1
+capture=0
+order_safe=0
+order_bad=1

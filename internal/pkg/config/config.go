@@ -65,6 +65,12 @@ type Config struct {
 	// Control the span of the call chain from a source to a sink when analyzing EAR references.
 	// This can reduce false positives and enhance the performance.
 	EARTaintCallSpan uint
+	// DeferFlow enables analysis of taint that reaches sinks through deferred
+	// calls. It is disabled by default; when enabled, defer statements are
+	// simulated at function exits using LIFO unwinding, distinguishing
+	// by-value arguments saved at registration time from captured variables
+	// read at unwind time.
+	DeferFlow bool
 }
 
 // IsSourceFieldTag determines whether a field tag made up of a key and value
