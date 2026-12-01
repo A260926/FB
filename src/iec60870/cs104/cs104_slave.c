@@ -1217,6 +1217,9 @@ struct sCS104_Slave
 
     struct sCS104_APCIParameters conParameters;
 
+    /* APDU assembly deadline applied to every connection accepted afterwards (0 = disabled) */
+    uint32_t frameAssemblyTimeoutMs;
+
     struct sCS101_AppLayerParameters alParameters;
 
     bool isStarting;
@@ -1307,6 +1310,11 @@ struct sMasterConnection
 
     uint8_t recvBuffer[260];
     int recvBufPos;
+
+    /* APDU assembly deadline for slow half-frames on this client connection */
+    uint32_t frameAssemblyTimeoutMs; /* inherited from the slave configuration; 0 disables */
+    uint64_t frameAssemblyStartMs;   /* monotonic time when the first 0x68 was read */
+    bool frameAssemblyActive;        /* true while a partial APDU is being assembled */
 
     uint8_t sendBuffer[260];
 
@@ -1811,6 +1819,13 @@ CS104_Slave_setRawMessageHandler(CS104_Slave self, CS104_SlaveRawMessageHandler 
     self->rawMessageHandlerParameter = parameter;
 }
 
+void
+CS104_Slave_setFrameAssemblyTimeout(CS104_Slave self, uint32_t timeoutMs)
+{
+    if (self != NULL)
+        self->frameAssemblyTimeoutMs = timeoutMs;
+}
+
 CS104_APCIParameters
 CS104_Slave_getConnectionParameters(CS104_Slave self)
 {
@@ -1858,6 +1873,72 @@ printSendBuffer(MasterConnection self)
 }
 
 /**
+ * \brief Clear the pending APDU assembly deadline of a client connection
+ *        (frame completed, error, connection closed or slot re-initialized)
+ */
+static void
+MasterConnection_frameAssemblyReset(MasterConnection self)
+{
+    self->frameAssemblyActive = false;
+    self->frameAssemblyStartMs = 0;
+}
+
+/**
+ * \brief Arm the assembly deadline when the first 0x68 start byte is read
+ *
+ * The timestamp is taken once per APDU; later bytes and splits do not extend it.
+ */
+static void
+MasterConnection_frameAssemblyStart(MasterConnection self)
+{
+    if ((self->frameAssemblyTimeoutMs == 0) || self->frameAssemblyActive)
+        return;
+
+    self->frameAssemblyActive = true;
+    self->frameAssemblyStartMs = Hal_getMonotonicTimeInMs();
+}
+
+/**
+ * \brief Check whether the pending half-frame reached its assembly deadline
+ *
+ * Inclusive comparison: reaching timeoutMs counts as expiry even if the last
+ * bytes are already readable.
+ */
+static bool
+MasterConnection_frameAssemblyIsExpired(MasterConnection self)
+{
+    if ((self->frameAssemblyTimeoutMs == 0) || !self->frameAssemblyActive)
+        return false;
+
+    uint64_t deadline = self->frameAssemblyStartMs + (uint64_t)self->frameAssemblyTimeoutMs;
+
+    return (Hal_getMonotonicTimeInMs() >= deadline);
+}
+
+/**
+ * \brief Truncate a connection thread socket wait to the remaining assembly deadline
+ */
+static unsigned int
+MasterConnection_frameAssemblyLimitWait(MasterConnection self, unsigned int waitTimeMs)
+{
+    if ((self->frameAssemblyTimeoutMs == 0) || !self->frameAssemblyActive)
+        return waitTimeMs;
+
+    uint64_t now = Hal_getMonotonicTimeInMs();
+    uint64_t deadline = self->frameAssemblyStartMs + (uint64_t)self->frameAssemblyTimeoutMs;
+
+    if (now >= deadline)
+        return 0;
+
+    uint64_t remaining = deadline - now;
+
+    if ((waitTimeMs == 0) || (remaining < (uint64_t)waitTimeMs))
+        return (unsigned int)remaining;
+
+    return waitTimeMs;
+}
+
+/**
  * \return number of bytes read, or -1 in case of an error
  */
 static int
@@ -1895,16 +1976,28 @@ receiveMessage(MasterConnection self)
         if (buffer[0] != 0x68)
             return -1; /* message error */
 
+        /* the assembly deadline is anchored at the first 0x68 byte */
+        MasterConnection_frameAssemblyStart(self);
+
         bufPos++;
     }
 
     /* read length byte */
     if (bufPos == 1)
     {
-        if (readFromSocket(self, buffer + 1, 1) != 1)
+        int readCnt = readFromSocket(self, buffer + 1, 1);
+
+        if (readCnt < 0)
         {
             self->recvBufPos = 0;
+            MasterConnection_frameAssemblyReset(self);
             return -1;
+        }
+        else if (readCnt == 0)
+        {
+            /* only the 0x68 start byte has arrived so far: keep the half frame */
+            self->recvBufPos = 1;
+            return 0;
         }
 
         bufPos++;
@@ -1922,11 +2015,13 @@ receiveMessage(MasterConnection self)
         if (readCnt == remainingLength)
         {
             self->recvBufPos = 0;
+            MasterConnection_frameAssemblyReset(self); /* next frame gets its own deadline */
             return length + 2;
         }
         else if (readCnt == -1)
         {
             self->recvBufPos = 0;
+            MasterConnection_frameAssemblyReset(self);
             return -1;
         }
         else
@@ -3211,6 +3306,10 @@ MasterConnection_deinit(MasterConnection self)
 {
     if (self)
     {
+        /* discard any half-frame assembly timer before the slot is freed/reused */
+        MasterConnection_frameAssemblyReset(self);
+        self->recvBufPos = 0;
+
 #if (CONFIG_CS104_SUPPORT_TLS == 1)
         if (self->tlsSocket != NULL)
             TLSSocket_close(self->tlsSocket);
@@ -3654,7 +3753,25 @@ connectionHandlingThread(void* parameter)
         else
             socketTimeout = 100;
 
-        if (Handleset_waitReady(self->handleSet, socketTimeout))
+        /* truncate the wait to the remaining APDU assembly deadline of a half frame */
+        unsigned int assemblyWait =
+            MasterConnection_frameAssemblyLimitWait(self, (unsigned int)socketTimeout);
+
+        int ready = Handleset_waitReady(self->handleSet, assemblyWait);
+
+        if (MasterConnection_frameAssemblyIsExpired(self))
+        {
+            /* assembly deadline reached: stop the connection loop and let the
+             * existing thread/close reaping path destroy the socket */
+#if (CONFIG_USE_SEMAPHORES == 1)
+            Semaphore_wait(self->stateLock);
+#endif /* (CONFIG_USE_SEMAPHORES == 1) */
+            self->isRunning = false;
+#if (CONFIG_USE_SEMAPHORES == 1)
+            Semaphore_post(self->stateLock);
+#endif /* (CONFIG_USE_SEMAPHORES == 1) */
+        }
+        else if (ready)
         {
             int bytesRec = receiveMessage(self);
 
@@ -3989,6 +4106,11 @@ MasterConnection_init(MasterConnection self, Socket skt, MessageQueue lowPrioQue
         self->sendCount = 0;
         self->recvBufPos = 0;
 
+        /* apply the current slave assembly deadline to this connection (also when
+         * a previously used slot is reused by a new client) and clear stale timing */
+        self->frameAssemblyTimeoutMs = self->slave->frameAssemblyTimeoutMs;
+        MasterConnection_frameAssemblyReset(self);
+
         if (self->maxSentASDUs != self->slave->conParameters.k)
         {
             if (self->sentASDUs)
@@ -4231,6 +4353,15 @@ MasterConnection_activate(MasterConnection self)
 static void
 MasterConnection_handleTcpConnection(MasterConnection self)
 {
+    /* deadline reached before reading/dispatching: close via the normal path and
+     * never invoke the raw/ASDU callbacks or advance sequence/ack state */
+    if (MasterConnection_frameAssemblyIsExpired(self))
+    {
+        self->isRunning = false;
+        MasterConnection_frameAssemblyReset(self);
+        return;
+    }
+
     int bytesRec = receiveMessage(self);
 
     if (bytesRec < 0)
@@ -4264,6 +4395,15 @@ MasterConnection_handleTcpConnection(MasterConnection self)
 static void
 MasterConnection_executePeriodicTasks(MasterConnection self)
 {
+    /* threadless slave: an expired half-frame is handled on the next tick even when
+     * no socket became readable; the connection is reaped by the existing close path */
+    if (MasterConnection_frameAssemblyIsExpired(self))
+    {
+        self->isRunning = false;
+        MasterConnection_frameAssemblyReset(self);
+        return;
+    }
+
     if (self->state == M_CON_STATE_STARTED)
     {
         sendWaitingASDUs(self);

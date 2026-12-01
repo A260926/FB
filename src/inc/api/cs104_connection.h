@@ -393,6 +393,29 @@ void
 CS104_Connection_setRawMessageHandler(CS104_Connection self, IEC60870_RawMessageHandler handler, void* parameter);
 
 /**
+ * \brief Set the maximum time allowed to assemble a single APDU from the socket stream (in ms)
+ *
+ * The assembly deadline starts when the first 0x68 start byte of an APDU is read.
+ * It is not extended by the following length/body bytes, by frame splitting or by
+ * periods without readable data. A complete APDU has to arrive strictly before the
+ * deadline; a frame completed exactly at the deadline is treated as expired and the
+ * connection is closed through the normal failure/close path without invoking the
+ * receive callback or advancing sequence counters.
+ *
+ * The deadline only applies while a partial APDU (a frame that started with 0x68 but
+ * is not complete yet) is pending. Idle connections without a half frame are not
+ * affected. The existing T1/T2/T3 timeouts keep their original responsibilities.
+ *
+ * \param self CS104_Connection instance
+ * \param timeoutMs assembly deadline in milliseconds; 0 disables the feature (default)
+ *
+ * \note This configuration is only required to be set before the connection is started
+ *       (CS104_Connection_connect/CS104_Connection_connectAsync/CS104_Connection_startThreadless).
+ */
+void
+CS104_Connection_setFrameAssemblyTimeout(CS104_Connection self, uint32_t timeoutMs);
+
+/**
  * \brief Close the connection
  */
 void

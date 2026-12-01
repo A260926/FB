@@ -98,6 +98,11 @@ struct sCS104_Connection
     uint8_t recvBuffer[260];
     int recvBufPos;
 
+    /* APDU assembly deadline for slow half-frames (0 = feature disabled, default) */
+    uint32_t frameAssemblyTimeoutMs;
+    uint64_t frameAssemblyStartMs; /* monotonic time when the first 0x68 was read */
+    bool frameAssemblyActive;      /* true while a partial APDU is being assembled */
+
     int connectTimeoutInMs;
     uint8_t sMessage[6];
 
@@ -175,6 +180,18 @@ handleTimeouts(CS104_Connection self);
 
 static bool
 isClose(CS104_Connection self);
+
+static void
+frameAssemblyReset(CS104_Connection self);
+
+static void
+frameAssemblyStart(CS104_Connection self);
+
+static bool
+frameAssemblyIsExpired(CS104_Connection self);
+
+static unsigned int
+frameAssemblyLimitWait(CS104_Connection self, unsigned int waitTimeMs);
 
 static uint8_t STARTDT_ACT_MSG[] = {0x68, 0x04, 0x07, 0x00, 0x00, 0x00};
 #define STARTDT_ACT_MSG_SIZE 6
@@ -616,6 +633,10 @@ resetConnection(CS104_Connection self)
     self->connectTimeoutInMs = self->parameters.t0 * 1000;
     self->recvBufPos = 0;
 
+    /* discard any half-frame timer from a previous session; the configured
+     * frameAssemblyTimeoutMs is configuration and intentionally kept */
+    frameAssemblyReset(self);
+
     self->running = false;
     self->failure = false;
     self->close = false;
@@ -914,8 +935,28 @@ CS104_Connection_run(CS104_Connection self, int timeoutMs)
     Handleset_reset(handleSet);
     Handleset_addSocket(handleSet, self->socket);
 
-    int waitTime = (timeoutMs > 0) ? timeoutMs : 0;
-    if (Handleset_waitReady(handleSet, waitTime))
+    unsigned int waitTime = (timeoutMs > 0) ? (unsigned int)timeoutMs : 0;
+
+    /* never wait longer than the remaining APDU assembly deadline of a half frame */
+    waitTime = frameAssemblyLimitWait(self, waitTime);
+
+    int ready = Handleset_waitReady(handleSet, waitTime);
+
+    if (frameAssemblyIsExpired(self))
+    {
+        /* Assembly deadline reached (equality counts): close through the existing
+         * failure/cleanup path without reading/dispatching the (possibly already
+         * readable) last bytes and without any receive callback or sequence update. */
+#if (CONFIG_USE_SEMAPHORES == 1)
+        Semaphore_wait(self->conStateLock);
+#endif
+        self->failure = true;
+#if (CONFIG_USE_SEMAPHORES == 1)
+        Semaphore_post(self->conStateLock);
+#endif
+        continueLoop = false;
+    }
+    else if (ready)
     {
         int bytesRec = receiveMessage(self);
         if (bytesRec == -1)
@@ -1065,6 +1106,77 @@ CS104_Connection_getAPCIParameters(CS104_Connection self)
 }
 
 /**
+ * \brief Clear the pending APDU assembly deadline (frame completed, error or session reset)
+ */
+static void
+frameAssemblyReset(CS104_Connection self)
+{
+    self->frameAssemblyActive = false;
+    self->frameAssemblyStartMs = 0;
+}
+
+/**
+ * \brief Arm the assembly deadline when the first 0x68 start byte is read
+ *
+ * The timestamp is taken once per APDU; subsequent calls while the same frame is
+ * being assembled do not move the deadline.
+ */
+static void
+frameAssemblyStart(CS104_Connection self)
+{
+    if ((self->frameAssemblyTimeoutMs == 0) || self->frameAssemblyActive)
+        return;
+
+    self->frameAssemblyActive = true;
+    self->frameAssemblyStartMs = Hal_getMonotonicTimeInMs();
+}
+
+/**
+ * \brief Check whether the pending half-frame has reached its assembly deadline
+ *
+ * The comparison is inclusive: a deadline of timeoutMs is exceeded as soon as the
+ * monotonic clock difference reaches timeoutMs, so a frame whose last bytes become
+ * readable exactly at the deadline is rejected.
+ */
+static bool
+frameAssemblyIsExpired(CS104_Connection self)
+{
+    if ((self->frameAssemblyTimeoutMs == 0) || !self->frameAssemblyActive)
+        return false;
+
+    uint64_t deadline = self->frameAssemblyStartMs + (uint64_t)self->frameAssemblyTimeoutMs;
+
+    return (Hal_getMonotonicTimeInMs() >= deadline);
+}
+
+/**
+ * \brief Truncate a socket readiness wait to the remaining assembly deadline
+ *
+ * This makes the internal worker wait and the threadless CS104_Connection_run wait
+ * return at the latest when the half-frame deadline is reached, without relying on
+ * a socket read timeout. A zero requested wait (poll) is left unchanged.
+ */
+static unsigned int
+frameAssemblyLimitWait(CS104_Connection self, unsigned int waitTimeMs)
+{
+    if ((self->frameAssemblyTimeoutMs == 0) || !self->frameAssemblyActive)
+        return waitTimeMs;
+
+    uint64_t now = Hal_getMonotonicTimeInMs();
+    uint64_t deadline = self->frameAssemblyStartMs + (uint64_t)self->frameAssemblyTimeoutMs;
+
+    if (now >= deadline)
+        return 0;
+
+    uint64_t remaining = deadline - now;
+
+    if ((waitTimeMs == 0) || (remaining < (uint64_t)waitTimeMs))
+        return (unsigned int)remaining;
+
+    return waitTimeMs;
+}
+
+/**
  * \return number of bytes read, or -1 in case of an error
  */
 static int
@@ -1102,6 +1214,9 @@ receiveMessage(CS104_Connection self)
         if (buffer[0] != 0x68)
             return -1; /* message error */
 
+        /* the assembly deadline is anchored at the first 0x68 byte */
+        frameAssemblyStart(self);
+
         bufPos++;
     }
 
@@ -1113,6 +1228,7 @@ receiveMessage(CS104_Connection self)
         if (readCnt < 0)
         {
             self->recvBufPos = 0;
+            frameAssemblyReset(self);
             return -1;
         }
         else if (readCnt == 0)
@@ -1136,11 +1252,13 @@ receiveMessage(CS104_Connection self)
         if (readCnt == remainingLength)
         {
             self->recvBufPos = 0;
+            frameAssemblyReset(self); /* frame complete: next frame gets its own deadline */
             return length + 2;
         }
         else if (readCnt == -1)
         {
             self->recvBufPos = 0;
+            frameAssemblyReset(self);
             return -1;
         }
         else
@@ -1523,7 +1641,28 @@ handleConnection(void* parameter)
                     Handleset_reset(handleSet);
                     Handleset_addSocket(handleSet, self->socket);
 
-                    if (Handleset_waitReady(handleSet, 100))
+                    /* truncate the worker wait to the remaining assembly deadline */
+                    unsigned int socketWaitTime = frameAssemblyLimitWait(self, 100);
+
+                    int ready = Handleset_waitReady(handleSet, socketWaitTime);
+
+                    if (frameAssemblyIsExpired(self))
+                    {
+                        /* half-frame assembly deadline reached: take the existing
+                         * failure/close path, no frame callback or sequence update */
+                        loopRunning = false;
+
+#if (CONFIG_USE_SEMAPHORES == 1)
+                        Semaphore_wait(self->conStateLock);
+#endif /* (CONFIG_USE_SEMAPHORES == 1) */
+
+                        self->failure = true;
+
+#if (CONFIG_USE_SEMAPHORES == 1)
+                        Semaphore_post(self->conStateLock);
+#endif /* (CONFIG_USE_SEMAPHORES == 1) */
+                    }
+                    else if (ready)
                     {
                         int bytesRec = receiveMessage(self);
 
@@ -1774,6 +1913,13 @@ CS104_Connection_setRawMessageHandler(CS104_Connection self, IEC60870_RawMessage
 {
     self->rawMessageHandler = handler;
     self->rawMessageHandlerParameter = parameter;
+}
+
+void
+CS104_Connection_setFrameAssemblyTimeout(CS104_Connection self, uint32_t timeoutMs)
+{
+    if (self != NULL)
+        self->frameAssemblyTimeoutMs = timeoutMs;
 }
 
 void

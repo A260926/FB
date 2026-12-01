@@ -301,6 +301,30 @@ void
 CS104_Slave_setRawMessageHandler(CS104_Slave self, CS104_SlaveRawMessageHandler handler, void* parameter);
 
 /**
+ * \brief Set the maximum time allowed to assemble a single APDU from a client stream (in ms)
+ *
+ * The assembly deadline starts when the first 0x68 start byte of an APDU is read on
+ * a client connection and is not extended by later bytes, frame splitting or periods
+ * without readable data. A complete APDU has to arrive strictly before the deadline;
+ * a frame completed exactly at the deadline is treated as expired and the connection
+ * is closed through the normal close path without invoking the receive callback or
+ * advancing sequence counters/acknowledge queues.
+ *
+ * The configuration is applied to every client connection accepted after the call
+ * (including connections reusing a freed connection slot). The deadline only affects
+ * connections with a pending partial APDU; idle connections are unaffected and the
+ * existing T1/T2/T3 handling as well as service to other connections continue unchanged.
+ *
+ * \param self the slave instance
+ * \param timeoutMs assembly deadline in milliseconds; 0 disables the feature (default)
+ *
+ * \note This configuration is only required to be set before the slave is started
+ *       (CS104_Slave_start/CS104_Slave_startThreadless).
+ */
+void
+CS104_Slave_setFrameAssemblyTimeout(CS104_Slave self, uint32_t timeoutMs);
+
+/**
  * \brief Get the APCI parameters instance. APCI parameters are CS 104 specific parameters.
  */
 CS104_APCIParameters
