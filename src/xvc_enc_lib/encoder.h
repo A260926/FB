@@ -33,6 +33,7 @@
 
 #include "xvc_common_lib/common.h"
 #include "xvc_common_lib/picture_data.h"
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/resample.h"
 #include "xvc_common_lib/restrictions.h"
 #include "xvc_common_lib/segment_header.h"
@@ -116,6 +117,23 @@ public:
   void SetChecksumMode(Checksum::Mode mode) {
     segment_header_->checksum_mode = mode;
   }
+  void SetBilateralRefine(bool enabled) {
+    bilateral_refine_ = enabled;
+    if (enabled) {
+      // Emit the new major version together with the bilateral mode flag.
+      segment_header_->major_version = constants::kXvcMajorVersion;
+      segment_header_->minor_version = constants::kXvcMinorVersion;
+      segment_header_->bilateral_refine = true;
+    } else {
+      // Keep the legacy 2.0 segment when the feature is disabled.
+      segment_header_->major_version = 2;
+      segment_header_->minor_version = 0;
+      segment_header_->bilateral_refine = false;
+    }
+  }
+  const xvc_bilateral_stats& GetBilateralStats() const {
+    return bilateral_stats_;
+  }
 
   const EncoderSettings& GetEncoderSettings() { return encoder_settings_; }
   void SetEncoderSettings(const EncoderSettings &settings);
@@ -160,6 +178,8 @@ private:
   size_t pic_buffering_num_ = 1;
   int extra_num_buffered_subgops_ = 0;
   int segment_qp_ = std::numeric_limits<int>::max();
+  bool bilateral_refine_ = false;
+  xvc_bilateral_stats bilateral_stats_;
   EncoderSimdFunctions simd_;
   EncoderSettings encoder_settings_;
   Resampler input_resampler_;

@@ -1,0 +1,15 @@
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/CMakeFiles/install/strip.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/xvc_common_lib.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/xvc_enc_lib.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/xvc_dec_lib.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FSC9BD01F5BFD9U54363/attempts/20261130T161139347920Z/repo/.task-build/lib/src/CMakeFiles/install/strip.dir

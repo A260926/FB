@@ -46,8 +46,11 @@ Encoder::Encoder(int internal_bitdepth, int num_threads)
   assert(internal_bitdepth == 8);
 #endif
   segment_header_->codec_identifier = constants::kXvcCodecIdentifier;
-  segment_header_->major_version = constants::kXvcMajorVersion;
-  segment_header_->minor_version = constants::kXvcMinorVersion;
+  // Default to the original 2.0 segment so that leaving bilateral refinement
+  // disabled reproduces the legacy bitstream byte for byte.
+  segment_header_->major_version = 2;
+  segment_header_->minor_version = 0;
+  segment_header_->bilateral_refine = false;
   segment_header_->internal_bitdepth = internal_bitdepth;
   segment_header_->soc = 0;
   if (num_threads != 0) {
@@ -263,6 +266,9 @@ void Encoder::Initialize() {
 void Encoder::StartNewSegment() {
   prev_segment_header_ = std::move(segment_header_);
   segment_header_.reset(new SegmentHeader(*prev_segment_header_));
+  // The major/minor version and bilateral mode identifier are configured once
+  // in the constructor and carried over to every new segment, so externally
+  // forced segment headers keep their version.
   if (((poc_ + segment_length_) % closed_gop_interval_) == 0) {
     segment_header_->open_gop = false;
   } else {
@@ -330,6 +336,15 @@ void Encoder::OnPictureEncoded(std::shared_ptr<PictureEncoder> pic_enc,
                                NalBuffer &&pic_nal_buffer) {
   assert(pic_enc->GetOutputStatus() == OutputStatus::kFinishedProcessing);
   pic_enc->SetOutputStatus(OutputStatus::kHasNotBeenOutput);
+
+  // Accumulate committed bilateral statistics produced for this picture.
+  const xvc_bilateral_stats &pic_stats =
+    pic_enc->GetPicData()->GetBilateral().GetStats();
+  bilateral_stats_.eligible_blocks += pic_stats.eligible_blocks;
+  bilateral_stats_.refined_blocks += pic_stats.refined_blocks;
+  bilateral_stats_.nonzero_offsets += pic_stats.nonzero_offsets;
+  bilateral_stats_.residual_blocks += pic_stats.residual_blocks;
+  bilateral_stats_.base_mv_changes += pic_stats.base_mv_changes;
 
   // When a picture has been encoded, the picture data is put into
   // the xvc_enc_nal_unit struct to be delivered through the API.

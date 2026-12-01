@@ -3,6 +3,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(XVC_COMMON_LIB_SOURCES
+    "xvc_common_lib/bilateral_refine.cc"
+    "xvc_common_lib/bilateral_refine.h"
+    "xvc_common_lib/bilateral_refine_context.h"
     "xvc_common_lib/cabac.cc"
     "xvc_common_lib/cabac.h"
     "xvc_common_lib/checksum.cc"

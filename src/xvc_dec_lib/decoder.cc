@@ -485,6 +485,14 @@ void Decoder::OnPictureDecoded(std::shared_ptr<PictureDecoder> pic_dec,
     pic_dep->RemoveReferenceCount(1);
   }
   if (success) {
+    // Accumulate committed bilateral statistics of the reconstructed picture.
+    const xvc_bilateral_stats &pic_stats =
+      pic_dec->GetPicData()->GetBilateral().GetStats();
+    bilateral_stats_.eligible_blocks += pic_stats.eligible_blocks;
+    bilateral_stats_.refined_blocks += pic_stats.refined_blocks;
+    bilateral_stats_.nonzero_offsets += pic_stats.nonzero_offsets;
+    bilateral_stats_.residual_blocks += pic_stats.residual_blocks;
+    bilateral_stats_.base_mv_changes += pic_stats.base_mv_changes;
     if (state_ != State::kChecksumMismatch) {
       state_ = State::kPicDecoded;
     }

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "xvc_common_lib/picture_types.h"
+#include "xvc_common_lib/bilateral_refine_context.h"
 #include "xvc_common_lib/reference_picture_lists.h"
 #include "xvc_common_lib/segment_header.h"
 #include "xvc_common_lib/quantize.h"
@@ -157,6 +158,9 @@ public:
   void SetUseLocalIlluminationCompensation(bool active) {
     lic_active_ = active;
   }
+  BilateralContext& GetBilateral() { return bilateral_; }
+  const BilateralContext& GetBilateral() const { return bilateral_; }
+  void SetBilateralEnabled(bool enabled);
 
 private:
   bool DetermineForceBipredL1MvdZero();
@@ -209,6 +213,7 @@ private:
   int beta_offset_ = 0;
   int tc_offset_ = 0;
   bool lic_active_ = false;
+  BilateralContext bilateral_;
 };
 
 }   // namespace xvc

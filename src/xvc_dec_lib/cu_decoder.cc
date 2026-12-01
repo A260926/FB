@@ -42,6 +42,7 @@ CuDecoder::CuDecoder(const SimdFunctions &simd, YuvPicture *decoded_pic,
   temp_pred_(kBufferStride_, constants::kMaxBlockSize),
   temp_resi_(kBufferStride_, constants::kMaxBlockSize),
   temp_coeff_(kBufferStride_, constants::kMaxBlockSize) {
+  inter_pred_.SetBilateralContext(&pic_data->GetBilateral());
 }
 
 void CuDecoder::DecodeCtu(int rsaddr, SyntaxReader *reader) {
@@ -96,6 +97,9 @@ void CuDecoder::DecompressCu(CodingUnit *cu) {
     for (YuvComponent comp : pic_data_.GetComponents(cu->GetCuTree())) {
       DecompressComponent(cu, comp, cu->GetQp());
     }
+    // Publish bilateral statistics for the reconstructed leaf CU. The base
+    // motion state used for merge/tmvp/deblocking is left untouched.
+    inter_pred_.CommitBilateral(*cu);
   }
 }
 

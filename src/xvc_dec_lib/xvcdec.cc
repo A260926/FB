@@ -23,6 +23,7 @@
 
 #include <cstring>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_dec_lib/decoder.h"
 
 #ifdef __cplusplus
@@ -275,6 +276,16 @@ extern "C" {
 
   const xvc_decoder_api* xvc_decoder_api_get() {
     return &xvc_dec_api_internal;
+  }
+
+  int xvc_decoder_get_bilateral_stats(const xvc_decoder *decoder,
+                                      xvc_bilateral_stats *stats) {
+    if (!decoder || !stats) {
+      return 1;
+    }
+    *stats = reinterpret_cast<const xvc::Decoder*>(decoder)->
+      GetBilateralStats();
+    return 0;
   }
 
 }  // extern C

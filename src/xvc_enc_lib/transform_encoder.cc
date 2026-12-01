@@ -318,4 +318,30 @@ void TransformEncoder::ReconstructZeroCbf(CodingUnit *cu, YuvComponent comp,
   reco_buffer.CopyFrom(width, height, pred_buffer);
 }
 
+void TransformEncoder::ReconstructFromPrediction(CodingUnit *cu,
+                                                 YuvComponent comp,
+                                                 const Qp &qp,
+                                                 const SampleBuffer &pred,
+                                                 YuvPicture *rec_pic) {
+  const int cu_x = cu->GetPosX(comp);
+  const int cu_y = cu->GetPosY(comp);
+  const int width = cu->GetWidth(comp);
+  const int height = cu->GetHeight(comp);
+  SampleBuffer reco_buffer = rec_pic->GetSampleBuffer(comp, cu_x, cu_y);
+  if (!cu->GetCbf(comp)) {
+    reco_buffer.CopyFrom(width, height, pred);
+    return;
+  }
+  CoeffBuffer cu_coeff = cu->GetCoeff(comp);
+  inv_quant_.Inverse(comp, qp, width, height, rec_pic->GetBitdepth(),
+                     cu_coeff.GetDataPtr(), cu_coeff.GetStride(),
+                     temp_coeff_.GetDataPtr(), temp_coeff_.GetStride());
+  if (!cu->GetTransformSkip(comp)) {
+    inv_transform_.Transform(*cu, comp, temp_coeff_, &temp_resi_);
+  } else {
+    inv_transform_.TransformSkip(width, height, temp_coeff_, &temp_resi_);
+  }
+  reco_buffer.AddClip(width, height, pred, temp_resi_, min_pel_, max_pel_);
+}
+
 }   // namespace xvc

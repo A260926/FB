@@ -31,6 +31,7 @@
 
 #include "xvc_common_lib/common.h"
 #include "xvc_common_lib/picture_data.h"
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/segment_header.h"
 #include "xvc_common_lib/simd_functions.h"
 #include "xvc_dec_lib/bit_reader.h"
@@ -88,6 +89,9 @@ public:
   }
   void SetDecoderTicks(int ticks) { decoder_ticks_ = ticks; }
   State GetState() { return state_; }
+  const xvc_bilateral_stats& GetBilateralStats() const {
+    return bilateral_stats_;
+  }
   xvc_dec_chroma_format getChromaFormatApiStyle() {
     return xvc_dec_chroma_format(curr_segment_header_->chroma_format);
   }
@@ -135,6 +139,7 @@ private:
   std::deque<std::pair<NalUnitPtr, int64_t>> nal_buffer_;
   std::unique_ptr<ThreadDecoder> thread_decoder_;
   bool accept_xvc_bit_zero_ = true;
+  xvc_bilateral_stats bilateral_stats_;
 };
 
 }   // namespace xvc

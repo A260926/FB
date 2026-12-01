@@ -77,6 +77,11 @@ public:
                          CuWriter *cu_writer);
   Bits GetCuBitsFull(const CodingUnit &cu, const SyntaxWriter &writer,
                      CuWriter *cu_writer);
+  // Reconstructs one component from the already coded CU coefficients and a
+  // caller-provided prediction, applying the same inverse path as the decoder.
+  void ReconstructFromPrediction(CodingUnit *cu, YuvComponent comp,
+                                 const Qp &qp, const SampleBuffer &pred,
+                                 YuvPicture *rec_pic);
 
 private:
   void ReconstructZeroCbf(CodingUnit *cu, YuvComponent comp,

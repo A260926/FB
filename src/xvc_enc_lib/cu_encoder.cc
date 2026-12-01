@@ -60,6 +60,7 @@ CuEncoder::CuEncoder(const EncoderSimdFunctions &simd,
                 encoder_settings),
   cu_writer_(pic_data_, &intra_search_),
   cu_cache_(pic_data) {
+  inter_search_.SetBilateralContext(&pic_data->GetBilateral());
   for (int tree_idx = 0; tree_idx < constants::kMaxNumCuTrees; tree_idx++) {
     const CuTree cu_tree = static_cast<CuTree>(tree_idx);
     const int max_depth = static_cast<int>(rdo_temp_cu_[tree_idx].size());
@@ -94,7 +95,11 @@ void CuEncoder::EncodeCtu(int rsaddr, SyntaxWriter *bitstream_writer) {
     ctu_qp += CalcDeltaQpFromVariance(ctu);
   }
   ctu->SetQp(ctu_qp);
+  // Mode and motion-vector decisions always use the conventional prediction so
+  // enabling bilateral refinement cannot change which CU modes are selected.
+  pic_data_.GetBilateral().SetSearchPhase(true);
   CompressCu(&ctu, 0, SplitRestriction::kNone, &rdo_writer, ctu->GetQp());
+  pic_data_.GetBilateral().SetSearchPhase(false);
   pic_data_.SetCtu(CuTree::Primary, rsaddr, ctu);
   if (pic_data_.HasSecondaryCuTree()) {
     CodingUnit *ctu2 = pic_data_.GetCtu(CuTree::Secondary, rsaddr);
@@ -110,6 +115,11 @@ void CuEncoder::EncodeCtu(int rsaddr, SyntaxWriter *bitstream_writer) {
   }
   last_ctu_frac_bits_ = rdo_writer.GetFractionalBits();
 
+  // Apply bilateral refinement to the committed reconstruction (and publish
+  // its statistics) before the bitstream is written. Mode and MV decisions
+  // were taken on the conventional prediction, so refinement only changes the
+  // final samples of eligible symmetric bi-prediction CUs.
+  FinalizeBilateralForCtu(pic_data_.GetCtu(CuTree::Primary, rsaddr));
   WriteCtu(rsaddr, bitstream_writer);
   if (EncoderSettings::kEncoderStrictRdoBitCounting &&
       EncoderSettings::kEncoderCountActualWrittenBits) {
@@ -734,6 +744,31 @@ void CuEncoder::SetQpForAllCusInCtu(CodingUnit *ctu, int qp) {
   }
 }
 
+
+void CuEncoder::FinalizeBilateralForCtu(CodingUnit *cu) {
+  if (!cu) {
+    return;
+  }
+  if (cu->GetSplit() != SplitType::kNone) {
+    for (CodingUnit *sub_cu : cu->GetSubCu()) {
+      FinalizeBilateralForCtu(sub_cu);
+    }
+    return;
+  }
+  if (cu->GetCuTree() != CuTree::Primary || !cu->IsInter() ||
+      !inter_search_.IsBilateralEligible(*cu)) {
+    return;
+  }
+  // Reconstruct with the refined prediction and the already coded residual,
+  // matching the decoder path exactly. Search phase is off here.
+  for (int c = 0; c < pic_data_.GetMaxNumComponents(); c++) {
+    const YuvComponent comp = YuvComponent(c);
+    SampleBuffer &pred = GetPredBuffer(comp);
+    inter_search_.MotionCompensation(*cu, comp, &pred);
+    ReconstructFromPrediction(cu, comp, cu->GetQp(), pred, &rec_pic_);
+  }
+  inter_search_.CommitBilateral(*cu);
+}
 
 bool CuEncoder::CanSkipAnySplitForCu(const CodingUnit &cu) const {
   const int binary_depth_threshold = pic_data_.IsHighestLayer() ? 2 : 3;

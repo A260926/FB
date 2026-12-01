@@ -146,6 +146,9 @@ extern "C" {
     int threads;
     uint32_t simd_mask;
     char* explicit_encoder_settings;
+    // Version 3 bilateral refinement of symmetric bi-prediction.
+    // Default 0; only 0 and 1 are valid.
+    int bilateral_refine;
   } xvc_encoder_parameters;
 
   // xvc encoder api

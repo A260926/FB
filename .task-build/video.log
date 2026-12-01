@@ -1,0 +1,3 @@
+REFINE_STATS eligible=433 refined=433 nonzero=59 residual=309 base_changes=0
+FIXED_REFINE_VIDEO frames=9 nals=10 reordered=1 checksum=7051600 conforming=0
+FIXED_REFINE_VIDEO_COMPLETE

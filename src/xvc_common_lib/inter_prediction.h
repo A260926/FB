@@ -25,6 +25,7 @@
 #include <array>
 
 #include "xvc_common_lib/common.h"
+#include "xvc_common_lib/bilateral_refine_context.h"
 #include "xvc_common_lib/coding_unit.h"
 #include "xvc_common_lib/sample_buffer.h"
 
@@ -96,6 +97,16 @@ public:
   void DetermineMinMaxMv(const CodingUnit &cu, const YuvPicture &ref_pic,
                          const MotionVector &center, int search_range,
                          MvFullpel *mv_min, MvFullpel *mv_max) const;
+
+  // Bilateral refinement (no-op unless a per-picture context is enabled)
+  void SetBilateralContext(BilateralContext *context) {
+    bilateral_ = context;
+  }
+  bool IsBilateralEligible(const CodingUnit &cu) const;
+  // Re-runs the deterministic luma selection for a committed CU and publishes
+  // its per-subblock displacements and statistics. The CU base MVs are never
+  // modified.
+  void CommitBilateral(const CodingUnit &cu);
   template<typename SrcT, bool Clip>
   static int GetFilterShift(int bitdepth);
   template<typename SrcT, bool Clip>
@@ -133,10 +144,34 @@ private:
                          const SampleBufferConst &ref_buffer,
                          int frac_x, int frac_y,
                          DataBuffer<int16_t> *pred_buffer);
+  // Builds one rounded/clipped uni-predicted subblock for a displaced MV.
+  // Candidate MV = base MV plus (sign * full-pel displacement * kScale),
+  // keeping the fractional part. Uses production clipping and interpolation.
+  void BuildBilateralUniBlock(const CodingUnit &cu, YuvComponent comp,
+                              const YuvPicture &ref_pic,
+                              const MotionVector &base_mv,
+                              int dx, int dy, int list_sign,
+                              int block_x, int block_y,
+                              int block_w, int block_h,
+                              SampleBuffer *out);
+  // Selects the displacement for every luma subblock of an eligible CU.
+  void SelectBilateralLuma(const CodingUnit &cu);
+  // Final internal-precision bi prediction of one subblock with the selected
+  // symmetric displacement, then average with AddAvgBi semantics.
+  void BilateralBiSubblock(const CodingUnit &cu, YuvComponent comp,
+                           int dx, int dy, int block_x, int block_y,
+                           int block_w, int block_h,
+                           SampleBuffer *pred_buffer);
   SampleBufferConst
     GetFullpelRef(const CodingUnit &cu, YuvComponent comp,
                   const YuvPicture &ref_pic, int mv_x, int mv_y,
                   int *frac_x, int *frac_y);
+  // Subblock-local variant of GetFullpelRef for bilateral refinement, where
+  // the reference position is relative to a subblock origin inside the CU.
+  SampleBufferConst
+    GetBilateralRef(const CodingUnit &cu, YuvComponent comp,
+                    const YuvPicture &ref_pic, int mv_x, int mv_y,
+                    int block_x, int block_y, int *frac_x, int *frac_y);
   void FilterLuma(int width, int height, int frac_x, int frac_y,
                   const Sample *ref, ptrdiff_t ref_stride,
                   Sample *pred, ptrdiff_t pred_stride);
@@ -170,6 +205,15 @@ private:
   const YuvPicture &rec_pic_;    // current picture, used for template matching
   std::array<int16_t, kBufSize> filter_buffer_;
   std::array<std::array<int16_t, constants::kMaxBlockSamples>, 2> bipred_temp_;
+  // Rounded/clipped uni-predicted luma candidates used for bilateral SAD.
+  std::array<std::array<Sample, constants::kMaxBlockSamples>, 9>
+    bilateral_l0_blocks_;
+  std::array<std::array<Sample, constants::kMaxBlockSamples>, 9>
+    bilateral_l1_blocks_;
+  // Internal-precision uni predictions for the final bilateral average.
+  std::array<std::array<int16_t, constants::kMaxBlockSamples>, 2>
+    bilateral_bipred_temp_;
+  BilateralContext *bilateral_ = nullptr;
   int bitdepth_;
 };
 

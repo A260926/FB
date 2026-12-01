@@ -26,6 +26,7 @@
 #include <limits>
 #include <type_traits>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/utils.h"
 #include "xvc_common_lib/reference_picture_lists.h"
 #include "xvc_common_lib/restrictions.h"
@@ -712,6 +713,42 @@ void InterPrediction::MotionCompensation(const CodingUnit &cu,
                                          SampleBuffer *pred_buffer) {
   const int width = cu.GetWidth(comp);
   const int height = cu.GetHeight(comp);
+  if (bilateral_ && bilateral_->IsEnabled() &&
+      !bilateral_->IsSearchPhase() && IsBilateralEligible(cu)) {
+    // Bilateral refined bi-prediction, deterministic and independent of the
+    // original picture. The luma selection is derived first and cached per CU;
+    // the chroma components reuse it by subblock index. The CU base MVs used
+    // for merge/tmvp/deblocking are never modified.
+    const int shift_x = cu.GetPicData()->GetChromaShiftX();
+    const int shift_y = cu.GetPicData()->GetChromaShiftY();
+    const int sub_w = BilateralContext::kSubblockSize >> shift_x;
+    const int sub_h = BilateralContext::kSubblockSize >> shift_y;
+    const int num_cols = (width + sub_w - 1) / sub_w;
+    const int num_rows = (height + sub_h - 1) / sub_h;
+    // Luma derives the deterministic selection and caches it per CU; chroma
+    // reuses the cached selection. Selection is idempotent for unchanged MVs.
+    if (util::IsLuma(comp)) {
+      SelectBilateralLuma(cu);
+    } else if (!bilateral_->IsCurrentCu(cu.GetPosX(YuvComponent::kY),
+                                        cu.GetPosY(YuvComponent::kY),
+                                        cu.GetWidth(YuvComponent::kY),
+                                        cu.GetHeight(YuvComponent::kY))) {
+      // Defensive: rebuild if a different CU object is at this position.
+      SelectBilateralLuma(cu);
+    }
+    for (int row = 0; row < num_rows; row++) {
+      for (int col = 0; col < num_cols; col++) {
+        int block_w = std::min(sub_w, width - col * sub_w);
+        int block_h = std::min(sub_h, height - row * sub_h);
+        const BilateralSubblockInfo &offset =
+          bilateral_->GetOffset(row * num_cols + col);
+        BilateralBiSubblock(cu, comp, offset.dx, offset.dy,
+                            col * sub_w, row * sub_h, block_w, block_h,
+                            pred_buffer);
+      }
+    }
+    return;
+  }
   if (cu.GetInterDir() != InterDir::kBi) {
     // Uni-prediction
     RefPicList ref_list =
@@ -735,6 +772,205 @@ void InterPrediction::MotionCompensation(const CodingUnit &cu,
     }
     AddAvgBi(cu, comp, pred_l0_buffer, pred_l1_buffer, pred_buffer);
   }
+}
+
+bool InterPrediction::IsBilateralEligible(const CodingUnit &cu) const {
+  const YuvComponent luma = YuvComponent::kY;
+  if (!cu.IsInter() || cu.GetInterDir() != InterDir::kBi ||
+      cu.GetUseAffine() || cu.GetUseLic()) {
+    return false;
+  }
+  // Nominal subblocks are 8x8; CUs smaller than that in a dimension carry a
+  // single clipped subblock. The codec minimum CU size is 4x4.
+  if (cu.GetWidth(luma) < 4 || cu.GetHeight(luma) < 4) {
+    return false;
+  }
+  const ReferencePictureLists *rpl = cu.GetRefPicLists();
+  const int idx0 = cu.GetRefIdx(RefPicList::kL0);
+  const int idx1 = cu.GetRefIdx(RefPicList::kL1);
+  if (idx0 < 0 || idx1 < 0 ||
+      idx0 >= rpl->GetNumRefPics(RefPicList::kL0) ||
+      idx1 >= rpl->GetNumRefPics(RefPicList::kL1)) {
+    return false;
+  }
+  // Eligibility is derived from the actual reference picture identities and
+  // POCs, never from reference list indices. The current POC must lie strictly
+  // between two different reference POCs at equal distance.
+  const PicNum poc = cu.GetPoc();
+  const PicNum poc0 = rpl->GetRefPoc(RefPicList::kL0, idx0);
+  const PicNum poc1 = rpl->GetRefPoc(RefPicList::kL1, idx1);
+  if (poc0 == poc1 || poc0 >= poc || poc1 <= poc) {
+    return false;
+  }
+  return (poc - poc0) == (poc1 - poc);
+}
+
+SampleBufferConst
+InterPrediction::GetBilateralRef(const CodingUnit &cu, YuvComponent comp,
+                                 const YuvPicture &ref_pic, int mv_x, int mv_y,
+                                 int block_x, int block_y,
+                                 int *frac_x, int *frac_y) {
+  int shift_x = MotionVector::kPrecisionShift + ref_pic.GetSizeShiftX(comp);
+  int shift_y = MotionVector::kPrecisionShift + ref_pic.GetSizeShiftY(comp);
+  int pel_x = mv_x >> shift_x;
+  int pel_y = mv_y >> shift_y;
+  if (util::IsLuma(comp)) {
+    *frac_x = mv_x & ((1 << shift_x) - 1);
+    *frac_y = mv_y & ((1 << shift_y) - 1);
+  } else if (restrictions_.disable_inter_chroma_subpel) {
+    pel_x = (mv_x + (1 << (shift_x - 1))) >> shift_x;
+    pel_y = (mv_y + (1 << (shift_y - 1))) >> shift_y;
+    *frac_x = 0;
+    *frac_y = 0;
+  } else {
+    *frac_x =
+      (mv_x & ((1 << shift_x) - 1)) << (1 - ref_pic.GetSizeShiftX(comp));
+    *frac_y =
+      (mv_y & ((1 << shift_y) - 1)) << (1 - ref_pic.GetSizeShiftY(comp));
+  }
+  if (restrictions_.disable_ext2_inter_high_precision_mv) {
+    *frac_x >>= MotionVector::kHighToNormalShiftDelta;
+    *frac_y >>= MotionVector::kHighToNormalShiftDelta;
+  }
+  const Sample *sample_ptr = ref_pic.GetSamplePtr(
+    comp, cu.GetPosX(comp) + block_x + pel_x,
+    cu.GetPosY(comp) + block_y + pel_y);
+  return SampleBufferConst(sample_ptr, ref_pic.GetStride(comp));
+}
+
+void InterPrediction::BuildBilateralUniBlock(const CodingUnit &cu,
+                                             YuvComponent comp,
+                                             const YuvPicture &ref_pic,
+                                             const MotionVector &base_mv,
+                                             int dx, int dy, int list_sign,
+                                             int block_x, int block_y,
+                                             int block_w, int block_h,
+                                             SampleBuffer *out) {
+  MotionVector mv(base_mv.x + list_sign * dx * MotionVector::kScale,
+                  base_mv.y + list_sign * dy * MotionVector::kScale);
+  // Production motion clipping, reference border extension (GetSamplePtr)
+  // and interpolation are reused unchanged.
+  ClipMv(cu, ref_pic, &mv);
+  int frac_x, frac_y;
+  SampleBufferConst ref_buffer =
+    GetBilateralRef(cu, comp, ref_pic, mv.x, mv.y, block_x, block_y,
+                    &frac_x, &frac_y);
+  // Sample overload rounds and clips to the sample range, as for a normal
+  // uni-prediction; this rounded buffer is only used for the SAD decision.
+  MotionCompUniPred(block_w, block_h, comp, ref_buffer, frac_x, frac_y, out);
+}
+
+void InterPrediction::SelectBilateralLuma(const CodingUnit &cu) {
+  const YuvComponent comp = YuvComponent::kY;
+  const int cu_w = cu.GetWidth(comp);
+  const int cu_h = cu.GetHeight(comp);
+  const ReferencePictureLists *rpl = cu.GetRefPicLists();
+  const YuvPicture *ref_pic0 =
+    rpl->GetRefPic(RefPicList::kL0, cu.GetRefIdx(RefPicList::kL0));
+  const YuvPicture *ref_pic1 =
+    rpl->GetRefPic(RefPicList::kL1, cu.GetRefIdx(RefPicList::kL1));
+  const MotionVector base_mv0 =
+    cu.GetMv(RefPicList::kL0, MvCorner::kDefault);
+  const MotionVector base_mv1 =
+    cu.GetMv(RefPicList::kL1, MvCorner::kDefault);
+  const int sub = BilateralContext::kSubblockSize;
+  const int num_cols = (cu_w + sub - 1) / sub;
+  const int num_rows = (cu_h + sub - 1) / sub;
+  bilateral_->BeginCuSelection(cu.GetPosX(comp), cu.GetPosY(comp), cu_w, cu_h,
+                               num_cols * num_rows);
+  const uint16_t *l0_ptrs[9];
+  const uint16_t *l1_ptrs[9];
+  for (int row = 0; row < num_rows; row++) {
+    for (int col = 0; col < num_cols; col++) {
+      const int block_x = col * sub;
+      const int block_y = row * sub;
+      const int block_w = std::min(sub, cu_w - block_x);
+      const int block_h = std::min(sub, cu_h - block_y);
+      for (int index = 0; index < 9; index++) {
+        const int dx = (index % 3) - 1;
+        const int dy = (index / 3) - 1;
+        SampleBuffer block0(&bilateral_l0_blocks_[index][0],
+                            constants::kMaxBlockSize);
+        SampleBuffer block1(&bilateral_l1_blocks_[index][0],
+                            constants::kMaxBlockSize);
+        BuildBilateralUniBlock(cu, comp, *ref_pic0, base_mv0, dx, dy, +1,
+                               block_x, block_y, block_w, block_h, &block0);
+        BuildBilateralUniBlock(cu, comp, *ref_pic1, base_mv1, dx, dy, -1,
+                               block_x, block_y, block_w, block_h, &block1);
+        l0_ptrs[index] = &bilateral_l0_blocks_[index][0];
+        l1_ptrs[index] = &bilateral_l1_blocks_[index][0];
+      }
+      BilateralOffset selected =
+        SelectBilateralOffset(l0_ptrs, l1_ptrs, constants::kMaxBlockSize,
+                              block_w, block_h);
+      bilateral_->SetOffset(row * num_cols + col,
+                            selected.dx, selected.dy);
+      if (selected.dx != 0 || selected.dy != 0) {
+        bilateral_->MarkCuNonzero();
+      }
+    }
+  }
+}
+
+void InterPrediction::BilateralBiSubblock(const CodingUnit &cu,
+                                          YuvComponent comp, int dx, int dy,
+                                          int block_x, int block_y,
+                                          int block_w, int block_h,
+                                          SampleBuffer *pred_buffer) {
+  const ReferencePictureLists *rpl = cu.GetRefPicLists();
+  for (int list_idx = 0;
+       list_idx < static_cast<int>(RefPicList::kTotalNumber); list_idx++) {
+    const RefPicList ref_list = static_cast<RefPicList>(list_idx);
+    const YuvPicture *ref_pic =
+      rpl->GetRefPic(ref_list, cu.GetRefIdx(ref_list));
+    const MotionVector base_mv = cu.GetMv(ref_list, MvCorner::kDefault);
+    const int sign = ref_list == RefPicList::kL0 ? +1 : -1;
+    MotionVector mv(base_mv.x + sign * dx * MotionVector::kScale,
+                    base_mv.y + sign * dy * MotionVector::kScale);
+    ClipMv(cu, *ref_pic, &mv);
+    int frac_x, frac_y;
+    SampleBufferConst ref_buffer =
+      GetBilateralRef(cu, comp, *ref_pic, mv.x, mv.y, block_x, block_y,
+                      &frac_x, &frac_y);
+    DataBuffer<int16_t> temp(&bilateral_bipred_temp_[list_idx][0],
+                             constants::kMaxBlockSize);
+    // Internal precision is preserved here; the rounded SAD buffers are never
+    // fed into the final average.
+    MotionCompUniPred(block_w, block_h, comp, ref_buffer, frac_x, frac_y,
+                      &temp);
+  }
+  DataBuffer<const int16_t> src0(&bilateral_bipred_temp_[0][0],
+                                 constants::kMaxBlockSize);
+  DataBuffer<const int16_t> src1(&bilateral_bipred_temp_[1][0],
+                                 constants::kMaxBlockSize);
+  const int shift = std::max(2, kInternalPrecision - bitdepth_) + 1;
+  const int offset = (1 << (shift - 1)) + 2 * kInternalOffset;
+  SampleBuffer dst = pred_buffer->Offset(block_x, block_y);
+  simd_.add_avg[block_w > 2](block_w, block_h, offset, shift, bitdepth_,
+                             src0.GetDataPtr(), src0.GetStride(),
+                             src1.GetDataPtr(), src1.GetStride(),
+                             dst.GetDataPtr(), dst.GetStride());
+}
+
+void InterPrediction::CommitBilateral(const CodingUnit &cu) {
+  if (!bilateral_ || !bilateral_->IsEnabled() || !IsBilateralEligible(cu)) {
+    return;
+  }
+  // Re-derive the deterministic luma selection from the committed base MVs so
+  // the published statistics always describe the final CU, never a rejected
+  // RDO candidate. The derivation does not read the original picture.
+  if (!bilateral_->IsCurrentCu(cu.GetPosX(YuvComponent::kY),
+                               cu.GetPosY(YuvComponent::kY),
+                               cu.GetWidth(YuvComponent::kY),
+                               cu.GetHeight(YuvComponent::kY))) {
+    SelectBilateralLuma(cu);
+  }
+  const int sub = BilateralContext::kSubblockSize;
+  const int cu_w = cu.GetWidth(YuvComponent::kY);
+  const int cu_h = cu.GetHeight(YuvComponent::kY);
+  const int num_subblocks =
+    ((cu_w + sub - 1) / sub) * ((cu_h + sub - 1) / sub);
+  bilateral_->CommitCu(num_subblocks, cu.GetHasAnyCbf());
 }
 
 void

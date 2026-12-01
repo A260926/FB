@@ -75,9 +75,12 @@ namespace constants {
 
 // xvc version
 const uint32_t kXvcCodecIdentifier = 7894627;
-const uint32_t kXvcMajorVersion = 2;
+const uint32_t kXvcMajorVersion = 3;
 const uint32_t kXvcMinorVersion = 0;
-static const uint32_t kSupportedOldBitstreamVersions[1][2] = { { 1, 0 } };
+// Major version 2 streams (including 2.0) remain fully decodable.
+static const uint32_t kSupportedOldBitstreamVersions[2][2] = {
+  { 1, 0 }, { 2, 0 }
+};
 
 // Picture
 const int kMaxYuvComponents = 3;

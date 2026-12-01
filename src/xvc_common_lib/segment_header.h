@@ -96,6 +96,9 @@ struct SegmentHeader {
   DeblockingMode deblocking_mode = DeblockingMode::kDisabled;
   int beta_offset = 0;
   int tc_offset = 0;
+  // Version 3 mode flag: bilateral symmetric refinement of bi-prediction.
+  // Always false for 2.x and older bitstreams.
+  bool bilateral_refine = false;
   Restrictions restrictions;
 
 private:

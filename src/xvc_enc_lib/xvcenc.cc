@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "xvc_common_lib/common.h"
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_enc_lib/encoder.h"
 #include "xvc_enc_lib/encoder_settings.h"
 
@@ -85,6 +86,7 @@ extern "C" {
     param->threads = 0;
     param->simd_mask = static_cast<uint32_t>(-1);
     param->explicit_encoder_settings = nullptr;
+    param->bilateral_refine = 0;
     return XVC_ENC_OK;
   }
 
@@ -215,6 +217,9 @@ extern "C" {
         param->tune_mode >= static_cast<int>(xvc::TuneMode::kTotalNumber)) {
       return XVC_ENC_INVALID_PARAMETER;
     }
+    if (param->bilateral_refine != 0 && param->bilateral_refine != 1) {
+      return XVC_ENC_INVALID_PARAMETER;
+    }
     return XVC_ENC_OK;
   }
 
@@ -342,6 +347,7 @@ extern "C" {
     }
     encoder->SetChecksumMode(
       static_cast<xvc::Checksum::Mode>(param->checksum_mode));
+    encoder->SetBilateralRefine(param->bilateral_refine != 0);
 
     int sub_gop_length = param->sub_gop_length;
     if (sub_gop_length == 0) {
@@ -488,6 +494,16 @@ extern "C" {
 
   const xvc_encoder_api* xvc_encoder_api_get() {
     return &xvc_enc_api_internal;
+  }
+
+  int xvc_encoder_get_bilateral_stats(const xvc_encoder *encoder,
+                                      xvc_bilateral_stats *stats) {
+    if (!encoder || !stats) {
+      return 1;
+    }
+    *stats = reinterpret_cast<const xvc::Encoder*>(encoder)->
+      GetBilateralStats();
+    return 0;
   }
 
 }  // extern C

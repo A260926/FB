@@ -92,6 +92,10 @@ private:
   bool CanSkipAnySplitForCu(const CodingUnit &cu) const;
   bool CanSkipQuadSplitForCu(const CodingUnit &cu,
                              bool binary_depth_greater_than_one) const;
+  // Re-runs refined prediction and reconstruction for committed eligible leaf
+  // CUs so the encoder reconstruction matches the decoder, which always applies
+  // bilateral refinement outside any search phase.
+  void FinalizeBilateralForCtu(CodingUnit *cu);
 
   const YuvPicture &orig_pic_;
   const EncoderSettings &encoder_settings_;

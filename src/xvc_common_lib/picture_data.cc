@@ -124,6 +124,11 @@ void PictureData::Init(const SegmentHeader &segment, const Qp &pic_qp,
     AllocateAllCtu(CuTree::Secondary);
   }
 
+  // Per-picture bilateral refinement state. Accumulated statistics are kept
+  // until the picture is finished and are then pulled by the encoder/decoder.
+  bilateral_.Reset();
+  bilateral_.SetEnabled(segment.bilateral_refine);
+
   force_bipred_l1_mvd_zero_ = DetermineForceBipredL1MvdZero();
 
   // Temporal mv prediction
@@ -220,6 +225,10 @@ void PictureData::ClearMarkCuInPic(CodingUnit *cu) {
       &cu_pic_table_[cu_tree][(index_y + y) * cu_pic_stride_ + index_x];
     std::fill(ptr, ptr + num_x, nullptr);
   }
+}
+
+void PictureData::SetBilateralEnabled(bool enabled) {
+  bilateral_.SetEnabled(enabled);
 }
 
 PicturePredictionType PictureData::GetPredictionType() const {
