@@ -16,6 +16,7 @@
  * SYSTEM INCLUDE FILES
  ******************************************************************************/
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>  /* remove this if Com_Printf does not point to printf */
 #include <string.h> /* remove this if Com_Mem*** does not point to memcpy */
@@ -254,6 +255,51 @@ void VM_VmProfile_f(const vm_t* vm);
  * Set to 1 for general informations and 2 to output every opcode name.
  * @param[in] level If level is 0: be quiet (default). */
 void VM_Debug(int level);
+
+/******************************************************************************
+ * OPERAND-STACK PROOF API
+ ******************************************************************************/
+
+/** Verification result categories. */
+enum {
+    VM_VERIFY_OK = 0,      /**< operand stack proven for the supported subset */
+    VM_VERIFY_INVALID = -1,/**< structural error: the image cannot be loaded */
+    VM_VERIFY_UNPROVEN = -2/**< analysis cannot prove the property */
+};
+
+/** Report produced by VM_VerifyQVM / VM_CreateVerified.
+ *  All fields are zeroed on verification failure except reason. */
+typedef struct {
+    int instruction;      /**< original opcode ordinal, -1 on success/header error */
+    unsigned operand_peak;/**< max simultaneous live operand slots (excl. sentinel 0) */
+    unsigned procedures;  /**< reachable procedures, success only */
+    char reason[160];     /**< NUL terminated; nonempty on failure */
+} vmVerifyReport;
+
+/** Read-only operand-stack proof for a QVM image.
+ *  Verifies every ENTER-delimited procedure reachable from instruction 0,
+ *  joining both sides of conditional branches and requiring loops to converge.
+ *  Never executes guest code and never modifies the input bytes.
+ *  @param[in] data  original little-endian QVM image.
+ *  @param[in] len   size of the image in bytes.
+ *  @param[out] report verification outcome (required, non-NULL).
+ *  @return VM_VERIFY_OK, VM_VERIFY_INVALID or VM_VERIFY_UNPROVEN. */
+int VM_VerifyQVM(const uint8_t* data, size_t len, vmVerifyReport* report);
+
+/** Create a VM only after the same operand-stack proof succeeds.
+ *  On verification rejection the incoming zero-initialized vm is untouched and
+ *  no host allocation or system call callback is invoked. On success the
+ *  original VM_Create chain runs from a private writable copy of the image.
+ *  @param[in,out] vm zero-initialized virtual machine.
+ *  @param[in] name module name used for the VM.
+ *  @param[in] data original little-endian QVM image (never modified).
+ *  @param[in] len  size of the image in bytes.
+ *  @param[in] systemCalls native callback used only by later execution.
+ *  @param[out] report verification outcome (required, non-NULL).
+ *  @return VM_VERIFY_OK on success, otherwise the verification status. */
+int VM_CreateVerified(vm_t* vm, const char* name, const uint8_t* data,
+                      size_t len, intptr_t (*systemCalls)(vm_t*, intptr_t*),
+                      vmVerifyReport* report);
 
 /******************************************************************************
  * CALLBACK FUNCTIONS (USER DEFINED IN HOST APPLICATION)
