@@ -47,6 +47,8 @@ extern crate std;
 
 /// N-dimensional buffers that may be used as textures and render targets.
 pub mod buffer;
+/// Persistent color-fetch passes with coherent and non-coherent fetch modes.
+pub mod fetch;
 /// Index buffer features.
 pub mod index;
 /// Math-related functionality.
@@ -65,8 +67,9 @@ pub mod texture;
 // Reexports
 pub use crate::{
     buffer::{Buffer, Buffer1d, Buffer2d, Buffer3d, Buffer4d},
+    fetch::{FetchContext, FetchMode, FetchPass, FetchPassError, FragmentResult},
     index::IndexedVertices,
-    math::Unit,
+    math::{Unit, WeightedSum},
     pipeline::{
         AaMode, CoordinateMode, DepthMode, Handedness, Pipeline, PixelMode, YAxisDirection,
     },

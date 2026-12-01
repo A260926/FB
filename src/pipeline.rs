@@ -1,5 +1,9 @@
 use crate::{
-    buffer::Buffer2d, math::WeightedSum, primitives::PrimitiveKind, rasterizer::Rasterizer,
+    buffer::Buffer2d,
+    fetch::{FetchContext, FragmentResult},
+    math::WeightedSum,
+    primitives::PrimitiveKind,
+    rasterizer::Rasterizer,
     texture::Target,
 };
 use alloc::collections::VecDeque;
@@ -43,6 +47,25 @@ impl DepthMode {
         test: Some(Ordering::Greater),
         write: false,
     };
+
+    pub const EQUAL_WRITE: Self = Self {
+        test: Some(Ordering::Equal),
+        write: true,
+    };
+
+    pub const EQUAL_PASS: Self = Self {
+        test: Some(Ordering::Equal),
+        write: false,
+    };
+
+    /// Construct a depth mode with an explicit comparison and write flag.
+    ///
+    /// `test = None` means no depth test (every sample passes); `test = Some(Ordering::Equal)`
+    /// rejects samples whose interpolated depth differs from the stored depth and accepts equal
+    /// depths.
+    pub const fn new(test: Option<Ordering>, write: bool) -> Self {
+        Self { test, write }
+    }
 }
 
 impl DepthMode {
@@ -242,6 +265,33 @@ pub trait Pipeline<'r>: Sized {
     /// to implement techniques such as alpha blending.
     fn blend(&self, old: Self::Pixel, new: Self::Fragment) -> Self::Pixel;
 
+    /// Context-bearing fragment entry used by a persistent
+    /// [`FetchPass`](crate::fetch::FetchPass).
+    ///
+    /// This is invoked for every fine sample that passes the pipeline's [`DepthMode`] when the
+    /// pipeline is drawn through a fetch pass. The context exposes the current fine-sample
+    /// position, the interpolation coordinate, the interpolated depth and
+    /// [`FetchContext::fetch`], which reads the color attachment at the current fine sample under
+    /// the pass's [`FetchMode`](crate::fetch::FetchMode).
+    ///
+    /// Return [`FragmentResult::Discard`] to leave both color and depth untouched, or
+    /// [`FragmentResult::Keep`] to commit the fragment through [`Pipeline::blend`] together with
+    /// the interpolated depth (subject to [`Pipeline::pixel_mode`] and [`Pipeline::depth_mode`]).
+    ///
+    /// The default implementation ignores the context and delegates to the legacy
+    /// [`Pipeline::fragment`] entry, so any existing pipeline can be drawn through a fetch pass.
+    /// Unlike the legacy MSAA path, a fetch pass shades every depth-passing fine sample
+    /// independently and never uses the coarse-grid fragment cache.
+    #[inline]
+    fn fetch_fragment<'a>(
+        &self,
+        ctx: &mut FetchContext<'a, Self::Pixel>,
+        vertex_data: Self::VertexData,
+    ) -> FragmentResult<Self::Fragment> {
+        let _ = ctx;
+        FragmentResult::Keep(self.fragment(vertex_data))
+    }
+
     /// Render a stream of vertices to given provided pixel target and depth target using the rasterizer.
     ///
     /// **Do not implement this method**
@@ -270,23 +320,7 @@ pub trait Pipeline<'r>: Sized {
         };
 
         // Produce an iterator over vertices (using the vertex shader and geometry shader to produce them)
-        let mut vert_outs = vertices
-            .into_iter()
-            .map(|v| self.vertex(v.borrow()))
-            .peekable();
-        let mut vert_out_queue = VecDeque::new();
-        let fetch_vertex = core::iter::from_fn(move || loop {
-            match vert_out_queue.pop_front() {
-                Some(v) => break Some(v),
-                None if vert_outs.peek().is_none() => break None,
-                None => {
-                    let prim = Self::Primitives::collect_primitive(&mut vert_outs)?;
-                    self.geometry(prim, |prim| {
-                        Self::Primitives::primitive_vertices(prim, |v| vert_out_queue.push_back(v))
-                    });
-                }
-            }
-        });
+        let fetch_vertex = vertex_stream(self, vertices);
 
         let msaa_level = match self.aa_mode() {
             AaMode::None => 0,
@@ -298,6 +332,40 @@ pub trait Pipeline<'r>: Sized {
         #[cfg(feature = "par")]
         render_par(self, fetch_vertex, target_size, pixel, depth, msaa_level);
     }
+}
+
+/// Build the geometry-expanded vertex stream consumed by the triangle (and line) rasterizers.
+///
+/// The vertex shader runs lazily as input vertices are pulled; whole primitives are collected
+/// from the resulting stream and passed through [`Pipeline::geometry`], whose expanded vertices
+/// are queued in submission order. Both the legacy [`Pipeline::render`] path and the fetch pass
+/// use this exact stream so that geometry expansion and primitive ordering are shared.
+pub(crate) fn vertex_stream<'r, Pipe, S, V>(
+    pipeline: &Pipe,
+    vertices: S,
+) -> impl Iterator<Item = ([f32; 4], Pipe::VertexData)> + use<'r, '_, Pipe, S, V>
+where
+    Pipe: Pipeline<'r>,
+    S: IntoIterator<Item = V>,
+    V: Borrow<Pipe::Vertex>,
+{
+    let mut vert_outs = vertices
+        .into_iter()
+        .map(|v| pipeline.vertex(v.borrow()))
+        .peekable();
+    let mut vert_out_queue = VecDeque::new();
+    core::iter::from_fn(move || loop {
+        match vert_out_queue.pop_front() {
+            Some(v) => break Some(v),
+            None if vert_outs.peek().is_none() => break None,
+            None => {
+                let prim = Pipe::Primitives::collect_primitive(&mut vert_outs)?;
+                pipeline.geometry(prim, |prim| {
+                    Pipe::Primitives::primitive_vertices(prim, |v| vert_out_queue.push_back(v))
+                });
+            }
+        }
+    })
 }
 
 #[cfg(feature = "par")]
@@ -326,8 +394,14 @@ fn render_par<'r, Pipe, S, P, D>(
     let row = AtomicUsize::new(0);
 
     const FRAGMENTS_PER_GROUP: usize = 20_000; // Magic number, maybe make this configurable?
-    let group_rows = FRAGMENTS_PER_GROUP * (1 << msaa_level) / tgt_size[0].max(1);
-    let needed_threads = (tgt_size[1] / group_rows).min(threads);
+    // A group must always contain at least one row: otherwise the atomic row cursor would never
+    // advance and very small targets (or large MSAA factors) could compute zero worker threads
+    // and render nothing.
+    let group_rows =
+        (FRAGMENTS_PER_GROUP * (1 << msaa_level) / tgt_size[0].max(1)).max(1);
+    // Always spawn at least one worker; the work-stealing row cursor still distributes all
+    // groups across the available threads.
+    let needed_threads = (tgt_size[1] / group_rows).min(threads).max(1);
 
     let vertices = &vertices;
     let pixel = &*pixel;

@@ -1,0 +1,48 @@
+warning: use of deprecated constant `core::f32::EPSILON`: replaced by the `EPSILON` associated constant on `f32`
+  --> src/rasterizer/triangles.rs:93:53
+   |
+93 |                     1.0 / dot(n, c).min(-core::f32::EPSILON)
+   |                                                     ^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: 1 warning emitted
+
+BASELINE_OK euc color=0.75 depth=0.30 covered=21013 calls=21013
+TARGET_OK cases=12
+fetch_layers: wrote .build/seq/images/coherent.ppm
+fetch_layers: wrote .build/seq/images/noncoherent.ppm
+  coherent    wall region [20,100]: ( 20,100) = (0.515,0.566,0.594)
+  noncoherent wall region [20,100]: ( 20,100) = (0.133,0.472,0.590)
+  coherent    background  [110,10]: (110, 10) = (0.653,0.681,0.356)
+  noncoherent background  [110,10]: (110, 10) = (0.653,0.681,0.356)
+  coherent    accent      [95, 30]: ( 95, 30) = (0.653,0.681,0.356)
+  noncoherent accent      [95, 30]: ( 95, 30) = (0.653,0.681,0.356)
+warning: unused import: `std::thread`
+   --> src/fetch.rs:483:9
+    |
+483 |     use std::thread;
+    |         ^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated constant `core::f32::EPSILON`: replaced by the `EPSILON` associated constant on `f32`
+  --> src/rasterizer/triangles.rs:93:53
+   |
+93 |                     1.0 / dot(n, c).min(-core::f32::EPSILON)
+   |                                                     ^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: 2 warnings emitted
+
+BASELINE_OK euc color=0.75 depth=0.30 covered=21013 calls=21013
+TARGET_OK cases=12
+fetch_layers: wrote .build/par/images/coherent.ppm
+fetch_layers: wrote .build/par/images/noncoherent.ppm
+  coherent    wall region [20,100]: ( 20,100) = (0.515,0.566,0.594)
+  noncoherent wall region [20,100]: ( 20,100) = (0.133,0.472,0.590)
+  coherent    background  [110,10]: (110, 10) = (0.653,0.681,0.356)
+  noncoherent background  [110,10]: (110, 10) = (0.653,0.681,0.356)
+  coherent    accent      [95, 30]: ( 95, 30) = (0.653,0.681,0.356)
+  noncoherent accent      [95, 30]: ( 95, 30) = (0.653,0.681,0.356)

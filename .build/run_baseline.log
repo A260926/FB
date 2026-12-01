@@ -1,0 +1,30 @@
+warning: use of deprecated constant `core::f32::EPSILON`: replaced by the `EPSILON` associated constant on `f32`
+  --> src/rasterizer/triangles.rs:93:53
+   |
+93 |                     1.0 / dot(n, c).min(-core::f32::EPSILON)
+   |                                                     ^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: 1 warning emitted
+
+BASELINE_OK euc color=0.75 depth=0.30 covered=21013 calls=21013
+warning: unused import: `std::thread`
+   --> src/fetch.rs:483:9
+    |
+483 |     use std::thread;
+    |         ^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated constant `core::f32::EPSILON`: replaced by the `EPSILON` associated constant on `f32`
+  --> src/rasterizer/triangles.rs:93:53
+   |
+93 |                     1.0 / dot(n, c).min(-core::f32::EPSILON)
+   |                                                     ^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+
+warning: 2 warnings emitted
+
+BASELINE_OK euc color=0.75 depth=0.30 covered=21013 calls=21013
