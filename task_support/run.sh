@@ -16,7 +16,7 @@ if [[ $mode == target ]]; then
   cat "$example_log"
   grep -qx 'ENTRY_EXAMPLE_OK' "$example_log"
   cc -std=c99 -O2 -I. tests/entry_selection_cases.c task_support/driver.c .task-build/libudis86.a -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/entry-target.XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
