@@ -618,6 +618,38 @@ const Intrinsic _intrinsic[] =
         Intrinsic( "mad", HLSLBaseType_Half2, HLSLBaseType_Half2, HLSLBaseType_Half2, HLSLBaseType_Half2 ),
         Intrinsic( "mad", HLSLBaseType_Half3, HLSLBaseType_Half3, HLSLBaseType_Half3, HLSLBaseType_Half3 ),
         Intrinsic( "mad", HLSLBaseType_Half4, HLSLBaseType_Half4, HLSLBaseType_Half4, HLSLBaseType_Half4 ),
+
+        // SM5.0 explicit fragment attribute re-interpolation intrinsics.
+        // They are parsed as real calls with typed overloads; the GLSL
+        // generator lowers them to interpolateAtSample / interpolateAtCentroid
+        // / interpolateAtOffset only when the reinterpolateAttributes option is
+        // enabled for a fragment shader targeting GLSL 4.00.
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Float,  HLSLBaseType_Float,  HLSLBaseType_Uint ),
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Float2, HLSLBaseType_Float2, HLSLBaseType_Uint ),
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Float3, HLSLBaseType_Float3, HLSLBaseType_Uint ),
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Float4, HLSLBaseType_Float4, HLSLBaseType_Uint ),
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Half,    HLSLBaseType_Half,    HLSLBaseType_Uint ),
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Half2,  HLSLBaseType_Half2,  HLSLBaseType_Uint ),
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Half3,  HLSLBaseType_Half3,  HLSLBaseType_Uint ),
+        Intrinsic( "EvaluateAttributeAtSample", HLSLBaseType_Half4,  HLSLBaseType_Half4,  HLSLBaseType_Uint ),
+
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Float,  HLSLBaseType_Float ),
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Float2, HLSLBaseType_Float2 ),
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Float3, HLSLBaseType_Float3 ),
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Float4, HLSLBaseType_Float4 ),
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Half,   HLSLBaseType_Half ),
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Half2,  HLSLBaseType_Half2 ),
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Half3, HLSLBaseType_Half3 ),
+        Intrinsic( "EvaluateAttributeCentroid", HLSLBaseType_Half4,  HLSLBaseType_Half4 ),
+
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Float,  HLSLBaseType_Float,  HLSLBaseType_Int2 ),
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Float2, HLSLBaseType_Float2, HLSLBaseType_Int2 ),
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Float3, HLSLBaseType_Float3, HLSLBaseType_Int2 ),
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Float4, HLSLBaseType_Float4, HLSLBaseType_Int2 ),
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Half,    HLSLBaseType_Half,    HLSLBaseType_Int2 ),
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Half2,  HLSLBaseType_Half2,  HLSLBaseType_Int2 ),
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Half3,  HLSLBaseType_Half3,  HLSLBaseType_Int2 ),
+        Intrinsic( "EvaluateAttributeSnapped", HLSLBaseType_Half4,  HLSLBaseType_Half4,  HLSLBaseType_Int2 ),
     };
 
 const int _numIntrinsics = sizeof(_intrinsic) / sizeof(Intrinsic);

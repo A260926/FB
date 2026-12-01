@@ -24,7 +24,44 @@ namespace M4
 static const HLSLType kFloatType(HLSLBaseType_Float);
 static const HLSLType kUintType(HLSLBaseType_Uint);
 static const HLSLType kIntType(HLSLBaseType_Int);
+static const HLSLType kInt2Type(HLSLBaseType_Int2);
 static const HLSLType kBoolType(HLSLBaseType_Bool);
+
+// Number of components of a scalar/vector HLSL base type (0 for matrices and
+// user-defined types). Used to decide whether a component projection after an
+// interpolateAt* call is needed: a scalar root already yields the scalar value.
+static int GetInterpRootComponentCount(int baseType)
+{
+    switch (baseType)
+    {
+    case HLSLBaseType_Float:
+    case HLSLBaseType_Half:
+    case HLSLBaseType_Bool:
+    case HLSLBaseType_Int:
+    case HLSLBaseType_Uint:
+        return 1;
+    case HLSLBaseType_Float2:
+    case HLSLBaseType_Half2:
+    case HLSLBaseType_Bool2:
+    case HLSLBaseType_Int2:
+    case HLSLBaseType_Uint2:
+        return 2;
+    case HLSLBaseType_Float3:
+    case HLSLBaseType_Half3:
+    case HLSLBaseType_Bool3:
+    case HLSLBaseType_Int3:
+    case HLSLBaseType_Uint3:
+        return 3;
+    case HLSLBaseType_Float4:
+    case HLSLBaseType_Half4:
+    case HLSLBaseType_Bool4:
+    case HLSLBaseType_Int4:
+    case HLSLBaseType_Uint4:
+        return 4;
+    default:
+        return 0;
+    }
+}
 
 // These are reserved words in GLSL that aren't reserved in HLSL.
 const char* GLSLGenerator::s_reservedWord[] =
@@ -113,6 +150,14 @@ GLSLGenerator::GLSLGenerator() :
     m_inAttribPrefix            = NULL;
     m_outAttribPrefix           = NULL;
     m_error                     = false;
+    m_activeInterpInstance      = NULL;
+    m_reinterpActive            = false;
+    m_interpOffsetScaleFunction[0] = 0;
+    m_interpFlatSampleFunction[0]  = 0;
+    m_interpFlatOffsetFunction[0]  = 0;
+    m_interpQualifier[0]        = 0;
+    m_lastErrorFile             = NULL;
+    m_lastErrorLine             = -1;
     m_matrixRowFunction[0]      = 0;
     m_matrixCtorFunction[0]     = 0;
     m_matrixMulFunction[0]      = 0;
@@ -140,6 +185,22 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
     m_version   = version;
     m_versionLegacy = (version == Version_110 || version == Version_100_ES);
     m_options   = options;
+
+    // A generator may be reused for repeated generations (including after a
+    // failed one); start from a clean writer/error state every time.
+    m_writer.Reset();
+    m_error                     = false;
+    m_lastErrorFile             = NULL;
+    m_lastErrorLine             = -1;
+    m_lastErrorDetail.clear();
+    m_activeInterpInstance      = NULL;
+    m_reinterpActive            = options.reinterpolateAttributes &&
+                                  target == Target_FragmentShader &&
+                                  version == Version_400;
+    m_interpOffsetScaleFunction[0] = 0;
+    m_interpFlatSampleFunction[0]  = 0;
+    m_interpFlatOffsetFunction[0]  = 0;
+    m_interpQualifier[0]        = 0;
 
     ChooseUniqueName("matrix_row", m_matrixRowFunction, sizeof(m_matrixRowFunction));
     ChooseUniqueName("matrix_ctor", m_matrixCtorFunction, sizeof(m_matrixCtorFunction));
@@ -187,6 +248,28 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         return false;
     }
 
+    // Resolve where every EvaluateAttribute* call gets its original fragment
+    // input. This runs before any output is written so a failure leaves no
+    // partial shader behind. When the feature is gated off the planner only
+    // checks for reachable uses and reports the source location.
+    {
+        InterpPlanError planError;
+        const char* entryGlslName = GetSafeIdentifierName(m_entryName);
+        if (!m_interp.Build(m_tree, entryFunction, m_inAttribPrefix,
+                            m_target == Target_FragmentShader, m_reinterpActive,
+                            entryGlslName, planError))
+        {
+            m_error = true;
+            m_lastErrorDetail = planError.message;
+            m_lastErrorFile   = planError.file ? planError.file : NULL;
+            m_lastErrorLine   = planError.line;
+            Log_Error("%s(%d) : %s\n",
+                      planError.file && planError.file[0] ? planError.file : "<unknown>",
+                      planError.line, planError.message.c_str());
+            return false;
+        }
+    }
+
     if (m_version == Version_110)
     {
         m_writer.WriteLine(0, "#version 110");
@@ -216,6 +299,12 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
     {
         m_writer.WriteLine(0, "#version 300 es");
         m_writer.WriteLine(0, "precision highp float;");
+    }
+    else if (m_version == Version_400)
+    {
+        // GLSL 4.00 core provides interpolateAtSample / interpolateAtCentroid
+        // / interpolateAtOffset.
+        m_writer.WriteLine(0, "#version 400");
     }
     else
     {
@@ -391,6 +480,70 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
         m_writer.WriteLine(0, "#extension GL_OES_standard_derivatives : require");
     }
 
+    if (m_reinterpActive)
+    {
+        // Collect the support helpers actually needed by the planned sites.
+        bool needsOffsetScale = false;
+        bool flatSampleTypes[5] = { false, false, false, false, false };
+        bool flatOffsetTypes[5] = { false, false, false, false, false };
+        for (size_t i = 0; i < m_interp.Instances().size(); ++i)
+        {
+            const InterpInstance& instance = m_interp.Instances()[i];
+            for (std::map<const HLSLFunctionCall*, InterpOrigin>::const_iterator it = instance.sites.begin();
+                 it != instance.sites.end(); ++it)
+            {
+                const HLSLFunctionCall* call = it->first;
+                const InterpOrigin& origin = it->second;
+                InterpIntrinsicKind kind = GetInterpolationIntrinsicKind(call->function ? call->function->name : "");
+                if (kind == InterpKind_Snapped)
+                    needsOffsetScale = true;
+                if (origin.flat && origin.numComps >= 1 && origin.numComps <= 4)
+                {
+                    if (kind == InterpKind_AtSample) flatSampleTypes[origin.numComps] = true;
+                    if (kind == InterpKind_Snapped)  flatOffsetTypes[origin.numComps] = true;
+                }
+            }
+        }
+
+        // HLSL EvaluateAttributeSnapped offsets are integer 1/16-pixel units
+        // in [-8,7]; GLSL interpolateAtOffset takes a pixel-space vec2 offset.
+        // The helper takes the int2 expression by value, so a side-effecting
+        // offset argument is evaluated exactly once.
+        if (needsOffsetScale)
+        {
+            ChooseUniqueName("ri_offset_scale", m_interpOffsetScaleFunction, sizeof(m_interpOffsetScaleFunction));
+            m_writer.WriteLine(0, "vec2 %s(ivec2 o) { return vec2(float(o.x) * 0.0625, float(o.y) * 0.0625); }",
+                              m_interpOffsetScaleFunction);
+        }
+
+        // A nointerpolation input is a per-primitive constant: keep the
+        // global projection as the value. The small carriers only exist so the
+        // intrinsic's other (possibly side-effecting) arguments are still
+        // evaluated once at the original expression position.
+        if (flatSampleTypes[1] || flatSampleTypes[2] || flatSampleTypes[3] || flatSampleTypes[4])
+        {
+            ChooseUniqueName("ri_flat_sample", m_interpFlatSampleFunction, sizeof(m_interpFlatSampleFunction));
+            const char* typeNames[5] = { "", "float", "vec2", "vec3", "vec4" };
+            for (int n = 1; n <= 4; ++n)
+            {
+                if (flatSampleTypes[n])
+                    m_writer.WriteLine(0, "%s %s(%s value, int sample) { return value; }",
+                                       typeNames[n], m_interpFlatSampleFunction, typeNames[n]);
+            }
+        }
+        if (flatOffsetTypes[1] || flatOffsetTypes[2] || flatOffsetTypes[3] || flatOffsetTypes[4])
+        {
+            ChooseUniqueName("ri_flat_offset", m_interpFlatOffsetFunction, sizeof(m_interpFlatOffsetFunction));
+            const char* typeNames[5] = { "", "float", "vec2", "vec3", "vec4" };
+            for (int n = 1; n <= 4; ++n)
+            {
+                if (flatOffsetTypes[n])
+                    m_writer.WriteLine(0, "%s %s(%s value, vec2 offset) { return value; }",
+                                       typeNames[n], m_interpFlatOffsetFunction, typeNames[n]);
+            }
+        }
+    }
+
     OutputAttributes(entryFunction);
 
     if (m_target == Target_FragmentShader)
@@ -420,6 +573,43 @@ bool GLSLGenerator::Generate(HLSLTree* tree, Target target, Version version, con
 const char* GLSLGenerator::GetResult() const
 {
     return m_writer.GetResult();
+}
+
+const char* GLSLGenerator::GetLastErrorFile() const
+{
+    return m_lastErrorFile != NULL ? m_lastErrorFile : "";
+}
+
+int GLSLGenerator::GetLastErrorLine() const
+{
+    return m_lastErrorLine;
+}
+
+const char* GLSLGenerator::GetLastErrorDetail() const
+{
+    return m_lastErrorDetail.c_str();
+}
+
+void GLSLGenerator::ReportNodeError(const HLSLNode* node, const char* format, ...)
+{
+    if (m_error)
+        return;
+    m_error = true;
+
+    char buffer[1024];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof(buffer) - 1, format, args);
+    va_end(args);
+    buffer[sizeof(buffer) - 1] = 0;
+
+    m_lastErrorDetail = buffer;
+    m_lastErrorFile   = node != NULL ? node->fileName : NULL;
+    m_lastErrorLine   = node != NULL ? node->line : -1;
+
+    Log_Error("%s(%d) : %s\n",
+              (node != NULL && node->fileName != NULL) ? node->fileName : "<unknown>",
+              node != NULL ? node->line : 0, buffer);
 }
 
 void GLSLGenerator::OutputExpressionList(HLSLExpression* expression, HLSLArgument* argument)
@@ -821,6 +1011,32 @@ void GLSLGenerator::OutputExpression(HLSLExpression* expression, const HLSLType*
             handled = true;
         }
 
+        if (!handled && m_reinterpActive && m_activeInterpInstance != NULL)
+        {
+            const InterpOrigin* interpOrigin =
+                m_interp.FindSiteOrigin(*m_activeInterpInstance, functionCall);
+            if (interpOrigin != NULL)
+            {
+                OutputInterpolationCall(*interpOrigin, functionCall);
+                handled = true;
+            }
+        }
+
+        if (!handled && m_reinterpActive && m_activeInterpInstance != NULL)
+        {
+            const std::string* cloneName =
+                m_interp.FindCallName(*m_activeInterpInstance, functionCall);
+            if (cloneName != NULL)
+            {
+                // Call to a specialized helper instance: emit the unique clone
+                // name instead of the original declaration name.
+                m_writer.Write("%s(", cloneName->c_str());
+                OutputExpressionList(functionCall->argument, functionCall->function->argument);
+                m_writer.Write(")");
+                handled = true;
+            }
+        }
+
         if (!handled)
         {
             OutputIdentifier(functionName);
@@ -974,6 +1190,32 @@ void GLSLGenerator::OutputArguments(HLSLArgument* argument)
     }
 }
 
+void GLSLGenerator::OutputFunctionDefinition(HLSLFunction* function, int indent)
+{
+    // Use an alternate name for the function which is supposed to be entry point
+    // so that we can supply our own function which will be the actual entry point.
+    const char* functionName   = GetSafeIdentifierName(function->name);
+    const char* returnTypeName = GetTypeName(function->returnType);
+
+    m_writer.BeginLine(indent, function->fileName, function->line);
+    m_writer.Write("%s %s(", returnTypeName, functionName);
+
+    OutputArguments(function->argument);
+
+    if (function->forward)
+    {
+        m_writer.WriteLine(indent, ");");
+    }
+    else
+    {
+        m_writer.Write(") {");
+        m_writer.EndLine();
+
+        OutputStatements(indent + 1, function->statement, &function->returnType);
+        m_writer.WriteLine(indent, "}");
+    }
+}
+
 void GLSLGenerator::OutputStatements(int indent, HLSLStatement* statement, const HLSLType* returnType)
 {
 
@@ -1027,27 +1269,32 @@ void GLSLGenerator::OutputStatements(int indent, HLSLStatement* statement, const
         {
             HLSLFunction* function = static_cast<HLSLFunction*>(statement);
 
-            // Use an alternate name for the function which is supposed to be entry point
-            // so that we can supply our own function which will be the actual entry point.
-            const char* functionName   = GetSafeIdentifierName(function->name);
-            const char* returnTypeName = GetTypeName(function->returnType);
-
-            m_writer.BeginLine(indent, function->fileName, function->line);
-            m_writer.Write("%s %s(", returnTypeName, functionName);
-
-            OutputArguments(function->argument);
-
-            if (function->forward)
+            if (m_reinterpActive && function->forward == NULL)
             {
-                m_writer.WriteLine(indent, ");");
+                // Definition node: emit every specialization planned for this
+                // function (the entry has exactly one instance under its name).
+                const std::vector<size_t>* instanceIndices =
+                    m_interp.InstanceIndicesForDef(function);
+                if (instanceIndices != NULL && !instanceIndices->empty())
+                {
+                    for (size_t i = 0; i < instanceIndices->size(); ++i)
+                    {
+                        const InterpInstance& instance = m_interp.Instances()[(*instanceIndices)[i]];
+                        OutputInterpInstance(instance, function, indent);
+                    }
+                }
+                else
+                {
+                    // Unreachable from the selected entry: emit the original
+                    // function unchanged so its presence does not affect the
+                    // legal entry translation.
+                    OutputFunctionDefinition(function, indent);
+                }
             }
             else
             {
-                m_writer.Write(") {");
-                m_writer.EndLine();
-
-                OutputStatements(indent + 1, function->statement, &function->returnType);
-                m_writer.WriteLine(indent, "}");
+                // Inactive feature path, or a forward-declaration node.
+                OutputFunctionDefinition(function, indent);
             }
         }
         else if (statement->nodeType == HLSLNodeType_ExpressionStatement)
@@ -1537,6 +1784,176 @@ const char* GLSLGenerator::GetAttribQualifier(AttributeModifier modifier)
     }
 }
 
+const char* GLSLGenerator::GetInterpQualifierPrefix(const HLSLType& type)
+{
+    m_interpQualifier[0] = 0;
+    if (!m_reinterpActive || m_target != Target_FragmentShader)
+        return m_interpQualifier;
+
+    // HLSL interpolation modifiers map to GLSL interface qualifiers:
+    //   nointerpolation      -> flat
+    //   noperspective        -> noperspective
+    //   linear (perspective) -> smooth (the GLSL default, made explicit)
+    //   centroid / sample    -> auxiliary qualifiers
+    if (type.flags & HLSLTypeFlag_NoInterpolation)
+    {
+        String_Printf(m_interpQualifier, sizeof(m_interpQualifier), "flat ");
+        return m_interpQualifier;
+    }
+
+    if (type.flags & HLSLTypeFlag_NoPerspective)
+        String_Printf(m_interpQualifier, sizeof(m_interpQualifier), "noperspective ");
+    else if (type.flags & HLSLTypeFlag_Linear)
+        String_Printf(m_interpQualifier, sizeof(m_interpQualifier), "smooth ");
+
+    if (type.flags & HLSLTypeFlag_Centroid)
+    {
+        size_t len = strlen(m_interpQualifier);
+        String_Printf(m_interpQualifier + len, sizeof(m_interpQualifier) - len, "centroid ");
+    }
+    if (type.flags & HLSLTypeFlag_Sample)
+    {
+        size_t len = strlen(m_interpQualifier);
+        String_Printf(m_interpQualifier + len, sizeof(m_interpQualifier) - len, "sample ");
+    }
+    return m_interpQualifier;
+}
+
+void GLSLGenerator::OutputOriginProjection(const InterpOrigin& origin, bool includeGlobal)
+{
+    if (includeGlobal)
+        m_writer.Write("%s", origin.globalName.c_str());
+    // A scalar root has no swizzle: the native call / carrier already returns
+    // the scalar, and ".x" on a GLSL scalar would be invalid.
+    int rootComponents = GetInterpRootComponentCount(origin.rootBaseType);
+    if (rootComponents > 1 && origin.numComps > 0)
+    {
+        m_writer.Write(".");
+        for (int i = 0; i < origin.numComps; ++i)
+        {
+            int component = origin.comps[i];
+            if (component >= 0 && component <= 3)
+                m_writer.Write("%c", "xyzw"[component]);
+            else
+                m_writer.Write("x");
+        }
+    }
+}
+
+void GLSLGenerator::OutputInterpolationCall(const InterpOrigin& origin, const HLSLFunctionCall* call)
+{
+    InterpIntrinsicKind kind = GetInterpolationIntrinsicKind(call->function ? call->function->name : "");
+
+    HLSLExpression* arguments[2] = { NULL, NULL };
+    int numArguments = GetFunctionArguments(const_cast<HLSLFunctionCall*>(call), arguments, 2);
+
+    if (origin.flat)
+    {
+        // nointerpolation inputs are constant per primitive: keep the original
+        // global projection as the value. Position arguments are still emitted
+        // (and evaluated once) through the carrier helper parameters.
+        if (kind == InterpKind_AtSample)
+        {
+            if (m_interpFlatSampleFunction[0] == 0)
+            {
+                ReportNodeError(call, "internal error: flat sample carrier was not emitted");
+                return;
+            }
+            m_writer.Write("%s(", m_interpFlatSampleFunction);
+            OutputOriginProjection(origin, true);
+            m_writer.Write(", ");
+            if (numArguments >= 2 && arguments[1] != NULL)
+                OutputExpression(arguments[1], &kIntType);
+            else
+                m_writer.Write("0");
+            m_writer.Write(")");
+        }
+        else if (kind == InterpKind_Centroid)
+        {
+            OutputOriginProjection(origin, true);
+        }
+        else
+        {
+            if (m_interpFlatOffsetFunction[0] == 0 || m_interpOffsetScaleFunction[0] == 0)
+            {
+                ReportNodeError(call, "internal error: flat offset carrier was not emitted");
+                return;
+            }
+            m_writer.Write("%s(", m_interpFlatOffsetFunction);
+            OutputOriginProjection(origin, true);
+            m_writer.Write(", ");
+            m_writer.Write("%s(", m_interpOffsetScaleFunction);
+            if (numArguments >= 2 && arguments[1] != NULL)
+                OutputExpression(arguments[1], &kInt2Type);
+            else
+                m_writer.Write("ivec2(0, 0)");
+            m_writer.Write(")");
+            m_writer.Write(")");
+        }
+        return;
+    }
+
+    if (kind == InterpKind_AtSample)
+    {
+        m_writer.Write("interpolateAtSample(");
+        // The interpolation object is the complete original global input; the
+        // component projection is applied after the native call below.
+        m_writer.Write("%s", origin.globalName.c_str());
+        m_writer.Write(", ");
+        // HLSL sample index is uint; GLSL interpolateAtSample takes int.
+        // The cast wraps the expression exactly once, so side effects in a
+        // dynamically produced sample index still execute a single time.
+        if (numArguments >= 2 && arguments[1] != NULL)
+            OutputExpression(arguments[1], &kIntType);
+        else
+            m_writer.Write("0");
+        m_writer.Write(")");
+        OutputOriginProjection(origin, false);
+    }
+    else if (kind == InterpKind_Centroid)
+    {
+        m_writer.Write("interpolateAtCentroid(");
+        m_writer.Write("%s", origin.globalName.c_str());
+        m_writer.Write(")");
+        OutputOriginProjection(origin, false);
+    }
+    else
+    {
+        m_writer.Write("interpolateAtOffset(");
+        m_writer.Write("%s", origin.globalName.c_str());
+        m_writer.Write(", ");
+        // Convert the int2 snapped offset from 1/16-pixel units to the
+        // pixel-space vec2 expected by interpolateAtOffset. The scale helper
+        // takes the offset expression by value, evaluating it once.
+        m_writer.Write("%s(", m_interpOffsetScaleFunction);
+        if (numArguments >= 2 && arguments[1] != NULL)
+            OutputExpression(arguments[1], &kInt2Type);
+        else
+            m_writer.Write("ivec2(0, 0)");
+        m_writer.Write(")");
+        m_writer.Write(")");
+        OutputOriginProjection(origin, false);
+    }
+}
+
+void GLSLGenerator::OutputInterpInstance(const InterpInstance& instance, HLSLFunction* definition, int indent)
+{
+    const char* returnTypeName = GetTypeName(definition->returnType);
+
+    m_writer.BeginLine(indent, definition->fileName, definition->line);
+    m_writer.Write("%s %s(", returnTypeName, instance.glslName.c_str());
+    OutputArguments(definition->argument);
+    m_writer.Write(") {");
+    m_writer.EndLine();
+
+    const InterpInstance* previous = m_activeInterpInstance;
+    m_activeInterpInstance = &instance;
+    OutputStatements(indent + 1, definition->statement, &definition->returnType);
+    m_activeInterpInstance = previous;
+
+    m_writer.WriteLine(indent, "}");
+}
+
 void GLSLGenerator::OutputAttribute(const HLSLType& type, const char* semantic, AttributeModifier modifier)
 {
     const char* qualifier = GetAttribQualifier(modifier);
@@ -1554,6 +1971,8 @@ void GLSLGenerator::OutputAttribute(const HLSLType& type, const char* semantic, 
         {
             if (field->semantic != NULL && GetBuiltInSemantic(field->semantic, modifier) == NULL)
             {
+                if (modifier == AttributeModifier_In)
+                    m_writer.Write("%s", GetInterpQualifierPrefix(field->type));
                 m_writer.Write( "%s ", qualifier );
 				char attribName[ 64 ];
 				String_Printf( attribName, 64, "%s%s", prefix, field->semantic );
@@ -1565,6 +1984,8 @@ void GLSLGenerator::OutputAttribute(const HLSLType& type, const char* semantic, 
     }
     else if (semantic != NULL && GetBuiltInSemantic(semantic, modifier) == NULL)
     {
+		if (modifier == AttributeModifier_In)
+			m_writer.Write("%s", GetInterpQualifierPrefix(type));
 		m_writer.Write( "%s ", qualifier );
 		char attribName[ 64 ];
 		String_Printf( attribName, 64, "%s%s", prefix, semantic );
@@ -1839,11 +2260,19 @@ void GLSLGenerator::Error(const char* format, ...)
     }
     m_error = true;
 
+    char buffer[1024];
     va_list arg;
     va_start(arg, format);
-    Log_ErrorArgList(format, arg);
+    vsnprintf(buffer, sizeof(buffer) - 1, format, arg);
     va_end(arg);
-} 
+    buffer[sizeof(buffer) - 1] = 0;
+
+    m_lastErrorDetail = buffer;
+    m_lastErrorFile   = NULL;
+    m_lastErrorLine   = -1;
+
+    Log_Error("%s\n", buffer);
+}
 
 const char* GLSLGenerator::GetSafeIdentifierName(const char* name) const
 {

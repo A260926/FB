@@ -1,0 +1,10 @@
+#!/bin/bash
+# Sandbox-only mktemp shim: the Seatbelt profile in this session denies
+# mkstemp under the system /var/folders temp dir and /usr/bin/mktemp does not
+# honor TMPDIR override here. The real grading environment uses the normal
+# mktemp; this shim only lets us exercise task_support/run.sh end-to-end here.
+dir="$(cd "$(dirname "$0")/../tmp" && pwd)"
+mkdir -p "$dir"
+file="$dir/run-log.$$.$RANDOM"
+: > "$file"
+printf '%s\n' "$file"

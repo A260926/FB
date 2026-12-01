@@ -1,0 +1,136 @@
+=== SPEC ok=1 line=-1 err=
+#version 400
+vec3 matrix_row0(mat3 m, int i) { return vec3( m[0][i], m[1][i], m[2][i] ); }
+vec4 matrix_row0(mat4 m, int i) { return vec4( m[0][i], m[1][i], m[2][i], m[3][i] ); }
+vec2  m_scalar_swizzle20(float x) { return  vec2(x, x); }
+ivec2 m_scalar_swizzle20(int   x) { return ivec2(x, x); }
+vec3  m_scalar_swizzle30(float x) { return  vec3(x, x, x); }
+ivec3 m_scalar_swizzle30(int   x) { return ivec3(x, x, x); }
+vec4  m_scalar_swizzle40(float x) { return  vec4(x, x, x, x); }
+ivec4 m_scalar_swizzle40(int   x) { return ivec4(x, x, x, x); }
+uvec2 m_scalar_swizzle20(uint  x) { return uvec2(x, x); }
+uvec3 m_scalar_swizzle30(uint  x) { return uvec3(x, x, x); }
+uvec4 m_scalar_swizzle40(uint  x) { return uvec4(x, x, x, x); }
+vec2 bvecTernary0(bvec2 cond, vec2 trueExpr, vec2 falseExpr) { vec2 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; return ret; }
+vec3 bvecTernary0(bvec3 cond, vec3 trueExpr, vec3 falseExpr) { vec3 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; ret.z = cond.z ? trueExpr.z : falseExpr.z; return ret; }
+vec4 bvecTernary0(bvec4 cond, vec4 trueExpr, vec4 falseExpr) { vec4 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; ret.z = cond.z ? trueExpr.z : falseExpr.z; ret.w = cond.w ? trueExpr.w : falseExpr.w; return ret; }
+in vec4 frag_TEXCOORD0;
+in vec4 frag_TEXCOORD1;
+out vec4 rast_FragData[1];
+#line 2
+vec2 ri_readSample_0(vec2 uv, uint s) {
+    return interpolateAtSample(frag_TEXCOORD0, int (s)).xy;
+}
+#line 2
+vec2 ri_readSample_1(vec2 uv, uint s) {
+    return interpolateAtSample(frag_TEXCOORD1, int (s)).yx;
+}
+vec4 shade(vec4 uv0, vec4 uv1, uint s0, uint s1) {
+    vec2 a = ri_readSample_0((uv0).xy, s0);
+    vec2 b = ri_readSample_1((uv1).yx, s1);
+    return vec4(((a).x + (b).x), ((a).y + (b).y), 0.500000, 1.000000);
+}
+void main() {
+    vec4 uv0;
+    uv0 = frag_TEXCOORD0;
+    vec4 uv1;
+    uv1 = frag_TEXCOORD1;
+    uint s0;
+    uint s1;
+    vec4 result = shade(uv0, uv1, s0, s1);
+    rast_FragData[0] = result;
+}
+
+material.hlsl(5) : EvaluateAttributeAtSample cannot locate a unique original fragment input for its value argument: component was overwritten by an assignment (source lost at material.hlsl(4))
+=== BAD_WHOLE_A ok=0 line=5 err=EvaluateAttributeAtSample cannot locate a unique original fragment input for its value argument: component was overwritten by an assignment (source lost at material.hlsl(4))
+=== GOOD_A_Y ok=1 line=-1 err=
+#version 400
+vec3 matrix_row0(mat3 m, int i) { return vec3( m[0][i], m[1][i], m[2][i] ); }
+vec4 matrix_row0(mat4 m, int i) { return vec4( m[0][i], m[1][i], m[2][i], m[3][i] ); }
+vec2  m_scalar_swizzle20(float x) { return  vec2(x, x); }
+ivec2 m_scalar_swizzle20(int   x) { return ivec2(x, x); }
+vec3  m_scalar_swizzle30(float x) { return  vec3(x, x, x); }
+ivec3 m_scalar_swizzle30(int   x) { return ivec3(x, x, x); }
+vec4  m_scalar_swizzle40(float x) { return  vec4(x, x, x, x); }
+ivec4 m_scalar_swizzle40(int   x) { return ivec4(x, x, x, x); }
+uvec2 m_scalar_swizzle20(uint  x) { return uvec2(x, x); }
+uvec3 m_scalar_swizzle30(uint  x) { return uvec3(x, x, x); }
+uvec4 m_scalar_swizzle40(uint  x) { return uvec4(x, x, x, x); }
+vec2 bvecTernary0(bvec2 cond, vec2 trueExpr, vec2 falseExpr) { vec2 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; return ret; }
+vec3 bvecTernary0(bvec3 cond, vec3 trueExpr, vec3 falseExpr) { vec3 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; ret.z = cond.z ? trueExpr.z : falseExpr.z; return ret; }
+vec4 bvecTernary0(bvec4 cond, vec4 trueExpr, vec4 falseExpr) { vec4 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; ret.z = cond.z ? trueExpr.z : falseExpr.z; ret.w = cond.w ? trueExpr.w : falseExpr.w; return ret; }
+in vec2 frag_TEXCOORD0;
+out vec4 rast_FragData[1];
+#line 2
+vec4 shade(vec2 uv) {
+    vec2 a = uv;
+    ((a).x = float (0.000000));
+    float v = interpolateAtSample(frag_TEXCOORD0, int (uint(1))).y;
+    return vec4(v, 0.000000, 0.000000, 1.000000);
+}
+void main() {
+    vec2 uv;
+    uv = frag_TEXCOORD0;
+    vec4 result = shade(uv);
+    rast_FragData[0] = result;
+}
+
+material.hlsl(3) : EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+=== OFF ok=0 line=3 err=EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+material.hlsl(3) : EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+=== VS ok=0 line=3 err=EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+material.hlsl(3) : EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+=== V140_ON ok=0 line=3 err=EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+=== QUAL ok=1 line=-1 err=
+#version 400
+vec3 matrix_row0(mat3 m, int i) { return vec3( m[0][i], m[1][i], m[2][i] ); }
+vec4 matrix_row0(mat4 m, int i) { return vec4( m[0][i], m[1][i], m[2][i], m[3][i] ); }
+vec2  m_scalar_swizzle20(float x) { return  vec2(x, x); }
+ivec2 m_scalar_swizzle20(int   x) { return ivec2(x, x); }
+vec3  m_scalar_swizzle30(float x) { return  vec3(x, x, x); }
+ivec3 m_scalar_swizzle30(int   x) { return ivec3(x, x, x); }
+vec4  m_scalar_swizzle40(float x) { return  vec4(x, x, x, x); }
+ivec4 m_scalar_swizzle40(int   x) { return ivec4(x, x, x, x); }
+uvec2 m_scalar_swizzle20(uint  x) { return uvec2(x, x); }
+uvec3 m_scalar_swizzle30(uint  x) { return uvec3(x, x, x); }
+uvec4 m_scalar_swizzle40(uint  x) { return uvec4(x, x, x, x); }
+vec2 bvecTernary0(bvec2 cond, vec2 trueExpr, vec2 falseExpr) { vec2 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; return ret; }
+vec3 bvecTernary0(bvec3 cond, vec3 trueExpr, vec3 falseExpr) { vec3 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; ret.z = cond.z ? trueExpr.z : falseExpr.z; return ret; }
+vec4 bvecTernary0(bvec4 cond, vec4 trueExpr, vec4 falseExpr) { vec4 ret; ret.x = cond.x ? trueExpr.x : falseExpr.x; ret.y = cond.y ? trueExpr.y : falseExpr.y; ret.z = cond.z ? trueExpr.z : falseExpr.z; ret.w = cond.w ? trueExpr.w : falseExpr.w; return ret; }
+vec2 ri_offset_scale0(ivec2 o) { return vec2(float(o.x) * 0.0625, float(o.y) * 0.0625); }
+vec2 ri_flat_sample0(vec2 value, int sample) { return value; }
+noperspective in vec2 frag_TEXCOORD0;
+centroid in vec3 frag_TEXCOORD1;
+sample in vec4 frag_TEXCOORD2;
+flat in vec2 frag_TEXCOORD3;
+smooth in vec2 frag_TEXCOORD4;
+out vec4 rast_FragData[1];
+struct In {
+#line 3
+    vec2 uv;
+    vec3 n;
+    vec4 c;
+    vec2 f;
+    vec2 l;
+};
+vec4 shade(In input0, ivec2 off) {
+    vec2 a = interpolateAtCentroid(frag_TEXCOORD0).xy;
+    vec3 b = interpolateAtCentroid(frag_TEXCOORD1).xyz;
+    vec4 c = interpolateAtSample(frag_TEXCOORD2, int (uint(2))).xyzw;
+    vec2 d = interpolateAtOffset(frag_TEXCOORD0, ri_offset_scale0(off)).xy;
+    vec2 e = ri_flat_sample0(frag_TEXCOORD3.xy, int (uint(0)));
+    vec2 g = interpolateAtCentroid(frag_TEXCOORD4).xy;
+    return vec4(((((((a).x + (b).x) + (c).x) + (d).x) + (e).x) + (g).x), ((((((a).y + (b).y) + (c).y) + (d).y) + (e).y) + (g).y), 0.500000, 1.000000);
+}
+void main() {
+    In input0;
+    input0.uv = frag_TEXCOORD0;
+    input0.n = frag_TEXCOORD1;
+    input0.c = frag_TEXCOORD2;
+    input0.f = frag_TEXCOORD3;
+    input0.l = frag_TEXCOORD4;
+    ivec2 off;
+    vec4 result = shade(input0, off);
+    rast_FragData[0] = result;
+}
+

@@ -1,0 +1,116 @@
+src/HLSLTokenizer.cpp:563:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  563 |         sprintf(buffer, "%f", m_fValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+src/HLSLTokenizer.cpp:567:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  567 |         sprintf(buffer, "%d", m_iValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+2 warnings generated.
+clang++: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated [-Wdeprecated]
+src/HLSLTokenizer.cpp:563:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  563 |         sprintf(buffer, "%f", m_fValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+src/HLSLTokenizer.cpp:567:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  567 |         sprintf(buffer, "%d", m_iValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+2 warnings generated.
+CASE origins qualifier_mapping checks=16
+CASE origins struct_fields checks=9
+CASE origins shared_helper_two_sources checks=15
+CASE origins type_coverage checks=40
+CASE origins passthrough_and_copies checks=10
+check.hlsl(4) : EvaluateAttributeAtSample cannot locate a unique original fragment input for its value argument: component was overwritten by an assignment (source lost at check.hlsl(3))
+CASE origins partial_overwrite checks=8
+check.hlsl(8) : EvaluateAttributeAtSample cannot locate a unique original fragment input for its value argument: control-flow merge may combine values from different fragment inputs (source lost at check.hlsl(5))
+check.hlsl(3) : EvaluateAttributeCentroid cannot locate a unique original fragment input for its value argument: arithmetic result is not an input origin (source lost at check.hlsl(2))
+check.hlsl(3) : EvaluateAttributeCentroid cannot locate a unique original fragment input for its value argument: global variable or uniform is not a reinterpolatable input (source lost at check.hlsl(3))
+CASE origins control_flow_merge_loops checks=11
+CASE origins unreachable_function checks=2
+CASE origins nointerpolation_flat checks=9
+GROUP origins cases=9 checks=120 COMPLETE
+CASE calls numeric_execution checks=10
+CASE calls snapped_offset_execution checks=6
+CASE calls side_effect_control checks=8
+GROUP calls cases=3 checks=24 COMPLETE
+check.hlsl(2) : EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+check.hlsl(2) : EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+check.hlsl(2) : EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+check.hlsl(2) : EvaluateAttributeAtSample requires GLSL 4.00 with GLSLGenerator::Options::reinterpolateAttributes enabled for a fragment shader
+check.hlsl(2) : 'EvaluateAttributeAtSample' no overloaded function matched all of the arguments
+CASE compat gating_failures checks=10
+CASE compat default_shader_unchanged checks=9
+CASE compat hlsl_round_trip checks=15
+check.hlsl(11) : EvaluateAttributeAtSample cannot locate a unique original fragment input for its value argument: component was overwritten by an assignment (source lost at check.hlsl(10))
+CASE compat reuse_switch_failure checks=14
+check.hlsl(2) : recursive function call chain through 'recurse' is not supported for attribute re-interpolation
+CASE compat recursion_rejected checks=3
+GROUP compat cases=5 checks=51 COMPLETE
+TARGET_COMPLETE cases=17
+BASELINE_OK HLSLParser bytes=1820 input_refs=2
+BASELINE_NUMERIC_OK rgba=0.4,0.65,0.5,1
+src/HLSLTokenizer.cpp:563:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  563 |         sprintf(buffer, "%f", m_fValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+src/HLSLTokenizer.cpp:567:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  567 |         sprintf(buffer, "%d", m_iValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+2 warnings generated.
+INTERPOLATION_API_OK
+src/HLSLTokenizer.cpp:563:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  563 |         sprintf(buffer, "%f", m_fValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+src/HLSLTokenizer.cpp:567:9: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  567 |         sprintf(buffer, "%d", m_iValue);
+      |         ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+2 warnings generated.
+reinterpolate example: wrote .task-build/interpolation-output/sample.glsl (2340 bytes)
+reinterpolate example: wrote .task-build/interpolation-output/centroid.glsl (2101 bytes)
+reinterpolate example: wrote .task-build/interpolation-output/snapped.glsl (2447 bytes)
+REINTERPOLATE_EXAMPLE_OK

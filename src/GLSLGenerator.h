@@ -12,6 +12,7 @@
 
 #include "CodeWriter.h"
 #include "HLSLTree.h"
+#include "InterpolationTarget.h"
 
 namespace M4
 {
@@ -33,6 +34,7 @@ public:
         Version_150, // OpenGL 3.2
         Version_100_ES, // OpenGL ES 2.0
         Version_300_ES, // OpenGL ES 3.0
+        Version_400,    // OpenGL 4.00 / GLSL 4.00 (interpolateAt* intrinsics)
     };
 
     enum Flags
@@ -48,17 +50,33 @@ public:
         unsigned int flags;
         const char* constantBufferPrefix;
 
+        /**
+         * When true (and targeting a fragment shader with Version_400), the
+         * EvaluateAttributeAtSample / EvaluateAttributeCentroid /
+         * EvaluateAttributeSnapped HLSL intrinsics are translated to the GLSL
+         * interpolateAt* built-ins, re-interpolating the original global
+         * fragment inputs (never the entry wrapper's local copies).
+         * Defaults to false so existing output is unchanged.
+         */
+        bool reinterpolateAttributes;
+
         Options()
         {
             flags = 0;
             constantBufferPrefix = "";
+            reinterpolateAttributes = false;
         }
     };
 
     GLSLGenerator();
-    
+
     bool Generate(HLSLTree* tree, Target target, Version versiom, const char* entryName, const Options& options = Options());
     const char* GetResult() const;
+
+    /** Location/detail of the last generation error (for tooling and tests). */
+    const char* GetLastErrorFile() const;
+    int         GetLastErrorLine() const;
+    const char* GetLastErrorDetail() const;
 
 private:
 
@@ -79,6 +97,9 @@ private:
      */
     void OutputStatements(int indent, HLSLStatement* statement, const HLSLType* returnType = NULL);
 
+    /** Emits one function node with its original name (forward declaration or body). */
+    void OutputFunctionDefinition(HLSLFunction* function, int indent);
+
     void OutputAttribute(const HLSLType& type, const char* semantic, AttributeModifier modifier);
     void OutputAttributes(HLSLFunction* entryFunction);
     void OutputEntryCaller(HLSLFunction* entryFunction);
@@ -89,6 +110,20 @@ private:
     void OutputCast(const HLSLType& type);
 
     void OutputSetOutAttribute(const char* semantic, const char* resultName);
+
+    /** Emits the specialized GLSL clone of one user function instance. */
+    void OutputInterpInstance(const InterpInstance& instance, HLSLFunction* definition, int indent);
+
+    /** Emits the lowered GLSL for one resolved EvaluateAttribute* call. */
+    void OutputInterpolationCall(const InterpOrigin& origin, const HLSLFunctionCall* call);
+
+    /** Writes the component projection (.xy / .yx / .z ...) after an interpolateAt* call. */
+    void OutputOriginProjection(const InterpOrigin& origin, bool includeGlobal);
+
+    /** Builds the GLSL interpolation qualifier prefix for a fragment interface type. */
+    const char* GetInterpQualifierPrefix(const HLSLType& type);
+
+    void ReportNodeError(const HLSLNode* node, const char* format, ...);
 
     void LayoutBuffer(HLSLBuffer* buffer, unsigned int& offset);
     void LayoutBuffer(const HLSLType& type, unsigned int& offset);
@@ -153,7 +188,20 @@ private:
     char                m_sinCosFunction[64];
 	char                m_bvecTernary[ 64 ];
 
+    // Attribute re-interpolation support.
+    InterpolationPlanner m_interp;
+    const InterpInstance* m_activeInterpInstance;
+    bool                m_reinterpActive;
+    char                m_interpOffsetScaleFunction[64];
+    char                m_interpFlatSampleFunction[64];
+    char                m_interpFlatOffsetFunction[64];
+    char                m_interpQualifier[128];
+
     bool                m_error;
+
+    const char*         m_lastErrorFile;
+    int                 m_lastErrorLine;
+    std::string         m_lastErrorDetail;
 
     char                m_reservedWord[s_numReservedWords][64];
 

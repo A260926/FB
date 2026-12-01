@@ -1,0 +1,72 @@
+===== HLSL OUTPUT BEGIN =====
+struct TextureSampler2D {
+    Texture2D    t;
+    SamplerState s;
+};
+struct TextureSampler2DShadow {
+    Texture2D                t;
+    SamplerComparisonState   s;
+};
+struct TextureSampler3D {
+    Texture3D    t;
+    SamplerState s;
+};
+struct TextureSamplerCube {
+    TextureCube  t;
+    SamplerState s;
+};
+TextureSampler2D CreateTextureSampler2D(Texture2D t, SamplerState s) {
+    TextureSampler2D ts;
+    ts.t = t; ts.s = s;
+    return ts;
+}
+TextureSampler2DShadow CreateTextureSampler2DShadow(Texture2D t, SamplerComparisonState s) {
+    TextureSampler2DShadow ts;
+    ts.t = t; ts.s = s;
+    return ts;
+}
+TextureSampler3D CreateTextureSampler3D(Texture3D t, SamplerState s) {
+    TextureSampler3D ts;
+    ts.t = t; ts.s = s;
+    return ts;
+}
+TextureSamplerCube CreateTextureSamplerCube(TextureCube t, SamplerState s) {
+    TextureSamplerCube ts;
+    ts.t = t; ts.s = s;
+    return ts;
+}
+#line 2 "material.hlsl"
+struct Input {
+    centroid float2 uv : TEXCOORD0;
+    noperspective float2 off : TEXCOORD1;
+};
+float2 readSample(float2 uv, uint s) {
+    return EvaluateAttributeAtSample(uv, s);
+};
+float4 Material(Input input, int2 snap) : SV_Target {
+    float2 a = readSample((input).uv, uint(1));
+    float2 c = EvaluateAttributeCentroid((input).off);
+    float2 d = EvaluateAttributeSnapped((input).uv, snap);
+    return float4((((a).x + (c).x) + (d).x), (((a).y + (c).y) + (d).y), 0.500000, 1.000000);
+};
+
+===== HLSL OUTPUT END =====
+===== USER SECTION =====
+struct Input {
+    centroid float2 uv : TEXCOORD0;
+    noperspective float2 off : TEXCOORD1;
+};
+float2 readSample(float2 uv, uint s) {
+    return EvaluateAttributeAtSample(uv, s);
+};
+float4 Material(Input input, int2 snap) : SV_Target {
+    float2 a = readSample((input).uv, uint(1));
+    float2 c = EvaluateAttributeCentroid((input).off);
+    float2 d = EvaluateAttributeSnapped((input).uv, snap);
+    return float4((((a).x + (c).x) + (d).x), (((a).y + (c).y) + (d).y), 0.500000, 1.000000);
+};
+
+===== END USER =====
+REPARSE user ok=1
+REGEN ok=1 line=-1 err=
+has sample=1 centroid=1 offset=1 qual=1
