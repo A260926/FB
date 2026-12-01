@@ -534,6 +534,9 @@ export default class M3U8Parser {
             level.version = parseInt(value1);
             break;
           case 'INDEPENDENT-SEGMENTS':
+            // The tag has no attributes; its presence declares that all
+            // segments in this playlist are independently decodable.
+            level.independentSegments = true;
             break;
           case 'I-FRAMES-ONLY':
             level.iframesOnly = true;

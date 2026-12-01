@@ -278,6 +278,20 @@ export type StreamControllerConfig = {
   liveSyncMode?: 'edge' | 'buffered';
   startOnSegmentBoundary: boolean;
   nextAudioTrackBufferFlushForwardOffset: number;
+  /**
+   * When enabled, `hls.nextLevel` switches at the earliest timeline-aligned
+   * target segment boundary that preserves the currently playing fragment and
+   * the real continuous buffered prefix, instead of the legacy fast switch
+   * that estimates the fetch delay from the old playlist's average segment
+   * duration and searches for a flush position inside the old buffer.
+   *
+   * Only supported for same-codec, muxed audio/video full-segment playlists
+   * that declare `EXT-X-INDEPENDENT-SEGMENTS`. Alternate audio tracks,
+   * LL-HLS parts and codec conversion are not extended; when no safe boundary
+   * can be found the existing buffer and in-flight requests are kept and
+   * normal sequential loading continues. Defaults to `false`.
+   */
+  preserveBufferOnLevelSwitch: boolean;
 };
 
 export type GapControllerConfig = {
@@ -459,6 +473,7 @@ export const hlsDefaultConfig: HlsConfig = {
   loopBackBufferFlush: undefined, // used by buffer-controller
   startOnSegmentBoundary: false, // used by stream-controller
   nextAudioTrackBufferFlushForwardOffset: 0.25, // used by stream-controller
+  preserveBufferOnLevelSwitch: false, // used by stream-controller (preserve continuous prefix on nextLevel)
   maxBufferSize: 60 * 1000 * 1000, // used by stream-controller
   maxFragLookUpTolerance: 0.25, // used by stream-controller
   maxBufferHole: 0.1, // used by stream-controller and gap-controller

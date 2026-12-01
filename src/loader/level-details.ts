@@ -23,6 +23,13 @@ export class LevelDetails {
   public dateRangeTagCount: number = 0;
   public live: boolean = true;
   public iframesOnly: boolean = false;
+  /**
+   * Whether the media playlist declares `EXT-X-INDEPENDENT-SEGMENTS`.
+   * When true, every segment in the playlist can be decoded independently,
+   * which allows a preserve-buffer level switch to start at an aligned
+   * segment boundary without carrying over the previous level's segment.
+   */
+  public independentSegments: boolean = false;
   public requestScheduled: number = -1;
   public ageHeader: number = 0;
   public advancedDateTime?: number;

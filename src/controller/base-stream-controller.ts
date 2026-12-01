@@ -2828,6 +2828,23 @@ export default class BaseStreamController
   }
 
   /**
+   * Opt-in preserve-buffer level switch (`config.preserveBufferOnLevelSwitch`).
+   * Finds the earliest timeline-aligned target segment boundary that keeps the
+   * currently playing fragment and the real continuous buffered prefix, then
+   * flushes the suffix from that boundary and lets normal fragment scheduling
+   * continue from the target segment.
+   *
+   * The base implementation is a no-op; {@link StreamController} provides the
+   * main-playlist implementation. Returns true when a switch was executed
+   * (or is already armed for the same boundary). When no safe boundary exists
+   * the implementation keeps the buffer and in-flight requests and returns
+   * false so the caller only schedules a normal tick.
+   */
+  protected preserveBufferOnLevelSwitch(_nextLevelId: number): boolean {
+    return false;
+  }
+
+  /**
    * try to switch ASAP without breaking video playback:
    * in order to ensure smooth but quick level switching,
    * we need to find the next flushable buffer range
@@ -2848,6 +2865,19 @@ export default class BaseStreamController
           ? hls.nextAudioTrack
           : hls.nextLoadLevel;
       const nextLevel = levels[nextLevelId];
+
+      if (
+        config.preserveBufferOnLevelSwitch &&
+        playlistType === PlaylistLevelType.MAIN &&
+        nextLevel
+      ) {
+        // New mode: switch at a feasible aligned target boundary while
+        // preserving the continuous playback prefix. On failure the buffer
+        // and useful in-flight requests are kept and normal loading resumes.
+        this.preserveBufferOnLevelSwitch(nextLevelId);
+        this.tickImmediate();
+        return;
+      }
 
       const { fetchdelay, okToFlushForwardBuffer } =
         this.calculateOptimalSwitchPoint(nextLevel, bufferInfo);

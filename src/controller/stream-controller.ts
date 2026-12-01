@@ -2,6 +2,10 @@ import BaseStreamController, { State } from './base-stream-controller';
 import { findFragmentByPTS } from './fragment-finders';
 import { FragmentState } from './fragment-tracker';
 import { MAX_START_GAP_JUMP } from './gap-controller';
+import {
+  evaluatePreserveBufferSwitch,
+  type PreserveSwitchEvaluation,
+} from './preserve-buffer-switch';
 import TransmuxerInterface from '../demux/transmuxer-interface';
 import { ErrorDetails } from '../errors';
 import { Events } from '../events';
@@ -78,6 +82,19 @@ export default class StreamController
   private _backtrackFragment: Fragment | undefined = undefined;
   private audioCodecSwitch: boolean = false;
   private videoBuffer: ExtendedSourceBuffer | null = null;
+  /**
+   * Most recent preserve-buffer switch request initiated via `hls.nextLevel`.
+   * The LEVEL_LOADED retry only re-runs the switch for the target recorded
+   * here, so a late playlist for a superseded target cannot execute a stale
+   * switch.
+   */
+  private preserveSwitchRequest: { targetLevelId: number } | null = null;
+  /**
+   * Key of the boundary already flushed for the current preserve request
+   * (`targetLevelId@boundary`), used to avoid cleaning the same suffix twice
+   * when the switch is re-evaluated on playlist/tick events.
+   */
+  private preserveSwitchAppliedKey: string | null = null;
 
   constructor(
     hls: Hls,
@@ -439,6 +456,222 @@ export default class StreamController
     return this.media;
   }
 
+  /**
+   * Last preserve-buffer evaluation, retained for diagnostics/tests.
+   */
+  protected preserveSwitchLastEvaluation: PreserveSwitchEvaluation | null =
+    null;
+
+  /**
+   * Opt-in `preserveBufferOnLevelSwitch` strategy for the main muxed
+   * playlist. Selects the earliest feasible timeline-aligned target boundary
+   * that preserves the playing fragment and the raw continuous buffer prefix,
+   * then flushes the suffix from that boundary through the regular
+   * BufferController queue and lets scheduling resume at the target segment.
+   *
+   * Returns true when the switch is executed or already armed for the same
+   * boundary. Returns false when the switch cannot be performed yet (target
+   * details missing, unsupported scope, no safe candidate, illegal
+   * estimates); the caller then lets normal loading continue with the
+   * existing buffer and in-flight requests untouched.
+   */
+  protected preserveBufferOnLevelSwitch(targetLevelId: number): boolean {
+    const { hls, media, config, levels } = this;
+    if (!media || !levels || !config.preserveBufferOnLevelSwitch) {
+      return false;
+    }
+    // Track the active request so a late LEVEL_LOADED for another target
+    // cannot re-run a superseded switch (see onLevelLoaded retry hook).
+    this.preserveSwitchRequest = { targetLevelId };
+
+    const targetLevel = levels[targetLevelId];
+    if (!targetLevel) {
+      return false;
+    }
+
+    const targetDetails = targetLevel.details;
+    if (!targetDetails || !targetDetails.fragments.length) {
+      this.log(
+        `preserveBufferOnLevelSwitch: level ${targetLevelId} details not loaded yet; waiting for LEVEL_LOADED to retry`,
+      );
+      return false;
+    }
+
+    if (!this.preserveSwitchScopeSupported(targetLevel, targetDetails)) {
+      this.log(
+        `preserveBufferOnLevelSwitch: level ${targetLevelId} outside supported scope (same-codec muxed full segments + EXT-X-INDEPENDENT-SEGMENTS required); keeping buffer and loading sequentially`,
+      );
+      return false;
+    }
+
+    const currentTime = this.playhead;
+    const oldFragment = this.resolvePreservePlayingFragment(currentTime);
+    if (!oldFragment) {
+      this.log(
+        `preserveBufferOnLevelSwitch: no playing old fragment resolved at ${currentTime}s; keeping buffer`,
+      );
+      return false;
+    }
+
+    const oldLevel = levels[oldFragment.level];
+    if (!this.preserveCodecsMatch(oldLevel, targetLevel)) {
+      this.log(
+        `preserveBufferOnLevelSwitch: codec mismatch between buffered level ${oldFragment.level} and target level ${targetLevelId}; keeping buffer`,
+      );
+      return false;
+    }
+
+    // Use the raw buffered TimeRanges of the active output. BufferHelper's
+    // hole-tolerant merged ranges are deliberately not used as continuity
+    // evidence here.
+    const bufferOutput = this.getBufferOutput() || media;
+    const bufferedRanges = BufferHelper.bufferedRanges(bufferOutput);
+
+    const evaluation = evaluatePreserveBufferSwitch({
+      currentTime,
+      playbackRate: Number(media.playbackRate),
+      paused: media.paused === true,
+      bandwidthEstimate: hls.bandwidthEstimate,
+      ttfbEstimate: hls.ttfbEstimate,
+      abrBandWidthUpFactor: config.abrBandWidthUpFactor,
+      targetLevel,
+      targetDetails,
+      oldFragment,
+      bufferedRanges,
+    });
+    this.preserveSwitchLastEvaluation = evaluation;
+
+    const decision = evaluation.decision;
+    if (!decision) {
+      this.log(
+        `preserveBufferOnLevelSwitch: no feasible aligned boundary for level ${targetLevelId} (${evaluation.reason}); keeping buffered content and in-flight requests`,
+      );
+      return false;
+    }
+
+    const appliedKey = `${targetLevelId}@${decision.boundary}`;
+    if (this.preserveSwitchAppliedKey === appliedKey) {
+      this.log(
+        `preserveBufferOnLevelSwitch: boundary ${decision.boundary} of level ${targetLevelId} already flushed; skipping duplicate suffix clean`,
+      );
+      return true;
+    }
+    this.preserveSwitchAppliedKey = appliedKey;
+
+    this.log(
+      `preserveBufferOnLevelSwitch: selecting b=${decision.boundary.toFixed(
+        3,
+      )}s on level ${targetLevelId} (target sn=${decision.targetFragment.sn}, cc=${decision.targetFragment.cc}); old frag sn=${oldFragment.sn} cc=${oldFragment.cc} end=${oldFragment.end.toFixed(
+        3,
+      )}; T=${decision.delay.toFixed(3)}s, playhead at arrival=${decision.arrivalPlayhead.toFixed(3)}s (currentTime=${currentTime}, rate=${media.playbackRate}, paused=${media.paused})`,
+    );
+
+    // Cancel the superseded in-flight fragment (if any) so FragmentTracker
+    // records and the next selection agree with the flushed suffix.
+    this.abortCurrentFrag();
+
+    // Flush the future buffer from b to infinity through the existing
+    // BufferController operation queue; never touch the SourceBuffer directly
+    // and never seek/pause/rebuild the MediaSource.
+    this.flushMainBuffer(decision.boundary, Number.POSITIVE_INFINITY);
+
+    // Resume real fragment scheduling at the target boundary. Once the remove
+    // completes, BUFFER_FLUSHED triggers afterBufferFlushed + tick and
+    // doTickIdle selects the target fragment starting at b.
+    this.nextLoadPosition = decision.boundary;
+    return true;
+  }
+
+  /**
+   * Scope guard for the preserve-buffer switch: main playlist only, no
+   * alternate audio track, no audio-only rendition, no LL-HLS parts and a
+   * same-codec muxed audio/video complete-segment playlist declaring
+   * EXT-X-INDEPENDENT-SEGMENTS.
+   */
+  private preserveSwitchScopeSupported(
+    targetLevel: Level,
+    targetDetails: LevelDetails,
+  ): boolean {
+    if (
+      this.altAudio !== AlternateAudio.DISABLED ||
+      this.audioOnly ||
+      this.loadingParts ||
+      targetDetails.partList?.length
+    ) {
+      return false;
+    }
+    if (!targetDetails.independentSegments) {
+      return false;
+    }
+    // Muxed audio+video variant with both codec declarations and no
+    // alternate audio rendition group.
+    if (!targetLevel.videoCodec || !targetLevel.audioCodec) {
+      return false;
+    }
+    if (targetLevel.attrs.AUDIO) {
+      return false;
+    }
+    return true;
+  }
+
+  private preserveCodecsMatch(
+    oldLevel: Level | null,
+    targetLevel: Level,
+  ): boolean {
+    if (!oldLevel) {
+      return false;
+    }
+    const sameVideo =
+      !oldLevel.videoCodec ||
+      !targetLevel.videoCodec ||
+      oldLevel.videoCodec === targetLevel.videoCodec;
+    const sameAudio =
+      !oldLevel.audioCodec ||
+      !targetLevel.audioCodec ||
+      oldLevel.audioCodec === targetLevel.audioCodec;
+    return sameVideo && sameAudio;
+  }
+
+  /**
+   * Resolve the old-level fragment containing the current playhead: prefer
+   * the fragment tracked as playing, then the FragmentTracker's appended /
+   * buffered fragment, then the current playlist timeline.
+   */
+  private resolvePreservePlayingFragment(
+    currentTime: number,
+  ): MediaFragment | null {
+    const playing = this.fragPlaying;
+    if (
+      playing &&
+      isMediaFragment(playing) &&
+      playing.start <= currentTime &&
+      currentTime < playing.end
+    ) {
+      return playing;
+    }
+    const appended = this.fragmentTracker.getAppendedFrag(
+      currentTime,
+      this.playlistType,
+    );
+    if (appended && isMediaFragment(appended)) {
+      return appended;
+    }
+    const buffered = this.fragmentTracker.getBufferedFrag(
+      currentTime,
+      this.playlistType,
+    );
+    if (buffered) {
+      return buffered;
+    }
+    const details = this.getLevelDetails();
+    return (
+      details?.fragments.find(
+        (frag) =>
+          !!frag && frag.start <= currentTime && currentTime < frag.end,
+      ) || null
+    );
+  }
+
   protected checkFragmentChanged(): boolean {
     const previousFrag = this.fragPlaying;
     const fragChanged = this.checkFragPlaying();
@@ -697,6 +930,19 @@ export default class StreamController
       }
       delete this.initPTS[i];
     });
+
+    // A playlist load may have just delivered the target details needed by a
+    // preserve-buffer switch request. Re-evaluate with the current playhead,
+    // playback rate, bandwidth estimate and the latest target level. Only the
+    // target of the most recent `hls.nextLevel` request may trigger it, so a
+    // late old-target playlist cannot execute a switch superseded by a newer
+    // request.
+    if (
+      this.config.preserveBufferOnLevelSwitch &&
+      this.preserveSwitchRequest?.targetLevelId === newLevelId
+    ) {
+      this.preserveBufferOnLevelSwitch(newLevelId);
+    }
 
     // trigger handler right now
     this.tick();
