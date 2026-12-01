@@ -24,9 +24,43 @@
 /*----------------------------------------------------------------*
  *  Packet loss concealment routine. Conceals a residual signal
  *  and LP parameters. If no packet loss, update state.
+ *
+ *  The explicit-buffer form takes the residual history as a contiguous
+ *  queue of |histLen| samples ending at the current source-axis position
+ *  (the last |blockl| samples form the previous frame window).  This is
+ *  what allows PLC to continue across frame-length changes.
  *---------------------------------------------------------------*/
 
-void WebRtcIlbcfix_DoThePlc(
+static int16_t WebRtcIlbcfix_PlcGain(int loss_samples, int legacy) {
+  if (legacy) {
+    /* Preserve the historical fixed-mode gain selection exactly. */
+    if (loss_samples > 320) {
+      return 29491;  /* 0.9 in Q15 */
+    } else if (loss_samples > 640) {
+      return 22938;  /* 0.7 in Q15 */
+    } else if (loss_samples > 960) {
+      return 16384;  /* 0.5 in Q15 */
+    } else if (loss_samples > 1280) {
+      return 0;      /* 0.0 in Q15 */
+    }
+    return 32767;
+  } else {
+    /* Continuous path: staircase on the accumulated lost sample count,
+       including the current frame. */
+    if (loss_samples > 1280) {
+      return 0;
+    } else if (loss_samples > 960) {
+      return 16384;
+    } else if (loss_samples > 640) {
+      return 22938;
+    } else if (loss_samples > 320) {
+      return 29491;
+    }
+    return 32767;
+  }
+}
+
+void WebRtcIlbcfix_DoThePlcBuffer(
     int16_t *PLCresidual,  /* (o) concealed residual */
     int16_t *PLClpc,    /* (o) concealed LP parameters */
     int16_t PLI,     /* (i) packet loss indicator
@@ -34,9 +68,16 @@ void WebRtcIlbcfix_DoThePlc(
     int16_t *decresidual,  /* (i) decoded residual */
     int16_t *lpc,    /* (i) decoded LPC (only used for no PL) */
     int16_t inlag,    /* (i) pitch lag */
+    int16_t blockl,   /* (i) length of this frame */
+    const int16_t *res_hist, /* (i) residual queue, |histLen| samples */
+    int histLen,      /* (i) valid samples in res_hist */
+    int loss_samples, /* (i) accumulated lost samples, including this frame
+                              (only used when legacy is 0) */
+    int legacy,       /* (i) 1 to keep the historical gain selection */
     iLBC_Dec_Inst_t *iLBCdec_inst
     /* (i/o) decoder instance */
                             ){
+  int16_t *res_hist_mut = (int16_t*)res_hist;
   int16_t i, pick;
   int32_t cross, ener, cross_comp, ener_comp = 0;
   int32_t measure, maxMeasure, energy;
@@ -57,11 +98,27 @@ void WebRtcIlbcfix_DoThePlc(
   int16_t use_lag;
   int ind;
   int16_t randvec[BLOCKL_MAX];
+  int histBase;
+
+  if (histLen < blockl) {
+    return;
+  }
+  histBase = histLen - blockl;
 
   /* Packet Loss */
   if (PLI == 1) {
 
-    (*iLBCdec_inst).consPLICount += 1;
+    int lossLen;
+
+    if (legacy) {
+      (*iLBCdec_inst).consPLICount += 1;
+      lossLen = iLBCdec_inst->consPLICount * blockl;
+    } else {
+      /* The caller has already accumulated the lost samples, including the
+         current frame.  Keep consPLICount coherent for diagnostics only. */
+      (*iLBCdec_inst).consPLICount += 1;
+      lossLen = loss_samples;
+    }
 
     /* if previous frame not lost,
        determine pitch pred. gain */
@@ -70,7 +127,7 @@ void WebRtcIlbcfix_DoThePlc(
 
       /* Maximum 60 samples are correlated, preserve as high accuracy
          as possible without getting overflow */
-      max = WebRtcSpl_MaxAbsValueW16((*iLBCdec_inst).prevResidual, (int16_t)iLBCdec_inst->blockl);
+      max = WebRtcSpl_MaxAbsValueW16(&res_hist[histBase], blockl);
       scale3 = (WebRtcSpl_GetSizeInBits(max)<<1) - 25;
       if (scale3 < 0) {
         scale3 = 0;
@@ -84,11 +141,18 @@ void WebRtcIlbcfix_DoThePlc(
          best pitch period */
       lag = inlag - 3;
 
-      /* Guard against getting outside the frame */
-      corrLen = WEBRTC_SPL_MIN(60, iLBCdec_inst->blockl-(inlag+3));
+      /* Guard against getting outside the frame.  The legacy path keeps the
+         historical expression untouched so its output stays bit-exact. */
+      if (legacy) {
+        corrLen = WEBRTC_SPL_MIN(60, blockl-(inlag+3));
+      } else if (blockl-(inlag+3) < 1) {
+        corrLen = 1;
+      } else {
+        corrLen = WEBRTC_SPL_MIN(60, blockl-(inlag+3));
+      }
 
       WebRtcIlbcfix_CompCorr( &cross, &ener,
-                              iLBCdec_inst->prevResidual, lag, iLBCdec_inst->blockl, corrLen, scale3);
+                              &res_hist_mut[histBase], lag, blockl, corrLen, scale3);
 
       /* Normalize and store cross^2 and the number of shifts */
       shiftMax = WebRtcSpl_GetSizeInBits(WEBRTC_SPL_ABS_W32(cross))-15;
@@ -97,7 +161,7 @@ void WebRtcIlbcfix_DoThePlc(
 
       for (j=inlag-2;j<=inlag+3;j++) {
         WebRtcIlbcfix_CompCorr( &cross_comp, &ener_comp,
-                                iLBCdec_inst->prevResidual, j, iLBCdec_inst->blockl, corrLen, scale3);
+                                &res_hist_mut[histBase], j, blockl, corrLen, scale3);
 
         /* Use the criteria (corr*corr)/energy to compare if
            this lag is better or not. To avoid the division,
@@ -142,8 +206,8 @@ void WebRtcIlbcfix_DoThePlc(
          Work in the Square domain to simplify the calculations
          max_perSquare is less than 1 (in Q15)
       */
-      tmp2W32=WebRtcSpl_DotProductWithScale(&iLBCdec_inst->prevResidual[iLBCdec_inst->blockl-corrLen],
-                                            &iLBCdec_inst->prevResidual[iLBCdec_inst->blockl-corrLen],
+      tmp2W32=WebRtcSpl_DotProductWithScale(&res_hist[histBase+blockl-corrLen],
+                                            &res_hist[histBase+blockl-corrLen],
                                             corrLen, scale3);
 
       if ((tmp2W32>0)&&(ener_comp>0)) {
@@ -182,23 +246,14 @@ void WebRtcIlbcfix_DoThePlc(
     /* Attenuate signal and scale down pitch pred gain if
        several frames lost consecutively */
 
-    use_gain = 32767;   /* 1.0 in Q15 */
-
-    if (iLBCdec_inst->consPLICount*iLBCdec_inst->blockl>320) {
-      use_gain = 29491;  /* 0.9 in Q15 */
-    } else if (iLBCdec_inst->consPLICount*iLBCdec_inst->blockl>640) {
-      use_gain = 22938;  /* 0.7 in Q15 */
-    } else if (iLBCdec_inst->consPLICount*iLBCdec_inst->blockl>960) {
-      use_gain = 16384;  /* 0.5 in Q15 */
-    } else if (iLBCdec_inst->consPLICount*iLBCdec_inst->blockl>1280) {
-      use_gain = 0;   /* 0.0 in Q15 */
-    }
+    use_gain = WebRtcIlbcfix_PlcGain(lossLen, legacy);
 
     /* Compute mixing factor of picth repeatition and noise:
        for max_per>0.7 set periodicity to 1.0
        0.4<max_per<0.7 set periodicity to (maxper-0.4)/0.7-0.4)
        max_per<0.4 set periodicity to 0.0
     */
+
 
     if (max_perSquare>7868) { /* periodicity > 0.7  (0.7^4=0.2401 in Q15) */
       pitchfact = 32767;
@@ -227,7 +282,7 @@ void WebRtcIlbcfix_DoThePlc(
     /* compute concealed residual */
     energy = 0;
 
-    for (i=0; i<iLBCdec_inst->blockl; i++) {
+    for (i=0; i<blockl; i++) {
 
       /* noise component -  52 < randlagFIX < 117 */
       iLBCdec_inst->seed = (int16_t)(WEBRTC_SPL_MUL_16_16(iLBCdec_inst->seed, 31821)+(int32_t)13849);
@@ -236,16 +291,18 @@ void WebRtcIlbcfix_DoThePlc(
       pick = i - randlag;
 
       if (pick < 0) {
-        randvec[i] = iLBCdec_inst->prevResidual[iLBCdec_inst->blockl+pick];
+        randvec[i] = res_hist[histLen+pick];
       } else {
-        randvec[i] = iLBCdec_inst->prevResidual[pick];
+        /* Within the previous frame window on the source axis, as in the
+           fixed-mode decoder. */
+        randvec[i] = res_hist[histLen-blockl+pick];
       }
 
       /* pitch repeatition component */
       pick = i - use_lag;
 
       if (pick < 0) {
-        PLCresidual[i] = iLBCdec_inst->prevResidual[iLBCdec_inst->blockl+pick];
+        PLCresidual[i] = res_hist[histLen+pick];
       } else {
         PLCresidual[i] = PLCresidual[pick];
       }
@@ -276,9 +333,9 @@ void WebRtcIlbcfix_DoThePlc(
     }
 
     /* less than 30 dB, use only noise */
-    if (energy < (WEBRTC_SPL_SHIFT_W32(((int32_t)iLBCdec_inst->blockl*900),-(iLBCdec_inst->prevScale+1)))) {
+    if (energy < (WEBRTC_SPL_SHIFT_W32(((int32_t)blockl*900),-(iLBCdec_inst->prevScale+1)))) {
       energy = 0;
-      for (i=0; i<iLBCdec_inst->blockl; i++) {
+      for (i=0; i<blockl; i++) {
         PLCresidual[i] = randvec[i];
       }
     }
@@ -294,7 +351,7 @@ void WebRtcIlbcfix_DoThePlc(
   /* no packet loss, copy input */
 
   else {
-    WEBRTC_SPL_MEMCPY_W16(PLCresidual, decresidual, iLBCdec_inst->blockl);
+    WEBRTC_SPL_MEMCPY_W16(PLCresidual, decresidual, blockl);
     WEBRTC_SPL_MEMCPY_W16(PLClpc, lpc, (LPC_FILTERORDER+1));
     iLBCdec_inst->consPLICount = 0;
   }
@@ -302,7 +359,37 @@ void WebRtcIlbcfix_DoThePlc(
   /* update state */
   iLBCdec_inst->prevPLI = PLI;
   WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->prevLpc, PLClpc, (LPC_FILTERORDER+1));
-  WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->prevResidual, PLCresidual, iLBCdec_inst->blockl);
-
+  if (legacy) {
+    /* Preserve the exact historical state update window (blockl samples). */
+    WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->prevResidual, PLCresidual, blockl);
+  } else {
+    /* The continuous decoder keeps its own queue; keep prevResidual in sync
+       for any diagnostics that read it. */
+    WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->prevResidual, PLCresidual,
+                          blockl < BLOCKL_MAX ? blockl : BLOCKL_MAX);
+  }
   return;
+}
+
+void WebRtcIlbcfix_DoThePlc(
+    int16_t *PLCresidual,  /* (o) concealed residual */
+    int16_t *PLClpc,    /* (o) concealed LP parameters */
+    int16_t PLI,     /* (i) packet loss indicator
+                                                           0 - no PL, 1 = PL */
+    int16_t *decresidual,  /* (i) decoded residual */
+    int16_t *lpc,    /* (i) decoded LPC (only used for no PL) */
+    int16_t inlag,    /* (i) pitch lag */
+    iLBC_Dec_Inst_t *iLBCdec_inst
+    /* (i/o) decoder instance */
+                            ){
+  int loss_samples =
+      (iLBCdec_inst->consPLICount + 1) * iLBCdec_inst->blockl;
+  if (PLI != 1) {
+    loss_samples = 0;
+  }
+  WebRtcIlbcfix_DoThePlcBuffer(
+      PLCresidual, PLClpc, PLI, decresidual, lpc, inlag,
+      iLBCdec_inst->blockl, iLBCdec_inst->prevResidual,
+      iLBCdec_inst->blockl,
+      loss_samples, 1, iLBCdec_inst);
 }

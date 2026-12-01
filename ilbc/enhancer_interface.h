@@ -31,4 +31,18 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
     iLBC_Dec_Inst_t *iLBCdec_inst /* (i) buffers etc */
                                         );
 
+/* Parameterized form used by the continuous decoder.  |plc_blockl| is the
+   number of residual samples used for the backward PLC, and
+   |prev_last_lpc| points at the synthesis filter of the previous 40
+   samples on the source axis. */
+int WebRtcIlbcfix_EnhancerInterfaceCore(
+    int16_t *out,
+    int16_t *in,
+    iLBC_Dec_Inst_t *iLBCdec_inst,
+    int16_t blockl,
+    int16_t startPos,
+    int16_t new_blocks,
+    int16_t plc_blockl,
+    const int16_t *prev_last_lpc);
+
 #endif

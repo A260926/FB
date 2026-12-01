@@ -35,4 +35,14 @@ void WebRtcIlbcfix_DecoderInterpolateLsp(
     /* (i) the decoder state structure */
                                           );
 
+/* Explicit-old-LSF form.  Does not read or update the instance. */
+void WebRtcIlbcfix_DecoderInterpolateLspWithOld(
+    int16_t *syntdenum,
+    int16_t *weightdenum,
+    int16_t *lsfdeq,
+    int16_t length,
+    int16_t mode,
+    const int16_t *lsfdeqold,
+    int16_t nsub);
+
 #endif

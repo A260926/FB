@@ -198,6 +198,59 @@ extern "C" {
                                    int16_t *speechType);
 
   /****************************************************************************
+   * WebRtcIlbcfix_DecoderInitContinuous(...)
+   *
+   * Initializes an iLBC decoder instance for the continuous streaming API.
+   * Unlike WebRtcIlbcfix_DecoderInit(), the frame length may be changed from
+   * one call to WebRtcIlbcfix_DecodeContinuous() to the next without resetting
+   * the decoder. The continuous entry uses the enhancer.
+   *
+   * Input:
+   *      - iLBCdec_inst      : iLBC instance to initialize
+   *      - mode              : Initial frame length, 20 or 30 (ms)
+   *
+   * Return value             :  0 - Ok
+   *                            -1 - Error
+   */
+
+  int16_t WebRtcIlbcfix_DecoderInitContinuous(iLBC_decinst_t *iLBCdec_inst,
+                                              int16_t mode);
+
+  /****************************************************************************
+   * WebRtcIlbcfix_DecodeContinuous(...)
+   *
+   * Decodes exactly one continuous frame. The mode argument selects the
+   * duration of this frame independently of the previous frame. The caller
+   * must provide BLOCKL_MAX (240) output samples. Playback is delayed by a
+   * fixed 80 samples: the samples returned by this call correspond to the
+   * audio source axis positions [T-80, T+n-80), where T is the number of
+   * samples returned by earlier calls and n is 160 or 240.
+   *
+   * Input:
+   *      - iLBCdec_inst      : Continuously initialized iLBC instance
+   *      - encoded           : One encoded frame, or NULL when lost is 1
+   *      - len               : 38 bytes for mode 20, 50 for mode 30,
+   *                            or 0 when lost is 1
+   *      - mode              : Frame length of this frame, 20 or 30 (ms)
+   *      - lost              : 0 for a received frame, 1 for packet loss
+   *
+   * Output:
+   *      - decoded           : Decoded speech (160 or 240 samples)
+   *      - speechType        : 1 (iLBC does not report CNG)
+   *
+   * Return value             : 160 or 240 - Samples returned
+   *                            -1 - Invalid argument; no state was changed
+   */
+
+  int16_t WebRtcIlbcfix_DecodeContinuous(iLBC_decinst_t *iLBCdec_inst,
+                                         const int16_t *encoded,
+                                         int16_t len,
+                                         int16_t mode,
+                                         int16_t lost,
+                                         int16_t *decoded,
+                                         int16_t *speechType);
+
+  /****************************************************************************
    * WebRtcIlbcfix_DecodePlc(...)
    *
    * This function conducts PLC for iLBC frame(s). Output speech length
@@ -313,6 +366,40 @@ extern "C" {
 #define ENH_A0_MINUS_A0A0DIV4  848256041 /* Q34 */
 #define ENH_A0DIV2     26843546 /* Q30 */
 
+  /* continuous decoder settings */
+
+#define CONT_DELAY     80   /* fixed output delay in samples */
+#define CONT_RES_HIST  240  /* residual history kept on the source axis */
+#define CONT_LPC_SLOTS 8    /* 40-sample synthesis blocks kept on that axis
+                               (newest eight, enough for the two trailing
+                               blocks of the previous frame plus a 30 ms
+                               frame) */
+
+#ifdef ILBC_CONTINUOUS_TEST
+  /* Read-only trace of what the continuous decoder produced.  Populated
+     only when ILBC_CONTINUOUS_TEST is defined; it is never read by the
+     codec itself. */
+  typedef struct {
+    /* The residual samples that entered the enhancer for the last frame,
+       ending at res_axis_end. */
+    int res_len;
+    int16_t residual[BLOCKL_MAX];
+    int res_axis_end;
+    /* The enhanced residual for the last frame, before synthesis. */
+    int enh_len;
+    int16_t enhanced[BLOCKL_MAX];
+    int enh_axis_start;
+    /* One entry per 40-sample synthesis block actually emitted by the
+       frame: source-axis start position and the LPC used for that block. */
+    int lpc_count;
+    int lpc_axis_start[BLOCKL_MAX/SUBL];
+    int16_t lpc[BLOCKL_MAX/SUBL][LPC_FILTERORDER+1];
+    /* Q15 base gain applied by the PLC for the current frame, or -1 when the
+       frame was not a PLC frame. */
+    int plc_gain;
+  } iLBC_cont_trace_t;
+#endif
+
   /* type definition encoder instance */
   typedef struct iLBC_Enc_Inst_t_ {
 
@@ -398,6 +485,23 @@ extern "C" {
     int use_enhancer;
     int16_t enh_buf[ENH_BUFL+ENH_BUFL_FILTEROVERHEAD];
     int16_t enh_period[ENH_NBLOCKS_TOT];
+
+    /* continuous decoder state information */
+    int cont_active;        /* 1 when initialized through the continuous API */
+    int cont_samples;       /* T: samples returned by the continuous API */
+    int cont_lost_samples;  /* accumulated lost samples since the last good
+                               frame, including the current frame */
+    int cont_res_len;       /* number of valid samples in cont_res_hist
+                               (the rest of the front is zero padding) */
+    int16_t cont_res_hist[CONT_RES_HIST]; /* most recent residual samples,
+                                             ending at cont_samples */
+    int cont_lpc_count;     /* valid entries in the LPC block map */
+    int cont_lpc_axis[CONT_LPC_SLOTS];   /* source-axis start of each block */
+    int16_t cont_lpc_hist[CONT_LPC_SLOTS][LPC_FILTERORDER+1];
+
+#ifdef ILBC_CONTINUOUS_TEST
+    iLBC_cont_trace_t cont_trace;
+#endif
 
   } iLBC_Dec_Inst_t;
 

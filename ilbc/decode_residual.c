@@ -32,19 +32,19 @@
  *  frame residual decoder function (subrutine to iLBC_decode)
  *---------------------------------------------------------------*/
 
-void WebRtcIlbcfix_DecodeResidual(
+void WebRtcIlbcfix_DecodeResidualBuffer(
     iLBC_Dec_Inst_t *iLBCdec_inst,
     /* (i/o) the decoder state structure */
     iLBC_bits *iLBC_encbits, /* (i/o) Encoded bits, which are used
                                 for the decoding  */
     int16_t *decresidual,  /* (o) decoded residual frame */
-    int16_t *syntdenum   /* (i) the decoded synthesis filter
+    int16_t *syntdenum,   /* (i) the decoded synthesis filter
                                   coefficients */
+    int16_t *memVec,      /* (i/o) CB_MEML scratch used for codebook memory */
+    int16_t *reverseDecresidual /* (o) SUBL_MAX scratch for backward decoding */
                                   ) {
   int16_t meml_gotten, Nfor, Nback, diff, start_pos;
   int16_t subcount, subframe;
-  int16_t *reverseDecresidual = iLBCdec_inst->enh_buf; /* Reversed decoded data, used for decoding backwards in time (reuse memory in state) */
-  int16_t *memVec = iLBCdec_inst->prevResidual;  /* Memory for codebook and filter state (reuse memory in state) */
   int16_t *mem = &memVec[CB_HALFFILTERLEN];   /* Memory for codebook */
 
   diff = STATE_LEN - iLBCdec_inst->state_short_len;
@@ -55,10 +55,12 @@ void WebRtcIlbcfix_DecodeResidual(
     start_pos = (iLBC_encbits->startIdx-1)*SUBL + diff;
   }
 
-  /* decode scalar part of start state */
-
+  /* decode scalar part of start state.  The start state lives at the first
+     subframe of the frame, so it is constructed with the filter recorded at
+     that source-axis position. */
   WebRtcIlbcfix_StateConstruct(iLBC_encbits->idxForMax,
-                               iLBC_encbits->idxVec, &syntdenum[(iLBC_encbits->startIdx-1)*(LPC_FILTERORDER+1)],
+                               iLBC_encbits->idxVec,
+                               &syntdenum[(iLBC_encbits->startIdx-1)*(LPC_FILTERORDER+1)],
                                &decresidual[start_pos], iLBCdec_inst->state_short_len
                                );
 
@@ -182,4 +184,20 @@ void WebRtcIlbcfix_DecodeResidual(
     WebRtcSpl_MemCpyReversedOrder(decresidual+SUBL*Nback-1,
                                   reverseDecresidual, SUBL*Nback);
   }
+}
+
+void WebRtcIlbcfix_DecodeResidual(
+    iLBC_Dec_Inst_t *iLBCdec_inst,
+    /* (i/o) the decoder state structure */
+    iLBC_bits *iLBC_encbits, /* (i/o) Encoded bits, which are used
+                                for the decoding  */
+    int16_t *decresidual,  /* (o) decoded residual frame */
+    int16_t *syntdenum   /* (i) the decoded synthesis filter
+                                  coefficients */
+                                  ) {
+  /* The legacy decoder keeps using the state buffers for the codebook
+     memory and for the reversed residual. */
+  WebRtcIlbcfix_DecodeResidualBuffer(
+      iLBCdec_inst, iLBC_encbits, decresidual, syntdenum,
+      iLBCdec_inst->prevResidual, iLBCdec_inst->enh_buf);
 }

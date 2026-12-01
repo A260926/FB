@@ -25,14 +25,15 @@
  *  obtain synthesis and weighting filters form lsf coefficients
  *---------------------------------------------------------------*/
 
-void WebRtcIlbcfix_DecoderInterpolateLsp(
+void WebRtcIlbcfix_DecoderInterpolateLspWithOld(
     int16_t *syntdenum,  /* (o) synthesis filter coefficients */
     int16_t *weightdenum, /* (o) weighting denumerator
                                    coefficients */
     int16_t *lsfdeq,   /* (i) dequantized lsf coefficients */
     int16_t length,   /* (i) length of lsf coefficient vector */
-    iLBC_Dec_Inst_t *iLBCdec_inst
-    /* (i) the decoder state structure */
+    int16_t mode,     /* (i) frame size mode, 20 or 30 */
+    const int16_t *lsfdeqold, /* (i) previous LSF for interpolation */
+    int16_t nsub      /* (i) number of 40-sample subframes */
                                           ){
   int  i, pos, lp_length;
   int16_t  lp[LPC_FILTERORDER + 1], *lsfdeq2;
@@ -40,10 +41,10 @@ void WebRtcIlbcfix_DecoderInterpolateLsp(
   lsfdeq2 = lsfdeq + length;
   lp_length = length + 1;
 
-  if (iLBCdec_inst->mode==30) {
+  if (mode==30) {
     /* subframe 1: Interpolation between old and first LSF */
 
-    WebRtcIlbcfix_LspInterpolate2PolyDec(lp, (*iLBCdec_inst).lsfdeqold, lsfdeq,
+    WebRtcIlbcfix_LspInterpolate2PolyDec(lp, (int16_t*)lsfdeqold, lsfdeq,
                                          WebRtcIlbcfix_kLsfWeight30ms[0], length);
     WEBRTC_SPL_MEMCPY_W16(syntdenum,lp,lp_length);
     WebRtcIlbcfix_BwExpand(weightdenum, lp, (int16_t*)WebRtcIlbcfix_kLpcChirpSyntDenum, (int16_t)lp_length);
@@ -59,11 +60,11 @@ void WebRtcIlbcfix_DecoderInterpolateLsp(
                              (int16_t*)WebRtcIlbcfix_kLpcChirpSyntDenum, (int16_t)lp_length);
       pos += lp_length;
     }
-  } else { /* iLBCdec_inst->mode=20 */
+  } else { /* mode=20 */
     /* subframes 1 to 4: interpolation between old and new LSF */
     pos = 0;
-    for (i = 0; i < iLBCdec_inst->nsub; i++) {
-      WebRtcIlbcfix_LspInterpolate2PolyDec(lp, iLBCdec_inst->lsfdeqold, lsfdeq,
+    for (i = 0; i < nsub; i++) {
+      WebRtcIlbcfix_LspInterpolate2PolyDec(lp, (int16_t*)lsfdeqold, lsfdeq,
                                            WebRtcIlbcfix_kLsfWeight20ms[i], length);
       WEBRTC_SPL_MEMCPY_W16(syntdenum+pos,lp,lp_length);
       WebRtcIlbcfix_BwExpand(weightdenum+pos, lp,
@@ -71,11 +72,25 @@ void WebRtcIlbcfix_DecoderInterpolateLsp(
       pos += lp_length;
     }
   }
+}
+
+void WebRtcIlbcfix_DecoderInterpolateLsp(
+    int16_t *syntdenum,  /* (o) synthesis filter coefficients */
+    int16_t *weightdenum, /* (o) weighting denumerator
+                                   coefficients */
+    int16_t *lsfdeq,   /* (i) dequantized lsf coefficients */
+    int16_t length,   /* (i) length of lsf coefficient vector */
+    iLBC_Dec_Inst_t *iLBCdec_inst
+    /* (i) the decoder state structure */
+                                          ){
+  WebRtcIlbcfix_DecoderInterpolateLspWithOld(
+      syntdenum, weightdenum, lsfdeq, length, iLBCdec_inst->mode,
+      iLBCdec_inst->lsfdeqold, iLBCdec_inst->nsub);
 
   /* update memory */
 
   if (iLBCdec_inst->mode==30) {
-    WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->lsfdeqold, lsfdeq2, length);
+    WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->lsfdeqold, lsfdeq+length, length);
   } else {
     WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->lsfdeqold, lsfdeq, length);
   }

@@ -18,6 +18,7 @@
 
 #include "defines.h"
 #include "constants.h"
+#include <string.h>
 
 /* Export all functions defined in this file. */
 #pragma GCC visibility push(default)
@@ -70,6 +71,14 @@ int16_t WebRtcIlbcfix_InitDecode(  /* (o) Number of decoded samples */
     iLBCdec_inst->old_syntdenum[i*(LPC_FILTERORDER+1)] = 4096;
   }
 
+  /* InitDecode is a cold start for both entry points. */
+  iLBCdec_inst->cont_active = 0;
+  iLBCdec_inst->cont_samples = 0;
+  iLBCdec_inst->cont_lost_samples = 0;
+  iLBCdec_inst->cont_res_len = 0;
+  WebRtcSpl_MemSetW16(iLBCdec_inst->cont_res_hist, 0, CONT_RES_HIST);
+  iLBCdec_inst->cont_lpc_count = 0;
+
   /* Clear the variables that are used for the PLC */
   iLBCdec_inst->last_lag = 20;
   iLBCdec_inst->consPLICount = 0;
@@ -95,6 +104,17 @@ int16_t WebRtcIlbcfix_InitDecode(  /* (o) Number of decoded samples */
   }
 
   iLBCdec_inst->prev_enh_pl = 0;
+
+  /* The legacy entry point always performs a cold start: it also leaves (or
+     returns to) the fixed-mode path. */
+  for (i = 0; i < CONT_LPC_SLOTS; i++) {
+    iLBCdec_inst->cont_lpc_axis[i] = 0;
+  }
+  WebRtcSpl_MemSetW16(&iLBCdec_inst->cont_lpc_hist[0][0], 0,
+                      CONT_LPC_SLOTS*(LPC_FILTERORDER+1));
+#ifdef ILBC_CONTINUOUS_TEST
+  memset(&iLBCdec_inst->cont_trace, 0, sizeof(iLBC_cont_trace_t));
+#endif
 
   return (iLBCdec_inst->blockl);
 }

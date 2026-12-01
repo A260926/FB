@@ -23,24 +23,35 @@
 #include "xcorr_coef.h"
 #include "enhancer.h"
 #include "hp_output.h"
+#include "enhancer_interface.h"
 
 
 
 /*----------------------------------------------------------------*
  * interface for enhancer
+ *
+ * The frame length, the position of the enhanced window inside the
+ * residual buffer, and the length of the block used for backward PLC are
+ * parameters.  The legacy WebRtcIlbcfix_EnhancerInterface() wrapper below
+ * passes the values that correspond to the decoder's fixed frame mode, so
+ * its output is unchanged.
  *---------------------------------------------------------------*/
 
-int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
+int WebRtcIlbcfix_EnhancerInterfaceCore(
     int16_t *out,     /* (o) enhanced signal */
     int16_t *in,      /* (i) unenhanced signal */
-    iLBC_Dec_Inst_t *iLBCdec_inst /* (i) buffers etc */
-                                        ){
+    iLBC_Dec_Inst_t *iLBCdec_inst, /* (i) buffers etc */
+    int16_t blockl,   /* (i) number of residual samples in this frame */
+    int16_t startPos, /* (i) first sample of the enhanced window in enh_buf */
+    int16_t new_blocks, /* (i) number of 80-sample blocks to enhance */
+    int16_t plc_blockl, /* (i) backward PLC block length */
+    const int16_t *prev_last_lpc /* (i) LPC of the previous 40 samples */) {
   int iblock;
   int lag=20, tlag=20;
-  int inLen=iLBCdec_inst->blockl+120;
-  int16_t scale, scale1, plc_blockl;
+  int inLen=blockl+120;
+  int16_t scale, scale1;
   int16_t *enh_buf, *enh_period;
-  int32_t tmp1, tmp2, max, new_blocks;
+  int32_t tmp1, tmp2, max;
   int16_t *enh_bufPtr1;
   int i, k;
   int16_t EnChange;
@@ -48,7 +59,6 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
   int16_t inc;
   int16_t win;
   int16_t *tmpW16ptr;
-  int16_t startPos;
   int16_t *plc_pred;
   int16_t *target, *regressor;
   int16_t max16;
@@ -72,24 +82,20 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
   enh_buf=iLBCdec_inst->enh_buf;
   enh_period=iLBCdec_inst->enh_period;
 
-  /* Copy in the new data into the enhancer buffer */
-  memmove(enh_buf, &enh_buf[iLBCdec_inst->blockl],
-          (ENH_BUFL - iLBCdec_inst->blockl) * sizeof(*enh_buf));
+  if (new_blocks <= 0 || new_blocks > ENH_NBLOCKS_TOT || blockl > ENH_BUFL ||
+      startPos < 0 || startPos + new_blocks*ENH_BLOCKL > ENH_BUFL ||
+      inLen > BLOCKL_MAX+120) {
+    return lag;
+  }
 
-  WEBRTC_SPL_MEMCPY_W16(&enh_buf[ENH_BUFL-iLBCdec_inst->blockl], in,
-                        iLBCdec_inst->blockl);
+  /* Copy in the new data into the enhancer buffer.  The continuous path
+     keeps this buffer as a record of the enhanced residual and advances it
+     itself, so it must not shift it a second time. */
+  if (!(iLBCdec_inst->cont_active)) {
+    memmove(enh_buf, &enh_buf[blockl],
+            (ENH_BUFL - blockl) * sizeof(*enh_buf));
 
-  /* Set variables that are dependent on frame size */
-  if (iLBCdec_inst->mode==30) {
-    plc_blockl=ENH_BLOCKL;
-    new_blocks=3;
-    startPos=320;  /* Start position for enhancement
-                     (640-new_blocks*ENH_BLOCKL-80) */
-  } else {
-    plc_blockl=40;
-    new_blocks=2;
-    startPos=440;  /* Start position for enhancement
-                    (640-new_blocks*ENH_BLOCKL-40) */
+    WEBRTC_SPL_MEMCPY_W16(&enh_buf[ENH_BUFL-blockl], in, blockl);
   }
 
   /* Update the pitch prediction for each enhancer block, move the old ones */
@@ -105,6 +111,7 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
       FILTERORDER_DS_PLUS1,    /* Length of filter (order-1) */
       FACTOR_DS,
       DELAY_DS);
+  (void)k;
 
   /* Estimate the pitch in the down sampled domain. */
   for(iblock = 0; iblock<new_blocks; iblock++){
@@ -203,6 +210,14 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
     target=in;
     regressor=in+tlag-1;
 
+    /* Guard the correlation window: tlag is at most 2*lags, and the
+       residual history in |in| for the continuous path always covers the
+       last 240 samples. */
+    if (tlag-1 < 0) {
+      regressor=in;
+      tlag=1;
+    }
+
     /* scaling */
     max16=WebRtcSpl_MaxAbsValueW16(regressor, (int16_t)(plc_blockl+3-1));
     if (max16>5000)
@@ -226,7 +241,7 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
       } else {
         WEBRTC_SPL_MEMCPY_W16(&plc_pred[plc_blockl-lag], in, lag);
         WEBRTC_SPL_MEMCPY_W16(
-            plc_pred, &enh_buf[ENH_BUFL-iLBCdec_inst->blockl-plc_blockl+lag],
+            plc_pred, &enh_buf[ENH_BUFL-blockl-plc_blockl+lag],
             (plc_blockl-lag));
       }
     } else {
@@ -255,15 +270,15 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
       */
 
       max=WebRtcSpl_MaxAbsValueW16(
-          &enh_buf[ENH_BUFL-iLBCdec_inst->blockl-plc_blockl], plc_blockl);
+          &enh_buf[ENH_BUFL-blockl-plc_blockl], plc_blockl);
       max16=WebRtcSpl_MaxAbsValueW16(plc_pred, plc_blockl);
       max = WEBRTC_SPL_MAX(max, max16);
       scale=22-(int16_t)WebRtcSpl_NormW32(max);
       scale=WEBRTC_SPL_MAX(scale,0);
 
       tmp2 = WebRtcSpl_DotProductWithScale(
-          &enh_buf[ENH_BUFL-iLBCdec_inst->blockl-plc_blockl],
-          &enh_buf[ENH_BUFL-iLBCdec_inst->blockl-plc_blockl],
+          &enh_buf[ENH_BUFL-blockl-plc_blockl],
+          &enh_buf[ENH_BUFL-blockl-plc_blockl],
           plc_blockl, scale);
       tmp1 = WebRtcSpl_DotProductWithScale(plc_pred, plc_pred,
                                            plc_blockl, scale);
@@ -317,7 +332,7 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
         inc=202; /* 1/81 in Q14 */
       }
       win=0;
-      enh_bufPtr1=&enh_buf[ENH_BUFL-1-iLBCdec_inst->blockl];
+      enh_bufPtr1=&enh_buf[ENH_BUFL-1-blockl];
       for (i=0; i<plc_blockl; i++) {
         win+=inc;
         *enh_bufPtr1 =
@@ -329,7 +344,7 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
     } else {
       int16_t *synt = &downsampled[LPC_FILTERORDER];
 
-      enh_bufPtr1=&enh_buf[ENH_BUFL-iLBCdec_inst->blockl-plc_blockl];
+      enh_bufPtr1=&enh_buf[ENH_BUFL-blockl-plc_blockl];
       WEBRTC_SPL_MEMCPY_W16(enh_bufPtr1, plc_pred, plc_blockl);
 
       /* Clear fileter memory */
@@ -343,9 +358,8 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
       WebRtcSpl_FilterARFastQ12(
           enh_bufPtr1,
           synt,
-          &iLBCdec_inst->old_syntdenum[
-                                       (iLBCdec_inst->nsub-1)*(LPC_FILTERORDER+1)],
-                                       LPC_FILTERORDER+1, (int16_t)lag);
+          prev_last_lpc,
+          LPC_FILTERORDER+1, (int16_t)lag);
 
       WEBRTC_SPL_MEMCPY_W16(&synt[-LPC_FILTERORDER], &synt[lag-LPC_FILTERORDER],
                             LPC_FILTERORDER);
@@ -354,9 +368,8 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
                              (int16_t)lag);
       WebRtcSpl_FilterARFastQ12(
           enh_bufPtr1, synt,
-          &iLBCdec_inst->old_syntdenum[
-                                       (iLBCdec_inst->nsub-1)*(LPC_FILTERORDER+1)],
-                                       LPC_FILTERORDER+1, (int16_t)lag);
+          prev_last_lpc,
+          LPC_FILTERORDER+1, (int16_t)lag);
 
       WEBRTC_SPL_MEMCPY_W16(iLBCdec_inst->syntMem, &synt[lag-LPC_FILTERORDER],
                             LPC_FILTERORDER);
@@ -379,4 +392,22 @@ int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
   }
 
   return (lag);
+}
+
+int WebRtcIlbcfix_EnhancerInterface( /* (o) Estimated lag in end of in[] */
+    int16_t *out,     /* (o) enhanced signal */
+    int16_t *in,      /* (i) unenhanced signal */
+    iLBC_Dec_Inst_t *iLBCdec_inst /* (i) buffers etc */
+                                        ){
+  if (iLBCdec_inst->mode == 30) {
+    return WebRtcIlbcfix_EnhancerInterfaceCore(
+        out, in, iLBCdec_inst, iLBCdec_inst->blockl, 320, 3, ENH_BLOCKL,
+        &iLBCdec_inst->old_syntdenum[
+            (iLBCdec_inst->nsub-1)*(LPC_FILTERORDER+1)]);
+  } else {
+    return WebRtcIlbcfix_EnhancerInterfaceCore(
+        out, in, iLBCdec_inst, iLBCdec_inst->blockl, 440, 2, 40,
+        &iLBCdec_inst->old_syntdenum[
+            (iLBCdec_inst->nsub-1)*(LPC_FILTERORDER+1)]);
+  }
 }

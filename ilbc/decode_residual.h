@@ -35,4 +35,17 @@ void WebRtcIlbcfix_DecodeResidual(
                                                    coefficients */
                                   );
 
+/* Buffer-explicit form.  |memVec| must hold at least
+   CB_HALFFILTERLEN+CB_MEML samples and |reverseDecresidual| at least
+   NSUB_MAX*SUBL samples.  The continuous decoder passes private buffers so
+   that the decoder state can keep its residual and LPC history on the
+   source axis. */
+void WebRtcIlbcfix_DecodeResidualBuffer(
+    iLBC_Dec_Inst_t *iLBCdec_inst,
+    iLBC_bits *iLBC_encbits,
+    int16_t *decresidual,
+    int16_t *syntdenum,
+    int16_t *memVec,
+    int16_t *reverseDecresidual);
+
 #endif

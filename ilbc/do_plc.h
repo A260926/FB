@@ -38,4 +38,23 @@ void WebRtcIlbcfix_DoThePlc(
     /* (i/o) decoder instance */
                             );
 
+/* Explicit-buffer form used by the continuous decoder.  |res_hist| is a
+   queue of |histLen| residual samples ending at the current source position;
+   the last |blockl| of them are the previous frame window.  |loss_samples| is
+   the accumulated number of lost samples including this frame, and |legacy|
+   selects the historical fixed-mode gain selection. */
+void WebRtcIlbcfix_DoThePlcBuffer(
+    int16_t *PLCresidual,
+    int16_t *PLClpc,
+    int16_t PLI,
+    int16_t *decresidual,
+    int16_t *lpc,
+    int16_t inlag,
+    int16_t blockl,
+    const int16_t *res_hist,
+    int histLen,
+    int loss_samples,
+    int legacy,
+    iLBC_Dec_Inst_t *iLBCdec_inst);
+
 #endif

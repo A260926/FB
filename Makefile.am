@@ -101,6 +101,7 @@ ilbc_sources = \
     ilbc/constants.c \
     ilbc/create_augmented_vec.c \
     ilbc/decode.c \
+    ilbc/decode_continuous.c \
     ilbc/decode_residual.c \
     ilbc/decoder_interpolate_lsf.c \
     ilbc/do_plc.c \

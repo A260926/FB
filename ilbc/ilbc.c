@@ -145,6 +145,11 @@ int16_t WebRtcIlbcfix_Decode(iLBC_decinst_t *iLBCdec_inst,
                              int16_t *speechType)
 {
   int i=0;
+  /* The continuous and fixed-mode entry points must not be mixed on one
+     instance.  Re-initialization switches between them. */
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->cont_active) {
+    return(-1);
+  }
   /* Allow for automatic switching between the frame sizes
      (although you do get some discontinuity) */
   if ((len==((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
@@ -190,6 +195,9 @@ int16_t WebRtcIlbcfix_Decode20Ms(iLBC_decinst_t *iLBCdec_inst,
                                  int16_t *speechType)
 {
   int i=0;
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->cont_active) {
+    return(-1);
+  }
   if ((len==((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==2*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==3*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)) {
@@ -214,6 +222,9 @@ int16_t WebRtcIlbcfix_Decode30Ms(iLBC_decinst_t *iLBCdec_inst,
                                  int16_t *speechType)
 {
   int i=0;
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->cont_active) {
+    return(-1);
+  }
   if ((len==((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==2*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==3*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)) {
@@ -235,6 +246,9 @@ int16_t WebRtcIlbcfix_DecodePlc(iLBC_decinst_t *iLBCdec_inst, int16_t *decoded, 
   int i;
   uint16_t dummy;
 
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->cont_active) {
+    return(-1);
+  }
   for (i=0;i<noOfLostFrames;i++) {
     /* call decoder */
     WebRtcIlbcfix_DecodeImpl(&decoded[i*((iLBC_Dec_Inst_t*)iLBCdec_inst)->blockl], &dummy, (iLBC_Dec_Inst_t*) iLBCdec_inst, 0);
