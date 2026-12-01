@@ -253,6 +253,75 @@ Pressing the <kbd>Esc</kbd> key closes any open program window.
 The demo scripts are in [`demos`](https://github.com/hhoppe/Mesh-processing-library/tree/main/demos#demos).
 
 
+## Circle packing texture charts
+
+`libHh/CirclePackingMetric.h` implements a Euclidean circle packing metric on a triangulated topological disk, and
+`libHh/CirclePackingUv.h` develops the resulting flat metric into a planar UV chart.  The boundary is specified only by
+desired turning angles; no UVs need to be supplied.  Unlike the stretch-minimizing spherical parameterization, the
+world-space edge lengths of the input mesh are irrelevant here: the chart metric is intrinsic to the packing.
+
+**Metric.**  Each vertex `i` carries a radius `r_i`, and each undirected edge `(i, j)` a fixed intersection-angle
+cosine `c_ij` in `[0, 1]`.  The edge length is
+
+```text
+l_ij = sqrt(r_i^2 + r_j^2 + 2 c_ij r_i r_j)
+```
+
+(`c_ij = 1` gives tangent circles with `l_ij = r_i + r_j`; `c_ij = 0` gives orthogonal circles).  Each triangle's
+angles follow from the law of cosines.  The combinatorial curvature is
+`K_i = 2*pi - sum of incident angles` for an interior vertex and `K_i = pi - sum of incident angles` at the boundary.
+Given boundary target curvatures summing to `2*pi` (each strictly in `(0, pi)`) and interior targets of zero, the solver
+finds log radii `u_i = log(r_i)` with the scale fixed by `mean(u) = 0`.
+
+**Interfaces.**
+
+- `CirclePackingMetric(const GMesh&, const PackingInput&)` snapshots the topology and data and validates them; it
+  throws `std::invalid_argument` for anything but a single connected, oriented, triangle 2-manifold disk, for radii
+  outside `[1e-4, 1e4]`, cosines outside `[0, 1]`, boundary curvatures outside `(0, pi)`, or a boundary target sum
+  differing from `2*pi` by more than `1e-10`.  Non-dense vertex IDs are supported and all per-vertex results are
+  ordered by increasing original vertex ID.
+- `initial_log_radii()`, `curvatures(u)`, and `jacobian_action(u, dir)` are pure queries.  The Jacobian is analytic
+  (forward-mode differentiation of the law-of-cosines angles through each triangle's three edge lengths); finite
+  differences are not used.  The constant direction is an exact null direction of the Jacobian.
+- `solve(options)` runs a matrix-free damped Newton method on the scale-reduced curvature residual, using only sparse
+  adjacency and conjugate gradients on the normal equations.  Options: `tolerance` in `[1e-10, 1e-5]` (default `1e-9`)
+  and `max_iterations` in `[0, 1000]` (default `200`); other values throw `std::invalid_argument`.  Each accepted step
+  re-evaluates the actual curvatures from the one committed radius vector, so reported curvatures and residuals always
+  correspond to `log_radii`.  `residuals` holds the initial residual and one entry per accepted step and is
+  nonincreasing; `accepted_steps <= max_iterations`; `converged` is true only if the final residual is at most
+  `tolerance`.
+
+**Non-convergence.**  `solve` never pretends to converge: exhausting the iteration budget or stalling in the line
+search returns the last legal state with `converged == false`, and `curvatures`/`log_radii` still match.  `max_iterations
+= 0` is legal and returns the initial state.  `make_circle_packing_uv` throws `std::runtime_error` when the metric does
+not converge, leaving the output untouched; it also throws if the planar development fails to close on every edge.
+`std::invalid_argument` is reserved for bad input data.
+
+**Development.**  After convergence, `make_circle_packing_uv(source, input, output, options)` lays out every triangle in
+the plane from the intrinsic metric lengths: the smallest-ID boundary vertex is anchored at `(0, 0)`, its outgoing
+boundary edge (with the face interior on its left) runs along the positive X axis, and all other faces are developed
+with positive orientation.  Vertices reached along multiple paths are *verified*, never silently dropped: every edge
+must match its metric length to within relative error `1e-5`, and every face must have strictly positive oriented area.
+The output is an independent copy of the source (same face IDs, topology, 3D positions, strings, and normals/colors),
+with new `uv` values on every vertex and every face corner and a `cp_radius` vertex key retaining at least 9 significant
+digits.  The result survives `GMesh::write`/`read` and can still be edited with `split_edge`.
+
+**Example.**  `examples/circle_packing.cpp` builds an asymmetric (unequal-radius) disk, solves it, writes the chart to a
+`*.m` file, reads it back, and reports the actual vertex/face counts and the final residual:
+
+```shell
+c++ -std=c++23 -O2 -I. examples/circle_packing.cpp libHh/*.cpp -o circle_packing
+./circle_packing chart.m      # writes chart.m, prints counts and residual; non-zero exit on failure
+```
+
+The offline task checks build and exercise this module with:
+
+```shell
+bash task_support/run.sh baseline   # existing topology/attribute/optimizer sanity checks
+bash task_support/run.sh target     # new metric/solve/development tests, fixed consumer, and example
+```
+
+
 ## Programs
 
 The programs read from `stdin` (or from files) and write to `stdout`, so that they combine into pipelines.
