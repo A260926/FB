@@ -146,6 +146,7 @@ if(RE2_BUILD_TESTING)
 endif()
 
 set(RE2_HEADERS
+    re2/compile_work.h
     re2/filtered_re2.h
     re2/re2.h
     re2/set.h

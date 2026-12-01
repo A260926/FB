@@ -215,6 +215,7 @@
 #include <TargetConditionals.h>
 #endif
 
+#include "re2/compile_work.h"
 #include "re2/stringpiece.h"
 
 namespace re2 {
@@ -256,7 +257,8 @@ class RE2 {
     ErrorBadPerlOp,          // bad perl operator
     ErrorBadUTF8,            // invalid UTF-8 in regexp
     ErrorBadNamedCapture,    // bad named capture group
-    ErrorPatternTooLarge     // pattern too large (compile failed)
+    ErrorPatternTooLarge,    // pattern too large (compile failed)
+    ErrorCompileWorkLimit     // compile work budget exhausted
   };
 
   // Predefined common options.
@@ -306,6 +308,11 @@ class RE2 {
   // Larger numbers are more expensive than smaller numbers.
   int ProgramSize() const;
   int ReverseProgramSize() const;
+
+  // Returns the compile work charged while this RE2 was constructed.
+  // The counts are all zero when no compile work limit was set (the
+  // default).  They are work units, not bytes of memory.
+  CompileWork compile_work() const { return compile_work_; }
 
   // If histogram is not null, outputs the program fanout
   // as a histogram bucketed by powers of 2.
@@ -658,6 +665,7 @@ class RE2 {
       longest_match_(false),
       log_errors_(true),
       max_mem_(kDefaultMaxMem),
+      compile_work_limit_(0),
       literal_(false),
       never_nl_(false),
       dot_nl_(false),
@@ -684,6 +692,15 @@ class RE2 {
 
     int64_t max_mem() const { return max_mem_; }
     void set_max_mem(int64_t m) { max_mem_ = m; }
+
+    // A deterministic budget on the work spent compiling the pattern:
+    // parsing, simplification and both program compilations.  Zero means
+    // unlimited and is the default.  This is not a byte limit; see
+    // CompileWork in re2/compile_work.h.
+    uint64_t compile_work_limit() const { return compile_work_limit_; }
+    void set_compile_work_limit(uint64_t limit) {
+      compile_work_limit_ = limit;
+    }
 
     bool literal() const { return literal_; }
     void set_literal(bool b) { literal_ = b; }
@@ -721,6 +738,7 @@ class RE2 {
     bool longest_match_;
     bool log_errors_;
     int64_t max_mem_;
+    uint64_t compile_work_limit_;
     bool literal_;
     bool never_nl_;
     bool dot_nl_;
@@ -765,6 +783,7 @@ class RE2 {
   re2::Prog* prog_;             // compiled program for regexp
   int num_captures_;            // number of capturing groups
   bool is_one_pass_;            // can use prog_->SearchOnePass?
+  CompileWork compile_work_;    // compile work charged during Init()
 
   // Reverse Prog for DFA execution only
   mutable re2::Prog* rprog_;

@@ -52,6 +52,7 @@ cc_library(
         "util/util.h",
     ],
     hdrs = [
+        "re2/compile_work.h",
         "re2/filtered_re2.h",
         "re2/re2.h",
         "re2/set.h",

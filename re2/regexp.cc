@@ -185,13 +185,24 @@ void Regexp::AddRuneToString(Rune r) {
   runes_[nrunes_++] = r;
 }
 
-Regexp* Regexp::HaveMatch(int match_id, ParseFlags flags) {
-  Regexp* re = new Regexp(kRegexpHaveMatch, flags);
+Regexp* Regexp::New(RegexpOp op, ParseFlags parse_flags,
+                    CompileWorkBudget* budget) {
+  if (budget != NULL && !budget->ChargeRegexpNode())
+    return NULL;
+  return new Regexp(op, parse_flags);
+}
+
+Regexp* Regexp::HaveMatch(int match_id, ParseFlags flags,
+                          CompileWorkBudget* budget) {
+  Regexp* re = New(kRegexpHaveMatch, flags, budget);
+  if (re == NULL)
+    return NULL;
   re->match_id_ = match_id;
   return re;
 }
 
-Regexp* Regexp::StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags) {
+Regexp* Regexp::StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags,
+                                CompileWorkBudget* budget) {
   // Squash **, ++ and ??.
   if (op == sub->op() && flags == sub->parse_flags())
     return sub;
@@ -207,50 +218,64 @@ Regexp* Regexp::StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags) {
       return sub;
 
     // Rewrite sub to Star.
-    Regexp* re = new Regexp(kRegexpStar, flags);
+    Regexp* re = New(kRegexpStar, flags, budget);
+    if (re == NULL)
+      return NULL;
     re->AllocSub(1);
     re->sub()[0] = sub->sub()[0]->Incref();
     sub->Decref();  // We didn't consume the reference after all.
     return re;
   }
 
-  Regexp* re = new Regexp(op, flags);
+  Regexp* re = New(op, flags, budget);
+  if (re == NULL)
+    return NULL;
   re->AllocSub(1);
   re->sub()[0] = sub;
   return re;
 }
 
-Regexp* Regexp::Plus(Regexp* sub, ParseFlags flags) {
-  return StarPlusOrQuest(kRegexpPlus, sub, flags);
+Regexp* Regexp::Plus(Regexp* sub, ParseFlags flags,
+                     CompileWorkBudget* budget) {
+  return StarPlusOrQuest(kRegexpPlus, sub, flags, budget);
 }
 
-Regexp* Regexp::Star(Regexp* sub, ParseFlags flags) {
-  return StarPlusOrQuest(kRegexpStar, sub, flags);
+Regexp* Regexp::Star(Regexp* sub, ParseFlags flags,
+                     CompileWorkBudget* budget) {
+  return StarPlusOrQuest(kRegexpStar, sub, flags, budget);
 }
 
-Regexp* Regexp::Quest(Regexp* sub, ParseFlags flags) {
-  return StarPlusOrQuest(kRegexpQuest, sub, flags);
+Regexp* Regexp::Quest(Regexp* sub, ParseFlags flags,
+                      CompileWorkBudget* budget) {
+  return StarPlusOrQuest(kRegexpQuest, sub, flags, budget);
 }
 
 Regexp* Regexp::ConcatOrAlternate(RegexpOp op, Regexp** sub, int nsub,
-                                  ParseFlags flags, bool can_factor) {
+                                  ParseFlags flags, bool can_factor,
+                                  CompileWorkBudget* budget) {
   if (nsub == 1)
     return sub[0];
 
   if (nsub == 0) {
     if (op == kRegexpAlternate)
-      return new Regexp(kRegexpNoMatch, flags);
+      return New(kRegexpNoMatch, flags, budget);
     else
-      return new Regexp(kRegexpEmptyMatch, flags);
+      return New(kRegexpEmptyMatch, flags, budget);
   }
 
   PODArray<Regexp*> subcopy;
-  if (op == kRegexpAlternate && can_factor) {
+  if (op == kRegexpAlternate && can_factor && budget == NULL) {
     // Going to edit sub; make a copy so we don't step on caller.
+    // Factoring is an optional optimisation, and it replaces subexpressions
+    // with new nodes in ways that are awkward to unwind.  When a compile
+    // work budget is in force we skip it so that running out of budget at
+    // any point leaves the caller's references untouched.
     subcopy = PODArray<Regexp*>(nsub);
     memmove(subcopy.data(), sub, nsub * sizeof sub[0]);
     sub = subcopy.data();
-    nsub = FactorAlternation(sub, nsub, flags);
+    nsub = FactorAlternation(sub, nsub, flags, budget);
+    if (nsub < 0)
+      return NULL;  // budget exhausted
     if (nsub == 1) {
       Regexp* re = sub[0];
       return re;
@@ -261,18 +286,40 @@ Regexp* Regexp::ConcatOrAlternate(RegexpOp op, Regexp** sub, int nsub,
     // Too many subexpressions to fit in a single Regexp.
     // Make a two-level tree.  Two levels gets us to 65535^2.
     int nbigsub = (nsub+kMaxNsub-1)/kMaxNsub;
-    Regexp* re = new Regexp(op, flags);
+    PODArray<Regexp*> children(nbigsub);
+    for (int i = 0; i < nbigsub - 1; i++) {
+      children[i] = ConcatOrAlternate(op, sub+i*kMaxNsub, kMaxNsub, flags,
+                                      false, budget);
+      if (children[i] == NULL) {
+        for (int j = 0; j < i; j++)
+          children[j]->Decref();
+        return NULL;
+      }
+    }
+    children[nbigsub - 1] =
+        ConcatOrAlternate(op, sub+(nbigsub-1)*kMaxNsub,
+                          nsub - (nbigsub-1)*kMaxNsub, flags, false, budget);
+    if (children[nbigsub - 1] == NULL) {
+      for (int j = 0; j < nbigsub - 1; j++)
+        children[j]->Decref();
+      return NULL;
+    }
+    Regexp* re = New(op, flags, budget);
+    if (re == NULL) {
+      for (int j = 0; j < nbigsub; j++)
+        children[j]->Decref();
+      return NULL;
+    }
     re->AllocSub(nbigsub);
     Regexp** subs = re->sub();
-    for (int i = 0; i < nbigsub - 1; i++)
-      subs[i] = ConcatOrAlternate(op, sub+i*kMaxNsub, kMaxNsub, flags, false);
-    subs[nbigsub - 1] = ConcatOrAlternate(op, sub+(nbigsub-1)*kMaxNsub,
-                                          nsub - (nbigsub-1)*kMaxNsub, flags,
-                                          false);
+    for (int i = 0; i < nbigsub; i++)
+      subs[i] = children[i];
     return re;
   }
 
-  Regexp* re = new Regexp(op, flags);
+  Regexp* re = New(op, flags, budget);
+  if (re == NULL)
+    return NULL;
   re->AllocSub(nsub);
   Regexp** subs = re->sub();
   for (int i = 0; i < nsub; i++)
@@ -280,28 +327,37 @@ Regexp* Regexp::ConcatOrAlternate(RegexpOp op, Regexp** sub, int nsub,
   return re;
 }
 
-Regexp* Regexp::Concat(Regexp** sub, int nsub, ParseFlags flags) {
-  return ConcatOrAlternate(kRegexpConcat, sub, nsub, flags, false);
+Regexp* Regexp::Concat(Regexp** sub, int nsub, ParseFlags flags,
+                       CompileWorkBudget* budget) {
+  return ConcatOrAlternate(kRegexpConcat, sub, nsub, flags, false, budget);
 }
 
-Regexp* Regexp::Alternate(Regexp** sub, int nsub, ParseFlags flags) {
-  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, true);
+Regexp* Regexp::Alternate(Regexp** sub, int nsub, ParseFlags flags,
+                          CompileWorkBudget* budget) {
+  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, true, budget);
 }
 
-Regexp* Regexp::AlternateNoFactor(Regexp** sub, int nsub, ParseFlags flags) {
-  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, false);
+Regexp* Regexp::AlternateNoFactor(Regexp** sub, int nsub, ParseFlags flags,
+                                  CompileWorkBudget* budget) {
+  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, false, budget);
 }
 
-Regexp* Regexp::Capture(Regexp* sub, ParseFlags flags, int cap) {
-  Regexp* re = new Regexp(kRegexpCapture, flags);
+Regexp* Regexp::Capture(Regexp* sub, ParseFlags flags, int cap,
+                        CompileWorkBudget* budget) {
+  Regexp* re = New(kRegexpCapture, flags, budget);
+  if (re == NULL)
+    return NULL;
   re->AllocSub(1);
   re->sub()[0] = sub;
   re->cap_ = cap;
   return re;
 }
 
-Regexp* Regexp::Repeat(Regexp* sub, ParseFlags flags, int min, int max) {
-  Regexp* re = new Regexp(kRegexpRepeat, flags);
+Regexp* Regexp::Repeat(Regexp* sub, ParseFlags flags, int min, int max,
+                       CompileWorkBudget* budget) {
+  Regexp* re = New(kRegexpRepeat, flags, budget);
+  if (re == NULL)
+    return NULL;
   re->AllocSub(1);
   re->sub()[0] = sub;
   re->min_ = min;
@@ -309,25 +365,36 @@ Regexp* Regexp::Repeat(Regexp* sub, ParseFlags flags, int min, int max) {
   return re;
 }
 
-Regexp* Regexp::NewLiteral(Rune rune, ParseFlags flags) {
-  Regexp* re = new Regexp(kRegexpLiteral, flags);
+Regexp* Regexp::NewLiteral(Rune rune, ParseFlags flags,
+                           CompileWorkBudget* budget) {
+  Regexp* re = New(kRegexpLiteral, flags, budget);
+  if (re == NULL)
+    return NULL;
   re->rune_ = rune;
   return re;
 }
 
-Regexp* Regexp::LiteralString(Rune* runes, int nrunes, ParseFlags flags) {
+Regexp* Regexp::LiteralString(Rune* runes, int nrunes, ParseFlags flags,
+                              CompileWorkBudget* budget) {
   if (nrunes <= 0)
-    return new Regexp(kRegexpEmptyMatch, flags);
+    return New(kRegexpEmptyMatch, flags, budget);
   if (nrunes == 1)
-    return NewLiteral(runes[0], flags);
-  Regexp* re = new Regexp(kRegexpLiteralString, flags);
+    return NewLiteral(runes[0], flags, budget);
+  Regexp* re = New(kRegexpLiteralString, flags, budget);
+  if (re == NULL)
+    return NULL;
   for (int i = 0; i < nrunes; i++)
     re->AddRuneToString(runes[i]);
   return re;
 }
 
-Regexp* Regexp::NewCharClass(CharClass* cc, ParseFlags flags) {
-  Regexp* re = new Regexp(kRegexpCharClass, flags);
+Regexp* Regexp::NewCharClass(CharClass* cc, ParseFlags flags,
+                             CompileWorkBudget* budget) {
+  Regexp* re = New(kRegexpCharClass, flags, budget);
+  if (re == NULL) {
+    cc->Delete();
+    return NULL;
+  }
   re->cc_ = cc;
   return re;
 }
@@ -506,10 +573,11 @@ static const char *kErrorStrings[] = {
   "invalid perl operator",
   "invalid UTF-8",
   "invalid named capture group",
+  "compile work limit exceeded",
 };
 
 std::string RegexpStatus::CodeText(enum RegexpStatusCode code) {
-  if (code < 0 || code >= arraysize(kErrorStrings))
+  if (static_cast<size_t>(code) >= arraysize(kErrorStrings))
     code = kRegexpInternalError;
   return kErrorStrings[code];
 }
@@ -676,7 +744,7 @@ void ConvertRunesToBytes(bool latin1, Rune* runes, int nrunes,
 // the regexp that remains after the prefix.  The prefix might
 // be ASCII case-insensitive.
 bool Regexp::RequiredPrefix(std::string* prefix, bool* foldcase,
-                            Regexp** suffix) {
+                            Regexp** suffix, CompileWorkBudget* budget) {
   prefix->clear();
   *foldcase = false;
   *suffix = NULL;
@@ -700,9 +768,16 @@ bool Regexp::RequiredPrefix(std::string* prefix, bool* foldcase,
   if (i < nsub_) {
     for (int j = i; j < nsub_; j++)
       sub()[j]->Incref();
-    *suffix = Concat(sub() + i, nsub_ - i, parse_flags());
+    *suffix = Concat(sub() + i, nsub_ - i, parse_flags(), budget);
+    if (*suffix == NULL) {
+      for (int j = i; j < nsub_; j++)
+        sub()[j]->Decref();
+      return true;
+    }
   } else {
-    *suffix = new Regexp(kRegexpEmptyMatch, parse_flags());
+    *suffix = New(kRegexpEmptyMatch, parse_flags(), budget);
+    if (*suffix == NULL)
+      return true;
   }
 
   bool latin1 = (re->parse_flags() & Latin1) != 0;

@@ -94,18 +94,22 @@ enum Encoding {
 
 class Compiler : public Regexp::Walker<Frag> {
  public:
-  explicit Compiler();
+  explicit Compiler(CompileWorkBudget* budget = NULL);
   ~Compiler();
 
   // Compiles Regexp to a new Prog.
   // Caller is responsible for deleting Prog when finished with it.
   // If reversed is true, compiles for walking over the input
   // string backward (reverses all concatenations).
-  static Prog *Compile(Regexp* re, bool reversed, int64_t max_mem);
+  // If budget is not NULL, simplification, walker node entries and
+  // instruction slots are charged to it.
+  static Prog *Compile(Regexp* re, bool reversed, int64_t max_mem,
+                       CompileWorkBudget* budget);
 
   // Compiles alternation of all the re to a new Prog.
   // Each re has a match with an id equal to its index in the vector.
-  static Prog* CompileSet(Regexp* re, RE2::Anchor anchor, int64_t max_mem);
+  static Prog* CompileSet(Regexp* re, RE2::Anchor anchor, int64_t max_mem,
+                          CompileWorkBudget* budget);
 
   // Interface for Regexp::Walker, which helps traverse the Regexp.
   // The walk is purely post-recursive: given the machines for the
@@ -193,7 +197,8 @@ class Compiler : public Regexp::Walker<Frag> {
   // Single rune.
   Frag Literal(Rune r, bool foldcase);
 
-  void Setup(Regexp::ParseFlags flags, int64_t max_mem, RE2::Anchor anchor);
+  void Setup(Regexp::ParseFlags flags, int64_t max_mem, RE2::Anchor anchor,
+             CompileWorkBudget* budget);
   Prog* Finish(Regexp* re);
 
   // Returns .* where dot = any byte
@@ -210,6 +215,7 @@ class Compiler : public Regexp::Walker<Frag> {
   int max_ninst_;      // Maximum number of instructions.
 
   int64_t max_mem_;    // Total memory budget.
+  CompileWorkBudget* budget_;  // Compile work budget; may be NULL.
 
   std::unordered_map<uint64_t, int> rune_cache_;
   Frag rune_range_;
@@ -220,7 +226,7 @@ class Compiler : public Regexp::Walker<Frag> {
   Compiler& operator=(const Compiler&) = delete;
 };
 
-Compiler::Compiler() {
+Compiler::Compiler(CompileWorkBudget* budget) {
   prog_ = new Prog();
   failed_ = false;
   encoding_ = kEncodingUTF8;
@@ -228,8 +234,12 @@ Compiler::Compiler() {
   ninst_ = 0;
   max_ninst_ = 1;  // make AllocInst for fail instruction okay
   max_mem_ = 0;
+  budget_ = budget;
+  if (budget_ != NULL)
+    set_work_budget(budget_);
   int fail = AllocInst(1);
-  inst_[fail].InitFail();
+  if (fail >= 0)
+    inst_[fail].InitFail();
   max_ninst_ = 0;  // Caller must change
 }
 
@@ -238,6 +248,12 @@ Compiler::~Compiler() {
 }
 
 int Compiler::AllocInst(int n) {
+  // Charge for the instruction slots before allocating them.
+  if (!failed_ && budget_ != NULL && !budget_->ChargeInstSlots(n)) {
+    failed_ = true;
+    return -1;
+  }
+
   if (failed_ || ninst_ + n > max_ninst_) {
     failed_ = true;
     return -1;
@@ -982,7 +998,7 @@ Frag Compiler::PostVisit(Regexp* re, Frag, Frag, Frag* child_frags,
 // Is this regexp required to start at the beginning of the text?
 // Only approximate; can return false for complicated regexps like (\Aa|\Ab),
 // but handles (\A(a|b)).  Could use the Walker to write a more exact one.
-static bool IsAnchorStart(Regexp** pre, int depth) {
+static bool IsAnchorStart(Regexp** pre, int depth, CompileWorkBudget* budget) {
   Regexp* re = *pre;
   Regexp* sub;
   // The depth limit makes sure that we don't overflow
@@ -997,31 +1013,57 @@ static bool IsAnchorStart(Regexp** pre, int depth) {
     case kRegexpConcat:
       if (re->nsub() > 0) {
         sub = re->sub()[0]->Incref();
-        if (IsAnchorStart(&sub, depth+1)) {
+        if (IsAnchorStart(&sub, depth+1, budget)) {
           PODArray<Regexp*> subcopy(re->nsub());
           subcopy[0] = sub;  // already have reference
           for (int i = 1; i < re->nsub(); i++)
             subcopy[i] = re->sub()[i]->Incref();
-          *pre = Regexp::Concat(subcopy.data(), re->nsub(), re->parse_flags());
+          Regexp* nre = Regexp::Concat(subcopy.data(), re->nsub(),
+                                       re->parse_flags(), budget);
           re->Decref();
+          if (nre == NULL) {
+            for (int i = 0; i < re->nsub(); i++)
+              subcopy[i]->Decref();
+            *pre = NULL;
+            return false;
+          }
+          *pre = nre;
           return true;
+        }
+        if (sub == NULL) {
+          // Budget exhausted deeper down; *pre has been consumed.
+          re->Decref();
+          *pre = NULL;
+          return false;
         }
         sub->Decref();
       }
       break;
     case kRegexpCapture:
       sub = re->sub()[0]->Incref();
-      if (IsAnchorStart(&sub, depth+1)) {
-        *pre = Regexp::Capture(sub, re->parse_flags(), re->cap());
+      if (IsAnchorStart(&sub, depth+1, budget)) {
+        Regexp* nre = Regexp::Capture(sub, re->parse_flags(), re->cap(),
+                                      budget);
         re->Decref();
+        if (nre == NULL) {
+          sub->Decref();
+          *pre = NULL;
+          return false;
+        }
+        *pre = nre;
         return true;
+      }
+      if (sub == NULL) {
+        re->Decref();
+        *pre = NULL;
+        return false;
       }
       sub->Decref();
       break;
     case kRegexpBeginText:
-      *pre = Regexp::LiteralString(NULL, 0, re->parse_flags());
+      *pre = Regexp::LiteralString(NULL, 0, re->parse_flags(), budget);
       re->Decref();
-      return true;
+      return *pre != NULL;
   }
   return false;
 }
@@ -1029,7 +1071,7 @@ static bool IsAnchorStart(Regexp** pre, int depth) {
 // Is this regexp required to start at the end of the text?
 // Only approximate; can return false for complicated regexps like (a\z|b\z),
 // but handles ((a|b)\z).  Could use the Walker to write a more exact one.
-static bool IsAnchorEnd(Regexp** pre, int depth) {
+static bool IsAnchorEnd(Regexp** pre, int depth, CompileWorkBudget* budget) {
   Regexp* re = *pre;
   Regexp* sub;
   // The depth limit makes sure that we don't overflow
@@ -1044,37 +1086,62 @@ static bool IsAnchorEnd(Regexp** pre, int depth) {
     case kRegexpConcat:
       if (re->nsub() > 0) {
         sub = re->sub()[re->nsub() - 1]->Incref();
-        if (IsAnchorEnd(&sub, depth+1)) {
+        if (IsAnchorEnd(&sub, depth+1, budget)) {
           PODArray<Regexp*> subcopy(re->nsub());
           subcopy[re->nsub() - 1] = sub;  // already have reference
           for (int i = 0; i < re->nsub() - 1; i++)
             subcopy[i] = re->sub()[i]->Incref();
-          *pre = Regexp::Concat(subcopy.data(), re->nsub(), re->parse_flags());
+          Regexp* nre = Regexp::Concat(subcopy.data(), re->nsub(),
+                                       re->parse_flags(), budget);
           re->Decref();
+          if (nre == NULL) {
+            for (int i = 0; i < re->nsub(); i++)
+              subcopy[i]->Decref();
+            *pre = NULL;
+            return false;
+          }
+          *pre = nre;
           return true;
+        }
+        if (sub == NULL) {
+          re->Decref();
+          *pre = NULL;
+          return false;
         }
         sub->Decref();
       }
       break;
     case kRegexpCapture:
       sub = re->sub()[0]->Incref();
-      if (IsAnchorEnd(&sub, depth+1)) {
-        *pre = Regexp::Capture(sub, re->parse_flags(), re->cap());
+      if (IsAnchorEnd(&sub, depth+1, budget)) {
+        Regexp* nre = Regexp::Capture(sub, re->parse_flags(), re->cap(),
+                                      budget);
         re->Decref();
+        if (nre == NULL) {
+          sub->Decref();
+          *pre = NULL;
+          return false;
+        }
+        *pre = nre;
         return true;
+      }
+      if (sub == NULL) {
+        re->Decref();
+        *pre = NULL;
+        return false;
       }
       sub->Decref();
       break;
     case kRegexpEndText:
-      *pre = Regexp::LiteralString(NULL, 0, re->parse_flags());
+      *pre = Regexp::LiteralString(NULL, 0, re->parse_flags(), budget);
       re->Decref();
-      return true;
+      return *pre != NULL;
   }
   return false;
 }
 
 void Compiler::Setup(Regexp::ParseFlags flags, int64_t max_mem,
-                     RE2::Anchor anchor) {
+                     RE2::Anchor anchor, CompileWorkBudget* budget) {
   if (flags & Regexp::Latin1)
     encoding_ = kEncodingLatin1;
   max_mem_ = max_mem;
@@ -1101,6 +1168,9 @@ void Compiler::Setup(Regexp::ParseFlags flags, int64_t max_mem,
     max_ninst_ = static_cast<int>(m);
   }
   anchor_ = anchor;
+  budget_ = budget;
+  if (budget_ != NULL)
+    set_work_budget(budget_);
 }
 
 // Compiles re, returning program.
@@ -1108,26 +1178,34 @@ void Compiler::Setup(Regexp::ParseFlags flags, int64_t max_mem,
 // If reversed is true, compiles a program that expects
 // to run over the input string backward (reverses all concatenations).
 // The reversed flag is also recorded in the returned program.
-Prog* Compiler::Compile(Regexp* re, bool reversed, int64_t max_mem) {
-  Compiler c;
-  c.Setup(re->parse_flags(), max_mem, RE2::UNANCHORED /* unused */);
+Prog* Compiler::Compile(Regexp* re, bool reversed, int64_t max_mem,
+                        CompileWorkBudget* budget) {
+  Compiler c(budget);
+  c.Setup(re->parse_flags(), max_mem, RE2::UNANCHORED /* unused */, budget);
   c.reversed_ = reversed;
 
   // Simplify to remove things like counted repetitions
   // and character classes like \d.
-  Regexp* sre = re->Simplify();
+  // The reverse program's simplification counts as reverse work.
+  if (budget != NULL)
+    budget->set_phase(reversed ? kCompilePhaseReverse : kCompilePhaseSimplify);
+  Regexp* sre = re->Simplify(budget);
   if (sre == NULL)
     return NULL;
+  if (budget != NULL && !reversed)
+    budget->set_phase(kCompilePhaseForward);
 
   // Record whether prog is anchored, removing the anchors.
   // (They get in the way of other optimizations.)
-  bool is_anchor_start = IsAnchorStart(&sre, 0);
-  bool is_anchor_end = IsAnchorEnd(&sre, 0);
+  bool is_anchor_start = IsAnchorStart(&sre, 0, budget);
+  bool is_anchor_end = IsAnchorEnd(&sre, 0, budget);
+  if (sre == NULL)
+    return NULL;
 
   // Generate fragment for entire regexp.
   Frag all = c.WalkExponential(sre, Frag(), 2*c.max_ninst_);
   sre->Decref();
-  if (c.failed_)
+  if (c.failed_ || c.work_exhausted())
     return NULL;
 
   // Success!  Finish by putting Match node at end, and record start.
@@ -1199,12 +1277,13 @@ Prog* Compiler::Finish(Regexp* re) {
 }
 
 // Converts Regexp to Prog.
-Prog* Regexp::CompileToProg(int64_t max_mem) {
-  return Compiler::Compile(this, false, max_mem);
+Prog* Regexp::CompileToProg(int64_t max_mem, CompileWorkBudget* budget) {
+  return Compiler::Compile(this, false, max_mem, budget);
 }
 
-Prog* Regexp::CompileToReverseProg(int64_t max_mem) {
-  return Compiler::Compile(this, true, max_mem);
+Prog* Regexp::CompileToReverseProg(int64_t max_mem,
+                                   CompileWorkBudget* budget) {
+  return Compiler::Compile(this, true, max_mem, budget);
 }
 
 Frag Compiler::DotStar() {
@@ -1212,17 +1291,18 @@ Frag Compiler::DotStar() {
 }
 
 // Compiles RE set to Prog.
-Prog* Compiler::CompileSet(Regexp* re, RE2::Anchor anchor, int64_t max_mem) {
-  Compiler c;
-  c.Setup(re->parse_flags(), max_mem, anchor);
+Prog* Compiler::CompileSet(Regexp* re, RE2::Anchor anchor, int64_t max_mem,
+                           CompileWorkBudget* budget) {
+  Compiler c(budget);
+  c.Setup(re->parse_flags(), max_mem, anchor, budget);
 
-  Regexp* sre = re->Simplify();
+  Regexp* sre = re->Simplify(budget);
   if (sre == NULL)
     return NULL;
 
   Frag all = c.WalkExponential(sre, Frag(), 2*c.max_ninst_);
   sre->Decref();
-  if (c.failed_)
+  if (c.failed_ || c.work_exhausted())
     return NULL;
 
   c.prog_->set_anchor_start(true);
@@ -1255,7 +1335,7 @@ Prog* Compiler::CompileSet(Regexp* re, RE2::Anchor anchor, int64_t max_mem) {
 }
 
 Prog* Prog::CompileSet(Regexp* re, RE2::Anchor anchor, int64_t max_mem) {
-  return Compiler::CompileSet(re, anchor, max_mem);
+  return Compiler::CompileSet(re, anchor, max_mem, NULL);
 }
 
 }  // namespace re2

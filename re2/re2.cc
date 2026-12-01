@@ -48,6 +48,7 @@ RE2::Options::Options(RE2::CannedOptions opt)
     longest_match_(opt == RE2::POSIX),
     log_errors_(opt != RE2::Quiet),
     max_mem_(kDefaultMaxMem),
+    compile_work_limit_(0),
     literal_(false),
     never_nl_(false),
     dot_nl_(false),
@@ -99,6 +100,8 @@ static RE2::ErrorCode RegexpErrorToRE2(re2::RegexpStatusCode code) {
       return RE2::ErrorBadUTF8;
     case re2::kRegexpBadNamedCapture:
       return RE2::ErrorBadNamedCapture;
+    case re2::kRegexpCompileWorkLimit:
+      return RE2::ErrorCompileWorkLimit;
   }
   return RE2::ErrorInternal;
 }
@@ -195,11 +198,30 @@ void RE2::Init(const StringPiece& pattern, const Options& options) {
   named_groups_ = NULL;
   group_names_ = NULL;
 
+  // A per-object ledger; never shared across RE2 objects and never global.
+  // When no limit is set, pass NULL throughout so that the normal path is
+  // byte-for-byte the pre-existing behaviour (including alternation
+  // factoring, which the budgeted path skips for clean unwinding).
+  CompileWorkBudget budget(options_.compile_work_limit());
+  CompileWorkBudget* b = budget.enabled() ? &budget : NULL;
+
+  // Charge for reading the whole input pattern before parsing it.
+  if (budget.enabled()) {
+    budget.set_phase(kCompilePhaseParse);
+    if (!budget.ChargeSourceBytes(pattern_.size())) {
+      error_ = new std::string(
+          "pattern too large - compile work limit exceeded");
+      error_code_ = RE2::ErrorCompileWorkLimit;
+      compile_work_ = budget.Snapshot();
+      return;
+    }
+  }
+
   RegexpStatus status;
   entire_regexp_ = Regexp::Parse(
     pattern_,
     static_cast<Regexp::ParseFlags>(options_.ParseFlags()),
-    &status);
+    &status, b);
   if (entire_regexp_ == NULL) {
     if (options_.log_errors()) {
       LOG(ERROR) << "Error parsing '" << trunc(pattern_) << "': "
@@ -208,24 +230,51 @@ void RE2::Init(const StringPiece& pattern, const Options& options) {
     error_ = new std::string(status.Text());
     error_code_ = RegexpErrorToRE2(status.code());
     error_arg_ = std::string(status.error_arg());
+    compile_work_ = budget.Snapshot();
     return;
   }
 
   re2::Regexp* suffix;
-  if (entire_regexp_->RequiredPrefix(&prefix_, &prefix_foldcase_, &suffix))
+  if (entire_regexp_->RequiredPrefix(&prefix_, &prefix_foldcase_, &suffix,
+                                     b)) {
     suffix_regexp_ = suffix;
-  else
+    if (suffix_regexp_ == NULL) {
+      // The budget ran out while constructing the suffix.  RequiredPrefix()
+      // reports this only when it was given a budget.
+      if (options_.log_errors())
+        LOG(ERROR) << "Error compiling '" << trunc(pattern_)
+                   << "': compile work limit exceeded";
+      error_ = new std::string("pattern too large - compile work limit exceeded");
+      error_code_ = RE2::ErrorCompileWorkLimit;
+      compile_work_ = budget.Snapshot();
+      return;
+    }
+  } else {
     suffix_regexp_ = entire_regexp_->Incref();
+  }
 
   // Two thirds of the memory goes to the forward Prog,
   // one third to the reverse prog, because the forward
   // Prog has two DFAs but the reverse prog has one.
-  prog_ = suffix_regexp_->CompileToProg(options_.max_mem()*2/3);
+  budget.set_phase(kCompilePhaseForward);
+  prog_ = suffix_regexp_->CompileToProg(options_.max_mem()*2/3, b);
   if (prog_ == NULL) {
-    if (options_.log_errors())
-      LOG(ERROR) << "Error compiling '" << trunc(pattern_) << "'";
-    error_ = new std::string("pattern too large - compile failed");
-    error_code_ = RE2::ErrorPatternTooLarge;
+    if (options_.log_errors()) {
+      if (budget.exhausted())
+        LOG(ERROR) << "Error compiling '" << trunc(pattern_)
+                   << "': compile work limit exceeded";
+      else
+        LOG(ERROR) << "Error compiling '" << trunc(pattern_) << "'";
+    }
+    if (budget.exhausted()) {
+      error_ = new std::string(
+          "pattern too large - compile work limit exceeded");
+      error_code_ = RE2::ErrorCompileWorkLimit;
+    } else {
+      error_ = new std::string("pattern too large - compile failed");
+      error_code_ = RE2::ErrorPatternTooLarge;
+    }
+    compile_work_ = budget.Snapshot();
     return;
   }
 
@@ -240,10 +289,49 @@ void RE2::Init(const StringPiece& pattern, const Options& options) {
   // and that is harder to do if the DFA has already
   // been built.
   is_one_pass_ = prog_->IsOnePass();
+
+  if (budget.enabled()) {
+    // Budget mode prepares both progs before returning; success requires
+    // both directions to compile.
+    budget.set_phase(kCompilePhaseReverse);
+    rprog_ = suffix_regexp_->CompileToReverseProg(options_.max_mem() / 3, b);
+    if (rprog_ == NULL) {
+      if (options_.log_errors()) {
+        if (budget.exhausted())
+          LOG(ERROR) << "Error reverse compiling '" << trunc(pattern_)
+                     << "': compile work limit exceeded";
+        else
+          LOG(ERROR) << "Error reverse compiling '" << trunc(pattern_) << "'";
+      }
+      if (budget.exhausted()) {
+        error_ = new std::string(
+            "pattern too large - compile work limit exceeded");
+        error_code_ = RE2::ErrorCompileWorkLimit;
+      } else {
+        error_ = new std::string("pattern too large - compile failed");
+        error_code_ = RE2::ErrorPatternTooLarge;
+      }
+      // Clean up the partial construction: the forward prog is unusable
+      // because ok() is false, and ReverseProg() must not retry.
+      delete prog_;
+      prog_ = NULL;
+      suffix_regexp_->Decref();
+      suffix_regexp_ = NULL;
+      compile_work_ = budget.Snapshot();
+      return;
+    }
+    budget.set_phase(kCompilePhaseDone);
+  }
+
+  compile_work_ = budget.Snapshot();
 }
 
 // Returns rprog_, computing it if needed.
 re2::Prog* RE2::ReverseProg() const {
+  // In compile-work-limit mode, Init() already built the reverse Prog (or
+  // failed), so there is nothing to do and no further work to charge.
+  if (options_.compile_work_limit() != 0)
+    return rprog_;
   std::call_once(rprog_once_, [](const RE2* re) {
     re->rprog_ =
         re->suffix_regexp_->CompileToReverseProg(re->options_.max_mem() / 3);

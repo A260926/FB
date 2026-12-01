@@ -87,11 +87,28 @@ template<typename T> class Regexp::Walker {
   // Returns whether walk was cut off.
   bool stopped_early() { return stopped_early_; }
 
+  // Returns whether the walk was cut off because the compile work budget
+  // ran out.  Only meaningful when a budget has been set.
+  bool work_exhausted() { return work_exhausted_; }
+
+  // Sets the compile work budget charged by this walk (one unit per node
+  // entered).  Passing NULL (the default) disables charging.
+  void set_work_budget(CompileWorkBudget* budget) {
+    work_budget_ = budget;
+  }
+
+  // Whether the compile work budget, if any, has been exhausted.
+  bool BudgetExhausted() {
+    return work_budget_ != NULL && work_budget_->exhausted();
+  }
+
  private:
   // Walk state for the entire traversal.
   std::stack<WalkState<T>> stack_;
   bool stopped_early_;
+  bool work_exhausted_;
   int max_visits_;
+  CompileWorkBudget* work_budget_;
 
   T WalkInternal(Regexp* re, T top_arg, bool use_copy);
 
@@ -135,6 +152,9 @@ template<typename T> struct WalkState {
 
 template<typename T> Regexp::Walker<T>::Walker() {
   stopped_early_ = false;
+  work_exhausted_ = false;
+  max_visits_ = 0;
+  work_budget_ = NULL;
 }
 
 template<typename T> Regexp::Walker<T>::~Walker() {
@@ -178,6 +198,15 @@ template<typename T> T Regexp::Walker<T>::WalkInternal(Regexp* re, T top_arg,
           t = ShortVisit(re, s->parent_arg);
           break;
         }
+        if (work_budget_ != NULL && !work_budget_->ChargeWalkVisit()) {
+          // Out of compile work: do not visit this node at all.  The
+          // visitor's ShortVisit releases nothing, and PostVisit is told
+          // about the exhaustion so no more nodes are created.
+          work_exhausted_ = true;
+          stopped_early_ = true;
+          t = ShortVisit(re, s->parent_arg);
+          break;
+        }
         bool stop = false;
         s->pre_arg = PreVisit(re, s->parent_arg, &stop);
         if (stop) {
@@ -189,7 +218,7 @@ template<typename T> T Regexp::Walker<T>::WalkInternal(Regexp* re, T top_arg,
         if (re->nsub_ == 1)
           s->child_args = &s->child_arg;
         else if (re->nsub_ > 1)
-          s->child_args = new T[re->nsub_];
+          s->child_args = new T[re->nsub_]();
         FALLTHROUGH_INTENDED;
       }
       default: {
@@ -197,6 +226,19 @@ template<typename T> T Regexp::Walker<T>::WalkInternal(Regexp* re, T top_arg,
           Regexp** sub = re->sub();
           if (s->n < re->nsub_) {
             if (use_copy && s->n > 0 && sub[s->n - 1] == sub[s->n]) {
+              // A shared subtree is being consumed again.  Charge for the
+              // revisit before making the copy.
+              if (work_budget_ != NULL &&
+                  !work_budget_->ChargeWalkVisit()) {
+                // Out of compile work: do not revisit the shared subtree.
+                // Value-initialisation below makes the unfilled child
+                // slots NULL so the visitor can release what it has.
+                work_exhausted_ = true;
+                stopped_early_ = true;
+                s->child_args[s->n] = T();
+                s->n++;
+                continue;
+              }
               s->child_args[s->n] = Copy(s->child_args[s->n - 1]);
               s->n++;
             } else {

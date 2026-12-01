@@ -71,7 +71,7 @@ void Regexp::FUZZING_ONLY_set_maximum_repeat_count(int i) {
 class Regexp::ParseState {
  public:
   ParseState(ParseFlags flags, const StringPiece& whole_regexp,
-             RegexpStatus* status);
+             RegexpStatus* status, CompileWorkBudget* budget);
   ~ParseState();
 
   ParseFlags flags() { return flags_; }
@@ -130,6 +130,21 @@ class Regexp::ParseState {
   // Processes the end of input, returning the final regexp.
   Regexp* DoFinish();
 
+  // Sets status_ to the compile-work-limit error and returns false.
+  bool WorkLimitExceeded();
+
+  // Whether the compile work budget has run out.
+  bool exhausted() { return exhausted_; }
+
+  // Creates a Regexp node charged to this parse's budget, or NULL if the
+  // budget is exhausted.
+  Regexp* NewRegexp(RegexpOp op, ParseFlags flags) {
+    Regexp* re = Regexp::New(op, flags, budget_);
+    if (re == NULL && budget_ != NULL && budget_->exhausted())
+      exhausted_ = true;
+    return re;
+  }
+
   // Finishes the regexp if necessary, preparing it for use
   // in a more complicated expression.
   // If it is a CharClassBuilder, converts into a CharClass.
@@ -179,9 +194,11 @@ private:
   ParseFlags flags_;
   StringPiece whole_regexp_;
   RegexpStatus* status_;
+  CompileWorkBudget* budget_;  // may be NULL
   Regexp* stacktop_;
   int ncap_;  // number of capturing parens seen
   int rune_max_;  // maximum char value for this encoding
+  bool exhausted_;  // compile work budget ran out
 
   ParseState(const ParseState&) = delete;
   ParseState& operator=(const ParseState&) = delete;
@@ -193,13 +210,24 @@ const RegexpOp kVerticalBar = static_cast<RegexpOp>(kMaxRegexpOp+2);
 
 Regexp::ParseState::ParseState(ParseFlags flags,
                                const StringPiece& whole_regexp,
-                               RegexpStatus* status)
+                               RegexpStatus* status,
+                               CompileWorkBudget* budget)
   : flags_(flags), whole_regexp_(whole_regexp),
-    status_(status), stacktop_(NULL), ncap_(0) {
+    status_(status), budget_(budget), stacktop_(NULL), ncap_(0),
+    exhausted_(false) {
   if (flags_ & Latin1)
     rune_max_ = 0xFF;
   else
     rune_max_ = Runemax;
+}
+
+bool Regexp::ParseState::WorkLimitExceeded() {
+  exhausted_ = true;
+  if (status_ != NULL) {
+    status_->set_code(kRegexpCompileWorkLimit);
+    status_->set_error_arg(whole_regexp_);
+  }
+  return false;
 }
 
 // Cleans up by freeing all the regexps on the stack.
@@ -235,6 +263,8 @@ Regexp* Regexp::ParseState::FinishRegexp(Regexp* re) {
 // Pushes the given regular expression onto the stack.
 // Could check for too much memory used here.
 bool Regexp::ParseState::PushRegexp(Regexp* re) {
+  if (re == NULL)
+    return WorkLimitExceeded();
   MaybeConcatString(-1, NoParseFlags);
 
   // Special case: a character class of one character is just
@@ -247,13 +277,17 @@ bool Regexp::ParseState::PushRegexp(Regexp* re) {
     if (re->ccb_->size() == 1) {
       Rune r = re->ccb_->begin()->lo;
       re->Decref();
-      re = new Regexp(kRegexpLiteral, flags_);
+      re = New(kRegexpLiteral, flags_, budget_);
+      if (re == NULL)
+        return WorkLimitExceeded();
       re->rune_ = r;
     } else if (re->ccb_->size() == 2) {
       Rune r = re->ccb_->begin()->lo;
       if ('A' <= r && r <= 'Z' && re->ccb_->Contains(r + 'a' - 'A')) {
         re->Decref();
-        re = new Regexp(kRegexpLiteral, flags_ | FoldCase);
+        re = New(kRegexpLiteral, flags_ | FoldCase, budget_);
+        if (re == NULL)
+          return WorkLimitExceeded();
         re->rune_ = r + 'a' - 'A';
       }
     }
@@ -397,7 +431,9 @@ static void AddFoldedRange(CharClassBuilder* cc, Rune lo, Rune hi, int depth) {
 bool Regexp::ParseState::PushLiteral(Rune r) {
   // Do case folding if needed.
   if ((flags_ & FoldCase) && CycleFoldRune(r) != r) {
-    Regexp* re = new Regexp(kRegexpCharClass, flags_ & ~FoldCase);
+    Regexp* re = New(kRegexpCharClass, flags_ & ~FoldCase, budget_);
+    if (re == NULL)
+      return WorkLimitExceeded();
     re->ccb_ = new CharClassBuilder;
     Rune r1 = r;
     do {
@@ -410,14 +446,17 @@ bool Regexp::ParseState::PushLiteral(Rune r) {
   }
 
   // Exclude newline if applicable.
-  if ((flags_ & NeverNL) && r == '\n')
-    return PushRegexp(new Regexp(kRegexpNoMatch, flags_));
+  if ((flags_ & NeverNL) && r == '\n') {
+    return PushRegexp(New(kRegexpNoMatch, flags_, budget_));
+  }
 
   // No fancy stuff worked.  Ordinary literal.
   if (MaybeConcatString(r, flags_))
     return true;
 
-  Regexp* re = new Regexp(kRegexpLiteral, flags_);
+  Regexp* re = New(kRegexpLiteral, flags_, budget_);
+  if (re == NULL)
+    return WorkLimitExceeded();
   re->rune_ = r;
   return PushRegexp(re);
 }
@@ -456,7 +495,9 @@ bool Regexp::ParseState::PushDot() {
   if ((flags_ & DotNL) && !(flags_ & NeverNL))
     return PushSimpleOp(kRegexpAnyChar);
   // Rewrite . into [^\n]
-  Regexp* re = new Regexp(kRegexpCharClass, flags_ & ~FoldCase);
+  Regexp* re = New(kRegexpCharClass, flags_ & ~FoldCase, budget_);
+  if (re == NULL)
+    return WorkLimitExceeded();
   re->ccb_ = new CharClassBuilder;
   re->ccb_->AddRange(0, '\n' - 1);
   re->ccb_->AddRange('\n' + 1, rune_max_);
@@ -465,7 +506,7 @@ bool Regexp::ParseState::PushDot() {
 
 // Pushes a regexp with the given op (and no args) onto the stack.
 bool Regexp::ParseState::PushSimpleOp(RegexpOp op) {
-  Regexp* re = new Regexp(op, flags_);
+  Regexp* re = New(op, flags_, budget_);
   return PushRegexp(re);
 }
 
@@ -499,7 +540,9 @@ bool Regexp::ParseState::PushRepeatOp(RegexpOp op, const StringPiece& s,
     return true;
   }
 
-  Regexp* re = new Regexp(op, fl);
+  Regexp* re = New(op, fl, budget_);
+  if (re == NULL)
+    return WorkLimitExceeded();
   re->AllocSub(1);
   re->down_ = stacktop_->down_;
   re->sub()[0] = FinishRegexp(stacktop_);
@@ -583,7 +626,9 @@ bool Regexp::ParseState::PushRepetition(int min, int max,
   Regexp::ParseFlags fl = flags_;
   if (nongreedy)
     fl = fl ^ NonGreedy;
-  Regexp* re = new Regexp(kRegexpRepeat, fl);
+  Regexp* re = New(kRegexpRepeat, fl, budget_);
+  if (re == NULL)
+    return WorkLimitExceeded();
   re->min_ = min;
   re->max_ = max;
   re->AllocSub(1);
@@ -610,7 +655,9 @@ bool Regexp::ParseState::IsMarker(RegexpOp op) {
 // Processes a left parenthesis in the input.
 // Pushes a marker onto the stack.
 bool Regexp::ParseState::DoLeftParen(const StringPiece& name) {
-  Regexp* re = new Regexp(kLeftParen, flags_);
+  Regexp* re = New(kLeftParen, flags_, budget_);
+  if (re == NULL)
+    return WorkLimitExceeded();
   re->cap_ = ++ncap_;
   if (name.data() != NULL)
     re->name_ = new std::string(name);
@@ -619,7 +666,9 @@ bool Regexp::ParseState::DoLeftParen(const StringPiece& name) {
 
 // Pushes a non-capturing marker onto the stack.
 bool Regexp::ParseState::DoLeftParenNoCapture() {
-  Regexp* re = new Regexp(kLeftParen, flags_);
+  Regexp* re = New(kLeftParen, flags_, budget_);
+  if (re == NULL)
+    return WorkLimitExceeded();
   re->cap_ = -1;
   return PushRegexp(re);
 }
@@ -628,6 +677,8 @@ bool Regexp::ParseState::DoLeftParenNoCapture() {
 bool Regexp::ParseState::DoVerticalBar() {
   MaybeConcatString(-1, NoParseFlags);
   DoConcatenation();
+  if (exhausted_)
+    return false;
 
   // Below the vertical bar is a list to alternate.
   // Above the vertical bar is a list to concatenate.
@@ -678,6 +729,8 @@ bool Regexp::ParseState::DoVerticalBar() {
 bool Regexp::ParseState::DoRightParen() {
   // Finish the current concatenation and alternation.
   DoAlternation();
+  if (exhausted_)
+    return false;
 
   // The stack should be: LeftParen regexp
   // Remove the LeftParen, leaving the regexp,
@@ -716,6 +769,8 @@ bool Regexp::ParseState::DoRightParen() {
 // Processes the end of input, returning the final regexp.
 Regexp* Regexp::ParseState::DoFinish() {
   DoAlternation();
+  if (exhausted_)
+    return NULL;
   Regexp* re = stacktop_;
   if (re != NULL && re->down_ != NULL) {
     status_->set_code(kRegexpMissingParen);
@@ -745,7 +800,7 @@ Regexp* Regexp::LeadingRegexp(Regexp* re) {
 // Consumes the reference to re and may edit it in place.
 // If caller wants to hold on to LeadingRegexp(re),
 // must have already Incref'ed it.
-Regexp* Regexp::RemoveLeadingRegexp(Regexp* re) {
+Regexp* Regexp::RemoveLeadingRegexp(Regexp* re, CompileWorkBudget* budget) {
   if (re->op() == kRegexpEmptyMatch)
     return re;
   if (re->op() == kRegexpConcat && re->nsub() >= 2) {
@@ -768,9 +823,8 @@ Regexp* Regexp::RemoveLeadingRegexp(Regexp* re) {
   }
   Regexp::ParseFlags pf = re->parse_flags();
   re->Decref();
-  return new Regexp(kRegexpEmptyMatch, pf);
+  return New(kRegexpEmptyMatch, pf, budget);
 }
-
 // Returns the leading string that re starts with.
 // The returned Rune* points into a piece of re,
 // so it must not be used after the caller calls re->Decref().
@@ -932,7 +986,9 @@ class FactorAlternationImpl {
 // Rewrites sub to contain simplified list to alternate and returns
 // the new length of sub.  Adjusts reference counts accordingly
 // (incoming sub[i] decremented, outgoing sub[i] incremented).
-int Regexp::FactorAlternation(Regexp** sub, int nsub, ParseFlags flags) {
+// Returns -1 if the compile work budget is exhausted.
+int Regexp::FactorAlternation(Regexp** sub, int nsub, ParseFlags flags,
+                              CompileWorkBudget* budget) {
   std::vector<Frame> stk;
   stk.emplace_back(sub, nsub);
 
@@ -965,8 +1021,13 @@ int Regexp::FactorAlternation(Regexp** sub, int nsub, ParseFlags flags) {
             // Assemble the Splice prefix and the suffixes.
             Regexp* re[2];
             re[0] = iter->prefix;
-            re[1] = Regexp::AlternateNoFactor(iter->sub, iter->nsuffix, flags);
-            sub[out++] = Regexp::Concat(re, 2, flags);
+            re[1] = Regexp::AlternateNoFactor(iter->sub, iter->nsuffix, flags,
+                                              budget);
+            if (re[1] == NULL)
+              return -1;
+            sub[out++] = Regexp::Concat(re, 2, flags, budget);
+            if (sub[out - 1] == NULL)
+              return -1;
             i += iter->nsub;
             break;
           }
@@ -1203,6 +1264,8 @@ void FactorAlternationImpl::Round3(Regexp** sub, int nsub,
 // first marker, into a new op node (op == kRegexpAlternate
 // or op == kRegexpConcat).
 void Regexp::ParseState::DoCollapse(RegexpOp op) {
+  if (exhausted_)
+    return;
   // Scan backward to marker, counting children of composite.
   int n = 0;
   Regexp* next = NULL;
@@ -1236,7 +1299,16 @@ void Regexp::ParseState::DoCollapse(RegexpOp op) {
     }
   }
 
-  Regexp* re = ConcatOrAlternate(op, subs.data(), n, flags_, true);
+  Regexp* re = ConcatOrAlternate(op, subs.data(), n, flags_, true, budget_);  if (re == NULL) {
+    // The budget ran out before the node could be created.  The subs array
+    // holds the references we collected above; release them and leave the
+    // stack in a consistent (empty above the marker) state.
+    for (int k = 0; k < n; k++)
+      subs[k]->Decref();
+    WorkLimitExceeded();
+    stacktop_ = next;
+    return;
+  }
   re->simple_ = re->ComputeSimple();
   re->down_ = next;
   stacktop_ = re;
@@ -1248,7 +1320,7 @@ void Regexp::ParseState::DoConcatenation() {
   Regexp* r1 = stacktop_;
   if (r1 == NULL || IsMarker(r1->op())) {
     // empty concatenation is special case
-    Regexp* re = new Regexp(kRegexpEmptyMatch, flags_);
+    Regexp* re = New(kRegexpEmptyMatch, flags_, budget_);
     PushRegexp(re);
   }
   DoCollapse(kRegexpConcat);
@@ -1258,6 +1330,8 @@ void Regexp::ParseState::DoConcatenation() {
 // collapsing it to a single regexp on the stack.
 void Regexp::ParseState::DoAlternation() {
   DoVerticalBar();
+  if (exhausted_)
+    return;
   // Now stack top is kVerticalBar.
   Regexp* r1 = stacktop_;
   stacktop_ = r1->down_;
@@ -1919,7 +1993,9 @@ bool Regexp::ParseState::ParseCharClass(StringPiece* s,
     return false;
   }
   bool negated = false;
-  Regexp* re = new Regexp(kRegexpCharClass, flags_ & ~FoldCase);
+  Regexp* re = New(kRegexpCharClass, flags_ & ~FoldCase, budget_);
+  if (re == NULL)
+    return WorkLimitExceeded();
   re->ccb_ = new CharClassBuilder;
   s->remove_prefix(1);  // '['
   if (!s->empty() && (*s)[0] == '^') {
@@ -2217,13 +2293,13 @@ void ConvertLatin1ToUTF8(const StringPiece& latin1, std::string* utf) {
 // The caller must Decref the return value when done with it.
 // Returns NULL on error.
 Regexp* Regexp::Parse(const StringPiece& s, ParseFlags global_flags,
-                      RegexpStatus* status) {
+                      RegexpStatus* status, CompileWorkBudget* budget) {
   // Make status non-NULL (easier on everyone else).
   RegexpStatus xstatus;
   if (status == NULL)
     status = &xstatus;
 
-  ParseState ps(global_flags, s, status);
+  ParseState ps(global_flags, s, status, budget);
   StringPiece t = s;
 
   // Convert regexp to UTF-8 (easier on the rest of the parser).
@@ -2440,7 +2516,12 @@ Regexp* Regexp::Parse(const StringPiece& s, ParseFlags global_flags,
         }
 
         if (t.size() >= 2 && (t[1] == 'p' || t[1] == 'P')) {
-          Regexp* re = new Regexp(kRegexpCharClass, ps.flags() & ~FoldCase);
+          Regexp* re = ps.NewRegexp(kRegexpCharClass, ps.flags() & ~FoldCase);
+          if (re == NULL) {
+            status->set_code(kRegexpCompileWorkLimit);
+            status->set_error_arg(t);
+            return NULL;
+          }
           re->ccb_ = new CharClassBuilder;
           switch (ParseUnicodeGroup(&t, ps.flags(), re->ccb_, status)) {
             case kParseOk:
@@ -2458,7 +2539,12 @@ Regexp* Regexp::Parse(const StringPiece& s, ParseFlags global_flags,
 
         const UGroup *g = MaybeParsePerlCCEscape(&t, ps.flags());
         if (g != NULL) {
-          Regexp* re = new Regexp(kRegexpCharClass, ps.flags() & ~FoldCase);
+          Regexp* re = ps.NewRegexp(kRegexpCharClass, ps.flags() & ~FoldCase);
+          if (re == NULL) {
+            status->set_code(kRegexpCompileWorkLimit);
+            status->set_error_arg(t);
+            return NULL;
+          }
           re->ccb_ = new CharClassBuilder;
           AddUGroup(re->ccb_, g, g->sign, ps.flags());
           if (!ps.PushRegexp(re))

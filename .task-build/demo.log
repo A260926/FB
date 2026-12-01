@@ -1,0 +1,5 @@
+probe: total=215 (source_bytes=30 regexp_nodes=33 walk_visits=84 inst_slots=68) phase=5
+exact: total=215 (source_bytes=30 regexp_nodes=33 walk_visits=84 inst_slots=68) phase=5
+refused: total=214 (source_bytes=30 regexp_nodes=33 walk_visits=84 inst_slots=67) phase=4
+ceiling: total=64 (source_bytes=30 regexp_nodes=17 walk_visits=16 inst_slots=1) phase=2
+COMPILE_WORK_DEMO_OK

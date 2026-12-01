@@ -1,0 +1,58 @@
+c++ -c -o obj/util/strutil.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG util/strutil.cc
+c++ -c -o obj/util/rune.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG util/rune.cc
+c++ -c -o obj/re2/bitstate.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/bitstate.cc
+c++ -c -o obj/re2/compile.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/compile.cc
+c++ -c -o obj/re2/dfa.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/dfa.cc
+c++ -c -o obj/re2/filtered_re2.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/filtered_re2.cc
+c++ -c -o obj/re2/mimics_pcre.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/mimics_pcre.cc
+c++ -c -o obj/re2/nfa.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/nfa.cc
+c++ -c -o obj/re2/onepass.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/onepass.cc
+c++ -c -o obj/re2/parse.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/parse.cc
+c++ -c -o obj/re2/perl_groups.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/perl_groups.cc
+c++ -c -o obj/re2/prefilter.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/prefilter.cc
+c++ -c -o obj/re2/prefilter_tree.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/prefilter_tree.cc
+c++ -c -o obj/re2/prog.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/prog.cc
+c++ -c -o obj/re2/re2.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/re2.cc
+c++ -c -o obj/re2/regexp.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/regexp.cc
+c++ -c -o obj/re2/set.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/set.cc
+c++ -c -o obj/re2/simplify.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/simplify.cc
+c++ -c -o obj/re2/stringpiece.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/stringpiece.cc
+c++ -c -o obj/re2/tostring.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/tostring.cc
+c++ -c -o obj/re2/unicode_casefold.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/unicode_casefold.cc
+c++ -c -o obj/re2/unicode_groups.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/unicode_groups.cc
+c++ -c -o obj/re2/testing/re2_test.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/re2_test.cc
+c++ -c -o obj/util/pcre.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG util/pcre.cc
+c++ -c -o obj/re2/testing/backtrack.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/backtrack.cc
+c++ -c -o obj/re2/testing/dump.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/dump.cc
+c++ -c -o obj/re2/testing/exhaustive_tester.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/exhaustive_tester.cc
+c++ -c -o obj/re2/testing/null_walker.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/null_walker.cc
+c++ -c -o obj/re2/testing/regexp_generator.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/regexp_generator.cc
+c++ -c -o obj/re2/testing/string_generator.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/string_generator.cc
+c++ -c -o obj/re2/testing/tester.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/tester.cc
+c++ -c -o obj/util/test.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG util/test.cc
+c++ -c -o obj/re2/testing/simplify_test.o  -pthread -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -I.   -O2 -g -std=c++11 -DNDEBUG re2/testing/simplify_test.cc
+ar rv obj/libre2.a obj/util/rune.o obj/util/strutil.o obj/re2/bitstate.o obj/re2/compile.o obj/re2/dfa.o obj/re2/filtered_re2.o obj/re2/mimics_pcre.o obj/re2/nfa.o obj/re2/onepass.o obj/re2/parse.o obj/re2/perl_groups.o obj/re2/prefilter.o obj/re2/prefilter_tree.o obj/re2/prog.o obj/re2/re2.o obj/re2/regexp.o obj/re2/set.o obj/re2/simplify.o obj/re2/stringpiece.o obj/re2/tostring.o obj/re2/unicode_casefold.o obj/re2/unicode_groups.o 
+r - obj/util/rune.o
+r - obj/util/strutil.o
+r - obj/re2/bitstate.o
+r - obj/re2/compile.o
+r - obj/re2/dfa.o
+r - obj/re2/filtered_re2.o
+r - obj/re2/mimics_pcre.o
+r - obj/re2/nfa.o
+r - obj/re2/onepass.o
+r - obj/re2/parse.o
+r - obj/re2/perl_groups.o
+r - obj/re2/prefilter.o
+r - obj/re2/prefilter_tree.o
+r - obj/re2/prog.o
+r - obj/re2/re2.o
+r - obj/re2/regexp.o
+r - obj/re2/set.o
+r - obj/re2/simplify.o
+r - obj/re2/stringpiece.o
+r - obj/re2/tostring.o
+r - obj/re2/unicode_casefold.o
+r - obj/re2/unicode_groups.o
+c++ -o obj/test/re2_test obj/re2/testing/re2_test.o obj/util/pcre.o obj/re2/testing/backtrack.o obj/re2/testing/dump.o obj/re2/testing/exhaustive_tester.o obj/re2/testing/null_walker.o obj/re2/testing/regexp_generator.o obj/re2/testing/string_generator.o obj/re2/testing/tester.o  obj/util/test.o obj/libre2.a -pthread   
+c++ -o obj/test/simplify_test obj/re2/testing/simplify_test.o obj/util/pcre.o obj/re2/testing/backtrack.o obj/re2/testing/dump.o obj/re2/testing/exhaustive_tester.o obj/re2/testing/null_walker.o obj/re2/testing/regexp_generator.o obj/re2/testing/string_generator.o obj/re2/testing/tester.o  obj/util/test.o obj/libre2.a -pthread   
