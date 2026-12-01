@@ -1,0 +1,2 @@
+<div style="color: red; background-image: image-set(url(&#34;https://example.invalid/small.png&#34;) 1x, url(&#34;https://example.invalid/large.png&#34;) 2x type(&#34;image/png&#34;)), none; border-image-source: url(&#34;https://example.invalid/border.png&#34;); list-style-image: none">demo</div>
+CSS_IMAGE_URLS_DEMO_OK

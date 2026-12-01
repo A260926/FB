@@ -1,0 +1,196 @@
+=== RUN   TestCSSImageURLsBasicValues
+=== RUN   TestCSSImageURLsBasicValues/none
+=== RUN   TestCSSImageURLsBasicValues/none_uppercase
+=== RUN   TestCSSImageURLsBasicValues/quoted_url
+=== RUN   TestCSSImageURLsBasicValues/unquoted_url
+=== RUN   TestCSSImageURLsBasicValues/url_keyword_case
+=== RUN   TestCSSImageURLsBasicValues/image-set_keyword_case
+=== RUN   TestCSSImageURLsBasicValues/escaped_function_name
+=== RUN   TestCSSImageURLsBasicValues/escaped_image-set_name
+=== RUN   TestCSSImageURLsBasicValues/escaped_scheme_allowed
+=== RUN   TestCSSImageURLsBasicValues/escaped_scheme_rejected
+=== RUN   TestCSSImageURLsBasicValues/comments_between_tokens
+=== RUN   TestCSSImageURLsBasicValues/comma_inside_string_does_not_split_candidates
+=== RUN   TestCSSImageURLsBasicValues/comma_inside_url_does_not_split_layers
+=== RUN   TestCSSImageURLsBasicValues/layer_list
+=== RUN   TestCSSImageURLsBasicValues/image-set_with_url_string_and_type
+=== RUN   TestCSSImageURLsBasicValues/type_before_resolution_is_normalized
+=== RUN   TestCSSImageURLsBasicValues/candidate_without_descriptors
+=== RUN   TestCSSImageURLsBasicValues/border-image-source
+=== RUN   TestCSSImageURLsBasicValues/list-style-image
+=== RUN   TestCSSImageURLsBasicValues/border-image-source_rejects_a_list
+=== RUN   TestCSSImageURLsBasicValues/list-style-image_rejects_a_list
+=== RUN   TestCSSImageURLsBasicValues/vendor_prefixed_property
+=== RUN   TestCSSImageURLsBasicValues/property_name_case
+=== RUN   TestCSSImageURLsBasicValues/path_case_and_query_preserved
+=== RUN   TestCSSImageURLsBasicValues/escape_in_unquoted_url
+=== RUN   TestCSSImageURLsBasicValues/type_string_is_not_an_address
+=== RUN   TestCSSImageURLsBasicValues/important_is_stripped
+=== RUN   TestCSSImageURLsBasicValues/whitespace_around_tokens
+--- PASS: TestCSSImageURLsBasicValues (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/none (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/none_uppercase (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/quoted_url (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/unquoted_url (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/url_keyword_case (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/image-set_keyword_case (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/escaped_function_name (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/escaped_image-set_name (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/escaped_scheme_allowed (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/escaped_scheme_rejected (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/comments_between_tokens (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/comma_inside_string_does_not_split_candidates (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/comma_inside_url_does_not_split_layers (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/layer_list (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/image-set_with_url_string_and_type (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/type_before_resolution_is_normalized (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/candidate_without_descriptors (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/border-image-source (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/list-style-image (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/border-image-source_rejects_a_list (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/list-style-image_rejects_a_list (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/vendor_prefixed_property (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/property_name_case (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/path_case_and_query_preserved (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/escape_in_unquoted_url (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/type_string_is_not_an_address (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/important_is_stripped (0.00s)
+    --- PASS: TestCSSImageURLsBasicValues/whitespace_around_tokens (0.00s)
+=== RUN   TestCSSImageURLsResolutions
+=== RUN   TestCSSImageURLsResolutions/distinct_resolutions_kept
+=== RUN   TestCSSImageURLsResolutions/1x_and_96dpi_are_equivalent_duplicates
+=== RUN   TestCSSImageURLsResolutions/1x_and_1dppx_are_equivalent_duplicates
+=== RUN   TestCSSImageURLsResolutions/96x_and_2.54dpcm_are_equivalent_duplicates
+=== RUN   TestCSSImageURLsResolutions/missing_resolution_defaults_to_1dppx
+=== RUN   TestCSSImageURLsResolutions/192dpi_is_2x_and_kept
+=== RUN   TestCSSImageURLsResolutions/typed_and_untyped_candidates_are_distinct
+=== RUN   TestCSSImageURLsResolutions/different_mime_types_are_distinct
+=== RUN   TestCSSImageURLsResolutions/mime_types_compare_ASCII_case-insensitively
+=== RUN   TestCSSImageURLsResolutions/fractional_resolution
+=== RUN   TestCSSImageURLsResolutions/leading_dot_resolution
+=== RUN   TestCSSImageURLsResolutions/plus_sign_resolution
+=== RUN   TestCSSImageURLsResolutions/unit_case_normalized
+=== RUN   TestCSSImageURLsResolutions/zero_resolution_rejected
+=== RUN   TestCSSImageURLsResolutions/zero_fraction_resolution_rejected
+=== RUN   TestCSSImageURLsResolutions/negative_resolution_rejected
+=== RUN   TestCSSImageURLsResolutions/exponent_resolution_rejected
+=== RUN   TestCSSImageURLsResolutions/unknown_unit_rejected
+=== RUN   TestCSSImageURLsResolutions/bare_number_rejected
+--- PASS: TestCSSImageURLsResolutions (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/distinct_resolutions_kept (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/1x_and_96dpi_are_equivalent_duplicates (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/1x_and_1dppx_are_equivalent_duplicates (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/96x_and_2.54dpcm_are_equivalent_duplicates (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/missing_resolution_defaults_to_1dppx (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/192dpi_is_2x_and_kept (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/typed_and_untyped_candidates_are_distinct (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/different_mime_types_are_distinct (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/mime_types_compare_ASCII_case-insensitively (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/fractional_resolution (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/leading_dot_resolution (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/plus_sign_resolution (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/unit_case_normalized (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/zero_resolution_rejected (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/zero_fraction_resolution_rejected (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/negative_resolution_rejected (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/exponent_resolution_rejected (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/unknown_unit_rejected (0.00s)
+    --- PASS: TestCSSImageURLsResolutions/bare_number_rejected (0.00s)
+=== RUN   TestCSSImageURLsRejections
+=== RUN   TestCSSImageURLsRejections/http_scheme
+=== RUN   TestCSSImageURLsRejections/javascript_scheme
+=== RUN   TestCSSImageURLsRejections/duplicate_resolution_descriptor
+=== RUN   TestCSSImageURLsRejections/duplicate_type_descriptor
+=== RUN   TestCSSImageURLsRejections/unquoted_type
+=== RUN   TestCSSImageURLsRejections/empty_image-set
+=== RUN   TestCSSImageURLsRejections/trailing_comma_in_image-set
+=== RUN   TestCSSImageURLsRejections/leading_comma_in_image-set
+=== RUN   TestCSSImageURLsRejections/candidate_without_address
+=== RUN   TestCSSImageURLsRejections/nested_image-set
+=== RUN   TestCSSImageURLsRejections/var
+=== RUN   TestCSSImageURLsRejections/other_image_function
+=== RUN   TestCSSImageURLsRejections/extra_tokens
+=== RUN   TestCSSImageURLsRejections/trailing_comma_in_layer_list
+=== RUN   TestCSSImageURLsRejections/empty_layer
+=== RUN   TestCSSImageURLsRejections/unclosed_string
+=== RUN   TestCSSImageURLsRejections/unclosed_function
+=== RUN   TestCSSImageURLsRejections/bad_escape_in_url
+=== RUN   TestCSSImageURLsRejections/bare_control_character
+=== RUN   TestCSSImageURLsRejections/duplicate_candidate_same_resolution
+=== RUN   TestCSSImageURLsRejections/none_inside_image-set
+=== RUN   TestCSSImageURLsRejections/resolution_before_address
+--- PASS: TestCSSImageURLsRejections (0.00s)
+    --- PASS: TestCSSImageURLsRejections/http_scheme (0.00s)
+    --- PASS: TestCSSImageURLsRejections/javascript_scheme (0.00s)
+    --- PASS: TestCSSImageURLsRejections/duplicate_resolution_descriptor (0.00s)
+    --- PASS: TestCSSImageURLsRejections/duplicate_type_descriptor (0.00s)
+    --- PASS: TestCSSImageURLsRejections/unquoted_type (0.00s)
+    --- PASS: TestCSSImageURLsRejections/empty_image-set (0.00s)
+    --- PASS: TestCSSImageURLsRejections/trailing_comma_in_image-set (0.00s)
+    --- PASS: TestCSSImageURLsRejections/leading_comma_in_image-set (0.00s)
+    --- PASS: TestCSSImageURLsRejections/candidate_without_address (0.00s)
+    --- PASS: TestCSSImageURLsRejections/nested_image-set (0.00s)
+    --- PASS: TestCSSImageURLsRejections/var (0.00s)
+    --- PASS: TestCSSImageURLsRejections/other_image_function (0.00s)
+    --- PASS: TestCSSImageURLsRejections/extra_tokens (0.00s)
+    --- PASS: TestCSSImageURLsRejections/trailing_comma_in_layer_list (0.00s)
+    --- PASS: TestCSSImageURLsRejections/empty_layer (0.00s)
+    --- PASS: TestCSSImageURLsRejections/unclosed_string (0.00s)
+    --- PASS: TestCSSImageURLsRejections/unclosed_function (0.00s)
+    --- PASS: TestCSSImageURLsRejections/bad_escape_in_url (0.00s)
+    --- PASS: TestCSSImageURLsRejections/bare_control_character (0.00s)
+    --- PASS: TestCSSImageURLsRejections/duplicate_candidate_same_resolution (0.00s)
+    --- PASS: TestCSSImageURLsRejections/none_inside_image-set (0.00s)
+    --- PASS: TestCSSImageURLsRejections/resolution_before_address (0.00s)
+=== RUN   TestCSSImageURLsHTMLEntities
+=== RUN   TestCSSImageURLsHTMLEntities/quotes_from_entities
+=== RUN   TestCSSImageURLsHTMLEntities/entity_encoded_scheme_rejected
+=== RUN   TestCSSImageURLsHTMLEntities/entity_encoded_scheme_allowed
+--- PASS: TestCSSImageURLsHTMLEntities (0.00s)
+    --- PASS: TestCSSImageURLsHTMLEntities/quotes_from_entities (0.00s)
+    --- PASS: TestCSSImageURLsHTMLEntities/entity_encoded_scheme_rejected (0.00s)
+    --- PASS: TestCSSImageURLsHTMLEntities/entity_encoded_scheme_allowed (0.00s)
+=== RUN   TestCSSImageURLsSingleRejectedCandidate
+--- PASS: TestCSSImageURLsSingleRejectedCandidate (0.00s)
+=== RUN   TestCSSImageURLsLexicalRecovery
+--- PASS: TestCSSImageURLsLexicalRecovery (0.00s)
+=== RUN   TestCSSImageURLsConsistentWithHTMLLinks
+--- PASS: TestCSSImageURLsConsistentWithHTMLLinks (0.00s)
+=== RUN   TestCSSImageURLsURLCallbackObservations
+--- PASS: TestCSSImageURLsURLCallbackObservations (0.00s)
+=== RUN   TestCSSImageURLsCallbackRewrite
+--- PASS: TestCSSImageURLsCallbackRewrite (0.00s)
+=== RUN   TestCSSImageURLsCallbackSchemeRewrite
+--- PASS: TestCSSImageURLsCallbackSchemeRewrite (0.00s)
+=== RUN   TestCSSImageURLsCallbackRelativeRewrite
+--- PASS: TestCSSImageURLsCallbackRelativeRewrite (0.00s)
+=== RUN   TestCSSImageURLsModeSwitch
+--- PASS: TestCSSImageURLsModeSwitch (0.00s)
+=== RUN   TestCSSImageURLsStylePolicies
+=== RUN   TestCSSImageURLsStylePolicies/enum
+=== RUN   TestCSSImageURLsStylePolicies/handler_receives_normalized_value_with_case_preserved
+=== RUN   TestCSSImageURLsStylePolicies/permissive_handler_cannot_bypass_url_checks
+=== RUN   TestCSSImageURLsStylePolicies/regexp_matches_normalized_value
+=== RUN   TestCSSImageURLsStylePolicies/element_scoping
+=== RUN   TestCSSImageURLsStylePolicies/global_styles
+=== RUN   TestCSSImageURLsStylePolicies/element_matching
+--- PASS: TestCSSImageURLsStylePolicies (0.00s)
+    --- PASS: TestCSSImageURLsStylePolicies/enum (0.00s)
+    --- PASS: TestCSSImageURLsStylePolicies/handler_receives_normalized_value_with_case_preserved (0.00s)
+    --- PASS: TestCSSImageURLsStylePolicies/permissive_handler_cannot_bypass_url_checks (0.00s)
+    --- PASS: TestCSSImageURLsStylePolicies/regexp_matches_normalized_value (0.00s)
+    --- PASS: TestCSSImageURLsStylePolicies/element_scoping (0.00s)
+    --- PASS: TestCSSImageURLsStylePolicies/global_styles (0.00s)
+    --- PASS: TestCSSImageURLsStylePolicies/element_matching (0.00s)
+=== RUN   TestCSSImageURLsRequireAllowStyles
+--- PASS: TestCSSImageURLsRequireAllowStyles (0.00s)
+=== RUN   TestCSSImageURLsRelativeURLs
+--- PASS: TestCSSImageURLsRelativeURLs (0.00s)
+=== RUN   TestCSSImageURLsAPIs
+--- PASS: TestCSSImageURLsAPIs (0.00s)
+=== RUN   TestCSSImageURLsIdempotent
+--- PASS: TestCSSImageURLsIdempotent (0.00s)
+=== RUN   TestCSSImageURLsEscapedQuoteInAddress
+--- PASS: TestCSSImageURLsEscapedQuoteInAddress (0.00s)
+PASS
+ok  	github.com/microcosm-cc/bluemonday	0.070s

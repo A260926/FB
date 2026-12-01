@@ -94,6 +94,11 @@ type Policy struct {
 	// When true, allow comments.
 	allowComments bool
 
+	// When true, image URLs in inline style attributes are parsed, checked
+	// against the URL policy of this policy and rewritten in a normalized
+	// form. See AllowCSSImageURLs.
+	allowCSSImageURLs bool
+
 	// map[htmlElementName]map[htmlAttributeName][]attrPolicy
 	elsAndAttrs map[string]map[string][]attrPolicy
 
@@ -175,6 +180,10 @@ type attrPolicy struct {
 type stylePolicy struct {
 	// handler to validate
 	handler func(string) bool
+
+	// isDefault is true when the handler is the default handler of the
+	// property rather than one supplied via MatchingHandler
+	isDefault bool
 
 	// optional pattern to match, when not nil the regexp needs to match
 	// otherwise the property is removed
@@ -492,6 +501,7 @@ func (spb *stylePolicyBuilder) OnElements(elements ...string) *Policy {
 				sp.regexp = spb.regexp
 			} else {
 				sp.handler = css.GetDefaultHandler(attr)
+				sp.isDefault = true
 			}
 			spb.p.elsAndStyles[element][attr] = append(spb.p.elsAndStyles[element][attr], sp)
 		}
@@ -519,6 +529,7 @@ func (spb *stylePolicyBuilder) OnElementsMatching(regex *regexp.Regexp) *Policy 
 			sp.regexp = spb.regexp
 		} else {
 			sp.handler = css.GetDefaultHandler(attr)
+			sp.isDefault = true
 		}
 		spb.p.elsMatchingAndStyles[regex][attr] = append(spb.p.elsMatchingAndStyles[regex][attr], sp)
 	}
@@ -545,11 +556,36 @@ func (spb *stylePolicyBuilder) Globally() *Policy {
 			sp.regexp = spb.regexp
 		} else {
 			sp.handler = css.GetDefaultHandler(attr)
+			sp.isDefault = true
 		}
 		spb.p.globalStyles[attr] = append(spb.p.globalStyles[attr], sp)
 	}
 
 	return spb.p
+}
+
+// AllowCSSImageURLs controls whether image URLs referenced from inline
+// styles are checked against the URL policy of this policy.
+//
+// When enabled, the CSS properties "background-image", "border-image-source"
+// and "list-style-image" (which still require AllowStyles to be permitted)
+// have their values parsed as CSS images: the keyword "none", a single
+// url(...), or an image-set(...) of url(...) or string candidates, each
+// candidate optionally followed by a resolution and a type() descriptor in
+// either order; "background-image" additionally permits a top level comma
+// separated list of those values. Every image address is checked with the
+// same URL policy that applies to HTML links (allowed schemes, relative
+// URLs and custom URL policies), and the value is rewritten in a normalized
+// form with every address expressed as a double quoted url(...). A
+// declaration that contains a disallowed address or that does not match the
+// grammar is removed entirely, while other declarations are kept.
+//
+// When disabled (the default) style attribute values are treated as opaque
+// text as before.
+func (p *Policy) AllowCSSImageURLs(allow bool) *Policy {
+	p.allowCSSImageURLs = allow
+
+	return p
 }
 
 // AllowElements will append HTML elements to the allowlist without applying an

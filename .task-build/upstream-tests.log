@@ -1,0 +1,7 @@
+error acquiring upload taken: statting token file: stat /Users/solo/Library/Application Support/go/telemetry/local/upload.token: operation not permitted
+ok  	github.com/microcosm-cc/bluemonday	0.095s
+?   	github.com/microcosm-cc/bluemonday/cmd/sanitise_html_email	[no test files]
+?   	github.com/microcosm-cc/bluemonday/cmd/sanitise_ugc	[no test files]
+?   	github.com/microcosm-cc/bluemonday/css	[no test files]
+?   	github.com/microcosm-cc/bluemonday/examples/css_image_urls	[no test files]
+ok  	github.com/microcosm-cc/bluemonday/task_support	0.067s

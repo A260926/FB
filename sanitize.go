@@ -39,8 +39,6 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
-
-	"github.com/aymerick/douceur/parser"
 )
 
 var (
@@ -831,7 +829,7 @@ func (p *Policy) sanitizeStyles(attr html.Attribute, elementName string) html.At
 	if len(attr.Val) > 0 && attr.Val[len(attr.Val)-1] != ';' {
 		attr.Val = attr.Val + ";"
 	}
-	decs, err := parser.ParseDeclarations(attr.Val)
+	decs, err := parseStyleDeclarations(attr.Val, p.allowCSSImageURLs)
 	if err != nil {
 		attr.Val = ""
 		return attr
@@ -845,6 +843,20 @@ decLoop:
 		tempValue := removeUnicode(strings.ToLower(dec.Value))
 		for _, i := range prefixes {
 			tempProperty = strings.TrimPrefix(tempProperty, i)
+		}
+		if p.allowCSSImageURLs && isCSSImageProperty(tempProperty) {
+			// In CSS image URL mode the value is tokenized, every image
+			// address is checked against the URL policy and the value is
+			// rebuilt from the validated tokens; any failure removes the
+			// whole declaration.
+			normalized, ok := p.sanitizeCSSImageValue(tempProperty, dec.Value)
+			if !ok {
+				continue decLoop
+			}
+			if p.cssImageValueAllowed(sps, tempProperty, normalized) {
+				clean = append(clean, dec.Property+": "+normalized)
+			}
+			continue decLoop
 		}
 		if spl, ok := sps[tempProperty]; ok {
 			for _, sp := range spl {
@@ -962,6 +974,13 @@ func (p *Policy) validURL(rawurl string) (string, bool) {
 
 			for _, urlPolicy := range urlPolicies {
 				if urlPolicy(u) {
+					if p.allowCSSImageURLs && !p.recheckURLPolicy(u) {
+						// The custom URL policy callback receives the
+						// parsed URL and may modify it; the final value
+						// must still satisfy the scheme and relative URL
+						// constraints of the policy.
+						return "", false
+					}
 					return u.String(), true
 				}
 			}
@@ -979,6 +998,24 @@ func (p *Policy) validURL(rawurl string) (string, bool) {
 	}
 
 	return rawurl, true
+}
+
+// recheckURLPolicy verifies that a URL which a custom URL policy callback
+// may have modified still satisfies the scheme allowlist and the relative
+// URL constraints of the policy.
+func (p *Policy) recheckURLPolicy(u *url.URL) bool {
+	if u.Scheme == "" {
+		return p.allowRelativeURLs && u.String() != ""
+	}
+	if _, ok := p.allowURLSchemes[u.Scheme]; ok {
+		return true
+	}
+	for _, r := range p.allowURLSchemeRegexps {
+		if r.MatchString(u.Scheme) {
+			return true
+		}
+	}
+	return false
 }
 
 func linkable(elementName string) bool {

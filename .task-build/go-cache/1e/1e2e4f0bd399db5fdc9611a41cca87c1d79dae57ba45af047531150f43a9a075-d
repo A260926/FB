@@ -1,0 +1,10 @@
+./css_image_urls.go
+./doc.go
+./helpers.go
+./policies.go
+./policy.go
+./sanitize.go
+./helpers_test.go
+./policies_test.go
+./policy_test.go
+./sanitize_test.go
