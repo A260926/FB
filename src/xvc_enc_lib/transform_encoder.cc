@@ -23,6 +23,7 @@
 
 #include <limits>
 
+#include "xvc_common_lib/joint_chroma.h"
 #include "xvc_common_lib/restrictions.h"
 
 namespace xvc {
@@ -304,6 +305,272 @@ Bits TransformEncoder::GetCuBitsFull(const CodingUnit &cu,
     cu_writer->WriteComponent(cu, comp, &rdo_writer);
   }
   return rdo_writer.GetNumWrittenBits();
+}
+
+uint64_t TransformEncoder::GetChromaSse(const CodingUnit &cu,
+                                        const YuvPicture &orig_pic,
+                                        const YuvPicture *rec_pic) const {
+  uint64_t sse = 0;
+  for (int c = static_cast<int>(YuvComponent::kU);
+       c < num_components_; c++) {
+    const YuvComponent comp = static_cast<YuvComponent>(c);
+    const int width = cu.GetWidth(comp);
+    const int height = cu.GetHeight(comp);
+    SampleBufferConst orig = orig_pic.GetSampleBuffer(comp, cu.GetPosX(comp),
+                                                      cu.GetPosY(comp));
+    SampleBufferConst rec = rec_pic->GetSampleBuffer(comp, cu.GetPosX(comp),
+                                                     cu.GetPosY(comp));
+    const Sample *src = orig.GetDataPtr();
+    const Sample *dst = rec.GetDataPtr();
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        const int diff = static_cast<int>(src[x]) - static_cast<int>(dst[x]);
+        sse += static_cast<uint64_t>(diff * diff);
+      }
+      src += orig.GetStride();
+      dst += rec.GetStride();
+    }
+  }
+  return sse;
+}
+
+Distortion TransformEncoder::GetChromaMetricDistortion(const CodingUnit &cu,
+                                                       const YuvPicture &orig,
+                                                       const YuvPicture *rec)
+  const {
+  Distortion dist = 0;
+  for (int c = static_cast<int>(YuvComponent::kU);
+       c < num_components_; c++) {
+    const YuvComponent comp = static_cast<YuvComponent>(c);
+    SampleBufferConst rec_buffer =
+      rec->GetSampleBuffer(comp, cu.GetPosX(comp), cu.GetPosY(comp));
+    dist += cu_metric_.CompareSample(cu, comp, orig, rec_buffer);
+  }
+  return dist;
+}
+
+bool TransformEncoder::EvaluateJointChroma(CodingUnit *cu, const Qp &qp,
+                                           const SyntaxWriter &writer,
+                                           const YuvPicture &orig_pic,
+                                           CuWriter *cu_writer,
+                                           YuvPicture *rec_pic,
+                                           Distortion *out_dist_delta) {
+  *out_dist_delta = 0;
+  const YuvComponent comp_u = YuvComponent::kU;
+  const YuvComponent comp_v = YuvComponent::kV;
+  const int width = cu->GetWidth(comp_u);
+  const int height = cu->GetHeight(comp_u);
+  const int max_value = (1 << orig_pic.GetBitdepth()) - 1;
+  const bool skip_u = cu->GetTransformSkip(comp_u);
+  const bool skip_v = cu->GetTransformSkip(comp_v);
+
+  // Joint chroma is only defined when U and V use the same transform
+  // configuration. A zero cbf on one plane is allowed: the paired inverse
+  // lifting then transfers the other plane's contribution to both.
+  if (skip_u != skip_v) {
+    return false;
+  }
+
+  // Snapshot the independent candidate (coeffs, cbf flags and reco samples).
+  cu->SetJointChromaMode(false);
+  CodingUnit::ResidualState independent_state;
+  cu->SaveStateTo(&independent_state, *rec_pic);
+  const Distortion independent_metric =
+    GetChromaMetricDistortion(*cu, orig_pic, rec_pic);
+  const uint64_t independent_sse = GetChromaSse(*cu, orig_pic, rec_pic);
+
+  // Independent candidate bit cost, including an explicit zero mode bit.
+  RdoSyntaxWriter independent_writer(writer, 0);
+  independent_writer.WriteJointChromaMode(false);
+  cu_writer->WriteResidualDataRdoCbf(*cu, comp_u, &independent_writer);
+  cu_writer->WriteResidualDataRdoCbf(*cu, comp_v, &independent_writer);
+  const Bits independent_bits = independent_writer.GetNumWrittenBits();
+
+  // Dequantized coefficients for the lifting residuals.
+  CoeffBufferStorage lift_coeff_u(kBufferStride_, constants::kMaxBlockSize);
+  CoeffBufferStorage lift_coeff_v(kBufferStride_, constants::kMaxBlockSize);
+  ResidualBufferStorage resi_a(kBufferStride_, constants::kMaxBlockSize);
+  ResidualBufferStorage resi_b(kBufferStride_, constants::kMaxBlockSize);
+  {
+    SampleBufferConst orig_u = orig_pic.GetSampleBuffer(
+      comp_u, cu->GetPosX(comp_u), cu->GetPosY(comp_u));
+    SampleBufferConst orig_v = orig_pic.GetSampleBuffer(
+      comp_v, cu->GetPosX(comp_v), cu->GetPosY(comp_v));
+    const SampleBuffer &pred_u = GetPredBuffer(comp_u);
+    const SampleBuffer &pred_v = GetPredBuffer(comp_v);
+    temp_resi_orig_.Subtract(width, height, orig_u, pred_u);
+    temp_resi_.Subtract(width, height, orig_v, pred_v);
+    const Residual *ru = temp_resi_orig_.GetDataPtr();
+    const Residual *rv = temp_resi_.GetDataPtr();
+    Residual *ra = resi_a.GetDataPtr();
+    Residual *rb = resi_b.GetDataPtr();
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        int a, b;
+        JointChromaForward(ru[x], rv[x], &a, &b);
+        ra[x] = static_cast<Residual>(a);
+        rb[x] = static_cast<Residual>(b);
+      }
+      ru += temp_resi_orig_.GetStride();
+      rv += temp_resi_.GetStride();
+      ra += resi_a.GetStride();
+      rb += resi_b.GetStride();
+    }
+  }
+
+  // Forward transform of the two lifting residuals using U and V settings.
+  if (!skip_u) {
+    fwd_transform_.Transform(*cu, comp_u, resi_a, &lift_coeff_u);
+  } else {
+    fwd_transform_.TransformSkip(width, height, resi_a, &lift_coeff_u);
+  }
+  if (!skip_v) {
+    fwd_transform_.Transform(*cu, comp_v, resi_b, &lift_coeff_v);
+  } else {
+    fwd_transform_.TransformSkip(width, height, resi_b, &lift_coeff_v);
+  }
+
+  // Quantize into the CU coefficient storage.
+  CoeffBuffer coeff_u = cu->GetCoeff(comp_u);
+  CoeffBuffer coeff_v = cu->GetCoeff(comp_v);
+  int non_zero_u;
+  int non_zero_v;
+  if (encoder_settings_.rdo_quant) {
+    non_zero_u =
+      fwd_quant_.QuantRdo(*cu, comp_u, qp, cu->GetPicType(), writer,
+                          lift_coeff_u.GetDataPtr(), lift_coeff_u.GetStride(),
+                          coeff_u.GetDataPtr(), coeff_u.GetStride());
+    non_zero_v =
+      fwd_quant_.QuantRdo(*cu, comp_v, qp, cu->GetPicType(), writer,
+                          lift_coeff_v.GetDataPtr(), lift_coeff_v.GetStride(),
+                          coeff_v.GetDataPtr(), coeff_v.GetStride());
+  } else {
+    non_zero_u =
+      fwd_quant_.QuantFast(*cu, comp_u, qp, cu->GetPicType(),
+                           lift_coeff_u.GetDataPtr(), lift_coeff_u.GetStride(),
+                           coeff_u.GetDataPtr(), coeff_u.GetStride());
+    non_zero_v =
+      fwd_quant_.QuantFast(*cu, comp_v, qp, cu->GetPicType(),
+                           lift_coeff_v.GetDataPtr(), lift_coeff_v.GetStride(),
+                           coeff_v.GetDataPtr(), coeff_v.GetStride());
+  }
+  const bool cbf_u = non_zero_u != 0;
+  const bool cbf_v = non_zero_v != 0;
+  // A zero-cbf plane does not signal transform skip, so the decoder infers
+  // false. Normalize the encoder transform state to the same value. When one
+  // coded plane is empty its inverse transform output is zero, but the paired
+  // inverse lifting still transfers the other plane's contribution into it
+  // (see JointChromaReconstructPair).
+  if (!cbf_u) {
+    cu->SetTransformSkip(comp_u, false);
+  }
+  if (!cbf_v) {
+    cu->SetTransformSkip(comp_v, false);
+  }
+  const bool eff_skip_u = cu->GetTransformSkip(comp_u);
+  const bool eff_skip_v = cu->GetTransformSkip(comp_v);
+  // If both coded planes are empty the joint candidate carries no residual at
+  // all and cannot improve on the independent candidate.
+  if (!cbf_u && !cbf_v) {
+    cu->LoadStateFrom(independent_state, rec_pic);
+    cu->SetJointChromaMode(false);
+    return false;
+  }
+
+  cu->SetDcCoeffOnly(comp_u, non_zero_u == 1 && *coeff_u.GetDataPtr());
+  cu->SetDcCoeffOnly(comp_v, non_zero_v == 1 && *coeff_v.GetDataPtr());
+  cu->SetCbf(comp_u, cbf_u);
+  cu->SetCbf(comp_v, cbf_v);
+  cu->SetJointChromaMode(true);
+
+  // Inverse quant/transform and paired inverse lifting.
+  ResidualBufferStorage inv_a(kBufferStride_, constants::kMaxBlockSize);
+  ResidualBufferStorage inv_b(kBufferStride_, constants::kMaxBlockSize);
+  if (cbf_u) {
+    inv_quant_.Inverse(comp_u, qp, width, height, rec_pic->GetBitdepth(),
+                       coeff_u.GetDataPtr(), coeff_u.GetStride(),
+                       temp_coeff_.GetDataPtr(), temp_coeff_.GetStride());
+    if (!eff_skip_u) {
+      inv_transform_.Transform(*cu, comp_u, temp_coeff_, &resi_a);
+    } else {
+      inv_transform_.TransformSkip(width, height, temp_coeff_, &resi_a);
+    }
+  } else {
+    resi_a.ZeroOut(width, height);
+  }
+  if (cbf_v) {
+    inv_quant_.Inverse(comp_v, qp, width, height, rec_pic->GetBitdepth(),
+                       coeff_v.GetDataPtr(), coeff_v.GetStride(),
+                       temp_coeff_.GetDataPtr(), temp_coeff_.GetStride());
+    if (!eff_skip_v) {
+      inv_transform_.Transform(*cu, comp_v, temp_coeff_, &resi_b);
+    } else {
+      inv_transform_.TransformSkip(width, height, temp_coeff_, &resi_b);
+    }
+  } else {
+    resi_b.ZeroOut(width, height);
+  }
+
+  {
+    SampleBuffer reco_u = rec_pic->GetSampleBuffer(comp_u,
+                                                   cu->GetPosX(comp_u),
+                                                   cu->GetPosY(comp_u));
+    SampleBuffer reco_v = rec_pic->GetSampleBuffer(comp_v,
+                                                   cu->GetPosX(comp_v),
+                                                   cu->GetPosY(comp_v));
+    const SampleBuffer &pred_u = GetPredBuffer(comp_u);
+    const SampleBuffer &pred_v = GetPredBuffer(comp_v);
+    const Residual *ra = resi_a.GetDataPtr();
+    const Residual *rb = resi_b.GetDataPtr();
+    const Sample *pu = pred_u.GetDataPtr();
+    const Sample *pv = pred_v.GetDataPtr();
+    Sample *ru = reco_u.GetDataPtr();
+    Sample *rv = reco_v.GetDataPtr();
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        int u, v;
+        JointChromaReconstructPair(ra[x], rb[x], pu[x], pv[x], max_value,
+                                   &u, &v);
+        ru[x] = static_cast<Sample>(u);
+        rv[x] = static_cast<Sample>(v);
+      }
+      ra += resi_a.GetStride();
+      rb += resi_b.GetStride();
+      pu += pred_u.GetStride();
+      pv += pred_v.GetStride();
+      ru += reco_u.GetStride();
+      rv += reco_v.GetStride();
+    }
+  }
+
+  const uint64_t joint_sse = GetChromaSse(*cu, orig_pic, rec_pic);
+  RdoSyntaxWriter joint_writer(writer, 0);
+  joint_writer.WriteJointChromaMode(true);
+  cu_writer->WriteResidualDataRdoCbf(*cu, comp_u, &joint_writer);
+  cu_writer->WriteResidualDataRdoCbf(*cu, comp_v, &joint_writer);
+  const Bits joint_bits = joint_writer.GetNumWrittenBits();
+
+  JointChromaCost independent_cost;
+  independent_cost.distortion = independent_sse;
+  independent_cost.bits = independent_bits;
+  independent_cost.lambda = qp.GetLambda();
+  JointChromaCost joint_cost;
+  joint_cost.distortion = joint_sse;
+  joint_cost.bits = joint_bits;
+  joint_cost.lambda = qp.GetLambda();
+  if (JointChromaSelectMode(independent_cost, joint_cost)) {
+    // Joint state is already applied to the CU and reconstruction picture.
+    *out_dist_delta = GetChromaMetricDistortion(*cu, orig_pic, rec_pic) -
+      independent_metric;
+    cu->SetJointChromaMode(true);
+    return true;
+  }
+
+  // Joint lost (or tied): atomically restore the independent candidate so
+  // that no half-committed U/V state remains.
+  cu->LoadStateFrom(independent_state, rec_pic);
+  cu->SetJointChromaMode(false);
+  return false;
 }
 
 void TransformEncoder::ReconstructZeroCbf(CodingUnit *cu, YuvComponent comp,

@@ -23,6 +23,7 @@
 
 #include <cassert>
 
+#include "xvc_common_lib/joint_chroma.h"
 #include "xvc_common_lib/restrictions.h"
 #include "xvc_common_lib/utils.h"
 
@@ -93,6 +94,15 @@ void CuDecoder::DecompressCu(CodingUnit *cu) {
     }
   } else {
     pic_data_.MarkUsedInPic(cu);
+    if (cu->GetJointChromaMode() && pic_data_.GetJointChroma()) {
+      // Luma (if part of this CU) is reconstructed independently, then both
+      // chroma planes together from the paired lifting coefficients.
+      if (util::IsLuma(pic_data_.GetComponents(cu->GetCuTree())[0])) {
+        DecompressComponent(cu, YuvComponent::kY, cu->GetQp());
+      }
+      DecompressJointChroma(cu);
+      return;
+    }
     for (YuvComponent comp : pic_data_.GetComponents(cu->GetCuTree())) {
       DecompressComponent(cu, comp, cu->GetQp());
     }
@@ -110,12 +120,7 @@ void CuDecoder::DecompressComponent(CodingUnit *cu, YuvComponent comp,
   SampleBuffer &pred_buffer = cbf ? temp_pred_ : dec_buffer;
 
   // Predict
-  if (cu->IsIntra()) {
-    PredictIntra(*cu, comp, &pred_buffer);
-  } else {
-    inter_pred_.CalculateMV(cu);
-    inter_pred_.MotionCompensation(*cu, comp, &pred_buffer);
-  }
+  PredictComponent(cu, comp, &pred_buffer);
   if (!cbf) {
     return;
   }
@@ -137,9 +142,93 @@ void CuDecoder::DecompressComponent(CodingUnit *cu, YuvComponent comp,
   dec_buffer.AddClip(width, height, temp_pred_, temp_resi_, min_pel_, max_pel_);
 }
 
+void CuDecoder::DecompressJointChroma(CodingUnit *cu) {
+  const YuvComponent comp_u = YuvComponent::kU;
+  const YuvComponent comp_v = YuvComponent::kV;
+  const Qp &qp = cu->GetQp();
+  const int width = cu->GetWidth(comp_u);
+  const int height = cu->GetHeight(comp_u);
+  const int bitdepth = decoded_pic_.GetBitdepth();
+  const int max_value = (1 << bitdepth) - 1;
+  // Predict both chroma planes from the same prediction state used by the
+  // encoder. Any luma plane of this CU has already been reconstructed.
+  SampleBuffer pred_u = temp_pred_;
+  SampleBufferStorage pred_v_storage(constants::kMaxBlockSize,
+                                     constants::kMaxBlockSize);
+  SampleBuffer pred_v = pred_v_storage;
+  PredictComponent(cu, comp_u, &pred_u);
+  PredictComponent(cu, comp_v, &pred_v);
+
+  // Dequant and inverse transform the two lifting signals.
+  ResidualBufferStorage resi_a(kBufferStride_, constants::kMaxBlockSize);
+  ResidualBufferStorage resi_b(kBufferStride_, constants::kMaxBlockSize);
+  if (cu->GetCbf(comp_u)) {
+    CoeffBuffer coeff_u = cu->GetCoeff(comp_u);
+    quantize_.Inverse(comp_u, qp, width, height, bitdepth,
+                      coeff_u.GetDataPtr(), coeff_u.GetStride(),
+                      temp_coeff_.GetDataPtr(), temp_coeff_.GetStride());
+    if (!cu->GetTransformSkip(comp_u)) {
+      inv_transform_.Transform(*cu, comp_u, temp_coeff_, &resi_a);
+    } else {
+      inv_transform_.TransformSkip(width, height, temp_coeff_, &resi_a);
+    }
+  } else {
+    resi_a.ZeroOut(width, height);
+  }
+  if (cu->GetCbf(comp_v)) {
+    CoeffBuffer coeff_v = cu->GetCoeff(comp_v);
+    quantize_.Inverse(comp_v, qp, width, height, bitdepth,
+                      coeff_v.GetDataPtr(), coeff_v.GetStride(),
+                      temp_coeff_.GetDataPtr(), temp_coeff_.GetStride());
+    if (!cu->GetTransformSkip(comp_v)) {
+      inv_transform_.Transform(*cu, comp_v, temp_coeff_, &resi_b);
+    } else {
+      inv_transform_.TransformSkip(width, height, temp_coeff_, &resi_b);
+    }
+  } else {
+    resi_b.ZeroOut(width, height);
+  }
+
+  // Paired inverse lifting, prediction add and sample clipping.
+  SampleBuffer rec_u = decoded_pic_.GetSampleBuffer(comp_u, cu->GetPosX(comp_u),
+                                                    cu->GetPosY(comp_u));
+  SampleBuffer rec_v = decoded_pic_.GetSampleBuffer(comp_v, cu->GetPosX(comp_v),
+                                                    cu->GetPosY(comp_v));
+  const Residual *ra = resi_a.GetDataPtr();
+  const Residual *rb = resi_b.GetDataPtr();
+  const Sample *pu = pred_u.GetDataPtr();
+  const Sample *pv = pred_v.GetDataPtr();
+  Sample *ru = rec_u.GetDataPtr();
+  Sample *rv = rec_v.GetDataPtr();
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      int u, v;
+      JointChromaReconstructPair(ra[x], rb[x], pu[x], pv[x], max_value,
+                                 &u, &v);
+      ru[x] = static_cast<Sample>(u);
+      rv[x] = static_cast<Sample>(v);
+    }
+    ra += resi_a.GetStride();
+    rb += resi_b.GetStride();
+    pu += pred_u.GetStride();
+    pv += pred_v.GetStride();
+    ru += rec_u.GetStride();
+    rv += rec_v.GetStride();
+  }
+}
+
+void CuDecoder::PredictComponent(CodingUnit *cu, YuvComponent comp,
+                                 SampleBuffer *pred_buffer) {
+  if (cu->IsIntra()) {
+    PredictIntra(*cu, comp, pred_buffer);
+  } else {
+    inter_pred_.CalculateMV(cu);
+    inter_pred_.MotionCompensation(*cu, comp, pred_buffer);
+  }
+}
+
 void CuDecoder::PredictIntra(const CodingUnit &cu, YuvComponent comp,
-                             SampleBuffer *pred_buffer) {
-  const IntraMode intra_mode = cu.GetIntraMode(comp);
+                             SampleBuffer *pred_buffer) {  const IntraMode intra_mode = cu.GetIntraMode(comp);
   IntraPrediction::RefState ref_state;
   intra_pred_.FillReferenceState(cu, comp, decoded_pic_, &ref_state);
   intra_pred_.Predict(intra_mode, cu, comp, ref_state, decoded_pic_,

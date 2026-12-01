@@ -100,6 +100,11 @@ void CuWriter::WriteComponent(const CodingUnit &cu, YuvComponent comp,
   } else {
     WriteInterPrediction(cu, comp, writer);
   }
+  if (pic_data_.GetJointChroma() && !cu.GetSkipFlag() &&
+      pic_data_.GetComponents(cu.GetCuTree())[0] == comp) {
+    // One mode bit per non-skip leaf CU with chroma, before the first CBF.
+    writer->WriteJointChromaMode(cu.GetJointChromaMode());
+  }
   WriteResidualData(cu, comp, writer);
 }
 

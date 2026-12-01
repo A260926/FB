@@ -87,6 +87,9 @@ void SegmentHeaderWriter::Write(const SegmentHeader &segment_header,
     bit_writer->WriteBit(segment_header.leading_pictures > 0 ? 1 : 0);
     bit_writer->WriteBit(segment_header.source_padding ? 1 : 0);
   }
+  if (segment_header.major_version >= 3) {
+    bit_writer->WriteBit(segment_header.joint_chroma ? 1 : 0);
+  }
 
   WriteRestrictions(segment_header.restrictions, bit_writer);
   bit_writer->PadZeroBits();

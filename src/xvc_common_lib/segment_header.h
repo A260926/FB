@@ -89,6 +89,7 @@ struct SegmentHeader {
   int max_binary_split_depth = -1;
   Checksum::Mode checksum_mode = Checksum::Mode::kInvalid;
   bool source_padding = false;
+  bool joint_chroma = false;
   int adaptive_qp = -1;
   int chroma_qp_offset_table = -1;
   int chroma_qp_offset_u = 0;

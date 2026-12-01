@@ -46,7 +46,7 @@ Encoder::Encoder(int internal_bitdepth, int num_threads)
   assert(internal_bitdepth == 8);
 #endif
   segment_header_->codec_identifier = constants::kXvcCodecIdentifier;
-  segment_header_->major_version = constants::kXvcMajorVersion;
+  segment_header_->major_version = constants::kXvcStreamMajorVersion;
   segment_header_->minor_version = constants::kXvcMinorVersion;
   segment_header_->internal_bitdepth = internal_bitdepth;
   segment_header_->soc = 0;

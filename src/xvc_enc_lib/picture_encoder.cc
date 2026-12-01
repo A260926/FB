@@ -121,6 +121,7 @@ PictureEncoder::Encode(const SegmentHeader &segment, int segment_qp,
   const bool allow_lic = DetermineAllowLic(pic_data_->GetPredictionType(),
                                            *pic_data_->GetRefPicLists());
   pic_data_->SetUseLocalIlluminationCompensation(allow_lic);
+  pic_data_->SetJointChroma(segment.joint_chroma);
 
   bit_writer_.Clear();
   if (encoder_settings.encapsulation_mode != 0) {

@@ -85,7 +85,23 @@ extern "C" {
     param->threads = 0;
     param->simd_mask = static_cast<uint32_t>(-1);
     param->explicit_encoder_settings = nullptr;
+    param->joint_chroma = 0;
     return XVC_ENC_OK;
+  }
+
+  static xvc_enc_return_code
+    xvc_enc_encoder_set_joint_chroma(xvc_encoder_parameters *param,
+                                     int enable) {
+    if (!param || (enable != 0 && enable != 1)) {
+      return XVC_ENC_INVALID_ARGUMENT;
+    }
+    param->joint_chroma = enable;
+    return XVC_ENC_OK;
+  }
+
+  xvc_enc_return_code
+    xvc_encoder_set_joint_chroma(xvc_encoder_parameters *param, int enable) {
+    return xvc_enc_encoder_set_joint_chroma(param, enable);
   }
 
   static xvc_enc_return_code
@@ -215,6 +231,25 @@ extern "C" {
         param->tune_mode >= static_cast<int>(xvc::TuneMode::kTotalNumber)) {
       return XVC_ENC_INVALID_PARAMETER;
     }
+    if (param->joint_chroma < 0 || param->joint_chroma > 1) {
+      return XVC_ENC_INVALID_PARAMETER;
+    }
+    if (param->joint_chroma) {
+      // The joint chroma tool is only defined for the combinations below.
+      if (param->input_bitdepth != 8 && param->input_bitdepth != 10) {
+        return XVC_ENC_BITDEPTH_OUT_OF_RANGE;
+      }
+      if (param->internal_bitdepth != 8 && param->internal_bitdepth != 10) {
+        return XVC_ENC_BITDEPTH_OUT_OF_RANGE;
+      }
+      if (param->chroma_format != XVC_ENC_CHROMA_FORMAT_420 &&
+          param->chroma_format != XVC_ENC_CHROMA_FORMAT_444) {
+        return XVC_ENC_UNSUPPORTED_CHROMA_FORMAT;
+      }
+      if (param->threads != 0) {
+        return XVC_ENC_INVALID_PARAMETER;
+      }
+    }
     return XVC_ENC_OK;
   }
 
@@ -297,8 +332,8 @@ extern "C" {
     xvc::Encoder *encoder = new xvc::Encoder(param->internal_bitdepth,
                                              param->threads);
     xvc_enc_set_encoder_settings(encoder, param);
-
     encoder->SetCpuCapabilities(xvc::SimdCpu::GetMaskedCaps(param->simd_mask));
+    encoder->SetJointChroma(param->joint_chroma != 0);
     encoder->SetResolution(param->width, param->height);
     encoder->SetChromaFormat(xvc::ChromaFormat(param->chroma_format));
     encoder->SetColorMatrix(xvc::ColorMatrix(param->color_matrix));

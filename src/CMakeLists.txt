@@ -20,6 +20,8 @@ set(XVC_COMMON_LIB_SOURCES
     "xvc_common_lib/inter_prediction.h"
     "xvc_common_lib/intra_prediction.cc"
     "xvc_common_lib/intra_prediction.h"
+    "xvc_common_lib/joint_chroma.cc"
+    "xvc_common_lib/joint_chroma.h"
     "xvc_common_lib/picture_data.cc"
     "xvc_common_lib/picture_data.h"
     "xvc_common_lib/picture_types.h"

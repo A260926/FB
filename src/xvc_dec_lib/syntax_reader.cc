@@ -552,6 +552,11 @@ SyntaxReaderCabac<Ctx>::ReadIntraChromaMode(IntraPredictorChroma chroma_preds) {
 }
 
 template<typename Ctx>
+bool SyntaxReaderCabac<Ctx>::ReadJointChromaMode() {
+  return decoder_.DecodeBypass() != 0;
+}
+
+template<typename Ctx>
 bool SyntaxReaderCabac<Ctx>::ReadLicFlag() {
   if (restrictions_.disable_ext2_inter_local_illumination_comp) {
     return false;

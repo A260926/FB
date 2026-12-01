@@ -87,6 +87,8 @@ private:
                                 const SyntaxWriter &bitstream_writer,
                                 Distortion ssd);
   int CalcDeltaQpFromVariance(const CodingUnit *cu);
+  void PredictChromaForJoint(CodingUnit *cu);
+  bool IsJointChromaCandidate(const CodingUnit *cu) const;
   void WriteCtu(int rsaddr, SyntaxWriter *writer);
   void SetQpForAllCusInCtu(CodingUnit *ctu, int qp);
   bool CanSkipAnySplitForCu(const CodingUnit &cu) const;

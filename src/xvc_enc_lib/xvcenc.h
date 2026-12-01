@@ -146,6 +146,8 @@ extern "C" {
     int threads;
     uint32_t simd_mask;
     char* explicit_encoder_settings;
+    // Enable optional joint chroma residual coding (0 or 1, default 0).
+    int joint_chroma;
   } xvc_encoder_parameters;
 
   // xvc encoder api
@@ -188,6 +190,12 @@ extern "C" {
 
   // Starting point for using the xvc encoder api
   XVC_ENC_API const xvc_encoder_api* xvc_encoder_api_get(void);
+
+  // Enable or disable optional joint chroma residual coding.
+  // Only 0 and 1 are accepted. On an invalid request the parameters are
+  // left unmodified.
+  XVC_ENC_API xvc_enc_return_code
+    xvc_encoder_set_joint_chroma(xvc_encoder_parameters *param, int enable);
 
 #ifdef __cplusplus
 }  // extern "C"

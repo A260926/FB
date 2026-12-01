@@ -44,6 +44,9 @@ public:
       constants::kMaxYuvComponents> reco;
     std::array<std::array<Coeff, constants::kMaxBlockSamples>,
       constants::kMaxYuvComponents> coeff;
+    // Joint chroma is a decision for the whole CU, it is restored together
+    // with the coefficient and reconstruction state.
+    bool joint_chroma_mode = false;
   };
   struct TransformState {
     TransformState();
@@ -189,6 +192,8 @@ public:
   bool HasTransformSelectIdx() const { return tx_.transform_select_idx >= 0; }
   int GetTransformSelectIdx() const { return tx_.transform_select_idx; }
   void SetTransformFromSelectIdx(YuvComponent comp, int tx_select_idx);
+  bool GetJointChromaMode() const { return joint_chroma_mode_; }
+  void SetJointChromaMode(bool joint) { joint_chroma_mode_ = joint; }
   CoeffBuffer GetCoeff(YuvComponent comp) {
     return ctu_coeff_->GetBuffer(comp, GetPosX(comp), GetPosY(comp));
   }
@@ -326,6 +331,9 @@ private:
   TransformState tx_;
   IntraState intra_;
   InterState inter_;
+  // Joint chroma mode is a whole-CU decision, restored together with the
+  // reconstruction state during rdo.
+  bool joint_chroma_mode_ = false;
 };
 
 }   // namespace xvc

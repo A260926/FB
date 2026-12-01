@@ -47,6 +47,9 @@ void CuReader::ReadCu(CodingUnit *cu, SplitRestriction split_restriction,
     }
   } else {
     cu->SetSplit(SplitType::kNone);
+    // CUs are recycled between pictures; a skip coded CU does not carry the
+    // joint chroma mode bit, so reset it to the inferred independent mode.
+    cu->SetJointChromaMode(false);
     pic_data_->MarkUsedInPic(cu);
     for (YuvComponent comp : pic_data_->GetComponents(cu->GetCuTree())) {
       ReadComponent(cu, comp, reader);
@@ -106,6 +109,10 @@ void CuReader::ReadComponent(CodingUnit *cu, YuvComponent comp,
     ReadIntraPrediction(cu, comp, reader);
   } else {
     ReadInterPrediction(cu, comp, reader);
+  }
+  if (pic_data_->GetJointChroma() && !cu->GetSkipFlag() &&
+      pic_data_->GetComponents(cu->GetCuTree())[0] == comp) {
+    cu->SetJointChromaMode(reader->ReadJointChromaMode());
   }
   ReadResidualData(cu, comp, reader);
 }

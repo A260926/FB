@@ -127,6 +127,14 @@ class ResidualBuffer : public DataBuffer<Residual> {
 public:
   ResidualBuffer(Residual *data, ptrdiff_t stride) : DataBuffer(data, stride) {}
 
+  void ZeroOut(int width, int height) {
+    Residual *dst = GetDataPtr();
+    for (int y = 0; y < height; y++) {
+      std::fill(dst, dst + width, static_cast<Residual>(0));
+      dst += GetStride();
+    }
+  }
+
   template<typename Sample1, typename Sample2>
   void Subtract(int width, int height,
                 const DataBuffer<Sample1> &src1_buffer,

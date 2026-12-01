@@ -56,6 +56,7 @@ public:
   virtual IntraMode ReadIntraMode(const IntraPredictorLuma &mpm) = 0;
   virtual IntraChromaMode ReadIntraChromaMode(
     IntraPredictorChroma chroma_preds) = 0;
+  virtual bool ReadJointChromaMode() = 0;
   virtual bool ReadLicFlag() = 0;
   virtual bool ReadMergeFlag() = 0;
   virtual int ReadMergeIdx() = 0;
@@ -91,6 +92,7 @@ public:
   IntraMode ReadIntraMode(const IntraPredictorLuma &mpm) override;
   IntraChromaMode
     ReadIntraChromaMode(IntraPredictorChroma chroma_preds) override;
+  bool ReadJointChromaMode() override;
   bool ReadLicFlag() override;
   bool ReadMergeFlag() override;
   int ReadMergeIdx() override;

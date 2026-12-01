@@ -88,6 +88,11 @@ Decoder::State SegmentHeaderReader::Read(SegmentHeader* segment_header,
     segment_header->leading_pictures = 0;
     segment_header->source_padding = false;
   }
+  if (segment_header->major_version >= 3) {
+    segment_header->joint_chroma = bit_reader->ReadBit() != 0;
+  } else {
+    segment_header->joint_chroma = false;
+  }
 
   segment_header->restrictions = ReadRestrictions(*segment_header, bit_reader);
   Restrictions::GetRW() = segment_header->restrictions;

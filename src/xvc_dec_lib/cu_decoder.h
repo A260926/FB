@@ -47,7 +47,10 @@ private:
   static const ptrdiff_t kBufferStride_ = constants::kMaxBlockSize;
   void ReadCtu(int rsaddr, SyntaxReader *reader);
   void DecompressCu(CodingUnit *cu);
+  void DecompressJointChroma(CodingUnit *cu);
   void DecompressComponent(CodingUnit *cu, YuvComponent comp, const Qp &qp);
+  void PredictComponent(CodingUnit *cu, YuvComponent comp,
+                        SampleBuffer *pred_buffer);
   void PredictIntra(const CodingUnit &cu, YuvComponent comp,
                     SampleBuffer *pred_buffer);
 

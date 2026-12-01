@@ -116,6 +116,14 @@ public:
   void SetChecksumMode(Checksum::Mode mode) {
     segment_header_->checksum_mode = mode;
   }
+  void SetJointChroma(bool joint_chroma) {
+    joint_chroma_ = joint_chroma;
+    segment_header_->joint_chroma = joint_chroma;
+    segment_header_->major_version = joint_chroma ?
+      constants::kXvcJointChromaMajorVersion :
+      constants::kXvcStreamMajorVersion;
+  }
+  bool GetJointChroma() const { return joint_chroma_; }
 
   const EncoderSettings& GetEncoderSettings() { return encoder_settings_; }
   void SetEncoderSettings(const EncoderSettings &settings);
@@ -173,6 +181,7 @@ private:
     std::pair<NalBuffer, xvc_enc_nal_unit>> pending_out_nal_buffers_;
   PicNum last_rec_poc_ = static_cast<PicNum>(-1);
   std::unique_ptr<ThreadEncoder> thread_encoder_;
+  bool joint_chroma_ = false;
 };
 
 }   // namespace xvc

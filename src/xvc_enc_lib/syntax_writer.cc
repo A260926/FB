@@ -546,6 +546,12 @@ void SyntaxWriter::WriteIntraChromaMode(IntraChromaMode chroma_mode,
   encoder_.EncodeBypassBins(chroma_index, 2);
 }
 
+void SyntaxWriter::WriteJointChromaMode(bool joint) {
+  // Bypass coded mode bit, written once per non-skip leaf CU with chroma
+  // before the first CBF of that CU.
+  encoder_.EncodeBypass(joint ? 1 : 0);
+}
+
 void SyntaxWriter::WriteLicFlag(bool use_lic) {
   if (Restrictions::Get().disable_ext2_inter_local_illumination_comp) {
     assert(!use_lic);

@@ -75,9 +75,17 @@ namespace constants {
 
 // xvc version
 const uint32_t kXvcCodecIdentifier = 7894627;
-const uint32_t kXvcMajorVersion = 2;
+// Highest bitstream version that this decoder can parse.
+const uint32_t kXvcMajorVersion = 3;
+// Current encoder version for the baseline (no joint chroma) bitstream.
 const uint32_t kXvcMinorVersion = 0;
-static const uint32_t kSupportedOldBitstreamVersions[1][2] = { { 1, 0 } };
+// Bitstream version used when no new tools are enabled. Keeping this at 2
+// preserves the original bitstream for configurations with all new tools off.
+const uint32_t kXvcStreamMajorVersion = 2;
+// Bitstream version used when joint chroma residual coding is enabled.
+const uint32_t kXvcJointChromaMajorVersion = 3;
+static const uint32_t kSupportedOldBitstreamVersions[2][2] = {
+  { 2, 0 }, { 1, 0 } };
 
 // Picture
 const int kMaxYuvComponents = 3;

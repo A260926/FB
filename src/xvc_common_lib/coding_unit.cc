@@ -82,6 +82,7 @@ void CodingUnit::ResetPredictionState() {
   tx_ = TransformState();
   intra_ = IntraState();
   inter_ = InterState();
+  joint_chroma_mode_ = false;
 }
 
 void CodingUnit::CopyPositionAndSizeFrom(const CodingUnit &cu) {
@@ -552,6 +553,7 @@ void CodingUnit::SaveStateTo(ReconstructionState *dst_state,
   for (YuvComponent comp : pic_data_->GetComponents(cu_tree_)) {
     SaveStateTo(dst_state, rec_pic, comp);
   }
+  dst_state->joint_chroma_mode = joint_chroma_mode_;
 }
 
 void CodingUnit::SaveStateTo(ResidualState *dst_state,
@@ -573,6 +575,7 @@ void CodingUnit::SaveStateTo(ResidualState *dst_state,
     SaveStateTo(&dst_state->reco, rec_pic, comp);
   }
   dst_state->tx = tx_;
+  dst_state->reco.joint_chroma_mode = joint_chroma_mode_;
 }
 
 void CodingUnit::SaveStateTo(TransformState *state) const {
@@ -604,6 +607,7 @@ void CodingUnit::LoadStateFrom(const ReconstructionState &src_state,
   for (YuvComponent comp : pic_data_->GetComponents(cu_tree_)) {
     LoadStateFrom(src_state, rec_pic, comp);
   }
+  joint_chroma_mode_ = src_state.joint_chroma_mode;
 }
 
 void CodingUnit::LoadStateFrom(const ResidualState &src_state,
@@ -624,6 +628,7 @@ void CodingUnit::LoadStateFrom(const ResidualState &src_state,
     LoadStateFrom(src_state.reco, rec_pic, comp);
   }
   tx_ = src_state.tx;
+  joint_chroma_mode_ = src_state.reco.joint_chroma_mode;
 }
 
 void CodingUnit::LoadStateFrom(const TransformState &state) {

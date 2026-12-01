@@ -78,6 +78,26 @@ public:
   Bits GetCuBitsFull(const CodingUnit &cu, const SyntaxWriter &writer,
                      CuWriter *cu_writer);
 
+  // Joint chroma residual coding support. The prediction buffers for U and V
+  // must be filled before calling this. Both the independent and the joint
+  // candidate are evaluated from the same prediction, coefficient and entropy
+  // state. If the joint candidate wins, the CU state and reconstruction are
+  // updated atomically (coefficients, cbf, mode bit and rec samples).
+  // Returns true if joint coding was selected. out_dist_delta is the change
+  // in encoder metric distortion caused by the selection (zero when the
+  // independent candidate is kept).
+  bool EvaluateJointChroma(CodingUnit *cu, const Qp &qp,
+                           const SyntaxWriter &writer,
+                           const YuvPicture &orig_pic, CuWriter *cu_writer,
+                           YuvPicture *rec_pic, Distortion *out_dist_delta);
+  // Plain, unweighted sum of squared differences of the clipped U/V samples.
+  uint64_t GetChromaSse(const CodingUnit &cu, const YuvPicture &orig_pic,
+                        const YuvPicture *rec_pic) const;
+  // Distortion using the encoder cu metric for the U/V components.
+  Distortion GetChromaMetricDistortion(const CodingUnit &cu,
+                                       const YuvPicture &orig_pic,
+                                       const YuvPicture *rec_pic) const;
+
 private:
   void ReconstructZeroCbf(CodingUnit *cu, YuvComponent comp,
                           const YuvPicture &orig_pic, YuvPicture *rec_pic);

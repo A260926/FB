@@ -163,6 +163,7 @@ void PictureDecoder::Init(const SegmentHeader &segment,
   pic_data_->SetBetaOffset(segment.beta_offset);
   pic_data_->SetTcOffset(segment.tc_offset);
   pic_data_->SetUseLocalIlluminationCompensation(header.allow_lic);
+  pic_data_->SetJointChroma(segment.joint_chroma);
   *pic_data_->GetRefPicLists() = std::move(ref_pic_list);
 }
 

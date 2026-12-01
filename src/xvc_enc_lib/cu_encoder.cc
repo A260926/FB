@@ -28,6 +28,7 @@
 #include <limits>
 #include <utility>
 
+#include "xvc_common_lib/joint_chroma.h"
 #include "xvc_common_lib/restrictions.h"
 #include "xvc_common_lib/utils.h"
 #include "xvc_enc_lib/sample_metric.h"
@@ -372,6 +373,9 @@ Distortion CuEncoder::CompressNoSplit(CodingUnit **best_cu, int rdo_depth,
     cu->UnSplit();
   }
   cu->SetQp(qp);
+  // CU objects are recycled between pictures and split candidates. Joint
+  // chroma is inferred independent unless this leaf explicitly selects it.
+  cu->SetJointChromaMode(false);
 
   const int cu_tree = static_cast<int>(cu->GetCuTree());
   CuCache::Result cache_result = cu_cache_.Lookup(*cu);
@@ -391,6 +395,27 @@ Distortion CuEncoder::CompressNoSplit(CodingUnit **best_cu, int rdo_depth,
                                  qp, rdo_depth, cache_result, *writer);
     cu = *best_cu;
   }
+
+  // Optional joint chroma residual coding. Only evaluated on leaf CUs that
+  // carry both chroma planes and are not skip coded. Skip coded CUs infer the
+  // independent mode and therefore serialize no mode bit.
+  const bool has_chroma =
+    pic_data_.GetComponents(cu->GetCuTree()).size() > 1;
+  if (pic_data_.GetJointChroma() && has_chroma && !cu->GetSkipFlag() &&
+      IsJointChromaCandidate(cu)) {
+    PredictChromaForJoint(cu);
+    Distortion dist_delta = 0;
+    const bool joint = EvaluateJointChroma(cu, qp, *writer, orig_pic_,
+                                           &cu_writer_, &rec_pic_, &dist_delta);
+    best_cost.dist += dist_delta;
+    if (joint && !cu->IsIntra()) {
+      // The joint candidate always keeps at least one chroma cbf, so only the
+      // root cbf value needs to be refreshed for the final write.
+      cu->SetRootCbf(cu->GetHasAnyCbf() ||
+                     Restrictions::Get().disable_transform_root_cbf);
+    }
+  }
+
   pic_data_.MarkUsedInPic(cu);
 
   if (cache_result.cacheable) {
@@ -685,14 +710,30 @@ CuEncoder::GetCuCostWithoutSplit(const CodingUnit &cu, const Qp &qp,
   return RdoCost(cost, ssd);
 }
 
+static void RecordJointChromaStatistics(const PictureData &pd,
+                                        const CodingUnit *cu) {
+  if (cu->GetSplit() != SplitType::kNone) {
+    for (CodingUnit *sub : const_cast<CodingUnit*>(cu)->GetSubCu()) {
+      if (sub) RecordJointChromaStatistics(pd, sub);
+    }
+    return;
+  }
+  if (pd.GetJointChroma() && !cu->GetSkipFlag() &&
+      pd.GetComponents(cu->GetCuTree()).size() > 1) {
+    JointChromaStatisticsRecord(cu->GetJointChromaMode());
+  }
+}
+
 void CuEncoder::WriteCtu(int rsaddr, SyntaxWriter *writer) {
   if (EncoderSettings::kEncoderCountActualWrittenBits) {
     writer->ResetBitCounting();
   }
   CodingUnit *ctu = pic_data_.GetCtu(CuTree::Primary, rsaddr);
+  RecordJointChromaStatistics(pic_data_, ctu);
   bool write_delta_qp = cu_writer_.WriteCtu(ctu, &pic_data_, writer);
   if (pic_data_.HasSecondaryCuTree()) {
     CodingUnit *ctu2 = pic_data_.GetCtu(CuTree::Secondary, rsaddr);
+    RecordJointChromaStatistics(pic_data_, ctu2);
     write_delta_qp |= cu_writer_.WriteCtu(ctu2, &pic_data_, writer);;
   }
 
@@ -714,6 +755,37 @@ void CuEncoder::WriteCtu(int rsaddr, SyntaxWriter *writer) {
 
   if (Restrictions::Get().disable_ext_implicit_last_ctu) {
     writer->WriteEndOfSlice(false);
+  }
+}
+
+bool CuEncoder::IsJointChromaCandidate(const CodingUnit *cu) const {
+  // The CU must carry both chroma planes (single tree, or the chroma tree of
+  // an intra picture).
+  return pic_data_.GetComponents(cu->GetCuTree()).size() > 1;
+}
+
+void CuEncoder::PredictChromaForJoint(CodingUnit *cu) {
+  const YuvComponent comp_u = YuvComponent::kU;
+  const YuvComponent comp_v = YuvComponent::kV;
+  if (cu->IsIntra()) {
+    IntraPrediction::RefState ref_state_u;
+    IntraPrediction::RefState ref_state_v;
+    intra_search_.FillReferenceState(*cu, comp_u, rec_pic_, &ref_state_u);
+    intra_search_.FillReferenceState(*cu, comp_v, rec_pic_, &ref_state_v);
+    SampleBuffer &pred_u = GetPredBuffer(comp_u);
+    SampleBuffer &pred_v = GetPredBuffer(comp_v);
+    intra_search_.Predict(cu->GetIntraMode(comp_u), *cu, comp_u, ref_state_u,
+                          rec_pic_, &pred_u);
+    intra_search_.Predict(cu->GetIntraMode(comp_v), *cu, comp_v, ref_state_v,
+                          rec_pic_, &pred_v);
+  } else {
+    // The inter chroma prediction depends only on the already selected
+    // motion information, never on the residual.
+    inter_search_.CalculateMV(cu);
+    SampleBuffer &pred_u = GetPredBuffer(comp_u);
+    SampleBuffer &pred_v = GetPredBuffer(comp_v);
+    inter_search_.MotionCompensation(*cu, comp_u, &pred_u);
+    inter_search_.MotionCompensation(*cu, comp_v, &pred_v);
   }
 }
 
