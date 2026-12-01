@@ -32,6 +32,9 @@ See each header file for documentation.
 - `yocto/yocto_trace.{h,cpp}`: path tracing of surfaces and hairs supporting
   area and environment illumination, microfacet GGX and subsurface scattering,
   multiple importance sampling
+- `yocto/yocto_smc.{h,cpp}`: off-screen sequential Monte Carlo (annealed
+  particle) light transport over deterministic primary-sample-vector paths,
+  with a stateful `SMCRenderer` and a standalone single-level kernel
 - `yocto/yocto_sceneio.{h,cpp}`: image, shape and scene serialization
 - `yocto/yocto_modelio.{h,cpp}`: low-level parsing and writing for 
   Ply, Obj, Stl formats
@@ -123,3 +126,127 @@ Yocto/GL optionally supports the use of Intel's Open Image Denoise for denoising
 See the main CMake file for how to link to it. Open Image Denoise support
 is enabled by defining the cmake option `YOCTO_DENOISE`.
 OIDN needs to be installed separately.
+
+## Sequential Monte Carlo transport (`yocto_smc`)
+
+`yocto/yocto_smc.{h,cpp}` adds an off-screen annealed sequential Monte Carlo
+(particle filter) light transport estimator. It never selects bright pixels
+from an existing image and never calibrates exposure against a path-traced
+reference: every result is produced from the original primary-sample-space
+light transport integral.
+
+### Primary sample measure
+
+The deterministic path map `F(u) -> (pixel, linear RGB)` is a pure function of
+a fixed-size primary sample vector `u` in the unit cube `C = [0,1)^D`, with
+`D = 4 + 3*maxBounces`. Components `u0,u1` are whole-film normalized film
+coordinates and the pixel is `floor(W*u0), floor(H*u1)` (no tent filter);
+`u2,u3` are aperture coordinates consumed through Yocto's `sample_disk`.
+Each bounce owns exactly three components: one material-branch component and
+two direction components; values unused by a specular reflection still belong
+to that bounce and are never borrowed by another one. No hidden RNG is
+consumed, so the same vector always gives the same pixel and RGB.
+
+The production map in `smc_eval_path` is a finite-depth naive-style path that
+uses the original perspective camera (`eval_camera`), the scene BVH
+(`intersect_scene_bvh`), the material BSDFs (`sample_matte`/`sample_matte_pdf`
+for matte surfaces, `sample_reflective`/`sample_reflective_pdf` for
+roughness-0 mirrors), emissive surface hits and the constant emissive
+environment. Russian roulette and explicit light selection are not used;
+events are capped at `maxBounces`. Only opaque, untextured triangle scenes
+with matte or roughness-0 reflective materials, finite nonnegative
+emission/albedo in `[0,1]`, a constant environment and a perspective camera
+are accepted by `smc_validate_scene`; the legacy trace interfaces keep their
+full generality.
+
+The per-pixel image is the primary-sample-space integral
+
+```
+I_p = W H * integral_C 1[p(u)=p] F(u) du.
+```
+
+### Annealing, resampling and mutation
+
+With luminance `L = 0.2126 r + 0.7152 g + 0.0722 b` and a strictly positive
+finite `epsilon`, the annealed targets are `gamma_t(u) = h(u)^beta_t` with
+`h = epsilon + L`, a strictly increasing temperature table from `beta_0 = 0`
+to `beta_T = 1`. Each level:
+
+1. computes incremental log importance weights
+   `G_t(u) = (beta_t-beta_{t-1}) log h(u)` on the pre-level population;
+2. estimates the partition ratio
+   `r_t = (1/N) sum_i exp(G_t(u_i))`, hence `Z_t = Z_{t-1} r_t`, with
+   `Z_0 = 1` (all products tracked in log space with log-sum-exp);
+3. draws exactly `N` multinomial ancestors from the normalized weights and
+   copies the *whole* particle state (vector, pixel, RGB, h) per ancestor;
+4. applies the requested number of wrapping symmetric Metropolis random
+   walks, perturbing every dimension independently by
+   `Uniform[-width,width]` modulo 1 and accepting with
+   `min(1, gamma_t(u')/gamma_t(u))`. A rejection restores the whole state;
+   the proposal random stream always advances.
+
+### Final weights and full-image normalization
+
+Let `Z_hat_T = product_t r_hat_t`. The final particles are approximately
+drawn from `gamma_T/Z_T`, so `(1/N) sum g(u_i)/gamma_T(u_i)` estimates
+`(1/Z_T) integral g du` for any statistic `g`. Multiplying the estimated
+normalizing constant back gives the self-normalized, unbiased-in-mean pixel
+estimator
+
+```
+I_hat_p = Z_hat_T * (W H / N) *
+          sum_i 1[p_i=p] F(u_i) / h(u_i)^beta_T.
+```
+
+`epsilon` enters only the annealing target and the inverse target weight; it
+is never added to the output color. On an all-black domain `h = epsilon` is
+constant, `Z_hat_T = epsilon`, and the `1/h` weight cancels it exactly so the
+image is zero. Each completed population contributes exactly one such
+estimate; multiple independent populations (whose random streams are
+deterministic functions of the seed and the round number) are averaged
+arithmetically. A finite population produces variance, not a systematic
+normalization bias.
+
+### State, diagnostics and call order
+
+`SMCRenderer` owns its independent state: a frozen copy of the scene and its
+BVH are built at construction, so the caller must keep the source scene alive
+and unchanged for the renderer's lifetime, and rebuilding a renderer clears
+all history. Each `advance()` completes exactly one temperature level and
+returns either `level_completed` (film untouched) or `population_completed`
+(the one and only film submission of that round); the next call starts a
+fresh uniform population. Incomplete populations never change the visible
+image. A failed deterministic callback (non-finite/negative RGB or an
+out-of-range pixel) throws and commits nothing: particles, film and the
+random stream are unchanged and the repaired callback retries with the same
+decisions. The generic `smc_engine` and the standalone `smc_advance_level`
+kernel expose the same machinery for any user supplied deterministic map.
+
+Data-owning read-only snapshots (`smc_snapshot`) expose the pre-level
+population, every incremental weight and partition-ratio estimate, ancestor
+indices, the post-resampling states, each Metropolis proposal with its
+acceptance decision (storage may be capped, aggregate counts never are), the
+cumulative log partition estimate, kernel evaluation counts and the final
+per-pixel contribution. Toggling diagnostics consumes no extra random
+numbers. Different renderer instances share no mutable state, so interleaved
+advances of independent instances are bit-for-bit identical to advancing each
+one straight.
+
+### Dependencies and example
+
+The SMC code, its checks (`checks/smc_transport.cpp`, registered with
+`TASK_CHECK`/`task_cases` in the `bridge`, `mutation`, `film` and
+`transport` groups) and the example use only C++17 and sources already in
+this tree. The example takes an output directory:
+
+```
+bin/task_example <output-dir>     # writes <output-dir>/smc.pfm
+```
+
+It drives the production `SMCRenderer` through one `advance()` per
+temperature level until `population_completed`, repeats for several
+independent populations, and writes a small linear RGB PFM with at least one
+nonzero pixel. The checks build with the CMake target `task_target`; the full
+harness is `bash task_support/run.sh target`, which also re-runs the original
+CPU path-tracing baseline.
+

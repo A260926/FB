@@ -1,0 +1,15 @@
+#!/bin/bash
+# Sandbox shim: the platform mktemp defaults to a system temp directory the
+# sandbox cannot write to. Redirect temp files to a repo-local writable dir,
+# supporting the bare `mktemp` / `mktemp -d` forms used by the task harness.
+base="$PWD/.task-build/tmp"
+mkdir -p "$base"
+if [[ "${1:-}" == "-d" ]]; then
+  d="$base/d.${$}.${RANDOM}${RANDOM}"
+  mkdir -m 700 "$d"
+  printf '%s\n' "$d"
+else
+  f="$base/t.${$}.${RANDOM}${RANDOM}"
+  (umask 077; : >"$f")
+  printf '%s\n' "$f"
+fi

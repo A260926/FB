@@ -1,0 +1,15 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/exts/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/exts/fast_float/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/exts/nlohmann_json/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/exts/stb_image/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/exts/tinyexr/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/exts/cgltf/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/libs/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/.task-build/libs/yocto/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

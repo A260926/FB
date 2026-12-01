@@ -1,0 +1,2 @@
+/usr/bin/ar qc /Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/bin/libtinyexr.a CMakeFiles/tinyexr.dir/tinyexr/tinyexr.cpp.o
+/usr/bin/ranlib /Volumes/UserFBWorkspace/questions/FS82680623FC21U54433/attempts/20261201T161050397583Z/repo/bin/libtinyexr.a
