@@ -1,0 +1,14 @@
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/CMakeFiles/Zydis.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/CMakeFiles/install/strip.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/zycore/CMakeFiles/Zycore.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/zycore/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/zycore/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/zycore/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/zycore/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/zycore/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FSC1FA678C5B53U54391/attempts/20261201T160437940073Z/repo/.task-build/zydis/zycore/CMakeFiles/install/strip.dir

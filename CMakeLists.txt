@@ -227,6 +227,7 @@ target_sources("Zydis"
         "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/MetaInfo.h"
         "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/Mnemonic.h"
         "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/Register.h"
+        "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/SecretFlow.h"
         "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/SharedTypes.h"
         "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/ShortString.h"
         "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/Status.h"
@@ -248,8 +249,11 @@ if (ZYDIS_FEATURE_DECODER)
             "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/Decoder.h"
             "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/DecoderTypes.h"
             "${CMAKE_CURRENT_LIST_DIR}/include/Zydis/Internal/DecoderData.h"
+            "${CMAKE_CURRENT_LIST_DIR}/src/SecretFlowInternal.h"
             "src/Decoder.c"
-            "src/DecoderData.c")
+            "src/DecoderData.c"
+            "src/SecretControl.c"
+            "src/SecretFlow.c")
     if (ZYDIS_FEATURE_ENCODER)
         target_sources("Zydis"
             PRIVATE
@@ -358,6 +362,12 @@ if (ZYDIS_BUILD_EXAMPLES AND NOT ZYAN_NO_LIBC)
         _add_example("EncodeMov" "EncodeMov.c" "Encoder")
         _add_example("EncodeFromScratch" "EncodeFromScratch.c" "Encoder")
         _add_example("RewriteCode" "RewriteCode.c" "Encoder")
+    endif ()
+
+    if (ZYDIS_FEATURE_DECODER)
+        # Secret-flow analysis demo (task feature; built directly by
+        # task_support/run.sh as well, independent of ZYDIS_BUILD_EXAMPLES).
+        _add_example("SecretFlowDemo" "secret_flow.c" "Decoder")
     endif ()
 endif ()
 
