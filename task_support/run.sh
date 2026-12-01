@@ -6,7 +6,7 @@ if [[ $mode == target ]]; then test -s checks/s3m_fm.c; fi
 bash task_support/build.sh
 if [[ $mode == target ]]; then
   cc -std=c99 -O2 -I. $(cat task_support/sources.list) task_support/driver.c checks/s3m_fm.c -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/ibxm-target.XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

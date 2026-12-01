@@ -3,6 +3,7 @@
 #include "string.h"
 
 #include "ibxm.h"
+#include "s3m_fm.h"
 
 const char *IBXM_VERSION = "ibxm/ac mod/xm/s3m replay 20260303 (c)mumart@gmail.com";
 
@@ -42,6 +43,7 @@ struct channel {
 	struct instrument *instrument;
 	struct sample *sample;
 	struct note note;
+	struct s3m_fm_voice *fm; /* non-NULL for S3M FM (channel setting 16..24) */
 	int id, key_on, random_seed, pl_row;
 	int sample_off, sample_idx, sample_fra, freq, ampl, pann;
 	int volume, panning, fadeout_vol, vol_env_tick, pan_env_tick;
@@ -64,6 +66,7 @@ struct replay {
 	char **play_count;
 	struct channel *channels;
 	struct module *module;
+	struct s3m_fm_engine *fm; /* per-replay independent OPL cores for FM channels */
 };
 
 static int exp_2( int x ) {
@@ -235,6 +238,7 @@ void dispose_module( struct module *module ) {
 	int idx, sam;
 	struct instrument *instrument;
 	free( module->default_panning );
+	free( module->fm_channels );
 	free( module->sequence );
 	if( module->patterns ) {
 		for( idx = 0; idx < module->num_patterns; idx++ ) {
@@ -485,10 +489,10 @@ static struct module* module_load_xm( struct data *data, char *message ) {
 static struct module* module_load_s3m( struct data *data, char *message ) {
 	int idx, module_data_idx, inst_offset, flags;
 	int version, sixteen_bit, tune, signed_samples;
-	int stereo_mode, default_pan, channel_map[ 32 ];
+	int stereo_mode, default_pan, channel_map[ 32 ], channel_fm[ 32 ];
 	int sample_offset, sample_length, loop_start, loop_length;
 	int pat_offset, note_offset, row, chan, token;
-	int key, ins, volume, effect, param, panning;
+	int key, ins, volume, effect, param, panning, reg;
 	char *pattern_data;
 	struct instrument *instrument;
 	struct sample *sample;
@@ -516,8 +520,27 @@ static struct module* module_load_s3m( struct data *data, char *message ) {
 		default_pan = data_u8( data, 53 ) == 0xFC;
 		for( idx = 0; idx < 32; idx++ ) {
 			channel_map[ idx ] = -1;
+			channel_fm[ idx ] = 0;
 			if( data_u8( data, 64 + idx ) < 16 ) {
+				/* PCM channel slot. */
 				channel_map[ idx ] = module->num_channels++;
+			} else if( data_u8( data, 64 + idx ) >= 16
+				&& data_u8( data, 64 + idx ) <= 24 ) {
+				/* FM (OPL) channel slot, settings 16..24.  Each compacted
+				   channel gets its own OPL2 core/voice in the replay. */
+				channel_map[ idx ] = module->num_channels++;
+				channel_fm[ idx ] = 1;
+			}
+		}
+		module->fm_channels = calloc( module->num_channels > 0 ? module->num_channels : 1,
+			sizeof( unsigned char ) );
+		if( !module->fm_channels ) {
+			dispose_module( module );
+			return NULL;
+		}
+		for( idx = 0; idx < 32; idx++ ) {
+			if( channel_map[ idx ] >= 0 && channel_fm[ idx ] ) {
+				module->fm_channels[ channel_map[ idx ] ] = 1;
 			}
 		}
 		module_data_idx = 96 + module->sequence_len;
@@ -556,7 +579,30 @@ static struct module* module_load_s3m( struct data *data, char *message ) {
 			inst_offset = data_u16le( data, module_data_idx ) << 4;
 			module_data_idx += 2;
 			data_ascii( data, inst_offset + 48, 28, instrument->name );
-			if( data_u8( data, inst_offset ) == 1 && data_u16le( data, inst_offset + 76 ) == 0x4353 ) {
+			if( data_u8( data, inst_offset ) == 2
+				&& data_u8( data, inst_offset + 76 ) == 'S'
+				&& data_u8( data, inst_offset + 77 ) == 'C'
+				&& data_u8( data, inst_offset + 78 ) == 'R'
+				&& data_u8( data, inst_offset + 79 ) == 'I' ) {
+				/* S3M type-2 FM instrument with the "SCRI" marker.  Bytes
+				   16..26 hold the modulator/carrier 20/40/60/80/E0 register
+				   values followed by the C0 feedback/connection byte. */
+				instrument->fm = 1;
+				for( reg = 0; reg < 11; reg++ ) {
+					instrument->fm_regs[ reg ] =
+						( unsigned char ) data_u8( data, inst_offset + 16 + reg );
+				}
+				/* Instrument default volume at byte 28. */
+				sample->volume = data_u8( data, inst_offset + 28 );
+				/* C2 speed at byte 32; zero means the S3M default 8363. */
+				instrument->fm_c2spd = ( int ) data_u32le( data, inst_offset + 32 );
+				if( instrument->fm_c2spd == 0 ) {
+					instrument->fm_c2spd = module->c2_rate;
+				}
+				tune = ( log_2( instrument->fm_c2spd ) - log_2( module->c2_rate ) ) * 12;
+				sample->rel_note = tune >> FP_SHIFT;
+				sample->fine_tune = ( tune & FP_MASK ) >> ( FP_SHIFT - 7 );
+			} else if( data_u8( data, inst_offset ) == 1 && data_u16le( data, inst_offset + 76 ) == 0x4353 ) {
 				sample_offset = ( data_u8( data, inst_offset + 13 ) << 20 )
 					+ ( data_u16le( data, inst_offset + 14 ) << 4 );
 				sample_length = data_u32le( data, inst_offset + 16 );
@@ -1070,6 +1116,10 @@ static void channel_retrig_vol_slide( struct channel *channel ) {
 		if( channel->volume > 64 ) {
 			channel->volume = 64;
 		}
+		if( channel->fm && channel->instrument->fm ) {
+			/* Q retrigger must genuinely re-key the OPL voice. */
+			s3m_fm_voice_retrigger( channel->fm );
+		}
 	}
 }
 
@@ -1139,7 +1189,11 @@ static void channel_trigger( struct channel *channel ) {
 	}
 	if( channel->note.key > 0 ) {
 		if( channel->note.key > 96 ) {
+			/* S3M note 0xFE: key off; the FM core releases its envelope. */
 			channel->key_on = 0;
+			if( channel->fm && channel->instrument->fm ) {
+				s3m_fm_voice_key_off( channel->fm );
+			}
 		} else {
 			porta = ( channel->note.volume & 0xF0 ) == 0xF0 ||
 				channel->note.effect == 0x03 || channel->note.effect == 0x05 ||
@@ -1177,6 +1231,11 @@ static void channel_trigger( struct channel *channel ) {
 					channel->tremolo_phase = 0;
 				}
 				channel->retrig_count = channel->av_count = 0;
+				if( channel->fm && channel->instrument->fm ) {
+					/* New FM note: key-off + timbre write now; the pitch and
+					   key-on are completed by the calculate_freq hook. */
+					s3m_fm_voice_attack( channel->fm, channel->instrument->fm_regs );
+				}
 			}
 		}
 	}
@@ -1234,10 +1293,18 @@ static void channel_calculate_freq( struct channel *channel ) {
 		}
 		channel->freq = channel->replay->module->c2_rate * 1712 / per;
 	}
+	if( channel->fm ) {
+		/* Track the existing tracker pitch; the adapter converts freq/32 to
+		   the OPL f-number and completes any pending attack key sequence. */
+		s3m_fm_voice_pitch( channel->fm, channel->freq );
+	}
 }
 
 static void channel_calculate_ampl( struct channel *channel ) {
-	int vol, range, env_pan = 32, env_vol = channel->key_on ? 64 : 0;
+	int vol, range, env_pan = 32;
+	/* FM voices carry their own envelope inside the OPL core; the PCM
+	   key_on zeroing must not mute the FM overlay during release. */
+	int env_vol = channel->fm ? 64 : ( channel->key_on ? 64 : 0 );
 	if( channel->instrument->vol_env.enabled ) {
 		env_vol = envelope_calculate_ampl( &channel->instrument->vol_env, channel->vol_env_tick );
 	}
@@ -1470,6 +1537,9 @@ static void channel_row( struct channel *channel, struct note *note ) {
 			break;
 		case 0x14: /* Key Off. */
 			channel->key_on = 0;
+			if( channel->fm && channel->instrument->fm ) {
+				s3m_fm_voice_key_off( channel->fm );
+			}
 			break;
 		case 0x15: /* Set Envelope Tick. */
 			channel->vol_env_tick = channel->pan_env_tick = channel->note.param & 0xFF;
@@ -1828,8 +1898,15 @@ void replay_set_sequence_pos( struct replay *replay, int pos ) {
 		replay->play_count[ 0 ] = calloc( module_init_play_count( module, NULL ), sizeof( char ) );
 		module_init_play_count( module, replay->play_count );
 	}
+	if( replay->fm ) {
+		/* Reset all independent OPL cores and FM event state. */
+		s3m_fm_engine_reset( replay->fm );
+	}
 	for( idx = 0; idx < module->num_channels; idx++ ) {
 		channel_init( &replay->channels[ idx ], replay, idx );
+		if( replay->fm && module->fm_channels && module->fm_channels[ idx ] ) {
+			replay->channels[ idx ].fm = s3m_fm_engine_voice( replay->fm, idx );
+		}
 	}
 	memset( replay->ramp_buf, 0, 128 * sizeof( int ) );
 	replay_tick( replay );
@@ -1841,6 +1918,7 @@ void dispose_replay( struct replay *replay ) {
 		free( replay->play_count[ 0 ] );
 		free( replay->play_count );
 	}
+	s3m_fm_engine_destroy( replay->fm );
 	free( replay->ramp_buf );
 	free( replay->channels );
 	free( replay );
@@ -1855,7 +1933,9 @@ struct replay* new_replay( struct module *module, int sample_rate, int interpola
 		replay->interpolation = interpolation;
 		replay->ramp_buf = calloc( 128, sizeof( int ) );
 		replay->channels = calloc( module->num_channels, sizeof( struct channel ) );
-		if( replay->ramp_buf && replay->channels ) {
+		replay->fm = s3m_fm_engine_create( module->num_channels, sample_rate,
+			module->fm_channels );
+		if( replay->ramp_buf && replay->channels && replay->fm ) {
 			replay_set_sequence_pos( replay, 0 );
 		} else {
 			dispose_replay( replay );
@@ -1894,8 +1974,14 @@ int replay_seek( struct replay *replay, int sample_pos ) {
 	tick_len = calculate_tick_len( replay->tempo, replay->sample_rate );
 	while( ( sample_pos - current_pos ) >= tick_len ) {
 		for( idx = 0; idx < replay->module->num_channels; idx++ ) {
-			channel_update_sample_idx( &replay->channels[ idx ],
-				tick_len * 2, replay->sample_rate * 2 );
+			if( replay->channels[ idx ].fm ) {
+				/* Silent advance must still run the real OPL frames so the
+				   FM state after seeking matches linear playback. */
+				s3m_fm_voice_render( replay->channels[ idx ].fm, NULL, tick_len );
+			} else {
+				channel_update_sample_idx( &replay->channels[ idx ],
+					tick_len * 2, replay->sample_rate * 2 );
+			}
 		}
 		current_pos += tick_len;
 		replay_tick( replay );
@@ -1927,13 +2013,20 @@ static void downsample( int *buf, int count ) {
    Individual channels may be excluded using the mute bitmask. */
 int replay_get_audio( struct replay *replay, int *mix_buf, int mute ) {
 	struct channel *channel;
-	int idx, num_channels, tick_len = calculate_tick_len( replay->tempo, replay->sample_rate );
+	struct s3m_fm_voice *fm_voice;
+	int idx, i, num_channels, tick_len = calculate_tick_len( replay->tempo, replay->sample_rate );
+	int mute_mask = mute;
 	/* Clear output buffer. */
 	memset( mix_buf, 0, ( tick_len + 65 ) * 4 * sizeof( int ) );
-	/* Resample. */
+	/* Resample.  FM channels are synthesised by their own OPL cores below and
+	   never touch the PCM resampler/dummy sample. */
 	num_channels = replay->module->num_channels;
 	for( idx = 0; idx < num_channels; idx++ ) {
 		channel = &replay->channels[ idx ];
+		if( channel->fm ) {
+			mute >>= 1;
+			continue;
+		}
 		if( !( mute & 1 ) ) {
 			channel_resample( channel, mix_buf, 0, ( tick_len + 65 ) * 2,
 				replay->sample_rate * 2, replay->interpolation );
@@ -1943,6 +2036,28 @@ int replay_get_audio( struct replay *replay, int *mix_buf, int mute ) {
 	}
 	downsample( mix_buf, tick_len + 64 );
 	replay_volume_ramp( replay, mix_buf, tick_len );
+	/* FM overlay: advance each independent OPL core exactly once for this
+	   delivered tick frame (tick_len samples; the PCM lookahead preview is not
+	   sent to FM) and mix the core left output with the original gain/pan
+	   fixed-point algorithm.  Muting only suppresses the overlay; the cores
+	   have already advanced and the tracker clock below keeps running. */
+	for( idx = 0; idx < num_channels; idx++ ) {
+		channel = &replay->channels[ idx ];
+		fm_voice = channel->fm;
+		if( !fm_voice ) {
+			continue;
+		}
+		s3m_fm_voice_render( fm_voice, NULL, tick_len );
+		fm_voice->last_l_gain = ( channel->ampl * ( 255 - channel->pann ) ) >> 8;
+		fm_voice->last_r_gain = ( channel->ampl * channel->pann ) >> 8;
+		if( !( ( mute_mask >> idx ) & 1 ) ) {
+			for( i = 0; i < tick_len; i++ ) {
+				int y = fm_voice->frame[ i ];
+				mix_buf[ i * 2     ] += ( y * fm_voice->last_l_gain ) >> FP_SHIFT;
+				mix_buf[ i * 2 + 1 ] += ( y * fm_voice->last_r_gain ) >> FP_SHIFT;
+			}
+		}
+	}
 	replay_tick( replay );
 	return tick_len;
 }
@@ -1955,4 +2070,55 @@ int replay_get_sequence_pos( struct replay *replay ) {
 /* Returns the currently playing row in the pattern. */
 int replay_get_row( struct replay *replay ) {
 	return replay->row;
+}
+
+/* Returns the per-channel FM voice (own OPL core / trace state), or NULL. */
+struct s3m_fm_voice* replay_fm_voice( struct replay *replay, int chan ) {
+	if( !replay || !replay->fm || chan < 0
+		|| chan >= replay->module->num_channels ) {
+		return NULL;
+	}
+	return s3m_fm_engine_voice( replay->fm, chan );
+}
+
+/* Returns 1 if compacted module channel chan is an FM channel. */
+int replay_fm_is_fm( struct replay *replay, int chan ) {
+	struct s3m_fm_voice *voice = replay_fm_voice( replay, chan );
+	return voice && voice->is_fm;
+}
+
+/* Copies the most recent delivered FM core-left frame for channel chan. */
+int replay_fm_frame( struct replay *replay, int chan, short *out, int max_samples ) {
+	struct s3m_fm_voice *voice = replay_fm_voice( replay, chan );
+	int count;
+	if( !voice || !voice->is_fm || voice->frame_len <= 0 || max_samples <= 0 ) {
+		return 0;
+	}
+	count = voice->frame_len < max_samples ? voice->frame_len : max_samples;
+	if( out ) {
+		memcpy( out, voice->frame, ( size_t ) count * sizeof( short ) );
+	}
+	return count;
+}
+
+/* Enables/disables the FM register-write timeline recording. */
+void replay_fm_set_trace( struct replay *replay, int on ) {
+	if( replay && replay->fm ) {
+		s3m_fm_engine_set_trace( replay->fm, on );
+	}
+}
+
+/* Returns the fixed-point overlay gains used by the last FM frame. */
+int replay_fm_overlay_gain( struct replay *replay, int chan, int *l_gain, int *r_gain ) {
+	struct s3m_fm_voice *voice = replay_fm_voice( replay, chan );
+	if( !voice || !voice->is_fm ) {
+		return 0;
+	}
+	if( l_gain ) {
+		*l_gain = voice->last_l_gain;
+	}
+	if( r_gain ) {
+		*r_gain = voice->last_r_gain;
+	}
+	return voice->frame_len;
 }
