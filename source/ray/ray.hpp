@@ -19,7 +19,7 @@ public:
     glm::dvec3 start, direction, inv_direction;
     double medium_ior;
     double refraction_scale = 1.0;
-    bool dirac_delta = false, refraction = false;
+    bool dirac_delta = false, refraction = false, zero_contribution = false;
     uint16_t depth = 0, diffuse_depth = 0;
 
     int refraction_level = 0;

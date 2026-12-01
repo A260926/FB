@@ -51,6 +51,18 @@ Interaction::Interaction(const Intersection &isect, const Ray &ray, double exter
     selectType();
 
     dirac_delta = type != DIFFUSE && !material->rough_specular;
+
+    if (material->glints && material->glints->valid())
+    {
+        glint_hit = material->glints->query(position);
+
+        // A glint material is a metal reflector: its glint field replaces the
+        // rough specular reflection entirely.
+        dirac_delta = false;
+        R = 1.0;
+        T = 0.0;
+        type = REFLECT;
+    }
 }
 
 bool Interaction::sampleBSDF(glm::dvec3& bsdf_absIdotN, double& pdf, Ray& new_ray, bool flux) const
@@ -58,9 +70,18 @@ bool Interaction::sampleBSDF(glm::dvec3& bsdf_absIdotN, double& pdf, Ray& new_ra
     new_ray = Ray(*this);
 
     glm::dvec3 wi = shading_cs.to(new_ray.direction);
-    
+
     if ((new_ray.refraction && wi.z >= 0.0) || (!new_ray.refraction && wi.z <= 0.0))
     {
+        if (material->glints && material->glints->valid())
+        {
+            // A glint reflection that landed in the back hemisphere is one
+            // zero-contribution sample for this path.
+            new_ray.zero_contribution = true;
+            pdf = 0.0;
+            bsdf_absIdotN = glm::dvec3(0.0);
+            return false;
+        }
         return false;
     }
 
@@ -97,10 +118,28 @@ glm::dvec3 Interaction::BSDF(const glm::dvec3& wo, const glm::dvec3& wi, double 
             if (n1 < n2) cos_theta = -cos_theta;
         }
     }
+    if (material->glints && wi.z > 0.0)
+    {
+        cos_theta = glm::dot(wo, glm::normalize(wo + wi));
+    }
 
     // Full specular reflect probability
     if (material->perfect_mirror || material->complex_ior)
     {
+        if (material->glints && material->glints->valid())
+        {
+            // The glint slice is a metal.  Its field replaces the rough
+            // specular D; existing metal Fresnel still applies and there is
+            // no dielectric reflection/transmission branch.
+            glm::dvec3 brdf = material->glintReflection(wi, wo, shading_cs.from(wi),
+                                                        shading_cs.from(wo), glint_hit, pdf);
+            if (material->complex_ior)
+            {
+                brdf *= Fresnel::conductor(n1, material->complex_ior.get(), cos_theta);
+            }
+            return brdf;
+        }
+
         glm::dvec3 brdf = material->specularReflection(wi, wo, pdf);
         if (material->complex_ior)
         {
@@ -184,6 +223,29 @@ void Interaction::selectType()
 
 glm::dvec3 Interaction::specularNormal() const
 {
+    if (material->glints && material->glints->valid())
+    {
+        if (!glint_normal_sampled)
+        {
+            // Three decorrelated draws: the angular cell and two in-cell
+            // coordinates.  Dim::INTERACTION (the third of these) is never read
+            // for a glint material because selectType() forces a reflection,
+            // and Dim::ABSORB stays free for Russian roulette.
+            auto u = Sampler::get<Dim::BSDF, 3>();
+
+            glm::dvec3 m;
+            if (!material->glints->sampleNormal(glint_hit, u[0], u[1], u[2], m))
+            {
+                // Zero-count field: no valid flake direction.  Signal a missed
+                // sample with a degenerate normal; the caller produces a
+                // zero-contribution ray.
+                return glm::dvec3(0.0);
+            }
+            glint_normal = m;
+            glint_normal_sampled = true;
+        }
+        return glint_normal;
+    }
     if (material->rough_specular)
     {
         auto u = Sampler::get<Dim::BSDF, 2>();

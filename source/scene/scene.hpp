@@ -46,6 +46,8 @@ private:
 
     void computeBoundingBox();
 
+    void validateGlintSurfaces();
+
     void parseOBJ(const std::filesystem::path &path,
                   std::vector<glm::dvec3> &vertices,
                   std::vector<glm::dvec3> &normals,

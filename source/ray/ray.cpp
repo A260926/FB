@@ -13,19 +13,44 @@ Ray::Ray(const glm::dvec3& start, const glm::dvec3& end)
 Ray::Ray(const glm::dvec3& start, const glm::dvec3& direction, double medium_ior)
     : start(start), direction(direction), inv_direction(1.0 / direction), medium_ior(medium_ior) { }
 
-Ray::Ray(const Interaction &ia) : 
+Ray::Ray(const Interaction &ia) :
     depth(ia.ray.depth + 1), diffuse_depth(ia.ray.diffuse_depth),
     refraction_scale(ia.ray.refraction_scale), start(ia.position),
-    refraction_level(ia.ray.refraction_level), dirac_delta(ia.dirac_delta)
+    refraction_level(ia.ray.refraction_level), dirac_delta(ia.dirac_delta),
+    zero_contribution(ia.ray.zero_contribution)
 {
+    if (ia.type == Interaction::REFLECT && ia.material->glints && ia.material->glints->valid())
+    {
+        // The importance-carrying glint sample.  Its PDF is the discrete glint
+        // NDF proposal's, and the BSDF weight is computed against that same
+        // proposal in sampleBSDF.
+        dirac_delta = false;
+    }
     switch (ia.type)
     {
         case Interaction::REFLECT:
         {
             glm::dvec3 specular_normal = ia.specularNormal();
+            if (glm::dot(specular_normal, specular_normal) == 0.0)
+            {
+                // Glint field produced no sample (C = 0): a zero-contribution
+                // path.  The ray is flagged and carries no energy.
+                direction = ia.ray.direction;
+                medium_ior = ia.n1;
+                zero_contribution = true;
+                break;
+            }
             direction = glm::reflect(ia.ray.direction, specular_normal);
             medium_ior = ia.n1;
             start += ia.normal * C::EPSILON;
+
+            if (ia.material->glints && glm::dot(direction, ia.normal) <= 0.0)
+            {
+                // Glint normal reflected the ray into the back hemisphere.
+                // This is a single zero-contribution sample; it is neither
+                // resampled nor renormalized.
+                zero_contribution = true;
+            }
             break;
         }
         case Interaction::REFRACT:

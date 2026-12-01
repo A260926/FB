@@ -41,7 +41,42 @@ glm::dvec3 Material::specularReflection(const glm::dvec3& wi, const glm::dvec3& 
     {
         PDF = 1.0;
         return specular_reflectance / std::abs(wi.z);
-    }        
+    }
+}
+
+glm::dvec3 Material::glintReflection(const glm::dvec3& wi, const glm::dvec3& wo,
+                                     const glm::dvec3& wi_world, const glm::dvec3& wo_world,
+                                     const Glints::Hit& hit, double& PDF) const
+{
+    if (wi.z <= 0.0 || wo.z <= 0.0 || !hit.valid || hit.C <= 0.0 || hit.area <= 0.0)
+    {
+        PDF = 0.0;
+        return glm::dvec3(0.0);
+    }
+
+    glm::dvec3 m = glm::normalize(wo + wi);
+    if (m.z <= 0.0)
+    {
+        PDF = 0.0;
+        return glm::dvec3(0.0);
+    }
+
+    glm::dvec3 m_world = glm::normalize(wo_world + wi_world);
+    int cell = glints->cellOf(m_world);
+    if (cell < 0)
+    {
+        PDF = 0.0;
+        return glm::dvec3(0.0);
+    }
+
+    double N = static_cast<double>(glints->flakeCount());
+    double D = hit.counts[cell] / (N * hit.area * C::PI * Glints::kAngularDelta);
+    double G = GGX::SmithG2(wi, wo, a);
+
+    double p_m = (hit.counts[cell] / hit.C) * m.z / (C::PI * Glints::kAngularDelta);
+    PDF = p_m / (4.0 * glm::dot(m, wo));
+
+    return specular_reflectance * (D * G / (4.0 * wo.z * wi.z));
 }
 
 glm::dvec3 Material::specularTransmission(const glm::dvec3& wi, const glm::dvec3& wo, double n1, 
@@ -188,6 +223,32 @@ void from_json(const nlohmann::json &j, Material &m)
     }
 
     m.computeProperties();
+
+    if (j.find("glints") != j.end())
+    {
+        if (m.transparency > C::EPSILON)
+        {
+            throw std::runtime_error("glints: transmission ('transparency') is not supported");
+        }
+        if (!m.complex_ior && !m.perfect_mirror)
+        {
+            throw std::runtime_error("glints: material must combine 'perfect_mirror' or a conductor 'ior'");
+        }
+        if (m.specular_roughness < 0.05 || m.specular_roughness > 1.0)
+        {
+            throw std::runtime_error("glints: 'specular_roughness' must be in [0.05, 1]");
+        }
+        if (m.emissive)
+        {
+            throw std::runtime_error("glints: emissive materials are not supported");
+        }
+        if (j.find("reflectance") != j.end() && glm::compMax(m.reflectance) > C::EPSILON)
+        {
+            throw std::runtime_error("glints: diffuse reflection ('reflectance') is not supported");
+        }
+
+        m.glints = Glints::Field::fromJson(j.at("glints"), m.specular_roughness);
+    }
 }
 
 void std::from_json(const nlohmann::json &j, std::shared_ptr<Material> &m)

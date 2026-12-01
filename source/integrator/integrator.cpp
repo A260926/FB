@@ -70,13 +70,18 @@ glm::dvec3 Integrator::sampleDirect(const Interaction& interaction, LightSample&
     if (!shadow_intersection || shadow_intersection.surface != ls.light)
     {
         return glm::dvec3(0.0);
-    }    
+    }
 
     double light_pdf = pow2(shadow_intersection.t) / (ls.light->area() * cos_light_theta);
 
     double bsdf_pdf;
     glm::dvec3 bsdf_absIdotN;
     if (!interaction.BSDF(bsdf_absIdotN, shadow_ray.direction, bsdf_pdf))
+    {
+        return glm::dvec3(0.0);
+    }
+
+    if (interaction.material->glints && interaction.glint_hit.C <= 0.0)
     {
         return glm::dvec3(0.0);
     }

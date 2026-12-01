@@ -1,8 +1,12 @@
 #pragma once
 
+#include <memory>
+
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <nlohmann/json.hpp>
+
+#include "glints.hpp"
 
 struct ComplexIOR;
 
@@ -27,16 +31,24 @@ public:
 
     glm::dvec3 diffuseReflection(const glm::dvec3& i, const glm::dvec3& o, double& PDF) const;
     glm::dvec3 specularReflection(const glm::dvec3& wi, const glm::dvec3& wo, double& PDF) const;
-    glm::dvec3 specularTransmission(const glm::dvec3& wi, const glm::dvec3& wo, double n1, 
+    glm::dvec3 specularTransmission(const glm::dvec3& wi, const glm::dvec3& wo, double n1,
                                     double n2, double& PDF, bool inside, bool flux) const;
 
     glm::dvec3 visibleMicrofacet(double u, double v, const glm::dvec3& o) const;
+
+    // Glint reflection replaces only the rough metal reflection.  The local
+    // vectors are in the shading frame (z = normal); the world vectors are
+    // used for the glint field's angular cells.
+    glm::dvec3 glintReflection(const glm::dvec3& wi_local, const glm::dvec3& wo_local,
+                               const glm::dvec3& wi_world, const glm::dvec3& wo_world,
+                               const Glints::Hit& hit, double& PDF) const;
 
     void computeProperties();
 
     glm::dvec3 reflectance, specular_reflectance, transmittance, emittance;
     double roughness, specular_roughness, ior, transparency;
     std::shared_ptr<ComplexIOR> complex_ior;
+    std::shared_ptr<Glints::Field> glints;
 
     bool rough, rough_specular, opaque, emissive, dirac_delta;
 

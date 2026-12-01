@@ -14,6 +14,7 @@
 #include <fstream>
 #include <sstream>
 #include <iostream>
+#include <stdexcept>
 
 Scene::Scene(const nlohmann::json& j)
 {
@@ -138,6 +139,8 @@ Scene::Scene(const nlohmann::json& j)
 
     computeBoundingBox();
 
+    validateGlintSurfaces();
+
     std::cout << "\nNumber of primitives: " << Format::largeNumber(surfaces.size()) << std::endl;
 
     if (j.find("bvh") != j.end())
@@ -148,9 +151,68 @@ Scene::Scene(const nlohmann::json& j)
     generateEmissives();
 }
 
-Intersection Scene::intersect(const Ray& ray) const
+void Scene::validateGlintSurfaces()
 {
-    Intersection intersection;
+    // A glint material is only supported on coplanar triangles whose geometric
+    // front matches axis_u x axis_v.  A material may span several such
+    // triangles (a shared plane); mixing planes under one material would make
+    // the world-space field inconsistent with the geometry.
+    struct Plane
+    {
+        glm::dvec3 normal;
+        double offset;
+    };
+    std::unordered_map<const Material*, Plane> planes;
+
+    constexpr double plane_tol = 1e-5;
+
+    for (const auto& surface : surfaces)
+    {
+        auto* material = surface->material.get();
+        if (!material || !material->glints || !material->glints->valid())
+        {
+            continue;
+        }
+
+        auto triangle = std::dynamic_pointer_cast<Surface::Triangle>(surface);
+        if (!triangle)
+        {
+            throw std::runtime_error("glints: only Triangle surfaces are supported");
+        }
+        if (triangle->hasVertexNormals())
+        {
+            throw std::runtime_error("glints: interpolated (smooth) vertex normals are not supported");
+        }
+
+        glm::dvec3 normal = glm::normalize(triangle->normal());
+        double offset = glm::dot(normal, (*triangle)(0.0, 0.0));
+        glm::dvec3 expected = material->glints->normal();
+
+        if (glm::dot(normal, expected) < 1.0 - plane_tol)
+        {
+            throw std::runtime_error(
+                "glints: triangle geometric front must match axis_u x axis_v");
+        }
+
+        auto it = planes.find(material);
+        if (it == planes.end())
+        {
+            planes.emplace(material, Plane{normal, offset});
+        }
+        else
+        {
+            if (glm::distance(normal, it->second.normal) > plane_tol ||
+                std::abs(offset - it->second.offset) > plane_tol)
+            {
+                throw std::runtime_error(
+                    "glints: all triangles of one material must be coplanar");
+            }
+        }
+    }
+}
+
+Intersection Scene::intersect(const Ray& ray) const
+{    Intersection intersection;
 
     if (bvh)
     {

@@ -85,6 +85,11 @@ namespace Surface
 
         glm::dvec3 normal() const;
 
+        bool hasVertexNormals() const
+        {
+            return N != nullptr;
+        }
+
     protected:
         virtual void computeArea();
         virtual void computeBoundingBox();

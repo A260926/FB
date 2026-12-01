@@ -41,6 +41,13 @@ glm::dvec3 PathTracer::sampleRay(Ray ray)
 
         throughput *= bsdf_absIdotN / ls.bsdf_pdf;
 
+        if (ray.zero_contribution)
+        {
+            // Back-facing glint reflection or empty glint sample: one
+            // zero-contribution path, never resampled.
+            return radiance;
+        }
+
         if (absorb(ray, throughput))
         {
             return radiance;
