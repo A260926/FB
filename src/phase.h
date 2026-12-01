@@ -30,10 +30,17 @@
 
 #include "codec2_fft.h"
 #include "comp.h"
+#include "sine.h"
 
 void sample_phase(MODEL *model, COMP filter_phase[], COMP A[]);
 void phase_synth_zero_order(int n_samp, MODEL *model, float *ex_phase,
                             COMP filter_phase[]);
+/* Same synthesis, but random excitation phases come from the supplied
+   callback.  Used by the pitch-preserving 700C stretcher so that instances do
+   not share the legacy global generator. */
+void phase_synth_zero_order_rng(int n_samp, MODEL *model, float *ex_phase,
+                                COMP filter_phase[], codec2_rand_cb rand_cb,
+                                void *rand_ctx);
 
 void mag_to_phase(float phase[], float Gdbfk[], int Nfft,
                   codec2_fft_cfg fwd_cfg, codec2_fft_cfg inv_cfg);

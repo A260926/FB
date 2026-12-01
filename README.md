@@ -138,6 +138,46 @@ An algorithm description can be found in `doc/codec2.pdf`.
 
 + `ofdm_*` are OFDM PSK HF modem command line programs (README_ofdm).
 
+## Pitch-Preserving 700C Playback Speed
+
+The 700C decoder can be time-scaled without decoding to PCM and resampling.
+`codec2_700c_stretch_*` (declared in `src/codec2.h`) consumes 4-byte 700C
+packets and generates 80 sample (10 ms) PCM sub-frames directly from the 700C
+spectral and pitch parameters, so the pitch follows the source while the
+playback speed changes.
+
+Parameters are addressed by a source coordinate `x` measured in Q16 units of
+10 ms, starting at 0.  Packet `j` provides the right end point of the source
+interval `[4j, 4j+4)`; its left end point is packet `j-1` (for `j = 0` the 700C
+initialisation state: 0 dB spectrum, unvoiced).  Twenty dB spectral values are
+interpolated linearly in `x`, as are `Wo` and voicing.  After each real 80
+point sub-frame `x` advances by the current step:
+
++ `65536` is 1x (default),
++ `32768` is 0.5x (half speed, pitch unchanged),
++ `131072` is 2x.
+
+`codec2_700c_stretch_set_step()` changes the step between renders; it takes
+effect on the next successful render and never alters already generated sound.
+`codec2_700c_stretch_push()` copies each packet and returns `1` when four
+packets are already queued ahead of the play head (retry later); a render that
+lacks the right end point for the current `x` returns `0` and produces no
+output.  Call `codec2_700c_stretch_finish()` once all packets have been pushed:
+the stretcher plays only up to `x < 4*N*65536`, then keeps returning `-2` and
+adds no tail.  All random phases use a per-instance xorshift32 seeded through
+`codec2_700c_stretch_create()`, so the same seed and step trajectory produce
+identical sound regardless of packet timing and independent of other instances.
+
+See `examples/stretch700c.c` for a complete half-speed example that writes
+`.task-build/stretch700c.pcm`:
+
+```
+cmake --build .task-build --target stretch700c
+./.task-build/examples/stretch700c
+```
+
+The legacy `codec2_encode()`/`codec2_decode()` path is unchanged.
+
 ## Building and Running Unit Tests
 
 CTest is used as a test framework, with support from [GNU Octave](https://www.gnu.org/software/octave/) scripts.

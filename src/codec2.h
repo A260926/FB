@@ -30,6 +30,8 @@
 #define __CODEC2__
 #include <codec2/version.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -112,6 +114,62 @@ float *codec2_enable_user_ratek(struct CODEC2 *codec2_state, int *K);
 // 700C post filter and equaliser
 void codec2_700c_post_filter(struct CODEC2 *codec2_state, bool en);
 void codec2_700c_eq(struct CODEC2 *codec2_state, bool en);
+
+/* Pitch-preserving streaming time-scale modification of the 700C bit stream.
+ *
+ * The stretcher consumes 4-byte 700C packets and produces 80 sample (10 ms)
+ * PCM sub-frames directly from the 700C parameter surface, never via a PCM
+ * resampler.  Source position x is measured in Q16 units of 10 ms and starts
+ * at 0.  Packet j supplies the right end point of the source interval
+ * [4j, 4j+4); its left end point is packet j-1, or for j = 0 the 700C
+ * initialisation state (0 dB spectrum, unvoiced).  After every real 80 point
+ * sub-frame x advances by the current step (default 65536 = 1x; the legal
+ * range 32768..131072 covers 0.5x..2x).  Changing the step takes effect on
+ * the next successful render and never alters already generated sound.
+ *
+ * push() takes ownership of a copy of the packet.  It returns 0 on success,
+ * 1 when four packets are already queued ahead of the play head, and -1 for
+ * invalid arguments.  render() returns 80 after writing 80 samples, 0 when
+ * the right end point for the current x is not available yet (the caller
+ * should supply more packets), -2 once the finished stream has been fully
+ * played, and -1 for invalid arguments (including capacity < 80).  A render
+ * call that does not return 80 leaves *pcm untouched.
+ *
+ * finish() declares that the N packets received so far are the complete
+ * input; after x >= 4*N*65536 render keeps returning -2.  It may be called
+ * more than once, and on an empty stream it simply ends it.  No further
+ * push() is accepted after finish().
+ */
+struct CODEC2_700C_STRETCH;
+
+struct CODEC2_700C_STRETCH *codec2_700c_stretch_create(uint32_t seed);
+void codec2_700c_stretch_destroy(struct CODEC2_700C_STRETCH *stretch);
+int codec2_700c_stretch_push(struct CODEC2_700C_STRETCH *stretch,
+                             const unsigned char *packet, size_t bytes);
+int codec2_700c_stretch_set_step(struct CODEC2_700C_STRETCH *stretch,
+                                 uint32_t step);
+int codec2_700c_stretch_render(struct CODEC2_700C_STRETCH *stretch, short *pcm,
+                               size_t capacity);
+int codec2_700c_stretch_finish(struct CODEC2_700C_STRETCH *stretch);
+
+#ifdef TASK_OBSERVE
+/* Read-only observation hook used by the task regression tests: records the
+ * model that actually entered the synthesiser on the last render. */
+struct codec2_700c_stretch_observe {
+  int have_model;
+  uint64_t x;
+  int64_t interval;
+  float u;
+  float Wo;
+  int voiced;
+  int L;
+  float rate_K[20];
+  uint32_t rng;
+  unsigned rand_calls;
+};
+int codec2_700c_stretch_observe_get(struct CODEC2_700C_STRETCH *stretch,
+                                    struct codec2_700c_stretch_observe *out);
+#endif
 
 #ifdef __cplusplus
 }

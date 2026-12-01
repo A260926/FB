@@ -162,6 +162,15 @@ void phase_synth_zero_order(
     COMP H[]         /* L synthesis filter freq domain samples */
 
 ) {
+  /* Legacy path: keep using the shared codec2_rand() generator. */
+  phase_synth_zero_order_rng(n_samp, model, ex_phase, H, NULL, NULL);
+}
+
+void phase_synth_zero_order_rng(
+    int n_samp, MODEL *model,
+    float *ex_phase, /* excitation phase of fundamental        */
+    COMP H[],        /* L synthesis filter freq domain samples */
+    codec2_rand_cb rand_cb, void *rand_ctx) {
   int m;
   float new_phi;
   COMP Ex[MAX_AMP + 1]; /* excitation samples */
@@ -190,7 +199,8 @@ void phase_synth_zero_order(
          phase is not needed in the unvoiced case, but no harm in
          keeping it.
       */
-      float phi = TWO_PI * (float)codec2_rand() / CODEC2_RAND_MAX;
+      int r = rand_cb ? rand_cb(rand_ctx) : codec2_rand();
+      float phi = TWO_PI * (float)r / CODEC2_RAND_MAX;
       Ex[m].real = cosf(phi);
       Ex[m].imag = sinf(phi);
     }

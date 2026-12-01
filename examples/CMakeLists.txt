@@ -1,0 +1,5 @@
+add_executable(stretch700c stretch700c.c)
+target_link_libraries(stretch700c codec2)
+if(UNIX)
+    target_link_libraries(stretch700c m)
+endif(UNIX)

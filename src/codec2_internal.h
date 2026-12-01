@@ -100,4 +100,5 @@ struct CODEC2 {
 void analyse_one_frame(struct CODEC2 *c2, MODEL *model, short speech[]);
 void synthesise_one_frame(struct CODEC2 *c2, short speech[], MODEL *model,
                           COMP Aw[], float gain);
+void ear_protection(float in_out[], int n);
 #endif

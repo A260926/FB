@@ -49,4 +49,10 @@ void synthesise(int n_samp, codec2_fftr_cfg fftr_inv_cfg, float Sn_[],
 #define CODEC2_RAND_MAX 32767
 int codec2_rand(void);
 
+/* Callback used to supply the random values required by phase synthesis and
+   the post filter.  The legacy codec2_rand() path is used when no callback is
+   supplied; experimental codecs can provide their own deterministic
+   generator. */
+typedef int (*codec2_rand_cb)(void *ctx);
+
 #endif

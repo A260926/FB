@@ -101,6 +101,12 @@
 \*---------------------------------------------------------------------------*/
 
 void postfilter(MODEL *model, float *bg_est) {
+  /* Legacy path: keep using the shared codec2_rand() generator. */
+  postfilter_rng(model, bg_est, NULL, NULL);
+}
+
+void postfilter_rng(MODEL *model, float *bg_est, codec2_rand_cb rand_cb,
+                    void *rand_ctx) {
   int m, uv;
   float e, thresh;
 
@@ -128,7 +134,8 @@ void postfilter(MODEL *model, float *bg_est) {
   if (model->voiced)
     for (m = 1; m <= model->L; m++)
       if (model->A[m] < thresh) {
-        model->phi[m] = (TWO_PI / CODEC2_RAND_MAX) * (float)codec2_rand();
+        int r = rand_cb ? rand_cb(rand_ctx) : codec2_rand();
+        model->phi[m] = (TWO_PI / CODEC2_RAND_MAX) * (float)r;
         uv++;
       }
 

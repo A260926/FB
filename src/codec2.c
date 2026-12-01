@@ -82,7 +82,7 @@ void codec2_decode_1200(struct CODEC2 *c2, short speech[],
 void codec2_encode_700c(struct CODEC2 *c2, unsigned char *bits, short speech[]);
 void codec2_decode_700c(struct CODEC2 *c2, short speech[],
                         const unsigned char *bits);
-static void ear_protection(float in_out[], int n);
+void ear_protection(float in_out[], int n);
 
 /*---------------------------------------------------------------------------*\
 
@@ -1736,7 +1736,7 @@ void analyse_one_frame(struct CODEC2 *c2, MODEL *model, short speech[]) {
 
 \*---------------------------------------------------------------------------*/
 
-static void ear_protection(float in_out[], int n) {
+void ear_protection(float in_out[], int n) {
   float max_sample, over, gain;
   int i;
 

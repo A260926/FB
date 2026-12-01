@@ -29,7 +29,11 @@
 #define __POSTFILTER__
 
 #include "defines.h"
+#include "sine.h"
 
 void postfilter(MODEL *model, float *bg_est);
+/* Same post filter, but random phases come from the supplied callback. */
+void postfilter_rng(MODEL *model, float *bg_est, codec2_rand_cb rand_cb,
+                    void *rand_ctx);
 
 #endif
