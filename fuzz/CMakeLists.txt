@@ -62,3 +62,22 @@ add_fuzz_target(libjpeg_turbo decompress.cc)
 add_fuzz_target(decompress_yuv decompress_yuv.cc)
 
 add_fuzz_target(transform transform.cc)
+
+# Structured progressive-JPEG replay target.  It shares its parser, mutator,
+# encoder driver and comparison logic with the progressive_replay CLI (see
+# task_support/target.cmake), and exports LLVMFuzzerTestOneInput and
+# LLVMFuzzerCustomMutator.  It links jpeg-static directly (rather than the
+# TurboJPEG API) because the harness drives the libjpeg API itself.  As with
+# every target in this directory, the fuzzing engine and its main function
+# are supplied through FUZZ_LIBRARY.
+add_executable(progressive_fuzzer${FUZZER_SUFFIX} progressive_fuzzer.cc
+  progressive_core.cc)
+target_compile_features(progressive_fuzzer${FUZZER_SUFFIX} PRIVATE cxx_std_17)
+target_include_directories(progressive_fuzzer${FUZZER_SUFFIX} PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+target_link_libraries(progressive_fuzzer${FUZZER_SUFFIX} ${FUZZ_LIBRARY}
+  jpeg-static)
+set_property(TARGET progressive_fuzzer${FUZZER_SUFFIX} PROPERTY COMPILE_FLAGS
+  ${COMPILE_FLAGS})
+install(TARGETS progressive_fuzzer${FUZZER_SUFFIX}
+  RUNTIME DESTINATION ${FUZZ_BINDIR} COMPONENT bin)
