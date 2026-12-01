@@ -1,0 +1,2 @@
+RETURN_DEMO status=Corrupt fault_pc=5 call_pc=6 slot_offset=0 witness=0,5
+RETURN_DETAIL reason=ReturnBytes states=2 bytes=6

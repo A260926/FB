@@ -1,0 +1,36 @@
+CASE aliases roundtrip_restores_pointer checks=4
+CASE aliases single_byte_clobber_coherence checks=4
+CASE aliases saved_pointer_ancestor_slot checks=7
+CASE aliases rex_extended_registers checks=4
+CASE aliases same_callee_two_call_sites checks=8
+CASE aliases shared_pc_different_stack_state checks=7
+CASE aliases push_pop_coherent_roundtrip checks=8
+GROUP aliases cases=7 checks=42 COMPLETE
+CASE returns root_ret_safe checks=4
+CASE returns demo_six_bytes checks=7
+CASE returns ancestor_delayed_exposure_full_path checks=15
+CASE returns clean_nested_call_frame checks=5
+CASE returns stack_pivot_before_ret checks=7
+CASE returns overlapping_call_pivot checks=8
+CASE returns ret_imm16_zero_adjust_clean checks=4
+CASE returns ret_imm16_adjust_out_of_range checks=4
+CASE returns depth_limit checks=7
+CASE returns store16_marks_dirty checks=8
+CASE returns pivot_precedence_over_dirty checks=8
+GROUP returns cases=11 checks=77 COMPLETE
+CASE search diamond_lex_order checks=8
+CASE search loop_same_state_dedup checks=4
+CASE search loop_with_clean_exit checks=4
+CASE search truncated_instruction checks=4
+CASE search unsupported_opcode checks=4
+CASE search unknown_base_address checks=4
+CASE search stack_access_out_of_range checks=4
+CASE search interior_target_conflict checks=4
+CASE search state_budget checks=4
+CASE search entry_offset_skips_unreachable checks=4
+CASE search invalid_arguments checks=17
+CASE search repeated_analysis_stateless checks=9
+CASE search loop_coherent_store_canonical_dedup checks=5
+CASE search corruption_precedence_over_incomplete checks=8
+GROUP search cases=14 checks=83 COMPLETE
+TARGET_COMPLETE cases=32
