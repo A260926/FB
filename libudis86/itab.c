@@ -817,7 +817,7 @@ static const uint16_t ud_itab__135[] = {
 
 static const uint16_t ud_itab__136[] = {
   /*  0 */        1485,        1508,     INVALID,     INVALID,
-  /*  4 */     INVALID,     INVALID,     INVALID,     INVALID,
+  /*  4 */     INVALID,       1762,     INVALID,     INVALID,
 };
 
 static const uint16_t ud_itab__137[] = {
@@ -2522,12 +2522,12 @@ static const uint16_t ud_itab__410[] = {
 
 static const uint16_t ud_itab__411[] = {
   /*  0 */         826,     INVALID,     INVALID,     INVALID,
-  /*  4 */     INVALID,     INVALID,     INVALID,     INVALID,
+  /*  4 */     INVALID,     INVALID,     INVALID,    1763,
 };
 
 static const uint16_t ud_itab__412[] = {
   /*  0 */         827,     INVALID,     INVALID,     INVALID,
-  /*  4 */     INVALID,     INVALID,     INVALID,     INVALID,
+  /*  4 */     INVALID,     INVALID,     INVALID,    1761,
 };
 
 static const uint16_t ud_itab__413[] = {
@@ -5031,6 +5031,9 @@ struct ud_itab_entry ud_itab[] = {
   /* 1758 */ { UD_Ivpslld, O_H, O_V, O_W, O_NONE, P_aso|P_rexr|P_rexx|P_rexb },
   /* 1759 */ { UD_Ivpsllq, O_V, O_H, O_W, O_NONE, P_aso|P_rexr|P_rexx|P_rexb },
   /* 1760 */ { UD_Ivpsllq, O_H, O_V, O_W, O_NONE, P_aso|P_rexr|P_rexx|P_rexb },
+  /* 1761 */ { UD_Ixbegin, O_Jz, O_NONE, O_NONE, O_NONE, P_oso|P_def64 },
+  /* 1762 */ { UD_Ixend, O_NONE, O_NONE, O_NONE, O_NONE, P_none },
+  /* 1763 */ { UD_Ixabort, O_Ib, O_NONE, O_NONE, O_NONE, P_none },
 };
 
 
@@ -5942,5 +5945,8 @@ const char* ud_mnemonics_str[] = {
     "3dnow",
     "none",
     "db",
-    "pause"
+    "pause",
+    "xbegin",
+    "xend",
+    "xabort"
 };

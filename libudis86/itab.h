@@ -931,6 +931,9 @@ enum ud_mnemonic_code {
     UD_Inone,
     UD_Idb,
     UD_Ipause,
+    UD_Ixbegin,
+    UD_Ixend,
+    UD_Ixabort,
     UD_MAX_MNEMONIC_CODE
 };
 
