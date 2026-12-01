@@ -23,7 +23,7 @@ static const uint16_t yma_step_table[49] = {
 };
 
 // *** Yamaha ADPCM-A ***
-static inline int16_t yma_step(uint8_t step, int16_t* history, uint8_t* step_hist)
+int16_t yma_step(uint8_t step, int16_t* history, uint8_t* step_hist)
 {
 	static const int8_t delta_table[16] = {
 		1,3,5,7,9,11,13,15, -1,-3,-5,-7,-9,-11,-13,-15

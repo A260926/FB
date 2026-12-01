@@ -25,4 +25,10 @@ void yma_encode(int16_t *buffer,uint8_t *outbuffer,long len, uint8_t anti_overfl
  */
 void yma_decode(uint8_t *buffer,int16_t *outbuffer,long len);
 
+/**
+ * Advance the Yamaha ADPCM-A predictor by one nibble (0..15).
+ * Shared by yma_decode and the sample timeline cursor.
+ */
+int16_t yma_step(uint8_t step, int16_t *history, uint8_t *step_hist);
+
 #endif
