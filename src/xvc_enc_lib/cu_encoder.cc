@@ -46,7 +46,9 @@ struct CuEncoder::RdoCost {
 CuEncoder::CuEncoder(const EncoderSimdFunctions &simd,
                      const YuvPicture &orig_pic, YuvPicture *rec_pic,
                      PictureData *pic_data,
-                     const EncoderSettings &encoder_settings)
+                     const EncoderSettings &encoder_settings,
+                     bool bilateral_refine_enabled,
+                     xvc_bilateral_stats *bilateral_stats)
   : TransformEncoder(simd, rec_pic->GetBitdepth(),
                      pic_data->GetMaxNumComponents(),
                      orig_pic, encoder_settings),
@@ -54,12 +56,14 @@ CuEncoder::CuEncoder(const EncoderSimdFunctions &simd,
   encoder_settings_(encoder_settings),
   rec_pic_(*rec_pic),
   pic_data_(*pic_data),
+  bilateral_stats_(bilateral_stats),
   inter_search_(simd, *pic_data, orig_pic, *rec_pic,
                 *pic_data->GetRefPicLists(), encoder_settings),
   intra_search_(simd, rec_pic->GetBitdepth(), *pic_data, orig_pic,
                 encoder_settings),
   cu_writer_(pic_data_, &intra_search_),
   cu_cache_(pic_data) {
+  inter_search_.SetBilateralRefinement(bilateral_refine_enabled);
   for (int tree_idx = 0; tree_idx < constants::kMaxNumCuTrees; tree_idx++) {
     const CuTree cu_tree = static_cast<CuTree>(tree_idx);
     const int max_depth = static_cast<int>(rdo_temp_cu_[tree_idx].size());
@@ -111,12 +115,37 @@ void CuEncoder::EncodeCtu(int rsaddr, SyntaxWriter *bitstream_writer) {
   last_ctu_frac_bits_ = rdo_writer.GetFractionalBits();
 
   WriteCtu(rsaddr, bitstream_writer);
+
+  // Read-only committed-block observation: count the refinement that the
+  // written CTU tree actually uses. RDO trial predictions never reach here,
+  // and the observation re-derives the deterministic selections without
+  // modifying any CU base motion state.
+  ObserveBilateralTree(pic_data_.GetCtu(CuTree::Primary, rsaddr));
+  if (pic_data_.HasSecondaryCuTree()) {
+    ObserveBilateralTree(pic_data_.GetCtu(CuTree::Secondary, rsaddr));
+  }
+
   if (EncoderSettings::kEncoderStrictRdoBitCounting &&
       EncoderSettings::kEncoderCountActualWrittenBits) {
     assert(rdo_writer.GetNumWrittenBits() ==
            bitstream_writer->GetNumWrittenBits());
     assert(rdo_writer.GetFractionalBits() ==
            bitstream_writer->GetFractionalBits());
+  }
+}
+
+void CuEncoder::ObserveBilateralTree(CodingUnit *cu) {
+  if (cu == nullptr) {
+    return;
+  }
+  if (cu->GetSplit() != SplitType::kNone) {
+    for (CodingUnit *sub_cu : cu->GetSubCu()) {
+      if (sub_cu != nullptr) {
+        ObserveBilateralTree(sub_cu);
+      }
+    }
+  } else {
+    inter_search_.ObserveBilateralCu(*cu, bilateral_stats_);
   }
 }
 

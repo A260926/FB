@@ -439,6 +439,7 @@ Decoder::GetFreePictureDecoder(const SegmentHeader &segment) {
       std::make_shared<PictureDecoder>(simd_, segment.GetInternalPicFormat(),
                                        segment.GetCropWidth(),
                                        segment.GetCropHeight());
+    pic->SetBilateralStats(GetBilateralStatsMutable());
     pic_decoders_.push_back(pic);
     return pic;
   }
@@ -474,6 +475,7 @@ Decoder::GetFreePictureDecoder(const SegmentHeader &segment) {
                                          segment.GetCropWidth(),
                                          segment.GetCropHeight()));
   }
+  (*pic_dec_it)->SetBilateralStats(GetBilateralStatsMutable());
   return *pic_dec_it;
 }
 

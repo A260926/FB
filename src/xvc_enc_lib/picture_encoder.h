@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/checksum.h"
 #include "xvc_common_lib/common.h"
 #include "xvc_common_lib/picture_data.h"
@@ -81,6 +82,9 @@ public:
   }
   void SetUserData(int64_t user_data) { user_data_ = user_data; }
   int64_t GetUserData() const { return user_data_; }
+  void SetBilateralStats(xvc_bilateral_stats *stats) {
+    bilateral_stats_ = stats;
+  }
 
   void Init(const SegmentHeader &segment, PicNum doc, PicNum poc, int tid,
             bool is_access_picture);
@@ -124,6 +128,7 @@ private:
   OutputStatus output_status_ = OutputStatus::kHasBeenOutput;
   bool buffer_flag_ = false;
   mutable int ref_count_ = 0;
+  xvc_bilateral_stats *bilateral_stats_ = nullptr;
 };
 
 }   // namespace xvc

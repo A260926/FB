@@ -24,6 +24,8 @@
 
 #include <array>
 
+#include "xvc_common_lib/bilateral_refine.h"
+#include "xvc_common_lib/bilateral_refine_internal.h"
 #include "xvc_common_lib/common.h"
 #include "xvc_common_lib/coding_unit.h"
 #include "xvc_common_lib/sample_buffer.h"
@@ -34,6 +36,26 @@ typedef std::array<MotionVector,
   constants::kNumInterMvPredictors> InterPredictorList;
 typedef std::array<MotionVector3,
   constants::kNumInterMvPredictors> AffinePredictorList;
+
+// One selected bilateral displacement for an 8x8 luma subblock (or an edge
+// sized block) of a CU.
+struct BilateralSubblockDecision {
+  int pos_x = 0;   // luma subblock origin relative to the CU top-left
+  int pos_y = 0;
+  int width = 0;   // actual luma block size (1..8)
+  int height = 0;
+  int dx = 0;      // selected symmetric displacement (whole luma pixels)
+  int dy = 0;
+  uint64_t sad = 0;
+};
+
+// Optional read-only report of the decisions made by the bilateral search for
+// one CU. Caller owned; production prediction paths leave it null.
+struct BilateralCuReport {
+  int num_subblocks = 0;
+  std::array<BilateralSubblockDecision,
+             kBilateralMaxSubblocks> subblocks{};
+};
 
 struct MergeCandidate {
   InterDir inter_dir = InterDir::kL0;
@@ -81,6 +103,21 @@ public:
   void ApplyMergeCand(CodingUnit *cu, const AffineMergeCandidate &merge_cand);
   void MotionCompensation(const CodingUnit &cu, YuvComponent comp,
                           SampleBuffer *pred_buffer);
+  // Enables the bilateral subblock refinement for this prediction instance.
+  // The flag follows the segment level mode identifier of the coded stream.
+  void SetBilateralRefinement(bool enabled) {
+    bilateral_refine_enabled_ = enabled;
+  }
+  // Optional test/observation hook filled with the per-subblock decisions of
+  // the luma bilateral search. Never used by the production encode/decode
+  // paths.
+  void SetBilateralReport(BilateralCuReport *report) {
+    bilateral_report_ = report;
+  }
+  // Read-only committed-block observation: runs the same deterministic
+  // bilateral selection over one final CU and accumulates the instance
+  // statistics. Does not modify the CU base motion state.
+  void ObserveBilateralCu(const CodingUnit &cu, xvc_bilateral_stats *stats);
   void MotionCompensationMv(const CodingUnit &cu, YuvComponent comp,
                             const YuvPicture &ref_pic, const MotionVector &mv,
                             bool post_filter,
@@ -137,6 +174,20 @@ private:
     GetFullpelRef(const CodingUnit &cu, YuvComponent comp,
                   const YuvPicture &ref_pic, int mv_x, int mv_y,
                   int *frac_x, int *frac_y);
+  SampleBufferConst
+    GetSubblockFullpelRef(const CodingUnit &cu, YuvComponent comp,
+                          const YuvPicture &ref_pic, int mv_x, int mv_y,
+                          int origin_x_comp, int origin_y_comp,
+                          int *frac_x, int *frac_y) const;
+  int SearchBilateralSubblocks(
+      const CodingUnit &cu,
+      std::array<BilateralSubblockDecision, kBilateralMaxSubblocks> *decisions);
+  void MotionCompensationBilateral(const CodingUnit &cu, YuvComponent comp,
+                                   SampleBuffer *pred_buffer);
+  void AddAvgBiBlock(int width, int height,
+                     const int16_t *src_l0, ptrdiff_t stride_l0,
+                     const int16_t *src_l1, ptrdiff_t stride_l1,
+                     Sample *dst, ptrdiff_t dst_stride);
   void FilterLuma(int width, int height, int frac_x, int frac_y,
                   const Sample *ref, ptrdiff_t ref_stride,
                   Sample *pred, ptrdiff_t pred_stride);
@@ -171,6 +222,8 @@ private:
   std::array<int16_t, kBufSize> filter_buffer_;
   std::array<std::array<int16_t, constants::kMaxBlockSamples>, 2> bipred_temp_;
   int bitdepth_;
+  bool bilateral_refine_enabled_ = false;
+  BilateralCuReport *bilateral_report_ = nullptr;
 };
 
 struct InterPrediction::SimdFunc {

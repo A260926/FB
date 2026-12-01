@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/checksum.h"
 #include "xvc_common_lib/common.h"
 #include "xvc_common_lib/picture_data.h"
@@ -69,6 +70,9 @@ public:
   std::shared_ptr<const YuvPicture> GetRecPic() const { return rec_pic_; }
   std::shared_ptr<YuvPicture> GetRecPic() { return rec_pic_; }
   int64_t GetNalUserData() const { return user_data_; }
+  void SetBilateralStats(xvc_bilateral_stats *stats) {
+    bilateral_stats_ = stats;
+  }
   void SetOutputStatus(OutputStatus status) {
     output_status_.store(status, std::memory_order_release);
   }
@@ -113,6 +117,7 @@ private:
   // TODO(PH) Mutable isn't really needed if const handling is relaxed...
   // Note that ref_count should only be modified on "main thread"
   mutable int ref_count = 0;
+  xvc_bilateral_stats *bilateral_stats_ = nullptr;
 };
 
 }   // namespace xvc

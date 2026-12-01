@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/common.h"
 #include "xvc_common_lib/picture_data.h"
 #include "xvc_common_lib/segment_header.h"
@@ -92,6 +93,12 @@ public:
     return xvc_dec_chroma_format(curr_segment_header_->chroma_format);
   }
   void SetDithering(bool dither) { output_pic_format_.dither = dither; }
+  const xvc_bilateral_stats& GetBilateralStats() const {
+    return bilateral_stats_;
+  }
+  xvc_bilateral_stats* GetBilateralStatsMutable() {
+    return &bilateral_stats_;
+  }
   static bool ParseNalUnitHeader(BitReader *reader, NalUnitType *nal_unit_type,
                                  bool accept_xvc_bit_zero);
 
@@ -135,6 +142,7 @@ private:
   std::deque<std::pair<NalUnitPtr, int64_t>> nal_buffer_;
   std::unique_ptr<ThreadDecoder> thread_decoder_;
   bool accept_xvc_bit_zero_ = true;
+  xvc_bilateral_stats bilateral_stats_{};
 };
 
 }   // namespace xvc

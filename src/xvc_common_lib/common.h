@@ -75,9 +75,13 @@ namespace constants {
 
 // xvc version
 const uint32_t kXvcCodecIdentifier = 7894627;
-const uint32_t kXvcMajorVersion = 2;
+// Major version 3 introduces the bilateral refinement segment mode flag.
+// Streams with bilateral_refine disabled are still written as version 2.0 so
+// that their bytes remain identical to the previous baseline.
+const uint32_t kXvcMajorVersion = 3;
 const uint32_t kXvcMinorVersion = 0;
-static const uint32_t kSupportedOldBitstreamVersions[1][2] = { { 1, 0 } };
+static const uint32_t kSupportedOldBitstreamVersions[2][2] = { { 1, 0 },
+                                                              { 2, 0 } };
 
 // Picture
 const int kMaxYuvComponents = 3;

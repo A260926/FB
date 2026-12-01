@@ -40,13 +40,15 @@ namespace xvc {
 class CuDecoder {
 public:
   CuDecoder(const SimdFunctions &simd, YuvPicture *decoded_pic,
-            PictureData *picture_data);
+            PictureData *picture_data, bool bilateral_refine_enabled,
+            xvc_bilateral_stats *bilateral_stats);
   void DecodeCtu(int rsaddr, SyntaxReader *reader);
 
 private:
   static const ptrdiff_t kBufferStride_ = constants::kMaxBlockSize;
   void ReadCtu(int rsaddr, SyntaxReader *reader);
   void DecompressCu(CodingUnit *cu);
+  void ObserveBilateralTree(CodingUnit *cu);
   void DecompressComponent(CodingUnit *cu, YuvComponent comp, const Qp &qp);
   void PredictIntra(const CodingUnit &cu, YuvComponent comp,
                     SampleBuffer *pred_buffer);
@@ -55,6 +57,7 @@ private:
   const Sample max_pel_;
   YuvPicture &decoded_pic_;
   PictureData &pic_data_;
+  xvc_bilateral_stats *bilateral_stats_;
   InterPrediction inter_pred_;
   IntraPrediction intra_pred_;
   InverseTransform inv_transform_;

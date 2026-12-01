@@ -43,7 +43,9 @@ class CuEncoder : public TransformEncoder {
 public:
   CuEncoder(const EncoderSimdFunctions &simd, const YuvPicture &orig_pic,
             YuvPicture *rec_pic, PictureData *pic_data,
-            const EncoderSettings &encoder_settings);
+            const EncoderSettings &encoder_settings,
+            bool bilateral_refine_enabled,
+            xvc_bilateral_stats *bilateral_stats);
   ~CuEncoder();
   void EncodeCtu(int rsaddr, SyntaxWriter *writer);
 
@@ -55,6 +57,8 @@ private:
     kInterLicFullpel,
   };
   struct RdoCost;
+
+  void ObserveBilateralTree(CodingUnit *cu);
 
   Distortion CompressCu(CodingUnit **cu, int rdo_depth,
                         SplitRestriction split_restiction,
@@ -97,6 +101,7 @@ private:
   const EncoderSettings &encoder_settings_;
   YuvPicture &rec_pic_;
   PictureData &pic_data_;
+  xvc_bilateral_stats *bilateral_stats_;
   InterSearch inter_search_;
   IntraSearch intra_search_;
   CuWriter cu_writer_;

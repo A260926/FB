@@ -96,6 +96,10 @@ struct SegmentHeader {
   DeblockingMode deblocking_mode = DeblockingMode::kDisabled;
   int beta_offset = 0;
   int tc_offset = 0;
+  // Segment level mode identifier for the bilateral subblock refinement.
+  // Only signaled in major version >= 3; version 2.0 streams keep their
+  // original header layout and behave exactly as before.
+  bool bilateral_refine = false;
   Restrictions restrictions;
 
 private:

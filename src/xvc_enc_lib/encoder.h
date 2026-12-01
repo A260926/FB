@@ -31,6 +31,7 @@
 #include <vector>
 #include <unordered_map>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/common.h"
 #include "xvc_common_lib/picture_data.h"
 #include "xvc_common_lib/resample.h"
@@ -116,6 +117,16 @@ public:
   void SetChecksumMode(Checksum::Mode mode) {
     segment_header_->checksum_mode = mode;
   }
+  // Selects the bilateral refinement mode. Enabled streams are signaled as
+  // major version 3 with the bilateral mode bit; disabled streams keep the
+  // exact version 2.0 header and behavior.
+  void SetBilateralRefine(int enabled);
+  const xvc_bilateral_stats& GetBilateralStats() const {
+    return bilateral_stats_;
+  }
+  xvc_bilateral_stats* GetBilateralStatsMutable() {
+    return &bilateral_stats_;
+  }
 
   const EncoderSettings& GetEncoderSettings() { return encoder_settings_; }
   void SetEncoderSettings(const EncoderSettings &settings);
@@ -173,6 +184,8 @@ private:
     std::pair<NalBuffer, xvc_enc_nal_unit>> pending_out_nal_buffers_;
   PicNum last_rec_poc_ = static_cast<PicNum>(-1);
   std::unique_ptr<ThreadEncoder> thread_encoder_;
+  xvc_bilateral_stats bilateral_stats_{};
+  int bilateral_refine_enabled_ = 0;
 };
 
 }   // namespace xvc

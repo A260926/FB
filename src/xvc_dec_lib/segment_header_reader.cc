@@ -83,6 +83,9 @@ Decoder::State SegmentHeaderReader::Read(SegmentHeader* segment_header,
     segment_header->low_delay = bit_reader->ReadBit() != 0;
     segment_header->leading_pictures = bit_reader->ReadBits(1);
     segment_header->source_padding = bit_reader->ReadBit() != 0;
+    if (segment_header->major_version >= 3) {
+      segment_header->bilateral_refine = bit_reader->ReadBit() != 0;
+    }
   } else {
     segment_header->low_delay = false;
     segment_header->leading_pictures = 0;

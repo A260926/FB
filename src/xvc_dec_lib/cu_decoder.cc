@@ -29,11 +29,13 @@
 namespace xvc {
 
 CuDecoder::CuDecoder(const SimdFunctions &simd, YuvPicture *decoded_pic,
-                     PictureData *pic_data)
+                     PictureData *pic_data, bool bilateral_refine_enabled,
+                     xvc_bilateral_stats *bilateral_stats)
   : min_pel_(0),
   max_pel_((1 << decoded_pic->GetBitdepth()) - 1),
   decoded_pic_(*decoded_pic),
   pic_data_(*pic_data),
+  bilateral_stats_(bilateral_stats),
   inter_pred_(simd.inter_prediction, *decoded_pic, decoded_pic->GetBitdepth()),
   intra_pred_(decoded_pic->GetBitdepth()),
   inv_transform_(decoded_pic->GetBitdepth()),
@@ -42,6 +44,7 @@ CuDecoder::CuDecoder(const SimdFunctions &simd, YuvPicture *decoded_pic,
   temp_pred_(kBufferStride_, constants::kMaxBlockSize),
   temp_resi_(kBufferStride_, constants::kMaxBlockSize),
   temp_coeff_(kBufferStride_, constants::kMaxBlockSize) {
+  inter_pred_.SetBilateralRefinement(bilateral_refine_enabled);
 }
 
 void CuDecoder::DecodeCtu(int rsaddr, SyntaxReader *reader) {
@@ -50,10 +53,27 @@ void CuDecoder::DecodeCtu(int rsaddr, SyntaxReader *reader) {
   CodingUnit *ctu = pic_data_.GetCtu(CuTree::Primary, rsaddr);
   pic_data_.ClearMarkCuInPic(ctu);
   DecompressCu(ctu);
+  ObserveBilateralTree(ctu);
   if (pic_data_.HasSecondaryCuTree()) {
     CodingUnit *ctu2 = pic_data_.GetCtu(CuTree::Secondary, rsaddr);
     pic_data_.ClearMarkCuInPic(ctu2);
     DecompressCu(ctu2);
+    ObserveBilateralTree(ctu2);
+  }
+}
+
+void CuDecoder::ObserveBilateralTree(CodingUnit *cu) {
+  if (cu == nullptr) {
+    return;
+  }
+  if (cu->GetSplit() != SplitType::kNone) {
+    for (CodingUnit *sub_cu : cu->GetSubCu()) {
+      if (sub_cu != nullptr) {
+        ObserveBilateralTree(sub_cu);
+      }
+    }
+  } else {
+    inter_pred_.ObserveBilateralCu(*cu, bilateral_stats_);
   }
 }
 

@@ -23,6 +23,7 @@
 
 #include <cstring>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_dec_lib/decoder.h"
 
 #ifdef __cplusplus

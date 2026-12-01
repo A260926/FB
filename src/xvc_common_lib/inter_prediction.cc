@@ -712,6 +712,13 @@ void InterPrediction::MotionCompensation(const CodingUnit &cu,
                                          SampleBuffer *pred_buffer) {
   const int width = cu.GetWidth(comp);
   const int height = cu.GetHeight(comp);
+  if (bilateral_refine_enabled_ && BilateralRefineEligible(cu)) {
+    // Ordinary equidistant translational bi-prediction: derive per 8x8 luma
+    // subblock symmetric offsets with the shared selector and produce the
+    // final prediction through the usual internal-precision bi pipeline.
+    MotionCompensationBilateral(cu, comp, pred_buffer);
+    return;
+  }
   if (cu.GetInterDir() != InterDir::kBi) {
     // Uni-prediction
     RefPicList ref_list =
@@ -1204,6 +1211,45 @@ InterPrediction::GetFullpelRef(const CodingUnit &cu, YuvComponent comp,
   return SampleBufferConst(sample_ptr, ref_pic.GetStride(comp));
 }
 
+SampleBufferConst
+InterPrediction::GetSubblockFullpelRef(const CodingUnit &cu, YuvComponent comp,
+                                      const YuvPicture &ref_pic, int mv_x,
+                                      int mv_y, int origin_x_comp,
+                                      int origin_y_comp, int *frac_x,
+                                      int *frac_y) const {
+  // Same fractional derivation as GetFullpelRef, but with an explicit
+  // subblock origin given in component samples. The stored motion vector is
+  // always in 1/16 luma pixel units and the component size shift performs the
+  // chroma subsampling conversion.
+  int shift_x = MotionVector::kPrecisionShift + ref_pic.GetSizeShiftX(comp);
+  int shift_y = MotionVector::kPrecisionShift + ref_pic.GetSizeShiftY(comp);
+  int pel_x = mv_x >> shift_x;
+  int pel_y = mv_y >> shift_y;
+  if (util::IsLuma(comp)) {
+    *frac_x = mv_x & ((1 << shift_x) - 1);
+    *frac_y = mv_y & ((1 << shift_y) - 1);
+  } else  if (restrictions_.disable_inter_chroma_subpel) {
+    pel_x = (mv_x + (1 << (shift_x - 1))) >> shift_x;
+    pel_y = (mv_y + (1 << (shift_y - 1))) >> shift_y;
+    *frac_x = 0;
+    *frac_y = 0;
+  } else {
+    *frac_x =
+      (mv_x & ((1 << (shift_x)) - 1)) << (1 - ref_pic.GetSizeShiftX(comp));
+    *frac_y =
+      (mv_y & ((1 << (shift_y)) - 1)) << (1 - ref_pic.GetSizeShiftY(comp));
+  }
+  if (restrictions_.disable_ext2_inter_high_precision_mv) {
+    *frac_x >>= MotionVector::kHighToNormalShiftDelta;
+    *frac_y >>= MotionVector::kHighToNormalShiftDelta;
+  }
+  const int posx = cu.GetPosX(comp) + origin_x_comp;
+  const int posy = cu.GetPosY(comp) + origin_y_comp;
+  const Sample *sample_ptr =
+    ref_pic.GetSamplePtr(comp, posx + pel_x, posy + pel_y);
+  return SampleBufferConst(sample_ptr, ref_pic.GetStride(comp));
+}
+
 template<int N>
 static void FilterHorSampleSample(int width, int height, int bitdepth,
                                   const int16_t *filter,
@@ -1543,13 +1589,215 @@ void InterPrediction::AddAvgBi(const CodingUnit &cu, YuvComponent comp,
                                SampleBuffer *pred_buffer) {
   const int width = cu.GetWidth(comp);
   const int height = cu.GetHeight(comp);
+  AddAvgBiBlock(width, height,
+                src_l0_buffer.GetDataPtr(), src_l0_buffer.GetStride(),
+                src_l1_buffer.GetDataPtr(), src_l1_buffer.GetStride(),
+                pred_buffer->GetDataPtr(), pred_buffer->GetStride());
+}
+
+void InterPrediction::AddAvgBiBlock(int width, int height,
+                                    const int16_t *src_l0,
+                                    ptrdiff_t stride_l0,
+                                    const int16_t *src_l1,
+                                    ptrdiff_t stride_l1,
+                                    Sample *dst, ptrdiff_t dst_stride) {
   const int shift = std::max(2, kInternalPrecision - bitdepth_) + 1;
   const int offset = (1 << (shift - 1)) + 2 * kInternalOffset;
   const int i = width > 2;
   simd_.add_avg[i](width, height, offset, shift, bitdepth_,
-                   src_l0_buffer.GetDataPtr(), src_l0_buffer.GetStride(),
-                   src_l1_buffer.GetDataPtr(), src_l1_buffer.GetStride(),
-                   pred_buffer->GetDataPtr(), pred_buffer->GetStride());
+                   src_l0, stride_l0, src_l1, stride_l1, dst, dst_stride);
+}
+
+int InterPrediction::SearchBilateralSubblocks(
+    const CodingUnit &cu,
+    std::array<BilateralSubblockDecision, kBilateralMaxSubblocks> *decisions) {
+  static_assert(sizeof(Sample) == sizeof(uint16_t),
+                "bilateral candidate SAD uses uint16 luma samples");
+  const YuvComponent luma = YuvComponent::kY;
+  const int cu_width = cu.GetWidth(luma);
+  const int cu_height = cu.GetHeight(luma);
+  const ReferencePictureLists *ref_pic_lists = cu.GetRefPicLists();
+  const YuvPicture *ref_pic_l0 =
+    ref_pic_lists->GetRefPic(RefPicList::kL0, cu.GetRefIdx(RefPicList::kL0));
+  const YuvPicture *ref_pic_l1 =
+    ref_pic_lists->GetRefPic(RefPicList::kL1, cu.GetRefIdx(RefPicList::kL1));
+  // The committed base vectors are only read; the symmetric offsets are
+  // applied to local copies so CU state (and therefore motion candidates,
+  // temporal prediction and deblocking) is never modified.
+  const MotionVector base_mv_l0 =
+    cu.GetMv(RefPicList::kL0, MvCorner::kDefault);
+  const MotionVector base_mv_l1 =
+    cu.GetMv(RefPicList::kL1, MvCorner::kDefault);
+
+  // Nine pairs of already rounded/clipped luma candidate blocks, stored with
+  // an 8 sample stride; edge subblocks use their actual width/height.
+  std::array<std::array<uint16_t, kBilateralSubblockSize *
+                                    kBilateralSubblockSize>,
+             kBilateralNumCandidates> cand_l0;
+  std::array<std::array<uint16_t, kBilateralSubblockSize *
+                                    kBilateralSubblockSize>,
+             kBilateralNumCandidates> cand_l1;
+  std::array<const uint16_t *, kBilateralNumCandidates> ptr_l0{};
+  std::array<const uint16_t *, kBilateralNumCandidates> ptr_l1{};
+
+  int num_subblocks = 0;
+  for (int pos_y = 0; pos_y < cu_height;
+       pos_y += kBilateralSubblockSize) {
+    for (int pos_x = 0; pos_x < cu_width;
+         pos_x += kBilateralSubblockSize) {
+      const int block_width =
+        std::min(kBilateralSubblockSize, cu_width - pos_x);
+      const int block_height =
+        std::min(kBilateralSubblockSize, cu_height - pos_y);
+      for (int k = 0; k < kBilateralNumCandidates; ++k) {
+        const int dy = k / 3 - 1;
+        const int dx = k % 3 - 1;
+        // L0 is shifted by (+dx,+dy), L1 by (-dx,-dy). Adding whole luma
+        // pixels in 1/16 luma units keeps the original fractional part.
+        MotionVector mv_l0(base_mv_l0.x + dx * MotionVector::kScale,
+                           base_mv_l0.y + dy * MotionVector::kScale);
+        MotionVector mv_l1(base_mv_l1.x - dx * MotionVector::kScale,
+                           base_mv_l1.y - dy * MotionVector::kScale);
+        // Production motion clipping and reference border extension apply.
+        ClipMv(cu, *ref_pic_l0, &mv_l0);
+        ClipMv(cu, *ref_pic_l1, &mv_l1);
+
+        int frac_x0, frac_y0, frac_x1, frac_y1;
+        SampleBufferConst ref_l0 =
+          GetSubblockFullpelRef(cu, luma, *ref_pic_l0, mv_l0.x, mv_l0.y,
+                                pos_x, pos_y, &frac_x0, &frac_y0);
+        SampleBufferConst ref_l1 =
+          GetSubblockFullpelRef(cu, luma, *ref_pic_l1, mv_l1.x, mv_l1.y,
+                                pos_x, pos_y, &frac_x1, &frac_y1);
+        SampleBuffer dst_l0(reinterpret_cast<Sample*>(cand_l0[k].data()),
+                            kBilateralSubblockSize);
+        SampleBuffer dst_l1(reinterpret_cast<Sample*>(cand_l1[k].data()),
+                            kBilateralSubblockSize);
+        // Ordinary unidirectional prediction rules: rounded and clipped to the
+        // sample range. These buffers are only used for the SAD selection.
+        MotionCompUniPred(block_width, block_height, luma, ref_l0,
+                          frac_x0, frac_y0, &dst_l0);
+        MotionCompUniPred(block_width, block_height, luma, ref_l1,
+                          frac_x1, frac_y1, &dst_l1);
+        ptr_l0[k] = cand_l0[k].data();
+        ptr_l1[k] = cand_l1[k].data();
+      }
+
+      const BilateralOffset choice =
+        SelectBilateralOffset(ptr_l0.data(), ptr_l1.data(),
+                             kBilateralSubblockSize, block_width,
+                             block_height);
+      BilateralSubblockDecision &decision = (*decisions)[num_subblocks];
+      decision.pos_x = pos_x;
+      decision.pos_y = pos_y;
+      decision.width = block_width;
+      decision.height = block_height;
+      decision.dx = choice.dx;
+      decision.dy = choice.dy;
+      decision.sad = choice.sad;
+      ++num_subblocks;
+    }
+  }
+  return num_subblocks;
+}
+
+void InterPrediction::MotionCompensationBilateral(
+    const CodingUnit &cu, YuvComponent comp, SampleBuffer *pred_buffer) {
+  std::array<BilateralSubblockDecision, kBilateralMaxSubblocks> decisions;
+  const int num_subblocks = SearchBilateralSubblocks(cu, &decisions);
+  if (comp == YuvComponent::kY) {
+    int nonzero = 0;
+    for (int i = 0; i < num_subblocks; ++i) {
+      if (decisions[i].dx != 0 || decisions[i].dy != 0) ++nonzero;
+    }
+    xvc_bilateral_record_luma(
+        1, static_cast<unsigned long long>(num_subblocks),
+        static_cast<unsigned long long>(nonzero),
+        cu.GetHasAnyCbf() ? 1ULL : 0ULL);
+  }
+  if (comp == YuvComponent::kY && bilateral_report_ != nullptr) {
+    bilateral_report_->num_subblocks = num_subblocks;
+    for (int i = 0; i < num_subblocks; ++i) {
+      bilateral_report_->subblocks[i] = decisions[i];
+    }
+  }
+
+  const ReferencePictureLists *ref_pic_lists = cu.GetRefPicLists();
+  const YuvPicture *ref_pic_l0 =
+    ref_pic_lists->GetRefPic(RefPicList::kL0, cu.GetRefIdx(RefPicList::kL0));
+  const YuvPicture *ref_pic_l1 =
+    ref_pic_lists->GetRefPic(RefPicList::kL1, cu.GetRefIdx(RefPicList::kL1));
+  const MotionVector base_mv_l0 =
+    cu.GetMv(RefPicList::kL0, MvCorner::kDefault);
+  const MotionVector base_mv_l1 =
+    cu.GetMv(RefPicList::kL1, MvCorner::kDefault);
+  const int shift_x = ref_pic_l0->GetSizeShiftX(comp);
+  const int shift_y = ref_pic_l0->GetSizeShiftY(comp);
+
+  // Final prediction: re-interpolate both lists at internal precision with
+  // the selected symmetric offsets and average with the production AddAvgBi
+  // math. The rounded SAD candidate buffers are never averaged directly.
+  int16_t temp_l0[kBilateralSubblockSize * kBilateralSubblockSize];
+  int16_t temp_l1[kBilateralSubblockSize * kBilateralSubblockSize];
+  for (int i = 0; i < num_subblocks; ++i) {
+    const BilateralSubblockDecision &decision = decisions[i];
+    const int origin_x = decision.pos_x >> shift_x;
+    const int origin_y = decision.pos_y >> shift_y;
+    const int block_width = decision.width >> shift_x;
+    const int block_height = decision.height >> shift_y;
+    if (block_width <= 0 || block_height <= 0) {
+      continue;
+    }
+    // Chroma reuses the luma chosen displacement; the existing chroma sample
+    // scaling in GetSubblockFullpelRef converts the whole luma pixel shift.
+    MotionVector mv_l0(base_mv_l0.x + decision.dx * MotionVector::kScale,
+                       base_mv_l0.y + decision.dy * MotionVector::kScale);
+    MotionVector mv_l1(base_mv_l1.x - decision.dx * MotionVector::kScale,
+                       base_mv_l1.y - decision.dy * MotionVector::kScale);
+    ClipMv(cu, *ref_pic_l0, &mv_l0);
+    ClipMv(cu, *ref_pic_l1, &mv_l1);
+
+    int frac_x0, frac_y0, frac_x1, frac_y1;
+    SampleBufferConst ref_l0 =
+      GetSubblockFullpelRef(cu, comp, *ref_pic_l0, mv_l0.x, mv_l0.y,
+                           origin_x, origin_y, &frac_x0, &frac_y0);
+    SampleBufferConst ref_l1 =
+      GetSubblockFullpelRef(cu, comp, *ref_pic_l1, mv_l1.x, mv_l1.y,
+                           origin_x, origin_y, &frac_x1, &frac_y1);
+    DataBuffer<int16_t> pred_l0(temp_l0, kBilateralSubblockSize);
+    DataBuffer<int16_t> pred_l1(temp_l1, kBilateralSubblockSize);
+    MotionCompUniPred(block_width, block_height, comp, ref_l0,
+                      frac_x0, frac_y0, &pred_l0);
+    MotionCompUniPred(block_width, block_height, comp, ref_l1,
+                      frac_x1, frac_y1, &pred_l1);
+    SampleBuffer block_pred = pred_buffer->Offset(origin_x, origin_y);
+    AddAvgBiBlock(block_width, block_height,
+                  temp_l0, kBilateralSubblockSize,
+                  temp_l1, kBilateralSubblockSize,
+                  block_pred.GetDataPtr(), block_pred.GetStride());
+  }
+}
+
+void InterPrediction::ObserveBilateralCu(const CodingUnit &cu,
+                                         xvc_bilateral_stats *stats) {
+  if (!bilateral_refine_enabled_ || stats == nullptr ||
+      !BilateralRefineEligible(cu)) {
+    return;
+  }
+  std::array<BilateralSubblockDecision, kBilateralMaxSubblocks> decisions;
+  const int num_subblocks = SearchBilateralSubblocks(cu, &decisions);
+  stats->eligible_blocks += 1;
+  stats->refined_blocks += static_cast<uint64_t>(num_subblocks);
+  for (int i = 0; i < num_subblocks; ++i) {
+    if (decisions[i].dx != 0 || decisions[i].dy != 0) {
+      stats->nonzero_offsets += 1;
+    }
+  }
+  if (cu.GetHasAnyCbf()) {
+    stats->residual_blocks += 1;
+  }
+  // The refinement never writes to the CU motion state, so
+  // base_mv_changes remains zero by construction.
 }
 
 void

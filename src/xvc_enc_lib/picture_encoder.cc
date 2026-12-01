@@ -133,7 +133,8 @@ PictureEncoder::Encode(const SegmentHeader &segment, int segment_qp,
                       &bit_writer_);
   std::unique_ptr<CuEncoder>
     cu_encoder(new CuEncoder(simd_, *orig_pic_, rec_pic_.get(), pic_data_.get(),
-                             encoder_settings));
+                             encoder_settings, segment.bilateral_refine,
+                             bilateral_stats_));
   int num_ctus = pic_data_->GetNumberOfCtu();
   for (int rsaddr = 0; rsaddr < num_ctus; rsaddr++) {
     cu_encoder->EncodeCtu(rsaddr, &writer);

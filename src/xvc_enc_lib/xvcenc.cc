@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "xvc_common_lib/bilateral_refine.h"
 #include "xvc_common_lib/common.h"
 #include "xvc_enc_lib/encoder.h"
 #include "xvc_enc_lib/encoder_settings.h"
@@ -85,6 +86,7 @@ extern "C" {
     param->threads = 0;
     param->simd_mask = static_cast<uint32_t>(-1);
     param->explicit_encoder_settings = nullptr;
+    param->bilateral_refine = 0;
     return XVC_ENC_OK;
   }
 
@@ -215,6 +217,9 @@ extern "C" {
         param->tune_mode >= static_cast<int>(xvc::TuneMode::kTotalNumber)) {
       return XVC_ENC_INVALID_PARAMETER;
     }
+    if (param->bilateral_refine < 0 || param->bilateral_refine > 1) {
+      return XVC_ENC_INVALID_PARAMETER;
+    }
     return XVC_ENC_OK;
   }
 
@@ -297,6 +302,7 @@ extern "C" {
     xvc::Encoder *encoder = new xvc::Encoder(param->internal_bitdepth,
                                              param->threads);
     xvc_enc_set_encoder_settings(encoder, param);
+    encoder->SetBilateralRefine(param->bilateral_refine);
 
     encoder->SetCpuCapabilities(xvc::SimdCpu::GetMaskedCaps(param->simd_mask));
     encoder->SetResolution(param->width, param->height);

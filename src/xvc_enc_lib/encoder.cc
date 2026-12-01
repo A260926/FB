@@ -59,6 +59,16 @@ Encoder::Encoder(int internal_bitdepth, int num_threads)
 Encoder::~Encoder() {
 }
 
+void Encoder::SetBilateralRefine(int enabled) {
+  bilateral_refine_enabled_ = enabled != 0 ? 1 : 0;
+  segment_header_->bilateral_refine = bilateral_refine_enabled_ != 0;
+  // Enabled feature uses the new major version with the mode identifier;
+  // disabled output stays byte identical to the supported 2.0 baseline.
+  segment_header_->major_version =
+    bilateral_refine_enabled_ ? constants::kXvcMajorVersion : 2;
+  segment_header_->minor_version = 0;
+}
+
 bool Encoder::Encode(const uint8_t *pic_bytes,
                      xvc_enc_pic_buffer *out_rec_pic, int64_t user_data) {
   return Encode(pic_bytes, nullptr, out_rec_pic, user_data);
@@ -462,6 +472,7 @@ Encoder::PrepareNewInputPicture(const SegmentHeader &segment, PicNum doc,
     ref_cnt += segment.num_ref_pics + extra_num_buffered_subgops_;
   }
   std::shared_ptr<PictureEncoder> pic_enc = GetNewPictureEncoder();
+  pic_enc->SetBilateralStats(GetBilateralStatsMutable());
   pic_enc->Init(segment, doc, poc, tid, is_access_picture);
   pic_enc->SetReferenceCount(ref_cnt);
   pic_enc->SetUserData(user_data);

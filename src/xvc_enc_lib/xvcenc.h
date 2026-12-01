@@ -146,6 +146,10 @@ extern "C" {
     int threads;
     uint32_t simd_mask;
     char* explicit_encoder_settings;
+    // Enable the bilateral subblock motion refinement (new major version 3
+    // segment mode). Default 0 (off, byte identical to the 2.0 baseline);
+    // only 0 and 1 are accepted by parameters_check.
+    int bilateral_refine;
   } xvc_encoder_parameters;
 
   // xvc encoder api
