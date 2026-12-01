@@ -308,11 +308,23 @@ int Dequantize(AACDecInfo *aacDecInfo, int ch)
 	icsInfo = (ch == 1 && psi->commonWin == 1) ? &(psi->icsInfo[0]) : &(psi->icsInfo[ch]);
 		
 	if (icsInfo->winSequence == 2) {
-		sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
-		nSamps = NSAMPS_SHORT;
+		if (psi->aac960) {
+			const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+			sfbTab = g960->sfbShort;
+			nSamps = g960->shortN;
+		} else {
+			sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
+			nSamps = NSAMPS_SHORT;
+		}
 	} else {
-		sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
-		nSamps = NSAMPS_LONG;
+		if (psi->aac960) {
+			const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+			sfbTab = g960->sfbLong;
+			nSamps = g960->frameN;
+		} else {
+			sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
+			nSamps = NSAMPS_LONG;
+		}
 	}
 	coef = psi->coef[ch];
 	sfbCodeBook = psi->sfbCodeBook[ch];

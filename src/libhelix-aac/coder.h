@@ -48,6 +48,7 @@
 
 #include "aaccommon.h"
 #include "bitstream.h"
+#include "aac960.h"
 
 #ifndef ASSERT
 #if defined(_WIN32) && defined(_M_IX86) && (defined (_DEBUG) || defined (REL_ENABLE_ASSERTS))
@@ -280,6 +281,10 @@ typedef struct _PSInfoBase {
     int                   useImpChanMap;
     int                   sampRateIdx;
 
+    /* per-frame active geometry flag: 1 = raw 960/120 mode (see aac960.h),
+     * 0 = stock 1024/128 geometry (ADTS/ADIF and legacy raw setup) */
+    int                   aac960;
+
     /* state information which can be overwritten by subsequent elements within frame */
     ICSInfo               icsInfo[MAX_NCHANS_ELEM];
 
@@ -324,7 +329,7 @@ void DecodeSpectrumLong(PSInfoBase *psi, BitStreamInfo *bsi, int ch);
 void DecodeSpectrumShort(PSInfoBase *psi, BitStreamInfo *bsi, int ch);
 
 /* noiseless.c */
-int DecodeICSInfo(BitStreamInfo *bsi, ICSInfo *icsInfo, int sampRateIdx);
+int DecodeICSInfo(BitStreamInfo *bsi, ICSInfo *icsInfo, int sampRateIdx, int geom960);
 
 /* dct4.c */
 void DCT4(int tabidx, int *coef, int gb);

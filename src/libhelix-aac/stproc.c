@@ -214,11 +214,23 @@ int StereoProcess(AACDecInfo *aacDecInfo)
 
 	icsInfo = &(psi->icsInfo[0]);
 	if (icsInfo->winSequence == 2) {
-		sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
-		nSamps = NSAMPS_SHORT;
+		if (psi->aac960) {
+			const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+			sfbTab = g960->sfbShort;
+			nSamps = g960->shortN;
+		} else {
+			sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
+			nSamps = NSAMPS_SHORT;
+		}
 	} else {
-		sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
-		nSamps = NSAMPS_LONG;
+		if (psi->aac960) {
+			const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+			sfbTab = g960->sfbLong;
+			nSamps = g960->frameN;
+		} else {
+			sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
+			nSamps = NSAMPS_LONG;
+		}
 	}
 	coefL = psi->coef[0];
 	coefR = psi->coef[1];
@@ -239,8 +251,8 @@ int StereoProcess(AACDecInfo *aacDecInfo)
 		msMaskOffset = (msMaskOffset + icsInfo->maxSFB) & 0x07;
 	}
 
-	ASSERT(coefL == psi->coef[0] + 1024);
-	ASSERT(coefR == psi->coef[1] + 1024);
+	ASSERT(coefL == psi->coef[0] + (psi->aac960 ? AAC960_FRAME_SAMPLES : 1024));
+	ASSERT(coefR == psi->coef[1] + (psi->aac960 ? AAC960_FRAME_SAMPLES : 1024));
 
 	return 0;
 }

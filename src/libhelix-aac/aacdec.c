@@ -43,7 +43,7 @@
  * aacdec.c - platform-independent top level decoder API
  **************************************************************************************/
 
-#include "aaccommon.h"
+#include "coder.h"
 
 //#include "profile.h"
 
@@ -184,7 +184,9 @@ void AACGetLastFrameInfo(HAACDecoder hAACDecoder, AACFrameInfo *aacFrameInfo)
 		aacFrameInfo->sampRateCore =  aacDecInfo->sampRate;
 		aacFrameInfo->sampRateOut =   aacDecInfo->sampRate * (aacDecInfo->sbrEnabled ? 2 : 1);
 		aacFrameInfo->bitsPerSample = 16;
-		aacFrameInfo->outputSamps =   aacDecInfo->nChans * AAC_MAX_NSAMPS * (aacDecInfo->sbrEnabled ? 2 : 1);
+		aacFrameInfo->outputSamps =   aacDecInfo->nChans *
+			((aacDecInfo->frameSamples == AAC960_FRAME_SAMPLES) ? AAC960_FRAME_SAMPLES : AAC_MAX_NSAMPS) *
+			(aacDecInfo->sbrEnabled ? 2 : 1);
 		aacFrameInfo->profile =       aacDecInfo->profile;
 		aacFrameInfo->tnsUsed =       aacDecInfo->tnsUsed;
 		aacFrameInfo->pnsUsed =       aacDecInfo->pnsUsed;
@@ -220,9 +222,98 @@ int AACSetRawBlockParams(HAACDecoder hAACDecoder, int copyLast, AACFrameInfo *aa
 
 	aacDecInfo->format = AAC_FF_RAW;
 	if (copyLast)
-		return SetRawBlockParams(aacDecInfo, 1, 0, 0, 0);
+	{
+		int err = SetRawBlockParams(aacDecInfo, 1, 0, 0, 0);
+		if (err == ERR_AAC_NONE)
+			aacDecInfo->frameSamples = AAC_MAX_NSAMPS;
+		return err;
+	}
 	else
-		return SetRawBlockParams(aacDecInfo, 0, aacFrameInfo->nChans, aacFrameInfo->sampRateCore, aacFrameInfo->profile);
+	{
+		int err = SetRawBlockParams(aacDecInfo, 0, aacFrameInfo->nChans, aacFrameInfo->sampRateCore, aacFrameInfo->profile);
+		if (err == ERR_AAC_NONE)
+			aacDecInfo->frameSamples = AAC_MAX_NSAMPS;
+		return err;
+	}
+}
+
+/**************************************************************************************
+ * Function:    AACSetRawBlockParamsEx
+ *
+ * Description: extended raw-block setup which additionally selects the
+ *                per-frame sample count (960 or 1024).  See aacdec.h for
+ *                the full contract, including validation and history rules.
+ **************************************************************************************/
+int AACSetRawBlockParamsEx(HAACDecoder hAACDecoder, int copyLast, AACFrameInfo *aacFrameInfo, int frameSamples)
+{
+	AACDecInfo *aacDecInfo = (AACDecInfo *)hAACDecoder;
+	PSInfoBase *psi;
+	int effNChans, effRate, effProfile, err, sameConfig;
+
+	if (!aacDecInfo || !aacDecInfo->psInfoBase)
+		return ERR_AAC_NULL_POINTER;
+	if (!copyLast && !aacFrameInfo)
+		return ERR_AAC_NULL_POINTER;
+
+	psi = (PSInfoBase *)aacDecInfo->psInfoBase;
+
+	/* frameSamples only accepts 960 or 1024; reject anything else before
+	 * touching any state so the old configuration and overlap history
+	 * are preserved. */
+	if (frameSamples != AAC960_FRAME_SAMPLES && frameSamples != AAC960_FRAME_1024)
+		return ERR_AAC_RAWBLOCK_PARAMS;
+
+	/* resolve the effective configuration (copyLast reuses the parameters
+	 * already derived from a previous ADTS/ADIF or raw setup) */
+	if (copyLast) {
+		effNChans = aacDecInfo->nChans;
+		effRate = aacDecInfo->sampRate;
+		effProfile = aacDecInfo->profile;
+	} else {
+		effNChans = aacFrameInfo->nChans;
+		effRate = aacFrameInfo->sampRateCore;
+		effProfile = aacFrameInfo->profile;
+	}
+
+	/* the 960 mode has a strict supported feature set; validate fully up
+	 * front (1024 falls through to the legacy validation in
+	 * SetRawBlockParams, which also accepts the standard rate table) */
+	if (frameSamples == AAC960_FRAME_SAMPLES &&
+		!AAC960ConfigValid(effNChans, effRate, effProfile, frameSamples)) {
+		return ERR_AAC_RAWBLOCK_PARAMS;
+	}
+
+	aacDecInfo->format = AAC_FF_RAW;
+	if (copyLast)
+		err = SetRawBlockParams(aacDecInfo, 1, 0, 0, 0);
+	else
+		err = SetRawBlockParams(aacDecInfo, 0, effNChans, effRate, effProfile);
+	if (err != ERR_AAC_NONE)
+		return err;
+
+	/* identity of the configuration just committed (use the resolved values
+	 * so a rate given as e.g. 44100 matches the internal table rate) */
+	sameConfig = aacDecInfo->exConfigArmed &&
+		aacDecInfo->exFrameSamples == frameSamples &&
+		aacDecInfo->exNChans == aacDecInfo->nChans &&
+		aacDecInfo->exSampRate == aacDecInfo->sampRate &&
+		aacDecInfo->exProfile == aacDecInfo->profile;
+
+	aacDecInfo->frameSamples = frameSamples;
+	aacDecInfo->exConfigArmed = 1;
+	aacDecInfo->exFrameSamples = frameSamples;
+	aacDecInfo->exNChans = aacDecInfo->nChans;
+	aacDecInfo->exSampRate = aacDecInfo->sampRate;
+	aacDecInfo->exProfile = aacDecInfo->profile;
+
+	if (!sameConfig) {
+		/* first setup or a changed legal configuration: drop all synthesis
+		 * history (overlap buffers and previous window shape) */
+		FlushCodec(aacDecInfo);
+	}
+	/* identical configuration repeated: keep the overlap history */
+
+	return ERR_AAC_NONE;
 }
 
 /**************************************************************************************
@@ -294,12 +385,23 @@ int AACDecode(HAACDecoder hAACDecoder, unsigned char **inbuf, int *bytesLeft, sh
 	int ch, baseChan, elementChans;
 	unsigned char *inptr;
 	AACDecInfo *aacDecInfo = (AACDecInfo *)hAACDecoder;
+	PSInfoBase *psi;
 #ifdef AAC_ENABLE_SBR
 	int baseChanSBR, elementChansSBR;
 #endif
 
 	if (!aacDecInfo)
 		return ERR_AAC_NULL_POINTER;
+	psi = (PSInfoBase *)aacDecInfo->psInfoBase;
+	if (!psi)
+		return ERR_AAC_NULL_POINTER;
+
+	/* geometry selection: only an explicit raw-960 setup uses the 960/120
+	 * path; ADTS/ADIF and the legacy raw setup stay on 1024/128 */
+	psi->aac960 = (aacDecInfo->format == AAC_FF_RAW &&
+	               aacDecInfo->frameSamples == AAC960_FRAME_SAMPLES) ? 1 : 0;
+	if (psi->aac960)
+		aacDecInfo->sbrEnabled = 0;
 
 	/* make local copies (see "Notes" above) */
 	inptr = *inbuf;
@@ -425,13 +527,18 @@ int AACDecode(HAACDecoder hAACDecoder, unsigned char **inbuf, int *bytesLeft, sh
       PROFILE_END();
 	
       PROFILE_START("IMDCT");
-			if (IMDCT(aacDecInfo, ch, baseChan + ch, outbuf))
-				return ERR_AAC_IMDCT;
+			if (psi->aac960) {
+				if (AAC960Synthesize(aacDecInfo, ch, baseChan + ch, outbuf))
+					return ERR_AAC_IMDCT;
+			} else {
+				if (IMDCT(aacDecInfo, ch, baseChan + ch, outbuf))
+					return ERR_AAC_IMDCT;
+			}
       PROFILE_END();
 		}
 
 #ifdef AAC_ENABLE_SBR
-		if (aacDecInfo->sbrEnabled && (aacDecInfo->currBlockID == AAC_ID_FIL || aacDecInfo->currBlockID == AAC_ID_LFE)) {
+		if (!psi->aac960 && aacDecInfo->sbrEnabled && (aacDecInfo->currBlockID == AAC_ID_FIL || aacDecInfo->currBlockID == AAC_ID_LFE)) {
 			if (aacDecInfo->currBlockID == AAC_ID_LFE)
 				elementChansSBR = elementNumChans[AAC_ID_LFE];
 			else if (aacDecInfo->currBlockID == AAC_ID_FIL && (aacDecInfo->prevBlockID == AAC_ID_SCE || aacDecInfo->prevBlockID == AAC_ID_CPE))

@@ -157,6 +157,22 @@ int AACDecode(HAACDecoder hAACDecoder, unsigned char **inbuf, int *bytesLeft, sh
 int AACFindSyncWord(unsigned char *buf, int nBytes);
 void AACGetLastFrameInfo(HAACDecoder hAACDecoder, AACFrameInfo *aacFrameInfo);
 int AACSetRawBlockParams(HAACDecoder hAACDecoder, int copyLast, AACFrameInfo *aacFrameInfo);
+
+/* Extended raw-block configuration with an explicit per-frame sample
+ * count.  frameSamples accepts only 960 or 1024:
+ *   1024 - legacy Helix geometry (identical to AACSetRawBlockParams)
+ *   960  - 960-sample frames: 960 long lines or 8 groups of 120 short
+ *          lines; raw AAC-LC only, 22050/32000/44100/48000 Hz, 1 or 2
+ *          channels; no SBR/PS/PCE.
+ * The first three arguments keep the meaning of AACSetRawBlockParams.
+ * Returns 0 on success, a negative ERR_AAC_* code if the configuration
+ * is illegal (the previous configuration and overlap history are kept).
+ * On the first successful configuration, or when a legal configuration
+ * changes, the synthesis (overlap) history is cleared; repeating the
+ * same configuration keeps the history.  AACFlushCodec() clears history
+ * but retains the selected frame length. */
+int AACSetRawBlockParamsEx(HAACDecoder hAACDecoder, int copyLast, AACFrameInfo *aacFrameInfo, int frameSamples);
+
 int AACFlushCodec(HAACDecoder hAACDecoder);
 
 #ifdef HELIX_CONFIG_AAC_GENERATE_TRIGTABS_FLOAT

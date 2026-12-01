@@ -112,7 +112,7 @@ static int DecodeChannelPairElement(AACDecInfo *aacDecInfo, BitStreamInfo *bsi)
 	 */
 	psi->commonWin = GetBits(bsi, 1);
 	if (psi->commonWin) {
-		if (DecodeICSInfo(bsi, icsInfo, psi->sampRateIdx) < 0)
+		if (DecodeICSInfo(bsi, icsInfo, psi->sampRateIdx, psi->aac960) < 0)
 			return -1;
 		psi->msMaskPresent = GetBits(bsi, 2);
 		if (psi->msMaskPresent == 1) {

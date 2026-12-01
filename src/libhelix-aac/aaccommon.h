@@ -163,6 +163,19 @@ typedef struct _AACDecInfo {
 	int pnsUsed;
 	int frameCount;
 
+	/* raw-block frame geometry selected via AACSetRawBlockParams(Ex):
+	 * 0 or 1024 = legacy 1024/128 geometry, 960 = the optional 960/120
+	 * geometry.  Only meaningful when format == AAC_FF_RAW; ADTS/ADIF
+	 * decoding always uses the 1024 geometry.  The ex* fields remember the
+	 * last successful Ex configuration so repeated identical setup calls
+	 * preserve the overlap history. */
+	int frameSamples;
+	int exConfigArmed;
+	int exFrameSamples;
+	int exNChans;
+	int exSampRate;
+	int exProfile;
+
 } AACDecInfo;
 
 /* decoder functions which must be implemented for each platform */

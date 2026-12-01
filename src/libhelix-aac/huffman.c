@@ -308,12 +308,17 @@ static void UnpackZeros(int nVals, int *coef)
 	icsInfo = (ch == 1 && psi->commonWin == 1) ? &(psi->icsInfo[0]) : &(psi->icsInfo[ch]);
 
 	/* decode long block */
-	sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
+	if (psi->aac960) {
+		const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+		sfbTab = g960->sfbLong;
+	} else {
+		sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
+	}
 	sfbCodeBook = psi->sfbCodeBook[ch];
 	for (sfb = 0; sfb < icsInfo->maxSFB; sfb++) {
 		cb = *sfbCodeBook++;
 		nVals = sfbTab[sfb+1] - sfbTab[sfb];
-		
+
 		if (cb == 0)
 			UnpackZeros(nVals, coef);
 		else if (cb <= 4)
@@ -329,12 +334,13 @@ static void UnpackZeros(int nVals, int *coef)
 	}
 
 	/* fill with zeros above maxSFB */
-	nVals = NSAMPS_LONG - sfbTab[sfb];
+	nVals = (psi->aac960 ? AAC960_FRAME_SAMPLES : NSAMPS_LONG) - sfbTab[sfb];
 	UnpackZeros(nVals, coef);
 
 	/* add pulse data, if present */
 	pi = &psi->pulseInfo[ch];
 	if (pi->pulseDataPresent) {
+		int frameN = psi->aac960 ? AAC960_FRAME_SAMPLES : NSAMPS_LONG;
 		coef = psi->coef[ch];
 		offset = sfbTab[pi->startSFB];
 		for (i = 0; i < pi->numPulse; i++) {
@@ -344,7 +350,7 @@ static void UnpackZeros(int nVals, int *coef)
 			else
 				coef[offset] -= pi->amp[i];
 		}
-		ASSERT(offset < NSAMPS_LONG);
+		ASSERT(offset < frameN);
 	}
 }
 
@@ -378,38 +384,47 @@ static void UnpackZeros(int nVals, int *coef)
 	icsInfo = (ch == 1 && psi->commonWin == 1) ? &(psi->icsInfo[0]) : &(psi->icsInfo[ch]);
 
 	/* decode short blocks, deinterleaving in-place */
-	sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
-	sfbCodeBook = psi->sfbCodeBook[ch];
-	for (gp = 0; gp < icsInfo->numWinGroup; gp++) {
-		for (sfb = 0; sfb < icsInfo->maxSFB; sfb++) {
-			nVals = sfbTab[sfb+1] - sfbTab[sfb];
-			cb = *sfbCodeBook++;
+	if (psi->aac960) {
+		const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+		sfbTab = g960->sfbShort;
+	} else {
+		sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
+	}
+	{
+		int nShort = psi->aac960 ? AAC960_SHORT_SAMPLES : NSAMPS_SHORT;
+		int frameN = psi->aac960 ? AAC960_FRAME_SAMPLES : NSAMPS_LONG;
+		sfbCodeBook = psi->sfbCodeBook[ch];
+		for (gp = 0; gp < icsInfo->numWinGroup; gp++) {
+			for (sfb = 0; sfb < icsInfo->maxSFB; sfb++) {
+				nVals = sfbTab[sfb+1] - sfbTab[sfb];
+				cb = *sfbCodeBook++;
 
+				for (win = 0; win < icsInfo->winGroupLen[gp]; win++) {
+					offset = win*nShort;
+					if (cb == 0)
+						UnpackZeros(nVals, coef + offset);
+					else if (cb <= 4)
+						UnpackQuads(bsi, cb, nVals, coef + offset);
+					else if (cb <= 10)
+						UnpackPairsNoEsc(bsi, cb, nVals, coef + offset);
+					else if (cb == 11)
+						UnpackPairsEsc(bsi, cb, nVals, coef + offset);
+					else
+						UnpackZeros(nVals, coef + offset);
+				}
+				coef += nVals;
+			}
+
+			/* fill with zeros above maxSFB */
 			for (win = 0; win < icsInfo->winGroupLen[gp]; win++) {
-				offset = win*NSAMPS_SHORT;
-				if (cb == 0)
-					UnpackZeros(nVals, coef + offset);
-				else if (cb <= 4)
-					UnpackQuads(bsi, cb, nVals, coef + offset);
-				else if (cb <= 10)
-					UnpackPairsNoEsc(bsi, cb, nVals, coef + offset);
-				else if (cb == 11)
-					UnpackPairsEsc(bsi, cb, nVals, coef + offset);
-				else 
-					UnpackZeros(nVals, coef + offset);
+				offset = win*nShort;
+				nVals = nShort - sfbTab[sfb];
+				UnpackZeros(nVals, coef + offset);
 			}
 			coef += nVals;
+			coef += (icsInfo->winGroupLen[gp] - 1)*nShort;
 		}
 
-		/* fill with zeros above maxSFB */
-		for (win = 0; win < icsInfo->winGroupLen[gp]; win++) {
-			offset = win*NSAMPS_SHORT;
-			nVals = NSAMPS_SHORT - sfbTab[sfb];
-			UnpackZeros(nVals, coef + offset);
-		}
-		coef += nVals;
-		coef += (icsInfo->winGroupLen[gp] - 1)*NSAMPS_SHORT;
+		ASSERT(coef == psi->coef[ch] + frameN);
 	}
-
-	ASSERT(coef == psi->coef[ch] + NSAMPS_LONG);
 }

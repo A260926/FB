@@ -66,9 +66,12 @@
  * Return:      0 if successful, -1 if max_sfb exceeds the scalefactor bands of this
  *                sample rate (the later band-table lookups would run off the table)
  **************************************************************************************/
-/* __attribute__ ((section (".data"))) */ int DecodeICSInfo(BitStreamInfo *bsi, ICSInfo *icsInfo, int sampRateIdx)
+/* __attribute__ ((section (".data"))) */ int DecodeICSInfo(BitStreamInfo *bsi, ICSInfo *icsInfo, int sampRateIdx, int geom960)
 {
 	int sfb, g, mask;
+	const Aac960Geom *g960 = geom960 ? AAC960GeomForIdx(sampRateIdx) : 0;
+	int totalShort = g960 ? g960->nSfbShort : sfBandTotalShort[sampRateIdx];
+	int totalLong  = g960 ? g960->nSfbLong  : sfBandTotalLong[sampRateIdx];
 
 	icsInfo->icsResBit =      GetBits(bsi, 1);
 	icsInfo->winSequence =    GetBits(bsi, 2);
@@ -76,7 +79,7 @@
 	if (icsInfo->winSequence == 2) {
 		/* short block */
 		icsInfo->maxSFB =     GetBits(bsi, 4);
-		if (icsInfo->maxSFB > sfBandTotalShort[sampRateIdx]) {
+		if (icsInfo->maxSFB > totalShort) {
 			icsInfo->maxSFB = 0;
 			return -1;
 		}
@@ -96,7 +99,7 @@
 	} else {
 		/* long block */
 		icsInfo->maxSFB =               GetBits(bsi, 6);
-		if (icsInfo->maxSFB > sfBandTotalLong[sampRateIdx]) {
+		if (icsInfo->maxSFB > totalLong) {
 			icsInfo->maxSFB = 0;
 			return -1;
 		}
@@ -429,7 +432,7 @@ static int DecodeICS(PSInfoBase *psi, BitStreamInfo *bsi, int ch)
 
 	globalGain = GetBits(bsi, 8);
 	if (!psi->commonWin) {
-		if (DecodeICSInfo(bsi, icsInfo, psi->sampRateIdx) < 0)
+		if (DecodeICSInfo(bsi, icsInfo, psi->sampRateIdx, psi->aac960) < 0)
 			return ERR_AAC_INVALID_FRAME;
 	}
 

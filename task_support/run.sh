@@ -15,7 +15,7 @@ cc -std=c99 -O2 -Isrc -Isrc/libhelix-aac examples/aac960.c .task-build/libaac.a 
 .task-build/example .task-build/example.pcm
 cc -std=c99 checks/output_check.c -o .task-build/output-check
 .task-build/output-check .task-build/example.pcm
-  output_log=$(mktemp)
+  output_log=$(mktemp 2>/dev/null || echo ".task-build/target-output.log")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

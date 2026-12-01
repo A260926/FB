@@ -208,20 +208,36 @@ int TNSFilter(AACDecInfo *aacDecInfo, int ch)
 
 	if (icsInfo->winSequence == 2) {
 		nWindows = NWINDOWS_SHORT;
-		winLen = NSAMPS_SHORT;
-		nSFB = sfBandTotalShort[psi->sampRateIdx];
 		maxOrder = tnsMaxOrderShort[aacDecInfo->profile];
-		sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
-		tnsMaxBandTab = tnsMaxBandsShort + tnsMaxBandsShortOffset[aacDecInfo->profile];
-		tnsMaxBand = tnsMaxBandTab[psi->sampRateIdx];
+		if (psi->aac960) {
+			const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+			winLen = g960->shortN;
+			nSFB = g960->nSfbShort;
+			sfbTab = g960->sfbShort;
+			tnsMaxBand = g960->tnsMaxShort;
+		} else {
+			winLen = NSAMPS_SHORT;
+			nSFB = sfBandTotalShort[psi->sampRateIdx];
+			sfbTab = sfBandTabShort + sfBandTabShortOffset[psi->sampRateIdx];
+			tnsMaxBandTab = tnsMaxBandsShort + tnsMaxBandsShortOffset[aacDecInfo->profile];
+			tnsMaxBand = tnsMaxBandTab[psi->sampRateIdx];
+		}
 	} else {
 		nWindows = NWINDOWS_LONG;
-		winLen = NSAMPS_LONG;
-		nSFB = sfBandTotalLong[psi->sampRateIdx];
 		maxOrder = tnsMaxOrderLong[aacDecInfo->profile];
-		sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
-		tnsMaxBandTab = tnsMaxBandsLong + tnsMaxBandsLongOffset[aacDecInfo->profile];
-		tnsMaxBand = tnsMaxBandTab[psi->sampRateIdx];
+		if (psi->aac960) {
+			const Aac960Geom *g960 = AAC960GeomForIdx(psi->sampRateIdx);
+			winLen = g960->frameN;
+			nSFB = g960->nSfbLong;
+			sfbTab = g960->sfbLong;
+			tnsMaxBand = g960->tnsMaxLong;
+		} else {
+			winLen = NSAMPS_LONG;
+			nSFB = sfBandTotalLong[psi->sampRateIdx];
+			sfbTab = sfBandTabLong + sfBandTabLongOffset[psi->sampRateIdx];
+			tnsMaxBandTab = tnsMaxBandsLong + tnsMaxBandsLongOffset[aacDecInfo->profile];
+			tnsMaxBand = tnsMaxBandTab[psi->sampRateIdx];
+		}
 	}
 
 	if (tnsMaxBand > icsInfo->maxSFB)
