@@ -23,6 +23,7 @@
 #include "checkfunctions.h"
 
 #include "astutils.h"
+#include "checkasyncsignal.h"
 #include "errortypes.h"
 #include "library.h"
 #include "mathlib.h"
@@ -46,6 +47,7 @@
 
 static const CWE CWE252(252U);  // Unchecked Return Value
 static const CWE CWE477(477U);  // Use of Obsolete Functions
+static const CWE CWE479(479U);  // Signal Handler Use of a Non-reentrant Function
 static const CWE CWE758(758U);  // Reliance on Undefined, Unspecified, or Implementation-Defined Behavior
 static const CWE CWE628(628U);  // Function Call with Incorrectly Specified Arguments
 static const CWE CWE686(686U);  // Function Call With Incorrect Argument Type
@@ -873,6 +875,44 @@ void CheckFunctionsImpl::useStandardLibraryError(const Token *tok, const std::st
                 "Consider using " + expected + " instead of loop.");
 }
 
+void CheckFunctionsImpl::checkAsyncSignalUnsafe()
+{
+    if (!mTokenizer->isC() || !mSettings.severity.isEnabled(Severity::warning))
+        return;
+
+    logChecker("CheckFunctions::checkAsyncSignalUnsafe"); // warning
+
+    AsyncSignal::Analysis analysis(*mTokenizer, mSettings);
+    const std::vector<AsyncSignal::DangerousPath> paths = analysis.findDangerousPaths();
+    for (const AsyncSignal::DangerousPath& dp : paths) {
+        if (!dp.unsafeTok || dp.path.empty())
+            continue;
+        ErrorPath errorPath;
+        for (const Token* tok : dp.path) {
+            if (!tok)
+                continue;
+            std::string info;
+            if (tok == dp.path.front())
+                info = "signal handler registered here";
+            else if (tok == dp.unsafeTok)
+                info = "async-signal-unsafe function '" + dp.unsafeName + "' called";
+            else
+                info = "call reaches handler code";
+            errorPath.emplace_back(tok, std::move(info));
+        }
+        asyncSignalUnsafeError(std::move(errorPath), dp.unsafeName);
+    }
+}
+
+void CheckFunctionsImpl::asyncSignalUnsafeError(ErrorPath errorPath, const std::string& functionName)
+{
+    const std::string message =
+        "Signal handler calls async-signal-unsafe function '" + functionName +
+        "'. Reentrant use can corrupt the heap or deadlock on internal libc locks.";
+    reportError(std::move(errorPath), Severity::warning, "asyncSignalUnsafe", message, CWE479,
+                Certainty::normal);
+}
+
 void CheckFunctions::runChecks(const Tokenizer &tokenizer, ErrorLogger& errorLogger)
 {
     CheckFunctionsImpl checkFunctions(&tokenizer, tokenizer.getSettings(), errorLogger);
@@ -890,6 +930,7 @@ void CheckFunctions::runChecks(const Tokenizer &tokenizer, ErrorLogger& errorLog
     checkFunctions.memsetInvalid2ndParam();
     checkFunctions.returnLocalStdMove();
     checkFunctions.useStandardLibrary();
+    checkFunctions.checkAsyncSignalUnsafe();
 }
 
 void CheckFunctions::getErrorMessages(ErrorLogger& errorLogger, const Settings &settings) const
@@ -913,5 +954,11 @@ void CheckFunctions::getErrorMessages(ErrorLogger& errorLogger, const Settings &
     c.missingReturnError(nullptr);
     c.copyElisionError(nullptr);
     c.useStandardLibraryError(nullptr, "memcpy");
+    {
+        ErrorPath errorPath;
+        errorPath.emplace_back(static_cast<const Token*>(nullptr), "signal handler registered here");
+        errorPath.emplace_back(static_cast<const Token*>(nullptr), "async-signal-unsafe function called");
+        c.asyncSignalUnsafeError(std::move(errorPath), "printf");
+    }
     // TODO: allocaCalled, <funcname>Called
 }

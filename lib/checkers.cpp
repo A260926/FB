@@ -90,6 +90,7 @@ namespace checkers {
         {"CheckExceptionSafety::nothrowThrows",""},
         {"CheckExceptionSafety::rethrowNoCurrentException",""},
         {"CheckExceptionSafety::unhandledExceptionSpecification","style,inconclusive"},
+        {"CheckFunctions::checkAsyncSignalUnsafe","warning"},
         {"CheckFunctions::checkIgnoredReturnValue","style,warning"},
         {"CheckFunctions::checkMathFunctions","style,warning,c99,c++11"},
         {"CheckFunctions::checkMissingReturn",""},

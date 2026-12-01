@@ -180,8 +180,19 @@ public:
     int returnValueContainer(const Token *ftok) const;
     std::vector<MathLib::bigint> unknownReturnValues(const Token *ftok) const;
 
+    /** get noreturn info of a function call */
     bool isnoreturn(const Token *ftok) const;
     bool isnotnoreturn(const Token *ftok) const;
+
+    /**
+     * Async-signal-safety of a library function (POSIX).
+     * The value comes from the <async-signal-safe> function element:
+     * - true:  explicitly async-signal-safe
+     * - false: explicitly unsafe to call from a signal handler
+     * An unset element leaves the value unknown (nullptr).
+     */
+    const bool* getAsyncSignalSafe(const Token *ftok) const;
+    const bool* getAsyncSignalSafe(const std::string &functionName) const;
 
     bool isScopeNoReturn(const Token *end, std::string *unknownFunc) const;
 

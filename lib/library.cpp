@@ -123,6 +123,7 @@ struct Library::LibraryData
     std::map<std::string, AllocFunc> mDealloc; // deallocation functions
     std::map<std::string, AllocFunc> mRealloc; // reallocation functions
     std::unordered_map<std::string, FalseTrueMaybe> mNoReturn; // is function noreturn?
+    std::unordered_map<std::string, bool> mAsyncSignalSafe; // POSIX async-signal-safety; absence means unknown
     std::unordered_map<std::string, std::string> mReturnValue;
     std::unordered_map<std::string, std::string> mReturnValueType;
     std::unordered_map<std::string, int> mReturnValueContainer;
@@ -864,6 +865,7 @@ Library::Error Library::loadFunction(const tinyxml2::XMLElement * const node, co
 
     // TODO: write debug warning if we modify an existing entry
     Function& func = mData->mFunctions[name];
+    bool asyncSignalSafeSeen = false;
 
     for (const tinyxml2::XMLElement *functionnode = node->FirstChildElement(); functionnode; functionnode = functionnode->NextSiblingElement()) {
         const std::string functionnodename = functionnode->Name();
@@ -875,6 +877,14 @@ Library::Error Library::loadFunction(const tinyxml2::XMLElement * const node, co
                 mData->mNoReturn[name] = LibraryData::FalseTrueMaybe::Maybe;
             else
                 mData->mNoReturn[name] = LibraryData::FalseTrueMaybe::True; // Safe
+        } else if (functionnodename == "async-signal-safe") {
+            if (asyncSignalSafeSeen || mData->mAsyncSignalSafe.find(name) != mData->mAsyncSignalSafe.end())
+                return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, "duplicate async-signal-safe for " + name);
+            const char * const text = functionnode->GetText();
+            if (!text || (strcmp(text, "true") != 0 && strcmp(text, "false") != 0))
+                return Error(ErrorCode::BAD_ATTRIBUTE_VALUE, text ? text : "");
+            mData->mAsyncSignalSafe[name] = (strcmp(text, "true") == 0);
+            asyncSignalSafeSeen = true;
         } else if (functionnodename == "pure")
             func.ispure = true;
         else if (functionnodename == "const") {
@@ -1827,6 +1837,21 @@ bool Library::isnotnoreturn(const Token *ftok) const
     if (it->second == LibraryData::FalseTrueMaybe::Maybe)
         return false;
     return it->second == LibraryData::FalseTrueMaybe::False;
+}
+
+const bool* Library::getAsyncSignalSafe(const std::string &functionName) const
+{
+    const auto it = mData->mAsyncSignalSafe.find(functionName);
+    if (it == mData->mAsyncSignalSafe.cend())
+        return nullptr;
+    return &it->second;
+}
+
+const bool* Library::getAsyncSignalSafe(const Token *ftok) const
+{
+    if (!ftok || !ftok->isName() || ftok->varId())
+        return nullptr;
+    return getAsyncSignalSafe(getFunctionName(ftok));
 }
 
 bool Library::markupFile(const std::string &path) const

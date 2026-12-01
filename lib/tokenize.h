@@ -651,6 +651,11 @@ public:
 
     void setDirectives(std::list<Directive> directives);
 
+    /** Preprocessing directives recorded for this translation unit */
+    const std::list<Directive>& getDirectives() const {
+        return mDirectives;
+    }
+
     std::string dumpTypedefInfo() const;
 
     static void getErrorMessages(ErrorLogger& errorLogger, const Settings& settings);

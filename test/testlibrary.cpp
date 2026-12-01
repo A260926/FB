@@ -27,6 +27,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -43,6 +44,8 @@ private:
         TEST_CASE(isCompliantValidationExpression);
         TEST_CASE(empty);
         TEST_CASE(function);
+        TEST_CASE(async_signal_safe);
+        TEST_CASE(async_signal_safe_invalid);
         TEST_CASE(function_match_scope);
         TEST_CASE(function_match_args);
         TEST_CASE(function_match_args_default);
@@ -118,6 +121,45 @@ private:
         ASSERT_EQUALS(library.functions().size(), 1U);
         ASSERT(library.functions().at("foo").argumentChecks.empty());
         ASSERT(library.isnotnoreturn(tokenList.front()));
+    }
+
+    void async_signal_safe() const {
+        constexpr char xmldata[] = "<?xml version=\"1.0\"?>\n<def>\n"
+                                   "  <function name=\"safe\">\n"
+                                   "    <async-signal-safe>true<" "/async-signal-safe>\n"
+                                   "  <" "/function>\n"
+                                   "  <function name=\"unsafe\">\n"
+                                   "    <async-signal-safe>false<" "/async-signal-safe>\n"
+                                   "  <" "/function>\n"
+                                   "  <function name=\"unknown\">\n"
+                                   "  <" "/function>\n"
+                                   "</def>";
+
+        Library library;
+        ASSERT(LibraryHelper::loadxmldata(library, xmldata, sizeof(xmldata)));
+        const bool* safe = library.getAsyncSignalSafe(std::string("safe"));
+        const bool* unsafe = library.getAsyncSignalSafe(std::string("unsafe"));
+        const bool* unknown = library.getAsyncSignalSafe(std::string("unknown"));
+        ASSERT(safe && *safe);
+        ASSERT(unsafe && !*unsafe);
+        ASSERT(unknown == nullptr);
+    }
+
+    void async_signal_safe_invalid() const {
+        // Empty value, non-boolean value and duplicates are all rejected.
+        const char* bad[] = {
+            "<?xml version=\"1.0\"?><def><function name=\"f\">"
+            "<async-signal-safe><" "/async-signal-safe><" "/function></def>",
+            "<?xml version=\"1.0\"?><def><function name=\"f\">"
+            "<async-signal-safe>maybe<" "/async-signal-safe><" "/function></def>",
+            "<?xml version=\"1.0\"?><def><function name=\"f\">"
+            "<async-signal-safe>true<" "/async-signal-safe>"
+            "<async-signal-safe>false<" "/async-signal-safe><" "/function></def>"
+        };
+        for (const char* xml : bad) {
+            Library library;
+            ASSERT(!LibraryHelper::loadxmldata(library, xml, std::strlen(xml) + 1));
+        }
     }
 
     void function_match_scope() const {

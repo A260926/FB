@@ -4,6 +4,8 @@
 *.o
 *.a
 *.pyc
+# Task harness build directory
+/.task-build/
 /cppcheck
 /cppcheck.exe
 cppcheck-core.dll

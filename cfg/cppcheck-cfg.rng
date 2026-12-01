@@ -149,6 +149,9 @@
             <element name="leak-ignore"><empty/></element>
           </optional>
           <optional>
+            <element name="async-signal-safe"><ref name="DATA-BOOL"/></element>
+          </optional>
+          <optional>
             <element name="use-retval"><empty/>
               <optional>
                 <attribute name="type">

@@ -66,7 +66,8 @@ private:
                "- memset() with a value out of range as the 2nd parameter\n"
                "- memset() with a float as the 2nd parameter\n"
                "- copy elision optimization for returning value affected by std::move\n"
-               "- use memcpy()/memset() instead of for loop\n";
+               "- use memcpy()/memset() instead of for loop\n"
+               "- async-signal-unsafe calls reachable from a POSIX signal handler\n";
     }
 };
 
@@ -109,6 +110,9 @@ public:
     /** @brief --check-library: warn for unconfigured function calls */
     void checkLibraryMatchFunctions();
 
+    /** @brief %Check for async-signal-unsafe calls reachable from signal handlers */
+    void checkAsyncSignalUnsafe();
+
     /** @brief %Check for missing "return" */
     void checkMissingReturn();
 
@@ -126,6 +130,7 @@ public:
     void copyElisionError(const Token *tok);
     void useStandardLibraryError(const Token *tok, const std::string& expected);
     void functionCalledError(const Token* tok, Severity severity, const std::string& prefix, const std::string& msg);
+    void asyncSignalUnsafeError(ErrorPath errorPath, const std::string& functionName);
 };
 /// @}
 //---------------------------------------------------------------------------
