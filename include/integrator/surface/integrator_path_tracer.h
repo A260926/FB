@@ -21,6 +21,9 @@
 #define LIBYAFARAY_INTEGRATOR_PATH_TRACER_H
 
 #include "integrator_photon_caustic.h"
+#include <atomic>
+#include <mutex>
+#include <string>
 
 namespace yafaray {
 
@@ -56,10 +59,24 @@ class PathIntegrator final : public CausticPhotonIntegrator
 			PARAM_DECL(int, bounces_, 3, "bounces", "Max. path depth for Montecarlo raytracing");
 			PARAM_DECL(int, russian_roulette_min_bounces_, 0, "russian_roulette_min_bounces", "Minimum number of bounces where russian roulette is not applied. Afterwards russian roulette will be used until the maximum selected bounces. If min_bounces >= max_bounces, then no russian roulette takes place");
 			PARAM_DECL(bool, no_recursive_, false, "no_recursive", "");
+			PARAM_DECL(bool, smith_walk_, false, "smith_walk", "Explicit Smith-conductor macro walk mode: light is gathered only by real successor-ray hits on emitting surfaces or background escape; no NEE, no photon maps and no mirror/glossy recursive splitting. Macro bounce depth follows 'bounces'.");
 			PARAM_ENUM_DECL(CausticType , caustic_type_, CausticType::Path, "caustic_type", "");
 		} params_;
 		bool preprocess(RenderMonitor &render_monitor, const RenderControl &render_control, const Scene &scene) override;
+		/*! In smith_walk mode the render stops on a micro-event budget failure; it is not a black sample. */
+		bool render(RenderControl &render_control, RenderMonitor &render_monitor) override;
 		std::pair<Rgb, float> integrate(Ray &ray, RandomGenerator &random_generator, std::vector<int> &correlative_sample_number, ColorLayers *color_layers, int ray_level, bool chromatic_enabled, float wavelength, int additional_depth, const RayDivision &ray_division, const PixelSamplingData &pixel_sampling_data) override;
+		/*! Explicit macro walk for the smith_walk mode. Returns the radiance along a real
+		    successor-ray chain that only terminates on emissive surface hits, background
+		    escape, or macro bounce exhaustion. */
+		std::pair<Rgb, float> integrateSmithWalk(Ray &ray, RandomGenerator &random_generator, ColorLayers *color_layers, bool chromatic_enabled, float wavelength) const;
+		/*! Render failure state shared by all worker threads and read by render(). */
+		void markSmithWalkBudgetFailure(const std::string &detail) const;
+		[[nodiscard]] bool smithWalkBudgetFailed() const { return smith_walk_budget_failed_.load(); }
+		[[nodiscard]] std::string smithWalkFailureDetail() const;
+		mutable std::atomic<bool> smith_walk_budget_failed_{false};
+		mutable std::mutex smith_walk_mutex_;
+		mutable std::string smith_walk_failure_detail_;
 };
 
 } //namespace yafaray

@@ -37,11 +37,17 @@ class ParamMap;
 class Scene;
 class SurfacePoint;
 class VolumeHandler;
+class SmithWalkRandomStream;
+class SmithWalkObserver;
+struct SmithWalkResult;
 struct Sample;
 struct PSample;
 class MaterialData;
 template <typename T> class Items;
 class Logger;
+
+/*! Outcome of the explicit smith_walk macro continuation hook on a material. */
+enum class SmithWalkSampleStatus : unsigned char { NotApplicable, Escaped, Absorbed, BudgetExceeded };
 
 class Material
 {
@@ -110,6 +116,20 @@ class Material
 		virtual bool scatterPhoton(const MaterialData *mat_data, const SurfacePoint &sp, const Vec3f &wi, Vec3f &wo, PSample &s, bool chromatic, float wavelength, const Camera *camera) const;
 
 		virtual float getMatIor() const { return 1.5f; }
+		/*! Explicit capability probe used by integrators to fail loudly instead of silently
+			rendering black when a material needs a sampling mode the integrator cannot provide. */
+		virtual bool requiresExplicitSmithWalk() const { return false; }
+		/*! True when this material can take part in the explicit smith_walk macro continuation
+			(pure diffuse albedo continuation or Smith conductor micro walk). */
+		virtual bool supportsSmithWalkMacro() const { return false; }
+		/*! Explicit smith_walk continuation for this material. \a wo and \a direction are world
+			directions; \a direction is an output. \a weight is the COMPLETE transport weight that
+			the macro integrator must apply exactly once, with no eval/pdf ratio and no MIS.
+			Returns NotApplicable for materials that do not implement it; callers must treat a
+			returned NotApplicable as a configuration failure (never as black). */
+		virtual SmithWalkSampleStatus sampleSmithWalkContinuation(const MaterialData *mat_data, const SurfacePoint &sp, const Vec3f &wo, SmithWalkRandomStream &random_stream, Vec3f &direction, Rgb &weight) const { return SmithWalkSampleStatus::NotApplicable; }
+		/*! Pure-diffuse albedo continuation used by the smith_walk mode for shinydiffusemat. */
+		virtual bool isPureDiffuseForSmithWalk() const { return false; }
 		virtual Rgb getDiffuseColor(const NodeTreeData &node_tree_data) const { return Rgb{0.f}; }
 		virtual Rgb getGlossyColor(const NodeTreeData &node_tree_data) const { return Rgb{0.f}; }
 		virtual Rgb getTransColor(const NodeTreeData &node_tree_data) const { return Rgb{0.f}; }
@@ -152,7 +172,7 @@ class Material
 		struct Type : public Enum<Type>
 		{
 			using Enum::Enum;
-			enum : ValueType_t { None, Blend, CoatedGlossy, Glass, Mirror, Null, Glossy, RoughGlass, ShinyDiffuse, Light, Mask };
+			enum : ValueType_t { None, Blend, CoatedGlossy, Glass, Mirror, Null, Glossy, RoughGlass, ShinyDiffuse, Light, Mask, SmithConductor };
 			inline static const EnumMap<ValueType_t> map_{{
 					{"blend_mat", Blend, ""},
 					{"coated_glossy", CoatedGlossy, ""},
@@ -164,6 +184,7 @@ class Material
 					{"shinydiffusemat", ShinyDiffuse, ""},
 					{"light_mat", Light, ""},
 					{"mask_mat", Mask, ""},
+					{"smith_conductor", SmithConductor, ""},
 				}};
 		};
 		const struct Params

@@ -28,6 +28,7 @@
 #include "material/material_light.h"
 #include "material/material_mirror.h"
 #include "material/material_null.h"
+#include "material/material_smith_conductor.h"
 #include "common/items.h"
 #include "geometry/surface.h"
 #include "param/param.h"
@@ -111,6 +112,7 @@ std::pair<std::unique_ptr<Material>, ParamResult> Material::factory(Logger &logg
 		case Type::ShinyDiffuse: result = ShinyDiffuseMaterial::factory(logger, scene, name, param_map, nodes_param_maps); break;
 		case Type::Light: result = LightMaterial::factory(logger, scene, name, param_map, nodes_param_maps); break;
 		case Type::Mask: result = MaskMaterial::factory(logger, scene, name, param_map, nodes_param_maps); break;
+		case Type::SmithConductor: result = SmithConductorMaterial::factory(logger, scene, name, param_map, nodes_param_maps); break;
 		default: break;
 	}
 	return result;
