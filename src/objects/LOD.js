@@ -3,6 +3,18 @@ import { Object3D } from '../core/Object3D.js';
 
 const _v1 = /*@__PURE__*/ new Vector3();
 const _v2 = /*@__PURE__*/ new Vector3();
+const _addedEvent = { type: 'added' };
+const _removedEvent = { type: 'removed' };
+const _childaddedEvent = { type: 'childadded', child: null };
+const _childremovedEvent = { type: 'childremoved', child: null };
+
+function isReplacementObject( object ) {
+
+	return object !== null && typeof object === 'object' &&
+		( object.isMesh === true || object.isGroup === true ) &&
+		object.isObject3D === true;
+
+}
 
 /**
  * A component for providing a basic Level of Detail (LOD) mechanism.
@@ -82,6 +94,37 @@ class LOD extends Object3D {
 		 */
 		this.autoUpdate = true;
 
+		/**
+		 * Enables the screen-space error selection mode. When enabled, levels
+		 * are selected per camera view by projected pixel error instead of by
+		 * view distance, and this object's `visible` flags are left untouched.
+		 * Requires `referenceSphere` and per-level errors configured with
+		 * {@link LOD#setLevelError}.
+		 *
+		 * @type {boolean}
+		 * @default false
+		 */
+		this.screenSpaceError = false;
+
+		/**
+		 * The local-space bounding sphere enclosing all level resources. Only
+		 * used when `screenSpaceError` is `true`.
+		 *
+		 * @type {?Sphere}
+		 * @default null
+		 */
+		this.referenceSphere = null;
+
+		/**
+		 * Monotonically increasing resource generation, advanced whenever a
+		 * level resource or its metadata changes.
+		 *
+		 * @private
+		 * @type {number}
+		 * @default 0
+		 */
+		this._lodGeneration = 0;
+
 	}
 
 	copy( source ) {
@@ -94,16 +137,32 @@ class LOD extends Object3D {
 
 			const level = levels[ i ];
 
-			this.addLevel( level.object.clone(), level.distance, level.hysteresis );
+			const clone = level.object.clone();
+			this.addLevel( clone, level.distance, level.hysteresis );
+
+			// addLevel inserts by distance, so look up the copied entry by the
+			// cloned child identity rather than by position.
+			const copied = this.levels.find( ( candidate ) => candidate.object === clone );
+
+			if ( level.error !== undefined ) copied.error = level.error;
+			if ( level.ready !== undefined ) copied.ready = level.ready;
 
 		}
 
 		this.autoUpdate = source.autoUpdate;
+		this.screenSpaceError = source.screenSpaceError;
+
+		if ( source.referenceSphere !== null && source.referenceSphere !== undefined ) {
+
+			this.referenceSphere = source.referenceSphere.clone();
+
+		}
+
+		this._lodGeneration = source._lodGeneration;
 
 		return this;
 
 	}
-
 	/**
 	 * Adds a mesh that will display at a certain distance and greater. Typically
 	 * the further away the distance, the lower the detail on the mesh.
@@ -131,7 +190,7 @@ class LOD extends Object3D {
 
 		}
 
-		levels.splice( l, 0, { distance: distance, hysteresis: hysteresis, object: object } );
+		levels.splice( l, 0, { distance: distance, hysteresis: hysteresis, object: object, error: 0, ready: true } );
 
 		this.add( object );
 
@@ -164,6 +223,253 @@ class LOD extends Object3D {
 		}
 
 		return false;
+
+	}
+
+	/**
+	 * Sets the geometric error associated with the given level index.
+	 *
+	 * Errors are expressed in local space units and must be finite, nonnegative
+	 * and nondecreasing with increasing (coarser) level index. Level `0` must
+	 * have an error of `0`. Invalid input throws a `RangeError` before anything
+	 * is changed.
+	 *
+	 * @param {number} index - The level index.
+	 * @param {number} error - The geometric error.
+	 * @return {LOD} A reference to this instance.
+	 */
+	setLevelError( index, error ) {
+
+		this._assertLevelIndex( index );
+
+		if ( typeof error !== 'number' || ! Number.isFinite( error ) || error < 0 ) {
+
+			throw new RangeError( 'LOD.setLevelError: error must be a finite nonnegative number.' );
+
+		}
+
+		const levels = this.levels;
+
+		if ( index === 0 && error !== 0 ) {
+
+			throw new RangeError( 'LOD.setLevelError: level 0 must have an error of 0.' );
+
+		}
+
+		const previous = index > 0 ? this._getLevelError( index - 1 ) : null;
+		const next = index + 1 < levels.length ? this._getLevelError( index + 1 ) : null;
+
+		if ( previous !== null && previous !== undefined && error < previous ) {
+
+			throw new RangeError( 'LOD.setLevelError: errors must be nondecreasing from level 0.' );
+
+		}
+
+		if ( next !== null && next !== undefined && error > next ) {
+
+			throw new RangeError( 'LOD.setLevelError: errors must be nondecreasing from level 0.' );
+
+		}
+
+		const level = levels[ index ];
+
+		if ( level.error === error ) return this;
+
+		level.error = error;
+		this._lodGeneration ++;
+
+		return this;
+
+	}
+
+	/**
+	 * Sets the readiness of the resource associated with the given level index.
+	 *
+	 * Unready levels are skipped during screen-space error selection. Readiness
+	 * never alters the ideal (history) level selection.
+	 *
+	 * @param {number} index - The level index.
+	 * @param {boolean} ready - Whether the level resource is ready.
+	 * @return {LOD} A reference to this instance.
+	 */
+	setLevelReady( index, ready ) {
+
+		this._assertLevelIndex( index );
+
+		if ( typeof ready !== 'boolean' ) {
+
+			throw new RangeError( 'LOD.setLevelReady: ready must be a boolean.' );
+
+		}
+
+		const level = this.levels[ index ];
+
+		if ( level.ready === ready ) return this;
+
+		level.ready = ready;
+		this._lodGeneration ++;
+
+		return this;
+
+	}
+
+	/**
+	 * Replaces the level resource at the given index with a new object together
+	 * with optional error and readiness metadata.
+	 *
+	 * The replacement is placed at the same position as the old level child,
+	 * keeping all unrelated children untouched. The new object must be a
+	 * detached ordinary `Mesh` or `Group` (with no parent). On success the
+	 * resource generation is advanced. Any invalid input throws a `RangeError`
+	 * before any child, field or generation is changed.
+	 *
+	 * @param {number} index - The level index.
+	 * @param {Object3D} object - The replacement object.
+	 * @param {Object} [options] - Optional `{error, ready}` metadata.
+	 * @return {LOD} A reference to this instance.
+	 */
+	replaceLevel( index, object, options = {} ) {
+
+		this._assertLevelIndex( index );
+
+		if ( ! isReplacementObject( object ) ) {
+
+			throw new RangeError( 'LOD.replaceLevel: replacement must be a detached Mesh or Group.' );
+
+		}
+
+		if ( options === null || typeof options !== 'object' ) {
+
+			throw new RangeError( 'LOD.replaceLevel: options must be an object.' );
+
+		}
+
+		const levels = this.levels;
+		const current = levels[ index ];
+
+		const hasError = options.error !== undefined;
+		const hasReady = options.ready !== undefined;
+
+		if ( hasError ) {
+
+			const error = options.error;
+
+			if ( typeof error !== 'number' || ! Number.isFinite( error ) || error < 0 ) {
+
+				throw new RangeError( 'LOD.replaceLevel: error must be a finite nonnegative number.' );
+
+			}
+
+			if ( index === 0 && error !== 0 ) {
+
+				throw new RangeError( 'LOD.replaceLevel: level 0 must have an error of 0.' );
+
+			}
+
+			const previous = index > 0 ? this._getLevelError( index - 1 ) : null;
+			const next = index + 1 < levels.length ? this._getLevelError( index + 1 ) : null;
+
+			if ( previous !== null && previous !== undefined && error < previous ) {
+
+				throw new RangeError( 'LOD.replaceLevel: errors must be nondecreasing from level 0.' );
+
+			}
+
+			if ( next !== null && next !== undefined && error > next ) {
+
+				throw new RangeError( 'LOD.replaceLevel: errors must be nondecreasing from level 0.' );
+
+			}
+
+		}
+
+		if ( hasReady && typeof options.ready !== 'boolean' ) {
+
+			throw new RangeError( 'LOD.replaceLevel: ready must be a boolean.' );
+
+		}
+
+		if ( ! current ) {
+
+			throw new RangeError( 'LOD.replaceLevel: invalid level index.' );
+
+		}
+
+		const oldObject = current.object;
+
+		// Detach caller-owned replacement: verify it is not parented anywhere.
+
+		if ( object.parent !== null ) {
+
+			throw new RangeError( 'LOD.replaceLevel: replacement must not have a parent.' );
+
+		}
+
+		// Find the child position of the old level object.
+
+		const childIndex = this.children.indexOf( oldObject );
+
+		if ( childIndex === - 1 ) {
+
+			throw new RangeError( 'LOD.replaceLevel: level object is not a direct child.' );
+
+		}
+
+		// Apply all metadata changes now that validation succeeded.
+
+		current.object = object;
+		if ( hasError ) current.error = options.error;
+		if ( hasReady ) current.ready = options.ready;
+
+		this.children[ childIndex ] = object;
+		object.parent = this;
+
+		oldObject.parent = null;
+
+		this._lodGeneration ++;
+
+		// Mirror Object3D.remove()/add() events for the swap, without taking
+		// ownership of the replacement's transform.
+
+		oldObject.dispatchEvent( _removedEvent );
+
+		_childremovedEvent.child = oldObject;
+		this.dispatchEvent( _childremovedEvent );
+		_childremovedEvent.child = null;
+
+		object.dispatchEvent( _addedEvent );
+
+		_childaddedEvent.child = object;
+		this.dispatchEvent( _childaddedEvent );
+		_childaddedEvent.child = null;
+
+		return this;
+
+	}
+
+	/**
+	 * Internal: validates a level index, throwing a `RangeError` otherwise.
+	 *
+	 * @private
+	 */
+	_assertLevelIndex( index ) {
+
+		if ( ! Number.isInteger( index ) || index < 0 || index >= this.levels.length ) {
+
+			throw new RangeError( 'LOD: invalid level index.' );
+
+		}
+
+	}
+
+	/**
+	 * Internal: returns the configured error for a level, defaulting to 0.
+	 *
+	 * @private
+	 */
+	_getLevelError( index ) {
+
+		return this.levels[ index ].error;
 
 	}
 

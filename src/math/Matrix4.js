@@ -810,6 +810,10 @@ class Matrix4 {
 	/**
 	 * Gets the maximum scale value of the three axes.
 	 *
+	 * Note: This is the largest length of the matrix's columns. For matrices
+	 * containing shear this is not the maximum stretch of the transformation;
+	 * use {@link Matrix4#getMaxStretch} for that.
+	 *
 	 * @return {number} The maximum scale.
 	 */
 	getMaxScaleOnAxis() {
@@ -821,6 +825,134 @@ class Matrix4 {
 		const scaleZSq = te[ 8 ] * te[ 8 ] + te[ 9 ] * te[ 9 ] + te[ 10 ] * te[ 10 ];
 
 		return Math.sqrt( Math.max( scaleXSq, scaleYSq, scaleZSq ) );
+
+	}
+
+	/**
+	 * Computes the maximum stretch of the linear (3x3) part of this matrix.
+	 *
+	 * The maximum stretch is the largest singular value `s` of the linear part
+	 * `A`, i.e. `s = sqrt( lambda_max( A^T A ) )`. It is the exact factor by
+	 * which the transformation can lengthen a vector and is therefore the
+	 * correct radius multiplier for bounding spheres, including for matrices
+	 * with shear. Unlike {@link Matrix4#getMaxScaleOnAxis}, this does not just
+	 * look at the individual column lengths.
+	 *
+	 * The computation uses a symmetric Jacobi eigenvalue iteration on the 3x3
+	 * matrix `A^T A`, which converges to machine precision and does not
+	 * underestimate the spectral norm.
+	 *
+	 * @return {number} The maximum stretch.
+	 */
+	getMaxStretch() {
+
+		const te = this.elements;
+
+		// linear part, stored column-major:
+		// column 0 = ( te[0], te[1], te[2] )
+		// column 1 = ( te[4], te[5], te[6] )
+		// column 2 = ( te[8], te[9], te[10] )
+
+		const a0 = te[ 0 ], a1 = te[ 1 ], a2 = te[ 2 ];
+		const b0 = te[ 4 ], b1 = te[ 5 ], b2 = te[ 6 ];
+		const c0 = te[ 8 ], c1 = te[ 9 ], c2 = te[ 10 ];
+
+		// symmetric 3x3 matrix B = A^T A
+
+		let m00 = a0 * a0 + a1 * a1 + a2 * a2;
+		let m11 = b0 * b0 + b1 * b1 + b2 * b2;
+		let m22 = c0 * c0 + c1 * c1 + c2 * c2;
+
+		let m01 = a0 * b0 + a1 * b1 + a2 * b2;
+		let m02 = a0 * c0 + a1 * c1 + a2 * c2;
+		let m12 = b0 * c0 + b1 * c1 + b2 * c2;
+
+		// cyclic Jacobi rotations. For a 3x3 matrix a handful of sweeps is
+		// already more than enough; the loop below is bounded for safety.
+
+		let sweep = 0;
+
+		while ( sweep ++ < 32 ) {
+
+			const scale = Math.abs( m00 ) + Math.abs( m11 ) + Math.abs( m22 );
+
+			if ( scale === 0 ) break;
+
+			const off = Math.max( Math.abs( m01 ), Math.abs( m02 ), Math.abs( m12 ) );
+
+			if ( off <= 1e-17 * scale ) break;
+
+			rotatePair( 0, 1 );
+			rotatePair( 0, 2 );
+			rotatePair( 1, 2 );
+
+		}
+
+		const lambdaMax = Math.max( m00, m11, m22 );
+
+		return lambdaMax > 0 ? Math.sqrt( lambdaMax ) : 0;
+
+		function rotatePair( p, q ) {
+
+			// rotate the (p,q) plane to zero out m[p][q]
+
+			let app, aqq, apq;
+
+			if ( p === 0 && q === 1 ) {
+
+				app = m00; aqq = m11; apq = m01;
+
+			} else if ( p === 0 && q === 2 ) {
+
+				app = m00; aqq = m22; apq = m02;
+
+			} else {
+
+				app = m11; aqq = m22; apq = m12;
+
+			}
+
+			if ( apq === 0 ) return;
+
+			const tau = ( aqq - app ) / ( 2 * apq );
+			const t = 1 / ( Math.abs( tau ) + Math.sqrt( 1 + tau * tau ) );
+			const sign = tau < 0 ? - 1 : 1;
+			const tt = sign * t;
+			const cos = 1 / Math.sqrt( 1 + tt * tt );
+			const sin = tt * cos;
+
+			const newApp = app - tt * apq;
+			const newAqq = aqq + tt * apq;
+
+			// update off-diagonal entries in rows/columns p and q
+
+			if ( p === 0 && q === 1 ) {
+
+				const n02 = cos * m02 - sin * m12;
+				const n12 = sin * m02 + cos * m12;
+
+				m00 = newApp; m11 = newAqq; m01 = 0;
+				m02 = n02; m12 = n12;
+
+			} else if ( p === 0 && q === 2 ) {
+
+				const n01 = cos * m01 - sin * m12;
+				const n12 = sin * m01 + cos * m12;
+
+				m00 = newApp; m22 = newAqq; m02 = 0;
+				m01 = n01; m12 = n12;
+
+			} else {
+
+				const n01 = cos * m01 - sin * m02;
+				const n02 = sin * m01 + cos * m02;
+
+				m11 = newApp; m22 = newAqq; m12 = 0;
+				m01 = n01; m02 = n02;
+
+			}
+
+		}
 
 	}
 

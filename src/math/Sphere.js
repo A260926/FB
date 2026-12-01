@@ -266,7 +266,12 @@ class Sphere {
 	applyMatrix4( matrix ) {
 
 		this.center.applyMatrix4( matrix );
-		this.radius = this.radius * matrix.getMaxScaleOnAxis();
+
+		if ( this.radius >= 0 ) {
+
+			this.radius = this.radius * matrix.getMaxStretch();
+
+		}
 
 		return this;
 

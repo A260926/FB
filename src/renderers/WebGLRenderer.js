@@ -43,6 +43,7 @@ import { WebGLPrograms } from './webgl/WebGLPrograms.js';
 import { WebGLProperties } from './webgl/WebGLProperties.js';
 import { WebGLRenderLists } from './webgl/WebGLRenderLists.js';
 import { WebGLRenderStates } from './webgl/WebGLRenderStates.js';
+import { LODView } from './common/LODView.js';
 import { WebGLRenderTarget } from './WebGLRenderTarget.js';
 import { WebGLShadowMap } from './webgl/WebGLShadowMap.js';
 import { WebGLState } from './webgl/WebGLState.js';
@@ -135,6 +136,16 @@ class WebGLRenderer {
 
 		let currentRenderList = null;
 		let currentRenderState = null;
+
+		// screen-space error LOD selection
+
+		// The captured selection frame for the render call currently projecting
+		// objects. `null` disables screen-space LOD selection for that call.
+		let currentLODFrame = null;
+
+		// One LODView context per actual camera (not per LOD). These retain
+		// per-camera hysteresis history across frames.
+		let lodViews = new WeakMap();
 
 		// render() can be called from within a callback triggered by another render.
 		// We track this so that the nested render call gets its list and state isolated from the parent render call.
@@ -370,6 +381,78 @@ class WebGLRenderer {
 
 		}
 
+		/**
+		 * Returns the per-camera LOD view context, creating it on first use.
+		 * Contexts are owned by this renderer and survive across frames.
+		 *
+		 * @param {Camera} camera - The actual render camera.
+		 * @return {LODView} The camera's LOD view.
+		 */
+		function getLODView( camera ) {
+
+			let view = lodViews.get( camera );
+
+			if ( view === undefined ) {
+
+				view = new LODView( camera, {
+					pixelError: _this.lodPixelError,
+					hysteresis: _this.lodHysteresis
+				} );
+
+				lodViews.set( camera, view );
+
+			} else {
+
+				// An invalid runtime change of the renderer-level settings must
+				// reject before touching existing history. Preserve the last
+				// valid values on the view otherwise.
+				const pixelError = _this.lodPixelError;
+				const hysteresis = _this.lodHysteresis;
+
+				if ( typeof pixelError === 'number' && Number.isFinite( pixelError ) && pixelError > 0 ) {
+
+					view.pixelError = pixelError;
+
+				}
+
+				if ( typeof hysteresis === 'number' && Number.isFinite( hysteresis ) && hysteresis >= 0 && hysteresis < 1 ) {
+
+					view.hysteresis = hysteresis;
+
+				}
+
+			}
+
+			return view;
+
+		}
+
+		/**
+		 * Returns the active viewport height in physical pixels for a normal
+		 * render call. For a render target this is the target's viewport height
+		 * (already in its own pixels); otherwise the logical viewport (or the
+		 * camera's viewport, when set) is scaled by the pixel ratio.
+		 *
+		 * @param {Camera} camera - The render camera.
+		 * @return {number} The physical viewport height.
+		 */
+		function getActiveViewportHeight( camera ) {
+
+			if ( _currentRenderTarget !== null ) {
+
+				return _currentRenderTarget.viewport.w;
+
+			}
+
+			if ( camera.viewport !== undefined && camera.viewport !== null && camera.viewport.w > 0 ) {
+
+				return camera.viewport.w * _pixelRatio;
+
+			}
+
+			return _viewport.w * _pixelRatio;
+
+		}
 		// initialize
 
 		let _gl = context;
@@ -523,6 +606,24 @@ class WebGLRenderer {
 			 * @type {Object}
 			 */
 			_this.renderLists = renderLists;
+
+			/**
+			 * The pixel error budget used for screen-space LOD selection.
+			 *
+			 * @name WebGLRenderer#lodPixelError
+			 * @type {number}
+			 * @default 2
+			 */
+			_this.lodPixelError = 2;
+
+			/**
+			 * The hysteresis fraction used for screen-space LOD selection.
+			 *
+			 * @name WebGLRenderer#lodHysteresis
+			 * @type {number}
+			 * @default 0.1
+			 */
+			_this.lodHysteresis = 0.1;
 
 
 
@@ -1724,7 +1825,33 @@ class WebGLRenderer {
 
 			}
 
-			projectObject( scene, camera, 0, _this.sortObjects );
+			// Capture screen-space LOD selection for this render call. Save and
+			// restore the outer frame so nested render() calls (e.g. from a
+			// draw callback) cannot corrupt the outer selection.
+
+			const previousLODFrame = currentLODFrame;
+
+			const supportsScreenSpaceLOD = camera.isPerspectiveCamera === true || camera.isOrthographicCamera === true;
+
+			if ( supportsScreenSpaceLOD === true && camera.isArrayCamera !== true ) {
+
+				currentLODFrame = getLODView( camera ).begin( scene, getActiveViewportHeight( camera ) );
+
+			} else {
+
+				currentLODFrame = null;
+
+			}
+
+			try {
+
+				projectObject( scene, camera, 0, _this.sortObjects );
+
+			} finally {
+
+				currentLODFrame = previousLODFrame;
+
+			}
 
 			currentRenderList.finish();
 			if ( _nodesHandler !== null ) _nodesHandler.updateLights( currentRenderState.state.lightsArray );
@@ -1879,6 +2006,9 @@ class WebGLRenderer {
 
 			const visible = object.layers.test( camera.layers );
 
+			const isScreenSpaceLOD = object.isLOD === true && object.screenSpaceError === true &&
+				currentLODFrame !== null && currentLODFrame.has( object );
+
 			if ( visible ) {
 
 				if ( object.isGroup ) {
@@ -1887,7 +2017,7 @@ class WebGLRenderer {
 
 				} else if ( object.isLOD ) {
 
-					if ( object.autoUpdate === true ) object.update( camera );
+					if ( isScreenSpaceLOD === false && object.autoUpdate === true ) object.update( camera );
 
 				} else if ( object.isLight ) {
 
@@ -1981,7 +2111,9 @@ class WebGLRenderer {
 
 			}
 
-			const children = object.children;
+			const children = isScreenSpaceLOD ?
+				currentLODFrame.getChildren( object ) :
+				object.children;
 
 			for ( let i = 0, l = children.length; i < l; i ++ ) {
 
