@@ -1,0 +1,208 @@
+CMake Warning (deprecated) at CMakeLists.txt:7 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+to suppress it.
+
+-- Checking for module 'heimdal-gssapi'
+--   Package 'heimdal-gssapi' not found
+-- Could NOT find GSSAPI (missing: GSSAPI_LIBRARIES) 
+-- Found GSS.framework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/GSS.framework
+-- Found Security /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework
+-- Found CoreFoundation /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/CoreFoundation.framework
+-- Could NOT find PCRE (missing: PCRE_INCLUDE_DIR) 
+-- Enabled features:
+ * nanoseconds, support nanosecond precision file mtimes and ctimes
+ * SHA1, using CollisionDetection
+ * SHA256, using builtin
+ * http-parser, using bundled parser
+ * regex, using bundled PCRE
+ * xdiff, xdiff support (bundled)
+ * zlib, using bundled zlib
+ * futimens, futimens support
+ * threadsafe, threadsafe support
+
+-- Disabled features:
+ * SHA256 API, experimental SHA256 APIs
+ * debugpool, debug pool allocator
+ * debugalloc, debug strict allocators
+ * debugopen, path validation in open
+ * GSSAPI, GSSAPI support for SPNEGO authentication
+ * HTTPS, HTTPS support is disabled
+ * SSH, SSH transport support
+ * ntlmclient, NTLM authentication support for Unix
+ * iconv, iconv encoding conversion support
+
+-- Configuring done (0.3s)
+-- Generating done (0.1s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build
+[  1%] Built target llhttp
+[  4%] Built target xdiff
+[ 14%] Built target pcre
+[ 19%] Built target zlib
+[ 20%] Building C object src/util/CMakeFiles/util.dir/unix/process.c.o
+[ 35%] Built target util
+[ 39%] Building C object src/libgit2/CMakeFiles/libgit2.dir/attr.c.o
+[ 39%] Building C object src/libgit2/CMakeFiles/libgit2.dir/attrcache.c.o
+[ 39%] Building C object src/libgit2/CMakeFiles/libgit2.dir/branch.c.o
+[ 39%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config.c.o
+[ 39%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_cache.c.o
+[ 40%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_file.c.o
+[ 40%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_list.c.o
+[ 40%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_mem.c.o
+[ 40%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_snapshot.c.o
+[ 41%] Building C object src/libgit2/CMakeFiles/libgit2.dir/diff_driver.c.o
+[ 41%] Building C object src/libgit2/CMakeFiles/libgit2.dir/diff_generate.c.o
+[ 41%] Building C object src/libgit2/CMakeFiles/libgit2.dir/diff_tform.c.o
+[ 42%] Building C object src/libgit2/CMakeFiles/libgit2.dir/fetch.c.o
+[ 43%] Building C object src/libgit2/CMakeFiles/libgit2.dir/ignore.c.o
+[ 43%] Building C object src/libgit2/CMakeFiles/libgit2.dir/libgit2.c.o
+[ 43%] Building C object src/libgit2/CMakeFiles/libgit2.dir/mailmap.c.o
+[ 44%] Building C object src/libgit2/CMakeFiles/libgit2.dir/merge.c.o
+[ 45%] Building C object src/libgit2/CMakeFiles/libgit2.dir/notes.c.o
+[ 46%] Building C object src/libgit2/CMakeFiles/libgit2.dir/push.c.o
+[ 47%] Building C object src/libgit2/CMakeFiles/libgit2.dir/rebase.c.o
+[ 47%] Building C object src/libgit2/CMakeFiles/libgit2.dir/remote.c.o
+[ 48%] Building C object src/libgit2/CMakeFiles/libgit2.dir/repository.c.o
+[ 48%] Building C object src/libgit2/CMakeFiles/libgit2.dir/settings.c.o
+[ 48%] Building C object src/libgit2/CMakeFiles/libgit2.dir/revparse.c.o
+[ 48%] Building C object src/libgit2/CMakeFiles/libgit2.dir/status.c.o
+[ 48%] Building C object src/libgit2/CMakeFiles/libgit2.dir/submodule.c.o
+[ 50%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transaction.c.o
+[ 50%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/auth_gssapi.c.o
+[ 51%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/auth_sspi.c.o
+[ 52%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/http.c.o
+[ 52%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/httpclient.c.o
+[ 52%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/local.c.o
+[ 52%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/smart.c.o
+[ 53%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/smart_pkt.c.o
+[ 53%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/smart_protocol.c.o
+[ 54%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/ssh.c.o
+[ 54%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/ssh_exec.c.o
+[ 55%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/ssh_libssh2.c.o
+[ 95%] Built target libgit2
+[ 95%] Linking C static library ../../libgit2.a
+[ 95%] Built target libgit2package
+[ 95%] Building CXX object CMakeFiles/pack_graph_replay.dir/fuzzers/pack_graph/mutator.cc.o
+[ 95%] Building CXX object CMakeFiles/pack_graph_replay.dir/fuzzers/pack_graph/replay.cc.o
+[ 95%] Building CXX object CMakeFiles/pack_graph_replay.dir/task_tests/pack_graph_test.cc.o
+[ 96%] Linking CXX executable pack_graph_replay
+[100%] Built target pack_graph_replay
+[  1%] Built target llhttp
+[  7%] Built target xdiff
+[ 14%] Built target pcre
+[ 19%] Built target zlib
+[ 36%] Built target util
+[ 97%] Built target libgit2
+[ 97%] Built target libgit2package
+[ 98%] Linking C executable pack_baseline
+[100%] Built target pack_baseline
+ok: forward REF: description is legal
+ok: forward REF: replays consistently
+ok: forward REF: four objects indexed
+ok: mixed chain: description is legal
+ok: mixed chain: replays consistently
+ok: mixed chain: three deltas counted
+ok: mutation: base description is legal
+ok: mutation: base expands
+ok: mutation: blob content edit succeeds
+ok: mutation: output re-parses
+ok: mutation: mutated graph expands
+ok: mutation: every descendant OID changes
+ok: mutation: selected blob OID changes
+ok: mutation: node 2 still points at node 1
+ok: mutation: node count preserved
+ok: offset boundary: two copy ops emit 4 bytes
+ok: offset boundary: length 127 encoding
+ok: offset boundary: length 128 encoding
+ok: offset boundary: OFS distance round-trip 1
+ok: offset boundary: OFS distance round-trip 127
+ok: offset boundary: OFS distance round-trip 128
+ok: offset boundary: OFS distance round-trip 129
+ok: offset boundary: OFS distance round-trip 255
+ok: offset boundary: OFS distance round-trip 256
+ok: offset boundary: OFS distance round-trip 16383
+ok: offset boundary: OFS distance round-trip 16384
+ok: offset boundary: OFS distance round-trip 2097151
+ok: offset boundary: distance 127 fits in one byte
+ok: offset boundary: distance 128 needs two bytes
+ok: duplicate contents: text parses
+ok: duplicate contents: rejected during description validation
+ok: duplicate contents: rejection names the OID collision
+ok: duplicate contents: replay reports description rejection
+ok: duplicate contents: delta text parses
+ok: duplicate contents: copy-only delta rejected
+ok: copy/insert boundaries: legal
+ok: copy/insert boundaries: expands
+ok: copy/insert boundaries: zero-length copy emits nothing
+ok: copy/insert boundaries: total plain size is 4
+ok: copy/insert boundaries: out-of-bounds text parses
+ok: copy/insert boundaries: out-of-bounds copy rejected
+ok: zero supply: legal
+ok: zero supply: replays consistently
+ok: zero supply: two objects
+ok: controlled fault: twin is legal
+ok: controlled fault: twin replays consistently
+ok: controlled fault: rejected in all three modes
+ok: controlled fault: exactly three expected rejections
+ok: controlled fault: twin expands
+ok: controlled fault: twin builds
+ok: controlled fault: faulted pack builds
+ok: controlled fault: instructions otherwise unchanged
+ok: controlled fault: faulted delta keeps its byte length
+ok: controlled fault: first opcode is the reserved 0x00
+ok: controlled fault: only the first opcode byte changes
+ok: controlled fault: entry count unchanged
+ok: controlled fault: outer SHA-1 is recomputed
+ok: controlled fault: subsequent normal replay
+ok: sharding invariance: first plan consistent
+ok: sharding invariance: second plan consistent
+ok: sharding invariance: identical object results
+ok: generated corpus: generation succeeds
+ok: generated corpus: case 0 consistent
+ok: generated corpus: case 1 consistent
+ok: generated corpus: case 2 consistent
+ok: generated corpus: case 3 consistent
+ok: mutator rejects: base is legal
+ok: mutator rejects: content edit stays legal
+ok: mutator rejects: duplicate candidate is illegal
+ok: mutator rejects: illegal base reported Invalid
+ok: mutator rejects: original description preserved
+ok: generator: seed 99173 builds
+ok: generator: mixed REF and OFS present
+ok: generator: at least one REF points physically forward
+ok: generator: node count bounded
+SELF_TEST_OK
+CONSISTENT objects=4 deltas=3 replays=3 sha1=a65821aa02818e40737ee33a23ef6efb12d60c88
+GENERATED seed=99173 count=8 dir=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/generated
+CONSISTENT objects=7 deltas=5 replays=3 sha1=8d72a8018b6a9ceeb717403c0e32fbf0fd1edfaa
+MUTATED seed=27181 kind=insert-content output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=7 deltas=5 replays=3 sha1=c75197480a4c5b69956ed78ca04097d9602027e4
+CONSISTENT objects=6 deltas=4 replays=3 sha1=7891ce620a75ac79f02bd84789bb07e15b7bc96d
+MUTATED seed=27181 kind=reorder output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=6 deltas=4 replays=3 sha1=d271f84b60c5f610acad907c54e64146ee035bcb
+CONSISTENT objects=6 deltas=4 replays=3 sha1=c78f1bc145a6c716044ec532b4c342374be4332e
+MUTATED seed=27181 kind=feed-plan output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=6 deltas=4 replays=3 sha1=9f42813f42221fa637968b9247c525d03ee57aad
+CONSISTENT objects=6 deltas=4 replays=3 sha1=0287d110eb47b266dd06be20c1ae14d164b528ff
+MUTATED seed=27181 kind=reorder output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=6 deltas=4 replays=3 sha1=bb9567c5e1e5e789ff22beab9cf40fde216298c0
+CONSISTENT objects=7 deltas=5 replays=3 sha1=3aed8983eaf526a60cb55c4402c8d80b8fa261b5
+MUTATED seed=27181 kind=reorder output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=7 deltas=5 replays=3 sha1=337de486cfc012bb8db7bfc0027acb8f417cf91a
+CONSISTENT objects=6 deltas=4 replays=3 sha1=17612313f396f8ebaa5e94466a10bf95156f8abf
+MUTATED seed=27181 kind=blob-content output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=6 deltas=4 replays=3 sha1=366dc1cbfe4d2f4de3d30343e2939b60d3fbd5d2
+CONSISTENT objects=6 deltas=4 replays=3 sha1=042e496b812c28ec218da2e2c41c0dfe51ae83a2
+MUTATED seed=27181 kind=reorder output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=6 deltas=4 replays=3 sha1=e97fe5dc91caec6afb91a98b69381fbe44729515
+CONSISTENT objects=6 deltas=4 replays=3 sha1=a2d9ba7a9afe8a16cbedbfabcc338842a0ac8cf7
+MUTATED seed=27181 kind=switch-encoding output=/Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build/mutated.case
+CONSISTENT objects=6 deltas=4 replays=3 sha1=3f0ef78f0e47192b22e91c27ac10c6e5f1618d44
+Processing 1 of 3Processing 1 of 3Indexing 3 of 3
+de7daae41987588061099a33ca7a31926fae6675
+PACK_BASELINE objects=3 known_bytes=7 content=verified

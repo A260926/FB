@@ -1,0 +1,223 @@
+namespace {
+
+bool read_text_file(const std::string &path, std::string *out, std::string *error)
+{
+	std::ifstream in(path, std::ios::binary);
+	if (!in) {
+		*error = "cannot open " + path;
+		return false;
+	}
+	std::ostringstream ss;
+	ss << in.rdbuf();
+	*out = ss.str();
+	return true;
+}
+
+bool write_text_file(const std::string &path, const std::string &text,
+		std::string *error)
+{
+	std::ofstream out(path, std::ios::binary | std::ios::trunc);
+	if (!out) {
+		*error = "cannot create " + path;
+		return false;
+	}
+	out.write(text.data(), (std::streamsize)text.size());
+	if (!out.good()) {
+		*error = "cannot write " + path;
+		return false;
+	}
+	return true;
+}
+
+int cmd_generate(const std::string &seed_text, const std::string &count_text,
+		const std::string &dir_text)
+{
+	char *end = nullptr;
+	unsigned long long seed = strtoull(seed_text.c_str(), &end, 10);
+	if (!end || *end) {
+		fprintf(stderr, "invalid seed: %s\n", seed_text.c_str());
+		return 2;
+	}
+	long count = strtol(count_text.c_str(), &end, 10);
+	if (!end || *end || count <= 0) {
+		fprintf(stderr, "invalid count: %s\n", count_text.c_str());
+		return 2;
+	}
+
+	std::error_code ec;
+	fs::create_directories(dir_text, ec);
+	if (ec) {
+		fprintf(stderr, "cannot create directory %s: %s\n", dir_text.c_str(),
+			ec.message().c_str());
+		return 1;
+	}
+
+	std::vector<std::string> texts;
+	std::string error;
+	if (!pack_graph::generate_graphs((uint64_t)seed, (int)count, &texts, &error)) {
+		fprintf(stderr, "generation failed: %s\n", error.c_str());
+		return 1;
+	}
+
+	for (size_t i = 0; i < texts.size(); i++) {
+		char name[64];
+		snprintf(name, sizeof(name), "%06zu.pdg", (size_t)(seed + i));
+		std::string path = dir_text + "/" + name;
+		if (!write_text_file(path, texts[i], &error)) {
+			fprintf(stderr, "%s\n", error.c_str());
+			return 1;
+		}
+	}
+	printf("GENERATED seed=%llu count=%ld dir=%s\n",
+		(unsigned long long)seed, count, dir_text.c_str());
+	return 0;
+}
+
+int cmd_mutate(const std::string &input_path, const std::string &seed_text,
+		const std::string &output_path)
+{
+	std::string text, error;
+	if (!read_text_file(input_path, &text, &error)) {
+		fprintf(stderr, "%s\n", error.c_str());
+		return 1;
+	}
+
+	char *end = nullptr;
+	unsigned long long seed = strtoull(seed_text.c_str(), &end, 10);
+	if (!end || *end) {
+		fprintf(stderr, "invalid seed: %s\n", seed_text.c_str());
+		return 2;
+	}
+
+	pack_graph::MutateResult result =
+		pack_graph::mutate_graph(text, (uint64_t)seed, kPackGraphMaxSize);
+	if (result.status != pack_graph::MutateResult::Status::Ok) {
+		/* Rejected mutations are a normal, expected outcome: the original
+		 * description is preserved (we simply do not write an output file).
+		 * Only an unusable input description is an operation failure. */
+		if (result.status == pack_graph::MutateResult::Status::Rejected) {
+			printf("MUTATION_REJECTED seed=%llu reason=%s\n",
+				(unsigned long long)seed, result.reason.c_str());
+			return 0;
+		}
+		fprintf(stderr, "mutate failed: %s\n", result.reason.c_str());
+		return 1;
+	}
+
+	if (!write_text_file(output_path, result.text, &error)) {
+		fprintf(stderr, "%s\n", error.c_str());
+		return 1;
+	}
+	printf("MUTATED seed=%llu kind=%s output=%s\n", (unsigned long long)seed,
+		pack_graph::mutation_kind_name(result.kind), output_path.c_str());
+	return 0;
+}
+
+int cmd_replay(const std::string &path)
+{
+	std::string text, error;
+	if (!read_text_file(path, &text, &error)) {
+		fprintf(stderr, "%s\n", error.c_str());
+		return 1;
+	}
+
+	pack_graph::ReplayReport report =
+		pack_graph::replay_text(text, pack_graph::ReplayOptions());
+
+	switch (report.outcome) {
+	case pack_graph::ReplayReport::Outcome::IgnoredFormat:
+		printf("IGNORED file=%s reason=%s\n", path.c_str(),
+			report.message.c_str());
+		printf("CONSISTENT objects=0 deltas=0 replays=0\n");
+		return 0;
+	case pack_graph::ReplayReport::Outcome::DescriptionRejected:
+		printf("REJECTED file=%s reason=%s\n", path.c_str(),
+			report.message.c_str());
+		printf("CONSISTENT objects=0 deltas=0 replays=0\n");
+		return 0;
+	case pack_graph::ReplayReport::Outcome::Consistent:
+		printf("CONSISTENT objects=%d deltas=%d replays=%d sha1=%s\n",
+			report.objects, report.deltas, report.replays,
+			report.description_sha1.c_str());
+		return 0;
+	case pack_graph::ReplayReport::Outcome::ExpectedReject:
+		printf("EXPECTED_REJECT modes=%d twin_consistent=1\n",
+			report.expected_reject_modes);
+		printf("CONSISTENT objects=%d deltas=%d replays=%d sha1=%s\n",
+			report.objects, report.deltas, report.replays,
+			report.description_sha1.c_str());
+		return 0;
+	case pack_graph::ReplayReport::Outcome::Diverged:
+		fprintf(stderr,
+			"DIVERGED node=%d offset=%llu step=%d stage=%s message=%s\n",
+			report.failing_node,
+			(unsigned long long)report.failing_offset,
+			report.failing_feed_step,
+			report.stage.c_str(), report.message.c_str());
+		fprintf(stderr, "RECORD sha1=%s description=%s\n",
+			report.description_sha1.c_str(), path.c_str());
+		return 1;
+	}
+
+	fprintf(stderr, "unknown outcome\n");
+	return 1;
+}
+
+} /* anonymous namespace */
+
+int pack_graph::run_cli(int argc, char **argv)
+{
+	if (argc < 2) {
+		fprintf(stderr,
+			"usage:\n"
+			"  %s --generate SEED COUNT DIR\n"
+			"  %s --mutate INPUT SEED OUTPUT\n"
+			"  %s --replay FILE\n"
+			"  %s --self-test\n",
+			argv[0], argv[0], argv[0], argv[0]);
+		return 2;
+	}
+
+	std::string mode = argv[1];
+	if (mode == "--generate") {
+		if (argc != 5) {
+			fprintf(stderr, "--generate requires SEED COUNT DIR\n");
+			return 2;
+		}
+		return cmd_generate(argv[2], argv[3], argv[4]);
+	}
+	if (mode == "--mutate") {
+		if (argc != 5) {
+			fprintf(stderr, "--mutate requires INPUT SEED OUTPUT\n");
+			return 2;
+		}
+		return cmd_mutate(argv[2], argv[3], argv[4]);
+	}
+	if (mode == "--replay") {
+		if (argc != 3) {
+			fprintf(stderr, "--replay requires FILE\n");
+			return 2;
+		}
+		return cmd_replay(argv[2]);
+	}
+	if (mode == "--self-test") {
+		std::string log;
+		int failures = pack_graph::run_self_test(&log);
+		if (!log.empty())
+			fwrite(log.data(), 1, log.size(), stdout);
+		if (failures) {
+			fprintf(stderr, "SELF_TEST_FAILED failures=%d\n", failures);
+			return 1;
+		}
+		printf("SELF_TEST_OK\n");
+		return 0;
+	}
+
+	fprintf(stderr, "unknown mode: %s\n", mode.c_str());
+	return 2;
+}
+
+int main(int argc, char **argv)
+{
+	return pack_graph::run_cli(argc, argv);
+}

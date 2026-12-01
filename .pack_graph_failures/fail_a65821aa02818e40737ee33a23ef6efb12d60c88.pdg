@@ -1,0 +1,8 @@
+PDG1
+# Example pack delta graph: blob -> OFS delta -> REF delta -> OFS delta.
+NODE 1 BLOB 00112233445566778899aabbccddeeff
+NODE 2 DELTA OFS 1 copy(0,8) insert(0102)
+NODE 3 DELTA REF 2 copy(2,4) insert(a3a4)
+NODE 4 DELTA OFS 3 copy(0,3) insert(ff)
+BASE 1 2 3 4
+FEED 3 0 2 0 5

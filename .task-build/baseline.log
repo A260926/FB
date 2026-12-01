@@ -1,0 +1,94 @@
+CMake Warning (deprecated) at CMakeLists.txt:7 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+to suppress it.
+
+-- Checking for module 'heimdal-gssapi'
+--   Package 'heimdal-gssapi' not found
+-- Could NOT find GSSAPI (missing: GSSAPI_LIBRARIES) 
+-- Found GSS.framework /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/GSS.framework
+-- Found Security /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/Security.framework
+-- Found CoreFoundation /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/System/Library/Frameworks/CoreFoundation.framework
+-- Could NOT find PCRE (missing: PCRE_INCLUDE_DIR) 
+-- Enabled features:
+ * nanoseconds, support nanosecond precision file mtimes and ctimes
+ * SHA1, using CollisionDetection
+ * SHA256, using builtin
+ * http-parser, using bundled parser
+ * regex, using bundled PCRE
+ * xdiff, xdiff support (bundled)
+ * zlib, using bundled zlib
+ * futimens, futimens support
+ * threadsafe, threadsafe support
+
+-- Disabled features:
+ * SHA256 API, experimental SHA256 APIs
+ * debugpool, debug pool allocator
+ * debugalloc, debug strict allocators
+ * debugopen, path validation in open
+ * GSSAPI, GSSAPI support for SPNEGO authentication
+ * HTTPS, HTTPS support is disabled
+ * SSH, SSH transport support
+ * ntlmclient, NTLM authentication support for Unix
+ * iconv, iconv encoding conversion support
+
+-- Configuring done (0.3s)
+-- Generating done (0.1s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSE28C991F571DU54411/attempts/20261201T160744846626Z/repo/.task-build
+[  2%] Built target llhttp
+[  5%] Built target xdiff
+[ 16%] Built target pcre
+[ 21%] Built target zlib
+[ 21%] Building C object src/util/CMakeFiles/util.dir/unix/process.c.o
+[ 38%] Built target util
+[ 39%] Building C object src/libgit2/CMakeFiles/libgit2.dir/branch.c.o
+[ 40%] Building C object src/libgit2/CMakeFiles/libgit2.dir/attrcache.c.o
+[ 41%] Building C object src/libgit2/CMakeFiles/libgit2.dir/attr.c.o
+[ 42%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config.c.o
+[ 42%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_cache.c.o
+[ 43%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_file.c.o
+[ 43%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_list.c.o
+[ 44%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_mem.c.o
+[ 45%] Building C object src/libgit2/CMakeFiles/libgit2.dir/config_snapshot.c.o
+[ 45%] Building C object src/libgit2/CMakeFiles/libgit2.dir/diff_driver.c.o
+[ 45%] Building C object src/libgit2/CMakeFiles/libgit2.dir/diff_generate.c.o
+[ 46%] Building C object src/libgit2/CMakeFiles/libgit2.dir/diff_tform.c.o
+[ 46%] Building C object src/libgit2/CMakeFiles/libgit2.dir/fetch.c.o
+[ 47%] Building C object src/libgit2/CMakeFiles/libgit2.dir/ignore.c.o
+[ 47%] Building C object src/libgit2/CMakeFiles/libgit2.dir/libgit2.c.o
+[ 47%] Building C object src/libgit2/CMakeFiles/libgit2.dir/mailmap.c.o
+[ 48%] Building C object src/libgit2/CMakeFiles/libgit2.dir/merge.c.o
+[ 49%] Building C object src/libgit2/CMakeFiles/libgit2.dir/notes.c.o
+[ 49%] Building C object src/libgit2/CMakeFiles/libgit2.dir/push.c.o
+[ 49%] Building C object src/libgit2/CMakeFiles/libgit2.dir/rebase.c.o
+[ 50%] Building C object src/libgit2/CMakeFiles/libgit2.dir/remote.c.o
+[ 50%] Building C object src/libgit2/CMakeFiles/libgit2.dir/repository.c.o
+[ 51%] Building C object src/libgit2/CMakeFiles/libgit2.dir/revparse.c.o
+[ 52%] Building C object src/libgit2/CMakeFiles/libgit2.dir/settings.c.o
+[ 52%] Building C object src/libgit2/CMakeFiles/libgit2.dir/status.c.o
+[ 53%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transaction.c.o
+[ 53%] Building C object src/libgit2/CMakeFiles/libgit2.dir/submodule.c.o
+[ 53%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/auth_gssapi.c.o
+[ 53%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/auth_sspi.c.o
+[ 54%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/http.c.o
+[ 54%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/httpclient.c.o
+[ 54%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/local.c.o
+[ 55%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/smart.c.o
+[ 55%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/smart_pkt.c.o
+[ 56%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/smart_protocol.c.o
+[ 56%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/ssh.c.o
+[ 57%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/ssh_exec.c.o
+[ 57%] Building C object src/libgit2/CMakeFiles/libgit2.dir/transports/ssh_libssh2.c.o
+[ 99%] Built target libgit2
+[ 99%] Linking C static library ../../libgit2.a
+[ 99%] Built target libgit2package
+[ 99%] Linking C executable pack_baseline
+[100%] Built target pack_baseline
+Processing 1 of 3Processing 1 of 3Indexing 3 of 3
+de7daae41987588061099a33ca7a31926fae6675
+PACK_BASELINE objects=3 known_bytes=7 content=verified

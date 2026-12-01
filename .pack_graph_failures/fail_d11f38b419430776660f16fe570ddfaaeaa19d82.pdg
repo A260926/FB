@@ -1,0 +1,5 @@
+PDG1
+NODE 1 BLOB 61
+NODE 2 DELTA OFS 1 copy(0,1) insert(62)
+BASE 1 2
+FEED 1 0 1
