@@ -20,6 +20,11 @@ typedef unsigned        cm_UInt32;
 typedef struct cm_Source cm_Source;
 
 typedef struct {
+  int source_frame;
+  int output_frame;
+} cm_RetimeKnot;
+
+typedef struct {
   int type;
   void *udata;
   const char *msg;
@@ -59,6 +64,8 @@ void cm_set_master_gain(double gain);
 void cm_process(cm_Int16 *dst, int len);
 
 cm_Source* cm_new_source(const cm_SourceInfo *info);
+cm_Source* cm_new_retimed_source(const cm_SourceInfo *info,
+    const cm_RetimeKnot *knots, int knot_count, int output_frames);
 cm_Source* cm_new_source_from_file(const char *filename);
 cm_Source* cm_new_source_from_mem(void *data, int size);
 void cm_destroy_source(cm_Source *src);

@@ -25,48 +25,28 @@
 #include <string.h>
 
 #include "cmixer.h"
+#include "cm_internal.h"
 
 #define UNUSED(x)         ((void) (x))
 #define CLAMP(x, a, b)    ((x) < (a) ? (a) : (x) > (b) ? (b) : (x))
 #define MIN(a, b)         ((a) < (b) ? (a) : (b))
 #define MAX(a, b)         ((a) > (b) ? (a) : (b))
 
-#define FX_BITS           (12)
-#define FX_UNIT           (1 << FX_BITS)
-#define FX_MASK           (FX_UNIT - 1)
-#define FX_FROM_FLOAT(f)  ((f) * FX_UNIT)
+#define FX_BITS           (CM_FX_BITS)
+#define FX_UNIT           (CM_FX_UNIT)
+#define FX_MASK           (CM_FX_MASK)
+#define FX_FROM_FLOAT(f)  CM_FX_FROM_FLOAT(f)
 #define FX_LERP(a, b, p)  ((a) + ((((b) - (a)) * (p)) >> FX_BITS))
 
-#define BUFFER_SIZE       (512)
-#define BUFFER_MASK       (BUFFER_SIZE - 1)
-
-
-struct cm_Source {
-  cm_Source *next;              /* Next source in list */
-  cm_Int16 buffer[BUFFER_SIZE]; /* Internal buffer with raw stereo PCM */
-  cm_EventHandler handler;      /* Event handler */
-  void *udata;          /* Stream's udata (from cm_SourceInfo) */
-  int samplerate;       /* Stream's native samplerate */
-  int length;           /* Stream's length in frames */
-  int end;              /* End index for the current play-through */
-  int state;            /* Current state (playing|paused|stopped) */
-  cm_Int64 position;    /* Current playhead position (fixed point) */
-  int lgain, rgain;     /* Left and right gain (fixed point) */
-  int rate;             /* Playback rate (fixed point) */
-  int nextfill;         /* Next frame idx where the buffer needs to be filled */
-  int loop;             /* Whether the source will loop when `end` is reached */
-  int rewind;           /* Whether the source will rewind before playing */
-  int active;           /* Whether the source is part of `sources` list */
-  double gain;          /* Gain set by `cm_set_gain()` */
-  double pan;           /* Pan set by `cm_set_pan()` */
-};
+#define BUFFER_SIZE       (CM_BUFFER_SIZE)
+#define BUFFER_MASK       (CM_BUFFER_MASK)
 
 
 static struct {
   const char *lasterror;        /* Last error message */
   cm_EventHandler lock;         /* Event handler for lock/unlock events */
   cm_Source *sources;           /* Linked list of active (playing) sources */
-  cm_Int32 buffer[BUFFER_SIZE]; /* Internal master buffer */
+  double buffer[BUFFER_SIZE];   /* Internal master buffer (wide accumulation) */
   int samplerate;               /* Master samplerate */
   int gain;                     /* Master gain (fixed point) */
 } cmixer;
@@ -75,6 +55,9 @@ static struct {
 static void dummy_handler(cm_Event *e) {
   UNUSED(e);
 }
+
+
+static void recalc_source_gains(cm_Source *src);
 
 
 static void lock(void) {
@@ -101,6 +84,11 @@ const char* cm_get_error(void) {
 static const char* error(const char *msg) {
   cmixer.lasterror = msg;
   return msg;
+}
+
+
+const char* cm_set_error(const char *msg) {
+  return error(msg);
 }
 
 
@@ -147,7 +135,7 @@ static void fill_source_buffer(cm_Source *src, int offset, int length) {
 static void process_source(cm_Source *src, int len) {
   int i, n, a, b, p;
   int frame, count;
-  cm_Int32 *dst = cmixer.buffer;
+  double *dst = cmixer.buffer;
 
   /* Do rewind if flag is set */
   if (src->rewind) {
@@ -195,8 +183,8 @@ static void process_source(cm_Source *src, int len) {
       /* Add audio to buffer -- basic */
       n = frame * 2;
       for (i = 0; i < count; i++) {
-        dst[0] += (src->buffer[(n    ) & BUFFER_MASK] * src->lgain) >> FX_BITS;
-        dst[1] += (src->buffer[(n + 1) & BUFFER_MASK] * src->rgain) >> FX_BITS;
+        dst[0] += (double) ((src->buffer[(n    ) & BUFFER_MASK] * src->lgain) >> FX_BITS);
+        dst[1] += (double) ((src->buffer[(n + 1) & BUFFER_MASK] * src->rgain) >> FX_BITS);
         n += 2;
         dst += 2;
       }
@@ -209,16 +197,60 @@ static void process_source(cm_Source *src, int len) {
         p = src->position & FX_MASK;
         a = src->buffer[(n    ) & BUFFER_MASK];
         b = src->buffer[(n + 2) & BUFFER_MASK];
-        dst[0] += (FX_LERP(a, b, p) * src->lgain) >> FX_BITS;
+        dst[0] += (double) ((FX_LERP(a, b, p) * src->lgain) >> FX_BITS);
         n++;
         a = src->buffer[(n    ) & BUFFER_MASK];
         b = src->buffer[(n + 2) & BUFFER_MASK];
-        dst[1] += (FX_LERP(a, b, p) * src->rgain) >> FX_BITS;
+        dst[1] += (double) ((FX_LERP(a, b, p) * src->rgain) >> FX_BITS);
         src->position += src->rate;
         dst += 2;
       }
     }
 
+  }
+}
+
+
+/* Apply a source's Q12 gain and pan to a run of wide stereo samples and add
+** it to the master accumulation buffer. */
+static void blend_stereo(cm_Stereo64 *src, int len, int lgain, int rgain) {
+  int i;
+  double *dst = cmixer.buffer;
+  for (i = 0; i < len; i++) {
+    dst[0] += src[i].l * (double) lgain / FX_UNIT;
+    dst[1] += src[i].r * (double) rgain / FX_UNIT;
+    dst += 2;
+  }
+}
+
+
+/* Add the pre-baked output of a retimed source to the master buffer. */
+static void process_retimed_source(cm_Source *src, int len) {
+  int frames, end, offset;
+  double *dst = cmixer.buffer;
+
+  if (src->rewind) {
+    rewind_source(src);
+  }
+  if (src->state != CM_STATE_PLAYING) {
+    return;
+  }
+
+  frames = len / 2;
+  offset = (int) (src->position >> FX_BITS);
+  if (offset >= src->baked_frames) {
+    src->state = CM_STATE_STOPPED;
+    return;
+  }
+  end = MIN(offset + frames, src->baked_frames);
+  frames = end - offset;
+
+  dst += offset * 2;
+  blend_stereo(src->baked + offset, frames, src->lgain, src->rgain);
+
+  src->position += (cm_Int64) frames * FX_UNIT;
+  if (end >= src->baked_frames) {
+    src->state = CM_STATE_STOPPED;
   }
 }
 
@@ -241,7 +273,11 @@ void cm_process(cm_Int16 *dst, int len) {
   lock();
   s = &cmixer.sources;
   while (*s) {
-    process_source(*s, len);
+    if ((*s)->baked) {
+      process_retimed_source(*s, len);
+    } else {
+      process_source(*s, len);
+    }
     /* Remove source from list if it is no longer playing */
     if ((*s)->state != CM_STATE_PLAYING) {
       (*s)->active = 0;
@@ -252,30 +288,60 @@ void cm_process(cm_Int16 *dst, int len) {
   }
   unlock();
 
-  /* Copy internal buffer to destination and clip */
+  /* Copy internal buffer to destination, applying master gain and clipping
+  ** only after every source has been summed */
   for (i = 0; i < len; i++) {
-    int x = (cmixer.buffer[i] * cmixer.gain) >> FX_BITS;
-    dst[i] = CLAMP(x, -32768, 32767);
+    double x = cmixer.buffer[i] * cmixer.gain / FX_UNIT;
+    int v = (int) (x < 0. ? x - 0.5 : x + 0.5);
+    dst[i] = CLAMP(v, -32768, 32767);
   }
 }
 
 
 cm_Source* cm_new_source(const cm_SourceInfo *info) {
+  cm_Source *src = cm_source_alloc();
+  if (!src) {
+    return NULL;
+  }
+  cm_source_setup(src, info);
+  cm_stop(src);
+  return src;
+}
+
+
+cm_Source* cm_source_alloc(void) {
   cm_Source *src = calloc(1, sizeof(*src));
   if (!src) {
     error("allocation failed");
     return NULL;
   }
+  return src;
+}
+
+
+void cm_source_setup(cm_Source *src, const cm_SourceInfo *info) {
   src->handler = info->handler;
   src->length = info->length;
   src->samplerate = info->samplerate;
   src->udata = info->udata;
   cm_set_gain(src, 1);
   cm_set_pan(src, 0);
-  cm_set_pitch(src, 1);
+  if (info->samplerate > 0) {
+    cm_set_pitch(src, 1);
+  } else {
+    src->rate = FX_UNIT;
+  }
   cm_set_loop(src, 0);
-  cm_stop(src);
-  return src;
+}
+
+
+void cm_source_recalc_gains(cm_Source *src) {
+  recalc_source_gains(src);
+}
+
+
+int cm_master_samplerate(void) {
+  return cmixer.samplerate;
 }
 
 
@@ -389,12 +455,17 @@ void cm_destroy_source(cm_Source *src) {
         *s = src->next;
         break;
       }
+      s = &(*s)->next;
     }
   }
   unlock();
   e.type = CM_EVENT_DESTROY;
   e.udata = src->udata;
+  e.buffer = NULL;
+  e.length = 0;
+  e.msg = NULL;
   src->handler(&e);
+  free(src->baked);
   free(src);
 }
 
@@ -438,6 +509,14 @@ void cm_set_pan(cm_Source *src, double pan) {
 
 void cm_set_pitch(cm_Source *src, double pitch) {
   double rate;
+  /* Retimed sources replay their baked output at the master rate; pitch
+  ** changes cannot be applied and keep the previous setting. */
+  if (src->baked) {
+    if (pitch != 1.) {
+      error("pitch is not supported for retimed sources");
+    }
+    return;
+  }
   if (pitch > 0.) {
     rate = src->samplerate / (double) cmixer.samplerate * pitch;
   } else {
@@ -448,6 +527,12 @@ void cm_set_pitch(cm_Source *src, double pitch) {
 
 
 void cm_set_loop(cm_Source *src, int loop) {
+  if (src->baked) {
+    if (loop) {
+      error("loop is not supported for retimed sources");
+    }
+    return;
+  }
   src->loop = loop;
 }
 
