@@ -150,11 +150,55 @@ int main(void)
 
 ![](https://raw.githubusercontent.com/skywind3000/images/master/p/renderhelp/sample_1.jpg)
 
+## 屏幕空间次表面散射
+
+在不改动普通 `PixelShader` 行为的前提下，`subsurface.h` / `subsurface.cpp` 增加了一条独立的**屏幕空间次表面散射（Screen-Space Subsurface Scattering）**捕获与重建路径，用来给皮肤之类的材质做柔和的漫反射散射，同时保留油亮的高光和底色纹理。它复用原管线的顶点着色器、`ShaderContext` 透视 varying、Edge Equation 光栅覆盖与 `1/w` 深度测试，只是把每个获胜像素的几何与浮点材质整体记录下来，而**不是把最后那张 BMP 整体模糊**。
+
+### 捕获接口
+
+`SubsurfaceRenderHelp` 继承自 `RenderHelp`，新增三个方法：
+
+```cpp
+void BeginSubsurface(const Vec3f& background);                 // 开始捕获，独立清空专用深度/附件
+void SetSubsurfaceShader(std::function<sss::Surface(const ShaderContext&)>);  // 安装回调
+sss::Frame EndSubsurface();                                    // 结束，返回拥有型快照
+```
+
+- 回调从**插值后**的视空间位置、法线和材质属性计算一个 `sss::Surface`，包含 `keep`、`position`、`normal`、`irradiance`、`albedo`、`specular`、`object_id`、`profile_id`。
+- 视空间约定相机看向 `+z`，故 `position.z > 0`；法线非零且写入时归一化；`irradiance / albedo / specular` 为线性 RGB，非负且允许超过 1（HDR）。
+- `keep=false` 的像素不占深度、也不覆盖已有表面；深度失败的像素根本不会调用该回调，获胜表面的几何和浮点材质在同一次回调里一起提交，不能先裁色。
+- 捕获使用独立清空的深度与附件，不触碰普通帧的颜色与深度。`EndSubsurface()` 返回值拥有自己的内存，之后替换回调、`Clear/Init/Reset` 或在另一台设备上绘制都不会改变旧帧；`Clear/Init/Reset` 会取消未结束的捕获；重复开始、未开始就结束会抛 `std::logic_error`。
+- 深度仍用原来的 `1/w`，相等时后提交覆盖；输入限定为整个三角形都在视锥内、`w>0` 的有限非退化几何，不做裁剪扩展。
+
+### 照度重建
+
+`sss` 命名空间还提供 `Lobe`、`Profile`、`Options` 与：
+
+```cpp
+std::vector<Vec3f> resolve(const Frame& frame,
+                           const std::vector<Profile>& profiles,
+                           const Options& options);
+```
+
+- 每个 `Profile` 含 1~4 个 `Lobe`，每瓣给出三个世界长度 `sigma`（非负）与逐通道混合 `weight`（非负，同一 Profile 内逐通道和为 1）。`profile_id` 是 `profiles` 的下标，`UINT32_MAX` 表示普通局部材质。
+- 对每瓣、每通道独立做**先水平、再垂直**的两遍重建：像素半径分别为 `sigma*focal_x/position.z` 与 `sigma*focal_y/position.z`；`sigma=0` 的通道直接取该遍中心值。
+- 两遍都使用 `k=-6..6`、`t=k/2` 的 13 个采样，权重 `exp(-t²/2)`，分母固定为这 13 个权重之和；整数索引代表像素中心，分数位置做双线性重建。
+- 逐个双线性 donor 判断：必须在图内、有表面、`object_id` 与 `profile_id` 都与中心相同、视深差不超过 `depth_limit`、原始单位法线点积不低于 `normal_min_cos`。无效 donor 的那份权重用该遍中心照度替代，不先插值几何、也不删除后重新归一化。垂直遍读本瓣的水平结果，几何判断始终读原始帧；所有瓣各自完成两遍后才按权重混合，避免先混合再纵向产生跨瓣交叉项。
+- 最终可见像素输出 `albedo * 扩散照度 + specular`，镜面与底色不参与扩散；普通局部材质直接输出 `albedo*irradiance + specular`；空像素输出 `background`。`resolve` 返回线性 RGB，不量化、不色调映射，可重复调用，也能解析手工构造的小帧（手工帧的非零法线会在比较前归一化到临时值，零法线或非有限表面属性视为无效，原帧保持不变）。
+
+### 适用范围与局限
+
+这是一个**带轮廓保护的屏幕空间近似**：donor 只能取当前帧已经可见的像素，因此散射能量**不能传到背面或屏幕外**；同时核的像素半径随视深 `position.z` 变化，变尺度的离散 13 采样核**不保证全图能量守恒**。需要物理精确或离屏/背面传输时，应使用体积光传输等离线方案。
+
+示例见 `examples/subsurface.cpp`（96×64 对照图，相邻不同物体、彩色漫反射亮斑与窄镜面高光），测试见 `tests/subsurface_target.cpp`。
+
 ## 文件列表
 
 | 文件名 | 说明 |
 |-|-|
 | [RenderHelp.h](RenderHelp.h) | 渲染器的实现文件，使用时 include 它就够了 |
+| [subsurface.h](subsurface.h) | 屏幕空间次表面散射的接口：捕获 API 与 sss 数据结构 |
+| [subsurface.cpp](subsurface.cpp) | 次表面散射的捕获附件与两遍照度重建实现 |
 | [Model.h](Model.h) | 加载模型 |
 | [sample_01_triangle.cpp](sample_01_triangle.cpp) | 绘制三角形的例子 |
 | [sample_02_texture.cpp](sample_02_texture.cpp) | 如何使用纹理，如何设置摄像机矩阵等 |
@@ -163,6 +207,8 @@ int main(void)
 | [sample_05_model.cpp](sample_05_model.cpp) | 如何加载和绘制模型 |
 | [sample_06_normal.cpp](sample_06_normal.cpp) | 使用法向贴图增强模型细节 |
 | [sample_07_specular.cpp](sample_07_specular.cpp) | 绘制高光 |
+| [examples/subsurface.cpp](examples/subsurface.cpp) | 次表面散射对照例程：漫反射柔化、高光保持锐利 |
+| [tests/subsurface_target.cpp](tests/subsurface_target.cpp) | 捕获 / 瓣核 / 几何三组任务测试（由 task_support 驱动） |
 
 ## 实现对比
 

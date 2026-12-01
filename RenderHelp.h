@@ -1371,9 +1371,8 @@ public:
 				// 计算当前点的 1/w，因 1/w 和屏幕空间呈线性关系，故直接重心插值
 				float rhw = vtx[0]->rhw * a + vtx[1]->rhw * b + vtx[2]->rhw * c;
 
-				// 进行深度测试
-				if (rhw < _depth_buffer[cy][cx]) continue;
-				_depth_buffer[cy][cx] = rhw;   // 记录 1/w 到深度缓存
+				// 进行深度测试（捕获子类可改写为独立深度附件）
+				if (!depthTestWrite(cx, cy, rhw)) continue;
 
 				// 还原当前像素的 w
 				float w = 1.0f / ((rhw != 0.0f)? rhw : 1.0f);
@@ -1424,17 +1423,8 @@ public:
 					input.varying_vec4f[key] = c0 * f0 + c1 * f1 + c2 * f2;
 				}
 
-				// 执行像素着色器
-				Vec4f color = { 0.0f, 0.0f, 0.0f, 0.0f };
-
-				if (_pixel_shader != NULL) {
-					color = _pixel_shader(input);
-				}
-
-				// 绘制到 framebuffer 上，这里可以加判断，如果 PS 返回的颜色 alpha 分量
-				// 小于等于零则放弃绘制，不过这样的话要把前面的更新深度缓存的代码挪下来，
-				// 只有需要渲染的时候才更新深度。
-				_frame_buffer->SetPixel(cx, cy, color);
+				// 深度测试通过后的像素落点：普通路径着色写颜色，捕获路径由子类改写
+				submitPixel(cx, cy, input);
 			}
 		}
 
@@ -1449,6 +1439,22 @@ public:
 	}
 
 protected:
+
+	// 深度测试并写入 1/w，返回是否通过；次表面捕获子类改写为独立深度附件
+	inline virtual bool depthTestWrite(int x, int y, float rhw) {
+		if (rhw < _depth_buffer[y][x]) return false;
+		_depth_buffer[y][x] = rhw;    // 记录 1/w 到深度缓存
+		return true;
+	}
+
+	// 深度通过像素的落点：普通路径运行 PS 写颜色，捕获子类改写为提交 Surface
+	inline virtual void submitPixel(int x, int y, ShaderContext& input) {
+		Vec4f color = { 0.0f, 0.0f, 0.0f, 0.0f };
+		if (_pixel_shader != NULL) {
+			color = _pixel_shader(input);
+		}
+		_frame_buffer->SetPixel(x, y, color);
+	}
 
 	// 顶点结构体
 	struct Vertex {
