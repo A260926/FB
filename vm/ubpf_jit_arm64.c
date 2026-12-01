@@ -763,37 +763,48 @@ emit_atomic_operation(
     uint8_t alu_op,
     bool is_cmpxchg,
     bool is_xchg,
-    bool fetch)
+    bool fetch,
+    bool precomputed_addr,
+    enum Registers precomputed_addr_reg)
 {
     // Save the target address (addr_reg + offset) into a temporary register.
     // Ensure that the base address register used for LDXR/STXR never aliases
     // the status register used by STXR.
-    enum Registers addr_temp =
-        (status_reg == temp_div_register) ? offset_register : temp_div_register;
-    
-    if (offset != 0) {
-        // Use int32_t to avoid undefined behavior when negating INT16_MIN
-        int32_t abs_offset = offset;
-        enum AddSubOpcode op = AS_ADD;
+    enum Registers addr_temp;
 
-        if (offset < 0) {
-            op = AS_SUB;
-            abs_offset = -(int32_t)offset;
-        }
-
-        if (abs_offset < 256) {
-            emit_addsub_immediate(state, true, op, addr_temp, addr_reg, (int16_t)abs_offset);
-        } else {
-            // Choose a scratch register for the offset that is distinct from addr_temp.
-            enum Registers offset_temp =
-                (addr_temp == offset_register) ? temp_div_register : offset_register;
-            EMIT_MOVEWIDE_IMMEDIATE(vm, state, true, offset_temp, offset);
-            emit_addsub_register(state, true, AS_ADD, addr_temp, addr_reg, offset_temp);
-        }
+    if (precomputed_addr) {
+        /* CheckedJitMode: the check prefix already materialized and verified
+         * the effective address in precomputed_addr_reg (CK_EA_REG). The
+         * bounds/alignment checks run once before the retry loop. */
+        addr_temp = precomputed_addr_reg;
     } else {
-        // Copy addr_reg into addr_temp so that the base register used by LDXR/STXR
-        // is guaranteed not to alias status_reg.
-        emit_logical_register(state, true, LOG_ORR, addr_temp, RZ, addr_reg);
+        addr_temp =
+            (status_reg == temp_div_register) ? offset_register : temp_div_register;
+
+        if (offset != 0) {
+            // Use int32_t to avoid undefined behavior when negating INT16_MIN
+            int32_t abs_offset = offset;
+            enum AddSubOpcode op = AS_ADD;
+
+            if (offset < 0) {
+                op = AS_SUB;
+                abs_offset = -(int32_t)offset;
+            }
+
+            if (abs_offset < 256) {
+                emit_addsub_immediate(state, true, op, addr_temp, addr_reg, (int16_t)abs_offset);
+            } else {
+                // Choose a scratch register for the offset that is distinct from addr_temp.
+                enum Registers offset_temp =
+                    (addr_temp == offset_register) ? temp_div_register : offset_register;
+                EMIT_MOVEWIDE_IMMEDIATE(vm, state, true, offset_temp, offset);
+                emit_addsub_register(state, true, AS_ADD, addr_temp, addr_reg, offset_temp);
+            }
+        } else {
+            // Copy addr_reg into addr_temp so that the base register used by LDXR/STXR
+            // is guaranteed not to alias status_reg.
+            emit_logical_register(state, true, LOG_ORR, addr_temp, RZ, addr_reg);
+        }
     }
 
     // Mark retry label location
@@ -936,6 +947,358 @@ emit_helper_table(struct jit_state* state, struct ubpf_vm* vm)
         emit_bytes(state, &vm->ext_funcs[i], sizeof(uint64_t));
     }
     return helper_table_address_target;
+}
+
+/*
+ * CheckedJitMode support.
+ *
+ * The checked entry has the six-argument ABI
+ *   int (*)(void *mem, size_t mem_len, uint8_t *stack, size_t stack_len,
+ *           uint64_t *result, struct ubpf_jit_fault *fault)
+ * (x0..x5). The prologue builds a private frame, stashes the six arguments in
+ * a context block reached through x27 (a callee-saved register added to the
+ * checked save set), binds r10 to stack + stack_len exactly like the extended
+ * ABI, and calls the shared C argument validator through an embedded absolute
+ * pointer. Every eBPF memory access is then preceded by an inline sequence
+ * that materializes the effective address, rejects signed-offset arithmetic
+ * overflow, tests the complete access width against each of the two
+ * half-open guest regions independently (so adjacent regions can never be
+ * spanned), and (for atomics) checks natural alignment. Failure branches to a
+ * per-instruction stub that records the fault and returns -1 through the
+ * shared restore block; the success block writes *result and clears *fault.
+ *
+ * Scratch registers used by the check sequences (x9..x12) are not mapped to
+ * any eBPF register and are not used by the rest of the emitter; x27 holds the
+ * context for the whole invocation and is preserved across helper calls by the
+ * ABI. The checked frame additionally saves/restores x27 and x28.
+ */
+#define CK_EA_REG    R9
+#define CK_T1_REG    R10
+#define CK_T2_REG    R11
+#define CK_END_REG   R12
+#define CK_CTX_REG   R27
+
+/* Offsets within the 64-byte context block pointed to by CK_CTX_REG. */
+#define CK_CTX_MEM_BASE   0
+#define CK_CTX_MEM_LEN    8
+#define CK_CTX_STACK_BASE 16
+#define CK_CTX_STACK_LEN  24
+#define CK_CTX_RESULT     32
+#define CK_CTX_FAULT      40
+#define CK_CTX_SIZE       64
+
+/* Frame layout relative to x29 (which equals SP after the frame allocation):
+ *   [x29 + 0 .. 79]   saved x19..x28 (five register pairs)
+ *   [x29 + 80 .. 143] context block (CK_CTX_SIZE)
+ *   [x29 + 144 .. 159] saved x29/x30 from the entry link slot
+ */
+#define CK_SAVE_BYTES     80
+#define CK_FRAME_BYTES    (CK_SAVE_BYTES + CK_CTX_SIZE)
+#define CK_CTX_OFF        CK_SAVE_BYTES
+
+#define CK_MAX_FAIL_BRANCHES 8
+
+struct ck_check
+{
+    uint32_t fail_src[CK_MAX_FAIL_BRANCHES];
+    unsigned nfail;
+};
+
+static uint32_t
+checked_access_width(uint8_t opcode)
+{
+    switch (opcode) {
+    case EBPF_OP_LDXB:
+    case EBPF_OP_LDXBSX:
+    case EBPF_OP_STB:
+    case EBPF_OP_STXB:
+        return 1;
+    case EBPF_OP_LDXH:
+    case EBPF_OP_LDXHSX:
+    case EBPF_OP_STH:
+    case EBPF_OP_STXH:
+        return 2;
+    case EBPF_OP_LDXW:
+    case EBPF_OP_LDXWSX:
+    case EBPF_OP_STW:
+    case EBPF_OP_STXW:
+    case EBPF_OP_ATOMIC32_STORE:
+        return 4;
+    case EBPF_OP_LDXDW:
+    case EBPF_OP_STDW:
+    case EBPF_OP_STXDW:
+    case EBPF_OP_ATOMIC_STORE:
+        return 8;
+    default:
+        assert(false);
+        return 8;
+    }
+}
+
+static bool
+checked_is_load_op(uint8_t opcode)
+{
+    int cls = opcode & EBPF_CLS_MASK;
+    return cls == EBPF_CLS_LDX;
+}
+
+/* Emit the checked address computation and all pre-access predicates.
+ *
+ * Control flow implements containment in the UNION of the two half-open guest
+ * intervals: arithmetic-overflow/access-end-wrap/alignment failures and any
+ * stack-region miss branch to the per-instruction fault stub (sources recorded
+ * in ck->fail_src). A mem-region miss branches forward into the stack-region
+ * test; a mem-region hit branches over the stack test straight to the real
+ * access (the "pass" branch is patched to the first instruction emitted after
+ * this helper returns). A stack-region hit simply falls through to that
+ * access. The two regions are always tested independently, so an access
+ * spanning adjacent input/stack boundaries is rejected by both.
+ *
+ * On success the effective address (base + signed offset, modulo 2^64) is in
+ * CK_EA_REG.
+ */
+static void
+emit_checked_address_and_checks(
+    struct jit_state* state,
+    uint32_t width,
+    enum Registers base_reg,
+    int16_t offset,
+    bool atomic_alignment,
+    struct ck_check* ck)
+{
+    DECLARE_PATCHABLE_REGULAR_JIT_TARGET(ck_dummy, 0);
+    ck->nfail = 0;
+    uint32_t mem_miss_src[2];
+    unsigned n_mem_miss = 0;
+
+    /* Materialize base + signed 16-bit offset and detect wrap. */
+    if (offset == 0) {
+        emit_logical_register(state, true, LOG_ORR, CK_EA_REG, RZ, base_reg);
+    } else {
+        int32_t abs_offset = offset < 0 ? -(int32_t)offset : (int32_t)offset;
+        enum AddSubOpcode add_op = offset < 0 ? AS_SUBS : AS_ADDS;
+        if (abs_offset < 0x1000) {
+            /* imm12 add/sub immediate (no shift needed). */
+            emit_addsub_immediate(state, true, add_op, CK_EA_REG, base_reg, (uint32_t)abs_offset);
+        } else {
+            /* Larger offsets (up to 32768): build the absolute offset in a
+             * scratch register and use the register form so every value,
+             * including non-4096-aligned ones, is handled correctly. */
+            emit_movewide_immediate(state, true, CK_T1_REG, (uint64_t)(uint32_t)abs_offset);
+            emit_addsub_register(state, true, add_op, CK_EA_REG, base_reg, CK_T1_REG);
+        }
+        /* ADD overflow sets C; SUB borrow clears C. */
+        enum Condition overflow_cond = offset < 0 ? COND_CC : COND_CS;
+        ck->fail_src[ck->nfail++] =
+            emit_conditionalbranch_immediate(state, overflow_cond, ck_dummy);
+    }
+
+    /* The complete access interval [ea, ea + width) must not wrap either. */
+    emit_addsub_immediate(state, true, AS_ADDS, CK_END_REG, CK_EA_REG, width);
+    ck->fail_src[ck->nfail++] =
+        emit_conditionalbranch_immediate(state, COND_CS, ck_dummy);
+
+    /* Atomics additionally require natural width alignment. This is
+     * region-independent, so it runs before the region-union branches (a
+     * mem-region hit otherwise skips the code below). */
+    if (atomic_alignment && width >= 2) {
+        emit_movewide_immediate(state, true, CK_T1_REG, (uint64_t)(width - 1));
+        emit_logical_register(state, true, LOG_ANDS, RZ, CK_EA_REG, CK_T1_REG);
+        ck->fail_src[ck->nfail++] =
+            emit_conditionalbranch_immediate(state, COND_NE, ck_dummy);
+    }
+
+    /* ---- Input region [mem_base, mem_len) ----
+     * A miss branches to the stack-region test below rather than to the fault
+     * stub. */
+    emit_loadstore_immediate(state, LS_LDRX, CK_T1_REG, CK_CTX_REG, CK_CTX_MEM_BASE);
+    emit_loadstore_immediate(state, LS_LDRX, CK_T2_REG, CK_CTX_REG, CK_CTX_MEM_LEN);
+    emit_addsub_register(state, true, AS_ADD, CK_T2_REG, CK_T1_REG, CK_T2_REG); /* mem_end */
+
+    emit_addsub_register(state, true, AS_SUBS, RZ, CK_EA_REG, CK_T1_REG);
+    mem_miss_src[n_mem_miss++] =
+        emit_conditionalbranch_immediate(state, COND_CC, ck_dummy); /* ea < mem_base */
+
+    emit_addsub_register(state, true, AS_SUBS, RZ, CK_END_REG, CK_T2_REG);
+    mem_miss_src[n_mem_miss++] =
+        emit_conditionalbranch_immediate(state, COND_HI, ck_dummy); /* end > mem_end */
+
+    /* Mem containment succeeded: skip the stack test and go to the access.
+     * The target is patched at the end of this helper to the next emitted
+     * instruction (the real access, or the atomic skip branch). */
+    uint32_t pass_src =
+        emit_unconditionalbranch_immediate(state, UBR_B, ck_dummy);
+
+    /* Landing for mem misses: the stack-region test. */
+    for (unsigned k = 0; k < n_mem_miss; ++k) {
+        emit_jump_target(state, mem_miss_src[k]);
+    }
+
+    /* ---- Stack region [stack_base, stack_len) ----
+     * Any miss is a definitive fault. */
+    emit_loadstore_immediate(state, LS_LDRX, CK_T1_REG, CK_CTX_REG, CK_CTX_STACK_BASE);
+    emit_loadstore_immediate(state, LS_LDRX, CK_T2_REG, CK_CTX_REG, CK_CTX_STACK_LEN);
+    emit_addsub_register(state, true, AS_ADD, CK_T2_REG, CK_T1_REG, CK_T2_REG); /* stack_end */
+
+    emit_addsub_register(state, true, AS_SUBS, RZ, CK_EA_REG, CK_T1_REG);
+    ck->fail_src[ck->nfail++] =
+        emit_conditionalbranch_immediate(state, COND_CC, ck_dummy); /* ea < stack_base */
+
+    emit_addsub_register(state, true, AS_SUBS, RZ, CK_END_REG, CK_T2_REG);
+    ck->fail_src[ck->nfail++] =
+        emit_conditionalbranch_immediate(state, COND_HI, ck_dummy); /* end > stack_end */
+
+    assert(ck->nfail <= CK_MAX_FAIL_BRANCHES);
+
+    /* The pass branch lands on the instruction emitted right after this
+     * helper returns. */
+    emit_jump_target(state, pass_src);
+}
+
+/* Emit the fault stub for one checked memory instruction and patch the
+ * predicate branches to it. The skip branch (emitted by the caller around the
+ * stub) is retargeted to the first instruction after the stub. */
+static void
+emit_checked_fault_stub(
+    struct jit_state* state,
+    uint32_t pc,
+    uint32_t width,
+    enum ubpf_jit_fault_kind kind,
+    const struct ck_check* ck,
+    uint32_t skip_src)
+{
+    /* Retarget every failing predicate to the stub's first instruction. */
+    for (unsigned k = 0; k < ck->nfail; ++k) {
+        emit_jump_target(state, ck->fail_src[k]);
+    }
+
+    /* Fault stub: record kind/pc/address/width through the caller fault
+     * pointer kept in the context block, then return -1 via the shared
+     * restore block. CK_EA_REG still holds the (possibly wrapped) address. */
+    emit_loadstore_immediate(state, LS_LDRX, CK_T1_REG, CK_CTX_REG, CK_CTX_FAULT);
+
+    emit_movewide_immediate(state, false, CK_T2_REG, (uint64_t)kind);
+    emit_loadstore_immediate(state, LS_STRW, CK_T2_REG, CK_T1_REG, 0);
+
+    emit_movewide_immediate(state, false, CK_T2_REG, (uint64_t)pc);
+    emit_loadstore_immediate(state, LS_STRW, CK_T2_REG, CK_T1_REG, 4);
+
+    emit_loadstore_immediate(state, LS_STRX, CK_EA_REG, CK_T1_REG, 8);
+
+    emit_movewide_immediate(state, false, CK_T2_REG, (uint64_t)width);
+    emit_loadstore_immediate(state, LS_STRW, CK_T2_REG, CK_T1_REG, 16);
+
+    /* w0 = -1 (the 32-bit move-wide sequence builds 0xffffffff). */
+    emit_movewide_immediate(state, false, R0, UINT64_C(0xffffffff));
+
+    DECLARE_PATCHABLE_SPECIAL_TARGET(ret_tgt, CheckedReturn);
+    emit_unconditionalbranch_immediate(state, UBR_B, ret_tgt);
+
+    /* The branch that skips the stub lands here (the next real instruction). */
+    emit_jump_target(state, skip_src);
+}
+
+/* Checked-mode prologue: frame + context + argument validation, then the same
+ * Enter/Exit call structure as the ordinary prologue. */
+static void
+emit_checked_prologue(struct jit_state* state)
+{
+    emit_addsub_immediate(state, true, AS_SUB, SP, SP, 16);
+    emit_loadstorepair_immediate(state, LSP_STPX, R29, R30, SP, 0);
+
+    emit_addsub_immediate(state, true, AS_SUB, SP, SP, CK_FRAME_BYTES);
+    emit_loadstorepair_immediate(state, LSP_STPX, R19, R20, SP, 0);
+    emit_loadstorepair_immediate(state, LSP_STPX, R21, R22, SP, 16);
+    emit_loadstorepair_immediate(state, LSP_STPX, R23, R24, SP, 32);
+    emit_loadstorepair_immediate(state, LSP_STPX, R25, R26, SP, 48);
+    emit_loadstorepair_immediate(state, LSP_STPX, R27, R28, SP, 64);
+    emit_addsub_immediate(state, true, AS_ADD, R29, SP, 0);
+    emit_addsub_immediate(state, true, AS_ADD, CK_CTX_REG, SP, CK_CTX_OFF);
+
+    /* Stash the six incoming arguments (x0..x5 are still untouched). */
+    emit_loadstore_immediate(state, LS_STRX, R0, CK_CTX_REG, CK_CTX_MEM_BASE);
+    emit_loadstore_immediate(state, LS_STRX, R1, CK_CTX_REG, CK_CTX_MEM_LEN);
+    emit_loadstore_immediate(state, LS_STRX, R2, CK_CTX_REG, CK_CTX_STACK_BASE);
+    emit_loadstore_immediate(state, LS_STRX, R3, CK_CTX_REG, CK_CTX_STACK_LEN);
+    emit_loadstore_immediate(state, LS_STRX, R4, CK_CTX_REG, CK_CTX_RESULT);
+    emit_loadstore_immediate(state, LS_STRX, R5, CK_CTX_REG, CK_CTX_FAULT);
+
+    /* r10 (BPF register 10, mapped to R23) points at the end of the supplied
+     * stack, matching the extended ABI and the interpreter convention. */
+    emit_addsub_immediate(state, true, AS_ADD, map_register(10), R2, 0);
+    emit_addsub_register(state, true, AS_ADD, map_register(10), map_register(10), R3);
+
+    /* Keep the original mem pointer as the implicit sixth helper context,
+     * exactly as the ordinary prologue does with VOLATILE_CTXT (R26). */
+    emit_logical_register(state, true, LOG_ORR, VOLATILE_CTXT, RZ, R0);
+
+    /* Call the shared C argument validator through its embedded absolute
+     * pointer (the JIT page is copied after translation, so a PC-relative
+     * BL to an external symbol cannot be resolved here). */
+    DECLARE_PATCHABLE_SPECIAL_TARGET(validate_pt, CheckedValidate);
+    emit_loadstore_literal(state, LS_LDRL, temp_register, validate_pt);
+    emit_unconditionalbranch_register(state, BR_BLR, temp_register);
+
+    /* The validator returns 0 on success and -1 (with INVALID fault recorded)
+     * on failure; w0 is still the helper result here. */
+    emit_addsub_immediate(state, false, AS_SUBS, RZ, R0, 0);
+    DECLARE_PATCHABLE_REGULAR_JIT_TARGET(ok_tgt, 0);
+    uint32_t ok_src = emit_conditionalbranch_immediate(state, COND_EQ, ok_tgt);
+
+    /* Invalid arguments: return -1 through the shared restore block. */
+    DECLARE_PATCHABLE_SPECIAL_TARGET(ret_tgt, CheckedReturn);
+    emit_unconditionalbranch_immediate(state, UBR_B, ret_tgt);
+    emit_jump_target(state, ok_src);
+
+    /* The validator call clobbered caller-saved x0/x1; restore the eBPF
+     * r1/r2 homes from the context block so the program sees mem/mem_len. */
+    emit_loadstore_immediate(state, LS_LDRX, R0, CK_CTX_REG, CK_CTX_MEM_BASE);
+    emit_loadstore_immediate(state, LS_LDRX, R1, CK_CTX_REG, CK_CTX_MEM_LEN);
+
+    DECLARE_PATCHABLE_SPECIAL_TARGET(exit_tgt, Exit);
+    DECLARE_PATCHABLE_SPECIAL_TARGET(enter_tgt, Enter);
+    emit_unconditionalbranch_immediate(state, UBR_BL, enter_tgt);
+    emit_unconditionalbranch_immediate(state, UBR_B, exit_tgt);
+    state->entry_loc = state->offset;
+}
+
+/* Checked-mode terminal blocks: success (write result, clear fault, return 0)
+ * and the common register restore/return reached by fault stubs and the
+ * invalid-argument path (w0 already holds -1). */
+static void
+emit_checked_epilogue(struct jit_state* state)
+{
+    state->exit_loc = state->offset;
+
+    /* *result = BPF r0 (mapped to R5). */
+    emit_loadstore_immediate(state, LS_LDRX, CK_T1_REG, CK_CTX_REG, CK_CTX_RESULT);
+    emit_loadstore_immediate(state, LS_STRX, map_register(0), CK_T1_REG, 0);
+
+    /* Clear the caller fault structure completely (fields plus trailing
+     * padding of the 24-byte struct). */
+    emit_loadstore_immediate(state, LS_LDRX, CK_T1_REG, CK_CTX_REG, CK_CTX_FAULT);
+    emit_loadstore_immediate(state, LS_STRX, RZ, CK_T1_REG, 0);  /* kind + pc */
+    emit_loadstore_immediate(state, LS_STRX, RZ, CK_T1_REG, 8);  /* address */
+    emit_loadstore_immediate(state, LS_STRW, RZ, CK_T1_REG, 16); /* width */
+    emit_loadstore_immediate(state, LS_STRW, RZ, CK_T1_REG, 20); /* struct padding */
+
+    /* return 0 */
+    emit_logical_register(state, false, LOG_ORR, R0, RZ, RZ);
+
+    state->checked_restore_loc = state->offset;
+
+    /* Restore the host frame regardless of where the fault/exit occurred. */
+    emit_addsub_immediate(state, true, AS_ADD, SP, R29, 0);
+    emit_loadstorepair_immediate(state, LSP_LDPX, R19, R20, SP, 0);
+    emit_loadstorepair_immediate(state, LSP_LDPX, R21, R22, SP, 16);
+    emit_loadstorepair_immediate(state, LSP_LDPX, R23, R24, SP, 32);
+    emit_loadstorepair_immediate(state, LSP_LDPX, R25, R26, SP, 48);
+    emit_loadstorepair_immediate(state, LSP_LDPX, R27, R28, SP, 64);
+    emit_addsub_immediate(state, true, AS_ADD, SP, SP, CK_FRAME_BYTES);
+    emit_loadstorepair_immediate(state, LSP_LDPX, R29, R30, SP, 0);
+    emit_addsub_immediate(state, true, AS_ADD, SP, SP, 16);
+
+    emit_unconditionalbranch_register(state, BR_RET, R30);
 }
 
 static bool
@@ -1225,7 +1588,11 @@ translate(struct ubpf_vm* vm, struct jit_state* state, char** errmsg)
 {
     int i;
 
-    emit_jit_prologue(state, UBPF_EBPF_STACK_SIZE);
+    if (state->jit_mode == CheckedJitMode) {
+        emit_checked_prologue(state);
+    } else {
+        emit_jit_prologue(state, UBPF_EBPF_STACK_SIZE);
+    }
 
     for (i = 0; i < vm->num_insts; i++) {
 
@@ -1511,6 +1878,31 @@ translate(struct ubpf_vm* vm, struct jit_state* state, char** errmsg)
         case EBPF_OP_LDXWSX:
         case EBPF_OP_LDXHSX:
         case EBPF_OP_LDXBSX:
+            if (state->jit_mode == CheckedJitMode) {
+                /*
+                 * Checked path: verify the effective address and the full
+                 * access interval before emitting the one real access using
+                 * the materialized address in CK_EA_REG. The fault stub is
+                 * emitted after the access and patched into the check branches.
+                 */
+                uint32_t access_width = checked_access_width(opcode);
+                enum ubpf_jit_fault_kind fault_kind = checked_is_load_op(opcode)
+                                                            ? UBPF_JIT_FAULT_READ
+                                                            : UBPF_JIT_FAULT_WRITE;
+                struct ck_check ck;
+                emit_checked_address_and_checks(
+                    state, access_width, src, inst.offset, false, &ck);
+                emit_loadstore_immediate(
+                    state, to_loadstore_opcode(opcode), dst, CK_EA_REG, 0);
+
+                DECLARE_PATCHABLE_REGULAR_JIT_TARGET(ck_skip_tgt, 0);
+                uint32_t ck_skip_src =
+                    emit_unconditionalbranch_immediate(state, UBR_B, ck_skip_tgt);
+                emit_checked_fault_stub(
+                    state, (uint32_t)i, access_width, fault_kind, &ck, ck_skip_src);
+                break;
+            }
+
             if (inst.offset >= -256 && inst.offset < 256) {
                 emit_loadstore_immediate(state, to_loadstore_opcode(opcode), dst, src, inst.offset);
             } else {
@@ -1543,27 +1935,41 @@ translate(struct ubpf_vm* vm, struct jit_state* state, char** errmsg)
             enum Registers result_reg = src; // Where to store the fetched value
             enum Registers temp_reg = temp_register; // Temp for operation result
             enum Registers status_reg = temp_div_register; // Status register for STXR (R25)
-            
+            bool ck_mode = (state->jit_mode == CheckedJitMode);
+            struct ck_check ck;
+            uint32_t ck_skip_src = 0;
+
+            if (ck_mode) {
+                /* Checked prefix: bounds + natural 8-byte alignment before the
+                 * first LDXR; the check runs once, outside the retry loop. */
+                emit_checked_address_and_checks(
+                    state, 8, dst, inst.offset, true, &ck);
+                DECLARE_PATCHABLE_REGULAR_JIT_TARGET(ck_skip_tgt, 0);
+                ck_skip_src = emit_unconditionalbranch_immediate(state, UBR_B, ck_skip_tgt);
+                emit_checked_fault_stub(
+                    state, (uint32_t)i, 8, UBPF_JIT_FAULT_ATOMIC, &ck, ck_skip_src);
+            }
+
             switch (inst.imm & EBPF_ALU_OP_MASK) {
             case EBPF_ALU_OP_ADD:
-                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_ADD, false, false, fetch);
+                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_ADD, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case EBPF_ALU_OP_OR:
-                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_OR, false, false, fetch);
+                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_OR, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case EBPF_ALU_OP_AND:
-                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_AND, false, false, fetch);
+                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_AND, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case EBPF_ALU_OP_XOR:
-                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_XOR, false, false, fetch);
+                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_XOR, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case (EBPF_ATOMIC_OP_XCHG & ~EBPF_ATOMIC_OP_FETCH):
-                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, false, true, true);
+                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, false, true, true, ck_mode, CK_EA_REG);
                 break;
             case (EBPF_ATOMIC_OP_CMPXCHG & ~EBPF_ATOMIC_OP_FETCH):
                 // For CMPXCHG, result goes to R0 (BPF register 0)
                 result_reg = map_register(0);
-                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, true, false, true);
+                emit_atomic_operation(state, vm, true, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, true, false, true, ck_mode, CK_EA_REG);
                 break;
             default:
                 *errmsg = ubpf_error("Unknown atomic operation at PC %d: imm %02x", i, inst.imm);
@@ -1579,27 +1985,41 @@ translate(struct ubpf_vm* vm, struct jit_state* state, char** errmsg)
             enum Registers result_reg = src; // Where to store the fetched value
             enum Registers temp_reg = temp_register; // Temp for operation result
             enum Registers status_reg = temp_div_register; // Status register for STXR (R25)
-            
+            bool ck_mode = (state->jit_mode == CheckedJitMode);
+            struct ck_check ck;
+            uint32_t ck_skip_src = 0;
+
+            if (ck_mode) {
+                /* Checked prefix: bounds + natural 4-byte alignment before the
+                 * first LDXR; the check runs once, outside the retry loop. */
+                emit_checked_address_and_checks(
+                    state, 4, dst, inst.offset, true, &ck);
+                DECLARE_PATCHABLE_REGULAR_JIT_TARGET(ck_skip_tgt, 0);
+                ck_skip_src = emit_unconditionalbranch_immediate(state, UBR_B, ck_skip_tgt);
+                emit_checked_fault_stub(
+                    state, (uint32_t)i, 4, UBPF_JIT_FAULT_ATOMIC, &ck, ck_skip_src);
+            }
+
             switch (inst.imm & EBPF_ALU_OP_MASK) {
             case EBPF_ALU_OP_ADD:
-                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_ADD, false, false, fetch);
+                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_ADD, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case EBPF_ALU_OP_OR:
-                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_OR, false, false, fetch);
+                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_OR, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case EBPF_ALU_OP_AND:
-                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_AND, false, false, fetch);
+                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_AND, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case EBPF_ALU_OP_XOR:
-                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_XOR, false, false, fetch);
+                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, EBPF_ALU_OP_XOR, false, false, fetch, ck_mode, CK_EA_REG);
                 break;
             case (EBPF_ATOMIC_OP_XCHG & ~EBPF_ATOMIC_OP_FETCH):
-                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, false, true, true);
+                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, false, true, true, ck_mode, CK_EA_REG);
                 break;
             case (EBPF_ATOMIC_OP_CMPXCHG & ~EBPF_ATOMIC_OP_FETCH):
                 // For CMPXCHG, result goes to R0 (BPF register 0)
                 result_reg = map_register(0);
-                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, true, false, true);
+                emit_atomic_operation(state, vm, false, src, dst, result_reg, temp_reg, status_reg, inst.offset, 0, true, false, true, ck_mode, CK_EA_REG);
                 break;
             default:
                 *errmsg = ubpf_error("Unknown atomic operation at PC %d: imm %02x", i, inst.imm);
@@ -1686,10 +2106,20 @@ translate(struct ubpf_vm* vm, struct jit_state* state, char** errmsg)
         return -1;
     }
 
-    emit_jit_epilogue(state);
+    if (state->jit_mode == CheckedJitMode) {
+        emit_checked_epilogue(state);
+    } else {
+        emit_jit_epilogue(state);
+    }
 
     state->dispatcher_loc = emit_dispatched_external_helper_address(state, (uint64_t)vm->dispatcher);
     state->helper_table_loc = emit_helper_table(state, vm);
+
+    if (state->jit_mode == CheckedJitMode) {
+        /* Embedded absolute pointer to the shared entry-parameter validator. */
+        state->checked_runtime_loc =
+            emit_dispatched_external_helper_address(state, (uint64_t)ubpf_checked_validate_args);
+    }
 
     return 0;
 }
@@ -1769,6 +2199,8 @@ resolve_jumps(struct jit_state* state)
                 target_loc = state->exit_loc;
             } else if (jump.target.target.special == Enter) {
                 target_loc = state->entry_loc;
+            } else if (jump.target.target.special == CheckedReturn) {
+                target_loc = state->checked_restore_loc;
             } else {
                 target_loc = -1;
                 return false;
@@ -1796,9 +2228,12 @@ resolve_loads(struct jit_state* state)
         struct patchable_relative jump = state->loads[i];
 
         int32_t target_loc = 0;
-        // Right now it is only possible to load from the external dispatcher.
+        // Right now it is only possible to load from the external dispatcher
+        // or (CheckedJitMode) the shared checked argument validator pointer.
         if (jump.target.is_special && jump.target.target.special == ExternalDispatcher) {
             target_loc = state->dispatcher_loc;
+        } else if (jump.target.is_special && jump.target.target.special == CheckedValidate) {
+            target_loc = state->checked_runtime_loc;
         } else {
             return false;
         }

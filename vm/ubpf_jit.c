@@ -142,6 +142,13 @@ ubpf_compile_ex(struct ubpf_vm* vm, char** errmsg, enum JitMode mode)
     }
 
     jitted_size = vm->jitter_buffer_size;
+    if (mode == CheckedJitMode) {
+        /* The checked emitter inserts a multi-instruction verification
+         * sequence around every memory access, so its working buffer is
+         * larger than the plain JIT's. jitted_size is replaced by the actual
+         * generated size after translation. */
+        jitted_size *= 8;
+    }
     buffer = calloc(jitted_size, 1);
     if (buffer == NULL) {
         *errmsg = ubpf_error("internal uBPF error: calloc failed: %s\n", strerror(errno));
@@ -174,6 +181,88 @@ out:
         munmap(jitted, jitted_size);
     }
     return vm->jitted;
+}
+
+ubpf_jit_checked_fn
+ubpf_compile_checked(struct ubpf_vm* vm, char** errmsg)
+{
+    if (errmsg != NULL) {
+        *errmsg = NULL;
+    }
+    if (vm == NULL || errmsg == NULL) {
+        return NULL;
+    }
+
+    /* Checked instrumentation is implemented only by the AArch64 emitter. */
+#if !defined(__aarch64__) && !defined(_M_ARM64)
+    *errmsg = ubpf_error("checked JIT is only supported on AArch64 hosts");
+    return NULL;
+#else
+    if (vm->jit_translate != ubpf_translate_arm64) {
+        *errmsg = ubpf_error("checked JIT requires the AArch64 JIT backend for this VM");
+        return NULL;
+    }
+
+    /* The checked contract targets the legacy model and the default (off)
+     * hardening toggles; safe profile and the extra checks are rejected rather
+     * than partially emulated. */
+    if (vm->execution_profile != UBPF_EXECUTION_PROFILE_LEGACY) {
+        *errmsg = ubpf_error("checked JIT is only supported in the legacy execution profile");
+        return NULL;
+    }
+    if (vm->undefined_behavior_check_enabled) {
+        *errmsg = ubpf_error(
+            "checked JIT requires undefined-behavior checks to be disabled "
+            "(call ubpf_toggle_undefined_behavior_check(vm, false) before compiling)");
+        return NULL;
+    }
+    if (vm->constant_blinding_enabled) {
+        *errmsg = ubpf_error(
+            "checked JIT requires constant blinding to be disabled "
+            "(call ubpf_toggle_constant_blinding(vm, false) before compiling)");
+        return NULL;
+    }
+    if (vm->bounds_check_function != NULL) {
+        *errmsg = ubpf_error(
+            "checked JIT does not support a custom data bounds check callback; "
+            "unregister it before compiling");
+        return NULL;
+    }
+    if (!vm->insts || vm->num_insts == 0) {
+        *errmsg = ubpf_error("code has not been loaded into this VM");
+        return NULL;
+    }
+
+    /* Reject constructs the checked emitter does not instrument with a
+     * message that names the original 8-byte slot. Local eBPF calls have
+     * their own frame/r10 manipulation that the checked entry contract does
+     * not include; CALL src=2 (BTF id) and other src values are unsupported.
+     * Unknown opcodes are additionally rejected by the translator with PC. */
+    for (uint16_t pc = 0; pc < vm->num_insts; ++pc) {
+        struct ebpf_inst inst = ubpf_fetch_instruction(vm, pc);
+        if (inst.opcode == EBPF_OP_CALL && inst.src == 1) {
+            *errmsg = ubpf_error(
+                "checked JIT does not support local eBPF CALL at original slot %u (PC %u)",
+                (unsigned)pc, (unsigned)pc);
+            return NULL;
+        }
+        if (inst.opcode == EBPF_OP_CALL && inst.src != 0) {
+            *errmsg = ubpf_error(
+                "checked JIT does not support CALL with src=%d at original slot %u (PC %u)",
+                (int)inst.src, (unsigned)pc, (unsigned)pc);
+            return NULL;
+        }
+    }
+
+    /* Route through the mode-aware compile/cache path. The returned pointer is
+     * the native code address saved in vm->jitted with jit_mode ==
+     * CheckedJitMode; a failed translation leaves no callable checked code. */
+    ubpf_jit_ex_fn code = ubpf_compile_ex(vm, errmsg, CheckedJitMode);
+    if (code == NULL) {
+        return NULL;
+    }
+    return (ubpf_jit_checked_fn)(void*)code;
+#endif
 }
 
 ubpf_jit_fn

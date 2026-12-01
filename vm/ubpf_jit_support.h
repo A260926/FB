@@ -58,6 +58,10 @@ enum SpecialTarget
     Retpoline,
     ExternalDispatcher,
     LoadHelperTable,
+    /* CheckedJitMode only: the embedded absolute pointer to the shared C
+     * entry-parameter validator, and the shared checked restore/return block. */
+    CheckedValidate,
+    CheckedReturn,
 };
 
 struct RegularTarget
@@ -144,6 +148,10 @@ struct jit_state
      * registered handler. See commentary in ubpf_jit_x86_64.c.
      */
     uint32_t helper_table_loc;
+    /* CheckedJitMode only: offset of the embedded pointer to the shared C
+     * argument validator and of the common register-restore/return block. */
+    uint32_t checked_runtime_loc;
+    uint32_t checked_restore_loc;
     enum JitProgress jit_status;
     enum JitMode jit_mode;
     struct patchable_relative* jumps;
@@ -209,5 +217,23 @@ modify_patchable_relatives_target(
  */
 uint64_t
 ubpf_generate_blinding_constant(void);
+
+/**
+ * @brief Validate the six arguments bound on every CheckedJitMode invocation.
+ *
+ * Shared C helper called from the AArch64 checked entry prologue before the
+ * eBPF program runs. On success returns 0; on failure fills @p fault (when
+ * non-NULL) with UBPF_JIT_FAULT_INVALID, pc = UINT32_MAX and zero address/width
+ * and returns -1. The generated prologue then returns -1 to its caller without
+ * touching any guest region.
+ */
+int
+ubpf_checked_validate_args(
+    void* mem,
+    size_t mem_len,
+    uint8_t* stack,
+    size_t stack_len,
+    uint64_t* result,
+    struct ubpf_jit_fault* fault);
 
 #endif

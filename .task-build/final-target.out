@@ -1,0 +1,22 @@
+CASE memory exact_end checks=18
+CASE memory cross_one_byte checks=27
+CASE memory negative_offset_wrap_lddw_pc checks=28
+CASE memory logical_short_length checks=20
+CASE memory adjacent_input_stack checks=16
+CASE memory write_then_fault_preserves checks=10
+GROUP memory cases=6 checks=119 COMPLETE
+CASE native pointer_is_vm_code_and_42 checks=15
+CASE native helper_preserves_regs_context checks=11
+CASE native dispatcher_and_unwind checks=16
+CASE native atomics_fetch_cmpxchg_align checks=39
+CASE native instrumented_back_edge_loop checks=10
+CASE native forward_branch_large_offsets checks=15
+CASE native bounds_toggle_still_checked checks=13
+GROUP native cases=7 checks=119 COMPLETE
+CASE lifecycle nested_different_vms checks=16
+CASE lifecycle mode_switch_cache checks=23
+CASE lifecycle failure_recovery checks=9
+CASE lifecycle compile_rejections_with_slots checks=32
+CASE lifecycle updates_unload_destroy checks=26
+GROUP lifecycle cases=5 checks=106 COMPLETE
+TARGET_COMPLETE cases=18

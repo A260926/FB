@@ -78,8 +78,15 @@ initialize_jit_state_result(
     state->offset = 0;
     state->size = size;
     state->buf = buffer;
+    /*
+     * The checked ARM64 emitter inserts several patchable branches per memory
+     * instruction (overflow, per-region containment and alignment checks plus
+     * the per-op fault stub and its skip/return branches), so the jump table
+     * needs substantially more entries than one per eBPF slot. The other tables
+     * only record a handful of literal/LEA sites.
+     */
     state->pc_locs = calloc(UBPF_MAX_INSTS + 1, sizeof(state->pc_locs[0]));
-    state->jumps = calloc(UBPF_MAX_INSTS, sizeof(state->jumps[0]));
+    state->jumps = calloc(UBPF_MAX_INSTS * 16, sizeof(state->jumps[0]));
     state->loads = calloc(UBPF_MAX_INSTS, sizeof(state->loads[0]));
     state->leas = calloc(UBPF_MAX_INSTS, sizeof(state->leas[0]));
     state->local_calls = calloc(UBPF_MAX_INSTS, sizeof(state->local_calls[0]));
@@ -90,8 +97,10 @@ initialize_jit_state_result(
     state->jit_status = NoError;
     state->jit_mode = jit_mode;
     state->bpf_function_prolog_size = 0;
+    state->checked_runtime_loc = 0;
+    state->checked_restore_loc = 0;
 
-    if (!state->pc_locs || !state->jumps || !state->loads || !state->leas) {
+    if (!state->pc_locs || !state->jumps || !state->loads || !state->leas || !state->local_calls) {
         *errmsg = ubpf_error("Could not allocate space needed to JIT compile eBPF program");
         return -1;
     }
