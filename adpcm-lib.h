@@ -17,6 +17,14 @@
 #define LOOKAHEAD_EXHAUSTIVE    0x800   // full breadth of search (all branches taken)
 #define LOOKAHEAD_NO_BRANCHING  0x400   // no branches taken (internal use only!)
 
+/* Return codes and result record for adpcm_encode_bridge(). */
+
+#define ADPCM_BRIDGE_NOMEM      (-3)    // temporary allocation failed
+#define ADPCM_BRIDGE_LIMIT      (-2)    // per-layer state limit exceeded
+#define ADPCM_BRIDGE_INVALID    (-1)    // invalid argument or capacity
+#define ADPCM_BRIDGE_NO_PATH    0       // endpoint proven unreachable
+#define ADPCM_BRIDGE_OK         1       // success
+
 #if defined(_MSC_VER) && _MSC_VER < 1600
 typedef unsigned __int64 uint64_t;
 typedef unsigned __int32 uint32_t;
@@ -29,6 +37,11 @@ typedef __int8  int8_t;
 #else
 #include <stdint.h>
 #endif
+
+typedef struct adpcm_bridge_result {
+    size_t bytes;                       // encoded block size (including header)
+    uint64_t sse;                       // sum of squared errors over real samples
+} adpcm_bridge_result;
 
 #ifdef __cplusplus 
 extern "C" {
@@ -45,6 +58,8 @@ int adpcm_encode_block_ex (void *p, uint8_t *outbuf, size_t *outbufsize, const i
 int adpcm_encode_block (void *p, uint8_t *outbuf, size_t *outbufsize, const int16_t *inbuf, int inbufcount);
 int adpcm_decode_block_ex (int16_t *outbuf, const uint8_t *inbuf, size_t inbufsize, int channels, int bps);
 int adpcm_decode_block (int16_t *outbuf, const uint8_t *inbuf, size_t inbufsize, int channels);
+int adpcm_encode_bridge (uint8_t *out, size_t capacity, const int16_t *pcm, int frames, int initial_index,
+    int16_t final_predictor, int final_index, uint32_t state_limit, adpcm_bridge_result *result);
 void adpcm_free_context (void *p);
 
 /* adpcm-dns.c */

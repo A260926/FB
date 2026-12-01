@@ -79,6 +79,31 @@ static const int index_table_5bit[] = {
     -1, -1, -1, -1, -1, -1, -1, -1, 1, 2, 4, 6, 8, 10, 13, 16
 };
 
+/* Advance one standard 4-bit IMA ADPCM decoder state by the supplied nibble. The
+ * low half of the nibble (bits 0-2) selects the magnitude adjustment and bit 3
+ * selects the sign. This exact arithmetic (step table, delta construction, index
+ * table lookup, index clamp, predictor clamp) is shared by the decoder and the
+ * bridge encoder so the offline search cannot drift from production behavior.
+ */
+
+static inline void adpcm_step_state (int32_t *pcmdata, int8_t *index, int nibble)
+{
+    uint16_t step = step_table [*index], delta = step >> 3;
+
+    if (nibble & 1) delta += (step >> 2);
+    if (nibble & 2) delta += (step >> 1);
+    if (nibble & 4) delta += step;
+
+    if (nibble & 8)
+        *pcmdata -= delta;
+    else
+        *pcmdata += delta;
+
+    *index += index_table [nibble & 0x7];
+    CLIP(*index, 0, 88);
+    CLIP(*pcmdata, -32768, 32767);
+}
+
 struct adpcm_channel {
     int32_t pcmdata;                        // current PCM value
     int32_t shaping_weight, error;          // for noise shaping
@@ -899,7 +924,358 @@ int adpcm_encode_block (void *p, uint8_t *outbuf, size_t *outbufsize, const int1
     return adpcm_encode_block_ex (p, outbuf, outbufsize, inbuf, inbufcount, 4);
 }
 
-/************************************ ADPCM decoder ***********************************/
+/******************************* ADPCM bridge encoder ***********************************/
+
+/* Encode a short, self-contained 4-bit IMA ADPCM block whose true codewords drive a
+ * standard decoder from the block header state (pcm[0], initial_index) exactly to
+ * (final_predictor, final_index) after frames - 1 codewords, while minimising the
+ * sum of squared differences between the reconstructed samples and pcm[1..frames-1].
+ *
+ * The search is an exact layered Viterbi over merged decoder states: for every layer
+ * and every distinct (predictor, index) pair reachable at that layer we retain the
+ * lowest accumulated error and the lexicographically smallest codeword sequence that
+ * achieves it. Because every state's future possibilities are identical, keeping the
+ * best prefix per state is sufficient to find the global optimum, so the exhaustive
+ * 16^(frames-1) enumeration is never performed. Equal total error is resolved by
+ * comparing the codeword sequence itself (earlier codewords are more significant),
+ * never by comparing packed output bytes.
+ *
+ * state_limit is a hard bound on the number of distinct states retained in any one
+ * layer. The reachable set is grown without any heuristic pruning; if a layer would
+ * exceed the limit the function returns ADPCM_BRIDGE_LIMIT before producing output,
+ * so a truncated search is never reported as an unreachable endpoint.
+ *
+ * The reconstruction step advances the decoder with adpcm_step_state(), the same
+ * helper used by adpcm_decode_block(), so the step table, saturation and index
+ * update are shared with production rather than re-derived.
+ */
+
+/* One search layer is stored as parallel arrays rather than a struct array so the
+ * inner loop reads only the fields it needs; all arrays share the same capacity. */
+
+typedef struct bridge_layer {
+    uint32_t *key;                      // (predictor + 32768) * 89 + index
+    int16_t *pred;                      // predictor (cached for the search loop)
+    int8_t *index;                      // step table index (cached)
+    uint64_t *cost;                     // accumulated squared error
+    uint64_t *hist_hi, *hist_lo;        // codeword history, earliest codeword most significant
+    size_t capacity;
+} bridge_layer;
+
+/* Precomputed transition for one (index, nibble) pair: the signed predictor delta
+ * and the step table index change. Both depend only on the index, not the predictor,
+ * so they can be tabulated once and reused across all layers and states. */
+
+static int32_t bridge_delta [89][16];
+static int8_t bridge_index_change [89][16];
+
+static void bridge_init_transitions (void)
+{
+    static int ready = 0;
+    int index, nibble;
+
+    if (ready)
+        return;
+
+    for (index = 0; index <= 88; index++) {
+        uint16_t step = step_table [index];
+
+        for (nibble = 0; nibble < 16; nibble++) {
+            int32_t delta = step >> 3;
+
+            if (nibble & 1) delta += (step >> 2);
+            if (nibble & 2) delta += (step >> 1);
+            if (nibble & 4) delta += step;
+
+            bridge_delta [index][nibble] = (nibble & 8) ? -delta : delta;
+            bridge_index_change [index][nibble] = (int8_t) index_table [nibble & 0x7];
+        }
+    }
+
+    ready = 1;
+}
+
+/* Returns non-zero when the candidate (cost/hi/lo) is preferable to the stored node at
+ * index p: lower cost wins, and ties are broken by the lexicographically smaller
+ * equal-length codeword sequence (earlier codewords are more significant). */
+
+static inline int bridge_better (const bridge_layer *layer, size_t p,
+    uint64_t cost, uint64_t hi, uint64_t lo)
+{
+    if (cost != layer->cost[p])
+        return cost < layer->cost[p];
+
+    if (hi != layer->hist_hi[p])
+        return hi < layer->hist_hi[p];
+
+    return lo < layer->hist_lo[p];
+}
+
+/* Ensure the layer can hold at least "need" nodes, growing geometrically but never
+ * past "limit". Returns 0 on allocation failure (or if a limit would be exceeded). */
+
+static int bridge_layer_reserve (bridge_layer *layer, size_t need, size_t limit, int *alloc_failed)
+{
+    size_t ncap, i;
+    void *p;
+
+    if (need <= layer->capacity)
+        return 1;
+
+    ncap = layer->capacity ? layer->capacity : 64;
+
+    while (ncap < need) {
+        size_t next = ncap * 2;
+
+        if (next > limit) next = limit;
+        if (next < need) next = need;
+        if (next <= ncap) { *alloc_failed = 0; return 0; }
+        ncap = next;
+    }
+
+    #define GROW(field) \
+        p = realloc (layer->field, ncap * sizeof (*layer->field)); \
+        if (!p) { *alloc_failed = 1; return 0; } \
+        layer->field = p;
+
+    GROW (key)
+    GROW (pred)
+    GROW (index)
+    GROW (cost)
+    GROW (hist_hi)
+    GROW (hist_lo)
+
+    #undef GROW
+
+    // new slots must start at zero so the endpoint helper never reads garbage
+
+    for (i = layer->capacity; i < ncap; i++) {
+        layer->key[i] = 0;
+        layer->pred[i] = 0;
+        layer->index[i] = 0;
+        layer->cost[i] = 0;
+        layer->hist_hi[i] = 0;
+        layer->hist_lo[i] = 0;
+    }
+
+    layer->capacity = ncap;
+    return 1;
+}
+
+static void bridge_layer_free (bridge_layer *layer)
+{
+    free (layer->key);
+    free (layer->pred);
+    free (layer->index);
+    free (layer->cost);
+    free (layer->hist_hi);
+    free (layer->hist_lo);
+    memset (layer, 0, sizeof (*layer));
+}
+
+static int bridge_layer_push (bridge_layer *layer, size_t pos, uint32_t key, int16_t pred, int8_t index,
+    uint64_t cost, uint64_t hi, uint64_t lo)
+{
+    layer->key[pos] = key;
+    layer->pred[pos] = pred;
+    layer->index[pos] = index;
+    layer->cost[pos] = cost;
+    layer->hist_hi[pos] = hi;
+    layer->hist_lo[pos] = lo;
+    return 1;
+}
+
+int adpcm_encode_bridge (uint8_t *out, size_t capacity, const int16_t *pcm, int frames, int initial_index,
+    int16_t final_predictor, int final_index, uint32_t state_limit, adpcm_bridge_result *result)
+{
+    enum { BRIDGE_STATES = 65536 * 89 };
+    size_t block_size, count, ncount, i, target_pos = 0;
+    int codes = 0, layer, nibble, status = ADPCM_BRIDGE_OK, found = 0;
+    bridge_layer src, dst;
+    int32_t *slot = NULL;
+    uint8_t codebuf[33];
+    uint32_t limit = state_limit;
+    int alloc_failed = 0;
+
+    memset (&src, 0, sizeof (src));
+    memset (&dst, 0, sizeof (dst));
+
+    if (!out || !pcm || !result)
+        return ADPCM_BRIDGE_INVALID;
+
+    if (frames < 2 || frames > 33 || initial_index < 0 || initial_index > 88 ||
+        final_index < 0 || final_index > 88 || state_limit < 1 || state_limit > 6000000)
+        return ADPCM_BRIDGE_INVALID;
+
+    codes = frames - 1;
+    block_size = 4 + (size_t) 4 * ((codes + 7) / 8);
+
+    if (capacity < block_size)
+        return ADPCM_BRIDGE_INVALID;
+
+    slot = calloc (BRIDGE_STATES, sizeof (int32_t));
+
+    if (!slot) {
+        status = ADPCM_BRIDGE_NOMEM;
+        goto done;
+    }
+
+    if (!bridge_layer_reserve (&src, 1, limit, &alloc_failed)) {
+        status = alloc_failed ? ADPCM_BRIDGE_NOMEM : ADPCM_BRIDGE_INVALID;
+        goto done;
+    }
+
+    bridge_init_transitions ();
+
+    src.key[0] = (uint32_t) (((int32_t) pcm[0] + 32768) * 89 + initial_index);
+    src.pred[0] = pcm[0];
+    src.index[0] = (int8_t) initial_index;
+    src.cost[0] = 0;
+    src.hist_hi[0] = src.hist_lo[0] = 0;
+    count = 1;
+
+    for (layer = 1; layer <= codes; layer++) {
+        int32_t target = pcm[layer];
+
+        ncount = 0;
+
+        for (i = 0; i < count; i++) {
+            int32_t pred = src.pred[i];
+            int index = src.index[i];
+            uint64_t base_cost = src.cost[i];
+            uint64_t base_hi = src.hist_hi[i], base_lo = src.hist_lo[i];
+
+            for (nibble = 0; nibble < 16; nibble++) {
+                int32_t np = pred + bridge_delta [index][nibble];
+                int ni = index + bridge_index_change [index][nibble];
+                uint64_t cost, hi, lo;
+                uint32_t key;
+                int32_t err, pos;
+
+                if (np < -32768) np = -32768;
+                else if (np > 32767) np = 32767;
+
+                if (ni < 0) ni = 0;
+                else if (ni > 88) ni = 88;
+
+                err = np - target;
+                cost = base_cost + (uint64_t) ((int64_t) err * err);
+                hi = (base_hi << 4) | (base_lo >> 60);
+                lo = (base_lo << 4) | (uint64_t) nibble;
+                key = (uint32_t) ((np + 32768) * 89 + ni);
+
+                pos = slot[key];
+
+                if (!pos) {
+                    if ((size_t) ncount >= (size_t) limit) {
+                        status = ADPCM_BRIDGE_LIMIT;
+                        goto done;
+                    }
+
+                    if ((size_t) ncount + 1 > dst.capacity &&
+                        !bridge_layer_reserve (&dst, ncount + 1, limit, &alloc_failed)) {
+                        status = alloc_failed ? ADPCM_BRIDGE_NOMEM : ADPCM_BRIDGE_LIMIT;
+                        goto done;
+                    }
+
+                    bridge_layer_push (&dst, ncount, key, (int16_t) np, (int8_t) ni, cost, hi, lo);
+                    slot[key] = (int32_t) (ncount + 1);
+                    ncount++;
+                }
+                else if (bridge_better (&dst, pos - 1, cost, hi, lo))
+                    bridge_layer_push (&dst, pos - 1, key, (int16_t) np, (int8_t) ni, cost, hi, lo);
+            }
+        }
+
+        // release the deduplication map for the layer just built and swap buffers
+
+        for (i = 0; i < ncount; i++)
+            slot[dst.key[i]] = 0;
+
+        if (!ncount) {
+            status = ADPCM_BRIDGE_NO_PATH;
+            goto done;
+        }
+
+        {
+            bridge_layer swap = src; src = dst; dst = swap;
+        }
+
+        count = ncount;
+    }
+
+    // locate the exact endpoint state produced by the last codeword
+
+    {
+        uint32_t target_key = (uint32_t) (((int32_t) final_predictor + 32768) * 89 + final_index);
+
+        for (i = 0; i < count; i++)
+            if (src.key[i] == target_key) {
+                target_pos = i;
+                found = 1;
+                break;
+            }
+    }
+
+    if (!found) {
+        status = ADPCM_BRIDGE_NO_PATH;
+        goto done;
+    }
+
+    // unpack the surviving codeword sequence (earliest codeword ended up most significant)
+
+    {
+        uint64_t hi = src.hist_hi[target_pos], lo = src.hist_lo[target_pos];
+
+        for (layer = codes; layer >= 1; layer--) {
+            codebuf[layer - 1] = (uint8_t) (lo & 0xf);
+            lo = (lo >> 4) | (hi << 60);
+            hi >>= 4;
+        }
+    }
+
+    // independently reconstruct with the production step helper and confirm the SSE
+
+    {
+        int32_t pred = pcm[0];
+        int8_t index = (int8_t) initial_index;
+        uint64_t sse = 0;
+
+        for (layer = 1; layer <= codes; layer++) {
+            int32_t err;
+
+            adpcm_step_state (&pred, &index, codebuf[layer - 1]);
+            err = pred - (int32_t) pcm[layer];
+            sse += (uint64_t) ((int64_t) err * err);
+        }
+
+        if (pred != final_predictor || index != final_index) {
+            status = ADPCM_BRIDGE_NO_PATH;
+            goto done;
+        }
+
+        // write the complete block: header, low-nibble-first codewords, zero padding
+
+        memset (out, 0, block_size);
+        out[0] = (uint8_t) ((uint16_t) pcm[0] & 0xff);
+        out[1] = (uint8_t) (((uint16_t) pcm[0] >> 8) & 0xff);
+        out[2] = (uint8_t) initial_index;
+        out[3] = 0;
+
+        for (i = 0; i < (size_t) codes; i++)
+            out[4 + i / 2] |= (uint8_t) (codebuf[i] << (4 * (i & 1)));
+
+        result->bytes = block_size;
+        result->sse = sse;
+    }
+
+done:
+    free (slot);
+    bridge_layer_free (&src);
+    bridge_layer_free (&dst);
+    return status;
+}
+
 
 /* Decode the block of 4-bit ADPCM data into PCM. This requires no context because ADPCM
  * blocks are independently decodable. This assumes that a single entire block is always
@@ -944,36 +1320,10 @@ int adpcm_decode_block (int16_t *outbuf, const uint8_t *inbuf, size_t inbufsize,
         for (ch = 0; ch < channels; ++ch) {
 
             for (i = 0; i < 4; ++i) {
-                uint16_t step = step_table [index [ch]], delta = step >> 3;
-
-                if (*inbuf & 1) delta += (step >> 2);
-                if (*inbuf & 2) delta += (step >> 1);
-                if (*inbuf & 4) delta += step;
-
-                if (*inbuf & 8)
-                    pcmdata[ch] -= delta;
-                else
-                    pcmdata[ch] += delta;
-
-                index[ch] += index_table [*inbuf & 0x7];
-                CLIP(index[ch], 0, 88);
-                CLIP(pcmdata[ch], -32768, 32767);
+                adpcm_step_state (&pcmdata[ch], &index[ch], *inbuf & 0xf);
                 outbuf [i * 2 * channels] = pcmdata[ch];
 
-                step = step_table [index [ch]]; delta = step >> 3;
-
-                if (*inbuf & 0x10) delta += (step >> 2);
-                if (*inbuf & 0x20) delta += (step >> 1);
-                if (*inbuf & 0x40) delta += step;
-
-                if (*inbuf & 0x80)
-                    pcmdata[ch] -= delta;
-                else
-                    pcmdata[ch] += delta;
-                
-                index[ch] += index_table [(*inbuf >> 4) & 0x7];
-                CLIP(index[ch], 0, 88);
-                CLIP(pcmdata[ch], -32768, 32767);
+                adpcm_step_state (&pcmdata[ch], &index[ch], *inbuf >> 4);
                 outbuf [(i * 2 + 1) * channels] = pcmdata[ch];
 
                 inbuf++;

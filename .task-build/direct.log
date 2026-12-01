@@ -1,0 +1,20 @@
+CASE optimal short_exhaustive checks=69
+CASE optimal tie_lexicographic checks=4
+CASE optimal beats_greedy checks=14
+CASE optimal merge_seven checks=18
+CASE optimal merge_medium checks=3
+CASE optimal saturation checks=12
+CASE optimal index_extremes checks=7
+CASE optimal frame_bounds checks=4
+GROUP optimal cases=8 checks=131 COMPLETE
+CASE wire header_and_padding checks=26
+CASE wire padding_zero checks=14
+CASE wire odd_and_even checks=75
+CASE wire nibble_order checks=4
+GROUP wire cases=4 checks=119 COMPLETE
+CASE failure invalid_arguments checks=35
+CASE failure limit checks=143
+CASE failure no_path checks=7
+CASE failure retry checks=15
+GROUP failure cases=4 checks=200 COMPLETE
+TARGET_COMPLETE cases=16
