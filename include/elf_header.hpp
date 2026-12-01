@@ -126,6 +126,28 @@ namespace elf_header
         elf_types::Elf64_Half e_shnum;                     /* Number of section header entries */
         elf_types::Elf64_Half e_shstrndx;                  /* Section name string table index */
     public:
+        // The header exposes its raw identification bytes and decoded fields
+        // through accessors; consumers validate before trusting them.
+        std::uint8_t ident(std::size_t index) const
+        {
+            return index < e_ident.size()
+                ? std::to_integer<std::uint8_t>(e_ident[index])
+                : 0;
+        }
+        std::uint16_t type() const { return e_type.value(); }
+        std::uint16_t machine() const { return e_machine.value(); }
+        std::uint32_t version() const { return e_version.value(); }
+        std::uint64_t entry() const { return e_entry.value(); }
+        std::uint64_t phoff() const { return e_phoff.value(); }
+        std::uint64_t shoff() const { return e_shoff.value(); }
+        std::uint32_t flags() const { return e_flags.value(); }
+        std::uint16_t ehsize() const { return e_ehsize.value(); }
+        std::uint16_t phentsize() const { return e_phentsize.value(); }
+        std::uint16_t phnum() const { return e_phnum.value(); }
+        std::uint16_t shentsize() const { return e_shentsize.value(); }
+        std::uint16_t shnum() const { return e_shnum.value(); }
+        std::uint16_t shstrndx() const { return e_shstrndx.value(); }
+
         ELF_Header() = default;
         ELF_Header(const std::byte* elf_file, std::size_t size)
         {
