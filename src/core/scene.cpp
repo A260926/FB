@@ -69,4 +69,12 @@ bool Scene::IntersectTr(Ray ray, Sampler &sampler, SurfaceInteraction *isect,
     }
 }
 
+void Scene::CollectMedia(std::vector<const Medium *> &media) const {
+    aggregate->CollectMedia(media);
+}
+
+void Scene::CollectMaterials(std::vector<const Material *> &materials) const {
+    aggregate->CollectMaterials(materials);
+}
+
 }  // namespace pbrt

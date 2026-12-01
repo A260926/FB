@@ -56,6 +56,17 @@ class HomogeneousMedium : public Medium {
     Spectrum Sample(const Ray &ray, Sampler &sampler, MemoryArena &arena,
                     MediumInteraction *mi) const;
 
+    // Volumetric SPPM support: a read-only view of the coefficients and a
+    // variant of Sample() that also reports which spectral channel drove the
+    // free-flight distance.  Sample() itself keeps exactly the same values
+    // and random-number consumption and simply calls this method.
+    const Spectrum &SigmaA() const { return sigma_a; }
+    const Spectrum &SigmaS() const { return sigma_s; }
+    const Spectrum &SigmaT() const { return sigma_t; }
+    Float G() const { return g; }
+    Spectrum SampleChannel(const Ray &ray, Sampler &sampler, MemoryArena &arena,
+                           MediumInteraction *mi, int *sampledChannel) const;
+
   private:
     // HomogeneousMedium Private Data
     const Spectrum sigma_a, sigma_s, sigma_t;

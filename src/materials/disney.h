@@ -83,6 +83,9 @@ class DisneyMaterial : public Material {
     void ComputeScatteringFunctions(SurfaceInteraction *si, MemoryArena &arena,
                                     TransportMode mode,
                                     bool allowMultipleLobes) const;
+    //! Non-thin Disney can allocate a DisneyBSSRDF; thin uses only a fake
+    //! subsurface BxDF, so it remains supported.
+    bool HasSubsurfaceScattering() const { return !thin; }
 
   private:
     // DisneyMaterial Private Data

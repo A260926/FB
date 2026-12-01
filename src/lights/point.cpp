@@ -63,7 +63,7 @@ Spectrum PointLight::Sample_Le(const Point2f &u1, const Point2f &u2, Float time,
                                Float *pdfDir) const {
     ProfilePhase _(Prof::LightSample);
     *ray = Ray(pLight, UniformSampleSphere(u1), Infinity, time,
-               mediumInterface.inside);
+               mediumInterface.outside);
     *nLight = (Normal3f)ray->d;
     *pdfPos = 1;
     *pdfDir = UniformSpherePdf();
@@ -84,7 +84,11 @@ std::shared_ptr<PointLight> CreatePointLight(const Transform &light2world,
     Spectrum sc = paramSet.FindOneSpectrum("scale", Spectrum(1.0));
     Point3f P = paramSet.FindOnePoint3f("from", Point3f(0, 0, 0));
     Transform l2w = Translate(Vector3f(P.x, P.y, P.z)) * light2world;
-    return std::make_shared<PointLight>(l2w, medium, I * sc);
+    // Photons leave the point light into the surrounding medium, which is
+    // the medium-interface "outside" at the light's position.  The point
+    // light has no enclosing surface, so inside is left null.
+    MediumInterface mi(nullptr, medium);
+    return std::make_shared<PointLight>(l2w, mi, I * sc);
 }
 
 }  // namespace pbrt

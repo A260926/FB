@@ -55,6 +55,9 @@ class Material {
                                             MemoryArena &arena,
                                             TransportMode mode,
                                             bool allowMultipleLobes) const = 0;
+    //! True if this material can produce a BSSRDF at some surface.  Used by
+    //! integrators that validate their supported scope before rendering.
+    virtual bool HasSubsurfaceScattering() const { return false; }
     virtual ~Material();
     static void Bump(const std::shared_ptr<Texture<Float>> &d,
                      SurfaceInteraction *si);

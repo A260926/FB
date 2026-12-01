@@ -66,6 +66,11 @@ class Scene {
     bool IntersectP(const Ray &ray) const;
     bool IntersectTr(Ray ray, Sampler &sampler, SurfaceInteraction *isect,
                      Spectrum *transmittance) const;
+    //! Append all media and materials referenced by the scene's primitives.
+    //! Used by integrators that validate their supported scope before
+    //! rendering.  Returned pointers are unowned.
+    void CollectMedia(std::vector<const Medium *> &media) const;
+    void CollectMaterials(std::vector<const Material *> &materials) const;
 
     // Scene Public Data
     std::vector<std::shared_ptr<Light>> lights;

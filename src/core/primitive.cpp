@@ -107,6 +107,19 @@ GeometricPrimitive::GeometricPrimitive(const std::shared_ptr<Shape> &shape,
     primitiveMemory += sizeof(*this);
 }
 
+void GeometricPrimitive::CollectMedia(std::vector<const Medium *> &media) const {
+    if (mediumInterface.IsMediumTransition()) {
+        if (mediumInterface.inside) media.push_back(mediumInterface.inside);
+        if (mediumInterface.outside) media.push_back(mediumInterface.outside);
+    } else if (mediumInterface.inside)
+        media.push_back(mediumInterface.inside);
+}
+
+void GeometricPrimitive::CollectMaterials(
+    std::vector<const Material *> &materials) const {
+    if (material) materials.push_back(material.get());
+}
+
 Bounds3f GeometricPrimitive::WorldBound() const { return shape->WorldBound(); }
 
 bool GeometricPrimitive::IntersectP(const Ray &r) const {

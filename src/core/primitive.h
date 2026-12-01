@@ -44,6 +44,7 @@
 #include "material.h"
 #include "medium.h"
 #include "transform.h"
+#include <vector>
 
 namespace pbrt {
 
@@ -61,6 +62,12 @@ class Primitive {
                                             MemoryArena &arena,
                                             TransportMode mode,
                                             bool allowMultipleLobes) const = 0;
+    //! Append the media and materials referenced by this primitive (and its
+    //! children) to the given lists.  Used by integrators that validate the
+    //! supported scene scope before rendering.  The default implementation
+    //! contributes nothing.
+    virtual void CollectMedia(std::vector<const Medium *> &media) const {}
+    virtual void CollectMaterials(std::vector<const Material *> &materials) const {}
 };
 
 // GeometricPrimitive Declarations
@@ -79,6 +86,8 @@ class GeometricPrimitive : public Primitive {
     void ComputeScatteringFunctions(SurfaceInteraction *isect,
                                     MemoryArena &arena, TransportMode mode,
                                     bool allowMultipleLobes) const;
+    void CollectMedia(std::vector<const Medium *> &media) const;
+    void CollectMaterials(std::vector<const Material *> &materials) const;
 
   private:
     // GeometricPrimitive Private Data
@@ -107,6 +116,12 @@ class TransformedPrimitive : public Primitive {
     }
     Bounds3f WorldBound() const {
         return PrimitiveToWorld.MotionBounds(primitive->WorldBound());
+    }
+    void CollectMedia(std::vector<const Medium *> &media) const {
+        primitive->CollectMedia(media);
+    }
+    void CollectMaterials(std::vector<const Material *> &materials) const {
+        primitive->CollectMaterials(materials);
     }
 
   private:

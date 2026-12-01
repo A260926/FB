@@ -424,6 +424,9 @@ class AnimatedTransform {
     bool HasScale() const {
         return startTransform->HasScale() || endTransform->HasScale();
     }
+    //! True if the start and end transforms differ (i.e. the transform is
+    //! genuinely animated).  Used by integrators that do not support motion.
+    bool IsAnimated() const { return actuallyAnimated; }
     Bounds3f MotionBounds(const Bounds3f &b) const;
     Bounds3f BoundPointMotion(const Point3f &p) const;
 

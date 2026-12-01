@@ -90,6 +90,9 @@ class HenyeyGreenstein : public PhaseFunction {
     Float p(const Vector3f &wo, const Vector3f &wi) const;
     Float Sample_p(const Vector3f &wo, Vector3f *wi,
                    const Point2f &sample) const;
+    //! Read-only access to the anisotropy parameter (used to snapshot
+    //! phase functions for diagnostics).
+    Float G() const { return g; }
     std::string ToString() const {
         return StringPrintf("[ HenyeyGreenstein g: %f ]", g);
     }

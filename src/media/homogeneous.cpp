@@ -49,6 +49,13 @@ Spectrum HomogeneousMedium::Tr(const Ray &ray, Sampler &sampler) const {
 Spectrum HomogeneousMedium::Sample(const Ray &ray, Sampler &sampler,
                                    MemoryArena &arena,
                                    MediumInteraction *mi) const {
+    return SampleChannel(ray, sampler, arena, mi, nullptr);
+}
+
+Spectrum HomogeneousMedium::SampleChannel(const Ray &ray, Sampler &sampler,
+                                          MemoryArena &arena,
+                                          MediumInteraction *mi,
+                                          int *sampledChannel) const {
     ProfilePhase _(Prof::MediumSample);
     // Sample a channel and distance along the ray
     int channel = std::min((int)(sampler.Get1D() * Spectrum::nSamples),
@@ -59,6 +66,7 @@ Spectrum HomogeneousMedium::Sample(const Ray &ray, Sampler &sampler,
     if (sampledMedium)
         *mi = MediumInteraction(ray(t), -ray.d, ray.time, this,
                                 ARENA_ALLOC(arena, HenyeyGreenstein)(g));
+    if (sampledChannel) *sampledChannel = channel;
 
     // Compute the transmittance and sampling density
     Spectrum Tr = Exp(-sigma_t * std::min(t, MaxFloat) * ray.d.Length());
