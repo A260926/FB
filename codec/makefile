@@ -15,6 +15,7 @@ $(SRCDIR)/ALACAudioTypes.h \
 $(SRCDIR)/ALACBitUtilities.h\
 $(SRCDIR)/ALACDecoder.h \
 $(SRCDIR)/ALACEncoder.h \
+$(SRCDIR)/ALACPullDecoder.h \
 $(SRCDIR)/dplib.h \
 $(SRCDIR)/matrixlib.h
 
@@ -23,6 +24,7 @@ $(SRCDIR)/EndianPortable.c \
 $(SRCDIR)/ALACBitUtilities.c \
 $(SRCDIR)/ALACDecoder.cpp \
 $(SRCDIR)/ALACEncoder.cpp \
+$(SRCDIR)/ALACPullDecoder.cpp \
 $(SRCDIR)/ag_dec.c \
 $(SRCDIR)/ag_enc.c \
 $(SRCDIR)/dp_dec.c \
@@ -35,6 +37,7 @@ EndianPortable.o \
 ALACBitUtilities.o \
 ALACDecoder.o \
 ALACEncoder.o \
+ALACPullDecoder.o \
 ag_dec.o \
 ag_enc.o \
 dp_dec.o \
@@ -56,6 +59,9 @@ ALACDecoder.o : ALACDecoder.cpp
 
 ALACEncoder.o : ALACEncoder.cpp
 	$(CC) -I $(INCLUDES) $(CFLAGS) ALACEncoder.cpp
+
+ALACPullDecoder.o : ALACPullDecoder.cpp
+	$(CC) -I $(INCLUDES) $(CFLAGS) ALACPullDecoder.cpp
 
 ag_dec.o : ag_dec.c
 	$(CC) -I $(INCLUDES) $(CFLAGS) ag_dec.c
