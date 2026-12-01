@@ -132,6 +132,38 @@ bool DecodeBandFSM16sNoGapWithPeaks(FSM *fsm, BITSTREAM *stream, PIXEL16S *image
 bool DecodeBandFSM16sNoGap(FSM *fsm, BITSTREAM *stream, PIXEL16S *image, int width, int height, int pitch);
 
 
+/*
+ * Readiness test for a queued inverse wavelet transform.
+ *
+ * A transform queue entry for wavelet index N reconstructs the lowpass band
+ * (band 0) of the next lower wavelet from *all* bands of wavelet N.  In the
+ * streamed decode the highpass bands are marked "started" while the main
+ * thread queues their entropy jobs, but the lowpass band of an intermediate
+ * wavelet is itself produced by the preceding queued transform (index N+1)
+ * and is only marked valid/started when that reconstruction completes.
+ *
+ * The streaming macro BANDS_ALL_VALID() (band_valid_flags ==
+ * band_started_flags) therefore reports an intermediate source wavelet as
+ * complete as soon as its queued highpass bands have finished, while the
+ * reconstructed band 0 is still missing (or being written by another worker).
+ * Dispatching the dependent transform at that point races the two levels and
+ * leaves a color plane reconstructed from uninitialized/half-written
+ * coefficients.  Require the full band mask instead so the queue follows the
+ * true level-to-level data dependency.
+ */
+static int TransformQueueSourceComplete(const IMAGE *wavelet)
+{
+	uint32_t full_mask;
+
+	if (wavelet == NULL || wavelet->num_bands <= 0 || wavelet->num_bands >= 32) {
+		return 0;
+	}
+
+	full_mask = (uint32_t)((1u << wavelet->num_bands) - 1u);
+	return (wavelet->band_valid_flags & full_mask) == full_mask;
+}
+
+
 
 
 #if _THREADED
@@ -266,7 +298,7 @@ void DecodeEntropy(DECODER *decoder, int work_index, int thread_index, FSM *fsm,
 
 							precision = data->queue[curr_entry].precision;
 
-							if(data->queue[curr_entry].done == 0 && BANDS_ALL_VALID(wavelet))
+							if(data->queue[curr_entry].done == 0 && TransformQueueSourceComplete(wavelet))
 							{
 								data->queue[curr_entry].done = 1;
 								data->next_entry++;
@@ -282,7 +314,7 @@ void DecodeEntropy(DECODER *decoder, int work_index, int thread_index, FSM *fsm,
 						// Unlock access to the transform queue
 						Unlock(&decoder->entropy_worker_new.lock);
 
-						if(wavelet && BANDS_ALL_VALID(wavelet))
+						if(wavelet && TransformQueueSourceComplete(wavelet))
 						{
 							SCRATCH local;
 						//	int localsize;
@@ -302,7 +334,7 @@ void DecodeEntropy(DECODER *decoder, int work_index, int thread_index, FSM *fsm,
 							ReconstructWaveletBand(decoder, transform, channel, wavelet, index, precision,
 											&local, 0);
 						}
-					} while(wavelet && BANDS_ALL_VALID(wavelet));
+					} while(wavelet && TransformQueueSourceComplete(wavelet));
 				}
 			}
 		}

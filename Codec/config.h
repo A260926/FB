@@ -221,9 +221,25 @@ static void _mm_free22(void *addr)
 #endif
 
 #ifdef __APPLE__
+// The wavelet/image code requires band buffers to start on a cache-line
+// boundary (see the ISALIGNED() checks in InitWaveletStack and the SSE
+// paths).  The previous shim ignored its alignment argument and returned a
+// plain malloc() block (only 16-byte aligned on macOS), so smaller frames
+// whose allocations land in 16-byte size classes aborted the alignment
+// assertion.  Allocate with the requested alignment; the matching free
+// macro is still free(), which is valid for posix_memalign() blocks.
 static void *malloc22(size_t size, size_t align)
 {
-	return malloc(size);
+    void *ptr = NULL;
+
+    if (align < sizeof(void *)) {
+        align = sizeof(void *);
+    }
+
+    if (posix_memalign(&ptr, align, size) != 0 || ptr == NULL) {
+        return malloc(size);
+    }
+    return ptr;
 }
 #endif
 
