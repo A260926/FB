@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "rand.h"
 #include "types.h"
+#include "ctpoly.h"
 
 /**
  * @brief NTRU Prime multiplication
@@ -197,6 +198,17 @@ uint8_t ntru_mult_prod(NtruIntPoly *a, NtruProdPoly *b, NtruIntPoly *c, uint16_t
  * @return 0 if the number of coefficients differ, 1 otherwise
  */
 uint8_t ntru_mult_priv(NtruPrivPoly *a, NtruIntPoly *b, NtruIntPoly *c, uint16_t mod_mask);
+
+/**
+ * @brief Secret-index-hardened private polynomial multiplication
+ *
+ * Returns 1 on success and 0 on an invalid (public or secret) shape.  See
+ * ctpoly.h and ctpoly.c; the same external signature is used with an
+ * observer attached in ntru_mult_priv.
+ */
+uint8_t ntru_mult_priv_ct(const NtruPrivPoly *a, const NtruIntPoly *b,
+                          NtruIntPoly *c, uint16_t mod_mask,
+                          const NtruCtObserver *observer);
 
 /**
  * @brief Polynomial to binary

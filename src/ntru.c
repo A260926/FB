@@ -4,6 +4,7 @@
 #include "ntru.h"
 #include "rand.h"
 #include "poly.h"
+#include "ctpoly.h"
 #include "idxgen.h"
 #include "mgf.h"
 
@@ -478,11 +479,23 @@ uint8_t ntru_encrypt(uint8_t *msg, uint16_t msg_len, NtruEncPubKey *pub, const N
 }
 
 void ntru_decrypt_poly(NtruIntPoly *e, NtruEncPrivKey *priv, uint16_t q, NtruIntPoly *d) {
-    ntru_mult_priv(&priv->t, e, d, q-1);
-    ntru_mult_fac(d, 3);
-    ntru_add(d, e);
-    ntru_mod_center(d, q);
-    ntru_mod3(d);
+    /*
+     * Valid inputs now go through the secret-index-hardened kernel in
+     * ctpoly.c (the irreducible ring product, x^N-1, mod q).  The
+     * centring/mod-3 tail below is unchanged and is not claimed to be
+     * constant-time.
+     */
+    NtruIntPoly eorig;
+
+    memcpy(&eorig, e, sizeof eorig);
+    if (ntru_mult_priv_ct(&priv->t, &eorig, d, q-1, NULL)) {
+        ntru_mult_fac(d, 3);
+        ntru_add(d, &eorig);
+        ntru_mod_center(d, q);
+        ntru_mod3(d);
+    }
+    /* On an invalid shape the output is left untouched; the legacy sparse
+       kernel is never used as a decryption multiplication fallback. */
 }
 
 uint8_t ntru_decrypt(uint8_t *enc, NtruEncKeyPair *kp, const NtruEncParams *params, uint8_t *dec, uint16_t *dec_len) {
