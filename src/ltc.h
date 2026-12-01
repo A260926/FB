@@ -346,6 +346,82 @@ typedef struct LTCDecoder LTCDecoder;
 typedef struct LTCEncoder LTCEncoder;
 
 /**
+ * Opaque LTC sample-clock.
+ * see \ref ltc_clock_create, \ref ltc_clock_bounds
+ */
+typedef struct LTCClock LTCClock;
+
+/**
+ * Configuration for an \ref LTCClock. The object owns its own copy.
+ *
+ * fps selects the integer label frame rate (24, 25 or 30). drop_frame
+ * enables 30000/1001 drop-frame labeling and is only legal at fps 30.
+ * direction is +1 for forward playback and -1 for reverse playback.
+ * min/max_samples_per_frame bound the fixed per-frame audio speed.
+ * jitter is the integer per-observation sample tolerance. capacity is
+ * the maximum number of accepted observations (4..128). origin is the
+ * reference label whose advancing coordinate x is zero.
+ */
+typedef struct {
+	int fps, drop_frame, direction;
+	LTCFrame origin;
+	double min_samples_per_frame, max_samples_per_frame;
+	ltc_off_t jitter;
+	size_t capacity;
+} LTCClockConfig;
+
+enum {
+	LTC_CLOCK_OK = 0,
+	LTC_CLOCK_INVALID = -1,
+	LTC_CLOCK_FULL = -2,
+	LTC_CLOCK_CONFLICT = -3,
+	LTC_CLOCK_UNLOCKED = -4
+};
+
+/**
+ * Allocate a sample-clock from a validated configuration.
+ * @return handle, or NULL when the configuration is invalid or
+ * allocation failed.
+ */
+LTCClock *ltc_clock_create(const LTCClockConfig *config);
+
+/**
+ * Release a sample-clock. ltc_clock_free(NULL) does nothing.
+ */
+void ltc_clock_free(LTCClock *clock);
+
+/**
+ * Replace the configuration and clear all observations. On failure
+ * (invalid configuration or allocation failure) the existing segment
+ * and configuration are left completely untouched.
+ * @return LTC_CLOCK_OK or LTC_CLOCK_INVALID
+ */
+int ltc_clock_reset(LTCClock *clock, const LTCClockConfig *config);
+
+/**
+ * Accept one decoded frame. Its label is mapped to an advancing frame
+ * coordinate; frame->off_start is the absolute audio-sample position.
+ * Positions must strictly increase. At most one accepted observation
+ * per segment may be inconsistent with any single clock line.
+ * @return LTC_CLOCK_OK, LTC_CLOCK_INVALID for null/bad arguments,
+ * LTC_CLOCK_FULL at capacity, or LTC_CLOCK_CONFLICT when no clock can
+ * satisfy the observations even with one bad label. Failures leave the
+ * object unchanged.
+ */
+int ltc_clock_add(LTCClock *clock, const LTCFrameExt *frame);
+
+/**
+ * Tight closed hull of audio-sample positions a+b*x predicted for the
+ * given label over every clock still feasible for the observations.
+ * Requires at least four accepted observations; disconnected feasible
+ * sets are reported through their outer hull. Failed calls never write
+ * the outputs. lower and upper must be non-null and distinct.
+ * @return LTC_CLOCK_OK, LTC_CLOCK_INVALID or LTC_CLOCK_UNLOCKED
+ */
+int ltc_clock_bounds(const LTCClock *clock, const LTCFrame *label,
+                     double *lower, double *upper);
+
+/**
  * Convert binary LTCFrame into SMPTETimecode struct
  *
  * @param stime output
