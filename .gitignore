@@ -64,6 +64,7 @@ bdshemu_fuzz/out-64
 docs/build
 libbddisasm.pc
 build/
+.task-build/
 .vscode
 disasmtool_lix/_build
 bindings/rsbddisasm/target
