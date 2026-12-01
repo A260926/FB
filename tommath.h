@@ -435,6 +435,34 @@ mp_err mp_sqrt(const mp_int *arg, mp_int *ret) MP_WUR;
 /* special sqrt (mod prime) */
 mp_err mp_sqrtmod_prime(const mp_int *n, const mp_int *prime, mp_int *ret) MP_WUR;
 
+/* ---> side-channel hardened modular square root <--- */
+/*
+ * Source-level constant-time Tonelli-Shanks.
+ *
+ * The context holds the public modulus p, a public quadratic non-residue z,
+ * the byte encoding width and the precomputed public constants (p-1 = Q*2^S,
+ * Montgomery constants, ...). mp_sqrtmod_ct_run() never branches on, indexes
+ * by, or early-exits because of the secret input value, and allocates no
+ * heap memory. See mp_sqrtmod_ct.c for the full design and audit notes.
+ *
+ * mp_sqrtmod_ct_create: p must be an odd prime >= 3 that fits in width bytes,
+ *    z must be in [1,p) and be a quadratic non-residue mod p, and width must
+ *    be in [1,512]. On failure *ctx is not modified.
+ * mp_sqrtmod_ct_run: len must equal width; in/out are big-endian width-byte
+ *    values and may alias exactly. A square yields the smaller of its two
+ *    roots with *is_square = 1. Zero yields 0 with *is_square = 1. A
+ *    non-residue yields out all zero with *is_square = 0 and MP_OKAY.
+ *    Structural errors return MP_VAL with out and *is_square untouched.
+ */
+typedef struct mp_sqrtmod_ct_ctx mp_sqrtmod_ct_ctx;
+
+mp_err mp_sqrtmod_ct_create(const mp_int *p, const mp_int *z, size_t width,
+                            mp_sqrtmod_ct_ctx **ctx) MP_WUR;
+mp_err mp_sqrtmod_ct_run(mp_sqrtmod_ct_ctx *ctx, const unsigned char *in,
+                         size_t len, unsigned char *out,
+                         unsigned *is_square) MP_WUR;
+void mp_sqrtmod_ct_destroy(mp_sqrtmod_ct_ctx *ctx);
+
 /* is number a square? */
 mp_err mp_is_square(const mp_int *arg, bool *ret) MP_WUR;
 

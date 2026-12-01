@@ -123,6 +123,7 @@
 #   define MP_SQRMOD_C
 #   define MP_SQRT_C
 #   define MP_SQRTMOD_PRIME_C
+#   define MP_SQRTMOD_CT_C
 #   define MP_SUB_C
 #   define MP_SUB_D_C
 #   define MP_SUBMOD_C
@@ -915,6 +916,29 @@
 #   define MP_SQRMOD_C
 #   define MP_SUB_D_C
 #   define MP_ZERO_C
+#endif
+
+#if defined(MP_SQRTMOD_CT_C)
+#   define MP_2EXPT_C
+#   define MP_ADD_D_C
+#   define MP_CLEAR_MULTI_C
+#   define MP_CMP_C
+#   define MP_CMP_D_C
+#   define MP_COPY_C
+#   define MP_COUNT_BITS_C
+#   define MP_DIV_2_C
+#   define MP_EXPTMOD_C
+#   define MP_INIT_MULTI_C
+#   define MP_KRONECKER_C
+#   define MP_MOD_C
+#   define MP_MONTGOMERY_SETUP_C
+#   define MP_MUL_C
+#   define MP_MULMOD_C
+#   define MP_SQRMOD_C
+#   define MP_SUB_D_C
+#   define MP_UBIN_SIZE_C
+#   define S_MP_ZERO_BUF_C
+#   define S_MP_ZERO_DIGS_C
 #endif
 
 #if defined(MP_SUB_C)

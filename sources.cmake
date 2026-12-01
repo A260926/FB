@@ -114,6 +114,7 @@ mp_signed_rsh.c
 mp_sqrmod.c
 mp_sqrt.c
 mp_sqrtmod_prime.c
+mp_sqrtmod_ct.c
 mp_sub.c
 mp_sub_d.c
 mp_submod.c
