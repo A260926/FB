@@ -1,0 +1,1 @@
+FENCE_AUDIT status=Hazard fetch=24 store=12 byte=24 path=0,4,8,12,16,20,24

@@ -2274,3 +2274,54 @@ void disasm_inst(char *buf, size_t buflen, rv_isa isa, uint64_t pc, rv_inst inst
     decode_inst_lift_pseudo(&dec);
     decode_inst_format(buf, buflen, 32, &dec);
 }
+
+/* bounded structured decode entry used by the offline coherence audit */
+
+int rv_decode64_bounded(const uint8_t *bytes, size_t available, uint64_t pc,
+                        rv_decode *out, size_t *length)
+{
+    rv_inst prefix;
+    size_t len;
+    rv_inst inst;
+    rv_decode dec;
+
+    if (bytes == NULL || out == NULL || length == NULL) {
+        return -1;
+    }
+
+    /* The length coding only inspects the low bits of the first halfword. */
+    if (available < 2) {
+        return -2;
+    }
+    prefix = (rv_inst)bytes[0] | ((rv_inst)bytes[1] << 8);
+    len = inst_length(prefix);
+    if (len != 2 && len != 4) {
+        /* len == 0 is a reserved length encoding; 6/8-byte forms are outside
+         * the RV64 16/32-bit subset this entry exposes. */
+        return -3;
+    }
+    if (available < len) {
+        return -2;
+    }
+
+    /* Read only after the readable length has been validated. */
+    inst = 0;
+    inst_fetch(bytes, &inst, &len);
+
+    memset(&dec, 0, sizeof(dec));
+    dec.pc = pc;
+    dec.inst = inst;
+    decode_inst_opcode(&dec, rv64);
+    decode_inst_operands(&dec);
+    decode_inst_decompress(&dec, rv64);
+
+    if (dec.op == rv_op_illegal) {
+        return -3;
+    }
+
+    /* Publish only after every validation succeeded: on failure the caller
+     * still observes the previous out structure and length value. */
+    *out = dec;
+    *length = len;
+    return 0;
+}

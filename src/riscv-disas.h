@@ -513,8 +513,30 @@ typedef struct {
 
 /* functions */
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 size_t inst_length(rv_inst inst);
 void inst_fetch(const uint8_t *data, rv_inst *instp, size_t *length);
 void disasm_inst(char *buf, size_t buflen, rv_isa isa, uint64_t pc, rv_inst inst);
+
+/*
+ * Bounded RV64 16/32-bit decode entry.
+ *
+ * bytes points at at least `available` readable bytes; only the bytes needed
+ * for the determined instruction length are read. On success returns 0 and
+ * fills *out (canonical fields after opcode/operand/compressed decode but
+ * before pseudo-instruction lifting) and *length (2 or 4). Returns -1 for
+ * invalid arguments, -2 when the buffer is shorter than the instruction,
+ * and -3 for an illegal encoding or a length outside the 16/32-bit subset.
+ * On any failure *out and *length are left untouched.
+ */
+int rv_decode64_bounded(const uint8_t *bytes, size_t available, uint64_t pc,
+                        rv_decode *out, size_t *length);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
