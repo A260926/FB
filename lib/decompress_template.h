@@ -878,7 +878,8 @@ ADD_SUFFIX(build_precode_decode_table)(struct libdeflate_decompressor *d)
 static ATTRIBUTES bool
 ADD_SUFFIX(build_litlen_decode_table)(struct libdeflate_decompressor *d,
 				      unsigned num_litlen_syms,
-				      bool allow_compound)
+				      bool allow_compound,
+				      bool disable_compound)
 {
 	/* When you change TABLEBITS, you must change ENOUGH, and vice versa! */
 	STATIC_ASSERT(LITLEN_TABLEBITS == 12 && LITLEN_ENOUGH == 4382);
@@ -902,6 +903,13 @@ ADD_SUFFIX(build_litlen_decode_table)(struct libdeflate_decompressor *d,
 	 */
 	STATIC_ASSERT((DEFLATE_MAX_LITLEN_CODEWORD_LEN << 8) <
 		      HUFFDEC_DOUBLE_LITERAL);
+
+	/*
+	 * Tracing requires the original event order, so disable the compound
+	 * (2-literal and fused literal+length) table entries entirely.
+	 */
+	if (disable_compound)
+		allow_compound = false;
 
 	return ADD_SUFFIX(build_decode_table)(d->u.litlen_decode_table,
 					      d->u.l.lens,
@@ -1401,13 +1409,70 @@ ADD_SUFFIX(decompress_fastloop_unchecked)(struct libdeflate_decompressor * restr
 						    litlen_tablemask, false);
 }
 
+/*
+ * Tracing state.  When 'tokens' is non-NULL the decompression routine records
+ * the original literal/match event sequence.  The trace uses the same
+ * production decode loop as ordinary decompression, with only the fused
+ * litlen table entries and the fastloop disabled so that each event is seen
+ * individually and in order.  Events are committed only after successful
+ * completion of the whole stream; running out of token or output space fails
+ * the call with LIBDEFLATE_INSUFFICIENT_SPACE.
+ */
+struct trace_state {
+	struct libdeflate_token *tokens;
+	size_t token_capacity;
+	size_t token_count;
+};
+
+/* Record one literal byte at output position 'pos'. */
+#define TRACE_LITERAL(tsp, pos, value)				\
+	do {							\
+		if ((tsp)->tokens != NULL) {			\
+			if (unlikely((tsp)->token_count ==	\
+				     (tsp)->token_capacity))	\
+				return LIBDEFLATE_INSUFFICIENT_SPACE; \
+			(tsp)->tokens[(tsp)->token_count++] =	\
+				(struct libdeflate_token){	\
+					.out_offset = (pos),	\
+					.length = 1,		\
+					.distance = 0,		\
+					.literal = (u8)(value),	\
+				};				\
+		}						\
+	} while (0)
+
+/* Record one match at output position 'pos'. */
+#define TRACE_MATCH(tsp, pos, len, dist)			\
+	do {							\
+		if ((tsp)->tokens != NULL) {			\
+			if (unlikely((tsp)->token_count ==	\
+				     (tsp)->token_capacity))	\
+				return LIBDEFLATE_INSUFFICIENT_SPACE; \
+			(tsp)->tokens[(tsp)->token_count++] =	\
+				(struct libdeflate_token){	\
+					.out_offset = (pos),	\
+					.length = (len),	\
+					.distance = (dist),	\
+					.literal = 0,		\
+				};				\
+		}						\
+	} while (0)
+
 static ATTRIBUTES enum libdeflate_result
 ADD_SUFFIX(deflate_decompress)(struct libdeflate_decompressor * restrict d,
 			       const void * restrict in, size_t in_nbytes,
 			       void * restrict out, size_t out_nbytes_avail,
+			       struct libdeflate_token *tokens,
+			       size_t token_capacity, size_t *token_count_ret,
 			       size_t *actual_in_nbytes_ret,
 			       size_t *actual_out_nbytes_ret)
 {
+	const bool tracing = tokens != NULL;
+	struct trace_state ts = {
+		.tokens = tokens,
+		.token_capacity = token_capacity,
+		.token_count = 0,
+	};
 	u8 *out_next = out;
 	u8 * const out_end = out_next + out_nbytes_avail;
 	u8 * const out_fastloop_end =
@@ -1646,9 +1711,20 @@ next_block:
 			return LIBDEFLATE_INSUFFICIENT_SPACE;
 		SAFETY_CHECK(len <= in_end - in_next);
 
-		memcpy(out_next, in_next, len);
-		in_next += len;
-		out_next += len;
+		if (tracing) {
+			/* Stored blocks are traced byte-by-byte as literals. */
+			u16 i;
+
+			for (i = 0; i < len; i++) {
+				TRACE_LITERAL(&ts, out_next - (u8 *)out,
+					      in_next[0]);
+				*out_next++ = *in_next++;
+			}
+		} else {
+			memcpy(out_next, in_next, len);
+			in_next += len;
+			out_next += len;
+		}
 
 		goto block_done;
 
@@ -1716,11 +1792,16 @@ next_block:
 	SAFETY_CHECK(ADD_SUFFIX(build_litlen_decode_table)(
 			d, num_litlen_syms,
 			in_next < in_fastloop_end &&
-			out_end - out_next >= COMPOUND_LITLEN_MIN_OUT_BYTES));
+			out_end - out_next >= COMPOUND_LITLEN_MIN_OUT_BYTES,
+			tracing));
 have_decode_tables:
 	litlen_tablemask = ((u32)1 << d->litlen_tablebits) - 1;
 
-	if (in_next < in_fastloop_end && out_next < out_fastloop_end) {
+	/*
+	 * The fastloop cannot report individual events, so a trace is always
+	 * decoded by the generic loop below instead.
+	 */
+	if (!tracing && in_next < in_fastloop_end && out_next < out_fastloop_end) {
 		struct fastloop_ctx ctx = {
 			.out = out,
 			.in_next = in_next,
@@ -1791,10 +1872,14 @@ fastloop_done:
 		if (entry & HUFFDEC_LITERAL) {
 			if (unlikely(out_next == out_end))
 				return LIBDEFLATE_INSUFFICIENT_SPACE;
+			TRACE_LITERAL(&ts, out_next - (u8 *)out,
+				      entry >> HUFFDEC_LITERAL1_SHIFT);
 			*out_next++ = entry >> HUFFDEC_LITERAL1_SHIFT;
 			if (entry & HUFFDEC_DOUBLE_LITERAL) {
 				if (unlikely(out_next == out_end))
 					return LIBDEFLATE_INSUFFICIENT_SPACE;
+				TRACE_LITERAL(&ts, out_next - (u8 *)out,
+					      entry >> HUFFDEC_LITERAL2_SHIFT);
 				*out_next++ = entry >> HUFFDEC_LITERAL2_SHIFT;
 			}
 			continue;
@@ -1812,6 +1897,8 @@ fastloop_done:
 		if (entry & HUFFDEC_LIT_LENGTH) {
 			if (unlikely(out_next == out_end))
 				return LIBDEFLATE_INSUFFICIENT_SPACE;
+			TRACE_LITERAL(&ts, out_next - (u8 *)out,
+				      entry >> HUFFDEC_LITERAL2_SHIFT);
 			*out_next++ = entry >> HUFFDEC_LITERAL2_SHIFT;
 			length = (entry >> 16) & SHORT_LENSYM_BASE_MASK;
 		} else {
@@ -1842,6 +1929,7 @@ fastloop_done:
 		bitsleft -= entry;
 
 		SAFETY_CHECK(offset <= out_next - (const u8 *)out);
+		TRACE_MATCH(&ts, out_next - (u8 *)out, length, offset);
 		src = out_next - offset;
 		dst = out_next;
 		out_next += length;
@@ -1885,6 +1973,8 @@ block_done:
 		if (out_next != out_end)
 			return LIBDEFLATE_SHORT_OUTPUT;
 	}
+	if (token_count_ret != NULL)
+		*token_count_ret = ts.token_count;
 	return LIBDEFLATE_SUCCESS;
 }
 

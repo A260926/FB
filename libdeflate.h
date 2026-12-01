@@ -267,6 +267,49 @@ libdeflate_deflate_decompress_ex(struct libdeflate_decompressor *decompressor,
 				 size_t *actual_out_nbytes_ret);
 
 /*
+ * A single decoded DEFLATE event, as reported by libdeflate_deflate_trace().
+ *
+ * A literal event emits one byte: length == 1, distance == 0, and 'literal'
+ * holds the byte value.  A match event emits 'length' bytes copied from
+ * 'distance' bytes back: length is in [3, 258], distance in [1, 32768], and
+ * 'literal' is 0.  'out_offset' is the zero-based position of the first output
+ * byte of the event; coordinates are shared by all blocks of the stream.
+ * Bytes of uncompressed (stored) blocks are reported as individual literals.
+ */
+struct libdeflate_token {
+	size_t out_offset;
+	unsigned length;
+	unsigned distance;
+	unsigned literal;
+};
+
+/*
+ * Like libdeflate_deflate_decompress_ex(), but additionally records the
+ * original literal/match event sequence into 'tokens' (up to 'token_capacity'
+ * events), writing the number of events to *token_count.  Tracing runs through
+ * the production decompression path with its fused decoding optimizations
+ * disabled; no separate parser is used.  The events are emitted in original
+ * order, including the individual literal events that fused table entries
+ * would otherwise have combined.
+ *
+ * 'token_count', 'actual_in_nbytes_ret', and 'actual_out_nbytes_ret' must all
+ * be non-NULL.  The input buffer and each output buffer must not overlap.  A
+ * zero-capacity output buffer may be NULL.  On success all events and all
+ * three counts are fully committed.  If 'token_capacity' or
+ * 'out_nbytes_avail' is too small, LIBDEFLATE_INSUFFICIENT_SPACE is returned
+ * and the output contents are undefined.  Malformed input still yields the
+ * usual result codes such as LIBDEFLATE_BAD_DATA.
+ */
+LIBDEFLATEAPI enum libdeflate_result
+libdeflate_deflate_trace(struct libdeflate_decompressor *decompressor,
+			 const void *in, size_t in_nbytes,
+			 void *out, size_t out_nbytes_avail,
+			 struct libdeflate_token *tokens,
+			 size_t token_capacity, size_t *token_count,
+			 size_t *actual_in_nbytes_ret,
+			 size_t *actual_out_nbytes_ret);
+
+/*
  * Like libdeflate_deflate_decompress(), but assumes the zlib wrapper format
  * instead of raw DEFLATE.
  *

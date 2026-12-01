@@ -965,6 +965,8 @@ typedef enum libdeflate_result (*decompress_func_t)
 	(struct libdeflate_decompressor * restrict d,
 	 const void * restrict in, size_t in_nbytes,
 	 void * restrict out, size_t out_nbytes_avail,
+	 struct libdeflate_token *tokens, size_t token_capacity,
+	 size_t *token_count_ret,
 	 size_t *actual_in_nbytes_ret, size_t *actual_out_nbytes_ret);
 
 struct fastloop_ctx {
@@ -1011,6 +1013,8 @@ static enum libdeflate_result
 dispatch_decomp(struct libdeflate_decompressor * restrict d,
 		const void * restrict in, size_t in_nbytes,
 		void * restrict out, size_t out_nbytes_avail,
+		struct libdeflate_token *tokens, size_t token_capacity,
+		size_t *token_count_ret,
 		size_t *actual_in_nbytes_ret, size_t *actual_out_nbytes_ret);
 
 static LIBDEFLATE_ATOMIC(decompress_func_t) decompress_func = dispatch_decomp;
@@ -1020,6 +1024,8 @@ static enum libdeflate_result
 dispatch_decomp(struct libdeflate_decompressor * restrict d,
 		const void * restrict in, size_t in_nbytes,
 		void * restrict out, size_t out_nbytes_avail,
+		struct libdeflate_token *tokens, size_t token_capacity,
+		size_t *token_count_ret,
 		size_t *actual_in_nbytes_ret, size_t *actual_out_nbytes_ret)
 {
 	decompress_func_t f = arch_select_decompress_func();
@@ -1029,6 +1035,7 @@ dispatch_decomp(struct libdeflate_decompressor * restrict d,
 
 	LIBDEFLATE_ATOMIC_STORE_RELAXED(&decompress_func, f);
 	return f(d, in, in_nbytes, out, out_nbytes_avail,
+		 tokens, token_capacity, token_count_ret,
 		 actual_in_nbytes_ret, actual_out_nbytes_ret);
 }
 #  define decompress_impl LIBDEFLATE_ATOMIC_LOAD_RELAXED(&decompress_func)
@@ -1073,6 +1080,47 @@ libdeflate_deflate_decompress_ex(struct libdeflate_decompressor *d,
 		return LIBDEFLATE_BAD_DATA;
 
 	return decompress_impl(d, in, in_nbytes, out, out_nbytes_avail,
+			       NULL, 0, NULL,
+			       actual_in_nbytes_ret, actual_out_nbytes_ret);
+}
+
+LIBDEFLATEAPI enum libdeflate_result
+libdeflate_deflate_trace(struct libdeflate_decompressor *d,
+			 const void *in, size_t in_nbytes,
+			 void *out, size_t out_nbytes_avail,
+			 struct libdeflate_token *tokens,
+			 size_t token_capacity, size_t *token_count,
+			 size_t *actual_in_nbytes_ret,
+			 size_t *actual_out_nbytes_ret)
+{
+	static u8 dummy;
+	/*
+	 * A zero-capacity token buffer may be NULL, but the decompression
+	 * routine distinguishes a trace call from an ordinary one by a
+	 * non-NULL token pointer.  Hand it a harmless dummy address so that
+	 * tracing still runs and the first event correctly trips the
+	 * zero-capacity limit without ever being stored.
+	 */
+	static struct libdeflate_token dummy_tokens;
+	struct libdeflate_token *token_ptr = tokens != NULL ?
+					   tokens : &dummy_tokens;
+
+	/* All three count pointers are required. */
+	if (token_count == NULL || actual_in_nbytes_ret == NULL ||
+	    actual_out_nbytes_ret == NULL)
+		return LIBDEFLATE_BAD_DATA;
+	/* A zero-capacity token buffer may be NULL; otherwise it must not be. */
+	if (token_capacity != 0 && tokens == NULL)
+		return LIBDEFLATE_BAD_DATA;
+	if (unlikely(in_nbytes == 0 || in_nbytes > PTRDIFF_MAX))
+		return LIBDEFLATE_BAD_DATA;
+	if (unlikely(out_nbytes_avail == 0))
+		out = &dummy;
+	else if (unlikely(out_nbytes_avail > PTRDIFF_MAX))
+		return LIBDEFLATE_BAD_DATA;
+
+	return decompress_impl(d, in, in_nbytes, out, out_nbytes_avail,
+			       token_ptr, token_capacity, token_count,
 			       actual_in_nbytes_ret, actual_out_nbytes_ret);
 }
 

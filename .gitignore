@@ -1,0 +1,3 @@
+# Local CMake build directories used by task_support/run.sh and manual builds.
+.task-build/
+.task-build-clean/

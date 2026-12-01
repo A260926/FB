@@ -393,3 +393,12 @@ endif()
 if(LIBDEFLATE_BUILD_GZIP OR LIBDEFLATE_BUILD_TESTS)
     add_subdirectory(programs)
 endif()
+
+#
+# Task-specific raw DEFLATE reducer.  It links the static library directly and
+# is independent of the gzip program and test-suite options.
+#
+if(LIBDEFLATE_DECOMPRESSION_SUPPORT AND TARGET libdeflate_static)
+    add_executable(deflate_reduce tools/deflate_reduce.c)
+    target_link_libraries(deflate_reduce PRIVATE libdeflate_static)
+endif()
