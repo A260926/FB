@@ -72,3 +72,129 @@ The minimizer continues to minimize the sample until a certain number of unsucce
 ```
 
  - A node representing a `<repeat_>` symbol could have one or more (or potentially all) of its child nodes removed. In the JavaScript example, the `<repeat_statement>` symbol tells the minimizer that some of the JavaScript statements could be removed from the `<repeat_statement>` nodes while maintaining the validity of the sample.
+
+## Linked ID mode (optional association groups)
+
+The grammar format supports the Domato-style `id` attribute on symbol parts,
+for example `<tag id=1>` twice in one rule, which makes generation copy the
+first expanded subtree into the later occurrence. By default Jackalope keeps
+the original loose behavior: the id only guides generation, and later
+mutations may make the copies diverge.
+
+An optional **linked mode** keeps those association groups alive through
+mutation. Enable it before reading a grammar:
+
+```cpp
+Grammar grammar;
+grammar.SetLinkedIDs(true);   // default is false (loose/legacy mode)
+grammar.Read("path/to/grammar");
+```
+
+### Association semantics
+
+- An ID group is scoped to **one selected production rule instance** (one
+  `Grammar::TreeNode` whose witness names the chosen `Rule`). The same
+  numeric id used in a different rule, or in a different instance of the
+  same rule (for example sibling children of a `<repeat_>` node), is an
+  independent group and never binds.
+- In linked mode `Read()` rejects a rule in which one id value is attached
+  to `<symbol id=N>` parts with different `Symbol` identities. The loose
+  default still accepts such grammars with the historical generation
+  behavior.
+- All copies in a group retain identical rule choices (production indices),
+  ordered structure and terminal bytes, while remaining independently owned
+  trees (separate `TreeNode` allocations; deleting one copy does not free
+  another's nodes).
+- Editing any member of a group propagates that **exact edit** to every
+  corresponding member. For a path into a linked copy, the link closure is
+  the Cartesian product of the id-group sibling remappings at every path
+  level, so nested groups compose into a transitive closure (editing the
+  last copy of the second outer copy reaches every inner peer). The selected
+  copy is always the authority; the output never canonicalizes peers from
+  the first occurrence.
+- Replacement, Splice, Repeat mutation and Repeat Splice in
+  `GrammarMutator` all honor the invariant when linked mode is on. The random
+  `Splice` path calls the same tree-level edit core as `LinkedSplice`
+  (`mutators/grammar/linked_ids.h` / `linked_ids.cpp`). Repeat children stay
+  ordered and independently owned; when a repeat node itself belongs to an
+  outer id group, its resulting child list is mirrored to the outer peers.
+- `LinkedSplice(grammar, destination, destination_path, donor, donor_path,
+  error)` replaces the node at `destination_path` with an independent deep
+  copy of the node at `donor_path` (both must be `SYMBOLTYPE` with the same
+  `Symbol` identity and both samples must validate against the same grammar)
+  and propagates the edit through the closure. On failure it returns `false`
+  with a non-empty diagnostic and leaves the destination `Sample`
+  byte-for-byte unchanged. `ValidateLinkedSample(grammar, sample, error)`
+  validates without modifying the sample.
+
+### Linked sample binary format (version 1)
+
+Every sample still starts with the unchanged delivery prefix used by the
+target harness:
+
+```
+uint64 little-endian target-text length L
+L bytes of target text (the exact bytes handed to the target)
+```
+
+In linked mode the tree suffix is a versioned record instead of the legacy
+tree encoding:
+
+```
+char[4] magic = "LINK"
+uint32  format version = 1
+string  grammar binding blob (uint64 length + bytes)
+tree record
+```
+
+The grammar binding is a deterministic, pointer-free descriptor of the parsed
+grammar: a fixed marker, all symbol names in sorted order with their
+`repeat`/`can_be_empty` flags and repeat target name, and for every symbol
+its rules **in input (rule) order**, each with its ordered parts
+(`NodeType`, exact RHS value bytes or symbol name, `id`, and sorted
+attributes). Rule order, RHS constants, symbol names, ids and repeat
+semantics are all part of the binding; ambiguous productions with identical
+RHS text but different ids/positions are distinguished, and no pointer or
+same-text guess is used.
+
+Each tree node record is:
+
+```
+uint8   node type (0 = STRINGTYPE, 1 = SYMBOLTYPE)
+if STRINGTYPE: string (uint64 length + raw bytes)
+if SYMBOLTYPE:
+    string symbol name
+    int32  selected rule index into Symbol::generators (-1 for repeat nodes)
+    uint64 child count
+    child node records in order
+```
+
+The production witness is recorded on the node starting in
+`Grammar::GenerateTree` (not reconstructed afterwards) and is carried by
+copy construction, assignment, `TreeNode::Replace`, the mutator edits and
+serialization.
+
+`Grammar::DecodeSample` (linked mode) returns `nullptr` without publishing a
+partial tree when: the sample is shorter than the prefix or exceeds
+**1 MiB** (`LINKED_MAX_SAMPLE_BYTES`); the magic/version is unsupported; the
+grammar binding does not match the loaded grammar; a recorded production
+index or rule shape does not match the bound rule (child count, constant
+bytes, symbol identity, repeat target); an id group's peer subtrees differ in
+production witnesses, structure or terminal bytes (equal rendered text is
+not sufficient); the prefix text differs from the rendered tree; the record
+is truncated; or trailing bytes remain. Tree depth is limited to
+`MAX_DEPTH` (100).
+
+Linked mode rejects legacy samples (the original prefix + legacy tree suffix,
+which carry no production witnesses). Loose mode (the default) continues to
+read and emit the original format exactly as before, so the existing
+baseline generator and fixed consumer keep their behavior.
+
+The executable specification and entry points are in
+`task_support/linked_contract.md`; coverage lives in
+`task_tests/linked_ids_test.cpp` (groups `linked_edit`, `linked_codec`,
+`linked_mutator`) and `examples/linked_example.cpp`
+(`RunLinkedExample(dir)`), which produces `before.sample`, `after.sample`
+and `after.txt` (`b|b`, no newline) from `fixtures/linked.grammar`. The
+feature operates only on the bundled synthetic grammar trees; it does not
+open a browser or contact any network target.

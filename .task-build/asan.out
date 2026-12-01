@@ -1,0 +1,23 @@
+CASE linked_edit second_copy_retry_isolation checks=25
+CASE linked_edit nested_closure_transitive checks=47
+CASE linked_edit same_numeric_id_independent_scopes checks=14
+CASE linked_edit cross_sample_unlinked_scope_isolation checks=11
+GROUP linked_edit cases=4 checks=97 COMPLETE
+CASE linked_codec roundtrip_witnesses checks=18
+CASE linked_codec legacy_format_separation checks=10
+CASE linked_codec malformed_inputs_rejected checks=14
+CASE linked_codec wrong_grammar_binding_rejected checks=8
+CASE linked_codec group_and_text_mismatch_rejected checks=11
+Error: linked id 1 in rule <root> binds different symbols (alpha and beta); linked mode requires the same symbol for one id within a rule
+CASE linked_codec conflicting_ids_rejected_at_read checks=4
+GROUP linked_codec cases=6 checks=65 COMPLETE
+SWEEP linked_mutator runs=128 validated=128 changed=109 deep_local=109 base=[P0aP1aP2aQaP3iiP4]
+CASE linked_mutator random_mutate_sweep checks=390
+CASE linked_mutator replace_local_propagates checks=14
+CASE linked_mutator splice_reuses_linked_core checks=8
+REPEAT_EDIT attempts=12 successes=12 peer_equal=12 changed=12 base_seed=1
+CASE linked_mutator repeat_edit_propagates checks=17
+REPEAT_SPLICE attempts=12 successes=12 peer_equal=12 donor_mixed=12 base_seed=1 donor_seed=1 donor=[bbaaabababbbbaaaaa]
+CASE linked_mutator repeat_splice_mixes_donor checks=17
+GROUP linked_mutator cases=5 checks=446 COMPLETE
+TARGET_COMPLETE cases=15

@@ -5,6 +5,12 @@
 
 std::vector<Grammar::TreeNode*> GrammarMutator::interesting_trees;
 
+GrammarMutator::LinkedHooks GrammarMutator::linked_hooks_ = {};
+
+void GrammarMutator::SetLinkedHooks(const LinkedHooks& hooks) {
+	linked_hooks_ = hooks;
+}
+
 Grammar::TreeNode* GrammarMutator::GenerateTreeNoFail(Grammar::Symbol* symbol, PRNG* prng) {
 	Grammar::TreeNode* tree = NULL;
 	size_t i = 0;
@@ -42,18 +48,21 @@ bool GrammarMutator::GenerateSample(Sample* sample, PRNG* prng) {
 }
 
 
-double GrammarMutator::GetMutationCandidates(std::vector<MutationCandidate>& candidates, Grammar::TreeNode* node, Grammar::Symbol* filter, int depth, int maxdepth, double p, bool just_repeat) {
+double GrammarMutator::GetMutationCandidates(std::vector<MutationCandidate>& candidates, Grammar::TreeNode* node, Grammar::Symbol* filter, int depth, int maxdepth, double p, bool just_repeat, const std::vector<size_t>& path) {
 	if (depth == 0) candidates.clear();
 	if (depth > maxdepth) return 0;
 	if (node->type == Grammar::STRINGTYPE) return 0;
 	if (!filter || (node->symbol == filter)) {
 		if (!just_repeat || node->symbol->repeat) {
-			candidates.push_back({ node, depth, p });
+			candidates.push_back({ node, depth, p, path });
 		}
 	}
-	for (auto iter = node->children.begin(); iter != node->children.end(); iter++) {
-		if ((*iter)->type == Grammar::STRINGTYPE) continue;
-		GetMutationCandidates(candidates, *iter, filter, depth + 1, maxdepth, p/mutation_falloff, just_repeat);
+	for (size_t child_index = 0; child_index < node->children.size(); child_index++) {
+		Grammar::TreeNode* child = node->children[child_index];
+		if (child->type == Grammar::STRINGTYPE) continue;
+		std::vector<size_t> child_path = path;
+		child_path.push_back(child_index);
+		GetMutationCandidates(candidates, child, filter, depth + 1, maxdepth, p/mutation_falloff, just_repeat, child_path);
 	}
 	return p;
 }
@@ -165,6 +174,14 @@ int GrammarMutator::ReplaceNode(Grammar::TreeNode* tree, PRNG* prng) {
 	Grammar::TreeNode* replacement = grammar->GenerateTree(node_to_mutate->symbol, prng, mutation_candidate->depth);
 	if (replacement) {
 		node_to_mutate->Replace(replacement);
+		if (grammar->LinkedIDsEnabled() && linked_hooks_.propagate_edit) {
+			// Propagate this exact replacement to every ID-corresponding peer
+			// in the same rule-instance closure (including nested groups).
+			std::string linked_error;
+			if (!linked_hooks_.propagate_edit(*grammar, tree, mutation_candidate->path, &linked_error)) {
+				WARN("Linked ID propagation after Replace failed: %s", linked_error.c_str());
+			}
+		}
 		return 1;
 	} else {
 		return 0;
@@ -195,6 +212,19 @@ int GrammarMutator::Splice(Grammar::TreeNode* tree, PRNG* prng) {
 	if (!other_candidate) return 0;
 
 	// actually do the splice
+	if (grammar->LinkedIDsEnabled() && linked_hooks_.splice_tree) {
+		// Random Splice reuses the same linked edit machinery as
+		// LinkedSplice: symbol identity check, closure propagation and
+		// independent deep copies for every affected peer.
+		std::string linked_error;
+		if (!linked_hooks_.splice_tree(*grammar, tree, current_candidate->path,
+		                               other_tree, other_candidate->path,
+		                               &linked_error)) {
+			WARN("Linked Splice failed: %s", linked_error.c_str());
+			return 0;
+		}
+		return 1;
+	}
 	*node = *other_candidate->node;
 
 	return 1;
@@ -254,6 +284,17 @@ int GrammarMutator::RepeatMutator(Grammar::TreeNode* tree, PRNG* prng) {
 			Grammar::TreeNode* child = *iter2;
 			iter = node->children.insert(iter, child);
 			iter++;
+		}
+	}
+
+	if (grammar->LinkedIDsEnabled() && linked_hooks_.propagate_edit) {
+		// The repeat node may itself be one copy of an outer ID group; mirror
+		// the resulting ordered child list (rule ownership and inner scopes
+		// included) to every closure peer. Repeat children stay independently
+		// owned and ordered inside each copy.
+		std::string linked_error;
+		if (!linked_hooks_.propagate_edit(*grammar, tree, candidate->path, &linked_error)) {
+			WARN("Linked repeat propagation failed: %s", linked_error.c_str());
 		}
 	}
 
@@ -322,6 +363,16 @@ int GrammarMutator::RepeatSplice(Grammar::TreeNode* tree, PRNG* prng) {
 		iter++;
 		other_iter++;
 		if (prng->RandReal() > REPEAT_PROBABILITY) break;
+	}
+
+	if (grammar->LinkedIDsEnabled() && linked_hooks_.propagate_edit) {
+		// Mirror the mixed repeat child list through the same ID closure so
+		// outer linked repeat peers receive the identical edit; the donor
+		// tree is only read and deep-copied.
+		std::string linked_error;
+		if (!linked_hooks_.propagate_edit(*grammar, tree, candidate->path, &linked_error)) {
+			WARN("Linked repeat-splice propagation failed: %s", linked_error.c_str());
+		}
 	}
 
 	return 1;

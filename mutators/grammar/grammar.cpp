@@ -1,6 +1,9 @@
 #include "string.h"
 #include <iostream>
 #include <fstream>
+#include <algorithm>
+#include <cstdint>
+#include <stdexcept>
 
 #include "grammar.h"
 
@@ -91,6 +94,7 @@ Grammar::TreeNode::~TreeNode() {
 
 Grammar::TreeNode::TreeNode(const TreeNode &other) {
   this->type = other.type;
+  this->production = other.production;
   if (this->type == STRINGTYPE) {
     this->string = other.string;
   } else {
@@ -107,6 +111,7 @@ Grammar::TreeNode& Grammar::TreeNode::operator=(const TreeNode& other) {
   Clear();
 
   this->type = other.type;
+  this->production = other.production;
   if (this->type == STRINGTYPE) {
     this->string = other.string;
   } else {
@@ -125,6 +130,7 @@ void Grammar::TreeNode::Replace(TreeNode* other) {
   Clear();
 
   this->type = other->type;
+  this->production = other->production;
   if (this->type == STRINGTYPE) {
     this->string = other->string;
   } else {
@@ -165,6 +171,114 @@ Grammar::~Grammar() {
     delete pair.second;
   for(auto pair : string_cache)
     delete pair.second;
+}
+
+void Grammar::SetLinkedIDs(bool enabled) {
+  linked_ids_enabled_ = enabled;
+}
+
+Grammar::LinkedEncodeHookFn Grammar::linked_encode_hook_ = nullptr;
+Grammar::LinkedDecodeHookFn Grammar::linked_decode_hook_ = nullptr;
+
+void Grammar::RegisterLinkedCodec(LinkedEncodeHookFn encode,
+                                  LinkedDecodeHookFn decode) {
+  linked_encode_hook_ = encode;
+  linked_decode_hook_ = decode;
+}
+
+std::string* Grammar::InternString(const std::string& s) {
+  return GetStringFromCache(const_cast<std::string&>(s));
+}
+
+// Deterministic, pointer-free descriptor of the parsed grammar. Every scalar
+// is written little-endian with length-prefixed strings so the blob is stable
+// across runs and platforms. Symbol names are iterated in sorted order while
+// rules keep their input (vector) order: rule order is part of the binding,
+// so two productions with identical RHS text but different positions/ids are
+// never conflated.
+std::string Grammar::LinkedBindingFingerprint() const {
+  std::string b;
+  auto put_u8 = [&](unsigned char v) { b.push_back(static_cast<char>(v)); };
+  auto put_u32 = [&](uint32_t v) {
+    for (int i = 0; i < 4; i++)
+      b.push_back(static_cast<char>((v >> (8 * i)) & 0xffu));
+  };
+  auto put_u64 = [&](uint64_t v) {
+    for (int i = 0; i < 8; i++)
+      b.push_back(static_cast<char>((v >> (8 * i)) & 0xffULL));
+  };
+  auto put_string = [&](const std::string& s) {
+    put_u64(static_cast<uint64_t>(s.size()));
+    b.append(s);
+  };
+
+  b.append("jackalope-linked-grammar-binding-v1");
+
+  std::vector<std::string> names;
+  names.reserve(symbols.size());
+  for (const auto& kv : symbols) names.push_back(kv.first);
+  std::sort(names.begin(), names.end());
+
+  put_u64(names.size());
+  for (const std::string& name : names) {
+    const Symbol* sym = symbols.at(name);
+    put_string(name);
+    put_u8(sym->repeat ? 1 : 0);
+    put_u8(sym->can_be_empty ? 1 : 0);
+    if (sym->repeat) {
+      put_string(sym->repeat_symbol ? sym->repeat_symbol->name : std::string());
+    } else {
+      put_string(std::string());
+    }
+    put_u64(static_cast<uint64_t>(sym->generators.size()));
+    for (const Rule& rule : sym->generators) {
+      put_u64(static_cast<uint64_t>(rule.parts.size()));
+      for (const RulePart& part : rule.parts) {
+        put_u8(static_cast<unsigned char>(part.type));
+        put_string(part.value);
+        put_u32(static_cast<uint32_t>(part.id));
+        std::vector<std::string> attr_names;
+        attr_names.reserve(part.attributes.size());
+        for (const auto& attr : part.attributes) attr_names.push_back(attr.first);
+        std::sort(attr_names.begin(), attr_names.end());
+        put_u64(static_cast<uint64_t>(attr_names.size()));
+        for (const std::string& key : attr_names) {
+          put_string(key);
+          put_string(part.attributes.find(key)->second);
+        }
+      }
+    }
+  }
+  return b;
+}
+
+int Grammar::CheckLinkedIDs() {
+  int ret = 1;
+  for (const auto& symbol_pair : symbols) {
+    const Symbol* symbol = symbol_pair.second;
+    for (const Rule& rule : symbol->generators) {
+      // One numeric id per rule instance scope must name exactly one Symbol.
+      std::unordered_map<int, const Symbol*> id_owner;
+      for (const RulePart& part : rule.parts) {
+        if (part.type != SYMBOLTYPE || part.id <= 0) continue;
+        auto iter = id_owner.find(part.id);
+        if (iter == id_owner.end()) {
+          id_owner[part.id] = part.symbol;
+        } else if (iter->second != part.symbol) {
+          const char* other_name = iter->second && iter->second->name.size()
+            ? iter->second->name.c_str() : "?";
+          const char* this_name = part.symbol && part.symbol->name.size()
+            ? part.symbol->name.c_str() : "?";
+          printf("Error: linked id %d in rule <%s> binds different symbols "
+                 "(%s and %s); linked mode requires the same symbol for one "
+                 "id within a rule\n",
+                 part.id, rule.generates.c_str(), other_name, this_name);
+          ret = 0;
+        }
+      }
+    }
+  }
+  return ret;
 }
 
 int Grammar::HexStringToString(std::string &hex, std::string &out) {
@@ -330,6 +444,7 @@ int Grammar::Read(const char *filename) {
 
   AnalyzeGrammar();
   if (ret) ret = CheckGrammar();
+  if (ret && linked_ids_enabled_) ret = CheckLinkedIDs();
   return ret;
 }
 
@@ -637,7 +752,11 @@ Grammar::TreeNode *Grammar::GenerateTree(Symbol *symbol, PRNG *prng, int depth) 
   }
 
   size_t num_generators = symbol->generators.size();
-  Rule &generator = symbol->generators[prng->Rand() % num_generators];
+  size_t rule_index = prng->Rand() % num_generators;
+  Rule &generator = symbol->generators[rule_index];
+  // Retain the actual selected production on the node itself, starting here;
+  // copy/assignment/Replace and serialization carry this witness forward.
+  node->production = static_cast<int>(rule_index);
 
   RulePart *part;
   for(size_t part_index = 0; part_index < generator.parts.size(); part_index++) {
@@ -774,6 +893,13 @@ std::string* Grammar::GetStringFromCache(std::string& s) {
 }
 
 void Grammar::EncodeSample(TreeNode* tree, Sample* sample) {
+  if (linked_ids_enabled_) {
+    if (linked_encode_hook_) {
+      linked_encode_hook_(*this, tree, sample);
+      return;
+    }
+    throw std::runtime_error("linked ID mode requires the linked_ids codec");
+  }
   std::string sample_string;
   ToString(tree, sample_string);
   BinaryRW rw;
@@ -783,6 +909,13 @@ void Grammar::EncodeSample(TreeNode* tree, Sample* sample) {
 }
 
 Grammar::TreeNode* Grammar::DecodeSample(Sample* sample) {
+  if (linked_ids_enabled_) {
+    if (linked_decode_hook_) {
+      return linked_decode_hook_(*this,
+        reinterpret_cast<const unsigned char*>(sample->bytes), sample->size, NULL);
+    }
+    return NULL;
+  }
   BinaryRW rw(sample->size, (unsigned char*)sample->bytes);
   std::string sample_string;
   if (!rw.ReadString(&sample_string)) {

@@ -16,9 +16,25 @@ public:
 class GrammarMutator : public Mutator {
 public:
   // Mutator interface method
-  GrammarMutator(Grammar* grammar, double mutation_falloff) : 
-    grammar(grammar), mutation_falloff(mutation_falloff) 
+  GrammarMutator(Grammar* grammar, double mutation_falloff) :
+    grammar(grammar), mutation_falloff(mutation_falloff)
     { }
+
+  // Linked-ID edit hooks, installed by linked_ids.cpp at startup via
+  // SetLinkedHooks. The loose baseline build does not link linked_ids.cpp;
+  // the table stays null there and linked mode is never enabled, so the
+  // legacy mutation paths are byte-for-byte unchanged.
+  struct LinkedHooks {
+    bool (*propagate_edit)(Grammar& grammar, Grammar::TreeNode* root,
+                           const std::vector<size_t>& selected_path,
+                           std::string* error);
+    bool (*splice_tree)(Grammar& grammar, Grammar::TreeNode* destination_root,
+                        const std::vector<size_t>& destination_path,
+                        const Grammar::TreeNode* donor_root,
+                        const std::vector<size_t>& donor_path,
+                        std::string* error);
+  };
+  static void SetLinkedHooks(const LinkedHooks& hooks);
 
   bool CanGenerateSample() override { return true; }
   bool GenerateSample(Sample* sample, PRNG* prng) override;
@@ -55,6 +71,10 @@ protected:
     Grammar::TreeNode* node;
     int depth;
     double p;
+    // Zero-based TreeNode.children path from the root of the tree that was
+    // scanned (empty for the root). Used by linked-ID propagation to locate
+    // the selected edit inside its rule-instance closure.
+    std::vector<size_t> path;
   };
 
   // list of candidatate tree nodes for mutation
@@ -64,7 +84,7 @@ protected:
   std::vector<MutationCandidate> repeat_candidates;
 
   // creates a list of mutation candidates based on params
-  double GetMutationCandidates(std::vector<MutationCandidate>& candidates, Grammar::TreeNode* node, Grammar::Symbol* filter, int depth, int maxdepth, double p, bool just_repeat = false);
+  double GetMutationCandidates(std::vector<MutationCandidate>& candidates, Grammar::TreeNode* node, Grammar::Symbol* filter, int depth, int maxdepth, double p, bool just_repeat = false, const std::vector<size_t>& path = std::vector<size_t>());
 
   // selects a node to mutate from a list of candidates based on candidate probability
   MutationCandidate* GetNodeToMutate(std::vector<MutationCandidate> &candidates, PRNG* prng);
@@ -73,6 +93,9 @@ protected:
   // used by splice mutator etc.
   static std::vector<Grammar::TreeNode*> interesting_trees;
   Mutex interesting_trees_mutex;
+
+  // Installed by linked_ids.cpp; null in loose-only builds.
+  static LinkedHooks linked_hooks_;
 
   Grammar *grammar;
   double mutation_falloff;
