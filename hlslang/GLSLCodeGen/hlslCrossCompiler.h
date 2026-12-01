@@ -13,10 +13,11 @@
 #include "glslStruct.h"
 
 class HlslLinker;
+class BoundedRecursionState;
 
 class HlslCrossCompiler
 {
-public:   
+public:
    HlslCrossCompiler(EShLanguage l);
    ~HlslCrossCompiler();
 
@@ -28,12 +29,21 @@ public:
    bool IsASTTransformed() const { return m_ASTTransformed; }
    bool IsGlslProduced() const { return m_GlslProduced; }
 
+   /// Bounded recursion lowering state, or null for ordinary shaders.
+   BoundedRecursionState* GetBoundedRecursion() { return m_BoundedRecursion; }
+   void SetBoundedRecursion(BoundedRecursionState* state) { m_BoundedRecursion = state; }
+
+   /// Extra global-scope GLSL emitted by the bounded recursion lowering after
+   /// the ordinary globals.
+   std::stringstream m_BoundedGlobals;
+
    HlslLinker* GetLinker() { return linker; }
 
 private:
 	EShLanguage language;
 	bool m_ASTTransformed;
 	bool m_GlslProduced;
+	BoundedRecursionState* m_BoundedRecursion;
 
 public:
 	HlslLinker* linker;

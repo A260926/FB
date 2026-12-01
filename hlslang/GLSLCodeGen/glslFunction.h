@@ -39,6 +39,14 @@ public:
 	void addCalledFunction( const std::string& func ) { calledFunctions.insert(func); }
 	const std::set<std::string>& getCalledFunctions() const  { return calledFunctions; }
 
+	/// Replace the set of called functions (used by bounded recursion lowering,
+	/// which rewrites a recursive helper body into an iterative dispatcher).
+	void clearCalledFunctions() { calledFunctions.clear(); }
+
+	/// Replace the entire generated body. The caller is responsible for the
+	/// function body being a valid statement sequence (the linker adds braces).
+	void replaceBody( const std::string& body );
+
 	void addLibFunction( TOperator op ) { libFunctions.insert( op); }
 	const std::set<TOperator>& getLibFunctions() const { return libFunctions; }
 

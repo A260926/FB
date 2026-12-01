@@ -16,7 +16,7 @@ GlslFunction::GlslFunction( const std::string &n, const std::string &m, EGlslSym
 , structPtr(0)
 , depth(0)
 , inStatement(false)
-{ 
+{
 	active = new std::stringstream();
 	active->setf ( std::stringstream::showpoint );
 	active->unsetf(std::ios::fixed);
@@ -42,6 +42,15 @@ GlslFunction::~GlslFunction()
 
 void GlslFunction::pushDepth(int d) { this->depth.push_back(d); }
 void GlslFunction::popDepth() { depth.pop_back(); }
+
+void GlslFunction::replaceBody(const std::string& body)
+{
+	active->str("");
+	depth.clear();
+	pushDepth(0);
+	inStatement = false;
+	*active << body;
+}
 
 bool GlslFunction::hasSymbol( int id ) const
 {

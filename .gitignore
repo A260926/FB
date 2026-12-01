@@ -1,0 +1,4 @@
+# Build outputs produced by task_support/run.sh and local CMake builds.
+.task-build/
+.task-build-config.log
+.task-build-compile.log

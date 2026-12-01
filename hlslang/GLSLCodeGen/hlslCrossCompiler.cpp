@@ -9,11 +9,13 @@
 #include "typeSamplers.h"
 #include "propagateMutable.h"
 #include "hlslLinker.h"
+#include "boundedRecursion.h"
 
 HlslCrossCompiler::HlslCrossCompiler(EShLanguage l)
 :	language(l)
 ,	m_ASTTransformed(false)
 ,	m_GlslProduced(false)
+,	m_BoundedRecursion(0)
 {
 	linker = new HlslLinker(infoSink);
 }
@@ -30,6 +32,12 @@ HlslCrossCompiler::~HlslCrossCompiler()
       delete *it;
    }
    delete linker;
+
+   if (m_BoundedRecursion)
+   {
+      delete m_BoundedRecursion;
+      m_BoundedRecursion = 0;
+   }
 }
 
 

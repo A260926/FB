@@ -104,6 +104,9 @@ private:
 	ExtensionSet m_Extensions;
 	ETargetVersion m_Target;
 	unsigned m_Options;
+
+	// Compiler currently being linked (used to fetch bounded-recursion globals).
+	const HlslCrossCompiler* m_Compiler;
 };
 
 #endif //HLSL_LINKER_H

@@ -19,6 +19,8 @@ source_group("Header Files" FILES ${HEADER_FILES})
 
 
 set(GLSL_CODE_GEN_FILES 
+  hlslang/GLSLCodeGen/boundedRecursion.cpp
+  hlslang/GLSLCodeGen/boundedRecursion.h
   hlslang/GLSLCodeGen/glslCommon.cpp
   hlslang/GLSLCodeGen/glslCommon.h
   hlslang/GLSLCodeGen/glslFunction.cpp

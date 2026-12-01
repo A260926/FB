@@ -13,6 +13,7 @@
 
 #include "../GLSLCodeGen/hlslCrossCompiler.h"
 #include "../GLSLCodeGen/hlslLinker.h"
+#include "../GLSLCodeGen/boundedRecursion.h"
 
 #include "../Include/InitializeGlobals.h"
 #include "../Include/InitializeParseContext.h"
@@ -308,6 +309,10 @@ int C_DECL Hlsl2Glsl_Parse(
 
    HlslCrossCompiler* compiler = handle;
 
+   // Ordinary parsing never uses bounded recursion lowering.
+   compiler->SetBoundedRecursion(0);
+   compiler->m_BoundedGlobals.str("");
+
    GlobalPoolAllocator.push();
    compiler->infoSink.info.erase();
    compiler->infoSink.debug.erase();
@@ -379,6 +384,131 @@ int C_DECL Hlsl2Glsl_Parse(
    //
    // Throw away all the temporary memory used by the compilation process.
    //
+   GlobalPoolAllocator.pop();
+
+   return success ? 1 : 0;
+}
+
+
+int C_DECL Hlsl2Glsl_ParseBoundedRecursion(
+	const ShHandle handle,
+	const char* shaderString,
+	int maxDepth,
+	ETargetVersion targetVersion,
+	Hlsl2Glsl_ParseCallbacks* callbacks,
+	unsigned options)
+{
+   if (!InitThread())
+      return 0;
+
+   if (handle == 0)
+      return 0;
+
+   HlslCrossCompiler* compiler = handle;
+
+   // Start from a clean bounded-recursion state; on any failure make sure no
+   // stale lowering state survives on the compiler.
+   compiler->SetBoundedRecursion(0);
+
+   GlobalPoolAllocator.push();
+   compiler->infoSink.info.erase();
+   compiler->infoSink.debug.erase();
+   compiler->m_BoundedGlobals.str("");
+
+   if (!shaderString)
+	   return 1;
+
+   if (maxDepth < 1 || maxDepth > 64)
+   {
+	   compiler->infoSink.info.message(EPrefixError, "maxDepth must be in [1,64]");
+	   GlobalPoolAllocator.pop();
+	   return 0;
+   }
+   if (targetVersion != ETargetGLSL_120)
+   {
+	   compiler->infoSink.info.message(EPrefixError, "bounded recursion requires target GLSL 120");
+	   GlobalPoolAllocator.pop();
+	   return 0;
+   }
+   if (options != 0)
+   {
+	   compiler->infoSink.info.message(EPrefixError, "bounded recursion requires options=0");
+	   GlobalPoolAllocator.pop();
+	   return 0;
+   }
+
+   TSymbolTable symbolTable(SymbolTables[compiler->getLanguage()]);
+   GenerateBuiltInSymbolTable(compiler->infoSink, &symbolTable, compiler->getLanguage());
+
+   TParseContext parseContext(symbolTable, compiler->getLanguage(), targetVersion, options, compiler->infoSink);
+   GlobalParseContext = &parseContext;
+   setInitialState();
+
+   bool success = true;
+   symbolTable.push();
+   if (!symbolTable.atGlobalLevel())
+      parseContext.infoSink.info.message(EPrefixInternalError, "Wrong symbol table level");
+
+   int ret = PaParseString(const_cast<char*>(shaderString), parseContext, callbacks);
+   if (ret)
+      success = false;
+
+   BoundedRecursionState* bounded = 0;
+   if (success && parseContext.treeRoot)
+   {
+		TIntermAggregate* aggRoot = parseContext.treeRoot->getAsAggregate();
+		if (aggRoot && aggRoot->getOp() == EOpNull)
+			aggRoot->setOperator(EOpSequence);
+
+		if (options & ETranslateOpIntermediate)
+			ir_output_tree(parseContext.treeRoot, parseContext.infoSink);
+
+		// Bounded recursion must be analysed while the typed AST is alive.
+		bounded = new BoundedRecursionState(maxDepth);
+		if (!bounded->Analyze(parseContext.treeRoot, compiler->getLanguage(), "main", targetVersion, compiler->infoSink))
+		{
+			delete bounded;
+			bounded = 0;
+			success = false;
+		}
+		else
+		{
+			compiler->SetBoundedRecursion(bounded);
+			compiler->TransformAST (parseContext.treeRoot);
+			compiler->ProduceGLSL (parseContext.treeRoot, targetVersion, options);
+			if (!bounded->Finalize(compiler, compiler->infoSink))
+			{
+				success = false;
+			}
+		}
+   }
+   else if (!success)
+   {
+		if (parseContext.infoSink.info.IsEmpty())
+		{
+			parseContext.infoSink.info.prefix(EPrefixError);
+			parseContext.infoSink.info << parseContext.numErrors << " compilation errors.  No code generated.\n\n";
+		}
+		success = false;
+		if (options & ETranslateOpIntermediate)
+			ir_output_tree(parseContext.treeRoot, parseContext.infoSink);
+   }
+
+	if (!success)
+	{
+		if (compiler->GetBoundedRecursion())
+		{
+			delete compiler->GetBoundedRecursion();
+			compiler->SetBoundedRecursion(0);
+		}
+		compiler->m_BoundedGlobals.str("");
+	}
+
+	ir_remove_tree(parseContext.treeRoot);
+
+   while (! symbolTable.atSharedBuiltInLevel())
+      symbolTable.pop();
+
    GlobalPoolAllocator.pop();
 
    return success ? 1 : 0;

@@ -43,3 +43,77 @@ instead maybe a new cross-compiler will be made. Someday. Maybe.
 No optimizations are performed on the generated GLSL, so it is expected that your platform will have a decent GLSL compiler.
 Or, use [GLSL Optimizer](https://github.com/aras-p/glsl-optimizer), at Unity we use it to optimize shaders produced by HLSL2GLSL;
 gives a substantial performance boost on mobile platforms.
+
+
+Bounded recursive materials
+--------
+
+Old devices only accept GLSL 120, which forbids recursive function calls, but
+procedural materials often describe recursion naturally.  The library provides
+a dedicated entry point that lowers recursive HLSL helpers into an iterative,
+bounded execution model while keeping the same `Translate`/`GetShader` flow:
+
+```cpp
+int Hlsl2Glsl_ParseBoundedRecursion(
+    const ShHandle handle, const char* shaderString,
+    int maxDepth,                 // 1..64
+    ETargetVersion targetVersion, // must be ETargetGLSL_120
+    Hlsl2Glsl_ParseCallbacks* callbacks, unsigned options /* must be 0 */);
+```
+
+Usage:
+
+```cpp
+Hlsl2Glsl_Initialize();
+ShHandle h = Hlsl2Glsl_ConstructCompiler(EShLangFragment);
+Hlsl2Glsl_ParseBoundedRecursion(h, source, 8, ETargetGLSL_120, 0, 0);
+Hlsl2Glsl_Translate(h, "main", ETargetGLSL_120, 0);
+const char* glsl = Hlsl2Glsl_GetShader(h);
+```
+
+`examples/bounded_material.cpp` generates a real recursive procedural material
+(with a loop and a non-recursive helper) at depth 8; run it as
+`bounded_material out.glsl`.
+
+### Semantics
+
+* Parameters are passed **by value**.  Every active recursion frame has its own
+  copy of the parameters and locals, so the result is identical to ordinary
+  by-value source evaluation.  Each recursive call's value parameters and
+  locals are independent; a suspended caller keeps its operands and locals
+  across a nested call.
+* Direct and mutual recursion are supported.  Different overloads of the same
+  name are distinguished by their resolved identity and may belong to different
+  recursive groups; each group is lowered to its own iterative dispatcher.  The
+  generated GLSL function-call graph is acyclic.
+* The entry point and non-recursive helpers are translated by the ordinary
+  pipeline; they do not consume recursion depth and their output/reflection is
+  unchanged.  Ordinary (non-bounded) `Parse` on recursive input fails with a
+  diagnostic naming the call cycle instead of crashing.
+* `maxDepth` bounds the number of **simultaneously active lowered recursion
+  frames** in one fragment invocation (nested groups share this budget).
+  Using exactly `maxDepth` frames still succeeds.
+* On overflow (an attempt to push frame `maxDepth + 1`) lowered execution stops
+  and the final `COLOR0` is exactly `(1, 0, 1, 1)`.  No out-of-bounds frame
+  write or uninitialized return is performed.  The overflow state and frame
+  stacks are reset at each fragment entry, so repeated invocations and
+  sequential calls never leak state.
+* Internal frame/state arrays are implementation data emitted as plain globals;
+  they never appear as host-visible uniforms.
+
+### Supported subset inside recursive components
+
+`float`, `float2/3/4`, `int`, `bool` values; literals, constructors, swizzles,
+read-only uniforms, in-only value parameters and initialized locals; ordinary
+arithmetic and comparisons, common numeric built-ins; `if`, `for`, `while`,
+`do`, short-circuit `&&`/`||`, `break`, `continue` and early `return`.  Calls may
+appear on either side of an arithmetic expression, in argument lists, in
+conditional expressions, short-circuit operands, loop conditions/bodies/
+increments, and return expressions.  Selected expressions are evaluated left to
+right, so a completed operand survives a later nested call.
+
+Arrays, matrices, structs, `out`/`inout`, mutable globals, textures/resources,
+`discard` and screen-space derivatives are not supported inside reachable
+recursive code; reaching them produces an error with a source position rather
+than a partial shader.  Unsupported functions that are never called do not
+block a valid material.

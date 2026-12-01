@@ -4,6 +4,7 @@
 
 
 #include "hlslLinker.h"
+#include "boundedRecursion.h"
 
 #include "glslFunction.h"
 #include "hlslCrossCompiler.h"
@@ -300,6 +301,7 @@ HlslLinker::HlslLinker(TInfoSink& infoSink_)
 : infoSink(infoSink_)
 , m_Target(ETargetVersionCount)
 , m_Options(0)
+, m_Compiler(0)
 {
 	for ( int i = 0; i < EAttrSemCount; i++)
 	{
@@ -726,8 +728,10 @@ bool HlslLinker::addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, s
 
 		//add the function (if it's not there already) and recurse
 		if (std::find (funcSet.begin(), funcSet.end(), *it) == funcSet.end())
+		{
 			funcSet.push_back (*it);
-		addCalledFunctions( *it, funcSet, funcList); 
+			addCalledFunctions( *it, funcSet, funcList);
+		}
 	}
 
 	return true;
@@ -911,7 +915,7 @@ bool HlslLinker::buildFunctionLists(HlslCrossCompiler* comp, EShLanguage lang, c
 
 	if (!sortFunctionsTopologically (calledFunctions, functionsToSort))
 	{
-		infoSink.info << "Failed to sort functions topologically, shader may contain recursion\n";
+		infoSink.info << "Failed to sort functions topologically: the shader contains a recursive call cycle, which is not supported by the ordinary translation mode\n";
 		return false;
 	}
 
@@ -994,7 +998,13 @@ void HlslLinker::emitGlobals(const GlslFunction* globalFunction, const std::vect
 	assert(globalFunction);
 	shader << globalFunction->getCode();
 	globalFunction->addNeededExtensions (m_Extensions, m_Target);
-	
+
+	// Bounded recursion lowering appends its internal state (frame stacks, the
+	// overflow flag) here; these are invocation-local implementation data, not
+	// uniforms, so they never enter the uniform reflection list.
+	if (const HlslCrossCompiler* cc = m_Compiler)
+		shader << cc->m_BoundedGlobals.str();
+
 	// write mutable uniform declarations
 	const unsigned n_constants = constants.size();
 	for (unsigned i = 0; i != n_constants; ++i) {
@@ -1539,6 +1549,7 @@ void HlslLinker::markDuplicatedInSemantics(GlslFunction* func)
 bool HlslLinker::link(HlslCrossCompiler* compiler, const char* entryFunc, ETargetVersion targetVersion, unsigned options)
 {
 	m_Target = targetVersion;
+	m_Compiler = compiler;
 	m_Options = options;
 	m_Extensions.clear();
 	if (!linkerSanityCheck(compiler, entryFunc))
@@ -1592,10 +1603,18 @@ bool HlslLinker::link(HlslCrossCompiler* compiler, const char* entryFunc, ETarge
 
 	markDuplicatedInSemantics(funcMain);
 
+	// Bounded recursion: reset the internal frame/overflow state at fragment
+	// entry, and force COLOR0 to (1,0,1,1) if a lowered component overflowed.
+	const BoundedRecursionState* bounded = compiler->GetBoundedRecursion();
+	const bool boundedActive = bounded && bounded->HasLoweredComponents();
+
 	// Declare return value
 	const EGlslSymbolType retType = funcMain->getReturnType();
 	emitMainStart(compiler, retType, funcMain, m_Options, usePrecision, preamble, constants);
-	
+
+	if (boundedActive)
+		preamble << "    xlr_bounded_begin_fragment();\n";
+
 
 	// Call the entry point
 	call << "    ";
@@ -1672,6 +1691,12 @@ bool HlslLinker::link(HlslCrossCompiler* compiler, const char* entryFunc, ETarge
 	// Entry point return value
 	if (!emitReturnValue(retType, funcMain, lang, varying, postamble))
 		return false;
+
+	if (boundedActive) {
+		postamble << "    if (xlr_bounded_overflow) {\n";
+		postamble << "        gl_FragData[0] = vec4(1.0, 0.0, 1.0, 1.0);\n";
+		postamble << "    }\n";
+	}
 
 	postamble << "}\n\n";
 	
