@@ -86,6 +86,67 @@ For other platforms, more install options, how to build from source, and more, t
 
 Once you have the library, the sample folder provides some code samples to get you started.
 
+### Incremental (row by row) JPEG-LS decoding
+
+`jpegls_stream_decoder` decodes a JPEG-LS stream from arbitrary small input chunks, for example bytes arriving
+from a socket or a segmented buffer. It delivers one image row at a time and never requires the complete
+compressed stream to be held in memory.
+
+`push()` returns the number of bytes accepted in `stream_decode_result::consumed`; advance your input pointer by
+that amount and re-present any unaccepted suffix on the next call. A row is available after
+`stream_decode_status::row_ready` through `row()`, and the stream is fully consumed after
+`stream_decode_status::done`. Pass `final = true` on the last chunk; a truncated final stream then throws a
+`jpegls_error` instead of silently filling pixels. `reset()` returns the decoder to its freshly constructed
+state so it can be reused for another image.
+
+```cpp
+#include <charls/jpegls_stream_decoder.hpp>
+#include <vector>
+
+using namespace charls;
+
+jpegls_stream_decoder decoder;
+std::vector<std::byte> pending;   // unconsumed suffix, re-presented on every push
+size_t input_offset = 0;
+bool final_chunk = false;
+
+while (true)
+{
+    // Append the next available compressed bytes (a single byte at a time is allowed).
+    if (input_offset < compressed.size())
+    {
+        pending.insert(pending.end(), compressed.begin() + input_offset,
+                       compressed.begin() + input_offset + chunk_size);
+        input_offset += chunk_size;
+        final_chunk = input_offset >= compressed.size();
+    }
+
+    const stream_decode_result result =
+        decoder.push(pending.data(), pending.size(), final_chunk);
+
+    // Only the accepted prefix may be released; the suffix is pushed again later.
+    pending.erase(pending.begin(), pending.begin() + result.consumed);
+
+    if (result.status == stream_decode_status::row_ready)
+    {
+        const auto [row_bytes, row_size] = decoder.row();
+        process_row(row_bytes, row_size); // host-native layout, same as the full frame decoder
+    }
+    else if (result.status == stream_decode_status::done)
+    {
+        break; // the EOI marker was consumed; further push() calls return done with consumed == 0
+    }
+    // stream_decode_status::need_input: feed more bytes, no row is available yet.
+}
+
+decoder.reset(); // reuse the instance for a different, possibly differently sized, image
+```
+
+The streaming decoder supports single component images with 2..16 bits per sample and 2..4 component images in
+sample and line interleave mode, including NEAR lossless coding, LSE preset coding parameters, DRI/restart
+intervals, SPIFF headers and regular APP/COM segments. Multi-scan (ILV_NONE color) images and mapping tables are
+not supported and are rejected before any pixels are delivered.
+
 ## Release Management
 
 This repository is provided as source code, and specifically does not offer binary releases. Instead, it is encouraged to either “live at head” (build from the latest version of or, if necessary, build against a known, supported branch, known as a Long Term Support (LTS) branch.

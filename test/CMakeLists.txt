@@ -29,6 +29,7 @@ add_executable(charls-test
     sample_traits_test.cpp
     scan_decoder_test.cpp
     scan_encoder_test.cpp
+    stream_decoder_contract_test.cpp
     support.cpp
     util_test.cpp
     validate_spiff_header_test.cpp
