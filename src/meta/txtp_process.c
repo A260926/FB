@@ -365,17 +365,17 @@ static bool make_group_segment(txtp_header_t* txtp, txtp_group_t* grp, int posit
 
     /* fix loop keep (do it before init'ing as loops/metadata may be disabled for segments) */
     int32_t loop_start_sample = 0, loop_end_sample = 0;
+    bool keep_start_set = false, keep_end_set = false;
     if (loop_flag && txtp->is_loop_keep) {
-        int32_t current_samples = 0;
         for (int i = 0; i < count; i++) {
             if (loop_start == i+1 /*&& txtp->vgmstream[i + position]->loop_start_sample*/) {
-                loop_start_sample = current_samples + txtp->vgmstream[i + position]->loop_start_sample;
+                loop_start_sample = txtp->vgmstream[i + position]->loop_start_sample;
+                keep_start_set = true;
             }
 
-            current_samples += txtp->vgmstream[i + position]->num_samples;
-
             if (loop_end == i+1 && txtp->vgmstream[i + position]->loop_end_sample) {
-                loop_end_sample = current_samples - txtp->vgmstream[i + position]->num_samples + txtp->vgmstream[i + position]->loop_end_sample;
+                loop_end_sample = txtp->vgmstream[i + position]->loop_end_sample;
+                keep_end_set = true;
             }
         }
     }
@@ -393,6 +393,16 @@ static bool make_group_segment(txtp_header_t* txtp, txtp_group_t* grp, int posit
     /* setup VGMSTREAMs */
     if (!setup_layout_segmented(data_s))
         goto fail;
+
+    /* loop keep offsets are relative to their own segment; convert them through the same
+     * timeline used for playback (works for mixed rates too). When a child has no internal loop
+     * end, keep using the segment boundary computed by allocate_segmented_vgmstream. */
+    if (loop_flag && txtp->is_loop_keep) {
+        if (keep_start_set)
+            loop_start_sample = timeline_native_to_frame_segmented(data_s, loop_start - 1, loop_start_sample);
+        if (keep_end_set)
+            loop_end_sample = timeline_native_to_frame_segmented(data_s, loop_end - 1, loop_end_sample);
+    }
 
     /* build the layout VGMSTREAM */
     vgmstream = allocate_segmented_vgmstream(data_s, loop_flag, loop_start - 1, loop_end - 1);

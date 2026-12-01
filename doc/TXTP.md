@@ -136,6 +136,27 @@ loop_mode = keep    # loops in 2nd file's loop_start to 3rd file's loop_end
 ```
 Mixing sample rates is ok (uses max). Different number of channels is allowed, but you may need to use mixing (explained later) to improve results. 4ch + 2ch will sound ok, but 1ch + 2ch would need some upmixing first.
 
+#### Mixed sample rates
+
+Segments with different sample rates are joined on one shared output timeline instead of being
+converted per file. The output sample rate is the max of the segments, and every segment starts
+where the previous ones end in *time* (not in samples). For output frame `k` the segment is read
+at fractional position `u = ri * (k/R - Ti)`, interpolated linearly between `floor(u)` and
+`floor(u)+1` inside that segment only (never blending into the next one). Integer PCM output may
+differ by 1 LSB due to final rounding.
+
+Lengths, loop points, seeking and resets all use that same mapping:
+
+- total length is the ceiling (`ceil`) of the whole timeline, not the sum of separately rounded
+  segments;
+- `loop_start_segment` / `loop_end_segment` and the `#a`/`#A` loop anchors are converted to the
+  matching output frames;
+- with `loop_mode = keep`, a segment's own loop points are moved into the parent timeline.
+
+The exact ratios (8, 11.025, 16, 22.05, 24, 32, 44.1, 48 and 96 kHz combinations) are supported
+when they differ. Same-rate segments play exactly as before (no resampling).
+
+
 
 ### Layers mode
 Some games layer channels or dynamic parts that must play at the same time, for example main melody + vocal track.

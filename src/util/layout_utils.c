@@ -250,32 +250,39 @@ VGMSTREAM* allocate_segmented_vgmstream(segmented_layout_data* data, int loop_fl
     /* save data */
     coding_type = data->segments[0]->coding_type;
     channel_layout = data->segments[0]->channel_layout;
-    num_samples = 0;
-    loop_start = 0;
-    loop_end = 0;
     sample_rate = 0;
     for (int i = 0; i < data->segment_count; i++) {
-        /* needs get_samples since element may use play settings */
-        int32_t segment_samples = vgmstream_get_samples(data->segments[i]);
-        int segment_rate = data->segments[i]->sample_rate;
-
-        if (loop_flag && i == loop_start_segment)
-            loop_start = num_samples;
-
-        num_samples += segment_samples;
-
-        if (loop_flag && i == loop_end_segment)
-            loop_end = num_samples;
-
         /* inherit first segment's layout but only if all segments' layout match */
         if (channel_layout != 0 && channel_layout != data->segments[i]->channel_layout)
             channel_layout = 0;
 
-        if (sample_rate < segment_rate)
-            sample_rate = segment_rate;
+        if (sample_rate < data->segments[i]->sample_rate)
+            sample_rate = data->segments[i]->sample_rate;
 
         if (coding_type == coding_SILENCE)
             coding_type = data->segments[i]->coding_type;
+    }
+
+    /* length and loop boundaries come from the shared output timeline: each leaf occupies
+     * [ceil(R*Ti), ceil(R*(Ti+Ni/ri))), and the total is ceil of the whole timeline (not the sum
+     * of per-segment conversions). Same-rate layouts give exactly the legacy sums. */
+    num_samples = timeline_samples_segmented(data);
+    if (num_samples <= 0)
+        goto fail;
+
+    if (data->mixed_rates && data->timeline_valid)
+        sample_rate = data->output_sample_rate; /* max effective rate of the shared timeline */
+
+    loop_start = 0;
+    loop_end = 0;
+    if (loop_flag) {
+        /* segment boundaries are inclusive, converted through the same output-frame mapping:
+         * start of loop_start_segment .. end of loop_end_segment. An out-of-range end keeps the
+         * legacy behavior (loop end left unset; caller may supply external loops). */
+        if (loop_start_segment >= 0 && loop_start_segment < data->segment_count)
+            loop_start = timeline_boundary_segmented(data, loop_start_segment);
+        if (loop_end_segment >= 0 && loop_end_segment < data->segment_count)
+            loop_end = timeline_boundary_segmented(data, loop_end_segment + 1);
     }
 
     /* respect loop_flag even when no loop_end found as it's possible file loops are set outside */

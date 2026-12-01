@@ -240,6 +240,30 @@ Layouts expect the VGMSTREAM to be properly initialized during the meta processi
 
 Some layouts (segmented/layered) internally use full VGMSTREAMs, that can be set to use play config as well to internally loop as well (see *render*). They simply call *render* like if each VGMSTREAM was a (big) decoder.
 
+#### Segmented time units
+
+Segments normally play back-to-back at a single sample rate, but they may use different rates.
+The layout then builds one shared output timeline from the leaf streams (a nested segmented
+stream without its own trims/pads/loops/config is unfolded into its leaves so grouping and
+flattening match):
+
+- leaf `i` has `Ni` native frames at rate `ri`, and start time `Ti = sum(Nj/rj)` of the previous
+  leaves. Time is kept as exact fractions on a common denominator (lcm of rates), never by
+  repeatedly adding floats.
+- output rate `R` is the max leaf rate. Leaf `i` covers output frames
+  `[ceil(R*Ti), ceil(R*(Ti + Ni/ri)))`; the total length is `ceil` of the whole timeline (not the
+  sum of per-leaf ceilings).
+- output frame `k` is read at local position `u = ri*(k/R - Ti)`, linearly interpolated between
+  `floor(u)` and `floor(u)+1`, clamped to that leaf's `Ni-1` (never sampling the next leaf).
+  Integer PCM may differ by 1 LSB from final rounding; whole-buffer and arbitrary-chunk renders
+  are identical because the position depends only on `k`.
+- length, loop points, seek and reset share this mapping. Loop segment indices and
+  `loop_mode=keep` child loop points convert through the same cumulative boundaries, so every
+  pass returns to the same output phase.
+- decoding uses one small fixed window per active leaf (not a whole-segment/song cache); seeking
+  re-decodes through the owning leaf rather than only moving a parent cursor.
+
+
 ### decoders
 Decoders take a sample buffer, convert data to PCM samples and fill one or multiple channels at a time, depending on the decoder itself.
 
