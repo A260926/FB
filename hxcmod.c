@@ -53,6 +53,7 @@
 ///////////////////////////////////////////////////////////////////////////////////
 
 #include "hxcmod.h"
+#include "hxcmod_bandlimited.h"
 
 ///////////////////////////////////////////////////////////////////////////////////
 
@@ -1566,6 +1567,9 @@ int hxcmod_load( modcontext * modctx, void * mod_data, int mod_data_size )
 			}
 
 			modctx->mod_loaded = 1;
+			modctx->mod_31_instruments = 1;
+
+			hxc_bl_on_load(modctx);
 
 			return 1;
 		}
@@ -1600,9 +1604,119 @@ void hxcmod_fillbuffer(modcontext * modctx, msample * outbuffer, mssize nbsample
 	channel *cptr;
 
 	if( modctx && outbuffer )
-	{
-		if(modctx->mod_loaded)
 		{
+			if(modctx->mod_loaded)
+			{
+				if( modctx->bandlimited )
+				{
+					muint cb;
+
+					if( trkbuf )
+					{
+						trkbuf->cur_rd_index = 0;
+						memcopy(trkbuf->name,modctx->song.title,sizeof(modctx->song.title));
+						for(cb=0;cb<31;cb++)
+							memcopy(trkbuf->instruments[cb].name,modctx->song.samples[cb].name,sizeof(trkbuf->instruments[cb].name));
+					}
+
+					for (i = 0; i < nbsample; i++)
+					{
+						//---------------------------------------
+						if( modctx->patternticks++ > modctx->patternticksaim )
+						{
+							if( !modctx->patterndelay )
+							{
+								nptr = modctx->patterndata[modctx->song.patterntable[modctx->tablepos]];
+								nptr = nptr + modctx->patternpos;
+								cptr = modctx->channels;
+
+								modctx->tick_cnt = 0;
+
+								modctx->patternticks = 0;
+								modctx->patterntickse = 0;
+
+								for(c=0;c<modctx->number_of_channels;c++)
+								{
+									worknote((note*)(nptr), (channel*)(cptr),(char)(c+1),modctx);
+
+									if (cptr->period != 0)
+									{
+										finalperiod = cptr->period - cptr->decalperiod - cptr->vibraperiod;
+										if (finalperiod)
+											cptr->sampinc = ((modctx->sampleticksconst) / finalperiod);
+										else
+											cptr->sampinc = 0;
+									}
+									else
+										cptr->sampinc = 0;
+
+									nptr++;
+									cptr++;
+								}
+
+								if( !modctx->jump_loop_effect )
+									modctx->patternpos += modctx->number_of_channels;
+								else
+									modctx->jump_loop_effect = 0;
+
+								if( modctx->patternpos == 64*modctx->number_of_channels )
+								{
+									modctx->tablepos++;
+									modctx->patternpos = 0;
+									if(modctx->tablepos >= modctx->song.length)
+										modctx->tablepos = 0;
+								}
+							}
+							else
+							{
+								modctx->patterndelay--;
+								modctx->patternticks = 0;
+								modctx->patterntickse = 0;
+								modctx->tick_cnt = 0;
+							}
+
+						}
+
+						if (modctx->patterntickse++ > modctx->patternticksem)
+						{
+							nptr = modctx->patterndata[modctx->song.patterntable[modctx->tablepos]];
+							nptr = nptr + modctx->patternpos;
+							cptr = modctx->channels;
+
+							for(c=0;c<modctx->number_of_channels;c++)
+							{
+								workeffect( modctx, nptr, cptr );
+
+								if (cptr->period != 0)
+								{
+									finalperiod = cptr->period - cptr->decalperiod - cptr->vibraperiod;
+									if (finalperiod)
+										cptr->sampinc = ((modctx->sampleticksconst) / finalperiod);
+									else
+										cptr->sampinc = 0;
+								}
+								else
+									cptr->sampinc = 0;
+
+								nptr++;
+								cptr++;
+							}
+
+							modctx->tick_cnt++;
+							modctx->patterntickse = 0;
+						}
+
+						//---------------------------------------
+						// Continuous reconstruction + fixed kernel.
+						for(c=0;c<modctx->number_of_channels;c++)
+							hxc_bl_channel_frame( modctx, (int)c, &modctx->channels[c] );
+
+						hxc_bl_output( modctx, outbuffer + (i << 1) );
+					}
+
+					return;
+				}
+
 			state_remaining_steps = 0;
 
 #ifdef HXCMOD_STATE_REPORT_SUPPORT
@@ -1971,6 +2085,9 @@ void hxcmod_fillbuffer(modcontext * modctx, msample * outbuffer, mssize nbsample
 				lr = tr;
 	#endif
 
+				if( l != 0 || r != 0 )
+					modctx->output_generated = 1;
+
 #endif // HXCMOD_MONO_OUTPUT
 
 			}
@@ -2031,8 +2148,11 @@ void hxcmod_unload( modcontext * modctx )
 		modctx->number_of_channels = 0;
 
 		modctx->mod_loaded = 0;
+		modctx->mod_31_instruments = 0;
 
 		modctx->last_r_sample = 0;
 		modctx->last_l_sample = 0;
+
+		hxc_bl_on_unload(modctx);
 	}
 }

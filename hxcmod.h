@@ -12,7 +12,7 @@
 // File : hxcmod.h
 // Contains: a tiny mod player
 //
-// Written by: Jean François DEL NERO
+// Written by: Jean Franï¿½ois DEL NERO
 //
 // Change History (most recent first):
 ///////////////////////////////////////////////////////////////////////////////////
@@ -217,6 +217,12 @@ typedef struct {
 	mint    bits;
 	mint    filter;
 
+	/* Band-limited playback extension (see hxcmod_bandlimited.c). */
+	mint    bandlimited;
+	mint    output_generated;
+	mint    mod_31_instruments;
+	void  * bandlimited_state;
+
 #ifdef EFFECTS_USAGE_STATE
 	int effects_event_counts[32];
 #endif
@@ -301,6 +307,7 @@ int  hxcmod_setcfg( modcontext * modctx, int samplerate, int stereo_separation, 
 int  hxcmod_load( modcontext * modctx, void * mod_data, int mod_data_size );
 void hxcmod_fillbuffer( modcontext * modctx, msample * outbuffer, mssize nbsample, tracker_buffer_state * trkbuf );
 void hxcmod_unload( modcontext * modctx );
+int  hxcmod_set_bandlimited( modcontext * modctx, int enabled );
 
 #ifdef __cplusplus
 }
