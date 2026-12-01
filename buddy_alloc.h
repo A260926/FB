@@ -177,6 +177,55 @@ void *buddy_walk(struct buddy *buddy, void *(fp)(void *ctx, void *addr, size_t s
  */
 unsigned char buddy_fragmentation(struct buddy *buddy);
 
+/*
+ * Read-only snapshot auditing
+ *
+ * buddy_audit_image analyses a byte-for-byte copy of an external (non-embedded)
+ * allocator's metadata without touching the original arena. The image is never
+ * modified and no dynamic allocation is performed. All geometry is taken from
+ * the trusted arguments rather than from image fields, and image fields are
+ * read byte-wise so an unaligned image is supported. See buddy_audit_status
+ * for the result contract.
+ */
+typedef enum buddy_audit_status {
+    BUDDY_AUDIT_OK,
+    BUDDY_AUDIT_TRUNCATED,
+    BUDDY_AUDIT_INVALID,
+    BUDDY_AUDIT_CORRUPT,
+    BUDDY_AUDIT_NO_SPACE
+} buddy_audit_status;
+
+typedef enum buddy_audit_kind {
+    BUDDY_AUDIT_FREE,
+    BUDDY_AUDIT_ALLOCATED
+} buddy_audit_kind;
+
+typedef struct buddy_audit_span {
+    size_t offset;
+    size_t size;
+    buddy_audit_kind kind;
+} buddy_audit_span;
+
+typedef struct buddy_audit_report {
+    size_t required;
+    size_t allocated_bytes;
+    size_t free_bytes;
+    size_t error_node;
+} buddy_audit_report;
+
+/*
+ * Validates an external-mode allocator metadata snapshot and, when valid and
+ * the span capacity is sufficient, publishes the arena partition.
+ *
+ * arena_bytes and alignment describe the trusted geometry. The image holds a
+ * copy of buddy_sizeof_alignment(arena_bytes, alignment) metadata bytes; extra
+ * trailing bytes are ignored. On failure no spans are written and the report
+ * statistics are zeroed (error_node is additionally set for CORRUPT).
+ */
+buddy_audit_status buddy_audit_image(const void *image, size_t image_bytes,
+    size_t arena_bytes, size_t alignment,
+    buddy_audit_span *spans, size_t capacity, buddy_audit_report *report);
+
 #ifdef BUDDY_EXPERIMENTAL_CHANGE_TRACKING
 /*
  * Enable change tracking for this allocator instance.
@@ -2222,6 +2271,475 @@ static inline size_t integer_square_root(size_t op) {
     }
     return result;
 }
+
+/*
+ * Read-only snapshot audit implementation.
+ *
+ * The audit never reinterprets the image as a live struct buddy/buddy_tree:
+ * every field is read byte-wise from validated offsets derived solely from
+ * the trusted geometry, so a corrupt field can never steer an address or a
+ * shift amount. Work is linear in the metadata length and the only extra
+ * storage is per-tree-height.
+ */
+
+/* Byte-wise, alignment-free size_t load in the native endianness. */
+static size_t buddy_audit_load_size(const unsigned char *at) {
+    size_t value = 0;
+    size_t i;
+    for (i = 0; i < sizeof(size_t); i++) {
+        value |= ((size_t) at[i]) << (i * CHAR_BIT);
+    }
+    return value;
+}
+
+static uint8_t buddy_audit_load_u8(const unsigned char *at) {
+    return (uint8_t) at[0];
+}
+
+static size_t buddy_audit_two_to(size_t order) {
+    return (size_t) 1 << order;
+}
+
+/* Highest set bit position, 1-based; 0 for a zero argument. */
+static size_t buddy_audit_highest_bit(size_t value) {
+    size_t result = 0;
+    size_t shift;
+    for (shift = (sizeof(size_t) * CHAR_BIT) / 2; shift; shift >>= 1) {
+        size_t part = value >> shift;
+        if (part) {
+            value = part;
+            result += shift;
+        }
+    }
+    return result + value;
+}
+
+static size_t buddy_audit_ceiling_pow2(size_t value) {
+    if (value <= 1) {
+        return 1;
+    }
+    return (size_t) 1 << buddy_audit_highest_bit(value - 1);
+}
+
+/*
+ * Sum of the unary node fields over all tree levels, equal to
+ * size_for_order(order, 0) in the live allocator.
+ */
+static size_t buddy_audit_total_bits(size_t order) {
+    size_t level;
+    size_t total = 0;
+    size_t nodes = 1;
+    for (level = 0; level < order; level++) {
+        total += (order - level) * nodes;
+        nodes *= 2;
+    }
+    return total;
+}
+
+/* Rounded-up byte count for the given number of bits. */
+static size_t buddy_audit_bitset_bytes(size_t bits) {
+    return (bits + CHAR_BIT - 1u) / CHAR_BIT;
+}
+
+/*
+ * Reads the unary field of one tree node. Returns false when the field is
+ * not a canonical run of low set bits followed by clear bits.
+ */
+static int buddy_audit_read_node(const unsigned char *bits, size_t location,
+        size_t field_bits, size_t *status_out) {
+    size_t i;
+    size_t ones = 0;
+    for (i = 0; i < field_bits; i++) {
+        size_t bit_pos = location + i;
+        unsigned char bit = (unsigned char)
+            ((bits[bit_pos / CHAR_BIT] >> (bit_pos % CHAR_BIT)) & 1u);
+        if (!bit) {
+            break;
+        }
+        ones++;
+    }
+    for (i = ones; i < field_bits; i++) {
+        size_t bit_pos = location + i;
+        unsigned char bit = (unsigned char)
+            ((bits[bit_pos / CHAR_BIT] >> (bit_pos % CHAR_BIT)) & 1u);
+        if (bit) {
+            return 0; /* set bit after a clear bit: non-canonical encoding */
+        }
+    }
+    *status_out = ones;
+    return 1;
+}
+
+#if !defined(BUDDY_AUDIT_MAX_ORDER)
+#define BUDDY_AUDIT_MAX_ORDER 63
+#endif
+
+struct buddy_audit_ctx {
+    const unsigned char *bits;
+    size_t order;
+    size_t upper;
+    size_t alignment;
+    size_t real_leaves;
+    size_t row_offsets[BUDDY_AUDIT_MAX_ORDER + 1];
+    size_t error_node;
+    int corrupt;
+    /* Partition accumulators and optional publication target. */
+    buddy_audit_span *spans;
+    size_t capacity;
+    size_t published;
+    size_t required;
+    size_t allocated_bytes;
+    size_t free_bytes;
+    int publish;
+};
+
+static void buddy_audit_flag(struct buddy_audit_ctx *ctx, size_t idx) {
+    ctx->corrupt = 1;
+    if (ctx->error_node == 0 || idx < ctx->error_node) {
+        ctx->error_node = idx;
+    }
+}
+
+/* Reads one node field; canonical encoding is verified in the linear pass. */
+static size_t buddy_audit_node_status(struct buddy_audit_ctx *ctx,
+        size_t idx, size_t depth) {
+    size_t field_bits = ctx->order - depth + 1;
+    size_t local_index = idx - buddy_audit_two_to(depth - 1);
+    size_t location = ctx->row_offsets[depth] + field_bits * local_index;
+    size_t status = 0;
+    (void) buddy_audit_read_node(ctx->bits, location, field_bits, &status);
+    return status;
+}
+
+/* Post-order validation of the parent/child summary invariants. */
+static void buddy_audit_validate(struct buddy_audit_ctx *ctx,
+        size_t idx, size_t depth) {
+    size_t field_bits = ctx->order - depth + 1;
+    size_t status = buddy_audit_node_status(ctx, idx, depth);
+
+    if (depth == ctx->order) {
+        return;
+    }
+
+    buddy_audit_validate(ctx, idx * 2, depth + 1);
+    buddy_audit_validate(ctx, idx * 2 + 1, depth + 1);
+
+    {
+        size_t left = buddy_audit_node_status(ctx, idx * 2, depth + 1);
+        size_t right = buddy_audit_node_status(ctx, idx * 2 + 1, depth + 1);
+        int violated;
+        if (left || right) {
+            size_t smaller = left <= right ? left : right;
+            violated = (status != smaller + 1);
+        } else {
+            violated = (status > 0 && status < field_bits);
+        }
+        if (violated) {
+            buddy_audit_flag(ctx, idx);
+        }
+    }
+}
+
+/*
+ * Verifies that the virtual tail (the rightmost leaves) is fully reserved.
+ * The live allocator marks whole buddy blocks via binary decomposition, so
+ * a terminal full node may cover several virtual leaves whose own fields
+ * stay clear. A free block anywhere in the virtual region is corruption.
+ */
+static void buddy_audit_validate_virtual(struct buddy_audit_ctx *ctx,
+        size_t idx, size_t depth) {
+    size_t field_bits = ctx->order - depth + 1;
+    size_t status = buddy_audit_node_status(ctx, idx, depth);
+    size_t span_leaves = buddy_audit_two_to(ctx->order - depth);
+    size_t first_leaf = (idx - buddy_audit_two_to(depth - 1)) * span_leaves;
+
+    if (first_leaf + span_leaves <= ctx->real_leaves) {
+        return; /* wholly inside the real arena */
+    }
+
+    if (first_leaf >= ctx->real_leaves) {
+        /* Wholly inside the virtual region. */
+        if (status == field_bits) {
+            return; /* terminal reservation covering the whole subtree */
+        }
+        if (status == 0) {
+            buddy_audit_flag(ctx, idx); /* virtual block left unreserved */
+            return;
+        }
+        /* Partial ancestor: the reservation sits further down. */
+    }
+
+    if (depth == ctx->order) {
+        if (status != 1) {
+            buddy_audit_flag(ctx, idx);
+        }
+        return;
+    }
+    buddy_audit_validate_virtual(ctx, idx * 2, depth + 1);
+    buddy_audit_validate_virtual(ctx, idx * 2 + 1, depth + 1);
+}
+
+/*
+ * In-order partition walk. Terminal nodes are free blocks or single
+ * whole-block allocations; a full node backed by full children is descended
+ * so independent allocations are never merged. Recursion depth is the tree
+ * height, the only auxiliary storage the audit needs.
+ */
+static void buddy_audit_partition(struct buddy_audit_ctx *ctx,
+        size_t idx, size_t depth) {
+    size_t field_bits = ctx->order - depth + 1;
+    size_t status = buddy_audit_node_status(ctx, idx, depth);
+    size_t span_leaves = buddy_audit_two_to(ctx->order - depth);
+    size_t first_leaf = (idx - buddy_audit_two_to(depth - 1)) * span_leaves;
+    int terminal;
+
+    if (first_leaf >= ctx->real_leaves) {
+        return; /* virtual-only subtree, never published as a user block */
+    }
+
+    if (status == 0) {
+        terminal = 1; /* maximal mergeable free buddy block */
+    } else if (status != field_bits) {
+        terminal = 0; /* partially used */
+    } else if (depth == ctx->order) {
+        terminal = 1; /* allocated leaf */
+    } else {
+        size_t left = buddy_audit_node_status(ctx, idx * 2, depth + 1);
+        size_t right = buddy_audit_node_status(ctx, idx * 2 + 1, depth + 1);
+        /* Both children clear means one allocation covers this node. */
+        terminal = (left == 0 && right == 0);
+    }
+
+    if (!terminal) {
+        buddy_audit_partition(ctx, idx * 2, depth + 1);
+        buddy_audit_partition(ctx, idx * 2 + 1, depth + 1);
+        return;
+    }
+
+    /* A full node may straddle the real/virtual boundary; clamp it. */
+    if (first_leaf + span_leaves > ctx->real_leaves) {
+        span_leaves = ctx->real_leaves - first_leaf;
+    }
+
+    ctx->required++;
+    if (status == 0) {
+        ctx->free_bytes += span_leaves * ctx->alignment;
+    } else {
+        ctx->allocated_bytes += span_leaves * ctx->alignment;
+    }
+    if (ctx->publish) {
+        ctx->spans[ctx->published].offset = first_leaf * ctx->alignment;
+        ctx->spans[ctx->published].size = span_leaves * ctx->alignment;
+        ctx->spans[ctx->published].kind = (status == 0)
+            ? BUDDY_AUDIT_FREE : BUDDY_AUDIT_ALLOCATED;
+        ctx->published++;
+    }
+}
+
+buddy_audit_status buddy_audit_image(const void *image, size_t image_bytes,
+        size_t arena_bytes, size_t alignment,
+        buddy_audit_span *spans, size_t capacity, buddy_audit_report *report) {
+
+    const unsigned char *img;
+    size_t expected_order, expected_size, expected_total_bits, expected_bitset_bytes;
+    size_t expected_sfo_words, expected_upper;
+    size_t hdr_memory_size, hdr_alignment, hdr_flags, tree_order, tree_upper, tree_sfo;
+    uint8_t tree_flags;
+    size_t depth, sfo_index;
+    const unsigned char *tree_base, *bits_base, *sfo_base;
+    size_t effective, virtual_slots, leaf_count, real_leaves;
+    size_t row_offset = 0;
+    struct buddy_audit_ctx ctx;
+
+    if (report == NULL || image == NULL) {
+        return BUDDY_AUDIT_INVALID;
+    }
+    if (capacity && spans == NULL) {
+        report->required = 0;
+        report->allocated_bytes = 0;
+        report->free_bytes = 0;
+        report->error_node = 0;
+        return BUDDY_AUDIT_INVALID;
+    }
+
+    /* Trusted geometry validation. */
+    if (alignment < sizeof(size_t) || alignment == 0 ||
+            buddy_audit_ceiling_pow2(alignment) != alignment ||
+            arena_bytes == 0 || (arena_bytes % alignment) != 0 ||
+            arena_bytes > (SIZE_MAX / 2)) {
+        report->required = 0;
+        report->allocated_bytes = 0;
+        report->free_bytes = 0;
+        report->error_node = 0;
+        return BUDDY_AUDIT_INVALID;
+    }
+
+    expected_order = buddy_audit_highest_bit(
+        buddy_audit_ceiling_pow2(arena_bytes / alignment));
+    if (expected_order == 0 || expected_order > BUDDY_AUDIT_MAX_ORDER) {
+        report->required = 0;
+        report->allocated_bytes = 0;
+        report->free_bytes = 0;
+        report->error_node = 0;
+        return BUDDY_AUDIT_INVALID;
+    }
+    expected_total_bits = buddy_audit_total_bits(expected_order);
+    expected_bitset_bytes = buddy_audit_bitset_bytes(expected_total_bits);
+    if (expected_bitset_bytes % sizeof(size_t)) {
+        expected_bitset_bytes += expected_bitset_bytes % sizeof(size_t);
+    }
+    expected_sfo_words = expected_order + 2;
+    expected_size = sizeof(struct buddy) + sizeof(struct buddy_tree)
+        + expected_bitset_bytes + expected_sfo_words * sizeof(size_t);
+    expected_upper = buddy_audit_two_to(expected_order);
+
+    /* Length checks come before any image byte is read. */
+    if (image_bytes < expected_size) {
+        report->required = 0;
+        report->allocated_bytes = 0;
+        report->free_bytes = 0;
+        report->error_node = 0;
+        return BUDDY_AUDIT_TRUNCATED;
+    }
+    /* Extra trailing image bytes are deliberately ignored. */
+
+    img = (const unsigned char *) image;
+
+    /* struct buddy header. The arena pointer union (bytes 16..23) is ignored. */
+    hdr_memory_size = buddy_audit_load_size(img);
+    hdr_alignment = buddy_audit_load_size(img + sizeof(size_t));
+    hdr_flags = buddy_audit_load_size(img + 3 * sizeof(size_t));
+
+    tree_base = img + sizeof(struct buddy);
+    tree_upper = buddy_audit_load_size(tree_base);
+    tree_sfo = buddy_audit_load_size(tree_base + sizeof(size_t));
+    tree_order = buddy_audit_load_u8(tree_base + 2 * sizeof(size_t));
+    tree_flags = buddy_audit_load_u8(tree_base + 2 * sizeof(size_t) + 1);
+
+    /*
+     * Header and tree-head integrity against the trusted geometry.
+     * Standard external mode only: the relative-mode flag must be clear,
+     * and change tracking must be disabled in both the buddy and tree flags.
+     */
+    if (hdr_memory_size != arena_bytes || hdr_alignment != alignment ||
+            hdr_flags != 0 || tree_order != expected_order ||
+            tree_upper != expected_upper ||
+            tree_sfo != (expected_bitset_bytes / sizeof(size_t)) + 1 ||
+            (tree_flags & (uint8_t) BUDDY_TREE_CHANGE_TRACKING) != 0) {
+        report->required = 0;
+        report->allocated_bytes = 0;
+        report->free_bytes = 0;
+        report->error_node = 0;
+        return BUDDY_AUDIT_CORRUPT;
+    }
+
+    bits_base = tree_base + sizeof(struct buddy_tree);
+    /*
+     * The cache table is placed at a size_t-word-aligned offset
+     * (size_for_order_offset words past the bitset start). When the rounded
+     * bitset length is not itself word aligned, padding bytes sit between
+     * the bitset and the table, so the validated head offset locates it.
+     */
+    sfo_base = bits_base + tree_sfo * sizeof(size_t);
+
+    /*
+     * Verify the size-for-order offset cache, recomputed from geometry.
+     * sfo_base lands on the reserved leading word, so cache entry i sits
+     * i words past it.
+     */
+    for (sfo_index = 0; sfo_index <= expected_order; sfo_index++) {
+        size_t level;
+        size_t expected = 0;
+        size_t multi = 1;
+        size_t actual;
+        for (level = expected_order; level != sfo_index; level--) {
+            expected += level * multi;
+            multi *= 2;
+        }
+        actual = buddy_audit_load_size(sfo_base
+            + sfo_index * sizeof(size_t));
+        if (actual != expected) {
+            report->required = 0;
+            report->allocated_bytes = 0;
+            report->free_bytes = 0;
+            report->error_node = 0;
+            return BUDDY_AUDIT_CORRUPT;
+        }
+    }
+
+    /*
+     * Linear pass over every node field: each must be a canonical unary
+     * encoding (low set bits followed by clear bits). Row offsets are
+     * accumulated cumulatively and retained for the later traversals.
+     */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.bits = bits_base;
+    ctx.order = expected_order;
+    ctx.upper = expected_upper;
+    ctx.alignment = alignment;
+    for (depth = 1; depth <= expected_order; depth++) {
+        size_t field_bits = expected_order - depth + 1;
+        size_t row_start = buddy_audit_two_to(depth - 1);
+        size_t row_end = buddy_audit_two_to(depth);
+        size_t idx;
+        ctx.row_offsets[depth] = row_offset;
+        for (idx = row_start; idx < row_end; idx++) {
+            size_t local_index = idx - row_start;
+            size_t location = row_offset + field_bits * local_index;
+            size_t status = 0;
+            if (!buddy_audit_read_node(bits_base, location, field_bits, &status)) {
+                buddy_audit_flag(&ctx, idx);
+            }
+        }
+        row_offset += field_bits * (row_end - row_start);
+    }
+
+    effective = buddy_audit_ceiling_pow2(arena_bytes);
+    leaf_count = effective / alignment;
+    virtual_slots = (effective - arena_bytes) / alignment;
+    real_leaves = leaf_count - virtual_slots;
+    ctx.real_leaves = real_leaves;
+
+    /* Summary invariants and virtual-tail reservation (O(height) stack). */
+    buddy_audit_validate(&ctx, 1, 1);
+    if (virtual_slots) {
+        buddy_audit_validate_virtual(&ctx, 1, 1);
+    }
+
+    if (ctx.corrupt) {
+        report->required = 0;
+        report->allocated_bytes = 0;
+        report->free_bytes = 0;
+        report->error_node = ctx.error_node;
+        return BUDDY_AUDIT_CORRUPT;
+    }
+
+    /*
+     * Statistics pass first; spans are published only on a second walk once
+     * the capacity is known to suffice, so a NO_SPACE result never touches
+     * the caller's array.
+     */
+    ctx.publish = 0;
+    buddy_audit_partition(&ctx, 1, 1);
+
+    report->required = ctx.required;
+    report->allocated_bytes = ctx.allocated_bytes;
+    report->free_bytes = ctx.free_bytes;
+    report->error_node = 0;
+
+    if (ctx.required > capacity) {
+        return BUDDY_AUDIT_NO_SPACE;
+    }
+
+    ctx.spans = spans;
+    ctx.capacity = capacity;
+    ctx.published = 0;
+    ctx.publish = 1;
+    buddy_audit_partition(&ctx, 1, 1);
+
+    return BUDDY_AUDIT_OK;
+}
+
 
 #ifdef __cplusplus
 #ifndef BUDDY_CPP_MANGLED
