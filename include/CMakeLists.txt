@@ -55,6 +55,7 @@ SET(CORE_INC_FILES
 	PolyVox/PagedVolume.h
 	PolyVox/PagedVolume.inl
 	PolyVox/PagedVolumeChunk.inl
+	PolyVox/PagedVolumeReadView.h
 	PolyVox/PagedVolumeSampler.inl
 	PolyVox/Picking.h
 	PolyVox/Picking.inl

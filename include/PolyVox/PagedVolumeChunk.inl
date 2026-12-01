@@ -31,7 +31,7 @@ namespace PolyVox
 	PagedVolume<VoxelType>::Chunk::Chunk(Vector3DInt32 v3dPosition, uint16_t uSideLength, Pager* pPager)
 		:m_uChunkLastAccessed(0)
 		, m_bDataModified(true)
-		, m_tData(0)
+		, m_pBlock()
 		, m_uSideLength(0)
 		, m_uSideLengthPower(0)
 		, m_pPager(pPager)
@@ -40,13 +40,12 @@ namespace PolyVox
 		POLYVOX_ASSERT(m_pPager, "No valid pager supplied to chunk constructor.");
 		POLYVOX_ASSERT(uSideLength <= 256, "Chunk side length cannot be greater than 256.");
 
-		// Compute the side length               
+		// Compute the side length
 		m_uSideLength = uSideLength;
 		m_uSideLengthPower = logBase2(uSideLength);
 
-		// Allocate the data
-		const uint32_t uNoOfVoxels = m_uSideLength * m_uSideLength * m_uSideLength;
-		m_tData = new VoxelType[uNoOfVoxels];
+		// Allocate the data block. The pager writes into it through getData().
+		m_pBlock.reset(new Block(m_uSideLength));
 
 		// Pass the chunk to the Pager to give it a chance to initialise it with any data
 		// From the coordinates of the chunk we deduce the coordinates of the contained voxels.
@@ -70,6 +69,14 @@ namespace PolyVox
 	{
 		if (m_bDataModified && m_pPager)
 		{
+			// Pager implementations are allowed to modify the chunk's data while writing it
+			// out. If a snapshot still shares this version, give the pager a private copy so
+			// that the captured values can never be changed by paging.
+			if (m_pBlock.use_count() > 1)
+			{
+				m_pBlock.reset(new Block(*m_pBlock));
+			}
+
 			// From the coordinates of the chunk we deduce the coordinates of the contained voxels.
 			Vector3DInt32 v3dLower = m_v3dChunkSpacePosition * static_cast<int32_t>(m_uSideLength);
 			Vector3DInt32 v3dUpper = v3dLower + Vector3DInt32(m_uSideLength - 1, m_uSideLength - 1, m_uSideLength - 1);
@@ -78,35 +85,35 @@ namespace PolyVox
 			m_pPager->pageOut(Region(v3dLower, v3dUpper), this);
 		}
 
-		delete[] m_tData;
-		m_tData = 0;
+		// The block is released when the last shared reference (volume or snapshot) is gone.
+		m_pBlock.reset();
 	}
 
 	template <typename VoxelType>
 	VoxelType* PagedVolume<VoxelType>::Chunk::getData(void) const
 	{
-		return m_tData;
+		return m_pBlock->getData();
 	}
 
 	template <typename VoxelType>
 	uint32_t PagedVolume<VoxelType>::Chunk::getDataSizeInBytes(void) const
 	{
-		return m_uSideLength * m_uSideLength * m_uSideLength * sizeof(VoxelType);
+		return m_pBlock->getDataSizeInBytes();
 	}
 
 	template <typename VoxelType>
 	VoxelType PagedVolume<VoxelType>::Chunk::getVoxel(uint32_t uXPos, uint32_t uYPos, uint32_t uZPos) const
 	{
-		// This code is not usually expected to be called by the user, with the exception of when implementing paging 
+		// This code is not usually expected to be called by the user, with the exception of when implementing paging
 		// of uncompressed data. It's a performance critical code path so we use asserts rather than exceptions.
 		POLYVOX_ASSERT(uXPos < m_uSideLength, "Supplied position is outside of the chunk");
 		POLYVOX_ASSERT(uYPos < m_uSideLength, "Supplied position is outside of the chunk");
 		POLYVOX_ASSERT(uZPos < m_uSideLength, "Supplied position is outside of the chunk");
-		POLYVOX_ASSERT(m_tData, "No uncompressed data - chunk must be decompressed before accessing voxels.");
+		POLYVOX_ASSERT(m_pBlock, "No voxel data - chunk must be initialised before accessing voxels.");
 
 		uint32_t index = morton256_x[uXPos] | morton256_y[uYPos] | morton256_z[uZPos];
 
-		return m_tData[index];
+		return m_pBlock->getData()[index];
 	}
 
 	template <typename VoxelType>
@@ -123,11 +130,11 @@ namespace PolyVox
 		POLYVOX_ASSERT(uXPos < m_uSideLength, "Supplied position is outside of the chunk");
 		POLYVOX_ASSERT(uYPos < m_uSideLength, "Supplied position is outside of the chunk");
 		POLYVOX_ASSERT(uZPos < m_uSideLength, "Supplied position is outside of the chunk");
-		POLYVOX_ASSERT(m_tData, "No uncompressed data - chunk must be decompressed before accessing voxels.");
+		POLYVOX_ASSERT(m_pBlock, "No voxel data - chunk must be initialised before accessing voxels.");
 
 		uint32_t index = morton256_x[uXPos] | morton256_y[uYPos] | morton256_z[uZPos];
 
-		m_tData[index] = tValue;
+		m_pBlock->getData()[index] = tValue;
 
 		this->m_bDataModified = true;
 	}
@@ -161,6 +168,12 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Chunk::changeLinearOrderingToMorton(void)
 	{
+		// Reordering rewrites the whole block, so make sure it is not shared with a snapshot.
+		if (m_pBlock.use_count() > 1)
+		{
+			m_pBlock.reset(new Block(*m_pBlock));
+		}
+
 		VoxelType* pTempBuffer = new VoxelType[m_uSideLength * m_uSideLength * m_uSideLength];
 
 		// We should prehaps restructure this loop. From: https://fgiesen.wordpress.com/2011/01/17/texture-tiling-and-swizzling/
@@ -181,12 +194,12 @@ namespace PolyVox
 				{
 					uint32_t uLinearIndex = x + y * m_uSideLength + z * m_uSideLength * m_uSideLength;
 					uint32_t uMortonIndex = morton256_x[x] | morton256_y[y] | morton256_z[z];
-					pTempBuffer[uMortonIndex] = m_tData[uLinearIndex];
+					pTempBuffer[uMortonIndex] = m_pBlock->getData()[uLinearIndex];
 				}
 			}
 		}
 
-		std::memcpy(m_tData, pTempBuffer, getDataSizeInBytes());
+		std::memcpy(m_pBlock->getData(), pTempBuffer, getDataSizeInBytes());
 
 		delete[] pTempBuffer;
 	}
@@ -196,6 +209,12 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Chunk::changeMortonOrderingToLinear(void)
 	{
+		// Reordering rewrites the whole block, so make sure it is not shared with a snapshot.
+		if (m_pBlock.use_count() > 1)
+		{
+			m_pBlock.reset(new Block(*m_pBlock));
+		}
+
 		VoxelType* pTempBuffer = new VoxelType[m_uSideLength * m_uSideLength * m_uSideLength];
 		for (uint16_t z = 0; z < m_uSideLength; z++)
 		{
@@ -205,12 +224,12 @@ namespace PolyVox
 				{
 					uint32_t uLinearIndex = x + y * m_uSideLength + z * m_uSideLength * m_uSideLength;
 					uint32_t uMortonIndex = morton256_x[x] | morton256_y[y] | morton256_z[z];
-					pTempBuffer[uLinearIndex] = m_tData[uMortonIndex];
+					pTempBuffer[uLinearIndex] = m_pBlock->getData()[uMortonIndex];
 				}
 			}
 		}
 
-		std::memcpy(m_tData, pTempBuffer, getDataSizeInBytes());
+		std::memcpy(m_pBlock->getData(), pTempBuffer, getDataSizeInBytes());
 
 		delete[] pTempBuffer;
 	}

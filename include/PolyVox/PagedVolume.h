@@ -26,6 +26,9 @@
 #define __PolyVox_PagedVolume_H__
 
 #include "BaseVolume.h"
+#ifndef SWIG
+#include "PagedVolumeReadView.h"
+#endif
 #include "Region.h"
 #include "Vector.h"
 
@@ -41,12 +44,17 @@
 
 namespace PolyVox
 {
+#ifndef SWIG
+	template <typename _VoxelType>
+	class PagedVolumeReadView;
+#endif
+
 	/// This class provide a volume implementation which avoids storing all the data in memory at all times. Instead it breaks the volume
 	/// down into a set of chunks and moves these into and out of memory on demand. This means it is much more memory efficient than the
 	/// RawVolume, but may also be slower and is more complicated We encourage uses to work with RawVolume initially, and then switch to
 	/// PagedVolume once they have a larger application and/or a better understanding of PolyVox.
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-	/// 
+	///
 	/// The PagedVolume makes use of a Pager which defines the source and/or destination for data paged into and out of memory. PolyVox
 	/// comes with an example FilePager though users can also implement their own approaches. For example, the Pager could instead stream
 	/// data from a network connection or generate it procedurally on demand.
@@ -58,6 +66,13 @@ namespace PolyVox
 	class PagedVolume : public BaseVolume<VoxelType>
 	{
 	public:
+#ifndef SWIG
+		/// The immutable voxel storage for a chunk version (shared with read-only snapshots).
+		typedef PagedVolumeBlock<VoxelType> Block;
+		/// A copyable, movable, read-only view of a Region captured by snapshot().
+		typedef PagedVolumeReadView<VoxelType> ReadView;
+#endif
+
 		/// The PagedVolume stores it data as a set of Chunk instances which can be loaded and unloaded as memory requirements dictate.
 		class Chunk;
 		/// The Pager class is responsible for the loading and unloading of Chunks, and can be subclassed by the user.
@@ -100,7 +115,14 @@ namespace PolyVox
 			uint32_t calculateSizeInBytes(void);
 			static uint32_t calculateSizeInBytes(uint32_t uSideLength);
 
-			VoxelType* m_tData;
+			// The voxel elements live in an immutable, reference-counted block. Chunks which are
+			// not shared by any snapshot own the only reference. A snapshot takes additional
+			// references to the block, and PagedVolume modifies the voxel data through
+			// copy-on-write when the block is shared.
+#ifndef SWIG
+			std::shared_ptr<Block> m_pBlock;
+#endif
+
 			uint16_t m_uSideLength;
 			uint8_t m_uSideLengthPower;
 			Pager* m_pPager;
@@ -190,11 +212,23 @@ namespace PolyVox
 
 		private:
 			//Other current position information
-			VoxelType* mCurrentVoxel;
+			mutable VoxelType* mCurrentVoxel;
 
-			uint16_t m_uXPosInChunk;
-			uint16_t m_uYPosInChunk;
-			uint16_t m_uZPosInChunk;
+			// These are mutable because a const read must be able to re-resolve the voxel
+			// pointer after copy-on-write moved the chunk's data block.
+			mutable uint16_t m_uXPosInChunk;
+			mutable uint16_t m_uYPosInChunk;
+			mutable uint16_t m_uZPosInChunk;
+
+			// Generation of the volume's block storage when this pointer was resolved.
+			mutable uint64_t m_uResolvedGeneration;
+
+			// Recomputes mCurrentVoxel from the current position (non-const work on mutable state).
+			void updateCurrentVoxel(void) const;
+			// Recomputes the pointer if copy-on-write detached a block since it was resolved.
+			void refreshCurrentVoxel(void) const;
+			// Refreshes if needed and returns the pointer into the current block.
+			VoxelType* currentVoxel(void) const;
 
 			// This should ideally be const, but that prevent automatic generation of an assignment operator (https://goo.gl/Sn7KpZ).
 			// We could provide one manually, but it's currently unused so there is no real test for if it works. I'm putting
@@ -225,6 +259,32 @@ namespace PolyVox
 		/// Removes all voxels from memory
 		void flushAll();
 
+		/// Captures the closed Region as an immutable, copyable, movable read-only view.
+		///
+		/// The call runs on the scene thread like every other PagedVolume operation. When it
+		/// returns, the view holds the voxel values which were current at that moment and is
+		/// independent of this volume: later writes, prefetching, eviction and flushAll() do not
+		/// change it, and destroying the volume or its Pager is safe while the view is alive.
+		/// Capturing shares the resident chunk blocks rather than copying elements. The volume
+		/// copies a block only when a shared block is first modified; repeated writes to that
+		/// version do not copy again. A chunk is loaded on demand while capturing, so a Region
+		/// covering more chunks than the resident-cache budget is still captured completely.
+		///
+		/// The captured Region is the view's read boundary. Reading outside it, directly or
+		/// through a Sampler peek, throws std::out_of_range and never consults this volume or
+		/// the Pager. It is the caller's responsibility to capture the extraction Region plus
+		/// the neighbourhood which the extractor needs; extraction then uses its own Region
+		/// for face ownership and mesh offset.
+		///
+		/// Threading: after this call returns, any number of threads may read the view (each
+		/// with its own Sampler) while this volume continues to be used on the scene thread.
+		/// A Sampler points at one particular view object and must not outlive it. Historical
+		/// blocks held by views count as extra memory outside the resident-cache budget; they
+		/// are never paged back out, and releasing the last view never calls the Pager.
+#ifndef SWIG
+		ReadView snapshot(Region region) const;
+#endif
+
 		/// Calculates approximatly how many bytes of memory the volume is currently using.
 		uint32_t calculateSizeInBytes(void);
 
@@ -239,6 +299,10 @@ namespace PolyVox
 		bool canReuseLastAccessedChunk(int32_t iChunkX, int32_t iChunkY, int32_t iChunkZ) const;
 		Chunk* getChunk(int32_t uChunkX, int32_t uChunkY, int32_t uChunkZ) const;
 
+		// Copy-on-write hook. This makes the chunk's block exclusive to the volume before
+		// its voxel elements are modified, so that snapshots keep their captured version.
+		void detachBlock(Chunk* pChunk);
+
 		// Storing these properties individually has proved to be faster than keeping
 		// them in a Vector3DInt32 as it avoids constructions and comparison overheads.
 		// They are also at the start of the class in the hope that they will be pulled
@@ -249,6 +313,10 @@ namespace PolyVox
 		mutable Chunk* m_pLastAccessedChunk = nullptr;
 
 		mutable uint32_t m_uTimestamper = 0;
+
+		// Incremented whenever copy-on-write detaches a chunk's data block. Samplers use it
+		// to notice that a cached voxel pointer may no longer point into the block.
+		mutable uint64_t m_uBlockGeneration = 0;
 
 		uint32_t m_uChunkCountLimit = 0;
 

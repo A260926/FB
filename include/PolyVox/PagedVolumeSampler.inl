@@ -48,7 +48,13 @@ namespace PolyVox
 
 	template <typename VoxelType>
 	PagedVolume<VoxelType>::Sampler::Sampler(PagedVolume<VoxelType>* volume)
-		:BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >(volume), m_uChunkSideLengthMinusOne(volume->m_uChunkSideLength - 1)
+		:BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >(volume)
+		, mCurrentVoxel(nullptr)
+		, m_uXPosInChunk(0)
+		, m_uYPosInChunk(0)
+		, m_uZPosInChunk(0)
+		, m_uResolvedGeneration(volume->m_uBlockGeneration)
+		, m_uChunkSideLengthMinusOne(volume->m_uChunkSideLength - 1)
 	{
 	}
 
@@ -60,7 +66,7 @@ namespace PolyVox
 	template <typename VoxelType>
 	VoxelType PagedVolume<VoxelType>::Sampler::getVoxel(void) const
 	{
-		return *mCurrentVoxel;
+		return *currentVoxel();
 	}
 
 	template <typename VoxelType>
@@ -75,27 +81,52 @@ namespace PolyVox
 		// Base version updates position and validity flags.
 		BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >::setPosition(xPos, yPos, zPos);
 
-		// Then we update the voxel pointer
+		updateCurrentVoxel();
+	}
+
+	template <typename VoxelType>
+	void PagedVolume<VoxelType>::Sampler::updateCurrentVoxel(void) const
+	{
 		const int32_t uXChunk = this->mXPosInVolume >> this->mVolume->m_uChunkSideLengthPower;
 		const int32_t uYChunk = this->mYPosInVolume >> this->mVolume->m_uChunkSideLengthPower;
 		const int32_t uZChunk = this->mZPosInVolume >> this->mVolume->m_uChunkSideLengthPower;
 
-		m_uXPosInChunk = static_cast<uint16_t>(this->mXPosInVolume - (uXChunk << this->mVolume->m_uChunkSideLengthPower));
-		m_uYPosInChunk = static_cast<uint16_t>(this->mYPosInVolume - (uYChunk << this->mVolume->m_uChunkSideLengthPower));
-		m_uZPosInChunk = static_cast<uint16_t>(this->mZPosInVolume - (uZChunk << this->mVolume->m_uChunkSideLengthPower));
+		// Masking is equivalent to subtracting the chunk base but avoids shifting a
+		// negative chunk coordinate (undefined behaviour in C++14).
+		m_uXPosInChunk = static_cast<uint16_t>(this->mXPosInVolume & this->mVolume->m_iChunkMask);
+		m_uYPosInChunk = static_cast<uint16_t>(this->mYPosInVolume & this->mVolume->m_iChunkMask);
+		m_uZPosInChunk = static_cast<uint16_t>(this->mZPosInVolume & this->mVolume->m_iChunkMask);
 
-		uint32_t uVoxelIndexInChunk = morton256_x[m_uXPosInChunk] | morton256_y[m_uYPosInChunk] | morton256_z[m_uZPosInChunk];
+		const uint32_t uVoxelIndexInChunk = morton256_x[m_uXPosInChunk] | morton256_y[m_uYPosInChunk] | morton256_z[m_uZPosInChunk];
 
-		auto pCurrentChunk = this->mVolume->canReuseLastAccessedChunk(uXChunk, uYChunk, uZChunk) ?
+		const Chunk* pCurrentChunk = this->mVolume->canReuseLastAccessedChunk(uXChunk, uYChunk, uZChunk) ?
 			this->mVolume->m_pLastAccessedChunk : this->mVolume->getChunk(uXChunk, uYChunk, uZChunk);
 
-		mCurrentVoxel = pCurrentChunk->m_tData + uVoxelIndexInChunk;
+		mCurrentVoxel = pCurrentChunk->m_pBlock->getData() + uVoxelIndexInChunk;
+		m_uResolvedGeneration = this->mVolume->m_uBlockGeneration;
 	}
 
 	template <typename VoxelType>
-	bool PagedVolume<VoxelType>::Sampler::setVoxel(VoxelType tValue)
+	void PagedVolume<VoxelType>::Sampler::refreshCurrentVoxel(void) const
 	{
-		//Need to think what effect this has on any existing iterators.
+		if (m_uResolvedGeneration != this->mVolume->m_uBlockGeneration)
+		{
+			updateCurrentVoxel();
+		}
+	}
+
+	template <typename VoxelType>
+	VoxelType* PagedVolume<VoxelType>::Sampler::currentVoxel(void) const
+	{
+		refreshCurrentVoxel();
+		return mCurrentVoxel;
+	}
+
+	template <typename VoxelType>
+	bool PagedVolume<VoxelType>::Sampler::setVoxel(VoxelType /*tValue*/)
+	{
+		//Writing through a raw pointer would bypass the volume's copy-on-write handling,
+		//which is why this is not implemented. Use PagedVolume::setVoxel() instead.
 		POLYVOX_THROW(not_implemented, "This function cannot be used on PagedVolume samplers.");
 		return false;
 	}
@@ -103,6 +134,10 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Sampler::movePositiveX(void)
 	{
+		// Refresh before changing the position, so a copy-on-write detach is resolved
+		// against the position this cached pointer actually belongs to.
+		refreshCurrentVoxel();
+
 		// Base version updates position and validity flags.
 		BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >::movePositiveX();
 
@@ -123,6 +158,8 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Sampler::movePositiveY(void)
 	{
+		refreshCurrentVoxel();
+
 		// Base version updates position and validity flags.
 		BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >::movePositiveY();
 
@@ -143,6 +180,8 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Sampler::movePositiveZ(void)
 	{
+		refreshCurrentVoxel();
+
 		// Base version updates position and validity flags.
 		BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >::movePositiveZ();
 
@@ -163,6 +202,8 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Sampler::moveNegativeX(void)
 	{
+		refreshCurrentVoxel();
+
 		// Base version updates position and validity flags.
 		BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >::moveNegativeX();
 
@@ -183,6 +224,8 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Sampler::moveNegativeY(void)
 	{
+		refreshCurrentVoxel();
+
 		// Base version updates position and validity flags.
 		BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >::moveNegativeY();
 
@@ -203,6 +246,8 @@ namespace PolyVox
 	template <typename VoxelType>
 	void PagedVolume<VoxelType>::Sampler::moveNegativeZ(void)
 	{
+		refreshCurrentVoxel();
+
 		// Base version updates position and validity flags.
 		BaseVolume<VoxelType>::template Sampler< PagedVolume<VoxelType> >::moveNegativeZ();
 
@@ -225,7 +270,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_NEG_Y(this->m_uYPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + NEG_Y_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + NEG_Y_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume - 1, this->mZPosInVolume - 1);
 	}
@@ -235,7 +280,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_NEG_Y(this->m_uYPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + NEG_Y_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + NEG_Y_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume - 1, this->mZPosInVolume);
 	}
@@ -245,7 +290,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_NEG_Y(this->m_uYPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + NEG_Y_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + NEG_Y_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume - 1, this->mZPosInVolume + 1);
 	}
@@ -255,7 +300,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume, this->mZPosInVolume - 1);
 	}
@@ -265,7 +310,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume, this->mZPosInVolume);
 	}
@@ -275,7 +320,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume, this->mZPosInVolume + 1);
 	}
@@ -285,7 +330,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_POS_Y(this->m_uYPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + POS_Y_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + POS_Y_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume + 1, this->mZPosInVolume - 1);
 	}
@@ -295,7 +340,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_POS_Y(this->m_uYPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + POS_Y_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + POS_Y_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume + 1, this->mZPosInVolume);
 	}
@@ -305,7 +350,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_X(this->m_uXPosInChunk) && CAN_GO_POS_Y(this->m_uYPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_X_DELTA + POS_Y_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + NEG_X_DELTA + POS_Y_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume - 1, this->mYPosInVolume + 1, this->mZPosInVolume + 1);
 	}
@@ -317,7 +362,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_Y(this->m_uYPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_Y_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + NEG_Y_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume - 1, this->mZPosInVolume - 1);
 	}
@@ -327,7 +372,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_Y(this->m_uYPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_Y_DELTA);
+			return *(currentVoxel() + NEG_Y_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume - 1, this->mZPosInVolume);
 	}
@@ -337,7 +382,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_Y(this->m_uYPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_Y_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + NEG_Y_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume - 1, this->mZPosInVolume + 1);
 	}
@@ -347,7 +392,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + NEG_Z_DELTA);
+			return *(currentVoxel() + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume, this->mZPosInVolume - 1);
 	}
@@ -355,7 +400,7 @@ namespace PolyVox
 	template <typename VoxelType>
 	VoxelType PagedVolume<VoxelType>::Sampler::peekVoxel0px0py0pz(void) const
 	{
-		return *mCurrentVoxel;
+		return *currentVoxel();
 	}
 
 	template <typename VoxelType>
@@ -363,7 +408,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_Z_DELTA);
+			return *(currentVoxel() + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume, this->mZPosInVolume + 1);
 	}
@@ -373,7 +418,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_Y(this->m_uYPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_Y_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + POS_Y_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume + 1, this->mZPosInVolume - 1);
 	}
@@ -383,7 +428,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_Y(this->m_uYPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_Y_DELTA);
+			return *(currentVoxel() + POS_Y_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume + 1, this->mZPosInVolume);
 	}
@@ -393,7 +438,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_Y(this->m_uYPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_Y_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + POS_Y_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume, this->mYPosInVolume + 1, this->mZPosInVolume + 1);
 	}
@@ -405,7 +450,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_NEG_Y(this->m_uYPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + NEG_Y_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + NEG_Y_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume - 1, this->mZPosInVolume - 1);
 	}
@@ -415,7 +460,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_NEG_Y(this->m_uYPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + NEG_Y_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + NEG_Y_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume - 1, this->mZPosInVolume);
 	}
@@ -425,7 +470,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_NEG_Y(this->m_uYPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + NEG_Y_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + NEG_Y_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume - 1, this->mZPosInVolume + 1);
 	}
@@ -435,7 +480,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume, this->mZPosInVolume - 1);
 	}
@@ -445,7 +490,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA);
+			return *(currentVoxel() + POS_X_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume, this->mZPosInVolume);
 	}
@@ -455,7 +500,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume, this->mZPosInVolume + 1);
 	}
@@ -465,7 +510,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_POS_Y(this->m_uYPosInChunk) && CAN_GO_NEG_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + POS_Y_DELTA + NEG_Z_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + POS_Y_DELTA + NEG_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume + 1, this->mZPosInVolume - 1);
 	}
@@ -475,7 +520,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_POS_Y(this->m_uYPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + POS_Y_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + POS_Y_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume + 1, this->mZPosInVolume);
 	}
@@ -485,7 +530,7 @@ namespace PolyVox
 	{
 		if (CAN_GO_POS_X(this->m_uXPosInChunk) && CAN_GO_POS_Y(this->m_uYPosInChunk) && CAN_GO_POS_Z(this->m_uZPosInChunk))
 		{
-			return *(mCurrentVoxel + POS_X_DELTA + POS_Y_DELTA + POS_Z_DELTA);
+			return *(currentVoxel() + POS_X_DELTA + POS_Y_DELTA + POS_Z_DELTA);
 		}
 		return this->mVolume->getVoxel(this->mXPosInVolume + 1, this->mYPosInVolume + 1, this->mZPosInVolume + 1);
 	}

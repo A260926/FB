@@ -2,6 +2,18 @@ Changes for PolyVox version 0.3
 ===============================
 This release has focused on... (some introduction here).
 
+PagedVolume snapshots
+---------------------
+* New PagedVolume::snapshot(Region) returns an immutable, copyable, movable PagedVolumeReadView.
+* Capturing already-resident chunks shares their voxel blocks; a block is copied on the first
+  write to a version still held by a view (copy-on-write), and repeated writes do not copy again.
+* Views may be read concurrently from worker threads while the scene thread keeps editing,
+  flushing and even destroying the volume. Reads outside the captured Region throw
+  std::out_of_range and never consult the volume or the Pager.
+* The view implements the Volume protocol used by extractCubicMesh and extractCubicMeshCustom.
+* Historical blocks held by views live outside the resident-cache budget, never pin chunks, and
+  are never written back to the Pager.
+
 *** Quick braindump of some changes ***
 
  * SimpleVolume is now PagedVolume (slightly slower but can go larger).

@@ -153,11 +153,15 @@ namespace PolyVox
 		const int32_t chunkY = uYPos >> m_uChunkSideLengthPower;
 		const int32_t chunkZ = uZPos >> m_uChunkSideLengthPower;
 
-		const uint16_t xOffset = static_cast<uint16_t>(uXPos - (chunkX << m_uChunkSideLengthPower));
-		const uint16_t yOffset = static_cast<uint16_t>(uYPos - (chunkY << m_uChunkSideLengthPower));
-		const uint16_t zOffset = static_cast<uint16_t>(uZPos - (chunkZ << m_uChunkSideLengthPower));
+		const uint16_t xOffset = static_cast<uint16_t>(uXPos & m_iChunkMask);
+		const uint16_t yOffset = static_cast<uint16_t>(uYPos & m_iChunkMask);
+		const uint16_t zOffset = static_cast<uint16_t>(uZPos & m_iChunkMask);
 
 		auto pChunk = canReuseLastAccessedChunk(chunkX, chunkY, chunkZ) ? m_pLastAccessedChunk : getChunk(chunkX, chunkY, chunkZ);
+
+		// A snapshot may share this chunk's block. Give this chunk its own copy before
+		// modifying it so that the captured version stays unchanged.
+		detachBlock(pChunk);
 
 		pChunk->setVoxel(xOffset, yOffset, zOffset, tValue);
 	}
@@ -226,6 +230,68 @@ namespace PolyVox
 			m_arrayChunks[uIndex] = nullptr;
 		}
 	}
+
+	////////////////////////////////////////////////////////////////////////////////
+	/// Captures the closed Region as an immutable, copyable, movable read-only view.
+	/// Chunks whose blocks are already resident are shared, not copied. Any chunk needed by
+	/// the Region which is not resident is loaded through the Pager on this (scene) thread,
+	/// and the resulting version is retained by the view regardless of the cache budget.
+	////////////////////////////////////////////////////////////////////////////////
+	template <typename VoxelType>
+	typename PagedVolume<VoxelType>::ReadView PagedVolume<VoxelType>::snapshot(Region region) const
+	{
+		POLYVOX_THROW_IF(!region.isValid(), std::invalid_argument, "Region passed to PagedVolume::snapshot() is not valid.");
+
+		ReadView view(region, m_uChunkSideLength, m_uChunkSideLengthPower);
+
+		// Convert the region bounds into chunk-space coordinates. Shifting is equivalent to
+		// division by a power of two and behaves consistently for negative coordinates.
+		const int32_t iLowerChunkX = region.getLowerX() >> m_uChunkSideLengthPower;
+		const int32_t iLowerChunkY = region.getLowerY() >> m_uChunkSideLengthPower;
+		const int32_t iLowerChunkZ = region.getLowerZ() >> m_uChunkSideLengthPower;
+		const int32_t iUpperChunkX = region.getUpperX() >> m_uChunkSideLengthPower;
+		const int32_t iUpperChunkY = region.getUpperY() >> m_uChunkSideLengthPower;
+		const int32_t iUpperChunkZ = region.getUpperZ() >> m_uChunkSideLengthPower;
+
+		// Touch every chunk which the Region overlaps. getChunk() loads missing chunks
+		// one at a time, so the cache budget never truncates the captured Region.
+		for (int32_t iChunkZ = iLowerChunkZ; iChunkZ <= iUpperChunkZ; ++iChunkZ)
+		{
+			for (int32_t iChunkY = iLowerChunkY; iChunkY <= iUpperChunkY; ++iChunkY)
+			{
+				for (int32_t iChunkX = iLowerChunkX; iChunkX <= iUpperChunkX; ++iChunkX)
+				{
+					const Chunk* pChunk = getChunk(iChunkX, iChunkY, iChunkZ);
+
+					// Taking another shared reference is the whole capture step: no voxel
+					// elements are copied here.
+					view.addBlock(iChunkX, iChunkY, iChunkZ, pChunk->m_pBlock);
+				}
+			}
+		}
+
+		return view;
+	}
+
+	////////////////////////////////////////////////////////////////////////////////
+	/// Ensures the chunk owns the only reference to its block before its voxels are
+	/// modified. The Pager never observes the shared block for a chunk; only the volume
+	/// creates it. When a block is shared with one or more snapshots, the elements are
+	/// copied once into a privately owned block and the chunk (not the snapshots) switches
+	/// to the new copy. Repeated writes then find the block unshared and do not copy again.
+	////////////////////////////////////////////////////////////////////////////////
+	template <typename VoxelType>
+	void PagedVolume<VoxelType>::detachBlock(Chunk* pChunk)
+	{
+		if (pChunk->m_pBlock.use_count() > 1)
+		{
+			pChunk->m_pBlock.reset(new Block(*pChunk->m_pBlock));
+
+			// Any sampler which cached a pointer into the previous block must re-resolve it.
+			++m_uBlockGeneration;
+		}
+	}
+
 
 	template <typename VoxelType>
 	bool PagedVolume<VoxelType>::canReuseLastAccessedChunk(int32_t iChunkX, int32_t iChunkY, int32_t iChunkZ) const
