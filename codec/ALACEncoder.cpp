@@ -31,6 +31,7 @@
 #include <string.h>
 
 #include "ALACEncoder.h"
+#include "ALACNearLossless.h"
 
 #include "aglib.h"
 #include "dplib.h"
@@ -112,7 +113,10 @@ ALACEncoder::ALACEncoder() :
 
 	mTotalBytesGenerated( 0 ),
 	mAvgBitRate( 0 ),
-	mMaxFrameBytes( 0 )
+	mMaxFrameBytes( 0 ),
+	mNearLosslessError( 0 ),
+	mNearLosslessBeam( 1 ),
+	mInitialized( false )
 {
 	// overrides
 	mFrameSize = kALACDefaultFrameSize;
@@ -1030,6 +1034,30 @@ int32_t ALACEncoder::Encode(AudioFormatDescription theInputFormat, AudioFormatDe
 
 	numFrames = *ioNumBytes/theInputFormat.mBytesPerPacket;
 
+	// near lossless mode is mono-only and bypasses every legacy path
+	if ( mNearLosslessError > 0 )
+	{
+		if ( (theInputFormat.mChannelsPerFrame != 1) ||
+			 (theInputFormat.mBytesPerPacket != 2) ||
+			 (theInputFormat.mBitsPerChannel != 16) )
+			return kALAC_ParamError;
+		if ( (numFrames < 8) || (numFrames > mFrameSize) )
+			return kALAC_ParamError;
+
+		uint32_t outputBytes = 0;
+		status = ALACNearLosslessEncodeMonoPacket( theWriteBuffer, mMaxOutputBytes,
+												   (const int16_t *) theReadBuffer, numFrames,
+												   mFrameSize, mNearLosslessError,
+												   mNearLosslessBeam, &outputBytes );
+		if ( status != ALAC_noErr )
+			return status;
+
+		*ioNumBytes = (int32_t) outputBytes;
+		mTotalBytesGenerated += outputBytes;
+		mMaxFrameBytes = MAX( mMaxFrameBytes, outputBytes );
+		return ALAC_noErr;
+	}
+
 	// create a bit buffer structure pointing to our output buffer
 	BitBufferInit( &bitstream, theWriteBuffer, mMaxOutputBytes );
 
@@ -1245,13 +1273,33 @@ void ALACEncoder::GetMagicCookie(void * outCookie, uint32_t * ioSize)
 }
 
 /*
+	SetNearLossless()
+	- configure the bounded-error mono encoder
+	- must be called before InitializeEncoder(); an invalid request returns
+	  kALAC_ParamError and leaves the previous configuration untouched
+*/
+int32_t ALACEncoder::SetNearLossless( unsigned maxError, unsigned beamWidth )
+{
+	if ( mInitialized )
+		return kALAC_ParamError;
+	if ( maxError > 3 )
+		return kALAC_ParamError;
+	if ( (beamWidth < 1) || (beamWidth > 64) )
+		return kALAC_ParamError;
+
+	mNearLosslessError = maxError;
+	mNearLosslessBeam = beamWidth;
+	return ALAC_noErr;
+}
+
+/*
 	InitializeEncoder()
 	- initialize the encoder component with the current config
 */
 int32_t ALACEncoder::InitializeEncoder(AudioFormatDescription theOutputFormat)
 {
 	int32_t			status;
-    
+
     mOutputSampleRate = theOutputFormat.mSampleRate;
     mNumChannels = theOutputFormat.mChannelsPerFrame;
     switch(theOutputFormat.mFormatFlags)
@@ -1271,6 +1319,16 @@ int32_t ALACEncoder::InitializeEncoder(AudioFormatDescription theOutputFormat)
         default:
             break;
     }
+
+	// near lossless only exists for 16-bit signed mono and needs a frame
+	// length between 8 and 4096 samples
+	if ( mNearLosslessError > 0 )
+	{
+		if ( (mBitDepth != 16) || (mNumChannels != 1) )
+			return kALAC_ParamError;
+		if ( (mFrameSize < 8) || (mFrameSize > 4096) )
+			return kALAC_ParamError;
+	}
 
 	// set up default encoding parameters and state
 	// - note: mFrameSize is set in the constructor or via SetFrameSize() which must be called before this routine
@@ -1315,6 +1373,8 @@ int32_t ALACEncoder::InitializeEncoder(AudioFormatDescription theOutputFormat)
 	}
 
 Exit:
+	if ( status == ALAC_noErr )
+		mInitialized = true;
 	return status;
 }
 

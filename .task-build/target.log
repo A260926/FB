@@ -1,0 +1,17 @@
+CASE predictor full_scale_initial_differential checks=24
+CASE predictor coefficient_update_early_stop checks=4
+GROUP predictor cases=2 checks=28 COMPLETE
+CASE entropy prefix_cost_matches_block checks=32
+CASE entropy zero_run_then_signed_nonzero checks=28
+CASE entropy escape_and_truncated_remainders checks=4103
+GROUP entropy cases=3 checks=4163 COMPLETE
+CASE packets invalid_settings checks=21
+CASE packets unsupported_formats checks=12
+CASE packets failure_retry_is_stateless checks=139
+CASE packets sequential_long_and_short checks=32
+CASE packets interleaved_instances checks=17
+CASE packets silence_and_high_entropy checks=12
+CASE packets disabled_legacy_bytes checks=943
+CASE packets shortest_packet_and_error_tiebreak checks=22
+GROUP packets cases=8 checks=1198 COMPLETE
+TARGET_COMPLETE cases=13

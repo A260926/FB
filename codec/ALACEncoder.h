@@ -43,6 +43,13 @@ class ALACEncoder
 
 		void				SetFastMode( bool fast ) { mFastMode = fast; };
 
+		// Bounded-error (near lossless) mode for 16-bit signed mono PCM.
+		// maxError is the largest allowed per-sample absolute error (0..3);
+		// beamWidth is the number of retained search paths (1..64).
+		// This must be called *before* InitializeEncoder(); maxError == 0
+		// (the default) leaves every existing code path byte-for-byte intact.
+		int32_t				SetNearLossless( unsigned maxError, unsigned beamWidth );
+
 		// this must be called *before* InitializeEncoder()
 		void				SetFrameSize( uint32_t frameSize ) { mFrameSize = frameSize; };
 
@@ -88,5 +95,10 @@ class ALACEncoder
         uint32_t                  mFrameSize;
         uint32_t                  mMaxOutputBytes;
         uint32_t                  mNumChannels;
-        uint32_t                  mOutputSampleRate;		
+        uint32_t                  mOutputSampleRate;
+
+		// near lossless configuration, fixed before InitializeEncoder()
+		uint32_t					mNearLosslessError;
+		uint32_t					mNearLosslessBeam;
+		bool						mInitialized;
 };
