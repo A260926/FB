@@ -110,6 +110,23 @@ class ShaderSoft {
     return ret / 255.f;
   }
 
+  // 线性光色彩链采样入口：按采样器当前绑定纹理的模式返回真正的线性浮点 RGBA。
+  // Legacy 模式下与上面的 texture()/255 数值完全一致；Linear/SRGB 在过滤前完成解码。
+  static inline glm::vec4 textureColor(Sampler2DSoft<RGBA> *sampler, glm::vec2 coord) {
+    return sampler->textureColor2D(coord);
+  }
+
+  static inline glm::vec4 textureColorLod(Sampler2DSoft<RGBA> *sampler, glm::vec2 coord, float lod = 0.f) {
+    return sampler->textureColor2DLod(coord, lod);
+  }
+
+  static inline glm::vec4 textureColorLodOffset(Sampler2DSoft<RGBA> *sampler,
+                                                glm::vec2 coord,
+                                                float lod,
+                                                glm::ivec2 offset) {
+    return sampler->textureColor2DLodOffset(coord, lod, offset);
+  }
+
  public:
   ShaderBuiltin *gl = nullptr;
   std::function<float(BaseSampler<RGBA> *)> texLodFunc;

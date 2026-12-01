@@ -73,7 +73,7 @@ class TextureImageSoft {
     return levels[level];
   }
 
-  void generateMipmap(bool sample = true);
+  void generateMipmap(bool sample = true, ColorSpaceMode colorMode = ColorSpace_Legacy);
 
  public:
   std::vector<std::shared_ptr<ImageBufferSoft<T>>> levels;
@@ -128,7 +128,8 @@ class TextureSoft : public Texture {
       images_[i].levels[0] = std::make_shared<ImageBufferSoft<T>>(buffers[i]);
 
       if (useMipmaps) {
-        images_[i].generateMipmap();
+        // 新模式下按线性浮点过滤权重生成 mip，并逐层编码为 RGBA8
+        images_[i].generateMipmap(true, getColorSpaceMode());
       }
     }
   }
@@ -138,7 +139,7 @@ class TextureSoft : public Texture {
       image.levels.resize(1);
       image.levels[0] = std::make_shared<ImageBufferSoft<T>>(width, height, multiSample ? SOFT_MS_CNT : 1);
       if (useMipmaps) {
-        image.generateMipmap(false);
+        image.generateMipmap(false, getColorSpaceMode());
       }
     }
   }

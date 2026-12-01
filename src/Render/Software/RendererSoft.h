@@ -114,6 +114,10 @@ class RendererSoft : public Renderer {
   std::shared_ptr<ImageBufferSoft<RGBA>> fboColor_ = nullptr;
   std::shared_ptr<ImageBufferSoft<float>> fboDepth_ = nullptr;
 
+  // 当前颜色附件的色彩链模式，每次 beginRenderPass/draw 从 FrameBuffer 重新读取，
+  // 切换目标或附件后不会沿用上一个目标的模式。
+  ColorSpaceMode targetColorSpace_ = ColorSpace_Legacy;
+
   std::vector<VertexHolder> vertexes_;
   std::vector<PrimitiveHolder> primitives_;
 

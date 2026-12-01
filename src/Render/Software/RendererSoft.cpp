@@ -68,11 +68,21 @@ void RendererSoft::beginRenderPass(std::shared_ptr<FrameBuffer> &frameBuffer, co
   fboColor_ = fbo_->getColorBuffer();
   fboDepth_ = fbo_->getDepthBuffer();
 
+  // 目标色彩链在本次真实绑定开始时读取，切换 FrameBuffer/附件/模式后立即生效
+  targetColorSpace_ = fbo_->getColorAttachmentColorSpace();
+
   if (states.colorFlag && fboColor_) {
-    RGBA color = RGBA(states.clearColor.r * 255,
-                      states.clearColor.g * 255,
-                      states.clearColor.b * 255,
-                      states.clearColor.a * 255);
+    RGBA color;
+    if (targetColorSpace_ == ColorSpace_Legacy) {
+      // 旧字节链：clearColor 直接 *255 截断量化，保持原值
+      color = RGBA(states.clearColor.r * 255,
+                    states.clearColor.g * 255,
+                    states.clearColor.b * 255,
+                    states.clearColor.a * 255);
+    } else {
+      // Linear/SRGB 目标的 clearColor 按线性值解释，按目标模式编码为 RGBA8
+      color = colorEncodeBytes(states.clearColor, targetColorSpace_);
+    }
     if (fboColor_->multiSample) {
       fboColor_->bufferMs4x->setAll(glm::tvec4<RGBA>(color));
     } else {
@@ -140,6 +150,7 @@ void RendererSoft::draw() {
 
   fboColor_ = fbo_->getColorBuffer();
   fboDepth_ = fbo_->getDepthBuffer();
+  targetColorSpace_ = fbo_->getColorAttachmentColorSpace();
   primitiveType_ = renderState_->primitiveType;
 
   if (fboColor_) {
@@ -365,13 +376,39 @@ void RendererSoft::processPerSampleOperations(int x, int y, float depth, const g
     return;
   }
 
-  glm::vec4 color_clamp = glm::clamp(color, 0.f, 1.f);
+  if (targetColorSpace_ == ColorSpace_Legacy) {
+    // 旧字节链：保持原有 clamp -> 字节归一化目的色混合 -> *255 截断写入，行为不变
+    glm::vec4 color_clamp = glm::clamp(color, 0.f, 1.f);
 
-  // color blending
-  processColorBlending(x, y, color_clamp, sample);
+    // color blending
+    processColorBlending(x, y, color_clamp, sample);
 
-  // write final color to fbo
-  setFrameColor(x, y, color_clamp * 255.f, sample);
+    // write final color to fbo
+    setFrameColor(x, y, color_clamp * 255.f, sample);
+    return;
+  }
+
+  // 新线性光链：Shader 输出的 FragColor 处于线性空间。
+  glm::vec4 linearColor = glm::clamp(color, 0.f, 1.f);
+
+  if (renderState_->blend) {
+    // 读取目的颜色时按目标模式解码：Linear 只归一化，SRGB 先解码目的 RGB；alpha 始终 /255。
+    glm::vec4 dstLinear = glm::vec4(0.f);
+    RGBA *dstPtr = getFrameColor(x, y, sample);
+    if (dstPtr) {
+      dstLinear = colorDecodeBytes(*dstPtr, targetColorSpace_);
+    }
+
+    // 沿用原有混合因子与混合函数，在线性域完成现有混合
+    linearColor = calcBlendColor(linearColor, dstLinear, renderState_->blendParams);
+
+    // RGB 和 alpha 最后夹到 [0,1]
+    linearColor = glm::clamp(linearColor, 0.f, 1.f);
+  }
+
+  // 按目标模式编码并沿用原字节量化规则写入（1x 缓冲或 4x 的每个细样本）
+  RGBA outColor = colorEncodeBytes(linearColor, targetColorSpace_);
+  setFrameColor(x, y, outColor, sample);
 }
 
 bool RendererSoft::processDepthTest(int x, int y, float depth, int sample, bool skipWrite) {
@@ -834,6 +871,11 @@ void RendererSoft::rasterizationPixelQuad(PixelQuadContext &quad) {
     // sample coverage
     auto &builtIn = quad.shaderProgram->getShaderBuiltin();
 
+    // 片段 discard：不写颜色也不写深度（early-Z 预测试以 skipWrite 方式执行，未写深度）
+    if (builtIn.discard) {
+      continue;
+    }
+
     // per-sample operations
     if (pixel.sampleCount > 1) {
       for (int idx = 0; idx < pixel.sampleCount; idx++) {
@@ -885,21 +927,36 @@ void RendererSoft::multiSampleResolve() {
   auto *srcPtr = fboColor_->bufferMs4x->getRawDataPtr();
   auto *dstPtr = fboColor_->buffer->getRawDataPtr();
 
+  // resolve 使用本次 draw 读取的目标模式；任务按行并行，模式按值捕获
+  const ColorSpaceMode resolveMode = targetColorSpace_;
+
   for (size_t row = 0; row < fboColor_->height; row++) {
     auto *rowSrc = srcPtr + row * fboColor_->width;
     auto *rowDst = dstPtr + row * fboColor_->width;
 #ifdef RASTER_MULTI_THREAD
-    threadPool_.pushTask([&, rowSrc, rowDst](int thread_id) {
+    threadPool_.pushTask([&, rowSrc, rowDst, resolveMode](int thread_id) {
 #endif
       auto *src = rowSrc;
       auto *dst = rowDst;
       for (size_t idx = 0; idx < fboColor_->width; idx++) {
-        glm::vec4 color(0.f);
-        for (int i = 0; i < fboColor_->sampleCnt; i++) {
-          color += (glm::vec4) (*src)[i];
+        if (resolveMode == ColorSpace_Legacy) {
+          // 旧 resolve：直接对 RGBA 字节做浮点均值后按原截断规则写回
+          glm::vec4 color(0.f);
+          for (int i = 0; i < fboColor_->sampleCnt; i++) {
+            color += (glm::vec4) (*src)[i];
+          }
+          color /= fboColor_->sampleCnt;
+          *dst = color;
+        } else {
+          // 新链 resolve：先把每个细样本按目标模式解码到线性浮点，在线性域求均值，
+          // 再按目标模式编码量化到结果图；不能平均 sRGB 字节，也不能漏转/重复转。
+          glm::vec4 linearColor(0.f);
+          for (int i = 0; i < fboColor_->sampleCnt; i++) {
+            linearColor += colorDecodeBytes((*src)[i], resolveMode);
+          }
+          linearColor /= fboColor_->sampleCnt;
+          *dst = colorEncodeBytes(linearColor, resolveMode);
         }
-        color /= fboColor_->sampleCnt;
-        *dst = color;
         src++;
         dst++;
       }

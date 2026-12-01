@@ -7,6 +7,7 @@
 #pragma once
 
 #include <functional>
+#include <type_traits>
 #include "TextureSoft.h"
 
 namespace SoftGL {
@@ -30,6 +31,19 @@ class BaseSampler {
   static void sampleBufferBilinear(Buffer<T> *buffer_out, Buffer<T> *buffer_in, T border);
   static T samplePixelBilinear(Buffer<T> *buffer, glm::vec2 uv, WrapMode wrap, T border);
 
+  // ---- 线性光色彩链（仅 T == RGBA 实例化）----
+  // 与旧字节路径使用完全相同的取样位置、权重、LOD/offset/wrap/border 规则，
+  // 区别只是每个纹素先按 colorMode_ 解码为线性浮点 RGBA，双线性/层间混合全程不回落字节。
+  glm::vec4 textureColorImpl(TextureImageSoft<T> *tex, glm::vec2 &uv, float lod, glm::ivec2 offset);
+  static glm::vec4 colorSampleNearest(Buffer<T> *buffer, glm::vec2 &uv, WrapMode wrap,
+                                      glm::ivec2 &offset, glm::vec4 border, ColorSpaceMode mode);
+  static glm::vec4 colorSampleBilinear(Buffer<T> *buffer, glm::vec2 &uv, WrapMode wrap,
+                                       glm::ivec2 &offset, glm::vec4 border, ColorSpaceMode mode);
+  static glm::vec4 colorPixelWithWrapMode(Buffer<T> *buffer, int x, int y, WrapMode wrap,
+                                         glm::vec4 border, ColorSpaceMode mode);
+  static glm::vec4 colorSamplePixelBilinear(Buffer<T> *buffer, glm::vec2 uv, WrapMode wrap,
+                                            glm::vec4 border, ColorSpaceMode mode);
+
   inline void setWrapMode(int wrap_mode) {
     wrapMode_ = (WrapMode) wrap_mode;
   }
@@ -38,11 +52,20 @@ class BaseSampler {
     filterMode_ = (FilterMode) filter_mode;
   }
 
+  inline void setColorSpaceMode(ColorSpaceMode mode) {
+    colorMode_ = mode;
+  }
+
+  inline ColorSpaceMode getColorSpaceMode() const {
+    return colorMode_;
+  }
+
   inline void setLodFunc(std::function<float(BaseSampler<T> *)> *func) {
     lodFunc_ = func;
   }
 
-  static void generateMipmaps(TextureImageSoft<T> *tex, bool sample);
+  static void generateMipmaps(TextureImageSoft<T> *tex, bool sample,
+                              ColorSpaceMode colorMode = ColorSpace_Legacy);
 
  protected:
   T borderColor_;
@@ -53,6 +76,7 @@ class BaseSampler {
   bool useMipmaps = false;
   WrapMode wrapMode_ = Wrap_CLAMP_TO_EDGE;
   FilterMode filterMode_ = Filter_LINEAR;
+  ColorSpaceMode colorMode_ = ColorSpace_Legacy;
   std::function<float(BaseSampler<T> *)> *lodFunc_ = nullptr;
 };
 
@@ -82,12 +106,26 @@ class BaseSampler2D : public BaseSampler<T> {
     return BaseSampler<T>::textureImpl(tex_, uv, lod, offset);
   }
 
+  // 线性光色彩链入口：返回真正的线性浮点 RGBA（0..1）。
+  glm::vec4 textureColor2DImpl(glm::vec2 &uv, float bias = 0.f) {
+    float lod = bias;
+    if (BaseSampler<T>::useMipmaps && BaseSampler<T>::lodFunc_) {
+      lod += (*BaseSampler<T>::lodFunc_)(this);
+    }
+    return textureColor2DLodImpl(uv, lod);
+  }
+
+  glm::vec4 textureColor2DLodImpl(glm::vec2 &uv, float lod = 0.f,
+                                  glm::ivec2 offset = glm::ivec2(0)) {
+    return BaseSampler<T>::textureColorImpl(tex_, uv, lod, offset);
+  }
+
  private:
   TextureImageSoft<T> *tex_ = nullptr;
 };
 
 template<typename T>
-void BaseSampler<T>::generateMipmaps(TextureImageSoft<T> *tex, bool sample) {
+void BaseSampler<T>::generateMipmaps(TextureImageSoft<T> *tex, bool sample, ColorSpaceMode colorMode) {
   int width = tex->getWidth();
   int height = tex->getHeight();
 
@@ -104,15 +142,199 @@ void BaseSampler<T>::generateMipmaps(TextureImageSoft<T> *tex, bool sample) {
     return;
   }
 
+  if constexpr (std::is_same_v<T, RGBA>) {
+    if (colorMode != ColorSpace_Legacy) {
+      // 新模式：沿用既有空间过滤权重，先解码到线性浮点过滤，再按该模式编码为本层 RGBA8。
+      for (int i = 1; i < tex->levels.size(); i++) {
+        auto *dst = tex->levels[i]->buffer.get();
+        auto *src = tex->levels[i - 1]->buffer.get();
+        float ratio_x = (float) src->getWidth() / (float) dst->getWidth();
+        float ratio_y = (float) src->getHeight() / (float) dst->getHeight();
+        glm::vec2 delta = 0.5f * glm::vec2(ratio_x, ratio_y);
+        for (int y = 0; y < (int) dst->getHeight(); y++) {
+          for (int x = 0; x < (int) dst->getWidth(); x++) {
+            glm::vec2 uv = glm::vec2((float) x * ratio_x, (float) y * ratio_y) + delta;
+            glm::vec4 linear = colorSamplePixelBilinear(src, uv, Wrap_CLAMP_TO_EDGE,
+                                                        glm::vec4(0.f), colorMode);
+            dst->set(x, y, colorEncodeBytes(linear, colorMode));
+          }
+        }
+      }
+      return;
+    }
+  }
+
   for (int i = 1; i < tex->levels.size(); i++) {
     BaseSampler<T>::sampleBufferBilinear(tex->levels[i]->buffer.get(), tex->levels[i - 1]->buffer.get(), T(0));
   }
 }
 
 template<typename T>
-void TextureImageSoft<T>::generateMipmap(bool sample) {
-  BaseSampler<T>::generateMipmaps(this, sample);
+void TextureImageSoft<T>::generateMipmap(bool sample, ColorSpaceMode colorMode) {
+  BaseSampler<T>::generateMipmaps(this, sample, colorMode);
 }
+
+template<typename T>
+glm::vec4 BaseSampler<T>::textureColorImpl(TextureImageSoft<T> *tex,
+                                           glm::vec2 &uv,
+                                           float lod,
+                                           glm::ivec2 offset) {
+  if constexpr (std::is_same_v<T, RGBA>) {
+    // Legacy：完整复用旧字节取样实现，再做与 ShaderSoft::texture 相同的 /255 归一化，
+    // 保证旧六种过滤方式的结果逐值不变。
+    if (colorMode_ == ColorSpace_Legacy) {
+      T legacy = textureImpl(tex, uv, lod, offset);
+      return colorDecodeBytes(legacy, ColorSpace_Legacy);
+    }
+
+    if (tex == nullptr || tex->empty()) {
+      return glm::vec4(0.f);
+    }
+
+    // 边界色沿用现有 BorderColor 枚举（borderColor_ 为枚举对应的字节 RGBA），
+    // 先按目标模式解码为线性浮点 RGBA，再参与过滤。
+    glm::vec4 border = colorDecodeBytes(borderColor_, colorMode_);
+
+    if (filterMode_ == Filter_NEAREST) {
+      return colorSampleNearest(tex->levels[0]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+    }
+    if (filterMode_ == Filter_LINEAR) {
+      return colorSampleBilinear(tex->levels[0]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+    }
+
+    // mipmaps：层级选择规则与 textureImpl 完全一致
+    int max_level = (int) tex->levels.size() - 1;
+
+    if (filterMode_ == Filter_NEAREST_MIPMAP_NEAREST || filterMode_ == Filter_LINEAR_MIPMAP_NEAREST) {
+      int level = glm::clamp((int) glm::ceil(lod + 0.5f) - 1, 0, max_level);
+      if (filterMode_ == Filter_NEAREST_MIPMAP_NEAREST) {
+        return colorSampleNearest(tex->levels[level]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+      } else {
+        return colorSampleBilinear(tex->levels[level]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+      }
+    }
+
+    if (filterMode_ == Filter_NEAREST_MIPMAP_LINEAR || filterMode_ == Filter_LINEAR_MIPMAP_LINEAR) {
+      int level_hi = glm::clamp((int) std::floor(lod), 0, max_level);
+      int level_lo = glm::clamp(level_hi + 1, 0, max_level);
+
+      glm::vec4 texel_hi, texel_lo;
+      if (filterMode_ == Filter_NEAREST_MIPMAP_LINEAR) {
+        texel_hi = colorSampleNearest(tex->levels[level_hi]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+      } else {
+        texel_hi = colorSampleBilinear(tex->levels[level_hi]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+      }
+
+      if (level_hi == level_lo) {
+        return texel_hi;
+      }
+
+      if (filterMode_ == Filter_NEAREST_MIPMAP_LINEAR) {
+        texel_lo = colorSampleNearest(tex->levels[level_lo]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+      } else {
+        texel_lo = colorSampleBilinear(tex->levels[level_lo]->buffer.get(), uv, wrapMode_, offset, border, colorMode_);
+      }
+
+      float f = glm::fract(lod);
+      // 层间混合在线性浮点域完成，中间不落回 RGBA 字节
+      return glm::mix(texel_hi, texel_lo, f);
+    }
+
+    return glm::vec4(0.f);
+  } else {
+    // 新色彩链不扩展到 FLOAT32 等其它 T
+    return glm::vec4(0.f);
+  }
+}
+
+template<typename T>
+glm::vec4 BaseSampler<T>::colorPixelWithWrapMode(Buffer<T> *buffer, int x, int y, WrapMode wrap,
+                                                 glm::vec4 border, ColorSpaceMode mode) {
+  int w = (int) buffer->getWidth();
+  int h = (int) buffer->getHeight();
+  switch (wrap) {
+    case Wrap_REPEAT: {
+      x = CoordMod(x, w);
+      y = CoordMod(y, h);
+      break;
+    }
+    case Wrap_MIRRORED_REPEAT: {
+      x = CoordMod(x, 2 * w);
+      y = CoordMod(y, 2 * h);
+
+      x -= w;
+      y -= h;
+
+      x = CoordMirror(x);
+      y = CoordMirror(y);
+
+      x = w - 1 - x;
+      y = h - 1 - y;
+      break;
+    }
+    case Wrap_CLAMP_TO_EDGE: {
+      if (x < 0) x = 0;
+      if (y < 0) y = 0;
+      if (x >= w) x = w - 1;
+      if (y >= h) y = h - 1;
+      break;
+    }
+    case Wrap_CLAMP_TO_BORDER: {
+      if (x < 0 || x >= w) return border;
+      if (y < 0 || y >= h) return border;
+      break;
+    }
+  }
+
+  T *ptr = buffer->get(x, y);
+  if (ptr) {
+    return colorDecodeBytes(*ptr, mode);
+  }
+  return glm::vec4(0.f);
+}
+
+template<typename T>
+glm::vec4 BaseSampler<T>::colorSampleNearest(Buffer<T> *buffer,
+                                             glm::vec2 &uv,
+                                             WrapMode wrap,
+                                             glm::ivec2 &offset,
+                                             glm::vec4 border,
+                                             ColorSpaceMode mode) {
+  glm::vec2 texUV = uv * glm::vec2(buffer->getWidth(), buffer->getHeight());
+  auto x = (int) glm::floor(texUV.x) + offset.x;
+  auto y = (int) glm::floor(texUV.y) + offset.y;
+
+  return colorPixelWithWrapMode(buffer, x, y, wrap, border, mode);
+}
+
+template<typename T>
+glm::vec4 BaseSampler<T>::colorSampleBilinear(Buffer<T> *buffer,
+                                              glm::vec2 &uv,
+                                              WrapMode wrap,
+                                              glm::ivec2 &offset,
+                                              glm::vec4 border,
+                                              ColorSpaceMode mode) {
+  glm::vec2 texUV = uv * glm::vec2(buffer->getWidth(), buffer->getHeight());
+  texUV.x += (float) offset.x;
+  texUV.y += (float) offset.y;
+  return colorSamplePixelBilinear(buffer, texUV, wrap, border, mode);
+}
+
+template<typename T>
+glm::vec4 BaseSampler<T>::colorSamplePixelBilinear(Buffer<T> *buffer, glm::vec2 uv, WrapMode wrap,
+                                                  glm::vec4 border, ColorSpaceMode mode) {
+  auto x = (int) glm::floor(uv.x - 0.5f);
+  auto y = (int) glm::floor(uv.y - 0.5f);
+
+  auto s1 = colorPixelWithWrapMode(buffer, x, y, wrap, border, mode);
+  auto s2 = colorPixelWithWrapMode(buffer, x + 1, y, wrap, border, mode);
+  auto s3 = colorPixelWithWrapMode(buffer, x, y + 1, wrap, border, mode);
+  auto s4 = colorPixelWithWrapMode(buffer, x + 1, y + 1, wrap, border, mode);
+
+  glm::vec2 f = glm::fract(uv - glm::vec2(0.5f));
+  return glm::mix(glm::mix(s1, s2, f.x), glm::mix(s3, s4, f.x), f.y);
+}
+
 
 template<typename T>
 T BaseSampler<T>::textureImpl(TextureImageSoft<T> *tex,
@@ -390,6 +612,7 @@ class Sampler2DSoft : public SamplerSoft {
     tex_->getBorderColor(sampler_.borderColor());
     sampler_.setFilterMode(tex_->getSamplerDesc().filterMin);
     sampler_.setWrapMode(tex_->getSamplerDesc().wrapS);
+    sampler_.setColorSpaceMode(tex_->getColorSpaceMode());
     sampler_.setImage(&tex_->getImage());
   }
 
@@ -411,6 +634,23 @@ class Sampler2DSoft : public SamplerSoft {
 
   inline T texture2DLodOffset(glm::vec2 coord, float lod, glm::ivec2 offset) {
     return sampler_.texture2DLodImpl(coord, lod, offset);
+  }
+
+  // 线性光色彩链：返回线性浮点 RGBA。Legacy 模式下与旧 texture2D()/255 数值一致。
+  inline glm::vec4 textureColor2D(glm::vec2 coord, float bias = 0.f) {
+    return sampler_.textureColor2DImpl(coord, bias);
+  }
+
+  inline glm::vec4 textureColor2DLod(glm::vec2 coord, float lod = 0.f) {
+    return sampler_.textureColor2DLodImpl(coord, lod);
+  }
+
+  inline glm::vec4 textureColor2DLodOffset(glm::vec2 coord, float lod, glm::ivec2 offset) {
+    return sampler_.textureColor2DLodImpl(coord, lod, offset);
+  }
+
+  inline ColorSpaceMode getColorSpaceMode() const {
+    return sampler_.getColorSpaceMode();
   }
 
  private:
