@@ -14,6 +14,11 @@ class GlslSymbol : public GlslSymbolOrStructMemberBase
 public:
 	GlslSymbol( const std::string &n, const std::string &s, const std::string &r, int id, EGlslSymbolType t, TPrecision precision, EGlslQualifier q, int as = 0 );
 
+	/// Returns the GLSL-safe form of an HLSL identifier: names that are GLSL reserved words
+	/// or built-ins are prefixed with "xlat_var". This is the same transformation applied to
+	/// GlslSymbol names, and is used by the bounded-recursion lowering to reference uniforms
+	/// and parameters from generated code.
+	static std::string getSafeIdentifier( const std::string &n );
 	bool getIsParameter() const { return isParameter; }
 	void setIsParameter( bool param ) { isParameter = param; }
 

@@ -13,6 +13,9 @@
 
 #include "../GLSLCodeGen/hlslCrossCompiler.h"
 #include "../GLSLCodeGen/hlslLinker.h"
+#include "../GLSLCodeGen/glslCommon.h"
+#include "../GLSLCodeGen/glslSymbol.h"
+#include "../GLSLCodeGen/boundedRecursion.h"
 
 #include "../Include/InitializeGlobals.h"
 #include "../Include/InitializeParseContext.h"
@@ -293,12 +296,14 @@ void C_DECL Hlsl2Glsl_DestructCompiler( ShHandle handle )
    delete handle;
 }
 
-int C_DECL Hlsl2Glsl_Parse(
+static int ParseInternal(
 	const ShHandle handle,
 	const char* shaderString,
 	ETargetVersion targetVersion,
 	Hlsl2Glsl_ParseCallbacks* callbacks,
-	unsigned options)
+	unsigned options,
+	bool boundedRecursion,
+	int maxDepth)
 {
    if (!InitThread())
       return 0;
@@ -350,8 +355,38 @@ int C_DECL Hlsl2Glsl_Parse(
 		if (options & ETranslateOpIntermediate)
 			ir_output_tree(parseContext.treeRoot, parseContext.infoSink);
 
-		compiler->TransformAST (parseContext.treeRoot);
-		compiler->ProduceGLSL (parseContext.treeRoot, targetVersion, options);
+		if (boundedRecursion)
+		{
+			BoundedRecursionResult brResult;
+			if (!LowerBoundedRecursion(compiler, parseContext.treeRoot, maxDepth,
+			                           parseContext.infoSink, brResult))
+			{
+				success = false;
+			}
+			else
+			{
+				compiler->GetLinker()->setLoweredRecursiveFunctions(brResult.loweredFunctions);
+				for (size_t ui = 0; ui < brResult.usedUniforms.size(); ++ui)
+				{
+					TIntermSymbol* usym = brResult.usedUniforms[ui];
+					HlslLinker::LoweredUniform lu;
+					lu.name = GlslSymbol::getSafeIdentifier(usym->getSymbol().c_str());
+					lu.semantic = (usym->getInfo() ? usym->getInfo()->getSemantic().c_str() : "");
+					lu.reg = (usym->getInfo() ? usym->getInfo()->getRegister().c_str() : "");
+					lu.type = (EShType)translateType(usym->getTypePointer());
+					lu.arraySize = usym->getTypePointer()->isArray() ? usym->getTypePointer()->getArraySize() : 0;
+					compiler->GetLinker()->addLoweredUniform(lu);
+				}
+				compiler->SetBoundedRecursion(true);
+				compiler->SetRecursionDepth(maxDepth);
+			}
+		}
+
+		if (success)
+		{
+			compiler->TransformAST (parseContext.treeRoot);
+			compiler->ProduceGLSL (parseContext.treeRoot, targetVersion, options);
+		}
    }
    else if (!success)
    {
@@ -382,6 +417,39 @@ int C_DECL Hlsl2Glsl_Parse(
    GlobalPoolAllocator.pop();
 
    return success ? 1 : 0;
+}
+
+int C_DECL Hlsl2Glsl_Parse(
+	const ShHandle handle,
+	const char* shaderString,
+	ETargetVersion targetVersion,
+	Hlsl2Glsl_ParseCallbacks* callbacks,
+	unsigned options)
+{
+	return ParseInternal(handle, shaderString, targetVersion, callbacks, options, false, 0);
+}
+
+int C_DECL Hlsl2Glsl_ParseBoundedRecursion(
+	const ShHandle handle,
+	const char* shaderString,
+	int maxDepth,
+	ETargetVersion targetVersion,
+	Hlsl2Glsl_ParseCallbacks* callbacks,
+	unsigned options)
+{
+	if (maxDepth < 1 || maxDepth > 64)
+	{
+		if (handle)
+		{
+			HlslCrossCompiler* compiler = handle;
+			compiler->infoSink.info.erase();
+			std::stringstream ss;
+			ss << "ERROR: bounded recursion depth " << maxDepth << " is outside [1,64]\n";
+			compiler->infoSink.info << ss.str();
+		}
+		return 0;
+	}
+	return ParseInternal(handle, shaderString, targetVersion, callbacks, options, true, maxDepth);
 }
 
 

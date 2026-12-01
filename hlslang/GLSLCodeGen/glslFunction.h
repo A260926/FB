@@ -60,6 +60,7 @@ public:
 	void endStatement() { if (inStatement) { *active << ";\n"; inStatement = false;}}
 
 	const std::string& getName() const { return name; }
+	void setName( const std::string& n ) { name = n; }
 	const std::string& getMangledName() const { return mangledName; }
 
 	EGlslSymbolType getReturnType() const { return returnType; }

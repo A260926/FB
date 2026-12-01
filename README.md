@@ -43,3 +43,49 @@ instead maybe a new cross-compiler will be made. Someday. Maybe.
 No optimizations are performed on the generated GLSL, so it is expected that your platform will have a decent GLSL compiler.
 Or, use [GLSL Optimizer](https://github.com/aras-p/glsl-optimizer), at Unity we use it to optimize shaders produced by HLSL2GLSL;
 gives a substantial performance boost on mobile platforms.
+
+
+Bounded recursive materials
+---------------------------
+
+GLSL 1.20 has no recursion, so a material whose helpers call themselves (directly or
+mutually) cannot be emitted as-is. `Hlsl2Glsl_ParseBoundedRecursion` accepts such a
+fragment material, rewrites every reachable recursive call component into a bounded,
+iterative frame machine while the typed AST is still alive, and leaves the result for the
+existing `Hlsl2Glsl_Translate` / `Hlsl2Glsl_GetShader` calls:
+
+```c
+Hlsl2Glsl_ParseBoundedRecursion(handle, source, /*maxDepth*/ 8,
+                                ETargetGLSL_120, /*callbacks*/ 0, /*options*/ 0);
+Hlsl2Glsl_Translate(handle, "main", ETargetGLSL_120, 0);
+const char* glsl = Hlsl2Glsl_GetShader(handle);
+```
+
+The generated GLSL contains one dispatcher per recursive component plus a fixed-size frame
+array; the function-call graph it produces is acyclic, and the depth limit only changes the
+frame-array bounds and budget constants - it never unrolls or duplicates the recursive code.
+Supported recursive values are `float`, `float2/3/4`, `int` and `bool` (scalars, locals and
+in-only value parameters), with ordinary arithmetic, constructors, swizzles, read-only
+uniforms, `if`, short-circuit operators, `for`/`while`/`do`, `break`/`continue` and early
+`return`. Recursion may be non-tail, mutual, and mixed with overloads and non-recursive
+helpers. Arrays, matrices, structs, `out`/`inout`, writable globals, textures, `discard` and
+screen derivatives are rejected with a positioned diagnostic if reached from a recursive
+component; unreachable functions are left alone.
+
+Semantics
+---------
+
+Lowered calls are by value: every in-flight invocation keeps its own copy of its parameters
+and locals in a separate frame, so a recursive call can never overwrite a suspended caller's
+operands (operands of an expression are evaluated left to right). `maxDepth` limits the total
+number of *simultaneously active* frames of lowered recursive components in one fragment;
+non-recursive helpers and the entry point do not count. Using exactly `maxDepth` frames
+succeeds. Attempting to push one frame more stops the lowered execution and forces the final
+`COLOR0` to exactly `(1, 0, 1, 1)` - no out-of-bounds frame write or uninitialised return
+read occurs. Everything else (frame stacks, the depth counter and the overflow flag) is
+reset at each fragment entry, so separate calls and successive fragments never inherit state.
+The internal frame storage is plain shader-local data, never a new host-visible uniform.
+
+Plain `Hlsl2Glsl_Parse` is unchanged: non-recursive shaders still translate byte-for-byte
+identically (source and reflection), and recursive input now fails cleanly with a diagnostic
+that names the offending call cycle instead of crashing.

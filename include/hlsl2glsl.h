@@ -258,6 +258,24 @@ SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_Parse(
 	unsigned options);
 
 
+/// Parse HLSL shader that may contain recursive helper functions, lowering every
+/// reachable recursive call component into a bounded, iterative frame machine
+/// instead of emitting mutually recursive GLSL functions.
+///
+/// The shader is expected to be a fragment material with a float4 entry point
+/// returning COLOR0; the lowered form targets GLSL 120. maxDepth must be in [1,64]
+/// and counts all simultaneously live frames of lowered recursive components in
+/// one invocation. If the frame budget is exceeded the fragment color becomes
+/// (1,0,1,1). Nonrecursive shaders take the exact same path as Hlsl2Glsl_Parse.
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_ParseBoundedRecursion(
+	const ShHandle handle,
+	const char* shaderString,
+	int maxDepth,
+	ETargetVersion targetVersion,
+	Hlsl2Glsl_ParseCallbacks* callbacks,
+	unsigned options);
+
+
 
 /// After parsing a HLSL shader, do the final translation to GLSL.
 SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_Translate(

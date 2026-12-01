@@ -384,16 +384,20 @@ GlslSymbol::GlslSymbol( const std::string &n, const std::string &s, const std::s
    isParameter(false),
    refCount(0)
 {
-	if (IsReservedGlslKeyword(n) || IsGlslBuiltin(n))
-	{
-		name = "xlat_var" + n;
-	}
+	name = getSafeIdentifier(name);
 	mangledName = name;
 
 	if (qual == EqtMutableUniform)
 		mutableMangledName = "xlat_mutable" + mangledName;
 	else
-		mutableMangledName = mangledName;   
+		mutableMangledName = mangledName;
+}
+
+std::string GlslSymbol::getSafeIdentifier( const std::string &n )
+{
+	if (IsReservedGlslKeyword(n) || IsGlslBuiltin(n))
+		return "xlat_var" + n;
+	return n;
 }
 
 

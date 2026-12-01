@@ -28,12 +28,20 @@ public:
    bool IsASTTransformed() const { return m_ASTTransformed; }
    bool IsGlslProduced() const { return m_GlslProduced; }
 
+   // Bounded-recursion mode support (see Hlsl2Glsl_ParseBoundedRecursion).
+   void SetBoundedRecursion(bool on) { m_BoundedRecursion = on; }
+   bool IsBoundedRecursion() const { return m_BoundedRecursion; }
+   void SetRecursionDepth(int depth) { m_RecursionDepth = depth; }
+   int GetRecursionDepth() const { return m_RecursionDepth; }
+
    HlslLinker* GetLinker() { return linker; }
 
 private:
 	EShLanguage language;
 	bool m_ASTTransformed;
 	bool m_GlslProduced;
+	bool m_BoundedRecursion;
+	int m_RecursionDepth;
 
 public:
 	HlslLinker* linker;

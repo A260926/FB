@@ -351,6 +351,7 @@ TGlslOutputTraverser::TGlslOutputTraverser(TInfoSink& i, std::vector<GlslFunctio
 	visitLoop = traverseLoop;
 	visitBranch = traverseBranch;
 	visitDeclaration = traverseDeclaration;
+	visitRawCode = traverseRawCode;
 	
 	TSourceLoc oneSourceLoc;
 	oneSourceLoc.file=NULL;
@@ -552,8 +553,28 @@ bool TGlslOutputTraverser::traverseDeclaration(bool preVisit, TIntermDeclaration
 }
 
 
-void TGlslOutputTraverser::traverseSymbol(TIntermSymbol *node, TIntermTraverser *it)
+void TGlslOutputTraverser::traverseRawCode(TIntermRawCode *node, TIntermTraverser *it)
 {
+	TGlslOutputTraverser* goit = static_cast<TGlslOutputTraverser*>(it);
+	GlslFunction *current = goit->current;
+	std::stringstream& out = current->getActiveOutput();
+
+	const std::string& text = node->getText();
+	if (!text.empty() && text[0] == '\n')
+	{
+		// A block of complete statements. Each already ends in its own newline and
+		// carries its own indentation/braces; emit verbatim.
+		out << text;
+	}
+	else
+	{
+		// A single complete statement to use in the current statement context.
+		current->beginStatement();
+		out << text;
+	}
+}
+
+void TGlslOutputTraverser::traverseSymbol(TIntermSymbol *node, TIntermTraverser *it){
 	TGlslOutputTraverser* goit = static_cast<TGlslOutputTraverser*>(it);
 	GlslFunction *current = goit->current;
 	std::stringstream& out = current->getActiveOutput();
@@ -1440,7 +1461,7 @@ bool TGlslOutputTraverser::traverseAggregate( bool preVisit, TIntermAggregate *n
       {
          GlslFunction *func = new GlslFunction( node->getPlainName().c_str(), node->getName().c_str(),
                                                 translateType(node->getTypePointer()), goit->m_UsePrecision?node->getPrecision():EbpUndefined,
-											   node->getSemantic().c_str(), node->getLine()); 
+											   node->getSemantic().c_str(), node->getLine());
          if (func->getReturnType() == EgstStruct)
          {
             GlslStruct *s = goit->createStructFromType( node->getTypePointer());
@@ -1449,8 +1470,23 @@ bool TGlslOutputTraverser::traverseAggregate( bool preVisit, TIntermAggregate *n
          goit->functionList.push_back( func);
          goit->current = func;
          goit->current->beginBlock( false);
+
+         // Register metadata recorded by the bounded-recursion lowering for functions whose
+         // body is raw text (the code generator cannot discover it by traversing).
+         {
+            const TVector<TOperator>& extraLibs = node->getExtraLibFunctions();
+            for (unsigned i = 0; i < extraLibs.size(); ++i)
+               func->addLibFunction(extraLibs[i]);
+            const TVector<TString>& extraCalls = node->getExtraCalledFunctions();
+            for (unsigned i = 0; i < extraCalls.size(); ++i)
+               func->addCalledFunction(extraCalls[i].c_str());
+            const TVector<TIntermSymbol*>& extraSyms = node->getExtraSymbols();
+            for (unsigned i = 0; i < extraSyms.size(); ++i)
+               extraSyms[i]->traverse(it);
+         }
+
          TNodeArray::iterator sit;
-         TNodeArray& nodes = node->getNodes(); 
+         TNodeArray& nodes = node->getNodes();
 		 for (sit = nodes.begin(); sit != nodes.end(); ++sit)
 		 {
 			 (*sit)->traverse(it);

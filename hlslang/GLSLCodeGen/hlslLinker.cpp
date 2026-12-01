@@ -701,36 +701,66 @@ EAttribSemantic HlslLinker::parseAttributeSemantic (const std::string &semantic)
 ///   The list of all functions
 /// \return
 ///   True if all functions are found in the funcList, false otherwise.
-bool HlslLinker::addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, std::vector<GlslFunction*> &funcList )
+/// \note
+///   In bounded-recursion mode the lowered recursive components are terminal: their GLSL
+///   bodies are self-contained state machines that never call another user function, so
+///   their (dynamic) call graph is deliberately not followed here. Ordinary (acyclic)
+///   calling still works exactly as before.
+static bool GatherCalledFunctions(HlslLinker* linker, TInfoSink& infoSink,
+                                  GlslFunction *func,
+                                  std::vector<GlslFunction*> &funcSet,
+                                  std::vector<GlslFunction*> &funcList,
+                                  std::set<GlslFunction*> &onPath,
+                                  std::set<GlslFunction*> &doneEntities)
 {
-	const std::set<std::string> &cf = func->getCalledFunctions();
-
-	for (std::set<std::string>::const_iterator cit=cf.begin(); cit != cf.end(); cit++)
+	// A function already on the current dependency path closes a cycle: unsupported.
+	if (onPath.find(func) != onPath.end())
 	{
-		std::vector<GlslFunction*>::iterator it = funcList.begin();
+		infoSink.info << "Recursive call cycle detected: the shader's function call graph "
+		                 "contains a cycle through '"
+		              << func->getName() << "'; recursion is not supported in this mode\n";
+		return false;
+	}
+	if (doneEntities.find(func) != doneEntities.end())
+		return true;
 
-		//This might be better as a more efficient search
-		while (it != funcList.end())
+	onPath.insert(func);
+
+	const std::set<std::string> &cf = func->getCalledFunctions();
+	for (std::set<std::string>::const_iterator cit = cf.begin(); cit != cf.end(); ++cit)
+	{
+		GlslFunction* callee = 0;
+		for (std::vector<GlslFunction*>::iterator it = funcList.begin(); it != funcList.end(); ++it)
 		{
-			if ( *cit == (*it)->getMangledName())
-				break;
-			it++;
+			if (*cit == (*it)->getMangledName()) { callee = *it; break; }
 		}
-
-		//check to see if it really exists
-		if ( it == funcList.end())
+		if (!callee)
 		{
-			infoSink.info << "Failed to find function '" << *cit <<"'\n";
+			infoSink.info << "Failed to find function '" << *cit << "'\n";
 			return false;
 		}
-
-		//add the function (if it's not there already) and recurse
-		if (std::find (funcSet.begin(), funcSet.end(), *it) == funcSet.end())
-			funcSet.push_back (*it);
-		addCalledFunctions( *it, funcSet, funcList); 
+		if (std::find(funcSet.begin(), funcSet.end(), callee) == funcSet.end())
+			funcSet.push_back(callee);
+		if (!GatherCalledFunctions(linker, infoSink, callee, funcSet, funcList, onPath, doneEntities))
+			return false;
 	}
 
+	onPath.erase(func);
+	doneEntities.insert(func);
 	return true;
+}
+
+bool HlslLinker::addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, std::vector<GlslFunction*> &funcList )
+{
+	// In bounded-recursion mode the lowered recursive components are terminal: their GLSL
+	// bodies are self-contained state machines whose generated code only calls shared leaf
+	// helpers, so their dynamic call graph must not be followed here.
+	if (isLoweredRecursiveFunction(func->getMangledName()))
+		return true;
+
+	std::set<GlslFunction*> onPath;
+	std::set<GlslFunction*> done;
+	return GatherCalledFunctions(this, infoSink, func, funcSet, funcList, onPath, done);
 }
 
 typedef std::vector<GlslFunction*> FunctionSet;
@@ -1569,6 +1599,27 @@ bool HlslLinker::link(HlslCrossCompiler* compiler, const char* entryFunc, ETarge
 	libFunctions.insert (referencedGlobalFunctions.begin(), referencedGlobalFunctions.end());
 	
 	buildUniformReflection (constants);
+	// Reflect uniforms referenced only from generated recursive machine code.
+	{
+		for (size_t li = 0; li < m_LoweredUniforms.size(); ++li)
+		{
+			const LoweredUniform& lu = m_LoweredUniforms[li];
+			bool dup = false;
+			for (size_t ei = 0; ei < uniforms.size(); ++ei)
+				if (lu.name == uniforms[ei].name) { dup = true; break; }
+			if (dup) continue;
+			ShUniformInfo info;
+			info.name = new char[lu.name.size() + 1]; strcpy(info.name, lu.name.c_str());
+			if (lu.semantic.empty()) info.semantic = 0;
+			else { info.semantic = new char[lu.semantic.size()+1]; strcpy(info.semantic, lu.semantic.c_str()); }
+			if (lu.reg.empty()) info.registerSpec = 0;
+			else { info.registerSpec = new char[lu.reg.size()+1]; strcpy(info.registerSpec, lu.reg.c_str()); }
+			info.type = lu.type;
+			info.arraySize = lu.arraySize;
+			info.init = 0;
+			uniforms.push_back(info);
+		}
+	}
 
 
 	// print all the components collected above.

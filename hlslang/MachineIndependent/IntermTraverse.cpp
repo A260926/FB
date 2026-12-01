@@ -195,4 +195,14 @@ void TIntermBranch::traverse(TIntermTraverser* it)
       it->visitBranch(false, this, it);
 }
 
+//
+// A raw-code node is a leaf produced by the bounded-recursion lowering.
+//
+void TIntermRawCode::traverse(TIntermTraverser* it)
+{
+   if (it->visitRawCode)
+      it->visitRawCode(this, it);
+}
+
+
 

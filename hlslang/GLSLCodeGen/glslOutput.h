@@ -29,6 +29,7 @@ private:
 	static bool traverseLoop(bool preVisit, TIntermLoop*, TIntermTraverser*);
 	static bool traverseBranch(bool preVisit, TIntermBranch*,  TIntermTraverser*);
 	static bool traverseDeclaration(bool preVisit, TIntermDeclaration*, TIntermTraverser*);
+	static void traverseRawCode(TIntermRawCode*, TIntermTraverser*);
 
 	void outputLineDirective (const TSourceLoc& line);
 	void traverseArrayDeclarationWithInit(TIntermDeclaration* decl);

@@ -1,0 +1,46 @@
+tests/bounded_recursion.cpp:386:19: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  386 |                         { char kc[16]; sprintf(kc,"/%d",(int)fn->params.size()); prog->funcs[nm+kc]=fn; } continue;
+      |                                        ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+tests/bounded_recursion.cpp:465:16: warning: 'sprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead. [-Wdeprecated-declarations]
+  465 |                 char kc[16]; sprintf(kc,"/%d",argc); std::map<std::string,Function*>::iterator fi=prog->funcs.find(n+kc); if(fi!=prog->funcs.end()) return fi->second;
+      |                              ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:278:1: note: 'sprintf' has been explicitly marked deprecated here
+  278 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use snprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+2 warnings generated.
+CASE lowering sum checks=3
+CASE lowering two_child_sibling checks=2
+CASE lowering mutual checks=2
+CASE lowering overloads checks=2
+CASE lowering mod_builtin checks=2
+GROUP lowering cases=5 checks=11 COMPLETE
+CASE continuations loop_restore checks=2
+CASE continuations loop_condition checks=2
+CASE continuations short_circuit checks=2
+CASE continuations multiple_calls checks=2
+GROUP continuations cases=4 checks=8 COMPLETE
+CASE limits exact_depth checks=4
+CASE limits overflow_color checks=2
+CASE limits two_invocations_no_leak checks=3
+CASE limits nested_components checks=2
+CASE limits depth_not_copied checks=6
+CASE limits acyclic_graph checks=2
+CASE limits repeated_fragment_reset checks=4
+GROUP limits cases=7 checks=23 COMPLETE
+CASE compat nonrecursive checks=6
+CASE compat plain_recursion_diagnostic checks=3
+CASE compat invalid_depth checks=3
+GROUP compat cases=3 checks=12 COMPLETE
+TARGET_COMPLETE cases=19
+wrote .task-build/bounded-material.glsl (8492 bytes, 2 uniform(s), bounded recursion depth 8)
+TRANSLATE_OK uniforms=1 type=9
+SHADER_VALUE_OK rgba=0.75,1.00,0.25,1.00

@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "../Include/Common.h"
+#include "../../include/hlsl2glsl.h"
 
 #include "glslFunction.h"
 
@@ -46,7 +47,21 @@ public:
       
    int getUniformCount() const { return (int)uniforms.size(); }
    const ShUniformInfo* getUniformInfo() const  { return (!uniforms.empty()) ? &uniforms[0] : 0; }
-   
+
+   // Names of the recursive components lowered in bounded-recursion mode. When empty,
+   // the linker behaves exactly as before (ordinary Parse/Translate path).
+   void setLoweredRecursiveFunctions(const std::set<std::string>& names) { m_LoweredRecursiveFunctions = names; }
+   bool isLoweredRecursiveFunction(const std::string& mangledName) const
+   {
+      return m_LoweredRecursiveFunctions.find(mangledName) != m_LoweredRecursiveFunctions.end();
+   }
+   bool hasLoweredRecursiveFunctions() const { return !m_LoweredRecursiveFunctions.empty(); }
+   // Uniforms referenced only from generated recursive machine code. The linker cannot see
+   // them by traversing function bodies (those are raw text), so they are registered for
+   // reflection explicitly.
+   struct LoweredUniform { std::string name; std::string semantic; std::string reg; EShType type; int arraySize; };
+   void addLoweredUniform(const LoweredUniform& u) { m_LoweredUniforms.push_back(u); }
+
 private:
 	typedef std::vector<GlslFunction*> FunctionSet;
 	typedef std::set<std::string> ExtensionSet;
@@ -104,6 +119,8 @@ private:
 	ExtensionSet m_Extensions;
 	ETargetVersion m_Target;
 	unsigned m_Options;
+	std::set<std::string> m_LoweredRecursiveFunctions;
+	std::vector<LoweredUniform> m_LoweredUniforms;
 };
 
 #endif //HLSL_LINKER_H

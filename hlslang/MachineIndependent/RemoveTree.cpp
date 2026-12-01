@@ -42,11 +42,16 @@ static void RemoveConstant(TIntermConstant* node, TIntermTraverser*)
    delete node;
 }
 
+static void RemoveRawCode(TIntermRawCode* node, TIntermTraverser*)
+{
+   delete node;
+}
+
 void ir_remove_tree(TIntermNode* root)
 {
 	if (!root)
 		return;
-	
+
    TIntermTraverser it;
 
    it.visitAggregate     = RemoveAggregate;
@@ -55,6 +60,7 @@ void ir_remove_tree(TIntermNode* root)
    it.visitSelection     = RemoveSelection;
    it.visitSymbol        = RemoveSymbol;
    it.visitUnary         = RemoveUnary;
+   it.visitRawCode       = RemoveRawCode;
 
    it.preVisit = false;
    it.postVisit = true;

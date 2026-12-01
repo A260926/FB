@@ -259,6 +259,10 @@ class TIntermTyped;
 class TIntermSymbol;
 class TInfoSink;
 class TIntermDeclaration;
+class TIntermRawCode;
+class TIntermLoop;
+class TIntermBranch;
+class TIntermUnary;
 
 //
 // Base class for the tree nodes
@@ -282,9 +286,13 @@ public:
 	virtual TIntermConstant*     getAsConstant() { return 0; }
 	virtual TIntermAggregate* getAsAggregate() { return 0; }
 	virtual TIntermBinary*    getAsBinaryNode() { return 0; }
+	virtual TIntermUnary*     getAsUnaryNode() { return 0; }
 	virtual TIntermSelection* getAsSelectionNode() { return 0; }
 	virtual TIntermSymbol*    getAsSymbolNode() { return 0; }
 	virtual TIntermDeclaration* getAsDeclaration() { return 0; }
+	virtual TIntermRawCode*   getAsRawCode() { return 0; }
+	virtual TIntermLoop*      getAsLoop() { return 0; }
+	virtual TIntermBranch*    getAsBranch() { return 0; }
 	virtual ~TIntermNode() { }
 
 protected:
@@ -360,7 +368,9 @@ public:
 	TIntermTyped* getCondition() { return cond; }
 	TIntermTyped* getExpression() { return expr; }
 	TIntermNode*  getBody() { return body; }
-	
+
+	virtual TIntermLoop* getAsLoop() { return this; }
+
 protected:
 	TLoopType	type;
 	TIntermTyped* cond;  // loop exit condition, could be 0 for for-loops
@@ -383,6 +393,8 @@ public:
 
 	TOperator getFlowOp() { return flowOp; }
 	TIntermTyped* getExpression() { return expression; }
+	void setExpression(TIntermTyped* e) { expression = e; }
+	virtual TIntermBranch* getAsBranch() { return this; }
 protected:
 	TOperator flowOp;
 	TIntermTyped* expression;  // non-zero except for "return exp;" statements
@@ -392,8 +404,7 @@ protected:
 // Nodes that correspond to symbols or constants in the source code.
 //
 class TIntermSymbol : public TIntermTyped
-{
-public:
+{public:
 	// if symbol is initialized as symbol(sym), the memory comes from the poolallocator of sym. If sym comes from
 	// per process globalpoolallocator, then it causes increased memory usage per compile
 	// it is essential to use "symbol = sym" to assign to symbol
@@ -458,14 +469,37 @@ public:
 	}
 	*/
 	bool containsArrayInitialization() const { return isArray() && hasInitialization(); }
-	
+
 private:
 	TIntermTyped* _declaration;
 };
 
-class TIntermConstant : public TIntermTyped
+//
+// A statement-level chunk of already-rendered code produced by the bounded-recursion
+// lowering (see hlslang/GLSLCodeGen/boundedRecursion.cpp). It is a leaf node: the GLSL
+// emitter writes its text verbatim, and the recursive-component bodies never contain any
+// other AST construct requiring expression-level analysis. The text is either a sequence
+// of complete statements (preceded by a newline) or a single complete statement.
+//
+class TIntermRawCode : public TIntermNode
 {
 public:
+	TIntermRawCode(const std::string& code, const TSourceLoc& line) : text(code)
+	{
+		setLine(line);
+	}
+
+	virtual void traverse(TIntermTraverser*);
+	virtual TIntermRawCode* getAsRawCode() { return this; }
+
+	const std::string& getText() const { return text; }
+
+private:
+	std::string text;
+};
+
+class TIntermConstant : public TIntermTyped
+{public:
 	TIntermConstant(const TType& t) : TIntermTyped(t)
 	{
 		grow(t.getObjectSize() - 1);
@@ -565,12 +599,11 @@ public:
 		return this;
 	}
 	virtual bool promote(TParseContext& ctx);
-	
+
 protected:
 	TIntermTyped* left;
 	TIntermTyped* right;
 };
-
 //
 // Nodes for unary math operators.
 //
@@ -587,6 +620,8 @@ public:
 
 	void setOperand(TIntermTyped* o) { operand = o; }
 	TIntermTyped* getOperand() { return operand; }
+
+	virtual TIntermUnary* getAsUnaryNode() { return this; }
 
 	virtual bool promote(TParseContext& ctx);
 	
@@ -625,6 +660,19 @@ public:
 	const TString& getPlainName() const { return plainName; }
 	const TString& getSemantic() const { return semantic; }
 
+	// Additional metadata for function definitions rewritten by the bounded-recursion
+	// lowering (see GLSLCodeGen/boundedRecursion.cpp). The generated function body is raw
+	// text, so the code generator cannot discover the support functions, called functions
+	// or referenced uniforms by traversing it; the lowering records them here instead.
+	void addExtraLibFunction(TOperator op) { extraLibFunctions.push_back(op); }
+	const TVector<TOperator>& getExtraLibFunctions() const { return extraLibFunctions; }
+
+	void addExtraCalledFunction(const TString& n) { extraCalledFunctions.push_back(n); }
+	const TVector<TString>& getExtraCalledFunctions() const { return extraCalledFunctions; }
+
+	void addExtraSymbol(TIntermSymbol* s) { extraSymbols.push_back(s); }
+	const TVector<TIntermSymbol*>& getExtraSymbols() const { return extraSymbols; }
+
 	virtual void traverse(TIntermTraverser*);
 
 private:
@@ -636,6 +684,9 @@ private:
 	TString name;
 	TString plainName;
 	TString semantic;
+	TVector<TOperator> extraLibFunctions;
+	TVector<TString> extraCalledFunctions;
+	TVector<TIntermSymbol*> extraSymbols;
 };
 
 //
@@ -686,6 +737,7 @@ public:
 		visitDeclaration(0),
 		visitLoop(0),
 		visitBranch(0),
+		visitRawCode(0),
 		depth(0),
 		preVisit(true),
 		postVisit(false)
@@ -701,6 +753,7 @@ public:
 	bool (*visitAggregate)(bool preVisit, TIntermAggregate*, TIntermTraverser*);
 	bool (*visitLoop)(bool preVisit, TIntermLoop*, TIntermTraverser*);
 	bool (*visitBranch)(bool preVisit, TIntermBranch*,  TIntermTraverser*);
+	void (*visitRawCode)(TIntermRawCode*, TIntermTraverser*);
 
 	int  depth;
 	bool preVisit;

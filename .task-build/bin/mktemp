@@ -1,0 +1,2 @@
+#!/bin/bash
+f=".task-build/mktemp_$$_$RANDOM"; : > "$f"; echo "$f"
