@@ -51,6 +51,7 @@ typedef struct {
   AACENC_CONFIG config;     /* Word16 size: 8 */
 
   ELEMENT_INFO elInfo;      /* Word16 size: 4 */
+  ELEMENT_INFO elInfo2;     /* second element of the 3.0 SCE+CPE layout */
 
   QC_STATE qcKernel;        /* Word16 size: 6 + 5(PADDING) + 7(ELEMENT_BITS) + 54(ADJ_THR_STATE) = 72 */
   QC_OUT   qcOut;           /* Word16 size: MAX_CHANNELS*920(QC_OUT_CHANNEL) + 5(QC_OUT_ELEMENT) + 7 = 932 / 1852 */
@@ -70,6 +71,12 @@ typedef struct {
   int			inlen;
   int			intlen;
   int			uselength;
+
+  /* ---- 3.0 (SCE+CPE) scratch, unused for 1/2 channel configs ---- */
+  short			*surroundPcm;     /* de-interleaved per-channel PCM [3*1024] */
+  Word32			*surroundScratch; /* TNS scratch sized for one element */
+  Word16			 surroundActive;  /* 1 when the 3.0 layout is configured */
+  Word16			 surroundPe[MAX_ELEMENTS]; /* measured PE of each element */
 
   void			*hCheck;
   VO_MEM_OPERATOR *voMemop;

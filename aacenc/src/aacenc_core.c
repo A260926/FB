@@ -30,6 +30,7 @@
 #include "psy_main.h"
 #include "channel_map.h"
 #include "aac_rom.h"
+#include "surround3.h"
 
 /********************************************************************************
 *
@@ -70,6 +71,13 @@ Word16  AacEncOpen(  AAC_ENCODER*      hAacEnc,        /* pointer to an encoder 
   if (!error) {
     hAacEnc->config = config;
   }
+
+  /* fixed 3.0 (center SCE + L/R CPE) layout uses its own engine */
+  if (!error && config.nChannelsOut == 3) {
+    return Surround3Open(hAacEnc, config);
+  }
+
+  hAacEnc->surroundActive = 0;
 
   if (!error) {
     error = InitElementInfo (config.nChannelsOut,
@@ -154,6 +162,11 @@ Word16 AacEncEncode(AAC_ENCODER *aacEnc,		/*!< an encoder handle */
 
   ancDataBytes = ancDataBytesLeft = *numAncBytes;
 
+  /* fixed 3.0 layout is produced by its own two-element engine */
+  if (aacEnc->config.nChannelsOut == 3) {
+    return Surround3Encode(aacEnc, timeSignal, outBytes, numOutBytes);
+  }
+
   /* init output aac data buffer and length */
   aacEnc->hBitStream = CreateBitBuffer(&aacEnc->bitStream, outBytes, *numOutBytes);
 
@@ -219,6 +232,8 @@ Word16 AacEncEncode(AAC_ENCODER *aacEnc,		/*!< an encoder handle */
 void AacEncClose (AAC_ENCODER* hAacEnc, VO_MEM_OPERATOR *pMemOP)
 {
   if (hAacEnc) {
+    Surround3Close(hAacEnc, pMemOP);
+
     QCDelete(&hAacEnc->qcKernel, pMemOP);
 
     QCOutDelete(&hAacEnc->qcOut, pMemOP);

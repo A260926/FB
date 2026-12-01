@@ -55,6 +55,9 @@ typedef struct {
   Word16 ChannelIndex[MAX_CHANNELS];
 } ELEMENT_INFO;
 
+/* Number of raw_data_block channel elements (SCE + CPE for the 3.0 layout) */
+#define MAX_ELEMENTS 2
+
 typedef struct {
   Word32 paddingRest;
 } PADDING;
@@ -101,6 +104,9 @@ typedef struct
 {
   QC_OUT_CHANNEL  qcChannel[MAX_CHANNELS];
   QC_OUT_ELEMENT  qcElement;
+  /* second channel element (used by the 3.0 SCE+CPE layout) */
+  QC_OUT_ELEMENT  qcElement2;
+  Word16          nElements;
   Word16          totStaticBitsUsed; /* for verification purposes */
   Word16          totDynBitsUsed;    /* for verification purposes */
   Word16          totAncBitsUsed;    /* for verification purposes */
@@ -135,9 +141,24 @@ typedef struct
   ELEMENT_BITS  elementBits;
   ADJ_THR_STATE adjThr;
 
+  /* second channel element (SCE or CPE) for the 3.0 layout */
+  ELEMENT_BITS  elementBits2;
+  ADJ_THR_STATE adjThr2;
+
   Word16 logSfbFormFactor[MAX_CHANNELS][MAX_GROUPED_SFB];
   Word16 sfbNRelevantLines[MAX_CHANNELS][MAX_GROUPED_SFB];
   Word16 logSfbEnergy[MAX_CHANNELS][MAX_GROUPED_SFB];
+
+  /* ---- shared 64-bit frame budget (3.0 layout only) ----
+   * One common average budget, byte-compensation phase and a single real
+   * bit reservoir shared by both channel elements. */
+  Word32 isSurround;          /* 1 for the SCE+CPE 3.0 layout */
+  Word64 budgetPhase;         /* accumulated bitRate*1024 remainder phase */
+  Word32 budgetByteAvg;       /* current frame average budget, in bytes */
+  Word32 bitrate;
+  Word32 sampleRate;
+  Word32 resMaxBits;          /* reservoir upper limit, in bits */
+  Word32 frameCapBits;        /* per-frame hard cap (18432 bits) */
 } QC_STATE;
 
 #endif /* _QC_DATA_H */

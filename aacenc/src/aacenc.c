@@ -26,6 +26,7 @@
 #include "aac_rom.h"
 #include "cmnMemory.h"
 #include "memalign.h"
+#include "surround3.h"
 
 #define UNUSED(x) (void)(x)
 
@@ -93,6 +94,16 @@ VO_U32 VO_API voAACEncInit(VO_HANDLE * phCodec,VO_AUDIO_CODINGTYPE vType, VO_COD
 		{
 			error = 1;
 		}
+	}
+
+	if (!error) {
+		/* scratch used only by the 3.0 (SCE+CPE) path */
+		hAacEnc->surroundPcm = (short *)mem_malloc(pMemOP,
+		                       AACENC_BLOCKSIZE*MAX_CHANNELS*sizeof(short), 32, VO_INDEX_ENC_AAC);
+		hAacEnc->surroundScratch = (Word32 *)mem_malloc(pMemOP,
+		                          AACENC_BLOCKSIZE*sizeof(Word32), 32, VO_INDEX_ENC_AAC);
+		if (NULL == hAacEnc->surroundPcm || NULL == hAacEnc->surroundScratch)
+			error = 1;
 	}
 
 	if (!error) {
@@ -343,6 +354,14 @@ VO_U32 VO_API voAACEncSetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 		if(config.nChannelsIn< 1  || config.nChannelsIn > MAX_CHANNELS  ||
              config.nChannelsOut < 1 || config.nChannelsOut > MAX_CHANNELS || config.nChannelsIn < config.nChannelsOut)
 			 return VO_ERR_AUDIO_UNSCHANNEL;
+
+		/* fixed 3.0 layout: 48 kHz, 16-bit PCM, whole-stream target bitrate
+		 * in [96000, 288000] bit/s */
+		if (config.nChannelsOut == 3) {
+			if (config.sampleRate != 48000 ||
+			    config.bitRate < 96000 || config.bitRate > 288000)
+				return VO_ERR_AUDIO_UNSFEATURE;
+		}
 
 		/* check the samplerate */
 		ret = -1;

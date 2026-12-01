@@ -23,7 +23,7 @@
 #ifndef _AACENC_CONFIG_H_
 #define _AACENC_CONFIG_H_
 
-#define MAX_CHANNELS        2
+#define MAX_CHANNELS        3
 
 #define AACENC_BLOCKSIZE    1024   /*! encoder only takes BLOCKSIZE samples at a time */
 #define AACENC_TRANS_FAC    8      /*! encoder short long ratio */

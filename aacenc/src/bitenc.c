@@ -691,3 +691,86 @@ Word16 WriteBitstream (HANDLE_BIT_BUF hBitStream,
   }
   return(0);
 }
+
+
+/*****************************************************************************
+*
+* function name: WriteBitstreamSurround
+* description:  3.0 layout: one ADTS header (channel_configuration=3), then the
+*               SCE(tag 0, center) and CPE(tag 0, L/R), then a single shared
+*               fill element, one END and one byte alignment for the AU.
+* returns:      0 if the number of written bits matches the bookkeeping
+*
+*****************************************************************************/
+Word16 WriteBitstreamSurround(HANDLE_BIT_BUF hBitStream,
+                              ELEMENT_INFO sceInfo,
+                              ELEMENT_INFO cpeInfo,
+                              QC_OUT *qcOut,
+                              PSY_OUT *psyOut,
+                              Word16 *globUsedBits,
+                              Word16 sampindex,
+                              Word16 adtsUsed)
+{
+  Word16 startBits;
+  Word16 rawBits = *globUsedBits;
+  Word16 *sfbOffset[2];
+  TNS_INFO tnsInfo[2];
+
+  startBits = GetBitsAvail(hBitStream);
+
+  if (adtsUsed) {
+    Word16 frameBytes = (rawBits + 56) >> 3; /* 56-bit ADTS header + raw block */
+    WriteBits(hBitStream, 0xFFF, 12); /* syncword */
+    WriteBits(hBitStream, 1, 1);      /* MPEG-4 ID */
+    WriteBits(hBitStream, 0, 2);      /* layer */
+    WriteBits(hBitStream, 1, 1);      /* protection absent */
+    WriteBits(hBitStream, 1, 2);      /* AAC-LC profile */
+    WriteBits(hBitStream, sampindex, 4);
+    WriteBits(hBitStream, 0, 1);      /* private */
+    WriteBits(hBitStream, 3, 3);      /* channel_configuration = 3 (C,L,R) */
+    WriteBits(hBitStream, 0, 1);      /* original/copy */
+    WriteBits(hBitStream, 0, 1);      /* home */
+    WriteBits(hBitStream, 0, 1);      /* copyright id bit */
+    WriteBits(hBitStream, 0, 1);      /* copyright id start */
+    WriteBits(hBitStream, frameBytes, 13);
+    WriteBits(hBitStream, 0x7FF, 11); /* buffer fullness (VBR) */
+    WriteBits(hBitStream, 0, 2);      /* num_raw_data_blocks = 0 */
+  }
+
+  /* SCE (tag 0): center channel */
+  sfbOffset[0] = psyOut->psyOutChannel[sceInfo.ChannelIndex[0]].sfbOffsets;
+  tnsInfo[0]    = psyOut->psyOutChannel[sceInfo.ChannelIndex[0]].tnsInfo;
+  writeSingleChannelElement(sceInfo.instanceTag,
+                            sfbOffset[0],
+                            &qcOut->qcChannel[sceInfo.ChannelIndex[0]],
+                            hBitStream,
+                            tnsInfo[0]);
+
+  /* CPE (tag 0): L/R pair, still using its own common window and M/S rules */
+  {
+    Word16 msDigest = psyOut->psyOutElement2.toolsInfo.msDigest;
+    Word16 *msFlags = psyOut->psyOutElement2.toolsInfo.msMask;
+    sfbOffset[0] = psyOut->psyOutChannel[cpeInfo.ChannelIndex[0]].sfbOffsets;
+    sfbOffset[1] = psyOut->psyOutChannel[cpeInfo.ChannelIndex[1]].sfbOffsets;
+    tnsInfo[0]   = psyOut->psyOutChannel[cpeInfo.ChannelIndex[0]].tnsInfo;
+    tnsInfo[1]   = psyOut->psyOutChannel[cpeInfo.ChannelIndex[1]].tnsInfo;
+    writeChannelPairElement(cpeInfo.instanceTag,
+                            msDigest,
+                            msFlags,
+                            sfbOffset,
+                            &qcOut->qcChannel[cpeInfo.ChannelIndex[0]],
+                            hBitStream,
+                            tnsInfo);
+  }
+
+  /* one shared fill settlement, a single END and one byte alignment */
+  writeFillElement(NULL, qcOut->totFillBits, hBitStream);
+  WriteBits(hBitStream, ID_END, 3);
+  WriteBits(hBitStream, 0, (8 - (hBitStream->cntBits & 7)) & 7);
+
+  /* written raw_data_block bits must equal the ledger's raw block size */
+  if ((GetBitsAvail(hBitStream) - startBits - (adtsUsed ? 56 : 0)) != rawBits) {
+    return -1;
+  }
+  return 0;
+}

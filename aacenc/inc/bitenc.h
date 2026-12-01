@@ -47,4 +47,15 @@ Word16 WriteBitstream (HANDLE_BIT_BUF hBitstream,
 					   Word16 samplerate
                        );
 
+/* 3.0 layout: ADTS(channel_configuration=3) + SCE(tag0,C) + CPE(tag0,L/R),
+ * followed by the single shared fill/END/alignment of the access unit. */
+Word16 WriteBitstreamSurround(HANDLE_BIT_BUF hBitStream,
+                              ELEMENT_INFO sceInfo,
+                              ELEMENT_INFO cpeInfo,
+                              QC_OUT *qcOut,
+                              PSY_OUT *psyOut,
+                              Word16 *globUsedBits,
+                              Word16 sampindex,
+                              Word16 adtsUsed);
+
 #endif /* _BITENC_H */

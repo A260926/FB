@@ -82,6 +82,8 @@ typedef struct {
 typedef struct {
   /* information shared by both channels  */
   PSY_OUT_ELEMENT  psyOutElement;
+  /* second channel element (CPE of the 3.0 SCE+CPE layout) */
+  PSY_OUT_ELEMENT  psyOutElement2;
   /* information specific to each channel */
   PSY_OUT_CHANNEL  psyOutChannel[MAX_CHANNELS];
 }PSY_OUT;
