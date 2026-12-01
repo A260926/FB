@@ -1398,3 +1398,34 @@ uint8_t reconstruct_channel_pair(NeAACDecStruct *hDecoder, ic_stream *ics1, ic_s
 
     return 0;
 }
+
+/* CCE reconstruction.  The CCE spectrum is a normal mono AAC channel:
+ * inverse quantisation/scaling, TNS and the real filterbank.  The synthesis
+ * history (overlap and previous window shape) is owned by the CCE tag and
+ * passed in by the caller, so a CCE neither allocates nor touches a public
+ * target channel's state. */
+uint8_t reconstruct_cce_channel(NeAACDecStruct *hDecoder, ic_stream *ics,
+                                int16_t *spec_data, real_t *pcm,
+                                real_t *overlap, uint8_t *window_shape_prev)
+{
+    uint8_t retval;
+    ALIGN real_t spec_coef[1024];
+
+    retval = quant_to_spec(hDecoder, ics, spec_data, spec_coef, hDecoder->frameLength);
+    if (retval > 0)
+        return retval;
+
+    /* TNS decoding (the CCE may carry TNS like any ordinary channel) */
+    tns_decode_frame(ics, &(ics->tns), hDecoder->sf_index, hDecoder->object_type,
+        spec_coef, hDecoder->frameLength);
+
+    /* real filterbank with the CCE tag's own overlap history */
+    ifilter_bank(hDecoder->fb, ics->window_sequence, ics->window_shape,
+        *window_shape_prev, spec_coef, pcm, overlap,
+        hDecoder->object_type, hDecoder->frameLength);
+
+    /* persist the window shape for the next AU of this CCE tag */
+    *window_shape_prev = ics->window_shape;
+
+    return 0;
+}

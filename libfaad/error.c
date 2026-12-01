@@ -66,5 +66,10 @@ char *err_msg[] = {
     "PCE shall be the first element in a frame",
     "Bitstream value not allowed by specification",
     "MAIN prediction not initialised",
-    "Long term prediction not initialised"
+    "Long term prediction not initialised",
+    "CCE: unsupported coupling form (only ind_sw=1, cc_domain=1, gain_element_sign=0)",
+    "CCE: target SCE/CPE identity not declared in this access unit",
+    "CCE: duplicate audio element identity in access unit",
+    "CCE: duplicate coupling element tag in same access unit",
+    "CCE: more than two coupling elements in one access unit"
 };

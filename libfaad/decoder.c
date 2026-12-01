@@ -41,6 +41,7 @@
 #include "output.h"
 #include "filtbank.h"
 #include "drc.h"
+#include "cce.h"
 #ifdef SBR_DEC
 #include "sbr_dec.h"
 #include "sbr_syntax.h"
@@ -182,6 +183,9 @@ NeAACDecHandle NeAACDecOpen(void)
 #if (defined(PS_DEC) || defined(DRM_PS))
     hDecoder->ps_present_flag = -1;
 #endif
+
+    /* per-tag CCE synthesis history and per-AU coupling state */
+    hDecoder->cce = cce_ctx_create();
 
     return hDecoder;
 }
@@ -408,6 +412,9 @@ char NeAACDecInit2(NeAACDecHandle hpDecoder,
     hDecoder->adif_header_present = 0;
     hDecoder->adts_header_present = 0;
 
+    /* (re)initialisation starts every CCE tag from zero history */
+    cce_ctx_reset(hDecoder->cce);
+
     /* decode the audio specific config */
     rc = AudioSpecificConfig2(pBuffer, SizeOfDecoderSpecificInfo, &mp4ASC,
         &(hDecoder->pce), hDecoder->latm_header_present);
@@ -559,6 +566,9 @@ void NeAACDecClose(NeAACDecHandle hpDecoder)
 
     drc_end(hDecoder->drc);
 
+    cce_ctx_destroy(hDecoder->cce);
+    hDecoder->cce = NULL;
+
     if (hDecoder->sample_buffer) faad_free(hDecoder->sample_buffer);
 
 #ifdef SBR_DEC
@@ -581,6 +591,10 @@ void NeAACDecPostSeekReset(NeAACDecHandle hpDecoder, long frame)
 
         if (frame != -1)
             hDecoder->frame = frame;
+
+        /* seek drops all per-tag CCE synthesis history; CCEs start again
+         * from zero on the first AU after the seek */
+        cce_ctx_reset(hDecoder->cce);
     }
 }
 
@@ -1222,6 +1236,10 @@ error:
             memset(hDecoder->fb_intermed[i], 0, hDecoder->frameLength*sizeof(real_t));
         }
     }
+
+    /* a failed access unit produces no PCM; drop partially advanced CCE
+     * tag history so the next frame starts from a clean state */
+    cce_ctx_reset(hDecoder->cce);
 #ifdef SBR_DEC
     for (i = 0; i < MAX_SYNTAX_ELEMENTS; i++)
     {

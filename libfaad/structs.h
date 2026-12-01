@@ -436,6 +436,11 @@ typedef struct
     int64_t scalefac_cycles;
     int64_t requant_cycles;
 #endif
+	/* CCE (Coupling Channel Element) per-tag synthesis history and the
+	 * current AU's deferred coupling contributions; opaque here, the
+	 * concrete type lives in cce.h. */
+	struct cce_ctx *cce;
+
 	const unsigned char *cmes;
 } NeAACDecStruct;
 

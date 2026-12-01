@@ -52,6 +52,7 @@
 #include "sbr_syntax.h"
 #endif
 #include "mp4.h"
+#include "cce.h"
 
 
 /* static function declarations */
@@ -63,9 +64,7 @@ static uint8_t single_lfe_channel_element(NeAACDecStruct *hDecoder, bitfile *ld,
                                           uint8_t channel, uint8_t *tag);
 static uint8_t channel_pair_element(NeAACDecStruct *hDecoder, bitfile *ld,
                                     uint8_t channel, uint8_t *tag);
-#ifdef COUPLING_DEC
 static uint8_t coupling_channel_element(NeAACDecStruct *hDecoder, bitfile *ld);
-#endif
 static uint16_t data_stream_element(NeAACDecStruct *hDecoder, bitfile *ld);
 static uint8_t program_config_element(program_config *pce, bitfile *ld);
 static uint8_t fill_element(NeAACDecStruct *hDecoder, bitfile *ld, drc_info *drc
@@ -383,6 +382,10 @@ static void decode_sce_lfe(NeAACDecStruct *hDecoder,
 
     hDecoder->fr_channels += hDecoder->element_output_channels[hDecoder->fr_ch_ele];
     hDecoder->fr_ch_ele++;
+
+    /* register this SCE/LFE identity for CCE target resolution */
+    if (hInfo->error == 0 && hDecoder->cce != NULL)
+        hInfo->error = cce_register_audio(hDecoder->cce, 0 /* SCE/LFE */, tag, channels);
 }
 
 static void decode_cpe(NeAACDecStruct *hDecoder, NeAACDecFrameInfo *hInfo, bitfile *ld,
@@ -444,6 +447,10 @@ static void decode_cpe(NeAACDecStruct *hDecoder, NeAACDecFrameInfo *hInfo, bitfi
 
     hDecoder->fr_channels += 2;
     hDecoder->fr_ch_ele++;
+
+    /* register this CPE identity for CCE target resolution */
+    if (hInfo->error == 0 && hDecoder->cce != NULL)
+        hInfo->error = cce_register_audio(hDecoder->cce, 1 /* CPE */, tag, channels);
 }
 
 void raw_data_block(NeAACDecStruct *hDecoder, NeAACDecFrameInfo *hInfo,
@@ -456,6 +463,9 @@ void raw_data_block(NeAACDecStruct *hDecoder, NeAACDecFrameInfo *hInfo,
     hDecoder->fr_ch_ele = 0;
     hDecoder->first_syn_ele = 25;
     hDecoder->has_lfe = 0;
+
+    /* fresh per-AU CCE target/contribution lists; tag history persists */
+    cce_begin_au(hDecoder->cce);
 
 #ifdef ERROR_RESILIENCE
     if (hDecoder->object_type < ER_OBJECT_START)
@@ -491,16 +501,12 @@ void raw_data_block(NeAACDecStruct *hDecoder, NeAACDecFrameInfo *hInfo,
                 if (hInfo->error > 0)
                     return;
                 break;
-            case ID_CCE: /* not implemented yet, but skip the bits */
+            case ID_CCE:
 #ifdef DRM
                 hInfo->error = 32;
 #else
                 ele_this_frame++;
-#ifdef COUPLING_DEC
                 hInfo->error = coupling_channel_element(hDecoder, ld);
-#else
-                hInfo->error = 6;
-#endif
 #endif
                 if (hInfo->error > 0)
                     return;
@@ -642,6 +648,19 @@ void raw_data_block(NeAACDecStruct *hDecoder, NeAACDecFrameInfo *hInfo,
 #endif
     {
         faad_byte_align(ld);
+    }
+
+    /* All ordinary channels and CCEs of this AU are now reconstructed:
+     * resolve the CCE targets and accumulate gain-weighted coupling PCM
+     * into the target time_out[] buffers before output conversion. */
+    if (hDecoder->cce != NULL)
+    {
+        uint8_t cce_err = cce_apply_au(hDecoder);
+        if (cce_err > 0)
+        {
+            hInfo->error = cce_err;
+            return;
+        }
     }
 
     return;
@@ -982,36 +1001,66 @@ static uint8_t pulse_data(ic_stream *ics, pulse_info *pul, bitfile *ld)
     return 0;
 }
 
-#ifdef COUPLING_DEC
-/* Table 4.4.8: Currently just for skipping the bits... */
+/* Table 4.4.8: Coupling Channel Element.
+ *
+ * Supported subset (the task scope): ind_sw_cce_flag == 1, cc_domain == 1,
+ * gain_element_sign == 0 and gain_element_scale in 0..3.  Any other form is
+ * rejected with an error instead of being silently skipped.
+ *
+ * The CCE's own spectral stream is decoded exactly like a mono SCE
+ * (section/scalefactor/spectral data, optional TNS) and reconstructed with
+ * the real filterbank into the per-tag CCE state, which owns the persistent
+ * overlap and previous window shape.  The gain table is consumed in target
+ * order: the first contribution has implicit gain 1, every later
+ * contribution reads one scalefactor Huffman value t with d = t - 60 and
+ * gain = 2 ** (-d * 2**gain_element_scale / 8).  The resolved target
+ * accumulation is deferred to cce_apply_au() at the end of the AU. */
 static uint8_t coupling_channel_element(NeAACDecStruct *hDecoder, bitfile *ld)
 {
-    uint8_t c, result = 0;
-    uint8_t ind_sw_cce_flag = 0;
-    uint8_t num_gain_element_lists = 0;
-    uint8_t num_coupled_elements = 0;
+    uint8_t result = 0;
+    uint8_t tag;
+    uint8_t ind_sw_cce_flag;
+    uint8_t num_coupled_elements;
+    uint8_t cc_domain;
+    uint8_t gain_element_sign;
+    uint8_t gain_element_scale;
+    uint8_t c, k;
+    uint8_t contribution_count = 0;
 
-    element el_empty = {0};
-    ic_stream ics_empty = {0};
-    int16_t sh_data[1024];
+    element cce_el = {0};
+    ic_stream cce_ics = {0};
+    ALIGN int16_t spec_data[1024] = {0};
 
-    c = faad_getbits(ld, LEN_TAG
+    struct cce_plan_entry
+    {
+        uint8_t is_cpe;
+        uint8_t target_tag;
+        uint8_t mask; /* bit0: target base channel, bit1: base+1 */
+    } plan[16];
+
+    struct cce_tag_state *st;
+
+    if (hDecoder->cce == NULL)
+        return 32;
+
+    tag = (uint8_t)faad_getbits(ld, LEN_TAG
         DEBUGVAR(1,900,"coupling_channel_element(): element_instance_tag"));
+
+    /* reject a repeated CCE tag in this AU and enforce the two-CCE limit */
+    result = cce_check_cce_tag(hDecoder->cce, tag);
+    if (result > 0)
+        return result;
 
     ind_sw_cce_flag = faad_get1bit(ld
         DEBUGVAR(1,901,"coupling_channel_element(): ind_sw_cce_flag"));
-    num_coupled_elements = faad_getbits(ld, 3
+    num_coupled_elements = (uint8_t)faad_getbits(ld, 3
         DEBUGVAR(1,902,"coupling_channel_element(): num_coupled_elements"));
 
     for (c = 0; c < num_coupled_elements + 1; c++)
     {
-        uint8_t cc_target_is_cpe, cc_target_tag_select;
-
-        num_gain_element_lists++;
-
-        cc_target_is_cpe = faad_get1bit(ld
+        uint8_t cc_target_is_cpe = faad_get1bit(ld
             DEBUGVAR(1,903,"coupling_channel_element(): cc_target_is_cpe"));
-        cc_target_tag_select = faad_getbits(ld, 4
+        uint8_t cc_target_tag_select = (uint8_t)faad_getbits(ld, LEN_TAG
             DEBUGVAR(1,904,"coupling_channel_element(): cc_target_tag_select"));
 
         if (cc_target_is_cpe)
@@ -1022,59 +1071,132 @@ static uint8_t coupling_channel_element(NeAACDecStruct *hDecoder, bitfile *ld)
                 DEBUGVAR(1,906,"coupling_channel_element(): cc_r"));
 
             if (cc_l && cc_r)
-                num_gain_element_lists++;
+            {
+                /* 11: left and right each get their own gain contribution */
+                if (contribution_count + 2 > 16)
+                    return 13;
+                plan[contribution_count].is_cpe = 1;
+                plan[contribution_count].target_tag = cc_target_tag_select;
+                plan[contribution_count].mask = 0x1;
+                contribution_count++;
+                plan[contribution_count].is_cpe = 1;
+                plan[contribution_count].target_tag = cc_target_tag_select;
+                plan[contribution_count].mask = 0x2;
+                contribution_count++;
+            }
+            else if (cc_l)
+            {
+                /* 10: add to the CPE left channel only */
+                if (contribution_count + 1 > 16)
+                    return 13;
+                plan[contribution_count].is_cpe = 1;
+                plan[contribution_count].target_tag = cc_target_tag_select;
+                plan[contribution_count].mask = 0x1;
+                contribution_count++;
+            }
+            else if (cc_r)
+            {
+                /* 01: add to the CPE right channel only */
+                if (contribution_count + 1 > 16)
+                    return 13;
+                plan[contribution_count].is_cpe = 1;
+                plan[contribution_count].target_tag = cc_target_tag_select;
+                plan[contribution_count].mask = 0x2;
+                contribution_count++;
+            }
+            else
+            {
+                /* 00: one shared gain applied to both CPE channels */
+                if (contribution_count + 1 > 16)
+                    return 13;
+                plan[contribution_count].is_cpe = 1;
+                plan[contribution_count].target_tag = cc_target_tag_select;
+                plan[contribution_count].mask = 0x3;
+                contribution_count++;
+            }
+        }
+        else
+        {
+            /* SCE/LFE target: one contribution to its single channel */
+            if (contribution_count + 1 > 16)
+                return 13;
+            plan[contribution_count].is_cpe = 0;
+            plan[contribution_count].target_tag = cc_target_tag_select;
+            plan[contribution_count].mask = 0x1;
+            contribution_count++;
         }
     }
 
-    faad_get1bit(ld
+    cc_domain = faad_get1bit(ld
         DEBUGVAR(1,907,"coupling_channel_element(): cc_domain"));
-    faad_get1bit(ld
+    gain_element_sign = faad_get1bit(ld
         DEBUGVAR(1,908,"coupling_channel_element(): gain_element_sign"));
-    faad_getbits(ld, 2
+    gain_element_scale = (uint8_t)faad_getbits(ld, 2
         DEBUGVAR(1,909,"coupling_channel_element(): gain_element_scale"));
 
-    if ((result = individual_channel_stream(hDecoder, &el_empty, ld, &ics_empty,
-        0, sh_data)) > 0)
+    /* Only the explicitly supported coupling form is implemented. */
+    if (ind_sw_cce_flag != 1 || cc_domain != 1 || gain_element_sign != 0)
+        return CCE_ERR_UNSUPPORTED;
+
+    /* The CCE's own spectral stream: ordinary ICS/section/scalefactor/
+     * spectral decoding (TNS is parsed inside side_info as usual). */
+    cce_el.element_instance_tag = tag;
+    if ((result = individual_channel_stream(hDecoder, &cce_el, ld, &cce_ics,
+        0, spec_data)) > 0)
     {
         return result;
     }
-
-    /* IS not allowed in single channel */
-    if (ics->is_used)
+    if (ld->error != 0)
         return 32;
 
-    for (c = 1; c < num_gain_element_lists; c++)
+    /* Reconstruct the CCE PCM with its tag-persistent filterbank history. */
+    st = cce_tag_state(hDecoder->cce, tag);
+    if (st == NULL)
+        return 19;
+
+    result = reconstruct_cce_channel(hDecoder, &cce_ics, spec_data,
+        st->pcm, st->overlap, &st->prev_window_shape);
+    if (result > 0)
+        return result;
+
+    /* Gain table in target order.  Contribution 0 is implicitly gain 1;
+     * every following contribution reads one scalefactor Huffman value. */
+    for (k = 0; k < contribution_count; k++)
     {
-        uint8_t cge;
+        struct cce_contrib con;
+        real_t gain = REAL_CONST(1.0);
 
-        if (ind_sw_cce_flag)
+        if (k > 0)
         {
-            cge = 1;
-        } else {
-            cge = faad_get1bit(ld
-                DEBUGVAR(1,910,"coupling_channel_element(): common_gain_element_present"));
+            int sym;
+            int d;
+            double g;
+
+            if (ld->error != 0)
+                return 14;
+            sym = (int)huffman_scale_factor(ld);
+            if (ld->error != 0)
+                return 14;
+
+            d = sym - 60;
+            g = pow(2.0, -((double)d) * (double)(1u << gain_element_scale) / 8.0);
+            gain = (real_t)g;
         }
 
-        if (cge)
-        {
-            huffman_scale_factor(ld);
-        } else {
-            uint8_t g, sfb;
+        memset(&con, 0, sizeof(con));
+        con.cce_tag = tag;
+        con.target_is_cpe = plan[k].is_cpe;
+        con.target_tag = plan[k].target_tag;
+        con.mask = plan[k].mask;
+        con.gain = gain;
 
-            for (g = 0; g < ics_empty.num_window_groups; g++)
-            {
-                for (sfb = 0; sfb < ics_empty.max_sfb; sfb++)
-                {
-                    if (ics_empty.sfb_cb[g][sfb] != ZERO_HCB)
-                        huffman_scale_factor(ld);
-                }
-            }
-        }
+        result = cce_add_contrib(hDecoder->cce, &con);
+        if (result > 0)
+            return result;
     }
 
     return 0;
 }
-#endif
 
 /* Table 4.4.10 */
 static uint16_t data_stream_element(NeAACDecStruct *hDecoder, bitfile *ld)

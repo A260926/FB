@@ -42,6 +42,12 @@ uint8_t reconstruct_channel_pair(NeAACDecStruct *hDecoder, ic_stream *ics1, ic_s
                                  element *cpe, int16_t *spec_data1, int16_t *spec_data2);
 uint8_t reconstruct_single_channel(NeAACDecStruct *hDecoder, ic_stream *ics, element *sce,
                                 int16_t *spec_data);
+/* CCE spectral reconstruction: ordinary dequantisation, TNS and the real
+ * filterbank, but rendering into the CCE tag's own pcm/overlap buffers with
+ * the tag's persistent previous window shape. */
+uint8_t reconstruct_cce_channel(NeAACDecStruct *hDecoder, ic_stream *ics,
+                                int16_t *spec_data, real_t *pcm,
+                                real_t *overlap, uint8_t *window_shape_prev);
 
 #ifdef __cplusplus
 }

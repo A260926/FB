@@ -1,0 +1,10 @@
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/faad.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/faad_drm.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/faad_fixed.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/faad_drm_fixed.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/rebuild_cache.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/list_install_components.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/install.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/install/local.dir
+/Volumes/UserFBWorkspace/questions/FS4E8CB8937789U54425/attempts/20261201T160934481350Z/repo/.task-build/CMakeFiles/install/strip.dir
