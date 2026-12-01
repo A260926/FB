@@ -12,8 +12,12 @@
 #include <Eigen/Sparse>
 #include <Eigen/StdVector>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <queue>
 #include <set>
+#include <stdexcept>
+#include <string>
 #include "ConvexLS.h"
 
 #ifndef DEM_BONES_MAT_BLOCKS
@@ -352,6 +356,118 @@ public:
 		}
 	}
 
+	/** @brief Observed-data energy and its parts
+
+		@details Result of observedEnergy(): #data is @f$ D @f$, #rotation is @f$\lambda_R T_R@f$, #translation
+		is @f$\lambda_T T_T@f$, #total is @f$D+\lambda_R T_R+\lambda_T T_T@f$, and #rmse is
+		@f$\sqrt{D/\sum confidence}@f$ (0 when there are no observed entries).
+	*/
+	struct ObservedEnergyResult {
+		//! Observed data term D
+		_Scalar data;
+		//! Rotation temporal term lambdaR*TR
+		_Scalar rotation;
+		//! Translation temporal term lambdaT*TT
+		_Scalar translation;
+		//! Total E = data+rotation+translation
+		_Scalar total;
+		//! sqrt(data / sum(confidence)), or 0 if sum(confidence)==0
+		_Scalar rmse;
+	};
+
+	/** @brief Evaluate the complete observed-data objective at the current #w and #m
+
+		@details The objective is @f$E=D+\lambda_R T_R+\lambda_T T_T@f$ with the data term D of
+		observedEnergy() and, for every subject and every interior frame @p k,
+		@f{eqnarray*}{
+			h_0 &=& times(k)-times(k-1),\\ h_1 &=& times(k+1)-times(k),\\ q&=&(h_0+h_1)/2,\\
+			a_k(A) &=& \left((A(k+1)-A(k))/h_1-(A(k)-A(k-1))/h_0\right)/q .
+		@f}
+		Then @f$T_R=\sum_{k,j}q\,\|a_k(R_j)\|_F^2@f$ and @f$T_T=\sum_{k,j}q\,\|a_k(t_j)\|^2@f$.
+		Differences of R are taken on the full 3x3 matrices, not on Euler angles or quaternion
+		components. Subjects with fewer than three frames have no temporal term and temporal
+		differences never cross #fStart. Missing observations and the values of #v at missing
+		entries are ignored.
+
+		@param[in] confidence is the nF*nV observation confidence matrix
+		@param[in] times is the strictly increasing per-subject frame time vector of size #nF
+		@param[in] lambdaR is the non-negative rotation temporal weight
+		@param[in] lambdaT is the non-negative translation temporal weight
+		@return the energy result
+	*/
+	ObservedEnergyResult observedEnergy(const MatrixX& confidence, const VectorX& times, _Scalar lambdaR, _Scalar lambdaT) {
+		observedValidate(confidence, times, lambdaR, lambdaT, true);
+		_Scalar d=observedDataTerm(m, w, confidence);
+		_Scalar tr=0, tt=0;
+		#pragma omp parallel for reduction(+:tr,tt)
+		for (int s=0; s<nS; s++) {
+			int f0=fStart(s), f1=fStart(s+1);
+			for (int k=f0+1; k<f1-1; k++) {
+				_Scalar h0=times(k)-times(k-1);
+				_Scalar h1=times(k+1)-times(k);
+				_Scalar q=(h0+h1)/2;
+				_Scalar coeff=q/(q*q);
+				for (int j=0; j<nB; j++) {
+					Matrix3 dr=(m.rotMat(k+1, j)-m.rotMat(k, j))/h1-(m.rotMat(k, j)-m.rotMat(k-1, j))/h0;
+					Vector3 dt=(m.transVec(k+1, j)-m.transVec(k, j))/h1-(m.transVec(k, j)-m.transVec(k-1, j))/h0;
+					tr+=coeff*dr.squaredNorm();
+					tt+=coeff*dt.squaredNorm();
+				}
+			}
+		}
+
+		_Scalar csum=confidence.sum();
+		ObservedEnergyResult r;
+		r.data=d;
+		r.rotation=lambdaR*tr;
+		r.translation=lambdaT*tt;
+		r.total=d+r.rotation+r.translation;
+		r.rmse=(csum>_Scalar(0)) ? std::sqrt(d/csum) : _Scalar(0);
+		return r;
+	}
+
+	/** @brief Alternating fit of skinning weights and rigid bone transformations to partially observed data
+
+		@details This entry point reuses the #u, #v, #w, #m, #fv, #fStart and #subjectID layouts but
+		requires #w of size [#nB,#nV] and #m of size [4*#nF,4*#nB] to be provided on input; no
+		clustering initialization is performed. #confidence is a nF*nV matrix with finite entries
+		in [0,1]: a positive entry is the observation weight of that frame/vertex, 0 marks a missing
+		observation. The #v entries at missing observations may be NaN or any placeholder and are
+		never read, copied into a zero-filled sample, or used by the fit. The three coordinates
+		and all of #u must be finite at positive confidence; #times has one finite, strictly
+		non-decreasing (in fact strictly increasing) time per subject frame, and two subjects may
+		restart at the same time. Temporal differences never cross #fStart and a subject with fewer
+		than three frames has no temporal term.
+
+		Each sub-iteration of #nTransIters solves for rotation and translation increments jointly
+		over all frames and subjects, considering the observed data term, the temporal
+		regularizers and locked bones at once; each sub-iteration of #nWeightsIters solves the
+		per-vertex simplex-constrained weighted least squares with the same #confidence. #nnz
+		limits the number of non-zero weights, #lockM (0/1) freezes the input transformations, and
+		#lockW (0/1) freezes the input weights. A vertex whose observations are all missing keeps
+		its input weights. Accepted sub-iterations never increase the complete objective and
+		callbacks observe the committed state; #nIters bounds the number of alternations.
+		#transAffine, #weightsSmooth and #weightsSmoothStep are not used by this objective.
+
+		Invalid parameters, sizes, grouping, initial weights, lock values or initial rigid
+		transformations are reported with std::invalid_argument before #w, #m or callbacks are
+		touched.
+	*/
+	void computeObserved(const MatrixX& confidence, const VectorX& times, _Scalar lambdaR, _Scalar lambdaT) {
+		observedValidate(confidence, times, lambdaR, lambdaT, true);
+
+		for (_iter=0; _iter<nIters; _iter++) {
+			cbIterBegin();
+			if (nTransIters>0) {
+				if (computeObservedTranformations(confidence, times, lambdaR, lambdaT)) return;
+			}
+			if (nWeightsIters>0) {
+				if (computeObservedWeights(confidence)) return;
+			}
+			if (cbIterEnd()) break;
+		}
+	}
+
 	//! @return Root mean squared reconstruction error
 	_Scalar rmse() {
 		_Scalar e=0;
@@ -402,6 +518,502 @@ public:
 
 private:
 	int _iter, _iterTransformations, _iterWeights;
+
+	using Matrix6=Eigen::Matrix<_Scalar, 6, 6>;
+	using Vector6=Eigen::Matrix<_Scalar, 6, 1>;
+	using Matrix9=Eigen::Matrix<_Scalar, 9, 9>;
+	using Vector9=Eigen::Matrix<_Scalar, 9, 1>;
+	using Matrix93=Eigen::Matrix<_Scalar, 9, 3>;
+	using Matrix36=Eigen::Matrix<_Scalar, 3, 6>;
+	using Matrix39=Eigen::Matrix<_Scalar, 3, 9>;
+
+	static bool observedFinite(_Scalar x) { return std::isfinite((double)x); }
+
+	_Scalar observedLockW(int i) const { return ((int)lockW.size()==nV) ? lockW(i) : _Scalar(0); }
+	int observedLockM(int j) const { return ((int)lockM.size()==nB) ? lockM(j) : 0; }
+
+	static Matrix3 observedSkew(const Vector3& a) {
+		Matrix3 K;
+		K << _Scalar(0), -a(2), a(1),
+			 a(2), _Scalar(0), -a(0),
+			 -a(1), a(0), _Scalar(0);
+		return K;
+	}
+
+	/** Rotation direction [omega]*R expressed in a 3-dimensional basis, used to vectorize dR */
+	static Matrix93 observedRotationBasis(const Matrix3& R) {
+		Matrix93 M;
+		for (int c=0; c<3; c++) {
+			Vector3 e=Vector3::Zero();
+			e(c)=_Scalar(1);
+			Matrix3 K=observedSkew(e)*R;
+			M.col(c)=Eigen::Map<const Vector9>(K.data());
+		}
+		return M;
+	}
+
+	static Vector9 observedVec9(const Matrix3& A) {
+		return Eigen::Map<const Vector9>(A.data());
+	}
+
+	/** Proper rotation exp([omega]) */
+	static Matrix3 observedExpSO3(const Vector3& omega) {
+		_Scalar angle=omega.norm();
+		if (angle<_Scalar(1e-14)) return Matrix3::Identity();
+		Eigen::AngleAxis<_Scalar> aa(angle, omega/angle);
+		return aa.toRotationMatrix();
+	}
+
+	/** Validate structure shared by observedEnergy()/computeObserved(); throws before touching w/m */
+	void observedValidate(const MatrixX& confidence, const VectorX& times, _Scalar lambdaR, _Scalar lambdaT, bool requirePrepared) const {
+		if (nV<=0 || nB<=0 || nS<=0 || nF<=0)
+			throw std::invalid_argument("DemBones: invalid nV/nB/nS/nF");
+		if (nIters<0 || nTransIters<0 || nWeightsIters<0)
+			throw std::invalid_argument("DemBones: invalid iteration count");
+		if (nnz<=0)
+			throw std::invalid_argument("DemBones: invalid nnz");
+
+		if ((int)fStart.size()<nS+1)
+			throw std::invalid_argument("DemBones: fStart size");
+		if (fStart(0)!=0 || fStart(nS)!=nF)
+			throw std::invalid_argument("DemBones: fStart range");
+		for (int s=0; s<nS; s++)
+			if (fStart(s+1)<=fStart(s))
+				throw std::invalid_argument("DemBones: fStart not increasing");
+
+		if ((int)subjectID.size()<nF)
+			throw std::invalid_argument("DemBones: subjectID size");
+		for (int k=0; k<nF; k++) {
+			int s=subjectID(k);
+			if (s<0 || s>=nS || k<fStart(s) || k>=fStart(s+1))
+				throw std::invalid_argument("DemBones: subjectID grouping");
+		}
+
+		if (!observedFinite(lambdaR) || !observedFinite(lambdaT) || lambdaR<_Scalar(0) || lambdaT<_Scalar(0))
+			throw std::invalid_argument("DemBones: invalid lambdaR/lambdaT");
+
+		if ((int)u.rows()<3*nS || (int)u.cols()<nV)
+			throw std::invalid_argument("DemBones: u size");
+		for (int s=0; s<nS; s++)
+			for (int i=0; i<nV; i++)
+				for (int c=0; c<3; c++)
+					if (!observedFinite(u(3*s+c, i)))
+						throw std::invalid_argument("DemBones: non-finite u");
+
+		if ((int)v.rows()<3*nF || (int)v.cols()<nV)
+			throw std::invalid_argument("DemBones: v size");
+
+		if ((int)confidence.rows()!=nF || (int)confidence.cols()!=nV)
+			throw std::invalid_argument("DemBones: confidence size");
+		for (int k=0; k<nF; k++)
+			for (int i=0; i<nV; i++) {
+				_Scalar c=confidence(k, i);
+				if (!observedFinite(c) || c<_Scalar(0) || c>_Scalar(1))
+					throw std::invalid_argument("DemBones: confidence value");
+			}
+
+		if ((int)times.size()!=nF)
+			throw std::invalid_argument("DemBones: times size");
+		for (int s=0; s<nS; s++) {
+			for (int k=fStart(s); k<fStart(s+1); k++) {
+				_Scalar t=times(k);
+				if (!observedFinite(t))
+					throw std::invalid_argument("DemBones: non-finite time");
+				if (k>fStart(s) && !(t>times(k-1)))
+					throw std::invalid_argument("DemBones: times not strictly increasing");
+			}
+		}
+
+		for (int k=0; k<nF; k++)
+			for (int i=0; i<nV; i++)
+				if (confidence(k, i)>_Scalar(0))
+					for (int c=0; c<3; c++)
+						if (!observedFinite((_Scalar)v(3*k+c, i)))
+							throw std::invalid_argument("DemBones: non-finite observed v");
+
+		if (!requirePrepared) return;
+
+		if ((int)w.rows()!=nB || (int)w.cols()!=nV)
+			throw std::invalid_argument("DemBones: w size");
+		if ((int)m.rows()!=nF*4 || (int)m.cols()!=nB*4)
+			throw std::invalid_argument("DemBones: m size");
+		if (lockW.size()!=0 && (int)lockW.size()!=nV)
+			throw std::invalid_argument("DemBones: lockW size");
+		if (lockM.size()!=0 && (int)lockM.size()!=nB)
+			throw std::invalid_argument("DemBones: lockM size");
+		for (int i=0; i<(int)lockW.size(); i++)
+			if (!(lockW(i)==_Scalar(0) || lockW(i)==_Scalar(1)))
+				throw std::invalid_argument("DemBones: lockW must be 0/1");
+		for (int j=0; j<(int)lockM.size(); j++)
+			if (lockM(j)!=0 && lockM(j)!=1)
+				throw std::invalid_argument("DemBones: lockM must be 0/1");
+
+		for (int i=0; i<nV; i++) {
+			_Scalar sum=0;
+			for (typename SparseMatrix::InnerIterator it(w, i); it; ++it) {
+				_Scalar val=it.value();
+				if (!observedFinite(val) || val<_Scalar(-1e-12))
+					throw std::invalid_argument("DemBones: invalid initial weight");
+				if (val>_Scalar(0)) sum+=val;
+			}
+			if (std::abs((double)(sum-_Scalar(1)))>1e-8)
+				throw std::invalid_argument("DemBones: initial weights not normalized");
+		}
+
+		for (int k=0; k<nF; k++)
+			for (int j=0; j<nB; j++) {
+				Matrix3 R=m.template block<3, 3>(4*k, 4*j);
+				Matrix3 gram=R.transpose()*R-Matrix3::Identity();
+				if (std::abs((double)gram.cwiseAbs().maxCoeff())>1e-8)
+					throw std::invalid_argument("DemBones: initial rotation not orthonormal");
+				if (std::abs((double)(R.determinant()-_Scalar(1)))>1e-8)
+					throw std::invalid_argument("DemBones: initial rotation not proper");
+				Vector4 bottom=m.template block<1, 4>(4*k+3, 4*j).transpose();
+				if (std::abs((double)bottom(0))>1e-8 || std::abs((double)bottom(1))>1e-8 ||
+					std::abs((double)bottom(2))>1e-8 || std::abs((double)(bottom(3)-_Scalar(1)))>1e-8)
+					throw std::invalid_argument("DemBones: initial transformation bottom row");
+			}
+	}
+
+	/** D = sum confidence ||prediction - v||^2, skipping missing entries */
+	_Scalar observedDataTerm(const MatrixX& mm, const SparseMatrix& ww, const MatrixX& confidence) const {
+		_Scalar e=0;
+		for (int i=0; i<nV; i++) {
+			for (int k=0; k<nF; k++) {
+				_Scalar c=confidence(k, i);
+				if (c<=_Scalar(0)) continue;
+				int s=subjectID(k);
+				Vector3 p=Vector3::Zero();
+				for (typename SparseMatrix::InnerIterator jt(ww, i); jt; ++jt) {
+					int j=jt.row();
+					p+=jt.value()*(mm.template block<3, 3>(4*k, 4*j)*u.vec3(s, i)+mm.template block<3, 1>(4*k, 4*j+3));
+				}
+				Vector3 vv=v.vec3(k, i).template cast<_Scalar>();
+				e+=c*(p-vv).squaredNorm();
+			}
+		}
+		return e;
+	}
+
+	/** Full E = D + lambdaR*TR + lambdaT*TT at the given m/w (all missing entries skipped) */
+	void observedEnergyParts(const MatrixX& mm, const SparseMatrix& ww, const MatrixX& confidence,
+			const VectorX& times, _Scalar lambdaR, _Scalar lambdaT,
+			_Scalar& data, _Scalar& rotation, _Scalar& translation) const {
+		data=observedDataTerm(mm, ww, confidence);
+		rotation=translation=_Scalar(0);
+		for (int s=0; s<nS; s++) {
+			int f0=fStart(s), f1=fStart(s+1);
+			for (int k=f0+1; k<f1-1; k++) {
+				_Scalar h0=times(k)-times(k-1);
+				_Scalar h1=times(k+1)-times(k);
+				_Scalar q=(h0+h1)/_Scalar(2);
+				_Scalar cm=_Scalar(1)/h0;
+				_Scalar c0=-(_Scalar(1)/h0+_Scalar(1)/h1);
+				_Scalar cp=_Scalar(1)/h1;
+				_Scalar invq=_Scalar(1)/q;
+				for (int j=0; j<nB; j++) {
+					Matrix3 Rm=mm.template block<3, 3>(4*(k-1), 4*j);
+					Matrix3 R0=mm.template block<3, 3>(4*k, 4*j);
+					Matrix3 Rp=mm.template block<3, 3>(4*(k+1), 4*j);
+					Matrix3 G=(cm*Rm+c0*R0+cp*Rp);
+					Vector3 tm=mm.template block<3, 1>(4*(k-1), 4*j+3);
+					Vector3 t0=mm.template block<3, 1>(4*k, 4*j+3);
+					Vector3 tp=mm.template block<3, 1>(4*(k+1), 4*j+3);
+					Vector3 Gt=(cm*tm+c0*t0+cp*tp);
+					rotation+=lambdaR*invq*G.squaredNorm();
+					translation+=lambdaT*invq*Gt.squaredNorm();
+				}
+			}
+		}
+	}
+
+	_Scalar observedEnergyTotal(const MatrixX& mm, const SparseMatrix& ww, const MatrixX& confidence,
+			const VectorX& times, _Scalar lambdaR, _Scalar lambdaT) const {
+		_Scalar d, r, t;
+		observedEnergyParts(mm, ww, confidence, times, lambdaR, lambdaT, d, r, t);
+		return d+r+t;
+	}
+
+	/** pred.vec3(k,i) = sum_j w(j,i)*(R(k,j)*u(subjectID(k),i)+t(k,j)) */
+	void observedPrediction(const MatrixX& mm, const SparseMatrix& ww, MatrixX& pred) const {
+		pred.resize(3*nF, nV);
+		for (int k=0; k<nF; k++) {
+			int s=subjectID(k);
+			for (int i=0; i<nV; i++) {
+				Vector3 p=Vector3::Zero();
+				for (typename SparseMatrix::InnerIterator it(ww, i); it; ++it) {
+					int j=it.row();
+					p+=it.value()*(mm.template block<3, 3>(4*k, 4*j)*u.vec3(s, i)+mm.template block<3, 1>(4*k, 4*j+3));
+				}
+				pred.vec3(k, i)=p;
+			}
+		}
+	}
+
+	/** Solve a block pentadiagonal system with 6x6 blocks: D diagonal, U1[i]=A(i,i+1),
+		U2[i]=A(i,i+2), L1[i]=A(i,i-1), L2[i]=A(i,i-2). L1/L2 are modified in place. */
+	static void observedSolveBanded(std::vector<Matrix6, Eigen::aligned_allocator<Matrix6>>& D,
+			std::vector<Matrix6, Eigen::aligned_allocator<Matrix6>>& L1,
+			std::vector<Matrix6, Eigen::aligned_allocator<Matrix6>>& U1,
+			std::vector<Matrix6, Eigen::aligned_allocator<Matrix6>>& L2,
+			std::vector<Matrix6, Eigen::aligned_allocator<Matrix6>>& U2,
+			std::vector<Vector6, Eigen::aligned_allocator<Vector6>>& b,
+			std::vector<Vector6, Eigen::aligned_allocator<Vector6>>& x) {
+		int n=(int)D.size();
+		x.resize(n);
+		if (n==0) return;
+		for (int i=0; i<n; i++) {
+			Eigen::FullPivLU<Matrix6> lu(D[i]);
+			Vector6 z=lu.solve(b[i]);
+			if (i+1<n) {
+				Matrix6 Y1=lu.solve(U1[i]);
+				D[i+1]-=L1[i+1]*Y1;
+				if (i+1<n) U1[i+1]-=L1[i+1]*lu.solve(U2[i]);
+				b[i+1]-=L1[i+1]*z;
+			}
+			if (i+2<n) {
+				Matrix6 Y2=lu.solve(U2[i]);
+				L1[i+2]-=L2[i+2]*lu.solve(U1[i]);
+				D[i+2]-=L2[i+2]*Y2;
+				b[i+2]-=L2[i+2]*z;
+			}
+		}
+		x[n-1]=Eigen::FullPivLU<Matrix6>(D[n-1]).solve(b[n-1]);
+		if (n>1) x[n-2]=Eigen::FullPivLU<Matrix6>(D[n-2]).solve(b[n-2]-U1[n-2]*x[n-1]);
+		for (int i=n-3; i>=0; i--)
+			x[i]=Eigen::FullPivLU<Matrix6>(D[i]).solve(b[i]-U1[i]*x[i+1]-U2[i]*x[i+2]);
+	}
+
+	/** One accepted Gauss-Newton decrease step for m over data+temporal with locked bones held */
+	void observedTransformStep(const MatrixX& confidence, const VectorX& times, _Scalar lambdaR, _Scalar lambdaT) {
+		MatrixX pred;
+		observedPrediction(m, w, pred);
+
+		std::vector<Vector6, Eigen::aligned_allocator<Vector6>> inc((size_t)nF*nB);
+		for (size_t i=0; i<inc.size(); i++) inc[i].setZero();
+
+		for (int s=0; s<nS; s++) {
+			int f0=fStart(s), f1=fStart(s+1);
+			int N=f1-f0;
+			if (N<=0) continue;
+
+			for (int j=0; j<nB; j++) {
+				if (observedLockM(j)!=0) continue;
+
+				std::vector<Matrix6, Eigen::aligned_allocator<Matrix6>> D(N), L1(N), U1(N), L2(N), U2(N);
+				std::vector<Vector6, Eigen::aligned_allocator<Vector6>> b(N);
+				for (int r=0; r<N; r++) { D[r].setZero(); L1[r].setZero(); U1[r].setZero(); L2[r].setZero(); U2[r].setZero(); b[r].setZero(); }
+
+				for (int k=f0; k<f1; k++) {
+					int row=k-f0;
+					Matrix3 Rk=m.template block<3, 3>(4*k, 4*j);
+					for (int i=0; i<nV; i++) {
+						_Scalar c=confidence(k, i);
+						if (c<=_Scalar(0)) continue;
+						_Scalar wj=w.coeff(j, i);
+						if (wj<=_Scalar(0)) continue;
+						Vector3 uv=u.vec3(s, i);
+						Vector3 a=Rk*uv;
+						Matrix36 J;
+						J.template block<3, 3>(0, 0)=-observedSkew(a);
+						J.template block<3, 3>(0, 3)=Matrix3::Identity();
+						Vector3 rr=pred.vec3(k, i)-v.vec3(k, i).template cast<_Scalar>();
+						Matrix6 H=(c*wj*wj)*(J.transpose()*J);
+						Vector6 g=-(c*wj)*(J.transpose()*rr);
+						D[row]+=H;
+						b[row]+=g;
+					}
+				}
+
+				for (int k=f0+1; k<f1-1; k++) {
+					_Scalar h0=times(k)-times(k-1);
+					_Scalar h1=times(k+1)-times(k);
+					_Scalar q=(h0+h1)/_Scalar(2);
+					_Scalar cm=_Scalar(1)/h0, c0=-(_Scalar(1)/h0+_Scalar(1)/h1), cp=_Scalar(1)/h1;
+					_Scalar wR=lambdaR/q, wT=lambdaT/q;
+
+					// E_t = q||a_k||^2 = (1/q)||cm*R(k-1)+c0*R(k)+cp*R(k+1)||_F^2. Gauss-Newton:
+					// residual a_k with Jacobian (1/q) times the stencil acting on the increments.
+					Matrix3 Rm=m.template block<3, 3>(4*(k-1), 4*j);
+					Matrix3 R0=m.template block<3, 3>(4*k, 4*j);
+					Matrix3 Rp=m.template block<3, 3>(4*(k+1), 4*j);
+					Matrix93 Mm=observedRotationBasis(Rm), M0=observedRotationBasis(R0), Mp=observedRotationBasis(Rp);
+					Matrix3 Gm=(cm*Rm+c0*R0+cp*Rp)/q;
+					Matrix9 Jr;
+					Jr.template block<9, 3>(0, 0)=(cm/q)*Mm;
+					Jr.template block<9, 3>(0, 3)=(c0/q)*M0;
+					Jr.template block<9, 3>(0, 6)=(cp/q)*Mp;
+					Matrix9 Hr=q*lambdaR*(Jr.transpose()*Jr);
+					Vector9 ghr=-q*lambdaR*(Jr.transpose()*observedVec9(Gm));
+
+					Vector3 tgm=m.template block<3, 1>(4*(k-1), 4*j+3);
+					Vector3 tg0=m.template block<3, 1>(4*k, 4*j+3);
+					Vector3 tgp=m.template block<3, 1>(4*(k+1), 4*j+3);
+					Vector3 Gt=(cm*tgm+c0*tg0+cp*tgp)/q;
+					Matrix39 Jt;
+					Jt.template block<3, 3>(0, 0)=(cm/q)*Matrix3::Identity();
+					Jt.template block<3, 3>(0, 3)=(c0/q)*Matrix3::Identity();
+					Jt.template block<3, 3>(0, 6)=(cp/q)*Matrix3::Identity();
+					Matrix9 Ht=q*lambdaT*(Jt.transpose()*Jt);
+					Vector9 ght=-q*lambdaT*(Jt.transpose()*Gt);
+
+					for (int ai=0; ai<3; ai++) {
+						int p=k-1+ai;
+						int rp=p-f0;
+						b[rp].template head<3>()+=ghr.template segment<3>(3*ai);
+						b[rp].template tail<3>()+=ght.template segment<3>(3*ai);
+					}
+
+					for (int ai=0; ai<3; ai++)
+						for (int bi=0; bi<3; bi++) {
+							int pp=k-1+ai, qq=k-1+bi;
+							for (int r=0; r<3; r++)
+								for (int c=0; c<3; c++) {
+									_Scalar hr=Hr(3*ai+r, 3*bi+c); // already scaled by lambdaR
+									_Scalar ht=Ht(3*ai+r, 3*bi+c); // already scaled by lambdaT
+									if (pp==qq) { D[pp-f0](r, c)+=hr; D[pp-f0](3+r, 3+c)+=ht; }
+									else if (qq==pp-1) { L1[pp-f0](r, c)+=hr; L1[pp-f0](3+r, 3+c)+=ht; }
+									else if (qq==pp+1) { U1[pp-f0](r, c)+=hr; U1[pp-f0](3+r, 3+c)+=ht; }
+									else if (qq==pp-2) { L2[pp-f0](r, c)+=hr; L2[pp-f0](3+r, 3+c)+=ht; }
+									else if (qq==pp+2) { U2[pp-f0](r, c)+=hr; U2[pp-f0](3+r, 3+c)+=ht; }
+								}
+						}
+				}
+
+				_Scalar maxDiag=0;
+				for (int r=0; r<N; r++) {
+					maxDiag=std::max(maxDiag, D[r].cwiseAbs().maxCoeff());
+					maxDiag=std::max(maxDiag, L1[r].cwiseAbs().maxCoeff());
+					maxDiag=std::max(maxDiag, U1[r].cwiseAbs().maxCoeff());
+					maxDiag=std::max(maxDiag, L2[r].cwiseAbs().maxCoeff());
+					maxDiag=std::max(maxDiag, U2[r].cwiseAbs().maxCoeff());
+				}
+				_Scalar damp=_Scalar(1e-12)*std::max(_Scalar(1), maxDiag);
+				for (int r=0; r<N; r++) D[r].diagonal().array()+=damp;
+
+				std::vector<Vector6, Eigen::aligned_allocator<Vector6>> x;
+				observedSolveBanded(D, L1, U1, L2, U2, b, x);
+				for (int r=0; r<N; r++) {
+					Vector6 d=x[r];
+					for (int c=0; c<6; c++) if (!observedFinite(d(c))) d(c)=_Scalar(0);
+					inc[(size_t)(f0+r)*nB+j]=d;
+				}
+			}
+		}
+
+		_Scalar ecur=observedEnergyTotal(m, w, confidence, times, lambdaR, lambdaT);
+		_Scalar step=_Scalar(1);
+		for (int trial=0; trial<24; trial++) {
+			MatrixX cand=m;
+			for (int k=0; k<nF; k++)
+				for (int j=0; j<nB; j++) {
+					if (observedLockM(j)!=0) continue;
+					Vector6 d=inc[(size_t)k*nB+j];
+					if (d.norm()==_Scalar(0)) continue;
+					Matrix3 dR=observedExpSO3(step*d.template head<3>());
+					cand.template block<3, 3>(4*k, 4*j)=dR*m.template block<3, 3>(4*k, 4*j);
+					cand.template block<3, 1>(4*k, 4*j+3)=m.template block<3, 1>(4*k, 4*j+3)+step*d.template tail<3>();
+				}
+			_Scalar ecand=observedEnergyTotal(cand, w, confidence, times, lambdaR, lambdaT);
+			if (observedFinite(ecand) && ecand<=ecur+_Scalar(1e-12)*(_Scalar(1)+std::abs(ecur))) {
+				m=cand;
+				return;
+			}
+			step/=_Scalar(2);
+		}
+	}
+
+	/** One accepted per-vertex simplex constrained weighted least squares step for w */
+	void observedWeightStep(const MatrixX& confidence) {
+		wSolver.init(nB);
+		std::vector<Triplet, Eigen::aligned_allocator<Triplet>> trip;
+		trip.reserve((size_t)nV*nnz);
+
+		for (int i=0; i<nV; i++) {
+			VectorX x0=VectorX::Zero(nB);
+			for (typename SparseMatrix::InnerIterator it(w, i); it; ++it) x0(it.row())=it.value();
+
+			bool observed=false;
+			for (int k=0; k<nF; k++) if (confidence(k, i)>_Scalar(0)) { observed=true; break; }
+
+			if (observedLockW(i)!=_Scalar(0) || !observed) {
+				for (int j=0; j<nB; j++) if (x0(j)>_Scalar(0)) trip.push_back(Triplet(j, i, x0(j)));
+				continue;
+			}
+
+			MatrixX H=MatrixX::Zero(nB, nB);
+			VectorX rhs=VectorX::Zero(nB);
+			_Scalar cbb=0;
+			for (int k=0; k<nF; k++) {
+				_Scalar c=confidence(k, i);
+				if (c<=_Scalar(0)) continue;
+				int s=subjectID(k);
+				Vector3 uv=u.vec3(s, i);
+				Vector3 vv=v.vec3(k, i).template cast<_Scalar>();
+				MatrixX Y(3, nB);
+				for (int j=0; j<nB; j++)
+					Y.col(j)=m.template block<3, 3>(4*k, 4*j)*uv+m.template block<3, 1>(4*k, 4*j+3);
+				H+=c*(Y.transpose()*Y);
+				rhs+=c*(Y.transpose()*vv);
+				cbb+=c*vv.squaredNorm();
+			}
+
+			Eigen::ArrayXi idx=Eigen::ArrayXi::LinSpaced(nB, 0, nB-1);
+			std::sort(idx.data(), idx.data()+nB, [&x0](int i1, int i2) { return x0(i1)>x0(i2); });
+			int nnzi=std::min(nnz, nB);
+			while (nnzi>1 && x0(idx(nnzi-1))<weightEps) nnzi--;
+
+			VectorX x=indexing_vector(x0, idx.head(nnzi));
+			_Scalar s0=x.sum();
+			if (s0>_Scalar(0.1)) x/=s0; else x=VectorX::Constant(nnzi, _Scalar(1)/nnzi);
+
+			MatrixX Hsub=indexing_row_col(H, idx.head(nnzi), idx.head(nnzi));
+			VectorX rsub=indexing_vector(rhs, idx.head(nnzi));
+			wSolver.solve(Hsub, rsub, x, true, true);
+
+			VectorX xnew=VectorX::Zero(nB);
+			for (int a=0; a<nnzi; a++) xnew(idx(a))=std::max(_Scalar(0), x(a));
+			_Scalar sn=xnew.sum();
+			if (sn>_Scalar(1e-12)) xnew/=sn;
+			else { xnew.setZero(); xnew(idx(0))=1; }
+
+			_Scalar eold=x0.dot(H*x0)-_Scalar(2)*x0.dot(rhs)+cbb;
+			_Scalar enew=xnew.dot(H*xnew)-_Scalar(2)*xnew.dot(rhs)+cbb;
+			if (enew>eold+_Scalar(1e-10)*(_Scalar(1)+std::abs(eold))) {
+				for (int j=0; j<nB; j++) if (x0(j)>_Scalar(0)) trip.push_back(Triplet(j, i, x0(j)));
+			} else {
+				for (int j=0; j<nB; j++) if (xnew(j)>_Scalar(0)) trip.push_back(Triplet(j, i, xnew(j)));
+			}
+		}
+
+		w.resize(nB, nV);
+		w.setFromTriplets(trip.begin(), trip.end());
+	}
+
+	/** Run nTransIters accepted joint transformation sub-iterations; return true if callback asked to stop */
+	bool computeObservedTranformations(const MatrixX& confidence, const VectorX& times, _Scalar lambdaR, _Scalar lambdaT) {
+		cbTranformationsBegin();
+		for (_iterTransformations=0; _iterTransformations<nTransIters; _iterTransformations++) {
+			cbTransformationsIterBegin();
+			observedTransformStep(confidence, times, lambdaR, lambdaT);
+			if (cbTransformationsIterEnd()) return true;
+		}
+		cbTransformationsEnd();
+		return false;
+	}
+
+	/** Run nWeightsIters accepted weight sub-iterations; return true if callback asked to stop */
+	bool computeObservedWeights(const MatrixX& confidence) {
+		cbWeightsBegin();
+		wSolver.init(nB);
+		for (_iterWeights=0; _iterWeights<nWeightsIters; _iterWeights++) {
+			cbWeightsIterBegin();
+			observedWeightStep(confidence);
+			if (cbWeightsIterEnd()) return true;
+		}
+		cbWeightsEnd();
+		return false;
+	}
 
 	/** Best rigid transformation from covariance matrix
 		@param _qpT is the 4*4 covariance matrix
