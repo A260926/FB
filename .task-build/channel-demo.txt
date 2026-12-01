@@ -1,0 +1,5 @@
+fifo=1
+closed=1
+handshake=1
+impossible=0
+select_empty=0

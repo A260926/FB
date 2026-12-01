@@ -51,6 +51,9 @@ func run(pass *analysis.Pass) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ValidateEngineConfig(conf); err != nil {
+		return nil, err
+	}
 	if conf.UseEAR {
 		return runEAR(pass, conf) // Use the EAR-pointer based taint analysis
 	}
@@ -68,12 +71,24 @@ func runPropagation(pass *analysis.Pass, conf *config.Config) (interface{}, erro
 			propagations[s] = propagation.Taint(s.Node, conf, taggedFields)
 		}
 
+		// When ChannelFlow is enabled, analyze the function's closed channel
+		// communication network. On success its findings replace the coarse
+		// channel diagnostics below; on failure the analysis error has been
+		// reported and the standard diagnostics are retained.
+		var chanFlow *channelFlowResult
+		if conf.ChannelFlow {
+			chanFlow = analyzeChannelFlow(conf, pass, fn, sources)
+		}
+
 		for _, b := range fn.Blocks {
 			for _, instr := range b.Instrs {
 				switch v := instr.(type) {
 				case *ssa.Call:
 					// TODO(#317): use more advanced call graph.
 					if callee := v.Call.StaticCallee(); callee != nil && conf.IsSink(utils.DecomposeFunction(callee)) {
+						if chanFlow != nil && chanFlow.owns(v) {
+							continue
+						}
 						reportSourcesReachingSink(conf, pass, suppressedNodes, propagations, instr)
 					}
 				case *ssa.Panic:
@@ -81,6 +96,14 @@ func runPropagation(pass *analysis.Pass, conf *config.Config) (interface{}, erro
 						continue
 					}
 					reportSourcesReachingSink(conf, pass, suppressedNodes, propagations, instr)
+				}
+			}
+		}
+
+		if chanFlow != nil {
+			for _, f := range chanFlow.findings {
+				if !isSuppressed(f.Sink, suppressedNodes, pass) {
+					reportChannelFlow(conf, pass, f)
 				}
 			}
 		}

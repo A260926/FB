@@ -65,6 +65,15 @@ type Config struct {
 	// Control the span of the call chain from a source to a sink when analyzing EAR references.
 	// This can reduce false positives and enhance the performance.
 	EARTaintCallSpan uint
+	// ChannelFlow enables the closed-network channel message flow analysis
+	// (default off). When enabled, a function that creates string channels is
+	// analyzed as a closed communication network: at most two string channels
+	// of capacity 0, 1 or 2, at most one direct function-literal goroutine,
+	// channels and strings passed by value, and no captured shared mutable
+	// cells. Findings only describe potential message leak paths in this
+	// declared communication abstraction; they are not confirmed concrete
+	// leaks. ChannelFlow cannot be combined with UseEAR.
+	ChannelFlow bool
 }
 
 // IsSourceFieldTag determines whether a field tag made up of a key and value

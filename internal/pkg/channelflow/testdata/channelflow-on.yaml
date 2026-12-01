@@ -1,0 +1,7 @@
+Sources:
+  - Package: "fixture"
+    Type: "Secret"
+Sinks:
+  - Package: "fixture"
+    Method: "Sink"
+ChannelFlow: true
