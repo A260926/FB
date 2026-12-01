@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "hashmap.h"
+#include "hashmap_flood.h"
 
 #define GROW_AT   0.60 /* 60% */
 #define SHRINK_AT 0.10 /* 10% */
@@ -58,6 +59,12 @@ struct hashmap {
     void *buckets;
     void *spare;
     void *edata;
+    // Optional HashDoS guard. flood_limit == 0 means protection is not
+    // armed; otherwise it is the maximum allowed 1-based Robin Hood probe
+    // distance from the ideal bucket (1..32767). flood is non-NULL while
+    // the map uses the ordered balanced backing representation.
+    size_t flood_limit;
+    struct flood_index *flood;
 };
 
 void hashmap_set_grow_by_power(struct hashmap *map, size_t power) {
@@ -198,15 +205,29 @@ static void free_elements(struct hashmap *map) {
     }
 }
 
-// hashmap_clear quickly clears the map. 
+// hashmap_clear quickly clears the map.
 // Every item is called with the element-freeing function given in hashmap_new,
 // if present, to free any data referenced in the elements of the hashmap.
 // When the update_cap is provided, the map's capacity will be updated to match
 // the currently number of allocated buckets. This is an optimization to ensure
 // that this operation does not perform any allocations.
+//
+// If the map is using the ordered flood backing representation, its tree is
+// destroyed (invoking elfree once per element) and the map returns to the
+// Robin Hood bucket representation. The configured flood limit is retained
+// in either update_cap mode, so protection stays armed for the next
+// insertions.
 void hashmap_clear(struct hashmap *map, bool update_cap) {
     map->count = 0;
-    free_elements(map);
+    if (map->flood) {
+        flood_destroy(map->flood, map->elsize, map->elfree);
+        map->flood = NULL;
+        // The bucket array was zeroed when the flood representation was
+        // adopted and no Robin Hood records own elements anymore, so
+        // free_elements() below has nothing to release.
+    } else {
+        free_elements(map);
+    }
     if (update_cap) {
         map->cap = map->nbuckets;
     } else if (map->nbuckets != map->cap) {
@@ -264,21 +285,105 @@ static bool resize(struct hashmap *map, size_t new_cap) {
     return resize0(map, new_cap);
 }
 
-// hashmap_set_with_hash works like hashmap_set but you provide your
-// own hash. The 'hash' callback provided to the hashmap_new function
-// will not be called
-const void *hashmap_set_with_hash(struct hashmap *map, const void *item,
-    uint64_t hash)
-{
-    hash = clip_hash(hash);
-    map->oom = false;
-    if (map->count >= map->growat) {
-        if (!resize(map, map->nbuckets*(1<<map->growpower))) {
+// rh_max_dib returns the largest stored 1-based probe distance in the
+// Robin Hood bucket array. Used after a grow resize, which rebuilds the
+// cluster geometry, to confirm the flood limit still holds.
+static size_t rh_max_dib(const struct hashmap *map) {
+    size_t max_dib = 0;
+    for (size_t i = 0; i < map->nbuckets; i++) {
+        const struct bucket *bucket = bucket_at(map, i);
+        if (bucket->dib > max_dib) {
+            max_dib = bucket->dib;
+        }
+    }
+    return max_dib;
+}
+
+// rh_insert_exceeds_limit performs a read-only simulation of the Robin Hood
+// insertion of `item` at ideal bucket `hash & mask` using the exact same
+// dib progression and swap decisions as rh_set_place(). It returns true if
+// the insertion would leave any element with a 1-based probe distance from
+// its ideal bucket greater than limit. An existing equal key is a
+// replacement: it changes no bucket geometry and never triggers migration.
+static bool rh_insert_exceeds_limit(const struct hashmap *map, uint64_t hash,
+                                   const void *item, size_t limit) {
+    size_t i = hash & map->mask;
+    size_t dib = 1;
+    while (1) {
+        const struct bucket *bucket = bucket_at(map, i);
+        if (bucket->dib == 0) {
+            // The traveling record lands in this empty slot with `dib`.
+            return dib > limit;
+        }
+        void *bitem = bucket_item((struct bucket*)bucket);
+        if (bucket->hash == hash && map->compare &&
+            map->compare(item, bitem, map->udata) == 0) {
+            return false;
+        }
+        if ((size_t)bucket->dib < dib) {
+            // Robin Hood swap: the incoming traveler is stored at `i` with
+            // distance `dib`; the displaced resident becomes the traveler
+            // with its own dib advanced by one.
+            if (dib > limit) {
+                return true;
+            }
+            dib = (size_t)bucket->dib + 1;
+        } else {
+            dib += 1;
+        }
+        i = (i + 1) & map->mask;
+    }
+}
+
+// flood_migrate_and_set converts the whole Robin Hood table and the
+// triggering insertion into the ordered balanced representation. The
+// bucket array is never modified until the tree has been built completely,
+// so any allocation failure leaves every existing key/value, the count and
+// the Robin Hood representation intact; the partial tree is discarded.
+// The triggering insertion is always a new key (the limit check excludes
+// replacements), so this returns NULL like a successful new insertion.
+static const void *flood_migrate_and_set(struct hashmap *map,
+                                        const void *item) {
+    struct flood_index *flood = flood_index_new(map->malloc, map->free);
+    if (!flood) {
+        map->oom = true;
+        return NULL;
+    }
+    for (size_t i = 0; i < map->nbuckets; i++) {
+        struct bucket *bucket = bucket_at(map, i);
+        if (!bucket->dib) {
+            continue;
+        }
+        if (flood_insert(flood, bucket_item(bucket), map->elsize,
+                         map->compare, map->udata) != 0) {
+            // Records in the failed tree are copies; the bucket records are
+            // still the authoritative ones, so no elfree is invoked.
+            flood_destroy(flood, map->elsize, NULL);
             map->oom = true;
             return NULL;
         }
     }
+    if (flood_insert(flood, item, map->elsize, map->compare,
+                     map->udata) != 0) {
+        flood_destroy(flood, map->elsize, NULL);
+        map->oom = true;
+        return NULL;
+    }
+    // Transfer element ownership to the tree and release the bucket records'
+    // claim on the storage (all dibs cleared). The bucket allocation itself
+    // is retained so clear() can return to the Robin Hood representation
+    // without allocating.
+    memset(map->buckets, 0, map->bucketsz * map->nbuckets);
+    map->flood = flood;
+    map->count++;
+    return NULL;
+}
 
+// rh_set_place runs the original open-addressed Robin Hood insertion. The
+// grow check and map->oom reset are handled by the caller.
+static const void *rh_set_place(struct hashmap *map, const void *item,
+                               uint64_t hash)
+{
     struct bucket *entry = map->edata;
     entry->hash = hash;
     entry->dib = 1;
@@ -313,6 +418,54 @@ const void *hashmap_set_with_hash(struct hashmap *map, const void *item,
     }
 }
 
+// hashmap_set_with_hash works like hashmap_set but you provide your
+// own hash. The 'hash' callback provided to the hashmap_new function
+// will not be called
+const void *hashmap_set_with_hash(struct hashmap *map, const void *item,
+    uint64_t hash)
+{
+    hash = clip_hash(hash);
+    map->oom = false;
+
+    if (map->flood) {
+        enum flood_set_result rc = flood_set(map->flood, item, map->elsize,
+                                            map->compare, map->udata,
+                                            map->spare);
+        if (rc == FLOOD_OOM) {
+            map->oom = true;
+            return NULL;
+        }
+        if (rc == FLOOD_OK_REPLACED) {
+            return map->spare;
+        }
+        map->count++;
+        return NULL;
+    }
+
+    bool resized = false;
+    if (map->count >= map->growat) {
+        if (!resize(map, map->nbuckets*(1<<map->growpower))) {
+            map->oom = true;
+            return NULL;
+        }
+        resized = true;
+    }
+
+    if (map->flood_limit != 0) {
+        // A grow resize rebuilds every dib from scratch; if that alone
+        // would place an element past the limit, convert together with the
+        // pending insertion before touching the bucket array.
+        if (resized && rh_max_dib(map) > map->flood_limit) {
+            return flood_migrate_and_set(map, item);
+        }
+        if (rh_insert_exceeds_limit(map, hash, item, map->flood_limit)) {
+            return flood_migrate_and_set(map, item);
+        }
+    }
+
+    return rh_set_place(map, item, hash);
+}
+
 // hashmap_set inserts or replaces an item in the hash map. If an item is
 // replaced then it is returned otherwise NULL is returned. This operation
 // may allocate memory. If the system is unable to allocate additional
@@ -328,6 +481,9 @@ const void *hashmap_get_with_hash(const struct hashmap *map, const void *key,
     uint64_t hash)
 {
     hash = clip_hash(hash);
+    if (map->flood) {
+        return flood_get(map->flood, key, map->compare, map->udata);
+    }
     size_t i = hash & map->mask;
     while(1) {
         struct bucket *bucket = bucket_at(map, i);
@@ -348,18 +504,6 @@ const void *hashmap_get(const struct hashmap *map, const void *key) {
     return hashmap_get_with_hash(map, key, get_hash(map, key));
 }
 
-// hashmap_probe returns the item in the bucket at position or NULL if an item
-// is not set for that bucket. The position is 'moduloed' by the number of 
-// buckets in the hashmap.
-const void *hashmap_probe(struct hashmap *map, uint64_t position) {
-    size_t i = position & map->mask;
-    struct bucket *bucket = bucket_at(map, i);
-    if (!bucket->dib) {
-        return NULL;
-    }
-    return bucket_item(bucket);
-}
-
 // hashmap_delete_with_hash works like hashmap_delete but you provide your
 // own hash. The 'hash' callback provided to the hashmap_new function
 // will not be called
@@ -368,6 +512,14 @@ const void *hashmap_delete_with_hash(struct hashmap *map, const void *key,
 {
     hash = clip_hash(hash);
     map->oom = false;
+    if (map->flood) {
+        const void *old = flood_delete(map->flood, key, map->elsize,
+                                      map->compare, map->udata, map->spare);
+        if (old) {
+            map->count--;
+        }
+        return old;
+    }
     size_t i = hash & map->mask;
     while(1) {
         struct bucket *bucket = bucket_at(map, i);
@@ -420,23 +572,63 @@ size_t hashmap_count(const struct hashmap *map) {
 // if present, to free any data referenced in the elements of the hashmap.
 void hashmap_free(struct hashmap *map) {
     if (!map) return;
-    free_elements(map);
+    if (map->flood) {
+        flood_destroy(map->flood, map->elsize, map->elfree);
+    } else {
+        free_elements(map);
+    }
     map->free(map->buckets);
     map->free(map);
 }
 
-// hashmap_oom returns true if the last hashmap_set() call failed due to the 
+// hashmap_oom returns true if the last hashmap_set() call failed due to the
 // system being out of memory.
 bool hashmap_oom(struct hashmap *map) {
     return map->oom;
 }
 
+// hashmap_set_flood_limit arms (or, on an empty map with a valid limit,
+// reconfigures) the HashDoS flood guard. See hashmap.h for the acceptance
+// rules. A rejected call leaves the active configuration untouched.
+bool hashmap_set_flood_limit(struct hashmap *map, size_t limit) {
+    if (!map) return false;
+    if (map->count != 0 || map->compare == NULL ||
+        limit < 1 || limit > 32767) {
+        return false;
+    }
+    map->flood_limit = limit;
+    return true;
+}
+
+// hashmap_flooded reports whether the ordered balanced backing
+// representation is currently in use. It stays true from a successful
+// migration until hashmap_clear() returns the map to the Robin Hood
+// representation.
+bool hashmap_flooded(const struct hashmap *map) {
+    return map != NULL && map->flood != NULL;
+}
+
+size_t hashmap_flood_height(const struct hashmap *map) {
+    return (map && map->flood) ? flood_height(map->flood) : 0;
+}
+
+size_t hashmap_flood_work(const struct hashmap *map) {
+    return (map && map->flood) ? flood_work(map->flood) : 0;
+}
+
+size_t hashmap_flood_rotations(const struct hashmap *map) {
+    return (map && map->flood) ? flood_rotations(map->flood) : 0;
+}
+
 // hashmap_scan iterates over all items in the hash map
 // Param `iter` can return false to stop iteration early.
 // Returns false if the iteration has been stopped early.
-bool hashmap_scan(struct hashmap *map, 
+bool hashmap_scan(struct hashmap *map,
     bool (*iter)(const void *item, void *udata), void *udata)
 {
+    if (map->flood) {
+        return flood_scan(map->flood, iter, udata);
+    }
     for (size_t i = 0; i < map->nbuckets; i++) {
         struct bucket *bucket = bucket_at(map, i);
         if (bucket->dib && !iter(bucket_item(bucket), udata)) {
@@ -465,6 +657,9 @@ bool hashmap_scan(struct hashmap *map,
 // The function returns true if an item was retrieved; false if the end of the
 // iteration has been reached.
 bool hashmap_iter(struct hashmap *map, size_t *i, void **item) {
+    if (map->flood) {
+        return flood_iter_next(map->flood, i, item, map->elsize);
+    }
     struct bucket *bucket;
     do {
         if (*i >= map->nbuckets) return false;
@@ -475,20 +670,43 @@ bool hashmap_iter(struct hashmap *map, size_t *i, void **item) {
     return true;
 }
 
-// hashmap_nbuckets returns the total number of buckets.
+// hashmap_nbuckets returns the total number of buckets. In the ordered
+// flood representation there is no bucket array exposed, so 0 is returned.
 size_t hashmap_nbuckets(const struct hashmap *map) {
+    if (map->flood) {
+        return 0;
+    }
     return map->nbuckets;
 }
 
 // hashmap_bucket_item returns the item at a specific bucket.
-// Returns NULL if the bucket is empty.
+// Returns NULL if the bucket is empty. In the flood representation bucket
+// positions do not exist and NULL is always returned.
 const void *hashmap_bucket_item(const struct hashmap *map, size_t i) {
+    if (map->flood) {
+        return 0;
+    }
     if (i > map->nbuckets-1) {
         return 0;
     }
     struct bucket *bucket = bucket_at(map, i);
     if (!bucket->dib) {
         return 0;
+    }
+    return bucket_item(bucket);
+}
+
+// hashmap_probe returns the item in the bucket at position or NULL if an item
+// is not set for that bucket. The position is 'moduloed' by the number of
+// buckets in the hashmap.
+const void *hashmap_probe(struct hashmap *map, uint64_t position) {
+    if (map->flood) {
+        return NULL;
+    }
+    size_t i = position & map->mask;
+    struct bucket *bucket = bucket_at(map, i);
+    if (!bucket->dib) {
+        return NULL;
     }
     return bucket_item(bucket);
 }

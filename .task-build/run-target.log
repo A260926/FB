@@ -1,0 +1,2 @@
+CONTRACT_PROBE protected-normal=ok
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.axmAZPpm3J: Operation not permitted

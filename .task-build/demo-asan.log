@@ -1,0 +1,7 @@
+flood_demo: n=40 limit=8 tree_height=6 miss_comparisons=6 (linear witness would be 40)
+  ordered[0] key=0 value=1
+  ordered[1] key=1 value=101
+  ordered[2] key=2 value=201
+  ordered[3] key=3 value=301
+  ordered[4] key=4 value=401
+protected=1 count=40

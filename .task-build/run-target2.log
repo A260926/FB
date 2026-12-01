@@ -1,0 +1,36 @@
+CONTRACT_PROBE protected-normal=ok
+COLLISIONS protected N=300 max_present_compares=9 max_miss_compares=9 height=9 work=2189
+COLLISIONS unprotected linear witness miss_compares=300 N=300
+CASE collisions constant_hash_log_complexity checks=2809
+GROUP collisions cases=1 checks=2809 COMPLETE
+TRANSITION migration n=65 work=308 bound=3640 height=7 rotations=47
+TRANSITION replacement batch=100 work_delta=722 per_op_upper=12 height=10
+CASE transition migration_work_and_balance checks=979
+TRANSITION clear/config retention checks complete
+CASE transition clear_config_retention checks=58
+TRANSITION both entry points handled
+CASE transition with_hash_entry_routes checks=22
+GROUP transition cases=3 checks=1059 COMPLETE
+OWNERSHIP migration failure point 1/6 rolled back and retried ok
+OWNERSHIP migration failure point 2/6 rolled back and retried ok
+OWNERSHIP migration failure point 3/6 rolled back and retried ok
+OWNERSHIP migration failure point 4/6 rolled back and retried ok
+OWNERSHIP migration failure point 5/6 rolled back and retried ok
+OWNERSHIP migration failure point 6/6 rolled back and retried ok
+CASE ownership migration_alloc_point_retry checks=234
+OWNERSHIP post-migration insert OOM retry ok
+CASE ownership post_insert_oom_retry checks=21
+OWNERSHIP elfree counts protected=(3,7,11) robinhood=(3,7,11) spare-lifecycle=ok
+CASE ownership elfree_and_spare_lifecycle checks=86
+GROUP ownership cases=3 checks=341 COMPLETE
+TARGET_COMPLETE cases=7
+flood_demo: n=40 limit=8 tree_height=6 miss_comparisons=6 (linear witness would be 40)
+  ordered[0] key=0 value=1
+  ordered[1] key=1 value=101
+  ordered[2] key=2 value=201
+  ordered[3] key=3 value=301
+  ordered[4] key=4 value=401
+protected=1 count=40
+normal=ok count=127 replacement=51 delete=91
+gap=unbounded-collision-scan miss_comparisons=512 count=512
+collision-normal-values=ok clear=ok
