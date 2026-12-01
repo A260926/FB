@@ -141,6 +141,7 @@
     <ClInclude Include="src\imdct.h" />
     <ClInclude Include="src\libatrac9.h" />
     <ClInclude Include="src\quantization.h" />
+    <ClInclude Include="src\repack.h" />
     <ClInclude Include="src\scale_factors.h" />
     <ClInclude Include="src\structures.h" />
     <ClInclude Include="src\tables.h" />
@@ -157,6 +158,7 @@
     <ClCompile Include="src\imdct.c" />
     <ClCompile Include="src\libatrac9.c" />
     <ClCompile Include="src\quantization.c" />
+    <ClCompile Include="src\repack.c" />
     <ClCompile Include="src\scale_factors.c" />
     <ClCompile Include="src\tables.c" />
     <ClCompile Include="src\unpack.c" />
