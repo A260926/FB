@@ -39,6 +39,7 @@ set(BCG729_SOURCE_FILES
 	LP2LSPConversion.c
 	LPSynthesisFilter.c
 	LSPQuantization.c
+	lsfSearch.c
 	postFilter.c
 	postProcessing.c
 	preProcessing.c

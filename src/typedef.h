@@ -173,6 +173,15 @@ struct bcg729EncoderChannelContextStruct_struct {
 	/*** VAD management ***/
 	bcg729VADChannelContextStruct *VADChannelContext;
 	bcg729DTXChannelContextStruct *DTXChannelContext;
+
+	/*** LSF search mode and statistics of the last exact search (voice frames only) ***/
+	uint8_t lsfSearchMode; /* 0: legacy selection (default), 1: exact search over all (L0,L1,L2,L3) tuples */
+	uint8_t lsfSearchStatsValid; /* 1 when the fields below describe the last encoded voice frame */
+	uint16_t lsfSearchParameters[4]; /* winning L0, L1, L2, L3 */
+	uint64_t lsfSearchCost; /* winning stabilized weighted cost */
+	uint64_t lsfSearchLeafEvaluations; /* tuples fully reconstructed through the stabilization chain */
+	uint64_t lsfSearchPrunedCandidates; /* tuples excluded by safe subset lower bounds */
+	uint64_t lsfSearchBoundNodes; /* non-singleton subset lower bounds actually computed */
 };
 
 /* MAXINTXX define the maximum signed integer value on XX bits(2^(XX-1) - 1) */

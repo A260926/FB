@@ -23,6 +23,7 @@
 #include "codebooks.h"
 
 #include "LSPQuantization.h"
+#include "lsfSearch.h"
 #include "string.h"
 
 /* static buffers */
@@ -289,6 +290,37 @@ void LSPQuantization(bcg729EncoderChannelContextStruct *encoderChannelContext, w
 	}
 	weights[4] = MULT16_16_Q14(weights[4], ONE_POINT_2_IN_Q14);
 	weights[5] = MULT16_16_Q14(weights[5], ONE_POINT_2_IN_Q14);
+
+	if (encoderChannelContext->lsfSearchMode==1) {
+		/* exact search mode: evaluate every (L0,L1,L2,L3) tuple on its final
+		 * stabilized qLSF (decoder computeqLSF order) and keep the exact
+		 * minimum of sum(weights[i]*(stable_qLSF[i]-LSF[i])^2) */
+		bcg729LSFSearchStats searchStats;
+		exactLSFSearch(LSF, weights, (const word16_t (*)[NB_LSP_COEFF])encoderChannelContext->previousqLSF,
+			parameters, quantizerOutput, qLSF, &searchStats);
+
+		/* update the previousqLSF buffer with the winner residual only: candidate
+		 * evaluations are read only and leave no side effect on the history */
+		for (i=MA_MAX_K-1; i>0; i--) {
+			memcpy(encoderChannelContext->previousqLSF[i], encoderChannelContext->previousqLSF[i-1], NB_LSP_COEFF*sizeof(word16_t));
+		}
+		memcpy(encoderChannelContext->previousqLSF[0], quantizerOutput, NB_LSP_COEFF*sizeof(word16_t));
+
+		/* qLSF holds the winner stabilized qLSF: convert qLSF to qLSP: qLSP = cos(qLSF) */
+		for (i=0; i<NB_LSP_COEFF; i++) {
+			qLSPCoefficients[i] = g729Cos_Q13Q15(qLSF[i]); /* ouput in Q0.15 */
+		}
+
+		/* record the search statistics for this voice frame */
+		encoderChannelContext->lsfSearchStatsValid = searchStats.valid;
+		memcpy(encoderChannelContext->lsfSearchParameters, searchStats.parameters, sizeof(encoderChannelContext->lsfSearchParameters));
+		encoderChannelContext->lsfSearchCost = searchStats.cost;
+		encoderChannelContext->lsfSearchLeafEvaluations = searchStats.leaf_evaluations;
+		encoderChannelContext->lsfSearchPrunedCandidates = searchStats.pruned_candidates;
+		encoderChannelContext->lsfSearchBoundNodes = searchStats.bound_nodes;
+
+		return;
+	}
 
 	/*** compute the coefficients for the two MA Predictors ***/
 	for (L0=0; L0<L0_RANGE; L0++) {
