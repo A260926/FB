@@ -65,6 +65,20 @@ private:
         return result;
     }
 
+    /**
+     * Left shift that is also well defined for negative values. A plain
+     * ``val << by_bits`` is undefined behavior in C++ when ``val`` is
+     * negative (the clip-plane constants and negative fixed coordinates hit
+     * this under UBSan). Multiplication by 2^by has the same mathematical
+     * result and only overflows if the value itself is out of the Q range,
+     * which the rasterizer's bounded weight contract guarantees.
+     */
+    template<typename integer_type>
+    static inline integer_type shift_left_correctly_by(const integer_type & val,
+                                                       const unsigned by_bits) {
+        return val * static_cast<integer_type>(integer_type(1) << by_bits);
+    }
+
     inline void multiply(const integer val) {
         _multiply(val, inferred_token);
     }
@@ -92,18 +106,18 @@ public:
     template<unsigned from_precision, unsigned to_precision>
     static inline integer convert_compile_time_variant(const integer from_value) {
         // the constexpr will eliminate the branching at compile time with simple compiler optimization
-        constexpr auto delta = from_precision - to_precision;
+        const int delta = int(from_precision) - int(to_precision);
         if(delta==0) return from_value;
-        else if(delta>0) return shift_right_correctly_by<integer>(from_value, delta);
-        else return (from_value<<(-delta));
+        else if(delta>0) return shift_right_correctly_by<integer>(from_value, unsigned(delta));
+        else return shift_left_correctly_by<integer>(from_value, unsigned(-delta));
     }
 
     static inline integer convert_runtime_variant(const integer from_value, precision_t from_precision,
                                                   precision_t to_precision) {
-        const auto delta = from_precision-to_precision;
+        const int delta = int(from_precision) - int(to_precision);
         if(delta==0) return from_value;
-        else if(delta>0) return shift_right_correctly_by<integer>(from_value, delta);
-        else return (from_value<<(-delta));
+        else if(delta>0) return shift_right_correctly_by<integer>(from_value, unsigned(delta));
+        else return shift_left_correctly_by<integer>(from_value, unsigned(-delta));
     }
 
     // constructors
@@ -115,8 +129,8 @@ public:
     Q(const integer & q_val, precision_t q_precision) :
             _value(convert_runtime_variant(q_val, q_precision, P)) {}
     // this is Q<0>, so we promote it to Q<P>
-    Q(const unsigned val) : _value(integer(val)<<P) {}
-    Q(const signed val) : _value(val<<P) {}
+    Q(const unsigned val) : _value(shift_left_correctly_by<integer>(integer(val), P)) {}
+    Q(const signed val) : _value(shift_left_correctly_by<integer>(integer(val), P)) {}
     Q(const float val) : _value(integer(val * float(1u<<P))) {}
     Q(const double val) : _value(integer(val * double(1u<<P))) {}
 
@@ -129,8 +143,11 @@ public:
     q_ref operator *=(unsigned val) {_value *= val; return *this;}
     q_ref operator *=(signed val) {_value *= val; return *this;}
     q_ref operator /=(const_ref q) {
-        const inter_integer inter=(inter_integer(_value)) << P;
-        _value = ((inter_integer(_value)) << P)/(inter_integer)q.value();
+        // scale by 2^P via multiplication so negative numerators do not hit a
+        // undefined left shift; the inter_integer widening keeps the product
+        // in range for the rasterizer's bounded Q values.
+        const inter_integer scale = inter_integer(1) << P;
+        _value = integer((inter_integer(_value) * scale) / inter_integer(q.value()));
         return *this;
     }
     q_ref operator /=(unsigned val) {_value /= val; return *this;}

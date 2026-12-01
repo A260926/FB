@@ -1036,8 +1036,13 @@ void canvas<bitmap_type, options>::drawTriangle(Shader &shader,
         const auto & bary_0= result_clipping[0].bary;
         const auto & bary_1= result_clipping[ix+1].bary;
         const auto & bary_2= result_clipping[ix+2].bary;
-        // convert bary to 16 bits fixed points
-        constexpr precision p = 15; // this is not a problem, bary coords of clipping are always [0, 1] with bary.w=1
+        // convert bary to the shared bounded fixed-point weight contract.
+        // clip bary coords are always [0, 1] with bary.w=1; the same scale is
+        // used for final fragments so user Shader::varying::interpolate sees
+        // the same small non-negative integer weight contract at clip
+        // intersections and at shaded pixels (important for Q<12> numbers,
+        // whose int32 Q storage would overflow on un-normalized large weights).
+        constexpr precision p = canvas<bitmap_type, options>::k_3d_bary_bits;
         const vertex4<int> bary_0_fixed= {f(bary_0.x, p), f(bary_0.y, p), f(bary_0.z, p), f(bary_0.w, p)};
         const vertex4<int> bary_1_fixed= {f(bary_1.x, p), f(bary_1.y, p), f(bary_1.z, p), f(bary_1.w, p)};
         const vertex4<int> bary_2_fixed= {f(bary_2.x, p), f(bary_2.y, p), f(bary_2.z, p), f(bary_2.w, p)};
@@ -1074,7 +1079,8 @@ void canvas<bitmap_type, options>::drawTriangle_shader_homo_internal(
      */
     using shader_type = Shader;
     using varying = typename Shader::varying;
-    auto & zbuff=*depth_buffer;
+    // The depth buffer is only dereferenced when depth_buffer_flag is true;
+    // with depth disabled the caller may pass nullptr.
     auto effectiveRect = calculateEffectiveDrawRect();
     if(effectiveRect.empty()) return;
     const precision sub_pixel_precision = renderingOptions()._3d_raster_bits_sub_pixel;
@@ -1101,20 +1107,23 @@ void canvas<bitmap_type, options>::drawTriangle_shader_homo_internal(
     rint area = functions::orient2d<rint, rint_big>(v0_x, v0_y, v1_x, v1_y, v2_x, v2_y, sub_pixel_precision);
     rint one_over_w0_fixed= f(one_over_w0, w_bits), one_over_w1_fixed= f(one_over_w1, w_bits),
                                 one_over_w2_fixed= f(one_over_w2, w_bits);
-    /// overflow detection
-    const auto bits_used_min_w=microgl::functions::used_integer_bits(microgl::functions::abs_min(
-            one_over_w0_fixed, one_over_w1_fixed, one_over_w2_fixed));
-    if(options_avoid_overflow()) { // compile time flag
-        precision size_of_int_bits = sizeof(rint)<<3, size_of_big_int_bits = sizeof(rint_big)<<3;
-        auto bits_used_max_area=microgl::functions::used_integer_bits(area);
-        const auto bits_used_max_w=perspective_correct ?
-                microgl::functions::used_integer_bits(microgl::functions::abs_max(
-                one_over_w0_fixed, one_over_w1_fixed, one_over_w2_fixed)) : 0;
-        const bool first_test = bits_used_max_area + bits_used_max_w - sub_pixel_precision - 1 < size_of_int_bits;
-        if(!first_test) return;
+    // Depth vertex codes in the buffer's code units (0..maxValue). This is
+    // setup geometry and may use the user number type / 64-bit arithmetic; the
+    // per-pixel depth numerator further below is pure bounded 32-bit integer.
+    // Clamping to the buffer range only absorbs float/Q rounding and gives
+    // the per-pixel depth scale a provable upper bound.
+    using z_type=typename depth_buffer_type::value_type;
+    const uint32_t z_max_code = depth_buffer_flag ?
+            uint32_t(depth_buffer->maxValue()) : uint32_t(65535);
+    rint v0_z=0, v1_z=0, v2_z=0;
+    if constexpr (depth_buffer_flag) {
+        v0_z = rint(v0_viewport.z * depth_buffer->maxValue());
+        v1_z = rint(v1_viewport.z * depth_buffer->maxValue());
+        v2_z = rint(v2_viewport.z * depth_buffer->maxValue());
+        if(v0_z < 0) v0_z = 0; else if(uint32_t(v0_z) > z_max_code) v0_z = rint(z_max_code);
+        if(v1_z < 0) v1_z = 0; else if(uint32_t(v1_z) > z_max_code) v1_z = rint(z_max_code);
+        if(v2_z < 0) v2_z = 0; else if(uint32_t(v2_z) > z_max_code) v2_z = rint(z_max_code);
     }
-    rint v0_z= rint(v0_viewport.z*zbuff.maxValue()), v1_z= rint(v1_viewport.z*zbuff.maxValue()),
-    v2_z=rint(v2_viewport.z*zbuff.maxValue());
     // infer back-face culling
     const bool ccw = area<0;
     if(area==0) return; // discard degenerate triangles
@@ -1130,6 +1139,54 @@ void canvas<bitmap_type, options>::drawTriangle_shader_homo_internal(
     // rotate to match edges
     functions::swap(varying_v0, varying_v1);
     functions::swap(one_over_w0_fixed, one_over_w1_fixed); functions::swap(v0_z, v1_z);
+
+    // ---- bounded scale contract for the per-pixel integer math --------------
+    // After canonicalization ``area`` is positive and is the fixed-point
+    // orient shifted by P; shifting once more by P yields D ~= twice the
+    // screen triangle area in pixel^2. D is independent of the sub-pixel
+    // precision and, for viewports <= 1024, D <= W*H <= 2^20.
+    //
+    // The edge recurrence itself stays at scale 2^P * E (see b0_row/A01
+    // below); per pixel ``e_i = b_i >> P`` is the screen edge weight E_i in
+    // pixel^2 units with sum area_c ~= D. All normalization shifts below are
+    // derived from D and the vertex scales ONLY - never from the window
+    // origin or the clipped bbox - so rendering the same triangle through
+    // several offset windows reproduces every sample exactly.
+    const rint D_est = area >> sub_pixel_precision;
+    const rint_big q_max = rint_big(microgl::functions::abs_max(
+            one_over_w0_fixed, one_over_w1_fixed, one_over_w2_fixed));
+    // KS: compression of the screen weights for the non-perspective shader
+    // bary vector, chosen so bary.w <= k_3d_bary_cap (11-bit contract).
+    int KS = 0;
+    while((D_est >> KS) > rint(canvas<bitmap_type, options>::k_3d_bary_cap)) ++KS;
+    // KP: pre-compression for the perspective products e_i * q_i. In 32-bit
+    // canvas modes the per-pixel product is a signed rint (int32) multiply,
+    // so pick KP with 64-bit setup arithmetic such that the largest product
+    // stays below INT32_MAX. For the supported range (D <= 2^20,
+    // q <= 2^(W+2) = 2^14 at W=12) KP <= 4.
+    int KP = 0;
+    while((rint_big(D_est >> KP) * q_max) > rint_big(0x7fffffff)) ++KP;
+    // NS: normalize the perspective products back to the shared bary cap so
+    // the weights passed to Shader::varying::interpolate are small bounded
+    // non-negative integers (this is the contract that keeps Q<12> shader
+    // multiply-adds inside the int32 Q storage).
+    int NS = 0;
+    rint_big persp_bound = q_max * rint_big(D_est >> KP);
+    while((persp_bound >> NS) > rint_big(canvas<bitmap_type, options>::k_3d_bary_cap)) ++NS;
+    // DS: compression for the SCREEN-AFFINE depth weights (depth is never
+    // mixed with the 1/w perspective denominator). Choose the scale so that
+    // z_code * weight and the three-term sum stay inside uint32:
+    // z_max * depth_cap <= UINT32_MAX. z16 -> depth_cap = 65536 (DS <= 4 at
+    // 1024^2); z8 -> depth_cap ~= 1.68e7, so the raw E weights fit (DS=0).
+    const uint32_t u32_max = 0xffffffffu;
+    const uint32_t depth_cap = (z_max_code == 0u) ? u32_max : (u32_max / z_max_code);
+    int DS = 0;
+    while((uint32_t(D_est >> DS) > depth_cap) && DS < 30) ++DS;
+    // The overflow-protection option keeps its guard, but the new contract is
+    // bounded for the whole supported range (W,H in 1..1024, w in [0.25,4]);
+    // only a runaway shift from an unsupported caller precision would bail.
+    if(options_avoid_overflow() && (KS > 24 || KP > 24 || NS > 28 || DS > 28)) return;
+
     // bounding box in raster space
 #define ceil_fixed(val, bits) ((val)&((1<<bits)-1) ? ((val>>bits)+1) : (val>>bits))
 #define floor_fixed(val, bits) ((val)>>bits)
@@ -1173,26 +1230,55 @@ void canvas<bitmap_type, options>::drawTriangle_shader_homo_internal(
             const bool in_closure= (b0 | b1 | b2) >= 0;
             bool should_sample= in_closure;
             auto opacity_sample = opacity;
-            rint b0_c = b0>>sub_pixel_precision, b1_c = b1>>sub_pixel_precision, b2_c = b2>>sub_pixel_precision;
-            rint area_c = b0_c + b1_c + b2_c;
+            // Screen edge weights E_i in pixel^2 units; for a covered pixel
+            // the closure test guarantees b_i >= 0 and therefore E_i >= 0.
+            rint e0 = b0>>sub_pixel_precision, e1 = b1>>sub_pixel_precision, e2 = b2>>sub_pixel_precision;
+            rint area_c = e0 + e1 + e2;
             if(!area_c) continue; // compression can cause zero area
-            auto bary = vertex4<rint>{b0_c, b1_c, b2_c, area_c};
-            if(in_closure && perspective_correct) { // compute perspective-correct and transform to sub-pixel-space
-                // compress bits
-                bary.x= (b0_c * one_over_w0_fixed) >> bits_used_min_w;
-                bary.y= (b1_c * one_over_w1_fixed) >> bits_used_min_w;
-                bary.z= (b2_c * one_over_w2_fixed) >> bits_used_min_w;
-                bary.w=bary.x+bary.y+bary.z;
-                if(bary.w==0) bary={1, 1, 1, 3};
+            // Default bary vector carries the raw screen weights; it is only
+            // consumed for covered pixels and is rebuilt below into the
+            // bounded contract scale.
+            auto bary = vertex4<rint>{e0, e1, e2, area_c};
+            if(in_closure) {
+                if(perspective_correct) {
+                    // Perspective-correct varying weights are proportional to
+                    // the SCREEN bary weight times reciprocal w (1/w). They
+                    // use a different denominator from the screen-affine depth
+                    // below. Stage KP keeps the 32-bit products bounded and
+                    // stage NS normalizes the result to the shared bary cap.
+                    rint p0 = (e0 >> KP) * one_over_w0_fixed;
+                    rint p1 = (e1 >> KP) * one_over_w1_fixed;
+                    rint p2 = (e2 >> KP) * one_over_w2_fixed;
+                    bary.x = p0 >> NS;
+                    bary.y = p1 >> NS;
+                    bary.z = p2 >> NS;
+                    bary.w = bary.x + bary.y + bary.z;
+                    if(bary.w==0) bary={1, 1, 1, 3};
+                } else {
+                    // Pure screen affine weights at the bounded contract scale.
+                    bary.x = e0 >> KS;
+                    bary.y = e1 >> KS;
+                    bary.z = e2 >> KS;
+                    bary.w = bary.x + bary.y + bary.z;
+                    if(bary.w==0) bary={1, 1, 1, 3};
+                }
             }
             if(depth_buffer_flag && should_sample) {
-                using z_type=typename depth_buffer_type::value_type;
-                constexpr bool use_fpu=microgl::traits::is_float_point<number>(); // compile-time flag
-                rint denom= rint(v0_z) * b0_c + rint(v1_z) * b1_c + rint(v2_z) * b2_c;
-                z_type z=use_fpu ? z_type(number(denom)/area_c) : denom/area_c;
+                // Screen-affine depth interpolation with its own finer bounded
+                // weight scale (DS) and explicit uint32 multiply-accumulate.
+                // The shift choices above guarantee z_max*(d0+d1+d2) <= 2^32,
+                // so every 32-bit operation here is bounded (no 64/128-bit
+                // per-pixel math and no float/double conversion).
+                uint32_t d0 = uint32_t(e0 >> DS);
+                uint32_t d1 = uint32_t(e1 >> DS);
+                uint32_t d2 = uint32_t(e2 >> DS);
+                uint32_t dw = d0 + d1 + d2;
+                uint32_t num = uint32_t(v0_z)*d0 + uint32_t(v1_z)*d1 + uint32_t(v2_z)*d2;
+                uint32_t z_code = dw ? (num / dw) : z_max_code;
+                z_type z = static_cast<z_type>(z_code);
                 const int z_index = index-_window.index_correction+p.x;
-                if((z>zbuff[z_index])) should_sample=false;
-                else zbuff[z_index]=z;
+                if((z>(*depth_buffer)[z_index])) should_sample=false;
+                else (*depth_buffer)[z_index]=z;
             }
             if(should_sample) {
                 // cast to user's number types vertex4<number> casted_bary= bary;, I decided to stick with l64

@@ -6,7 +6,11 @@ if [[ $mode == target ]]; then test -s checks/range_target.cpp; fi
 mkdir -p .task-build; ${CXX:-c++} -std=c++17 -O2 -Iinclude task_support/baseline.cpp -o .task-build/baseline
 if [[ $mode == target ]]; then
   ${CXX:-c++} -std=c++17 -O1 -fsanitize=undefined -fno-sanitize-recover=all -I. -Iinclude checks/range_target.cpp task_support/driver.c -o .task-build/target
-  output_log=$(mktemp)
+  # Keep the captured log inside the build dir: bare `mktemp` defaults to the
+  # Darwin user temp dir (/var/folders/...) which locked-down sandboxes may
+  # deny, while .task-build is writable wherever the builds run.
+  output_log=.task-build/target-run.log
+  : > "$output_log"
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

@@ -160,6 +160,22 @@ public:
         microgl::ints::uint8_t _3d_raster_bits_w= options_big_integers() ? 15 : 12;
     };
 
+    /**
+     * Scale (in bits) of the bounded integer barycentric weights handed to
+     * Shader::varying::interpolate for both clip-intersection vertices and
+     * final fragments. Every component is a non-negative weight at one common
+     * scale and bary.w is their sum with bary.w <= (1 << k_3d_bary_bits).
+     *
+     * 11 bits keeps bary.w <= 2048: for a Q<12> shader the Q raw value of a
+     * weight is w << 12 and the color dot product accumulates
+     * 2^12 * channel(<=255) * w, whose worst case
+     * 2^12 * 255 * 2048 < 2^31, so all per-pixel Q<12> multiply-adds stay in
+     * the int32 Q storage without overflow or undefined shifts. Float shaders
+     * only divide by bary.w and are unaffected by the absolute scale.
+     */
+    static constexpr microgl::ints::uint8_t k_3d_bary_bits = 11;
+    static constexpr int k_3d_bary_cap = 1 << k_3d_bary_bits;
+
     struct window_t {
         rect canvas_rect;
         rect clip_rect;
