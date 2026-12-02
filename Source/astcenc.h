@@ -421,6 +421,27 @@ static const unsigned int ASTCENC_FLG_MAP_RGBM             = 1 << 6;
 static const unsigned int ASTCENC_FLG_USE_LZ_RDO           = 1 << 7;
 
 /**
+ * @brief Enable the normal-aware LDR candidate selection metric.
+ *
+ * This flag only takes effect when @c ASTCENC_FLG_MAP_NORMAL is also set and the profile is an LDR
+ * profile. When enabled, every surviving block candidate is scored after its actual endpoint
+ * quantization and weight interpolation decode, rather than by the fast channel-space error used to
+ * order the candidate search.
+ *
+ * The two stored normal components are mapped back to signed directions, projected onto the unit
+ * circle when they fall outside it, and completed to a positive-hemisphere unit normal. Per texel
+ * the score combines the angular gap to the input normal (1 - dot) with the squared Lambert
+ * intensity difference against four fixed light directions. The input normals use the same
+ * projection and reconstruction rules. Edge blocks only contribute texels inside the image.
+ *
+ * The bitstream, container format, and decoder are unchanged; this flag only changes which legal
+ * encoding the compressor keeps. The fast metric still determines the search ordering, but it is not
+ * treated as a lower bound for the normal-aware score, so no retained candidate is pruned without a
+ * full comparison.
+ */
+static const unsigned int ASTCENC_FLG_NORMAL_LDR_METRIC    = 1 << 8;
+
+/**
  * @brief The bit mask of all valid flags.
  */
 static const unsigned int ASTCENC_ALL_FLAGS =
@@ -431,7 +452,8 @@ static const unsigned int ASTCENC_ALL_FLAGS =
                               ASTCENC_FLG_USE_DECODE_UNORM8 |
                               ASTCENC_FLG_DECOMPRESS_ONLY |
                               ASTCENC_FLG_SELF_DECOMPRESS_ONLY |
-                              ASTCENC_FLG_USE_LZ_RDO;
+                              ASTCENC_FLG_USE_LZ_RDO |
+                              ASTCENC_FLG_NORMAL_LDR_METRIC;
 
 /**
  * @brief The config structure.

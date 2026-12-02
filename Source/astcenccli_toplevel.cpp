@@ -821,6 +821,10 @@ static bool init_astcenc_config(
 		{
 			flags |= ASTCENC_FLG_MAP_NORMAL;
 		}
+		else if (!strcmp(argv[argidx], "-normal-ldr-metric"))
+		{
+			flags |= ASTCENC_FLG_MAP_NORMAL | ASTCENC_FLG_NORMAL_LDR_METRIC;
+		}
 		else if (!strcmp(argv[argidx], "-decode_unorm8"))
 		{
 			flags |= ASTCENC_FLG_USE_DECODE_UNORM8;
@@ -1177,6 +1181,21 @@ static bool edit_astcenc_config(
 		{
 			argidx++;
 
+			cli_config.swz_encode.r = ASTCENC_SWZ_R;
+			cli_config.swz_encode.g = ASTCENC_SWZ_R;
+			cli_config.swz_encode.b = ASTCENC_SWZ_R;
+			cli_config.swz_encode.a = ASTCENC_SWZ_G;
+
+			cli_config.swz_decode.r = ASTCENC_SWZ_R;
+			cli_config.swz_decode.g = ASTCENC_SWZ_A;
+			cli_config.swz_decode.b = ASTCENC_SWZ_Z;
+			cli_config.swz_decode.a = ASTCENC_SWZ_1;
+		}
+		else if (!strcmp(argv[argidx], "-normal-ldr-metric"))
+		{
+			argidx++;
+
+			// Same channel mapping as -normal; only the candidate selection metric changes
 			cli_config.swz_encode.r = ASTCENC_SWZ_R;
 			cli_config.swz_encode.g = ASTCENC_SWZ_R;
 			cli_config.swz_encode.b = ASTCENC_SWZ_R;

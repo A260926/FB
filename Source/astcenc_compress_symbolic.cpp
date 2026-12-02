@@ -517,6 +517,10 @@ static float compress_symbolic_block_for_partition_1plane(
 	promise(config.tune_candidate_limit > 0);
 	promise(config.tune_refinement_limit > 0);
 
+	// The normal-aware metric replaces retention decisions only; the fast metric still drives the
+	// search ordering and the outer search flow in compress_block.
+	bool use_normal_ldr_metric = normal_ldr_metric_enabled(config);
+
 	int max_weight_quant = astc::min(static_cast<int>(QUANT_32), quant_limit);
 
 	auto compute_difference = &compute_symbolic_block_difference_1plane;
@@ -775,26 +779,39 @@ static float compress_symbolic_block_for_partition_1plane(
 				trace_add_data("error_prerealign", errorval);
 				best_errorval_in_mode = astc::min(errorval, best_errorval_in_mode);
 
-				// Stop candidates unlikely to beat the best block. Refinement averages 3.5%
-				// improvement per iteration; allow 4.5% plus an extra 8% for the first iteration.
-				unsigned int iters_remaining = config.tune_refinement_limit - l;
-				float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.08f;
-				if (errorval > (threshold * best_errorval_in_scb))
+				if (use_normal_ldr_metric)
 				{
-					break;
-				}
-
-				if (errorval < best_errorval_in_scb)
-				{
-					best_errorval_in_scb = errorval;
-					workscb.errorval = errorval;
-					scb = workscb;
-
-					if (errorval < tune_errorval_threshold)
+					// The fast metric only orders the search; it is not a lower bound for the
+					// decoded-normal cost, so it cannot prune a candidate that has not been scored
+					// by the normal metric, and the fast "good enough" threshold does not apply.
+					if (workscb.block_type != SYM_BTYPE_ERROR)
 					{
-						// Skip remaining candidates - this is "good enough"
-						i = candidate_count;
+						normal_ldr_retain_candidate(config, bsd, blk, workscb, scb);
+					}
+				}
+				else
+				{
+					// Stop candidates unlikely to beat the best block. Refinement averages 3.5%
+					// improvement per iteration; allow 4.5% plus an extra 8% for the first iteration.
+					unsigned int iters_remaining = config.tune_refinement_limit - l;
+					float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.08f;
+					if (errorval > (threshold * best_errorval_in_scb))
+					{
 						break;
+					}
+
+					if (errorval < best_errorval_in_scb)
+					{
+						best_errorval_in_scb = errorval;
+						workscb.errorval = errorval;
+						scb = workscb;
+
+						if (errorval < tune_errorval_threshold)
+						{
+							// Skip remaining candidates - this is "good enough"
+							i = candidate_count;
+							break;
+						}
 					}
 				}
 			}
@@ -836,26 +853,38 @@ static float compress_symbolic_block_for_partition_1plane(
 			trace_add_data("error_postrealign", errorval);
 			best_errorval_in_mode = astc::min(errorval, best_errorval_in_mode);
 
-			// Stop candidates unlikely to beat the best block. Allow 4.5% improvement per remaining
-			// iteration, above the observed 3.5% average.
-			unsigned int iters_remaining = config.tune_refinement_limit - 1 - l;
-			float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.0f;
-			if (errorval > (threshold * best_errorval_in_scb))
+			if (use_normal_ldr_metric)
 			{
-				break;
-			}
-
-			if (errorval < best_errorval_in_scb)
-			{
-				best_errorval_in_scb = errorval;
-				workscb.errorval = errorval;
-				scb = workscb;
-
-				if (errorval < tune_errorval_threshold)
+				// Refined candidates are independently retained on the decoded-normal cost; the
+				// fast metric cannot cut off a candidate still waiting for this comparison.
+				if (workscb.block_type != SYM_BTYPE_ERROR)
 				{
-					// Skip remaining candidates - this is "good enough"
-					i = candidate_count;
+					normal_ldr_retain_candidate(config, bsd, blk, workscb, scb);
+				}
+			}
+			else
+			{
+				// Stop candidates unlikely to beat the best block. Allow 4.5% improvement per remaining
+				// iteration, above the observed 3.5% average.
+				unsigned int iters_remaining = config.tune_refinement_limit - 1 - l;
+				float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.0f;
+				if (errorval > (threshold * best_errorval_in_scb))
+				{
 					break;
+				}
+
+				if (errorval < best_errorval_in_scb)
+				{
+					best_errorval_in_scb = errorval;
+					workscb.errorval = errorval;
+					scb = workscb;
+
+					if (errorval < tune_errorval_threshold)
+					{
+						// Skip remaining candidates - this is "good enough"
+						i = candidate_count;
+						break;
+					}
 				}
 			}
 
@@ -894,6 +923,10 @@ static float compress_symbolic_block_for_partition_2planes(
 	promise(config.tune_candidate_limit > 0);
 	promise(config.tune_refinement_limit > 0);
 	promise(bsd.decimation_mode_count_selected > 0);
+
+	// The normal-aware metric replaces retention decisions only; the fast metric still drives the
+	// search ordering and the outer search flow in compress_block.
+	bool use_normal_ldr_metric = normal_ldr_metric_enabled(config);
 
 	int max_weight_quant = astc::min(static_cast<int>(QUANT_32), quant_limit);
 
@@ -1123,26 +1156,39 @@ static float compress_symbolic_block_for_partition_2planes(
 				trace_add_data("error_prerealign", errorval);
 				best_errorval_in_mode = astc::min(errorval, best_errorval_in_mode);
 
-				// Stop candidates unlikely to beat the best block. Refinement averages 3.5%
-				// improvement per iteration; allow 4.5% plus an extra 8% for the first iteration.
-				unsigned int iters_remaining = config.tune_refinement_limit - l;
-				float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.08f;
-				if (errorval > (threshold * best_errorval_in_scb))
+				if (use_normal_ldr_metric)
 				{
-					break;
-				}
-
-				if (errorval < best_errorval_in_scb)
-				{
-					best_errorval_in_scb = errorval;
-					workscb.errorval = errorval;
-					scb = workscb;
-
-					if (errorval < tune_errorval_threshold)
+					// The fast metric only orders the search; it is not a lower bound for the
+					// decoded-normal cost, so it cannot prune a candidate that has not been scored
+					// by the normal metric, and the fast "good enough" threshold does not apply.
+					if (workscb.block_type != SYM_BTYPE_ERROR)
 					{
-						// Skip remaining candidates - this is "good enough"
-						i = candidate_count;
+						normal_ldr_retain_candidate(config, bsd, blk, workscb, scb);
+					}
+				}
+				else
+				{
+					// Stop candidates unlikely to beat the best block. Refinement averages 3.5%
+					// improvement per iteration; allow 4.5% plus an extra 8% for the first iteration.
+					unsigned int iters_remaining = config.tune_refinement_limit - l;
+					float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.08f;
+					if (errorval > (threshold * best_errorval_in_scb))
+					{
 						break;
+					}
+
+					if (errorval < best_errorval_in_scb)
+					{
+						best_errorval_in_scb = errorval;
+						workscb.errorval = errorval;
+						scb = workscb;
+
+						if (errorval < tune_errorval_threshold)
+						{
+							// Skip remaining candidates - this is "good enough"
+							i = candidate_count;
+							break;
+						}
 					}
 				}
 			}
@@ -1177,26 +1223,38 @@ static float compress_symbolic_block_for_partition_2planes(
 			trace_add_data("error_postrealign", errorval);
 			best_errorval_in_mode = astc::min(errorval, best_errorval_in_mode);
 
-			// Stop candidates unlikely to beat the best block. Allow 4.5% improvement per remaining
-			// iteration, above the observed 3.5% average.
-			unsigned int iters_remaining = config.tune_refinement_limit - 1 - l;
-			float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.0f;
-			if (errorval > (threshold * best_errorval_in_scb))
+			if (use_normal_ldr_metric)
 			{
-				break;
-			}
-
-			if (errorval < best_errorval_in_scb)
-			{
-				best_errorval_in_scb = errorval;
-				workscb.errorval = errorval;
-				scb = workscb;
-
-				if (errorval < tune_errorval_threshold)
+				// Refined candidates are independently retained on the decoded-normal cost; the
+				// fast metric cannot cut off a candidate still waiting for this comparison.
+				if (workscb.block_type != SYM_BTYPE_ERROR)
 				{
-					// Skip remaining candidates - this is "good enough"
-					i = candidate_count;
+					normal_ldr_retain_candidate(config, bsd, blk, workscb, scb);
+				}
+			}
+			else
+			{
+				// Stop candidates unlikely to beat the best block. Allow 4.5% improvement per remaining
+				// iteration, above the observed 3.5% average.
+				unsigned int iters_remaining = config.tune_refinement_limit - 1 - l;
+				float threshold = (0.045f * static_cast<float>(iters_remaining)) + 1.0f;
+				if (errorval > (threshold * best_errorval_in_scb))
+				{
 					break;
+				}
+
+				if (errorval < best_errorval_in_scb)
+				{
+					best_errorval_in_scb = errorval;
+					workscb.errorval = errorval;
+					scb = workscb;
+
+					if (errorval < tune_errorval_threshold)
+					{
+						// Skip remaining candidates - this is "good enough"
+						i = candidate_count;
+						break;
+					}
 				}
 			}
 
@@ -1542,6 +1600,10 @@ void compress_block(
 	unsigned int plane_component_count = 0;
 	vfloat4 covariance[3];
 
+	// In normal-aware mode the fast channel-space metric only orders searches; none of its values
+	// may be used as a cutoff, so the quality-hit and early-out paths below are disabled.
+	bool use_normal_ldr_metric = normal_ldr_metric_enabled(ctx.config);
+
 	TRACE_NODE(node0, "block");
 	trace_add_data("pos_x", blk.pos_x);
 	trace_add_data("pos_y", blk.pos_y);
@@ -1706,7 +1768,7 @@ void compress_block(
 		}
 
 		best_errorvals_for_pcount[0] = astc::min(best_errorvals_for_pcount[0], errorval);
-		if (errorval < (error_threshold * errorval_mult[i]))
+		if (!use_normal_ldr_metric && (errorval < (error_threshold * errorval_mult[i])))
 		{
 			trace_add_data("exit", "quality hit");
 			goto END_OF_TESTS;
@@ -1769,13 +1831,14 @@ void compress_block(
 		    i, scb, tmpbuf, quant_limit);
 
 		// If attempting two planes is much worse than the best one plane result then further two
-		// plane searches are unlikely to help, so move on
-		if (errorval > (best_errorvals_for_pcount[0] * 1.85f))
+		// plane searches are unlikely to help, so move on. The fast metric is not a bound for the
+		// normal-aware score, so this pruning cannot run in normal-aware mode.
+		if (!use_normal_ldr_metric && (errorval > (best_errorvals_for_pcount[0] * 1.85f)))
 		{
 			break;
 		}
 
-		if (errorval < error_threshold)
+		if (!use_normal_ldr_metric && (errorval < error_threshold))
 		{
 			trace_add_data("exit", "quality hit");
 			goto END_OF_TESTS;
@@ -1819,14 +1882,15 @@ void compress_block(
 			float best_error_scale = exit_thresholds_for_pcount[partition_count - 1] * 1.85f;
 
 			// No four-partition pruning threshold is defined; evaluate all requested candidates
-			if ((partition_count < 4) &&
+			if (!use_normal_ldr_metric &&
+			    (partition_count < 4) &&
 			    (best_error > (best_error_in_prev * best_error_scale)))
 			{
 				trace_add_data("skip", "tune_partition_early_out_limit_factor");
 				goto END_OF_TESTS;
 			}
 
-			if (errorval < error_threshold)
+			if (!use_normal_ldr_metric && (errorval < error_threshold))
 			{
 				trace_add_data("exit", "quality hit");
 				goto END_OF_TESTS;
@@ -1836,7 +1900,8 @@ void compress_block(
 		// If using N partitions doesn't improve much over using N-1 partitions then skip trying N+1
 		float best_error = best_errorvals_for_pcount[partition_count - 1];
 		float best_error_scale = exit_thresholds_for_pcount[partition_count - 1];
-		if ((partition_count < 4) &&
+		if (!use_normal_ldr_metric &&
+		    (partition_count < 4) &&
 		    (best_error > (best_error_in_prev * best_error_scale)))
 		{
 			trace_add_data("skip", "tune_partition_early_out_limit_factor");

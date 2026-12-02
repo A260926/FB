@@ -256,6 +256,18 @@ static astcenc_error validate_flags(
 		return ASTCENC_ERR_NOT_IMPLEMENTED;
 	}
 
+	// The normal-aware LDR metric only applies to normal maps in LDR profiles
+	bool is_normal_ldr_metric = flags & ASTCENC_FLG_NORMAL_LDR_METRIC;
+	if (is_normal_ldr_metric && !(flags & ASTCENC_FLG_MAP_NORMAL))
+	{
+		return ASTCENC_ERR_BAD_FLAGS;
+	}
+
+	if (is_normal_ldr_metric && is_hdr)
+	{
+		return ASTCENC_ERR_NOT_IMPLEMENTED;
+	}
+
 	return ASTCENC_SUCCESS;
 }
 
@@ -1060,6 +1072,7 @@ static void compress_image(
 				blk.data_mean = vfloat4::zero();
 				blk.data_max = vfloat4::zero();
 				blk.grayscale = true;
+				blk.normal_active_count = bsd.texel_count;
 			}
 
 			size_t offset = ((z * blocks_y + y) * blocks_x + x) * 16;

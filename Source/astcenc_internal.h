@@ -126,6 +126,15 @@ static constexpr unsigned int WEIGHTS_MAX_DECIMATION_MODES { 87 };
 /** @brief The high default error used to initialize error trackers. */
 static constexpr float ERROR_CALC_DEFAULT { 1e30f };
 
+/** @brief The number of fixed light directions in the normal-aware LDR metric. */
+static constexpr unsigned int NORMAL_LDR_LIGHT_COUNT { 4 };
+
+/** @brief Weight of the per-texel angular term (1 - dot). */
+static constexpr float NORMAL_LDR_DIRECTION_WEIGHT { 1.0f };
+
+/** @brief Weight of the summed per-light squared Lambert intensity difference. */
+static constexpr float NORMAL_LDR_LAMBERT_WEIGHT { 1.0f };
+
 /** @brief The maximum alpha-scale kernel radius. */
 static constexpr unsigned int ALPHASCALE_MAX_RADIUS { 64 };
 
@@ -784,6 +793,15 @@ struct image_block
 
 	/** @brief The number of texels in the block. */
 	uint8_t texel_count;
+
+	/**
+	 * @brief The number of texels inside the source image.
+	 *
+	 * Equal to @c texel_count for fully covered blocks. For edge blocks the remaining texels are
+	 * edge-clamped duplicates that must not contribute to per-texel metrics; the normal-aware LDR
+	 * metric scores only the first @c normal_active_count texels.
+	 */
+	uint8_t normal_active_count { 0 };
 
 	/** @brief The original data for texel 0 for constant color block encoding. */
 	vfloat4 origin_texel;
@@ -2228,6 +2246,65 @@ void compress_block(
 	uint8_t pcb[16],
 	uint8_t* restricted_pcb,
 	compression_working_buffers& tmpbuf);
+
+#if !defined(ASTCENC_DECOMPRESS_ONLY)
+/**
+ * @brief The fixed light directions used by the normal-aware LDR metric.
+ *
+ * Public so tests and tools evaluate shading with exactly the vectors the encoder used. The table
+ * has @c NORMAL_LDR_LIGHT_COUNT unit-length entries in the positive hemisphere.
+ */
+extern const float normal_ldr_light_dirs[NORMAL_LDR_LIGHT_COUNT][3];
+
+/**
+ * @brief Test if the normal-aware LDR candidate selection metric is active.
+ *
+ * @param config   The compressor configuration.
+ *
+ * @return @c true if candidates must be selected with the normal-aware metric.
+ */
+bool normal_ldr_metric_enabled(
+	const astcenc_config& config);
+
+/**
+ * @brief Score a retained candidate with the normal-aware LDR metric.
+ *
+ * The candidate is decoded through the real symbolic decode path, including endpoint quantization
+ * and weight interpolation, and compared against the source block after both sides are rebuilt as
+ * positive-hemisphere unit normals. Only texels inside the source image contribute for edge blocks.
+ *
+ * @param config   The compressor configuration.
+ * @param bsd      The block size information.
+ * @param scb      The symbolic compressed candidate.
+ * @param blk      The original image block color data.
+ *
+ * @return The combined angular and Lambert cost, or @c ERROR_CALC_DEFAULT for undecodable blocks.
+ */
+float compute_symbolic_block_normal_ldr_error(
+	const astcenc_config& config,
+	const block_size_descriptor& bsd,
+	const symbolic_compressed_block& scb,
+	const image_block& blk);
+
+/**
+ * @brief Retain a candidate when its normal-aware LDR cost beats the current best.
+ *
+ * The fast channel-space metric is not used as a cutoff: every candidate handed to this function
+ * is scored in full and compared on equal terms, regardless of its search ordering.
+ *
+ * @param      config    The compressor configuration.
+ * @param      bsd       The block size information.
+ * @param      blk       The original image block color data.
+ * @param      workscb   The candidate encoding.
+ * @param[in,out] scb    The best encoding retained so far.
+ */
+void normal_ldr_retain_candidate(
+	const astcenc_config& config,
+	const block_size_descriptor& bsd,
+	const image_block& blk,
+	const symbolic_compressed_block& workscb,
+	symbolic_compressed_block& scb);
+#endif
 
 /**
  * @brief Decompress a symbolic block into an image block.

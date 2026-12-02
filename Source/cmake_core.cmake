@@ -38,6 +38,7 @@ add_library(${ASTCENC_TARGET}-static
         astcenc_integer_sequence.cpp
         astcenc_mathlib.cpp
         astcenc_mathlib_softfloat.cpp
+        astcenc_normal_ldr_metric.cpp
         astcenc_partition_tables.cpp
         astcenc_percentile_tables.cpp
         astcenc_pick_best_endpoint_format.cpp
@@ -70,6 +71,7 @@ if(${ASTCENC_SHAREDLIB})
             astcenc_integer_sequence.cpp
             astcenc_mathlib.cpp
             astcenc_mathlib_softfloat.cpp
+            astcenc_normal_ldr_metric.cpp
             astcenc_partition_tables.cpp
             astcenc_percentile_tables.cpp
             astcenc_pick_best_endpoint_format.cpp
@@ -559,6 +561,20 @@ if(ASTCENC_UNITTEST AND NOT ASTCENC_DECOMPRESSOR AND NOT ASTCENC_DIAGNOSTICS)
     add_executable(${ASTCENC_MONKEY_TARGET} UnitTest/astc_test_threading.cpp)
     target_link_libraries(${ASTCENC_MONKEY_TARGET} PRIVATE ${ASTCENC_TARGET}-static)
     astcenc_set_properties(${ASTCENC_MONKEY_TARGET} OFF)
+endif()
+
+# Standalone normal-aware LDR metric checker; deliberately has no GoogleTest dependency so it can
+# run in offline/sandboxed builds that leave ASTCENC_UNITTEST off.
+if(NOT ASTCENC_DECOMPRESSOR)
+    set(ASTCENC_NORMAL_LDR_CHECK_TARGET normal-ldr-check-${ASTCENC_ISA_SIMD})
+    add_executable(${ASTCENC_NORMAL_LDR_CHECK_TARGET} ../task_support/normal_ldr_check.cpp)
+    target_include_directories(${ASTCENC_NORMAL_LDR_CHECK_TARGET}
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(${ASTCENC_NORMAL_LDR_CHECK_TARGET} PRIVATE ${ASTCENC_TARGET}-static)
+    astcenc_set_properties(${ASTCENC_NORMAL_LDR_CHECK_TARGET} OFF)
+    target_compile_options(${ASTCENC_NORMAL_LDR_CHECK_TARGET}
+        PRIVATE
+            $<${is_gnu_fe}:-Wno-double-promotion>)
 endif()
 
 target_compile_options(${ASTCENC_TARGET}-static

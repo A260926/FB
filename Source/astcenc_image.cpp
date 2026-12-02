@@ -271,6 +271,12 @@ void load_image_block(
 
 	blk.origin_texel = select(data_enc_unorm, data_enc_lns, lns_mask);
 
+	// Edge blocks contain clamped duplicate texels outside the image; record how many are real
+	size_t active_x = astc::min(size_x, pos_x + bsd.dim_x) - pos_x;
+	size_t active_y = astc::min(size_y, pos_y + bsd.dim_y) - pos_y;
+	size_t active_z = astc::min(size_z, pos_z + bsd.dim_z) - pos_z;
+	blk.normal_active_count = static_cast<uint8_t>(active_x * active_y * active_z);
+
 	// Store block metadata
 	blk.data_min = data_min;
 	blk.data_mean = data_mean;
@@ -338,6 +344,11 @@ void load_image_block_fast_ldr(
 
 	// Reverse the encoding so we store origin block in the original format
 	blk.origin_texel = blk.texel(0) / 65535.0f;
+
+	// Edge blocks contain clamped duplicate texels outside the image; record how many are real
+	size_t active_x = astc::min(size_x, pos_x + bsd.dim_x) - pos_x;
+	size_t active_y = astc::min(size_y, pos_y + bsd.dim_y) - pos_y;
+	blk.normal_active_count = static_cast<uint8_t>(active_x * active_y);
 
 	// Store block metadata
 	blk.rgb_lns[0] = 0;

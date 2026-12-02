@@ -210,6 +210,32 @@ COMPRESSION
         Alternative compressed component orders can be set by using the
         -esw and -dsw options after the -normal option on the command line.
 
+    -normal-ldr-metric
+        Set this for LDR tangent-space normal maps that use the same input
+        channel mapping as -normal. The output bitstream and decoder behavior
+        are unchanged; this option only changes which legal block encoding the
+        compressor keeps.
+
+        The default normal mode ranks candidates by the fast channel-space
+        weighted error. Low coordinate MSE does not guarantee low shading
+        error, so this mode decodes every retained candidate through the real
+        endpoint unquantization and weight interpolation path, rebuilds the
+        positive-hemisphere unit normal from the two stored components, and
+        projects XY points outside the unit circle radially back onto it.
+        The input normals are rebuilt with the same rule.
+
+        The per-texel cost combines the angular difference (1 - dot) with the
+        squared Lambert intensity difference against four fixed light
+        directions, including low-angle lights where normal flicker is most
+        visible. The light vectors and weights are fixed and documented in
+        astcenc_normal_ldr_metric.cpp. Edge blocks only contribute texels
+        inside the image extent.
+
+        The fast metric still determines the search order, but it is not
+        treated as a lower bound for this cost, so retained candidates are
+        never pruned without the full normal-aware comparison. This costs
+        encode time and only applies to LDR profiles.
+
     -rgbm <max>
         Set this for RGBM encoded textures, which store HDR values between
         0 and <max> in an LDR container format with a shared multiplier.
