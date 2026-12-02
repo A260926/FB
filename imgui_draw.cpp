@@ -473,6 +473,9 @@ void ImDrawList::_ResetForNewFrame()
     _DrawFlagsStack.clear();
     _Path.resize(0);
     _Splitter.Clear();
+    _ExclusionPoly.resize(0);
+    _ExclusionDepth = 0;
+    _ExclusionBatch.Clear();
     CmdBuffer.push_back(ImDrawCmd());
     // Caller needs to bet _SetPixelDensity() as well.
 }
@@ -492,6 +495,9 @@ void ImDrawList::_ClearFreeMemory()
     _DrawFlagsStack.clear();
     _Path.clear();
     _Splitter.ClearFreeMemory();
+    _ExclusionPoly.clear();
+    _ExclusionDepth = 0;
+    _ExclusionBatch.Clear();
 }
 
 // Note: For multi-threaded rendering, consider using `imgui_threaded_rendering` from https://github.com/ocornut/imgui_club
@@ -507,6 +513,10 @@ ImDrawList* ImDrawList::CloneOutput() const
 
 void ImDrawList::AddDrawCmd()
 {
+    // A pending exclusion batch belongs to the command currently at the back: close it before splitting.
+    if (_ExclusionPoly.Size > 0)
+        _ExclusionFlush();
+
     ImDrawCmd draw_cmd;
     draw_cmd.ClipRect = _CmdHeader.ClipRect;    // Same as calling ImDrawCmd_HeaderCopy()
     draw_cmd.TexRef = _CmdHeader.TexRef;
@@ -541,6 +551,11 @@ void ImDrawList::AddCallback(ImDrawCallback callback, void* userdata, size_t use
     IM_ASSERT_PARANOID(CmdBuffer.Size > 0);
     ImDrawCmd* curr_cmd = &CmdBuffer.Data[CmdBuffer.Size - 1];
     IM_ASSERT(curr_cmd->UserCallback == NULL);
+
+    // Callbacks are never split: close and clip any pending exclusion batch before the callback command.
+    if (_ExclusionPoly.Size > 0)
+        _ExclusionFlush();
+
     if (curr_cmd->ElemCount != 0)
     {
         AddDrawCmd();
@@ -593,6 +608,10 @@ void ImDrawList::_TryMergeDrawCmds()
 // The cost of figuring out if a new command has to be added or if we can merge is paid in those Update** functions only.
 void ImDrawList::_OnChangedClipRect()
 {
+    // A clip-rect switch may open a new command: finalize the pending exclusion batch first.
+    if (_ExclusionPoly.Size > 0)
+        _ExclusionFlush();
+
     // If current command is used with different settings we need to add a new command
     IM_ASSERT_PARANOID(CmdBuffer.Size > 0);
     ImDrawCmd* curr_cmd = &CmdBuffer.Data[CmdBuffer.Size - 1];
@@ -615,6 +634,10 @@ void ImDrawList::_OnChangedClipRect()
 
 void ImDrawList::_OnChangedTexture()
 {
+    // A texture switch may open a new command: finalize the pending exclusion batch first.
+    if (_ExclusionPoly.Size > 0)
+        _ExclusionFlush();
+
     // If current command is used with different settings we need to add a new command
     IM_ASSERT_PARANOID(CmdBuffer.Size > 0);
     ImDrawCmd* curr_cmd = &CmdBuffer.Data[CmdBuffer.Size - 1];
@@ -641,6 +664,8 @@ void ImDrawList::_OnChangedTexture()
 void ImDrawList::_OnChangedVtxOffset()
 {
     // We don't need to compare curr_cmd->VtxOffset != _CmdHeader.VtxOffset because we know it'll be different at the time we call this.
+    if (_ExclusionPoly.Size > 0)
+        _ExclusionFlush();
     _VtxCurrentIdx = 0;
     IM_ASSERT_PARANOID(CmdBuffer.Size > 0);
     ImDrawCmd* curr_cmd = &CmdBuffer.Data[CmdBuffer.Size - 1];
@@ -752,6 +777,390 @@ void ImDrawList::_SetPixelDensity(float pixel_density)
 }
 
 IM_MSVC_RUNTIME_CHECKS_OFF
+//-----------------------------------------------------------------------------
+// CPU-side convex polygon exclusion window
+//-----------------------------------------------------------------------------
+// Triangles emitted while an exclusion polygon is active are clipped against it on the CPU:
+// geometry fully inside the polygon is discarded, crossing geometry is cut into outside pieces
+// keeping the original winding, with UV and vertex colors interpolated on the cut edges.
+// It works on the lazy PrimReserve() batch boundary: a batch submitted by a leaf primitive
+// (rect, polyline, convex fill...) is finalized whenever the draw state changes (next batch,
+// clip/texture/vtx-offset switch, callback, channel swap) or when the scope is popped.
+// While a batch is pending no draw command can be opened/closed, so it always lives in the
+// tail of VtxBuffer/IdxBuffer and belongs to CmdBuffer.back().
+
+static constexpr float IM_EXCLUSION_EPS = 1e-6f;
+
+// Signed distance of p to directed edge e0->e1. The polygon is stored clockwise in screen
+// space (y down), so interior points give a positive cross product.
+static inline float ImExclusionEdgeCross(const ImVec2& e0, const ImVec2& e1, const ImVec2& p)
+{
+    return (e1.x - e0.x) * (p.y - e0.y) - (e1.y - e0.y) * (p.x - e0.x);
+}
+
+static inline ImU32 ImExclusionLerpCol(ImU32 c0, ImU32 c1, float t)
+{
+    const int r = IM_F32_TO_INT8_SAT(((c0 >> IM_COL32_R_SHIFT) & 0xFF) + (int)(((c1 >> IM_COL32_R_SHIFT) & 0xFF) - ((c0 >> IM_COL32_R_SHIFT) & 0xFF)) * t);
+    const int g = IM_F32_TO_INT8_SAT(((c0 >> IM_COL32_G_SHIFT) & 0xFF) + (int)(((c1 >> IM_COL32_G_SHIFT) & 0xFF) - ((c0 >> IM_COL32_G_SHIFT) & 0xFF)) * t);
+    const int b = IM_F32_TO_INT8_SAT(((c0 >> IM_COL32_B_SHIFT) & 0xFF) + (int)(((c1 >> IM_COL32_B_SHIFT) & 0xFF) - ((c0 >> IM_COL32_B_SHIFT) & 0xFF)) * t);
+    const int a = IM_F32_TO_INT8_SAT(((c0 >> IM_COL32_A_SHIFT) & 0xFF) + (int)(((c1 >> IM_COL32_A_SHIFT) & 0xFF) - ((c0 >> IM_COL32_A_SHIFT) & 0xFF)) * t);
+    return (ImU32)((a << IM_COL32_A_SHIFT) | (b << IM_COL32_B_SHIFT) | (g << IM_COL32_G_SHIFT) | (r << IM_COL32_R_SHIFT));
+}
+
+// Interpolated vertex on segment v0->v1 at parameter t.
+static inline ImDrawVert ImExclusionLerpVtx(const ImDrawVert& v0, const ImDrawVert& v1, float t)
+{
+    ImDrawVert out;
+    out.pos = ImLerp(v0.pos, v1.pos, t);
+    out.uv = ImLerp(v0.uv, v1.uv, t);
+    out.col = ImExclusionLerpCol(v0.col, v1.col, t);
+    return out;
+}
+
+void ImDrawList::PushExclusionPoly(const ImVec2* points, int num_points)
+{
+    IM_ASSERT_USER_ERROR_RET(_ExclusionDepth == 0, "PushExclusionPoly(): nested exclusion polygons are not supported, PopExclusionPoly() first.");
+    IM_ASSERT_USER_ERROR_RET(points != NULL && num_points >= 3, "PushExclusionPoly(): polygon needs at least 3 points.");
+
+    // Any geometry submitted before the window must be finalized through the regular path first.
+    // Enter the scope even if validation fails, so a matching PopExclusionPoly() stays balanced.
+    // An empty polygon means the scope is inactive and clips nothing.
+    _ExclusionDepth = 1;
+    _ExclusionFlush();
+    _ExclusionPoly.resize(num_points);
+    memcpy(_ExclusionPoly.Data, points, (size_t)num_points * sizeof(ImVec2));
+
+    // Twice the signed area (shoelace). Clockwise polygons in screen space (y down) give a positive value.
+    double area2 = 0.0;
+    for (int i = 0; i < num_points; i++)
+    {
+        const ImVec2& p0 = _ExclusionPoly[i];
+        const ImVec2& p1 = _ExclusionPoly[(i + 1) % num_points];
+        area2 += (double)p0.x * p1.y - (double)p1.x * p0.y;
+    }
+    if (area2 < 0.0) // Caller used counter-clockwise order: reverse to canonical clockwise storage.
+        for (int i = 0, n = num_points - 1; i < n - i; i++)
+            ImSwap(_ExclusionPoly[i], _ExclusionPoly[n - i]);
+
+    // Validate convexity on the canonical clockwise order: every turn must be non-negative (collinear allowed).
+    bool convex = area2 != 0.0;
+    if (convex)
+        for (int i = 0; i < num_points; i++)
+        {
+            const ImVec2& p0 = _ExclusionPoly[i];
+            const ImVec2& p1 = _ExclusionPoly[(i + 1) % num_points];
+            const ImVec2& p2 = _ExclusionPoly[(i + 2) % num_points];
+            const float turn = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
+            if (turn < -IM_EXCLUSION_EPS)
+            {
+                convex = false;
+                break;
+            }
+        }
+    if (!convex)
+    {
+        // Degenerate/concave input must not eat the geometry submitted afterwards: disable the window
+        // while keeping the push/pop depth balanced (the matching PopExclusionPoly() remains valid).
+        ImGui::ErrorLog("PushExclusionPoly(): polygon is degenerate or not convex, exclusion ignored.");
+        _ExclusionPoly.resize(0);
+        return;
+    }
+}
+
+void ImDrawList::PopExclusionPoly()
+{
+    IM_ASSERT_USER_ERROR_RET(_ExclusionDepth > 0, "PopExclusionPoly(): no active exclusion polygon.");
+    _ExclusionFlush();
+    _ExclusionPoly.resize(0);
+    _ExclusionDepth = 0;
+}
+
+// Snapshot the batch just opened by PrimReserve() so it can be clipped lazily at the next state boundary.
+void ImDrawList::_ExclusionOnPrimReserve(int idx_count, int vtx_count)
+{
+    if (_ExclusionPoly.Size == 0)
+    {
+        _ExclusionBatch.Clear();
+        return;
+    }
+    _ExclusionFlush();
+
+    _ExclusionBatch.VtxStart = VtxBuffer.Size - vtx_count;
+    _ExclusionBatch.IdxStart = IdxBuffer.Size - idx_count;
+    _ExclusionBatch.VtxReserved = vtx_count;
+    _ExclusionBatch.IdxReserved = idx_count;
+    _ExclusionBatch.VtxBase = _VtxCurrentIdx; // PrimReserve() does not advance the counter: this is the first vertex index.
+    _ExclusionBatch.CmdIndex = CmdBuffer.Size - 1;
+}
+
+// Sutherland-Hodgman against a single directed edge's half-plane.
+// keep_inside=true keeps the interior half-plane (cross >= 0), false keeps the exterior one.
+// Output ordering matches the input ring, so winding is preserved.
+static void ImExclusionSplitEdge(const ImVec2& e0, const ImVec2& e1,
+                                 const ImDrawVert* in, int in_count,
+                                 ImVector<ImDrawVert>& kept, bool keep_inside)
+{
+    kept.resize(0);
+    if (in_count == 0)
+        return;
+    for (int i = 0; i < in_count; i++)
+    {
+        const ImDrawVert& cur = in[i];
+        const ImDrawVert& prev = in[(i + in_count - 1) % in_count];
+        const float f_cur = ImExclusionEdgeCross(e0, e1, cur.pos);
+        const float f_prev = ImExclusionEdgeCross(e0, e1, prev.pos);
+        const bool cur_in = f_cur >= -IM_EXCLUSION_EPS;
+        const bool prev_in = f_prev >= -IM_EXCLUSION_EPS;
+        const bool keep_cur = keep_inside ? cur_in : !cur_in;
+        const bool keep_prev = keep_inside ? prev_in : !prev_in;
+        if (keep_cur != keep_prev)
+        {
+            const float denom = f_prev - f_cur;
+            if (denom <= -IM_EXCLUSION_EPS || denom >= IM_EXCLUSION_EPS)
+                kept.push_back(ImExclusionLerpVtx(prev, cur, f_prev / denom));
+        }
+        if (keep_cur)
+            kept.push_back(cur);
+    }
+}
+
+struct ImExclusionRange { int Begin; int Count; bool Hole; };
+
+// Split one triangle against every polygon edge. Each edge cuts every current fragment into an
+// interior and an exterior piece, both retained. A fragment carries a Hole flag: it stays set only
+// while the fragment follows the interior branch of every edge. After all edges, the single
+// Hole fragment is T∩P (the window) and is dropped; every other fragment belongs to T\P.
+// This classification is combinatorial, so it does not depend on intersection-point precision.
+// T\P of a triangle minus a convex polygon can be disconnected, hence the fragment list.
+// Fragments live as ranges inside flat pools (nested ImVector would alias on its shallow copy).
+static void ImExclusionClipTriangle(const ImVector<ImVec2>& poly, const ImDrawVert tri[3],
+                                    ImVector<ImDrawVert>& pool, ImVector<ImDrawVert>& pool_next,
+                                    ImVector<ImExclusionRange>& ranges, ImVector<ImExclusionRange>& ranges_next,
+                                    ImVector<ImDrawVert>& scratch_in, ImVector<ImDrawVert>& scratch_out,
+                                    ImVector<ImDrawVert>& out_verts, ImVector<int>& ring_begin)
+{
+    pool.resize(3);
+    pool[0] = tri[0]; pool[1] = tri[1]; pool[2] = tri[2];
+    ranges.resize(1);
+    ranges[0].Begin = 0; ranges[0].Count = 3; ranges[0].Hole = true;
+
+    for (int edge_n = 0; edge_n < poly.Size; edge_n++)
+    {
+        const ImVec2& e0 = poly[edge_n];
+        const ImVec2& e1 = poly[(edge_n + 1) % poly.Size];
+        pool_next.resize(0);
+        ranges_next.resize(0);
+        for (int r = 0; r < ranges.Size; r++)
+        {
+            const ImDrawVert* frag = pool.Data + ranges[r].Begin;
+            const int frag_count = ranges[r].Count;
+            ImExclusionSplitEdge(e0, e1, frag, frag_count, scratch_in, true);
+            ImExclusionSplitEdge(e0, e1, frag, frag_count, scratch_out, false);
+            if (scratch_in.Size >= 3)
+            {
+                // Interior piece keeps the hole candidacy; an exterior piece never becomes the hole.
+                ranges_next.push_back(ImExclusionRange{ pool_next.Size, scratch_in.Size, ranges[r].Hole });
+                for (int v = 0; v < scratch_in.Size; v++)
+                    pool_next.push_back(scratch_in[v]);
+            }
+            if (scratch_out.Size >= 3)
+            {
+                ranges_next.push_back(ImExclusionRange{ pool_next.Size, scratch_out.Size, false });
+                for (int v = 0; v < scratch_out.Size; v++)
+                    pool_next.push_back(scratch_out[v]);
+            }
+        }
+        pool.swap(pool_next);
+        ranges.swap(ranges_next);
+    }
+
+    for (int r = 0; r < ranges.Size; r++)
+    {
+        if (ranges[r].Hole)
+            continue; // T∩P: the part hidden by the window.
+        const ImDrawVert* frag = pool.Data + ranges[r].Begin;
+        const int frag_count = ranges[r].Count;
+        if (frag_count < 3)
+            continue;
+        ring_begin.push_back(out_verts.Size);
+        for (int v = 0; v < frag_count; v++)
+            out_verts.push_back(frag[v]);
+    }
+}
+
+// Emit the outside-of-polygon pieces of a triangle mesh.
+// 'verts'/'idx' are batch-local: indices range over [0, vert_count).
+void ImDrawList::_ExclusionClipTriMesh(const ImDrawVert* verts, int vert_count, const ImDrawIdx* idx, int idx_count)
+{
+    IM_ASSERT(idx_count % 3 == 0);
+    (void)vert_count;
+
+    ImVector<ImDrawVert> clipped;
+    ImVector<int> ring_begin;
+    ImVector<ImDrawVert> pool, pool_next, scratch_in, scratch_out;
+    ImVector<ImExclusionRange> ranges, ranges_next;
+    int out_idx_count = 0;
+    for (int tri_n = 0; tri_n < idx_count; tri_n += 3)
+    {
+        const int begin_before = (int)ring_begin.Size;
+        IM_ASSERT((unsigned int)idx[tri_n + 0] < (unsigned int)vert_count &&
+                  (unsigned int)idx[tri_n + 1] < (unsigned int)vert_count &&
+                  (unsigned int)idx[tri_n + 2] < (unsigned int)vert_count);
+        const ImDrawVert tri[3] = { verts[idx[tri_n + 0]], verts[idx[tri_n + 1]], verts[idx[tri_n + 2]] };
+        ImExclusionClipTriangle(_ExclusionPoly, tri, pool, pool_next, ranges, ranges_next,
+                                scratch_in, scratch_out, clipped, ring_begin);
+        // Each retained fragment registered one entry in ring_begin.
+        for (int r = begin_before; r < ring_begin.Size; r++)
+        {
+            const int begin = ring_begin[r];
+            const int end = (r + 1 < ring_begin.Size) ? ring_begin[r + 1] : clipped.Size;
+            if (end - begin >= 3)
+                out_idx_count += (end - begin - 2) * 3;
+        }
+    }
+    if (out_idx_count == 0)
+        return;
+
+    const int out_vtx_count = clipped.Size;
+
+    // Mirror PrimReserve()'s large mesh handling: roll VtxOffset over before crossing the 16-bit limit.
+    if (sizeof(ImDrawIdx) == 2 && (_VtxCurrentIdx + (unsigned int)out_vtx_count >= (1u << 16)) && (Flags & ImDrawFlags_UseVtxOffset))
+    {
+        AddDrawCmd();
+        _CmdHeader.VtxOffset = (unsigned int)VtxBuffer.Size;
+        _OnChangedVtxOffset();
+    }
+
+    ImDrawCmd* draw_cmd = &CmdBuffer.Data[CmdBuffer.Size - 1];
+    IM_ASSERT(draw_cmd->UserCallback == NULL);
+    draw_cmd->ElemCount += (unsigned int)out_idx_count;
+
+    const int vtx_old = VtxBuffer.Size;
+    const int idx_old = IdxBuffer.Size;
+    VtxBuffer.resize(vtx_old + out_vtx_count);
+    IdxBuffer.resize(idx_old + out_idx_count);
+    memcpy(VtxBuffer.Data + vtx_old, clipped.Data, (size_t)out_vtx_count * sizeof(ImDrawVert));
+
+    ImDrawIdx* idx_w = IdxBuffer.Data + idx_old;
+    const unsigned int base = _VtxCurrentIdx;
+    for (int ring_n = 0; ring_n < ring_begin.Size; ring_n++)
+    {
+        const int begin = ring_begin[ring_n];
+        const int end = (ring_n + 1 < ring_begin.Size) ? ring_begin[ring_n + 1] : out_vtx_count;
+        if (end - begin < 3)
+            continue;
+        for (int i = begin + 1; i + 1 < end; i++)
+        {
+            idx_w[0] = (ImDrawIdx)(base + (unsigned int)begin);
+            idx_w[1] = (ImDrawIdx)(base + (unsigned int)i);
+            idx_w[2] = (ImDrawIdx)(base + (unsigned int)(i + 1));
+            idx_w += 3;
+        }
+    }
+    IM_ASSERT((int)(idx_w - (IdxBuffer.Data + idx_old)) == out_idx_count);
+
+    _VtxWritePtr = VtxBuffer.Data + VtxBuffer.Size;
+    _IdxWritePtr = IdxBuffer.Data + IdxBuffer.Size;
+    _VtxCurrentIdx += (unsigned int)out_vtx_count;
+}
+
+// Finalize the pending batch: drop what lies inside the window, cut the rest, keep the outside pieces.
+void ImDrawList::_ExclusionFlush()
+{
+    if (!_ExclusionBatch.IsActive())
+        return;
+
+    const int vtx_start = _ExclusionBatch.VtxStart;
+    const int idx_start = _ExclusionBatch.IdxStart;
+    const int vtx_reserved = _ExclusionBatch.VtxReserved;
+    const int idx_reserved = _ExclusionBatch.IdxReserved;
+    const unsigned int vtx_base = _ExclusionBatch.VtxBase;
+    const int cmd_index = _ExclusionBatch.CmdIndex;
+    _ExclusionBatch.Clear();
+
+    // Leaf primitives may have returned part of their worst-case reservation via PrimUnreserve().
+    const int vtx_used = ImMin(VtxBuffer.Size - vtx_start, vtx_reserved);
+    const int idx_used = ImMin(IdxBuffer.Size - idx_start, idx_reserved);
+    if (vtx_used <= 0 || idx_used <= 0)
+        return;
+
+    IM_ASSERT(cmd_index < CmdBuffer.Size);
+    ImDrawCmd* src_cmd = &CmdBuffer.Data[cmd_index];
+
+    // Take a local copy of the batch: the buffers are about to be shrunk, invalidating tail pointers.
+    ImVector<ImDrawVert> src_verts;
+    src_verts.resize(vtx_used);
+    memcpy(src_verts.Data, VtxBuffer.Data + vtx_start, (size_t)vtx_used * sizeof(ImDrawVert));
+    ImVector<ImDrawIdx> src_idx;
+    src_idx.resize(idx_used);
+    for (int i = 0; i < idx_used; i++)
+        src_idx[i] = (ImDrawIdx)((unsigned int)IdxBuffer.Data[idx_start + i] - vtx_base); // To batch-local indices.
+
+    // Batch and polygon bounding boxes, for the coarse paths.
+    ImVec2 bb_min(FLT_MAX, FLT_MAX), bb_max(-FLT_MAX, -FLT_MAX);
+    for (int i = 0; i < vtx_used; i++)
+    {
+        bb_min.x = ImMin(bb_min.x, src_verts[i].pos.x); bb_min.y = ImMin(bb_min.y, src_verts[i].pos.y);
+        bb_max.x = ImMax(bb_max.x, src_verts[i].pos.x); bb_max.y = ImMax(bb_max.y, src_verts[i].pos.y);
+    }
+    ImVec2 poly_min(FLT_MAX, FLT_MAX), poly_max(-FLT_MAX, -FLT_MAX);
+    for (int i = 0; i < _ExclusionPoly.Size; i++)
+    {
+        poly_min.x = ImMin(poly_min.x, _ExclusionPoly[i].x); poly_min.y = ImMin(poly_min.y, _ExclusionPoly[i].y);
+        poly_max.x = ImMax(poly_max.x, _ExclusionPoly[i].x); poly_max.y = ImMax(poly_max.y, _ExclusionPoly[i].y);
+    }
+
+    // Exact "fully hidden" test: every vertex must lie on the interior side of every edge.
+    bool all_inside = true;
+    for (int i = 0; i < vtx_used && all_inside; i++)
+        for (int e = 0; e < _ExclusionPoly.Size; e++)
+            if (ImExclusionEdgeCross(_ExclusionPoly[e], _ExclusionPoly[(e + 1) % _ExclusionPoly.Size], src_verts[i].pos) < -IM_EXCLUSION_EPS)
+            {
+                all_inside = false;
+                break;
+            }
+
+    // Detach the captured batch from the buffers and its draw command; it is re-emitted below or dropped.
+    VtxBuffer.shrink(vtx_start);
+    IdxBuffer.shrink(idx_start);
+    _VtxWritePtr = VtxBuffer.Data + VtxBuffer.Size;
+    _IdxWritePtr = IdxBuffer.Data + IdxBuffer.Size;
+    _VtxCurrentIdx = vtx_base;
+    src_cmd->ElemCount -= (unsigned int)idx_used;
+
+    if (all_inside)
+        return; // Entirely within the window: the batch disappears, later geometry is unaffected.
+
+    const bool all_outside = (bb_max.x < poly_min.x) || (bb_min.x > poly_max.x) ||
+                             (bb_max.y < poly_min.y) || (bb_min.y > poly_max.y);
+    if (all_outside)
+    {
+        // No intersection possible: replay the batch verbatim. Emitted directly (not via PrimReserve,
+        // which would capture it again); the same index span was already legal before the detach,
+        // so no 16-bit rollover can appear here.
+        IM_ASSERT(cmd_index == CmdBuffer.Size - 1);
+        ImDrawCmd* cmd = &CmdBuffer.Data[cmd_index];
+        cmd->ElemCount += (unsigned int)idx_used;
+
+        const unsigned int base = _VtxCurrentIdx;
+        const int vtx_old = VtxBuffer.Size;
+        const int idx_old = IdxBuffer.Size;
+        VtxBuffer.resize(vtx_old + vtx_used);
+        IdxBuffer.resize(idx_old + idx_used);
+        memcpy(VtxBuffer.Data + vtx_old, src_verts.Data, (size_t)vtx_used * sizeof(ImDrawVert));
+        ImDrawIdx* idx_w = IdxBuffer.Data + idx_old;
+        for (int i = 0; i < idx_used; i++)
+            idx_w[i] = (ImDrawIdx)(base + (unsigned int)src_idx[i]);
+        _VtxWritePtr = VtxBuffer.Data + VtxBuffer.Size;
+        _IdxWritePtr = IdxBuffer.Data + IdxBuffer.Size;
+        _VtxCurrentIdx = base + (unsigned int)vtx_used;
+        return;
+    }
+
+    // Crossing case: clip every triangle against the convex window and emit the outside fan(s).
+    _ExclusionClipTriMesh(src_verts.Data, vtx_used, src_idx.Data, idx_used);
+}
+
 // Reserve space for a number of vertices and indices.
 // You must finish filling your reserved data before calling PrimReserve() again, as it may reallocate or
 // submit the intermediate results. PrimUnreserve() can be used to release unused allocations.
@@ -759,6 +1168,11 @@ void ImDrawList::PrimReserve(int idx_count, int vtx_count)
 {
     // Large mesh support (when enabled)
     IM_ASSERT_PARANOID(idx_count >= 0 && vtx_count >= 0);
+
+    // Finalize the previous exclusion batch before any VtxOffset rollover or command split.
+    if (_ExclusionPoly.Size > 0)
+        _ExclusionFlush();
+
     if (sizeof(ImDrawIdx) == 2 && (_VtxCurrentIdx + vtx_count >= (1 << 16)) && (Flags & ImDrawFlags_UseVtxOffset))
     {
         // FIXME: In theory we should be testing that vtx_count <64k here.
@@ -778,6 +1192,10 @@ void ImDrawList::PrimReserve(int idx_count, int vtx_count)
     int idx_buffer_old_size = IdxBuffer.Size;
     IdxBuffer.resize(idx_buffer_old_size + idx_count);
     _IdxWritePtr = IdxBuffer.Data + idx_buffer_old_size;
+
+    // Capture this batch for lazy clipping while an exclusion window is active.
+    if (_ExclusionPoly.Size > 0)
+        _ExclusionOnPrimReserve(idx_count, vtx_count);
 }
 
 // Release the number of reserved vertices/indices from the end of the last reservation made with PrimReserve().
@@ -3477,6 +3895,10 @@ void ImDrawListSplitter::SetCurrentChannel(ImDrawList* draw_list, int idx)
     IM_ASSERT(idx >= 0 && idx < _Count);
     if (_Current == idx)
         return;
+
+    // The channel swap moves CmdBuffer/IdxBuffer away: finalize the pending exclusion batch first.
+    if (draw_list->_ExclusionPoly.Size > 0)
+        draw_list->_ExclusionFlush();
 
     // Overwrite ImVector (12/16 bytes), four times. This is merely a silly optimization instead of doing .swap()
     memcpy(&_Channels.Data[_Current]._CmdBuffer, &draw_list->CmdBuffer, sizeof(draw_list->CmdBuffer));

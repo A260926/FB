@@ -3410,6 +3410,22 @@ enum ImDrawFlags_
 // In single viewport mode, top-left is == GetMainViewport()->Pos (generally 0,0), bottom-right is == GetMainViewport()->Pos+Size (generally io.DisplaySize).
 // You are totally free to apply whatever transformation matrix you want to the data (depending on the use of the transformation you may want to apply it to ClipRect as well!)
 // Important: Primitives are always added to the list and not culled (culling is done at higher-level by ImGui:: functions), if you use this API a lot consider coarse culling your drawn objects.
+
+// [Internal] Snapshot of a PrimReserve() batch captured by an active exclusion window, finalized lazily.
+struct ImDrawExclusionBatch
+{
+    int             VtxStart;       // Offset of the batch in VtxBuffer at reservation time.
+    int             IdxStart;       // Offset of the batch in IdxBuffer at reservation time.
+    int             VtxReserved;    // Number of reserved vertices (actual usage may be smaller after PrimUnreserve).
+    int             IdxReserved;    // Number of reserved indices.
+    unsigned int    VtxBase;        // Command-relative index of the first vertex of the batch (_VtxCurrentIdx at reserve).
+    int             CmdIndex;       // Index in CmdBuffer of the command receiving the batch.
+
+    ImDrawExclusionBatch() { memset((void*)this, 0, sizeof(*this)); }
+    inline bool IsActive() const { return IdxReserved > 0 || VtxReserved > 0; }
+    inline void Clear() { IdxReserved = VtxReserved = 0; }
+};
+
 struct ImDrawList
 {
     // This is what you have to render
@@ -3428,6 +3444,9 @@ struct ImDrawList
     ImDrawListSplitter      _Splitter;          // [Internal] for channels api (note: prefer using your own persistent instance of ImDrawListSplitter!)
     ImVector<ImVec4>        _ClipRectStack;     // [Internal]
     ImVector<ImTextureRef>  _TextureStack;      // [Internal]
+    ImVector<ImVec2>        _ExclusionPoly;     // [Internal] Active convex exclusion window (PushExclusionPoly), empty when inactive.
+    int                     _ExclusionDepth;    // [Internal] PushExclusionPoly() nesting depth (only 0/1 supported).
+    ImDrawExclusionBatch    _ExclusionBatch;    // [Internal] Pending PrimReserve() batch awaiting exclusion clipping.
     ImVector<ImU8>          _CallbacksDataBuf;  // [Internal]
     ImSmallStack_<ImDrawFlags,3> _DrawFlagsStack;// [Internal]
     float                   _FringeScale;       // [Internal] anti-alias fringe is scaled by this value, this helps to keep things sharp while zooming at vertex buffer content
@@ -3449,6 +3468,17 @@ struct ImDrawList
     IMGUI_API void  PopDrawFlag();
     inline ImVec2   GetClipRectMin() const { const ImVec4& cr = _ClipRectStack.back(); return ImVec2(cr.x, cr.y); }
     inline ImVec2   GetClipRectMax() const { const ImVec4& cr = _ClipRectStack.back(); return ImVec2(cr.z, cr.w); }
+
+    // CPU-side convex polygon exclusion window (debug overlay "hole")
+    // - Triangles submitted while an exclusion is active are clipped against the convex polygon on the CPU:
+    //   geometry fully inside the polygon is discarded, crossing geometry is cut into outside pieces which
+    //   keep their original winding, with UV/vertex-color interpolated on the cut edges. No shader/stencil
+    //   support required, it composes with the rectangular clip-rect stack and draw channels as-is.
+    // - One exclusion at a time (nested Push is an user error). Polygon must be convex, clockwise winding.
+    // - Draw callbacks are never split: AddCallback() inside a scope closes the current clipped batch first.
+    IMGUI_API void  PushExclusionPoly(const ImVec2* points, int num_points);
+    IMGUI_API void  PopExclusionPoly();
+    inline bool     HasExclusionPoly() const { return _ExclusionPoly.Size > 0; }
 
     // Primitives
     // - Filled shapes must always use clockwise winding order. The anti-aliasing fringe depends on it. Counter-clockwise shapes will have "inward" anti-aliasing.
@@ -3586,6 +3616,11 @@ struct ImDrawList
     IMGUI_API void  _SelectLineTexture(float screen_thickness, ImVec2* out_uv0, ImVec2* out_uv1, float* out_fringe, ImDrawFlags flags);
     IMGUI_API float _CalculateCenterBiasedOffset(float thickness);
     IMGUI_API void  _AddPolyline(const ImVec2* points, int num_points, ImU32 col, float thickness, ImDrawFlags flags, float max_inner_offset);
+
+    // [Internal] CPU convex exclusion window support
+    IMGUI_API void  _ExclusionOnPrimReserve(int idx_count, int vtx_count); // Snapshot the batch opened by PrimReserve().
+    IMGUI_API void  _ExclusionFlush();                                     // Finalize the pending batch against _ExclusionPoly.
+    IMGUI_API void  _ExclusionClipTriMesh(const ImDrawVert* verts, int vert_count, const ImDrawIdx* idx, int idx_count); // Emit outside-of-polygon pieces of a batch-local mesh.
 };
 
 // All draw data to render a Dear ImGui frame
