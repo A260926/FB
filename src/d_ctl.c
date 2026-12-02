@@ -7,6 +7,7 @@
 */
 
 #include "m_pd.h"
+#include "m_imp.h"
 #include "math.h"
 
 /* -------------------------- sig~ ------------------------------ */
@@ -219,7 +220,7 @@ static t_class *vline_tilde_class;
 #include "s_stuff.h"    /* for DEFDACBLKSIZE; this should be in m_pd.h */
 typedef struct _vseg
 {
-    double s_starttime;
+    double s_starttime;       /* host logical time in milliseconds */
     double s_stoptime;
     t_sample s_target;
     struct _vseg *s_next;
@@ -228,39 +229,194 @@ typedef struct _vseg
 typedef struct _vline
 {
     t_object x_obj;
+    double x_basevalue;       /* value before the first surviving segment */
+    double x_msecpersamp;     /* physical ms per sample at the top level */
+    t_float x_inlet1;         /* ramp duration (ms) */
+    t_float x_inlet2;         /* delay (ms) */
+    t_vseg *x_list;           /* segments, ordered by start time */
+    t_vseg *x_tail;
+    unsigned int x_gcgen;     /* DSP tick generation of the last trimming */
+    char x_inwindow;          /* set once the object runs in a block~ window */
+        /* carried state for the legacy (never-windowed) incremental path */
     double x_value;
     double x_inc;
-    double x_referencetime;
-    double x_lastlogicaltime;
-    double x_nextblocktime;
-    double x_samppermsec;
-    double x_msecpersamp;
     double x_stoptime;
     t_sample x_target;
-    t_float x_inlet1;
-    t_float x_inlet2;
-    t_vseg *x_list;
-    t_vseg *x_tail;
 } t_vline;
 
-static t_int *vline_tilde_perform(t_int *w)
+static void vline_tilde_seek(t_vline *x, double t0, double msecpersamp,
+    double *fp, double *incp, t_sample *targetp, double *stoptimep,
+    t_vseg **sp);
+
+    /* Evaluate the envelope at host time "t0" without emitting samples.
+    This is the same segment arithmetic as the per-sample perform loop, so
+    repeated overlap windows and "stop"/negative-delay messages observe the
+    identical value the audio stream has at that host time. */
+static double vline_tilde_valueat(t_vline *x, double t0, double msecpersamp)
 {
-    t_vline *x = (t_vline *)(w[1]);
-    t_sample *out = (t_sample *)(w[2]);
-    int n = (int)(w[3]), i;
-    double f = x->x_value;
-    double inc = x->x_inc;
-    double msecpersamp = x->x_msecpersamp;
-    double timenow, logicaltimenow = clock_gettimesince(x->x_referencetime);
+    double f, inc, stoptime;
+    t_sample target;
+    t_vseg *s;
+    vline_tilde_seek(x, t0, msecpersamp, &f, &inc, &target, &stoptime, &s);
+    return (f);
+}
+
+    /* Advance the segment walker state up to host time "t0".  This mirrors
+    the segment semantics of the per-sample loop below but runs without
+    emitting samples, so that repeated overlap windows can recompute any
+    host-time interval independently of earlier executions. */
+static void vline_tilde_seek(t_vline *x, double t0, double msecpersamp,
+    double *fp, double *incp, t_sample *targetp, double *stoptimep,
+    t_vseg **sp)
+{
+    double f = x->x_basevalue, inc = 0, stoptime = 1e20;
+    t_sample target = (t_sample)f;
     t_vseg *s = x->x_list;
-    if (logicaltimenow != x->x_lastlogicaltime)
+    while (s && s->s_starttime < t0)
     {
-        int sampstotime = (n > DEFDACBLKSIZE ? n : DEFDACBLKSIZE);
-        x->x_lastlogicaltime = logicaltimenow;
-        x->x_nextblocktime = logicaltimenow - sampstotime * msecpersamp;
+        double incpermsec;
+        if (stoptime <= s->s_starttime)
+            f = target, inc = 0;
+        if (s->s_stoptime <= s->s_starttime)
+        {
+            f = s->s_target;
+            inc = 0;
+        }
+        else
+        {
+            double te = (t0 < s->s_stoptime ? t0 : s->s_stoptime);
+            incpermsec = (s->s_target - f) /
+                (s->s_stoptime - s->s_starttime);
+            f = f + incpermsec * (te - s->s_starttime);
+            inc = incpermsec * msecpersamp;
+        }
+        target = s->s_target;
+        stoptime = s->s_stoptime;
+        s = s->s_next;
     }
-    timenow = x->x_nextblocktime;
-    x->x_nextblocktime = timenow + n * msecpersamp;
+    if (stoptime <= t0)
+        f = target, inc = 0;
+    *fp = f;
+    *incp = inc;
+    *targetp = target;
+    *stoptimep = stoptime;
+    *sp = s;
+}
+
+    /* Original incremental, segment-consuming algorithm, used only by
+    objects that have never lived in a block~ window.  Absolute host times
+    only re-base the clock; the per-sample arithmetic is unchanged, so an
+    ordinary patch keeps bit-identical output. */
+static t_int *vline_tilde_perform_legacy(t_vline *x, t_sample *out, int n,
+    t_int *w)
+{
+    double msecpersamp = x->x_msecpersamp;
+    double f = x->x_value, inc = x->x_inc, stoptime = x->x_stoptime;
+    t_sample target = x->x_target;
+    double timenow = dsp_vline_toplevel_begin();
+    t_vseg *s = x->x_list;
+    int i;
+    for (i = 0; i < n; i++)
+    {
+        double timenext = timenow + msecpersamp;
+    checknext:
+        if (s)
+        {
+            if (s->s_starttime < timenext)
+            {
+                if (stoptime <= timenext)
+                    f = target, inc = 0;
+                if (s->s_stoptime <= s->s_starttime)
+                {
+                    f = s->s_target;
+                    inc = 0;
+                }
+                else
+                {
+                    double incpermsec = (s->s_target - f)/
+                        (s->s_stoptime - s->s_starttime);
+                    f = f + incpermsec * (timenext - s->s_starttime);
+                    inc = incpermsec * msecpersamp;
+                }
+                target = s->s_target;
+                stoptime = s->s_stoptime;
+                x->x_list = s->s_next;
+                if (!x->x_list)
+                    x->x_tail = 0;
+                t_freebytes(s, sizeof(*s));
+                s = x->x_list;
+                goto checknext;
+            }
+        }
+        if (stoptime <= timenext)
+            f = target, inc = 0, stoptime = 1e20;
+        *out++ = (t_sample)f;
+        f = f + inc;
+        timenow = timenext;
+    }
+    x->x_value = f;
+    x->x_inc = inc;
+    x->x_target = target;
+    x->x_stoptime = stoptime;
+    return (w+4);
+}
+
+    /* Pure host-time evaluation shared by every block~ window execution and
+    by objects that have ever been windowed (even if a later rebuild moved
+    them back to the top level).  It never consumes the segment list, so the
+    same envelope can be recomputed for any overlapping window and survives
+    graph rebuilds. */
+static t_int *vline_tilde_perform_pure(t_vline *x, t_sample *out, int n,
+    const t_vlinewindow *win, unsigned int gen, t_int *w)
+{
+    double hostmpers = 1000.0 / sys_getsr();
+    double msecpersamp, hostbegin, firsteval;
+    double f, inc, stoptime, timenow;
+    t_sample target;
+    t_vseg *s;
+    int i;
+
+    if (win)
+    {
+        msecpersamp = win->w_msecpersamp;
+        hostbegin = win->w_hostbegin;
+    }
+    else
+    {
+        msecpersamp = x->x_msecpersamp;
+        hostbegin = dsp_vline_toplevel_begin();
+    }
+
+    if (gen != x->x_gcgen)
+    {
+            /* first execution in this DSP tick: drop segments that ended at
+            or before the tick's host-time origin, since no window in this or
+            any later tick can read them, and fold their target into the
+            base value. */
+        t_vseg *dead;
+        double tickbegin = dsp_vline_toplevel_begin();
+        x->x_gcgen = gen;
+        while ((dead = x->x_list) && dead->s_stoptime <= tickbegin)
+        {
+            x->x_basevalue = dead->s_target;
+            x->x_list = dead->s_next;
+            t_freebytes(dead, sizeof(*dead));
+        }
+        if (!x->x_list)
+            x->x_tail = 0;
+    }
+        /* every execution, including repeated overlap windows, is a pure
+        function of the host-time interval it covers, so samples covered more
+        than once always come out identical and already-delivered audio is
+        never recomputed or altered.  The first local sample is evaluated one
+        HOST sample after the window origin (the same phase as an ordinary
+        block); later samples advance by the local sample spacing, which only
+        differs from the host spacing under integer up/downsampling.  Hence
+        samples landing on the host grid always equal the plain chain. */
+    firsteval = hostbegin + hostmpers;
+    vline_tilde_seek(x, firsteval, msecpersamp,
+        &f, &inc, &target, &stoptime, &s);
+    timenow = firsteval - msecpersamp;
     for (i = 0; i < n; i++)
     {
         double timenext = timenow + msecpersamp;
@@ -270,8 +426,8 @@ static t_int *vline_tilde_perform(t_int *w)
             /* has starttime elapsed?  If so update value and increment */
             if (s->s_starttime < timenext)
             {
-                if (x->x_stoptime <= timenext)
-                    f = x->x_target, inc = 0;
+                if (stoptime <= timenext)
+                    f = target, inc = 0;
                     /* if zero-length segment bash output value */
                 if (s->s_stoptime <= s->s_starttime)
                 {
@@ -285,49 +441,82 @@ static t_int *vline_tilde_perform(t_int *w)
                     f = f + incpermsec * (timenext - s->s_starttime);
                     inc = incpermsec * msecpersamp;
                 }
-                x->x_inc = inc;
-                x->x_target = s->s_target;
-                x->x_stoptime = s->s_stoptime;
-                x->x_list = s->s_next;
-                if (!x->x_list)
-                    x->x_tail = 0;
-                t_freebytes(s, sizeof(*s));
-                s = x->x_list;
+                target = s->s_target;
+                stoptime = s->s_stoptime;
+                s = s->s_next;
                 goto checknext;
             }
         }
-        if (x->x_stoptime <= timenext)
-            f = x->x_target, inc = x->x_inc = 0, x->x_stoptime = 1e20;
-        *out++ = f;
+        if (stoptime <= timenext)
+            f = target, inc = 0, stoptime = 1e20;
+        *out++ = (t_sample)f;
         f = f + inc;
         timenow = timenext;
     }
-    x->x_value = f;
     return (w+4);
+}
+
+static t_int *vline_tilde_perform(t_int *w)
+{
+    t_vline *x = (t_vline *)(w[1]);
+    t_sample *out = (t_sample *)(w[2]);
+    int n = (int)(w[3]);
+    const t_vlinewindow *win = dsp_vline_window();
+    unsigned int gen = dsp_vline_gen();
+
+    if (win)
+        x->x_inwindow = 1;
+        /* an object that has never been windowed keeps the legacy path for
+        bit-identical ordinary-patch output; once windowed it stays on the
+        pure host-time path even if a rebuild later removes the block~ */
+    if (!win && !x->x_inwindow)
+        return (vline_tilde_perform_legacy(x, out, n, w));
+    return (vline_tilde_perform_pure(x, out, n, win, gen, w));
 }
 
 static void vline_tilde_stop(t_vline *x)
 {
     t_vseg *s1, *s2;
+        /* freeze the envelope at the value it has right now on the host
+        clock rather than at a stale per-block value.  A top-level object
+        uses the value its incremental perform carries forward; that value
+        sits one host sample ahead of the last emitted sample (the per-sample
+        loop increments "f" after each output), so a windowed object, which
+        recomputes from absolute host time, evaluates one host sample ahead
+        to land on the identical value. */
+    if (x->x_inwindow)
+    {
+        double now = clock_gettimesince(0.0) + 1000.0 / sys_getsr();
+        x->x_basevalue = vline_tilde_valueat(x, now, x->x_msecpersamp);
+    }
+    else
+        x->x_basevalue = x->x_value;
     for (s1 = x->x_list; s1; s1 = s2)
         s2 = s1->s_next, t_freebytes(s1, sizeof(*s1));
     x->x_list = 0;
     x->x_tail = 0;
-    x->x_inc = 0;
     x->x_inlet1 = x->x_inlet2 = 0;
-    x->x_target = x->x_value;
+    x->x_value = x->x_basevalue;
+    x->x_inc = 0;
+    x->x_target = (t_sample)x->x_basevalue;
     x->x_stoptime = 1e20;
 }
 
 static void vline_tilde_float(t_vline *x, t_float f)
 {
-    double timenow = clock_gettimesince(x->x_referencetime);
+    double timenow = clock_gettimesince(0.0);
     t_float inlet1 = (x->x_inlet1 < 0 ? 0 : x->x_inlet1);
     t_float inlet2 = x->x_inlet2;
     double starttime = timenow + inlet2;
     t_vseg *s1, *s2, *deletefrom = 0, *snew;
     if (PD_BIGORSMALL(f))
         f = 0;
+
+        /* the host logical time at which this message is admitted is the
+        scheduling boundary: samples strictly before it keep the schedule
+        in force when they were first computed, samples from it onward use
+        the new schedule.  Segment start times are absolute host times so
+        the per-sample loop enforces this without further bookkeeping. */
 
         /* drop any segments whose stop time has passed, as can happen when
         we got sent segments while DSP was off.  This is to avoid situations
@@ -339,6 +528,7 @@ static void vline_tilde_float(t_vline *x, t_float f)
         while (x->x_list && timenow > x->x_list->s_stoptime + 0.1)
         {
             t_vseg *was = x->x_list;
+            x->x_basevalue = was->s_target;
             x->x_list = x->x_list->s_next;
             freebytes(was, sizeof(*was));
         }
@@ -348,8 +538,10 @@ static void vline_tilde_float(t_vline *x, t_float f)
         /* negative delay input means stop and jump immediately to new value */
     if (inlet2 < 0)
     {
-        x->x_value = f;
         vline_tilde_stop(x);
+        x->x_basevalue = f;
+        x->x_value = f;
+        x->x_target = f;
         return;
     }
     snew = (t_vseg *)t_getbytes(sizeof(*snew));
@@ -409,7 +601,8 @@ static void vline_tilde_float(t_vline *x, t_float f)
 static void vline_tilde_dsp(t_vline *x, t_signal **sp)
 {
     dsp_add(vline_tilde_perform, 3, x, sp[0]->s_vec, (t_int)sp[0]->s_n);
-    x->x_samppermsec = ((double)(sp[0]->s_sr)) / 1000;
+        /* only used for top-level canvases; reblocked canvases get their
+        physical milliseconds per sample from the block~ window mapping */
     x->x_msecpersamp = ((double)1000) / sp[0]->s_sr;
 }
 
@@ -420,13 +613,15 @@ static void *vline_tilde_new(void)
     floatinlet_new(&x->x_obj, &x->x_inlet1);
     floatinlet_new(&x->x_obj, &x->x_inlet2);
     x->x_inlet1 = x->x_inlet2 = 0;
-    x->x_value = x->x_inc = 0;
-    x->x_referencetime = x->x_lastlogicaltime = x->x_nextblocktime =
-        clock_getlogicaltime();
+    x->x_basevalue = 0;
     x->x_list = 0;
     x->x_tail = 0;
-    x->x_samppermsec = 0;
+    x->x_gcgen = 0;
+    x->x_inwindow = 0;
+    x->x_value = x->x_inc = 0;
+    x->x_target = 0;
     x->x_stoptime = 1e20;
+    x->x_msecpersamp = 1000.0 / sys_getsr();
     return (x);
 }
 

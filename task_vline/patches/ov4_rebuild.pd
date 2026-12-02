@@ -1,0 +1,13 @@
+#N canvas 0 0 480 300 0;
+#N canvas 0 0 400 260 1 sub;
+#X obj 20 20 r blkctl;
+#X obj 20 60 block~ 64 4 1 0;
+#X obj 20 110 r env;
+#X obj 20 150 vline~;
+#X obj 20 190 vprobe~ sub;
+#X obj 200 110 r envstop;
+#X connect 0 0 1 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 5 0 3 0;
+#X restore 40 40 pd sub;

@@ -1,0 +1,10 @@
+#N canvas 0 0 480 300 0;
+#X obj 20 20 r env;
+#X obj 20 60 vline~;
+#X obj 20 100 vprobe~ plain;
+#X obj 20 140 dac~ 1;
+#X obj 200 20 r envstop;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 0 3 0;
+#X connect 4 0 1 0;

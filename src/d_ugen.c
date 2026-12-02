@@ -32,6 +32,9 @@ void voutlet_dspepilog(struct _voutlet *x, t_signal **parentsigs,
     int myvecsize, int phase, int period, int frequency,
     int downsample, int upsample, int reblock, int switched);
 
+/* maximum nesting depth of block~/switch~ subcanvases */
+#define VLINE_MAXWINDOWDEPTH 64
+
 struct _instanceugen
 {
     t_int *u_dspchain;         /* DSP chain */
@@ -45,6 +48,13 @@ struct _instanceugen
     int u_phase;
     int u_loud;
     struct _dspcontext *u_context;
+        /* host-clock time mapping for vline~ (see below): a generation
+        counter bumped once per DSP tick so that objects can tell the first
+        and repeated executions of a window apart, and a stack describing
+        the block~ windows currently being executed. */
+    unsigned int u_vline_gen;
+    int u_vline_depth;
+    t_vlinewindow u_vline_stack[VLINE_MAXWINDOWDEPTH];
 };
 
 #define THIS (pd_this->pd_ugen)
@@ -55,6 +65,39 @@ void d_ugen_newpdinstance(void)
     THIS->u_dspchain = 0;
     THIS->u_dspchainsize = 0;
     THIS->u_signals = 0;
+    THIS->u_vline_gen = 0;
+    THIS->u_vline_depth = 0;
+}
+
+/* ---------------- host-clock time mapping for vline~ --------------- */
+/* The host logical clock (pd_systime) is the single time axis.  A block~
+overlap merely executes the subcanvas several times over overlapping host
+intervals; it does not change the physical sample rate.  Integer up/ or
+downsampling instead changes the physical time separating two adjacent
+local samples.  Each actual execution of a reblocked canvas pushes a
+"window" giving the host time of local sample 0 and the local milliseconds
+per sample, so that time-based objects (vline~) can attach every local
+sample to its true host time. */
+
+unsigned int dsp_vline_gen(void)
+{
+    return (THIS->u_vline_gen);
+}
+
+    /* host time of local sample 0 for a top-level (unblocked) perform.
+    The perform routine runs once pd_systime has been advanced to the end
+    of the current DSP tick, so the tick begins one host block earlier.
+    Time is returned in milliseconds on the host logical clock. */
+double dsp_vline_toplevel_begin(void)
+{
+    double msecpersamp = 1000.0 / sys_getsr();
+    return (clock_gettimesince(0.0) - DEFDACBLKSIZE * msecpersamp);
+}
+
+const t_vlinewindow *dsp_vline_window(void)
+{
+    return (THIS->u_vline_depth ?
+        &THIS->u_vline_stack[THIS->u_vline_depth - 1] : 0);
 }
 
 void d_ugen_freepdinstance(void)
@@ -146,9 +189,59 @@ typedef struct _block
     char x_reblock;     /* true if inlets and outlets are reblocking */
     int x_upsample;     /* upsampling-factor */
     int x_downsample;   /* downsampling-factor */
+    int x_realoverlap;  /* overlap after clamping to the calc size */
+    int x_realsize;     /* calc size resolved against the parent canvas */
+    int x_rep;          /* current window repetition within a parent block */
     int x_offset;       /* offset block calculation */
     int x_return;       /* stop right after this block (for one-shots) */
 } t_block;
+
+    /* push a window describing one execution of block "x"; "repetition"
+    is 0 for the first execution in a parent window and counts up with
+    overlap. */
+static void vline_window_push(t_block *x, int repetition)
+{
+    double parentbegin, parentmpers;
+    int depth = THIS->u_vline_depth;
+    if (depth)
+    {
+        t_vlinewindow *parent = &THIS->u_vline_stack[depth - 1];
+        parentbegin = parent->w_hostbegin;
+        parentmpers = parent->w_msecpersamp;
+    }
+    else
+    {
+        parentmpers = 1000.0 / sys_getsr();
+        parentbegin = clock_gettimesince(0.0) -
+            DEFDACBLKSIZE * parentmpers;
+    }
+    {
+        int overlap = x->x_realoverlap, upsample = x->x_upsample,
+            downsample = x->x_downsample;
+            /* overlap only repeats window executions over overlapping host
+            intervals; it does not change the physical sample rate, so the
+            milliseconds separating two adjacent local samples depend solely
+            on the integer up/downsampling.  The window start points, though,
+            advance by one hop per repetition. */
+        double hopinparentsamps =
+            (double)x->x_realsize * downsample / (overlap * upsample);
+        double localmpers = parentmpers * downsample / upsample;
+        double hostbegin = parentbegin +
+            repetition * hopinparentsamps * parentmpers;
+        if (depth >= VLINE_MAXWINDOWDEPTH)
+            bug("vline window stack overflow");
+        THIS->u_vline_stack[depth].w_hostbegin = hostbegin;
+        THIS->u_vline_stack[depth].w_msecpersamp = localmpers;
+        THIS->u_vline_stack[depth].w_n = x->x_realsize;
+        THIS->u_vline_depth = depth + 1;
+    }
+}
+
+static void vline_window_pop(void)
+{
+    if (THIS->u_vline_depth > 0)
+        THIS->u_vline_depth--;
+}
 
 static void block_set(t_block *x, t_floatarg fvecsize, t_floatarg foverlap,
     t_floatarg fupsample, t_floatarg foffset);
@@ -335,6 +428,11 @@ static t_int *block_prolog(t_int *w)
     {
         x->x_count = x->x_frequency;
         x->x_phase = (x->x_period > 1 ? 1 : 0);
+        x->x_rep = 0;
+            /* attach this window execution to its host-time interval so
+            that vline~ maps local samples onto the host logical clock */
+        if (x->x_reblock)
+            vline_window_push(x, 0);
         return (w + PROLOGCALL);        /* beginning of block is next ugen */
     }
 }
@@ -344,12 +442,21 @@ static t_int *block_epilog(t_int *w)
     t_block *x = (t_block *)w[1];
     int count = x->x_count - 1;
     if (x->x_return)
+    {
+        if (x->x_reblock)
+            vline_window_pop();
         return (0);
+    }
     if (!x->x_reblock)
         return (w + x->x_epiloglength + EPILOGCALL);
+        /* the window pushed in the prolog (or on the previous repeat)
+        ends here; repeated overlap windows each get their own mapping */
+    vline_window_pop();
     if (count)
     {
         x->x_count = count;
+        x->x_rep++;
+        vline_window_push(x, x->x_rep);
         return (w - (x->x_blocklength -
             (PROLOGCALL + EPILOGCALL)));   /* go to ugen after prolog */
     }
@@ -424,6 +531,10 @@ void dsp_tick(void)
     if (THIS->u_dspchain)
     {
         t_int *ip;
+            /* one generation per DSP tick; repeated overlap windows within
+            the tick share it, and messages accepted next tick get a new
+            scheduling generation */
+        THIS->u_vline_gen++;
         for (ip = THIS->u_dspchain; ip; ) ip = (*(t_perfroutine)(*ip))(ip);
         THIS->u_phase++;
     }
@@ -1161,6 +1272,11 @@ void ugen_done_graph(t_dspcontext *dc)
             calcsize = parent_vecsize;
         realoverlap = blk->x_overlap;
         if (realoverlap > calcsize) realoverlap = calcsize;
+            /* remember the geometry actually scheduled so the prolog can
+            build the host-time window mapping; blk survives graph rebuilds */
+        blk->x_realoverlap = realoverlap;
+        blk->x_realsize = calcsize;
+        blk->x_rep = 0;
         downsample = blk->x_downsample;
         upsample   = blk->x_upsample;
         if (downsample > parent_vecsize)

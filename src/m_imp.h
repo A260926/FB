@@ -113,6 +113,21 @@ EXTERN t_float *obj_findsignalscalar(const t_object *x, int m);
 void pd_globallock(void);
 void pd_globalunlock(void);
 
+/* d_ugen.c -- host-clock time mapping used by vline~ inside block~ windows.
+The host logical clock is the single time axis; overlap only repeats window
+executions over overlapping host intervals, whereas integer up/downsampling
+changes the physical time between adjacent local samples. */
+typedef struct _vlinewindow
+{
+    double w_hostbegin;       /* host time (ms) of local sample 0 */
+    double w_msecpersamp;     /* physical host time per local sample (ms) */
+    int w_n;                  /* local samples computed in this window */
+} t_vlinewindow;
+
+EXTERN unsigned int dsp_vline_gen(void);
+EXTERN double dsp_vline_toplevel_begin(void);
+EXTERN const t_vlinewindow *dsp_vline_window(void);
+
 /* misc */
 #ifndef SYMTABHASHSIZE  /* set this to, say, 1024 for small memory footprint */
 #define SYMTABHASHSIZE 16384
