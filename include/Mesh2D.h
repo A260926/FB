@@ -3,6 +3,7 @@
 
 #include "Instrmnt.h"
 #include "OnePole.h"
+#include <vector>
 
 namespace stk {
 
@@ -16,6 +17,12 @@ namespace stk {
     Smith, "Physical Modeling with the 2-D Digital
     Waveguide Mesh", Proceedings of the 1993
     International Computer Music Conference.
+
+    An optional explicit contour (setContour) restricts the membrane to
+    an arbitrary subset of the velocity-junction grid, allowing cut
+    corners and local holes inside the fixed outer frame.  When no
+    contour is installed, the legacy rectangular membrane with its
+    asymmetric boundary path is used unchanged.
 
     This is a digital waveguide model, making its
     use possibly subject to patents held by Stanford
@@ -35,6 +42,14 @@ namespace stk {
 const unsigned short NXMAX = 12;
 const unsigned short NYMAX = 12;
 
+//! Boundary direction identifiers for explicit-contour reflection coefficients.
+enum Mesh2DDirection {
+  MESH2D_DIR_XP = 0, //!< positive x direction
+  MESH2D_DIR_XM = 1, //!< negative x direction
+  MESH2D_DIR_YP = 2, //!< positive y direction
+  MESH2D_DIR_YM = 3  //!< negative y direction
+};
+
 class Mesh2D : public Instrmnt
 {
  public:
@@ -48,9 +63,17 @@ class Mesh2D : public Instrmnt
   void clear( void );
 
   //! Set the x dimension size in samples.
+  /*!
+    Installing a new x dimension while an explicit contour is active
+    discards the contour (the junction grid it was defined on changes).
+  */
   void setNX( unsigned short lenX );
 
   //! Set the y dimension size in samples.
+  /*!
+    Installing a new y dimension while an explicit contour is active
+    discards the contour (the junction grid it was defined on changes).
+  */
   void setNY( unsigned short lenY );
 
   //! Set the x, y input position on a 0.0 - 1.0 scale.
@@ -59,7 +82,71 @@ class Mesh2D : public Instrmnt
   //! Set the loss filters gains (0.0 - 1.0).
   void setDecay( StkFloat decayFactor );
 
+  //! Install an explicit contour for the membrane.
+  /*!
+    The contour is described by an activity mask over the velocity
+    junction grid [0, NX-2] x [0, NY-2], together with a reflection
+    coefficient for each of the four directions of every active
+    junction.  Inactive junctions (cut corners, holes) do not scatter
+    waves: neighboring junctions treat the missing directions as
+    boundaries, reflecting their outgoing waves through independent
+    OnePole filters (pole fixed at 0.05, gain = the corresponding
+    reflection coefficient).  Adjacent junctions can thus carry
+    boundaries of different orientations.
+
+    The \c active mask must contain (NX-1)*(NY-1) entries laid out as
+    \c active[x*(NY-1)+y] for junction (x, y).  The \c reflection
+    argument must contain four entries per junction in the same
+    junction order, indexed as \c reflection[4*(x*(NY-1)+y)+d] with
+    \c d one of MESH2D_DIR_XP, MESH2D_DIR_XM, MESH2D_DIR_YP,
+    MESH2D_DIR_YM.  Reflection coefficients of active junctions must
+    be finite and within [-1, 1]; coefficients of inactive junctions
+    are ignored.
+
+    If the arguments are invalid, the entire current scene (contour,
+    waves, and filter states) is left untouched and \e false is
+    returned.
+
+    The contour may be replaced between any two ticks.  Waveguides
+    that already exist with unchanged endpoint identities keep their
+    incoming waves; newly created edges start from rest, and edges
+    whose topology changed do not reuse previous boundary filter
+    state.  A fully active mask is processed with the same four-edge
+    boundary rules (not the legacy asymmetric ones).  While a contour
+    is installed, changing the mesh dimensions with setNX()/setNY()
+    discards the contour.
+  */
+  bool setContour( const std::vector< bool >& active, const std::vector< StkFloat >& reflection );
+
+  //! Remove the explicit contour, resuming the legacy rectangular membrane.
+  /*!
+    Waveguides whose endpoint identity also exists in the full
+    rectangle keep their incoming waves; all other edges restart from
+    rest and the legacy boundary filters are cleared.
+  */
+  void clearContour( void );
+
+  //! Return true if an explicit contour is currently installed.
+  bool hasContour( void ) const { return contourEnabled_; }
+
+  //! Return true if junction grid point (x, y) exists and is active.
+  /*!
+    Without an explicit contour, every grid point in [0, NX-2] x
+    [0, NY-2] is active.
+  */
+  bool junctionActive( unsigned short x, unsigned short y ) const;
+
+  //! Return the junction velocity of grid point (x, y) as computed during the most recent tick's scattering.
+  /*!
+    Empty (inactive) or out-of-range grid points return zero.
+  */
+  StkFloat sampleJunction( unsigned short x, unsigned short y ) const;
+
   //! Impulse the mesh with the given amplitude (frequency ignored).
+  /*!
+    With an explicit contour, a strike landing on an inactive junction
+    (a hole) does not excite the mesh.
+  */
   void noteOn( StkFloat frequency, StkFloat amplitude );
 
   //! Stop a note with the given amplitude (speed of decay) ... currently ignored.
@@ -69,6 +156,10 @@ class Mesh2D : public Instrmnt
   StkFloat energy( void );
 
   //! Input a sample to the mesh and compute one output sample.
+  /*!
+    With an explicit contour, input at an inactive junction (a hole)
+    is not injected, though one output sample is still computed.
+  */
   StkFloat inputTick( StkFloat input );
 
   //! Perform the control change specified by \e number and \e value (0.0 - 128.0).
@@ -91,6 +182,13 @@ class Mesh2D : public Instrmnt
 
   StkFloat tick0();
   StkFloat tick1();
+  StkFloat tickContour( StkFloat rxp[][NYMAX], StkFloat rxm[][NYMAX],
+                        StkFloat ryp[][NYMAX], StkFloat rym[][NYMAX],
+                        StkFloat wxp[][NYMAX], StkFloat wxm[][NYMAX],
+                        StkFloat wyp[][NYMAX], StkFloat wym[][NYMAX] );
+  void commitContour( const std::vector< bool >& active, const std::vector< StkFloat >& reflection );
+  void reconcileWaveguides( const bool oldActive[][NYMAX-1], const bool newActive[][NYMAX-1] );
+  bool inputJunctionActive( void ) const;
   void clearMesh();
 
   unsigned short NX_, NY_;
@@ -108,6 +206,15 @@ class Mesh2D : public Instrmnt
   StkFloat vxm1_[NXMAX][NYMAX];  // negative-x velocity wave
   StkFloat vyp1_[NXMAX][NYMAX];  // positive-y velocity wave
   StkFloat vym1_[NXMAX][NYMAX];  // negative-y velocity wave
+
+  // Explicit contour state.  The mask covers the junction grid
+  // [0, NX-2] x [0, NY-2]; each active junction owns four boundary
+  // filters, one per direction, used only while the corresponding
+  // port is terminated (no active neighbor).
+  bool contourEnabled_;
+  bool active_[NXMAX-1][NYMAX-1];        // junction activity mask
+  StkFloat reflect_[NXMAX-1][NYMAX-1][4]; // per-direction reflection coefficients
+  OnePole contourFilter_[NXMAX-1][NYMAX-1][4]; // per-direction boundary filters
 
   int counter_; // time in samples
 };
