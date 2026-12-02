@@ -25,6 +25,18 @@ CK_DLL_MFUN(nhhall_setModRate);
 CK_DLL_MFUN(nhhall_getModDepth);
 CK_DLL_MFUN(nhhall_setModDepth);
 
+// Rectangular room mode bindings (see room_rect.hpp / nh_hall.hpp).
+CK_DLL_MFUN(nhhall_roomEnable);
+CK_DLL_MFUN(nhhall_roomEnabled);
+CK_DLL_MFUN(nhhall_roomPrepare);
+CK_DLL_MFUN(nhhall_roomSubmit);
+CK_DLL_MFUN(nhhall_roomTransitionActive);
+CK_DLL_MFUN(nhhall_roomTransitionK);
+CK_DLL_MFUN(nhhall_roomTransitionTotal);
+CK_DLL_MFUN(nhhall_roomLastStatus);
+CK_DLL_MFUN(nhhall_roomEarlyL);
+CK_DLL_MFUN(nhhall_roomEarlyR);
+
 CK_DLL_TICKF(nhhall_tickf);
 
 class NHHall {
@@ -53,7 +65,7 @@ public:
         m_core.set_early_diffusion(m_earlyDiffusion);
         m_core.set_late_diffusion(m_lateDiffusion);
         m_core.set_mod_rate(m_modRate);
-        m_core.set_mod_rate(m_modDepth);
+        m_core.set_mod_depth(m_modDepth);
     }
 };
 
@@ -108,6 +120,54 @@ CK_DLL_QUERY(NHHall) {
     QUERY->add_mfun(QUERY, nhhall_setModDepth, "float", "modDepth");
     QUERY->add_arg(QUERY, "float", "arg");
     QUERY->add_mfun(QUERY, nhhall_getModDepth, "float", "modDepth");
+
+    // ---- Rectangular room mode ------------------------------------------------
+    // Enable/disable the 2D mirror-image room front end. When disabled the
+    // original NHHall signal path is used unchanged.
+    QUERY->add_mfun(QUERY, nhhall_roomEnable, "int", "roomEnable");
+    QUERY->add_arg(QUERY, "int", "enable");
+    QUERY->add_mfun(QUERY, nhhall_roomEnabled, "int", "roomEnabled");
+
+    // Prepare the source-history buffer for a maximum path length (meters).
+    // Call once at setup before roomSubmit(); returns 1 on success.
+    QUERY->add_mfun(QUERY, nhhall_roomPrepare, "int", "roomPrepare");
+    QUERY->add_arg(QUERY, "float", "maxDistance");
+
+    // Atomically submit a room configuration. Argument order:
+    //   width, depth, speed,
+    //   wallLeft, wallRight, wallBottom, wallTop,   (each 0..1)
+    //   source0x, source0y,                         (dry left source)
+    //   source1x, source1y,                         (dry right source)
+    //   listenerLeftX, listenerLeftY,
+    //   listenerRightX, listenerRightY,
+    //   transitionFrames                            (0/1 immediate, N>=2 ramp)
+    // Returns ROOM_OK (0) or a negative ROOM_ERR_* status code.
+    QUERY->add_mfun(QUERY, nhhall_roomSubmit, "int", "roomSubmit");
+    QUERY->add_arg(QUERY, "float", "width");
+    QUERY->add_arg(QUERY, "float", "depth");
+    QUERY->add_arg(QUERY, "float", "speed");
+    QUERY->add_arg(QUERY, "float", "wallLeft");
+    QUERY->add_arg(QUERY, "float", "wallRight");
+    QUERY->add_arg(QUERY, "float", "wallBottom");
+    QUERY->add_arg(QUERY, "float", "wallTop");
+    QUERY->add_arg(QUERY, "float", "source0x");
+    QUERY->add_arg(QUERY, "float", "source0y");
+    QUERY->add_arg(QUERY, "float", "source1x");
+    QUERY->add_arg(QUERY, "float", "source1y");
+    QUERY->add_arg(QUERY, "float", "listenerLeftX");
+    QUERY->add_arg(QUERY, "float", "listenerLeftY");
+    QUERY->add_arg(QUERY, "float", "listenerRightX");
+    QUERY->add_arg(QUERY, "float", "listenerRightY");
+    QUERY->add_arg(QUERY, "int", "transitionFrames");
+
+    QUERY->add_mfun(QUERY, nhhall_roomTransitionActive, "int", "roomTransitionActive");
+    QUERY->add_mfun(QUERY, nhhall_roomTransitionK, "int", "roomTransitionK");
+    QUERY->add_mfun(QUERY, nhhall_roomTransitionTotal, "int", "roomTransitionTotal");
+    QUERY->add_mfun(QUERY, nhhall_roomLastStatus, "int", "roomLastStatus");
+
+    // Most recent pre-diffusion geometric early-reflection samples.
+    QUERY->add_mfun(QUERY, nhhall_roomEarlyL, "float", "roomEarlyL");
+    QUERY->add_mfun(QUERY, nhhall_roomEarlyR, "float", "roomEarlyR");
 
     nhhall_unit_offset = QUERY->add_mvar(QUERY, "int", "@data", false);
 
@@ -267,4 +327,79 @@ CK_DLL_MFUN(nhhall_setModDepth) {
     unit->m_modDepth = GET_NEXT_FLOAT(ARGS);
     unit->m_core.set_mod_depth(unit->m_modDepth);
     RETURN->v_float = unit->m_modDepth;
+}
+
+// ---------------------------------------------------------------------------
+// Rectangular room mode
+// ---------------------------------------------------------------------------
+
+CK_DLL_MFUN(nhhall_roomEnable) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    t_CKINT enable = GET_NEXT_INT(ARGS);
+    RETURN->v_int = unit->m_core.room_enable(enable != 0) ? 1 : 0;
+}
+
+CK_DLL_MFUN(nhhall_roomEnabled) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    RETURN->v_int = unit->m_core.room_is_enabled() ? 1 : 0;
+}
+
+CK_DLL_MFUN(nhhall_roomPrepare) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    t_CKFLOAT max_distance = GET_NEXT_FLOAT(ARGS);
+    RETURN->v_int = unit->m_core.room_prepare((float)max_distance) ? 1 : 0;
+}
+
+CK_DLL_MFUN(nhhall_roomSubmit) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+
+    nh_ugens::RoomConfig cfg;
+    cfg.width = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.depth = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.speed = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.wall[nh_ugens::ROOM_WALL_LEFT] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.wall[nh_ugens::ROOM_WALL_RIGHT] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.wall[nh_ugens::ROOM_WALL_BOTTOM] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.wall[nh_ugens::ROOM_WALL_TOP] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.source[0][0] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.source[0][1] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.source[1][0] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.source[1][1] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.listener[0][0] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.listener[0][1] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.listener[1][0] = (float)GET_NEXT_FLOAT(ARGS);
+    cfg.listener[1][1] = (float)GET_NEXT_FLOAT(ARGS);
+    t_CKINT frames = GET_NEXT_INT(ARGS);
+
+    RETURN->v_int = (t_CKINT)unit->m_core.room_submit(cfg, (int)frames);
+}
+
+CK_DLL_MFUN(nhhall_roomTransitionActive) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    RETURN->v_int = unit->m_core.room_transition_active() ? 1 : 0;
+}
+
+CK_DLL_MFUN(nhhall_roomTransitionK) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    RETURN->v_int = (t_CKINT)unit->m_core.room_transition_k();
+}
+
+CK_DLL_MFUN(nhhall_roomTransitionTotal) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    RETURN->v_int = (t_CKINT)unit->m_core.room_transition_total();
+}
+
+CK_DLL_MFUN(nhhall_roomLastStatus) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    RETURN->v_int = (t_CKINT)unit->m_core.room_last_status();
+}
+
+CK_DLL_MFUN(nhhall_roomEarlyL) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    RETURN->v_float = (t_CKFLOAT)unit->m_core.room_early_left();
+}
+
+CK_DLL_MFUN(nhhall_roomEarlyR) {
+    NHHall* unit = (NHHall*)OBJ_MEMBER_INT(SELF, nhhall_unit_offset);
+    RETURN->v_float = (t_CKFLOAT)unit->m_core.room_early_right();
 }

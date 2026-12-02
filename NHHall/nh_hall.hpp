@@ -163,6 +163,8 @@ occasionally.
 #include <array> // std::array
 #include <cmath> // cosf/sinf
 
+#include "room_rect.hpp" // RectRoomEarly: 2D rectangular mirror-image room mode
+
 namespace nh_ugens {
 
 typedef std::array<float, 2> Stereo;
@@ -589,8 +591,8 @@ public:
         float sample_rate,
         std::unique_ptr<Alloc> allocator
     ) :
-    m_sample_rate(sample_rate),
     m_allocator(std::move(allocator)),
+    m_sample_rate(sample_rate),
 
     m_lfo(sample_rate),
     m_dc_blocker(sample_rate),
@@ -641,6 +643,14 @@ public:
         m_k = 0.0f;
 
         m_initialization_was_successful = allocate_delay_lines();
+
+        // The rectangular room front end owns its own source-history rings;
+        // its prepared default cap is generous for a small 2D cross-section.
+        m_room.reset(new RectRoomEarly(
+            m_sample_rate, kDefaultRoomMaxDistanceMeters, 343.0f));
+        if (!m_room || !m_room->initialization_was_successful()) {
+            m_initialization_was_successful = false;
+        }
     }
 
     // If no allocator object is passed in, we try to make one ourselves by
@@ -715,7 +725,20 @@ public:
     Stereo process(Stereo in) {
         Stereo lfo = m_lfo.process();
 
-        Stereo early = process_early(in);
+        // Rectangular room mode: the mirror-image geometric early reflections
+        // replace the raw dry input as the feed into the original early
+        // diffusion. When the mode is off the exact original routing is used.
+        Stereo early_input;
+        if (m_room_enabled && m_room && m_room->initialization_was_successful()) {
+            Stereo geometric_early = m_room->process(in);
+            m_room_early_last = geometric_early;
+            early_input = geometric_early;
+        } else {
+            m_room_early_last = {{0.0f, 0.0f}};
+            early_input = in;
+        }
+
+        Stereo early = process_early(early_input);
 
         Stereo out = process_outputs(early);
 
@@ -734,6 +757,88 @@ public:
         return process(in);
     }
 
+    // ------------------------------------------------------------------
+    // Rectangular room mode (2D cross-section, first-order wall images)
+    //
+    // The room renders two channels of geometric early reflections from two
+    // source coordinates (one per dry input channel) to two listening points
+    // (left/right output). The geometric result is observable via
+    // room_early_last() BEFORE the original process_early diffusion; the
+    // diffused signal then follows the unchanged process_outputs /
+    // process_late routing and the single shared late reverb.
+    // ------------------------------------------------------------------
+
+    // Turn the room mode on/off. When off, NHHall's original output path is
+    // used unchanged and the room history is not advanced.
+    inline bool room_enable(bool enable) {
+        m_room_enabled = enable;
+        return m_room_enabled;
+    }
+
+    inline bool room_is_enabled() const {
+        return m_room_enabled;
+    }
+
+    // Prepare-time determination of the maximum geometric path length (meters)
+    // and the source-history buffer capacity. Re-preparing clears the room
+    // history/transition; call once at setup before processing.
+    inline bool room_prepare(float max_distance_meters,
+                             float buffer_speed_mps = 343.0f) {
+        if (!m_room) {
+            return false;
+        }
+        return m_room->prepare(max_distance_meters, buffer_speed_mps);
+    }
+
+    // Atomically submit a full room configuration with an integer transition
+    // frame count (0/1 = immediate, N >= 2 = k/(N-1) crossfade over N samples).
+    // Returns ROOM_OK or a negative RoomSubmitStatus code; a rejected submit
+    // preserves the committed room and any running transition.
+    inline int room_submit(const RoomConfig& config, int transition_frames) {
+        if (!m_room) {
+            return ROOM_ERR_NOT_PREPARED;
+        }
+        return m_room->submit(config, transition_frames);
+    }
+
+    inline bool room_transition_active() const {
+        return m_room && m_room->transition_active();
+    }
+
+    inline int room_transition_k() const {
+        return m_room ? m_room->transition_k() : 0;
+    }
+
+    inline int room_transition_total() const {
+        return m_room ? m_room->transition_total_frames() : 0;
+    }
+
+    inline int room_last_status() const {
+        return m_room ? m_room->last_status() : ROOM_ERR_NOT_PREPARED;
+    }
+
+    // Most recent pre-diffusion geometric early-reflection pair.
+    inline Stereo room_early_last() const {
+        return m_room_early_last;
+    }
+
+    inline float room_early_left() const {
+        return m_room_early_last[0];
+    }
+
+    inline float room_early_right() const {
+        return m_room_early_last[1];
+    }
+
+    // Direct access to the geometry engine (path tables, introspection).
+    inline RectRoomEarly* room() {
+        return m_room.get();
+    }
+
+    inline const RectRoomEarly* room() const {
+        return m_room.get();
+    }
+
 private:
     static constexpr float k_delay_time_1 = 153.6e-3f;
     static constexpr float k_delay_time_2 = 94.3e-3f;
@@ -748,6 +853,12 @@ private:
     const float m_sample_rate;
 
     Stereo m_feedback = {{0.f, 0.f}};
+
+    // Rectangular room mode front end (see room_rect.hpp). It is independent
+    // of the Alloc template parameter because its history rings use std::vector.
+    std::unique_ptr<RectRoomEarly> m_room;
+    bool m_room_enabled = false;
+    Stereo m_room_early_last = {{0.0f, 0.0f}};
 
     float m_rotate_cos = 0.0f;
     float m_rotate_sin = 1.0f;
