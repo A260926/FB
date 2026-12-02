@@ -45,6 +45,43 @@ transforms, Delays, Reverb.
     envelope.process(signal);
     ```
 
+* `TimelineOscillator`: Sample-accurate offline timeline rendering
+  * Keeps a running phase and integrates frequency sample by sample, so a
+    frequency change only alters how fast the phase advances from that sample
+    onward. Rendering the timeline in one block or in arbitrary smaller blocks
+    produces bit-identical PCM.
+  * Events use integer sample indices counted from the first rendered frame;
+    at a shared sample, frequency events are applied before gate events.
+  * Optional frequency ramps are linear in Hz per sample. `TimelineEnvelope`
+    retriggers attack/release from the current level, never from zero.
+  * Usage:
+    ```js
+    var signal = renderTimeline({
+      waveform: DSP.SINE, frequency: 440, amplitude: 0.5, sampleRate: 44100,
+      envelope: {attack: 0.01, decay: 0.1, sustainLevel: 0.5, release: 0.2},
+      events: [
+        {sample: 0,    type: 'noteOn'},
+        {sample: 4410, type: 'frequency', frequency: 660},
+        {sample: 8820, type: 'noteOff'}
+      ],
+      sampleCount: 44100,
+      blockSize: 128       // optional; never changes the samples
+    });
+    ```
+  * `renderTimeline(options)` and `new TimelineOscillator(options)` accept the
+    same options. A `TimelineOscillator` can also render incrementally with
+    `render(frameCount)` and schedule events with `schedule(events)`.
+  * Frequency ramps: `{sample, type: 'frequency', frequency: target, duration: samples}`
+    interpolates linearly and lands exactly on the target;
+    `{sample, type: 'frequency', frequency, ramp: hzPerSample}` moves by a fixed
+    Hz-per-sample rate. The event's own sample already uses the new frequency,
+    and past phase is never recomputed.
+  * Per sample the order is: apply events, sample at the current phase and
+    envelope level, advance phase, then advance the frequency ramp and envelope.
+    Events on the same sample are applied in submission order within a type,
+    with frequency events before gate events.
+  * Tests: `node --test test/`.
+
 * `IIRFilter(filter, cutoff, sampleRate)`: Infinite Impulse Response Filters
   * Low Pass Filter
   * High Pass Filter
