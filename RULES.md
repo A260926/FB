@@ -47,6 +47,7 @@
 - G123 — TLS resumption may bypass `VerifyPeerCertificate` when `VerifyConnection` is unset (**SSA**)
 - G124 — Insecure HTTP cookie configuration missing Secure, HttpOnly, or SameSite attributes (**SSA**)
 - G125 — Detect unescaped elements in url.JoinPath calls (**AST**)
+- G126 — TLS configuration passed to crypto/tls still enables KeyLogWriter (**SSA**)
 
 ### G2xx: Injection Patterns
 
@@ -275,6 +276,54 @@ func poll(ctx context.Context) {
 ```
 
 Loops with an external exit path (e.g. a `break` or bounded `for i < n`) are not flagged.
+
+### G126
+
+G126 reports a configuration whose `crypto/tls.Config.KeyLogWriter` is still
+enabled when the configuration is actually handed to one of the standard
+library entry points `tls.Client`, `tls.Server` or `tls.NewListener`. The
+finding is placed on the entry-point call, and a single call produces at most
+one finding. A configuration that is only constructed or configured but never
+passed to one of these entry points is not reported.
+
+Field state is tracked per configuration with three values:
+
+- **disabled** — the field was never set or was explicitly assigned `nil`;
+- **enabled** — the field holds a statically known non-nil writer;
+- **unknown** — the writer value cannot be decided statically. Unknown alone
+  never raises a finding; a finding requires at least one path on which the
+  field is definitely enabled when the entry point is reached.
+
+Recognized local patterns:
+
+- ordinary straight-line function logic and direct pointer aliasing;
+- branches and loops evaluated per path with a block-environment fixpoint, so
+  back edges converge and a branch that never selects an object does not
+  borrow that object's state;
+- `(*tls.Config).Clone` on a real `crypto/tls.Config`, which snapshots the
+  field at the clone point — later writes to the original do not affect the
+  clone;
+- same-package helper functions that return a new configuration, mutate a
+  configuration passed by pointer, or return a configuration unchanged. Each
+  call is summarized independently from the caller's arguments, so two calls
+  to the same helper never share state, and nested direct calls are resolved;
+- entry points are matched by the callee's real package and function
+  identity, so a same-named method on another receiver is ignored.
+
+Analysis boundaries (documented limits):
+
+- recursive helper calls, closures, goroutines/deferred calls, interface
+  (dynamic) dispatch and helpers defined in another package cannot be resolved
+  and degrade the involved configuration values to **unknown**;
+- an unknown operation only taints the configuration it may modify —
+  independent configurations in the same function keep their known state;
+- analysis is limited to ordinary local logic and direct pointer aliasing.
+  Field writes reached through a pointer carried by a loop phi, or through
+  unsupported indirection (e.g. slice/map indexed configuration holders), are
+  approximated conservatively rather than traced exactly;
+- a writer value whose nil-ness is not locally decidable (parameters,
+  globals read by value, map/channel operations, unresolved calls) is treated
+  as **unknown**.
 
 ### G301, G302, G306, G307
 
