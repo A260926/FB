@@ -1,19 +1,19 @@
 #ifndef NELDER_MEAD_H
 #define NELDER_MEAD_H
 
-void mov(float* r, const float* v, int dim)
+static inline void mov(float* r, const float* v, int dim)
 {
     for (int i = 0; i < dim; ++i)
         r[i] = v[i];
 }
 
-void set(float* r, const float v, int dim)
+static inline void set(float* r, const float v, int dim)
 {
     for (int i = 0; i < dim; ++i)
         r[i] = v;
 }
 
-void add(float* r, const float* v, int dim)
+static inline void add(float* r, const float* v, int dim)
 {
     for (int i = 0; i < dim; ++i)
         r[i] += v[i];

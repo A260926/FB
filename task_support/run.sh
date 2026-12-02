@@ -10,7 +10,8 @@ fi
 mkdir -p .task-build
 if [[ $mode == target ]]; then
   bash task_support/build-target.sh
-  output_log=$(mktemp)
+  mkdir -p .task-build
+  output_log=".task-build/target-$$.log"
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

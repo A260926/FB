@@ -1,0 +1,3 @@
+# Extra production translation units linked into checks/target.cpp
+# (one relative path per line; fit/dds.cpp is added by build-target.sh).
+fit/aniso_iso_ref.cpp
