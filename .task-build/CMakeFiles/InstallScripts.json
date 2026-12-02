@@ -1,0 +1,10 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FSF8AF3505C69CU54438/attempts/20261202T160423226472Z/repo/.task-build/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSF8AF3505C69CU54438/attempts/20261202T160423226472Z/repo/.task-build/vendor/FastSIMD/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSF8AF3505C69CU54438/attempts/20261202T160423226472Z/repo/.task-build/vendor/FastSIMD/dispatch/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FSF8AF3505C69CU54438/attempts/20261202T160423226472Z/repo/.task-build/src/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -14,6 +14,9 @@
 #include "Generators/Modifiers.h"
 #include "Generators/Blends.h"
 
+// Analytic Gaussian footprint statistics for compiled NodeData graphs
+#include "GaussianTexture2D.h"
+
 namespace FastNoise
 {
     /** @brief Create a new instance of a FastNoise generator node.

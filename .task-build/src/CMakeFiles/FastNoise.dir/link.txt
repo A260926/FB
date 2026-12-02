@@ -1,0 +1,2 @@
+/usr/bin/ar qc ../Release/lib/libFastNoise.a CMakeFiles/FastNoise.dir/FastNoise/FastNoise_C.cpp.o CMakeFiles/FastNoise.dir/FastNoise/GaussianTexture2D.cpp.o CMakeFiles/FastNoise.dir/FastNoise/Metadata.cpp.o CMakeFiles/FastNoise.dir/FastNoise/SmartNode.cpp.o ../vendor/FastSIMD/CMakeFiles/FastSIMD.dir/src/FastSIMD.cpp.o CMakeFiles/FastSIMD_FastNoise.dir/fastsimd/FastSIMD_FastNoise/FastSIMD_FastNoise_NEON.cpp.o CMakeFiles/FastSIMD_FastNoise.dir/fastsimd/FastSIMD_FastNoise/FastSIMD_FastNoise_AARCH64.cpp.o
+/usr/bin/ranlib ../Release/lib/libFastNoise.a

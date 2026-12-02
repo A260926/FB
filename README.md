@@ -136,3 +136,42 @@ Million points of noise generated per second (higher = better)
 # Getting Started
 
 See [Wiki](https://github.com/Auburn/FastNoise2/wiki)
+
+## Gaussian Footprint Statistics
+
+`GaussianTexture2D` compiles a `NodeData` graph once and analytically evaluates the
+mean, second moment, and variance of the resulting real 2D function under a
+Gaussian footprint. Use it when a texture is minified (rotated, scaled, layered): the
+filtered colour alone is not enough, and the retained variation is also needed. No
+image is baked and the point generation API is untouched.
+
+```cpp
+#include <FastNoise/FastNoise.h>
+#include <FastNoise/Metadata.h>
+
+// Load a graph created in code or exported from the Node Editor.
+std::vector<std::unique_ptr<FastNoise::NodeData>> nodes;
+FastNoise::NodeData* root = FastNoise::Metadata::DeserialiseNodeData( encodedTree, nodes );
+
+FastNoise::GaussianTexture2D texture = FastNoise::GaussianTexture2D::Compile( *root, 1024 );
+
+// X = (x, y) + Z, Z ~ N(0, [[cxx, cxy], [cxy, cyy]])
+FastNoise::GaussianMoments2D moments = texture.Evaluate( 0.5, -0.25, 2.0, 0.5, 1.0 );
+// moments.mean, moments.second_moment, moments.variance
+```
+
+`Compile()` accepts `Constant`, `SineWave`, `Add`, `Multiply`, `DomainScale`,
+`DomainAxisScale`, `DomainOffset`, `DomainRotate` (yaw only) and `FractalFBm`
+(constant gain, zero weighted strength, 1-8 octaves). It builds a finite complex
+exponential spectrum from the real-valued 2D function of exactly these nodes and
+merges equal frequencies by exact double value. The compiled object owns its data,
+is copyable, and is independent of the source `NodeData`, which is never modified.
+
+This is statistics for the specified node subset's real function, not a general
+approximation of FastNoise2's SIMD output. SIMD sine approximations and per-step
+float rounding are deliberately not reproduced; configuration values are promoted
+from float to double and evaluated with real trigonometry.
+
+All branches and fractal octaves share the same random `X`, so their correlations
+are retained (the spectrum is expanded exactly, including off-diagonal covariance
+terms). A zero covariance reduces to the deterministic point value and its square.
