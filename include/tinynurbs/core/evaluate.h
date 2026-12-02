@@ -456,6 +456,13 @@ array2<glm::vec<3, T>> surfaceDerivatives(const RationalSurface<T> &srf, int num
         }
     }
 
+    // Recover the rational derivatives from the homogeneous ones using the
+    // general Leibniz rule (Piegl & Tiller, "The NURBS Book", Eq. 4.21):
+    //   A_{k,l} = sum_{i=0..k} sum_{j=0..l}
+    //             C(k,i) C(l,j) w_{i,j} S_{k-i,l-j}
+    // which is solved for S_{k,l} since w_{0,0} is the only remaining term on
+    // the left.  The (0,0) term is moved to the right-hand side, so both
+    // pure and mixed weight derivatives are accounted for.
     array2<tvecn> surf_ders(num_ders + 1, num_ders + 1);
     for (int k = 0; k < num_ders + 1; ++k)
     {
@@ -463,22 +470,17 @@ array2<glm::vec<3, T>> surfaceDerivatives(const RationalSurface<T> &srf, int num
         {
             auto der = Aders(k, l);
 
-            for (int j = 1; j < l + 1; ++j)
+            for (int i = 0; i < k + 1; ++i)
             {
-                der -= (T)util::binomial(l, j) * homo_ders(0, j).w * surf_ders(k, l - j);
-            }
-
-            for (int i = 1; i < k + 1; ++i)
-            {
-                der -= (T)util::binomial(k, i) * homo_ders(i, 0).w * surf_ders(k - i, l);
-
-                tvecn tmp((T)0.0);
-                for (int j = 1; j < l + 1; ++j)
+                for (int j = 0; j < l + 1; ++j)
                 {
-                    tmp -= (T)util::binomial(l, j) * homo_ders(i, j).w * surf_ders(k - 1, l - j);
+                    if (i == 0 && j == 0)
+                    {
+                        continue;
+                    }
+                    der -= (T)util::binomial(k, i) * (T)util::binomial(l, j) *
+                           homo_ders(i, j).w * surf_ders(k - i, l - j);
                 }
-
-                der -= (T)util::binomial(k, i) * tmp;
             }
 
             der *= 1 / homo_ders(0, 0).w;
