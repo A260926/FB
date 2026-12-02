@@ -33,6 +33,7 @@
 #endif
 
 #include "dummy.h"
+#include "deterministic.h"
 
 union SoundIoBackendData {
 #ifdef SOUNDIO_HAVE_JACK
@@ -51,6 +52,7 @@ union SoundIoBackendData {
     struct SoundIoWasapi wasapi;
 #endif
     struct SoundIoDummy dummy;
+    struct SoundIoDeterministic deterministic;
 };
 
 union SoundIoDeviceBackendData {
@@ -89,6 +91,7 @@ union SoundIoOutStreamBackendData {
     struct SoundIoOutStreamWasapi wasapi;
 #endif
     struct SoundIoOutStreamDummy dummy;
+    struct SoundIoOutStreamDeterministic deterministic;
 };
 
 union SoundIoInStreamBackendData {
@@ -108,6 +111,7 @@ union SoundIoInStreamBackendData {
     struct SoundIoInStreamWasapi wasapi;
 #endif
     struct SoundIoInStreamDummy dummy;
+    struct SoundIoInStreamDeterministic deterministic;
 };
 
 SOUNDIO_MAKE_LIST_STRUCT(struct SoundIoDevice*, SoundIoListDevicePtr, SOUNDIO_LIST_NOT_STATIC)

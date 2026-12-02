@@ -6,6 +6,7 @@
  */
 
 #include <soundio/soundio.h>
+#include "sio_loopback.h"
 
 #include <stdio.h>
 #include <stdarg.h>
@@ -181,12 +182,20 @@ static void underflow_callback(struct SoundIoOutStream *outstream) {
 static int usage(char *exe) {
     fprintf(stderr, "Usage: %s [options]\n"
             "Options:\n"
-            "  [--backend dummy|alsa|pulseaudio|jack|coreaudio|wasapi]\n"
+            "  [--backend dummy|alsa|pulseaudio|jack|coreaudio|wasapi|deterministic]\n"
             "  [--in-device id]\n"
             "  [--in-raw]\n"
             "  [--out-device id]\n"
             "  [--out-raw]\n"
             "  [--latency seconds]\n"
+            "\n"
+            "Drift compensation (optional; off by default, keeps the original\n"
+            "1:1 passthrough path):\n"
+            "  [--drift-compensate]            enable drift-compensated loopback\n"
+            "  [--drift-max-ppm N]             hard correction clamp in ppm (default 1000)\n"
+            "  [--drift-rate-ppm-per-sec F]    max correction slew rate (default 200)\n"
+            "  [--drift-target-frames N]       target ring depth in frames (default:\n"
+            "                                  latency * sample_rate)\n"
             , exe);
     return 1;
 }
@@ -201,6 +210,12 @@ int main(int argc, char **argv) {
 
     double microphone_latency = 0.2; // seconds
 
+    // Optional drift compensation settings.
+    bool drift_compensate = false;
+    int drift_max_ppm = 1000;
+    double drift_slew_ppm_per_second = 200.0;
+    int drift_target_frames = 0; // 0 -> latency * sample_rate
+
     for (int i = 1; i < argc; i += 1) {
         char *arg = argv[i];
         if (arg[0] == '-' && arg[1] == '-') {
@@ -208,11 +223,15 @@ int main(int argc, char **argv) {
                 in_raw = true;
             } else if (strcmp(arg, "--out-raw") == 0) {
                 out_raw = true;
+            } else if (strcmp(arg, "--drift-compensate") == 0) {
+                drift_compensate = true;
             } else if (++i >= argc) {
                 return usage(exe);
             } else if (strcmp(arg, "--backend") == 0) {
                 if (strcmp("dummy", argv[i]) == 0) {
                     backend = SoundIoBackendDummy;
+                } else if (strcmp("deterministic", argv[i]) == 0) {
+                    backend = SoundIoBackendDeterministic;
                 } else if (strcmp("alsa", argv[i]) == 0) {
                     backend = SoundIoBackendAlsa;
                 } else if (strcmp("pulseaudio", argv[i]) == 0) {
@@ -233,6 +252,24 @@ int main(int argc, char **argv) {
                 out_device_id = argv[i];
             } else if (strcmp(arg, "--latency") == 0) {
                 microphone_latency = atof(argv[i]);
+            } else if (strcmp(arg, "--drift-max-ppm") == 0) {
+                drift_max_ppm = atoi(argv[i]);
+                if (drift_max_ppm < 0) {
+                    fprintf(stderr, "Invalid --drift-max-ppm: %s\n", argv[i]);
+                    return 1;
+                }
+            } else if (strcmp(arg, "--drift-rate-ppm-per-sec") == 0) {
+                drift_slew_ppm_per_second = atof(argv[i]);
+                if (drift_slew_ppm_per_second < 0.0) {
+                    fprintf(stderr, "Invalid --drift-rate-ppm-per-sec: %s\n", argv[i]);
+                    return 1;
+                }
+            } else if (strcmp(arg, "--drift-target-frames") == 0) {
+                drift_target_frames = atoi(argv[i]);
+                if (drift_target_frames <= 0) {
+                    fprintf(stderr, "Invalid --drift-target-frames: %s\n", argv[i]);
+                    return 1;
+                }
             } else {
                 return usage(exe);
             }
@@ -341,7 +378,8 @@ int main(int argc, char **argv) {
     instream->sample_rate = *sample_rate;
     instream->layout = *layout;
     instream->software_latency = microphone_latency;
-    instream->read_callback = read_callback;
+    instream->read_callback = drift_compensate ?
+        sio_loopback_read_callback : read_callback;
 
     if ((err = soundio_instream_open(instream))) {
         fprintf(stderr, "unable to open input stream: %s", soundio_strerror(err));
@@ -355,22 +393,49 @@ int main(int argc, char **argv) {
     outstream->sample_rate = *sample_rate;
     outstream->layout = *layout;
     outstream->software_latency = microphone_latency;
-    outstream->write_callback = write_callback;
-    outstream->underflow_callback = underflow_callback;
+    outstream->write_callback = drift_compensate ?
+        sio_loopback_write_callback : write_callback;
+    outstream->underflow_callback = drift_compensate ?
+        sio_loopback_underflow_callback : underflow_callback;
 
     if ((err = soundio_outstream_open(outstream))) {
         fprintf(stderr, "unable to open output stream: %s", soundio_strerror(err));
         return 1;
     }
 
-    int capacity = microphone_latency * 2 * instream->sample_rate * instream->bytes_per_frame;
-    ring_buffer = soundio_ring_buffer_create(soundio, capacity);
-    if (!ring_buffer)
-        panic("unable to create ring buffer: out of memory");
-    char *buf = soundio_ring_buffer_write_ptr(ring_buffer);
-    int fill_count = microphone_latency * outstream->sample_rate * outstream->bytes_per_frame;
-    memset(buf, 0, fill_count);
-    soundio_ring_buffer_advance_write_ptr(ring_buffer, fill_count);
+    struct SioLoopback *loopback = NULL;
+    if (drift_compensate) {
+        struct SioLoopbackConfig loopback_config;
+        memset(&loopback_config, 0, sizeof(loopback_config));
+        loopback_config.sample_rate = *sample_rate;
+        loopback_config.channel_count = layout->channel_count;
+        loopback_config.format = *fmt;
+        loopback_config.max_ppm = drift_max_ppm;
+        loopback_config.slew_ppm_per_second = drift_slew_ppm_per_second;
+        loopback_config.target_depth_frames = drift_target_frames > 0 ?
+            drift_target_frames : (int)(microphone_latency * *sample_rate);
+        loopback_config.prefill_frames = (int)(microphone_latency * *sample_rate);
+        loopback_config.ring_capacity_frames =
+            (int)(2.0 * microphone_latency * *sample_rate);
+        loopback = sio_loopback_create(&loopback_config);
+        if (!loopback)
+            panic("unable to create drift compensation engine: out of memory");
+        instream->userdata = loopback;
+        outstream->userdata = loopback;
+        fprintf(stderr,
+                "Drift compensation: target=%d frames, max=%d ppm, slew=%.1f ppm/s\n",
+                loopback_config.target_depth_frames, drift_max_ppm,
+                drift_slew_ppm_per_second);
+    } else {
+        int capacity = microphone_latency * 2 * instream->sample_rate * instream->bytes_per_frame;
+        ring_buffer = soundio_ring_buffer_create(soundio, capacity);
+        if (!ring_buffer)
+            panic("unable to create ring buffer: out of memory");
+        char *buf = soundio_ring_buffer_write_ptr(ring_buffer);
+        int fill_count = microphone_latency * outstream->sample_rate * outstream->bytes_per_frame;
+        memset(buf, 0, fill_count);
+        soundio_ring_buffer_advance_write_ptr(ring_buffer, fill_count);
+    }
 
     if ((err = soundio_instream_start(instream)))
         panic("unable to start input device: %s", soundio_strerror(err));
@@ -381,6 +446,7 @@ int main(int argc, char **argv) {
     for (;;)
         soundio_wait_events(soundio);
 
+    sio_loopback_destroy(loopback);
     soundio_outstream_destroy(outstream);
     soundio_instream_destroy(instream);
     soundio_device_unref(in_device);

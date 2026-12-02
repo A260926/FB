@@ -68,6 +68,8 @@ static backend_init_t backend_init_fns[] = {
 #endif
 
     &soundio_dummy_init,
+
+    &soundio_deterministic_init,
 };
 
 SOUNDIO_MAKE_LIST_DEF(struct SoundIoDevice*, SoundIoListDevicePtr, SOUNDIO_LIST_NOT_STATIC)
@@ -158,6 +160,7 @@ const char *soundio_backend_name(enum SoundIoBackend backend) {
         case SoundIoBackendCoreAudio: return "CoreAudio";
         case SoundIoBackendWasapi: return "WASAPI";
         case SoundIoBackendDummy: return "Dummy";
+        case SoundIoBackendDeterministic: return "Deterministic";
     }
     return "(invalid backend)";
 }
@@ -225,7 +228,7 @@ int soundio_connect_backend(struct SoundIo *soundio, enum SoundIoBackend backend
     if (soundio->current_backend)
         return SoundIoErrorInvalid;
 
-    if (backend <= 0 || backend > SoundIoBackendDummy)
+    if (backend <= 0 || backend > SoundIoBackendDeterministic)
         return SoundIoErrorInvalid;
 
     int (*fn)(struct SoundIoPrivate *) = backend_init_fns[backend];
@@ -697,7 +700,7 @@ void soundio_destroy_devices_info(struct SoundIoDevicesInfo *devices_info) {
 
 bool soundio_have_backend(enum SoundIoBackend backend) {
     assert(backend > 0);
-    assert(backend <= SoundIoBackendDummy);
+    assert(backend <= SoundIoBackendDeterministic);
     return backend_init_fns[backend];
 }
 

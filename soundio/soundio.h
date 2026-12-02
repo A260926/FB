@@ -223,6 +223,10 @@ enum SoundIoBackend {
     SoundIoBackendCoreAudio,
     SoundIoBackendWasapi,
     SoundIoBackendDummy,
+    /// Deterministic, sound-card-free backend with test-driven virtual clocks.
+    /// Not selected by soundio_connect(); connect to it explicitly and drive
+    /// it from test code via the functions in src/deterministic.h.
+    SoundIoBackendDeterministic,
 };
 
 enum SoundIoDeviceAim {

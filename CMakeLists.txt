@@ -144,6 +144,7 @@ set(LIBSOUNDIO_SOURCES
     "${libsoundio_SOURCE_DIR}/src/util.c"
     "${libsoundio_SOURCE_DIR}/src/os.c"
     "${libsoundio_SOURCE_DIR}/src/dummy.c"
+    "${libsoundio_SOURCE_DIR}/src/deterministic.c"
     "${libsoundio_SOURCE_DIR}/src/channel_layout.c"
     "${libsoundio_SOURCE_DIR}/src/ring_buffer.c"
 )
@@ -275,14 +276,14 @@ if(BUILD_EXAMPLE_PROGRAMS)
     endif()
     install(TARGETS sio_list_devices DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-    add_executable(sio_microphone example/sio_microphone.c)
+    add_executable(sio_microphone example/sio_microphone.c example/sio_loopback.c)
     set_target_properties(sio_microphone PROPERTIES
         LINKER_LANGUAGE C
         COMPILE_FLAGS ${EXAMPLE_CFLAGS})
     if(BUILD_DYNAMIC_LIBS)
-        target_link_libraries(sio_microphone libsoundio_shared)
+        target_link_libraries(sio_microphone libsoundio_shared ${LIBM})
     else()
-        target_link_libraries(sio_microphone libsoundio_static ${LIBSOUNDIO_LIBS})
+        target_link_libraries(sio_microphone libsoundio_static ${LIBSOUNDIO_LIBS} ${LIBM})
     endif()
     install(TARGETS sio_microphone DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -299,6 +300,8 @@ if(BUILD_EXAMPLE_PROGRAMS)
 endif()
 
 if(BUILD_TESTS)
+    enable_testing()
+
     add_executable(unit_tests "${libsoundio_SOURCE_DIR}/test/unit_tests.c" ${LIBSOUNDIO_SOURCES})
     target_link_libraries(unit_tests LINK_PUBLIC ${LIBSOUNDIO_LIBS})
     set_target_properties(unit_tests PROPERTIES
@@ -306,6 +309,23 @@ if(BUILD_TESTS)
         COMPILE_FLAGS ${TEST_CFLAGS}
         LINK_FLAGS ${TEST_LDFLAGS}
     )
+
+    # Deterministic drift-compensation loopback tests. Compiles the exact
+    # example loopback engine (example/sio_loopback.c) together with the
+    # deterministic virtual-clock backend and drives the real SoundIo stream
+    # callbacks without any sound card.
+    add_executable(drift_loopback
+        "${libsoundio_SOURCE_DIR}/test/drift_loopback.c"
+        "${libsoundio_SOURCE_DIR}/example/sio_loopback.c"
+        ${LIBSOUNDIO_SOURCES})
+    target_include_directories(drift_loopback PRIVATE
+        "${libsoundio_SOURCE_DIR}/example")
+    target_link_libraries(drift_loopback LINK_PUBLIC ${LIBSOUNDIO_LIBS} ${LIBM})
+    set_target_properties(drift_loopback PROPERTIES
+        LINKER_LANGUAGE C
+        COMPILE_FLAGS ${LIB_CFLAGS}
+    )
+    add_test(NAME drift_loopback COMMAND drift_loopback)
 
     add_executable(latency "${libsoundio_SOURCE_DIR}/test/latency.c" ${LIBSOUNDIO_SOURCES})
     target_link_libraries(latency LINK_PUBLIC ${LIBSOUNDIO_LIBS} ${LIBM})

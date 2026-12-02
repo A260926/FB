@@ -254,6 +254,55 @@ For each backend, do the following:
  0. Run `./latency` and make sure the printed beeps line up with the beeps that
     you hear.
 
+### Drift-compensated loopback (`sio_microphone`)
+
+`example/sio_microphone.c` is the record-and-playback loopback example. The
+input and output devices are independent clocks that are both labelled
+48 kHz; over a long run even a few ppm of clock difference makes the
+simple 1:1 ring buffer fill up (overflow) or drain (underflow and inserted
+silence).
+
+The optional drift compensator (`example/sio_loopback.c`) keeps the loop
+depth near a configured target by adjusting one shared linear-interpolation
+step used by every channel. The controller combines a feed-forward ratio
+estimated from the frames actually submitted through the begin/end
+segments with a proportional depth trim; the correction is clamped to a
+configurable maximum ppm and slewed at a configurable rate. Startup seeds
+a silence prefill, an output shortage zero-fills the remainder, and
+`sio_loopback_reset_round()` discards stale PCM and resets the phase and
+estimator after a device pause. The default path (without the flag) is the
+original raw-memory 1:1 passthrough.
+
+```
+./sio_microphone --backend dummy \
+    --drift-compensate \
+    --drift-max-ppm 1000 \              # hard correction clamp (ppm)
+    --drift-rate-ppm-per-sec 200 \      # max correction slew (ppm/s)
+    --drift-target-frames 4800         # target ring depth (frames)
+```
+
+### Deterministic drift tests (no sound card)
+
+`test/drift_loopback.c` drives the real loopback engine and the real
+SoundIo stream callbacks against the `deterministic` backend
+(`src/deterministic.c`), a sound-card-free backend whose two virtual clocks
+advance with exact integer/rational periods. It injects positive/negative
+ppm drift, splits every begin/end into small segments (including ring
+wrap), pauses once and resumes with a reset, and checks output frame
+counts, begin/end accounting, and the known left/right slow sine
+waveforms. A long-run section compares the compensated loop against
+always-1:1 / enlarge-ring-only behavior and reports the depth ramp,
+zero-fill and overflow those implementations produce.
+
+```
+cmake --build <build> --target drift_loopback
+<build>/drift_loopback              # full scenarios (~1 s)
+<build>/drift_loopback --quick      # shorter long-run scenarios
+# or, with configure+build in a temporary directory:
+test/run_drift_tests.sh
+ctest --test-dir <build>           # registers as the drift_loopback test
+```
+
 ### Building the Documentation
 
 Ensure that [doxygen](http://www.stack.nl/~dimitri/doxygen/) is installed,

@@ -17,6 +17,7 @@
 #include "util.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <time.h>
 #include <assert.h>
 #include <string.h>
@@ -672,18 +673,32 @@ int soundio_os_init_mirrored_memory(struct SoundIoOsMirroredMemory *mem, size_t 
 #else
     char shm_path[] = "/dev/shm/soundio-XXXXXX";
     char tmp_path[] = "/tmp/soundio-XXXXXX";
-    char *chosen_path;
+    char env_path[1024];
+    char *chosen_path = NULL;
 
     int fd = mkstemp(shm_path);
-    if (fd < 0) {
-        fd = mkstemp(tmp_path);
-        if (fd < 0) {
-            return SoundIoErrorSystemResources;
-        } else {
-            chosen_path = tmp_path;
-        }
-    } else {
+    if (fd >= 0) {
         chosen_path = shm_path;
+    } else {
+        fd = mkstemp(tmp_path);
+        if (fd >= 0) {
+            chosen_path = tmp_path;
+        } else {
+            // Some restricted environments (sandboxes, containers with a
+            // private /tmp) only allow creating temporary files under the
+            // directory named by TMPDIR. Try that before giving up.
+            const char *tmpdir = getenv("TMPDIR");
+            if (tmpdir && tmpdir[0] != '\0' &&
+                snprintf(env_path, sizeof(env_path), "%s/soundio-XXXXXX",
+                        tmpdir) < (int)sizeof(env_path))
+            {
+                fd = mkstemp(env_path);
+                if (fd >= 0)
+                    chosen_path = env_path;
+            }
+            if (fd < 0 || !chosen_path)
+                return SoundIoErrorSystemResources;
+        }
     }
 
     if (unlink(chosen_path)) {
