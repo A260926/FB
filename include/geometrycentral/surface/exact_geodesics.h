@@ -19,6 +19,25 @@ namespace surface {
 // One-off function to compute distance from a vertex
 VertexData<double> exactGeodesicDistance(SurfaceMesh& mesh, IntrinsicGeometryInterface& geom, Vertex v);
 
+class GeodesicContourExtractor;
+
+// A single connected component of a fixed-radius geodesic wavefront (iso-distance contour).
+//
+// points are ordered along the walk. Consecutive points bound a straight chord lying in the
+// original triangle given by the matching entry of segmentFaces, so
+// segmentFaces.size() == points.size() - 1. A closed component repeats its first point as its
+// last point and has at least three distinct sample points; an open component has its two
+// endpoints on the boundary of the original surface, and consecutive points never coincide.
+//
+// The structure owns its own arrays and does not reference MMP window memory, so it stays
+// valid after subsequent propagate() calls as long as the mesh itself remains alive.
+struct GeodesicContour {
+  std::vector<SurfacePoint> points;
+  std::vector<Face> segmentFaces;
+
+  bool isClosed() const { return points.size() >= 2 && points.front() == points.back(); }
+};
+
 class GeodesicAlgorithmExact {
 public:
   GeodesicAlgorithmExact(SurfaceMesh& mesh_, IntrinsicGeometryInterface& geom_);
@@ -62,6 +81,23 @@ public:
 
   // evaluate distance function at all vertices
   VertexData<double> getDistanceFunction() const;
+
+  // Extract all connected components of the geodesic iso-distance contour at the given radius,
+  // using the results of the last full MMP propagation. The true per-face wavefront arcs are
+  // recovered first (from the propagated windows and the source visibility), and only then
+  // discretized by sag (bow height) so that the two-sided Hausdorff distance between each arc
+  // and its chord chain does not exceed maxChordError.
+  //
+  // Requires a previous, complete propagation: no finite max_propagation_distance and no
+  // stop_points. Multiple radii can be queried repeatedly; the queue, windows and stored
+  // distances are not modified.
+  //
+  // Throws std::invalid_argument when radius or maxChordError is not finite and positive,
+  // std::logic_error when the solver was never propagated or the last propagation was
+  // truncated, and std::domain_error for the critical radii excluded by the contract
+  // (contours through original vertices, edges tangent to the wavefront, component
+  // birth/merging/vanishing events, or triple-branch intersections).
+  std::vector<GeodesicContour> traceDistanceContours(double radius, double maxChordError) const;
 
   void print_statistics() const;
 
@@ -153,6 +189,12 @@ protected:
   SortedSources m_sources;
 
   VertexData<bool> vertexIsManifold, vertexIsBoundary;
+
+  // True only while the stored MMP result may be used for contour extraction: a propagation
+  // has run with GEODESIC_INF as the distance limit and no stop points.
+  bool m_contours_valid = false;
+
+  friend class GeodesicContourExtractor;
 };
 
 } // namespace surface

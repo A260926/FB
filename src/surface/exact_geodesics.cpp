@@ -433,6 +433,9 @@ void GeodesicAlgorithmExact::propagate(const std::vector<SurfacePoint>& sources,
 
   set_stop_conditions(stop_points, max_propagation_distance);
   set_sources(sources);
+  // The previous full-propagation result is about to be replaced; contour queries stay
+  // invalid until this propagation finishes without any truncation.
+  m_contours_valid = false;
   initialize_propagation_data();
 
   clock_t start = clock();
@@ -603,6 +606,9 @@ void GeodesicAlgorithmExact::propagate(const std::vector<SurfacePoint>& sources,
   }
 
   m_propagation_distance_stopped = m_queue.empty() ? GEODESIC_INF : (*m_queue.begin())->min();
+  // Contour extraction needs the complete wavefront over the whole surface: any finite
+  // propagation limit or stop points can leave windows missing, so invalidate the result.
+  m_contours_valid = (m_max_propagation_distance >= GEODESIC_INF && m_stop_vertices.empty());
   clock_t stop = clock();
   m_time_consumed = (static_cast<double>(stop) - static_cast<double>(start)) / CLOCKS_PER_SEC;
 
@@ -1202,7 +1208,6 @@ const_interval_pointer GeodesicAlgorithmExact::best_first_interval(const Surface
     break;
   }
   case SurfacePointType::Edge: {
-    // TODO: untested branch
     Edge e = point.edge;
     const_list_pointer list = interval_list(e);
 
@@ -1214,6 +1219,25 @@ const_interval_pointer GeodesicAlgorithmExact::best_first_interval(const Surface
       // assert(best_interval && best_interval->d() < GEODESIC_INF);
       best_total_distance = best_interval->signal(best_interval_position);
       best_source_index = best_interval->source_index();
+    } else {
+      // The wave can reach this edge point only through the other edges of the
+      // adjacent faces (e.g. an unpopulated interior diagonal). Search them the
+      // same way a face point is handled.
+      for (Halfedge he : e.adjacentHalfedges()) {
+        if (!he.isInterior()) continue;
+        Face f = he.face();
+        double distance;
+        double interval_position;
+        unsigned source_index;
+        const_interval_pointer interval = best_first_interval(
+            point.inFace(f), distance, interval_position, source_index);
+        if (interval && distance < best_total_distance) {
+          best_interval = interval;
+          best_total_distance = distance;
+          best_interval_position = interval_position;
+          best_source_index = source_index;
+        }
+      }
     }
     break;
   }

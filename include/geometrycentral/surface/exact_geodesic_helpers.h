@@ -67,8 +67,11 @@ public:
   double& start() { return m_start; };
   const double& start() const { return m_start; };
   double& d() { return m_d; };
+  double d() const { return m_d; };
   double& pseudo_x() { return m_pseudo_x; };
+  double pseudo_x() const { return m_pseudo_x; };
   double& pseudo_y() { return m_pseudo_y; };
+  double pseudo_y() const { return m_pseudo_y; };
   double& min() { return m_min; };
   double min() const { return m_min; };
   interval_pointer& next() { return m_next; };
@@ -79,6 +82,7 @@ public:
   const Halfedge& halfedge() const { return m_halfedge; };
   double& edge_length() { return m_edge_length; };
   DirectionType& direction() { return m_direction; };
+  DirectionType direction() const { return m_direction; };
   bool visible_from_source() const { return m_direction == DirectionType::FROM_SOURCE; };
   unsigned& source_index() { return m_source_index; };
   unsigned source_index() const { return m_source_index; };

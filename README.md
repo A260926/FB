@@ -14,6 +14,11 @@ Features include:
 - A polished **surface mesh** class, with efficient support for mesh modification, and a system of containers for associating data with mesh elements.
 - Implementations of canonical **geometric quantities** on surfaces, ranging from normals and curvatures to tangent vector bases to operators from discrete differential geometry.
 - A suite of **powerful algorithms**, including computing distances on surface, generating direction fields, and manipulating intrinsic Delaunay triangulations.
+- **Fixed-radius geodesic wavefront contours** through
+  `GeodesicAlgorithmExact::traceDistanceContours(radius, maxChordError)`: extracts
+  the connected components of an exact MMP iso-distance level set as
+  `GeodesicContour` polylines with per-chord face indices, without relying on vertex
+  distances or marching triangles.
 - A coherent set of sparse **linear algebra tools**, based on Eigen and augmented to automatically utilize better solvers if available on your system.
 
 
