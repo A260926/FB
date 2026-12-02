@@ -60,6 +60,44 @@ extern void         dv_parse_packs      (dv_decoder_t *dv, const uint8_t *buffer
 extern void         dv_decode_full_frame(dv_decoder_t *dv, 
 					  const uint8_t *buffer, dv_color_space_t color_space,
 					  uint8_t **pixels, int *pitches);
+/* Decode a DV frame straight into one or two half height field views.
+ *
+ * This is the interlaced companion of dv_decode_full_frame(): instead
+ * of writing one interleaved full height picture, it splits the same
+ * decoded lines into progressive, half height views.  No deinterlacing,
+ * line doubling, frame rate change or line reordering is performed.
+ *
+ * The views describe the native sampling layout of the stream:
+ *
+ *  - NTSC 4:1:1: luma 720x240 per view.  Chroma is 180x240 per view:
+ *    one sample per four luma columns, one row per display line.  View
+ *    f row r therefore carries display line 2r+f.  The right edge
+ *    macroblock uses the 4:1:1 special placement path; its 16x16 luma
+ *    and two-group chroma block are split across the same two views.
+ *  - PAL 4:2:0: luma 720x288 per view.  Chroma is 360x144 per view;
+ *    the chroma grid is already halved vertically and each chroma row
+ *    covers two luma lines of one field (four luma lines altogether).
+ *    View f chroma row r therefore carries display line 4r+f.  Chroma
+ *    is split on its own grid and the luma coordinate is not halved a
+ *    second time.
+ *
+ * Each plane carries its own stride, addressable length and start
+ * offset.  The decoder writes only the visible samples of the planes
+ * that were requested.  A plane whose `base` is NULL is not written;
+ * a view whose luma buffer is NULL is not written either, so either or
+ * both fields may be delivered.  The compressed DIF stream is always
+ * parsed in full, segment by segment, regardless of which views are
+ * requested: the VLC bit allocation is shared across the macroblocks
+ * of a video segment and cannot be split by field.
+ *
+ * If any requested plane cannot hold the visible rectangle implied by
+ * its base/offset/pitch/length, nothing is written at all and 0 is
+ * returned.  On success 1 is returned.  The existing full frame API
+ * (including RGB output) is unchanged.
+ */
+extern int          dv_decode_full_frame_fields(dv_decoder_t *dv,
+					  const uint8_t *buffer,
+					  dv_field_view_t *views);
 extern int          dv_decode_full_audio(dv_decoder_t *dv, 
 					  const uint8_t *buffer, int16_t **outbufs);
 extern int          dv_set_audio_correction (dv_decoder_t *dv, int method);            

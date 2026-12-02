@@ -68,6 +68,303 @@
 #endif 
 
 #define MIN(a,b) ((a)<(b)?(a):(b))
+
+/* ---------------------------------------------------------------------------
+ * Half height field views
+ *
+ * The routines below decode the same DIF stream as dv_decode_full_frame(),
+ * but they write the interlaced lines into two separate, progressive,
+ * half height planar pictures instead of one interleaved full height
+ * picture.
+ *
+ * View 0 receives the even display lines, view 1 the odd display lines.
+ * No line doubling, deinterlacing, vertical filtering or time reordering
+ * is applied.
+ *
+ * The native sampling layouts are:
+ *
+ *   NTSC 4:1:1 (and PAL SMPTE 314M 4:1:1)
+ *     luma   720 x height/2        one sample per display pixel
+ *     chroma (width/4) x height/2  one sample per 4 luma columns and
+ *                                 per display line, so the chroma grid
+ *                                 already has full vertical resolution
+ *     The 16x16 macroblock at the right edge (x >= width-16) uses the
+ *     4:1:1 special placement path.  Its chroma block stores two groups
+ *     of eight display lines in the same 8x8 block: each block row j
+ *     carries four samples for line y0+j and four for line y0+8+j.
+ *     Both groups map onto the same 4 wide chroma columns.
+ *
+ *   PAL 4:2:0 (IEC 61834)
+ *     luma   720 x height/2
+ *     chroma (width/2) x height/4  the plane is already vertically
+ *                                 halved.  Chroma is field based: one
+ *                                 chroma row covers two luma lines of
+ *                                 the same field (four luma lines in
+ *                                 all).  View f chroma row r is full
+ *                                 chroma row 2r+f, shown on display
+ *                                 lines 4r+f and 4r+f+2.  The chroma
+ *                                 grid is split by field parity on its
+ *                                 own grid; the luma coordinate is not
+ *                                 halved a second time.
+ *
+ * The lookup tables mirror the YUY2 renderer so field output and full
+ * frame output agree sample for sample.
+ */
+static uint8_t dv_field_uvlut_real[256], *dv_field_uvlut;
+static uint8_t dv_field_ylut_real[768], *dv_field_ylut;
+static uint8_t dv_field_ylut_setup_real[768], *dv_field_ylut_setup;
+
+static void
+dv_field_init(int clamp_luma, int clamp_chroma) {
+  int i, value;
+
+  dv_field_uvlut = dv_field_uvlut_real + 128; /* index -128 .. 127 */
+  for(i=-128; i<128; ++i) {
+    value = i + 128;
+    if (clamp_chroma == TRUE) value = CLAMP(value, 16, 240);
+    else value = CLAMP(value, 0, 255);
+    dv_field_uvlut[i] = value;
+  } /* for */
+
+  dv_field_ylut = dv_field_ylut_real + 256; /* index -256 .. 511 */
+  dv_field_ylut_setup = dv_field_ylut_setup_real + 256;
+  for(i=-256; i<512; ++i) {
+    value = i + 128;
+    if (clamp_luma == TRUE) value = CLAMP(value, 16, 235);
+    else value = CLAMP(value, 0, 255);
+    dv_field_ylut[i] = value;
+    value += 16;
+    dv_field_ylut_setup[i] = CLAMP(value, 0, 255);
+  } /* for */
+} /* dv_field_init */
+
+/* A plane is present when base is non NULL.  Return 1 when present and
+ * large enough, 0 when absent, -1 when present but unusable.  Only the
+ * visible rectangle (rows x cols) has to fit; the last row does not
+ * need to be padded out to a full pitch.
+ */
+static int
+dv_field_plane_check(const dv_plane_t *p, int rows, int cols) {
+  size_t span;
+
+  if (p->base == NULL)
+    return 0;
+  if (rows <= 0 || cols <= 0 || p->pitch < cols)
+    return -1;
+  if (p->offset > p->length)
+    return -1;
+  span = (size_t)(rows - 1) * (size_t)p->pitch + (size_t)cols;
+  if (span > p->length - p->offset)
+    return -1;
+  return 1;
+} /* dv_field_plane_check */
+
+/* Validate every requested plane of both views before anything is
+ * written.  This keeps a too small chroma plane from leaving one field
+ * half written.  Returns TRUE when at least one view was requested and
+ * every requested plane can hold its visible rectangle.
+ */
+static int
+dv_field_views_check(const dv_decoder_t *dv, const dv_field_view_t *views) {
+  int f, present = 0;
+  int y_rows, y_cols, c_rows, c_cols;
+
+  if (views == NULL)
+    return FALSE;
+
+  y_rows = dv->height / 2;
+  y_cols = dv->width;
+  if (dv->sampling == e_dv_sample_411) {
+    c_cols = dv->width / 4;
+    c_rows = dv->height / 2;   /* chroma is not subsampled vertically */
+  } else if (dv->sampling == e_dv_sample_420) {
+    c_cols = dv->width / 2;
+    c_rows = dv->height / 4;   /* chroma grid already halved vertically */
+  } else {
+    return FALSE;
+  } /* else */
+  if (y_rows <= 0 || c_rows <= 0 || c_cols <= 0)
+    return FALSE;
+
+  for (f = 0; f < 2; ++f) {
+    const dv_field_view_t *v = &views[f];
+    int y_present = dv_field_plane_check(&v->y, y_rows, y_cols);
+
+    if (y_present < 0)
+      return FALSE;
+    if (y_present == 0) {
+      /* Chroma without luma cannot be delivered. */
+      if (v->u.base != NULL || v->v.base != NULL)
+        return FALSE;
+      continue;
+    } /* if */
+    if (dv_field_plane_check(&v->u, c_rows, c_cols) < 0)
+      return FALSE;
+    if (dv_field_plane_check(&v->v, c_rows, c_cols) < 0)
+      return FALSE;
+    present++;
+  } /* for */
+
+  return present ? TRUE : FALSE;
+} /* dv_field_views_check */
+
+static inline void
+dv_field_put_y(const dv_plane_t *p, int row, int col, int32_t value,
+               const uint8_t *lut) {
+  p->base[p->offset + (size_t)row * (size_t)p->pitch + (size_t)col] =
+    lut[CLAMP(value, -256, 511)];
+} /* dv_field_put_y */
+
+/* One 8x8 luma block whose top display line is y0 (always even) and
+ * left display column x0.
+ */
+static void
+dv_field_render_y_block(const dv_field_view_t *views, const dv_coeff_t *coeff,
+                        int x0, int y0, const uint8_t *lut) {
+  int f, k, c;
+
+  for (f = 0; f < 2; ++f) {
+    const dv_plane_t *p = &views[f].y;
+    if (p->base == NULL)
+      continue;
+    for (k = 0; k < 4; ++k) {
+      const dv_coeff_t *src = coeff + (2 * k + f) * 8;
+      int row = y0 / 2 + k;
+      for (c = 0; c < 8; ++c)
+        dv_field_put_y(p, row, x0 + c, src[c], lut);
+    } /* for k */
+  } /* for f */
+} /* dv_field_render_y_block */
+
+/* 16x16 macroblock luma: blocks 0,1 are the top row, 2,3 the bottom. */
+static void
+dv_field_render_y16(const dv_field_view_t *views, const dv_macroblock_t *mb,
+                    const uint8_t *lut) {
+  dv_field_render_y_block(views, mb->b[0].coeffs, mb->x,     mb->y,     lut);
+  dv_field_render_y_block(views, mb->b[1].coeffs, mb->x + 8, mb->y,     lut);
+  dv_field_render_y_block(views, mb->b[2].coeffs, mb->x,     mb->y + 8, lut);
+  dv_field_render_y_block(views, mb->b[3].coeffs, mb->x + 8, mb->y + 8, lut);
+} /* dv_field_render_y16 */
+
+/* Write one chroma row (n samples) into the plane selected by is_v:
+ * coefficients b[4] hold Cr (V) and b[5] hold Cb (U), matching the
+ * YUY2 renderer.  is_v is 1 for V(Cr), 0 for U(Cb).
+ */
+static inline void
+dv_field_put_c_row(const dv_field_view_t *views, int f, int is_v,
+                   const dv_coeff_t *src, int row, int col, int n) {
+  const dv_plane_t *p = is_v ? &views[f].v : &views[f].u;
+  int q;
+
+  if (p->base == NULL)
+    return;
+  for (q = 0; q < n; ++q)
+    p->base[p->offset + (size_t)row * (size_t)p->pitch + (size_t)(col + q)] =
+      dv_field_uvlut[CLAMP(src[q], -128, 127)];
+} /* dv_field_put_c_row */
+
+/* 4:1:1 chroma: one chroma row per display line, 4:1 horizontally.
+ * A normal (non right edge) macroblock is 32 luma columns wide and 8
+ * display lines tall, so its chroma block is 8 x 8.
+ */
+static void
+dv_field_render_c411(const dv_field_view_t *views, int is_v,
+                     const dv_coeff_t *coeff, int x0, int y0) {
+  int f, k;
+
+  for (k = 0; k < 4; ++k) {
+    for (f = 0; f < 2; ++f) {
+      int line = y0 + 2 * k + f;
+      /* dv_field_put_c_row skips a plane whose base is NULL. */
+      dv_field_put_c_row(views, f, is_v, coeff + (2 * k + f) * 8,
+                         line / 2, x0 / 4, 8);
+    } /* for f */
+  } /* for k */
+} /* dv_field_render_c411 */
+
+/* Right edge 4:1:1 chroma block.  The special right edge placement path
+ * stores the block as two groups of eight display lines: block row j
+ * carries four chroma samples for line y0+j (indices 8*j+0..3) and four
+ * samples for line y0+8+j (indices 8*j+4..7).  This is the layout the
+ * existing right edge renderer reads, and it keeps the whole 16 line
+ * macroblock on a width/4 wide chroma plane.
+ */
+static void
+dv_field_render_c411_right(const dv_field_view_t *views, int is_v,
+                           const dv_coeff_t *coeff, int x0, int y0) {
+  int grp, j, i;
+
+  for (grp = 0; grp < 2; ++grp) {
+    for (j = 0; j < 8; ++j) {
+      int line = y0 + grp * 8 + j;
+      int f = line & 1;
+      const dv_plane_t *p = is_v ? &views[f].v : &views[f].u;
+
+      if (p->base == NULL)
+        continue;
+      for (i = 0; i < 4; ++i) {
+        p->base[p->offset + (size_t)(line / 2) * (size_t)p->pitch
+               + (size_t)(x0 / 4 + i)] =
+          dv_field_uvlut[CLAMP(coeff[8 * j + 4 * grp + i], -128, 127)];
+      } /* for i */
+    } /* for j */
+  } /* for grp */
+} /* dv_field_render_c411_right */
+
+/* 4:2:0 chroma: the chroma plane is already halved vertically.  Chroma
+ * block row r is full frame chroma row y0/2 + r; it belongs to view
+ * (row & 1) and lands at row row/2 in that view.  The luma row is not
+ * halved a second time: the view is chosen from the chroma row index,
+ * exactly as the stream's field based chroma is laid out.
+ */
+static void
+dv_field_render_c420(const dv_field_view_t *views, int is_v,
+                     const dv_coeff_t *coeff, int x0, int y0) {
+  int r;
+
+  for (r = 0; r < 8; ++r) {
+    int crow = y0 / 2 + r;   /* full frame chroma row */
+    int f = crow & 1;
+    /* dv_field_put_c_row skips a plane whose base is NULL. */
+    dv_field_put_c_row(views, f, is_v, coeff + r * 8,
+                       crow / 2, x0 / 2, 8);
+  } /* for r */
+} /* dv_field_render_c420 */
+
+/* NTSC 4:1:1 right-edge macroblock.  The right edge placement path still
+ * describes a 4:1:1 block: 16x16 luma and a 4 wide chroma block that
+ * holds two groups of eight display lines.  It is handled with the
+ * dedicated 4:1:1 right edge chroma mapping rather than the compact
+ * 4:2:0 block.
+ */
+static void
+dv_field_render_macroblock(dv_decoder_t *dv, const dv_macroblock_t *mb,
+                           dv_field_view_t *views) {
+  const uint8_t *lut = (dv->add_ntsc_setup == TRUE) ?
+    dv_field_ylut_setup : dv_field_ylut;
+  int right_edge = mb->x >= dv->width - 16;
+
+  if (dv->sampling == e_dv_sample_411) {
+    if (right_edge) {
+      dv_field_render_y16(views, mb, lut);
+      dv_field_render_c411_right(views, 1, mb->b[4].coeffs, mb->x, mb->y); /* V(Cr) */
+      dv_field_render_c411_right(views, 0, mb->b[5].coeffs, mb->x, mb->y); /* U(Cb) */
+    } else {
+      dv_field_render_y_block(views, mb->b[0].coeffs, mb->x,      mb->y, lut);
+      dv_field_render_y_block(views, mb->b[1].coeffs, mb->x + 8,  mb->y, lut);
+      dv_field_render_y_block(views, mb->b[2].coeffs, mb->x + 16, mb->y, lut);
+      dv_field_render_y_block(views, mb->b[3].coeffs, mb->x + 24, mb->y, lut);
+      dv_field_render_c411(views, 1, mb->b[4].coeffs, mb->x, mb->y); /* V(Cr) */
+      dv_field_render_c411(views, 0, mb->b[5].coeffs, mb->x, mb->y); /* U(Cb) */
+    } /* else */
+  } else {
+    dv_field_render_y16(views, mb, lut);
+    dv_field_render_c420(views, 1, mb->b[4].coeffs, mb->x, mb->y); /* V(Cr) */
+    dv_field_render_c420(views, 0, mb->b[5].coeffs, mb->x, mb->y); /* U(Cb) */
+  } /* else */
+} /* dv_field_render_macroblock */
+
+
 #define MAX(a,b) ((a)<(b)?(b):(a))
 
 int dv_use_mmx;
@@ -184,6 +481,7 @@ dv_init(int clamp_luma, int clamp_chroma) {
   dv_rgb_init(clamp_luma, clamp_chroma);
   dv_YUY2_init(clamp_luma, clamp_chroma);
   dv_YV12_init(clamp_luma, clamp_chroma);
+  dv_field_init(clamp_luma, clamp_chroma);
 
   /* encoder */
   _dv_init_vlc_test_lookup();
@@ -202,6 +500,7 @@ dv_reconfigure(int clamp_luma, int clamp_chroma) {
   dv_rgb_init( clamp_luma, clamp_chroma);
   dv_YUY2_init( clamp_luma, clamp_chroma);
   dv_YV12_init( clamp_luma, clamp_chroma);
+  dv_field_init( clamp_luma, clamp_chroma);
 } /* dv_reconfigure */
 
 
@@ -531,6 +830,71 @@ dv_decode_full_frame(dv_decoder_t *dv, const uint8_t *buffer,
   }
 #endif
 } /* dv_decode_full_frame  */
+
+/* ---------------------------------------------------------------------------
+ * Decode a frame into separate half height field views.
+ *
+ * This mirrors dv_decode_full_frame(): the same DIF segments are walked
+ * and the same video segments are parsed.  Parsing is never skipped
+ * because of which views were requested; VLC bits are allocated across
+ * the five macroblocks of a segment, so a whole segment must always be
+ * parsed even when only one field is delivered.
+ *
+ * The views are validated before the first segment is parsed, so an
+ * undersized plane cannot leave one field partially written.
+ */
+int
+dv_decode_full_frame_fields(dv_decoder_t *dv, const uint8_t *buffer,
+			    dv_field_view_t *views) {
+  bitstream_t bs = { 0 };
+  dv_videosegment_t vs = { 0, 0, &bs };
+  static pthread_mutex_t dv_field_mutex = PTHREAD_MUTEX_INITIALIZER;
+  dv_videosegment_t *seg = &vs;
+  dv_macroblock_t *mb;
+  int ds, v, m;
+  unsigned int offset = 0, dif = 0;
+
+  if (dv == NULL || buffer == NULL)
+    return FALSE;
+
+  /* Refuse streams whose native layout this entry point does not model
+   * (the 4:2:2 case is intentionally left to the full frame API). */
+  if (dv->sampling != e_dv_sample_411 && dv->sampling != e_dv_sample_420)
+    return FALSE;
+
+  if (!dv_field_views_check(dv, views))
+    return FALSE;
+
+  pthread_mutex_lock(&dv_field_mutex);
+  seg->isPAL = (dv->system == e_dv_system_625_50);
+
+  for (ds=0; ds < dv->num_dif_seqs; ds++) {
+    dif += 6;
+    for (v=0; v<27; v++) {
+      /* Audio blocks are interleaved before every third video segment
+       * and are skipped exactly as in the full frame decoder. */
+      if (!(v % 3))
+        dif++;
+      offset = dif * 80;
+      _dv_bitstream_new_buffer(seg->bs, (uint8_t *)buffer + offset, 80*5);
+      /* stage 1: always parse all five macroblocks of the segment */
+      dv_parse_video_segment(seg, dv->quality);
+      dif += 5;
+      seg->i = ds;
+      seg->k = v;
+      /* stage 2: dequant/unweight/iDCT each macroblock and place it */
+      for (m=0, mb = seg->mb; m<5; m++, mb++) {
+        dv_decode_macroblock(dv, mb, dv->quality);
+        dv_place_macroblock(dv, seg, mb, m);
+        dv_field_render_macroblock(dv, mb, views);
+      } /* for m */
+    } /* for v */
+  } /* for ds */
+
+  pthread_mutex_unlock(&dv_field_mutex);
+
+  return TRUE;
+} /* dv_decode_full_frame_fields */
 
 /* ---------------------------------------------------------------------------
  */

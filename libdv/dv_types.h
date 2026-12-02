@@ -159,6 +159,38 @@ typedef enum system_e {
   e_dv_system_625_50,    // PAL
 } dv_system_t;
 
+/* One caller-provided plane of a half height field view.
+ *
+ * A plane view does not own its storage.  The visible top-left sample
+ * lives at `base + offset`.  Rows are `pitch` bytes apart and `length`
+ * is the number of addressable bytes starting at `base`.  Pictures
+ * therefore do not have to start at the beginning of the buffer and
+ * caller padding between rows is preserved.
+ *
+ * Only the visible rectangle is written by the decoder.
+ */
+typedef struct {
+  uint8_t *base;    /* start of the caller's storage for this plane */
+  size_t   length;  /* addressable bytes starting at base */
+  size_t   offset;  /* byte offset from base to the top-left sample */
+  int      pitch;   /* bytes between consecutive rows */
+} dv_plane_t;
+
+/* A single half height field view: one luma and two chroma planes.
+ *
+ * field 0 carries the top field (even display lines), field 1 the
+ * bottom field (odd display lines).  `u` is Cb and `v` is Cr.  A plane
+ * with a NULL `base` is not requested and is not written; this also
+ * allows delivering just one of the two fields.  Chroma planes may be
+ * left out for a monochrome decode, but luma is required for a field
+ * view that is present at all.
+ */
+typedef struct {
+  dv_plane_t y;
+  dv_plane_t u;
+  dv_plane_t v;
+} dv_field_view_t;
+
 typedef enum std_e { 
   e_dv_std_none = 0,
   e_dv_std_smpte_314m,    
