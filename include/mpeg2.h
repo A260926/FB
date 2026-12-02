@@ -179,6 +179,36 @@ void mpeg2_reset (mpeg2dec_t * mpeg2dec, int full_reset);
 void mpeg2_skip (mpeg2dec_t * mpeg2dec, int skip);
 void mpeg2_slice_region (mpeg2dec_t * mpeg2dec, int start, int end);
 
+/*
+ * Slice worker pool (optional parallel slice reconstruction).
+ *
+ * mpeg2_set_slice_workers() selects how many pthread worker threads are
+ * used to rebuild the macroblock rows of one picture concurrently:
+ *   0  - synchronous in-call decoding (the default, original behavior);
+ *   1..4 - a fixed pool of that many worker threads.
+ *
+ * The configuration may only be changed right after mpeg2_init() or after
+ * mpeg2_reset (dec, 1), and before any input has been delivered with
+ * mpeg2_buffer(). mpeg2_reset() preserves the configured worker count.
+ *
+ * Return values:
+ *    0  - configuration accepted (the pool was started when requested);
+ *   -1  - workers is outside the 0..4 range (setting unchanged);
+ *   -2  - input has already been delivered and no full reset happened
+ *         since (setting unchanged);
+ *   -3  - the worker pool could not be started (the previous configuration
+ *         is preserved and no half-initialized pool is left behind).
+ *
+ * The parallel path only handles the supported organization described in
+ * README (normal progressive MPEG-2, fixed size, 8-bit 4:2:0 I/P/B frames,
+ * exactly one slice covering a whole macroblock row per slice); every other
+ * stream keeps using the synchronous path. All mpeg2_convert start/copy
+ * callbacks, as well as the native output buffers, are still published by
+ * the thread calling mpeg2_parse(), in macroblock-row order.
+ */
+int mpeg2_set_slice_workers (mpeg2dec_t * mpeg2dec, unsigned int workers);
+unsigned int mpeg2_get_slice_workers (const mpeg2dec_t * mpeg2dec);
+
 void mpeg2_tag_picture (mpeg2dec_t * mpeg2dec, uint32_t tag, uint32_t tag2);
 
 void mpeg2_init_fbuf (mpeg2_decoder_t * decoder, uint8_t * current_fbuf[3],

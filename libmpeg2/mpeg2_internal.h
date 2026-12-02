@@ -223,6 +223,11 @@ struct mpeg2dec_s {
     //int8_t q_scale_type, scaled[4];
     uint8_t quantizer_matrix[4][64];
     uint8_t new_quantizer_matrix[4][64];
+
+    /* optional slice worker pool (libmpeg2/slice_workers.c) */
+    struct slice_pool * slice_pool;
+    unsigned int slice_workers_cfg;	/* configured 0..4 */
+    int slice_input_started;		/* mpeg2_buffer() was called since init/full reset */
 };
 
 typedef struct {

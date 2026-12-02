@@ -186,3 +186,162 @@ libmpeg2-announce
 
 This is a very low traffic mailing list, only for announcements of new
 versions of libmpeg2. Only project administrators can post there.
+
+
+SLICE WORKER POOL (parallel macroblock-row reconstruction)
+=========================================================
+
+libmpeg2 can reconstruct the macroblock rows (slices) of one picture on
+a fixed pool of pthread worker threads while keeping the original
+small-strip output model. The scheduler lives in libmpeg2/slice_workers.c
+and is wired into the normal mpeg2_parse() state machine. The feature is
+opt-in and defaults to the original synchronous, in-call behavior.
+
+API (declared in include/mpeg2.h):
+
+    int mpeg2_set_slice_workers (mpeg2dec_t *dec, unsigned int workers);
+    unsigned int mpeg2_get_slice_workers (const mpeg2dec_t *dec);
+
+  * workers == 0 (the default): fully synchronous path, unchanged.
+  * workers in 1..4: a fixed pool of that many worker threads is started
+    when the configuration is accepted.
+  * Return values of mpeg2_set_slice_workers():
+        0  success;
+       -1  workers outside 0..4 (setting unchanged);
+       -2  input has already been delivered with mpeg2_buffer() and no
+           full mpeg2_reset(dec, 1) has happened since (setting unchanged);
+       -3  the worker pool could not be started (e.g. pthread_create
+           failure); the previous configuration is preserved and no
+           half-initialized pool is left behind.
+
+  The configuration may only be changed immediately after mpeg2_init()
+  or after mpeg2_reset(dec, 1), before new input is fed. mpeg2_reset()
+  keeps the configured worker count (and the pool threads); it drains and
+  discards all tasks of the abandoned picture. mpeg2_close() stops and
+  joins the pool before freeing decoder buffers. All public calls on one
+  mpeg2dec_t instance are still expected to be serialized by a single
+  calling thread; multiple threads operating on the same instance are
+  not required or supported. Two independent instances may be decoded
+  concurrently from different threads.
+
+Supported slice organization (this round)
+-----------------------------------------
+
+The parallel path is used only for the well-defined organization
+exercised by testdata/normal.m2v:
+
+  * normal, complete MPEG-2 (not MPEG-1) streams;
+  * a fixed picture size for the whole sequence;
+  * progressive frame pictures (picture_structure == FRAME_PICTURE and
+    the progressive sequence/picture flags set);
+  * 8-bit 4:2:0 (chroma_format == 0);
+  * I/P/B picture coding types (not D_TYPE);
+  * every macroblock row is covered by exactly one slice: the slice
+    start code is the row number + 1 (codes 1..height/16), the slice
+    starts at the first macroblock of that row and contains the whole
+    row (for 64x64, four slices of one macroblock row each).
+
+The caller guarantees this organization. Anything outside it (field
+pictures, 4:2:2/4:4:4, interlaced/non-progressive content, MPEG-1,
+variable size, slices spanning several rows, half-row or overlapping
+slice regions, skip/slice-region usage) automatically keeps the original
+synchronous decode path, including all convert callbacks. No
+cross-picture concurrency is added: slices of the next picture are only
+dispatched after the current picture is fully reconstructed and
+published.
+
+Scheduling and task bounds
+--------------------------
+
+A complete slice chunk is assembled in the internal chunk_buffer exactly
+as in the synchronous parser (including across STATE_BUFFER returns).
+Once assembled it is copied into a task-private bitstream buffer; the
+task also gets a private copy of mpeg2_decoder_t, so its bitstream
+cursor, DCT block, DC predictors and motion-vector state are independent.
+Tasks never reference chunk_buffer or the caller-supplied input buffer
+after dispatch, so those may be reused immediately.
+
+The number of live tasks (queued plus executing) is capped at
+2 * workers; the pool owns exactly that many fixed task slots. When no
+slot is free the mpeg2_parse() thread waits and publishes ready rows in
+order, which recycles slots; input consumption order is unchanged.
+Completion may be out of order; publication is always in row order.
+
+Pixel storage and the small-strip output model
+----------------------------------------------
+
+  * Native three-plane output (no mpeg2_convert): each slice writes its
+    own disjoint 16-luma-line / 8-chroma-line band directly into the
+    current picture fbuf, exactly as the synchronous path. No extra
+    full-picture or per-worker frame is allocated.
+  * mpeg2_convert start/copy output: the workers run with an internal
+    row-shim that records the exact (src[3], v_offset) arguments the
+    synchronous NEXT_MACROBLOCK path would pass. The real convert copy
+    callback is invoked later by the mpeg2_parse() calling thread, in
+    v_offset order (0, 16, 32, ...), exactly once per macroblock row;
+    start is still called once per picture. Callback arguments, the src
+    plane contents and the converted pixels are identical to synchronous
+    mode, including for callers that provide converted output buffers
+    through mpeg2_custom_fbuf()/mpeg2_set_buf().
+  * For convert-mode I/P pictures the decoded bands stay in the shared
+    full-frame YUV reference temps (those frames are the prediction
+    references of later pictures), written at disjoint row bands.
+  * For convert-mode B pictures the library's short reusable YUV stripe
+    is preserved conceptually, but each task slot owns its own private
+    one-macroblock-row stripe (Y: stride*16 bytes, Cb/Cr:
+    uv_stride*8 bytes). Extra pixel space therefore grows only with the
+    2*workers slots' row stripes (for 64x64 4:2:0 that is 1536 bytes per
+    slot: 1024 luma + 2*256 chroma), never with a full picture per
+    worker and never by turning all B pictures into full YUV frames. A
+    row is published (and its stripe read by the convert callback)
+    before its slot is reused, so a pending B stripe cannot be
+    overwritten by a later task.
+
+Callback thread and buffer borrowing
+------------------------------------
+
+All mpeg2_convert start/copy callbacks run on the thread that calls
+mpeg2_parse() (the parser thread), never on a worker. During a copy
+callback the three src planes are valid for the one macroblock row and
+have the same strides/contents as in synchronous mode; the callback
+must not retain the src pointers after returning. The converted output
+buffers owned/provided by the caller (via mpeg2_set_buf) are borrowed
+by the decoder only until the corresponding row copy returns (and, for
+custom fbufs, until the fbuf is rotated/recycled under the existing
+display/discard lifecycle); the caller must keep them alive and must not
+modify them while a parse call is in progress. Native display_fbuf
+pointers follow the usual libmpeg2 lifecycle: a displayed frame's
+buffer remains valid until the decoder rotates that fbuf (as observed
+through mpeg2_info() display/discard_fbuf), and test/demo code copies
+the bytes it needs at the STATE_SLICE/STATE_END event.
+
+Picture completion, references and display events
+-------------------------------------------------
+
+Before mpeg2_parse() crosses a picture completion boundary (returns
+STATE_SLICE/STATE_SLICE_1ST/STATE_END or starts parsing the next
+picture header), sw_picture_finish() has waited for every slice task of
+that picture and published all rows in order. Reference-slot rotation,
+the temporal_reference/tag/tag2 picture identity, current/display/
+discard_fbuf transitions and sequence_end handling therefore keep the
+exact synchronous ordering. STATE_BUFFER may still be returned mid
+picture while tasks continue computing; a later mpeg2_parse() call
+collects their results. A full reset or close drains and discards
+in-flight/queued tasks first, so after mpeg2_reset()/mpeg2_close()
+returns no old task touches the new stream's buffers.
+
+Testing
+-------
+
+task_support/run.sh target builds the CMake local library (which
+compiles libmpeg2/slice_workers.c with test-only observation points and
+bounded condition-variable handshakes under SW_SLICE_WORKERS_TEST),
+builds tests/slice_workers_cases.c with task_support/driver.c and
+examples/slice_workers_demo.c, runs the 14 registered cases (groups
+pixels/stripes/lifetime) against testdata/normal.m2v for workers
+0/1/2/4 and whole/byte/37/irregular input splits, runs the demo, and
+finally runs the original repro/baseline.c production baseline. The
+handshake tests park the first row of a B picture (and the tail row of
+a reference P picture) with bounded condition variables to prove real
+overlap, ordered publication, stripe isolation, slot reuse and
+reset/close drain behavior without relying on sleep or timing.

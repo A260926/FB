@@ -31,6 +31,7 @@
 #include "mpeg2.h"
 #include "attributes.h"
 #include "mpeg2_internal.h"
+#include "slice_workers.h"
 
 #define SEQ_EXT 2
 #define SEQ_DISPLAY_EXT 4
@@ -925,6 +926,11 @@ mpeg2_state_t mpeg2_header_slice_start (mpeg2dec_t * mpeg2dec)
 			 mpeg2dec->fbuf[b_type + 1]->buf,
 			 mpeg2dec->fbuf[b_type]->buf);
     }
+
+    /* Picture output setup is complete: arm the slice worker batch
+     * (publish cursor, supported-profile gate) before the slice loop. */
+    sw_picture_start (mpeg2dec);
+
     mpeg2dec->action = NULL;
     return STATE_INTERNAL_NORETURN;
 }

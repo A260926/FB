@@ -30,6 +30,7 @@
 #include "mpeg2.h"
 #include "attributes.h"
 #include "mpeg2_internal.h"
+#include "slice_workers.h"
 
 static int mpeg2_accels = 0;
 
@@ -112,6 +113,9 @@ void mpeg2_buffer (mpeg2dec_t * mpeg2dec, uint8_t * start, uint8_t * end)
 {
     mpeg2dec->buf_start = start;
     mpeg2dec->buf_end = end;
+    /* Input has been delivered: slice worker configuration is now locked
+     * until a full reset (see mpeg2_set_slice_workers()). */
+    mpeg2dec->slice_input_started = 1;
 }
 
 int mpeg2_getpos (mpeg2dec_t * mpeg2dec)
@@ -185,8 +189,8 @@ mpeg2_state_t mpeg2_parse (mpeg2dec_t * mpeg2dec)
 	    }
 	    mpeg2dec->bytes_since_tag += copied;
 
-	    mpeg2_slice (&(mpeg2dec->decoder), mpeg2dec->code,
-			 mpeg2dec->chunk_start);
+	    sw_slice_dispatch (mpeg2dec, mpeg2dec->code,
+			       mpeg2dec->chunk_start);
 	    mpeg2dec->code = mpeg2dec->buf_start[-1];
 	    mpeg2dec->chunk_ptr = mpeg2dec->chunk_start;
 	}
@@ -195,6 +199,12 @@ mpeg2_state_t mpeg2_parse (mpeg2dec_t * mpeg2dec)
 	if (seek_chunk (mpeg2dec) == STATE_BUFFER)
 	    return STATE_BUFFER;
     }
+
+    /* Every slice of this picture has been dispatched; in worker mode
+     * sw_picture_finish waits for the tasks and publishes the ordered
+     * convert rows on this thread before the parser crosses the picture
+     * boundary (reference rotation / display / next picture). */
+    sw_picture_finish (mpeg2dec);
 
     mpeg2dec->action = mpeg2_seek_header;
     switch (mpeg2dec->code) {
@@ -389,6 +399,10 @@ uint32_t mpeg2_accel (uint32_t accel)
 
 void mpeg2_reset (mpeg2dec_t * mpeg2dec, int full_reset)
 {
+    /* Drain/join slice workers before any decoder buffers are released
+     * below, so no old task can touch the new stream's buffers. */
+    sw_on_reset (mpeg2dec, full_reset);
+
     mpeg2dec->buf_start = mpeg2dec->buf_end = NULL;
     mpeg2dec->num_tags = 0;
     mpeg2dec->shift = 0xffffff00;
@@ -419,6 +433,8 @@ mpeg2dec_t * mpeg2_init (void)
     if (mpeg2dec == NULL)
 	return NULL;
 
+    sw_decoder_init (mpeg2dec);
+
     memset (mpeg2dec->decoder.DCTblock, 0, 64 * sizeof (int16_t));
     memset (mpeg2dec->quantizer_matrix, 0, 4 * 64 * sizeof (uint8_t));
 
@@ -433,6 +449,9 @@ mpeg2dec_t * mpeg2_init (void)
 
 void mpeg2_close (mpeg2dec_t * mpeg2dec)
 {
+    /* Stop and join slice workers before freeing any decoder buffers. */
+    sw_on_close (mpeg2dec);
+
     mpeg2_header_state_init (mpeg2dec);
     mpeg2_free (mpeg2dec->chunk_buffer);
     mpeg2_free (mpeg2dec);
