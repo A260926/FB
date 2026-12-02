@@ -102,4 +102,38 @@ inline void writePictureHeader(BitWriter& bw) {
   bw.u(0xFFFF, 16); // vbv_delay: "unspecified" escape
 }
 
+/**
+ * General picture_header() writer for I-, P-, and B-pictures - the
+ * encode-side counterpart of decoder/mpg_headers.h's
+ * parsePictureHeader(). writePictureHeader() above stays exactly as it
+ * was (I-picture, temporal_reference 0) so the existing intra-only
+ * encoder's output is bit-for-bit unchanged; this is the variant the
+ * B-interval encoder (TinyMPGBEncoder.h) needs, where consecutive
+ * pictures in the same GOP have distinct temporal_references and B-/
+ * P-pictures carry extra motion-vector fields (clause 2.4.3.6).
+ *
+ * `temporalReference` is written modulo 1024 (the field is 10 bits -
+ * clause 2.4.3.6's "temporal_reference modulo 1024" rule for streams
+ * longer than an exact multiple of 1024 pictures). `fullPelForward`/
+ * `forwardFCode` are written for P and B pictures; `fullPelBackward`/
+ * `backwardFCode` only for B pictures. `codingType` is the raw
+ * picture_coding_type (1=I, 2=P, 3=B).
+ */
+inline void writePictureHeaderTyped(BitWriter& bw, uint16_t temporalReference, uint8_t codingType,
+                                     bool fullPelForward, uint8_t forwardFCode,
+                                     bool fullPelBackward, uint8_t backwardFCode) {
+  bw.startCode(detail::kEncStartCodePicture);
+  bw.u((uint32_t)(temporalReference & 0x3FFu), 10);  // temporal_reference
+  bw.u(codingType, 3);                                // picture_coding_type
+  bw.u(0xFFFF, 16);                                   // vbv_delay: "unspecified" escape
+  if (codingType == 2 || codingType == 3) {           // P or B
+    bw.flag(fullPelForward);                          // full_pel_forward_vector
+    bw.u(forwardFCode, 3);                            // forward_f_code
+  }
+  if (codingType == 3) {                              // B
+    bw.flag(fullPelBackward);                         // full_pel_backward_vector
+    bw.u(backwardFCode, 3);                           // backward_f_code
+  }
+}
+
 }  // namespace tinympg
