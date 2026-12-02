@@ -31,6 +31,16 @@ typedef struct {
 } texture_data_t;
 
 typedef struct {
+    plutovg_matrix_t matrix;
+    const uint32_t* snapshot;
+    int snapshot_stride;
+    plutovg_texture_type_t type;
+    plutovg_atlas_frame_t frame;
+    int physical_width;
+    int physical_height;
+} atlas_texture_data_t;
+
+typedef struct {
     float dx;
     float dy;
     float l;
@@ -1087,6 +1097,165 @@ static void plutovg_blend_gradient(plutovg_canvas_t* canvas, const plutovg_gradi
     }
 }
 
+static inline bool atlas_frame_has_content(const plutovg_atlas_frame_t* frame, int64_t u, int64_t v)
+{
+    return u >= frame->trim_x && u < (int64_t)frame->trim_x + frame->trim_width &&
+        v >= frame->trim_y && v < (int64_t)frame->trim_y + frame->trim_height;
+}
+
+static inline uint32_t atlas_fetch_texel(const atlas_texture_data_t* texture, int64_t u, int64_t v)
+{
+    const plutovg_atlas_frame_t* frame = &texture->frame;
+    if(!atlas_frame_has_content(frame, u, v))
+        return 0x00000000;
+    int i = (int)(u - frame->trim_x);
+    int j = (int)(v - frame->trim_y);
+    int px, py;
+    if(frame->rotated) {
+        px = frame->trim_height - 1 - j;
+        py = i;
+    } else {
+        px = i;
+        py = j;
+    }
+    return texture->snapshot[(size_t)py * texture->snapshot_stride + px];
+}
+
+static inline uint32_t atlas_fetch_plain_texel(const atlas_texture_data_t* texture, int64_t u, int64_t v)
+{
+    const plutovg_atlas_frame_t* frame = &texture->frame;
+    if(u < 0 || u >= (int64_t)frame->frame_width || v < 0 || v >= (int64_t)frame->frame_height)
+        return 0x00000000;
+    return atlas_fetch_texel(texture, u, v);
+}
+
+static void blend_atlas_texture_span(plutovg_surface_t* surface, plutovg_operator_t op,
+    const atlas_texture_data_t* texture, const plutovg_span_buffer_t* span_buffer, int const_alpha)
+{
+    composition_function_t func = composition_table[op];
+    uint32_t buffer[BUFFER_SIZE];
+    const plutovg_atlas_frame_t* frame = &texture->frame;
+    const bool tiled = texture->type == PLUTOVG_TEXTURE_TYPE_TILED;
+    const int64_t frame_width = frame->frame_width;
+    const int64_t frame_height = frame->frame_height;
+
+    int count = span_buffer->spans.size;
+    const plutovg_span_t* spans = span_buffer->spans.data;
+    while(count--) {
+        uint32_t* target = (uint32_t*)(surface->data + spans->y * surface->stride) + spans->x;
+        const float cx = spans->x + 0.5f;
+        const float cy = spans->y + 0.5f;
+        float fx = texture->matrix.c * cy + texture->matrix.a * cx + texture->matrix.e;
+        float fy = texture->matrix.d * cy + texture->matrix.b * cx + texture->matrix.f;
+        const float incx = texture->matrix.a;
+        const float incy = texture->matrix.b;
+
+        const int coverage = (spans->coverage * const_alpha) >> 8;
+        int length = spans->len;
+        while(length) {
+            int l = plutovg_min(length, BUFFER_SIZE);
+            const uint32_t* end = buffer + l;
+            uint32_t* b = buffer;
+            while(b < end) {
+                /* Conventional bilinear tap origin at texture-space (fx, fy). */
+                float tapx = fx - 0.5f;
+                float tapy = fy - 0.5f;
+                uint32_t tl = 0, tr = 0, bl = 0, br = 0;
+                if(isfinite(tapx) && isfinite(tapy)) {
+                    uint32_t wx = 0, wy = 0;
+                    int64_t u0 = 0, v0 = 0;
+                    if(tiled) {
+                        /* Reduce into [0, frame) before the integer conversion so
+                         * arbitrarily large but finite coordinates stay valid. */
+                        float wfx = fmodf(tapx, (float)frame_width);
+                        float wfy = fmodf(tapy, (float)frame_height);
+                        if(wfx < 0.f) wfx += (float)frame_width;
+                        if(wfy < 0.f) wfy += (float)frame_height;
+                        u0 = (int64_t)floorf(wfx);
+                        v0 = (int64_t)floorf(wfy);
+                        wx = (uint32_t)((wfx - (float)u0) * 256.f);
+                        wy = (uint32_t)((wfy - (float)v0) * 256.f);
+                        int64_t ub = u0 + 1;
+                        int64_t vb = v0 + 1;
+                        if(ub >= frame_width) ub = 0;
+                        if(vb >= frame_height) vb = 0;
+                        tl = atlas_fetch_texel(texture, u0, v0);
+                        tr = atlas_fetch_texel(texture, ub, v0);
+                        bl = atlas_fetch_texel(texture, u0, vb);
+                        br = atlas_fetch_texel(texture, ub, vb);
+                    } else if(tapx >= -1.f && tapx <= (float)frame_width &&
+                        tapy >= -1.f && tapy <= (float)frame_height) {
+                        u0 = (int64_t)floorf(tapx);
+                        v0 = (int64_t)floorf(tapy);
+                        wx = (uint32_t)((tapx - (float)u0) * 256.f);
+                        wy = (uint32_t)((tapy - (float)v0) * 256.f);
+                        tl = atlas_fetch_plain_texel(texture, u0, v0);
+                        tr = atlas_fetch_plain_texel(texture, u0 + 1, v0);
+                        bl = atlas_fetch_plain_texel(texture, u0, v0 + 1);
+                        br = atlas_fetch_plain_texel(texture, u0 + 1, v0 + 1);
+                    }
+
+                    if(wx > 255) wx = 255;
+                    if(wy > 255) wy = 255;
+                    *b = interpolate_4_pixels(tl, tr, bl, br, wx, wy);
+                } else {
+                    *b = 0;
+                }
+
+                fx += incx;
+                fy += incy;
+                ++b;
+            }
+
+            func(target, l, buffer, coverage);
+            target += l;
+            length -= l;
+        }
+
+        ++spans;
+    }
+}
+
+static void plutovg_blend_atlas_texture(plutovg_canvas_t* canvas, const plutovg_atlas_texture_paint_t* texture, const plutovg_span_buffer_t* span_buffer)
+{
+    if(texture->atlas == NULL)
+        return;
+    plutovg_state_t* state = canvas->state;
+    atlas_texture_data_t data;
+    data.frame = texture->frame;
+    data.type = texture->type;
+    data.physical_width = texture->frame.rotated ? texture->frame.trim_height : texture->frame.trim_width;
+    data.physical_height = texture->frame.rotated ? texture->frame.trim_width : texture->frame.trim_height;
+    data.snapshot_stride = data.physical_width;
+    int const_alpha = lroundf(state->opacity * texture->opacity * 256);
+
+    data.matrix = texture->matrix;
+    plutovg_matrix_multiply(&data.matrix, &data.matrix, &state->matrix);
+    if(!plutovg_matrix_invert(&data.matrix, &data.matrix))
+        return;
+
+    /*
+     * Snapshot the physically valid content once per draw so that later
+     * writes to the atlas are not observed by this draw, and so that aliasing
+     * source/destination buffers cannot feed back into the sampling.
+     */
+    size_t texels = (size_t)data.physical_width * (size_t)data.physical_height;
+    uint32_t* snapshot = malloc(texels * sizeof(uint32_t));
+    if(snapshot == NULL)
+        return;
+
+    const int atlas_stride = texture->atlas->stride / 4;
+    const uint32_t* atlas_bits = (const uint32_t*)texture->atlas->data;
+    for(int j = 0; j < data.physical_height; ++j) {
+        const uint32_t* src = atlas_bits + (size_t)(texture->frame.atlas_y + j) * atlas_stride + texture->frame.atlas_x;
+        memcpy(snapshot + (size_t)j * data.physical_width, src, (size_t)data.physical_width * sizeof(uint32_t));
+    }
+
+    data.snapshot = snapshot;
+    blend_atlas_texture_span(canvas->surface, state->op, &data, span_buffer, const_alpha);
+    free(snapshot);
+}
+
 static void plutovg_blend_texture(plutovg_canvas_t* canvas, const plutovg_texture_paint_t* texture, const plutovg_span_buffer_t* span_buffer)
 {
     if(texture->surface == NULL)
@@ -1137,6 +1306,9 @@ void plutovg_blend(plutovg_canvas_t* canvas, const plutovg_span_buffer_t* span_b
     } else if(paint->type == PLUTOVG_PAINT_TYPE_GRADIENT) {
         plutovg_gradient_paint_t* gradient = (plutovg_gradient_paint_t*)(paint);
         plutovg_blend_gradient(canvas, gradient, span_buffer);
+    } else if(paint->type == PLUTOVG_PAINT_TYPE_ATLAS_TEXTURE) {
+        plutovg_atlas_texture_paint_t* texture = (plutovg_atlas_texture_paint_t*)(paint);
+        plutovg_blend_atlas_texture(canvas, texture, span_buffer);
     } else {
         plutovg_texture_paint_t* texture = (plutovg_texture_paint_t*)(paint);
         plutovg_blend_texture(canvas, texture, span_buffer);

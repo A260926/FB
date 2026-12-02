@@ -1324,6 +1324,36 @@ typedef enum {
 } plutovg_texture_type_t;
 
 /**
+ * @brief Describes a single frame inside a texture atlas.
+ *
+ * The frame has a logical size (`frame_width`, `frame_height`) in texture
+ * space. Only the trimmed content rectangle (`trim_x`, `trim_y`,
+ * `trim_width`, `trim_height`) contains pixels; everything else in the
+ * logical frame is transparent. The content is stored in the atlas at
+ * (`atlas_x`, `atlas_y`) and may optionally be stored rotated 90 degrees
+ * clockwise.
+ *
+ * For unrotated content, logical content texel (i, j) lives at
+ * (atlas_x + i, atlas_y + j). For rotated content it lives at
+ * (atlas_x + trim_height - 1 - j, atlas_y + i); the physical footprint in
+ * the atlas is then trim_height x trim_width.
+ *
+ * Drawing and tiling always operate in the full logical frame coordinates,
+ * i.e. as if the transparent border had never been removed.
+ */
+typedef struct {
+    int atlas_x; ///< X offset of the physical content in the atlas.
+    int atlas_y; ///< Y offset of the physical content in the atlas.
+    int trim_width; ///< Width of the content before rotation.
+    int trim_height; ///< Height of the content before rotation.
+    int frame_width; ///< Width of the full logical frame.
+    int frame_height; ///< Height of the full logical frame.
+    int trim_x; ///< X offset of the content inside the logical frame.
+    int trim_y; ///< Y offset of the content inside the logical frame.
+    bool rotated; ///< Whether the content is stored rotated 90 degrees clockwise.
+} plutovg_atlas_frame_t;
+
+/**
  * @brief Defines the spread method for gradients.
  */
 typedef enum {
@@ -1418,6 +1448,30 @@ PLUTOVG_API plutovg_paint_t* plutovg_paint_create_radial_gradient(float cx, floa
  * @return A pointer to the created `plutovg_paint_t` object.
  */
 PLUTOVG_API plutovg_paint_t* plutovg_paint_create_texture(plutovg_surface_t* surface, plutovg_texture_type_t type, float opacity, const plutovg_matrix_t* matrix);
+
+/**
+ * @brief Creates a texture paint from a single frame of a texture atlas.
+ *
+ * The frame descriptor is copied, and the atlas surface is referenced (not
+ * copied). The caller remains responsible for keeping externally owned
+ * pixel buffers alive. The pixels are read lazily at draw time, so changes
+ * made through other canvases or directly by the caller are observed by the
+ * next draw. All pixels needed by a single draw call are snapshotted when
+ * that draw begins, which also makes drawing correct when the source and
+ * destination buffers alias.
+ *
+ * The matrix must be finite and invertible; opacity is clamped like
+ * `plutovg_paint_create_texture`.
+ *
+ * @param atlas The atlas surface.
+ * @param frame The frame descriptor inside the atlas.
+ * @param type The texture type (plain or tiled).
+ * @param opacity The opacity of the texture (0 to 1).
+ * @param matrix Optional transformation matrix.
+ * @return A pointer to the created `plutovg_paint_t` object, or NULL on
+ *         invalid arguments.
+ */
+PLUTOVG_API plutovg_paint_t* plutovg_paint_create_atlas_texture(plutovg_surface_t* atlas, const plutovg_atlas_frame_t* frame, plutovg_texture_type_t type, float opacity, const plutovg_matrix_t* matrix);
 
 /**
  * @brief Increments the reference count of a paint object.

@@ -60,7 +60,8 @@ struct plutovg_path {
 typedef enum {
     PLUTOVG_PAINT_TYPE_COLOR,
     PLUTOVG_PAINT_TYPE_GRADIENT,
-    PLUTOVG_PAINT_TYPE_TEXTURE
+    PLUTOVG_PAINT_TYPE_TEXTURE,
+    PLUTOVG_PAINT_TYPE_ATLAS_TEXTURE
 } plutovg_paint_type_t;
 
 struct plutovg_paint {
@@ -95,6 +96,15 @@ typedef struct {
     plutovg_matrix_t matrix;
     plutovg_surface_t* surface;
 } plutovg_texture_paint_t;
+
+typedef struct {
+    plutovg_paint_t base;
+    plutovg_texture_type_t type;
+    float opacity;
+    plutovg_matrix_t matrix;
+    plutovg_atlas_frame_t frame;
+    plutovg_surface_t* atlas;
+} plutovg_atlas_texture_paint_t;
 
 typedef struct {
     int x;

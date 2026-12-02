@@ -465,6 +465,62 @@ plutovg_paint_t* plutovg_paint_create_texture(plutovg_surface_t* surface, plutov
     return &texture->base;
 }
 
+static bool plutovg_atlas_frame_is_valid(const plutovg_surface_t* atlas, const plutovg_atlas_frame_t* frame)
+{
+    if(atlas == NULL || frame == NULL)
+        return false;
+    if(atlas->data == NULL || atlas->width <= 0 || atlas->height <= 0)
+        return false;
+    if(((uintptr_t)atlas->data % 4) != 0)
+        return false;
+    if(atlas->stride <= 0 || (atlas->stride % 4) != 0)
+        return false;
+    if((int64_t)atlas->stride / 4 < atlas->width)
+        return false;
+    if(frame->trim_width <= 0 || frame->trim_height <= 0 || frame->frame_width <= 0 || frame->frame_height <= 0)
+        return false;
+    if(frame->trim_x < 0 || frame->trim_y < 0)
+        return false;
+    if(frame->trim_x > frame->frame_width - frame->trim_width || frame->trim_y > frame->frame_height - frame->trim_height)
+        return false;
+    if(frame->atlas_x < 0 || frame->atlas_y < 0)
+        return false;
+
+    /* Physical footprint: trim dimensions are swapped when the content is rotated. */
+    int physical_width = frame->rotated ? frame->trim_height : frame->trim_width;
+    int physical_height = frame->rotated ? frame->trim_width : frame->trim_height;
+
+    /* Reject atlas rectangles that would overflow when computing the last pixel address. */
+    int64_t max_x = (int64_t)frame->atlas_x + physical_width - 1;
+    int64_t max_y = (int64_t)frame->atlas_y + physical_height - 1;
+    if(max_x >= atlas->width || max_y >= atlas->height)
+        return false;
+
+    return true;
+}
+
+plutovg_paint_t* plutovg_paint_create_atlas_texture(plutovg_surface_t* atlas, const plutovg_atlas_frame_t* frame, plutovg_texture_type_t type, float opacity, const plutovg_matrix_t* matrix)
+{
+    if(!plutovg_atlas_frame_is_valid(atlas, frame))
+        return NULL;
+    if(matrix) {
+        if(!isfinite(matrix->a) || !isfinite(matrix->b) || !isfinite(matrix->c) ||
+            !isfinite(matrix->d) || !isfinite(matrix->e) || !isfinite(matrix->f))
+            return NULL;
+        plutovg_matrix_t inverse;
+        if(!plutovg_matrix_invert(matrix, &inverse))
+            return NULL;
+    }
+
+    plutovg_atlas_texture_paint_t* texture = plutovg_paint_create(PLUTOVG_PAINT_TYPE_ATLAS_TEXTURE, sizeof(plutovg_atlas_texture_paint_t));
+    texture->type = type;
+    texture->opacity = plutovg_clamp(opacity, 0.f, 1.f);
+    texture->matrix = matrix ? *matrix : PLUTOVG_IDENTITY_MATRIX;
+    texture->frame = *frame;
+    texture->atlas = plutovg_surface_reference(atlas);
+    return &texture->base;
+}
+
 plutovg_paint_t* plutovg_paint_reference(plutovg_paint_t* paint)
 {
     plutovg_increment_reference(paint);
@@ -477,6 +533,9 @@ void plutovg_paint_destroy(plutovg_paint_t* paint)
         if(paint->type == PLUTOVG_PAINT_TYPE_TEXTURE) {
             plutovg_texture_paint_t* texture = (plutovg_texture_paint_t*)(paint);
             plutovg_surface_destroy(texture->surface);
+        } else if(paint->type == PLUTOVG_PAINT_TYPE_ATLAS_TEXTURE) {
+            plutovg_atlas_texture_paint_t* texture = (plutovg_atlas_texture_paint_t*)(paint);
+            plutovg_surface_destroy(texture->atlas);
         }
 
         free(paint);
