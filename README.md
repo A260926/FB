@@ -333,6 +333,69 @@ void jcv_site_get_edges( const jcv_diagram* diagram, const jcv_site* site, jcv_e
 int jcv_edge_next( jcv_edge_iter* iter, jcv_edge* edge );
 ```
 
+## Motion event queries between two frames
+
+`src/jc_voronoi_motion.h` is an optional single-header extension for animating
+the procedural Voronoi texture between two key frames. Sites move along
+straight lines at constant speed, `p_i(t) = start_i + t * (end_i - start_i)`
+with normalized time `t in [0,1]`. Instead of re-rendering a few fixed times
+(which can miss an edge that only exists in a narrow window), the analyzer
+returns the identity and lifetime of every internal Delaunay edge.
+
+The analysis first solves the four-site cocircularity determinant polynomial
+(degree <= 4, isolated roots via a Sturm sequence) for every quadruple, then
+verifies every stable segment by calling the original `jcv_delaunay_generate`
+entry at segment midpoints and diffing the site-id pair sets. Event times come
+from the algebraic roots; the add/remove pairs come from the independent static
+queries, so the result uses the same Delaunay convention as the renderer. The
+rectangle only bounds site activity and is passed to the original queries as
+the clipping box; events describe the unclipped adjacency and never include
+rectangle-border contacts. The actual positions at render time are still
+produced by `jcv_diagram_generate`; the static API is unchanged.
+
+Supported scope: 4..32 sites, one common rectangle, no site collisions, no
+three-site collinearity, unchanged convex-hull vertices/order, and only
+isolated four-site cocircularities in between. Violations, an identically-zero
+cocircularity polynomial (a whole cocircular segment), or events that cannot be
+ordered within the requested tolerance return a distinct
+`jcv_motion_status` error instead of a guessed order.
+
+```C
+#define JC_VORONOI_IMPLEMENTATION
+#define JCV_MOTION_IMPLEMENTATION
+#include "jc_voronoi_motion.h"
+
+jcv_motion_result mr;
+memset(&mr, 0, sizeof(mr));
+jcv_motion_status st = jcv_motion_analyze(n, start /*double*/, end /*double*/,
+                                          &rect /*or NULL*/, 1e-4 /*time_tol*/, &mr);
+if (st != JCV_MOTION_OK) { fprintf(stderr, "%s\n", mr.message); }
+
+/* mr.initial_edges : sorted (a,b) site-id pairs of the t=0 Delaunay set */
+/* mr.events[]       : ordered flips: t, [t-time_tol, t+time_tol] band,
+                      quad[4], removed pair, added pair */
+/* mr.intervals[]   : one continuous presence interval per edge identity
+                      (an edge that flips away and back has two records) */
+/* mr.cocircularities[] : every algebraic root with changes_adjacency flag,
+                      so tangent / blocked-circle cocircularities that do not
+                      change the adjacency are visible as non-events */
+jcv_motion_result_free(&mr);
+```
+
+`jcv_motion_analyze_sites` accepts the library's own `jcv_point` arrays. The
+tolerance band of adjacent verified events must not overlap
+(`gap < 2*time_tol`), otherwise `JCV_MOTION_ERR_UNRESOLVABLE` is returned.
+
+Verification: `task_support/run.sh` builds and runs `task_support/baseline.c`
+and `task_support/motion_check.c` (a fixed one-flip trajectory, two very close
+swaps of the same four sites with a narrow-lived edge, a tangent
+cocircularity and a circle blocked by an interior site that must not trigger,
+reverse-playback symmetry, original-path edge checks on both sides of every
+window, and all explicit failure cases; 153 assertions).
+`test/compile_motion.sh` additionally builds the randomized differential suite
+`test/test_motion.c` in float and double `JCV_REAL_TYPE` configurations and
+syntax-checks the header as C++11.
+
 ## Generate a diagram
 
 Create a zero-initialized diagram, generate it from an array of points, iterate
