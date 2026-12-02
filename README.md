@@ -104,3 +104,16 @@ the website.
 
 I have created PDFs of all of Maxim's articles from the previous website and may put
 those up as well, as they greatly aid in understanding the library.
+
+## Exact Bezier coverage
+
+In addition to the classic `conv_curve` + scanline pipeline, this tree adds
+`agg::rasterizer_bezier_exact` (in
+`agg-src/include/agg_rasterizer_bezier_exact.h`), which computes the exact
+`double` area of a filled contour clipped to each integer pixel from the
+original `path_storage` line / quadratic / cubic commands, with no curve
+flattening or sampling.  See
+`agg-src/include/agg_rasterizer_bezier_exact.md` for when to use the classic
+scanline route versus the new exact route.  The example
+`examples/exact_coverage.cpp` renders a curved shape with a hole to a PPM, and
+`task_tests/coverage.cpp` contains the integrals / topology / pipeline tests.
