@@ -268,24 +268,37 @@ void y262_write_group_of_pictures_header( y262_t *ps_context )
 	y262_bitstream_write( ps_bitstream, 1, 24 );
 	y262_bitstream_write( ps_bitstream, STARTCODE_GROUP, 8 );
 
-	/* fixme: need next picture with temporal reference 0, is this here correct ? */
-	i64_ticks = ps_context->s_ratectrl.i64_output_seconds;
+	/* the legacy fallback below keeps the historical behaviour when no start time code is configured */
+	if( ps_context->b_timecode_enabled && ps_context->ps_input_picture->b_timecode_valid )
+	{
+		/* the time code of the group's first presented picture was set in the lookahead */
+		b_drop_frame_flag = !!ps_context->b_timecode_drop_frame;
+		i_hours = ps_context->ps_input_picture->rgi_timecode[ 0 ];
+		i_minutes = ps_context->ps_input_picture->rgi_timecode[ 1 ];
+		i_seconds = ps_context->ps_input_picture->rgi_timecode[ 2 ];
+		i_frames = ps_context->ps_input_picture->rgi_timecode[ 3 ];
+	}
+	else
+	{
+		/* legacy: derive from the rate control output clock */
+		i64_ticks = ps_context->s_ratectrl.i64_output_seconds;
 
-	i64_ticks_per_unit = 3600LL;
-	i_hours = ( int32_t )( i64_ticks / i64_ticks_per_unit );
-	i64_ticks = i64_ticks % i64_ticks_per_unit;
-	i_hours = i_hours % 24;
+		i64_ticks_per_unit = 3600LL;
+		i_hours = ( int32_t )( i64_ticks / i64_ticks_per_unit );
+		i64_ticks = i64_ticks % i64_ticks_per_unit;
+		i_hours = i_hours % 24;
 
-	i64_ticks_per_unit = 60LL;
-	i_minutes = ( int32_t )( i64_ticks / i64_ticks_per_unit );
-	i64_ticks = i64_ticks % i64_ticks_per_unit;
+		i64_ticks_per_unit = 60LL;
+		i_minutes = ( int32_t )( i64_ticks / i64_ticks_per_unit );
+		i64_ticks = i64_ticks % i64_ticks_per_unit;
 
-	i64_ticks_per_unit = 1;
-	i_seconds = ( int32_t ) (i64_ticks / i64_ticks_per_unit );
-	i64_ticks = i64_ticks % i64_ticks_per_unit;
+		i64_ticks_per_unit = 1;
+		i_seconds = ( int32_t ) (i64_ticks / i64_ticks_per_unit );
+		i64_ticks = i64_ticks % i64_ticks_per_unit;
 
-	i_frames = ( int32_t ) ps_context->s_ratectrl.i64_output_frames;
-	b_drop_frame_flag = FALSE; /* FIXME */
+		i_frames = ( int32_t ) ps_context->s_ratectrl.i64_output_frames;
+		b_drop_frame_flag = FALSE;
+	}
 
 	y262_bitstream_write( ps_bitstream, b_drop_frame_flag, 1 );
 	y262_bitstream_write( ps_bitstream, i_hours, 5 );

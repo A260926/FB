@@ -173,6 +173,24 @@ typedef struct {
 	int32_t b_mpeg1;
 	int32_t b_cbr_padding; /* guarantee vbvrate rate, insert zero byte stuffing if needed */
 
+	/*
+	optional gop time code. when b_timecode_enabled is set the gop header written
+	with each keyframe carries the time code of the first displayed field of the
+	picture that begins that gop ( the picture with temporal_reference 0, which may
+	trail the gop I frame in decode order ).
+	the time code advances one frame label per accumulated pair of display fields,
+	rounded down on the half frame of a repeated field.
+	i_timecode_hours/i_timecode_minutes/i_timecode_seconds/i_timecode_frames is
+	the time code of the first displayed field of the first input picture.
+	b_timecode_drop_frame enables 29.97/59.94 drop frame numbering.
+	*/
+	int32_t b_timecode_enabled;
+	int32_t b_timecode_drop_frame;
+	int32_t i_timecode_hours;   /* 0..23 */
+	int32_t i_timecode_minutes; /* 0..59 */
+	int32_t i_timecode_seconds; /* 0..59 */
+	int32_t i_timecode_frames;  /* 0..nominal fps - 1 */
+
 } y262_configuration_t;
 
 typedef struct {
@@ -276,6 +294,8 @@ void *y262_create( y262_configuration_t *ps_config );
 #define Y262_INIT_ERROR_CONTEXT -29
 /* invalid chroma format for profile */
 #define Y262_INIT_ERROR_PROFILE_CHROMA_FORMAT -30
+/* invalid gop time code start value */
+#define Y262_INIT_ERROR_TIMECODE -31
 
 /*
 initializes the encoder context p_y262 with the encoding configuration ps_config.

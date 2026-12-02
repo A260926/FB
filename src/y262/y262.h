@@ -61,6 +61,7 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "me.h"
 #include "ratectrl.h"
 #include "threads.h"
+#include "timecode.h"
 
 #ifdef ASSEMBLY_X86
 #include "transform_x86.h"

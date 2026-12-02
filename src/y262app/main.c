@@ -563,6 +563,7 @@ void usage( )
 	fprintf( stderr, "\t-intermat <textfile>:  use the 64 numbers in the file as inter matrix\n");
 	fprintf( stderr, "\t-videoformat <fmt>  :  pal, secam, ntsc, 709 or unknown \n");
 	fprintf( stderr, "\t-mpeg1              :  output mpeg1 instead mpeg2, constraints apply\n" );
+	fprintf( stderr, "\t-start_tc <tc>      :  gop start time code HH:MM:SS:FF ( HH:MM:SS;FF for drop frame )\n" );
 }
 
 int32_t read_mat( uint8_t *pui8_filename, uint8_t *pui8_mat )
@@ -935,6 +936,33 @@ int32_t main( int32_t i_argc, char *rgpi8_argv[] )
 		else if( strcmp( ( char * ) rgpi8_argv[ i_idx ], "-cbr" ) == 0 )
 		{
 			s_config.b_cbr_padding = 1;
+		}
+		else if( strcmp( ( char * ) rgpi8_argv[ i_idx ], "-start_tc" ) == 0 )
+		{
+			/* HH:MM:SS:FF for non drop frame, HH:MM:SS;FF for drop frame */
+			int32_t rgi_tc[ 4 ];
+			char c_sep;
+			uint8_t *pui8_tc;
+
+			i_idx++;
+			if( i_idx >= i_argc )
+			{
+				fprintf( stderr, "missing value for -start_tc\n" );
+				return -1;
+			}
+			pui8_tc = ( uint8_t * ) rgpi8_argv[ i_idx ];
+			if( sscanf( ( char * ) pui8_tc, "%d:%d:%d%c%d", &rgi_tc[ 0 ], &rgi_tc[ 1 ], &rgi_tc[ 2 ], &c_sep, &rgi_tc[ 3 ] ) != 5 ||
+				( c_sep != ':' && c_sep != ';' ) )
+			{
+				fprintf( stderr, "error: invalid start time code '%s', expected HH:MM:SS:FF or HH:MM:SS;FF\n", ( char * ) pui8_tc );
+				return -1;
+			}
+			s_config.b_timecode_enabled = 1;
+			s_config.b_timecode_drop_frame = ( c_sep == ';' );
+			s_config.i_timecode_hours = rgi_tc[ 0 ];
+			s_config.i_timecode_minutes = rgi_tc[ 1 ];
+			s_config.i_timecode_seconds = rgi_tc[ 2 ];
+			s_config.i_timecode_frames = rgi_tc[ 3 ];
 		}
 		else
 		{

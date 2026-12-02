@@ -292,6 +292,9 @@ typedef struct {
 	uint8_t *pui8_cr;
 	int32_t i_pon;
 	int32_t i_temporal_reference;
+	int64_t i64_first_display_field_index; /* number of display fields before this picture */
+	int32_t b_timecode_valid; /* time code of the group this picture starts, when b_timecode_enabled */
+	int32_t rgi_timecode[ 4 ]; /* hours, minutes, seconds, frames */
 	int32_t i_vbv_delay;
 	int32_t i_don;
 	int32_t i_frame_type;
@@ -706,6 +709,11 @@ typedef struct y262_s {
 	int32_t i_current_encoder_don;
 	int32_t i_keyframe_countdown;
 	int32_t i_last_keyframe_temporal_reference;
+	int64_t i64_next_display_field;
+	bool_t b_timecode_enabled;
+	bool_t b_timecode_drop_frame;
+	int32_t i_timecode_nominal_fps;
+	int32_t rgi_timecode_base[ 4 ]; /* hours, minutes, seconds, frames of the first display field */
 	int32_t i_current_eof_pon;
 	int32_t i_current_eof_don;
 	y262_picture_t rgs_buffered_input_pictures[ MAX_BUFFERED_INPUT_PICTURES ];

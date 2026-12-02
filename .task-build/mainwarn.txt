@@ -1,0 +1,94 @@
+src/y262app/main.c:95:30: warning: unused parameter 'p_handle' [-Wunused-parameter]
+   95 | void y262app_error_cb( void *p_handle, int32_t i_code, int8_t *pi8_msg )
+      |                              ^
+src/y262app/main.c:100:31: warning: unused parameter 'p_handle' [-Wunused-parameter]
+  100 | void y262app_result_cb( void *p_handle, int32_t i_result_type, y262_result_t *ps_result )
+      |                               ^
+src/y262app/main.c:164:36: warning: unused parameter 'p_handle' [-Wunused-parameter]
+  164 | int32_t y262app_rcsample_cb( void *p_handle, int32_t i_don, uint8_t *pui8_data, int32_t i_data_length )
+      |                                    ^
+src/y262app/main.c:278:16: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  278 |                         if( sscanf( &pui8_str[ 1 ], "%d", &i_y4m_width ) != 1 )
+      |                                     ^~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:282:36: note: passing argument to parameter here
+  282 | int      sscanf(const char * __restrict, const char * __restrict, ...) __scanflike(2, 3);
+      |                                        ^
+src/y262app/main.c:285:16: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  285 |                         if( sscanf( &pui8_str[ 1 ], "%d", &i_y4m_height ) != 1 )
+      |                                     ^~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:282:36: note: passing argument to parameter here
+  282 | int      sscanf(const char * __restrict, const char * __restrict, ...) __scanflike(2, 3);
+      |                                        ^
+src/y262app/main.c:300:16: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  300 |                         if( strcmp( &rgui8_chroma_format[ 0 ], "420jpeg" ) == 0 || strcmp( &rgui8_chroma_format[ 0 ], "420" ) == 0 ||
+      |                                     ^~~~~~~~~~~~~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_string.h:89:25: note: passing argument to parameter '__s1' here
+   89 | int      strcmp(const char *__s1, const char *__s2);
+      |                             ^
+src/y262app/main.c:300:71: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  300 |                         if( strcmp( &rgui8_chroma_format[ 0 ], "420jpeg" ) == 0 || strcmp( &rgui8_chroma_format[ 0 ], "420" ) == 0 ||
+      |                                                                                            ^~~~~~~~~~~~~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_string.h:89:25: note: passing argument to parameter '__s1' here
+   89 | int      strcmp(const char *__s1, const char *__s2);
+      |                             ^
+src/y262app/main.c:301:13: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  301 |                                 strcmp( &rgui8_chroma_format[ 0 ], "420mpeg2" ) == 0 || strcmp( &rgui8_chroma_format[ 0 ], "420paidv" ) == 0 )
+      |                                         ^~~~~~~~~~~~~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_string.h:89:25: note: passing argument to parameter '__s1' here
+   89 | int      strcmp(const char *__s1, const char *__s2);
+      |                             ^
+src/y262app/main.c:301:69: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  301 |                                 strcmp( &rgui8_chroma_format[ 0 ], "420mpeg2" ) == 0 || strcmp( &rgui8_chroma_format[ 0 ], "420paidv" ) == 0 )
+      |                                                                                                 ^~~~~~~~~~~~~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_string.h:89:25: note: passing argument to parameter '__s1' here
+   89 | int      strcmp(const char *__s1, const char *__s2);
+      |                             ^
+src/y262app/main.c:305:21: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  305 |                         else if( strcmp( &rgui8_chroma_format[ 0 ], "422" ) == 0 )
+      |                                          ^~~~~~~~~~~~~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_string.h:89:25: note: passing argument to parameter '__s1' here
+   89 | int      strcmp(const char *__s1, const char *__s2);
+      |                             ^
+src/y262app/main.c:309:21: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  309 |                         else if( strcmp( &rgui8_chroma_format[ 0 ], "444" ) == 0 )
+      |                                          ^~~~~~~~~~~~~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_string.h:89:25: note: passing argument to parameter '__s1' here
+   89 | int      strcmp(const char *__s1, const char *__s2);
+      |                             ^
+src/y262app/main.c:321:16: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  321 |                         if( sscanf( &pui8_str[ 1 ], "%d:%d", &i_y4m_fps_num, &i_y4m_fps_denom ) != 2 )
+      |                                     ^~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:282:36: note: passing argument to parameter here
+  282 | int      sscanf(const char * __restrict, const char * __restrict, ...) __scanflike(2, 3);
+      |                                        ^
+src/y262app/main.c:328:16: warning: passing 'uint8_t *' (aka 'unsigned char *') to parameter of type 'const char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  328 |                         if( sscanf( &pui8_str[ 1 ], "%d:%d", &i_y4m_ar_num, &i_y4m_ar_denom ) != 2 )
+      |                                     ^~~~~~~~~~~~~~
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:282:36: note: passing argument to parameter here
+  282 | int      sscanf(const char * __restrict, const char * __restrict, ...) __scanflike(2, 3);
+      |                                        ^
+src/y262app/main.c:228:10: warning: variable 'i_y4m_interlaced' set but not used [-Wunused-but-set-variable]
+  228 |         int32_t i_y4m_interlaced;
+      |                 ^
+src/y262app/main.c:668:15: warning: assigning to 'int8_t *' (aka 'signed char *') from 'char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  668 |                         pi8_infile = rgpi8_argv[ ++i_idx ];
+      |                                    ^ ~~~~~~~~~~~~~~~~~~~~~
+src/y262app/main.c:791:16: warning: assigning to 'int8_t *' (aka 'signed char *') from 'char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  791 |                         pi8_outfile = rgpi8_argv[ ++i_idx ];
+      |                                     ^ ~~~~~~~~~~~~~~~~~~~~~
+src/y262app/main.c:795:18: warning: assigning to 'int8_t *' (aka 'signed char *') from 'char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  795 |                         pi8_reconfile = rgpi8_argv[ ++i_idx ];
+      |                                       ^ ~~~~~~~~~~~~~~~~~~~~~
+src/y262app/main.c:799:14: warning: assigning to 'int8_t *' (aka 'signed char *') from 'char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  799 |                         pi8_mp_in = rgpi8_argv[ ++i_idx ];
+      |                                   ^ ~~~~~~~~~~~~~~~~~~~~~
+src/y262app/main.c:803:15: warning: assigning to 'int8_t *' (aka 'signed char *') from 'char *' converts between pointers to integer types where one is of the unique plain 'char' type and the other is not [-Wpointer-sign]
+  803 |                         pi8_mp_out = rgpi8_argv[ ++i_idx ];
+      |                                    ^ ~~~~~~~~~~~~~~~~~~~~~
+src/y262app/main.c:1138:11: warning: unused variable 'rgui8_user_data' [-Wunused-variable]
+ 1138 |                 uint8_t rgui8_user_data[ 100 ];
+      |                         ^~~~~~~~~~~~~~~
+src/y262app/main.c:645:32: warning: variable 'i64_input_frac_picture_duration' set but not used [-Wunused-but-set-variable]
+  645 |         int64_t i64_input_frac_ticks, i64_input_frac_picture_duration;
+      |                                       ^
+21 warnings generated.

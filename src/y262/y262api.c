@@ -105,6 +105,8 @@ void *y262_create( y262_configuration_t *ps_config )
 	ps_config->b_qscale_type = 1;
 	ps_config->b_mpeg1 = FALSE;
 	ps_config->b_cbr_padding = FALSE;
+	ps_config->b_timecode_enabled = FALSE;
+	ps_config->b_timecode_drop_frame = FALSE;
 
 	ps_y262 = ( y262_t * )y262_alloc( sizeof( y262_t ) );
 
@@ -499,6 +501,20 @@ int32_t y262_initialize( void *p_y262, y262_configuration_t *ps_config )
 			return Y262_INIT_ERROR_PFRAMERATE;
 		}
 	}
+	if( ps_config->b_timecode_enabled )
+	{
+		int32_t i_nominal_fps;
+
+		i_nominal_fps = y262_timecode_nominal_fps_for_frame_rate_code(
+			ps_config->i_pulldown_frame_rate_code ? ps_config->i_pulldown_frame_rate_code : ps_config->i_frame_rate_code );
+		if( i_nominal_fps == 0 ||
+			y262_timecode_is_valid( i_nominal_fps, ps_config->b_timecode_drop_frame,
+				ps_config->i_timecode_hours, ps_config->i_timecode_minutes,
+				ps_config->i_timecode_seconds, ps_config->i_timecode_frames ) != 0 )
+		{
+			return Y262_INIT_ERROR_TIMECODE;
+		}
+	}
 	if( ps_config->i_aspect_ratio_information < 1 || ps_config->i_aspect_ratio_information > 4 && !ps_config->b_mpeg1 )
 	{
 		return Y262_INIT_ERROR_ASPECT;
@@ -698,6 +714,19 @@ int32_t y262_initialize( void *p_y262, y262_configuration_t *ps_config )
 	ps_y262->b_closed_gop = ps_config->b_closed_gop;
 	ps_y262->i_keyframe_countdown = 0;
 	ps_y262->i_last_keyframe_temporal_reference = 0;
+
+	ps_y262->b_timecode_enabled = !!ps_config->b_timecode_enabled;
+	ps_y262->b_timecode_drop_frame = !!ps_config->b_timecode_drop_frame;
+	ps_y262->i_timecode_nominal_fps = y262_timecode_nominal_fps_for_frame_rate_code( ps_y262->i_sequence_pulldown_frame_rate_code );
+	if( ps_y262->i_timecode_nominal_fps == 0 )
+	{
+		ps_y262->i_timecode_nominal_fps = y262_timecode_nominal_fps_for_frame_rate_code( ps_y262->i_sequence_frame_rate_code );
+	}
+	ps_y262->rgi_timecode_base[ 0 ] = ps_config->i_timecode_hours;
+	ps_y262->rgi_timecode_base[ 1 ] = ps_config->i_timecode_minutes;
+	ps_y262->rgi_timecode_base[ 2 ] = ps_config->i_timecode_seconds;
+	ps_y262->rgi_timecode_base[ 3 ] = ps_config->i_timecode_frames;
+	ps_y262->i64_next_display_field = 0;
 	if( ps_y262->b_sequence_mpeg1 )
 	{
 		ps_y262->rgi_fcode[ 0 ][ 0 ] = ps_config->rgi_fcode[ 0 ];
@@ -1192,13 +1221,17 @@ int32_t y262_push_input_picture( void *p_y262, y262_input_picture_t *ps_picture,
 			ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].b_repeat_first_field = FALSE;
 		}
 		ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].b_top_field_first = ( ps_y262->i_current_input_field & 1 ) ? FALSE : TRUE;
+		ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].i64_first_display_field_index = ps_y262->i64_next_display_field;
+		ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].b_timecode_valid = FALSE;
 		if( ps_picture->i_frame_structure == Y262_INPUT_PICTURE_FRAME_PROGRESSIVE_REPEAT )
 		{
 			ps_y262->i_current_input_field += 3;
+			ps_y262->i64_next_display_field += 3;
 		}
 		else
 		{
 			ps_y262->i_current_input_field += 2;
+			ps_y262->i64_next_display_field += 2;
 		}
 
 		if( ps_y262->b_multithreading )

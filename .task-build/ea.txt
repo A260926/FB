@@ -1,0 +1,5 @@
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==73465==ERROR: AddressSanitizer: SEGV on unknown address 0x0000000001d0 (pc 0x000100a93210 bp 0x00016f36dc90 sp 0x00016f36dc60 T0)
+==73465==The signal is caused by a READ memory access.
+==73465==Hint: address points to the zero page.

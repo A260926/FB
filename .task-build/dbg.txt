@@ -1,0 +1,2 @@
+fprintf( stderr, "GOPDBG tc=%d base=%d,%d,%d,%d group=%d pon=%d fields=%lld valid=%d\n", ps_context->b_timecode_enabled, ps_context->rgi_timecode_base[0], ps_context->rgi_timecode_base[1], ps_context->rgi_timecode_base[2], ps_context->rgi_timecode_base[3], 
+ps_context->ps_input_picture->b_timecode_valid, ps_context->ps_input_picture->i_pon, (long long)ps_context->ps_input_picture->i64_first_display_field_index, ps_context->ps_input_picture->b_timecode_valid );

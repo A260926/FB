@@ -71,11 +71,13 @@ Sample output:
         -intermat <textfile>:  use the 64 numbers in the file as inter matrix
         -videoformat <fmt>  :  pal, secam, ntsc, 709 or unknown
         -mpeg1              :  output mpeg1 instead mpeg2, constraints apply
+        -start_tc <tc>      :  gop start time code HH:MM:SS:FF ( HH:MM:SS;FF for drop frame )
 ```
 
-Notes about -in, you can specify "-" if you want to pipe the yuv into the application. The yuv format of the input should match -chromaf.
-It can also be in .y4m format. Settings detected in a .y4m can be overridden by giving the specific option after -in.
+Notes about -in, you can specify "-" if you want to pipe the yuv into the application. The yuv format of the input should match -chromaf. Settings detected in a .y4m can be overridden by giving the specific option after -in.
 So for example "-in foreman_cif.yuv -frcode 1" will override the 25Hz from the foreman_cif.y4m with 23.976024Hz. Mpeg2 limitations apply.
+
+The optional -start_tc sets the time code written into each GOP header. It belongs to the first displayed field of the first input picture and advances with the on-screen field cadence ( one frame label per accumulated pair of display fields, rounded down on a repeated field's half frame ). Each GOP is labelled with the time code of its first presented picture, i.e. the picture with temporal_reference 0, which in an open GOP may follow the I frame in decode order. Use HH:MM:SS:FF for non drop frame numbering, or HH:MM:SS;FF to enable 29.97/59.94 drop frame numbering ( labels 00/01 are skipped at each non tenth minute, 00..03 at 59.94) and wrap at 24 hours. Without -start_tc the historical GOP time code behaviour is unchanged.
 
 
 Example: So to encode something you call it like so:

@@ -52,6 +52,7 @@ set(liby262_sources_basic
     ${CMAKE_CURRENT_SOURCE_DIR}/ratectrl.h
     ${CMAKE_CURRENT_SOURCE_DIR}/tables.h
     ${CMAKE_CURRENT_SOURCE_DIR}/threads.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/timecode.h
     ${CMAKE_CURRENT_SOURCE_DIR}/transform.h
     ${CMAKE_CURRENT_SOURCE_DIR}/transform_x86.h
     ${CMAKE_CURRENT_SOURCE_DIR}/types.h
@@ -66,6 +67,7 @@ set(liby262_sources_basic
     ${CMAKE_CURRENT_SOURCE_DIR}/ratectrl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/tables.c
     ${CMAKE_CURRENT_SOURCE_DIR}/threads.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/timecode.c
     ${CMAKE_CURRENT_SOURCE_DIR}/transform.c
     ${CMAKE_CURRENT_SOURCE_DIR}/y262.c
     ${CMAKE_CURRENT_SOURCE_DIR}/y262api.c

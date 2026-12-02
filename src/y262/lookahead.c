@@ -355,6 +355,7 @@ void y262_process_lookahead_internal( y262_t *ps_y262 )
 	if( ps_pic->i_frame_type == PICTURE_CODING_TYPE_I )
 	{
 		ps_y262->i_last_keyframe_temporal_reference = i_next_pon;
+		ps_pic->b_timecode_valid = FALSE;
 	}
 
 	ps_pic->i_temporal_reference = ps_pic->i_pon - ps_y262->i_last_keyframe_temporal_reference;
@@ -364,6 +365,32 @@ void y262_process_lookahead_internal( y262_t *ps_y262 )
 		*pi_null = 0;
 	}
 	ps_pic->i_temporal_reference = MAX( 0, ps_pic->i_temporal_reference ); /* if stream ends in a keyframe i_next_pon points past end behind the keyframe */
+
+	if( ps_y262->b_timecode_enabled && ps_pic->i_frame_type == PICTURE_CODING_TYPE_I )
+	{
+		y262_picture_t *ps_group_start;
+		int64_t i64_first_display_field, i64_timecode_offset;
+
+		/*
+		the group's first presented picture is the picture with temporal_reference 0.
+		it is the picture pon - temporal_reference, which in an open gop trails the
+		group I frame in decode order.
+		*/
+		ps_group_start = &ps_y262->rgs_buffered_input_pictures[
+			y262_get_input_frame_pon( ps_y262, ps_pic->i_pon - ps_pic->i_temporal_reference ) ];
+		i64_first_display_field = ps_group_start->i64_first_display_field_index;
+		/* one time code frame label per accumulated pair of display fields, rounded down on the half frame */
+		i64_timecode_offset = i64_first_display_field / 2;
+		if( y262_timecode_advance( ps_y262->i_timecode_nominal_fps, ps_y262->b_timecode_drop_frame,
+			ps_y262->rgi_timecode_base[ 0 ], ps_y262->rgi_timecode_base[ 1 ],
+			ps_y262->rgi_timecode_base[ 2 ], ps_y262->rgi_timecode_base[ 3 ],
+			i64_timecode_offset,
+			&ps_pic->rgi_timecode[ 0 ], &ps_pic->rgi_timecode[ 1 ],
+			&ps_pic->rgi_timecode[ 2 ], &ps_pic->rgi_timecode[ 3 ] ) == 0 )
+		{
+			ps_pic->b_timecode_valid = TRUE;
+		}
+	}
 
 	i_forward_ref_pon = ps_pic->i_don - 1;
 	i_backward_ref_pon = i_next_ref;
