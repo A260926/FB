@@ -1,0 +1,158 @@
+[
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/arm/cpu_features.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/arm/cpu_features.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/arm/cpu_features.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/arm/cpu_features.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/utils.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/utils.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/utils.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/utils.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/x86/cpu_features.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/x86/cpu_features.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/x86/cpu_features.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/x86/cpu_features.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/deflate_compress.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/deflate_compress.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/deflate_compress.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/deflate_compress.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/deflate_decompress.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/deflate_decompress.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/deflate_decompress.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/deflate_decompress.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/adler32.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/adler32.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/adler32.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/adler32.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/zlib_compress.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/zlib_compress.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/zlib_compress.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/zlib_compress.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/zlib_decompress.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/zlib_decompress.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/zlib_decompress.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/zlib_decompress.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/crc32.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/crc32.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/crc32.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/crc32.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/gzip_compress.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/gzip_compress.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/gzip_compress.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/gzip_compress.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate",
+  "command": "/usr/bin/cc  -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=gnu11 -fPIC -Wall -Wdeclaration-after-statement -Wimplicit-fallthrough -Wmissing-field-initializers -Wmissing-prototypes -Wpedantic -Wshadow -Wstrict-prototypes -Wundef -Wvla -o CMakeFiles/libdeflate_static.dir/lib/gzip_decompress.c.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/gzip_decompress.c",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate/lib/gzip_decompress.c",
+  "output": "vendor/libdeflate/CMakeFiles/libdeflate_static.dir/lib/gzip_decompress.c.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexCache.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexCache.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexCache.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexCache.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexFilters.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexFilters.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexFilters.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexFilters.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexHalf.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexHalf.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexHalf.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexHalf.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexReader.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexReader.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexReader.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexReader.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexSeparableFilter.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexSeparableFilter.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexSeparableFilter.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexSeparableFilter.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexSeparableKernel.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexSeparableKernel.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexSeparableKernel.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexSeparableKernel.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexTriangleFilter.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexTriangleFilter.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexTriangleFilter.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexTriangleFilter.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexTriangleKernel.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexTriangleKernel.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexTriangleKernel.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexTriangleKernel.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexUtils.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexUtils.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexUtils.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexUtils.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/vendor/libdeflate -O3 -DNDEBUG -std=c++17 -fPIC -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/Ptex_static.dir/PtexWriter.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexWriter.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex/PtexWriter.cpp",
+  "output": "src/ptex/CMakeFiles/Ptex_static.dir/PtexWriter.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/utils",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -DPTEX_VER=\"\\\"v2.4.X (01fabe4a857683c08b7c9368f617e850292c0ec3)\\\"\" -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -O3 -DNDEBUG -std=c++17 -fPIE -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/ptxinfo.dir/ptxinfo.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/utils/ptxinfo.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/utils/ptxinfo.cpp",
+  "output": "src/utils/CMakeFiles/ptxinfo.dir/ptxinfo.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -O3 -DNDEBUG -std=c++17 -fPIE -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/wtest.dir/wtest.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/wtest.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/wtest.cpp",
+  "output": "src/tests/CMakeFiles/wtest.dir/wtest.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -O3 -DNDEBUG -std=c++17 -fPIE -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/rtest.dir/rtest.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/rtest.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/rtest.cpp",
+  "output": "src/tests/CMakeFiles/rtest.dir/rtest.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -O3 -DNDEBUG -std=c++17 -fPIE -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/ftest.dir/ftest.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/ftest.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/ftest.cpp",
+  "output": "src/tests/CMakeFiles/ftest.dir/ftest.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests",
+  "command": "/usr/bin/c++ -DPTEX_STATIC -I/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/ptex -O3 -DNDEBUG -std=c++17 -fPIE -fvisibility=hidden -Wall -Wextra -pedantic -Wvolatile -o CMakeFiles/halftest.dir/halftest.cpp.o -c /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/halftest.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/halftest.cpp",
+  "output": "src/tests/CMakeFiles/halftest.dir/halftest.cpp.o"
+}
+]

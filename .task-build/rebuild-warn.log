@@ -1,0 +1,19 @@
+[ 36%] Built target libdeflate_static
+[ 42%] Building CXX object src/ptex/CMakeFiles/Ptex_static.dir/PtexFilters.cpp.o
+[ 42%] Building CXX object src/ptex/CMakeFiles/Ptex_static.dir/PtexSeparableFilter.cpp.o
+warning: unknown warning option '-Wvolatile' [-Wunknown-warning-option]
+warning: unknown warning option '-Wvolatile' [-Wunknown-warning-option]
+1 warning generated.
+1 warning generated.
+[ 45%] Linking CXX static library libPtex.a
+[ 69%] Built target Ptex_static
+[ 75%] Linking CXX executable wtest
+[ 75%] Linking CXX executable ptxinfo
+[ 81%] Built target ptxinfo
+[ 81%] Built target wtest
+[ 87%] Linking CXX executable rtest
+[ 87%] Linking CXX executable ftest
+[ 93%] Built target rtest
+[ 93%] Built target ftest
+[ 96%] Linking CXX executable halftest
+[100%] Built target halftest

@@ -1,0 +1,12 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/vendor/libdeflate/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/ptex/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/utils/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/build/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

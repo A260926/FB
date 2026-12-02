@@ -1,0 +1,87 @@
+Start testing: Dec 03 03:50 JST
+----------------------------------------------------------
+1/4 Testing: wtest
+1/4 Test: wtest
+Command: "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/wtest"
+Directory: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests
+"wtest" start time: Dec 03 03:50 JST
+Output:
+----------------------------------------------------------
+<end of output>
+Test time =   0.25 sec
+----------------------------------------------------------
+Test Passed.
+"wtest" end time: Dec 03 03:50 JST
+"wtest" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/4 Testing: rtest
+2/4 Test: rtest
+Command: "/opt/homebrew/bin/cmake" "-DOUT=/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/rtest.out" "-DDATA=/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/rtestok.dat" "-DCMD=/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/rtest" "-P" "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/compare_test.cmake"
+Directory: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests
+"rtest" start time: Dec 03 03:50 JST
+Output:
+----------------------------------------------------------
+Run /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/rtest to produce: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/rtest.out and compare with: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/rtestok.dat
+<end of output>
+Test time =   0.28 sec
+----------------------------------------------------------
+Test Passed.
+"rtest" end time: Dec 03 03:50 JST
+"rtest" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/4 Testing: ftest
+3/4 Test: ftest
+Command: "/opt/homebrew/bin/cmake" "-DOUT=/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/ftest.out" "-DDATA=/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/ftestok.dat" "-DCMD=/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/ftest" "-P" "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/compare_test.cmake"
+Directory: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests
+"ftest" start time: Dec 03 03:50 JST
+Output:
+----------------------------------------------------------
+Run /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/ftest to produce: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/ftest.out and compare with: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/src/tests/ftestok.dat
+<end of output>
+Test time =   0.27 sec
+----------------------------------------------------------
+Test Passed.
+"ftest" end time: Dec 03 03:50 JST
+"ftest" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/4 Testing: halftest
+4/4 Test: halftest
+Command: "/Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests/halftest"
+Directory: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build/src/tests
+"halftest" start time: Dec 03 03:50 JST
+Output:
+----------------------------------------------------------
+Float/double compatibility...
+Float/double compatibility passed
+
+Spot checks...
+Spot checks passed
+
+Bidirectional conversion...
+Bidirectional conversion passed
+
+Infinity conversion...
+Infinity conversion passed
+
+Nan conversion...
+Nan conversion passed
+
+Overflow...
+Overflow passed
+
+Rounding...
+Rounding passed
+
+halftest: all tests passed.
+<end of output>
+Test time =   0.26 sec
+----------------------------------------------------------
+Test Passed.
+"halftest" end time: Dec 03 03:50 JST
+"halftest" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 03 03:50 JST

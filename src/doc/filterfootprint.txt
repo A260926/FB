@@ -96,4 +96,59 @@ Given texture coordinates s and t:
 
 </div>
 
+\section filterderivatives Analytic value derivatives (bump/normal mapping)
+
+For displacement and bump-mapping materials, the bilinear filter can also
+return the analytic derivatives of the filtered value with respect to the
+starting face normalized coordinates:
+
+\code
+bool PtexFilter::evalWithDerivatives(PtexTexture* tx,
+                                    const PtexFilter::Options& opts,
+                                    float* value, float* du, float* dv,
+                                    int firstchan, int nchannels,
+                                    int faceid, float u, float v,
+                                    float uw1, float vw1,
+                                    float uw2, float vw2,
+                                    float width = 1, float blur = 0);
+\endcode
+
+The instance method of the same name on PtexFilter is the virtual entry
+point; the static overload is the drop-in counterpart of
+PtexFilter::eval().  Only quad textures with the f_bilinear filter are
+supported; every other mesh/filter combination returns false and zeroes
+the nchannels entries of value, du and dv.  The derivatives are computed
+analytically inside the same separable filtering chain used by eval()
+(cross-face blending, corners, subfaces, border modes, resolution
+selection and tiled storage); the footprint, width, blur and options are
+held fixed and the discrete level selection is not differentiated.
+
+The returned du/dv are the partial derivatives of the filtered value with
+respect to the starting face normalized u and v coordinates, expressed in
+that face's basis.  At a bilinear pixel-grid knot the right derivative of
+the floor-selected interval is used, and a zero-weight tap still
+contributes its derivative.  With efm_tanvec the vector channels are
+rotated exactly as in eval() and the du/dv vectors receive the same
+rotation, so all three outputs share the starting face tangent basis.
+
+A height field h(u,v) (channel 0) yields dh/du and dh/dv.  Given the
+surface tangents Tu = dP/du and Tv = dP/dv of the starting face and the
+geometric normal N = normalize(cross(Tu, Tv)), a bumped normal is built
+from the height gradient:
+
+\code
+float h, dhdu, dhdv;
+bool ok = PtexFilter::evalWithDerivatives(tx, opts,
+                                          &h, &dhdu, &dhdv,
+                                          0, 1, faceid, u, v,
+                                          uw, 0.0f, 0.0f, vw);
+if (ok) {
+    Vec3 grad = Tu * (dhdu * bumpScale) + Tv * (dhdv * bumpScale);
+    Vec3 bumpedNormal = (N - grad).normalized();
+}
+\endcode
+
+See the PtexFilter::evalWithDerivatives() API documentation in Ptexture.h
+for the full parameter description and a complete self-contained example.
+
 */

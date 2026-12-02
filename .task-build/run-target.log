@@ -1,0 +1,11 @@
+-- Configuring done (0.1s)
+-- Generating done (0.5s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build
+[ 36%] Built target libdeflate_static
+[ 69%] Built target Ptex_static
+[ 81%] Built target wtest
+[ 81%] Built target ptxinfo
+[ 93%] Built target ftest
+[ 93%] Built target rtest
+[100%] Built target halftest
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.2wXJeB25r9: Operation not permitted

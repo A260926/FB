@@ -1,0 +1,51 @@
+-- Configuring done (0.1s)
+-- Generating done (0.4s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build
+[ 36%] Built target libdeflate_static
+[ 69%] Built target Ptex_static
+[ 81%] Built target wtest
+[ 81%] Built target ptxinfo
+[ 93%] Built target rtest
+[ 93%] Built target ftest
+[100%] Built target halftest
+  [local_formula] points=20 checks=120 maxValErr=1.19e-07 maxDuRel=1.94e-07 maxDvRel=3.72e-07
+CASE local bilinear_double_reference checks=262
+CASE local knot_zero_weight_tap checks=15
+  [local_borders] channel-checks=42
+CASE local border_modes checks=153
+CASE local data_types_uint8 checks=23
+CASE local constant_neighborhood checks=56
+GROUP local cases=5 checks=509 COMPLETE
+  [topo_rot] f0-interior        val=(0.4650,0.6240,0.1806) du=(0.8000,0.3200,0.1600) dv=(0.4000,0.9600,0.2400)
+  [topo_rot] f0-right-rot3      val=(0.7877,0.4309,0.2306) du=(-3.8800,-11.9600,-0.6400) dv=(0.2128,1.0752,0.1392)
+  [topo_rot] f0-corner-walk     val=(0.7068,0.0223,0.1777) du=(-0.7184,-13.9056,1.0624) dv=(0.2128,1.0752,0.1392)
+  [topo_rot] f1-interior        val=(0.9850,0.8460,0.2790) du=(1.6000,0.6400,0.3200) dv=(0.8000,1.9200,0.4800)
+  [topo_rot] f1-bottom-cross    val=(0.5259,0.4773,0.1794) du=(1.4848,0.4528,0.2192) dv=(11.9600,-3.8800,-0.6400)
+  [topo_rot] worst normalized FD disagreement=0.006
+CASE topology rotated_adjacency_tanvec checks=101
+  [topo_sub] main->sub-cross    val=(0.9231,0.5574,0.1745) du=(-5.6400,1.4400,-1.5787) dv=(-0.0000,0.9840,0.1312)
+  [topo_sub] main-interior      val=(0.4050,0.6450,0.1400) du=(1.2000,0.0000,0.1600) dv=(0.0000,1.2000,0.1600)
+  [topo_sub] sub->main-cross    val=(0.3120,0.3480,0.0306) du=(-14.4000,2.4000,-2.7200) dv=(0.2624,1.0880,0.0576)
+  [topo_sub] sub-interior       val=(0.5250,0.5250,0.0352) du=(0.8000,0.3200,0.0750) dv=(0.3200,0.8000,0.0750)
+  [topo_sub] sub-knot           val=(0.3750,0.4650,0.0211) du=(0.8000,0.3200,0.0750) dv=(0.3200,0.8000,0.0450)
+CASE topology main_subface_connection checks=99
+  [topo_tiled] maxValErr=7.40e-08 maxDerErr=7.14e-06
+CASE topology tiled_storage checks=101
+GROUP topology cases=3 checks=301 COMPLETE
+CASE compat unsupported_rejection checks=73
+CASE compat api_instance_channels checks=35
+GROUP compat cases=2 checks=108 COMPLETE
+TARGET_COMPLETE cases=10
+Test project /Volumes/UserFBWorkspace/questions/FS37EFB8E802B1U54437/attempts/20261202T172435845318Z/repo/.task-build
+    Start 1: wtest
+1/4 Test #1: wtest ............................   Passed    0.01 sec
+    Start 2: rtest
+2/4 Test #2: rtest ............................   Passed    0.02 sec
+    Start 3: ftest
+3/4 Test #3: ftest ............................   Passed    0.09 sec
+    Start 4: halftest
+4/4 Test #4: halftest .........................   Passed    0.05 sec
+
+100% tests passed out of 4
+
+Total Test time (real) =   0.18 sec

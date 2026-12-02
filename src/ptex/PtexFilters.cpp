@@ -378,6 +378,19 @@ class PtexBilinearFilter : public PtexSeparableFilter
     PtexBilinearFilter(PtexTexture* tx, const PtexFilter::Options& opts)
         : PtexSeparableFilter(tx, opts) {}
 
+    // Analytic derivatives are supported only by the quad bilinear path.
+    // Other filter classes inherit the PtexFilter default (false + zeroed).
+    virtual bool evalWithDerivatives(float* value, float* du, float* dv,
+                                     int firstchan, int nchannels,
+                                     int faceid, float u, float v,
+                                     float uw1, float vw1, float uw2, float vw2,
+                                     float width, float blur)
+    {
+        return evalBilinearWithDerivatives(value, du, dv, firstchan, nchannels,
+                                           faceid, u, v,
+                                           uw1, vw1, uw2, vw2, width, blur);
+    }
+
  protected:
     virtual void buildKernel(PtexSeparableKernel& k, float u, float v, float uw, float vw,
                              Res faceRes)
@@ -470,6 +483,39 @@ void PtexFilter::eval(PtexTexture* tx, const Options& opts,
         }
         break;
     }
+}
+
+bool PtexFilter::evalWithDerivatives(PtexTexture* tx, const Options& opts,
+                                     float* value, float* du, float* dv,
+                                     int firstchan, int nchannels,
+                                     int faceid, float u, float v,
+                                     float uw1, float vw1, float uw2, float vw2,
+                                     float width, float blur)
+{
+    // Unsupported combinations (non-quad mesh or anything other than the
+    // bilinear filter) must report failure and clear all three outputs.
+    auto clearOutputs = [&]() {
+        for (int i = 0; i < nchannels; ++i) {
+            if (value) value[i] = 0.0f;
+            if (du)    du[i] = 0.0f;
+            if (dv)    dv[i] = 0.0f;
+        }
+    };
+
+    if (!tx || nchannels <= 0) {
+        clearOutputs();
+        return false;
+    }
+    if (tx->meshType() != Ptex::mt_quad || opts.filter != f_bilinear) {
+        clearOutputs();
+        return false;
+    }
+
+    // The quad bilinear filter implements the analytic derivative chain.
+    PtexBilinearFilter filter(tx, opts);
+    return filter.evalWithDerivatives(value, du, dv, firstchan, nchannels,
+                                      faceid, u, v,
+                                      uw1, vw1, uw2, vw2, width, blur);
 }
 
 PTEX_NAMESPACE_END

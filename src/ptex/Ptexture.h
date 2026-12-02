@@ -1001,6 +1001,126 @@ class PtexFilter {
                              int faceid, float u, float v, float uw1, float vw1, float uw2, float vw2,
                              float width=1, float blur=0);
 
+    /* Evaluate a texture with analytic coordinate derivatives (bilinear only)
+
+        This is the derivative-aware counterpart of eval().  In addition to the
+        filtered value it returns the partial derivatives of that value with
+        respect to the normalized (u, v) coordinates of the starting face
+        identified by faceid:
+
+        \f[ du[c] = \partial value[c] / \partial u, \qquad
+            dv[c] = \partial value[c] / \partial v \f]
+
+        The footprint vectors, width, blur, options and texture data are all
+        held fixed while differentiating; the resolution (mip/level) selection
+        follows the same rules as eval() and is not differentiated.  The
+        derivatives are computed analytically inside the production filtering
+        chain (including cross-face edge blending, corner gathering, subface
+        connections, tiled storage and border handling); no offset-coordinate
+        re-evaluation or precomputed difference map is used.
+
+        Only quad-based textures (mt_quad) with the f_bilinear filter are
+        supported.  For any other mesh type or filter type (or invalid
+        arguments) the call returns false and the first nchannels entries of
+        value, du and dv are set to zero.  On success true is returned and
+        value is identical (within floating-point rounding) to eval() with the
+        same arguments.
+
+        Derivative conventions:
+          - At smooth (non-knot) positions the true analytic derivative of the
+            bilinear reconstruction is returned.
+          - At a bilinear pixel-grid knot the right-hand derivative of the
+            interval selected by the existing floor() based kernel build is
+            used, matching the value path's interval choice.  A tap whose
+            weight is exactly zero at such a knot still contributes its
+            derivative.
+          - For m_clamp borders the derivative is zero outside [0,1] along the
+            clamped axis; at the boundary itself the inner-side derivative is
+            returned.
+          - For m_periodic borders the coordinate is reduced modulo one and the
+            derivative is taken on the reduced interval (the periodic seam uses
+            the interval starting at the reduced coordinate).
+          - Constant neighborhoods (flag_nbconstant) return the constant value
+            with zero derivatives.
+          - With efm_tanvec the vector channels are rotated exactly as in eval()
+            for cross-edge pieces; the du/dv channel vectors receive the same
+            rotation so all three outputs are expressed in the starting face's
+            tangent basis.  Channel-component rotation (data) and coordinate
+            derivative attribution are independent transforms.
+
+        The three output buffers must each hold at least nchannels floats and
+        must not overlap.  Valid calls use a legal channel range
+        (0 <= firstchan and firstchan+nchannels <= tx->numChannels()) and
+        finite, bounded coordinates and footprint parameters.
+
+        Example: sample a height field and build a bumped normal.
+        \code
+            struct Vec3 { float x, y, z;
+                Vec3 operator+(const Vec3& o) const { return {x+o.x,y+o.y,z+o.z}; }
+                Vec3 operator-(const Vec3& o) const { return {x-o.x,y-o.y,z-o.z}; }
+                Vec3 operator*(float s) const { return {x*s,y*s,z*s}; }
+                Vec3 cross(const Vec3& o) const {
+                    return { y*o.z-z*o.y, z*o.x-x*o.z, x*o.y-y*o.x }; }
+                Vec3 normalized() const {
+                    float l = std::sqrt(x*x+y*y+z*z);
+                    return l > 0 ? (*this)*(1.0f/l) : Vec3{0,0,1}; }
+            };
+
+            Ptex::String error;
+            PtexPtr<PtexTexture> tx(PtexTexture::open("height.ptx", error));
+            PtexFilter::Options opts(PtexFilter::f_bilinear);
+            opts.noedgeblend = false;
+
+            float height = 0.f, dhdu = 0.f, dhdv = 0.f;
+            // Axis-aligned footprint: one texel wide along each face axis.
+            float uw = 1.0f / tx->getFaceInfo(faceid).res.u();
+            float vw = 1.0f / tx->getFaceInfo(faceid).res.v();
+            // positional args: value, du, dv, firstchan=0, nchannels=1,
+            // faceid, u, v, footprint vectors, then width/blur defaults.
+            bool ok = PtexFilter::evalWithDerivatives(
+                tx, opts, &height, &dhdu, &dhdv,
+                0, 1,
+                faceid, u, v,
+                uw, 0.0f,
+                0.0f, vw);
+            if (ok) {
+                // dP/du and dP/dv are the surface tangents per normalized uv
+                // unit (from the mesh/uv interpolation for this face).
+                Vec3 Tu; // dP/du
+                Vec3 Tv; // dP/dv
+                Vec3 N  = Tu.cross(Tv).normalized();
+                // Height gradient expressed in world tangent units.
+                Vec3 grad = Tu * (dhdu * bumpScale) + Tv * (dhdv * bumpScale);
+                Vec3 bumpedNormal = (N - grad).normalized();
+            }
+        \endcode
+
+        @param tx Texture to evaluate
+        @param opts Filter options (only f_bilinear on mt_quad is supported)
+        @param value Buffer for the filtered value, nchannels floats
+        @param du Buffer for d(value)/d(u_start), nchannels floats
+        @param dv Buffer for d(value)/d(v_start), nchannels floats
+        @param firstchan First channel to evaluate [0..tx->numChannels()-1]
+        @param nchannels Number of channels to evaluate
+        @param faceid Face index [0..tx->numFaces()-1] (the starting face)
+        @param u U coordinate, normalized
+        @param v V coordinate, normalized
+        @param uw1 U filter width 1, normalized
+        @param vw1 V filter width 1, normalized
+        @param uw2 U filter width 2, normalized
+        @param vw2 V filter width 2, normalized
+        @param width scale factor for filter width
+        @param blur amount to add to filter width [0..1]
+        @return true if the derivative path was evaluated, false if the
+                texture/filter combination is unsupported (outputs zeroed)
+    */
+    PTEXAPI static bool evalWithDerivatives(PtexTexture* tx, const Options& opts,
+                                           float* value, float* du, float* dv,
+                                           int firstchan, int nchannels,
+                                           int faceid, float u, float v,
+                                           float uw1, float vw1, float uw2, float vw2,
+                                           float width=1, float blur=0);
+
     /* Construct a filter for the given texture. Deprecated. (use static eval method)
     */
     PTEXAPI static PtexFilter* getFilter(PtexTexture* tx, const Options& opts);
@@ -1032,6 +1152,46 @@ class PtexFilter {
     virtual void eval(float* result, int firstchan, int nchannels,
                       int faceid, float u, float v, float uw1, float vw1, float uw2, float vw2,
                       float width=1, float blur=0) = 0;
+
+    /** Analytic derivative-aware evaluation (see the static
+        evalWithDerivatives() for full semantics).
+
+        The default implementation is provided so that filter subclasses that
+        do not implement derivative evaluation (point, box, gaussian,
+        bicubic, triangle filters and any external PtexFilter subclasses)
+        still compile and report that derivatives are unsupported: all three
+        output buffers are zeroed for nchannels entries and false is
+        returned.  The quad bilinear filter overrides this method with the
+        analytic chain implementation.
+
+        @param value Buffer for the filtered value, nchannels floats
+        @param du Buffer for d(value)/d(u_start), nchannels floats
+        @param dv Buffer for d(value)/d(v_start), nchannels floats
+        @param firstchan First channel to evaluate
+        @param nchannels Number of channels to evaluate
+        @param faceid Starting face index
+        @param u U coordinate of the starting face, normalized
+        @param v V coordinate of the starting face, normalized
+        @param uw1/vw1/uw2/vw2 Footprint vectors
+        @param width Filter width scale
+        @param blur Filter width blur
+        @return true if derivatives were produced, false if unsupported
+    */
+    virtual bool evalWithDerivatives(float* value, float* du, float* dv,
+                                     int firstchan, int nchannels,
+                                     int faceid, float u, float v,
+                                     float uw1, float vw1, float uw2, float vw2,
+                                     float width=1, float blur=0)
+    {
+        (void)firstchan; (void)faceid; (void)u; (void)v;
+        (void)uw1; (void)vw1; (void)uw2; (void)vw2; (void)width; (void)blur;
+        for (int i = 0; i < nchannels; ++i) {
+            if (value) value[i] = 0.0f;
+            if (du)    du[i] = 0.0f;
+            if (dv)    dv[i] = 0.0f;
+        }
+        return false;
+    }
 };
 
 
