@@ -2,3 +2,4 @@
 polypartition_test
 *.o
 *.bmp
+build/

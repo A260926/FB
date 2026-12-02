@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960.000" height="928.638" viewBox="0 0 960.000 928.638" font-family="Helvetica, Arial, sans-serif">
+  <rect x="0" y="0" width="960.000" height="928.638" fill="#ffffff"/>
+  <text x="48.000" y="28.000" font-size="20" font-weight="600" fill="#222">Same notch rotated by 0.73 rad (identical centerline shape)</text>
+  <path d="M 315.092 880.638 L 912.000 346.454 L 644.908 48.000 L 480.000 464.319 L 63.681 299.411 L 48.000 582.184 Z" fill="#f4f1e8" stroke="#2b2b2b" stroke-width="2.200" stroke-linejoin="round"/>
+  <path d="M 912.000 346.454 L 695.981 334.475" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 695.981 334.475 L 578.280 503.248" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 429.041 592.968 L 330.066 610.614" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 330.066 610.614 L 315.092 880.638" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 429.041 592.968 Q 528.015 575.323 578.280 503.248" fill="none" stroke="#1565c0" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 644.908 48.000 L 695.981 334.475" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 63.681 299.411 L 208.558 525.875" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 208.558 525.875 L 330.066 610.614" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 48.000 582.184 L 208.558 525.875" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="912.000" cy="346.454" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="695.981" cy="334.475" r="4.000" fill="#b00020" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="578.280" cy="503.248" r="4.000" fill="#b00020" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="429.041" cy="592.968" r="4.000" fill="#b00020" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="330.066" cy="610.614" r="4.000" fill="#b00020" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="315.092" cy="880.638" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="644.908" cy="48.000" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="63.681" cy="299.411" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="208.558" cy="525.875" r="4.000" fill="#b00020" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="48.000" cy="582.184" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+</svg>

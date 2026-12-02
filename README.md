@@ -98,3 +98,30 @@ Quality of solution: Optimal. A minimum number of convex polygons is produced.
 Example:
 
 ![images/conv_opt.png](images/conv_opt.png)
+
+
+#### Exact polygon centerline (medial axis)
+
+A triangulation-independent centerline / inscribed-circle skeleton module is
+provided in `src/centerline.h` / `src/centerline.cpp` (optional SVG export in
+`src/centerline_svg.h` / `src/centerline_svg.cpp`). It computes the true
+Euclidean-distance medial axis of a simple, hole-free, counter-clockwise
+polygon (3..64 vertices) directly from the original boundary: straight
+angle-bisector segments and exact vertex-to-edge parabolic arcs, each labeled
+with its two nearest original features (edge interior or vertex, with a shared
+vertex counted once), split at every third-feature event and assembled into a
+graph whose shared junctions have one node identity. Query centers and radii by
+arc parameter; a failed build leaves the caller's last result untouched, and
+events too close to resolve in double precision produce an explicit
+`NumericalFailure` instead of merging unrelated branches.
+
+See [CENTERLINE.md](CENTERLINE.md) for the full API, math, and verification
+details. Build and run the self-checking demo (square symmetric fork,
+rectangle constant-radius midline, concave-notch parabola distance audit,
+rotation / start-index / triangulation invariance, rejection and
+result-retention tests, an independent grid-ridge completeness oracle, and
+SVG output into `artifacts/`):
+
+```bash
+bash task_support/centerline_check.sh
+```

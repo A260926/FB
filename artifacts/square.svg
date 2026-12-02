@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960.000" height="960.000" viewBox="0 0 960.000 960.000" font-family="Helvetica, Arial, sans-serif">
+  <rect x="0" y="0" width="960.000" height="960.000" fill="#ffffff"/>
+  <text x="48.000" y="28.000" font-size="20" font-weight="600" fill="#222">Square 4x4: symmetric fork (4 diagonal branches to center)</text>
+  <path d="M 48.000 912.000 L 912.000 912.000 L 912.000 48.000 L 48.000 48.000 Z" fill="#f4f1e8" stroke="#2b2b2b" stroke-width="2.200" stroke-linejoin="round"/>
+  <path d="M 912.000 912.000 L 480.000 480.000" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 480.000 480.000 L 48.000 912.000" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 912.000 48.000 L 480.000 480.000" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 48.000 48.000 L 480.000 480.000" fill="none" stroke="#c0392b" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="912.000" cy="912.000" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="480.000" cy="480.000" r="4.000" fill="#b00020" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="48.000" cy="912.000" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="912.000" cy="48.000" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+  <circle cx="48.000" cy="48.000" r="5.400" fill="#0b6e4f" stroke="#ffffff" stroke-width="1.2"/>
+</svg>
