@@ -5,6 +5,8 @@
  * accompanying file LICENSE for details.
  */
 #include <assert.h>
+#include <float.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,6 +143,7 @@
 
 /* Projection Elements */
 #define ID_PROJECTION_TYPE            0x7671
+#define ID_PROJECTION_PRIVATE         0x7672
 #define ID_PROJECTION_POSE_YAW        0x7673
 #define ID_PROJECTION_POSE_PITCH      0x7674
 #define ID_PROJECTION_POSE_ROLL       0x7675
@@ -326,6 +329,7 @@ struct colour {
 
 struct projection {
   struct ebml_type type;
+  struct ebml_type projection_private;
   struct ebml_type pose_yaw;
   struct ebml_type pose_pitch;
   struct ebml_type pose_roll;
@@ -609,6 +613,7 @@ static struct ebml_element_desc ne_colour_elements[] = {
 
 static struct ebml_element_desc ne_projection_elements[] = {
   E_FIELD_DEFAULT_UINT(ID_PROJECTION_TYPE, struct projection, type, 0),
+  E_FIELD(ID_PROJECTION_PRIVATE, TYPE_BINARY, struct projection, projection_private),
   E_FIELD_DEFAULT_FLOAT(ID_PROJECTION_POSE_YAW, struct projection, pose_yaw, 0.0),
   E_FIELD_DEFAULT_FLOAT(ID_PROJECTION_POSE_PITCH, struct projection, pose_pitch, 0.0),
   E_FIELD_DEFAULT_FLOAT(ID_PROJECTION_POSE_ROLL, struct projection, pose_roll, 0.0),
@@ -4266,4 +4271,444 @@ nestegg_read_total_frames_count(nestegg * context, uint64_t * frames_out)
 
   *frames_out = totalFrames;
   return 0;
+}
+
+/* -----------------------------------------------------------------------
+ * Mono equirectangular projection sampling (RFC 9559 Projection,
+ * ProjectionType 1, version 0 equi ProjectionPrivate).
+ *
+ * The descriptor is a plain value copy so the render side (CPU sampling
+ * or a shader fed with the same fields and formulas) can keep sampling
+ * after the nestegg context is destroyed or the reader seeks.
+ * ----------------------------------------------------------------------- */
+
+#define NE_PROJECTION_MAGIC       0x4E505231U /* 'NPR1' */
+#define NE_PROJECTION_PI          3.14159265358979323846
+#define NE_PROJECTION_EPS         1e-12
+#define NE_PROJECTION_PRIVATE_SIZE 20
+
+/* Wire order of the four 0.32 crop ratios in ProjectionPrivate. */
+enum ne_equi_crop_index {
+  NE_EQUI_CROP_TOP = 0,
+  NE_EQUI_CROP_BOTTOM = 1,
+  NE_EQUI_CROP_LEFT = 2,
+  NE_EQUI_CROP_RIGHT = 3
+};
+
+static int
+ne_projection_finite(double x)
+{
+  /* NaN fails the self comparison; infinities fail the DBL_MAX bound. */
+  return x == x && x >= -DBL_MAX && x <= DBL_MAX;
+}
+
+/* Rotation about the X axis of a right-handed frame (column vectors). */
+static void
+ne_proj_rot_x(double const v[3], double angle, double out[3])
+{
+  double c = cos(angle);
+  double s = sin(angle);
+
+  out[0] = v[0];
+  out[1] = c * v[1] - s * v[2];
+  out[2] = s * v[1] + c * v[2];
+}
+
+/* Rotation about the Y axis of a right-handed frame. */
+static void
+ne_proj_rot_y(double const v[3], double angle, double out[3])
+{
+  double c = cos(angle);
+  double s = sin(angle);
+
+  out[0] = c * v[0] + s * v[2];
+  out[1] = v[1];
+  out[2] = -s * v[0] + c * v[2];
+}
+
+/* Rotation about the Z axis of a right-handed frame. */
+static void
+ne_proj_rot_z(double const v[3], double angle, double out[3])
+{
+  double c = cos(angle);
+  double s = sin(angle);
+
+  out[0] = c * v[0] - s * v[1];
+  out[1] = s * v[0] + c * v[1];
+  out[2] = v[2];
+}
+
+/* Decode the version 0 equi ProjectionPrivate payload: four zero
+   version/flag bytes followed by four big-endian unsigned 0.32 ratios in
+   top, bottom, left, right order.  Each paired sum must be strictly below
+   1 (i.e. the raw fixed-point words sum to less than 2^32). */
+static int
+ne_projection_decode_private(unsigned char const * data, size_t length,
+                             double crops[4])
+{
+  uint32_t raw[4];
+  unsigned int i;
+
+  if (data == NULL || length != NE_PROJECTION_PRIVATE_SIZE)
+    return NESTEGG_PROJECTION_E_INVALID_PRIVATE;
+
+  if ((data[0] | data[1] | data[2] | data[3]) != 0)
+    return NESTEGG_PROJECTION_E_INVALID_PRIVATE;
+
+  for (i = 0; i < 4; ++i) {
+    raw[i] = ((uint32_t) data[4 + 4 * i] << 24) |
+             ((uint32_t) data[5 + 4 * i] << 16) |
+             ((uint32_t) data[6 + 4 * i] << 8) |
+             (uint32_t) data[7 + 4 * i];
+  }
+
+  if ((uint64_t) raw[NE_EQUI_CROP_TOP] + raw[NE_EQUI_CROP_BOTTOM] >=
+          (UINT64_C(1) << 32) ||
+      (uint64_t) raw[NE_EQUI_CROP_LEFT] + raw[NE_EQUI_CROP_RIGHT] >=
+          (UINT64_C(1) << 32))
+    return NESTEGG_PROJECTION_E_INVALID_CROP;
+
+  for (i = 0; i < 4; ++i)
+    crops[i] = (double) raw[i] / 4294967296.0;
+
+  return NESTEGG_PROJECTION_OK;
+}
+
+/* Validate geometry/crops and fill a descriptor from already decoded
+   metadata.  @a private_data may be NULL only when @a private_length is 0;
+   the equi payload is otherwise decoded and validated here. */
+static int
+ne_projection_build(nestegg_projection * projection,
+                    unsigned int width, unsigned int height,
+                    unsigned int pixel_crop_top,
+                    unsigned int pixel_crop_bottom,
+                    unsigned int pixel_crop_left,
+                    unsigned int pixel_crop_right,
+                    double pose_yaw, double pose_pitch, double pose_roll,
+                    unsigned char const * private_data, size_t private_length)
+{
+  double crops[4] = { 0.0, 0.0, 0.0, 0.0 };
+  uint64_t visible_width;
+  uint64_t visible_height;
+  int rc;
+
+  if (!projection)
+    return NESTEGG_PROJECTION_E_ARGUMENT;
+
+  if (width == 0 || height == 0)
+    return NESTEGG_PROJECTION_E_ARGUMENT;
+
+  if (!ne_projection_finite(pose_yaw) ||
+      !ne_projection_finite(pose_pitch) ||
+      !ne_projection_finite(pose_roll))
+    return NESTEGG_PROJECTION_E_INVALID_METADATA;
+
+  /* PixelCrop leaves a non-empty visible rectangle inside the stored raster. */
+  visible_width = (uint64_t) width - pixel_crop_left - pixel_crop_right;
+  visible_height = (uint64_t) height - pixel_crop_top - pixel_crop_bottom;
+  if (pixel_crop_left + pixel_crop_right >= width ||
+      pixel_crop_top + pixel_crop_bottom >= height)
+    return NESTEGG_PROJECTION_E_INVALID_CROP;
+
+  rc = ne_projection_decode_private(private_data, private_length, crops);
+  if (rc != NESTEGG_PROJECTION_OK)
+    return rc;
+
+  memset(projection, 0, sizeof(*projection));
+  projection->magic = NE_PROJECTION_MAGIC;
+  projection->projection_type = NESTEGG_VIDEO_PROJECTION_EQUIRECTANGULAR;
+  projection->pose_yaw_deg = pose_yaw;
+  projection->pose_pitch_deg = pose_pitch;
+  projection->pose_roll_deg = pose_roll;
+  projection->spherical_crop_top = crops[NE_EQUI_CROP_TOP];
+  projection->spherical_crop_bottom = crops[NE_EQUI_CROP_BOTTOM];
+  projection->spherical_crop_left = crops[NE_EQUI_CROP_LEFT];
+  projection->spherical_crop_right = crops[NE_EQUI_CROP_RIGHT];
+  projection->width = width;
+  projection->height = height;
+  projection->pixel_crop_top = pixel_crop_top;
+  projection->pixel_crop_bottom = pixel_crop_bottom;
+  projection->pixel_crop_left = pixel_crop_left;
+  projection->pixel_crop_right = pixel_crop_right;
+  projection->visible_x = pixel_crop_left;
+  projection->visible_y = pixel_crop_top;
+  projection->visible_width = (unsigned int) visible_width;
+  projection->visible_height = (unsigned int) visible_height;
+
+  return NESTEGG_PROJECTION_OK;
+}
+
+int
+nestegg_projection_init(nestegg_projection * projection,
+                        unsigned int width, unsigned int height,
+                        unsigned int pixel_crop_top,
+                        unsigned int pixel_crop_bottom,
+                        unsigned int pixel_crop_left,
+                        unsigned int pixel_crop_right,
+                        double pose_yaw_deg, double pose_pitch_deg,
+                        double pose_roll_deg,
+                        unsigned char const * private_data,
+                        size_t private_length)
+{
+  return ne_projection_build(projection, width, height,
+                             pixel_crop_top, pixel_crop_bottom,
+                             pixel_crop_left, pixel_crop_right,
+                             pose_yaw_deg, pose_pitch_deg, pose_roll_deg,
+                             private_data, private_length);
+}
+
+int
+nestegg_track_projection(nestegg * context, unsigned int track,
+                         nestegg_projection * projection)
+{
+  struct track_entry * entry;
+  nestegg_video_params params;
+  struct ebml_binary private_binary;
+  int has_private;
+
+  if (!context || !projection)
+    return NESTEGG_PROJECTION_E_ARGUMENT;
+
+  entry = ne_find_track_entry(context, track);
+  if (!entry)
+    return NESTEGG_PROJECTION_E_TRACK;
+
+  if (nestegg_track_type(context, track) != NESTEGG_TRACK_VIDEO)
+    return NESTEGG_PROJECTION_E_TRACK;
+
+  if (nestegg_track_video_params(context, track, &params) != 0)
+    return NESTEGG_PROJECTION_E_TRACK;
+
+  /* Scope is mono equirectangular only; stereo layouts and every other
+     projection type (rectangular, cubemap, mesh, unknown) are distinct
+     unsupported layouts. */
+  if (params.stereo_mode != NESTEGG_VIDEO_MONO ||
+      params.projection_type != NESTEGG_VIDEO_PROJECTION_EQUIRECTANGULAR)
+    return NESTEGG_PROJECTION_E_UNSUPPORTED;
+
+  has_private = ne_get_binary(entry->video.projection.projection_private,
+                              &private_binary) == 0;
+  if (!has_private)
+    return NESTEGG_PROJECTION_E_MISSING_PRIVATE;
+
+  return ne_projection_build(projection,
+                             params.width, params.height,
+                             params.crop_top, params.crop_bottom,
+                             params.crop_left, params.crop_right,
+                             params.projection_pose_yaw,
+                             params.projection_pose_pitch,
+                             params.projection_pose_roll,
+                             private_binary.data, private_binary.length);
+}
+
+int
+nestegg_projection_sample_direction(nestegg_projection const * projection,
+                                     double const direction[3],
+                                     nestegg_projection_sample_result * sample)
+{
+  double w[3];
+  double math_frame[3];
+  double rotated[3];
+  double tmp[3];
+  double source[3];
+  double norm_sq;
+  double norm;
+  double yaw_rad;
+  double pitch_rad;
+  double roll_rad;
+  double latitude;
+  double longitude = 0.0;
+  double u_full;
+  double v_full;
+  double u_crop;
+  double v_crop;
+  double u_tex;
+  double v_tex;
+  double left = 0.0;
+  double right = 0.0;
+  double top = 0.0;
+  double bottom = 0.0;
+  double horiz_span;
+  double vert_span;
+  int horizontal_full;
+  int h_covered;
+  int v_covered;
+  int h_boundary = 0;
+  int v_boundary = 0;
+  int is_seam;
+  unsigned int i;
+
+  if (!projection || !direction || !sample)
+    return NESTEGG_PROJECTION_E_ARGUMENT;
+
+  if (projection->magic != NE_PROJECTION_MAGIC)
+    return NESTEGG_PROJECTION_E_ARGUMENT;
+
+  for (i = 0; i < 3; ++i) {
+    if (!ne_projection_finite(direction[i]))
+      return NESTEGG_PROJECTION_E_ARGUMENT;
+  }
+
+  norm_sq = direction[0] * direction[0] +
+            direction[1] * direction[1] +
+            direction[2] * direction[2];
+  if (!(norm_sq > 0.0))
+    return NESTEGG_PROJECTION_E_ARGUMENT;
+  norm = sqrt(norm_sq);
+  w[0] = direction[0] / norm; /* right */
+  w[1] = direction[1] / norm; /* up */
+  w[2] = direction[2] / norm; /* forward */
+
+  /* The API frame (right, up, forward) is left handed as a coordinate
+     triple; perform the Euler chain in the right handed frame
+     (right, up, -forward). */
+  math_frame[0] = w[0];
+  math_frame[1] = w[1];
+  math_frame[2] = -w[2];
+
+  yaw_rad = projection->pose_yaw_deg * NE_PROJECTION_PI / 180.0;
+  pitch_rad = projection->pose_pitch_deg * NE_PROJECTION_PI / 180.0;
+  roll_rad = projection->pose_roll_deg * NE_PROJECTION_PI / 180.0;
+
+  /* Metadata pose chain mapping source directions into the canonical frame
+     is Q = Ry(-yaw) * Rx(+pitch) * Rz(-roll): positive yaw is clockwise
+     about up, positive pitch counter-clockwise about right and positive
+     roll counter-clockwise about forward.  Mapping the caller ray back to
+     the source track applies Q^-1, i.e. Ry(+yaw), then Rx(-pitch), then
+     Rz(+roll), in the standard yaw/pitch/roll order. */
+  ne_proj_rot_y(math_frame, yaw_rad, rotated);
+  ne_proj_rot_x(rotated, -pitch_rad, tmp);
+  ne_proj_rot_z(tmp, roll_rad, rotated);
+
+  /* Back to the (right, up, forward) physical frame. */
+  source[0] = rotated[0];
+  source[1] = rotated[1];
+  source[2] = -rotated[2];
+
+  norm_sq = source[0] * source[0] +
+            source[1] * source[1] +
+            source[2] * source[2];
+  norm = sqrt(norm_sq);
+  source[0] /= norm;
+  source[1] /= norm;
+  source[2] /= norm;
+
+  /* Equirectangular inversion: v grows top-to-bottom, u left-to-right,
+     longitude zero at the image center and increasing toward the right. */
+  {
+    double sy = source[1];
+    if (sy > 1.0)
+      sy = 1.0;
+    else if (sy < -1.0)
+      sy = -1.0;
+    latitude = asin(sy);
+  }
+
+  if (source[1] >= 1.0 - NE_PROJECTION_EPS ||
+      source[1] <= -1.0 + NE_PROJECTION_EPS) {
+    /* Pole: longitude is degenerate; fix the center-column convention. */
+    u_full = 0.5;
+  } else {
+    longitude = atan2(source[0], source[2]);
+    u_full = longitude / (2.0 * NE_PROJECTION_PI) + 0.5;
+  }
+  v_full = 0.5 - latitude / NE_PROJECTION_PI;
+
+  top = projection->spherical_crop_top;
+  bottom = projection->spherical_crop_bottom;
+  left = projection->spherical_crop_left;
+  right = projection->spherical_crop_right;
+
+  horizontal_full = (left == 0.0 && right == 0.0);
+
+  if (horizontal_full) {
+    /* Complete 360 degree longitude: half-open [0,1) convention, the seam
+       direction at +/-180 degrees is reported as u = 0 and the sampler is
+       expected to wrap on u. */
+    h_covered = 1;
+    u_crop = u_full;
+    if (u_crop >= 1.0)
+      u_crop = 0.0;
+  } else {
+    double u_low = left;
+    double u_high = 1.0 - right;
+    double u_use = u_full;
+
+    h_covered = (u_full >= u_low - NE_PROJECTION_EPS &&
+                 u_full <= u_high + NE_PROJECTION_EPS);
+
+    /* The seam has two coordinate representations (u ~ 0 and u ~ 1).
+       When a crop edge coincides with the seam end the direction is still
+       covered through that end; otherwise the seam belongs to the cropped
+       side and must not wrap into the window. */
+    is_seam = (fabs(u_full) <= NE_PROJECTION_EPS ||
+               fabs(u_full - 1.0) <= NE_PROJECTION_EPS);
+    if (is_seam && !h_covered) {
+      double u_alt = (u_full <= 0.5) ? 1.0 : 0.0;
+      if (u_alt >= u_low - NE_PROJECTION_EPS &&
+          u_alt <= u_high + NE_PROJECTION_EPS) {
+        h_covered = 1;
+        u_use = u_alt;
+      }
+    }
+
+    u_crop = (u_use - u_low) / (u_high - u_low);
+    if (h_covered) {
+      if (u_crop < 0.0)
+        u_crop = 0.0;
+      else if (u_crop > 1.0)
+        u_crop = 1.0;
+      if (fabs(u_use - u_low) <= NE_PROJECTION_EPS ||
+          fabs(u_use - u_high) <= NE_PROJECTION_EPS)
+        h_boundary = 1;
+    }
+  }
+
+  {
+    double v_low = top;
+    double v_high = 1.0 - bottom;
+
+    v_covered = (v_full >= v_low - NE_PROJECTION_EPS &&
+                v_full <= v_high + NE_PROJECTION_EPS);
+    v_crop = (v_full - v_low) / (v_high - v_low);
+    if (v_covered) {
+      if (v_crop < 0.0)
+        v_crop = 0.0;
+      else if (v_crop > 1.0)
+        v_crop = 1.0;
+      if (fabs(v_full - v_low) <= NE_PROJECTION_EPS ||
+          fabs(v_full - v_high) <= NE_PROJECTION_EPS)
+        v_boundary = 1;
+    }
+  }
+
+  /* Stage two: the lon/lat-cropped [0,1] domain is rasterized into the
+     container PixelCrop visible rectangle of the stored texture. */
+  horiz_span = (double) projection->visible_width;
+  vert_span = (double) projection->visible_height;
+  u_tex = ((double) projection->visible_x + u_crop * horiz_span) /
+          (double) projection->width;
+  v_tex = ((double) projection->visible_y + v_crop * vert_span) /
+          (double) projection->height;
+
+  sample->u = u_tex;
+  sample->v = v_tex;
+  sample->covered = (h_covered && v_covered) ? 1 : 0;
+  sample->boundary = (sample->covered && (h_boundary || v_boundary)) ? 1 : 0;
+
+  return NESTEGG_PROJECTION_OK;
+}
+
+int
+nestegg_projection_sample(nestegg_projection const * projection,
+                          double right, double up, double forward,
+                          nestegg_projection_sample_result * sample)
+{
+  double direction[3];
+
+  direction[0] = right;
+  direction[1] = up;
+  direction[2] = forward;
+
+  return nestegg_projection_sample_direction(projection, direction, sample);
 }

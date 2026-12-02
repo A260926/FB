@@ -8,6 +8,7 @@
 #define NESTEGG_671cac2a_365d_ed69_d7a3_4491d3538d79
 
 #include <limits.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #if defined(__cplusplus)
@@ -564,6 +565,161 @@ int nestegg_sniff_webm(unsigned char const* buffer, size_t length);
     @retval 0 The file is not a Mkv file.
     @retval 1 The file is a Mkv Mkv. */
 int nestegg_sniff_mkv(unsigned char const * buffer, size_t length);
+
+/** @name Equirectangular projection sampling
+    @{
+
+    These interfaces turn the projection metadata of a mono
+    equirectangular track (RFC 9559 Projection with ProjectionType 1 and
+    the version 0 equi ProjectionPrivate payload defined by the Google
+    Spherical Video V2 equi binary layout) into normalized coordinates in
+    the stored texture.  The same descriptor and mapping are used by the
+    CPU sampling path and by the shader path (the shader evaluates the
+    documented equivalent formulas from the descriptor fields).
+
+    Coordinate conventions:
+    - The caller direction is a world ray in the unrotated image frame:
+      the forward component points at the middle of the unrotated image,
+      the up component points at its top edge and the right component at
+      its right edge.  The vector only defines a direction; it is
+      normalized internally and must be finite and non-zero.
+    - The returned @c u coordinate grows from the left edge of the stored
+      raster to the right edge and @c v grows from the top stored row to
+      the bottom row (raster / CPU origin, row zero is the first decoded
+      row).  A shader using a bottom-left UV origin uses @c uv_gl =
+      (u, 1 - v).
+    - Coordinates are edge based: 0 and 1 are the rectangle edges; texel
+      centers are at (i + 0.5) / N for a sampler that needs them.
+    - With the full 360 degree horizontal range (both horizontal spherical
+      crops zero) longitude is half-open: the seam direction at
+      +/-180 degrees is returned as @c u = 0 and the sampler must wrap on
+      the u axis so the two seam columns are neighbours.  When either
+      horizontal side is cropped the crop window does not wrap and the two
+      ends of the longitude seam are never treated as adjacent pixels.
+    - At the exact poles longitude is degenerate; the implementation
+      assigns the center column (@c u_full = 0.5) and @c v is exactly 0
+      at the north (top) pole and 1 at the south (bottom) pole.
+    - Coverage edges are closed: a ray exactly on a spherical crop edge is
+      covered and maps to the corresponding crop rectangle edge;
+      @c nestegg_projection_sample_result.boundary is set for such rays.
+*/
+
+/** Distinguishable result statuses for projection descriptor construction
+    and sampling. */
+typedef enum {
+  NESTEGG_PROJECTION_OK = 0,                     /**< Success. */
+  NESTEGG_PROJECTION_E_ARGUMENT = 1,            /**< NULL pointer, invalid vector or descriptor. */
+  NESTEGG_PROJECTION_E_TRACK = 2,               /**< No such track or the track is not video. */
+  NESTEGG_PROJECTION_E_UNSUPPORTED = 3,         /**< Layout outside mono equirectangular scope. */
+  NESTEGG_PROJECTION_E_MISSING_PRIVATE = 4,     /**< Equirectangular track has no ProjectionPrivate. */
+  NESTEGG_PROJECTION_E_INVALID_PRIVATE = 5,     /**< ProjectionPrivate payload is malformed. */
+  NESTEGG_PROJECTION_E_INVALID_CROP = 6,         /**< Spherical or PixelCrop values violate constraints. */
+  NESTEGG_PROJECTION_E_INVALID_METADATA = 7     /**< Pose or geometry metadata is unusable (e.g. non-finite). */
+} nestegg_projection_result;
+
+/** An independent, value-only projection description.  All fields are
+    copied from track metadata by #nestegg_track_projection (or supplied
+    to #nestegg_projection_init); the descriptor keeps working after the
+    #nestegg context is destroyed or the reader seeks. */
+typedef struct nestegg_projection {
+  unsigned int magic;                  /**< Internal sanity marker, do not modify. */
+  unsigned int projection_type;        /**< Always #NESTEGG_VIDEO_PROJECTION_EQUIRECTANGULAR. */
+  double pose_yaw_deg;                 /**< PoseYaw in degrees; positive is clockwise about up. */
+  double pose_pitch_deg;               /**< PosePitch in degrees; positive is CCW about right. */
+  double pose_roll_deg;                /**< PoseRoll in degrees; positive is CCW about forward. */
+  double spherical_crop_top;           /**< Top spherical crop fraction (0.32 ratio), [0,1). */
+  double spherical_crop_bottom;        /**< Bottom spherical crop fraction, [0,1). */
+  double spherical_crop_left;          /**< Left spherical crop fraction, [0,1). */
+  double spherical_crop_right;        /**< Right spherical crop fraction, [0,1). */
+  unsigned int width;                  /**< Stored frame width in pixels (PixelWidth). */
+  unsigned int height;                /**< Stored frame height in pixels (PixelHeight). */
+  unsigned int pixel_crop_top;        /**< Container PixelCropTop in pixels. */
+  unsigned int pixel_crop_bottom;      /**< Container PixelCropBottom in pixels. */
+  unsigned int pixel_crop_left;        /**< Container PixelCropLeft in pixels. */
+  unsigned int pixel_crop_right;       /**< Container PixelCropRight in pixels. */
+  unsigned int visible_x;              /**< Visible PixelCrop rectangle left edge, in pixels. */
+  unsigned int visible_y;              /**< Visible PixelCrop rectangle top edge, in pixels. */
+  unsigned int visible_width;          /**< Visible PixelCrop rectangle width in pixels. */
+  unsigned int visible_height;         /**< Visible PixelCrop rectangle height in pixels. */
+} nestegg_projection;
+
+/** Result of mapping one world direction through a projection descriptor. */
+typedef struct nestegg_projection_sample_result {
+  double u;            /**< Normalized stored-texture column, 0 = left raster edge, 1 = right edge.
+                            Valid for sampling when @c covered is non-zero; for an uncovered ray
+                            it holds the extrapolated two-stage coordinate (may be outside [0,1]). */
+  double v;            /**< Normalized stored-texture row, 0 = top stored row, 1 = bottom row. */
+  int covered;         /**< Non-zero when the direction lies inside the material's spherical coverage. */
+  int boundary;        /**< Non-zero when the direction lies on (or within rounding tolerance of) a
+                            spherical crop edge. */
+} nestegg_projection_sample_result;
+
+/** Build a standalone projection descriptor for @a track.
+    The track must be a mono video track using equirectangular projection
+    (ProjectionType 1) with a valid version 0 equi ProjectionPrivate.
+    Rectangular, cubemap and mesh tracks, stereo layouts and non-video
+    tracks are rejected with distinct statuses.  The descriptor is a plain
+    value copy: it remains valid after #nestegg_destroy or any seek.
+    @param context  Stream context initialized by #nestegg_init.
+    @param track    Zero based video track number.
+    @param projection Storage for the descriptor; initialized on success.
+    @retval #NESTEGG_PROJECTION_OK Success.
+    @retval #NESTEGG_PROJECTION_E_ARGUMENT @a context or @a projection is NULL.
+    @retval #NESTEGG_PROJECTION_E_TRACK The track does not exist or is not video.
+    @retval #NESTEGG_PROJECTION_E_UNSUPPORTED The projection/layout is not mono equirectangular.
+    @retval #NESTEGG_PROJECTION_E_MISSING_PRIVATE The equi track lacks ProjectionPrivate.
+    @retval #NESTEGG_PROJECTION_E_INVALID_PRIVATE The ProjectionPrivate payload is malformed.
+    @retval #NESTEGG_PROJECTION_E_INVALID_CROP The crop constraints are violated. */
+int nestegg_track_projection(nestegg * context, unsigned int track,
+                             nestegg_projection * projection);
+
+/** Initialize a projection descriptor from explicit metadata.
+    This is the same validation and decoding used by
+    #nestegg_track_projection, and lets CPU/shader hosts construct the
+    shared description without a demuxer.  @a private_data points at the
+    raw ProjectionPrivate payload (the four zero version/flag bytes
+    followed by four big-endian unsigned 0.32 top/bottom/left/right crop
+    ratios; no EBML id or size).  @a width/@a height are the stored raster
+    dimensions and the pixel crop arguments are the container PixelCrop
+    values in pixels.
+    @retval #NESTEGG_PROJECTION_OK Success.
+    @retval #NESTEGG_PROJECTION_E_ARGUMENT @a projection is NULL or a dimension is zero.
+    @retval #NESTEGG_PROJECTION_E_INVALID_PRIVATE Payload is NULL/empty, length is not 20, or the
+            version/flag prefix is non-zero.
+    @retval #NESTEGG_PROJECTION_E_INVALID_CROP A spherical pair sum is not strictly below 1 or a
+            PixelCrop rectangle is empty/out of range.
+    @retval #NESTEGG_PROJECTION_E_INVALID_METADATA A pose value is not finite. */
+int nestegg_projection_init(nestegg_projection * projection,
+                            unsigned int width, unsigned int height,
+                            unsigned int pixel_crop_top,
+                            unsigned int pixel_crop_bottom,
+                            unsigned int pixel_crop_left,
+                            unsigned int pixel_crop_right,
+                            double pose_yaw_deg, double pose_pitch_deg,
+                            double pose_roll_deg,
+                            unsigned char const * private_data,
+                            size_t private_length);
+
+/** Map one world direction to stored texture sampling coordinates.
+    @param projection Descriptor initialized by #nestegg_track_projection or
+                      #nestegg_projection_init.
+    @param right      Direction component toward the image right.
+    @param up         Direction component toward the image top.
+    @param forward    Direction component toward the image center.
+    @param sample     Storage for the coordinates and coverage state.
+    @retval #NESTEGG_PROJECTION_OK The mapping was computed; check @c sample->covered.
+    @retval #NESTEGG_PROJECTION_E_ARGUMENT @a projection/@a sample is NULL or the vector is
+            non-finite or all zero. */
+int nestegg_projection_sample(nestegg_projection const * projection,
+                               double right, double up, double forward,
+                               nestegg_projection_sample_result * sample);
+
+/** Array form of #nestegg_projection_sample: @a direction[0] is right,
+    @a direction[1] is up and @a direction[2] is forward. */
+int nestegg_projection_sample_direction(nestegg_projection const * projection,
+                                         double const direction[3],
+                                         nestegg_projection_sample_result * sample);
+/** @} */
 
 #if defined(__cplusplus)
 }

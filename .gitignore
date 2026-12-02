@@ -1,0 +1,6 @@
+# Local build artifacts and test binaries produced by task_support scripts.
+.task-build/
+test/regress
+test/dump
+test/indexing
+*.o

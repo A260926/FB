@@ -1,0 +1,5 @@
+id	title	W	H	pix_t	pix_b	pix_l	pix_r	crop_t	crop_b	crop_l	crop_r	yaw	pitch	roll	from_track
+01_full360	Complete 360 degree equirectangular coverage	240	120	0	0	0	0	0	0	0	0	0	0	0	0
+02_partial	Spherical crop only: 180deg x 90deg window	240	120	0	0	0	0	0.25	0.25	0.25	0.25	0	0	0	0
+03_pose3	Yaw 33, pitch -12, roll 18 with full sphere	320	192	0	0	0	0	0	0	0	0	33	-12	18	0
+04_stacked	Spherical crop + PixelCrop + all three poses	320	192	0	0	4	6	0.125	0.0625	0.25	0.0625	33	-12	18	1
