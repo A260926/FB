@@ -14,6 +14,7 @@
 #include "common/zassert.h"
 #include "graph/filtergraph.h"
 #include "graph/graphbuilder.h"
+#include "graph/temporal_graph.h"
 #include "colorspace/colorspace.h"
 #include "depth/depth.h"
 #include "resize/filter.h"
@@ -587,6 +588,126 @@ zimg_error_code_e zimg_filter_graph_process(const zimg_filter_graph *ptr, const 
 	assert_dynamic_type<const zimg::graph::FilterGraph>(ptr)
 		->check_alignment(src_buf, dst_buf)
 		->process(src_buf, dst_buf, tmp, unpack_cb, unpack_user, pack_cb, pack_user);
+	EX_END
+}
+
+void zimg_temporal_graph_free(zimg_temporal_graph *ptr)
+{
+	delete ptr;
+}
+
+zimg_error_code_e zimg_temporal_graph_build(const zimg_image_format *src_format,
+                                            const zimg_image_format *dst_format,
+                                            const zimg_graph_builder_params *params,
+                                            unsigned field,
+                                            unsigned threshold,
+                                            zimg_temporal_graph **out)
+{
+	zassert_d(src_format, "null pointer");
+	zassert_d(dst_format, "null pointer");
+	zassert_d(out, "null pointer");
+
+	try {
+		zimg::graph::GraphBuilder::state src_state{};
+		zimg::graph::GraphBuilder::state dst_state{};
+		zimg::graph::GraphBuilder::params graph_params{};
+
+		std::unique_ptr<zimg::resize::Filter> filters[2];
+
+		std::tie(src_state, dst_state) = import_graph_state(*src_format, *dst_format);
+		if (params)
+			graph_params = import_graph_params(*params, filters);
+
+		std::unique_ptr<zimg::graph::TemporalGraph> graph =
+			zimg::graph::TemporalGraph::create(src_state, dst_state,
+			                                   params ? &graph_params : nullptr,
+			                                   field, static_cast<int>(threshold));
+
+		*out = graph.release();
+		return ZIMG_ERROR_SUCCESS;
+	} catch (...) {
+		const zimg_error_code_e ret = handle_exception(std::current_exception());
+		if (out)
+			*out = nullptr;
+		return ret;
+	}
+}
+
+zimg_error_code_e zimg_temporal_graph_get_tmp_size(const zimg_temporal_graph *ptr, size_t *out)
+{
+	zassert_d(ptr, "null pointer");
+	zassert_d(out, "null pointer");
+
+	EX_BEGIN
+	*out = assert_dynamic_type<const zimg::graph::TemporalGraph>(ptr)->get_tmp_size();
+	EX_END
+}
+
+zimg_error_code_e zimg_temporal_graph_get_input_buffering(const zimg_temporal_graph *ptr, unsigned out[3])
+{
+	zassert_d(ptr, "null pointer");
+	zassert_d(out, "null pointer");
+
+	EX_BEGIN
+	const zimg::graph::TemporalGraph *graph = assert_dynamic_type<const zimg::graph::TemporalGraph>(ptr);
+	out[0] = graph->get_input_buffering(0);
+	out[1] = graph->get_input_buffering(1);
+	out[2] = graph->get_input_buffering(2);
+	EX_END
+}
+
+zimg_error_code_e zimg_temporal_graph_get_output_buffering(const zimg_temporal_graph *ptr, unsigned *out)
+{
+	zassert_d(ptr, "null pointer");
+	zassert_d(out, "null pointer");
+
+	EX_BEGIN
+	*out = assert_dynamic_type<const zimg::graph::TemporalGraph>(ptr)->get_output_buffering();
+	EX_END
+}
+
+zimg_error_code_e zimg_temporal_graph_set_tile_width(zimg_temporal_graph *ptr, unsigned tile_width)
+{
+	zassert_d(ptr, "null pointer");
+
+	EX_BEGIN
+	assert_dynamic_type<zimg::graph::TemporalGraph>(ptr)->set_tile_width(tile_width);
+	EX_END
+}
+
+zimg_error_code_e zimg_temporal_graph_process(const zimg_temporal_graph *ptr,
+                                              const zimg_image_buffer_const *previous,
+                                              const zimg_image_buffer_const *current,
+                                              const zimg_image_buffer_const *next,
+                                              const zimg_image_buffer *dst,
+                                              void *tmp,
+                                              zimg_filter_graph_callback unpack_previous, void *unpack_previous_user,
+                                              zimg_filter_graph_callback unpack_current, void *unpack_current_user,
+                                              zimg_filter_graph_callback unpack_next, void *unpack_next_user,
+                                              zimg_filter_graph_callback pack_cb, void *pack_user)
+{
+	zassert_d(ptr, "null pointer");
+	zassert_d(previous, "null pointer");
+	zassert_d(current, "null pointer");
+	zassert_d(next, "null pointer");
+	zassert_d(dst, "null pointer");
+
+	EX_BEGIN
+	auto prev_buf = import_image_buffer(*previous);
+	auto cur_buf = import_image_buffer(*current);
+	auto next_buf = import_image_buffer(*next);
+	auto dst_buf = import_image_buffer(*dst);
+
+	zimg::graph::TemporalGraph::callback_type unpack_cb[3] = {
+		unpack_previous, unpack_current, unpack_next
+	};
+	void *unpack_user[3] = {
+		unpack_previous_user, unpack_current_user, unpack_next_user
+	};
+
+	assert_dynamic_type<const zimg::graph::TemporalGraph>(ptr)
+		->process(prev_buf, cur_buf, next_buf, dst_buf, tmp,
+		          unpack_cb, unpack_user, pack_cb, pack_user);
 	EX_END
 }
 

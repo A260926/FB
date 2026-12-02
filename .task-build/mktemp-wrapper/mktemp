@@ -1,0 +1,17 @@
+#!/bin/bash
+# Minimal mktemp replacement for sandboxed verification runs where the
+# system mktemp is denied write access to the per-user /var/folders temp.
+# Supports the no-argument form used by task_support/run.sh.
+dir="${TMPDIR:-/tmp}"
+base="tmp"
+if [ "$1" = "-t" ] && [ -n "$2" ]; then
+	base="$2"
+fi
+for _ in $(seq 1 2000); do
+	f="$dir/$base.$$.$RANDOM$RANDOM"
+	if ( set -C; : > "$f" ) 2>/dev/null; then
+		echo "$f"
+		exit 0
+	fi
+done
+exit 1

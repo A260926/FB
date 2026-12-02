@@ -665,6 +665,148 @@ ZIMG_VISIBILITY
 void zimg_graph_builder_params_default(zimg_graph_builder_params *ptr, unsigned version);
 
 /**
+ * Opaque handle to a three-input temporal deinterlacing graph.
+ *
+ * The graph consumes three complete interlaced YUV 4:4:4 frames
+ * (previous, current and next, all described as {@link ZIMG_FIELD_PROGRESSIVE}
+ * because the buffers contain the full physical rows), reconstructs the
+ * missing rows of one selected field of {@code current} with the fixed
+ * motion-adaptive weave rule, and only then runs the ordinary resize,
+ * colorspace and depth conversion described by {@code dst_format} and
+ * {@code params}.
+ *
+ * The handle is immutable configuration and may be used concurrently from
+ * multiple threads as long as each call supplies its own temporary buffer
+ * and output buffer.
+ */
+typedef struct zimg_temporal_graph zimg_temporal_graph;
+
+/**
+ * Delete a temporal graph.
+ *
+ * @param ptr graph handle, may be NULL
+ */
+ZIMG_VISIBILITY
+void zimg_temporal_graph_free(zimg_temporal_graph *ptr);
+
+/**
+ * Create a three-input temporal deinterlacing graph.
+ *
+ * The three source frames share {@code src_format}: same dimensions, pixel
+ * type, depth, range and color description. Only 8-bit byte and 10-bit word
+ * YUV 4:4:4 without alpha are supported, with width at least 4 and an even
+ * height of at least 4. {@code src_format.field_parity} must be
+ * {@link ZIMG_FIELD_PROGRESSIVE}.
+ *
+ * @param[in] src_format format of the three interlaced 4:4:4 input frames
+ * @param[in] dst_format desired progressive output format
+ * @param[in] params existing graph builder parameters, may be NULL for defaults
+ * @param field selected field of {@code current}: 0 selects even physical rows,
+ *              1 selects odd physical rows
+ * @param threshold motion threshold in 8-bit units (0..255); for 10-bit word
+ *                  input it is shifted left by 2 before comparison
+ * @param[out] out set to the new graph handle
+ * @return error code, or {@link ZIMG_ERROR_SUCCESS}
+ */
+ZIMG_VISIBILITY
+zimg_error_code_e zimg_temporal_graph_build(const zimg_image_format *src_format,
+                                            const zimg_image_format *dst_format,
+                                            const zimg_graph_builder_params *params,
+                                            unsigned field,
+                                            unsigned threshold,
+                                            zimg_temporal_graph **out);
+
+/**
+ * Query the temporary buffer size required by a temporal graph.
+ *
+ * The returned size covers both the bounded temporal row caches and the
+ * ordinary spatial conversion workspace. Processing never allocates memory.
+ *
+ * @param ptr graph handle
+ * @param[out] out set to the size in bytes
+ * @return error code
+ */
+ZIMG_VISIBILITY
+zimg_error_code_e zimg_temporal_graph_get_tmp_size(const zimg_temporal_graph *ptr, size_t *out);
+
+/**
+ * Query the minimum number of retained scanlines for each of the three
+ * independent source nodes.
+ *
+ * @param ptr graph handle
+ * @param[out] out array of three row counts, in the order previous, current,
+ *                 next; each value is the number of lines that must be held
+ *                 in the corresponding circular input buffer
+ * @return error code
+ */
+ZIMG_VISIBILITY
+zimg_error_code_e zimg_temporal_graph_get_input_buffering(const zimg_temporal_graph *ptr, unsigned out[3]);
+
+/**
+ * Query the minimum number of lines required in the output buffer.
+ *
+ * @param ptr graph handle
+ * @param[out] out set to the number of scanlines
+ * @return error code
+ */
+ZIMG_VISIBILITY
+zimg_error_code_e zimg_temporal_graph_get_output_buffering(const zimg_temporal_graph *ptr, unsigned *out);
+
+/**
+ * Force the column tile width used when scheduling the graph.
+ *
+ * This is intended for testing tiled/callback execution. A value of 0
+ * restores automatic tile selection. The graph configuration is not
+ * modified in a way that affects concurrent calls; only scheduling of the
+ * handle's internal graph is adjusted before processing.
+ *
+ * @param ptr graph handle
+ * @param tile_width requested tile width in pixels (rounded to 64)
+ * @return error code
+ */
+ZIMG_VISIBILITY
+zimg_error_code_e zimg_temporal_graph_set_tile_width(zimg_temporal_graph *ptr, unsigned tile_width);
+
+/**
+ * Process one set of three interlaced frames and produce one progressive
+ * output frame.
+ *
+ * Each source has its own unpack callback and user pointer; the callbacks
+ * receive row numbers and horizontal spans in the full physical coordinate
+ * system of that source. A single pack callback and user pointer serve the
+ * output. Any callback may be NULL when the corresponding buffer is a fully
+ * allocated plane ({@link ZIMG_BUFFER_MAX} mask).
+ *
+ * @param ptr graph handle
+ * @param[in] previous previous frame buffer
+ * @param[in] current current frame buffer
+ * @param[in] next next frame buffer
+ * @param[out] dst output buffer
+ * @param tmp caller-provided temporary buffer of
+ *             {@link zimg_temporal_graph_get_tmp_size} bytes
+ * @param unpack_previous previous-source unpack callback, may be NULL
+ * @param unpack_previous_user user data for the previous callback
+ * @param unpack_current current-source unpack callback, may be NULL
+ * @param unpack_current_user user data for the current callback
+ * @param unpack_next next-source unpack callback, may be NULL
+ * @param unpack_next_user user data for the next callback
+ * @param pack_cb output pack callback, may be NULL
+ * @param pack_user user data for the pack callback
+ * @return error code
+ */
+ZIMG_VISIBILITY
+zimg_error_code_e zimg_temporal_graph_process(const zimg_temporal_graph *ptr,
+                                              const zimg_image_buffer_const *previous,
+                                              const zimg_image_buffer_const *current,
+                                              const zimg_image_buffer_const *next,
+                                              const zimg_image_buffer *dst,
+                                              void *tmp,
+                                              zimg_filter_graph_callback unpack_previous, void *unpack_previous_user,
+                                              zimg_filter_graph_callback unpack_current, void *unpack_current_user,
+                                              zimg_filter_graph_callback unpack_next, void *unpack_next_user,
+                                              zimg_filter_graph_callback pack_cb, void *pack_user);
+
+/**
  * Create a graph converting the specified formats.
  *
  * Upon failure, a NULL pointer is returned. The function

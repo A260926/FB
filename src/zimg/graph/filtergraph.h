@@ -84,6 +84,8 @@ public:
 
 	std::pair<unsigned, unsigned> get_endpoint_ids(int source_ids[], int sink_ids[]) const noexcept;
 
+	graphengine::SubGraph *get_subgraph() noexcept { return m_subgraph.get(); }
+
 	const graphengine::SubGraph *get_subgraph() const noexcept { return m_subgraph.get(); }
 
 	void set_requires_64b_alignment() { m_requires_64b = true; }
