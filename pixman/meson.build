@@ -102,6 +102,7 @@ pixman_files = files(
   'pixman-timer.c',
   'pixman-trap.c',
   'pixman-utils.c',
+  'pixman-yv12-dest.c',
 )
 
 # Android cpu-features

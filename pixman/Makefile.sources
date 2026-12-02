@@ -29,6 +29,7 @@ libpixman_sources =			\
 	pixman-timer.c			\
 	pixman-trap.c			\
 	pixman-utils.c			\
+	pixman-yv12-dest.c		\
 	$(NULL)
 
 libpixman_headers =			\

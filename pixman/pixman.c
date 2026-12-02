@@ -673,16 +673,33 @@ pixman_image_composite32 (pixman_op_t      op,
      */
     info.op = optimize_operator (op, info.src_flags, info.mask_flags, info.dest_flags);
 
+    info.src_image = src;
+    info.mask_image = mask;
+    info.dest_image = dest;
+
+    /*
+     * PIXMAN_yv12 destinations need the block-aware two-row strip
+     * path: 2x2 chroma blocks are reconstructed from the old planes,
+     * composited through the ordinary iterators/combiners and
+     * committed as a whole after every region fragment.  When the
+     * call is outside the supported scope the function returns FALSE
+     * and the regular dispatch chain below is used unchanged.
+     */
+    if (dest_format == PIXMAN_yv12 &&
+	_pixman_yv12_dest_composite32 (&info, &region, op,
+				       src_x, src_y,
+				       mask_x, mask_y,
+				       dest_x, dest_y))
+    {
+	goto out;
+    }
+
     _pixman_implementation_lookup_composite (
 	get_implementation (), info.op,
 	src_format, info.src_flags,
 	mask_format, info.mask_flags,
 	dest_format, info.dest_flags,
 	&imp, &func);
-
-    info.src_image = src;
-    info.mask_image = mask;
-    info.dest_image = dest;
 
     pbox = pixman_region32_rectangles (&region, &n);
 
@@ -1085,14 +1102,33 @@ pixman_format_supported_source (pixman_format_code_t format)
  * format for a pixman surface used as a destination in
  * rendering.
  *
- * Currently, all pixman_format_code_t values are supported
- * except for the YUV formats.
+ * All pixman_format_code_t values returned by
+ * pixman_format_supported_source() are supported as destinations,
+ * except for PIXMAN_yuy2.
+ *
+ * PIXMAN_yv12 is supported through a dedicated block-aware two-row
+ * strip path (pixman-yv12-dest.c).  The supported scope is
+ * PIXMAN_OP_SRC and PIXMAN_OP_OVER with a solid, PIXMAN_a8r8g8b8 or
+ * PIXMAN_yv12 source and a NULL or PIXMAN_a8 mask, honoring the
+ * existing source/mask transforms, repeat modes and nearest/bilinear
+ * filtering as well as source and destination clip semantics.  The
+ * destination must be a plain YV12 bits image without an alpha map,
+ * custom accessors, dithering or a transform, with positive even
+ * width and height and a positive byte stride that is a multiple of 8
+ * and at least the width.  Each aligned 2x2 chroma block is rebuilt
+ * from the old YUV at call start, composited only on covered pixels,
+ * and committed as a whole after all region fragments of the call:
+ * Y is written per covered pixel with the limited-range encoding,
+ * while U and V are the once-quantized average of the four
+ * unquantized block values; completely untouched blocks and all
+ * padding bytes are preserved.  See docs/yv12-destination.md for
+ * the full rules.
  **/
 PIXMAN_EXPORT pixman_bool_t
 pixman_format_supported_destination (pixman_format_code_t format)
 {
-    /* YUV formats cannot be written to at the moment */
-    if (format == PIXMAN_yuy2 || format == PIXMAN_yv12)
+    /* YUY2 cannot be written to at the moment */
+    if (format == PIXMAN_yuy2)
 	return FALSE;
 
     return pixman_format_supported_source (format);

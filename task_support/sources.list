@@ -28,3 +28,4 @@ pixman/pixman-solid-fill.c
 pixman/pixman-timer.c
 pixman/pixman-trap.c
 pixman/pixman-utils.c
+pixman/pixman-yv12-dest.c

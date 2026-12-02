@@ -696,6 +696,23 @@ _pixman_compute_composite_region32 (pixman_region32_t * region,
 uint32_t *
 _pixman_iter_get_scanline_noop (pixman_iter_t *iter, const uint32_t *mask);
 
+/*
+ * Block-aware two-row strip compositing for PIXMAN_yv12 destinations
+ * (pixman-yv12-dest.c).  Returns TRUE when the call was handled by
+ * the YV12 strip path; FALSE when the supported scope does not match
+ * and the caller should use the ordinary composite dispatch.
+ */
+pixman_bool_t
+_pixman_yv12_dest_composite32 (pixman_composite_info_t *info,
+                              const pixman_region32_t *region,
+                              pixman_op_t               requested_op,
+                              int32_t                   src_x,
+                              int32_t                   src_y,
+                              int32_t                   mask_x,
+                              int32_t                   mask_y,
+                              int32_t                   dest_x,
+                              int32_t                   dest_y);
+
 void
 _pixman_iter_init_bits_stride (pixman_iter_t *iter, const pixman_iter_info_t *info);
 
