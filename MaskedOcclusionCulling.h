@@ -123,6 +123,9 @@ class FrameRecorder;
 
 #endif // #if MOC_RECORDER_ENABLE
 
+#include <cstddef>
+#include <vector>
+
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Masked occlusion culling class
@@ -228,6 +231,68 @@ public:
 		unsigned int mNumTriangles; //!< Maximum number of triangles that may be stored in mPtr
 		unsigned int mTriIdx;       //!< Index of next triangle to be written, clear before calling BinTriangles to start from the beginning of the list
 		float		 *mPtr;         //!< Scratchpad buffer allocated by the host application
+	};
+
+	/*!
+	 * Vertex layout for alpha cutout occluders. Positions are clip space (x,y,z,w), exactly like the
+	 * vertices used by RenderTriangles(), and (u,v) are normalized texture coordinates in the [0,1]
+	 * range. The modelToClipMatrix (if any) transforms xyzw only; texture coordinates are never
+	 * transformed by it.
+	 */
+	struct AlphaVertex
+	{
+		float x, y, z, w;
+		float u, v;
+	};
+
+	/*!
+	 * A single channel, 8 bit, alpha texture. mPixels points to the first byte of the top row and
+	 * rows are mStrideBytes apart (mStrideBytes >= mWidth, so any trailing bytes are padding that is
+	 * never sampled). The texture is borrowed and must remain alive and unmodified for the duration
+	 * of the RenderTrianglesAlpha() / BinTrianglesAlpha() call and, for binned workloads, until
+	 * RenderAlphaTrilist() has finished replaying the list. Both mWidth and mHeight are non zero.
+	 */
+	struct AlphaTextureView
+	{
+		const unsigned char *mPixels;
+		unsigned int         mWidth;
+		unsigned int         mHeight;
+		unsigned int         mStrideBytes;
+	};
+
+	/*!
+	 * One projected, perspective correct alpha triangle as stored in an AlphaTriList. The
+	 * position/coverage data (mIPosX/Y or mPosX/Y plus mPosZ) has the exact same layout as an entry
+	 * of a regular TriList and is replayed by the same rasterizer. The texture coordinates are
+	 * stored as the perspective interpolation attributes u/w, v/w and 1/w of the (possibly clipped)
+	 * vertices; mTexture/mCutoff identify the material the triangle belongs to.
+	 */
+	struct AlphaTri
+	{
+#if PRECISE_COVERAGE != 0
+		int   mIPosX[3], mIPosY[3]; //!< Fixed point screen space vertex coordinates (PRECISE_COVERAGE)
+#else
+		float mPosX[3], mPosY[3];   //!< Floating point screen space vertex coordinates
+#endif
+		float mPosZ[3];             //!< Depth (1/w) at each vertex
+		float mUW[3], mVW[3];       //!< u/w and v/w at each vertex
+		float mInvW[3];             //!< 1/w at each vertex (interpolated u = (u/w)/(1/w))
+		AlphaTextureView mTexture;  //!< Texture descriptor copied by value; the pixels it points to stay owned by the caller and must live until replay ends
+		float mCutoff;              //!< Alpha threshold, a sampled value >= cutoff passes
+	};
+
+	/*!
+	 * Bin list for alpha cutout triangles, filled by BinTrianglesAlpha() and replayed by
+	 * RenderAlphaTrilist(). Storage is managed by standard library containers: BinTrianglesAlpha()
+	 * appends entries and the list may simply be default constructed before binning. Triangles
+	 * already in the list are preserved (binning appends). After binning, the original input
+	 * vertices, indices and modelToClipMatrix may be released; replay only reads this list and the
+	 * borrowed textures. Each bin typically gets its own AlphaTriList, mirroring the regular
+	 * TriList binning workflow.
+	 */
+	struct AlphaTriList
+	{
+		std::vector<AlphaTri> mTris; //!< Projected triangles overlapping this bin
 	};
 
 	/*!
@@ -474,6 +539,54 @@ public:
 	 *          lastRowBinHeight = height - (nBinsH-1)*binHeight;
 	 */
 	virtual void RenderTrilist(const TriList &triList, const ScissorRect *scissor) = 0;
+
+	/*!
+	 * \brief Renders alpha cutout occluder triangles. Equivalent to RenderTriangles(), except that
+	 *        coverage is the intersection of the ordinary rasterizer coverage with a per pixel
+	 *        alpha test: at every covered pixel center the texture is sampled with perspective
+	 *        correct interpolated UVs and bilinear filtering, and the pixel only writes the
+	 *        coverage mask and both hierarchical depth layers when the sampled alpha is >= cutoff.
+	 *        Alpha rejected pixels write nothing, so transparent holes reveal objects behind them
+	 *        while later occluders (opaque or cutout) can still fill the same pixels. There is no
+	 *        full screen per pixel depth buffer, and no post filtering of TestRect() results.
+	 *
+	 * \param inVtx AlphaVertex array (x,y,z,w positions plus u,v texture coordinates). Positions
+	 *        follow exactly the same rules as RenderTriangles() inputs.
+	 * \param inTris Triangle index array, three indices per triangle, indexing inVtx.
+	 * \param nTris Number of triangles.
+	 * \param texture Single channel 8 bit alpha texture, borrowed and not modified.
+	 * \param cutoff Alpha threshold in [0,255]; sampled alpha >= cutoff passes the alpha test.
+	 * \param modelToClipMatrix Optional position transform, applied to xyzw only (never to UVs).
+	 * \param bfWinding Backface winding, same semantics as RenderTriangles().
+	 * \param clipPlaneMask Clipping mask, same semantics as RenderTriangles(). New vertices created
+	 *        by the clipper carry interpolated u/w, v/w and 1/w attributes.
+	 * \return VIEW_CULLED if every triangle is outside the frustum or backface culled, VISIBLE
+	 *         otherwise. The return value is not an occlusion query.
+	 */
+	virtual CullingResult RenderTrianglesAlpha(const AlphaVertex *inVtx, const unsigned int *inTris, int nTris, const AlphaTextureView &texture, float cutoff, const float *modelToClipMatrix = nullptr, BackfaceWinding bfWinding = BACKFACE_CW, ClipPlanes clipPlaneMask = CLIP_PLANE_ALL) = 0;
+
+	/*!
+	 * \brief Bins alpha cutout triangles, the alpha counterpart of BinTriangles(). Performs the
+	 *        same input assembly, clipping (with interpolated u/w, v/w, 1/w on new vertices),
+	 *        projection, backface culling and bin overlap tests, and appends one AlphaTri per
+	 *        overlapped bin to the corresponding AlphaTriList, including the perspective
+	 *        attributes and a borrowed reference to the texture plus the cutoff. After this call
+	 *        the input vertices, indices and modelToClipMatrix may be released; the textures must
+	 *        stay alive until all RenderAlphaTrilist() replays are done.
+	 *
+	 * \param triLists Array of nBinsW*nBinsH AlphaTriList objects, one per bin, in row major order.
+	 *        Entries are appended; reuse an empty list to start a fresh frame.
+	 */
+	virtual void BinTrianglesAlpha(const AlphaVertex *inVtx, const unsigned int *inTris, int nTris, AlphaTriList *triLists, unsigned int nBinsW, unsigned int nBinsH, const AlphaTextureView &texture, float cutoff, const float *modelToClipMatrix = nullptr, BackfaceWinding bfWinding = BACKFACE_CW, ClipPlanes clipPlaneMask = CLIP_PLANE_ALL) = 0;
+
+	/*!
+	 * \brief Replays an AlphaTriList produced by BinTrianglesAlpha() through the alpha rasterizer,
+	 *        limited to scissor. Bin dimensions and scissor constraints are identical to
+	 *        RenderTrilist(). In the same submission order, direct rendering with
+	 *        RenderTrianglesAlpha() and binning followed by RenderAlphaTrilist() produce identical
+	 *        TestRect() conclusions and ComputePixelDepthBuffer() output.
+	 */
+	virtual void RenderAlphaTrilist(const AlphaTriList &triList, const ScissorRect *scissor) = 0;
 
 	/*!
 	 * \brief Creates a per-pixel depth buffer from the hierarchical z buffer representation.

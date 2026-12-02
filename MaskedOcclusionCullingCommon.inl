@@ -101,10 +101,71 @@ template<int N> FORCE_INLINE void VtxFetch4(__mw *v, const unsigned int *inTrisP
 	VtxFetch4<N - 1>(v, inTrisPtr, triVtx, inVtx, numLanes);
 }
 
-template<> FORCE_INLINE void VtxFetch4<0>(__mw *v, const unsigned int *inTrisPtr, int triVtx, const float *inVtx, int numLanes) 
+template<> FORCE_INLINE void VtxFetch4<0>(__mw *v, const unsigned int *inTrisPtr, int triVtx, const float *inVtx, int numLanes)
 {
 	// Workaround for unused parameter warning
 	(void)v; (void)inTrisPtr; (void)triVtx; (void)inVtx; (void)numLanes;
+}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Alpha cutout support
+//
+// Alpha triangles reuse the exact same edge setup / traversal as the opaque rasterizer. The only
+// difference is that, before any hierarchical depth write, the per 8x4 subtile coverage words are
+// ANDed with a per pixel alpha mask computed from perspective correct interpolated UVs. Nothing is
+// ever written for alpha rejected pixels, so transparent holes keep revealing the scene behind and
+// later occluders can still fill the holes. No full screen per pixel depth buffer is involved.
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct AlphaRasterContext
+{
+	const MaskedOcclusionCulling::AlphaTextureView *mTexture;
+	float mCutoff;
+};
+
+// Scalar screen space planes for one alpha triangle, stored in absolute form so that the result is
+// independent of vertex ordering (the rasterizer may reorder vertices while sorting edges):
+// attribute(x,y) = A + ddx*x + ddy*y. Each perspective attribute (u/w, v/w or 1/w) is affine in
+// screen space, so one plane per attribute suffices.
+struct AlphaScalarPlanes
+{
+	const AlphaRasterContext *mCtx;
+	float mUA, mUADx, mUADy;   // u/w plane
+	float mVA, mVADx, mVADy;   // v/w plane
+	float mIA, mIADx, mIADy;   // 1/w plane
+};
+
+FORCE_INLINE float AlphaClamp01(float x)
+{
+	return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
+}
+
+// Bilinear sample of a single channel 8 bit texture, following the public contract: clamp normalized
+// UVs to [0,1], map to (u*(width-1), v*(height-1)) and interpolate the four neighboring bytes.
+FORCE_INLINE float SampleAlphaBilinear(const MaskedOcclusionCulling::AlphaTextureView &tex, float u, float v)
+{
+	u = AlphaClamp01(u);
+	v = AlphaClamp01(v);
+
+	float fx = u * (float)(tex.mWidth - 1);
+	float fy = v * (float)(tex.mHeight - 1);
+
+	int x0 = (int)fx;
+	int y0 = (int)fy;
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	float tx = fx - (float)x0;
+	float ty = fy - (float)y0;
+
+	int x1 = x0 + 1; if (x1 >= (int)tex.mWidth)  x1 = (int)tex.mWidth - 1;
+	int y1 = y0 + 1; if (y1 >= (int)tex.mHeight) y1 = (int)tex.mHeight - 1;
+
+	const unsigned char *row0 = tex.mPixels + (size_t)y0 * tex.mStrideBytes;
+	const unsigned char *row1 = tex.mPixels + (size_t)y1 * tex.mStrideBytes;
+
+	float top    = (float)row0[x0] * (1.0f - tx) + (float)row0[x1] * tx;
+	float bottom = (float)row1[x0] * (1.0f - tx) + (float)row1[x1] * tx;
+	return top * (1.0f - ty) + bottom * ty;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -142,6 +203,13 @@ public:
 	ZTile           *mMaskedHiZBuffer;
 	ScissorRect     mFullscreenScissor;
 
+	// Non null only while an alpha triangle is being rasterized. The occlusion object is used by
+	// one thread at a time (binning workloads use separate objects per thread), so a member is
+	// sufficient and keeps the shared rasterizer signatures unchanged.
+	const AlphaScalarPlanes *mActiveAlphaPlanes;
+	// One perspective attribute plane per SIMD lane, built before SortVertices() reorders vertices.
+	AlphaScalarPlanes mAlphaPlanes[SIMD_LANES];
+
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Constructors and state handling
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -149,6 +217,7 @@ public:
 	MaskedOcclusionCullingPrivate(pfnAlignedAlloc alignedAlloc, pfnAlignedFree alignedFree) : mFullscreenScissor(0, 0, 0, 0)
 	{
 		mMaskedHiZBuffer = nullptr;
+		mActiveAlphaPlanes = nullptr;
 		mAlignedAllocCallback = alignedAlloc;
 		mAlignedFreeCallback = alignedFree;
 #if MOC_RECORDER_ENABLE
@@ -794,6 +863,49 @@ public:
 		zPixelDy = _mmw_mul_ps(_mmw_fmsub_ps(x1, z2, _mmw_mul_ps(z1, x2)), d);
 	}
 
+	// Build the scalar perspective attribute planes (u/w, v/w and 1/w) for one alpha triangle lane
+	// in absolute, vertex order independent form. Must be called before SortVertices() reorders the
+	// projected vertices; pVtxX/Y here still hold the triangle's original projected vertex order.
+	FORCE_INLINE AlphaScalarPlanes ComputeAlphaPlanes(unsigned int triIdx, const __mw *pVtxX, const __mw *pVtxY, const __mw *alphaUW, const __mw *alphaVW, const __mw *alphaIW, const AlphaRasterContext *ctx) const
+	{
+		const float *x0a = simd_f32(pVtxX[0]);
+		const float *y0a = simd_f32(pVtxY[0]);
+		const float *x1a = simd_f32(pVtxX[1]);
+		const float *y1a = simd_f32(pVtxY[1]);
+		const float *x2a = simd_f32(pVtxX[2]);
+		const float *y2a = simd_f32(pVtxY[2]);
+
+		float x0 = x0a[triIdx], y0 = y0a[triIdx];
+		float x1 = x1a[triIdx], y1 = y1a[triIdx];
+		float x2 = x2a[triIdx], y2 = y2a[triIdx];
+		float dx1 = x1 - x0, dy1 = y1 - y0;
+		float dx2 = x2 - x0, dy2 = y2 - y0;
+		float invDet = 1.0f / (dx1 * dy2 - dy1 * dx2);
+
+		AlphaScalarPlanes ap;
+		ap.mCtx = ctx;
+
+		const float *uw0 = simd_f32(alphaUW[0]), *uw1 = simd_f32(alphaUW[1]), *uw2 = simd_f32(alphaUW[2]);
+		const float *vw0 = simd_f32(alphaVW[0]), *vw1 = simd_f32(alphaVW[1]), *vw2 = simd_f32(alphaVW[2]);
+		const float *iw0 = simd_f32(alphaIW[0]), *iw1 = simd_f32(alphaIW[1]), *iw2 = simd_f32(alphaIW[2]);
+
+		float da1 = uw1[triIdx] - uw0[triIdx], da2 = uw2[triIdx] - uw0[triIdx];
+		ap.mUADx = (da1 * dy2 - dy1 * da2) * invDet;
+		ap.mUADy = (dx1 * da2 - da1 * dx2) * invDet;
+		ap.mUA = uw0[triIdx] - ap.mUADx * x0 - ap.mUADy * y0;
+
+		da1 = vw1[triIdx] - vw0[triIdx]; da2 = vw2[triIdx] - vw0[triIdx];
+		ap.mVADx = (da1 * dy2 - dy1 * da2) * invDet;
+		ap.mVADy = (dx1 * da2 - da1 * dx2) * invDet;
+		ap.mVA = vw0[triIdx] - ap.mVADx * x0 - ap.mVADy * y0;
+
+		da1 = iw1[triIdx] - iw0[triIdx]; da2 = iw2[triIdx] - iw0[triIdx];
+		ap.mIADx = (da1 * dy2 - dy1 * da2) * invDet;
+		ap.mIADy = (dx1 * da2 - da1 * dx2) * invDet;
+		ap.mIA = iw0[triIdx] - ap.mIADx * x0 - ap.mIADy * y0;
+		return ap;
+	}
+
 	FORCE_INLINE void UpdateTileQuick(int tileIdx, const __mwi &coverage, const __mw &zTriv)
 	{
 		// Update heuristic used in the paper "Masked Software Occlusion Culling", 
@@ -912,6 +1024,94 @@ public:
 	template<int TEST_Z, int NRIGHT, int NLEFT>
 	FORCE_INLINE int TraverseScanline(int leftOffset, int rightOffset, int tileIdx, int rightEvent, int leftEvent, const __mwi *events, const __mw &zTriMin, const __mw &zTriMax, const __mw &iz0, float zx)
 	{
+		return TraverseScanlineAlpha<TEST_Z, NRIGHT, NLEFT, 0>(leftOffset, rightOffset, tileIdx, rightEvent, leftEvent, events, zTriMin, zTriMax, iz0, zx, nullptr);
+	}
+
+	// Compute the per subtile (8x4) 32 bit alpha pass mask for one tile. Bit (py*8+px) is set only
+	// for pixel centers that are both covered (rastMask) and whose bilinearly sampled alpha passes
+	// the cutoff. Subtile lane order matches the swizzled coverage layout used by the HiZ updates.
+	FORCE_INLINE void ComputeAlphaSubtileMasks(unsigned int *alphaMask, const __mwi &rastMask, int tileIdx, const AlphaScalarPlanes &ap) const
+	{
+		int tileStartX = (tileIdx % mTilesWidth) * TILE_WIDTH;
+		int tileStartY = (tileIdx / mTilesWidth) * TILE_HEIGHT;
+
+		const int *cover = simd_i32(rastMask);
+		const MaskedOcclusionCulling::AlphaTextureView &tex = *ap.mCtx->mTexture;
+		const float cutoff = ap.mCtx->mCutoff;
+
+		for (int lane = 0; lane < SIMD_LANES; ++lane)
+		{
+			unsigned int word = (unsigned int)cover[lane];
+			if (word == 0)
+			{
+				alphaMask[lane] = 0;
+				continue;
+			}
+
+			int stx = lane & (TILE_WIDTH / SUB_TILE_WIDTH - 1);
+			int sty = lane / (TILE_WIDTH / SUB_TILE_WIDTH);
+			int subBaseX = tileStartX + stx * SUB_TILE_WIDTH;
+			int subBaseY = tileStartY + sty * SUB_TILE_HEIGHT;
+
+			unsigned int outWord = 0;
+			for (int py = 0; py < SUB_TILE_HEIGHT; ++py)
+			{
+				int pyAbs = subBaseY + py;
+				// Attribute value at the first pixel column of the subtile row, then step in x.
+				float uwRow = ap.mUA + ap.mUADy * (float)pyAbs;
+				float vwRow = ap.mVA + ap.mVADy * (float)pyAbs;
+				float iwRow = ap.mIA + ap.mIADy * (float)pyAbs;
+				for (int px = 0; px < SUB_TILE_WIDTH; ++px)
+				{
+					int bit = py * SUB_TILE_WIDTH + px;
+					if (!(word & (1U << bit)))
+						continue;
+
+					int pxAbs = subBaseX + px;
+					float uw = uwRow + ap.mUADx * (float)pxAbs;
+					float vw = vwRow + ap.mVADx * (float)pxAbs;
+					float iw = iwRow + ap.mIADx * (float)pxAbs;
+
+					// Perspective divide. Rasterized geometry always has positive w, so 1/w > 0.
+					float inv = 1.0f / iw;
+					float u = uw * inv;
+					float v = vw * inv;
+
+					if (SampleAlphaBilinear(tex, u, v) >= cutoff)
+						outWord |= 1U << bit;
+				}
+			}
+			alphaMask[lane] = outWord;
+		}
+	}
+
+	// Apply the alpha test to one tile's opaque coverage and run the ordinary HiZ update only for
+	// surviving pixels. Alpha rejected subtiles/pixels write neither the coverage mask nor either
+	// depth layer, leaving the tile free to be filled by later occluders.
+	FORCE_INLINE void ProcessAlphaTile(int tileIdx, const __mwi &rastMask, const __mw &zSubTileMin, const AlphaScalarPlanes &ap)
+	{
+		unsigned int alphaWords[SIMD_LANES];
+		ComputeAlphaSubtileMasks(alphaWords, rastMask, tileIdx, ap);
+
+		__mwi alphaMask;
+		int *outWords = simd_i32(alphaMask);
+		for (int lane = 0; lane < SIMD_LANES; ++lane)
+			outWords[lane] = (int)alphaWords[lane];
+
+		// No alpha passing pixel in the whole tile: leave mask and both depth layers untouched.
+		if (_mmw_testz_epi32(alphaMask, alphaMask))
+			return;
+
+#if QUICK_MASK != 0
+		UpdateTileQuick(tileIdx, alphaMask, zSubTileMin);
+#else
+		UpdateTileAccurate(tileIdx, alphaMask, zSubTileMin);
+#endif
+	}
+
+	template<int TEST_Z, int NRIGHT, int NLEFT, int ALPHA>
+	FORCE_INLINE int TraverseScanlineAlpha(int leftOffset, int rightOffset, int tileIdx, int rightEvent, int leftEvent, const __mwi *events, const __mw &zTriMin, const __mw &zTriMax, const __mw &iz0, float zx, const AlphaScalarPlanes *alphaPlanes)
+	{
 		// Floor edge events to integer pixel coordinates (shift out fixed point bits)
 		int eventOffset = leftOffset << TILE_WIDTH_SHIFT;
 		__mwi right[NRIGHT], left[NLEFT];
@@ -935,7 +1135,7 @@ public:
 			// Only use the reference layer (layer 0) to cull as it is always conservative
 			__mw zMinBuf = mMaskedHiZBuffer[tileIdx].mZMin[0];
 #else
-			// Compute zMin for the overlapped layers 
+			// Compute zMin for the overlapped layers
 			__mwi mask = mMaskedHiZBuffer[tileIdx].mMask;
 			__mw zMin0 = _mmw_blendv_ps(mMaskedHiZBuffer[tileIdx].mZMin[0], mMaskedHiZBuffer[tileIdx].mZMin[1], simd_cast<__mw>(_mmw_cmpeq_epi32(mask, _mmw_set1_epi32(~0))));
 			__mw zMin1 = _mmw_blendv_ps(mMaskedHiZBuffer[tileIdx].mZMin[1], mMaskedHiZBuffer[tileIdx].mZMin[0], simd_cast<__mw>(_mmw_cmpeq_epi32(mask, _mmw_setzero_epi32())));
@@ -968,11 +1168,19 @@ public:
 				{
 					// Compute interpolated min for each 8x4 subtile and update the masked hierarchical z buffer entry
 					__mw zSubTileMin = _mmw_max_ps(z0, zTriMin);
+					if (ALPHA)
+					{
+						// Filter coverage with the per pixel alpha test before any depth write.
+						ProcessAlphaTile(tileIdx, _mmw_transpose_epi8(accumulatedMask), zSubTileMin, *alphaPlanes);
+					}
+					else
+					{
 #if QUICK_MASK != 0
-					UpdateTileQuick(tileIdx, _mmw_transpose_epi8(accumulatedMask), zSubTileMin);
-#else 
-					UpdateTileAccurate(tileIdx, _mmw_transpose_epi8(accumulatedMask), zSubTileMin);
+						UpdateTileQuick(tileIdx, _mmw_transpose_epi8(accumulatedMask), zSubTileMin);
+#else
+						UpdateTileAccurate(tileIdx, _mmw_transpose_epi8(accumulatedMask), zSubTileMin);
 #endif
+					}
 				}
 			}
 
@@ -991,7 +1199,7 @@ public:
 	}
 
 
-	template<int TEST_Z, int TIGHT_TRAVERSAL, int MID_VTX_RIGHT>
+	template<int TEST_Z, int TIGHT_TRAVERSAL, int MID_VTX_RIGHT, int ALPHA>
 #if PRECISE_COVERAGE != 0
 	FORCE_INLINE int RasterizeTriangle(unsigned int triIdx, int bbWidth, int tileRowIdx, int tileMidRowIdx, int tileEndRowIdx, const __mwi *eventStart, const __mw *slope, const __mwi *slopeTileDelta, const __mw &zTriMin, const __mw &zTriMax, __mw &z0, float zx, float zy, const __mwi *edgeY, const __mwi *absEdgeX, const __mwi *slopeSign, const __mwi *eventStartRemainder, const __mwi *slopeTileRemainder)
 #else
@@ -1088,7 +1296,7 @@ public:
 				}
 
 				// Traverse the scanline and update the masked hierarchical z buffer
-				cullResult = TraverseScanline<TEST_Z, 1, 1>(start, end, tileRowIdx, 0, 2, triEvent, zTriMin, zTriMax, z0, zx);
+				cullResult = TraverseScanlineAlpha<TEST_Z, 1, 1, ALPHA>(start, end, tileRowIdx, 0, 2, triEvent, zTriMin, zTriMax, z0, zx, mActiveAlphaPlanes);
 
 				if (TEST_Z && cullResult == CullingResult::VISIBLE) // Early out if performing occlusion query
 					return CullingResult::VISIBLE;
@@ -1121,9 +1329,9 @@ public:
 
 				// Traverse the scanline and update the masked hierarchical z buffer. 
 				if (MID_VTX_RIGHT)
-					cullResult = TraverseScanline<TEST_Z, 2, 1>(start, end, tileRowIdx, 0, 2, triEvent, zTriMin, zTriMax, z0, zx);
+					cullResult = TraverseScanlineAlpha<TEST_Z, 2, 1, ALPHA>(start, end, tileRowIdx, 0, 2, triEvent, zTriMin, zTriMax, z0, zx, mActiveAlphaPlanes);
 				else
-					cullResult = TraverseScanline<TEST_Z, 1, 2>(start, end, tileRowIdx, 0, 2, triEvent, zTriMin, zTriMax, z0, zx);
+					cullResult = TraverseScanlineAlpha<TEST_Z, 1, 2, ALPHA>(start, end, tileRowIdx, 0, 2, triEvent, zTriMin, zTriMax, z0, zx, mActiveAlphaPlanes);
 
 				if (TEST_Z && cullResult == CullingResult::VISIBLE) // Early out if performing occlusion query
 					return CullingResult::VISIBLE;
@@ -1153,7 +1361,7 @@ public:
 					}
 
 					// Traverse the scanline and update the masked hierarchical z buffer
-					cullResult = TraverseScanline<TEST_Z, 1, 1>(start, end, tileRowIdx, MID_VTX_RIGHT + 0, MID_VTX_RIGHT + 1, triEvent, zTriMin, zTriMax, z0, zx);
+					cullResult = TraverseScanlineAlpha<TEST_Z, 1, 1, ALPHA>(start, end, tileRowIdx, MID_VTX_RIGHT + 0, MID_VTX_RIGHT + 1, triEvent, zTriMin, zTriMax, z0, zx, mActiveAlphaPlanes);
 
 					if (TEST_Z && cullResult == CullingResult::VISIBLE) // Early out if performing occlusion query
 						return CullingResult::VISIBLE;
@@ -1197,7 +1405,7 @@ public:
 					}
 
 					// Traverse the scanline and update the masked hierarchical z buffer
-					cullResult = TraverseScanline<TEST_Z, 1, 1>(start, end, tileRowIdx, MID_VTX_RIGHT + 0, MID_VTX_RIGHT + 1, triEvent, zTriMin, zTriMax, z0, zx);
+					cullResult = TraverseScanlineAlpha<TEST_Z, 1, 1, ALPHA>(start, end, tileRowIdx, MID_VTX_RIGHT + 0, MID_VTX_RIGHT + 1, triEvent, zTriMin, zTriMax, z0, zx, mActiveAlphaPlanes);
 
 					if (TEST_Z && cullResult == CullingResult::VISIBLE) // Early out if performing occlusion query
 						return CullingResult::VISIBLE;
@@ -1216,11 +1424,11 @@ public:
 		return TEST_Z ? CullingResult::OCCLUDED : CullingResult::VISIBLE;
 	}
 
-	template<bool TEST_Z>
+	template<bool TEST_Z, int ALPHA = 0>
 #if PRECISE_COVERAGE != 0
-	FORCE_INLINE int RasterizeTriangleBatch(__mwi ipVtxX[3], __mwi ipVtxY[3], __mw pVtxX[3], __mw pVtxY[3], __mw pVtxZ[3], unsigned int triMask, const ScissorRect *scissor)
+	FORCE_INLINE int RasterizeTriangleBatch(__mwi ipVtxX[3], __mwi ipVtxY[3], __mw pVtxX[3], __mw pVtxY[3], __mw pVtxZ[3], unsigned int triMask, const ScissorRect *scissor, const __mw *alphaUW = nullptr, const __mw *alphaVW = nullptr, const __mw *alphaIW = nullptr, const AlphaRasterContext *alphaCtx = nullptr)
 #else
-	FORCE_INLINE int RasterizeTriangleBatch(__mw pVtxX[3], __mw pVtxY[3], __mw pVtxZ[3], unsigned int triMask, const ScissorRect *scissor)
+	FORCE_INLINE int RasterizeTriangleBatch(__mw pVtxX[3], __mw pVtxY[3], __mw pVtxZ[3], unsigned int triMask, const ScissorRect *scissor, const __mw *alphaUW = nullptr, const __mw *alphaVW = nullptr, const __mw *alphaIW = nullptr, const AlphaRasterContext *alphaCtx = nullptr)
 #endif
 	{
 		int cullResult = CullingResult::VIEW_CULLED;
@@ -1276,6 +1484,19 @@ public:
 		// Compute Zmin and Zmax for the triangle (used to narrow the range for difficult tiles)
 		__mw zMin = _mmw_min_ps(pVtxZ[0], _mmw_min_ps(pVtxZ[1], pVtxZ[2]));
 		__mw zMax = _mmw_max_ps(pVtxZ[0], _mmw_max_ps(pVtxZ[1], pVtxZ[2]));
+
+		// Alpha: build the perspective attribute planes now, while the projected vertices are still
+		// in their original order. SortVertices() below reorders position/depth only.
+		if (ALPHA)
+		{
+			unsigned int planeMask = triMask;
+			while (planeMask)
+			{
+				unsigned int lane = find_clear_lsb(&planeMask);
+				mAlphaPlanes[lane] = ComputeAlphaPlanes(lane, pVtxX, pVtxY, alphaUW, alphaVW, alphaIW, alphaCtx);
+			}
+			mActiveAlphaPlanes = mAlphaPlanes;
+		}
 
 		//////////////////////////////////////////////////////////////////////////////
 		// Sort vertices (v0 has lowest Y, and the rest is in winding order) and
@@ -1448,6 +1669,10 @@ public:
 			unsigned int triIdx = find_clear_lsb(&triMask);
 			int triMidVtxRight = (midVtxRight >> triIdx) & 1;
 
+			// For alpha triangles the perspective planes were built per lane before vertex sorting.
+			if (ALPHA)
+				mActiveAlphaPlanes = &mAlphaPlanes[triIdx];
+
 			// Get Triangle Zmin zMax
 			__mw zTriMax = _mmw_set1_ps(simd_f32(zMax)[triIdx]);
 			__mw zTriMin = _mmw_set1_ps(simd_f32(zMin)[triIdx]);
@@ -1469,34 +1694,37 @@ public:
 			{
 #if PRECISE_COVERAGE != 0
 				if (triMidVtxRight)
-					cullResult &= RasterizeTriangle<TEST_Z, 1, 1>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
+					cullResult &= RasterizeTriangle<TEST_Z, 1, 1, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
 				else
-					cullResult &= RasterizeTriangle<TEST_Z, 1, 0>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
+					cullResult &= RasterizeTriangle<TEST_Z, 1, 0, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
 #else
 				if (triMidVtxRight)
-					cullResult &= RasterizeTriangle<TEST_Z, 1, 1>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
+					cullResult &= RasterizeTriangle<TEST_Z, 1, 1, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
 				else
-					cullResult &= RasterizeTriangle<TEST_Z, 1, 0>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
+					cullResult &= RasterizeTriangle<TEST_Z, 1, 0, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
 #endif
 			}
 			else
 			{
 #if PRECISE_COVERAGE != 0
 				if (triMidVtxRight)
-					cullResult &= RasterizeTriangle<TEST_Z, 0, 1>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
+					cullResult &= RasterizeTriangle<TEST_Z, 0, 1, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
 				else
-					cullResult &= RasterizeTriangle<TEST_Z, 0, 0>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
+					cullResult &= RasterizeTriangle<TEST_Z, 0, 0, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slope, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy, edgeY, absEdgeX, slopeSign, eventStartRemainder, slopeTileRemainder);
 #else
 				if (triMidVtxRight)
-					cullResult &= RasterizeTriangle<TEST_Z, 0, 1>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
+					cullResult &= RasterizeTriangle<TEST_Z, 0, 1, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
 				else
-					cullResult &= RasterizeTriangle<TEST_Z, 0, 0>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
+					cullResult &= RasterizeTriangle<TEST_Z, 0, 0, ALPHA>(triIdx, bbWidth, tileRowIdx, tileMidRowIdx, tileEndRowIdx, eventStart, slopeFP, slopeTileDelta, zTriMin, zTriMax, z0, zx, zy);
 #endif
 			}
 
 			if (TEST_Z && cullResult == CullingResult::VISIBLE)
 				return CullingResult::VISIBLE;
 		}
+
+		if (ALPHA)
+			mActiveAlphaPlanes = nullptr;
 
 		return cullResult;
 	}
@@ -1997,6 +2225,407 @@ public:
 			RasterizeTriangleBatch<false>(pVtxX, pVtxY, pVtxZ, triMask, scissor);
 #endif
 
+		}
+	}
+
+	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Alpha cutout rasterization
+	/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	// A clip space vertex carrying the perspective interpolation attributes. The texture
+	// coordinates are kept as u/w and v/w, and the fourth attribute is 1/w, so all three can be
+	// linearly interpolated in screen space and clipped with ordinary vertex weighting.
+	struct AlphaClipVertex
+	{
+		float mX, mY, mW;
+		float mUW, mVW, mInvW;
+	};
+
+	// Signed distance of a clip vertex against an (x,y,w,1) frustum plane. Positive means inside.
+	FORCE_INLINE float AlphaClipDistance(const AlphaClipVertex &v, const __m128 &plane) const
+	{
+		const float *p = simd_f32(plane);
+		return p[0] * v.mX + p[1] * v.mY + p[2] * v.mW + p[3];
+	}
+
+	// Sutherland-Hodgman clipping of one attribute carrying polygon against one plane.
+	int ClipAlphaPolygon(AlphaClipVertex *outVtx, const AlphaClipVertex *inVtx, const __m128 &plane, int n) const
+	{
+		int nout = 0;
+		AlphaClipVertex p0 = inVtx[n - 1];
+		float dist0 = AlphaClipDistance(p0, plane);
+		for (int k = 0; k < n; ++k)
+		{
+			AlphaClipVertex p1 = inVtx[k];
+			float dist1 = AlphaClipDistance(p1, plane);
+			bool inside0 = !(dist0 < 0.0f); // sign bit test, matching ClipPolygon()
+			if (inside0)
+				outVtx[nout++] = p0;
+
+			if ((dist0 < 0.0f) != (dist1 < 0.0f))
+			{
+				float t;
+				if (inside0)
+					t = dist0 / (dist0 - dist1);
+				else
+					t = dist1 / (dist1 - dist0);
+
+				AlphaClipVertex q;
+				q.mX    = p0.mX    + t * (p1.mX    - p0.mX);
+				q.mY    = p0.mY    + t * (p1.mY    - p0.mY);
+				q.mW    = p0.mW    + t * (p1.mW    - p0.mW);
+				q.mUW   = p0.mUW   + t * (p1.mUW   - p0.mUW);
+				q.mVW   = p0.mVW   + t * (p1.mVW   - p0.mVW);
+				q.mInvW = p0.mInvW + t * (p1.mInvW - p0.mInvW);
+				outVtx[nout++] = q;
+			}
+
+			dist0 = dist1;
+			p0 = p1;
+		}
+		return nout;
+	}
+
+	// Gather one triangle. Raw UVs are temporarily held in mUW/mVW; FinalizeAlphaAttributes()
+	// converts them (and 1/w) using the clip space w that results after the model transform.
+	void GatherAlphaTriangle(AlphaClipVertex out[3], const MaskedOcclusionCulling::AlphaVertex *inVtx, const unsigned int *idx) const
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			const MaskedOcclusionCulling::AlphaVertex &src = inVtx[idx[i]];
+			out[i].mX = src.x;
+			out[i].mY = src.y;
+			out[i].mW = src.w;
+			out[i].mUW = src.u;
+			out[i].mVW = src.v;
+			out[i].mInvW = 0.0f;
+		}
+	}
+
+	// Compute the perspective interpolation attributes from the (possibly transformed) clip w.
+	void FinalizeAlphaAttributes(AlphaClipVertex vtx[3]) const
+	{
+		for (int i = 0; i < 3; ++i)
+		{
+			float rcpW = 1.0f / vtx[i].mW;
+			vtx[i].mUW = vtx[i].mUW * rcpW;
+			vtx[i].mVW = vtx[i].mVW * rcpW;
+			vtx[i].mInvW = rcpW;
+		}
+	}
+
+	// Apply the optional modelToClipMatrix to position only, matching TransformVerts() exactly
+	// (the clip w is the third position component). UV attributes are never transformed.
+	void TransformAlphaVertices(AlphaClipVertex vtx[3], const float *modelToClipMatrix) const
+	{
+		if (modelToClipMatrix == nullptr)
+			return;
+
+		for (int i = 0; i < 3; ++i)
+		{
+			float x = vtx[i].mX, y = vtx[i].mY, w = vtx[i].mW;
+			vtx[i].mX = modelToClipMatrix[0] * x + modelToClipMatrix[4] * y + modelToClipMatrix[8]  * w + modelToClipMatrix[12];
+			vtx[i].mY = modelToClipMatrix[1] * x + modelToClipMatrix[5] * y + modelToClipMatrix[9]  * w + modelToClipMatrix[13];
+			vtx[i].mW = modelToClipMatrix[3] * x + modelToClipMatrix[7] * y + modelToClipMatrix[11] * w + modelToClipMatrix[15];
+		}
+	}
+
+	// Clip one attribute carrying triangle against the active planes and fan triangulate the
+	// resulting polygon. Returns the number of triangles written (0 if fully clipped away).
+	int ClipAlphaTriangle(AlphaClipVertex outTris[][3], const AlphaClipVertex inVtx[3], ClipPlanes clipPlaneMask) const
+	{
+		AlphaClipVertex buf[2][9];
+		for (int i = 0; i < 3; ++i)
+			buf[0][i] = inVtx[i];
+		int bufIdx = 0, nVerts = 3;
+
+		for (int plane = 0; plane < 5 && nVerts >= 3; ++plane)
+		{
+			if (!(clipPlaneMask & (1 << plane)))
+				continue;
+			nVerts = ClipAlphaPolygon(buf[bufIdx ^ 1], buf[bufIdx], mCSFrustumPlanes[plane], nVerts);
+			bufIdx ^= 1;
+		}
+
+		int nTris = 0;
+		for (int i = 1; i < (int)nVerts - 1; ++i)
+		{
+			outTris[nTris][0] = buf[bufIdx][0];
+			outTris[nTris][1] = buf[bufIdx][i];
+			outTris[nTris][2] = buf[bufIdx][i + 1];
+			++nTris;
+		}
+		return nTris;
+	}
+
+	// Project, backface cull and rasterize one already clipped alpha triangle. Returns true if a
+	// front facing triangle reached the rasterizer.
+	bool RasterizeOneAlphaTriangle(const AlphaClipVertex vtx[3], const AlphaRasterContext &ctx, const ScissorRect *scissor, MaskedOcclusionCulling::BackfaceWinding bfWinding)
+	{
+		__mw vtxX[3], vtxY[3], vtxW[3];
+		__mw alphaUW[3], alphaVW[3], alphaIW[3];
+		for (int i = 0; i < 3; ++i)
+		{
+			vtxX[i] = _mmw_setzero_ps();
+			vtxY[i] = _mmw_setzero_ps();
+			vtxW[i] = _mmw_setzero_ps();
+			alphaUW[i] = _mmw_setzero_ps();
+			alphaVW[i] = _mmw_setzero_ps();
+			alphaIW[i] = _mmw_setzero_ps();
+			simd_f32(vtxX[i])[0] = vtx[i].mX;
+			simd_f32(vtxY[i])[0] = vtx[i].mY;
+			simd_f32(vtxW[i])[0] = vtx[i].mW;
+			simd_f32(alphaUW[i])[0] = vtx[i].mUW;
+			simd_f32(alphaVW[i])[0] = vtx[i].mVW;
+			simd_f32(alphaIW[i])[0] = vtx[i].mInvW;
+		}
+
+		__mw pVtxX[3], pVtxY[3], pVtxZ[3];
+#if PRECISE_COVERAGE != 0
+		__mwi ipVtxX[3], ipVtxY[3];
+		ProjectVertices(ipVtxX, ipVtxY, pVtxX, pVtxY, pVtxZ, vtxX, vtxY, vtxW);
+#else
+		ProjectVertices(pVtxX, pVtxY, pVtxZ, vtxX, vtxY, vtxW);
+#endif
+
+		// Same winding test and front face rule as the opaque pipeline.
+		__mw triArea1 = _mmw_mul_ps(_mmw_sub_ps(pVtxX[1], pVtxX[0]), _mmw_sub_ps(pVtxY[2], pVtxY[0]));
+		__mw triArea2 = _mmw_mul_ps(_mmw_sub_ps(pVtxX[0], pVtxX[2]), _mmw_sub_ps(pVtxY[0], pVtxY[1]));
+		__mw ccwMask = _mmw_cmpgt_ps(_mmw_sub_ps(triArea1, triArea2), _mmw_setzero_ps());
+		bool ccw = simd_f32(ccwMask)[0] != 0.0f;
+		bool frontFace = (bfWinding == MaskedOcclusionCulling::BACKFACE_NONE)
+			|| (bfWinding == MaskedOcclusionCulling::BACKFACE_CW && ccw)
+			|| (bfWinding == MaskedOcclusionCulling::BACKFACE_CCW && !ccw);
+		if (!frontFace)
+			return false;
+
+		unsigned int triMask = 1;
+#if PRECISE_COVERAGE != 0
+		triMask = (unsigned int)CullBackfaces(ipVtxX, ipVtxY, pVtxX, pVtxY, pVtxZ, ccwMask, bfWinding) & 1U;
+#else
+		triMask = (unsigned int)CullBackfaces(pVtxX, pVtxY, pVtxZ, ccwMask, bfWinding) & 1U;
+#endif
+		if (triMask == 0)
+			return false;
+
+		// CullBackfaces() swaps vertices 0 and 2 on this lane when the face needed reordering; keep
+		// the perspective attributes in the same vertex order.
+		bool swapped = !(bfWinding & MaskedOcclusionCulling::BACKFACE_CW) && ccw;
+		if (swapped)
+		{
+			__mw t;
+			t = alphaUW[0]; alphaUW[0] = alphaUW[2]; alphaUW[2] = t;
+			t = alphaVW[0]; alphaVW[0] = alphaVW[2]; alphaVW[2] = t;
+			t = alphaIW[0]; alphaIW[0] = alphaIW[2]; alphaIW[2] = t;
+		}
+
+#if PRECISE_COVERAGE != 0
+		RasterizeTriangleBatch<false, 1>(ipVtxX, ipVtxY, pVtxX, pVtxY, pVtxZ, triMask, scissor, alphaUW, alphaVW, alphaIW, &ctx);
+#else
+		RasterizeTriangleBatch<false, 1>(pVtxX, pVtxY, pVtxZ, triMask, scissor, alphaUW, alphaVW, alphaIW, &ctx);
+#endif
+		return true;
+	}
+
+	// Shared driver: gathers, transforms, clips and dispatches every input triangle. When binLists
+	// is null triangles are rasterized directly; otherwise one AlphaTri is appended per overlapped
+	// bin and nothing is rasterized. Returns true if at least one front facing triangle was produced.
+	bool ProcessAlphaTriangles(const MaskedOcclusionCulling::AlphaVertex *inVtx, const unsigned int *inTris, int nTris, const MaskedOcclusionCulling::AlphaTextureView &texture, float cutoff, const float *modelToClipMatrix, MaskedOcclusionCulling::BackfaceWinding bfWinding, MaskedOcclusionCulling::ClipPlanes clipPlaneMask, MaskedOcclusionCulling::AlphaTriList *binLists, unsigned int nBinsW, unsigned int nBinsH)
+	{
+		assert(mMaskedHiZBuffer != nullptr);
+
+#if PRECISE_COVERAGE != 0
+		int originalRoundingMode = _MM_GET_ROUNDING_MODE();
+		_MM_SET_ROUNDING_MODE(_MM_ROUND_NEAREST);
+#endif
+
+		STATS_ADD(mStats.mOccluders.mNumProcessedTriangles, nTris);
+
+		AlphaRasterContext ctx;
+		ctx.mTexture = &texture;
+		ctx.mCutoff = cutoff;
+
+		bool anyFrontFacing = false;
+		unsigned int binWidth = 0, binHeight = 0;
+		if (binLists != nullptr)
+			ComputeBinWidthHeight(nBinsW, nBinsH, binWidth, binHeight);
+
+		for (int tri = 0; tri < nTris; ++tri)
+		{
+			AlphaClipVertex gathered[3];
+			GatherAlphaTriangle(gathered, inVtx, inTris + tri * 3);
+			TransformAlphaVertices(gathered, modelToClipMatrix);
+			// Build u/w, v/w, 1/w from the final clip w so clipping and perspective interpolation
+			// stay correct even when a modelToClipMatrix changes w.
+			FinalizeAlphaAttributes(gathered);
+
+			AlphaClipVertex clipped[8][3];
+			int nClipped = ClipAlphaTriangle(clipped, gathered, clipPlaneMask);
+
+			for (int c = 0; c < nClipped; ++c)
+			{
+				if (binLists == nullptr)
+				{
+					anyFrontFacing = RasterizeOneAlphaTriangle(clipped[c], ctx, &mFullscreenScissor, bfWinding) || anyFrontFacing;
+					continue;
+				}
+
+				// Binning path: project and run the same backface rule, then store the projected
+				// triangle together with its perspective attributes for every overlapped bin.
+				__mw vtxX[3], vtxY[3], vtxW[3];
+				__mw alphaUW[3], alphaVW[3], alphaIW[3];
+				for (int i = 0; i < 3; ++i)
+				{
+					vtxX[i] = _mmw_setzero_ps(); vtxY[i] = _mmw_setzero_ps(); vtxW[i] = _mmw_setzero_ps();
+					alphaUW[i] = _mmw_setzero_ps(); alphaVW[i] = _mmw_setzero_ps(); alphaIW[i] = _mmw_setzero_ps();
+					simd_f32(vtxX[i])[0] = clipped[c][i].mX;
+					simd_f32(vtxY[i])[0] = clipped[c][i].mY;
+					simd_f32(vtxW[i])[0] = clipped[c][i].mW;
+					simd_f32(alphaUW[i])[0] = clipped[c][i].mUW;
+					simd_f32(alphaVW[i])[0] = clipped[c][i].mVW;
+					simd_f32(alphaIW[i])[0] = clipped[c][i].mInvW;
+				}
+
+				__mw pVtxX[3], pVtxY[3], pVtxZ[3];
+#if PRECISE_COVERAGE != 0
+				__mwi ipVtxX[3], ipVtxY[3];
+				ProjectVertices(ipVtxX, ipVtxY, pVtxX, pVtxY, pVtxZ, vtxX, vtxY, vtxW);
+#else
+				ProjectVertices(pVtxX, pVtxY, pVtxZ, vtxX, vtxY, vtxW);
+#endif
+
+				__mw triArea1 = _mmw_mul_ps(_mmw_sub_ps(pVtxX[1], pVtxX[0]), _mmw_sub_ps(pVtxY[2], pVtxY[0]));
+				__mw triArea2 = _mmw_mul_ps(_mmw_sub_ps(pVtxX[0], pVtxX[2]), _mmw_sub_ps(pVtxY[0], pVtxY[1]));
+				__mw ccwMask = _mmw_cmpgt_ps(_mmw_sub_ps(triArea1, triArea2), _mmw_setzero_ps());
+				bool ccw = simd_f32(ccwMask)[0] != 0.0f;
+
+				// Use the exact same backface rule and vertex reordering as the direct/opaque paths.
+#if PRECISE_COVERAGE != 0
+				unsigned int keep = (unsigned int)CullBackfaces(ipVtxX, ipVtxY, pVtxX, pVtxY, pVtxZ, ccwMask, bfWinding) & 1U;
+#else
+				unsigned int keep = (unsigned int)CullBackfaces(pVtxX, pVtxY, pVtxZ, ccwMask, bfWinding) & 1U;
+#endif
+				if (keep == 0)
+					continue;
+				anyFrontFacing = true;
+
+				// CullBackfaces() swaps vertices 0 and 2 on this lane when the face needed
+				// reordering; keep the perspective attributes in that same vertex order.
+				bool swapped = !(bfWinding & MaskedOcclusionCulling::BACKFACE_CW) && ccw;
+				if (swapped)
+				{
+					__mw t;
+					t = alphaUW[0]; alphaUW[0] = alphaUW[2]; alphaUW[2] = t;
+					t = alphaVW[0]; alphaVW[0] = alphaVW[2]; alphaVW[2] = t;
+					t = alphaIW[0]; alphaIW[0] = alphaIW[2]; alphaIW[2] = t;
+				}
+
+				__mwi bbPixelMinX, bbPixelMinY, bbPixelMaxX, bbPixelMaxY;
+				ComputeBoundingBox(bbPixelMinX, bbPixelMinY, bbPixelMaxX, bbPixelMaxY, pVtxX, pVtxY, &mFullscreenScissor);
+
+				int startX = min((int)(nBinsW - 1), simd_i32(bbPixelMinX)[0] / (int)binWidth);
+				int startY = min((int)(nBinsH - 1), simd_i32(bbPixelMinY)[0] / (int)binHeight);
+				int endX = min((int)nBinsW, (simd_i32(bbPixelMaxX)[0] + (int)binWidth - 1) / (int)binWidth);
+				int endY = min((int)nBinsH, (simd_i32(bbPixelMaxY)[0] + (int)binHeight - 1) / (int)binHeight);
+
+				for (int y = startY; y < endY; ++y)
+				{
+					for (int x = startX; x < endX; ++x)
+					{
+						MaskedOcclusionCulling::AlphaTri record;
+						for (int i = 0; i < 3; ++i)
+						{
+#if PRECISE_COVERAGE != 0
+							record.mIPosX[i] = simd_i32(ipVtxX[i])[0];
+							record.mIPosY[i] = simd_i32(ipVtxY[i])[0];
+#else
+							record.mPosX[i] = simd_f32(pVtxX[i])[0];
+							record.mPosY[i] = simd_f32(pVtxY[i])[0];
+#endif
+							record.mPosZ[i] = simd_f32(pVtxZ[i])[0];
+							record.mUW[i] = simd_f32(alphaUW[i])[0];
+							record.mVW[i] = simd_f32(alphaVW[i])[0];
+							record.mInvW[i] = simd_f32(alphaIW[i])[0];
+						}
+						record.mTexture = texture;
+						record.mCutoff = cutoff;
+						binLists[y * nBinsW + x].mTris.push_back(record);
+					}
+				}
+			}
+		}
+
+#if PRECISE_COVERAGE != 0
+		_MM_SET_ROUNDING_MODE(originalRoundingMode);
+#endif
+		return anyFrontFacing;
+	}
+
+	CullingResult RenderTrianglesAlpha(const MaskedOcclusionCulling::AlphaVertex *inVtx, const unsigned int *inTris, int nTris, const MaskedOcclusionCulling::AlphaTextureView &texture, float cutoff, const float *modelToClipMatrix, MaskedOcclusionCulling::BackfaceWinding bfWinding, MaskedOcclusionCulling::ClipPlanes clipPlaneMask) override
+	{
+		assert(texture.mPixels != nullptr && texture.mWidth > 0 && texture.mHeight > 0 && texture.mStrideBytes >= texture.mWidth);
+		assert(cutoff >= 0.0f && cutoff <= 255.0f);
+		if (nTris <= 0)
+			return CullingResult::VIEW_CULLED;
+
+		bool anyFrontFacing = ProcessAlphaTriangles(inVtx, inTris, nTris, texture, cutoff, modelToClipMatrix, bfWinding, clipPlaneMask, (MaskedOcclusionCulling::AlphaTriList *)nullptr, 0, 0);
+		return anyFrontFacing ? CullingResult::VISIBLE : CullingResult::VIEW_CULLED;
+	}
+
+	void BinTrianglesAlpha(const MaskedOcclusionCulling::AlphaVertex *inVtx, const unsigned int *inTris, int nTris, MaskedOcclusionCulling::AlphaTriList *triLists, unsigned int nBinsW, unsigned int nBinsH, const MaskedOcclusionCulling::AlphaTextureView &texture, float cutoff, const float *modelToClipMatrix, MaskedOcclusionCulling::BackfaceWinding bfWinding, MaskedOcclusionCulling::ClipPlanes clipPlaneMask) override
+	{
+		assert(texture.mPixels != nullptr && texture.mWidth > 0 && texture.mHeight > 0 && texture.mStrideBytes >= texture.mWidth);
+		assert(cutoff >= 0.0f && cutoff <= 255.0f);
+		if (nTris <= 0)
+			return;
+
+		ProcessAlphaTriangles(inVtx, inTris, nTris, texture, cutoff, modelToClipMatrix, bfWinding, clipPlaneMask, triLists, nBinsW, nBinsH);
+	}
+
+	void RenderAlphaTrilist(const MaskedOcclusionCulling::AlphaTriList &triList, const ScissorRect *scissor) override
+	{
+		assert(mMaskedHiZBuffer != nullptr);
+		scissor = scissor == nullptr ? &mFullscreenScissor : scissor;
+
+		for (size_t t = 0; t < triList.mTris.size(); ++t)
+		{
+			const MaskedOcclusionCulling::AlphaTri &src = triList.mTris[t];
+
+			AlphaRasterContext ctx;
+			ctx.mTexture = &src.mTexture;
+			ctx.mCutoff = src.mCutoff;
+
+			__mw pVtxX[3], pVtxY[3], pVtxZ[3], alphaUW[3], alphaVW[3], alphaIW[3];
+			for (int i = 0; i < 3; ++i)
+			{
+				pVtxX[i] = _mmw_setzero_ps(); pVtxY[i] = _mmw_setzero_ps(); pVtxZ[i] = _mmw_setzero_ps();
+				alphaUW[i] = _mmw_setzero_ps(); alphaVW[i] = _mmw_setzero_ps(); alphaIW[i] = _mmw_setzero_ps();
+				simd_f32(pVtxZ[i])[0] = src.mPosZ[i];
+				simd_f32(alphaUW[i])[0] = src.mUW[i];
+				simd_f32(alphaVW[i])[0] = src.mVW[i];
+				simd_f32(alphaIW[i])[0] = src.mInvW[i];
+			}
+
+#if PRECISE_COVERAGE != 0
+			__mwi ipVtxX[3], ipVtxY[3];
+			for (int i = 0; i < 3; ++i)
+			{
+				ipVtxX[i] = _mmw_setzero_epi32();
+				ipVtxY[i] = _mmw_setzero_epi32();
+				simd_i32(ipVtxX[i])[0] = src.mIPosX[i];
+				simd_i32(ipVtxY[i])[0] = src.mIPosY[i];
+				pVtxX[i] = _mmw_mul_ps(_mmw_cvtepi32_ps(ipVtxX[i]), _mmw_set1_ps(FP_INV));
+				pVtxY[i] = _mmw_mul_ps(_mmw_cvtepi32_ps(ipVtxY[i]), _mmw_set1_ps(FP_INV));
+			}
+			RasterizeTriangleBatch<false, 1>(ipVtxX, ipVtxY, pVtxX, pVtxY, pVtxZ, 1U, scissor, alphaUW, alphaVW, alphaIW, &ctx);
+#else
+			for (int i = 0; i < 3; ++i)
+			{
+				simd_f32(pVtxX[i])[0] = src.mPosX[i];
+				simd_f32(pVtxY[i])[0] = src.mPosY[i];
+			}
+			RasterizeTriangleBatch<false, 1>(pVtxX, pVtxY, pVtxZ, 1U, scissor, alphaUW, alphaVW, alphaIW, &ctx);
+#endif
 		}
 	}
 

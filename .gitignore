@@ -1,0 +1,2 @@
+# Task build output (object files, test/example binaries and generated images)
+.task-build/

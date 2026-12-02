@@ -382,6 +382,78 @@ of enabling multi-threading in a traditional single threaded application as the 
 a single threaded application. As previously mentioned we integrated this implementation in our interleaved BVH traversal algorithm (see the ["Masked Software Occlusion Culling"](https://software.intel.com/en-us/articles/masked-software-occlusion-culling)
 paper) and noted speedup of roughly *3x*, running on four threads, compared to our previous single threaded implementation.
 
+## Alpha cutout occluders
+
+Leaf cards, fences and other alpha-tested ("cutout") geometry can participate in occlusion
+culling through the alpha entry points. They reuse the same masked hierarchical depth buffer as
+the opaque path; the only difference is that the per-pixel alpha test is applied to the rasterizer
+coverage **before** the coverage mask and both hierarchical depth layers are written. There is no
+full-screen per-pixel depth buffer and no post filtering of `TestRect()` results:
+
+* A covered pixel whose sampled alpha is `>= cutoff` writes exactly like an opaque pixel.
+* A covered pixel whose alpha is rejected writes nothing — neither the coverage mask nor either
+  depth layer — so transparent holes reveal whatever is behind, and later occluders (opaque or
+  cutout) can still fill those pixels.
+
+### Textures and vertices
+
+`AlphaTextureView` describes a single-channel 8-bit alpha texture: a borrowed `mPixels` pointer,
+`mWidth`/`mHeight` (both non-zero) and `mStrideBytes` (at least `mWidth`, allowing row padding).
+Sampling clamps the normalized UVs to `[0,1]`, maps them to `(u*(width-1), v*(height-1))` and
+bilinearly interpolates the four neighboring bytes. `cutoff` is a `float` in `[0,255]` and the
+test is `sampledAlpha >= cutoff`, so a texture of all `255` with `cutoff = 128` is identical to the
+opaque path while a texture of all `0` leaves no occlusion at all.
+
+`AlphaVertex` carries the clip-space position `(x,y,z,w)` plus the texture coordinates `(u,v)`.
+The optional `modelToClipMatrix` transforms the position only, exactly as in `RenderTriangles()`;
+UVs are never multiplied by the matrix. Texture coordinates are interpolated perspectively using
+the clipped vertices' `u/w`, `v/w` and `1/w`, and vertices created by the near/side clipper carry
+interpolated copies of those attributes. The matrix, winding and clipping parameters otherwise
+match `RenderTriangles()`.
+
+```cpp
+MaskedOcclusionCulling::AlphaTextureView tex{ pixels, width, height, strideBytes };
+moc->RenderTrianglesAlpha(vertices, indices, numTris, tex, /*cutoff*/128.0f,
+                          nullptr, MaskedOcclusionCulling::BACKFACE_CW);
+```
+
+### Texture lifetime
+
+The library never copies the texels. The `AlphaTextureView` (and the memory its `mPixels` points
+to) is borrowed and must remain alive and unmodified for the whole call. For binned workloads the
+texture must stay alive until every `RenderAlphaTrilist()` replay has finished. The view
+*descriptor* itself is copied into the bin records, so the original `AlphaTextureView` object does
+not need to outlive the `BinTrianglesAlpha()` call — only the pixel buffer it references does. The
+caller owns the texture and the library never modifies it.
+
+### Binning alpha triangles
+
+`BinTrianglesAlpha()` is the alpha counterpart of `BinTriangles()` and writes into a separate
+`AlphaTriList` type. Unlike the raw-scratch `TriList`, an `AlphaTriList` owns a
+`std::vector<AlphaTri>`; storage is managed by the standard library container and records are
+appended, so simply default-construct one list per bin. Each `AlphaTri` stores the projected
+triangle (the same position/depth layout the opaque rasterizer consumes), the perspective `u/w`,
+`v/w` and `1/w` attributes, a copied `AlphaTextureView` descriptor and the cutoff.
+
+```cpp
+std::vector<MaskedOcclusionCulling::AlphaTriList> bins(nBinsW * nBinsH);
+moc->BinTrianglesAlpha(vertices, indices, numTris, bins.data(), nBinsW, nBinsH,
+                       tex, 128.0f, nullptr, MaskedOcclusionCulling::BACKFACE_CW);
+// ... the input vertices, indices and modelToClipMatrix may be released here ...
+for each bin:
+    moc->RenderAlphaTrilist(bins[binIndex], &binScissor);   // texels must still be alive
+```
+
+After binning, the original input vertices, indices and model matrix may be freed: replay only
+reads the `AlphaTriList` contents and the borrowed texture pixels. Bin dimensions and the scissor
+constraints are identical to the opaque `BinTriangles()`/`RenderTrilist()` pair. In the same
+submission order, direct rendering with `RenderTrianglesAlpha()` and binning followed by
+`RenderAlphaTrilist()` produce identical `TestRect()` conclusions and
+`ComputePixelDepthBuffer()` output.
+
+The alpha path is implemented for the SSE2, SSE4.1 and AVX2 backends; the (disabled by default)
+AVX-512 backend is not extended.
+
 ## Compiling
 
 The code has been reworked to support more platforms and compilers, such as [Intel C++ Compiler](https://software.intel.com/en-us/intel-compilers), [G++](https://gcc.gnu.org/) 

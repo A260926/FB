@@ -12,7 +12,7 @@ rm -f .task-build/alpha.ppm
 .task-build/example .task-build/alpha.ppm
 test -s .task-build/alpha.ppm
 "$cxx" "${archflags[@]}" -std=c++17 -O1 -pthread -I. "${objs[@]}" .task-build/driver.o checks/alpha_target.cpp -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/moc-target.XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
