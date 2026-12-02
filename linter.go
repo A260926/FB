@@ -91,6 +91,11 @@ type LinterOptions struct {
 	// function should return the modified rules.
 	// Note that syntax errors may be reported even if this function returns nil or an empty slice.
 	OnRulesCreated func([]Rule) []Rule
+	// ReusableWorkflowPermissions is a configuration to enable the
+	// "reusable-workflow-permissions" rule. The rule checks that the permissions statically
+	// required by jobs in local reusable workflows are granted along each local workflow call
+	// chain. When this value is nil (default), the rule is disabled.
+	ReusableWorkflowPermissions *ReusableWorkflowPermissionsConfig
 	// More options will come here
 }
 
@@ -109,6 +114,7 @@ type Linter struct {
 	errFmt         *ErrorFormatter
 	cwd            string
 	onRulesCreated func([]Rule) []Rule
+	reusablePerms  *ReusableWorkflowPermissionsConfig
 }
 
 // NewLinter creates a new Linter instance.
@@ -193,6 +199,7 @@ func NewLinter(out io.Writer, opts *LinterOptions) (*Linter, error) {
 		formatter,
 		cwd,
 		opts.OnRulesCreated,
+		opts.ReusableWorkflowPermissions,
 	}
 
 	l.debug("Create a Linter instance with option %#v", opts)
@@ -570,6 +577,9 @@ func (l *Linter) check(
 			NewRuleExpression(localActions, localReusableWorkflows),
 			NewRuleDeprecatedCommands(),
 			NewRuleIfCond(),
+		}
+		if l.reusablePerms != nil {
+			rules = append(rules, NewRuleReusableWorkflowPermissions(project, l.cwd, path, l.reusablePerms))
 		}
 		if l.shellcheck != "" {
 			r, err := NewRuleShellcheck(l.shellcheck, proc)
