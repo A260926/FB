@@ -1,0 +1,17 @@
+LINEAR_REDOS_DEMO
+path: lre_linear_prepare -> lre_linear_exec (position-synchronous DP over the lre_compile bytecode)
+scope: no-flags 8-bit bytes; literals/dot/classes/escapes; concat; |; () and (?:); ^$; greedy/lazy */+/? with non-nullable bodies
+complexity: state_visits O(M*(N+1)); runtime capture cells O(M*(G+1)); resident state independent of text length
+note: long rejection inputs are not run through the backtracking lre_exec (exponential split expansion)
+[1] rule ^(a+)+$
+  n= 200 reject a^200!: ret=0 visits=  2828 M=14 peak_threads= 6 cells=112 | accept a^200: ret=1 visits=  2814
+  n= 800 reject a^800!: ret=0 visits= 11228 M=14 peak_threads= 6 cells=112 | accept a^800: ret=1 visits= 11214
+  scaling visits(800)/visits(200) = 3.97 (linear expectation ~4.0)
+[2] rule ^(a|aa)+$
+  n= 200 reject a^200!: ret=0 visits=  3838 M=19 peak_threads= 6 cells=152 | accept a^200: ret=1 visits=  3819
+  n= 800 reject a^800!: ret=0 visits= 15238 M=19 peak_threads= 6 cells=152 | accept a^800: ret=1 visits= 15219
+  scaling visits(800)/visits(200) = 3.97 (linear expectation ~4.0)
+[3] short differential and pinned capture outcomes
+short differential vs lre_exec: 9 patterns OK
+all matches and work statistics verified
+LINEAR_DEMO_OK
