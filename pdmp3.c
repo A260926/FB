@@ -38,123 +38,10 @@
 #include <sys/soundcard.h>
 #endif
 
-/* Types used in the frame header */
-typedef enum { /* Layer number */
-  mpeg1_layer_reserved = 0,
-  mpeg1_layer_3        = 1,
-  mpeg1_layer_2        = 2,
-  mpeg1_layer_1        = 3
-}
-t_mpeg1_layer;
-typedef enum { /* Modes */
-  mpeg1_mode_stereo = 0,
-  mpeg1_mode_joint_stereo,
-  mpeg1_mode_dual_channel,
-  mpeg1_mode_single_channel
-}
-t_mpeg1_mode;
-typedef struct { /* MPEG1 Layer 1-3 frame header */
-  unsigned id;                 /* 1 bit */
-  t_mpeg1_layer layer;         /* 2 bits */
-  unsigned protection_bit;     /* 1 bit */
-  unsigned bitrate_index;      /* 4 bits */
-  unsigned sampling_frequency; /* 2 bits */
-  unsigned padding_bit;        /* 1 bit */
-  unsigned private_bit;        /* 1 bit */
-  t_mpeg1_mode mode;           /* 2 bits */
-  unsigned mode_extension;     /* 2 bits */
-  unsigned copyright;          /* 1 bit */
-  unsigned original_or_copy;   /* 1 bit */
-  unsigned emphasis;           /* 2 bits */
-}
-t_mpeg1_header;
-typedef struct {  /* MPEG1 Layer 3 Side Information : [2][2] means [gr][ch] */
-  unsigned main_data_begin;         /* 9 bits */
-  unsigned private_bits;            /* 3 bits in mono,5 in stereo */
-  unsigned scfsi[2][4];             /* 1 bit */
-  unsigned part2_3_length[2][2];    /* 12 bits */
-  unsigned big_values[2][2];        /* 9 bits */
-  unsigned global_gain[2][2];       /* 8 bits */
-  unsigned scalefac_compress[2][2]; /* 4 bits */
-  unsigned win_switch_flag[2][2];   /* 1 bit */
-  /* if(win_switch_flag[][]) */ //use a union dammit
-  unsigned block_type[2][2];        /* 2 bits */
-  unsigned mixed_block_flag[2][2];  /* 1 bit */
-  unsigned table_select[2][2][3];   /* 5 bits */
-  unsigned subblock_gain[2][2][3];  /* 3 bits */
-  /* else */
-  /* table_select[][][] */
-  unsigned region0_count[2][2];     /* 4 bits */
-  unsigned region1_count[2][2];     /* 3 bits */
-  /* end */
-  unsigned preflag[2][2];           /* 1 bit */
-  unsigned scalefac_scale[2][2];    /* 1 bit */
-  unsigned count1table_select[2][2];/* 1 bit */
-  unsigned count1[2][2];            /* Not in file,calc. by huff.dec.! */
-}
-t_mpeg1_side_info;
-typedef struct { /* MPEG1 Layer 3 Main Data */
-  unsigned  scalefac_l[2][2][21];    /* 0-4 bits */
-  unsigned  scalefac_s[2][2][12][3]; /* 0-4 bits */
-  float is[2][2][576];               /* Huffman coded freq. lines */
-}
-t_mpeg1_main_data;
-typedef struct hufftables{
-  const unsigned short * hufftable;
-  uint16_t treelen;
-  uint8_t linbits;
-}
-hufftables;
-typedef struct { /* Scale factor band indices,for long and short windows */
-  unsigned l[23];
-  unsigned s[14];
-}
-t_sf_band_indices;
-
-/** define a subset of a libmpg123 compatible streaming API */
-#define PDMP3_OK           0
-#define PDMP3_ERR         -1
-#define PDMP3_NEED_MORE  -10
-#define PDMP3_NEW_FORMAT -11
-#define PDMP3_NO_SPACE     7
-
-#define PDMP3_ENC_SIGNED_16 (0x080|0x040|0x10)
-
-#define INBUF_SIZE      (4*4096)
-typedef struct
-{
-  size_t processed;
-  unsigned istart,iend,ostart;
-  unsigned char in[INBUF_SIZE];
-  unsigned out[2][576];
-  t_mpeg1_header g_frame_header;
-  t_mpeg1_side_info g_side_info;  /* < 100 words */
-  t_mpeg1_main_data g_main_data;
-
-  unsigned hsynth_init;
-  unsigned synth_init;
-  /* Bit reservoir for main data */
-  unsigned g_main_data_vec[2*1024];/* Large static data */
-  unsigned *g_main_data_ptr;/* Pointer into the reservoir */
-  unsigned g_main_data_idx;/* Index into the current byte(0-7) */
-  unsigned g_main_data_top;/* Number of bytes in reservoir(0-1024) */
-  /* Bit reservoir for side info */
-  unsigned side_info_vec[32+4];
-  unsigned *side_info_ptr;  /* Pointer into the reservoir */
-  unsigned side_info_idx;  /* Index into the current byte(0-7) */
-
-  char new_header;
-}
-pdmp3_handle;
-
-pdmp3_handle* pdmp3_new(const char *decoder,int *error);
-void pdmp3_delete(pdmp3_handle *id);
-int pdmp3_open_feed(pdmp3_handle *id);
-int pdmp3_feed(pdmp3_handle *id,const unsigned char *in,size_t size);
-int pdmp3_read(pdmp3_handle *id,unsigned char *outmemory,size_t outsize,size_t *done);
-int pdmp3_decode(pdmp3_handle *id,const unsigned char *in,size_t insize,unsigned char *out,size_t outsize,size_t *done);
-int pdmp3_getformat(pdmp3_handle *id,long *rate,int *channels,int *encoding);
-/** end of the subset of a libmpg123 compatible streaming API */
+/* Shared decoder state, types, tables and stage prototypes. When this
+ * file is included by task_support/baseline.c with PDMP3_HEADER_ONLY the
+ * header still provides the public API declarations and constants. */
+#include "pdmp3_internal.h"
 
 void pdmp3(char * const *mp3s);
 
@@ -195,38 +82,29 @@ void dmp_samples(t_mpeg1_main_data *md,int gr,int ch,int type);
 #define dmp_huff(...) do{}while(0)
 #define dmp_samples(...) do{}while(0)
 #endif
-static int Decode_L3(pdmp3_handle *id);
+/* Decode_L3 / Read_Frame are declared in pdmp3_internal.h (used by the
+ * damage test harness as the unchanged production reference chain). */
 static int Get_Bytes(pdmp3_handle *id,unsigned no_of_bytes,unsigned data_vec[]);
 static int Get_Main_Data(pdmp3_handle *id,unsigned main_data_size,unsigned main_data_begin);
 static int Huffman_Decode(pdmp3_handle *id,unsigned table_num,int32_t *x,int32_t *y,int32_t *v,int32_t *w);
-static int Read_Audio_L3(pdmp3_handle *id);
-static int Read_CRC(pdmp3_handle *id);
-static int Read_Frame(pdmp3_handle *id);
+/* Read_Audio_L3 / Read_CRC / Set_Main_Pos are declared in pdmp3_internal.h */
+/* Read_Frame is declared in pdmp3_internal.h */
 static int Search_Header(pdmp3_handle *id);
 static int Read_Main_L3(pdmp3_handle *id);
-static int Set_Main_Pos(pdmp3_handle *id,unsigned bit_pos);
 
 static unsigned Get_Inbuf_Filled(pdmp3_handle *id);
 static unsigned Get_Inbuf_Free(pdmp3_handle *id);
 
-static unsigned Get_Byte(pdmp3_handle *id);
+/* Get_Byte / Get_Main_Bits / Get_Main_Pos are declared in pdmp3_internal.h */
 static unsigned Get_Main_Bit(pdmp3_handle *id);
-static unsigned Get_Main_Bits(pdmp3_handle *id,unsigned number_of_bits);
-static unsigned Get_Main_Pos(pdmp3_handle *id);
 static unsigned Get_Side_Bits(pdmp3_handle *id,unsigned number_of_bits);
 static unsigned Get_Filepos(pdmp3_handle *id);
 
 static void Error(const char *s,int e);
 static void Get_Sideinfo(pdmp3_handle *id,unsigned sideinfo_size);
 static void IMDCT_Win(float in[18],float out[36],unsigned block_type);
-static void L3_Antialias(pdmp3_handle *id,unsigned gr,unsigned ch);
-static void L3_Frequency_Inversion(pdmp3_handle *id,unsigned gr,unsigned ch);
-static void L3_Hybrid_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch);
-static void L3_Requantize(pdmp3_handle *id,unsigned gr,unsigned ch);
-static void L3_Reorder(pdmp3_handle *id,unsigned gr,unsigned ch);
-static void L3_Stereo(pdmp3_handle *id,unsigned gr);
-static void L3_Subband_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch,unsigned outdata[576]);
-static void Read_Huffman(pdmp3_handle *id,unsigned part_2_start,unsigned gr,unsigned ch);
+/* The synthesis stages are declared in pdmp3_internal.h so the damage
+ * session can drive the unchanged chain granule by granule. */
 static void Requantize_Process_Long(pdmp3_handle *id,unsigned gr,unsigned ch,unsigned is_pos,unsigned sfb);
 static void Requantize_Process_Short(pdmp3_handle *id,unsigned gr,unsigned ch,unsigned is_pos,unsigned sfb,unsigned win);
 static void Stereo_Process_Intensity_Long(pdmp3_handle *id,unsigned gr,unsigned sfb);
@@ -514,7 +392,7 @@ static const unsigned short g_huffman_table[] = {
   0x000a,0x000b,0x0401,0x0201,0x000c,0x000d,0x0201,0x000e,0x000f,
 };
 
-static const unsigned g_mpeg1_bitrates[3 /* layer 1-3 */][15 /* header bitrate_index */] = {
+const unsigned g_mpeg1_bitrates[3 /* layer 1-3 */][15 /* header bitrate_index */] = {
   {    /* Layer 1 */
          0, 32000, 64000, 96000,128000,160000,192000,224000,
     256000,288000,320000,352000,384000,416000,448000
@@ -1021,7 +899,7 @@ return powf((float)is_pos,4.0f / 3.0f);
 * Parameters: Stream handle,outdata vector.
 * Return value: PDMP3_OK or PDMP3_ERR if the frame contains errors.
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static int Decode_L3(pdmp3_handle *id){
+int Decode_L3(pdmp3_handle *id){
   unsigned gr,ch,nch;
 
   /* Number of channels(1 for mono and 2 for stereo) */
@@ -1126,7 +1004,7 @@ static int Get_Main_Data(pdmp3_handle *id,unsigned main_data_size,unsigned main_
 * Parameters: Stream handle.
 * Return value: PDMP3_OK or PDMP3_ERR if data could not be read,or contains errors.
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static int Read_Audio_L3(pdmp3_handle *id){
+int Read_Audio_L3(pdmp3_handle *id){
   unsigned framesize,sideinfo_size,main_data_size,nch,ch,gr,scfsi_band,region,window;
 
   /* Number of channels(1 for mono and 2 for stereo) */
@@ -1203,7 +1081,7 @@ static int Read_Audio_L3(pdmp3_handle *id){
 * Parameters: Stream handle.
 * Return value: PDMP3_OK or PDMP3_ERR if CRC could not be read.
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static int Read_CRC(pdmp3_handle *id){
+int Read_CRC(pdmp3_handle *id){
   /* Get next two bytes from bitstream, If we got an End Of File we're done */
   if((Get_Byte(id)==C_EOF)||(Get_Byte(id)==C_EOF)) return(FALSE);
   return(PDMP3_OK);  /* Done */
@@ -1214,7 +1092,7 @@ static int Read_CRC(pdmp3_handle *id){
 * Parameters: Stream handle.
 * Return value: PDMP3_OK if a frame is successfully read,PDMP3_ERR otherwise.
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static int Read_Frame(pdmp3_handle *id){
+int Read_Frame(pdmp3_handle *id){
   /* Try to find the next frame in the bitstream and decode it */
   if(Search_Header(id) != PDMP3_OK) return(PDMP3_ERR);
 #ifdef DEBUG
@@ -1249,7 +1127,7 @@ static int Read_Frame(pdmp3_handle *id){
 * Return value: PDMP3_OK or PDMP3_ERR if the syncword can't be found,or the header
 *               contains impossible values.
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static int Read_Header(pdmp3_handle *id) {
+int Read_Header(pdmp3_handle *id) {
   unsigned b1,b2,b3,b4,header;
   /* Get the next four bytes from the bitstream */
   b1 = Get_Byte(id);
@@ -1445,7 +1323,7 @@ static int Read_Main_L3(pdmp3_handle *id){
 * Parameters: Stream handle,Bit position. 0 = start,8 = start of byte 1,etc.
 * Return value: PDMP3_OK or PDMP3_ERR if bit_pos is past end of main data for this frame.
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static int Set_Main_Pos(pdmp3_handle *id,unsigned bit_pos){
+int Set_Main_Pos(pdmp3_handle *id,unsigned bit_pos){
 
   id->g_main_data_ptr = &(id->g_main_data_vec[bit_pos >> 3]);
   id->g_main_data_idx = bit_pos & 0x7;
@@ -1461,7 +1339,7 @@ static int Set_Main_Pos(pdmp3_handle *id,unsigned bit_pos){
 * Return value: The next byte in bitstream in the lowest 8 bits,or C_EOF.
 * Original Author: Krister Lagerström(krister@kmlager.com)
 * Author: Erik Hofman(erik@ehofman.com) **/
-static unsigned Get_Byte(pdmp3_handle *id){
+unsigned Get_Byte(pdmp3_handle *id){
   unsigned val = C_EOF;
   if(id->istart != id->iend){
     val = id->in[id->istart++]; //  && 0xff;
@@ -1501,7 +1379,7 @@ static unsigned Get_Main_Bit(pdmp3_handle *id){
 * Return value: The bits are returned in the LSB of the return value.
 *
 ******************************************************************************/
-static unsigned Get_Main_Bits(pdmp3_handle *id,unsigned number_of_bits){
+unsigned Get_Main_Bits(pdmp3_handle *id,unsigned number_of_bits){
   unsigned tmp;
 
 
@@ -1530,7 +1408,7 @@ static unsigned Get_Main_Bits(pdmp3_handle *id,unsigned number_of_bits){
 * Parameters: Stream handle.
 * Return value: Bit position.
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static unsigned Get_Main_Pos(pdmp3_handle *id){
+unsigned Get_Main_Pos(pdmp3_handle *id){
   unsigned pos;
   
   pos =((size_t) id->g_main_data_ptr) -((size_t) &(id->g_main_data_vec[0]));
@@ -1703,7 +1581,7 @@ static void IMDCT_Win(float in[18],float out[36],unsigned block_type){
 * Parameters: Stream handle,TBD
 * Return value: TBD
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void L3_Antialias(pdmp3_handle *id,unsigned gr,unsigned ch){
+void L3_Antialias(pdmp3_handle *id,unsigned gr,unsigned ch){
   unsigned sb /* subband of 18 samples */,i,sblim,ui,li;
   float ub,lb;
 
@@ -1735,7 +1613,7 @@ static void L3_Antialias(pdmp3_handle *id,unsigned gr,unsigned ch){
 * Parameters: Stream handle,TBD
 * Return value: TBD
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void L3_Frequency_Inversion(pdmp3_handle *id,unsigned gr,unsigned ch){
+void L3_Frequency_Inversion(pdmp3_handle *id,unsigned gr,unsigned ch){
   unsigned sb,i;
 
   for(sb = 1; sb < 32; sb += 2) { //OPT? : for(sb = 18; sb < 576; sb += 36)
@@ -1749,19 +1627,12 @@ static void L3_Frequency_Inversion(pdmp3_handle *id,unsigned gr,unsigned ch){
 * Parameters: Stream handle,TBD
 * Return value: TBD
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void L3_Hybrid_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch){
+void L3_Hybrid_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch){
   unsigned sb,i,j,bt;
   float rawout[36];
-  static float store[2][32][18];
 
   if(id->hsynth_init) { /* Clear stored samples vector. OPT? use memset */
-    for(j = 0; j < 2; j++) {
-      for(sb = 0; sb < 32; sb++) {
-        for(i = 0; i < 18; i++) {
-          store[j][sb][i] = 0.0;
-        }
-      }
-    }
+    memset(id->h_store,0,sizeof(id->h_store));
     id->hsynth_init = 0;
   } /* end if(hsynth_init) */
   for(sb = 0; sb < 32; sb++) { /* Loop through all 32 subbands */
@@ -1772,8 +1643,8 @@ static void L3_Hybrid_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch){
     /* Do the inverse modified DCT and windowing */
     IMDCT_Win(&(id->g_main_data.is[gr][ch][sb*18]),rawout,bt);
     for(i = 0; i < 18; i++) { /* Overlapp add with stored vector into main_data vector */
-      id->g_main_data.is[gr][ch][sb*18 + i] = rawout[i] + store[ch][sb][i];
-      store[ch][sb][i] = rawout[i + 18];
+      id->g_main_data.is[gr][ch][sb*18 + i] = rawout[i] + id->h_store[ch][sb][i];
+      id->h_store[ch][sb][i] = rawout[i + 18];
     } /* end for(i... */
   } /* end for(sb... */
   return; /* Done */
@@ -1783,7 +1654,7 @@ static void L3_Hybrid_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch){
 * Parameters: Stream handle,TBD
 * Return value: TBD
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void L3_Reorder(pdmp3_handle *id,unsigned gr,unsigned ch){
+void L3_Reorder(pdmp3_handle *id,unsigned gr,unsigned ch){
   unsigned sfreq,i,j,next_sfb,sfb,win_len,win;
   float re[576];
 
@@ -1826,7 +1697,7 @@ static void L3_Reorder(pdmp3_handle *id,unsigned gr,unsigned ch){
 * Parameters: Stream handle,TBD
 * Return value: TBD
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void L3_Requantize(pdmp3_handle *id,unsigned gr,unsigned ch){
+void L3_Requantize(pdmp3_handle *id,unsigned gr,unsigned ch){
   unsigned sfb /* scalefac band index */,next_sfb /* frequency of next sfb */,
     sfreq,i,j,win,win_len;
 
@@ -1908,7 +1779,7 @@ static void L3_Requantize(pdmp3_handle *id,unsigned gr,unsigned ch){
 * Parameters: Stream handle,TBD
 * Return value: TBD
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void L3_Stereo(pdmp3_handle *id,unsigned gr){
+void L3_Stereo(pdmp3_handle *id,unsigned gr){
   unsigned max_pos,i,sfreq,sfb /* scalefac band index */;
   float left,right;
 
@@ -1975,12 +1846,12 @@ static void L3_Stereo(pdmp3_handle *id,unsigned gr){
 * Parameters: Stream handle,TBD
 * Return value: TBD
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void L3_Subband_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch,unsigned outdata[576]){
+void L3_Subband_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch,unsigned outdata[576]){
   float u_vec[512],s_vec[32],sum; /* u_vec can be used insted of s_vec */
   int32_t samp;
   static unsigned init = 1;
   unsigned i,j,ss,nch;
-  static float g_synth_n_win[64][32],v_vec[2 /* ch */][1024];
+  static float g_synth_n_win[64][32];
 
   /* Number of channels(1 for mono and 2 for stereo) */
   nch =(id->g_frame_header.mode == mpeg1_mode_single_channel) ? 1 : 2 ;
@@ -1991,31 +1862,29 @@ static void L3_Subband_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch,unsign
       for(j = 0; j < 32; j++) /*TODO: put in lookup table*/
         g_synth_n_win[i][j] = cos(((float)(16+i)*(2*j+1)) *(C_PI/64.0));
     }
-    for(i = 0; i < 2; i++) /* Setup the v_vec intermediate vector */
-      for(j = 0; j < 1024; j++) v_vec[i][j] = 0.0; /*TODO: memset */
+    memset(id->q_vvec,0,sizeof(id->q_vvec));
     init = 0;
   } /* end if(init) */
 
   if(id->synth_init) {
-    for(i = 0; i < 2; i++) /* Setup the v_vec intermediate vector */
-      for(j = 0; j < 1024; j++) v_vec[i][j] = 0.0; /*TODO: memset*/
+    memset(id->q_vvec,0,sizeof(id->q_vvec));
     id->synth_init = 0;
   } /* end if(synth_init) */
 
   for(ss = 0; ss < 18; ss++){ /* Loop through 18 samples in 32 subbands */
     for(i = 1023; i > 63; i--)  /* Shift up the V vector */
-      v_vec[ch][i] = v_vec[ch][i-64];
+      id->q_vvec[ch][i] = id->q_vvec[ch][i-64];
     for(i = 0; i < 32; i++) /* Copy next 32 time samples to a temp vector */
       s_vec[i] =((float) id->g_main_data.is[gr][ch][i*18 + ss]);
     for(i = 0; i < 64; i++){ /* Matrix multiply input with n_win[][] matrix */
       sum = 0.0;
       for(j = 0; j < 32; j++) sum += g_synth_n_win[i][j] * s_vec[j];
-      v_vec[ch][i] = sum;
+      id->q_vvec[ch][i] = sum;
     } /* end for(i... */
     for(i = 0; i < 8; i++) { /* Build the U vector */
       for(j = 0; j < 32; j++) { /* <<7 == *128 */
-        u_vec[(i << 6) + j]      = v_vec[ch][(i << 7) + j];
-        u_vec[(i << 6) + j + 32] = v_vec[ch][(i << 7) + j + 96];
+        u_vec[(i << 6) + j]      = id->q_vvec[ch][(i << 7) + j];
+        u_vec[(i << 6) + j + 32] = id->q_vvec[ch][(i << 7) + j + 96];
       }
     } /* end for(i... */
     for(i = 0; i < 512; i++) /* Window by u_vec[i] with g_synth_dtbl[i] */
@@ -2048,7 +1917,7 @@ static void L3_Subband_Synthesis(pdmp3_handle *id,unsigned gr,unsigned ch,unsign
 * Parameters: Stream handle,TBD
 * Return value: None. The data is stored in id->g_main_data.is[ch][gr][freqline].
 * Author: Krister Lagerström(krister@kmlager.com) **/
-static void Read_Huffman(pdmp3_handle *id,unsigned part_2_start,unsigned gr,unsigned ch){
+void Read_Huffman(pdmp3_handle *id,unsigned part_2_start,unsigned gr,unsigned ch){
   int32_t x,y,v,w;
   unsigned table_num,is_pos,bit_pos_end,sfreq;
   unsigned region_1_start,region_2_start; /* region_0_start = 0 */
