@@ -93,6 +93,7 @@ void Resampler::ConvertFrom(const PictureFormat &src_format,
 
 void Resampler::ConvertTo(const YuvPicture &src_pic,
                           const PictureFormat &out_fmt,
+                          uint64_t picture_number,
                           std::vector<uint8_t> *out_bytes) {
   if (src_pic.GetWidth(YuvComponent::kY) == 0 ||
       src_pic.GetHeight(YuvComponent::kY) == 0) {
@@ -104,12 +105,68 @@ void Resampler::ConvertTo(const YuvPicture &src_pic,
   const int num_samples_out =
     util::GetTotalNumSamples(out_fmt.width, out_fmt.height,
                              out_fmt.chroma_format);
-  int dst_bitdepth = out_fmt.bitdepth;
+  const int dst_bitdepth = out_fmt.bitdepth;
   out_bytes->resize(num_samples_out * (dst_bitdepth > 8 ? 2 : 1));
   uint8_t *out8 = &(*out_bytes)[0];
+
+  // The spatiotemporal dither is only used for the final low bitdepth image
+  // that is handed to the application. The decoded reference picture keeps
+  // its full internal precision at all times.
+  const bool ordered_dither =
+    out_fmt.dither && out_fmt.dither_mode == DitherMode::kSpatiotemporal &&
+    out_fmt.bitdepth <= 8;
+  if (ordered_dither) {
+    const int picture_phase =
+      SpatiotemporalDither::PhaseFromPictureNumber(picture_number);
+    if (out_fmt.chroma_format == ChromaFormat::kArgb) {
+      // Build the 12-bit YUV reference (already resampled), then convert it
+      // to RGB reference values that still carry fractional bits before the
+      // ordered dither. The alpha sample is produced exactly as by the legacy
+      // conversion (a constant sample_max).
+      const int ref_samples = 3 * out_fmt.width * out_fmt.height;
+      tmp_bytes_.resize(ref_samples * sizeof(uint16_t));
+      uint8_t *ref8 = &tmp_bytes_[0];
+      BuildReference(src_pic, out_fmt, kColorConversionBitdepth, ref8);
+      ConvertColorSpaceOrdered(&(*out_bytes)[0], out_fmt.width,
+                               out_fmt.height,
+                               reinterpret_cast<const uint16_t*>(ref8),
+                               out_fmt.color_matrix, picture_phase);
+      return;
+    }
+    // Reference in final output units with kReferenceBits fractional bits.
+    const int ref_bitdepth = out_fmt.bitdepth +
+      SpatiotemporalDither::kReferenceBits;
+    tmp_bytes_.resize(num_samples_out * sizeof(uint16_t));
+    uint8_t *ref8 = &tmp_bytes_[0];
+    BuildReference(src_pic, out_fmt, ref_bitdepth, ref8);
+    const uint16_t *ref16 = reinterpret_cast<const uint16_t*>(ref8);
+    const int sample_max = (1 << out_fmt.bitdepth) - 1;
+    uint8_t *dst = out8;
+    for (int c = 0; c < num_components_out; c++) {
+      const YuvComponent comp = YuvComponent(c);
+      const int width =
+        util::ScaleSizeX(out_fmt.width, out_fmt.chroma_format, comp);
+      const int height =
+        util::ScaleSizeY(out_fmt.height, out_fmt.chroma_format, comp);
+      for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+          dst[x] = static_cast<uint8_t>(SpatiotemporalDither::Quantize(
+            ref16[y * width + x], SpatiotemporalDither::kReferenceBits,
+            sample_max, picture_phase, x, y));
+        }
+        dst += width;
+      }
+      ref16 += width * height;
+    }
+    return;
+  }
+
+  // Legacy path. For ARGB the YUV samples are first produced at the color
+  // conversion bitdepth, then converted, exactly as before.
+  const int tmp_bitdepth = out_fmt.chroma_format == ChromaFormat::kArgb ?
+    kColorConversionBitdepth : dst_bitdepth;
   if (out_fmt.chroma_format == ChromaFormat::kArgb) {
-    dst_bitdepth = kColorConversionBitdepth;
-    tmp_bytes_.resize(num_samples_out * (dst_bitdepth > 8 ? 2 : 1));
+    tmp_bytes_.resize(num_samples_out * (tmp_bitdepth > 8 ? 2 : 1));
     out8 = &tmp_bytes_[0];
   }
 
@@ -119,7 +176,8 @@ void Resampler::ConvertTo(const YuvPicture &src_pic,
       out_fmt.height != src_height_nopad ||
       (out_fmt.chroma_format != src_pic.GetChromaFormat() &&
        out_fmt.chroma_format != ChromaFormat::kMonochrome)) {
-    CopyToWithResize(src_pic, out_fmt, dst_bitdepth, out8);
+    CopyToWithResize(src_pic, out_fmt, tmp_bitdepth, out_fmt.dither, false,
+                     out8);
     if (out_fmt.chroma_format == ChromaFormat::kArgb) {
       uint16_t *out16 = reinterpret_cast<uint16_t*>(out8);
       if (out_fmt.bitdepth > 8) {
@@ -337,9 +395,59 @@ Resampler::CopyToBytesWithShift(YuvComponent comp, const YuvPicture &src_pic,
   return out8 + width * height;
 }
 
+void Resampler::BuildReference(const YuvPicture &src_pic,
+                               const PictureFormat &out_fmt,
+                               int ref_bitdepth, uint8_t *ref8) const {
+  const int src_bitdepth = src_pic.GetBitdepth();
+  const int num_components_out = util::GetNumComponents(out_fmt.chroma_format);
+  const bool same_resolution =
+    out_fmt.width == src_pic.GetDisplayWidth(YuvComponent::kY) &&
+    out_fmt.height == src_pic.GetDisplayHeight(YuvComponent::kY) &&
+    (out_fmt.chroma_format == src_pic.GetChromaFormat() ||
+     out_fmt.chroma_format == ChromaFormat::kMonochrome);
+
+  if (same_resolution) {
+    // No resampling: copy the display samples, scaling the bitdepth to the
+    // reference bitdepth. This keeps the pre-quantization value with full
+    // precision (an upshift is exact, a downshift rounds like the legacy path).
+    uint16_t *dst16 = reinterpret_cast<uint16_t*>(ref8);
+    const uint16_t cap = static_cast<uint16_t>((1 << ref_bitdepth) - 1);
+    const int upshift = std::max(ref_bitdepth - src_bitdepth, 0);
+    const int downshift = std::max(src_bitdepth - ref_bitdepth, 0);
+    const int add = downshift > 0 ? (1 << (downshift - 1)) : 0;
+    for (int c = 0; c < num_components_out; c++) {
+      const YuvComponent comp = YuvComponent(c);
+      const int width = src_pic.GetDisplayWidth(comp);
+      const int height = src_pic.GetDisplayHeight(comp);
+      const Sample *src = src_pic.GetSamplePtr(comp, 0, 0);
+      const ptrdiff_t src_stride = src_pic.GetStride(comp);
+      for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+          int v = static_cast<int>(src[x]);
+          if (upshift) {
+            v <<= upshift;
+          } else if (downshift) {
+            v = (v + add) >> downshift;
+          }
+          dst16[x] = static_cast<uint16_t>(v < cap ? v : cap);
+        }
+        src += src_stride;
+        dst16 += width;
+      }
+    }
+    return;
+  }
+
+  // Resampling path: reuse the resampler to produce the reference at the
+  // requested bitdepth. Resampling itself rounds to integers; the ordered
+  // dither is applied on top of that reference afterwards.
+  CopyToWithResize(src_pic, out_fmt, ref_bitdepth, false, true, ref8);
+}
+
 void Resampler::CopyToWithResize(const YuvPicture &src_pic,
                                  const PictureFormat &out_fmt,
-                                 int dst_bitdepth, uint8_t *out8) const {
+                                 int dst_bitdepth, bool dither, bool reference,
+                                 uint8_t *out8) const {
   const ChromaFormat src_chroma_fmt = src_pic.GetChromaFormat();
   const int src_bitdepth = src_pic.GetBitdepth();
   const int num_components_out = util::GetNumComponents(out_fmt.chroma_format);
@@ -360,7 +468,7 @@ void Resampler::CopyToWithResize(const YuvPicture &src_pic,
       const ptrdiff_t src_stride = src_pic.GetStride(comp);
       const ptrdiff_t dst_stride = dst_width;
       if (dst_width == src_width && dst_height == src_height) {
-        CopyToBytesWithShift(comp, src_pic, dst_bitdepth, out_fmt.dither, out8);
+        CopyToBytesWithShift(comp, src_pic, dst_bitdepth, dither, out8);
       } else if (comp != YuvComponent::kY &&
                  dst_width == 2 * src_width &&
                  dst_height == 2 * src_height) {
@@ -383,10 +491,21 @@ void Resampler::CopyToWithResize(const YuvPicture &src_pic,
            src8, src_width, src_height, src_stride, src_bitdepth);
       }
     } else {
-      // When monochrome is converted to a chroma format with chroma
-      // components, all chroma samples are set to same value
-      std::memset(out8, 1 << (out_fmt.bitdepth - 1),
-                  dst_width * dst_height * sample_size);
+      if (reference) {
+        // Reference build at a higher internal bitdepth for the ordered
+        // dither; keep the legacy neutral chroma value scaled to the
+        // reference bitdepth.
+        const Sample fill = static_cast<Sample>(1 << (dst_bitdepth - 1));
+        uint16_t *fill16 = reinterpret_cast<uint16_t*>(out8);
+        for (int i = 0; i < dst_width * dst_height; i++) {
+          fill16[i] = fill;
+        }
+      } else {
+        // When monochrome is converted to a chroma format with chroma
+        // components, all chroma samples are set to same value
+        std::memset(out8, 1 << (out_fmt.bitdepth - 1),
+                    dst_width * dst_height * sample_size);
+      }
     }
     out8 += dst_width * dst_height * sample_size;
   }
@@ -467,6 +586,80 @@ void Resampler::ConvertColorSpace8bit709(uint8_t *dst, int width, int height,
         util::ClipBD((c - 223 * d - 558 * e) >> shift, sample_max));
       dst[2] = static_cast<uint8_t>(
         util::ClipBD((c + 2212 * d) >> shift, sample_max));
+      dst[3] = static_cast<uint8_t>(sample_max);
+      dst += 4;
+    }
+  }
+}
+
+void Resampler::ConvertColorSpaceOrdered(uint8_t *dst, int width, int height,
+                                         const uint16_t *src,
+                                         ColorMatrix color_matrix,
+                                         int picture_phase) const {
+  const int size = width * height;
+  const uint16_t *s0 = src;
+  const uint16_t *s1 = src + size;
+  const uint16_t *s2 = src + 2 * size;
+  const int out_bitdepth = 8;
+  const int sample_max = (1 << out_bitdepth) - 1;
+  const int shift = 10 + kColorConversionBitdepth - out_bitdepth;
+  // The exact linear combination below is divided by 2^shift to obtain the
+  // pre-integerization value in final output units. Carry it with
+  // kColorReferenceBits fractional bits so the reference is exact (no
+  // truncation before the ordered quantization).
+  const int kColorReferenceBits = 16;
+  const int64_t reference_mult =
+    static_cast<int64_t>(1) << (kColorReferenceBits - shift);
+  assert(kColorReferenceBits >= shift);
+
+  static const std::array<std::array<std::array<int, 3>, 3>, 4> kM = { {
+    { {  // Default, same as BT.709
+      { 1192, 0, 1877 },
+  { 1192, -223, -558 },
+  { 1192, 2212, 0 }
+    } },
+  { {  // BT.601
+    { 1192, 0, 1671 },
+  { 1192, -410, -851 },
+  { 1192, 2112, 0 }
+    } },
+  { {  // BT.709
+    { 1192, 0, 1877 },
+  { 1192, -223, -558 },
+  { 1192, 2212, 0 }
+    } },
+  { {  // BT.2020
+    { 1192, 0, 1758 },
+  { 1192, -196, -681 },
+  { 1192, 2243, 0 }
+    } },
+    } };
+  const unsigned int k = static_cast<int>(color_matrix);
+  assert(k < kM.size());
+
+  for (int i = 0; i < height; i++) {
+    for (int j = 0; j < width; j++) {
+      const int c = *s0++ - (16 << (kColorConversionBitdepth - 8));
+      const int d = *s1++ - (128 << (kColorConversionBitdepth - 8));
+      const int e = *s2++ - (128 << (kColorConversionBitdepth - 8));
+      const int64_t r = static_cast<int64_t>(kM[k][0][0] * c +
+                                             kM[k][0][2] * e);
+      const int64_t g = static_cast<int64_t>(kM[k][1][0] * c +
+                                             kM[k][1][1] * d +
+                                             kM[k][1][2] * e);
+      const int64_t b = static_cast<int64_t>(kM[k][2][0] * c +
+                                             kM[k][2][1] * d);
+      // Reference in final output units with kColorReferenceBits fractional
+      // bits, before integerization. The alpha sample keeps the legacy value.
+      dst[0] = static_cast<uint8_t>(SpatiotemporalDither::Quantize(
+        r * reference_mult, kColorReferenceBits, sample_max, picture_phase,
+        j, i));
+      dst[1] = static_cast<uint8_t>(SpatiotemporalDither::Quantize(
+        g * reference_mult, kColorReferenceBits, sample_max, picture_phase,
+        j, i));
+      dst[2] = static_cast<uint8_t>(SpatiotemporalDither::Quantize(
+        b * reference_mult, kColorReferenceBits, sample_max, picture_phase,
+        j, i));
       dst[3] = static_cast<uint8_t>(sample_max);
       dst += 4;
     }

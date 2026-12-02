@@ -47,6 +47,7 @@ struct PictureFormat {
   ChromaFormat chroma_format = ChromaFormat::kUndefined;
   ColorMatrix color_matrix = ColorMatrix::kUndefined;
   bool dither = false;
+  DitherMode dither_mode = DitherMode::kLegacy;
 };
 
 class YuvPicture {

@@ -78,6 +78,7 @@ private:
     int threads = -1;
     int simd_mask = -1;
     int dither = -1;
+    int dither_mode = -1;
     int loop = -1;
     int verbose = 0;
   } cli_;

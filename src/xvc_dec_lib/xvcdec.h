@@ -72,6 +72,12 @@ extern "C" {
     XVC_DEC_COLOR_MATRIX_2020 = 3,
   } xvc_dec_color_matrix;
 
+  // Selections for xvc_decoder_parameters::dither_mode.
+  typedef enum {
+    XVC_DEC_DITHER_MODE_LEGACY = 0,
+    XVC_DEC_DITHER_MODE_SPATIOTEMPORAL = 1,
+  } xvc_dec_dither_mode;
+
   // Decoded picture statistics
   // Lifecycle managed by xvc_decoded_picture
   typedef struct xvc_dec_pic_stats {
@@ -124,6 +130,14 @@ extern "C" {
     uint32_t simd_mask;
     int dither;
     int additional_decoder_buffers;
+    // Selects the dithering strategy used when the final output image is
+    // reduced to a lower bitdepth (<= 8). 0 selects the legacy per-pixel
+    // remainder-accumulation dither (the default, matching previous output).
+    // 1 selects the optional picture-number driven spatiotemporal (ordered)
+    // dither, which applies to the full-size output, to downscaled output and
+    // to ARGB output alike. The flag has no effect when dither is 0 or when
+    // the output bitdepth is above 8.
+    int dither_mode;
   } xvc_decoder_parameters;
 
   // xvc decoder api

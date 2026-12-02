@@ -159,3 +159,4 @@ Backup*/
 UpgradeLog*.XML
 UpgradeLog*.htm
 
+.task-build/

@@ -21,6 +21,7 @@ set(XVC_TEST_SOURCES
     "xvc_test/resolution_test.cc"
     "xvc_test/restrictions_test.cc"
     "xvc_test/simd_test.cc"
+    "xvc_test/spatiotemporal_dither_test.cc"
     "xvc_test/transform_test.cc"
     "xvc_test/yuv_helper.cc"
     "xvc_test/yuv_helper.h")

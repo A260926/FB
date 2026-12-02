@@ -218,7 +218,10 @@ bool PictureDecoder::Postprocess(const SegmentHeader &segment,
   } else {
     pic_hash_.clear();
   }
-  output_resampler_.ConvertTo(*rec_pic_, output_format_, &output_pic_bytes_);
+  // The final output image is quantized from the full precision reconstructed
+  // picture, using the picture identity (poc) to drive the ordered dither.
+  output_resampler_.ConvertTo(*rec_pic_, output_format_, pic_data_->GetPoc(),
+                              &output_pic_bytes_);
   return success;
 }
 

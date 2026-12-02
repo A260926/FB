@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "xvc_common_lib/common.h"
+#include "xvc_common_lib/spatiotemporal_dither.h"
 #include "xvc_common_lib/yuv_pic.h"
 
 namespace xvc {
@@ -43,7 +44,11 @@ public:
                    const PicPlanes &input_planes,
                    YuvPicture *out_pic);
   void ConvertTo(const YuvPicture &src_pic, const PictureFormat &output_format,
-                 std::vector<uint8_t> *out_bytes);
+                 uint64_t picture_number, std::vector<uint8_t> *out_bytes);
+  void ConvertTo(const YuvPicture &src_pic, const PictureFormat &output_format,
+                 std::vector<uint8_t> *out_bytes) {
+    ConvertTo(src_pic, output_format, 0, out_bytes);
+  }
 
 private:
   static const int kColorConversionBitdepth = 12;
@@ -64,13 +69,20 @@ private:
                                 uint8_t *out8) const;
   void CopyToWithResize(const YuvPicture &src_pic,
                         const PictureFormat &output_format,
-                        int dst_bitdepth, uint8_t *out8) const;
+                        int dst_bitdepth, bool dither, bool reference,
+                        uint8_t *out8) const;
+  void BuildReference(const YuvPicture &src_pic,
+                      const PictureFormat &output_format,
+                      int ref_bitdepth, uint8_t *ref8) const;
   template <typename T>
   void ConvertColorSpace(uint8_t *dst, int width, int height,
                          const uint16_t *src, int bitdepth,
                          ColorMatrix color_matrix) const;
   void ConvertColorSpace8bit709(uint8_t *dst, int width, int height,
                                 const uint16_t *src) const;
+  void ConvertColorSpaceOrdered(uint8_t *dst, int width, int height,
+                                const uint16_t *src, ColorMatrix color_matrix,
+                                int picture_phase) const;
 
   const SimdFunc &simd_;
   std::vector<uint8_t> tmp_bytes_;

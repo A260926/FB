@@ -60,6 +60,16 @@ enum class ColorMatrix : uint8_t {
   k2020 = 3,
 };
 
+// Dithering strategy used when the final output is reduced to a lower
+// bitdepth. kLegacy is the original per-pixel remainder accumulation and
+// only applies when no resampling or color conversion is performed.
+// kSpatiotemporal is a stateless ordered dither driven by the picture
+// identity (presentation picture number) and the final sample position.
+enum class DitherMode : uint8_t {
+  kLegacy = 0,
+  kSpatiotemporal = 1,
+};
+
 enum YuvComponent {
   kY = 0,
   kU = 1,

@@ -406,7 +406,11 @@ bool Decoder::GetDecodedPicture(xvc_decoded_picture *output_pic) {
 
   pic_dec->SetOutputStatus(OutputStatus::kHasBeenOutput);
   SetOutputStats(pic_dec, output_pic);
-  const int sample_size = output_pic_format_.bitdepth == 8 ? 1 : 2;
+  // Use the format captured when this picture was assigned for decoding so a
+  // parameter change takes effect for subsequently decoded pictures only,
+  // never mixing an old phase or a stale format into the current strategy.
+  const PictureFormat &pic_output_format = pic_dec->GetOutputFormat();
+  const int sample_size = pic_output_format.bitdepth == 8 ? 1 : 2;
   // TODO(PH) Potential dangerous race-condition, the output_pic->bytes will
   // be modified concurrently when pic_dec is assigned a new nal to decode,
   // so we don't do that until next call to 'decoder_decode_nal'
@@ -416,15 +420,15 @@ bool Decoder::GetDecodedPicture(xvc_decoded_picture *output_pic) {
   output_pic->bytes = output_pic_bytes.empty() ? nullptr :
     reinterpret_cast<const char *>(&output_pic_bytes[0]);
   output_pic->planes[0] = output_pic->bytes;
-  output_pic->stride[0] = output_pic_format_.width * sample_size;
+  output_pic->stride[0] = pic_output_format.width * sample_size;
   output_pic->planes[1] =
-    output_pic->planes[0] + output_pic->stride[0] * output_pic_format_.height;
+    output_pic->planes[0] + output_pic->stride[0] * pic_output_format.height;
   output_pic->stride[1] =
-    util::ScaleChromaX(output_pic_format_.width,
-                       output_pic_format_.chroma_format) * sample_size;
+    util::ScaleChromaX(pic_output_format.width,
+                       pic_output_format.chroma_format) * sample_size;
   output_pic->planes[2] = output_pic->planes[1] + output_pic->stride[1] *
-    util::ScaleChromaY(output_pic_format_.height,
-                       output_pic_format_.chroma_format);
+    util::ScaleChromaY(pic_output_format.height,
+                       pic_output_format.chroma_format);
   output_pic->stride[2] = output_pic->stride[1];
 
   // Decrease counter for how many decoded pictures are buffered.
@@ -498,14 +502,15 @@ void Decoder::SetOutputStats(std::shared_ptr<PictureDecoder> pic_dec,
                              xvc_decoded_picture *output_pic) {
   const int poc_offset = (curr_segment_header_->leading_pictures != 0 ? -1 : 0);
   auto pic_data = pic_dec->GetPicData();
+  const PictureFormat &pic_output_format = pic_dec->GetOutputFormat();
   output_pic->user_data = pic_dec->GetNalUserData();
-  output_pic->stats.width = output_pic_format_.width;
-  output_pic->stats.height = output_pic_format_.height;
-  output_pic->stats.bitdepth = output_pic_format_.bitdepth;
+  output_pic->stats.width = pic_output_format.width;
+  output_pic->stats.height = pic_output_format.height;
+  output_pic->stats.bitdepth = pic_output_format.bitdepth;
   output_pic->stats.chroma_format =
-    xvc_dec_chroma_format(output_pic_format_.chroma_format);
+    xvc_dec_chroma_format(pic_output_format.chroma_format);
   output_pic->stats.color_matrix =
-    xvc_dec_color_matrix(output_pic_format_.color_matrix);
+    xvc_dec_color_matrix(pic_output_format.color_matrix);
   output_pic->stats.bitstream_bitdepth = pic_data->GetBitdepth();
   output_pic->stats.framerate =
     SegmentHeader::GetFramerate(max_tid_, curr_segment_header_->bitstream_ticks,

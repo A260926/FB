@@ -93,6 +93,8 @@ void DecoderApp::ReadArguments(int argc, const char *argv[]) {
       std::stringstream(argv[++i]) >> cli_.simd_mask;
     } else if (arg == "-dither") {
       std::stringstream(argv[++i]) >> cli_.dither;
+    } else if (arg == "-dither-mode") {
+      std::stringstream(argv[++i]) >> cli_.dither_mode;
     } else if (arg == "-loop") {
       std::stringstream(argv[++i]) >> cli_.loop;
     } else if (arg == "-verbose") {
@@ -173,6 +175,9 @@ void DecoderApp::CreateAndConfigureApi() {
   }
   if (cli_.dither != -1) {
     params_->dither = cli_.dither;
+  }
+  if (cli_.dither_mode != -1) {
+    params_->dither_mode = cli_.dither_mode;
   }
   if (xvc_api_->parameters_check(params_) != XVC_DEC_OK) {
     std::cerr << "Error. Invalid parameters. Please check the values of the"
@@ -352,6 +357,10 @@ void DecoderApp::PrintUsage() {
   GetLog() << "  -max-framerate <int>" << std::endl;
   GetLog() << "  -threads <int> default is -1 (auto-detect)" << std::endl;
   GetLog() << "  -dither <0..1>" << std::endl;
+  GetLog() << "  -dither-mode <0..1>" << std::endl;
+  GetLog() << "      0: Legacy per-pixel dither (default)" << std::endl;
+  GetLog() << "      1: Picture-number driven spatiotemporal dither"
+    << std::endl;
   GetLog() << "  -loop <int>" << std::endl;
   GetLog() << "  -verbose <0..1>" << std::endl;
 }

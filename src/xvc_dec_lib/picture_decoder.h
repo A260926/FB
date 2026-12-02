@@ -68,6 +68,8 @@ public:
   std::shared_ptr<PictureData> GetPicData() { return pic_data_; }
   std::shared_ptr<const YuvPicture> GetRecPic() const { return rec_pic_; }
   std::shared_ptr<YuvPicture> GetRecPic() { return rec_pic_; }
+  // Output format captured when the picture was assigned for decoding.
+  const PictureFormat& GetOutputFormat() const { return output_format_; }
   int64_t GetNalUserData() const { return user_data_; }
   void SetOutputStatus(OutputStatus status) {
     output_status_.store(status, std::memory_order_release);

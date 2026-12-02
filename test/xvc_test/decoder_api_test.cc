@@ -55,6 +55,14 @@ TEST(DecoderAPI, ParamCheck) {
   EXPECT_EQ(XVC_DEC_FRAMERATE_OUT_OF_RANGE, api->parameters_check(params));
 
   EXPECT_EQ(XVC_DEC_OK, api->parameters_set_default(params));
+  params->dither_mode = XVC_DEC_DITHER_MODE_SPATIOTEMPORAL;
+  EXPECT_EQ(XVC_DEC_OK, api->parameters_check(params));
+
+  EXPECT_EQ(XVC_DEC_OK, api->parameters_set_default(params));
+  params->dither_mode = 7;
+  EXPECT_EQ(XVC_DEC_INVALID_PARAMETER, api->parameters_check(params));
+
+  EXPECT_EQ(XVC_DEC_OK, api->parameters_set_default(params));
   EXPECT_EQ(XVC_DEC_OK, api->parameters_check(params));
   EXPECT_EQ(XVC_DEC_OK, api->parameters_destroy(params));
 }

@@ -57,6 +57,7 @@ extern "C" {
     param->threads = -1;
     param->simd_mask = static_cast<uint32_t>(-1);
     param->dither = 1;
+    param->dither_mode = XVC_DEC_DITHER_MODE_LEGACY;
     param->additional_decoder_buffers = 0;
     return XVC_DEC_OK;
   }
@@ -90,6 +91,10 @@ extern "C" {
       (param->output_bitdepth > 16 || param->output_bitdepth < 8)) {
       return XVC_DEC_BITDEPTH_OUT_OF_RANGE;
     }
+    if (param->dither_mode != XVC_DEC_DITHER_MODE_LEGACY &&
+        param->dither_mode != XVC_DEC_DITHER_MODE_SPATIOTEMPORAL) {
+      return XVC_DEC_INVALID_PARAMETER;
+    }
     if (param->max_framerate < (1.0 * xvc::constants::kTimeScale /
       (1 << xvc::constants::kFrameRateBitDepth)) ||
         param->max_framerate > xvc::constants::kTimeScale) {
@@ -122,6 +127,10 @@ extern "C" {
     decoder->SetDecoderTicks(static_cast<int>(xvc::constants::kTimeScale
                                               / param->max_framerate + 0.5));
     decoder->SetDithering(param->dither != 0);
+    decoder->SetDitherMode(param->dither_mode ==
+                           XVC_DEC_DITHER_MODE_SPATIOTEMPORAL ?
+                           xvc::DitherMode::kSpatiotemporal :
+                           xvc::DitherMode::kLegacy);
     return decoder;
   }
 
@@ -141,10 +150,35 @@ extern "C" {
     }
     xvc::Decoder *lib_decoder = reinterpret_cast<xvc::Decoder*>(decoder);
 
-    // Framerate is the only parameter that is updated.
-    // Changes in other parameters will be ignored.
+    // Framerate and output image format can be updated mid-session. A change
+    // takes effect for pictures assigned for decoding from now on; pictures
+    // already in flight keep the format captured when they were assigned,
+    // so an old phase or a previous picture's history never leaks into the
+    // current strategy. A change never carries a stale spatial phase into a
+    // freshly selected output configuration.
     lib_decoder->SetDecoderTicks(static_cast<int>(xvc::constants::kTimeScale
                                                   / param->max_framerate + .5));
+    // Zero/undefined values keep the existing (bitstream derived) setting.
+    if (param->output_width != 0) {
+      lib_decoder->SetOutputWidth(param->output_width);
+    }
+    if (param->output_height != 0) {
+      lib_decoder->SetOutputHeight(param->output_height);
+    }
+    if (param->output_chroma_format != XVC_DEC_CHROMA_FORMAT_UNDEFINED) {
+      lib_decoder->SetOutputChromaFormat(param->output_chroma_format);
+    }
+    if (param->output_color_matrix != XVC_DEC_COLOR_MATRIX_UNDEFINED) {
+      lib_decoder->SetOutputColorMatrix(param->output_color_matrix);
+    }
+    if (param->output_bitdepth != 0) {
+      lib_decoder->SetOutputBitdepth(param->output_bitdepth);
+    }
+    lib_decoder->SetDithering(param->dither != 0);
+    lib_decoder->SetDitherMode(param->dither_mode ==
+                               XVC_DEC_DITHER_MODE_SPATIOTEMPORAL ?
+                               xvc::DitherMode::kSpatiotemporal :
+                               xvc::DitherMode::kLegacy);
     return XVC_DEC_OK;
   }
 

@@ -39,6 +39,8 @@ set(XVC_COMMON_LIB_SOURCES
     "xvc_common_lib/simd_cpu.h"
     "xvc_common_lib/simd_functions.cc"
     "xvc_common_lib/simd_functions.h"
+    "xvc_common_lib/spatiotemporal_dither.cc"
+    "xvc_common_lib/spatiotemporal_dither.h"
     "xvc_common_lib/transform.cc"
     "xvc_common_lib/transform.h"
     "xvc_common_lib/transform_data.cc"
