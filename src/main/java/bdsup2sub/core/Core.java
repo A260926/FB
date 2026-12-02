@@ -41,6 +41,11 @@ import bdsup2sub.supstream.SubPicture;
 import bdsup2sub.supstream.SubtitleStream;
 import bdsup2sub.supstream.bd.SupBD;
 import bdsup2sub.supstream.bd.SupBDWriter;
+import bdsup2sub.supstream.bd.SequenceFrame;
+import bdsup2sub.supstream.bd.SequencePaletteException;
+import bdsup2sub.supstream.bd.SequencePalettePlanner;
+import bdsup2sub.supstream.bd.SequencePaletteResult;
+import bdsup2sub.supstream.bd.SupBDSequenceWriter;
 import bdsup2sub.supstream.bdnxml.SupXml;
 import bdsup2sub.supstream.dvd.DvdSubtitleStream;
 import bdsup2sub.supstream.dvd.IfoWriter;
@@ -1387,6 +1392,88 @@ public class Core extends Thread {
             writePGCEditPal(fnp, trgPallete);
         }
 
+        state = CoreThreadState.FINISHED;
+    }
+
+    /**
+     * Optional BD-SUP sequence export: the ordinary per-frame conversion chain
+     * (scaling, erase patches etc.) is reused, but instead of quantizing every
+     * display set on its own the RGBA results are coordinated across one shared
+     * color budget via {@link SequencePalettePlanner}. Each display set is still
+     * written as a complete, independently readable image, so players need no
+     * extra support.
+     *
+     * @param fname        output file name (extension is replaced by .sup)
+     * @param budget       shared color budget, at most 256 entries incl. a transparent slot
+     * @param reservedArgb ARGB colors pinned to fixed slots, may be null
+     * @throws CoreException if the budget is insufficient, reserved colors conflict or IO fails
+     */
+    public static void writeSubSequence(String fname, Palette budget, int[] reservedArgb) throws CoreException {
+        if (configuration.getOutputMode() != OutputMode.BDSUP) {
+            throw new CoreException("Sequence palette export is only available for BD-SUP output.");
+        }
+        List<Integer> subPicturesToBeExported = getSubPicturesToBeExported();
+        if (subPicturesToBeExported.isEmpty()) {
+            logger.warn("There is no subpicture to be exported.");
+            return;
+        }
+
+        logger.resetErrorCounter();
+        logger.resetWarningCounter();
+
+        List<SequenceFrame> frames = new ArrayList<SequenceFrame>();
+        int screenWidth = subPictures[subPicturesToBeExported.get(0)].getWidth();
+        int screenHeight = subPictures[subPicturesToBeExported.get(0)].getHeight();
+        int frameNum = 0;
+        for (int i : subPicturesToBeExported) {
+            if (isCanceled()) {
+                throw new CoreException("Canceled by user!");
+            }
+            setProgress(i);
+            SubPicture subPicture = subPictures[i];
+            convertSup(i, frameNum / 2 + 1, subPicturesToBeExported.size());
+            // the converted bitmap plus its frame palette give the RGBA pixels
+            int[] argb = trgBitmap.toARGB(trgPal);
+            frames.add(new SequenceFrame(argb, trgBitmap.getWidth(), trgBitmap.getHeight(),
+                    subPicture.getXOffset(), subPicture.getYOffset(),
+                    subPicture.getStartTime(), subPicture.getEndTime(), subPicture.isForced()));
+            frameNum += 2;
+        }
+
+        // planning first: an insufficient budget or duplicate reservation fails before any file is touched
+        SequencePalettePlanner planner = new SequencePalettePlanner(budget, reservedArgb);
+        SequencePaletteResult result;
+        try {
+            result = planner.plan(frames);
+        } catch (SequencePaletteException ex) {
+            throw new CoreException(ex.getMessage());
+        }
+        byte[] data;
+        try {
+            data = SupBDSequenceWriter.writeSequence(frames, result, screenWidth, screenHeight);
+        } catch (SequencePaletteException ex) {
+            throw new CoreException(ex.getMessage());
+        }
+
+        String outName = FilenameUtils.removeExtension(fname) + ".sup";
+        logger.info("\nWriting " + outName + "\n");
+        BufferedOutputStream out = null;
+        try {
+            out = new BufferedOutputStream(new FileOutputStream(outName));
+            out.write(data);
+        } catch (IOException ex) {
+            throw new CoreException(ex.getMessage());
+        } finally {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (IOException ex) {
+                }
+            }
+        }
+
+        logger.info("Sequence palette: " + result.getUsedSlotCount() + " of " + budget.getSize()
+                + " budget slots used, transparent slot " + result.getTransparentIndex() + ".\n");
         state = CoreThreadState.FINISHED;
     }
 

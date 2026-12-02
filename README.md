@@ -47,6 +47,35 @@ Author
 
 Originally created by Volker Oth (2009); currently maintained and developed by Miklos Juhasz
 
+Shared sequence palette for BD-SUP export
+-----------------------------------------
+
+Per-frame quantization of a short, time ordered run of PGS sign subtitles can make
+barely moving translucent shadow edges swap palette indices between frames, which
+shows up as flicker even though the on-screen color is stable. The optional sequence
+writer (`bdsup2sub.supstream.bd.SupBDSequenceWriter` plus
+`SequencePalettePlanner`) plans such a run against one shared color budget of at
+most 256 entries that already contains a fully transparent slot:
+
+* the stable color groups of the whole run are determined first, then every frame is
+  mapped onto those slots
+* color error is measured on premultiplied R/G/B together with alpha, in integer
+  arithmetic
+* fully transparent pixels are pinned to one fixed slot, carry no error and no
+  residual from previous frames
+* the cross-frame slot assignment is explainable and area independent: a stable
+  color keeps its slot number for the whole run even when its pixel area changes, and
+  identical input pixels always quantize to the same index in every frame
+* a small set of reserved colors can be pinned to fixed slots; an insufficient budget
+  or duplicate reservations are reported through `SequencePaletteException` before
+  any output is written
+* identical inputs and parameters always produce identical bytes
+
+Single frame export is untouched. The sequence path still writes one complete,
+independently readable display set (PCS/WDS/PDS/ODS) per frame through the regular
+`SupBDWriter`, so standard players need no extra support. `Core.writeSubSequence`
+exposes the same coordination for the normal conversion chain.
+
 More information
 ----------------
 

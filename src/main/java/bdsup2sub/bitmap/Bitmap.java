@@ -149,6 +149,24 @@ public class Bitmap {
     }
 
     /**
+     * Return the highest palette index referenced by any pixel, including pixels
+     * whose palette entry is fully transparent.
+     */
+    public int getHighestUsedColorIndex() {
+        int maxColorIndex = 0;
+        for (byte b : buffer) {
+            int colorIndex = b & 0xff;
+            if (colorIndex > maxColorIndex) {
+                maxColorIndex = colorIndex;
+                if (maxColorIndex == 255) {
+                    break;
+                }
+            }
+        }
+        return maxColorIndex;
+    }
+
+    /**
      * Convert a palettized Bitmap (where each palette entry has individual alpha)
      * to a Bitmap with N color palette, where:
      * index0 = transparent (background), index1 = light color (pattern), ... , indexN-2 = dark color, indexN-1 = black.

@@ -85,8 +85,23 @@ public final class SupBDWriter {
      * @return byte buffer containing the binary stream representation of one caption
      */
     public static byte[] createSupFrame(SubPicture pic, Bitmap bm, Palette pal) {
+        return createSupFrame(pic, bm, pal, true);
+    }
+
+    /**
+     * Create the binary stream representation of one caption.
+     * @param pic            SubPicture object containing caption info
+     * @param bm             bitmap
+     * @param pal            palette
+     * @param allowQuantize  true: keep the legacy behavior which re-quantizes a 256 entry
+     *                       palette whose last entry is not transparent; false: trust the
+     *                       given palette (used by the sequence writer whose slots are
+     *                       coordinated across a whole subtitle sequence)
+     * @return byte buffer containing the binary stream representation of one caption
+     */
+    public static byte[] createSupFrame(SubPicture pic, Bitmap bm, Palette pal, boolean allowQuantize) {
         // the last palette entry must be transparent
-        if (pal.getSize() > 255 && pal.getAlpha(255) > 0) {
+        if (allowQuantize && pal.getSize() > 255 && pal.getAlpha(255) > 0) {
             // quantize image
             QuantizeFilter qf = new QuantizeFilter();
             Bitmap bmQ = new Bitmap(bm.getWidth(), bm.getHeight());
@@ -127,6 +142,14 @@ public final class SupBDWriter {
         // a typical frame consists of 8 packets. It can be enlonged by additional
         // object frames
         int palSize = bm.getHighestVisibleColorIndex(pal.getAlpha()) + 1;
+        if (!allowQuantize) {
+            // the sequence planner may place the shared transparent slot above the
+            // highest visible index, so make sure its (alpha 0) entry is defined
+            int highestUsedIndex = bm.getHighestUsedColorIndex();
+            if (highestUsedIndex + 1 > palSize) {
+                palSize = highestUsedIndex + 1;
+            }
+        }
         int size = PACKET_HEADER.length * (8 + numAddPackets);
         size += HEADER_PCS_START.length + HEADER_PCS_END.length;
         size += 2* HEADER_WDS.length + HEADER_ODS_FIRST.length;
