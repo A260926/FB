@@ -1,0 +1,45 @@
+/Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/codec/ALACEncoder.cpp:292:13: warning: variable 'denShift' set but not used [-Wunused-but-set-variable]
+  292 |         uint32_t                        denShift;
+      |                                         ^
+/Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/codec/ALACEncoder.cpp:606:13: warning: variable 'denShift' set but not used [-Wunused-but-set-variable]
+  606 |         uint32_t                        denShift;
+      |                                         ^
+2 warnings generated.
+/Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/codec/ALACDecoder.cpp:189:14: warning: variable 'samples' set but not used [-Wunused-but-set-variable]
+  189 |         int16_t *                       samples;
+      |                                         ^
+/Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/codec/ALACDecoder.cpp:659:11: warning: variable 'element_instance_tag' set but not used [-Wunused-but-set-variable]
+  659 |         uint8_t         element_instance_tag;
+      |                         ^
+2 warnings generated.
+ALAC parallel encoder offline tests
+
+=== signal correlation properties ===
+  -- signal correlation properties
+--- signal correlation properties: PASS (cumulative checks=38 failures=0)
+
+=== byte-identity matrix + PCM decode ===
+  -- 6ch 16-bit, 7 packets, 4 elements
+  -- 6ch 24-bit, 7 packets, 4 elements
+  -- 7ch 16-bit, 7 packets, 5 elements
+  -- 7ch 24-bit, 7 packets, 5 elements
+  -- 8ch 16-bit, 7 packets, 5 elements
+  -- 8ch 24-bit, 7 packets, 5 elements
+  -- 6ch 32-bit, 7 packets, 4 elements
+--- byte-identity matrix + PCM decode: PASS (cumulative checks=801 failures=0)
+
+=== failure atomicity + retry (scripted) ===
+  -- deterministic task failure, late element, retry
+--- failure atomicity + retry (scripted): PASS (cumulative checks=826 failures=0)
+
+=== threaded late failure + retry ===
+  -- real-thread late task failure and retry (8ch/24-bit)
+--- threaded late failure + retry: PASS (cumulative checks=845 failures=0)
+
+=== interleaved encoders / shared pool ===
+  -- interleaved independent encoders and shared pool
+--- interleaved encoders / shared pool: PASS (cumulative checks=921 failures=0)
+
+========================================
+TOTAL checks=921 failures=0 -> ALL TESTS PASSED
+TSAN RUN CLEAN

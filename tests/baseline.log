@@ -1,0 +1,16 @@
+g++ -I ../codec -g -O3 -c main.cpp
+g++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-5rSZAzQN' (errno=Operation not permitted)
+(cd ../codec; /Library/Developer/CommandLineTools/usr/bin/make)
+g++ -I . -g -O3 -c ALACBitUtilities.c
+g++ -I . -g -O3 -c ALACEncoder.cpp
+g++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-N1YcuP4J' (errno=Operation not permitted)
+g++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-FgYEXmV4' (errno=Operation not permitted)
+clang++: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated [-Wdeprecated]
+ar rcs libalac.a EndianPortable.o ALACBitUtilities.o ALACDecoder.o ALACEncoder.o ag_dec.o ag_enc.o dp_dec.o dp_enc.o matrix_dec.o matrix_enc.o
+g++ -Wall -L../codec -lalac main.o CAFFileALAC.o  -o alacconvert
+g++: error: couldn't create cache file '/var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/xcrun_db-5QcGTbeW' (errno=Operation not permitted)
+Input file: /tmp/claude-501/task-audio.FWBjazlL/in.wav
+Output file: /tmp/claude-501/task-audio.FWBjazlL/packed.caf
+Input file: /tmp/claude-501/task-audio.FWBjazlL/packed.caf
+Output file: /tmp/claude-501/task-audio.FWBjazlL/decoded.caf
+BASELINE_OK

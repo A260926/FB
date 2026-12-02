@@ -1,0 +1,27 @@
+==> Building alacconvert (and libalac)
+==> Generating 5.1 16-bit baseline-style WAV
+==> Encoding 5.1/16: serial / -j 1 / -j 4
+Input file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base51.wav
+Output file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base_ser.caf
+Input file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base51.wav
+Output file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base_j1.caf
+Input file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base51.wav
+Output file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base_j4.caf
+    CAF files byte-identical (serial == -j 1 == -j 4)
+==> Decoding parallel 5.1 CAF and comparing PCM
+Input file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base_j4.caf
+Output file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/base_dec.caf
+==> Generating 8ch/24-bit WAV (4200 frames -> short last packet)
+wrote /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_24.wav: 4200 frames, 8ch, 24-bit
+==> Encoding 8ch/24: serial vs -j 4
+Input file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_24.wav
+Output file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_ser.caf
+Input file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_24.wav
+Output file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_j4.caf
+    8ch/24 CAF files byte-identical (serial == -j 4)
+==> Decoding parallel 8ch/24 CAF and comparing PCM
+Input file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_j4.caf
+Output file: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_dec.caf
+compare OK: /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_24.wav vs /Volumes/UserFBWorkspace/questions/FS8F5AD6930BD1U54460/attempts/20261202T160659417615Z/repo/tests/build/e2e/ch8_dec.caf (100800 PCM bytes)
+
+E2E CONVERTER CHECKS OK

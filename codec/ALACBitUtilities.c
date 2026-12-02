@@ -255,6 +255,27 @@ void	BitBufferReset( BitBuffer * bits )
     bits->bitIndex	= 0;
 }
 
+// BitBufferAppendBits
+//
+// Copy a bit string that was packed MSB-first into src by BitBufferWrite()
+// (starting at bit 0) onto the end of dst.  The source may end in the middle
+// of its last byte; only the top (numBits & 7) valid bits of that byte are
+// copied.  This is used by the parallel encoder to splice independently
+// encoded channel elements back into canonical element order without
+// changing any of the packed bits.
+void BitBufferAppendBits( BitBuffer * dst, const uint8_t * src, uint32_t numBits )
+{
+	uint32_t	numWholeBytes	= numBits >> 3;
+	uint32_t	numRemainderBits = numBits & 7;
+	uint32_t	index;
+
+	for ( index = 0; index < numWholeBytes; index++ )
+		BitBufferWrite( dst, src[index], 8 );
+
+	if ( numRemainderBits != 0 )
+		BitBufferWrite( dst, (uint32_t)( src[numWholeBytes] >> ( 8 - numRemainderBits ) ), numRemainderBits );
+}
+
 #if PRAGMA_MARK
 #pragma mark -
 #endif

@@ -32,6 +32,8 @@
 
 #include "ALACEncoder.h"
 
+#include "ALACParallel.h"
+
 #include "aglib.h"
 #include "dplib.h"
 #include "matrixlib.h"
@@ -39,10 +41,6 @@
 #include "ALACBitUtilities.h"
 #include "ALACAudioTypes.h"
 #include "EndianPortable.h"
-
-// Note: in C you can't typecast to a 2-dimensional array pointer but that's what we need when
-// picking which coefs to use so we declare this typedef b/c we *can* typecast to this type
-typedef int16_t (*SearchCoefs)[kALACMaxCoefs];
 
 // defines/constants
 const uint32_t kALACEncoderMagic	= 'dpge';
@@ -102,6 +100,9 @@ static const uint32_t sSupportediPodSampleRates[] =
 ALACEncoder::ALACEncoder() :
 	mBitDepth( 0 ),
     mFastMode( 0 ),
+	mParallelWorkers( 0 ),
+	mElementScheduler( nullptr ),
+	mThreadPool( nullptr ),
 	mMixBufferU( nil ),
 	mMixBufferV( nil ),
 	mPredictorU( nil ),
@@ -123,6 +124,13 @@ ALACEncoder::ALACEncoder() :
 */
 ALACEncoder::~ALACEncoder()
 {
+	// the internal worker pool is owned here; injected schedulers are not
+	if ( mThreadPool )
+	{
+		delete mThreadPool;
+		mThreadPool = nullptr;
+	}
+
 	// delete the matrix mixing buffers
 	if ( mMixBufferU )
     {
@@ -261,9 +269,14 @@ ALACEncoder::~ALACEncoder()
 
 /*
 	EncodeStereo()
-	- encode a channel pair
+	- encode a channel pair using the supplied per-element workspace
+
+	The workspace binds the scratch buffers and the retained coef/mixRes state.
+	The serial wrapper passes the encoder's own member buffers/coef slots; the
+	parallel element job passes its private snapshot, so the exact same
+	algorithm runs in both modes and produces identical bits.
 */
-int32_t ALACEncoder::EncodeStereo( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t channelIndex, uint32_t numSamples )
+int32_t ALACEncoder::EncodeStereoCore( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t numSamples, ALACElementWorkspace & ws )
 {
 	BitBuffer		workBits;
 	BitBuffer		startBits = *bitstream;			// squirrel away copy of current state in case we need to go back and do an escape packet
@@ -289,13 +302,24 @@ int32_t ALACEncoder::EncodeStereo( BitBuffer * bitstream, void * inputBuffer, ui
 	// make sure we handle this bit-depth before we get going
 	RequireAction( (mBitDepth == 16) || (mBitDepth == 20) || (mBitDepth == 24) || (mBitDepth == 32), return kALAC_ParamError; );
 
-	// reload coefs pointers for this channel pair
+	// reload coefs pointers for this channel pair from the workspace
 	// - note that, while you might think they should be re-initialized per block, retaining state across blocks
 	//	 actually results in better overall compression
 	// - strangely, re-using the same coefs for the different passes of the "mixRes" search loop instead of using
 	//	 different coefs for the different passes of "mixRes" results in even better compression
-	coefsU = (SearchCoefs) mCoefsU[channelIndex];
-	coefsV = (SearchCoefs) mCoefsV[channelIndex];
+	coefsU = ws.coefsU;
+	coefsV = ws.coefsV;
+
+	// Bind the workspace buffers to the historical member-style names so the
+	// encoding body below is exactly the original serial algorithm; the serial
+	// wrapper aliases the encoder's own members while a parallel job aliases
+	// its private, per-task workspace.
+	int32_t * const		mMixBufferU		= ws.mixBufferU;
+	int32_t * const		mMixBufferV		= ws.mixBufferV;
+	int32_t * const		mPredictorU		= ws.predictorU;
+	int32_t * const		mPredictorV		= ws.predictorV;
+	uint16_t * const	mShiftBufferUV	= ws.shiftBufferUV;
+	uint8_t * const		mWorkBuffer		= ws.workBuffer;
 
 	// matrix encoding adds an extra bit but 32-bit inputs cannot be matrixed b/c 33 is too many
 	// so enable 16-bit "shift off" and encode in 17-bit mode
@@ -324,7 +348,7 @@ int32_t ALACEncoder::EncodeStereo( BitBuffer * bitstream, void * inputBuffer, ui
 
 	minBits	= minBits1 = minBits2 = 1ul << 31;
 	
-    int32_t		bestRes = mLastMixRes[channelIndex];
+    int32_t		bestRes = *ws.lastMixRes;
 
     for ( mixRes = 0; mixRes <= maxRes; mixRes++ )
     {
@@ -372,10 +396,10 @@ int32_t ALACEncoder::EncodeStereo( BitBuffer * bitstream, void * inputBuffer, ui
         }
     }
     
-    mLastMixRes[channelIndex] = (int16_t)bestRes;
+    *ws.lastMixRes = (int16_t)bestRes;
 
 	// mix the stereo inputs with the current best mixRes
-	mixRes = mLastMixRes[channelIndex];
+	mixRes = *ws.lastMixRes;
 	switch ( mBitDepth )
 	{
 		case 16:
@@ -530,22 +554,45 @@ int32_t ALACEncoder::EncodeStereo( BitBuffer * bitstream, void * inputBuffer, ui
 	if ( doEscape == true )
 	{
 		/* escape */
-		status = this->EncodeStereoEscape( bitstream, inputBuffer, stride, numSamples );
+		status = this->EncodeStereoEscape( bitstream, inputBuffer, stride, numSamples, ws );
 
-#if VERBOSE_DEBUG		
+#if VERBOSE_DEBUG
 		DebugMsg( "escape!: %lu vs %lu", minBits, escapeBits );
 #endif
 	}
-	
+
 Exit:
 	return status;
+}
+
+/*
+	EncodeStereo()
+	- serial wrapper: bind the encoder's own member workspace/coef slot and run
+	  the shared core.  This is the exact data flow the original serial
+	  Encode() loop used.
+*/
+int32_t ALACEncoder::EncodeStereo( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t channelIndex, uint32_t numSamples )
+{
+	ALACElementWorkspace ws;
+
+	ws.mixBufferU		= mMixBufferU;
+	ws.mixBufferV		= mMixBufferV;
+	ws.predictorU		= mPredictorU;
+	ws.predictorV		= mPredictorV;
+	ws.shiftBufferUV	= mShiftBufferUV;
+	ws.workBuffer		= mWorkBuffer;
+	ws.coefsU			= (SearchCoefs) mCoefsU[channelIndex];
+	ws.coefsV			= (SearchCoefs) mCoefsV[channelIndex];
+	ws.lastMixRes		= &mLastMixRes[channelIndex];
+
+	return EncodeStereoCore( bitstream, inputBuffer, stride, numSamples, ws );
 }
 
 /*
 	EncodeStereoFast()
 	- encode a channel pair without the search loop for maximum possible speed
 */
-int32_t ALACEncoder::EncodeStereoFast( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t channelIndex, uint32_t numSamples )
+int32_t ALACEncoder::EncodeStereoFastCore( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t numSamples, ALACElementWorkspace & ws )
 {
 	BitBuffer		startBits = *bitstream;			// squirrel away current bit position in case we decide to use escape hatch
 	AGParamRec		agParams;
@@ -569,13 +616,21 @@ int32_t ALACEncoder::EncodeStereoFast( BitBuffer * bitstream, void * inputBuffer
 	// make sure we handle this bit-depth before we get going
 	RequireAction( (mBitDepth == 16) || (mBitDepth == 20) || (mBitDepth == 24) || (mBitDepth == 32), return kALAC_ParamError; );
 
-	// reload coefs pointers for this channel pair
+	// reload coefs pointers for this channel pair from the workspace
 	// - note that, while you might think they should be re-initialized per block, retaining state across blocks
 	//	 actually results in better overall compression
 	// - strangely, re-using the same coefs for the different passes of the "mixRes" search loop instead of using
 	//	 different coefs for the different passes of "mixRes" results in even better compression
-	coefsU = (SearchCoefs) mCoefsU[channelIndex];
-	coefsV = (SearchCoefs) mCoefsV[channelIndex];
+	coefsU = ws.coefsU;
+	coefsV = ws.coefsV;
+
+	// workspace buffers under their historical member-style names
+	int32_t * const		mMixBufferU		= ws.mixBufferU;
+	int32_t * const		mMixBufferV		= ws.mixBufferV;
+	int32_t * const		mPredictorU		= ws.predictorU;
+	int32_t * const		mPredictorV		= ws.predictorV;
+	uint16_t * const	mShiftBufferUV	= ws.shiftBufferUV;
+	uint8_t * const		mWorkBuffer		= ws.workBuffer;
 
 	// matrix encoding adds an extra bit but 32-bit inputs cannot be matrixed b/c 33 is too many
 	// so enable 16-bit "shift off" and encode in 17-bit mode
@@ -588,7 +643,7 @@ int32_t ALACEncoder::EncodeStereoFast( BitBuffer * bitstream, void * inputBuffer
 		bytesShifted = 0;
 
 	chanBits = mBitDepth - (bytesShifted * 8) + 1;
-	
+
 	// flag whether or not this is a partial frame
 	partialFrame = (numSamples == mFrameSize) ? 0 : 1;
 
@@ -713,7 +768,7 @@ int32_t ALACEncoder::EncodeStereoFast( BitBuffer * bitstream, void * inputBuffer
 		*bitstream = startBits;
 
 		// write escape frame
-		status = this->EncodeStereoEscape( bitstream, inputBuffer, stride, numSamples );
+		status = this->EncodeStereoEscape( bitstream, inputBuffer, stride, numSamples, ws );
 
 #if VERBOSE_DEBUG		
 		DebugMsg( "escape!: %u vs %u", minBits, (numSamples * mBitDepth * 2) );
@@ -725,11 +780,36 @@ Exit:
 }
 
 /*
-	EncodeStereoEscape()
-	- encode stereo escape frame
+	EncodeStereoFast()
+	- serial wrapper for the fast core, bound to the encoder's own workspace
 */
-int32_t ALACEncoder::EncodeStereoEscape( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t numSamples )
+int32_t ALACEncoder::EncodeStereoFast( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t channelIndex, uint32_t numSamples )
 {
+	ALACElementWorkspace ws;
+
+	ws.mixBufferU		= mMixBufferU;
+	ws.mixBufferV		= mMixBufferV;
+	ws.predictorU		= mPredictorU;
+	ws.predictorV		= mPredictorV;
+	ws.shiftBufferUV	= mShiftBufferUV;
+	ws.workBuffer		= mWorkBuffer;
+	ws.coefsU			= (SearchCoefs) mCoefsU[channelIndex];
+	ws.coefsV			= (SearchCoefs) mCoefsV[channelIndex];
+	ws.lastMixRes		= &mLastMixRes[channelIndex];
+
+	return EncodeStereoFastCore( bitstream, inputBuffer, stride, numSamples, ws );
+}
+
+/*
+	EncodeStereoEscape()
+	- encode stereo escape frame using the supplied element workspace
+*/
+int32_t ALACEncoder::EncodeStereoEscape( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t numSamples, ALACElementWorkspace & ws )
+{
+	// workspace buffers under their historical member-style names
+	int32_t * const		mMixBufferU		= ws.mixBufferU;
+	int32_t * const		mMixBufferV		= ws.mixBufferV;
+	uint16_t * const	mShiftBufferUV	= ws.shiftBufferUV;
 	int16_t *		input16;
 	int32_t *		input32;
 	uint8_t			partialFrame;
@@ -789,10 +869,10 @@ int32_t ALACEncoder::EncodeStereoEscape( BitBuffer * bitstream, void * inputBuff
 }
 
 /*
-	EncodeMono()
-	- encode a mono input buffer
+	EncodeMonoCore()
+	- encode a mono/LFE element using the supplied per-element workspace
 */
-int32_t ALACEncoder::EncodeMono( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t channelIndex, uint32_t numSamples )
+int32_t ALACEncoder::EncodeMonoCore( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t numSamples, ALACElementWorkspace & ws )
 {
 	BitBuffer		startBits = *bitstream;			// squirrel away copy of current state in case we need to go back and do an escape packet
 	AGParamRec		agParams;
@@ -820,8 +900,15 @@ int32_t ALACEncoder::EncodeMono( BitBuffer * bitstream, void * inputBuffer, uint
 
 	status = ALAC_noErr;
 	
-	// reload coefs array from previous frame
-	coefsU = (SearchCoefs) mCoefsU[channelIndex];
+	// reload coefs array from the workspace (encoder slot for serial, private
+	// snapshot for a parallel element task)
+	coefsU = ws.coefsU;
+
+	// workspace buffers under their historical member-style names
+	int32_t * const		mMixBufferU		= ws.mixBufferU;
+	int32_t * const		mPredictorU		= ws.predictorU;
+	uint16_t * const	mShiftBufferUV	= ws.shiftBufferUV;
+	uint8_t * const		mWorkBuffer		= ws.workBuffer;
 
 	// pick bit depth for actual encoding
 	// - we lop off the lower byte(s) for 24-/32-bit encodings
@@ -1012,6 +1099,29 @@ Exit:
 	return status;
 }
 
+/*
+	EncodeMono()
+	- serial wrapper: bind the encoder's own member workspace/coef slot and run
+	  the shared mono core.  ID_SCE and ID_LFE both arrive here, exactly as in
+	  the original layout loop.
+*/
+int32_t ALACEncoder::EncodeMono( BitBuffer * bitstream, void * inputBuffer, uint32_t stride, uint32_t channelIndex, uint32_t numSamples )
+{
+	ALACElementWorkspace ws;
+
+	ws.mixBufferU		= mMixBufferU;
+	ws.mixBufferV		= mMixBufferV;
+	ws.predictorU		= mPredictorU;
+	ws.predictorV		= mPredictorV;
+	ws.shiftBufferUV	= mShiftBufferUV;
+	ws.workBuffer		= mWorkBuffer;
+	ws.coefsU			= (SearchCoefs) mCoefsU[channelIndex];
+	ws.coefsV			= (SearchCoefs) mCoefsV[channelIndex];
+	ws.lastMixRes		= &mLastMixRes[channelIndex];
+
+	return EncodeMonoCore( bitstream, inputBuffer, stride, numSamples, ws );
+}
+
 #if PRAGMA_MARK
 #pragma mark -
 #endif
@@ -1054,6 +1164,16 @@ int32_t ALACEncoder::Encode(AudioFormatDescription theInputFormat, AudioFormatDe
 
 		// encode mono input buffer
 		status = this->EncodeMono( &bitstream, theReadBuffer, 1, 0, numFrames );
+		RequireNoErr( status, goto Exit; );
+	}
+	else if ( mParallelWorkers >= 2 || mElementScheduler != nullptr )
+	{
+		// Multichannel packet: split the layout-selected SCE/CPE/LFE elements
+		// into independent tasks, encode them in parallel (or via an injected
+		// scheduler) and splice the canonical-order bit string.  The serial
+		// loop below is the unchanged legacy path used by default and with
+		// one worker.
+		status = this->EncodeMultiChannelParallel( &bitstream, theInputFormat, theReadBuffer, numFrames );
 		RequireNoErr( status, goto Exit; );
 	}
 	else
@@ -1423,3 +1543,294 @@ static void AddFiller( BitBuffer * bits, int32_t numBytes )
 }
 
 #endif	/* VERBOSE_DEBUG */
+
+#if !defined(ALAC_NO_PARALLEL)
+
+/*
+	ALACElementJob::Run()
+	- encode one layout element with its private workspace and state snapshot
+	- safe to invoke concurrently for different jobs (no shared mutable data)
+*/
+int32_t ALACElementJob::Run()
+{
+	// Test/integration seam: a scheduler can script a local task failure
+	// without running the encoder.  The encoder treats this like any element
+	// error and aborts the packet before committing anything.
+	if ( faultStatus != 0 )
+	{
+		status = (int32_t) faultStatus;
+		return status;
+	}
+
+	if ( encoder == nullptr || bitStorage.empty() )
+	{
+		status = kALAC_ParamError;
+		return status;
+	}
+
+	BitBuffer		jobBits;
+	BitBufferInit( &jobBits, bitStorage.data(), (uint32_t) bitStorage.size() );
+
+	// Write the same 7-bit element prefix the serial Encode() loop writes just
+	// before calling the element encoder (3-bit tag + 4-bit instance tag).
+	BitBufferWrite( &jobBits, elementTag, 3 );
+	BitBufferWrite( &jobBits, instanceTag, 4 );
+
+	ALACElementWorkspace	ws;
+	ws.mixBufferU		= mixBufferU.data();
+	ws.mixBufferV		= mixBufferV.data();
+	ws.predictorU		= predictorU.data();
+	ws.predictorV		= predictorV.data();
+	ws.shiftBufferUV	= shiftBufferUV.data();
+	ws.workBuffer		= workBuffer.data();
+	ws.coefsU			= (SearchCoefs) coefsU;
+	ws.coefsV			= (SearchCoefs) coefsV;
+	ws.lastMixRes		= &lastMixRes;
+
+	int32_t		st;
+
+	if ( elementTag == ID_CPE )
+	{
+		// The CPE left/right matrix is one synchronous unit: the pair is never
+		// split across tasks, preserving the exact mix/search sequence.
+		if ( encoder->mFastMode == false )
+			st = encoder->EncodeStereoCore( &jobBits, input, stride, numSamples, ws );
+		else
+			st = encoder->EncodeStereoFastCore( &jobBits, input, stride, numSamples, ws );
+	}
+	else
+	{
+		// ID_SCE and ID_LFE both go through the mono core; the layout map and
+		// the distinct LFE instance tagging/slot are unchanged.
+		st = encoder->EncodeMonoCore( &jobBits, input, stride, numSamples, ws );
+	}
+
+	status = st;
+	if ( st == ALAC_noErr )
+		bitLength = BitBufferGetPosition( &jobBits );
+
+	return st;
+}
+
+/*
+	ALACThreadPoolScheduler
+	- fixed number of persistent worker threads consuming one packet's jobs
+*/
+ALACThreadPoolScheduler::ALACThreadPoolScheduler( uint32_t numWorkers )
+	: mWorkerCount( numWorkers >= 1 ? numWorkers : 1 ),
+	  mJobs( nullptr ),
+	  mNumJobs( 0 ),
+	  mNextJob( 0 ),
+	  mPending( 0 ),
+	  mFirstError( ALAC_noErr ),
+	  mShutdown( false )
+{
+	mThreads.reserve( mWorkerCount );
+	for ( uint32_t i = 0; i < mWorkerCount; i++ )
+		mThreads.emplace_back( &ALACThreadPoolScheduler::WorkerLoop, this );
+}
+
+ALACThreadPoolScheduler::~ALACThreadPoolScheduler()
+{
+	{
+		std::lock_guard<std::mutex>	lock( mMutex );
+		mShutdown = true;
+	}
+	mWorkCv.notify_all();
+
+	for ( std::thread & t : mThreads )
+	{
+		if ( t.joinable() )
+			t.join();
+	}
+}
+
+int32_t ALACThreadPoolScheduler::RunAll( ALACElementJob * jobs, uint32_t numJobs )
+{
+	if ( numJobs == 0 )
+		return ALAC_noErr;
+
+	{
+		std::lock_guard<std::mutex>	lock( mMutex );
+		mJobs		= jobs;
+		mNumJobs	= numJobs;
+		mNextJob	= 0;
+		mPending	= numJobs;
+		mFirstError	= ALAC_noErr;
+	}
+	mWorkCv.notify_all();
+
+	{
+		std::unique_lock<std::mutex>	lock( mMutex );
+		mDoneCv.wait( lock, [this]() { return mPending == 0; } );
+	}
+
+	return mFirstError;
+}
+
+void ALACThreadPoolScheduler::WorkerLoop()
+{
+	for ( ;; )
+	{
+		ALACElementJob *	job = nullptr;
+
+		{
+			std::unique_lock<std::mutex>	lock( mMutex );
+			mWorkCv.wait( lock, [this]() {
+				return mShutdown || ( mJobs != nullptr && mNextJob < mNumJobs );
+			} );
+
+			if ( mShutdown )
+				return;
+
+			if ( mNextJob >= mNumJobs )
+				continue;	// batch already drained by another worker
+
+			job = &mJobs[mNextJob++];
+		}
+
+		int32_t		jobStatus = job->Run();
+
+		{
+			std::lock_guard<std::mutex>	lock( mMutex );
+			if ( mFirstError == ALAC_noErr && jobStatus != ALAC_noErr )
+				mFirstError = jobStatus;
+
+			if ( mPending > 0 )
+				--mPending;
+
+			if ( mPending == 0 )
+				mDoneCv.notify_one();
+		}
+	}
+}
+
+/*
+	ALACEncoder::EncodeMultiChannelParallel()
+	- build one independent task per layout element, execute via the scheduler,
+	  splice the element bit strings in canonical order and commit state only
+	  after the whole packet succeeds
+*/
+int32_t ALACEncoder::EncodeMultiChannelParallel( BitBuffer * packetBits,
+                                                 const AudioFormatDescription & theInputFormat,
+                                                 unsigned char * theReadBuffer, uint32_t numFrames )
+{
+	const uint32_t	channels		= theInputFormat.mChannelsPerFrame;
+	const uint32_t	inputIncrement	= ( ( mBitDepth + 7 ) / 8 );
+	const uint32_t	map				= sChannelMaps[channels - 1];
+
+	std::vector<ALACElementJob>	jobs;
+	jobs.reserve( kALACMaxChannels );
+
+	uint8_t *		inputBuffer			= (uint8_t *) theReadBuffer;
+	uint32_t		channelIndex		= 0;
+	uint8_t			stereoElementTag	= 0;
+	uint8_t			monoElementTag		= 0;
+	uint8_t			lfeElementTag		= 0;
+
+	// ---- derive the element list with the unchanged layout mapping ----
+	while ( channelIndex < channels )
+	{
+		uint32_t	tag = ( map & ( 0x7ul << ( channelIndex * 3 ) ) ) >> ( channelIndex * 3 );
+
+		ALACElementJob	job;
+		job.elementTag		= (uint8_t) tag;
+		job.channelIndex	= channelIndex;
+		job.numSamples		= numFrames;
+		job.stride			= channels;
+		job.input			= inputBuffer;
+		job.encoder			= this;
+
+		switch ( tag )
+		{
+			case ID_SCE:
+				job.instanceTag = monoElementTag++;
+				inputBuffer += inputIncrement;
+				channelIndex++;
+				break;
+
+			case ID_CPE:
+				job.instanceTag = stereoElementTag++;
+				inputBuffer += ( inputIncrement * 2 );
+				channelIndex += 2;
+				break;
+
+			case ID_LFE:
+				job.instanceTag = lfeElementTag++;
+				inputBuffer += inputIncrement;
+				channelIndex++;
+				break;
+
+			default:
+				printf( "That ain't right! (%u)\n", tag );
+				return kALAC_ParamError;
+		}
+
+		// ---- fully private task workspace ----
+		job.mixBufferU.assign( mFrameSize, 0 );
+		job.mixBufferV.assign( mFrameSize, 0 );
+		job.predictorU.assign( mFrameSize, 0 );
+		job.predictorV.assign( mFrameSize, 0 );
+		job.shiftBufferUV.assign( mFrameSize * 2, 0 );
+		job.workBuffer.assign( mMaxOutputBytes, 0 );
+		job.bitStorage.assign( mMaxOutputBytes, 0 );
+
+		// ---- snapshot the persistent prediction history for this slot ----
+		// Each layout element owns a distinct channelIndex coef slot, so the
+		// snapshot at packet start is exactly the state the serial loop would
+		// see when it reaches that element.
+		memcpy( job.coefsU, mCoefsU[job.channelIndex], sizeof( mCoefsU[job.channelIndex] ) );
+		memcpy( job.coefsV, mCoefsV[job.channelIndex], sizeof( mCoefsV[job.channelIndex] ) );
+		job.lastMixRes = mLastMixRes[job.channelIndex];
+
+		jobs.push_back( std::move( job ) );
+	}
+
+	// ---- execute the element tasks ----
+	ALACElementScheduler *	scheduler = mElementScheduler;
+	if ( scheduler == nullptr )
+	{
+		if ( mThreadPool == nullptr )
+			mThreadPool = new ALACThreadPoolScheduler( mParallelWorkers );
+		scheduler = mThreadPool;
+	}
+
+	int32_t		status = scheduler->RunAll( jobs.data(), (uint32_t) jobs.size() );
+	if ( status != ALAC_noErr )
+		return status;
+
+	for ( uint32_t i = 0; i < (uint32_t) jobs.size(); i++ )
+	{
+		if ( jobs[i].status != ALAC_noErr )
+			return jobs[i].status;
+
+		if ( jobs[i].bitLength == 0 ||
+			 jobs[i].bitLength > (uint32_t)( jobs[i].bitStorage.size() * 8 ) )
+			return kALAC_ParamError;
+	}
+
+	// ---- assemble the real bit string in canonical element order ----
+	// Completion order is irrelevant: every element's bit string is spliced
+	// here in layout order.  An element may finish mid-byte; the packet tail
+	// (ID_END + byte alignment + padding policy) is added by Encode() only
+	// after this returns, at whole-packet granularity.
+	for ( uint32_t i = 0; i < (uint32_t) jobs.size(); i++ )
+		BitBufferAppendBits( packetBits, jobs[i].bitStorage.data(), jobs[i].bitLength );
+
+	// ---- commit new prediction state only after the entire packet is good ----
+	// Statistics (mTotalBytesGenerated / mMaxFrameBytes, which feed the magic
+	// cookie) and the published output length are committed by Encode()'s
+	// success tail.  If anything above failed we returned early and the
+	// encoder's committed history is exactly as it was before the packet.
+	for ( uint32_t i = 0; i < (uint32_t) jobs.size(); i++ )
+	{
+		memcpy( mCoefsU[jobs[i].channelIndex], jobs[i].coefsU, sizeof( mCoefsU[jobs[i].channelIndex] ) );
+		memcpy( mCoefsV[jobs[i].channelIndex], jobs[i].coefsV, sizeof( mCoefsV[jobs[i].channelIndex] ) );
+		mLastMixRes[jobs[i].channelIndex] = jobs[i].lastMixRes;
+	}
+
+	return ALAC_noErr;
+}
+
+#endif	/* !ALAC_NO_PARALLEL */
+

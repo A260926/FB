@@ -96,6 +96,11 @@ void	BitBufferRewind( BitBuffer * bits, uint32_t numBits );
 void	BitBufferWrite( BitBuffer * bits, uint32_t value, uint32_t numBits );
 void	BitBufferReset( BitBuffer * bits);
 
+// Append numBits bits packed MSB-first in src (as produced by BitBufferWrite
+// into a fresh BitBuffer) to the end of dst, preserving the exact bit sequence.
+// Unlike a byte copy this works when dst is not on a byte boundary.
+void	BitBufferAppendBits( BitBuffer * dst, const uint8_t * src, uint32_t numBits );
+
 
 #ifdef __cplusplus
 }

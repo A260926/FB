@@ -44,7 +44,7 @@
 int32_t GetInputFormat(FILE * inputFile, AudioFormatDescription * theInputFormat, uint32_t * theFileType);
 int32_t SetOutputFormat(AudioFormatDescription theInputFormat, AudioFormatDescription * theOutputFormat);
 int32_t FindDataStart(FILE * inputFile, uint32_t inputFileType, int32_t * dataPos, int32_t * dataSize);
-int32_t EncodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription theInputFormat, AudioFormatDescription theOutputFormat, int32_t inputDataSize);
+int32_t EncodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription theInputFormat, AudioFormatDescription theOutputFormat, int32_t inputDataSize, uint32_t numParallelWorkers = 0);
 int32_t DecodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription theInputFormat, AudioFormatDescription theOutputFormat, int32_t inputDataSize, uint32_t outputFileType);
 void GetOutputFileType(char * outputFileName, uint32_t * outputFileType);
 ALACChannelLayoutTag GetALACChannelLayoutTag(uint32_t inChannelsPerFrame);
@@ -73,13 +73,30 @@ int32_t main (int32_t argc, char * argv[])
     FILE * outputFile = NULL;
 		
 	bool malformed = argc < 2;
-	
+
+	// Optional intra-packet parallel element encoding: "-j N" uses N worker
+	// threads for multichannel packets.  Default 0 keeps the original serial
+	// behavior and output exactly as before.
+	uint32_t numParallelWorkers = 0;
+
     // Parse the commandline and open the necessary files
-    for (int32_t i = 1; i < argc; ++i) 
+    for (int32_t i = 1; i < argc; ++i)
 	{
 		if (strcmp (argv[i], "-h") == 0)
 		{
 			malformed = true;
+		}
+		else if (strcmp (argv[i], "-j") == 0)
+		{
+			if ( (i + 1) >= argc )
+			{
+				printf ("-j requires a worker count\n");
+				malformed = true;
+			}
+			else
+			{
+				numParallelWorkers = (uint32_t) atoi( argv[++i] );
+			}
 		}
 		else
 		{
@@ -157,7 +174,7 @@ int32_t main (int32_t argc, char * argv[])
         if (outputFormat.mFormatID == kALACFormatAppleLossless)
         {
             // encoding
-            EncodeALAC(inputFile, outputFile, inputFormat, outputFormat, inputDataSize);
+            EncodeALAC(inputFile, outputFile, inputFormat, outputFormat, inputDataSize, numParallelWorkers);
         }
         else
         {
@@ -177,7 +194,9 @@ int32_t main (int32_t argc, char * argv[])
 	if (malformed) {
 		printf ("Usage:\n");
 		printf ("Encode:\n");
-		printf ("        alacconvert <input wav or caf file> <output caf file>\n");
+		printf ("        alacconvert <input wav or caf file> <output caf file> [-j <worker threads>]\n");
+		printf ("          -j N  encode multichannel channel elements in parallel with N workers\n");
+		printf ("                (default/0/1: original serial output, byte identical)\n");
 		printf ("Decode:\n");
 		printf ("        alacconvert <input caf file> <output wav or caf file>\n");
 		printf ("\n");
@@ -382,7 +401,7 @@ int32_t FindDataStart(FILE * inputFile, uint32_t inputFileType, int32_t * dataPo
     return 0;
 }
 
-int32_t EncodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription theInputFormat, AudioFormatDescription theOutputFormat, int32_t inputDataSize)
+int32_t EncodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription theInputFormat, AudioFormatDescription theOutputFormat, int32_t inputDataSize, uint32_t numParallelWorkers)
 {
     int32_t theInputPacketBytes = theInputFormat.mChannelsPerFrame * (theInputFormat.mBitsPerChannel >> 3) * theOutputFormat.mFramesPerPacket;
     int32_t theOutputPacketBytes = theInputPacketBytes + kALACMaxEscapeHeaderBytes;
@@ -398,8 +417,9 @@ int32_t EncodeALAC(FILE * inputFile, FILE * outputFile, AudioFormatDescription t
     uint32_t theMagicCookieSize = 0;
     
     ALACEncoder * theEncoder = new ALACEncoder;
-    
+
     theEncoder->SetFrameSize(theOutputFormat.mFramesPerPacket);
+    theEncoder->SetParallelWorkers(numParallelWorkers);
     theEncoder->InitializeEncoder(theOutputFormat);
     
     // we only write out the caff header, the 'desc' chunk. the 'kuki' chunk, the 'pakt' chunk and the 'data' chunk
