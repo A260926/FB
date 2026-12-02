@@ -14,6 +14,20 @@ namespace msdfgen {
  */
 void edgeColoringSimple(Shape &shape, double angleThreshold, unsigned long long seed = 0);
 
+/**
+ * Applies the same simple coloring rules as edgeColoringSimple, but uses the
+ * explicitly supplied corner indices instead of detecting them from the
+ * shape. cornerIndices[c] is the sorted list of joint indices of contour c
+ * (a joint index is the index of the edge that starts at the joint, matching
+ * the convention used by edgeColoringSimple). The vector must contain one
+ * entry per shape.contours entry (empty for contourless/empty contours).
+ *
+ * This entry point lets a reusable coloring plan feed a single, unified set
+ * of corners (e.g. the union of corners over a whole morph interval) into the
+ * standard no-corner / single-corner / multi-corner handling.
+ */
+void edgeColoringSimpleWithCorners(Shape &shape, const std::vector<std::vector<int> > &cornerIndices, unsigned long long seed = 0);
+
 /** The alternative "ink trap" coloring strategy is designed for better results with typefaces
  *  that use ink traps as a design feature. It guarantees that even if all edges that are shorter than
  *  both their neighboring edges are removed, the coloring remains consistent with the established rules.

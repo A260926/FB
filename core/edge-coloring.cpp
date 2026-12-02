@@ -65,24 +65,13 @@ static void switchColor(EdgeColor &color, unsigned long long &seed, EdgeColor ba
         switchColor(color, seed);
 }
 
-void edgeColoringSimple(Shape &shape, double angleThreshold, unsigned long long seed) {
-    double crossThreshold = sin(angleThreshold);
+void edgeColoringSimpleWithCorners(Shape &shape, const std::vector<std::vector<int> > &cornerIndices, unsigned long long seed) {
     EdgeColor color = initColor(seed);
-    std::vector<int> corners;
-    for (std::vector<Contour>::iterator contour = shape.contours.begin(); contour != shape.contours.end(); ++contour) {
+    int contourIndex = 0;
+    for (std::vector<Contour>::iterator contour = shape.contours.begin(); contour != shape.contours.end(); ++contour, ++contourIndex) {
         if (contour->edges.empty())
             continue;
-        { // Identify corners
-            corners.clear();
-            Vector2 prevDirection = contour->edges.back()->direction(1);
-            int index = 0;
-            for (std::vector<EdgeHolder>::const_iterator edge = contour->edges.begin(); edge != contour->edges.end(); ++edge, ++index) {
-                if (isCorner(prevDirection.normalize(), (*edge)->direction(0).normalize(), crossThreshold))
-                    corners.push_back(index);
-                prevDirection = (*edge)->direction(1);
-            }
-        }
-
+        const std::vector<int> &corners = cornerIndices[contourIndex];
         // Smooth contour
         if (corners.empty()) {
             switchColor(color, seed);
@@ -139,6 +128,25 @@ void edgeColoringSimple(Shape &shape, double angleThreshold, unsigned long long 
             }
         }
     }
+}
+
+void edgeColoringSimple(Shape &shape, double angleThreshold, unsigned long long seed) {
+    double crossThreshold = sin(angleThreshold);
+    std::vector<std::vector<int> > cornerIndices(shape.contours.size());
+    for (int contourIndex = 0; contourIndex < (int) shape.contours.size(); ++contourIndex) {
+        Contour &contour = shape.contours[contourIndex];
+        if (contour.edges.empty())
+            continue;
+        std::vector<int> &corners = cornerIndices[contourIndex];
+        Vector2 prevDirection = contour.edges.back()->direction(1);
+        int index = 0;
+        for (std::vector<EdgeHolder>::const_iterator edge = contour.edges.begin(); edge != contour.edges.end(); ++edge, ++index) {
+            if (isCorner(prevDirection.normalize(), (*edge)->direction(0).normalize(), crossThreshold))
+                corners.push_back(index);
+            prevDirection = (*edge)->direction(1);
+        }
+    }
+    edgeColoringSimpleWithCorners(shape, cornerIndices, seed);
 }
 
 struct EdgeColoringInkTrapCorner {
