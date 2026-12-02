@@ -14,6 +14,7 @@ typedef unsigned int GLuint;
 #include "util.h"
 #include "geom.h"
 #include "iqm.h"
+#include "implicit_skin.h"
 
 #ifndef IQM_HEADLESS
 extern GLuint loadtexture(const char *name, int clamp);
@@ -304,6 +305,30 @@ void animateiqm(float curframe)
 
         index += 4;
         weight += 4;
+    }
+
+    // If the caller installed an implicit-field binding and switched it on,
+    // correct the ordinary LBS frame.  apply_model_fields computes the whole
+    // corrected frame into private storage and copies the production arrays
+    // only on success, so a failed projection leaves the LBS frame untouched.
+    // The outframe palette is the already-animated skeleton and includes the
+    // inverse bind, so it is passed through verbatim.
+    if(implicit_skin::model_fields_enabled() && implicit_skin::model_fields_bound())
+    {
+        std::string err;
+        if(!implicit_skin::apply_model_fields(inposition, numverts,
+                                              inblendindex, inblendweight,
+                                              intexcoord, intangent,
+                                              outframe, numjoints,
+                                              tris, numtris,
+                                              outposition, outnormal,
+                                              outtangent, outbitangent,
+                                              0, &err))
+        {
+            // The public position/normal/tangent/bitangent arrays still hold
+            // the untouched LBS frame; record the error for inspection.
+            fprintf(stderr, "implicit_skin: %s\n", implicit_skin::model_fields_error().c_str());
+        }
     }
 }
 

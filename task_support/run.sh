@@ -21,7 +21,7 @@ c++ -std=c++17 -O2 -DIQM_HEADLESS -I. -c demo/demo.cpp -o .task-build/demo.o
 c++ -std=c++17 -O2 -DIQM_HEADLESS -I. task_support/current.cpp .task-build/demo.o $extra_object -o .task-build/current
 if [[ $mode == target ]]; then
   c++ -std=c++17 -O2 -DIQM_HEADLESS -I. -x c++ task_support/driver.c tests/implicit_skin.cpp -x none .task-build/demo.o $extra_object -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp 2>/dev/null || mktemp .task-build/target-log.XXXXXX)
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
