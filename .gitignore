@@ -54,3 +54,7 @@ old
 #Deps
 *.d
 
+# Task scratch/build output
+.task-build/
+.task-clpf/
+
