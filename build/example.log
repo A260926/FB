@@ -1,0 +1,7 @@
+BANK_CFG_DEMO fixed_bytes=16384 bank_count=1 entry=$C000 initial_bank=0
+NODE #0 bank=0 pc=$C000 retstack=[] LDA len=2 bytes=A9 2A  origins=FIXED+$0000 FIXED+$0001 entry_state{A=? X=? Y=? N=? Z=? C=?} path_edges=[]
+NODE #1 bank=0 pc=$C002 retstack=[] STA len=3 bytes=8D 00 02  origins=FIXED+$0002 FIXED+$0003 FIXED+$0004 entry_state{A=2A X=? Y=? N=00 Z=00 C=?} path_edges=[#0]
+NODE #2 bank=0 pc=$C005 retstack=[] BRK len=1 bytes=00  origins=FIXED+$0005 entry_state{A=2A X=? Y=? N=00 Z=00 C=?} path_edges=[#0,#1]
+EDGE #0 #0 -> #1 sequential addr=$C002
+EDGE #1 #1 -> #2 sequential addr=$C005
+BANK_CFG_DEMO complete=1 nodes=3 edges=2

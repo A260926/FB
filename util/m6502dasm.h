@@ -76,6 +76,84 @@ typedef void (*m6502dasm_output_t)(char c, void* user_data);
 /* disassemble a single 6502 instruction into a stream of ASCII characters */
 uint16_t m6502dasm_op(uint16_t pc, m6502dasm_input_t in_cb, m6502dasm_output_t out_cb, void* user_data);
 
+/*-- structured (non-text) read result --------------------------------------*/
+
+/* status returned by the bounded structured reader */
+typedef enum {
+    M6502_DASM_OK = 0,         /* one complete instruction was read */
+    M6502_DASM_TRUNCATED = 1,  /* the byte source ran out before the instruction was complete */
+    M6502_DASM_BADARG = 2      /* null pointer / invalid output argument */
+} m6502dasm_status_t;
+
+/* addressing modes, numeric values match the internal A_* table used by the
+   text disassembler (the table itself stays the single source of lengths) */
+typedef enum {
+    M6502_DASM_MODE_IMPLIED = 0,  /* A____ / A_INV: no operand bytes */
+    M6502_DASM_MODE_IMM = 1,      /* #imm */
+    M6502_DASM_MODE_ZP = 2,       /* zp */
+    M6502_DASM_MODE_ZPX = 3,      /* zp,X */
+    M6502_DASM_MODE_ZPY = 4,      /* zp,Y */
+    M6502_DASM_MODE_ABS = 5,      /* abs */
+    M6502_DASM_MODE_ABX = 6,      /* abs,X */
+    M6502_DASM_MODE_ABY = 7,      /* abs,Y */
+    M6502_DASM_MODE_IDX = 8,      /* (zp,X) */
+    M6502_DASM_MODE_IDY = 9,      /* (zp),Y */
+    M6502_DASM_MODE_JMP = 10,     /* JMP abs / JMP (abs) */
+    M6502_DASM_MODE_JSR = 11,     /* JSR abs */
+    M6502_DASM_MODE_BRA = 12,     /* relative branch */
+    M6502_DASM_MODE_INVALID = 13  /* opcode whose table entry fetches no operand */
+} m6502dasm_mode_t;
+
+/*
+    Structured result for one instruction. The caller owns the storage and
+    passes a pointer to it; m6502dasm_decode() fills it only on M6502_DASM_OK
+    (on truncation it may have filled bytes[] with what was available).
+
+    bytes[]   - the actual encoding bytes in fetch order (bytes[0] is opcode)
+    length    - total instruction length in bytes (1..3), i.e. the exact
+                pc advance that m6502dasm_op() returns minus its start pc
+    opcode    - bytes[0]
+    mode      - m6502dasm_mode_t, taken from the shared addressing table
+    indirect  - 1 for JMP ($nnnn), 0 otherwise
+    operand   - numeric operand:
+                  IMM/ZP/ZPX/ZPY/IDX/IDY -> zero-extended operand byte
+                  ABS/ABX/ABY/JMP/JSR   -> little-endian 16-bit operand
+                  BRA                   -> resolved branch target address
+                                          (start_pc + length + signed rel)
+    rel       - signed relative offset for BRA, zero otherwise
+    name      - mnemonic text used by the text entry (static storage, may be
+                "*NOP" style for undocumented opcodes)
+*/
+typedef struct m6502dasm_insn {
+    uint8_t opcode;
+    uint8_t length;
+    uint8_t mode;
+    uint8_t indirect;
+    uint8_t bytes[3];
+    int8_t rel;
+    uint16_t operand;
+    const char* name;
+} m6502dasm_insn_t;
+
+/*
+    Bounded byte source: fetch the next instruction byte. Return 0 and set
+    *byte on success; return non-zero when no more bytes are available
+    (short buffer / unmapped memory). Unlike m6502dasm_input_t this callback
+    can report exhaustion, so a short read fails explicitly instead of
+    consuming undefined bytes.
+*/
+typedef int (*m6502dasm_fetch_fn)(void* user_data, uint8_t* byte);
+
+/*
+    Decode exactly one instruction starting at pc using the shared opcode
+    table and the same per-mode byte fetch rules as m6502dasm_op().
+    Returns M6502_DASM_OK or M6502_DASM_TRUNCATED.
+*/
+m6502dasm_status_t m6502dasm_decode(uint16_t pc,
+                                    m6502dasm_fetch_fn fetch_cb,
+                                    void* user_data,
+                                    m6502dasm_insn_t* out);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif
@@ -87,21 +165,8 @@ uint16_t m6502dasm_op(uint16_t pc, m6502dasm_input_t in_cb, m6502dasm_output_t o
     #define CHIPS_ASSERT(c) assert(c)
 #endif
 
-/* fetch unsigned 8-bit value and track pc */
-#ifdef _FETCH_U8
-#undef _FETCH_U8
-#endif
-#define _FETCH_U8(v) v=in_cb(user_data);pc++;
-/* fetch signed 8-bit value and track pc */
-#ifdef _FETCH_I8
-#undef _FETCH_I8
-#endif
-#define _FETCH_I8(v) v=(int8_t)in_cb(user_data);pc++;
-/* fetch unsigned 16-bit value and track pc */
-#ifdef _FETCH_U16
-#undef _FETCH_U16
-#endif
-#define _FETCH_U16(v) v=in_cb(user_data);v|=in_cb(user_data)<<8;pc+=2;
+/* fetch byte rules live in the shared m6502dasm_decode() core below; the
+   text entry is only a formatting front-end over that core */
 /* output character */
 #ifdef _CHR
 #undef _CHR
@@ -221,18 +286,16 @@ static void _m6502dasm_u16(uint16_t val, m6502dasm_output_t out_cb, void* user_d
     }
 }
 
-/* main disassembler function */
-uint16_t m6502dasm_op(uint16_t pc, m6502dasm_input_t in_cb, m6502dasm_output_t out_cb, void* user_data) {
-    CHIPS_ASSERT(in_cb);
-    uint8_t op;
-    _FETCH_U8(op);
+/* resolve the canonical mnemonic text for one opcode. Shared by the text
+   entry and the structured reader so both present identical names. */
+static const char* _m6502dasm_op_name(uint8_t op, bool* indirect_out) {
     uint8_t cc  = op & 0x03;
     uint8_t bbb = (op >> 2) & 0x07;
     uint8_t aaa = (op >> 5) & 0x07;
 
     /* opcode name */
     const char* n = "???";
-    bool indirect = false;
+    *indirect_out = false;
     switch (cc) {
         case 0:
             switch (aaa) {
@@ -270,7 +333,7 @@ uint16_t m6502dasm_op(uint16_t pc, m6502dasm_input_t in_cb, m6502dasm_output_t o
                     switch (bbb) {
                         case 0:  n = "RTS"; break;
                         case 2:  n = "PLA"; break;
-                        case 3:  n = "JMP"; indirect = true; break;  /* jmp () */
+                        case 3:  n = "JMP"; *indirect_out = true; break;  /* jmp () */
                         case 4:  n = "BVS"; break;
                         case 6:  n = "SEI"; break;
                         default: n = "*NOP"; break;
@@ -411,56 +474,186 @@ uint16_t m6502dasm_op(uint16_t pc, m6502dasm_input_t in_cb, m6502dasm_output_t o
                     break;
             }
     }
-    _STR(n);
+    return n;
+}
 
-    uint8_t u8; int8_t i8; uint16_t u16;
-    switch (_m6502dasm_ops[cc][bbb][aaa]) {
+/* adapter that exposes the legacy non-failing streaming callback as the
+   bounded fetch interface used by the shared decode core */
+typedef struct {
+    m6502dasm_input_t in_cb;
+    void* user_data;
+} _m6502dasm_legacy_ctx;
+
+static int _m6502dasm_legacy_fetch(void* user_data, uint8_t* byte_out) {
+    _m6502dasm_legacy_ctx* ctx = (_m6502dasm_legacy_ctx*)user_data;
+    *byte_out = ctx->in_cb(ctx->user_data);
+    return 0;
+}
+
+/* Shared decode core. It reads the opcode and then follows exactly the same
+   per-mode fetch sequence as the original text entry, consulting the same
+   _m6502dasm_ops[cc][bbb][aaa] table (there is deliberately no second
+   256-entry length table). A fetch callback reporting non-zero means the
+   byte stream is exhausted and the read fails explicitly. */
+m6502dasm_status_t m6502dasm_decode(uint16_t pc,
+                                    m6502dasm_fetch_fn fetch_cb,
+                                    void* user_data,
+                                    m6502dasm_insn_t* out) {
+    if ((fetch_cb == 0) || (out == 0)) {
+        return M6502_DASM_BADARG;
+    }
+    m6502dasm_insn_t ins;
+    ins.opcode = 0;
+    ins.length = 0;
+    ins.mode = (uint8_t)M6502_DASM_MODE_IMPLIED;
+    ins.indirect = 0;
+    ins.bytes[0] = 0;
+    ins.bytes[1] = 0;
+    ins.bytes[2] = 0;
+    ins.rel = 0;
+    ins.operand = 0;
+    ins.name = 0;
+
+    uint16_t cur = pc;
+    uint8_t op;
+    if (fetch_cb(user_data, &op) != 0) {
+        return M6502_DASM_TRUNCATED;
+    }
+    cur++; /* opcode fetched: mirrors _FETCH_U8's pc++ */
+    ins.opcode = op;
+    ins.bytes[0] = op;
+
+    bool indirect = false;
+    ins.name = _m6502dasm_op_name(op, &indirect);
+    ins.indirect = indirect ? 1u : 0u;
+
+    uint8_t cc  = op & 0x03;
+    uint8_t bbb = (op >> 2) & 0x07;
+    uint8_t aaa = (op >> 5) & 0x07;
+    uint8_t mode = _m6502dasm_ops[cc][bbb][aaa];
+    ins.mode = mode;
+
+    uint8_t b;
+    switch (mode) {
         case A_IMM:
-            _CHR(' '); _FETCH_U8(u8); _CHR('#'); _STR_U8(u8);
+            if (fetch_cb(user_data, &b) != 0) return M6502_DASM_TRUNCATED;
+            ins.bytes[1] = b;
+            ins.length = 2;
+            ins.operand = b;
+            cur++;
             break;
         case A_ZER:
-            _CHR(' '); _FETCH_U8(u8); _STR_U8(u8);
+        case A_ZPX:
+        case A_ZPY:
+        case A_IDX:
+        case A_IDY:
+            if (fetch_cb(user_data, &b) != 0) return M6502_DASM_TRUNCATED;
+            ins.bytes[1] = b;
+            ins.length = 2;
+            ins.operand = b;
+            cur++;
+            break;
+        case A_BRA: {
+            if (fetch_cb(user_data, &b) != 0) return M6502_DASM_TRUNCATED;
+            int8_t rel = (int8_t)b;
+            ins.bytes[1] = b;
+            ins.length = 2;
+            ins.rel = rel;
+            cur++; /* cur is now start_pc + 2, exactly like _FETCH_I8 */
+            ins.operand = (uint16_t)(cur + rel); /* resolved target */
+            break;
+        }
+        case A_ABS:
+        case A_JMP:
+        case A_JSR:
+        case A_ABX:
+        case A_ABY: {
+            uint8_t lo, hi;
+            if (fetch_cb(user_data, &lo) != 0) return M6502_DASM_TRUNCATED;
+            if (fetch_cb(user_data, &hi) != 0) return M6502_DASM_TRUNCATED;
+            ins.bytes[1] = lo;
+            ins.bytes[2] = hi;
+            ins.length = 3;
+            ins.operand = (uint16_t)(lo | ((uint16_t)hi << 8));
+            cur += 2;
+            break;
+        }
+        case A____:
+        case A_INV:
+        default:
+            /* implied / accumulator and table entries that fetch nothing */
+            ins.length = 1;
+            ins.operand = 0;
+            break;
+    }
+
+    *out = ins;
+    return M6502_DASM_OK;
+}
+
+/* main text disassembler function, now a formatting front-end over the same
+   shared decode core used by m6502dasm_decode() */
+uint16_t m6502dasm_op(uint16_t pc, m6502dasm_input_t in_cb, m6502dasm_output_t out_cb, void* user_data) {
+    CHIPS_ASSERT(in_cb);
+    _m6502dasm_legacy_ctx ctx;
+    ctx.in_cb = in_cb;
+    ctx.user_data = user_data;
+    m6502dasm_insn_t ins;
+    m6502dasm_status_t st = m6502dasm_decode(pc, _m6502dasm_legacy_fetch, &ctx, &ins);
+    /* the legacy callback has no exhaustion signal, so this cannot truncate */
+    CHIPS_ASSERT(st == M6502_DASM_OK);
+    (void)st;
+
+    _STR(ins.name);
+
+    switch (ins.mode) {
+        case A_IMM:
+            _CHR(' '); _CHR('#'); _STR_U8(ins.bytes[1]);
+            break;
+        case A_ZER:
+            _CHR(' '); _STR_U8(ins.bytes[1]);
             break;
         case A_ZPX:
-            _CHR(' '); _FETCH_U8(u8); _STR_U8(u8); _STR(",X");
+            _CHR(' '); _STR_U8(ins.bytes[1]); _STR(",X");
             break;
         case A_ZPY:
-            _CHR(' '); _FETCH_U8(u8); _STR_U8(u8); _STR(",Y");
+            _CHR(' '); _STR_U8(ins.bytes[1]); _STR(",Y");
             break;
         case A_ABS:
         case A_JSR:
         case A_JMP:
-            _CHR(' '); _FETCH_U16(u16);
-            if (indirect) {
-                _CHR('('); _STR_U16(u16); _CHR(')');
+            _CHR(' ');
+            if (ins.indirect) {
+                _CHR('('); _STR_U16(ins.operand); _CHR(')');
             }
             else {
-                _STR_U16(u16);
+                _STR_U16(ins.operand);
             }
             break;
         case A_ABX:
-            _CHR(' '); _FETCH_U16(u16); _STR_U16(u16); _STR(",X");
+            _CHR(' '); _STR_U16(ins.operand); _STR(",X");
             break;
         case A_ABY:
-            _CHR(' '); _FETCH_U16(u16); _STR_U16(u16); _STR(",Y");
+            _CHR(' '); _STR_U16(ins.operand); _STR(",Y");
             break;
         case A_IDX:
-            _CHR(' '); _FETCH_U8(u8); _CHR('('); _STR_U8(u8); _STR(",X)");
+            _CHR(' '); _CHR('('); _STR_U8(ins.bytes[1]); _STR(",X)");
             break;
         case A_IDY:
-            _CHR(' '); _FETCH_U8(u8); _CHR('('); _STR_U8(u8); _STR("),Y");
+            _CHR(' '); _CHR('('); _STR_U8(ins.bytes[1]); _STR("),Y");
             break;
-        case A_BRA: /* relative branch, compute target address */
-            _CHR(' '); _FETCH_I8(i8); _STR_U16(pc+i8);
+        case A_BRA: /* relative branch: print the resolved target address */
+            _CHR(' '); _STR_U16(ins.operand);
             break;
-
+        case A____:
+        case A_INV:
+        default:
+            /* no operand text */
+            break;
     }
-    return pc;
+    return (uint16_t)(pc + ins.length);
 }
 
-#undef _FETCH_I8
-#undef _FETCH_U8
-#undef _FETCH_U16
 #undef _CHR
 #undef _STR
 #undef _STR_U8

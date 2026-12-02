@@ -1,0 +1,24 @@
+CASE decode decode_all_256_lengths_and_text checks=2341
+CASE decode decode_structured_fields_and_short_buffers checks=16
+CASE decode decode_cross_mapping_boundary checks=28
+GROUP decode cases=3 checks=2385 COMPLETE
+CASE banks banks_return_to_switched_bank_other_code checks=54
+CASE banks banks_cpu_tick_crosscheck checks=182
+CASE banks banks_unknown_write_fans_all checks=14
+CASE banks banks_all_counts_mask checks=66
+CASE banks banks_zp_indirect_wrap checks=20
+GROUP banks cases=5 checks=336 COMPLETE
+CASE returns returns_normal_callee_ram_write_pairing checks=15
+CASE returns returns_stack_override_stops_at_write checks=14
+CASE returns returns_recursion_depth_limit checks=14
+CASE returns returns_unknown_read_both_branches checks=14
+CASE returns returns_absolute_address_uses_zp_summary checks=9
+GROUP returns cases=5 checks=66 COMPLETE
+CASE fixedpoint fixedpoint_backedge_remerge_head checks=52
+CASE fixedpoint fixedpoint_sorted_output_and_paths checks=146
+GROUP fixedpoint cases=2 checks=198 COMPLETE
+CASE incomplete incomplete_position_limit checks=8
+CASE incomplete incomplete_misc_pending_and_config checks=18
+CASE incomplete incomplete_encoding_and_ram_targets checks=14
+GROUP incomplete cases=3 checks=40 COMPLETE
+TARGET_COMPLETE cases=18
