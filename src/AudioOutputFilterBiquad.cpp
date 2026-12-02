@@ -31,14 +31,19 @@ AudioOutputFilterBiquad::AudioOutputFilterBiquad(AudioOutput *sink) {
     Fc = 0.50;
     Q = 0.707;
     peakGain = 0.0;
-    z1 = z2 = 0.0;
+    z1 = z2 = 0.0f;
+    CalcBiquad();
 }
 
 AudioOutputFilterBiquad::AudioOutputFilterBiquad(int type, float Fc, float Q, float peakGain, AudioOutput *sink) {
     this->sink = sink;
 
+    // CalcBiquad() seeds the fixed-point IIR delay states from z1/z2, so the
+    // float delay line must be zeroed first.  Otherwise the four i_*z states
+    // start from indeterminate stack values and the same source gives
+    // different output under different optimization levels / on the device.
+    z1 = z2 = 0.0f;
     SetBiquad(type, Fc, Q, peakGain);
-    z1 = z2 = 0.0;
 }
 
 AudioOutputFilterBiquad::~AudioOutputFilterBiquad() {}
@@ -201,22 +206,43 @@ bool AudioOutputFilterBiquad::begin() {
 
 bool AudioOutputFilterBiquad::ConsumeSample(int16_t sample[2]) {
 
-    int32_t leftSample = (sample[LEFTCHANNEL] << BQ_SHIFT) / 2;
-    int32_t rightSample = (sample[RIGHTCHANNEL] << BQ_SHIFT) / 2;
+    // The original fixed-point scaling is (sample << BQ_SHIFT) / 2, i.e.
+    // sample * 2^(BQ_SHIFT-1).  Write it as a signed multiply so negative
+    // samples are well-defined (the left shift of a negative signed value is
+    // undefined) and every target (Arduino and host) computes the same word.
+    int32_t leftSample = static_cast<int32_t>(sample[LEFTCHANNEL]) * (1 << (BQ_SHIFT - 1));
+    int32_t rightSample = static_cast<int32_t>(sample[RIGHTCHANNEL]) * (1 << (BQ_SHIFT - 1));
 
+    // Evaluate both recursive stages from the committed state into local next
+    // state.  The four IIR words (left/right z1/z2) are advanced only after
+    // the downstream output has been accepted: if the sink (or a cascaded
+    // AudioOutputFilterDecimate backed by a rejecting I2S sink) returns
+    // false, this frame is unconsumed and the state stays exactly as it was on
+    // entry.  The upstream caller then resends the same sample and the
+    // recursion is evaluated once, producing the identical output.
     int64_t leftOutput = ((leftSample * i_a0) >> BQ_SHIFT) + i_lz1;
-    i_lz1 = ((leftSample * i_a1) >> BQ_SHIFT) + i_lz2 - ((i_b1 * leftOutput) >> BQ_SHIFT);
-    i_lz2 = ((leftSample * i_a2) >> BQ_SHIFT) - ((i_b2 * leftOutput) >> BQ_SHIFT);
+    int64_t new_lz1 = ((leftSample * i_a1) >> BQ_SHIFT) + i_lz2 - ((i_b1 * leftOutput) >> BQ_SHIFT);
+    int64_t new_lz2 = ((leftSample * i_a2) >> BQ_SHIFT) - ((i_b2 * leftOutput) >> BQ_SHIFT);
 
     int64_t rightOutput = ((rightSample * i_a0) >> BQ_SHIFT) + i_rz1;
-    i_rz1 = ((rightSample * i_a1) >> BQ_SHIFT) + i_rz2 - ((i_b1 * rightOutput) >> BQ_SHIFT);
-    i_rz2 = ((rightSample * i_a2) >> BQ_SHIFT) - ((i_b2 * rightOutput) >> BQ_SHIFT);
+    int64_t new_rz1 = ((rightSample * i_a1) >> BQ_SHIFT) + i_rz2 - ((i_b1 * rightOutput) >> BQ_SHIFT);
+    int64_t new_rz2 = ((rightSample * i_a2) >> BQ_SHIFT) - ((i_b2 * rightOutput) >> BQ_SHIFT);
 
     int16_t out[2];
     out[LEFTCHANNEL] = (int16_t)(leftOutput >> BQ_SHIFT);
     out[RIGHTCHANNEL] = (int16_t)(rightOutput >> BQ_SHIFT);
 
-    return sink->ConsumeSample(out);
+    if (!sink->ConsumeSample(out)) {
+        return false;
+    }
+
+    // Downstream accepted the frame: commit the IIR state for both channels
+    // as one submission.
+    i_lz1 = new_lz1;
+    i_lz2 = new_lz2;
+    i_rz1 = new_rz1;
+    i_rz2 = new_rz2;
+    return true;
 }
 
 bool AudioOutputFilterBiquad::stop() {

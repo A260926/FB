@@ -66,6 +66,20 @@ bool AudioOutputFilterDecimate::begin() {
 }
 
 bool AudioOutputFilterDecimate::ConsumeSample(int16_t sample[2]) {
+    // One input frame is a single atomic transaction over the filter state:
+    // the left/right history rings, the ring write position and the
+    // decimation error phase all advance together.  Save the slot this frame
+    // is about to overwrite plus the scalar phase so a sink rejection can
+    // roll the entire update back.  When the sink returns false this frame
+    // is not counted as consumed; the upstream caller (a generator or an
+    // upstream Biquad) resends the same sample and, from the restored state,
+    // the FIR produces the identical stereo output instead of calculating the
+    // frame twice.  No intermediate sample is ever skipped or buffered.
+    const int oldIdx = idx;
+    const int oldErr = err;
+    const int16_t oldLeft = hist[LEFTCHANNEL][oldIdx];
+    const int16_t oldRight = hist[RIGHTCHANNEL][oldIdx];
+
     // Store the data samples in history always
     hist[LEFTCHANNEL][idx] = sample[LEFTCHANNEL];
     hist[RIGHTCHANNEL][idx] = sample[RIGHTCHANNEL];
@@ -91,8 +105,21 @@ bool AudioOutputFilterDecimate::ConsumeSample(int16_t sample[2]) {
         int16_t out[2];
         out[LEFTCHANNEL] = accL >> 16;
         out[RIGHTCHANNEL] = accR >> 16;
-        return sink->ConsumeSample(out);
+        if (!sink->ConsumeSample(out)) {
+            // The output frame did not fit in the sink (e.g. I2S had no
+            // free slot).  Undo the L/R history write, the ring position and
+            // the error phase as one committed-unit rollback and report the
+            // input as unconsumed.  The retry must replay this exact frame.
+            hist[LEFTCHANNEL][oldIdx] = oldLeft;
+            hist[RIGHTCHANNEL][oldIdx] = oldRight;
+            idx = oldIdx;
+            err = oldErr;
+            return false;
+        }
+        return true;
     }
+    // No output phase was crossed: the input only extends the history and
+    // advances the phase, so the state is committed immediately.
     return true; // Nothing to do here...
 }
 
