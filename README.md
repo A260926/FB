@@ -125,6 +125,39 @@ tlas.Intersect( ray );
 
 Changing transforms and rebuilding the (small) TLAS gives cheap rigid animation. Custom primitives work through callbacks: an AABB function, plus `customIntersect` and `customIsOccluded`. This also works for double-precision BVHs, so triangles, custom geometry and voxel objects can share one scene.
 
+## Mixed-precision instance chains
+
+Large scenes put instances at world positions far beyond the range where `float` still has sub-unit resolution, while the mesh itself comfortably fits in local float space. `MixedBVH` (`tiny_bvh_mixed.h` / `tiny_bvh_mixed.cpp`) covers exactly that split: the world rays, the instance transforms and the top-level tree are double precision, and each instance references the original **float** binary `BVH` directly. No mesh or node data is copied into a double version.
+
+```cpp
+tinybvh::BVH blas;
+blas.Build( localVertices, triangleCount );		// float / local, built once
+
+tinybvh::MixedInstance instances[2];
+instances[0].blas = &blas;			// borrowed, not copied
+instances[0].transform = translation;		// double, local -> world, affine
+instances[1].blas = &blas;			// the same BLAS can be instanced many times
+instances[1].transform = otherTransform;
+instances[1].mask = 0x0002;			// 16-bit ray mask, default 0xffff
+
+tinybvh::MixedBVH scene;
+scene.Build( instances, 2 );			// borrows the array; keep it and the BLASes alive
+
+tinybvh::RayEx ray( worldOrigin, worldDirection, maxDistance, rayMask );
+scene.Intersect( ray );				// nearest hit: ray.hit.t/u/v/prim/inst
+bool any = scene.IsOccluded( shadowRay );	// any hit inside [0, ray.hit.t); ray untouched
+```
+
+Call order and lifetime:
+
+1. Build the float BLAS (or BLASes) as usual.
+2. Fill a `MixedInstance` array: `blas`, a finite invertible affine `transform` (non-uniform scale, shear and mirror are fine), and an optional 16-bit `mask`.
+3. `MixedBVH::Build( instances, count )` with a non-empty array. The array is **referenced, not copied**; it and the source trees must outlive the next `Build` or the `MixedBVH` object.
+4. Query with `Intersect( RayEx& )` / `IsOccluded( const RayEx& )`. Rays stay in world space; the direction does not need to be normalized, and `t` is in the caller's `O + t D` parameterization.
+5. Animation: change transforms and/or masks, and optionally refit the source BLAS with `BVH::Refit`, then call `MixedBVH::Refit()`. It refreshes only the world-space instance bounds and the bounds of the existing top-level nodes; node links, leaf ranges and instance ordering are preserved, and no tree is rebuilt. Do **not** change the instance count, order or `blas` pointers between refits.
+
+`ray.hit.prim` is the original source-triangle index and `ray.hit.inst` is the input instance index; only hits with `0 <= t < ray.hit.t` participate. Masks combine with a bitwise AND and rejected instances never block farther accepted ones. `Intersect` returns the actual traversal cost using the library's `c_trav` / `c_int` accounting. `TopLevel()` exposes the native double `BVH_Double` for read-only diagnostics. BuildHQ, wide nodes, motion blur, nested instances, custom primitives and file caches are not supported by `MixedBVH`.
+
 # Maintaining a BVH
 
 * **Refit.** `Refit` updates bounds for moved triangles: much faster than a rebuild, and fine for subtle animation. It does not work when the triangle count changes, nor for trees with spatial splits; `isRefittable()` tells you which.

@@ -7,14 +7,17 @@ mkdir -p .task-build
 "${CXX:-c++}" -std=c++17 -O2 -pthread -I. -c task_support/library.cpp -o .task-build/library.o
 if [[ $mode == target ]]; then
   test -s tiny_bvh_mixed.h && test -s tiny_bvh_mixed.cpp && test -s examples/mixed_preview.cpp
-extra=(); for src in task_src/*.cpp; do [[ -f "$src" ]] && extra+=("$src"); done
-"${CXX:-c++}" -std=c++17 -O2 -pthread -I. -c task_support/driver.c -o .task-build/driver.o
-"${CXX:-c++}" -std=c++17 -O2 -pthread -I. .task-build/library.o tiny_bvh_mixed.cpp "${extra[@]}" examples/mixed_preview.cpp -o .task-build/example
-rm -f .task-build/mixed.ppm
-.task-build/example .task-build/mixed.ppm
-test -s .task-build/mixed.ppm
-"${CXX:-c++}" -std=c++17 -O2 -pthread -I. .task-build/library.o .task-build/driver.o tiny_bvh_mixed.cpp "${extra[@]}" tests/mixed_target.cpp -o .task-build/target
-  output_log=$(mktemp)
+  # Optional production sources in task_src/; kept as a string so that
+  # 'set -u' is happy when the directory is empty or missing.
+  extra=""
+  for src in task_src/*.cpp; do [[ -f "$src" ]] && extra="$extra $src"; done
+  "${CXX:-c++}" -std=c++17 -O2 -pthread -I. -c task_support/driver.c -o .task-build/driver.o
+  "${CXX:-c++}" -std=c++17 -O2 -pthread -I. .task-build/library.o tiny_bvh_mixed.cpp $extra examples/mixed_preview.cpp -o .task-build/example
+  rm -f .task-build/mixed.ppm
+  .task-build/example .task-build/mixed.ppm
+  test -s .task-build/mixed.ppm
+  "${CXX:-c++}" -std=c++17 -O2 -pthread -I. .task-build/library.o .task-build/driver.o tiny_bvh_mixed.cpp $extra tests/mixed_target.cpp -o .task-build/target
+  output_log=$(mktemp "${TMPDIR:-/tmp}/mixed_target.XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
