@@ -305,6 +305,99 @@ SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_SetUserAttributeNames ( ShHandle handle,
 
 SH_IMPORT_EXPORT bool C_DECL Hlsl2Glsl_VersionUsesPrecision (ETargetVersion version);
 
+
+// -----------------------------------------------------------------------------
+// Optional precision planning for GLSL ES 100 mediump/highp declarations.
+//
+// The model is documented in task_support/precision_contract.md: highp stores
+// ideal exact values, while every write to an unpromoted half declaration adds
+// a finite quantization error. The report produced here is an auditable,
+// step-by-step error certificate for that fixed model. It is deliberately not
+// derived from random executions or local derivatives.
+// -----------------------------------------------------------------------------
+
+/// Closed per-component interval for one entry input or uniform.
+/// All low/high values must be finite and low <= high.
+typedef struct
+{
+	const char* name;    // declared HLSL variable name
+	int components;      // 1..4, must match the declared vector width
+	double low[4];
+	double high[4];
+} Hlsl2Glsl_PrecisionRange;
+
+/// Precision planning request. Must be supplied before Hlsl2Glsl_Parse.
+/// entryInputs must describe every entry function parameter and uniforms must
+/// describe every uniform reachable from the entry function.
+typedef struct
+{
+	const char* entryName;
+	const Hlsl2Glsl_PrecisionRange* entryInputs;
+	int entryInputCount;
+	const Hlsl2Glsl_PrecisionRange* uniforms;
+	int uniformCount;
+	double outputBudget[4];  // non-negative absolute error budget per colour component
+} Hlsl2Glsl_PrecisionConfig;
+
+/// Outcome of planning or of an audit of an explicit promotion set.
+typedef enum
+{
+	Hlsl2Glsl_PrecisionStatusOk = 0,
+	Hlsl2Glsl_PrecisionStatusInvalidConfig,
+	Hlsl2Glsl_PrecisionStatusUnsupported,
+	Hlsl2Glsl_PrecisionStatusMissingRange,
+	Hlsl2Glsl_PrecisionStatusUnstableBranch,
+	Hlsl2Glsl_PrecisionStatusHalfRangeOverflow,
+	Hlsl2Glsl_PrecisionStatusOutputOverBudget,
+	Hlsl2Glsl_PrecisionStatusNoFeasiblePlan,
+	Hlsl2Glsl_PrecisionStatusAuditRejected,
+} Hlsl2Glsl_PrecisionStatus;
+
+/// Opaque, independently owned precision report. Clone it to keep a copy that
+/// stays valid after another Parse/Translate or after another handle is used.
+typedef struct Hlsl2Glsl_PrecisionReport Hlsl2Glsl_PrecisionReport;
+
+/// Install a deep copy of the precision configuration. Returns 0 and leaves the
+/// previous configuration untouched if the request is malformed (missing name,
+/// non-finite or reversed range, bad component count, negative budget, ...).
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_SetPrecisionConfig(ShHandle handle, const Hlsl2Glsl_PrecisionConfig* config);
+
+/// Remove the precision configuration and any retained report/model.
+SH_IMPORT_EXPORT void C_DECL Hlsl2Glsl_ClearPrecisionConfig(ShHandle handle);
+
+/// Auto-planning report from the most recent Hlsl2Glsl_Parse, or NULL when
+/// precision planning was not configured. The handle keeps ownership.
+SH_IMPORT_EXPORT const Hlsl2Glsl_PrecisionReport* C_DECL Hlsl2Glsl_GetPrecisionReport(ShHandle handle);
+
+/// Audit an explicit set of promotion IDs against the same model and the ranges
+/// from the most recent Parse. The returned report is owned by the caller and
+/// must be released with Hlsl2Glsl_DestroyPrecisionReport. On rejection it
+/// reports the first unstable branch, half range overflow or over-budget output
+/// together with its source line. Unknown or duplicate IDs are rejected.
+SH_IMPORT_EXPORT Hlsl2Glsl_PrecisionReport* C_DECL Hlsl2Glsl_AuditPrecisionPromotions(
+	ShHandle handle, const char* const* promotionIds, int promotionCount);
+
+SH_IMPORT_EXPORT Hlsl2Glsl_PrecisionReport* C_DECL Hlsl2Glsl_ClonePrecisionReport(const Hlsl2Glsl_PrecisionReport* report);
+SH_IMPORT_EXPORT void C_DECL Hlsl2Glsl_DestroyPrecisionReport(Hlsl2Glsl_PrecisionReport* report);
+
+SH_IMPORT_EXPORT Hlsl2Glsl_PrecisionStatus C_DECL Hlsl2Glsl_PrecisionReportStatus(const Hlsl2Glsl_PrecisionReport* report);
+/// Underlying first failure reason; equals the status for direct failures and
+/// narrows NoFeasiblePlan / AuditRejected to the concrete model violation.
+SH_IMPORT_EXPORT Hlsl2Glsl_PrecisionStatus C_DECL Hlsl2Glsl_PrecisionReportReason(const Hlsl2Glsl_PrecisionReport* report);
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_PrecisionReportFailureLine(const Hlsl2Glsl_PrecisionReport* report);
+SH_IMPORT_EXPORT const char* C_DECL Hlsl2Glsl_PrecisionReportMessage(const Hlsl2Glsl_PrecisionReport* report);
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_PrecisionReportIsAudit(const Hlsl2Glsl_PrecisionReport* report);
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_PrecisionReportTotalCost(const Hlsl2Glsl_PrecisionReport* report);
+
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_PrecisionReportCandidateCount(const Hlsl2Glsl_PrecisionReport* report);
+/// Returns 1 on success. id stays owned by the report.
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_PrecisionReportCandidate(const Hlsl2Glsl_PrecisionReport* report, int index,
+	const char** id, int* sourceLine, int* components, int* promoted);
+
+/// Per output component: ideal closed interval plus absolute error bound.
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_PrecisionReportOutput(const Hlsl2Glsl_PrecisionReport* report, int component,
+	double* low, double* high, double* error);
+
 } // extern "C"
 
 #endif // _HLSL2GLSL_INTERFACE_INCLUDED_

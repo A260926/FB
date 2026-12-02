@@ -11,6 +11,7 @@
 
 #include "glslFunction.h"
 #include "glslStruct.h"
+#include "precisionPlanner.h"
 
 class HlslLinker;
 
@@ -27,13 +28,18 @@ public:
    void ProduceGLSL (TIntermNode* root, ETargetVersion version, unsigned options);
    bool IsASTTransformed() const { return m_ASTTransformed; }
    bool IsGlslProduced() const { return m_GlslProduced; }
+   bool PrecisionPlanningFailed() const { return m_PrecisionPlanningFailed; }
+   void ClearPrecisionPlanningFailed() { m_PrecisionPlanningFailed = false; }
 
    HlslLinker* GetLinker() { return linker; }
+
+   h2gprec::PrecisionEngine& GetPrecisionEngine() { return precisionEngine; }
 
 private:
 	EShLanguage language;
 	bool m_ASTTransformed;
 	bool m_GlslProduced;
+	bool m_PrecisionPlanningFailed;
 
 public:
 	HlslLinker* linker;
@@ -42,6 +48,7 @@ public:
 	std::vector<GlslStruct*> structList;
 	std::stringstream m_DeferredArrayInit;
 	std::stringstream m_DeferredMatrixInit;
+	h2gprec::PrecisionEngine precisionEngine;
 };
 
 #endif //HLSL_CROSS_COMPILER_H

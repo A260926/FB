@@ -352,6 +352,11 @@ int C_DECL Hlsl2Glsl_Parse(
 
 		compiler->TransformAST (parseContext.treeRoot);
 		compiler->ProduceGLSL (parseContext.treeRoot, targetVersion, options);
+		// A configured precision plan that cannot be satisfied is a normal
+		// failure; the typed AST was still valid and the report remains
+		// available through Hlsl2Glsl_GetPrecisionReport.
+		if (compiler->PrecisionPlanningFailed())
+			success = false;
    }
    else if (!success)
    {
@@ -490,4 +495,118 @@ bool C_DECL Hlsl2Glsl_VersionUsesPrecision (ETargetVersion version)
 {
 	assert (version >= 0 && version < ETargetVersionCount);
 	return kVersionUsesPrecision[version];
+}
+
+
+// -----------------------------------------------------------------------------
+// Precision planning API
+// -----------------------------------------------------------------------------
+
+int C_DECL Hlsl2Glsl_SetPrecisionConfig(ShHandle handle, const Hlsl2Glsl_PrecisionConfig* config)
+{
+	if (!handle || !config)
+		return 0;
+	std::string error;
+	if (!handle->GetPrecisionEngine().setConfig(config, error))
+	{
+		handle->getInfoSink().info.message(EPrefixError, ("invalid precision config: " + error).c_str());
+		return 0;
+	}
+	return 1;
+}
+
+void C_DECL Hlsl2Glsl_ClearPrecisionConfig(ShHandle handle)
+{
+	if (!handle)
+		return;
+	handle->GetPrecisionEngine().clear();
+}
+
+const Hlsl2Glsl_PrecisionReport* C_DECL Hlsl2Glsl_GetPrecisionReport(ShHandle handle)
+{
+	if (!handle)
+		return 0;
+	return handle->GetPrecisionEngine().reportWrapper();
+}
+
+Hlsl2Glsl_PrecisionReport* C_DECL Hlsl2Glsl_AuditPrecisionPromotions(
+	ShHandle handle, const char* const* promotionIds, int promotionCount)
+{
+	if (!handle)
+		return 0;
+	Hlsl2Glsl_PrecisionReport* report = new Hlsl2Glsl_PrecisionReport();
+	handle->GetPrecisionEngine().audit(promotionIds, promotionCount, report->data);
+	return report;
+}
+
+Hlsl2Glsl_PrecisionReport* C_DECL Hlsl2Glsl_ClonePrecisionReport(const Hlsl2Glsl_PrecisionReport* report)
+{
+	if (!report)
+		return 0;
+	return new Hlsl2Glsl_PrecisionReport(*report);
+}
+
+void C_DECL Hlsl2Glsl_DestroyPrecisionReport(Hlsl2Glsl_PrecisionReport* report)
+{
+	delete report;
+}
+
+Hlsl2Glsl_PrecisionStatus C_DECL Hlsl2Glsl_PrecisionReportStatus(const Hlsl2Glsl_PrecisionReport* report)
+{
+	return report ? report->data.status : Hlsl2Glsl_PrecisionStatusInvalidConfig;
+}
+
+Hlsl2Glsl_PrecisionStatus C_DECL Hlsl2Glsl_PrecisionReportReason(const Hlsl2Glsl_PrecisionReport* report)
+{
+	return report ? report->data.reason : Hlsl2Glsl_PrecisionStatusInvalidConfig;
+}
+
+int C_DECL Hlsl2Glsl_PrecisionReportFailureLine(const Hlsl2Glsl_PrecisionReport* report)
+{
+	return report ? report->data.failureLine : 0;
+}
+
+const char* C_DECL Hlsl2Glsl_PrecisionReportMessage(const Hlsl2Glsl_PrecisionReport* report)
+{
+	return report ? report->data.message.c_str() : "";
+}
+
+int C_DECL Hlsl2Glsl_PrecisionReportIsAudit(const Hlsl2Glsl_PrecisionReport* report)
+{
+	return report && report->data.audit ? 1 : 0;
+}
+
+int C_DECL Hlsl2Glsl_PrecisionReportTotalCost(const Hlsl2Glsl_PrecisionReport* report)
+{
+	return report ? report->data.totalCost : 0;
+}
+
+int C_DECL Hlsl2Glsl_PrecisionReportCandidateCount(const Hlsl2Glsl_PrecisionReport* report)
+{
+	return report ? (int)report->data.candidates.size() : 0;
+}
+
+int C_DECL Hlsl2Glsl_PrecisionReportCandidate(const Hlsl2Glsl_PrecisionReport* report, int index,
+	const char** id, int* sourceLine, int* components, int* promoted)
+{
+	if (!report || index < 0 || index >= (int)report->data.candidates.size())
+		return 0;
+	const h2gprec::CandidateInfo& c = report->data.candidates[index];
+	if (id) *id = c.id.c_str();
+	if (sourceLine) *sourceLine = c.line;
+	if (components) *components = c.width;
+	if (promoted) *promoted = c.promoted ? 1 : 0;
+	return 1;
+}
+
+int C_DECL Hlsl2Glsl_PrecisionReportOutput(const Hlsl2Glsl_PrecisionReport* report, int component,
+	double* low, double* high, double* error)
+{
+	if (!report || !report->data.hasOutput || component < 0 || component >= report->data.output.width)
+		return 0;
+	const h2gprec::Comp& c = report->data.output.c[component];
+	if (low) *low = c.lo;
+	if (high) *high = c.hi;
+	if (error) *error = c.err;
+	return 1;
 }

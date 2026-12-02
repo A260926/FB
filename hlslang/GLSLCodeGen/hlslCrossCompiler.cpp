@@ -14,6 +14,7 @@ HlslCrossCompiler::HlslCrossCompiler(EShLanguage l)
 :	language(l)
 ,	m_ASTTransformed(false)
 ,	m_GlslProduced(false)
+,	m_PrecisionPlanningFailed(false)
 {
 	linker = new HlslLinker(infoSink);
 }
@@ -43,6 +44,16 @@ void HlslCrossCompiler::TransformAST (TIntermNode *root)
 void HlslCrossCompiler::ProduceGLSL (TIntermNode *root, ETargetVersion version, unsigned options)
 {
 	m_GlslProduced = true;
+	m_PrecisionPlanningFailed = false;
+	if (precisionEngine.hasConfig())
+	{
+		std::string error;
+		if (!precisionEngine.planAndApply(root, error))
+		{
+			infoSink.info.message(EPrefixError, ("precision planning failed: " + error).c_str());
+			m_PrecisionPlanningFailed = true;
+		}
+	}
 	TGlslOutputTraverser glslTraverse (infoSink, functionList, structList, m_DeferredArrayInit, m_DeferredMatrixInit, version, options);
 	root->traverse(&glslTraverse);
 }

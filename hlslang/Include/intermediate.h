@@ -252,8 +252,11 @@ enum TOperator
 class TIntermTraverser;
 class TIntermAggregate;
 class TIntermBinary;
+class TIntermUnary;
 class TIntermConstant;
 class TIntermSelection;
+class TIntermLoop;
+class TIntermBranch;
 class TIntermOperator;
 class TIntermTyped;
 class TIntermSymbol;
@@ -282,8 +285,11 @@ public:
 	virtual TIntermConstant*     getAsConstant() { return 0; }
 	virtual TIntermAggregate* getAsAggregate() { return 0; }
 	virtual TIntermBinary*    getAsBinaryNode() { return 0; }
+	virtual TIntermUnary*     getAsUnaryNode() { return 0; }
 	virtual TIntermSelection* getAsSelectionNode() { return 0; }
 	virtual TIntermSymbol*    getAsSymbolNode() { return 0; }
+	virtual TIntermLoop*      getAsLoopNode() { return 0; }
+	virtual TIntermBranch*    getAsBranchNode() { return 0; }
 	virtual TIntermDeclaration* getAsDeclaration() { return 0; }
 	virtual ~TIntermNode() { }
 
@@ -360,7 +366,12 @@ public:
 	TIntermTyped* getCondition() { return cond; }
 	TIntermTyped* getExpression() { return expr; }
 	TIntermNode*  getBody() { return body; }
-	
+
+	virtual TIntermLoop* getAsLoopNode()
+	{
+		return this;
+	}
+
 protected:
 	TLoopType	type;
 	TIntermTyped* cond;  // loop exit condition, could be 0 for for-loops
@@ -383,6 +394,10 @@ public:
 
 	TOperator getFlowOp() { return flowOp; }
 	TIntermTyped* getExpression() { return expression; }
+	virtual TIntermBranch* getAsBranchNode()
+	{
+		return this;
+	}
 protected:
 	TOperator flowOp;
 	TIntermTyped* expression;  // non-zero except for "return exp;" statements
@@ -587,6 +602,11 @@ public:
 
 	void setOperand(TIntermTyped* o) { operand = o; }
 	TIntermTyped* getOperand() { return operand; }
+
+	virtual TIntermUnary* getAsUnaryNode()
+	{
+		return this;
+	}
 
 	virtual bool promote(TParseContext& ctx);
 	
