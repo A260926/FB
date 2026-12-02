@@ -14,6 +14,7 @@
 #include "smk_malloc.h"
 
 #include <assert.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -1835,4 +1836,635 @@ char smk_set_chunk(smk s, unsigned long frame, unsigned char * chunk)
 	s->source.chunk_data[frame] = chunk;
 
 	return 0;
+}
+
+/* ************************************************************************* */
+/* PREVIEW (thumbnail snapshot) support */
+/* ************************************************************************* */
+/*
+	The preview instance replays compressed blocks with a PRIVATE decode
+	working state: it never writes the playback handle's palette, frame,
+	audio buffers or cur_frame.  In disk mode the shared FILE* is seeked
+	before every read (as smk_render itself does), so the playback cursor
+	is unaffected.
+
+	An anchor is a block from which both image and palette are provably
+	recoverable without any earlier state:
+	  - image: the block is a video keyframe (full, non-delta video block),
+	  - palette: the block carries a palette record that defines every one
+	    of the 256 entries directly (no 0x80 skip / 0x40 copy operation,
+	    both of which inherit entries from the previous palette).
+	A video keyframe without a self-contained palette is never an anchor.
+	Block 0 is always accepted: against a freshly opened decoder the work
+	state is the documented all-zero initial state, exactly like smk_first.
+
+	The ring block (physical index f) is a loop transition and is never
+	replayed for a logical frame number: logical frames run 0 .. f-1.
+*/
+#define SMK_PREVIEW_SLOTS 2ul
+
+struct smk_preview_cache {
+	unsigned long frame;		/* logical frame, ULONG_MAX = empty slot */
+	unsigned long tick;		/* LRU bookkeeping */
+	unsigned char * palette;	/* 768 bytes */
+	unsigned char * image;		/* w * h bytes */
+};
+
+struct smk_preview_t {
+	smk s;
+	unsigned long n;		/* physical chunk count (f + ring_frame) */
+
+	/* per-block dependency metadata (grows with the chunk count) */
+	unsigned char * seen;		/* block inspected for anchor-ness */
+	unsigned char * anchor;	/* provable image+palette anchor */
+	unsigned char * audio_seen;	/* audio metadata below is populated */
+	unsigned long (*audio_size)[7];	/* per-block audio record sizes */
+
+	/* the single temporary decode working state */
+	struct smk_video_t * work;	/* private copy, incl. own huff trees */
+	unsigned char * work_frame;	/* work->frame points here */
+	unsigned char * chunk_buf;	/* disk-mode scratch (compressed bytes) */
+	unsigned long chunk_buf_cap;
+
+	/* at most two persistent full caches, each image + palette */
+	struct smk_preview_cache cache[SMK_PREVIEW_SLOTS];
+	unsigned long clock;
+};
+
+/* can block i be read through the source's existing read boundary? */
+static char smk_preview_available(const smk s, const unsigned long i)
+{
+	if (s->mode == SMK_MODE_DISK)
+		return (s->source.file.fp != NULL) ? 0 : -1;
+
+	return (s->source.chunk_data[i] != NULL) ? 0 : -1;
+}
+
+/* bring block i into *buffer through the existing read boundary.
+	disk mode reuses the instance scratch; memory modes just hand back
+	the stored pointer.  Returns 0 on success, -1 when unavailable. */
+static char smk_preview_load(smk_preview pv, const unsigned long i,
+	unsigned char ** buffer)
+{
+	smk s = pv->s;
+	unsigned long size = s->chunk_size[i];
+
+	if (s->mode == SMK_MODE_DISK) {
+		unsigned char * nb;
+
+		if (s->source.file.fp == NULL)
+			return -1;
+
+		if (pv->chunk_buf_cap < size) {
+			nb = realloc(pv->chunk_buf, size);
+			if (nb == NULL) {
+				perror("libsmacker::smk_preview() - ERROR: failed to realloc() chunk scratch");
+				return -1;
+			}
+			pv->chunk_buf = nb;
+			pv->chunk_buf_cap = size;
+		}
+
+		if (fseek(s->source.file.fp, s->source.file.chunk_offset[i], SEEK_SET))
+			return -1;
+
+		if (fread(pv->chunk_buf, 1, size, s->source.file.fp) != size)
+			return -1;
+
+		*buffer = pv->chunk_buf;
+		return 0;
+	}
+
+	if (s->source.chunk_data[i] == NULL)
+		return -1;
+
+	*buffer = s->source.chunk_data[i];
+	return 0;
+}
+
+/* walk a palette record and report whether it fills all 256 entries with
+	direct 0x00 set-color blocks only (no inheritance from the old palette).
+	This is a standalone byte scan: it mutates no decoder state. */
+static char smk_preview_palette_self_contained(const unsigned char * p,
+	unsigned long size)
+{
+	unsigned short i = 0;
+
+	while (i < 256 && size > 0) {
+		if ((*p) & 0x80) {
+			/* skip block: entries preserved from previous palette */
+			return -1;
+		} else if ((*p) & 0x40) {
+			/* color-shift block: entries copied from previous palette */
+			return -1;
+		} else {
+			/* direct set-color block: 3 color bytes */
+			if (size < 3)
+				return -1;
+
+			p += 3;
+			size -= 3;
+			i ++;
+		}
+	}
+
+	/* 0: every entry defined directly; -1: truncated or inherited */
+	return (i == 256) ? 0 : -1;
+}
+
+/* fully decode one compressed block into the private work state, reusing
+	the real palette and delta-video parsers.  When audio_out is non-NULL the
+	block's per-track audio record sizes are reported (samples themselves are
+	never decoded). */
+static char smk_preview_replay_block(smk_preview pv, const unsigned long i,
+	unsigned long audio_out[7])
+{
+	smk s = pv->s;
+	struct smk_video_t * v = pv->work;
+	unsigned char * buffer, * p;
+	unsigned long rem, size;
+	int track;
+
+	if (audio_out)
+		for (track = 0; track < 7; track ++)
+			audio_out[track] = 0;
+
+	/* a zero-length block has no palette, audio or video records */
+	if (s->chunk_size[i] == 0)
+		return 0;
+
+	if (smk_preview_load(pv, i, &buffer) < 0)
+		return -1;
+
+	p = buffer;
+	rem = s->chunk_size[i];
+
+	/* palette record (same layout as smk_render) */
+	if (s->frame_type[i] & 0x01) {
+		if (rem < 1)
+			return -1;
+
+		size = 4 * (*p);
+
+		if (size < 1 || size > rem)
+			return -1;
+
+		if (smk_render_palette(v, p + 1, size - 1) < 0)
+			return -1;
+
+		p += size;
+		rem -= size;
+	}
+
+	/* audio records: metadata only, samples are skipped not decoded */
+	for (track = 0; track < 7; track ++) {
+		if (s->frame_type[i] & (0x02 << track)) {
+			if (rem < 4)
+				return -1;
+
+			size = ((unsigned long) p[3] << 24) |
+				((unsigned long) p[2] << 16) |
+				((unsigned long) p[1] << 8) |
+				((unsigned long) p[0]);
+
+			if (size < 4 || size > rem)
+				return -1;
+
+			if (audio_out)
+				audio_out[track] = size - 4;
+
+			p += size;
+			rem -= size;
+		}
+	}
+
+	/* remainder is the video block: real delta/full parser */
+	if (smk_render_video(v, p, (unsigned int) rem) < 0)
+		return -1;
+
+	return 0;
+}
+
+/* give the private work video state its own huffman trees so its lookup
+	caches (the only per-render mutable part) never touch the playback
+	handle.  Returns 0 on success, -1 on allocation failure. */
+static char smk_preview_clone_trees(struct smk_video_t * dst,
+	const struct smk_video_t * src)
+{
+	unsigned long t;
+
+	/* first detach every destination tree so a mid-way allocation failure
+		can never leave a slot aliasing the playback handle's tree */
+	for (t = 0; t < 4; t ++) {
+		dst->tree[t].size = src->tree[t].size;
+		memset(dst->tree[t].cache, 0, sizeof(dst->tree[t].cache));
+		dst->tree[t].tree = NULL;
+	}
+
+	for (t = 0; t < 4; t ++) {
+		size_t elems;
+
+		/* the decoder always owns a readable tree: an absent tree is a
+			single leaf (value 0), mirroring smk_huff16_build() */
+		if (src->tree[t].tree == NULL)
+			continue;
+
+		elems = src->tree[t].size ? src->tree[t].size : 1;
+		dst->tree[t].tree = malloc(elems * sizeof(unsigned int));
+
+		if (dst->tree[t].tree == NULL)
+			return -1;
+
+		if (src->tree[t].size)
+			memcpy(dst->tree[t].tree, src->tree[t].tree,
+				src->tree[t].size * sizeof(unsigned int));
+		else
+			dst->tree[t].tree[0] = 0;
+	}
+
+	return 0;
+}
+
+/* create a preview instance bound to an open smk */
+smk_preview smk_preview_open(smk object)
+{
+	smk_preview pv;
+	unsigned long slot;
+
+	if (object == NULL) {
+		fputs("libsmacker::smk_preview_open() - ERROR: smk is NULL\n", stderr);
+		return NULL;
+	}
+
+	if ((pv = calloc(1, sizeof(struct smk_preview_t))) == NULL) {
+		perror("libsmacker::smk_preview_open() - ERROR: failed to calloc() preview");
+		return NULL;
+	}
+
+	pv->s = object;
+	pv->n = object->f + object->ring_frame;
+
+	pv->seen = calloc(pv->n, 1);
+	pv->anchor = calloc(pv->n, 1);
+	pv->audio_seen = calloc(pv->n, 1);
+	pv->audio_size = calloc(pv->n, sizeof(unsigned long [7]));
+
+	/* single private work state: copy the immutable video parameters and
+		deep-copy the huffman trees so the per-render lookup caches, palette
+		and frame buffer are all independent of the playback handle */
+	pv->work = malloc(sizeof(struct smk_video_t));
+	pv->work_frame = malloc(object->video.w * object->video.h);
+
+	if (!pv->seen || !pv->anchor || !pv->audio_seen || !pv->audio_size ||
+		!pv->work || !pv->work_frame) {
+		perror("libsmacker::smk_preview_open() - ERROR: failed to allocate work state");
+		free(pv->seen);
+		free(pv->anchor);
+		free(pv->audio_seen);
+		free(pv->audio_size);
+		free(pv->work);
+		free(pv->work_frame);
+		free(pv);
+		return NULL;
+	}
+
+	memcpy(pv->work, &object->video, sizeof(struct smk_video_t));
+	pv->work->frame = pv->work_frame;
+	memset(pv->work->palette, 0, sizeof(pv->work->palette));
+
+	if (smk_preview_clone_trees(pv->work, &object->video) < 0) {
+		perror("libsmacker::smk_preview_open() - ERROR: failed to clone huff trees");
+		smk_preview_close(pv);
+		return NULL;
+	}
+
+	/* block 0 is always a provable anchor (zeroed initial decoder state) */
+	pv->anchor[0] = 1;
+
+	for (slot = 0; slot < SMK_PREVIEW_SLOTS; slot ++)
+		pv->cache[slot].frame = ULONG_MAX;
+
+	return pv;
+}
+
+/* snapshot the current work state into an anchor cache slot (LRU) */
+static void smk_preview_cache_store(smk_preview pv, const unsigned long frame)
+{
+	smk s = pv->s;
+	struct smk_preview_cache * slot, * victim;
+	unsigned long k;
+
+	/* already cached? just refresh */
+	for (k = 0; k < SMK_PREVIEW_SLOTS; k ++) {
+		if (pv->cache[k].frame == frame) {
+			pv->cache[k].tick = pv->clock ++;
+			return;
+		}
+	}
+
+	/* pick an empty slot, else the least-recently-used one */
+	victim = &pv->cache[0];
+	for (k = 0; k < SMK_PREVIEW_SLOTS; k ++) {
+		slot = &pv->cache[k];
+
+		if (slot->frame == ULONG_MAX) {
+			victim = slot;
+			break;
+		}
+
+		if (slot->tick < victim->tick)
+			victim = slot;
+	}
+
+	free(victim->palette);
+	free(victim->image);
+
+	victim->frame = frame;
+	victim->palette = malloc(256 * 3);
+	victim->image = malloc(s->video.w * s->video.h);
+
+	if (victim->palette == NULL || victim->image == NULL) {
+		perror("libsmacker::smk_preview() - ERROR: failed to allocate cache");
+		free(victim->palette);
+		free(victim->image);
+		victim->palette = NULL;
+		victim->image = NULL;
+		victim->frame = ULONG_MAX;
+		return;
+	}
+
+	memcpy(victim->palette, pv->work->palette, 256 * 3);
+	memcpy(victim->image, pv->work_frame, s->video.w * s->video.h);
+	victim->tick = pv->clock ++;
+}
+
+static struct smk_preview_cache * smk_preview_cache_find(smk_preview pv,
+	const unsigned long frame)
+{
+	unsigned long k;
+
+	for (k = 0; k < SMK_PREVIEW_SLOTS; k ++) {
+		if (pv->cache[k].frame == frame && pv->cache[k].image != NULL)
+			return &pv->cache[k];
+	}
+
+	return NULL;
+}
+
+/* produce an independent snapshot of logical frame 'frame' */
+char smk_preview_get(smk_preview pv, const unsigned long frame,
+	const unsigned long max_blocks, smk_preview_result ** result,
+	unsigned long * replayed)
+{
+	smk s;
+	unsigned long used = 0;
+	unsigned long anchor_i, i, decode_from, need;
+	struct smk_preview_cache * slot;
+	unsigned char * buffer;
+	smk_preview_result * r;
+
+	if (replayed)
+		*replayed = 0;
+
+	if (pv == NULL || result == NULL) {
+		fputs("libsmacker::smk_preview_get() - ERROR: NULL argument\n", stderr);
+		return SMK_PREVIEW_BADARG;
+	}
+
+	s = pv->s;
+	*result = NULL;
+
+	/* logical frame numbers never include the ring transition block */
+	if (frame >= s->f)
+		return SMK_PREVIEW_BADARG;
+
+	/* zero-budget (and any-budget) fast path: an existing complete cache
+		can be served without entering a single compressed block */
+	slot = smk_preview_cache_find(pv, frame);
+
+	if (slot != NULL && pv->audio_seen[frame]) {
+		slot->tick = pv->clock ++;
+		used = 0;
+		goto serve_cached;
+	}
+
+	/* ---- locate the nearest provable anchor at or before frame ---- */
+	anchor_i = frame;
+
+	for (;;) {
+		if (anchor_i == 0)
+			break;	/* block 0 is always an anchor */
+
+		if (pv->seen[anchor_i]) {
+			if (pv->anchor[anchor_i])
+				break;
+
+			anchor_i --;
+			continue;
+		}
+
+		/* header flags alone rule out most blocks without parsing:
+			an anchor needs both the keyframe bit and a palette record */
+		if (!s->keyframe[anchor_i] || !(s->frame_type[anchor_i] & 0x01)) {
+			pv->seen[anchor_i] = 1;
+			pv->anchor[anchor_i] = 0;
+			anchor_i --;
+			continue;
+		}
+
+		/* A candidate whose palette must be inspected.  Only enter the
+			block when it is supplied and budget remains; otherwise leave
+			its anchor-ness undecided and keep searching for an earlier,
+			usable anchor (block 0 is always reachable).  This way a single
+			missing/over-budget candidate never masks a workable path. */
+		if (used >= max_blocks ||
+			smk_preview_available(s, anchor_i) < 0 ||
+			smk_preview_load(pv, anchor_i, &buffer) < 0) {
+			anchor_i --;
+			continue;
+		}
+
+		{
+			unsigned long rec = 4 * buffer[0];
+
+			used ++;
+			pv->seen[anchor_i] = 1;
+
+			if (rec >= 1 && rec <= s->chunk_size[anchor_i] &&
+				smk_preview_palette_self_contained(buffer + 1, rec - 1) == 0)
+				pv->anchor[anchor_i] = 1;
+			else
+				pv->anchor[anchor_i] = 0;
+		}
+
+		if (pv->anchor[anchor_i])
+			break;
+
+		anchor_i --;
+	}
+
+	/* ---- plan the forward replay ---- */
+	slot = smk_preview_cache_find(pv, anchor_i);
+
+	if (slot != NULL)
+		decode_from = anchor_i + 1;	/* anchor state restored from cache */
+	else
+		decode_from = anchor_i;		/* anchor block itself must be decoded */
+
+	if (decode_from > frame)
+		need = 0;
+	else
+		need = frame - decode_from + 1;
+
+	/* every block of the replay range must be supplied */
+	for (i = decode_from; i <= frame; i ++) {
+		if (smk_preview_available(s, i) < 0) {
+			if (replayed)
+				*replayed = used;
+			return SMK_PREVIEW_MISSING;
+		}
+	}
+
+	/* fail before consuming any replay parse when the budget cannot cover
+		the plan; anchor probes already taken remain honestly counted */
+	if (used + need > max_blocks) {
+		if (replayed)
+			*replayed = used;
+		return SMK_PREVIEW_BUDGET;
+	}
+
+	/* restore cached anchor state into the single work state */
+	if (slot != NULL) {
+		memcpy(pv->work->palette, slot->palette, 256 * 3);
+		memcpy(pv->work_frame, slot->image, s->video.w * s->video.h);
+		slot->tick = pv->clock ++;
+	}
+
+	/* ---- replay the real delta and palette parsers ---- */
+	for (i = decode_from; i <= frame; i ++) {
+		unsigned long meta[7];
+
+		if (smk_preview_replay_block(pv, i, meta) < 0) {
+			if (replayed)
+				*replayed = used;
+			return SMK_PREVIEW_MISSING;
+		}
+
+		used ++;
+
+		memcpy(pv->audio_size[i], meta, sizeof(meta));
+		pv->audio_seen[i] = 1;
+
+		/* persist the anchor image+palette (at most two slots) */
+		if (i == anchor_i && slot == NULL)
+			smk_preview_cache_store(pv, anchor_i);
+	}
+
+	if (replayed)
+		*replayed = used;
+
+	/* ---- build an independent, caller-owned result ---- */
+	r = malloc(sizeof(smk_preview_result));
+
+	if (r == NULL) {
+		perror("libsmacker::smk_preview_get() - ERROR: failed to malloc() result");
+		return SMK_PREVIEW_BADARG;
+	}
+
+	r->frame = frame;
+	r->w = s->video.w;
+	r->h = s->video.h;
+	r->replayed = used;
+	r->palette = malloc(256 * 3);
+	r->image = malloc(s->video.w * s->video.h);
+
+	if (r->palette == NULL || r->image == NULL) {
+		perror("libsmacker::smk_preview_get() - ERROR: failed to malloc() result buffers");
+		free(r->palette);
+		free(r->image);
+		free(r);
+		return SMK_PREVIEW_BADARG;
+	}
+
+	memcpy(r->palette, pv->work->palette, 256 * 3);
+	memcpy(r->image, pv->work_frame, s->video.w * s->video.h);
+	memcpy(r->audio_size, pv->audio_size[frame], sizeof(r->audio_size));
+
+	*result = r;
+	return SMK_PREVIEW_OK;
+
+serve_cached:
+	/* exact target already held as a complete cache: zero block parses */
+	if (replayed)
+		*replayed = 0;
+
+	r = malloc(sizeof(smk_preview_result));
+
+	if (r == NULL) {
+		perror("libsmacker::smk_preview_get() - ERROR: failed to malloc() result");
+		return SMK_PREVIEW_BADARG;
+	}
+
+	r->frame = frame;
+	r->w = s->video.w;
+	r->h = s->video.h;
+	r->replayed = 0;
+	r->palette = malloc(256 * 3);
+	r->image = malloc(s->video.w * s->video.h);
+
+	if (r->palette == NULL || r->image == NULL) {
+		perror("libsmacker::smk_preview_get() - ERROR: failed to malloc() result buffers");
+		free(r->palette);
+		free(r->image);
+		free(r);
+		return SMK_PREVIEW_BADARG;
+	}
+
+	memcpy(r->palette, slot->palette, 256 * 3);
+	memcpy(r->image, slot->image, s->video.w * s->video.h);
+	memcpy(r->audio_size, pv->audio_size[frame], sizeof(r->audio_size));
+
+	*result = r;
+	return SMK_PREVIEW_OK;
+}
+
+/* free a result returned by smk_preview_get() */
+void smk_preview_result_free(smk_preview_result * result)
+{
+	if (result == NULL)
+		return;
+
+	free(result->palette);
+	free(result->image);
+	free(result);
+}
+
+/* destroy a preview instance; results already handed to callers survive */
+void smk_preview_close(smk_preview pv)
+{
+	unsigned long k, t;
+
+	if (pv == NULL)
+		return;
+
+	/* free the private huff-tree copies (the playback smk keeps its own) */
+	if (pv->work != NULL) {
+		for (t = 0; t < 4; t ++)
+			free(pv->work->tree[t].tree);
+	}
+
+	free(pv->work);
+	free(pv->work_frame);
+	free(pv->chunk_buf);
+
+	for (k = 0; k < SMK_PREVIEW_SLOTS; k ++) {
+		free(pv->cache[k].palette);
+		free(pv->cache[k].image);
+	}
+
+	free(pv->seen);
+	free(pv->anchor);
+	free(pv->audio_seen);
+	free(pv->audio_size);
+	free(pv);
 }

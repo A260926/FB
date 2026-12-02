@@ -34,6 +34,15 @@ typedef struct smk_t * smk;
 #define SMK_LAST	0x02
 #define SMK_ERROR	-1
 
+/** return codes from the smk_preview_* snapshot API */
+#define SMK_PREVIEW_OK		0x00
+/** a required compressed chunk is not currently available (streaming mode) */
+#define SMK_PREVIEW_MISSING	0x01
+/** replaying up to the requested frame would exceed the block budget */
+#define SMK_PREVIEW_BUDGET	0x02
+/** bad argument / frame number */
+#define SMK_PREVIEW_BADARG	0x03
+
 /** file-processing mode, pass to smk_open_file */
 #define SMK_MODE_DISK          0x00
 #define SMK_MODE_MEMORY	       0x01
@@ -100,6 +109,75 @@ char smk_next(smk object);
 char smk_seek_keyframe(smk object, unsigned long frame);
 /** set chunk data pointer for MEMORY_STREAM mode */
 char smk_set_chunk(smk object, unsigned long frame, unsigned char * chunk);
+
+/* PREVIEW (thumbnail snapshot) OPERATIONS */
+/**
+ * A self-contained thumbnail snapshot.
+ *
+ * The palette and indexed image are owned by this result: later previews,
+ * continued playback on the source smk, or destroying the preview instance
+ * never modify them.  Release with smk_preview_result_free().
+ *
+ * frame         - logical frame number represented by the snapshot
+ *                 (a ring block is a loop transition, never an extra frame)
+ * w, h          - image dimensions; image holds w*h palette indices
+ * palette       - 256 RGB entries (768 bytes), 8-bit per channel
+ * image         - w*h palette indices
+ * audio_size[7] - size of the audio record carried by the represented block,
+ *                 per track (0 when the block has no record for that track);
+ *                 this is metadata, no audio samples are decoded
+ * replayed      - number of compressed blocks actually replayed/parsed to
+ *                 satisfy the request (including any anchor preparation)
+ */
+typedef struct smk_preview_result_t {
+	unsigned long frame;
+	unsigned long w;
+	unsigned long h;
+	unsigned char * palette;
+	unsigned char * image;
+	unsigned long audio_size[7];
+	unsigned long replayed;
+} smk_preview_result;
+
+/** opaque preview instance handle */
+typedef struct smk_preview_t * smk_preview;
+
+/**
+ * Create a preview instance bound to an open smk.
+ *
+ * The instance never touches the playback handle's decode position, palette,
+ * frame buffer, audio buffers or public cursor: all replay uses a private,
+ * single decode working state.  Works with every source backend
+ * (smk_open_filepointer / smk_open_memory / smk_open_memory_stream +
+ * smk_set_chunk), reusing those existing read boundaries.
+ */
+smk_preview smk_preview_open(smk object);
+
+/**
+ * Produce a snapshot of logical frame number 'frame'.
+ *
+ * Replay starts only from a provable anchor (a block that is both a video
+ * keyframe and carries a full palette) and reuses the real delta and palette
+ * parsers.  'max_blocks' caps the number of compressed blocks that may be
+ * entered for this request (anchor preparation included); a zero budget may
+ * only be served from the instance's existing complete caches.
+ *
+ * On SMK_PREVIEW_OK the result (caller-owned, free it with
+ * smk_preview_result_free) is fully populated and 'replayed' reports the
+ * blocks actually consumed.  On SMK_PREVIEW_MISSING / SMK_PREVIEW_BUDGET no
+ * result is returned and '*replayed' (when non-NULL) still reports how many
+ * blocks were actually replayed before giving up; the playback handle is
+ * left untouched in every case.
+ */
+char smk_preview_get(smk_preview pv, unsigned long frame,
+	unsigned long max_blocks, smk_preview_result ** result,
+	unsigned long * replayed);
+
+/** free a result returned by smk_preview_get() */
+void smk_preview_result_free(smk_preview_result * result);
+
+/** destroy a preview instance and its private caches */
+void smk_preview_close(smk_preview pv);
 
 #ifdef __cplusplus
 }
