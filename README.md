@@ -15,6 +15,8 @@ Patch-level verification for [bundler].
 
 * Checks for vulnerable versions of gems in `Gemfile.lock`.
 * Checks for insecure gem sources (`http://` and `git://`).
+* Resolves the locked graph for a specific deployment platform, taking
+  platform-specific gem builds into account.
 * Allows ignoring certain advisories that have been manually worked around.
 * Prints advisory information.
 * Does not require a network connection.
@@ -147,6 +149,52 @@ Output the audit's results in JSON, to a file:
 ```shell
 $ bundle-audit check --format json --output bundle-audit.json
 ```
+
+### Checking a specific deployment platform
+
+A single `Gemfile.lock` can contain locked builds for several platforms
+(for example both `x86_64-linux` and `arm64-darwin`, plus a generic `ruby`
+build). Those builds may declare different dependencies, so the advisories
+that apply to a deployment depend on the platform that deployment uses.
+
+The `platform` sub-command resolves the locked dependency graph for one
+deployment platform and only reports the specifications that would actually
+be installed there. It uses the local advisory database and never downloads
+anything:
+
+```shell
+$ bundle-audit platform x86_64-linux
+$ bundle-audit platform arm64-darwin --format platform_json
+```
+
+The first positional argument is the deployment platform, the optional second
+one is the project directory. Entry dependencies can be restricted with one
+or more `--entry` options; each must name a dependency from the lockfile's
+`DEPENDENCIES` section. By default every locked entry is scanned.
+
+The resolution follows Bundler's rules:
+
+* a locked build whose platform exactly matches the deployment platform is
+  preferred;
+* otherwise the most specific compatible build (for example
+  `universal-darwin` for `arm64-darwin`) is used;
+* otherwise the generic `ruby` build is used.
+
+A candidate is only selected when the version requirement is satisfied and a
+single build remains. If no build is compatible, or if several equally
+specific builds remain, or if the version constraint cannot be satisfied by
+any locked spec, the branch is reported as *unresolved*, together with the
+dependency and the constraint that stopped it. No version is ever guessed.
+
+Findings converge on the shortest dependency path to the affected locked
+specification. Paths of equal length are ordered lexicographically by
+name/version/platform, so reordering the specs in the `Gemfile.lock` does not
+change the result. Shared and cyclic dependencies are resolved without
+duplicating findings.
+
+`platform_text` (the default) and `platform_json` are the platform-specific
+output formats. The existing `check` command and its `--ignore` / config file
+behaviour are unchanged.
 
 ## Rake Tasks
 

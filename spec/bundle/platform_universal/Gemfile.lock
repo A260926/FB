@@ -1,0 +1,22 @@
+GEM
+  remote: https://example.invalid/
+  specs:
+    fictional-leaf (1.0.0)
+    fictional-leaf (2.0.0)
+    fictional-mid (2.0.0)
+      fictional-leaf (~> 2.0)
+    fictional-mid (2.0.0-universal-darwin)
+      fictional-leaf (~> 1.0)
+    fictional-root (1.0.0)
+      fictional-mid (= 2.0.0)
+
+PLATFORMS
+  arm64-darwin
+  ruby
+  universal-darwin
+
+DEPENDENCIES
+  fictional-root (= 1.0.0)
+
+BUNDLED WITH
+   1.17.3

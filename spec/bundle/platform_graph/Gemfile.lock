@@ -1,0 +1,41 @@
+GEM
+  remote: https://example.invalid/
+  specs:
+    fictional-alpha (1.0.0)
+      fictional-beta (~> 1.0)
+      fictional-leaf (~> 1.0)
+    fictional-beta (1.0.0)
+      fictional-alpha (= 1.0.0)
+    fictional-broken (1.0.0)
+      fictional-leaf (>= 5.0)
+      fictional-missing (>= 2.0)
+    fictional-choice (1.0.0)
+    fictional-choice (2.0.0)
+    fictional-java-only (1.0.0-java)
+    fictional-leaf (1.0.0)
+    fictional-mid (2.0.0)
+      fictional-leaf (~> 1.0)
+    fictional-mid (2.0.0-x86_64-darwin)
+      fictional-leaf (~> 1.0)
+    fictional-mid (2.0.0-x86_64-linux)
+      fictional-leaf (~> 1.0)
+    fictional-root (1.0.0)
+      fictional-alpha (~> 1.0)
+      fictional-broken (= 1.0.0)
+      fictional-choice (>= 1.0)
+      fictional-java-only (= 1.0.0)
+      fictional-mid (= 2.0.0)
+    fictional-unrelated (1.0.0)
+
+PLATFORMS
+  java
+  ruby
+  x86_64-darwin
+  x86_64-linux
+
+DEPENDENCIES
+  fictional-root (= 1.0.0)
+  fictional-unrelated (= 1.0.0)
+
+BUNDLED WITH
+   1.17.3

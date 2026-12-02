@@ -16,4 +16,6 @@
 #
 
 require 'bundler/audit/results/insecure_source'
+require 'bundler/audit/results/platform_unpatched_gem'
 require 'bundler/audit/results/unpatched_gem'
+require 'bundler/audit/results/unresolved_dependency'

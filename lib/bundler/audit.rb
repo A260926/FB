@@ -16,4 +16,5 @@
 #
 
 require 'bundler/audit/database'
+require 'bundler/audit/platform_scanner'
 require 'bundler/audit/version'

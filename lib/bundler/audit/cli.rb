@@ -16,6 +16,7 @@
 #
 
 require 'bundler/audit/scanner'
+require 'bundler/audit/platform_scanner'
 require 'bundler/audit/version'
 require 'bundler/audit/cli/formats'
 
@@ -86,6 +87,85 @@ module Bundler
         output.close if options[:output]
 
         exit(1) if report.vulnerable?
+      end
+
+      desc 'platform PLATFORM [DIR]',
+           'Resolves the locked dependencies for a deployment platform and audits them'
+      method_option :quiet, type: :boolean, aliases: '-q'
+      method_option :verbose, type: :boolean, aliases: '-v'
+      method_option :ignore, type: :array, aliases: '-i'
+      method_option :database, type: :string, aliases: '-D',
+                               default: Database::DEFAULT_PATH
+      method_option :format, type: :string, default: 'platform_text', aliases: '-F'
+      method_option :config, type: :string, aliases: '-c', default: '.bundler-audit.yml'
+      method_option :gemfile_lock, type: :string, aliases: '-G',
+                                   default: 'Gemfile.lock'
+      method_option :entry, type: :array, aliases: '-e',
+                            desc: 'Locked entry dependency to start from (repeatable)'
+      method_option :output, type: :string, aliases: '-o'
+
+      #
+      # Checks the locked dependency graph for one deployment platform, using
+      # the local advisory database only.
+      #
+      # @param [String] platform
+      #
+      # @param [String] dir
+      #
+      def platform(platform,dir=Dir.pwd)
+        unless File.directory?(dir)
+          say_error "No such file or directory: #{dir}", :red
+          exit 1
+        end
+
+        format        = options[:format] || 'platform_text'
+        database_path = options[:database] || Database::DEFAULT_PATH
+
+        begin
+          extend Formats.load(format)
+        rescue Formats::FormatNotFound
+          say_error "Unknown format: #{format}", :red
+          exit 1
+        end
+
+        database = if Database.exists?(database_path)
+                     Database.new(database_path)
+                   else
+                     say_error "Advisory database not found: #{database_path}", :red
+                     exit 1
+                   end
+
+        scanner = begin
+                    PlatformScanner.new(
+                      platform,
+                      dir,
+                      options[:gemfile_lock] || 'Gemfile.lock',
+                      database,
+                      options[:config] || '.bundler-audit.yml',
+                      options[:entry]
+                    )
+                  rescue PlatformScanner::InvalidPlatform,
+                         PlatformScanner::InvalidEntry => exception
+                    say_error exception.message, :red
+                    exit 1
+                  rescue Bundler::GemfileLockNotFound => exception
+                    say exception.message, :red
+                    exit 1
+                  end
+
+        report = scanner.report(ignore: options[:ignore])
+
+        output = if options[:output]
+                   File.new(options[:output],'w')
+                 else
+                   $stdout
+                 end
+
+        print_report(report,output)
+
+        output.close if options[:output]
+
+        exit(1) if report.failed?
       end
 
       desc 'stats', 'Prints ruby-advisory-db stats'

@@ -1,0 +1,13 @@
+---
+gem: fictional-leaf
+cve: 2088-0001
+url: https://example.invalid/advisories/FICTIONAL-LEAF-1
+title: Fictional leaf package mishandles input
+date: 2026-01-01
+
+description: |
+  Synthetic advisory used by the local platform-aware scanner tests.
+  The 1.0.0 build is affected, the 2.0.0 build is patched.
+
+patched_versions:
+  - ">= 2.0.0"
