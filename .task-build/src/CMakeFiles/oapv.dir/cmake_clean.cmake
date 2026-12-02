@@ -1,0 +1,43 @@
+file(REMOVE_RECURSE
+  "../lib/liboapv.a"
+  "../lib/liboapv.pdb"
+  "CMakeFiles/oapv.dir/neon/oapv_blk_neon.c.o"
+  "CMakeFiles/oapv.dir/neon/oapv_blk_neon.c.o.d"
+  "CMakeFiles/oapv.dir/neon/oapv_sad_neon.c.o"
+  "CMakeFiles/oapv.dir/neon/oapv_sad_neon.c.o.d"
+  "CMakeFiles/oapv.dir/neon/oapv_tq_neon.c.o"
+  "CMakeFiles/oapv.dir/neon/oapv_tq_neon.c.o.d"
+  "CMakeFiles/oapv.dir/oapv.c.o"
+  "CMakeFiles/oapv.dir/oapv.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_blk.c.o"
+  "CMakeFiles/oapv.dir/oapv_blk.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_bs.c.o"
+  "CMakeFiles/oapv.dir/oapv_bs.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_crop.c.o"
+  "CMakeFiles/oapv.dir/oapv_crop.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_metadata.c.o"
+  "CMakeFiles/oapv.dir/oapv_metadata.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_param.c.o"
+  "CMakeFiles/oapv.dir/oapv_param.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_port.c.o"
+  "CMakeFiles/oapv.dir/oapv_port.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_rc.c.o"
+  "CMakeFiles/oapv.dir/oapv_rc.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_sad.c.o"
+  "CMakeFiles/oapv.dir/oapv_sad.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_tbl.c.o"
+  "CMakeFiles/oapv.dir/oapv_tbl.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_tpool.c.o"
+  "CMakeFiles/oapv.dir/oapv_tpool.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_tq.c.o"
+  "CMakeFiles/oapv.dir/oapv_tq.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_util.c.o"
+  "CMakeFiles/oapv.dir/oapv_util.c.o.d"
+  "CMakeFiles/oapv.dir/oapv_vlc.c.o"
+  "CMakeFiles/oapv.dir/oapv_vlc.c.o.d"
+)
+
+# Per-language clean rules from dependency scanning.
+foreach(lang C)
+  include(CMakeFiles/oapv.dir/cmake_clean_${lang}.cmake OPTIONAL)
+endforeach()

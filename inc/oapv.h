@@ -1202,6 +1202,70 @@ struct oapv_tile_req {
 OAPV_EXPORT int oapvd_decode_tiles(oapvd_t did, oapv_bitb_t *bitb, int num_tiles, oapv_tile_req_t *tile_reqs);
 
 /*****************************************************************************
+ * compressed-frame cropping and retile
+ *
+ * oapv_crop_frame() takes a primary-frame PBU that was encoded with
+ * OAPV_PROFILE_422_10_UNCONST (4:2:2, 10-bit, no companding), cuts a
+ * 16-pixel-aligned luma window out of it and writes a new primary-frame PBU
+ * tiled on the caller's tile grid. Unlike decoding the window to pixels and
+ * re-encoding it, the transform-domain integers of every retained 8x8 block
+ * are preserved exactly: each source coefficient codeword is mapped to the
+ * signed 16-bit codeword that reproduces the source inverse-quantized
+ * integer under the output component QP and the preserved quantization
+ * matrix. The entropy history (DC prediction and VLC adaptation) and the
+ * tile layout are rebuilt for the new tiles; no pixel or transform path is
+ * used.
+ *****************************************************************************/
+
+/* parameters of oapv_crop_frame(); all geometry is in luma pixel units */
+typedef struct oapv_crop_cfg oapv_crop_cfg_t;
+struct oapv_crop_cfg {
+    int x;       /* crop window left, multiple of 16, >= 0 */
+    int y;       /* crop window top, multiple of 16, >= 0 */
+    int w;       /* crop window width, multiple of 16, > 0 */
+    int h;       /* crop window height, multiple of 16, > 0 */
+    int tile_w;  /* output tile width, positive multiple of 16, <= 1024 */
+    int tile_h;  /* output tile height, positive multiple of 16, <= 1024 */
+    /* output QP for Y, Cb and Cr; each in 0..63; one QP per component for
+       the whole output frame */
+    int qp[3];
+};
+
+/*
+ * Crop and retile a compressed primary-frame PBU without pixel re-encoding.
+ *   - src       : one primary-frame PBU starting at its PBU header (the 4
+ *                 bytes pbu_type/group_id/reserved); no 4-byte pbu_size
+ *                 prefix and no 'aPv1' AU signature
+ *   - src_size  : size of src in bytes
+ *   - cfg       : crop window, output tile grid and output QPs
+ *   - dst       : caller-owned buffer receiving the output primary-frame PBU,
+ *                 in the same PBU-header form as src; src and dst must not
+ *                 overlap
+ *   - dst_capacity: capacity of dst in bytes
+ *   - written   : receives the actual output PBU size on success; set to 0
+ *                 on every failure (must not be NULL)
+ * Returns OAPV_OK on success, or a negative OAPV_ERR_* code:
+ *   - OAPV_ERR_INVALID_ARGUMENT: written is NULL, a pointer is NULL or a
+ *     cfg field is out of range / not 16-aligned / outside the frame
+ *   - OAPV_ERR_MALFORMED_BITSTREAM: the source PBU is truncated or its
+ *     selected tiles fail coefficient syntax validation
+ *   - OAPV_ERR_UNSUPPORTED: the source is not 422-10-UNCONST without
+ *     companding with width/height <= 1024 and multiples of 16, or a
+ *     retained inverse-quantized integer has no signed 16-bit codeword
+ *     under the requested output QP
+ *   - OAPV_ERR_OUT_OF_BS_BUF: dst_capacity is too small for the output
+ * On failure *written is 0 and neither dst nor src is modified.
+ * NOTE: The source tile QPs may differ and the source may carry a custom
+ * (possibly asymmetric) quantization matrix; the matrix, color description,
+ * group_id, capture_time_distance and other unaffected frame information
+ * are copied to the output. The output always carries the frame-header
+ * tile size table.
+ */
+OAPV_EXPORT int oapv_crop_frame(const void *src, int src_size,
+                                const oapv_crop_cfg_t *cfg,
+                                void *dst, int dst_capacity, int *written);
+
+/*****************************************************************************
  * utility APIs
  *
  * These functions need no encoder or decoder instance.

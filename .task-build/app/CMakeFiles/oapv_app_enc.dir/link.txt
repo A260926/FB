@@ -1,0 +1,1 @@
+/usr/bin/cc  -DNDEBUG -O3 -fomit-frame-pointer -Wall -Wno-unused-function -pthread -O3 -DNDEBUG -Wl,-search_paths_first -Wl,-headerpad_max_install_names  -lm CMakeFiles/oapv_app_enc.dir/oapv_app_enc.c.o -o ../bin/oapv_app_enc  ../lib/liboapv.a -lm

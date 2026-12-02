@@ -182,12 +182,144 @@ of the tiles of each frame (see the [Programmer's Guide](/readme/programmers_gui
     oapv_app_dec -i encoded.apv --api-set 1 -o output.y4m
     oapv_app_dec -i encoded.apv --api-set 1 --cyclic-tile-decoding 4 -o output.y4m
 
+### Cropping and retiling a compressed PBU
+
+`oapv_app_crop` cuts a 16-pixel-aligned luma window out of a primary-frame
+PBU and writes a new PBU tiled on the requested grid **without decoding to
+pixels and re-encoding**: the quantized transform integers of every retained
+8x8 block are preserved exactly by remapping the entropy codewords under the
+output QP (see [Compressed-frame cropping](#compressed-frame-cropping-oapv_crop_frame)).
+
+    oapv_app_crop input.pbu output.pbu x y w h tile_w tile_h qp_y qp_cb qp_cr
+
+All geometry is in luma pixels and must be a positive multiple of 16; the
+window must lie inside the frame and tile sizes are positive multiples of 16
+not exceeding 1024 (right/bottom tail tiles may be smaller). Each QP is in
+0..63 and applies to one component for the whole output frame. The input and
+output are raw primary-frame PBUs starting at the PBU header (no 4-byte
+`pbu_size` prefix and no `aPv1` AU signature). The output is written
+atomically (temporary file plus rename), so a failed run leaves no partial
+output.
+
+The task fixture and end-to-end check use:
+
+    oapv_app_crop task_support/normal.pbu .task-build/crop.pbu \
+        16 16 64 32 32 16 12 12 12
+
 ## Programmer's guide
 
 See the [Programmer's Guide](/readme/programmers_guide.md) for how to encode
 and decode with the library, including PBU-based decoding, tile-based
 partial decoding, runtime configuration, RGB content encoding, and the
 custom memory allocator interface.
+
+## Compressed-frame cropping (`oapv_crop_frame`)
+
+Besides the encode/decode and selective-tile pixel-decode interfaces, the
+library provides a compressed-domain crop/retile entry point:
+
+```c
+typedef struct oapv_crop_cfg {
+    int x, y, w, h;        /* crop window in luma pixels, 16-aligned */
+    int tile_w, tile_h;    /* output tile size, positive multiples of 16, <= 1024 */
+    int qp[3];             /* output QP for Y, Cb, Cr, each 0..63 */
+} oapv_crop_cfg_t;
+
+int oapv_crop_frame(const void *src, int src_size,
+                    const oapv_crop_cfg_t *cfg,
+                    void *dst, int dst_capacity, int *written);
+```
+
+`src` is one primary-frame PBU beginning at its PBU header (the
+`pbu_type/group_id/reserved` 4 bytes), with no outer length or AU prefix;
+`dst` receives a PBU of the same form. Source and destination must not
+overlap. On success the function returns `OAPV_OK` and `*written` is the
+output size; on failure `*written` is 0 and neither buffer is modified (the
+output is assembled internally and copied only after the capacity check).
+
+Supported source frames are exactly `OAPV_PROFILE_422_10_UNCONST` (4:2:2,
+10-bit), without companding, with width and height at most 1024 and
+multiples of 16. The crop window (`x,y,w,h`) and the output tile dimensions
+are 16-aligned and the window stays inside the visible frame; tail tiles at
+the right/bottom edge may be smaller. Source tiles may use different QPs
+and the source may carry a custom (including asymmetric) quantization
+matrix; the matrix, color description, `group_id`, `capture_time_distance`
+and other unaffected frame information are preserved. The picture size and
+tile partitioning are updated, and the output always carries the
+frame-header tile size table whose entries and the per-tile lengths match
+the bytes actually written. Tiles are re-organized in APV component /
+macroblock / block order with freshly rebuilt DC prediction and VLC
+adaptation; the production VLC readers/writers and bitstream primitives
+are reused, and no pixel or inverse-transform path is involved.
+
+### Coefficient preservation and representability
+
+For every retained 8x8 block and frequency position, the inverse-quantized
+integer produced by the source codeword under the **source** tile QP and the
+preserved matrix is the value that must be reproduced under the **output**
+component QP. The implementation computes this with the same signed integer
+arithmetic and 16-bit saturation as the decoder's dequantization
+(`(w * scale + rounding) >> shift`, with the negative-shift multiply path),
+including negative rounding. For each distinct output `(QP, matrix entry)`
+parameter set it builds the inverse mapping of all 65536 signed 16-bit
+codewords **once** (a 1024x1024 frame therefore does not scan 65536
+codewords per coefficient) and looks up the required integer. When several
+codewords map to the same integer, the winner is the one with the smallest
+absolute value, and on an equal absolute value the numerically smaller one
+(`-a` before `+a`). If no signed 16-bit codeword yields the required integer,
+the call returns `OAPV_ERR_UNSUPPORTED`; no nearby value is substituted and
+the QP is not changed silently. This convention is what guarantees that the
+decoded output samples equal the source crop samples without a second
+quantization.
+
+Error mapping:
+
+| Condition | Return |
+| --- | --- |
+| `written == NULL`, null pointers, bad/unaligned/out-of-range config or crop outside the frame | `OAPV_ERR_INVALID_ARGUMENT` |
+| Truncated source, or invalid coefficient/tile syntax in a crop-intersecting tile | `OAPV_ERR_MALFORMED_BITSTREAM` |
+| Profile/format/dimensions outside the supported scope, or an unrepresentable coefficient | `OAPV_ERR_UNSUPPORTED` |
+| `dst_capacity` too small for the assembled PBU | `OAPV_ERR_OUT_OF_BS_BUF` |
+
+Crop-intersecting source tiles are parsed completely (all their blocks and
+coefficient syntax, including blocks outside the window); tiles outside the
+window only have their header, lengths and boundaries checked.
+
+### Tests and run instructions
+
+The self-contained regression suite is `tests/crop_frame.c` (it includes
+`task_support/check.h` and registers `task_cases` / `task_case_count` for the
+fixed driver `task_support/driver.c`). It owns an independent APV bitstream
+reader/writer and signed-integer dequant oracle, hand-builds mixed-QP /
+rounding / saturation / unrepresentable materials, and covers the three
+required groups:
+
+- `coefficient_lattice` — lattice remap through the public entry with
+  independent output-codeword reads and oracle checks, tie breaking,
+  rounding/saturation endpoints and the unrepresentable rejection;
+- `retile_entropy` — crops crossing original tiles, output grids staggered
+  against the source grid, merged blocks from different source tiles, 4:2:2
+  chroma ordering, macroblock/block order, DC differences above 32767,
+  source frames without a frame-header tile size table, and FH table/byte
+  range consistency;
+- `frame_contract` — metadata/matrix/group/time-distance preservation, error
+  codes, destination sentinel preservation and retry, plus production-decoder
+  pixel-exact comparison of multi-tile crops (including
+  `task_support/normal.pbu`).
+
+Build the library and the task harness with:
+
+    bash task_support/build.sh          # CMake build under .task-build
+    bash task_support/run.sh baseline   # existing encode/decode control
+    bash task_support/run.sh target     # builds + runs tests/crop_frame.c and baseline
+    bash task_support/target.sh         # run.sh target + the oapv_app_crop demo + sample check
+
+`task_support/target.sh` runs the new regression (the driver prints
+`GROUP coefficient_lattice|retile_entropy|frame_contract ... COMPLETE` and
+`TARGET_COMPLETE cases=...`), builds `oapv_app_crop`, crops
+`task_support/normal.pbu` with the geometry above, and
+`task_support/check-demo.c` decodes both PBUs with the production decoder and
+compares all 4096 output samples against the source crop.
 
 ## Utility
 

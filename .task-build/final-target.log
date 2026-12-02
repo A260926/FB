@@ -1,0 +1,15 @@
+CASE coefficient_lattice mixed_qp_lattice checks=32781
+CASE coefficient_lattice rounding_saturation checks=777
+CASE coefficient_lattice unrepresentable checks=7
+GROUP coefficient_lattice cases=3 checks=33565 COMPLETE
+CASE retile_entropy cross_grid_pixels checks=60
+CASE retile_entropy no_fh_size_table checks=20
+CASE retile_entropy dc_diff_over_16bit checks=12
+CASE retile_entropy chroma_422_order checks=8
+GROUP retile_entropy cases=4 checks=100 COMPLETE
+CASE frame_contract preserves_metadata checks=24
+CASE frame_contract errors_sentinel_retry checks=262173
+CASE frame_contract normal_fixture_pixels checks=10
+CASE frame_contract baseline_codec_control checks=2052
+GROUP frame_contract cases=4 checks=264259 COMPLETE
+TARGET_COMPLETE cases=11

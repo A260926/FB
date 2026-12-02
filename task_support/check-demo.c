@@ -26,7 +26,10 @@ int main(void) {
         NEED(!memcmp((char*)ia->a[c]+(y+16)*ia->s[c]+x0*2,(char*)ib->a[c]+y*ib->s[c],ib->w[c]*2));
     }
     int nt=8;oapv_tile_pos_t tiles[8];NEED(oapvd_info_tile(dst,nd,tiles,&nt)==0 && nt==4);
-    int end=0;for(int i=0;i<nt;i++) {NEED(tiles[i].size>0);NEED(i==0 || tiles[i].offset==end);end=tiles[i].offset+tiles[i].size;}
+    /* oapv_tile_pos_t.offset points at the 4-byte tile_size field and
+       .size is the tile syntax following it (the FH table value), so each
+       tile unit spans offset .. offset+4+size. */
+    int end=0;for(int i=0;i<nt;i++) {NEED(tiles[i].size>0);NEED(i==0 || tiles[i].offset==end);end=tiles[i].offset+4+tiles[i].size;}
     NEED(end==nd);
     puts("CROP_DEMO_OK pixels=4096 tiles=4 exact=1");
     oapvd_delete(d);ia->release(ia);ib->release(ib);free(src);free(dst);return 0;
