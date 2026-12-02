@@ -1,0 +1,14 @@
+stack-pivot read-only audit (synthetic bytes, never executed)
+  entry=0 trace=[0,3] branches=[] ret@3 imm16=0
+    RSP before A0, after A8 (valid=1), pivot=MIGRATED-TO-A
+    target classification=controlled bytes: [0]InputA(0) [1]InputA(1) [2]InputA(2) [3]InputA(3) [4]InputA(4) [5]InputA(5) [6]InputA(6) [7]InputA(7)
+  entry=0 trace=[0,7,11,14] branches=[] ret@14 imm16=0
+    RSP before A0, after A8 (valid=1), pivot=MIGRATED-TO-A
+    target classification=constrained bytes: [0]InputA(0) [1]Const(0x41){written@7} [2]Const(0x42){written@7} [3]InputA(3) [4]InputA(4) [5]InputA(5) [6]InputA(6) [7]InputA(7)
+  entry=0 trace=[0] branches=[] ret@0 imm16=0
+    RSP before S0, after S8 (valid=1), pivot=ordinary-S-stack
+    target classification=unknown bytes: [0]StackS [1]StackS [2]StackS [3]StackS [4]StackS [5]StackS [6]StackS [7]StackS
+  entry=0 stop=unresolved-indirect at offset 0
+  entry=0 stop=unsupported-instruction at offset 0
+  entry=0 stop=undecodable at offset 0
+PIVOT_DEMO_OK

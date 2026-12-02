@@ -1,0 +1,32 @@
+CASE pointers direct_pivot checks=34
+CASE pointers saved_pointer_roundtrip checks=14
+CASE pointers saved_pointer_bytes_opaque checks=46
+CASE pointers lea_affine checks=14
+CASE pointers add_pointer checks=5
+CASE pointers opaque_arithmetic checks=4
+CASE pointers push_rsp_ordering checks=6
+CASE pointers leave_pivot checks=15
+CASE pointers region_top_after_rsp checks=7
+CASE pointers region_overflow_deref checks=4
+CASE pointers sib_no_index_roundtrip checks=14
+GROUP pointers cases=11 checks=163 COMPLETE
+CASE overwrites word_store_fixture checks=20
+CASE overwrites word_register_preserves_upper checks=20
+CASE overwrites dword_zero_extends checks=10
+CASE overwrites word_store_66_rex checks=9
+CASE overwrites byte_store_constrained checks=8
+CASE overwrites low_byte_register_write checks=26
+GROUP overwrites cases=6 checks=93 COMPLETE
+CASE paths jump_skips_fake_ret checks=7
+CASE paths conditional_fork checks=6
+CASE paths branch_merge_distinct_state checks=8
+CASE paths unresolved_edges checks=12
+CASE paths decode_and_bounds_stops checks=14
+GROUP paths cases=5 checks=47 COMPLETE
+CASE limits invalid_limits_and_inputs checks=9
+CASE limits instruction_cap checks=15
+CASE limits state_and_loop_caps checks=9
+CASE limits fresh_budget_per_entry checks=5
+CASE limits result_owns_data checks=5
+GROUP limits cases=5 checks=43 COMPLETE
+TARGET_COMPLETE cases=27
