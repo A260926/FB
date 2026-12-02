@@ -1,0 +1,4 @@
+# Build outputs of task_support/baseline.sh and task_support/fpa_check.sh
+.task-build/
+*.o
+*.a
