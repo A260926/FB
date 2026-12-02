@@ -4,6 +4,7 @@ set(CMAKE_C_STANDARD 99)
 find_package(Threads REQUIRED)
 set(SOURCES
   ../xvidcore/src/decoder.c
+  ../xvidcore/src/unpacker.c
   ../xvidcore/src/encoder.c
   ../xvidcore/src/xvid.c
   ../xvidcore/src/bitstream/bitstream.c
@@ -51,3 +52,6 @@ add_library(xvidcore STATIC ${SOURCES})
 target_compile_definitions(xvidcore PRIVATE ARCH_IS_GENERIC ARCH_IS_64BIT HAVE_PTHREAD)
 target_include_directories(xvidcore PUBLIC ../xvidcore/src)
 target_link_libraries(xvidcore PUBLIC Threads::Threads m)
+
+add_executable(unpack_test unpack_test.c)
+target_link_libraries(unpack_test PRIVATE xvidcore)

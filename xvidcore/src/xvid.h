@@ -316,6 +316,106 @@ typedef struct
 	} data;
 } xvid_dec_stats_t;
 
+
+/*****************************************************************************
+ * xvid_unpack()
+ *
+ * Incremental MPEG-4 Visual (VOP) unpacker for containers that hand the
+ * codec already-cut samples (one "chunk" per capture).  It never touches
+ * pixel data: every VOP is returned as the exact original compressed byte
+ * range, so no re-encoding is needed.
+ *
+ * Typical use: feed one container sample per XVID_UNPACK_SAMPLE call,
+ * then repeatedly call XVID_UNPACK_READ to retrieve the VOPs and
+ * initialization info that became available.  Call XVID_UNPACK_FLUSH at
+ * the end of a segment and keep reading until XVID_UNPACK_END.  Outputs
+ * are queued exactly once: repeated reads or flushes never duplicate a
+ * frame.
+ *
+ * Packed (DivX "p") streams store a future reference P-VOP together with
+ * B-VOPs, followed by a synthetic not-coded VOP whose only purpose is to
+ * tell a low-delay decoder to present the pending reference picture.
+ * When packed compatibility mode was really recognised (from the DivX
+ * user-data string) and the not-coded VOP corresponds (same presentation
+ * time) to the pending reference picture, that synthetic VOP is dropped:
+ * the reference VOP already carries the same image identity and
+ * presentation time, so no duplicate picture is produced.  A genuine
+ * not-coded VOP that continues a still picture has a different
+ * presentation time and is delivered with its own image identity.
+ *
+ * If a not-coded VOP matches a pending reference but the archive index
+ * has not told us which of the two meanings it has, the sample is not
+ * committed and XVID_UNPACK_NEED_MARK is returned.  The caller can mark
+ * the sample (XVID_UNPACK_MARK_LATE for a deliberate still-frame
+ * extension, XVID_UNPACK_MARK_PACKED for a packer placeholder) and feed
+ * the same sample again.  Nothing queued before the rejected sample is
+ * lost, and the rejected sample produces no output.
+ ****************************************************************************/
+
+#define XVID_UNPACK_CREATE  0 /* create unpacker instance; return 0 on success */
+#define XVID_UNPACK_DESTROY 1 /* destroy unpacker instance; return 0 on success */
+#define XVID_UNPACK_SAMPLE  2 /* feed one container sample */
+#define XVID_UNPACK_READ    3 /* pull one queued output */
+#define XVID_UNPACK_FLUSH   4 /* signal end of input; drain with XVID_UNPACK_READ */
+#define XVID_UNPACK_MARK    5 /* register an archive-index mark for a sample */
+#define XVID_UNPACK_RELEASE 6 /* release bytes of a previously read output */
+
+XVID_IMPEXP int XVID_CALL xvid_unpack(void *handle, int opt, void *param1, void *param2);
+
+/* xvid_unpack status codes (non-negative; errors use XVID_ERR_xxx) */
+#define XVID_UNPACK_ACCEPTED   0 /* sample committed (outputs may be queued) */
+#define XVID_UNPACK_OUTPUT     1 /* XVID_UNPACK_READ filled an output record */
+#define XVID_UNPACK_EMPTY      2 /* no output queued (input not flushed yet) */
+#define XVID_UNPACK_END        3 /* input flushed and all outputs delivered */
+#define XVID_UNPACK_NEED_VOL   4 /* new segment has VOPs but no preceding VOL */
+#define XVID_UNPACK_NEED_MARK  5 /* not-coded VOP needs archive disambiguation */
+
+/* xvid_unpack_sample_t.flags (also used by xvid_unpack_mark_t) */
+#define XVID_UNPACK_NEW_SEGMENT (1<<0) /* sample begins a new fragment: old VOL does not apply */
+#define XVID_UNPACK_MARK_LATE   (1<<1) /* sample's not-coded VOP is a deliberate frame extension */
+#define XVID_UNPACK_MARK_PACKED (1<<2) /* sample's not-coded VOP is a packer placeholder */
+
+/* xvid_unpack_out_t.flags */
+#define XVID_UNPACK_OUT_INIT      (1<<0) /* initialization info (VOL/user data) */
+#define XVID_UNPACK_OUT_VOP       (1<<1) /* one standalone MPEG-4 Visual VOP */
+#define XVID_UNPACK_OUT_NOT_CODED (1<<2) /* VOP is present but vop_coded == 0 */
+
+/* XVID_UNPACK_CREATE param1 */
+typedef struct {
+	int version;
+	void *handle; /* [out] unpacker instance handle */
+} xvid_unpack_create_t;
+
+/* XVID_UNPACK_SAMPLE param1 */
+typedef struct {
+	int version;
+	int sample;      /* [in] capture/sample index supplied by the container */
+	void *bitstream; /* [in] sample bytes (already cut by the container) */
+	int length;      /* [in] sample length in bytes */
+	int flags;       /* [in] XVID_UNPACK_NEW_SEGMENT and XVID_UNPACK_MARK_xxx */
+} xvid_unpack_sample_t;
+
+/* XVID_UNPACK_READ param1 */
+typedef struct {
+	int version;
+	void *bitstream;  /* [out] library-owned bytes (release with XVID_UNPACK_RELEASE) */
+	int length;       /* [out] length in bytes */
+	int flags;        /* [out] XVID_UNPACK_OUT_xxx */
+	int type;         /* [out] XVID_TYPE_VOL for init, XVID_TYPE_?VOP for a VOP */
+	int sample;       /* [out] xvid_unpack_sample_t.sample the bytes came from */
+	int segment;      /* [out] fragment counter */
+	int image_id;     /* [out] identity of the picture (0 for initialization info) */
+	int display_time; /* [out] presentation tick within the segment */
+	int time_scale;   /* [out] ticks per second for display_time (0 for init) */
+} xvid_unpack_out_t;
+
+/* XVID_UNPACK_MARK param1: pre-register an archive-index mark */
+typedef struct {
+	int version;
+	int sample; /* [in] capture/sample index */
+	int flags;  /* [in] XVID_UNPACK_MARK_xxx */
+} xvid_unpack_mark_t;
+
 #define XVID_ZONE_QUANT  (1<<0)
 #define XVID_ZONE_WEIGHT (1<<1)
 

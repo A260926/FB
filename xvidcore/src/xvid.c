@@ -51,6 +51,7 @@
 
 #include "xvid.h"
 #include "decoder.h"
+#include "unpacker.h"
 #include "encoder.h"
 #include "bitstream/cbp.h"
 #include "dct/idct.h"
@@ -853,6 +854,47 @@ xvid_decore(void *handle,
 		return decoder_decode((DECODER *) handle, (xvid_dec_frame_t *) param1, (xvid_dec_stats_t*) param2);
 
 	default:
+		return XVID_ERR_FAIL;
+	}
+}
+
+
+/*****************************************************************************
+ * Xvid Native unpacker entry point
+ *
+ * Wrapper for the incremental packed-bitstream unpacker.
+ ****************************************************************************/
+
+int
+xvid_unpack(void *handle,
+			int opt,
+			void *param1,
+			void *param2)
+{
+	switch (opt) {
+	case XVID_UNPACK_CREATE:
+		return unpacker_create((xvid_unpack_create_t *) param1);
+
+	case XVID_UNPACK_DESTROY:
+		return unpacker_destroy((UNPACKER *) handle);
+
+	case XVID_UNPACK_SAMPLE:
+		return unpacker_sample((UNPACKER *) handle, (xvid_unpack_sample_t *) param1);
+
+	case XVID_UNPACK_READ:
+		return unpacker_read((UNPACKER *) handle, (xvid_unpack_out_t *) param1);
+
+	case XVID_UNPACK_FLUSH:
+		return unpacker_flush((UNPACKER *) handle);
+
+	case XVID_UNPACK_MARK:
+		return unpacker_mark((UNPACKER *) handle, (xvid_unpack_mark_t *) param1);
+
+	case XVID_UNPACK_RELEASE:
+		return unpacker_release((UNPACKER *) handle);
+
+	default:
+		(void)param2;
 		return XVID_ERR_FAIL;
 	}
 }

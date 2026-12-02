@@ -18,4 +18,20 @@ is highly recommended for Mac OS X target.
 
 http://www.tortall.net/projects/yasm/
 
+INCREMENTAL VOP UNPACKER
+------------------------
+
+xvid_unpack() (see src/xvid.h) splits container-cut MPEG-4 Visual samples
+into standalone VOPs without touching pixel data, preserving the original
+compressed byte ranges.  Feed each container sample with
+XVID_UNPACK_SAMPLE, pull results with XVID_UNPACK_READ, and finish with
+XVID_UNPACK_FLUSH.  It reuses the bitstream parser to recognise VOL/VOP
+headers and DivX "packed" user data, drops the synthetic not-coded VOP that
+only releases a pending reference picture (so no duplicate picture appears),
+keeps genuine still-frame not-coded VOPs with their own image identity,
+and exports initialization info with the packed flag removed so legacy
+decoders take their regular path.  Ambiguous not-coded VOPs return
+XVID_UNPACK_NEED_MARK and can be resolved with an archive-index mark;
+fragments that start without a VOL return XVID_UNPACK_NEED_VOL.
+
 Last edited: $Date: 2010-11-16 14:42:07 $

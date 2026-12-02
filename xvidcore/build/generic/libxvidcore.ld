@@ -1,8 +1,9 @@
 {
 	global:
-		xvid_global; 
-		xvid_decore; 
-		xvid_encore; 
+		xvid_global;
+		xvid_decore;
+		xvid_unpack;
+		xvid_encore;
 		xvid_plugin_single;
 		xvid_plugin_2pass1;
 		xvid_plugin_2pass2;

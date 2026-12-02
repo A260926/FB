@@ -2,6 +2,7 @@ SRC_DIR = ../../src
 
 SRC_GENERIC = \
  	decoder.c \
+	unpacker.c \
 	encoder.c \
 	xvid.c \
 	bitstream/bitstream.c \
