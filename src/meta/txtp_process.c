@@ -3,7 +3,9 @@
 #include "txtp.h"
 #include "../coding/coding.h"
 #include "../layout/layout.h"
+#include "../layout/segmented_mix.h"
 #include "../base/mixing.h"
+#include "../base/play_state.h"
 #include "../base/plugins.h"
 #include "../util/layout_utils.h"
 
@@ -363,23 +365,6 @@ static bool make_group_segment(txtp_header_t* txtp, txtp_group_t* grp, int posit
     }
 
 
-    /* fix loop keep (do it before init'ing as loops/metadata may be disabled for segments) */
-    int32_t loop_start_sample = 0, loop_end_sample = 0;
-    if (loop_flag && txtp->is_loop_keep) {
-        int32_t current_samples = 0;
-        for (int i = 0; i < count; i++) {
-            if (loop_start == i+1 /*&& txtp->vgmstream[i + position]->loop_start_sample*/) {
-                loop_start_sample = current_samples + txtp->vgmstream[i + position]->loop_start_sample;
-            }
-
-            current_samples += txtp->vgmstream[i + position]->num_samples;
-
-            if (loop_end == i+1 && txtp->vgmstream[i + position]->loop_end_sample) {
-                loop_end_sample = current_samples - txtp->vgmstream[i + position]->num_samples + txtp->vgmstream[i + position]->loop_end_sample;
-            }
-        }
-    }
-
     /* init layout */
     data_s = init_layout_segmented(count);
     if (!data_s) goto fail;
@@ -406,10 +391,41 @@ static bool make_group_segment(txtp_header_t* txtp, txtp_group_t* grp, int posit
         }
     }
 
-    /* fix loop keep */
+    /* fix loop keep: move inherited substream loop points onto the parent
+     * timeline. Same-rate layouts map 1:1 with cumulative frame offsets;
+     * mixed-rate layouts map through the shared rational timeline (native
+     * coords of the segment owning the point, ceil-rounded on output rate). */
     if (loop_flag && txtp->is_loop_keep) {
-        vgmstream->loop_start_sample = loop_start_sample;
-        vgmstream->loop_end_sample = loop_end_sample;
+        segmented_rate_t* rate_info = data_s->rate_info;
+        int32_t keep_start = 0, keep_end = 0;
+        int32_t current_samples = 0;
+
+        for (int i = 0; i < count; i++) {
+            VGMSTREAM* seg = data_s->segments[i];
+            int32_t seg_loop_start = seg->loop_start_sample;
+            int32_t seg_loop_end = seg->loop_end_sample;
+
+            if (rate_info) {
+                /* child-native point -> parent output frame; the child's
+                 * offset on the shared timeline is already included */
+                seg_loop_start = segmented_rate_map_child_sample(rate_info, i, seg_loop_start);
+                seg_loop_end = segmented_rate_map_child_sample(rate_info, i, seg_loop_end);
+            }
+            else {
+                /* same-rate 1:1 mapping, add the cumulative frame offset */
+                seg_loop_start += current_samples;
+                seg_loop_end += current_samples;
+                current_samples += vgmstream_get_samples(seg);
+            }
+
+            if (loop_start == i + 1)
+                keep_start = seg_loop_start;
+            if (loop_end == i + 1 && seg->loop_end_sample)
+                keep_end = seg_loop_end;
+        }
+
+        vgmstream->loop_start_sample = keep_start;
+        vgmstream->loop_end_sample = keep_end;
     }
 
 

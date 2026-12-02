@@ -136,6 +136,15 @@ loop_mode = keep    # loops in 2nd file's loop_start to 3rd file's loop_end
 ```
 Mixing sample rates is ok (uses max). Different number of channels is allowed, but you may need to use mixing (explained later) to improve results. 4ch + 2ch will sound ok, but 1ch + 2ch would need some upmixing first.
 
+#### Mixed sample-rate timeline (segments)
+When segments don't share a sample rate they are joined on one continuous time axis rather than concatenated frame by frame:
+- the resulting file plays at the maximum segment rate
+- each segment starts at the exact time the previous material ends: if a segment holds Ni native frames at rate ri, its duration is Ni/ri seconds, and segment start times are summed as exact fractions (no floating point drift), so lengths, loop points, seeks and resets all use the same mapping
+- a segment occupies output frames `[ceil(R*start), ceil(R*end))`, where R is the output rate; the total length is the ceil of the whole axis, not the sum of individually rounded segment lengths
+- an output frame falling between two native frames is produced by linear interpolation with its right neighbour inside the same segment (the neighbour never crosses a segment boundary; a segment's last output frame is its last native frame)
+- `loop_start_segment`/`loop_end_segment` and `loop_mode = keep` loop points are mapped from each segment's native coordinates onto this output timeline, so every loop returns to the same output phase
+- mixed rates are accepted for 8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000 and 96000 Hz; any other mixed-rate combination is rejected. Files that all use the same rate (including rates not listed above) keep the original, bit-exact sample-copy behavior with no resampling
+
 
 ### Layers mode
 Some games layer channels or dynamic parts that must play at the same time, for example main melody + vocal track.

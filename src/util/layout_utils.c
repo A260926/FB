@@ -2,6 +2,7 @@
 
 #include "../vgmstream.h"
 #include "../layout/layout.h"
+#include "../layout/segmented_mix.h"
 #include "../coding/coding.h"
 #include "../base/play_state.h"
 
@@ -254,18 +255,31 @@ VGMSTREAM* allocate_segmented_vgmstream(segmented_layout_data* data, int loop_fl
     loop_start = 0;
     loop_end = 0;
     sample_rate = 0;
+
+    segmented_rate_t* rate_info = data->rate_info; /* NULL unless rates are mixed */
     for (int i = 0; i < data->segment_count; i++) {
         /* needs get_samples since element may use play settings */
         int32_t segment_samples = vgmstream_get_samples(data->segments[i]);
         int segment_rate = data->segments[i]->sample_rate;
 
-        if (loop_flag && i == loop_start_segment)
-            loop_start = num_samples;
+        /* segment boundaries on the shared output timeline (same as the
+         * renderer/seek use); same-rate keeps the plain sum of frames */
+        int32_t segment_start, segment_end;
+        if (rate_info) {
+            segment_start = rate_info->group_out_start[i];
+            segment_end = rate_info->group_out_end[i];
+        }
+        else {
+            segment_start = num_samples;
+            num_samples += segment_samples;
+            segment_end = num_samples;
+        }
 
-        num_samples += segment_samples;
+        if (loop_flag && i == loop_start_segment)
+            loop_start = segment_start;
 
         if (loop_flag && i == loop_end_segment)
-            loop_end = num_samples;
+            loop_end = segment_end;
 
         /* inherit first segment's layout but only if all segments' layout match */
         if (channel_layout != 0 && channel_layout != data->segments[i]->channel_layout)
@@ -277,6 +291,9 @@ VGMSTREAM* allocate_segmented_vgmstream(segmented_layout_data* data, int loop_fl
         if (coding_type == coding_SILENCE)
             coding_type = data->segments[i]->coding_type;
     }
+
+    if (rate_info)
+        num_samples = rate_info->total_samples;
 
     /* respect loop_flag even when no loop_end found as it's possible file loops are set outside */
 

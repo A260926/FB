@@ -17,6 +17,7 @@ rc_t render_layout_interleave(sbuf_t* sbuf, VGMSTREAM* vgmstream);
 
 /* segmented layout */
 /* for files made of "continuous" segments, one per section of a song (using a complete sub-VGMSTREAM) */
+typedef struct segmented_rate_t segmented_rate_t;
 typedef struct {
     int segment_count;
     VGMSTREAM** segments;
@@ -26,6 +27,9 @@ typedef struct {
     int output_channels;    // resulting channels (after mixing, if applied)
     bool mixed_channels;    // segments have different number of channels //TODO remove
     sfmt_t fmt;
+    bool rate_mixed;        // segments use more than one supported sample rate
+    bool rate_supported;    // false when the mixed rate combination is not allowed
+    segmented_rate_t* rate_info; // shared timeline + resampling state (NULL when same rate)
 } segmented_layout_data;
 
 rc_t render_layout_segmented(sbuf_t* sbuf, VGMSTREAM* vgmstream);
