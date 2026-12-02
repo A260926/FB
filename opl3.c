@@ -996,8 +996,9 @@ static void OPL3_ChannelWriteC0(opl3_channel *channel, uint8_t data)
 #if OPL_ENABLE_STEREOEXT
     if (!channel->chip->stereoext)
     {
-        channel->leftpan = channel->cha << 16;
-        channel->rightpan = channel->chb << 16;
+        /* Cast first: shifting a 16-bit value promoted to int by 16 overflows. */
+        channel->leftpan = (int32_t)((uint32_t)channel->cha << 16);
+        channel->rightpan = (int32_t)((uint32_t)channel->chb << 16);
     }
 #endif
 }
@@ -1514,4 +1515,727 @@ void OPL3_GenerateStream(opl3_chip *chip, int16_t *sndptr, uint32_t numsamples)
         OPL3_GenerateResampled(chip, sndptr);
         sndptr += 2;
     }
+}
+
+/*
+    Versioned, persistable save/restore
+    -----------------------------------
+    The wire format is a fixed-layout little-endian byte stream:
+
+        [ file header (16 bytes) ][ payload ]
+
+    file header: magic u32, version u32, payload length u32, CRC32 u32.
+
+    The payload never contains a pointer. The pointer-only relationships in
+    opl3_chip (slot modulation targets, tremolo source, channel mixer inputs,
+    4-op pairing and back-pointers) are expressed through logical identities
+    and rebuilt inside the destination chip by OPL3_SnapshotRelink(), so a
+    restored instance can never reference the chip a snapshot came from.
+*/
+
+#define OPL3_SNAPSHOT_HDR_SIZE   16u
+#define OPL3_SNAPSHOT_NSLOTS     36u
+#define OPL3_SNAPSHOT_NCHANNELS  18u
+#define OPL3_SNAPSHOT_FLAG_STEREOEXT 0x01u
+
+/* Bounded little-endian writer. With p == NULL it runs in counting mode. */
+typedef struct _opl3_snap_writer {
+    uint8_t *p;
+    size_t cap;
+    size_t pos;
+    int ok;
+} opl3_snap_writer;
+
+/* Bounded little-endian reader. Overruns clear ok and yield zero. */
+typedef struct _opl3_snap_reader {
+    const uint8_t *p;
+    size_t len;
+    size_t pos;
+    int ok;
+} opl3_snap_reader;
+
+static void OPL3_SW_Write(opl3_snap_writer *w, const uint8_t *b, size_t n)
+{
+    if (!w->ok)
+    {
+        return;
+    }
+    if (w->p != NULL)
+    {
+        if (n > w->cap - w->pos)
+        {
+            w->ok = 0;
+            return;
+        }
+        memcpy(w->p + w->pos, b, n);
+    }
+    w->pos += n;
+}
+
+static void OPL3_SW_U8(opl3_snap_writer *w, uint8_t v)
+{
+    OPL3_SW_Write(w, &v, 1);
+}
+
+static void OPL3_SW_U16(opl3_snap_writer *w, uint16_t v)
+{
+    uint8_t b[2];
+    b[0] = (uint8_t)(v & 0xffu);
+    b[1] = (uint8_t)(v >> 8);
+    OPL3_SW_Write(w, b, 2);
+}
+
+static void OPL3_SW_U32(opl3_snap_writer *w, uint32_t v)
+{
+    uint8_t b[4];
+    b[0] = (uint8_t)(v & 0xffu);
+    b[1] = (uint8_t)((v >> 8) & 0xffu);
+    b[2] = (uint8_t)((v >> 16) & 0xffu);
+    b[3] = (uint8_t)((v >> 24) & 0xffu);
+    OPL3_SW_Write(w, b, 4);
+}
+
+static void OPL3_SW_U64(opl3_snap_writer *w, uint64_t v)
+{
+    uint8_t b[8];
+    unsigned i;
+    for (i = 0; i < 8; i++)
+    {
+        b[i] = (uint8_t)((v >> (i * 8)) & 0xffu);
+    }
+    OPL3_SW_Write(w, b, 8);
+}
+
+static void OPL3_SW_S16(opl3_snap_writer *w, int16_t v)
+{
+    OPL3_SW_U16(w, (uint16_t)v);
+}
+
+static void OPL3_SW_S32(opl3_snap_writer *w, int32_t v)
+{
+    OPL3_SW_U32(w, (uint32_t)v);
+}
+
+static uint8_t OPL3_SR_U8(opl3_snap_reader *r)
+{
+    if (r->pos >= r->len)
+    {
+        r->ok = 0;
+        return 0;
+    }
+    return r->p[r->pos++];
+}
+
+static uint16_t OPL3_SR_U16(opl3_snap_reader *r)
+{
+    uint16_t v = 0;
+    int i;
+    for (i = 0; i < 2; i++)
+    {
+        v |= (uint16_t)OPL3_SR_U8(r) << (i * 8);
+    }
+    return v;
+}
+
+static uint32_t OPL3_SR_U32(opl3_snap_reader *r)
+{
+    uint32_t v = 0;
+    int i;
+    for (i = 0; i < 4; i++)
+    {
+        v |= (uint32_t)OPL3_SR_U8(r) << (i * 8);
+    }
+    return v;
+}
+
+static uint64_t OPL3_SR_U64(opl3_snap_reader *r)
+{
+    uint64_t v = 0;
+    int i;
+    for (i = 0; i < 8; i++)
+    {
+        v |= (uint64_t)OPL3_SR_U8(r) << (i * 8);
+    }
+    return v;
+}
+
+static int16_t OPL3_SR_S16(opl3_snap_reader *r)
+{
+    return (int16_t)OPL3_SR_U16(r);
+}
+
+static int32_t OPL3_SR_S32(opl3_snap_reader *r)
+{
+    return (int32_t)OPL3_SR_U32(r);
+}
+
+static uint32_t OPL3_Crc32(const uint8_t *data, size_t len)
+{
+    uint32_t crc = UINT32_C(0xffffffff);
+    size_t i;
+    int b;
+    for (i = 0; i < len; i++)
+    {
+        crc ^= data[i];
+        for (b = 0; b < 8; b++)
+        {
+            crc = (crc >> 1)
+                ^ (UINT32_C(0xedb88320) & (uint32_t)(0u - (crc & 1u)));
+        }
+    }
+    return ~crc;
+}
+
+static void OPL3_SnapshotSaveSlot(opl3_snap_writer *w, const opl3_chip *chip,
+                                  const opl3_slot *slot)
+{
+    /* trem is a pointer: store its logical identity instead. Compare against
+       the outer chip so a zero-initialized scratch chip never dereferences
+       slot->chip (which may be NULL there). */
+    uint8_t trem_ena = (slot->trem == &chip->tremolo) ? 1u : 0u;
+    OPL3_SW_S16(w, slot->out);
+    OPL3_SW_S16(w, slot->fbmod);
+    OPL3_SW_S16(w, slot->prout);
+    OPL3_SW_U16(w, slot->eg_rout);
+    OPL3_SW_U16(w, slot->eg_out);
+    OPL3_SW_U8(w, slot->eg_inc);
+    OPL3_SW_U8(w, slot->eg_gen);
+    OPL3_SW_U8(w, slot->eg_rate);
+    OPL3_SW_U8(w, slot->eg_ksl);
+    OPL3_SW_U8(w, trem_ena);
+    OPL3_SW_U8(w, slot->reg_vib);
+    OPL3_SW_U8(w, slot->reg_type);
+    OPL3_SW_U8(w, slot->reg_ksr);
+    OPL3_SW_U8(w, slot->reg_mult);
+    OPL3_SW_U8(w, slot->reg_ksl);
+    OPL3_SW_U8(w, slot->reg_tl);
+    OPL3_SW_U8(w, slot->reg_ar);
+    OPL3_SW_U8(w, slot->reg_dr);
+    OPL3_SW_U8(w, slot->reg_sl);
+    OPL3_SW_U8(w, slot->reg_rr);
+    OPL3_SW_U8(w, slot->reg_wf);
+    OPL3_SW_U8(w, slot->key);
+    OPL3_SW_U32(w, slot->pg_reset);
+    OPL3_SW_U32(w, slot->pg_phase);
+    OPL3_SW_U16(w, slot->pg_phase_out);
+    OPL3_SW_U8(w, slot->slot_num);
+}
+
+static void OPL3_SnapshotSaveChannel(opl3_snap_writer *w,
+                                     const opl3_channel *channel)
+{
+    OPL3_SW_U16(w, channel->f_num);
+    OPL3_SW_U16(w, channel->f_num_reg);
+    OPL3_SW_U8(w, channel->block);
+    OPL3_SW_U8(w, channel->block_reg);
+    OPL3_SW_U8(w, channel->fb);
+    OPL3_SW_U8(w, channel->con);
+    OPL3_SW_U8(w, channel->alg);
+    OPL3_SW_U8(w, channel->ksv);
+    OPL3_SW_U16(w, channel->cha);
+    OPL3_SW_U16(w, channel->chb);
+    OPL3_SW_U16(w, channel->chc);
+    OPL3_SW_U16(w, channel->chd);
+    OPL3_SW_U8(w, channel->chtype);
+    OPL3_SW_U8(w, channel->ch_num);
+#if OPL_ENABLE_STEREOEXT
+    OPL3_SW_S32(w, channel->leftpan);
+    OPL3_SW_S32(w, channel->rightpan);
+#endif
+}
+
+static void OPL3_SnapshotSavePayload(opl3_snap_writer *w,
+                                     const opl3_chip *chip)
+{
+    uint32_t flags = 0;
+    unsigned i;
+#if OPL_ENABLE_STEREOEXT
+    flags |= OPL3_SNAPSHOT_FLAG_STEREOEXT;
+#endif
+    OPL3_SW_U32(w, flags);
+    /* Generation counters / LFSR / global LFO state. */
+    OPL3_SW_U16(w, chip->timer);
+    OPL3_SW_U64(w, chip->eg_timer);
+    OPL3_SW_U8(w, chip->eg_timerrem);
+    OPL3_SW_U8(w, chip->eg_state);
+    OPL3_SW_U8(w, chip->eg_add);
+    OPL3_SW_U8(w, chip->eg_timer_lo);
+    OPL3_SW_U8(w, chip->newm);
+    OPL3_SW_U8(w, chip->nts);
+    OPL3_SW_U8(w, chip->rhy);
+    OPL3_SW_U8(w, chip->vibpos);
+    OPL3_SW_U8(w, chip->vibshift);
+    OPL3_SW_U8(w, chip->tremolo);
+    OPL3_SW_U8(w, chip->tremolopos);
+    OPL3_SW_U8(w, chip->tremoloshift);
+    OPL3_SW_U32(w, chip->noise);
+    OPL3_SW_S16(w, chip->zeromod);
+    /* Four-channel mixer state. */
+    for (i = 0; i < 4; i++)
+    {
+        OPL3_SW_S32(w, chip->mixbuff[i]);
+    }
+    OPL3_SW_U8(w, chip->rm_hh_bit2);
+    OPL3_SW_U8(w, chip->rm_hh_bit3);
+    OPL3_SW_U8(w, chip->rm_hh_bit7);
+    OPL3_SW_U8(w, chip->rm_hh_bit8);
+    OPL3_SW_U8(w, chip->rm_tc_bit3);
+    OPL3_SW_U8(w, chip->rm_tc_bit5);
+#if OPL_ENABLE_STEREOEXT
+    OPL3_SW_U8(w, chip->stereoext);
+#endif
+    /* Resampler: ratio, residual phase accumulator and adjacent frames. */
+    OPL3_SW_S32(w, chip->rateratio);
+    OPL3_SW_S32(w, chip->samplecnt);
+    for (i = 0; i < 4; i++)
+    {
+        OPL3_SW_S16(w, chip->oldsamples[i]);
+    }
+    for (i = 0; i < 4; i++)
+    {
+        OPL3_SW_S16(w, chip->samples[i]);
+    }
+    /* Buffered-write ring bookkeeping. */
+    OPL3_SW_U64(w, chip->writebuf_samplecnt);
+    OPL3_SW_U32(w, chip->writebuf_cur);
+    OPL3_SW_U32(w, chip->writebuf_last);
+    OPL3_SW_U64(w, chip->writebuf_lasttime);
+    /* Structural dimensions, for forward compatibility checks. */
+    OPL3_SW_U32(w, OPL3_SNAPSHOT_NSLOTS);
+    OPL3_SW_U32(w, OPL3_SNAPSHOT_NCHANNELS);
+    OPL3_SW_U32(w, OPL_WRITEBUF_SIZE);
+    for (i = 0; i < OPL3_SNAPSHOT_NSLOTS; i++)
+    {
+        OPL3_SnapshotSaveSlot(w, chip, &chip->slot[i]);
+    }
+    for (i = 0; i < OPL3_SNAPSHOT_NCHANNELS; i++)
+    {
+        OPL3_SnapshotSaveChannel(w, &chip->channel[i]);
+    }
+    /* Pending register writes, each with its chip time. */
+    for (i = 0; i < OPL_WRITEBUF_SIZE; i++)
+    {
+        OPL3_SW_U64(w, chip->writebuf[i].time);
+        OPL3_SW_U16(w, chip->writebuf[i].reg);
+        OPL3_SW_U8(w, chip->writebuf[i].data);
+    }
+}
+
+/*
+    Rebuilds every pointer in a decoded chip. The value fields must already be
+    in place; this function only writes pointer fields and derives the
+    modulation / mixer topology from chtype, alg, rhy and the tremolo flags.
+*/
+static void OPL3_SnapshotRelink(opl3_chip *chip, const uint8_t *trem_ena)
+{
+    uint8_t slotnum;
+    uint8_t channum;
+    uint8_t local_ch_slot;
+    opl3_slot *slot;
+    opl3_channel *channel;
+    opl3_channel *channel6;
+    opl3_channel *channel7;
+    opl3_channel *channel8;
+
+    for (slotnum = 0; slotnum < OPL3_SNAPSHOT_NSLOTS; slotnum++)
+    {
+        slot = &chip->slot[slotnum];
+        slot->chip = chip;
+        slot->mod = &chip->zeromod;
+        if (trem_ena[slotnum])
+        {
+            slot->trem = &chip->tremolo;
+        }
+        else
+        {
+            slot->trem = (uint8_t *)&chip->zeromod;
+        }
+    }
+    for (channum = 0; channum < OPL3_SNAPSHOT_NCHANNELS; channum++)
+    {
+        channel = &chip->channel[channum];
+        local_ch_slot = ch_slot[channum];
+        channel->slotz[0] = &chip->slot[local_ch_slot];
+        channel->slotz[1] = &chip->slot[local_ch_slot + 3u];
+        chip->slot[local_ch_slot].channel = channel;
+        chip->slot[local_ch_slot + 3u].channel = channel;
+        if ((channum % 9) < 3)
+        {
+            channel->pair = &chip->channel[channum + 3u];
+        }
+        else if ((channum % 9) < 6)
+        {
+            channel->pair = &chip->channel[channum - 3u];
+        }
+        else
+        {
+            channel->pair = NULL;
+        }
+        channel->chip = chip;
+        channel->out[0] = &chip->zeromod;
+        channel->out[1] = &chip->zeromod;
+        channel->out[2] = &chip->zeromod;
+        channel->out[3] = &chip->zeromod;
+    }
+    /* Rhythm mixer wiring, identical to OPL3_ChannelUpdateRhythm(). */
+    if (chip->rhy & 0x20)
+    {
+        channel6 = &chip->channel[6];
+        channel7 = &chip->channel[7];
+        channel8 = &chip->channel[8];
+        channel6->out[0] = &channel6->slotz[1]->out;
+        channel6->out[1] = &channel6->slotz[1]->out;
+        channel6->out[2] = &chip->zeromod;
+        channel6->out[3] = &chip->zeromod;
+        channel7->out[0] = &channel7->slotz[0]->out;
+        channel7->out[1] = &channel7->slotz[0]->out;
+        channel7->out[2] = &channel7->slotz[1]->out;
+        channel7->out[3] = &channel7->slotz[1]->out;
+        channel8->out[0] = &channel8->slotz[0]->out;
+        channel8->out[1] = &channel8->slotz[0]->out;
+        channel8->out[2] = &channel8->slotz[1]->out;
+        channel8->out[3] = &channel8->slotz[1]->out;
+    }
+    /*
+        Rebuilds modulation and mixer connections. For 4-op pairs the
+        ch_4op channel carries alg 0x08 (early return) and the ch_4op2
+        channel wires all four slots, so ascending index order is correct.
+    */
+    for (channum = 0; channum < OPL3_SNAPSHOT_NCHANNELS; channum++)
+    {
+        OPL3_ChannelSetupAlg(&chip->channel[channum]);
+    }
+}
+
+static opl3_snapshot_result OPL3_SnapshotLoadPayload(opl3_snap_reader *r,
+                                                     opl3_chip *tmp,
+                                                     uint8_t *trem_ena)
+{
+    uint32_t flags;
+    uint32_t num_slots;
+    uint32_t num_channels;
+    uint32_t writebuf_size;
+    uint32_t stereo_flag;
+    unsigned i;
+
+    flags = OPL3_SR_U32(r);
+    tmp->timer = OPL3_SR_U16(r);
+    tmp->eg_timer = OPL3_SR_U64(r);
+    tmp->eg_timerrem = OPL3_SR_U8(r);
+    tmp->eg_state = OPL3_SR_U8(r);
+    tmp->eg_add = OPL3_SR_U8(r);
+    tmp->eg_timer_lo = OPL3_SR_U8(r);
+    tmp->newm = OPL3_SR_U8(r);
+    tmp->nts = OPL3_SR_U8(r);
+    tmp->rhy = OPL3_SR_U8(r);
+    tmp->vibpos = OPL3_SR_U8(r);
+    tmp->vibshift = OPL3_SR_U8(r);
+    tmp->tremolo = OPL3_SR_U8(r);
+    tmp->tremolopos = OPL3_SR_U8(r);
+    tmp->tremoloshift = OPL3_SR_U8(r);
+    tmp->noise = OPL3_SR_U32(r);
+    tmp->zeromod = OPL3_SR_S16(r);
+    for (i = 0; i < 4; i++)
+    {
+        tmp->mixbuff[i] = OPL3_SR_S32(r);
+    }
+    tmp->rm_hh_bit2 = OPL3_SR_U8(r);
+    tmp->rm_hh_bit3 = OPL3_SR_U8(r);
+    tmp->rm_hh_bit7 = OPL3_SR_U8(r);
+    tmp->rm_hh_bit8 = OPL3_SR_U8(r);
+    tmp->rm_tc_bit3 = OPL3_SR_U8(r);
+    tmp->rm_tc_bit5 = OPL3_SR_U8(r);
+#if OPL_ENABLE_STEREOEXT
+    tmp->stereoext = OPL3_SR_U8(r);
+#endif
+    tmp->rateratio = OPL3_SR_S32(r);
+    tmp->samplecnt = OPL3_SR_S32(r);
+    for (i = 0; i < 4; i++)
+    {
+        tmp->oldsamples[i] = OPL3_SR_S16(r);
+    }
+    for (i = 0; i < 4; i++)
+    {
+        tmp->samples[i] = OPL3_SR_S16(r);
+    }
+    tmp->writebuf_samplecnt = OPL3_SR_U64(r);
+    tmp->writebuf_cur = OPL3_SR_U32(r);
+    tmp->writebuf_last = OPL3_SR_U32(r);
+    tmp->writebuf_lasttime = OPL3_SR_U64(r);
+    num_slots = OPL3_SR_U32(r);
+    num_channels = OPL3_SR_U32(r);
+    writebuf_size = OPL3_SR_U32(r);
+
+    if (!r->ok)
+    {
+        return OPL3_SNAPSHOT_ERR_TRUNCATED;
+    }
+    if (flags & ~OPL3_SNAPSHOT_FLAG_STEREOEXT)
+    {
+        return OPL3_SNAPSHOT_ERR_INVALID;
+    }
+    stereo_flag = 0;
+#if OPL_ENABLE_STEREOEXT
+    stereo_flag = OPL3_SNAPSHOT_FLAG_STEREOEXT;
+#endif
+    if ((flags & OPL3_SNAPSHOT_FLAG_STEREOEXT) != stereo_flag)
+    {
+        /* Snapshot came from a build with incompatible struct layout. */
+        return OPL3_SNAPSHOT_ERR_VERSION;
+    }
+    if (num_slots != OPL3_SNAPSHOT_NSLOTS
+        || num_channels != OPL3_SNAPSHOT_NCHANNELS
+        || writebuf_size != OPL_WRITEBUF_SIZE)
+    {
+        return OPL3_SNAPSHOT_ERR_VERSION;
+    }
+    if (tmp->rateratio <= 0)
+    {
+        return OPL3_SNAPSHOT_ERR_INVALID;
+    }
+    if (tmp->writebuf_cur >= OPL_WRITEBUF_SIZE
+        || tmp->writebuf_last >= OPL_WRITEBUF_SIZE)
+    {
+        return OPL3_SNAPSHOT_ERR_INVALID;
+    }
+    if (tmp->rhy > 0x3f || tmp->vibpos > 7 || tmp->tremolopos > 209
+        || tmp->vibshift > 1 || tmp->tremoloshift > 7
+        || tmp->eg_state > 1 || tmp->eg_timerrem > 1 || tmp->eg_add > 13
+        || tmp->eg_timer_lo > 3 || tmp->newm > 1 || tmp->nts > 1)
+    {
+        return OPL3_SNAPSHOT_ERR_INVALID;
+    }
+
+    for (i = 0; i < OPL3_SNAPSHOT_NSLOTS; i++)
+    {
+        opl3_slot *slot = &tmp->slot[i];
+        slot->out = OPL3_SR_S16(r);
+        slot->fbmod = OPL3_SR_S16(r);
+        slot->prout = OPL3_SR_S16(r);
+        slot->eg_rout = OPL3_SR_U16(r);
+        slot->eg_out = OPL3_SR_U16(r);
+        slot->eg_inc = OPL3_SR_U8(r);
+        slot->eg_gen = OPL3_SR_U8(r);
+        slot->eg_rate = OPL3_SR_U8(r);
+        slot->eg_ksl = OPL3_SR_U8(r);
+        trem_ena[i] = OPL3_SR_U8(r);
+        slot->reg_vib = OPL3_SR_U8(r);
+        slot->reg_type = OPL3_SR_U8(r);
+        slot->reg_ksr = OPL3_SR_U8(r);
+        slot->reg_mult = OPL3_SR_U8(r);
+        slot->reg_ksl = OPL3_SR_U8(r);
+        slot->reg_tl = OPL3_SR_U8(r);
+        slot->reg_ar = OPL3_SR_U8(r);
+        slot->reg_dr = OPL3_SR_U8(r);
+        slot->reg_sl = OPL3_SR_U8(r);
+        slot->reg_rr = OPL3_SR_U8(r);
+        slot->reg_wf = OPL3_SR_U8(r);
+        slot->key = OPL3_SR_U8(r);
+        slot->pg_reset = OPL3_SR_U32(r);
+        slot->pg_phase = OPL3_SR_U32(r);
+        slot->pg_phase_out = OPL3_SR_U16(r);
+        slot->slot_num = OPL3_SR_U8(r);
+        if (!r->ok)
+        {
+            return OPL3_SNAPSHOT_ERR_TRUNCATED;
+        }
+        if (slot->slot_num != i || slot->reg_wf > 7 || slot->reg_mult > 15
+            || slot->reg_ksl > 3 || slot->eg_gen > 3 || slot->pg_reset > 1
+            || trem_ena[i] > 1 || slot->eg_rout > 0x1ff)
+        {
+            return OPL3_SNAPSHOT_ERR_INVALID;
+        }
+    }
+
+    for (i = 0; i < OPL3_SNAPSHOT_NCHANNELS; i++)
+    {
+        opl3_channel *channel = &tmp->channel[i];
+        channel->f_num = OPL3_SR_U16(r);
+        channel->f_num_reg = OPL3_SR_U16(r);
+        channel->block = OPL3_SR_U8(r);
+        channel->block_reg = OPL3_SR_U8(r);
+        channel->fb = OPL3_SR_U8(r);
+        channel->con = OPL3_SR_U8(r);
+        channel->alg = OPL3_SR_U8(r);
+        channel->ksv = OPL3_SR_U8(r);
+        channel->cha = OPL3_SR_U16(r);
+        channel->chb = OPL3_SR_U16(r);
+        channel->chc = OPL3_SR_U16(r);
+        channel->chd = OPL3_SR_U16(r);
+        channel->chtype = OPL3_SR_U8(r);
+        channel->ch_num = OPL3_SR_U8(r);
+#if OPL_ENABLE_STEREOEXT
+        channel->leftpan = OPL3_SR_S32(r);
+        channel->rightpan = OPL3_SR_S32(r);
+#endif
+        if (!r->ok)
+        {
+            return OPL3_SNAPSHOT_ERR_TRUNCATED;
+        }
+        if (channel->ch_num != i || channel->chtype > ch_drum
+            || channel->alg > 0x0f || channel->con > 1 || channel->fb > 7
+            || channel->block > 7 || channel->block_reg > 7
+            || channel->f_num > 0x3ff || channel->f_num_reg > 0x3ff
+            || channel->ksv > 0x1f)
+        {
+            return OPL3_SNAPSHOT_ERR_INVALID;
+        }
+    }
+
+    for (i = 0; i < OPL_WRITEBUF_SIZE; i++)
+    {
+        opl3_writebuf *wb = &tmp->writebuf[i];
+        wb->time = OPL3_SR_U64(r);
+        wb->reg = OPL3_SR_U16(r);
+        wb->data = OPL3_SR_U8(r);
+        if (!r->ok)
+        {
+            return OPL3_SNAPSHOT_ERR_TRUNCATED;
+        }
+        if (wb->reg > 0x3ff)
+        {
+            return OPL3_SNAPSHOT_ERR_INVALID;
+        }
+    }
+    if (r->pos != r->len)
+    {
+        return OPL3_SNAPSHOT_ERR_CORRUPT;
+    }
+    return OPL3_SNAPSHOT_OK;
+}
+
+size_t OPL3_SnapshotSize(void)
+{
+    opl3_snap_writer w;
+    opl3_chip dummy;
+    /* Values are irrelevant in counting mode; only the layout is measured. */
+    memset(&dummy, 0, sizeof(dummy));
+    w.p = NULL;
+    w.cap = 0;
+    w.pos = 0;
+    w.ok = 1;
+    OPL3_SnapshotSavePayload(&w, &dummy);
+    return OPL3_SNAPSHOT_HDR_SIZE + w.pos;
+}
+
+opl3_snapshot_result OPL3_SaveSnapshot(const opl3_chip *chip,
+                                       uint8_t *buffer, size_t *size)
+{
+    opl3_snap_writer w;
+    opl3_snap_writer payload_w;
+    size_t payload_len;
+    size_t need;
+    uint32_t crc;
+
+    if (chip == NULL || size == NULL)
+    {
+        return OPL3_SNAPSHOT_ERR_ARGUMENT;
+    }
+    payload_w.p = NULL;
+    payload_w.cap = 0;
+    payload_w.pos = 0;
+    payload_w.ok = 1;
+    OPL3_SnapshotSavePayload(&payload_w, chip);
+    payload_len = payload_w.pos;
+    need = OPL3_SNAPSHOT_HDR_SIZE + payload_len;
+
+    if (buffer == NULL || *size < need)
+    {
+        *size = need;
+        return OPL3_SNAPSHOT_ERR_SIZE;
+    }
+
+    /* Header. */
+    w.p = buffer;
+    w.cap = *size;
+    w.pos = 0;
+    w.ok = 1;
+    OPL3_SW_U32(&w, OPL3_SNAPSHOT_MAGIC);
+    OPL3_SW_U32(&w, OPL3_SNAPSHOT_VERSION);
+    OPL3_SW_U32(&w, (uint32_t)payload_len);
+    OPL3_SW_U32(&w, 0); /* CRC placeholder. */
+    /* Payload. */
+    OPL3_SnapshotSavePayload(&w, chip);
+    if (!w.ok || w.pos != need)
+    {
+        return OPL3_SNAPSHOT_ERR_SIZE;
+    }
+    crc = OPL3_Crc32(buffer + OPL3_SNAPSHOT_HDR_SIZE, payload_len);
+    buffer[12] = (uint8_t)(crc & 0xffu);
+    buffer[13] = (uint8_t)((crc >> 8) & 0xffu);
+    buffer[14] = (uint8_t)((crc >> 16) & 0xffu);
+    buffer[15] = (uint8_t)((crc >> 24) & 0xffu);
+    *size = need;
+    return OPL3_SNAPSHOT_OK;
+}
+
+opl3_snapshot_result OPL3_LoadSnapshot(opl3_chip *chip,
+                                       const uint8_t *buffer, size_t size)
+{
+    opl3_snap_reader hdr;
+    opl3_snap_reader payload;
+    uint32_t magic;
+    uint32_t version;
+    uint32_t payload_len;
+    uint32_t crc_stored;
+    uint32_t crc_calc;
+    opl3_snapshot_result result;
+    opl3_chip tmp;
+    uint8_t trem_ena[OPL3_SNAPSHOT_NSLOTS];
+
+    if (chip == NULL || buffer == NULL)
+    {
+        return OPL3_SNAPSHOT_ERR_ARGUMENT;
+    }
+    if (size < OPL3_SNAPSHOT_HDR_SIZE)
+    {
+        return OPL3_SNAPSHOT_ERR_TRUNCATED;
+    }
+
+    hdr.p = buffer;
+    hdr.len = size;
+    hdr.pos = 0;
+    hdr.ok = 1;
+    magic = OPL3_SR_U32(&hdr);
+    version = OPL3_SR_U32(&hdr);
+    payload_len = OPL3_SR_U32(&hdr);
+    crc_stored = OPL3_SR_U32(&hdr);
+    if (magic != OPL3_SNAPSHOT_MAGIC)
+    {
+        return OPL3_SNAPSHOT_ERR_MAGIC;
+    }
+    if (version != OPL3_SNAPSHOT_VERSION)
+    {
+        return OPL3_SNAPSHOT_ERR_VERSION;
+    }
+    if (payload_len != size - OPL3_SNAPSHOT_HDR_SIZE)
+    {
+        if (payload_len > size - OPL3_SNAPSHOT_HDR_SIZE)
+        {
+            return OPL3_SNAPSHOT_ERR_TRUNCATED;
+        }
+        return OPL3_SNAPSHOT_ERR_CORRUPT;
+    }
+    crc_calc = OPL3_Crc32(buffer + OPL3_SNAPSHOT_HDR_SIZE, payload_len);
+    if (crc_calc != crc_stored)
+    {
+        return OPL3_SNAPSHOT_ERR_CORRUPT;
+    }
+
+    /* Decode and validate into local storage; chip is still untouched. */
+    memset(&tmp, 0, sizeof(tmp));
+    payload.p = buffer + OPL3_SNAPSHOT_HDR_SIZE;
+    payload.len = payload_len;
+    payload.pos = 0;
+    payload.ok = 1;
+    result = OPL3_SnapshotLoadPayload(&payload, &tmp, trem_ena);
+    if (result != OPL3_SNAPSHOT_OK)
+    {
+        return result;
+    }
+
+    /* All checks passed: commit the values, then rebuild the pointers. */
+    memcpy(chip, &tmp, sizeof(opl3_chip));
+    OPL3_SnapshotRelink(chip, trem_ena);
+    return OPL3_SNAPSHOT_OK;
 }

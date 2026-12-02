@@ -38,6 +38,7 @@ extern "C" {
 #endif
 
 #include <inttypes.h>
+#include <stddef.h>
 
 #ifndef OPL_ENABLE_STEREOEXT
 #define OPL_ENABLE_STEREOEXT 0
@@ -167,6 +168,57 @@ void OPL3_GenerateStream(opl3_chip *chip, int16_t *sndptr, uint32_t numsamples);
 void OPL3_Generate4Ch(opl3_chip *chip, int16_t *buf4);
 void OPL3_Generate4ChResampled(opl3_chip *chip, int16_t *buf4);
 void OPL3_Generate4ChStream(opl3_chip *chip, int16_t *sndptr1, int16_t *sndptr2, uint32_t numsamples);
+
+/*
+ * Versioned, portable, persistable save/restore.
+ *
+ * A snapshot never stores raw pointers. Channel pairing, slot modulation,
+ * feedback and the four mixer inputs are expressed through logical slot /
+ * channel identities and rebuilt inside the destination chip on restore, so a
+ * restored instance never references the chip the snapshot was taken from.
+ *
+ * The byte stream is self describing (magic + version + length + CRC32) and
+ * uses fixed-width little-endian fields, so it can be written to disk and
+ * loaded on a different machine. Restore is all-or-nothing: on failure the
+ * destination chip is left completely untouched and still renders from its
+ * previous state.
+ */
+
+/* Snapshot format version. Bump whenever the on-disk layout changes. */
+#define OPL3_SNAPSHOT_VERSION 1u
+/* Magic number identifying an Nuked OPL3 snapshot ("OPL3SAVE"). */
+#define OPL3_SNAPSHOT_MAGIC   UINT32_C(0x4F504C33)
+
+typedef enum _opl3_snapshot_result {
+    OPL3_SNAPSHOT_OK = 0,
+    OPL3_SNAPSHOT_ERR_ARGUMENT = 1,    /* NULL chip / buffer / size pointer */
+    OPL3_SNAPSHOT_ERR_SIZE = 2,        /* buffer too small (exact size returned) */
+    OPL3_SNAPSHOT_ERR_MAGIC = 3,       /* not an OPL3 snapshot */
+    OPL3_SNAPSHOT_ERR_VERSION = 4,     /* unsupported snapshot version */
+    OPL3_SNAPSHOT_ERR_TRUNCATED = 5,   /* buffer ends before the payload does */
+    OPL3_SNAPSHOT_ERR_CORRUPT = 6,     /* length or checksum mismatch */
+    OPL3_SNAPSHOT_ERR_INVALID = 7,     /* payload contains invalid state */
+    OPL3_SNAPSHOT_ERR_MEMORY = 8       /* could not allocate scratch space */
+} opl3_snapshot_result;
+
+/*
+ * Writes a snapshot of chip into buffer. On entry *size is the buffer size;
+ * on success *size is the number of bytes written. With a NULL buffer the
+ * required size is written to *size and OPL3_SNAPSHOT_ERR_SIZE returned.
+ */
+opl3_snapshot_result OPL3_SaveSnapshot(const opl3_chip *chip,
+                                       uint8_t *buffer, size_t *size);
+
+/*
+ * Restores a snapshot into chip. On failure chip is not modified in any way
+ * (the payload is validated into local state first, and only copied over once
+ * every check has passed), so it keeps rendering its previous state.
+ */
+opl3_snapshot_result OPL3_LoadSnapshot(opl3_chip *chip,
+                                       const uint8_t *buffer, size_t size);
+
+/* Returns the exact number of bytes a snapshot currently occupies. */
+size_t OPL3_SnapshotSize(void);
 
 #ifdef __cplusplus
 }
