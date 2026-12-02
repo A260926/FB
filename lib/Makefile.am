@@ -267,6 +267,7 @@ libtheoraenc_la_LDFLAGS = \
 libtheora_la_SOURCES = \
 	$(decoder_sources) \
 	$(encoder_uniq_sources) \
+	rehuff.c \
 	Version_script theora.exp
 nodist_libtheora_la_SOURCES = \
 	$(nodist_decoder_arch_sources) \

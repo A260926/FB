@@ -110,6 +110,27 @@ from https://www.theora.org/. There is playback support in a number
 of common free players, and plugins for major media frameworks.
 Jan Gerber's ffmpeg2theora is an excellent encoding front end.
 
+## Direct Huffman table migration (`theora/rehuff.h`)
+
+The library includes an optional compressed-packet rewriter in
+`include/theora/rehuff.h` / `lib/rehuff.c` that moves an existing Theora
+3.2.x stream onto a new set of all 80 complete DCT Huffman tables without
+decoding or re-encoding pixels.  `th_rehuff_alloc()` takes the parsed
+`th_info`, `th_setup_info` and target `th_huff_code[80][32]` tables;
+`th_rehuff_headerout()` emits the replacement setup packet; and
+`th_rehuff_packetin()` rewrites one data packet by walking the exact token
+interleaving (zero/EOB runs cross planes and coefficient positions),
+replacing only Huffman codewords while preserving every other bit.
+
+Output `ogg_packet` memory is owned by the `th_rehuff_ctx` and is borrowed
+until the next successful output call or `th_rehuff_free()`; a failed call
+leaves the output parameter and the previous result intact.  Because the
+rewrite is a pure entropy remap of the fixed 32-token alphabet with all
+extra bits preserved, it needs no reference pixels or reconstructed frames
+and its workspace scales with the current frame's fragment count.  See
+`repro/README.md` for the local CMake build, the `tests/rehuff_cases.c`
+assertion groups and the `examples/rehuff_demo.c` walkthrough.
+
 ## Troubleshooting the build process
 
 ### Compile error, such as:

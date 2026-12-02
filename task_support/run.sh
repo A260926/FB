@@ -15,7 +15,7 @@ if [[ $mode == target ]]; then
   cat .task-build/rehuff-demo.log
   test -s .task-build/rehuff-output.ogv
   grep -Eq '^REHUFF_DEMO frames=[1-9][0-9]* changed=[1-9][0-9]*$' .task-build/rehuff-demo.log
-  output_log=$(mktemp)
+  output_log=.task-build/target-run.log
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
