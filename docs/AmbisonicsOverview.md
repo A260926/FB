@@ -14,6 +14,10 @@ The main Ambisonic processing classes are:
   - Read more [here](AmbisonicRotation.md).
   - Go directly to the coding details [here](AmbisonicRotation.md#ambisonicrotator).
 
+- `AmbisonicTranslator`: Shifts the listening origin of an existing 3D ACN/SN3D recording by a short 3D displacement (up to 0.2 m) using a fixed-order angular-spectrum fractional-delay FIR, before decoding. It is a truncated angular-spectrum effect, not source separation or recovery of missing high-order information.
+  - Read more [here](AmbisonicTranslation.md).
+  - Go directly to the coding details [here](AmbisonicTranslation.md#classes-and-workflow).
+
 - `AmbisonicZoomer`: An acoustical "zoom" that focuses on the front of the sound scene.
   - Read more [here](AmbisonicZoomer.md).
   - Go directly to the coding details [here](AmbisonicZoomer.md#ambisoniczoomer).

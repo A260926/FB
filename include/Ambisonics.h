@@ -26,6 +26,7 @@
 #include "AmbisonicDecoder.h"
 #include "AmbisonicProcessor.h"
 #include "AmbisonicRotator.h"
+#include "AmbisonicTranslator.h"
 #include "AmbisonicBinauralizer.h"
 #include "AmbisonicZoomer.h"
 #include "AmbisonicShelfFilters.h"

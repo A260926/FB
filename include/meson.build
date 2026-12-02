@@ -31,6 +31,7 @@ spatialaudio_headers = [files(
     'AmbisonicMicrophone.h',
     'AmbisonicProcessor.h',
     'AmbisonicRotator.h',
+    'AmbisonicTranslator.h',
     'Ambisonics.h',
     'AmbisonicShelfFilters.h',
     'AmbisonicOptimFilters.h',

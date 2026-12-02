@@ -1,6 +1,9 @@
 build/
 install/
 
+# Task harness / contract build outputs (task_support/run.sh)
+.task-build/
+
 # Doxygen output
 **/docs/doxygen/html/
 

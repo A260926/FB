@@ -6,6 +6,7 @@ spatialaudio_sources = files(
     'mit_hrtf/mit_hrtf_lib.c',
     'AmbisonicProcessor.cpp',
     'AmbisonicRotator.cpp',
+    'AmbisonicTranslator.cpp',
     'AmbisonicDecoder.cpp',
     'AmbisonicBinauralizer.cpp',
     'AmbisonicSource.cpp',

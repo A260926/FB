@@ -58,6 +58,7 @@ target_sources(spatialaudio
         source/mit_hrtf/mit_hrtf_lib.c
         source/AmbisonicProcessor.cpp
         source/AmbisonicRotator.cpp
+        source/AmbisonicTranslator.cpp
         source/AmbisonicDecoder.cpp
         source/AmbisonicBinauralizer.cpp
         source/AmbisonicSource.cpp
@@ -115,6 +116,7 @@ target_sources(spatialaudio
             include/AmbisonicMicrophone.h
             include/AmbisonicProcessor.h
             include/AmbisonicRotator.h
+            include/AmbisonicTranslator.h
             include/Ambisonics.h
             include/AmbisonicShelfFilters.h
             include/AmbisonicOptimFilters.h
