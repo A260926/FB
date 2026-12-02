@@ -1,0 +1,53 @@
+CASE geometry_kernel: feature probes + 40 reference comparisons OK
+CASE sweep geometry_kernel_features checks=257
+CASE pair_enumeration: shared-index skip + coincident-distinct kept OK
+CASE sweep pair_enumeration_shared_vertices checks=7
+  whip: thetaMid=1.5607963553 t_entry_analytic=0.4871793379
+  whip query status=1 lo=0.4871749878 hi=0.4871826172 pair=0,1 d=0.04998978 work=92 (pose=31 bound=30 dist=31)
+  whip coarse grid min distance=0.3166 (> delta 0.050): frames miss the event
+  whip dense auxiliary min distance=0.010000 at t=0.500
+CASE sweep whip_narrow_transient_hit checks=14
+  clear-whip status=0 work=5
+  clear-static work=5
+CASE sweep clear_controls checks=5
+  initial-contact status=1 lo=0.000000 hi=0.000000 d=0.000e+00 pair=0,1 work=2
+CASE sweep initial_contact_zero_bracket checks=5
+  translate-edge status=1 lo=0.4942474365 hi=0.4942512512 tE=0.4942500000 d=0.01999500 work=86
+CASE sweep translate_edge_event checks=7
+  hierarchy: production core matches scalar FK at 7 probe times
+  hierarchy sweep status=1 lo=0.16879272 hi=0.16879654 pair=0,1 d=0.199990 work=170
+  hierarchy oracle earliest t=0.1687928077 vs bracket [0.16879272, 0.16879654]
+CASE sweep hierarchy_multibone_scalar_fk checks=48
+  tangency peak d=0.009999804794 set delta=0.009999804794
+  tangency status=2 lo=0.499999999839 hi=0.499999999840 pending=1 work=260
+  tiny-budget status=2 work=4 (pose=2 bound=0 dist=2)
+CASE sweep tangency_and_tiny_budget_unresolved checks=10
+CASE invalid: all bad inputs Invalid and caller result preserved OK
+CASE sweep invalid_preserves_old_result checks=13
+  budget demo Hit status=1 pair=0,1 t=[0.48717499,0.48718262] work=824
+  budget demo Clear status=0 work=635
+CASE sweep budget_50000_demo_scene checks=6
+  16-tri Hit status=1 pair=0,1 work=7351 (pose=31 bound=3600 dist=3720)
+  16-tri Clear status=0 work=5664
+CASE sweep budget_16_triangles_120_pairs checks=10
+  order: [0,.45]=0 [.46,.5]=1 [.52,1]=0
+  tps-scaling: TPS=2 reproduces bracket [0.4871749878, 0.4871826172]
+CASE sweep repeated_and_interval_order checks=10
+  two-pair analytic entries: early=0.2923076144 late=0.6820510614
+  two-pair full status=1 pair=0,1 bracket=[0.292304993,0.292308807] d=0.049994 work=371
+  two-pair late-window status=1 pair=2,3 bracket=[0.682044983,0.682052612]
+CASE sweep two_pairs_different_event_times checks=15
+GROUP sweep cases=13 checks=407 COMPLETE
+  first_event CSV written to .task-build/sweep.csv (hit d=0.049990 t=[0.487174988,0.487182617])
+CASE first_event demo_model_sweep_csv checks=14
+GROUP first_event cases=1 checks=14 COMPLETE
+  playback: queried character stays identical to independent character across 8 Updates
+CASE playback query_then_update_matches_independent checks=155
+  float agreement t=0.130 maxErr=2.550e-08
+  float agreement t=0.370 maxErr=1.492e-08
+  float agreement t=0.487 maxErr=3.912e-08
+  float agreement t=0.620 maxErr=2.228e-08
+  float agreement t=0.900 maxErr=9.084e-08
+CASE playback float_playback_agreement checks=7
+GROUP playback cases=2 checks=162 COMPLETE
+TARGET_COMPLETE cases=16

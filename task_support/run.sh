@@ -9,8 +9,7 @@ if [[ $mode == target ]]; then
 test -s SkeletalAnimation/SkinSweep.h
 test -s SkeletalAnimation/SkinSweep.cpp
 c++ -std=c++14 -O2 -include task_support/compat.hpp -I. -Ivendor/glm -x c++ task_support/driver.c tests/sweep_checks.cpp SkeletalAnimation/*.cpp -o .task-build/target
-  output_log=$(mktemp)
-  trap 'rm -f "$output_log"' EXIT
+  output_log=.task-build/target_run.out.log
   set +e
   .task-build/target >"$output_log" 2>&1
   status=$?

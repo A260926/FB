@@ -1,0 +1,93 @@
+In file included from task_support/baseline.cpp:1:
+In file included from ./SkeletalAnimation/SkeletalModel.h:3:
+In file included from ./SkeletalAnimation/Types.h:5:
+In file included from vendor/glm/glm/ext.hpp:237:
+In file included from vendor/glm/glm/./gtx/string_cast.hpp:52:
+vendor/glm/glm/./gtx/string_cast.inl:34:9: warning: 'vsprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead. [-Wdeprecated-declarations]
+   34 |                         std::vsprintf(text, msg, list);
+      |                              ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:298:1: note: 'vsprintf' has been explicitly marked deprecated here
+  298 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+1 warning generated.
+In file included from SkeletalAnimation/SkeletalModel.cpp:1:
+In file included from SkeletalAnimation/SkeletalModel.h:3:
+In file included from SkeletalAnimation/Types.h:5:
+In file included from vendor/glm/glm/ext.hpp:237:
+In file included from vendor/glm/glm/./gtx/string_cast.hpp:52:
+vendor/glm/glm/./gtx/string_cast.inl:34:9: warning: 'vsprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead. [-Wdeprecated-declarations]
+   34 |                         std::vsprintf(text, msg, list);
+      |                              ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:298:1: note: 'vsprintf' has been explicitly marked deprecated here
+  298 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+1 warning generated.
+In file included from tests/sweep_checks.cpp:24:
+In file included from ./SkeletalAnimation/SkinSweep.h:36:
+In file included from ./SkeletalAnimation/SkeletalModel.h:3:
+In file included from ./SkeletalAnimation/Types.h:5:
+In file included from vendor/glm/glm/ext.hpp:237:
+In file included from vendor/glm/glm/./gtx/string_cast.hpp:52:
+vendor/glm/glm/./gtx/string_cast.inl:34:9: warning: 'vsprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead. [-Wdeprecated-declarations]
+   34 |                         std::vsprintf(text, msg, list);
+      |                              ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:298:1: note: 'vsprintf' has been explicitly marked deprecated here
+  298 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+1 warning generated.
+In file included from SkeletalAnimation/SkeletalModel.cpp:1:
+In file included from SkeletalAnimation/SkeletalModel.h:3:
+In file included from SkeletalAnimation/Types.h:5:
+In file included from vendor/glm/glm/ext.hpp:237:
+In file included from vendor/glm/glm/./gtx/string_cast.hpp:52:
+vendor/glm/glm/./gtx/string_cast.inl:34:9: warning: 'vsprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead. [-Wdeprecated-declarations]
+   34 |                         std::vsprintf(text, msg, list);
+      |                              ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:298:1: note: 'vsprintf' has been explicitly marked deprecated here
+  298 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+1 warning generated.
+In file included from SkeletalAnimation/SkeletalModelSerializer.cpp:3:
+In file included from SkeletalAnimation/SkeletalModel.h:3:
+In file included from SkeletalAnimation/Types.h:5:
+In file included from vendor/glm/glm/ext.hpp:237:
+In file included from vendor/glm/glm/./gtx/string_cast.hpp:52:
+vendor/glm/glm/./gtx/string_cast.inl:34:9: warning: 'vsprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead. [-Wdeprecated-declarations]
+   34 |                         std::vsprintf(text, msg, list);
+      |                              ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:298:1: note: 'vsprintf' has been explicitly marked deprecated here
+  298 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+1 warning generated.
+In file included from SkeletalAnimation/SkinSweep.cpp:1:
+In file included from ./SkeletalAnimation/SkinSweep.h:36:
+In file included from ./SkeletalAnimation/SkeletalModel.h:3:
+In file included from ./SkeletalAnimation/Types.h:5:
+In file included from vendor/glm/glm/ext.hpp:237:
+In file included from vendor/glm/glm/./gtx/string_cast.hpp:52:
+vendor/glm/glm/./gtx/string_cast.inl:34:9: warning: 'vsprintf' is deprecated: This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead. [-Wdeprecated-declarations]
+   34 |                         std::vsprintf(text, msg, list);
+      |                              ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/_stdio.h:298:1: note: 'vsprintf' has been explicitly marked deprecated here
+  298 | __deprecated_msg("This function is provided for compatibility reasons only.  Due to security concerns inherent in the design of sprintf(3), it is highly recommended that you use vsnprintf(3) instead.")
+      | ^
+/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/cdefs.h:227:48: note: expanded from macro '__deprecated_msg'
+  227 |         #define __deprecated_msg(_msg) __attribute__((__deprecated__(_msg)))
+      |                                                       ^
+1 warning generated.
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.hub7gauVF8: Operation not permitted

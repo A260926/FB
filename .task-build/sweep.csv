@@ -1,0 +1,3 @@
+status,mesh,delta,time_tolerance,interval_lo,interval_hi,witness_time,distance,tri_a,tri_b,vertex_a0,vertex_a1,vertex_a2,vertex_b0,vertex_b1,vertex_b2,bary_a0,bary_a1,bary_a2,bary_b0,bary_b1,bary_b2,point_a_x,point_a_y,point_a_z,point_b_x,point_b_y,point_b_z,work_pose,work_bound,work_dist,work_total
+Hit,0,0.05,1e-05,0.487174987793,0.487182617188,0.487182617188,0.0499897762109,0,1,0,1,2,3,4,5,1,0,0,0.119255997456,0.452172573972,0.428571428571,0.998749729549,0,0.0499897762109,0.998749729549,4.4408920985e-16,0,31,390,403,824
+Clear,0,1e-05,1e-05,0,1,,,,,,,,,,,,,,,,,,,,,,,24,299,312,635
