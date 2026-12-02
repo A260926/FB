@@ -35,6 +35,7 @@ documented) [here](command.md).**
 | [sf_open, sf_wchar_open](#open)                                                                             | File open functions.                           |
 | [sf_open_fd](#open_fd)                                                                                      | Open sound file using file descriptor.         |
 | [sf_open_virtual](#open_virtual)                                                                            | Open sound file using virtual API.             |
+| [sf_open_sds_capture](#open_sds_capture)                                                                    | Open a raw MIDI SDS wire capture for reading.  |
 | [sf_format_check](#check)                                                                                   | Validate sound file info.                      |
 | [sf_seek](#seek)                                                                                            | Seek position in sound file.                   |
 | [sf_command](command.md)                                                                                    | Command interface.                             |
@@ -300,6 +301,42 @@ typedef sf_count_t  (*sf_vio_tell)        (void *user_data) ;
 ```
 
 Return the current position of the virtual file context.
+
+### SDS Wire Capture Open Function {#open_sds_capture}
+
+```c
+SNDFILE*    sf_open_sds_capture (const char *path, SF_VIRTUAL_IO *sfvirtual, int mode, SF_INFO *sfinfo, void *user_data) ;
+```
+
+Opens a raw MIDI Sample Dump Standard (SDS) byte capture for reading. A
+capture contains exactly one SDS dump header SysEx followed by its data
+packet SysEx messages, recorded straight off the wire without timestamps.
+Use this instead of [sf_open()](#open) or [sf_open_virtual()](#open_virtual),
+which both assume the canonical packet-free SDS layout produced by the
+library's own writer.
+
+Exactly one of `path` and `sfvirtual` must be non-NULL. Pass a path for the
+file interface (the `user_data` argument is ignored) or an SF_VIRTUAL_IO
+table plus `user_data` for an in-memory capture. The function is read-only;
+any mode other than SFM_READ fails.
+
+System Real-Time bytes (0xF8..0xFF) are transparent both inside and outside
+the SysEx messages: they neither count towards SysEx data length nor enter
+the SDS checksum. A data packet is only accepted when its device number
+matches the dump header, its 7-bit packet number follows the strict order
+(wrapping 127 -> 0) and its checksum is correct. An identical retransmission
+of the most recently accepted packet is consumed without adding another
+stretch of PCM; a previous-number packet with different data, an unexpected
+number, a bad checksum, or an EOF before the header's declared valid sample
+count fails the open. On failure, the SFC_GET_LOG_INFO text names the first
+undeterminable logical sample frame, the raw file byte offset and the
+expected packet number; the offset is a byte position, never a wall time.
+
+The returned SNDFILE is an ordinary read-only handle. The four PCM read
+entry points and sf_seek() all operate on one logical, strictly ordered mono
+frame sequence, cropped to the header's valid sample count so that tail
+padding never becomes PCM. The default SDS read and write paths are
+unchanged.
 
 ## Format Check Function {#chek}
 

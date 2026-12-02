@@ -436,6 +436,11 @@ typedef struct sf_private_tag
 										**	container format specific data.
 										*/
 
+	/* Set before file type detection so that the SDS codec parses a raw
+	** MIDI byte capture rather than the canonical packet-free layout.
+	*/
+	int				sds_capture ;
+
 	void			*codec_data ;		/*	This is a pointer to dynamically allocated file
 										**	codec format specific data.
 										*/
@@ -718,6 +723,9 @@ enum
 	SFE_MPC_NO_MARKER,
 
 	SFE_MPEG_BAD_SAMPLERATE,
+
+	SFE_SDS_CAPTURE_BAD_PACKET,
+	SFE_SDS_CAPTURE_TRUNCATED,
 
 	SFE_MAX_ERROR			/* This must be last in list. */
 } ;

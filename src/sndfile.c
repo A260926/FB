@@ -242,6 +242,8 @@ ErrorStruct SndfileErrors [] =
 
 	{	SFE_SDS_NOT_SDS			, "Error : not an SDS file." },
 	{	SFE_SDS_BAD_BIT_WIDTH	, "Error : bad bit width for SDS file." },
+	{	SFE_SDS_CAPTURE_BAD_PACKET, "Error : SDS capture contains an unexpected, mismatched or corrupt data packet." },
+	{	SFE_SDS_CAPTURE_TRUNCATED, "Error : SDS capture ended before the header's declared number of valid samples." },
 
 	{	SFE_SD2_FD_DISALLOWED	, "Error : cannot open SD2 file without a file name." },
 	{	SFE_SD2_BAD_DATA_OFFSET	, "Error : bad data offset." },
@@ -512,6 +514,81 @@ sf_open_virtual	(SF_VIRTUAL_IO *sfvirtual, int mode, SF_INFO *sfinfo, void *user
 
 	return psf_open_file (psf, sfinfo) ;
 } /* sf_open_virtual */
+
+SNDFILE*
+sf_open_sds_capture	(const char *path, SF_VIRTUAL_IO *sfvirtual, int mode, SF_INFO *sfinfo, void *user_data)
+{	SF_PRIVATE 	*psf ;
+
+	if (mode != SFM_READ)
+	{	sf_errno = SFE_BAD_OPEN_MODE ;
+		return NULL ;
+		} ;
+
+	if ((path == NULL) == (sfvirtual == NULL))
+	{	/* Exactly one of the two interfaces must be given. */
+		sf_errno = SFE_BAD_VIRTUAL_IO ;
+		snprintf (sf_parselog, sizeof (sf_parselog),
+			"sf_open_sds_capture requires either a file path or an SF_VIRTUAL_IO struct.\n") ;
+		return NULL ;
+		} ;
+
+	if ((psf = psf_allocate ()) == NULL)
+	{	sf_errno = SFE_MALLOC_FAILED ;
+		return NULL ;
+		} ;
+
+	psf_init_files (psf) ;
+
+	if (path != NULL)
+	{	/* File interface. */
+		psf_log_printf (psf, "File : %s\n", path) ;
+
+		if (psf_copy_filename (psf, path) != 0)
+		{	sf_errno = psf->error ;
+			psf_close (psf) ;
+			return NULL ;
+			} ;
+
+		psf->file.mode = mode ;
+		psf->error = psf_fopen (psf) ;
+		}
+	else
+	{	/* Virtual (memory) interface. */
+		if (sfvirtual->get_filelen == NULL)
+		{	sf_errno = SFE_BAD_VIRTUAL_IO ;
+			snprintf (sf_parselog, sizeof (sf_parselog), "Bad vio_get_filelen in SF_VIRTUAL_IO struct.\n") ;
+			psf_close (psf) ;
+			return NULL ;
+			} ;
+
+		if (sfvirtual->seek == NULL || sfvirtual->tell == NULL)
+		{	sf_errno = SFE_BAD_VIRTUAL_IO ;
+			snprintf (sf_parselog, sizeof (sf_parselog), "Bad vio_seek / vio_tell in SF_VIRTUAL_IO struct.\n") ;
+			psf_close (psf) ;
+			return NULL ;
+			} ;
+
+		if (sfvirtual->read == NULL)
+		{	sf_errno = SFE_BAD_VIRTUAL_IO ;
+			snprintf (sf_parselog, sizeof (sf_parselog), "Bad vio_read in SF_VIRTUAL_IO struct.\n") ;
+			psf_close (psf) ;
+			return NULL ;
+			} ;
+
+		psf->virtual_io = SF_TRUE ;
+		psf->vio = *sfvirtual ;
+		psf->vio_user_data = user_data ;
+
+		psf->file.mode = mode ;
+		} ;
+
+	/* Must be set before file type detection so that sds_open() parses
+	** the raw MIDI byte capture instead of the canonical SDS layout.
+	*/
+	psf->sds_capture = SF_TRUE ;
+
+	return psf_open_file (psf, sfinfo) ;
+} /* sf_open_sds_capture */
 
 int
 sf_close	(SNDFILE *sndfile)
@@ -3132,10 +3209,19 @@ psf_open_file (SF_PRIVATE *psf, SF_INFO *sfinfo)
 		}
 	else if ((SF_CONTAINER (psf->sf.format)) != SF_FORMAT_RAW)
 	{	/* If type RAW has not been specified then need to figure out file type. */
-		psf->sf.format = guess_file_type (psf) ;
+		if (psf->sds_capture)
+		{	/* A wire capture may open with transparent Real-Time bytes,
+			** so magic-number sniffing is unreliable; the SDS codec
+			** validates the header itself and fails on a bad marker.
+			*/
+			psf->sf.format = SF_FORMAT_SDS ;
+			}
+		else
+		{	psf->sf.format = guess_file_type (psf) ;
 
-		if (psf->sf.format == 0)
-			psf->sf.format = format_from_extension (psf) ;
+			if (psf->sf.format == 0)
+				psf->sf.format = format_from_extension (psf) ;
+			} ;
 		} ;
 
 	/* Prevent unnecessary seeks */
