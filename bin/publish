@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+
+yarn build-lib
+cp README.md modules/react-arborist/README.md
+(cd modules/react-arborist && npm publish "$@")
