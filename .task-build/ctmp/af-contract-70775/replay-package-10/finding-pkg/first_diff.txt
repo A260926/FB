@@ -1,0 +1,13 @@
+caseid=fixed-00-base-b
+seed=3016
+archetype=base-b-nested-float
+category=ret
+direction=call
+signal=0
+identity=RBX
+first_diff_path=RET/RBB/RBX offset leaf
+want=36875000
+got=00000000
+detail=-
+toolchain=cc
+repo_root=/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo

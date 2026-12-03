@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '.task-build/dev/camp9e/cases/004-fixed-03-class-split/worker'
+relocations:     []
+...

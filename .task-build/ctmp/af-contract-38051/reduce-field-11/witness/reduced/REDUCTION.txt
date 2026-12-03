@@ -1,0 +1,8 @@
+ABI-FUZZ REDUCTION case=fixed-00-base-b seed=3016
+BASELINE category=ret direction=call signo=0 identity=RBX path=RBX
+STEP 1 round=1 replays=2 ACCEPT delete parameter P0 [cat=ret dir=call id=RBX]
+STEP 2 round=2 replays=3 ACCEPT delete parameter P1 [cat=ret dir=call id=RBX]
+try round=3 replays=4 REJECT delete struct RBB field RBX [got cat=ret dir=call signo=0 id=RBX]
+STEP 3 round=3 replays=5 ACCEPT delete struct RBB field RBA [cat=ret dir=call id=RBX]
+NEIGHBORHOOD_EXHAUSTED no acceptable move remains
+REDUCE_COMPLETE steps=3 replays=5 rounds=4 stopped=0 final_category=ret final_direction=call final_identity=RBX

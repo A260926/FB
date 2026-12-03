@@ -1,0 +1,18 @@
+caseid=fixed-08-zero-param-scalar
+seed=3016
+archetype=zero-param-scalar
+category=compile
+direction=both
+signal=0
+identity=-
+first_diff_path=compile
+want=-
+got=-
+detail=compiler exit=1:  parameter name in a function definition is a C23 extension [-Wc23-extensions]
+.task-build/dev/camp9d/cases/009-fixed-08-zero-param-scalar/af_worker.c:86:44: error: too few arguments to function call, expected 2, have 1
+   86 |     af_rc_cl.v = af_closure_adapter(af_code);
+      |                  ~~~~~~~~~~~~~~~~~~        ^
+.task-build/dev/camp9d/cases/009-fixed-08-zero-param-scalar/af_worker.c:46:15: note: 'af_closure_adapter' declared here
+   46 | static af_R_t af_closure_adapter(void *
+toolchain=cc
+repo_root=/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo

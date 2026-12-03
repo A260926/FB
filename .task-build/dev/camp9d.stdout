@@ -1,0 +1,11 @@
+CASE 001/9 fixed-00-base-b            layout dir=both id=BA P1/BB/BA/BA missing layout evidence (native=1 ffi=0)
+CASE 002/9 fixed-01-hfa-float4        ok
+CASE 003/9 fixed-02-hfa-double2       ok
+CASE 004/9 fixed-03-class-split       ok
+CASE 005/9 fixed-04-mixed-nested      layout dir=both id=iINNER P0/iMIX/iINNER/iINNER missing layout evidence (native=1 ffi=0)
+CASE 006/9 fixed-05-tail-padding      layout dir=both id=TIN P0/TAIL/TIN/TIN missing layout evidence (native=1 ffi=0)
+CASE 007/9 fixed-06-register-exhaust-12 ok
+CASE 008/9 fixed-07-big-return        ok
+CASE 009/9 fixed-08-zero-param-scalar compile dir=both id=- compile
+CAMPAIGN_SUMMARY seed=3016 cases=9 ok=5 findings=4 compile_fail=1 errors=0
+ABI_FUZZ_CAMPAIGN_DONE out=.task-build/dev/camp9d cases=9 ok=5 findings=4

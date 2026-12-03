@@ -1,0 +1,17 @@
+caseid=fixed-03-class-split
+seed=3016
+archetype=class-split-ff-ii
+category=compile
+direction=both
+signal=0
+identity=-
+first_diff_path=compile
+want=-
+got=-
+detail=compiler exit=1: clang: error: no such file or directory: '.task-build/dev/camp9c/cases/004-fixed-03-class-split/af_native.c'
+clang: error: no such file or directory: '.task-build/dev/camp9c/cases/004-fixed-03-class-split/af_worker.c'
+clang: error: no such file or directory: '/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo/.task-build/.task-build/ffi/.libs/libffi.a'
+clang: error: no input files
+
+toolchain=cc
+repo_root=/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo/.task-build

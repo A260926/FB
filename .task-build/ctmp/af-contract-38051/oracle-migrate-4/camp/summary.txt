@@ -1,0 +1,1 @@
+CAMPAIGN_SUMMARY seed=777 cases=9 ok=9 findings=0 compile_fail=0 errors=0

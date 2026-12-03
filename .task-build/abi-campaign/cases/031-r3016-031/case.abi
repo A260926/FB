@@ -1,0 +1,9 @@
+ABI-FUZZ-CASE 1
+DIRECTION both
+seed 3016
+caseid r3016-031
+archetype random-bucket0
+host arm64-Darwin
+NODE L0 LEAF int8_t
+RET L0
+RULE L0 CONST - - 0 0000000000000010

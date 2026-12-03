@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '.task-build/dev/camp9e/cases/002-fixed-01-hfa-float4/worker'
+relocations:     []
+...

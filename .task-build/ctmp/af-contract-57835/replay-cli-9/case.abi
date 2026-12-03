@@ -1,0 +1,9 @@
+ABI-FUZZ-CASE 1
+DIRECTION both
+seed 3016
+caseid fixed-08-zero-param-scalar
+archetype zero-param-scalar
+host arm64-Darwin
+NODE ZRET LEAF int32_t
+RET ZRET
+RULE ZRET CONST - - 0 0000000012345678

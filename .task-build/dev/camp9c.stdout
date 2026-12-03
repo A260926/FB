@@ -1,0 +1,11 @@
+CASE 001/9 fixed-00-base-b            compile dir=both id=- compile
+CASE 002/9 fixed-01-hfa-float4        compile dir=both id=- compile
+CASE 003/9 fixed-02-hfa-double2       compile dir=both id=- compile
+CASE 004/9 fixed-03-class-split       compile dir=both id=- compile
+CASE 005/9 fixed-04-mixed-nested      compile dir=both id=- compile
+CASE 006/9 fixed-05-tail-padding      compile dir=both id=- compile
+CASE 007/9 fixed-06-register-exhaust-12 compile dir=both id=- compile
+CASE 008/9 fixed-07-big-return        compile dir=both id=- compile
+CASE 009/9 fixed-08-zero-param-scalar compile dir=both id=- compile
+CAMPAIGN_SUMMARY seed=3016 cases=9 ok=0 findings=9 compile_fail=9 errors=0
+ABI_FUZZ_CAMPAIGN_DONE out=.task-build/dev/camp9c cases=9 ok=0 findings=9

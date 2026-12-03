@@ -1,0 +1,168 @@
+/* AUTO-GENERATED native unit for case r2026-020. */
+#include "af_types.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+
+/* Layout facts come solely from the C compiler:
+ * sizeof, _Alignof and offsetof.  libffi offsets are computed
+ * separately by the worker and compared by the oracle. */
+void af_native_dump_layout(FILE *f) {
+    fprintf(f, "AFNATIVE_LAYOUT_BEGIN\n");
+    fprintf(f, "NL S8 %zu %u\n", (size_t)sizeof(af_t_S8), (unsigned)_Alignof(af_t_S8));
+    fprintf(f, "NL S7 %zu %u\n", (size_t)sizeof(af_t_S7), (unsigned)_Alignof(af_t_S7));
+    fprintf(f, "NL S21 %zu %u\n", (size_t)sizeof(af_t_S21), (unsigned)_Alignof(af_t_S21));
+    fprintf(f, "NL S12 %zu %u\n", (size_t)sizeof(af_t_S12), (unsigned)_Alignof(af_t_S12));
+    fprintf(f, "NL S16 %zu %u\n", (size_t)sizeof(af_t_S16), (unsigned)_Alignof(af_t_S16));
+    fprintf(f, "NL S36 %zu %u\n", (size_t)sizeof(af_t_S36), (unsigned)_Alignof(af_t_S36));
+    fprintf(f, "NL S26 %zu %u\n", (size_t)sizeof(af_t_S26), (unsigned)_Alignof(af_t_S26));
+    fprintf(f, "NL S32 %zu %u\n", (size_t)sizeof(af_t_S32), (unsigned)_Alignof(af_t_S32));
+    fprintf(f, "NL S43 %zu %u\n", (size_t)sizeof(af_t_S43), (unsigned)_Alignof(af_t_S43));
+    fprintf(f, "NL S45 %zu %u\n", (size_t)sizeof(af_t_S45), (unsigned)_Alignof(af_t_S45));
+    fprintf(f, "NL S53 %zu %u\n", (size_t)sizeof(af_t_S53), (unsigned)_Alignof(af_t_S53));
+    fprintf(f, "NL S55 %zu %u\n", (size_t)sizeof(af_t_S55), (unsigned)_Alignof(af_t_S55));
+    fprintf(f, "NL S70 %zu %u\n", (size_t)sizeof(af_t_S70), (unsigned)_Alignof(af_t_S70));
+    fprintf(f, "NL S63 %zu %u\n", (size_t)sizeof(af_t_S63), (unsigned)_Alignof(af_t_S63));
+    fprintf(f, "NL S68 %zu %u\n", (size_t)sizeof(af_t_S68), (unsigned)_Alignof(af_t_S68));
+    fprintf(f, "NL S73 %zu %u\n", (size_t)sizeof(af_t_S73), (unsigned)_Alignof(af_t_S73));
+    fprintf(f, "NL S80 %zu %u\n", (size_t)sizeof(af_t_S80), (unsigned)_Alignof(af_t_S80));
+    fprintf(f, "NL S76 %zu %u\n", (size_t)sizeof(af_t_S76), (unsigned)_Alignof(af_t_S76));
+    fprintf(f, "NL S91 %zu %u\n", (size_t)sizeof(af_t_S91), (unsigned)_Alignof(af_t_S91));
+    fprintf(f, "NO P0/S8/L0 %zu\n", (size_t)offsetof(af_t_S8, f_L0));
+    fprintf(f, "NO P0/S8/L1 %zu\n", (size_t)offsetof(af_t_S8, f_L1));
+    fprintf(f, "NO P0/S8/L2 %zu\n", (size_t)offsetof(af_t_S8, f_L2));
+    fprintf(f, "NO P0/S8/L3 %zu\n", (size_t)offsetof(af_t_S8, f_L3));
+    fprintf(f, "NO P0/S8/S7/L4 %zu\n", (size_t)offsetof(af_t_S8, f_S7.f_L4));
+    fprintf(f, "NO P0/S8/S7/L5 %zu\n", (size_t)offsetof(af_t_S8, f_S7.f_L5));
+    fprintf(f, "NO P0/S8/S7/L6 %zu\n", (size_t)offsetof(af_t_S8, f_S7.f_L6));
+    fprintf(f, "NO P1/S21/A13[0]/S12/L9 %zu\n", (size_t)offsetof(af_t_S21, f_A13[0].f_L9));
+    fprintf(f, "NO P1/S21/A13[0]/S12/L10 %zu\n", (size_t)offsetof(af_t_S21, f_A13[0].f_L10));
+    fprintf(f, "NO P1/S21/A13[0]/S12/L11 %zu\n", (size_t)offsetof(af_t_S21, f_A13[0].f_L11));
+    fprintf(f, "NO P1/S21/A13[1]/S12/L9 %zu\n", (size_t)offsetof(af_t_S21, f_A13[1].f_L9));
+    fprintf(f, "NO P1/S21/A13[1]/S12/L10 %zu\n", (size_t)offsetof(af_t_S21, f_A13[1].f_L10));
+    fprintf(f, "NO P1/S21/A13[1]/S12/L11 %zu\n", (size_t)offsetof(af_t_S21, f_A13[1].f_L11));
+    fprintf(f, "NO P1/S21/A17[0]/S16/A15[0]/L14 %zu\n", (size_t)offsetof(af_t_S21, f_A17[0].f_A15[0]));
+    fprintf(f, "NO P1/S21/A17[0]/S16/A15[1]/L14 %zu\n", (size_t)offsetof(af_t_S21, f_A17[0].f_A15[1]));
+    fprintf(f, "NO P1/S21/A17[0]/S16/A15[2]/L14 %zu\n", (size_t)offsetof(af_t_S21, f_A17[0].f_A15[2]));
+    fprintf(f, "NO P1/S21/L18 %zu\n", (size_t)offsetof(af_t_S21, f_L18));
+    fprintf(f, "NO P1/S21/L19 %zu\n", (size_t)offsetof(af_t_S21, f_L19));
+    fprintf(f, "NO P1/S21/L20 %zu\n", (size_t)offsetof(af_t_S21, f_L20));
+    fprintf(f, "NO P3/S36/A27[0]/S26/L23 %zu\n", (size_t)offsetof(af_t_S36, f_A27[0].f_L23));
+    fprintf(f, "NO P3/S36/A27[0]/S26/L24 %zu\n", (size_t)offsetof(af_t_S36, f_A27[0].f_L24));
+    fprintf(f, "NO P3/S36/A27[0]/S26/L25 %zu\n", (size_t)offsetof(af_t_S36, f_A27[0].f_L25));
+    fprintf(f, "NO P3/S36/A27[1]/S26/L23 %zu\n", (size_t)offsetof(af_t_S36, f_A27[1].f_L23));
+    fprintf(f, "NO P3/S36/A27[1]/S26/L24 %zu\n", (size_t)offsetof(af_t_S36, f_A27[1].f_L24));
+    fprintf(f, "NO P3/S36/A27[1]/S26/L25 %zu\n", (size_t)offsetof(af_t_S36, f_A27[1].f_L25));
+    fprintf(f, "NO P3/S36/L28 %zu\n", (size_t)offsetof(af_t_S36, f_L28));
+    fprintf(f, "NO P3/S36/S32/L29 %zu\n", (size_t)offsetof(af_t_S36, f_S32.f_L29));
+    fprintf(f, "NO P3/S36/S32/L30 %zu\n", (size_t)offsetof(af_t_S36, f_S32.f_L30));
+    fprintf(f, "NO P3/S36/S32/L31 %zu\n", (size_t)offsetof(af_t_S36, f_S32.f_L31));
+    fprintf(f, "NO P3/S36/A34[0]/L33 %zu\n", (size_t)offsetof(af_t_S36, f_A34[0]));
+    fprintf(f, "NO P3/S36/A34[1]/L33 %zu\n", (size_t)offsetof(af_t_S36, f_A34[1]));
+    fprintf(f, "NO P3/S36/L35 %zu\n", (size_t)offsetof(af_t_S36, f_L35));
+    fprintf(f, "NO P4/S43/L37 %zu\n", (size_t)offsetof(af_t_S43, f_L37));
+    fprintf(f, "NO P4/S43/L38 %zu\n", (size_t)offsetof(af_t_S43, f_L38));
+    fprintf(f, "NO P4/S43/L39 %zu\n", (size_t)offsetof(af_t_S43, f_L39));
+    fprintf(f, "NO P4/S43/A41[0]/L40 %zu\n", (size_t)offsetof(af_t_S43, f_A41[0]));
+    fprintf(f, "NO P4/S43/A41[1]/L40 %zu\n", (size_t)offsetof(af_t_S43, f_A41[1]));
+    fprintf(f, "NO P4/S43/A41[2]/L40 %zu\n", (size_t)offsetof(af_t_S43, f_A41[2]));
+    fprintf(f, "NO P4/S43/A41[3]/L40 %zu\n", (size_t)offsetof(af_t_S43, f_A41[3]));
+    fprintf(f, "NO P4/S43/L42 %zu\n", (size_t)offsetof(af_t_S43, f_L42));
+    fprintf(f, "NO P5/S45/L44 %zu\n", (size_t)offsetof(af_t_S45, f_L44));
+    fprintf(f, "NO P7/S53/L47 %zu\n", (size_t)offsetof(af_t_S53, f_L47));
+    fprintf(f, "NO P7/S53/L48 %zu\n", (size_t)offsetof(af_t_S53, f_L48));
+    fprintf(f, "NO P7/S53/L49 %zu\n", (size_t)offsetof(af_t_S53, f_L49));
+    fprintf(f, "NO P7/S53/A51[0]/L50 %zu\n", (size_t)offsetof(af_t_S53, f_A51[0]));
+    fprintf(f, "NO P7/S53/A51[1]/L50 %zu\n", (size_t)offsetof(af_t_S53, f_A51[1]));
+    fprintf(f, "NO P7/S53/A51[2]/L50 %zu\n", (size_t)offsetof(af_t_S53, f_A51[2]));
+    fprintf(f, "NO P7/S53/A51[3]/L50 %zu\n", (size_t)offsetof(af_t_S53, f_A51[3]));
+    fprintf(f, "NO P7/S53/L52 %zu\n", (size_t)offsetof(af_t_S53, f_L52));
+    fprintf(f, "NO P8/S55/L54 %zu\n", (size_t)offsetof(af_t_S55, f_L54));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A57[0]/L56 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A57[0]));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A57[1]/L56 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A57[1]));
+    fprintf(f, "NO P9/S70/A64[0]/S63/L58 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_L58));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A60[0]/L59 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A60[0]));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A60[1]/L59 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A60[1]));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A60[2]/L59 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A60[2]));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A62[0]/L61 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A62[0]));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A62[1]/L61 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A62[1]));
+    fprintf(f, "NO P9/S70/A64[0]/S63/A62[2]/L61 %zu\n", (size_t)offsetof(af_t_S70, f_A64[0].f_A62[2]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A57[0]/L56 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A57[0]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A57[1]/L56 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A57[1]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/L58 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_L58));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A60[0]/L59 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A60[0]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A60[1]/L59 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A60[1]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A60[2]/L59 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A60[2]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A62[0]/L61 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A62[0]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A62[1]/L61 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A62[1]));
+    fprintf(f, "NO P9/S70/A64[1]/S63/A62[2]/L61 %zu\n", (size_t)offsetof(af_t_S70, f_A64[1].f_A62[2]));
+    fprintf(f, "NO P9/S70/L65 %zu\n", (size_t)offsetof(af_t_S70, f_L65));
+    fprintf(f, "NO P9/S70/S68/L66 %zu\n", (size_t)offsetof(af_t_S70, f_S68.f_L66));
+    fprintf(f, "NO P9/S70/S68/L67 %zu\n", (size_t)offsetof(af_t_S70, f_S68.f_L67));
+    fprintf(f, "NO P9/S70/L69 %zu\n", (size_t)offsetof(af_t_S70, f_L69));
+    fprintf(f, "NO P10/S73/A72[0]/L71 %zu\n", (size_t)offsetof(af_t_S73, f_A72[0]));
+    fprintf(f, "NO P11/S80/S76/A75[0]/L74 %zu\n", (size_t)offsetof(af_t_S80, f_S76.f_A75[0]));
+    fprintf(f, "NO P11/S80/S76/A75[1]/L74 %zu\n", (size_t)offsetof(af_t_S80, f_S76.f_A75[1]));
+    fprintf(f, "NO P11/S80/S76/A75[2]/L74 %zu\n", (size_t)offsetof(af_t_S80, f_S76.f_A75[2]));
+    fprintf(f, "NO P11/S80/A78[0]/L77 %zu\n", (size_t)offsetof(af_t_S80, f_A78[0]));
+    fprintf(f, "NO P11/S80/L79 %zu\n", (size_t)offsetof(af_t_S80, f_L79));
+    fprintf(f, "NO RET/S91/A82[0]/L81 %zu\n", (size_t)offsetof(af_t_S91, f_A82[0]));
+    fprintf(f, "NO RET/S91/A82[1]/L81 %zu\n", (size_t)offsetof(af_t_S91, f_A82[1]));
+    fprintf(f, "NO RET/S91/A82[2]/L81 %zu\n", (size_t)offsetof(af_t_S91, f_A82[2]));
+    fprintf(f, "NO RET/S91/A84[0]/L83 %zu\n", (size_t)offsetof(af_t_S91, f_A84[0]));
+    fprintf(f, "NO RET/S91/A84[1]/L83 %zu\n", (size_t)offsetof(af_t_S91, f_A84[1]));
+    fprintf(f, "NO RET/S91/L85 %zu\n", (size_t)offsetof(af_t_S91, f_L85));
+    fprintf(f, "NO RET/S91/L86 %zu\n", (size_t)offsetof(af_t_S91, f_L86));
+    fprintf(f, "NO RET/S91/A88[0]/L87 %zu\n", (size_t)offsetof(af_t_S91, f_A88[0]));
+    fprintf(f, "NO RET/S91/A88[1]/L87 %zu\n", (size_t)offsetof(af_t_S91, f_A88[1]));
+    fprintf(f, "NO RET/S91/A88[2]/L87 %zu\n", (size_t)offsetof(af_t_S91, f_A88[2]));
+    fprintf(f, "NO RET/S91/A88[3]/L87 %zu\n", (size_t)offsetof(af_t_S91, f_A88[3]));
+    fprintf(f, "NO RET/S91/A90[0]/L89 %zu\n", (size_t)offsetof(af_t_S91, f_A90[0]));
+    fprintf(f, "NO RET/S91/A90[1]/L89 %zu\n", (size_t)offsetof(af_t_S91, f_A90[1]));
+    fprintf(f, "NO RET/S91/A90[2]/L89 %zu\n", (size_t)offsetof(af_t_S91, f_A90[2]));
+    fprintf(f, "AFNATIVE_LAYOUT_END\n");
+}
+
+af_arg_P0_t af_obs_P0;
+af_arg_P1_t af_obs_P1;
+af_arg_P2_t af_obs_P2;
+af_arg_P3_t af_obs_P3;
+af_arg_P4_t af_obs_P4;
+af_arg_P5_t af_obs_P5;
+af_arg_P6_t af_obs_P6;
+af_arg_P7_t af_obs_P7;
+af_arg_P8_t af_obs_P8;
+af_arg_P9_t af_obs_P9;
+af_arg_P10_t af_obs_P10;
+af_arg_P11_t af_obs_P11;
+
+af_R_t af_native_fn(af_arg_P0_t p_P0, af_arg_P1_t p_P1, af_arg_P2_t p_P2, af_arg_P3_t p_P3, af_arg_P4_t p_P4, af_arg_P5_t p_P5, af_arg_P6_t p_P6, af_arg_P7_t p_P7, af_arg_P8_t p_P8, af_arg_P9_t p_P9, af_arg_P10_t p_P10, af_arg_P11_t p_P11) {
+    af_obs_P0 = p_P0;
+    af_obs_P1 = p_P1;
+    af_obs_P2 = p_P2;
+    af_obs_P3 = p_P3;
+    af_obs_P4 = p_P4;
+    af_obs_P5 = p_P5;
+    af_obs_P6 = p_P6;
+    af_obs_P7 = p_P7;
+    af_obs_P8 = p_P8;
+    af_obs_P9 = p_P9;
+    af_obs_P10 = p_P10;
+    af_obs_P11 = p_P11;
+    af_R_t af_r;
+    af_r.f_A82[0] = (uint64_t)(p_P3.f_S32.f_L30);
+    af_r.f_A82[1] = (uint64_t)((p_P11.f_A78[0]) + (p_P9.f_A64[0].f_A62[0]));
+    af_r.f_A82[2] = (uint64_t)((p_P7.f_A51[1]) + (2));
+    af_r.f_A84[0] = (double)((p_P9.f_L69) + (p_P3.f_A27[1].f_L24));
+    af_r.f_A84[1] = (double)(p_P9.f_A64[1].f_A57[0]);
+    af_r.f_L85 = (uint64_t)((p_P9.f_A64[0].f_A60[1]) + (2));
+    af_r.f_L86 = (double)(p_P6);
+    af_r.f_A88[0] = (float)((p_P11.f_S76.f_A75[0]) + (2));
+    af_r.f_A88[1] = (float)((p_P1.f_A17[0].f_A15[2]) + (1));
+    af_r.f_A88[2] = (float)((p_P6) + (p_P7.f_A51[3]));
+    af_r.f_A88[3] = (float)((p_P9.f_A64[1].f_A57[0]) + (p_P4.f_L38));
+    af_r.f_A90[0] = (int32_t)((p_P1.f_A13[1].f_L11) + (3));
+    af_r.f_A90[1] = (int32_t)(p_P9.f_A64[1].f_A57[0]);
+    af_r.f_A90[2] = (int32_t)((p_P3.f_S32.f_L30) + (p_P9.f_A64[1].f_A62[2]));
+    return af_r;
+}

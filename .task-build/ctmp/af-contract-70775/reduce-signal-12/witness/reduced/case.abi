@@ -1,0 +1,10 @@
+ABI-FUZZ-CASE 1
+DIRECTION both
+seed 3016
+caseid fixed-00-base-b
+archetype base-b-nested-float
+host arm64-Darwin
+NODE RBA2 LEAF float
+NODE RBB STRUCT 1 RBA2
+RET RBB
+RULE RBA2 CONST - - 0 0000000000000000

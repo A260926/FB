@@ -1,0 +1,4 @@
+ABI-FUZZ REDUCTION case=fixed-00-base-b seed=3016
+BASELINE category=ok direction=both signo=0 identity=- path=-
+RESULT no failure on baseline replay; nothing to reduce
+REDUCE_COMPLETE steps=0 replays=1 rounds=0 stopped=2 final_category=ok final_direction=both final_identity=-

@@ -1,0 +1,13 @@
+caseid=fixed-00-base-b
+seed=3016
+archetype=base-b-nested-float
+category=layout
+direction=both
+signal=0
+identity=BA
+first_diff_path=P1/BB/BA/BA missing layout evidence (native=1 ffi=0)
+want=-
+got=-
+detail=-
+toolchain=cc
+repo_root=/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo

@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '.task-build/abi-campaign/cases/011-r3016-011/worker'
+relocations:     []
+...

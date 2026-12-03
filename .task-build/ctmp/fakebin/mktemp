@@ -1,0 +1,11 @@
+#!/bin/sh
+# Sandbox-only shim for task_support/run.sh's `mktemp` call: the Seatbelt
+# profile in this agent session denies writes to the system user temp dir
+# that macOS BSD mktemp selects.  Hand the caller a log file inside the
+# writable repository build tree.  This file is build output, not part of
+# the delivered testsuite.
+d="${AF_MKTEMP_DIR:-$PWD/.task-build/ctmp}"
+mkdir -p "$d" || exit 1
+f="$d/runsh-output.$$.log"
+: > "$f" || exit 1
+echo "$f"

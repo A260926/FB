@@ -1,0 +1,11 @@
+CASE 001/9 fixed-00-base-b            ok
+CASE 002/9 fixed-01-hfa-float4        ok
+CASE 003/9 fixed-02-hfa-double2       ok
+CASE 004/9 fixed-03-class-split       ok
+CASE 005/9 fixed-04-mixed-nested      ok
+CASE 006/9 fixed-05-tail-padding      ok
+CASE 007/9 fixed-06-register-exhaust-12 ok
+CASE 008/9 fixed-07-big-return        ok
+CASE 009/9 fixed-08-zero-param-scalar ok
+CAMPAIGN_SUMMARY seed=3016 cases=9 ok=9 findings=0 compile_fail=0 errors=0
+ABI_FUZZ_CAMPAIGN_DONE out=.task-build/dev/camp9e cases=9 ok=9 findings=0

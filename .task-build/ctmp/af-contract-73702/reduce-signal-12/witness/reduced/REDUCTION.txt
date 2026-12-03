@@ -1,0 +1,9 @@
+ABI-FUZZ REDUCTION case=fixed-00-base-b seed=3016
+BASELINE category=signal direction=both signo=11 identity=- path=worker killed by signal 11
+STEP 1 round=1 replays=2 ACCEPT delete parameter P0 [cat=signal dir=both id=-]
+STEP 2 round=2 replays=3 ACCEPT delete parameter P1 [cat=signal dir=both id=-]
+STEP 3 round=3 replays=4 ACCEPT delete struct RBB field RBX [cat=signal dir=both id=-]
+STEP 4 round=4 replays=5 ACCEPT delete struct RBA field RBA1 [cat=signal dir=both id=-]
+STEP 5 round=5 replays=6 ACCEPT flatten nested struct RBA into RBB [cat=signal dir=both id=-]
+NEIGHBORHOOD_EXHAUSTED no acceptable move remains
+REDUCE_COMPLETE steps=5 replays=6 rounds=6 stopped=0 final_category=signal final_direction=both final_identity=-

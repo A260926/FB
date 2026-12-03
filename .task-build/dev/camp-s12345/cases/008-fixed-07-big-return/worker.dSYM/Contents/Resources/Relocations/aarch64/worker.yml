@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '.task-build/dev/camp-s12345/cases/008-fixed-07-big-return/worker'
+relocations:     []
+...

@@ -1,0 +1,13 @@
+platform=Darwin 27.0.0 arm64
+host_triplet=arm64-apple-darwin27.0.0
+compiler=Apple clang version 21.0.0 (clang-2100.3.34.2)
+cc=cc
+libffi_version=3.8.1
+ffi_abi=FFI_DEFAULT_ABI(1)
+ffi_include=/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo/.task-build/ffi/include
+ffi_lib=/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo/.task-build/ffi/.libs/libffi.a
+repo_root=/Volumes/UserFBWorkspace/questions/FSD150D74B61BDU54421R019A79EC750/attempts/20261203T173040963998Z/repo
+caseid=fixed-00-base-b
+seed=3016
+archetype=base-b-nested-float
+generated_utc=Fri Dec  4 03:49:49 2026
