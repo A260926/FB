@@ -697,6 +697,51 @@ const example = new Choices(element, {
 
 **Usage:** The text that is shown whilst choices are being populated via AJAX.
 
+### Collapsible groups (`groupKey`)
+
+Groups are collapsible when they are given a stable `groupKey`. This works for
+native `<optgroup>` elements passed as the backing select and for groups passed
+to `setChoices()` / the `choices` option. A group header with a key is a
+toggle: it can be folded and unfolded with the mouse or with
+<kbd>Enter</kbd>/<kbd>Space</kbd> while `aria-expanded` tracks the state.
+
+The key scopes the collapsed state to that group alone, so two groups that
+happen to share the same label stay independent. Collapsing only removes the
+group's choices from the dropdown: the choices stay in the store, selected
+items stay selected, and the native select's submitted value is unchanged.
+Groups without a `groupKey` keep the classic always-expanded heading.
+
+While the user is searching, groups containing matching choices are shown
+expanded so the matches are reachable; clearing the search restores the user's
+stored collapse preference. Keyboard navigation, <kbd>Home</kbd>/<kbd>End</kbd>,
+<kbd>Enter</kbd> and `aria-activedescendant` all operate on the same visible,
+selectable candidate set.
+
+**Example:**
+
+```js
+// Native optgroup
+// <optgroup label="Fruit" data-group-key="fruit">...</optgroup>
+
+// setChoices group
+example.setChoices([
+  {
+    label: 'Fruit',
+    groupKey: 'fruit',
+    choices: [
+      { value: 'apple', label: 'Apple' },
+      { value: 'orange', label: 'Orange' },
+    ],
+  },
+]);
+
+// Programmatic control by stable key
+example.toggleGroup('fruit'); // true when collapsed, false when expanded
+```
+
+The collapse preference is keyed by `groupKey` within the instance, so a later
+`setChoices()` call that reuses the same key keeps the user's choice.
+
 ### noResultsText
 
 **Type:** `String/Function` **Default:** `No results found`

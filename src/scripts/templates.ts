@@ -222,7 +222,7 @@ const templates: TemplatesInterface = {
 
   choiceGroup(
     { allowHTML, classNames: { group, groupHeading, itemDisabled } }: TemplateOptions,
-    { id, label, disabled }: GroupFull,
+    { id, label, disabled, groupKey }: GroupFull,
   ): HTMLDivElement {
     const rawLabel = unwrapStringForRaw(label);
     const div = document.createElement('div');
@@ -236,6 +236,9 @@ const templates: TemplatesInterface = {
     div.dataset.group = '';
     div.dataset.id = id as unknown as string;
     div.dataset.value = rawLabel;
+    if (groupKey) {
+      div.dataset.groupKey = groupKey;
+    }
 
     if (disabled) {
       div.setAttribute('aria-disabled', 'true');
@@ -244,6 +247,20 @@ const templates: TemplatesInterface = {
     const heading = document.createElement('div');
     addClassesToElement(heading, groupHeading);
     setElementHtml(heading, allowHTML, label || '');
+
+    // A group with a stable key gets a heading that users can fold and
+    // unfold with either a pointer or the keyboard. Groups without one keep
+    // the classic, always-expanded heading.
+    if (groupKey) {
+      heading.dataset.groupToggle = '';
+      heading.dataset.groupKey = groupKey;
+      heading.setAttribute('role', 'button');
+      heading.setAttribute('aria-expanded', 'true');
+      if (!disabled) {
+        heading.tabIndex = 0;
+      }
+    }
+
     div.appendChild(heading);
 
     return div;

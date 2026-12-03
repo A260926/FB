@@ -27,6 +27,7 @@ export const DEFAULT_CLASSNAMES: ClassNames = {
   disabledState: ['is-disabled'],
   highlightedState: ['is-highlighted'],
   selectedState: ['is-selected'],
+  collapsedState: ['is-collapsed'],
   flippedState: ['is-flipped'],
   loadingState: ['is-loading'],
   invalidState: ['is-invalid'],

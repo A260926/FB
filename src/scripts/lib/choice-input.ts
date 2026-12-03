@@ -59,6 +59,7 @@ export const mapInputToChoice = <T extends string | InputChoice | InputGroup>(
       label: unwrapStringForRaw(group.label) || group.value,
       active: !!choices.length,
       disabled: !!group.disabled,
+      groupKey: typeof group.groupKey === 'string' && group.groupKey.length ? group.groupKey : undefined,
       choices,
     };
 

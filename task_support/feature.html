@@ -1,1 +1,61 @@
-<!doctype html><meta charset='utf-8'><select id='control' multiple><optgroup label='North'><option value='a'>Alpha</option><option value='b' disabled>Beta</option></optgroup><option value='c'>Gamma</option></select><pre id="result">PENDING</pre><script src='../public/assets/scripts/choices.js'></script><script type='module'>let n=0;function check(x,m){n++;if(!x)throw Error(m)}try{const cases=await import('../tests/feature-cases.mjs');if(typeof cases.run!=='function')throw Error('run function missing');await cases.run(check);if(n<8)throw Error('at least eight meaningful checks required');document.querySelector('#result').textContent='TARGET_CASES_OK:'+n;}catch(e){document.querySelector('#result').textContent='FAIL:'+e.stack}</script>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Collapsible groups feature page</title>
+    <link rel="stylesheet" href="../public/assets/styles/choices.css" />
+  </head>
+  <body>
+    <div class="container">
+      <h1>Collapsible groups</h1>
+      <p>
+        Two groups share the same label to show that collapse state is keyed by
+        <code>groupKey</code> rather than by label. Delta and Echo start
+        selected, and are kept in the selected list even while their group is
+        collapsed.
+      </p>
+      <label for="control">Destinations</label>
+      <select id="control" multiple>
+        <optgroup label="Shared label" data-group-key="group-a">
+          <option value="alpha">Alpha</option>
+          <option value="beta" disabled>Beta (disabled)</option>
+          <option value="charlie">Charlie</option>
+        </optgroup>
+        <optgroup label="Shared label" data-group-key="group-b">
+          <option value="delta" selected>Delta (selected)</option>
+          <option value="echo" selected>Echo (selected)</option>
+        </optgroup>
+        <optgroup label="Always expanded">
+          <option value="foxtrot">Foxtrot</option>
+        </optgroup>
+        <option value="golf">Golf (ungrouped)</option>
+        <optgroup label="Trailing keyed group" data-group-key="group-c">
+          <option value="hotel">Hotel</option>
+        </optgroup>
+      </select>
+      <p>
+        Type in the search field to find a choice inside a collapsed group. The
+        matching group expands for the duration of the search and reverts to the
+        stored preference when the search is cleared.
+      </p>
+      <div id="result">PENDING</div>
+    </div>
+    <script src="../public/assets/scripts/choices.js"></script>
+    <script type="module">
+      let n = 0;
+      function check(x, m) {
+        n++;
+        if (!x) throw Error(m);
+      }
+      try {
+        const cases = await import('../tests/feature-cases.mjs');
+        if (typeof cases.run !== 'function') throw Error('run function missing');
+        await cases.run(check);
+        if (n < 8) throw Error('at least eight meaningful checks required');
+        document.querySelector('#result').textContent = 'TARGET_CASES_OK:' + n;
+      } catch (e) {
+        document.querySelector('#result').textContent = 'FAIL:' + e.stack;
+      }
+    </script>
+  </body>
+</html>

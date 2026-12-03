@@ -384,6 +384,38 @@ $choices-placeholder-opacity: 0.5 !default;
   color: gray;
 }
 
+// A group heading with a stable groupKey is a toggle button for the group.
+.#{$choices-selector}__heading[data-group-toggle] {
+  cursor: pointer;
+  user-select: none;
+
+  &::before {
+    content: "";
+    display: inline-block;
+    width: 0;
+    height: 0;
+    margin-right: 8px;
+    border-style: solid;
+    border-color: transparent transparent transparent currentcolor;
+    border-width: 4px 0 4px 6px;
+    vertical-align: middle;
+    transition: transform 0.15s ease-in-out;
+  }
+
+  &:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--choices-highlight-color, #{$choices-highlight-color});
+  }
+
+  &[aria-expanded='true']::before {
+    transform: rotate(90deg);
+  }
+}
+
+.#{$choices-selector}__group.is-collapsed .#{$choices-selector}__heading {
+  border-bottom: 0;
+}
+
 .#{$choices-selector}__button {
   text-indent: -9999px;
   appearance: none;

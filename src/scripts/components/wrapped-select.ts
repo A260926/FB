@@ -111,6 +111,7 @@ export default class WrappedSelect extends WrappedElement<HTMLSelectElement> {
       element: optgroup,
       active: !!choices.length,
       disabled: optgroup.disabled,
+      groupKey: optgroup.dataset.groupKey || undefined,
       choices,
     };
   }

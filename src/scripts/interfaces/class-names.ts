@@ -46,6 +46,8 @@ export interface ClassNames {
   highlightedState: string | Array<string>;
   /** @default ['is-selected'] */
   selectedState: string | Array<string>;
+  /** @default ['is-collapsed'] */
+  collapsedState: string | Array<string>;
   /** @default ['is-flipped'] */
   flippedState: string | Array<string>;
   /** @default ['is-loading'] */

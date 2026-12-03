@@ -12,7 +12,6 @@ import {
   diff,
   escapeForTemplate,
   generateId,
-  getAdjacentEl,
   getChoiceForOutput,
   getClassNames,
   getClassNamesSelector,
@@ -150,6 +149,15 @@ class Choices {
   _initialItems: string[];
 
   _searcher: Searcher<ChoiceFull>;
+
+  /**
+   * Collapse preferences keyed by the stable GroupFull#groupKey supplied by
+   * the consumer (data-group-key on native <optgroup>, groupKey on setChoices
+   * groups). Keeping this outside the store means grouping can be changed
+   * without touching selected items, the underlying choice list, or the
+   * native select's value.
+   */
+  _collapsedGroupKeys: Record<string, boolean> = {};
 
   _notice?: {
     type: NoticeType;
@@ -987,7 +995,16 @@ class Choices {
 
     const showLabel = config.appendGroupInSearch && isSearching;
     let selectableChoices = false;
+    let hasCollapsedGroupHeading = false;
     let highlightedEl: HTMLElement | null = null;
+
+    // Remember the highlighted choice and the visible order it belonged to,
+    // so a re-render (collapse, search, setChoices update) can keep
+    // highlighting the same item when it remains visible, or move to its
+    // neighbour otherwise.
+    const highlightedChoiceId = this._getHighlightedChoiceId();
+    const previousVisibleChoices = this._getSelectableChoiceElements();
+
     const renderChoices = (choices: ChoiceFull[], withinGroup: boolean): void => {
       if (isSearching) {
         // sortByRank is used to ensure stable sorting, as scores are non-unique
@@ -1012,10 +1029,13 @@ class Choices {
             showLabel && choice.group ? choice.group.label : undefined,
           );
         choice.choiceEl = dropdownItem;
+        // A reused element may still carry the highlighted class from before
+        // the re-render; the highlight is re-applied below from scratch.
+        removeClassesFromElement(dropdownItem, config.classNames.highlightedState);
         fragment.appendChild(dropdownItem);
         if (isSearching || !choice.selected) {
           selectableChoices = true;
-        } else if (!highlightedEl) {
+        } else if (!highlightedEl && !choice.disabled) {
           highlightedEl = dropdownItem;
         }
 
@@ -1052,12 +1072,17 @@ class Choices {
           const groupChoices = renderableChoices(group.choices);
           if (groupChoices.length) {
             if (group.label) {
-              const dropdownGroup = group.groupEl || this._templates.choiceGroup(this.config, group);
-              group.groupEl = dropdownGroup;
+              const dropdownGroup = this._getGroupElement(group);
               dropdownGroup.remove();
               fragment.appendChild(dropdownGroup);
+              hasCollapsedGroupHeading ||= this.isGroupCollapsed(group);
             }
-            renderChoices(groupChoices, true);
+            // A collapsed group contributes its heading to the dropdown but
+            // none of its choices; the choices themselves stay in the store
+            // and stay selectable through other code paths.
+            if (!this.isGroupCollapsed(group)) {
+              renderChoices(groupChoices, true);
+            }
           }
         });
       } else {
@@ -1065,20 +1090,28 @@ class Choices {
       }
     }
 
-    if (!selectableChoices && (isSearching || !fragment.children.length || !config.renderSelectedChoices)) {
-      if (!this._notice) {
-        this._notice = {
-          text: resolveStringFunction(isSearching ? config.noResultsText : config.noChoicesText),
-          type: isSearching ? NoticeTypes.noResults : NoticeTypes.noChoices,
-        };
+    if (!selectableChoices) {
+      if (hasCollapsedGroupHeading) {
+        // Collapsed group headings are still worth showing, so do not replace
+        // the list with a "no choices" notice.
+        if (this._notice && this._notice.type === NoticeTypes.noChoices) {
+          this._clearNotice();
+        }
+      } else if (isSearching || !fragment.children.length || !config.renderSelectedChoices) {
+        if (!this._notice) {
+          this._notice = {
+            text: resolveStringFunction(isSearching ? config.noResultsText : config.noChoicesText),
+            type: isSearching ? NoticeTypes.noResults : NoticeTypes.noChoices,
+          };
+        }
+        fragment.replaceChildren('');
       }
-      fragment.replaceChildren('');
     }
 
     this._renderNotice(fragment);
     this.choiceList.element.replaceChildren(fragment);
 
-    this._highlightChoice(highlightedEl);
+    this._restoreHighlightAfterRender(highlightedChoiceId, previousVisibleChoices, highlightedEl);
   }
 
   _renderItems(): void {
@@ -1506,7 +1539,15 @@ class Choices {
 
     this._store.dispatch(filterChoices(results));
 
-    return results.length;
+    // The reported result count mirrors the visible, selectable candidate
+    // set: disabled matches and matches hidden by the search render limit do
+    // not count.
+    const { searchResultLimit, searchRenderSelectedChoices } = this.config;
+    const selectableResults = results.filter(
+      ({ item, rank }) => !!rank && !item.disabled && (searchRenderSelectedChoices || !item.selected),
+    );
+
+    return searchResultLimit > 0 ? Math.min(selectableResults.length, searchResultLimit) : selectableResults.length;
   }
 
   _stopSearch(): void {
@@ -1670,7 +1711,7 @@ class Choices {
     ) {
       this.showDropdown();
 
-      if (!this.input.isFocussed && wasPrintableChar) {
+      if (!this.input.isFocussed && wasPrintableChar && !this._isGroupHeadingTarget(event)) {
         /*
           We update the input value with the pressed key as
           the input was not focussed at the time of key press
@@ -1688,7 +1729,20 @@ class Choices {
       case KeyCodeMap.A_KEY:
         return this._onSelectKey(event, this.itemList.element.hasChildNodes());
       case KeyCodeMap.ENTER_KEY:
+        if (this._onGroupHeadingKey(event)) {
+          return;
+        }
+
         return this._onEnterKey(event, hasActiveDropdown);
+      case KeyCodeMap.SPACE_KEY:
+        // Space only acts on a group heading; it must not type or select
+        // anything when focus is elsewhere (e.g. the search input).
+        this._onGroupHeadingKey(event);
+
+        return;
+      case KeyCodeMap.HOME_KEY:
+      case KeyCodeMap.END_KEY:
+        return this._onHomeEndKey(event, keyCode);
       case KeyCodeMap.ESC_KEY:
         return this._onEscapeKey(event, hasActiveDropdown);
       case KeyCodeMap.UP_KEY:
@@ -1700,6 +1754,60 @@ class Choices {
       case KeyCodeMap.BACK_KEY:
         return this._onDeleteKey(event, this._store.items, this.input.isFocussed);
       default:
+    }
+  }
+
+  _isGroupHeadingTarget(event: Event): boolean {
+    const target = event.target instanceof Element ? event.target : null;
+
+    return !!target && !!target.closest('[data-group-toggle]');
+  }
+
+  /**
+   * Enter or Space on a group heading toggles that group and must take
+   * priority over choosing the highlighted option.
+   */
+  _onGroupHeadingKey(event: KeyboardEvent): boolean {
+    const target = event.target instanceof Element ? event.target : null;
+    const heading = target && (target.closest('[data-group-toggle]') as HTMLElement | null);
+
+    if (!heading) {
+      return false;
+    }
+
+    const groupKey = heading.dataset.groupKey;
+    if (!groupKey) {
+      return false;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    this.toggleGroup(groupKey);
+
+    return true;
+  }
+
+  _onHomeEndKey(event: KeyboardEvent, keyCode: number): void {
+    // Only navigate the dropdown when it is open; otherwise let the browser
+    // keep its normal Home/End behaviour (e.g. caret movement in the input).
+    if (!this.dropdown.isActive) {
+      return;
+    }
+
+    const choices = this._getSelectableChoiceElements();
+    event.preventDefault();
+    this._canSearch = false;
+
+    if (!choices.length) {
+      this._clearHighlight();
+
+      return;
+    }
+
+    if (keyCode === KeyCodeMap.HOME_KEY) {
+      this._highlightChoiceByIndex(0);
+    } else {
+      this._highlightChoiceByIndex(choices.length - 1);
     }
   }
 
@@ -1773,8 +1881,9 @@ class Choices {
       return;
     }
 
-    const highlightedChoice = this.dropdown.element.querySelector<HTMLElement>(
-      getClassNamesSelector(this.config.classNames.highlightedState),
+    const highlightedState = getClassNames(this.config.classNames.highlightedState);
+    const highlightedChoice = this._getSelectableChoiceElements().find((element) =>
+      highlightedState.some((className) => element.classList.contains(className)),
     );
 
     if (highlightedChoice && this._handleChoiceAction(highlightedChoice)) {
@@ -1841,22 +1950,26 @@ class Choices {
 
       const directionInt = keyCode === KeyCodeMap.DOWN_KEY || keyCode === KeyCodeMap.PAGE_DOWN_KEY ? 1 : -1;
       const skipKey = event.metaKey || keyCode === KeyCodeMap.PAGE_DOWN_KEY || keyCode === KeyCodeMap.PAGE_UP_KEY;
+      const choices = this._getSelectableChoiceElements();
 
-      let nextEl: HTMLElement | null;
-      if (skipKey) {
-        if (directionInt > 0) {
-          nextEl = this.dropdown.element.querySelector(`${selectableChoiceIdentifier}:last-of-type`);
-        } else {
-          nextEl = this.dropdown.element.querySelector(selectableChoiceIdentifier);
-        }
+      let nextEl: HTMLElement | null = null;
+      if (!choices.length) {
+        this._clearHighlight();
+      } else if (skipKey) {
+        nextEl = directionInt > 0 ? choices[choices.length - 1] : choices[0];
       } else {
         const currentEl: HTMLElement | null =
           this.dropdown.element.querySelector(getClassNamesSelector(this.config.classNames.highlightedState)) ||
           this.dropdown.element.querySelector(getClassNamesSelector(this.config.classNames.selectedState));
-        if (currentEl) {
-          nextEl = getAdjacentEl(currentEl, selectableChoiceIdentifier, directionInt);
+
+        if (currentEl && choices.includes(currentEl)) {
+          const currentIndex = choices.indexOf(currentEl);
+          const targetIndex = currentIndex + directionInt;
+          if (targetIndex >= 0 && targetIndex < choices.length) {
+            nextEl = choices[targetIndex];
+          }
         } else {
-          nextEl = this.dropdown.element.querySelector(selectableChoiceIdentifier);
+          nextEl = directionInt > 0 ? choices[0] : choices[choices.length - 1];
         }
       }
 
@@ -1933,6 +2046,17 @@ class Choices {
       return;
     }
 
+    const groupHeading = target.closest('[data-group-toggle]');
+    if (groupHeading instanceof HTMLElement) {
+      const { groupKey } = groupHeading.dataset;
+      if (groupKey) {
+        this.toggleGroup(groupKey);
+      }
+      event.preventDefault();
+
+      return;
+    }
+
     const item = target.closest('[data-button],[data-item],[data-choice]');
     if (item instanceof HTMLElement) {
       if ('button' in item.dataset) {
@@ -1952,7 +2076,11 @@ class Choices {
    * @param {MouseEvent} event
    */
   _onMouseOver({ target }: Pick<MouseEvent, 'target'>): void {
-    if (target instanceof HTMLElement && 'choice' in target.dataset) {
+    if (
+      target instanceof HTMLElement &&
+      'choice' in target.dataset &&
+      target.getAttribute('aria-disabled') !== 'true'
+    ) {
       this._highlightChoice(target);
     }
   }
@@ -2018,6 +2146,15 @@ class Choices {
 
     if (blurWasWithinContainer && !this._isScrollingOnIe) {
       if (target === this.input.element) {
+        // Tabbing to a group heading keeps the dropdown open so its toggle
+        // can be reached with the keyboard.
+        const activeRoot = this._docRoot as Document | ShadowRoot | HTMLElement;
+        const nextTarget = (activeRoot as Document).activeElement || null;
+        const focusMovedToGroupToggle = nextTarget instanceof Element && !!nextTarget.closest('[data-group-toggle]');
+        if (focusMovedToGroupToggle) {
+          return;
+        }
+
         containerOuter.removeFocusState();
         this.hideDropdown(true);
         if (this._isTextElement || this._isSelectMultipleElement) {
@@ -2081,9 +2218,10 @@ class Choices {
   }
 
   _highlightChoice(el: HTMLElement | null = null): void {
-    const choices = Array.from(this.dropdown.element.querySelectorAll<HTMLElement>(selectableChoiceIdentifier));
+    const choices = this._getSelectableChoiceElements();
 
     if (!choices.length) {
+      this._clearHighlight();
       return;
     }
 
@@ -2092,9 +2230,13 @@ class Choices {
 
     this._removeHighlightedChoices();
 
-    if (passedEl) {
+    if (passedEl && choices.includes(passedEl)) {
       this._highlightPosition = choices.indexOf(passedEl);
     } else {
+      passedEl = null;
+    }
+
+    if (!passedEl) {
       // Highlight choice based on last known highlight location
       if (choices.length > this._highlightPosition) {
         // If we have an option to highlight
@@ -2107,6 +2249,8 @@ class Choices {
       if (!passedEl) {
         passedEl = choices[0];
       }
+
+      this._highlightPosition = choices.indexOf(passedEl);
     }
 
     addClassesToElement(passedEl, highlightedState);
@@ -2215,6 +2359,193 @@ class Choices {
 
       this._addChoice(item, withEvents);
     });
+  }
+
+  /**
+   * A group can only be collapsed when the consumer supplies a stable key.
+   * The key is scoped to this group alone, so groups sharing a label are
+   * independent.
+   */
+  isCollapsibleGroup(group: GroupFull): boolean {
+    return !!group.groupKey;
+  }
+
+  isGroupCollapsed(group: GroupFull): boolean {
+    const { groupKey } = group;
+    if (!groupKey) {
+      return false;
+    }
+
+    // While searching, matching groups are temporarily expanded so the
+    // matching candidates inside them can be seen.
+    if (this._isSearching) {
+      return false;
+    }
+
+    return !!this._collapsedGroupKeys[groupKey];
+  }
+
+  /**
+   * Toggle the collapsed state of a group by its groupKey. Returns true when
+   * the group folded, false when it unfolded, and null when the key does not
+   * belong to a collapsible group.
+   */
+  toggleGroup(groupKey: string): boolean | null {
+    const group = this._store.groups.find((entry) => entry.groupKey === groupKey);
+    if (!group || !this.isCollapsibleGroup(group) || group.disabled) {
+      return null;
+    }
+
+    // The stored value is the user's own preference; search temporarily
+    // overrides rendering only, so fold/unfold toggles the stored preference.
+    const collapsed = !this._collapsedGroupKeys[groupKey];
+    this._collapsedGroupKeys[groupKey] = collapsed;
+
+    // Keep the active descendant consistent with the new visible set while
+    // preserving the user's highlight preference.
+    this._renderChoices();
+
+    return collapsed;
+  }
+
+  _getGroupElement(group: GroupFull): HTMLElement {
+    const groupEl = group.groupEl || this._templates.choiceGroup(this.config, group);
+    group.groupEl = groupEl;
+
+    const heading = groupEl.querySelector<HTMLElement>('[data-group-toggle]');
+    if (heading) {
+      group.groupHeadingEl = heading;
+      if (this.isCollapsibleGroup(group)) {
+        const collapsed = this.isGroupCollapsed(group);
+        heading.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        getClassNames(this.config.classNames.collapsedState).forEach((className) => {
+          groupEl.classList.toggle(className, collapsed);
+        });
+        groupEl.dataset.collapsed = collapsed ? 'true' : 'false';
+      }
+    }
+
+    return groupEl;
+  }
+
+  _getHighlightedChoiceId(): number | null {
+    const highlighted = this.dropdown.element.querySelector<HTMLElement>(
+      getClassNamesSelector(this.config.classNames.highlightedState),
+    );
+    const id = parseDataSetId(highlighted);
+
+    return typeof id === 'number' ? id : null;
+  }
+
+  /**
+   * The single source of truth for keyboard navigation, Enter and
+   * aria-activedescendant: every visible, selectable choice element in
+   * document order. Collapsed groups and disabled choices are never part of
+   * this set.
+   */
+  _getSelectableChoiceElements(): HTMLElement[] {
+    const elements = Array.from(
+      this.dropdown.element.querySelectorAll<HTMLElement>(selectableChoiceIdentifier),
+    );
+
+    return elements.filter((element) => !element.closest('[data-group][data-collapsed="true"]'));
+  }
+
+  /**
+   * Re-anchor the highlight after the visible set changed. If the previously
+   * highlighted choice is still visible it stays highlighted. Otherwise the
+   * first still-visible choice that came after it is selected, falling back
+   * to the last one before it; with nothing visible the active descendant is
+   * cleared.
+   */
+  _restoreHighlightAfterRender(
+    previousId: number | null,
+    previousChoices: HTMLElement[] = [],
+    fallbackEl: HTMLElement | null = null,
+  ): void {
+    const choices = this._getSelectableChoiceElements();
+    if (!choices.length) {
+      this._clearHighlight();
+      return;
+    }
+
+    if (previousId !== null) {
+      const previousIndex = choices.findIndex((element) => parseDataSetId(element) === previousId);
+      if (previousIndex !== -1) {
+        this._highlightChoiceByIndex(previousIndex);
+
+        return;
+      }
+
+      // Walk forwards from the old position in the previous visible order,
+      // then search backwards from the old position.
+      const oldPosition = previousChoices.findIndex((element) => parseDataSetId(element) === previousId);
+      if (oldPosition !== -1) {
+        const nextId = this._findVisibleNeighbourId(previousChoices, previousId, choices, 1);
+        if (nextId !== null) {
+          this._highlightChoiceByIndex(choices.findIndex((element) => parseDataSetId(element) === nextId));
+
+          return;
+        }
+
+        const previousVisibleId = this._findVisibleNeighbourId(previousChoices, previousId, choices, -1);
+        if (previousVisibleId !== null) {
+          this._highlightChoiceByIndex(
+            choices.findIndex((element) => parseDataSetId(element) === previousVisibleId),
+          );
+
+          return;
+        }
+      }
+    }
+
+    if (fallbackEl && choices.includes(fallbackEl)) {
+      this._highlightChoice(fallbackEl);
+
+      return;
+    }
+
+    const oldPosition = this._highlightPosition >= 0 ? this._highlightPosition : 0;
+    this._highlightChoiceByIndex(Math.min(oldPosition, choices.length - 1));
+  }
+
+  _findVisibleNeighbourId(
+    previousChoices: HTMLElement[],
+    previousId: number,
+    visibleChoices: HTMLElement[],
+    direction: 1 | -1,
+  ): number | null {
+    const startIndex = previousChoices.findIndex((element) => parseDataSetId(element) === previousId);
+    if (startIndex === -1) {
+      return null;
+    }
+
+    for (let i = startIndex + direction; i >= 0 && i < previousChoices.length; i += direction) {
+      const id = parseDataSetId(previousChoices[i]);
+      if (id !== undefined && visibleChoices.some((element) => parseDataSetId(element) === id)) {
+        return id;
+      }
+    }
+
+    return null;
+  }
+
+  _highlightChoiceByIndex(index: number): void {
+    const choices = this._getSelectableChoiceElements();
+    if (!choices.length) {
+      this._clearHighlight();
+      return;
+    }
+
+    const safeIndex = Math.max(0, Math.min(index, choices.length - 1));
+    this._highlightChoice(choices[safeIndex]);
+  }
+
+  _clearHighlight(): void {
+    this._removeHighlightedChoices();
+    this._highlightPosition = 0;
+    this.input.removeActiveDescendant();
+    this.containerOuter.removeActiveDescendant();
   }
 
   _createTemplates(): void {
