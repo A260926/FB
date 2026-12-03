@@ -264,9 +264,42 @@ public class EncodedWriter extends Writer {
             }
             _closed = true;
             try (Writer ignored = _out) {
-                flushLeftOver(null);
-                flushBufferToWriter();
+                finishTail();
             }
         }
+    }
+
+    /**
+     * Completes the encoding stream without closing the wrapped writer.
+     *
+     * <p>This performs the same end-of-input processing as {@link #close()} --
+     * retained lookahead characters (for example a trailing high surrogate or
+     * a pending HTML-script letter) are encoded with {@code endOfInput} set to
+     * {@code true} and the encoded output buffer is drained to the wrapped
+     * writer -- but it leaves the wrapped writer open so that its owner can
+     * close it after the encoding channel is finished.  This method is intended
+     * for higher-level channels that own the encoding lifecycle while the
+     * application owns the underlying {@link Writer}.  After {@code finish()}
+     * the encoder stream is complete; no further input should be written.</p>
+     *
+     * @throws IOException if the wrapped writer throws while draining output
+     */
+    public void finish() throws IOException {
+        synchronized (lock) {
+            ensureOpen();
+            finishTail();
+        }
+    }
+
+    /**
+     * Flushes any retained input with end-of-input semantics and drains the
+     * encoded output buffer.  Caller must hold {@link #lock} and have verified
+     * the writer is open (or is closing).
+     *
+     * @throws IOException if thrown by the wrapped output.
+     */
+    private void finishTail() throws IOException {
+        flushLeftOver(null);
+        flushBufferToWriter();
     }
 }
