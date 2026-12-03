@@ -159,6 +159,65 @@ The `now` argument may be a number (in milliseconds), a `Date` object, a `Tempor
 The `loopLimit` argument sets the maximum number of timers that will be run when calling `runAll()` before assuming that
 we have an infinite loop and throwing an error. The default is `1000`.
 
+### `var domain = FakeTimers.createTimeDomain([{now, loopLimit}])`
+
+Creates a shared virtual-time domain. Unlike `createClock`, a domain can have
+several globals attached to it at once, all reading and advancing a single
+timeline. This is useful when a test runs multiple `iframe`-style globals (for
+example two contexts created with `node:vm`) that must share one clock.
+
+```js
+var domain = FakeTimers.createTimeDomain({ now: 1000, loopLimit: 1000 });
+var handleA = domain.attach(contextA);
+var handleB = domain.attach(contextB);
+
+domain.tick(50); // advances the single shared clock for both contexts
+```
+
+Each `attach(global, [config])` installs fake `setTimeout`/`clearTimeout`,
+`setInterval`/`clearInterval`, `Date`, and (when the global has it as an own
+property) `queueMicrotask` onto that global, and returns a handle:
+
+| Member                 | Description                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `handle.clock`         | the clock installed on that realm                                                                |
+| `handle.detach()`      | removes only this install's timers, explicit microtasks and still-owned globals                  |
+| `handle.uninstall()`   | alias for `detach()`                                                                             |
+
+All realms' due timers run from a single schedule: ordering is by due time, and
+timers due at the same time run in global registration order. After each timer
+callback the explicit microtask queue is drained in global registration order
+before the next timer is selected. A zero-delay timer created while a tick is
+running keeps the library's usual "defer by at least 1ms" rule, even when it is
+registered through another realm.
+
+`loopLimit` is counted once per advance operation across every realm; switching
+realms inside a callback does not reset it. When the limit is exceeded an
+infinite-loop error is thrown and the remaining cross-realm queue stays
+inspectable.
+
+Ownership is per install: a handle minted in realm A cannot clear a timer
+registered in realm B. `detach()` on A removes A's timers and microtasks
+(including a realm B timer that was scheduled from an A callback — that one
+belongs to B and survives) and restores globals still occupied by A's install;
+globals a third party replaced during the install are left alone. Realm B keeps
+running throughout.
+
+The domain exposes:
+
+| Member                 | Description                                                                 |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `domain.now`           | current shared virtual time                                                 |
+| `domain.tick(ms)`      | advances the shared timeline, running due timers from every realm            |
+| `domain.runAll()`      | runs all pending timers from every realm                                    |
+| `domain.setSystemTime(now)` | moves all `Date` views to a new wall-clock time without changing timer waits |
+| `domain.countTimers()` | counts pending timers and explicit microtasks across realms                  |
+| `domain.detachAll()`   | detaches every attached realm                                               |
+
+Attaching an invalid global, or attaching the same global twice, throws before
+any global is modified. Fake timers do not take over native `Promise` jobs;
+only the library-controlled explicit `queueMicrotask` queue is managed.
+
 ### `var clock = FakeTimers.install([config])`
 
 Installs FakeTimers using the specified config (otherwise with epoch `0` on the global scope).

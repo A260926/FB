@@ -1,5 +1,6 @@
 export declare var timers: Timers;
 export declare var createClock: CreateClockCallback;
+export declare var createTimeDomain: CreateTimeDomainCallback;
 export declare var install: InstallCallback;
 export { withGlobal };
 export type TickMode = "nextAsync" | "manual" | "interval";
@@ -405,6 +406,10 @@ export type TimerInitialProps = {
     heapIndex?: number;
 };
 export type CreateClockCallback = (start?: number | Date | TemporalTimelike, loopLimit?: number) => Clock;
+export type CreateTimeDomainCallback = (config?: {
+    now?: number | Date | TemporalTimelike;
+    loopLimit?: number;
+}) => TimeDomainPublic;
 export type InstallCallback = (config?: Config) => Clock;
 export type FakeTimers = {
     /**
@@ -416,6 +421,10 @@ export type FakeTimers = {
      */
     createClock: CreateClockCallback;
     /**
+     * - creates a shared time domain that several realm globals can attach to
+     */
+    createTimeDomain: CreateTimeDomainCallback;
+    /**
      * - installs the fake timers onto the default global object
      */
     install: InstallCallback;
@@ -423,6 +432,67 @@ export type FakeTimers = {
      * - creates a fake-timers instance for a provided global object
      */
     withGlobal: WithGlobal;
+};
+export type TimeDomain = {
+    /**
+     * - current shared virtual time in milliseconds
+     */
+    now: number;
+    /**
+     * - maximum number of timers run in one advance operation
+     */
+    loopLimit: number;
+    /**
+     * - installs currently attached to this domain
+     */
+    clocks: Clock[];
+    /**
+     * - attaches a realm global, returning an install handle with detach
+     */
+    attach: (target: GlobalNamespace, config?: Config) => TimeDomainAttachHandle;
+    /**
+     * - advances the shared timeline
+     */
+    tick: (tickValue: number | string | TemporalDuration) => number;
+    /**
+     * - runs all pending timers across attached realms
+     */
+    runAll: () => number;
+    /**
+     * - moves shared wall-clock time without changing pending wait times
+     */
+    setSystemTime: (systemTime: number | Date | TemporalTimelike) => void;
+    /**
+     * - counts pending timers and explicit microtasks across all realms
+     */
+    countTimers: () => number;
+    /**
+     * - detaches every attached realm
+     */
+    detachAll: () => void;
+};
+export type TimeDomainPublic = TimeDomain;
+export type TimeDomainAttachHandle = {
+    /**
+     * - the clock installed on this realm
+     */
+    clock: Clock;
+    /**
+     * - the attached global object
+     */
+    global: GlobalNamespace;
+    /**
+     * - whether this install is still attached
+     */
+    attached: boolean;
+    /**
+     * - removes this install's timers, microtasks and owned globals
+     */
+    detach: () => void;
+    /**
+     * - alias for detach
+     */
+    uninstall: () => void;
 };
 export type Clock = {
     /**
@@ -1038,6 +1108,11 @@ export type NodeImmediate = {
  * @returns {Clock}
  */
 /**
+ * @callback CreateTimeDomainCallback
+ * @param {{now?: number|Date|TemporalTimelike, loopLimit?: number}} [config] shared initial time and loop limit
+ * @returns {TimeDomainPublic}
+ */
+/**
  * @callback InstallCallback
  * @param {Config} [config] Optional config
  * @returns {Clock}
@@ -1046,6 +1121,7 @@ export type NodeImmediate = {
  * @typedef {object} FakeTimers
  * @property {Timers} timers - the native timer APIs saved for later restoration
  * @property {CreateClockCallback} createClock - creates a new fake clock
+ * @property {CreateTimeDomainCallback} createTimeDomain - creates a shared time domain
  * @property {InstallCallback} install - installs the fake timers onto the default global object
  * @property {WithGlobal} withGlobal - creates a fake-timers instance for a provided global object
  */

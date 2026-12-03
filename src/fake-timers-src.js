@@ -405,6 +405,56 @@ if (typeof require === "function" && typeof module === "object") {
  */
 
 /**
+ * Shared state that a time domain adds on top of a regular clock. Each realm's
+ * clock exposes this state through accessors, so the existing scheduler code
+ * operates on one timeline, one timer queue and one microtask queue while the
+ * per-install ownership data stays on individual clocks.
+ * @typedef {object} TimeDomain
+ * @property {number} now - current shared virtual time in milliseconds
+ * @property {number} loopLimit - maximum number of timers run in one advance operation
+ * @property {Map<number, Timer>} timers - pending timers across all attached realms
+ * @property {TimerHeap} timerHeap - ordered pending timers across all attached realms
+ * @property {Timer[]} jobs - explicit microtasks across all attached realms
+ * @property {boolean} duringTick - whether an advance operation is in progress
+ * @property {boolean} isNearInfiniteLimit - whether the loop limit is nearly reached
+ * @property {number} orderCounter - global registration order counter
+ * @property {number} nextId - next timer id to hand out
+ * @property {number} loopCount - timers run in the current advance operation
+ * @property {number} opDepth - nesting depth of domain advance operations
+ * @property {Set<object>} attachedTargets - globals currently attached
+ * @property {Clock[]} clocks - clocks currently attached
+ * @property {string[]} defaultMethods - timer names attached by default
+ * @property {Clock} scheduler - internal clock driving the shared timeline
+ * @property {(target: GlobalNamespace, config?: Config) => TimeDomainAttachHandle} attach - attaches a realm
+ * @property {(tickValue: number|string|TemporalDuration) => number} tick - advances shared time
+ * @property {() => number} runAll - runs all pending timers across realms
+ * @property {(systemTime: number|Date|TemporalTimelike) => void} setSystemTime - shifts wall clock only
+ * @property {() => number} countTimers - counts shared pending work
+ * @property {() => void} detachAll - detaches every realm
+ */
+
+/**
+ * @typedef {object} TimeDomainAttachHandle
+ * @property {Clock} clock - the clock installed on this realm
+ * @property {GlobalNamespace} global - the attached global object
+ * @property {boolean} attached - whether this install is still attached
+ * @property {() => void} detach - removes this install from the domain
+ * @property {() => void} uninstall - alias for detach
+ */
+
+/**
+ * The public shape returned by `createTimeDomain`.
+ * @typedef {TimeDomain & {
+ *   attach: (target: GlobalNamespace, config?: Config) => TimeDomainAttachHandle,
+ *   tick: (tickValue: number|string|TemporalDuration) => number,
+ *   runAll: () => number,
+ *   setSystemTime: (systemTime: number|Date|TemporalTimelike) => void,
+ *   countTimers: () => number,
+ *   detachAll: () => void
+ * }} TimeDomainPublic
+ */
+
+/**
  * @typedef {object} TimerInitialProps
  * @property {VoidVarArgsFunc} func - callback or string to execute
  * @property {unknown[]} [args] - arguments passed to the callback
@@ -420,6 +470,8 @@ if (typeof require === "function" && typeof module === "object") {
  * @property {boolean} [requestIdleCallback] - whether this is an idle callback timer
  * @property {number} [order] - execution order for timers at the same time
  * @property {number} [heapIndex] - index in the timer heap
+ * @property {Clock} [ownerClock] - installation that registered this timer
+ * @property {unknown} [thisArg] - receiver for the callback on domain clocks
  */
 
 /**
@@ -427,6 +479,12 @@ if (typeof require === "function" && typeof module === "object") {
  * @param {number|Date|TemporalTimelike} [start] initial mocked time, as milliseconds since epoch, a Date, a Temporal.Instant, or a Temporal.ZonedDateTime
  * @param {number} [loopLimit] maximum number of timers run before aborting with an infinite-loop error
  * @returns {Clock}
+ */
+
+/**
+ * @callback CreateTimeDomainCallback
+ * @param {{now?: number|Date|TemporalTimelike, loopLimit?: number}} [config] shared initial time and loop limit
+ * @returns {TimeDomainPublic}
  */
 
 /**
@@ -439,6 +497,7 @@ if (typeof require === "function" && typeof module === "object") {
  * @typedef {object} FakeTimers
  * @property {Timers} timers - the native timer APIs saved for later restoration
  * @property {CreateClockCallback} createClock - creates a new fake clock
+ * @property {CreateTimeDomainCallback} createTimeDomain - creates a shared time domain
  * @property {InstallCallback} install - installs the fake timers onto the default global object
  * @property {WithGlobal} withGlobal - creates a fake-timers instance for a provided global object
  */
@@ -490,6 +549,12 @@ if (typeof require === "function" && typeof module === "object") {
  * @property {TimerId} [attachedInterval] - internal flag
  * @property {ClockTickMode} [tickMode] - internal flag
  * @property {Timer[]} [jobs] - internal flag
+ * @property {TimeDomain} [_timeDomain] - internal: shared domain this install belongs to
+ * @property {boolean} [_domainAttached] - internal: domain install is still active
+ * @property {GlobalObject} [_globalTarget] - internal: global object this install targets
+ * @property {unknown} [_domainThis] - internal: `this` for timers registered by this install
+ * @property {Set<number>} [ownsTimerIds] - internal: timer ids this install registered
+ * @property {Record<string, unknown>} [_installedValues] - internal: values placed on the global
  * @property {IntlWithClock} [Intl] - fake Intl object
  * @property {any} [Temporal] - fake Temporal object
  * @property {{postTask: SchedulerPostTask}} [scheduler] - fake scheduler object
@@ -840,10 +905,16 @@ function withGlobal(globalNamespace) {
     }
 
     /**
+     * Build a fake `Date` that inherits from a specific realm's native Date.
+     * Passing the constructor in lets a time domain preserve each attached
+     * realm's prototype identity while all realms read one shared clock.
+     * @param {typeof Date} [dateConstructor] native Date of the target realm
      * @returns {typeof Date & { clock: Clock }}
      */
-    function createDate() {
-        class ClockDate extends NativeDate {
+    function createDate(dateConstructor) {
+        const RealmDate = dateConstructor || NativeDate;
+
+        class ClockDate extends RealmDate {
             /** @type {Clock} */
             static clock;
 
@@ -860,19 +931,19 @@ function withGlobal(globalNamespace) {
                 // ensures identity checks using the constructor prop still works
                 // this should have no other functional effect
                 Object.defineProperty(this, "constructor", {
-                    value: NativeDate,
+                    value: RealmDate,
                     enumerable: false,
                 });
             }
 
             static [Symbol.hasInstance](instance) {
-                return instance instanceof NativeDate;
+                return instance instanceof RealmDate;
             }
         }
 
         ClockDate.isFake = true;
 
-        if (NativeDate.now) {
+        if (RealmDate.now) {
             ClockDate.now = function now() {
                 return ClockDate.clock.now;
             };
@@ -880,7 +951,7 @@ function withGlobal(globalNamespace) {
 
         const NativeDateWithToSource =
             /** @type {typeof Date & { toSource?: () => string }} */ (
-                NativeDate
+                RealmDate
             );
 
         if (NativeDateWithToSource.toSource) {
@@ -910,7 +981,7 @@ function withGlobal(globalNamespace) {
                     );
                 }
 
-                return new NativeDate(ClockDate.clock.now).toString();
+                return new RealmDate(ClockDate.clock.now).toString();
             },
         });
 
@@ -1021,25 +1092,70 @@ function withGlobal(globalNamespace) {
         return TemporalWithClock;
     }
 
+    /**
+     * Allocate the next timer id for a clock. A domain clock allocates from the
+     * domain so ids stay unique across all realms attached to the same timeline.
+     * @param {Clock} clock
+     * @returns {number}
+     */
+    function nextTimerId(clock) {
+        const domain = clock._timeDomain;
+        if (!domain) {
+            while (hasTimer(clock, uniqueTimerId)) {
+                uniqueTimerId++;
+                if (uniqueTimerId >= Number.MAX_SAFE_INTEGER) {
+                    uniqueTimerId = idCounterStart;
+                }
+            }
+            const id = uniqueTimerId++;
+            if (uniqueTimerId >= Number.MAX_SAFE_INTEGER) {
+                uniqueTimerId = idCounterStart;
+            }
+            return id;
+        }
+
+        do {
+            domain.nextId++;
+            if (domain.nextId >= Number.MAX_SAFE_INTEGER) {
+                domain.nextId = idCounterStart;
+            }
+        } while (domain.timers && domain.timers.has(domain.nextId));
+        return domain.nextId;
+    }
+
+    /**
+     * @param {Clock} clock
+     * @returns {number}
+     */
+    function nextTimerOrder(clock) {
+        const domain = clock._timeDomain;
+        if (domain) {
+            return domain.orderCounter++;
+        }
+        return uniqueTimerOrder++;
+    }
+
     //eslint-disable-next-line jsdoc/require-jsdoc
     function enqueueJob(clock, job) {
         // enqueues a microtick-deferred task - ecma262/#sec-enqueuejob
         if (!clock.jobs) {
             clock.jobs = [];
         }
+        job.ownerClock = clock;
         clock.jobs.push(job);
     }
 
     //eslint-disable-next-line jsdoc/require-jsdoc
     function runJobs(clock) {
         // runs all microtick-deferred tasks - ecma262/#sec-runjobs
-        if (!clock.jobs) {
+        const jobs = clock.jobs;
+        if (!jobs) {
             return;
         }
         const wasNearLimit = clock.isNearInfiniteLimit;
-        for (let i = 0; i < clock.jobs.length; i++) {
-            const job = clock.jobs[i];
-            job.func.apply(null, job.args);
+        for (let i = 0; i < jobs.length; i++) {
+            const job = jobs[i];
+            job.func.apply(job.context || null, job.args);
 
             checkIsNearInfiniteLimit(clock, i);
             if (clock.loopLimit && i > clock.loopLimit) {
@@ -1313,6 +1429,11 @@ function withGlobal(globalNamespace) {
         }
 
         timer.type = timer.immediate ? "Immediate" : "Timeout";
+        // Remember which install (realm) owns this timer; used for detach.
+        if (clock._timeDomain) {
+            timer.ownerClock = clock;
+            timer.thisArg = clock._domainThis;
+        }
 
         if (Object.hasOwn(timer, "delay")) {
             if (typeof timer.delay !== "number") {
@@ -1350,19 +1471,11 @@ function withGlobal(globalNamespace) {
 
         ensureTimerState(clock);
 
-        while (hasTimer(clock, uniqueTimerId)) {
-            uniqueTimerId++;
-            if (uniqueTimerId >= Number.MAX_SAFE_INTEGER) {
-                uniqueTimerId = idCounterStart;
-            }
+        timer.id = nextTimerId(clock);
+        if (clock._timeDomain) {
+            clock.ownsTimerIds.add(timer.id);
         }
-
-        timer.id = uniqueTimerId++;
-        if (uniqueTimerId >= Number.MAX_SAFE_INTEGER) {
-            uniqueTimerId = idCounterStart;
-        }
-
-        timer.order = uniqueTimerOrder++;
+        timer.order = nextTimerOrder(clock);
         timer.createdAt = clock.now;
         timer.callAt =
             clock.now +
@@ -1392,7 +1505,7 @@ function withGlobal(globalNamespace) {
                         (parseInt(String(timer.delay)) ||
                             (clock.duringTick ? 1 : 0));
 
-                    timer.order = uniqueTimerOrder++;
+                    timer.order = nextTimerOrder(clock);
                     setTimer(clock, timer);
                     clock.timerHeap.push(timer);
 
@@ -1548,7 +1661,7 @@ function withGlobal(globalNamespace) {
         if (typeof timer.interval === "number") {
             clock.timerHeap.remove(timer);
             timer.callAt += timer.interval;
-            timer.order = uniqueTimerOrder++;
+            timer.order = nextTimerOrder(clock);
             if (clock.isNearInfiniteLimit) {
                 timer.error = new Error();
             }
@@ -1565,7 +1678,7 @@ function withGlobal(globalNamespace) {
         }
 
         if (typeof timer.func === "function") {
-            timer.func.apply(null, timer.args);
+            timer.func.apply(timer.thisArg ?? null, timer.args);
         }
     }
 
@@ -1644,6 +1757,14 @@ function withGlobal(globalNamespace) {
                     "\nTo automatically clean-up native timers, use `shouldClearNativeTimers`." +
                     `\n${stackTrace}`,
             );
+        }
+
+        if (clock._timeDomain) {
+            // A realm may only clear timers that this install registered.
+            // Handles minted by a sibling realm remain live through detach of A.
+            if (!clock.ownsTimerIds.has(id)) {
+                return;
+            }
         }
 
         if (hasTimer(clock, id)) {
@@ -1830,9 +1951,18 @@ function withGlobal(globalNamespace) {
     /**
      * @param {Date|number|TemporalTimelike} [start] the system time - non-integer values are floored
      * @param {number} [loopLimit] maximum number of timers that will be run when calling runAll()
+     * @param {TimeDomain} [domain] shared domain when attached via `createTimeDomain`
+     * @param {typeof Date} [dateConstructor] native Date of the attached realm
+     * @param {boolean} [domainScheduler] true for the domain's internal tick driver
      * @returns {Clock}
      */
-    function createClock(start, loopLimit) {
+    function createClock(
+        start,
+        loopLimit,
+        domain,
+        dateConstructor,
+        domainScheduler,
+    ) {
         /** @type {number} */
         // eslint-disable-next-line no-param-reassign
         start = Math.floor(getEpoch(start));
@@ -1848,11 +1978,77 @@ function withGlobal(globalNamespace) {
         /** @type {Clock} */
         const clock = /** @type {Clock} */ ({
             now: start,
-            Date: createDate(),
+            Date: createDate(dateConstructor),
             loopLimit,
             isNearInfiniteLimit: false,
             tickMode: { mode: "manual", counter: 0, delta: undefined },
         });
+
+        if (domain) {
+            clock._timeDomain = domain;
+            clock.ownsTimerIds = new Set();
+            // The scheduler state is shared across every realm attached to the
+            // domain. Expose it through accessors so the existing scheduling
+            // code operates on the domain's single timeline, queue and heap.
+            Object.defineProperties(clock, {
+                now: {
+                    get: () => domain.now,
+                    set: (value) => {
+                        domain.now = value;
+                    },
+                    configurable: true,
+                    enumerable: true,
+                },
+                loopLimit: {
+                    get: () => domain.loopLimit,
+                    set: (value) => {
+                        domain.loopLimit = value;
+                    },
+                    configurable: true,
+                    enumerable: true,
+                },
+                timers: {
+                    get: () => domain.timers,
+                    set: (value) => {
+                        domain.timers = value;
+                    },
+                    configurable: true,
+                    enumerable: false,
+                },
+                timerHeap: {
+                    get: () => domain.timerHeap,
+                    set: (value) => {
+                        domain.timerHeap = value;
+                    },
+                    configurable: true,
+                    enumerable: false,
+                },
+                jobs: {
+                    get: () => domain.jobs,
+                    set: (value) => {
+                        domain.jobs = value;
+                    },
+                    configurable: true,
+                    enumerable: false,
+                },
+                duringTick: {
+                    get: () => domain.duringTick,
+                    set: (value) => {
+                        domain.duringTick = value;
+                    },
+                    configurable: true,
+                    enumerable: false,
+                },
+                isNearInfiniteLimit: {
+                    get: () => domain.isNearInfiniteLimit,
+                    set: (value) => {
+                        domain.isNearInfiniteLimit = value;
+                    },
+                    configurable: true,
+                    enumerable: false,
+                },
+            });
+        }
 
         clock.Date.clock = clock;
 
@@ -2358,6 +2554,19 @@ function withGlobal(globalNamespace) {
             );
 
             while (state.timer && state.tickFrom <= state.tickTo) {
+                if (clock._timeDomain) {
+                    const domain = clock._timeDomain;
+                    // The loop limit is counted once per advance operation,
+                    // across every attached realm. Timer callbacks that
+                    // straddle realms cannot reset or dodge the budget.
+                    if (
+                        domain.loopLimit &&
+                        domain.loopCount >= domain.loopLimit
+                    ) {
+                        throw getInfiniteLoopError(clock, state.timer);
+                    }
+                    domain.loopCount++;
+                }
                 if (hasTimer(clock, state.timer.id)) {
                     state.tickFrom = state.timer.callAt;
                     clock.now = state.timer.callAt;
@@ -2737,6 +2946,16 @@ function withGlobal(globalNamespace) {
                 let method, i, l;
                 for (i = 0, l = clock.methods.length; i < l; i++) {
                     method = clock.methods[i];
+                    if (
+                        clock._timeDomain &&
+                        clock._installedValues &&
+                        _global[method] !== clock._installedValues[method]
+                    ) {
+                        // A third party replaced this global during the
+                        // install; restoring our original would overwrite
+                        // their change, so detach leaves it alone.
+                        continue;
+                    }
                     if (method === "hrtime" && _global.process) {
                         _global.process.hrtime = clock[installedHrTime];
                     } else if (method === "nextTick" && _global.process) {
@@ -2857,6 +3076,28 @@ function withGlobal(globalNamespace) {
             return clock.timerHeap.timers.slice();
         };
 
+        if (clock._timeDomain && !domainScheduler) {
+            // An attached realm drives the whole domain; its own tick/runAll
+            // must go through the shared scheduler rather than a private one.
+            clock.tick = function tick(tickValue) {
+                return clock._timeDomain.tick(tickValue);
+            };
+            clock.runAll = function runAll() {
+                return clock._timeDomain.runAll();
+            };
+            clock.setSystemTime = function setSystemTime(systemTime) {
+                return clock._timeDomain.setSystemTime(systemTime);
+            };
+            // Keep the raw restoration path for detach, but make a direct
+            // `clock.uninstall()` obey the domain's per-install ownership.
+            clock._rawUninstall = clock.uninstall;
+            clock.uninstall = function uninstall() {
+                if (clock._domainHandle) {
+                    clock._domainHandle.detach();
+                }
+            };
+        }
+
         return clock;
     }
 
@@ -2874,21 +3115,353 @@ function withGlobal(globalNamespace) {
     /* eslint-disable complexity */
 
     /**
-     * @param {Config=} [config] Optional config
-     * @returns {Clock}
+     * Creates a shared virtual-time domain. Unlike `createClock`, a domain's
+     * timeline, timer queue, microtask queue and loop budget are shared by any
+     * number of realms attached with `domain.attach(global)`. Each attach
+     * keeps its own install ownership, Date prototype and handles.
+     * @param {{now?: number|Date|TemporalTimelike, loopLimit?: number}} [config]
+     * @returns {TimeDomainPublic}
      */
-    function install(config) {
+    function createTimeDomain(config) {
         if (
-            arguments.length > 1 ||
-            config instanceof Date ||
-            Array.isArray(config) ||
-            typeof config === "number"
+            config !== undefined &&
+            (config === null ||
+                typeof config !== "object" ||
+                Array.isArray(config))
         ) {
             throw new TypeError(
-                `FakeTimers.install called with ${String(
-                    config,
-                )} install requires an object parameter`,
+                "createTimeDomain requires an object parameter",
             );
+        }
+        const options = config || {};
+        const now = Math.floor(getEpoch(options.now));
+        const loopLimit =
+            options.loopLimit === undefined ? 1000 : options.loopLimit;
+        if (
+            typeof loopLimit !== "number" ||
+            !Number.isFinite(loopLimit) ||
+            loopLimit < 1
+        ) {
+            throw new TypeError("loopLimit must be a positive number");
+        }
+
+        const defaultMethods = [
+            "setTimeout",
+            "clearTimeout",
+            "setInterval",
+            "clearInterval",
+            "Date",
+        ];
+
+        /** @type {TimeDomain} */
+        const domain = /** @type {TimeDomain} */ ({
+            now,
+            loopLimit,
+            timers: new Map(),
+            timerHeap: new TimerHeap(),
+            jobs: [],
+            duringTick: false,
+            isNearInfiniteLimit: false,
+            orderCounter: 0,
+            nextId: idCounterStart,
+            loopCount: 0,
+            attachedTargets: new Set(),
+            clocks: [],
+            opDepth: 0,
+            defaultMethods,
+        });
+
+        // The scheduler is a private clock whose scheduling state all lives on
+        // the domain through the accessors createClock installs for it.
+        const scheduler = createClock(
+            domain.now,
+            domain.loopLimit,
+            domain,
+            NativeDate,
+            true,
+        );
+        domain.scheduler = scheduler;
+
+        /**
+         * Validates everything that can be validated before touching a global.
+         * @param {GlobalNamespace} target
+         * @param {string[]} methods
+         * @param {Config} config
+         */
+        function validateAttach(target, methods, config) {
+            if (
+                target === null ||
+                (typeof target !== "object" &&
+                    typeof target !== "function")
+            ) {
+                throw new TypeError(
+                    "attach requires a global object to install onto",
+                );
+            }
+            if (domain.attachedTargets.has(target)) {
+                throw new TypeError(
+                    "This global is already attached to the time domain",
+                );
+            }
+            if (typeof target.Date === "undefined") {
+                throw new Error(
+                    "The global scope doesn't have a `Date` object",
+                );
+            }
+            if (target.Date && target.Date.isFake === true) {
+                throw new TypeError(
+                    "Can't install fake timers twice on the same global object.",
+                );
+            }
+            for (const method of methods) {
+                if (method === "Date") {
+                    continue;
+                }
+                const present =
+                    method === "queueMicrotask"
+                        ? Object.hasOwn(target, method) &&
+                          typeof target[method] === "function"
+                        : typeof target[method] === "function";
+                if (!present && !config.ignoreMissingTimers) {
+                    throw new ReferenceError(
+                        `non-existent timers and/or objects cannot be faked: '${method}'`,
+                    );
+                }
+            }
+        }
+
+        /**
+         * Attaches a realm global to this domain and installs the fake timers
+         * onto it. Returns an install handle with a `detach` that removes only
+         * this install's timers, microtasks and global properties.
+         * @param {GlobalNamespace} target
+         * @param {Config} [attachConfig]
+         * @returns {TimeDomainAttachHandle}
+         */
+        domain.attach = function attach(target, attachConfig) {
+            if (
+                attachConfig !== undefined &&
+                (attachConfig === null ||
+                    typeof attachConfig !== "object" ||
+                    Array.isArray(attachConfig))
+            ) {
+                throw new TypeError("attach config must be an object");
+            }
+            if (
+                target === null ||
+                (typeof target !== "object" &&
+                    typeof target !== "function")
+            ) {
+                throw new TypeError(
+                    "attach requires a global object to install onto",
+                );
+            }
+            const config = attachConfig || {};
+            let methods;
+            const defaultAttachMethods = defaultMethods.concat(
+                Object.hasOwn(target, "queueMicrotask")
+                    ? ["queueMicrotask"]
+                    : [],
+            );
+            if (Object.hasOwn(config, "toFake")) {
+                methods = /** @type {string[]} */ (config.toFake || []);
+                if (methods.length === 0) {
+                    // Mirror install(): an empty toFake means the default set.
+                    methods = defaultAttachMethods;
+                }
+            } else if (Object.hasOwn(config, "toNotFake")) {
+                const skip = /** @type {string[]} */ (config.toNotFake || []);
+                methods = defaultAttachMethods.filter(
+                    (method) => !skip.includes(method),
+                );
+            } else {
+                methods = defaultAttachMethods;
+            }
+
+            // Reject invalid or repeated attaches before mutating any global.
+            validateAttach(target, methods, config);
+
+            const installConfig = {
+                toFake: /** @type {FakeMethod[]} */ (methods.slice()),
+                shouldClearNativeTimers: Boolean(
+                    config.shouldClearNativeTimers,
+                ),
+                ignoreMissingTimers: Boolean(config.ignoreMissingTimers),
+            };
+
+            const instance = withGlobal(target);
+            const clock = instance.install(installConfig, {
+                domain,
+                start: domain.now,
+            });
+
+            domain.clocks.push(clock);
+            domain.attachedTargets.add(target);
+            clock._globalTarget = target;
+            clock._domainThis = target;
+
+            let detached = false;
+            const handle = {
+                clock,
+                global: target,
+                get attached() {
+                    return !detached;
+                },
+                detach() {
+                    if (detached) {
+                        return;
+                    }
+                    detached = true;
+                    detachClock(clock);
+                },
+                uninstall() {
+                    this.detach();
+                },
+            };
+            clock._domainHandle = handle;
+            return handle;
+        };
+
+        /**
+         * Removes a single install from the domain: its timers, explicit
+         * microtasks, and still-owned global properties. Timers registered by
+         * other realms (even ones scheduled from this realm's callbacks) are
+         * untouched.
+         * @param {Clock} clock
+         */
+        function detachClock(clock) {
+            clock._domainAttached = false;
+            for (const [id, timer] of domain.timers) {
+                if (timer.ownerClock === clock) {
+                    domain.timers.delete(id);
+                    domain.timerHeap.remove(timer);
+                }
+            }
+            // Remove in place: a drain already iterating the shared job array
+            // must observe the removal without switching to a stale array.
+            for (
+                let jobIndex = domain.jobs.length - 1;
+                jobIndex >= 0;
+                jobIndex--
+            ) {
+                if (domain.jobs[jobIndex].ownerClock === clock) {
+                    domain.jobs.splice(jobIndex, 1);
+                }
+            }
+            domain.isNearInfiniteLimit = false;
+
+            const index = domain.clocks.indexOf(clock);
+            if (index >= 0) {
+                domain.clocks.splice(index, 1);
+            }
+            domain.attachedTargets.delete(clock._globalTarget);
+
+            // Use the raw uninstall so the ownership pre-cleaning above is not
+            // mistaken for a user-initiated detach.
+            (clock._rawUninstall || clock.uninstall)();
+        }
+
+        /**
+         * Resets the shared loop budget only at the outermost advance.
+         * @param {() => number} operation
+         * @returns {number}
+         */
+        function runOperation(operation) {
+            const isTopLevel = domain.opDepth === 0;
+            if (isTopLevel) {
+                domain.loopCount = 0;
+            }
+            domain.opDepth++;
+            try {
+                return operation();
+            } finally {
+                domain.opDepth--;
+                if (isTopLevel) {
+                    // A loop-limit abort (or any user exception) can leave the
+                    // tick flag set; clear it so later zero-delay timers are
+                    // not treated as "scheduled during a tick" forever.
+                    domain.duringTick = false;
+                }
+            }
+        }
+
+        /**
+         * Advances the shared timeline, running due timers from every realm in
+         * a single schedule ordered by time then registration order.
+         * @param {number|string|TemporalDuration} tickValue
+         * @returns {number}
+         */
+        domain.tick = function tick(tickValue) {
+            return runOperation(() => scheduler.tick(tickValue));
+        };
+
+        /**
+         * Runs every pending timer from every realm in registration order.
+         * @returns {number}
+         */
+        domain.runAll = function runAll() {
+            return runOperation(() => {
+                domain.duringTick = true;
+                try {
+                    return scheduler.runAll();
+                } finally {
+                    domain.duringTick = false;
+                }
+            });
+        };
+
+        /**
+         * Moves shared wall-clock time without changing how long any pending
+         * timer still has to wait.
+         * @param {number|Date|TemporalTimelike} systemTime
+         */
+        domain.setSystemTime = function setSystemTime(systemTime) {
+            scheduler.setSystemTime(systemTime);
+        };
+
+        /**
+         * @returns {number}
+         */
+        domain.countTimers = function countTimers() {
+            return domain.timerHeap.timers.length + domain.jobs.length;
+        };
+
+        /**
+         * Removes every install and clears all shared state.
+         */
+        domain.detachAll = function detachAll() {
+            for (const clock of domain.clocks.slice()) {
+                const handle = clock._domainHandle;
+                if (handle) {
+                    handle.detach();
+                }
+            }
+        };
+
+        return /** @type {TimeDomainPublic} */ (domain);
+    }
+
+    /* eslint-enable complexity */
+
+    /**
+     * @param {Config=} [config] Optional config
+     * @param {{domain: TimeDomain, start: number}} [attachContext] internal use by `createTimeDomain`
+     * @returns {Clock}
+     */
+    function install(config, attachContext) {
+        if (!attachContext) {
+            const badConfig =
+                arguments.length > 1 ||
+                config instanceof Date ||
+                Array.isArray(config) ||
+                typeof config === "number";
+            if (badConfig) {
+                throw new TypeError(
+                    `FakeTimers.install called with ${String(
+                        config,
+                    )} install requires an object parameter`,
+                );
+            }
         }
 
         if (_global.Date.isFake === true) {
@@ -2935,8 +3508,22 @@ function withGlobal(globalNamespace) {
         }
 
         let i, l;
-        const clock = createClock(config.now, config.loopLimit);
+        const clock = attachContext
+            ? createClock(
+                  attachContext.start,
+                  config.loopLimit,
+                  attachContext.domain,
+                  NativeDate,
+                  false,
+              )
+            : createClock(config.now, config.loopLimit);
         clock.shouldClearNativeTimers = config.shouldClearNativeTimers;
+
+        if (attachContext) {
+            clock._domainAttached = true;
+            clock._globalTarget = _global;
+            clock._installedValues = Object.create(null);
+        }
 
         clock.abortListenerMap = new Map();
 
@@ -3028,6 +3615,16 @@ function withGlobal(globalNamespace) {
                 }
             } else {
                 hijackMethod(_global, nameOfMethodToReplace, clock);
+            }
+
+            if (clock._installedValues) {
+                // Remember exactly what this install placed on the global so
+                // detach can avoid clobbering a third-party override.
+                clock._installedValues[nameOfMethodToReplace] =
+                    nameOfMethodToReplace === "hrtime" ||
+                    nameOfMethodToReplace === "nextTick"
+                        ? _global.process[nameOfMethodToReplace]
+                        : _global[nameOfMethodToReplace];
             }
             if (
                 nameOfMethodToReplace === "performance" &&
@@ -3307,6 +3904,7 @@ function withGlobal(globalNamespace) {
     return {
         timers,
         createClock,
+        createTimeDomain,
         install,
         withGlobal,
     };
@@ -3317,6 +3915,7 @@ const defaultImplementation = withGlobal(globalObject);
 
 exports.timers = defaultImplementation.timers;
 exports.createClock = defaultImplementation.createClock;
+exports.createTimeDomain = defaultImplementation.createTimeDomain;
 exports.install = defaultImplementation.install;
 /** @type {WithGlobal} */
 exports.withGlobal = withGlobal;
