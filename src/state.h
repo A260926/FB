@@ -217,6 +217,15 @@ struct od_state{
   /** Pointers to the ref images so one can move them around without coping
       them. */
   daala_image         ref_imgs[OD_FRAME_MAX+1];
+  /** Optional geometry descriptors for caller-supplied reference planes
+      that only contain the visible rectangle (with their own strides) and
+      do not carry the replicated edge ring. Indexed by OD_FRAME_* role
+      and plane. NULL (the default after od_state_init) keeps the legacy
+      edge-extended reference layout and its original kernel path. When a
+      descriptor is set for a role used by a motion-compensation vertex,
+      od_state_pred_block_from_setup() routes that vertex through the
+      geometry-aware MC path with equivalent edge-clamped sampling. */
+  const od_mc_plane  *mc_ext_plane[OD_FRAME_MAX + 1][OD_NPLANES_MAX];
   /* ----------------------------------------------------- */
   /** I,P,B frame type of current frame. */
   int frame_type;

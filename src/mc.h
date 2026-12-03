@@ -27,6 +27,31 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.*/
 
 typedef struct od_mv_grid_pt od_mv_grid_pt;
 
+/*Geometry of a motion-compensation source plane that is not necessarily
+  embedded in the codec's edge-replicated reference layout.
+
+  `data` points at pixel (0,0) of the visible readable rectangle.
+  `xstride`/`ystride` are distances in bytes between horizontally and
+  vertically adjacent pixels (1 and 2 for 8-bit and two-byte planes
+  respectively; `ystride` may include arbitrary inter-row padding).
+  `width`/`height` are the visible rectangle dimensions in pixels.
+  `high_depth` selects the two-bytes-per-pixel (FPR) filter arithmetic.
+  `edge_padded` is non-zero when the plane already carries at least
+  OD_RESAMPLE_PADDING pixels of replicated border around `data` (the layout
+  used by the internal reference buffers). Such planes always take the
+  original kernel path; a bare plane is checked once per prediction and
+  only falls back to the bounded edge-clamping kernel when a tap leaves
+  the readable rectangle.*/
+typedef struct od_mc_plane {
+  const unsigned char *data;
+  int xstride;
+  int ystride;
+  int width;
+  int height;
+  int high_depth;
+  int edge_padded;
+} od_mc_plane;
+
 # include "state.h"
 
 /*Indexing of vetices and edges:
@@ -105,6 +130,47 @@ void od_mc_predict_singleref(od_state *state, unsigned char *dst, int dystride,
 void od_mc_predict(od_state *state, unsigned char *dst, int dystride,
  const unsigned char *src[4], int systride, const int32_t mvx[4],
  const int32_t mvy[4], int oc, int s, int log_xblk_sz, int log_yblk_sz);
+
+/*Returns non-zero if every source sample read by the 1/8-pel kernel for
+  the block at (bx,by) with the given motion vector lies inside the
+  visible rectangle described by pl. (bx,by) is the block origin in the
+  plane's visible pixel grid. This is a whole-prediction check, so a
+  fully in-plane block keeps the original kernel without per-pixel
+  bounds tests.*/
+int od_mc_plane_contains(const od_mc_plane *pl, int bx, int by,
+ int32_t mvx, int32_t mvy, int log_xblk_sz, int log_yblk_sz);
+
+/*Single fixed-MV prediction from a plane without a replicated edge ring.
+  Samples outside the visible rectangle are resolved by clamping their
+  coordinate to the nearest border pixel, reconstructing exactly the
+  edge replication produced for the padded internal references. The
+  filter order, scaling, rounding offsets and signed-shift semantics are
+  identical to od_mc_predict1fmv8_c()/od_mc_predict1fmv16_c().*/
+void od_mc_predict1fmv_plane8_c(unsigned char *dst,
+ const od_mc_plane *pl, int bx, int by, int32_t mvx, int32_t mvy,
+ int log_xblk_sz, int log_yblk_sz);
+void od_mc_predict1fmv_plane16_c(unsigned char *dst,
+ const od_mc_plane *pl, int bx, int by, int32_t mvx, int32_t mvy,
+ int log_xblk_sz, int log_yblk_sz);
+
+/*Geometry-aware equivalent of od_mc_predict(). planes[k] describes the
+  reference surface used by OBMC vertex k (the four descriptors may
+  select different references). (bx,by) is the common block origin in
+  the visible-plane pixel grid. Reference selection, per-vertex
+  prediction, multi-surface blending and the encoder/decoder shared
+  results are unchanged from od_mc_predict().*/
+void od_mc_predict_planes(od_state *state, unsigned char *dst, int dystride,
+ const od_mc_plane *planes[4], int bx, int by,
+ const int32_t mvx[4], const int32_t mvy[4], int oc, int s,
+ int log_xblk_sz, int log_yblk_sz);
+
+/*Fill a geometry descriptor from a daala_image plane. Set edge_padded
+  non-zero for the codec's internal reference images, which carry the
+  replicated OD_BUFFER_PADDING ring; pass zero for a caller-supplied
+  visible plane with only its real rectangle and strides.*/
+void od_mc_plane_init(od_mc_plane *pl, const daala_image *img, int pli,
+ int edge_padded);
+
 void od_state_mvs_clear(od_state *state);
 int od_mc_get_ref_predictor(od_state *state, int vx, int vy, int level);
 int od_state_get_predictor(od_state *state, int pred[2],

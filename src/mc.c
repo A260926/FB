@@ -348,6 +348,311 @@ static void od_mc_predict1fmv(od_state *state, unsigned char *dst,
    log_xblk_sz, log_yblk_sz);
 }
 
+/*Geometry-aware MC for reference planes that only contain the readable
+  rectangle (possibly with inter-row padding) and no replicated edge ring.
+
+  The internal reference layout makes every out-of-range tap read a copy
+  of the nearest edge pixel (see od_img_plane_edge_ext()). The helpers
+  below reconstruct that same sampling by clamping absolute plane
+  coordinates. The filter arithmetic, two-stage scaling and rounding
+  constants below are kept line-for-line equivalent to
+  od_mc_predict1fmv8_c()/od_mc_predict1fmv16_c(), including the floor
+  semantics of negative MV right shifts and the separate horizontal and
+  vertical rounding. These routines are only used for a prediction whose
+  footprint actually leaves the rectangle; fully in-plane predictions
+  keep dispatching to the original kernel.*/
+
+static int od_mc_plane_clamp_x(const od_mc_plane *pl, int cx) {
+  if (cx < 0) return 0;
+  if (cx >= pl->width) return pl->width - 1;
+  return cx;
+}
+
+static int od_mc_plane_clamp_y(const od_mc_plane *pl, int cy) {
+  if (cy < 0) return 0;
+  if (cy >= pl->height) return pl->height - 1;
+  return cy;
+}
+
+static unsigned char od_mc_plane_get8(const od_mc_plane *pl, int cx, int cy) {
+  cx = od_mc_plane_clamp_x(pl, cx);
+  cy = od_mc_plane_clamp_y(pl, cy);
+  return pl->data[(ptrdiff_t)cy*pl->ystride
+   + (ptrdiff_t)cx*pl->xstride];
+}
+
+static int od_mc_plane_get16(const od_mc_plane *pl, int cx, int cy) {
+  cx = od_mc_plane_clamp_x(pl, cx);
+  cy = od_mc_plane_clamp_y(pl, cy);
+  return *(const int16_t *)(pl->data + (ptrdiff_t)cy*pl->ystride
+   + (ptrdiff_t)cx*pl->xstride);
+}
+
+int od_mc_plane_contains(const od_mc_plane *pl, int bx, int by,
+ int32_t mvx, int32_t mvy, int log_xblk_sz, int log_yblk_sz) {
+  int xblk_sz;
+  int yblk_sz;
+  int ix;
+  int iy;
+  int xmin;
+  int xmax;
+  int ymin;
+  int ymax;
+  if (pl == NULL || pl->data == NULL || pl->width <= 0 || pl->height <= 0
+   || pl->xstride <= 0 || pl->ystride <= 0) {
+    return 0;
+  }
+  xblk_sz = 1 << log_xblk_sz;
+  yblk_sz = 1 << log_yblk_sz;
+  /*Signed right shift is arithmetic on the supported compilers and
+    matches the integer origin used by the kernel; the low 3 bits are
+    the 0..7 fractional phase even for negative vectors.*/
+  ix = mvx >> 3;
+  iy = mvy >> 3;
+  if ((mvx & 0x07) == 0 && (mvy & 0x07) == 0) {
+    /*Full-pel copy only touches the block rectangle.*/
+    xmin = bx + ix;
+    xmax = bx + ix + xblk_sz - 1;
+    ymin = by + iy;
+    ymax = by + iy + yblk_sz - 1;
+  }
+  else {
+    /*The horizontal stage materializes rows for the top and bottom
+      vertical aprons unconditionally. Its horizontal tap support adds
+      OD_SUBPEL_TOP_APRON_SZ/OD_SUBPEL_BOTTOM_APRON_SZ only when the x
+      phase is fractional; an integer x phase reads just the block
+      columns.*/
+    xmin = bx + ix - ((mvx & 0x07) ? OD_SUBPEL_TOP_APRON_SZ : 0);
+    xmax = bx + ix + xblk_sz - 1
+     + ((mvx & 0x07) ? OD_SUBPEL_BOTTOM_APRON_SZ : 0);
+    ymin = by + iy - OD_SUBPEL_TOP_APRON_SZ;
+    ymax = by + iy + yblk_sz - 1 + OD_SUBPEL_BOTTOM_APRON_SZ;
+  }
+  return xmin >= 0 && xmax < pl->width
+   && ymin >= 0 && ymax < pl->height;
+}
+
+void od_mc_predict1fmv_plane8_c(unsigned char *dst,
+ const od_mc_plane *pl, int bx, int by, int32_t mvx, int32_t mvy,
+ int log_xblk_sz, int log_yblk_sz) {
+  int mvxf;
+  int mvyf;
+  int xblk_sz;
+  int yblk_sz;
+  int ix;
+  int iy;
+  int i;
+  int j;
+  int k;
+  int16_t *buff_p;
+  unsigned char *dst_p;
+  const int16_t *fx;
+  const int16_t *fy;
+  int16_t buff[(OD_MVBSIZE_MAX + OD_SUBPEL_BUFF_APRON_SZ)
+   *OD_MVBSIZE_MAX];
+  int32_t sum;
+  xblk_sz = 1 << log_xblk_sz;
+  yblk_sz = 1 << log_yblk_sz;
+  mvxf = mvx & 0x07;
+  mvyf = mvy & 0x07;
+  OD_ASSERT(mvxf <= 7);
+  fx = OD_SUBPEL_FILTER_SET[mvxf];
+  OD_ASSERT(mvyf <= 7);
+  fy = OD_SUBPEL_FILTER_SET[mvyf];
+  ix = mvx >> 3;
+  iy = mvy >> 3;
+  dst_p = dst;
+  /*MC with subpel MV?*/
+  if (mvxf || mvyf) {
+    buff_p = buff;
+    /*1st stage 1D filtering, Horizontal.
+      Coordinates are absolute in the visible rectangle; the fetch clamps
+      coordinates outside it, equivalent to reading the replicated ring.*/
+    if (mvxf) {
+      for (j = -OD_SUBPEL_TOP_APRON_SZ;
+       j < yblk_sz + OD_SUBPEL_BOTTOM_APRON_SZ; j++) {
+        int ry = by + iy + j;
+        for (i = 0; i < xblk_sz; i++) {
+          int rx = bx + ix + i;
+          sum = 0;
+          for (k = 0; k < OD_SUBPEL_FILTER_TAP_SIZE; k++) {
+            sum += od_mc_plane_get8(pl,
+             rx + k - OD_SUBPEL_TOP_APRON_SZ, ry)*fx[k];
+          }
+          buff_p[i] = sum - (128 << OD_SUBPEL_COEFF_SCALE);
+        }
+        buff_p += xblk_sz;
+      }
+    }
+    /*The mvx is in integer position.*/
+    else {
+      for (j = -OD_SUBPEL_TOP_APRON_SZ;
+       j < yblk_sz + OD_SUBPEL_BOTTOM_APRON_SZ; j++) {
+        int ry = by + iy + j;
+        for (i = 0; i < xblk_sz; i++) {
+          buff_p[i] = (od_mc_plane_get8(pl, bx + ix + i, ry)
+           << OD_SUBPEL_COEFF_SCALE) - OD_SUBPEL_COEFF_NORMALIZE;
+        }
+        buff_p += xblk_sz;
+      }
+    }
+    /*2nd stage 1D filtering, Vertical.*/
+    buff_p = buff + xblk_sz*OD_SUBPEL_TOP_APRON_SZ;
+    if (mvyf) {
+      for (j = 0; j < yblk_sz; j++) {
+        for (i = 0; i < xblk_sz; i++) {
+          sum = 0;
+          for (k = 0; k < OD_SUBPEL_FILTER_TAP_SIZE; k++) {
+            sum += buff_p[i + (k - OD_SUBPEL_TOP_APRON_SZ)*xblk_sz]
+             *fy[k];
+          }
+          dst_p[i] = OD_CLAMP255((sum + OD_SUBPEL_RND_OFFSET3)
+           >> OD_SUBPEL_COEFF_SCALE2);
+        }
+        buff_p += xblk_sz;
+        dst_p += xblk_sz;
+      }
+    }
+    /*The mvy is in integer position.*/
+    else {
+      for (j = 0; j < yblk_sz; j++) {
+        for (i = 0; i < xblk_sz; i++) {
+          dst_p[i] = OD_CLAMP255((buff_p[i] + OD_SUBPEL_RND_OFFSET4)
+           >> OD_SUBPEL_COEFF_SCALE);
+        }
+        buff_p += xblk_sz;
+        dst_p += xblk_sz;
+      }
+    }
+  }
+  /*MC with full-pel MV, i.e. integer position: clamped copy.*/
+  else {
+    for (j = 0; j < yblk_sz; j++) {
+      for (i = 0; i < xblk_sz; i++) {
+        dst_p[j*xblk_sz + i] = od_mc_plane_get8(pl,
+         bx + ix + i, by + iy + j);
+      }
+    }
+  }
+}
+
+void od_mc_predict1fmv_plane16_c(unsigned char *dst,
+ const od_mc_plane *pl, int bx, int by, int32_t mvx, int32_t mvy,
+ int log_xblk_sz, int log_yblk_sz) {
+  int mvxf;
+  int mvyf;
+  int xblk_sz;
+  int yblk_sz;
+  int ix;
+  int iy;
+  int i;
+  int j;
+  int k;
+  int32_t *buff_p;
+  unsigned char *dst_p;
+  const int16_t *fx;
+  const int16_t *fy;
+  int32_t buff[(OD_MVBSIZE_MAX + OD_SUBPEL_BUFF_APRON_SZ)
+   *OD_MVBSIZE_MAX];
+  int32_t sum;
+  xblk_sz = 1 << log_xblk_sz;
+  yblk_sz = 1 << log_yblk_sz;
+  mvxf = mvx & 0x07;
+  mvyf = mvy & 0x07;
+  OD_ASSERT(mvxf <= 7);
+  fx = OD_SUBPEL_FILTER_SET[mvxf];
+  OD_ASSERT(mvyf <= 7);
+  fy = OD_SUBPEL_FILTER_SET[mvyf];
+  ix = mvx >> 3;
+  iy = mvy >> 3;
+  dst_p = dst;
+  if (mvxf || mvyf) {
+    buff_p = buff;
+    /*1st stage 1D filtering, Horizontal.*/
+    if (mvxf) {
+      for (j = -OD_SUBPEL_TOP_APRON_SZ;
+       j < yblk_sz + OD_SUBPEL_BOTTOM_APRON_SZ; j++) {
+        int ry = by + iy + j;
+        for (i = 0; i < xblk_sz; i++) {
+          int rx = bx + ix + i;
+          sum = 0;
+          for (k = 0; k < OD_SUBPEL_FILTER_TAP_SIZE; k++) {
+            sum += od_mc_plane_get16(pl,
+             rx + k - OD_SUBPEL_TOP_APRON_SZ, ry)*fx[k];
+          }
+          /*FPR references run at full depth (8 + OD_COEFF_SHIFT).*/
+          buff_p[i] = sum - (128 << (OD_COEFF_SHIFT
+           + OD_SUBPEL_COEFF_SCALE));
+        }
+        buff_p += xblk_sz;
+      }
+    }
+    /*The mvx is in integer position.*/
+    else {
+      for (j = -OD_SUBPEL_TOP_APRON_SZ;
+       j < yblk_sz + OD_SUBPEL_BOTTOM_APRON_SZ; j++) {
+        int ry = by + iy + j;
+        for (i = 0; i < xblk_sz; i++) {
+          buff_p[i] = (od_mc_plane_get16(pl, bx + ix + i, ry)
+           - (128 << OD_COEFF_SHIFT))*(1 << OD_SUBPEL_COEFF_SCALE);
+        }
+        buff_p += xblk_sz;
+      }
+    }
+    /*2nd stage 1D filtering, Vertical.*/
+    buff_p = buff + xblk_sz*OD_SUBPEL_TOP_APRON_SZ;
+    if (mvyf) {
+      for (j = 0; j < yblk_sz; j++) {
+        for (i = 0; i < xblk_sz; i++) {
+          sum = 0;
+          for (k = 0; k < OD_SUBPEL_FILTER_TAP_SIZE; k++) {
+            sum += buff_p[i + (k - OD_SUBPEL_TOP_APRON_SZ)*xblk_sz]
+             *fy[k];
+          }
+          ((int16_t *)dst_p)[i] = OD_CLAMPFPR(((sum
+           + (1 << OD_SUBPEL_COEFF_SCALE2 >> 1))
+           >> OD_SUBPEL_COEFF_SCALE2) + (128 << OD_COEFF_SHIFT));
+        }
+        buff_p += xblk_sz;
+        dst_p += xblk_sz << 1;
+      }
+    }
+    /*The mvy is in integer position.*/
+    else {
+      for (j = 0; j < yblk_sz; j++) {
+        for (i = 0; i < xblk_sz; i++) {
+          ((int16_t *)dst_p)[i] = OD_CLAMPFPR(((buff_p[i]
+           + (1 << OD_SUBPEL_COEFF_SCALE >> 1))
+           >> OD_SUBPEL_COEFF_SCALE) + (128 << OD_COEFF_SHIFT));
+        }
+        buff_p += xblk_sz;
+        dst_p += xblk_sz << 1;
+      }
+    }
+  }
+  /*MC with full-pel MV, i.e. integer position: clamped copy.*/
+  else {
+    for (j = 0; j < yblk_sz; j++) {
+      for (i = 0; i < xblk_sz; i++) {
+        ((int16_t *)dst_p)[j*xblk_sz + i] = (int16_t)
+         od_mc_plane_get16(pl, bx + ix + i, by + iy + j);
+      }
+    }
+  }
+}
+
+void od_mc_plane_init(od_mc_plane *pl, const daala_image *img, int pli,
+ int edge_padded) {
+  const daala_image_plane *p = img->planes + pli;
+  pl->data = p->data;
+  pl->xstride = p->xstride;
+  pl->ystride = p->ystride;
+  pl->width = img->width >> p->xdec;
+  pl->height = img->height >> p->ydec;
+  pl->high_depth = p->bitdepth > 8;
+  pl->edge_padded = edge_padded;
+}
+
 /*Perform normal bilinear blending.*/
 void od_mc_blend_full8_c(unsigned char *dst, int dystride,
  const unsigned char *src[4], int log_xblk_sz, int log_yblk_sz) {
@@ -2031,6 +2336,49 @@ void od_mc_predict(od_state *state, unsigned char *dst,
 
   od_mc_blend(state, dst, dystride, pred,
    oc, s, log_xblk_sz, log_yblk_sz);
+}
+
+/*Geometry-aware counterpart of od_mc_predict(). The per-vertex plane
+  descriptors carry the actual readable rectangle and byte strides, so a
+  caller-supplied visible surface with row padding but no edge ring can
+  be plugged into the shared OBMC path. For each vertex the original
+  kernel is retained whenever the plane is already edge-extended or the
+  complete kernel footprint is inside the rectangle; only edge-touching
+  bare planes use the clamped reconstruction above. The four predicted
+  surfaces are then blended through the same od_mc_blend() path as
+  od_mc_predict().*/
+void od_mc_predict_planes(od_state *state, unsigned char *dst, int dystride,
+ const od_mc_plane *planes[4], int bx, int by,
+ const int32_t mvx[4], const int32_t mvy[4],
+ int oc, int s, int log_xblk_sz, int log_yblk_sz) {
+  const unsigned char *pred[4];
+  int k;
+  for (k = 0; k < 4; k++) {
+    const od_mc_plane *pl = planes[k];
+    unsigned char *buf = state->mc_buf[k];
+    if (pl->edge_padded
+     || od_mc_plane_contains(pl, bx, by, mvx[k], mvy[k],
+      log_xblk_sz, log_yblk_sz)) {
+      /*The original kernel selection (C or accelerated vtbl) is safe:
+        either the plane owns a replicated ring or every tap is in the
+        readable rectangle.*/
+      const unsigned char *src = pl->data
+       + (ptrdiff_t)by*pl->ystride + (ptrdiff_t)bx*pl->xstride;
+      od_mc_predict1fmv(state, buf, src, pl->ystride, mvx[k], mvy[k],
+       log_xblk_sz, log_yblk_sz);
+    }
+    else if (pl->high_depth) {
+      od_mc_predict1fmv_plane16_c(buf, pl, bx, by, mvx[k], mvy[k],
+       log_xblk_sz, log_yblk_sz);
+    }
+    else {
+      od_mc_predict1fmv_plane8_c(buf, pl, bx, by, mvx[k], mvy[k],
+       log_xblk_sz, log_yblk_sz);
+    }
+    pred[k] = buf;
+  }
+  od_mc_blend(state, dst, dystride, pred, oc, s,
+   log_xblk_sz, log_yblk_sz);
 }
 
 int od_mc_get_ref_predictor(od_state *state, int vx, int vy, int level) {

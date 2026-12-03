@@ -636,12 +636,20 @@ void od_state_pred_block_from_setup(od_state *state,
   const int *dyp;
   int x;
   int y;
+  int bx;
+  int by;
+  int log_xblk_sz;
+  int log_yblk_sz;
   int k;
   int xdec;
   int ydec;
   /* Assumes that xdec and ydec are the same on all references. */
   xdec = state->ref_imgs[state->ref_imgi[OD_FRAME_PREV]].planes[pli].xdec;
   ydec = state->ref_imgs[state->ref_imgi[OD_FRAME_PREV]].planes[pli].ydec;
+  bx = vx << (OD_LOG_MVBSIZE_MIN - xdec);
+  by = vy << (OD_LOG_MVBSIZE_MIN - ydec);
+  log_xblk_sz = log_mvb_sz + OD_LOG_MVBSIZE_MIN - xdec;
+  log_yblk_sz = log_mvb_sz + OD_LOG_MVBSIZE_MIN - ydec;
   dxp = OD_VERT_SETUP_DX[oc][s];
   dyp = OD_VERT_SETUP_DY[oc][s];
   for (k = 0; k < 4; k++) {
@@ -664,10 +672,37 @@ void od_state_pred_block_from_setup(od_state *state,
     y = vy << (OD_LOG_MVBSIZE_MIN - iplane->ydec);
     src[k] = iplane->data + y*iplane->ystride + x*iplane->xstride;
   }
+  /*If the caller attached an unpadded visible plane for any reference
+    role, route the four vertices through the geometry-aware path. Roles
+    without an external descriptor keep using their internal
+    edge-extended plane (described as edge_padded). With no external
+    descriptors at all this is byte-for-byte the legacy call below.*/
+  if (state->mc_ext_plane[OD_FRAME_GOLD][pli]
+   || state->mc_ext_plane[OD_FRAME_PREV][pli]
+   || state->mc_ext_plane[OD_FRAME_NEXT][pli]
+   || state->mc_ext_plane[OD_FRAME_SELF][pli]) {
+    od_mc_plane plane_store[4];
+    const od_mc_plane *planes[4];
+    for (k = 0; k < 4; k++) {
+      const od_mc_plane *ext;
+      ext = state->mc_ext_plane[grid[k]->ref][pli];
+      if (ext != NULL) {
+        planes[k] = ext;
+      }
+      else {
+        daala_image *rimg;
+        rimg = &state->ref_imgs[state->ref_imgi[grid[k]->ref]];
+        od_mc_plane_init(&plane_store[k], rimg, pli, 1);
+        planes[k] = &plane_store[k];
+      }
+    }
+    od_mc_predict_planes(state, buf, ystride, planes, bx, by,
+     mvx, mvy, oc, s, log_xblk_sz, log_yblk_sz);
+    return;
+  }
   od_mc_predict(state, buf, ystride, src,
    iplane->ystride, mvx, mvy, oc, s,
-   log_mvb_sz + OD_LOG_MVBSIZE_MIN - iplane->xdec,
-   log_mvb_sz + OD_LOG_MVBSIZE_MIN - iplane->ydec);
+   log_xblk_sz, log_yblk_sz);
 }
 
 void od_state_pred_block(od_state *state,
