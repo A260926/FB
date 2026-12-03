@@ -261,10 +261,13 @@ func (f *Fuzzer) fuzzWithContext(v reflect.Value, flags uint64) {
 }
 
 // fuzzerContext carries context about a single fuzzing run, which lets Fuzzer
-// be thread-safe.
+// be thread-safe. When audit is non-nil (only set by the opt-in permission
+// check), every doFuzz call opens an audit frame that attributes field changes
+// to the registered generator making them.
 type fuzzerContext struct {
 	fuzzer   *Fuzzer
 	curDepth int
+	audit    *auditState
 }
 
 func (fc *fuzzerContext) doFuzz(v reflect.Value, flags uint64) {
@@ -279,6 +282,11 @@ func (fc *fuzzerContext) doFuzz(v reflect.Value, flags uint64) {
 			return
 		}
 		v = reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem()
+	}
+
+	if fc.audit != nil {
+		endAuditFrame := fc.audit.beginFrame(v, flags)
+		defer endAuditFrame()
 	}
 
 	if flags&flagNoCustomFuzz == 0 {
