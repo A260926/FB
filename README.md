@@ -67,6 +67,64 @@ func SecureJoin(root, unsafePath string) (string, error) {
 [libpathrs]: https://github.com/openSUSE/libpathrs
 [go#20126]: https://github.com/golang/go/issues/20126
 
+### Batch read-only inspection ###
+
+For callers that stage a batch of rule texts (or any set of files) in one
+independent directory and want a single fenced, metered read pass with
+reconciliation-friendly audit records, this package provides `ScanBatch` and
+`ScanBatchInRoot`.
+
+The whole batch is read through one Go standard-library [`os.Root`][os-root]
+fence using explicit relative names; only regular files are read. The legacy
+`SecureJoinVFS`/`VFS` machinery is used to derive a canonical slash-relative
+identity for each record, while the payload reads themselves always go through
+`os.Root`. Every planned item produces exactly one `BatchEntry` (with the
+caller's `ID` and `Name`, the canonical name, status, stable error code, safe
+relative position, size, actual bytes read and a SHA-256 digest); records are
+never merged based on identical content.
+
+`ScanBatch` opens the root directory itself and closes the handle on every
+return path:
+
+```go
+plan := securejoin.BatchPlan{Items: []securejoin.BatchItem{
+	{ID: "rule-0001", Name: "rules/rule-0001.txt"},
+	{ID: "rule-0002", Name: "rules/rule-0002.txt"},
+}}
+result, err := securejoin.ScanBatch(ctx, batchDir, plan,
+	securejoin.WithLimits(securejoin.BatchLimits{
+		MaxItems:      100,
+		MaxFileBytes:  1 << 20,
+		MaxBatchBytes: 16 << 20,
+	}))
+// result is always non-nil; err is non-nil only for batch-level gate
+// failures, cancellation or the whole-batch byte quota. Per-item failures
+// are recorded on result.Entries[i].Err with a stable Code and a relative
+// Path (absolute workstation directories are never serialized).
+```
+
+If the caller already owns an `*os.Root` (for example to share one fence
+across several batches), use `ScanBatchInRoot`; the borrowed handle is never
+closed by the scanner and remains the caller's responsibility:
+
+```go
+root, err := os.OpenRoot(batchDir)
+if err != nil { /* ... */ }
+defer root.Close()
+result, err := securejoin.ScanBatchInRoot(ctx, root, plan)
+```
+
+Plan fields and the item-count quota are validated before the root is opened.
+Cancellation is honored at item boundaries and inside the read loop: completed
+prefix entries are returned, the interrupted entry carries
+`canceled_during_read` (with bytes already read accounted) and items never
+started carry `canceled_before_start`. Quota accounting and root lifecycle are
+behind the `ByteMeter`, `RootOpener`/`RootHandle` and `BatchObserver`
+interfaces so they can be replaced with test doubles. See `tests/` for the
+example suite.
+
+[os-root]: https://pkg.go.dev/os#Root
+
 ### <a name="new-api" /> New API ###
 [#new-api]: #new-api
 
