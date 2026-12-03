@@ -304,7 +304,7 @@ void glslopt_lower_nir(nir_shader* nir)
    NIR_PASS(_, nir, nir_lower_compute_system_values, &csv);
 }
 
-void glslopt_optimize_nir(nir_shader* nir)
+void glslopt_optimize_nir_ssa(nir_shader* nir)
 {
    insert_precision_markers(nir);
 
@@ -359,10 +359,19 @@ void glslopt_optimize_nir(nir_shader* nir)
       nir_move_load_input | nir_move_comparisons | nir_move_copies | nir_move_alu);
    NIR_PASS(_, nir, nir_opt_sink, move);
    NIR_PASS(_, nir, nir_opt_move, move);
+}
 
+void glslopt_finalize_nir(nir_shader* nir)
+{
    NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
    NIR_PASS(_, nir, nir_opt_dce);
    nir_validate_shader(nir, "glsl-optimizer: before printing");
+}
+
+void glslopt_optimize_nir(nir_shader* nir)
+{
+   glslopt_optimize_nir_ssa(nir);
+   glslopt_finalize_nir(nir);
 }
 
 std::set<const nir_variable*> glslopt_referenced_vars(nir_shader* nir)

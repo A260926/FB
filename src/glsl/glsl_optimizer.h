@@ -32,6 +32,22 @@ enum glslopt_shader_type {
 // Options flags for glsl_optimize
 enum glslopt_options {
    kGlslOptionSkipPreprocessor = (1<<0), // Skip preprocessing shader source. Saves some time if you know you don't need it.
+   // Enable optional loop unswitching of uniform-invariant candidate ifs.
+   // The context budget (see glslopt_set_unswitch_budget) limits the charged
+   // NIR instruction cost; a budget of 0 disables versioning even when the
+   // option is passed.
+   kGlslOptionUnswitchUniformLoops = (1<<1),
+};
+
+// Real decisions made by the uniform-loop unswitch pass for one result.
+// The struct is owned by the glslopt_shader result and stays readable after
+// the context that created it is destroyed. All fields are zero for a failed
+// result, for a result compiled without kGlslOptionUnswitchUniformLoops,
+// and when the budget is zero.
+struct glslopt_loop_unswitch_stats {
+   unsigned loops_versioned;      // number of original loops that got two versions
+   unsigned instructions_charged; // cumulative conservative instruction charge
+   unsigned budget_rejections;    // candidates skipped because the budget was short
 };
 
 // Optimizer target language
@@ -75,6 +91,10 @@ glslopt_ctx* glslopt_initialize (glslopt_target target);
 void glslopt_cleanup (glslopt_ctx* ctx);
 
 void glslopt_set_max_unroll_iterations (glslopt_ctx* ctx, unsigned iterations);
+
+// Budget (in NIR instructions) for kGlslOptionUnswitchUniformLoops.
+// The context starts with a budget of 256; 0 turns versioning off entirely.
+void glslopt_set_unswitch_budget (glslopt_ctx* ctx, unsigned budget);
 
 glslopt_shader* glslopt_optimize (glslopt_ctx* ctx, glslopt_shader_type type, const char* shaderSource, unsigned options);
 bool glslopt_get_status (glslopt_shader* shader);
@@ -151,6 +171,13 @@ const glslopt_buffer_member_desc* glslopt_shader_get_buffer_member_desc(glslopt_
 // Get *very* approximate shader stats:
 // Number of math, texture and flow control instructions.
 void glslopt_shader_get_stats (glslopt_shader* shader, int* approxMath, int* approxTex, int* approxFlow);
+
+// Real loop-unswitch decisions for this result. The returned pointer is owned
+// by the shader result and is valid until glslopt_shader_delete(); it remains
+// valid after glslopt_cleanup() of the creating context. Returns NULL only for
+// a NULL shader argument. The stats are all zero when the option was not used,
+// the compilation failed, or the context budget was zero.
+const glslopt_loop_unswitch_stats* glslopt_shader_get_unswitch_stats (glslopt_shader* shader);
 
 
 #endif /* GLSL_OPTIMIZER_H */

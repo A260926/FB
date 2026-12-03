@@ -1,5 +1,6 @@
 #include "glsl_optimizer.h"
 #include "nir_optimize.h"
+#include "nir_unswitch.h"
 #include "nir_printer.h"
 #include "buffer_layout.h"
 #include "image_formats.h"
@@ -110,6 +111,7 @@ struct glslopt_ctx {
    struct gl_context mesa_ctx;
    nir_shader_compiler_options nir_options;
    glslopt_target target;
+   unsigned unswitch_budget = 256;
 };
 
 glslopt_ctx* glslopt_initialize(glslopt_target target)
@@ -127,6 +129,12 @@ void glslopt_cleanup(glslopt_ctx* ctx)
 void glslopt_set_max_unroll_iterations(glslopt_ctx* ctx, unsigned iterations)
 {
    ctx->nir_options.max_unroll_iterations = iterations;
+}
+
+void glslopt_set_unswitch_budget(glslopt_ctx* ctx, unsigned budget)
+{
+   if (ctx)
+      ctx->unswitch_budget = budget;
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +185,7 @@ struct glslopt_shader {
    int uniformsSize = 0;
    int statsMath = 0, statsTex = 0, statsFlow = 0;
    int computeLocalSize[3] = {};
+   glslopt_loop_unswitch_stats unswitchStats = {};
 
    char* optimizedOutput = nullptr;
    const char* infoLog = "Shader not compiled yet";
@@ -821,7 +830,30 @@ glslopt_shader* glslopt_optimize(glslopt_ctx* ctx, glslopt_shader_type type, con
       }
    }
 
-   glslopt_optimize_nir(nir);
+   const bool unswitch_requested = (options & kGlslOptionUnswitchUniformLoops) != 0;
+   if (unswitch_requested) {
+      // First version scope: desktop OpenGL GLSL 330 core / 430 core vertex
+      // and fragment shaders, and the same sources through the Metal output.
+      // Anything else fails explicitly instead of silently skipping.
+      const bool stage_supported = type == kGlslOptShaderVertex || type == kGlslOptShaderFragment;
+      const bool version_supported = !info.es && (info.version == 330 || info.version == 430);
+      const bool target_supported = ctx->target == kGlslTargetOpenGL || ctx->target == kGlslTargetMetal;
+      if (!stage_supported || !version_supported || !target_supported) {
+         result->fail("error: kGlslOptionUnswitchUniformLoops supports only GLSL 330/430 core "
+                      "vertex and fragment shaders on the OpenGL or Metal target.\n");
+         return result;
+      }
+   }
+
+   glslopt_optimize_nir_ssa(nir);
+   if (unswitch_requested) {
+      // Same production pass used by the direct NIR tests. Runs after
+      // inlining, continue lowering and local SSA construction, after the
+      // existing loop optimization fixed point, and before SSA conversion and
+      // printing. Stats live in the result object.
+      glslopt_unswitch_uniform_loops(nir, ctx->unswitch_budget, &result->unswitchStats);
+   }
+   glslopt_finalize_nir(nir);
    // aggregate copies print as one assignment where the dialect can express them
    glslopt_combine_copies(nir, [&](nir_deref_instr* dst, nir_deref_instr* src) {
       nir_variable* dv = nir_deref_instr_get_variable(dst);
@@ -954,4 +986,12 @@ void glslopt_shader_get_stats(glslopt_shader* shader, int* approxMath, int* appr
    *approxMath = shader->statsMath;
    *approxTex = shader->statsTex;
    *approxFlow = shader->statsFlow;
+}
+
+const glslopt_loop_unswitch_stats*
+glslopt_shader_get_unswitch_stats(glslopt_shader* shader)
+{
+   if (!shader)
+      return nullptr;
+   return &shader->unswitchStats;
 }

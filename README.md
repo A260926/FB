@@ -84,6 +84,113 @@ glslopt_cleanup (ctx);
 ```
 
 
+Uniform loop unswitching (optional)
+------------------------------------
+
+`kGlslOptionUnswitchUniformLoops` (`1 << 1`) enables a real NIR loop
+unswitch pass (`src/glsl/nir_unswitch.cpp`, entry point
+`glslopt_unswitch_uniform_loops`). The public compile path calls that same
+production pass; there is no source-text replacement and no dependence on
+full loop unrolling. The pass runs after function inlining, continue-construct
+lowering and local-variable SSA construction, after the existing loop
+optimization fixed point and before `nir_convert_from_ssa` and printing.
+
+For a loop that contains a uniform-controlled `if`, the pass evaluates the
+condition once in a preheader and keeps two specialized copies of the loop:
+the copy for the known-true side has the impossible candidate branch removed,
+and vice versa. Loop header/exit phis, breaks, continues, nested `if`s,
+discards and values used after the loop are rewired with fresh merge phis; the
+CFG, block indices and SSA indices are rebuilt and the result passes
+`nir_validate_shader`.
+
+**Supported first version.** With the option set, compilation explicitly
+fails unless all of these hold:
+
+* the target is `kGlslTargetOpenGL` or `kGlslTargetMetal`;
+* the source is non-ES desktop GLSL `#version 330 core` or `#version 430 core`;
+* the stage is vertex or fragment.
+
+Compute shaders, ES versions, other GLSL versions and the GLES target return
+a failed `glslopt_shader` with a log message instead of silently skipping.
+The same accepted GLSL input is transformed identically for the GLSL and
+Metal printers (Metal source is generated but not compiled or executed by the
+in-tree tests). Without the option, output, reflection and stats are exactly
+as before.
+
+**Which conditions are eligible.** A hoisted condition must satisfy both:
+
+1. it is uniform for every invocation of the draw (all vertices / fragments
+   see the same value), and
+2. it is invariant across iterations of *this* loop.
+
+Supported leaves are constants, ordinary uniform scalars/vectors and
+constant-index, statically in-bounds reads of fixed-size uniform aggregates
+(including UBO members), plus pure boolean expressions built from
+construct/swizzle, boolean logic, integer add/sub/mul and comparisons, and
+float comparisons. Inlined helper functions are already folded into the IR,
+and common-subexpression merging is followed along real SSA definitions.
+
+Conditions that depend on loop phis (in particular uniform-derived induction
+variables — even when every invocation advances them in lockstep), shader
+inputs, `gl_FragCoord`, texture/image/SSBO/shared reads, atomics,
+derivatives, or mutable local/storage variables are rejected; eligibility is
+never inferred from "the variable is not written in the loop". Constant
+indices are accepted only when the constant is provably inside the declared
+container bounds; dynamic or out-of-bounds paths reject the candidate.
+
+Only the safe dependency slice is copied to the preheader: constants, the
+allowed uniform reads and the listed pure ALU ops. Texture sampling, mutable
+storage loads, division and other side-effecting operations are not
+speculatively executed; pure operations already defined outside the loop are
+referenced directly. Consequently a loop that executes zero times introduces
+no new storage access or sampling side effect. The original side-effect
+counts and ordering are preserved (one loop iteration is never turned into
+two).
+
+**Budget and statistics.** `glslopt_set_unswitch_budget(ctx, unsigned)` sets
+the cumulative charge cap in NIR instructions; a context starts at **256**,
+and `0` disables versioning entirely (the option still compiles normally and
+the stats stay zero). For each candidate the conservative cost is the number
+of NIR instructions in the loop before the transform (nested-loop
+instructions included; already-transformed inner loops are counted at their
+current actual size) plus the number of distinct dependency-slice
+instructions copied to the preheader (each definition counted once).
+Candidates are selected from the loops present at pass start, inner loops
+first and same-depth loops in structural traversal order; each original loop
+selects at most its first eligible `if` in preorder without searching inside
+nested loops, and newly cloned loops are not re-queued. If the remaining
+budget is insufficient the candidate is left completely untouched,
+`budget_rejections` is incremented and later original loops are still
+considered. Accepted candidates deduct their cost once and increment
+`loops_versioned`; charges are not refunded by later DCE.
+
+```c
+struct glslopt_loop_unswitch_stats {
+   unsigned loops_versioned;
+   unsigned instructions_charged;
+   unsigned budget_rejections;
+};
+const glslopt_loop_unswitch_stats*
+glslopt_shader_get_unswitch_stats(glslopt_shader* shader); // NULL only for NULL shader
+```
+
+The stats are owned by the `glslopt_shader` result: they are all zero for a
+failed result, for compilations without the option and for a zero budget, and
+the pointer remains readable after `glslopt_cleanup` of the creating context
+(until `glslopt_shader_delete`). The numbers reflect actual pass decisions,
+not source line counts.
+
+`tests/unswitch_target.cpp` registers the `eligibility`, `ssa` and
+`execution` case groups (built by `task_support/CMakeLists.txt` into
+`task_target`); the execution group runs a small C++ CPU bridge
+(`tests/unswitch_cpu_bridge.h`) over the GLSL text actually emitted by the
+library and compares option-off/on colors (1e-5 absolute plus 1e-5 relative
+tolerance), loop iteration counts, SSBO write order/values, texture sample
+counts/coordinates and discard. `examples/unswitch.cpp <out-dir>` writes
+`ordinary.glsl`, `unswitched.glsl`, `unswitched.metal` and `report.txt`,
+calls the option for real and asserts the bridged execution matches.
+
+
 Language Support
 ----------------
 

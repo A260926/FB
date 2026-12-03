@@ -18,6 +18,15 @@ void glslopt_lower_nir(nir_shader* nir);
 // Full optimization pipeline; ends out of SSA (registers) for printing.
 void glslopt_optimize_nir(nir_shader* nir);
 
+// Optimization up to the last SSA-stage cleanup (sink/move), still in SSA and
+// with structured loops/ifs. This is the staging point for the optional
+// uniform loop unswitch pass (glslopt_unswitch_uniform_loops).
+void glslopt_optimize_nir_ssa(nir_shader* nir);
+
+// Convert the SSA result (possibly after loop unswitching) to registers and
+// run the final DCE plus the validation that guards the printers.
+void glslopt_finalize_nir(nir_shader* nir);
+
 // Turn runs of leaf-by-leaf copies (store_deref(d.x, load_deref(s.x)) for
 // every leaf x of an aggregate) back into copy_deref(d, s), so they print as
 // one assignment. allow() can reject copies a dialect cannot express.
