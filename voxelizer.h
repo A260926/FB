@@ -115,6 +115,77 @@ unsigned int* vx_voxelize_snap_3dgrid(vx_mesh_t const* mesh, // The input mesh
         unsigned int depth);                                 // The texture resolution on z-axis
 
 
+// ------------------------------------------------------------------------------------------------
+// VOXELIZER DISTANCE TEXTURE API
+//
+// Builds a per-cell distance texture on top of the RGBA8 volume returned by
+// vx_voxelize_snap_3dgrid(). The input keeps the existing x-fastest layout and
+// packed pixel channels:
+//     linear_index = x + y * width + z * width * height
+// and a cell counts as a surface cell when its alpha channel (top 8 bits of
+// the ABGR8888 word) is non-zero.
+//
+// For every cell the result stores:
+//   - distance:      true Euclidean distance between this cell center and the
+//                    nearest occupied cell center, in physical units given by
+//                    the per-axis cell spacing;
+//   - source:        linear index of that nearest occupied cell in the original
+//                    RGBA texture (VX_DISTANCE_NO_SOURCE when no source is
+//                    inside the search range);
+//   - has_source:    explicit 0/1 flag, 1 only when a nearest center lies at
+//                    distance <= max_distance;
+//   - safe_step:     a conservative ray step defined at this cell center,
+//                    max(0, center_distance - occupied_cell_half_diagonal)
+//                    when a source is available, otherwise
+//                    max(0, max_distance - half_diagonal).
+//
+// Exactly equal distances are resolved in favor of the smallest source linear
+// index. When the nearest center is farther than max_distance, or the whole
+// texture has no occupied cell, distance is truncated to max_distance and
+// has_source is 0.
+//
+// The transform is a separable (axis by axis) Euclidean distance transform,
+// O(width*height*depth), and never compares every cell against every occupied
+// point. The mesh and point cloud interfaces above are unchanged.
+// ------------------------------------------------------------------------------------------------
+
+#define VX_DISTANCE_NO_SOURCE ((unsigned int)-1)
+
+typedef struct vx_distance_field {
+    unsigned int width;             // Texture resolution on x-axis
+    unsigned int height;            // Texture resolution on y-axis
+    unsigned int depth;             // Texture resolution on z-axis
+    float spacing_x;                // Physical cell spacing on x, strictly positive
+    float spacing_y;                // Physical cell spacing on y, strictly positive
+    float spacing_z;                // Physical cell spacing on z, strictly positive
+    float max_distance;             // Finite maximum search distance (>= 0)
+    float half_diagonal;            // 0.5 * sqrt(spacing_x^2 + spacing_y^2 + spacing_z^2)
+
+    float* distance;                // [width*height*depth] nearest center distance,
+                                    // truncated to max_distance without a source
+    unsigned int* source;           // [width*height*depth] original RGBA linear index or
+                                    // VX_DISTANCE_NO_SOURCE
+    unsigned char* has_source;      // [width*height*depth] 1 when a source is within range
+    float* safe_step;               // [width*height*depth] safe step from this cell center
+} vx_distance_field_t;
+
+// vx_distance_field_from_rgba3d: builds the distance texture described above
+// from an existing vx_voxelize_snap_3dgrid() RGBA8 volume. Returns NULL when
+// an argument is invalid or memory allocation fails.
+vx_distance_field_t* vx_distance_field_from_rgba3d(
+    unsigned int const* rgba,       // X-fastest RGBA8/ABGR8888 volume, may be all zero
+    unsigned int width,             // Texture resolution on x-axis
+    unsigned int height,            // Texture resolution on y-axis
+    unsigned int depth,             // Texture resolution on z-axis
+    float spacing_x,                // Strictly positive physical cell spacing on x
+    float spacing_y,                // Strictly positive physical cell spacing on y
+    float spacing_z,                // Strictly positive physical cell spacing on z
+    float max_distance);            // Finite maximum search distance, >= 0
+
+// Frees a distance field returned by vx_distance_field_from_rgba3d (NULL safe)
+void vx_distance_field_free(vx_distance_field_t* field);
+
+
 // Allocates a mesh that can contain nvertices vertices, nindices indices
 vx_mesh_t* vx_mesh_alloc(int nvertices, int nindices);
 
@@ -1069,6 +1140,404 @@ unsigned int* vx_voxelize_snap_3dgrid(vx_mesh_t const* m,
     vx_point_cloud_free(pc);
 
     return data;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Distance texture: separable axis-by-axis Euclidean distance transform
+// ------------------------------------------------------------------------------------------------
+
+static int vx__dt_finite(double x)
+{
+    return x == x && x != INFINITY && x != -INFINITY;
+}
+
+// Validates the volume dimensions and returns the total cell count. The linear
+// source index is an unsigned int (matching the existing 3D grid indexing), so
+// the total count must also fit in unsigned int.
+static int vx__dt_volume_count(unsigned int width,
+    unsigned int height,
+    unsigned int depth,
+    size_t* count)
+{
+    size_t wh;
+    size_t n;
+
+    if (width == 0 || height == 0 || depth == 0) {
+        return 0;
+    }
+    if (width > 0x7fffffffU || height > 0x7fffffffU || depth > 0x7fffffffU) {
+        return 0;
+    }
+
+    wh = (size_t)width * (size_t)height;
+    if (wh / (size_t)height != (size_t)width) {
+        return 0;
+    }
+    n = wh * (size_t)depth;
+    if (n / (size_t)depth != wh || n > (size_t)0xffffffffU) {
+        return 0;
+    }
+
+    *count = n;
+    return 1;
+}
+
+/*
+ * One 1D pass of the separable squared-distance transform on a strided line:
+ *
+ *     out[i] = min_j cost[j] + weight * (i - j)^2
+ *
+ * All parabolas share the same curvature (weight = spacing_axis^2), so the
+ * lower envelope is built in O(n) with the Felzenszwalb-Huttenlocher
+ * intersection sweep instead of evaluating every site pair. Source records
+ * are carried through the three passes; at an exact cost tie the candidate
+ * with the smallest original RGBA linear index is selected.
+ */
+static void vx__dt_line(const double* cost,
+    const unsigned int* source,
+    size_t base,
+    size_t stride,
+    int n,
+    double weight,
+    double* out_cost,
+    unsigned int* out_source,
+    int* envelope_site,
+    double* envelope_boundary)
+{
+    int last = -1; /* Last site currently kept in the lower envelope */
+    int q;
+
+    /* Build the parabolic envelope over the finite-cost sites of this line. */
+    for (q = 0; q < n; ++q) {
+        size_t qi = base + (size_t)q * stride;
+        double fq = cost[qi];
+
+        if (!vx__dt_finite(fq)) {
+            continue;
+        }
+
+        if (last < 0) {
+            envelope_site[0] = q;
+            envelope_boundary[0] = -INFINITY;
+            envelope_boundary[1] = INFINITY;
+            last = 0;
+            continue;
+        }
+
+        {
+            int q0 = envelope_site[last];
+            double f0 = cost[base + (size_t)q0 * stride];
+            double s = ((fq + weight * (double)q * (double)q)
+                      - (f0 + weight * (double)q0 * (double)q0))
+                    / (2.0 * weight * (double)(q - q0));
+
+            while (last >= 0 && s <= envelope_boundary[last]) {
+                --last;
+                if (last >= 0) {
+                    q0 = envelope_site[last];
+                    f0 = cost[base + (size_t)q0 * stride];
+                    s = ((fq + weight * (double)q * (double)q)
+                      - (f0 + weight * (double)q0 * (double)q0))
+                      / (2.0 * weight * (double)(q - q0));
+                }
+            }
+
+            ++last;
+            envelope_site[last] = q;
+            envelope_boundary[last] = s;
+            envelope_boundary[last + 1] = INFINITY;
+        }
+    }
+
+    if (last < 0) {
+        /* The line contains no reachable source record. */
+        for (q = 0; q < n; ++q) {
+            size_t ii = base + (size_t)q * stride;
+            out_cost[ii] = INFINITY;
+            out_source[ii] = VX_DISTANCE_NO_SOURCE;
+        }
+        return;
+    }
+
+    /* Evaluate the envelope for every position on the line. */
+    {
+        int segment = 0;
+        int i;
+
+        for (i = 0; i < n; ++i) {
+            int candidates[3];
+            int ncandidates = 0;
+            int c;
+            double best_cost = INFINITY;
+            unsigned int best_source = VX_DISTANCE_NO_SOURCE;
+            size_t ii = base + (size_t)i * stride;
+
+            while (segment < last && envelope_boundary[segment + 1] < (double)i) {
+                ++segment;
+            }
+
+            /*
+             * The boundary walk keeps the earlier segment at an exact crossing;
+             * inspect the active segment and its envelope neighbours so an
+             * exact tie is settled by the smallest source linear index.
+             */
+            candidates[ncandidates++] = segment;
+            if (segment > 0) {
+                candidates[ncandidates++] = segment - 1;
+            }
+            if (segment < last) {
+                candidates[ncandidates++] = segment + 1;
+            }
+
+            for (c = 0; c < ncandidates; ++c) {
+                int e = candidates[c];
+                int qsite = envelope_site[e];
+                size_t qi = base + (size_t)qsite * stride;
+                double delta = (double)i - (double)qsite;
+                double candidate_cost = cost[qi] + weight * delta * delta;
+                unsigned int candidate_source = source[qi];
+
+                if (candidate_cost < best_cost ||
+                    (candidate_cost == best_cost && candidate_source < best_source)) {
+                    best_cost = candidate_cost;
+                    best_source = candidate_source;
+                }
+            }
+
+            out_cost[ii] = best_cost;
+            out_source[ii] = best_source;
+        }
+    }
+}
+
+vx_distance_field_t* vx_distance_field_from_rgba3d(
+    unsigned int const* rgba,
+    unsigned int width,
+    unsigned int height,
+    unsigned int depth,
+    float spacing_x,
+    float spacing_y,
+    float spacing_z,
+    float max_distance)
+{
+    vx_distance_field_t* field = NULL;
+    double* cost_a = NULL;
+    double* cost_b = NULL;
+    unsigned int* source_a = NULL;
+    unsigned int* source_b = NULL;
+    int* envelope_site = NULL;
+    double* envelope_boundary = NULL;
+    size_t n = 0;
+    size_t plane;
+    double half_diagonal;
+    double cap;
+    int axis_max;
+    unsigned int z, y, x;
+    size_t i;
+
+    if (rgba == NULL) {
+        return NULL;
+    }
+    if (!vx__dt_volume_count(width, height, depth, &n)) {
+        return NULL;
+    }
+    if (!vx__dt_finite((double)spacing_x) || spacing_x <= 0.0f ||
+        !vx__dt_finite((double)spacing_y) || spacing_y <= 0.0f ||
+        !vx__dt_finite((double)spacing_z) || spacing_z <= 0.0f ||
+        !vx__dt_finite((double)max_distance) || max_distance < 0.0f) {
+        return NULL;
+    }
+
+    field = VX_CALLOC(vx_distance_field_t, 1);
+    cost_a = VX_MALLOC(double, n);
+    cost_b = VX_MALLOC(double, n);
+    source_a = VX_MALLOC(unsigned int, n);
+    source_b = VX_MALLOC(unsigned int, n);
+    axis_max = (int)VX_MAX(VX_MAX(width, height), depth);
+    envelope_site = VX_MALLOC(int, (size_t)axis_max);
+    envelope_boundary = VX_MALLOC(double, (size_t)(axis_max + 1));
+
+    if (!field || !cost_a || !cost_b || !source_a || !source_b ||
+        !envelope_site || !envelope_boundary) {
+        goto vx_dt_fail;
+    }
+
+    field->width = width;
+    field->height = height;
+    field->depth = depth;
+    field->spacing_x = spacing_x;
+    field->spacing_y = spacing_y;
+    field->spacing_z = spacing_z;
+    field->max_distance = max_distance;
+
+    half_diagonal = 0.5 * sqrt((double)spacing_x * (double)spacing_x +
+                               (double)spacing_y * (double)spacing_y +
+                               (double)spacing_z * (double)spacing_z);
+    field->half_diagonal = (float)half_diagonal;
+
+    field->distance = VX_MALLOC(float, n);
+    field->source = VX_MALLOC(unsigned int, n);
+    field->has_source = VX_CALLOC(unsigned char, n);
+    field->safe_step = VX_MALLOC(float, n);
+    if (!field->distance || !field->source || !field->has_source ||
+        !field->safe_step) {
+        goto vx_dt_fail;
+    }
+
+    /*
+     * Seed records: every cell with a non-zero alpha channel is an occupied
+     * surface center at its own linear index; all other cells are infinity.
+     */
+    for (i = 0; i < n; ++i) {
+        if ((rgba[i] & 0xff000000u) != 0u) {
+            cost_a[i] = 0.0;
+            source_a[i] = (unsigned int)i;
+        } else {
+            cost_a[i] = INFINITY;
+            source_a[i] = VX_DISTANCE_NO_SOURCE;
+        }
+    }
+
+    plane = (size_t)width * (size_t)height;
+
+    /* Pass 1, X axis: x is fastest (stride 1), lines fixed by (y, z). */
+    for (z = 0; z < depth; ++z) {
+        for (y = 0; y < height; ++y) {
+            size_t base = (size_t)y * (size_t)width + (size_t)z * plane;
+            vx__dt_line(cost_a, source_a, base, 1, (int)width,
+                (double)spacing_x * (double)spacing_x,
+                cost_b, source_b, envelope_site, envelope_boundary);
+        }
+    }
+    {
+        double* tmp_cost = cost_a;
+        unsigned int* tmp_source = source_a;
+        cost_a = cost_b;
+        cost_b = tmp_cost;
+        source_a = source_b;
+        source_b = tmp_source;
+    }
+
+    /* Pass 2, Y axis: stride width, lines fixed by (x, z). */
+    for (z = 0; z < depth; ++z) {
+        for (x = 0; x < width; ++x) {
+            size_t base = (size_t)x + (size_t)z * plane;
+            vx__dt_line(cost_a, source_a, base, (size_t)width, (int)height,
+                (double)spacing_y * (double)spacing_y,
+                cost_b, source_b, envelope_site, envelope_boundary);
+        }
+    }
+    {
+        double* tmp_cost = cost_a;
+        unsigned int* tmp_source = source_a;
+        cost_a = cost_b;
+        cost_b = tmp_cost;
+        source_a = source_b;
+        source_b = tmp_source;
+    }
+
+    /* Pass 3, Z axis: stride width*height, lines fixed by (x, y). */
+    for (y = 0; y < height; ++y) {
+        for (x = 0; x < width; ++x) {
+            size_t base = (size_t)x + (size_t)y * (size_t)width;
+            vx__dt_line(cost_a, source_a, base, plane, (int)depth,
+                (double)spacing_z * (double)spacing_z,
+                cost_b, source_b, envelope_site, envelope_boundary);
+        }
+    }
+    {
+        double* tmp_cost = cost_a;
+        unsigned int* tmp_source = source_a;
+        cost_a = cost_b;
+        cost_b = tmp_cost;
+        source_a = source_b;
+        source_b = tmp_source;
+    }
+
+    /*
+     * Resolve the capped outputs. The distance reported for a valid cell is
+     * recomputed directly from the winning source coordinates so the returned
+     * value is the true Euclidean center distance rather than the transform's
+     * squared accumulation.
+     */
+    cap = (double)max_distance;
+    for (i = 0; i < n; ++i) {
+        unsigned int winner = source_a[i];
+
+        if (winner != VX_DISTANCE_NO_SOURCE && vx__dt_finite(cost_a[i])) {
+            unsigned int ix = (unsigned int)(i % (size_t)width);
+            unsigned int iy = (unsigned int)((i / (size_t)width) % (size_t)height);
+            unsigned int iz = (unsigned int)(i / plane);
+            unsigned int sx = winner % width;
+            unsigned int sy = (winner / width) % height;
+            unsigned int sz = winner / plane;
+            double dx = ((double)ix - (double)sx) * (double)spacing_x;
+            double dy = ((double)iy - (double)sy) * (double)spacing_y;
+            double dz = ((double)iz - (double)sz) * (double)spacing_z;
+            double distance = sqrt(dx * dx + dy * dy + dz * dz);
+
+            if (distance <= cap) {
+                double step = distance - half_diagonal;
+                if (step < 0.0) {
+                    step = 0.0;
+                }
+                field->has_source[i] = 1;
+                field->source[i] = winner;
+                field->distance[i] = (float)distance;
+                field->safe_step[i] = (float)step;
+                continue;
+            }
+        }
+
+        /* Nearest center beyond the cap, or no occupied cell at all. */
+        {
+            double step = cap - half_diagonal;
+            if (step < 0.0) {
+                step = 0.0;
+            }
+            field->has_source[i] = 0;
+            field->source[i] = VX_DISTANCE_NO_SOURCE;
+            field->distance[i] = max_distance;
+            field->safe_step[i] = (float)step;
+        }
+    }
+
+    VX_FREE(cost_a);
+    VX_FREE(cost_b);
+    VX_FREE(source_a);
+    VX_FREE(source_b);
+    VX_FREE(envelope_site);
+    VX_FREE(envelope_boundary);
+
+    return field;
+
+vx_dt_fail:
+    if (field) {
+        VX_FREE(field->distance);
+        VX_FREE(field->source);
+        VX_FREE(field->has_source);
+        VX_FREE(field->safe_step);
+        VX_FREE(field);
+    }
+    VX_FREE(cost_a);
+    VX_FREE(cost_b);
+    VX_FREE(source_a);
+    VX_FREE(source_b);
+    VX_FREE(envelope_site);
+    VX_FREE(envelope_boundary);
+    return NULL;
+}
+
+void vx_distance_field_free(vx_distance_field_t* field)
+{
+    if (!field) {
+        return;
+    }
+    VX_FREE(field->distance);
+    VX_FREE(field->source);
+    VX_FREE(field->has_source);
+    VX_FREE(field->safe_step);
+    VX_FREE(field);
 }
 
 #undef VOXELIZER_EPSILON
