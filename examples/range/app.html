@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <script
+            defer
+            src="https://unpkg.com/@livefir/fir@latest/dist/fir.min.js"></script>
+
+        <script
+            defer
+            src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+        <link rel="stylesheet" href="https://fonts.xz.style/serve/inter.css" />
+        <link
+            rel="stylesheet"
+            href="https://cdn.jsdelivr.net/npm/@exampledev/new.css@1.1.2/new.min.css" />
+    </head>
+
+    <body>
+        <div x-data="{count: 0}">
+            <div>
+                You have selected
+                <span x-text="count || 0"></span> items
+            </div>
+            <input
+                type="range"
+                min="1"
+                max="10"
+                name="count"
+                x-model="count"
+                value="0"
+                @input="$fir.emit('update',{count: $event.target.value})" />
+
+            <div @fir:update:ok="$fir.replace()">
+                Price:
+                {{ .total }}
+            </div>
+        </div>
+    </body>
+</html>

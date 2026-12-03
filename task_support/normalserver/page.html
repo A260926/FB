@@ -1,0 +1,1 @@
+<html><head><title>{{.theme}} theme</title><script defer src="/fir.js"></script><script defer src="/alpine.js"></script></head><body><section x-data><input id="outside" value="keep"><div id="value" @fir:double:ok="$fir.replace()">{{.num}}</div><button id="double" @click="$fir.emit('double',{num:7})">Double</button></section></body></html>

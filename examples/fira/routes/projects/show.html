@@ -1,0 +1,109 @@
+{{ define "content" }}
+    <div
+        x-data="{loading: false,toggle(){this.loading = !this.loading}}"
+        class="columns is-mobile mt-5">
+        <div class="column is-three-fifths">
+            <nav
+                class="breadcrumb has-succeeds-separator"
+                aria-label="breadcrumbs">
+                <ul>
+                    <li>
+                        <a href="/"> Projects </a>
+                    </li>
+                    <li class="is-active">
+                        <a href="#" aria-current="page"> Edit </a>
+                    </li>
+                </ul>
+            </nav>
+            <hr />
+
+            <p @fir:update:error="$fir.replace()" class="help is-danger">
+                {{ fir.Error "update" }}
+            </p>
+
+            {{ block "project" . }}
+                <div id="project">
+                    <form
+                        method="post"
+                        id="update"
+                        action="/?event=update"
+                        @fir:[update:pending,update:ok,update:error].nohtml="toggle"
+                        @submit.prevent="$fir.submit()">
+                        <input
+                            type="hidden"
+                            name="projectID"
+                            value="{{ .ID }}" />
+                        <div class="field">
+                            <label class="label"> Title </label>
+
+                            <div
+                                id="title"
+                                @fir:update:ok="$fir.replace()"
+                                class="control">
+                                <input
+                                    name="title"
+                                    class="input"
+                                    type="text"
+                                    value="{{ .Title }}"
+                                    placeholder="Title" />
+                            </div>
+
+                            <p
+                                @fir:update:error="$fir.replace()"
+                                class="help is-danger">
+                                {{ fir.Error "update.title" }}
+                            </p>
+                        </div>
+                        <div class="field">
+                            <label class="label"> Description </label>
+                            <div
+                                id="description"
+                                @fir:update:ok="$fir.replace()"
+                                class="control">
+                                <input
+                                    name="description"
+                                    class="input"
+                                    type="text"
+                                    value="{{ .Description }}"
+                                    placeholder="Description" />
+                            </div>
+
+                            <p
+                                @fir:update:error="$fir.replace()"
+                                class="help is-danger">
+                                {{ fir.Error "update.description" }}
+                            </p>
+                        </div>
+                        <div class="field">
+                            <div class="control">
+                                <button
+                                    type="submit"
+                                    :class="loading && 'is-loading'"
+                                    class="button is-link">
+                                    Update
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                    <form
+                        method="post"
+                        id="delete"
+                        action="/?event=delete"
+                        class="mt-2"
+                        @fir:delete:ok="window.location.href = '/'"
+                        @submit.prevent="$fir.submit()">
+                        <input
+                            type="hidden"
+                            name="projectID"
+                            value="{{ .ID }}" />
+                        <div class="control">
+                            <button type="submit" class="button is-danger">
+                                Delete
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            {{ end }}
+        </div>
+    </div>
+{{ end }}
