@@ -75,6 +75,7 @@ public:
     void setMaxProcessSize(size_t samples);
     size_t getProcessSizeLimit() const;
     void setKeyFrameMap(const std::map<size_t, size_t> &);
+    void setSilenceIntervals(const std::vector<RubberBandStretcher::SilenceInterval> &);
 
     size_t getSamplesRequired() const;
 
@@ -168,6 +169,10 @@ protected:
 
     size_t m_maxProcessSize;
     size_t m_expectedInputDuration;
+
+    // Editor-marked half-open source-frame silence intervals for the
+    // silence-priority offline allocation (see StretchCalculator).
+    std::vector<RubberBandStretcher::SilenceInterval> m_silenceIntervals;
 
 #ifndef NO_THREADING    
     bool m_threaded;

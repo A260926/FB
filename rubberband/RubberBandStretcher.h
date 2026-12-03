@@ -890,7 +890,103 @@ public:
      * extent of the frame numbers found in the key frame map.
      */
     void setKeyFrameMap(const std::map<size_t, size_t> &);
-    
+
+    /**
+     * A half-open source-frame interval [startFrame, endFrame) marking
+     * a region of the source material that is effectively digital
+     * silence -- for example the gap between two lip-sync alignment
+     * points where an actor's mouth is closed.  Such intervals are
+     * supplied by an editor and are used by the offline R2 engine to
+     * absorb or supply duration preferentially, so that the voiced
+     * material and the consonants around the alignment points are not
+     * stretched uniformly.
+     *
+     * Intervals are measured in audio sample frames of the source
+     * material (the same coordinate system as the keys of
+     * setKeyFrameMap() and setExpectedInputDuration()), and are
+     * half-open: the frame at endFrame is not part of the interval.
+     * Several disjoint intervals may be supplied for the same
+     * material.  Overlapping intervals are resolved in favour of the
+     * first one in the list.
+     *
+     * The two ratio fields are per-interval limits on the local
+     * output/source duration ratio that the allocator may apply to
+     * the guarded core of the interval:
+     *
+     *  \li \c maxExpandRatio (must be >= 1) is the largest ratio used
+     *      when the overall target is longer than the source.  The
+     *      interval can lend at most (maxExpandRatio - 1) times its
+     *      own length in extra output frames.  The default of 4.0
+     *      permits a four-fold lengthening of the silence.
+     *
+     *  \li \c maxCompressRatio (must be > 0 and <= 1) is the smallest
+     *      ratio used when the overall target is shorter.  The
+     *      interval can give up at most (1 - maxCompressRatio) times
+     *      its own length.  The default of 0.25 permits the silence
+     *      to be compressed to a quarter of its length.
+     *
+     * The allocation is priority based: the stretch delta for each
+     * key-frame-anchor-bounded segment is first assigned to the
+     * silence intervals inside that segment, up to these limits.
+     * Any delta that the intervals cannot cover (because their limits
+     * are reached) is redistributed through the ordinary stretch
+     * path over the remaining material.  If an interval crosses a
+     * key-frame anchor from setKeyFrameMap(), it is split at that
+     * anchor and the two pieces are allocated independently within
+     * their anchor-bounded segments, so every anchor mapping remains
+     * exact.
+     *
+     * Only chunks whose analysis window lies wholly inside a marked
+     * interval are given the silence allocation; chunks whose window
+     * crosses into voiced material are left to the ordinary path.  No
+     * phase-reset or transient markers are inserted at interval
+     * boundaries, and no samples are cut, so the intervals neither
+     * introduce old transients at their edges nor leave holes.
+     *
+     * The same allocation is computed once from the study pass and
+     * reused by process(); different study or process input block
+     * sizes therefore produce the same schedule.
+     *
+     * This facility is supported only by the R2 (OptionEngineFaster)
+     * engine in Offline mode.  It is ignored by the R3 engine and in
+     * RealTime mode.  It must be called after the time ratio (and
+     * preferably after setKeyFrameMap()) has been set and before the
+     * first call to process(); as with setKeyFrameMap(), it may be
+     * called after study() has completed but before process() starts.
+     * Calling reset() clears the intervals.  If setSilenceIntervals()
+     * is never called (or is called with an empty vector), the
+     * stretch schedule is calculated exactly as in the unmodified
+     * library.
+     */
+    struct SilenceInterval {
+        /// First source frame of the half-open interval (inclusive).
+        size_t startFrame;
+        /// One past the last source frame of the interval (exclusive).
+        size_t endFrame;
+        /// Maximum local output/source ratio while lengthening (>= 1).
+        double maxExpandRatio;
+        /// Minimum local output/source ratio while shortening (0 < x <= 1).
+        double maxCompressRatio;
+
+        SilenceInterval(size_t start = 0,
+                         size_t end = 0,
+                         double maxExpand = 4.0,
+                         double maxCompress = 0.25) :
+            startFrame(start), endFrame(end),
+            maxExpandRatio(maxExpand),
+            maxCompressRatio(maxCompress) { }
+    };
+
+    /**
+     * Provide the editor-marked silence intervals described by
+     * SilenceInterval.  Pass an empty vector (or do not call this
+     * function) to retain the standard uniform/peak-guided allocation.
+     *
+     * See SilenceInterval for the allocation semantics and the
+     * restrictions on when this may be called.
+     */
+    void setSilenceIntervals(const std::vector<SilenceInterval> &intervals);
+
     /**
      * Provide a block of "samples" sample frames for the stretcher to
      * study and calculate a stretch profile from.

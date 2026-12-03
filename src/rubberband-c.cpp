@@ -158,6 +158,20 @@ void rubberband_set_key_frame_map(RubberBandState state, unsigned int keyframeco
     state->m_s->setKeyFrameMap(kfm);
 }
 
+void rubberband_set_silence_intervals(RubberBandState state,
+                                      unsigned int intervalcount,
+                                      const struct RubberBandSilenceInterval *intervals)
+{
+    std::vector<RubberBand::RubberBandStretcher::SilenceInterval> siv;
+    for (unsigned int i = 0; i < intervalcount; ++i) {
+        siv.emplace_back((size_t)intervals[i].start_frame,
+                         (size_t)intervals[i].end_frame,
+                         intervals[i].max_expand_ratio,
+                         intervals[i].max_compress_ratio);
+    }
+    state->m_s->setSilenceIntervals(siv);
+}
+
 void rubberband_study(RubberBandState state, const float *const *input, unsigned int samples, int final)
 {
     state->m_s->study(input, samples, final != 0);

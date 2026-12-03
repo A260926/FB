@@ -240,6 +240,15 @@ public:
         else m_r3->setKeyFrameMap(mapping);
     }
 
+    void
+    setSilenceIntervals(const std::vector<RubberBandStretcher::SilenceInterval> &intervals)
+    {
+        // Editor-marked silence-priority allocation is implemented for
+        // the offline R2 engine only.  R3 and real-time use retain
+        // their existing allocation.
+        if (m_r2) m_r2->setSilenceIntervals(intervals);
+    }
+
     RTENTRY__
     size_t
     getSamplesRequired() const
@@ -509,6 +518,12 @@ void
 RubberBandStretcher::setKeyFrameMap(const std::map<size_t, size_t> &mapping)
 {
     m_d->setKeyFrameMap(mapping);
+}
+
+void
+RubberBandStretcher::setSilenceIntervals(const std::vector<SilenceInterval> &intervals)
+{
+    m_d->setSilenceIntervals(intervals);
 }
 
 RTENTRY__

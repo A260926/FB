@@ -148,6 +148,29 @@ RB_EXTERN unsigned int rubberband_get_process_size_limit(RubberBandState);
     
 RB_EXTERN void rubberband_set_key_frame_map(RubberBandState, unsigned int keyframecount, unsigned int *from, unsigned int *to);
 
+/**
+ * A half-open source-frame silence interval for the offline R2
+ * engine's silence-priority allocation.  start_frame is inclusive,
+ * end_frame exclusive.  max_expand_ratio (>= 1) caps the local
+ * lengthening ratio of the interval; max_compress_ratio (> 0 and
+ * <= 1) floors its local shortening ratio.  See
+ * RubberBandStretcher::SilenceInterval for the full semantics.
+ *
+ * Supported only for the offline R2 engine; ignored otherwise.
+ * Must be called before rubberband_process() begins (it may follow
+ * rubberband_study()).  Pass count 0 / NULL to clear.
+ */
+struct RubberBandSilenceInterval {
+    unsigned int start_frame;
+    unsigned int end_frame;
+    double max_expand_ratio;
+    double max_compress_ratio;
+};
+
+RB_EXTERN void rubberband_set_silence_intervals(RubberBandState,
+                                                 unsigned int intervalcount,
+                                                 const struct RubberBandSilenceInterval *intervals);
+
 RB_EXTERN void rubberband_study(RubberBandState, const float *const *input, unsigned int samples, int final);
 RB_EXTERN void rubberband_process(RubberBandState, const float *const *input, unsigned int samples, int final);
 

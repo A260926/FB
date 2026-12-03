@@ -227,6 +227,7 @@ R2Stretcher::reset()
     m_maxProcessSize = 0;
     m_inputDuration = 0;
     m_silentHistory = 0;
+    m_silenceIntervals.clear();
 
 #ifndef NO_THREADING
     if (m_threaded) m_threadSetMutex.unlock();
@@ -336,6 +337,37 @@ R2Stretcher::setKeyFrameMap(const std::map<size_t, size_t> &mapping)
 
     if (m_stretchCalculator) {
         m_stretchCalculator->setKeyFrameMap(mapping);
+    }
+}
+
+static std::vector<StretchCalculator::SilenceIntervalRange>
+convertSilenceIntervals(const std::vector<RubberBandStretcher::SilenceInterval> &in)
+{
+    std::vector<StretchCalculator::SilenceIntervalRange> out;
+    out.reserve(in.size());
+    for (const RubberBandStretcher::SilenceInterval &i : in) {
+        out.emplace_back(i.startFrame, i.endFrame,
+                         i.maxExpandRatio, i.maxCompressRatio);
+    }
+    return out;
+}
+
+void
+R2Stretcher::setSilenceIntervals(const std::vector<RubberBandStretcher::SilenceInterval> &intervals)
+{
+    if (m_realtime) {
+        m_log.log(0, "R2Stretcher::setSilenceIntervals: Silence intervals are supported in offline mode only");
+        return;
+    }
+    if (m_mode == Processing || m_mode == Finished) {
+        m_log.log(0, "R2Stretcher::setSilenceIntervals: Cannot specify silence intervals after process() has begun");
+        return;
+    }
+
+    m_silenceIntervals = intervals;
+
+    if (m_stretchCalculator) {
+        m_stretchCalculator->setSilenceIntervals(convertSilenceIntervals(intervals));
     }
 }
 
@@ -699,6 +731,15 @@ R2Stretcher::configure()
          m_log);
 
     m_stretchCalculator->setDebugLevel(m_log.getDebugLevel());
+
+    // configure() may have just recreated the calculator (e.g. after a
+    // ratio or buffer-size change); re-push any editor-marked silence
+    // intervals so the allocation configuration survives.
+    if (!m_silenceIntervals.empty()) {
+        m_stretchCalculator->setSilenceIntervals
+            (convertSilenceIntervals(m_silenceIntervals));
+    }
+
     m_inputDuration = 0;
 
     // Prepare the inbufs with half a chunk of emptiness.  The centre
@@ -1009,8 +1050,22 @@ R2Stretcher::study(const float *const *input, size_t samples, bool final)
             consumed += writable;
         }
 
+        // The partial-window clause below is only for the true tail of
+        // the whole study pass.  This drain loop runs after each
+        // capacity-limited write batch inside the outer loop, so while
+        // there is still input for this study() call left to write, a
+        // ring occupancy between m_aWindowSize/2 and m_aWindowSize is
+        // just a transient batch boundary: processing a truncated
+        // window there would peek fewer than m_aWindowSize samples into
+        // cd.accumulator and leave stale data in its tail (and would
+        // make the analysis depend on how the caller chunked study()).
+        // Require the call's full input to have been written before
+        // allowing partial chunks.
+        const bool callComplete = (consumed >= samples);
+
 	while ((inbuf.getReadSpace() >= int(m_aWindowSize)) ||
-               (final && (inbuf.getReadSpace() >= int(m_aWindowSize/2)))) {
+               (final && callComplete &&
+                (inbuf.getReadSpace() >= int(m_aWindowSize/2)))) {
 
 	    // We know we have at least m_aWindowSize samples
 	    // available in m_inbuf.  We need to peek m_aWindowSize of
@@ -1021,7 +1076,7 @@ R2Stretcher::study(const float *const *input, size_t samples, bool final)
             // so we can use it as a temporary buffer here
 
             size_t ready = inbuf.getReadSpace();
-            assert(final || ready >= m_aWindowSize);
+            assert((final && callComplete) || ready >= m_aWindowSize);
             inbuf.peek(cd.accumulator, std::min(ready, m_aWindowSize));
 
             if (m_aWindowSize == m_fftSize) {
@@ -1153,6 +1208,13 @@ R2Stretcher::calculateStretch()
         (getEffectiveRatio(),
          inputDuration,
          m_phaseResetDf);
+
+    // Editor-marked silence intervals: redistribute the schedule so
+    // the marked gaps take the stretch delta first (within their per
+    // interval expand/compress limits), split at key-frame anchors.
+    // This runs once on the study-derived schedule that process()
+    // consumes, so study/process block chunking cannot change it.
+    m_stretchCalculator->applySilencePriority(increments, m_aWindowSize);
 
     int history = 0;
     for (size_t i = 0; i < increments.size(); ++i) {

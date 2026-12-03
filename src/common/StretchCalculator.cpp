@@ -76,6 +76,368 @@ StretchCalculator::setKeyFrameMap(const std::map<size_t, size_t> &mapping)
     }
 }
 
+void
+StretchCalculator::setSilenceIntervals(const std::vector<SilenceIntervalRange> &intervals)
+{
+    m_silenceIntervals = intervals;
+}
+
+namespace {
+
+// Allocate an exact integer budget among n slots, with each slot
+// receiving at least one unit when budget >= n.  When weights are
+// supplied, shares are proportional to them (largest-remainder
+// rounding); otherwise the budget is split evenly.  The returned
+// values sum to budget (or as close as the positive-minimum rule
+// allows in the degenerate budget < n case).
+std::vector<long long>
+weightedIntegerShares(size_t n, long long budget,
+                      const std::vector<long long> *weights)
+{
+    std::vector<long long> values(n, 0);
+    if (n == 0 || budget <= 0) return values;
+
+    std::vector<long long> w(n, 1);
+    long long wsum = (long long)n;
+    if (weights) {
+        wsum = 0;
+        for (size_t i = 0; i < n; ++i) {
+            w[i] = std::max<long long>(1, (*weights)[i]);
+            wsum += w[i];
+        }
+    }
+
+    if (budget >= (long long)n) {
+        // One unit per slot, then distribute the remainder by weight.
+        long long extra = budget - (long long)n;
+        std::vector<long long> floorShare(n, 0);
+        std::vector<long long> remainder(n, 0);
+        long long assigned = 0;
+        for (size_t i = 0; i < n; ++i) {
+            long long numerator = extra * w[i];
+            floorShare[i] = numerator / wsum;
+            remainder[i] = numerator % wsum;
+            assigned += floorShare[i];
+        }
+        long long left = extra - assigned;
+        std::vector<size_t> order(n);
+        for (size_t i = 0; i < n; ++i) order[i] = i;
+        std::sort(order.begin(), order.end(),
+                  [&](size_t a, size_t b) { return remainder[a] > remainder[b]; });
+        for (long long q = 0; q < left && q < (long long)n; ++q) {
+            ++floorShare[order[(size_t)q]];
+        }
+        for (size_t i = 0; i < n; ++i) values[i] = 1 + floorShare[i];
+    } else {
+        // Degenerate case (budget smaller than the number of slots):
+        // proportional rounding, allowing zero entries.
+        long long assigned = 0;
+        std::vector<long long> remainder(n, 0);
+        for (size_t i = 0; i < n; ++i) {
+            long long numerator = budget * w[i];
+            values[i] = numerator / wsum;
+            remainder[i] = numerator % wsum;
+            assigned += values[i];
+        }
+        long long left = budget - assigned;
+        std::vector<size_t> order(n);
+        for (size_t i = 0; i < n; ++i) order[i] = i;
+        std::sort(order.begin(), order.end(),
+                  [&](size_t a, size_t b) { return remainder[a] > remainder[b]; });
+        for (long long q = 0; q < left && q < (long long)n; ++q) {
+            ++values[order[(size_t)q]];
+        }
+    }
+
+    return values;
+}
+
+} // anonymous namespace
+
+void
+StretchCalculator::applySilencePriority(std::vector<int> &increments,
+                                         size_t analysisWindowSize)
+{
+    if (m_silenceIntervals.empty() || increments.empty()) return;
+
+    const size_t n = increments.size();
+    const size_t inc = m_increment;
+    if (inc == 0) return;
+
+    struct Mark {
+        size_t start;
+        size_t end;
+        double maxExpand;
+        double maxCompress;
+    };
+    std::vector<Mark> marks;
+    for (const SilenceIntervalRange &m : m_silenceIntervals) {
+        if (m.endFrame <= m.startFrame) {
+            m_log.log(0, "StretchCalculator: ignoring silence interval with end <= start",
+                      double(m.startFrame), double(m.endFrame));
+            continue;
+        }
+        double up = m.maxExpandRatio;
+        double down = m.maxCompressRatio;
+        if (!std::isfinite(up) || up < 1.0) up = 4.0;
+        if (!std::isfinite(down) || down <= 0.0) down = 0.25;
+        if (down > 1.0) down = 1.0;
+        marks.push_back({m.startFrame, m.endFrame, up, down});
+    }
+    if (marks.empty()) return;
+
+    std::sort(marks.begin(), marks.end(),
+              [](const Mark &a, const Mark &b) { return a.start < b.start; });
+
+    // Radius of the analysis window support around a chunk centre.
+    // Chunks whose window reaches outside a marked piece are left on
+    // the ordinary path (their FFT window already crosses into
+    // voiced material).
+    const size_t windowHalf = (analysisWindowSize > 0 ? analysisWindowSize / 2
+                                                      : inc);
+
+    // Anchor-bounded segment boundaries in chunk-index space.  User
+    // key-frame anchors split the allocation; the implicit ends are
+    // chunk 0 and chunk count.
+    std::vector<size_t> bounds;
+    bounds.push_back(0);
+    bounds.push_back(n);
+    if (!m_keyFrameMap.empty()) {
+        for (const auto &kv : m_keyFrameMap) {
+            size_t c = kv.first / inc;
+            if (c > n) c = n;
+            bounds.push_back(c);
+        }
+    }
+    std::sort(bounds.begin(), bounds.end());
+    bounds.erase(std::unique(bounds.begin(), bounds.end()), bounds.end());
+
+    // Work on magnitudes; original signs (phase-reset markers) are
+    // preserved when writing back.
+    std::vector<long long> mag(n);
+    for (size_t k = 0; k < n; ++k) {
+        long long v = std::abs((long long)increments[k]);
+        mag[k] = (v > 0 ? v : 1);
+    }
+
+    // owner[k] is the index of the mark owning chunk k (first mark
+    // wins for overlapping intervals), or -1 for ordinary chunks.
+    std::vector<int> owner(n, -1);
+
+    for (size_t si = 0; si + 1 < bounds.size(); ++si) {
+
+        const size_t L = bounds[si];
+        const size_t R = bounds[si + 1];
+        if (R <= L) continue;
+
+        const size_t segFrameLo = L * inc;
+        const size_t segFrameHi = R * inc;
+
+        for (size_t mi = 0; mi < marks.size(); ++mi) {
+            const Mark &mk = marks[mi];
+
+            // Split the marker at the segment (anchor) boundary.
+            size_t os = std::max(mk.start, segFrameLo);
+            size_t oe = std::min(mk.end, segFrameHi);
+            if (oe <= os) continue;
+
+            // Chunk k's analysis window covers roughly
+            // [k*inc - windowHalf, k*inc + windowHalf].  Keep only
+            // chunks whose whole window lies inside the piece.
+            long long firstNumer = (long long)os + (long long)windowHalf;
+            size_t g0 = (size_t)((firstNumer + (long long)inc - 1)
+                                 / (long long)inc); // ceil
+            long long lastNumer = (long long)oe - (long long)windowHalf;
+            size_t g1; // exclusive
+            if (lastNumer < 0) {
+                g1 = g0;
+            } else {
+                g1 = (size_t)(lastNumer / (long long)inc) + 1; // floor + 1
+            }
+            g0 = std::max(g0, L);
+            g1 = std::min(g1, R);
+            if (g1 <= g0) continue;
+
+            for (size_t k = g0; k < g1; ++k) {
+                if (owner[k] == -1) owner[k] = (int)mi;
+            }
+        }
+    }
+
+    // Process each anchor segment independently, conserving its
+    // baseline increment total so every anchor endpoint is fixed.
+    for (size_t si = 0; si + 1 < bounds.size(); ++si) {
+
+        const size_t L = bounds[si];
+        const size_t R = bounds[si + 1];
+        if (R <= L) continue;
+
+        long long D = 0; // baseline segment output budget (sum of magnitudes)
+        for (size_t k = L; k < R; ++k) D += mag[k];
+
+        const long long sourceSpan = (long long)(R - L) * (long long)inc;
+        const long long delta = D - sourceSpan; // >0: lengthen, <0: shorten
+
+        // Collect contiguous silence groups (a marker piece inside
+        // this segment; a marker crossing an anchor appears as two
+        // groups in two segments).
+        struct Group {
+            size_t g0, g1;
+            size_t mark;
+            long long unity;
+        };
+        std::vector<Group> groups;
+        for (size_t k = L; k < R; ) {
+            if (owner[k] == -1) { ++k; continue; }
+            size_t g0 = k;
+            int m = owner[k];
+            while (k < R && owner[k] == m) ++k;
+            size_t g1 = k;
+            groups.push_back({g0, g1, (size_t)m,
+                              (long long)(g1 - g0) * (long long)inc});
+        }
+        if (groups.empty()) continue; // segment has no marked silence:
+                                      // leave the existing path untouched
+
+        // Priority allocation of the segment delta to the groups,
+        // each bounded by its own expand/compress ratio.  Fill in
+        // source order; whatever the groups cannot take remains for
+        // the ordinary chunks below.
+        std::vector<long long> groupBudget(groups.size(), 0);
+        long long silenceBudget = 0;
+
+        if (delta >= 0) {
+            long long remaining = delta;
+            for (size_t gi = 0; gi < groups.size(); ++gi) {
+                const Group &g = groups[gi];
+                const Mark &mk = marks[g.mark];
+                long long capExtra =
+                    (long long)std::llround((double)g.unity * (mk.maxExpand - 1.0));
+                long long take = std::min(remaining, capExtra);
+                if (take < 0) take = 0;
+                groupBudget[gi] = g.unity + take;
+                silenceBudget += groupBudget[gi];
+                remaining -= take;
+            }
+        } else {
+            long long give = -delta;
+            for (size_t gi = 0; gi < groups.size(); ++gi) {
+                const Group &g = groups[gi];
+                const Mark &mk = marks[g.mark];
+                long long capGive =
+                    g.unity - (long long)std::llround((double)g.unity * mk.maxCompress);
+                if (capGive < 0) capGive = 0;
+                long long taken = std::min(give, capGive);
+                groupBudget[gi] = g.unity - taken;
+                silenceBudget += groupBudget[gi];
+                give -= taken;
+            }
+        }
+
+        // Distribute each group's budget evenly (silence is
+        // inaudible, so a smooth profile is safest for the OLA).
+        for (size_t gi = 0; gi < groups.size(); ++gi) {
+            const Group &g = groups[gi];
+            size_t q = g.g1 - g.g0;
+            std::vector<long long> shares =
+                weightedIntegerShares(q, groupBudget[gi], nullptr);
+            for (size_t j = 0; j < q; ++j) {
+                mag[g.g0 + j] = std::max<long long>(1, shares[j]);
+            }
+        }
+
+        // The remainder of the segment budget goes to the ordinary
+        // (non-marked) chunks, following the baseline schedule shape.
+        // Negative baseline entries are hard phase-reset markers:
+        // keep their magnitudes exactly so transient alignment is
+        // preserved; scale the flexible entries around them.
+        long long normalBudget = D - silenceBudget;
+
+        std::vector<size_t> fixedIdx;
+        long long fixedSum = 0;
+        std::vector<size_t> flexIdx;
+        std::vector<long long> flexWeights;
+        for (size_t k = L; k < R; ++k) {
+            if (owner[k] != -1) continue;
+            if (increments[k] < 0) {
+                fixedIdx.push_back(k);
+                fixedSum += mag[k];
+            } else {
+                flexIdx.push_back(k);
+                flexWeights.push_back(mag[k]);
+            }
+        }
+
+        if (!flexIdx.empty()) {
+            long long flexBudget = normalBudget - fixedSum;
+            if (flexBudget >= (long long)flexIdx.size()) {
+                std::vector<long long> shares =
+                    weightedIntegerShares(flexIdx.size(), flexBudget,
+                                          &flexWeights);
+                for (size_t i = 0; i < flexIdx.size(); ++i) {
+                    mag[flexIdx[i]] = std::max<long long>(1, shares[i]);
+                }
+            } else {
+                // Not enough budget for a positive unit per flexible
+                // chunk: redistribute the whole normal pool by the
+                // baseline weights across all ordinary chunks.
+                std::vector<size_t> allIdx;
+                std::vector<long long> allW;
+                for (size_t k = L; k < R; ++k) {
+                    if (owner[k] == -1) { allIdx.push_back(k); allW.push_back(mag[k]); }
+                }
+                std::vector<long long> shares =
+                    weightedIntegerShares(allIdx.size(), normalBudget, &allW);
+                for (size_t i = 0; i < allIdx.size(); ++i) {
+                    mag[allIdx[i]] = std::max<long long>(1, shares[i]);
+                }
+            }
+        } else {
+            // Every ordinary chunk is a reset marker; leave their
+            // magnitudes as the baseline set them.
+            (void)fixedIdx;
+        }
+
+        // Final conservation reconciliation: the segment's absolute
+        // increment sum must remain exactly D (anchor endpoints).
+        long long sum = 0;
+        for (size_t k = L; k < R; ++k) sum += mag[k];
+        long long diff = D - sum;
+        if (diff > 0) {
+            std::vector<size_t> order;
+            for (size_t k = L; k < R; ++k) order.push_back(k);
+            std::sort(order.begin(), order.end(),
+                      [&](size_t a, size_t b) { return mag[a] > mag[b]; });
+            for (long long q = 0; q < diff; ++q) {
+                mag[order[(size_t)(q % (long long)order.size())]] += 1;
+            }
+        } else if (diff < 0) {
+            std::vector<size_t> order;
+            for (size_t k = L; k < R; ++k) order.push_back(k);
+            std::sort(order.begin(), order.end(),
+                      [&](size_t a, size_t b) { return mag[a] > mag[b]; });
+            long long need = -diff;
+            for (size_t k : order) {
+                while (need > 0 && mag[k] > 1) {
+                    mag[k] -= 1;
+                    --need;
+                }
+            }
+            // If need remains, every entry is already at the minimum
+            // of 1; the construction above prevents this in practice.
+        }
+    }
+
+    // Write magnitudes back with the original sign (phase reset).
+    for (size_t k = 0; k < n; ++k) {
+        int value = (int)std::min<long long>(mag[k], 2000000000LL);
+        increments[k] = (increments[k] < 0) ? -value : value;
+    }
+
+    m_log.log(2, "StretchCalculator: applied silence-priority allocation to",
+              double(m_silenceIntervals.size()));
+}
+
 std::vector<int>
 StretchCalculator::calculate(double ratio, size_t inputDuration,
                              const std::vector<float> &phaseResetDf)
@@ -524,6 +886,7 @@ StretchCalculator::reset()
     m_outFrameCounter = 0.0;
     m_transientAmnesty = 0;
     m_keyFrameMap.clear();
+    m_silenceIntervals.clear();
 
     m_justReset = true;
 }

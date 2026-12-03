@@ -52,6 +52,54 @@ public:
      * corresponding sample frame number in the stretched output.
      */
     void setKeyFrameMap(const std::map<size_t, size_t> &mapping);
+
+    /**
+     * A half-open source-frame interval [startFrame, endFrame) marked
+     * by an editor as a near-silence gap that the allocator may use
+     * to absorb duration (when lengthening) or supply duration (when
+     * shortening).  The ratio limits are local output/source ratios
+     * for the guarded chunk core of the interval: maxExpandRatio >= 1
+     * caps lengthening and 0 < maxCompressRatio <= 1 floors
+     * shortening.
+     */
+    struct SilenceIntervalRange {
+        size_t startFrame;
+        size_t endFrame;
+        double maxExpandRatio;
+        double maxCompressRatio;
+        SilenceIntervalRange(size_t start = 0, size_t end = 0,
+                             double maxExpand = 4.0,
+                             double maxCompress = 0.25) :
+            startFrame(start), endFrame(end),
+            maxExpandRatio(maxExpand),
+            maxCompressRatio(maxCompress) { }
+    };
+
+    /**
+     * Provide the editor-marked silence intervals used by
+     * applySilencePriority().  An empty vector (the default) leaves
+     * the standard allocation unchanged.
+     */
+    void setSilenceIntervals(const std::vector<SilenceIntervalRange> &intervals);
+
+    /**
+     * Rewrite the magnitudes of an already-calculated offline
+     * increment schedule so that the marked silence intervals take
+     * the stretch delta of each key-frame-anchor-bounded segment
+     * first, up to their per-interval ratio limits; any remainder is
+     * redistributed over the other chunks of the segment following
+     * the baseline schedule's relative shape.
+     *
+     * The vector length and the signs of entries (which encode phase
+     * reset markers) are preserved, and the sum of absolute
+     * increments over each anchor segment is unchanged, so key-frame
+     * anchors stay at their mapped output positions.  Chunks whose
+     * analysis window (of analysisWindowSize samples) crosses an
+     * interval boundary are excluded from the silence allocation.
+     * This is a no-op when no intervals have been set.
+     */
+    void applySilencePriority(std::vector<int> &increments,
+                              size_t analysisWindowSize);
     
     /**
      * Calculate phase increments for a region of audio, given the
@@ -115,6 +163,7 @@ protected:
     Log m_log;
 
     std::map<size_t, size_t> m_keyFrameMap;
+    std::vector<SilenceIntervalRange> m_silenceIntervals;
     std::vector<Peak> m_peaks;
 };
 
