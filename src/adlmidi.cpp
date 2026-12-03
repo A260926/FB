@@ -1319,6 +1319,12 @@ ADLMIDI_EXPORT int adl_playFormat(ADL_MIDIPlayer *device, int sampleCount,
 
                 left -= (int)in_generatedPhys;
                 gotten_len += (in_generatedPhys) /* - setup.stored_samples*/;
+
+                if(in_generatedStereo > 0)
+                {
+                    player->m_capture.advanceFrames((uint64_t)in_generatedStereo);
+                    player->captureDisarmAfterOutput();
+                }
             }
 
             if(hasSkipped)
@@ -1328,7 +1334,6 @@ ADLMIDI_EXPORT int adl_playFormat(ADL_MIDIPlayer *device, int sampleCount,
             }
             else
                 setup.delay = player->Tick(eat_delay, setup.mindelay);
-
         }//...
     }
 
@@ -1407,6 +1412,14 @@ ADLMIDI_EXPORT int adl_generateFormat(struct ADL_MIDIPlayer *device, int sampleC
 
                 left -= (int)in_generatedPhys;
                 gotten_len += (in_generatedPhys) /* - setup.stored_samples*/;
+
+                /* Advance the capture clock by the frames actually produced.
+                 * Zero-length segments (and zero-length requests) add nothing. */
+                if(in_generatedStereo > 0)
+                {
+                    player->m_capture.advanceFrames((uint64_t)in_generatedStereo);
+                    player->captureDisarmAfterOutput();
+                }
             }
 
             player->TickIterators(eat_delay);
@@ -1644,4 +1657,86 @@ ADLMIDI_EXPORT int adl_rt_systemExclusive(struct ADL_MIDIPlayer *device, const A
     MidiPlayer *play = GET_MIDI_PLAYER(device);
     assert(play);
     return play->realTime_SysEx(msg, size);
+}
+
+
+/* ======== Register stream capture and offline rendering ======== */
+
+ADLMIDI_EXPORT int adl_captureBegin(struct ADL_MIDIPlayer *device, void *capFile)
+{
+    if(!device || !capFile)
+        return -1;
+    MidiPlayer *play = GET_MIDI_PLAYER(device);
+    assert(play);
+    std::string err;
+    if(!play->captureBegin(reinterpret_cast<FILE *>(capFile), err))
+    {
+        play->setErrorString(err);
+        return -1;
+    }
+    return 0;
+}
+
+ADLMIDI_EXPORT int adl_captureStop(struct ADL_MIDIPlayer *device)
+{
+    if(!device)
+        return -1;
+    MidiPlayer *play = GET_MIDI_PLAYER(device);
+    assert(play);
+    if(!play->captureActive())
+        return -1;
+    play->captureStop();
+    return 0;
+}
+
+ADLMIDI_EXPORT int adl_captureActive(struct ADL_MIDIPlayer *device)
+{
+    if(!device)
+        return 0;
+    MidiPlayer *play = GET_MIDI_PLAYER(device);
+    assert(play);
+    return play->captureActive() ? 1 : 0;
+}
+
+ADLMIDI_EXPORT int adl_captureInspect(void *capFile, struct ADL_CaptureInfo *info)
+{
+    if(!capFile || !info)
+    {
+        ADLMIDI_ErrorString = "adl_captureInspect: null argument";
+        return -1;
+    }
+    ADL_CaptureInfoData data;
+    std::string err;
+    if(!AdlCapture::inspectFile(reinterpret_cast<FILE *>(capFile), data, err))
+    {
+        ADLMIDI_ErrorString = err;
+        return -1;
+    }
+    info->sampleRate    = data.sampleRate;
+    info->numChips      = data.numChips;
+    info->emulator      = data.emulator;
+    info->runAtPcmRate  = data.runAtPcmRate;
+    info->totalFrames   = data.totalFrames;
+    info->eventCount    = data.eventCount;
+    return 0;
+}
+
+ADLMIDI_EXPORT long adl_captureRender(void *capFile, int frameBlock,
+                                      short *out, unsigned long maxFrames)
+{
+    if(!capFile || !out || maxFrames == 0)
+    {
+        ADLMIDI_ErrorString = "adl_captureRender: null argument";
+        return -1;
+    }
+    uint64_t written = 0;
+    std::string err;
+    if(!AdlCapture::renderFile(reinterpret_cast<FILE *>(capFile), frameBlock,
+                               reinterpret_cast<int16_t *>(out),
+                               static_cast<size_t>(maxFrames), &written, err))
+    {
+        ADLMIDI_ErrorString = err;
+        return -1;
+    }
+    return static_cast<long>(written);
 }

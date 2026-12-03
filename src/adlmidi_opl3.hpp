@@ -94,6 +94,9 @@ public:
     static const adlinsdata2 m_emptyInstrument;
     //! Total number of running concurrent emulated chips
     uint32_t m_numChips;
+
+    //! Optional sink recording every register/pan write (NULL when idle)
+    AdlCapture *m_captureSink;
     //! Currently running embedded bank number. "CustomBankTag" means usign of the custom bank.
     uint32_t m_embeddedBank;
     //! Total number of needed four-operator channels in all running chips
@@ -207,6 +210,11 @@ public:
      * @param bank ID of the bank
      */
     void setEmbeddedBank(uint32_t bank);
+
+    /**
+     * @brief Attach/detach the optional recorder of chip register/pan writes
+     */
+    void setCaptureSink(AdlCapture *sink) { m_captureSink = sink; }
 
     /**
      * @brief Write data to OPL3 chip register

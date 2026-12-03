@@ -1,0 +1,8 @@
+# Local CMake build directories
+/build-*/
+/build/
+
+# Editor / OS noise
+.DS_Store
+*.o
+*.a

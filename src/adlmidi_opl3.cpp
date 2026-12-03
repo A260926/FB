@@ -23,6 +23,7 @@
 
 #include "adlmidi_opl3.hpp"
 #include "adlmidi_private.hpp"
+#include "adl_capture.hh"
 #include <stdlib.h>
 #include <cassert>
 
@@ -207,6 +208,7 @@ const adlinsdata2 OPL3::m_emptyInstrument = makeEmptyInstrument();
 
 OPL3::OPL3() :
     m_numChips(1),
+    m_captureSink(NULL),
     m_numFourOps(0),
     m_deepTremoloMode(false),
     m_deepVibratoMode(false),
@@ -267,6 +269,8 @@ void OPL3::setEmbeddedBank(uint32_t bank)
 
 void OPL3::writeReg(size_t chip, uint16_t address, uint8_t value)
 {
+    if(m_captureSink)
+        m_captureSink->logReg((uint32_t)chip, address, value);
 #ifdef ADLMIDI_HW_OPL
     ADL_UNUSED(chip);
     unsigned o = address >> 8;
@@ -296,6 +300,10 @@ void OPL3::writeRegI(size_t chip, uint32_t address, uint32_t value)
 #ifdef ADLMIDI_HW_OPL
     writeReg(chip, static_cast<uint16_t>(address), static_cast<uint8_t>(value));
 #else//ADLMIDI_HW_OPL
+    if(m_captureSink)
+        m_captureSink->logReg((uint32_t)chip,
+                              static_cast<uint16_t>(address),
+                              static_cast<uint8_t>(value));
     m_chips[chip]->writeReg(static_cast<uint16_t>(address), static_cast<uint8_t>(value));
 #endif
 }
@@ -303,6 +311,10 @@ void OPL3::writeRegI(size_t chip, uint32_t address, uint32_t value)
 void OPL3::writePan(size_t chip, uint32_t address, uint32_t value)
 {
 #ifndef ADLMIDI_HW_OPL
+    if(m_captureSink)
+        m_captureSink->logPan((uint32_t)chip,
+                              static_cast<uint16_t>(address),
+                              static_cast<uint8_t>(value));
     m_chips[chip]->writePan(static_cast<uint16_t>(address), static_cast<uint8_t>(value));
 #else
     ADL_UNUSED(chip);

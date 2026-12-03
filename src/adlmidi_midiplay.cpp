@@ -113,6 +113,7 @@ MIDIplay::MIDIplay(unsigned long sampleRate):
     m_masterVolume(MasterVolumeDefault),
     m_sysExDeviceId(0),
     m_synthMode(Mode_XG),
+    m_captureArmed(true),
     m_arpeggioCounter(0)
 #if defined(ADLMIDI_AUDIO_TICK_HANDLER)
     , m_audioTickCounter(0)
@@ -209,12 +210,63 @@ void MIDIplay::applySetup()
 void MIDIplay::partialReset()
 {
     Synth &synth = *m_synth;
+    /* A reset ends any running recording and returns to the initial moment. */
+    if(m_capture.active())
+        captureStop();
+    m_captureArmed = true;
     realTime_panic();
     m_setup.tick_skip_samples_delay = 0;
     synth.m_runAtPcmRate = m_setup.runAtPcmRate;
     synth.reset(m_setup.emulator, m_setup.PCM_RATE, this);
     m_chipChannels.clear();
     m_chipChannels.resize((size_t)synth.m_numChannels);
+}
+
+bool MIDIplay::captureBegin(FILE *capFile, std::string &err)
+{
+    if(m_capture.active())
+    {
+        err = "capture is already active";
+        return false;
+    }
+    if(!m_captureArmed)
+    {
+        err = "capture must begin at creation or right after adl_reset()";
+        return false;
+    }
+
+    Synth &synth = *m_synth;
+    if(!m_capture.begin(capFile,
+                        (uint32_t)m_setup.PCM_RATE,
+                        (uint32_t)synth.m_numChips,
+                        (uint32_t)m_setup.emulator,
+                        synth.m_runAtPcmRate ? 1u : 0u,
+                        err))
+        return false;
+
+    synth.setCaptureSink(&m_capture);
+
+    /* Re-emit the full chip initialization so the recording is self
+     * contained: all these writes land before the first output frame. */
+    synth.reset(m_setup.emulator, m_setup.PCM_RATE, this);
+    m_chipChannels.clear();
+    m_chipChannels.resize((size_t)synth.m_numChannels);
+    return true;
+}
+
+void MIDIplay::captureStop()
+{
+    if(!m_capture.active())
+        return;
+    m_synth->setCaptureSink(NULL);
+    m_capture.stop();
+    /* Stopping does not re-arm: a fresh adl_reset() is required to restart. */
+    m_captureArmed = false;
+}
+
+void MIDIplay::captureDisarmAfterOutput()
+{
+    m_captureArmed = false;
 }
 
 void MIDIplay::resetMIDI()

@@ -46,13 +46,21 @@ extern "C" {
 #include <stdint.h>
 typedef uint8_t         ADL_UInt8;
 typedef uint16_t        ADL_UInt16;
+typedef uint32_t        ADL_UInt32;
+typedef uint64_t        ADL_UInt64;
 typedef int8_t          ADL_SInt8;
 typedef int16_t         ADL_SInt16;
+typedef int32_t         ADL_SInt32;
+typedef int64_t         ADL_SInt64;
 #else
 typedef unsigned char   ADL_UInt8;
 typedef unsigned short  ADL_UInt16;
+typedef unsigned int    ADL_UInt32;
+typedef unsigned long long ADL_UInt64;
 typedef char            ADL_SInt8;
 typedef short           ADL_SInt16;
+typedef int             ADL_SInt32;
+typedef long long       ADL_SInt64;
 #endif
 
 /* == Deprecated function markers == */
@@ -1241,6 +1249,99 @@ extern ADLMIDI_DECLSPEC void adl_setDebugMessageHook(struct ADL_MIDIPlayer *devi
  * To get the valid MIDI channel you will need to apply the & 0x0F mask to every value.
  */
 extern ADLMIDI_DECLSPEC int adl_describeChannels(struct ADL_MIDIPlayer *device, char *text, char *attr, size_t size);
+
+
+/* ======== Register stream capture and offline rendering ======== */
+
+/*
+ * Optional recorder of the exact register and software-pan writes the
+ * library hands to the OPL3 emulators, stamped with the absolute output
+ * frame index at which each write takes effect. The recording can later be
+ * rendered offline (on another machine) back into stereo S16, without the
+ * MIDI stream, bank selection or controller state. Only the DosBox emulator
+ * is exercised in the offline tooling, but the recorder itself is core
+ * agnostic.
+ *
+ * Rules:
+ *  - Recording may only be started on a freshly created device, or right
+ *    after an explicit adl_reset() (the initial moment).
+ *  - Writes made before the first generated frame are stamped with frame 0
+ *    and are replayed before the first output frame.
+ *  - Writes landing on the same frame keep their original call order.
+ *  - Zero-length output requests never advance the frame clock.
+ *  - When capture is not enabled, ordinary adl_generate*() output and the
+ *    note hook behave exactly as before.
+ */
+
+/**
+ * @brief Fixed-layout description stored in the header of a capture file
+ */
+struct ADL_CaptureInfo
+{
+    /*! Output sample rate the emulators were running at */
+    ADL_UInt32 sampleRate;
+    /*! Number of emulated chips in the recording */
+    ADL_UInt32 numChips;
+    /*! Emulator core identifier (ADL_Emulator) */
+    ADL_UInt32 emulator;
+    /*! Non-zero when the emulators were run at the PCM rate */
+    ADL_UInt32 runAtPcmRate;
+    /*! Total output frames the clock reached while recording */
+    ADL_UInt64 totalFrames;
+    /*! Number of recorded register/pan events */
+    ADL_UInt64 eventCount;
+};
+
+/**
+ * @brief Begin recording the OPL3 register/pan stream into an open file.
+ *
+ * Only valid on a freshly created device or immediately after adl_reset().
+ * The library does not take ownership of the FILE*; the caller keeps it open
+ * for the whole session and closes it after adl_captureStop().
+ *
+ * @param device Instance of the library
+ * @param capFile Open binary file to write the recording into
+ * @return 0 on success, <0 on error (see adl_errorInfo)
+ */
+extern ADLMIDI_DECLSPEC int adl_captureBegin(struct ADL_MIDIPlayer *device, void *capFile);
+
+/**
+ * @brief Finalize and stop an active recording.
+ * @param device Instance of the library
+ * @return 0 on success, <0 when no recording was active
+ */
+extern ADLMIDI_DECLSPEC int adl_captureStop(struct ADL_MIDIPlayer *device);
+
+/**
+ * @brief Report whether a recording is currently active
+ */
+extern ADLMIDI_DECLSPEC int adl_captureActive(struct ADL_MIDIPlayer *device);
+
+/**
+ * @brief Read the header of a capture file
+ * @param capFile Open binary capture file
+ * @param info Destination for the header description
+ * @return 0 on success, <0 on error (see adl_errorString)
+ */
+extern ADLMIDI_DECLSPEC int adl_captureInspect(void *capFile, struct ADL_CaptureInfo *info);
+
+/**
+ * @brief Render a capture file into interleaved stereo signed 16-bit PCM.
+ *
+ * Events are processed in output-frame segments of frameBlock frames, the
+ * recorded chips are mixed exactly as during live generation, and rendering
+ * honors the recorded sample rate, emulator configuration and end position.
+ * At most maxFrames frames are written; the returned value gives the count
+ * actually written.
+ *
+ * @param capFile Open binary capture file (read from its beginning)
+ * @param frameBlock Output frames per processing segment (must be > 0)
+ * @param out Destination buffer of at least maxFrames*2 int16 samples
+ * @param maxFrames Maximum frames to render
+ * @return Number of frames rendered, or <0 on error (see adl_errorString)
+ */
+extern ADLMIDI_DECLSPEC long adl_captureRender(void *capFile, int frameBlock,
+                                               short *out, unsigned long maxFrames);
 
 #ifdef __cplusplus
 }

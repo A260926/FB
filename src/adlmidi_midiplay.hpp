@@ -27,6 +27,7 @@
 #include "adldata.hh"
 #include "adlmidi_private.hpp"
 #include "adlmidi_ptr.hpp"
+#include "adl_capture.hh"
 #include "structures/pl_list.hpp"
 
 /**
@@ -559,6 +560,26 @@ public:
 
     //! Installed function hooks
     MIDIEventHooks hooks;
+
+    //! Optional OPL3 register/pan stream recorder (NULL when not recording)
+    AdlCapture m_capture;
+    //! True while no output frames were generated since create/explicit reset
+    bool m_captureArmed;
+
+    /**
+     * @brief Start recording at the initial moment; re-emits chip init so the
+     *        recording is fully self-contained. Only legal while armed.
+     */
+    bool captureBegin(FILE *capFile, std::string &err);
+
+    //! @brief Stop recording and detach the chip write sink.
+    void captureStop();
+
+    //! @brief Whether a recording is currently running.
+    bool captureActive() const { return m_capture.active(); }
+
+    //! @brief Disallow starting a recording once frames were generated.
+    void captureDisarmAfterOutput();
 
 private:
     //! Per-track MIDI devices map

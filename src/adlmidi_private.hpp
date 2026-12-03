@@ -141,6 +141,7 @@ typedef struct BW_MidiRtInterface BW_MidiRtInterface;
 
 class OPL3;
 class OPLChipBase;
+class AdlCapture;
 
 typedef class OPL3 Synth;
 
