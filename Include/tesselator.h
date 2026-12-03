@@ -207,6 +207,27 @@ void tessDeleteTess( TESStesselator *tess );
 //   count - number of vertices in contour.
 void tessAddContour( TESStesselator *tess, int size, const void* pointer, int stride, int count );
 
+// tessAddWire() - Adds an open wire (polyline) to be included in the mesh.
+// The type of the vertex coordinates is assumed to be TESSreal.
+// A wire has no fill contribution: it is not closed and does not change
+// winding numbers, so it never alters which regions are considered inside.
+// Segments of the wire which end up inside the polygon are kept as edges of
+// the output mesh; the mesh is split at every real intersection between
+// wires, contours and holes, and segments shared by several wires (or by a
+// wire and a contour) collapse to a single edge.  Segments lying outside the
+// polygon or inside holes are clipped away.  Both sides of a kept wire edge
+// remain normally connected (TESS_CONNECTED_POLYGONS reports the neighbour
+// across a wire edge as usual); use tessGetElementEdgeFlags() to tell wire
+// edges apart from regular triangulation diagonals.
+// Parameters:
+//   tess - pointer to tesselator object.
+//   size - number of coordinates per vertex. Must be 2 or 3.
+//   pointer - pointer to the first coordinate of the first vertex in the array.
+//   stride - defines offset in bytes between consecutive vertices.
+//   count - number of vertices in the polyline (a wire needs at least 2
+//           distinct vertices to contribute an edge).
+void tessAddWire( TESStesselator *tess, int size, const void* pointer, int stride, int count );
+
 // tessSetOption() - Toggles optional tessellation parameters
 // Parameters:
 //  option - one of TessOption
@@ -243,6 +264,18 @@ int tessGetElementCount( TESStesselator *tess );
 
 // tessGetElements() - Returns pointer to the first element.
 const TESSindex* tessGetElements( TESStesselator *tess );
+
+// tessGetElementEdgeFlags() - Returns pointer to per-element-edge flags, or
+// NULL if no wires were added with tessAddWire() (or if the output element
+// type is TESS_BOUNDARY_CONTOURS, which never contains wire edges).
+// For TESS_POLYGONS and TESS_CONNECTED_POLYGONS the array has
+// tessGetElementCount() * polySize entries: flag j of element i corresponds
+// to the edge from vertex j to vertex j+1 of that element -- the same edge
+// that neighbour j refers to in TESS_CONNECTED_POLYGONS output.  A flag of 1
+// means the edge came from a wire added with tessAddWire(), 0 means a
+// regular contour edge or triangulation diagonal.  Entries belonging to
+// unused (TESS_UNDEF) vertex slots are 0.
+const unsigned char* tessGetElementEdgeFlags( TESStesselator *tess );
 
 typedef enum TESSstatus {
   TESS_STATUS_OK,

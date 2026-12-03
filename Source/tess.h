@@ -78,6 +78,8 @@ struct TESStesselator {
 	int vertexCount;
 	TESSindex *elements;
 	int elementCount;
+	unsigned char *elementEdgeFlags;	/* per-element-edge wire flags (tessAddWire) */
+	int hasWires;				/* nonzero if any open wire was added */
 
 	TESSalloc alloc;
 

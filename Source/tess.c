@@ -474,7 +474,9 @@ void tessMeshRefineDelaunay( TESSmesh *mesh, TESSalloc *alloc )
 		if ( f->inside) {
 			e = f->anEdge;
 			do {
-				e->mark = EdgeIsInternal(e); // Mark internal edges
+				/* Mark internal edges. Wire edges are constraints and are
+				* never queued, so the edge flip pass leaves them in place. */
+				e->mark = EdgeIsInternal(e) && !e->wireEdge;
 				if (e->mark && !e->Sym->mark) stackPush(&stack, e); // Insert into queue
 				e = e->Lnext;
 			} while (e != f->anEdge);
@@ -502,7 +504,7 @@ void tessMeshRefineDelaunay( TESSmesh *mesh, TESSalloc *alloc )
 			edges[2] = e->Sym->Lnext;
 			edges[3] = e->Sym->Lprev;
 			for (i = 0; i < 4; i++) {
-				if (!edges[i]->mark && EdgeIsInternal(edges[i])) {
+				if (!edges[i]->mark && EdgeIsInternal(edges[i]) && !edges[i]->wireEdge) {
 					edges[i]->mark = edges[i]->Sym->mark = 1;
 					stackPush(&stack, edges[i]);
 				}
@@ -658,6 +660,8 @@ TESStesselator* tessNewTess( TESSalloc* alloc )
 	tess->vertexCount = 0;
 	tess->elements = 0;
 	tess->elementCount = 0;
+	tess->elementEdgeFlags = 0;
+	tess->hasWires = 0;
 
 	return tess;
 }
@@ -685,6 +689,10 @@ void tessDeleteTess( TESStesselator *tess )
 		alloc.memfree( alloc.userData, tess->elements );
 		tess->elements = 0;
 	}
+	if (tess->elementEdgeFlags != NULL) {
+		alloc.memfree( alloc.userData, tess->elementEdgeFlags );
+		tess->elementEdgeFlags = 0;
+	}
 
 	alloc.memfree( alloc.userData, tess );
 }
@@ -709,6 +717,7 @@ void OutputPolymesh( TESStesselator *tess, TESSmesh *mesh, int elementType, int 
 	int faceVerts, i;
 	TESSindex *elements = 0;
 	TESSreal *vert;
+	unsigned char *edgeFlags = 0;
 
 	// Assume that the input data is triangles now.
 	// Try to merge as many polygons as possible
@@ -780,6 +789,20 @@ void OutputPolymesh( TESStesselator *tess, TESSmesh *mesh, int elementType, int 
 		return;
 	}
 
+	if (tess->hasWires)
+	{
+		// One flag per element edge, parallel to the polygon vertex/neighbour
+		// indices: flag j of element i describes the edge from vertex j to
+		// vertex j+1 (the same edge neighbour j refers to).
+		tess->elementEdgeFlags = (unsigned char*)tess->alloc.memalloc( tess->alloc.userData,
+														 sizeof(unsigned char) * tess->elementCount * polySize );
+		if (!tess->elementEdgeFlags)
+		{
+			tess->status = TESS_STATUS_OUT_OF_MEMORY;
+			return;
+		}
+	}
+
 	// Output vertices.
 	for ( v = mesh->vHead.next; v != &mesh->vHead; v = v->next )
 	{
@@ -798,6 +821,7 @@ void OutputPolymesh( TESStesselator *tess, TESSmesh *mesh, int elementType, int 
 
 	// Output indices.
 	elements = tess->elements;
+	edgeFlags = tess->elementEdgeFlags;
 	for ( f = mesh->fHead.next; f != &mesh->fHead; f = f->next )
 	{
 		if ( !f->inside ) continue;
@@ -809,13 +833,19 @@ void OutputPolymesh( TESStesselator *tess, TESSmesh *mesh, int elementType, int 
 		{
 			v = edge->Org;
 			*elements++ = v->n;
+			if (edgeFlags)
+				*edgeFlags++ = (unsigned char)(edge->wireEdge != 0);
 			faceVerts++;
 			edge = edge->Lnext;
 		}
 		while (edge != f->anEdge);
 		// Fill unused.
 		for (i = faceVerts; i < polySize; ++i)
+		{
 			*elements++ = TESS_UNDEF;
+			if (edgeFlags)
+				*edgeFlags++ = 0;
+		}
 
 		// Store polygon connectivity
 		if ( elementType == TESS_CONNECTED_POLYGONS )
@@ -996,6 +1026,108 @@ void tessAddContour( TESStesselator *tess, int size, const void* vertices,
 	}
 }
 
+void tessAddWire( TESStesselator *tess, int size, const void* vertices,
+					int stride, int numVertices )
+{
+	const unsigned char *src = (const unsigned char*)vertices;
+	TESShalfEdge *e;
+	TESSreal prev[3];
+	int i, kept;
+
+	if ( tess->mesh == NULL )
+	  	tess->mesh = tessMeshNewMesh( &tess->alloc );
+ 	if ( tess->mesh == NULL ) {
+		tess->status = TESS_STATUS_OUT_OF_MEMORY;
+		return;
+	}
+
+	if ( size < 2 )
+		size = 2;
+	if ( size > 3 )
+		size = 3;
+
+	/* A wire is an open polyline: it has no fill contribution (zero winding)
+	* and is stored as an open chain of edges flagged as wire edges.  The
+	* sweep splits the chain at real intersections and merges coincident
+	* segments just like it does for contour edges; pieces which end up
+	* outside the polygon or inside holes lie on exterior faces and never
+	* show up in the output.
+	*/
+	e = NULL;
+	kept = 0;
+	prev[0] = prev[1] = prev[2] = 0;
+	for( i = 0; i < numVertices; ++i )
+	{
+		const TESSreal* coords = (const TESSreal*)src;
+		src += stride;
+		if (!IsValidCoord(coords[0]) ||
+		    !IsValidCoord(coords[1]) ||
+		    (size > 2 && !IsValidCoord(coords[2]))) {
+			tess->status = TESS_STATUS_INVALID_INPUT;
+			return;
+		}
+		if( kept > 0 && coords[0] == prev[0] && coords[1] == prev[1] &&
+			(size < 3 || coords[2] == prev[2]) )
+			continue;	/* skip zero-length segments */
+		if( e == NULL ) {
+			/* Make a self-loop (one vertex, one edge). */
+			e = tessMeshMakeEdge( tess->mesh );
+			if ( e == NULL ) {
+				tess->status = TESS_STATUS_OUT_OF_MEMORY;
+				return;
+			}
+			if ( !tessMeshSplice( tess->mesh, e, e->Sym ) ) {
+				tess->status = TESS_STATUS_OUT_OF_MEMORY;
+				return;
+			}
+		} else {
+			/* Create a new vertex and edge which immediately follow e
+			* in the ordering around the left face.
+			*/
+			if ( tessMeshSplitEdge( tess->mesh, e ) == NULL ) {
+				tess->status = TESS_STATUS_OUT_OF_MEMORY;
+				return;
+			}
+			e = e->Lnext;
+		}
+
+		/* The new vertex is now e->Org. */
+		e->Org->coords[0] = prev[0] = coords[0];
+		e->Org->coords[1] = prev[1] = coords[1];
+		if ( size > 2 )
+			e->Org->coords[2] = prev[2] = coords[2];
+		else {
+			e->Org->coords[2] = 0;
+			prev[2] = 0;
+		}
+		/* Store the insertion number so that the vertex can be later recognized. */
+		e->Org->idx = tess->vertexIndexCounter++;
+
+		/* Wire edges do not separate the interior from the exterior:
+		* crossing one does not change the winding number.
+		*/
+		e->winding = 0;
+		e->Sym->winding = 0;
+		e->wireEdge = 1;
+		e->Sym->wireEdge = 1;
+		kept++;
+	}
+
+	if( e != NULL ) {
+		/* Remove the closing edge (from the last vertex back to the first),
+		* leaving an open chain of kept-1 wire edges.  If all points of the
+		* wire coincide (kept == 1) this removes the degenerate self-loop
+		* entirely, ie. the wire contributes nothing.
+		*/
+		if ( !tessMeshDelete( tess->mesh, e ) ) {
+			tess->status = TESS_STATUS_OUT_OF_MEMORY;
+			return;
+		}
+		if( kept >= 2 )
+			tess->hasWires = 1;
+	}
+}
+
 void tessSetOption( TESStesselator *tess, int option, int value )
 {
 	switch(option)
@@ -1027,6 +1159,10 @@ int tessTesselate( TESStesselator *tess, int windingRule, int elementType,
 	if (tess->vertexIndices != NULL) {
 		tess->alloc.memfree( tess->alloc.userData, tess->vertexIndices );
 		tess->vertexIndices = 0;
+	}
+	if (tess->elementEdgeFlags != NULL) {
+		tess->alloc.memfree( tess->alloc.userData, tess->elementEdgeFlags );
+		tess->elementEdgeFlags = 0;
 	}
 
 	tess->vertexIndexCounter = 0;
@@ -1097,6 +1233,7 @@ int tessTesselate( TESStesselator *tess, int windingRule, int elementType,
 
 	tessMeshDeleteMesh( &tess->alloc, mesh );
 	tess->mesh = NULL;
+	tess->hasWires = 0;
 
 	return tess->status == TESS_STATUS_OK;
 }
@@ -1124,6 +1261,11 @@ int tessGetElementCount( TESStesselator *tess )
 const int* tessGetElements( TESStesselator *tess )
 {
 	return tess->elements;
+}
+
+const unsigned char* tessGetElementEdgeFlags( TESStesselator *tess )
+{
+	return tess->elementEdgeFlags;
 }
 
 TESSstatus tessGetStatus( TESStesselator *tess )

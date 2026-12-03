@@ -85,10 +85,14 @@ extern void DebugEvent( TESStesselator *tess );
 #define MIN(x,y)	((x) <= (y) ? (x) : (y))
 
 /* When we merge two edges into one, we need to compute the combined
-* winding of the new edge.
+* winding of the new edge.  The surviving edge also keeps the wire
+* flag if either of the merged edges was a wire edge, so that shared
+* segments (wire over wire, or wire over contour) stay marked.
 */
 #define AddWinding(eDst,eSrc)	(eDst->winding += eSrc->winding, \
-	eDst->Sym->winding += eSrc->Sym->winding)
+	eDst->Sym->winding += eSrc->Sym->winding, \
+	eDst->wireEdge |= eSrc->wireEdge, \
+	eDst->Sym->wireEdge |= eSrc->Sym->wireEdge)
 
 static void SweepEvent( TESStesselator *tess, TESSvertex *vEvent );
 static void WalkDirtyRegions( TESStesselator *tess, ActiveRegion *regUp );
@@ -1191,7 +1195,12 @@ static void RemoveDegenerateEdges( TESStesselator *tess )
 			eLnext = e->Lnext;
 		}
 		if( eLnext->Lnext == e ) {
-			/* Degenerate contour (one or two edges) */
+			/* Degenerate contour (one or two edges).  A single-segment
+			* wire (see tessAddWire) is a digon on purpose -- keep it,
+			* unless it is zero-length.
+			*/
+			if( (e->wireEdge || e->Sym->wireEdge) && !VertEq( e->Org, e->Dst ) )
+				continue;
 
 			if( eLnext != e ) {
 				if( eLnext == eNext || eLnext == eNext->Sym ) { eNext = eNext->next; }

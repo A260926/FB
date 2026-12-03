@@ -81,6 +81,7 @@ static TESShalfEdge *MakeEdge( TESSmesh* mesh, TESShalfEdge *eNext )
 	e->winding = 0;
 	e->activeRegion = NULL;
 	e->mark = 0;
+	e->wireEdge = 0;
 
 	eSym->Sym = e;
 	eSym->Onext = eSym;
@@ -90,6 +91,7 @@ static TESShalfEdge *MakeEdge( TESSmesh* mesh, TESShalfEdge *eNext )
 	eSym->winding = 0;
 	eSym->activeRegion = NULL;
 	eSym->mark = 0;
+	eSym->wireEdge = 0;
 
 	return e;
 }
@@ -469,6 +471,8 @@ TESShalfEdge *tessMeshSplitEdge( TESSmesh *mesh, TESShalfEdge *eOrg )
 	eNew->Rface = eOrg->Rface;
 	eNew->winding = eOrg->winding;	/* copy old winding information */
 	eNew->Sym->winding = eOrg->Sym->winding;
+	eNew->wireEdge = eOrg->wireEdge;	/* and the wire flag */
+	eNew->Sym->wireEdge = eOrg->Sym->wireEdge;
 
 	return eNew;
 }
@@ -631,6 +635,7 @@ TESSmesh *tessMeshNewMesh( TESSalloc* alloc )
 	e->Lface = NULL;
 	e->winding = 0;
 	e->activeRegion = NULL;
+	e->wireEdge = 0;
 
 	eSym->next = eSym;
 	eSym->Sym = e;
@@ -640,6 +645,7 @@ TESSmesh *tessMeshNewMesh( TESSalloc* alloc )
 	eSym->Lface = NULL;
 	eSym->winding = 0;
 	eSym->activeRegion = NULL;
+	eSym->wireEdge = 0;
 
 	return mesh;
 }
@@ -715,6 +721,10 @@ int tessMeshMergeConvexFaces( TESSmesh *mesh, int maxVertsPerFace )
 		if( !e->Lface || !e->Lface->inside )
 			continue;
 		if( !eSym->Lface || !eSym->Lface->inside )
+			continue;
+
+		// Wire edges must be kept as polygon edges, do not merge across them.
+		if( e->wireEdge || eSym->wireEdge )
 			continue;
 
 		leftNv = CountFaceVerts( e->Lface );
