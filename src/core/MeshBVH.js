@@ -12,6 +12,7 @@ import { iterateOverTriangles } from './utils/iterationUtils.generated.js';
 import { refit } from './cast/refit.generated.js';
 import { raycast } from './cast/raycast.generated.js';
 import { raycastFirst } from './cast/raycastFirst.generated.js';
+import { raycastFirstBatch } from './cast/raycastFirstBatch.generated.js';
 import { intersectsGeometry } from './cast/intersectsGeometry.generated.js';
 import { closestPointToGeometry } from './cast/closestPointToGeometry.generated.js';
 
@@ -19,6 +20,7 @@ import { iterateOverTriangles_indirect } from './utils/iterationUtils_indirect.g
 import { refit_indirect } from './cast/refit_indirect.generated.js';
 import { raycast_indirect } from './cast/raycast_indirect.generated.js';
 import { raycastFirst_indirect } from './cast/raycastFirst_indirect.generated.js';
+import { raycastFirstBatch_indirect } from './cast/raycastFirstBatch_indirect.generated.js';
 import { intersectsGeometry_indirect } from './cast/intersectsGeometry_indirect.generated.js';
 import { closestPointToGeometry_indirect } from './cast/closestPointToGeometry_indirect.generated.js';
 import { setTriangle } from '../utils/TriangleUtilities.js';
@@ -72,6 +74,15 @@ const _getters = [ 'getX', 'getY', 'getZ' ];
  * @property {number} distance - Distance from the query point to the closest point.
  * @property {number} faceIndex - Index of the triangle containing the closest point. Can be
  *   passed to `getTriangleHitPointInfo` to retrieve UV, normal, and material index.
+ */
+
+/**
+ * A single ray query slot for {@link MeshBVH#raycastFirstBatch}.
+ *
+ * @typedef {Object} RaycastFirstBatchSlot
+ * @property {Ray} ray - The ray in the local frame of the BVH.
+ * @property {number} [near=0] - Near clip distance for this ray only.
+ * @property {number} [far=Infinity] - Far clip distance for this ray only.
  */
 
 /**
@@ -557,6 +568,98 @@ export class MeshBVH extends GeometryBVH {
 		}
 
 		return closestResult;
+
+	}
+
+	/**
+	 * Returns the first raycast hit for each ray in a batch of up to 32 rays, such as
+	 * the bundles of coherent rays emitted when baking probes. The whole batch is
+	 * advanced through the BVH in a single traversal: every node is visited at most
+	 * once per root and all rays that may still pass through a node are advanced in
+	 * that same node visit, so the bounds of each touched node are read once per batch
+	 * rather than once per ray. When a ray finds a hit only its own far clip distance
+	 * is tightened.
+	 *
+	 * `batch` is an array of at most 32 ordered slots. An empty slot is indicated by
+	 * `null` or `undefined`. Every non-empty slot is an object with an independent
+	 * `ray`, `near`, and `far` that behave exactly like the arguments of `raycastFirst`
+	 * - the ray is in the local frame of the BVH and `materialOrSide` (including
+	 * material arrays for geometry groups) is shared by the whole batch. The returned
+	 * array has the same length and order as `batch`: empty slots stay empty, slots
+	 * whose ray misses explicitly contain `null`, and hit slots contain the same
+	 * intersection objects `raycastFirst` returns. On exact distance ties the hit a
+	 * slot already holds is kept, and every slot's material and interpolated
+	 * attribute data is always derived from that slot's own hit triangle.
+	 *
+	 * @param {Array<RaycastFirstBatchSlot|null>} batch
+	 * @param {number|Material|Array<Material>} [materialOrSide=FrontSide]
+	 * @returns {Array<Intersection|null>}
+	 */
+	raycastFirstBatch( batch, materialOrSide = FrontSide ) {
+
+		if ( ! Array.isArray( batch ) || batch.length > 32 ) {
+
+			throw new Error( 'MeshBVH.raycastFirstBatch: "batch" must be an array with at most 32 slots.' );
+
+		}
+
+		const slotCount = batch.length;
+		const results = new Array( slotCount ).fill( null );
+		const rays = new Array( slotCount ).fill( null );
+		const nears = new Float64Array( slotCount );
+		const fars = new Float64Array( slotCount );
+		const ox = new Float64Array( slotCount );
+		const oy = new Float64Array( slotCount );
+		const oz = new Float64Array( slotCount );
+		const ix = new Float64Array( slotCount );
+		const iy = new Float64Array( slotCount );
+		const iz = new Float64Array( slotCount );
+
+		// collect the active slots - bit i of "mask" corresponds to batch slot i
+		let mask = 0;
+		for ( let i = 0; i < slotCount; i ++ ) {
+
+			const slot = batch[ i ];
+			if ( slot === null || slot === undefined ) {
+
+				continue;
+
+			}
+
+			const ray = slot.ray;
+			if ( ! ( ray instanceof Ray ) ) {
+
+				throw new Error( 'MeshBVH.raycastFirstBatch: every non-empty slot must contain a "ray" of type "Ray".' );
+
+			}
+
+			mask |= 1 << i;
+			rays[ i ] = ray;
+			nears[ i ] = slot.near === undefined ? 0 : slot.near;
+			fars[ i ] = slot.far === undefined ? Infinity : slot.far;
+			ox[ i ] = ray.origin.x;
+			oy[ i ] = ray.origin.y;
+			oz[ i ] = ray.origin.z;
+			ix[ i ] = 1 / ray.direction.x;
+			iy[ i ] = 1 / ray.direction.y;
+			iz[ i ] = 1 / ray.direction.z;
+
+		}
+
+		if ( mask !== 0 ) {
+
+			const state = { mask, rays, nears, fars, ox, oy, oz, ix, iy, iz, results };
+			const roots = this._roots;
+			const raycastFirstBatchFunc = this.indirect ? raycastFirstBatch_indirect : raycastFirstBatch;
+			for ( let i = 0, l = roots.length; i < l; i ++ ) {
+
+				raycastFirstBatchFunc( this, i, materialOrSide, state );
+
+			}
+
+		}
+
+		return results;
 
 	}
 

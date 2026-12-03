@@ -24,6 +24,12 @@ export interface HitPointInfo {
 	faceIndex: number;
 }
 
+export interface RaycastFirstBatchSlot {
+	ray: Ray;
+	near?: number;
+	far?: number;
+}
+
 export type SplitStrategyCallback = (
 	nodeBounds: Float32Array,
 	centroidBounds: Float32Array,
@@ -147,6 +153,11 @@ export class MeshBVH extends GeometryBVH {
 	raycast( ray: Ray, materialOrSide?: Side | Array<Material> | Material, near?: number, far?: number ): Array<Intersection>
 
 	raycastFirst( ray: Ray, materialOrSide?: Side | Array<Material> | Material, near?: number, far?: number ): Intersection | null;
+
+	raycastFirstBatch(
+		batch: Array<RaycastFirstBatchSlot | null>,
+		materialOrSide?: Side | Array<Material> | Material
+	): Array<Intersection | null>;
 
 	intersectsSphere( sphere: Sphere ): boolean;
 

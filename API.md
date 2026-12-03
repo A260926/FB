@@ -526,6 +526,35 @@ all hits. See `raycast` for information on the side and material options as well
 frame of the returned intersections.
 
 
+### .raycastFirstBatch
+
+```js
+raycastFirstBatch(
+	batch: Array<{ ray: Ray, near = 0: number, far = Infinity: number } | null>,
+	materialOrSide = FrontSide: number | Material | Array<Material>
+): Array<Intersection | null>
+```
+
+Returns the first raycast hit for each ray in a batch of up to 32 rays, such as the
+bundles of coherent rays emitted when baking probes. The whole batch is advanced
+through the BVH in a single traversal: every node is visited at most once per root and
+all rays that may still pass through a node are advanced in that same node visit, so
+the bounds of each touched node are read once per batch rather than once per ray. When
+a ray finds a hit only its own far clip distance is tightened.
+
+`batch` is an array of at most 32 ordered slots. An empty slot is indicated by `null`
+or `undefined`. Every non-empty slot holds an independent `ray`, `near`, and `far`
+that behave exactly like the arguments of `raycastFirst`, and `materialOrSide`
+(including material arrays for geometry groups) is shared by the whole batch. The
+returned array has the same length and order as `batch`: empty slots stay empty, slots
+whose ray misses explicitly contain `null`, and hit slots contain the same
+intersection objects `raycastFirst` returns. On exact distance ties the hit a slot
+already holds is kept, and every slot's material and interpolated attribute data is
+always derived from that slot's own hit triangle.
+
+Supports both direct (including multiple roots) and indirect BVHs.
+
+
 ### .intersectsGeometry
 
 ```js

@@ -1,8 +1,26 @@
 
+// Diagnostic instrumentation for measuring BVH traversal work. When "enabled" is
+// true, "intersectsNodeBounds" increments "count" once per node bounds read, and
+// batched traversal routines increment it once per node they read the bounds of.
+// Reset "count" between measurements. Disabled by default so there is no cost in
+// production use.
+export const nodeReadCounter = {
+
+	count: 0,
+	enabled: false,
+
+};
+
 export function intersectsNodeBounds( nodeIndex32, array, ray, near, far ) {
 
 	// This function performs intersection tests similar to Ray.intersectBox in three.js,
 	// with the difference that the box values are read from an array to improve performance.
+
+	if ( nodeReadCounter.enabled ) {
+
+		nodeReadCounter.count ++;
+
+	}
 
 	let tmin, tmax, tymin, tymax, tzmin, tzmax;
 
