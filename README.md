@@ -23,6 +23,7 @@ With **wavefile** you can:
 - [Read wav files](#read-wave-files)
 - [Change the bit depth of the audio](#change-the-bit-depth)
 - [Change the sample rate of the audio](#change-the-sample-rate)
+- [Crop the audio by sample frames](#crop-the-audio-by-sample-frames)
 - [Read and write RIFF tags](#add-riff-tags-to-files)
 - [Set and delete cue points and their labels](#add-cue-points-to-files)
 - [Create regions in wav files](#create-regions-in-files)
@@ -127,6 +128,7 @@ let wavDataURI = wav.toDataURI();
   * [mu-Law](#mu-law)
   * [Change the bit depth](#change-the-bit-depth)
   * [Change the sample rate](#change-the-sample-rate)
+  * [Crop the audio by sample frames](#crop-the-audio-by-sample-frames)
   * [Add BWF metadata](#add-bwf-metadata)
   * [RF64](#rf64)
   * [XML Chunks](#xml-chunks)
@@ -424,6 +426,28 @@ wav.toSampleRate(44100, {method: "sinc"});
 // back to mu-Law
 wav.toMuLaw();
 ```
+
+### Crop the audio by sample frames
+Use the **crop(startFrame, endFrame)** method to keep only a range of sample
+frames. The range is half-open: *startFrame* is kept and *endFrame* is not.
+Every channel is cut with the same window and the samples keep their current
+format; no resampling or bit depth change happens:
+```javascript
+// Keep frames 100 to 599 (600 in total)
+wav.crop(100, 600);
+```
+Cue points, labels ('labl'/'note'), regions ('ltxt') and 'smpl' loops that
+refer to sample positions are updated to the new, local coordinates. Cue point
+IDs are preserved: surviving points are not renumbered, so other tools that
+reference IDs keep working. Regions and loops are intersected with the crop
+window first; entries with an empty intersection are dropped, and loops that
+would end up pointing to a cue point removed by the crop are dropped too.
+'INFO' tags and the container (RIFF/RIFX) are kept. If the arguments or the
+data layout are invalid, an error is thrown and the object is left untouched.
+
+See [examples/crop-stereo-24bit.mjs](examples/crop-stereo-24bit.mjs) for a
+complete Node.js example that writes a cropped stereo 24-bit file and
+re-opens it to check the samples and the metadata.
 
 ### Add BWF metadata
 To add BWF data to a file you can use the **bext** property:
@@ -827,6 +851,42 @@ WaveFile.listCuePoints() {}
  * @param {string} label The new text for the label.
  */
 WaveFile.updateLabel(pointIndex, label) {}
+
+/**
+ * Crop the PCM samples by integer sample frames, keeping the half-open
+ * range [startFrame, endFrame). Both channels of a multi-channel file are
+ * cut with the same window; the samples keep their current format (no
+ * resampling, no bit depth change). Cue points, labels, regions and sample
+ * loops are re-based to the new coordinates. Cue point IDs are preserved:
+ * surviving points are not renumbered. 'INFO' tags and the container type
+ * are kept. If an argument or the data layout is invalid an error is
+ * thrown and the object is left unchanged.
+ * @param {number} startFrame The first frame to keep, inclusive.
+ * @param {number} endFrame The first frame to drop, exclusive.
+ * @throws {Error} If the arguments or the data layout are invalid.
+ */
+WaveFile.crop(startFrame, endFrame) {}
+
+/**
+ * Alias for WaveFile.crop(startFrame, endFrame).
+ * @param {number} startFrame The first frame to keep, inclusive.
+ * @param {number} endFrame The first frame to drop, exclusive.
+ */
+WaveFile.trim(startFrame, endFrame) {}
+
+/**
+ * Alias for WaveFile.crop(startFrame, endFrame).
+ * @param {number} startFrame The first frame to keep, inclusive.
+ * @param {number} endFrame The first frame to drop, exclusive.
+ */
+WaveFile.slice(startFrame, endFrame) {}
+
+/**
+ * Alias for WaveFile.crop(startFrame, endFrame).
+ * @param {number} startFrame The first frame to keep, inclusive.
+ * @param {number} endFrame The first frame to drop, exclusive.
+ */
+WaveFile.cropPcm(startFrame, endFrame) {}
 
 /**
  * Return the samples packed in a Float64Array.

@@ -338,6 +338,36 @@ declare module wavefile {
     updateLabel(pointIndex: number, label: string): void;
 
     /**
+     * Crop the PCM samples by integer sample frames, keeping the
+     * half-open range [startFrame, endFrame). Both channels of a
+     * multi-channel file are cut with the same window and the samples
+     * keep their current format (no resampling and no bit depth change).
+     * Cue points, labels, regions and sample loops are updated to the new
+     * coordinates; cue point IDs are preserved and are not renumbered.
+     * If the arguments or the data layout are invalid an error is thrown
+     * and the object is left unchanged.
+     * @param {number} startFrame The first frame to keep, inclusive.
+     * @param {number} endFrame The first frame to drop, exclusive.
+     * @throws {Error} If the arguments or the data layout are invalid.
+     */
+    crop(startFrame: number, endFrame: number): void;
+
+    /**
+     * Alias for crop(startFrame, endFrame).
+     */
+    trim(startFrame: number, endFrame: number): void;
+
+    /**
+     * Alias for crop(startFrame, endFrame).
+     */
+    slice(startFrame: number, endFrame: number): void;
+
+    /**
+     * Alias for crop(startFrame, endFrame).
+     */
+    cropPcm(startFrame: number, endFrame: number): void;
+
+    /**
      * Set the value of the iXML chunk.
      * @param {string} iXMLValue The value for the iXML chunk.
      * @throws {TypeError} If the value is not a string.
