@@ -39,6 +39,7 @@ const semver = require('semver')
 const SemVer = require('semver/classes/semver')
 const Comparator = require('semver/classes/comparator')
 const Range = require('semver/classes/range')
+const VersionSet = require('semver/classes/version-set')
 
 // functions for working with versions
 const semverParse = require('semver/functions/parse')
@@ -530,6 +531,60 @@ strings that they parse.
   generated range, then that is returned.
 * `subset(subRange, superRange)`: Return `true` if the `subRange` range is
   entirely contained by the `superRange` range.
+
+### Version Sets
+
+`VersionSet` combines several advisory-style records into one reusable
+partition of the version space.  A record is `{ id, range, status,
+priority }`, where `status` is `"affected"` or `"fixed"`.  The records are
+the ones supplied by various maintainers; `priority` breaks ties, with a
+larger number meaning a higher priority.
+
+```js
+const VersionSet = require('semver/classes/version-set')
+
+const set = new VersionSet([
+  { id: 'adv-1', range: '>=1.4.0 <1.5.0', status: 'affected', priority: 2 },
+  { id: 'adv-2', range: '>=1.4.2 <1.5.0', status: 'fixed', priority: 3 },
+])
+
+set.query('1.4.1')
+// { status: 'affected', recordIds: ['adv-1'], decidingRecordIds: ['adv-1'],
+//   decidingRecordId: 'adv-1', conflict: false, ... }
+
+set.query('1.4.3')
+// { status: 'fixed', recordIds: ['adv-1', 'adv-2'],
+//   decidingRecordIds: ['adv-2'], decidingRecordId: 'adv-2', conflict: false, ... }
+```
+
+* `new VersionSet(records, options)`: Build the partition.  Options are the
+  usual `Range` options, so `includePrerelease` follows the same rules as
+  `Range#test`.  Records with a duplicate `id` are rejected.
+* `set.segments`: The ordered `VersionSegment`s.  Adjacent regions whose
+  result and matching record set are identical are merged, so the partition
+  is minimal: boundaries are only kept where the answer changes.
+* `set.report()`: A stable, JSON-safe listing of the segments, each with
+  its bounds, inclusivity, status, `recordIds`, and `decidingRecordId`.
+* `set.query(version)`: The unique conclusion for a concrete version:
+  `status` (one of `affected`, `fixed`, `conflict`, or `uncovered`),
+  `recordIds` (every record whose range matches), `decidingRecordIds` (the
+  matching records at the highest priority), and `decidingRecordId`
+  (`null` when that highest priority is shared).
+
+`conflict` is reported when the highest-priority records that all match a
+version disagree on `affected` versus `fixed`.  Such a version gets
+`status: 'conflict'` rather than a record chosen by input order.  Versions
+that no record covers are reported as `uncovered`.
+
+Prerelease versions are tracked on their own: by default `Range` only lets
+a prerelease satisfy a range when some comparator mentions the same
+`major.minor.patch` tuple.  The partition keeps those tuples distinct from
+other prereleases and from release versions instead of treating the version
+line as one continuous number axis, so an ineligible prerelease is never
+counted as covered.  Boundaries preserve `=` versus `>`/`<` exactly, OR
+branches are handled, and build metadata never affects the conclusion.
+Ranges are expanded only around their comparator endpoints, so open-ended
+ranges do not enumerate minor versions.
 
 Note that, since ranges may be non-contiguous, a version might not be
 greater than a range, less than a range, *or* satisfy a range!  For
