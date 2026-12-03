@@ -8,7 +8,9 @@
     "test": "test"
   },
   "scripts": {
-    "test": "node src/js/Tests.js"
+    "test": "node src/js/Tests.js",
+    "baseline": "node task_support/baseline.cjs",
+    "verify-protect": "node task_support/verify-protect.cjs"
   },
   "repository": {
     "type": "git",

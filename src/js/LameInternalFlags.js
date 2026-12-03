@@ -90,6 +90,19 @@ function LameInternalFlags() {
     this.bitrate_index = 0;
     this.samplerate_index = 0;
     this.mode_ext = 0;
+    /**
+     * Per-frame override for the 2-bit MPEG header mode field. Null on the
+     * default path (the header uses gfp.mode.ordinal()). Set by the optional
+     * protection table so guarded frames are advertised as plain Stereo.
+     */
+    this.frame_header_mode = null;
+    /**
+     * Optional ProtectRanges.ProtectionTable instance; null when no table is
+     * configured, which keeps the historical encoder path byte-identical.
+     */
+    this.protectTable = null;
+    /** Decision record for the most recently encoded frame (debug/analysis). */
+    this.protectDecision = null;
 
     /* lowpass and highpass filter control */
     /**

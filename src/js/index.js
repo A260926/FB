@@ -24,6 +24,7 @@ var Reservoir = require('./Reservoir.js');
 var MPEGMode = require('./MPEGMode.js');
 var BitStream = require('./BitStream.js');
 var Encoder = require('./Encoder.js');
+var ProtectRanges = require('./ProtectRanges.js');
 var Version = require('./Version.js');
 var VBRTag = require('./VBRTag.js');
 
@@ -63,13 +64,26 @@ function ID3Tag() {
     }
 }
 
-function Mp3Encoder(channels, samplerate, kbps) {
-    if (arguments.length != 3) {
+function Mp3Encoder(channels, samplerate, kbps, protectionOptions) {
+    if (arguments.length < 3) {
         console.error('WARN: Mp3Encoder(channels, samplerate, kbps) not specified');
         channels = 1;
         samplerate = 44100;
         kbps = 128;
     }
+
+    /*
+     * Optional protection interval table (absolute input-PCM frame numbers,
+     * half-open [start, end)). When present for a supported stereo MPEG-1
+     * same-rate stream, unprotected frames keep the existing joint-stereo
+     * analysis while frames whose granules touch a protected interval are
+     * forced to plain independent L/R coding with an explicit Stereo header.
+     * With no table the encoder is configured exactly as before and its
+     * output is unchanged.
+     */
+    var protectTable = ProtectRanges.parseProtectionSpec(protectionOptions);
+    var protectionActive = protectTable !== null && protectTable.hasRanges();
+
     var lame = new Lame();
     var gaud = new GetAudio();
     var ga = new GainAnalysis();
@@ -102,7 +116,10 @@ function Mp3Encoder(channels, samplerate, kbps) {
     gfp.num_channels = channels;
     gfp.in_samplerate = samplerate;
     gfp.brate = kbps;
-    gfp.mode = MPEGMode.STEREO;
+    // The protection path runs the full joint-stereo analysis for every
+    // frame and overrides the decision/header per frame; the historical
+    // default (no protection table) stays plain STEREO and is untouched.
+    gfp.mode = protectionActive ? MPEGMode.JOINT_STEREO : MPEGMode.STEREO;
     gfp.quality = 3;
     gfp.bWriteVbrTag = false;
     gfp.disable_reservoir = true;
@@ -110,6 +127,23 @@ function Mp3Encoder(channels, samplerate, kbps) {
 
     var retcode = lame.lame_init_params(gfp);
     assert(0 == retcode);
+
+    if (protectionActive) {
+        // Supported path for the protection table: stereo, MPEG-1, and no
+        // sample-rate conversion between input PCM and the MP3 output.
+        if (channels !== 2) {
+            throw new Error('Mp3Encoder protectRanges: protection intervals are only supported for stereo (2 channels)');
+        }
+        if (gfp.version !== 1) {
+            throw new Error('Mp3Encoder protectRanges: only MPEG-1 sample rates (32000/44100/48000 Hz) are supported');
+        }
+        if (gfp.out_samplerate !== samplerate) {
+            throw new Error('Mp3Encoder protectRanges: input and output sample rate must be equal (resampling is not supported)');
+        }
+        gfp.internal_flags.protectTable = protectTable;
+        this.protectTable = protectTable;
+    }
+
     var maxSamples = 1152;
     var mp3buf_size = 0 | (1.25 * maxSamples + 7200);
     var mp3buf = new_byte(mp3buf_size);
@@ -132,6 +166,51 @@ function Mp3Encoder(channels, samplerate, kbps) {
     this.flush = function () {
         var _sz = lame.lame_encode_flush(gfp, mp3buf, 0, mp3buf_size);
         return new Int8Array(mp3buf.subarray(0, _sz));
+    };
+
+    /**
+     * Per-frame protection decisions in emission order (one record per
+     * encoded MP3 frame), or an empty array when no protection table was
+     * supplied. Each record carries the delay-corrected granule spans on
+     * the absolute input-PCM timeline and the overlapping ranges.
+     */
+    this.getProtectionDecisions = function () {
+        return protectTable !== null ? protectTable.decisions.slice() : [];
+    };
+
+    /**
+     * Attach (or clear, with null/empty) the protection interval table after
+     * construction. Must be called before the first encodeBuffer() call;
+     * the supported-path constraints are the same as for the fourth
+     * constructor argument. Returns the encoder for chaining.
+     */
+    this.setProtectRanges = function (protectionOptions) {
+        var table = ProtectRanges.parseProtectionSpec(protectionOptions);
+        if (table === null || !table.hasRanges()) {
+            protectTable = null;
+            this.protectTable = null;
+            gfp.internal_flags.protectTable = null;
+            gfp.internal_flags.frame_header_mode = null;
+            return this;
+        }
+        if (channels !== 2) {
+            throw new Error('Mp3Encoder protectRanges: protection intervals are only supported for stereo (2 channels)');
+        }
+        if (gfp.version !== 1) {
+            throw new Error('Mp3Encoder protectRanges: only MPEG-1 sample rates (32000/44100/48000 Hz) are supported');
+        }
+        if (gfp.out_samplerate !== samplerate) {
+            throw new Error('Mp3Encoder protectRanges: input and output sample rate must be equal (resampling is not supported)');
+        }
+        protectTable = table;
+        this.protectTable = table;
+        // The encoder was built with the historical plain STEREO default;
+        // switch it to the joint-stereo pipeline so unprotected frames run
+        // the existing M/S analysis. Per-frame decisions still force LR for
+        // guarded frames and override the header mode.
+        gfp.mode = MPEGMode.JOINT_STEREO;
+        gfp.internal_flags.protectTable = table;
+        return this;
     };
 }
 

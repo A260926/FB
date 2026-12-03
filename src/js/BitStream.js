@@ -275,7 +275,11 @@ function BitStream() {
         writeheader(gfc, (gfc.samplerate_index), 2);
         writeheader(gfc, (gfc.padding), 1);
         writeheader(gfc, (gfp.extension), 1);
-        writeheader(gfc, (gfp.mode.ordinal()), 2);
+        // Per-frame protection override: protected frames advertise plain
+        // Stereo (00) even when the encoder runs the joint-stereo pipeline.
+        // Unset on the default path, where the historical gfp.mode is used.
+        writeheader(gfc, (gfc.frame_header_mode != null
+            ? gfc.frame_header_mode : gfp.mode.ordinal()), 2);
         writeheader(gfc, (gfc.mode_ext), 2);
         writeheader(gfc, (gfp.copyright), 1);
         writeheader(gfc, (gfp.original), 1);

@@ -519,9 +519,38 @@ function Encoder() {
         /* Here will be selected MS or LR coding of the 2 stereo channels */
         gfc.mode_ext = Encoder.MPG_MD_LR_LR;
 
-        if (gfp.force_ms) {
-            gfc.mode_ext = Encoder.MPG_MD_MS_LR;
-        } else if (gfp.mode == MPEGMode.JOINT_STEREO) {
+        /*
+         * Optional protection table (absolute input-PCM frame ranges).
+         * Attribution converts the encoder's inherent start/end delay into
+         * the frame/granule timeline (see ProtectRanges.js); the frame index
+         * is gfp.frameNum because lame_encode_frame increments it only after
+         * this call returns. A frame is protected when either of its two
+         * granules overlaps a protected source interval. Such a frame is
+         * coded as plain L/R for the whole frame: LR masking and LR
+         * coefficients are selected below exactly as in the ordinary Stereo
+         * path, and the header is advertised as mode 00 (Stereo). The
+         * joint-stereo analysis (including the L/R block-type consistency
+         * constraint) only runs for unprotected frames.
+         */
+        var protectTable = gfc.protectTable;
+        var protectDecision = null;
+        var frameProtected = false;
+        if (protectTable != null) {
+            protectDecision = protectTable.evaluate(gfp.frameNum, gfp);
+            gfc.protectDecision = protectDecision;
+            frameProtected = protectDecision.protected;
+            if (frameProtected) {
+                gfc.mode_ext = Encoder.MPG_MD_LR_LR;
+                gfc.frame_header_mode = MPEGMode.STEREO.ordinal();
+            } else {
+                gfc.frame_header_mode = gfp.mode.ordinal();
+            }
+        }
+
+        if (!frameProtected) {
+            if (gfp.force_ms) {
+                gfc.mode_ext = Encoder.MPG_MD_MS_LR;
+            } else if (gfp.mode == MPEGMode.JOINT_STEREO) {
             /*
              * ms_ratio = is scaled, for historical reasons, to look like a
              * ratio of side_channel / total. 0 = signal is 100% mono .5 = L & R
@@ -557,6 +586,7 @@ function Encoder() {
 
                     gfc.mode_ext = Encoder.MPG_MD_MS_LR;
                 }
+            }
             }
         }
 

@@ -2948,7 +2948,11 @@ function BitStream() {
         writeheader(gfc, (gfc.samplerate_index), 2);
         writeheader(gfc, (gfc.padding), 1);
         writeheader(gfc, (gfp.extension), 1);
-        writeheader(gfc, (gfp.mode.ordinal()), 2);
+        // Per-frame protection override: protected frames advertise plain
+        // Stereo (00) even when the encoder runs the joint-stereo pipeline.
+        // Unset on the default path, where the historical gfp.mode is used.
+        writeheader(gfc, (gfc.frame_header_mode != null
+            ? gfc.frame_header_mode : gfp.mode.ordinal()), 2);
         writeheader(gfc, (gfc.mode_ext), 2);
         writeheader(gfc, (gfp.copyright), 1);
         writeheader(gfc, (gfp.original), 1);
@@ -9882,9 +9886,38 @@ function Encoder() {
         /* Here will be selected MS or LR coding of the 2 stereo channels */
         gfc.mode_ext = Encoder.MPG_MD_LR_LR;
 
-        if (gfp.force_ms) {
-            gfc.mode_ext = Encoder.MPG_MD_MS_LR;
-        } else if (gfp.mode == MPEGMode.JOINT_STEREO) {
+        /*
+         * Optional protection table (absolute input-PCM frame ranges).
+         * Attribution converts the encoder's inherent start/end delay into
+         * the frame/granule timeline (see ProtectRanges.js semantics); the
+         * frame index is gfp.frameNum because lame_encode_frame increments
+         * it only after this call returns. A frame is protected when either
+         * of its two granules overlaps a protected source interval. Such a
+         * frame is coded as plain L/R for the whole frame: LR masking and LR
+         * coefficients are selected below exactly as in the ordinary Stereo
+         * path, and the header is advertised as mode 00 (Stereo). The
+         * joint-stereo analysis (including the L/R block-type consistency
+         * constraint) only runs for unprotected frames.
+         */
+        var protectTable = gfc.protectTable;
+        var protectDecision = null;
+        var frameProtected = false;
+        if (protectTable != null) {
+            protectDecision = protectTable.evaluate(gfp.frameNum, gfp);
+            gfc.protectDecision = protectDecision;
+            frameProtected = protectDecision.protected;
+            if (frameProtected) {
+                gfc.mode_ext = Encoder.MPG_MD_LR_LR;
+                gfc.frame_header_mode = MPEGMode.STEREO.ordinal();
+            } else {
+                gfc.frame_header_mode = gfp.mode.ordinal();
+            }
+        }
+
+        if (!frameProtected) {
+            if (gfp.force_ms) {
+                gfc.mode_ext = Encoder.MPG_MD_MS_LR;
+            } else if (gfp.mode == MPEGMode.JOINT_STEREO) {
             /*
              * ms_ratio = is scaled, for historical reasons, to look like a
              * ratio of side_channel / total. 0 = signal is 100% mono .5 = L & R
@@ -9920,6 +9953,7 @@ function Encoder() {
 
                     gfc.mode_ext = Encoder.MPG_MD_MS_LR;
                 }
+            }
             }
         }
 
@@ -15382,13 +15416,104 @@ function ID3Tag() {
     }
 }
 
-function Mp3Encoder(channels, samplerate, kbps) {
-    if (arguments.length != 3) {
+/*
+ * Optional protection interval table (bundled copy of src/js/ProtectRanges.js).
+ * Ranges are half-open [startFrame, endFrame) in absolute input-PCM frame
+ * numbers across all encodeBuffer() calls. The encoder pre-rolls
+ * ENCDELAY-MDCTDELAY = 528 zero samples and shifts 1152 samples per MPEG-1
+ * frame, so frame k's granules cover source coordinates
+ *   g0: [-528 + 1152k, -528 + 1152k + 576)
+ *   g1: [+576 offset ..., -528 + 1152(k+1))
+ * Coordinates < 0 are the inherent start delay; coordinates past the source
+ * length are flush end padding. A frame is protected if either granule
+ * overlaps a range; it is then coded as plain L/R with a Stereo header.
+ */
+function ProtectTableNormalize(spec) {
+    if (spec == null) return [];
+    if (!Array.isArray(spec)) throw new TypeError('protectRanges must be an array of [start, end] intervals');
+    var ranges = [];
+    for (var i = 0; i < spec.length; i++) {
+        var item = spec[i], start, end;
+        if (Array.isArray(item)) { start = item[0]; end = item[1]; }
+        else if (item != null && typeof item === 'object') {
+            start = item.start != null ? item.start : item.begin;
+            end = item.end != null ? item.end : item.finish;
+        } else throw new TypeError('each protection range must be a [start, end] pair or {start, end}');
+        start = Math.floor(Number(start));
+        end = Math.floor(Number(end));
+        if (!isFinite(start) || !isFinite(end)) throw new RangeError('protection range bounds must be finite');
+        if (start < 0) throw new RangeError('protection range start must be >= 0');
+        if (end <= start) throw new RangeError('protection range must be [start, end) with end > start');
+        ranges.push([start, end]);
+    }
+    ranges.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var merged = [];
+    for (var j = 0; j < ranges.length; j++) {
+        var cur = ranges[j], last = merged[merged.length - 1];
+        if (last != null && cur[0] <= last[1]) {
+            if (cur[1] > last[1]) last[1] = cur[1];
+        } else merged.push([cur[0], cur[1]]);
+    }
+    return merged;
+}
+
+function ProtectTable(spec) {
+    this.ranges = ProtectTableNormalize(spec);
+    this.decisions = [];
+    this.PRE_ROLL = Encoder.ENCDELAY - Encoder.MDCTDELAY;
+}
+ProtectTable.prototype.hasRanges = function () { return this.ranges.length > 0; };
+ProtectTable.prototype.evaluate = function (frameIndex, gfp) {
+    var preRoll = this.PRE_ROLL;
+    var framesize = gfp.framesize;
+    var modeGr = gfp.internal_flags.mode_gr;
+    var base = -preRoll + framesize * frameIndex;
+    var spans = [], hits = [];
+    for (var gr = 0; gr < modeGr; gr++) {
+        var st = base + gr * 576, en = st + 576;
+        spans.push({ granule: gr, start: st, end: en });
+        for (var ri = 0; ri < this.ranges.length; ri++) {
+            var r = this.ranges[ri];
+            var lo = Math.max(st, r[0]), hi = Math.min(en, r[1]);
+            if (lo < hi) {
+                hits.push({ granule: gr, rangeStart: r[0], rangeEnd: r[1],
+                    spanStart: st, spanEnd: en, overlapStart: lo, overlapEnd: hi });
+            }
+        }
+    }
+    var decision = { frameIndex: frameIndex, spans: spans, protected: hits.length > 0, hits: hits };
+    this.decisions.push(decision);
+    return decision;
+};
+
+function parseProtectSpec(options) {
+    if (options == null) return null;
+    if (Array.isArray(options)) {
+        if (options.length === 0) return null;
+        if (typeof options[0] === 'number') return new ProtectTable([options]);
+        return new ProtectTable(options);
+    }
+    if (typeof options === 'object') {
+        var spec = options.protectRanges != null ? options.protectRanges
+            : options.protectedRanges != null ? options.protectedRanges
+            : options.protectionRanges != null ? options.protectionRanges
+            : options.ranges != null ? options.ranges
+            : options.protect != null ? options.protect : null;
+        if (spec == null) return null;
+        return new ProtectTable(spec);
+    }
+    throw new TypeError('Mp3Encoder: optional fourth argument must be a protection table or options object');
+}
+
+function Mp3Encoder(channels, samplerate, kbps, protectionOptions) {
+    if (arguments.length < 3) {
         console.error('WARN: Mp3Encoder(channels, samplerate, kbps) not specified');
         channels = 1;
         samplerate = 44100;
         kbps = 128;
     }
+    var protectTable = parseProtectSpec(protectionOptions);
+    var protectionActive = protectTable !== null && protectTable.hasRanges();
     var lame = new Lame();
     var gaud = new GetAudio();
     var ga = new GainAnalysis();
@@ -15421,13 +15546,30 @@ function Mp3Encoder(channels, samplerate, kbps) {
     gfp.num_channels = channels;
     gfp.in_samplerate = samplerate;
     gfp.brate = kbps;
-    gfp.mode = MPEGMode.STEREO;
+    // Protection path runs the joint-stereo pipeline and overrides per frame;
+    // the historical default (no table) stays plain STEREO and unchanged.
+    gfp.mode = protectionActive ? MPEGMode.JOINT_STEREO : MPEGMode.STEREO;
     gfp.quality = 3;
     gfp.bWriteVbrTag = false;
     gfp.disable_reservoir = true;
     gfp.write_id3tag_automatic = false;
 
     var retcode = lame.lame_init_params(gfp);
+
+    if (protectionActive) {
+        if (channels !== 2) {
+            throw new Error('Mp3Encoder protectRanges: protection intervals are only supported for stereo (2 channels)');
+        }
+        if (gfp.version !== 1) {
+            throw new Error('Mp3Encoder protectRanges: only MPEG-1 sample rates (32000/44100/48000 Hz) are supported');
+        }
+        if (gfp.out_samplerate !== samplerate) {
+            throw new Error('Mp3Encoder protectRanges: input and output sample rate must be equal (resampling is not supported)');
+        }
+        gfp.internal_flags.protectTable = protectTable;
+        this.protectTable = protectTable;
+    }
+
     var maxSamples = 1152;
     var mp3buf_size = 0 | (1.25 * maxSamples + 7200);
     var mp3buf = new_byte(mp3buf_size);
@@ -15449,6 +15591,35 @@ function Mp3Encoder(channels, samplerate, kbps) {
     this.flush = function () {
         var _sz = lame.lame_encode_flush(gfp, mp3buf, 0, mp3buf_size);
         return new Int8Array(mp3buf.subarray(0, _sz));
+    };
+
+    this.getProtectionDecisions = function () {
+        return protectTable !== null ? protectTable.decisions.slice() : [];
+    };
+
+    this.setProtectRanges = function (protectionOptions) {
+        var table = parseProtectSpec(protectionOptions);
+        if (table === null || !table.hasRanges()) {
+            protectTable = null;
+            this.protectTable = null;
+            gfp.internal_flags.protectTable = null;
+            gfp.internal_flags.frame_header_mode = null;
+            return this;
+        }
+        if (channels !== 2) {
+            throw new Error('Mp3Encoder protectRanges: protection intervals are only supported for stereo (2 channels)');
+        }
+        if (gfp.version !== 1) {
+            throw new Error('Mp3Encoder protectRanges: only MPEG-1 sample rates (32000/44100/48000 Hz) are supported');
+        }
+        if (gfp.out_samplerate !== samplerate) {
+            throw new Error('Mp3Encoder protectRanges: input and output sample rate must be equal (resampling is not supported)');
+        }
+        protectTable = table;
+        this.protectTable = table;
+        gfp.mode = MPEGMode.JOINT_STEREO;
+        gfp.internal_flags.protectTable = table;
+        return this;
     };
 }
 

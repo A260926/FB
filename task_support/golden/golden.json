@@ -1,0 +1,19 @@
+{
+  "mono-baseline": {
+    "bytes": 1253,
+    "sha256": "0725a84c3f8fa355670960bd6b0385636b254baaf6c9915237c7ad477c83f396"
+  },
+  "stereo-signal": {
+    "bytes": 44303,
+    "sha256": "c38f22507a786950d990562268230f273d2691d74f640b740d7bc35988b44ec4"
+  },
+  "stereo-signal-1152": {
+    "bytes": 44303,
+    "sha256": "c38f22507a786950d990562268230f273d2691d74f640b740d7bc35988b44ec4",
+    "equalsWeird": true
+  },
+  "leading-silence": {
+    "bytes": 6269,
+    "sha256": "c4b2cf038c740cf0136a536aa734796987eab0efa4e154a43a3d2398c5e123cb"
+  }
+}
