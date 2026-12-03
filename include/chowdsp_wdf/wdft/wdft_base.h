@@ -1,6 +1,8 @@
 #ifndef CHOWDSP_WDF_WDFT_BASE_H
 #define CHOWDSP_WDF_WDFT_BASE_H
 
+#include <type_traits>
+
 #include "../math/sample_type.h"
 
 namespace chowdsp
@@ -28,6 +30,59 @@ namespace wdft
                 parent->propagateImpedanceChange();
         }
 
+        // -------------------------------------------------------------------------
+        // Atomic re-configuration hooks.
+        //
+        // A re-configuration is performed between two audio samples. Component
+        // values are first "staged" on the individual elements, then a single
+        // transaction (see Reconfiguration below) captures the old state, applies
+        // all the new values, re-computes the impedances (and any R-Type
+        // scattering matrices) and finally re-seeds the wave memories so that
+        // the stored energy (capacitor charge / inductor flux linkage) is
+        // preserved.
+        // -------------------------------------------------------------------------
+
+        /** Returns true if this element has one or more staged value changes. */
+        virtual bool hasPendingReconfiguration() const { return false; }
+
+        /** Returns true if the staged values are valid (finite and in range). */
+        virtual bool validatePendingReconfiguration() const { return true; }
+
+        /** Captures the currently active parameters and wave memory for rollback. */
+        virtual void captureReconfigurationState() {}
+
+        /** Applies the staged parameters (without propagating impedances). */
+        virtual bool applyPendingReconfiguration() { return true; }
+
+        /** Restores the parameters and wave memory captured by captureReconfigurationState(). */
+        virtual void restoreReconfigurationState() {}
+
+        /** Re-writes the element's wave memory after the new impedances are known. */
+        virtual void reseedReconfigurationWaves() {}
+
+        /** Re-freshes any pre-computed wave memory (e.g. R-Type scattering vectors)
+         *  after the elements have been re-seeded. The default implementation simply
+         *  walks towards the root of the tree.
+         */
+        virtual void refreshReconfigurationWaves()
+        {
+            if (parent != nullptr)
+                parent->refreshReconfigurationWaves();
+        }
+
+        /** Propagates the (already applied) impedance change into the WDF tree. */
+        virtual void propagateImpedanceAfterReconfiguration() { propagateImpedanceChange(); }
+
+        /** Discards any staged value changes without applying them. */
+        virtual void discardPendingReconfiguration() {}
+
+        /** Stages a new sample rate, if this element has one. Returns false on an invalid rate.
+         *  The rate is passed as a double (so that dynamic and SIMD elements share one
+         *  interface); elements with a sample-rate parameter override this with their
+         *  own sample type.
+         */
+        virtual bool stageSampleRate (double) { return true; }
+
     protected:
         BaseWDF* parent = nullptr;
 
@@ -36,6 +91,9 @@ namespace wdft
 
         template <typename... Elements>
         friend class ScopedDeferImpedancePropagation;
+
+        template <typename... Elements>
+        friend class Reconfiguration;
     };
 
     /** Base class for propagating impedance changes into root WDF elements */

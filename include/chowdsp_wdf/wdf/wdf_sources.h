@@ -26,6 +26,12 @@ namespace wdf
             this->propagateImpedance();
         }
 
+        /** Stages a new resistance value for an atomic Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            return this->internalWDF.setResistanceValueDeferred (newR);
+        }
+
         /** Sets the voltage of the voltage source, in Volts */
         void setVoltage (T newV) { this->internalWDF.setVoltage (newV); }
     };
@@ -61,6 +67,12 @@ namespace wdf
         {
             this->internalWDF.setResistanceValue (newR);
             this->propagateImpedance();
+        }
+
+        /** Stages a new resistance value for an atomic Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            return this->internalWDF.setResistanceValueDeferred (newR);
         }
 
         /** Sets the current of the current source, in Amps */

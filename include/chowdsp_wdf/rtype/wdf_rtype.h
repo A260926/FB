@@ -43,6 +43,23 @@ namespace wdf
             impedanceCalculator (*this);
         }
 
+        void propagateImpedanceAfterReconfiguration() override
+        {
+            calcImpedance();
+        }
+
+        void refreshReconfigurationWaves() override
+        {
+            int i = 0;
+            for (auto* port : downPorts)
+            {
+                a_vec[i] = port->wdf.b;
+                i++;
+            }
+
+            WDF<T>::refreshReconfigurationWaves();
+        }
+
         /** Use this function to set the scattering matrix data. */
         template <size_t N>
         void setSMatrixData (const T (&mat)[N][N])
@@ -116,6 +133,24 @@ namespace wdf
         {
             this->wdf.R = impedanceCalculator (*this);
             this->wdf.G = (T) 1 / this->wdf.R;
+        }
+
+        void propagateImpedanceAfterReconfiguration() override
+        {
+            calcImpedance();
+        }
+
+        void refreshReconfigurationWaves() override
+        {
+            int i = 0;
+            for (auto* port : downPorts)
+            {
+                auto portIndex = getPortIndex (i);
+                a_vec[portIndex] = port->wdf.b;
+                i++;
+            }
+
+            WDF<T>::refreshReconfigurationWaves();
         }
 
         /** Use this function to set the scattering matrix data. */

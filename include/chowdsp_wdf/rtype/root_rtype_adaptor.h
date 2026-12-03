@@ -49,6 +49,26 @@ namespace wdft
             ImpedanceCalculator::calcImpedance (*this);
         }
 
+        /** Propagates an (already applied) impedance change into the tree.
+         *  Root adaptors do not propagate any further, but they must recompute
+         *  their scattering data.
+         */
+        void propagateImpedanceAfterReconfiguration() override
+        {
+            calcImpedance();
+        }
+
+        /** Walks towards the root after an element has been re-seeded. */
+        void refreshReconfigurationWaves() override
+        {
+            calcImpedance();
+
+            rtype_detail::forEachInTuple ([&] (auto& port, size_t i) {
+                a_vec[i] = port.wdf.b;
+            },
+                                          downPorts);
+        }
+
         constexpr auto getPortImpedances()
         {
             std::array<T, numPorts> portImpedances {};

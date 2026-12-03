@@ -52,6 +52,28 @@ namespace wdft
             wdf.G = (T) 1 / wdf.R;
         }
 
+        /** Propagates an (already applied) impedance change through the tree. */
+        void propagateImpedanceAfterReconfiguration() override
+        {
+            calcImpedance();
+
+            if (parent != nullptr)
+                parent->propagateImpedanceChange();
+        }
+
+        /** Walks towards the root after an element has been re-seeded. */
+        void refreshReconfigurationWaves() override
+        {
+            rtype_detail::forEachInTuple ([&] (auto& port, size_t i) {
+                auto portIndex = getPortIndex ((int) i);
+                a_vec[portIndex] = port.wdf.b;
+            },
+                                          downPorts);
+
+            if (parent != nullptr)
+                parent->refreshReconfigurationWaves();
+        }
+
         constexpr auto getPortImpedances()
         {
             std::array<T, numPorts - 1> portImpedances {};

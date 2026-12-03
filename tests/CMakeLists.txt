@@ -8,6 +8,7 @@ target_sources(chowdsp_wdf_tests
         StaticBasicCircuitTest.cpp
         OmegaTest.cpp
         RTypeTest.cpp
+        ReconfigurationTest.cpp
         SIMDTest.cpp
         CombinedComponentTest.cpp
         TestRunner.cpp

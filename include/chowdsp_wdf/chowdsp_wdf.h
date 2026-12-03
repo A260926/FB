@@ -24,6 +24,7 @@ constexpr int CHOWDSP_WDF_DEFAULT_SIMD_ALIGNMENT = 16;
 #include "rtype/rtype.h"
 
 #include "util/defer_impedance.h"
+#include "util/reconfiguration.h"
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

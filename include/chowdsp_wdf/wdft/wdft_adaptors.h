@@ -55,6 +55,16 @@ namespace wdft
             return wdf.b;
         }
 
+        /** Re-computes the cached reflected-wave difference after the
+         *  attached ports have been re-seeded by a re-configuration.
+         */
+        inline void refreshReconfigurationWaves() override
+        {
+            bDiff = port2.wdf.b - port1.wdf.b;
+            if (parent != nullptr)
+                parent->refreshReconfigurationWaves();
+        }
+
         Port1Type& port1;
         Port2Type& port2;
 
@@ -106,6 +116,15 @@ namespace wdft
             return wdf.b;
         }
 
+        /** Walks towards the root of the static WDF tree so that adaptors
+         *  can refresh any cached wave memories after a re-configuration.
+         */
+        inline void refreshReconfigurationWaves() override
+        {
+            if (parent != nullptr)
+                parent->refreshReconfigurationWaves();
+        }
+
         Port1Type& port1;
         Port2Type& port2;
 
@@ -148,6 +167,15 @@ namespace wdft
         {
             wdf.b = -port1.reflected();
             return wdf.b;
+        }
+
+        /** Walks towards the root of the static WDF tree so that adaptors
+         *  can refresh any cached wave memories after a re-configuration.
+         */
+        inline void refreshReconfigurationWaves() override
+        {
+            if (parent != nullptr)
+                parent->refreshReconfigurationWaves();
         }
 
         WDFMembers<T> wdf;
@@ -201,6 +229,15 @@ namespace wdft
         {
             wdf.b = C * port1.reflected();
             return wdf.b;
+        }
+
+        /** Walks towards the root of the static WDF tree so that adaptors
+         *  can refresh any cached wave memories after a re-configuration.
+         */
+        inline void refreshReconfigurationWaves() override
+        {
+            if (parent != nullptr)
+                parent->refreshReconfigurationWaves();
         }
 
         WDFMembers<T> wdf;

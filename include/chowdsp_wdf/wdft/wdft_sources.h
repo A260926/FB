@@ -65,6 +65,41 @@ namespace wdft
             propagateImpedanceChange();
         }
 
+        /** Stages a new resistance value to be applied atomically by a Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            stagedR = newR;
+            pendingR = true;
+            return isPositive (newR);
+        }
+
+        bool hasPendingReconfiguration() const override { return pendingR; }
+        bool validatePendingReconfiguration() const override { return (! pendingR || isPositive (stagedR)); }
+
+        void captureReconfigurationState() override
+        {
+            savedR = R_value;
+            savedWdf = wdf;
+        }
+
+        bool applyPendingReconfiguration() override
+        {
+            if (pendingR)
+                R_value = stagedR;
+
+            pendingR = false;
+            return true;
+        }
+
+        void restoreReconfigurationState() override
+        {
+            R_value = savedR;
+            wdf = savedWdf;
+            pendingR = false;
+        }
+
+        void discardPendingReconfiguration() override { pendingR = false; }
+
         /** Computes the impedance for a WDF resistive voltage souce
          * Z_Vr = Z_R
          */
@@ -95,6 +130,12 @@ namespace wdft
     private:
         T Vs = (T) 0.0;
         T R_value = (T) 1.0e-9;
+
+        T stagedR = (T) 1.0e-9;
+        bool pendingR = false;
+
+        T savedR = (T) 1.0e-9;
+        WDFMembers<T> savedWdf {};
     };
 
     /** WDF Voltage source with series capacitance */
@@ -136,6 +177,69 @@ namespace wdft
 
             C_value = newC;
             propagateImpedanceChange();
+        }
+
+        /** Stages a new capacitance value to be applied atomically by a Reconfiguration commit. */
+        bool setCapacitanceValueDeferred (T newC)
+        {
+            // The value is recorded even if it looks invalid, so that the
+            // Reconfiguration commit can report InvalidValue explicitly and
+            // leave the circuit untouched.
+            stagedC = newC;
+            pendingC = true;
+            return isPositive (newC);
+        }
+
+        /** Stages a new sample rate to be applied atomically by a Reconfiguration commit. */
+        bool stageSampleRate (double newFs) override
+        {
+            stagedFs = fromDouble<T> (newFs);
+            pendingFs = true;
+            return isPositive (newFs);
+        }
+
+        bool hasPendingReconfiguration() const override { return pendingC || pendingFs; }
+        bool validatePendingReconfiguration() const override
+        {
+            return (! pendingC || isPositive (stagedC)) && (! pendingFs || isPositive (stagedFs));
+        }
+
+        void captureReconfigurationState() override
+        {
+            savedC = C_value;
+            savedFs = fs;
+            savedWdf = wdf;
+            savedZ = z;
+            savedV1 = v_1;
+        }
+
+        bool applyPendingReconfiguration() override
+        {
+            if (pendingC)
+                C_value = stagedC;
+            if (pendingFs)
+                fs = stagedFs;
+
+            pendingC = false;
+            pendingFs = false;
+            return true;
+        }
+
+        void restoreReconfigurationState() override
+        {
+            C_value = savedC;
+            fs = savedFs;
+            wdf = savedWdf;
+            z = savedZ;
+            v_1 = savedV1;
+            pendingC = false;
+            pendingFs = false;
+        }
+
+        void discardPendingReconfiguration() override
+        {
+            pendingC = false;
+            pendingFs = false;
         }
 
         /** Computes the impedance of the WDF capacitor,
@@ -180,6 +284,17 @@ namespace wdft
         T v_1 {};
 
         T fs;
+
+        T stagedC = (T) 1.0e-6;
+        T stagedFs = (T) 48000.0;
+        bool pendingC = false;
+        bool pendingFs = false;
+
+        T savedC = (T) 1.0e-6;
+        T savedFs = (T) 48000.0;
+        WDFMembers<T> savedWdf {};
+        T savedZ {};
+        T savedV1 {};
     };
 
     /** WDF Current source (non-adaptable) */
@@ -252,6 +367,41 @@ namespace wdft
             propagateImpedanceChange();
         }
 
+        /** Stages a new resistance value to be applied atomically by a Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            stagedR = newR;
+            pendingR = true;
+            return isPositive (newR);
+        }
+
+        bool hasPendingReconfiguration() const override { return pendingR; }
+        bool validatePendingReconfiguration() const override { return (! pendingR || isPositive (stagedR)); }
+
+        void captureReconfigurationState() override
+        {
+            savedR = R_value;
+            savedWdf = wdf;
+        }
+
+        bool applyPendingReconfiguration() override
+        {
+            if (pendingR)
+                R_value = stagedR;
+
+            pendingR = false;
+            return true;
+        }
+
+        void restoreReconfigurationState() override
+        {
+            R_value = savedR;
+            wdf = savedWdf;
+            pendingR = false;
+        }
+
+        void discardPendingReconfiguration() override { pendingR = false; }
+
         /** Computes the impedance for a WDF resistive current souce
          * Z_Ir = Z_R
          */
@@ -282,6 +432,12 @@ namespace wdft
     private:
         T Is = (T) 0.0;
         T R_value = (T) 1.0e9;
+
+        T stagedR = (T) 1.0e9;
+        bool pendingR = false;
+
+        T savedR = (T) 1.0e9;
+        WDFMembers<T> savedWdf {};
     };
 
     /** WDF Resistor and Capacitor and Voltage source in Series */
@@ -338,6 +494,82 @@ namespace wdft
             propagateImpedanceChange();
         }
 
+        /** Stages a new resistance value to be applied atomically by a Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            stagedR = newR;
+            pendingR = true;
+            return isPositive (newR);
+        }
+
+        /** Stages a new capacitance value to be applied atomically by a Reconfiguration commit. */
+        bool setCapacitanceValueDeferred (T newC)
+        {
+            // The value is recorded even if it looks invalid, so that the
+            // Reconfiguration commit can report InvalidValue explicitly and
+            // leave the circuit untouched.
+            stagedC = newC;
+            pendingC = true;
+            return isPositive (newC);
+        }
+
+        /** Stages a new sample rate to be applied atomically by a Reconfiguration commit. */
+        bool stageSampleRate (double newFs) override
+        {
+            stagedFs = fromDouble<T> (newFs);
+            pendingFs = true;
+            return isPositive (newFs);
+        }
+
+        bool hasPendingReconfiguration() const override { return pendingR || pendingC || pendingFs; }
+        bool validatePendingReconfiguration() const override
+        {
+            return (! pendingR || isPositive (stagedR)) && (! pendingC || isPositive (stagedC)) && (! pendingFs || isPositive (stagedFs));
+        }
+
+        void captureReconfigurationState() override
+        {
+            savedR = R_value;
+            savedC = C_value;
+            savedTt = tt;
+            savedWdf = wdf;
+            savedZ = z;
+        }
+
+        bool applyPendingReconfiguration() override
+        {
+            if (pendingR)
+                R_value = stagedR;
+            if (pendingC)
+                C_value = stagedC;
+            if (pendingFs)
+                tt = (T) 1 / stagedFs;
+
+            pendingR = false;
+            pendingC = false;
+            pendingFs = false;
+            return true;
+        }
+
+        void restoreReconfigurationState() override
+        {
+            R_value = savedR;
+            C_value = savedC;
+            tt = savedTt;
+            wdf = savedWdf;
+            z = savedZ;
+            pendingR = false;
+            pendingC = false;
+            pendingFs = false;
+        }
+
+        void discardPendingReconfiguration() override
+        {
+            pendingR = false;
+            pendingC = false;
+            pendingFs = false;
+        }
+
         /** Sets the voltage of the voltage source, in Volts */
         void setVoltage (T newV) { Vs = newV; }
 
@@ -375,6 +607,19 @@ namespace wdft
         T z = (T) 0.0;
 
         T tt;
+
+        T stagedR = (T) 1.0e3;
+        T stagedC = (T) 1.0e-6;
+        T stagedFs = (T) 48000.0;
+        bool pendingR = false;
+        bool pendingC = false;
+        bool pendingFs = false;
+
+        T savedR = (T) 1.0e3;
+        T savedC = (T) 1.0e-6;
+        T savedTt = (T) 48000.0;
+        WDFMembers<T> savedWdf {};
+        T savedZ = (T) 0.0;
     };
 } // namespace wdft
 } // namespace chowdsp

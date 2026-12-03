@@ -25,6 +25,12 @@ namespace wdf
             this->internalWDF.setResistanceValue (newR);
             this->propagateImpedance();
         }
+
+        /** Stages a new resistance value for an atomic Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            return this->internalWDF.setResistanceValueDeferred (newR);
+        }
     };
 
     /** WDF Capacitor Node */
@@ -45,6 +51,12 @@ namespace wdf
         {
             this->internalWDF.setCapacitanceValue (newC);
             this->propagateImpedance();
+        }
+
+        /** Stages a new capacitance value for an atomic Reconfiguration commit. */
+        bool setCapacitanceValueDeferred (T newC)
+        {
+            return this->internalWDF.setCapacitanceValueDeferred (newC);
         }
 
         /** Prepares the capacitor to operate at a new sample rate */
@@ -81,6 +93,12 @@ namespace wdf
         {
             this->internalWDF.setCapacitanceValue (newC);
             this->propagateImpedance();
+        }
+
+        /** Stages a new capacitance value for an atomic Reconfiguration commit. */
+        bool setCapacitanceValueDeferred (T newC)
+        {
+            return this->internalWDF.setCapacitanceValueDeferred (newC);
         }
 
         /** Prepares the capacitor to operate at a new sample rate */
@@ -124,6 +142,12 @@ namespace wdf
             this->propagateImpedance();
         }
 
+        /** Stages a new inductance value for an atomic Reconfiguration commit. */
+        bool setInductanceValueDeferred (T newL)
+        {
+            return this->internalWDF.setInductanceValueDeferred (newL);
+        }
+
         /** Prepares the inductor to operate at a new sample rate */
         void prepare (T sampleRate)
         {
@@ -158,6 +182,12 @@ namespace wdf
         {
             this->internalWDF.setInductanceValue (newL);
             this->propagateImpedance();
+        }
+
+        /** Stages a new inductance value for an atomic Reconfiguration commit. */
+        bool setInductanceValueDeferred (T newL)
+        {
+            return this->internalWDF.setInductanceValueDeferred (newL);
         }
 
         /** Prepares the inductor to operate at a new sample rate */
@@ -202,11 +232,23 @@ namespace wdf
             this->propagateImpedance();
         }
 
+        /** Stages a new resistance value for an atomic Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            return this->internalWDF.setResistanceValueDeferred (newR);
+        }
+
         /** Sets the capacitance value of the WDF capacitor, in Farads. */
         void setCapacitanceValue (T newC)
         {
             this->internalWDF.setCapacitanceValue (newC);
             this->propagateImpedance();
+        }
+
+        /** Stages a new capacitance value for an atomic Reconfiguration commit. */
+        bool setCapacitanceValueDeferred (T newC)
+        {
+            return this->internalWDF.setCapacitanceValueDeferred (newC);
         }
 
         /** Prepares the capacitor to operate at a new sample rate */
@@ -244,11 +286,23 @@ namespace wdf
             this->propagateImpedance();
         }
 
+        /** Stages a new resistance value for an atomic Reconfiguration commit. */
+        bool setResistanceValueDeferred (T newR)
+        {
+            return this->internalWDF.setResistanceValueDeferred (newR);
+        }
+
         /** Sets the capacitance value of the WDF capacitor, in Farads. */
         void setCapacitanceValue (T newC)
         {
             this->internalWDF.setCapacitanceValue (newC);
             this->propagateImpedance();
+        }
+
+        /** Stages a new capacitance value for an atomic Reconfiguration commit. */
+        bool setCapacitanceValueDeferred (T newC)
+        {
+            return this->internalWDF.setCapacitanceValueDeferred (newC);
         }
 
         /** Prepares the capacitor to operate at a new sample rate */

@@ -32,6 +32,23 @@ namespace wdf
                 wdfParent->propagateImpedance();
         }
 
+        /** Propagates an impedance change that was already applied to the
+         *  underlying component parameters by an atomic re-configuration.
+         */
+        inline void propagateImpedanceAfterReconfiguration() override
+        {
+            propagateImpedance();
+        }
+
+        /** Walks towards the root of the dynamic WDF tree so that adaptors
+         *  can refresh any cached wave memories after a re-configuration.
+         */
+        inline void refreshReconfigurationWaves() override
+        {
+            if (wdfParent != nullptr)
+                wdfParent->refreshReconfigurationWaves();
+        }
+
         /** Sub-classes override this function to accept an incident wave. */
         virtual void incident (T x) noexcept = 0;
 
@@ -101,6 +118,51 @@ namespace wdf
             return this->wdf.b;
         }
 
+        // ---------------------------------------------------------------------
+        // Re-configuration support: forward the atomic hooks to the wrapped
+        // compile-time element, and propagate any impedance change through the
+        // dynamic (run-time) WDF tree.
+        // ---------------------------------------------------------------------
+        bool hasPendingReconfiguration() const override { return internalWDF.hasPendingReconfiguration(); }
+        bool validatePendingReconfiguration() const override { return internalWDF.validatePendingReconfiguration(); }
+        void captureReconfigurationState() override { internalWDF.captureReconfigurationState(); }
+        void discardPendingReconfiguration() override { internalWDF.discardPendingReconfiguration(); }
+
+        bool applyPendingReconfiguration() override
+        {
+            return internalWDF.applyPendingReconfiguration();
+        }
+
+        void restoreReconfigurationState() override
+        {
+            internalWDF.restoreReconfigurationState();
+            this->wdf.R = internalWDF.wdf.R;
+            this->wdf.G = internalWDF.wdf.G;
+        }
+
+        void reseedReconfigurationWaves() override
+        {
+            internalWDF.reseedReconfigurationWaves();
+            this->wdf.b = internalWDF.wdf.b;
+        }
+
+        void refreshReconfigurationWaves() override
+        {
+            internalWDF.refreshReconfigurationWaves();
+            WDF<T>::refreshReconfigurationWaves();
+        }
+
+        void propagateImpedanceAfterReconfiguration() override
+        {
+            this->calcImpedance();
+            this->propagateImpedance();
+        }
+
+        bool stageSampleRate (double sampleRate) override
+        {
+            return internalWDF.stageSampleRate (sampleRate);
+        }
+
     protected:
         WDFType internalWDF;
     };
@@ -124,6 +186,42 @@ namespace wdf
         inline void calcImpedance() override
         {
             this->internalWDF.calcImpedance();
+        }
+
+        bool hasPendingReconfiguration() const override { return this->internalWDF.hasPendingReconfiguration(); }
+        bool validatePendingReconfiguration() const override { return this->internalWDF.validatePendingReconfiguration(); }
+        void captureReconfigurationState() override { this->internalWDF.captureReconfigurationState(); }
+        void discardPendingReconfiguration() override { this->internalWDF.discardPendingReconfiguration(); }
+
+        bool applyPendingReconfiguration() override
+        {
+            return this->internalWDF.applyPendingReconfiguration();
+        }
+
+        void restoreReconfigurationState() override
+        {
+            this->internalWDF.restoreReconfigurationState();
+        }
+
+        void reseedReconfigurationWaves() override
+        {
+            this->internalWDF.reseedReconfigurationWaves();
+        }
+
+        void refreshReconfigurationWaves() override
+        {
+            this->internalWDF.refreshReconfigurationWaves();
+            WDF<T>::refreshReconfigurationWaves();
+        }
+
+        void propagateImpedanceAfterReconfiguration() override
+        {
+            this->calcImpedance();
+        }
+
+        bool stageSampleRate (double sampleRate) override
+        {
+            return this->internalWDF.stageSampleRate (sampleRate);
         }
     };
 } // namespace wdf
