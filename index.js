@@ -28,6 +28,7 @@ module.exports = {
   , perspectiveFromFieldOfView: require('./perspectiveFromFieldOfView')
   , ortho: require('./ortho')
   , lookAt: require('./lookAt')
+  , trackedLookAt: require('./trackedLookAt')
   , str: require('./str')
   , sub: require('./sub')
 }

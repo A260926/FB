@@ -4,7 +4,10 @@
   "description": "gl-matrix's mat4, split into smaller pieces",
   "main": "index.js",
   "scripts": {
-    "get-docs": "cat *.js | dox --api"
+    "get-docs": "cat *.js | dox --api",
+    "example:tracked-lookat": "node examples/tracked-lookat.cjs",
+    "check:tracked-lookat": "node task_support/tracked-lookat-check.cjs",
+    "test": "node task_support/baseline.cjs && node task_support/tracked-lookat-check.cjs"
   },
   "repository": {
     "type": "git",

@@ -41,6 +41,7 @@ var scale = require('gl-mat4/scale')
   - [identity()](#identityoutmat4)
   - [invert()](#invertoutmat4-amat4)
   - [lookAt()](#lookatoutmat4-eyevec3-centervec3-upvec3)
+  - [trackedLookAt()](#trackedlookat-per-frame-continuous-look-at)
   - [multiply()](#multiplyoutmat4-amat4-bmat4)
   - [ortho()](#orthooutmat4-leftnumber-rightnumber-bottomnumber-topnumber-nearnumber-farnumber)
   - [perspective()](#perspectiveoutmat4-fovynumber-aspectnumber-nearnumber-farnumber)
@@ -175,6 +176,68 @@ var scale = require('gl-mat4/scale')
 ## lookAt(out:mat4, eye:vec3, center:vec3, up:vec3)
 
   Generates a look-at matrix with the given eye position, focal point, and up axis
+
+## trackedLookAt (per-frame continuous look-at)
+
+  Stateful companion to `lookAt` for camera paths that pass straight over the
+  world-up pole (e.g. a model turntable allowed to go overhead). Stock
+  `lookAt` degenerates when the sight line is parallel to `up` and the chosen
+  basis branch can jump by ~180°; this tracker carries the previous successful
+  frame's right/up/back basis into each new frame with the shortest rotation
+  mapping the old sight axis onto the new one, so the horizon never jumps.
+
+  `require('gl-mat4').trackedLookAt` is a factory:
+
+```js
+var mat = require('gl-mat4');
+var camera = mat.trackedLookAt({ maxCorrection: 0.12 }); // rad/frame quota
+var view = mat.create(), invView = mat.create();
+
+// Every frame: eye, target, optional world up, optional per-call quota.
+var info = camera.update(view, invView, eye, target, [0, 1, 0], 0.12);
+// info.ok, info.frame, info.carry.mode ('initial'|'minimal'|'identity'|'reverse-halfturn'),
+// info.correction { requested, applied, angle, capped, skipped }, info.basis
+```
+
+  Rules implemented:
+
+  - Camera forward (`-z`, with `z = normalize(eye - target)`, the same axis
+    `lookAt` uses) points exactly at `target`; `view` and `inverseView` are
+    written into the usual column-major buffers from one shared right-handed
+    orthonormal basis.
+  - The old basis is transported by the minimal rotation taking the previous
+    sight axis to the current one. On an exactly opposite sight pair the
+    half-turn axis is the previous frame's camera up axis, keeping the
+    horizon direction.
+  - On the first frame without a usable up (missing, or collinear with the
+    sight), bootstrapping uses the fixed world coordinate axis with the
+    smallest `|axis . sight|`.
+  - A non-collinear world up is projected onto the plane perpendicular to the
+    sight; each frame the basis rotates around the sight toward that projection
+    along the shortest arc, clamped to the caller's radian budget (per call
+    argument or `{ maxCorrection }` option; tracker default via
+    `createTracker({ maxCorrection })`). When up is collinear with the sight
+    correction is skipped and resumes under the quota once the sight moves off
+    the pole.
+  - Invalid input (non-finite vectors, or `eye` coinciding with `target`)
+    returns `{ ok: false, reason }` and leaves both buffers and the last
+    successful frame state untouched.
+
+  The explicit-state step is also available for custom state ownership:
+
+```js
+var state = mat.trackedLookAt.createState({ maxCorrection: 0.12 });
+mat.trackedLookAt.step(view, invView, state, eye, target, up, budget);
+```
+
+  Run the Node demo (fixed up vs. per-frame up over the pole, plus an inserted
+  exact-reverse frame; prints adjacent axis angles, actual correction angles
+  and matrix-product deviation):
+
+```sh
+node examples/tracked-lookat.cjs
+node task_support/tracked-lookat-check.cjs   # assertion suite
+```
 
 ## multiply(out:mat4, a:mat4, b:mat4)
 
