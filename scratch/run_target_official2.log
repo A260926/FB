@@ -1,0 +1,70 @@
+rm -rf .task-build
+mkdir -p .task-build
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/alloc.c -o .task-build/alloc.o
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/cpu_accel.c -o .task-build/cpu_accel.o
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/cpu_state.c -o .task-build/cpu_state.o
+libmpeg2/cpu_state.c:116:37: warning: unused parameter 'accel' [-Wunused-parameter]
+  116 | void mpeg2_cpu_state_init (uint32_t accel)
+      |                                     ^
+1 warning generated.
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/decode.c -o .task-build/decode.o
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/header.c -o .task-build/header.o
+libmpeg2/header.c:813:40: warning: unused parameter 'mpeg2dec' [-Wunused-parameter]
+  813 | static int copyright_ext (mpeg2dec_t * mpeg2dec)
+      |                                        ^
+1 warning generated.
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/idct.c -o .task-build/idct.o
+libmpeg2/idct.c:236:32: warning: unused parameter 'accel' [-Wunused-parameter]
+  236 | void mpeg2_idct_init (uint32_t accel)
+      |                                ^
+1 warning generated.
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/ivtc_core.c -o .task-build/ivtc_core.o
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/motion_comp.c -o .task-build/motion_comp.o
+libmpeg2/motion_comp.c:34:30: warning: unused parameter 'accel' [-Wunused-parameter]
+   34 | void mpeg2_mc_init (uint32_t accel)
+      |                              ^
+1 warning generated.
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/mpeg2_ivtc.c -o .task-build/mpeg2_ivtc.o
+cc -I. -Iinclude -Ilibmpeg2 -O2 -std=c99 -Wall -Wextra -c libmpeg2/slice.c -o .task-build/slice.o
+libmpeg2/slice.c:1503:1: warning: unused parameter 'table' [-Wunused-parameter]
+ 1503 | MOTION_FUNCTIONS (420, MOTION_420, MOTION_FIELD_420, MOTION_DMV_420,
+      | ^
+libmpeg2/slice.c:1351:38: note: expanded from macro 'MOTION_FUNCTIONS'
+ 1351 |                                     mpeg2_mc_fct * const * const table)       \
+      |                                                                  ^
+libmpeg2/slice.c:1503:1: warning: unused parameter 'table' [-Wunused-parameter]
+libmpeg2/slice.c:1479:38: note: expanded from macro 'MOTION_FUNCTIONS'
+ 1479 |                                     mpeg2_mc_fct * const * const table)       \
+      |                                                                  ^
+libmpeg2/slice.c:1505:1: warning: unused parameter 'table' [-Wunused-parameter]
+ 1505 | MOTION_FUNCTIONS (422, MOTION_422, MOTION_FIELD_422, MOTION_DMV_422,
+      | ^
+libmpeg2/slice.c:1351:38: note: expanded from macro 'MOTION_FUNCTIONS'
+ 1351 |                                     mpeg2_mc_fct * const * const table)       \
+      |                                                                  ^
+libmpeg2/slice.c:1505:1: warning: unused parameter 'table' [-Wunused-parameter]
+libmpeg2/slice.c:1479:38: note: expanded from macro 'MOTION_FUNCTIONS'
+ 1479 |                                     mpeg2_mc_fct * const * const table)       \
+      |                                                                  ^
+libmpeg2/slice.c:1507:1: warning: unused parameter 'table' [-Wunused-parameter]
+ 1507 | MOTION_FUNCTIONS (444, MOTION_444, MOTION_FIELD_444, MOTION_DMV_444,
+      | ^
+libmpeg2/slice.c:1351:38: note: expanded from macro 'MOTION_FUNCTIONS'
+ 1351 |                                     mpeg2_mc_fct * const * const table)       \
+      |                                                                  ^
+libmpeg2/slice.c:1507:1: warning: unused parameter 'table' [-Wunused-parameter]
+libmpeg2/slice.c:1479:38: note: expanded from macro 'MOTION_FUNCTIONS'
+ 1479 |                                     mpeg2_mc_fct * const * const table)       \
+      |                                                                  ^
+libmpeg2/slice.c:1594:51: warning: unused parameter 'decoder' [-Wunused-parameter]
+ 1594 | static void motion_dummy (mpeg2_decoder_t * const decoder,
+      |                                                   ^
+libmpeg2/slice.c:1595:44: warning: unused parameter 'motion' [-Wunused-parameter]
+ 1595 |                           motion_t * const motion,
+      |                                            ^
+libmpeg2/slice.c:1596:56: warning: unused parameter 'table' [-Wunused-parameter]
+ 1596 |                           mpeg2_mc_fct * const * const table)
+      |                                                        ^
+9 warnings generated.
+ar rcs .task-build/libmpeg2.a .task-build/alloc.o .task-build/cpu_accel.o .task-build/cpu_state.o .task-build/decode.o .task-build/header.o .task-build/idct.o .task-build/ivtc_core.o .task-build/motion_comp.o .task-build/mpeg2_ivtc.o .task-build/slice.o
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.9EDF97HgJM: Operation not permitted

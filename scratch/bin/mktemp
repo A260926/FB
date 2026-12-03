@@ -1,0 +1,10 @@
+#!/bin/bash
+# Sandbox-only mktemp shim: the Seatbelt profile denies the Darwin user
+# temp directory that /usr/bin/mktemp insists on.  Creates the requested
+# empty file inside the repo-local scratch/tmp directory and prints its path,
+# matching the no-argument mktemp contract used by task_support/run.sh.
+d="$(cd "$(dirname "$0")/../tmp" 2>/dev/null && pwd)"
+mkdir -p "$d"
+f="$d/mktemp.$$.$(date +%s).$RANDOM"
+: > "$f"
+echo "$f"

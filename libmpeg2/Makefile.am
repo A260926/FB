@@ -3,7 +3,8 @@ SUBDIRS = convert
 AM_CFLAGS = $(OPT_CFLAGS) $(LIBMPEG2_CFLAGS)
 
 lib_LTLIBRARIES = libmpeg2.la
-libmpeg2_la_SOURCES = alloc.c header.c decode.c slice.c motion_comp.c idct.c
+libmpeg2_la_SOURCES = alloc.c header.c decode.c slice.c motion_comp.c idct.c \
+		      ivtc_core.c mpeg2_ivtc.c
 libmpeg2_la_LIBADD = libmpeg2arch.la
 libmpeg2_la_LDFLAGS = -no-undefined -version-info 1:0:1
 
@@ -21,4 +22,4 @@ libmpeg2arch_la_CFLAGS = $(OPT_CFLAGS) $(ARCH_OPT_CFLAGS) $(LIBMPEG2_CFLAGS)
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = libmpeg2.pc
 
-EXTRA_DIST = vlc.h mpeg2_internal.h
+EXTRA_DIST = vlc.h mpeg2_internal.h ivtc_core.h

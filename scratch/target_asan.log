@@ -1,0 +1,51 @@
+libmpeg2/slice.c:292:17: runtime error: left shift of negative value -88
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:292:17 
+libmpeg2/slice.c:329:17: runtime error: left shift of negative value -40
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:329:17 
+libmpeg2/slice.c:280:21: runtime error: left shift of negative value -32
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:280:21 
+libmpeg2/slice.c:317:21: runtime error: left shift of negative value -28
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:317:21 
+libmpeg2/slice.c:413:6: runtime error: left shift of negative value -6
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:413:6 
+libmpeg2/idct.c:87:20: runtime error: left shift of negative value -96
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/idct.c:87:20 
+libmpeg2/slice.c:611:6: runtime error: left shift of negative value -18
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:611:6 
+libmpeg2/idct.c:128:22: runtime error: left shift of negative value -720
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/idct.c:128:22 
+libmpeg2/slice.c:215:29: runtime error: left shift of negative value -4
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:215:29 
+libmpeg2/idct.c:89:19: runtime error: left shift of negative value -96
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/idct.c:89:19 
+libmpeg2/slice.c:644:6: runtime error: left shift of negative value -6
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:644:6 
+libmpeg2/slice.c:1503:1: runtime error: left shift of negative value -8
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:1503:1 
+libmpeg2/slice.c:1503:1: runtime error: left shift of negative value -8
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:1503:1 
+libmpeg2/slice.c:616:6: runtime error: left shift of 32778 by 16 places cannot be represented in type 'int'
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/slice.c:616:6 
+libmpeg2/idct.c:130:21: runtime error: left shift of negative value -48
+SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior libmpeg2/idct.c:130:21 
+MATCHING_EXHAUSTIVE patterns=5 n=1..9 modes=3 options=5 plus geometry n=10..14
+CASE matching exhaustive_small_sequences checks=16515
+GREEDY_PHASE_EXAMPLE fields=4 constant C=R=0 opts={16384,4,4096}
+  greedy longest-first=3+1
+  greedy realized cost=16384 ; global optimum=2+2
+  global cost=4096 ; core cost=4096
+CASE matching greedy_wrong_phase_example checks=8
+GROUP matching cases=2 checks=16523 COMPLETE
+CASE cadence same_count_surcharge checks=12
+CASE cadence bob_clears_state checks=7
+CASE cadence three_chain_and_switch checks=10
+GROUP cadence cases=3 checks=29 COMPLETE
+CASE replay witness_four_field_contract checks=3158
+CASE replay telecine_b_reorder_32 checks=131
+CASE replay tff_bff_field_pairs checks=1128
+CASE replay rff_and_const_cadence checks=7764
+PIXEL_PEAK telecine64 peak=18432 bytes cap12pictures=73728
+CASE replay identity_replay_peak checks=29
+CASE replay api_error_contract checks=18
+GROUP replay cases=6 checks=12228 COMPLETE
+TARGET_COMPLETE cases=11

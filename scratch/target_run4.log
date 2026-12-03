@@ -1,0 +1,21 @@
+MATCHING_EXHAUSTIVE patterns=5 n=1..9 modes=3 options=5 plus geometry n=10..14
+CASE matching exhaustive_small_sequences checks=16515
+GREEDY_PHASE_EXAMPLE fields=4 constant C=R=0 opts={16384,4,4096}
+  greedy longest-first=3+1
+  greedy realized cost=16384 ; global optimum=2+2
+  global cost=4096 ; core cost=4096
+CASE matching greedy_wrong_phase_example checks=8
+GROUP matching cases=2 checks=16523 COMPLETE
+CASE cadence same_count_surcharge checks=12
+CASE cadence bob_clears_state checks=7
+CASE cadence three_chain_and_switch checks=10
+GROUP cadence cases=3 checks=29 COMPLETE
+CASE replay witness_four_field_contract checks=3158
+CASE replay telecine_b_reorder_32 checks=131
+CASE replay tff_bff_field_pairs checks=1128
+CASE replay rff_and_const_cadence checks=7764
+PIXEL_PEAK telecine64 peak=18432 bytes cap12pictures=73728
+CASE replay identity_replay_peak checks=29
+CASE replay api_error_contract checks=18
+GROUP replay cases=6 checks=12228 COMPLETE
+TARGET_COMPLETE cases=11
