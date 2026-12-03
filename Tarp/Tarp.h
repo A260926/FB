@@ -746,6 +746,69 @@ TARP_HANDLE_FUNCTIONS_DEF(tpContext)
 /* retrieves a context error message  */
 TARP_API const char * tpErrorMessage();
 
+/*
+Implicit Curve Triangle Meshes
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+The following entry points build a resolution independent representation
+of a path's fill: a signed triangle mesh whose triangles carry implicit
+curve attributes (k/l/m) next to their positions. The attributes form an
+affine field over each triangle (they interpolate linearly with position,
+they are NOT curve parameter texture coordinates) and describe the true
+implicit curve of the original segments: for a point p with barycentric
+interpolated attributes (k,l,m) a triangle passes if
+    kind == 0 (solid):     always
+    kind == 2 (quadratic): side * (k*k - l) <= 0
+    kind == 3 (cubic):     side * (k*k*k - l*m) <= 0
+A passing triangle contributes weight * sign(cross(v1-v0, v2-v0)) to the
+winding number. Summing all contributions yields the signed winding of
+the original path at the query point; nonzero / evenodd fill rules are
+applied by the caller to that sum (winding != 0, resp. abs(winding) % 2).
+
+The mesh is fully independent of the source path (it owns its storage):
+the path may be cleared, edited or destroyed after construction. The
+triangle count is fixed at construction and does not depend on any later
+display size; vertex positions may be transformed by any invertible
+affine map (reflection flips the winding sign) without rebuilding.
+
+All new functions are pure CPU: no tpContext, GL function or window is
+required. Follows the Tarp error convention: tpFalse on success, tpTrue
+on failure (see tpErrorMessage). See Tarp/TarpImplicit.h for details.
+*/
+typedef struct TARP_API
+{
+    double x, y, k, l, m;
+} tpImplicitVertex;
+
+typedef struct TARP_API
+{
+    tpImplicitVertex v[3];
+    int kind;   /* 0=solid, 2=quadratic, 3=cubic */
+    int side;   /* -1 or +1 */
+    int weight; /* -1 or +1 */
+} tpImplicitTriangle;
+
+typedef struct TARP_API
+{
+    tpImplicitTriangle * triangles;
+    size_t count;
+} tpImplicitMesh;
+
+/* Builds the implicit triangle mesh of _path's fill into _out (which the
+caller initialized to {0} and may reuse for later builds). On success the
+previous content of _out is released and replaced; on failure _out and its
+old content are left untouched. The path itself is never modified and no
+renderCache / draw call / GL context is required. */
+TARP_API tpBool tpPathBuildImplicitMesh(tpPath path, tpImplicitMesh * out);
+
+/* Releases the mesh storage and zeroes the struct. Idempotent; NULL is a
+no-op. */
+TARP_API void tpImplicitMeshClear(tpImplicitMesh * mesh);
+
+/* Returns the signed winding number of the mesh at (_x, _y), consuming
+only the mesh (shared triangle edges use a consistent top-left half open
+rule). */
+TARP_API int tpImplicitMeshWinding(const tpImplicitMesh * mesh, double x, double y);
+
 #ifdef TARP_IMPLEMENTATION
 
 /*
@@ -4897,6 +4960,12 @@ TARP_API tpBool tpResetTransform(tpContext _ctx)
     ctx->bTransformProjDirty = tpTrue;
     return tpFalse;
 }
+
+#ifdef TARP_ENABLE_IMPLICIT
+/* pull in the implicit curve mesh implementation (it needs the _tpGLPath /
+_tpGLContour internals and _tpGLSetErrorMessage defined above) */
+#include <Tarp/TarpImplicit.h>
+#endif /* TARP_ENABLE_IMPLICIT */
 
 #endif /* TARP_IMPLEMENTATION_OPENGL */
 #endif /* TARP_IMPLEMENTATION */

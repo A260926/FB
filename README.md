@@ -133,6 +133,84 @@ How does Tarp rasterize
 --------
 The only available backend right now is one written in *OpenGL*. It is based on the *stencil and cover* method.
 
+Implicit curve triangle meshes (resolution independent fills)
+--------
+Next to the flattening route, Tarp can convert a `tpPath` fill into a
+**signed triangle mesh with implicit curve attributes** (see
+`tpPathBuildImplicitMesh`, `tpImplicitMeshClear` and
+`tpImplicitMeshWinding` in `Tarp.h`, implemented in
+`Tarp/TarpImplicit.h`). This is a pure CPU feature: no `tpContext`, GL
+function or window is required.
+
+**What the patch data is for.** Every triangle carries, next to its
+object space vertex positions `x`/`y`, three implicit attributes
+`k`/`l`/`m`. The attributes form an *affine* field over the triangle
+(they interpolate linearly with position; they are **not** curve
+parameter "t" texture coordinates) and describe the true implicit curve
+of the source segment:
+
+- `kind == 0` (solid): no curve, the triangle always passes,
+- `kind == 2` (quadratic): implicit `F(p) = k(p)^2 - l(p)`,
+- `kind == 3` (cubic): implicit `F(p) = k(p)^3 - l(p) * m(p)`.
+
+A query point inside a triangle passes the curve test if
+`side * F(p) <= 0` and then contributes `weight * sign(cross(v1-v0,
+v2-v0))` to the winding sum. The chord polygon of every contour is
+covered by solid fan triangles while every curve piece contributes the
+signed region between its arc and its chord through curved triangles;
+the two telescope into the exact signed winding of the original path.
+`tpImplicitMeshWinding` returns that sum for a point (shared triangle
+edges use a consistent top-left half-open rule); the caller applies the
+fill rule to the sum (`winding != 0` for nonzero, `abs(winding) % 2 ==
+1` for evenodd). Holes, self-intersecting and reversed contours are all
+interpreted by this single signed-winding rule.
+
+**How it differs from the flattening route.** The classic route
+(`_tpGLFlattenContour`, see `task_support/baseline.c`) refines every
+curve into a polyline whose vertex count grows with the display size and
+has to be redone whenever the zoom or window size changes. The implicit
+mesh instead:
+
+- is built **once** from the path anchors and in/out handles; its
+  triangle count depends only on the algebraic structure of the curves
+  (serpentine, loop, cusp, quadratic, line are classified and split at
+  their exact algebraic branch parameters - inflections, the loop double
+  point, cusps and extrema - never by pixel flatness), so it does **not**
+  grow with the display size and needs no re-flattening on resize;
+- keeps the curve boundary **algebraic**: at any zoom the boundary is
+  still the original implicit curve, not a polyline approximation, so
+  magnified fills stay exact where a fixed-tolerance polyline would
+  deviate;
+- is **independently owned**: clearing, editing or destroying the source
+  path does not affect an already built mesh, and applying any
+  invertible affine transform (scale, shear, reflection - reflection
+  flips the winding sign) to the stored vertex positions yields the
+  winding of the transformed fill without rebuilding.
+
+**Numeric scope.** Input coordinates must be finite and within
+`+/-4096`; computation happens in double precision in a per-segment
+normalized frame. The implicit zero set of the `k`/`l`/`m` fields
+matches the source curve with a term-normalized residual well below
+`1e-8`, and the fields are never identically zero on curved patches.
+Point queries should keep a distance of at least
+`1e-7 * max(1, bounding box diagonal)` from the true curve and from
+triangle edges; points exactly on the curve zero set are attributed by
+the `<=` in the pass test. Zero-area triangles are never emitted and
+zero-area curved regions are ignored. Open contours with two or more
+anchors, invalid handles, `NULL` outputs and non-finite or oversized
+coordinates are reported through `tpErrorMessage`; severely
+ill-conditioned curves (beyond what double precision can classify) fail
+explicitly instead of silently returning wrong geometry. The
+construction does exact algebraic splitting and exact implicitization -
+no numerical area integration and no pixel-size-driven refinement is
+involved, and no anti-aliased pixel coverage is computed (the mesh
+answers exact inside/outside point queries).
+
+`examples/implicit.c` renders a holed contour, an S-shaped contour and
+a single-segment loop into a PPM image using only this API, and
+`task_tests/implicit.c` cross-checks the mesh against independently
+evaluated curves (zero sets, ray-cast windings, affine transforms).
+
 Supported Platforms
 -------------
 
