@@ -1195,6 +1195,169 @@ class CVSS40 {
         const extracted = str.slice(metricIndex);
         return extracted.indexOf('/') > 0 ? extracted.substring(0, extracted.indexOf('/')) : extracted;
     }
+
+    /**
+     * Maximum number of raw candidate combinations accepted by
+     * {@link CVSS40.environmentalSeverityRange}.
+     */
+    static MAX_ENVIRONMENTAL_COMBINATIONS = 1024;
+
+    /**
+     * Enumerates the CVSS v4.0 outcomes that are still possible while the
+     * environmental metrics of a fixed baseline vector are unresolved.
+     *
+     * Each candidate combination is scored through the regular CVSS40
+     * calculator on a private copy of the baseline vector: every metric not
+     * listed in `environmentalOptions` is frozen at its baseline value and
+     * environmental "X" values are inherited with the normal Vector rules.
+     * Combinations resolving to the same effective metric values (for example
+     * an explicit "H" and an "X" that inherits it) are scored only once, while
+     * the original candidate values are kept on the witnesses.
+     *
+     * Candidates are ordered by environmental metric definition order, with
+     * the values of each metric sorted lexicographically, so the witnesses
+     * returned for the extreme scores are deterministic first choices.
+     *
+     * @param {Vector|string} vector - baseline CVSS v4.0 Vector or vector string; never mutated.
+     * @param {Object<string, string[]>} environmentalOptions - environmental metric abbreviations
+     *        mapped to non-empty candidate value lists, e.g. { CR: ["H", "X"] }.
+     * @returns {object} `{ minScore, maxScore, minWitness, maxWitness, severities, calculations }`
+     *          where each witness is `{ score, severity, choices, vector }`, `severities` lists
+     *          the ratings actually reached in calculator rating order, and `calculations` is the
+     *          number of distinct CVSS40 computations after equivalent combinations are merged.
+     * @throws {Error} if an option field is not an environmental metric, an option list is empty
+     *          or holds an invalid value, no fields are given, or the Cartesian product exceeds
+     *          {@link CVSS40.MAX_ENVIRONMENTAL_COMBINATIONS}; nothing is mutated or scored first.
+     */
+    static environmentalSeverityRange(vector, environmentalOptions) {
+        if (environmentalOptions === null || typeof environmentalOptions !== 'object' ||
+            Array.isArray(environmentalOptions) ||
+            Object.keys(environmentalOptions).length === 0) {
+            throw new Error("Environmental options must be a non-empty object mapping environmental metrics to candidate value arrays.");
+        }
+
+        // Validate and normalize the option table up front, before cloning or scoring.
+        const fields = [];
+        const optionValues = new Map();
+        for (const metric of Object.keys(Vector.METRICS.ENVIRONMENTAL)) {
+            if (!Object.prototype.hasOwnProperty.call(environmentalOptions, metric)) {
+                continue;
+            }
+            const rawOptions = environmentalOptions[metric];
+            if (!Array.isArray(rawOptions) || rawOptions.length === 0) {
+                throw new Error(`Environmental options for "${metric}" must be a non-empty array of values.`);
+            }
+            // Repeated options describe the same choice and are merged.
+            const values = [...new Set(rawOptions)].sort();
+            const allowed = Vector.METRICS.ENVIRONMENTAL[metric];
+            for (const value of values) {
+                if (!allowed.includes(value)) {
+                    throw new Error(`Invalid environmental value "${value}" for metric "${metric}"; allowed values: ${allowed.join(", ")}`);
+                }
+            }
+            fields.push(metric);
+            optionValues.set(metric, values);
+        }
+        for (const metric of Object.keys(environmentalOptions)) {
+            if (!Object.prototype.hasOwnProperty.call(Vector.METRICS.ENVIRONMENTAL, metric)) {
+                throw new Error(`"${metric}" is not a supported CVSS v4.0 environmental metric.`);
+            }
+        }
+
+        let combinationCount = 1;
+        for (const metric of fields) {
+            combinationCount *= optionValues.get(metric).length;
+            if (combinationCount > CVSS40.MAX_ENVIRONMENTAL_COMBINATIONS) {
+                throw new Error(`Environmental candidate combinations exceed the limit of ${CVSS40.MAX_ENVIRONMENTAL_COMBINATIONS} (got at least ${combinationCount}).`);
+            }
+        }
+
+        // Freeze the baseline on a private copy so the caller's Vector is never touched.
+        let baseline;
+        if (vector instanceof Vector) {
+            baseline = new Vector();
+            baseline.metrics = structuredClone(vector.metrics);
+        } else if (typeof vector === 'string') {
+            baseline = new Vector(vector);
+        } else {
+            throw new Error("Invalid input type: expected a CVSS v4.0 Vector object or a vector string.");
+        }
+
+        const scoreCache = new Map();
+        let calculations = 0;
+        let minWitness = null;
+        let maxWitness = null;
+        const severities = new Set();
+
+        const evaluate = (choices) => {
+            const candidate = new Vector();
+            candidate.metrics = structuredClone(baseline.metrics);
+            for (const [metric, value] of Object.entries(choices)) {
+                candidate.metrics[metric] = value;
+            }
+
+            // Equivalent raw combinations share the same effective metric values.
+            // Only the metrics read by the scoring engine are part of the signature:
+            // base names resolve their "M" overrides, while CR/IR/AR and E resolve
+            // their "X" worst-case defaults, so an inherited "X" and the explicit
+            // inherited value collapse to the same signature.
+            const signature = Object.keys(CVSS40.METRIC_LEVELS)
+                .map(metric => candidate.getEffectiveMetricValue(metric))
+                .join('/');
+
+            let outcome = scoreCache.get(signature);
+            if (outcome === undefined) {
+                // Reuse the existing calculator instead of duplicating the scoring formula.
+                const cvss = new CVSS40(candidate);
+                outcome = { score: cvss.score, severity: cvss.severity };
+                scoreCache.set(signature, outcome);
+                calculations++;
+            }
+            severities.add(outcome.severity);
+
+            // Keep the original candidate values (including "X") for the explanation.
+            const witness = {
+                score: outcome.score,
+                severity: outcome.severity,
+                choices: { ...choices },
+                vector: candidate.raw
+            };
+            // Store independent copies so the two extreme witnesses never share
+            // state, even when every combination lands on the same score.
+            if (minWitness === null || witness.score < minWitness.score) {
+                minWitness = { ...witness, choices: { ...witness.choices } };
+            }
+            if (maxWitness === null || witness.score > maxWitness.score) {
+                maxWitness = { ...witness, choices: { ...witness.choices } };
+            }
+        };
+
+        // Cartesian product with the first metric varying slowest, which makes
+        // leaves come out in metric order / lexicographic value order.
+        const enumerate = (index, choices) => {
+            if (index === fields.length) {
+                evaluate(choices);
+                return;
+            }
+            const metric = fields[index];
+            for (const value of optionValues.get(metric)) {
+                choices[metric] = value;
+                enumerate(index + 1, choices);
+            }
+            delete choices[metric];
+        };
+        enumerate(0, {});
+
+        const severityOrder = ["None", "Low", "Medium", "High", "Critical"];
+        return {
+            minScore: minWitness.score,
+            maxScore: maxWitness.score,
+            minWitness,
+            maxWitness,
+            severities: severityOrder.filter(severity => severities.has(severity)),
+            calculations
+        };
+    }
 }
 
 // Check if the environment is Node.js
