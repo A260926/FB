@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feature Requests (Web Awesome)
+    url: https://github.com/shoelace-style/webawesome/issues
+    about: Shoelace is sunset. Request new features on the Web Awesome repository.
+  - name: Help & Support (Web Awesome)
+    url: https://github.com/shoelace-style/webawesome/discussions
+    about: Shoelace is sunset. Ask for help in Web Awesome discussions.
