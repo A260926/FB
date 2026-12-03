@@ -117,7 +117,9 @@ add_executable (tests tests.c testutils.c testframework.c ../src/vsvector.c
 
 # The benchmark shares the test build's sources and SIMD configuration, so it
 # can time every kernel compiled in rather than only the dispatched one.
-# Informational: it asserts nothing and is not run by "make test".
+# Informational: it asserts nothing and is not run by "make test".  Guarded with
+# EXISTS because some source snapshots ship the test suite without bench/.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../bench/bench_motiondetect.c")
 add_executable (bench EXCLUDE_FROM_ALL ../bench/bench_motiondetect.c
   ../src/vsvector.c
   ../src/transform.c ../src/transformfloat.c ../src/transformfixedpoint.c
@@ -133,6 +135,7 @@ if(NOT MSVC)
 target_link_libraries(bench m)
 if(USE_OMP AND TARGET OpenMP::OpenMP_C)
 target_link_libraries(bench OpenMP::OpenMP_C)
+endif()
 endif()
 endif()
 

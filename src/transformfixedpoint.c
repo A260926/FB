@@ -330,6 +330,119 @@ static void interpolateNall(uint8_t *dest, fp16 x, fp16 y,
   }
 }
 
+/** Accumulate one straight RGBA8 neighbour: its coverage is w*alpha and its
+    colour enters premultiplied by that coverage.  w is a 16.16 bilinear
+    weight, so w*alpha fits an int32, while the colour product needs int64. */
+#define VS_ACC_RGBA(ar, ag, ab, aa, p, w) do {                                  \
+    int32_t wa_ = (int32_t)((int64_t)(w) * (p)[3]);                             \
+    (aa) += wa_;                                                                \
+    (ar) += (int64_t)wa_ * (p)[0];                                              \
+    (ag) += (int64_t)wa_ * (p)[1];                                              \
+    (ab) += (int64_t)wa_ * (p)[2];                                              \
+  } while (0)
+
+/** Fetches one RGBA8 neighbour, or a fully transparent sample outside the
+    frame: an off-frame neighbour must add coverage 0, never a backdrop. */
+static inline void sampleStraightBorder(uint8_t out[4], const uint8_t *img,
+                                        int img_linesize, int x, int y,
+                                        int width, int height){
+  if(x < 0 || y < 0 || x >= width || y >= height){
+    out[0] = out[1] = out[2] = out[3] = 0;
+  }else{
+    const uint8_t *p = img + (size_t)y*img_linesize + (size_t)x*4;
+    out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = p[3];
+  }
+}
+
+/**
+ * interpolateStraightAlpha: coverage-weighted bilinear sampling for one
+ * straight (non-premultiplied) RGBA8 pixel.
+ *
+ * The ordinary interpolateNall() blends each of the four channels on its own,
+ * so the RGB stored underneath an A=0 pixel leaks into an edge as soon as the
+ * warp rotates or scales.  Here the same four bilinear neighbours share ONE
+ * set of coverage weights:
+ *
+ *   a_out =  sum w_i * a_i                 (accumulated coverage)
+ *   c_out = (sum w_i * a_i * c_i) / a_out  (un-premultiply only at the end)
+ *
+ * with every sum taken in fixed point over the same corner weights as
+ * blendBiLinN().  Neighbours outside the source frame (or beyond the lens
+ * projection domain, which maps to a far-outside coordinate) are transparent,
+ * so partial coverage stays partial and a pixel with no in-frame neighbour
+ * leaves (0,0,0,0): nothing of an old output shows through.  The result is
+ * straight RGBA8 again.
+ *
+ * Geometry is supplied exactly as for interpolateNall() by transformPacked();
+ * this function only changes how the four neighbours are combined.
+ */
+static void interpolateStraightAlpha(uint8_t *dest, fp16 x, fp16 y,
+                                     const uint8_t *img, int img_linesize,
+                                     int width, int height){
+  int32_t ix_f = fp16ToI(x);
+  int32_t iy_f = fp16ToI(y);
+  int64_t accA = 0, accR = 0, accG = 0, accB = 0;
+  int32_t ix_c = ix_f + 1, iy_c = iy_f + 1;
+  fp16 x_f = iToFp16(ix_f), y_f = iToFp16(iy_f);
+  fp16 wx = x - x_f, wy = y - y_f;                 /* fractional parts, 0..65535 */
+  fp16 wxc = 65536 - wx, wyc = 65536 - wy;
+  /* Full 16.16 bilinear products, one shift rather than blendBiLinN's two
+     truncated fp8 stages, so the coverage weights stay as accurate as the
+     geometry allows.  Corner order matches blendBiLinN:
+     v1 (x_c,y_c), v2 (x_c,y_f), v3 (x_f,y_c), v4 (x_f,y_f). */
+  fp16 w1 = (fp16)(((int64_t)wx *wy ) >> 16);
+  fp16 w2 = (fp16)(((int64_t)wx *wyc) >> 16);
+  fp16 w3 = (fp16)(((int64_t)wxc*wy ) >> 16);
+  fp16 w4 = (fp16)(((int64_t)wxc*wyc) >> 16);
+  /* The fast pointer path needs EVERY neighbour in frame; note in particular
+     ix_f may be -1 while ix_c == 0 is the only in-frame column, so an
+     ix_f < 0 early-out would silently drop that column's coverage. */
+  if(ix_f >= 0 && iy_f >= 0 && ix_c < width && iy_c < height){
+    const uint8_t *rowf = img + (size_t)ix_f*4 + (size_t)iy_f*img_linesize;
+    const uint8_t *rowc = rowf + img_linesize;
+    VS_ACC_RGBA(accR, accG, accB, accA, rowc + 4, w1);
+    VS_ACC_RGBA(accR, accG, accB, accA, rowf + 4, w2);
+    VS_ACC_RGBA(accR, accG, accB, accA, rowc,     w3);
+    VS_ACC_RGBA(accR, accG, accB, accA, rowf,     w4);
+  }else{
+    /* Any off-frame neighbour enters as transparent: it keeps its bilinear
+       weight but contributes zero coverage, so partial coverage stays partial
+       and a pixel with no in-frame neighbour naturally accumulates none. */
+    uint8_t s1[4], s2[4], s3[4], s4[4];
+    sampleStraightBorder(s1, img, img_linesize, ix_c, iy_c, width, height);
+    sampleStraightBorder(s2, img, img_linesize, ix_c, iy_f, width, height);
+    sampleStraightBorder(s3, img, img_linesize, ix_f, iy_c, width, height);
+    sampleStraightBorder(s4, img, img_linesize, ix_f, iy_f, width, height);
+    VS_ACC_RGBA(accR, accG, accB, accA, s1, w1);
+    VS_ACC_RGBA(accR, accG, accB, accA, s2, w2);
+    VS_ACC_RGBA(accR, accG, accB, accA, s3, w3);
+    VS_ACC_RGBA(accR, accG, accB, accA, s4, w4);
+  }
+  /* Coverage back to an 8-bit alpha, with the same rounding as the ordinary
+     fixed-point blend. */
+  int32_t a8 = (int32_t)((accA + 32768) >> 16);
+  if(a8 < 0)   a8 = 0;
+  if(a8 > 255) a8 = 255;
+  if(a8 == 0){
+    /* No coverage: the colour is undefined, so emit a clean transparent
+       pixel rather than dividing by zero or keeping stale destination data. */
+    dest[0] = dest[1] = dest[2] = dest[3] = 0;
+    return;
+  }
+  /* Un-premultiply against the rounded alpha; the +a8/2 mirrors the rounding
+     the per-channel blends use.  Clamping covers the one-LSB overshoot the
+     two independent roundings can produce at full opacity. */
+  int c;
+  int64_t accC[3] = {accR, accG, accB};
+  for(c = 0; c < 3; c++){
+    int64_t prem = (accC[c] + 32768) >> 16;
+    int32_t v = (int32_t)((prem + a8/2) / a8);
+    dest[c] = (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
+  }
+  dest[3] = (uint8_t)a8;
+}
+#undef VS_ACC_RGBA
+
 
 /**
  * transformPacked: applies current transformation to frame
@@ -462,10 +575,18 @@ int transformPacked(VSTransformData* td, VSTransform t)
       }
 
       // linesize is in bytes, only the column is scaled by the channel count
-      interpolateNall(&D_2[x * channels + y * td->destbuf.linesize[0]],
-                      x_s, y_s, D_1, td->src.linesize[0],
-                      td->fiSrc.width, td->fiSrc.height,
-                      channels, td->conf.crop);
+      if(td->conf.straightAlpha){
+        /* Coverage-weighted straight RGBA8 sampling: crop/keep-border do not
+           apply, off-frame coverage is always zero. */
+        interpolateStraightAlpha(&D_2[x * channels + y * td->destbuf.linesize[0]],
+                                 x_s, y_s, D_1, td->src.linesize[0],
+                                 td->fiSrc.width, td->fiSrc.height);
+      }else{
+        interpolateNall(&D_2[x * channels + y * td->destbuf.linesize[0]],
+                        x_s, y_s, D_1, td->src.linesize[0],
+                        td->fiSrc.width, td->fiSrc.height,
+                        channels, td->conf.crop);
+      }
     }
   }
   return VS_OK;

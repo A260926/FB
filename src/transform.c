@@ -88,6 +88,9 @@ VSTransformConfig vsTransformGetDefaultConfig(const char* modName){
   /* Off: the rotational model needs a number only the user knows, and a wrong
      one is worse than none.  See VSTransformConfig.fov. */
   conf.fov            = 0.0;
+  /* Off: straight-alpha coverage sampling is opt-in so the historic
+     per-channel interpolation of packed frames stays the default. */
+  conf.straightAlpha  = 0;
   return conf;
 }
 
@@ -124,6 +127,12 @@ int vsTransformDataInit(VSTransformData* td, const VSTransformConfig* conf,
     td->conf.maxShift = td->fiDest.height/2;
 
   td->conf.interpolType = VS_MAX(VS_MIN(td->conf.interpolType,VS_BiCubic),VS_Zero);
+
+  /* Coverage-weighted sampling is defined for straight RGBA8 packed frames
+     only.  For every other pixel format the option is silently ignored so an
+     ordinary RGB or YUV render can never be routed down it. */
+  if(td->conf.straightAlpha && fi_src->pFormat != PF_RGBA)
+    td->conf.straightAlpha = 0;
 
   switch(td->conf.interpolType){
    case VS_Zero:     td->interpolate = &interpolateZero; break;

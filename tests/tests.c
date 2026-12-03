@@ -52,6 +52,7 @@
 #include "test_chroma_geometry.c"
 #include "test_determinism.c"
 #include "test_packed.c"
+#include "test_straight_alpha.c"
 #include "test_draw.c"
 #include "test_synthetic.c"
 #include "test_tripod.c"
@@ -188,6 +189,10 @@ int main(int argc, char** argv){
 
   if(all || contains(argv,argc,"--testPK", "packed pixel formats")){
     UNIT(test_packed());
+  }
+
+  if(all || contains(argv,argc,"--testSA", "straight-alpha RGBA coverage sampling")){
+    UNIT(test_straight_alpha());
   }
 
   if(all || contains(argv,argc,"--testDRAW", "overlay drawing primitives")){

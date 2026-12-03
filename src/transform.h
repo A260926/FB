@@ -141,6 +141,25 @@ typedef struct _VSTransformConfig {
      * any lens correction, and after any crop or anamorphic squeeze -- not
      * the number on the lens barrel.  A wrong value is worse than 0. */
     double            fov;
+    /* Coverage-weighted sampling for straight (non-premultiplied) RGBA8
+     * overlay material.  Only honoured for PF_RGBA sources and destinations;
+     * vsTransformDataInit() switches it off for every other pixel format.
+     *
+     * The ordinary packed path interpolates each channel on its own, which
+     * smears the RGB hidden under A=0 pixels across an edge the moment the
+     * warp rotates or scales.  With this flag on the four bilinear neighbours
+     * share ONE set of coverage weights: alpha is accumulated as a coverage
+     * fraction and the colours as alpha-premultiplied values, then
+     * un-premultiplied only where the coverage is nonzero.  Samples outside
+     * the source frame (or outside the lens projection domain) contribute no
+     * coverage, so those pixels come out fully transparent (0,0,0,0) rather
+     * than keeping a backdrop.  Output stays straight RGBA8.
+     *
+     * Default 0 preserves the historic per-channel interpolation byte for
+     * byte, including for RGBA.  The identity transform always takes the
+     * plain copy path, so with a zero transform the source is reproduced
+     * exactly -- the RGB stored under transparent pixels is retained. */
+    int               straightAlpha;
     /* The L1 optimal camera path (VSOptimalL1) has no parameters of its own:
      * it reads its zoom budget off zoom/optZoom and its horizon off smoothing,
      * see vsL1ConfigFromTransformConfig(). */
