@@ -56,58 +56,9 @@ func (p *Parser) Parse(tokenString string, keyFunc Keyfunc) (*Token, error) {
 // make sure that a) you either embed a non-pointer version of the claims or b) if you are using a pointer, allocate the
 // proper memory for it before passing in the overall claims, otherwise you might run into a panic.
 func (p *Parser) ParseWithClaims(tokenString string, claims Claims, keyFunc Keyfunc) (*Token, error) {
-	token, parts, err := p.ParseUnverified(tokenString, claims)
+	token, _, err := p.parseAndVerify(tokenString, claims, keyFunc)
 	if err != nil {
 		return token, err
-	}
-
-	// Verify signing method is in the required set
-	if p.validMethods != nil {
-		var signingMethodValid = false
-		var alg = token.Method.Alg()
-		for _, m := range p.validMethods {
-			if m == alg {
-				signingMethodValid = true
-				break
-			}
-		}
-		if !signingMethodValid {
-			// signing method is not in the listed set
-			return token, newError(fmt.Sprintf("signing method %v is invalid", alg), ErrTokenSignatureInvalid)
-		}
-	}
-
-	// Lookup key(s)
-	if keyFunc == nil {
-		// keyFunc was not provided.  short circuiting validation
-		return token, newError("no keyfunc was provided", ErrTokenUnverifiable)
-	}
-
-	got, err := keyFunc(token)
-	if err != nil {
-		return token, newError("error while executing keyfunc", ErrTokenUnverifiable, err)
-	}
-
-	// Join together header and claims in order to verify them with the signature
-	text := strings.Join(parts[0:2], ".")
-	switch have := got.(type) {
-	case VerificationKeySet:
-		if len(have.Keys) == 0 {
-			return token, newError("keyfunc returned empty verification key set", ErrTokenUnverifiable)
-		}
-
-		// Iterate through keys and verify signature, skipping the rest when a match is found.
-		// Return the last error if no match is found.
-		for _, key := range have.Keys {
-			if err = token.Method.Verify(text, token.Signature, key); err == nil {
-				break
-			}
-		}
-	default:
-		err = token.Method.Verify(text, token.Signature, have)
-	}
-	if err != nil {
-		return token, newError("", ErrTokenSignatureInvalid, err)
 	}
 
 	// Validate Claims
@@ -126,6 +77,70 @@ func (p *Parser) ParseWithClaims(tokenString string, claims Claims, keyFunc Keyf
 	token.Valid = true
 
 	return token, nil
+}
+
+// parseAndVerify runs the shared production path for every Parse* entry
+// point: unverified parsing, the signing-method allow-list, key lookup and
+// signature verification. Each input performs exactly one key lookup and at
+// most one signature verification per candidate key. Claims validation is
+// deliberately left to the caller, so callers that apply their own claims
+// policy do not pay for or inherit the regular validator.
+func (p *Parser) parseAndVerify(tokenString string, claims Claims, keyFunc Keyfunc) (token *Token, parts []string, err error) {
+	token, parts, err = p.ParseUnverified(tokenString, claims)
+	if err != nil {
+		return token, parts, err
+	}
+
+	// Verify signing method is in the required set
+	if p.validMethods != nil {
+		var signingMethodValid = false
+		var alg = token.Method.Alg()
+		for _, m := range p.validMethods {
+			if m == alg {
+				signingMethodValid = true
+				break
+			}
+		}
+		if !signingMethodValid {
+			// signing method is not in the listed set
+			return token, parts, newError(fmt.Sprintf("signing method %v is invalid", alg), ErrTokenSignatureInvalid)
+		}
+	}
+
+	// Lookup key(s)
+	if keyFunc == nil {
+		// keyFunc was not provided.  short circuiting validation
+		return token, parts, newError("no keyfunc was provided", ErrTokenUnverifiable)
+	}
+
+	got, err := keyFunc(token)
+	if err != nil {
+		return token, parts, newError("error while executing keyfunc", ErrTokenUnverifiable, err)
+	}
+
+	// Join together header and claims in order to verify them with the signature
+	text := strings.Join(parts[0:2], ".")
+	switch have := got.(type) {
+	case VerificationKeySet:
+		if len(have.Keys) == 0 {
+			return token, parts, newError("keyfunc returned empty verification key set", ErrTokenUnverifiable)
+		}
+
+		// Iterate through keys and verify signature, skipping the rest when a match is found.
+		// Return the last error if no match is found.
+		for _, key := range have.Keys {
+			if err = token.Method.Verify(text, token.Signature, key); err == nil {
+				break
+			}
+		}
+	default:
+		err = token.Method.Verify(text, token.Signature, have)
+	}
+	if err != nil {
+		return token, parts, newError("", ErrTokenSignatureInvalid, err)
+	}
+
+	return token, parts, nil
 }
 
 // ParseUnverified parses the token but does not validate the signature.
