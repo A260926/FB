@@ -16,11 +16,14 @@
 //=====================================================================
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include <assert.h>
 
+#if !defined(MINI3D_CORE_ONLY)
 #include <windows.h>
 #include <tchar.h>
+#endif
 
 typedef unsigned int IUINT32;
 
@@ -462,34 +465,60 @@ typedef struct {
 	int render_state;           // 渲染状态
 	IUINT32 background;         // 背景颜色
 	IUINT32 foreground;         // 线框颜色
+
+	// 自动曝光模式使用的线性浮点颜色缓冲（每像素 RGB 三个 float）。
+	// 开启自动曝光后，三角形先写 hdr_color，帧结束再统一曝光/色调映射/量化。
+	float **hdr_color;          // hdr_color[y] 为第 y 行，每像素 3 个 float
+	unsigned char **hdr_valid;  // 每像素标记：bit0 有效片元，bit1 线框覆盖
+	float exposure;             // 当前曝光值
+	int frame_resolved;         // 当前帧是否已经取过结果（避免重复推进）
+	int exposure_samples;       // 最近一帧的有效像素数
+	float exposure_median;      // 最近一帧的中位亮度（线性空间）
+	float exposure_target;      // 最近一帧计算出的目标曝光
 }	device_t;
 
 #define RENDER_STATE_WIREFRAME      1		// 渲染线框
 #define RENDER_STATE_TEXTURE        2		// 渲染纹理
 #define RENDER_STATE_COLOR          4		// 渲染颜色
+#define RENDER_STATE_AUTO_EXPOSURE  8		// 自动曝光（线性 HDR 离屏管线）
 
 // 设备初始化，fb为外部帧缓存，非 NULL 将引用外部帧缓存（每行 4字节对齐）
 void device_init(device_t *device, int width, int height, void *fb) {
-	int need = sizeof(void*) * (height * 2 + 1024) + width * height * 8;
+	// 指针数组：framebuffer/zbuffer/tex(1024)/hdr_color/hdr_valid
+	int ptr_bytes = sizeof(void*) * (height * 4 + 1024);
+	// 每像素：framebuf 4 字节 + zbuf 4 字节 + hdr 12 字节 + valid 1 字节
+	// 外加 64 字节默认纹理、4 字节对齐余量
+	int data_bytes = width * height * (4 + 4 + 12 + 1) + 64 + 4;
+	int need = ptr_bytes + data_bytes;
 	char *ptr = (char*)malloc(need + 64);
-	char *framebuf, *zbuf;
+	char *framebuf, *zbuf, *texbuf;
+	float *hdrbuf;
+	unsigned char *validbuf;
 	int j;
 	assert(ptr);
 	device->framebuffer = (IUINT32**)ptr;
 	device->zbuffer = (float**)(ptr + sizeof(void*) * height);
-	ptr += sizeof(void*) * height * 2;
-	device->texture = (IUINT32**)ptr;
-	ptr += sizeof(void*) * 1024;
+	device->texture = (IUINT32**)(ptr + sizeof(void*) * height * 2);
+	device->hdr_color = (float**)(ptr + sizeof(void*) * (height * 2 + 1024));
+	device->hdr_valid = (unsigned char**)(ptr + sizeof(void*) * (height * 3 + 1024));
+	ptr += ptr_bytes;
 	framebuf = (char*)ptr;
-	zbuf = (char*)ptr + width * height * 4;
-	ptr += width * height * 8;
+	zbuf = framebuf + width * height * 4;
+	hdrbuf = (float*)(zbuf + width * height * 4);
+	validbuf = (unsigned char*)(hdrbuf + width * height * 3);
+	texbuf = (char*)(validbuf + width * height);
+	texbuf = (char*)(((size_t)texbuf + 3) & ~(size_t)3);
 	if (fb != NULL) framebuf = (char*)fb;
 	for (j = 0; j < height; j++) {
 		device->framebuffer[j] = (IUINT32*)(framebuf + width * 4 * j);
 		device->zbuffer[j] = (float*)(zbuf + width * 4 * j);
+		device->hdr_color[j] = hdrbuf + width * 3 * j;
+		device->hdr_valid[j] = validbuf + width * j;
 	}
-	device->texture[0] = (IUINT32*)ptr;
-	device->texture[1] = (IUINT32*)(ptr + 16);
+	memset(hdrbuf, 0, width * height * 3 * sizeof(float));
+	memset(validbuf, 0, width * height);
+	device->texture[0] = (IUINT32*)texbuf;
+	device->texture[1] = (IUINT32*)(texbuf + 16);
 	memset(device->texture[0], 0, 64);
 	device->tex_width = 2;
 	device->tex_height = 2;
@@ -501,15 +530,22 @@ void device_init(device_t *device, int width, int height, void *fb) {
 	device->foreground = 0;
 	transform_init(&device->transform, width, height);
 	device->render_state = RENDER_STATE_WIREFRAME;
+	device->exposure = 1.0f;
+	device->exposure_target = 1.0f;
+	device->exposure_median = 0.0f;
+	device->exposure_samples = 0;
+	device->frame_resolved = 0;
 }
 
 // 删除设备
 void device_destroy(device_t *device) {
-	if (device->framebuffer) 
+	if (device->framebuffer)
 		free(device->framebuffer);
 	device->framebuffer = NULL;
 	device->zbuffer = NULL;
 	device->texture = NULL;
+	device->hdr_color = NULL;
+	device->hdr_valid = NULL;
 }
 
 // 设置当前纹理
@@ -539,12 +575,22 @@ void device_clear(device_t *device, int mode) {
 		float *dst = device->zbuffer[y];
 		for (x = device->width; x > 0; dst++, x--) dst[0] = 0.0f;
 	}
+	// 自动曝光：新的一帧，清空线性颜色和有效像素标记
+	for (y = 0; y < device->height; y++) {
+		memset(device->hdr_color[y], 0, sizeof(float) * 3 * device->width);
+		memset(device->hdr_valid[y], 0, sizeof(unsigned char) * device->width);
+	}
+	device->frame_resolved = 0;
 }
 
 // 画点
 void device_pixel(device_t *device, int x, int y, IUINT32 color) {
 	if (((IUINT32)x) < (IUINT32)device->width && ((IUINT32)y) < (IUINT32)device->height) {
 		device->framebuffer[y][x] = color;
+		// 自动曝光下，线框等直接写 framebuffer 的像素不算有效采样，
+		// 但标记为已覆盖，最终解析时保留其颜色而不回填背景
+		if (device->render_state & RENDER_STATE_AUTO_EXPOSURE)
+			device->hdr_valid[y][x] |= 2;
 	}
 }
 
@@ -604,6 +650,40 @@ IUINT32 device_texture_read(const device_t *device, float u, float v) {
 	return device->texture[y][x];
 }
 
+//=====================================================================
+// 自动曝光：sRGB 转换、线性缓冲解析、曝光更新
+//=====================================================================
+
+// sRGB 字节值转线性浮点（0..1）
+float srgb_to_linear_byte(unsigned char c) {
+	float s = (float)c / 255.0f;
+	if (s <= 0.04045f)
+		return s / 12.92f;
+	return (float)pow((s + 0.055f) / 1.055f, 2.4f);
+}
+
+// 线性浮点转 sRGB 字节值（带 0..1 钳制）
+unsigned char linear_to_srgb_byte(float c) {
+	float s;
+	if (!(c > 0.0f)) c = 0.0f;		// 同时处理 NaN
+	if (c > 1.0f) c = 1.0f;
+	s = (c <= 0.0031308f) ? (c * 12.92f) : (1.055f * (float)pow(c, 1.0f / 2.4f) - 0.055f);
+	if (s < 0.0f) s = 0.0f;
+	if (s > 1.0f) s = 1.0f;
+	return (unsigned char)(s * 255.0f + 0.5f);
+}
+
+// 采样线性颜色写入像素（颜色/贴图仍走实际三角形与深度测试路径）
+static void device_write_hdr_pixel(device_t *device, int x, int y,
+	const float *rgb) {
+	float *dst = device->hdr_color[y] + x * 3;
+	dst[0] = rgb[0];
+	dst[1] = rgb[1];
+	dst[2] = rgb[2];
+	// 有效片元样本；若此前有线框覆盖，三角形后写使其失效
+	device->hdr_valid[y][x] = (unsigned char)((device->hdr_valid[y][x] & ~2) | 1);
+}
+
 
 //=====================================================================
 // 渲染实现
@@ -617,29 +697,50 @@ void device_draw_scanline(device_t *device, scanline_t *scanline) {
 	int w = scanline->w;
 	int width = device->width;
 	int render_state = device->render_state;
+	int auto_exposure = (render_state & RENDER_STATE_AUTO_EXPOSURE) != 0;
 	for (; w > 0; x++, w--) {
 		if (x >= 0 && x < width) {
 			float rhw = scanline->v.rhw;
-			if (rhw >= zbuffer[x]) {	
+			if (rhw >= zbuffer[x]) {
 				float w = 1.0f / rhw;
 				zbuffer[x] = rhw;
-				if (render_state & RENDER_STATE_COLOR) {
-					float r = scanline->v.color.r * w;
-					float g = scanline->v.color.g * w;
-					float b = scanline->v.color.b * w;
-					int R = (int)(r * 255.0f);
-					int G = (int)(g * 255.0f);
-					int B = (int)(b * 255.0f);
-					R = CMID(R, 0, 255);
-					G = CMID(G, 0, 255);
-					B = CMID(B, 0, 255);
-					framebuffer[x] = (R << 16) | (G << 8) | (B);
-				}
-				if (render_state & RENDER_STATE_TEXTURE) {
-					float u = scanline->v.tc.u * w;
-					float v = scanline->v.tc.v * w;
-					IUINT32 cc = device_texture_read(device, u, v);
-					framebuffer[x] = cc;
+				if (auto_exposure) {
+					// 先写线性浮点颜色到帧结束，保证亮处不过早被 8 位钳顶
+					float rgb[3];
+					if (render_state & RENDER_STATE_TEXTURE) {
+						float u = scanline->v.tc.u * w;
+						float v = scanline->v.tc.v * w;
+						IUINT32 cc = device_texture_read(device, u, v);
+						rgb[0] = srgb_to_linear_byte((unsigned char)((cc >> 16) & 0xff));
+						rgb[1] = srgb_to_linear_byte((unsigned char)((cc >> 8) & 0xff));
+						rgb[2] = srgb_to_linear_byte((unsigned char)(cc & 0xff));
+					}	else if (render_state & RENDER_STATE_COLOR) {
+						rgb[0] = scanline->v.color.r * w;
+						rgb[1] = scanline->v.color.g * w;
+						rgb[2] = scanline->v.color.b * w;
+					}	else {
+						rgb[0] = rgb[1] = rgb[2] = 0.0f;
+					}
+					device_write_hdr_pixel(device, x, scanline->y, rgb);
+				}	else {
+					if (render_state & RENDER_STATE_COLOR) {
+						float r = scanline->v.color.r * w;
+						float g = scanline->v.color.g * w;
+						float b = scanline->v.color.b * w;
+						int R = (int)(r * 255.0f);
+						int G = (int)(g * 255.0f);
+						int B = (int)(b * 255.0f);
+						R = CMID(R, 0, 255);
+						G = CMID(G, 0, 255);
+						B = CMID(B, 0, 255);
+						framebuffer[x] = (R << 16) | (G << 8) | (B);
+					}
+					if (render_state & RENDER_STATE_TEXTURE) {
+						float u = scanline->v.tc.u * w;
+						float v = scanline->v.tc.v * w;
+						IUINT32 cc = device_texture_read(device, u, v);
+						framebuffer[x] = cc;
+					}
 				}
 			}
 		}
@@ -719,8 +820,150 @@ void device_draw_primitive(device_t *device, const vertex_t *v1,
 
 
 //=====================================================================
+// 自动曝光的帧结束处理
+//=====================================================================
+
+// 打开/关闭自动曝光（保留原有的颜色/贴图/线框状态位）
+void device_set_auto_exposure(device_t *device, int enabled) {
+	if (enabled) device->render_state |= RENDER_STATE_AUTO_EXPOSURE;
+	else device->render_state &= ~RENDER_STATE_AUTO_EXPOSURE;
+}
+
+// 读取像素的线性亮度（Rec.709 亮度权重）
+static float device_luma(const float *rgb) {
+	return rgb[0] * 0.2126f + rgb[1] * 0.7152f + rgb[2] * 0.0722f;
+}
+
+static int exposure_luma_compare(const void *a, const void *b) {
+	float x = *(const float*)a, y = *(const float*)b;
+	return (x < y)? -1 : ((x > y)? 1 : 0);
+}
+
+// 计算当前帧最终胜出像素的中位亮度
+// 返回样本数；median 存中位数。背景像素没有有效标记，因此不参与统计。
+static int device_exposure_measure(device_t *device, float *median) {
+	int x, y, count = 0, cap = 0;
+	float *luma = NULL;
+
+	for (y = 0; y < device->height; y++) {
+		unsigned char *valid = device->hdr_valid[y];
+		for (x = 0; x < device->width; x++)
+			if ((valid[x] & 3) == 1) count++;	// 有效片元且未被线框覆盖
+	}
+	if (count == 0) { *median = 0.0f; return 0; }
+	luma = (float*)malloc(sizeof(float) * count);
+	assert(luma);
+	cap = 0;
+	for (y = 0; y < device->height; y++) {
+		unsigned char *valid = device->hdr_valid[y];
+		float *row = device->hdr_color[y];
+		for (x = 0; x < device->width; x++) {
+			if ((valid[x] & 3) == 1)
+				luma[cap++] = device_luma(row + x * 3);
+		}
+	}
+	qsort(luma, cap, sizeof(float), exposure_luma_compare);
+	// 偶数个样本取中间两个的平均，奇数取正中间
+	if (cap & 1) *median = luma[cap / 2];
+	else *median = (luma[cap / 2 - 1] + luma[cap / 2]) * 0.5f;
+	free(luma);
+	return cap;
+}
+
+// 仅根据当前帧的有效像素更新曝光（不做色调映射），可用于单独取曝光状态
+// dt 为帧时长，tau_up/tau_down 为曝光上升/下降的一阶时间常数
+static void device_exposure_advance(device_t *device, float dt,
+	float tau_up, float tau_down) {
+	float median = 0.0f;
+	int count = device_exposure_measure(device, &median);
+	device->exposure_samples = count;
+	device->exposure_median = median;
+	if (count == 0) {					// 空帧：曝光与目标都保持不变
+		return;
+	}
+	{
+		float denom = median;
+		float target;
+		if (denom < 1e-4f) denom = 1e-4f;	// 亮度分母钳制
+		target = 0.18f / denom;
+		if (target < 1.0f / 64.0f) target = 1.0f / 64.0f;
+		if (target > 64.0f) target = 64.0f;
+		device->exposure_target = target;
+		if (dt > 0.0f) {
+			float tau = (target > device->exposure)? tau_up : tau_down;
+			if (tau > 0.0f) {
+				float k = (float)exp(-dt / tau);
+				device->exposure = target + (device->exposure - target) * k;
+			}	else {
+				device->exposure = target;	// 非法时间常数按瞬时处理
+			}
+		}
+		// 当前曝光也保持在合法区间内
+		if (device->exposure < 1.0f / 64.0f) device->exposure = 1.0f / 64.0f;
+		if (device->exposure > 64.0f) device->exposure = 64.0f;
+	}
+}
+
+// 帧结束解析：根据最终胜出像素更新曝光，把线性颜色曝光后做 c/(1+c)
+// 再转 sRGB 量化写回 framebuffer。同一帧重复调用不会重复推进曝光。
+void device_exposure_resolve(device_t *device, float dt,
+	float tau_up, float tau_down) {
+	int x, y;
+	if (device->frame_resolved) return;
+	if (!(device->render_state & RENDER_STATE_AUTO_EXPOSURE))
+		return;						// 未开自动曝光时保持原样，不解析
+
+	device_exposure_advance(device, dt, tau_up, tau_down);
+
+	for (y = 0; y < device->height; y++) {
+		unsigned char *valid = device->hdr_valid[y];
+		float *row = device->hdr_color[y];
+		IUINT32 *dst = device->framebuffer[y];
+		for (x = 0; x < device->width; x++) {
+			if (!(valid[x] & 1)) continue;		// 背景/未覆盖像素保持原样
+			if (valid[x] & 2) continue;			// 之后被线框覆盖，保留线框色
+			// 曝光后对每通道做 c/(1+c) 色调映射
+			float e = device->exposure;
+			float r = row[x * 3 + 0] * e;
+			float g = row[x * 3 + 1] * e;
+			float b = row[x * 3 + 2] * e;
+			unsigned char R, G, B;
+			r = r / (1.0f + r);
+			g = g / (1.0f + g);
+			b = b / (1.0f + b);
+			R = linear_to_srgb_byte(r);
+			G = linear_to_srgb_byte(g);
+			B = linear_to_srgb_byte(b);
+			dst[x] = ((IUINT32)R << 16) | ((IUINT32)G << 8) | (IUINT32)B;
+		}
+	}
+	device->frame_resolved = 1;
+}
+
+// 便捷出口：当前曝光值
+float device_get_exposure(const device_t *device) {
+	return device->exposure;
+}
+
+// 便捷出口：最近一帧统计到的有效像素数
+int device_get_exposure_samples(const device_t *device) {
+	return device->exposure_samples;
+}
+
+// 便捷出口：最近一帧的中位亮度
+float device_get_exposure_median(const device_t *device) {
+	return device->exposure_median;
+}
+
+// 便捷出口：最近一帧计算出的目标曝光
+float device_get_exposure_target(const device_t *device) {
+	return device->exposure_target;
+}
+
+//=====================================================================
 // Win32 窗口及图形绘制：为 device 提供一个 DibSection 的 FB
 //=====================================================================
+#ifndef MINI3D_CORE_ONLY
 int screen_w, screen_h, screen_exit = 0;
 int screen_mx = 0, screen_my = 0, screen_mb = 0;
 int screen_keys[512];	// 当前键盘按下状态
@@ -947,4 +1190,6 @@ int main(void)
 	}
 	return 0;
 }
+
+#endif	// MINI3D_CORE_ONLY
 
