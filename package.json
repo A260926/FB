@@ -14,6 +14,9 @@
   "scripts": {
     "pretest": "eslint *.js",
     "test": "tsc && node test.js",
+    "test:joint": "node --test test/",
+    "check:joint": "node task_support/joint_check.mjs",
+    "example:joint": "node examples/joint-atlas.mjs",
     "prepublishOnly": "npm test"
   },
   "repository": {

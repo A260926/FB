@@ -1,3 +1,5 @@
+import {packJointAtlases, verifyJointLayout, rotatePaddingCW} from './jointpack.js';
+
 /**
  * @typedef {Object} PotpackBox
  * @property {number} w Box width.
@@ -115,3 +117,12 @@ export default function potpack(boxes) {
         fill: (area / (width * height)) || 0 // space utilization
     };
 }
+
+// Joint placement for a group of fixed-size associated atlases that share
+// one UV set (base color at a higher pixel density plus block-compressed
+// normal / roughness pages with their own grids and padding).  The
+// one-shot `potpack(boxes)` interface above is unchanged; the joint entry
+// is available as a named export and as `potpack.jointPack`.
+export {packJointAtlases, verifyJointLayout, rotatePaddingCW};
+potpack.jointPack = packJointAtlases;
+potpack.verifyJointLayout = verifyJointLayout;
