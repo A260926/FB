@@ -161,6 +161,84 @@ extern "C" {
   int16_t WebRtcIlbcfix_DecoderInit20Ms(iLBC_decinst_t *iLBCdec_inst);
   int16_t WebRtcIlbcfix_Decoderinit30Ms(iLBC_decinst_t *iLBCdec_inst);
 
+  /*
+   * Continuous decoding path, usage and time axis
+   * --------------------------------------------
+   * Initialize once with WebRtcIlbcfix_DecoderInitContinuous(), then call
+   * WebRtcIlbcfix_DecodeContinuous() once per received or lost frame, always
+   * stating the frame duration in mode.  A 20 ms frame carries 38 bytes and a
+   * lost frame passes encoded = NULL and len = 0.  Each call returns exactly
+   * 160 or 240 samples and always writes the same number of samples the
+   * caller asked for through mode, so an 8 kHz playback stream can run
+   * without restarting synthesis when the frame size changes.
+   *
+   * The path has a constant playback delay of CONT_DELAY = 80 samples.  Let T
+   * be the number of samples already produced by this instance; a call of
+   * frame length n produces the playback samples of source interval
+   * [T - 80, T + n - 80).  At the very beginning of a stream the negative
+   * coordinates are filled with a zero residual and a unit LPC filter.  This
+   * is the same convention the encoder/decoder timeline uses: the sample
+   * produced after decoding a total of T input samples is the source sample
+   * T - 80.  Switching 20 <-> 30 ms keeps LSF interpolation, synthesis/high
+   * pass memory, pitch, enhancer residual and pitch history, and the PLC
+   * seed; it never calls the legacy cold initialization.
+   */
+
+  /****************************************************************************
+   * WebRtcIlbcfix_DecoderInitContinuous(...)
+   *
+   * Initializes a decoder for the continuous (mode-switching) path.  The
+   * initial mode selects the frame size of the first decoded frame; every
+   * subsequent call to WebRtcIlbcfix_DecodeContinuous() states the length of
+   * the frame it carries.  An instance is either on the legacy or on the
+   * continuous entry points; calling an entry point of the other kind is
+   * rejected.  Re-initializing switches entry points.
+   *
+   * Input:
+   *      - iLBCdec_inst     : iLBC instance to initialize
+   *      - mode             : initial frame length, 20 or 30 (ms)
+   *
+   * Return value            :  0 - Ok
+   *                           -1 - Error
+   */
+
+  int16_t WebRtcIlbcfix_DecoderInitContinuous(iLBC_decinst_t *iLBCdec_inst,
+                                              int16_t mode);
+
+  /****************************************************************************
+   * WebRtcIlbcfix_DecodeContinuous(...)
+   *
+   * Decodes exactly one frame on the continuous path.  Every call advances the
+   * decoder by the frame length given in mode and produces exactly that many
+   * samples (160 or 240); the caller must provide room for 240 samples.  The
+   * playback delay of the path is 80 samples: the samples returned are those
+   * of the source time axis [T-80, T+n-80), where T is the number of samples
+   * decoded on this instance before the call.
+   *
+   * Input:
+   *      - iLBCdec_inst     : iLBC instance
+   *      - encoded          : Encoded iLBC frame, or NULL when lost is 1
+   *      - len              : Bytes in encoded (38 for 20 ms, 50 for 30 ms);
+   *                           must be 0 when lost is 1
+   *      - mode             : Frame length of this frame, 20 or 30 (ms)
+   *      - lost             : 0 - good frame, 1 - lost frame
+   *
+   * Output:
+   *      - decoded          : The decoded vector (room for 240 samples)
+   *      - speechType       : 1 normal
+   *
+   * Return value            : 160/240 - Samples produced
+   *                           -1      - Bad parameters (state unchanged)
+   */
+
+  int16_t WebRtcIlbcfix_DecodeContinuous(iLBC_decinst_t *iLBCdec_inst,
+                                         const int16_t *encoded,
+                                         int16_t len,
+                                         int16_t mode,
+                                         int16_t lost,
+                                         int16_t *decoded,
+                                         int16_t *speechType);
+
   /****************************************************************************
    * WebRtcIlbcfix_Decode(...)
    *
@@ -313,6 +391,18 @@ extern "C" {
 #define ENH_A0_MINUS_A0A0DIV4  848256041 /* Q34 */
 #define ENH_A0DIV2     26843546 /* Q30 */
 
+  /* continuous decoding path */
+
+#define CONT_DELAY     80  /* playback delay of the continuous path, samples */
+#define CONT_HIST_LEN  240 /* residual history used by PLC, samples */
+#define CONT_HIST_RING 512 /* power of two >= CONT_HIST_LEN */
+#define CONT_LPC_SLOTS 16  /* subframe keyed synthesis filter history */
+
+  /* kinds passed to the ILBC_CONTINUOUS_TEST observation hook */
+#define ILBC_TRACE_RESIDUAL 0
+#define ILBC_TRACE_LPC      1
+#define ILBC_TRACE_PLC_GAIN 2
+
   /* type definition encoder instance */
   typedef struct iLBC_Enc_Inst_t_ {
 
@@ -398,6 +488,49 @@ extern "C" {
     int use_enhancer;
     int16_t enh_buf[ENH_BUFL+ENH_BUFL_FILTEROVERHEAD];
     int16_t enh_period[ENH_NBLOCKS_TOT];
+
+    /*
+     * Continuous decode path state.  entry_continuous tells which set of
+     * entry points an instance belongs to; re-initializing switches it.
+     *
+     * cont_res_hist is a ring buffer of the reconstructed residual keyed by
+     * absolute source sample coordinate (slot = coordinate & (CONT_HIST_RING
+     * - 1)).  The most recent CONT_HIST_LEN samples are valid; samples before
+     * the start of the stream are read as zero.  The buffer includes the
+     * residual produced by PLC.
+     *
+     * cont_lpc stores the synthesis filter of every 40 sample subframe keyed
+     * by its absolute subframe index (sample coordinate / SUBL), so that a
+     * frame may use the coefficients of source positions that were decoded
+     * during an earlier, possibly differently sized, frame.
+     */
+    int entry_continuous;
+    int cont_loss_total;      /* samples lost since the last good frame */
+    int32_t cont_total;       /* samples decoded so far, source time T */
+    int16_t cont_res_hist[CONT_HIST_RING];
+    int16_t cont_res_valid;
+    int16_t cont_synth_mem[LPC_FILTERORDER];
+    int16_t cont_zero[LPC_FILTERORDER+1];
+    int32_t cont_lpc_index[CONT_LPC_SLOTS];
+    int16_t cont_lpc[CONT_LPC_SLOTS][LPC_FILTERORDER+1];
+    int16_t cont_prev_lpc[LPC_FILTERORDER+1];
+    int32_t cont_prev_lag;
+    int16_t cont_prev_perSquare;
+    int16_t cont_prev_scale;
+    int32_t cont_seed;
+
+#ifdef ILBC_CONTINUOUS_TEST
+    /*
+     * Read-only observation hook, only present in test builds.  kind is one of
+     * ILBC_TRACE_RESIDUAL / ILBC_TRACE_LPC / ILBC_TRACE_PLC_GAIN.  pos is the
+     * absolute source sample coordinate, aux is a secondary value (subframe
+     * index for LPC, Q15 gain for PLC), count the number of valid samples.
+     */
+    void (*cont_trace_callback)(void *user, int kind, int32_t pos,
+                                int32_t aux, int16_t count,
+                                const int16_t *samples);
+    void *cont_trace_user;
+#endif
 
   } iLBC_Dec_Inst_t;
 

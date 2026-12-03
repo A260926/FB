@@ -23,6 +23,7 @@
 #include "encode.h"
 #include "init_decode.h"
 #include "decode.h"
+#include "decode_continuous.h"
 #include <stdlib.h>
 
 /* Export all functions defined in this file. */
@@ -40,6 +41,13 @@ int16_t WebRtcIlbcfix_EncoderAssign(iLBC_encinst_t **iLBC_encinst, int16_t *ILBC
 
 int16_t WebRtcIlbcfix_DecoderAssign(iLBC_decinst_t **iLBC_decinst, int16_t *ILBCDEC_inst_Addr, int16_t *size) {
   *iLBC_decinst=(iLBC_decinst_t*)ILBCDEC_inst_Addr;
+  if (*iLBC_decinst != NULL) {
+    ((iLBC_Dec_Inst_t*)*iLBC_decinst)->entry_continuous = 0;
+#ifdef ILBC_CONTINUOUS_TEST
+    ((iLBC_Dec_Inst_t*)*iLBC_decinst)->cont_trace_callback = NULL;
+    ((iLBC_Dec_Inst_t*)*iLBC_decinst)->cont_trace_user = NULL;
+#endif
+  }
   *size=sizeof(iLBC_Dec_Inst_t)/sizeof(int16_t);
   if (*iLBC_decinst!=NULL) {
     return(0);
@@ -61,6 +69,11 @@ int16_t WebRtcIlbcfix_EncoderCreate(iLBC_encinst_t **iLBC_encinst) {
 int16_t WebRtcIlbcfix_DecoderCreate(iLBC_decinst_t **iLBC_decinst) {
   *iLBC_decinst=(iLBC_decinst_t*)malloc(sizeof(iLBC_Dec_Inst_t));
   if (*iLBC_decinst!=NULL) {
+    ((iLBC_Dec_Inst_t*)*iLBC_decinst)->entry_continuous = 0;
+#ifdef ILBC_CONTINUOUS_TEST
+    ((iLBC_Dec_Inst_t*)*iLBC_decinst)->cont_trace_callback = NULL;
+    ((iLBC_Dec_Inst_t*)*iLBC_decinst)->cont_trace_user = NULL;
+#endif
     WebRtcSpl_Init();
     return(0);
   } else {
@@ -123,6 +136,7 @@ int16_t WebRtcIlbcfix_Encode(iLBC_encinst_t *iLBCenc_inst, const int16_t *speech
 int16_t WebRtcIlbcfix_DecoderInit(iLBC_decinst_t *iLBCdec_inst, int16_t mode) {
   if ((mode==20)||(mode==30)) {
     WebRtcIlbcfix_InitDecode((iLBC_Dec_Inst_t*) iLBCdec_inst, mode, 1);
+    ((iLBC_Dec_Inst_t*) iLBCdec_inst)->entry_continuous = 0;
     return(0);
   } else {
     return(-1);
@@ -130,11 +144,50 @@ int16_t WebRtcIlbcfix_DecoderInit(iLBC_decinst_t *iLBCdec_inst, int16_t mode) {
 }
 int16_t WebRtcIlbcfix_DecoderInit20Ms(iLBC_decinst_t *iLBCdec_inst) {
   WebRtcIlbcfix_InitDecode((iLBC_Dec_Inst_t*) iLBCdec_inst, 20, 1);
+  ((iLBC_Dec_Inst_t*) iLBCdec_inst)->entry_continuous = 0;
   return(0);
 }
 int16_t WebRtcIlbcfix_Decoderinit30Ms(iLBC_decinst_t *iLBCdec_inst) {
   WebRtcIlbcfix_InitDecode((iLBC_Dec_Inst_t*) iLBCdec_inst, 30, 1);
+  ((iLBC_Dec_Inst_t*) iLBCdec_inst)->entry_continuous = 0;
   return(0);
+}
+
+int16_t WebRtcIlbcfix_DecoderInitContinuous(iLBC_decinst_t *iLBCdec_inst,
+                                            int16_t mode) {
+  if (iLBCdec_inst == NULL) {
+    return(-1);
+  }
+  if ((mode != 20) && (mode != 30)) {
+    return(-1);
+  }
+  WebRtcIlbcfix_InitContinuousState((iLBC_Dec_Inst_t*) iLBCdec_inst, mode);
+  return(0);
+}
+
+int16_t WebRtcIlbcfix_DecodeContinuous(iLBC_decinst_t *iLBCdec_inst,
+                                       const int16_t *encoded, int16_t len,
+                                       int16_t mode, int16_t lost,
+                                       int16_t *decoded, int16_t *speechType) {
+  iLBC_Dec_Inst_t *d = (iLBC_Dec_Inst_t*) iLBCdec_inst;
+
+  if ((d == NULL) || !d->entry_continuous || (decoded == NULL) ||
+      (speechType == NULL) || ((mode != 20) && (mode != 30))) {
+    return(-1);
+  }
+  if (lost) {
+    /* A lost frame carries no payload. */
+    if ((encoded != NULL) || (len != 0)) {
+      return(-1);
+    }
+  } else {
+    if ((encoded == NULL) ||
+        (len != ((mode == 20) ? NO_OF_BYTES_20MS : NO_OF_BYTES_30MS))) {
+      return(-1);
+    }
+  }
+  return WebRtcIlbcfix_DecodeContinuousImpl(d, encoded, len, mode, lost,
+                                            decoded, speechType);
 }
 
 
@@ -145,6 +198,9 @@ int16_t WebRtcIlbcfix_Decode(iLBC_decinst_t *iLBCdec_inst,
                              int16_t *speechType)
 {
   int i=0;
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->entry_continuous) {
+    return(-1);
+  }
   /* Allow for automatic switching between the frame sizes
      (although you do get some discontinuity) */
   if ((len==((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
@@ -190,6 +246,9 @@ int16_t WebRtcIlbcfix_Decode20Ms(iLBC_decinst_t *iLBCdec_inst,
                                  int16_t *speechType)
 {
   int i=0;
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->entry_continuous) {
+    return(-1);
+  }
   if ((len==((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==2*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==3*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)) {
@@ -214,6 +273,9 @@ int16_t WebRtcIlbcfix_Decode30Ms(iLBC_decinst_t *iLBCdec_inst,
                                  int16_t *speechType)
 {
   int i=0;
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->entry_continuous) {
+    return(-1);
+  }
   if ((len==((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==2*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)||
       (len==3*((iLBC_Dec_Inst_t*)iLBCdec_inst)->no_of_bytes)) {
@@ -235,6 +297,10 @@ int16_t WebRtcIlbcfix_DecodePlc(iLBC_decinst_t *iLBCdec_inst, int16_t *decoded, 
   int i;
   uint16_t dummy;
 
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->entry_continuous) {
+    return(-1);
+  }
+
   for (i=0;i<noOfLostFrames;i++) {
     /* call decoder */
     WebRtcIlbcfix_DecodeImpl(&decoded[i*((iLBC_Dec_Inst_t*)iLBCdec_inst)->blockl], &dummy, (iLBC_Dec_Inst_t*) iLBCdec_inst, 0);
@@ -248,6 +314,9 @@ int16_t WebRtcIlbcfix_NetEqPlc(iLBC_decinst_t *iLBCdec_inst, int16_t *decoded, i
   (void)(decoded = NULL);
   (void)(noOfLostFrames = 0);
 
+  if (((iLBC_Dec_Inst_t*)iLBCdec_inst)->entry_continuous) {
+    return(-1);
+  }
   WebRtcSpl_MemSetW16(((iLBC_Dec_Inst_t*)iLBCdec_inst)->enh_buf, 0, ENH_BUFL);
   ((iLBC_Dec_Inst_t*)iLBCdec_inst)->prev_enh_pl = 2;
 
