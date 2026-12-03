@@ -1,0 +1,17 @@
+Verifying 12 WAV files in /Volumes/UserFBWorkspace/questions/FS207962987EA6U54509/attempts/20261203T160936699179Z/repo/fixed_export_artifacts
+file                                   T ch    Hz    dur_s lastAnchor  tailGap_ms tailZero
+mono16k_1_oneshot_pad.wav           3209  1 16000   0.2006 2784(14300)   26.56          YES
+mono16k_2_stream_trunc.wav          2986  1 16000   0.1866 2750(10400)   14.75          n/a
+mono16k_3_stream_pad.wav            3274  1 16000   0.2046 2750(10400)   32.75          YES
+mono16k_4_tiny_budget.wav            240  1 16000   0.0150  140(2820)    6.25          n/a
+mono22k_1_oneshot_pad.wav           5040  1 22050   0.2286 3810(23000)   55.78          YES
+mono22k_2_stream_trunc.wav          4816  1 22050   0.2184 3810(23000)   45.62          n/a
+mono22k_3_stream_pad.wav            5104  1 22050   0.2315 3810(23000)   58.68          YES
+mono22k_4_tiny_budget.wav            320  1 22050   0.0145  245(2818)    3.40          n/a
+stereo16k_1_oneshot_pad.wav         3209  2 16000   0.2006 3000(R-14214)   13.06          YES
+stereo16k_2_stream_trunc.wav        2986  2 16000   0.1866 2680(R-11505)   19.12          n/a
+stereo16k_3_stream_pad.wav          3274  2 16000   0.2046 2680(R-11505)   37.12          YES
+stereo16k_4_tiny_budget.wav          320  2 16000   0.0200 130(L4153)   11.88          n/a
+
+Python verification: 83 checks, 0 failures
+All WAV files independently confirm exact frame budgets and tails.

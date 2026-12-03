@@ -1,0 +1,9 @@
+# C build products
+*.o
+*.obj
+*.exe
+*.out
+a.out
+fixed_check
+fixed_check_asan
+*.dSYM/

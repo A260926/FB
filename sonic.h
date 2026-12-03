@@ -104,6 +104,17 @@ extern "C" {
 #define sonicSetDurationFeedbackStrength sonicIntSetDurationFeedbackStrength
 #define sonicComputeSpectrogram sonicIntComputeSpectrogram
 #define sonicGetSpectrogram sonicIntGetSpectrogram
+#define sonicFixedBegin sonicIntFixedBegin
+#define sonicFixedFinish sonicIntFixedFinish
+#define sonicFixedGetStatus sonicIntFixedGetStatus
+#define sonicFixedTargetFrames sonicIntFixedTargetFrames
+#define sonicFixedMaxSilenceFrames sonicIntFixedMaxSilenceFrames
+#define sonicFixedSentFrames sonicIntFixedSentFrames
+#define sonicFixedPendingFrames sonicIntFixedPendingFrames
+#define sonicFixedActualFrames sonicIntFixedActualFrames
+#define sonicFixedPaddingFrames sonicIntFixedPaddingFrames
+#define sonicFixedTruncatedFrames sonicIntFixedTruncatedFrames
+#define sonicFixedIsFinished sonicIntFixedIsFinished
 
 #endif /* SONIC_INTERNAL */
 
@@ -178,6 +189,108 @@ int sonicReadUnsignedCharFromStream(sonicStream stream, unsigned char* samples,
 int sonicFlushStream(sonicStream stream);
 /* Return the number of samples in the output buffer */
 int sonicSamplesAvailable(sonicStream stream);
+
+/* -----------------------------------------------------------------------
+ * Optional fixed-length export mode
+ *
+ * When Sonic is used to fit voice-over into a picture whose last frame is
+ * locked, the exported PCM must end on exactly one committed frame count.
+ * In the default streaming mode the final length is only known after
+ * sonicFlushStream, and frames already read out of the stream cannot be
+ * taken back.  Fixed-length mode turns a Sonic stream into a length-capped
+ * export sink:
+ *
+ *   1. Call sonicFixedBegin() once, before any non-empty write, committing
+ *      targetFrames (the editor's last frame, inclusive count) and
+ *      maxSilenceFrames (the largest tail of silence the finish may append
+ *      when Sonic's natural output is short).
+ *   2. Write with the usual sonicWrite{Short,Float,UnsignedChar}ToStream()
+ *      calls, in any chunking.  Tempo/pitch/rate/volume/sample-rate/channel
+ *      settings made before or after begin are untouched.
+ *   3. Read with the usual sonicRead{Short,Float,UnsignedChar}FromStream()
+ *      calls, as many times as needed.  While the export is open, reads are
+ *      budget-aware: cumulative delivered frames never exceed targetFrames,
+ *      so no frame that the tail resolution would cut is ever released.
+ *   4. Call sonicFixedFinish() once the input is complete.  It flushes
+ *      Sonic's tail and resolves the end exactly:
+ *        - natural output longer than target: the surplus is cut and the
+ *          pending output is trimmed to the frames still owed;
+ *        - natural output shorter by at most maxSilenceFrames: the gap is
+ *          filled with zero (silence) frames;
+ *        - the shortfall exceeds maxSilenceFrames: the finish fails with
+ *          SONIC_FIXED_STATUS_TOO_SHORT and reports Sonic's actual length
+ *          via sonicFixedActualFrames(); no padded "success" file exists.
+ *   5. Drain the remaining frames with the normal read calls.  On success the
+ *      total number of frames delivered by reads is exactly targetFrames.
+ *
+ * All counts in this API are *frames*: one frame is one time instant across
+ * all channels, i.e. numChannels interleaved values, exactly like the
+ * numSamples argument of the write/read functions.
+ *
+ * sonicFixedFinish() is idempotent: repeated calls return the cached status
+ * and never flush or pad twice.  Reads after finish behave like normal reads
+ * of the sealed tail; once targetFrames have been delivered they return 0,
+ * and further reads also return 0.  In fixed mode sonicFlushStream() before
+ * finish performs the ordinary Sonic flush (its tail is then reused by
+ * finish); after a sealed finish it is a no-op.
+ *
+ * A stream that never calls sonicFixedBegin() behaves exactly as before.
+ * ----------------------------------------------------------------------- */
+
+/* Detailed outcome of sonicFixedFinish() / sonicFixedGetStatus(). */
+enum sonicFixedStatus {
+  /* Finish has not been called yet. */
+  SONIC_FIXED_STATUS_NOT_FINISHED = -1,
+  /* Sonic's natural output was already exactly targetFrames. */
+  SONIC_FIXED_STATUS_OK = 0,
+  /* Natural output was longer; (actual - target) surplus frames were cut. */
+  SONIC_FIXED_STATUS_TRUNCATED = 1,
+  /* Natural output was shorter; the deficit (<= maxSilenceFrames) was
+     filled with silence.  sonicFixedPaddingFrames() gives the count. */
+  SONIC_FIXED_STATUS_PADDED = 2,
+  /* Natural output was shorter and the deficit exceeds maxSilenceFrames.
+     The export is NOT complete; sonicFixedActualFrames() reports the real
+     Sonic length and sonicFixedTargetFrames() the demanded length. */
+  SONIC_FIXED_STATUS_TOO_SHORT = 3,
+  /* API misuse: NULL stream, stream not in fixed mode, or invalid arguments. */
+  SONIC_FIXED_STATUS_INVALID = 4,
+  /* Buffer allocation failed while flushing or padding. */
+  SONIC_FIXED_STATUS_IO_ERROR = 5
+};
+
+/* Enable fixed-length export on a fresh, never-written stream.
+   targetFrames must be positive and maxSilenceFrames non-negative.
+   Returns 1 on success, 0 if the arguments are invalid, fixed mode is
+   already enabled, or a non-empty write has already been accepted. */
+int sonicFixedBegin(sonicStream stream, int targetFrames,
+                    int maxSilenceFrames);
+/* Flush Sonic and resolve the tail to exactly the committed frame count.
+   Returns one of the SONIC_FIXED_STATUS_* codes.  Idempotent. */
+int sonicFixedFinish(sonicStream stream);
+/* Return the cached finish status (SONIC_FIXED_STATUS_NOT_FINISHED before
+   the first finish call, SONIC_FIXED_STATUS_INVALID for a NULL stream). */
+int sonicFixedGetStatus(sonicStream stream);
+/* Committed final frame count (the picture's frame budget). */
+int sonicFixedTargetFrames(sonicStream stream);
+/* Caller-provided maximum number of silence frames finish may append. */
+int sonicFixedMaxSilenceFrames(sonicStream stream);
+/* Frames already handed to the caller by read calls (all read formats
+   counted together). */
+int sonicFixedSentFrames(sonicStream stream);
+/* Frames the budgeted read path can still deliver now: the smaller of the
+   frames buffered in Sonic's output buffer and targetFrames - sentFrames.
+   Unlike sonicSamplesAvailable(), this never counts surplus frames that a
+   truncating finish will discard. */
+int sonicFixedPendingFrames(sonicStream stream);
+/* Sonic's natural total output length in frames after the final flush,
+   i.e. sent + buffered before tail resolution.  Valid after finish. */
+int sonicFixedActualFrames(sonicStream stream);
+/* Silence frames appended by a successful padded finish. */
+int sonicFixedPaddingFrames(sonicStream stream);
+/* Surplus frames removed by a successful truncating finish. */
+int sonicFixedTruncatedFrames(sonicStream stream);
+/* Non-zero once sonicFixedFinish() has run (success or terminal failure). */
+int sonicFixedIsFinished(sonicStream stream);
 /* Get the speed of the stream. */
 float sonicGetSpeed(sonicStream stream);
 /* Set the speed of the stream. */

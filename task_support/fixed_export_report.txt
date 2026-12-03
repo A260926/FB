@@ -1,0 +1,402 @@
+sonic.c:128:40: warning: unused parameter 'oldNum' [-Wunused-parameter]
+  128 | static void* sonicRealloc(void* p, int oldNum, int newNum, int size) {
+      |                                        ^
+sonic.c:326:36: warning: unused parameter 'stream' [-Wunused-parameter]
+  326 | int sonicGetChordPitch(sonicStream stream) { return 0; }
+      |                                    ^
+sonic.c:330:37: warning: unused parameter 'stream' [-Wunused-parameter]
+  330 | void sonicSetChordPitch(sonicStream stream, int useChordPitch) {}
+      |                                     ^
+sonic.c:330:49: warning: unused parameter 'useChordPitch' [-Wunused-parameter]
+  330 | void sonicSetChordPitch(sonicStream stream, int useChordPitch) {}
+      |                                                 ^
+sonic.c:1440:31: warning: unused parameter 'useChordPitch' [-Wunused-parameter]
+ 1440 |                           int useChordPitch, int sampleRate, int numChannels) {
+      |                               ^
+sonic.c:1459:31: warning: unused parameter 'useChordPitch' [-Wunused-parameter]
+ 1459 |                           int useChordPitch, int sampleRate, int numChannels) {
+      |                               ^
+6 warnings generated.
+sonic baseline input=4096 flushed=1
+sonic.c:128:40: warning: unused parameter 'oldNum' [-Wunused-parameter]
+  128 | static void* sonicRealloc(void* p, int oldNum, int newNum, int size) {
+      |                                        ^
+sonic.c:326:36: warning: unused parameter 'stream' [-Wunused-parameter]
+  326 | int sonicGetChordPitch(sonicStream stream) { return 0; }
+      |                                    ^
+sonic.c:330:37: warning: unused parameter 'stream' [-Wunused-parameter]
+  330 | void sonicSetChordPitch(sonicStream stream, int useChordPitch) {}
+      |                                     ^
+sonic.c:330:49: warning: unused parameter 'useChordPitch' [-Wunused-parameter]
+  330 | void sonicSetChordPitch(sonicStream stream, int useChordPitch) {}
+      |                                                 ^
+sonic.c:1440:31: warning: unused parameter 'useChordPitch' [-Wunused-parameter]
+ 1440 |                           int useChordPitch, int sampleRate, int numChannels) {
+      |                               ^
+sonic.c:1459:31: warning: unused parameter 'useChordPitch' [-Wunused-parameter]
+ 1459 |                           int useChordPitch, int sampleRate, int numChannels) {
+      |                               ^
+6 warnings generated.
+
+=== CONTRACT: sonicFixedBegin validation ===
+  begin/validation checks done
+
+=== CONTRACT: default mode still reads immediately ===
+  default pipeline: firstRead=29 total=2023 nonzero=1991 (OK)
+
+=== CONTRACT: Sonic settings preserved in fixed mode ===
+  settings: sr=22050 ch=2 speed=1.75 pitch=1.0 rate=1.0 volume=0.8 quality=1 survived; export frames=1200
+
+=== CONTRACT: empty input stream ===
+  empty stream: pad-to-budget and cap-failure paths defined
+
+=== CONTRACT: caller flush before fixed finish ===
+  caller-flush path: G=3114 T=3200 status=PADDED(2) collected=3200 prefix=MATCH
+
+=== CONTRACT: TOO_SHORT reports actual length, no fake success ===
+    SHORT step  1: writeCum=  512 queuedRaw=   40 budgetPending=   40 sent=    0 readStep=  40 collected=   40
+    SHORT step  2: writeCum= 1024 queuedRaw=  234 budgetPending=  234 sent=   40 readStep= 234 collected=  274
+    SHORT step  3: writeCum= 1536 queuedRaw=  273 budgetPending=  273 sent=  274 readStep= 273 collected=  547
+    SHORT step  4: writeCum= 2048 queuedRaw=  234 budgetPending=  234 sent=  547 readStep= 234 collected=  781
+    SHORT step  5: writeCum= 2560 queuedRaw=  273 budgetPending=  273 sent=  781 readStep= 273 collected= 1054
+    SHORT step  6: writeCum= 3072 queuedRaw=  240 budgetPending=  240 sent= 1054 readStep= 240 collected= 1294
+    SHORT step  7: writeCum= 3584 queuedRaw=  240 budgetPending=  240 sent= 1294 readStep= 240 collected= 1534
+    SHORT step  8: writeCum= 4096 queuedRaw=  280 budgetPending=  280 sent= 1534 readStep= 280 collected= 1814
+    SHORT step  9: writeCum= 4608 queuedRaw=  240 budgetPending=  240 sent= 1814 readStep= 240 collected= 2054
+    SHORT step 10: writeCum= 5120 queuedRaw=  280 budgetPending=  280 sent= 2054 readStep= 280 collected= 2334
+    SHORT step 11: writeCum= 5632 queuedRaw=  240 budgetPending=  240 sent= 2334 readStep= 240 collected= 2574
+    SHORT step 12: writeCum= 6144 queuedRaw=  240 budgetPending=  240 sent= 2574 readStep= 240 collected= 2814
+    SHORT step 13: writeCum= 6400 queuedRaw=  160 budgetPending=  160 sent= 2814 readStep= 160 collected= 2974
+  G=3114 T=8114 deficit=5000 cap=128 -> status=TOO_SHORT(3) actual=3114 padding=0 collected=3114
+  failure is terminal and reports the real length G=3114; a caller checking the status must not emit a T=8114 file
+
+=== CONTRACT: float write + float read formats ===
+  float path: status=PADDED(2) actual=4150 padding=3850 total=8000 pulseSurvived=1 zeroPad=1
+
+=== CONTRACT: unsigned-char stereo write + uchar read ===
+  uchar stereo: G=3113 T=3241 status=PADDED(2) total=3241 Lenergy=34825 Renergy=6933 LmarkerFrames=31 RmarkerFrames=4 prefix=BYTE-MATCH
+
+########################################################
+# CONFIG mono-pulse 16kHz 2.0x: ch=1 sr=16000 speed=2.00 pitch=1.00 rate=1.00
+########################################################
+  reference lengths: one-shot G_one=3113; chunk512 G_chunk=3114
+
+=== CASE oneshot-write / budget above G (pad +96) (ch=1 sr=16000) ===
+  reference natural G=3113 frames (0.1946 s); committed T=3209; silenceCap=4096
+  finish=PADDED(2)  actual=3113  padding=96  truncated=0  sentBeforeFinish=0
+  collected=3209 sentTotal=3209 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=2 rawQueuedMax=2966
+  byte-prefix comparison vs default Sonic: MATCH (3113 frames x 1 ch identical)
+  tail: appended 96 zero frames exactly at [G=3113, T=3209); last frame index 3208 is the picture tail
+    export mono pulse anchors (7):
+      #1 frame=  140 sample=  2500 t=  0.009s tailGap= 3069 frames (191.81 ms)
+      #2 frame=  530 sample=  6000 t=  0.033s tailGap= 2679 frames (167.44 ms)
+      #3 frame= 1270 sample= 10500 t=  0.079s tailGap= 1939 frames (121.19 ms)
+      #4 frame= 1660 sample=  8500 t=  0.104s tailGap= 1549 frames ( 96.81 ms)
+      #5 frame= 2010 sample=  5000 t=  0.126s tailGap= 1199 frames ( 74.94 ms)
+      #6 frame= 2400 sample= 23000 t=  0.150s tailGap=  809 frames ( 50.56 ms)
+      #7 frame= 2784 sample= 14300 t=  0.174s tailGap=  425 frames ( 26.56 ms)
+  WAV artifact: fixed_export_artifacts/mono16k_1_oneshot_pad.wav (3209 frames, 1 ch, 16000 Hz, 0.2006 s)
+    TRUNC step  1: writeCum=  512 queuedRaw=   40 budgetPending=   40 sent=    0 readStep=  40 collected=   40
+    TRUNC step  2: writeCum= 1024 queuedRaw=  234 budgetPending=  234 sent=   40 readStep= 234 collected=  274
+    TRUNC step  3: writeCum= 1536 queuedRaw=  273 budgetPending=  273 sent=  274 readStep= 273 collected=  547
+    TRUNC step  4: writeCum= 2048 queuedRaw=  234 budgetPending=  234 sent=  547 readStep= 234 collected=  781
+    TRUNC step  5: writeCum= 2560 queuedRaw=  273 budgetPending=  273 sent=  781 readStep= 273 collected= 1054
+    TRUNC step  6: writeCum= 3072 queuedRaw=  240 budgetPending=  240 sent= 1054 readStep= 240 collected= 1294
+    TRUNC step  7: writeCum= 3584 queuedRaw=  240 budgetPending=  240 sent= 1294 readStep= 240 collected= 1534
+    TRUNC step  8: writeCum= 4096 queuedRaw=  280 budgetPending=  280 sent= 1534 readStep= 280 collected= 1814
+    TRUNC step  9: writeCum= 4608 queuedRaw=  240 budgetPending=  240 sent= 1814 readStep= 240 collected= 2054
+    TRUNC step 10: writeCum= 5120 queuedRaw=  280 budgetPending=  280 sent= 2054 readStep= 280 collected= 2334
+    TRUNC step 11: writeCum= 5632 queuedRaw=  240 budgetPending=  240 sent= 2334 readStep= 240 collected= 2574
+    TRUNC step 12: writeCum= 6144 queuedRaw=  240 budgetPending=  240 sent= 2574 readStep= 240 collected= 2814
+    TRUNC step 13: writeCum= 6400 queuedRaw=  160 budgetPending=  160 sent= 2814 readStep= 160 collected= 2974
+
+=== CASE write-while-read / budget below G (cut -128) (ch=1 sr=16000) ===
+  reference natural G=3114 frames (0.1946 s); committed T=2986; silenceCap=0
+  finish=TRUNCATED(1)  actual=3114  padding=0  truncated=128  sentBeforeFinish=2974
+  collected=2986 sentTotal=2986 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=2 rawQueuedMax=280
+  byte-prefix comparison vs default Sonic: MATCH (2986 frames x 1 ch identical)
+  tail: cut 128 surplus frames beyond budget; export ends at frame T-1=2985
+    export mono pulse anchors (8):
+      #1 frame=  140 sample=  2820 t=  0.009s tailGap= 2846 frames (177.88 ms)
+      #2 frame=  530 sample=  3487 t=  0.033s tailGap= 2456 frames (153.50 ms)
+      #3 frame=  880 sample=  5923 t=  0.055s tailGap= 2106 frames (131.62 ms)
+      #4 frame= 1270 sample=  8400 t=  0.079s tailGap= 1716 frames (107.25 ms)
+      #5 frame= 1620 sample=  2550 t=  0.101s tailGap= 1366 frames ( 85.38 ms)
+      #6 frame= 2010 sample= 18000 t=  0.126s tailGap=  976 frames ( 61.00 ms)
+      #7 frame= 2400 sample=  8050 t=  0.150s tailGap=  586 frames ( 36.62 ms)
+      #8 frame= 2750 sample= 10400 t=  0.172s tailGap=  236 frames ( 14.75 ms)
+  WAV artifact: fixed_export_artifacts/mono16k_2_stream_trunc.wav (2986 frames, 1 ch, 16000 Hz, 0.1866 s)
+    PAD step  1: writeCum=  512 queuedRaw=   40 budgetPending=   40 sent=    0 readStep=  40 collected=   40
+    PAD step  2: writeCum= 1024 queuedRaw=  234 budgetPending=  234 sent=   40 readStep= 234 collected=  274
+    PAD step  3: writeCum= 1536 queuedRaw=  273 budgetPending=  273 sent=  274 readStep= 273 collected=  547
+    PAD step  4: writeCum= 2048 queuedRaw=  234 budgetPending=  234 sent=  547 readStep= 234 collected=  781
+    PAD step  5: writeCum= 2560 queuedRaw=  273 budgetPending=  273 sent=  781 readStep= 273 collected= 1054
+    PAD step  6: writeCum= 3072 queuedRaw=  240 budgetPending=  240 sent= 1054 readStep= 240 collected= 1294
+    PAD step  7: writeCum= 3584 queuedRaw=  240 budgetPending=  240 sent= 1294 readStep= 240 collected= 1534
+    PAD step  8: writeCum= 4096 queuedRaw=  280 budgetPending=  280 sent= 1534 readStep= 280 collected= 1814
+    PAD step  9: writeCum= 4608 queuedRaw=  240 budgetPending=  240 sent= 1814 readStep= 240 collected= 2054
+    PAD step 10: writeCum= 5120 queuedRaw=  280 budgetPending=  280 sent= 2054 readStep= 280 collected= 2334
+    PAD step 11: writeCum= 5632 queuedRaw=  240 budgetPending=  240 sent= 2334 readStep= 240 collected= 2574
+    PAD step 12: writeCum= 6144 queuedRaw=  240 budgetPending=  240 sent= 2574 readStep= 240 collected= 2814
+    PAD step 13: writeCum= 6400 queuedRaw=  160 budgetPending=  160 sent= 2814 readStep= 160 collected= 2974
+
+=== CASE write-while-read / budget above G (pad +160, finish x3) (ch=1 sr=16000) ===
+  reference natural G=3114 frames (0.1946 s); committed T=3274; silenceCap=4096
+  finish=PADDED(2)  actual=3114  padding=160  truncated=0  sentBeforeFinish=2974
+  collected=3274 sentTotal=3274 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=3 rawQueuedMax=280
+  byte-prefix comparison vs default Sonic: MATCH (3114 frames x 1 ch identical)
+  tail: appended 160 zero frames exactly at [G=3114, T=3274); last frame index 3273 is the picture tail
+    export mono pulse anchors (8):
+      #1 frame=  140 sample=  2820 t=  0.009s tailGap= 3134 frames (195.88 ms)
+      #2 frame=  530 sample=  3487 t=  0.033s tailGap= 2744 frames (171.50 ms)
+      #3 frame=  880 sample=  5923 t=  0.055s tailGap= 2394 frames (149.62 ms)
+      #4 frame= 1270 sample=  8400 t=  0.079s tailGap= 2004 frames (125.25 ms)
+      #5 frame= 1620 sample=  2550 t=  0.101s tailGap= 1654 frames (103.38 ms)
+      #6 frame= 2010 sample= 18000 t=  0.126s tailGap= 1264 frames ( 79.00 ms)
+      #7 frame= 2400 sample=  8050 t=  0.150s tailGap=  874 frames ( 54.62 ms)
+      #8 frame= 2750 sample= 10400 t=  0.172s tailGap=  524 frames ( 32.75 ms)
+  WAV artifact: fixed_export_artifacts/mono16k_3_stream_pad.wav (3274 frames, 1 ch, 16000 Hz, 0.2046 s)
+    TINY step  1: writeCum=  512 queuedRaw=   40 budgetPending=   40 sent=    0 readStep=  40 collected=   40
+    TINY step  2: writeCum= 1024 queuedRaw=  234 budgetPending=  200 sent=   40 readStep= 200 collected=  240
+    TINY step  3: writeCum= 1536 queuedRaw=  307 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step  4: writeCum= 2048 queuedRaw=  541 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step  5: writeCum= 2560 queuedRaw=  814 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step  6: writeCum= 3072 queuedRaw= 1054 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step  7: writeCum= 3584 queuedRaw= 1294 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step  8: writeCum= 4096 queuedRaw= 1574 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step  9: writeCum= 4608 queuedRaw= 1814 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step 10: writeCum= 5120 queuedRaw= 2094 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step 11: writeCum= 5632 queuedRaw= 2334 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step 12: writeCum= 6144 queuedRaw= 2574 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+    TINY step 13: writeCum= 6400 queuedRaw= 2734 budgetPending=    0 sent=  240 readStep=   0 collected=  240
+
+=== CASE tiny budget with queued output (heavy truncation) (ch=1 sr=16000) ===
+  reference natural G=3114 frames (0.1946 s); committed T=240; silenceCap=0
+  finish=TRUNCATED(1)  actual=3114  padding=0  truncated=2874  sentBeforeFinish=240
+  collected=240 sentTotal=240 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=1 rawQueuedMax=2734
+  byte-prefix comparison vs default Sonic: MATCH (240 frames x 1 ch identical)
+  tail: cut 2874 surplus frames beyond budget; export ends at frame T-1=239
+    export mono pulse anchors (1):
+      #1 frame=  140 sample=  2820 t=  0.009s tailGap=  100 frames (  6.25 ms)
+  WAV artifact: fixed_export_artifacts/mono16k_4_tiny_budget.wav (240 frames, 1 ch, 16000 Hz, 0.0150 s)
+
+########################################################
+# CONFIG stereo-LR-different 16kHz 2.0x: ch=2 sr=16000 speed=2.00 pitch=1.00 rate=1.00
+########################################################
+  reference lengths: one-shot G_one=3113; chunk512 G_chunk=3114
+
+=== CASE oneshot-write / budget above G (pad +96) (ch=2 sr=16000) ===
+  reference natural G=3113 frames (0.1946 s); committed T=3209; silenceCap=4096
+  finish=PADDED(2)  actual=3113  padding=96  truncated=0  sentBeforeFinish=0
+  collected=3209 sentTotal=3209 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=2 rawQueuedMax=2960
+  byte-prefix comparison vs default Sonic: MATCH (3113 frames x 2 ch identical)
+  tail: appended 96 zero frames exactly at [G=3113, T=3209); last frame index 3208 is the picture tail
+    export L (positive markers) anchors (8):
+      #1 frame=  130 sample=  4500 t=  0.008s tailGap= 3079 frames (192.44 ms)  L=  4500 R=     0
+      #2 frame=  530 sample=  6375 t=  0.033s tailGap= 2679 frames (167.44 ms)  L=  6375 R=     0
+      #3 frame=  930 sample=  8250 t=  0.058s tailGap= 2279 frames (142.44 ms)  L=  8250 R=     0
+      #4 frame= 1330 sample= 10125 t=  0.083s tailGap= 1879 frames (117.44 ms)  L= 10125 R=     0
+      #5 frame= 1730 sample= 12000 t=  0.108s tailGap= 1479 frames ( 92.44 ms)  L= 12000 R=     0
+      #6 frame= 2130 sample= 13875 t=  0.133s tailGap= 1079 frames ( 67.44 ms)  L= 13875 R=     0
+      #7 frame= 2530 sample= 15750 t=  0.158s tailGap=  679 frames ( 42.44 ms)  L= 15750 R=     0
+      #8 frame= 2930 sample= 17625 t=  0.183s tailGap=  279 frames ( 17.44 ms)  L= 17625 R=     0
+    export R (negative markers) anchors (1):
+      #1 frame= 3000 sample=-14214 t=  0.188s tailGap=  209 frames ( 13.06 ms)  L=     0 R=-14214
+  channel separation: worst |R| near L anchors = 0/32767 (0.00%); worst |L| near R anchors = 0/32767 (0.00%)
+  WAV artifact: fixed_export_artifacts/stereo16k_1_oneshot_pad.wav (3209 frames, 2 ch, 16000 Hz, 0.2006 s)
+    TRUNC step  1: writeCum=  512 queuedRaw=   40 budgetPending=   40 sent=    0 readStep=  40 collected=   40
+    TRUNC step  2: writeCum= 1024 queuedRaw=  234 budgetPending=  234 sent=   40 readStep= 234 collected=  274
+    TRUNC step  3: writeCum= 1536 queuedRaw=  273 budgetPending=  273 sent=  274 readStep= 273 collected=  547
+    TRUNC step  4: writeCum= 2048 queuedRaw=  234 budgetPending=  234 sent=  547 readStep= 234 collected=  781
+    TRUNC step  5: writeCum= 2560 queuedRaw=  273 budgetPending=  273 sent=  781 readStep= 273 collected= 1054
+    TRUNC step  6: writeCum= 3072 queuedRaw=  240 budgetPending=  240 sent= 1054 readStep= 240 collected= 1294
+    TRUNC step  7: writeCum= 3584 queuedRaw=  240 budgetPending=  240 sent= 1294 readStep= 240 collected= 1534
+    TRUNC step  8: writeCum= 4096 queuedRaw=  280 budgetPending=  280 sent= 1534 readStep= 280 collected= 1814
+    TRUNC step  9: writeCum= 4608 queuedRaw=  240 budgetPending=  240 sent= 1814 readStep= 240 collected= 2054
+    TRUNC step 10: writeCum= 5120 queuedRaw=  280 budgetPending=  280 sent= 2054 readStep= 280 collected= 2334
+    TRUNC step 11: writeCum= 5632 queuedRaw=  240 budgetPending=  240 sent= 2334 readStep= 240 collected= 2574
+    TRUNC step 12: writeCum= 6144 queuedRaw=  240 budgetPending=  240 sent= 2574 readStep= 240 collected= 2814
+    TRUNC step 13: writeCum= 6400 queuedRaw=  160 budgetPending=  160 sent= 2814 readStep= 160 collected= 2974
+
+=== CASE write-while-read / budget below G (cut -128) (ch=2 sr=16000) ===
+  reference natural G=3114 frames (0.1946 s); committed T=2986; silenceCap=0
+  finish=TRUNCATED(1)  actual=3114  padding=0  truncated=128  sentBeforeFinish=2974
+  collected=2986 sentTotal=2986 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=2 rawQueuedMax=280
+  byte-prefix comparison vs default Sonic: MATCH (2986 frames x 2 ch identical)
+  tail: cut 128 surplus frames beyond budget; export ends at frame T-1=2985
+    export L (positive markers) anchors (2):
+      #1 frame=  130 sample=  4153 t=  0.008s tailGap= 2856 frames (178.50 ms)  L=  4153 R=     0
+      #2 frame=  530 sample=  3705 t=  0.033s tailGap= 2456 frames (153.50 ms)  L=  3705 R=     0
+    export R (negative markers) anchors (6):
+      #1 frame=  680 sample= -2748 t=  0.043s tailGap= 2306 frames (144.12 ms)  L=     0 R= -2748
+      #2 frame= 1080 sample= -5785 t=  0.068s tailGap= 1906 frames (119.12 ms)  L=     0 R= -5785
+      #3 frame= 1480 sample= -7215 t=  0.092s tailGap= 1506 frames ( 94.12 ms)  L=     0 R= -7215
+      #4 frame= 1880 sample= -8645 t=  0.117s tailGap= 1106 frames ( 69.12 ms)  L=     0 R= -8645
+      #5 frame= 2280 sample=-10075 t=  0.142s tailGap=  706 frames ( 44.12 ms)  L=     0 R=-10075
+      #6 frame= 2680 sample=-11505 t=  0.168s tailGap=  306 frames ( 19.12 ms)  L=     0 R=-11505
+  channel separation: worst |R| near L anchors = 0/32767 (0.00%); worst |L| near R anchors = 0/32767 (0.00%)
+  WAV artifact: fixed_export_artifacts/stereo16k_2_stream_trunc.wav (2986 frames, 2 ch, 16000 Hz, 0.1866 s)
+    PAD step  1: writeCum=  512 queuedRaw=   40 budgetPending=   40 sent=    0 readStep=  40 collected=   40
+    PAD step  2: writeCum= 1024 queuedRaw=  234 budgetPending=  234 sent=   40 readStep= 234 collected=  274
+    PAD step  3: writeCum= 1536 queuedRaw=  273 budgetPending=  273 sent=  274 readStep= 273 collected=  547
+    PAD step  4: writeCum= 2048 queuedRaw=  234 budgetPending=  234 sent=  547 readStep= 234 collected=  781
+    PAD step  5: writeCum= 2560 queuedRaw=  273 budgetPending=  273 sent=  781 readStep= 273 collected= 1054
+    PAD step  6: writeCum= 3072 queuedRaw=  240 budgetPending=  240 sent= 1054 readStep= 240 collected= 1294
+    PAD step  7: writeCum= 3584 queuedRaw=  240 budgetPending=  240 sent= 1294 readStep= 240 collected= 1534
+    PAD step  8: writeCum= 4096 queuedRaw=  280 budgetPending=  280 sent= 1534 readStep= 280 collected= 1814
+    PAD step  9: writeCum= 4608 queuedRaw=  240 budgetPending=  240 sent= 1814 readStep= 240 collected= 2054
+    PAD step 10: writeCum= 5120 queuedRaw=  280 budgetPending=  280 sent= 2054 readStep= 280 collected= 2334
+    PAD step 11: writeCum= 5632 queuedRaw=  240 budgetPending=  240 sent= 2334 readStep= 240 collected= 2574
+    PAD step 12: writeCum= 6144 queuedRaw=  240 budgetPending=  240 sent= 2574 readStep= 240 collected= 2814
+    PAD step 13: writeCum= 6400 queuedRaw=  160 budgetPending=  160 sent= 2814 readStep= 160 collected= 2974
+
+=== CASE write-while-read / budget above G (pad +160, finish x3) (ch=2 sr=16000) ===
+  reference natural G=3114 frames (0.1946 s); committed T=3274; silenceCap=4096
+  finish=PADDED(2)  actual=3114  padding=160  truncated=0  sentBeforeFinish=2974
+  collected=3274 sentTotal=3274 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=3 rawQueuedMax=280
+  byte-prefix comparison vs default Sonic: MATCH (3114 frames x 2 ch identical)
+  tail: appended 160 zero frames exactly at [G=3114, T=3274); last frame index 3273 is the picture tail
+    export L (positive markers) anchors (2):
+      #1 frame=  130 sample=  4153 t=  0.008s tailGap= 3144 frames (196.50 ms)  L=  4153 R=     0
+      #2 frame=  530 sample=  3705 t=  0.033s tailGap= 2744 frames (171.50 ms)  L=  3705 R=     0
+    export R (negative markers) anchors (6):
+      #1 frame=  680 sample= -2748 t=  0.043s tailGap= 2594 frames (162.12 ms)  L=     0 R= -2748
+      #2 frame= 1080 sample= -5785 t=  0.068s tailGap= 2194 frames (137.12 ms)  L=     0 R= -5785
+      #3 frame= 1480 sample= -7215 t=  0.092s tailGap= 1794 frames (112.12 ms)  L=     0 R= -7215
+      #4 frame= 1880 sample= -8645 t=  0.117s tailGap= 1394 frames ( 87.12 ms)  L=     0 R= -8645
+      #5 frame= 2280 sample=-10075 t=  0.142s tailGap=  994 frames ( 62.12 ms)  L=     0 R=-10075
+      #6 frame= 2680 sample=-11505 t=  0.168s tailGap=  594 frames ( 37.12 ms)  L=     0 R=-11505
+  channel separation: worst |R| near L anchors = 0/32767 (0.00%); worst |L| near R anchors = 0/32767 (0.00%)
+  WAV artifact: fixed_export_artifacts/stereo16k_3_stream_pad.wav (3274 frames, 2 ch, 16000 Hz, 0.2046 s)
+    TINY step  1: writeCum=  512 queuedRaw=   40 budgetPending=   40 sent=    0 readStep=  40 collected=   40
+    TINY step  2: writeCum= 1024 queuedRaw=  234 budgetPending=  234 sent=   40 readStep= 234 collected=  274
+    TINY step  3: writeCum= 1536 queuedRaw=  273 budgetPending=   46 sent=  274 readStep=  46 collected=  320
+    TINY step  4: writeCum= 2048 queuedRaw=  461 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  5: writeCum= 2560 queuedRaw=  734 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  6: writeCum= 3072 queuedRaw=  974 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  7: writeCum= 3584 queuedRaw= 1214 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  8: writeCum= 4096 queuedRaw= 1494 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  9: writeCum= 4608 queuedRaw= 1734 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 10: writeCum= 5120 queuedRaw= 2014 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 11: writeCum= 5632 queuedRaw= 2254 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 12: writeCum= 6144 queuedRaw= 2494 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 13: writeCum= 6400 queuedRaw= 2654 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+
+=== CASE tiny budget with queued output (heavy truncation) (ch=2 sr=16000) ===
+  reference natural G=3114 frames (0.1946 s); committed T=320; silenceCap=0
+  finish=TRUNCATED(1)  actual=3114  padding=0  truncated=2794  sentBeforeFinish=320
+  collected=320 sentTotal=320 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=1 rawQueuedMax=2654
+  byte-prefix comparison vs default Sonic: MATCH (320 frames x 2 ch identical)
+  tail: cut 2794 surplus frames beyond budget; export ends at frame T-1=319
+    export L (positive markers) anchors (1):
+      #1 frame=  130 sample=  4153 t=  0.008s tailGap=  190 frames ( 11.88 ms)  L=  4153 R=     0
+    export R (negative markers) anchors (0):
+  channel separation: worst |R| near L anchors = 0/32767 (0.00%); worst |L| near R anchors = 0/32767 (0.00%)
+  WAV artifact: fixed_export_artifacts/stereo16k_4_tiny_budget.wav (320 frames, 2 ch, 16000 Hz, 0.0200 s)
+
+########################################################
+# CONFIG mono-pulse 22050Hz 1.25x: ch=1 sr=22050 speed=1.25 pitch=1.00 rate=1.00
+########################################################
+  reference lengths: one-shot G_one=4944; chunk512 G_chunk=4944
+
+=== CASE oneshot-write / budget above G (pad +96) (ch=1 sr=22050) ===
+  reference natural G=4944 frames (0.2242 s); committed T=5040; silenceCap=4096
+  finish=PADDED(2)  actual=4944  padding=96  truncated=0  sentBeforeFinish=0
+  collected=5040 sentTotal=5040 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=2 rawQueuedMax=4620
+  byte-prefix comparison vs default Sonic: MATCH (4944 frames x 1 ch identical)
+  tail: appended 96 zero frames exactly at [G=4944, T=5040); last frame index 5039 is the picture tail
+    export mono pulse anchors (7):
+      #1 frame=  245 sample=  2818 t=  0.011s tailGap= 4795 frames (217.46 ms)
+      #2 frame=  830 sample=  8000 t=  0.038s tailGap= 4210 frames (190.93 ms)
+      #3 frame= 1415 sample= 11000 t=  0.064s tailGap= 3625 frames (164.40 ms)
+      #4 frame= 2000 sample=  5090 t=  0.091s tailGap= 3040 frames (137.87 ms)
+      #5 frame= 2640 sample= 17000 t=  0.120s tailGap= 2400 frames (108.84 ms)
+      #6 frame= 3225 sample= 20000 t=  0.146s tailGap= 1815 frames ( 82.31 ms)
+      #7 frame= 3810 sample= 23000 t=  0.173s tailGap= 1230 frames ( 55.78 ms)
+  WAV artifact: fixed_export_artifacts/mono22k_1_oneshot_pad.wav (5040 frames, 1 ch, 22050 Hz, 0.2286 s)
+    TRUNC step  1: writeCum=  512 queuedRaw=    0 budgetPending=    0 sent=    0 readStep=   0 collected=    0
+    TRUNC step  2: writeCum= 1024 queuedRaw=  276 budgetPending=  276 sent=    0 readStep= 276 collected=  276
+    TRUNC step  3: writeCum= 1536 queuedRaw=  439 budgetPending=  439 sent=  276 readStep= 439 collected=  715
+    TRUNC step  4: writeCum= 2048 queuedRaw=  385 budgetPending=  385 sent=  715 readStep= 385 collected= 1100
+    TRUNC step  5: writeCum= 2560 queuedRaw=  440 budgetPending=  440 sent= 1100 readStep= 440 collected= 1540
+    TRUNC step  6: writeCum= 3072 queuedRaw=  440 budgetPending=  440 sent= 1540 readStep= 440 collected= 1980
+    TRUNC step  7: writeCum= 3584 queuedRaw=  440 budgetPending=  440 sent= 1980 readStep= 440 collected= 2420
+    TRUNC step  8: writeCum= 4096 queuedRaw=  440 budgetPending=  440 sent= 2420 readStep= 440 collected= 2860
+    TRUNC step  9: writeCum= 4608 queuedRaw=  275 budgetPending=  275 sent= 2860 readStep= 275 collected= 3135
+    TRUNC step 10: writeCum= 5120 queuedRaw=  440 budgetPending=  440 sent= 3135 readStep= 440 collected= 3575
+    TRUNC step 11: writeCum= 5632 queuedRaw=  440 budgetPending=  440 sent= 3575 readStep= 440 collected= 4015
+    TRUNC step 12: writeCum= 6144 queuedRaw=  385 budgetPending=  385 sent= 4015 readStep= 385 collected= 4400
+    TRUNC step 13: writeCum= 6400 queuedRaw=  220 budgetPending=  220 sent= 4400 readStep= 220 collected= 4620
+
+=== CASE write-while-read / budget below G (cut -128) (ch=1 sr=22050) ===
+  reference natural G=4944 frames (0.2242 s); committed T=4816; silenceCap=0
+  finish=TRUNCATED(1)  actual=4944  padding=0  truncated=128  sentBeforeFinish=4620
+  collected=4816 sentTotal=4816 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=2 rawQueuedMax=440
+  byte-prefix comparison vs default Sonic: MATCH (4816 frames x 1 ch identical)
+  tail: cut 128 surplus frames beyond budget; export ends at frame T-1=4815
+    export mono pulse anchors (7):
+      #1 frame=  245 sample=  2818 t=  0.011s tailGap= 4571 frames (207.30 ms)
+      #2 frame=  830 sample=  8000 t=  0.038s tailGap= 3986 frames (180.77 ms)
+      #3 frame= 1415 sample= 11000 t=  0.064s tailGap= 3401 frames (154.24 ms)
+      #4 frame= 2000 sample=  5090 t=  0.091s tailGap= 2816 frames (127.71 ms)
+      #5 frame= 2640 sample= 17000 t=  0.120s tailGap= 2176 frames ( 98.68 ms)
+      #6 frame= 3225 sample= 20000 t=  0.146s tailGap= 1591 frames ( 72.15 ms)
+      #7 frame= 3810 sample= 23000 t=  0.173s tailGap= 1006 frames ( 45.62 ms)
+  WAV artifact: fixed_export_artifacts/mono22k_2_stream_trunc.wav (4816 frames, 1 ch, 22050 Hz, 0.2184 s)
+    PAD step  1: writeCum=  512 queuedRaw=    0 budgetPending=    0 sent=    0 readStep=   0 collected=    0
+    PAD step  2: writeCum= 1024 queuedRaw=  276 budgetPending=  276 sent=    0 readStep= 276 collected=  276
+    PAD step  3: writeCum= 1536 queuedRaw=  439 budgetPending=  439 sent=  276 readStep= 439 collected=  715
+    PAD step  4: writeCum= 2048 queuedRaw=  385 budgetPending=  385 sent=  715 readStep= 385 collected= 1100
+    PAD step  5: writeCum= 2560 queuedRaw=  440 budgetPending=  440 sent= 1100 readStep= 440 collected= 1540
+    PAD step  6: writeCum= 3072 queuedRaw=  440 budgetPending=  440 sent= 1540 readStep= 440 collected= 1980
+    PAD step  7: writeCum= 3584 queuedRaw=  440 budgetPending=  440 sent= 1980 readStep= 440 collected= 2420
+    PAD step  8: writeCum= 4096 queuedRaw=  440 budgetPending=  440 sent= 2420 readStep= 440 collected= 2860
+    PAD step  9: writeCum= 4608 queuedRaw=  275 budgetPending=  275 sent= 2860 readStep= 275 collected= 3135
+    PAD step 10: writeCum= 5120 queuedRaw=  440 budgetPending=  440 sent= 3135 readStep= 440 collected= 3575
+    PAD step 11: writeCum= 5632 queuedRaw=  440 budgetPending=  440 sent= 3575 readStep= 440 collected= 4015
+    PAD step 12: writeCum= 6144 queuedRaw=  385 budgetPending=  385 sent= 4015 readStep= 385 collected= 4400
+    PAD step 13: writeCum= 6400 queuedRaw=  220 budgetPending=  220 sent= 4400 readStep= 220 collected= 4620
+
+=== CASE write-while-read / budget above G (pad +160, finish x3) (ch=1 sr=22050) ===
+  reference natural G=4944 frames (0.2242 s); committed T=5104; silenceCap=4096
+  finish=PADDED(2)  actual=4944  padding=160  truncated=0  sentBeforeFinish=4620
+  collected=5104 sentTotal=5104 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=3 rawQueuedMax=440
+  byte-prefix comparison vs default Sonic: MATCH (4944 frames x 1 ch identical)
+  tail: appended 160 zero frames exactly at [G=4944, T=5104); last frame index 5103 is the picture tail
+    export mono pulse anchors (7):
+      #1 frame=  245 sample=  2818 t=  0.011s tailGap= 4859 frames (220.36 ms)
+      #2 frame=  830 sample=  8000 t=  0.038s tailGap= 4274 frames (193.83 ms)
+      #3 frame= 1415 sample= 11000 t=  0.064s tailGap= 3689 frames (167.30 ms)
+      #4 frame= 2000 sample=  5090 t=  0.091s tailGap= 3104 frames (140.77 ms)
+      #5 frame= 2640 sample= 17000 t=  0.120s tailGap= 2464 frames (111.75 ms)
+      #6 frame= 3225 sample= 20000 t=  0.146s tailGap= 1879 frames ( 85.22 ms)
+      #7 frame= 3810 sample= 23000 t=  0.173s tailGap= 1294 frames ( 58.68 ms)
+  WAV artifact: fixed_export_artifacts/mono22k_3_stream_pad.wav (5104 frames, 1 ch, 22050 Hz, 0.2315 s)
+    TINY step  1: writeCum=  512 queuedRaw=    0 budgetPending=    0 sent=    0 readStep=   0 collected=    0
+    TINY step  2: writeCum= 1024 queuedRaw=  276 budgetPending=  276 sent=    0 readStep= 276 collected=  276
+    TINY step  3: writeCum= 1536 queuedRaw=  439 budgetPending=   44 sent=  276 readStep=  44 collected=  320
+    TINY step  4: writeCum= 2048 queuedRaw=  780 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  5: writeCum= 2560 queuedRaw= 1220 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  6: writeCum= 3072 queuedRaw= 1660 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  7: writeCum= 3584 queuedRaw= 2100 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  8: writeCum= 4096 queuedRaw= 2540 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step  9: writeCum= 4608 queuedRaw= 2815 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 10: writeCum= 5120 queuedRaw= 3255 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 11: writeCum= 5632 queuedRaw= 3695 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 12: writeCum= 6144 queuedRaw= 4080 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+    TINY step 13: writeCum= 6400 queuedRaw= 4300 budgetPending=    0 sent=  320 readStep=   0 collected=  320
+
+=== CASE tiny budget with queued output (heavy truncation) (ch=1 sr=22050) ===
+  reference natural G=4944 frames (0.2242 s); committed T=320; silenceCap=0
+  finish=TRUNCATED(1)  actual=4944  padding=0  truncated=4624  sentBeforeFinish=320
+  collected=320 sentTotal=320 pendingAfterDrain=0 zeroReadsAfterDrain=0 finishCalls=1 rawQueuedMax=4300
+  byte-prefix comparison vs default Sonic: MATCH (320 frames x 1 ch identical)
+  tail: cut 4624 surplus frames beyond budget; export ends at frame T-1=319
+    export mono pulse anchors (1):
+      #1 frame=  245 sample=  2818 t=  0.011s tailGap=   75 frames (  3.40 ms)
+  WAV artifact: fixed_export_artifacts/mono22k_4_tiny_budget.wav (320 frames, 1 ch, 22050 Hz, 0.0145 s)
+
+########################################################
+# SUMMARY: 253 checks, 0 failures
+# Artifacts (WAV) directory: fixed_export_artifacts
+########################################################

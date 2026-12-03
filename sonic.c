@@ -232,6 +232,25 @@ struct sonicStreamStruct {
   int sampleRate;
   int prevPeriod;
   int prevMinDiff;
+  /* Fixed-length export mode state.  All frame counts are per-channel
+     frames (one frame = numChannels interleaved short values).  The mode is
+     opt-in via sonicFixedBegin(); with fixedMode == 0 none of the read/write
+     paths change behavior. */
+  int fixedMode;
+  int fixedFinished;
+  int fixedStatus;
+  int fixedTargetFrames;
+  int fixedMaxSilenceFrames;
+  int fixedSentFrames;
+  int fixedActualFrames;
+  int fixedPaddingFrames;
+  int fixedTruncatedFrames;
+  /* Set once a non-empty write has been accepted, so fixed mode can only be
+     committed before the stream starts. */
+  int writeStarted;
+  /* Set by the flush core once it has run successfully, so a finish call after
+     a caller-driven sonicFlushStream() does not flush twice. */
+  int flushPerformed;
 };
 
 /* Attach user data to the stream. */
@@ -552,7 +571,9 @@ static int addUnsignedCharSamplesToInputBuffer(sonicStream stream,
   }
   buffer = stream->inputBuffer + stream->numInputSamples * stream->numChannels;
   while (count--) {
-    *buffer++ = (*samples++ - 128) << 8;
+    /* Multiply rather than shift: left-shifting a negative centered byte is
+       undefined behavior in C, while the scaled value is identical. */
+    *buffer++ = (short)((int)(*samples++ - 128) * 256);
   }
   updateNumInputSamples(stream, numSamples);
   return 1;
@@ -598,21 +619,45 @@ static int copyToOutput(sonicStream stream, short* samples, int numSamples) {
   return 1;
 }
 
+/* Cap a read request so fixed-length mode never releases frames beyond the
+   committed target.  In default mode the request passes through unchanged.
+   The returned value is a frame count, exactly like maxSamples. */
+static int fixedReadBudget(sonicStream stream, int maxSamples) {
+  int allowed;
+
+  if (!stream->fixedMode) {
+    return maxSamples;
+  }
+  allowed = stream->fixedTargetFrames - stream->fixedSentFrames;
+  if (allowed < 0) {
+    allowed = 0;
+  }
+  return maxSamples < allowed ? maxSamples : allowed;
+}
+
+/* Account for frames delivered by a read call. */
+static void fixedAccountRead(sonicStream stream, int numFrames) {
+  if (stream->fixedMode && numFrames > 0) {
+    stream->fixedSentFrames += numFrames;
+  }
+}
+
 /* Read data out of the stream.  Sometimes no data will be available, and zero
    is returned, which is not an error condition. */
 int sonicReadFloatFromStream(sonicStream stream, float* samples,
                              int maxSamples) {
+  int readMax = fixedReadBudget(stream, maxSamples);
   int numSamples = stream->numOutputSamples;
   int remainingSamples = 0;
   short* buffer;
   int count;
 
-  if (numSamples == 0) {
+  if (numSamples == 0 || readMax <= 0) {
     return 0;
   }
-  if (numSamples > maxSamples) {
-    remainingSamples = numSamples - maxSamples;
-    numSamples = maxSamples;
+  if (numSamples > readMax) {
+    remainingSamples = numSamples - readMax;
+    numSamples = readMax;
   }
   buffer = stream->outputBuffer;
   count = numSamples * stream->numChannels;
@@ -625,6 +670,7 @@ int sonicReadFloatFromStream(sonicStream stream, float* samples,
             remainingSamples * sizeof(short) * stream->numChannels);
   }
   stream->numOutputSamples = remainingSamples;
+  fixedAccountRead(stream, numSamples);
   return numSamples;
 }
 
@@ -632,15 +678,16 @@ int sonicReadFloatFromStream(sonicStream stream, float* samples,
    zero is returned, which is not an error condition. */
 int sonicReadShortFromStream(sonicStream stream, short* samples,
                              int maxSamples) {
+  int readMax = fixedReadBudget(stream, maxSamples);
   int numSamples = stream->numOutputSamples;
   int remainingSamples = 0;
 
-  if (numSamples == 0) {
+  if (numSamples == 0 || readMax <= 0) {
     return 0;
   }
-  if (numSamples > maxSamples) {
-    remainingSamples = numSamples - maxSamples;
-    numSamples = maxSamples;
+  if (numSamples > readMax) {
+    remainingSamples = numSamples - readMax;
+    numSamples = readMax;
   }
   memcpy(samples, stream->outputBuffer,
          numSamples * sizeof(short) * stream->numChannels);
@@ -650,6 +697,7 @@ int sonicReadShortFromStream(sonicStream stream, short* samples,
             remainingSamples * sizeof(short) * stream->numChannels);
   }
   stream->numOutputSamples = remainingSamples;
+  fixedAccountRead(stream, numSamples);
   return numSamples;
 }
 
@@ -657,17 +705,18 @@ int sonicReadShortFromStream(sonicStream stream, short* samples,
    available, and zero is returned, which is not an error condition. */
 int sonicReadUnsignedCharFromStream(sonicStream stream, unsigned char* samples,
                                     int maxSamples) {
+  int readMax = fixedReadBudget(stream, maxSamples);
   int numSamples = stream->numOutputSamples;
   int remainingSamples = 0;
   short* buffer;
   int count;
 
-  if (numSamples == 0) {
+  if (numSamples == 0 || readMax <= 0) {
     return 0;
   }
-  if (numSamples > maxSamples) {
-    remainingSamples = numSamples - maxSamples;
-    numSamples = maxSamples;
+  if (numSamples > readMax) {
+    remainingSamples = numSamples - readMax;
+    numSamples = readMax;
   }
   buffer = stream->outputBuffer;
   count = numSamples * stream->numChannels;
@@ -680,13 +729,13 @@ int sonicReadUnsignedCharFromStream(sonicStream stream, unsigned char* samples,
             remainingSamples * sizeof(short) * stream->numChannels);
   }
   stream->numOutputSamples = remainingSamples;
+  fixedAccountRead(stream, numSamples);
   return numSamples;
 }
 
-/* Force the sonic stream to generate output using whatever data it currently
-   has.  No extra delay will be added to the output, but flushing in the middle
-   of words could introduce distortion. */
-int sonicFlushStream(sonicStream stream) {
+/* Core of sonicFlushStream(), shared with the fixed-length finish path so a
+   finish after a caller-driven flush does not add the flush silence twice. */
+static int flushStreamCore(sonicStream stream) {
   int maxRequired = stream->maxRequired;
   int remainingSamples = stream->numInputSamples;
   float speed = stream->speed / stream->pitch;
@@ -714,12 +763,179 @@ int sonicFlushStream(sonicStream stream) {
   stream->inputPlayTime = 0.0f;
   stream->timeError = 0.0f;
   stream->numPitchSamples = 0;
+  stream->flushPerformed = 1;
   return 1;
+}
+
+/* Force the sonic stream to generate output using whatever data it currently
+   has.  No extra delay will be added to the output, but flushing in the middle
+   of words could introduce distortion.  In fixed-length mode after
+   sonicFixedFinish() has sealed the export this is a no-op, so a late flush
+   cannot append beyond the committed frame budget. */
+int sonicFlushStream(sonicStream stream) {
+  if (stream->fixedMode && stream->fixedFinished) {
+    return 1;
+  }
+  return flushStreamCore(stream);
 }
 
 /* Return the number of samples in the output buffer */
 int sonicSamplesAvailable(sonicStream stream) {
   return stream->numOutputSamples;
+}
+
+/* Enable fixed-length export mode.  See sonic.h for the contract. */
+int sonicFixedBegin(sonicStream stream, int targetFrames,
+                   int maxSilenceFrames) {
+  if (stream == NULL) {
+    return 0;
+  }
+  if (stream->fixedMode || stream->writeStarted) {
+    return 0;
+  }
+  if (targetFrames <= 0 || maxSilenceFrames < 0) {
+    return 0;
+  }
+  stream->fixedMode = 1;
+  stream->fixedFinished = 0;
+  stream->fixedStatus = SONIC_FIXED_STATUS_NOT_FINISHED;
+  stream->fixedTargetFrames = targetFrames;
+  stream->fixedMaxSilenceFrames = maxSilenceFrames;
+  stream->fixedSentFrames = 0;
+  stream->fixedActualFrames = 0;
+  stream->fixedPaddingFrames = 0;
+  stream->fixedTruncatedFrames = 0;
+  return 1;
+}
+
+/* Seal a fixed-length export to exactly the committed frame count. */
+int sonicFixedFinish(sonicStream stream) {
+  int targetFrames;
+  int sentFrames;
+  int pendingFrames;
+  int naturalFrames;
+  int owedFrames;
+
+  if (stream == NULL || !stream->fixedMode) {
+    return SONIC_FIXED_STATUS_INVALID;
+  }
+  /* Idempotent: the first finish decides the tail; later calls report the
+     same result without flushing or modifying the sealed output. */
+  if (stream->fixedFinished) {
+    return stream->fixedStatus;
+  }
+  stream->fixedFinished = 1;
+
+  if (!stream->flushPerformed && !flushStreamCore(stream)) {
+    stream->fixedStatus = SONIC_FIXED_STATUS_IO_ERROR;
+    return stream->fixedStatus;
+  }
+
+  targetFrames = stream->fixedTargetFrames;
+  sentFrames = stream->fixedSentFrames;
+  pendingFrames = stream->numOutputSamples;
+  /* Every natural output frame is either already delivered (and removed from
+     the output buffer, counted in fixedSentFrames) or still pending. */
+  naturalFrames = sentFrames + pendingFrames;
+  stream->fixedActualFrames = naturalFrames;
+
+  if (naturalFrames >= targetFrames) {
+    /* Surplus output: keep only the first targetFrames frames of the natural
+       stream.  The sent prefix is guaranteed within budget by the read cap,
+       so only the pending suffix needs trimming to the frames still owed. */
+    owedFrames = targetFrames - sentFrames;
+    if (owedFrames < 0) {
+      owedFrames = 0;
+    }
+    if (pendingFrames < owedFrames) {
+      /* The accounting invariant above rules this out; fail loudly rather
+         than sealing a short file. */
+      stream->fixedStatus = SONIC_FIXED_STATUS_IO_ERROR;
+      return stream->fixedStatus;
+    }
+    stream->fixedTruncatedFrames = naturalFrames - targetFrames;
+    stream->fixedPaddingFrames = 0;
+    stream->numOutputSamples = owedFrames;
+    stream->fixedStatus =
+        naturalFrames == targetFrames ? SONIC_FIXED_STATUS_OK
+                                      : SONIC_FIXED_STATUS_TRUNCATED;
+    return stream->fixedStatus;
+  }
+
+  /* Natural output is short.  Only pad up to the caller-provided cap. */
+  owedFrames = targetFrames - naturalFrames;
+  if (owedFrames > stream->fixedMaxSilenceFrames) {
+    /* Do not fabricate length: leave the genuine tail in the buffer and
+       report the real natural length through sonicFixedActualFrames(). */
+    stream->fixedPaddingFrames = 0;
+    stream->fixedTruncatedFrames = 0;
+    stream->fixedStatus = SONIC_FIXED_STATUS_TOO_SHORT;
+    return stream->fixedStatus;
+  }
+
+  if (!enlargeOutputBufferIfNeeded(stream, owedFrames)) {
+    stream->fixedStatus = SONIC_FIXED_STATUS_IO_ERROR;
+    return stream->fixedStatus;
+  }
+  memset(stream->outputBuffer +
+             stream->numOutputSamples * stream->numChannels,
+         0, owedFrames * sizeof(short) * stream->numChannels);
+  stream->numOutputSamples += owedFrames;
+  stream->fixedPaddingFrames = owedFrames;
+  stream->fixedTruncatedFrames = 0;
+  stream->fixedStatus =
+      owedFrames == 0 ? SONIC_FIXED_STATUS_OK : SONIC_FIXED_STATUS_PADDED;
+  return stream->fixedStatus;
+}
+
+int sonicFixedGetStatus(sonicStream stream) {
+  if (stream == NULL || !stream->fixedMode) {
+    return SONIC_FIXED_STATUS_INVALID;
+  }
+  return stream->fixedStatus;
+}
+
+int sonicFixedTargetFrames(sonicStream stream) {
+  return stream != NULL ? stream->fixedTargetFrames : 0;
+}
+
+int sonicFixedMaxSilenceFrames(sonicStream stream) {
+  return stream != NULL ? stream->fixedMaxSilenceFrames : 0;
+}
+
+int sonicFixedSentFrames(sonicStream stream) {
+  return stream != NULL ? stream->fixedSentFrames : 0;
+}
+
+int sonicFixedPendingFrames(sonicStream stream) {
+  int budget;
+  int available;
+
+  if (stream == NULL || !stream->fixedMode) {
+    return 0;
+  }
+  budget = stream->fixedTargetFrames - stream->fixedSentFrames;
+  if (budget < 0) {
+    budget = 0;
+  }
+  available = stream->numOutputSamples;
+  return available < budget ? available : budget;
+}
+
+int sonicFixedActualFrames(sonicStream stream) {
+  return stream != NULL ? stream->fixedActualFrames : 0;
+}
+
+int sonicFixedPaddingFrames(sonicStream stream) {
+  return stream != NULL ? stream->fixedPaddingFrames : 0;
+}
+
+int sonicFixedTruncatedFrames(sonicStream stream) {
+  return stream != NULL ? stream->fixedTruncatedFrames : 0;
+}
+
+int sonicFixedIsFinished(sonicStream stream) {
+  return stream != NULL ? stream->fixedFinished : 0;
 }
 
 /* If skip is greater than one, average skip samples together and write them to
@@ -1181,6 +1397,9 @@ static int processStreamInput(sonicStream stream) {
 /* Write floating point data to the input buffer and process it. */
 int sonicWriteFloatToStream(sonicStream stream, const float* samples,
                             int numSamples) {
+  if (numSamples > 0) {
+    stream->writeStarted = 1;
+  }
   if (!addFloatSamplesToInputBuffer(stream, samples, numSamples)) {
     return 0;
   }
@@ -1191,6 +1410,9 @@ int sonicWriteFloatToStream(sonicStream stream, const float* samples,
    conversion for you. */
 int sonicWriteShortToStream(sonicStream stream, const short* samples,
                             int numSamples) {
+  if (numSamples > 0) {
+    stream->writeStarted = 1;
+  }
   if (!addShortSamplesToInputBuffer(stream, samples, numSamples)) {
     return 0;
   }
@@ -1202,6 +1424,9 @@ int sonicWriteShortToStream(sonicStream stream, const short* samples,
 int sonicWriteUnsignedCharToStream(sonicStream stream,
                                    const unsigned char* samples,
                                    int numSamples) {
+  if (numSamples > 0) {
+    stream->writeStarted = 1;
+  }
   if (!addUnsignedCharSamplesToInputBuffer(stream, samples, numSamples)) {
     return 0;
   }
