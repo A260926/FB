@@ -49,4 +49,14 @@ if get_option('tests')
     install: false,
   )
   test('tester_v3_freestanding', tester_v3_freestanding, workdir: tests_workdir)
+
+  tester_v3_mirror = executable(
+    'tester_v3_mirror',
+    ['tests/v3/mirror/tester_v3_mirror.c', 'tiny_gltf_v3.c'],
+    include_directories: tinygltf_inc,
+    c_args: ['-DTINYGLTF3_ENABLE_FS'],
+    link_args: ['-lm'],
+    install: false,
+  )
+  test('tester_v3_mirror', tester_v3_mirror, workdir: tests_workdir)
 endif

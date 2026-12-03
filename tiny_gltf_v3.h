@@ -385,7 +385,11 @@ typedef enum tg3_error_code {
 
     /* Writer errors: 80-89 */
     TG3_ERR_WRITE_FAILED       = 80,
-    TG3_ERR_SERIALIZE_FAILED   = 81
+    TG3_ERR_SERIALIZE_FAILED   = 81,
+
+    /* Asset mirroring errors: 90-99 */
+    TG3_ERR_MIRROR_UNSUPPORTED = 90, /* structure/extension cannot be mirrored */
+    TG3_ERR_MIRROR_INVALID_MODEL = 91 /* source model lacks data or is malformed */
 } tg3_error_code;
 
 typedef struct tg3_error_entry {
@@ -1163,6 +1167,49 @@ TINYGLTF3_API tg3_error_code tg3_validate(const tg3_model *model,
 
 /* Check if a glTF version string is supported ("2.0" .. "2.9") */
 TINYGLTF3_API int32_t tg3_gltf_version_supported(const char *version, uint32_t len);
+
+/* ======================================================================
+ * Section 15b: Asset Mirroring (negative-X transform)
+ * ====================================================================== */
+
+/* Options for tg3_mirror_model_x(). All zero = defaults. */
+typedef struct tg3_mirror_options {
+    tg3_memory_config memory; /* arena for the destination model */
+} tg3_mirror_options;
+
+/* Mirror an already-loaded glTF 2.0 model across the asset X axis:
+ * p -> (-p.x, p.y, p.z) for geometry, with the matching change of basis
+ * R = diag(-1, 1, 1, 1) applied to every animated node's local transform:
+ *
+ *     L' = R * L * R        (R == R^-1 for a reflection)
+ *
+ * so that a node's world matrix after the transform is the reflection
+ * conjugate of the original, W' = R * W * R, and applying the mirror twice
+ * returns the original geometry. Vertex data, triangle winding, normals,
+ * tangents (handedness negated), skin inverse bind matrices and animation
+ * values are all rewritten consistently; rotations use the quaternion map
+ * (x,y,z,w) -> (x,-y,-z,w) and CUBICSPLINE tangents get the same linear map
+ * without renormalisation. The source model is never mutated; the destination
+ * is a self-contained model with its own arena that can be written out
+ * independently and freed with tg3_model_free().
+ *
+ * Supported: TRIANGLES primitives with FLOAT POSITION / NORMAL / TANGENT
+ * (indexed or not), optional morph targets, TRS or matrix node transforms,
+ * inverse bind matrices, and STEP / LINEAR / CUBICSPLINE animation tracks.
+ * Compressed primitive extensions (KHR_draco_mesh_compression,
+ * EXT_meshopt_compression, ...) and structures that cannot be converted
+ * (e.g. KHR_materials_variants target-indexed geometry, non-triangle
+ * topology with winding, non-FLOAT attribute storage, missing buffer data)
+ * are rejected with TG3_ERR_MIRROR_UNSUPPORTED rather than silently
+ * producing wrong output. Diagnostics are appended to `errors`.
+ *
+ * Returns TG3_OK on success, or the first error code encountered. On failure
+ * `dst` holds no model objects and may be passed to tg3_model_free(); error
+ * messages remain valid until then.
+ */
+TINYGLTF3_API tg3_error_code tg3_mirror_model_x(
+    tg3_model *dst, tg3_error_stack *errors,
+    const tg3_model *src, const tg3_mirror_options *options);
 
 /* tg3_str helpers */
 TINYGLTF3_API int32_t tg3_str_equals(tg3_str a, tg3_str b);
