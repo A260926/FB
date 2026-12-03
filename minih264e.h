@@ -7,6 +7,8 @@
     See <http://creativecommons.org/publicdomain/zero/1.0/>.
 */
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -32,6 +34,8 @@ extern "C" {
 #define H264E_STATUS_BAD_LUMA_STRIDE        7
 #define H264E_STATUS_BAD_CHROMA_ALIGN       8
 #define H264E_STATUS_BAD_CHROMA_STRIDE      9
+#define H264E_STATUS_BAD_LONG_TERM_TOKEN    10
+#define H264E_STATUS_BAD_LONG_TERM_SLOT     11
 
 /**
 *   Frame type definitions
@@ -172,6 +176,75 @@ typedef struct H264E_create_param_tag
 } H264E_create_param_t;
 
 /**
+*   Long-term reference token
+*
+*   A token names one picture that was successfully encoded and stored in a
+*   long-term reference slot. Tokens make it possible to refer to a particular
+*   published picture instead of a physical slot number, so a late reference
+*   can't silently start pointing at a different picture after the slot is
+*   updated.
+*
+*   label is the application-supplied 64-bit label (never zero), generation is
+*   an encoder-instance counter that increases each time a token is issued,
+*   and slot is the 1-based physical long-term slot (0 means "no picture").
+*/
+typedef struct H264E_long_term_token_tag
+{
+    uint64_t label;         // Application label
+    uint32_t generation;    // Encoder-instance generation counter
+    int slot;               // 1-based long-term slot, 0 = none
+} H264E_long_term_token_t;
+
+/**
+*   Optional long-term reference token interface
+*
+*   Point H264E_run_param_t::long_term_info to this structure, together with
+*   frame_type == H264E_FRAME_TYPE_CUSTOM, to use tokens instead of the
+*   numeric long_term_idx_use/long_term_idx_update interface.
+*
+*   The submission either does not update a long-term slot (update_slot is 0,
+*   the frame still becomes the short-term reference, or -1 to drop it),
+*   publishes the frame into update_slot, or references an existing token
+*   through ref and publishes the frame into another slot.
+*
+*   A token is published only when update_slot > 0, label != 0, and the whole
+*   frame encodes successfully. The token evicted from update_slot (if the
+*   slot was occupied by a token) is returned at the same time. Replacing a
+*   slot invalidates its previous token, and an IDR refresh invalidates all
+*   tokens.
+*
+*   Input fields are validated before encoding starts: an early/stale token,
+*   a token left over from an overwritten slot, a duplicate active label or
+*   an unusable slot makes H264E_encode() fail without invoking NALU
+*   callbacks and without changing reference state.
+*/
+typedef struct H264E_long_term_info_tag
+{
+    // [IN] Non-zero label for the picture being encoded. 0 = don't publish.
+    uint64_t label;
+
+    // [IN] Long-term slot to store the encoded picture in
+    // 1..max_long_term_reference_frames = store in the given slot
+    // 0 = update short-term reference only (no long-term update)
+    // -1 = don't save the reconstructed picture (droppable)
+    int update_slot;
+
+    // [IN] Set to non-zero to reference the token in ref
+    int ref_valid;
+
+    // [IN] Token to use as reference picture
+    H264E_long_term_token_t ref;
+
+    // [OUT] Token published for this frame, valid only on success
+    // (slot == 0 when this frame didn't publish a token)
+    H264E_long_term_token_t new_token;
+
+    // [OUT] Token that was evicted from update_slot, valid only on success
+    // (slot == 0 when the slot wasn't occupied by a token)
+    H264E_long_term_token_t evicted_token;
+} H264E_long_term_info_t;
+
+/**
 *   Run-time parameters
 */
 typedef struct H264E_run_param_tag
@@ -222,6 +295,12 @@ typedef struct H264E_run_param_tag
 
     // token to pass to NALU callback
     void *nalu_callback_token;
+
+    // Optional long-term reference token interface.
+    // When non-NULL, frame_type must be H264E_FRAME_TYPE_CUSTOM and the token
+    // interface takes precedence over long_term_idx_use/long_term_idx_update.
+    // See H264E_long_term_info_t.
+    H264E_long_term_info_t *long_term_info;
 
 } H264E_run_param_t;
 
@@ -685,6 +764,14 @@ typedef struct H264E_persist_tag
 
     unsigned char *lt_yuv[MAX_LONG_TERM_FRAMES][3]; // Long-term reference pictures
     unsigned char lt_used[MAX_LONG_TERM_FRAMES];    // Long-term "used" flags
+
+    // Long-term token state, one entry per physical slot
+    struct
+    {
+        uint64_t label;                 // Label of the picture in the slot, 0 = empty
+        uint32_t generation;            // Generation of the published token
+    } lt_token[MAX_LONG_TERM_FRAMES];
+    uint32_t lt_generation;             // Last issued token generation (monotonic)
 
     struct
     {
@@ -11461,6 +11548,124 @@ static int check_parameters_align(const H264E_create_param_t *opt, const H264E_i
 *   Top-level encode function
 *   See header file for details.
 */
+
+/**
+*   Check whether a long-term token still names the picture in its slot.
+*   Early tokens (not published yet), stale tokens (slot replaced) and
+*   tokens whose label was re-used for another picture don't match.
+*/
+static int h264e_lt_token_matches(const h264e_enc_t *enc, const H264E_long_term_token_t *tok)
+{
+    int max = enc->param.max_long_term_reference_frames;
+    if (tok->slot < 1 || tok->slot > max || tok->slot > MAX_LONG_TERM_FRAMES)
+    {
+        return 0;
+    }
+    if (!tok->label || !tok->generation)
+    {
+        return 0;
+    }
+    return enc->lt_token[tok->slot - 1].label == tok->label &&
+        enc->lt_token[tok->slot - 1].generation == tok->generation;
+}
+
+/**
+*   Validate a token-interface submission before any encoding starts.
+*   Must run before NALU callbacks and before reference state changes, so
+*   a rejected submission leaves the encoder bit-exact for the next frame.
+*/
+static int h264e_lt_validate(const h264e_enc_t *enc, const H264E_run_param_t *opt)
+{
+    const H264E_long_term_info_t *info;
+    int max = enc->param.max_long_term_reference_frames;
+    int i;
+
+    if (!opt)
+    {
+        return H264E_STATUS_SUCCESS;
+    }
+    info = opt->long_term_info;
+    if (!info)
+    {
+        return H264E_STATUS_SUCCESS;
+    }
+    // Token interface is an alternative to the numeric CUSTOM interface
+    if (opt->frame_type != H264E_FRAME_TYPE_CUSTOM)
+    {
+        return H264E_STATUS_BAD_FRAME_TYPE;
+    }
+    if (info->update_slot < -1 || info->update_slot > max ||
+        info->update_slot > MAX_LONG_TERM_FRAMES)
+    {
+        return H264E_STATUS_BAD_LONG_TERM_SLOT;
+    }
+    if (info->update_slot > 0 && !info->label)
+    {
+        return H264E_STATUS_BAD_ARGUMENT;   // publishing a slot needs a non-zero label
+    }
+    if (info->ref_valid && !h264e_lt_token_matches(enc, &info->ref))
+    {
+        return H264E_STATUS_BAD_LONG_TERM_TOKEN;    // early, stale or foreign token
+    }
+    if (info->update_slot > 0)
+    {
+        // One label may own only one active slot. Re-publishing the label into
+        // the very slot being replaced is fine: that identity is evicted atomically.
+        for (i = 0; i < MAX_LONG_TERM_FRAMES; i++)
+        {
+            if (i != info->update_slot - 1 && enc->lt_token[i].label == info->label)
+            {
+                return H264E_STATUS_BAD_LONG_TERM_TOKEN;    // duplicate active token
+            }
+        }
+    }
+    return H264E_STATUS_SUCCESS;
+}
+
+/**
+*   Publish a token after a successfully encoded frame, and return the
+*   identity that was evicted from the slot. Old token becomes invalid.
+*/
+static void h264e_lt_publish(h264e_enc_t *enc, H264E_long_term_info_t *info, int slot)
+{
+    H264E_long_term_token_t new_token, evicted_token;
+    int idx = slot - 1;
+
+    memset(&new_token, 0, sizeof(new_token));
+    memset(&evicted_token, 0, sizeof(evicted_token));
+
+    if (enc->lt_token[idx].label)
+    {
+        evicted_token.label = enc->lt_token[idx].label;
+        evicted_token.generation = enc->lt_token[idx].generation;
+        evicted_token.slot = slot;
+    }
+
+    enc->lt_generation++;
+    new_token.label = info->label;
+    new_token.generation = enc->lt_generation;
+    new_token.slot = slot;
+
+    enc->lt_token[idx].label = new_token.label;
+    enc->lt_token[idx].generation = new_token.generation;
+
+    info->new_token = new_token;
+    info->evicted_token = evicted_token;
+}
+
+/**
+*   Invalidate the token mapping of a numeric-interface slot update, so an
+*   old token can't keep pointing at the newly written picture.
+*/
+static void h264e_lt_invalidate_slot(h264e_enc_t *enc, int slot)
+{
+    if (slot > 0 && slot <= MAX_LONG_TERM_FRAMES)
+    {
+        enc->lt_token[slot - 1].label = 0;
+        enc->lt_token[slot - 1].generation = 0;
+    }
+}
+
 int H264E_encode(H264E_persist_t *enc, H264E_scratch_t *scratch, const H264E_run_param_t *opt,
     H264E_io_yuv_t *in, unsigned char **coded_data, int *sizeof_coded_data)
 {
@@ -11470,7 +11675,24 @@ int H264E_encode(H264E_persist_t *enc, H264E_scratch_t *scratch, const H264E_run
     int long_term_idx_update;
     int is_refers_to_long_term;
     int error;
+    H264E_long_term_info_t *long_term_info;
 
+    // Reject an invalid token submission before touching reference state,
+    // denoise history or output buffers, and before emitting any NALU: a
+    // following valid frame must produce the same stream as if the bad call
+    // had never happened. opt == NULL reuses the previous run parameters.
+    long_term_info = (opt ? opt : &enc->run_param)->long_term_info;
+    if (long_term_info)
+    {
+        // Outputs are only valid after a successful encode
+        memset(&long_term_info->new_token, 0, sizeof(long_term_info->new_token));
+        memset(&long_term_info->evicted_token, 0, sizeof(long_term_info->evicted_token));
+    }
+    error = h264e_lt_validate(enc, opt ? opt : &enc->run_param);
+    if (error)
+    {
+        return error;
+    }
     error = check_parameters_align(&enc->param, in);
     if (error)
     {
@@ -11550,7 +11772,17 @@ int H264E_encode(H264E_persist_t *enc, H264E_scratch_t *scratch, const H264E_run
     case H264E_FRAME_TYPE_RECOVERY: long_term_idx_use =  1; long_term_idx_update = 0; break;
     case H264E_FRAME_TYPE_P:        long_term_idx_use =  enc->most_recent_ref_frame_idx; long_term_idx_update =  0; break;
     case H264E_FRAME_TYPE_DROPPABLE:long_term_idx_use =  enc->most_recent_ref_frame_idx; long_term_idx_update = -1; break;
-    case H264E_FRAME_TYPE_CUSTOM:   long_term_idx_use =  opt->long_term_idx_use; long_term_idx_update = opt->long_term_idx_update;
+    case H264E_FRAME_TYPE_CUSTOM:
+        if (long_term_info)
+        {
+            // Token interface: reference a validated published picture or
+            // fall back to the short-term reference, and update the chosen slot.
+            long_term_idx_use = long_term_info->ref_valid ? long_term_info->ref.slot : 0;
+            long_term_idx_update = long_term_info->update_slot;
+        } else
+        {
+            long_term_idx_use =  opt->long_term_idx_use; long_term_idx_update = opt->long_term_idx_update;
+        }
         if (!long_term_idx_use)
         {
             long_term_idx_use = enc->most_recent_ref_frame_idx;
@@ -11561,6 +11793,22 @@ int H264E_encode(H264E_persist_t *enc, H264E_scratch_t *scratch, const H264E_run
             frame_type = H264E_FRAME_TYPE_KEY;
         }
         break;
+    }
+
+    // Validate numeric long-term slots before any reference state change, so
+    // a rejected call leaves the encoder unchanged for the next frame.
+    if (frame_type != H264E_FRAME_TYPE_KEY)
+    {
+        if (!enc->sps.pic_init_qp)
+        {
+            return H264E_STATUS_BAD_FRAME_TYPE;
+        }
+        if (long_term_idx_use > enc->param.max_long_term_reference_frames ||
+            long_term_idx_update > enc->param.max_long_term_reference_frames ||
+            long_term_idx_use > MAX_LONG_TERM_FRAMES)
+        {
+            return H264E_STATUS_BAD_FRAME_TYPE;
+        }
     }
 
 #if H264E_RATE_CONTROL_GOLDEN_FRAMES
@@ -11608,16 +11856,8 @@ int H264E_encode(H264E_persist_t *enc, H264E_scratch_t *scratch, const H264E_run
         }
     } else
     {
-        if (!enc->sps.pic_init_qp)
-        {
-            return H264E_STATUS_BAD_FRAME_TYPE;
-        }
-        if (long_term_idx_use > enc->param.max_long_term_reference_frames ||
-            long_term_idx_update > enc->param.max_long_term_reference_frames ||
-            long_term_idx_use > MAX_LONG_TERM_FRAMES)
-        {
-            return H264E_STATUS_BAD_FRAME_TYPE;
-        }
+        // QP/IDR state and long-term slots were already validated above,
+        // before any reference state changed.
     }
 
 #if H264E_SVC_API
@@ -11663,6 +11903,28 @@ int H264E_encode(H264E_persist_t *enc, H264E_scratch_t *scratch, const H264E_run
     {
         H264E_encode_one(enc, opt, long_term_idx_use, is_refers_to_long_term, long_term_idx_update,
             frame_type, enc->param.sps_id*4 + 0, 0);
+    }
+
+    // The frame encoded successfully: now it's safe to publish a token and/or
+    // invalidate the token mapping of a numerically updated slot. Neither step
+    // may run before the whole frame (including all NAL callbacks) succeeded.
+    if (frame_type == H264E_FRAME_TYPE_KEY)
+    {
+        // IDR refresh: every old token generation becomes unusable.
+        // Keep lt_generation monotonic so a re-used label gets a fresh token.
+        memset(enc->lt_token, 0, sizeof(enc->lt_token));
+    }
+    if (long_term_info)
+    {
+        if (long_term_info->update_slot > 0 && long_term_info->label)
+        {
+            h264e_lt_publish(enc, long_term_info, long_term_info->update_slot);
+        }
+    } else if (long_term_idx_update > 0)
+    {
+        // Numeric interface wrote this slot: its previous token must not
+        // keep resolving to the new picture.
+        h264e_lt_invalidate_slot(enc, long_term_idx_update);
     }
 
     *sizeof_coded_data = enc->out_pos;

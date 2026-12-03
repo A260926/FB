@@ -41,6 +41,56 @@ You can compare results in motion using ffplay/mpv players on vectors/out_ref.26
 
 TBD
 
+## Long-term reference tokens
+
+`H264E_FRAME_TYPE_CUSTOM` can name persistent references by physical long-term
+slot (`long_term_idx_use` / `long_term_idx_update`). For incremental screen
+recording the application usually knows which complete picture will be
+referenced again, but a slot number alone is unsafe: once the slot is
+rewritten a late reference silently points at the new picture.
+
+Set `H264E_run_param_t::long_term_info` (with `frame_type ==
+H264E_FRAME_TYPE_CUSTOM`) to use the optional token interface instead:
+
+```c
+H264E_long_term_info_t info = {0};
+info.label = 0x0123456789ABCDEFull;  // non-zero application label
+info.update_slot = 1;                // publish this frame into slot 1
+info.ref_valid = 0;                  // or: reference a previously published token
+
+H264E_run_param_t run = {0};
+run.frame_type = H264E_FRAME_TYPE_CUSTOM;
+run.long_term_info = &info;
+H264E_encode(enc, scratch, &run, &frame, &coded, &size);
+
+// on success only:
+// info.new_token    - token of this frame (label, instance-wide generation, slot)
+// info.evicted_token - token previously in update_slot, now invalid
+```
+
+A submission may:
+ * not update a long-term slot (`update_slot == 0`, frame becomes the
+   short-term reference) or drop the frame (`update_slot == -1`),
+ * publish the frame into `update_slot` (a token is issued only if the whole
+   frame encoded successfully and `label != 0`), or
+ * reference an existing token and publish the frame into another slot.
+
+Tokens carry the label plus a monotonically increasing generation counter, so
+re-using a label can't revive an old token, and replacing a slot invalidates
+the token previously stored there (returned as `evicted_token`). An IDR refresh
+invalidates all tokens. A numeric `long_term_idx_update` also invalidates the
+token of the slot it overwrites.
+
+Early/stale tokens, duplicate active labels and unusable slots are rejected
+with `H264E_STATUS_BAD_LONG_TERM_TOKEN` / `H264E_STATUS_BAD_LONG_TERM_SLOT`
+before any NALU callback runs and before reference state changes, so the next
+valid frame produces exactly the same bitstream as if the bad call never
+happened. The numeric `long_term_idx_use` / `long_term_idx_update` interface
+keeps working unchanged.
+
+`example/long_term_token_test.c` exercises this against the real bitstream;
+run it with `sh task_support/long_term_token_test.sh`.
+
 ## SVC
 
 Minih264 supports both spatial and temporal layers. Spatial layers are almost same as encode 2 independent AVC streams except for Intra frames prediction.
