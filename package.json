@@ -1,0 +1,64 @@
+{
+  "name": "hammerjs",
+  "title": "Hammer.JS",
+  "description": "A javascript library for multi-touch gestures",
+  "version": "2.0.10",
+  "homepage": "https://hammerjs.github.io/",
+  "license": "MIT",
+  "keywords": [
+    "touch",
+    "gestures",
+    "multi-touch",
+    "multitouch",
+    "pointer",
+    "swipe",
+    "pinch",
+    "pan",
+    "tap",
+    "rotate",
+    "press",
+    "mobile"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hammerjs/hammer.js.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hammerjs/hammer.js/issues"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "eslint": "^10.0.0",
+    "grunt": "^1.6.3",
+    "grunt-banner": "^0.6.0",
+    "grunt-contrib-concat": "^2.1.0",
+    "grunt-contrib-connect": "^5.0.1",
+    "grunt-contrib-uglify": "^5.2.2",
+    "hammer-simulator": "github:hammerjs/simulator#master",
+    "jquery-hammerjs": "2.0.x",
+    "puppeteer": "^25.0.0"
+  },
+  "overrides": {
+    "jquery": "^3.7.1"
+  },
+  "main": "hammer.js",
+  "jsdelivr": "hammer.min.js",
+  "unpkg": "hammer.min.js",
+  "files": [
+    "CHANGELOG.md",
+    "hammer.js",
+    "hammer.min.js",
+    "hammer.min.js.map",
+    "src/"
+  ],
+  "engines": {
+    "node": ">=0.8.0"
+  },
+  "scripts": {
+    "build": "grunt build",
+    "dist": "grunt dist",
+    "lint": "grunt lint",
+    "prepack": "grunt dist",
+    "test": "grunt test"
+  }
+}

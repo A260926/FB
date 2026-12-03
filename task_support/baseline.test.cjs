@@ -1,0 +1,31 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { load } = require('./runtime.cjs');
+test('upstream pointer pan: numerical displacement and lifecycle', () => {
+  const { Hammer: H, element, pointer } = load();
+  const m = new H.Manager(element, { inputClass: H.PointerEventInput, recognizers: [[H.Pan, { threshold: 1 }]] });
+  const events = [];
+  m.on('panstart panmove panend', e => events.push([e.type, e.deltaX, e.deltaY]));
+  pointer('pointerdown', 1, 10, 20);
+  pointer('pointermove', 1, 30, 25);
+  pointer('pointermove', 1, 45, 30);
+  pointer('pointerup', 1, 45, 30);
+  assert.deepEqual(events, [['panstart',20,5], ['panmove',35,10], ['panend',35,10]]);
+  assert.equal(m.input.store.length, 0);
+  m.destroy();
+});
+test('upstream pointer pinch: scale, center, terminal event and cleanup', () => {
+  const { Hammer: H, element, pointer, win } = load();
+  const m = new H.Manager(element, { inputClass: H.PointerEventInput, recognizers: [[H.Pinch, { enable: true, threshold: 0.1 }]] });
+  const events = [];
+  m.on('pinchstart pinchmove pinchend', e => events.push([e.type, e.scale, e.center.x, e.center.y]));
+  pointer('pointerdown', 1, 0, 0);
+  pointer('pointerdown', 2, 20, 0);
+  pointer('pointermove', 2, 40, 0);
+  pointer('pointerup', 2, 40, 0);
+  pointer('pointerup', 1, 0, 0);
+  assert.deepEqual(events, [['pinchstart',2,20,0], ['pinchend',2,20,0]]);
+  assert.equal(m.input.store.length, 0);
+  m.destroy();
+  assert.equal([...win.listeners.values()].reduce((n, a) => n + a.length, 0), 0);
+});
