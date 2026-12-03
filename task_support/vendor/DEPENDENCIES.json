@@ -1,0 +1,32 @@
+{
+  "origin": "Original npm registry tarballs reused from verified existing npm cache; no module sources changed.",
+  "packages": [
+    {
+      "name": "@daybrush/utils",
+      "version": "1.13.0",
+      "license": "MIT",
+      "registry_url": "https://registry.npmjs.org/@daybrush/utils/-/utils-1.13.0.tgz",
+      "integrity": "sha512-ALK12C6SQNNHw1enXK+UO8bdyQ+jaWNQ1Af7Z3FNxeAwjYhQT7do+TRE4RASAJ3ObaS2+TJ7TXR3oz2Gzbw0PQ==",
+      "vendored_path": "task_support/vendor/utils-1.13.0.tgz",
+      "sha256": "2c8b7e3168632e90f0adbbaf77cf394c7efbcecc38479fa047bd6d4117437d14"
+    },
+    {
+      "name": "@scena/event-emitter",
+      "version": "1.0.5",
+      "license": "MIT",
+      "registry_url": "https://registry.npmjs.org/@scena/event-emitter/-/event-emitter-1.0.5.tgz",
+      "integrity": "sha512-AzY4OTb0+7ynefmWFQ6hxDdk0CySAq/D4efljfhtRHCOP7MBF9zUfhKG3TJiroVjASqVgkRJFdenS8ArZo6Olg==",
+      "vendored_path": "task_support/vendor/event-emitter-1.0.5.tgz",
+      "sha256": "4cd28e23f0f747af642204d105c88794eb9909189ad801116c246ddd99630c82"
+    },
+    {
+      "name": "typescript",
+      "version": "4.9.5",
+      "license": "Apache-2.0",
+      "registry_url": "https://registry.npmjs.org/typescript/-/typescript-4.9.5.tgz",
+      "integrity": "sha512-1FXk9E2Hm+QzZQ7z+McJiHL4NW1F2EzMu9Nq9i3zAaGqibafqYwCVU6WyWAuyQRRzOlxou8xZSyXLEN8oKj24g==",
+      "vendored_path": "task_support/vendor/typescript-4.9.5.tgz",
+      "sha256": "6e2faae079c9047aa921e8a307f0cec0da4dc4853e20bb31d18acc678f5bf505"
+    }
+  ]
+}

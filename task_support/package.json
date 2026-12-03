@@ -1,0 +1,10 @@
+{
+  "name": "gesto-local-baseline",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@daybrush/utils": "file:vendor/utils-1.13.0.tgz",
+    "@scena/event-emitter": "file:vendor/event-emitter-1.0.5.tgz",
+    "typescript": "file:vendor/typescript-4.9.5.tgz"
+  }
+}
