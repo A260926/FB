@@ -584,6 +584,50 @@ TARP_API tpBool tpPathSetContour(
 TARP_API tpBool tpPathFlattenedContour(
     tpContext _ctx, tpPath _path, int _contourIndex, tpVec2 ** _outVertices, int * _outCount);
 
+/*
+Resolution independent implicit curve triangles
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Optional output of tpPathBuildImplicitMesh: a self owned signed triangle mesh
+whose curved triangles carry affine interpolated implicit curve attributes
+(k,l,m). The CPU consumer tpImplicitMeshWinding evaluates the per triangle
+contract formula (see task_support/contract.md) and returns the signed winding
+number of the original path without ever flattening the curves. The new API is
+compiled into the implementation unit with TARP_ENABLE_IMPLICIT; the old
+OpenGL drawing and flattening entry points keep their original behavior.
+*/
+typedef struct TARP_API
+{
+    double x, y; /* object space position */
+    double k, l, m; /* implicit curve attributes, affine interpolated */
+} tpImplicitVertex;
+
+typedef struct TARP_API
+{
+    tpImplicitVertex v[3];
+    int kind; /* 0=solid, 2=quadratic (k*k-l), 3=cubic (k*k*k-l*m) */
+    int side; /* -1 or +1, selects the tested side of the zero set */
+    int weight; /* -1 or +1, chain coefficient of the triangle */
+} tpImplicitTriangle;
+
+typedef struct TARP_API
+{
+    tpImplicitTriangle * triangles; /* owned storage, NULL when count == 0 */
+    size_t count;
+} tpImplicitMesh;
+
+/* Builds an independent implicit mesh from the raw path anchors and handles.
+   Returns tpFalse on success (following the Tarp convention), tpTrue on failure
+   (out is left untouched, see tpErrorMessage). */
+TARP_API tpBool tpPathBuildImplicitMesh(tpPath _path, tpImplicitMesh * _out);
+
+/* Releases the mesh storage and zeroes the struct. NULL is accepted. */
+TARP_API void tpImplicitMeshClear(tpImplicitMesh * _mesh);
+
+/* CPU only winding query over a mesh produced by tpPathBuildImplicitMesh.
+   Applies the documented per triangle half open containment and implicit
+   test and sums weight*sign(cross(v1-v0,v2-v0)). */
+TARP_API int tpImplicitMeshWinding(const tpImplicitMesh * _mesh, double _x, double _y);
+
 /* generates tpPathInvalidHandle() and tpPathIsValidHandle(tpPath) functions
 to generate an invalid handle and check a handle for validity. */
 TARP_HANDLE_FUNCTIONS_DEF(tpPath)
@@ -4898,8 +4942,149 @@ TARP_API tpBool tpResetTransform(tpContext _ctx)
     return tpFalse;
 }
 
+#ifdef TARP_ENABLE_IMPLICIT
+
+/*
+Bridge for the implicit curve mesh builder. It reads the raw
+_tpGLPath/_tpGLContour segment storage (anchors and in/out handles, never the
+flatten cache) and lowers every adjacent anchor pair to the same cubic control
+quadruple used by _tpGLFlattenContour:
+  (previous.position, previous.handleOut, current.handleIn, current.position)
+A closed contour additionally contributes the closing curve from its last
+segment to its first segment. Coordinates are converted from tpFloat to double
+using the exact stored float values. The returned arrays are owned by the
+caller and released with _tpImplicitFreeContours.
+*/
+typedef struct TARP_LOCAL
+{
+    double p0x, p0y;
+    double c0x, c0y;
+    double c1x, c1y;
+    double p1x, p1y;
+} _tpImplicitCurve;
+
+typedef struct TARP_LOCAL
+{
+    int closed;
+    int segmentCount;
+    _tpImplicitCurve * curves;
+    int curveCount;
+} _tpImplicitContour;
+
+TARP_LOCAL void _tpImplicitFreeContours(_tpImplicitContour * _contours, int _count)
+{
+    int i;
+    if (!_contours)
+        return;
+    for (i = 0; i < _count; ++i)
+        TARP_FREE(_contours[i].curves);
+    TARP_FREE(_contours);
+}
+
+TARP_LOCAL tpBool _tpImplicitReadPath(tpPath _path,
+                                      _tpImplicitContour ** _outContours,
+                                      int * _outCount)
+{
+    _tpGLPath * p;
+    _tpImplicitContour * contours;
+    int count, ci;
+
+    if (!_outContours || !_outCount)
+    {
+        _tpGLSetErrorMessage("tpPathBuildImplicitMesh: null output pointer.");
+        return tpTrue;
+    }
+    *_outContours = NULL;
+    *_outCount = 0;
+
+    if (!tpPathIsValidHandle(_path))
+    {
+        _tpGLSetErrorMessage("tpPathBuildImplicitMesh: invalid path handle.");
+        return tpTrue;
+    }
+
+    p = (_tpGLPath *)_path.pointer;
+    count = p->contours.count;
+    if (count <= 0)
+        return tpFalse;
+
+    contours = (_tpImplicitContour *)TARP_MALLOC(sizeof(_tpImplicitContour) * (size_t)count);
+    if (!contours)
+    {
+        _tpGLSetErrorMessage("tpPathBuildImplicitMesh: out of memory.");
+        return tpTrue;
+    }
+    memset(contours, 0, sizeof(_tpImplicitContour) * (size_t)count);
+
+    for (ci = 0; ci < count; ++ci)
+    {
+        _tpGLContour * c = _tpGLContourArrayAtPtr(&p->contours, ci);
+        int n = c->segments.count;
+        int nc = 0;
+        int k = 0;
+
+        contours[ci].closed = c->bIsClosed ? 1 : 0;
+        contours[ci].segmentCount = n;
+
+        if (n >= 2)
+            nc = n - 1 + (c->bIsClosed ? 1 : 0);
+        contours[ci].curveCount = nc;
+        if (nc <= 0)
+            continue;
+
+        contours[ci].curves =
+            (_tpImplicitCurve *)TARP_MALLOC(sizeof(_tpImplicitCurve) * (size_t)nc);
+        if (!contours[ci].curves)
+        {
+            _tpImplicitFreeContours(contours, ci + 1);
+            _tpGLSetErrorMessage("tpPathBuildImplicitMesh: out of memory.");
+            return tpTrue;
+        }
+
+        for (k = 0; k < n - 1; ++k)
+        {
+            tpSegment * last = _tpSegmentArrayAtPtr(&c->segments, k);
+            tpSegment * current = _tpSegmentArrayAtPtr(&c->segments, k + 1);
+            _tpImplicitCurve * cv = &contours[ci].curves[k];
+            cv->p0x = (double)last->position.x;
+            cv->p0y = (double)last->position.y;
+            cv->c0x = (double)last->handleOut.x;
+            cv->c0y = (double)last->handleOut.y;
+            cv->c1x = (double)current->handleIn.x;
+            cv->c1y = (double)current->handleIn.y;
+            cv->p1x = (double)current->position.x;
+            cv->p1y = (double)current->position.y;
+        }
+
+        if (c->bIsClosed)
+        {
+            tpSegment * last = _tpSegmentArrayAtPtr(&c->segments, n - 1);
+            tpSegment * first = _tpSegmentArrayAtPtr(&c->segments, 0);
+            _tpImplicitCurve * cv = &contours[ci].curves[n - 1];
+            cv->p0x = (double)last->position.x;
+            cv->p0y = (double)last->position.y;
+            cv->c0x = (double)last->handleOut.x;
+            cv->c0y = (double)last->handleOut.y;
+            cv->c1x = (double)first->handleIn.x;
+            cv->c1y = (double)first->handleIn.y;
+            cv->p1x = (double)first->position.x;
+            cv->p1y = (double)first->position.y;
+        }
+    }
+
+    *_outContours = contours;
+    *_outCount = count;
+    return tpFalse;
+}
+
+#endif /* TARP_ENABLE_IMPLICIT */
+
 #endif /* TARP_IMPLEMENTATION_OPENGL */
 #endif /* TARP_IMPLEMENTATION */
+
+#if defined(TARP_ENABLE_IMPLICIT) && defined(TARP_IMPLEMENTATION)
+#include <Tarp/TarpImplicit.h>
+#endif
 
 #ifdef __cplusplus
 }
