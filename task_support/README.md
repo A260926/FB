@@ -1,0 +1,5 @@
+This source snapshot includes the unmodified production React Hook Form TypeScript closure and a fixed local React runtime/test-renderer closure in vendor/.
+
+Run node task_support/prepare.mjs followed by bun task_support/baseline.ts to observe existing single-value Controller and reset behavior. The final capability-gap assertions describe the initial source snapshot, not a post-change regression contract. No composite-controller implementation is provided.
+
+Add the focused regression suite as task_support/feature.test.ts, then run node task_support/run-target.mjs. That command restores dependencies from vendor only and rejects a missing suite or zero executed tests. No npm install or network service is needed. The focused runner imports the production hooks directly: Bun cannot execute this upstream source index's type-only re-export chain without the full TypeScript build. No full build is claimed. The upstream development test toolchain and unrelated test fixtures are not included; this does not claim the full upstream npm test suite was run.
