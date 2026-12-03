@@ -656,6 +656,520 @@ module URI
     ary
   end
 
+  # Placeholder value used for form fields that are not allowed in logs.
+  LOG_REDACTED_VALUE = '[REDACTED]'.freeze
+
+  # Default maximum number of fields a log projection will process.
+  LOG_DEFAULT_MAX_FIELDS = 1024
+
+  # Default maximum total size, in bytes, of decoded field names and values.
+  LOG_DEFAULT_MAX_DECODED_BYTES = 65536
+
+  # Raised by URI.log_projection when a projection cannot be produced safely.
+  #
+  # The +reason+ is a symbol describing the failure (for example
+  # <tt>:too_many_fields</tt> or <tt>:unclassifiable_field</tt>).  The
+  # exception message never contains decoded query values.
+  class LogProjectionError < Error
+    attr_reader :reason
+
+    def initialize(reason, detail = nil)
+      @reason = reason
+      message = "log projection failed: #{reason}"
+      message = "#{message} (#{detail})" if detail
+      super(message)
+    end
+  end
+
+  # The result of URI.log_projection.
+  #
+  # +pairs+ is the ordered array of projected name/value pairs,
+  # and +uri+ is a copy of the original URI with its query replaced
+  # by the projected pairs and with userinfo and fragment removed.
+  #
+  # The result can be destructured:
+  #
+  #   pairs, log_uri = URI.log_projection(uri, policy)
+  #   result = URI.log_projection(uri, policy)
+  #   result.pairs # => [...]
+  #   result.uri   # => projected URI
+  class LogProjection < Array
+    def initialize(pairs, uri)
+      @pairs = pairs.freeze
+      @uri = uri
+      super([@pairs, @uri])
+    end
+
+    attr_reader :pairs, :uri
+
+    def [](index, *rest)
+      if rest.empty? && index.is_a?(Symbol)
+        case index
+        when :pairs then @pairs
+        when :uri then @uri
+        else raise IndexError, "unknown key: #{index.inspect}"
+        end
+      elsif rest.empty? && index.is_a?(String)
+        self[index.to_sym]
+      else
+        super
+      end
+    end
+
+    def fetch(index, *default, &block)
+      case index
+      when Symbol, String
+        begin
+          self[index]
+        rescue IndexError
+          return default.first unless default.empty?
+          return block.call(index) if block
+          raise
+        end
+      else
+        super
+      end
+    end
+
+    def deconstruct_keys(keys = nil)
+      hash = { pairs: @pairs, uri: @uri }
+      return hash if keys.nil?
+      keys.each_with_object({}) do |key, selected|
+        selected[key] = hash[key] if hash.key?(key)
+      end
+    end
+
+    def to_h
+      { pairs: @pairs, uri: @uri }
+    end
+
+    def deconstruct
+      [@pairs, @uri]
+    end
+
+    def to_ary
+      [@pairs, @uri]
+    end
+
+    def inspect
+      "#<#{self.class.name} pairs=#{@pairs.size} uri=#{@uri.inspect}>"
+    end
+  end
+
+  # Returns a log-safe projection of +uri+'s query form, together with
+  # an ordered array of projected name/value pairs.
+  #
+  # The query is first decoded by URI.decode_www_form, using +enc+ and the
+  # same +separator+, +use__charset_+, and +isindex+ semantics as that
+  # method.  Each decoded field is then looked up by its decoded name in
+  # +policy+:
+  #
+  # * A field for which the policy is +true+, <tt>:keep</tt>,
+  #   <tt>:allow</tt>, or <tt>:preserve</tt> keeps its decoded value.
+  # * A field for which the policy is an Array (or a single String)
+  #   of values keeps that value only if it is listed; all other values
+  #   for that field use URI::LOG_REDACTED_VALUE.
+  # * A field for which the policy is +false+, +nil+, <tt>:redact</tt>,
+  #   <tt>:mask</tt>, or <tt>:hide</tt>, or a field absent from the
+  #   policy, uses URI::LOG_REDACTED_VALUE.
+  # * A Proc policy is called with the decoded value (and the decoded
+  #   name when it accepts two arguments); a truthy result keeps the value.
+  #
+  # +policy+ may also be an Array of field names, in which case each named
+  # field keeps all of its values.  Policy field names and listed values
+  # are compared after converting both sides to UTF-8, so equivalent
+  # encodings (including different percent-encodings of the same decoded
+  # name) use the same rule.  The policy is never modified.
+  #
+  # Every element of a repeated field is projected independently and the
+  # original order is retained.  An empty value produces a pair with an
+  # empty value; an absent field produces no pair.  Kept name/value pairs
+  # are re-encoded with URI.encode_www_form (with +enc+), so the same
+  # escaping rules as the rest of the form codec apply.
+  #
+  # The returned URI is a copy of +uri+.  Its query is replaced by the
+  # encoded projected pairs (preserving the distinction between a nil
+  # query and an empty query), and its userinfo and fragment are removed.
+  # The original URI is not modified.
+  #
+  # A LogProjectionError is raised, rather than returning a partial
+  # projection, when:
+  #
+  # * more than +max_fields+ fields are present,
+  # * the total decoded name/value size exceeds +max_decoded_bytes+,
+  # * the decoder rejects the query,
+  # * a decoded field name is not a valid string in the encoding that
+  #   URI.decode_www_form applied (so it cannot be matched reliably),
+  # * a policy callback raises,
+  # * the projected value cannot be encoded by URI.encode_www_form.
+  #
+  # Pass +nil+ for either quota to disable that limit.  +max_bytes+ is an
+  # alias for +max_decoded_bytes+.
+  #
+  # A bibliographic search, permitting only the listed subject values:
+  #
+  #   uri = URI.parse('https://catalog.example.invalid/search?genre=fiction&genre=poetry&edition=&token=abc')
+  #   result = URI.log_projection(uri, 'genre' => %w[fiction poetry], 'edition' => [''])
+  #   result.pairs
+  #   # => [["genre", "fiction"], ["genre", "poetry"], ["edition", ""],
+  #   #     ["token", "[REDACTED]"]]
+  #   result.uri.to_s
+  #   # => "https://catalog.example.invalid/search?genre=fiction&genre=poetry&edition=&token=%5BREDACTED%5D"
+  def self.log_projection(uri, policy, enc = Encoding::UTF_8,
+                          separator: '&', use__charset_: false, isindex: false,
+                          max_fields: LOG_DEFAULT_MAX_FIELDS,
+                          max_decoded_bytes: LOG_DEFAULT_MAX_DECODED_BYTES,
+                          max_bytes: nil,
+                          placeholder: LOG_REDACTED_VALUE,
+                          **options)
+    if options.key?(:enc) || options.key?(:encoding)
+      raise ArgumentError, "encoding specified more than once" if options.key?(:enc) && options.key?(:encoding)
+      enc = options.delete(:enc) if options.key?(:enc)
+      enc = options.delete(:encoding) if options.key?(:encoding)
+    end
+    unless options.empty?
+      raise ArgumentError, "unknown keyword(s): #{options.keys.join(', ')}"
+    end
+    unless max_bytes.nil?
+      if max_decoded_bytes != LOG_DEFAULT_MAX_DECODED_BYTES && max_decoded_bytes != max_bytes
+        raise ArgumentError, "max_bytes conflicts with max_decoded_bytes"
+      end
+      max_decoded_bytes = max_bytes
+    end
+
+    max_fields = _check_log_limit(max_fields, 'max_fields')
+    max_decoded_bytes = _check_log_limit(max_decoded_bytes, 'max_decoded_bytes')
+    placeholder = String.try_convert(placeholder)
+    raise ArgumentError, "placeholder must be a String" unless placeholder
+
+    uri = _coerce_log_uri(uri)
+    rules = _normalize_log_policy(policy)
+    query = uri.query
+
+    begin
+      enc = Encoding.find(enc)
+    rescue ArgumentError, TypeError
+      raise LogProjectionError.new(:unknown_encoding)
+    end
+
+    field_count =
+      if query.nil? || query.empty?
+        0
+      else
+        _www_form_field_count(query, separator)
+      end
+    if max_fields && field_count > max_fields
+      raise LogProjectionError.new(:too_many_fields, "limit #{max_fields}")
+    end
+
+    unless query.nil? || query.empty?
+      _validate_log_fields(query, enc, separator, use__charset_, isindex)
+    end
+
+    decoded =
+      if query.nil? || query.empty?
+        []
+      else
+        begin
+          URI.decode_www_form(query, enc, separator: separator,
+                              use__charset_: use__charset_, isindex: isindex)
+        rescue ArgumentError, EncodingError
+          # Deliberately do not include the query (or the decoder's
+          # message, which may quote it) in the exception.
+          raise LogProjectionError.new(:invalid_query)
+        end
+      end
+
+    if max_decoded_bytes
+      total = 0
+      decoded.each do |name, value|
+        total += name.bytesize + value.bytesize
+        if total > max_decoded_bytes
+          raise LogProjectionError.new(:decoded_text_too_large,
+                                       "limit #{max_decoded_bytes} bytes")
+        end
+      end
+    end
+
+    # Decide every keep/redact result before building the output, so a
+    # policy callback cannot leak a partially projected address through an
+    # exception.  A raw validation error from a rule or canonicalization
+    # is reported as a failure for the same reason.
+    begin
+      decisions = []
+      decoded.each do |name, value|
+        canonical_name = _canonical_log_field_name(name)
+        rule = rules.fetch(canonical_name, :redact)
+        decisions << _log_rule_keeps_value?(rule, value, name)
+      end
+    rescue LogProjectionError
+      raise
+    rescue StandardError
+      # A policy callback failed; its exception could quote a value, so
+      # surface a projection failure instead.
+      raise LogProjectionError.new(:policy_error)
+    end
+
+    # Build fresh, independent strings so callers cannot reach back into
+    # the decoded form, and decode_www_form's own objects are not shared
+    # with the returned projection.
+    projected_pairs = []
+    decoded.each_with_index do |(name, value), index|
+      if decisions[index]
+        projected_pairs << [name.dup, value.dup]
+      else
+        projected_pairs << [name.dup, placeholder.dup]
+      end
+    end
+    projected_pairs.each { |pair| pair.each(&:freeze); pair.freeze }
+    projected_pairs.freeze
+
+    begin
+      encoded_query = URI.encode_www_form(projected_pairs, enc)
+    rescue ArgumentError, EncodingError
+      raise LogProjectionError.new(:unencodable_output)
+    end
+
+    log_uri = uri.dup
+    if log_uri.respond_to?(:userinfo) && log_uri.userinfo
+      # Protected setter; unlike user= it also works for opaque URIs.
+      log_uri.__send__(:set_userinfo, nil, nil)
+    end
+    log_uri.fragment = nil if log_uri.respond_to?(:fragment=)
+    unless query.nil?
+      begin
+        log_uri.query = encoded_query
+      rescue InvalidURIError
+        # The scheme's query component cannot represent the projected form.
+        # Drop it rather than fall back to the original query, which could
+        # contain values meant to stay out of logs.
+        log_uri.query = nil
+      end
+    end
+
+    LogProjection.new(projected_pairs, log_uri)
+  end
+
+  # :nodoc:
+  def self._check_log_limit(value, name)
+    return nil if value.nil?
+    unless value.is_a?(Integer) && value >= 0
+      raise ArgumentError, "#{name} must be a non-negative Integer or nil"
+    end
+    value
+  end
+  private_class_method :_check_log_limit
+
+  # :nodoc:
+  def self._coerce_log_uri(uri)
+    return uri if uri.is_a?(URI::Generic)
+    if str = String.try_convert(uri)
+      begin
+        return URI.parse(str)
+      rescue URI::Error
+        raise ArgumentError, "invalid URI"
+      end
+    end
+    raise ArgumentError, "uri must be a URI object or a URI string"
+  end
+  private_class_method :_coerce_log_uri
+
+  # :nodoc:
+  # Counts fields the same way URI.decode_www_form does, without decoding.
+  def self._www_form_field_count(str, separator)
+    count = 0
+    str.b.each_line(separator) { count += 1 }
+    count
+  end
+  private_class_method :_www_form_field_count
+
+  # :nodoc:
+  # Rejects, before any projection is built, queries whose decoded field
+  # names or values are not valid under the encoding that
+  # URI.decode_www_form would apply, and names/values that cannot be
+  # converted to UTF-8.  Such a field cannot be matched against a policy
+  # reliably, so the whole projection fails instead.
+  def self._validate_log_fields(str, enc, separator, use__charset_, isindex)
+    begin
+      enc = Encoding.find(enc)
+    rescue ArgumentError, TypeError
+      raise LogProjectionError.new(:unknown_encoding)
+    end
+    fields = []
+    pending_isindex = isindex
+    str.b.each_line(separator) do |string|
+      string.chomp!(separator)
+      key, sep, val = string.partition('=')
+      if pending_isindex
+        if sep.empty?
+          val = key
+          key = +''
+        end
+        pending_isindex = false
+      end
+      if use__charset_ and key == '_charset_'
+        if e = (get_encoding(val || '') rescue nil)
+          enc = e
+          use__charset_ = false
+        end
+      end
+      fields << [key, val]
+    end
+
+    # URI.decode_www_form applies the encoding selected by the last
+    # _charset_ field to every returned string, not just to the fields
+    # after it, so validate every name with that same final encoding.
+    fields.each do |key, _val|
+      key = _strict_log_component(key, enc)
+      begin
+        key.encode(Encoding::UTF_8)
+      rescue Encoding::UndefinedConversionError, Encoding::InvalidByteSequenceError,
+             Encoding::ConverterNotFoundError
+        raise LogProjectionError.new(:unclassifiable_field)
+      end
+    end
+  end
+  private_class_method :_validate_log_fields
+
+  # :nodoc:
+  # Applies the same percent-decoding as URI.decode_www_form and returns
+  # the bytes in +enc+, raising :unclassifiable_field if they are not a
+  # valid string in that encoding.
+  def self._strict_log_component(str, enc)
+    decoded = str.b.gsub(/\+|%\h\h/, TBLDECWWWCOMP_).force_encoding(enc)
+    unless decoded.valid_encoding?
+      raise LogProjectionError.new(:unclassifiable_field)
+    end
+    decoded
+  end
+  private_class_method :_strict_log_component
+
+  # :nodoc:
+  # Converts a policy into canonical-name => rule entries.  The policy
+  # itself is only read, never modified.
+  def self._normalize_log_policy(policy)
+    entries =
+      if policy.nil?
+        []
+      elsif policy.is_a?(Hash) || policy.respond_to?(:to_hash)
+        policy.to_hash
+      elsif policy.is_a?(Array)
+        policy.map { |name| [name, :allow] }
+      else
+        raise ArgumentError, "policy must be a Hash, Hash-like, or Array"
+      end
+
+    rules = {}
+    entries.each do |name, rule|
+      canonical_name = _canonical_log_policy_name(name)
+      normalized = _normalize_log_rule(rule)
+      if rules.key?(canonical_name) && rules[canonical_name] != normalized
+        raise ArgumentError, "conflicting policy entries for the same field name"
+      end
+      rules[canonical_name] = normalized
+    end
+    rules
+  end
+  private_class_method :_normalize_log_policy
+
+  # :nodoc:
+  def self._canonical_log_policy_name(name)
+    name = name.to_s if name.is_a?(Symbol)
+    raise ArgumentError, "policy field names must be Strings or Symbols" unless name.is_a?(String)
+    begin
+      return name.encode(Encoding::UTF_8)
+    rescue EncodingError
+      raise ArgumentError, "policy field name cannot be converted to UTF-8"
+    end
+  end
+  private_class_method :_canonical_log_policy_name
+
+  # :nodoc:
+  # Rule representation:
+  #   :allow                 keep every value
+  #   :redact                replace every value
+  #   [:values, [String]]    keep only listed values
+  #   [:callable, Proc]      keep when the Proc returns truthy
+  def self._normalize_log_rule(rule)
+    case rule
+    when nil, false
+      :redact
+    when true
+      :allow
+    when :keep, :allow, :preserve, :log, :show
+      :allow
+    when :redact, :mask, :hide, :omit, :placeholder
+      :redact
+    when String, Symbol
+      [:values, [_canonical_log_allowed_value(rule)]]
+    when Array
+      [:values, rule.map { |value| _canonical_log_allowed_value(value) }]
+    when Proc
+      [:callable, rule]
+    else
+      raise ArgumentError, "unsupported policy rule: #{rule.class}"
+    end
+  end
+  private_class_method :_normalize_log_rule
+
+  # :nodoc:
+  def self._canonical_log_allowed_value(value)
+    value = value.to_s if value.is_a?(Symbol)
+    value = '' if value.nil?
+    raise ArgumentError, "allowed values must be Strings" unless value.is_a?(String)
+    begin
+      value.encode(Encoding::UTF_8)
+    rescue EncodingError
+      raise ArgumentError, "allowed value cannot be converted to UTF-8"
+    end
+  end
+  private_class_method :_canonical_log_allowed_value
+
+  # :nodoc:
+  def self._canonical_log_field_name(name)
+    name.encode(Encoding::UTF_8)
+  rescue EncodingError
+    raise LogProjectionError.new(:unclassifiable_field)
+  end
+  private_class_method :_canonical_log_field_name
+
+  # :nodoc:
+  def self._log_rule_keeps_value?(rule, value, name)
+    case rule
+    when :allow
+      true
+    when :redact, nil
+      false
+    when Array
+      case rule[0]
+      when :values
+        canonical = begin
+          value.encode(Encoding::UTF_8)
+        rescue EncodingError
+          nil
+        end
+        !canonical.nil? && rule[1].include?(canonical)
+      when :callable
+        callable = rule[1]
+        begin
+          if callable.arity == 1
+            callable.call(value)
+          else
+            callable.call(value, name)
+          end
+        rescue ArgumentError
+          # Some callables accept only the value despite their declared arity.
+          callable.call(value)
+        end ? true : false
+      else
+        false
+      end
+    else
+      false
+    end
+  end
+  private_class_method :_log_rule_keeps_value?
+
   private
 =begin command for WEB_ENCODINGS_
   curl https://encoding.spec.whatwg.org/encodings.json|
