@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'zip/entry_publication'
+
 ##
 module Zip
   # InputStream is the basic class for reading zip entries in a
@@ -42,6 +44,7 @@ module Zip
   # class.
   class InputStream
     CHUNK_SIZE = 32_768 # :nodoc:
+    PUBLICATION_CHUNK_SIZE = 16_384 # :nodoc:
 
     include ::Zip::IOExtras::AbstractInputStream
 
@@ -51,15 +54,26 @@ module Zip
     #
     # @param context [String||IO||StringIO] file path or IO/StringIO object
     # @param offset [Integer] offset in the IO/StringIO
+    # @param publication_memory_limit [Integer] upper bound, in bytes, for the
+    #   plaintext held by published entry snapshots plus the entry being
+    #   staged. Defaults to {Zip::EntryPublication::DEFAULT_MEMORY_LIMIT}.
     # This method also accepts the standard IO encoding options:
     # `external_encoding:`, `internal_encoding:` and `encoding:`.
-    def initialize(context, offset: 0, decrypter: nil, **opts)
+    def initialize(
+      context,
+      offset: 0,
+      decrypter: nil,
+      publication_memory_limit: EntryPublication::DEFAULT_MEMORY_LIMIT,
+      **opts
+    )
       super(**opts)
       @archive_io = get_io(context, offset)
       @decompressor = ::Zip::NullDecompressor
       @decrypter = decrypter
       @current_entry = nil
       @complete_entry = nil
+      @publication_account = EntryPublication::MemoryAccount.new(publication_memory_limit)
+      @aborted = false
     end
 
     # Close this InputStream. All further IO will raise an IOError.
@@ -67,11 +81,33 @@ module Zip
       @archive_io.close
     end
 
+    # True after a publication failure has left the underlying source
+    # unusable. The archive must be reopened before another member can be
+    # read.
+    def aborted?
+      @aborted
+    end
+
+    # The configured upper bound, in bytes, on plaintext held by live
+    # snapshots plus the member being staged.
+    def publication_memory_limit
+      @publication_account.limit
+    end
+
+    # The plaintext bytes currently charged to live snapshots. Each
+    # successful publication adds its member's share; releasing a snapshot
+    # refunds it.
+    def publication_memory_used
+      @publication_account.used
+    end
+
     # Returns an Entry object and positions the stream at the beginning of
     # the entry data. It is necessary to call this method on a newly created
     # InputStream before reading from the first entry in the archive.
     # Returns nil when there are no more entries.
     def get_next_entry
+      ensure_not_aborted!
+
       unless @current_entry.nil?
         raise StreamingError, @current_entry if @current_entry.incomplete?
 
@@ -83,6 +119,7 @@ module Zip
 
     # Rewinds the stream to the beginning of the current entry.
     def rewind
+      ensure_not_aborted!
       return if @current_entry.nil?
 
       @lineno = 0
@@ -123,12 +160,72 @@ module Zip
       @current_entry.size
     end
 
+    # Stages the current member through the library's own AES decryption,
+    # decompression and integrity checks and, only if every stage succeeds,
+    # publishes a frozen, segmentable, read-only {Zip::EntryPublication::Snapshot}.
+    #
+    # Completion is determined by the member's end-of-data and the closing
+    # integrity check, never by counting already-read bytes. A failure never
+    # delivers partial content: the result is an
+    # {Zip::EntryPublication::Outcome} whose `status` is either `:recoverable`
+    # (the scanner may safely move to the next member) or `:aborted` (the
+    # source is unusable and the archive must be reopened), carrying the
+    # original error category but no payload.
+    #
+    # @param verification [Proc, nil] optional callback invoked with the
+    #   staged plaintext after integrity has been confirmed. Returning a
+    #   non-nil verdict rejects the entry with an `:verification` category.
+    # @return [Zip::EntryPublication::Outcome]
+    def publish_current_entry(verification: nil)
+      ensure_not_aborted!
+
+      # Validated before the guarded pipeline so a usage error propagates
+      # instead of being reported as an aborted archive.
+      entry = require_current_entry!
+      buffer = +''.b
+
+      begin
+        # Drive the real pipeline (decrypt -> inflate -> AES integrity
+        # check) to its true end, charging the shared memory budget before
+        # each chunk is retained, so an over-limit member never hands over
+        # partial data. Completion comes from the decompressor's own
+        # end-of-data (and the closing integrity check it triggers), not
+        # from the number of bytes staged.
+        until @decompressor.eof?
+          chunk = @decompressor.read(PUBLICATION_CHUNK_SIZE)
+          next if chunk.nil? || chunk.empty?
+
+          @publication_account.charge!(buffer.bytesize, chunk.bytesize)
+          buffer << chunk
+        end
+
+        run_verification!(verification, buffer)
+
+        snapshot = EntryPublication::Snapshot.new(entry.name, buffer, @publication_account)
+        EntryPublication::Outcome.published(snapshot, entry.name)
+      rescue StandardError => e
+        classify_publication_failure(e, entry.name)
+      end
+    end
+
     class << self
       # Same as #initialize but if a block is passed the opened
       # stream is passed to the block and closed when the block
       # returns.
-      def open(filename_or_io, offset: 0, decrypter: nil, **opts)
-        zio = new(filename_or_io, offset: offset, decrypter: decrypter, **opts)
+      def open(
+        filename_or_io,
+        offset: 0,
+        decrypter: nil,
+        publication_memory_limit: EntryPublication::DEFAULT_MEMORY_LIMIT,
+        **opts
+      )
+        zio = new(
+          filename_or_io,
+          offset: offset,
+          decrypter: decrypter,
+          publication_memory_limit: publication_memory_limit,
+          **opts
+        )
         return zio unless block_given?
 
         begin
@@ -225,6 +322,49 @@ module Zip
 
     def input_finished? # :nodoc:
       @decompressor.eof?
+    end
+
+    private
+
+    def require_current_entry!
+      if @current_entry.nil?
+        raise Error, 'There is no current entry to publish. Call #get_next_entry first.'
+      end
+
+      @current_entry
+    end
+
+    def ensure_not_aborted!
+      raise StreamAbortedError if @aborted
+    end
+
+    def run_verification!(verification, buffer)
+      return if verification.nil?
+
+      verdict = verification.call(buffer)
+      raise EntryVerificationError, verdict unless verdict.nil?
+    end
+
+    # Decides whether a failed publication leaves the archive in a usable
+    # position. Failures in the data layer (memory cap, integrity, inflation,
+    # the verification verdict) leave the source IO intact and seekable, so
+    # the next member can still be located. A failure raised by the source
+    # itself means its position is unknown, so the stream is aborted.
+    def classify_publication_failure(error, entry_name)
+      # Match by ancestry so a subclass of the library's data-layer errors is
+      # still recognised as recoverable rather than aborting the stream.
+      match = EntryPublication::RECOVERABLE_CATEGORIES.find do |error_class, _category|
+        error.is_a?(error_class)
+      end
+
+      if match
+        EntryPublication::Outcome.failure(:recoverable, match.last, error, entry_name)
+      else
+        @aborted = true
+        EntryPublication::Outcome.failure(
+          :aborted, EntryPublication::SOURCE_FAILURE_CATEGORY, error, entry_name
+        )
+      end
     end
   end
 end

@@ -207,7 +207,9 @@ module Zip
 
     def check_integrity!(io)
       auth_code = io.read(AUTHENTICATION_CODE_LENGTH)
-      raise Error, 'Integrity fault' if @hmac.digest[0...AUTHENTICATION_CODE_LENGTH] != auth_code
+      if @hmac.digest[0...AUTHENTICATION_CODE_LENGTH] != auth_code
+        raise IntegrityError, 'Integrity fault'
+      end
     end
   end
 end

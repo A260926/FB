@@ -152,4 +152,68 @@ module Zip
         'uncompress it. Please use `Zip::File` instead of `Zip::InputStream`.'
     end
   end
+
+  # Error raised when the AES authentication code of an entry does not match
+  # the contents, i.e. the closing-stage integrity check has failed.
+  class IntegrityError < Error; end
+
+  # Error raised when staging an entry would grow the in-memory publication
+  # buffer past its configured limit. No partial data is handed over.
+  class PublicationMemoryError < Error
+    # The configured memory limit in bytes.
+    attr_reader :limit
+
+    # The number of plaintext bytes that had been staged when the limit was
+    # reached.
+    attr_reader :bytesize
+
+    # Create a new PublicationMemoryError.
+    def initialize(limit, bytesize)
+      @limit = limit
+      @bytesize = bytesize
+      super()
+    end
+
+    # The message returned by this error.
+    def message
+      "Staging the entry reached #{@bytesize} bytes, which exceeds the " \
+        "in-memory publication limit of #{@limit} bytes. No partial data was released."
+    end
+  end
+
+  # Error raised when the caller-supplied verification callback rejects an
+  # entry whose decoding and integrity checks otherwise succeeded.
+  class EntryVerificationError < Error
+    # The non-nil verdict returned by the verification callback.
+    attr_reader :verdict
+
+    # Create a new EntryVerificationError from the callback verdict.
+    def initialize(verdict)
+      @verdict = verdict
+      super("The verification callback rejected the entry: #{verdict}")
+    end
+  end
+
+  # Error raised when reading from an entry snapshot that has been released.
+  class SnapshotReleasedError < Error
+    # The name of the entry the snapshot was holding.
+    attr_reader :entry_name
+
+    # Create a new SnapshotReleasedError for the named entry.
+    def initialize(entry_name)
+      @entry_name = entry_name
+      super("The released snapshot for entry '#{entry_name}' can no longer be read.")
+    end
+  end
+
+  # Error raised when an entry publication fails in a way that leaves the
+  # underlying archive stream at an unknown position, so iteration cannot
+  # safely continue.
+  class StreamAbortedError < Error
+    # The message returned by this error.
+    def message
+      'The input stream was aborted by a failed entry publication and can ' \
+        'no longer be read. Reopen the archive to continue.'
+    end
+  end
 end
