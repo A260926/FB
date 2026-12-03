@@ -8,7 +8,7 @@ export interface StringMapObserverDelegate {
 export class StringMapObserver {
   readonly element: Element
   readonly delegate: StringMapObserverDelegate
-  private started: boolean
+  started: boolean
   private stringMap: Map<string, string>
   private mutationObserver: MutationObserver
 
@@ -33,6 +33,13 @@ export class StringMapObserver {
       this.mutationObserver.takeRecords()
       this.mutationObserver.disconnect()
       this.started = false
+    }
+  }
+
+  flush() {
+    if (this.started) {
+      const mutations = this.mutationObserver.takeRecords()
+      if (mutations.length) this.processMutations(mutations)
     }
   }
 

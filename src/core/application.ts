@@ -6,13 +6,14 @@ import { Logger } from "./logger"
 import { Router } from "./router"
 import { Schema, defaultSchema } from "./schema"
 import { ActionDescriptorFilter, ActionDescriptorFilters, defaultActionDescriptorFilters } from "./action_descriptor"
-
+import { PauseHandle, PauseManager } from "./pause_manager"
 export class Application implements ErrorHandler {
   readonly element: Element
   readonly schema: Schema
   readonly dispatcher: Dispatcher
   readonly router: Router
   readonly actionDescriptorFilters: ActionDescriptorFilters
+  readonly pauseManager: PauseManager
   logger: Logger = console
   debug = false
 
@@ -27,12 +28,14 @@ export class Application implements ErrorHandler {
     this.schema = schema
     this.dispatcher = new Dispatcher(this)
     this.router = new Router(this)
+    this.pauseManager = new PauseManager(this)
     this.actionDescriptorFilters = { ...defaultActionDescriptorFilters }
   }
 
   async start() {
     await domReady()
     this.logDebugActivity("application", "starting")
+    this.pauseManager.start()
     this.dispatcher.start()
     this.router.start()
     this.logDebugActivity("application", "start")
@@ -42,7 +45,20 @@ export class Application implements ErrorHandler {
     this.logDebugActivity("application", "stopping")
     this.dispatcher.stop()
     this.router.stop()
+    this.pauseManager.stop()
     this.logDebugActivity("application", "stop")
+  }
+
+  /**
+   * Temporarily freeze interactions for the region rooted at `element`, without
+   * tearing down the controllers inside it. Actions are not dispatched and
+   * value, target and outlet notifications are held back until every handle
+   * covering a controller is released. Controller instances and connection
+   * state are preserved; `data-controller` is left untouched.
+   */
+  pause(element: Element): PauseHandle {
+    this.logDebugActivity("application", "pause", { element })
+    return this.pauseManager.pause(element)
   }
 
   register(identifier: string, controllerConstructor: ControllerConstructor) {

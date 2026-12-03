@@ -40,6 +40,10 @@ export class TokenListObserver implements AttributeObserverDelegate {
     this.attributeObserver.stop()
   }
 
+  flush() {
+    this.attributeObserver.flush()
+  }
+
   refresh() {
     this.attributeObserver.refresh()
   }

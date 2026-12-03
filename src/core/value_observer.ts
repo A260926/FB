@@ -8,12 +8,17 @@ export class ValueObserver implements StringMapObserverDelegate {
   readonly receiver: any
   private stringMapObserver: StringMapObserver
   private valueDescriptorMap: { [attributeName: string]: ValueDescriptor }
+  private paused = false
+  private resuming = false
+  private pauseRequested = false
+  private baseline: Map<string, string | null>
 
   constructor(context: Context, receiver: any) {
     this.context = context
     this.receiver = receiver
     this.stringMapObserver = new StringMapObserver(this.element, this)
     this.valueDescriptorMap = (this.controller as any).valueDescriptorMap
+    this.baseline = new Map()
   }
 
   start() {
@@ -22,7 +27,103 @@ export class ValueObserver implements StringMapObserverDelegate {
   }
 
   stop() {
+    this.baseline.clear()
+    this.paused = false
+    this.resuming = false
+    this.pauseRequested = false
     this.stringMapObserver.stop()
+  }
+
+  flush() {
+    this.stringMapObserver.flush()
+  }
+
+  // Pause
+
+  get isPaused(): boolean {
+    return this.paused
+  }
+
+  pause() {
+    if (this.resuming) {
+      // A callback requested another pause mid-resume. Keep the baseline of
+      // what has not been delivered yet; the region is covered again.
+      this.pauseRequested = true
+      this.paused = true
+      return
+    }
+
+    if (!this.paused) {
+      this.paused = true
+      this.baseline.clear()
+
+      // Record the attribute state at the start of the pause, so resume can
+      // compare against the value callbacks were last notified with.
+      for (const [attributeName, descriptor] of Object.entries(this.valueDescriptorMap)) {
+        this.baseline.set(descriptor.name, this.readAttribute(attributeName))
+      }
+    }
+  }
+
+  resume() {
+    if (!this.paused || this.resuming) return
+
+    // Process any recorded-but-undelivered mutations while still suppressed.
+    this.stringMapObserver.flush()
+
+    if (!this.stringMapObserver.started) {
+      this.paused = false
+      this.baseline.clear()
+      return
+    }
+
+    this.resuming = true
+    this.pauseRequested = false
+
+    try {
+      // Only one actual difference per value is delivered, no matter how many
+      // times the attribute changed while paused. The baseline advances as
+      // each value is delivered, so a callback that pauses again leaves the
+      // remaining differences queued against the original baseline.
+      for (const attributeName of Object.keys(this.valueDescriptorMap)) {
+        if (this.pauseRequested || this.context.isCovered) return
+
+        const descriptor = this.valueDescriptorMap[attributeName]
+        const name = descriptor.name
+        const start = this.baseline.has(name) ? this.baseline.get(name)! : this.readAttribute(attributeName)
+        const end = this.readAttribute(attributeName)
+
+        if (end === start) {
+          this.baseline.delete(name)
+          continue
+        }
+
+        this.baseline.set(name, end)
+        const rawOldValue = start != null ? start : descriptor.writer(descriptor.defaultValue)
+        this.invokeChangedCallback(name, end, rawOldValue)
+
+        if (this.pauseRequested) {
+          // Undelivered values keep their pause-time baseline entries.
+          return
+        }
+      }
+    } finally {
+      this.resuming = false
+
+      if (!this.pauseRequested && !this.context.isCovered) {
+        this.paused = false
+        this.baseline.clear()
+      } else {
+        this.paused = true
+      }
+    }
+  }
+
+  abortPause() {
+    this.baseline.clear()
+    this.paused = false
+    this.resuming = false
+    this.pauseRequested = false
   }
 
   get element() {
@@ -45,7 +146,14 @@ export class ValueObserver implements StringMapObserverDelegate {
     const descriptor = this.valueDescriptorMap[attributeName]
 
     if (!this.hasValue(key)) {
-      this.invokeChangedCallback(key, descriptor.writer(this.receiver[key]), descriptor.writer(descriptor.defaultValue))
+      const value = descriptor.writer(this.receiver[key])
+      const oldValue = descriptor.writer(descriptor.defaultValue)
+
+      if (this.paused) {
+        return
+      } else {
+        this.invokeChangedCallback(key, value, oldValue)
+      }
     }
   }
 
@@ -58,16 +166,23 @@ export class ValueObserver implements StringMapObserverDelegate {
       oldValue = descriptor.writer(descriptor.defaultValue)
     }
 
-    this.invokeChangedCallback(name, value, oldValue)
+    this.recordOrInvokeChangedCallback(name, value, oldValue)
   }
 
   stringMapKeyRemoved(key: string, attributeName: string, oldValue: string) {
     const descriptor = this.valueDescriptorNameMap[key]
+    const value = this.hasValue(key)
+      ? descriptor.writer(this.receiver[key])
+      : descriptor.writer(descriptor.defaultValue)
 
-    if (this.hasValue(key)) {
-      this.invokeChangedCallback(key, descriptor.writer(this.receiver[key]), oldValue)
-    } else {
-      this.invokeChangedCallback(key, descriptor.writer(descriptor.defaultValue), oldValue)
+    this.recordOrInvokeChangedCallback(key, value, oldValue)
+  }
+
+  private recordOrInvokeChangedCallback(name: string, value: string, oldValue: string | null) {
+    // While paused, the pause-time baseline and the final attribute state are
+    // compared on resume; intermediate deliveries are suppressed.
+    if (!this.paused) {
+      this.invokeChangedCallback(name, value, oldValue || undefined)
     }
   }
 
@@ -79,7 +194,7 @@ export class ValueObserver implements StringMapObserverDelegate {
     }
   }
 
-  private invokeChangedCallback(name: string, rawValue: string, rawOldValue: string | undefined) {
+  private invokeChangedCallback(name: string, rawValue: string | null, rawOldValue: string | undefined) {
     const changedMethodName = `${name}Changed`
     const changedMethod = this.receiver[changedMethodName]
 
@@ -87,14 +202,14 @@ export class ValueObserver implements StringMapObserverDelegate {
       const descriptor = this.valueDescriptorNameMap[name]
 
       try {
-        const value = descriptor.reader(rawValue)
+        const value = rawValue == null ? descriptor.writer(descriptor.defaultValue) : rawValue
         let oldValue = rawOldValue
 
-        if (rawOldValue) {
-          oldValue = descriptor.reader(rawOldValue)
+        if (oldValue) {
+          oldValue = descriptor.reader(oldValue)
         }
 
-        changedMethod.call(this.receiver, value, oldValue)
+        changedMethod.call(this.receiver, descriptor.reader(value), oldValue === undefined ? undefined : oldValue)
       } catch (error) {
         if (error instanceof TypeError) {
           error.message = `Stimulus Value "${this.context.identifier}.${descriptor.name}" - ${error.message}`
@@ -103,6 +218,10 @@ export class ValueObserver implements StringMapObserverDelegate {
         throw error
       }
     }
+  }
+
+  private readAttribute(attributeName: string): string | null {
+    return this.element.getAttribute(attributeName)
   }
 
   private get valueDescriptors() {

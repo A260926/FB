@@ -29,6 +29,10 @@ export class Multimap<K, V> {
     del(this.valuesByKey, key, value)
   }
 
+  clear() {
+    this.valuesByKey.clear()
+  }
+
   has(key: K, value: V): boolean {
     const values = this.valuesByKey.get(key)
     return values != null && values.has(value)

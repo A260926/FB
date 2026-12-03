@@ -32,7 +32,15 @@ export class Module {
   connectContextForScope(scope: Scope) {
     const context = this.fetchContextForScope(scope)
     this.connectedContextsByElement.set(scope.element, context)
-    context.connect()
+
+    if (this.application.pauseManager.contextCovered(context)) {
+      // The controller joins the paused region without connecting or firing
+      // actions; connect and initial notifications are deferred until the
+      // region resumes, unless it leaves the document in the meantime.
+      context.connectPaused()
+    } else {
+      context.connect()
+    }
   }
 
   disconnectContextForScope(scope: Scope) {

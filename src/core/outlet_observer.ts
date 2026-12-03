@@ -7,6 +7,7 @@ import { Controller } from "./controller"
 import { readInheritableStaticArrayValues } from "./inheritable_statics"
 
 type OutletObserverDetails = { outletName: string }
+type OutletConnection = { outlet: Controller; element: Element; name: string }
 
 export interface OutletObserverDelegate {
   outletConnected(outlet: Controller, element: Element, outletName: string): void
@@ -17,10 +18,17 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
   started: boolean
   readonly context: Context
   readonly delegate: OutletObserverDelegate
+
+  // The outlets exposed to the controller, plus the DOM matches tracked while
+  // paused. During a pause the visible maps stay frozen and matches accumulate
+  // in the matched map; resume reconciles the two.
   readonly outletsByName: Multimap<string, Controller>
   readonly outletElementsByName: Multimap<string, Element>
+  private matchedElementsByName: Multimap<string, Element>
   private selectorObserverMap: Map<string, SelectorObserver>
   private attributeObserverMap: Map<string, AttributeObserver>
+  private paused = false
+  private baseline: OutletConnection[]
 
   constructor(context: Context, delegate: OutletObserverDelegate) {
     this.started = false
@@ -28,8 +36,11 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
     this.delegate = delegate
     this.outletsByName = new Multimap()
     this.outletElementsByName = new Multimap()
+    this.matchedElementsByName = new Multimap()
     this.selectorObserverMap = new Map()
     this.attributeObserverMap = new Map()
+    this.paused = false
+    this.baseline = []
   }
 
   start() {
@@ -48,6 +59,11 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
     this.attributeObserverMap.forEach((observer) => observer.refresh())
   }
 
+  flush() {
+    this.selectorObserverMap.forEach((observer) => observer.flush())
+    this.attributeObserverMap.forEach((observer) => observer.flush())
+  }
+
   stop() {
     if (this.started) {
       this.started = false
@@ -55,6 +71,90 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
       this.stopSelectorObservers()
       this.stopAttributeObservers()
     }
+    this.baseline = []
+    this.paused = false
+  }
+
+  // Pause
+
+  get isPaused(): boolean {
+    return this.paused
+  }
+
+  pause() {
+    if (!this.paused) {
+      this.paused = true
+      this.baseline = this.connections
+      this.matchedElementsByName = copyElementMultimap(this.outletElementsByName)
+    }
+  }
+
+  resume() {
+    if (!this.paused) return
+
+    this.flush()
+
+    const baseline = this.baseline
+    const final = finalConnections(this.matchedElementsByName, (element, name) => this.getOutlet(element, name))
+    this.paused = false
+    this.baseline = []
+
+    const baselineByName = groupElements(baseline)
+    const finalByName = groupElements(final)
+
+    const has = (elements: Map<string, Element[]>, name: string, element: Element) =>
+      (elements.get(name) || []).includes(element)
+
+    // Snapshot the visible state up front so a re-entrant pause during any
+    // callback leaves the remaining operations based on this plan.
+    const removed = baseline.filter(({ element, name }) => {
+      return !has(finalByName, name, element)
+    })
+
+    const added = final.filter(({ element, name }) => {
+      return !has(baselineByName, name, element)
+    })
+
+    for (const connection of removed) {
+      if (this.paused || this.context.isCovered) break
+      const { outlet, element, name } = connection
+      this.outletElementsByName.delete(name, element)
+      this.outletsByName.delete(name, outlet)
+      this.baseline = this.connections
+      this.delegateOutletDisconnected(connection)
+    }
+
+    for (const connection of added) {
+      if (this.paused || this.context.isCovered) break
+      const { outlet, element, name } = connection
+      this.outletElementsByName.add(name, element)
+      this.outletsByName.add(name, outlet)
+      this.baseline = this.connections
+      this.delegateOutletConnected(connection)
+    }
+
+    if (this.paused || this.context.isCovered) {
+      this.paused = true
+      this.baseline = this.connections
+      this.matchedElementsByName = copyElementMultimap(this.outletElementsByName)
+      return
+    }
+
+    this.adoptMatchedState()
+  }
+
+  private delegateOutletConnected({ outlet, element, name }: OutletConnection) {
+    this.selectorObserverMap.get(name)?.pause(() => this.delegate.outletConnected(outlet, element, name))
+  }
+
+  private delegateOutletDisconnected({ outlet, element, name }: OutletConnection) {
+    this.selectorObserverMap.get(name)?.pause(() => this.delegate.outletDisconnected(outlet, element, name))
+  }
+
+  abortPause() {
+    this.baseline = []
+    this.paused = false
+    this.adoptMatchedState()
   }
 
   stopSelectorObservers() {
@@ -77,15 +177,20 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
     const outlet = this.getOutlet(element, outletName)
 
     if (outlet) {
-      this.connectOutlet(outlet, element, outletName)
+      if (this.paused) {
+        this.matchedElementsByName.add(outletName, element)
+      } else {
+        this.connectOutlet(outlet, element, outletName)
+      }
     }
   }
 
   selectorUnmatched(element: Element, _selector: string, { outletName }: OutletObserverDetails) {
-    const outlet = this.getOutletFromMap(element, outletName)
-
-    if (outlet) {
-      this.disconnectOutlet(outlet, element, outletName)
+    if (this.paused) {
+      this.matchedElementsByName.delete(outletName, element)
+    } else {
+      const outlet = this.getOutletFromMap(element, outletName)
+      if (outlet) this.disconnectOutlet(outlet, element, outletName)
     }
   }
 
@@ -133,7 +238,11 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
     if (!this.outletElementsByName.has(outletName, element)) {
       this.outletsByName.add(outletName, outlet)
       this.outletElementsByName.add(outletName, element)
-      this.selectorObserverMap.get(outletName)?.pause(() => this.delegate.outletConnected(outlet, element, outletName))
+      this.matchedElementsByName.add(outletName, element)
+
+      if (!this.paused) {
+        this.selectorObserverMap.get(outletName)?.pause(() => this.delegate.outletConnected(outlet, element, outletName))
+      }
     }
   }
 
@@ -141,9 +250,13 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
     if (this.outletElementsByName.has(outletName, element)) {
       this.outletsByName.delete(outletName, outlet)
       this.outletElementsByName.delete(outletName, element)
-      this.selectorObserverMap
-        .get(outletName)
-        ?.pause(() => this.delegate.outletDisconnected(outlet, element, outletName))
+      this.matchedElementsByName.delete(outletName, element)
+
+      if (!this.paused) {
+        this.selectorObserverMap
+          .get(outletName)
+          ?.pause(() => this.delegate.outletDisconnected(outlet, element, outletName))
+      }
     }
   }
 
@@ -186,6 +299,26 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
   }
 
   // Private
+
+  private adoptMatchedState() {
+    this.outletElementsByName.clear()
+    this.outletsByName.clear()
+
+    for (const name of this.matchedElementsByName.keys) {
+      for (const element of this.matchedElementsByName.getValuesForKey(name)) {
+        this.outletElementsByName.add(name, element)
+
+        const outlet = this.getOutlet(element, name)
+        if (outlet) this.outletsByName.add(name, outlet)
+      }
+    }
+  }
+
+  private get connections(): OutletConnection[] {
+    return finalConnections(this.outletElementsByName, (element, name) => {
+      return this.outletsByName.getValuesForKey(name).find((outlet) => outlet.element === element)
+    })
+  }
 
   private selector(outletName: string) {
     return this.scope.outlets.getSelectorForOutletName(outletName)
@@ -258,4 +391,37 @@ export class OutletObserver implements AttributeObserverDelegate, SelectorObserv
   private get router() {
     return this.application.router
   }
+}
+
+function finalConnections(
+  elementsByName: Multimap<string, Element>,
+  resolve: (element: Element, name: string) => Controller | null | undefined
+): OutletConnection[] {
+  return elementsByName.keys.reduce((connections, name) => {
+    for (const element of elementsByName.getValuesForKey(name)) {
+      const outlet = resolve(element, name)
+      if (outlet) connections.push({ outlet, element, name })
+    }
+    return connections
+  }, [] as OutletConnection[])
+}
+
+function groupElements(connections: OutletConnection[]): Map<string, Element[]> {
+  const grouped = new Map<string, Element[]>()
+  for (const { element, name } of connections) {
+    const elements = grouped.get(name) || []
+    elements.push(element)
+    grouped.set(name, elements)
+  }
+  return grouped
+}
+
+function copyElementMultimap(map: Multimap<string, Element>): Multimap<string, Element> {
+  const copy = new Multimap<string, Element>()
+  for (const name of map.keys) {
+    for (const element of map.getValuesForKey(name)) {
+      copy.add(name, element)
+    }
+  }
+  return copy
 }

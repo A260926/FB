@@ -36,6 +36,10 @@ export class ValueListObserver<T> implements TokenListObserverDelegate {
     this.tokenListObserver.stop()
   }
 
+  flush() {
+    this.tokenListObserver.flush()
+  }
+
   refresh() {
     this.tokenListObserver.refresh()
   }

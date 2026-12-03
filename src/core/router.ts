@@ -51,6 +51,10 @@ export class Router implements ScopeObserverDelegate {
     this.scopeObserver.stop()
   }
 
+  flush() {
+    this.scopeObserver.flush()
+  }
+
   loadDefinition(definition: Definition) {
     this.unloadIdentifier(definition.identifier)
     const module = new Module(this.application, definition)
@@ -109,6 +113,7 @@ export class Router implements ScopeObserverDelegate {
     this.scopesByIdentifier.delete(scope.identifier, scope)
     const module = this.modulesByIdentifier.get(scope.identifier)
     if (module) {
+      this.application.pauseManager.contextDisconnected(module.getConnectedContextForElement(scope.element))
       module.disconnectContextForScope(scope)
     }
   }

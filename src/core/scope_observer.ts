@@ -34,6 +34,10 @@ export class ScopeObserver implements ValueListObserverDelegate<Scope> {
     this.valueListObserver.stop()
   }
 
+  flush() {
+    this.valueListObserver.flush()
+  }
+
   get controllerAttribute() {
     return this.schema.controllerAttribute
   }

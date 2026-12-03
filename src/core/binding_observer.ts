@@ -37,6 +37,10 @@ export class BindingObserver implements ValueListObserverDelegate<Action> {
     }
   }
 
+  flush() {
+    this.valueListObserver?.flush()
+  }
+
   get element() {
     return this.context.element
   }

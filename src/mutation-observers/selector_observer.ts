@@ -47,6 +47,10 @@ export class SelectorObserver implements ElementObserverDelegate {
     this.elementObserver.stop()
   }
 
+  flush() {
+    this.elementObserver.flush()
+  }
+
   refresh() {
     this.elementObserver.refresh()
   }

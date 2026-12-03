@@ -30,6 +30,14 @@ export class Binding {
   }
 
   handleEvent(event: Event) {
+    const pauseManager = this.context.application.pauseManager
+
+    // Suppress actions for controllers covered by a pause handle, and for any
+    // action whose element or event target lives inside a paused region. This
+    // is evaluated per event, so no listener bookkeeping can be missed by
+    // nested handles or by a pause requested from inside a callback.
+    if (pauseManager.isActionPaused(this.context, this.action.element, event.target)) return
+
     const actionEvent = this.prepareActionEvent(event)
     if (this.willBeInvokedByEvent(event) && this.applyEventModifiers(actionEvent)) {
       this.invokeWithEvent(actionEvent)

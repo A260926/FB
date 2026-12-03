@@ -34,17 +34,11 @@ export class ElementObserver {
   }
 
   pause(callback: () => void) {
-    if (this.started) {
-      this.mutationObserver.disconnect()
-      this.started = false
-    }
-
+    // Keep observing while the callback runs. Mutation records produced during
+    // delivery stay queued in the browser and are processed in a later batch,
+    // so changes made by callbacks (removing a target, for example) are not
+    // lost. Synchronous delivery boundaries can use `flush()` instead.
     callback()
-
-    if (!this.started) {
-      this.mutationObserver.observe(this.element, this.mutationObserverInit)
-      this.started = true
-    }
   }
 
   stop() {
@@ -52,6 +46,16 @@ export class ElementObserver {
       this.mutationObserver.takeRecords()
       this.mutationObserver.disconnect()
       this.started = false
+    }
+  }
+
+  // Synchronously deliver any mutation records the browser has recorded but
+  // not yet handed to the observer callback. Used at pause boundaries so the
+  // state we snapshot is the state that was actually delivered.
+  flush() {
+    if (this.started) {
+      const mutations = this.mutationObserver.takeRecords()
+      if (mutations.length) this.processMutations(mutations)
     }
   }
 
