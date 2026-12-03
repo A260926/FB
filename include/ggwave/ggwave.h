@@ -410,6 +410,10 @@ public:
 #include <stdint.h>
 #include <stdio.h>
 
+#if !defined(ARDUINO)
+#include <vector>
+#endif
+
 #ifdef ARDUINO
 #if defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_SAMD) || defined(ARDUINO_ARDUINO_NANO33BLE) || defined(ARDUINO_ARCH_MBED_RP2040) || defined(ARDUINO_ARCH_RP2040)
 #include <avr/pgmspace.h>
@@ -761,6 +765,10 @@ public:
     const Spectrum &     rxSpectrum()   const;
     const Amplitude &    rxAmplitude()  const;
 
+    // Number of analysis frames (FFT frames) processed since preparation.
+    // Each call of the internal fixed/variable decode routine increments it by one.
+    int64_t rxFrameCount() const;
+
     // Consume the received data
     //
     //   Returns the data length in bytes
@@ -1007,9 +1015,109 @@ private:
 
     mutable Resampler m_resampler;
 
+    // Number of analysis frames processed since prepare()
+    int64_t m_rxFrameCount = 0;
+
     void * m_heap  = nullptr;
     int m_heapSize = 0;
 };
+
+//
+// Optional parallel multi-band receiver
+//
+// Drives several independent GGWave Rx instances over the same captured PCM
+// stream. Each group owns a full GGWave receiver, so input format conversion,
+// resampling and the analysis-frame FFT are performed once per group and the
+// frame history of one group is never touched by the other groups. This makes
+// it possible to demodulate two transmissions that use non-overlapping
+// frequency bands (different GGWave protocol parameters) at the same time.
+//
+// A group is described by the Parameters of its receiver plus the single Rx
+// protocol it is restricted to. Groups that share any marker or data FFT bin
+// are rejected at construction time.
+//
+// Only the variable-payload-length mode (sound markers, payloadLength <= 0)
+// is supported, matching the marker-based start/end detection used by the
+// installations this receiver is meant for.
+//
+// Not available on Arduino builds (uses dynamic STL containers).
+//
+#if !defined(ARDUINO)
+class GGWaveParallelRx {
+public:
+    static constexpr int kMaxGroups = 2;
+
+    struct GroupConfig {
+        GGWave::Parameters   parameters;
+        GGWave::RxProtocolId protocolId;
+        // Override of the protocol's start FFT bin (Protocol::freqStart).
+        // Negative value means the protocol default is used.
+        int                  freqStart = -1;
+    };
+
+    struct GroupBins {
+        std::vector<int> markerBins; // FFT bins used by the start/end sound markers
+        std::vector<int> dataBins;   // FFT bins used by data symbols
+    };
+
+    struct Packet {
+        int                    groupId;      // configuration order, starting at 0
+        GGWave::RxProtocolId   protocolId;   // protocol that decoded the packet
+        int64_t                frame;        // analysis-frame position at completion
+        std::vector<uint8_t>   data;         // decoded payload
+    };
+
+    GGWaveParallelRx() = default;
+    ~GGWaveParallelRx();
+
+    GGWaveParallelRx(const GGWaveParallelRx &) = delete;
+    GGWaveParallelRx & operator=(const GGWaveParallelRx &) = delete;
+
+    // Build a parallel receiver from the given group configurations.
+    // Returns nullptr when the configurations are incompatible (overlapping
+    // marker/data bins, fixed payload length, disabled/invalid protocol,
+    // mismatched operating parameters or too many groups). The reason is
+    // logged through the GGWave log stream.
+    static GGWaveParallelRx * create(const GroupConfig * configs, int nGroups);
+
+    // Feed one block of captured PCM to every group. The sample format and
+    // capture sample rate are those of the corresponding group parameters, so
+    // the groups may even consume differently formatted streams.
+    // Returns false only if a group rejects the block outright.
+    bool decode(const void * const * data, const uint32_t * nBytes);
+
+    // Number of groups
+    int numGroups() const { return (int) m_groups.size(); }
+
+    // Direct access to the receiver of a group
+    GGWave & group(int groupId) { return *m_groups[groupId].instance; }
+    const GGWave & group(int groupId) const { return *m_groups[groupId].instance; }
+
+    // FFT bins actually used by the markers / data symbols of a group.
+    // Bin k corresponds to k*sampleRate/samplesPerFrame Hz of that group.
+    static GroupBins groupBins(const GGWave::Parameters & parameters,
+                               const GGWave::Protocol & protocol);
+
+    // True if the marker/data bins of two configurations are disjoint.
+    static bool binsCompatible(const GroupConfig & a, const GroupConfig & b);
+
+    // Move all packets that completed since the previous call into out.
+    // Packets are ordered by completion frame and, for packets completed on
+    // the same analysis frame, by group id (configuration order). Taking the
+    // packets only clears the output queue of the finished groups; their frame
+    // histories keep running and are not reset.
+    int takePackets(std::vector<Packet> & out);
+
+private:
+    struct Group {
+        GGWave * instance = nullptr;
+        GGWave::RxProtocolId protocolId = GGWAVE_PROTOCOL_COUNT;
+        std::vector<Packet> packets; // completed packets not yet taken
+    };
+
+    std::vector<Group> m_groups;
+};
+#endif // !defined(ARDUINO)
 
 #endif
 

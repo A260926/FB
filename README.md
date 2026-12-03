@@ -96,6 +96,48 @@ Beginning and ending of the transmission are marked with special sound markers (
 
 Reed-Solomon decoding is finally performed to obtain the original data.
 
+### Parallel multi-band reception (GGWaveParallelRx)
+
+When two installations transmit at the same time over one captured PCM stream
+using non-overlapping GGWave protocol parameters (different frequency bands),
+the optional `GGWaveParallelRx` receiver demodulates both in parallel. Each
+group owns an independent `GGWave` receiver, so input format conversion,
+resampling and the analysis-frame FFT run once per group, and one group's
+frame history is never cleared or modified by the other group.
+
+A group is configured with its receiver `Parameters`, its single Rx protocol
+and an optional `freqStart` override. Construction rejects incompatible
+configurations: the check covers the FFT bins actually used by the start/end
+markers (`freqStart .. freqStart+31`) and by the data symbols
+(`freqStart .. freqStart+32*bytesPerTx-1`), requiring a common FFT grid and
+fully disjoint bands. Only variable-length (marker-based) payloads are
+supported.
+
+```cpp
+GGWaveParallelRx::GroupConfig configs[2] = {
+    { parameters, GGWAVE_PROTOCOL_DT_FASTEST, /*freqStart=*/24 }, // bins 24..55
+    { parameters, GGWAVE_PROTOCOL_DT_FASTEST, /*freqStart=*/72 }, // bins 72..103
+};
+
+auto * rx = GGWaveParallelRx::create(configs, 2); // nullptr if bands overlap
+
+// feed the same captured block to both groups
+const void * views[2] = { block, block };
+uint32_t sizes[2] = { nBytes, nBytes };
+rx->decode(views, sizes);
+
+std::vector<GGWaveParallelRx::Packet> packets;
+rx->takePackets(packets); // ordered by completion frame, group id on ties
+```
+
+Every packet carries the group id (configuration order), the protocol id, the
+analysis-frame position at which it completed and its payload. Packets that
+finish first are available first; taking them only drains the output queue and
+does not reset any receiver, so a group that finishes later keeps its frame
+history. The legacy single-band C++ and C interfaces are unchanged. A
+demonstration with mixed, offset, variable-length signals is in
+`task_support/parallel_rx.cpp` (run `task_support/run_parallel.sh`).
+
 
 ## Examples
 

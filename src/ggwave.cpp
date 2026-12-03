@@ -9,6 +9,10 @@
 
 #include <math.h>
 #include <stdio.h>
+#if !defined(ARDUINO)
+#include <algorithm>
+#include <set>
+#endif
 //#include <random>
 
 #ifndef M_PI
@@ -747,6 +751,8 @@ bool GGWave::init(int dataSize, const char * dataBuffer, TxProtocolId protocolId
         m_rx.receiving = false;
         m_rx.analyzing = false;
 
+        m_rxFrameCount = 0;
+
         m_rx.framesToAnalyze = 0;
         m_rx.framesLeftToAnalyze = 0;
         m_rx.framesToRecord = 0;
@@ -1178,6 +1184,8 @@ bool GGWave::decode(const void * data, uint32_t nBytes) {
                 decode_variable();
             }
 
+            ++m_rxFrameCount;
+
             int nExtraSamples = nSamplesRecorded - m_samplesPerFrame;
             for (int i = 0; i < nExtraSamples; ++i) {
                 m_rx.amplitude[i] = m_rx.amplitude[m_samplesPerFrame + i];
@@ -1276,6 +1284,8 @@ bool GGWave::rxStopReceiving() {
 GGWave::RxProtocols & GGWave::rxProtocols() { return m_rx.protocols; }
 
 int GGWave::rxDataLength() const { return m_rx.dataLength; }
+
+int64_t GGWave::rxFrameCount() const { return m_rxFrameCount; }
 
 const GGWave::TxRxData &      GGWave::rxData()       const { return m_rx.data; }
 const GGWave::RxProtocol &    GGWave::rxProtocol()   const { return m_rx.protocol; }
@@ -2110,3 +2120,210 @@ int GGWave::minFreqStart(const Protocols & protocols) const {
 double GGWave::bitFreq(const Protocol & p, int bit) const {
     return m_hzPerSample*p.freqStart + m_freqDelta_hz*bit;
 }
+
+//
+// GGWaveParallelRx
+//
+
+#if !defined(ARDUINO)
+
+GGWaveParallelRx::~GGWaveParallelRx() {
+    for (auto & group : m_groups) {
+        delete group.instance;
+    }
+}
+
+GGWaveParallelRx::GroupBins GGWaveParallelRx::groupBins(
+        const GGWave::Parameters & parameters,
+        const GGWave::Protocol & protocol) {
+    GroupBins result;
+
+    // the 16 start/end markers occupy every bin from freqStart to freqStart+31
+    // (see the tone generation in GGWave::encode)
+    for (int i = 0; i < 32; ++i) {
+        result.markerBins.push_back(protocol.freqStart + i);
+    }
+
+    // data symbols use 16 bins for each of the 2*bytesPerTx 4-bit chunks
+    const int nDataBins = 32*protocol.bytesPerTx;
+    for (int i = 0; i < nDataBins; ++i) {
+        result.dataBins.push_back(protocol.freqStart + i);
+    }
+
+    (void) parameters;
+    return result;
+}
+
+bool GGWaveParallelRx::binsCompatible(const GroupConfig & a, const GroupConfig & b) {
+    if (a.parameters.sampleRate != b.parameters.sampleRate ||
+        a.parameters.samplesPerFrame != b.parameters.samplesPerFrame) {
+        // bin indices are only comparable on a shared FFT grid
+        return false;
+    }
+
+    GGWave::Protocol protocolA = GGWave::Protocols::kDefault()[a.protocolId];
+    GGWave::Protocol protocolB = GGWave::Protocols::kDefault()[b.protocolId];
+    if (a.freqStart >= 0) protocolA.freqStart = (int16_t) a.freqStart;
+    if (b.freqStart >= 0) protocolB.freqStart = (int16_t) b.freqStart;
+
+    const GroupBins binsA = groupBins(a.parameters, protocolA);
+    const GroupBins binsB = groupBins(b.parameters, protocolB);
+
+    std::set<int> usedA;
+    usedA.insert(binsA.markerBins.begin(), binsA.markerBins.end());
+    usedA.insert(binsA.dataBins.begin(),   binsA.dataBins.end());
+
+    for (int bin : binsB.markerBins) {
+        if (usedA.count(bin) != 0) return false;
+    }
+    for (int bin : binsB.dataBins) {
+        if (usedA.count(bin) != 0) return false;
+    }
+
+    return true;
+}
+
+GGWaveParallelRx * GGWaveParallelRx::create(const GroupConfig * configs, int nGroups) {
+    if (configs == nullptr || nGroups <= 0 || nGroups > kMaxGroups) {
+        ggprintf("GGWaveParallelRx: invalid number of groups: %d (max %d)\n", nGroups, kMaxGroups);
+        return nullptr;
+    }
+
+    for (int g = 0; g < nGroups; ++g) {
+        const auto & cfg = configs[g];
+
+        if (cfg.protocolId < 0 || cfg.protocolId >= GGWAVE_PROTOCOL_COUNT) {
+            ggprintf("GGWaveParallelRx: group %d has invalid protocol id %d\n", g, cfg.protocolId);
+            return nullptr;
+        }
+
+        const auto & protocol = GGWave::Protocols::kDefault()[cfg.protocolId];
+        if (protocol.enabled == false || protocol.name == nullptr) {
+            ggprintf("GGWaveParallelRx: group %d protocol %d is not available\n", g, cfg.protocolId);
+            return nullptr;
+        }
+
+        if (protocol.extra == 2) {
+            ggprintf("GGWaveParallelRx: mono-tone protocols are not supported (group %d)\n", g);
+            return nullptr;
+        }
+
+        if (cfg.parameters.payloadLength > 0) {
+            ggprintf("GGWaveParallelRx: only variable payload length is supported (group %d)\n", g);
+            return nullptr;
+        }
+
+        if ((cfg.parameters.operatingMode & GGWAVE_OPERATING_MODE_RX) == 0) {
+            ggprintf("GGWaveParallelRx: group %d parameters do not enable Rx\n", g);
+            return nullptr;
+        }
+
+        if (cfg.freqStart >= 0 &&
+            cfg.freqStart + 32*protocol.bytesPerTx >= cfg.parameters.samplesPerFrame) {
+            ggprintf("GGWaveParallelRx: group %d frequency band does not fit in the FFT bins\n", g);
+            return nullptr;
+        }
+    }
+
+    // every pair of groups must use disjoint marker and data FFT bins on a
+    // common FFT grid
+    for (int g1 = 0; g1 < nGroups; ++g1) {
+        for (int g2 = g1 + 1; g2 < nGroups; ++g2) {
+            if (binsCompatible(configs[g1], configs[g2]) == false) {
+                ggprintf("GGWaveParallelRx: groups %d and %d use overlapping or incompatible frequency bands\n",
+                         g1, g2);
+                return nullptr;
+            }
+        }
+    }
+
+    auto * rx = new GGWaveParallelRx();
+    rx->m_groups.resize(nGroups);
+
+    try {
+        for (int g = 0; g < nGroups; ++g) {
+            auto & group = rx->m_groups[g];
+            group.protocolId = configs[g].protocolId;
+
+            group.instance = new GGWave(configs[g].parameters);
+            // restrict this receiver to its own band
+            group.instance->rxProtocols().only(configs[g].protocolId);
+
+            // make sure the receiver uses exactly the bins that were validated
+            const auto & defaultProtocol = GGWave::Protocols::kDefault()[configs[g].protocolId];
+            group.instance->rxProtocols()[configs[g].protocolId].freqStart =
+                configs[g].freqStart >= 0 ? (int16_t) configs[g].freqStart
+                                          : defaultProtocol.freqStart;
+        }
+    } catch (...) {
+        delete rx;
+        ggprintf("GGWaveParallelRx: failed to construct a group receiver\n");
+        return nullptr;
+    }
+
+    return rx;
+}
+
+bool GGWaveParallelRx::decode(const void * const * data, const uint32_t * nBytes) {
+    bool result = true;
+
+    for (int g = 0; g < (int) m_groups.size(); ++g) {
+        auto & group = m_groups[g];
+
+        if (group.instance->decode(data[g], nBytes[g]) == false) {
+            ggprintf("GGWaveParallelRx: group %d rejected the input block\n", g);
+            result = false;
+            continue;
+        }
+
+        // a group that finished a packet exposes it through rxDataLength();
+        // take it immediately so the receiver's own frame history keeps running
+        const int dataLength = group.instance->rxDataLength();
+        if (dataLength > 0) {
+            GGWave::TxRxData payload;
+            const int taken = group.instance->rxTakeData(payload);
+            if (taken > 0) {
+                Packet packet;
+                packet.groupId    = g;
+                packet.protocolId = group.protocolId;
+                packet.frame      = group.instance->rxFrameCount();
+                packet.data.assign(payload.data(), payload.data() + taken);
+                group.packets.push_back(std::move(packet));
+            }
+        } else if (dataLength < 0) {
+            // the group failed to decode a transmission: consume the failure
+            // marker without touching the other groups' state
+            GGWave::TxRxData payload;
+            group.instance->rxTakeData(payload);
+        }
+    }
+
+    return result;
+}
+
+int GGWaveParallelRx::takePackets(std::vector<Packet> & out) {
+    std::vector<Packet> ready;
+
+    for (auto & group : m_groups) {
+        for (auto & packet : group.packets) {
+            ready.push_back(std::move(packet));
+        }
+        group.packets.clear();
+    }
+
+    // completion order: analysis frame first, configuration order on ties
+    std::sort(ready.begin(), ready.end(),
+              [](const Packet & a, const Packet & b) {
+                  if (a.frame != b.frame) return a.frame < b.frame;
+                  return a.groupId < b.groupId;
+              });
+
+    const int n = (int) ready.size();
+    for (auto & packet : ready) {
+        out.push_back(std::move(packet));
+    }
+
+    return n;
+}
+
+#endif // !defined(ARDUINO)
