@@ -1,0 +1,25 @@
+GEM
+  remote: https://rubygems.example/
+  specs:
+    acme-app (1.0.0)
+      acme-missing (~> 1.0)
+      acme-strict (= 2.0.0)
+      acme-vague (>= 1.0)
+    acme-dep-a (1.0.0)
+    acme-dep-b (1.0.0)
+    acme-needs-windows (1.0.0)
+      acme-winonly (>= 1.0)
+    acme-strict (1.0.0)
+    acme-vague (1.0.0-x86_64-linux)
+      acme-dep-a (>= 1.0)
+    acme-vague (2.0.0-x86_64-linux)
+      acme-dep-b (>= 1.0)
+    acme-winonly (1.0.0-x64-mingw32)
+
+PLATFORMS
+  ruby
+  x86_64-linux
+
+DEPENDENCIES
+  acme-app
+  acme-needs-windows

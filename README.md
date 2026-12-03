@@ -14,6 +14,8 @@ Patch-level verification for [bundler].
 ## Features
 
 * Checks for vulnerable versions of gems in `Gemfile.lock`.
+* Checks the dependency chain as it would be installed on a single
+  deployment platform (see [Platform-specific auditing](#platform-specific-auditing)).
 * Checks for insecure gem sources (`http://` and `git://`).
 * Allows ignoring certain advisories that have been manually worked around.
 * Prints advisory information.
@@ -147,6 +149,56 @@ Output the audit's results in JSON, to a file:
 ```shell
 $ bundle-audit check --format json --output bundle-audit.json
 ```
+
+## Platform-specific auditing
+
+A `Gemfile.lock` that is shared between deployment platforms can lock both a
+platform-specific build and a generic (`ruby`) build of the same gem, and the
+two builds may pull in different versions of the next dependency level. The
+whole-lockfile audit above reports every locked spec, so it cannot say
+whether the gems that would actually be installed on a given platform are
+affected.
+
+`Bundler::Audit::PlatformScanner` is a read-only entry point that answers
+exactly that, using only the lockfile and the local advisory database:
+
+```ruby
+require 'bundler/audit/platform_scanner'
+
+scanner = Bundler::Audit::PlatformScanner.new
+report  = scanner.report('x86_64-linux')
+
+report.resolved_specs.each do |spec|
+  puts "#{spec.full_name}"
+end
+
+report.unpatched_gems.each do |result|
+  puts "#{result.gem.full_name} is affected by #{result.advisory.id}"
+  puts "  pulled in via: #{result.path.map(&:to_s).join(' -> ')}"
+end
+
+report.unresolved_dependencies.each do |result|
+  puts "could not resolve: #{result}"
+end
+```
+
+The scanner walks the dependency chain starting from the application's
+locked entry dependencies (the `DEPENDENCIES` section, or a subset passed
+via `:dependencies`) and resolves each dependency against the specs Bundler
+has already locked:
+
+* when a locked build matches the target platform it is selected,
+* otherwise the compatible generic (`ruby`) build is used,
+* when no locked spec is usable, or the remaining candidates cannot be told
+  apart, the branch is kept as an unresolved result naming the constraint at
+  which the walk stopped (`report.unresolved?`) - no version is picked
+  arbitrarily.
+
+Shared dependencies and cycles in the graph are converged: each affected
+spec is reported once, with the shortest dependency path, and equally short
+paths are tie-broken by a stable order, so reordering the locked specs does
+not change the conclusions. The `:ignore` option and the `.bundler-audit.yml`
+configuration file are honored exactly like in the whole-lockfile audit.
 
 ## Rake Tasks
 
