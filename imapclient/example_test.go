@@ -302,6 +302,39 @@ func ExampleClient_Search() {
 	log.Fatalf("UIDs matching the search criteria: %v", data.AllUIDs())
 }
 
+// ExampleClient_Thread requests the reply tree of all messages in the selected
+// mailbox using the THREAD=REFERENCES extension (RFC 5256).
+func ExampleClient_Thread() {
+	var c *imapclient.Client
+
+	// The server must advertise THREAD=REFERENCES.
+	if !c.Caps().Has(imap.CapThreadReferences) {
+		log.Fatalf("server does not support THREAD=REFERENCES")
+	}
+
+	// THREAD returns message sequence numbers; UIDThread would return UIDs.
+	threads, err := c.Thread(&imapclient.ThreadOptions{
+		Algorithm:      imap.ThreadReferences,
+		SearchCriteria: &imap.SearchCriteria{},
+	}).Wait()
+	if err != nil {
+		log.Fatalf("THREAD command failed: %v", err)
+	}
+
+	// Each top-level entry is one conversation. Chain lists successive
+	// parent/child messages; SubThreads holds forked replies.
+	var walk func(td imapclient.ThreadData, depth int)
+	walk = func(td imapclient.ThreadData, depth int) {
+		log.Printf("%*s%v", depth*2, "", td.Chain)
+		for _, sub := range td.SubThreads {
+			walk(sub, depth+1)
+		}
+	}
+	for _, td := range threads {
+		walk(td, 0)
+	}
+}
+
 func ExampleClient_Idle() {
 	options := imapclient.Options{
 		UnilateralDataHandler: &imapclient.UnilateralDataHandler{

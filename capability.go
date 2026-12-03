@@ -64,6 +64,7 @@ const (
 	CapSearchFuzzy      Cap = "SEARCH=FUZZY"       // RFC 6203
 	CapSort             Cap = "SORT"               // RFC 5256
 	CapSortDisplay      Cap = "SORT=DISPLAY"       // RFC 5957
+	CapThreadReferences Cap = "THREAD=REFERENCES"  // RFC 5256
 	CapSpecialUse       Cap = "SPECIAL-USE"        // RFC 6154
 	CapUnauthenticate   Cap = "UNAUTHENTICATE"     // RFC 8437
 	CapURLPartial       Cap = "URL-PARTIAL"        // RFC 5550

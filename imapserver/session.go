@@ -96,6 +96,16 @@ type SessionMove interface {
 	Move(w *MoveWriter, numSet imap.NumSet, dest string) error
 }
 
+// SessionThread is an IMAP session which supports THREAD.
+//
+// The REFERENCES algorithm is advertised with imap.CapThreadReferences.
+type SessionThread interface {
+	Session
+
+	// Selected state
+	Thread(w *ThreadWriter, numKind NumKind, criteria *imap.SearchCriteria, options *imap.ThreadOptions) error
+}
+
 // SessionIMAP4rev2 is an IMAP session which supports IMAP4rev2.
 type SessionIMAP4rev2 interface {
 	Session

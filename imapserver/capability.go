@@ -95,6 +95,12 @@ func (c *Conn) availableCaps() []imap.Cap {
 			imap.CapUnauthenticate,
 		})
 
+		// THREAD is only advertised when the backend actually implements
+		// the extension.
+		if _, ok := c.session.(SessionThread); ok {
+			addAvailableCaps(&caps, available, []imap.Cap{imap.CapThreadReferences})
+		}
+
 		if appendLimitSession, ok := c.session.(SessionAppendLimit); ok {
 			limit := appendLimitSession.AppendLimit()
 			caps = append(caps, imap.Cap(fmt.Sprintf("APPENDLIMIT=%d", limit)))
