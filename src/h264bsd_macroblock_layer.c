@@ -244,6 +244,97 @@ u32 h264bsdDecodeMacroblockLayer(strmData_t *pStrmData,
 
 /*------------------------------------------------------------------------------
 
+    Function: h264bsdDecodeMacroblockControl
+
+        Functional description:
+            Parse the macroblock control syntax of a data-partition A layer.
+            This is the control part of h264bsdDecodeMacroblockLayer() with
+            the residual decoding omitted: mb_type, macroblock prediction
+            syntax, coded_block_pattern and mb_qp_delta are consumed exactly
+            as in an ordinary slice.  I_PCM is rejected because I_PCM data
+            partitioning is outside the supported scope.
+
+------------------------------------------------------------------------------*/
+
+u32 h264bsdDecodeMacroblockControl(strmData_t *pStrmData,
+    macroblockLayer_t *pMbLayer, u32 sliceType, u32 numRefIdxActive)
+{
+
+/* Variables */
+
+    u32 tmp, value;
+    i32 itmp;
+    mbPartPredMode_e partMode;
+
+/* Code */
+
+    ASSERT(pStrmData);
+    ASSERT(pMbLayer);
+
+    memset(pMbLayer, 0, sizeof(macroblockLayer_t));
+
+    tmp = h264bsdDecodeExpGolombUnsigned(pStrmData, &value);
+
+    if (IS_I_SLICE(sliceType))
+    {
+        if ((value + 6) > 31 || tmp != HANTRO_OK)
+            return(HANTRO_NOK);
+        pMbLayer->mbType = (mbType_e)(value + 6);
+    }
+    else
+    {
+        if ((value + 1) > 31 || tmp != HANTRO_OK)
+            return(HANTRO_NOK);
+        pMbLayer->mbType = (mbType_e)(value + 1);
+    }
+
+    /* I_PCM macroblocks are not allowed in the supported partition scope */
+    if (pMbLayer->mbType == I_PCM)
+        return(HANTRO_NOK);
+
+    partMode = h264bsdMbPartPredMode(pMbLayer->mbType);
+    if ( (partMode == PRED_MODE_INTER) &&
+         (h264bsdNumMbPart(pMbLayer->mbType) == 4) )
+    {
+        tmp = DecodeSubMbPred(pStrmData, &pMbLayer->subMbPred,
+            pMbLayer->mbType, numRefIdxActive);
+    }
+    else
+    {
+        tmp = DecodeMbPred(pStrmData, &pMbLayer->mbPred,
+            pMbLayer->mbType, numRefIdxActive);
+    }
+    if (tmp != HANTRO_OK)
+        return(tmp);
+
+    if (partMode != PRED_MODE_INTRA16x16)
+    {
+        tmp = h264bsdDecodeExpGolombMapped(pStrmData, &value,
+            (u32)(partMode == PRED_MODE_INTRA4x4));
+        if (tmp != HANTRO_OK)
+            return(tmp);
+        pMbLayer->codedBlockPattern = value;
+    }
+    else
+    {
+        pMbLayer->codedBlockPattern = CbpIntra16x16(pMbLayer->mbType);
+    }
+
+    if ( pMbLayer->codedBlockPattern ||
+         (partMode == PRED_MODE_INTRA16x16) )
+    {
+        tmp = h264bsdDecodeExpGolombSigned(pStrmData, &itmp);
+        if (tmp != HANTRO_OK || (itmp < -26) || (itmp > 25) )
+            return(HANTRO_NOK);
+        pMbLayer->mbQpDelta = itmp;
+    }
+
+    return(HANTRO_OK);
+
+}
+
+/*------------------------------------------------------------------------------
+
     Function: h264bsdMbPartPredMode
 
         Functional description:

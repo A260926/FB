@@ -1,0 +1,20 @@
+CASE entropy mixed_i4_i16_p_flags checks=17
+CASE entropy negative_qp_chroma_cavlc checks=9
+CASE entropy integer_small_residual checks=23
+GROUP entropy cases=3 checks=49 COMPLETE
+CASE assembly canonical_and_shuffle checks=12
+CASE assembly multislice_order checks=10
+CASE assembly slice_tag_reuse checks=12
+CASE assembly duplicate_conflict checks=19
+CASE assembly omit_partitions checks=18
+CASE assembly capacity_bounds checks=13
+CASE assembly tags_lock_repeat_end checks=11
+CASE assembly truncated_retry checks=17
+CASE assembly scope_reject checks=4
+CASE assembly flush_abort checks=8
+GROUP assembly cases=10 checks=124 COMPLETE
+CASE reference chain_deblock_legacy_p checks=26
+CASE reference two_instances_interleaved checks=24
+CASE reference legacy_baseline_fixture checks=23
+GROUP reference cases=3 checks=73 COMPLETE
+TARGET_COMPLETE cases=16

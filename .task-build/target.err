@@ -1,0 +1,1006 @@
+DBG W res addr=0 bi=0 nc=0 n=1 bits=9
+DBG W res addr=0 bi=1 nc=1 n=1 bits=10
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=1 n=0 bits=1
+DBG W res addr=0 bi=4 nc=1 n=1 bits=4
+DBG W res addr=0 bi=5 nc=1 n=0 bits=1
+DBG W res addr=0 bi=6 nc=1 n=0 bits=1
+DBG W res addr=0 bi=7 nc=0 n=0 bits=1
+DBG W res addr=0 bi=8 nc=0 n=0 bits=1
+DBG W res addr=0 bi=9 nc=0 n=0 bits=1
+DBG W res addr=0 bi=10 nc=0 n=0 bits=1
+DBG W res addr=0 bi=11 nc=0 n=0 bits=1
+DBG W res addr=0 bi=12 nc=0 n=0 bits=1
+DBG W res addr=0 bi=13 nc=0 n=0 bits=1
+DBG W res addr=0 bi=14 nc=0 n=0 bits=1
+DBG W res addr=0 bi=15 nc=0 n=0 bits=1
+DBG W res addr=0 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=0 bi=26 nc=-1 n=1 bits=3
+DBG W res addr=0 bi=16 nc=0 n=1 bits=8
+DBG W res addr=0 bi=17 nc=1 n=0 bits=1
+DBG W res addr=0 bi=18 nc=1 n=0 bits=1
+DBG W res addr=0 bi=19 nc=0 n=0 bits=1
+DBG W res addr=0 bi=20 nc=0 n=0 bits=1
+DBG W res addr=0 bi=21 nc=0 n=0 bits=1
+DBG W res addr=0 bi=22 nc=0 n=0 bits=1
+DBG W res addr=0 bi=23 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=2 bits=20
+DBG W res addr=1 bi=1 nc=2 n=0 bits=2
+DBG W res addr=1 bi=2 nc=1 n=1 bits=8
+DBG W res addr=1 bi=3 nc=1 n=0 bits=1
+DBG W res addr=1 bi=4 nc=0 n=0 bits=1
+DBG W res addr=1 bi=5 nc=0 n=1 bits=4
+DBG W res addr=1 bi=6 nc=0 n=0 bits=1
+DBG W res addr=1 bi=7 nc=1 n=0 bits=1
+DBG W res addr=1 bi=8 nc=1 n=1 bits=10
+DBG W res addr=1 bi=9 nc=1 n=0 bits=1
+DBG W res addr=1 bi=10 nc=1 n=1 bits=9
+DBG W res addr=1 bi=11 nc=1 n=0 bits=1
+DBG W res addr=1 bi=12 nc=0 n=0 bits=1
+DBG W res addr=1 bi=13 nc=0 n=0 bits=1
+DBG W res addr=1 bi=14 nc=0 n=0 bits=1
+DBG W res addr=1 bi=15 nc=0 n=1 bits=4
+DBG W res addr=1 bi=25 nc=-1 n=2 bits=12
+DBG W res addr=1 bi=26 nc=-1 n=2 bits=11
+DBG W res addr=1 bi=16 nc=0 n=1 bits=8
+DBG W res addr=1 bi=17 nc=1 n=1 bits=9
+DBG W res addr=1 bi=18 nc=1 n=1 bits=8
+DBG W res addr=1 bi=19 nc=1 n=1 bits=9
+DBG W res addr=1 bi=20 nc=0 n=1 bits=8
+DBG W res addr=1 bi=21 nc=1 n=1 bits=9
+DBG W res addr=1 bi=22 nc=1 n=1 bits=8
+DBG W res addr=1 bi=23 nc=1 n=1 bits=9
+DBG W res addr=2 bi=24 nc=1 n=11 bits=52
+DBG W res addr=2 bi=0 nc=1 n=1 bits=14
+DBG W res addr=2 bi=1 nc=1 n=1 bits=9
+DBG W res addr=2 bi=2 nc=1 n=1 bits=8
+DBG W res addr=2 bi=3 nc=1 n=1 bits=9
+DBG W res addr=2 bi=4 nc=1 n=1 bits=8
+DBG W res addr=2 bi=5 nc=1 n=1 bits=9
+DBG W res addr=2 bi=6 nc=1 n=1 bits=8
+DBG W res addr=2 bi=7 nc=1 n=1 bits=9
+DBG W res addr=2 bi=8 nc=1 n=1 bits=8
+DBG W res addr=2 bi=9 nc=1 n=1 bits=9
+DBG W res addr=2 bi=10 nc=1 n=1 bits=8
+DBG W res addr=2 bi=11 nc=1 n=1 bits=9
+DBG W res addr=2 bi=12 nc=1 n=1 bits=8
+DBG W res addr=2 bi=13 nc=1 n=1 bits=9
+DBG W res addr=2 bi=14 nc=1 n=1 bits=8
+DBG W res addr=2 bi=15 nc=1 n=1 bits=9
+DBG W res addr=2 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=2 bi=26 nc=-1 n=1 bits=9
+DBG W res addr=2 bi=16 nc=1 n=0 bits=1
+DBG W res addr=2 bi=17 nc=0 n=0 bits=1
+DBG W res addr=2 bi=18 nc=1 n=0 bits=1
+DBG W res addr=2 bi=19 nc=0 n=0 bits=1
+DBG W res addr=2 bi=20 nc=1 n=0 bits=1
+DBG W res addr=2 bi=21 nc=0 n=0 bits=1
+DBG W res addr=2 bi=22 nc=1 n=0 bits=1
+DBG W res addr=2 bi=23 nc=0 n=0 bits=1
+DBG NW normal bits=512 bytes=64
+DBG W res addr=0 bi=0 nc=0 n=1 bits=9
+DBG W res addr=0 bi=1 nc=1 n=1 bits=10
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=1 n=0 bits=1
+DBG W res addr=0 bi=4 nc=1 n=1 bits=4
+DBG W res addr=0 bi=5 nc=1 n=0 bits=1
+DBG W res addr=0 bi=6 nc=1 n=0 bits=1
+DBG W res addr=0 bi=7 nc=0 n=0 bits=1
+DBG W res addr=0 bi=8 nc=0 n=0 bits=1
+DBG W res addr=0 bi=9 nc=0 n=0 bits=1
+DBG W res addr=0 bi=10 nc=0 n=0 bits=1
+DBG W res addr=0 bi=11 nc=0 n=0 bits=1
+DBG W res addr=0 bi=12 nc=0 n=0 bits=1
+DBG W res addr=0 bi=13 nc=0 n=0 bits=1
+DBG W res addr=0 bi=14 nc=0 n=0 bits=1
+DBG W res addr=0 bi=15 nc=0 n=0 bits=1
+DBG W res addr=0 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=0 bi=26 nc=-1 n=1 bits=3
+DBG W res addr=0 bi=16 nc=0 n=1 bits=8
+DBG W res addr=0 bi=17 nc=1 n=0 bits=1
+DBG W res addr=0 bi=18 nc=1 n=0 bits=1
+DBG W res addr=0 bi=19 nc=0 n=0 bits=1
+DBG W res addr=0 bi=20 nc=0 n=0 bits=1
+DBG W res addr=0 bi=21 nc=0 n=0 bits=1
+DBG W res addr=0 bi=22 nc=0 n=0 bits=1
+DBG W res addr=0 bi=23 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=2 bits=20
+DBG W res addr=1 bi=1 nc=2 n=0 bits=2
+DBG W res addr=1 bi=2 nc=1 n=1 bits=8
+DBG W res addr=1 bi=3 nc=1 n=0 bits=1
+DBG W res addr=1 bi=4 nc=0 n=0 bits=1
+DBG W res addr=1 bi=5 nc=0 n=1 bits=4
+DBG W res addr=1 bi=6 nc=0 n=0 bits=1
+DBG W res addr=1 bi=7 nc=1 n=0 bits=1
+DBG W res addr=1 bi=8 nc=1 n=1 bits=10
+DBG W res addr=1 bi=9 nc=1 n=0 bits=1
+DBG W res addr=1 bi=10 nc=1 n=1 bits=9
+DBG W res addr=1 bi=11 nc=1 n=0 bits=1
+DBG W res addr=1 bi=12 nc=0 n=0 bits=1
+DBG W res addr=1 bi=13 nc=0 n=0 bits=1
+DBG W res addr=1 bi=14 nc=0 n=0 bits=1
+DBG W res addr=1 bi=15 nc=0 n=1 bits=4
+DBG W res addr=1 bi=25 nc=-1 n=2 bits=12
+DBG W res addr=1 bi=26 nc=-1 n=2 bits=11
+DBG W res addr=1 bi=16 nc=0 n=1 bits=8
+DBG W res addr=1 bi=17 nc=1 n=1 bits=9
+DBG W res addr=1 bi=18 nc=1 n=1 bits=8
+DBG W res addr=1 bi=19 nc=1 n=1 bits=9
+DBG W res addr=1 bi=20 nc=0 n=1 bits=8
+DBG W res addr=1 bi=21 nc=1 n=1 bits=9
+DBG W res addr=1 bi=22 nc=1 n=1 bits=8
+DBG W res addr=1 bi=23 nc=1 n=1 bits=9
+DBG W res addr=2 bi=24 nc=1 n=11 bits=52
+DBG W res addr=2 bi=0 nc=1 n=1 bits=14
+DBG W res addr=2 bi=1 nc=1 n=1 bits=9
+DBG W res addr=2 bi=2 nc=1 n=1 bits=8
+DBG W res addr=2 bi=3 nc=1 n=1 bits=9
+DBG W res addr=2 bi=4 nc=1 n=1 bits=8
+DBG W res addr=2 bi=5 nc=1 n=1 bits=9
+DBG W res addr=2 bi=6 nc=1 n=1 bits=8
+DBG W res addr=2 bi=7 nc=1 n=1 bits=9
+DBG W res addr=2 bi=8 nc=1 n=1 bits=8
+DBG W res addr=2 bi=9 nc=1 n=1 bits=9
+DBG W res addr=2 bi=10 nc=1 n=1 bits=8
+DBG W res addr=2 bi=11 nc=1 n=1 bits=9
+DBG W res addr=2 bi=12 nc=1 n=1 bits=8
+DBG W res addr=2 bi=13 nc=1 n=1 bits=9
+DBG W res addr=2 bi=14 nc=1 n=1 bits=8
+DBG W res addr=2 bi=15 nc=1 n=1 bits=9
+DBG W res addr=2 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=2 bi=26 nc=-1 n=1 bits=9
+DBG W res addr=2 bi=16 nc=1 n=0 bits=1
+DBG W res addr=2 bi=17 nc=0 n=0 bits=1
+DBG W res addr=2 bi=18 nc=1 n=0 bits=1
+DBG W res addr=2 bi=19 nc=0 n=0 bits=1
+DBG W res addr=2 bi=20 nc=1 n=0 bits=1
+DBG W res addr=2 bi=21 nc=0 n=0 bits=1
+DBG W res addr=2 bi=22 nc=1 n=0 bits=1
+DBG W res addr=2 bi=23 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=35
+DPARSE sid=0 addr=2 skipRun=0 prev=0 bit=60
+DPPREP parsed sl=0 first=0 nMb=3 last=2 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=65 status=1 read=65
+DBG W res addr=0 bi=0 nc=0 n=1 bits=9
+DBG W res addr=0 bi=1 nc=1 n=1 bits=10
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=1 n=0 bits=1
+DBG W res addr=0 bi=4 nc=1 n=1 bits=4
+DBG W res addr=0 bi=5 nc=1 n=0 bits=1
+DBG W res addr=0 bi=6 nc=1 n=0 bits=1
+DBG W res addr=0 bi=7 nc=0 n=0 bits=1
+DBG W res addr=0 bi=8 nc=0 n=0 bits=1
+DBG W res addr=0 bi=9 nc=0 n=0 bits=1
+DBG W res addr=0 bi=10 nc=0 n=0 bits=1
+DBG W res addr=0 bi=11 nc=0 n=0 bits=1
+DBG W res addr=0 bi=12 nc=0 n=0 bits=1
+DBG W res addr=0 bi=13 nc=0 n=0 bits=1
+DBG W res addr=0 bi=14 nc=0 n=0 bits=1
+DBG W res addr=0 bi=15 nc=0 n=0 bits=1
+DBG W res addr=0 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=0 bi=26 nc=-1 n=1 bits=3
+DBG W res addr=0 bi=16 nc=0 n=1 bits=8
+DBG W res addr=0 bi=17 nc=1 n=0 bits=1
+DBG W res addr=0 bi=18 nc=1 n=0 bits=1
+DBG W res addr=0 bi=19 nc=0 n=0 bits=1
+DBG W res addr=0 bi=20 nc=0 n=0 bits=1
+DBG W res addr=0 bi=21 nc=0 n=0 bits=1
+DBG W res addr=0 bi=22 nc=0 n=0 bits=1
+DBG W res addr=0 bi=23 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=2 bits=20
+DBG W res addr=1 bi=1 nc=2 n=0 bits=2
+DBG W res addr=1 bi=2 nc=1 n=1 bits=8
+DBG W res addr=1 bi=3 nc=1 n=0 bits=1
+DBG W res addr=1 bi=4 nc=0 n=0 bits=1
+DBG W res addr=1 bi=5 nc=0 n=1 bits=4
+DBG W res addr=1 bi=6 nc=0 n=0 bits=1
+DBG W res addr=1 bi=7 nc=1 n=0 bits=1
+DBG W res addr=1 bi=8 nc=1 n=1 bits=10
+DBG W res addr=1 bi=9 nc=1 n=0 bits=1
+DBG W res addr=1 bi=10 nc=1 n=1 bits=9
+DBG W res addr=1 bi=11 nc=1 n=0 bits=1
+DBG W res addr=1 bi=12 nc=0 n=0 bits=1
+DBG W res addr=1 bi=13 nc=0 n=0 bits=1
+DBG W res addr=1 bi=14 nc=0 n=0 bits=1
+DBG W res addr=1 bi=15 nc=0 n=1 bits=4
+DBG W res addr=1 bi=25 nc=-1 n=2 bits=12
+DBG W res addr=1 bi=26 nc=-1 n=2 bits=11
+DBG W res addr=1 bi=16 nc=0 n=1 bits=8
+DBG W res addr=1 bi=17 nc=1 n=1 bits=9
+DBG W res addr=1 bi=18 nc=1 n=1 bits=8
+DBG W res addr=1 bi=19 nc=1 n=1 bits=9
+DBG W res addr=1 bi=20 nc=0 n=1 bits=8
+DBG W res addr=1 bi=21 nc=1 n=1 bits=9
+DBG W res addr=1 bi=22 nc=1 n=1 bits=8
+DBG W res addr=1 bi=23 nc=1 n=1 bits=9
+DBG W res addr=2 bi=24 nc=1 n=11 bits=52
+DBG W res addr=2 bi=0 nc=1 n=1 bits=14
+DBG W res addr=2 bi=1 nc=1 n=1 bits=9
+DBG W res addr=2 bi=2 nc=1 n=1 bits=8
+DBG W res addr=2 bi=3 nc=1 n=1 bits=9
+DBG W res addr=2 bi=4 nc=1 n=1 bits=8
+DBG W res addr=2 bi=5 nc=1 n=1 bits=9
+DBG W res addr=2 bi=6 nc=1 n=1 bits=8
+DBG W res addr=2 bi=7 nc=1 n=1 bits=9
+DBG W res addr=2 bi=8 nc=1 n=1 bits=8
+DBG W res addr=2 bi=9 nc=1 n=1 bits=9
+DBG W res addr=2 bi=10 nc=1 n=1 bits=8
+DBG W res addr=2 bi=11 nc=1 n=1 bits=9
+DBG W res addr=2 bi=12 nc=1 n=1 bits=8
+DBG W res addr=2 bi=13 nc=1 n=1 bits=9
+DBG W res addr=2 bi=14 nc=1 n=1 bits=8
+DBG W res addr=2 bi=15 nc=1 n=1 bits=9
+DBG W res addr=2 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=2 bi=26 nc=-1 n=1 bits=9
+DBG W res addr=2 bi=16 nc=1 n=0 bits=1
+DBG W res addr=2 bi=17 nc=0 n=0 bits=1
+DBG W res addr=2 bi=18 nc=1 n=0 bits=1
+DBG W res addr=2 bi=19 nc=0 n=0 bits=1
+DBG W res addr=2 bi=20 nc=1 n=0 bits=1
+DBG W res addr=2 bi=21 nc=0 n=0 bits=1
+DBG W res addr=2 bi=22 nc=1 n=0 bits=1
+DBG W res addr=2 bi=23 nc=0 n=0 bits=1
+DBG NW normal bits=512 bytes=64
+DBG W res addr=0 bi=0 nc=0 n=1 bits=9
+DBG W res addr=0 bi=1 nc=1 n=1 bits=10
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=1 n=0 bits=1
+DBG W res addr=0 bi=4 nc=1 n=1 bits=4
+DBG W res addr=0 bi=5 nc=1 n=0 bits=1
+DBG W res addr=0 bi=6 nc=1 n=0 bits=1
+DBG W res addr=0 bi=7 nc=0 n=0 bits=1
+DBG W res addr=0 bi=8 nc=0 n=0 bits=1
+DBG W res addr=0 bi=9 nc=0 n=0 bits=1
+DBG W res addr=0 bi=10 nc=0 n=0 bits=1
+DBG W res addr=0 bi=11 nc=0 n=0 bits=1
+DBG W res addr=0 bi=12 nc=0 n=0 bits=1
+DBG W res addr=0 bi=13 nc=0 n=0 bits=1
+DBG W res addr=0 bi=14 nc=0 n=0 bits=1
+DBG W res addr=0 bi=15 nc=0 n=0 bits=1
+DBG W res addr=0 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=0 bi=26 nc=-1 n=1 bits=3
+DBG W res addr=0 bi=16 nc=0 n=1 bits=8
+DBG W res addr=0 bi=17 nc=1 n=0 bits=1
+DBG W res addr=0 bi=18 nc=1 n=0 bits=1
+DBG W res addr=0 bi=19 nc=0 n=0 bits=1
+DBG W res addr=0 bi=20 nc=0 n=0 bits=1
+DBG W res addr=0 bi=21 nc=0 n=0 bits=1
+DBG W res addr=0 bi=22 nc=0 n=0 bits=1
+DBG W res addr=0 bi=23 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=2 bits=20
+DBG W res addr=1 bi=1 nc=2 n=0 bits=2
+DBG W res addr=1 bi=2 nc=1 n=1 bits=8
+DBG W res addr=1 bi=3 nc=1 n=0 bits=1
+DBG W res addr=1 bi=4 nc=0 n=0 bits=1
+DBG W res addr=1 bi=5 nc=0 n=1 bits=4
+DBG W res addr=1 bi=6 nc=0 n=0 bits=1
+DBG W res addr=1 bi=7 nc=1 n=0 bits=1
+DBG W res addr=1 bi=8 nc=1 n=1 bits=10
+DBG W res addr=1 bi=9 nc=1 n=0 bits=1
+DBG W res addr=1 bi=10 nc=1 n=1 bits=9
+DBG W res addr=1 bi=11 nc=1 n=0 bits=1
+DBG W res addr=1 bi=12 nc=0 n=0 bits=1
+DBG W res addr=1 bi=13 nc=0 n=0 bits=1
+DBG W res addr=1 bi=14 nc=0 n=0 bits=1
+DBG W res addr=1 bi=15 nc=0 n=1 bits=4
+DBG W res addr=1 bi=25 nc=-1 n=2 bits=12
+DBG W res addr=1 bi=26 nc=-1 n=2 bits=11
+DBG W res addr=1 bi=16 nc=0 n=1 bits=8
+DBG W res addr=1 bi=17 nc=1 n=1 bits=9
+DBG W res addr=1 bi=18 nc=1 n=1 bits=8
+DBG W res addr=1 bi=19 nc=1 n=1 bits=9
+DBG W res addr=1 bi=20 nc=0 n=1 bits=8
+DBG W res addr=1 bi=21 nc=1 n=1 bits=9
+DBG W res addr=1 bi=22 nc=1 n=1 bits=8
+DBG W res addr=1 bi=23 nc=1 n=1 bits=9
+DBG W res addr=2 bi=24 nc=1 n=11 bits=52
+DBG W res addr=2 bi=0 nc=1 n=1 bits=14
+DBG W res addr=2 bi=1 nc=1 n=1 bits=9
+DBG W res addr=2 bi=2 nc=1 n=1 bits=8
+DBG W res addr=2 bi=3 nc=1 n=1 bits=9
+DBG W res addr=2 bi=4 nc=1 n=1 bits=8
+DBG W res addr=2 bi=5 nc=1 n=1 bits=9
+DBG W res addr=2 bi=6 nc=1 n=1 bits=8
+DBG W res addr=2 bi=7 nc=1 n=1 bits=9
+DBG W res addr=2 bi=8 nc=1 n=1 bits=8
+DBG W res addr=2 bi=9 nc=1 n=1 bits=9
+DBG W res addr=2 bi=10 nc=1 n=1 bits=8
+DBG W res addr=2 bi=11 nc=1 n=1 bits=9
+DBG W res addr=2 bi=12 nc=1 n=1 bits=8
+DBG W res addr=2 bi=13 nc=1 n=1 bits=9
+DBG W res addr=2 bi=14 nc=1 n=1 bits=8
+DBG W res addr=2 bi=15 nc=1 n=1 bits=9
+DBG W res addr=2 bi=25 nc=-1 n=1 bits=8
+DBG W res addr=2 bi=26 nc=-1 n=1 bits=9
+DBG W res addr=2 bi=16 nc=1 n=0 bits=1
+DBG W res addr=2 bi=17 nc=0 n=0 bits=1
+DBG W res addr=2 bi=18 nc=1 n=0 bits=1
+DBG W res addr=2 bi=19 nc=0 n=0 bits=1
+DBG W res addr=2 bi=20 nc=1 n=0 bits=1
+DBG W res addr=2 bi=21 nc=0 n=0 bits=1
+DBG W res addr=2 bi=22 nc=1 n=0 bits=1
+DBG W res addr=2 bi=23 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=35
+DPARSE sid=0 addr=2 skipRun=0 prev=0 bit=60
+DPPREP parsed sl=0 first=0 nMb=3 last=2 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=65 status=1 read=65
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=1 bits=13
+DBG W res addr=0 bi=2 nc=1 n=1 bits=12
+DBG W res addr=0 bi=3 nc=1 n=0 bits=1
+DBG W res addr=0 bi=4 nc=1 n=0 bits=1
+DBG W res addr=0 bi=5 nc=0 n=0 bits=1
+DBG W res addr=0 bi=6 nc=0 n=0 bits=1
+DBG W res addr=0 bi=7 nc=0 n=0 bits=1
+DBG W res addr=0 bi=8 nc=1 n=0 bits=1
+DBG W res addr=0 bi=9 nc=0 n=0 bits=1
+DBG W res addr=0 bi=10 nc=0 n=0 bits=1
+DBG W res addr=0 bi=11 nc=0 n=0 bits=1
+DBG W res addr=0 bi=12 nc=0 n=0 bits=1
+DBG W res addr=0 bi=13 nc=0 n=0 bits=1
+DBG W res addr=0 bi=14 nc=0 n=0 bits=1
+DBG W res addr=0 bi=15 nc=0 n=0 bits=1
+DBG W res addr=0 bi=25 nc=-1 n=1 bits=13
+DBG W res addr=0 bi=26 nc=-1 n=1 bits=12
+DBG W res addr=0 bi=16 nc=0 n=1 bits=11
+DBG W res addr=0 bi=17 nc=1 n=1 bits=11
+DBG W res addr=0 bi=18 nc=1 n=1 bits=11
+DBG W res addr=0 bi=19 nc=1 n=1 bits=11
+DBG W res addr=0 bi=20 nc=0 n=1 bits=11
+DBG W res addr=0 bi=21 nc=1 n=1 bits=11
+DBG W res addr=0 bi=22 nc=1 n=1 bits=11
+DBG W res addr=0 bi=23 nc=1 n=1 bits=11
+DBG W res addr=1 bi=0 nc=0 n=1 bits=10
+DBG W res addr=1 bi=1 nc=1 n=1 bits=11
+DBG W res addr=1 bi=2 nc=1 n=1 bits=10
+DBG W res addr=1 bi=3 nc=1 n=1 bits=11
+DBG W res addr=1 bi=4 nc=1 n=1 bits=10
+DBG W res addr=1 bi=5 nc=1 n=1 bits=11
+DBG W res addr=1 bi=6 nc=1 n=1 bits=10
+DBG W res addr=1 bi=7 nc=1 n=1 bits=11
+DBG W res addr=1 bi=8 nc=1 n=1 bits=10
+DBG W res addr=1 bi=9 nc=1 n=1 bits=11
+DBG W res addr=1 bi=10 nc=1 n=1 bits=10
+DBG W res addr=1 bi=11 nc=1 n=1 bits=11
+DBG W res addr=1 bi=12 nc=1 n=1 bits=10
+DBG W res addr=1 bi=13 nc=1 n=1 bits=11
+DBG W res addr=1 bi=14 nc=1 n=1 bits=10
+DBG W res addr=1 bi=15 nc=1 n=1 bits=11
+DBG W res addr=1 bi=25 nc=-1 n=2 bits=15
+DBG W res addr=1 bi=26 nc=-1 n=2 bits=14
+DBG W res addr=1 bi=16 nc=1 n=1 bits=9
+DBG W res addr=1 bi=17 nc=1 n=1 bits=9
+DBG W res addr=1 bi=18 nc=1 n=1 bits=9
+DBG W res addr=1 bi=19 nc=1 n=1 bits=9
+DBG W res addr=1 bi=20 nc=1 n=1 bits=9
+DBG W res addr=1 bi=21 nc=1 n=1 bits=9
+DBG W res addr=1 bi=22 nc=1 n=1 bits=9
+DBG W res addr=1 bi=23 nc=1 n=1 bits=9
+DBG W res addr=2 bi=24 nc=0 n=13 bits=65
+DBG W res addr=2 bi=0 nc=0 n=1 bits=12
+DBG W res addr=2 bi=1 nc=1 n=1 bits=13
+DBG W res addr=2 bi=2 nc=1 n=1 bits=12
+DBG W res addr=2 bi=3 nc=1 n=1 bits=13
+DBG W res addr=2 bi=4 nc=1 n=1 bits=12
+DBG W res addr=2 bi=5 nc=1 n=1 bits=13
+DBG W res addr=2 bi=6 nc=1 n=1 bits=12
+DBG W res addr=2 bi=7 nc=1 n=1 bits=13
+DBG W res addr=2 bi=8 nc=1 n=1 bits=12
+DBG W res addr=2 bi=9 nc=1 n=1 bits=13
+DBG W res addr=2 bi=10 nc=1 n=1 bits=12
+DBG W res addr=2 bi=11 nc=1 n=1 bits=13
+DBG W res addr=2 bi=12 nc=1 n=1 bits=12
+DBG W res addr=2 bi=13 nc=1 n=1 bits=13
+DBG W res addr=2 bi=14 nc=1 n=1 bits=12
+DBG W res addr=2 bi=15 nc=1 n=1 bits=13
+DBG W res addr=2 bi=25 nc=-1 n=1 bits=9
+DBG W res addr=2 bi=26 nc=-1 n=1 bits=8
+DBG W res addr=2 bi=16 nc=1 n=1 bits=8
+DBG W res addr=2 bi=17 nc=1 n=1 bits=8
+DBG W res addr=2 bi=18 nc=1 n=1 bits=8
+DBG W res addr=2 bi=19 nc=1 n=1 bits=8
+DBG W res addr=2 bi=20 nc=1 n=1 bits=8
+DBG W res addr=2 bi=21 nc=1 n=1 bits=8
+DBG W res addr=2 bi=22 nc=1 n=1 bits=8
+DBG W res addr=2 bi=23 nc=1 n=1 bits=8
+DBG NW normal bits=856 bytes=107
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=1 bits=13
+DBG W res addr=0 bi=2 nc=1 n=1 bits=12
+DBG W res addr=0 bi=3 nc=1 n=0 bits=1
+DBG W res addr=0 bi=4 nc=1 n=0 bits=1
+DBG W res addr=0 bi=5 nc=0 n=0 bits=1
+DBG W res addr=0 bi=6 nc=0 n=0 bits=1
+DBG W res addr=0 bi=7 nc=0 n=0 bits=1
+DBG W res addr=0 bi=8 nc=1 n=0 bits=1
+DBG W res addr=0 bi=9 nc=0 n=0 bits=1
+DBG W res addr=0 bi=10 nc=0 n=0 bits=1
+DBG W res addr=0 bi=11 nc=0 n=0 bits=1
+DBG W res addr=0 bi=12 nc=0 n=0 bits=1
+DBG W res addr=0 bi=13 nc=0 n=0 bits=1
+DBG W res addr=0 bi=14 nc=0 n=0 bits=1
+DBG W res addr=0 bi=15 nc=0 n=0 bits=1
+DBG W res addr=0 bi=25 nc=-1 n=1 bits=13
+DBG W res addr=0 bi=26 nc=-1 n=1 bits=12
+DBG W res addr=0 bi=16 nc=0 n=1 bits=11
+DBG W res addr=0 bi=17 nc=1 n=1 bits=11
+DBG W res addr=0 bi=18 nc=1 n=1 bits=11
+DBG W res addr=0 bi=19 nc=1 n=1 bits=11
+DBG W res addr=0 bi=20 nc=0 n=1 bits=11
+DBG W res addr=0 bi=21 nc=1 n=1 bits=11
+DBG W res addr=0 bi=22 nc=1 n=1 bits=11
+DBG W res addr=0 bi=23 nc=1 n=1 bits=11
+DBG W res addr=1 bi=0 nc=0 n=1 bits=10
+DBG W res addr=1 bi=1 nc=1 n=1 bits=11
+DBG W res addr=1 bi=2 nc=1 n=1 bits=10
+DBG W res addr=1 bi=3 nc=1 n=1 bits=11
+DBG W res addr=1 bi=4 nc=1 n=1 bits=10
+DBG W res addr=1 bi=5 nc=1 n=1 bits=11
+DBG W res addr=1 bi=6 nc=1 n=1 bits=10
+DBG W res addr=1 bi=7 nc=1 n=1 bits=11
+DBG W res addr=1 bi=8 nc=1 n=1 bits=10
+DBG W res addr=1 bi=9 nc=1 n=1 bits=11
+DBG W res addr=1 bi=10 nc=1 n=1 bits=10
+DBG W res addr=1 bi=11 nc=1 n=1 bits=11
+DBG W res addr=1 bi=12 nc=1 n=1 bits=10
+DBG W res addr=1 bi=13 nc=1 n=1 bits=11
+DBG W res addr=1 bi=14 nc=1 n=1 bits=10
+DBG W res addr=1 bi=15 nc=1 n=1 bits=11
+DBG W res addr=1 bi=25 nc=-1 n=2 bits=15
+DBG W res addr=1 bi=26 nc=-1 n=2 bits=14
+DBG W res addr=1 bi=16 nc=1 n=1 bits=9
+DBG W res addr=1 bi=17 nc=1 n=1 bits=9
+DBG W res addr=1 bi=18 nc=1 n=1 bits=9
+DBG W res addr=1 bi=19 nc=1 n=1 bits=9
+DBG W res addr=1 bi=20 nc=1 n=1 bits=9
+DBG W res addr=1 bi=21 nc=1 n=1 bits=9
+DBG W res addr=1 bi=22 nc=1 n=1 bits=9
+DBG W res addr=1 bi=23 nc=1 n=1 bits=9
+DBG W res addr=2 bi=24 nc=0 n=13 bits=65
+DBG W res addr=2 bi=0 nc=0 n=1 bits=12
+DBG W res addr=2 bi=1 nc=1 n=1 bits=13
+DBG W res addr=2 bi=2 nc=1 n=1 bits=12
+DBG W res addr=2 bi=3 nc=1 n=1 bits=13
+DBG W res addr=2 bi=4 nc=1 n=1 bits=12
+DBG W res addr=2 bi=5 nc=1 n=1 bits=13
+DBG W res addr=2 bi=6 nc=1 n=1 bits=12
+DBG W res addr=2 bi=7 nc=1 n=1 bits=13
+DBG W res addr=2 bi=8 nc=1 n=1 bits=12
+DBG W res addr=2 bi=9 nc=1 n=1 bits=13
+DBG W res addr=2 bi=10 nc=1 n=1 bits=12
+DBG W res addr=2 bi=11 nc=1 n=1 bits=13
+DBG W res addr=2 bi=12 nc=1 n=1 bits=12
+DBG W res addr=2 bi=13 nc=1 n=1 bits=13
+DBG W res addr=2 bi=14 nc=1 n=1 bits=12
+DBG W res addr=2 bi=15 nc=1 n=1 bits=13
+DBG W res addr=2 bi=25 nc=-1 n=1 bits=9
+DBG W res addr=2 bi=26 nc=-1 n=1 bits=8
+DBG W res addr=2 bi=16 nc=1 n=1 bits=8
+DBG W res addr=2 bi=17 nc=1 n=1 bits=8
+DBG W res addr=2 bi=18 nc=1 n=1 bits=8
+DBG W res addr=2 bi=19 nc=1 n=1 bits=8
+DBG W res addr=2 bi=20 nc=1 n=1 bits=8
+DBG W res addr=2 bi=21 nc=1 n=1 bits=8
+DBG W res addr=2 bi=22 nc=1 n=1 bits=8
+DBG W res addr=2 bi=23 nc=1 n=1 bits=8
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=35
+DPARSE sid=0 addr=2 skipRun=0 prev=0 bit=66
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=88
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=108 status=1 read=108
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=5 status=1 read=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=8
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=8
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=2 bi=0 nc=0 n=1 bits=4
+DBG W res addr=2 bi=1 nc=1 n=0 bits=1
+DBG W res addr=2 bi=2 nc=1 n=0 bits=1
+DBG W res addr=2 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=104 bytes=13
+DBG W res addr=0 bi=0 nc=0 n=1 bits=8
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=8
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=2 bi=0 nc=0 n=1 bits=4
+DBG W res addr=2 bi=1 nc=1 n=0 bits=1
+DBG W res addr=2 bi=2 nc=1 n=0 bits=1
+DBG W res addr=2 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=31
+DPARSE sid=0 addr=2 skipRun=0 prev=0 bit=64
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=80
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=14 status=1 read=14
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=31
+DPARSE sid=0 addr=2 skipRun=0 prev=0 bit=64
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=80
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=14 status=1 read=14
+DBG W res addr=0 bi=0 nc=0 n=1 bits=12
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=8
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=88 bytes=11
+DBG W res addr=0 bi=0 nc=0 n=1 bits=12
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=8
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=10
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG W res addr=6 bi=24 nc=0 n=1 bits=4
+DBG W res addr=6 bi=0 nc=0 n=1 bits=8
+DBG W res addr=6 bi=1 nc=1 n=0 bits=1
+DBG W res addr=6 bi=2 nc=1 n=0 bits=1
+DBG W res addr=6 bi=3 nc=0 n=0 bits=1
+DBG W res addr=6 bi=4 nc=0 n=0 bits=1
+DBG W res addr=6 bi=5 nc=0 n=0 bits=1
+DBG W res addr=6 bi=6 nc=0 n=0 bits=1
+DBG W res addr=6 bi=7 nc=0 n=0 bits=1
+DBG W res addr=6 bi=8 nc=0 n=0 bits=1
+DBG W res addr=6 bi=9 nc=0 n=0 bits=1
+DBG W res addr=6 bi=10 nc=0 n=0 bits=1
+DBG W res addr=6 bi=11 nc=0 n=0 bits=1
+DBG W res addr=6 bi=12 nc=0 n=0 bits=1
+DBG W res addr=6 bi=13 nc=0 n=0 bits=1
+DBG W res addr=6 bi=14 nc=0 n=0 bits=1
+DBG W res addr=6 bi=15 nc=0 n=0 bits=1
+DBG W res addr=6 bi=25 nc=-1 n=0 bits=2
+DBG W res addr=6 bi=26 nc=-1 n=0 bits=2
+DBG W res addr=6 bi=16 nc=0 n=0 bits=1
+DBG W res addr=6 bi=17 nc=0 n=0 bits=1
+DBG W res addr=6 bi=18 nc=0 n=0 bits=1
+DBG W res addr=6 bi=19 nc=0 n=0 bits=1
+DBG W res addr=6 bi=20 nc=0 n=0 bits=1
+DBG W res addr=6 bi=21 nc=0 n=0 bits=1
+DBG W res addr=6 bi=22 nc=0 n=0 bits=1
+DBG W res addr=6 bi=23 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=10
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG W res addr=6 bi=24 nc=0 n=1 bits=4
+DBG W res addr=6 bi=0 nc=0 n=1 bits=8
+DBG W res addr=6 bi=1 nc=1 n=0 bits=1
+DBG W res addr=6 bi=2 nc=1 n=0 bits=1
+DBG W res addr=6 bi=3 nc=0 n=0 bits=1
+DBG W res addr=6 bi=4 nc=0 n=0 bits=1
+DBG W res addr=6 bi=5 nc=0 n=0 bits=1
+DBG W res addr=6 bi=6 nc=0 n=0 bits=1
+DBG W res addr=6 bi=7 nc=0 n=0 bits=1
+DBG W res addr=6 bi=8 nc=0 n=0 bits=1
+DBG W res addr=6 bi=9 nc=0 n=0 bits=1
+DBG W res addr=6 bi=10 nc=0 n=0 bits=1
+DBG W res addr=6 bi=11 nc=0 n=0 bits=1
+DBG W res addr=6 bi=12 nc=0 n=0 bits=1
+DBG W res addr=6 bi=13 nc=0 n=0 bits=1
+DBG W res addr=6 bi=14 nc=0 n=0 bits=1
+DBG W res addr=6 bi=15 nc=0 n=0 bits=1
+DBG W res addr=6 bi=25 nc=-1 n=0 bits=2
+DBG W res addr=6 bi=26 nc=-1 n=0 bits=2
+DBG W res addr=6 bi=16 nc=0 n=0 bits=1
+DBG W res addr=6 bi=17 nc=0 n=0 bits=1
+DBG W res addr=6 bi=18 nc=0 n=0 bits=1
+DBG W res addr=6 bi=19 nc=0 n=0 bits=1
+DBG W res addr=6 bi=20 nc=0 n=0 bits=1
+DBG W res addr=6 bi=21 nc=0 n=0 bits=1
+DBG W res addr=6 bi=22 nc=0 n=0 bits=1
+DBG W res addr=6 bi=23 nc=0 n=0 bits=1
+DBG W res addr=9 bi=0 nc=0 n=1 bits=9
+DBG W res addr=9 bi=1 nc=1 n=0 bits=1
+DBG W res addr=9 bi=2 nc=1 n=0 bits=1
+DBG W res addr=9 bi=3 nc=0 n=0 bits=1
+DBG W res addr=9 bi=0 nc=0 n=1 bits=9
+DBG W res addr=9 bi=1 nc=1 n=0 bits=1
+DBG W res addr=9 bi=2 nc=1 n=0 bits=1
+DBG W res addr=9 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=31
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=66
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=66
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPARSE sid=1 addr=4 skipRun=0 prev=0 bit=27
+DPARSE sid=1 addr=5 skipRun=1 prev=1 bit=61
+DPARSE sid=1 addr=6 skipRun=0 prev=1 bit=61
+DPARSE sid=1 addr=7 skipRun=1 prev=1 bit=75
+DPPREP parsed sl=1 first=4 nMb=4 last=7 frame=1
+DPARSE sid=2 addr=8 skipRun=0 prev=0 bit=29
+DPARSE sid=2 addr=9 skipRun=0 prev=0 bit=34
+DPARSE sid=2 addr=10 skipRun=2 prev=1 bit=44
+DPARSE sid=2 addr=11 skipRun=1 prev=1 bit=44
+DPPREP parsed sl=2 first=8 nMb=4 last=11 frame=1
+DPPREP OK nSl=3
+DPDEC sid=0 len=12 status=0 read=12
+DPDEC sid=1 len=16 status=0 read=16
+DPDEC sid=2 len=8 status=1 read=8
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=5 status=1 read=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=8
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=40 bytes=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=8
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=2
+DPPREP OK nSl=1
+DPDEC sid=0 len=6 status=1 read=6
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=5 status=1 read=5
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=2
+DPPREP OK nSl=1
+DBG NW normal bits=24 bytes=3
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=1 prev=1 bit=30
+DPPREP parsed sl=0 first=0 nMb=2 last=1 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=4 status=1 read=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=24 nc=0 n=0 bits=1
+DBG NW normal bits=64 bytes=8
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=24 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=22
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=50
+DPPREP parsed sl=0 first=0 nMb=2 last=1 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=9 status=1 read=9
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=5 status=1 read=5
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=5 status=1 read=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=5 status=1 read=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=40 bytes=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=8
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=8
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=3 prev=1 bit=35
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=35
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=35
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPARSE sid=1 addr=4 skipRun=0 prev=0 bit=27
+DPARSE sid=1 addr=5 skipRun=3 prev=1 bit=39
+DPARSE sid=1 addr=6 skipRun=2 prev=1 bit=39
+DPARSE sid=1 addr=7 skipRun=1 prev=1 bit=39
+DPPREP parsed sl=1 first=4 nMb=4 last=7 frame=1
+DPPREP OK nSl=2
+DPBUILD failed
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=3 prev=1 bit=35
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=35
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=35
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPARSE sid=1 addr=4 skipRun=0 prev=0 bit=27
+DPARSE sid=1 addr=5 skipRun=3 prev=1 bit=39
+DPARSE sid=1 addr=6 skipRun=2 prev=1 bit=39
+DPARSE sid=1 addr=7 skipRun=1 prev=1 bit=39
+DPPREP parsed sl=1 first=4 nMb=4 last=7 frame=1
+DPPREP OK nSl=2
+DPDEC sid=0 len=6 status=0 read=6
+DPDEC sid=1 len=7 status=1 read=7
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP profile=66
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=32 bytes=4
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPPREP parsed sl=0 first=0 nMb=1 last=0 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=5 status=1 read=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=4
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=4
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=96 bytes=12
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=4
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=4
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=33
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=43
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=43
+DPARSE sid=0 addr=4 skipRun=0 prev=1 bit=43
+DPARSE sid=0 addr=5 skipRun=1 prev=1 bit=78
+DPPREP parsed sl=0 first=0 nMb=6 last=5 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=13 status=1 read=13
+DBG W res addr=0 bi=0 nc=0 n=1 bits=8
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=9
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=8
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=104 bytes=13
+DBG W res addr=0 bi=0 nc=0 n=1 bits=8
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=9
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=8
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=31
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=41
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=41
+DPARSE sid=0 addr=4 skipRun=0 prev=1 bit=41
+DPARSE sid=0 addr=5 skipRun=1 prev=1 bit=76
+DPPREP parsed sl=0 first=0 nMb=6 last=5 frame=2
+DPPREP OK nSl=1
+DPDEC sid=0 len=14 status=1 read=14
+DBG W res addr=0 bi=0 nc=0 n=1 bits=10
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=11
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=10
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=112 bytes=14
+DBG W res addr=0 bi=0 nc=0 n=1 bits=10
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=11
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=10
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=33
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=43
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=43
+DPARSE sid=0 addr=4 skipRun=0 prev=1 bit=43
+DPARSE sid=0 addr=5 skipRun=1 prev=1 bit=78
+DPPREP parsed sl=0 first=0 nMb=6 last=5 frame=3
+DPPREP OK nSl=1
+DPDEC sid=0 len=15 status=1 read=15
+DBG W res addr=0 bi=0 nc=0 n=1 bits=12
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=9
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=8
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=112 bytes=14
+DBG W res addr=0 bi=0 nc=0 n=1 bits=12
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=9
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG W res addr=4 bi=0 nc=0 n=1 bits=8
+DBG W res addr=4 bi=1 nc=1 n=0 bits=1
+DBG W res addr=4 bi=2 nc=1 n=0 bits=1
+DBG W res addr=4 bi=3 nc=0 n=0 bits=1
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=40 bytes=5
+DBG W res addr=0 bi=0 nc=0 n=1 bits=4
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=0 bi=0 nc=0 n=1 bits=10
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=4
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DBG NW normal bits=80 bytes=10
+DBG W res addr=0 bi=0 nc=0 n=1 bits=10
+DBG W res addr=0 bi=1 nc=1 n=0 bits=1
+DBG W res addr=0 bi=2 nc=1 n=0 bits=1
+DBG W res addr=0 bi=3 nc=0 n=0 bits=1
+DBG W res addr=1 bi=0 nc=0 n=1 bits=4
+DBG W res addr=1 bi=1 nc=1 n=0 bits=1
+DBG W res addr=1 bi=2 nc=1 n=0 bits=1
+DBG W res addr=1 bi=3 nc=0 n=0 bits=1
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=3 prev=1 bit=35
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=35
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=35
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=6 status=1 read=6
+DPARSE sid=0 addr=0 skipRun=0 prev=0 bit=23
+DPARSE sid=0 addr=1 skipRun=0 prev=0 bit=31
+DPARSE sid=0 addr=2 skipRun=2 prev=1 bit=66
+DPARSE sid=0 addr=3 skipRun=1 prev=1 bit=66
+DPPREP parsed sl=0 first=0 nMb=4 last=3 frame=1
+DPPREP OK nSl=1
+DPDEC sid=0 len=11 status=1 read=11

@@ -1,0 +1,2 @@
+PARTITION_DEMO_OK pictures=1 samples=400
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.AlycRL860a: Operation not permitted

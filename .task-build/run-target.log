@@ -1,0 +1,3 @@
+PARTITION_DEMO_OK pictures=1 samples=400
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.DIr1WwNiZn: Operation not permitted
+RUN_SH_EXIT=1

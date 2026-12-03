@@ -143,6 +143,10 @@ typedef struct storage
      * allocated from head -> easiest to put it here */
     macroblockLayer_t *mbLayer;
 
+    /* private state of the data-partition input layer (h264bsd_partition.c),
+     * NULL unless h264bsdDpBegin has been used on this instance */
+    void *dpLink;
+
     u32 pendingActivation; /* Activate parameter sets after returning
                               HEADERS_RDY to the user */
     u32 intraConcealmentFlag; /* 0 gray picture for corrupted intra

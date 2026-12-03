@@ -1,0 +1,6 @@
+#!/bin/sh
+d="/Volumes/UserFBWorkspace/questions/FS48CE04811050U54475R017D46152D0/attempts/20261203T173027879270Z/repo/.task-build/tmp"
+mkdir -p "$d"
+f="$d/tmp.$$.$RANDOM"
+: > "$f"
+echo "$f"

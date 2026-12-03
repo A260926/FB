@@ -55,6 +55,7 @@
 #include "h264bsd_deblocking.h"
 #include "h264bsd_conceal.h"
 #include "h264bsd_storage.h"
+#include "h264bsd_partition.h"
 
 /*------------------------------------------------------------------------------
     2. External compiler flags
@@ -170,6 +171,16 @@ u32 h264bsdDecode(storage_t *pStorage, u8 *byteStrm, u32 len, u32 picId,
     ASSERT(byteStrm);
     ASSERT(len);
     ASSERT(readBytes);
+
+    /* While a data-partition access unit is being assembled through the
+     * h264bsdDp* input layer the ordinary entry point is locked out.  The
+     * partition End path re-enters the decoder internally with the lock
+     * temporarily released. */
+    if (h264bsdDpExternalBlocked(pStorage))
+    {
+        *readBytes = 0;
+        return(H264BSD_ERROR);
+    }
 
     /* if previous buffer was not finished and same pointer given -> skip NAL
      * unit extraction */
@@ -542,6 +553,9 @@ void h264bsdShutdown(storage_t *pStorage)
 
     ASSERT(pStorage);
 
+    /* free partition input-layer staging before tearing down the rest */
+    h264bsdDpShutdown(pStorage);
+
     for (i = 0; i < MAX_NUM_SEQ_PARAM_SETS; i++)
     {
         if (pStorage->sps[i])
@@ -839,6 +853,10 @@ void h264bsdFlushBuffer(storage_t *pStorage)
 /* Code */
 
     ASSERT(pStorage);
+
+    /* discard any not-yet-committed partition staging, then drain the DPB
+     * with the original flush semantics */
+    h264bsdDpFlushAbort(pStorage);
 
     h264bsdFlushDpb(pStorage->dpb);
 

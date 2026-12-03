@@ -192,6 +192,15 @@ u32 h264bsdDecodeMacroblockLayer(strmData_t *pStrmData,
     macroblockLayer_t *pMbLayer, mbStorage_t *pMb, u32 sliceType,
     u32 numRefIdxActive);
 
+/* Parse only the macroblock control syntax carried by data partition A
+ * (mb_type, prediction info, coded_block_pattern and mb_qp_delta).  The
+ * residual syntax is intentionally not consumed; partition A must not carry
+ * I_PCM macroblocks.  On success the stream position is right after the last
+ * control element, i.e. exactly where the merged slice inserts the residual
+ * chunk taken from partition B or C. */
+u32 h264bsdDecodeMacroblockControl(strmData_t *pStrmData,
+    macroblockLayer_t *pMbLayer, u32 sliceType, u32 numRefIdxActive);
+
 u32 h264bsdNumMbPart(mbType_e mbType);
 u32 h264bsdNumSubMbPart(subMbType_e subMbType);
 
