@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>Mousetrap 描述符绑定示例（code / key 双模式）</title>
+    <style>
+        body {
+            font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+            max-width: 880px;
+            margin: 32px auto;
+            padding: 0 20px;
+            color: #222;
+            line-height: 1.6;
+        }
+        h1 { font-size: 22px; }
+        h2 { font-size: 17px; margin-top: 28px; }
+        code, kbd {
+            background: #f3f3f3;
+            border-radius: 4px;
+            padding: 1px 6px;
+            font-family: Menlo, Consolas, monospace;
+        }
+        table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+        th, td { border: 1px solid #ddd; padding: 8px 10px; text-align: left; font-size: 14px; }
+        th { background: #fafafa; }
+        #log {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            border-radius: 8px;
+            padding: 14px;
+            height: 220px;
+            overflow-y: auto;
+            font-family: Menlo, Consolas, monospace;
+            font-size: 13px;
+            white-space: pre-wrap;
+        }
+        .note {
+            background: #fff8e1;
+            border-left: 4px solid #f0ad4e;
+            padding: 10px 14px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        input[type=text] {
+            width: 100%;
+            padding: 10px;
+            font-size: 15px;
+            box-sizing: border-box;
+            border: 1px solid #bbb;
+            border-radius: 6px;
+        }
+        button {
+            padding: 8px 14px;
+            border-radius: 6px;
+            border: 1px solid #888;
+            background: #fff;
+            cursor: pointer;
+        }
+        button:hover { background: #f0f0f0; }
+        .muted { color: #777; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <h1>Mousetrap 新式描述符绑定示例</h1>
+    <p class="muted">
+        本页只依赖仓库内的 <code>mousetrap.js</code>，未引入任何其他快捷键库。
+        旧的字符串绑定（<code>Mousetrap.bind('ctrl+s', ...)</code>）与插件接口保持不变，
+        本页演示的是新增的 <code>bindDescriptor</code> 接口。
+    </p>
+
+    <h2>已注册的绑定</h2>
+    <table>
+        <thead>
+            <tr><th>含义</th><th>keyMode</th><th>描述符</th><th>触发方式</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>物理键位（与布局无关）</td>
+                <td><code>code</code></td>
+                <td><code>{ keyMode:'code', key:'KeyK' }</code></td>
+                <td>按下物理 K 键，无论它打出的是 <kbd>k</kbd> 还是 <kbd>л</kbd></td>
+            </tr>
+            <tr>
+                <td>当前布局输入的字符</td>
+                <td><code>key</code></td>
+                <td><code>{ keyMode:'key', key:'k' }</code></td>
+                <td>事件的 <code>event.key === 'k'</code>，不管来自哪个物理键</td>
+            </tr>
+            <tr>
+                <td>修饰符显式声明</td>
+                <td><code>code</code></td>
+                <td><code>{ keyMode:'code', key:'KeyK', modifiers:['ctrl'] }</code></td>
+                <td><kbd>Ctrl</kbd> + 物理 K 键</td>
+            </tr>
+            <tr>
+                <td>多段序列（长）</td>
+                <td><code>code</code></td>
+                <td><code>sequence: [KeyG, KeyI]</code></td>
+                <td>先按物理 G，再按物理 I</td>
+            </tr>
+            <tr>
+                <td>短绑定同时是长序列前缀</td>
+                <td><code>code</code></td>
+                <td><code>{ keyMode:'code', key:'KeyG', prefixTimeout:800 }</code></td>
+                <td>单独按 G：等待 800ms 无后续键才触发；G 后立刻按 I 则只触发长序列</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>输入法（IME）说明</h2>
+    <div class="note">
+        <p>
+            在中文、日文等输入法的组词期间，浏览器会依次派发
+            <code>compositionstart</code> 与 <code>compositionend</code> 事件。
+            此期间按键产生的是候选词而不是命令，因此 Mousetrap 的新式绑定遵循以下规则：
+        </p>
+        <ul>
+            <li><code>compositionstart</code> 触发时立即清空所有待定前缀与暂缓的短回调；</li>
+            <li>组合期间（含事件自带 <code>isComposing</code> 标记的 keydown）不触发任何新式命令；</li>
+            <li><code>compositionend</code> 后恢复响应，绑定本身始终保留，无需重新注册；</li>
+            <li>窗口 <code>blur</code> 同样清理待定序列状态，但保留绑定。</li>
+        </ul>
+        <p>
+            可以在下面的输入框中切换到中文输入法试打字母 <kbd>g</kbd>、<kbd>i</kbd>：
+            组词过程中不会触发快捷键；结束组词后焦点移出输入框再试即可恢复。
+        </p>
+    </div>
+    <p>
+        <input type="text" placeholder="点击这里，切换中文输入法后试打 g / i / k，观察日志区没有命令输出">
+    </p>
+
+    <h2>布局切换</h2>
+    <p>
+        浏览器不会可靠地自动推断系统键盘布局变化。应用层在得知布局切换后，应显式调用
+        <code>Mousetrap.notifyLayoutChange(token)</code>，使旧前缀与等待中的定时回调立即失效。
+        同一物理 <code>code</code> 在两种布局下仍命中 code 绑定；key 绑定按之后事件携带的字符判断。
+    </p>
+    <p>
+        <button id="layout-btn" type="button">模拟 notifyLayoutChange('ru-RU')</button>
+        <span class="muted">当前布局 token：<span id="layout-token">（默认）</span></span>
+    </p>
+
+    <h2>事件日志</h2>
+    <div id="log"></div>
+    <p class="muted">
+        测试时可向构造函数注入可控时钟而不等待真实时间：
+        <code>new Mousetrap(document, { clock: manualClock, prefixTimeout: 800 })</code>，
+        集中测试见 <code>task_support/feature.test.cjs</code>。
+    </p>
+
+    <script src="../mousetrap.js"></script>
+    <script>
+    (function () {
+        var logEl = document.getElementById('log');
+        function log(message) {
+            var line = '[' + new Date().toLocaleTimeString() + '] ' + message + '\n';
+            logEl.textContent += line;
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        var mousetrap = new Mousetrap(document, { prefixTimeout: 800 });
+
+        // 物理键位：同一个 KeyK，无论布局下 event.key 是什么都触发
+        mousetrap.bindDescriptor({ keyMode: 'code', key: 'KeyK' }, function (e) {
+            log('code 绑定触发：物理键 KeyK（本次 event.key = "' + e.key + '"）');
+        });
+
+        // 字符含义：只看当前事件产生的字符
+        mousetrap.bindDescriptor({ keyMode: 'key', key: 'k' }, function (e) {
+            log('key 绑定触发：输入字符 "k"（来自物理键 ' + e.code + '）');
+        });
+
+        // 修饰符必须显式声明
+        mousetrap.bindDescriptor(
+            { keyMode: 'code', key: 'KeyK', modifiers: ['ctrl'] },
+            function () { log('组合键触发：Ctrl + 物理 KeyK'); }
+        );
+
+        // 长序列
+        mousetrap.bindDescriptor(
+            { keyMode: 'code', sequence: [{ key: 'KeyG' }, { key: 'KeyI' }] },
+            function () { log('长序列触发：KeyG → KeyI'); }
+        );
+
+        // 短绑定同时是长序列前缀：800ms 内等到 KeyI 则暂缓，超时才触发
+        mousetrap.bindDescriptor(
+            { keyMode: 'code', key: 'KeyG', prefixTimeout: 800 },
+            function () { log('短绑定触发：KeyG（前缀等待超时）'); }
+        );
+
+        document.getElementById('layout-btn').addEventListener('click', function () {
+            mousetrap.notifyLayoutChange('ru-RU');
+            document.getElementById('layout-token').textContent = 'ru-RU';
+            log("已调用 notifyLayoutChange('ru-RU')，旧前缀与定时回调全部失效");
+        });
+
+        document.addEventListener('compositionstart', function () {
+            log('compositionstart：暂停新式命令并清空待定前缀');
+        });
+        document.addEventListener('compositionend', function () {
+            log('compositionend：恢复新式命令（绑定保留）');
+        });
+        window.addEventListener('blur', function () {
+            log('blur：清理待定序列状态，绑定保留');
+        });
+    })();
+    </script>
+</body>
+</html>

@@ -432,13 +432,599 @@
         return _belongsTo(element.parentNode, ancestor);
     }
 
-    function Mousetrap(targetElement) {
+    /**
+     * default clock used by the descriptor engine.  the legacy string
+     * binding engine always uses the global timers and is intentionally
+     * not routed through here so its behavior stays unchanged
+     *
+     * @type {Object}
+     */
+    var _defaultClock = {
+        setTimeout: function(fn, delay) {
+            return setTimeout(fn, delay);
+        },
+
+        clearTimeout: function(id) {
+            return clearTimeout(id);
+        },
+
+        now: function() {
+            return Date.now();
+        }
+    };
+
+    /**
+     * selects the best candidate from a list.  the candidate that has
+     * matched the most segments wins.  when the matched count is tied
+     * the binding that was registered later wins.
+     *
+     * @param {Array} list
+     * @returns {Object}
+     */
+    function _bestCandidate(list) {
+        var best = list[0];
+        for (var i = 1; i < list.length; ++i) {
+            var candidate = list[i];
+            if (candidate.matched > best.matched ||
+                (candidate.matched === best.matched && candidate.binding.order > best.binding.order)) {
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * engine powering the new descriptor based bindings (bindDescriptor)
+     *
+     * a descriptor matches either KeyboardEvent.code (keyMode "code") or
+     * KeyboardEvent.key (keyMode "key") for its normal key while modifiers
+     * are always declared explicitly on each segment.  multiple segments
+     * form a sequence and a completed short binding that is also a prefix
+     * of a longer one is deferred until the longer sequence either matches
+     * or the configurable prefix wait time elapses.
+     *
+     * all waiting is done through an injectable clock so tests never have
+     * to sleep for real time
+     *
+     * @param {Mousetrap} mousetrap
+     * @param {Object=} clock
+     */
+    function _DescriptorEngine(mousetrap, clock) {
+        this.mousetrap = mousetrap;
+        this.clock = clock || _defaultClock;
+        this.defaultTimeout = 1000;
+
+        /**
+         * all registered descriptor bindings in registration order
+         *
+         * @type {Array}
+         */
+        this.bindings = [];
+
+        /**
+         * monotonically increasing registration counter used for the
+         * "later registration wins on tie" rule
+         *
+         * @type {number}
+         */
+        this.order = 0;
+
+        /**
+         * bumped whenever pending prefixes must be invalidated
+         * (layout change / clock swap).  timers capture the generation
+         * they were scheduled with so late callbacks become no-ops
+         *
+         * @type {number}
+         */
+        this.generation = 0;
+
+        /**
+         * last token passed to notifyLayoutChange()
+         *
+         * @type {*}
+         */
+        this.layoutToken = null;
+
+        /**
+         * true between compositionstart and compositionend
+         *
+         * @type {boolean}
+         */
+        this.composing = false;
+
+        /**
+         * bindings whose prefixes currently match, each stored as
+         * { binding: Object, matched: number }
+         *
+         * @type {Array}
+         */
+        this.candidates = [];
+
+        /**
+         * a completed binding whose callback is held back because longer
+         * sequences sharing its prefix are still in progress
+         *
+         * @type {Object|null}
+         */
+        this.pending = null;
+
+        /**
+         * active prefix timer as { id: *, generation: number }
+         *
+         * @type {Object|null}
+         */
+        this.timer = null;
+    }
+
+    /**
+     * validates and normalizes a binding descriptor
+     *
+     * @param {Object} descriptor
+     * @returns {Object}
+     */
+    _DescriptorEngine.prototype._normalizeDescriptor = function(descriptor) {
+        if (!descriptor || typeof descriptor !== 'object') {
+            throw new Error('Mousetrap.bindDescriptor: descriptor object required');
+        }
+
+        if (descriptor.keyMode !== 'code' && descriptor.keyMode !== 'key') {
+            throw new Error('Mousetrap.bindDescriptor: keyMode must be "code" or "key"');
+        }
+
+        var rawSegments = descriptor.sequence;
+        if (rawSegments == null && descriptor.key != null) {
+            rawSegments = [descriptor];
+        }
+
+        if (typeof rawSegments === 'string') {
+            rawSegments = [rawSegments];
+        }
+
+        if (!(rawSegments instanceof Array) || rawSegments.length === 0) {
+            throw new Error('Mousetrap.bindDescriptor: sequence must be a non-empty array');
+        }
+
+        var segments = [];
+        for (var i = 0; i < rawSegments.length; ++i) {
+            var segment = rawSegments[i];
+            if (typeof segment === 'string') {
+                segment = { key: segment };
+            }
+
+            if (!segment || typeof segment.key !== 'string') {
+                throw new Error('Mousetrap.bindDescriptor: every sequence segment needs a string key');
+            }
+
+            var modifiers = segment.modifiers ? segment.modifiers.slice() : [];
+            for (var j = 0; j < modifiers.length; ++j) {
+                if (!_isModifier(modifiers[j])) {
+                    throw new Error('Mousetrap.bindDescriptor: unknown modifier "' + modifiers[j] + '"');
+                }
+            }
+            modifiers.sort();
+
+            segments.push({
+                key: segment.key,
+                modifiers: modifiers
+            });
+        }
+
+        var labelParts = [];
+        for (i = 0; i < segments.length; ++i) {
+            labelParts.push(descriptor.keyMode + ':' +
+                (segments[i].modifiers.length ? segments[i].modifiers.join('+') + '+' : '') +
+                segments[i].key);
+        }
+
+        return {
+            keyMode: descriptor.keyMode,
+            segments: segments,
+            prefixTimeout: descriptor.prefixTimeout,
+            label: labelParts.join(' ')
+        };
+    };
+
+    /**
+     * registers a descriptor binding
+     *
+     * @param {Object} descriptor
+     * @param {Function} callback
+     * @returns {Object}
+     */
+    _DescriptorEngine.prototype.bind = function(descriptor, callback) {
+        if (typeof callback !== 'function') {
+            throw new Error('Mousetrap.bindDescriptor: callback function required');
+        }
+
+        var normalized = this._normalizeDescriptor(descriptor);
+        var binding = {
+            order: ++this.order,
+            keyMode: normalized.keyMode,
+            segments: normalized.segments,
+            prefixTimeout: typeof normalized.prefixTimeout === 'number' ?
+                normalized.prefixTimeout : this.defaultTimeout,
+            callback: callback,
+            label: normalized.label
+        };
+
+        this.bindings.push(binding);
+        return binding;
+    };
+
+    /**
+     * removes a previously registered descriptor binding.  any pending
+     * progress referencing it is discarded as well.
+     *
+     * @param {Object} descriptor
+     * @returns {boolean}
+     */
+    _DescriptorEngine.prototype.unbind = function(descriptor) {
+        var normalized = this._normalizeDescriptor(descriptor);
+        var removed = false;
+
+        for (var i = this.bindings.length - 1; i >= 0; --i) {
+            var binding = this.bindings[i];
+            if (binding.keyMode !== normalized.keyMode ||
+                binding.segments.length !== normalized.segments.length ||
+                binding.label !== normalized.label) {
+                continue;
+            }
+
+            this.bindings.splice(i, 1);
+            removed = true;
+        }
+
+        if (removed) {
+            this._clearProgress();
+        }
+
+        return removed;
+    };
+
+    /**
+     * removes every descriptor binding and all pending sequence state
+     */
+    _DescriptorEngine.prototype.reset = function() {
+        this.bindings = [];
+        this._clearProgress();
+    };
+
+    /**
+     * checks whether a single descriptor segment matches an event
+     *
+     * @param {Object} binding
+     * @param {Object} segment
+     * @param {Event} e
+     * @returns {boolean}
+     */
+    _DescriptorEngine.prototype._segmentMatches = function(binding, segment, e) {
+        var actualKey = binding.keyMode === 'code' ? e.code : e.key;
+        if (actualKey == null || segment.key !== actualKey) {
+            return false;
+        }
+
+        return _modifiersMatch(segment.modifiers.slice(), _eventModifiers(e));
+    };
+
+    /**
+     * finds all bindings whose first segment matches this event
+     *
+     * @param {Event} e
+     * @returns {Array}
+     */
+    _DescriptorEngine.prototype._freshStarts = function(e) {
+        var matches = [];
+        for (var i = 0; i < this.bindings.length; ++i) {
+            var binding = this.bindings[i];
+            if (this._segmentMatches(binding, binding.segments[0], e)) {
+                matches.push({ binding: binding, matched: 1 });
+            }
+        }
+        return matches;
+    };
+
+    /**
+     * arms the prefix wait timer with the given delay
+     *
+     * @param {number} delay
+     */
+    _DescriptorEngine.prototype._armTimer = function(delay) {
+        this._cancelTimer();
+
+        var self = this;
+        var generation = this.generation;
+        var id = this.clock.setTimeout(function() {
+            self._onTimeout(generation);
+        }, delay);
+
+        this.timer = { id: id, generation: generation };
+    };
+
+    /**
+     * cancels the active prefix timer
+     */
+    _DescriptorEngine.prototype._cancelTimer = function() {
+        if (this.timer) {
+            this.clock.clearTimeout(this.timer.id);
+            this.timer = null;
+        }
+    };
+
+    /**
+     * timer callback.  timers scheduled before a layout change / clock
+     * swap carry an outdated generation and must do nothing
+     *
+     * @param {number} generation
+     */
+    _DescriptorEngine.prototype._onTimeout = function(generation) {
+        if (generation !== this.generation) {
+            return;
+        }
+
+        this.timer = null;
+
+        if (this.pending) {
+            var pending = this.pending;
+            this.pending = null;
+            this.candidates = [];
+            this._fire(pending.binding, pending.event);
+            return;
+        }
+
+        this.candidates = [];
+    };
+
+    /**
+     * drops all in-progress sequence state, including pending callbacks
+     */
+    _DescriptorEngine.prototype._clearProgress = function() {
+        this._cancelTimer();
+        this.candidates = [];
+        this.pending = null;
+    };
+
+    /**
+     * wait time to use for the current pending state.  prefer the deferred
+     * short binding's own timeout, otherwise the longest timeout among the
+     * active candidates so the most patient binding is not cut short
+     *
+     * @returns {number}
+     */
+    _DescriptorEngine.prototype._currentTimeout = function() {
+        if (this.pending) {
+            return this.pending.binding.prefixTimeout;
+        }
+
+        var timeout = this.defaultTimeout;
+        for (var i = 0; i < this.candidates.length; ++i) {
+            timeout = Math.max(timeout, this.candidates[i].binding.prefixTimeout);
+        }
+        return timeout;
+    };
+
+    /**
+     * invokes a descriptor binding callback, honoring stopCallback and the
+     * return-false convention shared with the legacy engine
+     *
+     * @param {Object} binding
+     * @param {Event} e
+     */
+    _DescriptorEngine.prototype._fire = function(binding, e) {
+        if (this.mousetrap.stopCallback(e, e.target || e.srcElement, binding.label, binding.label)) {
+            return;
+        }
+
+        if (binding.callback(e, binding) === false) {
+            _preventDefault(e);
+            _stopPropagation(e);
+        }
+    };
+
+    /**
+     * advances the active candidates with the continuations matched by
+     * the current event
+     *
+     * @param {Array} continuations
+     * @param {Event} e
+     */
+    _DescriptorEngine.prototype._advance = function(continuations, e) {
+        var best = _bestCandidate(continuations);
+
+        // the strongest candidate completes a binding: it wins over every
+        // other candidate and over any previously deferred short binding
+        if (best.matched === best.binding.segments.length) {
+            this._clearProgress();
+            this._fire(best.binding, e);
+            return;
+        }
+
+        // the strongest candidate is still mid-sequence.  keep all ongoing
+        // candidates alive and turn the best completed one into the pending
+        // short binding whose deadline is now (re)armed
+        var ongoing = [];
+        var completed = [];
+        for (var i = 0; i < continuations.length; ++i) {
+            if (continuations[i].matched === continuations[i].binding.segments.length) {
+                completed.push(continuations[i]);
+            } else {
+                ongoing.push(continuations[i]);
+            }
+        }
+
+        this.candidates = ongoing;
+        if (completed.length) {
+            this.pending = {
+                binding: _bestCandidate(completed).binding,
+                event: e
+            };
+        }
+
+        this._armTimer(this._currentTimeout());
+    };
+
+    /**
+     * consumes the event as the first segment of fresh bindings
+     *
+     * @param {Array} fresh candidates with matched === 1
+     * @param {Event} e
+     * @param {boolean} suppressImmediateFire true when this event already
+     *     spent its one allowed completion on a deferred short binding
+     */
+    _DescriptorEngine.prototype._start = function(fresh, e, suppressImmediateFire) {
+        var ongoing = [];
+        var completed = [];
+        for (var i = 0; i < fresh.length; ++i) {
+            if (fresh[i].binding.segments.length === 1) {
+                completed.push(fresh[i]);
+            } else {
+                ongoing.push(fresh[i]);
+            }
+        }
+
+        // a longer sequence shares the first segment: defer the short
+        // completion until the longer sequence either continues or times out
+        if (ongoing.length) {
+            this.candidates = ongoing;
+            if (completed.length) {
+                this.pending = {
+                    binding: _bestCandidate(completed).binding,
+                    event: e
+                };
+            }
+            this._armTimer(this._currentTimeout());
+            return;
+        }
+
+        var winner = _bestCandidate(completed);
+
+        // a single dom event may complete at most one new-style binding.
+        // a mismatch event that already flushed a pending short binding may
+        // only start this binding, so its completion waits for the timer
+        // rather than firing a second time inside the same event
+        if (suppressImmediateFire) {
+            this.pending = { binding: winner.binding, event: e };
+            this._armTimer(winner.binding.prefixTimeout);
+            return;
+        }
+
+        this._fire(winner.binding, e);
+    };
+
+    /**
+     * entry point for every key event dispatched to the target element.
+     * descriptor bindings only react to keydown events.
+     *
+     * @param {Event} e
+     */
+    _DescriptorEngine.prototype.handleEvent = function(e) {
+        // no new-style commands while an IME composition is active
+        if (this.composing || e.isComposing === true) {
+            return;
+        }
+
+        if (e.type !== 'keydown') {
+            return;
+        }
+
+        // ordinary key auto-repeat must not advance multi-segment sequences
+        if (e.repeat) {
+            return;
+        }
+
+        var continuations = [];
+        for (var i = 0; i < this.candidates.length; ++i) {
+            var candidate = this.candidates[i];
+            if (candidate.matched < candidate.binding.segments.length &&
+                this._segmentMatches(candidate.binding, candidate.binding.segments[candidate.matched], e)) {
+                continuations.push({
+                    binding: candidate.binding,
+                    matched: candidate.matched + 1
+                });
+            }
+        }
+
+        if (continuations.length) {
+            this._advance(continuations, e);
+            return;
+        }
+
+        // the event does not continue any active sequence.  first settle a
+        // deferred short binding, then consume this very key once as the
+        // start of a new sequence so it is neither dropped nor executed twice
+        var completionUsed = false;
+        if (this.pending) {
+            var pending = this.pending;
+            this._clearProgress();
+            this._fire(pending.binding, pending.event);
+            completionUsed = true;
+        } else {
+            this._clearProgress();
+        }
+
+        var fresh = this._freshStarts(e);
+        if (fresh.length) {
+            this._start(fresh, e, completionUsed);
+        }
+    };
+
+    /**
+     * compositionstart: discard pending prefixes and deferred short
+     * callbacks, then ignore key events until compositionend
+     */
+    _DescriptorEngine.prototype.handleCompositionStart = function() {
+        this.composing = true;
+        this._clearProgress();
+    };
+
+    /**
+     * compositionend: bindings themselves are retained, only the
+     * composition flag is lifted
+     */
+    _DescriptorEngine.prototype.handleCompositionEnd = function() {
+        this.composing = false;
+    };
+
+    /**
+     * blur: pending sequence state is discarded but bindings are kept
+     */
+    _DescriptorEngine.prototype.handleBlur = function() {
+        this._clearProgress();
+    };
+
+    /**
+     * explicit layout change notification.  the browser cannot be relied
+     * upon to infer keyboard layout changes, so the host application calls
+     * this with an opaque layout token.  all old prefixes and timer
+     * callbacks become invalid immediately; code bindings keep matching the
+     * same physical key while key bindings are judged by the new event char
+     *
+     * @param {*} token
+     */
+    _DescriptorEngine.prototype.notifyLayoutChange = function(token) {
+        this.layoutToken = token;
+        this.generation++;
+        this._clearProgress();
+    };
+
+    /**
+     * swaps the clock used for prefix waiting.  timers scheduled against
+     * the previous clock are invalidated and become no-ops if they arrive
+     *
+     * @param {Object} clock
+     */
+    _DescriptorEngine.prototype.setClock = function(clock) {
+        this.clock = clock || _defaultClock;
+        this.generation++;
+        this._clearProgress();
+    };
+
+    function Mousetrap(targetElement, options) {
         var self = this;
 
         targetElement = targetElement || document;
 
         if (!(self instanceof Mousetrap)) {
-            return new Mousetrap(targetElement);
+            return new Mousetrap(targetElement, options);
         }
 
         /**
@@ -461,6 +1047,21 @@
          * @type {Object}
          */
         self._directMap = {};
+
+        /**
+         * engine backing the new descriptor bindings (bindDescriptor).
+         * it keeps its own sequence state and timers so the legacy string
+         * bindings, keypress handling and plugins are completely unaffected
+         *
+         * @type {_DescriptorEngine}
+         */
+        var _descriptorEngine = new _DescriptorEngine(self, options && options.clock);
+
+        if (options && typeof options.prefixTimeout === 'number') {
+            _descriptorEngine.defaultTimeout = options.prefixTimeout;
+        }
+
+        self._descriptorEngine = _descriptorEngine;
 
         /**
          * keeps track of what level each sequence is at since multiple
@@ -889,6 +1490,30 @@
         _addEvent(targetElement, 'keypress', _handleKeyEvent);
         _addEvent(targetElement, 'keydown', _handleKeyEvent);
         _addEvent(targetElement, 'keyup', _handleKeyEvent);
+
+        // descriptor bindings only consume keydown; composition and blur
+        // events keep the new engine in sync with the input state
+        _addEvent(targetElement, 'keydown', function(e) {
+            _descriptorEngine.handleEvent(e);
+        });
+        _addEvent(targetElement, 'compositionstart', function() {
+            _descriptorEngine.handleCompositionStart();
+        });
+        _addEvent(targetElement, 'compositionend', function() {
+            _descriptorEngine.handleCompositionEnd();
+        });
+        _addEvent(targetElement, 'blur', function() {
+            _descriptorEngine.handleBlur();
+        });
+
+        // when bound to document, window blur is the relevant "focus left
+        // the page" signal because window blur does not bubble to document
+        if (window && typeof window.addEventListener === 'function' &&
+            window !== targetElement && targetElement === document) {
+            _addEvent(window, 'blur', function() {
+                _descriptorEngine.handleBlur();
+            });
+        }
     }
 
     /**
@@ -960,7 +1585,76 @@
         var self = this;
         self._callbacks = {};
         self._directMap = {};
+        if (self._descriptorEngine) {
+            self._descriptorEngine.reset();
+        }
         return self;
+    };
+
+    /**
+     * binds a new-style descriptor binding
+     *
+     * the descriptor selects how the normal key is interpreted:
+     *   { keyMode: 'code', key: 'KeyK', modifiers: ['ctrl'] } matches the
+     *   physical key position via KeyboardEvent.code regardless of layout
+     *   { keyMode: 'key',  key: 'k',    modifiers: ['ctrl'] } matches the
+     *   character produced via KeyboardEvent.key under the current layout
+     *
+     * modifiers are always declared explicitly.  a multi-segment sequence
+     * is expressed with a `sequence` array and each segment may carry its
+     * own modifiers.  `prefixTimeout` (ms) configures how long a completed
+     * short binding that is also a sequence prefix waits for the next key;
+     * it may be set per binding or per instance via the constructor options
+     *
+     * @param {Object} descriptor
+     * @param {Function} callback
+     * @returns {Mousetrap}
+     */
+    Mousetrap.prototype.bindDescriptor = function(descriptor, callback) {
+        this._descriptorEngine.bind(descriptor, callback);
+        return this;
+    };
+
+    /**
+     * removes a descriptor binding previously added with bindDescriptor.
+     * the descriptor is matched by keyMode and segment content
+     *
+     * @param {Object} descriptor
+     * @returns {boolean}
+     */
+    Mousetrap.prototype.unbindDescriptor = function(descriptor) {
+        return this._descriptorEngine.unbind(descriptor);
+    };
+
+    /**
+     * notifies mousetrap that the keyboard layout changed.  the browser is
+     * not expected to infer this automatically: the host application calls
+     * this method with an opaque token identifying the new layout.  any
+     * pending prefixes, deferred callbacks and timers become invalid
+     * immediately while the bindings themselves stay registered.  code
+     * bindings keep matching the same physical key; key bindings are judged
+     * against the character carried by subsequent events
+     *
+     * @param {*} token
+     * @returns {Mousetrap}
+     */
+    Mousetrap.prototype.notifyLayoutChange = function(token) {
+        this._descriptorEngine.notifyLayoutChange(token);
+        return this;
+    };
+
+    /**
+     * replaces the clock used by descriptor bindings.  accepts an object
+     * with setTimeout, clearTimeout and optionally now.  timers scheduled
+     * against the previous clock are invalidated so a late callback can no
+     * longer fire a deferred binding
+     *
+     * @param {Object} clock
+     * @returns {Mousetrap}
+     */
+    Mousetrap.prototype.setClock = function(clock) {
+        this._descriptorEngine.setClock(clock);
+        return this;
     };
 
     /**

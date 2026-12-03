@@ -75,27 +75,98 @@ There are a number of other similar libraries out there so what makes this one d
 
 ## Tests
 
-Unit tests are run with <a href="https://mochajs.org/">mocha</a>.
+The descriptor binding feature ships with a dependency-free test suite based on
+the built-in Node.js test runner and a manually controlled clock, so no real
+timers are involved:
 
-### Running in browser
+```sh
+npm test
+```
 
-[View it online](http://rawgit.com/ccampbell/mousetrap/master/tests/mousetrap.html) to check your browser compatibility. You may also download the repo and open `tests/mousetrap.html` in your browser.
+The focused feature tests live in `task_support/feature.test.cjs`;
+`task_support/baseline.cjs` guards the legacy string binding behavior.
 
-### Running with Node.js
+## Descriptor bindings: physical key (`code`) vs. produced character (`key`)
 
-1. Install development dependencies
+The legacy `bind()` strings are layout ambiguous: they are matched through
+legacy `keyCode` handling. `bindDescriptor()` adds an explicit interface where
+every normal key is interpreted either as the physical key position
+(`KeyboardEvent.code`, `keyMode: 'code'`) or as the character produced under
+the current layout (`KeyboardEvent.key`, `keyMode: 'key'`). Modifiers are
+always declared explicitly. The legacy string bindings, `keypress` handling
+and the plugin interfaces keep working unchanged; the two engines keep
+separate state and timers.
 
-    ```sh
-    cd /path/to/repo
-    npm install
-    ```
+```js
+var mousetrap = new Mousetrap(document, { prefixTimeout: 800 });
 
-3. Run tests
+// physical key position: fires on the KeyK key no matter which character
+// the active layout produces (e.g. "k" on US, "л" on Russian)
+mousetrap.bindDescriptor({ keyMode: 'code', key: 'KeyK' }, function(e) {
+    console.log('physical KeyK, event.key =', e.key);
+});
 
-    ```sh
-    npm test
-    ```
+// produced character: fires whenever an event carries key === "k"
+mousetrap.bindDescriptor({ keyMode: 'key', key: 'k' }, function(e) {
+    console.log('character "k" from', e.code);
+});
+
+// modifiers are declared explicitly and must match exactly
+mousetrap.bindDescriptor(
+    { keyMode: 'code', key: 'KeyK', modifiers: ['ctrl'] },
+    function() { console.log('ctrl + physical KeyK'); }
+);
+
+// multi-segment sequences, each segment may carry its own modifiers
+mousetrap.bindDescriptor({
+    keyMode: 'code',
+    sequence: [
+        { key: 'KeyG' },
+        { key: 'KeyI', modifiers: ['shift'] }
+    ]
+}, function() { console.log('g then shift+i'); });
+```
+
+### Prefix conflicts
+
+When a segment is both a complete short binding and a prefix of a longer
+sequence, the short callback is deferred. Completing the long sequence within
+the wait period fires only the long callback; when the period elapses the
+short callback fires. A mismatched next key first settles the deferred short
+binding, then that mismatching key is consumed exactly once as the start of a
+new sequence (it is never dropped and never executed twice). One DOM event
+completes at most one descriptor binding; among candidates the one with the
+most matched segments wins, and on equal length the later registration wins.
+
+The wait period defaults to 1000ms and can be configured per instance
+(`new Mousetrap(el, { prefixTimeout })`) or per binding
+(`prefixTimeout` in the descriptor).
+
+### Repeat, IME, blur and layout changes
+
+- Auto-repeat (`event.repeat`) never advances descriptor sequences or refires
+  single-key descriptor bindings; legacy binding repeat behavior is unchanged.
+- Between `compositionstart` and `compositionend` no descriptor command
+  fires. Starting a composition immediately clears pending prefixes and
+  deferred short callbacks; `compositionend` restores handling while keeping
+  the bindings.
+- `blur` clears pending sequence state but keeps the bindings.
+- Browsers cannot be relied upon to detect layout switches, so call
+  `mousetrap.notifyLayoutChange(token)` explicitly. Old prefixes and scheduled
+  timer callbacks become invalid at once. `code` bindings still match the same
+  physical key afterwards; `key` bindings are judged from the characters of
+  subsequent events.
+
+### Injectable clock
+
+Pass a clock object with `setTimeout`, `clearTimeout` (and optionally `now`)
+to the constructor, or replace it later with `setClock(clock)`. Timers
+scheduled against a previous clock (or before a layout change) are
+invalidated and become no-ops if they arrive late. This keeps tests fully
+deterministic without real waiting; see `task_support/feature.test.cjs` for a
+manual clock implementation and `examples/descriptor-bindings.html` for a
+browser demo including IME notes.
 
 ## Documentation
 
-Full documentation can be found at https://craig.is/killing/mice
+Full documentation of the legacy interface can be found at https://craig.is/killing/mice

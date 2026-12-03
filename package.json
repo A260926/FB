@@ -7,7 +7,7 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "mocha --reporter=nyan tests/test.mousetrap.js"
+    "test": "node --test task_support/feature.test.cjs && node task_support/baseline.cjs"
   },
   "repository": {
     "type": "git",
