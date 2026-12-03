@@ -15,6 +15,17 @@ It's important to note that tiling affects memory addressing, so surfaces should
 
 This technique has often been referred to in Switch modding communities as "swizzling", "deswizzling", "unswizzling", or "un-swizzling". It's not accurate to describe the block linear address bits as rearranged or "swizzled" from linear address bits for all texture sizes. Thankfully, common usages of the term "swizzling" in modding communities almost always refer specifically to the block linear memory layout algorithm. The term "swizzling" is kept in crate and function names to improve discoverability as this is likely what most programmers will search for.
 
+## Incremental Updates
+Re-tiling and uploading an entire mip chain is wasteful when only a few regions change.
+The `update::swizzle_update` function converts independently laid out linear pixel rectangles
+into the block linear byte ranges that store them.
+It returns ordered `WriteSegment`s of offsets and bytes that can be issued directly to a transfer queue.
+Bytes outside the dirty regions, including padding, other layers, and other mip levels,
+are never part of a segment and keep their existing contents in device memory.
+Only 2D and 2D array textures are supported; region edges must align to the compressed block grid
+except for partial blocks on the rightmost and bottommost texture edges.
+Overlapping regions resolve in batch order, with the later region winning.
+
 ## Building
 For using the library in other languages through C FFI, first build the library with the following command:  
 `cargo rustc --release --crate-type=cdylib --features=ffi`. This requires the Rust toolchain to be installed. The generated `tegra_swizzle.dll`, `libtegra_swizzle.dylib`, or `tegra_swizzle.so` depending on the platform can be used the same way as any other compiled C library. See the ffi module in the docs.rs link for documentation. 

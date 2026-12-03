@@ -29,6 +29,7 @@ mod blockheight;
 
 pub mod surface;
 pub mod swizzle;
+pub mod update;
 
 #[cfg(feature = "ffi")]
 pub mod ffi;

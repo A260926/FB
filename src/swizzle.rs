@@ -314,6 +314,38 @@ fn gob_address_x(x: u32, block_size_in_bytes: u32) -> u32 {
     block_x * block_size_in_bytes
 }
 
+// Calculates the tiled offset for a single byte at linear byte coordinate (x, y)
+// for a two dimensional surface with depth 1.
+// This uses the same addressing as `swizzle_inner`, but without touching a
+// destination buffer, so incremental updates can compute target offsets one
+// byte at a time.
+pub(crate) fn swizzled_offset_2d(
+    x: u32,
+    y: u32,
+    width: u32,
+    block_height: BlockHeight,
+    bytes_per_pixel: u32,
+) -> usize {
+    let block_height = block_height as u32;
+    let image_width_in_gobs = width_in_gobs(width, bytes_per_pixel);
+    let block_size_in_bytes = GOB_SIZE_IN_BYTES * block_height;
+    let block_height_in_bytes = GOB_HEIGHT_IN_BYTES * block_height;
+
+    let x0 = (x / GOB_WIDTH_IN_BYTES) * GOB_WIDTH_IN_BYTES;
+    let y0 = (y / GOB_HEIGHT_IN_BYTES) * GOB_HEIGHT_IN_BYTES;
+
+    let offset_y = gob_address_y(
+        y0,
+        block_height_in_bytes,
+        block_size_in_bytes,
+        image_width_in_gobs,
+    );
+    let offset_x = gob_address_x(x0, block_size_in_bytes);
+
+    // The depth offset is zero for a depth 1 surface.
+    (offset_y + offset_x + gob_offset(x - x0, y - y0)) as usize
+}
+
 // Code taken from examples in Tegra TRM v1.3 page 1218.
 // Return the offset within the GOB for the byte at location (x, y).
 fn gob_offset(x: u32, y: u32) -> u32 {
