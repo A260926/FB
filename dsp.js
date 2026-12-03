@@ -1211,7 +1211,501 @@ ADSR.prototype.isActive = function() {
 ADSR.prototype.disable = function() {
   this.samplesProcessed = -1;
 };
- 
+
+////////////////////////////////////////////////////////////////////////////////
+//                       OFFLINE TIMELINE RENDERING                           //
+////////////////////////////////////////////////////////////////////////////////
+
+// The classes in this section render a scheduled timeline offline.  Unlike the
+// fixed-block Oscillator.generate(), phase is accumulated sample by sample by
+// integrating frequency, so splitting the render into chunks never changes the
+// PCM and a frequency change only affects the steps that follow it.
+//
+// Per-sample order inside TimelineOscillator.renderTimeline() at sample n:
+//   1. deliver frequency events scheduled at n (submission order)
+//   2. deliver gate events (note-on/note-off) scheduled at n (submission order)
+//   3. evaluate the (possibly ramped) frequency and the envelope level at n
+//   4. read the wavetable at the accumulated phase, scale by amplitude * level
+//   5. advance the phase by tableLength * f(n) / sampleRate
+// Frequency changes never rewrite phase or samples already accumulated.
+
+/**
+ * A batch of timeline events.  Events use integer sample numbers counted from
+ * the first rendered frame (sample 0).  A batch is validated as a whole before
+ * it is committed to an oscillator, so an invalid batch never partially lands.
+ */
+function TimelineEventBatch() {
+  this._events = [];
+}
+
+/**
+ * Schedule an instantaneous frequency change.
+ *
+ * @param {Number} time      Integer sample number, >= 0
+ * @param {Number} frequency New frequency in Hz, finite and > 0
+ */
+TimelineEventBatch.prototype.frequency = function(time, frequency) {
+  this._events.push({kind: "frequency", time: time, frequency: frequency});
+  return this;
+};
+
+/**
+ * Schedule a linear frequency ramp, interpolated in Hz per sample, starting at
+ * the given sample and reaching targetFrequency after durationSamples.
+ *
+ * @param {Number} time             Integer sample number, >= 0
+ * @param {Number} targetFrequency  Frequency at the end of the ramp, > 0
+ * @param {Number} durationSamples  Ramp length in whole samples, integer >= 1
+ */
+TimelineEventBatch.prototype.rampFrequency = function(time, targetFrequency, durationSamples) {
+  this._events.push({
+    kind: "ramp",
+    time: time,
+    frequency: targetFrequency,
+    duration: durationSamples
+  });
+  return this;
+};
+
+/** Schedule a note-on (gate opens) at the given sample. */
+TimelineEventBatch.prototype.noteOn = function(time) {
+  this._events.push({kind: "noteOn", time: time});
+  return this;
+};
+
+/** Schedule a note-off (gate closes) at the given sample. */
+TimelineEventBatch.prototype.noteOff = function(time) {
+  this._events.push({kind: "noteOff", time: time});
+  return this;
+};
+
+/**
+ * Stateful ADSR engine for offline rendering.  Unlike the original ADSR, gate
+ * events never reset the level: note-on always (re)enters attack from the
+ * current level and note-off always enters release from the current level.
+ *
+ * Segment timing is kept in absolute sample numbers so chunked renders stay
+ * bit-identical to a single-block render.
+ */
+function TimelineEnvelope(attackLength, decayLength, sustainLevel, releaseLength, sampleRate) {
+  this.sampleRate     = sampleRate;
+  this.attackSamples  = attackLength  * sampleRate;
+  this.decaySamples   = decayLength   * sampleRate;
+  this.sustainLevel   = sustainLevel;
+  this.releaseSamples = releaseLength * sampleRate;
+
+  this.segment      = "idle";
+  this.segmentStart = 0;
+  this.startLevel   = 0;
+  this.level        = 0;
+}
+
+/** (Re)open the gate.  Attack starts from the current level, never from zero. */
+TimelineEnvelope.prototype.noteOn = function(time) {
+  this.startLevel   = this.level;
+  this.segment      = "attack";
+  this.segmentStart = time;
+};
+
+/** Close the gate.  Release starts from the current level, never from sustain. */
+TimelineEnvelope.prototype.noteOff = function(time) {
+  this.startLevel   = this.level;
+  this.segment      = "release";
+  this.segmentStart = time;
+};
+
+/**
+ * Computes the envelope level at the given absolute sample.  Zero-length
+ * segments cascade immediately into the next one.
+ */
+TimelineEnvelope.prototype.update = function(time) {
+  var elapsed;
+
+  for (;;) {
+    elapsed = time - this.segmentStart;
+
+    switch (this.segment) {
+      case "idle":
+        this.level = 0;
+        return;
+
+      case "attack":
+        if (this.attackSamples <= 0 || elapsed >= this.attackSamples) {
+          this.segment      = "decay";
+          this.segmentStart = time;
+          this.startLevel   = 1;
+          continue;
+        }
+        this.level = this.startLevel + (1 - this.startLevel) *
+                     (elapsed / this.attackSamples);
+        return;
+
+      case "decay":
+        if (this.decaySamples <= 0 || elapsed >= this.decaySamples) {
+          this.segment      = "sustain";
+          this.segmentStart = time;
+          this.startLevel   = this.sustainLevel;
+          continue;
+        }
+        this.level = 1 + (this.sustainLevel - 1) *
+                     (elapsed / this.decaySamples);
+        return;
+
+      case "sustain":
+        this.level = this.sustainLevel;
+        return;
+
+      case "release":
+        if (this.releaseSamples <= 0 || elapsed >= this.releaseSamples) {
+          this.segment      = "idle";
+          this.segmentStart = time;
+          this.startLevel   = 0;
+          this.level        = 0;
+          return;
+        }
+        this.level = this.startLevel - this.startLevel *
+                     (elapsed / this.releaseSamples);
+        return;
+    }
+  }
+};
+
+/** Advances segment state to the given sample and returns the level at it. */
+TimelineEnvelope.prototype.levelAt = function(time) {
+  this.update(time);
+  return this.level;
+};
+
+/**
+ * Offline oscillator driven by a scheduled event timeline.
+ *
+ * @param {Number} type             A waveform constant (eg. DSP.SINE)
+ * @param {Number} frequency        Initial frequency in Hz
+ * @param {Number} amplitude        Amplitude of the signal (between 0 and 1)
+ * @param {Number} sampleRate       The sample rate of the signal
+ * @param {Object} envelopeSettings Optional {attack, decay, sustain, release},
+ *                                  times in seconds, sustain is a level 0..1
+ *
+ * @constructor
+ */
+function TimelineOscillator(type, frequency, amplitude, sampleRate, envelopeSettings) {
+  if (typeof frequency !== "number" || !isFinite(frequency) || frequency <= 0) {
+    throw new RangeError("Frequency must be a finite number greater than zero.");
+  }
+  if (typeof amplitude !== "number" || !isFinite(amplitude) ||
+      amplitude < 0 || amplitude > 1) {
+    throw new RangeError("Amplitude out of range (0..1).");
+  }
+  if (typeof sampleRate !== "number" || !isFinite(sampleRate) || sampleRate <= 0) {
+    throw new RangeError("Sample rate must be a finite number greater than zero.");
+  }
+
+  var settings = envelopeSettings || {};
+  var attack  = settings.attack  !== undefined ? settings.attack  : 0;
+  var decay   = settings.decay   !== undefined ? settings.decay   : 0;
+  var sustain = settings.sustain !== undefined ? settings.sustain : 1;
+  var release = settings.release !== undefined ? settings.release : 0;
+
+  if (![attack, decay, release].every(function(v) {
+        return typeof v === "number" && isFinite(v) && v >= 0;
+      }) ||
+      typeof sustain !== "number" || !isFinite(sustain) ||
+      sustain < 0 || sustain > 1) {
+    throw new RangeError("Invalid envelope settings.");
+  }
+
+  this._envSettings = {
+    attack: attack, decay: decay, sustain: sustain, release: release
+  };
+  // With no envelope configuration the oscillator is ungated: it renders at a
+  // constant level and gate events are ignored.  Supplying envelopeSettings
+  // makes note-on/note-off drive the ADSR, starting silent until note-on.
+  this.gated = envelopeSettings !== undefined && envelopeSettings !== null;
+
+  this.frequency  = frequency;
+  this.amplitude  = amplitude;
+  this.sampleRate = sampleRate;
+
+  this.waveTableLength = 2048;
+
+  switch (parseInt(type, 10)) {
+    case DSP.TRIANGLE:
+      this.func = Oscillator.Triangle;
+      break;
+
+    case DSP.SAW:
+      this.func = Oscillator.Saw;
+      break;
+
+    case DSP.SQUARE:
+      this.func = Oscillator.Square;
+      break;
+
+
+    default:
+    case DSP.SINE:
+      this.func = Oscillator.Sine;
+      break;
+  }
+
+  // Reuse the per-waveform lookup table built by the fixed-block oscillator.
+  if (typeof Oscillator.waveTable === "undefined") {
+    Oscillator.waveTable = {};
+  }
+
+  if (typeof Oscillator.waveTable[this.func] === "undefined") {
+    var table = new Float64Array(this.waveTableLength);
+    var waveTableHz = this.sampleRate / this.waveTableLength;
+
+    for (var i = 0; i < this.waveTableLength; i++) {
+      table[i] = this.func(i * waveTableHz / this.sampleRate);
+    }
+
+    Oscillator.waveTable[this.func] = table;
+  }
+
+  this.waveTable = Oscillator.waveTable[this.func];
+
+  this.envelope = this.gated
+    ? new TimelineEnvelope(attack, decay, sustain, release, sampleRate)
+    : null;
+
+  // Phase is a floating point lookup-table position in [0, waveTableLength).
+  this.phase       = 0;
+  this.ramp        = null;
+  this.nextSample  = 0;
+
+  this.frequencyEvents = [];
+  this.gateEvents      = [];
+  this._freqPtr        = 0;
+  this._gatePtr        = 0;
+  this._eventSeq       = 0;
+}
+
+/** Current accumulated phase, in lookup-table positions. */
+TimelineOscillator.prototype.getPhase = function() {
+  return this.phase;
+};
+
+/** Most recent envelope level computed by the last rendered sample. */
+TimelineOscillator.prototype.getEnvelopeLevel = function() {
+  return this.gated ? this.envelope.level : 1;
+};
+
+/** Returns a fresh, empty event batch. */
+TimelineOscillator.prototype.createEventBatch = function() {
+  return new TimelineEventBatch();
+};
+
+/**
+ * Validates the whole batch and, only if every event is valid, commits it to
+ * this instance.  Events are stored in two per-instance queues; on the same
+ * sample frequency events are delivered before gate events, and events of the
+ * same kind keep their submission order.
+ */
+TimelineOscillator.prototype.scheduleEvents = function(batch) {
+  if (!(batch instanceof TimelineEventBatch)) {
+    throw new TypeError("Expected a TimelineEventBatch.");
+  }
+
+  var events = batch._events;
+  var i, event;
+
+  // Validate everything before touching committed state.
+  for (i = 0; i < events.length; i++) {
+    event = events[i];
+
+    if (!Number.isInteger(event.time) || event.time < 0) {
+      throw new RangeError(
+        "Event time must be a non-negative integer sample number."
+      );
+    }
+    if (event.time < this.nextSample) {
+      throw new RangeError(
+        "Event time " + event.time +
+        " is earlier than the next rendered sample " + this.nextSample + "."
+      );
+    }
+
+    if (event.kind === "frequency" || event.kind === "ramp") {
+      if (typeof event.frequency !== "number" ||
+          !isFinite(event.frequency) || event.frequency <= 0) {
+        throw new RangeError(
+          "Frequency must be a finite number greater than zero."
+        );
+      }
+      if (event.kind === "ramp" &&
+          (!Number.isInteger(event.duration) || event.duration < 1)) {
+        throw new RangeError(
+          "Ramp duration must be an integer number of samples >= 1."
+        );
+      }
+    } else if (event.kind !== "noteOn" && event.kind !== "noteOff") {
+      throw new TypeError("Unknown event kind: " + event.kind);
+    }
+  }
+
+  var byTime = function(a, b) {
+    return a.time - b.time || a.seq - b.seq;
+  };
+
+  for (i = 0; i < events.length; i++) {
+    event = events[i];
+    var stored = {time: event.time, seq: this._eventSeq++};
+
+    if (event.kind === "frequency") {
+      stored.ramp = false;
+      stored.frequency = event.frequency;
+      this.frequencyEvents.push(stored);
+    } else if (event.kind === "ramp") {
+      stored.ramp = true;
+      stored.frequency = event.frequency;
+      stored.duration = event.duration;
+      this.frequencyEvents.push(stored);
+    } else {
+      stored.kind = event.kind;
+      this.gateEvents.push(stored);
+    }
+  }
+
+  this.frequencyEvents.sort(byTime);
+  this.gateEvents.sort(byTime);
+
+  return this;
+};
+
+/**
+ * Frequency in effect at the given absolute sample.  Active ramps interpolate
+ * linearly in Hz per sample; past events are never back-computed.
+ */
+TimelineOscillator.prototype._frequencyAt = function(time) {
+  if (this.ramp) {
+    var elapsed = time - this.ramp.start;
+    if (elapsed < this.ramp.duration) {
+      return this.ramp.from +
+             (this.ramp.target - this.ramp.from) *
+             (elapsed / this.ramp.duration);
+    }
+    return this.ramp.target;
+  }
+  return this.frequency;
+};
+
+/**
+ * Renders [startSample, startSample + numSamples) offline and returns the PCM
+ * as a Float64Array.  Calls must be contiguous (each startSample must equal the
+ * sample after the previous render), which keeps phase, ramps and envelope
+ * state continuous; rendering in chunks therefore gives identical PCM to one
+ * render of the whole range.
+ */
+TimelineOscillator.prototype.renderTimeline = function(startSample, numSamples) {
+  if (numSamples === undefined) {
+    numSamples = startSample;
+    startSample = this.nextSample;
+  }
+
+  if (!Number.isInteger(startSample) || startSample < 0) {
+    throw new RangeError("startSample must be a non-negative integer.");
+  }
+  if (!Number.isInteger(numSamples) || numSamples < 0) {
+    throw new RangeError("numSamples must be a non-negative integer.");
+  }
+  if (startSample !== this.nextSample) {
+    throw new Error(
+      "Non-contiguous render: expected start sample " + this.nextSample +
+      ", got " + startSample + "."
+    );
+  }
+
+  var output = new Float64Array(numSamples);
+  var tableLength = this.waveTableLength;
+  var table = this.waveTable;
+  var envelope = this.envelope;
+  var endSample = startSample + numSamples;
+  var freqPtr = this._freqPtr;
+  var gatePtr = this._gatePtr;
+  var freqEvent, gateEvent, frequency, index;
+
+  for (var n = startSample; n < endSample; n++) {
+    // 1. frequency events at this sample, in submission order
+    while (freqPtr < this.frequencyEvents.length &&
+           this.frequencyEvents[freqPtr].time === n) {
+      freqEvent = this.frequencyEvents[freqPtr++];
+
+      if (!freqEvent.ramp) {
+        this.frequency = freqEvent.frequency;
+        this.ramp = null;
+      } else {
+        this.ramp = {
+          start: n,
+          from: this._frequencyAt(n),
+          target: freqEvent.frequency,
+          duration: freqEvent.duration
+        };
+        this.frequency = freqEvent.frequency;
+      }
+    }
+
+    // 2. gate events at this sample, in submission order
+    if (this.gated) {
+      while (gatePtr < this.gateEvents.length &&
+             this.gateEvents[gatePtr].time === n) {
+        gateEvent = this.gateEvents[gatePtr++];
+
+        if (gateEvent.kind === "noteOn") {
+          envelope.noteOn(n);
+        } else {
+          envelope.noteOff(n);
+        }
+      }
+    }
+
+    // 3. evaluate frequency ramp and envelope level at this sample
+    frequency = this._frequencyAt(n);
+    var level = this.gated ? envelope.levelAt(n) : 1;
+
+    // 4. sample the wavetable at the accumulated phase
+    index = Math.round(this.phase) % tableLength;
+    output[n - startSample] =
+      table[index] * this.amplitude * level;
+
+    // 5. integrate phase forward; the new frequency affects this step only
+    this.phase = (this.phase +
+                  tableLength * frequency / this.sampleRate) % tableLength;
+  }
+
+  this._freqPtr = freqPtr;
+  this._gatePtr = gatePtr;
+  this.nextSample = endSample;
+
+  return output;
+};
+
+/** Clears events, phase and envelope state and returns to sample zero. */
+TimelineOscillator.prototype.resetTimeline = function() {
+  this.phase      = 0;
+  this.ramp       = null;
+  this.nextSample = 0;
+
+  this.frequencyEvents = [];
+  this.gateEvents      = [];
+  this._freqPtr        = 0;
+  this._gatePtr        = 0;
+  this._eventSeq       = 0;
+
+  if (this.gated) {
+    this.envelope = new TimelineEnvelope(
+      this._envSettings.attack,
+      this._envSettings.decay,
+      this._envSettings.sustain,
+      this._envSettings.release,
+      this.sampleRate
+    );
+  }
+
+  return this;
+};
+
 function IIRFilter(type, cutoff, resonance, sampleRate) {
   this.sampleRate = sampleRate;
 
@@ -2309,6 +2803,9 @@ if (typeof module !== 'undefined' && module && module.exports) {
     Sampler: Sampler,
     Oscillator: Oscillator,
     ADSR: ADSR,
+    TimelineOscillator: TimelineOscillator,
+    TimelineEnvelope: TimelineEnvelope,
+    TimelineEventBatch: TimelineEventBatch,
     IIRFilter: IIRFilter,
     IIRFilter2: IIRFilter2,
     WindowFunction: WindowFunction,

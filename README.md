@@ -67,3 +67,52 @@ transforms, Delays, Reverb.
     var reverb = Reverb(20000, 6500, 0.8, 0.5, 0.9, 4500);
     reverb.process(signal);
     ```
+
+## Offline timeline rendering
+
+The fixed-block `Oscillator.generate()` recomputes its table position from the
+number of already rendered blocks, so a mid-block frequency change jumps and
+the result depends on the block size.  `TimelineOscillator` instead integrates
+phase sample by sample and is driven by an event timeline, making offline
+renders independent of how the timeline is split into chunks.
+
+```js
+var {DSP, TimelineOscillator} = require('./dsp.js');
+
+// envelopeSettings is optional; without it the oscillator runs ungated
+var osc = new TimelineOscillator(DSP.SINE, 440, 0.5, 48000, {
+  attack: 0.005, decay: 0.01, sustain: 0.6, release: 0.02
+});
+
+// Times are integer sample numbers counted from the first frame (sample 0).
+// A batch is validated as a whole before it is committed.
+osc.scheduleEvents(osc.createEventBatch()
+  .frequency(600, 660)                       // instant change at sample 600
+  .rampFrequency(1000, 880, 400)             // linear Hz ramp, 400 samples
+  .noteOn(100).noteOff(1400).noteOn(1900));  // gate events
+
+// Render all at once, or in any contiguous chunks: the PCM is identical.
+var whole = osc.renderTimeline(0, 2400);
+```
+
+* Phase advances by integrating the current frequency; changing it only affects
+  later steps and never back-computes earlier samples.
+* At each sample the order is: frequency events, gate events (frequency first
+  when both land on the same frame), level/frequency evaluation, table lookup,
+  then phase advance.  Events of the same kind on one frame keep submission
+  order.
+* Gate events never reset the level: note-on (re)enters attack from the current
+  level and note-off enters release from the current level, so re-triggering
+  mid-attack or mid-release does not snap to zero or to the sustain level.
+* `renderTimeline(startSample, numSamples)` requires contiguous calls; state
+  lives on the instance, so chunk boundaries cannot change the output.  Use
+  `resetTimeline()` to return to sample zero.
+* `TimelineEventBatch` rejects non-integer or negative times, non-positive
+  frequencies and invalid ramp durations before anything is committed, and
+  refuses events earlier than the next sample to be rendered.
+
+Run the test suite (Node only, no audio device) with:
+
+```
+node test/timeline-oscillator.test.cjs
+```
