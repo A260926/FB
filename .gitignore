@@ -1,0 +1,5 @@
+/build/
+/scratch/
+/attribution_output/
+*.o
+*.obj.tmp
