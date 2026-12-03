@@ -582,6 +582,8 @@ var Renderer = Base.extend(function () {
      * @param {Function} [passConfig.beforeRender] Before render each renderable.
      * @param {Function} [passConfig.afterRender] After render each renderable
      * @param {Function} [passConfig.ifRender] If render the renderable.
+     * @param {Function} [passConfig.instanceFilter] Optional filter for clay.InstancedMesh,
+     *        called with (instance, sourceIndex), only instances returning true are drawn.
      * @param {Function} [passConfig.sortCompare] Sort compare function.
      * @return {IRenderInfo}
      */
@@ -597,6 +599,7 @@ var Renderer = Base.extend(function () {
         passConfig.afterRender = passConfig.afterRender || noop;
 
         var ifRenderObject = passConfig.ifRender || defaultIfRender;
+        var instanceFilter = passConfig.instanceFilter || null;
 
         this.updatePrograms(list, this._sceneRendering, passConfig);
         if (passConfig.sortCompare) {
@@ -653,6 +656,17 @@ var Renderer = Base.extend(function () {
         // var vaoExt = this.getGLExtension('OES_vertex_array_object');
         // not use vaoExt, some platforms may mess it up.
         var vaoExt = null;
+
+        // The optional instance filter only applies to instanced meshes;
+        // regular meshes and other scene nodes keep their usual flow.
+        // Submission state is opened here and always closed after the loop,
+        // so a second pass on the same mesh never inherits the selection.
+        for (var fi = 0; fi < list.length; fi++) {
+            var filterable = list[fi];
+            if (filterable.isInstancedMesh && filterable.isInstancedMesh()) {
+                filterable.beginInstanceSubmission(instanceFilter, this);
+            }
+        }
 
         for (var i = 0; i < list.length; i++) {
             var renderable = list[i];
@@ -814,6 +828,13 @@ var Renderer = Base.extend(function () {
             prevRenderable = renderable;
         }
 
+        for (var ei = 0; ei < list.length; ei++) {
+            var filtered = list[ei];
+            if (filtered.isInstancedMesh && filtered.isInstancedMesh()) {
+                filtered.endInstanceSubmission();
+            }
+        }
+
         // TODO Seems need to be bound to null immediately if vao is changed?
         if (vaoExt) {
             vaoExt.bindVertexArrayOES(null);
@@ -858,6 +879,11 @@ var Renderer = Base.extend(function () {
         var ext = null;
         var isInstanced = renderable.isInstancedMesh && renderable.isInstancedMesh();
         if (isInstanced) {
+            // No instance survived the filter (or the mesh has none):
+            // do not emit an instanced draw call at all.
+            if (renderable.getInstanceCount() === 0) {
+                return;
+            }
             ext = this.getGLExtension('ANGLE_instanced_arrays');
             if (!ext) {
                 console.warn('Device not support ANGLE_instanced_arrays extension');

@@ -25,7 +25,23 @@ var InstancedMesh = Mesh.extend(function () {
 
         instancedAttributes: {},
 
-        _attributesSymbols: []
+        _attributesSymbols: [],
+
+        /**
+         * Source indices of the instances submitted in the ongoing render pass.
+         * Null means the whole unfiltered instance array is submitted.
+         * @type {number[]|null}
+         * @private
+         */
+        _submittedSourceIndices: null,
+
+        /**
+         * Number of instances submitted in the ongoing render pass.
+         * Null outside of a submission.
+         * @type {number|null}
+         * @private
+         */
+        _submittedCount: null
     };
 }, function () {
     this._cache = new Cache();
@@ -38,7 +54,76 @@ var InstancedMesh = Mesh.extend(function () {
     isInstancedMesh: function () { return true; },
 
     getInstanceCount: function () {
+        // Inside a render pass submission this is the packed instance count,
+        // outside of a submission it stays the full source instance count.
+        if (this._submittedCount != null) {
+            return this._submittedCount;
+        }
         return this.instances.length;
+    },
+
+    /**
+     * Begin a render pass submission. When a filter is provided only the
+     * instances passing it are kept, in source order. The packed buffers are
+     * rebuilt on demand in getInstancedAttributesBuffers. Called by the
+     * renderer, always paired with endInstanceSubmission.
+     * @param {Function|null} filter
+     * @param {clay.Renderer} [renderer] When given, the submitted-to-source
+     *        mapping is persisted per GL context, including an empty selection.
+     */
+    beginInstanceSubmission: function (filter, renderer) {
+        var sourceIndices = null;
+        if (typeof filter === 'function') {
+            sourceIndices = [];
+            for (var i = 0; i < this.instances.length; i++) {
+                if (filter(this.instances[i], i)) {
+                    sourceIndices.push(i);
+                }
+            }
+            this._submittedSourceIndices = sourceIndices;
+            this._submittedCount = sourceIndices.length;
+        }
+        else {
+            this._submittedSourceIndices = null;
+            this._submittedCount = this.instances.length;
+        }
+
+        if (renderer) {
+            var cache = this._cache;
+            cache.use(renderer.__uid__);
+            cache.put('sourceIndices', sourceIndices ? sourceIndices.slice() : null);
+        }
+    },
+
+    /**
+     * End the render pass submission. The selection of the previous pass is
+     * dropped, so the next pass always starts from a clean state.
+     */
+    endInstanceSubmission: function () {
+        this._submittedSourceIndices = null;
+        this._submittedCount = null;
+    },
+
+    /**
+     * Mapping of submitted instance index to source instance index.
+     * Returns null for an unfiltered submission.
+     * Pass the renderer to read the last submission stored for that GL context
+     * after the pass has ended.
+     * @param {clay.Renderer} [renderer]
+     * @return {number[]|null}
+     */
+    getSubmittedSourceIndices: function (renderer) {
+        if (renderer) {
+            var cache = this._cache;
+            cache.use(renderer.__uid__);
+            var indices = cache.get('sourceIndices');
+            return indices ? indices.slice() : null;
+        }
+        // An empty array is a valid (empty) filtered submission; only null
+        // means the mesh is currently outside a filtered submission.
+        return this._submittedSourceIndices === null
+            ? null
+            : this._submittedSourceIndices.slice();
     },
 
     removeAttribute: function (symbol) {
@@ -72,8 +157,16 @@ var InstancedMesh = Mesh.extend(function () {
 
         var buffers = cache.get('buffers') || [];
 
-        if (cache.isDirty('dirty')) {
+        // '' denotes the unfiltered submission, 'f:...' the packed source
+        // indices of a filtered submission ('f:' is the empty selection).
+        var sourceIndices = this._submittedSourceIndices;
+        var filterKey = sourceIndices ? ('f:' + sourceIndices.join(',')) : '';
+
+        if (cache.isDirty('dirty') || cache.get('filterKey') !== filterKey) {
             var gl = renderer.gl;
+            var submittedCount = this._submittedCount != null
+                ? this._submittedCount
+                : this.instances.length;
 
             for (var i = 0; i < this._attributesSymbols.length; i++) {
                 var attr = this.instancedAttributes[this._attributesSymbols[i]];
@@ -86,17 +179,51 @@ var InstancedMesh = Mesh.extend(function () {
                     buffers[i] = bufferObj;
                 }
                 bufferObj.symbol = attr.symbol;
-                bufferObj.divisor = attr.divisor;
                 bufferObj.size = attr.size;
                 bufferObj.type = attr.type;
 
+                var packedValue = attr.value;
+                if (sourceIndices && attr.value) {
+                    // Repack the attribute against the SOURCE indices. An
+                    // attribute with divisor > 1 still describes the original
+                    // instances: submitted slot k reads
+                    // floor(sourceIndex[k] / divisor). Because a filtered
+                    // stream can put instances from different source groups
+                    // into one divisor block, every packed slot carries its
+                    // own baked value and is fetched per instance (divisor 1).
+                    bufferObj.divisor = 1;
+                    var size = attr.size;
+                    var divisor = attr.divisor || 1;
+                    var ValueCtor = attr.value.constructor || Float32Array;
+                    packedValue = new ValueCtor(submittedCount * size);
+                    for (var k = 0; k < submittedCount; k++) {
+                        var sourceIndex = sourceIndices[k];
+                        var sourceAttrIndex = Math.floor(sourceIndex / divisor);
+                        var from = sourceAttrIndex * size;
+                        if (attr.value.subarray) {
+                            packedValue.set(attr.value.subarray(from, from + size), k * size);
+                        }
+                        else {
+                            for (var c = 0; c < size; c++) {
+                                packedValue[k * size + c] = attr.value[from + c];
+                            }
+                        }
+                    }
+                }
+                else {
+                    // Unfiltered submission keeps the original divisor, so
+                    // e.g. two instances sharing one attribute stay shared.
+                    bufferObj.divisor = attr.divisor;
+                }
+
                 gl.bindBuffer(gl.ARRAY_BUFFER, bufferObj.buffer);
-                gl.bufferData(gl.ARRAY_BUFFER, attr.value, gl.DYNAMIC_DRAW);
+                gl.bufferData(gl.ARRAY_BUFFER, packedValue, gl.DYNAMIC_DRAW);
             }
 
             cache.fresh('dirty');
 
             cache.put('buffers', buffers);
+            cache.put('filterKey', filterKey);
         }
 
         return buffers;
@@ -105,7 +232,9 @@ var InstancedMesh = Mesh.extend(function () {
     update: function (forceUpdateWorld) {
         Mesh.prototype.update.call(this, forceUpdateWorld);
 
-        var arraySize = this.getInstanceCount() * 4;
+        // The matrix rows are always written for every source instance;
+        // filtering only repacks them at submission time.
+        var arraySize = this.instances.length * 4;
         var instancedAttributes = this.instancedAttributes;
 
         var instanceMat1 = instancedAttributes.instanceMat1.value;
