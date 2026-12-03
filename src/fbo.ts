@@ -32,6 +32,30 @@ function isTexture(x: Texture | WebGLRenderbuffer | null | undefined): x is Text
 }
 
 /**
+ * Snapshot of every piece of GL state a {@link FBO.bindScope} frame must restore on exit, whatever
+ * happened inside the callback (nested scopes, switchTo, blit resolve, a throw). In WebGL2 the read
+ * and draw framebuffer bindings are independent and are stored separately so two bindings that
+ * differed on entry are never collapsed to null.
+ */
+interface FBOFrame {
+  /** context owning this frame, also used to restore the global `gl` on exit */
+  gl: GLContext;
+  /** global context active before the scope opened (interleaved canvases restore this, not their own) */
+  previous_global_gl: GLContext | null;
+  /** litegl bookkeeping FBO before the scope opened */
+  previous_current: FBO | null;
+  viewport: Float32Array;
+  /** WebGL1 single binding / WebGL2 draw binding */
+  draw_binding: WebGLFramebuffer | null;
+  /** WebGL2 read binding only; null in WebGL1 */
+  read_binding: WebGLFramebuffer | null;
+  /** textures whose attachment flag was set on entry, restored verbatim on exit */
+  attachment_flags: { texture: Texture; value: boolean }[];
+  /** frame that was active when this frame opened; its FBO becomes current when this frame closes */
+  parent: FBOFrame | null;
+}
+
+/**
  * FBO for FrameBufferObjects, FBOs are used to store the render inside one or several textures
  * Supports multibuffer and depthbuffer texture, useful for deferred rendering
  * @namespace GL
@@ -58,6 +82,13 @@ export class FBO {
 
   _old_fbo_handler: WebGLFramebuffer | null;
   _old_viewport: Float32Array;
+
+  //stack of bindScope() frames, one per nested scope inside this context
+  static _scope_stacks: Map<number, FBOFrame[]> = new Map();
+
+  //every FBO created in a context, keyed by context id, so attachment-flag snapshots also
+  //cover FBOs that are only driven through the legacy bind()/unbind() API
+  static _fbo_registries: Map<number, Set<FBO>> = new Map();
 
   _depth_renderbuffer: SizedRenderbuffer | null;
   _color_renderbuffer: SizedRenderbuffer | null;
@@ -107,6 +138,9 @@ export class FBO {
     //save state
     this._old_fbo_handler = null;
     this._old_viewport = new Float32Array(4);
+
+    //so bindScope() snapshots the attachment flags of FBOs that are only used via bind()/unbind()
+    FBO._fboRegistry(gl).add(this);
   }
 
   /**
@@ -414,6 +448,158 @@ export class FBO {
     if (isTexture(next_fbo.depth_texture)) next_fbo.depth_texture._in_current_fbo = true;
 
     FBO.current = next_fbo;
+  }
+
+  // --- scoped binding -------------------------------------------------------
+
+  /** Stack of open scope frames for one context (its context id). */
+  protected static _scopeStack(context_id: number): FBOFrame[] {
+    let stack = FBO._scope_stacks.get(context_id);
+    if (!stack) FBO._scope_stacks.set(context_id, (stack = []));
+    return stack;
+  }
+
+  /** Innermost open scope frame in this context, or null when no scope is active. */
+  protected static _activeScope(gl: GLContext): FBOFrame | null {
+    const stack = FBO._scope_stacks.get(gl.context_id);
+    return stack && stack.length ? stack[stack.length - 1] : null;
+  }
+
+  /** The FBO a frame renders into. */
+  protected static _frameTarget(frame: FBOFrame): FBO {
+    return (frame as FBOFrame & { target: FBO }).target;
+  }
+
+  /**
+   * Runs `callback` with this FBO bound as the render target of its own context and restores the
+   * previous state afterwards even if the callback throws. Unlike bind/unbind it is exception-safe,
+   * keeps one stack per context (so two interleaved canvases never restore each other's bindings),
+   * and in WebGL2 restores READ_FRAMEBUFFER and DRAW_FRAMEBUFFER independently.
+   *
+   * Inside the callback nested scopes are supported: binding the same FBO again or using
+   * {@link FBO.switchInScope} / {@link FBO.switchTo} to another FBO is allowed, and when the inner
+   * scope closes the outer scope keeps working with its original FBO, viewport and attachment flags.
+   * The scope is synchronous: state is restored when the callback returns, so an async callback that
+   * outlives it is not supported.
+   * @method bindScope
+   * @param callback render code executed while this FBO is bound
+   * @return whatever the callback returned
+   */
+  bindScope<T>(callback: () => T): T {
+    const gl = this.gl;
+    const stack = FBO._scopeStack(gl.context_id);
+    const parent = stack.length ? stack[stack.length - 1] : null;
+
+    //capture every piece of state that must be restored verbatim on exit
+    const frame: FBOFrame & { target: FBO } = {
+      gl,
+      previous_global_gl: globalThis.gl,
+      previous_current: FBO.current,
+      viewport: Float32Array.from(gl.viewport_data),
+      draw_binding: gl.getParameter(
+        gl.webgl_version === 2 ? gl.DRAW_FRAMEBUFFER_BINDING : gl.FRAMEBUFFER_BINDING
+      ) as WebGLFramebuffer | null,
+      read_binding:
+        gl.webgl_version === 2
+          ? (gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null)
+          : null,
+      attachment_flags: FBO._captureAttachmentFlags(gl),
+      parent,
+      target: this,
+    };
+    stack.push(frame);
+
+    //the scope always runs on the FBO's own context, restored on exit even on throw
+    globalThis.gl = gl;
+
+    try {
+      if (!this.color_textures.length && !this.depth_texture)
+        throw "FBO: no textures attached to FBO";
+
+      if (gl.webgl_version === 2) {
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.handler);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.handler);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.handler);
+      }
+
+      //mark attachments as in use only for the lifetime of this frame
+      this._markAttachments(true);
+      gl.viewport(0, 0, this.width, this.height);
+      FBO.current = this;
+
+      return callback();
+    } finally {
+      //whatever the callback last bound (a switchTo, a resolve, a nested scope), restore verbatim:
+      //two bindings that differed on entry are never collapsed to null
+      if (gl.webgl_version === 2) {
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame.draw_binding);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frame.read_binding);
+      } else {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, frame.draw_binding);
+      }
+      gl.setViewport(frame.viewport);
+      FBO._restoreAttachmentFlags(frame.attachment_flags);
+
+      //hand the outer scope back exactly the FBO it had active; outside any scope use its snapshot
+      FBO.current = parent ? FBO._frameTarget(parent) : frame.previous_current;
+
+      stack.pop();
+      globalThis.gl = frame.previous_global_gl as GLContext;
+    }
+  }
+
+  /**
+   * Runs `callback` rendering into `next_fbo` while staying inside this FBO's scope: implemented as a
+   * nested scope, so when the callback returns this FBO is bound again with its viewport and flags.
+   * The scope-aware counterpart of {@link FBO.switchTo}.
+   * @method switchInScope
+   * @param next_fbo FBO of the same context to render into until the callback returns
+   * @param callback render code executed while next_fbo is bound
+   * @return whatever the callback returned
+   */
+  switchInScope<T>(next_fbo: FBO, callback: () => T): T {
+    const gl = this.gl;
+    if (next_fbo.gl !== gl) throw "FBO.switchInScope: target FBO belongs to another GL context";
+    const frame = FBO._activeScope(gl);
+    if (!frame || FBO._frameTarget(frame) !== this)
+      throw "FBO.switchInScope: must be called from the FBO owning the active scope";
+
+    return next_fbo.bindScope(callback);
+  }
+
+  /** Copies the current attachment flag of every texture attached to any FBO of this context. */
+  protected static _captureAttachmentFlags(gl: GLContext): { texture: Texture; value: boolean }[] {
+    const saved: { texture: Texture; value: boolean }[] = [];
+    for (const fbo of FBO._fboRegistry(gl))
+      for (const texture of FBO._attachmentTextures(fbo))
+        saved.push({ texture, value: !!texture._in_current_fbo });
+    return saved;
+  }
+
+  /** Restores attachment flags exactly as they were when a scope frame opened. */
+  protected static _restoreAttachmentFlags(saved: { texture: Texture; value: boolean }[]): void {
+    for (const entry of saved) entry.texture._in_current_fbo = entry.value;
+  }
+
+  /** All FBOs created in this context, so snapshots cover FBOs used only via bind()/unbind(). */
+  protected static _fboRegistry(gl: GLContext): Set<FBO> {
+    let registry = FBO._fbo_registries.get(gl.context_id);
+    if (!registry) FBO._fbo_registries.set(gl.context_id, (registry = new Set()));
+    return registry;
+  }
+
+  /** Color and depth textures attached to this FBO (renderbuffers excluded). */
+  protected static _attachmentTextures(fbo: FBO): Texture[] {
+    const textures: Texture[] = [];
+    for (const texture of fbo.color_textures) textures.push(texture);
+    if (isTexture(fbo.depth_texture)) textures.push(fbo.depth_texture);
+    return textures;
+  }
+
+  /** Sets the attachment occupation flag on this FBO textures. */
+  protected _markAttachments(in_use: boolean): void {
+    for (const texture of FBO._attachmentTextures(this)) texture._in_current_fbo = in_use;
   }
 
   delete(): void {
