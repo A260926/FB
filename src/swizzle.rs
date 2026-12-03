@@ -322,6 +322,53 @@ fn gob_offset(x: u32, y: u32) -> u32 {
     ((x % 64) / 32) * 256 + ((y % 8) / 2) * 64 + ((x % 32) / 16) * 32 + (y % 2) * 16 + (x % 16)
 }
 
+/// Maps a single linear byte coordinate `(x, y, z)` inside one mipmap
+/// to its offset relative to the start of that mipmap's block-linear data.
+///
+/// The `width` and `height` arguments use the same block/pixel units as
+/// [swizzle_inner] (pixel counts for uncompressed formats, block counts for
+/// block compressed formats), and `bytes_per_pixel` is the byte width of one
+/// such unit.
+///
+/// This is the same address formula used by the per-byte fallback path in
+/// [swizzle_inner], so partial rectangles can be mapped without tiling a
+/// whole surface.
+pub(crate) fn linear_to_swizzled_offset(
+    x: u32,
+    y: u32,
+    z: u32,
+    width: u32,
+    height: u32,
+    block_height: BlockHeight,
+    block_depth: u32,
+    bytes_per_pixel: u32,
+) -> usize {
+    let block_height = block_height as u32;
+    let width_in_gobs = width_in_gobs(width, bytes_per_pixel);
+
+    let slice_size = slice_size(block_height, block_depth, width_in_gobs, height) as u32;
+
+    // Blocks are always one GOB wide.
+    let block_size_in_bytes = GOB_SIZE_IN_BYTES * block_height * block_depth;
+    let block_height_in_bytes = GOB_HEIGHT_IN_BYTES * block_height;
+
+    // Origin of the GOB containing the coordinate.
+    let x0 = (x / GOB_WIDTH_IN_BYTES) * GOB_WIDTH_IN_BYTES;
+    let y0 = (y / GOB_HEIGHT_IN_BYTES) * GOB_HEIGHT_IN_BYTES;
+
+    let offset_z = gob_address_z(z, block_height, block_depth, slice_size);
+    let offset_y = gob_address_y(
+        y0,
+        block_height_in_bytes,
+        block_size_in_bytes,
+        width_in_gobs,
+    );
+    let offset_x = gob_address_x(x0, block_size_in_bytes);
+
+    let gob_address = offset_z as usize + offset_y as usize + offset_x as usize;
+    gob_address + gob_offset(x - x0, y - y0) as usize
+}
+
 // TODO: Investigate using macros to generate this code.
 // TODO: Is it faster to use 16 byte loads for each row on incomplete GOBs?
 // This may lead to better performance if the GOB is almost complete.

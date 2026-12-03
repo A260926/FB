@@ -29,11 +29,16 @@ mod blockheight;
 
 pub mod surface;
 pub mod swizzle;
+pub mod update;
 
 #[cfg(feature = "ffi")]
 pub mod ffi;
 
 pub use blockheight::*;
+pub use update::{
+    build_update_segments, swizzle_update_segments, TextureDescription, UpdateError,
+    UpdateRegion, WriteSegment,
+};
 
 const GOB_WIDTH_IN_BYTES: u32 = 64;
 const GOB_HEIGHT_IN_BYTES: u32 = 8;
