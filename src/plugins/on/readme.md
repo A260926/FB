@@ -104,3 +104,5 @@ With event delegation, `e.currentTarget` might not work on all browsers as expec
 [.trigger()](#trigger) calls an event on all of the matched nodes
 
 [.off()](#off) Removes an event from  matched nodes
+
+[.onCommand()](#oncommand) Registers an awaitable application command
