@@ -58,6 +58,13 @@ export const createItem = (origin = null, serverFileReference = null, file = nul
      */
     const metadata = {};
 
+    // per-root-field version ledger, consumed by the metadata derivation
+    // pipeline to record the field version each derivation request read
+    const metadataVersions = {};
+
+    // version of the last explicit user write per root field
+    const metadataUserVersions = {};
+
     // item data
     const setStatus = status => (state.status = status);
 
@@ -366,8 +373,27 @@ export const createItem = (origin = null, serverFileReference = null, file = nul
             fire('process-revert');
         });
 
+    // normalizes the optional third argument of setMetadata:
+    //   setMetadata(key, value, true)                 -> legacy silent flag
+    //   setMetadata(key, value, { silent, source })   -> tagged write source
+    // sources: 'user' (default, explicit UI/API write), 'initial' (metadata
+    // passed when the item is created) or 'derivation' (pipeline result)
+    const normalizeWriteOptions = options => {
+        if (options === undefined || options === null) {
+            return { silent: false, source: 'user', requestId: null };
+        }
+        if (typeof options === 'boolean') {
+            return { silent: options, source: 'user', requestId: null };
+        }
+        return {
+            silent: !!options.silent,
+            source: options.source || 'user',
+            requestId: options.requestId || null,
+        };
+    };
+
     // exposed methods
-    const setMetadata = (key, value, silent) => {
+    const setMetadata = (key, value, options) => {
         const keys = key.split('.');
         const root = keys[0];
         const last = keys.pop();
@@ -380,15 +406,45 @@ export const createItem = (origin = null, serverFileReference = null, file = nul
         // update value
         data[last] = value;
 
-        // fire update
+        // advance the field version read by derivation requests
+        const version = (metadataVersions[root] || 0) + 1;
+        metadataVersions[root] = version;
+
+        const write = normalizeWriteOptions(options);
+
+        // remember explicit user writes so stale derivation results can yield
+        if (write.source === 'user') {
+            metadataUserVersions[root] = version;
+        }
+
+        // fire update, tagged with the event source so subscribers can tell
+        // user writes, initial metadata and derivation results apart
         fire('metadata-update', {
             key: root,
             value: metadata[root],
-            silent,
+            silent: write.silent,
+            source: write.source,
+            version,
+            requestId: write.requestId,
         });
     };
 
     const getMetadata = key => deepCloneObject(key ? metadata[key] : metadata);
+
+    // version of a root field (0 when it has never been written)
+    const getMetadataVersion = key =>
+        metadataVersions[key ? String(key).split('.')[0] : null] || 0;
+
+    // version of the last explicit user write for a root field
+    const getMetadataUserVersion = key =>
+        metadataUserVersions[key ? String(key).split('.')[0] : null] || 0;
+
+    // locked snapshot used by the metadata derivation pipeline
+    const getMetadataSnapshot = () => ({
+        values: deepCloneObject(metadata),
+        versions: { ...metadataVersions },
+        userVersions: { ...metadataUserVersions },
+    });
 
     const api = {
         id: { get: () => id },
@@ -407,15 +463,20 @@ export const createItem = (origin = null, serverFileReference = null, file = nul
         source: { get: () => state.source },
 
         getMetadata,
-        setMetadata: (key, value, silent) => {
+        getMetadataVersion,
+        getMetadataUserVersion,
+        getMetadataSnapshot,
+        setMetadata: (key, value, options) => {
             if (isObject(key)) {
                 const data = key;
-                Object.keys(data).forEach(key => {
-                    setMetadata(key, data[key], value);
+                // object form: setMetadata({ field: value }, silentOrOptions)
+                const writeOptions = value;
+                Object.keys(data).forEach(field => {
+                    setMetadata(field, data[field], writeOptions);
                 });
                 return key;
             }
-            setMetadata(key, value, silent);
+            setMetadata(key, value, options);
             return value;
         },
 

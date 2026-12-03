@@ -186,6 +186,62 @@ FilePond uses [BrowserStack](https://www.browserstack.com/) for compatibility te
 
 [<img src="https://github.com/pqina/filepond-github-assets/blob/master/browserstack-logo.svg" height="32" alt="BrowserStack"/>](https://www.browserstack.com/)
 
+## Metadata Derivation Pipeline
+
+Plugins can register asynchronous **metadata derivers** that fill item metadata
+fields after reading file information — for example suggesting a `caption` once
+an image has been inspected. The pipeline is version-aware and race-safe:
+
+- Each derivation request locks a metadata snapshot at preparation time and
+  records the per-field version read. The processor receives a deep clone of
+  that locked payload, so edits made while the request is in flight never reach
+  it; those edits belong to the next processing run.
+- Results are merged **field by field** through the existing
+  `item.getMetadata` / `item.setMetadata` channel (write source
+  `derivation`). A field explicitly written by the user after the snapshot
+  (`source: 'user'`) always wins; the deriver may still fill other untouched
+  fields. Stale results never replace the whole metadata object.
+- Cancelling preparation, processor failure, item revert and item removal
+  release the request. Late results are discarded and can never write to another
+  item or a removed record.
+
+Register a deriver on a pond (or globally with `FilePond.registerMetadataDerivation`):
+
+```js
+const id = pond.registerMetadataDerivation({
+    id: 'image-caption',
+    fields: ['caption', 'altHint'],
+    // optional async preparation, receives the locked snapshot
+    prepare: async snapshot => { /* read image info */ return snapshot; },
+    // the real asynchronous processor; receives the locked snapshot
+    process: async (snapshot, context) => ({
+        caption: `Suggested caption for ${snapshot.values.filename || 'image'}`,
+        altHint: 'extra derived field'
+    })
+});
+
+const handle = pond.deriveMetadata(item, id);
+handle.cancel('user-cancelled'); // release the request
+await handle.promise;            // resolves to { status, applied, skipped, error }
+```
+
+Events (subscribe with `pond.on(...)` or the `FilePond:metadata-derivation-*`
+DOM events on the pond element) make the event sources explicit:
+
+- `metadata-derivation-snapshot` — the locked preparation snapshot and field versions (`source: 'snapshot'`)
+- `metadata-derivation-start` — the processor is about to run (`source: 'derivation'`)
+- `metadata-derivation-complete` — applied fields and skipped fields (e.g. `{ field, reason: 'user-written' }`)
+- `metadata-derivation-error` — processor failure
+- `metadata-derivation-cancel` — released request with `reason` (`cancel-prepare`, `cancel`, `revert`, `remove`, `destroy`)
+
+Existing `metadata-update` events now carry `source` (`initial` | `user` | `derivation`),
+`version` and (for derivation writes) `requestId`.
+
+A runnable demo with buttons that manually control the completion order of two
+derivations lives in [`examples/metadata-derivation.html`](examples/metadata-derivation.html);
+the end-to-end assertion suite is [`tests/feature-cases.mjs`](tests/feature-cases.mjs)
+(run via `node task_support/browser.mjs task_support/feature.html TARGET_CASES_OK`).
+
 ## License
 
 **Please don't remove or change the disclaimers in the source files**

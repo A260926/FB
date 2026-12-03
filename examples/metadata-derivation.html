@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FilePond 元数据异步派生 · 完成顺序手动控制示例</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+         margin: 0; padding: 24px; background: #f5f6f8; color: #1f2430; line-height: 1.6; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  h2 { font-size: 15px; margin: 20px 0 8px; text-transform: none; }
+  .card { background: #fff; border: 1px solid #e3e6ec; border-radius: 10px; padding: 16px 18px; margin: 16px 0;
+          box-shadow: 0 1px 2px rgba(20, 30, 60, .04); }
+  .hint { color: #5a6275; font-size: 13px; margin: 4px 0 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  button { border: 1px solid #2f6fed; background: #2f6fed; color: #fff; border-radius: 7px; padding: 7px 14px;
+           font-size: 13px; cursor: pointer; }
+  button.secondary { background: #fff; color: #2f6fed; }
+  button.warn { background: #fff; color: #d4493f; border-color: #d4493f; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=text] { flex: 1 1 220px; padding: 7px 10px; border: 1px solid #c9cfdb; border-radius: 7px; font-size: 13px; }
+  pre { background: #101828; color: #d7e3ff; border-radius: 8px; padding: 12px 14px; font-size: 12.5px;
+        overflow: auto; max-height: 260px; margin: 0; }
+  ul#log { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; font-size: 12.5px; }
+  ul#log li { padding: 5px 8px; border-bottom: 1px solid #eef0f4; display: grid; grid-template-columns: 132px 1fr; gap: 8px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 7px; height: fit-content; }
+  .tag-snapshot { background: #e8f0fe; color: #1a56db; }
+  .tag-derivation { background: #e6f6ec; color: #177245; }
+  .tag-cancel { background: #fdecea; color: #b42318; }
+  .tag-error { background: #fdecea; color: #b42318; }
+  .tag-user { background: #fff1e0; color: #b54708; }
+  .tag-pond { background: #ece9fe; color: #5925dc; }
+  .tag-processor { background: #e0f2fe; color: #0369a1; }
+  .muted { color: #8a90a2; }
+  code { background: #eef1f6; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>FilePond 条目元数据：可注册的异步派生流程</h1>
+<p class="hint">
+  本示例注册了两个派生器（① 建议 <code>caption</code>，② 派生 <code>tags/dimensions</code>），
+  它们的完成时机由下面的按钮<b>手动控制</b>——可以先完成②再完成①，验证完成顺序不影响最终结果。
+  在任一派生等待期间，用「以用户身份写入 caption」改写该字段：用户显式写入的字段优先，
+  晚到的派生结果只会跳过 <code>caption</code>，仍会补上 <code>altHint</code> 等其他字段，绝不会整对象覆盖。
+</p>
+
+<div class="card">
+  <input type="file" id="pond-input" multiple>
+  <div class="row">
+    <button id="reset" class="secondary">移除条目并重置</button>
+    <span class="muted">添加文件后两个派生请求会自动开始（processor 立即收到锁定快照）</span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>手动控制两次派生的完成顺序</h2>
+  <div class="row">
+    <button id="resolve1" disabled>① 完成派生（caption + altHint）</button>
+    <button id="resolve2" disabled>② 完成派生（tags + dimensions）</button>
+    <button id="cancel1" class="warn" disabled>取消派生①</button>
+  </div>
+  <div class="row">
+    <input type="text" id="user-caption" placeholder="输入用户对 caption 的改写，例如：这是我自己定的标题">
+    <button id="write-user" class="secondary" disabled>以用户身份写入 caption</button>
+  </div>
+  <p class="hint">提示：先点「以用户身份写入 caption」，再点「① 完成派生」，可看到 <code>caption</code> 被跳过而 <code>altHint</code> 照常写入。</p>
+</div>
+
+<div class="card">
+  <h2>当前条目 metadata（通过现有 getMetadata 读取）</h2>
+  <pre id="meta-view">{}</pre>
+</div>
+
+<div class="card">
+  <h2>事件日志（事件来源：snapshot / derivation / user / pond）</h2>
+  <ul id="log"></ul>
+</div>
+
+<script src="../dist/filepond.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var metaView = document.getElementById('meta-view');
+  var logEl = document.getElementById('log');
+  var resolve1Btn = document.getElementById('resolve1');
+  var resolve2Btn = document.getElementById('resolve2');
+  var cancel1Btn = document.getElementById('cancel1');
+  var writeUserBtn = document.getElementById('write-user');
+  var userCaptionInput = document.getElementById('user-caption');
+  var resetBtn = document.getElementById('reset');
+
+  function log(source, message, detail) {
+    var li = document.createElement('li');
+    var tag = document.createElement('span');
+    tag.className = 'tag tag-' + (source === 'derivation-cancel' ? 'cancel' : source);
+    tag.textContent = source;
+    var body = document.createElement('span');
+    body.textContent = message + (detail !== undefined ? '  ' + JSON.stringify(detail) : '');
+    li.appendChild(tag);
+    li.appendChild(body);
+    logEl.insertBefore(li, logEl.firstChild);
+  }
+
+  function refreshMeta() {
+    if (currentItem) {
+      metaView.textContent = JSON.stringify(currentItem.getMetadata(), null, 2);
+    } else {
+      metaView.textContent = '{}';
+    }
+  }
+
+  function deferred() {
+    var resolve, reject;
+    var promise = new Promise(function (res, rej) { resolve = res; reject = rej; });
+    return { promise: promise, resolve: resolve, reject: reject };
+  }
+
+  var pond = FilePond.create(document.getElementById('pond-input'), {
+    instantUpload: false,
+    allowProcess: false,
+    allowMultiple: true
+  });
+
+  var currentItem = null;
+  var d1 = null;
+  var d2 = null;
+  var h1 = null;
+  var h2 = null;
+
+  // ---- 注册两个可异步完成的元数据派生器 ----
+  pond.registerMetadataDerivation({
+    id: 'demo-caption-deriver',
+    fields: ['caption', 'altHint'],
+    process: function (snapshot) {
+      d1 = deferred();
+      log('processor', '派生① processor 收到锁定快照（准备阶段读取的字段版本）', {
+        caption: snapshot.values.caption,
+        versions: snapshot.versions
+      });
+      return d1.promise;
+    }
+  });
+
+  pond.registerMetadataDerivation({
+    id: 'demo-tags-deriver',
+    fields: ['tags', 'dimensions'],
+    process: function (snapshot) {
+      d2 = deferred();
+      log('processor', '派生② processor 收到锁定快照', {
+        caption: snapshot.values.caption,
+        captionVersion: snapshot.versions.caption
+      });
+      return d2.promise;
+    }
+  });
+
+  // ---- 派生流程事件订阅（沿用 pond.on 事件订阅方式）----
+  pond.on('metadata-derivation-snapshot', function (payload) {
+    log('snapshot', '请求 ' + payload.requestId + ' 锁定元数据版本', payload.snapshot.versions);
+  });
+  pond.on('metadata-derivation-complete', function (payload) {
+    log('derivation', payload.deriverId + ' 完成并按字段合并', {
+      applied: payload.applied,
+      skipped: payload.skipped
+    });
+    refreshMeta();
+  });
+  pond.on('metadata-derivation-cancel', function (payload) {
+    log('derivation-cancel', payload.deriverId + ' 请求已释放，原因：' + payload.reason);
+  });
+  pond.on('metadata-derivation-error', function (payload) {
+    log('error', payload.deriverId + ' 处理失败：' + (payload.error && payload.error.message));
+  });
+
+  pond.on('addfile', function (error, file) {
+    if (error || !file) return;
+    currentItem = file;
+    writeUserBtn.disabled = false;
+    log('pond', '条目已添加：' + file.filename);
+    refreshMeta();
+    startDerivations();
+  });
+
+  function startDerivations() {
+    if (!currentItem) return;
+    d1 = null; d2 = null; h1 = null; h2 = null;
+    resolve1Btn.disabled = false;
+    resolve2Btn.disabled = false;
+    cancel1Btn.disabled = false;
+    h1 = pond.deriveMetadata(currentItem, 'demo-caption-deriver');
+    h2 = pond.deriveMetadata(currentItem, 'demo-tags-deriver');
+    log('user', '已发起两次派生请求；请用按钮决定完成顺序');
+  }
+
+  resolve1Btn.addEventListener('click', function () {
+    if (!d1) return;
+    d1.resolve({
+      caption: '【派生①建议】这是一张由插件读取信息后生成的说明',
+      altHint: '派生①补充写入的字段（用户未修改，允许写入）'
+    });
+    resolve1Btn.disabled = true;
+    cancel1Btn.disabled = true;
+    log('user', '手动放行派生①完成');
+  });
+
+  resolve2Btn.addEventListener('click', function () {
+    if (!d2) return;
+    d2.resolve({
+      tags: ['demo', 'image', 'async-derivation'],
+      dimensions: { width: 1920, height: 1080 }
+    });
+    resolve2Btn.disabled = true;
+    log('user', '手动放行派生②完成（可以在①之前或之后点击）');
+  });
+
+  cancel1Btn.addEventListener('click', function () {
+    if (h1) h1.cancel('manual-cancel');
+    resolve1Btn.disabled = true;
+    cancel1Btn.disabled = true;
+    log('user', '手动取消派生①（晚到结果将被丢弃）');
+  });
+
+  writeUserBtn.addEventListener('click', function () {
+    var value = userCaptionInput.value.trim();
+    if (!currentItem || !value) return;
+    // 显式用户写入：走现有 setMetadata，事件来源标记为 user
+    currentItem.setMetadata('caption', value);
+    log('user', '用户显式写入 caption（优先级高于在途派生结果）', value);
+    refreshMeta();
+  });
+  userCaptionInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') writeUserBtn.click();
+  });
+
+  resetBtn.addEventListener('click', function () {
+    if (h1) h1.cancel('reset');
+    pond.removeFiles();
+    currentItem = null;
+    d1 = null; d2 = null; h1 = null; h2 = null;
+    resolve1Btn.disabled = true;
+    resolve2Btn.disabled = true;
+    cancel1Btn.disabled = true;
+    writeUserBtn.disabled = true;
+    metaView.textContent = '{}';
+    log('pond', '已移除全部条目，派生请求随移除释放');
+  });
+
+  refreshMeta();
+})();
+</script>
+</body>
+</html>

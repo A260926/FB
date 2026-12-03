@@ -15,6 +15,7 @@ import { createItemAPI } from './utils/createItemAPI';
 import { removeReleasedItems } from './utils/removeReleasedItems';
 import { ItemStatus } from './enum/ItemStatus';
 import { FileOrigin } from './enum/FileOrigin';
+import { createMetadataDerivationManager } from './utils/createMetadataDerivation';
 
 // defaults
 import { getOptions } from './options';
@@ -79,6 +80,10 @@ export const createApp = (initialOptions = {}) => {
 
     // render initial view
     const view = root(store, { id: getUniqueId() });
+
+    // registerable asynchronous metadata derivation pipeline (created below,
+    // after the public event bus exists; the API methods close over this ref)
+    let metadataDerivation = null;
 
     //
     // PRIVATE API -------------------------------------------------------------------------------------
@@ -651,8 +656,74 @@ export const createApp = (initialOptions = {}) => {
          */
         status: {
             get: () => store.query('GET_STATUS')
-        }
+        },
+
+        /**
+         * Registers a metadata derivation processor for this pond.
+         * Derivers asynchronously derive metadata fields (e.g. a suggested
+         * caption after reading image info). Returns the deriver id.
+         *
+         * deriver: { id?, fields?, prepare?(snapshot, ctx), process(snapshot, ctx) }
+         * or a plain `process(snapshot, ctx)` function.
+         */
+        registerMetadataDerivation: deriver => metadataDerivation.register(deriver),
+
+        /**
+         * Starts a metadata derivation request for the given item.
+         * Returns { id, promise, request, cancel }. The processor receives a
+         * locked snapshot of the metadata field versions read at preparation.
+         */
+        deriveMetadata: (query, deriver, options) =>
+            metadataDerivation.derive(query, deriver, options),
+
+        /**
+         * Cancels / releases a metadata derivation request by id.
+         */
+        cancelMetadataDerivation: (requestId, reason) =>
+            metadataDerivation.cancel(requestId, reason),
+
+        /**
+         * Accesses the derivation manager for request inspection and
+         * item-scoped release (releaseItem / releaseAll / getRequestsForItem).
+         */
+        getMetadataDerivation: () => metadataDerivation
     };
+
+    // create the derivation pipeline and wire lifecycle releases
+    metadataDerivation = createMetadataDerivationManager({
+        resolveItem: query => store.query('GET_ITEM', query),
+        resolveActiveItem: itemId => store.query('GET_ACTIVE_ITEM', itemId),
+        emit: (name, payload) => {
+            // subscribe via pond.on('metadata-derivation-*', ...)
+            exports.fire(name, payload);
+
+            // subscribe via DOM: element.addEventListener('FilePond:metadata-derivation-*')
+            if (view.element && typeof CustomEvent !== 'undefined') {
+                view.element.dispatchEvent(
+                    new CustomEvent(`FilePond:${name}`, {
+                        detail: payload,
+                        bubbles: true,
+                        composed: true
+                    })
+                );
+            }
+        }
+    });
+
+    // revert releases the item's derivation requests
+    exports.on('processfilerevert', file => {
+        if (file && file.id) metadataDerivation.releaseItem(file.id, 'revert');
+    });
+
+    // removing an item releases its requests so late results cannot land
+    exports.on('removefile', (_error, file) => {
+        if (file && file.id) metadataDerivation.releaseItem(file.id, 'remove');
+    });
+
+    // destroying the pond releases every request
+    exports.on('destroy', () => {
+        metadataDerivation.releaseAll('destroy');
+    });
 
     // Done!
     store.dispatch('DID_INIT');

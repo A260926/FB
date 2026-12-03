@@ -367,9 +367,9 @@ export const actions = (dispatch, query, state) => ({
             options.file
         );
 
-        // set initial meta data
+        // set initial meta data (tagged as the initial write source)
         Object.keys(options.metadata || {}).forEach(key => {
-            item.setMetadata(key, options.metadata[key]);
+            item.setMetadata(key, options.metadata[key], { source: 'initial' });
         });
 
         // created the item, let plugins add methods

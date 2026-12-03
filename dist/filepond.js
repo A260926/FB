@@ -5736,6 +5736,10 @@
          */
         var metadata = {};
 
+        // per-root-field version ledger for the metadata derivation pipeline
+        var metadataVersions = {};
+        var metadataUserVersions = {};
+
         // item data
         var setStatus = function setStatus(status) {
             return (state.status = status);
@@ -6065,8 +6069,27 @@
             });
         };
 
+        // normalizes the optional third argument of setMetadata:
+        // setMetadata(key, value, true)                 -> legacy silent flag
+        // setMetadata(key, value, { silent, source })   -> tagged write source
+        // source: 'user' (default), 'initial' (item creation options) or
+        // 'derivation' (metadata derivation pipeline result)
+        var normalizeWriteOptions = function normalizeWriteOptions(options) {
+            if (options === undefined || options === null) {
+                return { silent: false, source: 'user', requestId: null };
+            }
+            if (typeof options === 'boolean') {
+                return { silent: options, source: 'user', requestId: null };
+            }
+            return {
+                silent: !!options.silent,
+                source: options.source || 'user',
+                requestId: options.requestId || null
+            };
+        };
+
         // exposed methods
-        var _setMetadata = function setMetadata(key, value, silent) {
+        var _setMetadata = function setMetadata(key, value, options) {
             var keys = key.split('.');
             var root = keys[0];
             var last = keys.pop();
@@ -6081,16 +6104,46 @@
             // update value
             data[last] = value;
 
-            // fire update
+            // advance the field version read by derivation requests
+            var version = (metadataVersions[root] || 0) + 1;
+            metadataVersions[root] = version;
+
+            var write = normalizeWriteOptions(options);
+
+            // remember explicit user writes so stale derivation results yield
+            if (write.source === 'user') {
+                metadataUserVersions[root] = version;
+            }
+
+            // fire update, tagged with the event source
             fire('metadata-update', {
                 key: root,
                 value: metadata[root],
-                silent: silent,
+                silent: write.silent,
+                source: write.source,
+                version: version,
+                requestId: write.requestId
             });
         };
 
         var getMetadata = function getMetadata(key) {
             return deepCloneObject(key ? metadata[key] : metadata);
+        };
+
+        var getMetadataVersion = function getMetadataVersion(key) {
+            return metadataVersions[key ? String(key).split('.')[0] : null] || 0;
+        };
+
+        var getMetadataUserVersion = function getMetadataUserVersion(key) {
+            return metadataUserVersions[key ? String(key).split('.')[0] : null] || 0;
+        };
+
+        var getMetadataSnapshot = function getMetadataSnapshot() {
+            return {
+                values: deepCloneObject(metadata),
+                versions: Object.assign({}, metadataVersions),
+                userVersions: Object.assign({}, metadataUserVersions)
+            };
         };
 
         var api = Object.assign(
@@ -6150,15 +6203,20 @@
                 },
 
                 getMetadata: getMetadata,
-                setMetadata: function setMetadata(key, value, silent) {
+                getMetadataVersion: getMetadataVersion,
+                getMetadataUserVersion: getMetadataUserVersion,
+                getMetadataSnapshot: getMetadataSnapshot,
+                setMetadata: function setMetadata(key, value, options) {
                     if (isObject(key)) {
                         var data = key;
-                        Object.keys(data).forEach(function(key) {
-                            _setMetadata(key, data[key], value);
+                        // object form: setMetadata({ field: value }, silentOrOptions)
+                        var writeOptions = value;
+                        Object.keys(data).forEach(function(field) {
+                            _setMetadata(field, data[field], writeOptions);
                         });
                         return key;
                     }
-                    _setMetadata(key, value, silent);
+                    _setMetadata(key, value, options);
                     return value;
                 },
 
@@ -6702,7 +6760,7 @@
 
                 // set initial meta data
                 Object.keys(options.metadata || {}).forEach(function(key) {
-                    item.setMetadata(key, options.metadata[key]);
+                    item.setMetadata(key, options.metadata[key], { source: 'initial' });
                 });
 
                 // created the item, let plugins add methods
@@ -11514,6 +11572,385 @@
     });
 
     // creates the app
+    // ======================================================================
+    // Registerable metadata derivation pipeline
+    //
+    // Plugins register derivers that asynchronously derive metadata fields
+    // (e.g. a suggested caption after reading image info). Each request locks a
+    // metadata version snapshot at preparation time and the processor receives
+    // a deep clone of that exact payload. Results are merged field by field and
+    // only touch fields still owned by the request; explicit user writes win.
+    // Cancels, failures, revert and item removal release requests so late
+    // results can never reach another item or a removed record.
+    // ======================================================================
+    var globalMetadataDerivers = [];
+
+    var normalizeMetadataDeriver = function normalizeMetadataDeriver(deriver, fallbackIndex) {
+        if (fallbackIndex === undefined) fallbackIndex = 0;
+        if (isFunction(deriver)) {
+            return {
+                id: 'derivation-' + (deriver.name || fallbackIndex + 1),
+                fields: null,
+                prepare: null,
+                process: deriver
+            };
+        }
+        if (!isObject(deriver) || !isFunction(deriver.process)) {
+            throw new Error('Metadata derivation requires a `process` function');
+        }
+        return {
+            id: deriver.id || 'derivation-' + (fallbackIndex + 1) + '-' + getUniqueId(),
+            fields: isArray(deriver.fields) ? deriver.fields.slice() : null,
+            prepare: isFunction(deriver.prepare) ? deriver.prepare : null,
+            process: deriver.process
+        };
+    };
+
+    var registerGlobalMetadataDerivation = function registerGlobalMetadataDerivation(deriver) {
+        var normalized = normalizeMetadataDeriver(deriver, globalMetadataDerivers.length);
+        if (!globalMetadataDerivers.some(function(existing) { return existing.id === normalized.id; })) {
+            globalMetadataDerivers.push(normalized);
+        }
+        return normalized.id;
+    };
+
+    var createMetadataDerivationManager = function createMetadataDerivationManager(context) {
+        context = context || {};
+        var resolveItem = context.resolveItem || function (query) { return isObject(query) ? query : null; };
+        var resolveActiveItem = context.resolveActiveItem || resolveItem;
+        var emit = isFunction(context.emit) ? context.emit : function () {};
+
+        var localDerivers = new Map();
+        var requests = new Map();
+        var requestsByItem = new Map();
+        var sequence = 0;
+
+        var emitEvent = function emitEvent(name, payload) {
+            try {
+                emit(name, payload);
+            } catch (error) {
+                // event delivery must never break a running derivation
+                if (typeof console !== 'undefined' && console.error) {
+                    console.error('FilePond metadata derivation event "' + name + '" failed:', error);
+                }
+            }
+        };
+
+        var indexRequest = function indexRequest(request) {
+            requests.set(request.id, request);
+            if (!requestsByItem.has(request.itemId)) requestsByItem.set(request.itemId, new Set());
+            requestsByItem.get(request.itemId).add(request.id);
+        };
+
+        var getDeriver = function getDeriver(reference) {
+            if (isFunction(reference) || isObject(reference)) {
+                return normalizeMetadataDeriver(reference, sequence);
+            }
+            if (typeof reference === 'string') {
+                if (localDerivers.has(reference)) return localDerivers.get(reference);
+                return globalMetadataDerivers.some(function(d) { return d.id === reference; })
+                    ? globalMetadataDerivers.filter(function(d) { return d.id === reference; })[0]
+                    : null;
+            }
+            return null;
+        };
+
+        var register = function register(deriver) {
+            var normalized = normalizeMetadataDeriver(deriver, localDerivers.size + globalMetadataDerivers.length);
+            localDerivers.set(normalized.id, normalized);
+            return normalized.id;
+        };
+
+        var listDerivers = function listDerivers() {
+            return globalMetadataDerivers.concat(Array.from(localDerivers.values()));
+        };
+
+        var releaseRequest = function releaseRequest(request, reason) {
+            if (!request.active) return request;
+            request.active = false;
+            request.reason = reason;
+            if (reason === 'error') {
+                request.status = 'error';
+            } else if (reason === 'complete') {
+                request.status = 'complete';
+            } else {
+                request.status = 'cancelled';
+                emitEvent('metadata-derivation-cancel', {
+                    requestId: request.id,
+                    itemId: request.itemId,
+                    deriverId: request.deriverId,
+                    reason: reason
+                });
+            }
+            return request;
+        };
+
+        var cancel = function cancel(requestId, reason) {
+            if (reason === undefined) reason = 'cancel';
+            var request = requests.get(requestId);
+            if (!request) return false;
+            releaseRequest(request, reason);
+            return true;
+        };
+
+        var releaseItem = function releaseItem(itemId, reason) {
+            if (reason === undefined) reason = 'release';
+            var ids = requestsByItem.get(itemId);
+            if (!ids) return 0;
+            var released = 0;
+            ids.forEach(function(id) {
+                var request = requests.get(id);
+                if (request && request.active) {
+                    releaseRequest(request, reason);
+                    released += 1;
+                }
+            });
+            return released;
+        };
+
+        var releaseAll = function releaseAll(reason) {
+            if (reason === undefined) reason = 'destroy';
+            var released = 0;
+            requests.forEach(function(request) {
+                if (request.active) {
+                    releaseRequest(request, reason);
+                    released += 1;
+                }
+            });
+            return released;
+        };
+
+        var lockSnapshot = function lockSnapshot(item) {
+            var snapshot = isFunction(item.getMetadataSnapshot)
+                ? item.getMetadataSnapshot()
+                : { values: item.getMetadata ? item.getMetadata() : {}, versions: {}, userVersions: {} };
+            return {
+                values: deepCloneObject(snapshot.values || {}),
+                versions: Object.assign({}, snapshot.versions || {}),
+                userVersions: Object.assign({}, snapshot.userVersions || {}),
+                lockedAt: Date.now()
+            };
+        };
+
+        var buildContext = function buildContext(request) {
+            return {
+                requestId: request.id,
+                itemId: request.itemId,
+                deriverId: request.deriverId,
+                getMetadata: function () { return request.item.getMetadata ? request.item.getMetadata() : {}; },
+                isCancelled: function () { return !request.active; }
+            };
+        };
+
+        var requestState = function requestState(request) {
+            return {
+                id: request.id,
+                itemId: request.itemId,
+                deriverId: request.deriverId,
+                status: request.status,
+                reason: request.reason,
+                applied: Object.assign({}, request.applied),
+                skipped: request.skipped.slice(),
+                error: request.error
+            };
+        };
+
+        var applyResult = function applyResult(request, result) {
+            var fields = isObject(result) ? result : {};
+            var item = request.item;
+            Object.keys(fields).forEach(function(field) {
+                var value = fields[field];
+
+                // the item may have been removed (archived) while the processor ran
+                var activeItem = resolveActiveItem(request.itemId);
+                if (!activeItem) {
+                    request.skipped.push({ field: field, reason: 'item-removed' });
+                    releaseRequest(request, 'remove');
+                    return;
+                }
+
+                var snapshotUserVersion = request.snapshot.userVersions[field] || 0;
+                var currentUserVersion = isFunction(item.getMetadataUserVersion)
+                    ? item.getMetadataUserVersion(field)
+                    : 0;
+
+                // a field the user explicitly wrote after this snapshot wins
+                if (currentUserVersion > snapshotUserVersion) {
+                    request.skipped.push({
+                        field: field,
+                        reason: 'user-written',
+                        userVersion: currentUserVersion,
+                        snapshotUserVersion: snapshotUserVersion
+                    });
+                    return;
+                }
+
+                // field-level merge through the existing metadata channel
+                item.setMetadata(field, value, { source: 'derivation', requestId: request.id });
+                request.applied[field] = deepCloneObject(value);
+            });
+        };
+
+        var normalizeError = function normalizeError(error) {
+            if (error) {
+                return {
+                    message: error.message || String(error),
+                    name: error.name || 'Error',
+                    stack: error.stack || null
+                };
+            }
+            return { message: 'Unknown derivation error', name: 'Error', stack: null };
+        };
+
+        var runRequest = function runRequest(request, deriver) {
+            var context = buildContext(request);
+
+            return Promise.resolve()
+                .then(function () {
+                    // ---- prepare stage ----
+                    if (isFunction(deriver.prepare)) {
+                        request.status = 'prepare';
+                        return deriver.prepare(deepCloneObject(request.snapshot), context).then(function (prepared) {
+                            if (!request.active) return requestState(request);
+                            return prepared === undefined || prepared === null
+                                ? deepCloneObject(request.snapshot)
+                                : prepared;
+                        });
+                    }
+                    return deepCloneObject(request.snapshot);
+                })
+                .then(function (preparedInput) {
+                    if (!request.active) return requestState(request);
+
+                    // ---- process stage: lock the exact payload sent to the processor ----
+                    var processorInput = deepCloneObject(preparedInput);
+                    request.processorInput = processorInput;
+                    request.status = 'processing';
+
+                    emitEvent('metadata-derivation-start', {
+                        requestId: request.id,
+                        itemId: request.itemId,
+                        deriverId: request.deriverId,
+                        source: 'derivation'
+                    });
+
+                    return Promise.resolve(deriver.process(processorInput, context)).then(function (result) {
+                        if (!request.active) return requestState(request);
+
+                        applyResult(request, result);
+
+                        if (!request.active) return requestState(request);
+
+                        releaseRequest(request, 'complete');
+                        emitEvent('metadata-derivation-complete', {
+                            requestId: request.id,
+                            itemId: request.itemId,
+                            deriverId: request.deriverId,
+                            source: 'derivation',
+                            applied: Object.assign({}, request.applied),
+                            skipped: request.skipped.slice()
+                        });
+                        return requestState(request);
+                    });
+                })
+                .catch(function (error) {
+                    request.error = normalizeError(error);
+                    releaseRequest(request, 'error');
+                    emitEvent('metadata-derivation-error', {
+                        requestId: request.id,
+                        itemId: request.itemId,
+                        deriverId: request.deriverId,
+                        error: request.error
+                    });
+                    return requestState(request);
+                });
+        };
+
+        var derive = function derive(query, deriverRef, options) {
+            options = options || {};
+            var item = resolveItem(query);
+            if (!item || !item.id) {
+                throw new Error('Metadata derivation: item not found');
+            }
+
+            var resolvedDeriver = getDeriver(deriverRef);
+            if (!resolvedDeriver) {
+                throw new Error('Metadata derivation: unknown deriver "' + deriverRef + '"');
+            }
+
+            sequence += 1;
+            var requestId = 'mdr-' + getUniqueId() + '-' + sequence;
+            var snapshot = lockSnapshot(item);
+
+            var request = {
+                id: requestId,
+                itemId: item.id,
+                item: item,
+                deriverId: resolvedDeriver.id,
+                status: 'prepare',
+                active: true,
+                snapshot: snapshot,
+                fields: isArray(options.fields) ? options.fields.slice() : resolvedDeriver.fields,
+                processorInput: null,
+                applied: {},
+                skipped: [],
+                error: null,
+                reason: null,
+                createdAt: Date.now()
+            };
+
+            indexRequest(request);
+
+            emitEvent('metadata-derivation-snapshot', {
+                requestId: requestId,
+                itemId: item.id,
+                deriverId: resolvedDeriver.id,
+                source: 'snapshot',
+                snapshot: snapshot
+            });
+
+            var promise = runRequest(request, resolvedDeriver);
+
+            return {
+                id: requestId,
+                promise: promise,
+                request: request,
+                cancel: function (reason) { return cancel(requestId, reason || 'cancel'); }
+            };
+        };
+
+        var deriveForItem = function deriveForItem(query, options) {
+            return listDerivers().map(function (deriver) { return derive(query, deriver, options); });
+        };
+
+        return {
+            register: register,
+            derive: derive,
+            deriveForItem: deriveForItem,
+            cancel: cancel,
+            releaseItem: releaseItem,
+            releaseAll: releaseAll,
+            getRequest: function (id) { return requests.get(id) || null; },
+            getRequestsForItem: function (itemId) {
+                var ids = requestsByItem.get(itemId);
+                if (!ids) return [];
+                return Array.from(ids)
+                    .map(function (id) { return requests.get(id); })
+                    .filter(Boolean)
+                    .map(requestState);
+            },
+            getActiveRequests: function (itemId) {
+                var all = itemId
+                    ? this.getRequestsForItem(itemId)
+                    : Array.from(requests.values()).map(requestState);
+                return all.filter(function (request) {
+                    return request.status === 'prepare' || request.status === 'processing';
+                });
+            },
+            listDerivers: listDerivers
+        };
+    };
+
     var createApp = function createApp() {
         var initialOptions = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : {};
         // let element
@@ -11575,6 +12012,10 @@
         //
         var isResting = false;
         var isHidden = false;
+
+        // registerable metadata derivation pipeline (initialized after the
+        // public event bus exists; the API methods close over this reference)
+        var metadataDerivation = null;
 
         var readWriteApi = {
             // necessary for update loop
@@ -12199,8 +12640,73 @@
                         return store.query('GET_STATUS');
                     },
                 },
+
+                /**
+                 * Registers a metadata derivation processor for this pond.
+                 * deriver: { id?, fields?, prepare?(snapshot, ctx), process(snapshot, ctx) }
+                 * or a plain process function. Returns the deriver id.
+                 */
+                registerMetadataDerivation: function registerMetadataDerivation(deriver) {
+                    return metadataDerivation.register(deriver);
+                },
+
+                /**
+                 * Starts a metadata derivation request for an item.
+                 * Returns { id, promise, request, cancel }.
+                 */
+                deriveMetadata: function deriveMetadata(query, deriver, options) {
+                    return metadataDerivation.derive(query, deriver, options);
+                },
+
+                /**
+                 * Cancels / releases a metadata derivation request by id.
+                 */
+                cancelMetadataDerivation: function cancelMetadataDerivation(requestId, reason) {
+                    return metadataDerivation.cancel(requestId, reason);
+                },
+
+                /**
+                 * Accesses the derivation manager (releaseItem, getRequestsForItem, ...)
+                 */
+                getMetadataDerivation: function getMetadataDerivation() {
+                    return metadataDerivation;
+                },
             }
         );
+
+        // create the derivation pipeline and wire lifecycle releases
+        metadataDerivation = createMetadataDerivationManager({
+            resolveItem: function (query) { return store.query('GET_ITEM', query); },
+            resolveActiveItem: function (itemId) { return store.query('GET_ACTIVE_ITEM', itemId); },
+            emit: function (name, payload) {
+                // subscribe via pond.on('metadata-derivation-*', ...)
+                exports.fire(name, payload);
+
+                // subscribe via DOM: element.addEventListener('FilePond:metadata-derivation-*')
+                try {
+                    view.element.dispatchEvent(new CustomEvent('FilePond:' + name, {
+                        detail: payload,
+                        bubbles: true,
+                        composed: true
+                    }));
+                } catch (error) { /* CustomEvent unavailable */ }
+            }
+        });
+
+        // revert releases the item's derivation requests
+        exports.on('processfilerevert', function (file) {
+            if (file && file.id) metadataDerivation.releaseItem(file.id, 'revert');
+        });
+
+        // removing an item releases its requests so late results cannot land
+        exports.on('removefile', function (_error, file) {
+            if (file && file.id) metadataDerivation.releaseItem(file.id, 'remove');
+        });
+
+        // destroying the pond releases every request
+        exports.on('destroy', function () {
+            metadataDerivation.releaseAll('destroy');
+        });
 
         // Done!
         store.dispatch('DID_INIT');
@@ -12616,6 +13122,7 @@
     exports.parse = fn;
     exports.find = fn;
     exports.registerPlugin = fn;
+    exports.registerMetadataDerivation = fn;
     exports.getOptions = fn;
     exports.setOptions = fn;
 
@@ -12751,6 +13258,9 @@
             // update OptionTypes, each plugin might have extended the default options
             updateOptionTypes();
         };
+
+        // registers a metadata derivation available to every pond instance
+        exports.registerMetadataDerivation = registerGlobalMetadataDerivation;
 
         exports.getOptions = function getOptions$1() {
             var opts = {};

@@ -9,6 +9,7 @@ import { ItemStatus } from './app/enum/ItemStatus';
 import { Status as StatusEnum } from './app/enum/Status';
 import { FileOrigin as FileOriginEnum } from './app/enum/FileOrigin';
 import { isBrowser } from './utils/isBrowser';
+import { registerGlobalMetadataDerivation } from './app/utils/createMetadataDerivation';
 
 // feature detection used by supported() method
 const isOperaMini = () => Object.prototype.toString.call(window.operamini) === '[object OperaMini]';
@@ -69,6 +70,7 @@ export let destroy = fn;
 export let parse = fn;
 export let find = fn;
 export let registerPlugin = fn;
+export let registerMetadataDerivation = fn;
 export let getOptions = fn;
 export let setOptions = fn;
 
@@ -97,6 +99,7 @@ if (supported()) {
                     parse,
                     find,
                     registerPlugin,
+                    registerMetadataDerivation,
                     setOptions
                 }
             })
@@ -184,6 +187,9 @@ if (supported()) {
         // update OptionTypes, each plugin might have extended the default options
         updateOptionTypes();
     }
+
+    // registers a metadata derivation available to every pond instance
+    registerMetadataDerivation = deriver => registerGlobalMetadataDerivation(deriver);
 
     getOptions = () => {
         const opts = {};
