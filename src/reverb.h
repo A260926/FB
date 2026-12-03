@@ -109,6 +109,10 @@ typedef struct {
 	int factor;           // oversampling factor [1 to SF_REVERB_OF]
 	sf_rv_biquad_st lpfU; // lowpass filter used for upsampling
 	sf_rv_biquad_st lpfD; // lowpass filter used for downsampling
+	// parallel copy of lpfD advanced on the dry-only oversampled stream, used to split the
+	// downsampled frame into dry and late parts by filter linearity; always kept in lockstep with
+	// lpfD, even when stem export is disabled
+	sf_rv_biquad_st lpfDDry;
 } sf_rv_oversample_st;
 
 // dc cut
@@ -288,5 +292,38 @@ void sf_advancereverb(sf_reverb_state_st *rv,
 // the input and output buffers should be the same size
 void sf_reverb_process(sf_reverb_state_st *state, int size, sf_sample_st *input,
 	sf_sample_st *output);
+
+// stem export selectors for sf_reverb_process_stems
+// the reverb output is the linear sum of exactly three components, each generated at its own
+// weight inside the effect:
+//   SF_REVERB_STEM_DRY  - dry signal; both the outer input * dry mix and the predelayed branch
+//                         that runs through the internal oversampling filters and inpdelay lines
+//                         (negative predelay delays this branch, positive predelay leaves it on
+//                         the immediate path - the real processed branch is always used, never a
+//                         copy of the raw input)
+//   SF_REVERB_STEM_EREF - early reflections (er * erefwet); the early reflection output still
+//                         excites the late network at rv->ertolate exactly as in sf_reverb_process
+//   SF_REVERB_STEM_TAIL - late reverb from the feedback network, including the lastdelay
+//                         predelay applied to the wet path when predelay is positive
+typedef enum {
+	SF_REVERB_STEM_DRY  = 1 << 0,
+	SF_REVERB_STEM_EREF = 1 << 1,
+	SF_REVERB_STEM_TAIL = 1 << 2
+} sf_reverb_stem;
+
+// same processing as sf_reverb_process, performed in a single pass with identical state updates
+// and an identical mix (output equals the sf_reverb_process result, within floating point error),
+// while additionally writing the selected stems
+//
+// enable is a bitmask of sf_reverb_stem values; dry/eref/tail may be NULL (or omitted from enable)
+// to skip a stem - disabling a stem never changes the internal state, the modulation path or the
+// mix, so re-enabling it later continues sample-accurately
+//
+// stems are delivered on the same output frames as output (one sample per input sample)
+// stem buffers must not alias each other or output; input may alias output, just like
+// sf_reverb_process
+void sf_reverb_process_stems(sf_reverb_state_st *state, int size, sf_sample_st *input,
+	sf_sample_st *output,
+	sf_sample_st *dry, sf_sample_st *eref, sf_sample_st *tail, unsigned enable);
 
 #endif // SNDFILTER_REVERB__H

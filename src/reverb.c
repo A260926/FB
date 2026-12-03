@@ -285,6 +285,7 @@ static inline void oversample_make(sf_rv_oversample_st *oversample, int factor){
 	biquad_makeLPFQ(&oversample->lpfU, 2 * oversample->factor, 1.0f,
 		0.5773502691896258f); // 1/sqrt(3)
 	oversample->lpfD = oversample->lpfU;
+	oversample->lpfDDry = oversample->lpfU;
 }
 
 // output length must be oversample->factor
@@ -298,14 +299,19 @@ static inline void oversample_stepup(sf_rv_oversample_st *oversample, float inpu
 		output[i] = biquad_step(&oversample->lpfU, 0);
 }
 
+// input length must be oversample->factor; runs the downsampling filter of the caller's choice
+static inline float oversample_stepdown_as(sf_rv_biquad_st *lpfD, int factor, float *input){
+	if (factor == 1)
+		return input[0];
+	float out = biquad_step(lpfD, input[0]);
+	for (int i = 1; i < factor; i++)
+		biquad_step(lpfD, input[i]);
+	return out;
+}
+
 // input length must be oversample->factor
 static inline float oversample_stepdown(sf_rv_oversample_st *oversample, float *input){
-	if (oversample->factor == 1)
-		return input[0];
-	float out = biquad_step(&oversample->lpfD, input[0]);
-	for (int i = 1; i < oversample->factor; i++)
-		biquad_step(&oversample->lpfD, input[i]);
-	return out;
+	return oversample_stepdown_as(&oversample->lpfD, oversample->factor, input);
 }
 
 //
@@ -793,14 +799,37 @@ void sf_advancereverb(sf_reverb_state_st *rv, int rate,
 	}
 }
 
-void sf_reverb_process(sf_reverb_state_st *rv, int size, sf_sample_st *input, sf_sample_st *output){
+// single-pass implementation shared by sf_reverb_process and sf_reverb_process_stems
+//
+// the per-frame output is the exact same sum as before, but accumulated from three separately
+// captured parts so that any subset of them can be exported as stems:
+//
+//   dry stem  : input[i] * dry (outer) + downsampled inpdelay branch * dry (inside the
+//               oversampled loop); the latter goes through the oversampling up/down filters and
+//               the real inpdelay/lastdelay lines, so positive and negative predelay keep their
+//               actual delays
+//   eref stem : er * erefwet; er itself still feeds the late network at rv->ertolate, unchanged
+//   tail stem : downsampled late network wet signal (wet1/wet2 cross-mix, after lastdelay)
+//
+// every state element advances regardless of which stems are enabled; the enable mask only
+// controls which buffers are written
+static void reverb_process_core(sf_reverb_state_st *rv, int size, sf_sample_st *input,
+	sf_sample_st *output,
+	sf_sample_st *dryout, sf_sample_st *erefout, sf_sample_st *tailout, unsigned enable){
 	// extra hardcoded constants
 	const float modnoise1 = 0.09f;
 	const float modnoise2 = 0.06f;
 	const float crossfeed = 0.4f;
 
+	const bool capDry  = (enable & SF_REVERB_STEM_DRY) != 0 && dryout != NULL;
+	const bool capEref = (enable & SF_REVERB_STEM_EREF) != 0 && erefout != NULL;
+	const bool capTail = (enable & SF_REVERB_STEM_TAIL) != 0 && tailout != NULL;
+
 	// oversample buffer
 	float osL[SF_REVERB_OF], osR[SF_REVERB_OF];
+	// dry-only oversample buffer; holds just the predelayed dry branch so a parallel
+	// downsampling filter can extract the dry part without touching the main stream
+	float osDryL[SF_REVERB_OF], osDryR[SF_REVERB_OF];
 
 	for (int i = 0; i < size; i++){
 		// early reflection
@@ -926,16 +955,67 @@ void sf_reverb_process(sf_reverb_state_st *rv, int size, sf_sample_st *input, sf
 			outL = delay_step(&rv->lastdelayL, biquad_step(&rv->lastlpfL, outL));
 			outR = delay_step(&rv->lastdelayR, biquad_step(&rv->lastlpfR, outR));
 
-			osL[i2] = outL * rv->wet1 + outR * rv->wet2 +
-				delay_step(&rv->inpdelayL, osL[i2]) * rv->dry;
-			osR[i2] = outR * rv->wet1 + outL * rv->wet2 +
-				delay_step(&rv->inpdelayR, osR[i2]) * rv->dry;
+			// late wet signal, before the dry branch is added back
+			float wetL = outL * rv->wet1 + outR * rv->wet2;
+			float wetR = outR * rv->wet1 + outL * rv->wet2;
+
+			// predelayed dry branch through the real inpdelay line; osL/osR feed delay_step and
+			// are overwritten with wet + delayed dry, exactly as the original loop did
+			float pdL = delay_step(&rv->inpdelayL, osL[i2]) * rv->dry;
+			float pdR = delay_step(&rv->inpdelayR, osR[i2]) * rv->dry;
+			osL[i2] = wetL + pdL;
+			osR[i2] = wetR + pdR;
+			// dry-only stream for the parallel downsampling filter; the wet part is excluded, so
+			// this never becomes a scaled copy of the full result
+			osDryL[i2] = pdL;
+			osDryR[i2] = pdR;
 		}
 
-		float outL = oversample_stepdown(&rv->oversampleL, osL);
-		float outR = oversample_stepdown(&rv->oversampleR, osR);
-		outL += er.L * rv->erefwet + input[i].L * rv->dry;
-		outR += er.R * rv->erefwet + input[i].R * rv->dry;
+		// main downsampling filters run on wet+dry, identical to sf_reverb_process; the parallel
+		// filters run on dry-only and advance in lockstep (same factor and call count), so their
+		// state stays consistent even when the dry stem is not being exported
+		float downL = oversample_stepdown(&rv->oversampleL, osL);
+		float downR = oversample_stepdown(&rv->oversampleR, osR);
+		float dryDownL = oversample_stepdown_as(&rv->oversampleL.lpfDDry,
+			rv->oversampleL.factor, osDryL);
+		float dryDownR = oversample_stepdown_as(&rv->oversampleR.lpfDDry,
+			rv->oversampleR.factor, osDryR);
+
+		// split the frame into its three original mix parts:
+		//   output = down(wet+dryOS) + er*erefwet + input*dry
+		//          = (down - down(dryOS)) + er*erefwet + (down(dryOS) + input*dry)
+		//          = tail              + eref      + dry
+		// biquad linearity makes down(wet+dryOS) - down(dryOS) == down(wet)
+		float dryPartL = dryDownL + input[i].L * rv->dry;
+		float dryPartR = dryDownR + input[i].R * rv->dry;
+		float erefPartL = er.L * rv->erefwet;
+		float erefPartR = er.R * rv->erefwet;
+		float tailPartL = downL - dryDownL;
+		float tailPartR = downR - dryDownR;
+
+		// same expression and evaluation order as the original sf_reverb_process:
+		// outL += er * erefwet + input * dry (the two mix terms are added first)
+		float outL = downL;
+		float outR = downR;
+		outL += erefPartL + input[i].L * rv->dry;
+		outR += erefPartR + input[i].R * rv->dry;
+
 		output[i] = (sf_sample_st){ outL, outR };
+		if (capDry)
+			dryout[i] = (sf_sample_st){ dryPartL, dryPartR };
+		if (capEref)
+			erefout[i] = (sf_sample_st){ erefPartL, erefPartR };
+		if (capTail)
+			tailout[i] = (sf_sample_st){ tailPartL, tailPartR };
 	}
+}
+
+void sf_reverb_process(sf_reverb_state_st *rv, int size, sf_sample_st *input, sf_sample_st *output){
+	reverb_process_core(rv, size, input, output, NULL, NULL, NULL, 0);
+}
+
+void sf_reverb_process_stems(sf_reverb_state_st *rv, int size, sf_sample_st *input,
+	sf_sample_st *output,
+	sf_sample_st *dry, sf_sample_st *eref, sf_sample_st *tail, unsigned enable){
+	reverb_process_core(rv, size, input, output, dry, eref, tail, enable);
 }
