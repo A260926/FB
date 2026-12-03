@@ -1329,6 +1329,18 @@
 #endif
 
 /**
+ * LWIP_TCP_SYN_COOKIES==1: enable per-listener SYN cookie support for raw
+ * TCP listeners (see tcp_listen_syn_cookies()). The feature is compiled in
+ * only when this is set to 1 and stays disabled unless an application turns
+ * it on for a specific listener after installing a 128 bit key and a clock
+ * source. Unchanged listeners, active opens and established connections keep
+ * the original code paths.
+ */
+#if !defined LWIP_TCP_SYN_COOKIES || defined __DOXYGEN__
+#define LWIP_TCP_SYN_COOKIES            0
+#endif
+
+/**
  * LWIP_TCP_MAX_SACK_NUM: The maximum number of SACK values to include in TCP segments.
  * Must be at least 1, but is only used if LWIP_TCP_SACK_OUT is enabled.
  * NOTE: Even though we never send more than 3 or 4 SACK ranges in a single segment

@@ -50,6 +50,9 @@
 #include "lwip/err.h"
 #include "lwip/ip6.h"
 #include "lwip/ip6_addr.h"
+#if LWIP_TCP_SYN_COOKIES
+#include "lwip/syn_cookie.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -235,6 +238,14 @@ struct tcp_pcb_listen {
   u8_t backlog;
   u8_t accepts_pending;
 #endif /* TCP_LISTEN_BACKLOG */
+
+#if LWIP_TCP_SYN_COOKIES
+  /* Non-zero while SYN cookie mode is enabled for this listener. */
+  u8_t syn_cookie_enabled;
+  /* Unique per listen allocation: a close/reopen starts a new
+   * authentication domain, invalidating all earlier cookies. */
+  u32_t syn_cookie_lifetime;
+#endif /* LWIP_TCP_SYN_COOKIES */
 };
 
 

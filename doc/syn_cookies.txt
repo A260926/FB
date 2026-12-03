@@ -1,0 +1,150 @@
+SYN cookies for raw TCP listeners
+================================
+
+Overview
+--------
+
+A raw TCP listener can be put into SYN cookie mode so that a flood of
+spoofed-source SYNs cannot exhaust the connection PCB, TCP segment or
+backlog pools. While the mode is enabled:
+
+- a SYN allocates only the transient pbuf needed to build and send the
+  SYN|ACK. No connection PCB, tcp_seg, retransmission timer, half-open
+  table entry or backlog slot is kept;
+- a retransmitted SYN produces another usable SYN|ACK (the cookie is a
+  deterministic function of the authenticated inputs, not stored state);
+- the completing ACK is authenticated with a keyed MAC before any PCB is
+  allocated. Invalid, expired, cross-domain or tampered ACKs are dropped
+  without creating state.
+
+The mode is per-listener and is off by default. Listeners that are not
+enabled, active (outgoing) connections and already established connections
+use the unchanged code paths.
+
+
+Application API
+---------------
+
+Headers: lwip/syn_cookie.h (also pulled in by lwip/tcp.h).
+Compile switch: LWIP_TCP_SYN_COOKIES must be 1 (default 0).
+
+1. Install the 128 bit key and the 32 bit clock source, once, before
+   enabling any listener:
+
+       static u32_t my_clock(void *arg) { ... }   /* +1 every 64 seconds */
+
+       u8_t key[16] = { ...high entropy 128 bit secret... };
+       tcp_syn_cookie_set_key(key);
+       tcp_syn_cookie_set_clock(my_clock, NULL);
+
+2. Enable the mode on a listening PCB (the PCB returned by
+   tcp_listen()/tcp_listen_with_backlog()):
+
+       struct tcp_pcb *l = tcp_listen_with_backlog(pcb, backlog);
+       tcp_accept(l, accept_cb);
+       if (tcp_listen_syn_cookies(l, 1) != ERR_OK) {
+         /* key or clock not configured, or pcb not in LISTEN state */
+       }
+
+   Disable again with tcp_listen_syn_cookies(l, 0).
+   tcp_listen_syn_cookies_enabled(l) reports the current mode.
+
+   Enabling without both a key and a clock installed is rejected with
+   ERR_ARG. Calling it on a non-listening PCB returns ERR_VAL.
+
+The key bytes are copied by the stack; the application buffer may be
+reused or erased afterwards.
+
+
+Key epoch and listener lifetime
+-------------------------------
+
+The authentication domain is the pair (key epoch, listener lifetime).
+
+- tcp_syn_cookie_set_key() starts a new key epoch on every call, even when
+  the new key bytes equal the old ones. Cookies from an earlier epoch stop
+  validating immediately.
+- Every listen allocation (tcp_listen_with_backlog*) gets a fresh listener
+  lifetime. Closing and reopening a listener on the same port therefore
+  starts a new domain and invalidates outstanding cookies.
+- Neither component is ever reused or silently wrapped. When all 32 bit
+  key epochs are exhausted, tcp_syn_cookie_set_key() returns ERR_VAL and
+  keeps the previous domain in force; when listener lifetimes are
+  exhausted, tcp_listen_syn_cookies() refuses to enable the mode.
+
+
+Clock contract
+--------------
+
+The application clock returns a 32 bit time slice that increases by one
+every 64 seconds. Within one key epoch:
+
+- the source moves monotonically forward modulo 2^32 and advances by less
+  than a full 2^32 slices. The application must establish a new key epoch
+  before that limit is reached;
+- the initial slice may be any 32 bit value; the step UINT32_MAX -> 0 is a
+  normal adjacent wraparound;
+- only the current slice and the immediately previous slice authenticate.
+  A cookie older than the previous slice (or from a future slice) fails.
+
+The full 32 bit slice value is part of the authenticated message, not just
+the few bits encoded in the cookie ISN. This interface cannot distinguish
+two instants a full 2^32 slices apart that present the same 32 bit value;
+the key-epoch rotation requirement above is what bounds that ambiguity.
+
+
+Cookie format and properties
+----------------------------
+
+The MAC is SipHash-2-4/64 over a fixed, little-endian authenticated message
+that covers:
+
+- the IPv4/IPv6 local and remote addresses and ports (the four-tuple);
+- the client initial sequence number;
+- the full 32 bit time slice;
+- the key epoch and the listener lifetime;
+- the negotiated options (MSS index, window scale, SACK) and an explicit
+  "MSS option present" flag;
+- the IP version.
+
+The 32 bit server ISN carries the negotiation byte in its top 8 bits and
+the low 24 bits of the SipHash tag, so every cookie retains at least 24
+bits of keyed authenticator. A truncated MAC does not guarantee zero
+collisions over the whole segment space; the epoch/lifetime and time
+validity rules are enforced independently rather than relying on the tag
+alone.
+
+There is deliberately no keyless checksum, RNG/seed dependence or per-SYN
+stored information: possession of the key is the only thing that lets a
+SYN|ACK be re-derived or an ACK validate.
+
+
+Negotiated options
+------------------
+
+- MSS: the SYN|ACK advertises the same effective send MSS as the normal
+  path (local TCP_MSS reduced by the route, independent of the peer MSS).
+  The peer MSS is quantized down to one of 1, 64, 256, 536, 1024, 1280,
+  1440, 1460 and restored on the accepted PCB. A missing MSS option is
+  remembered as such and restores the stack default MSS instead.
+- Window scale: a shift of 0..14 is preserved and kept distinct from "not
+  negotiated". The window field of the SYN|ACK itself is never pre-scaled.
+- SACK permitted is preserved.
+- Timestamps are never negotiated in SYN cookie mode.
+
+The completing ACK may carry data and/or FIN. After authentication the
+connection is restored through the normal input path, so the payload and
+FIN are delivered to the accept/recv callbacks exactly once and the new
+PCB works with the regular tcp_write/tcp_output/tcp_input functions.
+
+
+Ownership and failure semantics
+-------------------------------
+
+- An unauthenticated ACK never allocates a PCB and never triggers accept.
+- If a valid ACK cannot get a PCB because the pools are exhausted, the
+  listener accept callback is invoked with ERR_MEM using the existing raw
+  API convention; nothing is left allocated.
+- If the accept callback aborts the new PCB with tcp_abort(), it must
+  return ERR_ABRT exactly as on the normal path; the stack performs no
+  further access to the PCB.

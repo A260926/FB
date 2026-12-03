@@ -106,6 +106,9 @@
 #include "lwip/memp.h"
 #include "lwip/tcp.h"
 #include "lwip/priv/tcp_priv.h"
+#if LWIP_TCP_SYN_COOKIES
+#include "lwip/priv/tcp_syn_cookie_priv.h"
+#endif
 #include "lwip/debug.h"
 #include "lwip/stats.h"
 #include "lwip/ip6.h"
@@ -915,6 +918,12 @@ tcp_listen_with_backlog_and_err(struct tcp_pcb *pcb, u8_t backlog, err_t *err)
   lpcb->accepts_pending = 0;
   tcp_backlog_set(lpcb, backlog);
 #endif /* TCP_LISTEN_BACKLOG */
+#if LWIP_TCP_SYN_COOKIES
+  /* SYN cookie mode defaults to off; every listen allocation starts a new
+   * authentication domain (fresh listener lifetime). */
+  lpcb->syn_cookie_enabled = 0;
+  lpcb->syn_cookie_lifetime = tcp_syn_cookie_new_lifetime();
+#endif /* LWIP_TCP_SYN_COOKIES */
   TCP_REG(&tcp_listen_pcbs.pcbs, (struct tcp_pcb *)lpcb);
   res = ERR_OK;
 done:

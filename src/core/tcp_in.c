@@ -46,6 +46,9 @@
 #if LWIP_TCP /* don't build if not configured for use in lwipopts.h */
 
 #include "lwip/priv/tcp_priv.h"
+#if LWIP_TCP_SYN_COOKIES
+#include "lwip/priv/tcp_syn_cookie_priv.h"
+#endif
 #include "lwip/def.h"
 #include "lwip/ip_addr.h"
 #include "lwip/netif.h"
@@ -372,15 +375,36 @@ tcp_input(struct pbuf *p, struct netif *inp)
       }
 
       LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_input: packed for LISTENing connection.\n"));
-#ifdef LWIP_HOOK_TCP_INPACKET_PCB
-      if (LWIP_HOOK_TCP_INPACKET_PCB((struct tcp_pcb *)lpcb, tcphdr, tcphdr_optlen,
-                                     tcphdr_opt1len, tcphdr_opt2, p) == ERR_OK)
-#endif
+#if LWIP_TCP_SYN_COOKIES
+      if (tcp_syn_cookie_listen_active(lpcb)) {
+        /* SYN cookie listener: SYNs are answered without any allocated
+         * state and completing ACKs are authenticated before a PCB is
+         * created. */
+        struct tcp_pcb *cookie_pcb =
+            tcp_syn_cookie_listen_input(lpcb, tcphdr, tcphdr_optlen,
+                                        tcphdr_opt1len, tcphdr_opt2);
+        if (cookie_pcb == NULL) {
+          /* Stateless SYN|ACK sent, or an invalid/expired/cross-domain
+           * segment: nothing was allocated, just drop the packet. */
+          pbuf_free(p);
+          return;
+        }
+        /* A valid completing ACK (it may carry data or FIN): process the
+         * freshly created PCB through the normal active-PCB path below. */
+        pcb = cookie_pcb;
+      } else
+#endif /* LWIP_TCP_SYN_COOKIES */
       {
-        tcp_listen_input(lpcb);
+#ifdef LWIP_HOOK_TCP_INPACKET_PCB
+        if (LWIP_HOOK_TCP_INPACKET_PCB((struct tcp_pcb *)lpcb, tcphdr, tcphdr_optlen,
+                                       tcphdr_opt1len, tcphdr_opt2, p) == ERR_OK)
+#endif
+        {
+          tcp_listen_input(lpcb);
+        }
+        pbuf_free(p);
+        return;
       }
-      pbuf_free(p);
-      return;
     }
   }
 
