@@ -1,0 +1,38 @@
+---
+title: Watermark
+---
+
+import useBaseUrl from '@docusaurus/useBaseUrl';
+
+import { DocRef } from '@site/src/components/ui/reference/docRef';
+
+When there is nothing else to display.
+
+When the dock is empty or a group has no panels (an empty group) you can render some fallback
+content which is refered to as a `watermark`. Both are controlled through the same provided component.
+
+## Options
+
+The following properties can be set to configure the behaviours of floating groups.
+
+<FrameworkSpecific framework='React'>
+  <DocRef declaration="IDockviewReactProps" methods={['watermarkComponent']} />
+</FrameworkSpecific>
+
+<FrameworkSpecific framework='Vue'>
+  <DocRef declaration="IDockviewVueProps" methods={['watermarkComponent']} />
+</FrameworkSpecific>
+
+<FrameworkSpecific framework='JavaScript'>
+  <DocRef declaration="DockviewComponentOptions"
+  methods={['createWatermarkComponent']}
+  />
+</FrameworkSpecific>
+
+<FrameworkSpecific framework='Angular'>
+  <DocRef declaration="IDockviewAngularProps" methods={['watermarkComponent']} />
+</FrameworkSpecific>
+
+## Live Examples
+
+<CodeRunner id="dockview/watermark"/>

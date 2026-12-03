@@ -1,0 +1,10 @@
+{
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "jsx": "react-jsx",
+        "noImplicitAny": false,
+        "sourceMap": true,
+        "isolatedModules": true
+    },
+    "include": ["**/*.spec.ts", "./jest-setup.ts"]
+}

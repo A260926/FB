@@ -1,0 +1,65 @@
+{
+  "name": "dockview-vue",
+  "version": "4.13.1",
+  "description": "Zero dependency layout manager supporting tabs, grids and splitviews",
+  "keywords": [
+    "splitview",
+    "split-view",
+    "gridview",
+    "grid-view",
+    "dockview",
+    "dock-view",
+    "grid",
+    "tabs",
+    "layout",
+    "layout manager",
+    "dock layout",
+    "dock",
+    "docking",
+    "splitter",
+    "drag-and-drop",
+    "drag",
+    "drop",
+    "react",
+    "react-component"
+  ],
+  "main": "dist/dockview-vue.umd.js",
+  "module": "dist/dockview-vue.es.js",
+  "types": "dist/types/index.d.ts",
+  "homepage": "https://github.com/mathuo/dockview",
+  "bugs": {
+    "url": "https://github.com/mathuo/dockview/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mathuo/dockview.git"
+  },
+  "license": "MIT",
+  "author": "https://github.com/mathuo",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build:bundle": "echo 'noop'",
+    "build:js": "vite build",
+    "build:types": "vue-tsc --project tsconfig.build-types.json --declaration --emitDeclarationOnly --outDir dist/types",
+    "build:css": "node scripts/copy-css.js",
+    "build": "npm run build:js && npm run build:types && npm run build:css",
+    "clean": "rimraf dist/ .build/ .rollup.cache/",
+    "prepublishOnly": "npm run rebuild && npm run build:bundle && npm run test",
+    "rebuild": "npm run clean && npm run build",
+    "test": "cross-env ../../node_modules/.bin/jest --selectProjects dockview-vue",
+    "test:cov": "cross-env ../../node_modules/.bin/jest --selectProjects dockview-vue --coverage"
+  },
+  "dependencies": {
+    "dockview-core": "^4.13.1"
+  },
+  "peerDependencies": {
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "@vue/test-utils": "^2.4.0-alpha.2",
+    "@vue/vue3-jest": "^29.2.6"
+  }
+}
