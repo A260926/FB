@@ -4,6 +4,7 @@
   "description": "3D isosurface polygonizer",
   "main": "index.js",
   "scripts": {
+    "test": "node task_support/baseline.cjs && node task_support/relax_demo.cjs && node task_support/relax_freeze.cjs"
   },
   "repository": {
     "type": "git",
