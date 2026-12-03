@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test-environment wrapper: bare /usr/bin/mktemp on macOS picks the
+# per-user Darwin temp (/var/folders/...), which the agent sandbox denies.
+# Force the sandbox-writable TMPDIR with an explicit template.
+exec /usr/bin/mktemp "${TMPDIR:-/tmp/claude-501}/runsh.XXXXXX"

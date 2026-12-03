@@ -1,0 +1,39 @@
+=== PAT ^(a|aa)*\1b$ num_tags=5 end_tag=5 num_sub=2 num_states=6 initial=0x1015e0c10 final=0x1015e0a40 backrefs=1 cflags=1
+  sub[0] so_tag=0 eo_tag=5 parents=-
+  sub[1] so_tag=2 eo_tag=1 parents=0,
+  tag_dirs: t0=MIN t1=MAX t2=MIN t3=MAX t4=MAX end_tag_dir=-1
+  tr[0] @0x1015e06c0 id=3 range[97,97] assert=0x0 tags=[3,1,] -> 0x1015e0940
+  tr[1] @0x1015e0700 id=0 range[97,97] assert=0x0 tags=[3,2,] -> 0x1015e06c0
+  tr[2] @0x1015e0740 id=1 range[97,97] assert=0x0 tags=[3,2,] -> 0x1015e07c0
+  tr[3] @0x1015e0780 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[4] @0x1015e07c0 id=2 range[97,97] assert=0x0 -> 0x1015e0840
+  tr[5] @0x1015e0800 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[6] @0x1015e0840 id=3 range[97,97] assert=0x0 tags=[4,1,] -> 0x1015e0940
+  tr[7] @0x1015e0880 id=0 range[97,97] assert=0x0 tags=[4,2,] -> 0x1015e06c0
+  tr[8] @0x1015e08c0 id=1 range[97,97] assert=0x0 tags=[4,2,] -> 0x1015e07c0
+  tr[9] @0x1015e0900 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[10] @0x1015e0940 id=4 range[0,255] assert=0x100 backref=1 -> 0x1015e09c0
+  tr[11] @0x1015e0980 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[12] @0x1015e09c0 id=5 range[98,98] assert=0x2 -> 0x1015e0a40
+  tr[13] @0x1015e0a00 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[14] @0x1015e0a40 id=0 range[0,0] assert=0x0 -> 0x0
+=== PAT ^((a|aa)*)\1b$ num_tags=5 end_tag=5 num_sub=3 num_states=6 initial=0x1015dfc30 final=0x1015dfa60 backrefs=1 cflags=1
+  sub[0] so_tag=0 eo_tag=5 parents=-
+  sub[1] so_tag=0 eo_tag=1 parents=0,
+  sub[2] so_tag=2 eo_tag=1 parents=0,1,
+  tag_dirs: t0=MIN t1=MAX t2=MIN t3=MAX t4=MAX end_tag_dir=-1
+  tr[0] @0x1015df6e0 id=3 range[97,97] assert=0x0 tags=[3,1,] -> 0x1015df960
+  tr[1] @0x1015df720 id=0 range[97,97] assert=0x0 tags=[3,2,] -> 0x1015df6e0
+  tr[2] @0x1015df760 id=1 range[97,97] assert=0x0 tags=[3,2,] -> 0x1015df7e0
+  tr[3] @0x1015df7a0 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[4] @0x1015df7e0 id=2 range[97,97] assert=0x0 -> 0x1015df860
+  tr[5] @0x1015df820 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[6] @0x1015df860 id=3 range[97,97] assert=0x0 tags=[4,1,] -> 0x1015df960
+  tr[7] @0x1015df8a0 id=0 range[97,97] assert=0x0 tags=[4,2,] -> 0x1015df6e0
+  tr[8] @0x1015df8e0 id=1 range[97,97] assert=0x0 tags=[4,2,] -> 0x1015df7e0
+  tr[9] @0x1015df920 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[10] @0x1015df960 id=4 range[0,255] assert=0x100 backref=1 -> 0x1015df9e0
+  tr[11] @0x1015df9a0 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[12] @0x1015df9e0 id=5 range[98,98] assert=0x2 -> 0x1015dfa60
+  tr[13] @0x1015dfa20 id=0 range[0,0] assert=0x0 -> 0x0
+  tr[14] @0x1015dfa60 id=0 range[0,0] assert=0x0 -> 0x0

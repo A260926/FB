@@ -1,0 +1,19 @@
+CASE equivalence eq_hand_captures checks=80
+CASE equivalence eq_exhaustive_short checks=1
+CASE equivalence eq_nul_bytes checks=8
+CASE equivalence eq_start_positions checks=11
+CASE equivalence eq_flags_interleave checks=6
+CASE equivalence eq_nosub checks=5
+CASE equivalence eq_invalid_args checks=15
+GROUP equivalence cases=7 checks=126 COMPLETE
+CASE capture_keys ck_ref_capture_sensitivity checks=5
+CASE capture_keys ck_irrelevant_history_merge checks=17
+CASE capture_keys ck_parent_empty_guard checks=49
+CASE capture_keys ck_small_capacity checks=32
+GROUP capture_keys cases=4 checks=103 COMPLETE
+CASE work work_two_required checks=36
+CASE work work_irrelevant_variants checks=18
+CASE work work_long_success checks=14
+CASE work work_stats_are_real checks=10
+GROUP work cases=4 checks=78 COMPLETE
+TARGET_COMPLETE cases=15

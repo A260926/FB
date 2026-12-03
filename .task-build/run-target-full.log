@@ -1,0 +1,30 @@
+CASE equivalence eq_hand_captures checks=80
+CASE equivalence eq_exhaustive_short checks=1
+CASE equivalence eq_nul_bytes checks=8
+CASE equivalence eq_start_positions checks=11
+CASE equivalence eq_flags_interleave checks=6
+CASE equivalence eq_nosub checks=5
+CASE equivalence eq_invalid_args checks=15
+GROUP equivalence cases=7 checks=126 COMPLETE
+CASE capture_keys ck_ref_capture_sensitivity checks=5
+CASE capture_keys ck_irrelevant_history_merge checks=17
+CASE capture_keys ck_parent_empty_guard checks=49
+CASE capture_keys ck_small_capacity checks=32
+GROUP capture_keys cases=4 checks=103 COMPLETE
+CASE work work_two_required checks=36
+CASE work work_irrelevant_variants checks=18
+CASE work work_long_success checks=14
+CASE work work_stats_are_real checks=10
+GROUP work cases=4 checks=78 COMPLETE
+TARGET_COMPLETE cases=15
+API_SMOKE_OK backref_capture=[0,1)
+normal backref match '^(a|aa)*\1b$' on "aaaab":
+  old  m0=[0,5) m1=[2,3) m2=[-1,-1)
+  memo m0=[0,5) m1=[2,3) m2=[-1,-1)
+  memo stats: visits=33 hits=7 inserts=18
+rejection input: 16*'a' + '!' (17 bytes)
+  cache off (capacity=0): visits=17329 hits=0 inserts=0 peak=0
+  cache on  (capacity=262144): visits=98 hits=43 inserts=98 evictions=0 peak=98
+  measured state-visit reduction: 176.8x (17329 -> 98 visits, 43 hits)
+MEMO_DEMO_OK
+BASELINE_OK backref=1 reject_bytes=17 longest=[1,3) normal_cases=5

@@ -45,7 +45,10 @@ char *alloca ();
 #include <limits.h>
 
 #include "tre-internal.h"
+#include "tre-memo.h"
 #include "xmalloc.h"
+
+#include <tre/memo.h>
 
 
 /* Fills the POSIX.2 regmatch_t array according to the TNFA tag and match
@@ -244,6 +247,76 @@ tre_regnexecb(const regex_t *preg, const char *str, size_t len,
   tre_tnfa_t *tnfa = (void *)preg->TRE_REGEX_T_FIELD;
 
   return tre_match(tnfa, str, len, STR_BYTE, nmatch, pmatch, eflags);
+}
+
+/*
+  Memoized byte-only entry point.  Every call runs the production
+  backtracking executor (tre_tnfa_run_backtrack_memo); the optional
+  per-call negative-failure cache is owned by the memo context and dies
+  with this call.  Results and captures follow the same leftmost-longest
+  rules as tre_regnexecb(..., REG_BACKTRACKING_MATCHER).
+*/
+int
+tre_regnexec_memo(const regex_t *preg, const char *bytes, size_t length,
+		  size_t nmatch, regmatch_t pmatch[], int eflags,
+		  size_t capacity, tre_memo_stats *stats)
+{
+  tre_tnfa_t *tnfa;
+  tre_memo_plan_t *plan;
+  tre_memo_ctx_t *memo;
+  int *tags = NULL;
+  int eo = -1;
+  reg_errcode_t status;
+
+  /* Always report a clean stat block for an accepted stats pointer,
+     including for parameter errors. */
+  if (stats != NULL)
+    memset(stats, 0, sizeof(*stats));
+
+  if (preg == NULL || bytes == NULL || stats == NULL
+      || (nmatch != 0 && pmatch == NULL)
+      || length > (size_t)INT_MAX
+      || (eflags & ~(REG_NOTBOL | REG_NOTEOL | REG_BACKTRACKING_MATCHER)))
+    return REG_BADPAT;
+
+  tnfa = (tre_tnfa_t *)preg->TRE_REGEX_T_FIELD;
+  if (tnfa == NULL)
+    return REG_BADPAT;
+
+  plan = tre_memo_plan_create(tnfa);
+  if (plan == NULL)
+    return REG_ESPACE;
+
+  memo = tre_memo_ctx_create(tnfa, capacity, stats, plan);
+  if (memo == NULL)
+    {
+      tre_memo_plan_destroy(plan);
+      return REG_ESPACE;
+    }
+
+  /* Output tag vector, mirroring tre_match(): the matcher keeps its own
+     working tag array internally; this vector receives the winning tags
+     and is consumed by tre_fill_pmatch(). */
+  if (tnfa->num_tags > 0 && nmatch > 0)
+    {
+      tags = xmalloc(sizeof(*tags) * (size_t)tnfa->num_tags);
+      if (tags == NULL)
+	{
+	  tre_memo_ctx_destroy(memo);
+	  return REG_ESPACE;
+	}
+    }
+
+  status = tre_tnfa_run_backtrack_memo(tnfa, bytes, length, eflags,
+				       tags, memo, &eo);
+
+  if (status == REG_OK)
+    tre_fill_pmatch(nmatch, pmatch, tnfa->cflags, tnfa, tags, eo);
+
+  if (tags != NULL)
+    xfree(tags);
+  tre_memo_ctx_destroy(memo);
+  return status;
 }
 
 

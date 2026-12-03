@@ -1,0 +1,4 @@
+FAIL /Volumes/UserFBWorkspace/questions/FS991BA9B419E6U54392R01E939B80A0/attempts/20261203T171700168497Z/repo/tests/memo_cases.c:365 mm[0].rm_so == 0 && mm[0].rm_eo == 1
+CASE equivalence eq_hand_captures checks=80
+CASE equivalence eq_exhaustive_short checks=1
+CASE equivalence eq_nul_bytes checks=8

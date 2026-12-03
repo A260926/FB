@@ -1,0 +1,9 @@
+normal backref match '^(a|aa)*\1b$' on "aaaab":
+  old  m0=[0,5) m1=[2,3) m2=[-1,-1)
+  memo m0=[0,5) m1=[2,3) m2=[-1,-1)
+  memo stats: visits=33 hits=7 inserts=18
+rejection input: 16*'a' + '!' (17 bytes)
+  cache off (capacity=0): visits=17329 hits=0 inserts=0 peak=0
+  cache on  (capacity=262144): visits=98 hits=43 inserts=98 evictions=0 peak=98
+  measured state-visit reduction: 176.8x (17329 -> 98 visits, 43 hits)
+MEMO_DEMO_OK

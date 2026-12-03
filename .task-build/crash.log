@@ -1,0 +1,209 @@
+PAT 0/45 a
+  compile cap=0 pat=a
+  memo run n=17
+  done rc=0 vis=2 hits=0 peak=0
+  compile cap=262144 pat=a
+  memo run n=17
+  done rc=0 vis=2 hits=0 peak=1
+PAT 1/45 abc
+  compile cap=0 pat=abc
+  memo run n=17
+  done rc=1 vis=34 hits=0 peak=0
+  compile cap=262144 pat=abc
+  memo run n=17
+  done rc=1 vis=34 hits=0 peak=34
+PAT 2/45 ^a
+  compile cap=0 pat=^a
+  memo run n=17
+  done rc=0 vis=2 hits=0 peak=0
+  compile cap=262144 pat=^a
+  memo run n=17
+  done rc=0 vis=2 hits=0 peak=1
+PAT 3/45 a$
+  compile cap=0 pat=a$
+  memo run n=17
+  done rc=1 vis=18 hits=0 peak=0
+  compile cap=262144 pat=a$
+  memo run n=17
+  done rc=1 vis=18 hits=0 peak=18
+PAT 4/45 ^a$
+  compile cap=0 pat=^a$
+  memo run n=17
+  done rc=1 vis=1 hits=0 peak=0
+  compile cap=262144 pat=^a$
+  memo run n=17
+  done rc=1 vis=1 hits=0 peak=1
+PAT 5/45 a.b
+  compile cap=0 pat=a.b
+  memo run n=17
+  done rc=1 vis=50 hits=0 peak=0
+  compile cap=262144 pat=a.b
+  memo run n=17
+  done rc=1 vis=50 hits=0 peak=50
+PAT 6/45 a.*b
+  compile cap=0 pat=a.*b
+  memo run n=17
+  done rc=1 vis=322 hits=0 peak=0
+  compile cap=262144 pat=a.*b
+  memo run n=17
+  done rc=1 vis=322 hits=0 peak=322
+PAT 7/45 a+
+  compile cap=0 pat=a+
+  memo run n=17
+  done rc=0 vis=33 hits=0 peak=0
+  compile cap=262144 pat=a+
+  memo run n=17
+  done rc=0 vis=33 hits=0 peak=17
+PAT 8/45 a*
+  compile cap=0 pat=a*
+  memo run n=17
+  done rc=0 vis=34 hits=0 peak=0
+  compile cap=262144 pat=a*
+  memo run n=17
+  done rc=0 vis=34 hits=0 peak=17
+PAT 9/45 (a|aa)+
+  compile cap=0 pat=(a|aa)+
+  memo run n=17
+  done rc=0 vis=15122 hits=0 peak=0
+  compile cap=262144 pat=(a|aa)+
+  memo run n=17
+  done rc=0 vis=9958 hits=4178 peak=20
+PAT 10/45 ^(a|aa)*\1b$
+  compile cap=0 pat=^(a|aa)*\1b$
+  memo run n=17
+  done rc=1 vis=17329 hits=0 peak=0
+  compile cap=262144 pat=^(a|aa)*\1b$
+  memo run n=17
+  done rc=1 vis=98 hits=43 peak=98
+PAT 11/45 ^((a|aa)*)\1b$
+  compile cap=0 pat=^((a|aa)*)\1b$
+  memo run n=17
+  done rc=1 vis=15211 hits=0 peak=0
+  compile cap=262144 pat=^((a|aa)*)\1b$
+  memo run n=17
+  done rc=1 vis=76 hits=45 peak=76
+PAT 12/45 ^(a)\1$
+  compile cap=0 pat=^(a)\1$
+  memo run n=17
+  done rc=1 vis=2 hits=0 peak=0
+  compile cap=262144 pat=^(a)\1$
+  memo run n=17
+  done rc=1 vis=2 hits=0 peak=2
+PAT 13/45 ^(ab)\1$
+  compile cap=0 pat=^(ab)\1$
+  memo run n=17
+  done rc=1 vis=2 hits=0 peak=0
+  compile cap=262144 pat=^(ab)\1$
+  memo run n=17
+  done rc=1 vis=2 hits=0 peak=2
+PAT 14/45 ^((a|aa))\1$
+  compile cap=0 pat=^((a|aa))\1$
+  memo run n=17
+  done rc=1 vis=5 hits=0 peak=0
+  compile cap=262144 pat=^((a|aa))\1$
+  memo run n=17
+  done rc=1 vis=5 hits=0 peak=5
+PAT 15/45 ^((a|aa))\1b$
+  compile cap=0 pat=^((a|aa))\1b$
+  memo run n=17
+  done rc=1 vis=7 hits=0 peak=0
+  compile cap=262144 pat=^((a|aa))\1b$
+  memo run n=17
+  done rc=1 vis=7 hits=0 peak=7
+PAT 16/45 ^()\1$
+  compile cap=0 pat=^()\1$
+  memo run n=17
+  done rc=1 vis=1 hits=0 peak=0
+  compile cap=262144 pat=^()\1$
+  memo run n=17
+  done rc=1 vis=1 hits=0 peak=1
+PAT 17/45 ^(a*)\1$
+  compile cap=0 pat=^(a*)\1$
+  memo run n=17
+  done rc=1 vis=34 hits=0 peak=0
+  compile cap=262144 pat=^(a*)\1$
+  memo run n=17
+  done rc=1 vis=34 hits=0 peak=34
+PAT 18/45 ^(a)(b)?\2$
+  compile cap=0 pat=^(a)(b)?\2$
+  memo run n=17
+  done rc=1 vis=3 hits=0 peak=0
+  compile cap=262144 pat=^(a)(b)?\2$
+  memo run n=17
+  done rc=1 vis=3 hits=0 peak=3
+PAT 19/45 ^(a)(b)\2$
+  compile cap=0 pat=^(a)(b)\2$
+  memo run n=17
+  done rc=1 vis=2 hits=0 peak=0
+  compile cap=262144 pat=^(a)(b)\2$
+  memo run n=17
+  done rc=1 vis=2 hits=0 peak=2
+PAT 20/45 (a)\1
+  compile cap=0 pat=(a)\1
+  memo run n=17
+  done rc=0 vis=3 hits=0 peak=0
+  compile cap=262144 pat=(a)\1
+  memo run n=17
+  done rc=0 vis=3 hits=0 peak=2
+PAT 21/45 (\w+)\1
+  compile cap=0 pat=(\w+)\1
+  memo run n=17
+  done rc=0 vis=92 hits=0 peak=0
+  compile cap=262144 pat=(\w+)\1
+  memo run n=17
+  done rc=0 vis=92 hits=0 peak=68
+PAT 22/45 [abc]+
+  compile cap=0 pat=[abc]+
+  memo run n=17
+  done rc=0 vis=67 hits=0 peak=0
+  compile cap=262144 pat=[abc]+
+  memo run n=17
+  done rc=0 vis=67 hits=0 peak=35
+PAT 23/45 ^[a-z]+$
+  compile cap=0 pat=^[a-z]+$
+  memo run n=17
+  done rc=1 vis=17 hits=0 peak=0
+  compile cap=262144 pat=^[a-z]+$
+  memo run n=17
+  done rc=1 vis=17 hits=0 peak=17
+PAT 24/45 a{2,3}
+  compile cap=0 pat=a{2,3}
+  memo run n=17
+  done rc=0 vis=5 hits=0 peak=0
+  compile cap=262144 pat=a{2,3}
+  memo run n=17
+  done rc=0 vis=5 hits=0 peak=3
+PAT 25/45 (a{2})\1
+  compile cap=0 pat=(a{2})\1
+  memo run n=17
+  done rc=0 vis=4 hits=0 peak=0
+  compile cap=262144 pat=(a{2})\1
+  memo run n=17
+  done rc=0 vis=4 hits=0 peak=3
+PAT 26/45 ^(a|b)*\1$
+  compile cap=0 pat=^(a|b)*\1$
+  memo run n=17
+  done rc=1 vis=51 hits=0 peak=0
+  compile cap=262144 pat=^(a|b)*\1$
+  memo run n=17
+  done rc=1 vis=51 hits=0 peak=51
+PAT 27/45 ((a|aa)*)\1
+  compile cap=0 pat=((a|aa)*)\1
+  memo run n=17
+  done rc=0 vis=15211 hits=0 peak=0
+  compile cap=262144 pat=((a|aa)*)\1
+  memo run n=17
+  done rc=0 vis=332 hits=110 peak=45
+PAT 28/45 ^(((((((((a|aa)))))))))*)\1b$
+  compile cap=0 pat=^(((((((((a|aa)))))))))*)\1b$
+  memo run n=17
+  done rc=1 vis=15123 hits=0 peak=0
+  compile cap=262144 pat=^(((((((((a|aa)))))))))*)\1b$
+  memo run n=17
+  done rc=1 vis=82 hits=30 peak=82
+PAT 29/45 ^((((((a|aa)))))*)\1b$|^((((((a|aa)))))*)\7b$
+  compile cap=0 pat=^((((((a|aa)))))*)\1b$|^((((((a|aa)))))*)\7b$
+  memo run n=17
+  done rc=1 vis=30422 hits=0 peak=0
+  compile cap=262144 pat=^((((((a|aa)))))*)\1b$|^((((((a|aa)))))*)\7b$
+  memo run n=17
