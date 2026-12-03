@@ -70,6 +70,84 @@ CSG.prototype = {
     return this.polygons;
   },
 
+  // Export the solid as an indexed triangle mesh for indexed drawing (such as
+  // WebGL `drawElements`). Convex polygons are triangulated as triangle fans.
+  //
+  // Two corners share an index only when their position, normal, attribute
+  // presence, and attribute values all match. A position that carries two UV
+  // sets across a seam therefore stays split into two vertices, and hard edges
+  // (different normals) are never welded away. Corners without a UV or color
+  // get `null` slots in the corresponding flat arrays and only merge with
+  // other corners that are also missing that attribute.
+  //
+  // Returns an object with:
+  //   positions   flat `[x, y, z, ...]`, one entry per unique corner
+  //   normals     flat `[x, y, z, ...]`
+  //   uvs         flat `[u, v, ...]`, with `null` where the corner has no UV
+  //   colors      flat `[r, g, b, a, ...]`, with `null` where there is no color
+  //   indices     flat vertex indices, three entries per triangle
+  //   materialIds one `shared` value (e.g. a material id) per triangle
+  toIndexedMesh: function() {
+    var positions = [], normals = [], uvs = [], colors = [];
+    var indices = [], materialIds = [];
+    var cache = {};
+
+    function cornerKey(vertex) {
+      return [
+        'p', vertex.pos.x, vertex.pos.y, vertex.pos.z,
+        'n', vertex.normal.x, vertex.normal.y, vertex.normal.z,
+        'u', vertex.uv ? vertex.uv.x + '|' + vertex.uv.y : '#',
+        'c', vertex.color ?
+          vertex.color.r + '|' + vertex.color.g + '|' +
+          vertex.color.b + '|' + vertex.color.a : '#'
+      ].join(',');
+    }
+
+    function indexFor(vertex) {
+      var key = cornerKey(vertex);
+      var index = cache[key];
+      if (index === undefined) {
+        index = positions.length / 3;
+        positions.push(vertex.pos.x, vertex.pos.y, vertex.pos.z);
+        normals.push(vertex.normal.x, vertex.normal.y, vertex.normal.z);
+        if (vertex.uv) {
+          uvs.push(vertex.uv.x, vertex.uv.y);
+        } else {
+          uvs.push(null, null);
+        }
+        if (vertex.color) {
+          colors.push(
+            vertex.color.r, vertex.color.g,
+            vertex.color.b, vertex.color.a
+          );
+        } else {
+          colors.push(null, null, null, null);
+        }
+        cache[key] = index;
+      }
+      return index;
+    }
+
+    for (var i = 0; i < this.polygons.length; i++) {
+      var polygon = this.polygons[i];
+      var vertices = polygon.vertices;
+      var first = indexFor(vertices[0]);
+      for (var j = 1; j + 1 < vertices.length; j++) {
+        indices.push(first, indexFor(vertices[j]), indexFor(vertices[j + 1]));
+        materialIds.push(polygon.shared);
+      }
+    }
+
+    return {
+      positions: positions,
+      normals: normals,
+      uvs: uvs,
+      colors: colors,
+      indices: indices,
+      materialIds: materialIds
+    };
+  },
+
   // Return a new CSG solid representing space in either this solid or in the
   // solid `csg`. Neither this solid nor the solid `csg` are modified.
   // 
@@ -354,39 +432,107 @@ CSG.Vector.prototype = {
   }
 };
 
+// # class Color
+
+// A four-channel linear color. It exposes the same `clone()` / `lerp()`
+// interface as `CSG.Vector` so vertices can interpolate it along edges split
+// by the BSP. It accepts an `[r, g, b, a]` array, an `{r, g, b, a}` object, or
+// four arguments. Colors are interpolated linearly; no gamma correction is
+// applied.
+
+CSG.Color = function(r, g, b, a) {
+  if (arguments.length == 4) {
+    this.r = r;
+    this.g = g;
+    this.b = b;
+    this.a = a;
+  } else if (typeof r.length == 'number') {
+    this.r = r[0];
+    this.g = r[1];
+    this.b = r[2];
+    this.a = r[3];
+  } else {
+    this.r = r.r;
+    this.g = r.g;
+    this.b = r.b;
+    this.a = r.a;
+  }
+};
+
+CSG.Color.prototype = {
+  clone: function() {
+    return new CSG.Color(this.r, this.g, this.b, this.a);
+  },
+
+  lerp: function(other, t) {
+    return new CSG.Color(
+      this.r + (other.r - this.r) * t,
+      this.g + (other.g - this.g) * t,
+      this.b + (other.b - this.b) * t,
+      this.a + (other.a - this.a) * t
+    );
+  }
+};
+
 // # class Vertex
 
-// Represents a vertex of a polygon. Use your own vertex class instead of this
-// one to provide additional features like texture coordinates and vertex
-// colors. Custom vertex classes need to provide a `pos` property and `clone()`,
-// `flip()`, and `interpolate()` methods that behave analogous to the ones
-// defined by `CSG.Vertex`. This class provides `normal` so convenience
-// functions like `CSG.sphere()` can return a smooth vertex normal, but `normal`
-// is not used anywhere else.
+// Represents a vertex of a polygon. In addition to the required `pos` and
+// `normal`, a vertex may carry texture coordinates (`uv`, two components
+// stored in `uv.x` / `uv.y`) and a four-channel linear `color`. Both optional
+// attributes default to `null`, and `null` means the corner has no such
+// attribute. Constructing a vertex with only a position and normal (as the
+// built-in primitives do) continues to work unchanged.
+//
+// When a BSP split creates a new corner along an input edge, the optional
+// attributes are interpolated with the split parameter. An attribute is only
+// interpolated when *both* edge endpoints carry it; if either endpoint is
+// missing it, the new corner is missing it as well.
 
-CSG.Vertex = function(pos, normal) {
+CSG.Vertex = function(pos, normal, uv, color) {
   this.pos = new CSG.Vector(pos);
   this.normal = new CSG.Vector(normal);
+  if (uv == null) {
+    this.uv = null;
+  } else if (uv instanceof CSG.Vector) {
+    this.uv = uv.clone();
+  } else if (uv.x != null) {
+    this.uv = new CSG.Vector(uv.x, uv.y, 0);
+  } else if (uv.u != null) {
+    this.uv = new CSG.Vector(uv.u, uv.v, 0);
+  } else {
+    this.uv = new CSG.Vector(uv[0], uv[1], 0);
+  }
+  this.color = color == null ? null : new CSG.Color(color);
 };
 
 CSG.Vertex.prototype = {
   clone: function() {
-    return new CSG.Vertex(this.pos.clone(), this.normal.clone());
+    return new CSG.Vertex(
+      this.pos.clone(),
+      this.normal.clone(),
+      this.uv ? this.uv.clone() : null,
+      this.color ? this.color.clone() : null
+    );
   },
 
   // Invert all orientation-specific data (e.g. vertex normal). Called when the
-  // orientation of a polygon is flipped.
+  // orientation of a polygon is flipped. Texture coordinates and colors are
+  // left untouched so they keep describing the same corner after the flip.
   flip: function() {
     this.normal = this.normal.negated();
   },
 
   // Create a new vertex between this vertex and `other` by linearly
-  // interpolating all properties using a parameter of `t`. Subclasses should
-  // override this to interpolate additional properties.
+  // interpolating properties using a parameter of `t`. Position and normal use
+  // the existing interpolation rules. `uv` and `color` are each interpolated
+  // only when present on both endpoints; otherwise the new vertex gets `null`
+  // for that attribute.
   interpolate: function(other, t) {
     return new CSG.Vertex(
       this.pos.lerp(other.pos, t),
-      this.normal.lerp(other.normal, t)
+      this.normal.lerp(other.normal, t),
+      this.uv && other.uv ? this.uv.lerp(other.uv, t) : null,
+      this.color && other.color ? this.color.lerp(other.color, t) : null
     );
   }
 };
@@ -484,6 +630,10 @@ CSG.Plane.prototype = {
 // Each convex polygon has a `shared` property, which is shared between all
 // polygons that are clones of each other or were split from the same polygon.
 // This can be used to define per-polygon properties (such as surface color).
+// It also carries the material id: BSP splits propagate `shared` onto every
+// fragment and polygon flips never touch it, so a cut face exposed by a
+// subtraction keeps the material id (and corner UVs) of the cutter side that
+// produced it.
 
 CSG.Polygon = function(vertices, shared) {
   this.vertices = vertices;

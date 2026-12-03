@@ -10,6 +10,32 @@ Example usage:
     var sphere = CSG.sphere({ radius: 1.3 });
     var polygons = cube.subtract(sphere).toPolygons();
 
+# Per-corner UV and color
+
+`CSG.Vertex` accepts two optional attributes after the required position and
+normal: a two-component `uv` and a four-channel linear `color` (`CSG.Color`).
+Both default to `null`, and vertices constructed with only position and normal
+keep working exactly as before.
+
+    new CSG.Vertex([0, 0, 0], [0, 0, 1], [0.25, 0.5], [1, 0, 0, 1]);
+
+When a BSP split creates a corner along an input edge, UV and color are
+interpolated with the intersection parameter — but only when both edge
+endpoints carry the attribute; if either endpoint is missing it, the new
+corner is missing it too. Polygon flips reverse winding and normals while UV
+and color stay on the same corner. The polygon's `shared` value acts as the
+material id and is propagated to every split fragment, so cut faces exposed
+by a subtraction keep the cutter side's material id and UVs.
+
+`toIndexedMesh()` triangulates the result for indexed drawing
+(`positions`, `normals`, `uvs`, `colors`, `indices`, and one `materialIds`
+entry per triangle). Corners share an index only when position, normal,
+attribute presence, and attribute values all match, so UV seams and hard
+edges are never welded away.
+
+A headless Node example with a UV-seamed block cut from two sides lives in
+`examples/uv-seam-block.cjs`.
+
 # Documentation
 
 [Detailed documentation](http://evanw.github.com/csg.js/docs/) can be automatically generated using [Docco](http://jashkenas.github.com/docco/).
