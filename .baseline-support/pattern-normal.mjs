@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { InputMask } from '../packages/imask/src/index.ts';
+import MaskElementStub from '../packages/imask/test/controls/mask-element-stub.ts';
+const el = new MaskElementStub();
+const input = new InputMask(el,{mask:'left/right',blocks:{left:{mask:'00'},right:{mask:'000'}},lazy:false});
+input.unmaskedValue='12345';
+assert.equal(input.value,'12/345');
+assert.equal(input.masked.maskedBlock('left').typedValue,'12');
+assert.equal(input.masked.maskedBlock('right').typedValue,'345');
+assert.equal(input.masked._blockStartPos(input.masked._maskedBlocks.right[0]),3);
+console.log('named blocks => left=12; right=345; display=12/345; right offset=3');
+const incomplete = new InputMask(new MaskElementStub(),{mask:'left/right',blocks:{left:{mask:'00'},right:{mask:'000'}},lazy:false});
+incomplete.unmaskedValue='1';
+assert.equal(incomplete.masked.maskedBlock('left').rawInputValue,'1');
+assert.equal(incomplete.masked.maskedBlock('left').isComplete,false);
+console.log('partial named block => rawInputValue=1; isComplete=false');
+input.destroy(); incomplete.destroy();
