@@ -34,6 +34,7 @@
 ------------------------------------------------------------------------------*/
 
 #include "basetype.h"
+#include <stdint.h>
 #include "h264bsd_cfg.h"
 #include "h264bsd_seq_param_set.h"
 #include "h264bsd_pic_param_set.h"
@@ -70,6 +71,10 @@ typedef struct
     i32 prevDeltaPicOrderCnt[2];
     u32 firstCallFlag;
 } aubCheck_t;
+
+/* opaque data partition (NAL 2/3/4) assembly state, defined in
+ * h264bsd_partition.c */
+struct h264bsdDpState;
 
 /* storage data structure, holds all data of a decoder instance */
 typedef struct storage
@@ -149,6 +154,12 @@ typedef struct storage
                                  1 previous frame used if available */
     u32* conversionBuffer; // used to perform yuv conversion
     size_t conversionBufferSize;
+
+    /* data partition (NAL 2/3/4) assembly state, NULL when no partitioned
+     * access unit is open */
+    struct h264bsdDpState *dpState;
+    /* auTag of the last successfully opened partitioned access unit */
+    uint64_t dpLastTag;
 } storage_t;
 
 /*------------------------------------------------------------------------------

@@ -24,6 +24,72 @@ The decoder only works nicely if it has a single consistent stream to deal with.
 
 This project was heavily inspired by [Broadway.js](https://github.com/mbebenita/Broadway). Much love to them for pioneering the idea.
 
+## H.264 data partitions (NAL unit types 2/3/4)
+
+The decoder additionally accepts H.264 data partitioned pictures through the
+out-of-band API declared in `src/h264bsd_partition.h`.
+
+A partitioned access unit splits a coded slice into three NAL units:
+
+* partition A (NAL 2): slice header and macroblock control syntax, including
+  intra prediction modes and the coded block pattern / qp delta of intra
+  macroblocks,
+* partition B (NAL 3): intra macroblock residual,
+* partition C (NAL 4): inter macroblock prediction, coded block pattern /
+  qp delta and residual.
+
+The three partitions of one access unit may be delivered in any order and a
+partition may arrive before the others; they are reassembled internally and
+decoded with the same inverse transform, prediction, clipping and deblocking
+machinery as a conventional slice.
+
+The parameter sets (SPS/PPS) and the first IDR reference picture are still
+fed through the conventional `h264bsdDecode` entry point. A decoder instance
+must therefore have produced its initial IDR before a partitioned access unit
+is opened. The supported configuration is Extended profile (`profile_idc`
+88), progressive 8-bit YUV 4:2:0, `pic_order_cnt_type` 2, a single slice
+group, CAVLC and short term references only; I_PCM, B/SP/SI slices, field
+coding, redundant slices, CABAC and weighted prediction are not supported
+through this path.
+
+The lifecycle is:
+
+1. `h264bsdDpBegin(storage, auTag, picId, maxBytes)` opens an access unit.
+   `auTag` must be strictly greater than every tag used before on this
+   instance and `maxBytes` bounds the total number of NAL bytes held.
+2. `h264bsdDpPush(storage, auTag, nal, length)` hands in one raw NAL unit
+   (single header byte plus EBSP, no start code). Byte identical duplicates
+   are acknowledged without using capacity; conflicting duplicates, stale
+   tags, capacity overruns and malformed NAL units return an error while the
+   already accepted content is retained.
+3. `h264bsdDpEnd(storage, auTag)` assembles and decodes the picture. On
+   success deblocking, picture order count, reference marking and DPB
+   output are committed atomically; on failure all staged data is discarded
+   and the previously committed decoder state is left untouched.
+4. `h264bsdDpDiscard(storage)` drops any staged partition data without
+   decoding it.
+
+Decoded pictures stay in the decoder's DPB and are retrieved in display
+order with the existing `h264bsdNextOutputPicture`; `h264bsdFlushBuffer`
+drains the remaining output queue. Nothing is emitted before a successful
+`h264bsdDpEnd`.
+
+An example command line program lives in `examples/partition_decode.c`. It
+runs a built in self test with
+
+```
+partition_decode --self-test out.yuv
+```
+
+or decodes a conventional prefix plus a text manifest of partition NAL
+files with
+
+```
+partition_decode initial.264 manifest.txt out.yuv
+```
+
+Each manifest line is `<auTag> <picId> <nalFile> [<nalFile> ...]`.
+
 ## Building
 
 This project generally uses [rake](https://github.com/ruby/rake) as a build tool, since I find it simple, clear, and compatible with many different environments.
