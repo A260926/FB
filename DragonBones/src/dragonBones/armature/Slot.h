@@ -29,6 +29,8 @@
 #include "../model/ArmatureData.h"
 
 DRAGONBONES_NAMESPACE_BEGIN
+
+class AnimationCheckpoint;
 /**
  * - The slot attached to the armature, controls the display status and properties of the display object.
  * A bone can contain multiple slots.
@@ -55,6 +57,9 @@ DRAGONBONES_NAMESPACE_BEGIN
  */
 class Slot : public TransformObject
 {
+    // AnimationCheckpoint snapshots/restores the published slot scene.
+    friend class AnimationCheckpoint;
+
 public:
     /**
      * - Displays the animated state or mixed group name controlled by the object, set to null to be controlled by all animation states.

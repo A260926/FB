@@ -125,7 +125,10 @@ void Animation::advanceTime(float passedTime)
         else
         {
             const auto animationData = animationState->_animationData;
-            const auto cacheFrameRate = animationData->cacheFrameRate;
+            // A restored checkpoint instance always evaluates uncached so a stale
+            // cachedFrameIndices can never mask the restored pose, and the shared
+            // cachedFrames of the shared DragonBonesData are never polluted.
+            const auto cacheFrameRate = _armature->_checkpointUncached ? 0.0f : animationData->cacheFrameRate;
             if (_animationDirty && cacheFrameRate > 0.0f) // Update cachedFrameIndices.
             {
                 _animationDirty = false;

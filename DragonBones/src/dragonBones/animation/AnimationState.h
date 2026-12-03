@@ -27,6 +27,8 @@
 #include "../geom/Transform.h"
 
 DRAGONBONES_NAMESPACE_BEGIN
+
+class AnimationCheckpoint;
 /**
  * - The animation state is generated when the animation data is played.
  * @see dragonBones.Animation
@@ -44,6 +46,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class AnimationState : public BaseObject
 {
     BIND_CLASS_TYPE_B(AnimationState);
+
+    // AnimationCheckpoint snapshots/restores the full state and its timelines.
+    friend class AnimationCheckpoint;
 
 private:
     enum class BaseTimelineType {

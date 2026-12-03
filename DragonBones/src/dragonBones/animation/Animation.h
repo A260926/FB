@@ -26,6 +26,8 @@
 #include "../core/BaseObject.h"
 
 DRAGONBONES_NAMESPACE_BEGIN
+
+class AnimationCheckpoint;
 /**
  * - The animation player is used to play the animation data and manage the animation states.
  * @see dragonBones.AnimationData
@@ -43,6 +45,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class Animation final : public BaseObject
 {
     BIND_CLASS_TYPE_B(Animation);
+
+    // AnimationCheckpoint snapshots/restores the active state list.
+    friend class AnimationCheckpoint;
 
 public:
     /**

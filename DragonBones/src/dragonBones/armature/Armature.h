@@ -29,6 +29,8 @@
 #include "IArmatureProxy.h"
 
 DRAGONBONES_NAMESPACE_BEGIN
+
+class AnimationCheckpoint;
 /**
  * - Armature is the core of the skeleton animation system.
  * @see dragonBones.ArmatureData
@@ -50,6 +52,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class Armature : public virtual IAnimatable, public BaseObject
 {
     BIND_CLASS_TYPE_B(Armature);
+
+    // AnimationCheckpoint snapshots/restores the private mixing scene.
+    friend class AnimationCheckpoint;
 
 private:
     static bool _onSortSlots(Slot* a, Slot* b);
@@ -118,11 +123,34 @@ protected:
     void* _replacedTexture;
 
 public:
+    /**
+     * @internal
+     * Bumped on every successful init(), so a checkpoint can tell a pooled,
+     * re-initialized armature (even at the same address) from the captured one.
+     */
+    unsigned _checkpointGeneration;
+    /**
+     * @internal
+     * Set after an AnimationCheckpoint restore: this instance then evaluates through
+     * its own uncached path so shared cachedFrames/cachedFrameIndices are never touched.
+     */
+    bool _checkpointUncached;
+    /**
+     * @internal
+     * True while Armature::advanceTime() runs, so checkpoints can reject re-entrant
+     * calls made from inside an animation update.
+     */
+    bool _checkpointUpdating;
+
+public:
     Armature() :
         _animation(nullptr),
         _proxy(nullptr),
         _clock(nullptr),
-        _replaceTextureAtlasData(nullptr)
+        _replaceTextureAtlasData(nullptr),
+        _checkpointGeneration(0),
+        _checkpointUncached(false),
+        _checkpointUpdating(false)
     {
         _onClear();
     }

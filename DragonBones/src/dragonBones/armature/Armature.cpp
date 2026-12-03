@@ -81,6 +81,9 @@ void Armature::_onClear()
     _dragonBones = nullptr;
     _clock = nullptr;
     _parent = nullptr;
+    _checkpointGeneration = 0;
+    _checkpointUncached = false;
+    _checkpointUpdating = false;
 }
 
 void Armature::_sortZOrder(const int16_t* slotIndices, unsigned offset)
@@ -175,6 +178,13 @@ void Armature::init(ArmatureData *armatureData, IArmatureProxy* proxy, void* dis
     _proxy->dbInit(this);
     _animation->init(this);
     _animation->setAnimations(_armatureData->animations);
+
+    // New initialization generation: checkpoints captured on a previous pooled
+    // incarnation of this storage must not restore onto the new armature. The
+    // token is process-wide monotonic, so even the first init of a recycled
+    // object never collides with a previous incarnation's token.
+    static unsigned checkpointGenerationSequence = 0;
+    _checkpointGeneration = ++checkpointGenerationSequence;
 }
 
 void Armature::advanceTime(float passedTime)
@@ -194,6 +204,8 @@ void Armature::advanceTime(float passedTime)
         DRAGONBONES_ASSERT(false, "The armature data has been disposed.\nPlease make sure dispose armature before call factory.clear().");
         return;
     }
+
+    _checkpointUpdating = true;
 
     const auto prevCacheFrameIndex = _cacheFrameIndex;
 
@@ -271,6 +283,8 @@ void Armature::advanceTime(float passedTime)
     }
 
     _proxy->dbUpdate();
+
+    _checkpointUpdating = false;
 }
 
 void Armature::invalidUpdate(const std::string& boneName, bool updateSlot)

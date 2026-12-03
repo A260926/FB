@@ -103,6 +103,7 @@ private:\
 
 DRAGONBONES_NAMESPACE_BEGIN
 
+class AnimationCheckpoint;
 /**
  * @internal
  */
@@ -447,9 +448,12 @@ class BuildArmaturePackage;
 /**
  * @private
  */
-class DragonBones 
+class DragonBones
 {
     DRAGONBONES_DISALLOW_COPY_AND_ASSIGN(DragonBones)
+
+    // AnimationCheckpoint rewinds the per-armature pending event queue.
+    friend class AnimationCheckpoint;
 
 public:
     static const std::string VEISION;
@@ -464,6 +468,12 @@ private:
     std::vector<EventObject*> _events;
     WorldClock* _clock;
     IEventDispatcher* _eventManager;
+    /**
+     * @internal
+     * True while advanceTime() is dispatching queued events and ticking the clock,
+     * i.e. while user event callbacks may run. Checkpoint calls reject re-entrancy.
+     */
+    bool _isAdvancing;
 
 public:
     DragonBones(IEventDispatcher* eventManager);

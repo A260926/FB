@@ -18,7 +18,8 @@ DragonBones::DragonBones(IEventDispatcher* eventManager) :
     _events(),
     _objects(),
     _clock(nullptr),
-    _eventManager(eventManager)
+    _eventManager(eventManager),
+    _isAdvancing(false)
 {
     _clock = new WorldClock();
     _eventManager = eventManager;
@@ -36,6 +37,8 @@ DragonBones::~DragonBones()
 }
 void DragonBones::advanceTime(float passedTime)
 {
+    _isAdvancing = true;
+
     if (!_objects.empty())
     {
         for (const auto object : _objects)
@@ -68,6 +71,8 @@ void DragonBones::advanceTime(float passedTime)
     }
 
     _clock->advanceTime(passedTime);
+
+    _isAdvancing = false;
 }
 
 void DragonBones::bufferEvent(EventObject* value)

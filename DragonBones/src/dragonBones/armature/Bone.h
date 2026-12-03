@@ -28,6 +28,8 @@
 #include "../animation/AnimationState.h"
 
 DRAGONBONES_NAMESPACE_BEGIN
+
+class AnimationCheckpoint;
 /**
  * - Bone is one of the most important logical units in the armature animation system,
  * and is responsible for the realization of translate, rotation, scaling in the animations.
@@ -50,6 +52,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class Bone final : public TransformObject
 {
     BIND_CLASS_TYPE_A(Bone);
+
+    // AnimationCheckpoint snapshots/restores the published bone pose.
+    friend class AnimationCheckpoint;
 
 public:
     /**

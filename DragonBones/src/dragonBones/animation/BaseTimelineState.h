@@ -27,12 +27,17 @@
 #include "../core/BaseObject.h"
 
 DRAGONBONES_NAMESPACE_BEGIN
+
+class AnimationCheckpoint;
 /**
  * @internal
  */
 class TimelineState : public BaseObject
 {
     ABSTRACT_CLASS(TimelineState)
+
+    // AnimationCheckpoint restores the action/zOrder timeline cursors.
+    friend class AnimationCheckpoint;
 
 protected:
     /**
