@@ -3,6 +3,8 @@ set(flvmeta_src
   amf.h
   avc.c
   avc.h
+  avc_rewrite.c
+  avc_rewrite.h
   bitstream.c
   bitstream.h
   check.c
@@ -25,6 +27,8 @@ set(flvmeta_src
   info.h
   json.c
   json.h
+  stitch.c
+  stitch.h
   types.c
   types.h
   update.c

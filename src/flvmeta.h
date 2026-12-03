@@ -46,8 +46,11 @@
 /* invalid flv file reported by the check command (one or more errors) */
 #define ERROR_INVALID_FLV_FILE 9
 
+/* invalid stitch input reported by the stitch command */
+#define ERROR_STITCH 10
+
 /* stop file parsing without error */
-#define FLVMETA_DUMP_STOP_OK 10
+#define FLVMETA_DUMP_STOP_OK 11
 
 /* commands */
 #define FLVMETA_DEFAULT_COMMAND     0
@@ -57,6 +60,7 @@
 #define FLVMETA_UPDATE_COMMAND      4
 #define FLVMETA_VERSION_COMMAND     5
 #define FLVMETA_HELP_COMMAND        6
+#define FLVMETA_STITCH_COMMAND      7
 
 /* error handling */
 #define FLVMETA_EXIT_ON_ERROR       0

@@ -27,6 +27,7 @@
 #include "flvmeta.h"
 #include "check.h"
 #include "dump.h"
+#include "stitch.h"
 #include "update.h"
 
 /*
@@ -37,6 +38,7 @@ static struct option long_options[] = {
     { "full-dump",          no_argument,        NULL, 'F'},
     { "check",              no_argument,        NULL, 'C'},
     { "update",             no_argument,        NULL, 'U'},
+    { "stitch",             no_argument,        NULL, 'S'},
     { "dump-format",        required_argument,  NULL, 'd'},
     { "json",               no_argument,        NULL, 'j'},
     { "raw",                no_argument,        NULL, 'r'},
@@ -64,6 +66,7 @@ static struct option long_options[] = {
 #define FULL_DUMP_COMMAND           "F"
 #define CHECK_COMMAND               "C"
 #define UPDATE_COMMAND              "U"
+#define STITCH_COMMAND              "S"
 #define DUMP_FORMAT_OPTION          "d:"
 #define JSON_OPTION                 "j"
 #define RAW_OPTION                  "r"
@@ -106,6 +109,8 @@ static void help(const char * name) {
            "                            the file is valid, or 10 if it contains errors\n"
            "  -U, --update              update computed onMetaData tag from INPUT_FILE\n"
            "                            into OUTPUT_FILE (default with output file)\n"
+           "  -S, --stitch              stitch the AVC-only FLV files listed in the\n"
+           "                            manifest INPUT_FILE into OUTPUT_FILE\n"
            /*    "  -A, --extract-audio       extract raw audio data into OUTPUT_FILE\n"*/
            /*    "  -E, --extract-video       extract raw video data into OUTPUT_FILE\n"*/
            "\nDump options:\n"
@@ -133,6 +138,9 @@ static void help(const char * name) {
            "                            (the default is to stop with an error)\n"
            "  -t, --reset-timestamps    reset timestamps so OUTPUT_FILE starts at zero\n"
            "  -k, --all-keyframes       index all keyframe tags, including duplicate timestamps\n"
+           "\nStitch options:\n"
+           "  The manifest lists one input file per line as PATH<TAB>DURATION_MS, where\n"
+           "  DURATION_MS is the declared duration of the segment in milliseconds.\n"
            "\nCommon options:\n"
            "  -v, --verbose             display informative messages\n"
            "\nMiscellaneous:\n"
@@ -151,6 +159,7 @@ static int parse_command_line(int argc, char ** argv, flvmeta_opts * options) {
             FULL_DUMP_COMMAND
             CHECK_COMMAND
             UPDATE_COMMAND
+            STITCH_COMMAND
             DUMP_FORMAT_OPTION
             JSON_OPTION
             RAW_OPTION
@@ -202,6 +211,13 @@ static int parse_command_line(int argc, char ** argv, flvmeta_opts * options) {
                     return EXIT_FAILURE;
                 }
                 options->command = FLVMETA_UPDATE_COMMAND;
+                break;
+            case 'S':
+                if (options->command != FLVMETA_DEFAULT_COMMAND) {
+                    fprintf(stderr, "%s: only one command can be specified -- %s\n", argv[0], argv[optind]);
+                    return EXIT_FAILURE;
+                }
+                options->command = FLVMETA_STITCH_COMMAND;
                 break;
             /*
                 options
@@ -332,6 +348,20 @@ static int parse_command_line(int argc, char ** argv, flvmeta_opts * options) {
         options->output_file = argv[optind];
     }
 
+    /* the stitch command requires an explicit output file */
+    if (options->command == FLVMETA_STITCH_COMMAND) {
+        if (options->output_file == NULL) {
+            fprintf(stderr, "%s: stitch requires an output file\n", argv[0]);
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+        if (++optind < argc) {
+            fprintf(stderr, "%s: too many arguments -- %s\n", argv[0], argv[optind]);
+            usage(argv[0]);
+            return EXIT_FAILURE;
+        }
+    }
+
     /* determine command if default */
     if (options->command == FLVMETA_DEFAULT_COMMAND && options->output_file != NULL) {
         options->command = FLVMETA_UPDATE_COMMAND;
@@ -386,6 +416,7 @@ int main(int argc, char ** argv) {
             case FLVMETA_FULL_DUMP_COMMAND: errcode = dump_flv_file(&options); break;
             case FLVMETA_CHECK_COMMAND: errcode = check_flv_file(&options); break;
             case FLVMETA_UPDATE_COMMAND: errcode = update_metadata(&options); break;
+            case FLVMETA_STITCH_COMMAND: errcode = stitch_flv(&options); break;
             case FLVMETA_VERSION_COMMAND: version(); break;
             case FLVMETA_HELP_COMMAND: help(argv[0]); break;
         }
@@ -400,6 +431,7 @@ int main(int argc, char ** argv) {
             case ERROR_OPEN_WRITE: fprintf(stderr, "%s: cannot open %s for writing\n", argv[0], options.output_file); break;
             case ERROR_INVALID_TAG: fprintf(stderr, "%s: invalid FLV tag\n", argv[0]); break;
             case ERROR_WRITE: fprintf(stderr, "%s: unable to write to %s\n", argv[0], options.output_file); break;
+            case ERROR_STITCH: fprintf(stderr, "%s: unable to stitch the requested files\n", argv[0]); break;
         }
     }
 

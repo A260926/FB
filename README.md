@@ -26,6 +26,10 @@ flvmeta also has the ability to dump metadata and full file information to stand
 
 Finally, the program can analyze FLV files to detect potential problems and errors, and generate a textual report in a raw format, or in XML. It has the ability to detect more than a hundred problems, going from harmless to potentially unplayable, using real world encountered issues.
 
+### Video stitching
+
+flvmeta can also join the AVC video of several same-specification FLV segments into a single file through the `--stitch` command, without re-encoding. The inputs are described by a manifest listing each segment path and its declared duration in milliseconds. The parameter sets are renumbered, the NAL length fields unified, and a fresh `onMetaData` tag with the resulting keyframe index is generated. See the manual for the supported input constraints.
+
 ## Performance
 
 flvmeta can operate on arbitrarily large files, and can handle FLV files using extended (32-bit) timestamps. It can guess video frame dimensions for all known video codecs supported by the official FLV specification.

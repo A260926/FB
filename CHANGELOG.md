@@ -2,6 +2,13 @@
 All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 
+## [Unreleased]
+### Added
+- Added the `--stitch` command, which joins the AVC video of several FLV
+  segments described by a manifest into a single file without re-encoding.
+  Parameter sets are renumbered, NAL length fields are unified, and a fresh
+  `onMetaData` tag with the stitched keyframe index is generated.
+
 ## [1.3.1] - 2026-10-18
 ### Changed
 - Improved CLI regression test helpers and documentation, and added coverage

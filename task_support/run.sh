@@ -9,7 +9,7 @@ cc -std=c99 -O1 -g -Ivendor/h264bsd/src task_support/decode_flv.c vendor/h264bsd
 cc -std=c99 -g -DHAVE_CONFIG_H -I.task-build/cmake -Isrc task_support/baseline.c src/flv.c src/amf.c src/types.c src/info.c src/avc.c src/bitstream.c src/util.c -lm -o .task-build/baseline
 if [[ $mode == target ]]; then
   cc -std=c99 -g -I. -Itask_support task_support/driver.c task_tests/stitch.c -lm -o .task-build/target
-  output_log=$(mktemp)
+  output_log=".task-build/target-output.log"
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

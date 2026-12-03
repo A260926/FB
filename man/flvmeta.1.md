@@ -14,6 +14,7 @@ flvmeta - manipulate or extract metadata in Adobe Flash Video files
 **flvmeta** `-F`|`--full-dump` [*options*] *INPUT_FILE*  
 **flvmeta** `-C`|`--check` [*options*] *INPUT_FILE*  
 **flvmeta** `-U`|`--update` [*options*] *INPUT_FILE* [*OUTPUT_FILE*]
+**flvmeta** `-S`|`--stitch` *MANIFEST* *OUTPUT_FILE*
 
 # DESCRIPTION
 
@@ -168,6 +169,67 @@ which can be specified multiple times.
 By default, the update operation is performed without output, unless the
 **\--verbose** option is specified, or the **\--print-metadata** is used to
 print the newly written metadata to the standard output.
+
+## -S, \--stitch
+
+Stitch the AVC video streams of the FLV files listed in *MANIFEST* into a
+single FLV file *OUTPUT_FILE*, without re-encoding any picture.
+
+*MANIFEST* is a plain text file with one input per line, each line holding
+the path of an input FLV file relative to the current working directory, a
+TAB character, and the declared duration of that segment in milliseconds, as
+a positive integer:
+
+    path/to/segment1.flv<TAB>400
+    path/to/segment2.flv<TAB>400
+
+Each input must be a seekable FLV file containing AVC video only, with a
+single _AVCDecoderConfigurationRecord_ located before the media data. The
+length field of the NAL units may use one, two or four bytes. Only
+single-layer progressive Baseline streams with CAVLC entropy coding and no
+FMO are supported. Within a file the parameter set identifiers are unique and
+constant, and the visible dimensions, profile, compatibility and level match
+the other segments. Every media tag holds a complete access unit, which may
+contain several slices; the first access unit must contain an IDR picture.
+
+The stitched file carries a single merged _AVCDecoderConfigurationRecord_
+before the media data. The SPS and PPS of the inputs are renumbered with
+consecutive new identifiers, in the order the segments appear in the manifest
+and, inside a file, in increasing order of the original identifiers; identical
+parameter sets from different files are never merged. Every PPS reference to
+an SPS and every slice reference to a PPS is rewritten to the matching new
+identifier, and all NAL length fields are written as four byte values. The
+numbering keeps the H.264 Exp-Golomb coding, the RBSP trailing bits and the
+emulation prevention rules valid; the parameter set fields, the slice data and
+the original access unit ordering are preserved.
+
+At most 31 SPS and 255 PPS parameter sets may be combined.
+
+Each segment starts at the DTS of its first media tag, shifted by the sum of
+the declared durations of the preceding segments; the original composition
+offsets are kept. Both the relative DTS and PTS must fall inside the
+half-open declared duration of the segment, and the DTS within a segment must
+not decrease. An output timestamp that does not fit in the 32-bit millisecond
+field is rejected.
+
+The input _script data_ tags and the AVC end-of-sequence tags are not copied;
+a new _onMetaData_ tag is generated instead. Its _duration_ is the declared
+total duration in seconds, _filesize_ the actual size of the output file, and
+_width_/_height_ the common visible dimensions. The video statistics count
+only the real media access units, and the _keyframes_ index holds the new DTS
+seconds of the media tags that contain a real IDR picture, together with the
+file position of the first byte of their tag header.
+
+Stitching uses the same two-pass, bounded media caching approach as the other
+rewriting commands. Only the parameter sets, the index and the planning
+information of each tag are kept in memory; the compressed media data is
+streamed. Invalid references, broken emulation prevention escapes, truncated
+length fields, exceeded parameter set limits and timing errors are reported
+before the output file is replaced, and the existing output file is preserved.
+
+The decoder switches sequence parameter sets between segments; a supplementary
+check uses a fixed H.264 decoder with an explicit DPB flush at the boundaries,
+which is not part of the output file.
 
 # OPTIONS
 
