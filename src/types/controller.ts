@@ -12,12 +12,22 @@ import type {
 } from './';
 import type { RegisterOptions } from './validator';
 
+/**
+ * Completeness of a field's current input.
+ *
+ * Regular single-value fields are always `value`. Composite fields can be
+ * `incomplete` while the user is still filling fragments, or `invalid` when
+ * a fragment contains invalid input.
+ */
+export type ControllerDraftStatus = 'value' | 'incomplete' | 'invalid';
+
 export type ControllerFieldState = {
   invalid: boolean;
   isTouched: boolean;
   isDirty: boolean;
   isValidating: boolean;
   error?: FieldError;
+  draftStatus: ControllerDraftStatus;
 };
 
 export type ControllerRenderProps<

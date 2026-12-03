@@ -3,6 +3,8 @@ import type React from 'react';
 import type { VALIDATION_MODE } from '../constants';
 import type { Subject, Subscription } from '../utils/createSubject';
 
+import type { ControllerDraftStatus } from './controller';
+import type { CompositeControlApi } from './composite';
 import type {
   ErrorOption,
   FieldErrors,
@@ -467,6 +469,7 @@ export type UseFormGetFieldState<TFieldValues extends FieldValues> = <
   isTouched: boolean;
   isValidating: boolean;
   error?: FieldPathError<TFieldValues, TFieldName>;
+  draftStatus: ControllerDraftStatus;
 };
 
 /**
@@ -890,6 +893,10 @@ export type Subjects<TFieldValues extends FieldValues = FieldValues> = {
     values?: FieldValues;
   }>;
   state: FormStateSubjectRef<TFieldValues>;
+  composite: Subject<{
+    name?: InternalFieldName;
+    revision?: number;
+  }>;
 };
 
 export type Names = {
@@ -980,6 +987,12 @@ export type Control<
   _focusError: () => boolean | undefined;
   _disableForm: (disabled?: boolean) => void;
   _subscribe: FromSubscribe<TFieldValues>;
+  /**
+   * Internal composite-draft store. Present on every control created by
+   * `useForm`; optional so custom controls built before this hook remain
+   * assignable.
+   */
+  _composite?: CompositeControlApi;
   register: UseFormRegister<TFieldValues>;
   handleSubmit: UseFormHandleSubmit<TFieldValues, TTransformedValues>;
   unregister: UseFormUnregister<TFieldValues>;

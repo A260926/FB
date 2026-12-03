@@ -129,9 +129,13 @@ export function useController<
             enumerable: true,
             get: () => get(formState.errors, name),
           },
+          draftStatus: {
+            enumerable: true,
+            get: () => control._composite?.record(name as string)?.status || 'value',
+          },
         },
       ) as ControllerFieldState,
-    [formState, name],
+    [formState, name, control],
   );
 
   const onChange = React.useCallback(

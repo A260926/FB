@@ -7,6 +7,7 @@ export { FormState, FormStateSubscribe } from './formState';
 export * from './logic';
 export * from './types';
 export * from './useController';
+export * from './useCompositeController';
 export * from './useFieldArray';
 export * from './useForm';
 export * from './useFormContext';

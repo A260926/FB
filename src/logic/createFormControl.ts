@@ -11,6 +11,11 @@ import {
 import type {
   BatchFieldArrayUpdate,
   ChangeHandler,
+  CompositeControlApi,
+  CompositeDecodeErrors,
+  CompositeDecodeResult,
+  CompositeDraftRecord,
+  CompositeEncodedParts,
   Control,
   DeepPartial,
   DelayCallback,
@@ -93,6 +98,14 @@ import stringToPath from '../utils/stringToPath';
 import unset from '../utils/unset';
 
 import collectDirtyFieldNames from './collectDirtyFieldNames';
+import {
+  computeCompositeDirty,
+  compositePartErrorToFieldError,
+  encodeRecord,
+  firstInvalidPart,
+  normalizeDecodeErrors,
+  registerCompositeRef,
+} from './compositeDraft';
 import generateWatchOutput from './generateWatchOutput';
 import getDirtyFields from './getDirtyFields';
 import getEventValue from './getEventValue';
@@ -191,6 +204,15 @@ export function createFormControl<
     watch: false,
     keepIsValid: false,
   };
+  // Composite fields (multiple fragment inputs sharing one logical field).
+  // Their half-finished drafts live in the registry further below so they
+  // participate in form state without ever being written into `_formValues`
+  // as fragment objects.
+  let _composites = new Map<InternalFieldName, CompositeDraftRecord>();
+  let _compositeRevision = 0;
+  // True while `_reset` is rebuilding values, so the generic setValue calls
+  // it makes do not prematurely clear composite drafts.
+  let _isResettingValues = false;
   let _dirtyFieldsStale = false;
   let _names: Names = {
     mount: new Set(),
@@ -237,6 +259,7 @@ export function createFormControl<
   const _subjects: Subjects<TFieldValues> = {
     array: createSubject(),
     state: createSubject(),
+    composite: createSubject(),
   };
 
   let _setValidCallId = 0;
@@ -244,6 +267,27 @@ export function createFormControl<
   let _resetCallId = 0;
   let _registerCallId = 0;
   const _registerCallIds: Record<InternalFieldName, number> = {};
+
+  const _compositeRevisionsChangedSince = (revision: number) => {
+    if (revision >= _compositeRevision) {
+      return false;
+    }
+    for (const record of _composites.values()) {
+      if (record.revision > revision) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const _hasBlockedComposite = () => {
+    for (const record of _composites.values()) {
+      if (record.status !== 'value') {
+        return true;
+      }
+    }
+    return false;
+  };
 
   let shouldDisplayAllAssociatedErrors =
     _options.criteriaMode === VALIDATION_MODE.all;
@@ -295,7 +339,13 @@ export function createFormControl<
       if (resetCallId !== _resetCallId) {
         return _setValid(shouldUpdateValid);
       }
+      if (_hasBlockedComposite()) {
+        // A half-filled or invalid draft cannot be valid regardless of what
+        // the retained canonical value would validate to.
+        isValid = false;
+      }
       if (isValid !== _formState.isValid) {
+        _formState.isValid = isValid;
         _subjects.state.next({
           isValid,
         });
@@ -355,6 +405,7 @@ export function createFormControl<
       _fields,
       _names.array,
     ) as typeof _formState.dirtyFields;
+    _reapplyCompositeDirtyMarkers();
   };
 
   const _bumpFieldArrayVersion = (name: InternalFieldName) => {
@@ -707,6 +758,7 @@ export function createFormControl<
           if (!deepEqual(_formState.dirtyFields, nextDirtyFields)) {
             didResyncDirtyFields = true;
             replaceDirtyFieldsInPlace(_formState.dirtyFields, nextDirtyFields);
+            _reapplyCompositeDirtyMarkers();
           }
         }
 
@@ -716,6 +768,11 @@ export function createFormControl<
           (_isTracked('dirtyFields') &&
             (didResyncDirtyFields ||
               isPreviousDirty !== !isCurrentFieldPristine));
+
+        if (_isTracked('isDirty') && _hasDirtyComposite()) {
+          _formState.isDirty = output.isDirty = true;
+          shouldUpdateField = true;
+        }
       }
 
       if (isBlurEvent) {
@@ -870,6 +927,7 @@ export function createFormControl<
     if (_options.validate) {
       const resetCallId = _resetCallId;
       const validateFormCallId = ++_validateFormCallId;
+      const compositeRevision = _compositeRevision;
       const result = await _options.validate({
         formValues: _formValues,
         formState: _formState,
@@ -883,6 +941,10 @@ export function createFormControl<
           validateFormCallId !== _validateFormCallId)
       ) {
         return true;
+      }
+
+      if (_compositeRevisionsChangedSince(compositeRevision)) {
+        return onlyCheckValid ? false : true;
       }
 
       if (
@@ -1072,7 +1134,8 @@ export function createFormControl<
 
   const _getDirty: GetIsDirty = (name, data) => (
     name && !isUndefined(data) && set(_formValues, name, data),
-    !deepEqual(_state.mount ? _formValues : _defaultValues, _defaultValues)
+    !deepEqual(_state.mount ? _formValues : _defaultValues, _defaultValues) ||
+      _hasDirtyComposite()
   );
 
   const _getWatch: WatchInternal<TFieldValues> = (
@@ -1105,6 +1168,530 @@ export function createFormControl<
         _options.shouldUnregister ? get(_defaultValues, name, []) : [],
       ),
     );
+
+  // ---------------------------------------------------------------------------
+  // Composite fields.
+  //
+  // A composite field is one logical path fed by several fragment inputs
+  // (date/amount/range pickers). The partial fragment strings live in a draft
+  // record here, never in `_formValues`: `_formValues` only ever holds the
+  // latest canonical value that `decode` successfully produced. This keeps
+  // `getValues`, `watch`, resolver input and rules on canonical values while
+  // letting the draft influence dirty/touched state and block submission.
+  // ---------------------------------------------------------------------------
+
+  const _bumpCompositeRevision = () => {
+    _compositeRevision++;
+    return _compositeRevision;
+  };
+
+  const _blankCompositeDraft = (
+    order: readonly string[],
+  ): Record<string, string> => {
+    const draft: Record<string, string> = {};
+    for (const part of order) {
+      draft[part] = '';
+    }
+    return draft;
+  };
+
+  const _encodeToDraft = (
+    record: CompositeDraftRecord,
+    canonical: unknown,
+  ): Record<string, string> =>
+    isUndefined(canonical) || canonical === null
+      ? _blankCompositeDraft(record.order)
+      : encodeRecord(record, canonical);
+
+  const _compositeErrorFor = (
+    record: CompositeDraftRecord,
+  ): FieldError | undefined => {
+    if (record.status !== 'invalid') {
+      return undefined;
+    }
+
+    const error = compositePartErrorToFieldError(record);
+
+    return { ...error, ref: record.fallbackRef } as FieldError;
+  };
+
+  const _applyCompositeError = (record: CompositeDraftRecord) => {
+    const error = _compositeErrorFor(record);
+
+    if (error) {
+      set(_formState.errors, record.name, error);
+    } else {
+      const currentError: FieldError | undefined = get(
+        _formState.errors,
+        record.name,
+      );
+      if (currentError && currentError.type === 'composite') {
+        unset(_formState.errors, record.name);
+      }
+    }
+
+    _formState.errors = { ..._formState.errors };
+  };
+
+  const _reapplyCompositeDirtyMarkers = () => {
+    for (const record of _composites.values()) {
+      if (!record.dirty) {
+        continue;
+      }
+      const current = get(_formState.dirtyFields, record.name);
+      if (!isObject(current) && current !== true) {
+        set(_formState.dirtyFields, record.name, true);
+      }
+    }
+  };
+
+  const _hasDirtyComposite = () => {
+    for (const record of _composites.values()) {
+      if (record.dirty) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const _markCompositeDirty = (
+    record: CompositeDraftRecord,
+    includeCanonical = true,
+  ) => {
+    const fragmentDirty = computeCompositeDirty(record);
+    const canonicalDirty =
+      includeCanonical &&
+      !deepEqual(
+        get(_formValues, record.name),
+        get(_defaultValues, record.name),
+      );
+
+    record.dirty = fragmentDirty || canonicalDirty;
+
+    if (record.dirty) {
+      set(_formState.dirtyFields, record.name, true);
+    } else {
+      unset(_formState.dirtyFields, record.name);
+    }
+
+    return record.dirty;
+  };
+
+  const _refreshCompositeDirty = (includeCanonical = true) => {
+    let anyDirty = false;
+
+    for (const record of _composites.values()) {
+      _markCompositeDirty(record, includeCanonical) && (anyDirty = true);
+    }
+
+    _formState.isDirty = anyDirty || _getDirty();
+    return _formState.isDirty;
+  };
+
+  const _publishCompositeValue = (
+    record: CompositeDraftRecord,
+    value: unknown,
+    eventType: string,
+  ) => {
+    const isUnchanged = deepEqual(get(_formValues, record.name), value);
+
+    if (isUnchanged) {
+      return;
+    }
+
+    _state.mount = true;
+    _bumpFieldArrayVersion(record.name);
+    cancelDelayedErrorTree(record.name);
+    set(_formValues, record.name, cloneObject(value));
+
+    _subjects.state.next({
+      name: record.name,
+      type: eventType,
+      ...(_hasValuesSubscriber(record.name)
+        ? { values: cloneObject(_formValues) }
+        : {}),
+    });
+  };
+
+  const _syncCompositeDirtyAndValidate = (
+    record: CompositeDraftRecord,
+    eventType: string,
+    previousStatus: CompositeDraftRecord['status'],
+  ) => {
+    _refreshCompositeDirty();
+    _updateIsValidating();
+
+    _subjects.composite.next({
+      name: record.name,
+      revision: record.revision,
+    });
+
+    // A draft switch changes validity (incomplete/invalid blocks submission),
+    // so refresh the derived isValid flag when it is being observed. Only
+    // react to actual transitions to avoid validating on every keystroke.
+    if (
+      _isTracked('isValid') &&
+      previousStatus === record.status &&
+      record.status !== 'value'
+    ) {
+      _subjects.state.next({
+        errors: _formState.errors,
+        isValid: false,
+      });
+      _formState.isValid = false;
+    }
+
+    _subjects.state.next({
+      name: record.name,
+      type: eventType,
+      isDirty: _formState.isDirty,
+      dirtyFields: _formState.dirtyFields,
+      errors: _formState.errors,
+    });
+
+    if (_compositeShouldValidateOn(eventType)) {
+      void trigger(record.name as FieldPath<TFieldValues>);
+    }
+
+    if (_isTracked('isValid') && previousStatus !== record.status) {
+      void _setValid();
+    }
+  };
+
+  const _setCompositePart = (
+    name: InternalFieldName,
+    part: string,
+    value: unknown,
+    eventType: string = EVENTS.CHANGE,
+  ) => {
+    const record = _composites.get(name);
+
+    if (!record) {
+      throw new TypeError(`Unknown composite field: ${name}`);
+    }
+
+    const nextDraft = { ...record.draft, [part]: String(value ?? '') };
+
+    // Decode before mutating anything so a throwing codec leaves state intact.
+    const decoded = decodeDraftTransactional(record, nextDraft);
+    const previousStatus = record.status;
+
+    record.draft = nextDraft;
+    record.status = decoded.kind;
+    record.errors = decoded.kind === 'invalid' ? decoded.errors : undefined;
+    record.revision = _bumpCompositeRevision();
+
+    if (decoded.kind === 'value') {
+      record.lastCanonical = cloneObject(decoded.value);
+      _publishCompositeValue(record, decoded.value, eventType);
+    }
+
+    _applyCompositeError(record);
+    _syncCompositeDirtyAndValidate(record, eventType, previousStatus);
+  };
+
+  const decodeDraftTransactional = (
+    record: CompositeDraftRecord,
+    draft: Record<string, string>,
+  ):
+    | { kind: 'value'; value: unknown }
+    | { kind: 'incomplete'; errors?: undefined }
+    | { kind: 'invalid'; errors?: CompositeDecodeErrors } => {
+    const raw = record.decode({ ...draft });
+
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'invalid' in raw &&
+      (raw as { invalid?: boolean }).invalid
+    ) {
+      return {
+        kind: 'invalid',
+        errors: normalizeDecodeErrors(
+          (raw as { errors?: CompositeDecodeErrors }).errors,
+        ),
+      };
+    }
+
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'incomplete' in raw &&
+      (raw as { incomplete?: boolean }).incomplete
+    ) {
+      return { kind: 'incomplete' };
+    }
+
+    if (raw && typeof raw === 'object' && 'value' in raw) {
+      return { kind: 'value', value: (raw as { value: unknown }).value };
+    }
+
+    throw new TypeError(
+      'Composite decode must return { value }, ' +
+        '{ incomplete: true } or { invalid: true, errors }',
+    );
+  };
+
+  const _ensureComposite = (config: {
+    name: InternalFieldName;
+    parts: readonly string[];
+    encode: (value: unknown) => CompositeEncodedParts;
+    decode: (
+      parts: Record<string, string>,
+    ) => CompositeDecodeResult<unknown, string>;
+    defaultValue?: unknown;
+  }): CompositeDraftRecord => {
+    if (
+      !config.parts.length ||
+      config.parts.some(
+        (part, index) => !part || config.parts.indexOf(part) !== index,
+      )
+    ) {
+      throw new TypeError(
+        'useCompositeController: `parts` must be non-empty and unique',
+      );
+    }
+
+    let record = _composites.get(config.name);
+
+    if (record) {
+      // Re-registration on every render keeps the draft intact; the codec
+      // functions are refreshed so the latest closures are used.
+      record.order = [...config.parts];
+      record.encode = config.encode;
+      record.decode = config.decode;
+    } else {
+      const nextRecord: CompositeDraftRecord = {
+        name: config.name,
+        order: [...config.parts],
+        encode: config.encode,
+        decode: config.decode,
+        draft: _blankCompositeDraft(config.parts),
+        status: 'value',
+        revision: 0,
+        refs: new Map(),
+        // A stable proxy that always delegates to the first mounted fragment
+        // (in declared `parts` order). Never the last registered ref.
+        fallbackRef: {
+          name: config.name,
+          focus: () => {
+            for (const part of nextRecord.order) {
+              const ref = nextRecord.refs.get(part);
+              if (ref && isFunction(ref.focus)) {
+                ref.focus();
+                return;
+              }
+            }
+          },
+        } as Ref,
+        dirty: false,
+        defaultCanonical: config.defaultValue,
+      };
+
+      if (
+        isUndefined(get(_defaultValues, config.name)) &&
+        !isUndefined(config.defaultValue)
+      ) {
+        set(_defaultValues, config.name, cloneObject(config.defaultValue));
+      }
+
+      const canonical = get(
+        _formValues,
+        config.name,
+        get(_defaultValues, config.name, config.defaultValue),
+      );
+
+      nextRecord.draft = _encodeToDraft(nextRecord, canonical);
+      nextRecord.lastCanonical = cloneObject(canonical);
+      _composites.set(config.name, nextRecord);
+      record = nextRecord;
+
+      if (
+        isUndefined(get(_formValues, config.name)) &&
+        !isUndefined(canonical)
+      ) {
+        set(_formValues, config.name, cloneObject(canonical));
+      }
+    }
+
+    record.encodedDefault = _encodeToDraft(
+      record,
+      get(_defaultValues, config.name, config.defaultValue),
+    );
+    record.defaultCanonical = cloneObject(
+      get(_defaultValues, config.name, config.defaultValue),
+    );
+
+    const field: Field | undefined = get(_fields, config.name);
+    if (field && field._f) {
+      // Focusing the logical field is routed through the draft record so it
+      // never points at the most recently registered fragment.
+      field._f.ref = record.fallbackRef;
+    }
+
+    _refreshCompositeDirty();
+    return record;
+  };
+
+  const _blurCompositePart = (name: InternalFieldName) => {
+    const record = _composites.get(name);
+
+    if (!record) {
+      return;
+    }
+
+    const wasTouched = has(_formState.touchedFields, name);
+    if (!wasTouched) {
+      set(_formState.touchedFields, name, true);
+      _formState.touchedFields = { ..._formState.touchedFields };
+    }
+
+    _subjects.composite.next({ name, revision: record.revision });
+
+    _subjects.state.next({
+      name,
+      touchedFields: _formState.touchedFields,
+    });
+
+    if (_compositeShouldValidateOn(EVENTS.BLUR)) {
+      void trigger(name as FieldPath<TFieldValues>);
+    }
+  };
+
+  const _compositeShouldValidateOn = (eventType: string) => {
+    const mode = _validationModeBeforeSubmit;
+
+    return eventType === EVENTS.BLUR
+      ? mode.isOnBlur || mode.isOnAll || mode.isOnTouch
+      : mode.isOnChange || mode.isOnAll || mode.isOnTouch;
+  };
+
+  const _compositeBlocksRecords = (
+    names?: InternalFieldName[],
+  ): CompositeDraftRecord[] => {
+    const records: CompositeDraftRecord[] = [];
+
+    for (const record of _composites.values()) {
+      if (record.status === 'value') {
+        continue;
+      }
+      if (names && !names.includes(record.name)) {
+        continue;
+      }
+      records.push(record);
+    }
+
+    return records;
+  };
+
+  /**
+   * A draft with fragment errors surfaces a `composite` field error so submit
+   * and focus can see it. An incomplete draft has no concrete fragment error
+   * and is reported through `draftStatus` instead; it still blocks trigger and
+   * submission.
+   */
+  const _syncCompositeValidationError = (record: CompositeDraftRecord) => {
+    const currentError: FieldError | undefined = get(
+      _formState.errors,
+      record.name,
+    );
+
+    if (record.status === 'invalid') {
+      // Preserve a non-decoder error (e.g. from rules) unless it is our own.
+      let preserved: Record<string, unknown> = {};
+      if (
+        currentError &&
+        currentError.type &&
+        currentError.type !== 'composite'
+      ) {
+        preserved = currentError;
+      }
+      set(_formState.errors, record.name, {
+        ...preserved,
+        ..._compositeErrorFor(record),
+      } as FieldError);
+      _formState.errors = { ..._formState.errors };
+      return;
+    }
+
+    if (record.status === 'value') {
+      _applyCompositeError(record);
+    } else if (currentError && currentError.type === 'composite') {
+      unset(_formState.errors, record.name);
+      _formState.errors = { ..._formState.errors };
+    }
+  };
+
+  const _syncCompositeValidationErrors = (
+    records: CompositeDraftRecord[] = [..._composites.values()],
+  ) => {
+    for (const record of records) {
+      _syncCompositeValidationError(record);
+    }
+  };
+
+  /** Re-apply draft errors after async validation may have overwritten them. */
+  const _restoreCompositeErrors = (
+    revisionBefore: number,
+    records: CompositeDraftRecord[] = [..._composites.values()],
+  ) => {
+    for (const record of records) {
+      if (record.revision > revisionBefore) {
+        // The draft changed after validation began: its own decode error is
+        // authoritative and the older result must not clear or replace it.
+        _syncCompositeValidationError(record);
+      }
+    }
+  };
+
+  const _focusComposite = (record: CompositeDraftRecord): boolean => {
+    let part: string | undefined;
+
+    if (record.status === 'invalid') {
+      part = firstInvalidPart(record);
+    }
+
+    // Incomplete (or invalid without a named part) focuses the first mounted
+    // fragment in declared order, never the last registered ref.
+    if (!part) {
+      for (const candidate of record.order) {
+        if (record.refs.has(candidate)) {
+          part = candidate;
+          break;
+        }
+      }
+    }
+
+    if (!part) {
+      return false;
+    }
+
+    const ref = record.refs.get(part);
+
+    if (ref && ref.focus) {
+      ref.focus();
+      return true;
+    }
+
+    return false;
+  };
+
+  const _compositeRegistry: CompositeControlApi = {
+    ensure: _ensureComposite,
+    record: (name) => _composites.get(name),
+    setPart: _setCompositePart,
+    blurPart: _blurCompositePart,
+    registerRef: (name, part, ref) => {
+      const record = _composites.get(name);
+      if (!record) {
+        return;
+      }
+      registerCompositeRef(record, part, ref);
+    },
+    subscribe: (observer) => _subjects.composite.subscribe(observer),
+  };
+
+
 
   const setFieldValue = (
     name: InternalFieldName,
@@ -1293,9 +1880,65 @@ export function createFormControl<
   ) => {
     const field: FieldRefs | undefined = get(_fields, name);
     const isFieldArray = _names.array.has(name);
+    const composite = _composites.get(name);
     const cloneValue = skipClone ? value : cloneObject(value);
     const previousValue = get(_formValues, name);
     const isValueUnchanged = deepEqual(previousValue, cloneValue);
+
+    if (composite && !isFieldArray && !_isResettingValues) {
+      // External setValue writes a canonical value: re-encode fragments and
+      // end any old draft/error. Dirty/touched still follow the options.
+      if (!isValueUnchanged) {
+        _bumpFieldArrayVersion(name);
+        set(_formValues, name, cloneValue);
+      }
+
+      composite.draft = _encodeToDraft(composite, cloneValue);
+      composite.status = 'value';
+      composite.errors = undefined;
+      composite.revision = _bumpCompositeRevision();
+      composite.lastCanonical = cloneObject(cloneValue);
+      cancelDelayedErrorTree(name);
+      _applyCompositeError(composite);
+      _markCompositeDirty(composite, false);
+
+      if (options.shouldDirty || options.shouldTouch) {
+        updateTouchAndDirty(
+          name,
+          cloneValue,
+          options.shouldTouch,
+          options.shouldDirty,
+          false,
+        );
+        _refreshCompositeDirty();
+      }
+
+      if (!skipStateEmit) {
+        _subjects.composite.next({
+          name,
+          revision: composite.revision,
+        });
+        _subjects.state.next({
+          name,
+          ...(isValueUnchanged ? {} : { values: cloneObject(_formValues) }),
+          ...(_isTracked('isDirty') ? { isDirty: _formState.isDirty } : {}),
+          ...(_isTracked('dirtyFields')
+            ? { dirtyFields: _formState.dirtyFields }
+            : {}),
+          ...(options.shouldTouch && _isTracked('touchedFields')
+            ? { touchedFields: _formState.touchedFields }
+            : {}),
+          errors: _formState.errors,
+        });
+      }
+
+      options.shouldValidate &&
+        trigger(name, {
+          delayError: options.delayError,
+        } as TriggerConfig & { delayError?: boolean });
+
+      return;
+    }
 
     if (!isValueUnchanged) {
       _bumpFieldArrayVersion(name);
@@ -1437,10 +2080,18 @@ export function createFormControl<
     _state.mount = true;
     const target = event.target;
     let name: string = target.name;
+
+    // A composite fragment edit never flows through the single-value pipeline.
+    if (_composites.has(name)) {
+      return;
+    }
+
     let isFieldValueUpdated = true;
     const field: Field = get(_fields, name);
     const registerCallId = _registerCallId;
     const changeResetCallId = _resetCallId;
+    const compositeRevisionBefore = _compositeRevision;
+    const compositeRecords = [..._composites.values()];
     const _updateIsFieldValueUpdated = (fieldValue: unknown) => {
       isFieldValueUpdated =
         !!get(_fields, name) &&
@@ -1614,6 +2265,9 @@ export function createFormControl<
       }
 
       if (isFieldValueUpdated) {
+        // A composite that changed while the older validation was in flight
+        // must keep its decode error and fail instead of being cleared.
+        _restoreCompositeErrors(compositeRevisionBefore, compositeRecords);
         field._f.deps &&
           (!Array.isArray(field._f.deps) || field._f.deps.length > 0) &&
           trigger(
@@ -1637,6 +2291,34 @@ export function createFormControl<
     return;
   };
 
+  /**
+   * Focus the first invalid draft (in declared `parts` order), or the first
+   * mounted fragment when a draft is merely incomplete. Never falls back to
+   * the last registered ref: those are fragment refs by design.
+   */
+  const _focusCompositeErrors = (
+    records: CompositeDraftRecord[],
+    order: InternalFieldName[],
+  ) => {
+    for (const fieldName of order) {
+      const record = records.find((candidate) => candidate.name === fieldName);
+      if (record && record.status === 'invalid') {
+        return _focusComposite(record);
+      }
+    }
+
+    // An incomplete draft with no concrete fragment error focuses the first
+    // mounted fragment, not the last ref that happened to register.
+    for (const fieldName of order) {
+      const record = records.find((candidate) => candidate.name === fieldName);
+      if (record && record.status === 'incomplete') {
+        return _focusComposite(record);
+      }
+    }
+
+    return false;
+  };
+
   const trigger: UseFormTrigger<TFieldValues> = async (
     name,
     options: TriggerConfig & { delayError?: boolean } = {},
@@ -1646,8 +2328,22 @@ export function createFormControl<
     let validationResult;
     const fieldNames = convertToArrayPayload(name) as InternalFieldName[];
     const resetCallId = _resetCallId;
+    const compositeRevision = _compositeRevision;
+    const isSpecificName = !isUndefined(name);
+    const blockRecords = _compositeBlocksRecords(
+      isSpecificName ? fieldNames : undefined,
+    );
 
-    if (_options.resolver) {
+    // Drafts that are not yet complete always fail trigger, regardless of
+    // what rules/resolver think about the retained canonical value.
+    _syncCompositeValidationErrors(
+      isSpecificName ? blockRecords : [..._composites.values()],
+    );
+
+    if (blockRecords.length) {
+      isValid = false;
+      validationResult = false;
+    } else if (_options.resolver) {
       const errors = await executeSchemaAndUpdateState(
         isUndefined(name) ? name : fieldNames,
       );
@@ -1691,6 +2387,47 @@ export function createFormControl<
       return validationResult;
     }
 
+    // Async rules may have cleared or overwritten a draft error; a draft that
+    // changed (or is still not complete) is authoritative again. This also
+    // covers a result that resolved for an older canonical value.
+    const stillBlockedRecords = _compositeBlocksRecords(
+      isSpecificName ? fieldNames : undefined,
+    );
+    _syncCompositeValidationErrors(
+      isSpecificName ? stillBlockedRecords : [..._composites.values()],
+    );
+    _restoreCompositeErrors(
+      compositeRevision,
+      isSpecificName ? stillBlockedRecords : undefined,
+    );
+
+    if (stillBlockedRecords.length) {
+      validationResult = false;
+      isValid = false;
+      _formState.errors = { ..._formState.errors };
+
+      options.shouldTouch &&
+        stillBlockedRecords.forEach((record) =>
+          set(_formState.touchedFields, record.name, true),
+        );
+
+      _subjects.state.next({
+        errors: _formState.errors,
+        isValid: false,
+        ...(options.shouldTouch && _isTracked('touchedFields')
+          ? { touchedFields: _formState.touchedFields }
+          : {}),
+      });
+
+      options.shouldFocus &&
+        _focusCompositeErrors(
+          stillBlockedRecords,
+          isSpecificName ? fieldNames : [..._composites.keys()],
+        );
+
+      return validationResult;
+    }
+
     if (options.delayError && _options.delayError && isString(name)) {
       const error: FieldError | undefined = get(_formState.errors, name);
       if (error) {
@@ -1719,6 +2456,10 @@ export function createFormControl<
             ])
           : touchField(fieldName);
       }
+
+      for (const fieldName of name ? fieldNames : _composites.keys()) {
+        _composites.has(fieldName) && touchField(fieldName);
+      }
     }
 
     _formState.errors = { ..._formState.errors };
@@ -1732,16 +2473,24 @@ export function createFormControl<
       ...(options.shouldTouch && _isTracked('touchedFields')
         ? { touchedFields: _formState.touchedFields }
         : {}),
+      ...(_isTracked('isDirty') ? { isDirty: _formState.isDirty } : {}),
+      ...(_isTracked('dirtyFields')
+        ? { dirtyFields: _formState.dirtyFields }
+        : {}),
       errors: _formState.errors,
     });
 
     options.shouldFocus &&
       !validationResult &&
-      iterateFieldsByAction(
-        _fields,
-        _focusInput,
-        name ? fieldNames : _names.mount,
-      );
+      (_focusCompositeErrors(
+        isSpecificName ? blockRecords : [..._composites.values()],
+        isSpecificName ? fieldNames : [..._composites.keys()],
+      ) ||
+        iterateFieldsByAction(
+          _fields,
+          _focusInput,
+          name ? fieldNames : _names.mount,
+        ));
 
     return validationResult;
   };
@@ -1793,6 +2542,7 @@ export function createFormControl<
       targetFormState.errors,
       name,
     );
+    const record = _composites.get(name);
 
     return {
       invalid: !!error,
@@ -1800,6 +2550,7 @@ export function createFormControl<
       error,
       isValidating: !!get(targetFormState.validatingFields, name),
       isTouched: !!get(targetFormState.touchedFields, name),
+      draftStatus: record ? record.status : 'value',
     };
   };
 
@@ -1975,6 +2726,9 @@ export function createFormControl<
       ? (convertToArrayPayload(name) as InternalFieldName[])
       : [..._names.mount];
     const fieldNames = new Set(requestedNames);
+    // An explicit unregister (or shouldUnregister unmount) drops the logical
+    // field and its draft; a non-unregistering unmount (no name) retains it.
+    const unmountDropsComposite = !!name || !!_options.shouldUnregister;
     if (name) {
       for (const fieldName of _names.mount) {
         if (
@@ -2006,6 +2760,31 @@ export function createFormControl<
       !_options.shouldUnregister &&
         !options.keepDefaultValue &&
         unset(_defaultValues, fieldName);
+
+      // An unmount that keeps values (shouldUnregister=false) must retain an
+      // unfinished draft so a later remount restores it; a real unregister
+      // drops the logical field, its draft and its canonical value.
+      if (_composites.has(fieldName) && !name) {
+        if (!unmountDropsComposite) {
+          _refreshCompositeDirty();
+          _subjects.composite.next({
+            name: fieldName,
+            revision: _compositeRevision,
+          });
+        } else {
+          _composites.delete(fieldName);
+          _subjects.composite.next({
+            name: fieldName,
+            revision: _compositeRevision,
+          });
+        }
+      } else if (_composites.has(fieldName)) {
+        _composites.delete(fieldName);
+        _subjects.composite.next({
+          name: fieldName,
+          revision: _compositeRevision,
+        });
+      }
     }
 
     if (!options.keepError) {
@@ -2169,7 +2948,11 @@ export function createFormControl<
   const _focusError = () =>
     _options.shouldFocusError &&
     !_options.shouldUseNativeValidation &&
-    iterateFieldsByAction(_fields, _focusInput, _names.mount);
+    (_focusCompositeErrors(
+      [..._composites.values()],
+      [..._composites.keys()],
+    ) ||
+      iterateFieldsByAction(_fields, _focusInput, _names.mount));
 
   const _disableForm = (disabled?: boolean) => {
     if (isBoolean(disabled)) {
@@ -2218,6 +3001,7 @@ export function createFormControl<
       });
 
       const resetCallId = _resetCallId;
+      const compositeRevisionBeforeSubmit = _compositeRevision;
       const onSubmitError = (error: unknown): never => {
         if (resetCallId === _resetCallId) {
           _subjects.state.next({ isSubmitting: false });
@@ -2261,6 +3045,18 @@ export function createFormControl<
         _formState.errors = { ..._formState.errors };
       }
 
+      // An unfinished or invalid draft means the retained canonical value
+      // does not represent what the user has typed: never let a submit pass,
+      // even if a resolver accepted the older canonical value.
+      let blockedComposite = false;
+      if (resetCallId === _resetCallId) {
+        _syncCompositeValidationErrors();
+        blockedComposite =
+          _compositeBlocksRecords().length > 0 ||
+          _compositeRevisionsChangedSince(compositeRevisionBeforeSubmit);
+        _formState.errors = { ..._formState.errors };
+      }
+
       if (
         _names.disabled.size &&
         (isObject(fieldValues) || Array.isArray(fieldValues))
@@ -2270,7 +3066,7 @@ export function createFormControl<
         }
       }
 
-      if (isEmptyObject(_formState.errors)) {
+      if (isEmptyObject(_formState.errors) && !blockedComposite) {
         _subjects.state.next({
           errors: {},
         });
@@ -2300,7 +3096,9 @@ export function createFormControl<
           isSubmitted: true,
           isSubmitting: false,
           isSubmitSuccessful:
-            isEmptyObject(_formState.errors) && !onValidFailed,
+            isEmptyObject(_formState.errors) &&
+            !blockedComposite &&
+            !onValidFailed,
           submitCount: _formState.submitCount + 1,
           errors: _formState.errors,
         });
@@ -2327,6 +3125,51 @@ export function createFormControl<
     );
 
   const resetField: UseFormResetField<TFieldValues> = (name, options = {}) => {
+    const composite = _composites.get(name);
+
+    if (composite) {
+      const nextCanonical = isUndefined(options.defaultValue)
+        ? cloneObject(get(_defaultValues, name))
+        : options.defaultValue;
+
+      if (!isUndefined(options.defaultValue)) {
+        set(_defaultValues, name, cloneObject(options.defaultValue));
+      }
+
+      setValue(name, nextCanonical);
+
+      composite.draft = _encodeToDraft(composite, nextCanonical);
+      composite.status = 'value';
+      composite.errors = undefined;
+      composite.revision = _bumpCompositeRevision();
+      composite.lastCanonical = cloneObject(nextCanonical);
+      composite.encodedDefault = _encodeToDraft(
+        composite,
+        get(_defaultValues, name),
+      );
+      composite.defaultCanonical = cloneObject(get(_defaultValues, name));
+
+      if (!options.keepTouched) {
+        unset(_formState.touchedFields, name);
+      }
+      if (!options.keepDirty) {
+        unset(_formState.dirtyFields, name);
+        _formState.isDirty = _getDirty();
+      }
+
+      _applyCompositeError(composite);
+      _refreshCompositeDirty();
+      _subjects.composite.next({
+        name,
+        revision: composite.revision,
+      });
+      _subjects.state.next({
+        ..._formState,
+        name,
+      });
+      return;
+    }
+
     if (get(_fields, name)) {
       _updateValidatingFields([name]);
 
@@ -2369,6 +3212,52 @@ export function createFormControl<
     keepStateOptions = {},
   ) => {
     _resetCallId++;
+    _isResettingValues = true;
+    try {
+      _resetCore(formValues, keepStateOptions);
+    } finally {
+      _isResettingValues = false;
+    }
+  };
+
+  const _resetCompositeDrafts = (options: {
+    keepValues?: boolean;
+    keepDirtyValues?: boolean;
+  }) => {
+    for (const record of _composites.values()) {
+      const preserveDraft =
+        options.keepValues || (options.keepDirtyValues && record.dirty);
+
+      record.encodedDefault = _encodeToDraft(
+        record,
+        get(_defaultValues, record.name),
+      );
+      record.defaultCanonical = cloneObject(get(_defaultValues, record.name));
+
+      if (preserveDraft) {
+        continue;
+      }
+
+      const canonical = get(
+        _formValues,
+        record.name,
+        get(_defaultValues, record.name),
+      );
+
+      record.draft = _encodeToDraft(record, canonical);
+      record.status = 'value';
+      record.errors = undefined;
+      record.revision = _bumpCompositeRevision();
+      record.lastCanonical = cloneObject(canonical);
+    }
+
+    _refreshCompositeDirty();
+  };
+
+  const _resetCore: UseFormReset<TFieldValues> = (
+    formValues,
+    keepStateOptions = {},
+  ) => {
     const updatedValues = formValues ? cloneObject(formValues) : _defaultValues;
     const cloneUpdatedValues = cloneObject(updatedValues);
     const isEmptyResetValues = isEmptyObject(formValues);
@@ -2571,6 +3460,16 @@ export function createFormControl<
       isSubmitting: false,
       defaultValues: _defaultValues as FormState<TFieldValues>['defaultValues'],
     });
+
+    // Fragment drafts are rebuilt (or kept) from the new defaults; the
+    // caller-facing keep options decide which drafts survive.
+    _resetCompositeDrafts(keepStateOptions);
+    _subjects.composite.next({ revision: _compositeRevision });
+    _subjects.state.next({
+      isDirty: _formState.isDirty,
+      dirtyFields: _formState.dirtyFields,
+      errors: _formState.errors,
+    });
   };
 
   const reset: UseFormReset<TFieldValues> = (formValues, keepStateOptions) =>
@@ -2687,6 +3586,7 @@ export function createFormControl<
       _disableForm,
       _subjects,
       _proxyFormState,
+      _composite: _compositeRegistry,
       get _fields() {
         return _fields;
       },
