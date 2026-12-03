@@ -11,6 +11,8 @@
 
 DRAGONBONES_NAMESPACE_BEGIN
 
+unsigned Armature::_nextLifetime = 0;
+
 bool Armature::_onSortSlots(Slot* a, Slot* b)
 {
     return a->_zOrder < b->_zOrder ? true : false;
@@ -43,6 +45,11 @@ void Armature::_onClear()
         action->returnToPool();
     }
 
+    for (const auto state : _checkpointDetachedStates)
+    {
+        state->returnToPool();
+    }
+
     if(_animation != nullptr)
     {
         _animation->returnToPool();
@@ -67,6 +74,11 @@ void Armature::_onClear()
     _zOrderDirty = false;
     _flipX = false;
     _flipY = false;
+    _checkpointBusy = 0;
+    _advanceDepth = 0;
+    _checkpointLifetime = 0;
+    _checkpointUncached = false;
+    _checkpointDetachedStates.clear();
     _cacheFrameIndex = -1;
     _bones.clear();
     _slots.clear();
@@ -166,6 +178,11 @@ void Armature::init(ArmatureData *armatureData, IArmatureProxy* proxy, void* dis
         return;
     }
 
+    // Every pooled instance gets a fresh lifetime id, so a checkpoint from a
+    // previous occupant of the same address can never be restored.
+    _checkpointLifetime = ++_nextLifetime;
+    _checkpointBusy = 0;
+    _advanceDepth = 0;
     _armatureData = armatureData;
     _animation = BaseObject::borrowObject<Animation>();
     _proxy = proxy;
@@ -197,6 +214,15 @@ void Armature::advanceTime(float passedTime)
 
     const auto prevCacheFrameIndex = _cacheFrameIndex;
 
+    // Guarded so checkpoints can reject capture/restore made from inside this
+    // update (including the proxy's dbUpdate callback).
+    struct AdvanceDepthGuard
+    {
+        int& depth;
+        explicit AdvanceDepthGuard(int& value) : depth(value) { ++depth; }
+        ~AdvanceDepthGuard() { --depth; }
+    } advanceDepthGuard(_advanceDepth);
+
     // Update animation.
     _animation->advanceTime(passedTime);
 
@@ -207,17 +233,20 @@ void Armature::advanceTime(float passedTime)
         std::sort(_slots.begin(), _slots.end(), Armature::_onSortSlots);
     }
 
-    // Update bones and slots.
-    if (_cacheFrameIndex < 0 || _cacheFrameIndex != prevCacheFrameIndex)
+    // Update bones and slots. A restored instance always walks the uncached
+    // path so stale cached frame indices cannot hide the restored pose and
+    // shared frame storage is never written by this instance.
+    const auto effectiveCacheFrameIndex = _checkpointUncached ? -1 : _cacheFrameIndex;
+    if (effectiveCacheFrameIndex < 0 || effectiveCacheFrameIndex != prevCacheFrameIndex)
     {
         for (const auto bone : _bones)
         {
-            bone->update(_cacheFrameIndex);
+            bone->update(effectiveCacheFrameIndex);
         }
 
         for (const auto slot : _slots)
         {
-            slot->update(_cacheFrameIndex);
+            slot->update(effectiveCacheFrameIndex);
         }
     }
 

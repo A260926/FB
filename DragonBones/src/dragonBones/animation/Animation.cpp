@@ -113,6 +113,14 @@ void Animation::advanceTime(float passedTime)
     }
 
     const auto animationStateCount = _animationStates.size();
+    // A restored instance evaluates privately and uncached. It keeps its own
+    // continuous timeline, never reads nor writes shared frame storage, and a
+    // stale cached frame index can therefore never hide its restored pose.
+    const auto checkpointUncached = _armature->_checkpointUncached;
+    if (checkpointUncached)
+    {
+        _armature->_cacheFrameIndex = -1;
+    }
     if (animationStateCount == 1)
     {
         const auto animationState = _animationStates[0];
@@ -121,12 +129,13 @@ void Animation::advanceTime(float passedTime)
             _armature->_dragonBones->bufferObject(animationState);
             _animationStates.clear();
             _lastAnimationState = nullptr;
+            _armature->_cacheFrameIndex = -1;
         }
         else
         {
             const auto animationData = animationState->_animationData;
-            const auto cacheFrameRate = animationData->cacheFrameRate;
-            if (_animationDirty && cacheFrameRate > 0.0f) // Update cachedFrameIndices.
+            const auto cacheFrameRate = checkpointUncached ? 0.0f : animationData->cacheFrameRate;
+            if (_animationDirty && cacheFrameRate > 0.0f && !checkpointUncached) // Update cachedFrameIndices.
             {
                 _animationDirty = false;
 
@@ -156,6 +165,11 @@ void Animation::advanceTime(float passedTime)
             }
 
             animationState->advanceTime(passedTime, cacheFrameRate);
+
+            if (checkpointUncached)
+            {
+                _armature->_cacheFrameIndex = -1;
+            }
         }
     }
     else if (animationStateCount > 1)

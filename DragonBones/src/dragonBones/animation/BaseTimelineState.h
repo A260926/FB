@@ -33,6 +33,8 @@ DRAGONBONES_NAMESPACE_BEGIN
 class TimelineState : public BaseObject
 {
     ABSTRACT_CLASS(TimelineState)
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
 
 protected:
     /**
@@ -94,6 +96,7 @@ public:
 class TweenTimelineState : public TimelineState
 {
     ABSTRACT_CLASS(TweenTimelineState)
+    friend class AnimationCheckpointImpl;
 
 private:
     inline static float _getEasingValue(TweenType tweenType, float progress, float easing)
@@ -157,6 +160,7 @@ protected:
 class BoneTimelineState : public TweenTimelineState
 {
     ABSTRACT_CLASS(BoneTimelineState)
+    friend class AnimationCheckpointImpl;
 
 public:
     Bone* bone;
@@ -174,6 +178,7 @@ public:
 class SlotTimelineState : public TweenTimelineState
 {
     ABSTRACT_CLASS(SlotTimelineState)
+    friend class AnimationCheckpointImpl;
 
 public:
     Slot* slot;
@@ -187,6 +192,7 @@ protected:
 class ConstraintTimelineState : public TweenTimelineState
 {
     ABSTRACT_CLASS(ConstraintTimelineState)
+    friend class AnimationCheckpointImpl;
 
 public:
     Constraint* constraint;

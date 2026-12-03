@@ -42,7 +42,10 @@ DRAGONBONES_NAMESPACE_BEGIN
  */
 class TransformObject : public BaseObject
 {
-    ABSTRACT_CLASS(TransformObject);
+    ABSTRACT_CLASS(TransformObject)
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 
 protected:
     static Matrix _helpMatrix;

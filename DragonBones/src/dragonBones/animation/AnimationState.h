@@ -44,6 +44,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class AnimationState : public BaseObject
 {
     BIND_CLASS_TYPE_B(AnimationState);
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 
 private:
     enum class BaseTimelineType {
@@ -205,6 +208,12 @@ public:
      * @internal
      */
     int _playheadState;
+    /**
+     * @internal
+     * - Set on states rebuilt by AnimationCheckpoint. Such a state evaluates
+     * its timelines without reading or writing the shared frame cache.
+     */
+    bool _checkpointIgnoreCache;
     /**
      * -1: Fade in, 0: Fade complete, 1: Fade out;
      * @internal

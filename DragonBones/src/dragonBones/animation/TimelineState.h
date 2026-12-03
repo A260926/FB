@@ -120,6 +120,7 @@ protected:
 class SlotColorTimelineState : public SlotTimelineState
 {
     BIND_CLASS_TYPE_B(SlotColorTimelineState);
+    friend class AnimationCheckpointImpl;
 
 private:
     bool _dirty;
@@ -159,6 +160,7 @@ public:
 class DeformTimelineState : public SlotTimelineState
 {
     BIND_CLASS_TYPE_A(DeformTimelineState);
+    friend class AnimationCheckpointImpl;
 
 public:
     unsigned vertexOffset;
@@ -190,6 +192,7 @@ public:
 class IKConstraintTimelineState : public ConstraintTimelineState 
 {
     BIND_CLASS_TYPE_A(IKConstraintTimelineState);
+    friend class AnimationCheckpointImpl;
 
 private:
     float _current;

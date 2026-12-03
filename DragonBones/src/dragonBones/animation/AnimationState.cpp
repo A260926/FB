@@ -58,6 +58,7 @@ void AnimationState::_onClear()
 
     _timelineDirty = 2;
     _playheadState = 0;
+    _checkpointIgnoreCache = false;
     _fadeState = -1;
     _subFadeState = -1;
     _position = 0.0f;
@@ -513,6 +514,14 @@ void AnimationState::init(Armature* parmature, AnimationData* panimationData, An
 
 void AnimationState::advanceTime(float passedTime, float cacheFrameRate)
 {
+    // A restored state evaluates privately. A zero-length step must leave the
+    // restored pose, timelines and fade bookkeeping untouched, so the state a
+    // caller inspects immediately after restore is stable.
+    if (_checkpointIgnoreCache && passedTime == 0.0f)
+    {
+        return;
+    }
+
     // Update fade time.
     if (_fadeState != 0 || _subFadeState != 0) 
     {
@@ -546,7 +555,12 @@ void AnimationState::advanceTime(float passedTime, float cacheFrameRate)
         return;
     }
 
-    const auto isCacheEnabled = _fadeState == 0 && cacheFrameRate > 0.0f;
+    // A restored state (and any state of a checkpoint-restored armature)
+    // evaluates its timelines privately: it must never read or write the
+    // shared frame cache, so a stale cached frame index can never hide the
+    // restored pose.
+    const auto isCacheEnabled =
+        _fadeState == 0 && cacheFrameRate > 0.0f && !_checkpointIgnoreCache && !_armature->_checkpointUncached;
     auto isUpdateTimeline = true;
     auto isUpdateBoneTimeline = true;
     auto time = _time;
@@ -568,7 +582,7 @@ void AnimationState::advanceTime(float passedTime, float cacheFrameRate)
         _zOrderTimeline->update(time);
     }
 
-    if (isCacheEnabled) // Update cache.
+    if (isCacheEnabled) // Cache time index.
     {
         const auto cacheFrameIndex = (unsigned)(_actionTimeline->currentTime * cacheFrameRate); // uint
         if ((unsigned)_armature->_cacheFrameIndex == cacheFrameIndex) // Same cache.

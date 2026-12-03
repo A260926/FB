@@ -101,3 +101,6 @@ Cocos2DX_3.x/Demos/bin
 
 # ignore egret
 egret
+
+# Task support build output
+.task_build/

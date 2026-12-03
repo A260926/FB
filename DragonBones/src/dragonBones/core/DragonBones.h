@@ -379,6 +379,8 @@ class Rectangle;
 
 class BaseObject;
 
+class AnimationCheckpoint;
+class AnimationCheckpointImpl;
 class UserData;
 class ActionData;
 class DragonBonesData;
@@ -447,9 +449,12 @@ class BuildArmaturePackage;
 /**
  * @private
  */
-class DragonBones 
+class DragonBones
 {
     DRAGONBONES_DISALLOW_COPY_AND_ASSIGN(DragonBones)
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 
 public:
     static const std::string VEISION;
@@ -464,6 +469,12 @@ private:
     std::vector<EventObject*> _events;
     WorldClock* _clock;
     IEventDispatcher* _eventManager;
+    /**
+     * - Non-zero while the pending event queue is being dispatched. Checkpoint
+     * capture/restore must not run from inside an event callback.
+     * @internal
+     */
+    int _eventDispatchDepth;
 
 public:
     DragonBones(IEventDispatcher* eventManager);

@@ -50,6 +50,11 @@ DRAGONBONES_NAMESPACE_BEGIN
 class Armature : public virtual IAnimatable, public BaseObject
 {
     BIND_CLASS_TYPE_B(Armature);
+    friend class Animation;
+    friend class AnimationState;
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 
 private:
     static bool _onSortSlots(Slot* a, Slot* b);
@@ -82,6 +87,12 @@ public:
     int _cacheFrameIndex;
     /**
      * @internal
+     * - Lifetime token assigned when the armature is initialized. A checkpoint
+     * captured from a previous lifetime of the same pooled address is stale.
+     */
+    unsigned _checkpointLifetime;
+    /**
+     * @internal
      */
     ArmatureData* _armatureData;
     /**
@@ -108,6 +119,33 @@ protected:
     bool _zOrderDirty;
     bool _flipX;
     bool _flipY;
+    /**
+     * - Non-zero while a checkpoint capture/restore owns this armature; a
+     * nested capture/restore or callback re-entry must fail instead of
+     * corrupting the half-restored pose.
+     * @internal
+     */
+    int _checkpointBusy;
+    /**
+     * - Non-zero while {@link advanceTime} (and therefore event callbacks)
+     * runs for this armature. Capture/restore outside that window only.
+     * @internal
+     */
+    int _advanceDepth;
+    /**
+     * - Set after a successful checkpoint restore. Such an instance walks its
+     * own private, uncached evaluation path: it never reads or writes the
+     * shared frame cache, so stale cached frame indices cannot hide the
+     * restored pose or leak into instances that share the same data.
+     * @internal
+     */
+    bool _checkpointUncached;
+    /**
+     * - States rebuilt only so pending events can reference a real
+     * AnimationState. Not part of the active blending set.
+     * @internal
+     */
+    std::vector<AnimationState*> _checkpointDetachedStates;
     std::vector<Bone*> _bones;
     std::vector<Slot*> _slots;
     std::vector<EventObject*> _actions;
@@ -116,6 +154,9 @@ protected:
     void* _display;
     WorldClock* _clock;
     void* _replacedTexture;
+
+private:
+    static unsigned _nextLifetime;
 
 public:
     Armature() :

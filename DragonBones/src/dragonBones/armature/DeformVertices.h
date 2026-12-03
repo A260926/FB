@@ -33,6 +33,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class DeformVertices : public BaseObject
 {
     BIND_CLASS_TYPE_A(DeformVertices);
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 
 public:
     bool verticesDirty;

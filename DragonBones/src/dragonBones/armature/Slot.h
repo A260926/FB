@@ -55,6 +55,9 @@ DRAGONBONES_NAMESPACE_BEGIN
  */
 class Slot : public TransformObject
 {
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 public:
     /**
      * - Displays the animated state or mixed group name controlled by the object, set to null to be controlled by all animation states.

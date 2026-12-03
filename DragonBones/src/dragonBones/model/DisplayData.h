@@ -57,6 +57,7 @@ public:
 class DisplayData : public BaseObject
 {
     ABSTRACT_CLASS(DisplayData)
+    friend class AnimationCheckpointImpl;
 
 public:
     DisplayType type;

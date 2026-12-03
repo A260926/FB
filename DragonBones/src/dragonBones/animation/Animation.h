@@ -43,6 +43,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class Animation final : public BaseObject
 {
     BIND_CLASS_TYPE_B(Animation);
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 
 public:
     /**
@@ -68,6 +71,7 @@ private:
     Armature* _armature;
     AnimationConfig* _animationConfig;
     AnimationState* _lastAnimationState;
+
 
 public:
     Animation() :

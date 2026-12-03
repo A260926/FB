@@ -18,7 +18,8 @@ DragonBones::DragonBones(IEventDispatcher* eventManager) :
     _events(),
     _objects(),
     _clock(nullptr),
-    _eventManager(eventManager)
+    _eventManager(eventManager),
+    _eventDispatchDepth(0)
 {
     _clock = new WorldClock();
     _eventManager = eventManager;
@@ -48,6 +49,15 @@ void DragonBones::advanceTime(float passedTime)
 
     if (!_events.empty())
     {
+        // Mark the dispatch window so checkpoints reject re-entry from inside
+        // an event callback, even if that callback throws.
+        struct DispatchDepthGuard
+        {
+            int& depth;
+            explicit DispatchDepthGuard(int& value) : depth(value) { ++depth; }
+            ~DispatchDepthGuard() { --depth; }
+        } dispatchDepthGuard(_eventDispatchDepth);
+
         for (std::size_t i = 0; i < _events.size(); ++i)
         {
             const auto eventObject = _events[i];

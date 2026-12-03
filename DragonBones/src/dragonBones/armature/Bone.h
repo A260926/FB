@@ -50,6 +50,9 @@ DRAGONBONES_NAMESPACE_BEGIN
 class Bone final : public TransformObject
 {
     BIND_CLASS_TYPE_A(Bone);
+    friend class AnimationCheckpoint;
+    friend class AnimationCheckpointImpl;
+    friend struct AnimationCheckpointTestAccess;
 
 public:
     /**
