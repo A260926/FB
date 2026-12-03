@@ -139,6 +139,14 @@ function inputHandler(manager, eventType, input) {
     // compute scale, rotation etc
     computeInputData(manager, input);
 
+    // A new touch group starts at its first pointer. The manager pins the
+    // recognition-graph snapshot and generation here, before any recognizer
+    // runs, so every recognizer and every late timer of this group shares one
+    // rule set.
+    if (isFirst && manager.beginTouchGroup) {
+        manager.beginTouchGroup(input);
+    }
+
     // emit secret event
     manager.emit('hammer.input', input);
 

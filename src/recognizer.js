@@ -203,14 +203,81 @@ Recognizer.prototype = {
      * Check that all the require failure recognizers has failed,
      * if true, it emits a gesture event,
      * otherwise, setup the state to FAILED.
+     *
+     * When the manager runs in recognition-graph mode the dependency check
+     * is delegated to the manager, so emissions can be held pending until a
+     * directed requirement explicitly fails.
      * @param {Object} input
      */
     tryEmit: function(input) {
+        if (this.manager && typeof this.manager.usesRecognitionGraph === 'function' &&
+                this.manager.usesRecognitionGraph()) {
+            return this.manager.tryEmitWithGraph(this, input);
+        }
         if (this.canEmit()) {
             return this.emit(input);
         }
         // it's failing anyway
         this.state = STATE_FAILED;
+    },
+
+    /**
+     * Schedule a timer-bound state change for the touch group the recognizer
+     * is currently in. The callback captures that group's generation, so a
+     * late tap/press timer from an older group can never apply to a newer
+     * recognition graph or touch group.
+     *
+     * @param {Const} state the state to set when the timer fires
+     * @param {Number} timeout
+     * @returns {*} timer handle
+     */
+    timerState: function(state, timeout) {
+        var self = this;
+        var manager = this.manager;
+        var graphMode = !!(manager && typeof manager.usesRecognitionGraph === 'function' &&
+            manager.usesRecognitionGraph());
+
+        // legacy behavior is untouched: the timer callback applies regardless
+        if (!graphMode) {
+            this._timer = setTimeoutContext(function() {
+                self.state = state;
+                if (state & STATE_RECOGNIZED) {
+                    self.tryEmit();
+                }
+            }, timeout, self);
+            return this._timer;
+        }
+
+        var generation = manager.sessionGeneration;
+
+        this._timer = setTimeoutContext(function() {
+            // the manager was destroyed, or this recognizer was moved to
+            // another manager, while the timer was pending
+            if (self.manager !== manager || manager._destroyed) {
+                return;
+            }
+            // the touch group that scheduled the timer has already ended,
+            // so the callback must not apply to a newer group or graph
+            if (manager.sessionGeneration !== generation) {
+                return;
+            }
+
+            // a recognizer removed from this manager must not fire either
+            if (manager.recognizers && inArray(manager.recognizers, self) === -1) {
+                return;
+            }
+
+            self.state = state;
+
+            if (state & STATE_RECOGNIZED) {
+                self.tryEmit();
+            } else {
+                // delayed explicit failure evidence for this group; the
+                // manager releases the emissions waiting for it
+                manager.recognitionFailed(self);
+            }
+        }, timeout, self);
+        return this._timer;
     },
 
     /**
@@ -250,6 +317,9 @@ Recognizer.prototype = {
         }
 
         this.state = this.process(inputDataClone);
+
+        // explicit failure evidence for the recognition graph happens in the
+        // manager's recognize cycle (final input only); timers use timerState.
 
         // the recognizer has recognized a gesture
         // so trigger an event

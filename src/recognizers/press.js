@@ -42,10 +42,9 @@ inherit(PressRecognizer, Recognizer, {
             this.reset();
         } else if (input.eventType & INPUT_START) {
             this.reset();
-            this._timer = setTimeoutContext(function() {
-                this.state = STATE_RECOGNIZED;
-                this.tryEmit();
-            }, options.time, this);
+            // delayed recognition for the current touch group; timerState
+            // drops the callback when that group ended or the manager died
+            this.timerState(STATE_RECOGNIZED, options.time);
         } else if (input.eventType & INPUT_END) {
             this.reset();
             return STATE_RECOGNIZED;

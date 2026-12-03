@@ -83,10 +83,9 @@ inherit(TapRecognizer, Recognizer, {
                 if (!this.hasRequireFailures()) {
                     return STATE_RECOGNIZED;
                 } else {
-                    this._timer = setTimeoutContext(function() {
-                        this.state = STATE_RECOGNIZED;
-                        this.tryEmit();
-                    }, options.interval, this);
+                    // the timer belongs to the touch group that scheduled it;
+                    // timerState drops the callback when that group is gone
+                    this.timerState(STATE_RECOGNIZED, options.interval);
                     return STATE_BEGAN;
                 }
             }
@@ -95,9 +94,9 @@ inherit(TapRecognizer, Recognizer, {
     },
 
     failTimeout: function() {
-        this._timer = setTimeoutContext(function() {
-            this.state = STATE_FAILED;
-        }, this.options.interval, this);
+        // delayed failure evidence; timerState only applies it to the touch
+        // group that scheduled it, never to a later group.
+        this.timerState(STATE_FAILED, this.options.interval);
         return STATE_FAILED;
     },
 
