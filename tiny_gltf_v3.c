@@ -4273,3 +4273,1738 @@ TINYGLTF3_API void tg3_writer_destroy(tg3_writer *w) {
     tg3json_value_free(&w->root);
     TINYGLTF3_FREE(w);
 }
+
+/* ######################################################################
+ * # Section: tg3_mirror_x — bake an X-axis reflection into a model
+ * ###################################################################### */
+
+/*
+ * Reflection basis: R = diag(-1, 1, 1), the mirror across the YZ plane
+ * (asset coordinate X is negated). R is symmetric, orthogonal and
+ * self-inverse (R^-1 = R) with determinant -1.
+ *
+ * The transform bakes R into every spatial datum instead of putting a
+ * negative scale on a root node, so face culling and tangent-space
+ * normal maps stay consistent after winding reversal:
+ *
+ *   vectors (POSITION/NORMAL/morph deltas/translation keys)
+ *       v' = R v                         -> flip component 0
+ *   tangent vec4 (tx,ty,tz,w)
+ *       t' = R t, w' = -w               -> flip components 0 and 3
+ *   quaternion (x,y,z,w)
+ *       q' = (x, -y, -z, w)             -> flip components 1 and 2
+ *       which satisfies Q(q') = R Q(q) R
+ *   4x4 matrices stored column-major (node matrix, inverse bind)
+ *       M' = R M R                      -> flip storage slots
+ *                                           {1,2,3,4,8,12}
+ *   triangle indices
+ *       swap the first and third index of every [a,b,c] triangle,
+ *       reversing winding so the rewound front faces match the
+ *       reflected normals.
+ *
+ * Every data operation is a component sign flip or an index permutation,
+ * so the transform is exact and involutive: mirroring twice restores the
+ * same bytes and matrices. Quaternion keyframes and CUBICSPLINE
+ * derivatives receive the identical linear map; nothing is normalized
+ * and no keyframe is canonicalized for the q ~ -q double cover.
+ */
+
+#define TG3__MIRROR_MASK_R3 ((uint16_t)0x0001u) /* flip vec3 component 0 */
+#define TG3__MIRROR_MASK_T4 ((uint16_t)0x0009u) /* tangent: flip 0 and 3 */
+#define TG3__MIRROR_MASK_Q4 ((uint16_t)0x0006u) /* quaternion: flip 1 and 2 */
+#define TG3__MIRROR_MASK_C4 ((uint16_t)0x111Eu) /* mat4 conjugate slots */
+
+TINYGLTF3_API void tg3_mirror_options_init(tg3_mirror_options *options) {
+    if (options) TINYGLTF3_MEMSET(options, 0, sizeof(*options));
+}
+
+/* Report a mirror diagnostic. Messages are duplicated into the model
+ * arena when one is available (same lifetime convention as parse
+ * diagnostics); otherwise they are allocated with the library allocator
+ * and stay valid until the error stack is destroyed. `path` must be a
+ * string literal or NULL because error entries do not copy it. */
+static void tg3__mirror_report(tg3_error_stack *es, tg3_arena *arena,
+                               tg3_error_code code, const char *path,
+                               const char *fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    int n;
+    const char *msg;
+    char *dup;
+    if (!es) return;
+    va_start(ap, fmt);
+    n = tg3__vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n < 0) n = 0;
+    if ((size_t)n >= sizeof(buf)) n = (int)sizeof(buf) - 1;
+    msg = buf;
+    dup = NULL;
+    if (arena) {
+        dup = tg3__arena_strdup(arena, buf, (size_t)n);
+    } else {
+        dup = (char *)TINYGLTF3_MALLOC((size_t)n + 1u);
+        if (dup) {
+            TINYGLTF3_MEMCPY(dup, buf, (size_t)n);
+            dup[n] = '\0';
+        }
+    }
+    if (dup) msg = dup;
+    tg3__error_push(es, TG3_SEVERITY_ERROR, code, msg, path, -1);
+}
+
+/* Compression / non-core structures that the sign-flip transform cannot
+ * represent correctly. KHR_texture_basisu only compresses images, which
+ * are untouched by the mirror and are preserved by the clone, so it is
+ * intentionally not listed. */
+static int tg3__mirror_ext_blocked_name(const tg3_str *name) {
+    static const char *const kBlocked[] = {
+        "KHR_draco_mesh_compression",
+        "EXT_meshopt_compression",
+        "EXT_mesh_gpu_instancing",
+        "KHR_animation_pointer",
+        NULL
+    };
+    uint32_t i;
+    if (!name || !name->data || name->len == 0) return 0;
+    for (i = 0; kBlocked[i] != NULL; ++i) {
+        size_t L = TINYGLTF3_STRLEN(kBlocked[i]);
+        if (name->len == (uint32_t)L &&
+            TINYGLTF3_MEMCMP(name->data, kBlocked[i], L) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static tg3_error_code tg3__mirror_check_extras(tg3_error_stack *es,
+                                               tg3_arena *arena,
+                                               const tg3_extras_ext *e,
+                                               const char *where) {
+    uint32_t i;
+    if (!e) return TG3_OK;
+    for (i = 0; i < e->extensions_count; ++i) {
+        if (tg3__mirror_ext_blocked_name(&e->extensions[i].name)) {
+            tg3__mirror_report(es, arena, TG3_ERR_TRANSFORM_UNSUPPORTED, where,
+                               "tg3_mirror_x: unsupported extension '%.*s' at %s "
+                               "(compressed geometry, GPU instancing or animation "
+                               "pointer targets cannot be mirrored by this transform)",
+                               (int)e->extensions[i].name.len,
+                               e->extensions[i].name.data, where);
+            return TG3_ERR_TRANSFORM_UNSUPPORTED;
+        }
+    }
+    return TG3_OK;
+}
+
+static int tg3__mirror_str_eq_cstr(const tg3_str *s, const char *lit) {
+    size_t L;
+    if (!s || !lit) return 0;
+    L = TINYGLTF3_STRLEN(lit);
+    return s->len == (uint32_t)L &&
+           (L == 0 || TINYGLTF3_MEMCMP(s->data, lit, L) == 0);
+}
+
+/* ---- Little-endian accessor payload codec (glTF buffer byte order) ---- */
+
+static uint64_t tg3__mirror_read_index_le(const uint8_t *p, int32_t ct) {
+    switch (ct) {
+        case TG3_COMPONENT_TYPE_UNSIGNED_BYTE:
+            return (uint64_t)p[0];
+        case TG3_COMPONENT_TYPE_UNSIGNED_SHORT:
+            return (uint64_t)p[0] | ((uint64_t)p[1] << 8);
+        case TG3_COMPONENT_TYPE_UNSIGNED_INT:
+            return (uint64_t)p[0] | ((uint64_t)p[1] << 8) |
+                   ((uint64_t)p[2] << 16) | ((uint64_t)p[3] << 24);
+        default:
+            return 0;
+    }
+}
+
+static void tg3__mirror_write_index_le(uint8_t *p, int32_t ct, uint64_t v) {
+    switch (ct) {
+        case TG3_COMPONENT_TYPE_UNSIGNED_BYTE:
+            p[0] = (uint8_t)v;
+            break;
+        case TG3_COMPONENT_TYPE_UNSIGNED_SHORT:
+            p[0] = (uint8_t)(v & 0xFFu);
+            p[1] = (uint8_t)((v >> 8) & 0xFFu);
+            break;
+        case TG3_COMPONENT_TYPE_UNSIGNED_INT:
+            p[0] = (uint8_t)(v & 0xFFu);
+            p[1] = (uint8_t)((v >> 8) & 0xFFu);
+            p[2] = (uint8_t)((v >> 16) & 0xFFu);
+            p[3] = (uint8_t)((v >> 24) & 0xFFu);
+            break;
+        default:
+            break;
+    }
+}
+
+/* Flip the sign bit of one little-endian float32 word in place. This is
+ * the exact negation of the decoded value (including signed zero/NaN). */
+static void tg3__mirror_flip_f32_sign_le(uint8_t *f4) { f4[3] ^= (uint8_t)0x80u; }
+
+/* Position of the first element of an accessor's dense base payload.
+ * The span struct stores a const pointer; mutation callers cast the
+ * returned bytes away from const (the cloned model owns writable arena
+ * memory). */
+static const uint8_t *tg3__mirror_accessor_base(const tg3_model *m,
+                                                const tg3_accessor *a) {
+    const tg3_buffer_view *bv;
+    const tg3_buffer *b;
+    if (a->buffer_view < 0 || (uint32_t)a->buffer_view >= m->buffer_views_count)
+        return NULL;
+    bv = &m->buffer_views[a->buffer_view];
+    if (bv->buffer < 0 || (uint32_t)bv->buffer >= m->buffers_count) return NULL;
+    b = &m->buffers[bv->buffer];
+    if (!b->data.data) return NULL;
+    return b->data.data + bv->byte_offset + a->byte_offset;
+}
+
+static int tg3__mirror_span_in_buffer(const tg3_model *m, int32_t buf_idx,
+                                      uint64_t off, uint64_t len) {
+    const tg3_buffer *b;
+    uint64_t end;
+    if (buf_idx < 0 || (uint32_t)buf_idx >= m->buffers_count) return 0;
+    b = &m->buffers[buf_idx];
+    if (!b->data.data) return 0;
+    if (tg3__u64_add_overflow(off, len, &end) || end > b->data.count) return 0;
+    return 1;
+}
+
+/* Verify the strided dense element region of an accessor lies inside its
+ * backing buffer. */
+static int tg3__mirror_accessor_region_ok(const tg3_model *m,
+                                          const tg3_accessor *a) {
+    const tg3_buffer_view *bv;
+    int32_t cs, nc, stride;
+    uint64_t span, off;
+    if (a->buffer_view < 0) return 1; /* no dense base (sparse-only) */
+    if ((uint32_t)a->buffer_view >= m->buffer_views_count) return 0;
+    bv = &m->buffer_views[a->buffer_view];
+    cs = tg3_component_size(a->component_type);
+    nc = tg3_num_components(a->type);
+    if (cs <= 0 || nc <= 0) return 0;
+    stride = tg3_accessor_byte_stride(a, bv);
+    if (stride < cs * nc) return 0;
+    if (a->count == 0) return 1;
+    if (tg3__u64_mul_overflow((uint64_t)(a->count - 1u), (uint64_t)stride, &span))
+        return 0;
+    span += (uint64_t)cs * (uint64_t)nc;
+    if (tg3__u64_add_overflow(bv->byte_offset, a->byte_offset, &off)) return 0;
+    return tg3__mirror_span_in_buffer(m, bv->buffer, off, span);
+}
+
+/* ---- Planning / validation ------------------------------------------------ */
+
+/* Record the required sign mask for one accessor. All usages of the same
+ * accessor must demand the identical mask; otherwise the shared payload
+ * cannot satisfy both semantics with one transform and we report rather
+ * than silently corrupting the other usage. plan[i] == -1 means unused
+ * so far; 0 is a registered identity (e.g. a UV or scale track). */
+static int tg3__mirror_register(tg3_error_stack *es, tg3_arena *arena,
+                                const tg3_model *m, int32_t *plan,
+                                int32_t acc_idx, uint16_t want,
+                                const char *usage) {
+    if (acc_idx < 0 || (uint32_t)acc_idx >= m->accessors_count) {
+        tg3__mirror_report(es, arena, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                           "/accessors",
+                           "tg3_mirror_x: %s references accessor index %d out of "
+                           "range [0,%u)", usage, acc_idx, m->accessors_count);
+        return -1;
+    }
+    if (plan[acc_idx] < 0) {
+        plan[acc_idx] = (int32_t)want;
+    } else if ((uint16_t)plan[acc_idx] != want) {
+        tg3__mirror_report(es, arena, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                           "/accessors",
+                           "tg3_mirror_x: accessor %d is shared by incompatible "
+                           "semantics (%s needs sign mask 0x%04x, an earlier usage "
+                           "needs 0x%04x); a single shared payload cannot be mirrored "
+                           "for both - duplicate the accessor or restructure the model",
+                           acc_idx, usage, want, (uint16_t)plan[acc_idx]);
+        return -1;
+    }
+    return 0;
+}
+
+static tg3_error_code tg3__mirror_require_float(tg3_error_stack *es,
+                                               tg3_arena *arena,
+                                               const tg3_model *m,
+                                               int32_t acc_idx, int32_t want_type,
+                                               const char *semantic) {
+    const tg3_accessor *a;
+    if (acc_idx < 0 || (uint32_t)acc_idx >= m->accessors_count) {
+        tg3__mirror_report(es, arena, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                           "/accessors",
+                           "tg3_mirror_x: %s references missing accessor %d",
+                           semantic, acc_idx);
+        return TG3_ERR_TRANSFORM_UNSUPPORTED;
+    }
+    a = &m->accessors[acc_idx];
+    if (a->component_type != TG3_COMPONENT_TYPE_FLOAT || a->type != want_type) {
+        tg3__mirror_report(es, arena, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                           "/accessors",
+                           "tg3_mirror_x: %s requires a float32 %s accessor "
+                           "(accessor %d has componentType=%d type=%d); quantized or "
+                           "compressed spatial data is not supported",
+                           semantic,
+                           want_type == TG3_TYPE_VEC4 ? "VEC4" : "VEC3",
+                           acc_idx, a->component_type, a->type);
+        return TG3_ERR_TRANSFORM_UNSUPPORTED;
+    }
+    return TG3_OK;
+}
+
+static tg3_error_code tg3__mirror_plan(const tg3_model *m, tg3_error_stack *es,
+                                       int32_t *plan, uint8_t *wind) {
+    tg3_arena *ar = m->arena_;
+    tg3_error_code err;
+    uint32_t i, j;
+
+    if ((err = tg3__mirror_check_extras(es, ar, &m->ext, "/")) != TG3_OK)
+        return err;
+    if ((err = tg3__mirror_check_extras(es, ar, &m->asset.ext, "/asset")) != TG3_OK)
+        return err;
+
+    /* Model-level extension lists. */
+    for (i = 0; i < m->extensions_used_count; ++i) {
+        if (tg3__mirror_ext_blocked_name(&m->extensions_used[i])) {
+            tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                               "/extensionsUsed",
+                               "tg3_mirror_x: model uses unsupported compression/"
+                               "instancing/pointer extension '%.*s'",
+                               (int)m->extensions_used[i].len,
+                               m->extensions_used[i].data);
+            return TG3_ERR_TRANSFORM_UNSUPPORTED;
+        }
+    }
+    for (i = 0; i < m->extensions_required_count; ++i) {
+        if (tg3__mirror_ext_blocked_name(&m->extensions_required[i])) {
+            tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                               "/extensionsRequired",
+                               "tg3_mirror_x: model requires unsupported extension "
+                               "'%.*s'", (int)m->extensions_required[i].len,
+                               m->extensions_required[i].data);
+            return TG3_ERR_TRANSFORM_UNSUPPORTED;
+        }
+    }
+
+    /* Buffers / buffer views / accessors: scan extension bags and make
+     * sure every accessor we are going to rewrite has readable payload. */
+    for (i = 0; i < m->buffers_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->buffers[i].ext,
+                                            "/buffers")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->buffer_views_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->buffer_views[i].ext,
+                                            "/bufferViews")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->accessors_count; ++i) {
+        const tg3_accessor *a = &m->accessors[i];
+        if ((err = tg3__mirror_check_extras(es, ar, &a->ext, "/accessors")) != TG3_OK)
+            return err;
+        if ((err = tg3__mirror_check_extras(es, ar, &a->sparse.ext,
+                                            "/accessors/sparse")) != TG3_OK)
+            return err;
+        if ((err = tg3__mirror_check_extras(es, ar, &a->sparse.indices.ext,
+                                            "/accessors/sparse/indices")) != TG3_OK)
+            return err;
+        if ((err = tg3__mirror_check_extras(es, ar, &a->sparse.values.ext,
+                                            "/accessors/sparse/values")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->materials_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->materials[i].ext,
+                                            "/materials")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->textures_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->textures[i].ext,
+                                            "/textures")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->images_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->images[i].ext,
+                                            "/images")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->samplers_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->samplers[i].ext,
+                                            "/samplers")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->cameras_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->cameras[i].ext,
+                                            "/cameras")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->scenes_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->scenes[i].ext,
+                                            "/scenes")) != TG3_OK)
+            return err;
+    }
+    for (i = 0; i < m->lights_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->lights[i].ext,
+                                            "/lights")) != TG3_OK)
+            return err;
+    }
+
+    /* Meshes / primitives / morph targets / indices. */
+    for (i = 0; i < m->meshes_count; ++i) {
+        const tg3_mesh *mesh = &m->meshes[i];
+        uint32_t pi;
+        if ((err = tg3__mirror_check_extras(es, ar, &mesh->ext, "/meshes")) != TG3_OK)
+            return err;
+        for (pi = 0; pi < mesh->primitives_count; ++pi) {
+            const tg3_primitive *p = &mesh->primitives[pi];
+            uint32_t ai;
+            int have_position = 0;
+            if ((err = tg3__mirror_check_extras(es, ar, &p->ext,
+                                                "/meshes/primitives")) != TG3_OK)
+                return err;
+            if (p->mode >= 0 && p->mode != TG3_MODE_TRIANGLES) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/meshes/primitives/mode",
+                                   "tg3_mirror_x: mesh %u primitive %u uses "
+                                   "primitive mode %d; only TRIANGLES (4) is "
+                                   "supported", i, pi, p->mode);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            for (ai = 0; ai < p->attributes_count; ++ai) {
+                const tg3_str *key = &p->attributes[ai].key;
+                int32_t acc = p->attributes[ai].value;
+                uint16_t want;
+                if (tg3__mirror_str_eq_cstr(key, "POSITION")) {
+                    want = TG3__MIRROR_MASK_R3;
+                    have_position = 1;
+                    if ((err = tg3__mirror_require_float(es, ar, m, acc,
+                                                       TG3_TYPE_VEC3,
+                                                       "POSITION")) != TG3_OK)
+                        return err;
+                } else if (tg3__mirror_str_eq_cstr(key, "NORMAL")) {
+                    want = TG3__MIRROR_MASK_R3;
+                    if ((err = tg3__mirror_require_float(es, ar, m, acc,
+                                                       TG3_TYPE_VEC3,
+                                                       "NORMAL")) != TG3_OK)
+                        return err;
+                } else if (tg3__mirror_str_eq_cstr(key, "TANGENT")) {
+                    want = TG3__MIRROR_MASK_T4;
+                    if ((err = tg3__mirror_require_float(es, ar, m, acc,
+                                                       TG3_TYPE_VEC4,
+                                                       "TANGENT")) != TG3_OK)
+                        return err;
+                } else {
+                    /* UV / color / joints / weights / ...: identity usage so
+                     * sharing with a spatial semantic is detected. */
+                    want = 0;
+                }
+                if (tg3__mirror_register(es, ar, m, plan, acc, want,
+                                          "mesh attribute") != 0)
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            if (!have_position) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/meshes/primitives/attributes",
+                                   "tg3_mirror_x: mesh %u primitive %u has no "
+                                   "POSITION attribute", i, pi);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            if (p->indices >= 0) {
+                const tg3_accessor *ia;
+                if ((uint32_t)p->indices >= m->accessors_count) {
+                    tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                       "/meshes/primitives/indices",
+                                       "tg3_mirror_x: mesh %u primitive %u indices "
+                                       "accessor %d out of range", i, pi, p->indices);
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+                }
+                ia = &m->accessors[p->indices];
+                if (ia->type != TG3_TYPE_SCALAR ||
+                    (ia->component_type != TG3_COMPONENT_TYPE_UNSIGNED_BYTE &&
+                     ia->component_type != TG3_COMPONENT_TYPE_UNSIGNED_SHORT &&
+                     ia->component_type != TG3_COMPONENT_TYPE_UNSIGNED_INT)) {
+                    tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                       "/meshes/primitives/indices",
+                                       "tg3_mirror_x: mesh %u primitive %u index "
+                                       "accessor %d has unsupported componentType=%d "
+                                       "(expected 5121/5123/5125 SCALAR)",
+                                       i, pi, p->indices, ia->component_type);
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+                }
+                if (ia->count == 0 || (ia->count % 3u) != 0) {
+                    tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                       "/meshes/primitives/indices",
+                                       "tg3_mirror_x: mesh %u primitive %u index "
+                                       "count %llu is not a multiple of 3",
+                                       i, pi, (unsigned long long)ia->count);
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+                }
+                wind[p->indices] = 1;
+            }
+            for (j = 0; j < p->targets_count; ++j) {
+                const tg3_str_int_pair *ta = p->targets[j];
+                uint32_t tc = p->target_attribute_counts[j];
+                uint32_t ai2;
+                if (!ta) continue;
+                for (ai2 = 0; ai2 < tc; ++ai2) {
+                    const tg3_str *key = &ta[ai2].key;
+                    int32_t acc = ta[ai2].value;
+                    uint16_t want = 0;
+                    const char *sem = "morph target attribute";
+                    if (tg3__mirror_str_eq_cstr(key, "POSITION")) {
+                        want = TG3__MIRROR_MASK_R3;
+                        sem = "morph POSITION";
+                        if ((err = tg3__mirror_require_float(es, ar, m, acc,
+                                                           TG3_TYPE_VEC3, sem)) != TG3_OK)
+                            return err;
+                    } else if (tg3__mirror_str_eq_cstr(key, "NORMAL")) {
+                        want = TG3__MIRROR_MASK_R3;
+                        sem = "morph NORMAL";
+                        if ((err = tg3__mirror_require_float(es, ar, m, acc,
+                                                           TG3_TYPE_VEC3, sem)) != TG3_OK)
+                            return err;
+                    } else if (tg3__mirror_str_eq_cstr(key, "TANGENT")) {
+                        /* Morph target tangents are VEC3 deltas (no w). */
+                        want = TG3__MIRROR_MASK_R3;
+                        sem = "morph TANGENT";
+                        if ((err = tg3__mirror_require_float(es, ar, m, acc,
+                                                           TG3_TYPE_VEC3, sem)) != TG3_OK)
+                            return err;
+                    }
+                    if (tg3__mirror_register(es, ar, m, plan, acc, want, sem) != 0)
+                        return TG3_ERR_TRANSFORM_UNSUPPORTED;
+                }
+            }
+        }
+    }
+
+    /* Nodes (extension bags; the transform itself happens on structs). */
+    for (i = 0; i < m->nodes_count; ++i) {
+        if ((err = tg3__mirror_check_extras(es, ar, &m->nodes[i].ext,
+                                            "/nodes")) != TG3_OK)
+            return err;
+    }
+
+    /* Skins: inverse bind matrices are MAT4 float and get conjugated. */
+    for (i = 0; i < m->skins_count; ++i) {
+        const tg3_skin *sk = &m->skins[i];
+        uint32_t ji;
+        if ((err = tg3__mirror_check_extras(es, ar, &sk->ext, "/skins")) != TG3_OK)
+            return err;
+        if (sk->inverse_bind_matrices >= 0) {
+            if ((err = tg3__mirror_require_float(es, ar, m,
+                                                 sk->inverse_bind_matrices,
+                                                 TG3_TYPE_MAT4,
+                                                 "skin inverseBindMatrices")) != TG3_OK)
+                return err;
+            if (tg3__mirror_register(es, ar, m, plan,
+                                     sk->inverse_bind_matrices,
+                                     TG3__MIRROR_MASK_C4,
+                                     "skin inverseBindMatrices") != 0)
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+        }
+        for (ji = 0; ji < sk->joints_count; ++ji) {
+            if (sk->joints[ji] < 0 || (uint32_t)sk->joints[ji] >= m->nodes_count) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/skins/joints",
+                                   "tg3_mirror_x: skin %u joint %u references node "
+                                   "%d out of range [0,%u)", i, ji, sk->joints[ji],
+                                   m->nodes_count);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+        }
+    }
+
+    /* Animations: the target path selects the linear map; the same map is
+     * applied to every output group (key values and CUBICSPLINE tangents),
+     * so interpolation mode needs no special data handling. */
+    for (i = 0; i < m->animations_count; ++i) {
+        const tg3_animation *an = &m->animations[i];
+        uint32_t ci;
+        if ((err = tg3__mirror_check_extras(es, ar, &an->ext,
+                                            "/animations")) != TG3_OK)
+            return err;
+        for (ci = 0; ci < an->channels_count; ++ci) {
+            const tg3_animation_channel *ch = &an->channels[ci];
+            const tg3_animation_sampler *sm;
+            const tg3_str *path;
+            int32_t out_acc;
+            if ((err = tg3__mirror_check_extras(es, ar, &ch->ext,
+                                                "/animations/channels")) != TG3_OK)
+                return err;
+            if ((err = tg3__mirror_check_extras(es, ar, &ch->target.ext,
+                                                "/animations/channels/target")) != TG3_OK)
+                return err;
+            if (ch->sampler < 0 || (uint32_t)ch->sampler >= an->samplers_count) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/animations/samplers",
+                                   "tg3_mirror_x: animation %u channel %u has "
+                                   "sampler %d out of range [0,%u)",
+                                   i, ci, ch->sampler, an->samplers_count);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            sm = &an->samplers[ch->sampler];
+            if ((err = tg3__mirror_check_extras(es, ar, &sm->ext,
+                                                "/animations/samplers")) != TG3_OK)
+                return err;
+            if (sm->interpolation.len > 0 &&
+                !tg3__mirror_str_eq_cstr(&sm->interpolation, "STEP") &&
+                !tg3__mirror_str_eq_cstr(&sm->interpolation, "LINEAR") &&
+                !tg3__mirror_str_eq_cstr(&sm->interpolation, "CUBICSPLINE")) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/animations/samplers/interpolation",
+                                   "tg3_mirror_x: animation %u sampler %u uses "
+                                   "unsupported interpolation '%.*s' "
+                                   "(STEP/LINEAR/CUBICSPLINE only)",
+                                   i, (uint32_t)ch->sampler,
+                                   (int)sm->interpolation.len,
+                                   sm->interpolation.data);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            if (sm->input < 0 || (uint32_t)sm->input >= m->accessors_count) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/animations/samplers/input",
+                                   "tg3_mirror_x: animation %u sampler %u input "
+                                   "accessor %d out of range",
+                                   i, (uint32_t)ch->sampler, sm->input);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            /* Time keys are not spatial data; register identity so a shared
+             * time accessor can never be silently flipped by another use. */
+            if (tg3__mirror_register(es, ar, m, plan, sm->input, 0,
+                                      "animation time input") != 0)
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            path = &ch->target.path;
+            if (path->len == 0) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/animations/channels/target/path",
+                                   "tg3_mirror_x: animation %u channel %u has an "
+                                   "empty target path", i, ci);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            out_acc = sm->output;
+            if (out_acc < 0 || (uint32_t)out_acc >= m->accessors_count) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/animations/samplers/output",
+                                   "tg3_mirror_x: animation %u sampler %u output "
+                                   "accessor %d out of range",
+                                   i, (uint32_t)ch->sampler, out_acc);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            if (tg3__mirror_str_eq_cstr(path, "translation")) {
+                if ((err = tg3__mirror_require_float(es, ar, m, out_acc,
+                                                     TG3_TYPE_VEC3,
+                                                     "animation translation")) != TG3_OK)
+                    return err;
+                if (tg3__mirror_register(es, ar, m, plan, out_acc,
+                                         TG3__MIRROR_MASK_R3,
+                                         "animation translation") != 0)
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            } else if (tg3__mirror_str_eq_cstr(path, "rotation")) {
+                if ((err = tg3__mirror_require_float(es, ar, m, out_acc,
+                                                     TG3_TYPE_VEC4,
+                                                     "animation rotation")) != TG3_OK)
+                    return err;
+                if (tg3__mirror_register(es, ar, m, plan, out_acc,
+                                         TG3__MIRROR_MASK_Q4,
+                                         "animation rotation") != 0)
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            } else if (tg3__mirror_str_eq_cstr(path, "scale") ||
+                       tg3__mirror_str_eq_cstr(path, "weights")) {
+                /* Scale values are diagonal local scales and conjugate to
+                 * themselves under R S R = S; morph weights are scalars.
+                 * Register identity to catch conflicting sharing. */
+                if (tg3__mirror_register(es, ar, m, plan, out_acc, 0,
+                                          "animation scale or weights") != 0)
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            } else {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/animations/channels/target/path",
+                                   "tg3_mirror_x: animation %u channel %u targets "
+                                   "unsupported path '%.*s' (translation/rotation/"
+                                   "scale/weights only)",
+                                   i, ci, (int)path->len, path->data);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+        }
+    }
+
+    /* Verify every payload we are about to rewrite is present and in
+     * bounds (covers sparse base/values/indices regions too). */
+    for (i = 0; i < m->accessors_count; ++i) {
+        const tg3_accessor *a = &m->accessors[i];
+        if (plan[i] <= 0 && !wind[i]) continue;
+        if (!tg3__mirror_accessor_region_ok(m, a)) {
+            tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                               "/accessors/bufferView",
+                               "tg3_mirror_x: accessor %u payload is missing or "
+                               "out of bounds", i);
+            return TG3_ERR_TRANSFORM_UNSUPPORTED;
+        }
+        if (a->sparse.is_sparse) {
+            uint64_t sc = (uint64_t)a->sparse.count;
+            int32_t vcs = tg3_component_size(a->component_type);
+            int32_t vnc = tg3_num_components(a->type);
+            uint64_t vbytes = 0, ibytes = 0;
+            const tg3_buffer_view *svbv, *sibv;
+            if (a->sparse.count < 1 || (uint64_t)a->sparse.count > a->count) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/accessors/sparse/count",
+                                   "tg3_mirror_x: accessor %u has invalid sparse "
+                                   "count %d", i, a->sparse.count);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            if (vcs <= 0 || vnc <= 0 ||
+                tg3__u64_mul_overflow(sc, (uint64_t)vcs * (uint64_t)vnc, &vbytes)) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/accessors/sparse/values",
+                                   "tg3_mirror_x: accessor %u sparse value layout "
+                                   "is invalid", i);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            if (a->sparse.values.buffer_view >= 0 &&
+                (uint32_t)a->sparse.values.buffer_view < m->buffer_views_count) {
+                svbv = &m->buffer_views[a->sparse.values.buffer_view];
+                if (!tg3__mirror_span_in_buffer(m, svbv->buffer,
+                                                svbv->byte_offset +
+                                                    a->sparse.values.byte_offset,
+                                                vbytes)) {
+                    tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                       "/accessors/sparse/values",
+                                       "tg3_mirror_x: accessor %u sparse values are "
+                                       "missing or out of bounds", i);
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+                }
+            }
+            int32_t ics = tg3_component_size(a->sparse.indices.component_type);
+            if (ics <= 0 ||
+                tg3__u64_mul_overflow(sc, (uint64_t)ics, &ibytes)) {
+                tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                   "/accessors/sparse/indices",
+                                   "tg3_mirror_x: accessor %u sparse index "
+                                   "componentType %d is invalid",
+                                   i, a->sparse.indices.component_type);
+                return TG3_ERR_TRANSFORM_UNSUPPORTED;
+            }
+            if (a->sparse.indices.buffer_view >= 0 &&
+                (uint32_t)a->sparse.indices.buffer_view < m->buffer_views_count) {
+                sibv = &m->buffer_views[a->sparse.indices.buffer_view];
+                if (!tg3__mirror_span_in_buffer(m, sibv->buffer,
+                                                sibv->byte_offset +
+                                                    a->sparse.indices.byte_offset,
+                                                ibytes)) {
+                    tg3__mirror_report(es, ar, TG3_ERR_TRANSFORM_UNSUPPORTED,
+                                       "/accessors/sparse/indices",
+                                       "tg3_mirror_x: accessor %u sparse indices are "
+                                       "missing or out of bounds", i);
+                    return TG3_ERR_TRANSFORM_UNSUPPORTED;
+                }
+            }
+        }
+    }
+    return TG3_OK;
+}
+
+/* ---- Deep independent clone into a fresh arena --------------------------- */
+
+static int tg3__mc_str(tg3_arena *a, tg3_str *out, tg3_str in) {
+    out->len = in.len;
+    out->data = NULL;
+    if (in.data && in.len > 0) {
+        out->data = tg3__arena_strdup(a, in.data, in.len);
+        if (!out->data) return -1;
+    }
+    return 0;
+}
+
+static tg3_value tg3__mc_value(tg3_arena *a, const tg3_value *v);
+
+static int tg3__mc_value_into(tg3_arena *a, tg3_value *out, const tg3_value *v) {
+    uint32_t i;
+    TINYGLTF3_MEMSET(out, 0, sizeof(*out));
+    if (!v) return 0;
+    *out = *v; /* copies type and the scalar union */
+    if (v->type == TG3_VALUE_STRING) {
+        if (tg3__mc_str(a, &out->string_val, v->string_val) != 0) return -1;
+    } else if (v->type == TG3_VALUE_ARRAY && v->array_count > 0) {
+        tg3_value *arr = (tg3_value *)tg3__arena_alloc(
+            a, v->array_count * sizeof(tg3_value));
+        if (!arr) return -1;
+        for (i = 0; i < v->array_count; ++i) {
+            if (tg3__mc_value_into(a, &arr[i], &v->array_data[i]) != 0) return -1;
+        }
+        out->array_data = arr;
+        out->array_count = v->array_count;
+    } else if (v->type == TG3_VALUE_OBJECT && v->object_count > 0) {
+        tg3_kv_pair *pairs = (tg3_kv_pair *)tg3__arena_alloc(
+            a, v->object_count * sizeof(tg3_kv_pair));
+        if (!pairs) return -1;
+        for (i = 0; i < v->object_count; ++i) {
+            TINYGLTF3_MEMSET(&pairs[i], 0, sizeof(pairs[i]));
+            if (tg3__mc_str(a, &pairs[i].key, v->object_data[i].key) != 0)
+                return -1;
+            if (tg3__mc_value_into(a, &pairs[i].value,
+                                   &v->object_data[i].value) != 0)
+                return -1;
+        }
+        out->object_data = pairs;
+        out->object_count = v->object_count;
+    } else if (v->type == TG3_VALUE_BINARY && v->binary_val.count > 0) {
+        uint8_t *bytes = (uint8_t *)tg3__arena_alloc(a, (size_t)v->binary_val.count);
+        if (!bytes) return -1;
+        TINYGLTF3_MEMCPY(bytes, v->binary_val.data, (size_t)v->binary_val.count);
+        out->binary_val.data = bytes;
+        out->binary_val.count = v->binary_val.count;
+    }
+    return 0;
+}
+
+static tg3_value tg3__mc_value(tg3_arena *a, const tg3_value *v) {
+    tg3_value out;
+    if (tg3__mc_value_into(a, &out, v) != 0) TINYGLTF3_MEMSET(&out, 0, sizeof(out));
+    return out;
+}
+
+static int tg3__mc_extras(tg3_arena *a, tg3_extras_ext *out,
+                          const tg3_extras_ext *in) {
+    uint32_t i;
+    TINYGLTF3_MEMSET(out, 0, sizeof(*out));
+    if (!in) return 0;
+    if (in->extras) {
+        tg3_value *v = (tg3_value *)tg3__arena_alloc(a, sizeof(tg3_value));
+        if (!v || tg3__mc_value_into(a, v, in->extras) != 0) return -1;
+        out->extras = v;
+    }
+    if (in->extensions_count > 0 && in->extensions) {
+        tg3_extension *ex = (tg3_extension *)tg3__arena_alloc(
+            a, in->extensions_count * sizeof(tg3_extension));
+        if (!ex) return -1;
+        for (i = 0; i < in->extensions_count; ++i) {
+            TINYGLTF3_MEMSET(&ex[i], 0, sizeof(ex[i]));
+            if (tg3__mc_str(a, &ex[i].name, in->extensions[i].name) != 0)
+                return -1;
+            ex[i].value = tg3__mc_value(a, &in->extensions[i].value);
+        }
+        out->extensions = ex;
+        out->extensions_count = in->extensions_count;
+    }
+    if (tg3__mc_str(a, &out->extras_json, in->extras_json) != 0) return -1;
+    if (tg3__mc_str(a, &out->extensions_json, in->extensions_json) != 0) return -1;
+    if (tg3__mc_str(a, &out->id, in->id) != 0) return -1;
+    return 0;
+}
+
+static int tg3__mc_str_array(tg3_arena *a, tg3_str **out_arr, uint32_t *out_count,
+                             const tg3_str *in_arr, uint32_t count) {
+    uint32_t i;
+    *out_arr = NULL;
+    *out_count = count;
+    if (count == 0 || !in_arr) return 0;
+    *out_arr = (tg3_str *)tg3__arena_alloc(a, count * sizeof(tg3_str));
+    if (!*out_arr) return -1;
+    for (i = 0; i < count; ++i) {
+        if (tg3__mc_str(a, &(*out_arr)[i], in_arr[i]) != 0) return -1;
+    }
+    return 0;
+}
+
+static int tg3__mirror_clone(const tg3_model *s, tg3_model *d) {
+    tg3_arena *a = d->arena_;
+    uint32_t i;
+
+    /* Asset + top-level extras. */
+    if (tg3__mc_str(a, &d->asset.version, s->asset.version) ||
+        tg3__mc_str(a, &d->asset.generator, s->asset.generator) ||
+        tg3__mc_str(a, &d->asset.min_version, s->asset.min_version) ||
+        tg3__mc_str(a, &d->asset.copyright, s->asset.copyright) ||
+        tg3__mc_extras(a, &d->asset.ext, &s->asset.ext))
+        return -1;
+    d->default_scene = s->default_scene;
+    if (tg3__mc_extras(a, &d->ext, &s->ext)) return -1;
+    if (tg3__mc_str_array(a, (tg3_str **)&d->extensions_used,
+                          (uint32_t *)&d->extensions_used_count,
+                          s->extensions_used, s->extensions_used_count))
+        return -1;
+    if (tg3__mc_str_array(a, (tg3_str **)&d->extensions_required,
+                          (uint32_t *)&d->extensions_required_count,
+                          s->extensions_required, s->extensions_required_count))
+        return -1;
+
+    /* Buffers (copy payload bytes so the clone owns its data). */
+    if (s->buffers_count > 0) {
+        tg3_buffer *arr = (tg3_buffer *)tg3__arena_alloc(
+            a, s->buffers_count * sizeof(tg3_buffer));
+        if (!arr) return -1;
+        d->buffers = arr;
+        d->buffers_count = s->buffers_count;
+        for (i = 0; i < s->buffers_count; ++i) {
+            const tg3_buffer *sb = &s->buffers[i];
+            tg3_buffer *db = &arr[i];
+            TINYGLTF3_MEMSET(db, 0, sizeof(*db));
+            db->byte_length = sb->byte_length;
+            if (tg3__mc_str(a, &db->name, sb->name) ||
+                tg3__mc_str(a, &db->uri, sb->uri) ||
+                tg3__mc_extras(a, &db->ext, &sb->ext))
+                return -1;
+            if (sb->data.data && sb->data.count > 0) {
+                uint8_t *bytes = (uint8_t *)tg3__arena_alloc(
+                    a, (size_t)sb->data.count);
+                if (!bytes) return -1;
+                TINYGLTF3_MEMCPY(bytes, sb->data.data, (size_t)sb->data.count);
+                db->data.data = bytes;
+                db->data.count = sb->data.count;
+            }
+        }
+    }
+
+    /* Buffer views. */
+    if (s->buffer_views_count > 0) {
+        tg3_buffer_view *arr = (tg3_buffer_view *)tg3__arena_alloc(
+            a, s->buffer_views_count * sizeof(tg3_buffer_view));
+        if (!arr) return -1;
+        d->buffer_views = arr;
+        d->buffer_views_count = s->buffer_views_count;
+        for (i = 0; i < s->buffer_views_count; ++i) {
+            arr[i] = s->buffer_views[i];
+            if (tg3__mc_str(a, &arr[i].name, s->buffer_views[i].name) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->buffer_views[i].ext))
+                return -1;
+        }
+    }
+
+    /* Accessors (including sparse descriptors and min/max arrays). */
+    if (s->accessors_count > 0) {
+        tg3_accessor *arr = (tg3_accessor *)tg3__arena_alloc(
+            a, s->accessors_count * sizeof(tg3_accessor));
+        if (!arr) return -1;
+        d->accessors = arr;
+        d->accessors_count = s->accessors_count;
+        for (i = 0; i < s->accessors_count; ++i) {
+            const tg3_accessor *sa = &s->accessors[i];
+            tg3_accessor *da = &arr[i];
+            TINYGLTF3_MEMSET(da, 0, sizeof(*da));
+            *da = *sa;
+            da->min_values = NULL;
+            da->max_values = NULL;
+            if (tg3__mc_str(a, &da->name, sa->name) ||
+                tg3__mc_extras(a, &da->ext, &sa->ext) ||
+                tg3__mc_extras(a, &da->sparse.ext, &sa->sparse.ext) ||
+                tg3__mc_extras(a, &da->sparse.indices.ext,
+                               &sa->sparse.indices.ext) ||
+                tg3__mc_extras(a, &da->sparse.values.ext,
+                               &sa->sparse.values.ext))
+                return -1;
+            if (sa->min_values && sa->min_values_count > 0) {
+                double *mn = (double *)tg3__arena_alloc(
+                    a, sa->min_values_count * sizeof(double));
+                if (!mn) return -1;
+                TINYGLTF3_MEMCPY(mn, sa->min_values,
+                                 sa->min_values_count * sizeof(double));
+                da->min_values = mn;
+                da->min_values_count = sa->min_values_count;
+            }
+            if (sa->max_values && sa->max_values_count > 0) {
+                double *mx = (double *)tg3__arena_alloc(
+                    a, sa->max_values_count * sizeof(double));
+                if (!mx) return -1;
+                TINYGLTF3_MEMCPY(mx, sa->max_values,
+                                 sa->max_values_count * sizeof(double));
+                da->max_values = mx;
+                da->max_values_count = sa->max_values_count;
+            }
+        }
+    }
+
+    /* Materials. */
+    if (s->materials_count > 0) {
+        tg3_material *arr = (tg3_material *)tg3__arena_alloc(
+            a, s->materials_count * sizeof(tg3_material));
+        if (!arr) return -1;
+        d->materials = arr;
+        d->materials_count = s->materials_count;
+        for (i = 0; i < s->materials_count; ++i) {
+            arr[i] = s->materials[i];
+            arr[i].lods = NULL;
+            if (tg3__mc_str(a, &arr[i].name, s->materials[i].name) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->materials[i].ext) ||
+                tg3__mc_extras(a, &arr[i].pbr_metallic_roughness.ext,
+                               &s->materials[i].pbr_metallic_roughness.ext) ||
+                tg3__mc_extras(a, &arr[i].pbr_metallic_roughness.base_color_texture.ext,
+                               &s->materials[i].pbr_metallic_roughness.base_color_texture.ext) ||
+                tg3__mc_extras(a, &arr[i].pbr_metallic_roughness.metallic_roughness_texture.ext,
+                               &s->materials[i].pbr_metallic_roughness.metallic_roughness_texture.ext) ||
+                tg3__mc_extras(a, &arr[i].normal_texture.ext,
+                               &s->materials[i].normal_texture.ext) ||
+                tg3__mc_extras(a, &arr[i].occlusion_texture.ext,
+                               &s->materials[i].occlusion_texture.ext) ||
+                tg3__mc_extras(a, &arr[i].emissive_texture.ext,
+                               &s->materials[i].emissive_texture.ext))
+                return -1;
+            if (s->materials[i].lods && s->materials[i].lods_count > 0) {
+                int32_t *lods = (int32_t *)tg3__arena_alloc(
+                    a, s->materials[i].lods_count * sizeof(int32_t));
+                if (!lods) return -1;
+                TINYGLTF3_MEMCPY(lods, s->materials[i].lods,
+                                 s->materials[i].lods_count * sizeof(int32_t));
+                arr[i].lods = lods;
+                arr[i].lods_count = s->materials[i].lods_count;
+            }
+        }
+    }
+
+    /* Meshes with primitives, attribute pairs and morph targets. */
+    if (s->meshes_count > 0) {
+        tg3_mesh *mar = (tg3_mesh *)tg3__arena_alloc(
+            a, s->meshes_count * sizeof(tg3_mesh));
+        if (!mar) return -1;
+        d->meshes = mar;
+        d->meshes_count = s->meshes_count;
+        for (i = 0; i < s->meshes_count; ++i) {
+            const tg3_mesh *sm = &s->meshes[i];
+            tg3_mesh *dm = &mar[i];
+            uint32_t pi;
+            TINYGLTF3_MEMSET(dm, 0, sizeof(*dm));
+            if (tg3__mc_str(a, &dm->name, sm->name) ||
+                tg3__mc_extras(a, &dm->ext, &sm->ext))
+                return -1;
+            if (sm->weights && sm->weights_count > 0) {
+                double *w = (double *)tg3__arena_alloc(
+                    a, sm->weights_count * sizeof(double));
+                if (!w) return -1;
+                TINYGLTF3_MEMCPY(w, sm->weights, sm->weights_count * sizeof(double));
+                dm->weights = w;
+                dm->weights_count = sm->weights_count;
+            }
+            if (sm->primitives_count == 0) continue;
+            tg3_primitive *par = (tg3_primitive *)tg3__arena_alloc(
+                a, sm->primitives_count * sizeof(tg3_primitive));
+            if (!par) return -1;
+            dm->primitives = par;
+            dm->primitives_count = sm->primitives_count;
+            for (pi = 0; pi < sm->primitives_count; ++pi) {
+                const tg3_primitive *sp = &sm->primitives[pi];
+                tg3_primitive *dp = &par[pi];
+                uint32_t ai, ti;
+                TINYGLTF3_MEMSET(dp, 0, sizeof(*dp));
+                *dp = *sp;
+                dp->attributes = NULL;
+                dp->targets = NULL;
+                dp->target_attribute_counts = NULL;
+                if (tg3__mc_extras(a, &dp->ext, &sp->ext)) return -1;
+                if (sp->attributes_count > 0 && sp->attributes) {
+                    tg3_str_int_pair *attrs = (tg3_str_int_pair *)tg3__arena_alloc(
+                        a, sp->attributes_count * sizeof(tg3_str_int_pair));
+                    if (!attrs) return -1;
+                    for (ai = 0; ai < sp->attributes_count; ++ai) {
+                        TINYGLTF3_MEMSET(&attrs[ai], 0, sizeof(attrs[ai]));
+                        attrs[ai].value = sp->attributes[ai].value;
+                        if (tg3__mc_str(a, &attrs[ai].key,
+                                        sp->attributes[ai].key))
+                            return -1;
+                    }
+                    dp->attributes = attrs;
+                    dp->attributes_count = sp->attributes_count;
+                }
+                if (sp->targets_count > 0) {
+                    const tg3_str_int_pair **tarr =
+                        (const tg3_str_int_pair **)tg3__arena_alloc(
+                            a, sp->targets_count * sizeof(tg3_str_int_pair *));
+                    uint32_t *tcnt = (uint32_t *)tg3__arena_alloc(
+                        a, sp->targets_count * sizeof(uint32_t));
+                    if (!tarr || !tcnt) return -1;
+                    dp->targets = tarr;
+                    dp->target_attribute_counts = tcnt;
+                    dp->targets_count = sp->targets_count;
+                    for (ti = 0; ti < sp->targets_count; ++ti) {
+                        uint32_t ac = sp->target_attribute_counts[ti];
+                        tcnt[ti] = ac;
+                        if (ac == 0 || !sp->targets[ti]) { tarr[ti] = NULL; continue; }
+                        tg3_str_int_pair *ta =
+                            (tg3_str_int_pair *)tg3__arena_alloc(
+                                a, ac * sizeof(tg3_str_int_pair));
+                        if (!ta) return -1;
+                        for (ai = 0; ai < ac; ++ai) {
+                            TINYGLTF3_MEMSET(&ta[ai], 0, sizeof(ta[ai]));
+                            ta[ai].value = sp->targets[ti][ai].value;
+                            if (tg3__mc_str(a, &ta[ai].key,
+                                            sp->targets[ti][ai].key))
+                                return -1;
+                        }
+                        tarr[ti] = ta;
+                    }
+                }
+            }
+        }
+    }
+
+    /* Nodes. */
+    if (s->nodes_count > 0) {
+        tg3_node *nar = (tg3_node *)tg3__arena_alloc(
+            a, s->nodes_count * sizeof(tg3_node));
+        if (!nar) return -1;
+        d->nodes = nar;
+        d->nodes_count = s->nodes_count;
+        for (i = 0; i < s->nodes_count; ++i) {
+            const tg3_node *sn = &s->nodes[i];
+            tg3_node *dn = &nar[i];
+            TINYGLTF3_MEMSET(dn, 0, sizeof(*dn));
+            *dn = *sn;
+            dn->children = NULL;
+            dn->lods = NULL;
+            dn->weights = NULL;
+            if (tg3__mc_str(a, &dn->name, sn->name) ||
+                tg3__mc_extras(a, &dn->ext, &sn->ext))
+                return -1;
+            if (sn->children_count > 0 && sn->children) {
+                int32_t *ch = (int32_t *)tg3__arena_alloc(
+                    a, sn->children_count * sizeof(int32_t));
+                if (!ch) return -1;
+                TINYGLTF3_MEMCPY(ch, sn->children,
+                                  sn->children_count * sizeof(int32_t));
+                dn->children = ch;
+                dn->children_count = sn->children_count;
+            }
+            if (sn->lods_count > 0 && sn->lods) {
+                int32_t *ld = (int32_t *)tg3__arena_alloc(
+                    a, sn->lods_count * sizeof(int32_t));
+                if (!ld) return -1;
+                TINYGLTF3_MEMCPY(ld, sn->lods,
+                                  sn->lods_count * sizeof(int32_t));
+                dn->lods = ld;
+                dn->lods_count = sn->lods_count;
+            }
+            if (sn->weights_count > 0 && sn->weights) {
+                double *w = (double *)tg3__arena_alloc(
+                    a, sn->weights_count * sizeof(double));
+                if (!w) return -1;
+                TINYGLTF3_MEMCPY(w, sn->weights,
+                                  sn->weights_count * sizeof(double));
+                dn->weights = w;
+                dn->weights_count = sn->weights_count;
+            }
+        }
+    }
+
+    /* Textures / images / samplers. */
+    if (s->textures_count > 0) {
+        tg3_texture *arr = (tg3_texture *)tg3__arena_alloc(
+            a, s->textures_count * sizeof(tg3_texture));
+        if (!arr) return -1;
+        d->textures = arr;
+        d->textures_count = s->textures_count;
+        for (i = 0; i < s->textures_count; ++i) {
+            arr[i] = s->textures[i];
+            if (tg3__mc_str(a, &arr[i].name, s->textures[i].name) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->textures[i].ext))
+                return -1;
+        }
+    }
+    if (s->images_count > 0) {
+        tg3_image *arr = (tg3_image *)tg3__arena_alloc(
+            a, s->images_count * sizeof(tg3_image));
+        if (!arr) return -1;
+        d->images = arr;
+        d->images_count = s->images_count;
+        for (i = 0; i < s->images_count; ++i) {
+            const tg3_image *si = &s->images[i];
+            tg3_image *di = &arr[i];
+            TINYGLTF3_MEMSET(di, 0, sizeof(*di));
+            *di = *si;
+            di->image.data = NULL;
+            if (tg3__mc_str(a, &di->name, si->name) ||
+                tg3__mc_str(a, &di->mime_type, si->mime_type) ||
+                tg3__mc_str(a, &di->uri, si->uri) ||
+                tg3__mc_extras(a, &di->ext, &si->ext))
+                return -1;
+            if (si->image.data && si->image.count > 0) {
+                uint8_t *px = (uint8_t *)tg3__arena_alloc(
+                    a, (size_t)si->image.count);
+                if (!px) return -1;
+                TINYGLTF3_MEMCPY(px, si->image.data, (size_t)si->image.count);
+                di->image.data = px;
+                di->image.count = si->image.count;
+            }
+        }
+    }
+    if (s->samplers_count > 0) {
+        tg3_sampler *arr = (tg3_sampler *)tg3__arena_alloc(
+            a, s->samplers_count * sizeof(tg3_sampler));
+        if (!arr) return -1;
+        d->samplers = arr;
+        d->samplers_count = s->samplers_count;
+        for (i = 0; i < s->samplers_count; ++i) {
+            arr[i] = s->samplers[i];
+            if (tg3__mc_str(a, &arr[i].name, s->samplers[i].name) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->samplers[i].ext))
+                return -1;
+        }
+    }
+
+    /* Skins. */
+    if (s->skins_count > 0) {
+        tg3_skin *arr = (tg3_skin *)tg3__arena_alloc(
+            a, s->skins_count * sizeof(tg3_skin));
+        if (!arr) return -1;
+        d->skins = arr;
+        d->skins_count = s->skins_count;
+        for (i = 0; i < s->skins_count; ++i) {
+            const tg3_skin *ss = &s->skins[i];
+            tg3_skin *ds = &arr[i];
+            TINYGLTF3_MEMSET(ds, 0, sizeof(*ds));
+            *ds = *ss;
+            ds->joints = NULL;
+            if (tg3__mc_str(a, &ds->name, ss->name) ||
+                tg3__mc_extras(a, &ds->ext, &ss->ext))
+                return -1;
+            if (ss->joints_count > 0 && ss->joints) {
+                int32_t *j = (int32_t *)tg3__arena_alloc(
+                    a, ss->joints_count * sizeof(int32_t));
+                if (!j) return -1;
+                TINYGLTF3_MEMCPY(j, ss->joints,
+                                  ss->joints_count * sizeof(int32_t));
+                ds->joints = j;
+                ds->joints_count = ss->joints_count;
+            }
+        }
+    }
+
+    /* Animations with channels and samplers. */
+    if (s->animations_count > 0) {
+        tg3_animation *arr = (tg3_animation *)tg3__arena_alloc(
+            a, s->animations_count * sizeof(tg3_animation));
+        if (!arr) return -1;
+        d->animations = arr;
+        d->animations_count = s->animations_count;
+        for (i = 0; i < s->animations_count; ++i) {
+            const tg3_animation *sa = &s->animations[i];
+            tg3_animation *da = &arr[i];
+            uint32_t ci, si2;
+            TINYGLTF3_MEMSET(da, 0, sizeof(*da));
+            if (tg3__mc_str(a, &da->name, sa->name) ||
+                tg3__mc_extras(a, &da->ext, &sa->ext))
+                return -1;
+            if (sa->channels_count > 0 && sa->channels) {
+                tg3_animation_channel *ch =
+                    (tg3_animation_channel *)tg3__arena_alloc(
+                        a, sa->channels_count * sizeof(tg3_animation_channel));
+                if (!ch) return -1;
+                da->channels = ch;
+                da->channels_count = sa->channels_count;
+                for (ci = 0; ci < sa->channels_count; ++ci) {
+                    TINYGLTF3_MEMSET(&ch[ci], 0, sizeof(ch[ci]));
+                    ch[ci].sampler = sa->channels[ci].sampler;
+                    ch[ci].target.node = sa->channels[ci].target.node;
+                    if (tg3__mc_str(a, &ch[ci].target.path,
+                                    sa->channels[ci].target.path) ||
+                        tg3__mc_extras(a, &ch[ci].ext,
+                                       &sa->channels[ci].ext) ||
+                        tg3__mc_extras(a, &ch[ci].target.ext,
+                                       &sa->channels[ci].target.ext))
+                        return -1;
+                }
+            }
+            if (sa->samplers_count > 0 && sa->samplers) {
+                tg3_animation_sampler *sm =
+                    (tg3_animation_sampler *)tg3__arena_alloc(
+                        a, sa->samplers_count * sizeof(tg3_animation_sampler));
+                if (!sm) return -1;
+                da->samplers = sm;
+                da->samplers_count = sa->samplers_count;
+                for (si2 = 0; si2 < sa->samplers_count; ++si2) {
+                    TINYGLTF3_MEMSET(&sm[si2], 0, sizeof(sm[si2]));
+                    sm[si2].input = sa->samplers[si2].input;
+                    sm[si2].output = sa->samplers[si2].output;
+                    if (tg3__mc_str(a, &sm[si2].interpolation,
+                                    sa->samplers[si2].interpolation) ||
+                        tg3__mc_extras(a, &sm[si2].ext,
+                                       &sa->samplers[si2].ext))
+                        return -1;
+                }
+            }
+        }
+    }
+
+    /* Cameras. */
+    if (s->cameras_count > 0) {
+        tg3_camera *arr = (tg3_camera *)tg3__arena_alloc(
+            a, s->cameras_count * sizeof(tg3_camera));
+        if (!arr) return -1;
+        d->cameras = arr;
+        d->cameras_count = s->cameras_count;
+        for (i = 0; i < s->cameras_count; ++i) {
+            arr[i] = s->cameras[i];
+            if (tg3__mc_str(a, &arr[i].name, s->cameras[i].name) ||
+                tg3__mc_str(a, &arr[i].type, s->cameras[i].type) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->cameras[i].ext))
+                return -1;
+        }
+    }
+
+    /* Scenes. */
+    if (s->scenes_count > 0) {
+        tg3_scene *arr = (tg3_scene *)tg3__arena_alloc(
+            a, s->scenes_count * sizeof(tg3_scene));
+        if (!arr) return -1;
+        d->scenes = arr;
+        d->scenes_count = s->scenes_count;
+        for (i = 0; i < s->scenes_count; ++i) {
+            const tg3_scene *ss = &s->scenes[i];
+            tg3_scene *ds = &arr[i];
+            TINYGLTF3_MEMSET(ds, 0, sizeof(*ds));
+            if (tg3__mc_str(a, &ds->name, ss->name) ||
+                tg3__mc_extras(a, &ds->ext, &ss->ext))
+                return -1;
+            if (ss->nodes_count > 0 && ss->nodes) {
+                int32_t *nd = (int32_t *)tg3__arena_alloc(
+                    a, ss->nodes_count * sizeof(int32_t));
+                if (!nd) return -1;
+                TINYGLTF3_MEMCPY(nd, ss->nodes,
+                                  ss->nodes_count * sizeof(int32_t));
+                ds->nodes = nd;
+                ds->nodes_count = ss->nodes_count;
+            }
+            if (ss->audio_emitters_count > 0 && ss->audio_emitters) {
+                int32_t *ae = (int32_t *)tg3__arena_alloc(
+                    a, ss->audio_emitters_count * sizeof(int32_t));
+                if (!ae) return -1;
+                TINYGLTF3_MEMCPY(ae, ss->audio_emitters,
+                                  ss->audio_emitters_count * sizeof(int32_t));
+                ds->audio_emitters = ae;
+                ds->audio_emitters_count = ss->audio_emitters_count;
+            }
+        }
+    }
+
+    /* Lights. */
+    if (s->lights_count > 0) {
+        tg3_light *arr = (tg3_light *)tg3__arena_alloc(
+            a, s->lights_count * sizeof(tg3_light));
+        if (!arr) return -1;
+        d->lights = arr;
+        d->lights_count = s->lights_count;
+        for (i = 0; i < s->lights_count; ++i) {
+            arr[i] = s->lights[i];
+            if (tg3__mc_str(a, &arr[i].name, s->lights[i].name) ||
+                tg3__mc_str(a, &arr[i].type, s->lights[i].type) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->lights[i].ext))
+                return -1;
+        }
+    }
+
+    /* Audio emitters / sources / files (glTF 2.1 unstable). */
+    if (s->audio_emitters_count > 0) {
+        tg3_audio_emitter *arr = (tg3_audio_emitter *)tg3__arena_alloc(
+            a, s->audio_emitters_count * sizeof(tg3_audio_emitter));
+        if (!arr) return -1;
+        d->audio_emitters = arr;
+        d->audio_emitters_count = s->audio_emitters_count;
+        for (i = 0; i < s->audio_emitters_count; ++i) {
+            arr[i] = s->audio_emitters[i];
+            if (tg3__mc_str(a, &arr[i].name, s->audio_emitters[i].name) ||
+                tg3__mc_str(a, &arr[i].type, s->audio_emitters[i].type) ||
+                tg3__mc_str(a, &arr[i].distance_model,
+                            s->audio_emitters[i].distance_model) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->audio_emitters[i].ext))
+                return -1;
+        }
+    }
+    if (s->audio_sources_count > 0) {
+        tg3_audio_source *arr = (tg3_audio_source *)tg3__arena_alloc(
+            a, s->audio_sources_count * sizeof(tg3_audio_source));
+        if (!arr) return -1;
+        d->audio_sources = arr;
+        d->audio_sources_count = s->audio_sources_count;
+        for (i = 0; i < s->audio_sources_count; ++i) {
+            arr[i] = s->audio_sources[i];
+            if (tg3__mc_str(a, &arr[i].name, s->audio_sources[i].name) ||
+                tg3__mc_str(a, &arr[i].uri, s->audio_sources[i].uri) ||
+                tg3__mc_str(a, &arr[i].mime_type,
+                            s->audio_sources[i].mime_type) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->audio_sources[i].ext))
+                return -1;
+        }
+    }
+    if (s->files_count > 0) {
+        tg3_file *arr = (tg3_file *)tg3__arena_alloc(
+            a, s->files_count * sizeof(tg3_file));
+        if (!arr) return -1;
+        d->files = arr;
+        d->files_count = s->files_count;
+        for (i = 0; i < s->files_count; ++i) {
+            arr[i] = s->files[i];
+            if (tg3__mc_str(a, &arr[i].uri, s->files[i].uri) ||
+                tg3__mc_str(a, &arr[i].mime_type, s->files[i].mime_type) ||
+                tg3__mc_extras(a, &arr[i].ext, &s->files[i].ext))
+                return -1;
+        }
+    }
+    if (s->thumbnails_count > 0 && s->thumbnails) {
+        int32_t *th = (int32_t *)tg3__arena_alloc(
+            a, s->thumbnails_count * sizeof(int32_t));
+        if (!th) return -1;
+        TINYGLTF3_MEMCPY(th, s->thumbnails,
+                         s->thumbnails_count * sizeof(int32_t));
+        d->thumbnails = th;
+        d->thumbnails_count = s->thumbnails_count;
+    }
+    return 0;
+}
+
+/* ---- Applying the planned transform to a mutable model ------------------- */
+
+static void tg3__mirror_apply_mask(tg3_model *m, const int32_t *plan) {
+    /* The cloned model's arrays are arena-owned writable memory; the model
+     * struct declares them const because parse/write treat models as
+     * read-only, but this transform is the sanctioned mutation path. */
+    tg3_accessor *accessors = (tg3_accessor *)m->accessors;
+    tg3_buffer_view *bviews = (tg3_buffer_view *)m->buffer_views;
+    tg3_buffer *buffers = (tg3_buffer *)m->buffers;
+    uint32_t i;
+    for (i = 0; i < m->accessors_count; ++i) {
+        tg3_accessor *a = &accessors[i];
+        uint16_t mask;
+        int32_t cs, nc, stride, c;
+        uint64_t e;
+        uint8_t *base;
+        if (plan[i] <= 0) continue;
+        mask = (uint16_t)plan[i];
+        cs = tg3_component_size(a->component_type);
+        nc = tg3_num_components(a->type);
+        if (cs != 4 || nc <= 0) continue; /* plan only ever selects FLOAT */
+        stride = tg3_accessor_byte_stride(
+            a, a->buffer_view >= 0 ? &bviews[a->buffer_view] : NULL);
+        if (stride < cs * nc) stride = cs * nc;
+        base = (uint8_t *)tg3__mirror_accessor_base(m, a);
+        if (base) {
+            for (e = 0; e < a->count; ++e) {
+                uint8_t *el = base + e * (uint64_t)stride;
+                for (c = 0; c < nc; ++c) {
+                    if (mask & (uint16_t)(1u << c))
+                        tg3__mirror_flip_f32_sign_le(el + (uint64_t)c * 4u);
+                }
+            }
+        }
+        /* Sparse override values carry the same linear map. The sparse
+         * values are tightly packed with the parent accessor layout. */
+        if (a->sparse.is_sparse && a->sparse.values.buffer_view >= 0 &&
+            (uint32_t)a->sparse.values.buffer_view < m->buffer_views_count) {
+            tg3_buffer_view *svbv = &bviews[a->sparse.values.buffer_view];
+            tg3_buffer *sb = (svbv->buffer >= 0 &&
+                              (uint32_t)svbv->buffer < m->buffers_count)
+                                 ? &buffers[svbv->buffer] : NULL;
+            if (sb && sb->data.data) {
+                uint8_t *sp = (uint8_t *)(sb->data.data + svbv->byte_offset +
+                              a->sparse.values.byte_offset);
+                uint64_t k;
+                int32_t sstride = cs * nc;
+                for (k = 0; k < (uint64_t)a->sparse.count; ++k) {
+                    uint8_t *el = sp + k * (uint64_t)sstride;
+                    for (c = 0; c < nc; ++c) {
+                        if (mask & (uint16_t)(1u << c))
+                            tg3__mirror_flip_f32_sign_le(el + (uint64_t)c * 4u);
+                    }
+                }
+            }
+        }
+        /* Remap advisory min/max bounds through the same sign map. */
+        if (a->min_values && a->max_values &&
+            a->min_values_count == (uint32_t)nc &&
+            a->max_values_count == (uint32_t)nc) {
+            double *mn = (double *)a->min_values;
+            double *mx = (double *)a->max_values;
+            for (c = 0; c < nc; ++c) {
+                if (mask & (uint16_t)(1u << c)) {
+                    double lo = mn[c];
+                    double hi = mx[c];
+                    mn[c] = -hi;
+                    mx[c] = -lo;
+                }
+            }
+        }
+    }
+}
+
+/* Position permutation that reverses winding inside every triangle:
+ * swaps local index 0 and 2 of each [a,b,c] triple. */
+static uint64_t tg3__mirror_wind_perm(uint64_t j) {
+    uint64_t r = j % 3u;
+    if (r == 0) return j + 2u;
+    if (r == 2) return j - 2u;
+    return j;
+}
+
+static tg3_error_code tg3__mirror_apply_winding(tg3_model *m,
+                                                 const uint8_t *wind) {
+    tg3_accessor *accessors = (tg3_accessor *)m->accessors;
+    tg3_buffer_view *bviews = (tg3_buffer_view *)m->buffer_views;
+    tg3_buffer *buffers = (tg3_buffer *)m->buffers;
+    uint32_t i;
+    for (i = 0; i < m->accessors_count; ++i) {
+        tg3_accessor *a = &accessors[i];
+        int32_t ct = a->component_type;
+        int32_t cs = tg3_component_size(ct);
+        int32_t stride;
+        uint8_t *base;
+        uint64_t t, ntris;
+        if (!wind[i]) continue;
+        stride = cs; /* SCALAR index accessor */
+        if (a->buffer_view >= 0 && (uint32_t)a->buffer_view < m->buffer_views_count) {
+            const tg3_buffer_view *bv = &bviews[a->buffer_view];
+            if (bv->byte_stride > 0) stride = (int32_t)bv->byte_stride;
+        }
+        base = (uint8_t *)tg3__mirror_accessor_base(m, a);
+        ntris = a->count / 3u;
+
+        if (!a->sparse.is_sparse) {
+            if (!base) continue; /* validated earlier; defensive */
+            for (t = 0; t < ntris; ++t) {
+                uint8_t *p0 = base + (3u * t + 0u) * (uint64_t)stride;
+                uint8_t *p2 = base + (3u * t + 2u) * (uint64_t)stride;
+                uint64_t v0 = tg3__mirror_read_index_le(p0, ct);
+                uint64_t v2 = tg3__mirror_read_index_le(p2, ct);
+                tg3__mirror_write_index_le(p0, ct, v2);
+                tg3__mirror_write_index_le(p2, ct, v0);
+            }
+            continue;
+        }
+
+        /* Sparse index accessor: apply the winding permutation to the
+         * effective index array E and re-anchor the sparse overrides at
+         * their permuted positions (values keep their order). */
+        {
+            int32_t sict = a->sparse.indices.component_type;
+            int32_t sics = tg3_component_size(sict);
+            tg3_buffer_view *sibv = NULL, *svbv = NULL;
+            tg3_buffer *sib = NULL, *svb = NULL;
+            uint8_t *si_base = NULL, *sv_base = NULL;
+            uint64_t sc = (uint64_t)a->sparse.count;
+            uint64_t k;
+            uint64_t *spos = NULL, *sval = NULL, *eff = NULL;
+            if (a->sparse.indices.buffer_view >= 0 &&
+                (uint32_t)a->sparse.indices.buffer_view < m->buffer_views_count) {
+                sibv = &bviews[a->sparse.indices.buffer_view];
+                if (sibv->buffer >= 0 &&
+                    (uint32_t)sibv->buffer < m->buffers_count)
+                    sib = &buffers[sibv->buffer];
+                if (sib && sib->data.data)
+                    si_base = (uint8_t *)(sib->data.data + sibv->byte_offset +
+                              a->sparse.indices.byte_offset);
+            }
+            if (a->sparse.values.buffer_view >= 0 &&
+                (uint32_t)a->sparse.values.buffer_view < m->buffer_views_count) {
+                svbv = &bviews[a->sparse.values.buffer_view];
+                if (svbv->buffer >= 0 &&
+                    (uint32_t)svbv->buffer < m->buffers_count)
+                    svb = &buffers[svbv->buffer];
+                if (svb && svb->data.data)
+                    sv_base = (uint8_t *)(svb->data.data + svbv->byte_offset +
+                              a->sparse.values.byte_offset);
+            }
+            if (!si_base || !sv_base || sics <= 0) {
+                tg3__error_push(NULL, TG3_SEVERITY_ERROR,
+                                TG3_ERR_TRANSFORM_FAILED,
+                                "tg3_mirror_x: sparse index payload unavailable",
+                                "/accessors/sparse", -1);
+                return TG3_ERR_TRANSFORM_FAILED;
+            }
+            spos = (uint64_t *)TINYGLTF3_MALLOC((size_t)sc * sizeof(uint64_t));
+            sval = (uint64_t *)TINYGLTF3_MALLOC((size_t)sc * sizeof(uint64_t));
+            if (!spos || !sval) {
+                TINYGLTF3_FREE(spos); TINYGLTF3_FREE(sval);
+                return TG3_ERR_OUT_OF_MEMORY;
+            }
+            for (k = 0; k < sc; ++k) {
+                spos[k] = tg3__mirror_read_index_le(
+                    si_base + k * (uint64_t)sics, sict);
+                sval[k] = tg3__mirror_read_index_le(
+                    sv_base + k * (uint64_t)cs, ct);
+            }
+            if (base) {
+                /* Materialize E, rewrite the dense base to E' = E o perm. */
+                eff = (uint64_t *)TINYGLTF3_MALLOC(
+                    (size_t)a->count * sizeof(uint64_t));
+                if (!eff) {
+                    TINYGLTF3_FREE(spos); TINYGLTF3_FREE(sval);
+                    return TG3_ERR_OUT_OF_MEMORY;
+                }
+                for (k = 0; k < a->count; ++k)
+                    eff[k] = tg3__mirror_read_index_le(
+                        base + k * (uint64_t)stride, ct);
+                for (k = 0; k < sc; ++k) eff[spos[k]] = sval[k];
+                for (k = 0; k < a->count; ++k) {
+                    tg3__mirror_write_index_le(
+                        base + k * (uint64_t)stride, ct,
+                        eff[tg3__mirror_wind_perm(k)]);
+                }
+                TINYGLTF3_FREE(eff);
+            }
+            /* Move each sparse override to its winding-permuted position. */
+            for (k = 0; k < sc; ++k) {
+                tg3__mirror_write_index_le(
+                    si_base + k * (uint64_t)sics, sict,
+                    tg3__mirror_wind_perm(spos[k]));
+            }
+            TINYGLTF3_FREE(spos);
+            TINYGLTF3_FREE(sval);
+        }
+    }
+    return TG3_OK;
+}
+
+static void tg3__mirror_apply_nodes(tg3_model *m) {
+    tg3_node *nodes = (tg3_node *)m->nodes;
+    uint32_t i;
+    /* Column-major matrix slots negated by M -> R M R:
+     * (r,c) with exactly one of r==0/c==0: storage k = c*4+r. */
+    static const int kMatFlipSlots[] = {1, 2, 3, 4, 8, 12};
+    for (i = 0; i < m->nodes_count; ++i) {
+        tg3_node *n = &nodes[i];
+        uint32_t k;
+        if (n->has_matrix) {
+            for (k = 0; k < sizeof(kMatFlipSlots) / sizeof(kMatFlipSlots[0]); ++k)
+                n->matrix[kMatFlipSlots[k]] = -n->matrix[kMatFlipSlots[k]];
+        }
+        /* TRS conjugation: t' = R t; q' = (x,-y,-z,w); scale unchanged
+         * because R S R = S for the diagonal local scale. */
+        n->translation[0] = -n->translation[0];
+        n->rotation[1] = -n->rotation[1];
+        n->rotation[2] = -n->rotation[2];
+    }
+}
+
+static tg3_error_code tg3__mirror_apply(tg3_model *m, const int32_t *plan,
+                                       const uint8_t *wind) {
+    tg3__mirror_apply_mask(m, plan);
+    {
+        tg3_error_code err = tg3__mirror_apply_winding(m, wind);
+        if (err != TG3_OK) return err;
+    }
+    tg3__mirror_apply_nodes(m);
+    return TG3_OK;
+}
+
+/* ---- Public entry points ------------------------------------------------- */
+
+TINYGLTF3_API tg3_error_code tg3_mirror_x_inplace(tg3_model *model,
+                                                  tg3_error_stack *errors,
+                                                  const tg3_mirror_options *options) {
+    int32_t *plan;
+    uint8_t *wind;
+    uint32_t n;
+    tg3_error_code err;
+    if (options && options->flags != 0) {
+        tg3__mirror_report(errors, model ? model->arena_ : NULL,
+                           TG3_ERR_TRANSFORM_UNSUPPORTED, NULL,
+                           "tg3_mirror_x: unknown mirror options flags 0x%08x",
+                           options->flags);
+        return TG3_ERR_TRANSFORM_UNSUPPORTED;
+    }
+    if (!model) {
+        tg3__error_push(errors, TG3_SEVERITY_ERROR, TG3_ERR_INVALID_VALUE,
+                        "tg3_mirror_x: NULL model", NULL, -1);
+        return TG3_ERR_INVALID_VALUE;
+    }
+    n = model->accessors_count;
+    plan = (int32_t *)TINYGLTF3_MALLOC((size_t)(n ? n : 1u) * sizeof(int32_t));
+    wind = (uint8_t *)TINYGLTF3_MALLOC((size_t)(n ? n : 1u) * sizeof(uint8_t));
+    if (!plan || !wind) {
+        TINYGLTF3_FREE(plan);
+        TINYGLTF3_FREE(wind);
+        tg3__error_push(errors, TG3_SEVERITY_ERROR, TG3_ERR_OUT_OF_MEMORY,
+                        "tg3_mirror_x: out of memory for transform plan", NULL, -1);
+        return TG3_ERR_OUT_OF_MEMORY;
+    }
+    {
+        uint32_t i;
+        for (i = 0; i < n; ++i) { plan[i] = -1; wind[i] = 0; }
+    }
+    err = tg3__mirror_plan(model, errors, plan, wind);
+    if (err != TG3_OK) {
+        TINYGLTF3_FREE(plan);
+        TINYGLTF3_FREE(wind);
+        return err;
+    }
+    err = tg3__mirror_apply(model, plan, wind);
+    TINYGLTF3_FREE(plan);
+    TINYGLTF3_FREE(wind);
+    return err;
+}
+
+TINYGLTF3_API tg3_error_code tg3_mirror_x(const tg3_model *src, tg3_model *dst,
+                                         tg3_error_stack *errors,
+                                         const tg3_mirror_options *options) {
+    int32_t *plan;
+    uint8_t *wind;
+    uint32_t n;
+    tg3_error_code err;
+    tg3_arena *arena;
+    if (!src || !dst) {
+        tg3__error_push(errors, TG3_SEVERITY_ERROR, TG3_ERR_INVALID_VALUE,
+                        "tg3_mirror_x: source and destination models must be non-NULL",
+                        NULL, -1);
+        return TG3_ERR_INVALID_VALUE;
+    }
+    if (dst == src) return tg3_mirror_x_inplace(dst, errors, options);
+    if (options && options->flags != 0) {
+        tg3__mirror_report(errors, src->arena_, TG3_ERR_TRANSFORM_UNSUPPORTED, NULL,
+                           "tg3_mirror_x: unknown mirror options flags 0x%08x",
+                           options->flags);
+        return TG3_ERR_TRANSFORM_UNSUPPORTED;
+    }
+    /* The destination is an output container; reset it so every failure
+     * path leaves an empty model (callers pass zeroed/released storage,
+     * same convention as tg3_parse). */
+    tg3__model_init(dst);
+    n = src->accessors_count;
+    plan = (int32_t *)TINYGLTF3_MALLOC((size_t)(n ? n : 1u) * sizeof(int32_t));
+    wind = (uint8_t *)TINYGLTF3_MALLOC((size_t)(n ? n : 1u) * sizeof(uint8_t));
+    if (!plan || !wind) {
+        TINYGLTF3_FREE(plan);
+        TINYGLTF3_FREE(wind);
+        tg3__error_push(errors, TG3_SEVERITY_ERROR, TG3_ERR_OUT_OF_MEMORY,
+                        "tg3_mirror_x: out of memory for transform plan", NULL, -1);
+        return TG3_ERR_OUT_OF_MEMORY;
+    }
+    {
+        uint32_t i;
+        for (i = 0; i < n; ++i) { plan[i] = -1; wind[i] = 0; }
+    }
+    /* Validate and plan against the untouched source first. */
+    err = tg3__mirror_plan(src, errors, plan, wind);
+    if (err != TG3_OK) {
+        TINYGLTF3_FREE(plan);
+        TINYGLTF3_FREE(wind);
+        return err;
+    }
+    /* Create a fresh arena and deep-copy the source into it, so the
+     * returned model is independently writable and the source stays
+     * usable. */
+    arena = tg3__arena_create(NULL);
+    if (!arena) {
+        TINYGLTF3_FREE(plan);
+        TINYGLTF3_FREE(wind);
+        tg3__error_push(errors, TG3_SEVERITY_ERROR, TG3_ERR_OUT_OF_MEMORY,
+                        "tg3_mirror_x: failed to create destination arena", NULL, -1);
+        return TG3_ERR_OUT_OF_MEMORY;
+    }
+    dst->arena_ = arena;
+    if (tg3__mirror_clone(src, dst) != 0) {
+        TINYGLTF3_FREE(plan);
+        TINYGLTF3_FREE(wind);
+        tg3_model_free(dst);
+        tg3__error_push(errors, TG3_SEVERITY_ERROR, TG3_ERR_OUT_OF_MEMORY,
+                        "tg3_mirror_x: out of memory while cloning model", NULL, -1);
+        return TG3_ERR_OUT_OF_MEMORY;
+    }
+    err = tg3__mirror_apply(dst, plan, wind);
+    TINYGLTF3_FREE(plan);
+    TINYGLTF3_FREE(wind);
+    if (err != TG3_OK) {
+        tg3_model_free(dst);
+        return err;
+    }
+    return TG3_OK;
+}

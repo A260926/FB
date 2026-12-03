@@ -43,6 +43,8 @@ if (TINYGLTF3_BUILD_TESTS)
   if (CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(tester_v3_freestanding PRIVATE -ffreestanding)
   endif()
+
+  add_tinygltf_v3_c_test(tester_v3_mirror tests/tester_v3_mirror.c tiny_gltf_v3.c)
 endif ()
 
 if (TINYGLTF3_INSTALL)

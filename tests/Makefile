@@ -8,7 +8,7 @@
 CC      ?= cc
 CFLAGS  ?= -I../ -std=c11 -g -O0 -Wall -Wextra
 
-all: tester_v3_c tester_v3_c_v1port tester_v3_json_c tester_v3_freestanding
+all: tester_v3_c tester_v3_c_v1port tester_v3_json_c tester_v3_freestanding tester_v3_mirror
 
 tester_v3_c: tester_v3_c.c ../tiny_gltf_v3.h ../tiny_gltf_v3.c ../tinygltf_json_c.h
 	$(CC) $(CFLAGS) -DTINYGLTF3_ENABLE_FS -o tester_v3_c tester_v3_c.c ../tiny_gltf_v3.c
@@ -22,11 +22,15 @@ tester_v3_json_c: tester_v3_json_c.c ../tinygltf_json_c.h
 tester_v3_freestanding: tester_v3_freestanding.c ../tiny_gltf_v3.h ../tiny_gltf_v3.c ../tinygltf_json_c.h
 	$(CC) $(CFLAGS) -ffreestanding -o tester_v3_freestanding tester_v3_freestanding.c
 
+tester_v3_mirror: tester_v3_mirror.c ../tiny_gltf_v3.h ../tiny_gltf_v3.c ../tinygltf_json_c.h
+	$(CC) $(CFLAGS) -o tester_v3_mirror tester_v3_mirror.c ../tiny_gltf_v3.c -lm
+
 run: all
 	./tester_v3_c
 	./tester_v3_c_v1port
 	./tester_v3_json_c
 	./tester_v3_freestanding
+	./tester_v3_mirror
 
 clean:
-	rm -f tester_v3_c tester_v3_c_v1port tester_v3_json_c tester_v3_freestanding
+	rm -f tester_v3_c tester_v3_c_v1port tester_v3_json_c tester_v3_freestanding tester_v3_mirror

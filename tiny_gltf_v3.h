@@ -385,7 +385,14 @@ typedef enum tg3_error_code {
 
     /* Writer errors: 80-89 */
     TG3_ERR_WRITE_FAILED       = 80,
-    TG3_ERR_SERIALIZE_FAILED   = 81
+    TG3_ERR_SERIALIZE_FAILED   = 81,
+
+    /* Model transform errors: 90-99 */
+    TG3_ERR_TRANSFORM_UNSUPPORTED = 90, /* Structure cannot be mirrored safely
+                                         * (compression extension, non-triangle
+                                         * primitive, non-float spatial data,
+                                         * conflicting shared accessor, ...) */
+    TG3_ERR_TRANSFORM_FAILED      = 91
 } tg3_error_code;
 
 typedef struct tg3_error_entry {
@@ -1167,6 +1174,81 @@ TINYGLTF3_API int32_t tg3_gltf_version_supported(const char *version, uint32_t l
 /* tg3_str helpers */
 TINYGLTF3_API int32_t tg3_str_equals(tg3_str a, tg3_str b);
 TINYGLTF3_API int32_t tg3_str_equals_cstr(tg3_str a, const char *b);
+
+/* ======================================================================
+ * Section 15b: X-Axis Mirror Transform (left-hand <-> right-hand)
+ * ====================================================================== */
+
+/* Options for tg3_mirror_x / tg3_mirror_x_inplace. Zeroed storage with
+ * tg3_mirror_options_init() selects the default behavior. */
+typedef struct tg3_mirror_options {
+    uint32_t flags;       /* Reserved; must be 0. */
+    uint32_t reserved[7];  /* Reserved for future options. */
+} tg3_mirror_options;
+
+TINYGLTF3_API void tg3_mirror_options_init(tg3_mirror_options *options);
+
+/*
+ * Produce an independent, X-axis-mirrored copy of an already loaded
+ * glTF 2.0 model. The reflection is R = diag(-1, 1, 1) (asset X negated,
+ * mirror across the YZ plane); the reflection is baked into the data
+ * instead of attaching a negative root scale:
+ *
+ *   - triangle winding is reversed (two indices swapped per triangle) so
+ *     front-face culling matches the reflected geometry;
+ *   - float32 POSITION / NORMAL attributes and morph POSITION / NORMAL /
+ *     TANGENT deltas have their X component negated;
+ *   - float32 TANGENT (VEC4) attributes get X negated and the handedness
+ *     component w negated (chirality correction);
+ *   - TRS node translation X is negated and rotation quaternions are mapped
+ *     by the linear map (x, y, z, w) -> (x, -y, -z, w), which is the
+ *     quaternion of R * Q * R; node `matrix` values are conjugated
+ *     M -> R * M * R; node scale values are unchanged;
+ *   - animation tracks targeting translation (VEC3) and rotation (VEC4,
+ *     including every CUBICSPLINE in-tangent/value/out-tangent group)
+ *     are mapped with the same linear maps; scale and morph-weight tracks
+ *     are left untouched. No keyframe is normalized or sign-flipped for
+ *     quaternion double-cover equivalence;
+ *   - skin inverse bind matrices (MAT4) are conjugated M -> R * M * R;
+ *     joint order is preserved;
+ *   - sparse and byte-strided/interleaved accessors are addressed through
+ *     their full offset/stride/sparse layout; an accessor shared by
+ *     semantics requiring the same mapping is transformed exactly once;
+ *     an accessor shared by semantics requiring incompatible mappings is
+ *     reported as an unsupported structure;
+ *   - accessor min/max bounds of transformed accessors are remapped.
+ *
+ * The source model `src` is never modified and keeps its arena, so it can
+ * be written or reused by other exporters. On success `dst` is filled
+ * with a fresh, fully independent model (its own arena and copied buffer
+ * bytes) that can be serialized with tg3_write_to_memory /
+ * tg3_write_to_file and released with tg3_model_free. `dst` should be
+ * zero-initialized (or a model already released with tg3_model_free);
+ * passing dst == src is equivalent to tg3_mirror_x_inplace().
+ *
+ * Unsupported structures (KHR_draco_mesh_compression /
+ * EXT_meshopt_compression and other compressed geometry, non-triangle
+ * primitive modes, non-float32 POSITION/NORMAL/TANGENT data, GPU
+ * instancing, KHR_animation_pointer targets, unknown animation paths or
+ * interpolations, missing payload bytes, conflicting shared accessors)
+ * cause TG3_ERR_TRANSFORM_UNSUPPORTED (or a more specific code); human
+ * readable diagnostics are appended to `errors` (may be NULL) and `dst`
+ * is reset to an empty model.
+ *
+ * The transform consists solely of component sign flips and index
+ * permutations, so mirroring the result again restores the original
+ * geometry and matrices exactly (up to serialization formatting).
+ */
+TINYGLTF3_API tg3_error_code tg3_mirror_x(const tg3_model *src, tg3_model *dst,
+                                         tg3_error_stack *errors,
+                                         const tg3_mirror_options *options);
+
+/* In-place variant of the same transform. The model's arena and all
+ * payloads are mutated; use tg3_mirror_x() when the original model must
+ * remain available. */
+TINYGLTF3_API tg3_error_code tg3_mirror_x_inplace(tg3_model *model,
+                                                  tg3_error_stack *errors,
+                                                  const tg3_mirror_options *options);
 
 #ifdef __cplusplus
 } /* extern "C" */
