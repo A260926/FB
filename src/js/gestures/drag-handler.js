@@ -39,14 +39,32 @@ class DragHandler {
   }
 
   start() {
-    if (this.pswp.currSlide) {
-      equalizePoints(this.startPan, this.pswp.currSlide.pan);
+    const target = this._targetSlide();
+    if (target) {
+      equalizePoints(this.startPan, target.pan);
     }
     this.pswp.animations.stopAll();
   }
 
+  /**
+   * Slide this drag applies to.
+   *
+   * @private
+   * @returns {import('../slide/slide.js').default | undefined}
+   */
+  _targetSlide() {
+    return this.gestures.targetSlide || this.pswp.currSlide;
+  }
+
   change() {
     const { p1, prevP1, dragAxis } = this.gestures;
+    const { spread } = this.pswp;
+
+    if (spread && spread.isInitialized()) {
+      this._changeInSpread(p1, prevP1, dragAxis);
+      return;
+    }
+
     const { currSlide } = this.pswp;
 
     if (dragAxis === 'y'
@@ -74,12 +92,86 @@ class DragHandler {
     }
   }
 
+  /**
+   * Drag handling in spread mode. Each page has its own pan bounds; a
+   * horizontal drag on a page that cannot pan navigates between spreads.
+   *
+   * @private
+   * @param {Point} p1
+   * @param {Point} prevP1
+   * @param {'x' | 'y' | null} dragAxis
+   */
+  _changeInSpread(p1, prevP1, dragAxis) {
+    const { gestures } = this;
+    const { pswp } = this;
+    const slide = this._targetSlide();
+    const deltaY = p1.y - prevP1.y;
+
+    if (!slide) {
+      return;
+    }
+
+    if (dragAxis === 'y'
+        && pswp.options.closeOnVerticalDrag
+        && slide.currZoomLevel <= slide.zoomLevels.fit
+        && !gestures.isMultitouch) {
+      const panY = slide.pan.y + deltaY;
+      if (!pswp.dispatch('verticalDrag', { panY }).defaultPrevented) {
+        this._setPanWithFriction('y', panY, VERTICAL_DRAG_FRICTION);
+        const bgOpacity = 1 - Math.abs(this._getVerticalDragRatio(slide.pan.y));
+        pswp.applyBgOpacity(bgOpacity);
+        slide.applyCurrentZoomPan();
+      }
+      return;
+    }
+
+    if (dragAxis === 'x' || dragAxis === 'y') {
+      const axis = dragAxis;
+      const delta = p1[axis] - prevP1[axis];
+      const isHorizontal = axis === 'x';
+
+      if (isHorizontal && !slide.isPannable() && !gestures.isMultitouch) {
+        // Image fits - accumulate the swipe to navigate between spreads.
+        gestures.spreadDragX += delta;
+        return;
+      }
+
+      const { bounds } = slide;
+      const newPan = slide.pan[axis] + delta;
+      const atMin = bounds.min[axis] <= this.startPan[axis];
+      const atMax = this.startPan[axis] <= bounds.max[axis];
+
+      if (pswp.options.allowPanToNext
+          && isHorizontal
+          && !gestures.isMultitouch
+          && ((newPan > bounds.min[axis] && delta > 0 && atMin)
+            || (newPan < bounds.max[axis] && delta < 0 && atMax))) {
+        gestures.spreadDragX += delta;
+        return;
+      }
+
+      if (axis === 'y') {
+        if (bounds.min.y !== bounds.max.y) {
+          this._setPanWithFriction(axis, newPan);
+        }
+      } else {
+        this._setPanWithFriction(axis, newPan);
+      }
+      gestures.targetSlide?.applyCurrentZoomPan();
+    }
+  }
+
   end() {
     const { velocity } = this.gestures;
-    const { mainScroll, currSlide } = this.pswp;
+    const { mainScroll, currSlide, spread } = this.pswp;
     let indexDiff = 0;
 
     this.pswp.animations.stopAll();
+
+    if (spread && spread.isInitialized()) {
+      // navigation is handled in Gestures._finishSpreadGesture
+      return;
+    }
 
     // Handle main scroll if it's shifted
     if (mainScroll.isShifted()) {
@@ -140,7 +232,6 @@ class DragHandler {
     if (!currSlide) {
       return;
     }
-
     const { pan, bounds } = currSlide;
     const panPos = pan[axis];
     const restoreBgOpacity = (this.pswp.bgOpacity < 1 && axis === 'y');
@@ -324,7 +415,8 @@ class DragHandler {
    * @returns {number}
    */
   _getVerticalDragRatio(panY) {
-    return (panY - (this.pswp.currSlide?.bounds.center.y ?? 0)) / (this.pswp.viewportSize.y / 3);
+    const slide = this._targetSlide();
+    return (panY - (slide?.bounds.center.y ?? 0)) / (this.pswp.viewportSize.y / 3);
   }
 
   /**
@@ -338,7 +430,7 @@ class DragHandler {
    * @param {number} [customFriction] (0.1 - 1)
    */
   _setPanWithFriction(axis, potentialPan, customFriction) {
-    const { currSlide } = this.pswp;
+    const currSlide = this._targetSlide();
 
     if (!currSlide) {
       return;

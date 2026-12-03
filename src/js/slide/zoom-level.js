@@ -26,6 +26,8 @@ class ZoomLevel {
     /** @type { Point | null } */
     this.panAreaSize = null;
     /** @type { Point | null } */
+    this.viewportSize = null;
+    /** @type { Point | null } */
     this.elementSize = null;
     this.fit = 1;
     this.fill = 1;
@@ -44,12 +46,14 @@ class ZoomLevel {
    * @param {number} maxWidth
    * @param {number} maxHeight
    * @param {Point} panAreaSize
+   * @param {Point} [viewportSize] size of the slide own viewport, if different
    */
-  update(maxWidth, maxHeight, panAreaSize) {
+  update(maxWidth, maxHeight, panAreaSize, viewportSize) {
     /** @type {Point} */
     const elementSize = { x: maxWidth, y: maxHeight };
     this.elementSize = elementSize;
     this.panAreaSize = panAreaSize;
+    this.viewportSize = viewportSize || null;
 
     const hRatio = panAreaSize.x / elementSize.x;
     const vRatio = panAreaSize.y / elementSize.y;

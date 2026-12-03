@@ -19,6 +19,7 @@ import { getThumbBounds } from './slide/get-thumb-bounds.js';
 import PhotoSwipeBase from './core/base.js';
 import Opener from './opener.js';
 import ContentLoader from './slide/loader.js';
+import Spread from './spread.js';
 
 /**
  * @template T
@@ -46,6 +47,7 @@ import ContentLoader from './slide/loader.js';
 /** @typedef {SlideData[]} DataSourceArray */
 /** @typedef {{ gallery: HTMLElement; items?: HTMLElement[] }} DataSourceObject */
 /** @typedef {DataSourceArray | DataSourceObject} DataSource */
+/** @typedef {'single' | 'double'} SpreadMode */
 /** @typedef {(point: Point, originalEvent: PointerEvent) => void} ActionFn */
 /** @typedef {'close' | 'next' | 'zoom' | 'zoom-or-close' | 'toggle-controls'} ActionType */
 /** @typedef {Type<PhotoSwipe> | { default: Type<PhotoSwipe> }} PhotoSwipeModule */
@@ -187,6 +189,11 @@ import ContentLoader from './slide/loader.js';
  *
  * @prop {(e: MouseEvent) => number} [getClickedIndexFn]
  *
+ * @prop {SpreadMode} [spreadMode]
+ * Initial reading mode: "single" (default) or "double" (book spreads).
+ * In double mode page 0 is a standalone cover, then pages are paired
+ * [1,2], [3,4], ... and a leftover last page is shown alone.
+ *
  * @prop {boolean} [arrowPrev]
  * @prop {boolean} [arrowNext]
  * @prop {boolean} [zoom]
@@ -250,7 +257,8 @@ const defaultOptions = {
   index: 0,
   errorMsg: 'The image cannot be loaded',
   preload: [1, 2],
-  easing: 'cubic-bezier(.4,0,.22,1)'
+  easing: 'cubic-bezier(.4,0,.22,1)',
+  spreadMode: 'single'
 };
 
 /**
@@ -319,6 +327,7 @@ class PhotoSwipe extends PhotoSwipeBase {
     this.events = new DOMEvents();
     this.animations = new Animations();
     this.mainScroll = new MainScroll(this);
+    this.spread = new Spread(this);
     this.gestures = new Gestures(this);
     this.opener = new Opener(this);
     this.keyboard = new Keyboard(this);
@@ -373,6 +382,9 @@ class PhotoSwipe extends PhotoSwipeBase {
 
     this.offset.y = window.pageYOffset;
 
+    // build the visible page(s) according to the current spread mode
+    this.spread.init();
+
     this._initialItemData = this.getItemData(this.currIndex);
     this.dispatch('gettingData', {
       index: this.currIndex,
@@ -385,20 +397,8 @@ class PhotoSwipe extends PhotoSwipeBase {
     this.dispatch('initialLayout');
 
     this.on('openingAnimationEnd', () => {
-      const { itemHolders } = this.mainScroll;
-
-      // Add content to the previous and next slide
-      if (itemHolders[0]) {
-        itemHolders[0].el.style.display = 'block';
-        this.setContent(itemHolders[0], this.currIndex - 1);
-      }
-      if (itemHolders[2]) {
-        itemHolders[2].el.style.display = 'block';
-        this.setContent(itemHolders[2], this.currIndex + 1);
-      }
-
+      this.applySpreadVisibility();
       this.appendHeavy();
-
       this.contentLoader.updateLazy();
 
       this.events.add(window, 'resize', this._handlePageResize.bind(this));
@@ -406,10 +406,6 @@ class PhotoSwipe extends PhotoSwipeBase {
       this.dispatch('bindEvents');
     });
 
-    // set content for center slide (first time)
-    if (this.mainScroll.itemHolders[1]) {
-      this.setContent(this.mainScroll.itemHolders[1], this.currIndex);
-    }
     this.dispatch('change');
 
     this.opener.open();
@@ -417,6 +413,15 @@ class PhotoSwipe extends PhotoSwipeBase {
     this.dispatch('afterInit');
 
     return true;
+  }
+
+  /**
+   * Show the holders of the visible spread pages once the opening animation
+   * ends. The active page is the only one exposed as active.
+   */
+  applySpreadVisibility() {
+    this.spread._applyVisibility(this.spread.getActiveGroup());
+    this.spread.classifyAccessibility();
   }
 
   /**
@@ -428,6 +433,11 @@ class PhotoSwipe extends PhotoSwipeBase {
    */
   getLoopedIndex(index) {
     const numSlides = this.getNumItems();
+
+    if (this.getSpreadMode() === 'double') {
+      // double spread mode never loops
+      return clamp(index, 0, numSlides - 1);
+    }
 
     if (this.options.loop) {
       if (index > numSlides - 1) {
@@ -442,6 +452,98 @@ class PhotoSwipe extends PhotoSwipeBase {
     return clamp(index, 0, numSlides - 1);
   }
 
+  /**
+   * Current reading mode.
+   *
+   * @returns {SpreadMode}
+   */
+  getSpreadMode() {
+    return this.spread ? this.spread.getMode() : (this.options.spreadMode || 'single');
+  }
+
+  /**
+   * Switch between single and double spread reading modes.
+   *
+   * @param {SpreadMode} mode
+   */
+  setSpreadMode(mode) {
+    if (mode !== 'single' && mode !== 'double') {
+      throw new Error('setSpreadMode: mode must be "single" or "double"');
+    }
+    this.spread.setMode(mode);
+  }
+
+  /**
+   * Actual page indexes that are visible right now.
+   *
+   * @returns {number[]}
+   */
+  visiblePages() {
+    if (this.spread && this.spread.isInitialized()) {
+      return this.spread.visiblePages();
+    }
+    return [this.currIndex];
+  }
+
+  /**
+   * Activate a page that is already visible.
+   * Invalid indexes are ignored and do not change any state.
+   *
+   * @param {number} pageIndex
+   * @returns {boolean}
+   */
+  setActivePage(pageIndex) {
+    if (typeof pageIndex !== 'number'
+        || !Number.isInteger(pageIndex)
+        || !this.visiblePages().includes(pageIndex)) {
+      return false;
+    }
+    if (!this.spread?.isInitialized()) {
+      return false;
+    }
+    return this.spread.setActivePage(pageIndex) !== undefined;
+  }
+
+  /**
+   * Visible page range for the current spread, in actual page indexes.
+   *
+   * @returns {{ start: number, end: number }}
+   */
+  getVisiblePageRange() {
+    const pages = this.visiblePages();
+    if (!pages.length) {
+      return { start: this.currIndex, end: this.currIndex };
+    }
+    return {
+      start: pages[0],
+      end: pages[pages.length - 1]
+    };
+  }
+
+  /**
+   * Create a slide in the given holder for an actual page index.
+   * Returns an existing slide if the holder already hosts that page.
+   *
+   * @param {ItemHolder} holder
+   * @param {number} index
+   * @returns {Slide}
+   */
+  getOrCreateSlide(holder, index) {
+    if (holder.slide && holder.slide.index === index) {
+      return holder.slide;
+    }
+    if (holder.slide) {
+      if (this.currSlide === holder.slide) {
+        this.currSlide = undefined;
+      }
+      holder.slide.destroy();
+      holder.slide = undefined;
+    }
+    holder.slide = new Slide(this.getItemData(index), index, this);
+    holder.slide.append(holder.el);
+    return holder.slide;
+  }
+
   appendHeavy() {
     this.mainScroll.itemHolders.forEach((itemHolder) => {
       itemHolder.slide?.appendHeavy();
@@ -449,27 +551,34 @@ class PhotoSwipe extends PhotoSwipeBase {
   }
 
   /**
-   * Change the slide
-   * @param {number} index New index
+   * Change the active page.
+   * Opens the spread that contains `index` and activates it.
+   * If the target page is in the current spread, only the active page changes.
+   *
+   * @param {number} index Actual page index
    */
   goTo(index) {
-    this.mainScroll.moveIndexBy(
-      this.getLoopedIndex(index) - this.potentialIndex
-    );
+    this.spread?.goToPage(index);
   }
 
   /**
-   * Go to the next slide.
+   * Go to the next spread; the active page keeps its slot when possible.
    */
   next() {
-    this.goTo(this.potentialIndex + 1);
+    if (!this.spread?.isInitialized()) {
+      return;
+    }
+    this.spread.moveByGroups(1);
   }
 
   /**
-   * Go to the previous slide.
+   * Go to the previous spread; the active page keeps its slot when possible.
    */
   prev() {
-    this.goTo(this.potentialIndex - 1);
+    if (!this.spread?.isInitialized()) {
+      return;
+    }
+    this.spread.moveByGroups(-1);
   }
 
   /**
@@ -534,6 +643,11 @@ class PhotoSwipe extends PhotoSwipeBase {
       itemHolder.slide?.destroy();
     });
 
+    if (this.spread) {
+      this.spread._visible = [];
+      this.spread._pinnedContent = null;
+    }
+
     this.contentLoader.destroy();
     this.events.removeAll();
   }
@@ -545,22 +659,27 @@ class PhotoSwipe extends PhotoSwipeBase {
    */
   refreshSlideContent(slideIndex) {
     this.contentLoader.removeByIndex(slideIndex);
-    this.mainScroll.itemHolders.forEach((itemHolder, i) => {
-      let potentialHolderIndex = (this.currSlide?.index ?? 0) - 1 + i;
-      if (this.canLoop()) {
-        potentialHolderIndex = this.getLoopedIndex(potentialHolderIndex);
-      }
-      if (potentialHolderIndex === slideIndex) {
-        // set the new slide content
-        this.setContent(itemHolder, slideIndex, true);
 
-        // activate the new slide if it's current
-        if (i === 1) {
-          this.currSlide = itemHolder.slide;
-          itemHolder.slide?.setIsActive(true);
+    if (this.spread?.isInitialized()) {
+      this.spread.refreshPage(slideIndex);
+    } else {
+      this.mainScroll.itemHolders.forEach((itemHolder, i) => {
+        let potentialHolderIndex = (this.currSlide?.index ?? 0) - 1 + i;
+        if (this.canLoop()) {
+          potentialHolderIndex = this.getLoopedIndex(potentialHolderIndex);
         }
-      }
-    });
+        if (potentialHolderIndex === slideIndex) {
+          // set the new slide content
+          this.setContent(itemHolder, slideIndex, true);
+
+          // activate the new slide if it's current
+          if (i === 1) {
+            this.currSlide = itemHolder.slide;
+            itemHolder.slide?.setIsActive(true);
+          }
+        }
+      });
+    }
 
     this.dispatch('change');
   }
@@ -590,13 +709,17 @@ class PhotoSwipe extends PhotoSwipeBase {
       holder.slide = undefined;
     }
 
-    // exit if no loop and index is out of bounds
-    if (!this.canLoop() && (index < 0 || index >= this.getNumItems())) {
+    // exit if index is out of bounds
+    if (index < 0 || index >= this.getNumItems()) {
       return;
     }
 
     const itemData = this.getItemData(index);
     holder.slide = new Slide(itemData, index, this);
+    holder.slide.setViewport({
+      x: this.viewportSize.x,
+      y: this.viewportSize.y
+    });
 
     // set current slide
     if (index === this.currIndex) {
@@ -654,7 +777,13 @@ class PhotoSwipe extends PhotoSwipeBase {
 
     // Resize slides only after opener animation is finished
     // and don't re-calculate size on inital size update
-    this.mainScroll.resize(this.opener.isOpen);
+    if (this.spread && this.spread.isInitialized()) {
+      // Visible pages keep their own Slide objects, zoom wrap DOM and
+      // Content; their view is preserved while new bounds are applied.
+      this.spread.onViewportResize();
+    } else {
+      this.mainScroll.resize(this.opener.isOpen);
+    }
 
     if (!this.hasMouse && window.matchMedia('(any-hover: hover)').matches) {
       this.mouseDetected();

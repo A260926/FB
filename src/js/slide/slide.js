@@ -51,6 +51,23 @@ class Slide {
     /** @type {Point} */
     this.pan = { x: 0, y: 0 };
 
+    /**
+     * Rectangle (inside the PhotoSwipe viewport) that this slide occupies.
+     * In single mode it is the whole viewport, in double mode it is one half
+     * of a spread (or the whole viewport for a standalone cover/last page).
+     *
+     * @type {Point}
+     */
+    this.viewportSize = { x: pswp.viewportSize.x, y: pswp.viewportSize.y };
+    /**
+     * Offset of the slide viewport relative to the PhotoSwipe viewport.
+     * All pan/zoom points passed from the outside are in PhotoSwipe
+     * viewport coordinates and are translated by this offset.
+     *
+     * @type {Point}
+     */
+    this.viewportOffset = { x: 0, y: 0 };
+
     this.isFirstSlide = (this.isActive && !pswp.opener.isOpen);
 
     this.zoomLevels = new ZoomLevel(pswp.options, data, index, pswp);
@@ -84,14 +101,17 @@ class Slide {
    * If this slide is active/current/visible
    *
    * @param {boolean} isActive
+   * @param {boolean} [preserveView]
+   * When deactivating a slide that remains visible (for example while
+   * switching the active page inside a spread) keep its zoom and pan.
    */
-  setIsActive(isActive) {
+  setIsActive(isActive, preserveView) {
     if (isActive && !this.isActive) {
       // slide just became active
       this.activate();
     } else if (!isActive && this.isActive) {
       // slide just became non-active
-      this.deactivate();
+      this.deactivate(preserveView);
     }
   }
 
@@ -104,6 +124,8 @@ class Slide {
     this.holderElement = holderElement;
 
     this.container.style.transformOrigin = '0 0';
+
+    this._applyViewportStyle();
 
     // Slide appended to DOM
     if (!this.data) {
@@ -182,21 +204,25 @@ class Slide {
    * Triggered when this slide becomes inactive.
    *
    * Slide can become inactive only after it was active.
+   *
+   * @param {boolean} [preserveView] Keep zoom and pan (slide stays visible).
    */
-  deactivate() {
+  deactivate(preserveView) {
     this.isActive = false;
     this.content.deactivate();
 
-    if (this.currZoomLevel !== this.zoomLevels.initial) {
-      // allow filtering
-      this.calculateSize();
-    }
+    if (!preserveView) {
+      if (this.currZoomLevel !== this.zoomLevels.initial) {
+        // allow filtering
+        this.calculateSize();
+      }
 
-    // reset zoom level
-    this.currentResolution = 0;
-    this.zoomAndPanToInitial();
-    this.applyCurrentZoomPan();
-    this.updateContentSize();
+      // reset zoom level
+      this.currentResolution = 0;
+      this.zoomAndPanToInitial();
+      this.applyCurrentZoomPan();
+      this.updateContentSize();
+    }
 
     this.pswp.dispatch('slideDeactivate', { slide: this });
   }
@@ -213,22 +239,19 @@ class Slide {
   }
 
   resize() {
-    if (this.currZoomLevel === this.zoomLevels.initial || !this.isActive) {
-      // Keep initial zoom level if it was before the resize,
-      // as well as when this slide is not active
-
-      // Reset position and scale to original state
+    if (!this.isActive) {
+      // Nearby (non-active) slides always return to their initial fit view.
       this.calculateSize();
       this.currentResolution = 0;
       this.zoomAndPanToInitial();
       this.applyCurrentZoomPan();
       this.updateContentSize();
-    } else {
-      // readjust pan position if it's beyond the bounds
-      this.calculateSize();
-      this.bounds.update(this.currZoomLevel);
-      this.panTo(this.pan.x, this.pan.y);
+      return;
     }
+
+    // Visible active slide: keep the image point at the viewport center
+    // and the zoom relative to "fit", clamped by the new bounds.
+    this._restoreVision(this.getVision());
   }
 
 
@@ -247,8 +270,8 @@ class Slide {
       return;
     }
 
-    const width = Math.round(this.width * scaleMultiplier) || this.pswp.viewportSize.x;
-    const height = Math.round(this.height * scaleMultiplier) || this.pswp.viewportSize.y;
+    const width = Math.round(this.width * scaleMultiplier) || this.viewportSize.x;
+    const height = Math.round(this.height * scaleMultiplier) || this.viewportSize.y;
 
     if (!this.sizeChanged(width, height) && !force) {
       return;
@@ -381,7 +404,12 @@ class Slide {
     }
 
     if (!point) {
-      point = this.pswp.getViewportCenterPoint();
+      point = this.getViewportCenterPoint();
+    } else {
+      point = {
+        x: point.x - this.viewportOffset.x,
+        y: point.y - this.viewportOffset.y
+      };
     }
 
     if (!prevZoomLevel) {
@@ -393,6 +421,18 @@ class Slide {
       axis,
       (this.pan[axis] - point[axis]) * zoomFactor + point[axis]
     );
+  }
+
+  /**
+   * Center of this slide's own rectangle, in its local coordinates.
+   *
+   * @returns {Point}
+   */
+  getViewportCenterPoint() {
+    return {
+      x: this.viewportSize.x / 2,
+      y: this.viewportSize.y / 2
+    };
   }
 
   /**
@@ -461,14 +501,115 @@ class Slide {
 
     equalizePoints(
       this.panAreaSize,
-      getPanAreaSize(pswp.options, pswp.viewportSize, this.data, this.index)
+      getPanAreaSize(
+        pswp.options,
+        pswp.viewportSize,
+        this.data,
+        this.index,
+        this.viewportSize
+      )
     );
 
-    this.zoomLevels.update(this.width, this.height, this.panAreaSize);
+    this.zoomLevels.update(
+      this.width,
+      this.height,
+      this.panAreaSize,
+      this.viewportSize
+    );
 
     pswp.dispatch('calcSlideSize', {
       slide: this
     });
+  }
+
+  /**
+   * Assign the rectangle (in PhotoSwipe viewport coordinates) that this
+   * slide occupies and apply it to the holder element.
+   *
+   * The slide keeps its own Slide, zoom-wrap and Content objects - only
+   * their geometry changes when the spread layout changes.
+   *
+   * @param {Point} viewportSize Size of the rectangle.
+   * @param {Point} [viewportOffset] Offset relative to the PhotoSwipe viewport.
+   */
+  setViewport(viewportSize, viewportOffset) {
+    equalizePoints(this.viewportSize, viewportSize);
+    if (viewportOffset) {
+      equalizePoints(this.viewportOffset, viewportOffset);
+    }
+    this._applyViewportStyle();
+  }
+
+  /**
+   * @private
+   */
+  _applyViewportStyle() {
+    if (!this.holderElement) {
+      return;
+    }
+    this.holderElement.style.width = this.viewportSize.x + 'px';
+    this.holderElement.style.height = this.viewportSize.y + 'px';
+    this.holderElement.style.transform = toTransformString(
+      this.viewportOffset.x,
+      this.viewportOffset.y
+    );
+  }
+
+  /**
+   * Capture current view for a layout change:
+   * the image point under the slide viewport center and the zoom level
+   * relative to the "fit" level.
+   *
+   * @returns {{ center: Point; relativeZoom: number } | null}
+   */
+  getVision() {
+    if (!this.width || !this.height) {
+      return null;
+    }
+    const center = this.getViewportCenterPoint();
+    const relativeZoom = this.zoomLevels.fit
+      ? this.currZoomLevel / this.zoomLevels.fit
+      : 1;
+
+    return {
+      center: {
+        x: (center.x - this.pan.x) / this.currZoomLevel,
+        y: (center.y - this.pan.y) / this.currZoomLevel
+      },
+      relativeZoom
+    };
+  }
+
+  /**
+   * Recalculate geometry and restore the previously captured vision.
+   *
+   * @param {{ center: Point; relativeZoom: number } | null} vision
+   */
+  _restoreVision(vision) {
+    this.calculateSize();
+
+    if (!vision) {
+      this.currentResolution = 0;
+      this.zoomAndPanToInitial();
+      this.applyCurrentZoomPan();
+      this.updateContentSize();
+      return;
+    }
+
+    const center = this.getViewportCenterPoint();
+    const zoomLevel = clamp(
+      this.zoomLevels.fit * vision.relativeZoom,
+      this.zoomLevels.min,
+      this.zoomLevels.max
+    );
+    this.setZoomLevel(zoomLevel);
+    this.pan.x = center.x - vision.center.x * zoomLevel;
+    this.pan.y = center.y - vision.center.y * zoomLevel;
+    this.pan.x = this.bounds.correctPan('x', this.pan.x);
+    this.pan.y = this.bounds.correctPan('y', this.pan.y);
+    roundPoint(this.pan);
+    this.applyCurrentZoomPan();
+    this.updateContentSize();
   }
 
   /** @returns {string} */

@@ -49,7 +49,7 @@ class PanBounds {
     const padding = parsePaddingOption(
       paddingProp,
       pswp.options,
-      pswp.viewportSize,
+      this.slide.viewportSize,
       this.slide.data,
       this.slide.index
     );

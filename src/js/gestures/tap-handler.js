@@ -76,7 +76,26 @@ class TapHandler {
    */
   _doClickOrTapAction(actionName, point, originalEvent) {
     const { pswp } = this.gestures;
-    const { currSlide } = pswp;
+    const spread = pswp.spread;
+    let { currSlide } = pswp;
+
+    // In a spread, clicking another visible page makes that page active
+    // (without navigating to another spread) and acts on that page.
+    if (spread && spread.isInitialized()) {
+      const targetSlide = spread.getSlideForTarget(originalEvent.target);
+      if (targetSlide) {
+        if (targetSlide.index !== pswp.currIndex) {
+          pswp.setActivePage(targetSlide.index);
+        }
+        currSlide = targetSlide;
+        // translate the point into that page's own coordinates
+        point = {
+          x: point.x - targetSlide.viewportOffset.x,
+          y: point.y - targetSlide.viewportOffset.y
+        };
+      }
+    }
+
     const actionFullName = /** @type {AddPostfix<Actions, 'Action'>} */ (actionName + 'Action');
     const optionValue = pswp.options[actionFullName];
 

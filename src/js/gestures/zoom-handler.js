@@ -51,7 +51,7 @@ class ZoomHandler {
   }
 
   start() {
-    const { currSlide } = this.gestures.pswp;
+    const currSlide = this._targetSlide();
     if (currSlide) {
       this._startZoomLevel = currSlide.currZoomLevel;
       equalizePoints(this._startPan, currSlide.pan);
@@ -61,9 +61,17 @@ class ZoomHandler {
     this._wasOverFitZoomLevel = false;
   }
 
+  /**
+   * @private
+   * @returns {import('../slide/slide.js').default | undefined}
+   */
+  _targetSlide() {
+    return this.gestures.targetSlide || this.gestures.pswp.currSlide;
+  }
+
   change() {
     const { p1, startP1, p2, startP2, pswp } = this.gestures;
-    const { currSlide } = pswp;
+    const currSlide = this._targetSlide();
 
     if (!currSlide) {
       return;
@@ -78,6 +86,13 @@ class ZoomHandler {
 
     getZoomPointsCenter(this._startZoomPoint, startP1, startP2);
     getZoomPointsCenter(this._zoomPoint, p1, p2);
+
+    // points are in PhotoSwipe viewport coordinates, convert them into the
+    // slide own coordinates so zooming a spread page stays on that page.
+    this._zoomPoint.x -= currSlide.viewportOffset.x;
+    this._zoomPoint.y -= currSlide.viewportOffset.y;
+    this._startZoomPoint.x -= currSlide.viewportOffset.x;
+    this._startZoomPoint.y -= currSlide.viewportOffset.y;
 
     let currZoomLevel = (1 / getDistanceBetween(startP1, startP2))
                       * getDistanceBetween(p1, p2)

@@ -82,18 +82,26 @@ export function parsePaddingOption(prop, options, viewportSize, itemData, index)
 }
 
 /**
+ * Returns the area available for a slide image.
+ *
+ * `slideViewportSize` may be smaller than the PhotoSwipe viewport when the
+ * slide occupies only a part of it (for example one page of a double-page
+ * spread). It defaults to the full PhotoSwipe viewport.
+ *
  * @param {PhotoSwipeOptions} options
  * @param {Point} viewportSize
  * @param {SlideData} itemData
  * @param {number} index
+ * @param {Point} [slideViewportSize]
  * @returns {Point}
  */
-export function getPanAreaSize(options, viewportSize, itemData, index) {
+export function getPanAreaSize(options, viewportSize, itemData, index, slideViewportSize) {
+  const size = slideViewportSize || viewportSize;
   return {
-    x: viewportSize.x
+    x: size.x
       - parsePaddingOption('left', options, viewportSize, itemData, index)
       - parsePaddingOption('right', options, viewportSize, itemData, index),
-    y: viewportSize.y
+    y: size.y
       - parsePaddingOption('top', options, viewportSize, itemData, index)
       - parsePaddingOption('bottom', options, viewportSize, itemData, index)
   };

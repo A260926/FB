@@ -16,13 +16,16 @@ function initArrowButton(element, pswp, isNextButton) {
   // TODO: this should point to a unique id for this instance
   element.setAttribute('aria-controls', 'pswp__items');
   pswp.on('change', () => {
-    if (!pswp.options.loop) {
+    if (pswp.getSpreadMode() === 'double' || !pswp.options.loop) {
+      const pages = pswp.visiblePages();
       if (isNextButton) {
+        const lastVisible = pages.length ? pages[pages.length - 1] : pswp.currIndex;
         /** @type {HTMLButtonElement} */
-        (element).disabled = !(pswp.currIndex < pswp.getNumItems() - 1);
+        (element).disabled = !(lastVisible < pswp.getNumItems() - 1);
       } else {
+        const firstVisible = pages.length ? pages[0] : pswp.currIndex;
         /** @type {HTMLButtonElement} */
-        (element).disabled = !(pswp.currIndex > 0);
+        (element).disabled = !(firstVisible > 0);
       }
     }
   });

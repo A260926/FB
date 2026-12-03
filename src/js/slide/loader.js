@@ -92,30 +92,58 @@ class ContentLoader {
   }
 
   /**
-   * Lazy load nearby slides based on `preload` option.
-   *
    * @param {number} [diff] Difference between slide indexes that was changed recently, or 0.
+   * @param {number} [anchorIndex] Page index that preloading is anchored to
+   * (the active page by default).
    */
-  updateLazy(diff) {
+  updateLazy(diff, anchorIndex) {
     const { pswp } = this;
+    const spreadMode = pswp.getSpreadMode();
+    const isDouble = spreadMode === 'double';
 
     if (pswp.dispatch('lazyLoad').defaultPrevented) {
       return;
     }
 
+    // In double mode the anchor and the direction are based on spreads,
+    // but every page index used below is an actual page index.
+    if (pswp.spread) {
+      pswp.spread._pinnedContent = isDouble ? pswp.visiblePages() : null;
+    }
+
     const { preload } = pswp.options;
     const isForward = diff === undefined ? true : (diff >= 0);
+    const baseIndex = anchorIndex === undefined ? pswp.currIndex : anchorIndex;
+    const groups = isDouble && pswp.spread
+      ? pswp.spread._groups
+      : Array.from({ length: pswp.getNumItems() }, (_, index) => [index]);
+    const baseGroupIndex = isDouble && pswp.spread
+      ? pswp.spread.groupIndexForPage(baseIndex)
+      : baseIndex;
     let i;
 
-    // preload[1] - num items to preload in forward direction
+    // preload[1] - num groups to preload in forward direction
     for (i = 0; i <= preload[1]; i++) {
-      this.loadSlideByIndex(pswp.currIndex + (isForward ? i : (-i)));
+      this._loadGroupAt(groups, baseGroupIndex + (isForward ? i : (-i)));
     }
 
-    // preload[0] - num items to preload in backward direction
+    // preload[0] - num groups to preload in backward direction
     for (i = 1; i <= preload[0]; i++) {
-      this.loadSlideByIndex(pswp.currIndex + (isForward ? (-i) : i));
+      this._loadGroupAt(groups, baseGroupIndex + (isForward ? (-i) : i));
     }
+  }
+
+  /**
+   * @private
+   * @param {number[][]} groups
+   * @param {number} groupIndex
+   */
+  _loadGroupAt(groups, groupIndex) {
+    const group = groups[groupIndex];
+    if (!group) {
+      return;
+    }
+    group.forEach(index => this.loadSlideByIndex(index));
   }
 
   /**
@@ -156,21 +184,54 @@ class ContentLoader {
   /**
    * @param {Content} content
    */
+  /**
+   * Cache limit for the current mode. In double mode every preloaded group
+   * may contain two actual pages.
+   *
+   * @private
+   * @returns {number}
+   */
+  _cacheLimit() {
+    const { preload } = this.pswp.options;
+    const groups = this.pswp.getSpreadMode() === 'double'
+      ? (preload[0] + preload[1] + 1) * 2
+      : preload[0] + preload[1] + 1;
+    return Math.max(groups, this.limit);
+  }
+
   addToCache(content) {
     // move to the end of array
     this.removeByIndex(content.index);
     this._cachedItems.push(content);
 
-    if (this._cachedItems.length > this.limit) {
-      // Destroy the first content that's not attached
+    const protectedIndexes = this._protectedIndexes();
+    const limit = this._cacheLimit();
+
+    if (this._cachedItems.length > limit) {
+      // Destroy the first content that's neither attached to a slide nor
+      // one of the currently visible pages.
       const indexToRemove = this._cachedItems.findIndex((item) => {
-        return !item.isAttached && !item.hasSlide;
+        return !item.isAttached
+          && !item.hasSlide
+          && !protectedIndexes.includes(item.index);
       });
       if (indexToRemove !== -1) {
         const removedItem = this._cachedItems.splice(indexToRemove, 1)[0];
         removedItem.destroy();
       }
     }
+  }
+
+  /**
+   * @private
+   * @returns {number[]}
+   */
+  _protectedIndexes() {
+    return [
+      this.pswp.currIndex,
+      ...(this.pswp.spread?._pinnedContent || []),
+      ...(this.pswp.spread?.visiblePages() || [])
+    ];
   }
 
   /**

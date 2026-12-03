@@ -1,6 +1,5 @@
 import {
   setTransform,
-  equalizePoints,
   decodeImage,
   toTransformString
 } from './util/util.js';
@@ -63,6 +62,14 @@ class Opener {
      * @type { HTMLElement | null | undefined }
      */
     this._cropContainer2 = undefined;
+    /**
+     * Element that receives the zoom transform when the slide viewport is
+     * not the full PhotoSwipe viewport (double spread pages).
+     *
+     * @private
+     * @type { HTMLElement | null | undefined }
+     */
+    this._slideTarget = undefined;
 
     /**
      * @private
@@ -97,6 +104,11 @@ class Opener {
     this.isClosing = true;
     this._duration = this.pswp.options.hideAnimationDuration;
 
+    // The closing transition uses the active page's own thumbnail and its
+    // own viewport coordinates, even if that page is the right page of a
+    // spread.
+    this._setSlideTarget();
+
     if (slide && slide.currZoomLevel * slide.width >= this.pswp.options.maxWidthToAnimate) {
       this._duration = 0;
     }
@@ -111,6 +123,7 @@ class Opener {
   _prepareOpen() {
     this.pswp.off('firstZoomPan', this._prepareOpen);
     if (!this.isOpening) {
+      this._setSlideTarget();
       const slide = this.pswp.currSlide;
       this.isOpening = true;
       this.isClosing = false;
@@ -122,11 +135,25 @@ class Opener {
     }
   }
 
+  /**
+   * Zoom transitions are applied to the zoom wrap of the active slide.
+   * Slide pan/zoom is expressed in the slide's own viewport coordinates,
+   * so the page offset lives on the holder and never leaks into the
+   * transition transform.
+   *
+   * @private
+   */
+  _setSlideTarget() {
+    const slide = this.pswp.currSlide;
+    this._slideTarget = slide ? slide.container : undefined;
+  }
+
   /** @private */
   _applyStartProps() {
     const { pswp } = this;
     const slide = this.pswp.currSlide;
     const { options } = pswp;
+    this._setSlideTarget();
 
     if (options.showHideAnimationType === 'fade') {
       options.showHideOpacity = true;
@@ -222,11 +249,27 @@ class Opener {
     } else if (this.isClosing) {
       // hide nearby slides to make sure that
       // they are not painted during the transition
-      if (pswp.mainScroll.itemHolders[0]) {
-        pswp.mainScroll.itemHolders[0].el.style.display = 'none';
-      }
-      if (pswp.mainScroll.itemHolders[2]) {
-        pswp.mainScroll.itemHolders[2].el.style.display = 'none';
+      if (pswp.spread?.isInitialized()) {
+        // Spread: keep the active page visible and hide its other page
+        // (the closing transition targets the active page).
+        const visible = pswp.visiblePages();
+        pswp.mainScroll.itemHolders.forEach((holder) => {
+          if (!holder.slide) {
+            return;
+          }
+          if (holder.slide.index === pswp.currIndex) {
+            return;
+          }
+          holder.el.style.display = 'none';
+        });
+        void visible;
+      } else {
+        if (pswp.mainScroll.itemHolders[0]) {
+          pswp.mainScroll.itemHolders[0].el.style.display = 'none';
+        }
+        if (pswp.mainScroll.itemHolders[2]) {
+          pswp.mainScroll.itemHolders[2].el.style.display = 'none';
+        }
       }
 
       if (this._croppedZoom) {
@@ -271,6 +314,31 @@ class Opener {
     } else {
       this._initiate();
     }
+  }
+
+  /**
+   * Transform of the slide target in the open state.
+   *
+   * @private
+   * @returns {string}
+   */
+  _openSlideTransform() {
+    const slide = this.pswp.currSlide;
+    return slide ? slide.getCurrentTransform() : 'translate3d(0,0,0)';
+  }
+
+  /**
+   * Transform of the slide target in the closed (thumbnail) state.
+   *
+   * @private
+   * @returns {string}
+   */
+  _closedSlideTransform() {
+    const slide = this.pswp.currSlide;
+    if (!slide) {
+      return 'translate3d(0,0,0)';
+    }
+    return slide.getCurrentTransform();
   }
 
   /** @private */
@@ -329,6 +397,10 @@ class Opener {
         pswp.container.style.overflow = 'visible';
         pswp.container.style.width = '100%';
       }
+      // the holder keeps the page offset for spread pages
+      if (this.pswp.currSlide) {
+        this.pswp.currSlide._applyViewportStyle();
+      }
       pswp.currSlide?.applyCurrentZoomPan();
     }
   }
@@ -342,16 +414,15 @@ class Opener {
         this._animateTo(this._cropContainer2, 'transform', 'none');
       }
 
-      if (pswp.currSlide) {
+      if (pswp.currSlide && this._slideTarget) {
         pswp.currSlide.zoomAndPanToInitial();
         this._animateTo(
-          pswp.currSlide.container,
+          this._slideTarget,
           'transform',
-          pswp.currSlide.getCurrentTransform()
+          this._openSlideTransform()
         );
       }
     }
-
     if (this._animateBgOpacity && pswp.bg) {
       this._animateTo(pswp.bg, 'opacity', String(pswp.options.bgOpacity));
     }
@@ -416,10 +487,17 @@ class Opener {
     }
 
     if (currSlide) {
-      equalizePoints(currSlide.pan, innerRect || this._thumbBounds);
+      const bounds = innerRect || this._thumbBounds;
+      // Thumb bounds are in PhotoSwipe viewport coordinates, while slide
+      // pan is expressed inside the slide own rectangle. Translate by the
+      // page offset so a right page flies to its own thumbnail instead of
+      // the left page.
+      currSlide.pan.x = bounds.x - currSlide.viewportOffset.x;
+      currSlide.pan.y = bounds.y - currSlide.viewportOffset.y;
       currSlide.currZoomLevel = this._thumbBounds.w / currSlide.width;
+      const target = this._slideTarget || currSlide.container;
       if (animate) {
-        this._animateTo(currSlide.container, 'transform', currSlide.getCurrentTransform());
+        this._animateTo(target, 'transform', this._closedSlideTransform());
       } else {
         currSlide.applyCurrentZoomPan();
       }

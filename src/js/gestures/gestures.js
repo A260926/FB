@@ -82,6 +82,17 @@ class Gestures {
     this.isZooming = false;
     /** @type {number | null} */
     this.raf = null;
+    /**
+     * Slide the gesture started on. In a spread it may be the other visible
+     * page, not the active one, so zoom/pan gestures can target it.
+     * @type {import('../slide/slide.js').default | undefined}
+     */
+    this.targetSlide = undefined;
+    /**
+     * Horizontal drag distance accumulated in spread mode (used to
+     * navigate between spreads without moving the whole carousel).
+     */
+    this.spreadDragX = 0;
     /** @type {NodeJS.Timeout | null}
      * @private
      */
@@ -203,12 +214,17 @@ class Gestures {
       // we need to store initial point to determine the main axis,
       // drag is activated only after the axis is determined
       equalizePoints(this.startP1, this.p1);
+      this.spreadDragX = 0;
+      this.targetSlide = this.getSlideForEvent(e);
     }
 
     if (this._numActivePoints > 1) {
       // Tap or double tap should not trigger if more than one pointer
       this._clearTapTimer();
       this.isMultitouch = true;
+      if (!this.targetSlide) {
+        this.targetSlide = this.getSlideForEvent(e);
+      }
     } else {
       this.isMultitouch = false;
     }
@@ -308,7 +324,10 @@ class Gestures {
     if (this._numActivePoints === 0) {
       this._rafStopLoop();
 
-      if (this.isDragging) {
+      const { pswp } = this;
+      if (pswp.spread && pswp.spread.isInitialized()) {
+        this._finishSpreadGesture(e);
+      } else if (this.isDragging) {
         this._finishDrag();
       } else if (!this.isZooming && !this.isMultitouch) {
         //this.zoomLevels.correctZoomPan();
@@ -325,6 +344,98 @@ class Gestures {
         this.dragAxis = null;
         this._updateStartPoints();
       }
+    }
+  }
+
+  /**
+   * Slide that should receive gestures starting on `e`.
+   * In a spread, the page under the pointer; otherwise the active slide.
+   *
+   * @private
+   * @param {any} e
+   * @returns {import('../slide/slide.js').default | undefined}
+   */
+  getSlideForEvent(e) {
+    const { pswp } = this;
+    if (pswp.spread && pswp.spread.isInitialized()) {
+      const slide = pswp.spread.getSlideForTarget(e.target);
+      if (slide) {
+        return slide;
+      }
+    }
+    return pswp.currSlide;
+  }
+
+  /**
+   * Finish a gesture that happened in spread mode.
+   * Zoom is applied to the page the gesture started on; a horizontal swipe
+   * moves to another spread.
+   *
+   * @private
+   * @param {PointerEvent} e
+   */
+  _finishSpreadGesture(e) {
+    const { pswp } = this;
+    const targetSlide = this.targetSlide || pswp.currSlide;
+    const wasDrag = this.isDragging;
+    const wasZoom = this.isZooming;
+    const multi = this.isMultitouch;
+    const spreadDiff = this.spreadDragX;
+    const velocityX = this.velocity.x;
+
+    this.isDragging = false;
+    this.isZooming = false;
+    this.dragAxis = null;
+    this.targetSlide = undefined;
+    this.spreadDragX = 0;
+
+    // A pinch/zoom on another visible page makes that page active so the
+    // public zoom API and wheel keep applying to it. A plain drag never
+    // changes the active page unless it navigates to another spread.
+    if (wasZoom && targetSlide && targetSlide.index !== pswp.currIndex) {
+      pswp.setActivePage(targetSlide.index);
+    }
+
+    if (wasZoom) {
+      this.zoomLevels.end();
+      return;
+    }
+
+    if (wasDrag) {
+      if (spreadDiff <= -60 || (velocityX < -0.5 && spreadDiff < 0)) {
+        pswp.spread.moveByGroups(1, velocityX);
+        return;
+      }
+      if (spreadDiff >= 60 || (velocityX > 0.5 && spreadDiff > 0)) {
+        pswp.spread.moveByGroups(-1, velocityX);
+        return;
+      }
+
+      // restore zoom/pan of the page under the gesture
+      if (targetSlide) {
+        this._settleSlide(targetSlide);
+      }
+      return;
+    }
+
+    if (!multi) {
+      this._finishTap(e);
+    }
+  }
+
+  /**
+   * Restore the zoom level and pan of a slide into its bounds.
+   *
+   * @private
+   * @param {import('../slide/slide.js').default} slide
+   */
+  _settleSlide(slide) {
+    if (slide.currZoomLevel < slide.zoomLevels.initial) {
+      slide.zoomTo(slide.zoomLevels.initial, undefined, 0);
+    } else if (slide.currZoomLevel > slide.zoomLevels.max) {
+      slide.zoomTo(slide.zoomLevels.max, undefined, 0);
+    } else {
+      slide.panTo(slide.pan.x, slide.pan.y);
     }
   }
 

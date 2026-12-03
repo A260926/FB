@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhotoSwipe spread gallery</title>
+<link rel="stylesheet" href="../dist/photoswipe.css">
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #1b1b1f; color: #eee; }
+  header { display: flex; gap: 12px; align-items: center; padding: 16px 24px; }
+  header h1 { font-size: 18px; margin: 0; margin-right: auto; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid #555;
+    background: #2a2a31; color: #eee; cursor: pointer; }
+  button[aria-pressed="true"] { background: #3d5afe; border-color: #3d5afe; }
+  .gallery { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; padding: 0 24px 32px; }
+  .gallery a { display: block; padding: 6px; background: #2a2a31; border-radius: 6px; }
+  .gallery img { display: block; width: 100%; height: auto; border-radius: 4px; }
+  .gallery span { display: block; text-align: center; padding-top: 6px; font-size: 13px; opacity: .8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Local SVG pages (8)</h1>
+  <button id="mode-single" type="button" aria-pressed="true">Single</button>
+  <button id="mode-double" type="button">Double spread</button>
+</header>
+<div class="gallery" id="gallery"></div>
+<pre id="status"></pre>
+
+<script type="module">
+const PAGE_SIZES = [
+  { width: 900, height: 1400 },
+  { width: 1200, height: 800 },
+  { width: 800, height: 1200 },
+  { width: 1300, height: 900 },
+  { width: 1000, height: 1500 },
+  { width: 1400, height: 700 },
+  { width: 700, height: 1200 },
+  { width: 1100, height: 850 }
+];
+
+const galleryEl = document.querySelector('#gallery');
+const statusEl = document.querySelector('#status');
+
+const pages = PAGE_SIZES.map((size, index) => {
+  const fill = index % 2 ? '#16426e' : '#7a1f2b';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}">`
+    + `<rect width="100%" height="100%" fill="${fill}"/>`
+    + `<text x="60" y="140" fill="#fff" font-size="90" font-family="sans-serif">Page ${index}</text>`
+    + `<rect x="60" y="200" width="${size.width - 120}" height="${size.height - 320}" fill="rgba(255,255,255,.08)"/>`
+    + '</svg>';
+  return {
+    src: 'data:image/svg+xml,' + encodeURIComponent(svg),
+    thumb: 'data:image/svg+xml,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180"><rect width="100%" height="100%" fill="${fill}"/>`
+      + `<text x="50%" y="50%" fill="#fff" font-size="36" text-anchor="middle" dominant-baseline="middle">P${index}</text></svg>`
+    ),
+    width: size.width,
+    height: size.height,
+    alt: 'Page ' + index
+  };
+});
+
+const { default: PhotoSwipe } = await import('../src/js/photoswipe.js');
+
+let pswp;
+let spreadMode = 'single';
+
+function updateStatus() {
+  if (!pswp) {
+    return;
+  }
+  const visible = pswp.visiblePages();
+  statusEl.textContent = `mode=${pswp.getSpreadMode()} active=${pswp.currIndex} visible=${visible.join(',')}`;
+}
+
+function setMode(mode) {
+  spreadMode = mode;
+  document.querySelector('#mode-single').setAttribute('aria-pressed', mode === 'single' ? 'true' : 'false');
+  document.querySelector('#mode-double').setAttribute('aria-pressed', mode === 'double' ? 'true' : 'false');
+  if (pswp) {
+    pswp.setSpreadMode(mode);
+    updateStatus();
+  }
+}
+
+document.querySelector('#mode-single').addEventListener('click', () => setMode('single'));
+document.querySelector('#mode-double').addEventListener('click', () => setMode('double'));
+
+function openGallery(index) {
+  pswp = new PhotoSwipe({
+    dataSource: pages,
+    index,
+    spreadMode,
+    bgOpacity: 0.92,
+    showHideAnimationType: 'fade'
+  });
+  pswp.on('change', updateStatus);
+  pswp.on('spreadChange', updateStatus);
+  pswp.on('destroy', () => {
+    pswp = undefined;
+    updateStatus();
+  });
+  pswp.init();
+  updateStatus();
+}
+
+// build a clickable local gallery
+const links = pages.map((page, index) => {
+  const link = document.createElement('a');
+  link.href = page.src;
+  const img = document.createElement('img');
+  img.src = page.thumb;
+  img.alt = page.alt;
+  const label = document.createElement('span');
+  label.textContent = `Page ${index}`;
+  link.appendChild(img);
+  link.appendChild(label);
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (pswp) {
+      pswp.goTo(index);
+    } else {
+      openGallery(index);
+    }
+  });
+  galleryEl.appendChild(link);
+  return link;
+});
+
+// attach element data for the zoom opening/closing transitions
+pages.forEach((page, index) => {
+  page.element = links[index];
+});
+
+globalThis.pswpGallery = { get pswp() { return pswp; }, setMode, openGallery };
+</script>
+</body>
+</html>

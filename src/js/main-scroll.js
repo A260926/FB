@@ -47,6 +47,12 @@ class MainScroll {
    * @param {boolean} [resizeSlides] Whether slides content should resized
    */
   resize(resizeSlides) {
+    if (this.isSpreadMode()) {
+      // Spread layout is handled by the spread controller, one slide per
+      // visible page with its own holder rectangle.
+      return;
+    }
+
     const { pswp } = this;
     const newSlideWidth = Math.round(
       pswp.viewportSize.x + pswp.viewportSize.x * pswp.options.spacing
@@ -123,6 +129,17 @@ class MainScroll {
   }
 
   /**
+   * Whether spread navigation is owning the holders.
+   * In that case the carousel never moves and the visible pages are placed
+   * in their own holders by the spread controller.
+   *
+   * @returns {boolean}
+   */
+  isSpreadMode() {
+    return Boolean(this.pswp.spread && this.pswp.spread.isInitialized());
+  }
+
+  /**
    * Move main scroll by X amount of slides.
    * For example:
    *   `-1` will move to the previous slide,
@@ -138,6 +155,12 @@ class MainScroll {
    * @returns {boolean} whether index was changed or not
    */
   moveIndexBy(diff, animate, velocityX) {
+    if (this.isSpreadMode()) {
+      // Spread navigation: the unit is one spread (a group of visible
+      // pages), while currIndex/potentialIndex still address actual pages.
+      return this.pswp.spread.moveByGroups(diff, velocityX);
+    }
+
     const { pswp } = this;
     let newIndex = pswp.potentialIndex + diff;
     const numSlides = pswp.getNumItems();

@@ -32,6 +32,9 @@
  * @prop {undefined} firstUpdate
  * @prop {undefined} initialLayout
  * @prop {undefined} change
+ * @prop {{ spreadMode: 'single' | 'double'; visiblePages: number[]; pages?: number[]; index?: number; currIndex?: number }} spreadChange
+ * Dispatched when the set of visible pages changes (mode switch, spread
+ * navigation or resize). The event already sees the complete new state.
  * @prop {undefined} afterInit
  * @prop {undefined} bindEvents
  *
