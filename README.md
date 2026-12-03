@@ -77,6 +77,25 @@ signaturePad.fromData(data);
 // Draws signature image from an array of point groups, without clearing your existing image (clear defaults to true if not provided)
 signaturePad.fromData(data, { clear: false });
 
+// Vector erase: removes the parts of any stroke inside the swept capsule of an
+// eraser path (logical canvas coordinates) with the given radius. Strokes are cut
+// into remaining subsegments; untouched strokes keep their ids. One call = one undo step.
+// Returns true when anything was actually erased.
+signaturePad.erase([{ x: 100, y: 0 }, { x: 100, y: 200 }], { radius: 12 });
+
+// Interactive eraser gesture (e.g. wire to pointermove): the whole gesture is one undo step
+signaturePad.beginErase(12);
+signaturePad.eraseTo(100, 20);
+signaturePad.eraseTo(100, 80);
+signaturePad.endErase();
+
+// Undo / redo. One eraser gesture and one drawn stroke are each one step.
+// A new edit after undo drops the redo branch.
+signaturePad.undo();
+signaturePad.redo();
+signaturePad.canUndo(); // boolean
+signaturePad.canRedo(); // boolean
+
 // Redraw the canvas
 signaturePad.redraw();
 
@@ -86,12 +105,20 @@ signaturePad.clear();
 // Returns true if canvas is empty, otherwise returns false
 signaturePad.isEmpty();
 
+// Let pointer/mouse/touch gestures erase instead of draw. Each gesture is one undo step.
+signaturePad.eraserMode = true;
+signaturePad.eraserRadius = 12;
+
 // Unbinds all event handlers
 signaturePad.off();
 
 // Rebinds all event handlers
 signaturePad.on();
 ```
+
+### Vector erase data format
+
+Each point group in `toData()` carries a stable `id`. After a vector erase, a group also carries a `curves` array of remaining Bézier subsegments; the original `points` are kept untouched, but `curves` is the source of truth for drawing and SVG export once it exists. A cut subsegment keeps its `id` (the identity of the curve it came from), plus `sourceId` and `sourceTStart`/`sourceTEnd` describing its range inside that original curve. This lets a remainder keep the original pressure/velocity/width relation rather than restarting at the pen-down width. `fromData()` still accepts old `toData()` payloads with only `points`; spans are then derived on demand.
 
 ### Options
 
