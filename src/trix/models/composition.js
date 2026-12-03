@@ -6,8 +6,16 @@ import Text from "trix/models/text"
 import Block from "trix/models/block"
 import Attachment from "trix/models/attachment"
 import Document from "trix/models/document"
+import AnnotationSet from "trix/models/annotation_set"
 import HTMLParser from "trix/models/html_parser"
 import LineBreakInsertion from "trix/models/line_break_insertion"
+import {
+  changesForDocumentDeletion,
+  changesForDocumentInsertion,
+  changesForMove,
+  changesForNetReplacement,
+  changesForReplacement,
+} from "trix/models/edit_changes"
 
 import {
   arrayStartsWith,
@@ -31,6 +39,7 @@ export default class Composition extends BasicObject {
     this.attachments = []
     this.currentAttributes = {}
     this.revision = 0
+    this.annotations = new AnnotationSet()
   }
 
   setDocument(document) {
@@ -42,18 +51,88 @@ export default class Composition extends BasicObject {
     }
   }
 
+  // Apply a document edit and transform every annotation endpoint through the
+  // same positional change. The two states move together inside one method so
+  // an editing transaction can never leave them out of sync.
+  applyDocumentChanges(document, changes) {
+    if (changes.length) {
+      this.annotations = this.annotations.transform(changes)
+    }
+    return this.setDocument(document)
+  }
+
+  // Annotation store
+  //
+  // The set lives beside the document; it is never embedded in content, so
+  // exported document HTML carries no annotation records.
+
+  addAnnotation(descriptor) {
+    this.annotations = this.annotations.add(descriptor)
+    return this.annotations.getAnnotation(descriptor.id)
+  }
+
+  updateAnnotation(id, content) {
+    this.annotations = this.annotations.update(id, content)
+    return this.annotations.getAnnotation(id)
+  }
+
+  removeAnnotation(id) {
+    this.annotations = this.annotations.remove(id)
+  }
+
+  getAnnotation(id) {
+    return this.annotations.getAnnotation(id)
+  }
+
+  getAnnotations() {
+    return this.annotations.getAnnotations()
+  }
+
+  // Live half-open range for an attached annotation, or null when detached.
+  getAnnotationRange(id) {
+    return this.annotations.getAnnotationRange(id)
+  }
+
+  annotationIsDetached(id) {
+    return this.annotations.isDetached(id)
+  }
+
+  getDetachedAnnotations() {
+    return this.annotations.getDetachedAnnotations()
+  }
+
+  getActiveAnnotations() {
+    return this.annotations.getActiveAnnotations()
+  }
+
+  getAnnotationSet() {
+    return this.annotations
+  }
+
+  setAnnotationSet(annotations) {
+    this.annotations = AnnotationSet.box(annotations)
+  }
+
   // Snapshots
 
   getSnapshot() {
     return {
       document: this.document,
       selectedRange: this.getSelectedRange(),
+      annotations: this.annotations.getSnapshot(),
     }
   }
 
-  loadSnapshot({ document, selectedRange }) {
+  loadSnapshot({ document, selectedRange, annotations }) {
     this.delegate?.compositionWillLoadSnapshot?.()
     this.setDocument(document != null ? document : new Document())
+    // Undo/redo snapshots always carry annotation state and reconcile it. A
+    // snapshot without it (an editor filter's document-only snapshot, or an
+    // externally loaded document) is not an annotation transaction, so the
+    // live annotation store is left exactly as the application last set it.
+    if (annotations) {
+      this.annotations = this.annotations.restoreSnapshot(annotations)
+    }
     this.setSelection(selectedRange != null ? selectedRange : [ 0, 0 ])
     return this.delegate?.compositionDidLoadSnapshot?.()
   }
@@ -62,7 +141,8 @@ export default class Composition extends BasicObject {
 
   insertText(text, { updatePosition } = { updatePosition: true }) {
     const selectedRange = this.getSelectedRange()
-    this.setDocument(this.document.insertTextAtRange(text, selectedRange))
+    const changes = changesForReplacement(selectedRange, text.getLength())
+    this.applyDocumentChanges(this.document.insertTextAtRange(text, selectedRange), changes)
 
     const startPosition = selectedRange[0]
     const endPosition = startPosition + text.getLength()
@@ -80,7 +160,8 @@ export default class Composition extends BasicObject {
 
   insertDocument(document = new Document()) {
     const selectedRange = this.getSelectedRange()
-    this.setDocument(this.document.insertDocumentAtRange(document, selectedRange))
+    const changes = changesForDocumentInsertion(this.document, document, selectedRange)
+    this.applyDocumentChanges(this.document.insertDocumentAtRange(document, selectedRange), changes)
 
     const startPosition = selectedRange[0]
     const endPosition = startPosition + document.getLength()
@@ -97,7 +178,8 @@ export default class Composition extends BasicObject {
 
   insertBlockBreak() {
     const selectedRange = this.getSelectedRange()
-    this.setDocument(this.document.insertBlockBreakAtRange(selectedRange))
+    const changes = changesForReplacement(selectedRange, 1)
+    this.applyDocumentChanges(this.document.insertBlockBreakAtRange(selectedRange), changes)
 
     const startPosition = selectedRange[0]
     const endPosition = startPosition + 1
@@ -130,7 +212,9 @@ export default class Composition extends BasicObject {
     const document = HTMLParser.parse(html, { purifyOptions: { SAFE_FOR_XML: true } }).getDocument()
     const selectedRange = this.getSelectedRange()
 
-    this.setDocument(this.document.mergeDocumentAtRange(document, selectedRange))
+    const newDocument = this.document.mergeDocumentAtRange(document, selectedRange)
+    const changes = changesForNetReplacement(this.document, newDocument, selectedRange)
+    this.applyDocumentChanges(newDocument, changes)
 
     const startPosition = selectedRange[0]
     const endPosition = startPosition + document.getLength() - 1
@@ -244,7 +328,8 @@ export default class Composition extends BasicObject {
       this.editAttachment(attachment)
       return false
     } else {
-      this.setDocument(this.document.removeTextAtRange(range))
+      const changes = changesForDocumentDeletion(this.document, range)
+      this.applyDocumentChanges(this.document.removeTextAtRange(range), changes)
       this.setSelection(range[0])
       if (deletingIntoPreviousBlock || selectionSpansBlocks) {
         return false
@@ -254,7 +339,8 @@ export default class Composition extends BasicObject {
 
   moveTextFromRange(range) {
     const [ position ] = Array.from(this.getSelectedRange())
-    this.setDocument(this.document.moveTextFromRangeToPosition(range, position))
+    const changes = changesForMove(this.document, range, position)
+    this.applyDocumentChanges(this.document.moveTextFromRangeToPosition(range, position), changes)
     return this.setSelection(position)
   }
 
@@ -262,7 +348,8 @@ export default class Composition extends BasicObject {
     const range = this.document.getRangeOfAttachment(attachment)
     if (range) {
       this.stopEditingAttachment()
-      this.setDocument(this.document.removeTextAtRange(range))
+      const changes = changesForDocumentDeletion(this.document, range)
+      this.applyDocumentChanges(this.document.removeTextAtRange(range), changes)
       return this.setSelection(range[0])
     }
   }
@@ -728,11 +815,13 @@ export default class Composition extends BasicObject {
     const { block } = insertion
     let position = insertion.startPosition
     let range = [ position - 1, position ]
+    const changes = []
 
     if (block.getBlockBreakPosition() === insertion.startLocation.offset) {
       if (block.breaksOnReturn() && insertion.nextCharacter === "\n") {
         position += 1
       } else {
+        changes.push(...changesForDocumentDeletion(insertion.document, range))
         document = document.removeTextAtRange(range)
       }
       range = [ position, position ]
@@ -748,7 +837,8 @@ export default class Composition extends BasicObject {
     }
 
     const newDocument = new Document([ block.removeLastAttribute().copyWithoutText() ])
-    this.setDocument(document.insertDocumentAtRange(newDocument, range))
+    changes.push(...changesForDocumentInsertion(document, newDocument, range))
+    this.applyDocumentChanges(document.insertDocumentAtRange(newDocument, range), changes)
     return this.setSelection(position)
   }
 

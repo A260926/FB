@@ -1,0 +1,10 @@
+sandbox_extension_issue_file_to_process failed for /Applications/Google Chrome.app: 1 (Operation not permitted)
+[1204/044451.605547:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:41] getxattr size org.chromium.crashpad.database.initialized on file /Users/solo/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)
+[1204/044451.606447:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:41] getxattr size com.googlecode.crashpad.initialized on file /Users/solo/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)
+[1204/044451.606467:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:66] setxattr org.chromium.crashpad.database.initialized on file /Users/solo/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)
+[1204/044451.607460:ERROR:third_party/crashpad/crashpad/util/file/file_io.cc:103] ReadExactly: expected 8, observed 0
+[1204/044451.610105:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:41] getxattr size org.chromium.crashpad.database.initialized on file /Users/solo/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)
+[1204/044451.610492:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:41] getxattr size com.googlecode.crashpad.initialized on file /Users/solo/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)
+[1204/044451.610519:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:66] setxattr org.chromium.crashpad.database.initialized on file /Users/solo/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)
+[57498:12082165:1204/044451.630538:ERROR:chrome/browser/process_singleton_posix.cc:1046] Failed to create socket directory.
+[57498:12082165:1204/044451.631752:ERROR:chrome/app/chrome_main_delegate.cc:635] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.

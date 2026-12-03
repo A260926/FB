@@ -92,6 +92,56 @@ export default class Editor {
     return this.composition.insertLineBreak()
   }
 
+  // Annotations
+  //
+  // Records are stored beside the document and transformed through the same
+  // editing transactions. Document HTML never carries annotation data.
+
+  addAnnotation(descriptor) {
+    return this.composition.addAnnotation(descriptor)
+  }
+
+  updateAnnotation(id, content) {
+    return this.composition.updateAnnotation(id, content)
+  }
+
+  removeAnnotation(id) {
+    return this.composition.removeAnnotation(id)
+  }
+
+  getAnnotation(id) {
+    return this.composition.getAnnotation(id)
+  }
+
+  getAnnotations() {
+    return this.composition.getAnnotations()
+  }
+
+  getActiveAnnotations() {
+    return this.composition.getActiveAnnotations()
+  }
+
+  getDetachedAnnotations() {
+    return this.composition.getDetachedAnnotations()
+  }
+
+  // Live half-open range against the current document, or null if detached.
+  getAnnotationRange(id) {
+    return this.composition.getAnnotationRange(id)
+  }
+
+  annotationIsDetached(id) {
+    return this.composition.annotationIsDetached(id)
+  }
+
+  getAnnotationSet() {
+    return this.composition.getAnnotationSet()
+  }
+
+  setAnnotationSet(annotations) {
+    return this.composition.setAnnotationSet(annotations)
+  }
+
   // Selection
 
   getSelectedRange() {

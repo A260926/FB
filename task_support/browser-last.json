@@ -1,0 +1,24 @@
+{
+  "scope": "Exit 0 means real page assertions passed and owned browser cleanup completed; it does not mean Chrome exited 0.",
+  "expected": "TARGET_CASES_OK",
+  "observed": "",
+  "assertion_count": 0,
+  "page_assertions_passed": false,
+  "test_passed": false,
+  "test_error": "Error: Chrome exited: 21/null\n    at ChildProcess.<anonymous> (file:///Volumes/UserFBWorkspace/questions/FS9D0D496218D4U54548/attempts/20261203T173034465520Z/repo/task_support/browser.mjs:31:52)\n    at ChildProcess.emit (node:events:514:20)\n    at ChildProcess._handle.onexit (node:internal/child_process:323:12)",
+  "page_exceptions": [],
+  "cleanup": {
+    "close_requested": false,
+    "close_protocol_error": null,
+    "term_sent": false,
+    "kill_sent": false,
+    "completed": true
+  },
+  "browser": {
+    "exit_code": 21,
+    "signal": null
+  },
+  "stderr_file": "task_support/browser-last.stderr",
+  "stderr_sha256": "d3a1ed398b4c060d2359b569073608db7dc8d59a37a6e2220f95b8db8fceb236",
+  "allocator_stderr": []
+}
