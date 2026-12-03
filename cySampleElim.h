@@ -63,6 +63,13 @@
 #include "cyCore.h"
 #include "cyHeap.h"
 #include "cyPointCloud.h"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <map>
+#include <queue>
+#include <utility>
 #include <vector>
 
 //-------------------------------------------------------------------------------
@@ -267,6 +274,171 @@ public:
 		}
 	}
 
+	//! Eliminates samples on a per-layer schedule and returns the original candidate indices.
+	//!
+	//! Each input candidate has a non-negative integer layer number (inputLayers). The slot table
+	//! is described by slotLayers, from the first slot to the last. The first fixedSize slots are
+	//! already assigned to the candidates in fixedIndices, in the same order. The remaining slots
+	//! are filled from the last slot backwards.
+	//!
+	//! The first stage removes movable candidates from every layer whose surviving count exceeds
+	//! the number of slots for that layer, always choosing the candidate with the largest score.
+	//! The second stage fills the non-fixed slots from the last slot to the first, each time picking
+	//! the largest-scoring movable candidate of the slot's layer. Ties are resolved by the smaller
+	//! original candidate index.
+	//!
+	//! The score of a candidate is the sum of weightFunction(i,j,dist2,d_max) over all surviving
+	//! candidates j (including fixed candidates) within the neighborhood radius, with i being the
+	//! candidate whose score is computed. Both positions passed to the weight function are the
+	//! original, untiled sample positions. When tiling is enabled, the distance is the shortest
+	//! periodic distance along each axis of the bounds, and a candidate is counted at most once
+	//! even if more than one of its periodic copies is within the radius. A distance exactly equal
+	//! to d_max is outside the neighborhood.
+	//!
+	//! On success, outputIndices receives one original candidate index for each slot and the method
+	//! returns true. On failure (invalid radius, bounds or points, duplicated fixed indices, fixed
+	//! indices whose layer does not match their slot, or a schedule that cannot be filled with the
+	//! given candidates), the method returns false and leaves outputIndices untouched.
+	//!
+	//! The weight function must have the same signature as the one used by Eliminate:
+	//!
+	//! FType weightFunction( PointType const &p0, PointType const &p1, FType dist2, FType d_max )
+	template <typename WeightFunction, typename InputLayerType, typename SlotLayerType, typename FixedIndexType, typename OutputIndexType>
+	bool EliminateScheduled (
+		PointType const        *inputPoints,
+		SIZE_TYPE               inputSize,
+		InputLayerType   const *inputLayers,
+		SlotLayerType    const *slotLayers,
+		SIZE_TYPE               slotCount,
+		FixedIndexType   const *fixedIndices,
+		SIZE_TYPE               fixedSize,
+		OutputIndexType        *outputIndices,
+		FType                   d_max,
+		WeightFunction          weightFunction
+		) const
+	{
+		static_assert( std::is_integral<InputLayerType>::value && std::is_integral<SlotLayerType>::value &&
+		              std::is_integral<FixedIndexType>::value && std::is_integral<OutputIndexType>::value,
+		              "EliminateScheduled layer and index types must be integral" );
+		if ( inputSize   > 0 && inputPoints    == nullptr ) return false;
+		if ( inputSize   > 0 && inputLayers    == nullptr ) return false;
+		if ( slotCount   > 0 && slotLayers     == nullptr ) return false;
+		if ( fixedSize   > 0 && fixedIndices   == nullptr ) return false;
+		if ( slotCount   > 0 && outputIndices  == nullptr ) return false;
+
+		std::vector<int> layers;
+		layers.reserve( inputSize );
+		for ( SIZE_TYPE i=0; i<inputSize; i++ ) {
+			int l;
+			if ( !ScheduledToLayerInt( inputLayers[i], l ) ) return false;
+			layers.push_back( l );
+		}
+		std::vector<int> slots;
+		slots.reserve( slotCount );
+		for ( SIZE_TYPE s=0; s<slotCount; s++ ) {
+			int l;
+			if ( !ScheduledToLayerInt( slotLayers[s], l ) ) return false;
+			slots.push_back( l );
+		}
+		std::vector<SIZE_TYPE> fixed;
+		fixed.reserve( fixedSize );
+		for ( SIZE_TYPE k=0; k<fixedSize; k++ ) {
+			SIZE_TYPE ix;
+			if ( !ScheduledToSize( fixedIndices[k], ix ) ) return false;
+			fixed.push_back( ix );
+		}
+
+		std::vector<SIZE_TYPE> result;
+		if ( !DoEliminateScheduled( inputPoints, inputSize, layers, slots, fixed, result, d_max, weightFunction ) ) return false;
+
+		for ( SIZE_TYPE s=0; s<slotCount; s++ ) outputIndices[s] = static_cast<OutputIndexType>( result[s] );
+		return true;
+	}
+
+	//! Same as the pointer-based EliminateScheduled, with the fixed-prefix size before the
+	//! fixed-prefix indices.
+	template <typename WeightFunction, typename InputLayerType, typename SlotLayerType, typename FixedIndexType, typename OutputIndexType>
+	bool EliminateScheduled (
+		PointType const        *inputPoints,
+		SIZE_TYPE               inputSize,
+		InputLayerType   const *inputLayers,
+		SlotLayerType    const *slotLayers,
+		SIZE_TYPE               slotCount,
+		SIZE_TYPE               fixedSize,
+		FixedIndexType   const *fixedIndices,
+		OutputIndexType        *outputIndices,
+		FType                   d_max,
+		WeightFunction          weightFunction
+		) const
+	{
+		return EliminateScheduled( inputPoints, inputSize, inputLayers, slotLayers, slotCount,
+		                           fixedIndices, fixedSize, outputIndices, d_max, weightFunction );
+	}
+
+	//! Same as the pointer-based EliminateScheduled with an empty fixed prefix.
+	template <typename WeightFunction, typename InputLayerType, typename SlotLayerType, typename OutputIndexType>
+	bool EliminateScheduled (
+		PointType const        *inputPoints,
+		SIZE_TYPE               inputSize,
+		InputLayerType   const *inputLayers,
+		SlotLayerType    const *slotLayers,
+		SIZE_TYPE               slotCount,
+		OutputIndexType        *outputIndices,
+		FType                   d_max,
+		WeightFunction          weightFunction
+		) const
+	{
+		return EliminateScheduled( inputPoints, inputSize, inputLayers, slotLayers, slotCount,
+		                           static_cast<SIZE_TYPE const *>(nullptr), SIZE_TYPE(0), outputIndices, d_max, weightFunction );
+	}
+
+	//! Same as the pointer-based EliminateScheduled with an explicit empty fixed prefix.
+	template <typename WeightFunction, typename InputLayerType, typename SlotLayerType, typename OutputIndexType>
+	bool EliminateScheduled (
+		PointType const        *inputPoints,
+		SIZE_TYPE               inputSize,
+		InputLayerType   const *inputLayers,
+		SlotLayerType    const *slotLayers,
+		SIZE_TYPE               slotCount,
+		std::nullptr_t          fixedIndices,
+		SIZE_TYPE               fixedSize,
+		OutputIndexType        *outputIndices,
+		FType                   d_max,
+		WeightFunction          weightFunction
+		) const
+	{
+		(void) fixedIndices;
+		if ( fixedSize != 0 ) return false;
+		return EliminateScheduled( inputPoints, inputSize, inputLayers, slotLayers, slotCount,
+		                           outputIndices, d_max, weightFunction );
+	}
+
+	//! Same as the pointer-based EliminateScheduled, taking the schedule and fixed prefix as vectors.
+	template <typename WeightFunction, typename InputLayerType, typename SlotLayerType, typename FixedIndexType, typename OutputIndexType>
+	bool EliminateScheduled (
+		PointType const                   *inputPoints,
+		SIZE_TYPE                          inputSize,
+		std::vector<InputLayerType>  const &inputLayers,
+		std::vector<SlotLayerType>   const &slotLayers,
+		std::vector<FixedIndexType>  const &fixedIndices,
+		std::vector<OutputIndexType>       &outputIndices,
+		FType                              d_max,
+		WeightFunction                     weightFunction
+		) const
+	{
+		std::vector<OutputIndexType> result( slotLayers.size() );
+		bool ok = EliminateScheduled( inputPoints, inputSize,
+		                              inputLayers.empty() ? nullptr : inputLayers.data(),
+		                              slotLayers.empty()  ? nullptr : slotLayers.data(),
+		                              static_cast<SIZE_TYPE>(slotLayers.size()),
+		                              fixedIndices.empty() ? nullptr : fixedIndices.data(),
+		                              static_cast<SIZE_TYPE>(fixedIndices.size()),
+		                              result.empty() ? nullptr : result.data(),
+		                              d_max, weightFunction );
+		if ( ok ) outputIndices = std::move( result );
+		return ok;
+	}
+
 	//! Returns the maximum possible Poisson disk radius in the given dimensions for the given sampleCount
 	//! to spread over the given domainSize. If the domainSize argument is zero or negative, it is computed
 	//! as the area or N-dimensional volume of the box defined by the minimum and maximum bounds.
@@ -302,6 +474,327 @@ private:
 	FType     alpha, beta, gamma;	// Parameters of the default weight function.
 	bool      weightLimiting;		// Specifies whether weight limiting is used with the default weight function.
 	bool      tiling;				// Specifies whether the sampling domain is tiled.
+
+	// An entry of the max-heaps used by EliminateScheduled.
+	// Equal scores are ordered by the smaller original candidate index.
+	struct ScheduledEntry
+	{
+		FType           score;
+		SIZE_TYPE       index;
+		std::uint64_t   version;
+		bool operator < ( ScheduledEntry const &b ) const
+		{
+			if ( score != b.score ) return score < b.score;
+			return index > b.index;
+		}
+	};
+
+	// Per-layer bookkeeping used by EliminateScheduled.
+	struct ScheduledLayer
+	{
+		SIZE_TYPE target;			// Number of slots belonging to this layer.
+		SIZE_TYPE fixedCount;		// Number of fixed candidates belonging to this layer.
+		SIZE_TYPE movableAlive;		// Number of movable candidates still surviving.
+		bool      active;			// True while the layer still has more survivors than slots.
+		std::vector<SIZE_TYPE> movableIndices;
+		std::priority_queue<ScheduledEntry> choose;
+
+		ScheduledLayer() : target(0), fixedCount(0), movableAlive(0), active(false) {}
+	};
+
+	// Converts an integral layer value to a non-negative int, returning false if it is invalid.
+	template <typename T>
+	static bool ScheduledToLayerInt( T value, int &layer )
+	{
+		static_assert( std::is_integral<T>::value, "Layer values must be integral" );
+		long long l;
+		if ( std::numeric_limits<T>::is_signed ) {
+			l = static_cast<long long>( value );
+			if ( l < 0 ) return false;
+		} else {
+			unsigned long long u = static_cast<unsigned long long>( value );
+			if ( u > static_cast<unsigned long long>( (std::numeric_limits<int>::max)() ) ) return false;
+			l = static_cast<long long>( u );
+		}
+		if ( l > static_cast<long long>( (std::numeric_limits<int>::max)() ) ) return false;
+		layer = static_cast<int>( l );
+		return true;
+	}
+
+	// Converts an integral index value to SIZE_TYPE, returning false if it is invalid.
+	template <typename T>
+	static bool ScheduledToSize( T value, SIZE_TYPE &index )
+	{
+		static_assert( std::is_integral<T>::value, "Index values must be integral" );
+		unsigned long long u;
+		if ( std::numeric_limits<T>::is_signed ) {
+			long long l = static_cast<long long>( value );
+			if ( l < 0 ) return false;
+			u = static_cast<unsigned long long>( l );
+		} else {
+			u = static_cast<unsigned long long>( value );
+		}
+		if ( u > static_cast<unsigned long long>( (std::numeric_limits<SIZE_TYPE>::max)() ) ) return false;
+		index = static_cast<SIZE_TYPE>( u );
+		return true;
+	}
+
+	// Recursively queries all periodic copies of a point that can hold the shortest
+	// periodic distance. Only copies within half a period of the domain are needed:
+	// for any point in the half-open box, its nearest periodic copy lies there.
+	template <typename FOUND>
+	void ScheduledTileQuery( PointCloud<PointType,FType,DIMENSIONS,SIZE_TYPE> const &kdtree, PointType const &base, PointType &cur, int axis, FType d_max, FOUND const &found ) const
+	{
+		if ( axis >= DIMENSIONS ) {
+			kdtree.GetPoints( cur, d_max, found );
+			return;
+		}
+		FType period = boundsMax[axis] - boundsMin[axis];
+		FType extent = d_max < period * FType(0.5) ? d_max : period * FType(0.5);
+		FType lo = ( boundsMin[axis] - extent - base[axis] ) / period;
+		FType hi = ( boundsMax[axis] + extent - base[axis] ) / period;
+		long long k0 = static_cast<long long>( std::floor( lo ) );
+		long long k1 = static_cast<long long>( std::ceil ( hi ) );
+		for ( long long k=k0; k<=k1; k++ ) {
+			cur[axis] = base[axis] + static_cast<FType>(k) * period;
+			ScheduledTileQuery( kdtree, base, cur, axis+1, d_max, found );
+		}
+	}
+
+	// Calls the given callback for every distinct neighbor of index within d_max.
+	// With tiling, the callback receives the shortest periodic distance squared and each
+	// candidate is reported at most once, even when several of its periodic copies are near.
+	template <typename CALLBACK>
+	void ScheduledForEachNeighbor(
+		PointCloud<PointType,FType,DIMENSIONS,SIZE_TYPE> const &kdtree,
+		PointType const *inputPoints,
+		SIZE_TYPE        inputSize,
+		SIZE_TYPE        index,
+		FType            d_max,
+		std::vector<FType>     &bestDistanceSquared,
+		std::vector<SIZE_TYPE> &stamp,
+		SIZE_TYPE              &queryStamp,
+		std::vector<SIZE_TYPE> &touched,
+		CALLBACK const         &callback ) const
+	{
+		++queryStamp;
+		if ( queryStamp == SIZE_TYPE(0) ) {
+			std::fill( stamp.begin(), stamp.end(), SIZE_TYPE(0) );
+			queryStamp = SIZE_TYPE(1);
+		}
+		SIZE_TYPE qs = queryStamp;
+		touched.clear();
+		auto found = [&bestDistanceSquared,&stamp,&touched,&inputSize,qs]( SIZE_TYPE i, PointType const &, FType d2, FType & ) {
+			if ( i >= inputSize ) return;
+			if ( stamp[i] != qs ) {
+				stamp[i] = qs;
+				bestDistanceSquared[i] = d2;
+				touched.push_back(i);
+			} else if ( d2 < bestDistanceSquared[i] ) {
+				bestDistanceSquared[i] = d2;
+			}
+		};
+		if ( tiling ) {
+			PointType cur = inputPoints[index];
+			ScheduledTileQuery( kdtree, inputPoints[index], cur, 0, d_max, found );
+		} else {
+			kdtree.GetPoints( inputPoints[index], d_max, found );
+		}
+		for ( SIZE_TYPE i : touched ) {
+			if ( i != index ) callback( i, bestDistanceSquared[i] );
+		}
+	}
+
+	template <typename WeightFunction>
+	bool DoEliminateScheduled(
+		PointType const         *inputPoints,
+		SIZE_TYPE                inputSize,
+		std::vector<int>   const &inputLayers,
+		std::vector<int>   const &slotLayers,
+		std::vector<SIZE_TYPE> const &fixedIndices,
+		std::vector<SIZE_TYPE>       &outputIndices,
+		FType                    d_max,
+		WeightFunction           weightFunction ) const
+	{
+		if ( !std::isfinite( static_cast<double>(d_max) ) || d_max <= FType(0) ) return false;
+		if ( inputSize > 0 && inputPoints == nullptr ) return false;
+
+		// Validate the domain.
+		for ( int d=0; d<DIMENSIONS; d++ ) {
+			if ( !std::isfinite( static_cast<double>(boundsMin[d]) ) ||
+			     !std::isfinite( static_cast<double>(boundsMax[d]) ) ) return false;
+			if ( boundsMax[d] < boundsMin[d] ) return false;
+			if ( tiling && !( boundsMax[d] > boundsMin[d] ) ) return false;
+		}
+		for ( SIZE_TYPE i=0; i<inputSize; i++ ) {
+			for ( int d=0; d<DIMENSIONS; d++ ) {
+				FType v = inputPoints[i][d];
+				if ( !std::isfinite( static_cast<double>(v) ) ) return false;
+				if ( tiling && ( v < boundsMin[d] || v >= boundsMax[d] ) ) return false;
+			}
+		}
+
+		SIZE_TYPE fixedSize = static_cast<SIZE_TYPE>( fixedIndices.size() );
+		if ( fixedSize > slotLayers.size() ) return false;
+
+		std::map<int,ScheduledLayer> layers;
+
+		// Counts the slots required by the complete slot table.
+		for ( SIZE_TYPE s=0; s<slotLayers.size(); s++ ) {
+			ScheduledLayer &ls = layers[ slotLayers[s] ];
+			ls.target++;
+		}
+
+		// Validate the fixed prefix.
+		std::vector<char> isFixed( inputSize, 0 );
+		for ( SIZE_TYPE k=0; k<fixedSize; k++ ) {
+			SIZE_TYPE fi = fixedIndices[k];
+			if ( fi >= inputSize ) return false;
+			if ( isFixed[fi] ) return false;
+			if ( inputLayers[fi] != slotLayers[k] ) return false;
+			isFixed[fi] = 1;
+			layers[ inputLayers[fi] ].fixedCount++;
+		}
+
+		// Gather movable candidates per layer and check that every layer has enough candidates.
+		for ( SIZE_TYPE i=0; i<inputSize; i++ ) {
+			ScheduledLayer &ls = layers[ inputLayers[i] ];
+			if ( isFixed[i] ) continue;
+			ls.movableIndices.push_back( i );
+		}
+		SIZE_TYPE activeLayerCount = 0;
+		for ( typename std::map<int,ScheduledLayer>::iterator it=layers.begin(); it!=layers.end(); ++it ) {
+			ScheduledLayer &ls = it->second;
+			ls.movableAlive = static_cast<SIZE_TYPE>( ls.movableIndices.size() );
+			SIZE_TYPE available = ls.fixedCount + ls.movableAlive;
+			if ( available < ls.target ) return false;
+			ls.active = available > ls.target;
+			if ( ls.active ) activeLayerCount++;
+		}
+
+		std::vector<SIZE_TYPE> result( slotLayers.size() );
+
+		// Build the neighbor structure once.
+		PointCloud<PointType,FType,DIMENSIONS,SIZE_TYPE> kdtree;
+		kdtree.Build( inputSize, inputPoints );
+
+		std::vector<FType>     bestDistanceSquared( inputSize, FType(0) );
+		std::vector<SIZE_TYPE> stamp( inputSize, SIZE_TYPE(0) );
+		SIZE_TYPE              queryStamp = SIZE_TYPE(0);
+		std::vector<SIZE_TYPE> touched;
+
+		// Compute the initial scores and keep the neighbor lists.
+		// Neighbor relationships do not change as candidates are removed, so each
+		// candidate only needs to re-sum these when a candidate it depends on leaves.
+		struct ScheduledNeighbor
+		{
+			SIZE_TYPE index;
+			FType     distanceSquared;
+		};
+		std::vector<std::vector<ScheduledNeighbor> > neighbors( inputSize );
+		std::vector<FType> score( inputSize, FType(0) );
+		for ( SIZE_TYPE i=0; i<inputSize; i++ ) {
+			neighbors[i].reserve( 8 );
+			ScheduledForEachNeighbor( kdtree, inputPoints, inputSize, i, d_max,
+			                          bestDistanceSquared, stamp, queryStamp, touched,
+			                          [&]( SIZE_TYPE j, FType d2 ) {
+			                              neighbors[i].push_back( ScheduledNeighbor{ j, d2 } );
+			                          } );
+			// Sort by candidate index so scores sum in the same order as a direct
+			// recomputation, making equal scores compare exactly regardless of the
+			// k-d tree traversal order.
+			std::sort( neighbors[i].begin(), neighbors[i].end(),
+			           []( ScheduledNeighbor const &a, ScheduledNeighbor const &b ) { return a.index < b.index; } );
+			FType s = FType(0);
+			for ( ScheduledNeighbor const &nb : neighbors[i] ) {
+				s += weightFunction( inputPoints[i], inputPoints[nb.index], nb.distanceSquared, d_max );
+			}
+			score[i] = s;
+		}
+
+		std::vector<std::uint64_t> version( inputSize, 0 );
+		std::vector<char>          alive( inputSize, 1 );
+
+		// First stage: eliminate the highest-scoring movable candidate from any layer
+		// that still has more survivors than slots.
+		std::priority_queue<ScheduledEntry> heap;
+		for ( SIZE_TYPE i=0; i<inputSize; i++ ) {
+			if ( isFixed[i] ) continue;
+			ScheduledLayer const &ls = layers[ inputLayers[i] ];
+			if ( !ls.active ) continue;
+			heap.push( ScheduledEntry{ score[i], i, version[i] } );
+		}
+
+		auto RemoveCandidate = [&]( SIZE_TYPE r ) {
+			alive[r] = 0;
+			ScheduledLayer &ls = layers[ inputLayers[r] ];
+			ls.movableAlive--;
+			if ( ls.active && ls.fixedCount + ls.movableAlive == ls.target ) {
+				ls.active = false;
+				activeLayerCount--;
+			}
+			// Recompute the scores of the surviving candidates that r contributed to.
+			// Summing the stored neighbor lists in a fixed index order makes the
+			// result independent of the removal history, so equal scores compare exactly.
+			ScheduledForEachNeighbor( kdtree, inputPoints, inputSize, r, d_max,
+			                          bestDistanceSquared, stamp, queryStamp, touched,
+			                          [&]( SIZE_TYPE j, FType ) {
+			                              if ( !alive[j] ) return;
+			                              FType s = FType(0);
+			                              for ( ScheduledNeighbor const &nb : neighbors[j] ) {
+			                                  if ( alive[nb.index] ) s += weightFunction( inputPoints[j], inputPoints[nb.index], nb.distanceSquared, d_max );
+			                              }
+			                              score[j] = s;
+			                              version[j]++;
+			                              if ( isFixed[j] ) return;
+			                              ScheduledLayer const &ljs = layers[ inputLayers[j] ];
+			                              if ( ljs.active ) heap.push( ScheduledEntry{ score[j], j, version[j] } );
+			                          } );
+		};
+
+		while ( activeLayerCount > 0 ) {
+			ScheduledEntry e;
+			bool found = false;
+			while ( !heap.empty() ) {
+				e = heap.top();
+				if ( !alive[e.index] || e.version != version[e.index] || isFixed[e.index] ) {
+					heap.pop();
+					continue;
+				}
+				if ( !layers[ inputLayers[e.index] ].active ) {
+					heap.pop();
+					continue;
+				}
+				found = true;
+				break;
+			}
+			if ( !found ) return false;
+			heap.pop();
+			RemoveCandidate( e.index );
+		}
+
+		// Second stage: fill the non-fixed slots from the last slot backwards.
+		for ( typename std::map<int,ScheduledLayer>::iterator it=layers.begin(); it!=layers.end(); ++it ) {
+			ScheduledLayer &ls = it->second;
+			for ( SIZE_TYPE i : ls.movableIndices ) {
+				if ( alive[i] ) ls.choose.push( ScheduledEntry{ score[i], i, version[i] } );
+			}
+		}
+		for ( SIZE_TYPE s=0; s<fixedSize; s++ ) result[s] = fixedIndices[s];
+		SIZE_TYPE s = static_cast<SIZE_TYPE>( slotLayers.size() );
+		while ( s > fixedSize ) {
+			s--;
+			ScheduledLayer &ls = layers[ slotLayers[s] ];
+			if ( ls.choose.empty() ) return false;
+			ScheduledEntry e = ls.choose.top();
+			ls.choose.pop();
+			if ( !alive[e.index] ) return false;
+			result[s] = e.index;
+		}
+
+		outputIndices.swap( result );
+		return true;
+	}
 
 	// Reflects a point near the bounds of the sampling domain off of all domain bounds for tiling.
 	template <typename OPERATION>
