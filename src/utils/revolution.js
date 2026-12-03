@@ -179,6 +179,226 @@ export function computeGridQuad(cells, indices, [a, b, c, d], flip) {
  */
 
 /**
+ * Variable-density bands: `ringSegments` holds one around-count per
+ * non-collapsed row, base to apex, overriding `nx`. Adjacent rows are
+ * stitched in angular order — counts may differ arbitrarily, even be coprime,
+ * as no row is refined to match its neighbor — collapsed rows stay single
+ * vertices (no ring of coincident pole points), and caps take their boundary
+ * row's count so their perimeters still meet the body's edges.
+ *
+ * Shares `computeRevolutionGeometry`'s conventions: split-seam rows carry
+ * both u = 0 and u = 1 columns, a full turn's wrap column reuses angle 0 so
+ * the geometric edges weld, a partial sweep keeps its two open sides, and a
+ * lone pole vertex sits at u = 0 so the uv tear stays on the seam.
+ *
+ * @private
+ */
+function computeVariableRingRevolution({
+  ny,
+  phi,
+  phiOffset,
+  capBase,
+  capApex,
+  capBaseSegments,
+  capApexSegments,
+  capMapping,
+  vDistribution,
+  mergeSeam,
+  equation,
+  ringSegments,
+}) {
+  const wrap = phi % TAU === 0;
+
+  // Probed once per row, so `collapsed` must depend on v only
+  const collapsedAt = Array.from(
+    { length: ny + 1 },
+    (_, y) =>
+      equation({ v: vDistribution(y / ny), cosPhi: 1, sinPhi: 0 }).collapsed,
+  );
+
+  const ringAt = Array.from({ length: ny + 1 });
+  let ringCount = 0;
+  for (let y = 0; y <= ny; y++) {
+    ringAt[y] = collapsedAt[y] ? -1 : ringCount++;
+  }
+  if (ringSegments.length !== ringCount) {
+    throw new RangeError(
+      `ringSegments: expected ${ringCount} counts (one per non-collapsed row), got ${ringSegments.length}.`,
+    );
+  }
+  for (const segments of ringSegments) {
+    if (!Number.isInteger(segments) || segments < 1) {
+      throw new RangeError(
+        `ringSegments: counts must be positive integers, got ${segments}.`,
+      );
+    }
+  }
+
+  const segmentsAt = (y) => (collapsedAt[y] ? 0 : ringSegments[ringAt[y]]);
+  const colsAt = (y) =>
+    collapsedAt[y] ? 1 : mergeSeam && wrap ? segmentsAt(y) : segmentsAt(y) + 1;
+
+  const rowOffsets = Array.from({ length: ny + 1 });
+  let bodySize = 0;
+  for (let y = 0; y <= ny; y++) {
+    rowOffsets[y] = bodySize;
+    bodySize += colsAt(y);
+  }
+  const at = (x, y) => rowOffsets[y] + (collapsedAt[y] ? 0 : x % colsAt(y));
+
+  // An end already collapsed to a true point apex gets no cap
+  const caps = [
+    capBase &&
+      !collapsedAt[0] && {
+        v: 0,
+        y: 0,
+        capSegments: capBaseSegments,
+        flip: 1,
+        normalY: -1,
+      },
+    capApex &&
+      !collapsedAt[ny] && {
+        v: 1,
+        y: ny,
+        capSegments: capApexSegments,
+        flip: -1,
+        normalY: 1,
+      },
+  ].filter(Boolean);
+
+  const capSize = caps.reduce(
+    (sum, { y, capSegments }) =>
+      sum +
+      (capSegments > 0
+        ? computeCapVertexCount(colsAt(y), capSegments, mergeSeam)
+        : 0),
+    0,
+  );
+  const capCellCount = caps.reduce(
+    (sum, { y, capSegments }) =>
+      sum + (capSegments > 0 ? (capSegments * 6 - 3) * segmentsAt(y) : 0),
+    0,
+  );
+  const size = bodySize + capSize;
+
+  // A band between rows of m and n segments triangulates with m + n
+  // triangles; a collapsed row contributes 0, fanning from its single vertex
+  let bandCellCount = 0;
+  for (let y = 1; y <= ny; y++) {
+    bandCellCount += (segmentsAt(y - 1) + segmentsAt(y)) * 3;
+  }
+
+  const positions = new Float32Array(size * 3);
+  const normals = new Float32Array(size * 3);
+  const uvs = new Float32Array(size * 2);
+  const cells = new (getCellsTypedArray(size))(bandCellCount + capCellCount);
+
+  let vertexIndex = 0;
+  let cellIndex = 0;
+
+  // A full turn's last column reuses the first angle exactly so it welds
+  const phiAt = (x, segments) =>
+    (wrap && x === segments ? 0 : x / segments) * phi + phiOffset;
+
+  const writeVertex = (x, y) => {
+    const v = vDistribution(y / ny);
+    const segments = segmentsAt(y);
+    const p = segments === 0 ? phiOffset : phiAt(x, segments);
+
+    const {
+      position,
+      normal,
+      v: uvV = v,
+    } = equation({ v, cosPhi: Math.cos(p), sinPhi: Math.sin(p) });
+
+    positions[vertexIndex * 3] = position[0];
+    positions[vertexIndex * 3 + 1] = position[1];
+    positions[vertexIndex * 3 + 2] = position[2];
+
+    TMP[0] = normal[0];
+    TMP[1] = normal[1];
+    TMP[2] = normal[2];
+    normalize(TMP);
+
+    normals[vertexIndex * 3] = TMP[0];
+    normals[vertexIndex * 3 + 1] = TMP[1];
+    normals[vertexIndex * 3 + 2] = TMP[2];
+
+    uvs[vertexIndex * 2] = segments === 0 ? 0 : x / segments;
+    uvs[vertexIndex * 2 + 1] = uvV;
+  };
+
+  // Stitch rows y - 1 (m segments) and y (n segments) walking both rings in
+  // angular order: advance whichever owns the next smaller angle, emitting
+  // one triangle per step with the grid's (a, b, c) / (c, b, d) winding.
+  // Cross-multiplied counts stay exact, and a collapsed row's 0 count never wins
+  // the comparison, so fans fall out of the same loop.
+  const writeBand = (y) => {
+    const m = segmentsAt(y - 1);
+    const n = segmentsAt(y);
+
+    let i = 0;
+    let j = 0;
+    while (i < m || j < n) {
+      if ((i + 1) * n <= (j + 1) * m) {
+        cells[cellIndex] = at(i, y - 1);
+        cells[cellIndex + 1] = at(i + 1, y - 1);
+        cells[cellIndex + 2] = at(j, y);
+        i++;
+      } else {
+        cells[cellIndex] = at(j, y);
+        cells[cellIndex + 1] = at(i, y - 1);
+        cells[cellIndex + 2] = at(j + 1, y);
+        j++;
+      }
+      cellIndex += 3;
+    }
+  };
+
+  for (let y = 0; y <= ny; y++) {
+    const count = colsAt(y);
+    for (let x = 0; x < count; x++, vertexIndex++) writeVertex(x, y);
+    if (y > 0) writeBand(y);
+  }
+
+  const geometry = { positions, normals, uvs, cells };
+  const indices = { vertex: vertexIndex, cell: cellIndex };
+
+  // Rim extent probed from the equation, its sign folded into cos/sin so the
+  // rim welds exactly while sx/sy stay positive
+  const addCap = ({ v, y, capSegments, flip, normalY }) => {
+    const atCos = equation({ v, cosPhi: 1, sinPhi: 0 });
+    const atSin = equation({ v, cosPhi: 0, sinPhi: 1 });
+
+    const xSign = atCos.position[0] < 0 ? -1 : 1;
+    const zSign = atSin.position[2] < 0 ? -1 : 1;
+    const segments = segmentsAt(y);
+
+    computeCap(geometry, indices, {
+      ringSegments: segments,
+      capSegments,
+      capRadius: 1,
+      sx: xSign * atCos.position[0],
+      sy: zSign * atSin.position[2],
+      flip,
+      angleAt: (i) => {
+        const p = phiAt(i, segments);
+        return { cos: xSign * Math.cos(p), sin: zSign * Math.sin(p), t: p };
+      },
+      point: (x, y) => [x, atCos.position[1], y],
+      normal: [0, normalY, 0],
+      mapping: capMapping,
+      cols: colsAt(y),
+      mergeSeam,
+    });
+  };
+
+  for (const cap of caps) addCap(cap);
+
+  return { positions, normals, uvs, cells, indices };
+}
+
+/**
  * Meridian rows by angular columns, revolved around y.
  *
  * - `equation({ v, cosPhi, sinPhi })` returns a vertex's `position`, `normal`,
@@ -188,6 +408,7 @@ export function computeGridQuad(cells, indices, [a, b, c, d], flip) {
  *   texture stays put.
  * - `mergeSeam` shares the wrap column and smooth poles.
  * - `capBase`/`capApex` add flat disks at uncollapsed ends.
+ * - `ringSegments` gives each non-collapsed row its own around-count.
  *
  * @private
  * @param {object} [options={}]
@@ -203,6 +424,9 @@ export function computeGridQuad(cells, indices, [a, b, c, d], flip) {
  * @param {import("../mappings.js").MappingFn} [options.capMapping]
  * @param {import("./distribution.js").DistributionFn} [options.vDistribution=linear]
  * @param {boolean} [options.mergeSeam=false]
+ * @param {number[]} [options.ringSegments] Variable-density bands: one
+ *   around-count per non-collapsed row, base to apex, overriding `nx` (see
+ *   `computeVariableRingRevolution`).
  * @param {RevolutionEquationFn} options.equation
  */
 export function computeRevolutionGeometry({
@@ -218,8 +442,26 @@ export function computeRevolutionGeometry({
   capMapping,
   vDistribution = linear,
   mergeSeam = false,
+  ringSegments,
   equation,
 } = {}) {
+  if (ringSegments) {
+    return computeVariableRingRevolution({
+      ny,
+      phi,
+      phiOffset,
+      capBase,
+      capApex,
+      capBaseSegments,
+      capApexSegments,
+      capMapping,
+      vDistribution,
+      mergeSeam,
+      equation,
+      ringSegments,
+    });
+  }
+
   const wrap = phi % TAU === 0;
   const cols = mergeSeam && wrap ? nx : nx + 1;
 

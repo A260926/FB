@@ -26,6 +26,12 @@ import { computeRevolutionGeometry } from "../../utils/revolution.js";
  * @property {number} [szApex=1] Apex ring z scale.
  * @property {boolean} [mergeSeam=false] `true` shares the full turn's wrap
  *   column and smooth poles' vertices, wrapping uvs back to 0 there.
+ * @property {number[]} [ringSegments] Variable-density bands: one
+ *   around-count per non-collapsed ring, base to apex (`ny + 1` counts, minus
+ *   any end collapsed by a zero radius), overriding `nx`. Adjacent counts may
+ *   differ freely — rings are stitched in angular order, never refined to
+ *   match — and caps take their boundary ring's count so perimeters keep
+ *   meeting the body's edges.
  */
 
 /**
@@ -57,6 +63,7 @@ export function cylinder({
   sxApex = 1,
   szApex = 1,
   mergeSeam = false,
+  ringSegments,
 } = {}) {
   const halfHeight = height / 2;
 
@@ -100,6 +107,7 @@ export function cylinder({
     capBaseSegments,
     capApexSegments,
     capMapping,
+    ringSegments,
     equation,
   });
 

@@ -16,6 +16,11 @@ import { computeRevolutionGeometry } from "../../utils/revolution.js";
  * @property {import("../../../types.js").Angle} [phiOffset=0]
  * @property {boolean} [mergeSeam=false] `true` shares the full turn's wrap
  *   column and smooth poles' vertices, wrapping uvs back to 0 there.
+ * @property {number[]} [ringSegments] Variable-density bands: one
+ *   around-count per non-pole ring, base to apex (`2 * roundSegments + ny - 1`
+ *   counts, or `ny + 1` when `roundSegments = 0`), overriding `nx`. Adjacent
+ *   counts may differ freely — rings are stitched in angular order, never
+ *   refined to match — and poles stay single vertices.
  */
 
 /**
@@ -35,6 +40,7 @@ export function capsule({
   phi = TAU,
   phiOffset = 0,
   mergeSeam = false,
+  ringSegments,
 } = {}) {
   const halfHeight = height / 2;
   const halfPi = Math.PI / 2;
@@ -95,6 +101,7 @@ export function capsule({
     phi,
     mergeSeam,
     phiOffset,
+    ringSegments,
     equation,
   });
 
