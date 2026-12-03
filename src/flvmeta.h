@@ -49,6 +49,9 @@
 /* stop file parsing without error */
 #define FLVMETA_DUMP_STOP_OK 10
 
+/* stitch inputs do not satisfy the documented constraints */
+#define ERROR_STITCH 11
+
 /* commands */
 #define FLVMETA_DEFAULT_COMMAND     0
 #define FLVMETA_DUMP_COMMAND        1
@@ -57,6 +60,7 @@
 #define FLVMETA_UPDATE_COMMAND      4
 #define FLVMETA_VERSION_COMMAND     5
 #define FLVMETA_HELP_COMMAND        6
+#define FLVMETA_STITCH_COMMAND      7
 
 /* error handling */
 #define FLVMETA_EXIT_ON_ERROR       0

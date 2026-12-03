@@ -13,7 +13,8 @@ flvmeta - manipulate or extract metadata in Adobe Flash Video files
 **flvmeta** `-D`|`--dump` [*options*] *INPUT_FILE*  
 **flvmeta** `-F`|`--full-dump` [*options*] *INPUT_FILE*  
 **flvmeta** `-C`|`--check` [*options*] *INPUT_FILE*  
-**flvmeta** `-U`|`--update` [*options*] *INPUT_FILE* [*OUTPUT_FILE*]
+**flvmeta** `-U`|`--update` [*options*] *INPUT_FILE* [*OUTPUT_FILE*]  
+**flvmeta** `-S`|`--stitch` *MANIFEST* *OUTPUT_FILE*
 
 # DESCRIPTION
 
@@ -169,6 +170,58 @@ By default, the update operation is performed without output, unless the
 **\--verbose** option is specified, or the **\--print-metadata** is used to
 print the newly written metadata to the standard output.
 
+## -S, \--stitch
+
+Stitch several AVC-only FLV segments into *OUTPUT_FILE* without re-encoding
+any picture, so the result can be published to players that only accept a
+single AVCDecoderConfigurationRecord at the start of the stream.
+
+*MANIFEST* is a UTF-8 text file containing one line per segment. Each line
+holds an FLV path relative to the current working directory, a tab character,
+and the segment duration in milliseconds as a positive integer. The manifest
+of the bundled example reads:
+
+    task_assets/red.flv<TAB>400
+    task_assets/blue.flv<TAB>400
+
+Each input must be a seekable, video-only, AVC FLV file containing exactly
+one AVCDecoderConfigurationRecord before its media tags, and its first media
+access unit must contain an IDR slice. The supported inputs use
+single-layer progressive Baseline streams with CAVLC, no flexible macroblock
+ordering, no in-band parameter sets and no I_PCM samples. Media NAL units are
+limited to slice types 1 and 5, plus access unit delimiters, filler data and
+user_data_unregistered SEI messages. Every IDR slice must carry
+no_output_of_prior_pics_flag equal to zero. All segments must share the same
+profile_idc, constraint flags, level_idc and visible frame dimensions.
+
+Within each file, parameter set identifiers must be unique and every PPS
+must reference a parameter set present in the same file. New SPS identifiers
+are assigned in manifest order and, within each segment, in ascending
+original identifier order, using the continuous range 0 to 31; PPS
+identifiers follow the same rule over the range 0 to 255. Identical content
+from different files is never merged, so parameter sets sharing an original
+identifier receive distinct new identifiers. Every PPS reference to an SPS
+and every slice reference to a PPS are rewritten accordingly. Only the
+targeted Exp-Golomb codes, together with the RBSP alignment and emulation
+prevention bytes they imply, may change; all other slice data bits are
+preserved.
+
+All output NAL units use four-byte length fields, regardless of the one-,
+two- or four-byte widths found in the inputs. Segment DTS values are shifted
+so each segment starts at the sum of the previously declared durations; the
+first media tag of each segment becomes the DTS zero of that segment, and
+composition offsets are preserved as signed 24-bit values. Both relative DTS
+and relative PTS must stay inside the half-open interval from zero to the
+segment's declared duration, and every output timestamp must fit in 32 bits.
+
+The output contains one freshly generated _onMetaData_ tag (script tags from
+the inputs are discarded) and no AVC end-of-sequence tags. Its keyframe index
+uses the new DTS values and the actual output tag header offsets; the
+_filesize_ field matches the number of bytes really written. Input files are
+never modified, and an existing *OUTPUT_FILE* is replaced only after the full
+output has been built and validated in a temporary file, so it is preserved
+byte for byte when the stitch is rejected.
+
 # OPTIONS
 
 ## DUMP
@@ -289,6 +342,16 @@ Performs an in-place update of example.flv by inserting computed onMetadata
 without an onLastSecond tag, and prints the newly inserted metadata on stdout
 as JSON.
 
+**flvmeta \--stitch segments.manifest joined.flv**
+
+Stitches the AVC FLV files listed in segments.manifest into joined.flv,
+rewriting their parameter set identifiers so the result carries one merged
+AVCDecoderConfigurationRecord and four-byte NAL length fields, without
+re-encoding any frame. A ready-to-run manifest and its two 32x32 segments are
+shipped in the task_assets directory; running this command against
+task_assets/inputs.tsv produces an eight-frame file whose first four frames
+are the red segment and whose last four frames are the blue segment.
+
 # EXIT STATUS
 
 * **0** flvmeta exited without error  
@@ -301,6 +364,7 @@ as JSON.
 * **7** an invalid tag was encountered in an input file  
 * **8** an error was encountered while writing an output file  
 * **9** the **\--check** command reported an invalid file (one or more errors)
+* **11** a **\--stitch** input violated the documented constraints
 
 # BUGS
 

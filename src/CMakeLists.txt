@@ -21,8 +21,12 @@ set(flvmeta_src
   flv.h
   flvmeta.c
   flvmeta.h
+  h264.c
+  h264.h
   info.c
   info.h
+  stitch.c
+  stitch.h
   json.c
   json.h
   types.c
