@@ -12,6 +12,12 @@ import { compileLanguage } from './lib/mode_compiler.js';
 import * as packageJSON from '../package.json';
 import * as logger from "./lib/logger.js";
 import HTMLInjectionError from "./lib/html_injection_error.js";
+import {
+  collectCodeWidgets,
+  insertCodeWidgets,
+  captureLogicalSelection,
+  restoreLogicalSelection
+} from './lib/code_widgets.js';
 
 
 /**
@@ -33,6 +39,11 @@ import HTMLInjectionError from "./lib/html_injection_error.js";
 @typedef {import('highlight.js').AutoHighlightResult} AutoHighlightResult
 @typedef {import('highlight.js').HighlightOptions} HighlightOptions
 @typedef {import('highlight.js').HighlightResult} HighlightResult
+@typedef {Object} HighlightElementOptions - options for highlightElement with zero-width interactive code widgets
+@property {string} [widgetSelector] - CSS selector matching marker nodes (e.g. `'[data-code-widget]'`); marker text is excluded from lexing and the same marker elements are reinserted at their logical UTF-16 positions
+@property {string} [codeWidgetSelector] - alias for `widgetSelector`
+@property {string} [dataCodeWidgetSelector] - alias for `widgetSelector`
+@property {boolean} [preserveSelection] - restore the current selection by logical offsets across re-highlight (defaults to true)
 */
 
 
@@ -742,11 +753,40 @@ const HLJS = function(hljs) {
   }
 
   /**
+   * Normalizes the explicit widget option accepted by {@link highlightElement}.
+   *
+   * @param {HighlightElementOptions | string | undefined} options
+   * @returns {string | null} CSS selector for code widgets, or null when disabled
+   */
+  function widgetSelectorFromOptions(options) {
+    if (!options) return null;
+    if (typeof options === "string") return options;
+    // highlightAll invokes highlightElement as a forEach callback, so the
+    // second argument can be a numeric index; only option objects are accepted.
+    if (typeof options !== "object") return null;
+    return options.widgetSelector
+      || options.codeWidgetSelector
+      || options.dataCodeWidgetSelector
+      || null;
+  }
+
+  /**
    * Applies highlighting to a DOM node containing code.
    *
+   * When `options.widgetSelector` is provided, nodes matching that selector are
+   * treated as zero-width interactive markers (see {@link ./lib/code_widgets.js}):
+   * their text is excluded from lexing, their position is the UTF-16 length of
+   * the body text before them, and the same marker elements are reinserted at
+   * those positions after highlighting (preserving listeners, form state and
+   * attributes). Repeated calls re-highlight the logical body instead of
+   * nesting old highlight spans.
+   *
    * @param {HighlightedHTMLElement} element - the HTML element to highlight
-  */
-  function highlightElement(element) {
+   * @param {HighlightElementOptions | string} [callOptions] - options object, or a
+   *   selector string (shorthand for `{ widgetSelector }`)
+   * @returns {HighlightResult | undefined} the highlight result in widget mode
+   */
+  function highlightElement(element, callOptions) {
     /** @type HTMLElement */
     let node = null;
     const language = blockLanguage(element);
@@ -755,6 +795,11 @@ const HLJS = function(hljs) {
 
     fire("before:highlightElement",
       { el: element, language });
+
+    const widgetSelector = widgetSelectorFromOptions(callOptions);
+    if (widgetSelector) {
+      return highlightElementWithWidgets(element, language, widgetSelector, callOptions || {});
+    }
 
     if (element.dataset.highlighted) {
       console.log("Element previously highlighted. To highlight again, first unset `dataset.highlighted`.", element);
@@ -803,6 +848,70 @@ const HLJS = function(hljs) {
     }
 
     fire("after:highlightElement", { el: element, result, text });
+  }
+
+  /**
+   * highlightElement implementation for code blocks containing zero-width
+   * interactive widget markers.
+   *
+   * The lexical source is the concatenation of the non-marker text nodes in
+   * document order; it is highlighted as one contiguous string, so marker
+   * positions inside strings or comments never interrupt or reset the lexer.
+   * The stock highlighted HTML is rendered first and the original marker
+   * nodes are then moved back into the parsed tree at their logical offsets.
+   *
+   * @param {HighlightedHTMLElement} element
+   * @param {string} language
+   * @param {string} widgetSelector
+   * @param {HighlightElementOptions} options
+   * @returns {HighlightResult}
+   */
+  function highlightElementWithWidgets(element, language, widgetSelector, options) {
+    const doc = element.ownerDocument || (typeof document !== "undefined" ? document : null);
+
+    const { body, widgets, segments } = collectCodeWidgets(element, widgetSelector);
+
+    // Capture the selection in logical coordinates before the DOM is replaced.
+    const savedSelection = options.preserveSelection === false || !doc
+      ? null
+      : captureLogicalSelection(element, segments, widgets, doc);
+
+    // Same lexical call as a plain `hljs.highlight(body, ...)`: the body alone,
+    // with markers completely invisible to the parser.
+    const result = language
+      ? highlight(body, { language, ignoreIllegals: true })
+      : highlightAuto(body);
+
+    // Parse the stock output (identical tokens/HTML to the marker-free case),
+    // then reinsert the exact same marker objects at their source positions.
+    const holder = doc.createElement("div");
+    holder.innerHTML = result.value;
+    insertCodeWidgets(holder, widgets);
+
+    // Move the rebuilt tree into the element. Marker nodes were moved into
+    // `holder` above (never cloned), so identity, listeners and state persist.
+    element.replaceChildren(...Array.from(holder.childNodes));
+
+    element.dataset.highlighted = "yes";
+    updateClassName(element, language, result.language);
+    element.result = {
+      language: result.language,
+      re: result.relevance,
+      relevance: result.relevance
+    };
+    if (result.secondBest) {
+      element.secondBest = {
+        language: result.secondBest.language,
+        relevance: result.secondBest.relevance
+      };
+    }
+
+    if (savedSelection && doc) {
+      restoreLogicalSelection(element, savedSelection, widgetSelector, doc);
+    }
+
+    fire("after:highlightElement", { el: element, result, text: body });
+    return result;
   }
 
   /**
