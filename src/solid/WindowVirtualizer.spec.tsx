@@ -1,0 +1,93 @@
+/**
+ * @jsxImportSource @solidjs/web
+ */
+import { it, expect, describe } from "vitest";
+import { WindowVirtualizer } from "./WindowVirtualizer.js";
+import { setupResizeJsDom } from "../../spec/jsdom/dom.js";
+import { type JSX } from "@solidjs/web";
+import { render } from "../../spec/jsdom/solid.js";
+import { range } from "../../spec/utils.js";
+
+setupResizeJsDom({
+  itemSize: { width: 100, height: 50 },
+});
+
+describe("vertical", () => {
+  it("should render 0 children", () => {
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={[]}>{(d) => <div>{d}</div>}</WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+
+  it("should render 5 children", () => {
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={range(5)}>
+        {(d) => <div>{d}</div>}
+      </WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+
+  it("should render 100 children", () => {
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={range(100)}>
+        {(d) => <div>{d}</div>}
+      </WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+
+  it("should render component", () => {
+    const Comp = (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    );
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={range(3)}>
+        {(d) => <Comp>{d}</Comp>}
+      </WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+});
+
+describe("horizontal", () => {
+  it("should render 0 children", () => {
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={[]} horizontal>
+        {(d) => <div>{d}</div>}
+      </WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+
+  it("should render 5 children", () => {
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={range(5)} horizontal>
+        {(d) => <div>{d}</div>}
+      </WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+
+  it("should render 100 children", () => {
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={range(100)} horizontal>
+        {(d) => <div>{d}</div>}
+      </WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+
+  it("should render component", () => {
+    const Comp = (props: { children: JSX.Element }) => (
+      <div>{props.children}</div>
+    );
+    const { asFragment } = render(() => (
+      <WindowVirtualizer data={range(3)} horizontal>
+        {(d) => <Comp>{d}</Comp>}
+      </WindowVirtualizer>
+    ));
+    expect(asFragment()).toMatchSnapshot();
+  });
+});

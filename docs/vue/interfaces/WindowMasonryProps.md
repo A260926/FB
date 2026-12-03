@@ -1,0 +1,294 @@
+[**API**](../../API.md)
+
+***
+
+# Interface: WindowMasonryProps\<T\>
+
+Defined in: [src/vue/WindowMasonry.tsx:68](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L68)
+
+Props of [WindowMasonry](../variables/WindowMasonry.md).
+
+## Extends
+
+- `PublicProps`
+
+## Type Parameters
+
+### T
+
+`T`
+
+## Properties
+
+### data
+
+> **data**: `T`[]
+
+Defined in: [src/vue/WindowMasonry.tsx:72](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L72)
+
+The data items rendered by this component.
+
+***
+
+### lanes
+
+> **lanes**: `number`
+
+Defined in: [src/vue/WindowMasonry.tsx:76](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L76)
+
+The number of lanes (columns) which items are laid out into. Each item is placed into the shortest lane in order. It must be an integer and the minimum value is 1.
+
+***
+
+### gap?
+
+> `optional` **gap?**: `number`
+
+Defined in: [src/vue/WindowMasonry.tsx:81](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L81)
+
+The gap between the items and the lanes in pixels, which is not included in the sizes.
+
+#### Default Value
+
+```ts
+0
+```
+
+***
+
+### itemSize?
+
+> `optional` **itemSize?**: `number`
+
+Defined in: [src/vue/WindowMasonry.tsx:88](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L88)
+
+Item size hint for unmeasured items in pixels. It will help to reduce scroll jump when items are measured if used properly.
+
+- If not set, initial item sizes will be automatically estimated from measured sizes. This is recommended for most cases.
+- If set, you can opt out estimation and use the value as initial item size.
+
+***
+
+### bufferSize?
+
+> `optional` **bufferSize?**: `number`
+
+Defined in: [src/vue/WindowMasonry.tsx:93](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L93)
+
+Extra space in pixels to render before/after the viewport. The default value is recommended for most cases. A smaller value gives better performance, and a larger value avoids showing blank items in fast scrolling.
+
+#### Default Value
+
+```ts
+200
+```
+
+***
+
+### cache?
+
+> `optional` **cache?**: [`CacheSnapshot`](../../core/type-aliases/CacheSnapshot.md)
+
+Defined in: [src/vue/WindowMasonry.tsx:99](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L99)
+
+You can restore cache by passing a [CacheSnapshot](../../core/type-aliases/CacheSnapshot.md) on mount. This is useful when you want to restore scroll position after navigation. The snapshot can be obtained from [WindowMasonryHandle.cache](WindowMasonryHandle.md#cache).
+
+**The length of items should be the same as when you take the snapshot, otherwise restoration may not work as expected.**
+
+***
+
+### ssrCount?
+
+> `optional` **ssrCount?**: `number`
+
+Defined in: [src/vue/WindowMasonry.tsx:105](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L105)
+
+A prop for SSR. If set, the specified amount of items will be mounted in the initial rendering regardless of the container size until hydrated. The minimum value is 0.
+
+**The items are hidden until they are measured in the browser, so also pass their sizes with `cache` to show them on the server.**
+
+***
+
+### onScroll?
+
+> `optional` **onScroll?**: () => `void`
+
+Defined in: [src/vue/WindowMasonry.tsx:109](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L109)
+
+Callback invoked whenever scroll offset changes.
+
+#### Returns
+
+`void`
+
+***
+
+### onScrollEnd?
+
+> `optional` **onScrollEnd?**: () => `void`
+
+Defined in: [src/vue/WindowMasonry.tsx:113](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L113)
+
+Callback invoked when scrolling stops.
+
+#### Returns
+
+`void`
+
+***
+
+### onResize?
+
+> `optional` **onResize?**: () => `void`
+
+Defined in: [src/vue/WindowMasonry.tsx:117](https://github.com/inokawa/virtua/blob/4504b7c23d500b443f9928025de6f1c2efdb737f/src/vue/WindowMasonry.tsx#L117)
+
+Callback invoked when the size of the viewport or the items changes.
+
+#### Returns
+
+`void`
+
+***
+
+### key?
+
+> `optional` **key?**: `PropertyKey`
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1225
+
+#### Inherited from
+
+`PublicProps.key`
+
+***
+
+### ref?
+
+> `optional` **ref?**: `VNodeRef`
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1226
+
+#### Inherited from
+
+`PublicProps.ref`
+
+***
+
+### ref\_for?
+
+> `optional` **ref\_for?**: `boolean`
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1227
+
+#### Inherited from
+
+`PublicProps.ref_for`
+
+***
+
+### ref\_key?
+
+> `optional` **ref\_key?**: `string`
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1228
+
+#### Inherited from
+
+`PublicProps.ref_key`
+
+***
+
+### onVnodeBeforeMount?
+
+> `optional` **onVnodeBeforeMount?**: `VNodeMountHook` \| `VNodeMountHook`[]
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1229
+
+#### Inherited from
+
+`PublicProps.onVnodeBeforeMount`
+
+***
+
+### onVnodeMounted?
+
+> `optional` **onVnodeMounted?**: `VNodeMountHook` \| `VNodeMountHook`[]
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1230
+
+#### Inherited from
+
+`PublicProps.onVnodeMounted`
+
+***
+
+### onVnodeBeforeUpdate?
+
+> `optional` **onVnodeBeforeUpdate?**: `VNodeUpdateHook` \| `VNodeUpdateHook`[]
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1231
+
+#### Inherited from
+
+`PublicProps.onVnodeBeforeUpdate`
+
+***
+
+### onVnodeUpdated?
+
+> `optional` **onVnodeUpdated?**: `VNodeUpdateHook` \| `VNodeUpdateHook`[]
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1232
+
+#### Inherited from
+
+`PublicProps.onVnodeUpdated`
+
+***
+
+### onVnodeBeforeUnmount?
+
+> `optional` **onVnodeBeforeUnmount?**: `VNodeMountHook` \| `VNodeMountHook`[]
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1233
+
+#### Inherited from
+
+`PublicProps.onVnodeBeforeUnmount`
+
+***
+
+### onVnodeUnmounted?
+
+> `optional` **onVnodeUnmounted?**: `VNodeMountHook` \| `VNodeMountHook`[]
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1234
+
+#### Inherited from
+
+`PublicProps.onVnodeUnmounted`
+
+***
+
+### class?
+
+> `optional` **class?**: `unknown`
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1413
+
+#### Inherited from
+
+`PublicProps.class`
+
+***
+
+### style?
+
+> `optional` **style?**: `unknown`
+
+Defined in: node\_modules/@vue/runtime-core/dist/runtime-core.d.ts:1414
+
+#### Inherited from
+
+`PublicProps.style`
