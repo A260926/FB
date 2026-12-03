@@ -38,6 +38,53 @@ Here's one of my drawings from the plotter...
 	- Union
 - Output to PNG or SVG
 
+## Feature Edges for Meshes
+
+By default a `Mesh` draws every triangle edge, which also paints the
+coplanar triangulation diagonals of planar panels (common in STL files without
+shared indices). `Mesh` has an opt-in feature-line mode that builds a welded
+world-space edge adjacency table once and derives only the lines an assembly
+drawing needs:
+
+- identical position components are welded into one vertex (STL-style lists
+  with duplicated vertices work unchanged);
+- degenerate triangles do not participate;
+- open boundary edges are always kept;
+- a shared edge whose two faces face opposite sides of the camera is kept as
+  a view-dependent silhouette (re-selected per camera; near edge-on views use
+  a deterministic tolerance/tie-break);
+- shared crease edges whose dihedral angle meets the passed threshold are
+  kept from every viewpoint;
+- coplanar triangulation diagonals are dropped;
+- an edge shared by three or more faces is drawn once and never chained across
+  the branch; non-branching edges are joined into continuous polylines with
+  each edge appearing once (closed loops included);
+- the adjacency table is reused across cameras and rebuilt after
+  `Mesh.Transform`, so stale positions/normals are never used.
+
+All feature paths still flow through `Scene.Render`'s existing
+`Chop -> ClipFilter` (ray-based visibility against the whole scene) ->
+`Simplify -> project` pipeline, so lines blocked by other parts are clipped
+exactly as before. With the option off, `Mesh`, `Cube` and every other shape
+draw exactly as before.
+
+```go
+mesh := ln.NewMesh(triangles)
+mesh.EnableFeatures(30.0) // crease threshold in degrees
+scene.Add(mesh)
+paths := scene.Render(eye, center, up, width, height, fovy, near, far, step)
+```
+
+A complete offline example (triangulated plate + folded open shell +
+occlusion block, front/back SVG and edge counts) lives in
+[`examples/featurelines`](examples/featurelines/README.md):
+
+```sh
+go run ./examples/featurelines
+```
+
+The semantics are covered by `ln/feature_test.go` (`go test ./ln/`).
+
 ## How it Works
 
 To understand how `ln` works, it's useful to start with the `Shape` interface:

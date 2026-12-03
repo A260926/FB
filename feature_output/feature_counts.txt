@@ -1,0 +1,74 @@
+ln feature-edge example
+============================================================
+crease threshold: 30 degrees; canvas 1100x720; chop step 0.02
+
+occlusion block cube: min=(0.95, -1.95, 1.15) max=(1.65, -1.35, 1.85)
+
+== view: front ==
+  eye=(0.20, -8.60, 2.70) center=(-0.60, 0.00, 1.00) up=(0,0,1)
+  plate  (flat, triangulated diagonal):
+    triangles=2 (degenerate skipped=0), welded vertices=4, unique edges=5
+    adjacency: open=4 crease>=30deg=0 non-manifold=0
+    selected for eye (0.20, -8.60, 2.70): 4 unique edges [reason bits: open=4]
+    silhouette-only additions for this camera: 0 (the rest are open/crease/non-manifold)
+    chained feature paths before visibility clipping: 1
+      edge  0 [open] angle=  0.00 faces=1  (-4.300,0.000,0.200) -> (-2.300,0.000,0.200)
+      edge  2 [open] angle=  0.00 faces=1  (-4.300,0.000,0.200) -> (-4.300,0.000,2.200)
+      edge  3 [open] angle=  0.00 faces=1  (-2.300,0.000,0.200) -> (-2.300,0.000,2.200)
+      edge  4 [open] angle=  0.00 faces=1  (-2.300,0.000,2.200) -> (-4.300,0.000,2.200)
+  shell  (open folded tray):
+    triangles=10 (degenerate skipped=0), welded vertices=8, unique edges=17
+    adjacency: open=4 crease>=30deg=8 non-manifold=0
+    selected for eye (0.20, -8.60, 2.70): 12 unique edges [reason bits: crease=8 open=4 silhouette=3]
+    silhouette-only additions for this camera: 0 (the rest are open/crease/non-manifold)
+    chained feature paths before visibility clipping: 12
+      edge  1 [crease+silhouette] angle= 90.00 faces=2  (-0.800,-1.300,0.000) -> (2.800,-1.300,0.000)
+      edge  2 [crease] angle= 90.00 faces=2  (-0.800,-1.300,0.000) -> (-0.800,1.300,0.000)
+      edge  4 [crease+silhouette] angle= 90.00 faces=2  (-0.800,-1.300,0.000) -> (-0.800,-1.300,1.500)
+      edge  5 [crease] angle= 90.00 faces=2  (2.800,1.300,0.000) -> (2.800,-1.300,0.000)
+      edge  6 [crease] angle= 90.00 faces=2  (2.800,1.300,0.000) -> (-0.800,1.300,0.000)
+      edge  8 [crease] angle= 90.00 faces=2  (2.800,1.300,0.000) -> (2.800,1.300,1.500)
+      edge  9 [crease+silhouette] angle= 90.00 faces=2  (2.800,-1.300,0.000) -> (2.800,-1.300,1.500)
+      edge 12 [crease] angle= 90.00 faces=2  (-0.800,1.300,0.000) -> (-0.800,1.300,1.500)
+      edge 13 [open] angle=  0.00 faces=1  (2.800,-1.300,1.500) -> (-0.800,-1.300,1.500)
+      edge 14 [open] angle=  0.00 faces=1  (2.800,-1.300,1.500) -> (2.800,1.300,1.500)
+      edge 15 [open] angle=  0.00 faces=1  (-0.800,-1.300,1.500) -> (-0.800,1.300,1.500)
+      edge 16 [open] angle=  0.00 faces=1  (-0.800,1.300,1.500) -> (2.800,1.300,1.500)
+  after Scene visibility clipping + projection: 21 SVG polyline(s)
+  wrote feature_output/feature_front.svg
+  wrote feature_output/feature_front.png
+
+== view: back ==
+  eye=(-1.40, 8.80, 3.20) center=(-0.60, 0.00, 1.00) up=(0,0,1)
+  plate  (flat, triangulated diagonal):
+    triangles=2 (degenerate skipped=0), welded vertices=4, unique edges=5
+    adjacency: open=4 crease>=30deg=0 non-manifold=0
+    selected for eye (-1.40, 8.80, 3.20): 4 unique edges [reason bits: open=4]
+    silhouette-only additions for this camera: 0 (the rest are open/crease/non-manifold)
+    chained feature paths before visibility clipping: 1
+      edge  0 [open] angle=  0.00 faces=1  (-4.300,0.000,0.200) -> (-2.300,0.000,0.200)
+      edge  2 [open] angle=  0.00 faces=1  (-4.300,0.000,0.200) -> (-4.300,0.000,2.200)
+      edge  3 [open] angle=  0.00 faces=1  (-2.300,0.000,0.200) -> (-2.300,0.000,2.200)
+      edge  4 [open] angle=  0.00 faces=1  (-2.300,0.000,2.200) -> (-4.300,0.000,2.200)
+  shell  (open folded tray):
+    triangles=10 (degenerate skipped=0), welded vertices=8, unique edges=17
+    adjacency: open=4 crease>=30deg=8 non-manifold=0
+    selected for eye (-1.40, 8.80, 3.20): 12 unique edges [reason bits: crease=8 open=4 silhouette=4]
+    silhouette-only additions for this camera: 0 (the rest are open/crease/non-manifold)
+    chained feature paths before visibility clipping: 12
+      edge  1 [crease] angle= 90.00 faces=2  (-0.800,-1.300,0.000) -> (2.800,-1.300,0.000)
+      edge  2 [crease+silhouette] angle= 90.00 faces=2  (-0.800,-1.300,0.000) -> (-0.800,1.300,0.000)
+      edge  4 [crease+silhouette] angle= 90.00 faces=2  (-0.800,-1.300,0.000) -> (-0.800,-1.300,1.500)
+      edge  5 [crease] angle= 90.00 faces=2  (2.800,1.300,0.000) -> (2.800,-1.300,0.000)
+      edge  6 [crease+silhouette] angle= 90.00 faces=2  (2.800,1.300,0.000) -> (-0.800,1.300,0.000)
+      edge  8 [crease+silhouette] angle= 90.00 faces=2  (2.800,1.300,0.000) -> (2.800,1.300,1.500)
+      edge  9 [crease] angle= 90.00 faces=2  (2.800,-1.300,0.000) -> (2.800,-1.300,1.500)
+      edge 12 [crease] angle= 90.00 faces=2  (-0.800,1.300,0.000) -> (-0.800,1.300,1.500)
+      edge 13 [open] angle=  0.00 faces=1  (2.800,-1.300,1.500) -> (-0.800,-1.300,1.500)
+      edge 14 [open] angle=  0.00 faces=1  (2.800,-1.300,1.500) -> (2.800,1.300,1.500)
+      edge 15 [open] angle=  0.00 faces=1  (-0.800,-1.300,1.500) -> (-0.800,1.300,1.500)
+      edge 16 [open] angle=  0.00 faces=1  (-0.800,1.300,1.500) -> (2.800,1.300,1.500)
+  after Scene visibility clipping + projection: 18 SVG polyline(s)
+  wrote feature_output/feature_back.svg
+  wrote feature_output/feature_back.png
+

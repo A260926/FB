@@ -6,11 +6,89 @@ type Mesh struct {
 	Box       Box
 	Triangles []*Triangle
 	Tree      *Tree
+
+	// Feature optionally enables feature-edge extraction instead of drawing
+	// every triangle edge. nil (the default) preserves the historical
+	// behavior exactly. Attach options with EnableFeatures or by assigning
+	// a *FeatureOptions value.
+	Feature *FeatureOptions
+
+	// featureSet is the cached world adjacency table; it is rebuilt lazily
+	// and invalidated by Transform.
+	featureSet *FeatureSet
 }
 
 func NewMesh(triangles []*Triangle) *Mesh {
 	box := BoxForTriangles(triangles)
-	return &Mesh{box, triangles, nil}
+	return &Mesh{
+		Box:       box,
+		Triangles: triangles,
+	}
+}
+
+// EnableFeatures turns on the optional feature-line representation with the
+// given crease threshold in degrees and returns the options so callers can
+// tune the grazing tolerance. The cached adjacency table (if any) is dropped.
+func (m *Mesh) EnableFeatures(creaseAngleDegrees float64) *FeatureOptions {
+	m.Feature = NewFeatureOptions(creaseAngleDegrees)
+	m.featureSet = nil
+	return m.Feature
+}
+
+// DisableFeatures restores the classic "all triangle edges" drawing and drops
+// the cached feature adjacency table.
+func (m *Mesh) DisableFeatures() {
+	m.Feature = nil
+	m.featureSet = nil
+}
+
+// FeatureSet returns the cached world-space feature adjacency table, building
+// it from the current triangles on first use (or after Transform). It returns
+// nil when feature mode is not enabled.
+func (m *Mesh) FeatureSet() *FeatureSet {
+	if m.Feature == nil {
+		return nil
+	}
+	if m.featureSet == nil {
+		m.featureSet = buildFeatureSet(m.Feature, m.Triangles)
+	}
+	return m.featureSet
+}
+
+// InvalidateFeatureSet drops the cached adjacency table so the next FeatureSet
+// call rebuilds it from the current triangle positions and normals.
+func (m *Mesh) InvalidateFeatureSet() {
+	m.featureSet = nil
+}
+
+// FeatureEdges returns the selected feature edges for the given camera eye.
+// It returns nil when feature mode is disabled.
+func (m *Mesh) FeatureEdges(eye Vector) []FeatureEdge {
+	fs := m.FeatureSet()
+	if fs == nil {
+		return nil
+	}
+	return fs.Select(eye)
+}
+
+// FeaturePaths returns the chained feature lines for the given camera eye.
+// With feature mode disabled it falls back to the classic all-edge Paths.
+func (m *Mesh) FeaturePaths(eye Vector) Paths {
+	fs := m.FeatureSet()
+	if fs == nil {
+		return m.Paths()
+	}
+	return fs.Paths(eye)
+}
+
+// PathsForEye is the camera-aware line provider picked up by Scene.Render via
+// the EyePathShape interface. When feature mode is off it is identical to
+// Paths, so ordinary Meshes keep their original drawing.
+func (m *Mesh) PathsForEye(eye Vector) Paths {
+	if m.Feature == nil {
+		return m.Paths()
+	}
+	return m.FeatureSet().Paths(eye)
 }
 
 func (m *Mesh) Compile() {
@@ -36,6 +114,12 @@ func (m *Mesh) Intersect(r Ray) Hit {
 }
 
 func (m *Mesh) Paths() Paths {
+	if m.Feature != nil {
+		// No camera is available through the Shape interface: emit the
+		// viewpoint-independent feature lines (open edges + creases).
+		// Scene.Render uses PathsForEye to add per-camera silhouettes.
+		return m.FeatureSet().BasePaths()
+	}
 	var result Paths
 	for _, t := range m.Triangles {
 		result = append(result, t.Paths()...)
@@ -76,6 +160,9 @@ func (m *Mesh) Transform(matrix Matrix) {
 	}
 	m.UpdateBoundingBox()
 	m.Tree = nil // dirty
+	// The welded adjacency table stores world positions and face normals;
+	// it must not survive a transform. It is rebuilt on the next use.
+	m.featureSet = nil
 }
 
 func (m *Mesh) SaveBinarySTL(path string) error {

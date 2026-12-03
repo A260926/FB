@@ -5,6 +5,15 @@ type Scene struct {
 	Tree   *Tree
 }
 
+// EyePathShape is an optional Shape interface for shapes whose line set
+// depends on the camera position in world space. Mesh with feature extraction
+// enabled implements it to re-select silhouette/contour edges per camera while
+// reusing its cached world adjacency table. Shapes that do not implement it
+// keep using Paths exactly as before.
+type EyePathShape interface {
+	PathsForEye(eye Vector) Paths
+}
+
 func (s *Scene) Compile() {
 	for _, shape := range s.Shapes {
 		shape.Compile()
@@ -37,6 +46,20 @@ func (s *Scene) Paths() Paths {
 	return result
 }
 
+// PathsForEye collects the scene paths, giving camera-aware shapes (such as a
+// feature-enabled Mesh) the eye position so they can re-select contours.
+func (s *Scene) PathsForEye(eye Vector) Paths {
+	var result Paths
+	for _, shape := range s.Shapes {
+		if eyeShape, ok := shape.(EyePathShape); ok {
+			result = append(result, eyeShape.PathsForEye(eye)...)
+		} else {
+			result = append(result, shape.Paths()...)
+		}
+	}
+	return result
+}
+
 func (s *Scene) Render(eye, center, up Vector, width, height, fovy, near, far, step float64) Paths {
 	aspect := width / height
 	matrix := LookAt(eye, center, up)
@@ -46,7 +69,7 @@ func (s *Scene) Render(eye, center, up Vector, width, height, fovy, near, far, s
 
 func (s *Scene) RenderWithMatrix(matrix Matrix, eye Vector, width, height, step float64) Paths {
 	s.Compile()
-	paths := s.Paths()
+	paths := s.PathsForEye(eye)
 	if step > 0 {
 		paths = paths.Chop(step)
 	}
