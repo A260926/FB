@@ -1,0 +1,57 @@
+{
+  "name": "elix",
+  "version": "15.0.1",
+  "description": "High-quality web components for common user interface patterns",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git://github.com/elix/elix.git"
+  },
+  "author": "info@component.kitchen",
+  "main": "./src/elix.js",
+  "module": "./src/elix.js",
+  "type": "module",
+  "types": "./src/elix.d.ts",
+  "keywords": [
+    "web components",
+    "calendar",
+    "combo box",
+    "custom elements",
+    "carousel",
+    "date picker",
+    "dialog",
+    "drawer",
+    "dropdown",
+    "list box",
+    "menu",
+    "overlay",
+    "popup",
+    "pull to refresh",
+    "slideshow",
+    "spin box",
+    "tabs",
+    "toast"
+  ],
+  "devDependencies": {
+    "@types/chai": "4.3.1",
+    "@types/mocha": "9.1.1",
+    "@types/sinon": "10.0.11",
+    "chai": "4.3.6",
+    "eslint": "8.14.0",
+    "express": "4.17.3",
+    "get-port": "6.1.2",
+    "mocha": "9.2.2",
+    "node-fetch": "3.2.3",
+    "puppeteer": "13.6.0",
+    "sinon": "13.0.2",
+    "typescript": "4.6.3"
+  },
+  "scripts": {
+    "ci": "npm run lint && npm run test -- --run-in-ci",
+    "lint": "eslint .; tsc",
+    "prepublishOnly": "node tasks/prepublishOnly.js",
+    "sauce-tests": "node tasks/sauceTests.js",
+    "test": "node tasks/headless-tests.js",
+    "typecheck": "tsc"
+  }
+}
