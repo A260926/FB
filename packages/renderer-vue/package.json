@@ -1,0 +1,58 @@
+{
+    "name": "@baklavajs/renderer-vue",
+    "version": "2.6.0",
+    "description": "Vue frontend for BaklavaJS",
+    "author": "newcat <freddy.wagner@web.de>",
+    "homepage": "https://newcat.github.io/baklavajs",
+    "license": "MIT",
+    "type": "module",
+    "files": [
+        "dist/**/!(report.html)"
+    ],
+    "main": "./dist/renderer-vue.umd.cjs",
+    "module": "./dist/renderer-vue.es.mjs",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/renderer-vue.es.mjs",
+            "require": "./dist/renderer-vue.umd.cjs"
+        }
+    },
+    "scripts": {
+        "dev": "vite",
+        "build": "rimraf dist && vue-tsc --noEmit && vite build",
+        "lint": "eslint --ext .ts,.vue src"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/newcat/baklavajs.git"
+    },
+    "bugs": {
+        "url": "https://github.com/newcat/baklavajs/issues"
+    },
+    "dependencies": {
+        "@baklavajs/core": "^2.5.1",
+        "@baklavajs/events": "^2.5.0"
+    },
+    "devDependencies": {
+        "@types/resize-observer-browser": "^0.1.11",
+        "@vitejs/plugin-vue": "^5.1.4",
+        "@vue/compiler-sfc": "^3.5.12",
+        "@vueuse/core": "^11.1.0",
+        "rimraf": "^6.0.1",
+        "rollup-plugin-peer-deps-external": "^2.2.4",
+        "rollup-plugin-visualizer": "^5.12.0",
+        "rollup-plugin-vue": "^6.0.0",
+        "sass": "^1.80.3",
+        "typescript": "^5.6.3",
+        "vite": "^5.4.9",
+        "vite-plugin-dts": "^4.3.0",
+        "vue": "^3.5.12",
+        "vue-tsc": "^2.1.6"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "gitHead": "723bf8b6249e6b67d9a7a5a9c84cf1ee0ca33739"
+}

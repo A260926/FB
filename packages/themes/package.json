@@ -1,0 +1,31 @@
+{
+    "name": "@baklavajs/themes",
+    "version": "2.5.0",
+    "description": "Themes for BaklavaJS",
+    "author": "newcat <freddy.wagner@web.de>",
+    "homepage": "https://newcat.github.io/baklavajs",
+    "license": "MIT",
+    "files": [
+        "dist/**/*"
+    ],
+    "scripts": {
+        "build": "ts-node src/build.ts"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/newcat/baklavajs.git"
+    },
+    "bugs": {
+        "url": "https://github.com/newcat/baklavajs/issues"
+    },
+    "devDependencies": {
+        "@types/sass": "^1.45.0",
+        "rimraf": "^6.0.1",
+        "sass": "^1.80.3",
+        "ts-node": "^10.9.2",
+        "typescript": "^5.6.3"
+    },
+    "publishConfig": {
+        "access": "public"
+    }
+}

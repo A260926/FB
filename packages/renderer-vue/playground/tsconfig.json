@@ -1,0 +1,10 @@
+{
+    "extends": "../../../tsconfig.json",
+    "compilerOptions": {
+        "declarationDir": "dist",
+        "lib": ["ESNext", "DOM", "DOM.Iterable", "ES2019"],
+        "types": ["resize-observer-browser", "vite/client"],
+        "jsx": "preserve"
+    },
+    "include": ["./**/*.ts", "./**/*.vue", "../src/**/*.ts", "../src/**/*.vue"]
+}
