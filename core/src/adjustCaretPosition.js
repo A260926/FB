@@ -1,3 +1,6 @@
+import adjustCaretPositionGrapheme from './adjustCaretPositionGrapheme.js'
+import {isGraphemeCharacterMode} from './grapheme.js'
+
 const defaultArray = []
 const emptyString = ''
 
@@ -10,8 +13,25 @@ export default function adjustCaretPosition({
   placeholderChar,
   placeholder,
   indexesOfPipedChars = defaultArray,
-  caretTrapIndexes = defaultArray
+  caretTrapIndexes = defaultArray,
+  characterMode
 }) {
+  // In grapheme mode, caret tracking runs on whole extended grapheme clusters
+  // and the returned position is mapped back to a UTF-16 cluster boundary.
+  if (isGraphemeCharacterMode(characterMode)) {
+    return adjustCaretPositionGrapheme({
+      previousConformedValue,
+      previousPlaceholder,
+      currentCaretPosition,
+      conformedValue,
+      rawValue,
+      placeholderChar,
+      placeholder,
+      indexesOfPipedChars,
+      caretTrapIndexes
+    })
+  }
+
   if (currentCaretPosition === 0 || !rawValue.length) { return 0 }
 
   // Store lengths for faster performance?

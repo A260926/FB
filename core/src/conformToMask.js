@@ -1,5 +1,7 @@
-import {convertMaskToPlaceholder, isArray, processCaretTraps} from './utilities'
-import {placeholderChar as defaultPlaceholderChar, strFunction} from './constants'
+import {convertMaskToPlaceholder, isArray, processCaretTraps} from './utilities.js'
+import {placeholderChar as defaultPlaceholderChar, strFunction} from './constants.js'
+import conformToMaskGrapheme from './conformToMaskGrapheme.js'
+import {isGraphemeCharacterMode} from './grapheme.js'
 
 const emptyArray = []
 const emptyString = ''
@@ -22,6 +24,13 @@ export default function conformToMask(rawValue = emptyString, mask = emptyArray,
         'Text-mask:conformToMask; The mask property must be an array.'
       )
     }
+  }
+
+  // Optional grapheme-cluster mode. When `characterMode` is not `'grapheme'`
+  // (the default), the original UTF-16 code-unit algorithm below is used
+  // unchanged, preserving ASCII mask behavior.
+  if (isGraphemeCharacterMode(config.characterMode)) {
+    return conformToMaskGrapheme(rawValue, mask, config)
   }
 
   // These configurations tell us how to conform the mask

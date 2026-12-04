@@ -1,7 +1,8 @@
-import adjustCaretPosition from './adjustCaretPosition'
-import conformToMask from './conformToMask'
-import {convertMaskToPlaceholder, isString, isNumber, processCaretTraps} from './utilities'
-import {placeholderChar as defaultPlaceholderChar, strFunction} from './constants'
+import adjustCaretPosition from './adjustCaretPosition.js'
+import conformToMask from './conformToMask.js'
+import {convertMaskToPlaceholder, isString, isNumber, processCaretTraps} from './utilities.js'
+import {placeholderChar as defaultPlaceholderChar, strFunction} from './constants.js'
+import {isGraphemeCharacterMode, validateGraphemeMask, snapUtf16CaretToClusterBoundary} from './grapheme.js'
 
 const emptyString = ''
 const strNone = 'none'
@@ -26,7 +27,8 @@ export default function createTextMaskInputElement(config) {
       pipe,
       placeholderChar = defaultPlaceholderChar,
       keepCharPositions = false,
-      showMask = false
+      showMask = false,
+      characterMode
     } = config) {
       // if `rawValue` is `undefined`, read from the `inputElement`
       if (typeof rawValue === 'undefined') {
@@ -67,8 +69,10 @@ export default function createTextMaskInputElement(config) {
       // If it's something we can't work with `getSafeRawValue` will throw.
       const safeRawValue = getSafeRawValue(rawValue)
 
-      // `selectionEnd` indicates to us where the caret position is after the user has typed into the input
-      const {selectionEnd: currentCaretPosition} = inputElement
+      // `selectionEnd` indicates to us where the caret position is after the user has typed into the input.
+      // Both `selectionStart` and `selectionEnd` are UTF-16 code-unit offsets in every character mode;
+      // grapheme mode converts them to cluster coordinates internally and maps its results back.
+      const {selectionEnd: currentCaretPosition, selectionStart: currentSelectionStart} = inputElement
 
       // We need to know what the `previousConformedValue` and `previousPlaceholder` is from the previous `update` call
       const {previousConformedValue, previousPlaceholder} = state
@@ -98,6 +102,16 @@ export default function createTextMaskInputElement(config) {
         mask = providedMask
       }
 
+      // In grapheme mode, validate the resolved mask (function masks have already
+      // had their `[]` caret traps removed) and the placeholder character before
+      // any conforming or input rewrite happens. Invalid configuration throws a
+      // descriptive error here, so the input element is never touched.
+      const graphemeMode = isGraphemeCharacterMode(characterMode)
+
+      if (graphemeMode) {
+        validateGraphemeMask(mask, placeholderChar)
+      }
+
       // The following object will be passed to `conformToMask` to determine how the `rawValue` will be conformed
       const conformToMaskConfig = {
         previousConformedValue,
@@ -106,7 +120,9 @@ export default function createTextMaskInputElement(config) {
         pipe,
         placeholder,
         currentCaretPosition,
-        keepCharPositions
+        currentSelectionStart,
+        keepCharPositions,
+        characterMode
       }
 
       // `conformToMask` returns `conformedValue` as part of an object for future API flexibility
@@ -139,7 +155,8 @@ export default function createTextMaskInputElement(config) {
       const finalConformedValue = (piped) ? pipeResults.value : conformedValue
 
       // After determining the conformed value, we will need to know where to set
-      // the caret position. `adjustCaretPosition` will tell us.
+      // the caret position. `adjustCaretPosition` will tell us. In grapheme mode
+      // its return value is still a UTF-16 offset, snapped to a cluster boundary.
       const adjustedCaretPosition = adjustCaretPosition({
         previousConformedValue,
         previousPlaceholder,
@@ -149,7 +166,8 @@ export default function createTextMaskInputElement(config) {
         currentCaretPosition,
         placeholderChar,
         indexesOfPipedChars: pipeResults.indexesOfPipedChars,
-        caretTrapIndexes
+        caretTrapIndexes,
+        characterMode
       })
 
       // Text Mask sets the input value to an empty string when the condition below is set. It provides a better UX.
@@ -168,7 +186,15 @@ export default function createTextMaskInputElement(config) {
       }
 
       inputElement.value = inputElementValue // set the input value
-      safeSetSelection(inputElement, adjustedCaretPosition) // adjust caret position
+
+      // In grapheme mode the planner already returns a UTF-16 cluster boundary;
+      // snap once more against the exact value written to the DOM so the caret
+      // can never be left inside a surrogate, combining or ZWJ sequence.
+      const caretPositionForDom = graphemeMode
+        ? snapUtf16CaretToClusterBoundary(inputElementValue, adjustedCaretPosition)
+        : adjustedCaretPosition
+
+      safeSetSelection(inputElement, caretPositionForDom) // adjust caret position
     }
   }
 }

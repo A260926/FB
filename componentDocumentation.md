@@ -7,6 +7,7 @@
   * [`keepCharPositions`](#keepcharpositions) (boolean)
   * [`pipe`](#pipe) (function)
   * [`showMask`](#showmask) (boolean)
+  * [`characterMode`](#charactermode) (`'grapheme'`; defaults to UTF-16 code-unit mode)
 * [Included `conformToMask`](#included-conformtomask)
 * Known issues
   * [Supported `<input>` types](#supported-input-types)
@@ -122,6 +123,62 @@ as `'\u2000'`.
 is, since the default placeholder character is `_`, you cannot have a mask that looks like
 `_111_` unless you pass `placeholderChar` that is not `_` and doesn't exist
 in your mask.
+
+## `characterMode`
+
+By default Text Mask works in **UTF-16 code-unit mode**: each mask slot consumes one
+JavaScript string code unit, so a surrogate-pair emoji or a combining-sequence cluster is
+split across slots and caret offsets can land inside a cluster.
+
+Pass `characterMode: 'grapheme'` to switch the core controller (and therefore every binding,
+including the vanilla `maskInput` binding) to **extended grapheme cluster** mode:
+
+```js
+maskInput({
+  inputElement: document.querySelector('.myInput'),
+  characterMode: 'grapheme',
+  // Three arbitrary non-empty cluster slots separated by hyphens.
+  mask: [/./u, '-', /./u, '-', /./u]
+})
+```
+
+In this mode:
+
+* Segmentation uses the platform [`Intl.Segmenter`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter)
+  API with `granularity: 'grapheme'`. One regex slot receives one complete cluster string and
+  the slot regex is tested against that whole cluster (for example `é`, `👩🏽‍💻` or `🇨🇳`).
+* Every string literal in the mask and the `placeholderChar` must each be exactly one extended
+  grapheme cluster. A mask literal such as `'ab'`, a multi-cluster `placeholderChar`, or a
+  non-string slot is an invalid configuration: Text Mask throws a descriptive error **before**
+  the input element is rewritten. Mask functions may still return `'[]'` caret traps; they are
+  processed before validation.
+* Text Mask never normalizes text (no NFC/NFD conversion) and never splits a cluster apart and
+  rebuilds it; cluster substrings are sliced verbatim from the user's input.
+* **Coordinate systems are not mixed.** `input.selectionStart`/`selectionEnd`, the
+  `currentCaretPosition` argument of a dynamic mask function, the `indexesOfPipedChars`
+  returned by a pipe and the return value of `adjustCaretPosition` remain **UTF-16 offsets**.
+  In grapheme mode the adjusted caret is always snapped to a cluster boundary, so it can never
+  remain inside a surrogate pair, combining sequence or ZWJ sequence. Caret traps (`[]`) keep
+  pointing at boundaries between mask slots (slot coordinates), which the grapheme caret logic
+  maps to UTF-16 offsets.
+* Editing is cluster-atomic: Backspace/Delete and replacement of a selection that intersects a
+  cluster remove or replace the whole intersecting cluster; deleting only a mask separator
+  literal restores the separator without affecting neighbouring data. `guide`,
+  `keepCharPositions`, dynamic masks and `pipe` keep their existing semantics, evaluated at
+  cluster granularity. A rejected pipe still restores the previous value and editing continues.
+
+**Runtime requirement:** `Intl.Segmenter` must be available (Chrome/Edge 87+, Firefox 70+,
+Safari 14.1+, Node.js 16+). Platforms without it are not supported in this mode and receive a
+clear error; omit `characterMode` to keep the default UTF-16 behavior on those platforms.
+
+A runnable browser demo is in [`vanilla/example/grapheme.html`](vanilla/example/grapheme.html)
+(serve the repository root with a static server and open `/vanilla/example/grapheme.html`), and
+the Node test covering the controller and vanilla event entry is
+[`core/test/grapheme-input.mjs`](core/test/grapheme-input.mjs):
+
+```sh
+node --loader ./.baseline-support/resolve.mjs --test core/test/grapheme-input.mjs
+```
 
 ## `keepCharPositions`
 

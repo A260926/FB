@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Text Mask · characterMode: grapheme 浏览器示例</title>
+  <style>
+    :root {
+      --bg: #f4f6fa;
+      --card: #ffffff;
+      --ink: #1f2733;
+      --muted: #667085;
+      --line: #e3e8ef;
+      --accent: #2b6cb0;
+      --accent-ink: #ffffff;
+      --ok: #15803d;
+      --ok-bg: #e7f6ec;
+      --bad: #b91c1c;
+      --bad-bg: #fdecec;
+      --log-bg: #0f172a;
+      --log-ink: #d7e0ee;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 40px 16px 64px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.6;
+    }
+
+    .wrap {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 26px;
+      margin: 0 0 6px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin: 0 0 24px;
+      font-size: 15px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 22px 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    }
+
+    label.field-label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    #grapheme-input {
+      width: 100%;
+      font-size: 22px;
+      padding: 12px 14px;
+      border: 2px solid var(--line);
+      border-radius: 8px;
+      font-family: "SF Mono", "Menlo", "Consolas", "Apple Color Emoji",
+        "Segoe UI Emoji", "Noto Color Emoji", monospace;
+      letter-spacing: 0.5px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    #grapheme-input:focus {
+      border-color: var(--accent);
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    button {
+      font-size: 14px;
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-ink);
+      cursor: pointer;
+      font-family: inherit;
+      transition: transform 0.05s ease, background 0.15s ease;
+    }
+
+    button:hover { background: #245a94; }
+    button:active { transform: translateY(1px); }
+
+    button.secondary {
+      background: #fff;
+      color: var(--accent);
+    }
+
+    button.secondary:hover { background: #eef4fb; }
+
+    .readout {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      margin-top: 18px;
+      font-size: 13.5px;
+    }
+
+    .readout-row {
+      display: flex;
+      gap: 10px;
+      align-items: baseline;
+      flex-wrap: wrap;
+    }
+
+    .readout-key {
+      color: var(--muted);
+      min-width: 132px;
+      flex: none;
+    }
+
+    #readout-value {
+      font-family: "SF Mono", "Menlo", "Consolas", "Apple Color Emoji",
+        "Segoe UI Emoji", monospace;
+      font-weight: 600;
+      word-break: break-all;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .badge-ok { background: var(--ok-bg); color: var(--ok); }
+    .badge-bad { background: var(--bad-bg); color: var(--bad); }
+
+    h2 {
+      font-size: 17px;
+      margin: 0 0 12px;
+    }
+
+    #event-log {
+      background: var(--log-bg);
+      color: var(--log-ink);
+      border-radius: 8px;
+      padding: 12px 14px;
+      height: 240px;
+      overflow-y: auto;
+      font-family: "SF Mono", "Menlo", "Consolas", monospace;
+      font-size: 12.5px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .log-paste { color: #93c5fd; }
+    .log-edit { color: #fcd34d; }
+    .log-delete { color: #fca5a5; }
+    .log-warn { color: #fde68a; }
+    .log-info { color: #a7f3d0; }
+
+    .notes {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .notes ul { margin: 8px 0 0; padding-left: 20px; }
+    .notes li { margin-bottom: 6px; }
+
+    code {
+      background: #eef1f6;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 12.5px;
+    }
+
+    .runtime {
+      border-left: 4px solid var(--accent);
+      background: #eef4fb;
+      padding: 10px 14px;
+      border-radius: 0 8px 8px 0;
+      font-size: 13.5px;
+      margin-top: 14px;
+    }
+
+    .serve-hint {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Text Mask · <code>characterMode: 'grapheme'</code></h1>
+  <p class="subtitle">
+    短标签输入框支持重音字母与 emoji：一个正则槽位接收一个扩展字素簇（extended grapheme cluster），
+    DOM 光标坐标始终是 UTF-16 偏移，两套坐标不混用。
+  </p>
+
+  <div class="card">
+    <label class="field-label" for="grapheme-input">
+      掩码 <code>[正则簇槽位, '-', 正则簇槽位, '-', 正则簇槽位]</code>
+      （三个任意非空簇，短横线分隔）
+    </label>
+    <input
+      id="grapheme-input"
+      type="text"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder="例如：é-👩🏽‍💻-🇨🇳"
+    >
+
+    <div class="buttons">
+      <button id="btn-paste" type="button">① 粘贴 é👩🏽‍💻🇨🇳</button>
+      <button id="btn-replace" type="button">② 中间簇替换为 😀</button>
+      <button id="btn-delete" type="button">③ 整簇删除中间簇</button>
+      <button id="btn-separator" type="button" class="secondary">只删分隔符 -</button>
+      <button id="btn-clear-log" type="button" class="secondary">清空日志</button>
+    </div>
+
+    <div class="readout" aria-live="polite">
+      <div class="readout-row">
+        <span class="readout-key">DOM value</span>
+        <span id="readout-value">""</span>
+      </div>
+      <div class="readout-row">
+        <span class="readout-key">selection</span>
+        <span id="readout-caret">selectionStart=0 selectionEnd=0</span>
+      </div>
+      <div class="readout-row">
+        <span class="readout-key">coordinates</span>
+        <span id="readout-coords">UTF-16 length=0 · grapheme clusters=0</span>
+      </div>
+      <div class="readout-row">
+        <span class="readout-key">caret invariant</span>
+        <span id="readout-boundary" class="badge badge-ok">caret is on a cluster boundary ✓</span>
+      </div>
+    </div>
+
+    <div class="runtime">
+      运行条件：分簇使用平台 <code>Intl.Segmenter</code>（<code>granularity: 'grapheme'</code>）。
+      需要 Chrome/Edge 87+、Firefox 70+、Safari 14.1+ 或 Node.js 16+；缺少该 API 时会在改写输入框前抛出明确错误。
+      模式不会对组合重音做 NFC/NFD 正规化，也不会拆开 ZWJ/代理项序列再重组文本。
+    </div>
+
+    <p class="serve-hint">
+      本示例以原生 ESM 直接加载 <code>vanilla/src/vanillaTextMask.js</code> 与
+      <code>core/src</code> 源码，请在仓库根目录启动静态服务器后访问：
+      <code>python3 -m http.server 8000</code> →
+      <code>http://localhost:8000/vanilla/example/grapheme.html</code>
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>事件日志（经过真实 vanilla <code>input</code> 事件入口与 core 控制器）</h2>
+    <div id="event-log"></div>
+  </div>
+
+  <div class="card notes">
+    <h2>可以手动验证的编辑行为</h2>
+    <ul>
+      <li>点击 <strong>① 粘贴</strong>：原始串 <code>é👩🏽‍💻🇨🇳</code>（12 个 UTF-16 单元、3 个字素簇）显示为
+        <code>é-👩🏽‍💻-🇨🇳</code>，光标在 UTF-16 偏移 14（末尾簇边界）。</li>
+      <li>点击 <strong>② 中间簇替换</strong>：选中 <code>👩🏽‍💻</code>（UTF-16 [2,9)）并替换为 <code>😀</code>，
+        得到 <code>é-😀-🇨🇳</code>，光标停在偏移 4 的簇边界。</li>
+      <li>点击 <strong>③ 整簇删除</strong>：Backspace 式移除整个中间簇，不会留下代理项、肤色修饰符或 ZWJ 残片；
+        默认 <code>keepCharPositions: false</code> 沿用 Text Mask 既有回流语义。</li>
+      <li>点击 <strong>只删分隔符</strong>：删除第一个 <code>-</code> 后掩码会补回分隔符，旁边的重音字母与 emoji 不受影响。</li>
+      <li>也可以直接在输入框里打字、粘贴（Cmd/Ctrl+V）或按 Backspace/Delete；
+        <code>selectionStart/selectionEnd</code>、动态 mask 回调的 <code>currentCaretPosition</code>、
+        pipe 的 <code>indexesOfPipedChars</code> 与 <code>adjustCaretPosition</code> 返回值均为 UTF-16 偏移，
+        mask 中的 <code>[]</code> caret trap 仍指向槽位间边界。</li>
+    </ul>
+  </div>
+</div>
+
+<script type="module" src="grapheme-example.js"></script>
+</body>
+</html>
