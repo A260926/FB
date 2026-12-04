@@ -1,0 +1,779 @@
+0 verbose cli /opt/homebrew/Cellar/node/26.13.1_4/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.20.0
+2 info using node@v26.13.1
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/.npmrc
+5 silly config load:file:/Users/solo/.npmrc
+6 silly config load:file:/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/etc/npmrc
+7 verbose title npm ci
+8 verbose argv "ci" "--prefix" "support/tools" "--ignore-scripts" "--no-audit" "--no-fund" "--cache" ".npm-cache"
+9 verbose logfile logs-max:10 dir:/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/.npm-cache/_logs/2026-12-04T16_15_51_655Z-
+10 verbose logfile /Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/.npm-cache/_logs/2026-12-04T16_15_51_655Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+13 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+14 silly idealTree buildDeps
+15 silly reify moves {}
+16 http fetch GET 200 https://registry.npmjs.org/npm 843ms
+17 http cache whatwg-url@https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz 0ms (cache hit)
+18 http cache xmlchars@https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz 0ms (cache hit)
+19 http cache whatwg-mimetype@https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz 0ms (cache hit)
+20 http cache xml-name-validator@https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz 0ms (cache hit)
+21 http cache ws@https://registry.npmjs.org/ws/-/ws-8.23.1.tgz 0ms (cache hit)
+22 http cache whatwg-encoding@https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz 0ms (cache hit)
+23 http cache webidl-conversions@https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz 0ms (cache hit)
+24 http cache tr46@https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz 0ms (cache hit)
+25 http cache w3c-xmlserializer@https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz 0ms (cache hit)
+26 http cache tldts-core@https://registry.npmjs.org/tldts-core/-/tldts-core-6.1.86.tgz 0ms (cache hit)
+27 http cache tldts@https://registry.npmjs.org/tldts/-/tldts-6.1.86.tgz 0ms (cache hit)
+28 http cache symbol-tree@https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz 0ms (cache hit)
+29 http cache tough-cookie@https://registry.npmjs.org/tough-cookie/-/tough-cookie-5.1.2.tgz 0ms (cache hit)
+30 http cache saxes@https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz 0ms (cache hit)
+31 http cache punycode@https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz 0ms (cache hit)
+32 http cache rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.7.1.tgz 0ms (cache hit)
+33 http cache safer-buffer@https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz 0ms (cache hit)
+34 http cache parse5@https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz 0ms (cache hit)
+35 http cache mime-types@https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz 0ms (cache hit)
+36 http cache ms@https://registry.npmjs.org/ms/-/ms-2.1.3.tgz 0ms (cache hit)
+37 http cache mime-db@https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz 0ms (cache hit)
+38 http cache nwsapi@https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz 0ms (cache hit)
+39 http cache math-intrinsics@https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz 0ms (cache hit)
+40 http cache lru-cache@https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz 0ms (cache hit)
+41 http cache iconv-lite@https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz 0ms (cache hit)
+42 http cache is-potential-custom-element-name@https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz 0ms (cache hit)
+43 http cache jsdom@https://registry.npmjs.org/jsdom/-/jsdom-25.0.1.tgz 0ms (cache hit)
+44 http cache https-proxy-agent@https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz 0ms (cache hit)
+45 http cache hasown@https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz 0ms (cache hit)
+46 http cache has-tostringtag@https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz 0ms (cache hit)
+47 http cache has-symbols@https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz 0ms (cache hit)
+48 http cache get-proto@https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz 0ms (cache hit)
+49 http cache http-proxy-agent@https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz 0ms (cache hit)
+50 http cache gopd@https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz 0ms (cache hit)
+51 http cache get-intrinsic@https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz 0ms (cache hit)
+52 http cache form-data@https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz 0ms (cache hit)
+53 http cache es-set-tostringtag@https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz 0ms (cache hit)
+54 http cache function-bind@https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz 0ms (cache hit)
+55 http cache es-object-atoms@https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz 0ms (cache hit)
+56 http cache entities@https://registry.npmjs.org/entities/-/entities-6.0.1.tgz 0ms (cache hit)
+57 http cache es-define-property@https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz 0ms (cache hit)
+58 http cache html-encoding-sniffer@https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz 0ms (cache hit)
+59 http cache dunder-proto@https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz 0ms (cache hit)
+60 http cache es-errors@https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz 0ms (cache hit)
+61 http cache delayed-stream@https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz 0ms (cache hit)
+62 http cache decimal.js@https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz 0ms (cache hit)
+63 http cache data-urls@https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz 0ms (cache hit)
+64 http cache combined-stream@https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz 0ms (cache hit)
+65 http cache cssstyle@https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz 0ms (cache hit)
+66 http cache call-bind-apply-helpers@https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz 0ms (cache hit)
+67 http cache agent-base@https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz 0ms (cache hit)
+68 http cache asynckit@https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz 0ms (cache hit)
+69 http cache debug@https://registry.npmjs.org/debug/-/debug-4.4.3.tgz 0ms (cache hit)
+70 http cache @csstools/css-tokenizer@https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz 0ms (cache hit)
+71 http cache @csstools/css-parser-algorithms@https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz 0ms (cache hit)
+72 http cache @csstools/color-helpers@https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz 0ms (cache hit)
+73 http cache @csstools/css-calc@https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz 0ms (cache hit)
+74 http cache @asamuzakjp/css-color@https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz 0ms (cache hit)
+75 http cache @csstools/css-color-parser@https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz 0ms (cache hit)
+76 silly tarball no local data for whatwg-url@https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz. Extracting by manifest.
+77 silly tarball no local data for xmlchars@https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz. Extracting by manifest.
+78 silly tarball no local data for whatwg-mimetype@https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz. Extracting by manifest.
+79 silly tarball no local data for xml-name-validator@https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz. Extracting by manifest.
+80 silly tarball no local data for ws@https://registry.npmjs.org/ws/-/ws-8.23.1.tgz. Extracting by manifest.
+81 silly tarball no local data for whatwg-encoding@https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz. Extracting by manifest.
+82 silly tarball no local data for webidl-conversions@https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz. Extracting by manifest.
+83 silly tarball no local data for tr46@https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz. Extracting by manifest.
+84 silly tarball no local data for w3c-xmlserializer@https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz. Extracting by manifest.
+85 silly tarball no local data for tldts-core@https://registry.npmjs.org/tldts-core/-/tldts-core-6.1.86.tgz. Extracting by manifest.
+86 silly tarball no local data for tldts@https://registry.npmjs.org/tldts/-/tldts-6.1.86.tgz. Extracting by manifest.
+87 silly tarball no local data for symbol-tree@https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz. Extracting by manifest.
+88 silly tarball no local data for tough-cookie@https://registry.npmjs.org/tough-cookie/-/tough-cookie-5.1.2.tgz. Extracting by manifest.
+89 silly tarball no local data for saxes@https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz. Extracting by manifest.
+90 silly tarball no local data for punycode@https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz. Extracting by manifest.
+91 silly tarball no local data for rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.7.1.tgz. Extracting by manifest.
+92 silly tarball no local data for safer-buffer@https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz. Extracting by manifest.
+93 silly tarball no local data for parse5@https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz. Extracting by manifest.
+94 silly tarball no local data for mime-types@https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz. Extracting by manifest.
+95 silly tarball no local data for ms@https://registry.npmjs.org/ms/-/ms-2.1.3.tgz. Extracting by manifest.
+96 silly tarball no local data for mime-db@https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz. Extracting by manifest.
+97 silly tarball no local data for nwsapi@https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz. Extracting by manifest.
+98 silly tarball no local data for math-intrinsics@https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz. Extracting by manifest.
+99 silly tarball no local data for lru-cache@https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz. Extracting by manifest.
+100 silly tarball no local data for iconv-lite@https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz. Extracting by manifest.
+101 silly tarball no local data for is-potential-custom-element-name@https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz. Extracting by manifest.
+102 silly tarball no local data for jsdom@https://registry.npmjs.org/jsdom/-/jsdom-25.0.1.tgz. Extracting by manifest.
+103 silly tarball no local data for https-proxy-agent@https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz. Extracting by manifest.
+104 silly tarball no local data for hasown@https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz. Extracting by manifest.
+105 silly tarball no local data for has-tostringtag@https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz. Extracting by manifest.
+106 silly tarball no local data for has-symbols@https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz. Extracting by manifest.
+107 silly tarball no local data for get-proto@https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz. Extracting by manifest.
+108 silly tarball no local data for http-proxy-agent@https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz. Extracting by manifest.
+109 http cache rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz 0ms (cache hit)
+110 silly tarball no local data for gopd@https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz. Extracting by manifest.
+111 silly tarball no local data for get-intrinsic@https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz. Extracting by manifest.
+112 silly tarball no local data for form-data@https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz. Extracting by manifest.
+113 silly tarball no local data for es-set-tostringtag@https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz. Extracting by manifest.
+114 silly tarball no local data for function-bind@https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz. Extracting by manifest.
+115 silly tarball no local data for es-object-atoms@https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz. Extracting by manifest.
+116 silly tarball no local data for entities@https://registry.npmjs.org/entities/-/entities-6.0.1.tgz. Extracting by manifest.
+117 silly tarball no local data for es-define-property@https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz. Extracting by manifest.
+118 silly tarball no local data for html-encoding-sniffer@https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz. Extracting by manifest.
+119 silly tarball no local data for dunder-proto@https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz. Extracting by manifest.
+120 silly tarball no local data for es-errors@https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz. Extracting by manifest.
+121 silly tarball no local data for delayed-stream@https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz. Extracting by manifest.
+122 silly tarball no local data for decimal.js@https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz. Extracting by manifest.
+123 silly tarball no local data for data-urls@https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz. Extracting by manifest.
+124 silly tarball no local data for combined-stream@https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz. Extracting by manifest.
+125 silly tarball no local data for cssstyle@https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz. Extracting by manifest.
+126 silly tarball no local data for call-bind-apply-helpers@https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz. Extracting by manifest.
+127 silly tarball no local data for agent-base@https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz. Extracting by manifest.
+128 silly tarball no local data for asynckit@https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz. Extracting by manifest.
+129 silly tarball no local data for debug@https://registry.npmjs.org/debug/-/debug-4.4.3.tgz. Extracting by manifest.
+130 silly tarball no local data for @csstools/css-tokenizer@https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz. Extracting by manifest.
+131 silly tarball no local data for @csstools/css-parser-algorithms@https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz. Extracting by manifest.
+132 silly tarball no local data for @csstools/color-helpers@https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz. Extracting by manifest.
+133 silly tarball no local data for @csstools/css-calc@https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz. Extracting by manifest.
+134 silly tarball no local data for @asamuzakjp/css-color@https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz. Extracting by manifest.
+135 silly tarball no local data for @csstools/css-color-parser@https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz. Extracting by manifest.
+136 silly tarball no local data for rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz. Extracting by manifest.
+137 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml'
+138 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml'] {
+138 silly tar   errno: -1,
+138 silly tar   code: 'EPERM',
+138 silly tar   syscall: 'open',
+138 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml',
+138 silly tar   entry: Fs {
+138 silly tar     _events: [Object: null prototype] {},
+138 silly tar     _eventsCount: 0,
+138 silly tar     _maxListeners: undefined,
+138 silly tar     writable: false,
+138 silly tar     readable: false,
+138 silly tar     extended: undefined,
+138 silly tar     globalExtended: undefined,
+138 silly tar     header: As {
+138 silly tar       cksumValid: true,
+138 silly tar       needPax: false,
+138 silly tar       nullBlock: false,
+138 silly tar       block: undefined,
+138 silly tar       path: 'package/.idea/iconv-lite.iml',
+138 silly tar       mode: 420,
+138 silly tar       uid: undefined,
+138 silly tar       gid: undefined,
+138 silly tar       size: 458,
+138 silly tar       cksum: 5644,
+138 silly tar       linkpath: '',
+138 silly tar       uname: '',
+138 silly tar       gname: '',
+138 silly tar       devmaj: 0,
+138 silly tar       devmin: 0,
+138 silly tar       atime: undefined,
+138 silly tar       ctime: undefined,
+138 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+138 silly tar       charset: undefined,
+138 silly tar       comment: undefined
+138 silly tar     },
+138 silly tar     startBlockSize: 512,
+138 silly tar     blockRemain: 0,
+138 silly tar     remain: 0,
+138 silly tar     type: 'File',
+138 silly tar     meta: false,
+138 silly tar     ignore: false,
+138 silly tar     path: '.idea/iconv-lite.iml',
+138 silly tar     mode: 438,
+138 silly tar     uid: undefined,
+138 silly tar     gid: undefined,
+138 silly tar     uname: '',
+138 silly tar     gname: '',
+138 silly tar     size: 458,
+138 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+138 silly tar     atime: undefined,
+138 silly tar     ctime: undefined,
+138 silly tar     linkpath: undefined,
+138 silly tar     dev: undefined,
+138 silly tar     ino: undefined,
+138 silly tar     nlink: undefined,
+138 silly tar     invalid: false,
+138 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml',
+138 silly tar     unsupported: false,
+138 silly tar     Symbol(shapeMode): false,
+138 silly tar     Symbol(kCapture): false,
+138 silly tar     Symbol(flowing): false,
+138 silly tar     Symbol(paused): true,
+138 silly tar     Symbol(pipes): [ [Gt] ],
+138 silly tar     Symbol(buffer): [],
+138 silly tar     Symbol(objectMode): false,
+138 silly tar     Symbol(encoding): null,
+138 silly tar     Symbol(async): false,
+138 silly tar     Symbol(decoder): null,
+138 silly tar     Symbol(EOF): true,
+138 silly tar     Symbol(emittedEnd): true,
+138 silly tar     Symbol(emittingEnd): false,
+138 silly tar     Symbol(closed): false,
+138 silly tar     Symbol(emittedError): null,
+138 silly tar     Symbol(bufferLength): 0,
+138 silly tar     Symbol(destroyed): false,
+138 silly tar     Symbol(signal): undefined,
+138 silly tar     Symbol(aborted): false,
+138 silly tar     Symbol(dataListeners): 0,
+138 silly tar     Symbol(discarded): false
+138 silly tar   },
+138 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite',
+138 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+138 silly tar }
+139 http fetch GET 200 https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz 3868ms (cache miss)
+140 http fetch GET 200 https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz 4039ms (cache miss)
+141 http fetch GET 200 https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz 4231ms (cache miss)
+142 http fetch GET 200 https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz 4228ms (cache miss)
+143 http fetch GET 200 https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz 4231ms (cache miss)
+144 http fetch GET 200 https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz 4234ms (cache miss)
+145 http fetch GET 200 https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz 4232ms (cache miss)
+146 http fetch GET 200 https://registry.npmjs.org/debug/-/debug-4.4.3.tgz 4231ms (cache miss)
+147 http fetch GET 200 https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz 4238ms (cache miss)
+148 http fetch GET 200 https://registry.npmjs.org/ms/-/ms-2.1.3.tgz 4428ms (cache miss)
+149 http fetch GET 200 https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz 4425ms (cache miss)
+150 http fetch GET 200 https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz 4426ms (cache miss)
+151 http fetch GET 200 https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz 4426ms (cache miss)
+152 http fetch GET 200 https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz 4429ms (cache miss)
+153 http fetch GET 200 https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz 4623ms (cache miss)
+154 http fetch GET 200 https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz 4627ms (cache miss)
+155 warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+156 http fetch GET 200 https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz 4629ms (cache miss)
+157 http fetch GET 200 https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz 4801ms (cache miss)
+158 http fetch GET 200 https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz 4803ms (cache miss)
+159 http fetch GET 200 https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz 4803ms (cache miss)
+160 http fetch GET 200 https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz 5003ms (cache miss)
+161 http fetch GET 200 https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz 5000ms (cache miss)
+162 http fetch GET 200 https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz 5354ms (cache miss)
+163 http fetch GET 200 https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz 5355ms (cache miss)
+164 http fetch GET 200 https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz 5535ms (cache miss)
+165 http fetch GET 200 https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz 5924ms (cache miss)
+166 http fetch GET 200 https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz 6166ms (cache miss)
+167 http fetch GET 200 https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz 6175ms (cache miss)
+168 http fetch GET 200 https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz 6175ms (cache miss)
+169 http fetch GET 200 https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz 6451ms (cache miss)
+170 http fetch GET 200 https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz 6445ms (cache miss)
+171 http fetch GET 200 https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz 6468ms (cache miss)
+172 http fetch GET 200 https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz 6665ms (cache miss)
+173 http fetch GET 200 https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz 6866ms (cache miss)
+174 http fetch GET 200 https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz 7077ms (cache miss)
+175 http fetch GET 200 https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz 7288ms (cache miss)
+176 http fetch GET 200 https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz 7287ms (cache miss)
+177 http fetch GET 200 https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz 7289ms (cache miss)
+178 http fetch GET 200 https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz 7871ms (cache miss)
+179 http fetch GET 200 https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz 7867ms (cache miss)
+180 http fetch GET 200 https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz 8245ms (cache miss)
+181 http fetch GET 200 https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz 8246ms (cache miss)
+182 http fetch GET 200 https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz 8246ms (cache miss)
+183 http fetch GET 200 https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz 8428ms (cache miss)
+184 http fetch GET 200 https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz 8618ms (cache miss)
+185 http fetch GET 200 https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz 9578ms (cache miss)
+186 http fetch GET 200 https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz 10322ms (cache miss)
+187 http fetch GET 200 https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz 10936ms (cache miss)
+188 http fetch GET 200 https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.7.1.tgz 10965ms (cache miss)
+189 http fetch GET 200 https://registry.npmjs.org/ws/-/ws-8.23.1.tgz 11147ms (cache miss)
+190 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'
+191 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'] {
+191 silly tar   errno: -2,
+191 silly tar   code: 'ENOENT',
+191 silly tar   syscall: 'lstat',
+191 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles',
+191 silly tar   entry: Fs {
+191 silly tar     _events: [Object: null prototype] { end: [Function (anonymous)] },
+191 silly tar     _eventsCount: 1,
+191 silly tar     _maxListeners: undefined,
+191 silly tar     writable: false,
+191 silly tar     readable: true,
+191 silly tar     extended: undefined,
+191 silly tar     globalExtended: undefined,
+191 silly tar     header: As {
+191 silly tar       cksumValid: true,
+191 silly tar       needPax: false,
+191 silly tar       nullBlock: false,
+191 silly tar       block: undefined,
+191 silly tar       path: 'package/.idea/codeStyles/codeStyleConfig.xml',
+191 silly tar       mode: 420,
+191 silly tar       uid: undefined,
+191 silly tar       gid: undefined,
+191 silly tar       size: 142,
+191 silly tar       cksum: 7280,
+191 silly tar       linkpath: '',
+191 silly tar       uname: '',
+191 silly tar       gname: '',
+191 silly tar       devmaj: 0,
+191 silly tar       devmin: 0,
+191 silly tar       atime: undefined,
+191 silly tar       ctime: undefined,
+191 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+191 silly tar       charset: undefined,
+191 silly tar       comment: undefined
+191 silly tar     },
+191 silly tar     startBlockSize: 512,
+191 silly tar     blockRemain: 0,
+191 silly tar     remain: 0,
+191 silly tar     type: 'File',
+191 silly tar     meta: false,
+191 silly tar     ignore: false,
+191 silly tar     path: '.idea/codeStyles/codeStyleConfig.xml',
+191 silly tar     mode: 438,
+191 silly tar     uid: undefined,
+191 silly tar     gid: undefined,
+191 silly tar     uname: '',
+191 silly tar     gname: '',
+191 silly tar     size: 142,
+191 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+191 silly tar     atime: undefined,
+191 silly tar     ctime: undefined,
+191 silly tar     linkpath: undefined,
+191 silly tar     dev: undefined,
+191 silly tar     ino: undefined,
+191 silly tar     nlink: undefined,
+191 silly tar     invalid: false,
+191 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles/codeStyleConfig.xml',
+191 silly tar     unsupported: false,
+191 silly tar     Symbol(shapeMode): false,
+191 silly tar     Symbol(kCapture): false,
+191 silly tar     Symbol(flowing): false,
+191 silly tar     Symbol(paused): true,
+191 silly tar     Symbol(pipes): [],
+191 silly tar     Symbol(buffer): [
+191 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 50 72 6f 6a 65 63 74 43 6f 64 65 53 74 79 6c 65 43 6f 6e 66 69 67 75 72 61 74 69 6f 6e 22 3e 0a 20 ... 92 more bytes>
+191 silly tar     ],
+191 silly tar     Symbol(objectMode): false,
+191 silly tar     Symbol(encoding): null,
+191 silly tar     Symbol(async): false,
+191 silly tar     Symbol(decoder): null,
+191 silly tar     Symbol(EOF): true,
+191 silly tar     Symbol(emittedEnd): false,
+191 silly tar     Symbol(emittingEnd): false,
+191 silly tar     Symbol(closed): false,
+191 silly tar     Symbol(emittedError): null,
+191 silly tar     Symbol(bufferLength): 142,
+191 silly tar     Symbol(destroyed): false,
+191 silly tar     Symbol(signal): undefined,
+191 silly tar     Symbol(aborted): false,
+191 silly tar     Symbol(dataListeners): 0,
+191 silly tar     Symbol(discarded): false
+191 silly tar   },
+191 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite',
+191 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+191 silly tar }
+192 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml'
+193 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml'] {
+193 silly tar   errno: -1,
+193 silly tar   code: 'EPERM',
+193 silly tar   syscall: 'open',
+193 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml',
+193 silly tar   entry: Fs {
+193 silly tar     _events: [Object: null prototype] {},
+193 silly tar     _eventsCount: 0,
+193 silly tar     _maxListeners: undefined,
+193 silly tar     writable: false,
+193 silly tar     readable: false,
+193 silly tar     extended: undefined,
+193 silly tar     globalExtended: undefined,
+193 silly tar     header: As {
+193 silly tar       cksumValid: true,
+193 silly tar       needPax: false,
+193 silly tar       nullBlock: false,
+193 silly tar       block: undefined,
+193 silly tar       path: 'package/.idea/modules.xml',
+193 silly tar       mode: 420,
+193 silly tar       uid: undefined,
+193 silly tar       gid: undefined,
+193 silly tar       size: 272,
+193 silly tar       cksum: 5398,
+193 silly tar       linkpath: '',
+193 silly tar       uname: '',
+193 silly tar       gname: '',
+193 silly tar       devmaj: 0,
+193 silly tar       devmin: 0,
+193 silly tar       atime: undefined,
+193 silly tar       ctime: undefined,
+193 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+193 silly tar       charset: undefined,
+193 silly tar       comment: undefined
+193 silly tar     },
+193 silly tar     startBlockSize: 512,
+193 silly tar     blockRemain: 0,
+193 silly tar     remain: 0,
+193 silly tar     type: 'File',
+193 silly tar     meta: false,
+193 silly tar     ignore: false,
+193 silly tar     path: '.idea/modules.xml',
+193 silly tar     mode: 438,
+193 silly tar     uid: undefined,
+193 silly tar     gid: undefined,
+193 silly tar     uname: '',
+193 silly tar     gname: '',
+193 silly tar     size: 272,
+193 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+193 silly tar     atime: undefined,
+193 silly tar     ctime: undefined,
+193 silly tar     linkpath: undefined,
+193 silly tar     dev: undefined,
+193 silly tar     ino: undefined,
+193 silly tar     nlink: undefined,
+193 silly tar     invalid: false,
+193 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml',
+193 silly tar     unsupported: false,
+193 silly tar     Symbol(shapeMode): false,
+193 silly tar     Symbol(kCapture): false,
+193 silly tar     Symbol(flowing): false,
+193 silly tar     Symbol(paused): true,
+193 silly tar     Symbol(pipes): [ [Gt] ],
+193 silly tar     Symbol(buffer): [],
+193 silly tar     Symbol(objectMode): false,
+193 silly tar     Symbol(encoding): null,
+193 silly tar     Symbol(async): false,
+193 silly tar     Symbol(decoder): null,
+193 silly tar     Symbol(EOF): true,
+193 silly tar     Symbol(emittedEnd): true,
+193 silly tar     Symbol(emittingEnd): false,
+193 silly tar     Symbol(closed): false,
+193 silly tar     Symbol(emittedError): null,
+193 silly tar     Symbol(bufferLength): 0,
+193 silly tar     Symbol(destroyed): false,
+193 silly tar     Symbol(signal): undefined,
+193 silly tar     Symbol(aborted): false,
+193 silly tar     Symbol(dataListeners): 0,
+193 silly tar     Symbol(discarded): false
+193 silly tar   },
+193 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite',
+193 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+193 silly tar }
+194 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles'
+195 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles'] {
+195 silly tar   errno: -2,
+195 silly tar   code: 'ENOENT',
+195 silly tar   syscall: 'lstat',
+195 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles',
+195 silly tar   entry: Fs {
+195 silly tar     _events: [Object: null prototype] { end: [Function (anonymous)] },
+195 silly tar     _eventsCount: 1,
+195 silly tar     _maxListeners: undefined,
+195 silly tar     writable: false,
+195 silly tar     readable: true,
+195 silly tar     extended: undefined,
+195 silly tar     globalExtended: undefined,
+195 silly tar     header: As {
+195 silly tar       cksumValid: true,
+195 silly tar       needPax: false,
+195 silly tar       nullBlock: false,
+195 silly tar       block: undefined,
+195 silly tar       path: 'package/.idea/inspectionProfiles/Project_Default.xml',
+195 silly tar       mode: 420,
+195 silly tar       uid: undefined,
+195 silly tar       gid: undefined,
+195 silly tar       size: 251,
+195 silly tar       cksum: 8142,
+195 silly tar       linkpath: '',
+195 silly tar       uname: '',
+195 silly tar       gname: '',
+195 silly tar       devmaj: 0,
+195 silly tar       devmin: 0,
+195 silly tar       atime: undefined,
+195 silly tar       ctime: undefined,
+195 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+195 silly tar       charset: undefined,
+195 silly tar       comment: undefined
+195 silly tar     },
+195 silly tar     startBlockSize: 512,
+195 silly tar     blockRemain: 0,
+195 silly tar     remain: 0,
+195 silly tar     type: 'File',
+195 silly tar     meta: false,
+195 silly tar     ignore: false,
+195 silly tar     path: '.idea/inspectionProfiles/Project_Default.xml',
+195 silly tar     mode: 438,
+195 silly tar     uid: undefined,
+195 silly tar     gid: undefined,
+195 silly tar     uname: '',
+195 silly tar     gname: '',
+195 silly tar     size: 251,
+195 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+195 silly tar     atime: undefined,
+195 silly tar     ctime: undefined,
+195 silly tar     linkpath: undefined,
+195 silly tar     dev: undefined,
+195 silly tar     ino: undefined,
+195 silly tar     nlink: undefined,
+195 silly tar     invalid: false,
+195 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles/Project_Default.xml',
+195 silly tar     unsupported: false,
+195 silly tar     Symbol(shapeMode): false,
+195 silly tar     Symbol(kCapture): false,
+195 silly tar     Symbol(flowing): false,
+195 silly tar     Symbol(paused): true,
+195 silly tar     Symbol(pipes): [],
+195 silly tar     Symbol(buffer): [
+195 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 49 6e 73 70 65 63 74 69 6f 6e 50 72 6f 6a 65 63 74 50 72 6f 66 69 6c 65 4d 61 6e 61 67 65 72 22 3e ... 201 more bytes>
+195 silly tar     ],
+195 silly tar     Symbol(objectMode): false,
+195 silly tar     Symbol(encoding): null,
+195 silly tar     Symbol(async): false,
+195 silly tar     Symbol(decoder): null,
+195 silly tar     Symbol(EOF): true,
+195 silly tar     Symbol(emittedEnd): false,
+195 silly tar     Symbol(emittingEnd): false,
+195 silly tar     Symbol(closed): false,
+195 silly tar     Symbol(emittedError): null,
+195 silly tar     Symbol(bufferLength): 251,
+195 silly tar     Symbol(destroyed): false,
+195 silly tar     Symbol(signal): undefined,
+195 silly tar     Symbol(aborted): false,
+195 silly tar     Symbol(dataListeners): 0,
+195 silly tar     Symbol(discarded): false
+195 silly tar   },
+195 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite',
+195 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+195 silly tar }
+196 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'
+197 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'] {
+197 silly tar   errno: -2,
+197 silly tar   code: 'ENOENT',
+197 silly tar   syscall: 'lstat',
+197 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles',
+197 silly tar   entry: Fs {
+197 silly tar     _events: [Object: null prototype] { end: [Function (anonymous)] },
+197 silly tar     _eventsCount: 1,
+197 silly tar     _maxListeners: undefined,
+197 silly tar     writable: false,
+197 silly tar     readable: true,
+197 silly tar     extended: undefined,
+197 silly tar     globalExtended: undefined,
+197 silly tar     header: As {
+197 silly tar       cksumValid: true,
+197 silly tar       needPax: false,
+197 silly tar       nullBlock: false,
+197 silly tar       block: undefined,
+197 silly tar       path: 'package/.idea/codeStyles/Project.xml',
+197 silly tar       mode: 420,
+197 silly tar       uid: undefined,
+197 silly tar       gid: undefined,
+197 silly tar       size: 2141,
+197 silly tar       cksum: 6473,
+197 silly tar       linkpath: '',
+197 silly tar       uname: '',
+197 silly tar       gname: '',
+197 silly tar       devmaj: 0,
+197 silly tar       devmin: 0,
+197 silly tar       atime: undefined,
+197 silly tar       ctime: undefined,
+197 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+197 silly tar       charset: undefined,
+197 silly tar       comment: undefined
+197 silly tar     },
+197 silly tar     startBlockSize: 2560,
+197 silly tar     blockRemain: 0,
+197 silly tar     remain: 0,
+197 silly tar     type: 'File',
+197 silly tar     meta: false,
+197 silly tar     ignore: false,
+197 silly tar     path: '.idea/codeStyles/Project.xml',
+197 silly tar     mode: 438,
+197 silly tar     uid: undefined,
+197 silly tar     gid: undefined,
+197 silly tar     uname: '',
+197 silly tar     gname: '',
+197 silly tar     size: 2141,
+197 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+197 silly tar     atime: undefined,
+197 silly tar     ctime: undefined,
+197 silly tar     linkpath: undefined,
+197 silly tar     dev: undefined,
+197 silly tar     ino: undefined,
+197 silly tar     nlink: undefined,
+197 silly tar     invalid: false,
+197 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles/Project.xml',
+197 silly tar     unsupported: false,
+197 silly tar     Symbol(shapeMode): false,
+197 silly tar     Symbol(kCapture): false,
+197 silly tar     Symbol(flowing): false,
+197 silly tar     Symbol(paused): true,
+197 silly tar     Symbol(pipes): [],
+197 silly tar     Symbol(buffer): [
+197 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 50 72 6f 6a 65 63 74 43 6f 64 65 53 74 79 6c 65 43 6f 6e 66 69 67 75 72 61 74 69 6f 6e 22 3e 0a 20 ... 2091 more bytes>
+197 silly tar     ],
+197 silly tar     Symbol(objectMode): false,
+197 silly tar     Symbol(encoding): null,
+197 silly tar     Symbol(async): false,
+197 silly tar     Symbol(decoder): null,
+197 silly tar     Symbol(EOF): true,
+197 silly tar     Symbol(emittedEnd): false,
+197 silly tar     Symbol(emittingEnd): false,
+197 silly tar     Symbol(closed): false,
+197 silly tar     Symbol(emittedError): null,
+197 silly tar     Symbol(bufferLength): 2141,
+197 silly tar     Symbol(destroyed): false,
+197 silly tar     Symbol(signal): undefined,
+197 silly tar     Symbol(aborted): false,
+197 silly tar     Symbol(dataListeners): 0,
+197 silly tar     Symbol(discarded): false
+197 silly tar   },
+197 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite',
+197 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+197 silly tar }
+198 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml'
+199 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml'] {
+199 silly tar   errno: -1,
+199 silly tar   code: 'EPERM',
+199 silly tar   syscall: 'open',
+199 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml',
+199 silly tar   entry: Fs {
+199 silly tar     _events: [Object: null prototype] {},
+199 silly tar     _eventsCount: 0,
+199 silly tar     _maxListeners: undefined,
+199 silly tar     writable: false,
+199 silly tar     readable: false,
+199 silly tar     extended: undefined,
+199 silly tar     globalExtended: undefined,
+199 silly tar     header: As {
+199 silly tar       cksumValid: true,
+199 silly tar       needPax: false,
+199 silly tar       nullBlock: false,
+199 silly tar       block: undefined,
+199 silly tar       path: 'package/.idea/vcs.xml',
+199 silly tar       mode: 420,
+199 silly tar       uid: undefined,
+199 silly tar       gid: undefined,
+199 silly tar       size: 180,
+199 silly tar       cksum: 4975,
+199 silly tar       linkpath: '',
+199 silly tar       uname: '',
+199 silly tar       gname: '',
+199 silly tar       devmaj: 0,
+199 silly tar       devmin: 0,
+199 silly tar       atime: undefined,
+199 silly tar       ctime: undefined,
+199 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+199 silly tar       charset: undefined,
+199 silly tar       comment: undefined
+199 silly tar     },
+199 silly tar     startBlockSize: 512,
+199 silly tar     blockRemain: 0,
+199 silly tar     remain: 0,
+199 silly tar     type: 'File',
+199 silly tar     meta: false,
+199 silly tar     ignore: false,
+199 silly tar     path: '.idea/vcs.xml',
+199 silly tar     mode: 438,
+199 silly tar     uid: undefined,
+199 silly tar     gid: undefined,
+199 silly tar     uname: '',
+199 silly tar     gname: '',
+199 silly tar     size: 180,
+199 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+199 silly tar     atime: undefined,
+199 silly tar     ctime: undefined,
+199 silly tar     linkpath: undefined,
+199 silly tar     dev: undefined,
+199 silly tar     ino: undefined,
+199 silly tar     nlink: undefined,
+199 silly tar     invalid: false,
+199 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml',
+199 silly tar     unsupported: false,
+199 silly tar     Symbol(shapeMode): false,
+199 silly tar     Symbol(kCapture): false,
+199 silly tar     Symbol(flowing): false,
+199 silly tar     Symbol(paused): true,
+199 silly tar     Symbol(pipes): [ [Gt] ],
+199 silly tar     Symbol(buffer): [],
+199 silly tar     Symbol(objectMode): false,
+199 silly tar     Symbol(encoding): null,
+199 silly tar     Symbol(async): false,
+199 silly tar     Symbol(decoder): null,
+199 silly tar     Symbol(EOF): true,
+199 silly tar     Symbol(emittedEnd): true,
+199 silly tar     Symbol(emittingEnd): false,
+199 silly tar     Symbol(closed): false,
+199 silly tar     Symbol(emittedError): null,
+199 silly tar     Symbol(bufferLength): 0,
+199 silly tar     Symbol(destroyed): false,
+199 silly tar     Symbol(signal): undefined,
+199 silly tar     Symbol(aborted): false,
+199 silly tar     Symbol(dataListeners): 0,
+199 silly tar     Symbol(discarded): false
+199 silly tar   },
+199 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo/support/tools/node_modules/iconv-lite',
+199 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+199 silly tar }
+200 http fetch GET 200 https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz 16529ms (cache miss)
+201 http fetch GET 200 https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz 16978ms (cache miss)
+202 http fetch GET 200 https://registry.npmjs.org/tough-cookie/-/tough-cookie-5.1.2.tgz 17754ms (cache miss)
+203 http fetch GET 200 https://registry.npmjs.org/tldts/-/tldts-6.1.86.tgz 24981ms (cache miss)
+204 http fetch GET 200 https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz 25165ms (cache miss)
+205 http fetch GET 200 https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz 25924ms (cache miss)
+206 http fetch GET 200 https://registry.npmjs.org/tldts-core/-/tldts-core-6.1.86.tgz 27752ms (cache miss)
+207 http fetch GET 200 https://registry.npmjs.org/entities/-/entities-6.0.1.tgz 27762ms (cache miss)
+208 http fetch GET 200 https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz 28126ms (cache miss)
+209 http fetch GET 200 https://registry.npmjs.org/jsdom/-/jsdom-25.0.1.tgz 57940ms (cache miss)
+210 silly ADD node_modules/xmlchars
+211 silly ADD node_modules/xml-name-validator
+212 silly ADD node_modules/ws
+213 silly ADD node_modules/whatwg-url
+214 silly ADD node_modules/whatwg-mimetype
+215 silly ADD node_modules/whatwg-encoding
+216 silly ADD node_modules/webidl-conversions
+217 silly ADD node_modules/w3c-xmlserializer
+218 silly ADD node_modules/tr46
+219 silly ADD node_modules/tough-cookie
+220 silly ADD node_modules/tldts-core
+221 silly ADD node_modules/tldts
+222 silly ADD node_modules/symbol-tree
+223 silly ADD node_modules/saxes
+224 silly ADD node_modules/safer-buffer
+225 silly ADD node_modules/rrweb-cssom
+226 silly ADD node_modules/punycode
+227 silly ADD node_modules/parse5
+228 silly ADD node_modules/nwsapi
+229 silly ADD node_modules/ms
+230 silly ADD node_modules/mime-types
+231 silly ADD node_modules/mime-db
+232 silly ADD node_modules/math-intrinsics
+233 silly ADD node_modules/lru-cache
+234 silly ADD node_modules/jsdom
+235 silly ADD node_modules/is-potential-custom-element-name
+236 silly ADD node_modules/iconv-lite
+237 silly ADD node_modules/https-proxy-agent
+238 silly ADD node_modules/http-proxy-agent
+239 silly ADD node_modules/html-encoding-sniffer
+240 silly ADD node_modules/hasown
+241 silly ADD node_modules/has-tostringtag
+242 silly ADD node_modules/has-symbols
+243 silly ADD node_modules/gopd
+244 silly ADD node_modules/get-proto
+245 silly ADD node_modules/get-intrinsic
+246 silly ADD node_modules/function-bind
+247 silly ADD node_modules/form-data
+248 silly ADD node_modules/es-set-tostringtag
+249 silly ADD node_modules/es-object-atoms
+250 silly ADD node_modules/es-errors
+251 silly ADD node_modules/es-define-property
+252 silly ADD node_modules/entities
+253 silly ADD node_modules/dunder-proto
+254 silly ADD node_modules/delayed-stream
+255 silly ADD node_modules/decimal.js
+256 silly ADD node_modules/debug
+257 silly ADD node_modules/data-urls
+258 silly ADD node_modules/cssstyle
+259 silly ADD node_modules/cssstyle/node_modules/rrweb-cssom
+260 silly ADD node_modules/combined-stream
+261 silly ADD node_modules/call-bind-apply-helpers
+262 silly ADD node_modules/asynckit
+263 silly ADD node_modules/agent-base
+264 silly ADD node_modules/@csstools/css-tokenizer
+265 silly ADD node_modules/@csstools/css-parser-algorithms
+266 silly ADD node_modules/@csstools/css-color-parser
+267 silly ADD node_modules/@csstools/css-calc
+268 silly ADD node_modules/@csstools/color-helpers
+269 silly ADD node_modules/@asamuzakjp/css-color
+270 verbose cwd /Volumes/UserFBWorkspace/questions/FSD838704C536CU54608/attempts/20261204T161435125856Z/repo
+271 verbose os Darwin 27.0.0
+272 verbose node v26.13.1
+273 verbose npm  v11.20.0
+274 notice
+274 notice New major version of npm available! 11.20.0 -> 12.2.3
+274 notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+274 notice To update run: npm install -g npm@12.2.3
+274 notice  { force: true, Symbol(proc-log.meta): true }
+275 verbose exit 0
+276 info ok

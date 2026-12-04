@@ -9,7 +9,11 @@ export default function AnimationStateManager() {
 		captureAnimationState() {
 			animationStates = [];
 			if (!this.options.animation) return;
-			let children = [].slice.call(this.el.children);
+			// Slot mode: animate the directly assigned light-DOM panels,
+			// not the slot's (empty) shadow/fallback children.
+			let children = this._getLogicalChildren
+				? this._getLogicalChildren()
+				: [].slice.call(this.el.children);
 
 			children.forEach(child => {
 				if (css(child, 'display') === 'none' || child === Sortable.ghost) return;

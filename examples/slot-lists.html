@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sortable slotMode · 具名 Slot 列表示例</title>
+<style>
+	:root {
+		--ink: #1f2937;
+		--muted: #6b7280;
+		--line: #d7dce3;
+		--brand: #369;
+		--bg: #f4f6f9;
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		padding: 20px;
+		font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+			"Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+		color: var(--ink);
+		background: var(--bg);
+	}
+	h1 { font-size: 20px; margin: 0 0 4px; }
+	.sub { color: var(--muted); margin: 0 0 16px; max-width: 900px; }
+	.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+	button {
+		font: inherit;
+		padding: 7px 14px;
+		border: 1px solid var(--brand);
+		border-radius: 6px;
+		background: var(--brand);
+		color: #fff;
+		cursor: pointer;
+	}
+	button.secondary { background: #fff; color: var(--brand); }
+	button:hover { filter: brightness(1.06); }
+	.layout {
+		display: flex;
+		align-items: flex-start;
+		gap: 18px;
+		flex-wrap: wrap;
+	}
+	.stage { flex: 1 1 720px; min-width: 320px; }
+	.side { flex: 0 0 320px; display: flex; flex-direction: column; gap: 14px; }
+
+	/* Light-DOM panels: they are real children of <panel-board> and are
+	   projected into the shadow-root named slots. Document styles apply. */
+	.panel {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 46px;
+		padding: 7px 10px;
+		margin: 0 0 8px;
+		background: #ffffff;
+		border: 1px solid #b9c6d6;
+		border-left: 4px solid var(--brand);
+		border-radius: 6px;
+		box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+		cursor: grab;
+	}
+	.panel:active { cursor: grabbing; }
+	.panel .panel-title { font-weight: 600; white-space: nowrap; }
+	.panel input[type="text"] {
+		flex: 1 1 auto;
+		min-width: 0;
+		height: 28px;
+		padding: 2px 8px;
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		font: inherit;
+	}
+	.panel label { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--muted); }
+	.sortable-chosen { outline: 2px solid #f0ad4e; outline-offset: 1px; }
+	.sortable-ghost { opacity: .35; }
+	.sortable-drag { box-shadow: 0 8px 24px rgba(15, 23, 42, .25); }
+
+	.card-box {
+		background: #fff;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		padding: 12px;
+	}
+	.card-box h2 { font-size: 14px; margin: 0 0 10px; }
+	#log {
+		height: 260px;
+		overflow: auto;
+		font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		background: #0f172a;
+		color: #dbeafe;
+		border-radius: 6px;
+		padding: 8px 10px;
+		white-space: pre-wrap;
+		word-break: break-all;
+	}
+	#log .line { margin-bottom: 2px; }
+	#log .ev-add { color: #86efac; }
+	#log .ev-remove { color: #fca5a5; }
+	#log .ev-update { color: #fde68a; }
+	#log .ev-end { color: #93c5fd; }
+	.plain-list {
+		display: block;
+		min-height: 90px;
+		padding: 8px;
+		background: #eef2f7;
+		border: 1px dashed #9aa7b8;
+		border-radius: 6px;
+	}
+	.plain-item {
+		height: 38px;
+		line-height: 38px;
+		padding: 0 10px;
+		margin: 0 0 6px;
+		background: #dcfce7;
+		border: 1px solid #2e7d32;
+		border-radius: 5px;
+		cursor: grab;
+	}
+	.hint-line { color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+	<h1>Sortable <code>slotMode: true</code> · 开放 Shadow Root 具名 Slot 列表</h1>
+	<p class="sub">
+		面板内容留在宿主的 light DOM 中，由开放 shadow root 里的具名
+		<code>&lt;slot&gt;</code> 分发显示。直接在 slot 上创建 Sortable：
+		<code>Sortable.create(slot, { slotMode: true, group: 'panel-board', ... })</code>。
+		列表顺序以 <code>slot.assignedElements()</code> 为准；拖动的始终是宿主的真实子节点，
+		输入框的值与监听器不会丢失。同一宿主的两个不同 slot 之间也算跨列表。
+	</p>
+
+	<div class="toolbar">
+		<button id="add-tools" type="button">＋ 新建工具面板（tools）</button>
+		<button id="add-inspector" type="button" class="secondary">＋ 新建检查器面板（inspector）</button>
+		<button id="add-inbox" type="button" class="secondary">＋ 向空列表 inbox 添加面板</button>
+		<button id="clear-log" type="button" class="secondary">清空事件日志</button>
+	</div>
+
+	<div class="layout">
+		<div class="stage">
+			<!-- The Web Component host: its light children are the panels. -->
+			<section id="panel-host" aria-label="工具面板宿主"></section>
+			<p class="hint-line">
+				提示：inbox 初始为空，但 slot 已由调用方设为 <code>display:block</code> 与 <code>min-height</code>，
+				因此空列表也能接收拖放；把任意面板拖到虚线区域即可。拖到所有接收区之外会触发 revertOnSpill 恢复归属。
+			</p>
+		</div>
+
+		<aside class="side">
+			<div class="card-box">
+				<h2>拖放事件（from / to 均为对应 slot）</h2>
+				<div id="log"></div>
+			</div>
+			<div class="card-box">
+				<h2>普通容器对照（无 slotMode）</h2>
+				<div id="plain-list" class="plain-list">
+					<div class="plain-item" data-id="p1">普通项 P1</div>
+					<div class="plain-item" data-id="p2">普通项 P2</div>
+					<div class="plain-item" data-id="p3">普通项 P3</div>
+				</div>
+				<p class="hint-line">普通 <code>div</code> 容器的行为与上游完全一致。</p>
+			</div>
+		</aside>
+	</div>
+
+	<!-- Shadow DOM template: three named slots in a responsive grid. -->
+	<template id="board-template">
+		<style>
+			:host { display: block; }
+			.board {
+				display: grid;
+				grid-template-columns: repeat(3, minmax(0, 1fr));
+				gap: 14px;
+				align-items: start;
+			}
+			.col {
+				min-width: 0;
+				background: rgba(255, 255, 255, .55);
+				border: 1px solid var(--line, #d7dce3);
+				border-radius: 10px;
+				padding: 10px;
+			}
+			.col h3 {
+				margin: 0 0 8px;
+				font-size: 13px;
+				color: #334155;
+				display: flex;
+				justify-content: space-between;
+				gap: 8px;
+			}
+			.col h3 .count { color: #64748b; font-weight: 400; }
+			slot {
+				display: block;
+				width: 100%;
+				min-height: 150px;
+				border: 1px dashed #b8860b;
+				border-radius: 8px;
+				padding: 6px;
+				background: rgba(255, 213, 79, .12);
+			}
+			slot[name="inbox"] {
+				border-color: #369;
+				background: rgba(54, 105, 153, .10);
+			}
+			@media (max-width: 980px) {
+				.board { grid-template-columns: 1fr; }
+			}
+		</style>
+		<div class="board">
+			<div class="col">
+				<h3>工具区 <span class="count" data-count="tools"></span></h3>
+				<slot name="tools"></slot>
+			</div>
+			<div class="col">
+				<h3>检查器 <span class="count" data-count="inspector"></span></h3>
+				<slot name="inspector"></slot>
+			</div>
+			<div class="col">
+				<h3>收件箱（初始空列表） <span class="count" data-count="inbox"></span></h3>
+				<slot name="inbox"></slot>
+			</div>
+		</div>
+	</template>
+
+	<script type="module">
+		import Sortable from '../src/Sortable.js';
+		import { RevertOnSpill } from '../plugins/OnSpill/OnSpill.js';
+
+		Sortable.mount(RevertOnSpill);
+
+		const host = document.getElementById('panel-host');
+		const shadow = host.attachShadow({ mode: 'open' });
+		shadow.appendChild(document.getElementById('board-template').content.cloneNode(true));
+
+		const logEl = document.getElementById('log');
+		const slotNameOf = (slot) => slot.getAttribute('name') || slot.id || '?';
+
+		function log(type, message) {
+			const line = document.createElement('div');
+			line.className = 'line ev-' + type;
+			const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+			line.textContent = `[${time}] ${type} ${message}`;
+			logEl.prepend(line);
+			while (logEl.children.length > 40) logEl.lastElementChild.remove();
+		}
+
+		function refreshCounts() {
+			shadow.querySelectorAll('.count').forEach((badge) => {
+				const name = badge.dataset.count;
+				const slot = shadow.querySelector(`slot[name="${name}"]`);
+				if (slot) badge.textContent = slot.assignedElements().filter((el) => el.classList.contains('panel')).length + ' 项';
+			});
+		}
+
+		let serial = 0;
+		function makePanel(slotName, title, withInput = true) {
+			serial += 1;
+			const id = `${slotName}-${Date.now().toString(36)}-${serial}`;
+			const panel = document.createElement('div');
+			panel.className = 'panel';
+			panel.dataset.id = id;
+			panel.setAttribute('slot', slotName);
+
+			const titleEl = document.createElement('span');
+			titleEl.className = 'panel-title';
+			titleEl.textContent = title;
+			panel.appendChild(titleEl);
+
+			if (withInput) {
+				const input = document.createElement('input');
+				input.type = 'text';
+				input.placeholder = '输入内容（拖动后保留）';
+				input.value = `草稿 ${serial}`;
+				panel.appendChild(input);
+			} else {
+				const label = document.createElement('label');
+				const cb = document.createElement('input');
+				cb.type = 'checkbox';
+				cb.checked = true;
+				label.appendChild(cb);
+				label.appendChild(document.createTextNode('启用'));
+				panel.appendChild(label);
+			}
+
+			// The panel stays a light-DOM child of the host; the slot only
+			// projects it. Appending to the host with the matching slot attr
+			// makes assignedElements() pick it up immediately.
+			host.appendChild(panel);
+			refreshCounts();
+			return panel;
+		}
+
+		// Initial light-DOM panels distributed to the named slots.
+		makePanel('tools', '工具 · 标尺', true);
+		makePanel('tools', '工具 · 取色器', true);
+		makePanel('tools', '工具 · 导出', false);
+		makePanel('inspector', '属性 · 标题', true);
+		makePanel('inspector', '属性 · 透明度', false);
+		// inbox intentionally starts empty.
+		refreshCounts();
+
+		const slotOptions = (name) => ({
+			slotMode: true,
+			draggable: '.panel',
+			group: 'panel-board',
+			forceFallback: true,
+			supportPointer: false,
+			animation: 180,
+			scroll: false,
+			revertOnSpill: true,
+			ghostClass: 'sortable-ghost',
+			chosenClass: 'sortable-chosen',
+			dragClass: 'sortable-drag',
+			onAdd(evt) {
+				log('add', `→ ${slotNameOf(evt.to)}  (index ${evt.newIndex} / draggable ${evt.newDraggableIndex})`);
+				refreshCounts();
+			},
+			onRemove(evt) {
+				log('remove', `← ${slotNameOf(evt.from)}  (index ${evt.oldIndex} / draggable ${evt.oldDraggableIndex})`);
+				refreshCounts();
+			},
+			onUpdate(evt) {
+				log('update', `${slotNameOf(evt.to)} 内部顺序 ${evt.oldIndex} → ${evt.newIndex}`);
+				refreshCounts();
+			},
+			onEnd(evt) {
+				log('end', `${slotNameOf(evt.from)} → ${slotNameOf(evt.to)}  idx ${evt.oldIndex}→${evt.newIndex}, draggable ${evt.oldDraggableIndex}→${evt.newDraggableIndex}`);
+				refreshCounts();
+			}
+		});
+
+		for (const name of ['tools', 'inspector', 'inbox']) {
+			const slot = shadow.querySelector(`slot[name="${name}"]`);
+			// The caller enables the slot as a sized block container.
+			slot.style.display = 'block';
+			Sortable.create(slot, slotOptions(name));
+			slot.addEventListener('spill', () => log('spill', `${name}：松手在接收区外，已恢复归属`));
+		}
+
+		// Plain (non-slot) control list.
+		Sortable.create(document.getElementById('plain-list'), {
+			draggable: '.plain-item',
+			animation: 150,
+			forceFallback: true,
+			supportPointer: false,
+			onEnd(evt) {
+				log('end', `普通列表 ${evt.oldIndex} → ${evt.newIndex}`);
+			}
+		});
+
+		document.getElementById('add-tools').addEventListener('click', () => {
+			makePanel('tools', `新工具 ${serial + 1}`, true);
+			log('add', '通过按钮向 tools 的 light DOM 追加了面板');
+		});
+		document.getElementById('add-inspector').addEventListener('click', () => {
+			makePanel('inspector', `新检查项 ${serial + 1}`, false);
+			log('add', '通过按钮向 inspector 的 light DOM 追加了面板');
+		});
+		document.getElementById('add-inbox').addEventListener('click', () => {
+			makePanel('inbox', `收件面板 ${serial + 1}`, true);
+			log('add', '向原本为空的 inbox 追加了面板（min-height 区域立即可排序）');
+		});
+		document.getElementById('clear-log').addEventListener('click', () => { logEl.innerHTML = ''; });
+
+		log('ready', 'slotMode 示例已就绪：可在三个具名 slot 间拖动，或拖到空的 inbox');
+</script>
+</body>
+</html>

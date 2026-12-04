@@ -19,6 +19,7 @@ import {
 	on,
 	off,
 	closest,
+	matches,
 	toggleClass,
 	css,
 	matrix,
@@ -38,6 +39,16 @@ import {
 	getChildContainingRectFromElement,
 	getParentOrHost
 } from './utils.js';
+
+import {
+	logicalParentOf,
+	logicalIndex,
+	adjacentLogicalItem,
+	notifyOutsideCheck,
+	lastLogicalChildOf,
+	nextHitAncestor,
+	draggableBounds
+} from './SlotMode.js';
 
 
 let pluginEvent = function(eventName, sortable, { evt: originalEvent, ...data } = {}) {
@@ -161,6 +172,30 @@ let dragEl,
 	})(),
 
 	_detectDirection = function(el, options) {
+		// Slot mode: a <slot>'s own element children are shadow/fallback
+		// nodes; the visible list is its directly assigned light-DOM elements.
+		// Infer the axis from the first assigned draggable boxes and default
+		// a block-sized slot to the vertical (stacked) convention.
+		if (options && options.slotMode && el && el.tagName === 'SLOT' &&
+			typeof el.assignedElements === 'function') {
+			const assigned = Array.prototype.slice.call(el.assignedElements());
+			const draggable = assigned.filter((item) => item.nodeType === 1 && matches(item, options.draggable));
+			const probe = draggable.length ? draggable : assigned.filter((item) => item.nodeType === 1);
+			const r0 = probe[0] && getRect(probe[0]);
+			const r1 = probe[1] && getRect(probe[1]);
+			if (r0 && r1) {
+				const dy = Math.abs((r1.top + r1.height / 2) - (r0.top + r0.height / 2));
+				const dx = Math.abs((r1.left + r1.width / 2) - (r0.left + r0.width / 2));
+				return dy >= dx ? 'vertical' : 'horizontal';
+			}
+			const slotCSS = css(el);
+			if (slotCSS.display === 'flex') {
+				return (slotCSS.flexDirection === 'row' || slotCSS.flexDirection === 'row-reverse')
+					? 'horizontal' : 'vertical';
+			}
+			return 'vertical';
+		}
+
 		let elCSS = css(el),
 			elWidth = parseInt(elCSS.width)
 				- parseInt(elCSS.paddingLeft)
@@ -231,7 +266,7 @@ let dragEl,
 		let ret;
 		sortables.some((sortable) => {
 			const threshold = sortable[expando].options.emptyInsertThreshold;
-			if (!threshold || lastChild(sortable)) return;
+			if (!threshold || lastLogicalChildOf(sortable)) return;
 
 			const rect = getRect(sortable),
 				insideHorizontally = x >= (rect.left - threshold) && x <= (rect.right + threshold),
@@ -336,7 +371,7 @@ let nearestEmptyInsertDetectEvent = function(evt) {
 
 let _checkOutsideTargetEl = function(evt) {
 	if (dragEl) {
-		dragEl.parentNode[expando]._isOutsideThisEl(evt.target);
+		notifyOutsideCheck(dragEl, evt.target);
 	}
 };
 
@@ -386,6 +421,9 @@ function Sortable(el, options) {
 		dropBubble: false,
 		dragoverBubble: false,
 		dataIdAttr: 'data-id',
+		// Opt-in: `el` is a named <slot> and the list is its directly
+		// assigned elements (light-DOM children of the slot's host).
+		slotMode: false,
 		delay: 0,
 		delayOnTouchOnly: false,
 		touchStartThreshold: (Number.parseInt ? Number : window).parseInt(window.devicePixelRatio, 10) || 1,
@@ -449,8 +487,230 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 	constructor: Sortable,
 
 	_isOutsideThisEl: function(target) {
+		if (this.options.slotMode) {
+			if (!this._containsLogicalTarget(target)) {
+				lastTarget = null;
+			}
+			return;
+		}
+
 		if (!this.el.contains(target) && target !== this.el) {
 			lastTarget = null;
+		}
+	},
+
+	/**
+	 * Slot-mode containment: a hit target belongs to this logical list when
+	 * it is the slot itself, a directly assigned element (or a descendant of
+	 * one), or a node inside the slot's shadow root (the slot box area).
+	 */
+	_containsLogicalTarget: function(target) {
+		if (!target) return false;
+
+		if (!this.options.slotMode) {
+			return target === this.el || this.el.contains(target);
+		}
+
+		if (target === this.el) return true;
+
+		if (target.nodeType === 1) {
+			const items = this.el.assignedElements();
+			for (let i = 0; i < items.length; i++) {
+				const item = items[i];
+				if (item === target || (item.contains && item.contains(target))) {
+					return true;
+				}
+			}
+
+			const root = this.el.getRootNode();
+			if (root && root.host && target.getRootNode && target.getRootNode() === root &&
+				target !== root.host && root.contains(target)) {
+				return true;
+			}
+		}
+
+		return false;
+	},
+
+	// The physical element that actually holds the light-DOM nodes in slot
+	// mode (the slot's host); the slot itself is the logical root.
+	_getHost: function() {
+		if (!this.options.slotMode) return this.el;
+		const root = this.el.getRootNode && this.el.getRootNode();
+		return root && root.host && root.host.nodeType === 1 ? root.host : this.el;
+	},
+
+	// Logical children in document order: directly assigned elements for slot
+	// mode (no flattening), plain element children otherwise.
+	_getLogicalChildren: function() {
+		if (this.options.slotMode) {
+			return Array.prototype.slice.call(this.el.assignedElements());
+		}
+		return Array.prototype.slice.call(this.el.children);
+	},
+
+	// Whether `node` is a direct member of this logical list.
+	_isLogicalItem: function(node) {
+		if (!node || node.nodeType !== 1) return false;
+		return this.options.slotMode ? node.assignedSlot === this.el : node.parentNode === this.el;
+	},
+
+	// Match the configured draggable selector against a logical child. A
+	// leading `>` is relative to the physical container (host in slot mode).
+	_matchesSelector: function(node, selector) {
+		if (!selector) return true;
+		if (selector.charAt(0) === '>') {
+			return node.parentNode === (this.options.slotMode ? this._getHost() : this.el) &&
+				matches(node, selector);
+		}
+		return matches(node, selector);
+	},
+
+	_matchesDraggable: function(node) {
+		return this._matchesSelector(node, this.options.draggable);
+	},
+
+	// Find the draggable logical item that is or contains `target`.
+	_closestDraggable: function(target, selector) {
+		selector = selector || this.options.draggable;
+
+		if (!this.options.slotMode) {
+			return closest(target, selector, this.el, true);
+		}
+
+		// Hit directly on the slot box (empty area / shadow-tree target):
+		// the logical container itself acts as the target (includeCTX).
+		if (target === this.el) {
+			return this.el;
+		}
+		if (target && target.nodeType === 1) {
+			const root = this.el.getRootNode();
+			if (root && target.getRootNode && target.getRootNode() === root && root.contains(target)) {
+				return this.el;
+			}
+		}
+
+		let node = target;
+		while (node && node.nodeType === 1) {
+			if (node.assignedSlot === this.el && this._matchesSelector(node, selector)) {
+				return node;
+			}
+			node = node.parentNode;
+		}
+
+		// Light-DOM target outside the slot's assignment (e.g. an
+		// undistributed sibling): fall back to the host context.
+		return closest(target, selector, this._getHost(), false);
+	},
+
+	// Closest ancestor matching `selector` that stays within the logical
+	// list's light-DOM subtree (handle / filter checks).
+	_closestInLogical: function(target, selector) {
+		if (!this.options.slotMode) {
+			return closest(target, selector, this.el, false);
+		}
+
+		let node = target;
+		const host = this._getHost();
+		while (node && node.nodeType === 1) {
+			if (matches(node, selector)) return node;
+			if (node === host) break;
+			node = node.parentNode;
+		}
+		return null;
+	},
+
+	// Slot-aware equivalent of getChild(el, childNum, options, includeDragEl).
+	_getNthDraggable: function(childNum, includeDragEl) {
+		if (!this.options.slotMode) {
+			return getChild(this.el, childNum, this.options, includeDragEl);
+		}
+
+		let currentChild = 0;
+		const children = this._getLogicalChildren();
+		for (let i = 0; i < children.length; i++) {
+			const child = children[i];
+			if (
+				child.style.display !== 'none' &&
+				child !== Sortable.ghost &&
+				(includeDragEl || child !== Sortable.dragged) &&
+				this._matchesDraggable(child)
+			) {
+				if (currentChild === childNum) {
+					return child;
+				}
+				currentChild++;
+			}
+		}
+		return null;
+	},
+
+	// Slot-aware equivalent of lastChild(el, options.draggable).
+	_getLastDraggable: function() {
+		if (!this.options.slotMode) {
+			return lastChild(this.el, this.options.draggable);
+		}
+
+		const children = this._getLogicalChildren();
+		for (let i = children.length - 1; i >= 0; i--) {
+			const last = children[i];
+			if (
+				last === Sortable.ghost ||
+				css(last, 'display') === 'none' ||
+				!this._matchesDraggable(last)
+			) {
+				continue;
+			}
+			return last;
+		}
+		return null;
+	},
+
+	// Insert `dragEl` into this slot's host at the given logical position and
+	// keep its `slot` attribute pointing at this slot. Modes:
+	//   'before'/'start' -- immediately before `anchor` (or host end if null)
+	//   'after'          -- immediately after `anchor`
+	//   'end'            -- after the last assigned element; for an empty
+	//                       slot this is the host's end (empty-list rule)
+	_insertLogical: function(dragEl, mode, anchor) {
+		if (!this.options.slotMode) return;
+
+		const slot = this.el;
+		const host = this._getHost();
+
+		if (slot.name) {
+			dragEl.setAttribute('slot', slot.name);
+		} else {
+			dragEl.removeAttribute('slot');
+		}
+
+		if (mode === 'before' || mode === 'start') {
+			host.insertBefore(dragEl, anchor || null);
+			return;
+		}
+
+		if (mode === 'after') {
+			const next = anchor && anchor.nextElementSibling;
+			if (next) {
+				host.insertBefore(dragEl, next);
+			} else {
+				host.appendChild(dragEl);
+			}
+			return;
+		}
+
+		// 'end'
+		const items = this._getLogicalChildren();
+		if (!items.length) {
+			host.appendChild(dragEl);
+			return;
+		}
+		const last = items[items.length - 1];
+		const next = last.nextElementSibling;
+		if (next) {
+			host.insertBefore(dragEl, next);
+		} else {
+			host.appendChild(dragEl);
 		}
 	},
 
@@ -492,7 +752,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			return;
 		}
 
-		target = closest(target, options.draggable, el, false);
+		target = this._closestDraggable(target);
 
 
 		if (target && target.animated) {
@@ -504,9 +764,10 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			return;
 		}
 
-		// Get the index of the dragged element within its parent
-		oldIndex = index(target);
-		oldDraggableIndex = index(target, options.draggable);
+		// Get the index of the dragged element within its logical list
+		// (all directly assigned elements vs. draggable-matching ones)
+		oldIndex = logicalIndex(target);
+		oldDraggableIndex = logicalIndex(target, options.draggable);
 
 		// Check filter
 		if (typeof filter === 'function') {
@@ -526,7 +787,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 		}
 		else if (filter) {
 			filter = filter.split(',').some(function (criteria) {
-				criteria = closest(originalTarget, criteria.trim(), el, false);
+				criteria = _this._closestInLogical(originalTarget, criteria.trim());
 
 				if (criteria) {
 					_dispatchEvent({
@@ -548,7 +809,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			}
 		}
 
-		if (options.handle && !closest(originalTarget, options.handle, el, false)) {
+		if (options.handle && !this._closestInLogical(originalTarget, options.handle)) {
 			return;
 		}
 
@@ -563,11 +824,11 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			ownerDocument = el.ownerDocument,
 			dragStartFn;
 
-		if (target && !dragEl && (target.parentNode === el)) {
+		if (target && !dragEl && this._isLogicalItem(target)) {
 			let dragRect = getRect(target);
 			rootEl = el;
 			dragEl = target;
-			parentEl = dragEl.parentNode;
+			parentEl = logicalParentOf(dragEl);
 			nextEl = dragEl.nextSibling;
 			lastDownEl = target;
 			activeGroup = options.group;
@@ -774,7 +1035,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 				parent = target;
 			}
 
-			dragEl.parentNode[expando]._isOutsideThisEl(target);
+			notifyOutsideCheck(dragEl, target);
 
 			if (parent) {
 				do {
@@ -796,7 +1057,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 					target = parent; // store last element
 				}
 				/* jshint boss:true */
-				while (parent = getParentOrHost(parent));
+				while (parent = nextHitAncestor(parent));
 			}
 
 			_unhideGhostForTarget();
@@ -867,7 +1128,12 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 		// Bug if using scale(): https://stackoverflow.com/questions/2637058
 		// Not being adjusted for
 		if (!ghostEl) {
-			let container = this.options.fallbackOnBody ? document.body : rootEl,
+			// In slot mode rootEl is the <slot> (a shadow-tree node); the
+			// ghost is a temporary fixed-position clone and must not become
+			// an assigned item, so anchor it to the body instead.
+			let container = (this.options.fallbackOnBody || this.options.slotMode)
+				? document.body
+				: rootEl,
 				rect = getRect(dragEl, true, PositionGhostAbsolutely, true, container),
 				options = this.options;
 
@@ -957,7 +1223,11 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			if (Sortable.eventCanceled) return;
 
 			if (!_this.options.removeCloneOnHide) {
-				rootEl.insertBefore(cloneEl, dragEl);
+				if (_this.options.slotMode) {
+					_this._insertLogical(cloneEl, 'before', dragEl);
+				} else {
+					rootEl.insertBefore(cloneEl, dragEl);
+				}
 			}
 			_this._hideClone();
 
@@ -1101,7 +1371,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 			// no bubbling and not fallback
 			if (!options.dragoverBubble && !evt.rootEl && target !== document) {
-				dragEl.parentNode[expando]._isOutsideThisEl(evt.target);
+				notifyOutsideCheck(dragEl, evt.target);
 
 				// Do not detect for empty insert if already inserted
 				!insertion && nearestEmptyInsertDetectEvent(evt);
@@ -1114,8 +1384,8 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 		// Call when dragEl has been inserted
 		function changed() {
-			newIndex = index(dragEl);
-			newDraggableIndex = index(dragEl, options.draggable);
+			newIndex = logicalIndex(dragEl);
+			newDraggableIndex = logicalIndex(dragEl, options.draggable);
 			_dispatchEvent({
 				sortable: _this,
 				name: 'change',
@@ -1132,14 +1402,14 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 		}
 
 
-		target = closest(target, options.draggable, el, true);
+		target = _this._closestDraggable(target, options.draggable);
 
 		dragOverEvent('dragOver');
 		if (Sortable.eventCanceled) return completedFired;
 
 		if (
 			dragEl.contains(evt.target) ||
-			target.animated && target.animatingX && target.animatingY ||
+			(target && target.animated && target.animatingX && target.animatingY) ||
 			_this._ignoreWhileAnimating === target
 		) {
 			return completed(false);
@@ -1175,7 +1445,19 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 				dragOverEvent('revert');
 
 				if (!Sortable.eventCanceled) {
-					if (nextEl) {
+					if (this.options.slotMode) {
+						// Restore the original light-DOM position in the host
+						// and re-assign the node to this slot.
+						if (rootEl.name) {
+							dragEl.setAttribute('slot', rootEl.name);
+						}
+						const host = this._getHost();
+						if (nextEl && nextEl.parentNode === host) {
+							host.insertBefore(dragEl, nextEl);
+						} else {
+							host.appendChild(dragEl);
+						}
+					} else if (nextEl) {
 						rootEl.insertBefore(dragEl, nextEl);
 					} else {
 						rootEl.appendChild(dragEl);
@@ -1185,7 +1467,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 				return completed(true);
 			}
 
-			let elLastChild = lastChild(el, options.draggable);
+			let elLastChild = this._getLastDraggable();
 
 			if (!elLastChild || _ghostIsLast(evt, vertical, this) && !elLastChild.animated) {
 				// Insert to end of list
@@ -1206,13 +1488,15 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 				if (onMove(rootEl, el, dragEl, dragRect, target, targetRect, evt, !!target) !== false) {
 					capture();
-					if (elLastChild && elLastChild.nextSibling) { // the last draggable element is not the last node
+					if (this.options.slotMode) {
+						this._insertLogical(dragEl, 'after', elLastChild);
+					} else if (elLastChild && elLastChild.nextSibling) { // the last draggable element is not the last node
 						el.insertBefore(dragEl, elLastChild.nextSibling);
 					}
 					else {
 						el.appendChild(dragEl);
 					}
-					parentEl = el; // actualization
+					parentEl = logicalParentOf(dragEl); // actualization
 
 					changed();
 					return completed(true);
@@ -1220,7 +1504,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			}
 			else if (elLastChild && _ghostIsFirst(evt, vertical, this)) {
 				// Insert to start of list
-				let firstChild = getChild(el, 0, options, true);
+				let firstChild = this._getNthDraggable(0, true);
 				if (firstChild === dragEl) {
 					return completed(false);
 				}
@@ -1229,14 +1513,18 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 				if (onMove(rootEl, el, dragEl, dragRect, target, targetRect, evt, false) !== false) {
 					capture();
-					el.insertBefore(dragEl, firstChild);
-					parentEl = el; // actualization
+					if (this.options.slotMode) {
+						this._insertLogical(dragEl, 'start', firstChild);
+					} else {
+						el.insertBefore(dragEl, firstChild);
+					}
+					parentEl = logicalParentOf(dragEl); // actualization
 
 					changed();
 					return completed(true);
 				}
 			}
-			else if (target.parentNode === el) {
+			else if (this._isLogicalItem(target)) {
 				targetRect = getRect(target);
 				let direction = 0,
 					targetBeforeFirstSwap,
@@ -1265,12 +1553,16 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 				if (direction !== 0) {
 					// Check if target is beside dragEl in respective direction (ignoring hidden elements)
-					let dragIndex = index(dragEl);
+					if (this.options.slotMode) {
+						sibling = adjacentLogicalItem(dragEl, direction, ghostEl);
+					} else {
+						let dragIndex = index(dragEl);
 
-					do {
-						dragIndex -= direction;
-						sibling = parentEl.children[dragIndex];
-					} while (sibling && (css(sibling, 'display') === 'none' || sibling === ghostEl));
+						do {
+							dragIndex -= direction;
+							sibling = parentEl.children[dragIndex];
+						} while (sibling && (css(sibling, 'display') === 'none' || sibling === ghostEl));
+					}
 				}
 				// If dragEl is already beside target: Do not insert
 				if (
@@ -1301,7 +1593,9 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 					capture();
 
-					if (after && !nextSibling) {
+					if (this.options.slotMode) {
+						this._insertLogical(dragEl, after ? 'after' : 'before', target);
+					} else if (after && !nextSibling) {
 						el.appendChild(dragEl);
 					} else {
 						target.parentNode.insertBefore(dragEl, after ? nextSibling : target);
@@ -1312,7 +1606,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 						scrollBy(scrolledPastTop, 0, scrollBefore - scrolledPastTop.scrollTop);
 					}
 
-					parentEl = dragEl.parentNode; // actualization
+					parentEl = logicalParentOf(dragEl); // actualization
 
 					// must be done before animation
 					if (targetBeforeFirstSwap !== undefined && !isCircumstantialInvert) {
@@ -1324,7 +1618,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 				}
 			}
 
-			if (el.contains(dragEl)) {
+			if (this._isLogicalItem(dragEl)) {
 				return completed(false);
 			}
 		}
@@ -1358,19 +1652,19 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 		let el = this.el,
 			options = this.options;
 
-		// Get the index of the dragged element within its parent
-		newIndex = index(dragEl);
-		newDraggableIndex = index(dragEl, options.draggable);
+		// Get the index of the dragged element within its logical list
+		newIndex = logicalIndex(dragEl);
+		newDraggableIndex = logicalIndex(dragEl, options.draggable);
 
 		pluginEvent('drop', this, {
 			evt
 		});
 
-		parentEl = dragEl && dragEl.parentNode;
+		parentEl = dragEl ? logicalParentOf(dragEl) : null;
 
 		// Get again after plugin event
-		newIndex = index(dragEl);
-		newDraggableIndex = index(dragEl, options.draggable);
+		newIndex = logicalIndex(dragEl);
+		newDraggableIndex = logicalIndex(dragEl, options.draggable);
 
 		if (Sortable.eventCanceled) {
 			this._nulling();
@@ -1595,11 +1889,25 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 	 */
 	toArray: function () {
 		let order = [],
-			el,
+			options = this.options;
+
+		if (options.slotMode) {
+			// Logical list = directly assigned elements; only draggable
+			// matches are serialized, in assigned (document) order.
+			const children = this.el.assignedElements();
+			for (let i = 0, n = children.length; i < n; i++) {
+				const el = children[i];
+				if (this._matchesDraggable(el)) {
+					order.push(el.getAttribute(options.dataIdAttr) || _generateId(el));
+				}
+			}
+			return order;
+		}
+
+		let el,
 			children = this.el.children,
 			i = 0,
-			n = children.length,
-			options = this.options;
+			n = children.length;
 
 		for (; i < n; i++) {
 			el = children[i];
@@ -1614,9 +1922,54 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 	/**
 	 * Sorts the elements according to the array.
-	 * @param  {String[]}  order  order of the items
+	 * @param  {String[]}  order  order of the draggable items (full id order)
 	 */
 	sort: function (order, useAnimation) {
+		if (this.options.slotMode) {
+			// `order` is the complete id order of the draggable assigned
+			// elements. Draggable elements occupy their positions within the
+			// full assigned list; non-draggable assigned elements (e.g. a
+			// hint projected into the same slot) keep their original slots.
+			// Only this slot's nodes are moved inside the host; undistributed
+			// host siblings and other slots' elements are never touched.
+			const dataIdAttr = this.options.dataIdAttr;
+			const snapshot = this._getLogicalChildren();
+			const items = {};
+
+			snapshot.forEach(el => {
+				if (this._matchesDraggable(el)) {
+					items[el.getAttribute(dataIdAttr) || _generateId(el)] = el;
+				}
+			});
+
+			const desired = snapshot.slice();
+			let draggableOrdinal = 0;
+			snapshot.forEach((el, i) => {
+				if (this._matchesDraggable(el)) {
+					const id = order[draggableOrdinal++];
+					if (id != null && items[id]) {
+						desired[i] = items[id];
+					}
+				}
+			});
+
+			useAnimation && this.captureAnimationState();
+
+			// Selection-sort the assigned subsequence by inserting each
+			// desired node before the current occupant of its logical slot.
+			const host = this._getHost();
+			for (let i = 0; i < desired.length; i++) {
+				const current = this.el.assignedElements();
+				const anchor = current[i];
+				if (desired[i] && desired[i] !== anchor) {
+					host.insertBefore(desired[i], anchor || null);
+				}
+			}
+
+			useAnimation && this.animateAll();
+			return;
+		}
+
 		let items = {}, rootEl = this.el;
 
 		this.toArray().forEach(function (id, i) {
@@ -1654,7 +2007,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 	 * @returns {HTMLElement|null}
 	 */
 	closest: function (el, selector) {
-		return closest(el, selector || this.options.draggable, this.el, false);
+		return this._closestDraggable(el, selector || this.options.draggable);
 	},
 
 
@@ -1741,7 +2094,22 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			if (Sortable.eventCanceled) return;
 
 			// show clone at dragEl or original position
-			if (dragEl.parentNode == rootEl && !this.options.group.revertClone) {
+			if (this.options.slotMode) {
+				// The clone is a light-DOM copy that keeps the source slot
+				// attribute (copied via cloneNode); place it in the source
+				// host at the captured original anchor.
+				if (rootEl.name) {
+					cloneEl.setAttribute('slot', rootEl.name);
+				}
+				const host = this._getHost();
+				if (this._isLogicalItem(dragEl) && !this.options.group.revertClone) {
+					host.insertBefore(cloneEl, dragEl);
+				} else if (nextEl && nextEl.parentNode === host) {
+					host.insertBefore(cloneEl, nextEl);
+				} else {
+					host.appendChild(cloneEl);
+				}
+			} else if (dragEl.parentNode == rootEl && !this.options.group.revertClone) {
 				rootEl.insertBefore(cloneEl, dragEl);
 			} else if (nextEl) {
 				rootEl.insertBefore(cloneEl, nextEl);
@@ -1810,8 +2178,11 @@ function _unsilent() {
 }
 
 function _ghostIsFirst(evt, vertical, sortable) {
-	let firstElRect = getRect(getChild(sortable.el, 0, sortable.options, true));
-	const childContainingRect = getChildContainingRectFromElement(sortable.el, sortable.options, ghostEl);
+	const firstEl = sortable.options.slotMode
+		? sortable._getNthDraggable(0, true)
+		: getChild(sortable.el, 0, sortable.options, true);
+	const firstElRect = getRect(firstEl) || { top: 0, bottom: 0, left: 0, right: 0 };
+	const childContainingRect = draggableBounds(sortable, ghostEl);
 	const spacer = 10;
 
 	return vertical ?
@@ -1820,8 +2191,11 @@ function _ghostIsFirst(evt, vertical, sortable) {
 }
 
 function _ghostIsLast(evt, vertical, sortable) {
-	const lastElRect = getRect(lastChild(sortable.el, sortable.options.draggable));
-	const childContainingRect = getChildContainingRectFromElement(sortable.el, sortable.options, ghostEl);
+	const lastEl = sortable.options.slotMode
+		? sortable._getLastDraggable()
+		: lastChild(sortable.el, sortable.options.draggable);
+	const lastElRect = getRect(lastEl) || { top: 0, bottom: 0, left: 0, right: 0 };
+	const childContainingRect = draggableBounds(sortable, ghostEl);
 	const spacer = 10;
 
 	return vertical ?
@@ -1907,7 +2281,7 @@ function _getSwapDirection(evt, target, targetRect, vertical, swapThreshold, inv
  * @return {Number}                   Direction dragEl must be swapped
  */
 function _getInsertDirection(target) {
-	if (index(dragEl) < index(target)) {
+	if (logicalIndex(dragEl) < logicalIndex(target)) {
 		return 1;
 	} else {
 		return -1;
