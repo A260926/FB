@@ -173,6 +173,27 @@ declare module "single-spa" {
 
   export function unregisterApplication(appName: string): Promise<any>;
 
+  /**
+   * Recovers a registered application whose mount failed in the one retryable
+   * configuration: the mount lifecycle promise was explicitly rejected and
+   * single-spa's compensatory cleanup of the application and all of its child
+   * parcels completed successfully.
+   *
+   * The application remains registered (it is not unregistered and
+   * re-registered): its original loading function is called again to obtain
+   * fresh lifecycles, and bootstrap/mount run only if the application is active
+   * for the current location when the new load finishes. Other mounted
+   * applications keep their instances and DOM.
+   *
+   * Concurrent calls for the same application share one retry round and its
+   * outcome. The returned promise resolves with `void` once the load and the
+   * currently required lifecycles complete; it rejects when the application is
+   * not eligible (bootstrap rejection, timeout, invalid lifecycle, activeWhen
+   * error, or any unmount/unload/child-parcel cleanup failure), when the retry
+   * round fails again, or when the application is unregistered during the retry.
+   */
+  export function retryApplication(appName: string): Promise<void>;
+
   export function getMountedApps(): string[];
 
   export const {

@@ -144,7 +144,12 @@ export function reasonableTime(appOrParcel, lifecycle) {
         if (shouldError === true) {
           errored = true;
           if (timeoutConfig.dieOnTimeout) {
-            reject(Error(errMsg));
+            const timeoutError = Error(errMsg);
+            // Marks a rejection produced by the timeout race rather than by the
+            // lifecycle promise itself; retryApplication() must not treat a
+            // timed-out mount as a recoverable mount rejection.
+            timeoutError.singleSpaTimeout = true;
+            reject(timeoutError);
           } else {
             console.error(errMsg);
             //don't resolve or reject, we're waiting this one out

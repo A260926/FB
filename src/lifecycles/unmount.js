@@ -9,6 +9,7 @@ import {
 import { handleAppError, transformErr } from "../applications/app-errors.js";
 import { reasonableTime } from "../applications/timeouts.js";
 import { addProfileEntry } from "../devtools/profiler.js";
+import { recordFailure } from "../applications/retry-state.js";
 
 export function toUnmountPromise(appOrParcel, hardFail) {
   return Promise.resolve().then(() => {
@@ -40,6 +41,13 @@ export function toUnmountPromise(appOrParcel, hardFail) {
           if (hardFail) {
             throw transformErr(parentError, appOrParcel, SKIP_BECAUSE_BROKEN);
           } else {
+            if (!isParcel(appOrParcel)) {
+              recordFailure(
+                appOrParcel,
+                "child-parcel-cleanup-failed",
+                parentError
+              );
+            }
             handleAppError(parentError, appOrParcel, SKIP_BECAUSE_BROKEN);
           }
         });
@@ -81,6 +89,9 @@ export function toUnmountPromise(appOrParcel, hardFail) {
           if (hardFail) {
             throw transformErr(err, appOrParcel, SKIP_BECAUSE_BROKEN);
           } else {
+            if (!isParcel(appOrParcel)) {
+              recordFailure(appOrParcel, "unmount-failed", err);
+            }
             handleAppError(err, appOrParcel, SKIP_BECAUSE_BROKEN);
           }
         }

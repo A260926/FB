@@ -2,6 +2,7 @@ import "..";
 import {
   mountRootParcel,
   registerApplication,
+  retryApplication,
   pathToActiveWhen,
   SingleSpaCustomEventDetail,
   SingleSpaNewAppStatus,
@@ -15,6 +16,10 @@ import {
   setUnmountMaxTime,
 } from "single-spa";
 import { expectError, expectType } from "tsd";
+
+expectType<Promise<void>>(retryApplication("app1"));
+expectError(retryApplication(123));
+expectError(retryApplication());
 
 const planetsParcel: ParcelConfig<Planets> = {
   async bootstrap() {},

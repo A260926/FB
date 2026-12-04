@@ -11,6 +11,7 @@ import { reasonableTime } from "../applications/timeouts.js";
 import CustomEvent from "custom-event";
 import { toUnmountPromise } from "./unmount.js";
 import { addProfileEntry } from "../devtools/profiler.js";
+import { recordMountFailure } from "../applications/retry-state.js";
 
 let beforeFirstMountFired = false;
 let firstMountFired = false;
@@ -62,10 +63,18 @@ export function toMountPromise(appOrParcel, hardFail) {
         // We temporarily put the appOrParcel into MOUNTED status so that toUnmountPromise actually attempts to unmount it
         // instead of just doing a no-op.
         appOrParcel.status = MOUNTED;
-        return toUnmountPromise(appOrParcel, true).then(
-          setSkipBecauseBroken,
-          setSkipBecauseBroken
-        );
+        const cleanupPromise = toUnmountPromise(appOrParcel, true);
+
+        if (!isParcel(appOrParcel)) {
+          // retryApplication() only accepts this failure when the compensatory
+          // cleanup of the application and all child parcels succeeds. The
+          // record observes cleanupPromise without altering the chain below.
+          recordMountFailure(appOrParcel, err, cleanupPromise, {
+            timedOut: Boolean(err && err.singleSpaTimeout),
+          });
+        }
+
+        return cleanupPromise.then(setSkipBecauseBroken, setSkipBecauseBroken);
 
         function setSkipBecauseBroken() {
           if (__PROFILE__) {

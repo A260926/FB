@@ -6,6 +6,7 @@ import {
   NOT_LOADED,
   objectType,
   toName,
+  isParcel,
 } from "../applications/app.helpers.js";
 import { ensureValidAppTimeouts } from "../applications/timeouts.js";
 import {
@@ -20,14 +21,16 @@ import {
 import { getProps } from "./prop.helpers.js";
 import { assign } from "../utils/assign.js";
 import { addProfileEntry } from "../devtools/profiler.js";
+import { recordFailure } from "../applications/retry-state.js";
 
-export function toLoadPromise(appOrParcel) {
+export function toLoadPromise(appOrParcel, forceReload) {
   return Promise.resolve().then(() => {
     if (appOrParcel.loadPromise) {
       return appOrParcel.loadPromise;
     }
 
     if (
+      !forceReload &&
       appOrParcel.status !== NOT_LOADED &&
       appOrParcel.status !== LOAD_ERROR
     ) {
@@ -125,6 +128,13 @@ export function toLoadPromise(appOrParcel) {
               appOrParcel,
               SKIP_BECAUSE_BROKEN
             );
+            if (!isParcel(appOrParcel)) {
+              recordFailure(
+                appOrParcel,
+                "invalid-lifecycle",
+                validationErrMessage
+              );
+            }
             return appOrParcel;
           }
 
@@ -170,6 +180,14 @@ export function toLoadPromise(appOrParcel) {
           appOrParcel.loadErrorTime = new Date().getTime();
         }
         handleAppError(err, appOrParcel, newStatus);
+
+        if (!isParcel(appOrParcel)) {
+          recordFailure(
+            appOrParcel,
+            isUserErr ? "invalid-loader" : "load-error",
+            err
+          );
+        }
 
         if (__PROFILE__) {
           addProfileEntry(

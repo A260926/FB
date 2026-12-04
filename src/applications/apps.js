@@ -23,6 +23,7 @@ import { formatErrorMessage } from "./app-errors.js";
 import { isInBrowser } from "../utils/runtime-environment.js";
 import { assign } from "../utils/assign";
 import { isStarted } from "../start.js";
+import { isRetryRoundInProgress, cancelRetryRound } from "./retry-state.js";
 
 const apps = [];
 
@@ -36,6 +37,13 @@ export function getAppChanges() {
   const currentTime = new Date().getTime();
 
   apps.forEach((app) => {
+    // While retryApplication() is recovering this exact app it drives the load
+    // and lifecycles itself (with activity checks at completion). The routing
+    // pipeline must not load, mount, or unmount it concurrently.
+    if (isRetryRoundInProgress(app)) {
+      return;
+    }
+
     const appShouldBeActive =
       app.status !== SKIP_BECAUSE_BROKEN && shouldBeActive(app);
 
@@ -158,7 +166,8 @@ export function checkActivityFunctions(location = window.location) {
 }
 
 export function unregisterApplication(appName) {
-  if (apps.filter((app) => toName(app) === appName).length === 0) {
+  const app = find(apps, (app) => toName(app) === appName);
+  if (!app) {
     throw Error(
       formatErrorMessage(
         25,
@@ -168,6 +177,21 @@ export function unregisterApplication(appName) {
       )
     );
   }
+
+  // Any callers awaiting retryApplication() for this app are rejected immediately.
+  // The in-flight round is orphaned and its late loader/lifecycle results are
+  // ignored because the app object is removed from the registry below.
+  cancelRetryRound(
+    app,
+    Error(
+      formatErrorMessage(
+        46,
+        __DEV__ &&
+          `Application '${appName}' was unregistered while retryApplication('${appName}') was in progress; the retry was canceled`,
+        appName
+      )
+    )
+  );
 
   const unloadPromise = isInBrowser
     ? // See https://github.com/single-spa/single-spa/issues/871 for why waitForUnmount is false

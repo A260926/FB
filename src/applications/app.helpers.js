@@ -1,4 +1,5 @@
 import { handleAppError } from "./app-errors.js";
+import { recordFailure } from "./retry-state.js";
 
 // App statuses
 export const NOT_LOADED = "NOT_LOADED";
@@ -22,6 +23,7 @@ export function shouldBeActive(app) {
   try {
     return app.activeWhen(window.location);
   } catch (err) {
+    recordFailure(app, "activity-error", err);
     handleAppError(err, app, SKIP_BECAUSE_BROKEN);
     return false;
   }

@@ -9,6 +9,7 @@ import {
 import { reasonableTime } from "../applications/timeouts.js";
 import { handleAppError, transformErr } from "../applications/app-errors.js";
 import { addProfileEntry } from "../devtools/profiler.js";
+import { recordFailure } from "../applications/retry-state.js";
 
 export function toBootstrapPromise(appOrParcel, hardFail) {
   let startTime, profileEventType;
@@ -47,6 +48,9 @@ export function toBootstrapPromise(appOrParcel, hardFail) {
         if (hardFail) {
           throw transformErr(err, appOrParcel, SKIP_BECAUSE_BROKEN);
         } else {
+          if (!isParcel(appOrParcel)) {
+            recordFailure(appOrParcel, "bootstrap-rejected", err);
+          }
           handleAppError(err, appOrParcel, SKIP_BECAUSE_BROKEN);
           return appOrParcel;
         }

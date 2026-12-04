@@ -9,6 +9,7 @@ import {
 import { handleAppError } from "../applications/app-errors.js";
 import { reasonableTime } from "../applications/timeouts.js";
 import { addProfileEntry } from "../devtools/profiler.js";
+import { recordFailure } from "../applications/retry-state.js";
 
 const appsToUnload = {};
 
@@ -121,6 +122,7 @@ function errorUnloadingApp(app, unloadInfo, err) {
   delete app.unmount;
   delete app.unload;
 
+  recordFailure(app, "unload-failed", err);
   handleAppError(err, app, SKIP_BECAUSE_BROKEN);
   unloadInfo.reject(err);
 }

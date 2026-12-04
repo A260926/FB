@@ -16,6 +16,7 @@ export {
   getAppNames,
   pathToActiveWhen,
 } from "./applications/apps.js";
+export { retryApplication } from "./applications/retry-application.js";
 export {
   navigateToUrl,
   patchHistoryApi,
