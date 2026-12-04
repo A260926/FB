@@ -1073,7 +1073,7 @@ IV_API_CALL_STATUS_T impeg2d_api_reset(iv_obj_t *ps_dechdl,
             ps_dec_state->u2_is_mpeg2       = 0;
             ps_dec_state->aps_ref_pics[0] = NULL;
             ps_dec_state->aps_ref_pics[1] = NULL;
-            ps_dec_state->ps_deint_pic = NULL;
+            impeg2d_deint_reset(ps_dec_state);
             memset(ps_dec_state->as_recent_fld, 0, sizeof(ps_dec_state->as_recent_fld));
             ps_dec_state->u1_seq_disp_extn_present = 0;
         }
@@ -3420,7 +3420,8 @@ IV_API_CALL_STATUS_T impeg2d_api_entity(iv_obj_t *ps_dechdl,
 
 
                     ps_dst = &(ps_dec_op->s_ivd_video_decode_op_t.s_disp_frm_buf);
-                    if(ps_dec_state->u4_deinterlace && (0 == ps_dec_state->u2_progressive_frame))
+                    if(ps_dec_state->u4_deinterlace &&
+                       (0 == ps_disp_pic->u2_progressive_frame))
                     {
                         impeg2d_deinterlace(ps_dec_state,
                                             ps_disp_pic,
@@ -3441,13 +3442,9 @@ IV_API_CALL_STATUS_T impeg2d_api_entity(iv_obj_t *ps_dechdl,
 
                 if(ps_dec_state->u4_deinterlace)
                 {
-                    if(ps_dec_state->ps_deint_pic)
-                    {
-                        impeg2_buf_mgr_release(ps_dec_state->pv_pic_buf_mg,
-                                               ps_dec_state->ps_deint_pic->i4_buf_id,
-                                               MPEG2_BUF_MGR_DEINT);
-                    }
-                    ps_dec_state->ps_deint_pic = ps_disp_pic;
+                    /* Track the picture actually displayed (drain path) so the
+                     * next weave decision uses true display-order history. */
+                    impeg2d_deint_note_display(ps_dec_state, ps_disp_pic);
                 }
                 if(0 == ps_dec_state->u4_share_disp_buf)
                     impeg2_buf_mgr_release(ps_dec_state->pv_pic_buf_mg, ps_disp_pic->i4_buf_id, BUF_MGR_DISP);
@@ -3660,15 +3657,12 @@ IV_API_CALL_STATUS_T impeg2d_api_entity(iv_obj_t *ps_dechdl,
             }
         }
 
-        if(ps_dec_state->u4_deinterlace)
+        if(ps_dec_state->u4_deinterlace && ps_dec_state->ps_disp_pic)
         {
-            if(ps_dec_state->ps_deint_pic)
-            {
-                impeg2_buf_mgr_release(ps_dec_state->pv_pic_buf_mg,
-                                       ps_dec_state->ps_deint_pic->i4_buf_id,
-                                       MPEG2_BUF_MGR_DEINT);
-            }
-            ps_dec_state->ps_deint_pic = ps_dec_state->ps_disp_pic;
+            /* Normal decode path: record the picture just shown in true
+             * display order. Calls that only prime the reorder buffer (no
+             * displayed picture) must not disturb the history. */
+            impeg2d_deint_note_display(ps_dec_state, ps_dec_state->ps_disp_pic);
         }
 
         if(1 == ps_dec_op->s_ivd_video_decode_op_t.u4_output_present)

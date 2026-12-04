@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/mpeg2dec.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cmake -S . -B "$tmp/build" -DCMAKE_BUILD_TYPE=Release > "$tmp/build.log" 2>&1 ||
   { cat "$tmp/build.log" >&2; exit 1; }

@@ -27,4 +27,11 @@ WORD32 impeg2d_deinterlace(dec_state_t *ps_dec,
                            WORD32 start_row,
                            WORD32 num_rows);
 
+/* Updates the deinterlacer's display-order history after a picture is shown.
+ * Also performs the existing display buffer (MPEG2_BUF_MGR_DEINT) release. */
+void impeg2d_deint_note_display(dec_state_t *ps_dec, pic_buf_t *ps_disp_pic);
+
+/* Clears the deinterlacer history on a decoder reset. */
+void impeg2d_deint_reset(dec_state_t *ps_dec);
+
 #endif /* __IMPEG2D_DEINTERLACE_H__ */

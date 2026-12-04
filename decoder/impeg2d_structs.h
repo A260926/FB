@@ -414,6 +414,14 @@ typedef struct dec_state_struct_t
     /** Picture buffer held by deinterlacer */
     pic_buf_t       *ps_deint_pic;
 
+    /* Display-order history used by the deinterlacer. Unlike ps_deint_pic,
+     * these describe the picture that was actually shown last, independent of
+     * the I/P/B coding order, and are reset when no valid previous field can
+     * be used (start of stream, reset, or a progressive picture in between). */
+    pic_buf_t       *ps_deint_prev_pic;
+    UWORD32         u4_deint_prev_valid;
+    UWORD16         u2_deint_prev_progressive;
+
     /** Buffer used after deinterlacer for format conversion */
     UWORD8          *pu1_deint_fmt_buf;
 

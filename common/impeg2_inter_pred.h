@@ -56,6 +56,13 @@ typedef struct
     /* To store the buffer's picture type */
     e_pic_type_t e_pic_type;
 
+    /* Picture coding flags captured while the picture header is parsed.
+     * They travel with the buffer so that display order processing (e.g.
+     * deinterlacing) sees the properties of the picture being displayed even
+     * when I/P/B reordering means a different picture is being parsed. */
+    UWORD16 u2_progressive_frame;
+    UWORD16 u2_top_field_first;
+
 }pic_buf_t;
 
 typedef void pf_copy_mb_t (yuv_buf_t *src_buf,
