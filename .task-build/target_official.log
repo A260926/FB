@@ -1,0 +1,26 @@
+CASE moments first_frame_uniform checks=91
+CASE moments partial_tap_rejection checks=10
+CASE moments sequence_rational_moments checks=7
+CASE moments bootstrap_nonzero checks=30
+CASE moments lifecycle_discard checks=17
+CASE moments validation_and_retry checks=34
+CASE moments mutation_isolation checks=37
+CASE moments albedo_boundary_background checks=47
+CASE moments interleaved_objects checks=64
+GROUP moments cases=9 checks=337 COMPLETE
+CASE wavelet exact_kernel_1d_two_layers checks=15
+CASE wavelet variance_squares_2d checks=5
+CASE wavelet reference_mixed checks=246
+CASE wavelet feedback_first_layer checks=5
+GROUP wavelet cases=4 checks=271 COMPLETE
+RENDER_GEOMETRY checked 3 frames x 3136 pixels; radiance maxdiff=0.00e+00
+CASE render adapter_geometry_projection checks=84680
+RENDER_MSE frame=2 region=[1,6)-[9,50) ref_spp=256 raw_mse=8.686241e-03 filtered_mse=3.324468e-04 ratio=0.038
+RENDER_REVEAL n=224 raw_mse=4.001710e-03 filtered_mse=1.063099e-04
+RENDER_EDGE blue-boundary-side     (21, 4) inst=0 ref=(0.314,0.496,0.764) filt=(0.321,0.500,0.764) maxerr=0.0069
+RENDER_EDGE yellow-boundary-side   (25, 4) inst=1 ref=(0.748,0.636,0.265) filt=(0.754,0.643,0.271) maxerr=0.0064
+RENDER_EDGE card-edge-interior     (10,28) inst=2 ref=(0.200,0.620,0.380) filt=(0.201,0.616,0.385) maxerr=0.0052
+RENDER_EDGE blue-by-card           ( 8,28) inst=0 ref=(0.286,0.454,0.697) filt=(0.296,0.468,0.721) maxerr=0.0238
+CASE render sequence_mse_edges checks=18
+GROUP render cases=2 checks=84698 COMPLETE
+TARGET_COMPLETE cases=15

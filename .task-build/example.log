@@ -1,0 +1,6 @@
+frame 1/4: 64x64 samples=4 mean_history=1
+frame 2/4: 64x64 samples=4 mean_history=2
+frame 3/4: 64x64 samples=4 mean_history=3
+frame 4/4: 64x64 samples=4 mean_history=4
+wrote .task-build/output/raw.ppm and .task-build/output/filtered.ppm (64x64 P6, linear filtering, sRGB bytes)
+SVGF_DEMO_COMPLETE

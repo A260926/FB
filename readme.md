@@ -123,3 +123,69 @@ Yocto/GL optionally supports the use of Intel's Open Image Denoise for denoising
 See the main CMake file for how to link to it. Open Image Denoise support
 is enabled by defining the cmake option `YOCTO_DENOISE`.
 OIDN needs to be installed separately.
+
+## CPU SVGF low-sample preview path
+
+This tree adds a self-maintained, CPU-only SVGF-style temporal denoiser for
+low-sample diffuse preview renders in `libs/yocto/yocto_svgf.{h,cpp}`
+(namespace `yocto`). It does **not** use OIDN or any external denoising
+library; the existing naive renderer and the OIDN entry points are unchanged.
+
+**Linear domain.** All statistics and filtering happen in linear RGB.
+Each frame's independent naive path-tracing mean `radiance C` is converted to
+an albedo-free signal `E = C / max(albedo, 1e-3)` (no HDR clamping). History
+is bilinearly reprojected with per-tap surface correspondence tests
+(instance id, world geometric normal dot, camera-space depth), temporal
+moments `m1/m2` and history length are accumulated, and a short-history
+bootstrap estimates spatial variance for newly exposed pixels. An edge-aware
+a-trous wavelet (`[1,4,6,4,1]^2` kernel, strides `1,2,4,...`) filters `E`
+with variance propagated through the squared weights. The displayed image is
+the last wavelet layer multiplied by the **current** albedo (alpha fixed to
+1); `svgf_result::feedback` always stores the **first** layer `E`, which is
+the only history source for the next frame. The PPM files written by
+`examples/svgf.cpp` store sRGB-encoded 8-bit bytes for display; the filtering
+itself never leaves the linear domain.
+
+**Supported scope.** Static, opaque, matte triangle meshes with a moving
+pinhole perspective camera (zero aperture, perspective only; real
+`film/lens/aspect` projection is used for the previous-camera reprojection).
+Geometry channels come from jitter-free pixel-center rays via the original
+`eval_camera`, `intersect_scene_bvh`, `eval_position` and
+`eval_element_normal` entry points, and the color channel is the original
+naive integrator run from a fresh per-frame `trace_state` seeded by
+`trace_params.seed`. Transparent materials, normal maps, textures, vertex
+colors and object animation are out of scope; sequences with a size change,
+non-consecutive `sequence` ids, `camera_cut = true`, `reset()` or invalid data
+drop the history (invalid input throws `std::invalid_argument` and keeps the
+previous history).
+
+**Minimal call.**
+
+```cpp
+#include "yocto/yocto_svgf.h"
+#include "yocto/yocto_trace.h"
+using namespace yocto;
+
+svgf_filter filter;                 // owns the per-pixel history snapshot
+for (uint64_t f = 0; f < frame_count; ++f) {
+  scene.cameras[params.camera].frame = camera_frames[f];  // moving camera
+  params.seed = 1000 + f;            // independent low-spp frame
+  svgf_frame frame = make_svgf_frame(
+      scene, params, camera_frames[f > 0 ? f - 1 : f], f, /*camera_cut=*/false);
+  svgf_result result = filter.resolve(frame, svgf_settings{});
+  // result.image      : final layer E * current albedo  -> display (linear)
+  // result.feedback   : first layer E                    -> next frame history
+  // result.moment1/2, result.variance, result.history_length : this frame stats
+}
+```
+
+**Build and verify.** `bash task_support/run.sh baseline` builds the tree and
+runs the old rendering baseline. `bash task_support/run.sh target` rebuilds
+the production library, compiles `checks/svgf.cpp` (TASK_CHECK groups
+`moments`, `wavelet`, `render` with hand-computed small arrays and a real
+moving-camera MSE/edge sequence), the fixed API consumer and
+`examples/svgf.cpp`, runs the three check groups and the demo, validates
+`raw.ppm`/`filtered.ppm` with the native JS scaffold, and re-runs the old
+baseline. The demo can also be run directly as
+`.task-build/example <output_directory>` and prints
+`SVGF_DEMO_COMPLETE` on success.
