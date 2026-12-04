@@ -78,6 +78,60 @@ int main() {
 
 Link with: `-lMyTinyGL -lSDL2 -lm`
 
+## Irregular hard-shadow batch pass
+
+`src/irregular_shadow.h` adds `mtgl_render_irregular_shadow()`, a windowless
+three-stage software pass driven by the camera-visible samples rather than a
+fixed-resolution shadow map:
+
+1. **Camera pass** — the opaque input triangles are transformed with the
+   current model-view/projection matrices, clipped with the same homogeneous
+   `clip_triangle`, coverage-tested with the edge function and depth-competed
+   with strict `GL_LESS` exactly like the production rasterizer.  Only the
+   final winning fragments are kept, each storing its perspective-correct
+   eye-space position, normal, UV and originating triangle.
+2. **Irregular shadow pass** — winning receiver points are projected at their
+   *continuous* light-space x/y (never rounded to texels) into a 2D quadtree
+   (leaf capacity 8, max depth 24, overflow leaves for coincident points).
+   Every input triangle, including ones the camera frustum discards, is
+   clipped to the light volume and hierarchically rasterized onto the
+   samples using a conservative rectangle plus directed edge half-space
+   rejection.  A fragment is shadowed only when
+   `z_occluder + bias < z_receiver` on the normalized `(z_clip+1)/2` scale,
+   so equal depths never self-shadow.
+3. **Lighting/output pass** — only the selected light's direct diffuse and
+   specular terms are scaled by visibility; emission, global/light ambient,
+   other lights, the texture environment, fog and the single final
+   `color_clamp` are unchanged.  Only the batch's winning color/depth pixels
+   are written.
+
+### Supported configuration
+
+The call returns `0` and changes neither framebuffer nor GL state unless all
+of the following hold: `GL_PHONG` shading, front and back polygon modes are
+`GL_FILL`, depth test enabled with `GL_LESS` and depth write enabled, and
+blend, alpha test, stencil test, cull face and scissor test are all disabled.
+The selected light must be an enabled directional (`w == 0`) source, the bias
+must be finite and non-negative, and the call may not occur inside
+`glBegin/glEnd` or display-list compilation.  Inputs must be finite with
+non-degenerate normals.  `triangle_count == 0` is a successful no-op that
+zeroes the stats.
+
+### Light matrix convention
+
+`light_clip_from_eye` is a column-major, non-singular affine matrix whose last
+row is `(0, 0, 0, 1)`, mapping eye space to an orthographic clip cube with
+x, y and z each in `[-1, 1]`.  The caller guarantees that increasing light
+depth points *away* from the selected light.  Receiver samples that project
+outside the clip cube are never tested and therefore stay lit.
+
+The example `examples/irregular_shadow.c` renders a receiver with several
+thin occluders, prints the sample/node/test statistics (showing the
+hierarchy's sub-linear test count) and writes a PPM image.  The independent
+shadow reference and all edge cases live in `tests/irregular_shadow.c`,
+registered via `task_support/check.h` in the `capture`, `visibility`,
+`lighting` and `hierarchy` groups.
+
 ## License
 
 MIT
