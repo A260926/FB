@@ -52,10 +52,10 @@ noinst_HEADERS=  YUY2.h      bitstream.h parse.h  rgb.h \
 	YV12.h   dct.h       idct_248.h  place.h  vlc.h \
 	quant.h  weighting.h audio.h     rgb.h    audio.h \
 	encode.h enc_input.h enc_audio_input.h 	  enc_output.h \
-        headers.h 	     util.h   $(libdv_la_ASM_HS)
+        headers.h 	     util.h  fieldplane.h $(libdv_la_ASM_HS)
 
 libdv_la_SOURCES= dv.c dct.c idct_248.c weighting.c quant.c vlc.c place.c \
-	parse.c bitstream.c YUY2.c YV12.c rgb.c audio.c util.c \
+	parse.c bitstream.c YUY2.c YV12.c rgb.c fieldplane.c audio.c util.c \
         encode.c headers.c enc_input.c enc_audio_input.c enc_output.c \
 	$(libdv_la_ASMS)
 

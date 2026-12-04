@@ -63,7 +63,7 @@ libLTLIBRARIES_INSTALL = $(INSTALL)
 LTLIBRARIES = $(lib_LTLIBRARIES)
 libdv_la_LIBADD =
 am__libdv_la_SOURCES_DIST = dv.c dct.c idct_248.c weighting.c quant.c \
-	vlc.c place.c parse.c bitstream.c YUY2.c YV12.c rgb.c audio.c \
+	vlc.c place.c parse.c bitstream.c YUY2.c YV12.c rgb.c fieldplane.c audio.c \
 	util.c encode.c headers.c enc_input.c enc_audio_input.c \
 	enc_output.c vlc_x86_64.S quant_x86_64.S \
 	idct_block_mmx_x86_64.S dct_block_mmx_x86_64.S \
@@ -81,7 +81,7 @@ am__libdv_la_SOURCES_DIST = dv.c dct.c idct_248.c weighting.c quant.c \
 @HOST_X86_64_TRUE@	dct_block_mmx_x86_64.lo rgbtoyuv_x86_64.lo \
 @HOST_X86_64_TRUE@	encode_x86_64.lo transpose_x86_64.lo
 am_libdv_la_OBJECTS = dv.lo dct.lo idct_248.lo weighting.lo quant.lo \
-	vlc.lo place.lo parse.lo bitstream.lo YUY2.lo YV12.lo rgb.lo \
+	vlc.lo place.lo parse.lo bitstream.lo YUY2.lo YV12.lo rgb.lo fieldplane.lo \
 	audio.lo util.lo encode.lo headers.lo enc_input.lo \
 	enc_audio_input.lo enc_output.lo $(am__objects_1)
 libdv_la_OBJECTS = $(am_libdv_la_OBJECTS)
@@ -137,7 +137,7 @@ DIST_SOURCES = $(am__libdv_la_SOURCES_DIST) $(dovlc_SOURCES) \
 am__noinst_HEADERS_DIST = YUY2.h bitstream.h parse.h rgb.h YV12.h \
 	dct.h idct_248.h place.h vlc.h quant.h weighting.h audio.h \
 	encode.h enc_input.h enc_audio_input.h enc_output.h headers.h \
-	util.h asmoff.h mmx.h
+	util.h fieldplane.h asmoff.h mmx.h
 pkgincludeHEADERS_INSTALL = $(INSTALL_HEADER)
 HEADERS = $(noinst_HEADERS) $(pkginclude_HEADERS)
 ETAGS = etags
@@ -298,10 +298,10 @@ noinst_HEADERS = YUY2.h      bitstream.h parse.h  rgb.h \
 	YV12.h   dct.h       idct_248.h  place.h  vlc.h \
 	quant.h  weighting.h audio.h     rgb.h    audio.h \
 	encode.h enc_input.h enc_audio_input.h 	  enc_output.h \
-        headers.h 	     util.h   $(libdv_la_ASM_HS)
+        headers.h 	     util.h  fieldplane.h $(libdv_la_ASM_HS)
 
 libdv_la_SOURCES = dv.c dct.c idct_248.c weighting.c quant.c vlc.c place.c \
-	parse.c bitstream.c YUY2.c YV12.c rgb.c audio.c util.c \
+	parse.c bitstream.c YUY2.c YV12.c rgb.c fieldplane.c audio.c util.c \
         encode.c headers.c enc_input.c enc_audio_input.c enc_output.c \
 	$(libdv_la_ASMS)
 
@@ -428,6 +428,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/enc_output.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/encode.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/enctest.Po@am__quote@
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fieldplane.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/gasmoff.Po@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/headers.Plo@am__quote@
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/idct_248.Plo@am__quote@

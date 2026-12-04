@@ -55,6 +55,7 @@
 #include "rgb.h"
 #include "YUY2.h"
 #include "YV12.h"
+#include "fieldplane.h"
 #if ARCH_X86 || ARCH_X86_64
 #include "mmx.h"
 #endif
@@ -184,6 +185,7 @@ dv_init(int clamp_luma, int clamp_chroma) {
   dv_rgb_init(clamp_luma, clamp_chroma);
   dv_YUY2_init(clamp_luma, clamp_chroma);
   dv_YV12_init(clamp_luma, clamp_chroma);
+  dv_field_init(clamp_luma, clamp_chroma);
 
   /* encoder */
   _dv_init_vlc_test_lookup();
@@ -202,6 +204,7 @@ dv_reconfigure(int clamp_luma, int clamp_chroma) {
   dv_rgb_init( clamp_luma, clamp_chroma);
   dv_YUY2_init( clamp_luma, clamp_chroma);
   dv_YV12_init( clamp_luma, clamp_chroma);
+  dv_field_init(clamp_luma, clamp_chroma);
 } /* dv_reconfigure */
 
 
@@ -531,6 +534,68 @@ dv_decode_full_frame(dv_decoder_t *dv, const uint8_t *buffer,
   }
 #endif
 } /* dv_decode_full_frame  */
+
+/* ---------------------------------------------------------------------------
+ * Field-planar decode.  The DIF walk is identical to dv_decode_full_frame:
+ * every video segment is parsed and inverse transformed in full, so the
+ * VLC bit allocation that spans the segment's five macroblocks is never
+ * cut short, even when only one field is delivered.  Only the render step
+ * is restricted to the requested field(s).
+ */
+int
+dv_decode_fields(dv_decoder_t *dv, const uint8_t *buffer,
+		 dv_field_planes_t *fields, int which)
+{
+  bitstream_t bs = { 0 };
+  dv_videosegment_t vs = { 0, 0, &bs };
+  static pthread_mutex_t dv_mutex = PTHREAD_MUTEX_INITIALIZER;
+  dv_videosegment_t *seg = &vs;
+  dv_macroblock_t *mb;
+  int ds, v, m;
+  unsigned int offset = 0, dif = 0, audio = 0;
+  int rc;
+
+  if (buffer == NULL)
+    return DV_FIELD_ERR_ARG;
+
+  rc = dv_field_check_views(dv, fields, which);
+  if (rc != DV_FIELD_OK)
+    return rc;
+
+  pthread_mutex_lock(&dv_mutex);
+  seg->isPAL = (dv->system == e_dv_system_625_50);
+
+  for (ds=0; ds < dv->num_dif_seqs; ds++) {
+    dif += 6;
+    audio=0;
+    for (v=0;v<27;v++) {
+      /* skip audio block - interleaved before every 3rd video segment */
+      if(!(v % 3)) {
+	dif++;
+	audio++;
+      } /* if */
+      /* stage 1: parse and VLC decode the segment's five macroblocks */
+      offset = dif * 80;
+      _dv_bitstream_new_buffer(seg->bs, (uint8_t *)buffer + offset, 80*5);
+      dv_parse_video_segment(seg, dv->quality);
+      /* stage 2: dequant/unweight/iDCT, place, then render to fields */
+      dif+=5;
+      seg->i = ds;
+      seg->k = v;
+
+      for (m=0,mb = seg->mb;
+	   m<5;
+	   m++,mb++) {
+	dv_decode_macroblock(dv, mb, dv->quality);
+	dv_place_macroblock(dv, seg, mb, m);
+	dv_field_render_macroblock(dv, mb, fields, which);
+      } /* for m */
+    } /* for v */
+  } /* ds */
+  pthread_mutex_unlock(&dv_mutex);
+
+  return DV_FIELD_OK;
+} /* dv_decode_fields */
 
 /* ---------------------------------------------------------------------------
  */

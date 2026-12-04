@@ -26,7 +26,7 @@ cat > .task-build/config.h <<'CONFIG'
 #endif
 CONFIG
 # Scalar production code; no architecture assembler or optional popt/display stack.
-units=(dv dct idct_248 weighting quant vlc place parse bitstream YUY2 YV12 rgb audio util encode headers enc_input enc_audio_input enc_output)
+units=(dv dct idct_248 weighting quant vlc place parse bitstream YUY2 YV12 rgb fieldplane audio util encode headers enc_input enc_audio_input enc_output)
 for unit in "${units[@]}"; do
   cc -std=gnu99 -O2 -DHAVE_CONFIG_H=1 -I.task-build -I. -Ilibdv -c "libdv/$unit.c" -o ".task-build/obj/$unit.o"
 done

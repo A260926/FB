@@ -57,10 +57,69 @@ extern void         dv_cleanup          (void);
 extern void         dv_reconfigure      (int clamp_luma, int clamp_chroma); 
 extern int          dv_parse_header     (dv_decoder_t *dv, const uint8_t *buffer);
 extern void         dv_parse_packs      (dv_decoder_t *dv, const uint8_t *buffer);
-extern void         dv_decode_full_frame(dv_decoder_t *dv, 
+extern void         dv_decode_full_frame(dv_decoder_t *dv,
 					  const uint8_t *buffer, dv_color_space_t color_space,
 					  uint8_t **pixels, int *pitches);
-extern int          dv_decode_full_audio(dv_decoder_t *dv, 
+/* ---------------------------------------------------------------------------
+ * Field-planar decoding.
+ *
+ * A DV frame carries two interlaced fields.  Instead of rendering one
+ * interleaved frame, the field-planar entry point splits display lines
+ * by parity and renders each field into its own half-height set of
+ * Y/Cb/Cr plane views.  No line doubling, frame interpolation or time
+ * reordering is performed: the views hold exactly the field's own
+ * display lines, in display order.
+ *
+ * Luma maps by display line parity: even frame lines land in field 0,
+ * odd frame lines in field 1.  Chroma is delivered on the native
+ * sampling grid of the bitstream:
+ *   - NTSC 4:1:1: half-height chroma rasters, one chroma sample per
+ *     four horizontal luma samples (the rightmost 16-wide macroblock
+ *     uses its dedicated 4:1:1 placement).
+ *   - PAL 4:2:0: the chroma raster is already halved in both
+ *     directions; even and odd chroma lines are delivered on their own
+ *     field grid without halving the luma coordinates a second time.
+ */
+
+/* Which field(s) to render.  ODD/EVEN select a single field; the whole
+ * DV segment is still parsed, so VLC allocation across the five
+ * macroblocks of every video segment always runs to completion. */
+#define DV_FIELD_BOTH 0
+#define DV_FIELD_EVEN 1		/* even display lines, field index 0 */
+#define DV_FIELD_ODD  2		/* odd  display lines, field index 1 */
+
+/* Return codes for dv_decode_fields. */
+#define DV_FIELD_OK           0
+#define DV_FIELD_ERR_ARG     -1	/* malformed decoder/buffer/arguments */
+#define DV_FIELD_ERR_CAPACITY -2 /* a plane view cannot hold the writes */
+
+/* One plane view of one field.  Writes start at data[offset], advance by
+ * pitch bytes per row, and must never pass data[length]. */
+typedef struct dv_field_plane_s {
+	uint8_t *data;
+	int      pitch;		/* bytes between two rows */
+	size_t   length;	/* usable size of data in bytes */
+	size_t   offset;	/* storage offset of the first row */
+} dv_field_plane_t;
+
+/* The six plane views: index 0 = even field, index 1 = odd field. */
+typedef struct dv_field_planes_s {
+	dv_field_plane_t y[2];
+	dv_field_plane_t cb[2];
+	dv_field_plane_t cr[2];
+} dv_field_planes_t;
+
+/* Decode a DV frame into independent field plane views.
+ *
+ * All views that could be written are validated before any output byte
+ * is touched, so an undersized chroma plane cannot leave one field half
+ * rendered.  Returns DV_FIELD_OK on success.  The packed full-frame
+ * decoder and its RGB behaviour are unaffected. */
+extern int          dv_decode_fields(dv_decoder_t *dv,
+				     const uint8_t *buffer,
+				     dv_field_planes_t *fields, int which);
+
+extern int          dv_decode_full_audio(dv_decoder_t *dv,
 					  const uint8_t *buffer, int16_t **outbufs);
 extern int          dv_set_audio_correction (dv_decoder_t *dv, int method);            
 extern FILE         *dv_set_error_log (dv_decoder_t *dv, FILE *errfile);            

@@ -511,10 +511,13 @@ static void reorder_block(dv_block_t *bl)
 #elif ARCH_X86_64
 	_dv_reorder_block_mmx_x86_64(bl->coeffs, reorder);
 	emms();
-#else	
+#else
+	/* _dv_prepare_reorder_tables() stores entries as byte offsets
+	 * (zero-based position times sizeof(dv_coeff_t)); the scalar path
+	 * indexes an element array, so convert back to an element index. */
 	for (i = 0; i < 64; i++) {
 	  //		*(unsigned short*) ((char*) zigzag + reorder[i])=bl->coeffs[i];
-	  zigzag[reorder[i] - 1] = bl->coeffs[i];
+	  zigzag[reorder[i] / sizeof(dv_coeff_t)] = bl->coeffs[i];
 	}
 	memcpy(bl->coeffs, zigzag, 64 * sizeof(dv_coeff_t));
 #endif
