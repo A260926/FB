@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TreeSortable — hierarchical layout example</title>
+    <!--
+      Manual example for TreeSortable (page-builder style layer panel).
+      Run `yarn build` (or `npm run build`) in the repository root first,
+      then open this file in a browser. It loads ../build/umd/index.js.
+    -->
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 32px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+          sans-serif;
+        background: #f4f6f8;
+        color: #212b36;
+      }
+
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+
+      .hint {
+        margin: 0 0 24px;
+        color: #637381;
+        font-size: 13px;
+      }
+
+      .panel {
+        display: flex;
+        gap: 24px;
+        align-items: flex-start;
+      }
+
+      .tree-wrapper {
+        flex: 0 0 420px;
+        background: #fff;
+        border: 1px solid #dfe3e8;
+        border-radius: 8px;
+        padding: 12px;
+      }
+
+      ol.tree,
+      ol[data-children] {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      ol[data-children] {
+        margin-left: 22px;
+        padding-left: 8px;
+        border-left: 1px dashed #dfe3e8;
+      }
+
+      ol.tree:empty::after {
+        content: 'Drop layers here';
+        display: block;
+        padding: 12px;
+        color: #919eab;
+        font-size: 13px;
+        text-align: center;
+        border: 1px dashed #c4cdd5;
+        border-radius: 6px;
+      }
+
+      li[data-node] {
+        margin: 2px 0;
+      }
+
+      li[data-collapsed] > ol[data-children] {
+        display: none;
+      }
+
+      [data-row] {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 8px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: #fff;
+        user-select: none;
+      }
+
+      [data-row]:hover {
+        background: #f4f6f8;
+        border-color: #dfe3e8;
+      }
+
+      [data-row] .toggle {
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        color: #637381;
+        font-size: 12px;
+        line-height: 1;
+        visibility: hidden;
+      }
+
+      [data-row] .toggle.is-visible {
+        visibility: visible;
+      }
+
+      [data-row] .grip {
+        cursor: grab;
+        color: #919eab;
+        padding: 2px 4px;
+        border-radius: 4px;
+      }
+
+      [data-row] .grip:hover {
+        background: #dfe3e8;
+        color: #212b36;
+      }
+
+      [data-row] .title {
+        flex: 1;
+        font-size: 13px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      [data-row] .badge {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #919eab;
+      }
+
+      li[data-node][data-locked] > [data-row] .badge {
+        color: #bf0711;
+      }
+
+      /* temporary preview copy while dragging */
+      .draggable-source--is-dragging {
+        opacity: 0.4;
+      }
+
+      .draggable-source--is-dragging > [data-row] {
+        border: 1px dashed #5c6ac4;
+        background: #f4f5fa;
+      }
+
+      .draggable-mirror {
+        z-index: 100;
+        opacity: 0.9;
+        background: #fff;
+        border: 1px solid #5c6ac4;
+        border-radius: 6px;
+        box-shadow: 0 6px 16px rgba(33, 43, 54, 0.2);
+      }
+
+      .draggable-mirror > ol[data-children] {
+        display: none;
+      }
+
+      .log {
+        flex: 1;
+        min-width: 260px;
+        background: #212b36;
+        color: #b3bcf5;
+        border-radius: 8px;
+        padding: 12px 16px;
+        font-family: 'SF Mono', Menlo, monospace;
+        font-size: 12px;
+        line-height: 1.7;
+        max-height: 480px;
+        overflow: auto;
+      }
+
+      .log strong {
+        color: #fff;
+      }
+
+      .log .canceled {
+        color: #ff9b8a;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>TreeSortable — layer panel</h1>
+    <p class="hint">
+      Drag layers by their grip handle. Aim at the top or bottom third of a row
+      to insert before/after it, or at the middle to nest inside it. Rest on a
+      collapsed row to expand it. Press <kbd>Esc</kbd> to cancel a drag. The
+      “Footer” section is locked: dropping into it is rejected via a canceled
+      <code>tree:move</code> event.
+    </p>
+
+    <div class="panel">
+      <div class="tree-wrapper">
+        <ol id="PageTree" class="tree">
+          <li data-node>
+            <div data-row>
+              <button type="button" class="toggle" aria-label="Toggle"></button>
+              <span class="grip" data-drag-handle>⠿</span>
+              <span class="title">Hero section</span>
+              <span class="badge">section</span>
+            </div>
+            <ol data-children>
+              <li data-node>
+                <div data-row>
+                  <button type="button" class="toggle" aria-label="Toggle"></button>
+                  <span class="grip" data-drag-handle>⠿</span>
+                  <span class="title">Heading</span>
+                  <span class="badge">block</span>
+                </div>
+                <ol data-children></ol>
+              </li>
+              <li data-node>
+                <div data-row>
+                  <button type="button" class="toggle" aria-label="Toggle"></button>
+                  <span class="grip" data-drag-handle>⠿</span>
+                  <span class="title">Subtitle</span>
+                  <span class="badge">block</span>
+                </div>
+                <ol data-children></ol>
+              </li>
+              <li data-node>
+                <div data-row>
+                  <button type="button" class="toggle" aria-label="Toggle"></button>
+                  <span class="grip" data-drag-handle>⠿</span>
+                  <span class="title">Call to action</span>
+                  <span class="badge">block</span>
+                </div>
+                <ol data-children></ol>
+              </li>
+            </ol>
+          </li>
+          <li data-node>
+            <div data-row>
+              <button type="button" class="toggle" aria-label="Toggle"></button>
+              <span class="grip" data-drag-handle>⠿</span>
+              <span class="title">Product grid</span>
+              <span class="badge">section</span>
+            </div>
+            <ol data-children>
+              <li data-node data-collapsed>
+                <div data-row>
+                  <button type="button" class="toggle" aria-label="Toggle"></button>
+                  <span class="grip" data-drag-handle>⠿</span>
+                  <span class="title">First card</span>
+                  <span class="badge">column</span>
+                </div>
+                <ol data-children>
+                  <li data-node>
+                    <div data-row>
+                      <button type="button" class="toggle" aria-label="Toggle"></button>
+                      <span class="grip" data-drag-handle>⠿</span>
+                      <span class="title">Card image</span>
+                      <span class="badge">block</span>
+                    </div>
+                    <ol data-children></ol>
+                  </li>
+                  <li data-node>
+                    <div data-row>
+                      <button type="button" class="toggle" aria-label="Toggle"></button>
+                      <span class="grip" data-drag-handle>⠿</span>
+                      <span class="title">Card text</span>
+                      <span class="badge">block</span>
+                    </div>
+                    <ol data-children></ol>
+                  </li>
+                </ol>
+              </li>
+              <li data-node>
+                <div data-row>
+                  <button type="button" class="toggle" aria-label="Toggle"></button>
+                  <span class="grip" data-drag-handle>⠿</span>
+                  <span class="title">Second card</span>
+                  <span class="badge">column</span>
+                </div>
+                <ol data-children></ol>
+              </li>
+            </ol>
+          </li>
+          <li data-node data-collapsed>
+            <div data-row>
+              <button type="button" class="toggle" aria-label="Toggle"></button>
+              <span class="grip" data-drag-handle>⠿</span>
+              <span class="title">Testimonials</span>
+              <span class="badge">section</span>
+            </div>
+            <ol data-children>
+              <li data-node>
+                <div data-row>
+                  <button type="button" class="toggle" aria-label="Toggle"></button>
+                  <span class="grip" data-drag-handle>⠿</span>
+                  <span class="title">Quote</span>
+                  <span class="badge">block</span>
+                </div>
+                <ol data-children></ol>
+              </li>
+            </ol>
+          </li>
+          <li data-node data-locked>
+            <div data-row>
+              <button type="button" class="toggle" aria-label="Toggle"></button>
+              <span class="grip" data-drag-handle>⠿</span>
+              <span class="title">Footer (locked)</span>
+              <span class="badge">locked</span>
+            </div>
+            <ol data-children>
+              <li data-node>
+                <div data-row>
+                  <button type="button" class="toggle" aria-label="Toggle"></button>
+                  <span class="grip" data-drag-handle>⠿</span>
+                  <span class="title">Legal links</span>
+                  <span class="badge">block</span>
+                </div>
+                <ol data-children></ol>
+              </li>
+            </ol>
+          </li>
+        </ol>
+      </div>
+
+      <div class="log" id="EventLog"><strong>tree:move</strong> events…</div>
+    </div>
+
+    <script src="../build/umd/index.js"></script>
+    <script>
+      (function () {
+        var logElement = document.getElementById('EventLog');
+
+        if (!window.Draggable || !window.Draggable.TreeSortable) {
+          logElement.innerHTML =
+            '<strong>Build missing.</strong> Run <code>yarn build</code> in the ' +
+            'repository root, then reload this page.';
+          return;
+        }
+
+        var tree = document.getElementById('PageTree');
+
+        var treeSortable = new window.Draggable.TreeSortable(tree, {
+          // the whole row would be the default handle ('[data-row]'); here we
+          // restrict grabbing to the grip so row buttons stay clickable
+          handle: '[data-drag-handle]',
+          expandDelay: 400,
+          mirror: {
+            constrainDimensions: true,
+          },
+        });
+
+        function titleOf(node) {
+          var title = node && node.querySelector(':scope > [data-row] .title');
+          return title ? title.textContent : '(root)';
+        }
+
+        function ownerOf(list) {
+          return list.parentElement && list.parentElement.hasAttribute('data-node')
+            ? list.parentElement
+            : null;
+        }
+
+        function log(message, canceled) {
+          var line = document.createElement('div');
+          if (canceled) {
+            line.className = 'canceled';
+          }
+          line.textContent = message;
+          logElement.appendChild(line);
+          logElement.scrollTop = logElement.scrollHeight;
+        }
+
+        treeSortable.on('tree:move', function (event) {
+          var owner = ownerOf(event.parent);
+          var target = owner ? 'inside “' + titleOf(owner) + '”' : 'at the root';
+          var position = event.before
+            ? ' before “' + titleOf(event.before) + '”'
+            : ' as last child';
+
+          // locked sections reject any subtree dropped into them
+          if (owner && owner.hasAttribute('data-locked')) {
+            event.cancel();
+            log(
+              '✕ “' + titleOf(event.node) + '” → ' + target + ' (rejected)',
+              true,
+            );
+            return;
+          }
+
+          log('→ “' + titleOf(event.node) + '” ' + target + position);
+        });
+
+        // expand/collapse buttons driven by the public setExpanded API
+        function refreshToggles() {
+          tree.querySelectorAll('li[data-node]').forEach(function (node) {
+            var row = node.querySelector(':scope > [data-row]');
+            var children = node.querySelector(':scope > ol[data-children]');
+            var toggle = row && row.querySelector('.toggle');
+
+            if (!toggle || !children) {
+              return;
+            }
+
+            var hasChildren = children.querySelector('li[data-node]') !== null;
+            var collapsed = node.hasAttribute('data-collapsed');
+
+            toggle.classList.toggle('is-visible', hasChildren);
+            toggle.textContent = collapsed ? '▸' : '▾';
+            toggle.setAttribute('aria-expanded', String(!collapsed));
+          });
+        }
+
+        tree.addEventListener('click', function (event) {
+          var toggle = event.target.closest('.toggle');
+
+          if (!toggle) {
+            return;
+          }
+
+          var node = toggle.closest('li[data-node]');
+          var collapsed = node.hasAttribute('data-collapsed');
+
+          treeSortable.setExpanded(node, collapsed);
+          refreshToggles();
+        });
+
+        treeSortable.on('drag:stopped', refreshToggles);
+
+        refreshToggles();
+      })();
+    </script>
+  </body>
+</html>
