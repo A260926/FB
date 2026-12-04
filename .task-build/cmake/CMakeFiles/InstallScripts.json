@@ -1,0 +1,9 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/UserFBWorkspace/questions/FS6499F3EA1BB7U68532/attempts/20261204T182720670970Z/repo/.task-build/cmake/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS6499F3EA1BB7U68532/attempts/20261204T182720670970Z/repo/.task-build/cmake/src/lib/libdwarf/cmake_install.cmake",
+		"/Volumes/UserFBWorkspace/questions/FS6499F3EA1BB7U68532/attempts/20261204T182720670970Z/repo/.task-build/cmake/doc/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

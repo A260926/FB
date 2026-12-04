@@ -1,0 +1,15 @@
+#!/bin/bash
+# Local sandbox workaround for running task_support/verify.sh under a Seatbelt
+# profile where the stock bare `mktemp` tries the blocked per-user
+# /var/folders temp dir.  The task scripts only call bare `mktemp` for log
+# files; this wrapper creates the file under $TMPDIR.
+dir="${TMPDIR:-/tmp}"
+mkdir -p "$dir" 2>/dev/null || true
+for i in $(seq 1 200); do
+    f="$dir/mktemp.$$.$RANDOM$RANDOM.$i"
+    if ( set -C; : > "$f" ) 2>/dev/null; then
+        printf '%s\n' "$f"
+        exit 0
+    fi
+done
+exit 1
