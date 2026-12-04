@@ -18,12 +18,15 @@ export function KBarSearch(
     activeIndex,
     showing,
     options,
+    batchMode,
+    activeItemsRef,
   } = useKBar((state) => ({
     search: state.searchQuery,
     currentRootActionId: state.currentRootActionId,
     actions: state.actions,
     activeIndex: state.activeIndex,
     showing: state.visualState === VisualState.showing,
+    batchMode: state.batchMode,
   }));
 
   const [inputValue, setInputValue] = React.useState(search);
@@ -66,6 +69,29 @@ export function KBarSearch(
       }}
       onKeyDown={(event) => {
         props.onKeyDown?.(event);
+        // Never intercept keys that belong to an IME composition. Ctrl+Space
+        // and Enter are also handled in the capture phase by KBarResults; this
+        // guard keeps Backspace from navigating while composing.
+        if (event.nativeEvent?.isComposing || event.keyCode === 229) {
+          return;
+        }
+        // Ctrl+Space / Cmd+Space toggles the active row's check. It works
+        // when the event reaches the input directly as well; the capture
+        // handler in KBarResults normally stops it first.
+        if (
+          batchMode &&
+          (event.ctrlKey || event.metaKey) &&
+          (event.key === " " || event.code === "Space")
+        ) {
+          const items = activeItemsRef?.current || [];
+          const item = items[activeIndex];
+          event.preventDefault();
+          event.stopPropagation();
+          if (typeof item !== "string") {
+            query.toggleCheckedAction(item.id);
+          }
+          return;
+        }
         if (currentRootActionId && !search && event.key === "Backspace") {
           const parent = actions[currentRootActionId].parent;
           query.setCurrentRootAction(parent);

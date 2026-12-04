@@ -5,6 +5,7 @@ import type { KBarOptions, KBarQuery, KBarState } from "./types";
 interface BaseKBarReturnType {
   query: KBarQuery;
   options: KBarOptions;
+  activeItemsRef?: { current: any[] };
 }
 
 type useKBarReturnType<S = null> = S extends null
@@ -14,7 +15,8 @@ type useKBarReturnType<S = null> = S extends null
 export function useKBar<C = null>(
   collector?: (state: KBarState) => C
 ): useKBarReturnType<C> {
-  const { query, getState, subscribe, options } = React.useContext(KBarContext);
+  const { query, getState, subscribe, options, activeItemsRef } =
+    React.useContext(KBarContext);
 
   const collected = React.useRef(collector?.(getState()));
   const collectorRef = React.useRef(collector);
@@ -24,8 +26,9 @@ export function useKBar<C = null>(
       ...collected,
       query,
       options,
+      activeItemsRef,
     }),
-    [query, options]
+    [query, options, activeItemsRef]
   );
 
   const [render, setRender] = React.useState(onCollect(collected.current));

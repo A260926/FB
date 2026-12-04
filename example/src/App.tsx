@@ -5,6 +5,7 @@ import { Switch, Route, useHistory, Redirect } from "react-router-dom";
 import Layout from "./Layout";
 import Home from "./Home";
 import Docs from "./Docs";
+import BatchActions from "./BatchActions";
 import useDocsActions from "./hooks/useDocsActions";
 import { useAnalytics } from "./utils";
 import Blog from "./Blog";
@@ -20,7 +21,6 @@ import {
   createAction,
   useMatches,
   ActionImpl,
-  useKBar,
 } from "../../src";
 import useThemeActions from "./hooks/useThemeActions";
 
@@ -117,6 +117,9 @@ const App = () => {
           </Route>
           <Route path="/blog">
             <Blog />
+          </Route>
+          <Route path="/batch">
+            <BatchActions />
           </Route>
           <Route path="*">
             <Home />

@@ -12,6 +12,8 @@ export type ActionSection =
       priority: Priority;
     };
 
+export type BatchPerform = (helpers: { signal: AbortSignal }) => any;
+
 export type Action = {
   id: ActionId;
   name: string;
@@ -21,9 +23,30 @@ export type Action = {
   icon?: string | React.ReactElement | React.ReactNode;
   subtitle?: string;
   perform?: (currentActionImpl: ActionImpl) => any;
+  /**
+   * Batch mode only. Leaf actions that provide this callback can be checked
+   * in the command bar and run in check order by `query.runBatch()`.
+   * Unlike `perform`, this callback is intentionally not wired into the
+   * single-action command/history pipeline.
+   */
+  batchPerform?: BatchPerform;
   parent?: ActionId;
   priority?: Priority;
 };
+
+export type BatchItemStatus =
+  | "pending"
+  | "running"
+  | "success"
+  | "failed"
+  | "skipped"
+  | "canceled";
+
+export interface BatchItemState {
+  id: ActionId;
+  status: BatchItemStatus;
+  error?: unknown;
+}
 
 export type ActionStore = Record<ActionId, ActionImpl>;
 
@@ -67,11 +90,30 @@ export interface KBarOptions {
    * kbar. Defaults to "$mod+k" (cmd+k / ctrl+k)
    */
   toggleShortcut?: string;
+  /**
+   * Enables batch selection/execution. Defaults to `false`, leaving the
+   * command bar's search, shortcuts, single-action execution and
+   * undo/redo behavior untouched.
+   */
+  batchMode?: boolean;
 }
 
 export interface KBarProviderProps {
   actions?: Action[];
   options?: KBarOptions;
+  /**
+   * Enables batch selection/execution. Also accepted via
+   * `options.batchMode`. Defaults to `false`.
+   */
+  batchMode?: boolean;
+  /**
+   * Controlled checked action ids, in check order. When provided,
+   * `onCheckedActionIdsChange` is called with the requested change and the
+   * parent's next value wins.
+   */
+  checkedActionIds?: ActionId[];
+  defaultCheckedActionIds?: ActionId[];
+  onCheckedActionIdsChange?: (checkedActionIds: ActionId[]) => void;
 }
 
 export interface KBarState {
@@ -81,6 +123,10 @@ export interface KBarState {
   currentRootActionId?: ActionId | null;
   activeIndex: number;
   disabled: boolean;
+  batchMode: boolean;
+  checkedActionIds: ActionId[];
+  batchItems: BatchItemState[];
+  batchRunning: boolean;
 }
 
 export interface KBarQuery {
@@ -95,6 +141,17 @@ export interface KBarQuery {
   inputRefSetter: (el: HTMLInputElement) => void;
   getInput: () => HTMLInputElement;
   disable: (disable: boolean) => void;
+  /** Toggle an action's checked state (only batch-capable leaf actions). */
+  toggleCheckedAction: (actionId: ActionId) => void;
+  /** Replace the checked set, in the supplied order. */
+  setCheckedActionIds: (actionIds: ActionId[]) => void;
+  /** Run the currently checked actions, in check order. */
+  runBatch: () => void;
+  /**
+   * Cancel the current batch (aborts the in-flight callback). Returns `true`
+   * when this call cancelled a batch that had not already been cancelled.
+   */
+  cancelBatch: () => boolean;
 }
 
 export interface IKBarContext {
@@ -105,6 +162,12 @@ export interface IKBarContext {
     cb: <C>(collected: C) => void
   ) => void;
   options: KBarOptions;
+  /**
+   * Internal: the flattened results currently rendered by `KBarResults`.
+   * `KBarSearch` consults it to resolve the active row for Ctrl+Space
+   * without owning the virtualized list.
+   */
+  activeItemsRef?: { current: any[] };
 }
 
 export enum VisualState {

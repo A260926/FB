@@ -19,11 +19,12 @@ export function InternalEvents() {
  * `useToggleHandler` handles the keyboard events for toggling kbar.
  */
 function useToggleHandler() {
-  const { query, options, visualState, showing, disabled } = useKBar(
+  const { query, options, visualState, showing, disabled, batchMode } = useKBar(
     (state) => ({
       visualState: state.visualState,
       showing: state.visualState !== VisualState.hidden,
       disabled: state.disabled,
+      batchMode: state.batchMode,
     })
   );
 
@@ -57,7 +58,18 @@ function useToggleHandler() {
         }
       },
       Escape: (event: KeyboardEvent) => {
+        // Do not take over an IME composition.
+        if (event.isComposing || event.keyCode === 229) return;
         if (showing) {
+          // In batch mode the first Escape cancels the running batch and
+          // keeps the panel open. A later Escape (or an Escape with no live
+          // batch) closes as before. The execution slot is still held until
+          // the in-flight promise settles, but that does not stop closing.
+          if (batchMode && query.cancelBatch()) {
+            event.stopPropagation();
+            event.preventDefault();
+            return;
+          }
           event.stopPropagation();
           event.preventDefault();
           options.callbacks?.onClose?.();
@@ -69,7 +81,7 @@ function useToggleHandler() {
     return () => {
       unsubscribe();
     };
-  }, [options.callbacks, options.toggleShortcut, query, showing, disabled]);
+  }, [options.callbacks, options.toggleShortcut, query, showing, disabled, batchMode]);
 
   const timeoutRef = React.useRef<Timeout | undefined>(undefined);
   const runAnimateTimer = React.useCallback(
