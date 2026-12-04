@@ -85,6 +85,19 @@ extern "C" {
     param->threads = 0;
     param->simd_mask = static_cast<uint32_t>(-1);
     param->explicit_encoder_settings = nullptr;
+    param->joint_chroma_enabled = 0;
+    return XVC_ENC_OK;
+  }
+
+  XVC_ENC_API xvc_enc_return_code
+    xvc_encoder_set_joint_chroma(xvc_encoder_parameters *param, int enable) {
+    if (!param) {
+      return XVC_ENC_INVALID_ARGUMENT;
+    }
+    if (enable != 0 && enable != 1) {
+      return XVC_ENC_INVALID_ARGUMENT;
+    }
+    param->joint_chroma_enabled = enable;
     return XVC_ENC_OK;
   }
 
@@ -215,6 +228,23 @@ extern "C" {
         param->tune_mode >= static_cast<int>(xvc::TuneMode::kTotalNumber)) {
       return XVC_ENC_INVALID_PARAMETER;
     }
+    if (param->joint_chroma_enabled) {
+      // The joint chroma tool is only implemented for 8/10-bit 4:2:0 and
+      // 4:4:4 streams in the single-threaded encoder path.
+      if (param->chroma_format != XVC_ENC_CHROMA_FORMAT_420 &&
+          param->chroma_format != XVC_ENC_CHROMA_FORMAT_444) {
+        return XVC_ENC_UNSUPPORTED_CHROMA_FORMAT;
+      }
+      if (param->input_bitdepth != 8 && param->input_bitdepth != 10) {
+        return XVC_ENC_BITDEPTH_OUT_OF_RANGE;
+      }
+      if (param->internal_bitdepth != 8 && param->internal_bitdepth != 10) {
+        return XVC_ENC_BITDEPTH_OUT_OF_RANGE;
+      }
+      if (param->threads != 0) {
+        return XVC_ENC_INVALID_PARAMETER;
+      }
+    }
     return XVC_ENC_OK;
   }
 
@@ -301,6 +331,7 @@ extern "C" {
     encoder->SetCpuCapabilities(xvc::SimdCpu::GetMaskedCaps(param->simd_mask));
     encoder->SetResolution(param->width, param->height);
     encoder->SetChromaFormat(xvc::ChromaFormat(param->chroma_format));
+    encoder->SetJointChromaEnabled(param->joint_chroma_enabled != 0);
     encoder->SetColorMatrix(xvc::ColorMatrix(param->color_matrix));
     encoder->SetInputBitdepth(param->input_bitdepth);
     encoder->SetFramerate(param->framerate);

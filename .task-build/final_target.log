@@ -1,0 +1,46 @@
+CMake Warning (deprecated) at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+to suppress it.
+
+-- xvc compile without assembly support
+-- Configuring done (0.1s)
+-- Generating done (0.2s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FS52CBE7DDF987U68541/attempts/20261204T182743602095Z/repo/.task-build/cmake
+[ 41%] Built target xvc_common_lib
+[ 62%] Built target xvc_dec_lib
+[100%] Built target xvc_enc_lib
+joint_chroma.cc.o
+In file included from task_support/verify_example.cc:2:
+task_support/smoke.cc:92:1: warning: non-void function does not return a value [-Wreturn-type]
+   92 | }
+      | ^
+1 warning generated.
+XVC_CODEC_OK frames=5 nals=6 nonzero=30720
+XVC_CODEC_OK frames=5 nals=6 nonzero=30720
+JOINT_PUBLIC_CONSUMER_COMPLETE
+JOINT_EXAMPLE_OK frames=5 nals=6 encoder_choices independent=1455 joint=643 decoder_modes independent=13 joint=20
+XVC_CODEC_OK frames=5 nals=6 nonzero=30720
+JOINT_EXAMPLE_COMPLETE
+CASE Arithmetic integer_lifting_core checks=149019
+CASE Arithmetic zero_cbf_cross_contribution_clip checks=70
+GROUP Arithmetic cases=2 checks=149089 COMPLETE
+Decision fixed block: indep sse=(37068,37502) bits=1821 cost=76391 | joint sse=(37529,37437) bits=961 cost=75927 | choice=1
+CASE Decision fixed_leaf_two_candidate_decision checks=2080
+GROUP Decision cases=1 checks=2080 COMPLETE
+Reference correlated       nonzero=30720 nals=6 decoded_leaves joint=24 independent=6
+Reference anti_correlated  nonzero=30720 nals=6 decoded_leaves joint=45 independent=33
+Reference single_plane     nonzero=30720 nals=6 decoded_leaves joint=0 independent=36
+Reference unrelated        nonzero=30720 nals=6 decoded_leaves joint=18 independent=43
+Reference totals: real chroma leaves joint=87 independent=118 intra_nals=4 inter_nals=16
+CASE Reference four_chroma_videos_ipb checks=47
+Reference setter/config validation complete
+CASE Reference setter_and_config_validation checks=57
+GROUP Reference cases=2 checks=104 COMPLETE
+TARGET_COMPLETE cases=5
+XVC_CODEC_OK frames=5 nals=6 nonzero=30720

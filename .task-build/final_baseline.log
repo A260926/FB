@@ -1,0 +1,18 @@
+CMake Warning (deprecated) at CMakeLists.txt:1 (cmake_minimum_required):
+  Compatibility with CMake < 3.10 will be removed from a future version of
+  CMake.
+
+  Update the VERSION argument <min> value.  Or, use the <min>...<max> syntax
+  to tell CMake that the project requires at least <min> but has been updated
+  to work with policies introduced by <max> or earlier.
+This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+to suppress it.
+
+-- xvc compile without assembly support
+-- Configuring done (0.1s)
+-- Generating done (0.1s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FS52CBE7DDF987U68541/attempts/20261204T182743602095Z/repo/.task-build/cmake
+[ 41%] Built target xvc_common_lib
+[ 62%] Built target xvc_dec_lib
+[100%] Built target xvc_enc_lib
+XVC_CODEC_OK frames=5 nals=6 nonzero=30720

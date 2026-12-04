@@ -21,6 +21,7 @@
 
 #include "xvc_enc_lib/transform_encoder.h"
 
+#include <cstring>
 #include <limits>
 
 #include "xvc_common_lib/restrictions.h"
@@ -32,6 +33,7 @@ TransformEncoder::TransformEncoder(const EncoderSimdFunctions &simd,
                                    const YuvPicture &orig_pic,
                                    const EncoderSettings &encoder_settings)
   : encoder_settings_(encoder_settings),
+  bitdepth_(bitdepth),
   min_pel_(0),
   max_pel_((1 << bitdepth) - 1),
   num_components_(num_components),
@@ -282,6 +284,65 @@ TransformEncoder::TransformAndReconstruct(CodingUnit *cu, YuvComponent comp,
   }
 
   return cu_metric_.CompareSample(*cu, comp, orig_pic, reco_buffer);
+}
+
+int TransformEncoder::CodeResidualPlane(CodingUnit *cu, YuvComponent comp,
+                                       const Qp &qp,
+                                       const SyntaxWriter &writer,
+                                       const ResidualBuffer &resi,
+                                       ResidualBuffer *out_resi) {
+  const int width = cu->GetWidth(comp);
+  const int height = cu->GetHeight(comp);
+  const bool skip_transform = cu->GetTransformSkip(comp);
+  CoeffBuffer cu_coeff = cu->GetCoeff(comp);
+
+  // Forward transform of the supplied (possibly lifting-domain) residual.
+  if (!skip_transform) {
+    fwd_transform_.Transform(*cu, comp, resi, &temp_coeff_);
+  } else {
+    fwd_transform_.TransformSkip(width, height, resi, &temp_coeff_);
+  }
+
+  // Quantize with the same RDO/fast path and the component QP as the
+  // ordinary independent coding.
+  int non_zero;
+  if (encoder_settings_.rdo_quant) {
+    non_zero =
+      fwd_quant_.QuantRdo(*cu, comp, qp, cu->GetPicType(), writer,
+                          temp_coeff_.GetDataPtr(), temp_coeff_.GetStride(),
+                          cu_coeff.GetDataPtr(), cu_coeff.GetStride());
+  } else {
+    non_zero =
+      fwd_quant_.QuantFast(*cu, comp, qp, cu->GetPicType(),
+                           temp_coeff_.GetDataPtr(), temp_coeff_.GetStride(),
+                           cu_coeff.GetDataPtr(), cu_coeff.GetStride());
+  }
+  cu->SetDcCoeffOnly(comp, non_zero == 1 && *cu_coeff.GetDataPtr());
+  bool cbf = non_zero != 0;
+  if (!cbf && Restrictions::Get().disable_transform_cbf) {
+    cu_coeff.ZeroOut(width, height);
+    cbf = true;
+  }
+  cu->SetCbf(comp, cbf);
+
+  if (cbf) {
+    // Dequant and inverse transform, producing the signed reconstructed
+    // residual (e.g. a_hat / b_hat) without any sample clipping.
+    inv_quant_.Inverse(comp, qp, width, height, bitdepth_,
+                       cu_coeff.GetDataPtr(), cu_coeff.GetStride(),
+                       temp_coeff_.GetDataPtr(), temp_coeff_.GetStride());
+    if (!skip_transform) {
+      inv_transform_.Transform(*cu, comp, temp_coeff_, out_resi);
+    } else {
+      inv_transform_.TransformSkip(width, height, temp_coeff_, out_resi);
+    }
+  } else {
+    for (int y = 0; y < height; y++) {
+      std::memset(out_resi->GetDataPtr() + y * out_resi->GetStride(), 0,
+                  static_cast<size_t>(width) * sizeof(Residual));
+    }
+  }
+  return non_zero;
 }
 
 Bits TransformEncoder::GetCuBitsResidual(const CodingUnit &cu,

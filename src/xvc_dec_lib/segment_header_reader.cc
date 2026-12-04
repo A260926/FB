@@ -34,7 +34,8 @@ Decoder::State SegmentHeaderReader::Read(SegmentHeader* segment_header,
     return Decoder::State::kNoSegmentHeader;
   }
   segment_header->major_version = bit_reader->ReadBits(16);
-  if (segment_header->major_version > constants::kXvcMajorVersion) {
+  if (segment_header->major_version >
+      constants::kXvcJointChromaMajorVersion) {
     return Decoder::State::kDecoderVersionTooLow;
   }
   *accept_xvc_bit_zero = (segment_header->major_version == 1);
@@ -91,6 +92,13 @@ Decoder::State SegmentHeaderReader::Read(SegmentHeader* segment_header,
 
   segment_header->restrictions = ReadRestrictions(*segment_header, bit_reader);
   Restrictions::GetRW() = segment_header->restrictions;
+  if (segment_header->major_version >=
+      constants::kXvcJointChromaMajorVersion) {
+    // Version 3.0 joint chroma tool declaration.
+    segment_header->joint_chroma_enabled = bit_reader->ReadBit() != 0;
+  } else {
+    segment_header->joint_chroma_enabled = false;
+  }
   bit_reader->SkipBits();
 
   segment_header->soc = segment_counter;
@@ -239,6 +247,11 @@ SegmentHeaderReader::ReadRestrictions(const SegmentHeader &segment_header,
 
 bool SegmentHeaderReader::SupportedBitstreamVersion(uint32_t major_version,
                                                     uint32_t minor_version) {
+  if (major_version == constants::kXvcJointChromaMajorVersion &&
+      static_cast<int>(minor_version) >=
+      static_cast<int>(constants::kXvcJointChromaMinorVersion)) {
+    return true;
+  }
   if (major_version == constants::kXvcMajorVersion &&
       static_cast<int>(minor_version) >=
       static_cast<int>(constants::kXvcMinorVersion)) {

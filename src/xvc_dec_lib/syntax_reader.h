@@ -63,6 +63,7 @@ public:
   virtual PredictionMode ReadPredMode() = 0;
   virtual int ReadQp(int predicted_qp, int base_qp, int aqp_mode) = 0;
   virtual bool ReadRootCbf() = 0;
+  virtual bool ReadJointChromaMode() = 0;
   virtual bool ReadSkipFlag(const CodingUnit &cu) = 0;
   virtual SplitType ReadSplitBinary(const CodingUnit &cu,
                                     SplitRestriction split_restriction) = 0;
@@ -98,6 +99,7 @@ public:
   PredictionMode ReadPredMode() override;
   int ReadQp(int predicted_qp, int base_qp, int aqp_mode) override;
   bool ReadRootCbf() override;
+  bool ReadJointChromaMode() override;
   bool ReadSkipFlag(const CodingUnit &cu) override;
   SplitType ReadSplitBinary(const CodingUnit &cu,
                             SplitRestriction split_restriction) override;

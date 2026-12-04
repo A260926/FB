@@ -157,6 +157,10 @@ public:
   void SetUseLocalIlluminationCompensation(bool active) {
     lic_active_ = active;
   }
+  bool GetJointChromaEnabled() const { return joint_chroma_enabled_; }
+  void SetJointChromaEnabled(bool enabled) {
+    joint_chroma_enabled_ = enabled;
+  }
 
 private:
   bool DetermineForceBipredL1MvdZero();
@@ -209,6 +213,7 @@ private:
   int beta_offset_ = 0;
   int tc_offset_ = 0;
   bool lic_active_ = false;
+  bool joint_chroma_enabled_ = false;
 };
 
 }   // namespace xvc

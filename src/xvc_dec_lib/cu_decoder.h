@@ -48,6 +48,11 @@ private:
   void ReadCtu(int rsaddr, SyntaxReader *reader);
   void DecompressCu(CodingUnit *cu);
   void DecompressComponent(CodingUnit *cu, YuvComponent comp, const Qp &qp);
+  void DecompressJointChromaPair(CodingUnit *cu, const Qp &qp);
+  void PredictComponent(CodingUnit *cu, YuvComponent comp,
+                        SampleBuffer *pred_buffer);
+  void InversePlaneResidual(CodingUnit *cu, YuvComponent comp, const Qp &qp,
+                            ResidualBuffer *out_resi);
   void PredictIntra(const CodingUnit &cu, YuvComponent comp,
                     SampleBuffer *pred_buffer);
 
@@ -63,6 +68,11 @@ private:
   SampleBufferStorage temp_pred_;
   ResidualBufferStorage temp_resi_;
   CoeffBufferStorage temp_coeff_;
+  // Scratch buffers for paired joint-chroma reconstruction.
+  SampleBufferStorage joint_pred_u_;
+  SampleBufferStorage joint_pred_v_;
+  ResidualBufferStorage joint_resi_a_;
+  ResidualBufferStorage joint_resi_b_;
 };
 
 }   // namespace xvc

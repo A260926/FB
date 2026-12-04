@@ -199,6 +199,11 @@ public:
     return tx_.cbf[YuvComponent::kY] || tx_.cbf[YuvComponent::kU] ||
       tx_.cbf[YuvComponent::kV];
   }
+  // Joint chroma lifting mode signaled for this leaf CU (version 3.0 tool).
+  // False means the ordinary independent U/V coding (also inferred for
+  // skip CUs and for version 2.0 streams).
+  bool GetJointChromaMode() const { return joint_chroma_mode_; }
+  void SetJointChromaMode(bool joint) { joint_chroma_mode_ = joint; }
   bool CanTransformSkip(YuvComponent comp) const {
     return GetWidth(comp) * GetHeight(comp) <= constants::kTransformSkipMaxArea;
   }
@@ -321,6 +326,7 @@ private:
   int depth_;
   SplitType split_state_;
   PredictionMode pred_mode_;
+  bool joint_chroma_mode_ = false;
   std::array<CodingUnit*, constants::kQuadSplit> sub_cu_list_;
   const Qp *qp_;
   TransformState tx_;

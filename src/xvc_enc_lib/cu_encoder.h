@@ -47,6 +47,35 @@ public:
   ~CuEncoder();
   void EncodeCtu(int rsaddr, SyntaxWriter *writer);
 
+  // Metrics for one chroma coding candidate (mode 0 independent,
+  // mode 1 joint integer lifting). pair_bits includes the one bypass mode
+  // bin and the actual CBF/coefficient RDO bits of the U/V pair.
+  struct JointChromaCandidateReport {
+    int mode = 0;
+    Distortion sse_u = 0;
+    Distortion sse_v = 0;
+    uint64_t pair_bits = 0;
+    Cost cost = 0;
+  };
+  struct JointChromaDecisionReport {
+    JointChromaCandidateReport independent;
+    JointChromaCandidateReport joint;
+    int chosen = 0;
+  };
+
+  // Enumerate the independent and joint chroma candidates for a leaf CU
+  // whose U/V prediction samples have been installed in
+  // TransformEncoder::GetPredBuffer. Both candidates share that prediction
+  // and the same entropy/context starting state. The winner's two coefficient
+  // planes, CBF/transform state, mode flag and clipped reconstruction are
+  // committed to cu and rec_pic. Returns the chosen mode (0/1).
+  // force_chosen >= 0 overrides the RDO choice (used by unit tests to
+  // exercise commit and failed-candidate state restoration).
+  int DecideJointChromaPair(CodingUnit *cu, const Qp &qp,
+                            const SyntaxWriter &base_writer,
+                            JointChromaDecisionReport *report,
+                            int force_chosen = -1);
+
 private:
   enum class RdMode {
     kInterMe,
@@ -92,6 +121,13 @@ private:
   bool CanSkipAnySplitForCu(const CodingUnit &cu) const;
   bool CanSkipQuadSplitForCu(const CodingUnit &cu,
                              bool binary_depth_greater_than_one) const;
+  // Per-leaf-CU joint chroma decision hook invoked after the prediction mode
+  // search has settled and before the final RDO syntax write.
+  void MaybeSelectJointChroma(CodingUnit *cu, const Qp &qp,
+                              RdoSyntaxWriter *writer);
+  void RegenerateChromaPrediction(CodingUnit *cu);
+  Distortion CalcChromaSseVsOrig(const CodingUnit *cu, YuvComponent comp,
+                                 const SampleBufferConst &reco_block) const;
 
   const YuvPicture &orig_pic_;
   const EncoderSettings &encoder_settings_;
@@ -108,6 +144,13 @@ private:
   CodingUnit::ResidualState rd_transform_state_;
   std::array<std::array<CodingUnit*, constants::kMaxBlockDepth + 2>,
     constants::kMaxNumCuTrees> rdo_temp_cu_;
+  // Scratch blocks for the joint chroma candidate enumeration.
+  ResidualBufferStorage joint_lift_a_;
+  ResidualBufferStorage joint_lift_b_;
+  ResidualBufferStorage joint_inv_a_;
+  ResidualBufferStorage joint_inv_b_;
+  SampleBufferStorage joint_rec_u_;
+  SampleBufferStorage joint_rec_v_;
 };
 
 }   // namespace xvc

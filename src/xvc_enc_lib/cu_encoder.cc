@@ -28,6 +28,7 @@
 #include <limits>
 #include <utility>
 
+#include "xvc_common_lib/joint_chroma.h"
 #include "xvc_common_lib/restrictions.h"
 #include "xvc_common_lib/utils.h"
 #include "xvc_enc_lib/sample_metric.h"
@@ -59,7 +60,13 @@ CuEncoder::CuEncoder(const EncoderSimdFunctions &simd,
   intra_search_(simd, rec_pic->GetBitdepth(), *pic_data, orig_pic,
                 encoder_settings),
   cu_writer_(pic_data_, &intra_search_),
-  cu_cache_(pic_data) {
+  cu_cache_(pic_data),
+  joint_lift_a_(constants::kMaxBlockSize, constants::kMaxBlockSize),
+  joint_lift_b_(constants::kMaxBlockSize, constants::kMaxBlockSize),
+  joint_inv_a_(constants::kMaxBlockSize, constants::kMaxBlockSize),
+  joint_inv_b_(constants::kMaxBlockSize, constants::kMaxBlockSize),
+  joint_rec_u_(constants::kMaxBlockSize, constants::kMaxBlockSize),
+  joint_rec_v_(constants::kMaxBlockSize, constants::kMaxBlockSize) {
   for (int tree_idx = 0; tree_idx < constants::kMaxNumCuTrees; tree_idx++) {
     const CuTree cu_tree = static_cast<CuTree>(tree_idx);
     const int max_depth = static_cast<int>(rdo_temp_cu_[tree_idx].size());
@@ -401,6 +408,10 @@ Distortion CuEncoder::CompressNoSplit(CodingUnit **best_cu, int rdo_depth,
   if (EncoderSettings::kEncoderStrictRdoBitCounting) {
     cu_writer_.WriteSplit(*cu, split_restriction, writer);
   }
+  // Optional joint chroma decision for this settled leaf CU. It commits the
+  // winning U/V coefficient pair, CBFs and reconstruction before the final
+  // syntax is counted/written.
+  MaybeSelectJointChroma(cu, qp, writer);
   for (YuvComponent comp : pic_data_.GetComponents(cu->GetCuTree())) {
     cu_writer_.WriteComponent(*cu, comp, writer);
   }
@@ -771,6 +782,251 @@ CuEncoder::CanSkipQuadSplitForCu(const CodingUnit &cu,
       return best_is_no_split || best_is_single_bt_split;
   }
   return false;
+}
+
+void CuEncoder::MaybeSelectJointChroma(CodingUnit *cu, const Qp &qp,
+                                      RdoSyntaxWriter *writer) {
+  if (!pic_data_.GetJointChromaEnabled()) {
+    cu->SetJointChromaMode(false);
+    return;
+  }
+  if (cu->GetSkipFlag()) {
+    // Skip CUs carry no residual and infer the independent mode.
+    cu->SetJointChromaMode(false);
+    return;
+  }
+  const std::vector<YuvComponent> &components =
+    pic_data_.GetComponents(cu->GetCuTree());
+  bool has_u = false;
+  bool has_v = false;
+  for (YuvComponent comp : components) {
+    has_u |= comp == YuvComponent::kU;
+    has_v |= comp == YuvComponent::kV;
+  }
+  if (!has_u || !has_v) {
+    // E.g. the luma-only primary intra CU tree.
+    cu->SetJointChromaMode(false);
+    return;
+  }
+  // Both candidates are evaluated from the same prediction samples.
+  RegenerateChromaPrediction(cu);
+  JointChromaDecisionReport report;
+  DecideJointChromaPair(cu, qp, *writer, &report, -1);
+}
+
+void CuEncoder::RegenerateChromaPrediction(CodingUnit *cu) {
+  for (YuvComponent comp : {YuvComponent::kU, YuvComponent::kV}) {
+    SampleBuffer &pred = GetPredBuffer(comp);
+    if (cu->IsIntra()) {
+      IntraPrediction::RefState ref_state;
+      intra_search_.FillReferenceState(*cu, comp, rec_pic_, &ref_state);
+      intra_search_.Predict(cu->GetIntraMode(comp), *cu, comp, ref_state,
+                           rec_pic_, &pred);
+    } else {
+      inter_search_.CalculateMV(cu);
+      inter_search_.MotionCompensation(*cu, comp, &pred);
+    }
+  }
+}
+
+Distortion CuEncoder::CalcChromaSseVsOrig(
+    const CodingUnit *cu, YuvComponent comp,
+    const SampleBufferConst &reco_block) const {
+  const int x = cu->GetPosX(comp);
+  const int y = cu->GetPosY(comp);
+  const int width = cu->GetWidth(comp);
+  const int height = cu->GetHeight(comp);
+  const SampleBufferConst orig = orig_pic_.GetSampleBuffer(comp, x, y);
+  uint64_t sse = 0;
+  for (int row = 0; row < height; row++) {
+    const Sample *orig_row = orig.GetDataPtr() + row * orig.GetStride();
+    const Sample *reco_row =
+      reco_block.GetDataPtr() + row * reco_block.GetStride();
+    for (int col = 0; col < width; col++) {
+      const int diff =
+        static_cast<int>(orig_row[col]) - static_cast<int>(reco_row[col]);
+      sse += static_cast<uint64_t>(diff * diff);
+    }
+  }
+  return static_cast<Distortion>(sse);
+}
+
+int CuEncoder::DecideJointChromaPair(CodingUnit *cu, const Qp &qp,
+                                    const SyntaxWriter &base_writer,
+                                    JointChromaDecisionReport *report,
+                                    int force_chosen) {
+  const int pos_u_x = cu->GetPosX(YuvComponent::kU);
+  const int pos_u_y = cu->GetPosY(YuvComponent::kU);
+  const int pos_v_x = cu->GetPosX(YuvComponent::kV);
+  const int pos_v_y = cu->GetPosY(YuvComponent::kV);
+  const int width_u = cu->GetWidth(YuvComponent::kU);
+  const int height_u = cu->GetHeight(YuvComponent::kU);
+  const int width_v = cu->GetWidth(YuvComponent::kV);
+  const int height_v = cu->GetHeight(YuvComponent::kV);
+  assert(width_u == width_v && height_u == height_v);
+
+  // Back up the committed independent chroma state (coefficients,
+  // reconstruction and transform flags) so a losing joint candidate can be
+  // rolled back exactly.
+  CodingUnit::ReconstructionState backup_reco;
+  cu->SaveStateTo(&backup_reco, rec_pic_, YuvComponent::kU);
+  cu->SaveStateTo(&backup_reco, rec_pic_, YuvComponent::kV);
+  CodingUnit::TransformState backup_tx;
+  cu->SaveStateTo(&backup_tx);
+
+  const double lambda = qp.GetLambda();
+  auto make_cost = [&](Distortion sse_sum, uint64_t bits) -> Cost {
+    return sse_sum +
+      static_cast<Cost>(static_cast<double>(bits) * lambda + 0.5);
+  };
+
+  // ---- Candidate 0: independent per-plane coding (current committed state) -
+  JointChromaCandidateReport independent;
+  independent.mode = 0;
+  independent.sse_u = CalcChromaSseVsOrig(
+    cu, YuvComponent::kU,
+    rec_pic_.GetSampleBuffer(YuvComponent::kU, pos_u_x, pos_u_y));
+  independent.sse_v = CalcChromaSseVsOrig(
+    cu, YuvComponent::kV,
+    rec_pic_.GetSampleBuffer(YuvComponent::kV, pos_v_x, pos_v_y));
+  {
+    RdoSyntaxWriter bits_writer(base_writer, 0);
+    cu_writer_.WriteJointChromaPairForRate(*cu, false, &bits_writer);
+    independent.pair_bits = bits_writer.GetNumWrittenBits();
+  }
+  independent.cost =
+    make_cost(independent.sse_u + independent.sse_v, independent.pair_bits);
+
+  // ---- Candidate 1: integer lifting pair --------------------------------
+  // a = u - v, b = v + floor(a/2) on the predicted signed residuals.
+  const SampleBufferConst pred_u = GetPredBuffer(YuvComponent::kU);
+  const SampleBufferConst pred_v = GetPredBuffer(YuvComponent::kV);
+  const SampleBufferConst orig_u =
+    orig_pic_.GetSampleBuffer(YuvComponent::kU, pos_u_x, pos_u_y);
+  const SampleBufferConst orig_v =
+    orig_pic_.GetSampleBuffer(YuvComponent::kV, pos_v_x, pos_v_y);
+  for (int row = 0; row < height_u; row++) {
+    const Sample *orig_u_row = orig_u.GetDataPtr() + row * orig_u.GetStride();
+    const Sample *orig_v_row = orig_v.GetDataPtr() + row * orig_v.GetStride();
+    const Sample *pred_u_row = pred_u.GetDataPtr() + row * pred_u.GetStride();
+    const Sample *pred_v_row = pred_v.GetDataPtr() + row * pred_v.GetStride();
+    Residual *lift_a_row =
+      joint_lift_a_.GetDataPtr() + row * joint_lift_a_.GetStride();
+    Residual *lift_b_row =
+      joint_lift_b_.GetDataPtr() + row * joint_lift_b_.GetStride();
+    for (int col = 0; col < width_u; col++) {
+      const int u_res =
+        static_cast<int>(orig_u_row[col]) - static_cast<int>(pred_u_row[col]);
+      const int v_res =
+        static_cast<int>(orig_v_row[col]) - static_cast<int>(pred_v_row[col]);
+      int a = 0;
+      int b = 0;
+      JointChromaForward(u_res, v_res, &a, &b);
+      // For the supported 8/10-bit configurations the lifting intermediates
+      // stay within the Residual (int16) range; they are not sample clipped.
+      lift_a_row[col] = static_cast<Residual>(a);
+      lift_b_row[col] = static_cast<Residual>(b);
+    }
+  }
+
+  // a reuses the original U transform/QP, b the original V transform/QP.
+  // Use isolated RDO writers so RDO-quant context updates stay local.
+  {
+    RdoSyntaxWriter quant_writer(base_writer, 0);
+    CodeResidualPlane(cu, YuvComponent::kU, qp, quant_writer,
+                      joint_lift_a_, &joint_inv_a_);
+  }
+  {
+    RdoSyntaxWriter quant_writer(base_writer, 0);
+    CodeResidualPlane(cu, YuvComponent::kV, qp, quant_writer,
+                      joint_lift_b_, &joint_inv_b_);
+  }
+
+  // Pair inverse lifting followed by adding the predictions and clipping to
+  // the sample range. The lifting residuals themselves are never clipped.
+  const Sample max_pel =
+    static_cast<Sample>((1 << orig_pic_.GetBitdepth()) - 1);
+  for (int row = 0; row < height_u; row++) {
+    const Residual *inv_a_row =
+      joint_inv_a_.GetDataPtr() + row * joint_inv_a_.GetStride();
+    const Residual *inv_b_row =
+      joint_inv_b_.GetDataPtr() + row * joint_inv_b_.GetStride();
+    const Sample *pred_u_row = pred_u.GetDataPtr() + row * pred_u.GetStride();
+    const Sample *pred_v_row = pred_v.GetDataPtr() + row * pred_v.GetStride();
+    Sample *rec_u_row =
+      joint_rec_u_.GetDataPtr() + row * joint_rec_u_.GetStride();
+    Sample *rec_v_row =
+      joint_rec_v_.GetDataPtr() + row * joint_rec_v_.GetStride();
+    for (int col = 0; col < width_u; col++) {
+      int u_hat = 0;
+      int v_hat = 0;
+      JointChromaInverse(static_cast<int>(inv_a_row[col]),
+                         static_cast<int>(inv_b_row[col]),
+                         &u_hat, &v_hat);
+      rec_u_row[col] = util::Clip3<Sample>(
+        static_cast<int>(pred_u_row[col]) + u_hat,
+        static_cast<Sample>(0), max_pel);
+      rec_v_row[col] = util::Clip3<Sample>(
+        static_cast<int>(pred_v_row[col]) + v_hat,
+        static_cast<Sample>(0), max_pel);
+    }
+  }
+
+  JointChromaCandidateReport joint;
+  joint.mode = 1;
+  joint.sse_u = CalcChromaSseVsOrig(cu, YuvComponent::kU, joint_rec_u_);
+  joint.sse_v = CalcChromaSseVsOrig(cu, YuvComponent::kV, joint_rec_v_);
+  {
+    RdoSyntaxWriter bits_writer(base_writer, 0);
+    cu_writer_.WriteJointChromaPairForRate(*cu, true, &bits_writer);
+    joint.pair_bits = bits_writer.GetNumWrittenBits();
+  }
+  joint.cost = make_cost(joint.sse_u + joint.sse_v, joint.pair_bits);
+
+  const int chosen = force_chosen >= 0 ? (force_chosen != 0 ? 1 : 0)
+                                       : JointChromaChooseMode(
+                                           independent.cost, joint.cost);
+  if (report) {
+    report->independent = independent;
+    report->joint = joint;
+    report->chosen = chosen;
+  }
+  JointChromaRecordEncoderChoice(chosen);
+
+  if (chosen == 1) {
+    // Commit the joint reconstruction and keep the joint coefficient/CBF
+    // state that CodeResidualPlane produced.
+    SampleBuffer rec_u =
+      rec_pic_.GetSampleBuffer(YuvComponent::kU, pos_u_x, pos_u_y);
+    SampleBuffer rec_v =
+      rec_pic_.GetSampleBuffer(YuvComponent::kV, pos_v_x, pos_v_y);
+    rec_u.CopyFrom(width_u, height_u, joint_rec_u_);
+    rec_v.CopyFrom(width_v, height_v, joint_rec_v_);
+    cu->SetJointChromaMode(true);
+    if (cu->IsInter()) {
+      // Joint re-quantization can zero both chroma planes; reconcile the
+      // high-level skip/root signaling with the final CBF state using the
+      // same rules as the ordinary residual coding flow so the writer and
+      // reader invariants hold.
+      if (cu->GetMergeFlag() && !cu->GetHasAnyCbf() &&
+          !Restrictions::Get().disable_inter_skip_mode) {
+        cu->SetSkipFlag(true);
+        cu->SetJointChromaMode(false);  // skip CUs infer independent mode
+      } else if (!cu->GetMergeFlag() ||
+                 Restrictions::Get().disable_inter_skip_mode) {
+        if (!Restrictions::Get().disable_transform_root_cbf) {
+          cu->SetRootCbf(cu->GetHasAnyCbf());
+        }
+      }
+    }
+  } else {
+    // Failed joint candidate: restore the exact independent state.
+    cu->LoadStateFrom(backup_reco, &rec_pic_, YuvComponent::kU);
+    cu->LoadStateFrom(backup_reco, &rec_pic_, YuvComponent::kV);
+    cu->LoadStateFrom(backup_tx);
+    cu->SetJointChromaMode(false);
+  }
+  return chosen;
 }
 
 }   // namespace xvc

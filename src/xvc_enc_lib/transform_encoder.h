@@ -73,6 +73,16 @@ public:
                                      const Qp &qp, const SyntaxWriter &writer,
                                      const YuvPicture &orig_pic,
                                      YuvPicture *rec_pic);
+  // Transform + quantize a caller supplied signed residual plane (used by
+  // the joint chroma candidate for the lifted a/b residuals). The CU's
+  // existing transform state and the component QP are reused; quantized
+  // coefficients land in the CU coefficient buffer and the reconstructed
+  // inverse residual (signed, unclipped) is written to out_resi. Returns
+  // the number of nonzero quantized coefficients.
+  int CodeResidualPlane(CodingUnit *cu, YuvComponent comp, const Qp &qp,
+                        const SyntaxWriter &writer,
+                        const ResidualBuffer &resi,
+                        ResidualBuffer *out_resi);
   Bits GetCuBitsResidual(const CodingUnit &cu, const SyntaxWriter &writer,
                          CuWriter *cu_writer);
   Bits GetCuBitsFull(const CodingUnit &cu, const SyntaxWriter &writer,
@@ -84,6 +94,7 @@ private:
 
   static const ptrdiff_t kBufferStride_ = constants::kMaxBlockSize;
   const EncoderSettings &encoder_settings_;
+  const int bitdepth_;
   const Sample min_pel_;
   const Sample max_pel_;
   const int num_components_;

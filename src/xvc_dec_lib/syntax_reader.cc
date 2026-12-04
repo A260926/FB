@@ -651,6 +651,11 @@ bool SyntaxReaderCabac<Ctx>::ReadRootCbf() {
 }
 
 template<typename Ctx>
+bool SyntaxReaderCabac<Ctx>::ReadJointChromaMode() {
+  return decoder_.DecodeBypass() != 0;
+}
+
+template<typename Ctx>
 bool SyntaxReaderCabac<Ctx>::ReadSkipFlag(const CodingUnit &cu) {
   if (restrictions_.disable_inter_skip_mode ||
       restrictions_.disable_inter_merge_mode) {

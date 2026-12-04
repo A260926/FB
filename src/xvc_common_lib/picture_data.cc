@@ -87,6 +87,7 @@ void PictureData::Init(const SegmentHeader &segment, const Qp &pic_qp,
 
   // CU structure
   max_binary_split_depth_ = segment.max_binary_split_depth;
+  joint_chroma_enabled_ = segment.joint_chroma_enabled;
 
   // Setup Qp
   pic_qp_.reset(new Qp(pic_qp));

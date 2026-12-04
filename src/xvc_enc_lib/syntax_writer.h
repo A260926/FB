@@ -69,6 +69,9 @@ public:
   void WritePredMode(PredictionMode pred_mode);
   void WriteQp(int qp_value, int predicted_qp, int aqp_mode);
   void WriteRootCbf(bool root_cbf);
+  // Version 3.0 joint chroma mode bit, coded as a single bypass bin
+  // (0 = independent U/V coding, 1 = integer lifting pair).
+  void WriteJointChromaMode(bool joint_mode);
   void WriteSkipFlag(const CodingUnit &cu, bool flag);
   void WriteSplitBinary(const CodingUnit &cu,
                         SplitRestriction split_restriction, SplitType split);

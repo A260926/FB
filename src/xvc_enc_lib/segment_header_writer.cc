@@ -89,6 +89,11 @@ void SegmentHeaderWriter::Write(const SegmentHeader &segment_header,
   }
 
   WriteRestrictions(segment_header.restrictions, bit_writer);
+  if (segment_header.major_version >=
+      constants::kXvcJointChromaMajorVersion) {
+    // Version 3.0 tool declaration: joint chroma integer lifting.
+    bit_writer->WriteBit(segment_header.joint_chroma_enabled ? 1 : 0);
+  }
   bit_writer->PadZeroBits();
 }
 

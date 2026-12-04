@@ -194,6 +194,36 @@ void CuWriter::WriteResidualData(const CodingUnit &cu, YuvComponent comp,
   }
 }
 
+void CuWriter::WriteJointChromaPairForRate(const CodingUnit &cu,
+                                           bool joint_mode,
+                                           SyntaxWriter *writer) const {
+  // The mode bit is always part of the chroma pair cost (one bypass bin).
+  writer->WriteJointChromaMode(joint_mode);
+  // Emit the chroma CBF flags and coefficient syntax in the same order as
+  // the regular write path. For intra CUs each chroma component signals its
+  // own CBF; for inter CUs both chroma CBFs are signaled from the luma CBF
+  // invariant, followed by the coefficient data of U then V.
+  if (cu.IsIntra()) {
+    writer->WriteCbf(cu, YuvComponent::kU, cu.GetCbf(YuvComponent::kU));
+    if (cu.GetCbf(YuvComponent::kU)) {
+      WriteResidualDataInternal(cu, YuvComponent::kU, writer);
+    }
+    writer->WriteCbf(cu, YuvComponent::kV, cu.GetCbf(YuvComponent::kV));
+    if (cu.GetCbf(YuvComponent::kV)) {
+      WriteResidualDataInternal(cu, YuvComponent::kV, writer);
+    }
+  } else {
+    writer->WriteCbf(cu, YuvComponent::kU, cu.GetCbf(YuvComponent::kU));
+    writer->WriteCbf(cu, YuvComponent::kV, cu.GetCbf(YuvComponent::kV));
+    if (cu.GetCbf(YuvComponent::kU)) {
+      WriteResidualDataInternal(cu, YuvComponent::kU, writer);
+    }
+    if (cu.GetCbf(YuvComponent::kV)) {
+      WriteResidualDataInternal(cu, YuvComponent::kV, writer);
+    }
+  }
+}
+
 void CuWriter::WriteResidualDataRdoCbf(const CodingUnit &cu, YuvComponent comp,
                                        SyntaxWriter *writer) const {
   bool cbf = cu.GetCbf(comp);
@@ -230,6 +260,10 @@ CuWriter::WriteResidualDataInternal(const CodingUnit &cu, YuvComponent comp,
 
 bool CuWriter::WriteCbfInvariant(const CodingUnit &cu, YuvComponent comp,
                                  SyntaxWriter *writer) const {
+  if (ShouldWriteJointChromaModeBit(cu, comp)) {
+    // Version 3.0: the bypass mode bit precedes the leaf CU's first CBF.
+    writer->WriteJointChromaMode(cu.GetJointChromaMode());
+  }
   if (cu.IsInter() &&
     (!cu.GetMergeFlag() || Restrictions::Get().disable_inter_skip_mode)) {
     const bool root_cbf = cu.GetRootCbf();
@@ -259,6 +293,28 @@ bool CuWriter::WriteCbfInvariant(const CodingUnit &cu, YuvComponent comp,
     // signaled by luma
   }
   return cbf;
+}
+
+bool CuWriter::ShouldWriteJointChromaModeBit(const CodingUnit &cu,
+                                             YuvComponent comp) const {
+  if (!pic_data_.GetJointChromaEnabled()) {
+    return false;
+  }
+  const std::vector<YuvComponent> &components =
+    pic_data_.GetComponents(cu.GetCuTree());
+  // The bit is emitted once per leaf CU, at the CBF invariant of the first
+  // component in the tree: kY for the combined Y/U/V tree (and for the
+  // luma-only primary intra tree, which has no chroma and is rejected
+  // below), or kU for the chroma-only secondary intra tree.
+  if (components.empty() || components.front() != comp) {
+    return false;
+  }
+  for (YuvComponent tree_comp : components) {
+    if (tree_comp == YuvComponent::kU || tree_comp == YuvComponent::kV) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }   // namespace xvc

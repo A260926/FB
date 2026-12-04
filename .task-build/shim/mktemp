@@ -1,0 +1,8 @@
+#!/bin/bash
+# Local verification shim only: the sandbox blocks the macOS per-user temp
+# dir used by the system mktemp inside task_support/run.sh.
+dir="/Volumes/UserFBWorkspace/questions/FS52CBE7DDF987U68541/attempts/20261204T182743602095Z/repo/.task-build/tmp"
+mkdir -p "$dir"
+f="$dir/runlog.$$.$RANDOM"
+: > "$f"
+echo "$f"

@@ -53,12 +53,21 @@ public:
   // Encoder only method with simplified cbf rdo signaling
   void WriteResidualDataRdoCbf(const CodingUnit &cu, YuvComponent comp,
                                SyntaxWriter *writer) const;
+  // RDO bit counting for the whole chroma pair of a leaf CU: writes the
+  // joint mode bypass bin followed by the chroma CBF/coefficient syntax in
+  // the same order as the regular CuWriter path.
+  void WriteJointChromaPairForRate(const CodingUnit &cu, bool joint_mode,
+                                   SyntaxWriter *writer) const;
 
 private:
   void WriteResidualDataInternal(const CodingUnit &cu, YuvComponent comp,
                                  SyntaxWriter *writer) const;
   bool WriteCbfInvariant(const CodingUnit &cu, YuvComponent comp,
                          SyntaxWriter *writer) const;
+  // Returns true when the version 3.0 joint chroma mode bit must be emitted
+  // at the start of the CBF invariant for this component call.
+  bool ShouldWriteJointChromaModeBit(const CodingUnit &cu,
+                                     YuvComponent comp) const;
 
   const PictureData &pic_data_;
   const IntraPrediction *intra_pred_;

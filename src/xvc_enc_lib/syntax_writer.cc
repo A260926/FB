@@ -661,6 +661,11 @@ void SyntaxWriter::WriteRootCbf(bool root_cbf) {
   encoder_.EncodeBin(root_cbf != 0, &ctx_.cu_root_cbf[0]);
 }
 
+void SyntaxWriter::WriteJointChromaMode(bool joint_mode) {
+  // The joint chroma mode is a fixed bypass bin, always exactly one bit.
+  encoder_.EncodeBypass(joint_mode ? 1u : 0u);
+}
+
 void SyntaxWriter::WriteSkipFlag(const CodingUnit &cu, bool skip_flag) {
   if (Restrictions::Get().disable_inter_skip_mode ||
       Restrictions::Get().disable_inter_merge_mode) {

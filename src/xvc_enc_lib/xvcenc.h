@@ -146,6 +146,12 @@ extern "C" {
     int threads;
     uint32_t simd_mask;
     char* explicit_encoder_settings;
+    // Optional joint chroma integer lifting tool (xvc bitstream version
+    // 3.0). 0 = disabled (default, produces the original 2.0 syntax),
+    // 1 = enabled. Only 8/10-bit 4:2:0/4:4:4 single-threaded configurations
+    // are supported; invalid configurations are rejected by
+    // xvc_encoder_parameters_check / xvc_encoder_create.
+    int joint_chroma_enabled;
   } xvc_encoder_parameters;
 
   // xvc encoder api
@@ -188,6 +194,14 @@ extern "C" {
 
   // Starting point for using the xvc encoder api
   XVC_ENC_API const xvc_encoder_api* xvc_encoder_api_get(void);
+
+  // Enable or disable the optional joint chroma lifting tool on an existing
+  // parameter structure. Returns XVC_ENC_OK for enable=0/1 with a non-null
+  // parameter; XVC_ENC_INVALID_ARGUMENT for a null pointer or any value
+  // other than 0/1. An invalid request never modifies the parameters.
+  XVC_ENC_API xvc_enc_return_code
+  xvc_encoder_set_joint_chroma(xvc_encoder_parameters *parameters,
+                               int enable);
 
 #ifdef __cplusplus
 }  // extern "C"

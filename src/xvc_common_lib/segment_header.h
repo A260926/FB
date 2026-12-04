@@ -96,6 +96,9 @@ struct SegmentHeader {
   DeblockingMode deblocking_mode = DeblockingMode::kDisabled;
   int beta_offset = 0;
   int tc_offset = 0;
+  // Version 3.0 tool declaration: the per-CU bypass joint-chroma mode bit
+  // (integer lifting of the U/V residuals) may be present in the stream.
+  bool joint_chroma_enabled = false;
   Restrictions restrictions;
 
 private:

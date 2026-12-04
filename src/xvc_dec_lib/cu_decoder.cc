@@ -23,6 +23,7 @@
 
 #include <cassert>
 
+#include "xvc_common_lib/joint_chroma.h"
 #include "xvc_common_lib/restrictions.h"
 #include "xvc_common_lib/utils.h"
 
@@ -41,7 +42,11 @@ CuDecoder::CuDecoder(const SimdFunctions &simd, YuvPicture *decoded_pic,
   cu_reader_(pic_data, intra_pred_),
   temp_pred_(kBufferStride_, constants::kMaxBlockSize),
   temp_resi_(kBufferStride_, constants::kMaxBlockSize),
-  temp_coeff_(kBufferStride_, constants::kMaxBlockSize) {
+  temp_coeff_(kBufferStride_, constants::kMaxBlockSize),
+  joint_pred_u_(kBufferStride_, constants::kMaxBlockSize),
+  joint_pred_v_(kBufferStride_, constants::kMaxBlockSize),
+  joint_resi_a_(kBufferStride_, constants::kMaxBlockSize),
+  joint_resi_b_(kBufferStride_, constants::kMaxBlockSize) {
 }
 
 void CuDecoder::DecodeCtu(int rsaddr, SyntaxReader *reader) {
@@ -93,8 +98,107 @@ void CuDecoder::DecompressCu(CodingUnit *cu) {
     }
   } else {
     pic_data_.MarkUsedInPic(cu);
-    for (YuvComponent comp : pic_data_.GetComponents(cu->GetCuTree())) {
-      DecompressComponent(cu, comp, cu->GetQp());
+    const std::vector<YuvComponent> &components =
+      pic_data_.GetComponents(cu->GetCuTree());
+    bool has_u = false;
+    bool has_v = false;
+    bool has_y = false;
+    for (YuvComponent comp : components) {
+      has_y |= comp == YuvComponent::kY;
+      has_u |= comp == YuvComponent::kU;
+      has_v |= comp == YuvComponent::kV;
+    }
+    if (cu->GetJointChromaMode() && has_u && has_v) {
+      // Joint chroma pair: luma is reconstructed independently first (when
+      // present in this CU tree), then U/V share one inverse lifting step.
+      if (has_y) {
+        DecompressComponent(cu, YuvComponent::kY, cu->GetQp());
+      }
+      DecompressJointChromaPair(cu, cu->GetQp());
+    } else {
+      for (YuvComponent comp : components) {
+        DecompressComponent(cu, comp, cu->GetQp());
+      }
+    }
+  }
+}
+
+void CuDecoder::PredictComponent(CodingUnit *cu, YuvComponent comp,
+                                 SampleBuffer *pred_buffer) {
+  if (cu->IsIntra()) {
+    PredictIntra(*cu, comp, pred_buffer);
+  } else {
+    inter_pred_.CalculateMV(cu);
+    inter_pred_.MotionCompensation(*cu, comp, pred_buffer);
+  }
+}
+
+void CuDecoder::InversePlaneResidual(CodingUnit *cu, YuvComponent comp,
+                                    const Qp &qp,
+                                    ResidualBuffer *out_resi) {
+  const int width = cu->GetWidth(comp);
+  const int height = cu->GetHeight(comp);
+  CoeffBuffer cu_coeff_buf = cu->GetCoeff(comp);
+  quantize_.Inverse(comp, qp, width, height, decoded_pic_.GetBitdepth(),
+                    cu_coeff_buf.GetDataPtr(), cu_coeff_buf.GetStride(),
+                    temp_coeff_.GetDataPtr(), temp_coeff_.GetStride());
+
+  // Inverse transform. The output residual stays in the signed transform
+  // domain; no sample-range clipping is applied here.
+  if (!cu->GetTransformSkip(comp)) {
+    inv_transform_.Transform(*cu, comp, temp_coeff_, out_resi);
+  } else {
+    inv_transform_.TransformSkip(width, height, temp_coeff_, out_resi);
+  }
+}
+
+void CuDecoder::DecompressJointChromaPair(CodingUnit *cu, const Qp &qp) {
+  const YuvComponent u = YuvComponent::kU;
+  const YuvComponent v = YuvComponent::kV;
+  const int width = cu->GetWidth(u);
+  const int height = cu->GetHeight(u);
+
+  // Both candidates decode from the same prediction samples.
+  PredictComponent(cu, u, &joint_pred_u_);
+  PredictComponent(cu, v, &joint_pred_v_);
+
+  // A is coded with the original U transform/QP and B with the original V
+  // transform/QP; the quantized inverse-transform results are the lifted
+  // residuals a_hat and b_hat.
+  InversePlaneResidual(cu, u, qp, &joint_resi_a_);
+  InversePlaneResidual(cu, v, qp, &joint_resi_b_);
+
+  SampleBuffer dec_u = decoded_pic_.GetSampleBuffer(u, cu->GetPosX(u),
+                                                   cu->GetPosY(u));
+  SampleBuffer dec_v = decoded_pic_.GetSampleBuffer(v, cu->GetPosX(v),
+                                                   cu->GetPosY(v));
+  const ptrdiff_t pred_stride_u = joint_pred_u_.GetStride();
+  const ptrdiff_t pred_stride_v = joint_pred_v_.GetStride();
+  const ptrdiff_t resi_stride_a = joint_resi_a_.GetStride();
+  const ptrdiff_t resi_stride_b = joint_resi_b_.GetStride();
+  for (int y = 0; y < height; y++) {
+    const Residual *a_row =
+      joint_resi_a_.GetDataPtr() + y * resi_stride_a;
+    const Residual *b_row =
+      joint_resi_b_.GetDataPtr() + y * resi_stride_b;
+    const Sample *pred_u_row =
+      joint_pred_u_.GetDataPtr() + y * pred_stride_u;
+    const Sample *pred_v_row =
+      joint_pred_v_.GetDataPtr() + y * pred_stride_v;
+    Sample *dec_u_row = dec_u.GetDataPtr() + y * dec_u.GetStride();
+    Sample *dec_v_row = dec_v.GetDataPtr() + y * dec_v.GetStride();
+    for (int x = 0; x < width; x++) {
+      int u_residual = 0;
+      int v_residual = 0;
+      // Shared integer core, floor division towards negative infinity.
+      JointChromaInverse(static_cast<int>(a_row[x]),
+                         static_cast<int>(b_row[x]),
+                         &u_residual, &v_residual);
+      // Only the final reconstructed samples are clipped to the range.
+      dec_u_row[x] = util::Clip3<Sample>(
+        static_cast<int>(pred_u_row[x]) + u_residual, min_pel_, max_pel_);
+      dec_v_row[x] = util::Clip3<Sample>(
+        static_cast<int>(pred_v_row[x]) + v_residual, min_pel_, max_pel_);
     }
   }
 }

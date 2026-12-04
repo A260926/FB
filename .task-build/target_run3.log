@@ -1,0 +1,14 @@
+CASE Arithmetic integer_lifting_core checks=149019
+CASE Arithmetic zero_cbf_cross_contribution_clip checks=70
+GROUP Arithmetic cases=2 checks=149089 COMPLETE
+Decision fixed block: indep sse=(37068,37502) bits=1821 cost=76391 | joint sse=(37529,37437) bits=961 cost=75927 | choice=1
+CASE Decision fixed_leaf_two_candidate_decision checks=2080
+GROUP Decision cases=1 checks=2080 COMPLETE
+Reference correlated       nonzero=30720 nals=6 decoded_leaves joint=24 independent=6
+Reference anti_correlated  nonzero=30720 nals=6 decoded_leaves joint=45 independent=33
+Reference single_plane     nonzero=30720 nals=6 decoded_leaves joint=0 independent=36
+Reference unrelated        nonzero=30720 nals=6 decoded_leaves joint=18 independent=43
+Reference totals: real chroma leaves joint=87 independent=118 intra_nals=4 inter_nals=16
+CASE Reference four_chroma_videos_ipb checks=47
+GROUP Reference cases=1 checks=47 COMPLETE
+TARGET_COMPLETE cases=4

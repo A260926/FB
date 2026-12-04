@@ -77,6 +77,10 @@ namespace constants {
 const uint32_t kXvcCodecIdentifier = 7894627;
 const uint32_t kXvcMajorVersion = 2;
 const uint32_t kXvcMinorVersion = 0;
+// Bitstream version that introduces the optional joint chroma lifting tool.
+// Streams with the tool disabled keep signaling major version 2.0.
+const uint32_t kXvcJointChromaMajorVersion = 3;
+const uint32_t kXvcJointChromaMinorVersion = 0;
 static const uint32_t kSupportedOldBitstreamVersions[1][2] = { { 1, 0 } };
 
 // Picture

@@ -21,6 +21,7 @@
 
 #include "xvc_dec_lib/cu_reader.h"
 
+#include "xvc_common_lib/joint_chroma.h"
 #include "xvc_common_lib/restrictions.h"
 #include "xvc_common_lib/utils.h"
 
@@ -231,6 +232,26 @@ void CuReader::ReadResidualDataInternal(CodingUnit *cu, YuvComponent comp,
 
 bool CuReader::ReadCbfInvariant(CodingUnit *cu, YuvComponent comp,
                                 SyntaxReader *reader) const {
+  if (pic_data_->GetJointChromaEnabled()) {
+    const std::vector<YuvComponent> &components =
+      pic_data_->GetComponents(cu->GetCuTree());
+    bool first_chroma_tree_component =
+      !components.empty() && components.front() == comp;
+    bool tree_has_chroma = false;
+    for (YuvComponent tree_comp : components) {
+      if (tree_comp == YuvComponent::kU || tree_comp == YuvComponent::kV) {
+        tree_has_chroma = true;
+      }
+    }
+    if (first_chroma_tree_component && tree_has_chroma) {
+      // Version 3.0 joint chroma bypass mode bit, immediately before the
+      // leaf CU's first CBF. Skip CUs never reach this function and infer
+      // the independent mode.
+      const bool joint_mode = reader->ReadJointChromaMode();
+      cu->SetJointChromaMode(joint_mode);
+      xvc::JointChromaRecordDecoderMode(joint_mode ? 1 : 0);
+    }
+  }
   if (cu->IsInter() &&
     (!cu->GetMergeFlag() || restrictions_.disable_inter_skip_mode)) {
     if (util::IsLuma(comp)) {

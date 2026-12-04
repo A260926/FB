@@ -76,6 +76,17 @@ public:
   void SetChromaFormat(ChromaFormat chroma_fmt) {
     segment_header_->chroma_format = chroma_fmt;
   }
+  // Enabling the joint chroma tool switches the segment header to bitstream
+  // version 3.0 and declares the tool; disabling keeps the original 2.0
+  // signaling so the produced bytes are unchanged.
+  void SetJointChromaEnabled(bool enabled) {
+    segment_header_->joint_chroma_enabled = enabled;
+    if (enabled) {
+      segment_header_->major_version = constants::kXvcJointChromaMajorVersion;
+      segment_header_->minor_version =
+        constants::kXvcJointChromaMinorVersion;
+    }
+  }
   void SetColorMatrix(ColorMatrix color_matrix) {
     segment_header_->color_matrix = color_matrix;
   }
