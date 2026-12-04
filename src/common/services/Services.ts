@@ -3,7 +3,7 @@
  * @license MIT
  */
 
-import type { IDecoration, IDecorationOptions, ILinkHandler, ILogger, IWindowsPty, IOverviewRulerOptions } from '@xterm/xterm';
+import type { IDecoration, IDecorationOptions, ILinkHandler, ILogger, IPasteHandler, IWindowsPty, IOverviewRulerOptions } from '@xterm/xterm';
 import { CoreMouseEncoding, CoreMouseEventType, CursorInactiveStyle, CursorStyle, ICharset, IColor, ICoreMouseEvent, ICoreMouseProtocol, IDecPrivateModes, IDisposable, IKittyKeyboardState, IModes, IOscLinkData, IWindowOptions } from '../Types';
 import { IAttributeData, IBuffer, IBufferSet } from '../buffer/Types';
 import { createDecorator, IServiceIdentifier } from './ServiceRegistry';
@@ -93,7 +93,34 @@ export interface ICoreService {
    * @param data The data that is being emitted.
    */
   triggerBinaryEvent(data: string): void;
+
+  /**
+   * Gets whether a paste handler is currently registered.
+   */
+  hasPasteHandler(): boolean;
+
+  /**
+   * Registers the paste handler. Only a single handler may be registered at a
+   * time, registering another while one is active throws.
+   */
+  registerPasteHandler(handler: PasteHandler): IDisposable;
+
+  /**
+   * Queues pasted text. When no paste handler is registered the text is sent
+   * synchronously using the standard paste transformations. When a handler is
+   * registered it is called immediately with the raw text and the resulting text
+   * (or cancellation) is sent in arrival order relative to other user input.
+   */
+  triggerPaste(text: string, onSent?: () => void): void;
 }
+
+/**
+ * Handler called when text is pasted. It receives the raw pasted text and an
+ * `AbortSignal` that is aborted when the approval is no longer relevant. It may
+ * return the text to send, `null` to cancel, or a promise of either. Throwing or
+ * rejecting is treated as cancellation.
+ */
+export type PasteHandler = IPasteHandler;
 
 export const ICharsetService = createDecorator<ICharsetService>('CharsetService');
 export interface ICharsetService {

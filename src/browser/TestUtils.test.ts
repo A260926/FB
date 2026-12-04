@@ -3,7 +3,7 @@
  * @license MIT
  */
 
-import { IDisposable, IMarker, ILinkProvider, IDecorationOptions, IDecoration, IRenderDimensions as IRenderDimensionsApi } from '@xterm/xterm';
+import { IDisposable, IMarker, ILinkProvider, IDecorationOptions, IDecoration, IPasteHandler, IRenderDimensions as IRenderDimensionsApi } from '@xterm/xterm';
 import { ICharacterJoinerService, ICharSizeService, ICoreBrowserService, IMouseService, IRenderService, ISelectionService, IThemeService } from './services/Services';
 import { IRenderDimensions, IRenderer, IRequestRedrawEvent } from './renderer/shared/Types';
 import { IColorSet, ITerminal, ILinkifier2, IBrowser, IViewport, ICompositionHelper, CharacterJoinerHandler, IBufferRange, ReadonlyColorSet, IBufferElementProvider } from './Types';
@@ -88,6 +88,12 @@ export class MockTerminal implements ITerminal {
   public paste(data: string): void {
     throw new Error('Method not implemented.');
   }
+  public hasPasteHandler(): boolean {
+    throw new Error('Method not implemented.');
+  }
+  public triggerPaste(text: string, onSent?: () => void): void {
+    throw new Error('Method not implemented.');
+  }
   public open(parent: HTMLElement): void {
     throw new Error('Method not implemented.');
   }
@@ -113,6 +119,9 @@ export class MockTerminal implements ITerminal {
     throw new Error('Method not implemented.');
   }
   public registerLinkProvider(linkProvider: ILinkProvider): IDisposable {
+    throw new Error('Method not implemented.');
+  }
+  public registerPasteHandler(handler: IPasteHandler): IDisposable {
     throw new Error('Method not implemented.');
   }
   public registerDecoration(decorationOptions: IDecorationOptions): IDecoration | undefined {

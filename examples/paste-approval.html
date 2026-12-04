@@ -1,0 +1,168 @@
+<!doctype html>
+<html>
+  <head>
+    <title>xterm.js paste approval example</title>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="../css/xterm.css" />
+    <style>
+      body {
+        background: #1e1e1e;
+        color: #d4d4d4;
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        padding: 16px;
+      }
+      h1 { font-size: 18px; margin: 0 0 12px; }
+      #layout { display: flex; gap: 16px; flex-wrap: wrap; }
+      #terminal-container { width: 640px; height: 320px; }
+      #sidebar { flex: 1; min-width: 260px; }
+      #pending { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+      .pending-item {
+        background: #2d2d2d;
+        border: 1px solid #3c3c3c;
+        border-radius: 4px;
+        padding: 8px 10px;
+      }
+      .pending-item pre {
+        margin: 0 0 8px;
+        white-space: pre-wrap;
+        word-break: break-all;
+        color: #ce9178;
+      }
+      .pending-item button { margin-right: 8px; }
+      button {
+        background: #0e639c;
+        border: none;
+        border-radius: 3px;
+        color: #fff;
+        cursor: pointer;
+        padding: 5px 12px;
+      }
+      button:hover { background: #1177bb; }
+      button.secondary { background: #3a3a3a; }
+      button.secondary:hover { background: #4a4a4a; }
+      #output {
+        background: #111;
+        border: 1px solid #3c3c3c;
+        border-radius: 4px;
+        color: #4ec9b0;
+        font-family: monospace;
+        font-size: 13px;
+        height: 160px;
+        overflow: auto;
+        padding: 8px;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      #status { color: #9cdcfe; font-size: 13px; margin-bottom: 8px; }
+      .hint { color: #888; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>xterm.js paste approval example</h1>
+    <div id="layout">
+      <div id="terminal-container"></div>
+      <div id="sidebar">
+        <div id="status">No pending pastes</div>
+        <div id="pending"></div>
+        <p class="hint">
+          Paste into the terminal with <kbd>Ctrl+V</kbd> / <kbd>Cmd+V</kbd>, or use the
+          buttons below. Each paste waits for Approve or Cancel and the actual
+          <code>onData</code> order is logged underneath.
+        </p>
+        <button id="paste-a">Queue paste A</button>
+        <button id="paste-b" class="secondary">Queue paste B</button>
+        <button id="reset" class="secondary">Reset terminal</button>
+        <div id="output"></div>
+      </div>
+    </div>
+    <script type="module">
+      import { Terminal } from '../lib/xterm.mjs';
+
+      const term = new Terminal({
+        cols: 80,
+        rows: 18,
+        convertEol: true,
+        allowProposedApi: true,
+        fontSize: 14
+      });
+      term.open(document.getElementById('terminal-container'));
+      term.write('The terminal is ready. Paste something to see the approval flow.\r\n');
+
+      const pendingContainer = document.getElementById('pending');
+      const status = document.getElementById('status');
+      const output = document.getElementById('output');
+
+      /** Pastes waiting for a decision, keyed by the button/dialog element. */
+      const pending = new Map();
+      let nextId = 1;
+
+      function log(text, color) {
+        const line = document.createElement('div');
+        line.textContent = text;
+        if (color) {
+          line.style.color = color;
+        }
+        output.appendChild(line);
+        output.scrollTop = output.scrollHeight;
+      }
+
+      function renderPending() {
+        pendingContainer.textContent = '';
+        for (const [id, entry] of pending) {
+          const item = document.createElement('div');
+          item.className = 'pending-item';
+          const text = document.createElement('pre');
+          text.textContent = `#${id}: ${JSON.stringify(entry.text)}`;
+          const approve = document.createElement('button');
+          approve.textContent = 'Approve';
+          approve.addEventListener('click', () => entry.resolve(entry.text));
+          const cancel = document.createElement('button');
+          cancel.textContent = 'Cancel';
+          cancel.className = 'secondary';
+          cancel.addEventListener('click', () => entry.resolve(null));
+          item.append(text, approve, cancel);
+          pendingContainer.appendChild(item);
+        }
+        status.textContent = pending.size === 0
+          ? 'No pending pastes'
+          : `${pending.size} paste${pending.size === 1 ? '' : 's'} pending approval`;
+      }
+
+      // The paste handler keeps each paste pending until the host confirms it.
+      // Returning null cancels the paste; returning text sends it.
+      term.registerPasteHandler((text, signal) => {
+        return new Promise(resolve => {
+          const id = nextId++;
+          log(`paste #${id} arrived: ${JSON.stringify(text)}`, '#c586c0');
+          signal.addEventListener('abort', () => {
+            if (pending.has(id)) {
+              pending.delete(id);
+              log(`paste #${id} aborted`, '#f48771');
+              renderPending();
+            }
+          });
+          pending.set(id, { text, resolve });
+          renderPending();
+        });
+      });
+
+      // Log the data that is actually sent, in that order.
+      term.onData(data => {
+        log(`onData: ${JSON.stringify(data)}`, '#4ec9b0');
+      });
+
+      document.getElementById('paste-a').addEventListener('click', () => term.paste('paste A\r\n'));
+      document.getElementById('paste-b').addEventListener('click', () => {
+        // Two queued pastes can be pending at once; approval order is up to you.
+        term.paste('paste B\nline 2\n');
+      });
+      document.getElementById('reset').addEventListener('click', () => {
+        term.reset();
+        log('--- terminal reset ---', '#dcdcaa');
+      });
+
+      renderPending();
+    </script>
+  </body>
+</html>

@@ -4,29 +4,13 @@
  */
 
 import { ISelectionService } from './services/Services';
-import { ICoreService, IOptionsService } from '../common/services/Services';
+import { ICoreService } from '../common/services/Services';
+import { prepareTextForTerminal, bracketTextForPaste } from '../common/input/Paste';
 
-/**
- * Prepares text to be pasted into the terminal by normalizing the line endings
- * @param text The pasted text that needs processing before inserting into the terminal
- */
-export function prepareTextForTerminal(text: string): string {
-  return text.replace(/\r?\n/g, '\r');
-}
-
-/**
- * Bracket text for paste, if necessary, as per https://cirw.in/blog/bracketed-paste
- * @param text The pasted text to bracket
- */
-export function bracketTextForPaste(text: string, bracketedPasteMode: boolean): string {
-  if (!bracketedPasteMode) {
-    return text;
-  }
-  // Sanitize pasted text to prevent injected escape sequences (e.g. exiting bracketed paste)
-  // by replacing ESC (\x1b) with its visible representation U+241B (␛).
-  const sanitizedText = text.replace(/\x1b/g, '\u241b');
-  return `\x1b[200~${sanitizedText}\x1b[201~`;
-}
+// Kept exported from here for backwards compatibility of internal imports. The
+// actual implementation lives in common so the terminal can transform pasted
+// text at the moment it is sent.
+export { prepareTextForTerminal, bracketTextForPaste };
 
 /**
  * Binds copy functionality to the given terminal.
@@ -43,19 +27,26 @@ export function copyHandler(ev: ClipboardEvent, selectionService: ISelectionServ
 /**
  * Redirect the clipboard's data to the terminal's input handler.
  */
-export function handlePasteEvent(ev: ClipboardEvent, textarea: HTMLTextAreaElement, coreService: ICoreService, optionsService: IOptionsService): void {
+export function handlePasteEvent(ev: ClipboardEvent, textarea: HTMLTextAreaElement, coreService: ICoreService): void {
   ev.stopPropagation();
   if (ev.clipboardData) {
     const text = ev.clipboardData.getData('text/plain');
-    paste(text, textarea, coreService, optionsService);
+    // When a paste handler is registered the content may be held back while the
+    // host confirms it. Prevent the browser's default insertion so the clipboard
+    // text cannot reach the terminal through the input event unapproved.
+    if (coreService.hasPasteHandler()) {
+      ev.preventDefault();
+    }
+    paste(text, textarea, coreService);
   }
 }
 
-export function paste(text: string, textarea: HTMLTextAreaElement, coreService: ICoreService, optionsService: IOptionsService): void {
-  text = prepareTextForTerminal(text);
-  text = bracketTextForPaste(text, coreService.decPrivateModes.bracketedPasteMode && optionsService.rawOptions.ignoreBracketedPasteMode !== true);
-  coreService.triggerDataEvent(text, true);
-  textarea.value = '';
+export function paste(text: string, textarea: HTMLTextAreaElement | undefined, coreService: ICoreService): void {
+  coreService.triggerPaste(text, () => {
+    if (textarea) {
+      textarea.value = '';
+    }
+  });
 }
 
 /**

@@ -21,7 +21,7 @@
  *   http://linux.die.net/man/7/urxvt
  */
 
-import { IDecoration, IDecorationOptions, IDisposable, ILinkProvider, IMarker, IRenderDimensions as IRenderDimensionsApi } from '@xterm/xterm';
+import { IDecoration, IDecorationOptions, IDisposable, ILinkProvider, IMarker, IPasteHandler, IRenderDimensions as IRenderDimensionsApi } from '@xterm/xterm';
 import { copyHandler, handlePasteEvent, moveTextAreaUnderMouseCursor, paste, rightClickHandler } from './Clipboard';
 import * as Strings from './LocalizableStrings';
 import { OscLinkProvider } from './OscLinkProvider';
@@ -375,7 +375,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
       }
       copyHandler(event, this._selectionService!);
     }));
-    const pasteHandlerWrapper = (event: ClipboardEvent): void => handlePasteEvent(event, this.textarea!, this.coreService, this.optionsService);
+    const pasteHandlerWrapper = (event: ClipboardEvent): void => handlePasteEvent(event, this.textarea!, this.coreService);
     this._register(addDisposableListener(this.textarea!, 'paste', pasteHandlerWrapper));
     this._register(addDisposableListener(this.element!, 'paste', pasteHandlerWrapper));
 
@@ -733,7 +733,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
   }
 
   public paste(data: string): void {
-    paste(data, this.textarea!, this.coreService, this.optionsService);
+    paste(data, this.textarea, this.coreService);
   }
 
   public attachCustomKeyEventHandler(customKeyEventHandler: CustomKeyEventHandler): void {
@@ -746,6 +746,10 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
   public registerLinkProvider(linkProvider: ILinkProvider): IDisposable {
     return this._linkProviderService.registerLinkProvider(linkProvider);
+  }
+
+  public registerPasteHandler(handler: IPasteHandler): IDisposable {
+    return this.coreService.registerPasteHandler(handler);
   }
 
   public registerCharacterJoiner(handler: CharacterJoinerHandler): number {

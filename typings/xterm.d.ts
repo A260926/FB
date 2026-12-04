@@ -21,6 +21,15 @@ declare module '@xterm/xterm' {
   export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'off';
 
   /**
+   * Handler that confirms pasted text before it is sent to the process.
+   *
+   * It receives the raw pasted text and an `AbortSignal` that is aborted when
+   * the approval is no longer relevant. Returning `null` cancels the paste; a
+   * thrown error or a rejected promise is also treated as cancellation.
+   */
+  export type IPasteHandler = (text: string, signal: AbortSignal) => string | null | Promise<string | null>;
+
+  /**
    * An object containing options for the terminal.
    */
   export interface ITerminalOptions {
@@ -1230,6 +1239,30 @@ declare module '@xterm/xterm' {
      * @param linkProvider The link provider to use to detect links.
      */
     registerLinkProvider(linkProvider: ILinkProvider): IDisposable;
+
+    /**
+     * Registers a handler that is asked to confirm pasted content before it is
+     * sent to the process connected to the terminal. While a handler is
+     * registered, both the DOM `paste` event and {@link paste} are routed
+     * through it.
+     *
+     * The handler receives the raw pasted text and an `AbortSignal` that is
+     * aborted when the paste is no longer relevant (the registration is
+     * disposed, or the terminal is reset/disposed). It may return the text to
+     * send, `null` to cancel the paste, or a promise of either. Throwing or
+     * rejecting is treated as cancellation. Only the single handler registered
+     * most recently may exist; registering again while one is active throws an
+     * error. Disposing the returned disposable allows another to be registered.
+     *
+     * Pastes are delivered in arrival order regardless of the order in which
+     * their handlers complete. Text typed while a paste is pending keeps its
+     * actual arrival position in that order, and cancelled pastes merely leave
+     * a skippable slot. Protocol responses, focus reports and binary mouse
+     * events are never blocked by a pending approval.
+     * @param handler The paste handler to use.
+     * @returns An `IDisposable` that unregisters the handler.
+     */
+    registerPasteHandler(handler: IPasteHandler): IDisposable;
 
     /**
      * Registers a character joiner, allowing custom sequences of characters to
