@@ -697,6 +697,19 @@ func (engine *Engine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	c.writermem.reset(w)
 	c.Request = req
 	c.reset()
+	session := newUploadSession(req.Context())
+	c.uploadLifetime = session
+
+	// Ending the session on the deferred path covers normal returns, handler
+	// panics unwinding through ServeHTTP and Abort-terminated requests alike.
+	// HandleContext re-entrancy does not touch the session, so an inner
+	// dispatch never shortens the outer request's borrow lifetime. The local
+	// reference stays valid even if the pooled Context is reset for the next
+	// request before this deferred call runs.
+	defer func() {
+		session.invalidate()
+		session.end()
+	}()
 
 	engine.handleHTTPRequest(c)
 

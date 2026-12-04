@@ -94,6 +94,12 @@ type Context struct {
 	// SameSite allows a server to define a cookie attribute making it impossible for
 	// the browser to send this cookie along with cross-site requests.
 	sameSite http.SameSite
+
+	// uploadLifetime bounds every UploadView borrowed during this request. It is
+	// created by Engine.ServeHTTP and shared with copies made by Context.Copy;
+	// a pooled Context reused for the next request gets a fresh session, so an
+	// old view can never become an entry point into the new request.
+	uploadLifetime *uploadSession
 }
 
 /************************************/
@@ -113,6 +119,9 @@ func (c *Context) reset() {
 	c.queryCache = nil
 	c.formCache = nil
 	c.sameSite = 0
+	// uploadLifetime is intentionally left untouched: Engine.ServeHTTP assigns
+	// a fresh session for every request, and preserving it here lets
+	// HandleContext re-entry share the outer request's borrow lifetime.
 	*c.params = (*c.params)[:0]
 	*c.skippedNodes = (*c.skippedNodes)[:0]
 }
@@ -121,9 +130,10 @@ func (c *Context) reset() {
 // This has to be used when the context has to be passed to a goroutine.
 func (c *Context) Copy() *Context {
 	cp := Context{
-		writermem: c.writermem,
-		Request:   c.Request,
-		engine:    c.engine,
+		writermem:      c.writermem,
+		Request:        c.Request,
+		engine:         c.engine,
+		uploadLifetime: c.uploadLifetime,
 	}
 
 	cp.writermem.ResponseWriter = nil
