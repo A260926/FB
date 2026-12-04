@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -76,6 +77,14 @@ var ExportBuildFuzzArgs = buildFuzzArgs
 var ExportDefaultFuzzJobs = defaultFuzzJobs
 var ExportResolveFuzzJobs = resolveFuzzJobs
 var ExportLineWriterMaxBuf = lineWriterMaxBuf
+
+// ExportStubFuzzCommand routes fuzz command construction through stub — a
+// helper emulating the go tool — until the returned call restores buildFuzzCmd.
+func ExportStubFuzzCommand(stub func(context.Context, FuzzTarget, FuzzRunConfig, time.Duration) *exec.Cmd) (restore func()) {
+	prev := fuzzCommand
+	fuzzCommand = stub
+	return func() { fuzzCommand = prev }
+}
 
 func ExportNewLineWriter(dst io.Writer, label string, mu *sync.Mutex) io.WriteCloser {
 	return newLineWriter(dst, label, mu)

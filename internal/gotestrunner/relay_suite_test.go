@@ -42,6 +42,9 @@ func TestMain(m *testing.M) {
 	if raw := os.Getenv(envRelayRaw); raw != "" {
 		syscall.Exit(relayedSuite(raw, os.Getenv(envRelayStatus), os.Getenv(envRelayHold)))
 	}
+	if os.Getenv(envFuzzHelperScript) != "" {
+		syscall.Exit(fuzzHelperMain())
+	}
 	os.Exit(m.Run())
 }
 

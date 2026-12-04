@@ -301,8 +301,30 @@ func buildFuzzCmd(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, d time.D
 	return cmd
 }
 
+// fuzzCommand builds the command one fuzz target runs as. It is
+// buildFuzzCmd — the `go test -fuzz` construction — and nothing else in
+// production; a test hook replaces it to emulate go's output.
+var fuzzCommand = buildFuzzCmd
+
 // runOneFuzzTarget runs a single target to completion, streaming its output
 // live with a "[<Func>] " prefix, and returns its outcome.
+func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budget time.Duration, out *sync.Mutex) FuzzTargetOutcome { //nolint:gocritic // hugeParam: stable API
+	logf := func(format string, args ...any) {
+		out.Lock()
+		defer out.Unlock()
+		fmt.Fprintf(os.Stderr, "["+t.Func+"] "+format+"\n", args...)
+	}
+	return runFuzzTarget(ctx, t, cfg, budget,
+		newLineWriter(os.Stdout, t.Func, out),
+		newLineWriter(os.Stderr, t.Func, out),
+		logf)
+}
+
+// runFuzzTarget runs a single target to completion and returns its outcome.
+// The subprocess's stdout and stderr stream through stdoutW and stderrW;
+// logf reports the run's own summaries (a nil logf drops them), which is how
+// the batch path prints to the console while a fuzz session's controller
+// stays quiet and delivers the streams as events instead.
 //
 // Output is streamed by assigning a lineWriter directly to cmd.Stdout /
 // cmd.Stderr (rather than reading from cmd.StdoutPipe()/StderrPipe() on a
@@ -315,22 +337,21 @@ func buildFuzzCmd(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, d time.D
 // sees the process exit, silently truncating whatever the reader hadn't
 // drained yet (exactly where a FAIL summary or a crasher path would go
 // missing).
-func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budget time.Duration, out *sync.Mutex) FuzzTargetOutcome { //nolint:gocritic // hugeParam: stable API
+func runFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budget time.Duration, stdoutW, stderrW *lineWriter, logf func(format string, args ...any)) FuzzTargetOutcome { //nolint:gocritic // hugeParam: stable API
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
 	env, never := cfg.Fixtures.Env(t)
 	if never != "" {
-		out.Lock()
-		fmt.Fprintf(os.Stderr, "[%s] FAIL: %s\n", t.Func, never)
-		out.Unlock()
+		logf("FAIL: %s", never)
 		return FuzzTargetOutcome{Func: t.Func, ExitCode: 1}
 	}
 	before := snapshotCrashers(t)
-	cmd := buildFuzzCmd(ctx, t, cfg, budget)
+	cmd := fuzzCommand(ctx, t, cfg, budget)
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
 
-	stdoutW := newLineWriter(os.Stdout, t.Func, out)
-	stderrW := newLineWriter(os.Stderr, t.Func, out)
 	cmd.Stdout = stdoutW
 	cmd.Stderr = stderrW
 
@@ -342,7 +363,7 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 		CtrlC:         true,
 	})
 	if err := mp.Start(); err != nil {
-		fmt.Fprintf(os.Stderr, "[%s] FAIL: %s\n", t.Func, err)
+		logf("FAIL: %s", err)
 		return FuzzTargetOutcome{Func: t.Func, ExitCode: 2}
 	}
 
@@ -364,7 +385,7 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 		// as a verdict it would outrank every real finding.
 		exitCode, how = ExitStatusVerdict(cmd.ProcessState.ExitCode())
 		if how != "" {
-			fmt.Fprintf(os.Stderr, "[%s] fuzz target terminated %s\n", t.Func, how)
+			logf("fuzz target terminated %s", how)
 		}
 	}
 
@@ -382,21 +403,19 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 		EngineDeadline: exitCode == 1 && (stdoutW.deadlineFail || stderrW.deadlineFail),
 	}
 
-	out.Lock()
 	switch {
 	case len(outcome.NewCrashers) > 0:
 		for _, name := range outcome.NewCrashers {
-			fmt.Fprintf(os.Stderr, "[%s] new crasher: %s\n", t.Func, filepath.Join(crasherDir(t), name))
+			logf("new crasher: %s", filepath.Join(crasherDir(t), name))
 		}
-		fmt.Fprintf(os.Stderr, "[%s] inspect it with `gotest fuzz triage`, then `gotest fuzz promote` to keep it as a typed seed\n", t.Func)
+		logf("inspect it with `gotest fuzz triage`, then `gotest fuzz promote` to keep it as a typed seed")
 	case exitCode != 0 && canceled:
-		fmt.Fprintf(os.Stderr, "[%s] stopped: session ended before this target finished (no failures found)\n", t.Func)
+		logf("stopped: session ended before this target finished (no failures found)")
 	case outcome.EngineDeadline:
-		fmt.Fprintf(os.Stderr, "[%s] the engine reported its time running out as a failure (go.dev/issue/75804, fixed in Go 1.27); no input failed\n", t.Func)
+		logf("the engine reported its time running out as a failure (go.dev/issue/75804, fixed in Go 1.27); no input failed")
 	case exitCode != 0:
-		fmt.Fprintf(os.Stderr, "[%s] failing without a new crasher file — a seed or existing corpus entry fails; it reproduces on a regular `gotest` run\n", t.Func)
+		logf("failing without a new crasher file — a seed or existing corpus entry fails; it reproduces on a regular `gotest` run")
 	}
-	out.Unlock()
 
 	return outcome
 }
@@ -409,16 +428,17 @@ func runOneFuzzTarget(ctx context.Context, t FuzzTarget, cfg FuzzRunConfig, budg
 const lineWriterMaxBuf = 1 << 20 // 1MB
 
 // lineWriter is an io.WriteCloser that splits whatever is written to it on
-// '\n', writing each complete line to dst prefixed with "[<label>] ". A
-// trailing, not-yet-terminated line is held in an internal buffer until
-// either the next '\n' arrives or Close flushes it. mu is shared across
-// potentially many concurrently-active lineWriters (a target's stdout and
-// stderr, and other targets running at the same time) so their lines are
-// never interleaved mid-write.
+// '\n' and delivers each complete line through its deliver func — the batch
+// path's delivers it to the console prefixed with "[<label>] ", a fuzz
+// session's as an event of its attempt. A trailing, not-yet-terminated line
+// is held in an internal buffer until either the next '\n' arrives or Close
+// flushes it. mu is shared across potentially many concurrently-active
+// lineWriters (a target's stdout and stderr, and other targets running at
+// the same time) so their deliveries never interleave.
 type lineWriter struct {
-	dst          io.Writer
 	label        string
 	mu           *sync.Mutex
+	deliver      func(payload []byte, continued bool) // called with mu held
 	buf          []byte
 	skipNext     bool         // the line after "To re-run:" is the engine's go test command
 	afterFail    bool         // the previous line was the target's own "--- FAIL:"
@@ -430,8 +450,17 @@ type lineWriter struct {
 // "fuzz: elapsed: 10s, execs: 1407280 (131111/sec), new interesting: 1 (total: 77)".
 var fuzzProgressRe = regexp.MustCompile(`^fuzz: elapsed: .*execs: (\d+) .*new interesting: (\d+)`)
 
+// newLineWriter delivers each line to dst prefixed with "[<label>] ".
 func newLineWriter(dst io.Writer, label string, mu *sync.Mutex) *lineWriter {
-	return &lineWriter{dst: dst, label: label, mu: mu}
+	w := &lineWriter{label: label, mu: mu}
+	w.deliver = func(payload []byte, continued bool) {
+		if continued {
+			fmt.Fprintf(dst, "[%s] (line continued) %s\n", label, payload)
+			return
+		}
+		fmt.Fprintf(dst, "[%s] %s\n", label, payload)
+	}
+	return w
 }
 
 // Write implements io.Writer. It always consumes all of p and never
@@ -475,23 +504,31 @@ func (w *lineWriter) Close() error {
 func (w *lineWriter) emit(line []byte, continued bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if continued {
-		fmt.Fprintf(w.dst, "[%s] (line continued) %s\n", w.label, line)
+	if !w.filter(line, continued) {
 		return
 	}
-	// The engine's re-run advice names a go test command that cannot see a
-	// generated suite target; the crasher hint printed after the run is the
-	// working one. Both advice lines are dropped.
+	w.deliver(line, continued)
+}
+
+// filter updates the writer's engine-line state for line and reports whether
+// the line is delivered at all: the engine's re-run advice names a go test
+// command that cannot see a generated suite target (the crasher hint printed
+// after the run is the working one), so both advice lines are dropped.
+// Forced continuation chunks are delivered as they are.
+func (w *lineWriter) filter(line []byte, continued bool) bool {
+	if continued {
+		return true
+	}
 	trimmed := bytes.TrimSpace(line)
 	if w.skipNext {
 		w.skipNext = false
 		if bytes.HasPrefix(trimmed, []byte("go test -run=")) {
-			return
+			return false
 		}
 	}
 	if bytes.Equal(trimmed, []byte("To re-run:")) {
 		w.skipNext = true
-		return
+		return false
 	}
 	if w.afterFail {
 		w.afterFail = false
@@ -504,5 +541,5 @@ func (w *lineWriter) emit(line []byte, continued bool) {
 		interesting, _ := strconv.Atoi(string(m[2]))
 		w.progress = FuzzProgress{Execs: execs, Interesting: interesting}
 	}
-	fmt.Fprintf(w.dst, "[%s] %s\n", w.label, line)
+	return true
 }
