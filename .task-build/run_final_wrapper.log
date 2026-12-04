@@ -1,0 +1,41 @@
+CASE optics single_interface checks=21
+CASE optics airy_anchors checks=19
+CASE optics phase_transfer_reference checks=56
+CASE optics oblique_polarization checks=49
+CASE optics reverse_asymmetric checks=16
+CASE optics zero_thickness checks=18
+CASE optics split_layer checks=19
+CASE optics thick_stability checks=35
+CASE optics validation_and_copy checks=38
+GROUP optics cases=9 checks=271 COMPLETE
+CASE coherence anchor_modes checks=25
+CASE coherence power_roundtrips checks=25
+CASE coherence hybrid_stack checks=36
+GROUP coherence cases=3 checks=86 COMPLETE
+2 | -1.5, -1.5, -5 || 1.5, 1.5, 0 % x X 0
+CASE transport single_film_merge checks=26
+3 | -3, -2, -7.9 || 6.3, 3, 0 % x X 0
+CASE transport two_film_products checks=35
+2 | -1, -1, -6.5 || 1, 1, 0 % x X 0
+CASE transport back_order checks=25
+3 | -1.5, -1.5, -7 || 1.5, 1.5, 0 % x X 0
+CASE transport occlusion checks=20
+1 | -1, -1, -5 || 1, 1, 0 % x X 0
+3 | -3, -2, -7.9 || 6.3, 3, 0 % x X 0
+2 | -1.5, -1.5, -5 || 1.5, 1.5, 0 % x X 0
+CASE transport budgets checks=36
+2 | -1.5, -1.5, -5 || 1.5, 1.5, 0 % x X 0
+3 | -3, -2, -7.9 || 6.3, 3, 0 % x X 0
+CASE transport wavelength_count checks=23
+2 | -1.5, -1.5, -5 || 1.5, 1.5, 0 % x X 0
+CASE transport interleaved_tracers checks=45
+2 | -30, -30, -6 || 30, 30, 0 % x X 0
+FILM_TGA wrote .task-build/film_preview.tga 96x64 bytes=18450 centerRGB=(0.4107,0.3851,0.5666) edgeRGB=(0.5036,0.3946,0.4866)
+CASE transport render_tga_preview checks=127
+GROUP transport cases=8 checks=337 COMPLETE
+TARGET_COMPLETE cases=20
+2 | -1, -1, -8 || 1, 1, 0 % x X 0
+1 | -1, -1, -1 || 1, 1, 1 % x X 0
+6%12%18%25%31%37%43%50%56%62%68%75%81%87%93%100%Done!
+Rays cast: 192
+RAY_BASELINE_OK sphere=3.999 triangle=7.999 rays=192 center=6,12,25 bytes=594
