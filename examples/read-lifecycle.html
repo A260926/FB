@@ -1,0 +1,126 @@
+<!DOCTYPE HTML>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="utf-8" />
+    <title>jQuery Terminal - read() lifecycle demo</title>
+    <meta name="author" content="Jakub T. Jankiewicz - jcubic&#64;onet.pl"/>
+    <meta name="Description" content="Demo of nested read() sessions and targeted cancelation with AbortController"/>
+    <script src="../js/jquery-1.7.1.min.js"></script>
+    <script src="../js/jquery.terminal-src.js"></script>
+    <link href="../css/jquery.terminal.css" rel="stylesheet"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"/>
+    <style>
+      body {
+        margin: 0;
+        background: #000;
+      }
+      #toolbar {
+        position: fixed;
+        top: 10px;
+        right: 10px;
+        z-index: 10;
+      }
+      #toolbar button {
+        margin-left: 5px;
+        cursor: pointer;
+      }
+      #toolbar button:disabled {
+        cursor: default;
+        opacity: 0.4;
+      }
+    </style>
+  </head>
+<body>
+  <div id="toolbar">
+    <button id="cancel-outer" disabled>abort outer</button>
+    <button id="cancel-inner" disabled>abort inner</button>
+  </div>
+<script>
+/* global jQuery, AbortController */
+jQuery(function($) {
+    // AbortController of each pending stacked read(), the buttons above
+    // abort exactly one of them without touching the other
+    var controllers = {
+        outer: null,
+        inner: null
+    };
+    function set_controller(name, controller) {
+        controllers[name] = controller;
+        $('#cancel-' + name).prop('disabled', !controller);
+    }
+    $('#cancel-outer, #cancel-inner').click(function() {
+        var name = this.id.replace('cancel-', '');
+        if (controllers[name]) {
+            controllers[name].abort();
+        }
+    });
+    $('body').terminal({
+        help: function() {
+            this.echo(
+                'available commands:\n' +
+                '  wizard - nested questions, each read() start when the\n' +
+                '           previous one is done\n' +
+                '  stack  - two independent read() sessions stacked on the\n' +
+                '           interpreter stack, abort them with the buttons\n' +
+                '           in the top right corner\n' +
+                'CTRL+D cancel all pending read()'
+            );
+        },
+        wizard: function() {
+            // nested questions: the next read() is started when the previous
+            // one is resolved, the finished read must not pop the new one
+            var term = this;
+            var answers = {};
+            term.read('name: ').then(function(name) {
+                answers.name = name;
+                return term.read('email: ');
+            }).then(function(email) {
+                answers.email = email;
+                return term.read('age: ');
+            }).then(function(age) {
+                answers.age = age;
+                term.echo('hello ' + answers.name +
+                          ' <' + answers.email + '> age ' + answers.age);
+            }, function() {
+                term.error('wizard cancelled');
+            });
+        },
+        stack: function() {
+            // two read() sessions stacked on the interpreter stack, each
+            // with its own AbortSignal so it can be cancelled separately
+            var term = this;
+            set_controller('outer', new AbortController());
+            set_controller('inner', new AbortController());
+            term.echo('two questions are pending, answer them or abort ' +
+                      'each one with the buttons in the top right corner');
+            term.read('outer: ', {
+                signal: controllers.outer.signal,
+                success: function(value) {
+                    term.echo('outer got: ' + value);
+                    set_controller('outer', null);
+                },
+                cancel: function() {
+                    term.error('outer cancelled');
+                    set_controller('outer', null);
+                }
+            });
+            term.read('inner: ', {
+                signal: controllers.inner.signal,
+                success: function(value) {
+                    term.echo('inner got: ' + value);
+                    set_controller('inner', null);
+                },
+                cancel: function() {
+                    term.error('inner cancelled');
+                    set_controller('inner', null);
+                }
+            });
+        }
+    }, {
+        prompt: '$ ',
+        greetings: 'read() lifecycle demo - type "help" for commands\n'
+    });
+});
+</script>
+</body>
+</html>

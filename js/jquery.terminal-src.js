@@ -1639,6 +1639,13 @@
                     return value;
                 }
             },
+            remove: function(value) {
+                var index = $.inArray(value, data);
+                if (index !== -1) {
+                    data = data.slice(0, index).concat(data.slice(index + 1));
+                    return value;
+                }
+            },
             push: function(value) {
                 data = data.concat([value]);
                 return value;
@@ -12190,21 +12197,144 @@
                 force_awake = true;
                 var defer = jQuery.Deferred();
                 if (options.signal.aborted) {
-                    defer.reject();
+                    defer.reject(options.signal.reason);
                     return defer.promise();
                 }
-                self.push(function(string) {
+                // -------------------------------------------------------------
+                // :: each read() call creates a session bound to its own
+                // :: interpreter frame on the stack, every path that ends the
+                // :: input (submit, signal abort, CTRL+D, host pop() and
+                // :: destroy()) settles the session exactly once and removes
+                // :: only the frame that belongs to it
+                // -------------------------------------------------------------
+                var session = {
+                    settled: false, // promise resolved or rejected
+                    detached: false, // frame removed from interpreter stack
+                    frame: null, // interpreter object that belong to this session
+                    history_enabled: command_line.history().enabled()
+                };
+                function abort_error() {
+                    var error = new Error(strings().abortError);
+                    error.name = 'AbortError';
+                    return error;
+                }
+                if (destroying) {
+                    defer.reject(abort_error());
+                    return defer.promise();
+                }
+                read_sessions.push(session);
+                // -------------------------------------------------------------
+                // :: detach the session from the terminal, it can no longer
+                // :: be aborted and it no longer belong to this terminal
+                // -------------------------------------------------------------
+                function unsubscribe() {
+                    var index = $.inArray(session, read_sessions);
+                    if (index !== -1) {
+                        read_sessions.splice(index, 1);
+                    }
+                    options.signal.removeEventListener('abort', abort_handler);
+                }
+                // -------------------------------------------------------------
+                // :: restore history of the interpreter we return to, if it
+                // :: don't define its own history setting restore the state
+                // :: from before this read() call
+                // -------------------------------------------------------------
+                function restore_history() {
+                    var top = interpreters.top();
+                    if (top && typeof top.history === 'undefined' &&
+                        command_line.history().enabled() !== session.history_enabled) {
+                        command_line.history().toggle(session.history_enabled);
+                    }
+                }
+                // -------------------------------------------------------------
+                // :: remove the frame of this session from the interpreter
+                // :: stack, no matter where on the stack the frame is located,
+                // :: frames of other sessions and interpreters stay intact
+                // -------------------------------------------------------------
+                function detach_frame() {
+                    if (session.detached || !session.frame) {
+                        // when there is no frame yet (push wait in the command
+                        // queue) the frame is removed by onStart instead
+                        return;
+                    }
+                    session.detached = true;
+                    if (interpreters.top() === session.frame) {
+                        // pop restore prompt, mask and keymap of the
+                        // interpreter we return to
+                        self.pop();
+                        restore_history();
+                    } else {
+                        // pending read below other interpreters, the top
+                        // interpreter keeps its prompt, mask and history
+                        interpreters.remove(session.frame);
+                    }
+                }
+                // -------------------------------------------------------------
+                // :: mark the session as ended, return false if it was already
+                // :: ended by another path so each session ends exactly once
+                // -------------------------------------------------------------
+                function settle() {
+                    if (session.settled) {
+                        return false;
+                    }
+                    session.settled = true;
+                    unsubscribe();
+                    return true;
+                }
+                // -------------------------------------------------------------
+                // :: the frame is gone and the state is stable before user
+                // :: callbacks are called, so they can safely read(), push(),
+                // :: pop(), abort() or destroy() the terminal
+                // -------------------------------------------------------------
+                function submit(string) {
+                    if (!settle()) {
+                        return;
+                    }
+                    detach_frame();
                     defer.resolve(string);
                     if (is_function(options.success)) {
                         options.success(string);
                     }
-                    exit();
+                }
+                function cancel_read(reason) {
+                    if (!settle()) {
+                        return;
+                    }
+                    detach_frame();
+                    defer.reject(reason);
+                    if (is_function(options.cancel)) {
+                        options.cancel();
+                    }
+                }
+                function abort_handler() {
+                    cancel_read(options.signal.reason);
+                }
+                // used by destroy() to cancel pending read of this terminal
+                session.cancel = function() {
+                    cancel_read(abort_error());
+                };
+                self.push(function(string) {
+                    submit(string);
                 }, {
                     name: 'read',
                     history: false,
                     prompt: message || '',
                     onStart: function() {
-                        options.signal.addEventListener('abort', abort_handler);
+                        // remember the frame so the session can remove exactly
+                        // it and not the interpreter that happen to be on top
+                        session.frame = interpreters.top();
+                        if (session.settled) {
+                            // the session ended before the frame was pushed
+                            detach_frame();
+                        } else {
+                            options.signal.addEventListener('abort', abort_handler);
+                        }
+                    },
+                    onExit: function() {
+                        // host pop() removed the frame, treat it as cancel
+                        session.detached = true;
+                        restore_history();
+                        cancel_read(abort_error());
                     },
                     keymap: {
                         'CTRL+D': function() {
@@ -12213,22 +12343,6 @@
                         }
                     }
                 });
-                function reject(value) {
-                    defer.reject(value);
-                    if (is_function(options.cancel)) {
-                        options.cancel();
-                    }
-                }
-                function exit() {
-                    self.pop();
-                    if (settings.history) {
-                        command_line.history().enable();
-                    }
-                }
-                function abort_handler() {
-                    exit();
-                    reject(options.signal.reason);
-                }
                 if (settings.history) {
                     command_line.history().disable();
                 }
@@ -12476,6 +12590,17 @@
             // -------------------------------------------------------------
             destroy: function() {
                 when_ready(function ready() {
+                    // user callback called below can destroy the terminal
+                    // again, the second call should not destroy it twice
+                    if (defunct || destroying) {
+                        return;
+                    }
+                    destroying = true;
+                    // cancel all pending read() of this terminal, other
+                    // terminals keep their own pending read() sessions
+                    read_sessions.slice().forEach(function(session) {
+                        session.cancel();
+                    });
                     command_line.destroy().remove();
                     self.resizer('unbind');
                     self.touch_scroll('unbind');
@@ -12736,6 +12861,8 @@
         var paused = false;
         var autologin = true; // set to false if onBeforeLogin return false
         var interpreters;
+        var read_sessions = []; // pending read() sessions of this terminal
+        var destroying = false; // true while destroy() is tearing down
         var command_line;
         var old_enabled;
         var virtual_filler;
