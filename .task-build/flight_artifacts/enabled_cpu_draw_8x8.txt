@@ -1,0 +1,2 @@
+# flight enabled threaded DrawTest 8x8 sigma=1.5 albedo=(.7,.8,.9) boxes=2
+rays=7198 linear_sum=27.33245851

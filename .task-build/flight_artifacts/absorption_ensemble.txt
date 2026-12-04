@@ -1,0 +1,5 @@
+# Pure absorption (albedo=0) single box chord d=2 sigma=1
+law=SurfaceOrigin analytic_Su(d)=0.270670566473
+real_trace_n=4000 pass_fraction=0.2685 mean_ratio=0.268499991617
+independent_mt_n=20000 mean=0.275
+real_z_vs_analytic=-0.308973121114

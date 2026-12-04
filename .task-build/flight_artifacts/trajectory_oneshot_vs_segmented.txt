@@ -1,0 +1,11 @@
+# One-shot production step vs independent segment-by-segment carry
+# ray origin=(-1,0,0) dir=(1,0,0) sigma=1 seed=458405604
+event=0 seg=0 t0=1 t1=2 len=1 budgetBefore=1.85599696314
+event=0 seg=1 t0=4 t1=5 len=1 budgetBefore=0.855996963135
+event=0 kind=1 origin=0 uRaw=0.698659539223 u=0.698659539223 freePath=1.85599696314 mediumLength=2 consumed=1.85599696314 t=4.85599696314 pos=(3.85599708557,0,0)
+  segmented: segHit=1 t=4.85599696314 oneshotSegmentMatchErr=0
+event=1 seg=0 t0=0 t1=0.168784806651 len=0.168784806651 budgetBefore=1.16064170049
+event=1 kind=2 origin=1 uRaw=0.323103189468 u=0.323103189468 freePath=1.16064170049 mediumLength=0.168784806651 consumed=0.168784806651 t=10000000 pos=(8531750,-400323.28125,5200870)
+  segmented: segHit=-1 t=10000000 oneshotSegmentMatchErr=0
+maxOneshotSegmentedTError=0 (limit 2e-5)
+traceColor=(0.0900000036,0.126000002,0.180000007)

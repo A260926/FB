@@ -1,0 +1,49 @@
+FLIGHT_API_CONSUMER_COMPLETE
+clang++: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated [-Wdeprecated]
+FLIGHT_LAWS survival formula checks done
+CASE laws survival_formulas checks=84
+FLIGHT_LAWS quantile roundtrip ok qCollisionMedian=1.678346990 qSurfaceMedian=1.146193221
+CASE laws quantile_cdf_roundtrip checks=3836
+FLIGHT_LAWS integral origin=0 sigma=1.0 mass=1.0000000000 mean=1.500000(ana 1.500000) m2=4.000000(ana 4.000000)
+FLIGHT_LAWS integral origin=0 sigma=2.0 mass=1.0000000000 mean=0.750000(ana 0.750000) m2=1.000000(ana 1.000000)
+FLIGHT_LAWS integral origin=1 sigma=1.0 mass=1.0000000000 mean=2.000000(ana 2.000000) m2=6.000000(ana 6.000000)
+FLIGHT_LAWS integral origin=1 sigma=2.0 mass=1.0000000000 mean=1.000000(ana 1.000000) m2=1.500000(ana 1.500000)
+CASE laws distribution_integral_moments checks=28
+CASE laws config_validation checks=32
+GROUP laws cases=4 checks=3980 COMPLETE
+CASE segments single_chord_and_inside checks=12
+CASE segments parallel_and_boundary checks=10
+CASE segments reverse_and_ordering checks=7
+CASE segments two_boxes_same_freepath checks=18
+CASE segments overlap_dedup checks=11
+CASE segments entity_tie_priority checks=9
+GROUP segments cases=6 checks=67 COMPLETE
+FLIGHT_DISABLED_DRAW pixels=192 rays=3830 linear_sum=630.087393368 (baseline rays=3830 sum=630.087393368)
+CASE transport disabled_draw_parity checks=580
+FLIGHT_ENABLED_DRAW_THREADED pixels=64 rays=7198 linear_sum=27.332459
+CASE transport enabled_draw_threaded checks=260
+FLIGHT_REF absorption REAL n=4000 pass=0.268500 meanRatio=0.268500 analytic_Su2=0.2706706 se=0.007025 z=-0.31 exactWiring=4000
+FLIGHT_REF absorption INDEPENDENT n=20000 mean=0.275000 analytic=0.2706706 se=0.003157 err_sigma=1.37
+CASE transport absorption_analytic checks=16005
+FLIGHT_REF lawstart origin=0 n=3000 pass=0.270000 analytic=0.2706706 se=0.008112 z=-0.08
+FLIGHT_REF lawstart origin=1 n=3000 pass=0.411333 analytic=0.4060058 se=0.008966 z=0.59
+CASE transport surface_vs_collision_laws checks=6006
+FLIGHT_REF multiscatter REAL mean=(0.08165,0.11431,0.16331) se=(0.00141,0.00197,0.00282)
+FLIGHT_REF multiscatter INDEP mean=(0.08187,0.11462,0.16375) se=(0.00054,0.00076,0.00109) avgCollisions=1.718
+CASE transport multi_scatter_constant_sky checks=2406
+FLIGHT_DEPTH_CUTOFF color=(0.000000,0.000000,0.000000) rays=11 starts=11 collisions=11 events=11
+CASE transport depth_cutoff checks=38
+FLIGHT_LIGHT surface-Su exact dMed=1.744493 T=0.9131811 expected=(0.45219,0.90438,1.80875) got=(0.45219,0.90438,1.80875)
+CASE transport light_surface_su_exact checks=57
+FLIGHT_LIGHT volume-Sc exact dMed=1.327318 TSc=0.9919332 TSu=0.9338166 expected=(0.72801,1.45601,2.91203) got=(0.72801,1.45601,2.91203)
+CASE transport light_volume_sc_phase checks=41
+FLIGHT_OCCLUSION blocked light term zero for 16 fixed seeds
+CASE transport occlusion_blocks_light checks=57
+FLIGHT_EMISSION direct-hit color=(30.1200,25.1680,15.2400) rays=2
+FLIGHT_EMISSION receiver+light traces with blue>1.0: 64/64
+CASE transport emission_attribution_light checks=197
+FLIGHT_TRAJECTORY events=2 maxSegmentCarryErr=0.000e+00 artifact=.task-build/flight_artifacts/trajectory_oneshot_vs_segmented.txt
+CASE transport trajectory_oneshot_segmented checks=16
+GROUP transport cases=11 checks=25663 COMPLETE
+TARGET_COMPLETE cases=21
+CPU_BASELINE_COMPLETE pixels=192 rays=3830 linear_sum=630.087393368
