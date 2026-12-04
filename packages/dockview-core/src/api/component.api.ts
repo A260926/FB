@@ -1,4 +1,5 @@
 import {
+    AddPopoutGroupsOptions,
     DockviewMaximizedGroupChanged,
     FloatingGroupOptions,
     IDockviewComponent,
@@ -925,6 +926,26 @@ export class DockviewApi implements CommonApi<SerializedDockview> {
         }
     ): Promise<boolean> {
         return this.component.addPopoutGroup(item, options);
+    }
+
+    /**
+     * Expand several selected groups into independent popout windows as one
+     * atomic batch.
+     *
+     * All windows are opened synchronously; the groups are migrated together
+     * only after every window has loaded. Returns `true` on success. Invalid
+     * input (empty arrays resolve to `true`; duplicates, groups from another
+     * Dockview instance or already-popped groups) resolves to `false` without
+     * opening windows. A blocked window, load error, early close, timeout
+     * (`timeoutMs`, default `5000`), aborted `signal` or a mutation of a
+     * selected group while waiting resolves to `false`, closes every window
+     * opened by the batch and leaves the groups in place.
+     */
+    addPopoutGroups(
+        groups: DockviewGroupPanel[],
+        options?: AddPopoutGroupsOptions
+    ): Promise<boolean> {
+        return this.component.addPopoutGroups(groups, options);
     }
 
     updateOptions(options: Partial<DockviewComponentOptions>) {

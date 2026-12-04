@@ -77,6 +77,13 @@ import {
     OverlayRenderContainer,
 } from '../overlay/overlayRenderContainer';
 import { PopoutWindow } from '../popoutWindow';
+import {
+    PopoutGroupsBatchCoordinator,
+} from './popoutGroupsBatch';
+import type {
+    CommitPopoutGroupParams,
+    PopoutGroupWindowHandle,
+} from './popoutGroupsBatch';
 import { StrictEventsSequencing } from './strictEventsSequencing';
 import { PopupService } from './components/popupService';
 import { DropTargetAnchorContainer } from '../dnd/dropTargetAnchorContainer';
@@ -121,6 +128,26 @@ export interface DockviewPopoutGroupOptions {
     onDidOpen?: (event: { id: string; window: Window }) => void;
     onWillClose?: (event: { id: string; window: Window }) => void;
     overridePopoutGroup?: DockviewGroupPanel;
+}
+
+/**
+ * Options for {@link DockviewComponent.addPopoutGroups}.
+ */
+export interface AddPopoutGroupsOptions {
+    /**
+     * An `AbortSignal` that cancels the batch while the popout windows are
+     * still loading. When aborted the call resolves to `false` and every
+     * window opened by the batch is closed.
+     */
+    signal?: AbortSignal;
+    /**
+     * Maximum time in milliseconds to wait for every popout window to finish
+     * loading. If the limit is reached the batch fails, all opened windows are
+     * closed and the groups remain in their original location.
+     *
+     * Defaults to `5000` milliseconds.
+     */
+    timeoutMs?: number;
 }
 
 export interface PanelReference {
@@ -268,6 +295,10 @@ export interface IDockviewComponent extends IBaseGrid<DockviewGroupPanel> {
             onWillClose?: (event: { id: string; window: Window }) => void;
         }
     ): Promise<boolean>;
+    addPopoutGroups(
+        groups: DockviewGroupPanel[],
+        options?: AddPopoutGroupsOptions
+    ): Promise<boolean>;
     fromJSON(data: any, options?: { reuseExistingPanels: boolean }): void;
 }
 
@@ -355,6 +386,12 @@ export class DockviewComponent
     }[] = [];
     private readonly _rootDropTarget: Droptarget;
     private _popoutRestorationPromise: Promise<void> = Promise.resolve();
+
+    /**
+     * The single in-flight {@link addPopoutGroups} batch for this instance.
+     * A second batch call while this is unsettled resolves to `false`.
+     */
+    private _activePopoutBatch: PopoutGroupsBatchCoordinator | null = null;
 
     private readonly _onDidRemoveGroup = new Emitter<DockviewGroupPanel>();
     readonly onDidRemoveGroup: Event<DockviewGroupPanel> =
@@ -688,10 +725,40 @@ export class DockviewComponent
             return this.addPopoutGroup(itemToPopout.group, options);
         }
 
+        const handle = this.createPopoutGroupWindow(itemToPopout, options);
+
+        return handle.openPromise
+            .then((popoutContainer) =>
+                this.commitPopoutGroupWindow({
+                    itemToPopout,
+                    options,
+                    groupId: handle.groupId,
+                    popoutWindow: handle.popoutWindow,
+                    popoutWindowDisposable: handle.popoutWindowDisposable,
+                    popoutContainer,
+                })
+            )
+            .catch((err) => {
+                console.error('dockview: failed to create popout.', err);
+                return false;
+            });
+    }
+
+    /**
+     * Creates the popout window for a group/panel and opens it synchronously.
+     * The group migration is deferred to {@link commitPopoutGroupWindow} so
+     * that a batch can open every window before any group is migrated.
+     *
+     * @internal
+     */
+    createPopoutGroupWindow(
+        itemToPopout: DockviewPanel | DockviewGroupPanel,
+        options?: DockviewPopoutGroupOptions
+    ): PopoutGroupWindowHandle {
         const theme = getDockviewTheme(this.gridview.element);
         const element = this.element;
 
-        function getBox(): Box {
+        const getBox = (): Box => {
             if (options?.position) {
                 return options.position;
             }
@@ -704,14 +771,14 @@ export class DockviewComponent
                 return itemToPopout.group.element.getBoundingClientRect();
             }
             return element.getBoundingClientRect();
-        }
+        };
 
         const box: Box = getBox();
 
         const groupId =
             options?.overridePopoutGroup?.id ?? this.getNextGroupId();
 
-        const _window = new PopoutWindow(
+        const popoutWindow = new PopoutWindow(
             `${this.id}-${groupId}`, // unique id
             theme ?? '',
             {
@@ -729,58 +796,251 @@ export class DockviewComponent
         );
 
         const popoutWindowDisposable = new CompositeDisposable(
-            _window,
-            _window.onDidClose(() => {
+            popoutWindow,
+            popoutWindow.onDidClose(() => {
                 popoutWindowDisposable.dispose();
             })
         );
 
-        return _window
-            .open()
-            .then((popoutContainer) => {
-                if (_window.isDisposed) {
-                    return false;
+        const openPromise = popoutWindow.open();
+
+        return {
+            groupId,
+            popoutWindow,
+            popoutWindowDisposable,
+            openPromise,
+        };
+    }
+
+    /**
+     * Migrates a group into an already-loaded popout window and wires up the
+     * existing close/return-to-dock lifecycle. Shared by the single-group
+     * {@link addPopoutGroup} flow and the atomic {@link addPopoutGroups} batch.
+     *
+     * @internal
+     */
+    commitPopoutGroupWindow(params: CommitPopoutGroupParams): boolean {
+        const {
+            itemToPopout,
+            options,
+            groupId,
+            popoutWindow: _window,
+            popoutWindowDisposable,
+            popoutContainer,
+        } = params;
+
+        if (_window.isDisposed) {
+            return false;
+        }
+
+        const referenceGroup = options?.referenceGroup
+            ? options.referenceGroup
+            : itemToPopout instanceof DockviewPanel
+            ? itemToPopout.group
+            : itemToPopout;
+
+        const referenceLocation = itemToPopout.api.location.type;
+
+        /**
+         * The group that is being added doesn't already exist within the DOM, the most likely occurrence
+         * of this case is when being called from the `fromJSON(...)` method
+         */
+        const isGroupAddedToDom =
+            referenceGroup.element.parentElement !== null;
+
+        let group: DockviewGroupPanel;
+
+        if (!isGroupAddedToDom) {
+            group = referenceGroup;
+        } else if (options?.overridePopoutGroup) {
+            group = options.overridePopoutGroup;
+        } else {
+            group = this.createGroup({ id: groupId });
+
+            if (popoutContainer) {
+                this._onDidAddGroup.fire(group);
+            }
+        }
+
+        if (popoutContainer === null) {
+            console.error(
+                'dockview: failed to create popout. perhaps you need to allow pop-ups for this website'
+            );
+
+            popoutWindowDisposable.dispose();
+            this._onDidOpenPopoutWindowFail.fire();
+
+            // if the popout window was blocked, we need to move the group back to the reference group
+            // and set it to visible
+            this.movingLock(() =>
+                moveGroupWithoutDestroying({
+                    from: group,
+                    to: referenceGroup,
+                })
+            );
+
+            if (!referenceGroup.api.isVisible) {
+                referenceGroup.api.setVisible(true);
+            }
+
+            return false;
+        }
+
+        const gready = document.createElement('div');
+        gready.className = 'dv-overlay-render-container';
+
+        const overlayRenderContainer = new OverlayRenderContainer(
+            gready,
+            this
+        );
+
+        group.model.renderContainer = overlayRenderContainer;
+        group.layout(
+            _window.window!.innerWidth,
+            _window.window!.innerHeight
+        );
+
+        let floatingBox: AnchoredBox | undefined;
+
+        if (!options?.overridePopoutGroup && isGroupAddedToDom) {
+            if (itemToPopout instanceof DockviewPanel) {
+                this.movingLock(() => {
+                    const panel =
+                        referenceGroup.model.removePanel(itemToPopout);
+                    group.model.openPanel(panel);
+                });
+            } else {
+                this.movingLock(() =>
+                    moveGroupWithoutDestroying({
+                        from: referenceGroup,
+                        to: group,
+                    })
+                );
+
+                switch (referenceLocation) {
+                    case 'grid':
+                        referenceGroup.api.setVisible(false);
+                        break;
+                    case 'floating':
+                    case 'popout':
+                        floatingBox = this._floatingGroups
+                            .find(
+                                (value) =>
+                                    value.group.api.id ===
+                                    itemToPopout.api.id
+                            )
+                            ?.overlay.toJSON();
+
+                        this.removeGroup(referenceGroup);
+
+                        break;
                 }
+            }
+        }
 
-                const referenceGroup = options?.referenceGroup
-                    ? options.referenceGroup
-                    : itemToPopout instanceof DockviewPanel
-                    ? itemToPopout.group
-                    : itemToPopout;
+        popoutContainer.classList.add('dv-dockview');
+        popoutContainer.style.overflow = 'hidden';
+        popoutContainer.appendChild(gready);
 
-                const referenceLocation = itemToPopout.api.location.type;
+        popoutContainer.appendChild(group.element);
 
-                /**
-                 * The group that is being added doesn't already exist within the DOM, the most likely occurrence
-                 * of this case is when being called from the `fromJSON(...)` method
-                 */
-                const isGroupAddedToDom =
-                    referenceGroup.element.parentElement !== null;
+        const anchor = document.createElement('div');
+        const dropTargetContainer = new DropTargetAnchorContainer(
+            anchor,
+            { disabled: this.rootDropTargetContainer.disabled }
+        );
+        popoutContainer.appendChild(anchor);
 
-                let group: DockviewGroupPanel;
+        group.model.dropTargetContainer = dropTargetContainer;
 
-                if (!isGroupAddedToDom) {
-                    group = referenceGroup;
-                } else if (options?.overridePopoutGroup) {
-                    group = options.overridePopoutGroup;
-                } else {
-                    group = this.createGroup({ id: groupId });
+        group.model.location = {
+            type: 'popout',
+            getWindow: () => _window.window!,
+            popoutUrl: options?.popoutUrl,
+        };
 
-                    if (popoutContainer) {
-                        this._onDidAddGroup.fire(group);
-                    }
+        if (
+            isGroupAddedToDom &&
+            itemToPopout.api.location.type === 'grid'
+        ) {
+            itemToPopout.api.setVisible(false);
+        }
+
+        this.doSetGroupAndPanelActive(group);
+
+        popoutWindowDisposable.addDisposables(
+            group.api.onDidActiveChange((event) => {
+                if (event.isActive) {
+                    _window.window?.focus();
                 }
+            }),
+            group.api.onWillFocus(() => {
+                _window.window?.focus();
+            })
+        );
 
-                if (popoutContainer === null) {
-                    console.error(
-                        'dockview: failed to create popout. perhaps you need to allow pop-ups for this website'
-                    );
+        let returnedGroup: DockviewGroupPanel | undefined;
 
+        const isValidReferenceGroup =
+            isGroupAddedToDom &&
+            referenceGroup &&
+            this.getPanel(referenceGroup.id);
+
+        const value = {
+            window: _window,
+            popoutGroup: group,
+            referenceGroup: isValidReferenceGroup
+                ? referenceGroup.id
+                : undefined,
+            disposable: {
+                dispose: () => {
                     popoutWindowDisposable.dispose();
-                    this._onDidOpenPopoutWindowFail.fire();
+                    return returnedGroup;
+                },
+            },
+        };
 
-                    // if the popout window was blocked, we need to move the group back to the reference group
-                    // and set it to visible
+        const _onDidWindowPositionChange = onDidWindowMoveEnd(
+            _window.window!
+        );
+
+        popoutWindowDisposable.addDisposables(
+            _onDidWindowPositionChange,
+            onDidWindowResizeEnd(_window.window!, () => {
+                this._onDidPopoutGroupSizeChange.fire({
+                    width: _window.window!.innerWidth,
+                    height: _window.window!.innerHeight,
+                    group,
+                });
+            }),
+            _onDidWindowPositionChange.event(() => {
+                this._onDidPopoutGroupPositionChange.fire({
+                    screenX: _window.window!.screenX,
+                    screenY: _window.window!.screenX,
+                    group,
+                });
+            }),
+            /**
+             * ResizeObserver seems slow here, I do not know why but we don't need it
+             * since we can reply on the window resize event as we will occupy the full
+             * window dimensions
+             */
+            addDisposableListener(_window.window!, 'resize', () => {
+                group.layout(
+                    _window.window!.innerWidth,
+                    _window.window!.innerHeight
+                );
+            }),
+            overlayRenderContainer,
+            Disposable.from(() => {
+                if (this.isDisposed) {
+                    return; // cleanup may run after instance is disposed
+                }
+
+                if (
+                    isGroupAddedToDom &&
+                    this.getPanel(referenceGroup.id)
+                ) {
                     this.movingLock(() =>
                         moveGroupWithoutDestroying({
                             from: group,
@@ -792,235 +1052,164 @@ export class DockviewComponent
                         referenceGroup.api.setVisible(true);
                     }
 
-                    return false;
-                }
+                    if (this.getPanel(group.id)) {
+                        this.doRemoveGroup(group, {
+                            skipPopoutAssociated: true,
+                        });
+                    }
+                } else if (this.getPanel(group.id)) {
+                    group.model.renderContainer =
+                        this.overlayRenderContainer;
+                    group.model.dropTargetContainer =
+                        this.rootDropTargetContainer;
+                    returnedGroup = group;
 
-                const gready = document.createElement('div');
-                gready.className = 'dv-overlay-render-container';
+                    const alreadyRemoved = !this._popoutGroups.find(
+                        (p) => p.popoutGroup === group
+                    );
 
-                const overlayRenderContainer = new OverlayRenderContainer(
-                    gready,
-                    this
-                );
+                    if (alreadyRemoved) {
+                        /**
+                         * If this popout group was explicitly removed then we shouldn't run the additional
+                         * steps. To tell if the running of this disposable is the result of this popout group
+                         * being explicitly removed we can check if this popout group is still referenced in
+                         * the `this._popoutGroups` list.
+                         */
+                        return;
+                    }
 
-                group.model.renderContainer = overlayRenderContainer;
-                group.layout(
-                    _window.window!.innerWidth,
-                    _window.window!.innerHeight
-                );
-
-                let floatingBox: AnchoredBox | undefined;
-
-                if (!options?.overridePopoutGroup && isGroupAddedToDom) {
-                    if (itemToPopout instanceof DockviewPanel) {
-                        this.movingLock(() => {
-                            const panel =
-                                referenceGroup.model.removePanel(itemToPopout);
-                            group.model.openPanel(panel);
+                    if (floatingBox) {
+                        this.addFloatingGroup(group, {
+                            height: floatingBox.height,
+                            width: floatingBox.width,
+                            position: floatingBox,
                         });
                     } else {
-                        this.movingLock(() =>
-                            moveGroupWithoutDestroying({
-                                from: referenceGroup,
-                                to: group,
-                            })
-                        );
+                        this.doRemoveGroup(group, {
+                            skipDispose: true,
+                            skipActive: true,
+                            skipPopoutReturn: true,
+                        });
 
-                        switch (referenceLocation) {
-                            case 'grid':
-                                referenceGroup.api.setVisible(false);
-                                break;
-                            case 'floating':
-                            case 'popout':
-                                floatingBox = this._floatingGroups
-                                    .find(
-                                        (value) =>
-                                            value.group.api.id ===
-                                            itemToPopout.api.id
-                                    )
-                                    ?.overlay.toJSON();
+                        group.model.location = { type: 'grid' };
 
-                                this.removeGroup(referenceGroup);
-
-                                break;
-                        }
+                        this.movingLock(() => {
+                            // suppress group add events since the group already exists
+                            this.doAddGroup(group, [0]);
+                        });
                     }
+                    this.doSetGroupAndPanelActive(group);
                 }
-
-                popoutContainer.classList.add('dv-dockview');
-                popoutContainer.style.overflow = 'hidden';
-                popoutContainer.appendChild(gready);
-
-                popoutContainer.appendChild(group.element);
-
-                const anchor = document.createElement('div');
-                const dropTargetContainer = new DropTargetAnchorContainer(
-                    anchor,
-                    { disabled: this.rootDropTargetContainer.disabled }
-                );
-                popoutContainer.appendChild(anchor);
-
-                group.model.dropTargetContainer = dropTargetContainer;
-
-                group.model.location = {
-                    type: 'popout',
-                    getWindow: () => _window.window!,
-                    popoutUrl: options?.popoutUrl,
-                };
-
-                if (
-                    isGroupAddedToDom &&
-                    itemToPopout.api.location.type === 'grid'
-                ) {
-                    itemToPopout.api.setVisible(false);
-                }
-
-                this.doSetGroupAndPanelActive(group);
-
-                popoutWindowDisposable.addDisposables(
-                    group.api.onDidActiveChange((event) => {
-                        if (event.isActive) {
-                            _window.window?.focus();
-                        }
-                    }),
-                    group.api.onWillFocus(() => {
-                        _window.window?.focus();
-                    })
-                );
-
-                let returnedGroup: DockviewGroupPanel | undefined;
-
-                const isValidReferenceGroup =
-                    isGroupAddedToDom &&
-                    referenceGroup &&
-                    this.getPanel(referenceGroup.id);
-
-                const value = {
-                    window: _window,
-                    popoutGroup: group,
-                    referenceGroup: isValidReferenceGroup
-                        ? referenceGroup.id
-                        : undefined,
-                    disposable: {
-                        dispose: () => {
-                            popoutWindowDisposable.dispose();
-                            return returnedGroup;
-                        },
-                    },
-                };
-
-                const _onDidWindowPositionChange = onDidWindowMoveEnd(
-                    _window.window!
-                );
-
-                popoutWindowDisposable.addDisposables(
-                    _onDidWindowPositionChange,
-                    onDidWindowResizeEnd(_window.window!, () => {
-                        this._onDidPopoutGroupSizeChange.fire({
-                            width: _window.window!.innerWidth,
-                            height: _window.window!.innerHeight,
-                            group,
-                        });
-                    }),
-                    _onDidWindowPositionChange.event(() => {
-                        this._onDidPopoutGroupPositionChange.fire({
-                            screenX: _window.window!.screenX,
-                            screenY: _window.window!.screenX,
-                            group,
-                        });
-                    }),
-                    /**
-                     * ResizeObserver seems slow here, I do not know why but we don't need it
-                     * since we can reply on the window resize event as we will occupy the full
-                     * window dimensions
-                     */
-                    addDisposableListener(_window.window!, 'resize', () => {
-                        group.layout(
-                            _window.window!.innerWidth,
-                            _window.window!.innerHeight
-                        );
-                    }),
-                    overlayRenderContainer,
-                    Disposable.from(() => {
-                        if (this.isDisposed) {
-                            return; // cleanup may run after instance is disposed
-                        }
-
-                        if (
-                            isGroupAddedToDom &&
-                            this.getPanel(referenceGroup.id)
-                        ) {
-                            this.movingLock(() =>
-                                moveGroupWithoutDestroying({
-                                    from: group,
-                                    to: referenceGroup,
-                                })
-                            );
-
-                            if (!referenceGroup.api.isVisible) {
-                                referenceGroup.api.setVisible(true);
-                            }
-
-                            if (this.getPanel(group.id)) {
-                                this.doRemoveGroup(group, {
-                                    skipPopoutAssociated: true,
-                                });
-                            }
-                        } else if (this.getPanel(group.id)) {
-                            group.model.renderContainer =
-                                this.overlayRenderContainer;
-                            group.model.dropTargetContainer =
-                                this.rootDropTargetContainer;
-                            returnedGroup = group;
-
-                            const alreadyRemoved = !this._popoutGroups.find(
-                                (p) => p.popoutGroup === group
-                            );
-
-                            if (alreadyRemoved) {
-                                /**
-                                 * If this popout group was explicitly removed then we shouldn't run the additional
-                                 * steps. To tell if the running of this disposable is the result of this popout group
-                                 * being explicitly removed we can check if this popout group is still referenced in
-                                 * the `this._popoutGroups` list.
-                                 */
-                                return;
-                            }
-
-                            if (floatingBox) {
-                                this.addFloatingGroup(group, {
-                                    height: floatingBox.height,
-                                    width: floatingBox.width,
-                                    position: floatingBox,
-                                });
-                            } else {
-                                this.doRemoveGroup(group, {
-                                    skipDispose: true,
-                                    skipActive: true,
-                                    skipPopoutReturn: true,
-                                });
-
-                                group.model.location = { type: 'grid' };
-
-                                this.movingLock(() => {
-                                    // suppress group add events since the group already exists
-                                    this.doAddGroup(group, [0]);
-                                });
-                            }
-                            this.doSetGroupAndPanelActive(group);
-                        }
-                    })
-                );
-
-                this._popoutGroups.push(value);
-                this.updateWatermark();
-
-                return true;
             })
-            .catch((err) => {
-                console.error('dockview: failed to create popout.', err);
-                return false;
-            });
+        );
+
+        this._popoutGroups.push(value);
+        this.updateWatermark();
+
+        return true;
+    }
+
+    /**
+     * Expand several selected groups into independent popout windows as a
+     * single atomic batch.
+     *
+     * One window is opened per group and every window is initiated in the
+     * synchronous phase of this call. The groups stay in place until all
+     * windows have loaded; only then are they migrated together, preserving
+     * each group's tab order, active tab and panel content instances.
+     *
+     * Returns `true` when every group was migrated. Returns `false` without
+     * opening any window for invalid input (empty arrays resolve to `true`;
+     * duplicate groups, groups belonging to another Dockview instance or
+     * groups that are already popped out are rejected). Returns `false` and
+     * closes all windows opened by this batch when a window is blocked, fails
+     * to load, closes early, exceeds `timeoutMs` or `signal` is aborted, or
+     * when the selected groups change while the batch is waiting.
+     *
+     * Only one batch per instance can be in flight; a second concurrent call
+     * resolves to `false`.
+     */
+    addPopoutGroups(
+        groups: DockviewGroupPanel[],
+        options?: AddPopoutGroupsOptions
+    ): Promise<boolean> {
+        if (groups.length === 0) {
+            return Promise.resolve(true);
+        }
+
+        if (this.isDisposed) {
+            return Promise.resolve(false);
+        }
+
+        if (this._activePopoutBatch) {
+            if (!this._activePopoutBatch.isSettled) {
+                return Promise.resolve(false);
+            }
+            this._activePopoutBatch = null;
+        }
+
+        // Validate the whole batch before opening a single window so invalid
+        // input never leaves popout windows behind.
+        const seen = new Set<DockviewGroupPanel>();
+
+        for (const group of groups) {
+            if (!(group instanceof DockviewGroupPanel) || seen.has(group)) {
+                return Promise.resolve(false);
+            }
+            seen.add(group);
+
+            // Identity check against this instance's group registry also
+            // rejects groups created by another Dockview instance (even when
+            // numeric ids coincide) and groups that have been removed.
+            if (this._groups.get(group.id)?.value !== group) {
+                return Promise.resolve(false);
+            }
+
+            if (
+                group.api.location.type === 'popout' ||
+                this._popoutGroups.some((entry) => entry.popoutGroup === group)
+            ) {
+                return Promise.resolve(false);
+            }
+        }
+
+        const batch = new PopoutGroupsBatchCoordinator(
+            this,
+            groups,
+            options ?? {}
+        );
+
+        this._activePopoutBatch = batch;
+        // Terminate a pending batch and release its listeners when the
+        // component is destroyed so the returned promise never hangs.
+        this.addDisposables(batch);
+
+        const result = batch.start();
+
+        result.then(
+            () => {
+                if (this._activePopoutBatch === batch) {
+                    this._activePopoutBatch = null;
+                }
+            },
+            () => {
+                if (this._activePopoutBatch === batch) {
+                    this._activePopoutBatch = null;
+                }
+            }
+        );
+
+        return result;
+    }
+
+    /**
+     * Fires the shared popout-open-failure event used by the single-group and
+     * batch popout flows.
+     *
+     * @internal
+     */
+    notifyPopoutWindowOpenFailure(): void {
+        this._onDidOpenPopoutWindowFail.fire();
     }
 
     addFloatingGroup(
