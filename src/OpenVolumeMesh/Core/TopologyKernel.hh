@@ -48,6 +48,8 @@
 
 namespace OpenVolumeMesh {
 
+namespace unstable { struct StitchKernelAccess; }
+
 // provide begin() and end() for the iterator pairs provided in TopologyKernel,
 // so we can use range-for, e.g. for(const auto &vh: mesh.vertices()) works.
 template<class I>
@@ -97,6 +99,10 @@ public:
     // since it provides a garbage collection
     // that needs access to some protected methods
     friend class StatusAttrib;
+
+    // Narrow internal access point for the unstable interface stitching
+    // operation (see Unstable/Topology/InterfaceStitch.cc).
+    friend struct unstable::StitchKernelAccess;
 
     //=====================================================================
     // Iterators

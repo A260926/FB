@@ -139,6 +139,54 @@ TODO
 - `.ovm`: ASCII based file format
 - `.ovmb`: efficient binary file format with support for custom property (de)serialization
 
+### Interface stitching (`OpenVolumeMesh::unstable`)
+
+Two independently meshed volume parts can share a geometrically coincident
+interface plane while using different triangulations, interior center
+vertices, or different numbers of collinear split points on their boundary.
+`OpenVolumeMesh::unstable::stitch_interfaces()` welds such a pair of
+boundary interfaces into one shared topological interface.
+
+```cpp
+#include <OpenVolumeMesh/Unstable/Topology/InterfaceStitch.hh>
+
+std::vector<OpenVolumeMesh::unstable::StitchedFace> result =
+    OpenVolumeMesh::unstable::stitch_interfaces(mesh, half_faces_a, half_faces_b);
+```
+
+**Half-face orientation.** Each input set contains boundary half-faces of
+planar, convex polygons. The two sets must lie in one common plane, cover
+exactly the same region, and be oriented oppositely: the half-faces of `a`
+point into the cells on the `a` side and those of `b` into the cells on the
+`b` side. In every returned `StitchedFace`, `side_a` keeps the orientation
+(and incident cell) of its `source_a` half-face and `side_b` that of
+`source_b`; the two are the opposing half-faces of the same new face.
+
+**Local scope of the operation.** The operation only rewires the star of
+the interface vertices and edges. New intersection or contact points
+inserted on an original edge are spliced into *every* face incident to that
+edge, including side faces that are not part of either input set; coincident
+vertices are welded onto one surviving handle (the smallest source handle,
+new vertices are created only where no source vertex exists). Original cell
+handles and cell properties never change, entities far from the interface
+keep their handles and properties, and the mesh is not rebuilt or copied.
+The replaced source faces, and any point or edge that loses its last
+reference, are marked deleted through deferred deletion — no garbage
+collection is performed by the function. Full bottom-up incidences and
+deferred deletion are required preconditions (`std::logic_error` otherwise),
+and invalid or geometrically inconsistent input is rejected with
+`std::invalid_argument` before any mesh modification.
+
+**Validity of the source records.** `StitchedFace::source_a` / `source_b`
+refer to the state of the mesh *before* the call. Their faces sit in
+deferred-deletion slots afterwards, so the handles remain usable as source
+identifiers for the returned records, but they do not name live faces. They
+become invalid after the next garbage collection (for example
+`StatusAttrib::garbage_collection()` or `collect_garbage()`); the new
+`face`, `side_a` and `side_b` handles survive compression and ASCII/binary
+file round-trips. Because the OVM writer stores raw entity counts, compress
+the mesh before writing it when deletion slots are still present.
+
 ## Contributing
 
 The main repository is located at

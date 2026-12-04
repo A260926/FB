@@ -68,6 +68,9 @@
 
 
 namespace OpenVolumeMesh {
+
+namespace unstable { struct StitchKernelAccess; }
+
 class OVM_EXPORT ResourceManager {
 
 public:
@@ -87,6 +90,8 @@ private:
     using PropertyStorageWeakPtr = std::weak_ptr<PropertyStorageBase>;
     using PropertyStorageWeakPtrVec = std::vector<PropertyStorageWeakPtr>;
     using PropertyStorageWeakPtrIter = PropertyStorageWeakPtrVec::const_iterator;
+
+    friend struct unstable::StitchKernelAccess;
 
     /// Used for iterating over all non-expired properties
     class LockedPropertyIterator {
