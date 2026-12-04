@@ -1,3 +1,9 @@
+## 1.6.0 (unreleased)
+
+### New features
+
+The new `convertSelectedList` command converts the paragraphs and list items covered by the selection into a single list of a given type, handling whole blocks and collapsed selections, preserving numbering of unselected list fragments, and merging compatible neighboring lists only when their attributes (and ordered-list numbering) line up.
+
 ## 1.5.1 (2025-03-04)
 
 ### Bug fixes
