@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quill reviewFollow 双编辑器演示</title>
+</head>
+
+<body>
+  <header class="demo-header">
+    <h1>Quill <code>reviewFollow</code> 模块 · 双编辑器本地演示</h1>
+    <p class="demo-subtitle">
+      所有协作选区消息均由本页面本地构造（<code>peerId / sessionId / seq / range</code>），不连接任何网络服务。
+      在任一编辑器中点击、键入、移动光标或滚轮滚动会<strong>暂停跟随</strong>；点击「恢复跟随」会跳到该协作者的最新位置。
+      两个编辑器各自持有独立的模块实例、装饰层与监听。
+    </p>
+  </header>
+
+  <main class="demo-grid">
+    <section class="demo-card" data-editor-card="a">
+      <div class="demo-panel" id="panel-a"></div>
+      <div class="demo-editor-shell">
+        <div id="editor-a" class="demo-editor"></div>
+      </div>
+      <div class="demo-status" id="status-a"></div>
+      <ul class="demo-log" id="log-a"></ul>
+    </section>
+
+    <section class="demo-card" data-editor-card="b">
+      <div class="demo-panel" id="panel-b"></div>
+      <div class="demo-editor-shell">
+        <div id="editor-b" class="demo-editor"></div>
+      </div>
+      <div class="demo-status" id="status-b"></div>
+      <ul class="demo-log" id="log-b"></ul>
+    </section>
+  </main>
+
+  <footer class="demo-footer">
+    <p>
+      消息接口与启动方式见 <code>packages/quill/demo/review-follow/README.md</code>；
+      单元/浏览器测试：<code>npm exec -w quill -- vitest run --config test/unit/vitest.config.ts test/unit/modules/review-follow.spec.ts</code>
+    </p>
+  </footer>
+</body>
+
+</html>

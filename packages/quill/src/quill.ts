@@ -40,6 +40,7 @@ import CodeBlock, { Code as InlineCode } from './formats/code.js';
 import Syntax from './modules/syntax.js';
 import Table from './modules/table.js';
 import Toolbar from './modules/toolbar.js';
+import ReviewFollow from './modules/review-follow.js';
 
 import Icons from './ui/icons.js';
 import Picker from './ui/picker.js';
@@ -102,6 +103,7 @@ Quill.register(
     'modules/syntax': Syntax,
     'modules/table': Table,
     'modules/toolbar': Toolbar,
+    'modules/reviewFollow': ReviewFollow,
 
     'themes/bubble': BubbleTheme,
     'themes/snow': SnowTheme,
@@ -124,6 +126,16 @@ export {
   Parchment,
   Range,
 } from './core.js';
+export { default as ReviewFollow } from './modules/review-follow.js';
+export type {
+  ReviewFollowOptions,
+  ReviewFollowSnapshot,
+  ReviewFollowStatus,
+  ReviewPeerProfile,
+  ReviewPeerSnapshot,
+  ReviewSelectionMessage,
+  ReviewSelectionRange,
+} from './modules/review-follow.js';
 export type {
   Bounds,
   DebugLevel,
