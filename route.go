@@ -166,6 +166,7 @@ type routeOpt struct {
 	eventSender            chan Event
 	onLoad                 OnEventFunc
 	onEvents               map[string]OnEventFunc
+	navigationRegions      []string
 	opt
 }
 
@@ -330,6 +331,12 @@ func (rt *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "event id is missing", http.StatusBadRequest)
 			return
 		}
+		// the page instance id may arrive in the body or, for region
+		// navigation aware clients, as a dedicated header. It is echoed back
+		// on the rendered DOM events.
+		if pageID := r.Header.Get("X-FIR-PAGE"); pageID != "" && event.PageID == nil {
+			event.PageID = &pageID
+		}
 
 		eventCtx := RouteContext{
 			event:    event,
@@ -413,6 +420,10 @@ func (rt *route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				route:    rt,
 				isOnLoad: true,
 			}
+			if r.Header.Get("X-FIR-MODE") == "navigation" {
+				rt.serveNavigation(eventCtx)
+				return
+			}
 			handleOnLoadResult(rt.onLoad(eventCtx), nil, eventCtx)
 		} else {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -432,6 +443,7 @@ func handleOnEventResult(err error, ctx RouteContext, publish eventPublisher) *p
 			Target:     &target,
 			ElementKey: ctx.event.ElementKey,
 			SessionID:  ctx.event.SessionID,
+			PageID:     ctx.event.PageID,
 		})
 		return nil
 	}
@@ -449,6 +461,7 @@ func handleOnEventResult(err error, ctx RouteContext, publish eventPublisher) *p
 			ElementKey: ctx.event.ElementKey,
 			Detail:     &dom.Detail{Data: errs},
 			SessionID:  ctx.event.SessionID,
+			PageID:     ctx.event.PageID,
 		}
 	case *firErrors.Fields:
 		fieldErrorsData := *errVal
@@ -464,6 +477,7 @@ func handleOnEventResult(err error, ctx RouteContext, publish eventPublisher) *p
 			ElementKey: ctx.event.ElementKey,
 			Detail:     &dom.Detail{Data: errs},
 			SessionID:  ctx.event.SessionID,
+			PageID:     ctx.event.PageID,
 		}
 	case *routeData:
 		publish(pubsub.Event{
@@ -473,6 +487,7 @@ func handleOnEventResult(err error, ctx RouteContext, publish eventPublisher) *p
 			ElementKey: ctx.event.ElementKey,
 			Detail:     &dom.Detail{Data: *errVal},
 			SessionID:  ctx.event.SessionID,
+			PageID:     ctx.event.PageID,
 		})
 		return nil
 
@@ -484,6 +499,7 @@ func handleOnEventResult(err error, ctx RouteContext, publish eventPublisher) *p
 			ElementKey: ctx.event.ElementKey,
 			Detail:     &dom.Detail{Data: *errVal.routeData, State: *errVal.stateData},
 			SessionID:  ctx.event.SessionID,
+			PageID:     ctx.event.PageID,
 		})
 		return nil
 	case *stateData:
@@ -494,6 +510,7 @@ func handleOnEventResult(err error, ctx RouteContext, publish eventPublisher) *p
 			ElementKey: ctx.event.ElementKey,
 			Detail:     &dom.Detail{State: *errVal},
 			SessionID:  ctx.event.SessionID,
+			PageID:     ctx.event.PageID,
 		})
 		return nil
 	default:
@@ -509,6 +526,7 @@ func handleOnEventResult(err error, ctx RouteContext, publish eventPublisher) *p
 			ElementKey: ctx.event.ElementKey,
 			Detail:     &dom.Detail{Data: errs},
 			SessionID:  ctx.event.SessionID,
+			PageID:     ctx.event.PageID,
 		}
 	}
 }
@@ -598,6 +616,25 @@ func handleOnLoadResult(err, onFormErr error, ctx RouteContext) {
 					"onload":     fmt.Sprintf("%v", errVal.Error()),
 				}
 			}
+		}
+
+		renderRoute(ctx, true)(routeData{"errors": errs})
+	case *firErrors.Status:
+		errs := make(map[string]any)
+		if onFormErr != nil {
+			fieldErrorsVal, ok := onFormErr.(*firErrors.Fields)
+			if !ok {
+				errs = map[string]any{
+					ctx.event.ID: onFormErr.Error(),
+					"onload":     fmt.Sprintf("%v", errVal.Error())}
+			} else {
+				errs = map[string]any{
+					ctx.event.ID: fieldErrorsVal.Map(),
+					"onload":     fmt.Sprintf("%v", errVal.Error()),
+				}
+			}
+		} else {
+			errs["onload"] = fmt.Sprintf("%v", errVal.Error())
 		}
 
 		renderRoute(ctx, true)(routeData{"errors": errs})

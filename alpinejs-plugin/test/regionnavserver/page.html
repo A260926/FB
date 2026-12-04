@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>{{.theme}} region nav test</title>
+    <script defer src="/alpine.js"></script>
+    <script defer src="/fir.js"></script>
+    <style>
+        main[data-fir-navigation='themes'] {
+            height: 120px;
+            width: 320px;
+            overflow: auto;
+            border: 1px solid #ccc;
+        }
+        .spacer {
+            height: 40px;
+        }
+    </style>
+</head>
+<body>
+    <!-- region-external controls: identity and values must survive -->
+    <div id="outside-widget" x-data="{ note: 'stable' }">
+        <input id="outside" value="untouched" />
+        <span id="outside-note">outside</span>
+    </div>
+
+    <main data-fir-navigation="themes">
+        <h1 id="theme-name">{{.theme}}</h1>
+        <p id="render-nonce">{{.nonce}}</p>
+
+        <nav>
+            <a id="go-b" href="/?theme=b">to B</a>
+            <a id="go-c" href="/?theme=c">to C</a>
+            <a id="go-slow-c" href="/?theme=c&amp;delay=800">to slow C</a>
+            <a id="go-fail" href="/?theme=fail">to failure</a>
+            <a id="go-failonce" href="/?theme=failonce&amp;delay=500">to fail once</a>
+            <a id="go-flaky" href="/?theme=flaky&amp;delay=600">to flaky</a>
+            <a id="go-redir" href="/?theme=redir">to redirect</a>
+            <a id="go-external" href="/other">to other path</a>
+            <a id="go-blank" href="/?theme=b" target="_blank">to blank target</a>
+            <a id="go-download" href="/?theme=b" download>to download</a>
+            <a id="go-hash" href="#anchor">to hash</a>
+        </nav>
+
+        <div id="event-out" @fir:ping:ok="$fir.replace()">{{.eventTarget}}</div>
+        <button id="ping-slow" @click="$fir.emit('ping', { delay: 1200 })">
+            slow ping
+        </button>
+        <button id="prog-push" @click="$fir.navigate('/?theme=c')">
+            programmatic push to C
+        </button>
+        <button id="prog-replace" @click="$fir.navigate('/?theme=a', { replace: true })">
+            programmatic replace to A
+        </button>
+
+        <div class="spacer" id="spacer-0"></div>
+        <div class="spacer" id="spacer-1"></div>
+        <div class="spacer" id="spacer-2"></div>
+        <div class="spacer" id="spacer-3"></div>
+        <div id="region-bottom">bottom of {{.theme}}</div>
+    </main>
+</body>
+</html>

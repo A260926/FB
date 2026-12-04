@@ -91,6 +91,9 @@ func renderDOMEvents(ctx RouteContext, pubsubEvent pubsub.Event) []dom.Event {
 	}
 
 	unsetErrorEvents := getUnsetErrorEvents(ctx.route.cache, pubsubEvent.SessionID, events)
+	for i := range unsetErrorEvents {
+		unsetErrorEvents[i].PageID = pubsubEvent.PageID
+	}
 	events = append(events, unsetErrorEvents...)
 
 	if len(events) == 0 {
@@ -105,6 +108,7 @@ func renderDOMEvents(ctx RouteContext, pubsubEvent pubsub.Event) []dom.Event {
 			Key:    pubsubEvent.ElementKey,
 			Target: targetOrClassName(pubsubEvent.Target, getClassName(*eventType)),
 			Detail: pubsubEvent.Detail,
+			PageID: pubsubEvent.PageID,
 		})
 	}
 
@@ -172,6 +176,7 @@ func buildDOMEventFromTemplate(ctx RouteContext, pubsubEvent pubsub.Event, event
 			Key:    pubsubEvent.ElementKey,
 			Target: targetOrClassName(pubsubEvent.Target, getClassName(*eventType)),
 			Detail: detail,
+			PageID: pubsubEvent.PageID,
 		}
 	}
 	eventType := fir(eventIDWithState, templateName)
@@ -221,6 +226,7 @@ func buildDOMEventFromTemplate(ctx RouteContext, pubsubEvent pubsub.Event, event
 		Key:    pubsubEvent.ElementKey,
 		Target: targetOrClassName(pubsubEvent.Target, getClassName(*eventType)),
 		Detail: detail,
+		PageID: pubsubEvent.PageID,
 	}
 
 }

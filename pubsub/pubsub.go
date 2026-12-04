@@ -23,6 +23,9 @@ type Event struct {
 	Detail     *dom.Detail     `json:"detail,omitempty"`
 	SessionID  *string         `json:"session_id,omitempty"`
 	ElementKey *string         `json:"element_key,omitempty"`
+	// PageID echoes the page instance id of the originating user event.
+	// Nil for server-initiated pushes not tied to a page instance.
+	PageID *string `json:"page_id,omitempty"`
 }
 
 // Subscription is a subscription to a channel.

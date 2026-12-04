@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Palette not found · Fir region navigation</title>
+    <script defer src="/alpine.js"></script>
+    <script defer src="/fir.js"></script>
+</head>
+<body>
+    <!-- deliberately no data-fir-navigation root: a navigation GET here is a
+         non-2xx navigation response so the client keeps the previous page -->
+    <main>
+        <h1>Palette not found</h1>
+        <p>{{fir.Error "onload"}}</p>
+        <a href="/?theme=sunset">back to Sunset</a>
+    </main>
+</body>
+</html>

@@ -15,6 +15,9 @@ type Event struct {
 	Target *string `json:"target,omitempty"`
 	Detail *Detail `json:"detail,omitempty"`
 	Key    *string `json:"key,omitempty"`
+	// PageID echoes the page instance id of the originating event. Nil for
+	// server-initiated pushes that are not tied to a page instance.
+	PageID *string `json:"page_id,omitempty"`
 	// Private fields
 	ID    string          `json:"-"`
 	State eventstate.Type `json:"-"`

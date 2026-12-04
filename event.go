@@ -40,7 +40,11 @@ type Event struct {
 	// SessionID is the id of the session that the event was triggered for
 	SessionID  *string `json:"session_id,omitempty"`
 	ElementKey *string `json:"element_key,omitempty"`
-	Timestamp  int64   `json:"ts,omitempty"`
+	// PageID identifies the browser page instance that emitted the event.
+	// It is echoed on every rendered DOM event so stale responses from a
+	// previous region navigation page can be discarded by the client.
+	PageID    *string `json:"page_id,omitempty"`
+	Timestamp int64   `json:"ts,omitempty"`
 }
 
 // String returns the string representation of the event

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>{{.selected.Label}} palette · Fir region navigation</title>
+    <script defer src="/alpine.js"></script>
+    <script defer src="/fir.js"></script>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            margin: 0;
+            display: grid;
+            grid-template-columns: 220px 1fr;
+            min-height: 100vh;
+        }
+        aside {
+            padding: 16px;
+            border-right: 1px solid #ddd;
+        }
+        main[data-fir-navigation='themes'] {
+            padding: 16px;
+            height: 100vh;
+            overflow: auto;
+            box-sizing: border-box;
+        }
+        .swatch {
+            height: 120px;
+            border-radius: 8px;
+            margin: 12px 0;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+        }
+        .filters a {
+            margin-right: 12px;
+        }
+    </style>
+</head>
+<body>
+    <!-- region-external controls: never replaced by a region navigation -->
+    <aside x-data="{ favorited: false }">
+        <p><strong>Palette picker</strong></p>
+        <button
+            id="favorite"
+            @click="$fir.emit('favorite', {})"
+            @fir:favorite:ok.nohtml="favorited = true"
+        >
+            <span x-text="favorited ? 'Favorited ★' : 'Add favorite ☆'"></span>
+        </button>
+        <p>
+            <input
+                id="outside-input"
+                type="text"
+                value="keep me across navigations"
+            />
+        </p>
+    </aside>
+
+    <!-- the single navigation region root -->
+    <main data-fir-navigation="themes">
+        <h1 id="theme-label">{{.selected.Label}} palette</h1>
+        <nav class="filters">
+            {{range $key := .palettes}}
+            <a
+                id="filter-{{$key}}"
+                href="/?theme={{$key}}"
+                {{if eq $key $.selected.Key}}aria-current="true"{{end}}
+            >
+                {{index $.labels $key | printf "%s"}}
+            </a>
+            {{end}}
+            <a id="filter-broken" href="/?theme=missing">missing</a>
+        </nav>
+
+        <section id="swatches">
+            {{range $i, $color := .selected.Colors}}
+            <div class="swatch" id="swatch-{{$i}}" style="background: {{$color}}">
+                {{$color}}
+            </div>
+            {{end}}
+        </section>
+
+        <p id="region-note">
+            This list is rendered by the real OnLoad handler from the
+            <code>theme</code> query parameter.
+        </p>
+    </main>
+</body>
+</html>

@@ -1,7 +1,18 @@
 import websocket from './websocket'
 import morph from '@alpinejs/morph'
+import createNavigation from './navigation'
+
+const newPageID = () =>
+    `fir-page-${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 10)}`
 
 const Plugin = (Alpine) => {
+    // identity of the page instance currently on screen. A region navigation
+    // mints a new id; responses carrying a stale id are discarded.
+    let pageID = newPageID()
+    const getPageID = () => pageID
+
     const getSessionIDFromCookie = () => {
         return document.cookie
             .split('; ')
@@ -39,6 +50,15 @@ const Plugin = (Alpine) => {
 
     window.addEventListener('fir:reload', () => {
         window.location.reload()
+    })
+
+    // region navigation, enabled only on pages that mark a region root.
+    const navigation = createNavigation(Alpine, {
+        onCommit() {
+            // the committed page is a new instance: in-flight responses
+            // stamped with the previous id must never touch the new region.
+            pageID = newPageID()
+        },
     })
 
     // source from https://dev.to/iamcherta/hotwire-empty-states-with-alpinejs-4gpo
@@ -407,6 +427,24 @@ const Plugin = (Alpine) => {
                     return
                 }
             },
+            /**
+             * Navigates a registered region to the given URL using a GET
+             * navigation request, morphing only that region's root element.
+             * Same-origin, same-path URLs are handled in place; everything
+             * else falls back to a full page navigation.
+             * @param {string} url - the target URL
+             * @param {Object} [opts] - { replace: true } replaces the current
+             * history entry instead of pushing a new one.
+             * @example
+             * <button @click="$fir.navigate('/?theme=dark')">Dark</button>
+             */
+            navigate(url, opts) {
+                if (!navigation.enabled) {
+                    window.location.assign(url)
+                    return
+                }
+                navigation.navigate(url, opts)
+            },
         }
     })
 
@@ -484,6 +522,15 @@ const Plugin = (Alpine) => {
         serverEvents.forEach((serverEvent) => {
             if (!serverEvent) {
                 console.error(`server event is empty`)
+                return
+            }
+            // responses stamped with a stale page instance id belong to a
+            // previous region page and must never touch the current region.
+            // Unstamped server pushes keep their original contract.
+            if (
+                serverEvent.page_id &&
+                serverEvent.page_id !== getPageID()
+            ) {
                 return
             }
             if (serverEvent && serverEvent.type == '') {
@@ -599,7 +646,7 @@ const Plugin = (Alpine) => {
             throw new Error('event id is required.')
         }
 
-        Object.assign(firEvent, { ts: Date.now() })
+        Object.assign(firEvent, { ts: Date.now(), page_id: getPageID() })
 
         const eventIdLower = firEvent.event_id.toLowerCase()
         // camel to kebab case
@@ -624,12 +671,15 @@ const Plugin = (Alpine) => {
         if (socket && socket.emit(firEvent)) {
         } else {
             const body = JSON.stringify(firEvent)
-            fetch(window.location.pathname, {
+            // events always target the address currently displayed,
+            // including the query string installed by a region navigation.
+            fetch(window.location.pathname + window.location.search, {
                 method: 'POST',
 
                 headers: {
                     'Content-Type': 'application/json',
                     'X-FIR-MODE': 'event',
+                    'X-FIR-PAGE': getPageID(),
                 },
                 body: body,
             })
