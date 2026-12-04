@@ -4,3 +4,174 @@
 .ProseMirror-active-search-match {
   background-color: #ff6a0054;
 }
+
+/* Minimal review-replace panel (src/review-panel.ts) */
+.pm-review-panel {
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #1f2933;
+  border: 1px solid #cbd2d9;
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px;
+  width: 340px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pm-review-panel * { box-sizing: border-box; }
+.pm-review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pm-review-form input[type="text"] {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #cbd2d9;
+  border-radius: 4px;
+  font: inherit;
+}
+.pm-review-options {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pm-review-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pm-review-start,
+.pm-review-confirm,
+.pm-review-cancel {
+  border-radius: 4px;
+  padding: 5px 10px;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.pm-review-start {
+  background: #2563eb;
+  color: #fff;
+}
+.pm-review-start:hover { background: #1d4ed8; }
+.pm-review-meta {
+  font-size: 12px;
+  color: #52606d;
+  background: #f5f7fa;
+  border-radius: 4px;
+  padding: 5px 8px;
+  white-space: pre-wrap;
+}
+.pm-review-meta.has-conflicts {
+  background: #fff1f0;
+  color: #9b1c1c;
+}
+.pm-review-candidates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow: auto;
+}
+.pm-review-candidate {
+  border: 1px solid #e4e7eb;
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pm-review-candidate-conflict {
+  border-color: #f0a3a3;
+  background: #fff7f7;
+}
+.pm-review-candidate-ok { background: #fbfdfc; }
+.pm-review-candidate-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.pm-review-candidate-index {
+  color: #7b8794;
+  font-size: 12px;
+  min-width: 26px;
+}
+.pm-review-candidate-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #eef2f7;
+  border-radius: 3px;
+  padding: 1px 5px;
+  word-break: break-all;
+}
+.pm-review-candidate-position {
+  margin-left: auto;
+  color: #7b8794;
+  font-size: 12px;
+}
+.pm-review-candidate-valid {
+  color: #1a7f37;
+  font-size: 12px;
+}
+.pm-review-candidate-reasons {
+  color: #b42318;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.pm-review-empty {
+  color: #7b8794;
+  font-size: 12px;
+  padding: 4px 2px;
+}
+.pm-review-actions {
+  display: flex;
+  gap: 8px;
+}
+.pm-review-confirm {
+  background: #1a7f37;
+  color: #fff;
+  flex: 1;
+}
+.pm-review-confirm:hover:not(:disabled) { background: #166534; }
+.pm-review-cancel {
+  background: #fff;
+  color: #52606d;
+  border-color: #cbd2d9;
+}
+.pm-review-cancel:hover:not(:disabled) { background: #f5f7fa; }
+.pm-review-confirm:disabled,
+.pm-review-cancel:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pm-review-message {
+  font-size: 12px;
+  border-radius: 4px;
+  padding: 6px 8px;
+  white-space: pre-line;
+  display: none;
+}
+.pm-review-message:empty { display: none; }
+.pm-review-message-info {
+  display: block;
+  background: #eef2ff;
+  color: #3730a3;
+}
+.pm-review-message-success {
+  display: block;
+  background: #ecfdf3;
+  color: #067647;
+}
+.pm-review-message-error {
+  display: block;
+  background: #fff1f0;
+  color: #b42318;
+  border: 1px solid #fecdca;
+}

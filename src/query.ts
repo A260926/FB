@@ -309,7 +309,7 @@ function scanTextblocks<T>(node: Node, from: number, to: number,
   return null
 }
 
-function checkWordBoundary(state: EditorState, pos: number) {
+export function checkWordBoundary(state: EditorState, pos: number) {
   let $pos = state.doc.resolve(pos)
   let before = $pos.nodeBefore, after = $pos.nodeAfter
   if (!before || !after || !before.isText || !after.isText) return true

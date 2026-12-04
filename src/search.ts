@@ -4,6 +4,13 @@ import {DecorationSet, Decoration} from "prosemirror-view"
 import {SearchQuery, SearchResult} from "./query"
 export {SearchQuery, SearchResult}
 
+// Review-replace mode: frozen candidate batches with stable ids,
+// conflict tracking, the review plugin/public API and the minimal
+// browser panel. The classic immediate search/replace/highlight API
+// above is unaffected.
+export * from "./review"
+export * from "./review-panel"
+
 class SearchState {
   constructor(
     readonly query: SearchQuery,

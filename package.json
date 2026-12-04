@@ -29,16 +29,23 @@
   "dependencies": {
     "prosemirror-model": "^1.21.0",
     "prosemirror-state": "^1.4.3",
+    "prosemirror-transform": "^1.10.0",
     "prosemirror-view": "^1.33.6"
   },
   "devDependencies": {
     "@prosemirror/buildhelper": "^0.1.5",
-    "prosemirror-test-builder": "^1.0.0",
     "builddocs": "^1.0.6",
-    "getdocs-ts": "^1.0.0"
+    "getdocs-ts": "^1.0.0",
+    "jsdom": "^26.1.0",
+    "prosemirror-history": "^1.4.1",
+    "prosemirror-test-builder": "^1.0.0",
+    "tsx": "^4.19.2"
   },
   "scripts": {
-    "test": "pm-runtests",
+    "build": "pm-buildhelper src/search.ts",
+    "test": "pm-buildhelper src/search.ts && node --import tsx node_modules/mocha/bin/mocha.js --reporter dot test/test-*.ts",
+    "test:pm": "pm-runtests",
+    "demo:review-check": "pm-buildhelper src/search.ts && node --import tsx demo/review-check.ts",
     "prepare": "pm-buildhelper src/search.ts",
     "build-readme": "builddocs --name search --main src/README.md --format markdown src/search.ts > README.md"
   }

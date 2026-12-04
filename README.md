@@ -185,3 +185,59 @@ These functions can be used to manipulate the active search state:
    Replace all instances of the search query.
 
 
+## Review replace mode
+
+In addition to the immediate find/replace commands above, the module
+provides a **review batch** workflow: opening a batch freezes the
+search query, replacement expression and search range, assigns a
+stable id to every hit present at that moment (all checked by
+default), and lists the candidates for per-item confirmation. Hits
+that appear later (for example from a collaborator) never join the
+batch.
+
+```ts
+import {EditorState} from "prosemirror-state"
+import {reviewReplace, createReviewBatch, confirmReviewBatch, ReviewPanel} from "prosemirror-search"
+
+// 1. Install the review plugin alongside the regular search plugin.
+let state = EditorState.create({doc, plugins: [search(), reviewReplace()]})
+
+// 2. Open a batch (pure: returns the batch; use reviewStartCommand to
+//    dispatch the start metadata transaction).
+let batch = createReviewBatch(state, {search: "cat", replace: "DOG", wholeWord: true})
+
+// 3. Panel actions carry the batch id. Transactions from collaborators
+//    (including addToHistory: false ones) move the mapped candidates;
+//    edits inside a candidate permanently latch it as conflicted.
+// 4. Confirming re-verifies every checked candidate against the current
+//    document (whole-word and regex context included). If any checked
+//    candidate conflicts, nothing is dispatched and the batch survives.
+let outcome = confirmReviewBatch(state, batch.id, tr => view.dispatch(tr))
+// outcome.ok === true -> exactly one transaction with all checked
+// replacements (one history undo step), batch closed.
+```
+
+The framework-free `ReviewPanel` renders the candidates, their
+checkbox state and conflict reasons. Mount it with a real
+`EditorView` and the same plugin instance:
+
+```ts
+import {ReviewPanel, mountReviewPanel} from "prosemirror-search"
+let panel = mountReviewPanel(document.querySelector("#review"), view, reviewPlugin)
+// panel.destroy() when done
+```
+
+Styles for the panel are included in `style/search.css` under the
+`pm-review-*` classes. Every panel action is bound to a batch id;
+after a new batch is opened, delayed actions from an old panel are
+ignored by the API.
+
+The regression suite (`test/test-review-replace.ts`, run by
+`npm test`) drives real `EditorState` transactions covering endpoint
+insertions, multi-step transactions, delete-and-rebuild latching,
+whole-word/regex context changes, rich capture groups (marks, images,
+non-leaf atoms), stale panel actions and history undo semantics.
+`npm run demo:review-check` runs an offline, jsdom-driven interaction
+check that actually operates the panel through opening a batch,
+toggling candidates, observing conflict reasons and confirming.
+
