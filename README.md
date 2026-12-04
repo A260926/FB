@@ -177,6 +177,70 @@ palette** (`*_f16`, half the upload/fetch bandwidth). Single-pose Tier-A primiti
 **root motion**. The scalar backend is the bit-exact reference the SIMD kernels are checked
 against. See [`marrow.h`](marrow.h) for the full, documented surface.
 
+### Animate a mixed crowd (different skeletons and clips in one call)
+
+The homogeneous batch above makes every lane of an 8-wide tile share one skeleton and clip.
+`mrw_batch_mixed_to_palette` instead takes one group of `mrw_mixed_item` values whose adjacent
+`MRW_LANES` (8) entries form a tile, and lets **each lane carry its own** skeleton view, clip
+view, time and byte output offset: short 1-joint props and long branching characters can be
+submitted together, with different parent tables, codecs (0 raw TRS / 1 scale-free), sample
+counts, fps, loop flags and times. It is a genuine cross-instance SIMD evaluation of the whole
+group — not a bucketed loop over the old batch entry and not per-object single-pose calls on the
+vector backends.
+
+```c
+mrw_mixed_item items[N];                 /* each item: skel, clip, time, palette_offset (bytes) */
+mrw_mem_req scratch_req, out_req;
+mrw_batch_mixed_to_palette_requirements(items, N, MRW_PALETTE_F32, &scratch_req, &out_req);
+void  *scratch = aligned_alloc(64, scratch_req.size);  /* >=64-byte aligned */
+void  *output  = aligned_alloc(16, out_req.size);      /* f32: >=16-byte base; f16: 2-byte */
+mrw_mixed_stats stats;                  /* may be NULL */
+mrw_batch_mixed_to_palette(&disp, items, N, MRW_PALETTE_F32,
+                           output, out_req.size, scratch, scratch_req.size, &stats);
+```
+
+**Per-lane fetch and parent chain.** For every tile the kernel resolves each live lane's frame
+(`mrw_clip_frame`, including negative times and whole-cycle wrap/clamp) once. At each joint wave
+`j` it assembles the bracket keyframes **per lane** from that lane's own clip bytes (codec stride
+40 B or 28 B), packs them into the shared `mrw_w` registers, and then runs the SAME cross-lane
+wide math as the homogeneous kernel: hemisphere-corrected quaternion nlerp, TRS→3×4 affine
+(non-uniform scale included), the hierarchy compose and the `model ∘ inverse-bind` multiply
+(`src/marrow_mixed_simd.h`, instantiated for SSE2 4-wide subgroups and AVX2/AVX2+FMA 8-wide in
+`src/marrow_mixed_*.c`; the scalar reference in `src/marrow_mixed.c` is operation-identical to
+looping `mrw_clip_to_palette`). The model cache is the across-lane SoA
+`model[(j*12+c)*8 + lane]`: when joint `j` of a lane composes `model(j) = model(parent)∘local(j)`,
+its parent index is read from **that lane's own parent table** and the parent component is
+gathered from **that same lane's column** — a lane can never use another lane's parent bone.
+Padded lanes in the tail tile and lanes whose short skeleton already ended at `j >= joint_count`
+are fed identity dummies in the wide registers and never read their samples, parent table,
+inverse-bind or output slot.
+
+**Output layout.** Each item writes exactly `joint_count*12` components — row-major 3×4
+(`row0,row1,row2`, `xyz` basis / `w` translation), f32 or f16 with the same RNE narrowing as the
+old entries — contiguously at `output + item.palette_offset` (a **byte** offset). Offsets may be
+arbitrary and out of item order; intervals are half-open and must be pairwise disjoint (duplicate
+or overlapping ranges return `MRW_E_RANGE`), and every byte outside the item intervals keeps its
+previous value, so holes and sentinels survive. f32 requires the output base and every item offset
+to be 16-byte aligned; f16 requires only 2-byte alignment. The requirements output size is the
+**maximum interval end** `max_i(offset_i + joint_count_i*12*elem)`, overflow-checked.
+
+**Memory boundaries and atomicity.** Scratch is exactly one tile:
+`round64(max_joint_count * 12 * MRW_LANES * 4)` bytes — it grows with the largest skeleton in the
+batch and one tile only, never with object count or total joint count, and is format-independent.
+All size/alignment arithmetic is overflow-checked; the runtime never allocates or frees heap
+memory. The full validation pass (dispatch, format, per-item finite time and non-null views,
+per-item skeleton↔clip joint-count and identity match — ids need not agree across items and
+byte-identical independent blobs are valid — offset overflow/alignment, scratch/output alignment
+and capacity, pairwise interval overlap) completes before any output or stats write, so an invalid
+later item leaves earlier items' bytes and the caller's `mrw_mixed_stats` untouched. `count == 0`
+reports size 0 with alignments 64/16, succeeds with NULL data pointers and zeroes the stats. The
+stats report actual work: `tiles`, `joint_waves` (sum of per-tile maximum joint counts),
+`active_lane_joints` (sum of item joint counts) and `wide_joint_waves` (equals `joint_waves` on the
+vector backends, 0 on scalar). `examples/mixed_crowd.c` builds two skeleton kinds and both codecs,
+calls this entry, skins the objects' vertices and writes `mixed_crowd.obj`; `tests/mixed_target.c`
+covers divergence/numerics/contracts against the per-item entry and an independent double-precision
+oracle.
+
 ---
 
 ## Offline tools
@@ -200,12 +264,15 @@ Reference GPU skinning shaders (GLSL + HLSL) that decode the baked palette live 
 ```
 marrow.h            The complete public API (single header).
 src/                The runtime: math, dispatch, .mrw loader, pose pipeline,
-                    blend/additive/mask, IK, batch + per-ISA SIMD kernels.
+                    blend/additive/mask, IK, homogeneous batch + mixed-skeleton
+                    batch (marrow_mixed*.c/.h) and per-ISA SIMD kernels.
 tools/              Offline tools: gltf2marrow, marrow-bake, the .mrw authoring lib.
 examples/skinning/  Reference GPU vertex shaders for the baked tier (GLSL + HLSL).
+examples/mixed_crowd.c  Heterogeneous multi-skeleton crowd demo -> mixed_crowd.obj.
 demo/               Optional GLFW + Vulkan demo (-DMRW_BUILD_DEMO=ON).
 bench/              ozz-animation throughput comparison (gated).
-tests/              CTest suite: parity, golden bytes, malformed-input, fuzzing.
+tests/              CTest suite: parity, golden bytes, malformed-input, fuzzing;
+                    tests/mixed_target.c is the task_support-driven mixed batch gate.
 ```
 
 ## Platforms

@@ -469,6 +469,91 @@ mrw_result mrw_batch_clip_to_palette_f16(
 /** @} */
 
 /**
+ * @defgroup batch_mixed Mixed-skeleton crowd batch
+ *
+ * One call animates a HETEROGENEOUS group: adjacent `MRW_LANES` (8) items form one SIMD tile,
+ * and every lane may name its OWN skeleton, clip, time and output offset - different joint
+ * counts, branching parent tables, codecs (0/1), sample counts, fps, loop flags and times.
+ * The tile is evaluated cross-lane with the same vertical wide pipeline as the homogeneous
+ * batch (per-lane keyframe/parent/inverse-bind assembly at the seams; wide quaternion
+ * interpolation, TRS→affine and hierarchy multiply in the vector backends). It is NOT a
+ * bucketed loop over the old homogeneous entry and never calls a single-pose entry per object
+ * on a vector backend.
+ *
+ * Each item writes exactly its own `joint_count*12` row-major 3×4 components (f32 or f16 with
+ * the same rounding as the old entries) at `output + palette_offset` (a BYTE offset). Items
+ * may be placed at arbitrary, out-of-order offsets; bytes outside the item intervals are never
+ * touched. The output intervals of the items must be pairwise disjoint (duplicate/overlapping
+ * ranges ⇒ MRW_E_RANGE). All validation completes before any output or stats byte is written.
+ *
+ * Scratch is one `max_joint_count × 12 × MRW_LANES` f32 SoA tile (cache-line rounded, >=64
+ * alignment) - it grows with the LARGEST skeleton in the whole batch and one tile only, never
+ * with object count or total joint count. No heap allocation anywhere in the runtime.
+ * @{
+ */
+
+/** One heterogeneous crowd item. The views are valid read-only views produced by the loader
+ * (kept alive by the caller); each item's skeleton/clip identity and pairing are checked
+ * independently - ids need NOT agree across items, and separate blobs with identical content
+ * are equally valid. `palette_offset` is the byte offset of this item's first palette component
+ * in the shared output buffer (f32: offset and output base 16-byte aligned; f16: 2-byte). */
+typedef struct mrw_mixed_item {
+    const mrw_skeleton_view *skel;         /**< required, valid loader skeleton view */
+    const mrw_clip_view     *clip;         /**< required; must pair with skel (joint count + id) */
+    float                    time;         /**< finite clip time; loop/clamp follows clip flags */
+    size_t                   palette_offset; /**< byte offset of this item's 12*joint_count entries */
+} mrw_mixed_item;
+
+/** Work counters for a mixed batch. All are integer totals of the work ACTUALLY performed:
+ *  - `tiles`: number of MRW_LANES-wide tiles processed (ceil(count/MRW_LANES) for count>0);
+ *  - `joint_waves`: sum over tiles of that tile's maximum lane joint count (the wide loop trips);
+ *  - `active_lane_joints`: sum over items of each item's joint_count (real lane×joint work);
+ *  - `wide_joint_waves`: `joint_waves` on SSE2/AVX2/AVX2-FMA kernels, 0 on the scalar kernel.
+ * May be NULL; on failure the caller's struct is left untouched; a successful count==0 call
+ * zeroes it. */
+typedef struct mrw_mixed_stats {
+    uint64_t tiles;
+    uint64_t joint_waves;
+    uint64_t active_lane_joints;
+    uint64_t wide_joint_waves;
+} mrw_mixed_stats;
+
+/** Sizing for the mixed batch. `output->size` is the maximum interval END over all items
+ * (`max_i(palette_offset + joint_count_i*12*elem)`), overflow-checked; `output->align` is 16
+ * for either format (the f16 entry itself accepts 2-byte bases/offsets at runtime).
+ * `scratch->size` is the one-tile SoA size `round64(max_joint_count*12*MRW_LANES*4)` and
+ * `scratch->align` is 64; scratch never depends on count or format. Either out-param MAY be NULL
+ * (at least one must be non-NULL). On failure neither out-param is written. count==0 ⇒ both
+ * sizes 0 with alignments 64/16; `items` may be NULL. */
+mrw_result mrw_batch_mixed_to_palette_requirements(
+    const mrw_mixed_item *items, uint32_t count, mrw_palette_format format,
+    mrw_mem_req *scratch, mrw_mem_req *output);
+
+/** Evaluate a heterogeneous group into the caller's output buffer. `output` is byte-addressable
+ * storage of `output_capacity` bytes; every item interval must fit (capacity ≥ the requirements
+ * output size) and the item intervals must be pairwise non-overlapping. Alignment: f32 output
+ * base and each item offset multiples of 16; f16 base and each offset multiples of 2; scratch
+ * base 64-aligned with `scratch_capacity` ≥ the requirements scratch size. `disp` is validated
+ * exactly like the homogeneous batch (canonical feature set per backend; NULL ⇒ MRW_E_RANGE,
+ * inconsistent ⇒ MRW_E_UNSUPPORTED); SCALAR, SSE2, AVX2 and AVX2+FMA kernels are all built and
+ * the dispatcher routes by `disp->backend/features` (the AVX2 dispatch with FMA routes to the
+ * fused kernel). Per-item validation (null item/view, non-finite time, bad format, offset
+ * overflow/alignment, skeleton↔clip joint-count/id mismatch, interval overlap, capacity,
+ * alignment) all runs BEFORE any output or stats write, so a bad later item leaves earlier
+ * items' bytes and the stats struct unchanged. count==0 is a clean success with NULL data
+ * pointers allowed and `*stats` zeroed. `items`/`output`/`scratch` must not overlap (caller
+ * precondition). No allocation. */
+mrw_result mrw_batch_mixed_to_palette(
+    const mrw_dispatch *disp,
+    const mrw_mixed_item *items, uint32_t count,
+    mrw_palette_format format,
+    void *output, size_t output_capacity,
+    void *scratch, size_t scratch_capacity,
+    mrw_mixed_stats *stats);
+
+/** @} */
+
+/**
  * @defgroup batch_pose Batch pose operations
  *
  * The blend/accumulate pose-combine math fused into the batch palette path for `instance_count`

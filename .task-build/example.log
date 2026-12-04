@@ -1,0 +1,7 @@
+built rigs: fork jc=3 codecs=0/1; chain jc=5 codecs=0/1
+dispatch backend=1 features=0x1
+mixed stats tiles=1 joint_waves=5 active_lane_joints=24 wide_joint_waves=5
+palette self-check vs per-item entry: worst_err=2.38e-07
+wrote .task-build/example-output/mixed_crowd.obj with 24 skinned vertices
+OBJ content check ok: 24 valid 'v x y z' lines
+MIXED_CROWD_DEMO_OK

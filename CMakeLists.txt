@@ -83,6 +83,10 @@ set(MRW_RUNTIME_SOURCES
   src/marrow_blend_sse2.c
   src/marrow_blend_avx2.c
   src/marrow_blend_avx2_fma.c
+  src/marrow_mixed.c
+  src/marrow_mixed_sse2.c
+  src/marrow_mixed_avx2.c
+  src/marrow_mixed_avx2_fma.c
 )
 add_library(marrow ${MRW_RUNTIME_SOURCES})
 target_include_directories(marrow
@@ -100,14 +104,18 @@ target_include_directories(marrow
 # x64 there is no per-file way to lower below the global /arch; the isa_scan gate is the backstop.
 if (MSVC)
   # /arch:AVX2 already enables the F16C intrinsics (vcvtps2ph) used by the f16 palette store.
-  set_source_files_properties(src/marrow_batch_avx2.c src/marrow_blend_avx2.c         PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+  set_source_files_properties(src/marrow_batch_avx2.c src/marrow_blend_avx2.c
+                              src/marrow_mixed_avx2.c src/marrow_mixed_avx2_fma.c         PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
   set_source_files_properties(src/marrow_batch_avx2_fma.c src/marrow_blend_avx2_fma.c PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
 else()
   # -mf16c lets the AVX2 TUs emit vcvtps2ph for the f16 store; the SSE2/baseline TU keeps -mno-avx
   # (and never compiles the F16C branch), so vcvtps2ph can never appear there (isa_scan enforces it).
-  set_source_files_properties(src/marrow_batch_sse2.c src/marrow_blend_sse2.c         PROPERTIES COMPILE_OPTIONS "-msse2;-mno-avx;-mno-avx2;-mno-fma;-mno-f16c")
-  set_source_files_properties(src/marrow_batch_avx2.c src/marrow_blend_avx2.c         PROPERTIES COMPILE_OPTIONS "-mavx2;-mf16c;-mno-fma;-ffp-contract=off")
-  set_source_files_properties(src/marrow_batch_avx2_fma.c src/marrow_blend_avx2_fma.c PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c")
+  set_source_files_properties(src/marrow_batch_sse2.c src/marrow_blend_sse2.c
+                              src/marrow_mixed_sse2.c         PROPERTIES COMPILE_OPTIONS "-msse2;-mno-avx;-mno-avx2;-mno-fma;-mno-f16c")
+  set_source_files_properties(src/marrow_batch_avx2.c src/marrow_blend_avx2.c
+                              src/marrow_mixed_avx2.c         PROPERTIES COMPILE_OPTIONS "-mavx2;-mf16c;-mno-fma;-ffp-contract=off")
+  set_source_files_properties(src/marrow_batch_avx2_fma.c src/marrow_blend_avx2_fma.c
+                              src/marrow_mixed_avx2_fma.c PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c")
 endif()
 
 # Per-target µarch knob (src/marrow_batch_simd.h "AVX2 defaults to hardware vgather"): build the AVX2
