@@ -96,6 +96,11 @@ function handleArrowDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeAp
     return;
   }
 
+  if (tree.props.rangeSelection === "session") {
+    tree.extendRangeSelection("down");
+    return;
+  }
+
   if (!next) return;
   const current = tree.focusedNode;
   if (!current) {
@@ -113,6 +118,11 @@ function handleArrowUp<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<
 
   if (!e.shiftKey || tree.props.disableMultiSelection) {
     tree.focus(prev);
+    return;
+  }
+
+  if (tree.props.rangeSelection === "session") {
+    tree.extendRangeSelection("up");
     return;
   }
 
@@ -246,6 +256,15 @@ function handlePageDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi
   tree.pageDown();
 }
 
+/* Escape cancels an open range preview, restoring the selection and logical
+   focus saved when it began. A no-op when nothing is previewing, so a nested
+   input keeps its own Escape handling. */
+function handleEscape<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) {
+  if (!tree.rangeSelectionActive) return;
+  e.preventDefault();
+  tree.cancelRangeSelection({ keepTreeFocused: true });
+}
+
 type KeyHandler = <T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) => void;
 
 /* One entry per command, keyed by KeyboardEvent.key. A key that isn't listed
@@ -266,11 +285,31 @@ const KEY_HANDLERS: Record<string, KeyHandler> = {
   "*": handleOpenSiblings,
   PageUp: handlePageUp,
   PageDown: handlePageDown,
+  Escape: handleEscape,
 };
 
 export function handleTreeKeyDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) {
   if (tree.isEditing) return;
   if (isEditableTarget(e.target, e.currentTarget)) return;
+
+  /* A non-Shift command (including navigation that only collapses a folder) is
+     an ordinary action: commit the open Shift+Arrow preview first so it starts
+     from what the user sees. The extending Shift+Arrow presses and Escape are
+     excluded — they keep or cancel the session rather than committing it, as
+     are modifier-only keys (holding Shift auto-repeats a "Shift" keydown that
+     must not end the run it is extending). (The public selection methods also
+     commit, covering clicks and API calls.) */
+  if (
+    tree.rangeSelectionActive &&
+    e.key !== "Escape" &&
+    e.key !== "Shift" &&
+    e.key !== "Control" &&
+    e.key !== "Alt" &&
+    e.key !== "Meta" &&
+    !(e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp"))
+  ) {
+    tree.commitRangeSelection();
+  }
 
   const handler = KEY_HANDLERS[e.key];
   if (handler) {
@@ -281,4 +320,15 @@ export function handleTreeKeyDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tre
   if (!isPlainCharacterKey(e)) return;
 
   tree.typeahead(e.key);
+}
+
+/* Committing a Shift+Arrow preview happens on keyup, because a Shift press and
+   the arrow press are separate events: the shift keydown itself must not end
+   the run it is about to extend. Keyups from a nested input or while editing
+   are left alone, matching the keydown guards. */
+export function handleTreeKeyUp<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) {
+  if (e.key !== "Shift") return;
+  if (tree.isEditing) return;
+  if (isEditableTarget(e.target, e.currentTarget)) return;
+  tree.commitRangeSelection();
 }

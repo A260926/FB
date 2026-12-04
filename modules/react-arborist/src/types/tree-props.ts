@@ -45,6 +45,18 @@ export interface TreeProps<T> {
   selectionFollowsFocus?: boolean;
   disableMultiSelection?: boolean;
   disableDeselectOnClick?: boolean;
+  /**
+   * Select how Shift+Arrow range selection interacts with external data
+   * updates. The default ("contiguous") behavior recomputes the range from the
+   * current row indices on every keypress.
+   *
+   * `"session"` keeps a session open across a run of Shift+Arrow presses: the
+   * anchor and endpoint are tracked by node id, so a `data` update may reorder,
+   * replace, or delete rows and collapse folders mid-preview without losing the
+   * selection. The preview is committed when Shift is released and cancelled
+   * by Escape or by focus leaving the tree.
+   */
+  rangeSelection?: "session";
   disableSelect?: string | boolean | BoolFunc<T>;
   disableEdit?: string | boolean | BoolFunc<T>;
   disableDrag?: string | boolean | BoolFunc<T>;

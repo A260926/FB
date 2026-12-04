@@ -3,7 +3,7 @@ import { useDataUpdates, useTreeApi } from "../context.js";
 import { ListOuterElement } from "./list-outer-element.js";
 import { ListInnerElement } from "./list-inner-element.js";
 import { RowContainer } from "./row-container.js";
-import { handleTreeKeyDown } from "./handle-tree-key-down.js";
+import { handleTreeKeyDown, handleTreeKeyUp } from "./handle-tree-key-down.js";
 
 export function DefaultContainer() {
   useDataUpdates();
@@ -34,6 +34,7 @@ export function DefaultContainer() {
         }
       }}
       onKeyDown={(e) => handleTreeKeyDown(e, tree)}
+      onKeyUp={(e) => handleTreeKeyUp(e, tree)}
     >
       <List />
     </div>

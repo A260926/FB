@@ -245,6 +245,8 @@ export function TreeProvider<T>({ treeProps, imperativeHandle, children }: Props
     () => () => {
       api.cancelHover();
       api.clearTypeahead();
+      /* Any open Shift+Arrow preview must not outlive the instance. */
+      api.discardRangeSelection();
     },
     [api],
   );
@@ -252,13 +254,10 @@ export function TreeProvider<T>({ treeProps, imperativeHandle, children }: Props
   /* Expose the tree api */
   useImperativeHandle(imperativeHandle, () => api);
 
-  /* Change selection based on props */
+  /* Change selection based on props. An external selection update wins over an
+     open range preview: it ends the session and adopts the new value. */
   useEffect(() => {
-    if (api.props.selection) {
-      api.select(api.props.selection, { focus: false });
-    } else {
-      api.deselectAll();
-    }
+    api.applyControlledSelection(api.props.selection);
   }, [api.props.selection]);
 
   /* Clear visability for filtered nodes */

@@ -202,6 +202,18 @@ function App() {
 }
 ```
 
+### Range Selection that Survives Data Updates
+
+By default, holding Shift while arrowing extends the selection between the rows at the current indices. If your data can change while the user is still holding Shift — rows are inserted, reordered, deleted, or folders collapse — pass `rangeSelection="session"`:
+
+```jsx
+<Tree initialData={data} rangeSelection="session" />
+```
+
+In this mode the first Shift+ArrowDown / Shift+ArrowUp starts a preview from the focused row, recording the selection and focus as they were before it began. Each later key moves the range's endpoint, and the selection is rebuilt from the saved pre-entry selection plus the visible, selectable rows between the anchor and the endpoint. Reversing direction shrinks the range, dropping only the rows this run added. Releasing Shift commits the preview; Escape — or focus leaving the whole tree — restores the selection and logical focus that still exist from before the run.
+
+The anchor and endpoint are tracked by node id, not row number, so a `data` update that replaces, reorders, or deletes rows mid-preview keeps the range anchored on the nodes themselves. If an endpoint is hidden inside a collapsed folder it is projected onto the nearest visible ancestor until the folder is expanded again; if it was deleted the range falls back to the anchor, and deleted nodes are never restored from the pre-entry snapshot. An external `selection` prop update wins by ending the preview and adopting the new value. A changed `searchTerm` cancels the preview first, restoring the surviving pre-entry selection and logical focus, then applies the filter. Disabled (`disableSelect`) rows are skipped, while rows selected before the run — even ones hidden from view — are kept. In this mode `onSelect` reports the complete surviving selection, hidden rows included, once per logical change.
+
 ### Use the Tree Api Instance
 
 You can access the Tree Api in the parent component by giving a ref to the tree.
@@ -337,6 +349,8 @@ interface TreeProps<T> {
   selectionFollowsFocus?: boolean;
   disableMultiSelection?: boolean;
   disableDeselectOnClick?: boolean;
+  /* Opt into a Shift+Arrow range preview that survives live data updates. */
+  rangeSelection?: "session";
   disableSelect?: string | boolean | BoolFunc<T>;
   disableEdit?: string | boolean | BoolFunc<T>;
   disableDrag?: string | boolean | BoolFunc<T>;

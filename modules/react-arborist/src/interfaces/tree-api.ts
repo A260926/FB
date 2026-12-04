@@ -26,6 +26,27 @@ import { createList } from "../data/create-list.js";
 import { createIndex } from "../data/create-index.js";
 
 const { safeRun } = utils;
+
+/** The state kept while a `rangeSelection="session"` preview is open. The
+ * anchor and endpoint are node ids, never row indices, so a data update can
+ * reorder or rebuild the visible list without the range drifting. The
+ * pre-entry selection is a snapshot of ids; deleted ids are filtered out
+ * whenever it is restored, because a deleted node cannot come back from it. */
+type RangeSessionState = {
+  anchorId: string;
+  endpointId: string;
+  preSelection: Set<string>;
+  preFocusId: string | null;
+  preAnchor: string | null;
+  preMostRecent: string | null;
+};
+
+function sameIds(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
 export class TreeApi<T> {
   static editPromise: null | ((args: EditResult) => void);
   root: NodeApi<T>;
@@ -50,6 +71,14 @@ export class TreeApi<T> {
   private typeaheadTerm = "";
   private typeaheadMatched = false;
   private typeaheadTimeout: ReturnType<typeof setTimeout> | null = null;
+  /** The open `rangeSelection="session"` preview, if any. Kept per TreeApi so
+   * two tree instances never share a session. */
+  private rangeSession: RangeSessionState | null = null;
+  /** A deferred structural refresh is queued (see scheduleRangeRefresh). */
+  private rangeRefreshScheduled = false;
+  /** The searchTerm changed while a session was open: the next refresh cancels
+   * the session instead of recomputing it. */
+  private rangeSearchCancelPending = false;
 
   constructor(
     public store: Store<RootState, Actions>,
@@ -67,6 +96,7 @@ export class TreeApi<T> {
 
   /* Changes here must also be made in constructor() */
   update(props: TreeProps<T>) {
+    const prevSearchTerm = this.searchTerm;
     this.props = props;
     this.root = createRoot<T>(this);
     const { list: visibleNodes, matchCount } = createList<T>(this);
@@ -74,6 +104,26 @@ export class TreeApi<T> {
     this.matchCount = matchCount;
     this.idToIndex = createIndex(this.visibleNodes);
     this.rowOffsets = null;
+
+    /* A session preview follows node identity, so a data/visibility change
+       mid-preview has to be reconciled here. update() runs during render, so
+       scheduleRangeRefresh defers the store write and any onSelect call to a
+       microtask. Scheduling on every update (not only when the visible id list
+       changes) matters for deletes that only touch a hidden row: the visible
+       list is identical, but a pre-selected hidden id may have been removed. A
+       searchTerm change is handled as a cancellation, applied after the new
+       filtered list is in place. */
+    if (this.rangeSession) {
+      if (prevSearchTerm !== this.searchTerm) this.rangeSearchCancelPending = true;
+      /* The mode was switched off mid-run: cancel it (like a mode-off search
+         change) rather than leaving its extra rows committed. Deferred through
+         the same microtask so no store write happens during render. */
+      if (props.rangeSelection !== "session" || props.disableMultiSelection) {
+        this.rangeSearchCancelPending = true;
+      }
+      this.scheduleRangeRefresh();
+    }
+
     /* Variable-height mode renders a VariableSizeList, which caches item
        measurements by index and never invalidates them on its own. When the
        visible nodes change (insert/remove/reorder), those cached sizes belong
@@ -423,6 +473,7 @@ export class TreeApi<T> {
     if (this.props.selectionFollowsFocus) {
       this.select(node);
     } else {
+      this.commitRangeSelectionIfActive();
       this.dispatch(focus(this.identify(node)));
       if (opts.scroll !== false) this.scrollQuietly(node);
       if (this.focusedNode) safeRun(this.props.onFocus, this.focusedNode);
@@ -457,6 +508,7 @@ export class TreeApi<T> {
 
   select(node: Identity | T, opts: { align?: Align; focus?: boolean } = {}) {
     if (!node) return;
+    this.commitRangeSelectionIfActive();
     const changeFocus = opts.focus !== false;
     const id = this.identify(node);
     if (changeFocus) this.dispatch(focus(id));
@@ -475,6 +527,7 @@ export class TreeApi<T> {
 
   deselect(node: Identity | T) {
     if (!node) return;
+    this.commitRangeSelectionIfActive();
     const id = this.identify(node);
     this.dispatch(selection.remove(id));
     safeRun(this.props.onSelect, this.selectedNodes);
@@ -483,6 +536,7 @@ export class TreeApi<T> {
   selectMulti(identity: Identity | T, opts: { align?: Align; focus?: boolean } = {}) {
     const node = this.get(this.identifyNull(identity));
     if (!node) return;
+    this.commitRangeSelectionIfActive();
     const changeFocus = opts.focus !== false;
     if (changeFocus) this.dispatch(focus(node.id));
     if (node.isSelectable) {
@@ -499,6 +553,7 @@ export class TreeApi<T> {
 
   selectContiguous(identity: Identity | T) {
     if (!identity) return;
+    this.commitRangeSelectionIfActive();
     const id = this.identify(identity);
     this.dispatch(focus(id));
     if (this.get(id)?.isSelectable) {
@@ -516,11 +571,13 @@ export class TreeApi<T> {
   }
 
   deselectAll() {
+    this.commitRangeSelectionIfActive();
     // setSelection fires onSelect; don't fire it again here (see #332).
     this.setSelection({ ids: [], anchor: null, mostRecent: null });
   }
 
   selectAll() {
+    this.commitRangeSelectionIfActive();
     const allSelectableNodes = this.filterSelectableNodes(Object.keys(this.idToIndex));
     // setSelection fires onSelect; don't fire it again here (see #332).
     this.setSelection({
@@ -543,11 +600,279 @@ export class TreeApi<T> {
     anchor: Identity | T;
     mostRecent: Identity | T;
   }) {
+    this.commitRangeSelectionIfActive();
     const ids = new Set(args.ids?.map((i) => this.identify(i)));
     const anchor = this.identifyNull(args.anchor);
     const mostRecent = this.identifyNull(args.mostRecent);
     this.dispatch(selection.set({ ids, anchor, mostRecent }));
     safeRun(this.props.onSelect, this.selectedNodes);
+  }
+
+  /* Range Selection Sessions (rangeSelection="session") */
+
+  /** True while a Shift+Arrow range preview is open. */
+  get rangeSelectionActive() {
+    return this.rangeSession !== null;
+  }
+
+  /** Commit a preview opened by rangeSelection="session" before running an
+   * ordinary action (click, non-Shift navigation, or a public selection call).
+   * Committing keeps the previewed selection, so the action starts from what
+   * the user sees. A no-op when no session is open or the mode is off. */
+  private commitRangeSelectionIfActive() {
+    if (this.rangeSession) this.commitRangeSelection();
+  }
+
+  /**
+   * Extend (or start) the Shift+Arrow preview toward `direction`. The first
+   * call snapshots the current selection and focus, then moves the endpoint one
+   * visible row away from the focused node. Later calls move the endpoint, and
+   * the selection is always rebuilt from the snapshot plus the rows between the
+   * anchor and endpoint, so reversing the direction drops only the rows this
+   * run added.
+   */
+  extendRangeSelection(direction: "up" | "down") {
+    if (this.props.disableMultiSelection || this.props.rangeSelection !== "session") return;
+    if (!this.rangeSession) {
+      const focused = this.focusedNode;
+      const anchorId = focused?.id ?? (direction === "down" ? this.firstNode : this.lastNode)?.id;
+      if (!anchorId) return; // Nothing visible to select; stay on the tree container.
+      const { selection: stateSelection, focus: stateFocus } = this.state.nodes;
+      this.rangeSession = {
+        anchorId,
+        endpointId: anchorId,
+        preSelection: new Set(stateSelection.ids),
+        preFocusId: stateFocus.id,
+        preAnchor: stateSelection.anchor,
+        preMostRecent: stateSelection.mostRecent,
+      };
+    }
+    this.moveRangeSelection(direction);
+  }
+
+  private moveRangeSelection(direction: "up" | "down") {
+    const session = this.rangeSession;
+    if (!session) return;
+    /* Move relative to the endpoint's projection: when the endpoint is hidden
+       inside a collapsed folder, the nearest visible ancestor is what the user
+       sees, and the next keypress should step from there. */
+    const projected =
+      this.projectVisible(session.endpointId) ?? this.projectVisible(session.anchorId);
+    const index = projected
+      ? this.idToIndex[projected.id]
+      : direction === "down"
+        ? -1
+        : this.visibleNodes.length;
+    const nextIndex = (index ?? -1) + (direction === "down" ? 1 : -1);
+    const next = this.visibleNodes[nextIndex];
+    if (!next) return; // At the end of the list; keep the current preview.
+    session.endpointId = next.id;
+    this.applyRangePreview();
+    this.scrollQuietly(next.id);
+  }
+
+  /** Recompute and apply the preview from the session's saved state. Safe to
+   * call after the data changes: it works from node identities and the current
+   * visible list, never from row indices captured earlier. */
+  private applyRangePreview() {
+    const session = this.rangeSession;
+    if (!session) return;
+    /* A deleted anchor cannot anchor anything; cancel rather than revive it. */
+    if (!this.findNode(session.anchorId)) {
+      this.cancelRangeSelection({ keepTreeFocused: this.state.nodes.focus.treeFocused });
+      return;
+    }
+    if (!this.findNode(session.endpointId)) {
+      /* The endpoint is gone; fall back to the anchor. The deleted node is not
+         resurrected because the next recompute starts from the anchor. */
+      session.endpointId = session.anchorId;
+    }
+
+    const existing = this.existingIds();
+    const ids = new Set<string>();
+    /* Start from the pre-entry selection. Deleted ids fall out; hidden ids that
+       still exist stay selected, so they survive the preview and the callback. */
+    for (const id of session.preSelection) if (existing.has(id)) ids.add(id);
+
+    const anchor = this.projectVisible(session.anchorId);
+    const endpoint = this.projectVisible(session.endpointId);
+    if (anchor && endpoint) {
+      const a = this.idToIndex[anchor.id];
+      const b = this.idToIndex[endpoint.id];
+      const start = Math.min(a, b);
+      const end = Math.max(a, b);
+      for (let i = start; i <= end; i++) {
+        const node = this.visibleNodes[i];
+        if (node?.isSelectable) ids.add(node.id);
+      }
+    }
+
+    const focusId = endpoint?.id ?? anchor?.id ?? null;
+    const changed = !sameIds(this.state.nodes.selection.ids, ids);
+    if (changed) {
+      this.dispatch(
+        selection.set({ ids, anchor: session.anchorId, mostRecent: session.endpointId }),
+      );
+    }
+    this.applySessionFocus(focusId);
+    if (changed) safeRun(this.props.onSelect, this.nodesForIds(ids));
+  }
+
+  private applySessionFocus(focusId: string | null) {
+    const focusState = this.state.nodes.focus;
+    /* Only an id change is a logical focus change. Comparing the id alone (not
+       treeFocused) keeps a deferred refresh from re-dispatching on every pass
+       when the tree is blurred, which would schedule another update forever. */
+    if (focusState.id === focusId) return;
+    this.setLogicalFocus(focusId, focusState.treeFocused);
+    const node = focusId ? this.get(focusId) : null;
+    if (node) safeRun(this.props.onFocus, node);
+  }
+
+  /** Commit a session preview: stop tracking it and keep the current selection
+   * and focus. Any not-yet-flushed structural refresh is dropped. */
+  commitRangeSelection() {
+    if (!this.rangeSession) return;
+    this.applyRangePreview(); // Make sure the store holds the final preview.
+    this.endRangeSession();
+  }
+
+  /**
+   * Cancel a session preview and restore the selection and logical focus saved
+   * when it started, dropping ids that no longer exist. Focus restoration never
+   * steals DOM focus: when `keepTreeFocused` is false the focus is restored
+   * only in the store (the tree stays blurred), so focus stays where it is
+   * outside the tree.
+   */
+  cancelRangeSelection(opts: { keepTreeFocused?: boolean } = {}) {
+    const session = this.rangeSession;
+    if (!session) return false;
+    this.endRangeSession();
+
+    const existing = this.existingIds();
+    const ids = new Set<string>();
+    for (const id of session.preSelection) if (existing.has(id)) ids.add(id);
+    const anchor = session.preAnchor && existing.has(session.preAnchor) ? session.preAnchor : null;
+    const mostRecent =
+      session.preMostRecent && existing.has(session.preMostRecent) ? session.preMostRecent : null;
+    const changed = !sameIds(this.state.nodes.selection.ids, ids);
+    this.dispatch(selection.set({ ids, anchor, mostRecent }));
+
+    const focusId = this.restoreFocusId(session.preFocusId);
+    const keepTreeFocused =
+      opts.keepTreeFocused ?? this.state.nodes.focus.treeFocused;
+    this.setLogicalFocus(focusId, keepTreeFocused);
+    if (changed) safeRun(this.props.onSelect, this.nodesForIds(ids));
+    return true;
+  }
+
+  private endRangeSession() {
+    this.rangeSession = null;
+    this.rangeRefreshScheduled = false;
+    this.rangeSearchCancelPending = false;
+  }
+
+  /** The focus to restore after a cancelled session: a surviving, visible node
+   * for the old focus, its nearest visible ancestor when it was collapsed or
+   * filtered away, or the first visible selectable node when it was deleted
+   * (or had no visible ancestor left). */
+  private restoreFocusId(preFocusId: string | null): string | null {
+    if (!preFocusId) return null;
+    const node = this.findNode(preFocusId);
+    if (!node) return this.visibleNodes.find((n) => n.isSelectable)?.id ?? null;
+    const visible = this.projectVisible(preFocusId);
+    if (visible) return visible.id;
+    /* Still in the data but hidden with no visible ancestor — the ordinary
+       post-filter rule: land on the first visible selectable row. */
+    return this.visibleNodes.find((n) => n.isSelectable)?.id ?? null;
+  }
+
+  /** Drop an open session without dispatching. Used when the tree unmounts,
+   * where writing to the store would only schedule a render that never comes. */
+  discardRangeSelection() {
+    this.rangeSession = null;
+    this.rangeRefreshScheduled = false;
+    this.rangeSearchCancelPending = false;
+  }
+
+  /** Drive the store's logical focus. When the tree is not focused (or the
+   * caller insists it stay blurred) the flag is cleared again right after, so
+   * RowContainer's focus effect cannot pull DOM focus back from another
+   * control. */
+  private setLogicalFocus(id: string | null, keepTreeFocused: boolean) {
+    this.dispatch(focus(id));
+    if (!keepTreeFocused) this.dispatch(treeBlur());
+  }
+
+  /** The nearest visible node at or above `id`, or null when the node is not in
+   * the tree / entirely under collapsed or filtered-away ancestors. */
+  private projectVisible(id: string): NodeApi<T> | null {
+    let node: NodeApi<T> | null = this.findNode(id);
+    while (node) {
+      if (node.id in this.idToIndex) return node;
+      node = node.parent;
+    }
+    return null;
+  }
+
+  /** Look a node up by id anywhere in the tree, including rows hidden by a
+   * collapsed folder or a search filter. `get()` only sees visible rows. */
+  private findNode(id: string): NodeApi<T> | null {
+    if (!id || id === ROOT_ID) return null;
+    return utils.dfs(this.root, id);
+  }
+
+  private existingIds(): Set<string> {
+    const ids = new Set<string>();
+    utils.walk(this.root, (node) => {
+      if (!node.isRoot) ids.add(node.id);
+    });
+    return ids;
+  }
+
+  /** NodeApi instances for every id, including hidden ones, so onSelect in
+   * session mode reports the complete surviving selection. */
+  private nodesForIds(ids: Set<string>): NodeApi<T>[] {
+    const nodes: NodeApi<T>[] = [];
+    for (const id of ids) {
+      const node = this.findNode(id);
+      if (node) nodes.push(node);
+    }
+    return nodes;
+  }
+
+  /** Apply an externally-controlled `selection` prop. External selection wins
+   * over an open preview: the session is ended (without restoring) and the new
+   * value is selected. */
+  applyControlledSelection(selectionProp: string | undefined) {
+    if (this.rangeSession) this.endRangeSession();
+    if (selectionProp) this.select(selectionProp, { focus: false });
+    else this.deselectAll();
+  }
+
+  /** Called from update() when data, the visible list, or a relevant prop
+   * changed while a session is open. Recomputing is deferred to a microtask so
+   * no business callback fires during React's render (update() runs in the
+   * render path). */
+  private scheduleRangeRefresh() {
+    if (this.rangeRefreshScheduled) return;
+    this.rangeRefreshScheduled = true;
+    Promise.resolve().then(() => {
+      if (!this.rangeRefreshScheduled) return; // ended or committed meanwhile
+      this.rangeRefreshScheduled = false;
+      if (!this.rangeSession) {
+        this.rangeSearchCancelPending = false;
+        return;
+      }
+      if (this.rangeSearchCancelPending) {
+        this.rangeSearchCancelPending = false;
+        this.cancelRangeSelection({
+          keepTreeFocused: this.state.nodes.focus.treeFocused,
+        });
+        return;
+      }
+      this.applyRangePreview();
+    });
   }
 
   /* Drag and Drop */
@@ -986,6 +1311,10 @@ export class TreeApi<T> {
 
   onBlur() {
     this.dispatch(treeBlur());
+    /* A Shift+Arrow preview is cancelled when focus leaves the whole tree. It
+       restores logical focus only: keepTreeFocused stays false, so RowContainer
+       never pulls DOM focus back from the control that just received it. */
+    this.cancelRangeSelection({ keepTreeFocused: false });
   }
 
   onItemsRendered(args: ListOnItemsRenderedProps) {
