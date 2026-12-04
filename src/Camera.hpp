@@ -60,6 +60,10 @@ public:
                            const Random&,
                            Image& )                                       const;
 
+           void  getCoherentFrame( const CoherentTracer&,
+                                   const Random&,
+                                   Image& )                               const;
+
 
 /// constants ------------------------------------------------------------------
    static  real64 VIEW_ANGLE_MIN();
@@ -68,6 +72,13 @@ public:
 
 /// fields ---------------------------------------------------------------------
 private:
+   // shared production logic for constructing one camera sample ray
+   Vector3f makeSampleDirection( real64          x,
+                                 real64          y,
+                                 const Random&   random,
+                                 real64          width,
+                                 real64          height )                 const;
+
    Vector3f viewPosition_m;
    real64   viewAngle_m;
 

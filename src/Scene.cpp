@@ -10,6 +10,7 @@
 
 #include <math.h>
 #include <istream>
+#include <stdexcept>
 
 #include "Random.hpp"
 #include "SpatialIndex.hpp"
@@ -130,6 +131,26 @@ Vector3f Scene::getDefaultEmission
 {
    // sky for downward ray, ground for upward ray
    return (backDirection[1] < 0.0) ? skyEmission_m : groundReflection_m;
+}
+
+
+int32 Scene::getTriangleCount() const
+{
+   return static_cast<int32>(triangles_m.size());
+}
+
+
+const Triangle& Scene::getTriangle
+(
+   const int32 index
+) const
+{
+   if( (index < 0) | (index >= static_cast<int32>(triangles_m.size())) )
+   {
+      throw std::out_of_range( "Scene::getTriangle: index out of range" );
+   }
+
+   return triangles_m[ static_cast<int32u>(index) ];
 }
 
 

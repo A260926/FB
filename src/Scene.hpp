@@ -71,6 +71,10 @@ public:
 
            Vector3f getDefaultEmission( const Vector3f& backDirection )   const;
 
+           // input-order access to individual triangles (for coherent optics)
+           int32    getTriangleCount()                                    const;
+           const Triangle& getTriangle( int32 index )                     const;
+
 
 /// constants ------------------------------------------------------------------
    static  int32 TRIANGLES_MAX();

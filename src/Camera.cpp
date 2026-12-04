@@ -10,9 +10,11 @@
 
 #include <math.h>
 #include <istream>
+#include <vector>
 
 #include "Random.hpp"
 #include "RayTracer.hpp"
+#include "Coherent.hpp"
 #include "Image.hpp"
 
 #include "Camera.hpp"
@@ -80,6 +82,30 @@ Vector3f Camera::getEyePoint() const
 }
 
 
+Vector3f Camera::makeSampleDirection
+(
+   const real64    x,
+   const real64    y,
+   const Random&   random,
+   const real64    width,
+   const real64    height
+) const
+{
+   // make image plane XY displacement vector [-1,+1) coefficients,
+   // with sub-pixel jitter
+   const real64 xF = ((x + random.getReal64()) * 2.0 / width ) - 1.0;
+   const real64 yF = ((y + random.getReal64()) * 2.0 / height) - 1.0;
+
+   // make image plane offset vector,
+   // by scaling the view definition by the coefficients
+   const Vector3f offset( (right_m * xF) +
+      (up_m * yF * (height / width)) );
+
+   // add image offset vector to view direction
+   return (viewDirection_m + (offset * ::tan(viewAngle_m * 0.5))).unitize();
+}
+
+
 void Camera::getFrame
 (
    const Scene&  scene,
@@ -98,22 +124,8 @@ void Camera::getFrame
       for( real64 x = width;  x-- > 0.0; )
       {
          // make sample ray direction, stratified by pixels
-         Vector3f sampleDirection;
-         {
-            // make image plane XY displacement vector [-1,+1) coefficients,
-            // with sub-pixel jitter
-            const real64 xF = ((x + random.getReal64()) * 2.0 / width ) - 1.0;
-            const real64 yF = ((y + random.getReal64()) * 2.0 / height) - 1.0;
-
-            // make image plane offset vector,
-            // by scaling the view definition by the coefficients
-            const Vector3f offset( (right_m * xF) +
-               (up_m * yF * (height / width)) );
-
-            // add image offset vector to view direction
-            sampleDirection = (viewDirection_m +
-               (offset * ::tan(viewAngle_m * 0.5))).unitize();
-         }
+         const Vector3f sampleDirection( makeSampleDirection(
+            x, y, random, width, height ) );
 
          // get radiance from RayTracer
          const Vector3f radiance( rayTracer.getRadiance(
@@ -124,6 +136,67 @@ void Camera::getFrame
             radiance );
       }
    }
+}
+
+
+/**
+ * Coherent preview frame.
+ *
+ * Uses the same loop order, view, aspect ratio and two per-pixel random
+ * jitteres as getFrame, but assembles intensity from CoherentTracer. The
+ * trace itself consumes no Random. A frame is only committed to the image
+ * and random stream if every pixel succeeds: all pixels are rendered into
+ * temporary RGB, and the random generator is updated to its final state
+ * afterwards.
+ */
+void Camera::getCoherentFrame
+(
+   const CoherentTracer& coherentTracer,
+   const Random&         random,
+   Image&                image_o
+) const
+{
+   const real64 width  = static_cast<real64>(image_o.getWidth());
+   const real64 height = static_cast<real64>(image_o.getHeight());
+
+   const int32 pixelCount = image_o.getWidth() * image_o.getHeight();
+   std::vector<Vector3f> rgbs( static_cast<int32u>(pixelCount) );
+
+   // a private copy of the random stream: only committed on success
+   Random randomCopy( random );
+
+   // step through image pixels, sampling them
+   const int32 widthI  = image_o.getWidth();
+   const int32 heightI = image_o.getHeight();
+   for( real64 y = height;  y-- > 0.0; )
+   {
+      for( real64 x = width;  x-- > 0.0; )
+      {
+         // shared production camera-sample construction (two jitters)
+         const Vector3f sampleDirection( makeSampleDirection(
+            x, y, randomCopy, width, height ) );
+
+         // assemble intensity for this sample, then store temporarily
+         const CoherentResult result( coherentTracer.trace(
+            viewPosition_m, sampleDirection ) );
+
+         const int32 ix = static_cast<int32>(x);
+         const int32 iy = static_cast<int32>(y);
+         rgbs[ static_cast<int32u>(ix + ((heightI - 1 - iy) * widthI)) ] =
+            result.radiance;
+      }
+   }
+
+   // commit: add all pixels, then advance the real random stream
+   for( int32u i = 0;  i < rgbs.size();  ++i )
+   {
+      const int32 x = static_cast<int32>(i % static_cast<int32u>(widthI));
+      const int32 y = heightI - 1 - static_cast<int32>(
+         i / static_cast<int32u>(widthI));
+      image_o.addToPixel( x, y, rgbs[i] );
+   }
+
+   const_cast<Random&>( random ) = randomCopy;
 }
 
 
