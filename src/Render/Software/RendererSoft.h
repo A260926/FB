@@ -12,6 +12,7 @@
 #include "Render/Renderer.h"
 #include "Render/Software/VertexSoft.h"
 #include "Render/Software/FramebufferSoft.h"
+#include "Render/Software/TrimmedPatchSoft.h"
 
 namespace SoftGL {
 
@@ -48,6 +49,13 @@ class RendererSoft : public Renderer {
   void draw() override;
   void endRenderPass() override;
   void waitIdle() override;
+
+  // trimmed rational bicubic Bezier patches (single-sample offscreen targets only);
+  // solves all parameter roots per pixel, applies trim loops, then shades in
+  // increasing-depth order using the bound fragment shader and pipeline state.
+  PatchDrawStatsSoft drawTrimmedPatches(const std::vector<TrimmedPatchSoft> &patches,
+                                        const glm::dmat4 &worldToClip,
+                                        const PatchOptionsSoft &options = {});
 
  public:
   inline void setEnableEarlyZ(bool enable) { earlyZ_ = enable; };
@@ -90,9 +98,9 @@ class RendererSoft : public Renderer {
   bool earlyZTest(PixelQuadContext &quad);
   void multiSampleResolve();
  private:
-  inline RGBA *getFrameColor(int x, int y, int sample);
-  inline float *getFrameDepth(int x, int y, int sample);
-  inline void setFrameColor(int x, int y, const RGBA &color, int sample);
+  RGBA *getFrameColor(int x, int y, int sample);
+  float *getFrameDepth(int x, int y, int sample);
+  void setFrameColor(int x, int y, const RGBA &color, int sample);
 
   size_t clippingNewVertex(size_t idx0, size_t idx1, float t, bool postVertexProcess = false);
   void vertexShaderImpl(VertexHolder &vertex);
