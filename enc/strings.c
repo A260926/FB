@@ -354,6 +354,7 @@ enc_params *parse_config_params(int argc, char **argv)
   add_param_to_list(&list, "-bitdepth",              "8", ARG_INTEGER,  &params->bitdepth);  // Internal bitdepth (8, 10 or 12)
   add_param_to_list(&list, "-frame_bitdepth",        "8", ARG_INTEGER,  &params->frame_bitdepth);  // Bitdepth of frame buffers (8 or 16)
   add_param_to_list(&list, "-input_bitdepth",        "8", ARG_INTEGER,  &params->input_bitdepth);  // Bitdepth of input source (8, 10 or 12)
+  add_param_to_list(&list, "-stream_input",          "0", ARG_INTEGER,  &params->stream_input);   // 1: read -if once through the streaming reader (stdin/file/FIFO)
 
   /* Generate "argv" and "argc" for default parameters */
   default_argc = 1;
@@ -373,8 +374,12 @@ enc_params *parse_config_params(int argc, char **argv)
   if (parse_params(argc, argv, params, &list) < 0)
     return NULL;
 
-  /* Check if input file is y4m and if so use its geometry */
-  if ((infile = fopen(params->infilestr, "rb"))) {
+  /* Check if input file is y4m and if so use its geometry.
+   * In -stream_input mode the single input object is opened and parsed by
+   * enc/input_stream.c (and owned by mainenc for the whole run); configuration
+   * parsing must not open the stream a second time here. */
+  if (!params->stream_input && params->infilestr != NULL &&
+      (infile = fopen(params->infilestr, "rb"))) {
     char buf[256];
     int len = (int)fread(buf, 1, sizeof(buf), infile);
     int pos = 10;

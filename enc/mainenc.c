@@ -36,6 +36,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "strings.h"
 #include "snr.h"
 #include "mainenc.h"
+#include "input_stream.h"
 #include "common_frame.h"
 #include "encode_frame.h"
 #include "putbits.h"
@@ -79,6 +80,9 @@ static int reorder_frame_offset(int idx, int sub_gop, int dyadic)
 int main(int argc, char **argv)
 {
   FILE *infile, *strfile, *reconfile;
+  stream_window_t *stream_win = NULL;   /* single streaming input object (-stream_input 1) */
+  stream_geo_t stream_geo;
+  char stream_err[256];
 
   long input_file_size;
   yuv_frame_t orig,ref[MAX_REF_FRAMES];
@@ -119,12 +123,68 @@ int main(int argc, char **argv)
   {
     fatalerror("Error while reading encoder paramaters.");
   }
+
+  /* Streaming input: open the one and only input object here and finish all
+   * geometry/pixel-format configuration (including a Y4M header) before any
+   * encoder picture is allocated.  The seekable entry below is untouched. */
+  if (params->stream_input)
+  {
+    memset(&stream_geo, 0, sizeof(stream_geo));
+    stream_geo.width = (int)params->width;
+    stream_geo.height = (int)params->height;
+    stream_geo.frame_rate = params->frame_rate;
+    stream_geo.fps_num = (int)(params->frame_rate * 1000.0f + 0.5f);
+    stream_geo.fps_den = 1000;
+    stream_geo.subsample = params->subsample;
+    stream_geo.input_bitdepth = params->input_bitdepth;
+    stream_geo.aspectnum = params->aspectnum;
+    stream_geo.aspectden = params->aspectden;
+
+    if (stream_window_create(&stream_win, params->infilestr, &stream_geo,
+                             params->num_reorder_pics, stream_err,
+                             sizeof(stream_err)) != STREAM_OK)
+    {
+      fprintf(stderr, "Thorenc: %s\n", stream_err);
+      delete_config_params(params);
+      return 1;
+    }
+    /* Y4M header values override the command line geometry. */
+    params->width = (unsigned int)stream_geo.width;
+    params->height = (unsigned int)stream_geo.height;
+    params->frame_rate = stream_geo.frame_rate;
+    params->subsample = stream_geo.subsample;
+    params->aspectnum = stream_geo.aspectnum;
+    params->aspectden = stream_geo.aspectden;
+    /* The stream window hands the encoder normalized 8-bit complete frames:
+     * C420p10 little-endian samples are down-converted while parsing (see
+     * enc/input_stream.c).  The source bitdepth remains known to the reader
+     * via stream_geo, but the encode/decode pipeline runs at 8 bits. */
+    params->bitdepth = 8;
+    params->frame_bitdepth = 8;
+    params->input_bitdepth = 8;
+
+    /* -skip consumes complete input frames only. */
+    if (params->skip > 0 &&
+        stream_window_skip(stream_win, params->skip) != STREAM_OK)
+    {
+      fprintf(stderr, "Thorenc: %s\n", stream_window_error(stream_win));
+      stream_window_destroy(stream_win);
+      delete_config_params(params);
+      return 1;
+    }
+  }
+
   check_parameters(params);
 
-  /* Open files */
-  if (!(infile = fopen(params->infilestr,"rb")))
+  /* Open files.  In stream mode the input is held by stream_win and must not
+   * be opened a second time; the addressable file entry keeps its own FILE*. */
+  infile = NULL;
+  if (!params->stream_input)
   {
-    fatalerror("Could not open in-file for reading.");
+    if (!(infile = fopen(params->infilestr,"rb")))
+    {
+      fatalerror("Could not open in-file for reading.");
+    }
   }
   if (!(strfile = fopen(params->outfilestr,"wb")))
   {
@@ -142,9 +202,13 @@ int main(int argc, char **argv)
     y4m_output = p != NULL && strcmp(p,".y4m") == 0;
   }
   
-  fseek(infile, 0, SEEK_END);
-  input_file_size = ftell(infile);
-  fseek(infile, 0, SEEK_SET);
+  input_file_size = 0;
+  if (infile)
+  {
+    fseek(infile, 0, SEEK_END);
+    input_file_size = ftell(infile);
+    fseek(infile, 0, SEEK_SET);
+  }
 
   if (y4m_output) {
     fprintf(reconfile,
@@ -243,7 +307,9 @@ int main(int argc, char **argv)
     init_rate_control_per_sequence(&rc, target_bits, num_sb);
   }
 
-  for (frame_num0 = params->skip; frame_num0 < (params->skip + params->num_frames) && (frame_num0+1)*frame_size <= input_file_size; frame_num0+=sub_gop)
+  for (frame_num0 = params->skip; frame_num0 < (params->skip + params->num_frames) &&
+       (params->stream_input || (frame_num0+1)*frame_size <= input_file_size);
+       frame_num0+=sub_gop)
   {
     for (k=0; k<sub_gop; k++) {
       int r,r1,r2,r3;
@@ -538,9 +604,28 @@ int main(int argc, char **argv)
       }
 #endif
 
-      /* Read input frame */
-      fseek(infile, frame_num*(frame_size+params->frame_headerlen)+params->file_headerlen+params->frame_headerlen, SEEK_SET);
-      TEMPLATE(read_yuv_frame)(&orig,infile);
+      /* Read input frame.
+       * Seekable entry: random access with the original header offsets.
+       * Stream entry: take the complete display-order frame from the bounded
+       * reorder window (which owns the single input object).  A clean EOF at a
+       * frame boundary ends the sequence; anything partial is an error. */
+      if (params->stream_input)
+      {
+        int stream_rc = stream_window_fetch(stream_win,
+                                            frame_num - params->skip, &orig);
+        if (stream_rc == STREAM_EOF)
+          goto stream_sequence_done;
+        if (stream_rc != STREAM_OK)
+        {
+          fprintf(stderr, "Thorenc: %s\n", stream_window_error(stream_win));
+          return 1;
+        }
+      }
+      else
+      {
+        fseek(infile, frame_num*(frame_size+params->frame_headerlen)+params->file_headerlen+params->frame_headerlen, SEEK_SET);
+        TEMPLATE(read_yuv_frame)(&orig,infile);
+      }
       orig.frame_num = encoder_info.frame_info.frame_num;
 
       /* Encode frame */
@@ -615,13 +700,46 @@ int main(int argc, char **argv)
     /* Revert to PPP coding if our subgop does not fit in. Keeping track of the last anchor frame
        should mean that the first reference is correct when we do, although subsequent references
        may not be ideal.
-     */
-    if (((frame_num0+sub_gop+1)*frame_size > input_file_size || frame_num0+sub_gop >= params->skip+params->num_frames )&& sub_gop>=2) {
-      params->HQperiod = sub_gop;
-      sub_gop = 1;
-      params->num_reorder_pics = 0;
+     * For the streaming entry the file-size test is replaced by probing whether
+       the next sub-GOP anchor is available at a complete frame boundary; this
+       reproduces the same tail decision without seeking or buffering the segment. */
+    if (sub_gop >= 2)
+    {
+      int range_done = (frame_num0 + sub_gop >= params->skip + params->num_frames);
+      int next_anchor_missing = 0;
+
+      if (params->stream_input)
+      {
+        if (!range_done)
+        {
+          int next_anchor_rel = (frame_num0 + sub_gop) - params->skip;
+          int probe_rc = stream_window_probe(stream_win, next_anchor_rel);
+          if (probe_rc == STREAM_ERROR)
+          {
+            fprintf(stderr, "Thorenc: %s\n", stream_window_error(stream_win));
+            return 1;
+          }
+          next_anchor_missing = (probe_rc == STREAM_EOF);
+        }
+      }
+      else if ((frame_num0+sub_gop+1)*frame_size > input_file_size)
+      {
+        next_anchor_missing = 1;
+      }
+
+      if (range_done || next_anchor_missing)
+      {
+        params->HQperiod = sub_gop;
+        sub_gop = 1;
+        params->num_reorder_pics = 0;
+      }
     };
   }
+  stream_sequence_done:
+  ;
+  /* Clean EOF at a frame boundary in stream mode lands here; the regular tail
+   * reconstruction flush below drains the reorder buffers in display order. */
+
   // Write out the tail
   int i;
   if (reconfile) {
@@ -683,7 +801,15 @@ int main(int argc, char **argv)
     }
   }
 
-  fclose(infile);
+  if (params->stream_input)
+  {
+    stream_window_destroy(stream_win);
+    stream_win = NULL;
+  }
+  else
+  {
+    fclose(infile);
+  }
   fclose(strfile);
   if (reconfile)
   {
@@ -701,4 +827,4 @@ int main(int argc, char **argv)
 
   delete_config_params(params);
   return 0;
-}    
+}

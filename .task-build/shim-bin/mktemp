@@ -1,0 +1,10 @@
+#!/bin/bash
+# Sandbox-only mktemp shim: the Seatbelt sandbox blocks the Darwin user temp
+# (/var/folders/...).  task_support/run.sh calls `mktemp` with no arguments
+# for its captured test log; serve that from the writable build tree.
+# This file is NOT part of the deliverable and is not used by normal grading.
+dir="${MKTEMP_SHIM_DIR:-$PWD/.task-build/tmp}"
+mkdir -p "$dir"
+f="$dir/run-sh-output.$$.$RANDOM"
+: > "$f"
+printf '%s\n' "$f"
