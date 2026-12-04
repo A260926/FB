@@ -52,6 +52,7 @@
 #include "extras/crypto.h"
 
 struct kvz_rc_data;
+struct kvz_roi_rc_frame_record;
 
 typedef enum {
   ENCODER_STATE_TYPE_INVALID = 'i',
@@ -172,6 +173,16 @@ typedef struct encoder_state_config_frame_t {
   pthread_mutex_t rc_lock;
 
   struct kvz_rc_data *new_ratecontrol;
+
+  /**
+   * \brief ROI-RC budget record for the frame currently being encoded.
+   *
+   * Points at the per-frame record owned by encoder_control_t::roi_rc_trace;
+   * NULL when --roi-rc is disabled or the frame has no active ROI budget.
+   * The record (and its roi_target_bits) is formed once before any CTU starts
+   * and is shared by all tile/WPP worker states of this frame.
+   */
+  struct kvz_roi_rc_frame_record *roi_rc_record;
 
   struct encoder_state_t const *previous_layer_state;
 

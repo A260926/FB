@@ -152,6 +152,9 @@ typedef struct encoder_control_t
 
   struct kvz_rc_data *rc_data;
 
+  /** \brief Per-encoder ROI-RC frame budget observation trace (roi_rc.c). */
+  struct kvz_roi_rc_trace *roi_rc_trace;
+
 } encoder_control_t;
 
 encoder_control_t* kvz_encoder_control_init(const kvz_config *cfg);

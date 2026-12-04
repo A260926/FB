@@ -146,6 +146,10 @@ int kvz_config_init(kvz_config *cfg)
   cfg->roi.file_path = NULL;
   cfg->roi.format = KVZ_ROI_TXT;
 
+  // Optional ROI-driven spatial budget mode; off by default so that the
+  // existing ROI delta-QP and rate-control paths are unchanged.
+  cfg->roi_rc = 0;
+
   cfg->set_qp_in_cu = false;
 
   cfg->erp_aqp = false;
@@ -1313,6 +1317,10 @@ int kvz_config_parse(kvz_config *cfg, const char *name, const char *value)
       cfg->roi.format = unknown_format ? KVZ_ROI_TXT : formats[format];
     }
   }
+  else if OPT("roi-rc") {
+    // --no-roi-rc is rewritten to roi-rc=0 by the common "no-" handling above.
+    cfg->roi_rc = (int32_t)atobool(value);
+  }
   else if OPT("set-qp-in-cu") {
     cfg->set_qp_in_cu = (bool)atobool(value);
   }
@@ -1797,6 +1805,26 @@ int kvz_config_validate(const kvz_config *const cfg)
   if(cfg->target_bitrate == 0 && cfg->rc_algorithm != KVZ_NO_RC) {
     fprintf(stderr, "Rate control algorithm set but bitrate not set.\n");
     error = 1;
+  }
+
+  // The optional roi-rc spatial budget mode is only defined for the lambda
+  // rate-control model with a positive target bitrate.  OBA keeps its own
+  // path and the fixed-QP path does not use rate control at all.
+  if (cfg->roi_rc) {
+    if (cfg->target_bitrate <= 0) {
+      fprintf(stderr, "Input error: --roi-rc requires a positive --bitrate (got %d).\n",
+              cfg->target_bitrate);
+      error = 1;
+    }
+    if (cfg->rc_algorithm != KVZ_LAMBDA) {
+      const char *rc_name = "unknown";
+      if (cfg->rc_algorithm == KVZ_NO_RC) rc_name = "no-rc";
+      else if (cfg->rc_algorithm == KVZ_OBA) rc_name = "oba";
+      fprintf(stderr,
+              "Input error: --roi-rc only supports --rc-algorithm lambda "
+              "(got %s). OBA keeps its own rate-control path.\n", rc_name);
+      error = 1;
+    }
   }
 
   if (cfg->enable_cross_component_prediction && cfg->chroma_format != KVZ_CSP_444) {

@@ -95,6 +95,8 @@ libkvazaar_la_SOURCES = \
 	nal.h \
 	rate_control.c \
 	rate_control.h \
+	roi_rc.c \
+	roi_rc.h \
 	reconstruct.c \
 	rdo.c \
 	rdo.h \

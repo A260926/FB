@@ -42,6 +42,7 @@
 #include "kvz_math.h"
 #include "fast_coeff_cost.h"
 #include "rate_control.h"
+#include "roi_rc.h"
 
 static int encoder_control_init_gop_layer_weights(encoder_control_t * const);
 
@@ -657,6 +658,7 @@ void kvz_encoder_control_free(encoder_control_t *const encoder)
   }
 
   kvz_free_rc_data(encoder->rc_data);
+  kvz_roi_rc_trace_free(encoder->roi_rc_trace);
 
   free(encoder);
 }

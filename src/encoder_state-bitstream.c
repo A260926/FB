@@ -53,6 +53,7 @@
 #include "threadqueue.h"
 #include "videoframe.h"
 #include "rate_control.h"
+#include "roi_rc.h"
 
 
 static void encoder_state_write_bitstream_aud(encoder_state_t *const state)
@@ -1182,6 +1183,11 @@ static void encoder_state_write_bitstream_main(encoder_state_t * const state)
   if(state->encoder_control->cfg.rc_algorithm == KVZ_OBA || state->encoder_control->cfg.stats_file_prefix) {
     kvz_update_after_picture(state);
   }
+
+  // Internal observation point for the optional roi-rc mode: snapshot the
+  // real per-CTU bits / final lambdas / model parameters into the frame's
+  // budget record after all CTUs have finished.
+  kvz_roi_rc_capture_observation(state);
 
   if(state->frame->gop_offset)
     state->frame->cur_gop_bits_coded = state->previous_encoder_state->frame->cur_gop_bits_coded;

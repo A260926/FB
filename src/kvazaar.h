@@ -397,6 +397,17 @@ typedef struct kvz_config
     enum kvz_roi_format format;
   } roi; /*!< \brief Specify delta QPs for region of interest coding. */
 
+  /**
+   * \brief Enable the ROI rate-control mode (--roi-rc).
+   *
+   * When non-zero and the configuration uses a positive bitrate with
+   * rc-algorithm=lambda, a non-zero ROI map reshapes the per-frame spatial
+   * bit budget before the existing alpha/beta CTU rate model is applied.
+   * The ROI offsets are not added to QP in this mode.  Defaults to 0, in
+   * which case all existing behavior is unchanged.
+   */
+  int32_t roi_rc;
+
   unsigned slices; /*!< \since 3.15.0 \brief How to map slices to frame. */
 
   /**

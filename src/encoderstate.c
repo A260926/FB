@@ -48,6 +48,7 @@
 #include "filter.h"
 #include "image.h"
 #include "rate_control.h"
+#include "roi_rc.h"
 #include "sao.h"
 #include "search.h"
 #include "tables.h"
@@ -1689,7 +1690,15 @@ static void encoder_state_init_new_frame(encoder_state_t * const state, kvz_pict
     default:
       assert(0);
   }
- 
+
+  // Optional roi-rc: form the whole-frame spatial budget exactly once, after
+  // the frame-level RC target B is known and before any CTU starts.  The
+  // budget is frame state (state->frame->roi_rc_record), never global, so
+  // WPP/tiles/OWF parallelism cannot recompute or overwrite it.
+  if (cfg->roi_rc) {
+    kvz_roi_rc_prepare_frame(state);
+  }
+
   encoder_state_init_children(state);
 }
 

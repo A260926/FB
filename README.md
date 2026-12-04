@@ -17,6 +17,7 @@ http://ultravideo.fi/#encoder for more information.
   - [Example:](#example)
   - [Parameters](#parameters)
   - [LP-GOP syntax](#lp-gop-syntax)
+  - [ROI rate control (`--roi-rc`)](#roi-rate-control---roi-rc)
 - [Presets](#presets)
 - [Kvazaar library](#kvazaar-library)
 - [Compiling Kvazaar](#compiling-kvazaar)
@@ -175,6 +176,16 @@ Video structure:
                                and will be scaled to the video size. The file
                                reading will loop if end of the file is reached.
                                See roi.txt in the examples folder.
+      --(no-)roi-rc          : ROI-driven spatial bit budget for the lambda
+                               rate control. Requires --bitrate > 0 and
+                               --rc-algorithm lambda. A non-zero ROI map first
+                               redistributes the frame target bits across CTUs
+                               using the ROI offsets, then the existing
+                               alpha/beta model turns the CTU budget into
+                               lambda/QP; ROI offsets are not added to QP.
+                               The budget is a planned target, not a cap on
+                               actual bits, and the model is trained from the
+                               real coded results. [disabled]
       --set-qp-in-cu         : Set QP at CU level keeping pic_init_qp_minus26.
                                in PPS and slice_qp_delta in slize header zero.
       --(no-)erp-aqp         : Use adaptive QP for 360 degree video with
@@ -376,6 +387,97 @@ QP
 +1 o       o o       o o       o ooooooooo
    g8d4t1    g8d3t1    g8d2t1    g8d1t1
 ```
+
+### ROI rate control (`--roi-rc`)
+
+The legacy ROI support (`--roi <file>` or `kvz_picture.roi`) works by adding the
+ROI delta QP directly to the frame QP per CTU.  The optional **roi-rc** mode instead
+changes the *spatial bit budget* first and lets the existing lambda rate-control
+model turn that budget into lambda/QP, so that the learned alpha/beta model keeps
+training from the real coding results.  It is meant for allocating the limited
+bitrate preferentially to faces, text or other important regions while keeping the
+frame-level budget and the per-CTU model in the loop.
+
+Enable it with `--roi-rc` (or `api->config_parse(cfg, "roi-rc", "1")`; `--no-roi-rc`
+/ `"roi-rc","0"` turns it off).  It is only accepted with a positive
+`--bitrate` and `--rc-algorithm lambda`; enabling it with any other configuration
+makes `encoder_open` fail with an explanatory error.  The OBA algorithm keeps its
+existing path unchanged.  Both ROI input methods are supported unchanged: a ROI
+file (`--roi`, text or binary, possibly with one map per frame) and the per-picture
+`kvz_picture.roi` map passed through the library API.
+
+For every frame with a non-zero ROI map, and before any CTU of that frame starts
+encoding, Kvazaar forms one immutable whole-frame budget in double precision:
+
+- `B` is the original frame-level target bits produced by the lambda RC
+  allocation (`pic_allocate_bits`).
+- `b_i` is the spatial weight the original `lcu_allocate_bits` uses *before* its
+  minimum-one-bit floor: `1/CTU_count` on the first frames, afterwards the
+  normalized per-CTU complexity weights (`lcu_stats[i].weight`, i.e. the squared
+  search cost normalized by `normalize_lcu_weights`).  The ROI budget never writes
+  back into these weights.
+- `d_i` is the ROI offset mapped to global CTU coordinates with the existing
+  mapping `floor(gx * roi_width / ctu_columns)`,
+  `floor(gy * roi_height / ctu_rows)` (tile-local coordinates already include the
+  tile offset), and `r_i = 2^(-d_i/6)` (a negative offset boosts the budget).
+- `p_i` is the CTU area counted from effective picture pixels (edge CTUs are
+  clipped to the real frame size) and `P = sum(p_i)`.
+- Each `b_i` is raised to at least `1e-12 * p_i/P` and renormalized; if all
+  original weights are zero, area proportions `p_i/P` are used instead, so zero
+  weights still participate in the same solve.
+- The per-CTU target is
+  `t_i = clamp(c * b_i * r_i, B*p_i/(4*P), 4*B*p_i/P)`, where the single
+  non-negative `c` is solved (bracketed bisection plus a Newton polish) so that
+  `sum(t_i) = B` within a relative error of `1e-8`.  Blocks hitting either bound
+  simultaneously are handled by the same solve; budgets are not rounded per CTU
+  and no per-CTU one-bit floor is inserted.
+
+At each CTU the original alpha/beta model converts `t_i/p_i` to lambda and then to
+QP (`lambda = alpha * pow(t_i/p_i, beta)`), using the per-CTU `rc_alpha/rc_beta`
+that were trained from the previous frame's same-CTU real results (initialized
+from the frame parameters).  The ROI offset is **not** added back to QP, and in
+this mode the narrow neighbour/frame lambda and QP clipping of the ordinary path
+is not applied; only the legal lambda (`[0.1, 10000]`) and QP (`[0, 51]`) ranges
+limit the result.  VAQ is applied afterwards with its existing rules, and the
+search, quantization, RDO and syntax writing all use the same final QP/lambda.
+The lambda fed to the next frame's `update_parameters` training is the actual
+post-VAQ value.  Actual bits continue to be taken from the original CABAC write
+position (`lcu_stats[i].bits`), never from the planned budget.
+
+The budget is per-frame state stored in the encoder frame state (with an
+internal observation trace used by the tests), so changing the ROI map changes
+only the current frame's budget; previously learned alpha/beta parameters are not
+reset, the previous frame's weighted budget is never reused as the next frame's
+complexity weight, and WPP, tiles and multi-frame (OWF) parallelism do not
+re-normalize or overwrite budgets.
+
+When there is no ROI map, or every mapped offset is zero, roi-rc falls through to
+the original lambda RC path (the ROI array's mere presence does not bypass the
+model).  With VAQ disabled and the same content/config, the resulting CTU
+targets, QPs, lambdas and even the deterministic bitstream are identical to a run
+with roi-rc disabled and no ROI.
+
+**`roi_target_bits` is a planned spatial target, not an upper bound or a cap on
+the bits actually spent.**  The encoder may over- or undershoot it per CTU and
+per frame; the real CABAC bit counts and the resulting lambda/QP drive the
+feedback training that adapts the model to the content.
+
+A standalone C example that generates I420 material and a frame-changing ROI map,
+runs the real library and writes the HEVC stream plus the reconstructed frames is
+in [`examples/roi_rc_example.c`](examples/roi_rc_example.c).  Build it against the
+static library from `sh devcheck/build.sh`:
+
+```sh
+cc -std=c99 -Isrc examples/roi_rc_example.c \
+    devcheck/build/libkvazaar.a -lm -lpthread \
+    -o roi_rc_example
+./roi_rc_example 320 240 24 out.hevc out_rec.yuv out_src.yuv
+```
+
+The contract tests for the solver and the end-to-end behavior are in
+[`tests/roi_rate_control.c`](tests/roi_rate_control.c) and are run by
+`sh devcheck/target.sh` (groups: `allocation`, `feedback`, `mapping`,
+`compatibility`).
 
 ## Presets
 The names of the presets are the same as with x264: ultrafast,

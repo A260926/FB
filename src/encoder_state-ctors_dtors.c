@@ -96,6 +96,10 @@ static int encoder_state_config_frame_init(encoder_state_t * const state) {
 
   state->frame->new_ratecontrol = state->encoder_control->rc_data;
 
+  // The ROI-RC record is owned by the encoder control trace and is published
+  // per frame by kvz_roi_rc_prepare_frame.
+  state->frame->roi_rc_record = NULL;
+
   return 1;
 }
 

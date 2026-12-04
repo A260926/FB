@@ -37,6 +37,7 @@
 #include "encoder.h"
 #include "kvazaar.h"
 #include "pthread.h"
+#include "roi_rc.h"
 
 
 static const int MIN_SMOOTHING_WINDOW = 40;
@@ -690,6 +691,63 @@ static double qp_to_lambda(encoder_state_t* const state, int qp)
   return lambda;
 }
 
+/**
+ * \brief Set lambda/QP for one CTU in the optional roi-rc spatial budget mode.
+ *
+ * The per-CTU target bits t_i come from the frame-wide ROI budget solved by
+ * kvz_roi_rc_solve (stored in the frame record).  The original alpha/beta
+ * CTU model converts t_i / p_i into lambda and QP; the ROI delta QP is never
+ * added back.  Only the legal global lambda ([MIN_LAMBDA, MAX_LAMBDA]) and
+ * QP ([0, 51]) ranges limit the result -- the narrow neighbour/frame lambda
+ * and QP clipping used by the ordinary path is deliberately not applied so
+ * that the spatial budget differences are not flattened.
+ *
+ * The per-CTU alpha/beta model is trained from the real CABAC bits of the
+ * previous frame's same CTU and the actual lambda used for it (post-VAQ when
+ * VAQ is enabled), so the real encoding results keep training the original
+ * model.  The common tail of kvz_set_lcu_lambda_and_qp stores the resulting
+ * lambda/QP and applies VAQ with the existing rules.
+ */
+static void roi_rc_set_ctu_lambda_and_qp(encoder_state_t * const state,
+                                         vector2d_t pos,
+                                         lcu_stats_t * const lcu)
+{
+  const encoder_control_t * const ctrl = state->encoder_control;
+  const kvz_roi_rc_frame_record * const rec = state->frame->roi_rc_record;
+
+  const int index = pos.x + state->tile->lcu_offset_x +
+                    (pos.y + state->tile->lcu_offset_y) *
+                    ctrl->in.width_in_lcu;
+
+  const double target_bits = rec->roi_target_bits[index];
+  const uint32_t pixels = lcu->pixels;
+  const double target_bpp = target_bits / (double)pixels;
+
+  if (state->frame->num > ctrl->cfg.owf) {
+    // Feed the previous frame's real coded bits and the adjusted actual
+    // lambda into the same per-CTU alpha/beta update used by the normal
+    // lambda RC path.  adjust_lambda is the post-VAQ value; it is zero when
+    // VAQ is disabled and lcu->lambda is then the actual model lambda.
+    const double actual_lambda = lcu->adjust_lambda > 0.0 ?
+                                 lcu->adjust_lambda : lcu->lambda;
+    update_parameters(lcu->bits,
+                      pixels,
+                      actual_lambda,
+                      &lcu->rc_alpha,
+                      &lcu->rc_beta);
+  } else {
+    lcu->rc_alpha = state->frame->rc_alpha;
+    lcu->rc_beta  = state->frame->rc_beta;
+  }
+
+  double lambda = clip_lambda(lcu->rc_alpha * pow(target_bpp, lcu->rc_beta));
+  const int est_qp = lambda_to_qp(lambda);
+
+  state->lambda = lambda;
+  state->lambda_sqrt = sqrt(lambda);
+  state->qp = (int8_t)est_qp;
+}
+
  void kvz_set_ctu_qp_lambda(encoder_state_t * const state, vector2d_t pos) {
   double bits = get_ctu_bits(state, pos);
 
@@ -1085,7 +1143,17 @@ void kvz_set_lcu_lambda_and_qp(encoder_state_t * const state,
   const encoder_control_t * const ctrl = state->encoder_control;
   lcu_stats_t *lcu = kvz_get_lcu_stats(state, pos.x, pos.y);
 
-  if (state->tile->frame->source->roi.roi_array) {
+  if (ctrl->cfg.roi_rc &&
+      state->frame->roi_rc_record &&
+      state->frame->roi_rc_record->active) {
+    // New ROI-RC spatial budget path: t_i -> alpha/beta model -> lambda/QP.
+    // A missing/zero ROI map leaves the record inactive and falls through to
+    // the original paths below, so an array that exists but is all zero does
+    // not bypass the rate model.
+    roi_rc_set_ctu_lambda_and_qp(state, pos, lcu);
+  }
+  else if (state->tile->frame->source->roi.roi_array && !ctrl->cfg.roi_rc) {
+    // Legacy ROI delta-QP path (roi-rc disabled, preserving exact behavior).
     vector2d_t lcu_vec = {
       pos.x + state->tile->lcu_offset_x,
       pos.y + state->tile->lcu_offset_y
