@@ -241,6 +241,13 @@ func (e *Engine) DeleteSocket(sock *Socket) {
 
 // CallEvent route an event to the correct handler.
 func (e *Engine) CallEvent(ctx context.Context, t string, sock *Socket, msg Event) error {
+	if e.Handler.ScopedEvent != nil {
+		claimed, err := e.Handler.ScopedEvent(ctx, sock, msg)
+		if claimed {
+			return err
+		}
+	}
+
 	handler, err := e.Handler.getEvent(t)
 	if err != nil {
 		return err
@@ -262,6 +269,13 @@ func (e *Engine) CallEvent(ctx context.Context, t string, sock *Socket, msg Even
 
 // handleSelf route an event to the correct handler.
 func (e *Engine) handleSelf(ctx context.Context, t string, sock *Socket, msg Event) error {
+	if e.Handler.ScopedEvent != nil {
+		claimed, err := e.Handler.ScopedEvent(ctx, sock, msg)
+		if claimed {
+			return err
+		}
+	}
+
 	handler, err := e.Handler.getSelf(t)
 	if err != nil {
 		return fmt.Errorf("no self event handler for %s: %w", t, ErrNoEventHandler)
@@ -433,8 +447,13 @@ func handleFileUpload(h *Engine, sock *Socket, config *UploadConfig, u *Upload, 
 
 // get renderer.
 func (e *Engine) get(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	// Get socket.
+	// Get socket. This socket is ephemeral: it only serves the server-side
+	// render of the initial GET and is never registered with the engine as a
+	// connected socket. Release it (and any scoped component tree mounted for
+	// this request) once the response has been written, mirroring the cleanup
+	// that runs when a websocket connection closes.
 	sock := NewSocket(ctx, e, "")
+	defer e.DeleteSocket(sock)
 
 	// Write ID to cookie.
 	sock.WriteFlashCookie(w)

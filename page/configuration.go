@@ -36,6 +36,17 @@ func WithRender(fn RenderHandler) ComponentConfig {
 	}
 }
 
+// WithCleanup registers a hook invoked exactly once when the component instance
+// is unmounted, or when a registration/mount failure rolls its subtree back.
+// For a subtree the hooks run bottom-up (children before parents). Use it to
+// stop background goroutines, tickers and release acquired resources.
+func WithCleanup(fn CleanupFunc) ComponentConfig {
+	return func(c *Component) error {
+		c.cleanups = append(c.cleanups, fn)
+		return nil
+	}
+}
+
 // WithComponentMount set the live.Handler to mount the root component.
 func WithComponentMount(construct ComponentConstructor) live.HandlerConfig {
 	return func(h *live.Handler) error {

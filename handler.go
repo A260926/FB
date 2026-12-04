@@ -39,6 +39,17 @@ type EventHandler func(context.Context, *Socket, Params) (any, error)
 // be set to the socket after handling.
 type SelfHandler func(context.Context, *Socket, any) (any, error)
 
+// ScopedEventFunc routes an event whose address belongs to an explicitly
+// mounted component tree (for example the page package's scoped components)
+// to the exact mounted instance on the given socket.
+//
+// It returns claimed=false when the event address is not owned by the scoped
+// router, in which case the engine falls back to the static event/self handler
+// maps so that ordinary Handler events keep working unchanged. When claimed is
+// true the returned error is delivered to the caller exactly like a regular
+// handler error.
+type ScopedEventFunc func(ctx context.Context, s *Socket, msg Event) (claimed bool, err error)
+
 // Handler.
 type Handler struct {
 	// MountHandler a user should provide the mount function. This is what
@@ -53,6 +64,9 @@ type Handler struct {
 	// Error is called when an error occurs during the mount and render
 	// stages of the handler lifecycle.
 	ErrorHandler ErrorHandler
+	// ScopedEvent optionally routes component-scoped events to a mounted
+	// component tree. When nil the engine only uses the static handler maps.
+	ScopedEvent ScopedEventFunc
 	// eventHandlers the map of client event handlers.
 	eventHandlers map[string]EventHandler
 	// selfHandlers the map of handler event handlers.

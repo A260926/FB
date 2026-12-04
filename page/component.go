@@ -63,6 +63,15 @@ type Component struct {
 
 	// Any uploads.
 	Uploads live.UploadContext
+
+	// node is the scoped tree node this instance belongs to. It is nil for
+	// components created through the legacy standalone API, which keeps the
+	// original global handler-map behaviour.
+	node *scopedNode
+
+	// cleanups are the optional lifecycle hooks run once when the instance
+	// is unmounted or a failed mount is rolled back.
+	cleanups []CleanupFunc
 }
 
 // NewComponent creates a new component and returns it. It does not register it or mount it.
@@ -99,14 +108,27 @@ func Init(ctx context.Context, construct func() (*Component, error)) (*Component
 	return comp, nil
 }
 
-// Self sends an event scoped not only to this socket, but to this specific component instance. Or any
-// components sharing the same ID.
+// Self sends an event scoped not only to this socket, but to this specific
+// component instance. For a scoped component the delivery is routed through the
+// owning socket's tree registry directly to this mounted instance; after the
+// instance has been unmounted it returns ErrScopedDetached promptly instead of
+// blocking. Legacy (non-scoped) components keep using the socket Self channel.
 func (c *Component) Self(ctx context.Context, s *live.Socket, event string, data any) error {
+	if c.node != nil {
+		return c.node.tree.deliverSelf(ctx, c.node, event, data)
+	}
 	return s.Self(ctx, c.Event(event), data)
 }
 
 // HandleSelf handles scoped incoming events send by a components Self function.
+// For a scoped component the handler is registered on the exact mounted
+// instance and is invoked by that instance's serial worker; legacy components
+// keep registering through the shared Handler self map.
 func (c *Component) HandleSelf(event string, handler SelfHandler) {
+	if c.node != nil {
+		c.node.registerSelf(event, handler)
+		return
+	}
 	c.Handler.HandleSelf(c.Event(event), func(ctx context.Context, s *live.Socket, d any) (any, error) {
 		state, err := handler(ctx, d)
 		if err != nil {
@@ -117,8 +139,15 @@ func (c *Component) HandleSelf(event string, handler SelfHandler) {
 	})
 }
 
-// HandleEvent handles a component event sent from a connected socket.
+// HandleEvent handles a component event sent from a connected socket. For a
+// scoped component the event address resolves (via the owning socket's tree)
+// to this exact instance, so two parents or two sockets may reuse the same
+// local ID without colliding.
 func (c *Component) HandleEvent(event string, handler EventHandler) {
+	if c.node != nil {
+		c.node.registerEvent(event, handler)
+		return
+	}
 	c.Handler.HandleEvent(c.Event(event), func(ctx context.Context, s *live.Socket, p live.Params) (any, error) {
 		state, err := handler(ctx, p)
 		if err != nil {
@@ -141,10 +170,114 @@ func (c *Component) HandleParams(handler EventHandler) {
 	})
 }
 
-// Event scopes an event string so that it applies to this instance of this component
-// only.
+// Event scopes an event string so that it applies to this instance of this
+// component only.
+//
+// For a scoped component the returned address is a tree-qualified,
+// incarnation-tagged address: it carries the parent-local path and a unique
+// token for this mount generation, so the browser event is routed through the
+// owning socket's tree registry to this exact instance. For a legacy component
+// it keeps the historical "<ID>--<event>" form.
 func (c *Component) Event(event string) string {
+	if c.node != nil {
+		return c.node.address(event)
+	}
 	return c.ID + "--" + event
+}
+
+// LocalID returns the ID this component uses inside its parent scope. For
+// scoped components this is the local ID passed to MountChild (or the root ID
+// for the tree root); legacy components return their configured ID.
+func (c *Component) LocalID() string {
+	if c.node != nil {
+		return c.node.local
+	}
+	return c.ID
+}
+
+// Tree returns the scoped tree this component belongs to, or nil for a legacy
+// standalone component.
+func (c *Component) Tree() *ScopedTree {
+	if c.node == nil {
+		return nil
+	}
+	return c.node.tree
+}
+
+// MountChild explicitly creates, registers and mounts a child component with
+// the given local ID inside c's scope. The parent creates and holds the child;
+// two children with the same local ID mounted under the same parent are an
+// error. The child may itself mount further children, forming a tree.
+//
+// A registration or mount failure rolls the new subtree back (running cleanup
+// hooks bottom-up) and returns the error; the parent and its existing children
+// are unaffected.
+func (c *Component) MountChild(ctx context.Context, localID string, construct ScopedChildConstructor) (*Component, error) {
+	if c.node == nil {
+		return nil, fmt.Errorf("page: component %q is not part of a scoped tree; create the root with NewScopedRoot", c.ID)
+	}
+	return c.node.tree.mountChild(ctx, c.node, localID, construct)
+}
+
+// UnmountChild explicitly removes the child with the given local ID and its
+// whole subtree. Its event entries are invalidated immediately, its mount
+// context is cancelled and cleanup hooks run bottom-up once. Siblings keep
+// working. Remounting the same local ID afterwards produces a fresh instance
+// with a new incarnation token.
+func (c *Component) UnmountChild(localID string) error {
+	if c.node == nil {
+		return fmt.Errorf("page: component %q is not part of a scoped tree", c.ID)
+	}
+	c.node.tree.mu.Lock()
+	child := c.node.children[localID]
+	c.node.tree.mu.Unlock()
+	if child == nil {
+		return fmt.Errorf("page: no child %q mounted under %q", localID, c.node.path)
+	}
+	return c.node.tree.detach(child)
+}
+
+// Unmount detaches this component and its subtree from its parent. It is safe
+// to call from inside one of this component's own event/Self callbacks (self
+// detach): the running callback is allowed to finish and no lock is held
+// while user code runs, so this cannot deadlock.
+func (c *Component) Unmount(ctx context.Context) error {
+	if c.node == nil {
+		return fmt.Errorf("page: component %q is not part of a scoped tree", c.ID)
+	}
+	return c.node.tree.detach(c.node)
+}
+
+// Child returns the currently mounted child with the given local ID, or nil.
+func (c *Component) Child(localID string) *Component {
+	if c.node == nil {
+		return nil
+	}
+	c.node.tree.mu.Lock()
+	defer c.node.tree.mu.Unlock()
+	if n := c.node.children[localID]; n != nil {
+		return n.comp
+	}
+	return nil
+}
+
+// ChildIDs returns the local IDs of mounted children in mount order.
+func (c *Component) ChildIDs() []string {
+	if c.node == nil {
+		return nil
+	}
+	c.node.tree.mu.Lock()
+	defer c.node.tree.mu.Unlock()
+	out := make([]string, len(c.node.childOrder))
+	copy(out, c.node.childOrder)
+	return out
+}
+
+// OnCleanup appends a cleanup hook invoked exactly once when this instance is
+// unmounted or its mount is rolled back. Hooks registered via the WithCleanup
+// config are included as well.
+func (c *Component) OnCleanup(fn CleanupFunc) {
+	c.cleanups = append(c.cleanups, fn)
 }
 
 // String renders the component to a string.
