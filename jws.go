@@ -143,15 +143,23 @@ func (sig Signature) mergedHeaders() rawHeader {
 	return out
 }
 
-// Compute data to be signed
-func (obj JSONWebSignature) computeAuthData(payload []byte, signature *Signature) ([]byte, error) {
+// computeAuthDataPrefix computes the part of the JWS signing input that
+// precedes the payload: the base64url-encoded protected header followed by a
+// '.' separator. It also reports whether the payload itself must be
+// base64url-encoded, per the "b64" protected header parameter (RFC 7797).
+//
+// When the signature was obtained by parsing a received message, the raw,
+// originally received encoding of the protected header is used, so the
+// signing input matches exactly what was transmitted; the header is never
+// re-serialized in that case.
+func computeAuthDataPrefix(signature *Signature) (prefix []byte, needsBase64 bool, err error) {
 	var authData bytes.Buffer
 
 	protectedHeader := new(rawHeader)
 
 	if signature.original != nil && signature.original.Protected != nil {
 		if err := json.Unmarshal(signature.original.Protected.bytes(), protectedHeader); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		authData.WriteString(signature.original.Protected.base64())
 	} else if signature.protected != nil {
@@ -159,7 +167,7 @@ func (obj JSONWebSignature) computeAuthData(payload []byte, signature *Signature
 		authData.WriteString(base64.RawURLEncoding.EncodeToString(mustSerializeJSON(protectedHeader)))
 	}
 
-	needsBase64 := true
+	needsBase64 = true
 
 	if protectedHeader != nil {
 		var err error
@@ -169,6 +177,19 @@ func (obj JSONWebSignature) computeAuthData(payload []byte, signature *Signature
 	}
 
 	authData.WriteByte('.')
+
+	return authData.Bytes(), needsBase64, nil
+}
+
+// Compute data to be signed
+func (obj JSONWebSignature) computeAuthData(payload []byte, signature *Signature) ([]byte, error) {
+	prefix, needsBase64, err := computeAuthDataPrefix(signature)
+	if err != nil {
+		return nil, err
+	}
+
+	var authData bytes.Buffer
+	authData.Write(prefix)
 
 	if needsBase64 {
 		authData.WriteString(base64.RawURLEncoding.EncodeToString(payload))

@@ -17,6 +17,7 @@
 package jose
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/aes"
 	"crypto/ecdsa"
@@ -27,6 +28,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 
 	josecipher "github.com/go-jose/go-jose/v4/cipher"
@@ -261,6 +263,12 @@ func (ctx rsaDecrypterSigner) decrypt(jek []byte, alg KeyAlgorithm, generator ke
 
 // Sign the given payload
 func (ctx rsaDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
+	return ctx.signPayloadStream(bytes.NewReader(payload), alg)
+}
+
+// signPayloadStream signs the payload read from payload, hashing it
+// incrementally so the payload never has to be buffered in full.
+func (ctx rsaDecrypterSigner) signPayloadStream(payload io.Reader, alg SignatureAlgorithm) (Signature, error) {
 	var hash crypto.Hash
 
 	switch alg {
@@ -276,8 +284,9 @@ func (ctx rsaDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm
 
 	hasher := hash.New()
 
-	// According to documentation, Write() on hash never fails
-	_, _ = hasher.Write(payload)
+	if _, err := io.Copy(hasher, payload); err != nil {
+		return Signature{}, err
+	}
 	hashed := hasher.Sum(nil)
 
 	var out []byte
@@ -307,6 +316,13 @@ func (ctx rsaDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm
 
 // Verify the given payload
 func (ctx rsaEncrypterVerifier) verifyPayload(payload []byte, signature []byte, alg SignatureAlgorithm) error {
+	return ctx.verifyPayloadStream(bytes.NewReader(payload), signature, alg)
+}
+
+// verifyPayloadStream verifies a signature over the payload read from
+// payload, hashing it incrementally so the payload never has to be buffered
+// in full.
+func (ctx rsaEncrypterVerifier) verifyPayloadStream(payload io.Reader, signature []byte, alg SignatureAlgorithm) error {
 	var hash crypto.Hash
 
 	switch alg {
@@ -322,8 +338,9 @@ func (ctx rsaEncrypterVerifier) verifyPayload(payload []byte, signature []byte, 
 
 	hasher := hash.New()
 
-	// According to documentation, Write() on hash never fails
-	_, _ = hasher.Write(payload)
+	if _, err := io.Copy(hasher, payload); err != nil {
+		return err
+	}
 	hashed := hasher.Sum(nil)
 
 	switch alg {
@@ -499,6 +516,12 @@ func (ctx edEncrypterVerifier) verifyPayload(payload []byte, signature []byte, a
 
 // Sign the given payload
 func (ctx ecDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
+	return ctx.signPayloadStream(bytes.NewReader(payload), alg)
+}
+
+// signPayloadStream signs the payload read from payload, hashing it
+// incrementally so the payload never has to be buffered in full.
+func (ctx ecDecrypterSigner) signPayloadStream(payload io.Reader, alg SignatureAlgorithm) (Signature, error) {
 	var expectedBitSize int
 	var hash crypto.Hash
 
@@ -521,8 +544,9 @@ func (ctx ecDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm)
 
 	hasher := hash.New()
 
-	// According to documentation, Write() on hash never fails
-	_, _ = hasher.Write(payload)
+	if _, err := io.Copy(hasher, payload); err != nil {
+		return Signature{}, err
+	}
 	hashed := hasher.Sum(nil)
 
 	r, s, err := ecdsa.Sign(RandReader, ctx.privateKey, hashed)
@@ -556,6 +580,13 @@ func (ctx ecDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm)
 
 // Verify the given payload
 func (ctx ecEncrypterVerifier) verifyPayload(payload []byte, signature []byte, alg SignatureAlgorithm) error {
+	return ctx.verifyPayloadStream(bytes.NewReader(payload), signature, alg)
+}
+
+// verifyPayloadStream verifies a signature over the payload read from
+// payload, hashing it incrementally so the payload never has to be buffered
+// in full.
+func (ctx ecEncrypterVerifier) verifyPayloadStream(payload io.Reader, signature []byte, alg SignatureAlgorithm) error {
 	var keySize int
 	var hash crypto.Hash
 
@@ -579,8 +610,9 @@ func (ctx ecEncrypterVerifier) verifyPayload(payload []byte, signature []byte, a
 
 	hasher := hash.New()
 
-	// According to documentation, Write() on hash never fails
-	_, _ = hasher.Write(payload)
+	if _, err := io.Copy(hasher, payload); err != nil {
+		return err
+	}
 	hashed := hasher.Sum(nil)
 
 	r := big.NewInt(0).SetBytes(signature[:keySize])

@@ -457,7 +457,13 @@ func (ctx *symmetricKeyCipher) decryptKey(headers rawHeader, recipient *recipien
 
 // Sign the given payload
 func (ctx symmetricMac) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
-	mac, err := ctx.hmac(payload, alg)
+	return ctx.signPayloadStream(bytes.NewReader(payload), alg)
+}
+
+// signPayloadStream signs the payload read from payload, computing the HMAC
+// incrementally so the payload never has to be buffered in full.
+func (ctx symmetricMac) signPayloadStream(payload io.Reader, alg SignatureAlgorithm) (Signature, error) {
+	mac, err := ctx.hmacStream(payload, alg)
 	if err != nil {
 		return Signature{}, err
 	}
@@ -470,7 +476,14 @@ func (ctx symmetricMac) signPayload(payload []byte, alg SignatureAlgorithm) (Sig
 
 // Verify the given payload
 func (ctx symmetricMac) verifyPayload(payload []byte, mac []byte, alg SignatureAlgorithm) error {
-	expected, err := ctx.hmac(payload, alg)
+	return ctx.verifyPayloadStream(bytes.NewReader(payload), mac, alg)
+}
+
+// verifyPayloadStream verifies the MAC over the payload read from payload,
+// computing the HMAC incrementally so the payload never has to be buffered in
+// full.
+func (ctx symmetricMac) verifyPayloadStream(payload io.Reader, mac []byte, alg SignatureAlgorithm) error {
+	expected, err := ctx.hmacStream(payload, alg)
 	if err != nil {
 		return errors.New("go-jose/go-jose: failed to compute hmac")
 	}
@@ -489,6 +502,12 @@ func (ctx symmetricMac) verifyPayload(payload []byte, mac []byte, alg SignatureA
 
 // Compute the HMAC based on the given alg value
 func (ctx symmetricMac) hmac(payload []byte, alg SignatureAlgorithm) ([]byte, error) {
+	return ctx.hmacStream(bytes.NewReader(payload), alg)
+}
+
+// hmacStream computes the HMAC based on the given alg value over the payload
+// read from payload.
+func (ctx symmetricMac) hmacStream(payload io.Reader, alg SignatureAlgorithm) ([]byte, error) {
 	var hash func() hash.Hash
 
 	// https://datatracker.ietf.org/doc/html/rfc7518#section-3.2
@@ -516,7 +535,8 @@ func (ctx symmetricMac) hmac(payload []byte, alg SignatureAlgorithm) ([]byte, er
 
 	hmac := hmac.New(hash, ctx.key)
 
-	// According to documentation, Write() on hash never fails
-	_, _ = hmac.Write(payload)
+	if _, err := io.Copy(hmac, payload); err != nil {
+		return nil, err
+	}
 	return hmac.Sum(nil), nil
 }
