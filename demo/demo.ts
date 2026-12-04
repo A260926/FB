@@ -10,6 +10,7 @@ import { MenuItem, Dropdown } from 'prosemirror-menu';
 import { DOMParser, Schema } from 'prosemirror-model';
 import { schema as baseSchema } from 'prosemirror-schema-basic';
 import { EditorState } from 'prosemirror-state';
+import type { Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 
 import {
@@ -27,8 +28,15 @@ import {
   toggleHeaderCell,
   goToNextCell,
   deleteTable,
+  fillCellSelection,
+  selectedRect,
+  CellSelection,
+  tableEditing,
+  columnResizing,
+  tableNodes,
+  fixTables,
+  tableFillHandle,
 } from '../src';
-import { tableEditing, columnResizing, tableNodes, fixTables } from '../src';
 
 const schema = new Schema({
   nodes: baseSchema.spec.nodes.append(
@@ -63,6 +71,24 @@ const menu = buildMenuItems(schema).fullMenu;
 function item(label: string, cmd: (state: EditorState) => boolean) {
   return new MenuItem({ label, select: cmd, run: cmd });
 }
+
+// Menu entry for the fill-handle operation: repeat the current cell
+// selection to the largest integer-multiple rectangle that fits the table.
+const fillSelectionToTable: Command = (state, dispatch) => {
+  if (!(state.selection instanceof CellSelection)) return false;
+  const rect = selectedRect(state);
+  const stepWidth = rect.right - rect.left;
+  const stepHeight = rect.bottom - rect.top;
+  const right =
+    rect.left +
+    Math.floor((rect.map.width - rect.left) / stepWidth) * stepWidth;
+  const bottom =
+    rect.top +
+    Math.floor((rect.map.height - rect.top) / stepHeight) * stepHeight;
+  if (right <= rect.right || bottom <= rect.bottom) return false;
+  return fillCellSelection({ bottom, right })(state, dispatch);
+};
+
 const tableMenu = [
   item('Insert column before', addColumnBefore),
   item('Insert column after', addColumnAfter),
@@ -73,6 +99,7 @@ const tableMenu = [
   item('Delete table', deleteTable),
   item('Merge cells', mergeCells),
   item('Split cell', splitCell),
+  item('Fill selection (repeat)', fillSelectionToTable),
   item('Toggle header column', toggleHeaderColumn),
   item('Toggle header row', toggleHeaderRow),
   item('Toggle header cells', toggleHeaderCell),
@@ -91,6 +118,7 @@ let state = EditorState.create({
   doc,
   plugins: [
     columnResizing(),
+    tableFillHandle(),
     tableEditing(),
     keymap({
       Tab: goToNextCell(1),

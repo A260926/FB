@@ -19,6 +19,15 @@ import { tableEditingKey } from './util';
 export { CellBookmark, CellSelection } from './cellselection';
 export type { CellSelectionJSON } from './cellselection';
 export {
+  tableFillHandle,
+  fillCellSelection,
+  tableFillHandleKey,
+} from './table-fill-handle';
+export type {
+  FillCellSelectionOptions,
+  TableFillHandleState,
+} from './table-fill-handle';
+export {
   columnResizing,
   columnResizingPluginKey,
   ResizeState,

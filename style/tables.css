@@ -34,6 +34,46 @@
   cursor: ew-resize;
   cursor: col-resize;
 }
+
+/* Fill handle shown at the bottom-right corner of a cell selection */
+.ProseMirror .table-fill-handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  z-index: 30;
+  border: 1px solid #2b6cb0;
+  border-radius: 2px;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(43, 108, 176, 0.35);
+  cursor: crosshair;
+  padding: 0;
+}
+.ProseMirror .table-fill-handle:hover {
+  background-color: #dbeafe;
+  border-color: #1d4ed8;
+}
+
+/* Preview of the tiled fill range while dragging the fill handle */
+.ProseMirror .table-fill-preview:after {
+  z-index: 3;
+  position: absolute;
+  content: '';
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(64, 128, 255, 0.18);
+  outline: 2px dashed #3b82f6;
+  outline-offset: -2px;
+  pointer-events: none;
+}
+.ProseMirror .table-fill-preview-invalid:after {
+  background: rgba(220, 38, 38, 0.14);
+  outline-color: #dc2626;
+}
 /* Give selected cells a blue overlay */
 .ProseMirror .selectedCell:after {
   z-index: 2;

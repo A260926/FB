@@ -63,6 +63,29 @@ schema. That's what `tableNodes` is for:
    perform more specific behavior.
 
 
+ * **`tableFillHandle`**`() → Plugin`\
+   Creates a [plugin](http://prosemirror.net/docs/ref/#state.Plugin)
+   that adds a fill handle to the bottom-right corner of every
+   [`CellSelection`](#class-cellselection-extends-selection). Dragging
+   the handle right, down or diagonally shows a snapped preview of the
+   repeated range (decorations only — no document transaction while
+   dragging); releasing the mouse commits the fill through
+   [`fillCellSelection`](#fillcellselection). The original selection
+   rectangle stays as the top-left block of the target, and the target
+   width/height are integer multiples of the source width/height.
+
+   The handle and preview use the `table-fill-handle`,
+   `table-fill-preview` and `table-fill-preview-invalid` CSS classes,
+   styled by `style/tables.css`. The drag is canceled (with the preview
+   and temporary listeners removed, without changing the document) on
+   Escape (restoring the mapped starting selection), window blur, the
+   editor becoming read-only, the view being destroyed, releasing
+   outside the table, or a concurrent transaction changing the source
+   cells/attributes/shape or deleting the target endpoint. Put this
+   plugin before `tableEditing()` in the plugin array so the handle's
+   mousedown takes precedence.
+
+
 ### class CellSelection extends Selection
 
 A [`Selection`](http://prosemirror.net/docs/ref/#state.Selection)
@@ -140,6 +163,29 @@ available to users.
  * **`mergeCells`**`(state: EditorState, dispatch: ?fn(tr: Transaction)) → bool`\
    Merge the selected cells into a single cell. Only available when
    the selected cells' outline forms a rectangle.
+
+
+ * **`fillCellSelection`**`(options: {bottom: number, right: number}) → Command`\
+   Returns a command that repeats the current `CellSelection` rectangle
+   in a two-dimensional periodic tiling over the target rectangle given
+   by `{ bottom, right }`. `bottom` and `right` are the half-open lower
+   (row) and right (column) bounds in the table's logical grid (the
+   coordinate system of [`TableMap`](#class-tablemap)); the target's
+   top/left bounds are the current selection rectangle's, and the source
+   remains the top-left block. The target must contain the source, its
+   width and height must be integer multiples of the source's, it must
+   stay inside the table, and neither the source nor the target boundary
+   may cut a merged cell. The source cells are copied with their
+   content, marks, embedded nodes, `td`/`th` type and all custom
+   attributes; copied cells' `colwidth` is rebuilt from the old widths of
+   the target columns they cover (`0` for unspecified columns, `null`
+   when all entries are `0`). The fill is one transaction and the
+   resulting selection covers the whole target while preserving the
+   original anchor/head direction. Returns `false` without touching the
+   document for a non-`CellSelection`, invalid/out-of-range/multiple
+   bounds, a broken grid or a rectangle crossing merged cells. The fill
+   handle's mouse release calls this exact command, and it can also be
+   used as a menu entry.
 
 
  * **`splitCell`**`(state: EditorState, dispatch: ?fn(tr: Transaction)) → bool`\
