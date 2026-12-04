@@ -17,3 +17,12 @@ pids
 /reports/
 
 /.eslintcache
+
+# Local agent tooling / browser-check artifacts
+/.npm-cache/
+/.npm-cache-yarn/
+/.yarn-cache/
+/.corepack/
+/.yarntool/
+/test/.browser-dist/
+/test/.evidence/

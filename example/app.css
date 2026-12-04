@@ -63,3 +63,225 @@ body {
 
 .ReactCollapse--content {
 }
+
+/* ---------------------------------------------------------------------------
+ * CollapseGroup demo
+ * ------------------------------------------------------------------------- */
+
+.GroupDemo {
+  max-width: 860px;
+}
+
+.GroupDemo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.GroupDemo-label {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.GroupDemo-sep {
+  display: inline-block;
+  width: 1px;
+  height: 22px;
+  background: #bbb;
+  margin: 0 8px;
+}
+
+.GroupDemo-btn {
+  padding: 5px 12px;
+  font-size: 13px;
+  border: 1px solid #1976d2;
+  border-radius: 6px;
+  background: #fff;
+  color: #1976d2;
+  cursor: pointer;
+}
+
+.GroupDemo-btn:hover {
+  background: rgba(25, 118, 210, 0.08);
+}
+
+.GroupDemo-btn--active {
+  background: #1976d2;
+  color: #fff;
+}
+
+.GroupDemo-status {
+  font-family: Menlo, Consolas, Monospaced, monospace;
+  font-size: 12px;
+  background: #263238;
+  color: #b9f6ca;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  white-space: pre-wrap;
+}
+
+.GroupDemo-counters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-family: Menlo, Consolas, Monospaced, monospace;
+  font-size: 12px;
+  margin-bottom: 12px;
+  color: #37474f;
+}
+
+.GroupDemo--collapse {
+  max-width: 860px;
+  border: 2px solid rgba(25, 118, 210, 0.45);
+  border-radius: 12px;
+  background: rgba(25, 118, 210, 0.05);
+  transition: height 600ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.GroupDemo--content {
+  padding: 16px;
+}
+
+.GroupDemo--panel {
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.GroupDemo--panel-a {
+  background: rgba(3, 169, 244, 0.08);
+}
+
+.GroupDemo--panel-b {
+  background: rgba(100, 181, 246, 0.1);
+}
+
+.GroupDemo--panel-c {
+  background: rgba(129, 199, 132, 0.12);
+}
+
+.GroupDemo--panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+
+.GroupDemo--instance {
+  font-family: Menlo, Consolas, Monospaced, monospace;
+  font-size: 11px;
+  color: #78909c;
+}
+
+.GroupDemo--field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.GroupDemo--input {
+  margin-left: 0;
+  padding: 7px 10px;
+  border: 1px solid #b0bec5;
+  border-radius: 6px;
+  font-size: 14px;
+  max-width: 420px;
+}
+
+.GroupDemo--blocks p {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.GroupDemo-log {
+  margin-top: 16px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #cfd8dc;
+  border-radius: 8px;
+  background: #fafafa;
+  font-family: Menlo, Consolas, Monospaced, monospace;
+  font-size: 11px;
+}
+
+.GroupDemo-log-title {
+  position: sticky;
+  top: 0;
+  background: #eceff1;
+  padding: 6px 10px;
+  font-weight: 700;
+}
+
+.GroupDemo-log-empty {
+  padding: 10px;
+  color: #90a4ae;
+}
+
+.GroupDemo-log-line {
+  display: flex;
+  gap: 8px;
+  padding: 3px 10px;
+  border-top: 1px solid #eceff1;
+}
+
+.GroupDemo-log-line--rest {
+  background: rgba(129, 199, 132, 0.12);
+}
+
+.GroupDemo-log-line--work {
+  background: rgba(255, 213, 79, 0.12);
+}
+
+.GroupDemo-log-time {
+  color: #90a4ae;
+}
+
+.GroupDemo-log-source {
+  font-weight: 700;
+  min-width: 64px;
+}
+
+.GroupDemo-log-kind {
+  min-width: 44px;
+}
+
+.GroupDemo-log-flags {
+  color: #455a64;
+}
+
+.InnerGroup--collapse {
+  max-width: 760px;
+  margin-top: 8px;
+  border: 1px dashed rgba(2, 136, 209, 0.6);
+  border-radius: 10px;
+  background: rgba(2, 136, 209, 0.04);
+  transition: height 420ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.InnerGroup--content {
+  padding: 12px;
+}
+
+.InnerDemo {
+  margin: 8px 0 16px;
+}
+
+.OuterDemo--panel {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.GroupDemo--two-layer .GroupDemo-counters {
+  white-space: pre-wrap;
+  line-height: 1.7;
+}

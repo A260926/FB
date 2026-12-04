@@ -11,12 +11,29 @@ import {ForceInitialAnimation} from './ForceInitialAnimation';
 import {Issue59} from './Issue59';
 import {Issue66} from './Issue66';
 import {Issue163} from './Issue163';
+import {CollapseGroupDemo, CollapseGroupTwoLayerDemo} from './CollapseGroupDemo';
 
 
 export const App = () => (
   <div className="app">
 
     <h1>react-collapse</h1>
+
+    <section className="section">
+      <h2>CollapseGroup — serialized heavy panels (hand-off only after real close)</h2>
+      <p>
+        Controlled by <code>activeKey</code> (string or <code>null</code>). The old
+        panel is measured all the way to height 0 and unmounted before the new item
+        mounts and expands from 0; rapid changes during the hand-off are coalesced.
+      </p>
+      <CollapseGroupDemo />
+    </section>
+
+    <section className="section">
+      <h2>CollapseGroup — two groups switching at the same time</h2>
+      <CollapseGroupTwoLayerDemo />
+    </section>
+
     <section className="section">
       <h2>Variable text</h2>
       <VariableText />

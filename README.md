@@ -82,7 +82,69 @@ Example [example/App/AutoUnmount.js](example/App/AutoUnmount.js)
 
 ---
 
-### 4. Controlled and accessible
+### 4. `CollapseGroup` / `CollapseGroupItem` — serialized, single-subtree hand-off
+
+For settings pages with a few heavy panels where switching must not mount two
+heavy content subtrees at the same time:
+
+```jsx
+import {CollapseGroup, CollapseGroupItem} from 'react-collapse';
+
+const [activeKey, setActiveKey] = useState('general');
+
+<CollapseGroup
+  activeKey={activeKey}            // string | null, fully controlled by the page
+  theme={theme}                    // same theme shape as Collapse
+  checkTimeout={50}                // forwarded to the active Collapse
+  onWork={handleGroupWork}         // real notifications of the mounted panel
+  onRest={handleGroupRest}>        // (item-level callbacks also supported)
+  <CollapseGroupItem itemKey="general" onRest={...}>
+    <GeneralSettings />            // mounted only while this item owns the slot
+  </CollapseGroupItem>
+  <CollapseGroupItem itemKey="advanced">
+    <AdvancedSettings />
+  </CollapseGroupItem>
+</CollapseGroup>
+```
+
+Guarantees:
+
+- The initial `activeKey` item is rendered directly at its natural height; every
+  later hand-off mounts the new item at `height: 0` and expands it.
+- On switch, the old panel stays mounted and closes until **Collapse's own
+  height polling measures `clientHeight <= 1` and fires `onRest` with
+  `isFullyClosed`** — the group never guesses the end from a fixed timeout. Only
+  then is the old content unmounted and the new item mounted. There is at most
+  one item subtree in the DOM at any time.
+- `activeKey` may change again while a hand-off is in flight: intermediate
+  targets are coalesced (a `B` that is only passed through while `A` closes is
+  never mounted); selecting the closing item again reverses the transition from
+  the current visible height and keeps its component instances and input state;
+  an item already expanding that is replaced closes fully before the next enters.
+- Items keep identity by `itemKey`: reordering the `CollapseGroupItem` elements
+  does not remount the active content. Removing the current item unmounts its
+  content immediately and the group resolves the latest `activeKey` against the
+  remaining items; `null` or a missing key leaves the group empty after the old
+  panel closes. Re-adding the same key is a new instance and stale close
+  notifications from the previous generation are ignored.
+- `theme`, `checkTimeout`, `onWork`, `onRest` and `children` are accepted on
+  both `CollapseGroup` and individual `CollapseGroupItem` (item props win).
+  User callbacks always receive the real `onWork`/`onRest` payload of the panel
+  currently in the slot; the group's internal hand-off listener never replaces
+  them. Nested `Collapse`s and nested `CollapseGroup`s inside item content own
+  their own notifications and cannot complete the outer hand-off.
+
+The runnable demo is in [example/App/CollapseGroupDemo.js](example/App/CollapseGroupDemo.js)
+(wired into the example app). Tests:
+
+```sh
+npm run test:group           # tape + jsdom, real mount counts and height polling
+npm run test:group:browser  # real Chrome gate check + scenarios (puppeteer-core)
+```
+
+---
+
+### 5. Controlled and accessible
 
 If you want a controlled and accessible implementation, check out this [example](example/App/Accessible.js)
 
