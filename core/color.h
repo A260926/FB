@@ -188,6 +188,10 @@ public:
 			v += YWeight[i] * c[i];
 		return v;
 	}
+	// Access the raw discrete channel value.  With COLOR_SAMPLES == 3 the
+	// channel order is (red, green, blue), matching YWeight above.
+	float Channel(int i) const { return c[i]; }
+	float &Channel(int i) { return c[i]; }
 	bool operator<(const Spectrum &s2) const {
 		return y() < s2.y();
 	}

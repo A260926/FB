@@ -151,25 +151,34 @@ Spectrum EstimateDirect(const Scene *scene,
 	Spectrum Li = light->Sample_L(p, n,
 		ls1, ls2, &wi, &lightPdf, &visibility);
 	if (lightPdf > 0. && !Li.Black()) {
-		Spectrum f = bsdf->f(wo, wi);
-		if (!f.Black() && visibility.Unoccluded(scene)) {
-			// Add light's contribution to reflected radiance
+		// Local BSDF operator: maps the incident (light-side) discrete
+		// channels to the outgoing (view-side) channels.  Ordinary lobes
+		// are diagonal; the spectralmix transfer lobe carries off-diagonal
+		// entries, so a purely off-diagonal non-zero response is not black.
+		SpectralTransfer fOp = bsdf->fOp(wo, wi);
+		if (!fOp.IsZero() && visibility.Unoccluded(scene)) {
+			// Add light's contribution to reflected radiance.  The shadow
+			// ray transmittance is a Spectrum attenuation applied to the
+			// incident light before the BSDF operator acts on it.
 			Li *= visibility.Transmittance(scene);
+			Spectrum fLi = fOp.Apply(Li);
 			if (light->IsDeltaLight())
-				Ld += f * Li * AbsDot(wi, n) / lightPdf;
+				Ld += fLi * AbsDot(wi, n) / lightPdf;
 			else {
 				bsdfPdf = bsdf->Pdf(wo, wi);
 				float weight = PowerHeuristic(1, lightPdf, 1, bsdfPdf);
-				Ld += f * Li * AbsDot(wi, n) * weight / lightPdf;
+				Ld += fLi * AbsDot(wi, n) * weight / lightPdf;
 			}
 		}
 	}
 	// Sample BSDF with multiple importance sampling
 	if (!light->IsDeltaLight()) {
 		BxDFType flags = BxDFType(BSDF_ALL & ~BSDF_SPECULAR);
-		Spectrum f = bsdf->Sample_f(wo, &wi,
+		// Operator counterpart of the explicit BSDF Sample_f: returns the
+		// summed matching-lobe operator F (un-divided) and the mixture pdf.
+		SpectralTransfer fOp = bsdf->Sample_fOp(wo, &wi,
 			bs1, bs2, bcs, &bsdfPdf, flags);
-		if (!f.Black() && bsdfPdf > 0.) {
+		if (!fOp.IsZero() && bsdfPdf > 0.) {
 			lightPdf = light->Pdf(p, n, wi);
 			if (lightPdf > 0.) {
 				// Add light contribution from BSDF sampling
@@ -185,7 +194,8 @@ Spectrum EstimateDirect(const Scene *scene,
 					Li = light->Le(ray);
 				if (!Li.Black()) {
 					Li *= scene->Transmittance(ray);
-					Ld += f * Li * AbsDot(wi, n) * weight / bsdfPdf;
+					Spectrum fLi = fOp.Apply(Li);
+					Ld += fLi * AbsDot(wi, n) * weight / bsdfPdf;
 				}
 			}
 		}

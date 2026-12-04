@@ -13,7 +13,10 @@ mkdir -p .task-build/example-output
 rm -f .task-build/example-output/spectral.ppm
 .task-build/example .task-build/example-output
 test -s .task-build/example-output/spectral.ppm
-  output_log=$(mktemp)
+  # Use a repo-local log instead of bare mktemp: some sandboxed environments
+  # block the Darwin per-user temp directory that /usr/bin/mktemp uses.
+  output_log=.task-build/target-run.log
+  : > "$output_log"
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

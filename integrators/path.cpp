@@ -59,7 +59,13 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 		const RayDifferential &r, const Sample *sample,
 		float *alpha) const {
 	// Declare common path integration variables
-	Spectrum pathThroughput = 1., L = 0.;
+	// The throughput is an operator T composed eye-end to light-end: after
+	// each new scattering F at the current vertex T is updated as T = T*F
+	// (the new scattering is the right factor, closest to the light).
+	// Emission and direct lighting at the endpoint are applied through T;
+	// Spectrum attenuation is inserted as a diagonal at its segment.
+	SpectralTransfer pathThroughput = SpectralTransfer::Identity();
+	Spectrum L = 0.;
 	RayDifferential ray(r);
 	bool specularBounce = false;
 	for (int pathLength = 0; ; ++pathLength) {
@@ -77,7 +83,7 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 			}
 			else if (pathLength > 0 && alpha && specularBounce) {
 			    for (u_int i = 0; i < scene->lights.size(); ++i)
-			       L += pathThroughput * scene->lights[i]->Le(ray);
+			       L += pathThroughput.Apply(scene->lights[i]->Le(ray));
 			}
 			break;
 		}
@@ -86,10 +92,13 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 			if (alpha) *alpha = 1.;
 		}
 		else
-			pathThroughput *= scene->Transmittance(ray);
+			// Insert this segment's Spectrum attenuation as a diagonal
+			// operator at its actual position in the chain.
+			pathThroughput = pathThroughput *
+				SpectralTransfer::Diagonal(scene->Transmittance(ray));
 		// Possibly add emitted light at path vertex
 		if (pathLength == 0 || specularBounce)
-			L += pathThroughput * isect.Le(-ray.d);
+			L += pathThroughput.Apply(isect.Le(-ray.d));
 		// Evaluate BSDF at hit point
 		BSDF *bsdf = isect.GetBSDF(ray);
 		// Sample illumination from lights to find path contribution
@@ -97,17 +106,17 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 		const Normal &n = bsdf->dgShading.nn;
 		Vector wo = -ray.d;
 		if (pathLength < SAMPLE_DEPTH)
-			L += pathThroughput *
+			L += pathThroughput.Apply(
 				UniformSampleOneLight(scene, p, n,
 					wo, bsdf, sample,
 					lightPositionOffset[pathLength],
 					lightNumOffset[pathLength],
 					bsdfDirectionOffset[pathLength],
-					bsdfComponentOffset[pathLength]);
+					bsdfComponentOffset[pathLength]));
 		else
-			L += pathThroughput *
+			L += pathThroughput.Apply(
 				UniformSampleOneLight(scene, p, n,
-					wo, bsdf, sample);
+					wo, bsdf, sample));
 		// Sample BSDF to get new path direction
 		// Get random numbers for sampling new direction, _bs1_, _bs2_, and _bcs_
 		float bs1, bs2, bcs;
@@ -124,19 +133,24 @@ Spectrum PathIntegrator::Li(const Scene *scene,
 		Vector wi;
 		float pdf;
 		BxDFType flags;
-		Spectrum f = bsdf->Sample_f(wo, &wi, bs1, bs2, bcs,
+		SpectralTransfer f = bsdf->Sample_fOp(wo, &wi, bs1, bs2, bcs,
 			&pdf, BSDF_ALL, &flags);
-		if (f.Black() || pdf == 0.)
+		if (f.IsZero() || pdf == 0.)
 			break;
 		specularBounce = (flags & BSDF_SPECULAR) != 0;
-		pathThroughput *= f * AbsDot(wi, n) / pdf;
+		// Fold the cosine/pdf scalar weight in the same operation order as
+		// the legacy Spectrum update, then compose the new scattering F on
+		// the right of the eye-to-light throughput operator.
+		SpectralTransfer fw = f * AbsDot(wi, n);
+		fw *= (1.f / pdf);
+		pathThroughput = pathThroughput * fw;
 		ray = RayDifferential(p, wi);
 		// Possibly terminate the path
 		if (pathLength > 3) {
 			float continueProbability = .5f;
 			if (RandomFloat() > continueProbability)
 				break;
-			pathThroughput /= continueProbability;
+			pathThroughput *= (1.f / continueProbability);
 		}
 		if (pathLength == maxDepth)
 			break;

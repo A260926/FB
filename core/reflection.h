@@ -27,6 +27,7 @@
 #include "pbrt.h"
 #include "geometry.h"
 #include "shape.h"
+#include "spectral_transfer.h"
 // BSDF Inline Functions
 inline float CosTheta(const Vector &w) { return w.z; }
 inline float SinTheta(const Vector &w) {
@@ -78,6 +79,22 @@ public:
 	float Pdf(const Vector &wo,
 	          const Vector &wi,
 			  BxDFType flags = BSDF_ALL) const;
+	// Operator counterparts of f()/Sample_f().  The operator maps the
+	// incident discrete channel vector (light side) to the outgoing one
+	// (view side); ordinary Spectrum lobes are represented as diagonal
+	// operators by BxDF::fOp's default implementation.  The explicit
+	// three-sample form returns the un-normalized summed operator F and
+	// writes the mixture pdf, exactly like the Spectrum overload; the
+	// random-sample overload follows the old convention and returns F/pdf.
+	SpectralTransfer fOp(const Vector &woW, const Vector &wiW,
+	                     BxDFType flags = BSDF_ALL) const;
+	SpectralTransfer Sample_fOp(const Vector &woW, Vector *wiW,
+		float u1, float u2, float u3, float *pdf,
+		BxDFType flags = BSDF_ALL,
+		BxDFType *sampledType = NULL) const;
+	SpectralTransfer Sample_fOp(const Vector &wo, Vector *wi,
+		BxDFType flags = BSDF_ALL,
+		BxDFType *sampledType = NULL) const;
 	BSDF(const DifferentialGeometry &dgs,
 	     const Normal &ngeom,
 		 float eta = 1.f);
@@ -137,6 +154,17 @@ public:
 	virtual Spectrum rho(int nSamples = 16,
 	                     float *samples = NULL) const;
 	virtual float Pdf(const Vector &wi, const Vector &wo) const;
+	// Operator entry corresponding to f().  The default treats the lobe's
+	// Spectrum response as a diagonal operator; channel-mixing lobes
+	// (SpectralTransferBxDF) override this with their full matrix.
+	virtual SpectralTransfer fOp(const Vector &wo,
+	                             const Vector &wi) const;
+	// Operator entry corresponding to Sample_f().  The default reuses the
+	// lobe's own Sample_f() (so direction, pdf and sampling rules are
+	// unchanged) and maps its Spectrum return to a diagonal operator.
+	virtual SpectralTransfer Sample_fOp(const Vector &wo, Vector *wi,
+	                                     float u1, float u2,
+	                                     float *pdf) const;
 	// BxDF Public Data
 	const BxDFType type;
 };

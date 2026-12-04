@@ -228,6 +228,19 @@ float BxDF::Pdf(const Vector &wo, const Vector &wi) const {
 	return
 		SameHemisphere(wo, wi) ? fabsf(wi.z) * INV_PI : 0.f;
 }
+SpectralTransfer BxDF::fOp(const Vector &wo, const Vector &wi) const {
+	// Ordinary Spectrum lobes are per-channel: their response is the
+	// diagonal operator built from the existing Spectrum f().
+	return SpectralTransfer::Diagonal(f(wo, wi));
+}
+SpectralTransfer BxDF::Sample_fOp(const Vector &wo, Vector *wi,
+		float u1, float u2, float *pdf) const {
+	// Reuse the exact existing sampling implementation (same direction and
+	// pdf rules, no additional random consumption) and adapt its Spectrum
+	// sample response to a diagonal operator.
+	Spectrum f = Sample_f(wo, wi, u1, u2, pdf);
+	return SpectralTransfer::Diagonal(f);
+}
 float BRDFToBTDF::Pdf(const Vector &wo,
 		const Vector &wi) const {
 	return brdf->Pdf(wo, -wi);
@@ -454,6 +467,95 @@ Spectrum BSDF::Sample_f(const Vector &woW, Vector *wiW,
 				f += bxdfs[i]->f(wo, wi);
 	}
 	return f;
+}
+// BSDF Operator Method Definitions
+SpectralTransfer BSDF::fOp(const Vector &woW, const Vector &wiW,
+		BxDFType flags) const {
+	Vector wi = WorldToLocal(wiW), wo = WorldToLocal(woW);
+	if (Dot(wiW, ng) * Dot(woW, ng) > 0)
+		// ignore BTDFs
+		flags = BxDFType(flags & ~BSDF_TRANSMISSION);
+	else
+		// ignore BRDFs
+		flags = BxDFType(flags & ~BSDF_REFLECTION);
+	SpectralTransfer f;
+	for (int i = 0; i < nBxDFs; ++i)
+		if (bxdfs[i]->MatchesFlags(flags))
+			f += bxdfs[i]->fOp(wo, wi);
+	return f;
+}
+SpectralTransfer BSDF::Sample_fOp(const Vector &wo, Vector *wi,
+		BxDFType flags, BxDFType *sampledType) const {
+	float pdf;
+	SpectralTransfer f = Sample_fOp(wo, wi, RandomFloat(), RandomFloat(),
+		RandomFloat(), &pdf, flags, sampledType);
+	if (!f.IsZero() && pdf > 0.f)
+		f *= (1.f / pdf);
+	return f;
+}
+SpectralTransfer BSDF::Sample_fOp(const Vector &woW, Vector *wiW,
+		float u1, float u2, float u3, float *pdf,
+		BxDFType flags, BxDFType *sampledType) const {
+	// Choose which _BxDF_ to sample using the exact same component selection
+	// as the Spectrum BSDF::Sample_f.
+	int matchingComps = NumComponents(flags);
+	if (matchingComps == 0) {
+		*pdf = 0.f;
+		if (sampledType) *sampledType = BxDFType(0);
+		return SpectralTransfer();
+	}
+	int which = min(Floor2Int(u3 * matchingComps),
+		matchingComps-1);
+	BxDF *bxdf = NULL;
+	int count = which;
+	for (int i = 0; i < nBxDFs; ++i)
+		if (bxdfs[i]->MatchesFlags(flags))
+			if (count-- == 0) {
+				bxdf = bxdfs[i];
+				break;
+			}
+	Assert(bxdf); // NOBOOK
+	// Sample chosen _BxDF_: reuse its Spectrum Sample_f for the direction
+	// and pdf so sampling rules are byte-for-byte the legacy ones.
+	Vector wi;
+	Vector wo = WorldToLocal(woW);
+	*pdf = 0.f;
+	Spectrum fSample = bxdf->Sample_f(wo, &wi, u1, u2, pdf);
+	if (*pdf == 0.f) {
+		if (sampledType) *sampledType = BxDFType(0);
+		return SpectralTransfer();
+	}
+	if (sampledType) *sampledType = bxdf->type;
+	*wiW = LocalToWorld(wi);
+	// Compute overall PDF with all matching _BxDF_s
+	if (!(bxdf->type & BSDF_SPECULAR) && matchingComps > 1) {
+		for (int i = 0; i < nBxDFs; ++i) {
+			if (bxdfs[i] != bxdf &&
+			    bxdfs[i]->MatchesFlags(flags))
+				*pdf += bxdfs[i]->Pdf(wo, wi);
+		}
+	}
+	if (matchingComps > 1) *pdf /= matchingComps;
+	// Compute operator value of BSDF for sampled direction
+	if (!(bxdf->type & BSDF_SPECULAR)) {
+		SpectralTransfer f;
+		if (Dot(*wiW, ng) * Dot(woW, ng) > 0)
+			// ignore BTDFs
+			flags = BxDFType(flags & ~BSDF_TRANSMISSION);
+		else
+			// ignore BRDFs
+			flags = BxDFType(flags & ~BSDF_REFLECTION);
+		for (int i = 0; i < nBxDFs; ++i)
+			if (bxdfs[i]->MatchesFlags(flags))
+				f += bxdfs[i]->fOp(wo, wi);
+		return f;
+	}
+	// Specular event: keep the original discrete sample rule.  The legacy
+	// explicit Sample_f returns the chosen lobe's Sample_f Spectrum value
+	// (including its Fresnel/cosine factors); its operator counterpart is
+	// the default diagonal adaptation of that response.  A pure off-diagonal
+	// transfer lobe is always diffuse and never reaches this branch.
+	return SpectralTransfer::Diagonal(fSample);
 }
 float BSDF::Pdf(const Vector &woW, const Vector &wiW,
 		BxDFType flags) const {
