@@ -1,0 +1,12 @@
+{
+  "name": "csg-js-uv-mesh",
+  "version": "1.0.0",
+  "description": "csg.js BSP booleans with per-corner UV / RGBA preservation and an indexed triangle-mesh export",
+  "main": "csg.js",
+  "scripts": {
+    "test": "node test/uv-color.test.cjs",
+    "example": "node examples/groove-uv.cjs",
+    "baseline": "node task_support/baseline.cjs"
+  },
+  "license": "MIT"
+}

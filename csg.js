@@ -363,30 +363,136 @@ CSG.Vector.prototype = {
 // defined by `CSG.Vertex`. This class provides `normal` so convenience
 // functions like `CSG.sphere()` can return a smooth vertex normal, but `normal`
 // is not used anywhere else.
+//
+// In addition to `pos` and `normal`, a corner may carry:
+//
+// - `uv`: a texture coordinate pair `[u, v]` (also accepts `{u, v}`,
+//   `{x, y}`, or a `CSG.Vector`);
+// - `color`: a four-channel linear color `[r, g, b, a]` (also accepts
+//   `{r, g, b, a}`, with alpha defaulting to `1`).
+//
+// Both attributes are stored **per polygon corner**. The BSP never merges
+// corners by position, so a spatial point shared by two faces that have a UV
+// seam or different materials keeps both sets of values. Attributes may be
+// absent (`null`); when a new corner is created on an input edge it inherits
+// an attribute only when *both* endpoints of that edge have it, and is left
+// without it otherwise.
 
-CSG.Vertex = function(pos, normal) {
+CSG.Vertex = function(pos, normal, uv, color) {
+  // Also accept `new CSG.Vertex({ pos: ..., normal: ..., uv: ..., color: ... })`
+  // and `new CSG.Vertex(pos, normal, { uv: ..., color: ... })`.
+  if (arguments.length === 1 && pos != null && typeof pos === 'object' &&
+      !Array.isArray(pos) && 'pos' in pos) {
+    var options = pos;
+    pos = options.pos;
+    normal = options.normal;
+    uv = options.uv;
+    color = options.color;
+  } else if (uv != null && typeof uv === 'object' && !Array.isArray(uv) &&
+             ('uv' in uv || 'color' in uv)) {
+    var attrs = uv;
+    uv = attrs.uv;
+    color = attrs.color;
+  }
   this.pos = new CSG.Vector(pos);
-  this.normal = new CSG.Vector(normal);
+  this.normal = normal == null ? null : new CSG.Vector(normal);
+  this.uv = CSG.normalizeUV(uv);
+  this.color = CSG.normalizeColor(color);
+};
+
+// Normalize a UV value to a fresh `[u, v]` array, or `null` when absent.
+CSG.normalizeUV = function(value) {
+  if (value == null) return null;
+  if (Array.isArray(value)) {
+    return [CSG.toNumber(value[0]), CSG.toNumber(value[1])];
+  }
+  if (typeof value === 'object') {
+    if ('u' in value || 'v' in value) {
+      return [CSG.toNumber(value.u), CSG.toNumber(value.v)];
+    }
+    // `CSG.Vector` or `{ x, y }`.
+    return [CSG.toNumber(value.x), CSG.toNumber(value.y)];
+  }
+  return null;
+};
+
+// Normalize a color value to a fresh `[r, g, b, a]` array, or `null` when
+// absent. Three-channel arrays/objects get an alpha of `1`.
+CSG.normalizeColor = function(value) {
+  if (value == null) return null;
+  if (Array.isArray(value)) {
+    return [
+      CSG.toNumber(value[0]),
+      CSG.toNumber(value[1]),
+      CSG.toNumber(value[2]),
+      value.length > 3 ? CSG.toNumber(value[3]) : 1
+    ];
+  }
+  if (typeof value === 'object') {
+    return [
+      CSG.toNumber(value.r),
+      CSG.toNumber(value.g),
+      CSG.toNumber(value.b),
+      value.a === undefined ? 1 : CSG.toNumber(value.a)
+    ];
+  }
+  return null;
+};
+
+// Coerce an attribute component to a finite number (missing/garbage becomes
+// `0`, matching the way a missing attribute reads in a shader).
+CSG.toNumber = function(value) {
+  var n = typeof value === 'number' ? value : Number(value);
+  return isFinite(n) ? n : 0;
+};
+
+// Linearly interpolate a vector-valued corner attribute (UV or RGBA color).
+// The attribute is produced only when both endpoints carry it; if either end
+// is missing the new corner is missing it too.
+CSG.lerpAttribute = function(a, b, t) {
+  if (a == null || b == null) return null;
+  var result = new Array(a.length);
+  for (var i = 0; i < a.length; i++) {
+    result[i] = a[i] + (b[i] - a[i]) * t;
+  }
+  return result;
 };
 
 CSG.Vertex.prototype = {
   clone: function() {
-    return new CSG.Vertex(this.pos.clone(), this.normal.clone());
+    return new CSG.Vertex(
+      this.pos.clone(),
+      this.normal ? this.normal.clone() : null,
+      this.uv == null ? null : CSG.normalizeUV(this.uv),
+      this.color == null ? null : CSG.normalizeColor(this.color)
+    );
   },
 
   // Invert all orientation-specific data (e.g. vertex normal). Called when the
-  // orientation of a polygon is flipped.
+  // orientation of a polygon is flipped. UV and color are corner identity
+  // data rather than orientation data: reversing the loop and negating the
+  // normals does not move a corner, so its UV and RGBA values stay attached to
+  // the same corner.
   flip: function() {
-    this.normal = this.normal.negated();
+    if (this.normal) this.normal = this.normal.negated();
   },
 
   // Create a new vertex between this vertex and `other` by linearly
-  // interpolating all properties using a parameter of `t`. Subclasses should
-  // override this to interpolate additional properties.
+  // interpolating all properties using a parameter of `t`. Position and
+  // normal use the original rules; UV and linear RGBA color are interpolated
+  // only when both endpoints have the attribute (see `CSG.lerpAttribute`).
   interpolate: function(other, t) {
+    var uv = (this.uv != null && other.uv != null)
+      ? CSG.lerpAttribute(CSG.normalizeUV(this.uv), CSG.normalizeUV(other.uv), t)
+      : null;
+    var color = (this.color != null && other.color != null)
+      ? CSG.lerpAttribute(CSG.normalizeColor(this.color), CSG.normalizeColor(other.color), t)
+      : null;
     return new CSG.Vertex(
       this.pos.lerp(other.pos, t),
-      this.normal.lerp(other.normal, t)
+      this.normal.lerp(other.normal, t),
+      uv,
+      color
     );
   }
 };
@@ -467,8 +573,8 @@ CSG.Plane.prototype = {
             b.push(v.clone());
           }
         }
-        if (f.length >= 3) front.push(new CSG.Polygon(f, polygon.shared));
-        if (b.length >= 3) back.push(new CSG.Polygon(b, polygon.shared));
+        if (f.length >= 3) front.push(CSG.Polygon.withVertices(polygon, f));
+        if (b.length >= 3) back.push(CSG.Polygon.withVertices(polygon, b));
         break;
     }
   }
@@ -491,10 +597,20 @@ CSG.Polygon = function(vertices, shared) {
   this.plane = CSG.Plane.fromPoints(vertices[0].pos, vertices[1].pos, vertices[2].pos);
 };
 
+// Create a split/clone fragment of `polygon` with replacement vertices while
+// carrying over the per-polygon `shared` data and any direct `materialId`.
+CSG.Polygon.withVertices = function(polygon, vertices) {
+  var fragment = new CSG.Polygon(vertices, polygon.shared);
+  if (polygon.materialId !== undefined) fragment.materialId = polygon.materialId;
+  return fragment;
+};
+
 CSG.Polygon.prototype = {
   clone: function() {
     var vertices = this.vertices.map(function(v) { return v.clone(); });
-    return new CSG.Polygon(vertices, this.shared);
+    var polygon = new CSG.Polygon(vertices, this.shared);
+    if (this.materialId !== undefined) polygon.materialId = this.materialId;
+    return polygon;
   },
 
   flip: function() {
@@ -593,3 +709,261 @@ CSG.Node.prototype = {
     }
   }
 };
+
+// # Indexed mesh export
+
+// Triangulate a convex polygon with a fan (`v0, vi, vi+1`), preserving the
+// polygon's winding. Returns an array of triangles, each an array of three
+// `CSG.Vertex` corner references.
+
+CSG.triangulatePolygon = function(polygon) {
+  var vertices = polygon.vertices;
+  var triangles = [];
+  for (var i = 1; i + 1 < vertices.length; i++) {
+    triangles.push([vertices[0], vertices[i], vertices[i + 1]]);
+  }
+  return triangles;
+};
+
+// Resolve the material id of a polygon. The BSP keeps `polygon.shared`
+// reference through every split and clone, so the convention used when
+// building the input survives all Booleans:
+//
+// - `shared = { materialId: 7 }` (also accepts `material`, `materialIndex`,
+//   or `id`),
+// - `shared = 7` / `shared = 'groove'` (the shared object itself is the id),
+// - `polygon.materialId` as a direct shortcut,
+// - otherwise material `0`.
+
+CSG.materialIdOf = function(polygon) {
+  if (polygon.materialId !== undefined && polygon.materialId !== null) {
+    return polygon.materialId;
+  }
+  var shared = polygon.shared;
+  if (shared == null) return 0;
+  if (typeof shared === 'number' || typeof shared === 'string') return shared;
+  if (typeof shared === 'object') {
+    if (shared.materialId !== undefined && shared.materialId !== null) return shared.materialId;
+    if (shared.material !== undefined && shared.material !== null) return shared.material;
+    if (shared.materialIndex !== undefined && shared.materialIndex !== null) return shared.materialIndex;
+    if (shared.id !== undefined && shared.id !== null) return shared.id;
+  }
+  return 0;
+};
+
+// Export polygons to an indexed triangle mesh ready for `drawElements`.
+//
+// Corners are deduplicated by the full corner identity — position, normal,
+// whether UV/color are present, and their exact values — so a spatial point
+// shared by a UV seam, a hard edge, or two materials keeps separate indices
+// whenever any corner data differs. Triangles are emitted grouped by material
+// id and `groups` gives contiguous index ranges per material for draw calls.
+//
+// Options:
+//
+// - `dedupe` (default `true`): share indices for identical corners; set to
+//   `false` to give every corner its own index.
+// - `precision`: optional decimal rounding applied only to the identity key
+//   (the stored attribute values are never rounded). Defaults to exact
+//   comparison.
+//
+// Returns:
+//
+//     {
+//       positions:  Float32Array,  // xyz per vertex
+//       normals:    Float32Array,  // xyz per vertex
+//       uvs:        Float32Array,  // uv per vertex (0 where absent)
+//       colors:     Float32Array,  // rgba per vertex (white where absent)
+//       uvPresent:  Uint8Array,    // 1 per vertex with a real UV
+//       colorPresent: Uint8Array,  // 1 per vertex with a real color
+//       indices:    Uint16Array|Uint32Array,
+//       indexType:  'Uint16Array' | 'Uint32Array',
+//       vertices:   [ { index, position:[..], normal:[..], uv:[u,v]|null,
+//                       color:[r,g,b,a]|null }, ... ], // canonical corners
+//       triangles:  [ [i0, i1, i2], ... ],
+//       triangleMaterials: [ materialId, ... ],         // per triangle
+//       groups:     [ { materialId, start, count,
+//                       triangleStart, triangleCount } ],
+//       materials:  [ materialId, ... ],               // first-seen order
+//       stats:      { polygons, triangles, corners, vertices }
+//     }
+
+CSG.exportIndexedMesh = function(polygons, options) {
+  // Accept either a plain polygon array or a `CSG` solid (which exposes
+  // `.polygons`).
+  if (polygons != null && !Array.isArray(polygons) && Array.isArray(polygons.polygons)) {
+    polygons = polygons.polygons;
+  }
+  options = options || {};
+  var dedupe = options.dedupe !== false;
+  var precision = options.precision;
+
+  var positionData = [];
+  var normalData = [];
+  var uvData = [];
+  var colorData = [];
+  var uvPresence = [];
+  var colorPresence = [];
+  var records = [];
+  var indexByKey = new Map();
+  var indices = [];
+  var triangles = [];
+  var triangleMaterials = [];
+  var groups = [];
+
+  // Preserve first-seen material order while keeping each material's triangles
+  // contiguous in the index buffer.
+  var buckets = new Map();
+  var cornerCount = 0;
+  polygons.forEach(function(polygon) {
+    var materialId = CSG.materialIdOf(polygon);
+    if (!buckets.has(materialId)) {
+      buckets.set(materialId, { materialId: materialId, polygons: [] });
+    }
+    buckets.get(materialId).polygons.push(polygon);
+  });
+
+  function keyComponent(value) {
+    var rounded = precision == null ? value :
+      Math.round(value * Math.pow(10, precision)) / Math.pow(10, precision);
+    // `-0` and `0` are the same corner for rendering.
+    return Object.is(rounded, -0) ? '0' : String(rounded);
+  }
+
+  function cornerKey(corner, uv, color) {
+    var parts = [
+      keyComponent(corner.pos.x), keyComponent(corner.pos.y), keyComponent(corner.pos.z)
+    ];
+    if (corner.normal) {
+      parts.push(keyComponent(corner.normal.x), keyComponent(corner.normal.y), keyComponent(corner.normal.z));
+    } else {
+      parts.push('n/a', 'n/a', 'n/a');
+    }
+    parts.push(uv ? 'uv1' : 'uv0');
+    if (uv) parts.push(keyComponent(uv[0]), keyComponent(uv[1]));
+    parts.push(color ? 'col1' : 'col0');
+    if (color) {
+      parts.push(
+        keyComponent(color[0]), keyComponent(color[1]),
+        keyComponent(color[2]), keyComponent(color[3])
+      );
+    }
+    return parts.join('|');
+  }
+
+  function intern(corner) {
+    cornerCount++;
+    // Normalize any supported attribute representation (arrays, {u,v},
+    // {r,g,b,a}, CSG.Vector, ...) to plain numeric arrays; presence is the
+    // null/non-null distinction.
+    var uv = corner.uv == null ? null : CSG.normalizeUV(corner.uv);
+    var color = corner.color == null ? null : CSG.normalizeColor(corner.color);
+    var key = cornerKey(corner, uv, color);
+    if (dedupe && indexByKey.has(key)) return indexByKey.get(key);
+    var index = records.length;
+    indexByKey.set(key, index);
+    records.push({
+      index: index,
+      position: [corner.pos.x, corner.pos.y, corner.pos.z],
+      normal: corner.normal ? [corner.normal.x, corner.normal.y, corner.normal.z] : null,
+      uv: uv ? uv.slice() : null,
+      color: color ? color.slice() : null
+    });
+    positionData.push(corner.pos.x, corner.pos.y, corner.pos.z);
+    if (corner.normal) {
+      normalData.push(corner.normal.x, corner.normal.y, corner.normal.z);
+    } else {
+      normalData.push(0, 0, 0);
+    }
+    if (uv) {
+      uvData.push(uv[0], uv[1]);
+      uvPresence.push(1);
+    } else {
+      uvData.push(0, 0);
+      uvPresence.push(0);
+    }
+    if (color) {
+      colorData.push(color[0], color[1], color[2], color[3]);
+      colorPresence.push(1);
+    } else {
+      // Conventional neutral default for an attribute the corner does not have.
+      colorData.push(1, 1, 1, 1);
+      colorPresence.push(0);
+    }
+    return index;
+  }
+
+  buckets.forEach(function(bucket) {
+    var indexStart = indices.length;
+    var triangleStart = triangles.length;
+    bucket.polygons.forEach(function(polygon) {
+      var tris = CSG.triangulatePolygon(polygon);
+      for (var i = 0; i < tris.length; i++) {
+        var tri = tris[i];
+        var a = intern(tri[0]);
+        var b = intern(tri[1]);
+        var c = intern(tri[2]);
+        indices.push(a, b, c);
+        triangles.push([a, b, c]);
+        triangleMaterials.push(bucket.materialId);
+      }
+    });
+    groups.push({
+      materialId: bucket.materialId,
+      start: indexStart,
+      count: indices.length - indexStart,
+      triangleStart: triangleStart,
+      triangleCount: triangles.length - triangleStart
+    });
+  });
+
+  var vertexCount = records.length;
+  var IndexArray = vertexCount > 65535 ? Uint32Array : Uint16Array;
+  var indexArray = new IndexArray(indices);
+  groups.forEach(function(g) {
+    // Byte offset for `gl.drawElements(mode, count, type, byteOffset)`.
+    g.byteOffset = g.start * IndexArray.BYTES_PER_ELEMENT;
+  });
+
+  return {
+    format: 'csg-indexed-mesh/1',
+    positions: new Float32Array(positionData),
+    normals: new Float32Array(normalData),
+    uvs: new Float32Array(uvData),
+    colors: new Float32Array(colorData),
+    uvPresent: new Uint8Array(uvPresence),
+    colorPresent: new Uint8Array(colorPresence),
+    indices: indexArray,
+    indexType: IndexArray.name,
+    vertices: records,
+    triangles: triangles,
+    triangleMaterials: triangleMaterials,
+    groups: groups,
+    materials: Array.from(buckets.keys()),
+    stats: {
+      polygons: polygons.length,
+      triangles: triangles.length,
+      corners: cornerCount,
+      vertices: vertexCount
+    }
+  };
+};
+
+// Convenience instance methods on `CSG` solids.
+CSG.prototype.toIndexedMesh = function(options) {
+  return CSG.exportIndexedMesh(this.polygons, options);
+};
+CSG.prototype.exportMesh = CSG.prototype.toIndexedMesh;
+CSG.prototype.toMesh = CSG.prototype.toIndexedMesh;
+
+// Static aliases: `CSG.toIndexedMesh(polygons|csg)` / `CSG.exportMesh(...)`.
+CSG.toIndexedMesh = CSG.exportIndexedMesh;
+CSG.exportMesh = CSG.exportIndexedMesh;
+CSG.toMesh = CSG.exportIndexedMesh;
+
+// Support CommonJS (`require('./csg.js')`) while keeping the file a plain
+// browser script and safe to evaluate inside a `vm` context without a module
+// system (the baseline harness loads it that way).
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = CSG;
+}

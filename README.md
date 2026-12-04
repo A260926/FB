@@ -39,6 +39,30 @@ The only tricky part is handling overlapping coplanar polygons in both trees. Th
 
 Subtraction and intersection naturally follow from set operations. If union is `A | B`, subtraction is `A - B = ~(~A | B)` and intersection is `A & B = ~(~A | ~B)` where `~` is the complement operator.
 
+# UV / vertex colors and indexed mesh export
+
+This checkout extends the BSP pipeline so per-corner `uv` (2D) and four-channel
+linear `color` survive every split, clone, flip and chained Boolean — new
+intersection corners interpolate an attribute only when **both** edge endpoints
+carry it, and cut faces from a subtraction keep the cutter's `materialId` and
+UVs. `CSG.exportIndexedMesh(polygonsOrCsg)` (also `csg.toIndexedMesh()`)
+triangulates the result and deduplicates corners by position **and** normal,
+attribute presence and attribute values, with material-grouped index ranges
+ready for `drawElements`.
+
+See [`docs/uv-mesh.md`](docs/uv-mesh.md) for the API and
+[`examples/groove-uv.cjs`](examples/groove-uv.cjs) for a browser-free Node
+demo: a brick with UV seams is grooved from two sides, printing the multiple
+UV sets at a shared position and the exact intersection interpolation on a new
+cut face. Run the checks with:
+
+    node examples/groove-uv.cjs
+    node test/uv-color.test.cjs
+    node task_support/baseline.cjs
+
+The original `new CSG.Vertex(pos, normal)` usage is unchanged; `uv`/`color`
+are optional extra constructor arguments (or assignable properties).
+
 # License
 
 Copyright (c) 2011 Evan Wallace (http://madebyevan.com/), under the [MIT license](http://www.opensource.org/licenses/mit-license.php).
