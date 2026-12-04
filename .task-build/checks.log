@@ -1,0 +1,23 @@
+CASE projection analytic_coupling checks=275
+CASE projection constant_mask_is_rotation checks=2389
+CASE projection w_input_cross_order checks=20
+CASE projection full_matrix_independent checks=20
+CASE projection rotation_absorption_noncommute checks=4
+CASE projection energy_contraction checks=130
+GROUP projection cases=6 checks=2838 COMPLETE
+CASE feedback pulse_unequal_degree_delays checks=300
+CASE feedback aperiodic_multichannel checks=334
+CASE feedback in_loop_vs_output_only_rotation checks=52
+CASE feedback chunking_and_in_place checks=1121
+CASE feedback transition_across_blocks checks=67
+CASE feedback reject_during_transition checks=53
+CASE feedback tail_energy_non_increasing checks=193
+GROUP feedback cases=7 checks=2120 COMPLETE
+CASE state construction_and_invalid_submit checks=13
+CASE state normalization_and_ownership checks=4
+CASE state zero_frames_and_reset checks=81
+CASE state illegal_submit_keeps_playing checks=43
+GROUP state cases=4 checks=141 COMPLETE
+CASE render synthetic_two_mic_csv checks=245
+GROUP render cases=1 checks=245 COMPLETE
+TARGET_COMPLETE cases=18
