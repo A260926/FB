@@ -77,6 +77,21 @@ See the [_examples](_examples) subdirectory for simple producers and consumers e
 If you have a use-case in mind which isn't well-represented by the examples,
 please file an issue.
 
+### Per-publishing receipts
+
+`Channel.EnablePublishReceipts(maxInFlight)` enables a bounded per-publishing
+receipt interface; `Channel.PublishWithReceipt(exchange, key, msg)` then
+publishes with mandatory=true and returns a receipt that settles exactly once
+as `Routed`, `Returned`, `Nacked`, or `Unknown` (channel/connection ended before
+a confirm). Correlation uses the reserved `x-client-publish-token` header, not
+delivery tags or business MessageId values.
+
+See the package documentation and `_examples/publish_receipts` for details,
+including the contract for the legacy `NotifyReturn`/`NotifyPublish` listeners
+when receipt mode is enabled: they keep their ordering while their buffers have
+room, and a full listener drops its notification non-blockingly with a
+queryable count instead of stalling the reader.
+
 ## Documentation
 
  * [Godoc API reference](http://godoc.org/github.com/rabbitmq/amqp091-go)

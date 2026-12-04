@@ -101,6 +101,10 @@ type Channel struct {
 	confirms   *confirms
 	confirming atomic.Bool
 
+	// Bounded per-publishing receipts (see PublishWithReceipt). Allocated for
+	// every channel so the legacy return path can consult it cheaply.
+	receipts *receiptManager
+
 	// Selects on any errors from shutdown during RPC
 	errors chan *Error
 
@@ -236,6 +240,7 @@ func newChannel(c *Connection, id uint16) *Channel {
 		rpc:        make(chan message),
 		consumers:  makeConsumers(),
 		confirms:   newConfirms(),
+		receipts:   newReceiptManager(),
 		recv:       (*Channel).recvMethod,
 		errors:     make(chan *Error, 1),
 		close:      make(chan struct{}),
@@ -311,6 +316,18 @@ func (ch *Channel) shutdown(e *Error) {
 
 	close(ch.errors)
 	close(ch.close)
+
+	// Settle every still-pending receipt as Unknown at the moment the channel
+	// terminates, before any recovery-specific teardown decision. This keeps
+	// receipt ownership from outliving the confirm generation even when
+	// automatic recovery will reopen the channel in-band. The channel-close
+	// error, when present, is the most precise termination reason; otherwise
+	// ErrClosed records the graceful/forced close.
+	reason := error(ErrClosed)
+	if e != nil {
+		reason = e
+	}
+	ch.receipts.unknownAll(reason)
 
 	if e == nil || !ch.connection.IsRecoveryEnabled() {
 		var err error
@@ -542,6 +559,19 @@ func (ch *Channel) dispatch(msg message) {
 
 	case *basicReturn:
 		ret := newReturn(*m)
+		// Receipt correlation is independent of the legacy listener channels:
+		// a token-bearing return is matched to its in-flight receipt first.
+		// Unknown or token-less returns fall through to the legacy listeners
+		// only; they are never guessed onto an in-flight receipt.
+		if ch.receipts.isEnabled() {
+			if token, ok := receiptTokenFromHeaders(ret.Headers); ok {
+				ch.receipts.recordReturn(token, *ret)
+			}
+			// In receipt mode legacy listeners must never stall the reader,
+			// so a full listener drops this notification and is counted.
+			notifyLegacyReturnNonBlocking(ch, *ret)
+			break
+		}
 		ch.notifyM.RLock()
 		notifyAll(ch.returns, *ret)
 		ch.notifyM.RUnlock()
@@ -554,6 +584,7 @@ func (ch *Channel) dispatch(msg message) {
 				ch.confirms.One(Confirmation{m.DeliveryTag, true})
 			}
 		}
+		ch.receipts.confirm(m.DeliveryTag, m.Multiple, true)
 
 	case *basicNack:
 		if ch.confirming.Load() {
@@ -563,6 +594,7 @@ func (ch *Channel) dispatch(msg message) {
 				ch.confirms.One(Confirmation{m.DeliveryTag, false})
 			}
 		}
+		ch.receipts.confirm(m.DeliveryTag, m.Multiple, false)
 
 	case *basicDeliver:
 		ch.consumers.send(m.ConsumerTag, newDelivery(ch, m))
@@ -2298,6 +2330,9 @@ func (ch *Channel) closeResources(err error) {
 		if ch.confirms != nil {
 			ch.confirms.Close()
 		}
+		// The channel is terminating: every receipt that never received its
+		// ack/nack is Unknown, retaining any return already observed.
+		ch.receipts.unknownAll(err)
 
 		ch.noNotify = true
 
@@ -2568,6 +2603,10 @@ func (ch *Channel) resetState() {
 	if ch.confirms != nil {
 		ch.confirms.reset()
 	}
+	// A new confirm generation starts delivery tags at 1. Old receipts are
+	// settled as Unknown in the old generation, and their tokens are
+	// forgotten, so a late return can never hit a publishing in the new one.
+	ch.receipts.reset(ErrClosed)
 }
 
 // TopologyConfiguration returns a cloned, read-only snapshot of topology tracked for recovery.

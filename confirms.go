@@ -8,6 +8,7 @@ package amqp091
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 )
 
 // confirms resequences and notifies one or multiple publisher confirmation listeners
@@ -19,6 +20,12 @@ type confirms struct {
 	published             uint64
 	publishedMut          sync.Mutex
 	expecting             uint64
+
+	// When publish receipt mode is enabled, legacy NotifyPublish listeners
+	// must never stall the connection reader. In that mode a full listener
+	// drops its notification non-blockingly and the drop is counted here.
+	receiptMode   bool
+	legacyDropped *atomic.Uint64
 }
 
 // newConfirms allocates a confirms
@@ -28,7 +35,24 @@ func newConfirms() *confirms {
 		deferredConfirmations: newDeferredConfirmations(),
 		published:             0,
 		expecting:             1,
+		legacyDropped:         new(atomic.Uint64),
 	}
+}
+
+// enableReceiptMode switches legacy NotifyPublish delivery to non-blocking,
+// counting drops, for the lifetime of the channel. It is idempotent.
+func (c *confirms) enableReceiptMode() {
+	c.m.Lock()
+	defer c.m.Unlock()
+	c.receiptMode = true
+}
+
+// legacyDroppedCount returns confirmations dropped from full legacy listeners.
+func (c *confirms) legacyDroppedCount() uint64 {
+	if c.legacyDropped == nil {
+		return 0
+	}
+	return c.legacyDropped.Load()
 }
 
 func (c *confirms) Listen(l chan Confirmation) {
@@ -57,11 +81,29 @@ func (c *confirms) unpublish() {
 }
 
 // confirm confirms one publishing, increments the expecting delivery tag, and
-// removes bookkeeping for that delivery tag.
+// removes bookkeeping for that delivery tag. Caller holds c.m.
 func (c *confirms) confirm(confirmation Confirmation) {
 	delete(c.sequencer, c.expecting)
 	c.expecting++
+	if c.receiptMode && c.legacyDropped != nil {
+		notifyAllReceiptMode(c.listeners, confirmation, c.legacyDropped)
+		return
+	}
 	notifyAll(c.listeners, confirmation)
+}
+
+// notifyAllReceiptMode broadcasts a confirmation to the legacy
+// NotifyPublish listeners without ever blocking the reader. It only applies
+// when receipt mode is enabled; a full listener drops the notification and
+// the drop is counted.
+func notifyAllReceiptMode(listeners []chan Confirmation, v Confirmation, dropped *atomic.Uint64) {
+	for _, c := range listeners {
+		select {
+		case c <- v:
+		default:
+			dropped.Add(1)
+		}
+	}
 }
 
 // resequence confirms any out of order delivered confirmations

@@ -156,5 +156,74 @@ number of unconfirmed messages.
 
 It is important to consume from the confirmation channel at all times, in order to avoid
 deadlocks in the library.
+
+# Per-publishing receipts (PublishWithReceipt)
+
+[Channel.PublishWithReceipt] returns a bounded, per-publishing receipt that
+settles exactly once on the matching basic.ack/basic.nack or on channel or
+connection termination. Enable it with [Channel.EnablePublishReceipts], passing
+a positive maximum number of in-flight receipts. A publishing attempted while
+the bound is full is rejected with [ErrPublishReceiptsFull] before any frame is
+written and before a confirm delivery tag is consumed.
+
+PublishWithReceipt always publishes with mandatory=true and immediate=false. A
+unique token is written into the reserved [PublishReceiptTokenHeader] header of
+a copy of the caller's Publishing. basic.return carries no delivery tag, and
+business MessageIds may be empty or duplicated, so the token — echoed by the
+server in the return's content header — is what identifies a return. The
+caller's Headers, nested values and Body are not modified, its MessageId is
+preserved verbatim, and a Publishing whose Headers already contain the reserved
+header is rejected before a sequence is allocated.
+
+Terminal states:
+
+  - [PublishReceiptRouted]: ack received, and no return observed;
+  - [PublishReceiptReturned]: a return was observed, then an ack or nack
+    arrived. The real server Ack bit, reason, properties and body are kept;
+  - [PublishReceiptNacked]: nack received, and no return observed;
+  - [PublishReceiptUnknown]: the channel or connection ended before a confirm.
+    A return already observed is retained (Ack is false); Unknown never claims
+    a successful confirmation.
+
+Per RabbitMQ semantics, a return for one mandatory publishing precedes its own
+ack/nack, but confirmations for different publishings may arrive out of order,
+and a single multiple=true confirmation may cover many publishings. A receipt
+settles on its own ack/nack or, when a multiple confirmation covers it, at that
+point.
+
+The receipt is independent of the NotifyReturn/NotifyPublish listener channels:
+association happens in the existing basic.return, ack/nack and shutdown dispatch
+path, so a full or unread listener can never lose or delay a receipt, and the
+connection reader never blocks on it. Unknown or token-less returns are never
+guessed onto the earliest in-flight receipt; they are only offered to the
+legacy NotifyReturn listeners. Unknown publishings are never resent
+automatically.
+
+Waiting with a cancelled context stops only that Wait call. The in-flight slot
+stays owned by the still-pending protocol publishing and is released when the
+receipt actually settles; other waiters, including later ones, observe the same
+terminal state. Results are independent snapshots: modifying one does not affect
+another reader.
+
+When automatic recovery reopens a channel, confirm delivery tags restart at 1
+and the receipt generation advances. All receipts from the previous generation
+are settled (as Unknown) against it, and their tokens are forgotten, so a late
+return can never be correlated to a publishing in the new generation. Pending
+receipts are also settled as Unknown when the channel or connection terminates.
+
+## Legacy listeners in receipt mode
+
+Receipt mode does not change legacy listener behaviour when it is not enabled.
+When it is enabled, [Channel.NotifyReturn] and [Channel.NotifyPublish] listeners
+keep their original contents and ordering as long as their buffers have room.
+A listener whose buffer is full has that single notification dropped without
+blocking, and the drop is counted (see [Channel.DroppedLegacyNotifications] and
+[Channel.DroppedReturnNotifications]). No unbounded background queue is created.
+This degradation affects only the legacy listeners: internal receipt correlation
+never drops a return or a confirmation.
+
+A local write error or a disconnect after a partial write reports only what is
+known. A successful local write is never treated as a server confirmation: such
+a receipt stays pending until its ack/nack arrives, or settles as Unknown.
 */
 package amqp091
