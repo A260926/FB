@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 
 #include "microsoft_demangle.h"
+#include "rz_msvc_info.h"
 #include <ctype.h>
+#include <limits.h>
 
 #define MICROSOFT_NAME_LEN            (256)
 #define MICROSOFR_CLASS_NAMESPACE_LEN (256)
@@ -11,6 +13,17 @@
 typedef struct SAbbrState {
 	DemList *types;
 	DemList *names;
+	/* Optional machine-readable result collector (libdemangle_msvc_info).
+	 * NULL on the legacy string-only handler path. */
+	RzMsvcInfo *info;
+	/* Original (unmodified) input start, used to report byte ranges/offsets. */
+	const char *origin;
+	/* Nesting guards so only the outermost symbol's thunk is recorded:
+	 * mangle_depth counts parse_microsoft_mangled_name() frames (nested
+	 * names), category_depth counts parse_function() frames (function types
+	 * nested in templates/parameters). */
+	unsigned mangle_depth;
+	unsigned category_depth;
 } SAbbrState;
 
 typedef enum EObjectType {
@@ -2203,9 +2216,326 @@ static EDemanglerErr parse_data_type(SAbbrState *abbr, const char *sym, SDataTyp
 	return eDemanglerErrOK;
 }
 
-static EDemanglerErr parse_function_type(const char *sym, SDataType *data_type,
+///////////////////////////////////////////////////////////////////////////////
+// Machine-readable this-adjustment decoding:
+//   static adjustor : A..X thunk letter followed by one MSVC number
+//   vtordisp        : $0..$5 <disp> <static-offset>
+//   vtordispex      : $R0..$R5 <vbptr> <vbtable-slot> <disp> <static-offset>
+// The strict number decoder below is only used to fill RzMsvcInfo; the legacy
+// display path keeps using get_num() unchanged.
+///////////////////////////////////////////////////////////////////////////////
+
+static size_t msvc_input_offset(SAbbrState *abbr, const char *p) {
+	return (size_t)(p - abbr->origin);
+}
+
+static EDemanglerErr msvc_adjust_fail(SAbbrState *abbr, RzMsvcInfoError code, size_t offset) {
+	if (abbr->info) {
+		abbr->info->error = code;
+		abbr->info->error_offset = offset;
+	}
+	return eDemanglerErrUncorrectMangledSymbol;
+}
+
+/*
+ * Decode one MSVC adjustment number strictly and record its signed 32-bit
+ * value plus the half-open byte range in the original input.
+ *
+ * Encoding: optional '?' negative sign; either one digit '0'..'9' (value
+ * digit+1, no terminator) or a run of 'A'..'P' hex nibbles terminated by
+ * '@'.  A hex bit pattern without a sign is reinterpreted as two's
+ * complement, so PPPPPPPM@ (0xFFFFFFFC) becomes -4.
+ */
+static EDemanglerErr msvc_read_adjust_number(SAbbrState *abbr, const char **pp, RzMsvcNumber *out) {
+	const char *p = *pp;
+	const char *token_begin = p;
+	bool negative = false;
+	int64_t value;
+
+	if (*p == '?') {
+		negative = true;
+		p++;
+	}
+
+	if (*p >= '0' && *p <= '9') {
+		/* Single-digit shortcut: '0' encodes 1 ... '9' encodes 10. */
+		value = (int64_t)(*p - '0') + 1;
+		p++;
+		if (negative) {
+			value = -value;
+		}
+	} else if (*p >= 'A' && *p <= 'P') {
+		uint32_t bits = 0;
+		unsigned nibbles = 0;
+		while (*p >= 'A' && *p <= 'P') {
+			if (nibbles >= 8) {
+				return msvc_adjust_fail(abbr, RZ_MSVC_INFO_ERR_NUMBER_RANGE,
+				                        msvc_input_offset(abbr, p));
+			}
+			bits = (bits << 4) | (uint32_t)(*p - 'A');
+			nibbles++;
+			p++;
+		}
+		if (*p != '@') {
+			return msvc_adjust_fail(abbr, RZ_MSVC_INFO_ERR_NUMBER_TERMINATOR,
+			                        msvc_input_offset(abbr, p));
+		}
+		p++; /* consume the '@' terminator */
+		if (negative) {
+			/* '?' marks the accumulated magnitude as negative. */
+			value = -(int64_t)bits;
+		} else {
+			/* Raw 32-bit bit pattern -> signed two's complement. */
+			value = (int64_t)(int32_t)bits;
+		}
+	} else {
+		return msvc_adjust_fail(abbr, RZ_MSVC_INFO_ERR_MALFORMED,
+		                        msvc_input_offset(abbr, p));
+	}
+
+	if (value < INT32_MIN || value > INT32_MAX) {
+		return msvc_adjust_fail(abbr, RZ_MSVC_INFO_ERR_NUMBER_RANGE,
+		                        msvc_input_offset(abbr, token_begin));
+	}
+
+	out->value = (int32_t)value;
+	out->present = true;
+	out->begin = msvc_input_offset(abbr, token_begin);
+	out->end = msvc_input_offset(abbr, p);
+	*pp = p;
+	return eDemanglerErrOK;
+}
+
+static RzMsvcAccess msvc_access_from_selector(int selector) {
+	if (selector < 2) {
+		return RZ_MSVC_ACCESS_PRIVATE;
+	}
+	if (selector < 4) {
+		return RZ_MSVC_ACCESS_PROTECTED;
+	}
+	return RZ_MSVC_ACCESS_PUBLIC;
+}
+
+/* Access level encoded by the A..X function-class letter.  Y/Z are globals. */
+static RzMsvcAccess msvc_access_from_class(char code) {
+	if (code >= 'A' && code <= 'H') {
+		return RZ_MSVC_ACCESS_PRIVATE;
+	}
+	if (code >= 'I' && code <= 'P') {
+		return RZ_MSVC_ACCESS_PROTECTED;
+	}
+	if (code >= 'Q' && code <= 'X') {
+		return RZ_MSVC_ACCESS_PUBLIC;
+	}
+	return RZ_MSVC_ACCESS_UNKNOWN;
+}
+
+/*
+ * Parse the virtual-adjustment category sitting where the usual A..X class
+ * letter would be, immediately after the name/scope terminator.  On success
+ * *cur points at the unchanged function tail (this qualifier, calling
+ * convention, return type, arguments) consumed by parse_function().
+ */
+static EDemanglerErr parse_virtual_adjustment(SAbbrState *abbr, const char **cur,
+                                             SDataType *data_type,
+                                             bool *is_implicit_this_pointer) {
+	const char *p = *cur;
+	const size_t block_begin = msvc_input_offset(abbr, p);
+	RzMsvcAdjustKind kind;
+	int selector;
+	const char *selector_pos;
+	RzMsvcNumber n0, n1, n2, n3;
+
+	memset(&n0, 0, sizeof(n0));
+	memset(&n1, 0, sizeof(n1));
+	memset(&n2, 0, sizeof(n2));
+	memset(&n3, 0, sizeof(n3));
+
+	if (*p != '$') {
+		return msvc_adjust_fail(abbr, RZ_MSVC_INFO_ERR_MALFORMED, block_begin);
+	}
+	p++;
+
+	if (*p == 'R') {
+		kind = RZ_MSVC_ADJUST_VTORDISPEX;
+		p++;
+		selector_pos = p;
+		if (*p < '0' || *p > '5') {
+			return msvc_adjust_fail(abbr, RZ_MSVC_INFO_ERR_MALFORMED,
+			                        msvc_input_offset(abbr, p));
+		}
+		selector = *p - '0';
+		p++;
+	} else {
+		kind = RZ_MSVC_ADJUST_VTORDISP;
+		selector_pos = p;
+		if (*p < '0' || *p > '5') {
+			return msvc_adjust_fail(abbr, RZ_MSVC_INFO_ERR_MALFORMED,
+			                        msvc_input_offset(abbr, p));
+		}
+		selector = *p - '0';
+		p++;
+	}
+
+	if (kind == RZ_MSVC_ADJUST_VTORDISP) {
+		/* vtordisp displacement, then static this offset. */
+		if (msvc_read_adjust_number(abbr, &p, &n0) != eDemanglerErrOK ||
+		    msvc_read_adjust_number(abbr, &p, &n1) != eDemanglerErrOK) {
+			return eDemanglerErrUncorrectMangledSymbol;
+		}
+	} else {
+		/* vbptr displacement, vbtable slot, vtordisp displacement, static offset. */
+		if (msvc_read_adjust_number(abbr, &p, &n0) != eDemanglerErrOK ||
+		    msvc_read_adjust_number(abbr, &p, &n1) != eDemanglerErrOK ||
+		    msvc_read_adjust_number(abbr, &p, &n2) != eDemanglerErrOK ||
+		    msvc_read_adjust_number(abbr, &p, &n3) != eDemanglerErrOK) {
+			return eDemanglerErrUncorrectMangledSymbol;
+		}
+	}
+
+	RzMsvcAccess access = msvc_access_from_selector(selector);
+	const char *access_text;
+	switch (access) {
+	case RZ_MSVC_ACCESS_PRIVATE:
+		access_text = "private";
+		break;
+	case RZ_MSVC_ACCESS_PROTECTED:
+		access_text = "protected";
+		break;
+	default:
+		access_text = "public";
+		break;
+	}
+	bool far = (selector & 1) != 0;
+
+	/* Legacy display style: the adjustment rides in the name marker exactly
+	 * like `adjustor{16}' for static thunks.  Values are the decoded signed
+	 * integers, so -4 is never rendered as 4294967292. */
+	data_type->left = dem_str_newf("[thunk]:%s virtual", access_text);
+	if (kind == RZ_MSVC_ADJUST_VTORDISP) {
+		data_type->right = dem_str_newf("`vtordisp{%d,%d}'", n0.value, n1.value);
+	} else {
+		data_type->right = dem_str_newf("`vtordispex{%d,%d,%d,%d}'",
+		                                n0.value, n1.value, n2.value, n3.value);
+	}
+	*is_implicit_this_pointer = true;
+
+	/* Record only the outermost symbol: depth guards keep back-references,
+	 * template scopes and nested function types from overwriting it. */
+	if (abbr->info && abbr->mangle_depth == 1 && abbr->category_depth == 1) {
+		RzMsvcInfo *info = abbr->info;
+		info->is_thunk = true;
+		info->adjust_kind = kind;
+		info->access = access;
+		info->near = !far;
+		info->far = far;
+		info->selector = selector;
+		info->selector_field.value = selector;
+		info->selector_field.present = true;
+		info->selector_field.begin = msvc_input_offset(abbr, selector_pos);
+		info->selector_field.end = info->selector_field.begin + 1;
+		info->adjust_begin = block_begin;
+		info->adjust_end = msvc_input_offset(abbr, p);
+		if (kind == RZ_MSVC_ADJUST_VTORDISP) {
+			info->vtordisp = n0;
+			info->static_offset = n1;
+		} else {
+			info->vbptr_offset = n0;
+			info->vbtable_slot = n1;
+			info->vtordisp = n2;
+			info->static_offset = n3;
+		}
+	}
+
+	*cur = p;
+	return eDemanglerErrOK;
+}
+
+/* Fill the structured this-pointer qualifier from its raw encoding span and
+ * the already-decoded standalone __ptr64 marker. */
+static void msvc_record_this_modifier(RzMsvcInfo *info, const char *mod_begin,
+                                      const char *mod_end, char storage_code, bool ptr64) {
+	if (!info) {
+		return;
+	}
+	RzMsvcThisModifier *tm = &info->this_mod;
+	tm->present = true;
+	tm->ptr64 = ptr64;
+	for (const char *p = mod_begin; p < mod_end; p++) {
+		switch (*p) {
+		case 'E': tm->ptr64 = true; break;
+		case 'F': tm->unaligned = true; break;
+		case 'I': tm->restrict_ = true; break;
+		case 'G': tm->lvalue_ref = true; break;
+		case 'H': tm->rvalue_ref = true; break;
+		default: break;
+		}
+	}
+	switch (storage_code) {
+	case 'B':
+	case 'J':
+		tm->is_const = true;
+		break;
+	case 'C':
+	case 'G':
+	case 'K':
+		tm->is_volatile = true;
+		break;
+	case 'D':
+	case 'H':
+	case 'L':
+		tm->is_const = true;
+		tm->is_volatile = true;
+		break;
+	default:
+		break;
+	}
+
+	DemString *ds = dem_string_new();
+	if (ds) {
+		bool first = true;
+		if (tm->is_const && tm->is_volatile) {
+			dem_string_append(ds, "const volatile");
+			first = false;
+		} else if (tm->is_const) {
+			dem_string_append(ds, "const");
+			first = false;
+		} else if (tm->is_volatile) {
+			dem_string_append(ds, "volatile");
+			first = false;
+		}
+		if (tm->unaligned) {
+			if (!first) dem_string_append_char(ds, ' ');
+			dem_string_append(ds, "__unaligned");
+			first = false;
+		}
+		if (tm->ptr64) {
+			if (!first) dem_string_append_char(ds, ' ');
+			dem_string_append(ds, "__ptr64");
+			first = false;
+		}
+		if (tm->restrict_) {
+			if (!first) dem_string_append_char(ds, ' ');
+			dem_string_append(ds, "__restrict");
+			first = false;
+		}
+		if (tm->lvalue_ref) {
+			dem_string_append(ds, "&");
+			if (tm->rvalue_ref) {
+				dem_string_append(ds, "&");
+			}
+		} else if (tm->rvalue_ref) {
+			dem_string_append(ds, "&&");
+		}
+		tm->text = dem_string_drain(ds);
+	}
+}
+
+static EDemanglerErr parse_function_type(SAbbrState *abbr, const char *sym, SDataType *data_type,
 	size_t *len, bool *is_static, bool *is_implicit_this_pointer) {
 	const char *curr_pos = sym;
+	const char *code_pos = sym;
+	char func_code = *curr_pos;
 	*is_static = *is_implicit_this_pointer = false;
 #define SET_THUNK_MODIFIER(letter, modifier_str) \
 	case letter: { \
@@ -2219,6 +2549,22 @@ static EDemanglerErr parse_function_type(const char *sym, SDataType *data_type,
 		data_type->right = dem_str_newf("`adjustor{%s}'", num); \
 		free(num); \
 		*is_implicit_this_pointer = true; \
+		if (abbr->info && abbr->mangle_depth == 1 && abbr->category_depth == 1) { \
+			const char *num_p = curr_pos; \
+			RzMsvcNumber sn; \
+			memset(&sn, 0, sizeof(sn)); \
+			if (msvc_read_adjust_number(abbr, &num_p, &sn) != eDemanglerErrOK) { \
+				return eDemanglerErrUncorrectMangledSymbol; \
+			} \
+			RzMsvcInfo *info = abbr->info; \
+			info->is_thunk = true; \
+			info->adjust_kind = RZ_MSVC_ADJUST_STATIC; \
+			info->static_offset = sn; \
+			info->selector = -1; \
+			info->selector_field.present = false; \
+			info->adjust_begin = msvc_input_offset(abbr, code_pos); \
+			info->adjust_end = msvc_input_offset(abbr, num_p); \
+		} \
 		curr_pos += state.amount_of_read_chars; \
 		break; \
 	}
@@ -2229,8 +2575,10 @@ static EDemanglerErr parse_function_type(const char *sym, SDataType *data_type,
 		*flag_set = true; \
 		break;
 
-	/* Functions */
-	switch (*curr_pos++) {
+	/* Functions: consume the class letter explicitly so the recorded
+	 * category can be tied to its exact source position. */
+	curr_pos++;
+	switch (func_code) {
 		SET_ACCESS_MODIFIER('A', is_implicit_this_pointer, "private");
 		SET_ACCESS_MODIFIER('B', is_implicit_this_pointer, "private");
 		SET_ACCESS_MODIFIER('C', is_static, "private: static");
@@ -2262,6 +2610,22 @@ static EDemanglerErr parse_function_type(const char *sym, SDataType *data_type,
 		return eDemanglerErrUncorrectMangledSymbol;
 	}
 #undef SET_ACCESS_MODIFIER
+#undef SET_THUNK_MODIFIER
+	if (abbr->info && abbr->mangle_depth == 1 && abbr->category_depth == 1) {
+		RzMsvcInfo *info = abbr->info;
+		info->access = msvc_access_from_class(func_code);
+		if (func_code >= 'A' && func_code <= 'Z') {
+			/* Every second letter in the class table is the far variant. */
+			info->far = ((func_code - 'A') & 1) != 0;
+			info->near = !info->far;
+		}
+		if (func_code != 'G' && func_code != 'H' && func_code != 'O' &&
+		    func_code != 'P' && func_code != 'W' && func_code != 'X') {
+			info->is_thunk = false;
+			info->adjust_kind = RZ_MSVC_ADJUST_NONE;
+			info->selector = -1;
+		}
+	}
 	if (len) {
 		*len = curr_pos - sym;
 	}
@@ -2276,8 +2640,8 @@ static EDemanglerErr parse_function_type(const char *sym, SDataType *data_type,
 
 static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCodeStr *type_code_str, char **demangled_function, size_t *chars_read) {
 	EDemanglerErr err = eDemanglerErrOK;
-	bool is_implicit_this_pointer;
-	bool is_static;
+	bool is_implicit_this_pointer = false;
+	bool is_static = false;
 	const char *memb_func_access_code = NULL;
 	const char *call_conv = NULL;
 	char *demangled_args = NULL;
@@ -2299,12 +2663,25 @@ static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCode
 		curr_pos += 3;
 	}
 
-	err = parse_function_type(curr_pos, &data_type, &len, &is_static, &is_implicit_this_pointer);
-	if (err != eDemanglerErrOK) {
-		goto parse_function_err;
-	}
+	abbr->category_depth++;
 
-	curr_pos += len;
+	if (*curr_pos == '$') {
+		/* Virtual inheritance adjustment thunk ($0..$5 / $R0..$R5).
+		 * The adjustment block stands in for the function-class letter;
+		 * everything after it (this qualifier, call convention, return
+		 * type, arguments) goes through the original parser below. */
+		err = parse_virtual_adjustment(abbr, &curr_pos, &data_type, &is_implicit_this_pointer);
+		if (err != eDemanglerErrOK) {
+			goto parse_function_err;
+		}
+	} else {
+		err = parse_function_type(abbr, curr_pos, &data_type, &len, &is_static, &is_implicit_this_pointer);
+		if (err != eDemanglerErrOK) {
+			goto parse_function_err;
+		}
+
+		curr_pos += len;
+	}
 
 	if (*curr_pos == 'E') {
 		__64ptr = true;
@@ -2324,12 +2701,18 @@ static EDemanglerErr parse_function(SAbbrState *abbr, const char *sym, STypeCode
 
 	// member function access code
 	if (is_implicit_this_pointer) {
+		const char *this_enc_begin = curr_pos;
 		curr_pos += get_ptr_modifier(curr_pos, &this_pointer_modifier);
 		err = get_storage_class(*curr_pos, &memb_func_access_code);
 		if (err != eDemanglerErrOK) {
 			goto parse_function_err;
 		}
+		char this_storage_code = *curr_pos;
 		curr_pos++;
+		if (abbr->info && abbr->mangle_depth == 1 && abbr->category_depth == 1) {
+			msvc_record_this_modifier(abbr->info, this_enc_begin, curr_pos - 1,
+			                          this_storage_code, __64ptr);
+		}
 	}
 
 	// currently does not use because I can not find real example of
@@ -2435,6 +2818,9 @@ print_function:
 	}
 
 parse_function_err:
+	if (abbr->category_depth > 0) {
+		abbr->category_depth--;
+	}
 	if (chars_read) {
 		*chars_read = curr_pos - sym;
 	}
@@ -2457,6 +2843,7 @@ static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *
 	EDemanglerErr err = eDemanglerErrOK;
 
 	const char *curr_pos = sym;
+	abbr->mangle_depth++;
 
 	if (!init_type_code_str_struct(&type_code_str)) {
 		err = eDemanglerErrMemoryAllocation;
@@ -2503,7 +2890,10 @@ static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *
 		*demangled_name = dem_str_append(*demangled_name, type_code_str.type_str);
 		*demangled_name = dem_str_append(*demangled_name, data_type.right);
 		sdatatype_fini(&data_type);
-	} else if (isalpha(*curr_pos)) {
+	} else if (isalpha(*curr_pos) || *curr_pos == '$') {
+		/* '$' at the category position is a virtual-adjustment thunk
+		 * ($0..$5 / $R0..$R5); parse_function() decodes the block and
+		 * then parses the shared function tail. */
 		err = parse_function(abbr, curr_pos, &type_code_str, demangled_name, &len);
 		curr_pos += len;
 	} else {
@@ -2511,6 +2901,9 @@ static EDemanglerErr parse_microsoft_mangled_name(SAbbrState *abbr, const char *
 	}
 
 parse_microsoft_mangled_name_err:
+	if (abbr->mangle_depth > 0) {
+		abbr->mangle_depth--;
+	}
 	free_type_code_str_struct(&type_code_str);
 	if (chars_read) {
 		*chars_read = curr_pos - sym;
@@ -2559,6 +2952,10 @@ EDemanglerErr microsoft_demangle(SDemangler *demangler, char **demangled_name) {
 	SAbbrState abbr;
 	abbr.types = dem_list_newf(free);
 	abbr.names = dem_list_newf(free);
+	abbr.info = NULL; /* legacy string-only handler: no structured collection */
+	abbr.origin = demangler ? demangler->symbol : NULL;
+	abbr.mangle_depth = 0;
+	abbr.category_depth = 0;
 
 	if (!demangler || !demangled_name) {
 		err = eDemanglerErrMemoryAllocation;
@@ -2572,6 +2969,72 @@ EDemanglerErr microsoft_demangle(SDemangler *demangler, char **demangled_name) {
 	}
 
 microsoft_demangle_err:
+	dem_list_free(abbr.names);
+	dem_list_free(abbr.types);
+	return err;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Strict entry for libdemangle_msvc_info(): same production chain, structured
+// adjustment collection and whole-symbol consumption validation.
+///////////////////////////////////////////////////////////////////////////////
+EDemanglerErr microsoft_demangle_msvc_info(const char *symbol, RzMsvcInfo *info, char **demangled_name) {
+	EDemanglerErr err = eDemanglerErrOK;
+	SAbbrState abbr;
+	size_t consumed = 0;
+	size_t strip = 0;
+
+	if (!symbol || !info || !demangled_name) {
+		return eDemanglerErrInternal;
+	}
+	*demangled_name = NULL;
+
+	abbr.types = dem_list_newf(free);
+	abbr.names = dem_list_newf(free);
+	abbr.info = info;
+	abbr.origin = symbol;
+	abbr.mangle_depth = 0;
+	abbr.category_depth = 0;
+
+	if (symbol[0] == '.' && symbol[1] == '?') {
+		strip = 2;
+		err = parse_microsoft_rtti_mangled_name(&abbr, symbol + strip, demangled_name, &consumed);
+		if (err == eDemanglerErrOK && strip + consumed != strlen(symbol)) {
+			info->error = RZ_MSVC_INFO_ERR_TRAILING_INPUT;
+			info->error_offset = strip + consumed;
+			free(*demangled_name);
+			*demangled_name = NULL;
+			err = eDemanglerErrUncorrectMangledSymbol;
+		}
+	} else if (symbol[0] == '?') {
+		strip = 1;
+		err = parse_microsoft_mangled_name(&abbr, symbol + strip, demangled_name, &consumed);
+		if (err == eDemanglerErrOK && strip + consumed != strlen(symbol)) {
+			info->error = RZ_MSVC_INFO_ERR_TRAILING_INPUT;
+			info->error_offset = strip + consumed;
+			free(*demangled_name);
+			*demangled_name = NULL;
+			err = eDemanglerErrUncorrectMangledSymbol;
+		}
+	} else {
+		info->error = RZ_MSVC_INFO_ERR_UNSUPPORTED;
+		info->error_offset = 0;
+		err = eDemanglerErrUnsupportedMangling;
+	}
+
+	if (err != eDemanglerErrOK && info->error == RZ_MSVC_INFO_OK) {
+		if (err == eDemanglerErrMemoryAllocation) {
+			info->error = RZ_MSVC_INFO_ERR_ALLOC;
+		} else if (err == eDemanglerErrUnsupportedMangling) {
+			info->error = RZ_MSVC_INFO_ERR_UNSUPPORTED;
+		} else {
+			info->error = RZ_MSVC_INFO_ERR_MALFORMED;
+		}
+		info->error_offset = 0;
+		free(*demangled_name);
+		*demangled_name = NULL;
+	}
+
 	dem_list_free(abbr.names);
 	dem_list_free(abbr.types);
 	return err;

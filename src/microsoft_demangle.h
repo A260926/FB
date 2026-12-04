@@ -17,4 +17,15 @@
 ///////////////////////////////////////////////////////////////////////////////
 EDemanglerErr microsoft_demangle(SDemangler *demangler, char **demangled_name);
 
+/*
+ * Strict entry used by libdemangle_msvc_info(): runs the same production
+ * parsing chain as microsoft_demangle() and additionally records the decoded
+ * this-adjustment fields into \p info (may be NULL for string-only callers).
+ * On success *demangled_name is a malloc'd display string (caller frees).
+ * Adjustment-specific failures fill info->error / info->error_offset.
+ * The caller owns \p info and all strings it contains.
+ */
+struct RzMsvcInfo;
+EDemanglerErr microsoft_demangle_msvc_info(const char *symbol, struct RzMsvcInfo *info, char **demangled_name);
+
 #endif // MICROSOFT_DEMANGLE_H
