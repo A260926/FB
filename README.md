@@ -16,6 +16,7 @@ Isomorphic async tools for Preact.
   - [Non-JS Servers](#non-js-servers)
   - [API Docs](#api-docs)
     - [\<LocationProvider\>](#locationprovider)
+    - [Focus Restoration](#focus-restoration)
     - [\<Router\>](#router)
     - [\<Route\>](#route)
       - [Path Segment Matching](#path-segment-matching)
@@ -160,6 +161,7 @@ A context provider that provides the current location to its children. This is r
 Props:
 
   - `scope?: string | RegExp` - Sets a scope for the paths that the router will handle (intercept). If a path does not match the scope, either by starting with the provided string or matching the RegExp, the router will ignore it and default browser navigation will apply.
+  - `focusRestoration?: boolean` - Opt in to per-history-entry focus restoration for keyboard users. See [Focus Restoration](#focus-restoration). Off by default; when omitted the router behaves exactly as before.
 
 Typically, you would wrap your entire app in this provider:
 
@@ -183,6 +185,54 @@ The location provider intercepts interactions upon anchor tags (`<a />`) to faci
 4. The link's `target` is set to anything but `_self` (such as `_blank` or `_top`) -- this is a convenient way to opt-out.
 5. The link points outside the `scope` of your `LocationProvider`.
 6. The link has a `download` attribute.
+
+### Focus Restoration
+
+Keyboard users lose their place when a SPA swaps pages: focus is left on the removed link/control or falls back to `<body>`. Pass `focusRestoration` to the History API [`<LocationProvider>`](#locationprovider) to opt into navigation-aware focus restoration. The feature is off by default, so existing apps keep their current behavior until they enable it.
+
+Mark the controls a page wants remembered with `data-iso-focus-key`, using a stable key unique within that leaf page. Mark the first-entry focus landing of a leaf page with `data-iso-focus-default`:
+
+```jsx
+import { LocationProvider, Router, Route } from 'preact-iso';
+
+const App = () => (
+	<LocationProvider focusRestoration>
+		<Router>
+			<Route path="/" component={Home} />
+			<Route path="/search" component={Search} />
+		</Router>
+	</LocationProvider>
+);
+
+function Search() {
+	return (
+		<section>
+			{/* First focus landing when this leaf is entered without a remembered key */}
+			<input
+				data-iso-focus-default
+				data-iso-focus-key="search-query"
+				type="search"
+				aria-label="Search"
+			/>
+			<button data-iso-focus-key="search-submit" type="submit">
+				Search
+			</button>
+		</section>
+	);
+}
+```
+
+How it behaves:
+
+  - **Per-history-entry memory.** When leaving a history record, the key of the control last focused in that record is remembered. Back/forward restores that exact control. Records are keyed by a token stored in `history.state` (merged into the existing state object, so your own business fields are preserved), never by URL — visiting the same URL twice can remember a different control for each visit. Records live only for the lifetime of the `LocationProvider` mount.
+  - **Ready before moving.** After an intercepted link click or a `route()` call, focus is moved only once the newly displayed page has actually committed. Synchronous pages move immediately; `lazy()` pages and nested `<Router>` branches wait until the whole matched branch is ready. While a lazy page loads, the previous page stays mounted and operable, and focus is never prematurely sent to `<body>`.
+  - **Fallback chain.** Restoration looks for the saved key only inside the currently displayed leaf page. If that control has been removed, is hidden or `disabled`, or sits inside an `inert` region, focus moves to the page's `data-iso-focus-default` target instead. If no usable landing point exists, focus is left untouched.
+  - **No scrolling.** The focus move calls `focus({ preventScroll: true })`, so restoring focus does not change the scroll position.
+  - **User intent wins.** If the user actively focuses another control while a destination page is still loading, the pending automatic move is skipped for that navigation. Superseded navigations, repeated renders, and Provider unmounts never perform a stale focus move.
+  - **Non-navigations are ignored.** The first mount, same-page fragment links (`#section`), and links the router does not take over (modifier clicks, cross-origin links, `target` other than `_self`, `download`, or links outside `scope`) never trigger an automatic focus move.
+  - **`replace`.** `route(url, true)` replaces the current history record without adding a history layer and starts a fresh record for the replaced entry, so the replaced page's focused control is not inherited.
+
+This option is implemented for the History API entry (`preact-iso` / `src/router.js`); the [Navigation API entry](#navigation-api-entry-docs) is not extended with it.
 
 ### `Router`
 

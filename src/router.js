@@ -1,10 +1,12 @@
 import { h, createContext, cloneElement, toChildArray } from 'preact';
 import { useContext, useMemo, useReducer, useLayoutEffect, useRef } from 'preact/hooks';
+import { createFocusRestoration } from './focus-restoration.js';
 
 /**
  * @template T
  * @typedef {import('preact').RefObject<T>} RefObject
  * @typedef {import('./internal.d.ts').VNode} VNode
+ * @typedef {import('./focus-restoration.js').FocusRestoration} FocusRestoration
  */
 
 /** @type {boolean} */
@@ -26,8 +28,9 @@ function isInScope(href) {
 /**
  * @param {string} state
  * @param {MouseEvent | PopStateEvent | { url: string, replace?: boolean }} action
+ * @param {FocusRestoration | null} [focus]
  */
-function handleNav(state, action) {
+function handleNav(state, action, focus) {
 	let url = '';
 	push = undefined;
 	if (action && action.type === 'click') {
@@ -59,8 +62,23 @@ function handleNav(state, action) {
 		url = location.pathname + location.search;
 	}
 
-	if (push === true) history.pushState(null, '', url);
-	else if (push === false) history.replaceState(null, '', url);
+	if (push === true) {
+		/** @type {Record<string, unknown> | null} */
+		let navState = null;
+		let focusEntry;
+		if (focus) ({ state: navState, entry: focusEntry } = focus.prepareMutation('push', url));
+		history.pushState(navState, '', url);
+		if (focus) focus.commitMutation('push', url, /** @type {string} */ (focusEntry));
+	} else if (push === false) {
+		/** @type {Record<string, unknown> | null} */
+		let navState = null;
+		let focusEntry;
+		if (focus) ({ state: navState, entry: focusEntry } = focus.prepareMutation('replace', url));
+		history.replaceState(navState, '', url);
+		if (focus) focus.commitMutation('replace', url, /** @type {string} */ (focusEntry));
+	} else if (focus) {
+		focus.commitPop(url);
+	}
 
 	return url;
 };
@@ -96,11 +114,22 @@ export const exec = (url, route, matches = {}) => {
 /**
  * @param {Object} props
  * @param {string | RegExp} [props.scope]
+ * @param {boolean} [props.focusRestoration]
  * @param {import('preact').ComponentChildren} [props.children]
  */
 export function LocationProvider(props) {
+	/** @type {RefObject<FocusRestoration | null>} */
+	const focusRef = useRef(null);
+	if (props.focusRestoration && focusRef.current === null) {
+		focusRef.current = createFocusRestoration();
+	}
+	const focus = props.focusRestoration ? focusRef.current : null;
+
 	// @ts-expect-error - props.url is not implemented correctly & will be removed in the future
-	const [url, route] = useReducer(handleNav, props.url || location.pathname + location.search);
+	const [url, route] = useReducer(
+		focus ? (state, action) => handleNav(state, action, focus) : handleNav,
+		props.url || location.pathname + location.search
+	);
 	if (props.scope) scope = props.scope;
 	const wasPush = push === true;
 
@@ -124,18 +153,28 @@ export function LocationProvider(props) {
 	}, [url]);
 
 	useLayoutEffect(() => {
+		if (focus) focus.mount();
 		addEventListener('click', route);
 		addEventListener('popstate', route);
 
 		return () => {
 			removeEventListener('click', route);
 			removeEventListener('popstate', route);
+			if (focus) focus.destroy();
 		};
 	}, []);
 
 	// @ts-ignore
-	return h(LocationProvider.ctx.Provider, { value }, props.children);
+	return h(
+		LocationProvider.ctx.Provider,
+		{ value },
+		h(FocusRestorationContext.Provider, { value: focus }, props.children)
+	);
 }
+
+const FocusRestorationContext = createContext(
+	/** @type {FocusRestoration | null} */ (null)
+);
 
 const RESOLVED = Promise.resolve();
 /** @this {import('./internal.d.ts').AugmentedComponent} */
@@ -143,6 +182,16 @@ export function Router(props) {
 	const [c, update] = useReducer(c => c + 1, 0);
 
 	const { url, query, wasPush, path } = useLocation();
+	const focusRestoration = useContext(FocusRestorationContext);
+	// Stable identity used by the focus restoration controller to track this
+	// Router's commit state (including nested Routers).
+	const focusId = /** @type {RefObject<object | null>} */ (useRef(null));
+	if (focusId.current === null) focusId.current = {};
+	useLayoutEffect(() => {
+		if (focusRestoration && focusId.current) {
+			return () => focusRestoration.unregisterRouter(focusId.current);
+		}
+	}, [focusRestoration]);
 	if (!url) {
 		throw new Error(`preact-iso's <Router> must be used within a <LocationProvider>, see: https://github.com/preactjs/preact-iso#locationprovider`);
 	}
@@ -260,6 +309,11 @@ export function Router(props) {
 			if (!hasEverCommitted.current && !pendingBase.current) {
 				pendingBase.current = currentDom;
 			}
+
+			// Tell the focus controller this branch is still waiting on a lazy page.
+			if (focusRestoration && focusId.current) {
+				focusRestoration.reportRouter(focusId.current, { root: currentDom, suspended: true, url: path });
+			}
 			return;
 		}
 
@@ -282,6 +336,11 @@ export function Router(props) {
 
 		if (props.onLoadEnd && isLoading.current) props.onLoadEnd(url);
 		isLoading.current = false;
+
+		// The matched branch (this Router's slice of it) is displayed and ready.
+		if (focusRestoration && focusId.current) {
+			focusRestoration.reportRouter(focusId.current, { root: currentDom, suspended: false, url: path });
+		}
 	}, [path, wasPush, c]);
 
 	// Note: cur MUST render first in order to set didSuspend & prev.

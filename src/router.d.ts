@@ -1,7 +1,21 @@
 import { AnyComponent, ComponentChildren, Context, VNode } from 'preact';
 
 export const LocationProvider: {
-	(props: { scope?: string | RegExp; children?: ComponentChildren; }): VNode;
+	(props: {
+		scope?: string | RegExp;
+		/**
+		 * Opt in to per-history-entry focus restoration for keyboard users.
+		 *
+		 * Controls are marked with `data-iso-focus-key="..."` and leaf pages
+		 * mark their first-entry focus landing with `data-iso-focus-default`.
+		 * When enabled, focus is moved to the control last focused in the
+		 * current history entry (or the leaf default on first visit) once the
+		 * matched route branch has fully rendered, including lazy/nested
+		 * routes. Defaults to `false`, preserving the stock behavior.
+		 */
+		focusRestoration?: boolean;
+		children?: ComponentChildren;
+	}): VNode;
 	ctx: Context<LocationHook>;
 };
 
