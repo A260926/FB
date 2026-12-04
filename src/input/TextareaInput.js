@@ -10,6 +10,7 @@ import { activeElt, removeChildrenAndAdd, selectInput, rootNode } from "../util/
 import { e_preventDefault, e_stop, off, on, signalDOMEvent } from "../util/event.js"
 import { hasSelection } from "../util/feature_detection.js"
 import { Delayed, sel_dontScroll } from "../util/misc.js"
+import { handleEscapeKey, isStaleCompositionInput, noteCompositionEnd, noteCompositionStart } from "../edit/external_edit.js"
 
 // TEXTAREA INPUT STYLE
 
@@ -41,9 +42,9 @@ export default class TextareaInput {
     // Needed to hide big blue blinking cursor on Mobile Safari (doesn't seem to work in iOS 8 anymore)
     if (ios) te.style.width = "0px"
 
-    on(te, "input", () => {
+    on(te, "input", e => {
       if (ie && ie_version >= 9 && this.hasSelection) this.hasSelection = null
-      input.poll()
+      input.poll(e)
     })
 
     on(te, "paste", e => {
@@ -101,13 +102,24 @@ export default class TextareaInput {
         start: start,
         range: cm.markText(start, cm.getCursor("to"), {className: "CodeMirror-composing"})
       }
+      noteCompositionStart(cm)
     })
     on(te, "compositionend", () => {
       if (input.composing) {
+        // Absorb the final candidate update first, then release the
+        // external-edit queue in call order.
         input.poll()
+        noteCompositionEnd(cm)
         input.composing.range.clear()
         input.composing = null
       }
+    })
+    // Escape while an IME composition is active cancels the candidate
+    // (restoring the pre-composition text and selection) and then lets
+    // the waiting external edits proceed on the current document.
+    on(te, "keydown", e => {
+      if (e.key === "Escape" || e.keyCode === 27)
+        handleEscapeKey(cm)
     })
   }
 
@@ -226,8 +238,14 @@ export default class TextareaInput {
   // used). When nothing is selected, the cursor sits after previously
   // seen text (can be empty), which is stored in prevInput (we must
   // not reset the textarea when typing, because that breaks IME).
-  poll() {
+  poll(e) {
     let cm = this.cm, input = this.textarea, prevInput = this.prevInput
+    // Composition-typed input left over from a session that already
+    // ended (notably after swapDoc) must never edit the current doc.
+    if (isStaleCompositionInput(cm, e)) {
+      if (!this.resetting) this.reset()
+      return false
+    }
     // Since this is called a *lot*, try to bail out as cheaply as
     // possible when it is clear that nothing happened. hasSelection
     // will be the case when there is a lot of text in the textarea,

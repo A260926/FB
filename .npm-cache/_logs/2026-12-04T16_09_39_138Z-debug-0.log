@@ -1,0 +1,612 @@
+0 verbose cli /opt/homebrew/Cellar/node/26.13.1_4/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.20.0
+2 info using node@v26.13.1
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/.npmrc
+5 silly config load:file:/Users/solo/.npmrc
+6 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/etc/npmrc
+7 verbose title npm ci
+8 verbose argv "ci" "--prefix" "/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools" "--offline" "--cache" "/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/.npm-cache"
+9 verbose logfile logs-max:10 dir:/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/.npm-cache/_logs/2026-12-04T16_09_39_138Z-
+10 verbose logfile /Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/.npm-cache/_logs/2026-12-04T16_09_39_138Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+13 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+14 silly idealTree buildDeps
+15 silly reify moves {}
+16 silly audit report null
+17 http cache xml-name-validator@https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz 1ms (cache hit)
+18 http cache xmlchars@https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz 1ms (cache hit)
+19 http cache whatwg-url@https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz 0ms (cache hit)
+20 http cache ws@https://registry.npmjs.org/ws/-/ws-8.23.1.tgz 0ms (cache hit)
+21 http cache whatwg-mimetype@https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz 0ms (cache hit)
+22 http cache whatwg-encoding@https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz 0ms (cache hit)
+23 http cache webidl-conversions@https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz 0ms (cache hit)
+24 http cache w3c-xmlserializer@https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz 0ms (cache hit)
+25 http cache tr46@https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz 0ms (cache hit)
+26 http cache tldts-core@https://registry.npmjs.org/tldts-core/-/tldts-core-6.1.86.tgz 0ms (cache hit)
+27 http cache tough-cookie@https://registry.npmjs.org/tough-cookie/-/tough-cookie-5.1.2.tgz 0ms (cache hit)
+28 http cache tldts@https://registry.npmjs.org/tldts/-/tldts-6.1.86.tgz 0ms (cache hit)
+29 http cache symbol-tree@https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz 0ms (cache hit)
+30 http cache saxes@https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz 0ms (cache hit)
+31 http cache rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz 0ms (cache hit)
+32 http cache safer-buffer@https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz 0ms (cache hit)
+33 http cache punycode@https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz 0ms (cache hit)
+34 http cache parse5@https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz 0ms (cache hit)
+35 http cache lru-cache@https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz 0ms (cache hit)
+36 http cache ms@https://registry.npmjs.org/ms/-/ms-2.1.3.tgz 0ms (cache hit)
+37 http cache jsdom@https://registry.npmjs.org/jsdom/-/jsdom-26.1.0.tgz 0ms (cache hit)
+38 http cache nwsapi@https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz 0ms (cache hit)
+39 http cache iconv-lite@https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz 0ms (cache hit)
+40 http cache https-proxy-agent@https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz 0ms (cache hit)
+41 http cache http-proxy-agent@https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz 0ms (cache hit)
+42 http cache is-potential-custom-element-name@https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz 0ms (cache hit)
+43 http cache entities@https://registry.npmjs.org/entities/-/entities-6.0.1.tgz 0ms (cache hit)
+44 http cache html-encoding-sniffer@https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz 0ms (cache hit)
+45 http cache debug@https://registry.npmjs.org/debug/-/debug-4.4.3.tgz 0ms (cache hit)
+46 http cache decimal.js@https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz 0ms (cache hit)
+47 http cache @csstools/css-tokenizer@https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz 0ms (cache hit)
+48 http cache cssstyle@https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz 0ms (cache hit)
+49 http cache data-urls@https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz 0ms (cache hit)
+50 http cache agent-base@https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz 0ms (cache hit)
+51 http cache @csstools/css-parser-algorithms@https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz 0ms (cache hit)
+52 http cache @csstools/css-calc@https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz 0ms (cache hit)
+53 http cache @csstools/css-color-parser@https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz 0ms (cache hit)
+54 http cache @asamuzakjp/css-color@https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz 0ms (cache hit)
+55 http cache @csstools/color-helpers@https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz 0ms (cache hit)
+56 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml'
+57 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml'] {
+57 silly tar   errno: -1,
+57 silly tar   code: 'EPERM',
+57 silly tar   syscall: 'open',
+57 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml',
+57 silly tar   entry: Fs {
+57 silly tar     _events: [Object: null prototype] {},
+57 silly tar     _eventsCount: 0,
+57 silly tar     _maxListeners: undefined,
+57 silly tar     writable: false,
+57 silly tar     readable: false,
+57 silly tar     extended: undefined,
+57 silly tar     globalExtended: undefined,
+57 silly tar     header: As {
+57 silly tar       cksumValid: true,
+57 silly tar       needPax: false,
+57 silly tar       nullBlock: false,
+57 silly tar       block: undefined,
+57 silly tar       path: 'package/.idea/iconv-lite.iml',
+57 silly tar       mode: 420,
+57 silly tar       uid: undefined,
+57 silly tar       gid: undefined,
+57 silly tar       size: 458,
+57 silly tar       cksum: 5644,
+57 silly tar       linkpath: '',
+57 silly tar       uname: '',
+57 silly tar       gname: '',
+57 silly tar       devmaj: 0,
+57 silly tar       devmin: 0,
+57 silly tar       atime: undefined,
+57 silly tar       ctime: undefined,
+57 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+57 silly tar       charset: undefined,
+57 silly tar       comment: undefined
+57 silly tar     },
+57 silly tar     startBlockSize: 512,
+57 silly tar     blockRemain: 0,
+57 silly tar     remain: 0,
+57 silly tar     type: 'File',
+57 silly tar     meta: false,
+57 silly tar     ignore: false,
+57 silly tar     path: '.idea/iconv-lite.iml',
+57 silly tar     mode: 438,
+57 silly tar     uid: undefined,
+57 silly tar     gid: undefined,
+57 silly tar     uname: '',
+57 silly tar     gname: '',
+57 silly tar     size: 458,
+57 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+57 silly tar     atime: undefined,
+57 silly tar     ctime: undefined,
+57 silly tar     linkpath: undefined,
+57 silly tar     dev: undefined,
+57 silly tar     ino: undefined,
+57 silly tar     nlink: undefined,
+57 silly tar     invalid: false,
+57 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/iconv-lite.iml',
+57 silly tar     unsupported: false,
+57 silly tar     Symbol(shapeMode): false,
+57 silly tar     Symbol(kCapture): false,
+57 silly tar     Symbol(flowing): false,
+57 silly tar     Symbol(paused): true,
+57 silly tar     Symbol(pipes): [ [Gt] ],
+57 silly tar     Symbol(buffer): [],
+57 silly tar     Symbol(objectMode): false,
+57 silly tar     Symbol(encoding): null,
+57 silly tar     Symbol(async): false,
+57 silly tar     Symbol(decoder): null,
+57 silly tar     Symbol(EOF): true,
+57 silly tar     Symbol(emittedEnd): true,
+57 silly tar     Symbol(emittingEnd): false,
+57 silly tar     Symbol(closed): false,
+57 silly tar     Symbol(emittedError): null,
+57 silly tar     Symbol(bufferLength): 0,
+57 silly tar     Symbol(destroyed): false,
+57 silly tar     Symbol(signal): undefined,
+57 silly tar     Symbol(aborted): false,
+57 silly tar     Symbol(dataListeners): 0,
+57 silly tar     Symbol(discarded): false
+57 silly tar   },
+57 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite',
+57 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+57 silly tar }
+58 warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+59 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'
+60 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'] {
+60 silly tar   errno: -2,
+60 silly tar   code: 'ENOENT',
+60 silly tar   syscall: 'lstat',
+60 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles',
+60 silly tar   entry: Fs {
+60 silly tar     _events: [Object: null prototype] { end: [Array] },
+60 silly tar     _eventsCount: 1,
+60 silly tar     _maxListeners: undefined,
+60 silly tar     writable: false,
+60 silly tar     readable: true,
+60 silly tar     extended: undefined,
+60 silly tar     globalExtended: undefined,
+60 silly tar     header: As {
+60 silly tar       cksumValid: true,
+60 silly tar       needPax: false,
+60 silly tar       nullBlock: false,
+60 silly tar       block: undefined,
+60 silly tar       path: 'package/.idea/codeStyles/codeStyleConfig.xml',
+60 silly tar       mode: 420,
+60 silly tar       uid: undefined,
+60 silly tar       gid: undefined,
+60 silly tar       size: 142,
+60 silly tar       cksum: 7280,
+60 silly tar       linkpath: '',
+60 silly tar       uname: '',
+60 silly tar       gname: '',
+60 silly tar       devmaj: 0,
+60 silly tar       devmin: 0,
+60 silly tar       atime: undefined,
+60 silly tar       ctime: undefined,
+60 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+60 silly tar       charset: undefined,
+60 silly tar       comment: undefined
+60 silly tar     },
+60 silly tar     startBlockSize: 512,
+60 silly tar     blockRemain: 0,
+60 silly tar     remain: 0,
+60 silly tar     type: 'File',
+60 silly tar     meta: false,
+60 silly tar     ignore: false,
+60 silly tar     path: '.idea/codeStyles/codeStyleConfig.xml',
+60 silly tar     mode: 438,
+60 silly tar     uid: undefined,
+60 silly tar     gid: undefined,
+60 silly tar     uname: '',
+60 silly tar     gname: '',
+60 silly tar     size: 142,
+60 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+60 silly tar     atime: undefined,
+60 silly tar     ctime: undefined,
+60 silly tar     linkpath: undefined,
+60 silly tar     dev: undefined,
+60 silly tar     ino: undefined,
+60 silly tar     nlink: undefined,
+60 silly tar     invalid: false,
+60 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles/codeStyleConfig.xml',
+60 silly tar     unsupported: false,
+60 silly tar     Symbol(shapeMode): false,
+60 silly tar     Symbol(kCapture): false,
+60 silly tar     Symbol(flowing): false,
+60 silly tar     Symbol(paused): true,
+60 silly tar     Symbol(pipes): [],
+60 silly tar     Symbol(buffer): [
+60 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 50 72 6f 6a 65 63 74 43 6f 64 65 53 74 79 6c 65 43 6f 6e 66 69 67 75 72 61 74 69 6f 6e 22 3e 0a 20 ... 92 more bytes>
+60 silly tar     ],
+60 silly tar     Symbol(objectMode): false,
+60 silly tar     Symbol(encoding): null,
+60 silly tar     Symbol(async): false,
+60 silly tar     Symbol(decoder): null,
+60 silly tar     Symbol(EOF): true,
+60 silly tar     Symbol(emittedEnd): false,
+60 silly tar     Symbol(emittingEnd): false,
+60 silly tar     Symbol(closed): false,
+60 silly tar     Symbol(emittedError): null,
+60 silly tar     Symbol(bufferLength): 142,
+60 silly tar     Symbol(destroyed): false,
+60 silly tar     Symbol(signal): undefined,
+60 silly tar     Symbol(aborted): false,
+60 silly tar     Symbol(dataListeners): 0,
+60 silly tar     Symbol(discarded): false
+60 silly tar   },
+60 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite',
+60 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+60 silly tar }
+61 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml'
+62 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml'] {
+62 silly tar   errno: -1,
+62 silly tar   code: 'EPERM',
+62 silly tar   syscall: 'open',
+62 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml',
+62 silly tar   entry: Fs {
+62 silly tar     _events: [Object: null prototype] {},
+62 silly tar     _eventsCount: 0,
+62 silly tar     _maxListeners: undefined,
+62 silly tar     writable: false,
+62 silly tar     readable: false,
+62 silly tar     extended: undefined,
+62 silly tar     globalExtended: undefined,
+62 silly tar     header: As {
+62 silly tar       cksumValid: true,
+62 silly tar       needPax: false,
+62 silly tar       nullBlock: false,
+62 silly tar       block: undefined,
+62 silly tar       path: 'package/.idea/modules.xml',
+62 silly tar       mode: 420,
+62 silly tar       uid: undefined,
+62 silly tar       gid: undefined,
+62 silly tar       size: 272,
+62 silly tar       cksum: 5398,
+62 silly tar       linkpath: '',
+62 silly tar       uname: '',
+62 silly tar       gname: '',
+62 silly tar       devmaj: 0,
+62 silly tar       devmin: 0,
+62 silly tar       atime: undefined,
+62 silly tar       ctime: undefined,
+62 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+62 silly tar       charset: undefined,
+62 silly tar       comment: undefined
+62 silly tar     },
+62 silly tar     startBlockSize: 512,
+62 silly tar     blockRemain: 0,
+62 silly tar     remain: 0,
+62 silly tar     type: 'File',
+62 silly tar     meta: false,
+62 silly tar     ignore: false,
+62 silly tar     path: '.idea/modules.xml',
+62 silly tar     mode: 438,
+62 silly tar     uid: undefined,
+62 silly tar     gid: undefined,
+62 silly tar     uname: '',
+62 silly tar     gname: '',
+62 silly tar     size: 272,
+62 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+62 silly tar     atime: undefined,
+62 silly tar     ctime: undefined,
+62 silly tar     linkpath: undefined,
+62 silly tar     dev: undefined,
+62 silly tar     ino: undefined,
+62 silly tar     nlink: undefined,
+62 silly tar     invalid: false,
+62 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/modules.xml',
+62 silly tar     unsupported: false,
+62 silly tar     Symbol(shapeMode): false,
+62 silly tar     Symbol(kCapture): false,
+62 silly tar     Symbol(flowing): false,
+62 silly tar     Symbol(paused): true,
+62 silly tar     Symbol(pipes): [ [Gt] ],
+62 silly tar     Symbol(buffer): [],
+62 silly tar     Symbol(objectMode): false,
+62 silly tar     Symbol(encoding): null,
+62 silly tar     Symbol(async): false,
+62 silly tar     Symbol(decoder): null,
+62 silly tar     Symbol(EOF): true,
+62 silly tar     Symbol(emittedEnd): true,
+62 silly tar     Symbol(emittingEnd): false,
+62 silly tar     Symbol(closed): false,
+62 silly tar     Symbol(emittedError): null,
+62 silly tar     Symbol(bufferLength): 0,
+62 silly tar     Symbol(destroyed): false,
+62 silly tar     Symbol(signal): undefined,
+62 silly tar     Symbol(aborted): false,
+62 silly tar     Symbol(dataListeners): 0,
+62 silly tar     Symbol(discarded): false
+62 silly tar   },
+62 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite',
+62 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+62 silly tar }
+63 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles'
+64 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles'] {
+64 silly tar   errno: -2,
+64 silly tar   code: 'ENOENT',
+64 silly tar   syscall: 'lstat',
+64 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles',
+64 silly tar   entry: Fs {
+64 silly tar     _events: [Object: null prototype] { end: [Array] },
+64 silly tar     _eventsCount: 1,
+64 silly tar     _maxListeners: undefined,
+64 silly tar     writable: false,
+64 silly tar     readable: true,
+64 silly tar     extended: undefined,
+64 silly tar     globalExtended: undefined,
+64 silly tar     header: As {
+64 silly tar       cksumValid: true,
+64 silly tar       needPax: false,
+64 silly tar       nullBlock: false,
+64 silly tar       block: undefined,
+64 silly tar       path: 'package/.idea/inspectionProfiles/Project_Default.xml',
+64 silly tar       mode: 420,
+64 silly tar       uid: undefined,
+64 silly tar       gid: undefined,
+64 silly tar       size: 251,
+64 silly tar       cksum: 8142,
+64 silly tar       linkpath: '',
+64 silly tar       uname: '',
+64 silly tar       gname: '',
+64 silly tar       devmaj: 0,
+64 silly tar       devmin: 0,
+64 silly tar       atime: undefined,
+64 silly tar       ctime: undefined,
+64 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+64 silly tar       charset: undefined,
+64 silly tar       comment: undefined
+64 silly tar     },
+64 silly tar     startBlockSize: 512,
+64 silly tar     blockRemain: 0,
+64 silly tar     remain: 0,
+64 silly tar     type: 'File',
+64 silly tar     meta: false,
+64 silly tar     ignore: false,
+64 silly tar     path: '.idea/inspectionProfiles/Project_Default.xml',
+64 silly tar     mode: 438,
+64 silly tar     uid: undefined,
+64 silly tar     gid: undefined,
+64 silly tar     uname: '',
+64 silly tar     gname: '',
+64 silly tar     size: 251,
+64 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+64 silly tar     atime: undefined,
+64 silly tar     ctime: undefined,
+64 silly tar     linkpath: undefined,
+64 silly tar     dev: undefined,
+64 silly tar     ino: undefined,
+64 silly tar     nlink: undefined,
+64 silly tar     invalid: false,
+64 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/inspectionProfiles/Project_Default.xml',
+64 silly tar     unsupported: false,
+64 silly tar     Symbol(shapeMode): false,
+64 silly tar     Symbol(kCapture): false,
+64 silly tar     Symbol(flowing): false,
+64 silly tar     Symbol(paused): true,
+64 silly tar     Symbol(pipes): [],
+64 silly tar     Symbol(buffer): [
+64 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 49 6e 73 70 65 63 74 69 6f 6e 50 72 6f 6a 65 63 74 50 72 6f 66 69 6c 65 4d 61 6e 61 67 65 72 22 3e ... 201 more bytes>
+64 silly tar     ],
+64 silly tar     Symbol(objectMode): false,
+64 silly tar     Symbol(encoding): null,
+64 silly tar     Symbol(async): false,
+64 silly tar     Symbol(decoder): null,
+64 silly tar     Symbol(EOF): true,
+64 silly tar     Symbol(emittedEnd): false,
+64 silly tar     Symbol(emittingEnd): false,
+64 silly tar     Symbol(closed): false,
+64 silly tar     Symbol(emittedError): null,
+64 silly tar     Symbol(bufferLength): 251,
+64 silly tar     Symbol(destroyed): false,
+64 silly tar     Symbol(signal): undefined,
+64 silly tar     Symbol(aborted): false,
+64 silly tar     Symbol(dataListeners): 0,
+64 silly tar     Symbol(discarded): false
+64 silly tar   },
+64 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite',
+64 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+64 silly tar }
+65 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'
+66 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles'] {
+66 silly tar   errno: -2,
+66 silly tar   code: 'ENOENT',
+66 silly tar   syscall: 'lstat',
+66 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles',
+66 silly tar   entry: Fs {
+66 silly tar     _events: [Object: null prototype] { end: [Array] },
+66 silly tar     _eventsCount: 1,
+66 silly tar     _maxListeners: undefined,
+66 silly tar     writable: false,
+66 silly tar     readable: true,
+66 silly tar     extended: undefined,
+66 silly tar     globalExtended: undefined,
+66 silly tar     header: As {
+66 silly tar       cksumValid: true,
+66 silly tar       needPax: false,
+66 silly tar       nullBlock: false,
+66 silly tar       block: undefined,
+66 silly tar       path: 'package/.idea/codeStyles/Project.xml',
+66 silly tar       mode: 420,
+66 silly tar       uid: undefined,
+66 silly tar       gid: undefined,
+66 silly tar       size: 2141,
+66 silly tar       cksum: 6473,
+66 silly tar       linkpath: '',
+66 silly tar       uname: '',
+66 silly tar       gname: '',
+66 silly tar       devmaj: 0,
+66 silly tar       devmin: 0,
+66 silly tar       atime: undefined,
+66 silly tar       ctime: undefined,
+66 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+66 silly tar       charset: undefined,
+66 silly tar       comment: undefined
+66 silly tar     },
+66 silly tar     startBlockSize: 2560,
+66 silly tar     blockRemain: 0,
+66 silly tar     remain: 0,
+66 silly tar     type: 'File',
+66 silly tar     meta: false,
+66 silly tar     ignore: false,
+66 silly tar     path: '.idea/codeStyles/Project.xml',
+66 silly tar     mode: 438,
+66 silly tar     uid: undefined,
+66 silly tar     gid: undefined,
+66 silly tar     uname: '',
+66 silly tar     gname: '',
+66 silly tar     size: 2141,
+66 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+66 silly tar     atime: undefined,
+66 silly tar     ctime: undefined,
+66 silly tar     linkpath: undefined,
+66 silly tar     dev: undefined,
+66 silly tar     ino: undefined,
+66 silly tar     nlink: undefined,
+66 silly tar     invalid: false,
+66 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/codeStyles/Project.xml',
+66 silly tar     unsupported: false,
+66 silly tar     Symbol(shapeMode): false,
+66 silly tar     Symbol(kCapture): false,
+66 silly tar     Symbol(flowing): false,
+66 silly tar     Symbol(paused): true,
+66 silly tar     Symbol(pipes): [],
+66 silly tar     Symbol(buffer): [
+66 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 50 72 6f 6a 65 63 74 43 6f 64 65 53 74 79 6c 65 43 6f 6e 66 69 67 75 72 61 74 69 6f 6e 22 3e 0a 20 ... 2091 more bytes>
+66 silly tar     ],
+66 silly tar     Symbol(objectMode): false,
+66 silly tar     Symbol(encoding): null,
+66 silly tar     Symbol(async): false,
+66 silly tar     Symbol(decoder): null,
+66 silly tar     Symbol(EOF): true,
+66 silly tar     Symbol(emittedEnd): false,
+66 silly tar     Symbol(emittingEnd): false,
+66 silly tar     Symbol(closed): false,
+66 silly tar     Symbol(emittedError): null,
+66 silly tar     Symbol(bufferLength): 2141,
+66 silly tar     Symbol(destroyed): false,
+66 silly tar     Symbol(signal): undefined,
+66 silly tar     Symbol(aborted): false,
+66 silly tar     Symbol(dataListeners): 0,
+66 silly tar     Symbol(discarded): false
+66 silly tar   },
+66 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite',
+66 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+66 silly tar }
+67 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml'
+68 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml'] {
+68 silly tar   errno: -1,
+68 silly tar   code: 'EPERM',
+68 silly tar   syscall: 'open',
+68 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml',
+68 silly tar   entry: Fs {
+68 silly tar     _events: [Object: null prototype] {},
+68 silly tar     _eventsCount: 0,
+68 silly tar     _maxListeners: undefined,
+68 silly tar     writable: false,
+68 silly tar     readable: false,
+68 silly tar     extended: undefined,
+68 silly tar     globalExtended: undefined,
+68 silly tar     header: As {
+68 silly tar       cksumValid: true,
+68 silly tar       needPax: false,
+68 silly tar       nullBlock: false,
+68 silly tar       block: undefined,
+68 silly tar       path: 'package/.idea/vcs.xml',
+68 silly tar       mode: 420,
+68 silly tar       uid: undefined,
+68 silly tar       gid: undefined,
+68 silly tar       size: 180,
+68 silly tar       cksum: 4975,
+68 silly tar       linkpath: '',
+68 silly tar       uname: '',
+68 silly tar       gname: '',
+68 silly tar       devmaj: 0,
+68 silly tar       devmin: 0,
+68 silly tar       atime: undefined,
+68 silly tar       ctime: undefined,
+68 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+68 silly tar       charset: undefined,
+68 silly tar       comment: undefined
+68 silly tar     },
+68 silly tar     startBlockSize: 512,
+68 silly tar     blockRemain: 0,
+68 silly tar     remain: 0,
+68 silly tar     type: 'File',
+68 silly tar     meta: false,
+68 silly tar     ignore: false,
+68 silly tar     path: '.idea/vcs.xml',
+68 silly tar     mode: 438,
+68 silly tar     uid: undefined,
+68 silly tar     gid: undefined,
+68 silly tar     uname: '',
+68 silly tar     gname: '',
+68 silly tar     size: 180,
+68 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+68 silly tar     atime: undefined,
+68 silly tar     ctime: undefined,
+68 silly tar     linkpath: undefined,
+68 silly tar     dev: undefined,
+68 silly tar     ino: undefined,
+68 silly tar     nlink: undefined,
+68 silly tar     invalid: false,
+68 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite/.idea/vcs.xml',
+68 silly tar     unsupported: false,
+68 silly tar     Symbol(shapeMode): false,
+68 silly tar     Symbol(kCapture): false,
+68 silly tar     Symbol(flowing): false,
+68 silly tar     Symbol(paused): true,
+68 silly tar     Symbol(pipes): [ [Gt] ],
+68 silly tar     Symbol(buffer): [],
+68 silly tar     Symbol(objectMode): false,
+68 silly tar     Symbol(encoding): null,
+68 silly tar     Symbol(async): false,
+68 silly tar     Symbol(decoder): null,
+68 silly tar     Symbol(EOF): true,
+68 silly tar     Symbol(emittedEnd): true,
+68 silly tar     Symbol(emittingEnd): false,
+68 silly tar     Symbol(closed): false,
+68 silly tar     Symbol(emittedError): null,
+68 silly tar     Symbol(bufferLength): 0,
+68 silly tar     Symbol(destroyed): false,
+68 silly tar     Symbol(signal): undefined,
+68 silly tar     Symbol(aborted): false,
+68 silly tar     Symbol(dataListeners): 0,
+68 silly tar     Symbol(discarded): false
+68 silly tar   },
+68 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo/support/tools/node_modules/iconv-lite',
+68 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+68 silly tar }
+69 silly ADD node_modules/xmlchars
+70 silly ADD node_modules/xml-name-validator
+71 silly ADD node_modules/ws
+72 silly ADD node_modules/whatwg-url
+73 silly ADD node_modules/whatwg-mimetype
+74 silly ADD node_modules/whatwg-encoding
+75 silly ADD node_modules/webidl-conversions
+76 silly ADD node_modules/w3c-xmlserializer
+77 silly ADD node_modules/tr46
+78 silly ADD node_modules/tough-cookie
+79 silly ADD node_modules/tldts-core
+80 silly ADD node_modules/tldts
+81 silly ADD node_modules/symbol-tree
+82 silly ADD node_modules/saxes
+83 silly ADD node_modules/safer-buffer
+84 silly ADD node_modules/rrweb-cssom
+85 silly ADD node_modules/punycode
+86 silly ADD node_modules/parse5
+87 silly ADD node_modules/nwsapi
+88 silly ADD node_modules/ms
+89 silly ADD node_modules/lru-cache
+90 silly ADD node_modules/jsdom
+91 silly ADD node_modules/is-potential-custom-element-name
+92 silly ADD node_modules/iconv-lite
+93 silly ADD node_modules/https-proxy-agent
+94 silly ADD node_modules/http-proxy-agent
+95 silly ADD node_modules/html-encoding-sniffer
+96 silly ADD node_modules/entities
+97 silly ADD node_modules/decimal.js
+98 silly ADD node_modules/debug
+99 silly ADD node_modules/data-urls
+100 silly ADD node_modules/cssstyle
+101 silly ADD node_modules/agent-base
+102 silly ADD node_modules/@csstools/css-tokenizer
+103 silly ADD node_modules/@csstools/css-parser-algorithms
+104 silly ADD node_modules/@csstools/css-color-parser
+105 silly ADD node_modules/@csstools/css-calc
+106 silly ADD node_modules/@csstools/color-helpers
+107 silly ADD node_modules/@asamuzakjp/css-color
+108 verbose cwd /Volumes/UserFBWorkspace/questions/FSF3819094A07FU54570/attempts/20261204T160752936441Z/repo
+109 verbose os Darwin 27.0.0
+110 verbose node v26.13.1
+111 verbose npm  v11.20.0
+112 verbose exit 0
+113 info ok

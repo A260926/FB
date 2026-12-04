@@ -22,6 +22,7 @@ import { indexOf, insertSorted, isWordChar, sel_dontScroll, sel_move } from "../
 import { signalLater } from "../util/operation_group.js"
 import { getLine, isLine, lineAtHeight } from "../line/utils_line.js"
 import { regChange, regLineChange } from "../display/view_tracking.js"
+import { beforeSwapDoc } from "./external_edit.js"
 
 // The publicly visible API. Note that methodOp(f) means
 // 'wrap f in an operation, performed on its `this` parameter'.
@@ -421,6 +422,9 @@ export default function(CodeMirror) {
     }),
 
     swapDoc: methodOp(function(doc) {
+      // Tear down any in-flight IME session and cancel external edits
+      // bound to the old document before the editor switches Doc.
+      beforeSwapDoc(this)
       let old = this.doc
       old.cm = null
       // Cancel the current text selection if any (#5821)

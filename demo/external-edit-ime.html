@@ -1,0 +1,243 @@
+<!doctype html>
+
+<title>CodeMirror: External Edit Queue with IME Demo</title>
+<meta charset="utf-8"/>
+<link rel="stylesheet" href="../doc/docs.css">
+
+<link rel="stylesheet" href="../lib/codemirror.css">
+<script src="../lib/codemirror.js"></script>
+<style>
+  .CodeMirror { border: 1px solid #8a8a8a; height: 280px; }
+  .panel { margin: 14px 0; }
+  button.act { margin: 4px 8px 4px 0; padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  button.act:hover { background: #eef4ff; }
+  #log {
+    background: #101418; color: #b8e9c1; padding: 10px 12px; height: 260px;
+    overflow: auto; font: 12px/1.55 Menlo, Consolas, "Courier New", monospace;
+    white-space: pre-wrap; border-radius: 4px;
+  }
+  #log .tag-applied { color: #7ee787; }
+  #log .tag-conflict { color: #ff9b72; }
+  #log .tag-cancelled { color: #ffd166; }
+  .hint {
+    background: #fff8e1; border: 1px solid #e3c869; border-radius: 4px;
+    padding: 10px 14px; line-height: 1.7;
+  }
+  .status { font-family: Menlo, Consolas, monospace; color: #555; margin-left: 12px; }
+  .fname { font-weight: bold; color: #2b5a9e; }
+</style>
+<div id=nav>
+  <a href="https://codemirror.net/5"><h1>CodeMirror</h1><img id=logo src="../doc/logo.png"></a>
+
+  <ul>
+    <li><a href="../index.html">Home</a>
+    <li><a href="../doc/manual.html">Manual</a>
+    <li><a href="https://code.haverbeke.berlin/codemirror/codemirror5">Code</a>
+  </ul>
+  <ul>
+    <li><a class=active href="#">External Edit + IME</a>
+  </ul>
+</div>
+
+<article>
+<h2>本地助手外部修改队列 × 中文输入法组合</h2>
+
+<p class="hint">
+  这个页面演示 <code>cm.queueExternalEdit(edits)</code>：每项是
+  <code>{from, to, text, expected}</code>（Pos 使用 UTF-16 单位），返回
+  <code>Promise&lt;{status, reason}&gt;</code>，status 为
+  <b>applied / conflict / cancelled</b>。<br/>
+  <b>手动验证原生输入法：</b>把光标放到第二行 <code>BB</code> 两个 B 之间（第 2 行第 2 列），
+  切换到中文输入法开始组词（例如候选从 <code>z</code> 变成 <code>中</code>），
+  <u>在候选窗口还在时点击下面的按钮 ① / ② / ③</u>（按钮已阻止 mousedown 抢焦点，不会打断组合）。
+  提交后观察正文、光标和日志中的 Promise 结果与 change 事件顺序。
+  也可以按 <b>Esc</b> 取消组合（按钮 ④ 可派发同样的 Esc 事件）。<br/>
+  没有输入法时，点击 ⑤ 会用真实 composition/input 事件自动播放任务描述中的完整流程；
+  按钮 ⑥ 可在组合期间切换文件，旧 Doc 上的等待请求会结为 <code>cancelled</code>。
+  本页只提交本地固定修改，不连接任何在线助手。
+</p>
+
+<div id=editor-host></div>
+
+<div class="panel">
+  <button class="act" id="btn-main">① 排队主流程：第三行 cc→CC，第一行前插入 !\n</button>
+  <button class="act" id="btn-conflict">② 提交 expected 不符的冲突修改</button>
+  <button class="act" id="btn-samepos">③ 同位置排队插入 A、B（两批次，组合期间点击）</button>
+  <button class="act" id="btn-esc">④ 模拟 Esc 取消当前组合</button>
+  <button class="act" id="btn-auto">⑤ 自动播放完整 IME 流程（无需输入法）</button>
+  <button class="act" id="btn-clearlog">清空日志</button>
+</div>
+
+<div class="panel">
+  当前文件：<span class="fname" id="fname">fileA.txt</span>
+  <button class="act" id="btn-fileB">⑥ 切换到 fileB.txt</button>
+  <button class="act" id="btn-fileA">切回 fileA.txt</button>
+  <span class="status" id="status"></span>
+</div>
+
+<h3>结果与事件日志</h3>
+<pre id=log></pre>
+
+</article>
+
+<script>
+(function () {
+  "use strict";
+
+  var logEl = document.getElementById("log");
+  function log(msg, cls) {
+    var line = document.createElement("div");
+    if (cls) line.className = cls;
+    line.textContent = "[" + new Date().toLocaleTimeString() + "] " + msg;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // Two local "files" backed by real Docs; the queue binds to the Doc
+  // captured at call time and swapDoc cancels requests bound to the old one.
+  var fileA = new CodeMirror.Doc("aa\nBB\ncc");
+  var fileB = new CodeMirror.Doc("fileB.txt\n第二行内容：切换文件后，旧文件上尚未提交的队列会被 cancelled。");
+
+  var cm = CodeMirror(document.getElementById("editor-host"), {
+    value: fileA,
+    inputStyle: "textarea",
+    lineNumbers: true,
+    indentUnit: 2
+  });
+  cm.setCursor(1, 1);
+  cm.focus();
+
+  var te = cm.getInputField();
+  var statusEl = document.getElementById("status");
+  var fnameEl = document.getElementById("fname");
+
+  function updateStatus() {
+    var c = cm.getCursor();
+    statusEl.textContent = "cursor=(" + c.line + "," + c.ch + ") history=" +
+      JSON.stringify(cm.historySize()) + " composing=" + !!(cm.display.input.composing);
+  }
+
+  cm.on("change", function (editor, ch) {
+    log("change origin=" + ch.origin + " text=" + JSON.stringify(ch.text) +
+        " 正文=" + JSON.stringify(editor.getValue()));
+    updateStatus();
+  });
+  cm.on("swapDoc", function (editor, oldDoc) {
+    log("swapDoc: 旧文件=" + JSON.stringify(oldDoc.getValue().slice(0, 24)) +
+        " → 新文件=" + JSON.stringify(editor.getValue().slice(0, 24)));
+    fnameEl.textContent = editor.doc === fileA ? "fileA.txt" : "fileB.txt";
+    updateStatus();
+  });
+  te.addEventListener("compositionstart", function () { log("DOM compositionstart"); updateStatus(); });
+  te.addEventListener("compositionend", function (e) {
+    log("DOM compositionend data=" + JSON.stringify(e.data));
+    updateStatus();
+  });
+
+  function report(label, promise) {
+    return promise.then(function (r) {
+      log(label + " => " + r.status + "（" + r.reason + "）", "tag-" + r.status);
+      updateStatus();
+      return r;
+    });
+  }
+
+  // Keep focus (and an active IME composition) when clicking a button.
+  var buttons = document.querySelectorAll("button.act");
+  for (var i = 0; i < buttons.length; i++) {
+    buttons[i].addEventListener("mousedown", function (e) { e.preventDefault(); });
+  }
+
+  document.getElementById("btn-clearlog").addEventListener("click", function () {
+    logEl.textContent = "";
+  });
+
+  // ① The exact scenario from the task description: two batches.
+  document.getElementById("btn-main").addEventListener("click", function () {
+    report("批次1 第三行 cc→CC", cm.queueExternalEdit([
+      {from: CodeMirror.Pos(2, 0), to: CodeMirror.Pos(2, 2), text: "CC", expected: "cc"}
+    ]));
+    report("批次2 第一行前插入 !\\n", cm.queueExternalEdit([
+      {from: CodeMirror.Pos(0, 0), to: CodeMirror.Pos(0, 0), text: "!\n", expected: ""}
+    ]));
+  });
+
+  // ② expected deliberately wrong -> whole batch conflict, no write.
+  document.getElementById("btn-conflict").addEventListener("click", function () {
+    report("冲突批次（expected='ZZ'）", cm.queueExternalEdit([
+      {from: CodeMirror.Pos(1, 0), to: CodeMirror.Pos(1, 2), text: "QQ", expected: "ZZ"}
+    ]));
+  });
+
+  // ③ Two separate batches inserting at the same point. While a
+  // composition is active they are queued and flushed in enqueue order.
+  document.getElementById("btn-samepos").addEventListener("click", function () {
+    var p = CodeMirror.Pos(2, 0);
+    report("同位置插入 A", cm.queueExternalEdit([
+      {from: p, to: p, text: "A", expected: ""}
+    ]));
+    report("同位置插入 B", cm.queueExternalEdit([
+      {from: p, to: p, text: "B", expected: ""}
+    ]));
+  });
+
+  // ④ Dispatch the same Escape keydown the browser sends during IME cancel.
+  document.getElementById("btn-esc").addEventListener("click", function () {
+    te.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true
+    }));
+    log("已向 textarea 派发 Escape keydown");
+  });
+
+  // ⑥ File switching.
+  document.getElementById("btn-fileB").addEventListener("click", function () {
+    if (cm.doc !== fileB) cm.swapDoc(fileB);
+  });
+  document.getElementById("btn-fileA").addEventListener("click", function () {
+    if (cm.doc !== fileA) cm.swapDoc(fileA);
+  });
+
+  // ⑤ Deterministic end-to-end replay using real DOM composition/input
+  // events (the same technique as test/external_edit_ime.cjs).
+  document.getElementById("btn-auto").addEventListener("click", function () {
+    cm.setValue("aa\nBB\ncc");
+    cm.setCursor(1, 1);
+    cm.clearHistory();
+    fnameEl.textContent = "fileA.txt";
+    log("--- 自动演示开始：compositionstart，候选 z → 中，期间排队两个批次 ---");
+
+    // compositionstart
+    te.dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true, data: ""}));
+    // candidate z
+    te.value = "z";
+    te.setSelectionRange(1, 1);
+    te.dispatchEvent(new Event("input", {bubbles: true}));
+
+    var pCc = cm.queueExternalEdit([
+      {from: CodeMirror.Pos(2, 0), to: CodeMirror.Pos(2, 2), text: "CC", expected: "cc"}
+    ]);
+    var pPrefix = cm.queueExternalEdit([
+      {from: CodeMirror.Pos(0, 0), to: CodeMirror.Pos(0, 0), text: "!\n", expected: ""}
+    ]);
+
+    // candidate becomes 中
+    te.value = "中";
+    te.setSelectionRange(1, 1);
+    te.dispatchEvent(new Event("input", {bubbles: true}));
+    // commit
+    te.dispatchEvent(new CompositionEvent("compositionend", {bubbles: true, data: "中"}));
+
+    Promise.all([pCc, pPrefix]).then(function (rs) {
+      log("自动演示 Promise 结果: " + JSON.stringify(rs), "tag-applied");
+      log("自动演示最终正文: " + JSON.stringify(cm.getValue()) +
+          "，光标=" + JSON.stringify({line: cm.getCursor().line, ch: cm.getCursor().ch}), "tag-applied");
+      updateStatus();
+    });
+  });
+
+  log("Demo 就绪：可直接在编辑器中键入，或使用上方按钮。");
+  updateStatus();
+})();
+</script>
+</body>
+</html>

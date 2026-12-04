@@ -14,6 +14,10 @@ import addEditorMethods from "./methods.js"
 
 addEditorMethods(CodeMirror)
 
+import { queueExternalEdit } from "./external_edit.js"
+// Local-assistant entry point with IME-safe queueing (textarea input style).
+CodeMirror.prototype.queueExternalEdit = queueExternalEdit
+
 import Doc from "../model/Doc.js"
 
 // Set up methods on CodeMirror's prototype to redirect to the editor's document.
