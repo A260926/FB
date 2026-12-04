@@ -11,6 +11,20 @@ export type MenuOverflow = 'auto' | 'visible' | 'hidden';
 export type MenuReposition = 'auto' | 'initial';
 export type MenuViewScroll = 'auto' | 'close' | 'initial';
 export type MenuItemTypeProp = 'checkbox' | 'radio';
+/**
+ * Controls how focus is recovered when the currently focused menu entry (or
+ * the branch containing it) is removed or disabled by a live update.
+ *
+ * - `'nearest'`: the menu stays open and focus moves to the first still
+ *   available entry that followed the focused entry in the pre-update sibling
+ *   order; if none follows, the nearest available earlier entry is used; if
+ *   none remains, focus stays on the menu container. Entries newly inserted by
+ *   the same update do not take focus. The setting applies to the whole menu
+ *   tree including all descendant `SubMenu`s and portal menus.
+ * - `undefined` (default): the original behaviour is preserved — focus falls
+ *   back to the menu container when the focused item is unregistered.
+ */
+export type MenuFocusRecovery = 'nearest';
 export type CloseReason = 'click' | 'cancel' | 'blur' | 'scroll';
 /**
  * - `'first'` focus the first item in the menu.
@@ -349,6 +363,29 @@ export interface RootMenuProps
    * Event fired when descendent menu items are clicked.
    */
   onItemClick?: EventHandler<ClickEvent>;
+  /**
+   * Enable focus recovery when menu entries are added, removed, disabled or
+   * reordered while the menu is open.
+   *
+   * When set to `'nearest'`, if the currently focused `MenuItem`, the inner
+   * control of a `FocusableItem`, or a focused `SubMenu` branch is removed or
+   * disabled during an update, the menu remains open and focus is handed to
+   * the first entry that came after it in the pre-update sibling order and is
+   * still mounted and enabled after the update; if there is no such entry
+   * after, the nearest available earlier entry is used; if none exists at
+   * this level, focus stays on the menu container. Newly inserted entries in
+   * the same update do not receive focus.
+   *
+   * The setting propagates to the entire `SubMenu` tree, including portal
+   * submenus: when an ancestor branch entry is invalidated, the whole descendant
+   * branch is closed and recovery continues at the nearest surviving parent.
+   * Focus is not moved when it was already outside the menu or the application
+   * moved it to an external control during the update, and no recovery runs
+   * when the menu is closed or unmounted.
+   *
+   * @default undefined (the original focus fallback behaviour is kept)
+   */
+  focusRecovery?: MenuFocusRecovery;
 }
 
 export interface MenuInstance {

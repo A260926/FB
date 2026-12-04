@@ -4,15 +4,28 @@ var react = require('react');
 var constants = require('../utils/constants.cjs');
 var utils = require('../utils/utils.cjs');
 
-const useItems = menuRef => {
-  const [hoverItem, setHoverItem] = react.useState();
+const useItems = (menuRef, recoveryLevel) => {
+  const [hoverItem, setHoverItemState] = react.useState();
   const stateRef = react.useRef({
     items: [],
     hoverIndex: -1,
-    sorted: false
+    sorted: false,
+    focusMap: new WeakMap()
   });
   const mutableState = stateRef.current;
-  const updateItems = react.useCallback((item, isMounted) => {
+  const hoverItemRef = react.useRef();
+  const setHoverItem = react.useCallback(item => {
+    if (typeof item === 'function') {
+      const nextItem = item(hoverItemRef.current);
+      hoverItemRef.current = nextItem;
+      setHoverItemState(item);
+    } else {
+      hoverItemRef.current = item;
+      setHoverItemState(item);
+    }
+    if (recoveryLevel) recoveryLevel.hoverEntry = hoverItemRef.current;
+  }, [recoveryLevel]);
+  const updateItems = react.useCallback((item, isMounted, focusElement) => {
     const {
       items
     } = mutableState;
@@ -20,11 +33,15 @@ const useItems = menuRef => {
       mutableState.items = [];
     } else if (isMounted) {
       items.push(item);
+      mutableState.focusMap.set(item, focusElement || item);
     } else {
       const index = items.indexOf(item);
       if (index > -1) {
         items.splice(index, 1);
-        if (item.contains(document.activeElement)) {
+        mutableState.focusMap.delete(item);
+        if (recoveryLevel) {
+          recoveryLevel.recordLoss(item);
+        } else if (item.contains(document.activeElement)) {
           menuRef.current.focus(constants.noScrollFocus);
           setHoverItem();
         }
@@ -32,7 +49,7 @@ const useItems = menuRef => {
     }
     mutableState.hoverIndex = -1;
     mutableState.sorted = false;
-  }, [mutableState, menuRef]);
+  }, [mutableState, menuRef, recoveryLevel, setHoverItem]);
   const dispatch = react.useCallback((actionType, item, nextIndex) => {
     const {
       items,
@@ -92,11 +109,12 @@ const useItems = menuRef => {
     if (!newItem) index = -1;
     setHoverItem(newItem);
     mutableState.hoverIndex = index;
-  }, [menuRef, mutableState]);
+  }, [menuRef, mutableState, setHoverItem]);
   return {
     hoverItem,
     dispatch,
-    updateItems
+    updateItems,
+    stateRef
   };
 };
 

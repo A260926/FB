@@ -18,6 +18,11 @@ const MenuListContext = /*#__PURE__*/react.createContext({});
 const EventHandlersContext = /*#__PURE__*/react.createContext({});
 const RadioGroupContext = /*#__PURE__*/react.createContext({});
 const SettingsContext = /*#__PURE__*/react.createContext({});
+const FocusRecoveryContext = /*#__PURE__*/react.createContext(null);
+const RecoveryLevelContext = /*#__PURE__*/react.createContext(null);
+const FocusRecovery = /*#__PURE__*/Object.freeze({
+  NEAREST: 'nearest'
+});
 const Keys = /*#__PURE__*/Object.freeze({
   ENTER: 'Enter',
   ESC: 'Escape',
@@ -65,6 +70,8 @@ const noScrollFocus = {
 exports.CloseReason = CloseReason;
 exports.EventHandlersContext = EventHandlersContext;
 exports.FocusPositions = FocusPositions;
+exports.FocusRecovery = FocusRecovery;
+exports.FocusRecoveryContext = FocusRecoveryContext;
 exports.HoverActionTypes = HoverActionTypes;
 exports.HoverItemContext = HoverItemContext;
 exports.Keys = Keys;
@@ -72,6 +79,7 @@ exports.MenuListContext = MenuListContext;
 exports.MenuListItemContext = MenuListItemContext;
 exports.MenuStateMap = MenuStateMap;
 exports.RadioGroupContext = RadioGroupContext;
+exports.RecoveryLevelContext = RecoveryLevelContext;
 exports.SettingsContext = SettingsContext;
 exports.menuArrowClass = menuArrowClass;
 exports.menuButtonClass = menuButtonClass;

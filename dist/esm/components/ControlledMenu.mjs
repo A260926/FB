@@ -2,8 +2,9 @@ import { forwardRef, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { MenuList } from './MenuList.mjs';
 import { jsx } from 'react/jsx-runtime';
+import { FocusRecovery, FocusRecoveryContext, SettingsContext, EventHandlersContext, CloseReason, Keys } from '../utils/constants.mjs';
+import { createFocusRecoveryController } from '../utils/focusRecovery.mjs';
 import { safeCall } from '../utils/utils.mjs';
-import { SettingsContext, EventHandlersContext, CloseReason, Keys } from '../utils/constants.mjs';
 
 const ControlledMenu = /*#__PURE__*/forwardRef(function ControlledMenu({
   'aria-label': ariaLabel,
@@ -22,10 +23,16 @@ const ControlledMenu = /*#__PURE__*/forwardRef(function ControlledMenu({
   portal,
   theming,
   onItemClick,
+  focusRecovery,
   ...restProps
 }, externalRef) {
   const containerRef = useRef(null);
   const scrollNodesRef = useRef({});
+  const recoveryControllerRef = useRef(null);
+  if (focusRecovery === FocusRecovery.NEAREST && !recoveryControllerRef.current) {
+    recoveryControllerRef.current = createFocusRecoveryController();
+  }
+  const recoveryController = focusRecovery === FocusRecovery.NEAREST ? recoveryControllerRef.current : null;
   const {
     anchorRef,
     state,
@@ -69,23 +76,26 @@ const ControlledMenu = /*#__PURE__*/forwardRef(function ControlledMenu({
     }
   }), [onItemClick, onClose]);
   if (!state) return null;
-  const menuList = /*#__PURE__*/jsx(SettingsContext.Provider, {
-    value: settings,
-    children: /*#__PURE__*/jsx(EventHandlersContext.Provider, {
-      value: eventHandlers,
-      children: /*#__PURE__*/jsx(MenuList, {
-        ...restProps,
-        ariaLabel: ariaLabel || 'Menu',
-        externalRef: externalRef,
-        containerRef: containerRef,
-        containerProps: {
-          className,
-          containerRef,
-          containerProps,
-          theming,
-          transition,
-          onClose
-        }
+  const menuList = /*#__PURE__*/jsx(FocusRecoveryContext.Provider, {
+    value: recoveryController,
+    children: /*#__PURE__*/jsx(SettingsContext.Provider, {
+      value: settings,
+      children: /*#__PURE__*/jsx(EventHandlersContext.Provider, {
+        value: eventHandlers,
+        children: /*#__PURE__*/jsx(MenuList, {
+          ...restProps,
+          ariaLabel: ariaLabel || 'Menu',
+          externalRef: externalRef,
+          containerRef: containerRef,
+          containerProps: {
+            className,
+            containerRef,
+            containerProps,
+            theming,
+            transition,
+            onClose
+          }
+        })
       })
     })
   });

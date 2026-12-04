@@ -16,6 +16,11 @@ const MenuListContext = /*#__PURE__*/createContext({});
 const EventHandlersContext = /*#__PURE__*/createContext({});
 const RadioGroupContext = /*#__PURE__*/createContext({});
 const SettingsContext = /*#__PURE__*/createContext({});
+const FocusRecoveryContext = /*#__PURE__*/createContext(null);
+const RecoveryLevelContext = /*#__PURE__*/createContext(null);
+const FocusRecovery = /*#__PURE__*/Object.freeze({
+  NEAREST: 'nearest'
+});
 const Keys = /*#__PURE__*/Object.freeze({
   ENTER: 'Enter',
   ESC: 'Escape',
@@ -60,4 +65,4 @@ const noScrollFocus = {
   preventScroll: true
 };
 
-export { CloseReason, EventHandlersContext, FocusPositions, HoverActionTypes, HoverItemContext, Keys, MenuListContext, MenuListItemContext, MenuStateMap, RadioGroupContext, SettingsContext, menuArrowClass, menuButtonClass, menuClass, menuContainerClass, menuDividerClass, menuGroupClass, menuHeaderClass, menuItemClass, noScrollFocus, positionAbsolute, radioGroupClass, roleMenuitem, roleNone, subMenuClass };
+export { CloseReason, EventHandlersContext, FocusPositions, FocusRecovery, FocusRecoveryContext, HoverActionTypes, HoverItemContext, Keys, MenuListContext, MenuListItemContext, MenuStateMap, RadioGroupContext, RecoveryLevelContext, SettingsContext, menuArrowClass, menuButtonClass, menuClass, menuContainerClass, menuDividerClass, menuGroupClass, menuHeaderClass, menuItemClass, noScrollFocus, positionAbsolute, radioGroupClass, roleMenuitem, roleNone, subMenuClass };

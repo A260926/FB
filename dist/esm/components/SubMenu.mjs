@@ -125,6 +125,14 @@ const SubMenu = /*#__PURE__*/withHovering('SubMenu', function SubMenu({
     submenuCtx.toggle(false);
   }, [timerId, submenuCtx]);
   useEffect(() => {
+    if (!isDisabled) return;
+    if (timerId.v) {
+      clearTimeout(timerId.v);
+      timerId.v = 0;
+    }
+    submenuCtx.off();
+  }, [isDisabled, timerId, submenuCtx]);
+  useEffect(() => {
     if (isHovering && isParentOpen) {
       itemRef.current.focus();
     } else {

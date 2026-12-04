@@ -1,7 +1,16 @@
 import { forwardRef, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { MenuList } from './MenuList';
-import { safeCall, CloseReason, Keys, EventHandlersContext, SettingsContext } from '../utils';
+import {
+  safeCall,
+  CloseReason,
+  Keys,
+  EventHandlersContext,
+  SettingsContext,
+  FocusRecoveryContext,
+  FocusRecovery,
+  createFocusRecoveryController
+} from '../utils';
 
 export const ControlledMenu = forwardRef(function ControlledMenu(
   {
@@ -21,12 +30,19 @@ export const ControlledMenu = forwardRef(function ControlledMenu(
     portal,
     theming,
     onItemClick,
+    focusRecovery,
     ...restProps
   },
   externalRef
 ) {
   const containerRef = useRef(null);
   const scrollNodesRef = useRef({});
+  const recoveryControllerRef = useRef(null);
+  if (focusRecovery === FocusRecovery.NEAREST && !recoveryControllerRef.current) {
+    recoveryControllerRef.current = createFocusRecoveryController();
+  }
+  const recoveryController =
+    focusRecovery === FocusRecovery.NEAREST ? recoveryControllerRef.current : null;
   const { anchorRef, state, onClose } = restProps;
 
   const settings = useMemo(
@@ -92,24 +108,26 @@ export const ControlledMenu = forwardRef(function ControlledMenu(
   if (!state) return null;
 
   const menuList = (
-    <SettingsContext.Provider value={settings}>
-      <EventHandlersContext.Provider value={eventHandlers}>
-        <MenuList
-          {...restProps}
-          ariaLabel={ariaLabel || 'Menu'}
-          externalRef={externalRef}
-          containerRef={containerRef}
-          containerProps={{
-            className,
-            containerRef,
-            containerProps,
-            theming,
-            transition,
-            onClose
-          }}
-        />
-      </EventHandlersContext.Provider>
-    </SettingsContext.Provider>
+    <FocusRecoveryContext.Provider value={recoveryController}>
+      <SettingsContext.Provider value={settings}>
+        <EventHandlersContext.Provider value={eventHandlers}>
+          <MenuList
+            {...restProps}
+            ariaLabel={ariaLabel || 'Menu'}
+            externalRef={externalRef}
+            containerRef={containerRef}
+            containerProps={{
+              className,
+              containerRef,
+              containerProps,
+              theming,
+              transition,
+              onClose
+            }}
+          />
+        </EventHandlersContext.Provider>
+      </SettingsContext.Provider>
+    </FocusRecoveryContext.Provider>
   );
 
   if (portal === true && typeof document !== 'undefined') {

@@ -72,11 +72,23 @@ const MenuList = ({
   const menuRef = react.useRef();
   const arrowRef = react.useRef();
   const prevOpen = react.useRef(false);
+  const recovery = react.useContext(constants.FocusRecoveryContext);
+  const recoveryParentLevel = react.useContext(constants.RecoveryLevelContext);
+  const recoveryLevelRef = react.useRef(null);
+  if (recovery && recoveryLevelRef.current === null) {
+    recoveryLevelRef.current = recovery.createLevel({
+      menuRef,
+      anchorRef,
+      parent: recoveryParentLevel
+    });
+  }
+  const recoveryLevel = recovery ? recoveryLevelRef.current : null;
   const {
     hoverItem,
     dispatch,
-    updateItems
-  } = useItems.useItems(menuRef);
+    updateItems,
+    stateRef
+  } = useItems.useItems(menuRef, recoveryLevel);
   const isOpen = utils.isMenuOpen(state);
   const openTransition = utils.getTransition(transition, 'open');
   const closeTransition = utils.getTransition(transition, 'close');
@@ -211,6 +223,22 @@ const MenuList = ({
     if (overflowData && !setDownOverflow) menuRef.current.scrollTop = 0;
   }, [overflowData, setDownOverflow]);
   useIsomorphicLayoutEffect.useLayoutEffect(() => updateItems, [updateItems]);
+  useIsomorphicLayoutEffect.useLayoutEffect(() => {
+    if (!recovery || !recoveryLevel) return;
+    recovery.attachLevel(recoveryLevel);
+    recoveryLevel.bind({
+      state: stateRef.current,
+      dispatch,
+      ctx: submenuCtx$1,
+      rootContainer: rootMenuRef.current
+    });
+    recoveryLevel.syncOrder();
+    if (recoveryLevel.isRoot) recovery.flushPass(isOpen);
+  });
+  useIsomorphicLayoutEffect.useLayoutEffect(() => {
+    if (!recovery || !recoveryLevel || !recoveryLevel.isRoot) return;
+    return () => recovery.resetBatch();
+  }, [recovery, recoveryLevel]);
   react.useEffect(() => {
     let {
       menu: menuScroll
@@ -389,11 +417,15 @@ const MenuList = ({
       })
     })]
   });
-  return containerProps ? /*#__PURE__*/jsxRuntime.jsx(MenuContainer.MenuContainer, {
+  const menuListTree = containerProps ? /*#__PURE__*/jsxRuntime.jsx(MenuContainer.MenuContainer, {
     ...containerProps,
     isOpen: isOpen,
     children: menu
   }) : menu;
+  return /*#__PURE__*/jsxRuntime.jsx(constants.RecoveryLevelContext.Provider, {
+    value: recoveryLevel,
+    children: menuListTree
+  });
 };
 
 exports.MenuList = MenuList;

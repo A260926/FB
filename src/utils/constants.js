@@ -17,6 +17,17 @@ export const MenuListContext = createContext({});
 export const EventHandlersContext = createContext({});
 export const RadioGroupContext = createContext({});
 export const SettingsContext = createContext({});
+// Tree-wide controller for the optional `focusRecovery` feature.
+// A non-null value means the root menu opted in to `focusRecovery="nearest"`.
+export const FocusRecoveryContext = createContext(null);
+// The recovery level (one per mounted `MenuList`) nearest to the current subtree.
+export const RecoveryLevelContext = createContext(null);
+
+export const FocusRecovery = Object.freeze({
+  // When a focused entry is removed or disabled during an update, move focus to
+  // the nearest still-available entry according to the pre-update sibling order.
+  NEAREST: 'nearest'
+});
 
 export const Keys = Object.freeze({
   ENTER: 'Enter',

@@ -23,7 +23,9 @@ import {
   SettingsContext,
   MenuListContext,
   MenuListItemContext,
-  HoverItemContext
+  HoverItemContext,
+  FocusRecoveryContext,
+  RecoveryLevelContext
 } from '../utils';
 
 const offScreen = -9999;
@@ -82,7 +84,23 @@ export const MenuList = ({
   const menuRef = useRef();
   const arrowRef = useRef();
   const prevOpen = useRef(false);
-  const { hoverItem, dispatch, updateItems } = useItems(menuRef);
+
+  // Optional focus recovery tree (enabled by `focusRecovery="nearest"` on the
+  // root Menu/ControlledMenu). Each MenuList owns one level descriptor which
+  // is shared with its descendant menus through `RecoveryLevelContext`.
+  const recovery = useContext(FocusRecoveryContext);
+  const recoveryParentLevel = useContext(RecoveryLevelContext);
+  const recoveryLevelRef = useRef(null);
+  if (recovery && recoveryLevelRef.current === null) {
+    recoveryLevelRef.current = recovery.createLevel({
+      menuRef,
+      anchorRef,
+      parent: recoveryParentLevel
+    });
+  }
+  const recoveryLevel = recovery ? recoveryLevelRef.current : null;
+
+  const { hoverItem, dispatch, updateItems, stateRef } = useItems(menuRef, recoveryLevel);
 
   const isOpen = isMenuOpen(state);
   const openTransition = getTransition(transition, 'open');
@@ -257,6 +275,30 @@ export const MenuList = ({
   }, [overflowData, setDownOverflow]);
 
   useLayoutEffect(() => updateItems, [updateItems]);
+
+  // Focus recovery: bind this level to the controller after refs are attached,
+  // keep the pre-update sibling order fresh, and run the single recovery pass
+  // of the current commit on the root level (layout effects run child-first,
+  // so every item loss cleanup has already been reported).
+  useLayoutEffect(() => {
+    if (!recovery || !recoveryLevel) return;
+    recovery.attachLevel(recoveryLevel);
+    recoveryLevel.bind({
+      state: stateRef.current,
+      dispatch,
+      ctx: submenuCtx,
+      rootContainer: rootMenuRef.current
+    });
+    recoveryLevel.syncOrder();
+    if (recoveryLevel.isRoot) recovery.flushPass(isOpen);
+  });
+
+  // If the root menu itself unmounts, discard any coalesced loss batch so a
+  // later reopen cannot trigger a stale recovery pass.
+  useLayoutEffect(() => {
+    if (!recovery || !recoveryLevel || !recoveryLevel.isRoot) return;
+    return () => recovery.resetBatch();
+  }, [recovery, recoveryLevel]);
 
   useEffect(() => {
     let { menu: menuScroll } = scrollNodes;
@@ -462,11 +504,17 @@ export const MenuList = ({
     </ul>
   );
 
-  return containerProps ? (
+  const menuListTree = containerProps ? (
     <MenuContainer {...containerProps} isOpen={isOpen}>
       {menu}
     </MenuContainer>
   ) : (
     menu
+  );
+
+  return (
+    <RecoveryLevelContext.Provider value={recoveryLevel}>
+      {menuListTree}
+    </RecoveryLevelContext.Provider>
   );
 };

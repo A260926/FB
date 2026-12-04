@@ -1,6 +1,6 @@
 import { useLayoutEffect } from './useIsomorphicLayoutEffect';
 
-export const useItemEffect = (isDisabled, itemRef, updateItems) => {
+export const useItemEffect = (isDisabled, itemRef, updateItems, focusRef) => {
   useLayoutEffect(() => {
     if (process.env.NODE_ENV !== 'production' && !updateItems) {
       throw new Error(
@@ -9,9 +9,9 @@ export const useItemEffect = (isDisabled, itemRef, updateItems) => {
     }
     if (isDisabled) return;
     const item = itemRef.current;
-    updateItems(item, true);
+    updateItems(item, true, focusRef && focusRef.current);
     return () => {
       updateItems(item);
     };
-  }, [isDisabled, itemRef, updateItems]);
+  }, [isDisabled, itemRef, updateItems, focusRef]);
 };

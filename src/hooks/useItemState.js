@@ -37,7 +37,7 @@ export const useItemState = (itemRef, focusRef, isHovering, isDisabled) => {
     !keepHover && unsetHover();
   };
 
-  useItemEffect(isDisabled, itemRef, updateItems);
+  useItemEffect(isDisabled, itemRef, updateItems, focusRef);
 
   useEffect(() => {
     // Don't set focus when parent menu is closed, otherwise focus will be lost

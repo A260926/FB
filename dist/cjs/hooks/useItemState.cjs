@@ -37,7 +37,7 @@ const useItemState = (itemRef, focusRef, isHovering, isDisabled) => {
     submenuCtx.off();
     !keepHover && unsetHover();
   };
-  useItemEffect.useItemEffect(isDisabled, itemRef, updateItems);
+  useItemEffect.useItemEffect(isDisabled, itemRef, updateItems, focusRef);
   react.useEffect(() => {
     if (isHovering && isParentOpen) {
       focusRef.current && focusRef.current.focus();

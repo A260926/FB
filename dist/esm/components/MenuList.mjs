@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { MenuContainer } from './MenuContainer.mjs';
 import { jsxs, jsx } from 'react/jsx-runtime';
 import { createSubmenuCtx } from '../utils/submenuCtx.mjs';
-import { SettingsContext, MenuListContext, HoverActionTypes, noScrollFocus, menuClass, menuArrowClass, positionAbsolute, MenuListItemContext, HoverItemContext, CloseReason, FocusPositions, Keys } from '../utils/constants.mjs';
+import { SettingsContext, MenuListContext, FocusRecoveryContext, RecoveryLevelContext, HoverActionTypes, noScrollFocus, menuClass, menuArrowClass, positionAbsolute, MenuListItemContext, HoverItemContext, CloseReason, FocusPositions, Keys } from '../utils/constants.mjs';
 import { useItems } from '../hooks/useItems.mjs';
 import { getScrollAncestor, safeCall, mergeProps, commonProps, isMenuOpen, batchedUpdates, getTransition } from '../utils/utils.mjs';
 import { getPositionHelpers } from '../positionUtils/getPositionHelpers.mjs';
@@ -70,11 +70,23 @@ const MenuList = ({
   const menuRef = useRef();
   const arrowRef = useRef();
   const prevOpen = useRef(false);
+  const recovery = useContext(FocusRecoveryContext);
+  const recoveryParentLevel = useContext(RecoveryLevelContext);
+  const recoveryLevelRef = useRef(null);
+  if (recovery && recoveryLevelRef.current === null) {
+    recoveryLevelRef.current = recovery.createLevel({
+      menuRef,
+      anchorRef,
+      parent: recoveryParentLevel
+    });
+  }
+  const recoveryLevel = recovery ? recoveryLevelRef.current : null;
   const {
     hoverItem,
     dispatch,
-    updateItems
-  } = useItems(menuRef);
+    updateItems,
+    stateRef
+  } = useItems(menuRef, recoveryLevel);
   const isOpen = isMenuOpen(state);
   const openTransition = getTransition(transition, 'open');
   const closeTransition = getTransition(transition, 'close');
@@ -209,6 +221,22 @@ const MenuList = ({
     if (overflowData && !setDownOverflow) menuRef.current.scrollTop = 0;
   }, [overflowData, setDownOverflow]);
   useIsomorphicLayoutEffect(() => updateItems, [updateItems]);
+  useIsomorphicLayoutEffect(() => {
+    if (!recovery || !recoveryLevel) return;
+    recovery.attachLevel(recoveryLevel);
+    recoveryLevel.bind({
+      state: stateRef.current,
+      dispatch,
+      ctx: submenuCtx,
+      rootContainer: rootMenuRef.current
+    });
+    recoveryLevel.syncOrder();
+    if (recoveryLevel.isRoot) recovery.flushPass(isOpen);
+  });
+  useIsomorphicLayoutEffect(() => {
+    if (!recovery || !recoveryLevel || !recoveryLevel.isRoot) return;
+    return () => recovery.resetBatch();
+  }, [recovery, recoveryLevel]);
   useEffect(() => {
     let {
       menu: menuScroll
@@ -387,11 +415,15 @@ const MenuList = ({
       })
     })]
   });
-  return containerProps ? /*#__PURE__*/jsx(MenuContainer, {
+  const menuListTree = containerProps ? /*#__PURE__*/jsx(MenuContainer, {
     ...containerProps,
     isOpen: isOpen,
     children: menu
   }) : menu;
+  return /*#__PURE__*/jsx(RecoveryLevelContext.Provider, {
+    value: recoveryLevel,
+    children: menuListTree
+  });
 };
 
 export { MenuList };

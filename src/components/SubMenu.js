@@ -146,6 +146,17 @@ export const SubMenu = withHovering(
       },
       [timerId, submenuCtx]
     );
+    // When the branch entry becomes disabled (possibly in the same update that
+    // removes/reorders its siblings), drop any pending delayed open action so
+    // it cannot reopen the invalidated branch or act on a later same-key mount.
+    useEffect(() => {
+      if (!isDisabled) return;
+      if (timerId.v) {
+        clearTimeout(timerId.v);
+        timerId.v = 0;
+      }
+      submenuCtx.off();
+    }, [isDisabled, timerId, submenuCtx]);
     useEffect(() => {
       // Don't set focus when parent menu is closed, otherwise focus will be lost
       // and onBlur event will be fired with relatedTarget setting as null.
