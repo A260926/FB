@@ -3,6 +3,7 @@ import '../../internal/scrollend-polyfill.js';
 import { AutoplayController } from './autoplay-controller.js';
 import { clamp } from '../../internal/math.js';
 import { classMap } from 'lit/directives/class-map.js';
+import { establishSyncKey, getSyncKey, joinSyncGroup, leaveSyncGroup, proposeSyncKey } from './sync-group.js';
 import { eventOptions, property, query, state } from 'lit/decorators.js';
 import { html } from 'lit';
 import { LocalizeController } from '../../utilities/localize.js';
@@ -27,6 +28,8 @@ import type SlCarouselItem from '../carousel-item/carousel-item.component.js';
  * @dependency sl-icon
  *
  * @event {{ index: number, slide: SlCarouselItem }} sl-slide-change - Emitted when the active slide changes.
+ * @event {{ key: string, source: SlCarousel }} sl-sync-change - Emitted on the carousel that initiated a change of
+ * the shared content key of a `sync-group`.
  *
  * @slot - The carousel's main content, one or more `<sl-carousel-item>` elements.
  * @slot next-icon - Optional next icon to use instead of the default. Works best with `<sl-icon>`.
@@ -81,6 +84,16 @@ export default class SlCarousel extends ShoelaceElement {
   /** When set, it is possible to scroll through the slides by dragging them with the mouse. */
   @property({ type: Boolean, reflect: true, attribute: 'mouse-dragging' }) mouseDragging = false;
 
+  /**
+   * When set to a non-empty string, joins a sync group with the other connected carousels in the same
+   * `ownerDocument` that use the same group name. Group members coordinate their current content using
+   * the `slide-key` attribute of their original `sl-carousel-item`s rather than slide indexes, so each
+   * carousel may order (and partially contain) the content differently. Only carousels with
+   * `slides-per-page="1"`, `slides-per-move="1"` and `autoplay="false"` take part in synchronization.
+   * Horizontal and vertical carousels can be mixed freely.
+   */
+  @property({ attribute: 'sync-group' }) syncGroup = '';
+
   @query('.carousel__slides') scrollContainer: HTMLElement;
   @query('.carousel__pagination') paginationContainer: HTMLElement;
 
@@ -91,30 +104,80 @@ export default class SlCarousel extends ShoelaceElement {
 
   @state() dragging = false;
 
+  /**
+   * Read-only. `true` when this carousel belongs to a sync group whose current content key is not
+   * present among its original slides. The carousel keeps its own position until a slide with the
+   * missing key is added, at which point it follows the group again.
+   */
+  get syncMissing(): boolean {
+    return this.syncMissingState;
+  }
+
+  @state() private syncMissingState = false;
+
   private autoplayController = new AutoplayController(this, () => this.next());
   private dragStartPosition: [number, number] = [-1, -1];
   private readonly localize = new LocalizeController(this);
   private mutationObserver: MutationObserver;
   private pendingSlideChange = false;
+  // The sync group this instance is currently registered with, kept in sync with `syncGroup`.
+  private activeSyncGroup = '';
+  // Sync selections are ignored until the first initialization has established the carousel.
+  private syncReady = false;
+  // Bumped on every slide synchronization, so an IntersectionObserver from a scroll that was
+  // interrupted (e.g. a smooth scroll redirected by another group member) can't overwrite the
+  // slide the newest observation settled on.
+  private slideSyncToken = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
     this.setAttribute('role', 'region');
     this.setAttribute('aria-label', this.localize.term('carousel'));
+    this.connectSyncGroup();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.mutationObserver?.disconnect();
+    this.leaveCurrentSyncGroup();
   }
 
   protected firstUpdated(): void {
     this.initializeSlides();
+    this.syncReady = true;
+    // A `sync-group` set as an attribute before the first render joined in `connectedCallback`,
+    // before any slide existed. Reconcile now that the original slides and initial scroll position
+    // are available.
+    this.refreshSyncMembership();
     this.mutationObserver = new MutationObserver(this.handleSlotChange);
     this.mutationObserver.observe(this, {
       childList: true,
       subtree: true
     });
+  }
+
+  /** @internal Establishes or follows the group key once this carousel's slides actually exist. */
+  private refreshSyncMembership(): void {
+    if (!this.activeSyncGroup) {
+      this.connectSyncGroup();
+      return;
+    }
+
+    const groupKey = getSyncKey(this, this.activeSyncGroup);
+
+    if (groupKey === null) {
+      // First member that joined before its first initialization: silently adopt its current
+      // content key without emitting an event or triggering any follow.
+      const currentKey = this.getCurrentSyncKey();
+      if (currentKey !== null) {
+        establishSyncKey(this, this.activeSyncGroup, currentKey);
+      }
+      this.updateSyncMissing();
+      return;
+    }
+
+    // A later member that could not resolve the key before its first render follows it now.
+    this.followSyncKey(groupKey);
   }
 
   protected willUpdate(changedProperties: PropertyValueMap<SlCarousel> | Map<PropertyKey, unknown>): void {
@@ -150,6 +213,169 @@ export default class SlCarousel extends ShoelaceElement {
     return [...this.children].filter(
       (el: HTMLElement) => this.isCarouselItem(el) && (!excludeClones || !el.hasAttribute('data-clone'))
     ) as SlCarouselItem[];
+  }
+
+  /**
+   * @internal
+   * Synchronization is only supported for one-slide-at-a-time carousels without autoplay, where a
+   * single content key can unambiguously represent the current slide.
+   */
+  private canSync(): boolean {
+    const name = (this.syncGroup ?? '').trim();
+    return name.length > 0 && this.slidesPerPage === 1 && this.slidesPerMove === 1 && !this.autoplay;
+  }
+
+  /** Returns the non-empty `slide-key` of an original carousel item, or `null` when it has none. */
+  private getSlideKey(slide: SlCarouselItem | undefined): string | null {
+    const key = slide?.getAttribute('slide-key')?.trim();
+    return key ? key : null;
+  }
+
+  /** @internal Finds the index of the original slide carrying the given content key. */
+  private findSlideIndexByKey(key: string): number {
+    return this.getSlides().findIndex(slide => this.getSlideKey(slide) === key);
+  }
+
+  /** @internal The content key of the current original slide, or `null` when it has no key. */
+  private getCurrentSyncKey(): string | null {
+    return this.getSlideKey(this.getSlides()[this.activeSlide]);
+  }
+
+  /**
+   * @internal
+   * (Re)registers the carousel with the group selected by `syncGroup`. The first member of a new
+   * group establishes the shared key from its current original slide; later members follow the
+   * existing key.
+   */
+  private connectSyncGroup(): void {
+    const name = this.canSync() ? (this.syncGroup ?? '').trim() : '';
+
+    // Leave the previous group first so switching groups or becoming ineligible unregisters the
+    // instance and cancels any follow that has not finished yet.
+    if (this.activeSyncGroup && this.activeSyncGroup !== name) {
+      this.leaveCurrentSyncGroup();
+    }
+
+    if (!name || this.activeSyncGroup === name) {
+      return;
+    }
+
+    const group = joinSyncGroup(this, name);
+    this.activeSyncGroup = name;
+
+    if (group.key === null) {
+      // First member: the group adopts this carousel's current content key. A keyless current
+      // slide simply leaves the key unset until the user performs an explicit navigation.
+      const currentKey = this.getCurrentSyncKey();
+      if (currentKey !== null) {
+        group.key = currentKey;
+      }
+      this.updateSyncMissing();
+      return;
+    }
+
+    // Later member: follow the key already shared by the group.
+    this.followSyncKey(group.key);
+  }
+
+  /** @internal Unregisters the carousel, cancelling any follow that has not finished yet. */
+  private leaveCurrentSyncGroup(): void {
+    if (!this.activeSyncGroup) {
+      return;
+    }
+
+    const name = this.activeSyncGroup;
+    this.activeSyncGroup = '';
+    leaveSyncGroup(this, name);
+    this.updateSyncMissing();
+  }
+
+  /**
+   * @internal
+   * Called by the registry when another member proposes a new key. Scrolls to the local slide with
+   * that key when this carousel has one; otherwise keeps its current position and flags the key
+   * as missing. Following never steals keyboard focus and never proposes a key itself.
+   */
+  followSyncKey(key: string): void {
+    if (!this.activeSyncGroup) {
+      return;
+    }
+
+    const index = this.findSlideIndexByKey(key);
+
+    if (index === -1) {
+      this.updateSyncMissing();
+      return;
+    }
+
+    this.goToSlide(index, prefersReducedMotion() ? 'auto' : 'smooth', { internal: true });
+    this.updateSyncMissing();
+  }
+
+  /**
+   * @internal
+   * Proposes the content key of a navigation intent to the group. Called when the user navigates
+   * via the controls, keyboard, a finished drag or `goToSlide`, and when a native scroll settles
+   * on a new slide — never from the instant repositioning performed by `loop`.
+   */
+  private proposeCurrentKeyAsSyncSelection(): void {
+    if (!this.activeSyncGroup || !this.syncReady) {
+      return;
+    }
+
+    const key = this.getCurrentSyncKey();
+
+    if (key === null) {
+      return;
+    }
+
+    // A follow always lands on the group key, and the internal loop jump keeps the same content:
+    // neither must be treated as a new selection.
+    if (key === getSyncKey(this, this.activeSyncGroup)) {
+      this.updateSyncMissing();
+      return;
+    }
+
+    const changed = proposeSyncKey(this, this.activeSyncGroup, key);
+    this.updateSyncMissing();
+
+    if (changed) {
+      this.emit('sl-sync-change', { detail: { key, source: this } });
+    }
+  }
+
+  /** @internal Recomputes the read-only `syncMissing` flag against the current group key. */
+  private updateSyncMissing(): void {
+    let missing = false;
+
+    if (this.activeSyncGroup) {
+      const groupKey = getSyncKey(this, this.activeSyncGroup);
+      missing = groupKey !== null && this.findSlideIndexByKey(groupKey) === -1;
+    }
+
+    this.syncMissingState = missing;
+  }
+
+  @watch('syncGroup')
+  handleSyncGroupChange(): void {
+    if (!this.isConnected) {
+      return;
+    }
+
+    this.connectSyncGroup();
+  }
+
+  @watch('slidesPerPage')
+  @watch('slidesPerMove')
+  @watch('autoplay')
+  handleSyncEligibilityChange(): void {
+    if (!this.isConnected || !this.syncGroup) {
+      return;
+    }
+
+    // Re-evaluate membership: an ineligible carousel leaves its group, and becoming eligible again
+    // rejoins (following the existing group key instead of establishing a new one).
+    this.connectSyncGroup();
   }
 
   private handleClick(event: MouseEvent) {
@@ -284,61 +510,89 @@ export default class SlCarousel extends ShoelaceElement {
     }
   }
 
-  /** @internal Synchronizes the slides with the IntersectionObserver API. */
-  private synchronizeSlides() {
-    const io = new IntersectionObserver(
-      entries => {
-        io.disconnect();
+  /**
+   * @internal Synchronizes the slides with the IntersectionObserver API. Resolves to `false` when
+   * the observation was superseded by a newer synchronization before it completed.
+   */
+  private synchronizeSlides(): Promise<boolean> {
+    return new Promise(resolve => {
+      const token = ++this.slideSyncToken;
+      const io = new IntersectionObserver(
+        entries => {
+          io.disconnect();
 
-        for (const entry of entries) {
-          const slide = entry.target;
-          slide.toggleAttribute('inert', !entry.isIntersecting);
-          slide.classList.toggle('--in-view', entry.isIntersecting);
-          slide.setAttribute('aria-hidden', entry.isIntersecting ? 'false' : 'true');
-        }
-
-        const firstIntersecting = entries.find(entry => entry.isIntersecting);
-        if (!firstIntersecting) {
-          return;
-        }
-
-        const slidesWithClones = this.getSlides({ excludeClones: false });
-        const slidesCount = this.getSlides().length;
-
-        // Update the current index based on the first visible slide
-        const slideIndex = slidesWithClones.indexOf(firstIntersecting.target as SlCarouselItem);
-        // Normalize the index to ignore clones
-        const normalizedIndex = this.loop ? slideIndex - this.slidesPerPage : slideIndex;
-
-        // Set the index to the closest "snappable" slide
-        this.activeSlide =
-          (Math.ceil(normalizedIndex / this.slidesPerMove) * this.slidesPerMove + slidesCount) % slidesCount;
-
-        if (!this.scrolling) {
-          if (this.loop && firstIntersecting.target.hasAttribute('data-clone')) {
-            const clonePosition = Number(firstIntersecting.target.getAttribute('data-clone'));
-
-            // Scrolls to the original slide without animating, so the user won't notice that the position has changed
-            this.goToSlide(clonePosition, 'instant');
+          // A newer synchronization (e.g. a scroll redirected by another group member) supersedes
+          // this one: its observations must not restore a slide the carousel has since left.
+          if (token !== this.slideSyncToken) {
+            resolve(false);
+            return;
           }
-        }
-      },
-      {
-        root: this.scrollContainer,
-        threshold: 0.6
-      }
-    );
 
-    this.getSlides({ excludeClones: false }).forEach(slide => {
-      io.observe(slide);
+          for (const entry of entries) {
+            const slide = entry.target;
+            slide.toggleAttribute('inert', !entry.isIntersecting);
+            slide.classList.toggle('--in-view', entry.isIntersecting);
+            slide.setAttribute('aria-hidden', entry.isIntersecting ? 'false' : 'true');
+          }
+
+          const firstIntersecting = entries.find(entry => entry.isIntersecting);
+          if (!firstIntersecting) {
+            resolve(true);
+            return;
+          }
+
+          const slidesWithClones = this.getSlides({ excludeClones: false });
+          const slidesCount = this.getSlides().length;
+
+          // Update the current index based on the first visible slide
+          const slideIndex = slidesWithClones.indexOf(firstIntersecting.target as SlCarouselItem);
+          // Normalize the index to ignore clones
+          const normalizedIndex = this.loop ? slideIndex - this.slidesPerPage : slideIndex;
+
+          // Set the index to the closest "snappable" slide
+          this.activeSlide =
+            (Math.ceil(normalizedIndex / this.slidesPerMove) * this.slidesPerMove + slidesCount) % slidesCount;
+
+          if (!this.scrolling) {
+            if (this.loop && firstIntersecting.target.hasAttribute('data-clone')) {
+              const clonePosition = Number(firstIntersecting.target.getAttribute('data-clone'));
+
+              // Scrolls to the original slide without animating, so the user won't notice that the position has changed.
+              // This internal repositioning must not be interpreted as a new sync selection.
+              this.goToSlide(clonePosition, 'instant', { internal: true });
+            }
+          }
+
+          resolve(true);
+        },
+        {
+          root: this.scrollContainer,
+          threshold: 0.6
+        }
+      );
+
+      this.getSlides({ excludeClones: false }).forEach(slide => {
+        io.observe(slide);
+      });
     });
   }
 
   private handleScrollEnd() {
     if (!this.scrolling || this.dragging) return;
+    // A scroll started by `goToSlide` already proposed its selection up front. Only native scrolls
+    // (touch/wheel swipes and the snap after a mouse drag) settle here without having done so, and
+    // the IntersectionObserver below determines which slide they snapped to before we propose.
+    const wasNativeScroll = !this.pendingSlideChange;
     this.scrolling = false;
     this.pendingSlideChange = false;
-    this.synchronizeSlides();
+    void this.synchronizeSlides().then(fresh => {
+      // The carousel may have left its group (or disconnected) while the observer was pending, or
+      // the observation may have been superseded by a newer one: such stale callbacks never touch
+      // any group.
+      if (fresh && wasNativeScroll && this.activeSyncGroup) {
+        this.proposeCurrentKeyAsSyncSelection();
+      }
+    });
   }
 
   private isCarouselItem(node: Node): node is SlCarouselItem {
@@ -355,10 +609,39 @@ export default class SlCarousel extends ShoelaceElement {
     // Reinitialize the carousel if a carousel item has been added or removed
     if (needsInitialization) {
       this.initializeSlides();
+      this.handleSyncSlidesChanged();
     }
 
     this.requestUpdate();
   };
+
+  /**
+   * @internal
+   * Reconciles the sync group with a changed set of original slides. Reordering keeps the content
+   * identity (the `slide-key`), so a newly added key that matches the group key makes a previously
+   * missing member follow again; a key that disappeared from every member leaves the group key
+   * untouched until an explicit navigation proposes a new one.
+   */
+  private handleSyncSlidesChanged(): void {
+    if (!this.activeSyncGroup) {
+      return;
+    }
+
+    const groupKey = getSyncKey(this, this.activeSyncGroup);
+
+    if (groupKey === null) {
+      this.updateSyncMissing();
+      return;
+    }
+
+    if (this.findSlideIndexByKey(groupKey) !== -1) {
+      // The group key is available again (e.g. a missing slide was added): follow it instead of
+      // picking another key for the group on our own.
+      this.followSyncKey(groupKey);
+    } else {
+      this.updateSyncMissing();
+    }
+  }
 
   @watch('loop', { waitUntilFirstUpdate: true })
   @watch('slidesPerPage', { waitUntilFirstUpdate: true })
@@ -389,8 +672,9 @@ export default class SlCarousel extends ShoelaceElement {
       this.createClones();
     }
 
-    // Because the DOM may be changed, restore the scroll position to the active slide
-    this.goToSlide(this.activeSlide, 'auto');
+    // Restore the scroll position to the active slide. The DOM change is internal bookkeeping,
+    // not a navigation intent, so it must never propose a sync selection.
+    this.goToSlide(this.activeSlide, 'auto', { internal: true });
 
     this.synchronizeSlides();
   }
@@ -479,8 +763,10 @@ export default class SlCarousel extends ShoelaceElement {
    *
    * @param index - The slide index.
    * @param behavior - The behavior used for scrolling.
+   * @param options - Internal options. `internal` marks calls that restore a position (loop
+   * repositioning, slide reinitialization) and must not be treated as a new sync selection.
    */
-  goToSlide(index: number, behavior: ScrollBehavior = 'smooth') {
+  goToSlide(index: number, behavior: ScrollBehavior = 'smooth', options?: { internal?: boolean }) {
     const { slidesPerPage, loop } = this;
 
     const slides = this.getSlides();
@@ -511,6 +797,13 @@ export default class SlCarousel extends ShoelaceElement {
     const nextSlide = slidesWithClones[nextSlideIndex];
 
     this.scrollToSlide(nextSlide, prefersReducedMotion() ? 'auto' : behavior);
+
+    // Explicit navigation (buttons, keyboard, pagination, API or a finished drag) determines the
+    // navigation intent right away. Internal repositioning (loop wrap, slide reinitialization) and
+    // group follows must never be treated as a new selection.
+    if (!options?.internal) {
+      this.proposeCurrentKeyAsSyncSelection();
+    }
   }
 
   private scrollToSlide(slide: HTMLElement, behavior: ScrollBehavior = 'smooth') {

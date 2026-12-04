@@ -1257,3 +1257,129 @@ const App = () => {
   );
 };
 ```
+
+### Sync Groups
+
+Set the same `sync-group` name on two or more carousels to keep their current content coordinated through the
+`slide-key` attribute of each original `<sl-carousel-item>` instead of slide indexes. The first carousel to join a
+group establishes the shared content key from its current slide; every other member follows it. Members may order
+the content differently and may even omit some keys — a member missing the current key keeps its own position and
+exposes `syncMissing="true"` until the key is added. Synchronization requires `slides-per-page="1"`,
+`slides-per-move="1"` and no `autoplay`; horizontal and vertical carousels can be mixed. The initiating carousel
+emits a bubbling `sl-sync-change` event with `{ key, source }` whenever the shared key actually changes.
+
+The first example links a large carousel with a thumbnail carousel whose slides are in a different order:
+
+```html:preview
+<sl-carousel class="synced-main" navigation sync-group="gallery" style="width: 420px">
+  <sl-carousel-item slide-key="mountains">
+    <img
+      alt="The sun shines on the mountains and trees (by Adam Kool on Unsplash)"
+      src="/assets/examples/carousel/mountains.jpg"
+    />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="waterfall">
+    <img
+      alt="A waterfall in the middle of a forest (by Thomas Kelly on Unsplash)"
+      src="/assets/examples/carousel/waterfall.jpg"
+    />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="sunset">
+    <img
+      alt="The sun is setting over a lavender field (by Leonard Cotte on Unsplash)"
+      src="/assets/examples/carousel/sunset.jpg"
+    />
+  </sl-carousel-item>
+</sl-carousel>
+
+<sl-carousel class="synced-thumbs" navigation sync-group="gallery" style="width: 420px">
+  <sl-carousel-item slide-key="sunset">
+    <img alt="Thumbnail of the sunset" src="/assets/examples/carousel/sunset.jpg" />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="mountains">
+    <img alt="Thumbnail of the mountains" src="/assets/examples/carousel/mountains.jpg" />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="waterfall">
+    <img alt="Thumbnail of the waterfall" src="/assets/examples/carousel/waterfall.jpg" />
+  </sl-carousel-item>
+</sl-carousel>
+```
+
+The second example mixes a horizontal and a vertical carousel. The vertical one starts without the sunset key, so
+it reports `syncMissing` and keeps its own slide until the key is added; the status line below is driven entirely by
+`sl-sync-change` events:
+
+```html:preview
+<div class="sync-orientation">
+  <sl-carousel id="sync-horizontal" navigation sync-group="mixed" style="width: 360px">
+    <sl-carousel-item slide-key="mountains">
+      <img
+        alt="The sun shines on the mountains and trees (by Adam Kool on Unsplash)"
+        src="/assets/examples/carousel/mountains.jpg"
+      />
+    </sl-carousel-item>
+    <sl-carousel-item slide-key="waterfall">
+      <img
+        alt="A waterfall in the middle of a forest (by Thomas Kelly on Unsplash)"
+        src="/assets/examples/carousel/waterfall.jpg"
+      />
+    </sl-carousel-item>
+    <sl-carousel-item slide-key="sunset">
+      <img
+        alt="The sun is setting over a lavender field (by Leonard Cotte on Unsplash)"
+        src="/assets/examples/carousel/sunset.jpg"
+      />
+    </sl-carousel-item>
+  </sl-carousel>
+
+  <sl-carousel id="sync-vertical" orientation="vertical" navigation sync-group="mixed" style="height: 240px">
+    <sl-carousel-item slide-key="waterfall" style="height: 240px">
+      <img
+        alt="A waterfall in the middle of a forest (by Thomas Kelly on Unsplash)"
+        src="/assets/examples/carousel/waterfall.jpg"
+      />
+    </sl-carousel-item>
+    <sl-carousel-item slide-key="mountains" style="height: 240px">
+      <img
+        alt="The sun shines on the mountains and trees (by Adam Kool on Unsplash)"
+        src="/assets/examples/carousel/mountains.jpg"
+      />
+    </sl-carousel-item>
+  </sl-carousel>
+</div>
+
+<p>Shared key: <code id="sync-status">mountains</code> · vertical missing key: <code id="sync-missing">false</code></p>
+<sl-button id="sync-add-sunset">Add the sunset slide to the vertical carousel</sl-button>
+
+<script>
+  (() => {
+    const horizontal = document.querySelector('#sync-horizontal');
+    const vertical = document.querySelector('#sync-vertical');
+    const status = document.querySelector('#sync-status');
+    const missing = document.querySelector('#sync-missing');
+    const addButton = document.querySelector('#sync-add-sunset');
+
+    horizontal.addEventListener('sl-sync-change', event => {
+      status.textContent = event.detail.key;
+    });
+
+    const refreshMissing = () => {
+      missing.textContent = String(vertical.syncMissing);
+    };
+
+    // The read-only flag is reactive, but this plain page reads it after each change instead.
+    horizontal.addEventListener('sl-sync-change', refreshMissing);
+
+    addButton.addEventListener('click', () => {
+      const slide = document.createElement('sl-carousel-item');
+      slide.setAttribute('slide-key', 'sunset');
+      slide.style.height = '240px';
+      slide.innerHTML =
+        '<img alt="The sun is setting over a lavender field (by Leonard Cotte on Unsplash)" src="/assets/examples/carousel/sunset.jpg" />';
+      vertical.append(slide);
+      addButton.disabled = true;
+      setTimeout(refreshMissing, 0);
+    });
+  })();
+</script>
+```
