@@ -48,6 +48,46 @@ Rendering the Stanford Dragon shown above (871306 triangles) at 1920x1080px take
 
 https://godoc.org/github.com/fogleman/fauxgl
 
+### Global Atlas Reconstruction
+
+FauxGL can reconstruct a texture atlas from several captured views. Each view
+is captured with the regular rasterizer, so depth comes from the same clipping
+and triangle raster path used for drawing (no ray casting). Colour is treated
+as linear floating point RGB; the alpha channel is ignored.
+
+- `AtlasFace`, `AtlasMesh` — position-indexed geometry with per-corner UVs,
+  so a shared geometric edge may land on two separate UV islands.
+- `AtlasView` — a view matrix, viewport size and RGB image.
+- `CaptureAtlasSource(mesh, view)` — copies the geometry, matrix and image and
+  rasterizes double-sided depth through `Context.DrawTriangles`. The returned
+  `*AtlasSource` is an owned snapshot: later edits to the caller's arrays do
+  not affect it. Original vertices must project with `w >= 0.1`, but triangles
+  may cross the near plane (clipping handles that).
+- `ReconstructAtlas(mesh, sources, options)` — builds and solves one global
+  sparse normal-equation system over all covered texels. Per covered texel a
+  four-tap bilinear read is accepted only when the receiving surface's projected
+  depth at *each* tap is no deeper than the captured depth. Same-chart
+  four-neighbour texels get a gradient-detail term; edges shared by two charts
+  become seam rows that tie the two islands through a common 3D edge parameter.
+  A fixed `1e-4` zero prior makes unobserved islands and unsupported seam
+  components unique (they solve to zero). The result reports the final
+  normal-equation residual recomputed from the converged solution.
+
+`AtlasResult.RelativeResidual` is `||H*x-f|| / max(1,||f||)` over all three
+channels and is guaranteed within `AtlasOptions.Tolerance`. `Iterations` is the
+actual solver iteration count and `Nonzeros` counts the full symmetric normal
+matrix.
+
+Run the reconstruction example, which writes `average.png`,
+`reconstructed.png`, `average_model.png` and `reconstructed_model.png` (the
+last two are drawn back onto the mesh through the stock `TextureShader`):
+
+    go run ./examples/atlas_reconstruct /tmp/atlas-out
+
+Run the atlas tests, the example, the API probe and the raster baseline with:
+
+    bash task_support/run.sh target
+
 ### Complete Example
 
 ```go

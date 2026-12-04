@@ -148,6 +148,18 @@ func edge(a, b, c Vector) float64 {
 	return (b.X-c.X)*(a.Y-c.Y) - (b.Y-c.Y)*(a.X-c.X)
 }
 
+// reciprocalOrZero returns 1/d, or 0 when d is zero. The scanline-start
+// heuristic below divides by per-edge vertical deltas; a perfectly horizontal
+// edge has d == 0 and previously produced an infinite slope, which could
+// drive the integer cursor conversion past the screen. Returning 0 simply
+// lets that edge contribute no constraint.
+func reciprocalOrZero(d float64) float64 {
+	if d == 0 {
+		return 0
+	}
+	return 1 / d
+}
+
 func (dc *Context) rasterize(v0, v1, v2 Vertex, s0, s1, s2 Vector) RasterizeInfo {
 	var info RasterizeInfo
 
@@ -176,9 +188,9 @@ func (dc *Context) rasterize(v0, v1, v2 Vertex, s0, s1, s2 Vector) RasterizeInfo
 	r0 := 1 / v0.Output.W
 	r1 := 1 / v1.Output.W
 	r2 := 1 / v2.Output.W
-	ra12 := 1 / a12
-	ra20 := 1 / a20
-	ra01 := 1 / a01
+	ra12 := reciprocalOrZero(a12)
+	ra20 := reciprocalOrZero(a20)
+	ra01 := reciprocalOrZero(a01)
 
 	// iterate over all pixels in bounding box
 	for y := y0; y <= y1; y++ {
