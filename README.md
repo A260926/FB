@@ -60,6 +60,68 @@ It has support for `keypress`, `keydown`, and `keyup` events on specific keys, k
     </script>
     ```
 
+## Rebinding shortcuts by stable command id
+
+In addition to the legacy `bind()` / `unbind()` API, each Mousetrap instance
+can manage a registry of commands addressed by a stable id. Every command has
+an `id`, one single-segment combination (Mousetrap names, aliases and modifier
+meanings; exactly one non-modifier key) and an execute callback. Managed
+combinations are arranged separately from legacy `bind()` bindings, which keep
+working unchanged (including the pause plugin and multi-step sequences).
+
+```js
+var m = new Mousetrap(document.getElementById('editor'));
+
+// the whole group is validated atomically: duplicate ids, equivalent
+// combinations (e.g. "Ctrl+K" vs "ctrl+k", "option+k" vs "alt+k",
+// "*" vs "shift+8") and illegal combinations reject the entire batch
+m.registerCommands([
+  { id: 'save', combo: 'ctrl+s', label: '保存', callback: function (e, combo) { /* ... */ } },
+  { id: 'find', combo: 'ctrl+k', callback: function (e, combo) { /* ... */ } }
+]);
+
+m.getBinding('save');          // 'ctrl+s'
+m.getCommand('save');          // { id, combo, canonical, label }
+m.getCommands();               // all command snapshots
+m.getBindingOwner('Ctrl+K');   // 'find' (normalized lookup)
+
+// open a recording session for one command
+var session = m.startRebindSession('save', {
+  onCandidate: function (candidate) {
+    // candidate.combo is the normalized canonical combo;
+    // candidate.conflict is { id } of the occupying managed command or null
+  },
+  onCommit: function (result) { /* fired exactly once after the session ends */ },
+  onEnd: function (reason, info) { /* cancel | escape | focus-out | window-blur | reset | committed */ }
+});
+
+session.candidate;            // published only after every key of the group is released
+session.confirm();             // free candidate -> replace; occupied -> { ok:false, reason:'conflict' }
+session.confirm({ swap: true }); // exchange both combos atomically (callbacks stay on their ids)
+session.cancel();
+```
+
+Recording uses the area's real `keydown`/`keyup` events: OS repeats are
+coalesced, modifier-only groups and groups with more than one non-modifier key
+produce no candidate, bare `Escape` cancels, IME composition is ignored until
+`compositionend` (and `compositionstart` discards the active group), focus
+leaving the area / window blur / `reset()` end the session while moving focus
+between buttons inside the area does not. While a session is active this
+instance's commands and `trigger()` are suppressed; other Mousetrap instances
+bound to their own elements keep working, and the previous `paused` state is
+restored when the session ends. Candidates carry a registry version token: a
+successful external update invalidates an old confirmation (failed
+validations do not), and the conflict information is refreshed so the user can
+restart the session.
+
+A runnable panel with two independent editors and cancel / swap / pause-restore
+flows lives in [`examples/rebinding.html`](examples/rebinding.html). The
+interaction checks are in [`task_support/rebinding.test.cjs`](task_support/rebinding.test.cjs):
+
+```sh
+./node_modules/.bin/mocha --reporter spec task_support/rebinding.test.cjs
+```
+
 ## Why Mousetrap?
 
 There are a number of other similar libraries out there so what makes this one different?

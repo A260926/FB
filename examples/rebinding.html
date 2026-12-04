@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mousetrap 稳定命令 ID 直接改键面板</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --ink: #1f2733;
+    --muted: #667085;
+    --line: #d9dee8;
+    --accent: #2f6fed;
+    --accent-soft: #e8f0fe;
+    --ok: #1a7f4b;
+    --ok-soft: #e6f4ec;
+    --warn: #b54708;
+    --warn-soft: #fdf0e2;
+    --danger: #b42318;
+    --danger-soft: #fdeceb;
+    --kbd-bg: #f0f2f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.55;
+  }
+  header.page {
+    padding: 20px 28px 12px;
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+  header.page h1 { font-size: 22px; margin: 0 0 6px; }
+  header.page p { margin: 0; color: var(--muted); font-size: 14px; }
+  .layout {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 8px 28px 32px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 1080px) {
+    .layout { grid-template-columns: 1fr 1fr; }
+    #rebind-panel { grid-column: 1 / -1; }
+  }
+  @media (max-width: 720px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+  .card, .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+    padding: 16px;
+  }
+  .card-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .card-toolbar h2 { font-size: 16px; margin: 0; flex: 1; }
+  .badge {
+    font-size: 12px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--ok-soft);
+    color: var(--ok);
+    border: 1px solid #bfe3cf;
+    white-space: nowrap;
+  }
+  .badge.paused { background: var(--warn-soft); color: var(--warn); border-color: #f3d3b3; }
+  button {
+    font: inherit;
+    font-size: 13px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+    border-radius: 8px;
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: background .12s ease, border-color .12s ease;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: #245bd0; color: #fff; }
+  button.swap { background: var(--warn-soft); border-color: #f0c9a4; color: var(--warn); }
+  button.danger { color: var(--danger); border-color: #f0c4c0; }
+  .editor {
+    min-height: 190px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 14px;
+    outline: none;
+    background:
+      linear-gradient(#fff, #fff) padding-box;
+  }
+  .editor:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .editor p { margin: 0 0 8px; }
+  .card-log, .panel-log {
+    margin-top: 10px;
+    border-radius: 8px;
+    background: #fafbfe;
+    border: 1px solid var(--line);
+    padding: 8px 10px;
+    font-size: 12px;
+    max-height: 132px;
+    overflow-y: auto;
+  }
+  .log-line { color: var(--muted); padding: 1px 0; word-break: break-all; }
+  .log-line.hit { color: var(--ok); }
+  .log-line.warn { color: var(--warn); }
+  .legacy-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--kbd-bg);
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    padding: 1px 6px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .panel h2 { font-size: 17px; margin: 0 0 4px; }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+  .session-box {
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    background: #fbfcff;
+    margin-bottom: 14px;
+  }
+  #session-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  #session-title.recording { color: var(--accent); }
+  .candidate {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: .5px;
+    min-height: 28px;
+    color: var(--ink);
+  }
+  .candidate.empty { color: #98a2b3; font-size: 13px; font-weight: 400; font-family: inherit; }
+  .conflict { font-size: 12.5px; min-height: 20px; margin: 4px 0 8px; }
+  .conflict.free { color: var(--ok); }
+  .conflict.busy { color: var(--warn); }
+  .conflict.stale { color: var(--danger); }
+  .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  .command-groups { display: flex; flex-direction: column; gap: 12px; }
+  .cmd-group-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    margin: 0 0 6px;
+  }
+  .cmd-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    margin-bottom: 6px;
+    background: #fff;
+  }
+  .cmd-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .cmd-meta { flex: 1; min-width: 0; }
+  .cmd-label { font-size: 13.5px; font-weight: 600; }
+  .cmd-id { font-size: 11.5px; color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .cmd-combo { margin-left: 6px; }
+  .outside-box {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .outside-box input {
+    width: 100%;
+    margin-top: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font: inherit;
+  }
+  .outside-box input:focus { outline: none; border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+  .panel-log { margin-top: 12px; max-height: 180px; }
+  footer.page-note {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 28px 28px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Mousetrap 直接改键偏好面板</h1>
+  <p>两个独立编辑区各持有一个 Mousetrap 实例；命令按稳定 ID 管理，选中命令后录制新组合，支持确认替换、占用冲突交换、Esc / 失焦取消与暂停恢复。本页不做配置文件导入导出。</p>
+</header>
+
+<main class="layout">
+  <!-- ================= 编辑区 1 ================= -->
+  <section class="card" id="card1" aria-label="编辑区 1">
+    <div class="card-toolbar">
+      <h2>编辑区 1 · 文档</h2>
+      <button type="button" id="pause1">暂停快捷键</button>
+      <span class="badge" id="badge1">运行中</span>
+    </div>
+    <div class="editor" id="editor1" contenteditable="true" spellcheck="false"
+         data-placeholder="在这里点击并输入，或直接按下快捷键…">
+      <p>这是第一个独立编辑区（contenteditable）。它的 Mousetrap 实例以整张卡片为事件区域。</p>
+      <p>试试：<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存、<kbd>Ctrl</kbd>+<kbd>K</kbd> 插入链接、<kbd>Ctrl</kbd>+<kbd>F</kbd> 查找；旧式序列 <kbd>G</kbd> 然后 <kbd>O</kbd> 仍然有效。</p>
+    </div>
+    <div class="card-log" id="log1" aria-live="polite"></div>
+    <div class="legacy-row">
+      <span>旧式 bind 序列：<kbd>g</kbd> → <kbd>o</kbd></span>
+      <button type="button" id="unbind-seq1">解绑旧式 g o</button>
+      <button type="button" id="trigger1">trigger("ctrl+s")</button>
+    </div>
+  </section>
+
+  <!-- ================= 编辑区 2 ================= -->
+  <section class="card" id="card2" aria-label="编辑区 2">
+    <div class="card-toolbar">
+      <h2>编辑区 2 · 笔记</h2>
+      <button type="button" id="pause2">暂停快捷键</button>
+      <span class="badge" id="badge2">运行中</span>
+    </div>
+    <div class="editor" id="editor2" contenteditable="true" spellcheck="false"
+         data-placeholder="第二个编辑区与第一个实例完全独立…">
+      <p>这是第二个独立编辑区，绑定到另一个 Mousetrap 实例。</p>
+      <p>即使编辑区 1 正在改键会话中，这里的 <kbd>Ctrl</kbd>+<kbd>I</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd> 等命令照常工作；旧式序列 <kbd>G</kbd> 然后 <kbd>T</kbd> 同样保留。</p>
+    </div>
+    <div class="card-log" id="log2" aria-live="polite"></div>
+    <div class="legacy-row">
+      <span>旧式 bind 序列：<kbd>g</kbd> → <kbd>t</kbd></span>
+      <button type="button" id="unbind-seq2">解绑旧式 g t</button>
+      <button type="button" id="trigger2">trigger("ctrl+i")</button>
+    </div>
+  </section>
+
+  <!-- ================= 改键面板 ================= -->
+  <aside class="panel" id="rebind-panel" aria-label="改键面板">
+    <h2>改键面板</h2>
+    <p class="hint">点击某条命令的「录制」，然后在对应编辑区按下新组合：一组按键全部抬起后才生成规范化候选；按住产生的重复不会拆分。</p>
+
+    <div class="session-box" id="session-box">
+      <div id="session-title">未在录制 — 请选择一条命令</div>
+      <div class="candidate empty" id="candidate-display">候选组合将显示在这里</div>
+      <div class="conflict" id="conflict-line"></div>
+      <div class="panel-actions">
+        <button type="button" class="primary" id="btn-confirm" disabled>确认替换</button>
+        <button type="button" class="swap" id="btn-swap" disabled>交换双方组合</button>
+        <button type="button" class="danger" id="btn-cancel" disabled>取消 (Esc)</button>
+      </div>
+      <div class="note" id="session-note"></div>
+    </div>
+
+    <div class="command-groups" id="command-groups"></div>
+
+    <div class="outside-box">
+      <label for="outside-focus">录制区域外焦点目标（点击它 / 切换窗口 / 实例 reset 都会结束会话）：</label>
+      <input id="outside-focus" type="text" autocomplete="off" placeholder="点我，焦点移出编辑卡片即取消录制">
+    </div>
+
+    <div class="panel-log" id="panel-log" aria-live="polite"></div>
+  </aside>
+</main>
+
+<footer class="page-note">
+  交互规则：裸 <kbd>Esc</kbd> 取消；<kbd>Ctrl</kbd>+修饰组合中的 Esc 仍可作为候选键；输入法 composition 期间不采集，compositionstart 丢弃当前组；候选被其他受管理命令占用时，普通确认只报告冲突，点「交换双方组合」才同时互换且回调跟随原 ID；会话结束后恢复进入前的暂停状态。
+</footer>
+
+<script src="../mousetrap.js"></script>
+<script src="../plugins/pause/mousetrap-pause.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var Mousetrap = window.Mousetrap;
+  function $(id) { return document.getElementById(id); }
+
+  var panelLog = $('panel-log');
+
+  function logLine(el, text, kind) {
+    var line = document.createElement('div');
+    line.className = 'log-line' + (kind ? ' ' + kind : '');
+    line.textContent = '[' + new Date().toLocaleTimeString() + '] ' + text;
+    el.insertBefore(line, el.firstChild);
+    while (el.childNodes.length > 10) {
+      el.removeChild(el.lastChild);
+    }
+  }
+  function plog(text, kind) { logLine(panelLog, text, kind); }
+
+  function flashBadge(badge) {
+    var original = badge.textContent;
+    badge.style.outline = '2px solid var(--accent)';
+    setTimeout(function () { badge.style.outline = ''; }, 350);
+    return original;
+  }
+
+  /* ---------------- 两个独立编辑区实例 ---------------- */
+
+  var editorConfigs = [
+    {
+      key: '1',
+      name: '编辑区1',
+      cardId: 'card1',
+      editorId: 'editor1',
+      logId: 'log1',
+      badgeId: 'badge1',
+      pauseId: 'pause1',
+      legacySequence: 'g o',
+      legacyUnbindId: 'unbind-seq1',
+      triggerId: 'trigger1',
+      triggerCombo: 'ctrl+s',
+      commands: [
+        { id: 'doc.save', combo: 'ctrl+s', label: '保存文档' },
+        { id: 'doc.link', combo: 'ctrl+k', label: '插入链接' },
+        { id: 'doc.find', combo: 'ctrl+f', label: '查找' }
+      ]
+    },
+    {
+      key: '2',
+      name: '编辑区2',
+      cardId: 'card2',
+      editorId: 'editor2',
+      logId: 'log2',
+      badgeId: 'badge2',
+      pauseId: 'pause2',
+      legacySequence: 'g t',
+      legacyUnbindId: 'unbind-seq2',
+      triggerId: 'trigger2',
+      triggerCombo: 'ctrl+i',
+      commands: [
+        { id: 'note.save', combo: 'ctrl+s', label: '保存笔记' },
+        { id: 'note.italic', combo: 'ctrl+i', label: '斜体' },
+        { id: 'note.link', combo: 'ctrl+k', label: '笔记链接' }
+      ]
+    }
+  ];
+
+  var editors = {};
+
+  editorConfigs.forEach(function (cfg) {
+    cfg.card = $(cfg.cardId);
+    cfg.editor = $(cfg.editorId);
+    cfg.logEl = $(cfg.logId);
+    cfg.badge = $(cfg.badgeId);
+    cfg.pauseBtn = $(cfg.pauseId);
+    cfg.m = new Mousetrap(cfg.card);
+    editors[cfg.key] = cfg;
+
+    cfg.commands.forEach(function (command) {
+      cfg.m.registerCommands([{
+        id: command.id,
+        combo: command.combo,
+        label: command.label,
+        callback: function (e) {
+          if (e && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          var current = cfg.m.getBinding(command.id);
+          logLine(cfg.logEl, '执行「' + command.label + '」 ' + command.id + ' → ' + current, 'hit');
+          plog('[' + cfg.name + '] 命令 ' + command.id + ' 触发，当前组合 ' + current, 'hit');
+          flashBadge(cfg.badge);
+        }
+      }]);
+    });
+
+    // 旧式 bind / 多步序列：与受管理命令分开安排，改键流程不改写它们
+    cfg.m.bind(cfg.legacySequence, function (e, combo) {
+      if (e && typeof e.preventDefault === 'function') {
+        e.preventDefault();
+      }
+      logLine(cfg.logEl, '旧式多步序列触发：' + combo, 'hit');
+      plog('[' + cfg.name + '] 旧式序列 "' + combo + '" 触发', 'hit');
+    });
+
+    cfg.pauseBtn.addEventListener('click', function () {
+      if (cfg.m.paused) {
+        cfg.m.unpause();
+        cfg.badge.textContent = '运行中';
+        cfg.badge.className = 'badge';
+        cfg.pauseBtn.textContent = '暂停快捷键';
+        plog('[' + cfg.name + '] 已恢复（unpause）');
+      } else {
+        cfg.m.pause();
+        cfg.badge.textContent = '已暂停';
+        cfg.badge.className = 'badge paused';
+        cfg.pauseBtn.textContent = '恢复快捷键';
+        plog('[' + cfg.name + '] 已暂停（pause），该实例键盘命令与 trigger 之外的事件回调被抑制');
+      }
+    });
+
+    $(cfg.legacyUnbindId).addEventListener('click', function () {
+      cfg.m.unbind(cfg.legacySequence);
+      logLine(cfg.logEl, '已调用 unbind("' + cfg.legacySequence + '")', 'warn');
+      plog('[' + cfg.name + '] 旧式序列 ' + cfg.legacySequence + ' 已解绑');
+    });
+
+    $(cfg.triggerId).addEventListener('click', function () {
+      cfg.m.trigger(cfg.triggerCombo);
+      logLine(cfg.logEl, '已调用 trigger("' + cfg.triggerCombo + '")');
+    });
+  });
+
+  /* ---------------- 改键面板状态 ---------------- */
+
+  var groupsEl = $('command-groups');
+  var titleEl = $('session-title');
+  var candidateEl = $('candidate-display');
+  var conflictEl = $('conflict-line');
+  var noteEl = $('session-note');
+  var btnConfirm = $('btn-confirm');
+  var btnSwap = $('btn-swap');
+  var btnCancel = $('btn-cancel');
+
+  var active = null; // { cfg, id, session }
+
+  function comboKbd(combo) {
+    return combo.split('+').map(function (part) {
+      var label = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: 'Meta' }[part] ||
+        (part.length === 1 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1));
+      return '<kbd>' + label + '</kbd>';
+    }).join(' + ');
+  }
+
+  function renderCommandGroups() {
+    groupsEl.innerHTML = '';
+    editorConfigs.forEach(function (cfg) {
+      var groupTitle = document.createElement('p');
+      groupTitle.className = 'cmd-group-title';
+      groupTitle.textContent = cfg.name + ' · 稳定命令 ID';
+      groupsEl.appendChild(groupTitle);
+
+      cfg.commands.forEach(function (command) {
+        var row = document.createElement('div');
+        row.className = 'cmd-row' + (active && active.cfg === cfg && active.id === command.id ? ' selected' : '');
+        row.dataset.inst = cfg.key;
+        row.dataset.id = command.id;
+
+        var meta = document.createElement('div');
+        meta.className = 'cmd-meta';
+        meta.innerHTML =
+          '<div class="cmd-label">' + command.label + '</div>' +
+          '<div class="cmd-id">' + command.id + ' · <span class="cmd-combo">' + comboKbd(cfg.m.getBinding(command.id)) + '</span></div>';
+
+        var recordBtn = document.createElement('button');
+        recordBtn.type = 'button';
+        recordBtn.textContent = '录制';
+        recordBtn.dataset.record = '1';
+        recordBtn.dataset.inst = cfg.key;
+        recordBtn.dataset.id = command.id;
+
+        row.appendChild(meta);
+        row.appendChild(recordBtn);
+        groupsEl.appendChild(row);
+      });
+    });
+  }
+
+  function setIdleUI() {
+    titleEl.textContent = '未在录制 — 请选择一条命令';
+    titleEl.className = '';
+    candidateEl.textContent = '候选组合将显示在这里';
+    candidateEl.className = 'candidate empty';
+    conflictEl.textContent = '';
+    conflictEl.className = 'conflict';
+    noteEl.textContent = '';
+    btnConfirm.disabled = true;
+    btnSwap.disabled = true;
+    btnCancel.disabled = true;
+    renderCommandGroups();
+  }
+
+  function renderCandidate(candidate) {
+    candidateEl.textContent = candidate.label;
+    candidateEl.className = 'candidate';
+
+    if (candidate.conflict) {
+      conflictEl.textContent = '占用：规范化候选已被受管理命令「' + candidate.conflict.id +
+        '」（' + candidate.conflict.label + '）占用。普通确认只报告冲突；明确选择交换才会互换双方组合。';
+      conflictEl.className = 'conflict busy';
+      btnSwap.disabled = false;
+    } else {
+      conflictEl.textContent = '空闲：该组合未被其他受管理命令占用，可以直接确认替换。';
+      conflictEl.className = 'conflict free';
+      btnSwap.disabled = true;
+    }
+    btnConfirm.disabled = false;
+    btnCancel.disabled = false;
+  }
+
+  function startRecord(instKey, commandId) {
+    var cfg = editors[instKey];
+    if (!cfg) { return; }
+
+    if (active && active.session.active) {
+      active.session.cancel();
+    }
+
+    var session = cfg.m.startRebindSession(commandId, {
+      onCandidate: function (candidate) {
+        renderCandidate(candidate);
+      },
+      onCommit: function (result) {
+        var swapped = result.swap ? '，与命令 ' + result.swap.b + ' 交换' : '';
+        plog('提交成功：' + result.id + ' → ' + result.combo + swapped, 'hit');
+        active = null;
+        setIdleUI();
+      },
+      onEnd: function (reason, info) {
+        if (reason === 'committed') { return; } // onCommit already rendered
+        var why = {
+          cancel: '已取消，绑定保持不变',
+          escape: '按下 Esc 取消，绑定保持不变',
+          'focus-out': '焦点移出录制区域，会话结束',
+          'window-blur': '窗口失焦，会话结束',
+          reset: '实例 reset，会话结束',
+          replaced: '被新的录制会话替换'
+        }[reason] || ('会话结束：' + reason);
+        plog('会话结束（' + (info && info.id ? info.id : commandId) + '）：' + why, 'warn');
+        active = null;
+        setIdleUI();
+      }
+    });
+
+    active = { cfg: cfg, id: commandId, session: session };
+
+    titleEl.textContent = '正在为 ' + commandId + ' 录制（' + cfg.name + '）— 请在「' + cfg.name + '」编辑区按下组合键';
+    titleEl.className = 'recording';
+    candidateEl.textContent = '等待一组按键全部抬起…';
+    candidateEl.className = 'candidate empty';
+    conflictEl.textContent = '';
+    conflictEl.className = 'conflict';
+    noteEl.textContent = '裸 Esc 取消；只按修饰键不形成候选；多枚非修饰键交叠会丢弃该组。';
+    btnConfirm.disabled = true;
+    btnSwap.disabled = true;
+    btnCancel.disabled = false;
+    renderCommandGroups();
+
+    plog('开始录制 ' + commandId + '（当前绑定 ' + cfg.m.getBinding(commandId) + '）');
+  }
+
+  groupsEl.addEventListener('click', function (event) {
+    var btn = event.target.closest ? event.target.closest('button[data-record]') : null;
+    if (btn) {
+      startRecord(btn.dataset.inst, btn.dataset.id);
+    }
+  });
+
+  // Panel buttons must not steal focus from the editor card: preventing the
+  // mousedown default keeps focus inside the recording area so clicking
+  // Confirm / Swap / Cancel does not itself trigger focus-out cancellation.
+  $('rebind-panel').addEventListener('mousedown', function (event) {
+    if (event.target.closest && event.target.closest('button')) {
+      event.preventDefault();
+    }
+  });
+
+  btnConfirm.addEventListener('click', function () {
+    if (!active || !active.session.candidate) { return; }
+    var result = active.session.confirm();
+    if (result.ok) {
+      return; // onCommit updates the UI exactly once
+    }
+    if (result.reason === 'conflict') {
+      conflictEl.textContent = '普通确认被拒绝：候选仍被命令「' + result.conflict.id + '」占用。请点「交换双方组合」，或重新录制。';
+      conflictEl.className = 'conflict busy';
+      noteEl.textContent = '冲突未改动任何绑定。';
+      plog('确认被冲突拒绝：' + active.id + ' 与 ' + result.conflict.id, 'warn');
+    } else if (result.reason === 'stale') {
+      conflictEl.textContent = '该候选已过期：会话期间绑定被其他操作成功更新过（' +
+        (result.conflict ? '当前占用命令为 ' + result.conflict.id : '当前组合已空闲') +
+        '）。请重新点击「录制」开始新会话。';
+      conflictEl.className = 'conflict stale';
+      noteEl.textContent = '旧确认已拒绝，冲突信息已刷新；请重开会话。';
+      plog('过期确认被拒绝：' + active.id, 'warn');
+    } else {
+      noteEl.textContent = '无法确认：' + result.reason;
+    }
+  });
+
+  btnSwap.addEventListener('click', function () {
+    if (!active) { return; }
+    var result = active.session.confirm({ swap: true });
+    if (!result.ok && result.reason === 'stale') {
+      conflictEl.textContent = '交换确认已过期：绑定在会话期间被更新，请重新录制。';
+      conflictEl.className = 'conflict stale';
+    }
+    // success is rendered by onCommit
+  });
+
+  btnCancel.addEventListener('click', function () {
+    if (active) {
+      active.session.cancel();
+    }
+  });
+
+  // 便于自动化 / 自检访问
+  window.__rebindDemo = {
+    editors: editors,
+    startRecord: startRecord,
+    getActive: function () { return active; }
+  };
+
+  renderCommandGroups();
+  plog('面板就绪：两个 Mousetrap 实例已注册稳定命令，旧式 bind / 序列保持独立可用。');
+})();
+</script>
+</body>
+</html>
