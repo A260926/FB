@@ -18,9 +18,19 @@
 extern "C" {
 #endif
 
+// In C, a file-scope "const" still has external linkage, so defining these
+// constants in the header would clash with the library's own definitions
+// when a C program links against it. C++ gives namespace-scope consts
+// internal linkage, where the original behavior is fine.
+#ifdef __cplusplus
+#define DMIR_CONST const
+#else
+#define DMIR_CONST static const
+#endif
+
 // ===================================================== //
 
-const char DMIR_VERSION[] = "2.0.0";
+DMIR_CONST char DMIR_VERSION[] = "2.0.0";
 
 // ===================================================== //
 
@@ -123,18 +133,18 @@ typedef uint8_t DMirBool;
 
 #ifdef DMIR_DEPTH_INT32
 typedef int32_t DMirDepth;
-const int32_t DMIR_MAX_DEPTH = INT32_MAX >> 1;
+DMIR_CONST int32_t DMIR_MAX_DEPTH = INT32_MAX >> 1;
 #else
 typedef float DMirDepth;
-const float DMIR_MAX_DEPTH = INFINITY;
+DMIR_CONST float DMIR_MAX_DEPTH = INFINITY;
 #endif
 
 typedef uint64_t DMirAddress;
 
 typedef int32_t DMirAffineID;
 
-const int32_t DMIR_LEVEL_BITS = 5;
-const int32_t DMIR_LEVEL_MAX = 32;
+DMIR_CONST int32_t DMIR_LEVEL_BITS = 5;
+DMIR_CONST int32_t DMIR_LEVEL_MAX = 32;
 
 // Axis traversal orders. Declared as #define instead
 // of const to be usable in a switch statement
@@ -291,6 +301,23 @@ typedef struct DMirEffects {
     int32_t shape;
 } DMirEffects;
 
+// Per-instance input for temporal reprojection (motion vectors).
+// The batcher copies every field on dmir_batcher_add_motion(...),
+// so the struct (and the current-frame cage) may be modified or
+// released as soon as the add call returns.
+// * previous_cage: 8 triplets of view-space (x,y,z) corner vertices
+//   of this instance's cage in the previous frame, in the same
+//   corner order as the current cage.
+// * previous_viewport: viewport used to render the previous frame.
+// * previous_frustum: frustum parameters of the previous frame.
+// The current frame still uses the cage passed to add_motion and
+// the batcher's own viewport / frustum.
+typedef struct DMirMotionInput {
+    float previous_cage[24];
+    DMirRect previous_viewport;
+    DMirFrustum previous_frustum;
+} DMirMotionInput;
+
 // Each batched geometry may be split into one or more
 // of these structs (depending on the cage deformation).
 // * group: same value that was passed to dmir_batcher_add(...)
@@ -334,12 +361,24 @@ enum DMirStats {
 // None of its fields are supposed to be changed manually.
 // * size_x, size_y: buffer's width and height.
 // * row_shift: used when DMIR_ROW_POW2 is enabled.
+// * depth, voxel: the depth and voxel-selection channels.
+// * motion: per-pixel motion vector channel, laid out with the
+//   same row pitch as depth/voxel; each pixel stores two consecutive
+//   floats (dx, dy) = previous-frame screen position minus the
+//   current-frame screen position, in pixels. Only meaningful where
+//   the corresponding motion_valid byte is non-zero.
+// * motion_valid: one byte per pixel (same row pitch); non-zero means
+//   the winning sample was submitted through dmir_batcher_add_motion
+//   and its previous-frame sample point lies inside the previous
+//   frustum's valid depth range. Invalid pixels have a zeroed vector.
 // * stencil-related fields: if doing multi-threaded rendering,
 //   work should be split into regions that don't overlap
 //   the same stencil tiles.
 typedef struct DMirFramebuffer {
     DMirDepth* depth;
     DMirVoxelRef* voxel;
+    float* motion;
+    uint8_t* motion_valid;
     uint32_t size_x;
     uint32_t size_y;
     uint32_t row_shift;
@@ -384,20 +423,20 @@ typedef struct DMirRenderer {
     DMirRect rect;
 } DMirRenderer;
 
-const int32_t DMIR_SHAPE_POINT = 0;
-const int32_t DMIR_SHAPE_RECT = 1;
-const int32_t DMIR_SHAPE_SQUARE = 2;
-const int32_t DMIR_SHAPE_CIRCLE = 3;
-const int32_t DMIR_SHAPE_CUBE = 4;
+DMIR_CONST int32_t DMIR_SHAPE_POINT = 0;
+DMIR_CONST int32_t DMIR_SHAPE_RECT = 1;
+DMIR_CONST int32_t DMIR_SHAPE_SQUARE = 2;
+DMIR_CONST int32_t DMIR_SHAPE_CIRCLE = 3;
+DMIR_CONST int32_t DMIR_SHAPE_CUBE = 4;
 
-const struct DMirRect DMIR_RECT_EMPTY = {
+DMIR_CONST struct DMirRect DMIR_RECT_EMPTY = {
     .min_x = INT32_MAX,
     .min_y = INT32_MAX,
     .max_x = INT32_MIN,
     .max_y = INT32_MIN,
 };
 
-const struct DMirFrustum DMIR_FRUSTUM_DEFAULT = {
+DMIR_CONST struct DMirFrustum DMIR_FRUSTUM_DEFAULT = {
     .min_depth = 0.001f,
     .max_depth = 10000.0f,
     .focal_extent = 1,
@@ -452,6 +491,17 @@ void dmir_batcher_free(DMirBatcher* batcher);
 void dmir_batcher_reset(DMirBatcher* batcher, DMirRect viewport, DMirFrustum frustum);
 void dmir_batcher_add(DMirBatcher* batcher, DMirFramebuffer* framebuffer,
     uint32_t group, float* cage, DMirGeometry* geometry, DMirAddress root, DMirEffects effects);
+// Like dmir_batcher_add, but additionally attaches the previous-frame
+// cage/viewport/frustum needed for temporal reprojection. The values
+// are copied internally, so the input (and cage) can be reused or freed
+// immediately afterwards. The same geometry may be added several times,
+// each with its own motion input; "group" values are not required to be
+// unique. Pixels drawn by plain dmir_batcher_add stay motion-invalid.
+// Only DMIR_SHAPE_RECT splats produce motion vectors; other shapes keep
+// their original behavior and are written as motion-invalid.
+void dmir_batcher_add_motion(DMirBatcher* batcher, DMirFramebuffer* framebuffer,
+    uint32_t group, float* cage, DMirGeometry* geometry, DMirAddress root,
+    DMirEffects effects, const DMirMotionInput* motion);
 void dmir_batcher_sort(DMirBatcher* batcher);
 void dmir_batcher_affine_get(DMirBatcher* batcher, DMirAffineInfo** affine_infos, uint32_t* count);
 
