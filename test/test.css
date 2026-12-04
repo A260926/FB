@@ -17,3 +17,16 @@ body {
   padding: 20px 20px 0;
   background: #fff;
 }
+
+.demo-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  background: #f4f4f4;
+  border: 1px solid #ddd;
+  border-top: 0;
+}

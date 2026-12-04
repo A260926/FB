@@ -98,3 +98,59 @@ h4 {
   left: 50%;
   transform: translateX(-50%);
 }
+
+/* ---------- Demo 5: sidebar with a drag handle ---------- */
+
+.demo-sidebar {
+  max-width: 360px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.demo-sidebar-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  font-weight: 500;
+}
+
+.demo-sidebar-details {
+  background: #fafafa;
+}
+
+.demo-sidebar-content {
+  padding: 0 16px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.demo-sidebar-activity {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.demo-sidebar-activity li {
+  margin: 4px 0;
+}
+
+.demo-sidebar-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  color: #999;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  background: #fff;
+  border-top: 1px solid #eee;
+}
+
+.demo-sidebar-handle:hover,
+.demo-sidebar-handle:focus-visible {
+  color: #e9463f;
+  outline: none;
+}

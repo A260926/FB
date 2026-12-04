@@ -1,5 +1,12 @@
 # Changelog
 
+### Unreleased
+
+**Added**
+
+- `dragHandleRef` and `onHeightDragEnd` props: preview the height by dragging a handle rendered outside of `AnimateHeight`. The preview follows the pointer without `duration`/`delay`, is clamped between 0 and the natural content height, and the page decides on release whether to apply the candidate. Without `dragHandleRef` the behavior is unchanged.
+
+---
 
 ### v3.2.4
 

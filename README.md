@@ -40,6 +40,13 @@ Then open [`http://127.0.0.1:8000/`](http://127.0.0.1:8000/) in your browser of 
 
 Or play with this [sandbox](https://codesandbox.io/s/react-animate-height-v3-basic-example-ix6c5v).
 
+To run the tests:
+
+```
+npm test              # server render + browser tests
+npm run test:height-drag  # drag handle component tests (jsdom)
+```
+
 ## Quick start
 
 Get it from npm
@@ -175,6 +182,42 @@ const Example = () => {
 
   This first argument passed to this callback is an object containing `newHeight`, the pixel value of the height at which the animation ended.
 
+- **dragHandleRef**: `React.RefObject<HTMLElement | null>`
+
+  Optional ref to a DOM element rendered **outside** of `AnimateHeight`. Pressing
+  the primary pointer's main button on that element starts a height preview that
+  follows the pointer (`clientY`) with no animation, `duration` or `delay`.
+  The preview is clamped between `0` and the current natural content height, and
+  `onHeightAnimationStart` / `onHeightAnimationEnd` are not called while
+  previewing.
+
+  ```tsx
+  const handleRef = useRef<HTMLDivElement | null>(null);
+
+  <AnimateHeight dragHandleRef={handleRef} onHeightDragEnd={(height) => setHeight(height)}>
+    ...
+  </AnimateHeight>
+  <div ref={handleRef}>Drag me</div>
+  ```
+
+  Pressing <kbd>Escape</kbd>, a `pointercancel` or losing pointer capture cancels
+  the preview and animates back to the controlled `height`. Changing `height`
+  while dragging also ends the preview immediately and lets the new value win
+  (a later pointer release does not commit). Without this prop the behavior is
+  unchanged.
+
+- **onHeightDragEnd**: function
+
+  Called once when the drag handle is released, with the candidate height in
+  pixels. The pointer session is stopped before the callback, so it can update
+  the controlled `height` synchronously: the component then animates from the
+  preview to the updated value. If the page does not apply the candidate, the
+  component animates back to the current controlled height. The old target is
+  never painted between the preview and the new target.
+
+  The conversion from content size changes during a drag uses `ResizeObserver`
+  when available; otherwise the content is re-measured on every pointer move.
+
 - **applyInlineTransitions**: boolean, default: `true`
 
   If this flag is set to `false` only CSS classes will be applied to the element and inline
@@ -225,6 +268,33 @@ It is not built in, but you can use `AnimateHeight` and [ResizeObserver](https:/
 
 - [Source code](./docs/auto-height.tsx)
 - [Demo](https://muffinman.io/react-animate-height/#demo-3)
+
+## Drag to preview height
+
+`dragHandleRef` + `onHeightDragEnd` let a page preview a height by dragging a
+handle rendered outside of the component (for example a grip below a sidebar
+details summary). The page remains in control: on release the candidate is
+passed to `onHeightDragEnd`, and the page decides whether to apply it.
+
+- [Source code](./docs/details-sidebar.tsx)
+- [Demo](https://muffinman.io/react-animate-height/#demo-5)
+
+```tsx
+const [height, setHeight] = useState<Height>(0);
+const handleRef = useRef<HTMLDivElement | null>(null);
+
+<AnimateHeight
+  height={height}
+  dragHandleRef={handleRef}
+  onHeightDragEnd={(candidate) => setHeight(candidate)}
+>
+  <Details />
+</AnimateHeight>
+
+<div ref={handleRef} role="separator" aria-orientation="horizontal">
+  Drag
+</div>
+```
 
 ## Gotchas
 

@@ -1,7 +1,13 @@
-import React, { StrictMode, useState } from 'react';
+import React, { StrictMode, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import AnimateHeight, { Height } from '../src/index';
+
+declare global {
+  interface Window {
+    __lastDragCandidate?: number | null;
+  }
+}
 
 const DemoContent = () => {
   return (
@@ -42,6 +48,78 @@ const DemoContent = () => {
         reasons the plague spread so rapidly. All the billions of germs in a
         corpse were so immediately released.
       </p>
+    </div>
+  );
+};
+
+const DragExample = () => {
+  const handleRef = useRef<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState<Height>(0);
+  const [contentHeight, setContentHeight] = useState(220);
+  const [candidates, setCandidates] = useState<number[]>([]);
+
+  return (
+    <div style={{ height: '500px' }}>
+      <div className="buttons">
+        <button id="test-drag-apply" onClick={() => setHeight('auto')}>
+          apply auto
+        </button>
+        <button
+          id="test-drag-apply-100"
+          onClick={() => setHeight(100)}
+        >
+          animate to 100
+        </button>
+        <button id="test-drag-collapse" onClick={() => setHeight(0)}>
+          collapse
+        </button>
+        <button
+          id="test-drag-shrink"
+          onClick={() => setContentHeight(60)}
+        >
+          shrink content
+        </button>
+        <button
+          id="test-drag-grow"
+          onClick={() => setContentHeight(220)}
+        >
+          grow content
+        </button>
+      </div>
+      <p>
+        Last candidates: <b id="test-drag-candidates">{candidates.join(',')}</b>
+      </p>
+      <AnimateHeight
+        id="test-drag"
+        height={height}
+        duration={300}
+        className="demo"
+        dragHandleRef={handleRef}
+        onHeightDragEnd={(candidate) => {
+          window.__lastDragCandidate = candidate;
+          setCandidates((items) => [...items, Math.round(candidate)]);
+          // The page accepts anything above a small threshold, otherwise it
+          // keeps the controlled height (which makes the component restore).
+          setHeight(candidate < 40 ? 0 : candidate);
+        }}
+      >
+        <div
+          className="demo-content"
+          id="test-drag-content"
+          style={{ height: contentHeight, padding: 0 }}
+        >
+          <p>Drag the grip below to preview the details height.</p>
+        </div>
+      </AnimateHeight>
+      <div
+        id="test-drag-handle"
+        className="demo-drag-handle"
+        ref={handleRef}
+        role="separator"
+        aria-label="Drag to preview height"
+      >
+        grip
+      </div>
     </div>
   );
 };
@@ -109,5 +187,6 @@ const root = createRoot(container);
 root.render(
   <StrictMode>
     <Example />
+    <DragExample />
   </StrictMode>
 );

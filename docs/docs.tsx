@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import AnimateHeight, { Height } from '../src/index';
 import AutoHeight from './auto-height';
+import DetailsSidebar from './details-sidebar';
 
 const DemoContent = ({ index }) => {
   return (
@@ -253,6 +254,23 @@ const Example = () => {
           <DemoContent index={3} />
         </AnimateHeight>
       </div>
+
+      {/* ---------- DEMO 5 ---------- */}
+      <h3 id="demo-5">Sidebar details with a drag handle</h3>
+      <p>
+        Drag the handle under the summary to preview the height. On release,{' '}
+        <code>onHeightDragEnd</code> receives the candidate in pixels and the
+        page decides whether to apply it: the sidebar below expands the details
+        area when it is dragged down and collapses it back to the summary when
+        it is dragged up. The handle lives outside of{' '}
+        <code>AnimateHeight</code>, passed through{' '}
+        <code>dragHandleRef</code>.
+      </p>
+      <p>
+        Try collapsing the details with the button while the drag is unfinished;
+        the page&apos;s height wins.
+      </p>
+      <DetailsSidebar />
     </div>
   );
 };
