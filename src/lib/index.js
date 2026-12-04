@@ -17,7 +17,9 @@ export default {
       _shared.events = null;
     }
 
-    _shared.handlers.forEach(h => {
+    // destroy() removes each handler from the shared array, so iterate over a
+    // snapshot to avoid skipping the areas that shift into a visited index
+    _shared.handlers.slice().forEach(h => {
       h.destroy();
     });
   },

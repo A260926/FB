@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>嵌套 PullToRefresh 示例 · 文章与批注</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      color: #1f2933;
+      background: #f5f6f8;
+    }
+    #page {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 16px 18px 48px;
+      background: #fff;
+      min-height: 100vh;
+    }
+    h1 { font-size: 22px; margin: 8px 0 4px; }
+    .meta { color: #7b8794; font-size: 13px; margin-bottom: 16px; }
+    article p { line-height: 1.75; font-size: 16px; margin: 0 0 14px; }
+
+    #notes {
+      margin: 24px 0 8px;
+      border: 1px solid #e4e7eb;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #fbfcfd;
+    }
+    #notes h2 {
+      font-size: 15px;
+      margin: 0;
+      padding: 10px 14px;
+      background: #eef1f5;
+      border-bottom: 1px solid #e4e7eb;
+    }
+    /* the inner area's own vertical scroll container */
+    #notes-scroll {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      max-height: 220px;
+      padding: 0 14px;
+    }
+    .note {
+      padding: 12px 0;
+      border-bottom: 1px solid #eef1f5;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .note:last-child { border-bottom: none; }
+    .note .who { color: #9aa5b1; font-size: 12px; margin-bottom: 4px; }
+
+    .toolbar {
+      position: sticky;
+      bottom: 0;
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 10px 12px;
+      background: rgba(255, 255, 255, 0.94);
+      border-top: 1px solid #e4e7eb;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+    }
+    button {
+      border: 1px solid #cbd2d9;
+      background: #fff;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.4; cursor: default; }
+    .status { flex-basis: 100%; color: #52606d; }
+    .hint {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 10px 18px;
+      font-size: 12px;
+      color: #7b8794;
+    }
+    code { background: #eef1f5; padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div id="page">
+    <h1>移动端阅读页：外层文章 + 内层批注列表</h1>
+    <div class="meta">两个刷新区域相互独立，归属由单指下拉的起点决定</div>
+
+    <article>
+      <p>在文章正文区域（本区域）按住并向下拉，触发的是<strong>外层文章刷新</strong>。
+        刷新期间你仍然可以在批注列表里独立下拉，两个指示器各自显示、各自复位。</p>
+      <p>把手指按在批注列表上向下拉时，命中的最内层触发区域是<strong>批注列表</strong>，
+        与两个区域的注册顺序无关。若批注列表还没有滚到顶部，整次手势会留给原生滚动，
+        即使在同一手势中滚到了顶部，也不会突然接管刷新。</p>
+      <p>下拉超过阈值后松手进入刷新，刷新不会自动结束：使用底部按钮手动完成或置为失败，
+        用来观察 Promise 等待、失败收起与重试。失败后区域会立即收起，可以立刻再次下拉重试。</p>
+      <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor
+        incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud
+        exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
+      <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu
+        fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in
+        culpa qui officia deserunt mollit anim id est laborum.</p>
+    </article>
+
+    <div id="notes">
+      <h2>批注（内层滚动区）</h2>
+      <div id="notes-scroll">
+        <div class="note"><div class="who">读者 A · 09:12</div>这一段的论证很清晰。</div>
+        <div class="note"><div class="who">读者 B · 09:40</div>同意，不过数据来源可以再补一条。</div>
+        <div class="note"><div class="who">读者 C · 10:03</div>批注列表自身可以滚动，未到顶时下拉只会滚动列表。</div>
+        <div class="note"><div class="who">读者 D · 10:25</div>到顶之后再下拉，才属于内层刷新区域。</div>
+        <div class="note"><div class="who">读者 E · 11:02</div>内层刷新等待时，外层文章依然能独立下拉。</div>
+        <div class="note"><div class="who">读者 F · 11:18</div>每个区域的指示器只复位自己。</div>
+        <div class="note"><div class="who">读者 G · 11:36</div>双指接触或 touchcancel 只会取消当前拉动，不会触发刷新。</div>
+      </div>
+    </div>
+
+    <article>
+      <p>继续向下是更多正文，用来让外层页面本身也可以滚动：外层在非顶部时同样不响应下拉，
+        滚回顶部后的新手势才会触发外层刷新。</p>
+      <p>Curabitur pretium tincidunt lacus. Nulla gravida orci a odio. Nullam varius, turpis
+        et commodo pharetra, est eros bibendum elit, nec luctus magna felis sollicitudin
+        mauris. Integer in mauris eu nibh euismod gravida.</p>
+      <p>Vestibulum ante ipsum primis in faucibus orci luctus et ultrices posuere cubilia
+        Curae; Aliquam nibh. Mauris ac mauris sed pede pellentesque fermentum.</p>
+    </article>
+  </div>
+
+  <div class="toolbar">
+    <button id="finish-outer" disabled>完成外层刷新</button>
+    <button id="fail-outer" disabled>置外层为失败</button>
+    <button id="finish-inner" disabled>完成内层刷新</button>
+    <button id="fail-inner" disabled>置内层为失败</button>
+    <button id="mode-link">切换到 Pointer Events 模式</button>
+    <div class="status" id="status">空闲</div>
+  </div>
+  <div class="hint">
+    当前输入模式：<code id="mode-name">touch events</code>
+    （手机上直接单指下拉；桌面浏览器请切换到 Pointer Events 模式后用鼠标拖拽）。
+    也可用 <code>examples/nested-refresh.html?mode=pointer</code> 直接打开指针模式。
+  </div>
+
+  <script src="./pulltorefresh.umd.js"></script>
+  <script>
+    (function () {
+      var usePointer = new URLSearchParams(location.search).get('mode') === 'pointer';
+      if (usePointer) {
+        // must be enabled before the first init(), which attaches the listeners
+        PullToRefresh.setPointerEventsMode(true);
+        document.getElementById('mode-name').textContent = 'pointer events';
+        document.getElementById('mode-link').textContent = '切换到 Touch Events 模式';
+      }
+      document.getElementById('mode-link').addEventListener('click', function () {
+        location.href = usePointer ? 'nested-refresh.html' : 'nested-refresh.html?mode=pointer';
+      });
+
+      var page = document.getElementById('page');
+      var notes = document.getElementById('notes');
+      var notesScroll = document.getElementById('notes-scroll');
+      var statusEl = document.getElementById('status');
+      var counts = { outer: 0, inner: 0 };
+      var pending = { outer: null, inner: null };
+
+      function setBusy(area, busy) {
+        document.getElementById('finish-' + area).disabled = !busy;
+        document.getElementById('fail-' + area).disabled = !busy;
+        renderStatus();
+      }
+
+      function renderStatus() {
+        var parts = [];
+        parts.push('外层刷新次数: ' + counts.outer + (pending.outer ? '（进行中）' : ''));
+        parts.push('内层刷新次数: ' + counts.inner + (pending.inner ? '（进行中）' : ''));
+        statusEl.textContent = parts.join('　');
+      }
+
+      function makeOnRefresh(area) {
+        return function () {
+          counts[area] += 1;
+          setBusy(area, true);
+          // refresh stays open until the matching toolbar button is pressed
+          return new Promise(function (resolve, reject) {
+            pending[area] = { resolve: resolve, reject: reject };
+          }).then(function () {
+            pending[area] = null;
+            setBusy(area, false);
+          }, function (err) {
+            pending[area] = null;
+            setBusy(area, false);
+            throw err;
+          });
+        };
+      }
+
+      PullToRefresh.init({
+        mainElement: page,
+        triggerElement: page,
+        instructionsPullToRefresh: '下拉刷新文章…',
+        instructionsReleaseToRefresh: '松手刷新文章',
+        instructionsRefreshing: '文章刷新中（用底部按钮结束）',
+        shouldPullToRefresh: function () { return page.scrollTop === 0 && window.scrollY === 0; },
+        onRefresh: makeOnRefresh('outer'),
+      });
+
+      PullToRefresh.init({
+        mainElement: notes,
+        triggerElement: notes,
+        instructionsPullToRefresh: '下拉刷新批注…',
+        instructionsReleaseToRefresh: '松手刷新批注',
+        instructionsRefreshing: '批注刷新中（用底部按钮结束）',
+        shouldPullToRefresh: function () { return notesScroll.scrollTop === 0; },
+        onRefresh: makeOnRefresh('inner'),
+      });
+
+      function finish(area, ok) {
+        if (!pending[area]) return;
+        if (ok) {
+          pending[area].resolve();
+        } else {
+          pending[area].reject(new Error(area + ' refresh failed'));
+        }
+      }
+      document.getElementById('finish-outer').addEventListener('click', function () { finish('outer', true); });
+      document.getElementById('fail-outer').addEventListener('click', function () { finish('outer', false); });
+      document.getElementById('finish-inner').addEventListener('click', function () { finish('inner', true); });
+      document.getElementById('fail-inner').addEventListener('click', function () { finish('inner', false); });
+
+      renderStatus();
+    })();
+  </script>
+</body>
+</html>

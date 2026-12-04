@@ -38,20 +38,22 @@ function setupDOM(handler) {
 }
 
 function onReset(handler) {
-  if (!handler.ptrElement) return;
+  // a destroyed area or an area that started another refresh must not be
+  // torn down by a late completion
+  if (!handler.ptrElement || handler.state === 'refreshing') return;
 
   handler.ptrElement.classList.remove(`${handler.classPrefix}refresh`);
   handler.ptrElement.style[handler.cssProp] = '0px';
 
-  setTimeout(() => {
-    // remove previous ptr-element from DOM
-    if (handler.ptrElement && handler.ptrElement.parentNode) {
-      handler.ptrElement.parentNode.removeChild(handler.ptrElement);
-      handler.ptrElement = null;
-    }
+  clearTimeout(handler.resetTimeout);
+  handler.resetTimeout = setTimeout(() => {
+    // a new gesture may have reused the indicator while it was collapsing
+    if (!handler.ptrElement || handler.state !== 'pending') return;
 
-    // reset state
-    _shared.state = 'pending';
+    if (handler.ptrElement.parentNode) {
+      handler.ptrElement.parentNode.removeChild(handler.ptrElement);
+    }
+    handler.ptrElement = null;
   }, handler.refreshTimeout);
 }
 
@@ -60,7 +62,7 @@ function update(handler) {
   const textEl = handler.ptrElement.querySelector(`.${handler.classPrefix}text`);
 
   if (iconEl) {
-    if (_shared.state === 'refreshing') {
+    if (handler.state === 'refreshing') {
       iconEl.innerHTML = handler.iconRefreshing;
     } else {
       iconEl.innerHTML = handler.iconArrow;
@@ -68,15 +70,15 @@ function update(handler) {
   }
 
   if (textEl) {
-    if (_shared.state === 'releasing') {
+    if (handler.state === 'releasing') {
       textEl.innerHTML = handler.instructionsReleaseToRefresh;
     }
 
-    if (_shared.state === 'pulling' || _shared.state === 'pending') {
+    if (handler.state === 'pulling' || handler.state === 'pending') {
       textEl.innerHTML = handler.instructionsPullToRefresh;
     }
 
-    if (_shared.state === 'refreshing') {
+    if (handler.state === 'refreshing') {
       textEl.innerHTML = handler.instructionsRefreshing;
     }
   }
