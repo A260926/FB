@@ -30,6 +30,7 @@ libvo_aacenc_la_SOURCES = \
     $(ENC_SRC)/aac_rom.c \
     $(ENC_SRC)/aacenc.c \
     $(ENC_SRC)/aacenc_core.c \
+    $(ENC_SRC)/task3_enc.c \
     $(ENC_SRC)/adj_thr.c \
     $(ENC_SRC)/band_nrg.c \
     $(ENC_SRC)/bit_cnt.c \

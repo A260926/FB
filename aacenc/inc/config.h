@@ -25,12 +25,21 @@
 
 #define MAX_CHANNELS        2
 
+/* The task3 path encodes a fixed 3.0 layout (SCE center + CPE left/right)
+ * in one access unit.  The legacy 1/2-channel path keeps MAX_CHANNELS=2
+ * sized structures and byte-exact behaviour. */
+#define TASK3_CHANNELS       3
+
 #define AACENC_BLOCKSIZE    1024   /*! encoder only takes BLOCKSIZE samples at a time */
 #define AACENC_TRANS_FAC    8      /*! encoder short long ratio */
 
 
 #define MAXBITS_COEF		6144
 #define MINBITS_COEF		744
+
+/* Hard ceiling for one 3.0 access unit's raw_data_block (bits), matching the
+ * shared reservoir frame cap required by the task specification. */
+#define TASK3_FRAME_BITS_CAP 18432
 
 
 #endif

@@ -88,7 +88,7 @@ VO_U32 VO_API voAACEncInit(VO_HANDLE * phCodec,VO_AUDIO_CODINGTYPE vType, VO_COD
 	if(!error)
 	{
 		/* init the aac encoder intra memory */
-		hAacEnc->intbuf = (short *)mem_malloc(pMemOP, AACENC_BLOCKSIZE*MAX_CHANNELS*sizeof(short), 32, VO_INDEX_ENC_AAC);
+		hAacEnc->intbuf = (short *)mem_malloc(pMemOP, AACENC_BLOCKSIZE*TASK3_CHANNELS*sizeof(short), 32, VO_INDEX_ENC_AAC);
 		if(NULL == hAacEnc->intbuf)
 		{
 			error = 1;
@@ -339,9 +339,9 @@ VO_U32 VO_API voAACEncSetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 		config.nChannelsOut = pAAC_param->nChannels;
 		config.sampleRate = pAAC_param->sampleRate;
 
-		/* check the channel */
-		if(config.nChannelsIn< 1  || config.nChannelsIn > MAX_CHANNELS  ||
-             config.nChannelsOut < 1 || config.nChannelsOut > MAX_CHANNELS || config.nChannelsIn < config.nChannelsOut)
+		/* check the channel (1/2 legacy elements or fixed 3.0 C+L/R) */
+		if(config.nChannelsIn< 1  || config.nChannelsIn > TASK3_CHANNELS  ||
+             config.nChannelsOut < 1 || config.nChannelsOut > TASK3_CHANNELS || config.nChannelsIn < config.nChannelsOut)
 			 return VO_ERR_AUDIO_UNSCHANNEL;
 
 		/* check the samplerate */
@@ -404,9 +404,9 @@ VO_U32 VO_API voAACEncSetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 		config.nChannelsOut = pWAV_Format->Channels;
 		config.sampleRate = pWAV_Format->SampleRate;
 
-		/* check the channel */
-		if(config.nChannelsIn< 1  || config.nChannelsIn > MAX_CHANNELS  ||
-             config.nChannelsOut < 1 || config.nChannelsOut > MAX_CHANNELS || config.nChannelsIn < config.nChannelsOut)
+		/* check the channel (1/2 legacy elements or fixed 3.0 C+L/R) */
+		if(config.nChannelsIn< 1  || config.nChannelsIn > TASK3_CHANNELS  ||
+             config.nChannelsOut < 1 || config.nChannelsOut > TASK3_CHANNELS || config.nChannelsIn < config.nChannelsOut)
 			 return VO_ERR_AUDIO_UNSCHANNEL;
 
 		/* check the samplebits */

@@ -30,6 +30,7 @@
 #include "psy_main.h"
 #include "channel_map.h"
 #include "aac_rom.h"
+#include "task3_enc.h"
 
 /********************************************************************************
 *
@@ -69,6 +70,13 @@ Word16  AacEncOpen(  AAC_ENCODER*      hAacEnc,        /* pointer to an encoder 
 
   if (!error) {
     hAacEnc->config = config;
+  }
+
+  /* Fixed 3.0 layout: dedicated dual-element path with the shared phase
+   * budget / reservoir controller.  The legacy 1/2-channel path below is
+   * unchanged and keeps its original bytes. */
+  if (!error && config.nChannelsOut == TASK3_CHANNELS) {
+    return Task3Open(hAacEnc, &config);
   }
 
   if (!error) {
@@ -148,6 +156,11 @@ Word16 AacEncEncode(AAC_ENCODER *aacEnc,		/*!< an encoder handle */
                     VO_U32 *numOutBytes         /*!< number of bytes in output buffer after processing */
                     )
 {
+  /* Fixed 3.0 (C SCE + L/R CPE) dual-element path. */
+  if (aacEnc->config.nChannelsOut == TASK3_CHANNELS) {
+    return Task3EncodeFrame(aacEnc, timeSignal, outBytes, numOutBytes);
+  }
+
   ELEMENT_INFO *elInfo = &aacEnc->elInfo;
   Word16 globUsedBits;
   Word16 ancDataBytes, ancDataBytesLeft;
@@ -219,6 +232,8 @@ Word16 AacEncEncode(AAC_ENCODER *aacEnc,		/*!< an encoder handle */
 void AacEncClose (AAC_ENCODER* hAacEnc, VO_MEM_OPERATOR *pMemOP)
 {
   if (hAacEnc) {
+    Task3Close(hAacEnc, pMemOP);
+
     QCDelete(&hAacEnc->qcKernel, pMemOP);
 
     QCOutDelete(&hAacEnc->qcOut, pMemOP);

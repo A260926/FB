@@ -71,6 +71,9 @@ typedef struct {
   int			intlen;
   int			uselength;
 
+  /* Non-NULL only for the fixed 3.0 (C SCE + L/R CPE) task3 path. */
+  struct Task3Enc	*task3;
+
   void			*hCheck;
   VO_MEM_OPERATOR *voMemop;
   VO_MEM_OPERATOR voMemoprator;

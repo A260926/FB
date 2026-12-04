@@ -691,3 +691,105 @@ Word16 WriteBitstream (HANDLE_BIT_BUF hBitStream,
   }
   return(0);
 }
+
+/*****************************************************************************
+*
+* task3 fixed 3.0 layout writers.  These reuse the proven per-element syntax
+* writers above but place SCE(tag=0,C) and CPE(tag=0,L/R) into one access
+* unit with a single shared ADTS header / END / fill / alignment tail.
+*
+*****************************************************************************/
+
+Word32 WriteTask3AdtsHeader(HANDLE_BIT_BUF hBitStream, Word16 sampIndex)
+{
+  Word16 start = GetBitsAvail(hBitStream);
+
+  WriteBits(hBitStream, 0xFFF, 12); /* syncword */
+  WriteBits(hBitStream, 1, 1);      /* ID (same convention as WriteBitstream) */
+  WriteBits(hBitStream, 0, 2);      /* layer */
+  WriteBits(hBitStream, 1, 1);      /* protection absent */
+  WriteBits(hBitStream, 1, 2);      /* profile = 1 -> AAC-LC (object type 2) */
+  WriteBits(hBitStream, sampIndex, 4);
+  WriteBits(hBitStream, 0, 1);      /* private bit */
+  WriteBits(hBitStream, 3, 3);      /* channel configuration = 3 (C,L,R) */
+  WriteBits(hBitStream, 0, 1);      /* original/copy */
+  WriteBits(hBitStream, 0, 1);      /* home */
+  WriteBits(hBitStream, 0, 1);      /* copyright id bit */
+  WriteBits(hBitStream, 0, 1);      /* copyright id start */
+  WriteBits(hBitStream, 0, 13);     /* frame_length placeholder, patched later */
+  WriteBits(hBitStream, 0x7FF, 11); /* buffer fullness (VBR) */
+  WriteBits(hBitStream, 0, 2);      /* one raw data block */
+
+  return (Word32)(GetBitsAvail(hBitStream) - start); /* always 56 */
+}
+
+void Task3PatchAdtsLength(UWord8 *outBytes, Word32 frameBytes)
+{
+  /* ADTS frame_length occupies stream bits 30..42 (MSB-first):
+   *   byte3 bits [1:0] : length[12:11] (stream bits 30,31)
+   *   byte4            : length[10:3]  (stream bits 32..39)
+   *   byte5 bits [7:5] : length[2:0]  (stream bits 40..42) */
+  outBytes[3] = (UWord8)((outBytes[3] & 0xFC) | ((frameBytes >> 11) & 0x03));
+  outBytes[4] = (UWord8)((frameBytes >> 3) & 0xFF);
+  outBytes[5] = (UWord8)((outBytes[5] & 0x1F) | ((frameBytes & 0x07) << 5));
+}
+
+Word32 WriteTask3SceElement(HANDLE_BIT_BUF hBitStream,
+                            Word16 instanceTag,
+                            QC_OUT_CHANNEL *qcOutChannel,
+                            PSY_OUT_CHANNEL *psyOutChannel)
+{
+  Word16 start = GetBitsAvail(hBitStream);
+
+  writeSingleChannelElement(instanceTag,
+                            psyOutChannel->sfbOffsets,
+                            qcOutChannel,
+                            hBitStream,
+                            psyOutChannel->tnsInfo);
+
+  return (Word32)(GetBitsAvail(hBitStream) - start);
+}
+
+Word32 WriteTask3CpeElement(HANDLE_BIT_BUF hBitStream,
+                            Word16 instanceTag,
+                            QC_OUT_CHANNEL qcOutChannel[2],
+                            PSY_OUT_CHANNEL psyOutChannel[2],
+                            PSY_OUT_ELEMENT *psyOutElement)
+{
+  Word16 start = GetBitsAvail(hBitStream);
+  Word16 *sfbOffset[2];
+  TNS_INFO tnsInfo[2];
+  Word16 msDigest;
+  Word16 *msFlags;
+
+  msDigest = psyOutElement->toolsInfo.msDigest;
+  msFlags = psyOutElement->toolsInfo.msMask;
+  sfbOffset[0] = psyOutChannel[0].sfbOffsets;
+  sfbOffset[1] = psyOutChannel[1].sfbOffsets;
+  tnsInfo[0] = psyOutChannel[0].tnsInfo;
+  tnsInfo[1] = psyOutChannel[1].tnsInfo;
+
+  writeChannelPairElement(instanceTag,
+                          msDigest,
+                          msFlags,
+                          sfbOffset,
+                          qcOutChannel,
+                          hBitStream,
+                          tnsInfo);
+
+  return (Word32)(GetBitsAvail(hBitStream) - start);
+}
+
+Word32 WriteTask3FrameTail(HANDLE_BIT_BUF hBitStream, Word32 fillBits)
+{
+  Word16 start = GetBitsAvail(hBitStream);
+
+  if (fillBits > 0) {
+    writeFillElement(NULL, (Word16)fillBits, hBitStream);
+  }
+
+  WriteBits(hBitStream, ID_END, 3);
+  WriteBits(hBitStream, 0, (8 - (hBitStream->cntBits & 7)) & 7);
+
+  return (Word32)(GetBitsAvail(hBitStream) - start);
+}

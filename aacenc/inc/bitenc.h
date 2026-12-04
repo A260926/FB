@@ -47,4 +47,32 @@ Word16 WriteBitstream (HANDLE_BIT_BUF hBitstream,
 					   Word16 samplerate
                        );
 
+/* ---- task3 fixed 3.0 layout (SCE C + CPE L/R in one access unit) ---- */
+/* Write the 56-bit ADTS header with channelConfiguration=3 and a placeholder
+ * frame_length (patch it afterwards with Task3PatchAdtsLength). */
+Word32 WriteTask3AdtsHeader(HANDLE_BIT_BUF hBitstream, Word16 sampIndex);
+
+/* Patch the 13-bit ADTS frame_length field (bits 30..42) of an already
+ * written header.  frameBytes is the total access-unit length incl. header. */
+void Task3PatchAdtsLength(UWord8 *outBytes, Word32 frameBytes);
+
+/* Write one SCE (center) element with explicit tag; returns bits written. */
+Word32 WriteTask3SceElement(HANDLE_BIT_BUF hBitstream,
+                            Word16 instanceTag,
+                            QC_OUT_CHANNEL *qcOutChannel,
+                            PSY_OUT_CHANNEL *psyOutChannel);
+
+/* Write one CPE (left/right) element with common window and its MS info;
+ * returns bits written.  qc/psy arrays index [0]=L [1]=R relative to the
+ * pair. */
+Word32 WriteTask3CpeElement(HANDLE_BIT_BUF hBitstream,
+                            Word16 instanceTag,
+                            QC_OUT_CHANNEL qcOutChannel[2],
+                            PSY_OUT_CHANNEL psyOutChannel[2],
+                            PSY_OUT_ELEMENT *psyOutElement);
+
+/* Single shared frame tail: fill element(s) + ID_END + byte alignment.
+ * fillBits is the exact fill count (7 + 8*payloadBytes, or 0 for none). */
+Word32 WriteTask3FrameTail(HANDLE_BIT_BUF hBitstream, Word32 fillBits);
+
 #endif /* _BITENC_H */
