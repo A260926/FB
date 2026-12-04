@@ -151,6 +151,13 @@ namespace SoLoud
 		mVoiceGroup = 0;
 		mVoiceGroupCount = 0;
 
+		mBusQuotas = 0;
+		mBusQuotaCount = 0;
+		mBusQuotaCapacity = 0;
+		mBusQuotaSequence = 0;
+		memset(&mLastPlanReport, 0, sizeof(mLastPlanReport));
+		memset(&mQuotaScratch, 0, sizeof(mQuotaScratch));
+
 		m3dPosition[0] = 0;
 		m3dPosition[1] = 0;
 		m3dPosition[2] = 0;
@@ -185,6 +192,7 @@ namespace SoLoud
 		for (i = 0; i < mVoiceGroupCount; i++)
 			delete[] mVoiceGroup[i];
 		delete[] mVoiceGroup;
+		delete[] mBusQuotas;
 		delete[] mResampleData;
 		delete[] mResampleDataOwner;
 	}
@@ -1963,7 +1971,7 @@ namespace SoLoud
 		}
 	}
 
-	void Soloud::calcActiveVoices_internal()
+	void Soloud::calcLegacyActiveVoices_internal()
 	{
 		// TODO: consider whether we need to re-evaluate the active voices all the time.
 		// It is a must when new voices are started, but otherwise we could get away

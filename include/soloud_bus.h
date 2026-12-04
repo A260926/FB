@@ -83,6 +83,14 @@ namespace SoLoud
 		// Get number of immediate child voices to this bus
 		unsigned int getActiveVoiceCount();
 
+		// Configure an optional minimum renderable-child quota for this Bus.
+		// Convenience wrapper around Soloud::setBusVoiceQuota using the Bus'
+		// current playing handle; call after engine.play(bus) (and after any
+		// re-play that gave the Bus a new handle).
+		result setVoiceQuota(unsigned int aMinimumVoices, int aPriority = 0);
+		// Remove the quota configured for this Bus' current handle.
+		result clearVoiceQuota();
+
 		// Get current the resampler for this bus
 		unsigned int getResampler();
 		// Set the resampler for this bus

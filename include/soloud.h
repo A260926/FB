@@ -153,6 +153,96 @@ namespace SoLoud
 namespace SoLoud
 {
 
+	// Snapshot of one optional per-bus voice quota and its last planning result.
+	// The quota is keyed by the exact Bus voice handle passed to setBusVoiceQuota;
+	// the handle generation is checked on every plan, so a quota never follows a
+	// recycled voice slot onto a new playback instance.
+	struct BusVoiceQuotaInfo
+	{
+		// Exact Bus voice handle the quota was configured on.
+		handle mBusHandle;
+		// Requested minimum number of direct renderable child voices.
+		unsigned int mMinimumVoices;
+		// Explicit Bus priority. Larger values win when several quotas cannot fit.
+		int mPriority;
+		// Configuration sequence; stable tie-break for equal priorities.
+		unsigned int mSequence;
+		// True while the record is present in the quota table.
+		bool mRecordConfigured;
+		// True if mBusHandle currently resolves to a live voice (generation checked).
+		bool mBusValid;
+		// True if the Bus voice itself is currently paused.
+		bool mBusPaused;
+		// Direct child voices eligible for a reservation this plan
+		// (renderable, not paused, with a complete non-paused bus chain).
+		unsigned int mEligibleChildren;
+		// Direct child voices granted the minimum reservation in the last plan.
+		unsigned int mReservedChildren;
+		// Direct renderable child voices present in the last active plan
+		// (reserved and/or won through the volume competition).
+		unsigned int mSelectedChildren;
+		// Direct must-tick inaudible child voices, counted separately because
+		// they are advanced but never sent to the mix.
+		unsigned int mTickOnlyChildren;
+	};
+
+	// Snapshot of the most recent active-voice selection plan.
+	struct VoiceSelectionReport
+	{
+		// True when the quota-aware planner produced the plan; false for the
+		// legacy volume-only selection (no valid quota configured).
+		bool mQuotaPlannerActive;
+		// Current hard active-voice budget (mMaxActiveVoices).
+		unsigned int mBudget;
+		// Live voice slots occupied by an AudioSourceInstance.
+		unsigned int mLiveVoiceCount;
+		// Voices that would send audio into a mix bus (not paused, not inaudible).
+		unsigned int mRenderableCount;
+		// INAUDIBLE + INAUDIBLE_TICK voices: still advanced, but not mixed.
+		unsigned int mTickOnlyCount;
+		// Paused voices, which do not occupy a voice slot in the quota plan.
+		unsigned int mPausedCount;
+		// Inaudible voices without INAUDIBLE_TICK, which are not processed.
+		unsigned int mSilentInaudibleCount;
+		// Number of entries in the active plan (mActiveVoiceCount).
+		unsigned int mPlanCount;
+		// Plan entries that are actually sent to the mix.
+		unsigned int mPlanRenderable;
+		// Plan entries that are tick-only inaudible sources.
+		unsigned int mPlanTickOnly;
+		// Configured quota records (including stale handles).
+		unsigned int mQuotaRecordCount;
+		// Quota records whose Bus handle is still valid this plan.
+		unsigned int mQuotaValidCount;
+		// Total child reservations granted across all quotas in the last plan.
+		unsigned int mQuotaReservedTotal;
+	};
+
+	// Internal quota record (configuration plus last-plan statistics).
+	struct BusVoiceQuotaRecord
+	{
+		handle mBusHandle;
+		unsigned int mMinimum;
+		int mPriority;
+		unsigned int mSequence;
+		unsigned int mEligibleChildren;
+		unsigned int mReservedChildren;
+		unsigned int mSelectedChildren;
+		unsigned int mTickOnlyChildren;
+		bool mBusValid;
+		bool mBusPaused;
+	};
+
+	// Fixed-size scratch for the quota-aware plan. Embedded in Soloud so the
+	// selection/mix path never allocates memory per frame.
+	struct QuotaPlanScratch
+	{
+		unsigned char mInPlan[VOICE_COUNT];
+		int mParentVoice[VOICE_COUNT];
+		unsigned int mPlanVoice[VOICE_COUNT];
+		unsigned int mOrderVoice[VOICE_COUNT];
+	};
+
 	// Soloud core class.
 	class Soloud
 	{
@@ -335,6 +425,35 @@ namespace SoLoud
 		void setAutoStop(handle aVoiceHandle, bool aAutoStop);
 		// Set current maximum active voice setting
 		result setMaxActiveVoiceCount(unsigned int aVoiceCount);
+
+		// Configure an optional minimum renderable-child quota for a playing Bus.
+		// aBusHandle is the Bus voice handle returned by play()/Bus::play() for the
+		// Bus (or Bus::getChannelHandle-style mChannelHandle). Each plan first keeps
+		// up to aMinimumVoices direct child voices of the Bus (loudest first among
+		// equal-stable-rank children), then fills the remaining active slots with the
+		// existing overall-volume competition. Every Bus level on the child-to-root
+		// chain occupies one slot and the chain is shared by all selected descendants.
+		// aPriority is explicit and stable: larger values get their quota granted
+		// first when several quotas cannot all fit; equal priorities break by
+		// configuration order, and equal volumes by stable voice slot order.
+		// Quotas are optional: with no valid quota configured the legacy selection
+		// is used unchanged. Returns INVALID_PARAMETER if the handle is not a live voice.
+		result setBusVoiceQuota(handle aBusHandle, unsigned int aMinimumVoices, int aPriority = 0);
+		// Remove the quota configured for exactly this Bus handle. Stale handles
+		// (Bus stopped / slot recycled) never affect new instances and can be cleared.
+		result clearBusVoiceQuota(handle aBusHandle);
+		// Remove all bus voice quotas; subsequent plans use the legacy behavior.
+		void clearBusVoiceQuotas();
+		// Number of configured quota records (including records whose handle went stale).
+		unsigned int getBusVoiceQuotaCount();
+		// Snapshot of one quota record and its last-plan statistics by table index.
+		result getBusVoiceQuotaInfo(unsigned int aIndex, BusVoiceQuotaInfo &aInfo);
+		// Snapshot of the most recent active-voice selection plan and counters.
+		result getVoiceSelectionReport(VoiceSelectionReport &aReport);
+		// Copy the handles currently in the active plan into aHandles (up to aMax).
+		// Returns the total number of active handles (mActiveVoiceCount); pass
+		// aHandles=NULL or aMax=0 for a size query.
+		unsigned int getActiveVoiceHandles(handle *aHandles, unsigned int aMaxHandles);
 		// Set behavior for inaudible sounds
 		void setInaudibleBehavior(handle aVoiceHandle, bool aMustTick, bool aKill);
 		// Set the global volume
@@ -464,6 +583,13 @@ namespace SoLoud
 
 		// Update list of active voices
 		void calcActiveVoices_internal();
+		// Legacy volume-only active voice selection (original behavior).
+		void calcLegacyActiveVoices_internal();
+		// Quota-aware active voice plan. Returns true when at least one quota
+		// targets a live Bus voice and the plan was produced.
+		bool calcQuotaActivePlan_internal();
+		// Refresh the cached VoiceSelectionReport after a plan is built.
+		void updateSelectionReport_internal(bool aQuotaUsed);
 		// Map resample buffers to active voices
 		void mapResampleBuffers_internal();
 		// Perform mixing for a specific bus
@@ -589,6 +715,17 @@ namespace SoLoud
 		unsigned int mActiveVoiceCount;
 		// Active voices list needs to be recalculated
 		bool mActiveVoiceDirty;
+
+		// Optional per-Bus voice quotas. Table grows only on configuration calls;
+		// the mix/plan path never allocates.
+		BusVoiceQuotaRecord *mBusQuotas;
+		unsigned int mBusQuotaCount;
+		unsigned int mBusQuotaCapacity;
+		unsigned int mBusQuotaSequence;
+		// Cached report of the last selection plan.
+		VoiceSelectionReport mLastPlanReport;
+		// Fixed scratch storage for the quota planner (no per-frame allocation).
+		QuotaPlanScratch mQuotaScratch;
 	};
 };
 

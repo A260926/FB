@@ -68,12 +68,14 @@ namespace SoLoud
 
 		int ch = (aVoiceHandle & 0xfff) - 1;
 		unsigned int idx = aVoiceHandle >> 12;
+		if (ch < 0 || ch >= (int)VOICE_COUNT)
+			return -1;
 		if (mVoice[ch] &&
 			(mVoice[ch]->mPlayIndex & 0xfffff) == idx)
 		{
 			return ch;
 		}
-		return -1;		
+		return -1;
 	}
 
 	unsigned int Soloud::getMaxActiveVoiceCount() const

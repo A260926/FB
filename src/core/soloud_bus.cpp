@@ -31,7 +31,7 @@ namespace SoLoud
 	BusInstance::BusInstance(Bus *aParent)
 	{
 		mParent = aParent;
-		mFlags |= PROTECTED | INAUDIBLE_TICK;		
+		mFlags |= PROTECTED | INAUDIBLE_TICK | BUS_INSTANCE;
 		for (int i = 0; i < MAX_CHANNELS; i++)
 			mVisualizationChannelVolume[i] = 0;
 		for (int i = 0; i < 256; i++)
@@ -341,6 +341,26 @@ namespace SoLoud
 				count++;
 		mSoloud->unlockAudioMutex_internal();
 		return count;
+	}
+
+	result Bus::setVoiceQuota(unsigned int aMinimumVoices, int aPriority)
+	{
+		if (!mSoloud)
+			return INVALID_PARAMETER;
+		findBusHandle();
+		if (mChannelHandle == 0)
+			return INVALID_PARAMETER;
+		return mSoloud->setBusVoiceQuota(mChannelHandle, aMinimumVoices, aPriority);
+	}
+
+	result Bus::clearVoiceQuota()
+	{
+		if (!mSoloud)
+			return INVALID_PARAMETER;
+		findBusHandle();
+		if (mChannelHandle == 0)
+			return INVALID_PARAMETER;
+		return mSoloud->clearBusVoiceQuota(mChannelHandle);
 	}
 
 	unsigned int Bus::getResampler()
