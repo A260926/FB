@@ -114,6 +114,60 @@ unsigned int* vx_voxelize_snap_3dgrid(vx_mesh_t const* mesh, // The input mesh
         unsigned int height,                                 // The texture resolution on y-axis
         unsigned int depth);                                 // The texture resolution on z-axis
 
+// vx_distance_texture_from_3dgrid: Builds a distance texture from the RGBA8
+// grid returned by vx_voxelize_snap_3dgrid.
+//
+// The input grid is laid out with x varying fastest:
+//   index = x + y * width + z * width * height
+// A texel is considered occupied when its alpha channel is non-zero.  On
+// little-endian RGBA8 data the alpha channel is the high byte, matching the
+// packing used by vx_voxelize_snap_3dgrid.
+//
+// For every cell the returned texture stores:
+//   distances[i]  - true Euclidean distance (in world units) from the cell
+//                   center to the center of the nearest occupied cell.
+//   nearest[i]    - linear index, in the input grid, of that nearest
+//                   occupied cell center, or VX_DISTANCE_NO_SOURCE when the
+//                   nearest center is farther than max_distance (or when the
+//                   input grid has no occupied cell at all).
+//   safe_steps[i] - conservative empty-space step measured from the current
+//                   cell center:
+//                       max(0, distances[i] - half_diagonal)
+//                   where half_diagonal is half the space diagonal of an
+//                   occupied cell.  It is a distance from the cell center,
+//                   not from an arbitrary point inside the cell.
+//
+// Ties are resolved deterministically: when two or more occupied centers are
+// exactly equidistant, nearest[i] is the smallest linear index.
+//
+// cell_size_{x,y,z} must be strictly positive and max_distance must be finite
+// (it may be zero).  Returns NULL on invalid arguments or allocation failure.
+// Free the result with vx_distance_texture_free.
+#define VX_DISTANCE_NO_SOURCE 0xffffffffu
+
+typedef struct vx_distance_texture {
+    unsigned int width;             // Texture resolution on x-axis (x is fastest)
+    unsigned int height;            // Texture resolution on y-axis
+    unsigned int depth;             // Texture resolution on z-axis
+    float* distances;               // width * height * depth Euclidean distances
+    unsigned int* nearest;          // width * height * depth nearest source
+                                    // indices or VX_DISTANCE_NO_SOURCE
+    float* safe_steps;              // width * height * depth safe steps
+} vx_distance_texture_t;
+
+vx_distance_texture_t* vx_distance_texture_from_3dgrid(
+        unsigned int const* rgba8,  // RGBA8 grid produced by vx_voxelize_snap_3dgrid
+        unsigned int width,         // The texture resolution on x-axis
+        unsigned int height,        // The texture resolution on y-axis
+        unsigned int depth,         // The texture resolution on z-axis
+        float cell_size_x,          // Physical cell size on x-axis, strictly positive
+        float cell_size_y,          // Physical cell size on y-axis, strictly positive
+        float cell_size_z,          // Physical cell size on z-axis, strictly positive
+        float max_distance);        // Finite maximum search distance
+
+// Free a distance texture allocated by vx_distance_texture_from_3dgrid
+void vx_distance_texture_free(vx_distance_texture_t* texture);
+
 
 // Allocates a mesh that can contain nvertices vertices, nindices indices
 vx_mesh_t* vx_mesh_alloc(int nvertices, int nindices);
@@ -159,6 +213,7 @@ void vx_point_cloud_free(vx_point_cloud_t* pointcloud);
 #ifdef VOXELIZER_IMPLEMENTATION
 
 #include <math.h>       // ceil, fabs & al.
+#include <float.h>      // DBL_MAX
 #include <stdbool.h>    // hughh
 #include <string.h>     // memcpy
 
@@ -1070,6 +1125,359 @@ unsigned int* vx_voxelize_snap_3dgrid(vx_mesh_t const* m,
 
     return data;
 }
+
+// ------------------------------------------------------------------------------------------------
+// Distance texture
+//
+// The transform is separable: each axis is processed as a one dimensional
+// squared Euclidean distance transform (Felzenszwalb & Huttenlocher lower
+// envelope of parabolas, O(n) per line).  Intermediate cells whose partial
+// distance already exceeds max_distance are dropped, which is safe because
+// any source behind them is even farther away.  The full linear index of the
+// source is carried through so tie breaking (smallest linear index) can be
+// applied directly.
+
+#define VX_DISTANCE_INF       (DBL_MAX)
+#define VX_DISTANCE_TIE_EPS   (1e-9)
+
+static double vx__distance_intersection(size_t a, size_t b, double fa, double fb)
+{
+    // Intersection in cell-index coordinates of the parabolas
+    // (q - a)^2 + fa and (q - b)^2 + fb, with a < b.
+    return ((fb + (double)b * (double)b) - (fa + (double)a * (double)a))
+         / (2.0 * ((double)b - (double)a));
+}
+
+static int vx__distance_is_better(double v0, size_t s0, double v1, size_t s1)
+{
+    double m = v0 > v1 ? v0 : v1;
+    double tol = 1e-12 * (1.0 + m);
+
+    if (v0 < v1 - tol) { return 1; }
+    if (v1 < v0 - tol) { return 0; }
+    return s0 < s1;
+}
+
+// One dimensional transform of a contiguous line.  in_vals holds squared
+// distances (world units) from each cell to a source found by previous
+// passes, or VX_DISTANCE_INF when that cell has none within max_distance.
+// The output values are squared distances to the nearest source reachable
+// through this line.  in_src holds the linear source index, or is ignored
+// when the value is infinite.
+static void vx__distance_transform_line(double const* in_vals,
+    size_t const* in_src,
+    size_t n,
+    double spacing,
+    double max_distance_sq,
+    double* out_vals,
+    size_t* out_src,
+    size_t* stack_c,
+    double* stack_f,
+    double* stack_z)
+{
+    size_t ns = 0;
+    size_t top = 0;
+    double h2 = spacing * spacing;
+    // Boundary coordinates grow with the squared cell indices, so allow the
+    // tie window to scale with the line length.
+    double tie_eps = VX_DISTANCE_TIE_EPS * (1.0 + (double)n);
+
+    for (size_t c = 0; c < n; ++c) {
+        double f;
+
+        if (in_vals[c] > max_distance_sq) { continue; }
+
+        f = in_vals[c] / h2;
+
+        if (ns == 0) {
+            stack_c[0] = c;
+            stack_f[0] = f;
+            stack_z[0] = -DBL_MAX;
+            stack_z[1] = DBL_MAX;
+            ns = 1;
+            top = 0;
+        } else {
+            double s = vx__distance_intersection(c, stack_c[top], f, stack_f[top]);
+
+            while (s < stack_z[top]) {
+                if (top == 0) { break; }
+                --top;
+                s = vx__distance_intersection(c, stack_c[top], f, stack_f[top]);
+            }
+
+            ++top;
+            stack_c[top] = c;
+            stack_f[top] = f;
+            stack_z[top] = s;
+            stack_z[top + 1] = DBL_MAX;
+            ns = top + 1;
+        }
+    }
+
+    if (ns == 0) {
+        for (size_t q = 0; q < n; ++q) {
+            out_vals[q] = VX_DISTANCE_INF;
+            out_src[q] = 0;
+        }
+        return;
+    }
+
+    top = 0;
+
+    for (size_t q = 0; q < n; ++q) {
+        int have = 0;
+        double bestv = 0.0;
+        size_t bests = 0;
+        size_t lo, hi;
+
+        while (top + 1 < ns && (double)q > stack_z[top + 1] + tie_eps) {
+            ++top;
+        }
+
+        // Collect the run of parabolas whose boundary with a neighbour
+        // coincides with q.  At an exact tie all of them give the same
+        // distance, so the smallest linear source index (not just the
+        // immediate neighbours) must win.
+        lo = top;
+        hi = top;
+
+        while (lo > 0 && fabs((double)q - stack_z[lo]) <= tie_eps) {
+            --lo;
+        }
+        while (hi + 1 < ns && fabs((double)q - stack_z[hi + 1]) <= tie_eps) {
+            ++hi;
+        }
+
+        for (size_t k = lo; k <= hi; ++k) {
+            size_t c = stack_c[k];
+            double d = (double)q - (double)c;
+            double v = (d * d + stack_f[k]) * h2;
+            size_t s = in_src[c];
+
+            if (!have || vx__distance_is_better(v, s, bestv, bests)) {
+                have = 1;
+                bestv = v;
+                bests = s;
+            }
+        }
+
+        if (have && bestv <= max_distance_sq) {
+            out_vals[q] = bestv;
+            out_src[q] = bests;
+        } else {
+            out_vals[q] = VX_DISTANCE_INF;
+            out_src[q] = 0;
+        }
+    }
+}
+
+vx_distance_texture_t* vx_distance_texture_from_3dgrid(unsigned int const* rgba8,
+    unsigned int width,
+    unsigned int height,
+    unsigned int depth,
+    float cell_size_x,
+    float cell_size_y,
+    float cell_size_z,
+    float max_distance)
+{
+    vx_distance_texture_t* texture = NULL;
+    double* vals = NULL;
+    size_t* srcs = NULL;
+    double* line_in = NULL;
+    double* line_out = NULL;
+    size_t* line_src_in = NULL;
+    size_t* line_src_out = NULL;
+    size_t* stack_c = NULL;
+    double* stack_f = NULL;
+    double* stack_z = NULL;
+    size_t width_stride, volume, n, max_line;
+    double max_distance_sq, half_diagonal;
+    double cx, cy, cz;
+
+    if (!rgba8 || width == 0 || height == 0 || depth == 0) { return NULL; }
+    if (!(cell_size_x > 0.0f) || !(cell_size_y > 0.0f) || !(cell_size_z > 0.0f)) { return NULL; }
+    if (!isfinite((double)cell_size_x) || !isfinite((double)cell_size_y) ||
+        !isfinite((double)cell_size_z)) { return NULL; }
+    if (!isfinite((double)max_distance) || max_distance < 0.0f) { return NULL; }
+
+    width_stride = (size_t)width * (size_t)height;
+    if ((size_t)height != 0 && width_stride / (size_t)height != (size_t)width) { return NULL; }
+    volume = width_stride * (size_t)depth;
+    if ((size_t)depth != 0 && volume / (size_t)depth != width_stride) { return NULL; }
+    if (volume > 0xffffffffu) { return NULL; } // nearest indices are unsigned ints
+
+    n = volume;
+    max_line = width > height ? (width > depth ? width : depth) : (height > depth ? height : depth);
+
+    texture = VX_MALLOC(vx_distance_texture_t, 1);
+    if (!texture) { goto error; }
+
+    texture->width = width;
+    texture->height = height;
+    texture->depth = depth;
+    texture->distances = VX_MALLOC(float, n);
+    texture->nearest = VX_MALLOC(unsigned int, n);
+    texture->safe_steps = VX_MALLOC(float, n);
+    if (!texture->distances || !texture->nearest || !texture->safe_steps) { goto error; }
+
+    vals = VX_MALLOC(double, n);
+    srcs = VX_MALLOC(size_t, n);
+    line_in = VX_MALLOC(double, max_line);
+    line_out = VX_MALLOC(double, max_line);
+    line_src_in = VX_MALLOC(size_t, max_line);
+    line_src_out = VX_MALLOC(size_t, max_line);
+    stack_c = VX_MALLOC(size_t, (max_line + 1));
+    stack_f = VX_MALLOC(double, (max_line + 1));
+    stack_z = VX_MALLOC(double, (max_line + 2));
+    if (!vals || !srcs || !line_in || !line_out || !line_src_in || !line_src_out ||
+        !stack_c || !stack_f || !stack_z) { goto error; }
+
+    max_distance_sq = (double)max_distance * (double)max_distance;
+    cx = (double)cell_size_x;
+    cy = (double)cell_size_y;
+    cz = (double)cell_size_z;
+    half_diagonal = 0.5 * sqrt(cx * cx + cy * cy + cz * cz);
+
+    // X axis: lines vary x, fixed y and z.  A non-zero alpha channel means
+    // the cell holds a surface and is a source at distance zero.
+    for (size_t z = 0; z < depth; ++z) {
+        for (size_t y = 0; y < height; ++y) {
+            size_t base = z * width_stride + y * (size_t)width;
+
+            for (size_t x = 0; x < width; ++x) {
+                size_t index = base + x;
+                unsigned int color = rgba8[index];
+
+                if (((color >> 24) & 0xffu) != 0) {
+                    line_in[x] = 0.0;
+                    line_src_in[x] = index;
+                } else {
+                    line_in[x] = VX_DISTANCE_INF;
+                    line_src_in[x] = 0;
+                }
+            }
+
+            vx__distance_transform_line(line_in, line_src_in, width, cx, max_distance_sq,
+                line_out, line_src_out, stack_c, stack_f, stack_z);
+
+            for (size_t x = 0; x < width; ++x) {
+                vals[base + x] = line_out[x];
+                srcs[base + x] = line_src_out[x];
+            }
+        }
+    }
+
+    // Y axis: lines vary y, fixed x and z.  Values coming from the X pass are
+    // already squared world distances.
+    for (size_t z = 0; z < depth; ++z) {
+        for (size_t x = 0; x < width; ++x) {
+            size_t base = z * width_stride + x;
+
+            for (size_t y = 0; y < height; ++y) {
+                size_t index = base + y * (size_t)width;
+
+                line_in[y] = vals[index];
+                line_src_in[y] = srcs[index];
+            }
+
+            vx__distance_transform_line(line_in, line_src_in, height, cy, max_distance_sq,
+                line_out, line_src_out, stack_c, stack_f, stack_z);
+
+            for (size_t y = 0; y < height; ++y) {
+                size_t index = base + y * (size_t)width;
+
+                vals[index] = line_out[y];
+                srcs[index] = line_src_out[y];
+            }
+        }
+    }
+
+    // Z axis: lines vary z, fixed x and y.
+    for (size_t y = 0; y < height; ++y) {
+        for (size_t x = 0; x < width; ++x) {
+            size_t base = y * (size_t)width + x;
+
+            for (size_t z = 0; z < depth; ++z) {
+                size_t index = base + z * width_stride;
+
+                line_in[z] = vals[index];
+                line_src_in[z] = srcs[index];
+            }
+
+            vx__distance_transform_line(line_in, line_src_in, depth, cz, max_distance_sq,
+                line_out, line_src_out, stack_c, stack_f, stack_z);
+
+            for (size_t z = 0; z < depth; ++z) {
+                size_t index = base + z * width_stride;
+
+                vals[index] = line_out[z];
+                srcs[index] = line_src_out[z];
+            }
+        }
+    }
+
+    for (size_t i = 0; i < n; ++i) {
+        double v = vals[i];
+
+        if (v <= max_distance_sq) {
+            double distance = sqrt(v);
+            double step = distance - half_diagonal;
+
+            texture->distances[i] = (float)distance;
+            texture->nearest[i] = (unsigned int)srcs[i];
+            texture->safe_steps[i] = (float)(step > 0.0 ? step : 0.0);
+        } else {
+            double step = (double)max_distance - half_diagonal;
+
+            texture->distances[i] = max_distance;
+            texture->nearest[i] = VX_DISTANCE_NO_SOURCE;
+            texture->safe_steps[i] = (float)(step > 0.0 ? step : 0.0);
+        }
+    }
+
+    VX_FREE(vals);
+    VX_FREE(srcs);
+    VX_FREE(line_in);
+    VX_FREE(line_out);
+    VX_FREE(line_src_in);
+    VX_FREE(line_src_out);
+    VX_FREE(stack_c);
+    VX_FREE(stack_f);
+    VX_FREE(stack_z);
+
+    return texture;
+
+error:
+    if (texture) {
+        VX_FREE(texture->distances);
+        VX_FREE(texture->nearest);
+        VX_FREE(texture->safe_steps);
+        VX_FREE(texture);
+    }
+    VX_FREE(vals);
+    VX_FREE(srcs);
+    VX_FREE(line_in);
+    VX_FREE(line_out);
+    VX_FREE(line_src_in);
+    VX_FREE(line_src_out);
+    VX_FREE(stack_c);
+    VX_FREE(stack_f);
+    VX_FREE(stack_z);
+    return NULL;
+}
+
+void vx_distance_texture_free(vx_distance_texture_t* texture)
+{
+    if (!texture) { return; }
+
+    VX_FREE(texture->distances);
+    VX_FREE(texture->nearest);
+    VX_FREE(texture->safe_steps);
+    VX_FREE(texture);
+}
+
+#undef VX_DISTANCE_INF
+#undef VX_DISTANCE_TIE_EPS
 
 #undef VOXELIZER_EPSILON
 #undef VOXELIZER_INDICES_SIZE
