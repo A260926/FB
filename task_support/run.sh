@@ -13,7 +13,7 @@ if [[ $mode == target ]]; then
   ${CXX:-c++} -std=c++11 -Iinclude task_support/probe.cpp .task-build/libhlsl2glsl.a -pthread -o .task-build/probe
 .task-build/probe
 ${CXX:-c++} -std=c++11 -I. -Iinclude -x c++ task_support/driver.c tests/bounded_recursion.cpp -x none .task-build/libhlsl2glsl.a -pthread -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp 2>/dev/null || mktemp .task-build/target-log.XXXXXX)
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

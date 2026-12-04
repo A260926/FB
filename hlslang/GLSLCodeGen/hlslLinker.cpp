@@ -701,8 +701,13 @@ EAttribSemantic HlslLinker::parseAttributeSemantic (const std::string &semantic)
 ///   The list of all functions
 /// \return
 ///   True if all functions are found in the funcList, false otherwise.
-bool HlslLinker::addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, std::vector<GlslFunction*> &funcList )
+bool HlslLinker::addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, std::vector<GlslFunction*> &funcList,
+                                     std::set<GlslFunction*>& expanded )
 {
+	if (!func || expanded.count(func))
+		return true;
+	expanded.insert(func);
+
 	const std::set<std::string> &cf = func->getCalledFunctions();
 
 	for (std::set<std::string>::const_iterator cit=cf.begin(); cit != cf.end(); cit++)
@@ -727,7 +732,7 @@ bool HlslLinker::addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, s
 		//add the function (if it's not there already) and recurse
 		if (std::find (funcSet.begin(), funcSet.end(), *it) == funcSet.end())
 			funcSet.push_back (*it);
-		addCalledFunctions( *it, funcSet, funcList); 
+		addCalledFunctions( *it, funcSet, funcList, expanded);
 	}
 
 	return true;
@@ -906,7 +911,8 @@ bool HlslLinker::buildFunctionLists(HlslCrossCompiler* comp, EShLanguage lang, c
 	//add all the called functions to the list
 	std::vector<GlslFunction*> functionsToSort;
 	functionsToSort.push_back (funcMain);
-	if (!addCalledFunctions (funcMain, functionsToSort, functionList))
+	std::set<GlslFunction*> expandedFunctions;
+	if (!addCalledFunctions (funcMain, functionsToSort, functionList, expandedFunctions))
 		infoSink.info << "Failed to resolve all called functions in the " << kShaderTypeNames[lang] << " shader\n";
 
 	if (!sortFunctionsTopologically (calledFunctions, functionsToSort))
@@ -1576,6 +1582,13 @@ bool HlslLinker::link(HlslCrossCompiler* compiler, const char* entryFunc, ETarge
 	emitLibraryFunctions (libFunctions, lang, usePrecision);
 	emitStructs(compiler);
 	emitGlobals (globalFunction, constants);
+
+	// Bounded recursive lowering runtime (frame stacks, state-machine
+	// dispatchers and trampoline prototypes).  Empty for the ordinary path,
+	// so ordinary output is byte-identical.
+	if (compiler->boundedRecursionActive)
+		shader << compiler->boundedPreamble;
+
 	EmitCalledFunctions (shader, calledFunctions);
 
 	
@@ -1595,6 +1608,11 @@ bool HlslLinker::link(HlslCrossCompiler* compiler, const char* entryFunc, ETarge
 	// Declare return value
 	const EGlslSymbolType retType = funcMain->getReturnType();
 	emitMainStart(compiler, retType, funcMain, m_Options, usePrecision, preamble, constants);
+
+	// Bounded recursion: reset all per-fragment frame bookkeeping before the
+	// entry runs so consecutive fragment executions cannot leak state.
+	if (compiler->boundedRecursionActive)
+		preamble << "    br_reset_fragment();\n";
 	
 
 	// Call the entry point
@@ -1668,6 +1686,13 @@ bool HlslLinker::link(HlslCrossCompiler* compiler, const char* entryFunc, ETarge
 
 	call << ");\n";
 
+	// Bounded recursion overflow: the lowered dispatchers stop and unwind;
+	// the fragment output is fixed to the mandated magenta color instead of
+	// the dummy values produced after the budget was exhausted.
+	if (compiler->boundedRecursionActive)
+	{
+		call << "    if (br_overflow) { gl_FragData[0] = vec4(1.0, 0.0, 1.0, 1.0); return; }\n";
+	}
 
 	// Entry point return value
 	if (!emitReturnValue(retType, funcMain, lang, varying, postamble))

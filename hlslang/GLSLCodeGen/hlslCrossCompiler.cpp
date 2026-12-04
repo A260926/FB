@@ -14,6 +14,7 @@ HlslCrossCompiler::HlslCrossCompiler(EShLanguage l)
 :	language(l)
 ,	m_ASTTransformed(false)
 ,	m_GlslProduced(false)
+,	boundedRecursionActive(false)
 {
 	linker = new HlslLinker(infoSink);
 }

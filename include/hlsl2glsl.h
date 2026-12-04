@@ -258,6 +258,24 @@ SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_Parse(
 	unsigned options);
 
 
+/// Parse a fragment material that may contain recursive helper functions and
+/// lower the reachable recursive call components into bounded frame stacks
+/// with iterative return continuations.  After this call succeeds, the handle
+/// is ready for the ordinary Hlsl2Glsl_Translate / Hlsl2Glsl_GetShader flow;
+/// the generated GLSL has an acyclic function-call graph and uses at most
+/// maxDepth simultaneously active lowered frames (1..64).  On failure the
+/// info log contains a positioned reason (including the call cycle for ordinary
+/// recursion misuse).  Non-recursive shaders behave exactly like
+/// Hlsl2Glsl_Parse.
+SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_ParseBoundedRecursion(
+	const ShHandle handle,
+	const char* shaderString,
+	int maxDepth,
+	ETargetVersion targetVersion,
+	Hlsl2Glsl_ParseCallbacks* callbacks,
+	unsigned options);
+
+
 
 /// After parsing a HLSL shader, do the final translation to GLSL.
 SH_IMPORT_EXPORT int C_DECL Hlsl2Glsl_Translate(

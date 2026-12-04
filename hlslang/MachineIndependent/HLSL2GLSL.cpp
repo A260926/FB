@@ -13,6 +13,7 @@
 
 #include "../GLSLCodeGen/hlslCrossCompiler.h"
 #include "../GLSLCodeGen/hlslLinker.h"
+#include "../GLSLCodeGen/boundedRecursion.h"
 
 #include "../Include/InitializeGlobals.h"
 #include "../Include/InitializeParseContext.h"
@@ -350,8 +351,22 @@ int C_DECL Hlsl2Glsl_Parse(
 		if (options & ETranslateOpIntermediate)
 			ir_output_tree(parseContext.treeRoot, parseContext.infoSink);
 
-		compiler->TransformAST (parseContext.treeRoot);
-		compiler->ProduceGLSL (parseContext.treeRoot, targetVersion, options);
+		// The ordinary path emits recursive GLSL functions and the linker's
+		// cycle walk cannot terminate on a call cycle.  Report the cycle
+		// cleanly here instead of crashing; the bounded API is the supported
+		// route for recursive materials.
+		std::string cycleDesc = BoundedRecursion::FindReachableCycle(parseContext.treeRoot);
+		if (!cycleDesc.empty())
+		{
+			parseContext.infoSink.info.prefix(EPrefixError);
+			parseContext.infoSink.info << cycleDesc << "\n";
+			success = false;
+		}
+		else
+		{
+			compiler->TransformAST (parseContext.treeRoot);
+			compiler->ProduceGLSL (parseContext.treeRoot, targetVersion, options);
+		}
    }
    else if (!success)
    {
@@ -379,6 +394,114 @@ int C_DECL Hlsl2Glsl_Parse(
    //
    // Throw away all the temporary memory used by the compilation process.
    //
+   GlobalPoolAllocator.pop();
+
+   return success ? 1 : 0;
+}
+
+
+int C_DECL Hlsl2Glsl_ParseBoundedRecursion(
+	const ShHandle handle,
+	const char* shaderString,
+	int maxDepth,
+	ETargetVersion targetVersion,
+	Hlsl2Glsl_ParseCallbacks* callbacks,
+	unsigned options)
+{
+   if (!InitThread())
+      return 0;
+
+   if (handle == 0)
+      return 0;
+
+   if (!BoundedRecursion::ValidMaxDepth(maxDepth))
+   {
+      HlslCrossCompiler* badCompiler = handle;
+      badCompiler->infoSink.info.erase();
+      badCompiler->infoSink.debug.erase();
+      badCompiler->infoSink.info.message(EPrefixError,
+         "Hlsl2Glsl_ParseBoundedRecursion: maxDepth must be in [1,64]");
+      return 0;
+   }
+
+   HlslCrossCompiler* compiler = handle;
+
+   GlobalPoolAllocator.push();
+   compiler->infoSink.info.erase();
+   compiler->infoSink.debug.erase();
+   compiler->boundedRecursionActive = false;
+   compiler->boundedPreamble.clear();
+   compiler->boundedUniformSymbolIds.clear();
+
+   if (!shaderString)
+      return 1;
+
+   TSymbolTable symbolTable(SymbolTables[compiler->getLanguage()]);
+
+   GenerateBuiltInSymbolTable(compiler->infoSink, &symbolTable, compiler->getLanguage());
+
+   TParseContext parseContext(symbolTable, compiler->getLanguage(), targetVersion, options, compiler->infoSink);
+
+   GlobalParseContext = &parseContext;
+
+   setInitialState();
+
+   bool success = true;
+
+   symbolTable.push();
+   if (!symbolTable.atGlobalLevel())
+      parseContext.infoSink.info.message(EPrefixInternalError, "Wrong symbol table level");
+
+
+   int ret = PaParseString(const_cast<char*>(shaderString), parseContext, callbacks);
+   if (ret)
+      success = false;
+
+   bool lowered = false;
+   if (success && parseContext.treeRoot)
+   {
+		TIntermAggregate* aggRoot = parseContext.treeRoot->getAsAggregate();
+		if (aggRoot && aggRoot->getOp() == EOpNull)
+			aggRoot->setOperator(EOpSequence);
+
+		if (options & ETranslateOpIntermediate)
+			ir_output_tree(parseContext.treeRoot, parseContext.infoSink);
+
+		// Typed AST is still alive here: resolve overload identity, find the
+		// recursive SCCs, and lower them into bounded frame-stack dispatchers.
+		// On failure a positioned diagnostic is already in the info sink and no
+		// partial GLSL object is produced.
+		if (!BoundedRecursion::Lower(compiler, parseContext.treeRoot, maxDepth))
+		{
+			success = false;
+		}
+		else
+		{
+			lowered = compiler->boundedRecursionActive;
+			compiler->TransformAST(parseContext.treeRoot);
+			compiler->ProduceGLSL(parseContext.treeRoot, targetVersion, options);
+			BoundedRecursion::AttachUniformReflection(compiler);
+		}
+   }
+   else if (!success)
+   {
+		if (parseContext.infoSink.info.IsEmpty())
+		{
+			parseContext.infoSink.info.prefix(EPrefixError);
+			parseContext.infoSink.info << parseContext.numErrors << " compilation errors.  No code generated.\n\n";
+		}
+		success = false;
+		if (options & ETranslateOpIntermediate)
+			ir_output_tree(parseContext.treeRoot, parseContext.infoSink);
+   }
+
+	(void)lowered;
+
+	ir_remove_tree(parseContext.treeRoot);
+
+   while (! symbolTable.atSharedBuiltInLevel())
+      symbolTable.pop();
+
    GlobalPoolAllocator.pop();
 
    return success ? 1 : 0;

@@ -54,7 +54,8 @@ private:
 	std::string stripSemanticModifier(const std::string &semantic, bool warn);
 	EAttribSemantic parseAttributeSemantic(const std::string &semantic);
 	
-	bool addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, std::vector<GlslFunction*> &funcList);
+	bool addCalledFunctions( GlslFunction *func, FunctionSet& funcSet, std::vector<GlslFunction*> &funcList,
+	                         std::set<GlslFunction*>& expanded );
 	void getAttributeName( GlslSymbolOrStructMemberBase const* symOrStructMember, std::string &outName, EAttribSemantic sem, int semanticOffset);
 	bool getArgumentData2( GlslSymbolOrStructMemberBase const* symOrStructMember,
 							   EClassifier c, std::string &outName, std::string &ctor, int &pad, int semanticOffset);

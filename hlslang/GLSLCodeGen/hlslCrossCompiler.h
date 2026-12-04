@@ -12,11 +12,14 @@
 #include "glslFunction.h"
 #include "glslStruct.h"
 
+#include <string>
+#include <vector>
+
 class HlslLinker;
 
 class HlslCrossCompiler
 {
-public:   
+public:
    HlslCrossCompiler(EShLanguage l);
    ~HlslCrossCompiler();
 
@@ -42,6 +45,15 @@ public:
 	std::vector<GlslStruct*> structList;
 	std::stringstream m_DeferredArrayInit;
 	std::stringstream m_DeferredMatrixInit;
+
+	// Bounded recursion lowering (see boundedRecursion.h).  When active,
+	// boundedPreamble is raw GLSL (frame stacks + iterative dispatchers)
+	// emitted verbatim by the linker before the called functions, and
+	// boundedUniformSymbolIds lists AST symbol ids of read-only uniforms
+	// referenced by lowered components for reflection sharing.
+	bool boundedRecursionActive;
+	std::string boundedPreamble;
+	std::vector<int> boundedUniformSymbolIds;
 };
 
 #endif //HLSL_CROSS_COMPILER_H

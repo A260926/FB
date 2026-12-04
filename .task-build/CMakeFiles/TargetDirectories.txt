@@ -1,0 +1,4 @@
+/Volumes/UserFBWorkspace/questions/FSA8A6F31C6C50U68534/attempts/20261204T175305339190Z/repo/.task-build/CMakeFiles/hlsl2glsl.dir
+/Volumes/UserFBWorkspace/questions/FSA8A6F31C6C50U68534/attempts/20261204T175305339190Z/repo/.task-build/CMakeFiles/baseline.dir
+/Volumes/UserFBWorkspace/questions/FSA8A6F31C6C50U68534/attempts/20261204T175305339190Z/repo/.task-build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSA8A6F31C6C50U68534/attempts/20261204T175305339190Z/repo/.task-build/CMakeFiles/rebuild_cache.dir
