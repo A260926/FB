@@ -737,6 +737,12 @@ that use the API provided by core.
   });
 
   $window.bind('hashchange.deck', function(event) {
+    // The legacy default instance may never have been initialized (pages that
+    // only use $.deck.create).  Its closure state is absent in that case and
+    // the instance-specific named-fragment routers own hash handling then.
+    if (!slides) {
+      return;
+    }
     if (event.originalEvent && event.originalEvent.newURL) {
       goByHash(event.originalEvent.newURL);
     }
@@ -750,4 +756,858 @@ that use the API provided by core.
       $container.scrollLeft(0).scrollTop(0);
     }
   });
+
+  /* =====================================================================
+     Multi-instance support: $.deck.create(root, options)
+
+     Each created controller owns a fully isolated deck rooted at the
+     supplied element: its own slide list, index, options clone, state
+     classes, ARIA, listeners and named-fragment routing.  The legacy
+     $.deck singleton above is untouched and keeps using document events
+     and the old '#slide-id' fragment form.
+     ===================================================================== */
+
+  var instanceRegistry = new Map(); // root element -> controller
+  var instanceIdIndex = {};        // stable root id -> controller
+  var activeInstance = null;       // controller that owns keyboard input
+  var instanceSeq = 0;
+  var instancePlugins = [];
+
+  /* Extensions (status, navigation, menu, ...) register an install hook
+     that receives the independent controller.  The hook runs once when
+     the instance finishes initializing. */
+  $.deck.registerInstancePlugin = function(plugin) {
+    if (plugin && typeof plugin.install === 'function') {
+      instancePlugins.push(plugin);
+    }
+    return $.deck;
+  };
+
+  /* Returns the controller currently owning keyboard input, if any. */
+  $.deck.getActiveInstance = function() {
+    return activeInstance || null;
+  };
+
+  /* Returns the live controller bound to a root element (or null). */
+  $.deck.getInstance = function(root) {
+    var el = root && root.jquery ? root[0] : root;
+    return (el && instanceRegistry.get(el)) || null;
+  };
+
+  /* Key specs may be a numeric keycode or an array of keycodes, matching
+     the legacy options.keys shape. */
+  function deckKeyMatches(which, keySpec) {
+    if (keySpec === undefined || keySpec === null) {
+      return false;
+    }
+    if ($.isArray(keySpec)) {
+      return $.inArray(which, keySpec) !== -1;
+    }
+    return which === keySpec;
+  }
+  $.deck.keyMatches = deckKeyMatches;
+
+  var editableSelector = [
+    'input', 'textarea', 'select', 'button', 'meter', 'progress',
+    '[contentEditable]'
+  ].join(', ');
+
+  function eventTargetIsEditable(target) {
+    if (!target || target.nodeType !== 1) {
+      return false;
+    }
+    try {
+      return $(target).closest(editableSelector).length > 0;
+    }
+    catch (e) {
+      return false;
+    }
+  }
+
+  function encodeFragmentValue(value) {
+    return encodeURIComponent(String(value));
+  }
+
+  function decodeFragmentValue(value) {
+    try {
+      return decodeURIComponent(value);
+    }
+    catch (e) {
+      return value;
+    }
+  }
+
+  function hashFragmentFromURL(url) {
+    if (url === undefined || url === null) {
+      return '';
+    }
+    var str = String(url);
+    var index = str.indexOf('#');
+    return index === -1 ? '' : str.slice(index);
+  }
+
+  /* Parses the instance fragment form:
+       #deck=<encoded root.id>&slide=<encoded local key>
+     Returns null for any other fragment (including the legacy #slide-id
+     form, which the default instance handles). */
+  function parseNamedFragment(hash) {
+    var raw = hashFragmentFromURL(hash);
+    if (raw.charAt(0) === '#') {
+      raw = raw.slice(1);
+    }
+    if (!raw || raw.indexOf('deck=') !== 0) {
+      return null;
+    }
+    var params = {};
+    $.each(raw.split('&'), function(i, pair) {
+      if (!pair) {
+        return;
+      }
+      var eq = pair.indexOf('=');
+      var key = eq === -1 ? pair : pair.slice(0, eq);
+      var value = eq === -1 ? '' : pair.slice(eq + 1);
+      params[decodeFragmentValue(key)] = decodeFragmentValue(value);
+    });
+    if (!params.deck) {
+      return null;
+    }
+    return { rootId: params.deck, slideKey: params.slide === undefined ? '' : params.slide };
+  }
+
+  function validateCreateRoot(root) {
+    var el = root && root.jquery ? root[0] : root;
+    if (!el || el.nodeType !== 1) {
+      throw new Error('$.deck.create: root must be a connected HTMLElement');
+    }
+    if (typeof el.id !== 'string' || el.id === '') {
+      throw new Error('$.deck.create: root must have a stable, non-empty id');
+    }
+    var doc = el.ownerDocument || document;
+    if (typeof el.isConnected === 'boolean' && !el.isConnected) {
+      throw new Error('$.deck.create: root "' + el.id + '" must be connected to the document');
+    }
+    if (doc.getElementById(el.id) !== el) {
+      throw new Error('$.deck.create: root id "' + el.id + '" must be unique in the document');
+    }
+    var sameId = doc.querySelectorAll('[id]');
+    var idCount = 0;
+    for (var i = 0; i < sameId.length; i++) {
+      if (sameId[i].id === el.id) {
+        ++idCount;
+      }
+    }
+    if (idCount !== 1) {
+      throw new Error('$.deck.create: root id "' + el.id + '" must be unique in the document');
+    }
+    return el;
+  }
+
+  function assertRootsAreIndependent(el) {
+    instanceRegistry.forEach(function(controller, existing) {
+      if (existing === el) {
+        return;
+      }
+      if (existing.contains(el) || el.contains(existing)) {
+        throw new Error('$.deck.create: deck roots must not be nested inside one another');
+      }
+    });
+  }
+
+  /* Enumerates slides strictly inside the supplied root.  Accepts the same
+     selector shapes as the legacy slide option (string, array, jQuery). */
+  function enumerateRootSlides(rootEl, selector) {
+    var nodes = [];
+    if (typeof selector === 'string') {
+      nodes = rootEl.querySelectorAll(selector);
+    }
+    else if ($.isArray(selector)) {
+      $.each(selector, function(i, item) {
+        if (typeof item === 'string') {
+          var found = rootEl.querySelectorAll(item);
+          for (var j = 0; j < found.length; j++) {
+            nodes.push(found[j]);
+          }
+        }
+        else if (item && item.nodeType === 1) {
+          nodes.push(item);
+        }
+        else if (item && item.jquery) {
+          $.each(item, function(k, node) {
+            nodes.push(node);
+          });
+        }
+      });
+    }
+    else if (selector && selector.jquery) {
+      nodes = selector.get();
+    }
+    else {
+      nodes = rootEl.querySelectorAll('.slide');
+    }
+    var result = [];
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i] && nodes[i].nodeType === 1) {
+        result.push(nodes[i]);
+      }
+    }
+    return result;
+  }
+
+  /* The local key for a page is data-deck-key when present, otherwise the
+     slide's id.  Returns null only for a completely keyless slide, which
+     initialization assigns an id to. */
+  function readProvidedKey(slideEl) {
+    var explicit = slideEl.getAttribute('data-deck-key');
+    if (explicit !== null && String(explicit).trim() !== '') {
+      return String(explicit).trim();
+    }
+    var id = slideEl.getAttribute('id');
+    if (id !== null && String(id).trim() !== '') {
+      return String(id).trim();
+    }
+    return null;
+  }
+
+  $.deck.create = function(root, options) {
+    var rootEl = validateCreateRoot(root);
+    var existing = instanceRegistry.get(rootEl);
+    if (existing && !existing.destroyed) {
+      // Repeated create on the same root returns the original controller;
+      // listeners are not rebound and progress is preserved.
+      return existing;
+    }
+    assertRootsAreIndependent(rootEl);
+    return createDeckController(rootEl, options);
+  };
+
+  function createDeckController(rootEl, overrides) {
+    var seq = ++instanceSeq;
+    var ns = '.deckinst' + seq;
+    var $root = $(rootEl);
+    var doc = rootEl.ownerDocument || document;
+    var $doc = $(doc);
+    var win = doc.defaultView || window;
+    var $win = $(win);
+
+    // Every instance gets its own deep clone of the defaults plus overrides,
+    // so two instances sharing one options object cannot mutate each other.
+    var options = $.extend(true, {}, $.deck.defaults);
+    if (overrides && $.isPlainObject(overrides)) {
+      $.extend(true, options, overrides);
+    }
+
+    var slideEls = [];
+    var slides = [];
+    var keyIndex = {};
+    var idIndex = {};
+    var currentIndex = 0;
+    var ready = false;
+    var destroyed = false;
+    var initToken = 0;
+    var initTimer = null;
+    var pluginsInstalled = false;
+
+    var controller = {
+      go: function(indexOrKey) { return goTo(indexOrKey); },
+      next: function() { goTo(currentIndex + 1); },
+      prev: function() { goTo(currentIndex - 1); },
+      getSlide: function(index) { return getSlide(index); },
+      getSlides: function() { return slides; },
+      getTopLevelSlides: function() { return getTopLevelSlides(); },
+      getOptions: function() { return options; },
+      showMenu: function() { fallbackShowMenu(); },
+      hideMenu: function() { fallbackHideMenu(); },
+      toggleMenu: function() { fallbackToggleMenu(); },
+      destroy: function() { destroyInstance(); },
+
+      // Internal surface used by the migrated extensions and diagnostics.
+      _root: rootEl,
+      _doc: doc,
+      _win: win,
+      _$root: $root,
+      _ns: ns,
+      _seq: seq,
+      _keyForIndex: function(index) { return keyForIndex(index); },
+      _keyEventAllowed: function(event) { return keyEventAllowed(event); },
+      _claimActive: function() { setActiveInstance(controller); },
+      _isDestroyed: function() { return destroyed; },
+      _isReady: function() { return ready; }
+    };
+
+    /* ---- Validation: everything below runs only after this passes and
+       before any DOM mutation or listener binding. ---- */
+    slideEls = enumerateRootSlides(rootEl, options.selectors && options.selectors.slides);
+    var seenKeys = {};
+    $.each(slideEls, function(i, el) {
+      var key = readProvidedKey(el);
+      if (key !== null) {
+        if (Object.prototype.hasOwnProperty.call(seenKeys, key)) {
+          throw new Error('$.deck.create: duplicate deck key "' + key +
+            '" within root #' + rootEl.id);
+        }
+        seenKeys[key] = true;
+      }
+    });
+
+    instanceRegistry.set(rootEl, controller);
+    instanceIdIndex[rootEl.id] = controller;
+
+    /* Click or focus entering this root makes it the keyboard-active
+       instance.  Programmatic go() never calls this. */
+    $root.on('click' + ns + ' focusin' + ns, function() {
+      if (!destroyed) {
+        setActiveInstance(controller);
+      }
+    });
+
+    /* One gated document key handler per instance; only the active
+       instance acts, and the legacy editable-field protection applies. */
+    $doc.on('keydown' + ns, function(event) {
+      if (!keyEventAllowed(event)) {
+        return;
+      }
+      var which = event.which;
+      if (deckKeyMatches(which, options.keys.next)) {
+        controller.next();
+        event.preventDefault();
+      }
+      else if (deckKeyMatches(which, options.keys.previous)) {
+        controller.prev();
+        event.preventDefault();
+      }
+    });
+
+    /* Own named-fragment router for this root. */
+    $win.on('hashchange' + ns, function(event) {
+      if (destroyed) {
+        return;
+      }
+      var newURL = event.originalEvent && event.originalEvent.newURL;
+      var hash = newURL ? hashFragmentFromURL(newURL) : hashFragmentFromURL(win.location.hash);
+      routeFragmentHash(hash);
+    });
+
+    startInit();
+
+    return controller;
+
+    /* ---- lifecycle ---- */
+
+    function setActiveInstance(target) {
+      activeInstance = target;
+    }
+
+    function keyEventAllowed(event) {
+      if (destroyed || !ready || activeInstance !== controller) {
+        return false;
+      }
+      if (event.altKey) {
+        // NB: browsers use ALT+arrow to navigate history
+        return false;
+      }
+      if (eventTargetIsEditable(event.target)) {
+        return false;
+      }
+      return true;
+    }
+
+    function startInit() {
+      var token = ++initToken;
+      var beforeEvent = $.Event(events.beforeInitialize);
+      beforeEvent.locks = 0;
+      beforeEvent.done = $.noop;
+      beforeEvent.lockInit = function() {
+        ++beforeEvent.locks;
+      };
+      beforeEvent.releaseInit = function() {
+        beforeEvent.locks = Math.max(0, beforeEvent.locks - 1);
+        if (beforeEvent.locks === 0) {
+          finishInit(token);
+        }
+      };
+
+      if (initTimer) {
+        clearTimeout(initTimer);
+      }
+      initTimer = win.setTimeout(function() {
+        initTimer = null;
+        if (destroyed || token !== initToken) {
+          return;
+        }
+        if (beforeEvent.locks) {
+          if (win.console && win.console.warn) {
+            win.console.warn('Something locked deck initialization without ' +
+              'releasing it before the timeout. Proceeding with ' +
+              'initialization anyway.');
+          }
+          beforeEvent.locks = 0;
+          finishInit(token);
+        }
+      }, options.initLockTimeout);
+
+      // Hide the deck while states are applied to kill transitions.
+      $root.addClass(options.classes.loading);
+
+      // Populate before the beforeInit event so handlers can inspect slides.
+      populateSlides();
+
+      beforeEvent.done = function() {
+        finishInit(token);
+      };
+
+      emitRootEvent(beforeEvent);
+      if (beforeEvent.locks === 0) {
+        finishInit(token);
+      }
+    }
+
+    function finishInit(token) {
+      // A destroyed controller or a superseded init (destroy + recreate on
+      // the same root) must never finish setup on the shared DOM.
+      if (destroyed || token !== initToken || ready) {
+        return;
+      }
+      ready = true;
+      if (initTimer) {
+        clearTimeout(initTimer);
+        initTimer = null;
+      }
+
+      populateSlides();
+      assignSlideIds();
+      buildKeyMaps();
+      bindTouchEvents();
+
+      $root.scrollLeft(0).scrollTop(0);
+
+      if (slides.length) {
+        updateStates();
+        addContainerHashClass(getSlide(0));
+      }
+
+      $root.removeClass(options.classes.loading);
+
+      // Notify instance listeners attached to the owning root.  This is
+      // triggerHandler (no simulated bubbling) so these events never reach
+      // the document-level legacy default-instance handlers.
+      emitRootEvent(events.initialize);
+
+      installPlugins();
+
+      // Direct open of a named fragment for this root.
+      routeFragmentHash(hashFragmentFromURL(win.location.hash));
+    }
+
+    function populateSlides() {
+      slideEls = enumerateRootSlides(rootEl, options.selectors && options.selectors.slides);
+      slides = $.map(slideEls, function(el) {
+        return $(el);
+      });
+    }
+
+    /* deck.js assigns ids to slides that lack one.  Instance auto-ids are
+       namespaced by the stable root id so two roots never collide. */
+    function assignSlideIds() {
+      $.each(slides, function(i, $slide) {
+        var el = $slide[0];
+        var currentId = el.getAttribute('id');
+        var previouslyAssigned = $slide.data('deckInstanceAssignedId') === currentId;
+        if (!currentId || previouslyAssigned) {
+          var candidate = options.hashPrefix + rootEl.id + '-' + i;
+          var suffix = 0;
+          while (doc.getElementById(candidate) && doc.getElementById(candidate) !== el) {
+            candidate = options.hashPrefix + rootEl.id + '-' + i + '-auto-' + (++suffix);
+          }
+          el.setAttribute('id', candidate);
+          $slide.data('deckInstanceAssignedId', candidate);
+        }
+      });
+    }
+
+    function buildKeyMaps() {
+      keyIndex = {};
+      idIndex = {};
+      $.each(slides, function(i, $slide) {
+        var key = readProvidedKey($slide[0]);
+        if (key === null) {
+          key = options.hashPrefix + i;
+        }
+        keyIndex[key] = i;
+        var id = $slide.attr('id');
+        if (id) {
+          idIndex[id] = i;
+        }
+      });
+    }
+
+    function keyForIndex(index) {
+      var $slide = getSlide(index);
+      if (!$slide) {
+        return null;
+      }
+      var key = readProvidedKey($slide[0]);
+      return key === null ? null : key;
+    }
+
+    /* ---- state rendering (all scoped to this root) ---- */
+
+    function updateContainerState() {
+      var oldIndex = $root.data('onSlide');
+      $root.removeClass(options.classes.onPrefix + oldIndex);
+      $root.addClass(options.classes.onPrefix + currentIndex);
+      $root.data('onSlide', currentIndex);
+    }
+
+    function updateChildCurrent() {
+      var $oldCurrent = $root.find('.' + options.classes.current);
+      var $oldParents = $oldCurrent.parentsUntil(rootEl);
+      var $newCurrent = slides[currentIndex];
+      var $newParents = $newCurrent.parentsUntil(rootEl);
+      $oldParents.removeClass(options.classes.childCurrent);
+      $newParents.addClass(options.classes.childCurrent);
+    }
+
+    function removeOldSlideStates() {
+      var $all = $();
+      $.each(slides, function(i, $slide) {
+        $all = $all.add($slide);
+      });
+      $all.removeClass([
+        options.classes.before,
+        options.classes.previous,
+        options.classes.current,
+        options.classes.next,
+        options.classes.after
+      ].join(' '));
+    }
+
+    function addNewSlideStates() {
+      slides[currentIndex].addClass(options.classes.current);
+      if (currentIndex > 0) {
+        slides[currentIndex - 1].addClass(options.classes.previous);
+      }
+      if (currentIndex + 1 < slides.length) {
+        slides[currentIndex + 1].addClass(options.classes.next);
+      }
+      if (currentIndex > 1) {
+        $.each(slides.slice(0, currentIndex - 1), function(i, $slide) {
+          $slide.addClass(options.classes.before);
+        });
+      }
+      if (currentIndex + 2 < slides.length) {
+        $.each(slides.slice(currentIndex + 2), function(i, $slide) {
+          $slide.addClass(options.classes.after);
+        });
+      }
+    }
+
+    function setAriaHiddens() {
+      $.each(slides, function(i, $slide) {
+        var isSub = $slide.closest('.' + options.classes.childCurrent).length;
+        var isBefore = $slide.hasClass(options.classes.before) && !isSub;
+        var isPrevious = $slide.hasClass(options.classes.previous) && !isSub;
+        var isNext = $slide.hasClass(options.classes.next);
+        var isAfter = $slide.hasClass(options.classes.after);
+        var ariaHiddenValue = isBefore || isPrevious || isNext || isAfter;
+        $slide.attr('aria-hidden', ariaHiddenValue);
+      });
+    }
+
+    function updateStates() {
+      updateContainerState();
+      updateChildCurrent();
+      removeOldSlideStates();
+      addNewSlideStates();
+      if (options.setAriaHiddens) {
+        setAriaHiddens();
+      }
+    }
+
+    function addContainerHashClass($slide) {
+      var id = $slide ? $slide.attr('id') : null;
+      if (id) {
+        $root.addClass(options.classes.onPrefix + id);
+      }
+    }
+
+    function removeContainerHashClass($slide) {
+      var id = $slide ? $slide.attr('id') : null;
+      if (id) {
+        $root.removeClass(options.classes.onPrefix + id);
+      }
+    }
+
+    /* ---- touch (scoped to the root) ---- */
+
+    function bindTouchEvents() {
+      var startTouch;
+      var direction = options.touch.swipeDirection;
+      var tolerance = options.touch.swipeTolerance;
+      var listenToHorizontal = ({ both: true, horizontal: true })[direction];
+      var listenToVertical = ({ both: true, vertical: true })[direction];
+
+      $root.off('touchstart' + ns + ' touchmove' + ns + ' touchend' + ns);
+
+      $root.on('touchstart' + ns, function(event) {
+        if (destroyed) {
+          return;
+        }
+        var touches = event.originalEvent && event.originalEvent.targetTouches;
+        if (!startTouch && touches && touches[0]) {
+          startTouch = $.extend({}, touches[0]);
+        }
+      });
+
+      $root.on('touchmove' + ns, function(event) {
+        if (destroyed) {
+          return;
+        }
+        var oe = event.originalEvent;
+        if (!oe || !oe.changedTouches) {
+          return;
+        }
+        $.each(oe.changedTouches, function(i, touch) {
+          if (!startTouch || touch.identifier !== startTouch.identifier) {
+            return true;
+          }
+          var xDistance = touch.screenX - startTouch.screenX;
+          var yDistance = touch.screenY - startTouch.screenY;
+          var leftToRight = xDistance > tolerance && listenToHorizontal;
+          var rightToLeft = xDistance < -tolerance && listenToHorizontal;
+          var topToBottom = yDistance > tolerance && listenToVertical;
+          var bottomToTop = yDistance < -tolerance && listenToVertical;
+
+          if (leftToRight || topToBottom) {
+            controller.prev();
+            startTouch = undefined;
+          }
+          else if (rightToLeft || bottomToTop) {
+            controller.next();
+            startTouch = undefined;
+          }
+          return false;
+        });
+
+        if (listenToVertical) {
+          event.preventDefault();
+        }
+      });
+
+      $root.on('touchend' + ns, function(event) {
+        if (destroyed) {
+          return;
+        }
+        var oe = event.originalEvent;
+        if (!oe || !oe.changedTouches) {
+          return;
+        }
+        $.each(oe.changedTouches, function(i, touch) {
+          if (startTouch && touch.identifier === startTouch.identifier) {
+            startTouch = undefined;
+          }
+        });
+      });
+    }
+
+    /* ---- navigation ---- */
+
+    function getSlide(index) {
+      if (typeof index === 'undefined') {
+        index = currentIndex;
+      }
+      if (typeof index === 'number' && index >= 0 && index < slides.length) {
+        return slides[index];
+      }
+      return null;
+    }
+
+    function getTopLevelSlides() {
+      var topLevelSlides = [];
+      var slideSelector = options.selectors.slides;
+      $.each(slides, function(i, $slide) {
+        if ($slide.parentsUntil(rootEl, slideSelector).length === 0) {
+          topLevelSlides.push($slide);
+        }
+      });
+      return topLevelSlides;
+    }
+
+    function emitRootEvent(eventOrName, args) {
+      $root.triggerHandler(eventOrName, args);
+    }
+
+    function goTo(indexOrKey) {
+      if (destroyed) {
+        return;
+      }
+      var index;
+
+      if (typeof indexOrKey === 'number' && indexOrKey >= 0 && indexOrKey < slides.length) {
+        index = indexOrKey;
+      }
+      else if (typeof indexOrKey === 'string') {
+        if (Object.prototype.hasOwnProperty.call(keyIndex, indexOrKey)) {
+          index = keyIndex[indexOrKey];
+        }
+        else if (Object.prototype.hasOwnProperty.call(idIndex, indexOrKey)) {
+          index = idIndex[indexOrKey];
+        }
+      }
+      if (typeof index === 'undefined') {
+        return;
+      }
+
+      var beforeChangeEvent = $.Event(events.beforeChange);
+      emitRootEvent(beforeChangeEvent, [currentIndex, index]);
+      if (beforeChangeEvent.isDefaultPrevented()) {
+        return;
+      }
+
+      // deck.change keeps the original timing: it fires with the old and new
+      // indices BEFORE currentIndex is committed and states are updated.
+      emitRootEvent(events.change, [currentIndex, index]);
+
+      removeContainerHashClass(getSlide(currentIndex));
+      writeNamedFragment(index);
+      addContainerHashClass(getSlide(index));
+
+      currentIndex = index;
+      updateStates();
+    }
+
+    function writeNamedFragment(toIndex) {
+      var key = keyForIndex(toIndex);
+      if (key === null) {
+        return;
+      }
+      var hash = '#deck=' + encodeFragmentValue(rootEl.id) +
+        '&slide=' + encodeFragmentValue(key);
+      var base = String(win.location.href).replace(/#.*/, '');
+      var url = base + hash;
+      try {
+        if (typeof Modernizr !== 'undefined' && Modernizr.history &&
+            win.history && typeof win.history.replaceState === 'function') {
+          win.history.replaceState({}, '', url);
+        }
+        else {
+          win.location.hash = hash;
+        }
+      }
+      catch (e) {
+        try {
+          win.location.hash = hash;
+        }
+        catch (e2) {
+          // Fragment writing is best-effort; navigation state is already set.
+        }
+      }
+    }
+
+    /* Routes a named fragment to this instance.  Unknown roots/keys return
+       false without touching position or keyboard ownership.  A valid
+       fragment claims the active instance but never moves DOM focus. */
+    function routeFragmentHash(hash) {
+      var parsed = parseNamedFragment(hash);
+      if (!parsed || parsed.rootId !== rootEl.id) {
+        return false;
+      }
+      var index;
+      if (Object.prototype.hasOwnProperty.call(keyIndex, parsed.slideKey)) {
+        index = keyIndex[parsed.slideKey];
+      }
+      else if (Object.prototype.hasOwnProperty.call(idIndex, parsed.slideKey)) {
+        index = idIndex[parsed.slideKey];
+      }
+      if (typeof index === 'undefined') {
+        return false;
+      }
+      setActiveInstance(controller);
+      if (index !== currentIndex) {
+        goTo(index);
+      }
+      return true;
+    }
+
+    function installPlugins() {
+      if (pluginsInstalled) {
+        return;
+      }
+      pluginsInstalled = true;
+      $.each(instancePlugins, function(i, plugin) {
+        plugin.install(controller);
+      });
+    }
+
+    /* Core fallback menu behavior; the menu extension replaces these with
+       the full implementation when loaded. */
+    function menuClass() {
+      return options.classes.menu || 'deck-menu';
+    }
+
+    function fallbackShowMenu() {
+      if ($root.hasClass(menuClass())) {
+        return;
+      }
+      $root.addClass([options.classes.loading, menuClass()].join(' '));
+      win.setTimeout(function() {
+        if (!destroyed) {
+          $root.removeClass(options.classes.loading);
+        }
+      }, 0);
+    }
+
+    function fallbackHideMenu() {
+      if (!$root.hasClass(menuClass())) {
+        return;
+      }
+      $root.removeClass(menuClass());
+      $root.addClass(options.classes.loading);
+      win.setTimeout(function() {
+        if (!destroyed) {
+          $root.removeClass(options.classes.loading);
+        }
+      }, 0);
+    }
+
+    function fallbackToggleMenu() {
+      if ($root.hasClass(menuClass())) {
+        fallbackHideMenu();
+      }
+      else {
+        fallbackShowMenu();
+      }
+    }
+
+    function destroyInstance() {
+      if (destroyed) {
+        return;
+      }
+      destroyed = true;
+      // Invalidate any in-flight locked/timed initialization of this controller.
+      initToken++;
+      if (initTimer) {
+        clearTimeout(initTimer);
+        initTimer = null;
+      }
+
+      // Release every listener carrying this controller's unique namespace,
+      // on the root, its descendants (buttons/slides/controls), document
+      // (keys) and window (hash).  Other instances use different namespaces.
+      $root.find('*').addBack().off(ns);
+      $doc.off(ns);
+      $win.off(ns);
+
+      $root.removeClass(options.classes.loading);
+      if (activeInstance === controller) {
+        activeInstance = null;
+      }
+      if (instanceRegistry.get(rootEl) === controller) {
+        instanceRegistry.delete(rootEl);
+      }
+      if (instanceIdIndex[rootEl.id] === controller) {
+        delete instanceIdIndex[rootEl.id];
+      }
+      pluginsInstalled = false;
+    }
+  }
 })(jQuery);

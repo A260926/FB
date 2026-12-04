@@ -25,6 +25,49 @@ Unit tests are written with [Jasmine](http://jasmine.github.io/) and [jasmine-jq
 
 deck.js has been tested with jQuery 1.6+ and works in IE7+, Chrome, FF, Safari, and Opera. The more capable browsers receive greater enhancements, but a basic cutaway slideshow will work for all browsers listed above. Please don't give your presentations in IE6.
 
+## Multiple decks on one page (`$.deck.create`)
+
+For pages that need two or more independent presentations side by side,
+use `$.deck.create(root, options)`. `root` must be a connected
+HTMLElement with a stable, unique `id`; roots must not be nested. The
+same root passed to `create` again returns the original controller
+(no rebinding, no progress reset).
+
+```js
+var a = $.deck.create(document.getElementById('deck-a'), { countNested: false });
+var b = $.deck.create(document.getElementById('deck-b'), { countNested: false });
+a.next();
+b.toggleMenu();
+```
+
+Each controller exposes `go`, `next`, `prev`, `getSlide`, `getSlides`,
+`getTopLevelSlides`, `getOptions`, `showMenu`, `hideMenu`, `toggleMenu`
+and `destroy`, with the same return types as the legacy `$.deck` methods.
+Every instance only enumerates slides inside its own root and only touches
+its own state classes, ARIA, status, navigation buttons and menu. Pages
+identify themselves with `data-deck-key` (falling back to the slide `id`);
+keys must be non-empty and unique within an instance, but the same local
+keys may be reused by different instances.
+
+Navigation links use the scoped fragment form
+`#deck=<encodeURIComponent(root.id)>&slide=<encodeURIComponent(localKey)>`.
+Opening such a fragment, or using browser back/forward, only drives the
+matching instance. Clicking or focusing a deck makes it the keyboard-active
+instance for arrow keys and the `m` menu shortcut; typing in inputs keeps
+the original editable-field protection. Instance `deck.beforeInit`,
+`deck.init`, `deck.beforeChange` and `deck.change` events fire on the
+owning root with the original parameters and cancelable timing, and do not
+bubble to the legacy document events. Pages that never call `create` keep
+using the original `$.deck` singleton and document events unchanged.
+
+A side-by-side example lives in `examples/two-decks.html`. The Node/jsdom
+integration suite is `tools/run-instances.cjs` (exporting `run()`), driven
+by the support entry point:
+
+```sh
+NODE_PATH=.support-env/node_modules node tools/check-instances.cjs
+```
+
 For any questions or general discussion about deck.js please direct your attention to the [mailing list](http://groups.google.com/group/deckjs) (uses Google groups.)  If you would like to report a bug, please see the [issues page](https://github.com/imakewebthings/deck.js/issues).
 
 ## Printing

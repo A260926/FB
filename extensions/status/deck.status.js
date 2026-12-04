@@ -104,5 +104,74 @@ This module adds a (current)/(total) style status indicator to the deck.
     setTotalSlideNumber();
   });
   $document.bind('deck.change', updateCurrent);
-})(jQuery, 'deck');
+
+  /*
+  Multi-instance support: when a deck is created with $.deck.create(root,
+  options), the core invokes this install hook with the independent
+  controller.  All control selectors are resolved inside the owning root and
+  only that instance's status elements are updated.
+  */
+  if ($.deck.registerInstancePlugin) {
+    $.deck.registerInstancePlugin({
+      name: 'status',
+      install: function(inst) {
+        var options = inst.getOptions();
+        var $root = inst._$root;
+        var ns = inst._ns;
+        var rootCounter = 0;
+
+        var updateInstanceCurrent = function(event, from, to) {
+          var currentSlideNumber = to + 1;
+          if (!options.countNested) {
+            var $currentSlide = inst.getSlide(to);
+            currentSlideNumber = $currentSlide ? $currentSlide.data('rootSlide') : to + 1;
+          }
+          $root.find(options.selectors.statusCurrent).text(currentSlideNumber);
+        };
+
+        var markRootSlides = function() {
+          var slideTest = $.map([
+            options.classes.before,
+            options.classes.previous,
+            options.classes.current,
+            options.classes.next,
+            options.classes.after
+          ], function(el) {
+            return '.' + el;
+          }).join(', ');
+
+          rootCounter = 0;
+          $.each(inst.getSlides(), function(i, $slide) {
+            var $parentSlides = $slide.parentsUntil(inst._root, slideTest);
+
+            if ($parentSlides.length) {
+              $slide.data('rootSlide', $parentSlides.last().data('rootSlide'));
+            }
+            else {
+              ++rootCounter;
+              $slide.data('rootSlide', rootCounter);
+            }
+          });
+        };
+
+        var setTotalSlideNumber = function() {
+          if (options.countNested) {
+            $root.find(options.selectors.statusTotal).text(inst.getSlides().length);
+          }
+          else {
+            $root.find(options.selectors.statusTotal).text(rootCounter);
+          }
+        };
+
+        markRootSlides();
+        updateInstanceCurrent(null, 0, 0);
+        setTotalSlideNumber();
+
+        $root.on('deck.change' + ns, function(event, from, to) {
+          updateInstanceCurrent(event, from, to);
+        });
+      }
+    });
+  }
+})(jQuery);
 

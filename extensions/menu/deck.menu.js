@@ -222,4 +222,175 @@ on the deck container.
       $container.scrollTop(containerScroll + slideTop);
     }
   });
+
+  /*
+  Multi-instance support: the menu state class, shortcut key, double-tap
+  and slide selection are all scoped to the controller's own root.  Menu
+  item activation goes through the instance controller, so the URL is
+  written with that instance's named fragment.
+  */
+  if ($.deck.registerInstancePlugin) {
+    $.deck.registerInstancePlugin({
+      name: 'menu',
+      install: function(inst) {
+        var options = inst.getOptions();
+        var $root = inst._$root;
+        var ns = inst._ns;
+        var $doc = $(inst._doc || document);
+        var win = inst._win || window;
+        var rootSlides = [];
+
+        var populateRootSlidesArray = function() {
+          var slideTest = $.map([
+            options.classes.before,
+            options.classes.previous,
+            options.classes.current,
+            options.classes.next,
+            options.classes.after
+          ], function(el, i) {
+            return '.' + el;
+          }).join(', ');
+
+          rootSlides = [];
+          $.each(inst.getSlides(), function(i, $slide) {
+            var $parentSlides = $slide.parentsUntil(inst._root, slideTest);
+            if (!$parentSlides.length) {
+              rootSlides.push($slide);
+            }
+          });
+        };
+
+        var showMenu = function() {
+          if ($root.hasClass(options.classes.menu)) {
+            return;
+          }
+
+          // Hide through loading class to short-circuit transitions (perf)
+          $root.addClass([
+            options.classes.loading,
+            options.classes.menu
+          ].join(' '));
+
+          if (Modernizr.csstransforms) {
+            $.each(rootSlides, function(i, $slide) {
+              $slide.data('oldStyle', $slide.attr('style'));
+              $slide.css({
+                'position': 'absolute',
+                'left': ((i % 4) * 25) + '%',
+                'top': (Math.floor(i / 4) * 25) + '%'
+              });
+            });
+          }
+
+          win.setTimeout(function() {
+            if (inst._isDestroyed()) {
+              return;
+            }
+            $root.removeClass(options.classes.loading);
+            var $current = inst.getSlide();
+            if ($current) {
+              $root.scrollTop($current.position().top);
+            }
+          }, 0);
+        };
+
+        var hideMenu = function() {
+          if (!$root.hasClass(options.classes.menu)) {
+            return;
+          }
+
+          $root.removeClass(options.classes.menu);
+          $root.addClass(options.classes.loading);
+
+          if (Modernizr.csstransforms) {
+            $.each(rootSlides, function(i, $slide) {
+              var oldStyle = $slide.data('oldStyle');
+              $slide.attr('style', oldStyle ? oldStyle : '');
+            });
+          }
+
+          win.setTimeout(function() {
+            if (inst._isDestroyed()) {
+              return;
+            }
+            $root.removeClass(options.classes.loading);
+            $root.scrollTop(0);
+          }, 0);
+        };
+
+        var toggleMenu = function() {
+          if ($root.hasClass(options.classes.menu)) {
+            hideMenu();
+          }
+          else {
+            showMenu();
+          }
+        };
+
+        // Replace the core fallback methods with the full menu behavior.
+        inst.showMenu = showMenu;
+        inst.hideMenu = hideMenu;
+        inst.toggleMenu = toggleMenu;
+
+        $doc.on('keydown' + ns, function(event) {
+          if (!inst._keyEventAllowed(event)) {
+            return;
+          }
+          var isMenuKey = $.deck.keyMatches(event.which, options.keys.menu);
+          if (isMenuKey && !event.ctrlKey) {
+            toggleMenu();
+            event.preventDefault();
+          }
+        });
+
+        var touchEndTime = 0;
+        var currentSlide;
+        $root.on('touchstart' + ns, function() {
+          currentSlide = inst.getSlide();
+        });
+        $root.on('touchend' + ns, function(event) {
+          if (inst._isDestroyed()) {
+            return;
+          }
+          var now = Date.now();
+          var isDoubletap = now - touchEndTime < options.touch.doubletapWindow;
+
+          // Ignore this touch event if it caused a nav change (swipe)
+          if (currentSlide !== inst.getSlide()) {
+            return;
+          }
+          if (isDoubletap) {
+            toggleMenu();
+            event.preventDefault();
+          }
+          touchEndTime = now;
+        });
+
+        $.each(inst.getSlides(), function(i, $slide) {
+          $slide.on('click' + ns, function(event) {
+            if (!$root.hasClass(options.classes.menu)) {
+              return;
+            }
+            // The click itself claims keyboard ownership for this root.
+            inst._claimActive();
+            inst.go(i);
+            inst.hideMenu();
+            event.stopPropagation();
+            event.preventDefault();
+          });
+        });
+
+        $root.on('deck.change' + ns, function(event, from, to) {
+          if ($root.hasClass(options.classes.menu)) {
+            var containerScroll = $root.scrollTop();
+            var $target = inst.getSlide(to);
+            var slideTop = $target ? $target.position().top : 0;
+            $root.scrollTop(containerScroll + slideTop);
+          }
+        });
+
+        populateRootSlidesArray();
+      }
+    });
+  }
 })(jQuery);

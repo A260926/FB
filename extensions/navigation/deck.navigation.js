@@ -90,5 +90,61 @@ This module adds clickable previous and next links to the deck.
   });
 
   $document.bind('deck.change', updateButtons);
+
+  /*
+  Multi-instance support: navigation buttons are resolved inside the owning
+  root and their hrefs use the instance named fragment form
+  '#deck=<encoded root.id>&slide=<encoded local key>'.
+  */
+  if ($.deck.registerInstancePlugin) {
+    $.deck.registerInstancePlugin({
+      name: 'navigation',
+      install: function(inst) {
+        var options = inst.getOptions();
+        var $root = inst._$root;
+        var ns = inst._ns;
+        var win = inst._win || window;
+        var $prevButton = $root.find(options.selectors.previousLink);
+        var $nextButton = $root.find(options.selectors.nextLink);
+
+        var fragmentHref = function(index) {
+          var hrefBase = String(win.location.href).replace(/#.*/, '');
+          var key = inst._keyForIndex(index);
+          if (key === null || key === undefined) {
+            return hrefBase + '#';
+          }
+          return hrefBase + '#deck=' + encodeURIComponent(inst._root.id) +
+            '&slide=' + encodeURIComponent(key);
+        };
+
+        var updateInstanceButtons = function(event, from, to) {
+          var lastIndex = inst.getSlides().length - 1;
+
+          $prevButton.toggleClass(options.classes.navDisabled, to === 0);
+          $prevButton.attr('aria-disabled', to === 0 ? 'true' : 'false');
+          $prevButton.attr('href', fragmentHref(to - 1));
+
+          $nextButton.toggleClass(options.classes.navDisabled, to === lastIndex);
+          $nextButton.attr('aria-disabled', to === lastIndex ? 'true' : 'false');
+          $nextButton.attr('href', fragmentHref(to + 1));
+        };
+
+        $prevButton.on('click' + ns, function(event) {
+          inst.prev();
+          event.preventDefault();
+        });
+        $nextButton.on('click' + ns, function(event) {
+          inst.next();
+          event.preventDefault();
+        });
+
+        $root.on('deck.change' + ns, function(event, from, to) {
+          updateInstanceButtons(event, from, to);
+        });
+
+        updateInstanceButtons(null, 0, 0);
+      }
+    });
+  }
 })(jQuery);
 
