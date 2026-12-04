@@ -617,8 +617,14 @@ type idToken struct {
 }
 
 type claimSource struct {
-	Endpoint    string `json:"endpoint"`
+	// Endpoint is the URL of the distributed claims endpoint.
+	Endpoint string `json:"endpoint"`
+	// AccessToken is an optional bearer token used to authenticate to Endpoint.
 	AccessToken string `json:"access_token"`
+	// JWT is a signed JWT containing the aggregated claims, embedded directly
+	// in the _claim_sources entry. Per OpenID Connect Core 1.0 section 5.6.2
+	// the JSON field name is the uppercase "JWT".
+	JWT string `json:"JWT"`
 }
 
 type stringAsBool bool
