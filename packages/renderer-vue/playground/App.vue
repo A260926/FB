@@ -16,6 +16,8 @@
         <button @click="changeSidebarWidth">SidebarWidth</button>
         <button @click="clearHistory">Clear History</button>
         <button @click="zoomToFitRandomNode">Zoom to Random Node</button>
+        <button @click="setupTransferDemo">Transfer Demo</button>
+        <span class="transfer-hint">Hold Shift and drag an output port to move all of its connections to another output</span>
     </div>
 </template>
 
@@ -165,11 +167,30 @@ const zoomToFitRandomNode = () => {
     const node = nodes[Math.floor(Math.random() * nodes.length)];
     baklavaView.commandHandler.executeCommand<Commands.ZoomToFitNodesCommand>(Commands.ZOOM_TO_FIT_NODES_COMMAND, true, [node]);
 }
+
+const setupTransferDemo = () => {
+    const source = editor.graph.addNode(new TestNode())!;
+    const destination = editor.graph.addNode(new TestNode())!;
+    const out1 = editor.graph.addNode(new OutputNode())!;
+    const out2 = editor.graph.addNode(new OutputNode())!;
+    source.position = { x: 150, y: 150 };
+    destination.position = { x: 150, y: 550 };
+    out1.position = { x: 650, y: 150 };
+    out2.position = { x: 650, y: 450 };
+    editor.graph.addConnection(source.outputs.output, out1.inputs.text);
+    editor.graph.addConnection(source.outputs.output, out2.inputs.text);
+};
 </script>
 
 <style>
 #app {
     margin: 30px 0;
     height: calc(100vh - 60px);
+}
+
+.transfer-hint {
+    margin-left: 8px;
+    font-size: 0.85rem;
+    opacity: 0.7;
 }
 </style>

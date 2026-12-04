@@ -48,6 +48,13 @@ interface NegativeCheckConnectionResult {
 
 export type CheckConnectionResult = PositiveCheckConnectionResult | NegativeCheckConnectionResult;
 
+export interface ITransferOutputConnectionsResult {
+    /** Whether the transfer succeeded (or was a no-op) */
+    ok: boolean;
+    /** Human-readable reason when the transfer was rejected, otherwise `null` */
+    reason: string | null;
+}
+
 export class Graph implements IBaklavaEventEmitter, IBaklavaTapable {
     public id = uuidv4();
     public editor: Editor;
@@ -216,6 +223,103 @@ export class Graph implements IBaklavaEventEmitter, IBaklavaTapable {
             this.connectionEvents.removeTarget(connection.events);
         }
     }
+
+    /**
+     * Transfer all connections that currently start at the `source` output interface
+     * to the `destination` output interface. Both interfaces must be output interfaces
+     * that still belong to nodes of this graph. Connections that already exist at the
+     * destination are kept; every transferred connection keeps pointing to its original
+     * input interface and stays the same object with the same id.
+     *
+     * The transfer is atomic: if any of the candidate connections is rejected by the
+     * regular connection checks (`checkConnection` event/hooks, `beforeAddConnection`,
+     * `beforeRemoveConnection`, duplicate or self connections), the whole transfer is
+     * rejected and the graph is left untouched. While the checks run, observers still
+     * see the original graph; the `removeConnection`/`addConnection` notifications are
+     * emitted before/after the atomic commit, so they always observe a complete topology.
+     *
+     * Transferring from an interface to itself or from an interface without connections
+     * succeeds without changing anything.
+     *
+     * @param source Output interface whose connections should be moved
+     * @param destination Output interface that should receive the connections
+     * @returns `{ ok: true, reason: null }` on success, otherwise `{ ok: false, reason }`
+     */
+    public transferOutputConnections(
+        source: NodeInterface<any>,
+        destination: NodeInterface<any>,
+    ): ITransferOutputConnectionsResult {
+        const reject = (reason: string): ITransferOutputConnectionsResult => ({ ok: false, reason });
+
+        if (!source || !destination) {
+            return reject("Both a source and a destination interface are required");
+        }
+        if (source.isInput || destination.isInput) {
+            return reject("Connections can only be transferred between two output interfaces");
+        }
+        const sourceNode = this.findNodeById(source.nodeId);
+        if (!sourceNode || !Object.values(sourceNode.outputs).includes(source)) {
+            return reject("The source interface does not belong to a node in this graph");
+        }
+        const destinationNode = this.findNodeById(destination.nodeId);
+        if (!destinationNode || !Object.values(destinationNode.outputs).includes(destination)) {
+            return reject("The destination interface does not belong to a node in this graph");
+        }
+        if (source === destination) {
+            return { ok: true, reason: null };
+        }
+
+        const transferred = this._connections.filter((c) => c.from === source);
+        if (transferred.length === 0) {
+            return { ok: true, reason: null };
+        }
+
+        // Validation phase: the graph is not modified, so every observer
+        // still sees the original topology while these checks run.
+        const targets = new Set<NodeInterface<any>>();
+        for (const connection of transferred) {
+            if (targets.has(connection.to)) {
+                return reject("The transfer would create duplicate connections");
+            }
+            targets.add(connection.to);
+
+            const check = this.checkConnection(destination, connection.to);
+            if (!check.connectionAllowed) {
+                return reject(`A connection from "${destination.name}" to "${connection.to.name}" is not allowed`);
+            }
+            if (check.connectionsInDanger.some((d) => !transferred.some((t) => t.id === d.id))) {
+                return reject("The transfer would require removing connections that are not part of it");
+            }
+            if (this.events.beforeAddConnection.emit({ from: destination, to: connection.to }).prevented) {
+                return reject("Adding one of the transferred connections was prevented");
+            }
+            if (this.events.beforeRemoveConnection.emit(connection).prevented) {
+                return reject("Removing one of the transferred connections was prevented");
+            }
+        }
+
+        // Notify about the removal while the graph is still in its original state.
+        // The connections themselves are kept, so they are not destructed.
+        for (const connection of transferred) {
+            this.events.removeConnection.emit(connection);
+        }
+
+        // Commit: re-point every connection and update the interface counters.
+        // No events are emitted in between, so no half-completed state is observable.
+        for (const connection of transferred) {
+            connection.from = destination;
+        }
+        source.connectionCount -= transferred.length;
+        destination.connectionCount += transferred.length;
+
+        // Notify about the addition; the graph is now in its final state.
+        for (const connection of transferred) {
+            this.events.addConnection.emit(connection);
+        }
+
+        return { ok: true, reason: null };
+    }
+
 
     /**
      * Checks, whether a connection between two node interfaces would be valid.

@@ -4,13 +4,18 @@
         tabindex="-1"
         class="baklava-editor"
         :class="{
-            'baklava-ignore-mouse': !!temporaryConnection.temporaryConnection.value || panZoom.dragging.value,
-            '--temporary-connection': !!temporaryConnection.temporaryConnection.value,
+            'baklava-ignore-mouse':
+                !!temporaryConnection.temporaryConnection.value ||
+                !!temporaryConnection.transferConnection.value ||
+                panZoom.dragging.value,
+            '--temporary-connection':
+                !!temporaryConnection.temporaryConnection.value || !!temporaryConnection.transferConnection.value,
             '--start-selection-box': selectionBox.startSelection,
         }"
         @pointermove.self="onPointerMove"
         @pointerdown="onPointerDown"
         @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
         @wheel.self="panZoom.onMouseWheel"
         @keydown="keyDown"
         @keyup="keyUp"
@@ -38,6 +43,12 @@
                 <TemporaryConnection
                     v-if="temporaryConnection.temporaryConnection.value"
                     :connection="temporaryConnection.temporaryConnection.value"
+                />
+            </slot>
+            <slot name="transferConnection" :transfer-connection="temporaryConnection.transferConnection.value">
+                <TransferConnectionPreview
+                    v-if="temporaryConnection.transferConnection.value"
+                    :preview="temporaryConnection.transferConnection.value"
                 />
             </slot>
         </svg>
@@ -103,6 +114,7 @@ import Background from "./Background.vue";
 import Node from "../node/Node.vue";
 import ConnectionWrapper from "../connection/ConnectionWrapper.vue";
 import TemporaryConnection from "../connection/TemporaryConnection.vue";
+import TransferConnectionPreview from "../connection/TransferConnectionPreview.vue";
 import Sidebar from "../sidebar/Sidebar.vue";
 import Minimap from "../components/Minimap.vue";
 import NodePalette from "../nodepalette/NodePalette.vue";
@@ -155,7 +167,7 @@ const onPointerDown = (ev: PointerEvent) => {
             unselectAllNodes();
             panZoom.onPointerDown(ev);
         }
-        temporaryConnection.onMouseDown();
+        temporaryConnection.onMouseDown(ev);
     }
 };
 
@@ -164,9 +176,16 @@ const onPointerUp = (ev: PointerEvent) => {
     temporaryConnection.onMouseUp();
 };
 
+const onPointerCancel = () => {
+    temporaryConnection.cancelTransfer();
+};
+
 const keyDown = (ev: KeyboardEvent) => {
     if (ev.key === "Tab") {
         ev.preventDefault();
+    }
+    if (ev.key === "Escape") {
+        temporaryConnection.cancelTransfer();
     }
     props.viewModel.commandHandler.handleKeyDown(ev);
 };
