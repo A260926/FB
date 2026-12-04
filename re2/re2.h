@@ -215,6 +215,7 @@
 #include <TargetConditionals.h>
 #endif
 
+#include "re2/compile_work.h"
 #include "re2/stringpiece.h"
 
 namespace re2 {
@@ -256,7 +257,8 @@ class RE2 {
     ErrorBadPerlOp,          // bad perl operator
     ErrorBadUTF8,            // invalid UTF-8 in regexp
     ErrorBadNamedCapture,    // bad named capture group
-    ErrorPatternTooLarge     // pattern too large (compile failed)
+    ErrorPatternTooLarge,    // pattern too large (compile failed)
+    ErrorCompileWorkLimit    // deterministic compile-work budget exhausted
   };
 
   // Predefined common options.
@@ -306,6 +308,17 @@ class RE2 {
   // Larger numbers are more expensive than smaller numbers.
   int ProgramSize() const;
   int ReverseProgramSize() const;
+
+  // Snapshot of the deterministic compile-work accounting for this RE2.
+  // The fields are source_bytes, regexp_nodes, walk_visits, inst_slots and
+  // total (their sum), all uint64_t, plus the phase at which construction
+  // ended (see re2::CompileWorkPhase).  When no compile-work limit is set
+  // (Options::set_compile_work_limit(0), the default), every counter is 0.
+  // The returned reference is valid for the lifetime of the RE2 and is
+  // read-only: matching, ProgramSize() and ReverseProgramSize() never add
+  // to it.
+  typedef CompileWorkStats CompileWork;
+  const CompileWork& compile_work() const { return compile_work_; }
 
   // If histogram is not null, outputs the program fanout
   // as a histogram bucketed by powers of 2.
@@ -658,6 +671,8 @@ class RE2 {
       longest_match_(false),
       log_errors_(true),
       max_mem_(kDefaultMaxMem),
+      compile_work_limit_(0),
+      compile_work_observer_(NULL),
       literal_(false),
       never_nl_(false),
       dot_nl_(false),
@@ -684,6 +699,30 @@ class RE2 {
 
     int64_t max_mem() const { return max_mem_; }
     void set_max_mem(int64_t m) { max_mem_ = m; }
+
+    // Deterministic budget for the compilation work performed while
+    // constructing the RE2: pattern bytes, Regexp node creations, Simplify
+    // and Compiler walker entries, and Compiler instruction-slot
+    // allocations share this one quota (see re2/compile_work.h).
+    // 0 (the default) disables the budget: no counts are kept and the
+    // reverse program is compiled lazily on first use, as before.
+    // A non-zero limit makes the constructor prepare both directions and
+    // fail with RE2::ErrorCompileWorkLimit (with the failing phase recorded
+    // in RE2::compile_work().phase) when the quota is exhausted.
+    uint64_t compile_work_limit() const { return compile_work_limit_; }
+    void set_compile_work_limit(uint64_t limit) {
+      compile_work_limit_ = limit;
+    }
+
+    // Optional, non-owning observer of the actual charge sites; mainly for
+    // contracts and tests that keep an independent observation record.
+    // The observer must outlive the RE2 construction.
+    CompileWorkObserver* compile_work_observer() const {
+      return compile_work_observer_;
+    }
+    void set_compile_work_observer(CompileWorkObserver* observer) {
+      compile_work_observer_ = observer;
+    }
 
     bool literal() const { return literal_; }
     void set_literal(bool b) { literal_ = b; }
@@ -721,6 +760,8 @@ class RE2 {
     bool longest_match_;
     bool log_errors_;
     int64_t max_mem_;
+    uint64_t compile_work_limit_;
+    CompileWorkObserver* compile_work_observer_;
     bool literal_;
     bool never_nl_;
     bool dot_nl_;
@@ -763,6 +804,7 @@ class RE2 {
   bool prefix_foldcase_;        // prefix_ is ASCII case-insensitive
   re2::Regexp* suffix_regexp_;  // parsed regular expression, prefix_ removed
   re2::Prog* prog_;             // compiled program for regexp
+  CompileWork compile_work_;   // compile-work accounting snapshot
   int num_captures_;            // number of capturing groups
   bool is_one_pass_;            // can use prog_->SearchOnePass?
 

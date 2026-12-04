@@ -16,6 +16,7 @@
 #include <stack>
 
 #include "util/logging.h"
+#include "re2/compile_work.h"
 #include "re2/regexp.h"
 
 namespace re2 {
@@ -26,6 +27,14 @@ template<typename T> class Regexp::Walker {
  public:
   Walker();
   virtual ~Walker();
+
+  // Attaches the per-construction compile-work ledger.  While attached,
+  // every node entry charges one walk_visit unit before PreVisit runs;
+  // a denied charge aborts the walk without entering the node's work.
+  void set_compile_work_ledger(CompileWorkLedger* work) {
+    work_ledger_ = work;
+  }
+  CompileWorkLedger* compile_work_ledger() const { return work_ledger_; }
 
   // Virtual method called before visiting re's children.
   // PreVisit passes ownership of its return value to its caller.
@@ -64,6 +73,21 @@ template<typename T> class Regexp::Walker {
   // just in case.
   virtual T ShortVisit(Regexp* re, T parent_arg) = 0;
 
+  // Called when a compile-work visit charge is denied at a node entry and
+  // the walk is aborted immediately.  The default routes through
+  // ShortVisit so walkers that already turn a cutoff into failure (e.g.
+  // the Compiler) keep working; walkers whose ShortVisit logs a
+  // "should never happen" diagnostic override this to return a neutral
+  // result.
+  virtual T OnWorkLimit(Regexp* re, T parent_arg) {
+    return ShortVisit(re, parent_arg);
+  }
+
+  // Releases a result T still referenced by a stack state torn down by a
+  // work-limit abort.  Reference-counted walkers override this (T is
+  // Regexp*); value-type walkers (T == Frag) use the no-op default.
+  virtual void ReleaseWalkResult(T t) { (void)t; }
+
   // Walks over a regular expression.
   // Top_arg is passed as parent_arg to PreVisit and PostVisit of re.
   // Returns the T returned by PostVisit on re.
@@ -92,8 +116,14 @@ template<typename T> class Regexp::Walker {
   std::stack<WalkState<T>> stack_;
   bool stopped_early_;
   int max_visits_;
+  CompileWorkLedger* work_ledger_;  // NULL when compile-work budget disabled
 
   T WalkInternal(Regexp* re, T top_arg, bool use_copy);
+
+  // Pops the whole walk stack after a work-limit abort, releasing result
+  // references held by unfinished states via ReleaseWalkResult.  Returns t
+  // (the abort result handed back to the Walk caller).
+  T AbortWalk(T t);
 
   Walker(const Walker&) = delete;
   Walker& operator=(const Walker&) = delete;
@@ -135,6 +165,7 @@ template<typename T> struct WalkState {
 
 template<typename T> Regexp::Walker<T>::Walker() {
   stopped_early_ = false;
+  work_ledger_ = NULL;
 }
 
 template<typename T> Regexp::Walker<T>::~Walker() {
@@ -173,6 +204,15 @@ template<typename T> T Regexp::Walker<T>::WalkInternal(Regexp* re, T top_arg,
     re = s->re;
     switch (s->n) {
       case -1: {
+        // Compile-work charge for entering this node, before PreVisit and
+        // before any child work.  If the quota is exhausted, do not enter
+        // the node: route through OnWorkLimit and tear down the pending
+        // stack, releasing result references held by unfinished states.
+        if (work_ledger_ != NULL && !work_ledger_->ChargeWalkVisit()) {
+          stopped_early_ = true;
+          T abort_t = OnWorkLimit(re, s->parent_arg);
+          return AbortWalk(abort_t);
+        }
         if (--max_visits_ < 0) {
           stopped_early_ = true;
           t = ShortVisit(re, s->parent_arg);
@@ -209,6 +249,13 @@ template<typename T> T Regexp::Walker<T>::WalkInternal(Regexp* re, T top_arg,
         t = PostVisit(re, s->parent_arg, s->pre_arg, s->child_args, s->n);
         if (re->nsub_ > 1)
           delete[] s->child_args;
+        if (work_ledger_ != NULL && work_ledger_->exhausted()) {
+          // A charge inside PostVisit (e.g. a node creation) was denied.
+          // Stop propagating through ancestor PostVisits and tear down.
+          stopped_early_ = true;
+          stack_.pop();  // current state is finished; its array is freed
+          return AbortWalk(t);
+        }
         break;
       }
     }
@@ -225,6 +272,25 @@ template<typename T> T Regexp::Walker<T>::WalkInternal(Regexp* re, T top_arg,
       s->child_arg = t;
     s->n++;
   }
+}
+
+template<typename T> T Regexp::Walker<T>::AbortWalk(T t) {
+  while (!stack_.empty()) {
+    WalkState<T>* st = &stack_.top();
+    if (st->n >= 0) {
+      // Completed children occupy slots [0, st->n) of the result buffer;
+      // their results are still owned by this state.
+      if (st->re->nsub_ > 1 && st->child_args != NULL) {
+        for (int i = 0; i < st->n; i++)
+          ReleaseWalkResult(st->child_args[i]);
+        delete[] st->child_args;
+      } else if (st->re->nsub_ == 1 && st->n >= 1) {
+        ReleaseWalkResult(st->child_arg);
+      }
+    }
+    stack_.pop();
+  }
+  return t;
 }
 
 template<typename T> T Regexp::Walker<T>::Walk(Regexp* re, T top_arg) {

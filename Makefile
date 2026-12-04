@@ -90,6 +90,7 @@ HFILES=\
 	util/utf.h\
 	util/util.h\
 	re2/bitmap256.h\
+	re2/compile_work.h\
 	re2/filtered_re2.h\
 	re2/pod_array.h\
 	re2/prefilter.h\

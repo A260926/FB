@@ -110,6 +110,16 @@ class CoalesceWalker : public Regexp::Walker<Regexp*> {
                             Regexp** child_args, int nchild_args);
   virtual Regexp* Copy(Regexp* re);
   virtual Regexp* ShortVisit(Regexp* re, Regexp* parent_arg);
+  // A compile-work abort is a budget failure, not the exponential-walk
+  // cutoff that ShortVisit's diagnostic covers; return a neutral reference
+  // and let Regexp::Simplify() turn stopped_early into NULL.
+  virtual Regexp* OnWorkLimit(Regexp* re, Regexp* parent_arg) {
+    return re->Incref();
+  }
+  virtual void ReleaseWalkResult(Regexp* t) {
+    if (t != NULL)
+      t->Decref();
+  }
 
  private:
   // These functions are declared inside CoalesceWalker so that
@@ -123,7 +133,8 @@ class CoalesceWalker : public Regexp::Walker<Regexp*> {
   // will be empty match and the coalesced op. In other cases, where part of a
   // literal string was removed to be coalesced, the array elements afterwards
   // will be the coalesced op and the remainder of the literal string.
-  static void DoCoalesce(Regexp** r1ptr, Regexp** r2ptr);
+  static void DoCoalesce(Regexp** r1ptr, Regexp** r2ptr,
+                         CompileWorkLedger* work);
 
   CoalesceWalker(const CoalesceWalker&) = delete;
   CoalesceWalker& operator=(const CoalesceWalker&) = delete;
@@ -141,6 +152,13 @@ class SimplifyWalker : public Regexp::Walker<Regexp*> {
                             Regexp** child_args, int nchild_args);
   virtual Regexp* Copy(Regexp* re);
   virtual Regexp* ShortVisit(Regexp* re, Regexp* parent_arg);
+  virtual Regexp* OnWorkLimit(Regexp* re, Regexp* parent_arg) {
+    return re->Incref();
+  }
+  virtual void ReleaseWalkResult(Regexp* t) {
+    if (t != NULL)
+      t->Decref();
+  }
 
  private:
   // These functions are declared inside SimplifyWalker so that
@@ -148,18 +166,20 @@ class SimplifyWalker : public Regexp::Walker<Regexp*> {
 
   // Creates a concatenation of two Regexp, consuming refs to re1 and re2.
   // Caller must Decref return value when done with it.
-  static Regexp* Concat2(Regexp* re1, Regexp* re2, Regexp::ParseFlags flags);
+  static Regexp* Concat2(Regexp* re1, Regexp* re2, Regexp::ParseFlags flags,
+                         CompileWorkLedger* work);
 
   // Simplifies the expression re{min,max} in terms of *, +, and ?.
   // Returns a new regexp.  Does not edit re.  Does not consume reference to re.
   // Caller must Decref return value when done with it.
   static Regexp* SimplifyRepeat(Regexp* re, int min, int max,
-                                Regexp::ParseFlags parse_flags);
+                                Regexp::ParseFlags parse_flags,
+                                CompileWorkLedger* work);
 
   // Simplifies a character class by expanding any named classes
   // into rune ranges.  Does not edit re.  Does not consume ref to re.
   // Caller must Decref return value when done with it.
-  static Regexp* SimplifyCharClass(Regexp* re);
+  static Regexp* SimplifyCharClass(Regexp* re, CompileWorkLedger* work);
 
   SimplifyWalker(const SimplifyWalker&) = delete;
   SimplifyWalker& operator=(const SimplifyWalker&) = delete;
@@ -174,8 +194,9 @@ class SimplifyWalker : public Regexp::Walker<Regexp*> {
 // Does not edit current object.
 // Caller must Decref() return value when done with it.
 
-Regexp* Regexp::Simplify() {
+Regexp* Regexp::Simplify(CompileWorkLedger* work) {
   CoalesceWalker cw;
+  cw.set_compile_work_ledger(work);
   Regexp* cre = cw.Walk(this, NULL);
   if (cre == NULL)
     return NULL;
@@ -184,6 +205,7 @@ Regexp* Regexp::Simplify() {
     return NULL;
   }
   SimplifyWalker sw;
+  sw.set_compile_work_ledger(work);
   Regexp* sre = sw.Walk(cre, NULL);
   cre->Decref();
   if (sre == NULL)
@@ -240,7 +262,15 @@ Regexp* CoalesceWalker::PostVisit(Regexp* re,
       return re->Incref();
 
     // Something changed. Build a new op.
-    Regexp* nre = new Regexp(re->op(), re->parse_flags());
+    Regexp* nre = Regexp::NewNode(re->op(), re->parse_flags(),
+                                   compile_work_ledger());
+    if (nre == NULL) {
+      // Budget exhausted: release the child results this PostVisit owned.
+      for (int i = 0; i < nchild_args; i++)
+        if (child_args[i] != NULL)
+          child_args[i]->Decref();
+      return NULL;
+    }
     nre->AllocSub(re->nsub());
     Regexp** nre_subs = nre->sub();
     for (int i = 0; i < re->nsub(); i++)
@@ -268,7 +298,14 @@ Regexp* CoalesceWalker::PostVisit(Regexp* re,
       return re->Incref();
 
     // Something changed. Build a new op.
-    Regexp* nre = new Regexp(re->op(), re->parse_flags());
+    Regexp* nre = Regexp::NewNode(re->op(), re->parse_flags(),
+                                   compile_work_ledger());
+    if (nre == NULL) {
+      for (int i = 0; i < nchild_args; i++)
+        if (child_args[i] != NULL)
+          child_args[i]->Decref();
+      return NULL;
+    }
     nre->AllocSub(re->nsub());
     Regexp** nre_subs = nre->sub();
     for (int i = 0; i < re->nsub(); i++)
@@ -278,8 +315,20 @@ Regexp* CoalesceWalker::PostVisit(Regexp* re,
 
   for (int i = 0; i < re->nsub(); i++) {
     if (i+1 < re->nsub() &&
-        CanCoalesce(child_args[i], child_args[i+1]))
-      DoCoalesce(&child_args[i], &child_args[i+1]);
+        CanCoalesce(child_args[i], child_args[i+1])) {
+      DoCoalesce(&child_args[i], &child_args[i+1], compile_work_ledger());
+      if (compile_work_ledger() != NULL &&
+          compile_work_ledger()->exhausted())
+        break;
+    }
+  }
+  if (compile_work_ledger() != NULL && compile_work_ledger()->exhausted()) {
+    // A coalesce creation was denied; release the child results still owned
+    // by this PostVisit and abort the walk.
+    for (int i = 0; i < nchild_args; i++)
+      if (child_args[i] != NULL)
+        child_args[i]->Decref();
+    return NULL;
   }
   // Determine how many empty matches were left by DoCoalesce.
   int n = 0;
@@ -288,7 +337,14 @@ Regexp* CoalesceWalker::PostVisit(Regexp* re,
       n++;
   }
   // Build a new op.
-  Regexp* nre = new Regexp(re->op(), re->parse_flags());
+  Regexp* nre = Regexp::NewNode(re->op(), re->parse_flags(),
+                                 compile_work_ledger());
+  if (nre == NULL) {
+    for (int i = 0; i < nchild_args; i++)
+      if (child_args[i] != NULL)
+        child_args[i]->Decref();
+    return NULL;
+  }
   nre->AllocSub(re->nsub() - n);
   Regexp** nre_subs = nre->sub();
   for (int i = 0, j = 0; i < re->nsub(); i++) {
@@ -342,12 +398,17 @@ bool CoalesceWalker::CanCoalesce(Regexp* r1, Regexp* r2) {
   return false;
 }
 
-void CoalesceWalker::DoCoalesce(Regexp** r1ptr, Regexp** r2ptr) {
+void CoalesceWalker::DoCoalesce(Regexp** r1ptr, Regexp** r2ptr,
+                                CompileWorkLedger* work) {
   Regexp* r1 = *r1ptr;
   Regexp* r2 = *r2ptr;
 
-  Regexp* nre = Regexp::Repeat(
-      r1->sub()[0]->Incref(), r1->parse_flags(), 0, 0);
+  Regexp* inner = r1->sub()[0]->Incref();
+  Regexp* nre = Regexp::Repeat(inner, r1->parse_flags(), 0, 0, work);
+  if (nre == NULL) {
+    inner->Decref();  // Repeat did not consume the reference on failure.
+    return;           // compile-work budget exhausted
+  }
 
   switch (r1->op()) {
     case kRegexpStar:
@@ -408,10 +469,17 @@ void CoalesceWalker::DoCoalesce(Regexp** r1ptr, Regexp** r2ptr) {
         nre->max_++;
       goto LeaveEmpty;
 
-    LeaveEmpty:
-      *r1ptr = new Regexp(kRegexpEmptyMatch, Regexp::NoParseFlags);
+    LeaveEmpty: {
+      Regexp* empty = Regexp::NewNode(kRegexpEmptyMatch,
+                                       Regexp::NoParseFlags, work);
+      if (empty == NULL) {
+        nre->Decref();  // budget exhausted; nre was not installed
+        return;
+      }
+      *r1ptr = empty;
       *r2ptr = nre;
       break;
+    }
 
     case kRegexpLiteralString: {
       Rune r = r1->sub()[0]->rune();
@@ -425,9 +493,14 @@ void CoalesceWalker::DoCoalesce(Regexp** r1ptr, Regexp** r2ptr) {
         nre->max_ += n;
       if (n == r2->nrunes())
         goto LeaveEmpty;
+      Regexp* rest = Regexp::LiteralString(
+          &r2->runes()[n], r2->nrunes() - n, r2->parse_flags(), work);
+      if (rest == NULL) {
+        nre->Decref();  // budget exhausted
+        return;
+      }
       *r1ptr = nre;
-      *r2ptr = Regexp::LiteralString(
-          &r2->runes()[n], r2->nrunes() - n, r2->parse_flags());
+      *r2ptr = rest;
       break;
     }
 
@@ -466,6 +539,7 @@ Regexp* SimplifyWalker::PostVisit(Regexp* re,
                                   Regexp* pre_arg,
                                   Regexp** child_args,
                                   int nchild_args) {
+  CompileWorkLedger* work = compile_work_ledger();
   switch (re->op()) {
     case kRegexpNoMatch:
     case kRegexpEmptyMatch:
@@ -491,7 +565,13 @@ Regexp* SimplifyWalker::PostVisit(Regexp* re,
         re->simple_ = true;
         return re->Incref();
       }
-      Regexp* nre = new Regexp(re->op(), re->parse_flags());
+      Regexp* nre = Regexp::NewNode(re->op(), re->parse_flags(), work);
+      if (nre == NULL) {
+        for (int i = 0; i < nchild_args; i++)
+          if (child_args[i] != NULL)
+            child_args[i]->Decref();
+        return NULL;
+      }
       nre->AllocSub(re->nsub());
       Regexp** nre_subs = nre->sub();
       for (int i = 0; i < re->nsub(); i++)
@@ -507,7 +587,12 @@ Regexp* SimplifyWalker::PostVisit(Regexp* re,
         re->simple_ = true;
         return re->Incref();
       }
-      Regexp* nre = new Regexp(kRegexpCapture, re->parse_flags());
+      Regexp* nre = Regexp::NewNode(kRegexpCapture, re->parse_flags(), work);
+      if (nre == NULL) {
+        if (newsub != NULL)
+          newsub->Decref();
+        return NULL;
+      }
       nre->AllocSub(1);
       nre->sub()[0] = newsub;
       nre->cap_ = re->cap();
@@ -521,7 +606,7 @@ Regexp* SimplifyWalker::PostVisit(Regexp* re,
       Regexp* newsub = child_args[0];
       // Special case: repeat the empty string as much as
       // you want, but it's still the empty string.
-      if (newsub->op() == kRegexpEmptyMatch)
+      if (newsub != NULL && newsub->op() == kRegexpEmptyMatch)
         return newsub;
 
       // These are simple as long as the subpiece is simple.
@@ -532,11 +617,16 @@ Regexp* SimplifyWalker::PostVisit(Regexp* re,
       }
 
       // These are also idempotent if flags are constant.
-      if (re->op() == newsub->op() &&
+      if (newsub != NULL && re->op() == newsub->op() &&
           re->parse_flags() == newsub->parse_flags())
         return newsub;
 
-      Regexp* nre = new Regexp(re->op(), re->parse_flags());
+      Regexp* nre = Regexp::NewNode(re->op(), re->parse_flags(), work);
+      if (nre == NULL) {
+        if (newsub != NULL)
+          newsub->Decref();
+        return NULL;
+      }
       nre->AllocSub(1);
       nre->sub()[0] = newsub;
       nre->simple_ = true;
@@ -547,18 +637,23 @@ Regexp* SimplifyWalker::PostVisit(Regexp* re,
       Regexp* newsub = child_args[0];
       // Special case: repeat the empty string as much as
       // you want, but it's still the empty string.
-      if (newsub->op() == kRegexpEmptyMatch)
+      if (newsub != NULL && newsub->op() == kRegexpEmptyMatch)
         return newsub;
 
       Regexp* nre = SimplifyRepeat(newsub, re->min_, re->max_,
-                                   re->parse_flags());
-      newsub->Decref();
+                                   re->parse_flags(), work);
+      if (newsub != NULL)
+        newsub->Decref();
+      if (nre == NULL)
+        return NULL;
       nre->simple_ = true;
       return nre;
     }
 
     case kRegexpCharClass: {
-      Regexp* nre = SimplifyCharClass(re);
+      Regexp* nre = SimplifyCharClass(re, work);
+      if (nre == NULL)
+        return NULL;
       nre->simple_ = true;
       return nre;
     }
@@ -571,8 +666,14 @@ Regexp* SimplifyWalker::PostVisit(Regexp* re,
 // Creates a concatenation of two Regexp, consuming refs to re1 and re2.
 // Returns a new Regexp, handing the ref to the caller.
 Regexp* SimplifyWalker::Concat2(Regexp* re1, Regexp* re2,
-                                Regexp::ParseFlags parse_flags) {
-  Regexp* re = new Regexp(kRegexpConcat, parse_flags);
+                                Regexp::ParseFlags parse_flags,
+                                CompileWorkLedger* work) {
+  Regexp* re = Regexp::NewNode(kRegexpConcat, parse_flags, work);
+  if (re == NULL) {
+    re1->Decref();
+    re2->Decref();
+    return NULL;
+  }
   re->AllocSub(2);
   Regexp** subs = re->sub();
   subs[0] = re1;
@@ -587,28 +688,31 @@ Regexp* SimplifyWalker::Concat2(Regexp* re1, Regexp* re2,
 // if you call ToString() and re-parse it: (x){2} becomes (x)(x),
 // but in the Regexp* representation, both (x) are marked as $1.
 Regexp* SimplifyWalker::SimplifyRepeat(Regexp* re, int min, int max,
-                                       Regexp::ParseFlags f) {
+                                       Regexp::ParseFlags f,
+                                       CompileWorkLedger* work) {
   // x{n,} means at least n matches of x.
   if (max == -1) {
     // Special case: x{0,} is x*
     if (min == 0)
-      return Regexp::Star(re->Incref(), f);
+      return Regexp::Star(re->Incref(), f, work);
 
     // Special case: x{1,} is x+
     if (min == 1)
-      return Regexp::Plus(re->Incref(), f);
+      return Regexp::Plus(re->Incref(), f, work);
 
     // General case: x{4,} is xxxx+
     PODArray<Regexp*> nre_subs(min);
     for (int i = 0; i < min-1; i++)
       nre_subs[i] = re->Incref();
-    nre_subs[min-1] = Regexp::Plus(re->Incref(), f);
-    return Regexp::Concat(nre_subs.data(), min, f);
+    nre_subs[min-1] = Regexp::Plus(re->Incref(), f, work);
+    if (nre_subs[min-1] == NULL)
+      return NULL;
+    return Regexp::Concat(nre_subs.data(), min, f, work);
   }
 
   // Special case: (x){0} matches only empty string.
   if (min == 0 && max == 0)
-    return new Regexp(kRegexpEmptyMatch, f);
+    return Regexp::NewNode(kRegexpEmptyMatch, f, work);
 
   // Special case: x{1} is just x.
   if (min == 1 && max == 1)
@@ -624,25 +728,37 @@ Regexp* SimplifyWalker::SimplifyRepeat(Regexp* re, int min, int max,
     PODArray<Regexp*> nre_subs(min);
     for (int i = 0; i < min; i++)
       nre_subs[i] = re->Incref();
-    nre = Regexp::Concat(nre_subs.data(), min, f);
+    nre = Regexp::Concat(nre_subs.data(), min, f, work);
+    if (nre == NULL)
+      return NULL;
   }
 
   // Build and attach suffix: (x(x(x)?)?)?
   if (max > min) {
-    Regexp* suf = Regexp::Quest(re->Incref(), f);
-    for (int i = min+1; i < max; i++)
-      suf = Regexp::Quest(Concat2(re->Incref(), suf, f), f);
+    Regexp* suf = Regexp::Quest(re->Incref(), f, work);
+    if (suf == NULL)
+      return NULL;
+    for (int i = min+1; i < max; i++) {
+      Regexp* joined = Concat2(re->Incref(), suf, f, work);
+      if (joined == NULL)
+        return NULL;
+      suf = Regexp::Quest(joined, f, work);
+      if (suf == NULL)
+        return NULL;
+    }
     if (nre == NULL)
       nre = suf;
     else
-      nre = Concat2(nre, suf, f);
+      nre = Concat2(nre, suf, f, work);
+    if (nre == NULL)
+      return NULL;
   }
 
   if (nre == NULL) {
     // Some degenerate case, like min > max, or min < max < 0.
     // This shouldn't happen, because the parser rejects such regexps.
     LOG(DFATAL) << "Malformed repeat " << re->ToString() << " " << min << " " << max;
-    return new Regexp(kRegexpNoMatch, f);
+    return Regexp::NewNode(kRegexpNoMatch, f, work);
   }
 
   return nre;
@@ -650,14 +766,15 @@ Regexp* SimplifyWalker::SimplifyRepeat(Regexp* re, int min, int max,
 
 // Simplifies a character class.
 // Caller must Decref return value when done with it.
-Regexp* SimplifyWalker::SimplifyCharClass(Regexp* re) {
+Regexp* SimplifyWalker::SimplifyCharClass(Regexp* re,
+                                          CompileWorkLedger* work) {
   CharClass* cc = re->cc();
 
   // Special cases
   if (cc->empty())
-    return new Regexp(kRegexpNoMatch, re->parse_flags());
+    return Regexp::NewNode(kRegexpNoMatch, re->parse_flags(), work);
   if (cc->full())
-    return new Regexp(kRegexpAnyChar, re->parse_flags());
+    return Regexp::NewNode(kRegexpAnyChar, re->parse_flags(), work);
 
   return re->Incref();
 }

@@ -48,6 +48,8 @@ RE2::Options::Options(RE2::CannedOptions opt)
     longest_match_(opt == RE2::POSIX),
     log_errors_(opt != RE2::Quiet),
     max_mem_(kDefaultMaxMem),
+    compile_work_limit_(0),
+    compile_work_observer_(NULL),
     literal_(false),
     never_nl_(false),
     dot_nl_(false),
@@ -107,6 +109,19 @@ static std::string trunc(const StringPiece& pattern) {
   if (pattern.size() < 100)
     return std::string(pattern);
   return std::string(pattern.substr(0, 100)) + "...";
+}
+
+// Human-readable name for a compile-work phase, used in error strings.
+static const char* CompileWorkPhaseName(CompileWorkPhase phase) {
+  switch (phase) {
+    case kCompileWorkPhaseParse:     return "parse";
+    case kCompileWorkPhaseSimplify:  return "simplify";
+    case kCompileWorkPhaseForward:   return "forward";
+    case kCompileWorkPhaseReverse:   return "reverse";
+    case kCompileWorkPhaseDone:      return "done";
+    case kCompileWorkPhaseNone:
+    default:                         return "unknown";
+  }
 }
 
 
@@ -194,13 +209,49 @@ void RE2::Init(const StringPiece& pattern, const Options& options) {
   rprog_ = NULL;
   named_groups_ = NULL;
   group_names_ = NULL;
+  compile_work_ = CompileWork();
+
+  // The compile-work ledger is per-RE2 and stack-local to this Init call:
+  // it is threaded explicitly through Parse/Regexp/Compiler and is never
+  // shared, global or thread-local.  A zero limit disables the feature and
+  // leaves every counter at zero, preserving the historical path (including
+  // lazy reverse compilation via ReverseProg()).
+  const uint64_t work_limit = options_.compile_work_limit();
+  CompileWorkLedger work_ledger(work_limit, options_.compile_work_observer());
+  CompileWorkLedger* work = work_limit != 0 ? &work_ledger : NULL;
+
+  // Records a budget exhaustion and returns from Init with the new error
+  // code.  The RE2 destructor still releases every object built so far.
+  #define RE2_WORK_LIMIT_FAILED()                                          \
+    do {                                                                   \
+      compile_work_ = work->Snapshot();                                    \
+      error_ = new std::string(std::string("compile work limit exceeded in ") \
+                              + CompileWorkPhaseName(work->fail_phase())    \
+                              + " phase");                                 \
+      error_code_ = RE2::ErrorCompileWorkLimit;                            \
+      return;                                                              \
+    } while (0)
 
   RegexpStatus status;
+
+  // 1. Charge the complete input byte count first, as a single unit.
+  if (work != NULL)
+    work->SetPhase(kCompileWorkPhaseParse);
+  if (work != NULL &&
+      !work->ChargeSourceBytes(static_cast<uint64_t>(pattern_.size()))) {
+    RE2_WORK_LIMIT_FAILED();
+  }
+
+  // 2. Parse the pattern (including alternation factoring, which creates
+  //    Regexp nodes as well).  Node creation is charged at the single
+  //    Regexp::NewNode chokepoint.
   entire_regexp_ = Regexp::Parse(
     pattern_,
     static_cast<Regexp::ParseFlags>(options_.ParseFlags()),
-    &status);
+    &status, work);
   if (entire_regexp_ == NULL) {
+    if (work != NULL && work->exhausted())
+      RE2_WORK_LIMIT_FAILED();
     if (options_.log_errors()) {
       LOG(ERROR) << "Error parsing '" << trunc(pattern_) << "': "
                  << status.Text();
@@ -211,17 +262,34 @@ void RE2::Init(const StringPiece& pattern, const Options& options) {
     return;
   }
 
+  // The parser may have returned a partial tree after a sticky budget
+  // denial in a void collapse/finalize path; treat that as a work limit.
+  if (work != NULL && work->exhausted())
+    RE2_WORK_LIMIT_FAILED();
+
+  // 3. Required-prefix handling.  When a fixed prefix is found, the suffix
+  //    is a newly built Regexp (charged); otherwise the whole parsed tree
+  //    is referenced (Incref, not a new node).
   re2::Regexp* suffix;
-  if (entire_regexp_->RequiredPrefix(&prefix_, &prefix_foldcase_, &suffix))
+  if (entire_regexp_->RequiredPrefix(&prefix_, &prefix_foldcase_, &suffix,
+                                     work))
     suffix_regexp_ = suffix;
   else
     suffix_regexp_ = entire_regexp_->Incref();
 
+  if (work != NULL && work->exhausted())
+    RE2_WORK_LIMIT_FAILED();
+
   // Two thirds of the memory goes to the forward Prog,
   // one third to the reverse prog, because the forward
   // Prog has two DFAs but the reverse prog has one.
-  prog_ = suffix_regexp_->CompileToProg(options_.max_mem()*2/3);
+  // 4. Forward compilation: Compiler::Compile runs its own Simplify pass
+  //    (charged as the Simplify phase) and then the forward walker and
+  //    instruction-slot allocation (Forward phase).
+  prog_ = suffix_regexp_->CompileToProg(options_.max_mem()*2/3, work);
   if (prog_ == NULL) {
+    if (work != NULL && work->exhausted())
+      RE2_WORK_LIMIT_FAILED();
     if (options_.log_errors())
       LOG(ERROR) << "Error compiling '" << trunc(pattern_) << "'";
     error_ = new std::string("pattern too large - compile failed");
@@ -240,6 +308,38 @@ void RE2::Init(const StringPiece& pattern, const Options& options) {
   // and that is harder to do if the DFA has already
   // been built.
   is_one_pass_ = prog_->IsOnePass();
+
+  // 5. Budget mode prepares BOTH directions before the constructor returns,
+  //    against the same ledger, so the quota covers the reverse round and
+  //    no quota is regained there.  Going through rprog_once_ marks the
+  //    lazy flag complete; later ReverseProg()/ReverseProgramSize() calls
+  //    return the cached program without recompiling or charging.
+  if (work != NULL) {
+    std::call_once(rprog_once_, [this, work]() {
+      rprog_ = suffix_regexp_->CompileToReverseProg(
+          options_.max_mem() / 3, work);
+      if (rprog_ == NULL && !work->exhausted() && options_.log_errors())
+        LOG(ERROR) << "Error reverse compiling '" << trunc(pattern_) << "'";
+    });
+    if (rprog_ == NULL) {
+      compile_work_ = work->Snapshot();
+      if (work->exhausted()) {
+        error_ = new std::string(std::string("compile work limit exceeded in ")
+                                 + CompileWorkPhaseName(work->fail_phase())
+                                 + " phase");
+        error_code_ = RE2::ErrorCompileWorkLimit;
+      } else {
+        // The existing max_mem limit still governs the reverse program.
+        error_ = new std::string("pattern too large - reverse compile failed");
+        error_code_ = RE2::ErrorPatternTooLarge;
+      }
+      return;
+    }
+    work->Finish();
+    compile_work_ = work->Snapshot();
+  }
+
+  #undef RE2_WORK_LIMIT_FAILED
 }
 
 // Returns rprog_, computing it if needed.

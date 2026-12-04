@@ -20,11 +20,23 @@
 #include "util/logging.h"
 #include "util/mutex.h"
 #include "util/utf.h"
+#include "re2/compile_work.h"
 #include "re2/pod_array.h"
 #include "re2/stringpiece.h"
 #include "re2/walker-inl.h"
 
 namespace re2 {
+
+// Single chokepoint for creating a Regexp node during a budgeted
+// construction.  The work charge happens before allocation; on denial no
+// node is allocated and NULL is returned.  With work == NULL this is the
+// ordinary allocation and all historical behavior is unchanged.
+Regexp* Regexp::NewNode(RegexpOp op, ParseFlags parse_flags,
+                         CompileWorkLedger* work) {
+  if (work != NULL && !work->ChargeRegexpNode())
+    return NULL;
+  return new Regexp(op, parse_flags);
+}
 
 // Constructor.  Allocates vectors as appropriate for operator.
 Regexp::Regexp(RegexpOp op, ParseFlags parse_flags)
@@ -185,13 +197,17 @@ void Regexp::AddRuneToString(Rune r) {
   runes_[nrunes_++] = r;
 }
 
-Regexp* Regexp::HaveMatch(int match_id, ParseFlags flags) {
-  Regexp* re = new Regexp(kRegexpHaveMatch, flags);
+Regexp* Regexp::HaveMatch(int match_id, ParseFlags flags,
+                          CompileWorkLedger* work) {
+  Regexp* re = NewNode(kRegexpHaveMatch, flags, work);
+  if (re == NULL)
+    return NULL;
   re->match_id_ = match_id;
   return re;
 }
 
-Regexp* Regexp::StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags) {
+Regexp* Regexp::StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags,
+                                CompileWorkLedger* work) {
   // Squash **, ++ and ??.
   if (op == sub->op() && flags == sub->parse_flags())
     return sub;
@@ -207,41 +223,50 @@ Regexp* Regexp::StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags) {
       return sub;
 
     // Rewrite sub to Star.
-    Regexp* re = new Regexp(kRegexpStar, flags);
+    Regexp* re = NewNode(kRegexpStar, flags, work);
+    if (re == NULL) {
+      sub->Decref();  // We did not consume the reference after all.
+      return NULL;
+    }
     re->AllocSub(1);
     re->sub()[0] = sub->sub()[0]->Incref();
     sub->Decref();  // We didn't consume the reference after all.
     return re;
   }
 
-  Regexp* re = new Regexp(op, flags);
+  Regexp* re = NewNode(op, flags, work);
+  if (re == NULL) {
+    sub->Decref();  // Ownership of the passed-in reference stays here.
+    return NULL;
+  }
   re->AllocSub(1);
   re->sub()[0] = sub;
   return re;
 }
 
-Regexp* Regexp::Plus(Regexp* sub, ParseFlags flags) {
-  return StarPlusOrQuest(kRegexpPlus, sub, flags);
+Regexp* Regexp::Plus(Regexp* sub, ParseFlags flags, CompileWorkLedger* work) {
+  return StarPlusOrQuest(kRegexpPlus, sub, flags, work);
 }
 
-Regexp* Regexp::Star(Regexp* sub, ParseFlags flags) {
-  return StarPlusOrQuest(kRegexpStar, sub, flags);
+Regexp* Regexp::Star(Regexp* sub, ParseFlags flags, CompileWorkLedger* work) {
+  return StarPlusOrQuest(kRegexpStar, sub, flags, work);
 }
 
-Regexp* Regexp::Quest(Regexp* sub, ParseFlags flags) {
-  return StarPlusOrQuest(kRegexpQuest, sub, flags);
+Regexp* Regexp::Quest(Regexp* sub, ParseFlags flags, CompileWorkLedger* work) {
+  return StarPlusOrQuest(kRegexpQuest, sub, flags, work);
 }
 
 Regexp* Regexp::ConcatOrAlternate(RegexpOp op, Regexp** sub, int nsub,
-                                  ParseFlags flags, bool can_factor) {
+                                  ParseFlags flags, bool can_factor,
+                                  CompileWorkLedger* work) {
   if (nsub == 1)
     return sub[0];
 
   if (nsub == 0) {
     if (op == kRegexpAlternate)
-      return new Regexp(kRegexpNoMatch, flags);
+      return NewNode(kRegexpNoMatch, flags, work);
     else
-      return new Regexp(kRegexpEmptyMatch, flags);
+      return NewNode(kRegexpEmptyMatch, flags, work);
   }
 
   PODArray<Regexp*> subcopy;
@@ -250,29 +275,51 @@ Regexp* Regexp::ConcatOrAlternate(RegexpOp op, Regexp** sub, int nsub,
     subcopy = PODArray<Regexp*>(nsub);
     memmove(subcopy.data(), sub, nsub * sizeof sub[0]);
     sub = subcopy.data();
-    nsub = FactorAlternation(sub, nsub, flags);
+    nsub = FactorAlternation(sub, nsub, flags, work);
     if (nsub == 1) {
       Regexp* re = sub[0];
       return re;
     }
+    if (nsub <= 0)
+      return NULL;  // budget exhausted inside FactorAlternation
   }
 
   if (nsub > kMaxNsub) {
     // Too many subexpressions to fit in a single Regexp.
     // Make a two-level tree.  Two levels gets us to 65535^2.
     int nbigsub = (nsub+kMaxNsub-1)/kMaxNsub;
-    Regexp* re = new Regexp(op, flags);
+    Regexp* re = NewNode(op, flags, work);
+    if (re == NULL) {
+      // Top-level node creation failed before any recursive adoption.
+      for (int i = 0; i < nsub; i++)
+        if (sub[i] != NULL)
+          sub[i]->Decref();
+      return NULL;
+    }
     re->AllocSub(nbigsub);
     Regexp** subs = re->sub();
-    for (int i = 0; i < nbigsub - 1; i++)
-      subs[i] = ConcatOrAlternate(op, sub+i*kMaxNsub, kMaxNsub, flags, false);
+    for (int i = 0; i < nbigsub - 1; i++) {
+      subs[i] = ConcatOrAlternate(op, sub+i*kMaxNsub, kMaxNsub, flags,
+                                  false, work);
+      if (subs[i] == NULL)
+        return NULL;
+    }
     subs[nbigsub - 1] = ConcatOrAlternate(op, sub+(nbigsub-1)*kMaxNsub,
                                           nsub - (nbigsub-1)*kMaxNsub, flags,
-                                          false);
+                                          false, work);
+    if (subs[nbigsub - 1] == NULL)
+      return NULL;
     return re;
   }
 
-  Regexp* re = new Regexp(op, flags);
+  Regexp* re = NewNode(op, flags, work);
+  if (re == NULL) {
+    // The caller transferred ownership of all nsub references.
+    for (int i = 0; i < nsub; i++)
+      if (sub[i] != NULL)
+        sub[i]->Decref();
+    return NULL;
+  }
   re->AllocSub(nsub);
   Regexp** subs = re->sub();
   for (int i = 0; i < nsub; i++)
@@ -280,28 +327,41 @@ Regexp* Regexp::ConcatOrAlternate(RegexpOp op, Regexp** sub, int nsub,
   return re;
 }
 
-Regexp* Regexp::Concat(Regexp** sub, int nsub, ParseFlags flags) {
-  return ConcatOrAlternate(kRegexpConcat, sub, nsub, flags, false);
+Regexp* Regexp::Concat(Regexp** sub, int nsub, ParseFlags flags,
+                       CompileWorkLedger* work) {
+  return ConcatOrAlternate(kRegexpConcat, sub, nsub, flags, false, work);
 }
 
-Regexp* Regexp::Alternate(Regexp** sub, int nsub, ParseFlags flags) {
-  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, true);
+Regexp* Regexp::Alternate(Regexp** sub, int nsub, ParseFlags flags,
+                          CompileWorkLedger* work) {
+  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, true, work);
 }
 
-Regexp* Regexp::AlternateNoFactor(Regexp** sub, int nsub, ParseFlags flags) {
-  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, false);
+Regexp* Regexp::AlternateNoFactor(Regexp** sub, int nsub, ParseFlags flags,
+                                  CompileWorkLedger* work) {
+  return ConcatOrAlternate(kRegexpAlternate, sub, nsub, flags, false, work);
 }
 
-Regexp* Regexp::Capture(Regexp* sub, ParseFlags flags, int cap) {
-  Regexp* re = new Regexp(kRegexpCapture, flags);
+Regexp* Regexp::Capture(Regexp* sub, ParseFlags flags, int cap,
+                        CompileWorkLedger* work) {
+  Regexp* re = NewNode(kRegexpCapture, flags, work);
+  if (re == NULL) {
+    sub->Decref();  // Ownership of the passed-in reference stays here.
+    return NULL;
+  }
   re->AllocSub(1);
   re->sub()[0] = sub;
   re->cap_ = cap;
   return re;
 }
 
-Regexp* Regexp::Repeat(Regexp* sub, ParseFlags flags, int min, int max) {
-  Regexp* re = new Regexp(kRegexpRepeat, flags);
+Regexp* Regexp::Repeat(Regexp* sub, ParseFlags flags, int min, int max,
+                        CompileWorkLedger* work) {
+  Regexp* re = NewNode(kRegexpRepeat, flags, work);
+  if (re == NULL) {
+    sub->Decref();
+    return NULL;
+  }
   re->AllocSub(1);
   re->sub()[0] = sub;
   re->min_ = min;
@@ -309,25 +369,34 @@ Regexp* Regexp::Repeat(Regexp* sub, ParseFlags flags, int min, int max) {
   return re;
 }
 
-Regexp* Regexp::NewLiteral(Rune rune, ParseFlags flags) {
-  Regexp* re = new Regexp(kRegexpLiteral, flags);
+Regexp* Regexp::NewLiteral(Rune rune, ParseFlags flags,
+                           CompileWorkLedger* work) {
+  Regexp* re = NewNode(kRegexpLiteral, flags, work);
+  if (re == NULL)
+    return NULL;
   re->rune_ = rune;
   return re;
 }
 
-Regexp* Regexp::LiteralString(Rune* runes, int nrunes, ParseFlags flags) {
+Regexp* Regexp::LiteralString(Rune* runes, int nrunes, ParseFlags flags,
+                               CompileWorkLedger* work) {
   if (nrunes <= 0)
-    return new Regexp(kRegexpEmptyMatch, flags);
+    return NewNode(kRegexpEmptyMatch, flags, work);
   if (nrunes == 1)
-    return NewLiteral(runes[0], flags);
-  Regexp* re = new Regexp(kRegexpLiteralString, flags);
+    return NewLiteral(runes[0], flags, work);
+  Regexp* re = NewNode(kRegexpLiteralString, flags, work);
+  if (re == NULL)
+    return NULL;
   for (int i = 0; i < nrunes; i++)
     re->AddRuneToString(runes[i]);
   return re;
 }
 
-Regexp* Regexp::NewCharClass(CharClass* cc, ParseFlags flags) {
-  Regexp* re = new Regexp(kRegexpCharClass, flags);
+Regexp* Regexp::NewCharClass(CharClass* cc, ParseFlags flags,
+                              CompileWorkLedger* work) {
+  Regexp* re = NewNode(kRegexpCharClass, flags, work);
+  if (re == NULL)
+    return NULL;
   re->cc_ = cc;
   return re;
 }
@@ -676,7 +745,7 @@ void ConvertRunesToBytes(bool latin1, Rune* runes, int nrunes,
 // the regexp that remains after the prefix.  The prefix might
 // be ASCII case-insensitive.
 bool Regexp::RequiredPrefix(std::string* prefix, bool* foldcase,
-                            Regexp** suffix) {
+                            Regexp** suffix, CompileWorkLedger* work) {
   prefix->clear();
   *foldcase = false;
   *suffix = NULL;
@@ -700,9 +769,13 @@ bool Regexp::RequiredPrefix(std::string* prefix, bool* foldcase,
   if (i < nsub_) {
     for (int j = i; j < nsub_; j++)
       sub()[j]->Incref();
-    *suffix = Concat(sub() + i, nsub_ - i, parse_flags());
+    *suffix = Concat(sub() + i, nsub_ - i, parse_flags(), work);
+    if (*suffix == NULL)
+      return false;  // compile-work budget exhausted
   } else {
-    *suffix = new Regexp(kRegexpEmptyMatch, parse_flags());
+    *suffix = NewNode(kRegexpEmptyMatch, parse_flags(), work);
+    if (*suffix == NULL)
+      return false;  // compile-work budget exhausted
   }
 
   bool latin1 = (re->parse_flags() & Latin1) != 0;

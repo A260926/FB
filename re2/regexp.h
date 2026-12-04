@@ -241,6 +241,10 @@ struct RuneRangeLess {
 
 class CharClassBuilder;
 
+// Defined in re2/compile_work.h; threaded through construction when an
+// RE2 compile-work budget is set.  NULL means "no accounting/enforcement".
+class CompileWorkLedger;
+
 class CharClass {
  public:
   void Delete();
@@ -352,8 +356,10 @@ class Regexp {
   // Parses string s to produce regular expression, returned.
   // Caller must release return value with re->Decref().
   // On failure, sets *status (if status != NULL) and returns NULL.
+  // If work != NULL, every Regexp node creation is charged to the ledger
+  // before allocation; a denied charge aborts the parse and returns NULL.
   static Regexp* Parse(const StringPiece& s, ParseFlags flags,
-                       RegexpStatus* status);
+                       RegexpStatus* status, CompileWorkLedger* work = NULL);
 
   // Returns a _new_ simplified version of the current regexp.
   // Does not edit the current regexp.
@@ -362,7 +368,8 @@ class Regexp {
   // into simpler terms and all Perl/POSIX features have been
   // removed.  The result will capture exactly the same
   // subexpressions the original did, unless formatted with ToString.
-  Regexp* Simplify();
+  // If work != NULL, walker entries and newly created nodes are charged.
+  Regexp* Simplify(CompileWorkLedger* work = NULL);
   friend class CoalesceWalker;
   friend class SimplifyWalker;
 
@@ -393,20 +400,35 @@ class Regexp {
   // Convenience functions.  They consume the passed reference,
   // so in many cases you should use, e.g., Plus(re->Incref(), flags).
   // They do not consume allocated arrays like subs or runes.
-  static Regexp* Plus(Regexp* sub, ParseFlags flags);
-  static Regexp* Star(Regexp* sub, ParseFlags flags);
-  static Regexp* Quest(Regexp* sub, ParseFlags flags);
-  static Regexp* Concat(Regexp** subs, int nsubs, ParseFlags flags);
-  static Regexp* Alternate(Regexp** subs, int nsubs, ParseFlags flags);
-  static Regexp* Capture(Regexp* sub, ParseFlags flags, int cap);
-  static Regexp* Repeat(Regexp* sub, ParseFlags flags, int min, int max);
-  static Regexp* NewLiteral(Rune rune, ParseFlags flags);
-  static Regexp* NewCharClass(CharClass* cc, ParseFlags flags);
-  static Regexp* LiteralString(Rune* runes, int nrunes, ParseFlags flags);
-  static Regexp* HaveMatch(int match_id, ParseFlags flags);
+  // The optional work ledger, when non-NULL, charges each newly created
+  // node before allocation and may cause the factory to return NULL when
+  // the budget is exhausted.
+  static Regexp* Plus(Regexp* sub, ParseFlags flags,
+                      CompileWorkLedger* work = NULL);
+  static Regexp* Star(Regexp* sub, ParseFlags flags,
+                      CompileWorkLedger* work = NULL);
+  static Regexp* Quest(Regexp* sub, ParseFlags flags,
+                       CompileWorkLedger* work = NULL);
+  static Regexp* Concat(Regexp** subs, int nsubs, ParseFlags flags,
+                        CompileWorkLedger* work = NULL);
+  static Regexp* Alternate(Regexp** subs, int nsubs, ParseFlags flags,
+                           CompileWorkLedger* work = NULL);
+  static Regexp* Capture(Regexp* sub, ParseFlags flags, int cap,
+                         CompileWorkLedger* work = NULL);
+  static Regexp* Repeat(Regexp* sub, ParseFlags flags, int min, int max,
+                        CompileWorkLedger* work = NULL);
+  static Regexp* NewLiteral(Rune rune, ParseFlags flags,
+                            CompileWorkLedger* work = NULL);
+  static Regexp* NewCharClass(CharClass* cc, ParseFlags flags,
+                              CompileWorkLedger* work = NULL);
+  static Regexp* LiteralString(Rune* runes, int nrunes, ParseFlags flags,
+                               CompileWorkLedger* work = NULL);
+  static Regexp* HaveMatch(int match_id, ParseFlags flags,
+                           CompileWorkLedger* work = NULL);
 
   // Like Alternate but does not factor out common prefixes.
-  static Regexp* AlternateNoFactor(Regexp** subs, int nsubs, ParseFlags flags);
+  static Regexp* AlternateNoFactor(Regexp** subs, int nsubs, ParseFlags flags,
+                                   CompileWorkLedger* work = NULL);
 
   // Debugging function.  Returns string format for regexp
   // that makes structure clear.  Does NOT use regexp syntax.
@@ -420,8 +442,11 @@ class Regexp {
   // Construction and execution of prog will
   // stay within approximately max_mem bytes of memory.
   // If max_mem <= 0, a reasonable default is used.
-  Prog* CompileToProg(int64_t max_mem);
-  Prog* CompileToReverseProg(int64_t max_mem);
+  // If work != NULL, Simplify walker entries/nodes and Compiler visits and
+  // instruction-slot allocations are charged to the shared ledger; a denied
+  // charge makes compilation return NULL with the ledger marked exhausted.
+  Prog* CompileToProg(int64_t max_mem, CompileWorkLedger* work = NULL);
+  Prog* CompileToReverseProg(int64_t max_mem, CompileWorkLedger* work = NULL);
 
   // Whether to expect this library to find exactly the same answer as PCRE
   // when running this regexp.  Most regexps do mimic PCRE exactly, but a few
@@ -439,8 +464,9 @@ class Regexp {
   // follows it.
   // Callers should expect *prefix, *foldcase and *suffix to be "zeroed"
   // regardless of the return value.
+  // If work != NULL, the suffix Regexp node built here is charged.
   bool RequiredPrefix(std::string* prefix, bool* foldcase,
-                      Regexp** suffix);
+                      Regexp** suffix, CompileWorkLedger* work = NULL);
 
   // Whether every match of this regexp must be unanchored and
   // begin with a non-empty fixed string (perhaps after ASCII
@@ -478,13 +504,22 @@ class Regexp {
 
   // Constructor that generates a Star, Plus or Quest,
   // squashing the pair if sub is also a Star, Plus or Quest.
-  static Regexp* StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags);
+  static Regexp* StarPlusOrQuest(RegexpOp op, Regexp* sub, ParseFlags flags,
+                                 CompileWorkLedger* work);
 
   // Constructor that generates a concatenation or alternation,
   // enforcing the limit on the number of subexpressions for
   // a particular Regexp.
   static Regexp* ConcatOrAlternate(RegexpOp op, Regexp** subs, int nsubs,
-                                   ParseFlags flags, bool can_factor);
+                                   ParseFlags flags, bool can_factor,
+                                   CompileWorkLedger* work);
+
+  // Single chokepoint for actual Regexp node creation during a budgeted
+  // construction.  Charges one regexp_node before allocating; returns NULL
+  // (without allocating) when the ledger denies the charge.  With work ==
+  // NULL it is exactly "new Regexp(op, flags)".
+  static Regexp* NewNode(RegexpOp op, ParseFlags parse_flags,
+                         CompileWorkLedger* work);
 
   // Returns the leading string that re starts with.
   // The returned Rune* points into a piece of re,
@@ -502,11 +537,13 @@ class Regexp {
 
   // Removes LeadingRegexp(re) from re and returns the remainder.
   // Might edit re in place.
-  static Regexp* RemoveLeadingRegexp(Regexp* re);
+  static Regexp* RemoveLeadingRegexp(Regexp* re,
+                                     CompileWorkLedger* work = NULL);
 
   // Simplifies an alternation of literal strings by factoring out
   // common prefixes.
-  static int FactorAlternation(Regexp** sub, int nsub, ParseFlags flags);
+  static int FactorAlternation(Regexp** sub, int nsub, ParseFlags flags,
+                               CompileWorkLedger* work);
   friend class FactorAlternationImpl;
 
   // Is a == b?  Only efficient on regexps that have not been through

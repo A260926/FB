@@ -1,0 +1,4 @@
+normal match: hello / 42 forward_program=13 reverse_program=13 compile_work_total=0
+budgeted match: world / 7 compile_work total=88 [source_bytes=17 regexp_nodes=11 walk_visits=34 inst_slots=26]
+deterministic rejection: error_code=16 phase=1 retained_total=17
+COMPILE_WORK_DEMO_OK
