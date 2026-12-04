@@ -7,7 +7,7 @@ class Target {
   removeEventListener(type, fn) { this.listeners.set(type, (this.listeners.get(type) || []).filter(f => f !== fn)); }
   dispatchEvent(e) { e.target ||= this; for (const fn of [...(this.listeners.get(e.type) || [])]) fn(e); return !e.defaultPrevented; }
 }
-function load() {
+function load(clock) {
   const root = path.resolve(__dirname, '..');
   const win = new Target();
   const doc = { defaultView: win, createElement() { const el = new Target(); el.ownerDocument = doc; return el; } };
@@ -18,8 +18,10 @@ function load() {
     ...fs.readdirSync(path.join(root, 'src/recognizers')).filter(f => f.endsWith('.js')).sort().map(f => 'src/recognizers/' + f),
     'src/hammer.js', 'src/manager.js', 'src/expose.js', 'src/hammer.suffix.js'];
   const module = { exports: {} };
+  const timers = clock || {};
   vm.runInNewContext(files.map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n'), {
-    window: win, document: doc, navigator: win.navigator, module, exports: module.exports, setTimeout, clearTimeout, console,
+    window: win, document: doc, navigator: win.navigator, module, exports: module.exports,
+    setTimeout: timers.setTimeout || setTimeout, clearTimeout: timers.clearTimeout || clearTimeout, console,
   }, { filename: 'upstream-source.js' });
   const element = doc.createElement('div');
   function pointer(type, id, x, y) {

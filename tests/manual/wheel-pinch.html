@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1, maximum-scale=1">
+    <link rel="stylesheet" href="assets/style.css">
+    <title>Hammer.js wheel pinch</title>
+
+    <style>
+        html, body {
+            overflow: hidden;
+            margin: 0;
+            height: 100%;
+            font-family: sans-serif;
+        }
+
+        #toolbar {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            padding: 10px;
+            background: #eee;
+            font-size: 14px;
+        }
+
+        #stage {
+            position: relative;
+            height: calc(100% - 110px);
+            overflow: hidden;
+            background: #2d2d2d;
+        }
+
+        #photo {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 320px;
+            height: 240px;
+            margin: -120px 0 0 -160px;
+            background: linear-gradient(135deg, #42d692 0%, #3b78d8 55%, #8e44ad 100%);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            user-select: none;
+        }
+
+        #log {
+            height: 68px;
+            overflow: hidden;
+            padding: 4px 10px;
+            font: 12px/1.4 monospace;
+            color: #555;
+        }
+    </style>
+</head>
+<body>
+
+<div id="toolbar">
+    <label><input type="checkbox" id="touchPinch" checked> 触摸捏合 (Pinch recognizer)</label>
+    <label><input type="checkbox" id="wheelPinch" checked> 触控板捏合 (Ctrl+滚轮 / wheelPinch)</label>
+    <span id="state">scale: 1.000</span>
+</div>
+<div id="stage">
+    <div id="photo">双指捏合或 Ctrl+滚轮缩放</div>
+</div>
+<div id="log"></div>
+
+<script src="../../hammer.js"></script>
+<script>
+
+    var stage = document.querySelector('#stage');
+    var photo = document.querySelector('#photo');
+    var log = document.querySelector('#log');
+    var state = document.querySelector('#state');
+    var touchToggle = document.querySelector('#touchPinch');
+    var wheelToggle = document.querySelector('#wheelPinch');
+
+    var mc = new Hammer.Manager(stage, { wheelPinch: wheelToggle.checked });
+    mc.add(new Hammer.Pinch({ enable: touchToggle.checked }));
+
+    touchToggle.onchange = function() {
+        mc.get('pinch').set({ enable: touchToggle.checked });
+    };
+    wheelToggle.onchange = function() {
+        mc.set({ wheelPinch: wheelToggle.checked });
+    };
+
+    var scale = 1;
+    var startScale = 1;
+
+    // touch pinch and wheel pinch share the same pinchstart/pinch/pinchend events
+    mc.on('pinchstart', function(ev) {
+        startScale = scale;
+        setOrigin(ev.center);
+        logEvent(ev);
+    });
+    mc.on('pinch', function(ev) {
+        scale = startScale * ev.scale;
+        apply();
+    });
+    mc.on('pinchin pinchout pinchend pinchcancel', logEvent);
+
+    function setOrigin(center) {
+        var rect = photo.getBoundingClientRect();
+        var x = rect.width ? ((center.x - rect.left) / rect.width) * 100 : 50;
+        var y = rect.height ? ((center.y - rect.top) / rect.height) * 100 : 50;
+        photo.style.transformOrigin = x + '% ' + y + '%';
+    }
+
+    function apply() {
+        photo.style.transform = 'scale(' + scale + ')';
+        state.textContent = 'scale: ' + scale.toFixed(3);
+    }
+
+    function logEvent(ev) {
+        var line = ev.type + '  pointerType=' + ev.pointerType +
+            '  scale=' + ev.scale.toFixed(3) +
+            '  center=(' + Math.round(ev.center.x) + ', ' + Math.round(ev.center.y) + ')';
+        log.textContent = line + '\n' + log.textContent.split('\n').slice(0, 3).join('\n');
+    }
+
+</script>
+</body>
+</html>

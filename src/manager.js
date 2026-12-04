@@ -20,6 +20,7 @@ function Manager(element, options) {
     this.element = element;
     this.input = createInputInstance(this);
     this.touchAction = new TouchAction(this, this.options.touchAction);
+    this.wheelPinch = new WheelPinch(this);
 
     toggleCssProps(this, true);
 
@@ -63,6 +64,10 @@ Manager.prototype = {
                 recognizer.reset();
                 recognizer.state = STATE_POSSIBLE;
             });
+        }
+        if (this.wheelPinch && (options.wheelPinch !== undefined || options.enable !== undefined ||
+                options.inputTarget)) {
+            this.wheelPinch.sync();
         }
         return this;
     },
@@ -295,6 +300,11 @@ Manager.prototype = {
         each(this.recognizers, function(recognizer) {
             recognizer.reset();
         });
+        if (this.wheelPinch) {
+            // destroyed silently, no more events are emitted
+            this.wheelPinch.destroy();
+            this.wheelPinch = null;
+        }
         this.handlers = {};
         this.session = {};
         this.input && this.input.destroy();

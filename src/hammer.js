@@ -59,6 +59,15 @@ Hammer.defaults = {
     inputClass: null,
 
     /**
+     * recognize pinch gestures from cancelable Ctrl+wheel samples (trackpad pinch).
+     * The samples are emitted as pinch events with `pointerType: 'wheel'`,
+     * independent from the touch Pinch recognizer's enable and threshold settings.
+     * @type {Boolean}
+     * @default false
+     */
+    wheelPinch: false,
+
+    /**
      * Default recognizer setup when calling `Hammer()`
      * When creating a new Manager these will be skipped.
      * @type {Array}

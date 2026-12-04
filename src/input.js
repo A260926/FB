@@ -139,6 +139,11 @@ function inputHandler(manager, eventType, input) {
     // compute scale, rotation etc
     computeInputData(manager, input);
 
+    // real contacts preempt and suspend the wheel pinch session
+    if (manager.wheelPinch) {
+        manager.wheelPinch.onInput(input);
+    }
+
     // emit secret event
     manager.emit('hammer.input', input);
 
