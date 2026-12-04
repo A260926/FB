@@ -5,6 +5,7 @@ module.exports = [
     "ace/autocomplete/popup_test",
     "ace/autocomplete_test",
     "ace/background_tokenizer_test",
+    "ace/branch_sessions_test",
     "ace/commands/command_manager_test",
     "ace/config_test",
     "ace/document_test",

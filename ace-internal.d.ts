@@ -427,6 +427,34 @@ export namespace Ace {
         [key: string]: any;
     }
 
+    interface EditSessionBranch {
+        session: EditSession;
+        merge(): EditSessionMergeResult;
+        cancel(): {status: "closed"};
+    }
+
+    interface EditSessionBranchConflict {
+        start: number;
+        end: number;
+    }
+
+    interface EditSessionMergeResult {
+        status: "merged" | "conflict" | "closed" | "invalidated";
+        changed?: boolean;
+        conflicts?: EditSessionBranchConflict[];
+    }
+
+    interface EditSessionBranchRecord {
+        parentSession: EditSession;
+        branchSession: EditSession;
+        baseText: string;
+        baseLength: number;
+        closed: boolean;
+        invalidated: boolean;
+        merge(): EditSessionMergeResult;
+        cancel(): {status: "closed"};
+    }
+
     interface EditSessionEvents {
         /**
          * Emitted when the document changes.
@@ -1480,6 +1508,9 @@ declare module "./src/edit_session" {
         $useEmacsStyleLineStart?: boolean,
         $selectLongWords?: boolean,
         curOp: Ace.Operation | null,
+
+        createBranch(): Ace.EditSessionBranch,
+        $branchRecords?: Ace.EditSessionBranchRecord[],
 
         getSelectionMarkers(): any[],
     }

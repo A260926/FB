@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+  <title>Ace EditSession branches</title>
+  <style type="text/css" media="screen">
+    html, body {
+        height: 100%;
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    }
+    body {
+        display: flex;
+        flex-direction: column;
+    }
+    .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-bottom: 1px solid #ddd;
+        background: #f6f6f6;
+    }
+    .toolbar button {
+        padding: 4px 10px;
+        border: 1px solid #bbb;
+        border-radius: 4px;
+        background: #fff;
+        cursor: pointer;
+    }
+    .toolbar button:hover:not(:disabled) {
+        background: #eaeaea;
+    }
+    .toolbar button:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+    .toolbar .group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px;
+        border-right: 1px solid #ccc;
+    }
+    .toolbar .group:last-child {
+        border-right: 0;
+    }
+    .status {
+        font-size: 13px;
+        color: #444;
+        margin-left: auto;
+        white-space: pre-wrap;
+    }
+    .editors {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+    }
+    .pane {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+    .pane + .pane {
+        border-left: 2px solid #ccc;
+    }
+    .pane h2 {
+        margin: 0;
+        padding: 5px 10px;
+        font-size: 13px;
+        font-weight: 600;
+        background: #f6f6f6;
+        border-bottom: 1px solid #ddd;
+    }
+    .editor {
+        flex: 1;
+        min-height: 0;
+    }
+    .conflict-banner {
+        display: none;
+        padding: 6px 10px;
+        font-size: 13px;
+        color: #8a1c1c;
+        background: #fdeaea;
+        border-bottom: 1px solid #f3b8b8;
+    }
+  </style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="group">
+    <button id="parent-undo" title="Undo in the main document">Undo main</button>
+    <button id="parent-redo" title="Redo in the main document">Redo main</button>
+  </div>
+  <div class="group">
+    <button id="branch-undo" title="Undo in the trial branch">Undo branch</button>
+    <button id="branch-redo" title="Redo in the trial branch">Redo branch</button>
+  </div>
+  <div class="group">
+    <button id="merge" title="Merge the trial branch into the main document">Merge branch</button>
+    <button id="cancel" title="Discard the trial branch">Cancel branch</button>
+    <button id="new-branch" title="Start a fresh trial branch">New branch</button>
+  </div>
+  <span class="status" id="status"></span>
+</div>
+
+<div class="editors">
+  <div class="pane">
+    <h2>Main document (keep editing here)</h2>
+    <div class="editor" id="parent-editor"></div>
+  </div>
+  <div class="pane">
+    <h2>Trial branch (local assistant)</h2>
+    <div class="conflict-banner" id="conflict-banner"></div>
+    <div class="editor" id="branch-editor"></div>
+  </div>
+</div>
+
+<script src="kitchen-sink/require.js"></script>
+<script>
+require.config({paths: {"ace": "../src"}});
+require(["ace/ace", "ace/mode/javascript"], function(ace) {
+    var initialText = [
+        "function greet(name) {",
+        "    return \"Hello, \" + name;",
+        "}",
+        "",
+        "console.log(greet(\"world\"));"
+    ].join("\n");
+
+    var parent = ace.edit("parent-editor");
+    parent.setValue(initialText);
+    parent.session.setMode("ace/mode/javascript");
+    parent.setOptions({
+        showPrintMargin: false,
+        fontSize: "14px",
+        useSoftTabs: true,
+        tabSize: 4
+    });
+    parent.getUndoManager().reset();
+
+    var branchEditor = ace.edit("branch-editor");
+    branchEditor.setOptions({
+        showPrintMargin: false,
+        fontSize: "14px",
+        useSoftTabs: true,
+        tabSize: 4
+    });
+
+    var status = document.getElementById("status");
+    var banner = document.getElementById("conflict-banner");
+    var refs = {
+        parentUndo: document.getElementById("parent-undo"),
+        parentRedo: document.getElementById("parent-redo"),
+        branchUndo: document.getElementById("branch-undo"),
+        branchRedo: document.getElementById("branch-redo"),
+        merge: document.getElementById("merge"),
+        cancel: document.getElementById("cancel"),
+        newBranch: document.getElementById("new-branch")
+    };
+
+    var branch = null; // {session, merge, cancel}
+
+    function setStatus(text) {
+        status.textContent = text;
+    }
+
+    function hideConflict() {
+        banner.style.display = "none";
+        banner.textContent = "";
+    }
+
+    function showConflicts(result) {
+        var ranges = result.conflicts.map(function(c) {
+            return c.start === c.end
+                ? "gap at " + c.start
+                : c.start + "-" + c.end;
+        });
+        banner.textContent = "Merge conflicted at base offsets: " + ranges.join(", ");
+        banner.style.display = "block";
+    }
+
+    function startBranch() {
+        if (branch) {
+            // Closing the old branch keeps the parent's provenance trackers
+            // tidy; it no longer affects the main document.
+            branch.cancel();
+            branchEditor.setReadOnly(true);
+            branchEditor.setSession(new ace.EditSession(""));
+            branchEditor.setReadOnly(true);
+        }
+        hideConflict();
+        branch = parent.session.createBranch();
+        branch.session.setMode("ace/mode/javascript");
+        branch.session.setUseSoftTabs(true);
+        branch.session.setTabSize(4);
+        // Seed the trial branch with a visible pending edit.
+        branch.session.insert({row: 1, column: 4}, "// review\n    ");
+        branchEditor.setSession(branch.session);
+        branchEditor.setReadOnly(false);
+        branchEditor.selection.moveTo(1, 4);
+        setStatus("Trial branch created. Edit it, then merge or cancel.");
+        updateButtons();
+    }
+
+    function updateButtons() {
+        var pm = parent.session.getUndoManager();
+        var bm = branch && branch.session.getUndoManager();
+        refs.parentUndo.disabled = !pm.canUndo();
+        refs.parentRedo.disabled = !pm.canRedo();
+        refs.branchUndo.disabled = !(bm && bm.canUndo());
+        refs.branchRedo.disabled = !(bm && bm.canRedo());
+        refs.merge.disabled = !branch;
+        refs.cancel.disabled = !branch;
+    }
+
+    function afterParentChange() {
+        updateButtons();
+    }
+
+    refs.parentUndo.onclick = function() {
+        parent.session.getUndoManager().undo(parent.session);
+        setStatus("Undid one edit in the main document.");
+        updateButtons();
+    };
+    refs.parentRedo.onclick = function() {
+        parent.session.getUndoManager().redo(parent.session);
+        setStatus("Redid one edit in the main document.");
+        updateButtons();
+    };
+    refs.branchUndo.onclick = function() {
+        if (!branch) return;
+        branch.session.getUndoManager().undo(branch.session);
+        setStatus("Undid one edit in the trial branch.");
+        updateButtons();
+    };
+    refs.branchRedo.onclick = function() {
+        if (!branch) return;
+        branch.session.getUndoManager().redo(branch.session);
+        setStatus("Redid one edit in the trial branch.");
+        updateButtons();
+    };
+    refs.merge.onclick = function() {
+        if (!branch) return;
+        var result = branch.merge();
+        if (result.status === "merged") {
+            hideConflict();
+            if (result.changed) {
+                setStatus("Merged the trial branch into the main document.");
+            } else {
+                setStatus("Branch was identical to the fork point; the main document is unchanged.");
+            }
+            branch = null;
+            branchEditor.setReadOnly(true);
+            branchEditor.setSession(new ace.EditSession(""));
+            branchEditor.setReadOnly(true);
+            setStatus(status.textContent + " Start a new branch to try another edit.");
+        } else if (result.status === "conflict") {
+            showConflicts(result);
+            setStatus("Conflicts found. Neither document was modified; keep editing the branch or cancel it.");
+        } else {
+            setStatus("Branch merge returned: " + result.status);
+            if (result.status !== "conflict") {
+                branch = null;
+                branchEditor.setReadOnly(true);
+                branchEditor.setSession(new ace.EditSession(""));
+                branchEditor.setReadOnly(true);
+            }
+        }
+        updateButtons();
+    };
+    refs.cancel.onclick = function() {
+        if (!branch) return;
+        branch.cancel();
+        hideConflict();
+        branch = null;
+        branchEditor.setReadOnly(true);
+        branchEditor.setSession(new ace.EditSession(""));
+        branchEditor.setReadOnly(true);
+        setStatus("Trial branch cancelled. The main document is untouched.");
+        updateButtons();
+    };
+    refs.newBranch.onclick = startBranch;
+
+    parent.session.on("change", afterParentChange);
+    parent.session.on("changeSelection", afterParentChange);
+
+    // Show both main and branch undo availability as the user types.
+    setInterval(updateButtons, 400);
+
+    startBranch();
+});
+</script>
+</body>
+</html>

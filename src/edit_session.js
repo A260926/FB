@@ -22,6 +22,7 @@ var Document = require("./document").Document;
 var BackgroundTokenizer = require("./background_tokenizer").BackgroundTokenizer;
 var SearchHighlight = require("./search_highlight").SearchHighlight;
 var UndoManager = require("./undomanager").UndoManager;
+var BranchSession = require("./branch_session");
 
 /**
  * @typedef TextMode
@@ -176,6 +177,8 @@ class EditSession {
      *
      **/
     setDocument(doc) {
+        if (this.$branchRecords && this.$branchRecords.length)
+            BranchSession.invalidateSessionBranches(this);
         if (this.doc)
             this.doc.off("change", this.$onChange);
         this.doc = doc;
@@ -2536,7 +2539,47 @@ class EditSession {
         return currentLine[pos.column - 1];
     }
 
+    /**
+     * Creates an isolated working copy of this session's current text.
+     *
+     * The returned branch owns its own document, selection, undo and redo
+     * stacks. Changes made in the branch do not touch this session until
+     * `merge()` is called. Any number of branches may coexist on the same
+     * parent session.
+     *
+     * @returns {{session: EditSession, merge: () => ({
+     *   status: "merged"|"conflict"|"closed"|"invalidated",
+     *   changed?: boolean,
+     *   conflicts?: {start: number, end: number}[]
+     * }), cancel: () => {status: "closed"}}}
+     **/
+    createBranch() {
+        const baseText = this.getValue().replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        const branch = new EditSession(baseText);
+        branch.setUndoManager(new UndoManager());
+        if (this.$mode)
+            branch.setMode(this.$mode);
+        branch.$useWrapMode = this.$useWrapMode;
+        branch.$wrapLimitRange = {
+            min: this.$wrapLimitRange.min,
+            max: this.$wrapLimitRange.max
+        };
+        // Keep the parent's editing preferences, but not its content state.
+        const options = ["tabSize", "useSoftTabs", "useWorker", "overwrite", "navigateWithinSoftTabs"];
+        for (const name of options) {
+            if (this["$" + name] !== undefined)
+                branch["$" + name] = this["$" + name];
+        }
+        const record = BranchSession.createRecord(this, branch, baseText);
+        return {
+            session: branch,
+            merge: record.merge,
+            cancel: record.cancel
+        };
+    }
+
     destroy() {
+        BranchSession.invalidateSessionBranches(this);
         if (!this.destroyed) {
             this.bgTokenizer.setDocument(null);
             this.bgTokenizer.cleanup();
