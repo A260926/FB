@@ -51,7 +51,20 @@ import ReactModal from 'react-modal';
     handleRequestCloseFunc
   /* Function that will be run when the modal is requested
      to be closed (either by clicking on overlay or pressing ESC).
-     Note: It is not called if isOpen is changed by other means. */}
+     Note: It is not called if isOpen is changed by other means.
+     Receives the triggering event (or null for the
+     requestClose() instance method). */}
+
+  beforeRequestClose={
+    handleBeforeRequestCloseFunc
+  /* Optional asynchronous close confirmation. Receives
+     ({ reason, event }) where reason is "escape", "overlay"
+     or "programmatic" and event is the original event (null
+     for the requestClose() button entry). Return a boolean or
+     Promise<boolean>; only the strict value true proceeds to
+     onRequestClose. Failed/cancelled rounds can be retried and
+     concurrent entries merge into one round. See
+     "Asynchronous close confirmation" below. */}
 
   closeTimeoutMS={
     0
@@ -208,6 +221,85 @@ You can use ref callbacks to get the overlay and content DOM nodes directly:
   <p>Modal Content.</p>
 </Modal>
 ```
+
+## [Asynchronous close confirmation](#async-close-confirmation)
+
+For editors with unsaved content, pass `beforeRequestClose` to let the modal
+coordinate an asynchronous confirmation around every close entry point:
+
+```jsx
+<Modal
+  isOpen={isOpen}
+  onRequestClose={() => setIsOpen(false)}
+  beforeRequestClose={({ reason, event }) =>
+    new Promise(resolve => {
+      // Show your "Discard changes?" dialog; resolve(true) to allow the
+      // close, resolve(false) (or reject) to keep the modal open.
+      confirmClose(reason, event, resolve);
+    })
+  }>
+  …
+</Modal>
+```
+
+- `reason` is `"escape"`, `"overlay"` or `"programmatic"`; `event` is the
+  triggering DOM event for Escape/overlay and `null` for button entries.
+- The return value may be `boolean` or `Promise<boolean>`. Only strict
+  `true` notifies `onRequestClose`; `false`, a thrown error or a rejection
+  cancels the request without an unhandled rejection and allows a retry.
+- While one confirmation round is active, repeated Escape presses, overlay
+  clicks and `requestClose()` calls start only one confirmation, keep the
+  earliest reason/event and share the same promise. After a successful
+  confirmation the lock stays until `isOpen` becomes `false`, so nothing is
+  confirmed or notified twice.
+- The modal remains controlled: confirmation only calls `onRequestClose`;
+  the application updates `isOpen`.
+- Without `beforeRequestClose`, Escape and overlay clicks keep the original
+  synchronous `onRequestClose(event)` behavior and no locking is added.
+
+### `Modal#requestClose()`
+
+A ref to the `Modal` instance exposes `requestClose()` for custom close
+buttons. It runs the same coordinated flow as Escape and overlay clicks with
+`{ reason: "programmatic", event: null }` and always returns
+`Promise<boolean>`:
+
+```jsx
+class Editor extends React.Component {
+  modalRef = React.createRef();
+
+  render() {
+    return (
+      <Modal
+        ref={this.modalRef}
+        isOpen={this.props.isOpen}
+        onRequestClose={this.props.onClose}
+        beforeRequestClose={this.props.beforeConfirm}
+      >
+        <button onClick={() => this.modalRef.current.requestClose()}>
+          Save and close
+        </button>
+      </Modal>
+    );
+  }
+}
+```
+
+The promise resolves to `true` when `onRequestClose` was notified and to
+`false` when the request was cancelled, when there is no `onRequestClose`,
+or when the instance is closing, closed or unmounted. Setting `isOpen` to
+`false` externally is a forced close: it invalidates the pending round,
+settles waiting `requestClose()` promises with `false` immediately and makes
+late confirmation results harmless — including across a close-animation
+reopen or an unmount/remount. Background `aria-hidden` state and body classes
+for other open modals are never affected by a stale confirmation.
+
+A runnable two-modal example is available under
+[`examples/close_request`](https://github.com/reactjs/react-modal/tree/master/examples/close_request)
+(`npm start`, then open `/close_request/`), and the browser suite is run with
+`npm run test:close-request`. See the
+[Async close confirmation guide](examples/close_request.md) for the full
+contract.
 
 ## [License](#license)
 

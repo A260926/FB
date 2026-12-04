@@ -1,0 +1,273 @@
+/* Styles for the async close-request dual-modal example.
+   The Modal receives custom className/overlayClassName, so the default
+   inline styles are disabled and this file owns the modal layout. The
+   ReactModal modifier classes drive the open/close animations that the
+   closeTimeoutMS timer waits for. */
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica,
+    Arial, sans-serif;
+  color: #1f2937;
+  background: #f3f4f6;
+}
+
+code,
+kbd {
+  font-family: SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  background: #eef2ff;
+  color: #3730a3;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+kbd {
+  background: #111827;
+  color: #f9fafb;
+}
+
+.cr-page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 20px 80px;
+}
+
+.cr-launcher h1 {
+  font-size: 28px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+
+.cr-launcher p {
+  line-height: 1.6;
+  max-width: 720px;
+}
+
+.cr-launcher__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.cr-notes {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.9;
+  color: #4b5563;
+}
+
+/* ---------- Buttons ---------- */
+
+.cr-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease,
+    transform 120ms ease;
+}
+
+.cr-btn:active {
+  transform: translateY(1px);
+}
+
+.cr-btn--primary {
+  background: #4f46e5;
+  color: #fff;
+}
+
+.cr-btn--primary:hover {
+  background: #4338ca;
+}
+
+.cr-btn--danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+.cr-btn--danger:hover {
+  background: #b91c1c;
+}
+
+.cr-btn--ghost {
+  background: #fff;
+  color: #374151;
+  border-color: #d1d5db;
+}
+
+.cr-btn--ghost:hover {
+  border-color: #9ca3af;
+  background: #f9fafb;
+}
+
+.cr-icon-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font-size: 28px;
+  line-height: 1;
+  color: #6b7280;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.cr-icon-close:hover {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+/* ---------- Modal chrome ---------- */
+
+.cr-modal__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.55);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.ReactModal__Overlay--after-open.cr-modal__overlay {
+  opacity: 1;
+}
+
+.ReactModal__Overlay--before-close.cr-modal__overlay {
+  opacity: 0;
+}
+
+.cr-modal__content {
+  position: relative;
+  width: min(660px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  box-sizing: border-box;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 24px 28px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+  outline: none;
+  opacity: 0;
+  transform: translateY(12px) scale(0.99);
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.ReactModal__Content--after-open.cr-modal__content {
+  opacity: 1;
+  transform: none;
+}
+
+.ReactModal__Content--before-close.cr-modal__content {
+  opacity: 0;
+  transform: translateY(8px) scale(0.99);
+}
+
+.ReactModal__Body--open {
+  overflow: hidden;
+}
+
+.cr-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.cr-modal__header h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.cr-modal__hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.cr-editor {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 120px;
+  resize: vertical;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  padding: 12px;
+  font: inherit;
+  line-height: 1.5;
+}
+
+.cr-editor:focus {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 1px;
+  border-color: #6366f1;
+}
+
+.cr-dirty {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #b45309;
+}
+
+/* ---------- In-modal confirmation bar ---------- */
+
+.cr-confirm {
+  margin-top: 16px;
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.cr-confirm__text {
+  margin: 0 0 12px;
+  font-weight: 600;
+  color: #991b1b;
+}
+
+.cr-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ---------- Status readout ---------- */
+
+.cr-status {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 6px 12px;
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.cr-status dt {
+  color: #6b7280;
+}
+
+.cr-status dd {
+  margin: 0;
+  font-family: SFMono-Regular, Menlo, Consolas, monospace;
+  color: #111827;
+  word-break: break-word;
+}
+
+.cr-modal__footer {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+}

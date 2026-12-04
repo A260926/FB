@@ -112,6 +112,43 @@ ReactDOM.render(<App />, appElement);
 You can find more examples in the `examples` directory, which you can run in a
 local development server using `npm start` or `yarn run start`.
 
+## Async close confirmation
+
+For modals with unsaved changes, pass `beforeRequestClose` to coordinate an
+asynchronous confirmation around Escape, overlay clicks and custom close
+buttons:
+
+```jsx
+<Modal
+  isOpen={modalIsOpen}
+  onRequestClose={closeModal}
+  beforeRequestClose={({ reason, event }) =>
+    new Promise(resolve => confirmDiscard(reason, event, resolve))
+  }
+>
+  <Editor />
+  <button onClick={() => modalRef.current.requestClose()}>Close</button>
+</Modal>
+```
+
+`beforeRequestClose` receives `{ reason: "escape" | "overlay" | "programmatic", event }`
+(`event` is `null` for the programmatic button entry) and may return a boolean
+or `Promise<boolean>`; only strict `true` notifies `onRequestClose`. Concurrent
+entries merge into one confirmation round (the earliest reason/event wins and
+`requestClose()` returns the same promise). `modalRef.current.requestClose()`
+returns `Promise<boolean>` — `true` when `onRequestClose` was notified,
+`false` when cancelled or not requestable. Setting `isOpen={false}` externally
+force-closes and invalidates any pending confirmation; late results are ignored
+across reopen and unmount. Without `beforeRequestClose`, Escape and overlay
+clicks keep the original synchronous `onRequestClose(event)` behavior.
+
+The runnable two-modal example is in
+[`examples/close_request`](examples/close_request) (`npm start` →
+`/close_request/`), and the browser scenario suite runs via
+`npm run test:close-request`. See the
+[documentation](https://reactjs.github.io/react-modal/examples/close_request/)
+for the full contract.
+
 ## Demos
 
 There are several demos hosted on [CodePen](https://codepen.io) which

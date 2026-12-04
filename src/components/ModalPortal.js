@@ -61,6 +61,7 @@ export default class ModalPortal extends Component {
     onAfterOpen: PropTypes.func,
     onAfterClose: PropTypes.func,
     onRequestClose: PropTypes.func,
+    beforeRequestClose: PropTypes.func,
     closeTimeoutMS: PropTypes.number,
     shouldFocusAfterRender: PropTypes.bool,
     shouldCloseOnOverlayClick: PropTypes.bool,
@@ -90,6 +91,14 @@ export default class ModalPortal extends Component {
 
     this.shouldClose = null;
     this.moveFromContentToOverlay = null;
+
+    // The active asynchronous close-confirmation round. Every entry point
+    // (Escape, overlay click and `Modal#requestClose`) joins the round that
+    // is already in flight, so only one `beforeRequestClose` call happens
+    // per round and the earliest reason/event are preserved. The round is
+    // kept as the coalescing lock after a successful confirmation until the
+    // controlled `isOpen` prop actually becomes `false`.
+    this.closeRequestRound = null;
   }
 
   componentDidMount() {
@@ -119,6 +128,9 @@ export default class ModalPortal extends Component {
     if (this.props.isOpen && !prevProps.isOpen) {
       this.open();
     } else if (!this.props.isOpen && prevProps.isOpen) {
+      // `isOpen` was flipped to `false` by the owner: a forced close that
+      // bypasses confirmation and invalidates any in-flight close request.
+      this.invalidateCloseRequest();
       this.close();
     }
 
@@ -133,6 +145,9 @@ export default class ModalPortal extends Component {
   }
 
   componentWillUnmount() {
+    // Pending confirmations must not resolve into a freshly mounted modal
+    // or touch focus/background state owned by other open modals.
+    this.invalidateCloseRequest();
     if (this.state.isOpen) {
       this.afterClose();
     }
@@ -295,7 +310,7 @@ export default class ModalPortal extends Component {
 
     if (this.props.shouldCloseOnEsc && isEscKey(event)) {
       event.stopPropagation();
-      this.requestClose(event);
+      this.handleCloseIntent({ reason: "escape", event });
     }
   };
 
@@ -306,7 +321,7 @@ export default class ModalPortal extends Component {
 
     if (this.shouldClose && this.props.shouldCloseOnOverlayClick) {
       if (this.ownerHandlesClose()) {
-        this.requestClose(event);
+        this.handleCloseIntent({ reason: "overlay", event });
       } else {
         this.focusContent();
       }
@@ -332,10 +347,186 @@ export default class ModalPortal extends Component {
     this.shouldClose = false;
   };
 
-  requestClose = event =>
-    this.ownerHandlesClose() && this.props.onRequestClose(event);
-
   ownerHandlesClose = () => this.props.onRequestClose;
+
+  /**
+   * Programmatic close entry point, exposed through `Modal#requestClose()`
+   * so custom close buttons run the exact same flow as Escape and overlay
+   * clicks. Button-initiated requests always report `event: null` and this
+   * method always returns a `Promise<boolean>`.
+   *
+   * Resolves to `true` only when `onRequestClose` was notified after a
+   * strict `true` confirmation (or synchronously in the legacy,
+   * no-confirmation path); resolves to `false` when the request was
+   * cancelled (non-true result, thrown error or rejected promise), merged
+   * into an invalidated round, or cannot be requested (closed/closing/
+   * unmounted instance or missing `onRequestClose`).
+   */
+  requestClose = () => {
+    if (typeof this.props.beforeRequestClose === "function") {
+      return this.startCloseConfirmation({
+        reason: "programmatic",
+        event: null
+      });
+    }
+
+    if (this.ownerHandlesClose()) {
+      this.props.onRequestClose(null);
+      return Promise.resolve(true);
+    }
+
+    return Promise.resolve(false);
+  };
+
+  /**
+   * Event-driven close entry for Escape and overlay clicks. With a
+   * `beforeRequestClose` confirmation function the request is coordinated as
+   * an asynchronous, coalesced round (returning its promise); without one,
+   * the original synchronous `onRequestClose(event)` behavior is preserved.
+   */
+  handleCloseIntent = ({ reason, event }) => {
+    if (typeof this.props.beforeRequestClose === "function") {
+      return this.startCloseConfirmation({ reason, event });
+    }
+
+    if (this.ownerHandlesClose()) {
+      this.props.onRequestClose(event);
+      return true;
+    }
+
+    return false;
+  };
+
+  isCloseRequestable = () =>
+    this.props.isOpen === true && Boolean(this.ownerHandlesClose());
+
+  startCloseConfirmation = request => {
+    // While a round is active (confirmation pending, or passed and waiting
+    // for the owner to flip `isOpen`), every entry joins the same promise
+    // and the earliest reason/event are retained.
+    if (this.closeRequestRound) {
+      return this.closeRequestRound.promise;
+    }
+
+    if (!this.isCloseRequestable()) {
+      return Promise.resolve(false);
+    }
+
+    const round = {
+      reason: request.reason,
+      event: request.event,
+      // "confirming" until the confirmation settles with a strict `true`;
+      // "passed" afterwards so a re-entrant `isOpen=false` transition
+      // triggered by `onRequestClose` cannot overwrite the success outcome.
+      phase: "confirming",
+      valid: true,
+      settled: false,
+      promise: null,
+      resolve: null
+    };
+    round.promise = new Promise(resolve => {
+      round.resolve = resolve;
+    });
+    this.closeRequestRound = round;
+
+    let confirmation;
+    try {
+      confirmation = this.props.beforeRequestClose({
+        reason: round.reason,
+        event: round.event
+      });
+    } catch (error) {
+      // A synchronous throw cancels this request; the round promise never
+      // rejects and the next action can start a fresh confirmation.
+      this.applyConfirmationResult(round, false);
+      return round.promise;
+    }
+
+    if (confirmation != null && typeof confirmation.then === "function") {
+      // Both fulfillment and rejection are handled here so the returned
+      // confirmation promise can never produce an unhandled rejection.
+      confirmation.then(
+        result => this.applyConfirmationResult(round, result),
+        () => this.applyConfirmationResult(round, false)
+      );
+    } else {
+      this.applyConfirmationResult(round, confirmation);
+    }
+
+    return round.promise;
+  };
+
+  applyConfirmationResult = (round, result) => {
+    // Results arriving after the round was invalidated by an external
+    // close, a close-animation reopen or an unmount are stale: they must
+    // not notify the (possibly new) modal or touch focus/background state.
+    if (!round.valid || this.closeRequestRound !== round) {
+      return;
+    }
+
+    // Only the strict boolean `true` proceeds. `false`, `undefined`,
+    // thrown errors and promise rejections (routed here as `false`) cancel
+    // the request and release the lock so the next gesture can retry.
+    if (result !== true) {
+      this.finishCloseRound(round, false);
+      return;
+    }
+
+    // Confirmation passed: notify the owner exactly once. React-modal stays
+    // controlled — the caller updates `isOpen`; the component never closes
+    // itself. The round remains the coalescing lock until the `isOpen`
+    // transition invalidates it, preventing repeated confirmation or
+    // notification in the gap before the modal actually closes.
+    round.phase = "passed";
+
+    try {
+      this.props.onRequestClose(round.event);
+    } catch (error) {
+      this.finishCloseRound(round, false);
+      return;
+    }
+
+    // Resolve after the notification returned. If the owner flipped
+    // `isOpen` synchronously inside `onRequestClose`, the re-entrant
+    // invalidation saw `phase: "passed"` and did not settle this promise.
+    round.settled = true;
+    round.resolve(true);
+  };
+
+  finishCloseRound = (round, outcome) => {
+    if (this.closeRequestRound === round) {
+      this.closeRequestRound = null;
+    }
+    round.valid = false;
+    if (!round.settled) {
+      round.settled = true;
+      round.resolve(outcome);
+    }
+  };
+
+  /**
+   * Invalidate the active round because `isOpen` was forced to `false`
+   * externally or the portal is unmounting. Waiting `requestClose()`
+   * callers settle immediately with `false` instead of waiting for the
+   * confirmation's own promise (which may never settle).
+   */
+  invalidateCloseRequest = () => {
+    const round = this.closeRequestRound;
+    if (!round) {
+      return;
+    }
+    this.closeRequestRound = null;
+    round.valid = false;
+
+    // Rounds still waiting for their confirmation are interrupted and settle
+    // immediately with `false`. A round that already passed is resolved by
+    // the confirmation settlement itself (the owner's `isOpen` update may
+    // even re-enter this invalidation synchronously).
+    if (round.phase === "confirming" && !round.settled) {
+      round.settled = true;
+      round.resolve(false);
+    }
+  };
 
   shouldBeClosed = () => !this.state.isOpen && !this.state.beforeClose;
 

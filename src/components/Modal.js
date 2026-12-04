@@ -66,6 +66,7 @@ class Modal extends Component {
     ]),
     onAfterOpen: PropTypes.func,
     onRequestClose: PropTypes.func,
+    beforeRequestClose: PropTypes.func,
     closeTimeoutMS: PropTypes.number,
     ariaHideApp: PropTypes.bool,
     shouldFocusAfterRender: PropTypes.bool,
@@ -213,6 +214,26 @@ class Modal extends Component {
 
   portalRef = ref => {
     this.portal = ref;
+  };
+
+  /**
+   * Request the modal to close through the same coordinated flow used by
+   * Escape and overlay clicks. Custom close buttons should call this method
+   * instead of `onRequestClose` directly so an optional
+   * `beforeRequestClose` confirmation runs and repeated requests merge.
+   *
+   * The programmatic entry reports `{ reason: "programmatic", event: null }`
+   * to `beforeRequestClose`. Returns a promise that resolves to `true` when
+   * `onRequestClose` was notified, and to `false` when the request was
+   * cancelled or the modal is closing, closed, unmounted or has no
+   * `onRequestClose` handler.
+   */
+  requestClose = () => {
+    if (this.portal && typeof this.portal.requestClose === "function") {
+      return this.portal.requestClose();
+    }
+
+    return Promise.resolve(false);
   };
 
   renderPortal = props => {
