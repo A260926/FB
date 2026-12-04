@@ -18,6 +18,7 @@ import type {
   StoreValue,
 } from './interface';
 import ListContext from './ListContext';
+import type { ListContextProps } from './ListContext';
 import { toArray } from './utils/typeUtil';
 import { validateRules } from './utils/validateUtil';
 import {
@@ -32,8 +33,7 @@ const EMPTY_ERRORS: any[] = [];
 const EMPTY_WARNINGS: any[] = [];
 
 export type ShouldUpdate<Values = any> =
-  | boolean
-  | ((prevValues: Values, nextValues: Values, info: { source?: string }) => boolean);
+  boolean | ((prevValues: Values, nextValues: Values, info: { source?: string }) => boolean);
 
 function requireUpdate(
   shouldUpdate: ShouldUpdate,
@@ -96,10 +96,16 @@ export interface InternalFieldProps<Values = any> {
   /** @private Pass context as prop instead of context api
    *  since class component can not get context in constructor */
   fieldContext?: InternalFormInstance;
+
+  /** @private ListContext passed by WrapperField.
+   *  Used by keyed `Form.List` to keep meta with the row identity. */
+  listContext?: ListContextProps | null;
 }
 
-export interface FieldProps<Values = any>
-  extends Omit<InternalFieldProps<Values>, 'name' | 'fieldContext'> {
+export interface FieldProps<Values = any> extends Omit<
+  InternalFieldProps<Values>,
+  'name' | 'fieldContext'
+> {
   name?: NamePath<Values>;
 }
 
@@ -174,6 +180,9 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
   }
 
   public componentWillUnmount() {
+    // Release the in-flight validation so its result can not land on a
+    // recreated field (e.g. a keyed `Form.List` row with the same key).
+    this.validatePromise = null;
     this.cancelRegister();
     this.triggerMetaEvent(true);
     this.mounted = false;
@@ -186,6 +195,38 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
       this.cancelRegisterFunc(isListField, preserve, getNamePath(name));
     }
     this.cancelRegisterFunc = null;
+  };
+
+  /**
+   * Keyed `Form.List` row may move to another index without value change.
+   * Returns the name path of the same row identity in the latest store,
+   * or `null` when the row is removed (or the list is not keyed).
+   */
+  private getMovedNamePath = (prevStore: Store, nextStore: Store): InternalNamePath | null => {
+    const { listContext } = this.props;
+    return listContext?.translatePath?.(this.getNamePath(), prevStore, nextStore) || null;
+  };
+
+  /**
+   * Check if current field value keeps unchanged between two stores
+   * following the keyed row identity. `false` when list is not keyed.
+   */
+  private isRowValueKept = (prevStore: Store, nextStore: Store): boolean => {
+    const movedNamePath = this.getMovedNamePath(prevStore, nextStore);
+    return (
+      !!movedNamePath &&
+      isEqual(getValue(prevStore, this.getNamePath()), getValue(nextStore, movedNamePath))
+    );
+  };
+
+  // Mark as changed by external value update and drop the in-flight validation
+  private resetMetaByValueChange = () => {
+    this.touched = true;
+    this.dirty = true;
+    this.validatePromise = null;
+    this.errors = EMPTY_ERRORS;
+    this.warnings = EMPTY_WARNINGS;
+    this.triggerMetaEvent();
   };
 
   // ================================== Utils ==================================
@@ -259,12 +300,11 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
       info.source === 'external' &&
       !isEqual(prevValue, curValue)
     ) {
-      this.touched = true;
-      this.dirty = true;
-      this.validatePromise = null;
-      this.errors = EMPTY_ERRORS;
-      this.warnings = EMPTY_WARNINGS;
-      this.triggerMetaEvent();
+      // A keyed `Form.List` row may only move to another index without value
+      // change. Meta belongs to the row identity and moves with it then.
+      if (!this.isRowValueKept(prevStore, store)) {
+        this.resetMetaByValueChange();
+      }
     }
 
     switch (info.type) {
@@ -324,6 +364,16 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
           this.reRender();
           return;
         } else if ('value' in data && containsNamePath(namePathList, namePath, true)) {
+          // Keyed `Form.List` row value replaced by `setFieldValue`:
+          // the in-flight validation belongs to the old value and is outdated.
+          const movedNamePath = this.getMovedNamePath(prevStore, store);
+          if (
+            movedNamePath &&
+            !isEqual(getValue(prevStore, namePath), getValue(store, movedNamePath))
+          ) {
+            this.resetMetaByValueChange();
+          }
+
           // Contains path with value should also check
           this.reRender();
           return;
@@ -440,9 +490,10 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
         messageVariables,
       );
 
-      promise
+      // Update field status when validation finished.
+      const trackedPromise = promise
         .catch(e => e)
-        .then((ruleErrors: RuleError[] = EMPTY_ERRORS) => {
+        .then((ruleErrors: RuleError[] = EMPTY_ERRORS): RuleError[] => {
           if (this.validatePromise === rootPromise) {
             this.validatePromise = null;
 
@@ -462,10 +513,33 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
             this.triggerMetaEvent();
 
             this.reRender();
+
+            return ruleErrors;
           }
+
+          // `validateOnly` does not own field status. Always return the result.
+          if (validateOnly) {
+            return ruleErrors;
+          }
+
+          // Keyed `Form.List` row: an outdated validation (re-validated, value
+          // changed or unmounted) drops its result so it never pollutes the
+          // current path of the row identity.
+          if (this.props.listContext?.translatePath) {
+            return [];
+          }
+
+          return ruleErrors;
+        })
+        .then((ruleErrors: RuleError[]) => {
+          // Keep promise rejection when validation failed
+          if (ruleErrors.length) {
+            return Promise.reject(ruleErrors);
+          }
+          return [];
         });
 
-      return promise;
+      return trackedPromise;
     });
 
     if (validateOnly) {
@@ -716,6 +790,7 @@ function WrapperField<Values = any>({ name, ...restProps }: FieldProps<Values>) 
       name={namePath}
       isListField={isMergedListField}
       {...restProps}
+      listContext={listContext}
       fieldContext={fieldContext}
     />
   );

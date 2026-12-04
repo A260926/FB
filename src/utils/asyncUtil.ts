@@ -1,9 +1,7 @@
-import type { FieldError } from '../interface';
-
-export function allPromiseFinish(promiseList: Promise<FieldError>[]): Promise<FieldError[]> {
+export function allPromiseFinish<T>(promiseList: Promise<T>[]): Promise<T[]> {
   let hasError = false;
   let count = promiseList.length;
-  const results: FieldError[] = [];
+  const results: T[] = [];
 
   if (!promiseList.length) {
     return Promise.resolve([]);

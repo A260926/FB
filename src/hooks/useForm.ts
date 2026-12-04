@@ -73,7 +73,7 @@ export class FormStore {
 
   private preserve?: boolean = null;
 
-  private lastValidatePromise: Promise<FieldError[]> = null;
+  private lastValidatePromise: Promise<(FieldError | null)[]> = null;
 
   private watcherCenter = new WatcherCenter(this);
 
@@ -913,7 +913,7 @@ export class FormStore {
     const finalValueNamePathList = [...namePathList];
 
     // Collect result in promise list
-    const promiseList: Promise<FieldError>[] = [];
+    const promiseList: Promise<FieldError | null>[] = [];
 
     // We temp save the path which need trigger for `onFieldsChange`
     const TMP_SPLIT = String(Date.now());
@@ -959,10 +959,25 @@ export class FormStore {
           ...options,
         });
 
-        // Wrap promise with field
+        /**
+         * Wrap promise with field.
+         * Resolve the field name path when the validation finishes so a moved
+         * keyed `Form.List` row reports its new path. Result of a field which
+         * unregistered in between (row removed) is dropped instead of
+         * polluting the path another row may occupy now.
+         */
+        const wrapResult = (errors: string[], warnings: string[]): FieldError | null =>
+          this.fieldEntities.includes(field)
+            ? {
+                name: field.getNamePath(),
+                errors,
+                warnings,
+              }
+            : null;
+
         promiseList.push(
           promise
-            .then<any, RuleError>(() => ({ name: fieldNamePath, errors: [], warnings: [] }))
+            .then<any, FieldError | null>(() => wrapResult([], []))
             .catch((ruleErrors: RuleError[]) => {
               const mergedErrors: string[] = [];
               const mergedWarnings: string[] = [];
@@ -975,19 +990,13 @@ export class FormStore {
                 }
               });
 
-              if (mergedErrors.length) {
-                return Promise.reject({
-                  name: fieldNamePath,
-                  errors: mergedErrors,
-                  warnings: mergedWarnings,
-                });
+              const result = wrapResult(mergedErrors, mergedWarnings);
+
+              if (result && mergedErrors.length) {
+                return Promise.reject(result);
               }
 
-              return {
-                name: fieldNamePath,
-                errors: mergedErrors,
-                warnings: mergedWarnings,
-              };
+              return result;
             }),
         );
       }
@@ -999,12 +1008,14 @@ export class FormStore {
     // Notify fields with rule that validate has finished and need update
     summaryPromise
       .catch(results => results)
-      .then((results: FieldError[]) => {
-        const resultNamePathList: InternalNamePath[] = results.map(({ name }) => name);
+      .then((results: (FieldError | null)[]) => {
+        // Dropped results (unregistered fields) do not report a path
+        const filteredResults = results.filter(Boolean) as FieldError[];
+        const resultNamePathList: InternalNamePath[] = filteredResults.map(({ name }) => name);
         this.notifyObservers(this.store, resultNamePathList, {
           type: 'validateFinish',
         });
-        this.triggerOnFieldsChange(resultNamePathList, results);
+        this.triggerOnFieldsChange(resultNamePathList, filteredResults);
       });
 
     const returnPromise: Promise<Store | ValidateErrorEntity | string[]> = summaryPromise
