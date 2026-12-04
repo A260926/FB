@@ -150,11 +150,88 @@ int main(void)
 
 ![](https://raw.githubusercontent.com/skywind3000/images/master/p/renderhelp/sample_1.jpg)
 
+## HDR 捕获与梯度域压缩
+
+默认绘制会把颜色量化到 8 位并钳制到 `[0, 1]`，线性 HDR 里超过 1 的亮部会压成同一块
+白色。为了保留真实片元的线性 HDR 数值，可以先用 `BeginHDR` 开启一次独立捕获：
+
+```cpp
+#include "RenderHelp.h"
+#include "tone_map.h"
+
+RenderHelp rh(800, 600);
+
+// 开始捕获，用背景色独立清空 HDR 颜色与 rhw 深度
+rh.BeginHDR(Vec3f(0.0f, 0.0f, 0.0f));
+
+// VS/PS 和普通绘制完全一致，复用覆盖、透视插值、深度测试
+rh.SetVertexShader(...);
+rh.SetPixelShader([&](ShaderContext& input) -> Vec4f {
+    // 可以返回超过 1 的线性颜色
+    return Vec4f(3.5f, 0.8f, 0.4f, 1.0f);
+});
+rh.DrawPrimitive();      // 对每个三角形重复
+
+// 结束捕获，拿到独立的线性 HDR 帧（可脱离设备保存/使用）
+tone::Frame hdr = rh.EndHDR();
+
+// 梯度域亮度压缩
+tone::Options opt;       // alpha/beta/key/tolerance/max_iterations
+tone::Result result = tone::compress(hdr, opt);
+// result.linear        压缩后的线性颜色 C/(1+C)
+// result.log_luminance  求解出的对数亮度
+// result.attenuation    乘性梯度衰减
+// result.relative_residual / result.iterations
+```
+
+HDR 捕获的语义：
+
+- `BeginHDR(background)` 使用独立缓存，颜色清成 `background`，rhw 深度清成 0。
+  普通 `Bitmap` 帧缓存与深度不会被 HDR 绘制修改，`EndHDR()` 只取出快照。
+- 像素着色器 alpha `<= 0` 的片元丢弃，且不写深度；其余按不透明片元保存非负浮点
+  RGB，不做提前裁色。深度比较仍按原 rhw 规则（较大者胜出，相等时后来者覆盖）。
+- `BeginHDR` 只在已有未结束捕获时抛 `std::logic_error`（且不改状态）；
+  没有捕获时调用 `EndHDR()` 也抛 `std::logic_error`。
+- `Clear()` / `Init()` / `Reset()` 会取消未结束的捕获。
+- HDR 线框模式不支持，`DrawPrimitive()` 会在改动任何像素前抛 `std::logic_error`。
+  只用已有视锥内、`w > 0` 的有限非退化三角形，不扩展裁剪与混合。
+
+压缩算法（`tone_map.h` / `tone_map.cpp`，仅 C++17 标准库，无 GPU/外部求解器）：
+
+1. 亮度 `Y = .2126R + .7152G + .0722B`，对数亮度 `h = log(max(Y, 1e-6))`。
+2. 从 `h` 构造非幂二尺寸的对数亮度金字塔（每层宽高 `ceil(n/2)`，2x2 子块平均），
+   每层由前向差分得到梯度并计算乘性衰减 `phi`，再按归一化像素中心双线性 clamp
+   上采样回原尺寸，各层乘积即 `attenuation`。
+3. 目标梯度 `Gpq = (hq - hp) * (phi_p + phi_q) / 2`，在全图上最小化
+   `sum((xq - xp) - Gpq)^2` 且 `sum(x) = 0`，用预条件共轭梯度求解（O(W*H) 存储），
+   禁止构造稠密矩阵。
+4. 用实际解 `x` 重算 `relative_residual = ||Lx-b|| / max(||b||, 1e-15)`；
+   `max_iterations` 用尽仍未达到 `tolerance` 抛 `std::runtime_error`，不返回部分结果。
+5. 颜色恢复 `C = RGB * (key * exp(x) / Y)`（`Y = 0` 时取 0），输出 `C/(1+C)`。
+
+完整示例在 [examples/tone_map.cpp](examples/tone_map.cpp)，用真实几何和材质渲染一面
+带高光与暗纹理的墙，输出 `capture.ppm` 与 `compressed.ppm`（写出时做标准 sRGB 编码），
+并打印残差：
+
+```bash
+c++ -std=c++17 -O2 -I. examples/tone_map.cpp tone_map.cpp -o tone_map_example
+./tone_map_example .
+```
+
+运行完整验收（编译生产文件、执行三组测试、固定接口调用、示例和普通绘制基线）：
+
+```bash
+bash task_support/run.sh target
+```
+
 ## 文件列表
 
 | 文件名 | 说明 |
 |-|-|
 | [RenderHelp.h](RenderHelp.h) | 渲染器的实现文件，使用时 include 它就够了 |
+| [tone_map.h](tone_map.h) | 梯度域 HDR 亮度压缩的接口（Frame/Options/Result/compress） |
+| [tone_map.cpp](tone_map.cpp) | 对数亮度金字塔、乘性衰减与泊松方程求解的实现 |
+| [examples/tone_map.cpp](examples/tone_map.cpp) | HDR 捕获 + 梯度域压缩示例，输出 PPM |
 | [Model.h](Model.h) | 加载模型 |
 | [sample_01_triangle.cpp](sample_01_triangle.cpp) | 绘制三角形的例子 |
 | [sample_02_texture.cpp](sample_02_texture.cpp) | 如何使用纹理，如何设置摄像机矩阵等 |

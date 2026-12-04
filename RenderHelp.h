@@ -35,6 +35,8 @@
 #include <sstream>
 #include <iostream>
 
+#include "tone_map.h"
+
 
 //---------------------------------------------------------------------
 // 数学库：矢量定义
@@ -1145,6 +1147,10 @@ public:
 		_depth_buffer = NULL;
 		_render_frame = false;
 		_render_pixel = true;
+		_hdr_active = false;
+		_hdr_width = 0;
+		_hdr_height = 0;
+		_hdr_depth_buffer = NULL;
 	}
 
 	inline RenderHelp(int width, int height) {
@@ -1152,6 +1158,10 @@ public:
 		_depth_buffer = NULL;
 		_render_frame = false;
 		_render_pixel = true;
+		_hdr_active = false;
+		_hdr_width = 0;
+		_hdr_height = 0;
+		_hdr_depth_buffer = NULL;
 		Init(width, height);
 	}
 
@@ -1161,6 +1171,7 @@ public:
 	inline void Reset() {
 		_vertex_shader = NULL;
 		_pixel_shader = NULL;
+		CancelHDR();
 		if (_frame_buffer) delete _frame_buffer;
 		_frame_buffer = NULL;
 		if (_depth_buffer) {
@@ -1190,15 +1201,63 @@ public:
 
 	// 清空 FrameBuffer 和深度缓存
 	inline void Clear() {
+		CancelHDR();
 		if (_frame_buffer) {
 			_frame_buffer->Fill(_color_bg);
 		}
 		if (_depth_buffer) {
 			for (int j = 0; j < _fb_height; j++) {
-				for (int i = 0; i < _fb_width; i++) 
+				for (int i = 0; i < _fb_width; i++)
 					_depth_buffer[j][i] = 0.0f;
 			}
 		}
+	}
+
+	//-----------------------------------------------------------------
+	// HDR 捕获：独立 RGB + rhw 深度，不影响普通帧缓存和深度。
+	//-----------------------------------------------------------------
+
+	// 开始 HDR 捕获，用背景色独立清空颜色和 rhw 深度。
+	// 已有未结束的捕获时抛 std::logic_error 且不改变状态；
+	// 用 Clear/Init/Reset 或 EndHDR 结束当前捕获后才能再次开始。
+	inline void BeginHDR(const Vec3f& background) {
+		if (_hdr_active)
+			throw std::logic_error("BeginHDR while capture is active");
+		if (_frame_buffer == NULL) return;
+		_hdr_width = _fb_width;
+		_hdr_height = _fb_height;
+		_hdr_rgb.assign((size_t)_fb_width * _fb_height, background);
+		_hdr_depth_buffer = new float*[_fb_height];
+		for (int j = 0; j < _fb_height; j++) {
+			_hdr_depth_buffer[j] = new float[_fb_width];
+			for (int i = 0; i < _fb_width; i++) _hdr_depth_buffer[j][i] = 0.0f;
+		}
+		_hdr_active = true;
+	}
+
+	// 结束 HDR 捕获并返回独立快照（可脱离设备保存）。
+	// 没有进行中的捕获时抛 std::logic_error。
+	inline tone::Frame EndHDR() {
+		if (!_hdr_active) throw std::logic_error("EndHDR without BeginHDR");
+		tone::Frame frame;
+		frame.width = _hdr_width;
+		frame.height = _hdr_height;
+		frame.rgb.resize((size_t)_hdr_width * _hdr_height);
+		for (int y = 0; y < _hdr_height; y++) {
+			for (int x = 0; x < _hdr_width; x++) {
+				Vec3f c = _hdr_rgb[(size_t)y * _hdr_width + x];
+				std::array<double, 3> out;
+				out[0] = (double)c.x;
+				out[1] = (double)c.y;
+				out[2] = (double)c.z;
+				frame.rgb[(size_t)y * _hdr_width + x] = out;
+			}
+		}
+		_hdr_active = false;
+		FreeHDRDepth();
+		_hdr_rgb.clear();
+		_hdr_width = _hdr_height = 0;
+		return frame;
 	}
 
 	// 设置 VS/PS 着色器函数
@@ -1237,8 +1296,15 @@ public:
 
 	// 绘制一个三角形，必须先设定好着色器函数
 	inline bool DrawPrimitive() {
-		if (_frame_buffer == NULL || _vertex_shader == NULL) 
+		if (_frame_buffer == NULL || _vertex_shader == NULL)
 			return false;
+
+		// HDR 捕获不支持线框填充，在改动任何像素前抛出。
+		if (_hdr_active && _render_frame)
+			throw std::logic_error("wireframe is not supported in HDR capture");
+
+		// HDR 模式下使用独立的深度缓存
+		float** depth_buffer = _hdr_active ? _hdr_depth_buffer : _depth_buffer;
 
 		// 顶点初始化
 		for (int k = 0; k < 3; k++) {
@@ -1255,6 +1321,13 @@ public:
 
 			// 简单裁剪，任何一个顶点超过 CVV 就剔除
 			float w = vertex.pos.w;
+
+			// HDR 只接受 w > 0 的有限非退化三角形；普通绘制保持原有行为。
+			if (_hdr_active) {
+				if (!(w > 0.0f) || !isfinite(vertex.pos.x) ||
+					!isfinite(vertex.pos.y) || !isfinite(vertex.pos.z))
+					return false;
+			}
 			
 			// 这里图简单，当一个点越界，立马放弃整个三角形，更精细的做法是
 			// 如果越界了就在齐次空间内进行裁剪，拆分为 0-2 个三角形然后继续
@@ -1371,10 +1444,6 @@ public:
 				// 计算当前点的 1/w，因 1/w 和屏幕空间呈线性关系，故直接重心插值
 				float rhw = vtx[0]->rhw * a + vtx[1]->rhw * b + vtx[2]->rhw * c;
 
-				// 进行深度测试
-				if (rhw < _depth_buffer[cy][cx]) continue;
-				_depth_buffer[cy][cx] = rhw;   // 记录 1/w 到深度缓存
-
 				// 还原当前像素的 w
 				float w = 1.0f / ((rhw != 0.0f)? rhw : 1.0f);
 
@@ -1387,43 +1456,31 @@ public:
 				// 准备为当前像素的各项 varying 进行插值
 				ShaderContext input;
 
-				ShaderContext& i0 = vtx[0]->context;
-				ShaderContext& i1 = vtx[1]->context;
-				ShaderContext& i2 = vtx[2]->context;
+				// HDR 模式：先运行像素着色器，alpha <= 0 的片元丢弃且不占深度。
+				if (_hdr_active) {
+					InterpolateVarying(input, vtx, c0, c1, c2);
 
-				// 插值各项 varying
-				for (auto const &it: i0.varying_float) {
-					int key = it.first;
-					float f0 = i0.varying_float[key];
-					float f1 = i1.varying_float[key];
-					float f2 = i2.varying_float[key];
-					input.varying_float[key] = c0 * f0 + c1 * f1 + c2 * f2;
+					Vec4f color = { 0.0f, 0.0f, 0.0f, 0.0f };
+					if (_pixel_shader != NULL) color = _pixel_shader(input);
+
+					if (!(color.a > 0.0f)) continue;   // 丢弃，不写深度
+
+					// 不透明片元：通过深度测试后保存非负线性 RGB，不提前裁色。
+					// 非有限分量视为 0，保证快照 RGB 有限非负。
+					if (rhw < depth_buffer[cy][cx]) continue;
+					depth_buffer[cy][cx] = rhw;
+					Vec3f rgb(
+						(color.r > 0.0f && color.r == color.r) ? color.r : 0.0f,
+						(color.g > 0.0f && color.g == color.g) ? color.g : 0.0f,
+						(color.b > 0.0f && color.b == color.b) ? color.b : 0.0f);
+					_hdr_rgb[(size_t)cy * _hdr_width + cx] = rgb;
+					continue;
 				}
 
-				for (auto const &it: i0.varying_vec2f) {
-					int key = it.first;
-					const Vec2f& f0 = i0.varying_vec2f[key];
-					const Vec2f& f1 = i1.varying_vec2f[key];
-					const Vec2f& f2 = i2.varying_vec2f[key];
-					input.varying_vec2f[key] = c0 * f0 + c1 * f1 + c2 * f2;
-				}
-
-				for (auto const &it: i0.varying_vec3f) {
-					int key = it.first;
-					const Vec3f& f0 = i0.varying_vec3f[key];
-					const Vec3f& f1 = i1.varying_vec3f[key];
-					const Vec3f& f2 = i2.varying_vec3f[key];
-					input.varying_vec3f[key] = c0 * f0 + c1 * f1 + c2 * f2;
-				}
-
-				for (auto const &it: i0.varying_vec4f) {
-					int key = it.first;
-					const Vec4f& f0 = i0.varying_vec4f[key];
-					const Vec4f& f1 = i1.varying_vec4f[key];
-					const Vec4f& f2 = i2.varying_vec4f[key];
-					input.varying_vec4f[key] = c0 * f0 + c1 * f1 + c2 * f2;
-				}
-
+				// 进行深度测试
+				if (rhw < depth_buffer[cy][cx]) continue;
+				depth_buffer[cy][cx] = rhw;   // 记录 1/w 到深度缓存
+				InterpolateVarying(input, vtx, c0, c1, c2);
 				// 执行像素着色器
 				Vec4f color = { 0.0f, 0.0f, 0.0f, 0.0f };
 
@@ -1459,9 +1516,75 @@ protected:
 		Vec2i spi;                // 整数屏幕坐标
 	};
 
+	// 插值三个顶点的所有 varying 到当前像素。
+	inline void InterpolateVarying(ShaderContext& input, Vertex *vtx[3],
+			float c0, float c1, float c2) {
+		ShaderContext& i0 = vtx[0]->context;
+		ShaderContext& i1 = vtx[1]->context;
+		ShaderContext& i2 = vtx[2]->context;
+
+		for (auto const &it: i0.varying_float) {
+			int key = it.first;
+			float f0 = i0.varying_float[key];
+			float f1 = i1.varying_float[key];
+			float f2 = i2.varying_float[key];
+			input.varying_float[key] = c0 * f0 + c1 * f1 + c2 * f2;
+		}
+
+		for (auto const &it: i0.varying_vec2f) {
+			int key = it.first;
+			const Vec2f& f0 = i0.varying_vec2f[key];
+			const Vec2f& f1 = i1.varying_vec2f[key];
+			const Vec2f& f2 = i2.varying_vec2f[key];
+			input.varying_vec2f[key] = c0 * f0 + c1 * f1 + c2 * f2;
+		}
+
+		for (auto const &it: i0.varying_vec3f) {
+			int key = it.first;
+			const Vec3f& f0 = i0.varying_vec3f[key];
+			const Vec3f& f1 = i1.varying_vec3f[key];
+			const Vec3f& f2 = i2.varying_vec3f[key];
+			input.varying_vec3f[key] = c0 * f0 + c1 * f1 + c2 * f2;
+		}
+
+		for (auto const &it: i0.varying_vec4f) {
+			int key = it.first;
+			const Vec4f& f0 = i0.varying_vec4f[key];
+			const Vec4f& f1 = i1.varying_vec4f[key];
+			const Vec4f& f2 = i2.varying_vec4f[key];
+			input.varying_vec4f[key] = c0 * f0 + c1 * f1 + c2 * f2;
+		}
+	}
+
+	// 取消未结束的 HDR 捕获并释放其独立缓存。
+	inline void CancelHDR() {
+		_hdr_active = false;
+		FreeHDRDepth();
+		_hdr_rgb.clear();
+		_hdr_width = _hdr_height = 0;
+	}
+
+	inline void FreeHDRDepth() {
+		if (_hdr_depth_buffer) {
+			for (int j = 0; j < _hdr_height; j++) {
+				if (_hdr_depth_buffer[j]) delete []_hdr_depth_buffer[j];
+				_hdr_depth_buffer[j] = NULL;
+			}
+			delete []_hdr_depth_buffer;
+			_hdr_depth_buffer = NULL;
+		}
+	}
+
 protected:
 	Bitmap *_frame_buffer;    // 像素缓存
 	float **_depth_buffer;    // 深度缓存
+
+	// HDR 捕获的独立缓存
+	bool _hdr_active;
+	int _hdr_width;
+	int _hdr_height;
+	std::vector<Vec3f> _hdr_rgb;        // HDR 颜色
+	float **_hdr_depth_buffer;          // HDR 深度
 
 	int _fb_width;            // frame buffer 宽度
 	int _fb_height;           // frame buffer 高度
