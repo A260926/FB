@@ -1197,9 +1197,408 @@ class CVSS40 {
     }
 }
 
+/**
+ * Order of the qualitative severity ratings used by the calculator.  The range
+ * analysis reports severities in this order, never by the lexicographic order
+ * of the labels.
+ */
+const SEVERITY_LEVELS = ["None", "Low", "Medium", "High", "Critical"];
+
+const ENVIRONMENTAL_METRIC_ORDER = Object.keys(Vector.METRICS.ENVIRONMENTAL);
+
+// Environmental metric name -> the base metric it inherits when its value is X.
+const ENVIRONMENTAL_INHERITS_FROM = {
+    "CR": "CR", "IR": "IR", "AR": "AR",
+    "MAV": "AV", "MAC": "AC", "MAT": "AT", "MPR": "PR", "MUI": "UI",
+    "MVC": "VC", "MVI": "VI", "MVA": "VA",
+    "MSC": "SC", "MSI": "SI", "MSA": "SA"
+};
+
+const MAX_ENVIRONMENTAL_COMBINATIONS = 1024;
+
+/**
+ * Compares two candidate values using ordinary lexicographic (UTF-16 code unit)
+ * ordering.  It deliberately does not use localeCompare so the witness order is
+ * stable regardless of the host locale.
+ */
+function compareCandidateValues(a, b) {
+    if (a < b) {
+        return -1;
+    }
+    if (a > b) {
+        return 1;
+    }
+    return 0;
+}
+
+/**
+ * Validates and normalizes an environmental candidate table.
+ *
+ * The table maps environmental metric names to arrays of possible values, for
+ * example `{ MAV: ["N", "X"], MAC: ["L", "H"] }`.  Validation is completed in
+ * full before any score is calculated or any vector is built:
+ *
+ * - the table and every option list must be non-empty;
+ * - only the environmental metrics declared by the CVSS v4.0 model are
+ *   accepted (base, threat and supplemental metrics are unsupported here);
+ * - each option must be one of the values the metric permits;
+ * - repeated options are merged.
+ *
+ * @param {object} candidates - The explicit environmental candidate table.
+ * @returns {{metrics: string[], values: string[][], combinations: number}}
+ * @throws {Error} If the table is empty, names an unsupported metric or value,
+ *                 contains an empty option list, or expands beyond 1024
+ *                 combinations.
+ */
+function normalizeEnvironmentalCandidates(candidates) {
+    if (candidates === null || typeof candidates !== 'object' || Array.isArray(candidates)) {
+        throw new TypeError("Environmental candidates must be a non-empty object mapping metrics to option arrays.");
+    }
+
+    const suppliedKeys = Object.keys(candidates);
+    if (suppliedKeys.length === 0) {
+        throw new Error("Environmental candidate table is empty; at least one metric with options is required.");
+    }
+
+    for (const key of suppliedKeys) {
+        if (!Object.prototype.hasOwnProperty.call(Vector.METRICS.ENVIRONMENTAL, key)) {
+            throw new Error(`Unsupported environmental metric in candidate table: ${key}`);
+        }
+    }
+
+    const metrics = ENVIRONMENTAL_METRIC_ORDER.filter((key) =>
+        Object.prototype.hasOwnProperty.call(candidates, key)
+    );
+
+    const values = [];
+    for (const metric of metrics) {
+        const options = candidates[metric];
+
+        if (!Array.isArray(options) || options.length === 0) {
+            throw new Error(`Candidate options for environmental metric ${metric} must be a non-empty array.`);
+        }
+
+        const allowedValues = Vector.METRICS.ENVIRONMENTAL[metric];
+        const deduplicated = [];
+        for (const value of options) {
+            if (typeof value !== 'string' || !allowedValues.includes(value)) {
+                throw new Error(`Unsupported value for environmental metric ${metric}: ${String(value)}`);
+            }
+            if (!deduplicated.includes(value)) {
+                deduplicated.push(value);
+            }
+        }
+
+        // The witness order is metric order first, then value lexicographic order.
+        deduplicated.sort(compareCandidateValues);
+        values.push(deduplicated);
+    }
+
+    let combinations = 1;
+    for (const options of values) {
+        combinations *= options.length;
+        if (combinations > MAX_ENVIRONMENTAL_COMBINATIONS) {
+            throw new Error(
+                `Environmental candidate combinations exceed the limit of ${MAX_ENVIRONMENTAL_COMBINATIONS}.`
+            );
+        }
+    }
+
+    return { metrics, values, combinations };
+}
+
+/**
+ * Copies the complete metric state of a Vector into a plain object.  Only
+ * primitive strings are copied, so later mutation of the source Vector cannot
+ * affect the analysis.
+ */
+function copyVectorMetrics(vector) {
+    const copy = {};
+    for (const metric of Object.keys(Vector.ALL_METRICS)) {
+        copy[metric] = vector.metrics[metric];
+    }
+    return copy;
+}
+
+/**
+ * Builds a fresh Vector for one candidate selection.  The complete frozen base
+ * state is copied first and the selection is then applied.  Assignment is made
+ * directly on the new Vector so the Vector class keeps its existing mutable
+ * behaviour; the source Vector is never touched.
+ */
+function buildCandidateVector(baseMetrics, selection) {
+    const vector = new Vector();
+    vector.metrics = Object.assign({}, baseMetrics, selection);
+    return vector;
+}
+
+/**
+ * Computes the effective metric state that CVSS40 scoring reads, plus the
+ * inherited value of each environmental metric for explanation purposes.
+ *
+ * `getEffectiveMetricValue` already resolves an environmental override, so the
+ * base metrics in `METRIC_LEVELS` are sufficient as a score cache key.  The
+ * environmental entries are added so a witness can explain what `MAV:X`
+ * inherited, but each one duplicates the corresponding base entry.
+ */
+function effectiveMetricsOf(vector) {
+    const effective = {};
+    for (const metric of Object.keys(CVSS40.METRIC_LEVELS)) {
+        effective[metric] = vector.getEffectiveMetricValue(metric);
+    }
+    // For MAV etc. the inherited base is the name without the M prefix; CR/IR/AR
+    // are their own base.  Querying the base name (not "MAV") is required
+    // because getEffectiveMetricValue does not itself resolve an X M-metric.
+    for (const metric of ENVIRONMENTAL_METRIC_ORDER) {
+        effective[metric] = vector.getEffectiveMetricValue(ENVIRONMENTAL_INHERITS_FROM[metric]);
+    }
+    return effective;
+}
+
+function effectiveMetricsKey(effective) {
+    return Object.keys(effective)
+        .map((metric) => `${metric}:${effective[metric]}`)
+        .join('/');
+}
+
+/**
+ * Builds the witness for one candidate selection.
+ *
+ * The enumerable properties of `witness` are the original candidate choices
+ * (including an explicit `X`), in environmental metric order.  Metadata about
+ * the resulting score and vector is attached as non-enumerable properties so a
+ * witness can still be compared/inspected as a plain candidate selection while
+ * providing a concrete explanation.
+ */
+function buildWitness(selection, metricOrder, detail) {
+    const witness = {};
+    for (const metric of metricOrder) {
+        witness[metric] = selection[metric];
+    }
+
+    Object.defineProperties(witness, {
+        score: { value: detail.score, enumerable: false },
+        severity: { value: detail.severity, enumerable: false },
+        vector: { value: detail.vector, enumerable: false },
+        raw: { value: detail.raw, enumerable: false },
+        candidates: { value: Object.assign({}, detail.candidates), enumerable: false },
+        metrics: { value: Object.assign({}, detail.metrics), enumerable: false },
+        effectiveMetrics: { value: Object.assign({}, detail.effectiveMetrics), enumerable: false }
+    });
+
+    return witness;
+}
+
+function describeCandidate(selection, metricOrder, scoreResult, candidateVector, effectiveMetrics) {
+    const candidates = {};
+    for (const metric of metricOrder) {
+        candidates[metric] = selection[metric];
+    }
+
+    return {
+        score: scoreResult.score,
+        severity: scoreResult.severity,
+        candidates,
+        vector: candidateVector.raw,
+        raw: candidateVector.raw,
+        metrics: Object.assign({}, candidateVector.metrics),
+        effectiveMetrics: Object.assign({}, effectiveMetrics)
+    };
+}
+
+/**
+ * Creates a self-contained witness record from a candidate detail.  Every
+ * returned object owns all of its nested objects, so callers may freely mutate
+ * a result without affecting the input Vector or another part of the result.
+ */
+function witnessFromDetail(detail, metricOrder) {
+    return buildWitness(detail.candidates, metricOrder, detail);
+}
+
+function cloneDetail(detail, metricOrder) {
+    return {
+        score: detail.score,
+        severity: detail.severity,
+        witness: witnessFromDetail(detail, metricOrder),
+        candidates: Object.assign({}, detail.candidates),
+        vector: detail.vector,
+        raw: detail.raw,
+        metrics: Object.assign({}, detail.metrics),
+        effectiveMetrics: Object.assign({}, detail.effectiveMetrics)
+    };
+}
+
+function formatWitness(detail) {
+    const entries = Object.entries(detail.candidates);
+    return entries.length === 0
+        ? "(no environmental candidates)"
+        : entries.map(([metric, value]) => `${metric}:${value}`).join('/');
+}
+
+/**
+ * Calculates the severity range still possible for an existing vector while
+ * deployment colleagues fill in environmental metrics.
+ *
+ * Every candidate combination is scored by the existing `CVSS40` class.  The
+ * base vector is frozen: only metrics named in `candidates` change.  An explicit
+ * environmental `X` keeps its normal CVSS v4.0 inheritance behaviour (for
+ * example `MAV:X` inherits `AV`).  Candidate values are enumerated in
+ * environmental metric order, then in lexicographic value order; the first
+ * combination that reaches a boundary is returned as its witness.
+ *
+ * Equivalent effective vectors share one score calculation, but each witness
+ * is built from the original candidate selection, so an explicit `X` is never
+ * lost from the explanation.  Validation of the table (unsupported fields,
+ * empty option lists, and more than 1024 combinations) happens before any
+ * scoring or vector construction.
+ *
+ * The returned object contains:
+ * - `minScore`, `maxScore`: score bounds;
+ * - `minSeverity`, `maxSeverity`: severity bounds;
+ * - `minWitness`, `maxWitness`: first witness at each bound;
+ * - `severities`: every severity that actually occurred, in calculator order;
+ * - `calculations`: number of distinct CVSS40 calculations actually performed;
+ * - `combinations`: number of deduplicated candidate combinations examined;
+ * - `explanation`: human-readable summary including concrete witnesses.
+ *
+ * The `min`, `max` and `severityDetails` records additionally expose the
+ * overriding candidate vector, its metric values and the effective values used
+ * for scoring.
+ *
+ * @param {Vector} vector - Existing vector whose non-candidate metrics stay frozen.
+ * @param {object} candidates - Map of environmental metric names to explicit option arrays.
+ * @returns {object} The severity range and its explanation.
+ * @throws {TypeError} If `vector` is not a Vector.
+ * @throws {Error} If the candidate table is invalid or too large.
+ */
+function calculateEnvironmentalSeverityRange(vector, candidates) {
+    if (!(vector instanceof Vector)) {
+        throw new TypeError("calculateEnvironmentalSeverityRange requires an existing Vector instance.");
+    }
+
+    // Complete all validation before copying, constructing vectors or scoring.
+    const normalized = normalizeEnvironmentalCandidates(candidates);
+    const baseMetrics = copyVectorMetrics(vector);
+
+    const scoreCache = new Map();
+    let calculations = 0;
+
+    let minScore = Infinity;
+    let maxScore = -Infinity;
+    let minDetail = null;
+    let maxDetail = null;
+
+    const seenSeverities = new Set();
+    const firstDetailBySeverity = new Map();
+
+    const evaluate = (selection) => {
+        const candidateVector = buildCandidateVector(baseMetrics, selection);
+        const effectiveMetrics = effectiveMetricsOf(candidateVector);
+        const cacheKey = effectiveMetricsKey(effectiveMetrics);
+
+        let scoreResult = scoreCache.get(cacheKey);
+        if (scoreResult === undefined) {
+            const calculator = new CVSS40(candidateVector);
+            scoreResult = { score: calculator.score, severity: calculator.severity };
+            scoreCache.set(cacheKey, scoreResult);
+            calculations += 1;
+        }
+
+        const detail = describeCandidate(
+            selection,
+            normalized.metrics,
+            scoreResult,
+            candidateVector,
+            effectiveMetrics
+        );
+
+        if (!seenSeverities.has(scoreResult.severity)) {
+            seenSeverities.add(scoreResult.severity);
+            firstDetailBySeverity.set(scoreResult.severity, detail);
+        }
+
+        if (scoreResult.score < minScore) {
+            minScore = scoreResult.score;
+            minDetail = detail;
+        }
+        if (scoreResult.score > maxScore) {
+            maxScore = scoreResult.score;
+            maxDetail = detail;
+        }
+    };
+
+    const walk = (index, selection) => {
+        if (index === normalized.metrics.length) {
+            evaluate(Object.assign({}, selection));
+            return;
+        }
+        const metric = normalized.metrics[index];
+        for (const value of normalized.values[index]) {
+            selection[metric] = value;
+            walk(index + 1, selection);
+        }
+    };
+
+    walk(0, {});
+
+    const severities = Array.from(seenSeverities).sort(
+        (a, b) => SEVERITY_LEVELS.indexOf(a) - SEVERITY_LEVELS.indexOf(b)
+    );
+
+    // Every exposed piece of the result is an independent copy.  Mutating one
+    // returned object (or the input Vector) cannot affect another.  The
+    // top-level witnesses are rebuilt rather than borrowed from `min`/`max`
+    // so each public copy owns its own object.
+    const min = cloneDetail(minDetail, normalized.metrics);
+    const max = cloneDetail(maxDetail, normalized.metrics);
+    const minWitness = witnessFromDetail(minDetail, normalized.metrics);
+    const maxWitness = witnessFromDetail(maxDetail, normalized.metrics);
+
+    const severityDetails = severities.map((severity) =>
+        cloneDetail(firstDetailBySeverity.get(severity), normalized.metrics)
+    );
+
+    return {
+        minScore,
+        maxScore,
+        minSeverity: min.severity,
+        maxSeverity: max.severity,
+        minWitness,
+        maxWitness,
+        severities: severities.slice(),
+        calculations,
+        combinations: normalized.combinations,
+        explanation:
+            `Severity range: ${min.severity} (score ${minScore}) to ` +
+            `${max.severity} (score ${maxScore}). ` +
+            `Observed severities: ${severities.join(', ')}. ` +
+            `Minimum witness: ${formatWitness(min)}; ` +
+            `maximum witness: ${formatWitness(max)}. ` +
+            `${calculations} distinct calculation(s) over ${normalized.combinations} candidate combination(s).`,
+        min,
+        max,
+        scoreRange: { min: minScore, max: maxScore },
+        severityRange: {
+            minSeverity: min.severity,
+            maxSeverity: max.severity,
+            severities: severities.slice()
+        },
+        severityDetails
+    };
+}
+
 // Check if the environment is Node.js
 if (typeof module !== 'undefined' && typeof module.exports !== 'undefined') {
-    module.exports = { CVSS40, Vector };
+    // Standalone export for callers that already hold a Vector; also exposed
+    // as a static helper.  The original constructors and mutable Vector API
+    // are unchanged.
+    CVSS40.calculateEnvironmentalSeverityRange = calculateEnvironmentalSeverityRange;
+
+    module.exports = {
+        CVSS40,
+        Vector,
+        calculateEnvironmentalSeverityRange
+    };
 } else {
     // In a browser environment, attach to the window object
     window.CVSS40 = CVSS40;
