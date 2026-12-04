@@ -63,6 +63,32 @@ export interface Unbind {
 
 export type NoConflict = (deep?: boolean) => HotkeysInterface;
 
+/**
+ * A hotkeys instance created by {@link CreateHotkeys}.
+ *
+ * It is callable and exposes every method of the default `hotkeys` object,
+ * but owns its own handlers, pressed-key record, physical-key map, modifier
+ * state, scope and filter. `dispose()` releases every listener the instance
+ * registered and clears its queryable state.
+ */
+export interface HotkeysInstance extends HotkeysInterface {
+  /**
+   * Remove all element/window listeners owned by this instance and clear its
+   * handlers and pressed-key state. Idempotent: calling it again is a no-op.
+   * After disposal, binding, `setScope` and `trigger` throw, while `unbind`
+   * stays safe to call repeatedly and the query methods return empty/false/
+   * the default scope (`'all'`).
+   */
+  dispose(): void;
+}
+
+/**
+ * Create an independent, disposable hotkeys instance bound to the given
+ * `Document`. The document must expose a `defaultView` (its `window`);
+ * documents without one are rejected at creation time.
+ */
+export type CreateHotkeys = (document: Document) => HotkeysInstance;
+
 export interface HotkeysOptions {
   scope?: string;
   element?: HTMLElement | Document;
@@ -220,6 +246,13 @@ export interface HotkeysInterface extends HotkeysAPI {
   (key: string, method: KeyHandler): void;
   (key: string, scope: string, method: KeyHandler): void;
   (key: string, option: HotkeysOptions, method: KeyHandler): void;
+
+  /**
+   * Create an independent, disposable instance bound to a specific Document.
+   * Available on the default export and on every factory instance so the
+   * UMD/IIFE/CommonJS globals can reach the new entry as `hotkeys.createHotkeys`.
+   */
+  createHotkeys: CreateHotkeys;
 
   shift?: boolean;
   ctrl?: boolean;

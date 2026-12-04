@@ -2,7 +2,6 @@ import { defineConfig } from "vite";
 import { resolve } from "path";
 import dts from "vite-plugin-dts";
 import { readFileSync } from "fs";
-import terser from "@rollup/plugin-terser";
 
 const pkg = JSON.parse(readFileSync("./package.json", "utf-8"));
 
@@ -10,12 +9,17 @@ const pkg = JSON.parse(readFileSync("./package.json", "utf-8"));
 const banner = `/*!
  * ${pkg.name} v${pkg.version}
  * ${pkg.description}
- * 
+ *
  * @author ${pkg.author}
  * @license ${pkg.license}
  * @homepage ${pkg.homepage}
  */`;
 
+// ESM entry + TypeScript declarations. The ESM build keeps the named
+// `createHotkeys` export alongside the callable default export. The UMD/IIFE
+// bundles are produced by vite.umd.config.ts from src/umd-entry.ts, whose
+// only export is the callable default (with `createHotkeys` attached as a
+// property), so window.hotkeys / module.exports stay callable exactly as before.
 export default defineConfig({
   publicDir: false,
   // Vite defaults legalComments to "none", which strips the license banner.
@@ -35,39 +39,11 @@ export default defineConfig({
           banner,
           entryFileNames: "hotkeys-js.js",
         },
-        {
-          format: "umd",
-          banner,
-          entryFileNames: "hotkeys-js.umd.cjs",
-          name: "hotkeys",
-          footer: `
-// CommonJS compatibility
-if (typeof module === "object" && module.exports) {
-  module.exports.default = module.exports;
-}
-// AMD compatibility  
-if (typeof define === "function" && define.amd) {
-  define([], function() { return hotkeys; });
-}`,
-        },
-        {
-          format: "iife",
-          banner,
-          entryFileNames: "hotkeys-js.min.js",
-          name: "hotkeys",
-          plugins: [
-            terser({
-              format: {
-                comments: "some",
-              },
-            }),
-          ], // 仅对 IIFE 格式进行压缩
-        },
       ],
     },
     minify: false,
     sourcemap: true,
     target: "es2015",
-    emptyOutDir: false, // Don't empty the output directory
+    emptyOutDir: false, // Don't empty the output directory (UMD config writes the rest)
   },
 });

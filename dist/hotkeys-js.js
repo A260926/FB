@@ -1,7 +1,7 @@
 /*!
  * hotkeys-js v4.1.4
  * A simple micro-library for defining and dispatching keyboard shortcuts. It has no dependencies.
- * 
+ *
  * @author kenny wong <wowohoo@qq.com>
  * @license MIT
  * @homepage https://jaywcjlove.github.io/hotkeys-js
@@ -167,56 +167,14 @@ const modifierMap = {
   altKey: 18,
   metaKey: 91
 };
-const _mods = {
-  16: false,
-  18: false,
-  17: false,
-  91: false
-};
-const _handlers = {};
 for (let k = 1; k < 20; k++) {
   _keyMap[`f${k}`] = 111 + k;
 }
-let _downKeys = [];
-const _physicalKeyCodes = /* @__PURE__ */ new Map();
-const _resolvedEventKeys = /* @__PURE__ */ new WeakMap();
-let winListendFocus = null;
-let winListendFullscreen = null;
-let winListendPrint = null;
-let _scope = "all";
-const elementEventMap = /* @__PURE__ */ new Map();
+const DEFAULT_SCOPE = "all";
 const code = (x) => _keyMap[x.toLowerCase()] || _modifier[x.toLowerCase()] || x.toUpperCase().charCodeAt(0);
 const getKey = (x) => Object.keys(_keyMap).find((k) => _keyMap[k] === x);
 const getModifier = (x) => Object.keys(_modifier).find((k) => _modifier[k] === x);
-const setScope = (scope) => {
-  _scope = scope || "all";
-};
-const getScope = () => {
-  return _scope || "all";
-};
-const getPressedKeyCodes = () => {
-  return _downKeys.slice(0);
-};
-const getPressedKeyString = () => {
-  return _downKeys.map(
-    (c) => getKey(c) || getModifier(c) || String.fromCharCode(c)
-  );
-};
-const getAllKeyCodes = () => {
-  const result = [];
-  Object.keys(_handlers).forEach((k) => {
-    _handlers[k].forEach(({ key, scope, mods, shortcut, splitKey }) => {
-      result.push({
-        scope,
-        shortcut,
-        mods,
-        keys: key.split(splitKey).map((v) => code(v))
-      });
-    });
-  });
-  return result;
-};
-const filter = (event) => {
+const defaultFilter = (event) => {
   const target = event.composedPath && event.composedPath()[0] || event.target || event.srcElement;
   const { tagName } = target;
   let flag = true;
@@ -235,461 +193,577 @@ const filter = (event) => {
   }
   return flag;
 };
-const isPressed = (keyCode) => {
-  if (typeof keyCode === "string") {
-    keyCode = code(keyCode);
-  }
-  return _downKeys.indexOf(keyCode) !== -1;
-};
-const deleteScope = (scope, newScope) => {
-  let handlers;
-  let i;
-  if (!scope) scope = getScope();
-  for (const key in _handlers) {
-    if (Object.prototype.hasOwnProperty.call(_handlers, key)) {
-      handlers = _handlers[key];
-      for (i = 0; i < handlers.length; ) {
-        if (handlers[i].scope === scope) {
-          const deleteItems = handlers.splice(i, 1);
-          deleteItems.forEach(({ element }) => removeKeyEvent(element));
-        } else {
-          i++;
-        }
-      }
-    }
-  }
-  if (getScope() === scope) setScope(newScope || "all");
-};
-function clearPhysicalKeyCodes() {
-  _physicalKeyCodes.clear();
-}
-function eventKeyCode(event) {
-  const cached = _resolvedEventKeys.get(event);
-  if (cached !== void 0) return cached;
-  const physicalCode = event.code;
-  const remembered = physicalCode ? _physicalKeyCodes.get(physicalCode) : void 0;
-  const key = remembered !== void 0 ? remembered : getLayoutIndependentKeyCode(event, _keyMap, _modifier);
-  _resolvedEventKeys.set(event, key);
-  return key;
-}
-function clearModifier(event) {
-  let key = eventKeyCode(event);
-  if (event.key && event.key.toLowerCase() === "capslock") {
-    key = code(event.key);
-  }
-  const i = _downKeys.indexOf(key);
-  if (i >= 0) {
-    _downKeys.splice(i, 1);
-  }
-  if (event.key && event.key.toLowerCase() === "meta") {
-    _downKeys.splice(0, _downKeys.length);
-    clearPhysicalKeyCodes();
-  } else if (event.code) {
-    _physicalKeyCodes.delete(event.code);
-  }
-  if (key === 93 || key === 224) key = 91;
-  if (key in _mods) {
-    _mods[key] = false;
-    for (const k in _modifier)
-      if (_modifier[k] === key) hotkeys[k] = false;
-  }
-}
-const unbind = (keysInfo, ...args) => {
-  if (typeof keysInfo === "undefined") {
-    Object.keys(_handlers).forEach((key) => {
-      if (Array.isArray(_handlers[key])) {
-        _handlers[key].forEach((info) => eachUnbind(info));
-      }
-      delete _handlers[key];
-    });
-    removeKeyEvent(null);
-  } else if (Array.isArray(keysInfo)) {
-    keysInfo.forEach((info) => {
-      if (info.key) eachUnbind(info);
-    });
-  } else if (typeof keysInfo === "object") {
-    if (keysInfo.key) eachUnbind(keysInfo);
-  } else if (typeof keysInfo === "string") {
-    let [scope, method] = args;
-    if (typeof scope === "function") {
-      method = scope;
-      scope = "";
-    }
-    eachUnbind({
-      key: keysInfo,
-      scope,
-      method,
-      splitKey: "+"
-    });
-  }
-};
-const eachUnbind = ({
-  key,
-  scope,
-  method,
-  splitKey = "+"
-}) => {
-  const multipleKeys = getKeys(key);
-  multipleKeys.forEach((originKey) => {
-    const unbindKeys = originKey.split(splitKey);
-    const len = unbindKeys.length;
-    const lastKey = unbindKeys[len - 1];
-    const keyCode = lastKey === "*" ? "*" : code(lastKey);
-    if (!_handlers[keyCode]) return;
-    if (!scope) scope = getScope();
-    const keyCodes = unbindKeys.map(code);
-    const unbindElements = [];
-    _handlers[keyCode] = _handlers[keyCode].filter((record) => {
-      const isMatchingMethod = method ? record.method === method : true;
-      const isUnbind = isMatchingMethod && record.scope === scope && compareArray(record.key.split(record.splitKey).map(code), keyCodes);
-      if (isUnbind) unbindElements.push(record.element);
-      return !isUnbind;
-    });
-    unbindElements.forEach((element) => removeKeyEvent(element));
-  });
-};
-function eventHandler(event, handler, scope, element, downKeys, mods) {
-  if (handler.element !== element) {
-    return;
-  }
-  let modifiersMatch;
-  const isModifierOnly = handler.mods.length === 0 && handler.key.split(handler.splitKey).length === 1 && code(handler.key) in _mods;
-  if (handler.scope === scope || handler.scope === "all") {
-    modifiersMatch = handler.mods.length > 0;
-    for (const y in mods) {
-      if (Object.prototype.hasOwnProperty.call(mods, y)) {
-        if (!mods[y] && handler.mods.indexOf(+y) > -1 || mods[y] && handler.mods.indexOf(+y) === -1) {
-          modifiersMatch = false;
-        }
-      }
-    }
-    if (handler.mods.length === 0 && (isModifierOnly || !mods[16] && !mods[18] && !mods[17] && !mods[91]) || modifiersMatch || handler.shortcut === "*") {
-      handler.keys = [];
-      handler.keys = handler.keys.concat(downKeys);
-      if (handler.method(event, handler) === false) {
-        if (event.preventDefault) event.preventDefault();
-        else event.returnValue = false;
-        if (event.stopPropagation) event.stopPropagation();
-        if (event.cancelBubble) event.cancelBubble = true;
-      }
-    }
-  }
-}
-function dispatch(event, element) {
-  const asterisk = _handlers["*"];
-  let key = eventKeyCode(event);
-  if (event.key && event.key.toLowerCase() === "capslock") {
-    return;
-  }
-  const filterFn = hotkeys.filter || filter;
-  if (!filterFn.call(this, event)) return;
-  if (key === 93 || key === 224) key = 91;
-  if (event.type === "keydown" && event.code && key !== 229 && !_physicalKeyCodes.has(event.code)) {
-    _physicalKeyCodes.set(event.code, key);
-  }
-  if (_downKeys.indexOf(key) === -1 && key !== 229) _downKeys.push(key);
-  ["metaKey", "ctrlKey", "altKey", "shiftKey"].forEach((keyName) => {
-    const keyNum = modifierMap[keyName];
-    if (event[keyName] && _downKeys.indexOf(keyNum) === -1) {
-      _downKeys.push(keyNum);
-    } else if (!event[keyName] && _downKeys.indexOf(keyNum) > -1) {
-      _downKeys.splice(_downKeys.indexOf(keyNum), 1);
-    } else if (keyName === "metaKey" && event[keyName]) {
-      _downKeys = _downKeys.filter((k) => k in modifierMap || k === key);
-    }
-  });
-  if (key in _mods) {
-    _mods[key] = true;
-    for (const k in _modifier) {
-      if (Object.prototype.hasOwnProperty.call(_modifier, k)) {
-        const eventKey = modifierMap[_modifier[k]];
-        hotkeys[k] = event[eventKey];
-      }
-    }
-    if (!asterisk && !(key in _handlers)) return;
-  }
-  for (const e in _mods) {
-    if (Object.prototype.hasOwnProperty.call(_mods, e)) {
-      _mods[e] = event[modifierMap[e]];
-    }
-  }
-  if (event.getModifierState && !(event.altKey && !event.ctrlKey) && event.getModifierState("AltGraph")) {
-    if (_downKeys.indexOf(17) === -1) {
-      _downKeys.push(17);
-    }
-    if (_downKeys.indexOf(18) === -1) {
-      _downKeys.push(18);
-    }
-    _mods[17] = true;
-    _mods[18] = true;
-  }
-  const downKeys = event.type === "keyup" ? _downKeys.slice() : _downKeys;
-  let mods = _mods;
-  if (event.type === "keyup") {
-    mods = {};
-    for (const modKey in _mods) {
-      if (Object.prototype.hasOwnProperty.call(_mods, modKey)) {
-        mods[modKey] = _mods[modKey];
-      }
-    }
-  }
-  if (event.type === "keyup" && key in _mods) {
-    if (downKeys.indexOf(key) === -1) downKeys.push(key);
-    mods[key] = true;
-  }
-  if (event.type === "keyup") clearModifier(event);
-  const scope = getScope();
-  if (asterisk) {
-    for (let i = 0; i < asterisk.length; i++) {
-      if (event.type === "keydown" && asterisk[i].keydown || event.type === "keyup" && asterisk[i].keyup) {
-        eventHandler(event, asterisk[i], scope, element, downKeys, mods);
-      }
-    }
-  }
-  if (!(key in _handlers)) return;
-  const handlerKey = _handlers[key];
-  const keyLen = handlerKey.length;
-  for (let i = 0; i < keyLen; i++) {
-    if (event.type === "keydown" && handlerKey[i].keydown || event.type === "keyup" && handlerKey[i].keyup) {
-      if (handlerKey[i].key) {
-        const record = handlerKey[i];
-        const { splitKey } = record;
-        const keyShortcut = record.key.split(splitKey);
-        const _downKeysCurrent = [];
-        for (let a = 0; a < keyShortcut.length; a++) {
-          _downKeysCurrent.push(code(keyShortcut[a]));
-        }
-        if (_downKeysCurrent.sort().join("") === downKeys.slice().sort().join("")) {
-          eventHandler(event, record, scope, element, downKeys, mods);
-        }
-      }
-    }
-  }
-}
-const hotkeys = function hotkeys2(key, option, method) {
-  _downKeys = [];
-  clearPhysicalKeyCodes();
-  const keys = getKeys(key);
-  let mods = [];
-  let scope = "all";
-  let element = document;
-  let i = 0;
-  let keyup = false;
-  let keydown = true;
-  let splitKey = "+";
-  let capture = false;
-  let single = false;
-  if (method === void 0 && typeof option === "function") {
-    method = option;
-  }
-  if (Object.prototype.toString.call(option) === "[object Object]") {
-    const opts = option;
-    if (opts.scope) scope = opts.scope;
-    if (opts.element) element = opts.element;
-    if (opts.keyup) keyup = opts.keyup;
-    if (opts.keydown !== void 0) keydown = opts.keydown;
-    if (opts.capture !== void 0) capture = opts.capture;
-    if (typeof opts.splitKey === "string") splitKey = opts.splitKey;
-    if (opts.single === true) single = true;
-  }
-  if (typeof option === "string") scope = option;
-  if (single) unbind({ key, scope, splitKey });
-  for (; i < keys.length; i++) {
-    const currentKey = keys[i].split(splitKey);
-    mods = [];
-    if (currentKey.length > 1) mods = getMods(_modifier, currentKey);
-    let finalKey = currentKey[currentKey.length - 1];
-    finalKey = finalKey === "*" ? "*" : code(finalKey);
-    if (!(finalKey in _handlers)) _handlers[finalKey] = [];
-    _handlers[finalKey].push({
-      keyup,
-      keydown,
-      scope,
-      mods,
-      shortcut: keys[i],
-      method,
-      key: keys[i],
-      splitKey,
-      element
-    });
-  }
-  if (typeof element !== "undefined" && typeof window !== "undefined") {
-    if (!elementEventMap.has(element)) {
-      const keydownListener = (event = window.event) => dispatch(event, element);
-      const keyupListenr = (event = window.event) => {
-        dispatch(event, element);
-        clearModifier(event);
-      };
-      elementEventMap.set(element, { keydownListener, keyupListenr, capture });
-      addEvent(element, "keydown", keydownListener, capture);
-      addEvent(element, "keyup", keyupListenr, capture);
-    }
-    if (!winListendFocus) {
-      const listener = (event) => {
-        if (event.target !== window) return;
-        _downKeys = [];
-        clearPhysicalKeyCodes();
-        for (const k in _mods) _mods[k] = false;
-        for (const k in _modifier) hotkeys2[k] = false;
-      };
-      winListendFocus = { listener, capture };
-      addEvent(window, "focus", listener, capture);
-      addEvent(window, "blur", listener, capture);
-    }
-    if (!winListendFullscreen && typeof document !== "undefined") {
-      const onFullscreenChange = () => {
-        _downKeys = [];
-        clearPhysicalKeyCodes();
-        for (const k in _mods) _mods[k] = false;
-        for (const k in _modifier) hotkeys2[k] = false;
-      };
-      const fullscreenListener = onFullscreenChange;
-      const webkitListener = onFullscreenChange;
-      document.addEventListener("fullscreenchange", fullscreenListener);
-      document.addEventListener("webkitfullscreenchange", webkitListener);
-      winListendFullscreen = { fullscreen: fullscreenListener, webkit: webkitListener };
-    }
-    if (!winListendPrint) {
-      winListendPrint = () => {
-        _downKeys = [];
-        clearPhysicalKeyCodes();
-        for (const k in _mods) _mods[k] = false;
-        for (const k in _modifier) hotkeys2[k] = false;
-      };
-      addEvent(window, "afterprint", winListendPrint);
-    }
-  }
-};
-function trigger(shortcut, scope = "all") {
-  const previousKeys = _downKeys;
-  const previousMods = {};
-  for (const k in _mods) previousMods[k] = _mods[k];
-  const previousModifiers = {};
-  for (const k in _modifier) previousModifiers[k] = hotkeys[k];
-  const handlers = Object.values(_handlers).flat();
-  const binding = handlers.find(
-    (item) => item.scope === scope && item.shortcut === shortcut
-  ) || handlers.find((item) => item.scope === scope && item.shortcut === "*");
-  const keys = shortcut.split(binding ? binding.splitKey : "+");
-  const keyName = keys[keys.length - 1];
-  const keyCode = code(keyName);
-  const eventCode = /^[a-z]$/i.test(keyName) ? `Key${keyName.toUpperCase()}` : /^[0-9]$/.test(keyName) ? `Digit${keyName}` : "";
-  try {
-    _downKeys = keys.map(code);
-    for (const k in _mods) _mods[k] = _downKeys.indexOf(Number(k)) !== -1;
-    for (const k in _modifier) hotkeys[k] = _mods[_modifier[k]];
-    Object.keys(_handlers).forEach((key) => {
-      const dataList = _handlers[key].filter(
-        (item) => item.scope === scope && (item.shortcut === shortcut || item.shortcut === "*")
+function createInstance(doc, options = {}) {
+  var _a;
+  const strictDocument = options.strictDocument === true;
+  const ambientWindow = typeof window !== "undefined" ? window : void 0;
+  const ambientDocument = typeof document !== "undefined" ? document : void 0;
+  const stateDoc = doc != null ? doc : ambientDocument;
+  const stateWin = stateDoc ? (_a = stateDoc.defaultView) != null ? _a : ambientWindow : ambientWindow;
+  const state = {
+    doc: stateDoc,
+    win: stateWin,
+    strictDocument,
+    handlers: {},
+    downKeys: [],
+    physicalKeyCodes: /* @__PURE__ */ new Map(),
+    resolvedEventKeys: /* @__PURE__ */ new WeakMap(),
+    mods: {
+      16: false,
+      18: false,
+      17: false,
+      91: false
+    },
+    scope: DEFAULT_SCOPE,
+    elementEventMap: /* @__PURE__ */ new Map(),
+    focusListeners: null,
+    fullscreenListeners: null,
+    printListener: null,
+    disposed: false
+  };
+  const disposedError = (method) => new Error(
+    `hotkeys-js: ${method}() was called on a disposed hotkeys instance; create a new instance with createHotkeys(document).`
+  );
+  const assertActive = (method) => {
+    if (state.disposed) throw disposedError(method);
+  };
+  function assertElementBelongsToDocument(element) {
+    if (!strictDocument || !state.doc || typeof element === "undefined") return;
+    if (element === state.doc) return;
+    const ownerDocument = element.ownerDocument;
+    if (ownerDocument !== state.doc) {
+      throw new Error(
+        "hotkeys-js: the element passed to the `element` option must belong to the Document that createHotkeys(document) was created with; cross-document elements are not allowed."
       );
-      dataList.forEach((data) => {
-        if (data && typeof data.method === "function") {
-          let event;
-          try {
-            event = document.createEvent("KeyboardEvent");
-          } catch (e) {
-            event = document.createEvent("Event");
-          }
-          if (event.initKeyboardEvent) {
-            event.initKeyboardEvent(
-              "keydown",
-              false,
-              true,
-              window,
-              keyName,
-              0,
-              _mods[17],
-              _mods[18],
-              _mods[16],
-              _mods[91]
-            );
-          } else {
-            event.initEvent("keydown", false, true);
-          }
-          Object.defineProperties(event, {
-            key: { value: keyName },
-            code: { value: eventCode },
-            keyCode: { value: keyCode },
-            which: { value: keyCode },
-            target: { value: data.element },
-            ctrlKey: { value: _mods[17] },
-            altKey: { value: _mods[18] },
-            shiftKey: { value: _mods[16] },
-            metaKey: { value: _mods[91] }
-          });
-          data.keys = _downKeys.slice(0);
-          data.method(event, data);
-        }
+    }
+  }
+  const setScope = (scope) => {
+    assertActive("setScope");
+    state.scope = scope || DEFAULT_SCOPE;
+  };
+  const getScope = () => {
+    return state.scope || DEFAULT_SCOPE;
+  };
+  const getPressedKeyCodes = () => {
+    return state.downKeys.slice(0);
+  };
+  const getPressedKeyString = () => {
+    return state.downKeys.map(
+      (c) => getKey(c) || getModifier(c) || String.fromCharCode(c)
+    );
+  };
+  const getAllKeyCodes = () => {
+    const result = [];
+    Object.keys(state.handlers).forEach((k) => {
+      state.handlers[k].forEach(({ key, scope, mods, shortcut, splitKey }) => {
+        result.push({
+          scope,
+          shortcut,
+          mods,
+          keys: key.split(splitKey).map((v) => code(v))
+        });
       });
     });
-  } finally {
-    _downKeys = previousKeys;
-    for (const k in _mods) _mods[k] = previousMods[k];
-    for (const k in _modifier) hotkeys[k] = previousModifiers[k];
+    return result;
+  };
+  const isPressed = (keyCode) => {
+    if (typeof keyCode === "string") {
+      keyCode = code(keyCode);
+    }
+    return state.downKeys.indexOf(keyCode) !== -1;
+  };
+  function clearStuckKeys() {
+    state.downKeys = [];
+    state.physicalKeyCodes.clear();
+    for (const k in state.mods) {
+      if (Object.prototype.hasOwnProperty.call(state.mods, k)) {
+        state.mods[Number(k)] = false;
+      }
+    }
+    for (const k in _modifier) {
+      if (Object.prototype.hasOwnProperty.call(_modifier, k)) {
+        hotkeys2[k] = false;
+      }
+    }
   }
-}
-function removeKeyEvent(element) {
-  const values = Object.values(_handlers).flat();
-  const findindex = values.findIndex(({ element: el }) => el === element);
-  if (values.length <= 0 || elementEventMap.size <= 0) {
-    const eventKeys = Array.from(elementEventMap.keys());
-    eventKeys.forEach((el) => {
-      const { keydownListener, keyupListenr, capture } = elementEventMap.get(el) || {};
-      if (keydownListener && keyupListenr) {
-        removeEvent(el, "keyup", keyupListenr, capture);
-        removeEvent(el, "keydown", keydownListener, capture);
-        elementEventMap.delete(el);
+  const deleteScope = (scope, newScope) => {
+    if (state.disposed) return;
+    let handlers;
+    let i;
+    if (!scope) scope = getScope();
+    for (const key in state.handlers) {
+      if (Object.prototype.hasOwnProperty.call(state.handlers, key)) {
+        handlers = state.handlers[key];
+        for (i = 0; i < handlers.length; ) {
+          if (handlers[i].scope === scope) {
+            const deleteItems = handlers.splice(i, 1);
+            deleteItems.forEach(({ element }) => removeKeyEvent(element));
+          } else {
+            i++;
+          }
+        }
+      }
+    }
+    if (getScope() === scope) setScope(newScope || DEFAULT_SCOPE);
+  };
+  function clearPhysicalKeyCodes() {
+    state.physicalKeyCodes.clear();
+  }
+  function eventKeyCode(event) {
+    const cached = state.resolvedEventKeys.get(event);
+    if (cached !== void 0) return cached;
+    const physicalCode = event.code;
+    const remembered = physicalCode ? state.physicalKeyCodes.get(physicalCode) : void 0;
+    const key = remembered !== void 0 ? remembered : getLayoutIndependentKeyCode(event, _keyMap, _modifier);
+    state.resolvedEventKeys.set(event, key);
+    return key;
+  }
+  function clearModifier(event) {
+    let key = eventKeyCode(event);
+    if (event.key && event.key.toLowerCase() === "capslock") {
+      key = code(event.key);
+    }
+    const i = state.downKeys.indexOf(key);
+    if (i >= 0) {
+      state.downKeys.splice(i, 1);
+    }
+    if (event.key && event.key.toLowerCase() === "meta") {
+      state.downKeys.splice(0, state.downKeys.length);
+      clearPhysicalKeyCodes();
+    } else if (event.code) {
+      state.physicalKeyCodes.delete(event.code);
+    }
+    if (key === 93 || key === 224) key = 91;
+    if (key in state.mods) {
+      state.mods[key] = false;
+      for (const k in _modifier)
+        if (_modifier[k] === key) hotkeys2[k] = false;
+    }
+  }
+  const unbind = (keysInfo, ...args) => {
+    if (state.disposed) return;
+    if (typeof keysInfo === "undefined") {
+      Object.keys(state.handlers).forEach((key) => {
+        if (Array.isArray(state.handlers[key])) {
+          state.handlers[key].forEach((info) => eachUnbind(info));
+        }
+        delete state.handlers[key];
+      });
+      removeKeyEvent(null);
+    } else if (Array.isArray(keysInfo)) {
+      keysInfo.forEach((info) => {
+        if (info.key) eachUnbind(info);
+      });
+    } else if (typeof keysInfo === "object") {
+      if (keysInfo.key) eachUnbind(keysInfo);
+    } else if (typeof keysInfo === "string") {
+      let [scope, method] = args;
+      if (typeof scope === "function") {
+        method = scope;
+        scope = "";
+      }
+      eachUnbind({
+        key: keysInfo,
+        scope,
+        method,
+        splitKey: "+"
+      });
+    }
+  };
+  const eachUnbind = ({
+    key,
+    scope,
+    method,
+    splitKey = "+"
+  }) => {
+    const multipleKeys = getKeys(key);
+    multipleKeys.forEach((originKey) => {
+      const unbindKeys = originKey.split(splitKey);
+      const len = unbindKeys.length;
+      const lastKey = unbindKeys[len - 1];
+      const keyCode = lastKey === "*" ? "*" : code(lastKey);
+      if (!state.handlers[keyCode]) return;
+      if (!scope) scope = getScope();
+      const keyCodes = unbindKeys.map(code);
+      const unbindElements = [];
+      state.handlers[keyCode] = state.handlers[keyCode].filter((record) => {
+        const isMatchingMethod = method ? record.method === method : true;
+        const isUnbind = isMatchingMethod && record.scope === scope && compareArray(record.key.split(record.splitKey).map(code), keyCodes);
+        if (isUnbind) unbindElements.push(record.element);
+        return !isUnbind;
+      });
+      unbindElements.forEach((element) => removeKeyEvent(element));
+    });
+  };
+  function eventHandler(event, handler, scope, element, downKeys, mods) {
+    if (handler.element !== element) {
+      return;
+    }
+    let modifiersMatch;
+    const isModifierOnly = handler.mods.length === 0 && handler.key.split(handler.splitKey).length === 1 && code(handler.key) in state.mods;
+    if (handler.scope === scope || handler.scope === "all") {
+      modifiersMatch = handler.mods.length > 0;
+      for (const y in mods) {
+        if (Object.prototype.hasOwnProperty.call(mods, y)) {
+          if (!mods[y] && handler.mods.indexOf(+y) > -1 || mods[y] && handler.mods.indexOf(+y) === -1) {
+            modifiersMatch = false;
+          }
+        }
+      }
+      if (handler.mods.length === 0 && (isModifierOnly || !mods[16] && !mods[18] && !mods[17] && !mods[91]) || modifiersMatch || handler.shortcut === "*") {
+        handler.keys = [];
+        handler.keys = handler.keys.concat(downKeys);
+        if (handler.method(event, handler) === false) {
+          if (event.preventDefault) event.preventDefault();
+          else event.returnValue = false;
+          if (event.stopPropagation) event.stopPropagation();
+          if (event.cancelBubble) event.cancelBubble = true;
+        }
+      }
+    }
+  }
+  function dispatch(event, element) {
+    if (state.disposed) return;
+    const asterisk = state.handlers["*"];
+    let key = eventKeyCode(event);
+    if (event.key && event.key.toLowerCase() === "capslock") {
+      return;
+    }
+    const filterFn = hotkeys2.filter || defaultFilter;
+    if (!filterFn.call(this, event)) return;
+    if (key === 93 || key === 224) key = 91;
+    if (event.type === "keydown" && event.code && key !== 229 && !state.physicalKeyCodes.has(event.code)) {
+      state.physicalKeyCodes.set(event.code, key);
+    }
+    if (state.downKeys.indexOf(key) === -1 && key !== 229) state.downKeys.push(key);
+    ["metaKey", "ctrlKey", "altKey", "shiftKey"].forEach((keyName) => {
+      const keyNum = modifierMap[keyName];
+      if (event[keyName] && state.downKeys.indexOf(keyNum) === -1) {
+        state.downKeys.push(keyNum);
+      } else if (!event[keyName] && state.downKeys.indexOf(keyNum) > -1) {
+        state.downKeys.splice(state.downKeys.indexOf(keyNum), 1);
+      } else if (keyName === "metaKey" && event[keyName]) {
+        state.downKeys = state.downKeys.filter((k) => k in modifierMap || k === key);
       }
     });
-    elementEventMap.clear();
-    Object.keys(_handlers).forEach((key) => delete _handlers[key]);
-    if (winListendFocus) {
-      const { listener, capture } = winListendFocus;
-      removeEvent(window, "focus", listener, capture);
-      removeEvent(window, "blur", listener, capture);
-      winListendFocus = null;
+    if (key in state.mods) {
+      state.mods[key] = true;
+      for (const k in _modifier) {
+        if (Object.prototype.hasOwnProperty.call(_modifier, k)) {
+          const eventKey = modifierMap[_modifier[k]];
+          hotkeys2[k] = event[eventKey];
+        }
+      }
+      if (!asterisk && !(key in state.handlers)) return;
     }
-    if (winListendFullscreen && typeof document !== "undefined") {
-      document.removeEventListener("fullscreenchange", winListendFullscreen.fullscreen);
-      document.removeEventListener("webkitfullscreenchange", winListendFullscreen.webkit);
-      winListendFullscreen = null;
+    for (const e in state.mods) {
+      if (Object.prototype.hasOwnProperty.call(state.mods, e)) {
+        state.mods[e] = event[modifierMap[e]];
+      }
     }
-    if (winListendPrint) {
-      removeEvent(window, "afterprint", winListendPrint);
-      winListendPrint = null;
+    if (event.getModifierState && !(event.altKey && !event.ctrlKey) && event.getModifierState("AltGraph")) {
+      if (state.downKeys.indexOf(17) === -1) {
+        state.downKeys.push(17);
+      }
+      if (state.downKeys.indexOf(18) === -1) {
+        state.downKeys.push(18);
+      }
+      state.mods[17] = true;
+      state.mods[18] = true;
     }
-    return;
+    const downKeys = event.type === "keyup" ? state.downKeys.slice() : state.downKeys;
+    let mods = state.mods;
+    if (event.type === "keyup") {
+      mods = {};
+      for (const modKey in state.mods) {
+        if (Object.prototype.hasOwnProperty.call(state.mods, modKey)) {
+          mods[modKey] = state.mods[modKey];
+        }
+      }
+    }
+    if (event.type === "keyup" && key in state.mods) {
+      if (downKeys.indexOf(key) === -1) downKeys.push(key);
+      mods[key] = true;
+    }
+    if (event.type === "keyup") clearModifier(event);
+    const scope = getScope();
+    if (asterisk) {
+      for (let i = 0; i < asterisk.length; i++) {
+        if (event.type === "keydown" && asterisk[i].keydown || event.type === "keyup" && asterisk[i].keyup) {
+          eventHandler(event, asterisk[i], scope, element, downKeys, mods);
+        }
+      }
+    }
+    if (!(key in state.handlers)) return;
+    const handlerKey = state.handlers[key];
+    const keyLen = handlerKey.length;
+    for (let i = 0; i < keyLen; i++) {
+      if (event.type === "keydown" && handlerKey[i].keydown || event.type === "keyup" && handlerKey[i].keyup) {
+        if (handlerKey[i].key) {
+          const record = handlerKey[i];
+          const { splitKey } = record;
+          const keyShortcut = record.key.split(splitKey);
+          const downKeysCurrent = [];
+          for (let a = 0; a < keyShortcut.length; a++) {
+            downKeysCurrent.push(code(keyShortcut[a]));
+          }
+          if (downKeysCurrent.sort().join("") === downKeys.slice().sort().join("")) {
+            eventHandler(event, record, scope, element, downKeys, mods);
+          }
+        }
+      }
+    }
   }
-  if (findindex < 0 && element) {
-    const { keydownListener, keyupListenr, capture } = elementEventMap.get(element) || {};
-    if (keydownListener && keyupListenr) {
-      removeEvent(element, "keyup", keyupListenr, capture);
-      removeEvent(element, "keydown", keydownListener, capture);
-      elementEventMap.delete(element);
+  const hotkeys2 = function hotkeys3(key, option, method) {
+    assertActive("hotkeys");
+    const keys = getKeys(key);
+    let mods = [];
+    let scope = DEFAULT_SCOPE;
+    let element = state.doc;
+    let i = 0;
+    let keyup = false;
+    let keydown = true;
+    let splitKey = "+";
+    let capture = false;
+    let single = false;
+    if (method === void 0 && typeof option === "function") {
+      method = option;
+    }
+    if (Object.prototype.toString.call(option) === "[object Object]") {
+      const opts = option;
+      if (opts.scope) scope = opts.scope;
+      if (opts.element) element = opts.element;
+      if (opts.keyup) keyup = opts.keyup;
+      if (opts.keydown !== void 0) keydown = opts.keydown;
+      if (opts.capture !== void 0) capture = opts.capture;
+      if (typeof opts.splitKey === "string") splitKey = opts.splitKey;
+      if (opts.single === true) single = true;
+    }
+    if (typeof option === "string") scope = option;
+    assertElementBelongsToDocument(element);
+    state.downKeys = [];
+    clearPhysicalKeyCodes();
+    if (single) unbind({ key, scope, splitKey });
+    for (; i < keys.length; i++) {
+      const currentKey = keys[i].split(splitKey);
+      mods = [];
+      if (currentKey.length > 1) mods = getMods(_modifier, currentKey);
+      let finalKey = currentKey[currentKey.length - 1];
+      finalKey = finalKey === "*" ? "*" : code(finalKey);
+      if (!(finalKey in state.handlers)) state.handlers[finalKey] = [];
+      state.handlers[finalKey].push({
+        keyup,
+        keydown,
+        scope,
+        mods,
+        shortcut: keys[i],
+        method,
+        key: keys[i],
+        splitKey,
+        element
+      });
+    }
+    if (typeof element !== "undefined" && typeof state.win !== "undefined") {
+      if (!state.elementEventMap.has(element)) {
+        const keydownListener = (event = state.win.event) => dispatch(event, element);
+        const keyupListenr = (event = state.win.event) => {
+          dispatch(event, element);
+          clearModifier(event);
+        };
+        state.elementEventMap.set(element, { keydownListener, keyupListenr, capture });
+        addEvent(element, "keydown", keydownListener, capture);
+        addEvent(element, "keyup", keyupListenr, capture);
+      }
+      if (!state.focusListeners) {
+        const listener = (event) => {
+          if (event.target !== state.win) return;
+          clearStuckKeys();
+        };
+        state.focusListeners = { listener, capture };
+        addEvent(state.win, "focus", listener, capture);
+        addEvent(state.win, "blur", listener, capture);
+      }
+      if (!state.fullscreenListeners && state.doc) {
+        const onFullscreenChange = () => {
+          clearStuckKeys();
+        };
+        const fullscreenListener = onFullscreenChange;
+        const webkitListener = onFullscreenChange;
+        state.doc.addEventListener("fullscreenchange", fullscreenListener);
+        state.doc.addEventListener("webkitfullscreenchange", webkitListener);
+        state.fullscreenListeners = { fullscreen: fullscreenListener, webkit: webkitListener };
+      }
+      if (!state.printListener && state.win) {
+        const listener = () => {
+          clearStuckKeys();
+        };
+        state.printListener = listener;
+        addEvent(state.win, "afterprint", listener);
+      }
+    }
+  };
+  function trigger(shortcut, scope = DEFAULT_SCOPE) {
+    assertActive("trigger");
+    const doc2 = state.doc;
+    if (!doc2) {
+      throw new Error("hotkeys-js: trigger() requires a Document context");
+    }
+    const previousKeys = state.downKeys;
+    const previousMods = {};
+    for (const k in state.mods) previousMods[k] = state.mods[k];
+    const previousModifiers = {};
+    for (const k in _modifier) previousModifiers[k] = hotkeys2[k];
+    const handlers = Object.values(state.handlers).flat();
+    const binding = handlers.find(
+      (item) => item.scope === scope && item.shortcut === shortcut
+    ) || handlers.find((item) => item.scope === scope && item.shortcut === "*");
+    const keys = shortcut.split(binding ? binding.splitKey : "+");
+    const keyName = keys[keys.length - 1];
+    const keyCode = code(keyName);
+    const eventCode = /^[a-z]$/i.test(keyName) ? `Key${keyName.toUpperCase()}` : /^[0-9]$/.test(keyName) ? `Digit${keyName}` : "";
+    try {
+      state.downKeys = keys.map(code);
+      for (const k in state.mods) state.mods[k] = state.downKeys.indexOf(Number(k)) !== -1;
+      for (const k in _modifier) hotkeys2[k] = state.mods[_modifier[k]];
+      Object.keys(state.handlers).forEach((key) => {
+        const dataList = state.handlers[key].filter(
+          (item) => item.scope === scope && (item.shortcut === shortcut || item.shortcut === "*")
+        );
+        dataList.forEach((data) => {
+          var _a2;
+          if (data && typeof data.method === "function") {
+            let event;
+            try {
+              event = doc2.createEvent("KeyboardEvent");
+            } catch (e) {
+              event = doc2.createEvent("Event");
+            }
+            if (event.initKeyboardEvent) {
+              event.initKeyboardEvent(
+                "keydown",
+                false,
+                true,
+                (_a2 = state.win) != null ? _a2 : null,
+                keyName,
+                0,
+                state.mods[17],
+                state.mods[18],
+                state.mods[16],
+                state.mods[91]
+              );
+            } else {
+              event.initEvent("keydown", false, true);
+            }
+            Object.defineProperties(event, {
+              key: { value: keyName },
+              code: { value: eventCode },
+              keyCode: { value: keyCode },
+              which: { value: keyCode },
+              target: { value: data.element },
+              ctrlKey: { value: state.mods[17] },
+              altKey: { value: state.mods[18] },
+              shiftKey: { value: state.mods[16] },
+              metaKey: { value: state.mods[91] }
+            });
+            data.keys = state.downKeys.slice(0);
+            data.method(event, data);
+          }
+        });
+      });
+    } finally {
+      state.downKeys = previousKeys;
+      for (const k in state.mods) state.mods[k] = previousMods[k];
+      for (const k in _modifier) hotkeys2[k] = previousModifiers[k];
     }
   }
+  function removeKeyEvent(element) {
+    const values = Object.values(state.handlers).flat();
+    const findindex = values.findIndex(({ element: el }) => el === element);
+    if (values.length <= 0 || state.elementEventMap.size <= 0) {
+      const eventKeys = Array.from(state.elementEventMap.keys());
+      eventKeys.forEach((el) => {
+        const { keydownListener, keyupListenr, capture } = state.elementEventMap.get(el) || {};
+        if (keydownListener && keyupListenr) {
+          removeEvent(el, "keyup", keyupListenr, capture);
+          removeEvent(el, "keydown", keydownListener, capture);
+          state.elementEventMap.delete(el);
+        }
+      });
+      state.elementEventMap.clear();
+      Object.keys(state.handlers).forEach((key) => delete state.handlers[key]);
+      if (state.focusListeners && state.win) {
+        const { listener, capture } = state.focusListeners;
+        removeEvent(state.win, "focus", listener, capture);
+        removeEvent(state.win, "blur", listener, capture);
+        state.focusListeners = null;
+      }
+      if (state.fullscreenListeners && state.doc) {
+        state.doc.removeEventListener("fullscreenchange", state.fullscreenListeners.fullscreen);
+        state.doc.removeEventListener("webkitfullscreenchange", state.fullscreenListeners.webkit);
+        state.fullscreenListeners = null;
+      }
+      if (state.printListener && state.win) {
+        removeEvent(state.win, "afterprint", state.printListener);
+        state.printListener = null;
+      }
+      return;
+    }
+    if (findindex < 0 && element) {
+      const { keydownListener, keyupListenr, capture } = state.elementEventMap.get(element) || {};
+      if (keydownListener && keyupListenr) {
+        removeEvent(element, "keyup", keyupListenr, capture);
+        removeEvent(element, "keydown", keydownListener, capture);
+        state.elementEventMap.delete(element);
+      }
+    }
+  }
+  function dispose() {
+    if (state.disposed) return;
+    state.disposed = true;
+    Object.keys(state.handlers).forEach((key) => delete state.handlers[key]);
+    removeKeyEvent(null);
+    state.downKeys = [];
+    state.physicalKeyCodes.clear();
+    state.resolvedEventKeys = /* @__PURE__ */ new WeakMap();
+    for (const k in state.mods) state.mods[Number(k)] = false;
+    for (const k in _modifier) hotkeys2[k] = false;
+    state.scope = DEFAULT_SCOPE;
+  }
+  const _api = {
+    getPressedKeyString,
+    setScope,
+    getScope,
+    deleteScope,
+    getPressedKeyCodes,
+    getAllKeyCodes,
+    isPressed,
+    filter: defaultFilter,
+    trigger,
+    unbind,
+    keyMap: _keyMap,
+    modifier: _modifier,
+    modifierMap
+  };
+  for (const a in _api) {
+    const key = a;
+    if (Object.prototype.hasOwnProperty.call(_api, key)) {
+      hotkeys2[key] = _api[key];
+    }
+  }
+  hotkeys2.createHotkeys = createHotkeys;
+  hotkeys2.dispose = dispose;
+  hotkeys2.noConflict = (() => hotkeys2);
+  return hotkeys2;
 }
-const _api = {
-  getPressedKeyString,
-  setScope,
-  getScope,
-  deleteScope,
-  getPressedKeyCodes,
-  getAllKeyCodes,
-  isPressed,
-  filter,
-  trigger,
-  unbind,
-  keyMap: _keyMap,
-  modifier: _modifier,
-  modifierMap
-};
-for (const a in _api) {
-  const key = a;
-  if (Object.prototype.hasOwnProperty.call(_api, key)) {
-    hotkeys[key] = _api[key];
+function createHotkeys(doc) {
+  if (!doc || typeof doc !== "object" || typeof doc.addEventListener !== "function" || !doc.defaultView) {
+    throw new TypeError(
+      "hotkeys-js: createHotkeys(document) requires a Document with a defaultView (its window). Documents without a defaultView are not supported and are rejected at creation."
+    );
   }
+  return createInstance(doc, { strictDocument: true });
 }
+const hotkeys = createInstance(typeof document !== "undefined" ? document : void 0);
 if (typeof window !== "undefined") {
   const _hotkeys = window.hotkeys;
   hotkeys.noConflict = (deep) => {
@@ -701,6 +775,7 @@ if (typeof window !== "undefined") {
   window.hotkeys = hotkeys;
 }
 export {
+  createHotkeys,
   hotkeys as default
 };
 //# sourceMappingURL=hotkeys-js.js.map

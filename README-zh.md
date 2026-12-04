@@ -502,6 +502,87 @@ hotkeys()
 // @ VM2165:816InjectedScript.evaluate @ VM2165:682
 ```
 
+### createHotkeys(document) —— 相互独立、可释放的多实例
+
+默认的 `hotkeys` 导出是绑定当前窗口/文档的模块级单例。工作台里的编辑器插件可能共用同一份
+`hotkeys-js` 模块，却挂在同一个 `document`（兄弟编辑元素）或同源 iframe（各自拥有
+`Document`）中。`createHotkeys(document)` 返回一个**与默认 `hotkeys` 一样可调用的新对象**，
+具备全部现有能力——绑定、查询、`setScope`/`getScope`/`deleteScope`、`filter`、`trigger`、
+`unbind` 以及修饰键别名——并额外提供幂等的 `dispose()`：
+
+```ts
+import hotkeys, { createHotkeys } from 'hotkeys-js';
+
+// 每个编辑器插件 / 每个 Document 一个独立实例
+const editorA = createHotkeys(document);
+const editorB = createHotkeys(document);              // 同一个 Document，状态完全隔离
+const frameEditor = createHotkeys(iframe.contentDocument); // 同源 iframe 的 Document
+
+editorA('ctrl+b', { element: editorARoot }, (event, handler) => { /* ... */ });
+editorB('k', { element: editorBRoot }, () => { /* ... */ });
+
+editorA.setScope('editor-a');
+editorA.filter = (event) => editorARoot.contains(event.target); // 各自可改写的 filter
+
+// 解绑该实例注册的全部监听并清空状态
+editorA.dispose();
+editorA.dispose(); // 幂等，重复调用无副作用
+```
+
+在 UMD/IIFE/CommonJS 构建中，工厂函数作为可调用全局对象的属性暴露（UMD 的
+`module.exports` / `window.hotkeys` 仍然是原来的可调用默认对象，行为不变）：
+
+```html
+<script src="dist/hotkeys-js.umd.cjs"></script>
+<script>
+  const plugin = window.hotkeys.createHotkeys(document);
+  plugin('a', { element: document.querySelector('#editor') }, () => {});
+</script>
+```
+
+每个工厂实例都拥有自己的 **handlers、按键记录（`getPressedKeyCodes`/`isPressed`）、
+物理键映射、modifier 状态与别名、当前 scope 和可改写 filter**——即使两个实例创建自同一个
+`Document` 也一样。同一真实事件若同时抵达两个实例的监听元素，两者各自按自己的绑定分发，
+不要求互斥消费。
+
+Document 与元素规则：
+
+- `createHotkeys(doc)` 要求传入带有非空 `defaultView`（即所属 window）的 `Document`；
+  没有 `defaultView` 的 Document（或非 Document 值）会在**创建时抛出 `TypeError`**。
+- 绑定时的 `element` 选项必须来自创建该实例所用的 Document；跨文档元素（例如兄弟
+  iframe 里的元素）会在**改变任何绑定之前**抛错。未指定 `element` 时，监听挂到传入的
+  Document 上。
+- 失焦/聚焦清理监听归属传入 Document 的 `defaultView`；`fullscreenchange`/
+  `webkitfullscreenchange` 归属该 Document；`afterprint` 归属其 window。在兄弟窗口/文档上
+  触发这些事件不会清空当前对象；所属窗口真正失焦时，该窗口上的每个实例都各自清掉自己的
+  卡键状态。
+
+`dispose()` 之后：
+
+- 该实例注册的所有元素/窗口/文档监听均被移除，handlers 与可查询状态被清空；
+- `getAllKeyCodes()` 返回 `[]`，`getPressedKeyCodes()` / `getPressedKeyString()` 返回
+  `[]`，`isPressed(...)` 返回 `false`，`getScope()` 返回 `'all'`；
+- 调用实例本身（绑定）、`setScope(...)` 或 `trigger(...)` 会抛出明确的 “disposed” 错误；
+- `unbind(...)`（所有形式）与 `dispose()` 仍可安全重复执行；
+- 处置后到达的事件不会再执行任何回调；
+- 其他 `createHotkeys` 实例与默认 `hotkeys` 导出继续正常工作。
+
+工厂实例的 `noConflict()` 只返回它自己，不读写任何全局变量；创建实例不会替换
+`window.hotkeys`（也不会替换任何 iframe 窗口上的全局变量）。默认导出与 `window.hotkeys`
+继续按原方式工作，包括全局赋值与带全局语义的 `noConflict(true)`。
+
+可操作的编辑区插件示例（实时显示各实例按键/修饰键/scope 状态面板，以及包含处置后报错记录的
+动作日志）位于 [`examples/editor-plugin/index.html`](examples/editor-plugin/index.html)
+（先运行 `npm run build:lib` 再用浏览器打开）。该特性的真实浏览器回归套件可通过以下命令运行：
+
+```shell
+$ npm run test:document-context
+```
+
+它使用 Puppeteer/Chrome，以同一 Document 上的双实例为主场景，并额外覆盖两个同源 Document
+（顶层页面 + iframe）、Ctrl 发给 A 元素后再向 B 元素发送无修饰键 k 的交错动作、跨实例
+`trigger()` 同步重入后的状态恢复、兄弟窗口重置事件隔离以及 dispose 的监听释放。
+
 ## 开发
 
 要开发，需要安装依赖，获取代码：
@@ -531,6 +612,7 @@ $ npm run start
 ```shell
 $ npm run test
 $ npm run test:watch # 开发模式
+$ npm run test:document-context # 真实浏览器（Puppeteer）createHotkeys 隔离套件
 ```
 
 ## 贡献者

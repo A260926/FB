@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>hotkeys.js document-context</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!--
+    Harness for `npm run test:document-context`.
+    Loads the UMD build so `window.hotkeys.createHotkeys(document)` is available.
+    The Jest/Puppeteer suite creates additional sibling elements and a same-origin
+    iframe Document inside this page and drives all scenarios via page.evaluate.
+  -->
+  <script src="../dist/hotkeys-js.umd.cjs"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; }
+    .editor-zone { width: 320px; height: 120px; border: 1px solid #888; border-radius: 6px; padding: 8px; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <h1>hotkeys.js document-context harness</h1>
+  <p id="harness-status">ready</p>
+  <div id="editor-a" class="editor-zone" tabindex="0" data-plugin="A">Editor zone A</div>
+  <div id="editor-b" class="editor-zone" tabindex="0" data-plugin="B">Editor zone B</div>
+  <iframe id="static-frame" title="same-origin document fixture" style="width: 320px; height: 120px;"></iframe>
+</body>
+</html>

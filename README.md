@@ -502,6 +502,107 @@ hotkeys()
 // @ VM2165:816InjectedScript.evaluate @ VM2165:682
 ```
 
+### createHotkeys(document) — independent, disposable instances
+
+The default `hotkeys` export is a module-level singleton bound to the current
+window/document. Workbench editor plugins may all share the same `hotkeys-js`
+module while living on the same `document` (sibling editor elements) or inside
+same-origin iframes (each with its own `Document`). `createHotkeys(document)`
+returns a **new callable object with the exact same API** as the default
+`hotkeys` — bindings, queries, `setScope`/`getScope`/`deleteScope`,
+`filter`, `trigger`, `unbind` and modifier aliases — plus an idempotent
+`dispose()`:
+
+```ts
+import hotkeys, { createHotkeys } from 'hotkeys-js';
+
+// One independent instance per editor plugin / Document.
+const editorA = createHotkeys(document);
+const editorB = createHotkeys(document);          // same Document, fully isolated
+const frameEditor = createHotkeys(iframe.contentDocument); // same-origin iframe Document
+
+editorA('ctrl+b', { element: editorARoot }, (event, handler) => { /* ... */ });
+editorB('k', { element: editorBRoot }, () => { /* ... */ });
+
+editorA.setScope('editor-a');
+editorA.filter = (event) => editorARoot.contains(event.target); // own rewritable filter
+
+// Release every listener this instance registered and clear its state.
+editorA.dispose();
+editorA.dispose(); // idempotent, no side effects
+```
+
+In UMD/IIFE/CommonJS builds the factory is available as a property of the
+callable global (the UMD `module.exports` / `window.hotkeys` stays the
+callable default, exactly as before):
+
+```html
+<script src="dist/hotkeys-js.umd.cjs"></script>
+<script>
+  const plugin = window.hotkeys.createHotkeys(document);
+  plugin('a', { element: document.querySelector('#editor') }, () => {});
+</script>
+```
+
+Every factory instance owns its own **handlers, pressed-key record
+(`getPressedKeyCodes`/`isPressed`), physical-key map, modifier state and
+aliases, current scope and rewritable `filter`** — even when two instances
+are created for the very same `Document`. A real event that reaches both
+instances' listener elements is dispatched through each instance according to
+its own bindings; instances never consume events for each other.
+
+Document and element rules:
+
+- `createHotkeys(doc)` requires a `Document` with a non-null `defaultView`
+  (its window). A Document without `defaultView` (or a non-Document value) is
+  **rejected at creation with a `TypeError`**.
+- The `element` option of a binding must belong to the Document the instance
+  was created with. An element from another Document (for example a
+  sibling iframe) throws **before any binding or listener is changed**.
+  When `element` is omitted, listeners are attached to the Document passed to
+  `createHotkeys`.
+- Focus/blur cleanup listeners are attached to the Document's `defaultView`;
+  `fullscreenchange`/`webkitfullscreenchange` to the Document; `afterprint`
+  to its window. Reset events dispatched on a sibling window/document never
+  clear another instance; when the owning window really blurs, every instance
+  on that window clears its own stuck-key state.
+
+After `dispose()`:
+
+- all element/window/document listeners owned by the instance are removed and
+  its handlers and queryable state are cleared;
+- `getAllKeyCodes()` returns `[]`, `getPressedKeyCodes()` /
+  `getPressedKeyString()` return `[]`, `isPressed(...)` returns `false` and
+  `getScope()` returns `'all'`;
+- calling the instance itself (binding), `setScope(...)` or `trigger(...)`
+  throws an explicit "disposed" error;
+- `unbind(...)` (all forms) and `dispose()` stay safe and repeatable;
+- events arriving afterwards never invoke the instance's callbacks;
+- other `createHotkeys` instances and the default `hotkeys` export keep
+  working.
+
+A factory instance's `noConflict()` simply returns the instance itself and
+never reads or writes any window global; creating instances never replaces
+`window.hotkeys` (or any iframe window global). The default export and
+`window.hotkeys` keep their original global assignment and global-aware
+`noConflict(true)` behaviour.
+
+A runnable editor-plugin demo with live per-instance key/modifier/scope
+panels and an action log including post-dispose records lives at
+[`examples/editor-plugin/index.html`](examples/editor-plugin/index.html)
+(open it after `npm run build:lib`). The real-browser regression suite for
+this feature runs with:
+
+```shell
+$ npm run test:document-context
+```
+
+It uses Puppeteer/Chrome with two instances on one Document as the main
+scenario and additionally covers two same-origin Documents (top page +
+iframe), the interleaved Ctrl-on-A / bare-k-on-B sequence, synchronous
+cross-instance `trigger()` reentrancy, sibling-window reset events and full
+listener release on dispose.
+
 ## Development
 
 To develop, Install dependencies, Get the code:
@@ -532,6 +633,7 @@ To contribute, please fork Hotkeys.js, add your patch and tests for it (in the `
 ```shell
 $ npm run test
 $ npm run test:watch # Development model
+$ npm run test:document-context # Real-browser (Puppeteer) createHotkeys isolation suite
 ```
 
 ## Contributors

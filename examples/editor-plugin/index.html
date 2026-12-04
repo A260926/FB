@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>hotkeys-js · createHotkeys 编辑区插件示例</title>
+  <link rel="stylesheet" href="./editor-plugin.css">
+</head>
+<body>
+  <header class="page-header">
+    <h1>编辑区插件示例：<code>createHotkeys(document)</code> 多实例隔离</h1>
+    <p class="subtitle">
+      两个编辑器插件运行在同一个 Document 上，各自拥有独立的绑定、按键记录、修饰键状态、scope 与 filter。
+      在 A 区按住 <kbd>Ctrl</kbd>，再把焦点放到 B 区按 <kbd>K</kbd>，只会命中 B 的 <code>k</code>；
+      处置（dispose）一个实例不会影响另一个实例与默认 <code>window.hotkeys</code>。
+    </p>
+    <div class="toolbar">
+      <button id="btn-interleave" type="button">播放交错动作演示（合成事件）</button>
+      <button id="btn-clear-log" type="button">清空动作记录</button>
+      <a class="doc-link" href="../../README.md" target="_blank" rel="noopener">查看 README 文档</a>
+    </div>
+    <p id="boot-error" class="boot-error" hidden></p>
+  </header>
+
+  <main class="cards">
+    <section class="card" id="card-A" data-plugin="A">
+      <div class="card-head">
+        <h2>插件 A · 工作台编辑器</h2>
+        <span class="status-pill" id="status-A">运行中</span>
+      </div>
+      <div
+        id="editor-A"
+        class="editor"
+        contenteditable="true"
+        tabindex="0"
+        data-placeholder="在这里点击并输入 / 按快捷键（Ctrl+B、Ctrl+I、Ctrl）…"
+      ></div>
+      <dl class="state-grid">
+        <div><dt>当前按键</dt><dd id="pressed-A" class="pressed">—</dd></div>
+        <div><dt>修饰键</dt><dd id="mods-A" class="mods">Ctrl:false Shift:false Alt:false Meta:false</dd></div>
+        <div><dt>scope</dt><dd id="scope-A">editor-A</dd></div>
+        <div><dt>绑定数</dt><dd id="count-A">0</dd></div>
+      </dl>
+      <div class="card-actions">
+        <button id="btn-dispose-A" type="button" class="danger">dispose() 处置 A</button>
+        <button id="btn-recreate-A" type="button" disabled>重新创建 A</button>
+        <button id="btn-trigger-A" type="button">处置后 trigger('ctrl+b')</button>
+      </div>
+      <p class="hint">A 的 filter 只放行 <code>#editor-A</code> 内部事件；A 的快捷键：<code>ctrl+b</code> / <code>ctrl+i</code> / <code>ctrl</code>。</p>
+    </section>
+
+    <section class="card" id="card-B" data-plugin="B">
+      <div class="card-head">
+        <h2>插件 B · 协同编辑器</h2>
+        <span class="status-pill" id="status-B">运行中</span>
+      </div>
+      <div
+        id="editor-B"
+        class="editor"
+        contenteditable="true"
+        tabindex="0"
+        data-placeholder="在这里点击并按 k 或 Ctrl+L …"
+      ></div>
+      <dl class="state-grid">
+        <div><dt>当前按键</dt><dd id="pressed-B" class="pressed">—</dd></div>
+        <div><dt>修饰键</dt><dd id="mods-B" class="mods">Ctrl:false Shift:false Alt:false Meta:false</dd></div>
+        <div><dt>scope</dt><dd id="scope-B">editor-B</dd></div>
+        <div><dt>绑定数</dt><dd id="count-B">0</dd></div>
+      </dl>
+      <div class="card-actions">
+        <button id="btn-dispose-B" type="button" class="danger">dispose() 处置 B</button>
+        <button id="btn-recreate-B" type="button" disabled>重新创建 B</button>
+        <button id="btn-trigger-B" type="button">处置后 trigger('k')</button>
+      </div>
+      <p class="hint">B 只监听 <code>#editor-B</code>；B 的快捷键：<code>k</code> / <code>ctrl+l</code>。A 被处置后 B 仍正常工作。</p>
+    </section>
+  </main>
+
+  <section class="log-panel">
+    <div class="log-head">
+      <h2>动作记录</h2>
+      <span class="log-note">包含快捷键回调、生命周期与处置后的报错记录（最新在上）</span>
+    </div>
+    <ol id="action-log" class="action-log" aria-live="polite"></ol>
+  </section>
+
+  <footer class="page-footer">
+    <p>
+      本示例仅使用 <code>dist/hotkeys-js.umd.cjs</code> 与原生 JavaScript，无运行时依赖。
+      自动化覆盖：<code>npm run test:document-context</code>（真实浏览器，同文档双实例 + 两个同源 Document）。
+    </p>
+  </footer>
+
+  <script src="../../dist/hotkeys-js.umd.cjs"></script>
+  <script src="./editor-plugin.js"></script>
+</body>
+</html>

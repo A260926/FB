@@ -20,11 +20,12 @@
     "lint": "eslint src website",
     "type-check": "tsc --noEmit",
     "watch": "vite build --watch",
-    "build:lib": "vite build",
+    "build:lib": "vite build && vite build --config vite.umd.config.ts",
     "build": "npm run type-check && npm run build:lib && npm run doc && npm run lint",
     "pretest": "npm run build",
     "test": "jest --coverage --detectOpenHandles",
     "test:watch": "jest --watch",
+    "test:document-context": "npm run build:lib && jest test/document-context.test.js --runInBand",
     "doc": "vite build --config website/vite.config.ts",
     "start": "vite --config website/vite.config.ts"
   },
