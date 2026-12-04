@@ -17,7 +17,7 @@ if [[ $mode == target ]]; then
 fi
 if [[ $mode == target ]]; then
   test -s ln/field_trace_test.go
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/ln-field-log.XXXXXX")
   trap 'rm -f "$output_log" ln/task_fixed_consumer_test.go; rm -rf "$go_work"' EXIT
   set +e
   go test -count=1 -v ./ln -run '^(TestFieldSheets|TestFieldEvents|TestFieldRender|TestFixedFieldConsumer)$' >"$output_log" 2>&1
