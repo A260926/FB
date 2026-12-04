@@ -1,0 +1,13 @@
+import { createHarness, selectTextRange } from './harness.mjs';
+const h = createHarness('<ul><li>Alpha <b>beta</b> gamma</li><li>Second</li></ul>');
+const li = h.editable.querySelector('li');
+const r = selectTextRange(h, li, 6, 10);
+console.log('r:', r.startContainer.nodeValue, r.startOffset, '->', r.endContainer.nodeValue, r.endOffset);
+const f = h.pasteExt.describeListSpan(r);
+console.log('forward:', f.startOffset, f.endOffset);
+const reversed = h.doc.createRange();
+reversed.setStart(r.endContainer, r.endOffset);
+reversed.setEnd(r.startContainer, r.startOffset);
+console.log('rev:', reversed.startContainer.nodeValue, reversed.startOffset, '->', reversed.endContainer.nodeValue, reversed.endOffset);
+const b = h.pasteExt.describeListSpan(reversed);
+console.log('backward:', b.startOffset, b.endOffset, b.collapsed, 'same li?', b.startLi === b.endLi);

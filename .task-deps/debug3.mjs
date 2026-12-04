@@ -1,0 +1,15 @@
+import { createHarness, selectTextRange } from './harness.mjs';
+const h = createHarness('<ul><li>Alpha <b>beta</b> gamma</li><li>Second</li></ul>');
+const li = h.editable.querySelector('li');
+const r = selectTextRange(h, li, 6, 10);
+const reversed = h.doc.createRange();
+reversed.setStart(r.endContainer, r.endOffset);
+reversed.setEnd(r.startContainer, r.startOffset);
+h.doc.getSelection().removeAllRanges();
+h.doc.getSelection().addRange(reversed);
+const gr = h.doc.getSelection().getRangeAt(0);
+console.log('gr start:', gr.startContainer.nodeValue, gr.startOffset, 'end:', gr.endContainer.nodeValue, gr.endOffset, 'collapsed:', gr.collapsed);
+const span = h.pasteExt.describeListSpan(gr);
+console.log('span offsets:', span && span.startOffset, span && span.endOffset, 'collapsed:', span && span.collapsed);
+h.pasteExt.cleanPaste('<p>Replaced</p>');
+console.log(h.editable.innerHTML);
