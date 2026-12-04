@@ -5330,6 +5330,49 @@ ufbx_abi void ufbx_free_scene(ufbx_scene *scene);
 // Increment `scene` refcount
 ufbx_abi void ufbx_retain_scene(ufbx_scene *scene);
 
+// Options for `ufbx_extract_scene()`, initialize to zero (`{ 0 }`).
+typedef struct ufbx_extract_opts {
+	uint32_t _begin_zero;
+
+	// Allocator used for temporary working memory during the extraction.
+	ufbx_allocator_opts temp_allocator;
+
+	// Allocator used for the returned scene.
+	ufbx_allocator_opts result_allocator;
+
+	// Reserved for future use, must be zero.
+	uint32_t reserved;
+
+	uint32_t _end_zero;
+} ufbx_extract_opts;
+
+// Mapping from the source scene element/node indices to the extracted scene.
+// `UINT32_MAX` marks elements that were not retained.
+typedef struct ufbx_extract_map {
+	// Length `source->elements.count`, indexed by source `element_id`.
+	ufbx_uint32_list element_ids;
+
+	// Length `source->nodes.count`, indexed by source node `typed_id`.
+	ufbx_uint32_list node_ids;
+} ufbx_extract_map;
+
+// Extract an independently playable sub-scene containing `node_ids` (node
+// `typed_id` values) and their dependencies. The returned scene is a normal
+// `ufbx_scene` freed with `ufbx_free_scene()`; immutable source payloads such
+// as geometry, strings and curves may stay shared with `source`, while all
+// elements, connections and animation targeting in the result use the new
+// scene's own identities. The source scene is never modified.
+//
+// On failure returns `NULL` and fills `error`; in that case `map` (if any) and
+// the inputs are left untouched. On success `map` is owned by the returned
+// scene and must not be used after it is freed.
+ufbx_abi ufbx_scene *ufbx_extract_scene(
+	const ufbx_scene *source,
+	const uint32_t *node_ids, size_t num_nodes,
+	const ufbx_extract_opts *opts,
+	ufbx_extract_map *map,
+	ufbx_error *error);
+
 // Format a textual description of `error`.
 // Always produces a NULL-terminated string to `char dst[dst_size]`, truncating if
 // necessary. Returns the number of characters written not including the NULL terminator.

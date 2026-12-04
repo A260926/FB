@@ -30248,6 +30248,1075 @@ static ufbxi_noinline size_t ufbxi_generate_indices(const ufbx_vertex_stream *us
 
 #endif
 
+// -- Scene extraction
+
+typedef struct {
+	ufbx_error error;
+
+	ufbxi_allocator ator_tmp;
+	ufbxi_allocator ator_result;
+	ufbxi_buf result;
+
+	const ufbx_scene *src;
+	ufbx_scene dst;
+
+	// Temporary working arrays, all allocated from `ator_tmp`.
+	uint8_t *keep;                          // num_elements, retained flag
+	uint32_t *queue; size_t queue_count, queue_cap;
+	ufbx_node **node_stack; size_t node_stack_count, node_stack_cap;
+	uint32_t *element_map;                  // num_elements, result id or UINT32_MAX
+	uint32_t *node_map;                     // src node count, result typed id
+
+	// Optional result-owned mapping arrays.
+	uint32_t *map_element_data;
+	uint32_t *map_node_data;
+
+	ufbxi_scene_imp *imp;
+} ufbxi_extract_context;
+
+static ufbxi_nodiscard int ufbxi_xt_fail_elem(ufbxi_extract_context *xc, const ufbx_element *elem, const char *what)
+{
+	if (xc->error.type == UFBX_ERROR_NONE) {
+		memset(&xc->error, 0, sizeof(xc->error));
+		xc->error.type = UFBX_ERROR_UNKNOWN;
+		xc->error.description.data = "Unsupported element in extraction closure";
+		xc->error.description.length = strlen(xc->error.description.data);
+		ufbxi_fmt_err_info(&xc->error, "%s: element %u (%s)", what, elem->element_id,
+			elem->name.length ? elem->name.data : "<unnamed>");
+	}
+	return 0;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_qpush(ufbxi_extract_context *xc, uint32_t element_id)
+{
+	if (!ufbxi_grow_array(&xc->ator_tmp, &xc->queue, &xc->queue_cap, xc->queue_count + 1)) return 0;
+	xc->queue[xc->queue_count++] = element_id;
+	return 1;
+}
+
+// Mark an element as retained and queue it for closure expansion.
+static ufbxi_nodiscard int ufbxi_xt_mark(ufbxi_extract_context *xc, ufbx_element *elem)
+{
+	if (!elem) return 1; // Broken references are allowed to stay NULL.
+	uint32_t id = elem->element_id;
+	if (!xc->keep[id]) {
+		xc->keep[id] = 1;
+		ufbxi_check_err(&xc->error, ufbxi_xt_qpush(xc, id));
+	}
+	return 1;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_push_node(ufbxi_extract_context *xc, ufbx_node *node)
+{
+	if (!ufbxi_grow_array(&xc->ator_tmp, &xc->node_stack, &xc->node_stack_cap, xc->node_stack_count + 1)) {
+		return 0;
+	}
+	xc->node_stack[xc->node_stack_count++] = node;
+	return 1;
+}
+
+// Mark the whole node subtree. Ancestor chains are handled separately.
+static ufbxi_nodiscard int ufbxi_xt_mark_subtree(ufbxi_extract_context *xc, ufbx_node *root)
+{
+	xc->node_stack_count = 0;
+	ufbxi_check_err(&xc->error, ufbxi_xt_push_node(xc, root));
+
+	while (xc->node_stack_count > 0) {
+		ufbx_node *node = xc->node_stack[--xc->node_stack_count];
+		uint32_t id = node->element.element_id;
+		if (xc->keep[id]) continue;
+		xc->keep[id] = 1;
+
+		ufbxi_for_ptr_list(ufbx_node, p_child, node->children) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_push_node(xc, *p_child));
+		}
+	}
+	return 1;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_mark_ancestors(ufbxi_extract_context *xc, ufbx_node *node)
+{
+	// Only the ancestors, the node itself is already retained.
+	node = node ? node->parent : NULL;
+	while (node) {
+		uint32_t id = node->element.element_id;
+		if (xc->keep[id]) return 1;
+		xc->keep[id] = 1;
+		// Newly added ancestors need their own closure expansion.
+		ufbxi_check_err(&xc->error, ufbxi_xt_qpush(xc, id));
+		node = node->parent;
+	}
+	return 1;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_validate_material(ufbxi_extract_context *xc, ufbx_material *material)
+{
+	if (material->shader) {
+		return ufbxi_xt_fail_elem(xc, &material->element, "custom shader on material");
+	}
+	for (size_t i = 0; i < UFBX_MATERIAL_FBX_MAP_COUNT; i++) {
+		if (material->fbx.maps[i].texture) {
+			return ufbxi_xt_fail_elem(xc, &material->element, "texture on material");
+		}
+	}
+	for (size_t i = 0; i < UFBX_MATERIAL_PBR_MAP_COUNT; i++) {
+		if (material->pbr.maps[i].texture) {
+			return ufbxi_xt_fail_elem(xc, &material->element, "texture on material");
+		}
+	}
+	if (material->textures.count > 0) {
+		return ufbxi_xt_fail_elem(xc, &material->element, "texture on material");
+	}
+	return 1;
+}
+
+// Expand one retained element into its dependency edges.
+static ufbxi_nodiscard int ufbxi_xt_expand(ufbxi_extract_context *xc, ufbx_element *elem)
+{
+	switch (elem->type) {
+	case UFBX_ELEMENT_NODE: {
+		ufbx_node *node = (ufbx_node*)elem;
+
+		ufbxi_for_ptr_list(ufbx_element, p_attrib, node->all_attribs) {
+			ufbx_element *attrib = *p_attrib;
+			if (attrib->type != UFBX_ELEMENT_MESH
+				&& attrib->type != UFBX_ELEMENT_BONE
+				&& attrib->type != UFBX_ELEMENT_EMPTY) {
+				return ufbxi_xt_fail_elem(xc, attrib, "unsupported node attribute");
+			}
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, attrib));
+		}
+
+		ufbxi_for_ptr_list(ufbx_material, p_material, node->materials) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, (ufbx_element*)*p_material));
+		}
+
+		if (node->bind_pose) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, &node->bind_pose->element));
+		}
+	} break;
+
+	case UFBX_ELEMENT_MESH: {
+		ufbx_mesh *mesh = (ufbx_mesh*)elem;
+
+		if (mesh->cache_deformers.count > 0) {
+			return ufbxi_xt_fail_elem(xc, elem, "cache deformer on mesh");
+		}
+
+		ufbxi_for_ptr_list(ufbx_material, p_material, mesh->materials) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, (ufbx_element*)*p_material));
+		}
+		ufbxi_for_ptr_list(ufbx_skin_deformer, p_skin, mesh->skin_deformers) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, (ufbx_element*)*p_skin));
+		}
+		ufbxi_for_ptr_list(ufbx_blend_deformer, p_blend, mesh->blend_deformers) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, (ufbx_element*)*p_blend));
+		}
+	} break;
+
+	case UFBX_ELEMENT_BONE:
+	case UFBX_ELEMENT_EMPTY:
+	case UFBX_ELEMENT_BLEND_SHAPE:
+		break;
+
+	case UFBX_ELEMENT_SKIN_DEFORMER: {
+		ufbx_skin_deformer *skin = (ufbx_skin_deformer*)elem;
+		if (skin->skinning_method != UFBX_SKINNING_METHOD_LINEAR) {
+			return ufbxi_xt_fail_elem(xc, elem, "non-linear skinning method");
+		}
+		ufbxi_for_ptr_list(ufbx_skin_cluster, p_cluster, skin->clusters) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, (ufbx_element*)*p_cluster));
+		}
+	} break;
+
+	case UFBX_ELEMENT_SKIN_CLUSTER: {
+		ufbx_skin_cluster *cluster = (ufbx_skin_cluster*)elem;
+		if (cluster->bone_node) {
+			// Dependency nodes keep their own attributes but never expand
+			// their whole subtree: only ancestor chains are added.
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark_ancestors(xc, cluster->bone_node));
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, &cluster->bone_node->element));
+		}
+	} break;
+
+	case UFBX_ELEMENT_BLEND_DEFORMER: {
+		ufbx_blend_deformer *blend = (ufbx_blend_deformer*)elem;
+		ufbxi_for_ptr_list(ufbx_blend_channel, p_channel, blend->channels) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, (ufbx_element*)*p_channel));
+		}
+	} break;
+
+	case UFBX_ELEMENT_BLEND_CHANNEL: {
+		ufbx_blend_channel *channel = (ufbx_blend_channel*)elem;
+		ufbxi_for_list(ufbx_blend_keyframe, key, channel->keyframes) {
+			if (key->shape) {
+				ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, &key->shape->element));
+			}
+		}
+		if (channel->target_shape) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark(xc, &channel->target_shape->element));
+		}
+	} break;
+
+	case UFBX_ELEMENT_MATERIAL:
+		ufbxi_check_err(&xc->error, ufbxi_xt_validate_material(xc, (ufbx_material*)elem));
+		break;
+
+	case UFBX_ELEMENT_POSE:
+		// Poses never expand the closure; their bone records are filtered later.
+		break;
+
+	default:
+		return ufbxi_xt_fail_elem(xc, elem, "unsupported");
+	}
+	return 1;
+}
+
+static bool ufbxi_xt_is_hard_unsupported(ufbx_element_type type)
+{
+	switch (type) {
+	case UFBX_ELEMENT_LIGHT:
+	case UFBX_ELEMENT_CAMERA:
+	case UFBX_ELEMENT_LINE_CURVE:
+	case UFBX_ELEMENT_NURBS_CURVE:
+	case UFBX_ELEMENT_NURBS_SURFACE:
+	case UFBX_ELEMENT_NURBS_TRIM_SURFACE:
+	case UFBX_ELEMENT_NURBS_TRIM_BOUNDARY:
+	case UFBX_ELEMENT_PROCEDURAL_GEOMETRY:
+	case UFBX_ELEMENT_STEREO_CAMERA:
+	case UFBX_ELEMENT_CAMERA_SWITCHER:
+	case UFBX_ELEMENT_MARKER:
+	case UFBX_ELEMENT_LOD_GROUP:
+	case UFBX_ELEMENT_CACHE_DEFORMER:
+	case UFBX_ELEMENT_CACHE_FILE:
+	case UFBX_ELEMENT_TEXTURE:
+	case UFBX_ELEMENT_VIDEO:
+	case UFBX_ELEMENT_SHADER:
+	case UFBX_ELEMENT_SHADER_BINDING:
+	case UFBX_ELEMENT_CONSTRAINT:
+	case UFBX_ELEMENT_CHARACTER:
+	case UFBX_ELEMENT_UNKNOWN:
+		return true;
+	default:
+		return false;
+	}
+}
+
+// Backstop: hard-unsupported elements connected to retained content must fail
+// the extraction even if the dependency does not use a typed pointer.
+static ufbxi_nodiscard int ufbxi_xt_check_connections(ufbxi_extract_context *xc)
+{
+	ufbxi_for_ptr_list(ufbx_element, p_elem, xc->src->elements) {
+		ufbx_element *elem = *p_elem;
+		if (!xc->keep[elem->element_id]) continue;
+
+		ufbxi_for_list(ufbx_connection, conn, elem->connections_src) {
+			ufbx_element *other = conn->dst;
+			if (other && !xc->keep[other->element_id] && ufbxi_xt_is_hard_unsupported(other->type)) {
+				return ufbxi_xt_fail_elem(xc, other, "unsupported dependency");
+			}
+		}
+		ufbxi_for_list(ufbx_connection, conn, elem->connections_dst) {
+			ufbx_element *other = conn->src;
+			if (other && !xc->keep[other->element_id] && ufbxi_xt_is_hard_unsupported(other->type)) {
+				return ufbxi_xt_fail_elem(xc, other, "unsupported dependency");
+			}
+		}
+	}
+	return 1;
+}
+
+static ufbx_element *ufbxi_xt_map_elem(ufbxi_extract_context *xc, ufbx_element *elem)
+{
+	if (!elem) return NULL;
+	uint32_t id = xc->element_map[elem->element_id];
+	if (id == UINT32_MAX) return NULL;
+	return xc->dst.elements.data[id];
+}
+
+static ufbxi_nodiscard int ufbxi_xt_remap_ptr_list(ufbxi_extract_context *xc, void *p_list)
+{
+	ufbx_element_list *list = (ufbx_element_list*)p_list;
+	if (list->count == 0) {
+		list->data = NULL;
+		return 1;
+	}
+	ufbx_element **data = ufbxi_push(&xc->result, ufbx_element*, list->count);
+	ufbxi_check_err(&xc->error, data);
+	size_t count = 0;
+	for (size_t i = 0; i < list->count; i++) {
+		ufbx_element *mapped = ufbxi_xt_map_elem(xc, list->data[i]);
+		if (mapped) data[count++] = mapped;
+	}
+	list->data = data;
+	list->count = count;
+	return 1;
+}
+
+static bool ufbxi_xt_name_less(void *user, const void *va, const void *vb)
+{
+	(void)user;
+	const ufbx_name_element *a = (const ufbx_name_element*)va;
+	const ufbx_name_element *b = (const ufbx_name_element*)vb;
+	if (a->_internal_key != b->_internal_key) return a->_internal_key < b->_internal_key;
+	int cmp = strcmp(a->name.data, b->name.data);
+	if (cmp != 0) return cmp < 0;
+	return a->type < b->type;
+}
+
+static bool ufbxi_xt_bone_pose_less(void *user, const void *va, const void *vb)
+{
+	(void)user;
+	const ufbx_bone_pose *a = (const ufbx_bone_pose*)va;
+	const ufbx_bone_pose *b = (const ufbx_bone_pose*)vb;
+	return a->bone_node->typed_id < b->bone_node->typed_id;
+}
+
+static bool ufbxi_xt_anim_prop_less(void *user, const void *va, const void *vb)
+{
+	(void)user;
+	const ufbx_anim_prop *a = (const ufbx_anim_prop*)va;
+	const ufbx_anim_prop *b = (const ufbx_anim_prop*)vb;
+	if (a->element != b->element) return a->element < b->element;
+	if (a->_internal_key != b->_internal_key) return a->_internal_key < b->_internal_key;
+	return strcmp(a->prop_name.data, b->prop_name.data) < 0;
+}
+
+static bool ufbxi_xt_connection_src_less(void *user, const void *va, const void *vb)
+{
+	(void)user;
+	const ufbx_connection *a = (const ufbx_connection*)va;
+	const ufbx_connection *b = (const ufbx_connection*)vb;
+	if (a->src != b->src) return a->src < b->src;
+	int cmp = strcmp(a->src_prop.data, b->src_prop.data);
+	if (cmp != 0) return cmp < 0;
+	return strcmp(a->dst_prop.data, b->dst_prop.data) < 0;
+}
+
+static bool ufbxi_xt_connection_dst_less(void *user, const void *va, const void *vb)
+{
+	(void)user;
+	const ufbx_connection *a = (const ufbx_connection*)va;
+	const ufbx_connection *b = (const ufbx_connection*)vb;
+	if (a->dst != b->dst) return a->dst < b->dst;
+	int cmp = strcmp(a->dst_prop.data, b->dst_prop.data);
+	if (cmp != 0) return cmp < 0;
+	return strcmp(a->src_prop.data, b->src_prop.data) < 0;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_build_connections(ufbxi_extract_context *xc)
+{
+	const ufbx_scene *src = xc->src;
+	size_t num_src = src->connections_src.count;
+
+	ufbx_connection *conns_src = ufbxi_push(&xc->result, ufbx_connection, num_src);
+	ufbxi_check_err(&xc->error, conns_src);
+	size_t num_kept = 0;
+	for (size_t i = 0; i < num_src; i++) {
+		ufbx_connection conn = src->connections_src.data[i];
+		if (!xc->keep[conn.src->element_id] || !xc->keep[conn.dst->element_id]) continue;
+		conn.src = ufbxi_xt_map_elem(xc, conn.src);
+		conn.dst = ufbxi_xt_map_elem(xc, conn.dst);
+		conns_src[num_kept++] = conn;
+	}
+
+	ufbx_connection *conns_dst = ufbxi_push_copy(&xc->result, ufbx_connection, num_kept, conns_src);
+	ufbxi_check_err(&xc->error, conns_dst);
+
+	// Re-sort to guarantee the native global ordering with new identities.
+	ufbxi_unstable_sort(conns_src, num_kept, sizeof(ufbx_connection), &ufbxi_xt_connection_src_less, NULL);
+	ufbxi_unstable_sort(conns_dst, num_kept, sizeof(ufbx_connection), &ufbxi_xt_connection_dst_less, NULL);
+
+	xc->dst.connections_src.data = conns_src;
+	xc->dst.connections_src.count = num_kept;
+	xc->dst.connections_dst.data = conns_dst;
+	xc->dst.connections_dst.count = num_kept;
+
+	// Slice the global arrays per element, matching loader behaviour.
+	ufbxi_for_ptr_list(ufbx_element, p_elem, xc->dst.elements) {
+		ufbx_element *elem = *p_elem;
+		elem->connections_src.data = NULL;
+		elem->connections_src.count = 0;
+		elem->connections_dst.data = NULL;
+		elem->connections_dst.count = 0;
+	}
+
+	size_t src_ix = 0, dst_ix = 0;
+	ufbxi_for_ptr_list(ufbx_element, p_elem, xc->dst.elements) {
+		ufbx_element *elem = *p_elem;
+
+		// Advance to this element even if it has no connections.
+		while (src_ix < num_kept && conns_src[src_ix].src < elem) src_ix++;
+		size_t end = src_ix;
+		while (end < num_kept && conns_src[end].src == elem) end++;
+		elem->connections_src.data = conns_src + src_ix;
+		elem->connections_src.count = end - src_ix;
+		src_ix = end;
+
+		while (dst_ix < num_kept && conns_dst[dst_ix].dst < elem) dst_ix++;
+		size_t dst_end = dst_ix;
+		while (dst_end < num_kept && conns_dst[dst_end].dst == elem) dst_end++;
+		elem->connections_dst.data = conns_dst + dst_ix;
+		elem->connections_dst.count = dst_end - dst_ix;
+		dst_ix = dst_end;
+	}
+
+	return 1;
+}
+
+// Recompute `num_animated` and the animated/connected flags from the filtered
+// connections, mirroring `ufbxi_add_connections_to_elements()`.
+static void ufbxi_xt_refresh_props(ufbxi_extract_context *xc)
+{
+	ufbxi_for_ptr_list(ufbx_element, p_elem, xc->dst.elements) {
+		ufbx_element *elem = *p_elem;
+
+		ufbxi_for_list(ufbx_prop, prop, elem->props.props) {
+			prop->flags = (ufbx_prop_flags)(prop->flags
+				& ~(UFBX_PROP_FLAG_ANIMATED | UFBX_PROP_FLAG_CONNECTED));
+		}
+
+		size_t num_animated = 0;
+		ufbxi_for_list(ufbx_connection, conn, elem->connections_dst) {
+			if (conn->dst_prop.length == 0) continue;
+
+			bool seen = false;
+			for (size_t j = 0; j < num_animated; j++) {
+				// Only distinct destination properties are counted.
+				ufbx_connection *prev = &elem->connections_dst.data[j];
+				if (prev->dst_prop.length == conn->dst_prop.length
+					&& memcmp(prev->dst_prop.data, conn->dst_prop.data, conn->dst_prop.length) == 0) {
+					seen = true;
+					break;
+				}
+			}
+			if (!seen) num_animated++;
+
+			uint32_t flags = (conn->src_prop.length > 0 || conn->src->type != UFBX_ELEMENT_ANIM_VALUE)
+				? UFBX_PROP_FLAG_CONNECTED : UFBX_PROP_FLAG_ANIMATED;
+
+			ufbxi_for_list(ufbx_prop, prop, elem->props.props) {
+				if (prop->name.length == conn->dst_prop.length
+					&& memcmp(prop->name.data, conn->dst_prop.data, prop->name.length) == 0) {
+					prop->flags = (ufbx_prop_flags)(prop->flags | flags);
+					break;
+				}
+			}
+		}
+		elem->props.num_animated = num_animated;
+	}
+}
+
+static ufbxi_nodiscard int ufbxi_xt_build_poses(ufbxi_extract_context *xc)
+{
+	ufbxi_for_ptr_list(ufbx_pose, p_pose, xc->dst.poses) {
+		ufbx_pose *pose = *p_pose;
+		ufbx_bone_pose *filtered = ufbxi_push(&xc->result, ufbx_bone_pose, pose->bone_poses.count);
+		ufbxi_check_err(&xc->error, filtered);
+		size_t count = 0;
+		ufbxi_for_list(ufbx_bone_pose, bone, pose->bone_poses) {
+			ufbx_node *node = (ufbx_node*)ufbxi_xt_map_elem(xc, &bone->bone_node->element);
+			if (!node) continue;
+			ufbx_bone_pose out = *bone;
+			out.bone_node = node;
+			filtered[count++] = out;
+		}
+		pose->bone_poses.data = filtered;
+		pose->bone_poses.count = count;
+		ufbxi_unstable_sort(filtered, count, sizeof(ufbx_bone_pose), &ufbxi_xt_bone_pose_less, NULL);
+	}
+	return 1;
+}
+
+// Mark the animation values/curves reachable from retained targets. All stack
+// and layer containers are always retained.
+static ufbxi_nodiscard int ufbxi_xt_mark_animation(ufbxi_extract_context *xc)
+{
+	ufbxi_for_ptr_list(ufbx_anim_layer, p_layer, xc->src->anim_layers) {
+		ufbx_anim_layer *layer = *p_layer;
+		ufbxi_for_list(ufbx_anim_prop, prop, layer->anim_props) {
+			if (!prop->element || !prop->anim_value) continue;
+			if (!xc->keep[prop->element->element_id]) continue;
+			xc->keep[prop->anim_value->element.element_id] = 1;
+		}
+	}
+
+	ufbxi_for_ptr_list(ufbx_anim_value, p_value, xc->src->anim_values) {
+		ufbx_anim_value *value = *p_value;
+		if (!xc->keep[value->element.element_id]) continue;
+		for (size_t c = 0; c < 3; c++) {
+			if (value->curves[c]) {
+				xc->keep[value->curves[c]->element.element_id] = 1;
+			}
+		}
+	}
+
+	ufbxi_for_ptr_list(ufbx_anim_stack, p_stack, xc->src->anim_stacks) {
+		xc->keep[(*p_stack)->element.element_id] = 1;
+	}
+	ufbxi_for_ptr_list(ufbx_anim_layer, p_layer, xc->src->anim_layers) {
+		xc->keep[(*p_layer)->element.element_id] = 1;
+	}
+	return 1;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_new_anim(ufbxi_extract_context *xc, const ufbx_anim *src_anim,
+	ufbx_anim_layer **layers, size_t num_layers, ufbx_anim **p_anim)
+{
+	ufbx_anim *anim = ufbxi_push_zero(&xc->result, ufbx_anim, 1);
+	ufbxi_check_err(&xc->error, anim);
+	if (src_anim) *anim = *src_anim;
+	anim->layers.data = layers;
+	anim->layers.count = num_layers;
+	anim->prop_overrides.data = NULL;
+	anim->prop_overrides.count = 0;
+	anim->transform_overrides.data = NULL;
+	anim->transform_overrides.count = 0;
+	*p_anim = anim;
+	return 1;
+}
+
+static bool ufbxi_xt_node_less(void *user, const void *va, const void *vb)
+{
+	(void)user;
+	const ufbx_node *a = *(const ufbx_node * const*)va;
+	const ufbx_node *b = *(const ufbx_node * const*)vb;
+	if (a->node_depth != b->node_depth) return a->node_depth < b->node_depth;
+	if (a->parent && b->parent) {
+		uint32_t a_pid = a->parent->element.element_id, b_pid = b->parent->element.element_id;
+		if (a_pid != b_pid) return a_pid < b_pid;
+	}
+	if (a->is_geometry_transform_helper != b->is_geometry_transform_helper) {
+		return (unsigned)a->is_geometry_transform_helper > (unsigned)b->is_geometry_transform_helper;
+	}
+	if (a->is_scale_helper != b->is_scale_helper) {
+		return (unsigned)a->is_scale_helper > (unsigned)b->is_scale_helper;
+	}
+	return a->element.element_id < b->element.element_id;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_sort_nodes(ufbxi_extract_context *xc)
+{
+	size_t count = xc->dst.nodes.count;
+	ufbx_node **nodes = ufbxi_push(&xc->result, ufbx_node*, count);
+	ufbxi_check_err(&xc->error, nodes);
+	for (size_t i = 0; i < count; i++) nodes[i] = xc->dst.nodes.data[i];
+	ufbxi_unstable_sort(nodes, count, sizeof(ufbx_node*), &ufbxi_xt_node_less, NULL);
+	for (uint32_t i = 0; i < count; i++) {
+		nodes[i]->element.typed_id = i;
+	}
+	// `node_map` is indexed by source typed id, rebuild it from the source nodes.
+	for (size_t i = 0; i < xc->src->nodes.count; i++) {
+		ufbx_node *src_node = xc->src->nodes.data[i];
+		uint32_t new_elem = xc->element_map[src_node->element.element_id];
+		if (new_elem == UINT32_MAX) {
+			xc->node_map[i] = UINT32_MAX;
+		} else {
+			ufbx_node *dst_node = (ufbx_node*)xc->dst.elements.data[new_elem];
+			xc->node_map[i] = dst_node->element.typed_id;
+		}
+	}
+	// Rebuild the typed node array in the new order so typed ids line up.
+	for (size_t i = 0; i < count; i++) {
+		xc->dst.elements_by_type[UFBX_ELEMENT_NODE].data[i] = &nodes[i]->element;
+	}
+	xc->dst.nodes.data = nodes;
+	return 1;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_patch_elements(ufbxi_extract_context *xc)
+{
+	ufbxi_for_ptr_list(ufbx_node, p_node, xc->dst.nodes) {
+		ufbx_node *node = *p_node;
+
+		node->parent = (ufbx_node*)ufbxi_xt_map_elem(xc, node->parent ? &node->parent->element : NULL);
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &node->children));
+		node->attrib = ufbxi_xt_map_elem(xc, node->attrib);
+		node->mesh = (ufbx_mesh*)ufbxi_xt_map_elem(xc, node->mesh ? &node->mesh->element : NULL);
+		node->light = (ufbx_light*)ufbxi_xt_map_elem(xc, node->light ? &node->light->element : NULL);
+		node->camera = (ufbx_camera*)ufbxi_xt_map_elem(xc, node->camera ? &node->camera->element : NULL);
+		node->bone = (ufbx_bone*)ufbxi_xt_map_elem(xc, node->bone ? &node->bone->element : NULL);
+		node->inherit_scale_node = (ufbx_node*)ufbxi_xt_map_elem(xc,
+			node->inherit_scale_node ? &node->inherit_scale_node->element : NULL);
+		node->scale_helper = (ufbx_node*)ufbxi_xt_map_elem(xc,
+			node->scale_helper ? &node->scale_helper->element : NULL);
+		node->geometry_transform_helper = (ufbx_node*)ufbxi_xt_map_elem(xc,
+			node->geometry_transform_helper ? &node->geometry_transform_helper->element : NULL);
+		node->bind_pose = (ufbx_pose*)ufbxi_xt_map_elem(xc,
+			node->bind_pose ? &node->bind_pose->element : NULL);
+
+		if (node->all_attribs.count == 0) {
+			node->all_attribs.data = NULL;
+		} else if (node->all_attribs.count == 1) {
+			node->all_attribs.data = &node->attrib;
+		} else {
+			ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &node->all_attribs));
+		}
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &node->materials));
+	}
+
+	ufbxi_for_ptr_list(ufbx_mesh, p_mesh, xc->dst.meshes) {
+		ufbx_mesh *mesh = *p_mesh;
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &mesh->materials));
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &mesh->skin_deformers));
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &mesh->blend_deformers));
+		mesh->cache_deformers.data = NULL;
+		mesh->cache_deformers.count = 0;
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &mesh->all_deformers));
+	}
+
+
+	ufbxi_for_ptr_list(ufbx_skin_deformer, p_skin, xc->dst.skin_deformers) {
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &(*p_skin)->clusters));
+	}
+	ufbxi_for_ptr_list(ufbx_skin_cluster, p_cluster, xc->dst.skin_clusters) {
+		ufbx_skin_cluster *cluster = *p_cluster;
+		cluster->bone_node = (ufbx_node*)ufbxi_xt_map_elem(xc,
+			cluster->bone_node ? &cluster->bone_node->element : NULL);
+	}
+
+	ufbxi_for_ptr_list(ufbx_blend_deformer, p_blend, xc->dst.blend_deformers) {
+		ufbx_blend_deformer *blend = *p_blend;
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &blend->channels));
+	}
+	ufbxi_for_ptr_list(ufbx_blend_channel, p_channel, xc->dst.blend_channels) {
+		ufbx_blend_channel *channel = *p_channel;
+		if (channel->keyframes.count > 0) {
+			ufbx_blend_keyframe *keys = ufbxi_push_copy(&xc->result, ufbx_blend_keyframe,
+				channel->keyframes.count, channel->keyframes.data);
+			ufbxi_check_err(&xc->error, keys);
+			for (size_t i = 0; i < channel->keyframes.count; i++) {
+				keys[i].shape = (ufbx_blend_shape*)ufbxi_xt_map_elem(xc,
+					keys[i].shape ? &keys[i].shape->element : NULL);
+			}
+			channel->keyframes.data = keys;
+		}
+		channel->target_shape = (ufbx_blend_shape*)ufbxi_xt_map_elem(xc,
+			channel->target_shape ? &channel->target_shape->element : NULL);
+	}
+
+	ufbxi_for_ptr_list(ufbx_material, p_material, xc->dst.materials) {
+		ufbx_material *material = *p_material;
+		material->shader = NULL;
+		for (size_t i = 0; i < UFBX_MATERIAL_FBX_MAP_COUNT; i++) material->fbx.maps[i].texture = NULL;
+		for (size_t i = 0; i < UFBX_MATERIAL_PBR_MAP_COUNT; i++) material->pbr.maps[i].texture = NULL;
+		material->textures.data = NULL;
+		material->textures.count = 0;
+	}
+
+	ufbxi_for_ptr_list(ufbx_anim_stack, p_stack, xc->dst.anim_stacks) {
+		// `layers` was rebuilt with result identities above; nothing to remap.
+	}
+
+	ufbxi_for_ptr_list(ufbx_anim_layer, p_layer, xc->dst.anim_layers) {
+		ufbx_anim_layer *layer = *p_layer;
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &layer->anim_values));
+
+		ufbx_anim_prop *props = ufbxi_push_zero(&xc->result, ufbx_anim_prop, layer->anim_props.count + 1);
+		ufbxi_check_err(&xc->error, props);
+		size_t count = 0;
+		ufbxi_for_list(ufbx_anim_prop, prop, layer->anim_props) {
+			if (!prop->element || !prop->anim_value) continue;
+			ufbx_anim_prop out = *prop;
+			out.element = ufbxi_xt_map_elem(xc, prop->element);
+			out.anim_value = (ufbx_anim_value*)ufbxi_xt_map_elem(xc, &prop->anim_value->element);
+			if (!out.element || !out.anim_value) continue;
+			props[count++] = out;
+		}
+		ufbxi_unstable_sort(props, count, sizeof(ufbx_anim_prop), &ufbxi_xt_anim_prop_less, NULL);
+		// Maintain the NULL sentinel expected by property evaluation.
+		memset(props + count, 0, sizeof(ufbx_anim_prop));
+		layer->anim_props.data = props;
+		layer->anim_props.count = count;
+
+		uint32_t min_id = UINT32_MAX, max_id = 0;
+		memset(layer->_element_id_bitmask, 0, sizeof(layer->_element_id_bitmask));
+		for (size_t i = 0; i < count; i++) {
+			uint32_t id = props[i].element->element_id;
+			min_id = ufbxi_min32(min_id, id);
+			max_id = ufbxi_max32(max_id, id);
+			uint32_t id_mask = ufbxi_arraycount(layer->_element_id_bitmask) - 1;
+			layer->_element_id_bitmask[(id >> 5) & id_mask] |= 1u << (id & 31);
+		}
+		layer->_min_element_id = min_id;
+		layer->_max_element_id = max_id;
+	}
+
+	ufbxi_for_ptr_list(ufbx_anim_value, p_value, xc->dst.anim_values) {
+		ufbx_anim_value *value = *p_value;
+		for (size_t c = 0; c < 3; c++) {
+			value->curves[c] = (ufbx_anim_curve*)ufbxi_xt_map_elem(xc,
+				value->curves[c] ? &value->curves[c]->element : NULL);
+		}
+	}
+
+	ufbxi_for_ptr_list(ufbx_element, p_elem, xc->dst.elements) {
+		ufbx_element *elem = *p_elem;
+		elem->dom_node = NULL;
+		elem->scene = &xc->dst;
+		ufbxi_check_err(&xc->error, ufbxi_xt_remap_ptr_list(xc, &elem->instances));
+	}
+
+	return 1;
+}
+
+static ufbxi_nodiscard int ufbxi_xt_build(ufbxi_extract_context *xc, bool want_map)
+{
+	const ufbx_scene *src = xc->src;
+	size_t num_src_elements = src->elements.count;
+
+	// Compact element ids in source element order.
+	xc->element_map = ufbxi_alloc(&xc->ator_tmp, uint32_t, num_src_elements);
+	ufbxi_check_err(&xc->error, xc->element_map);
+	xc->node_map = ufbxi_alloc(&xc->ator_tmp, uint32_t, src->nodes.count);
+	ufbxi_check_err(&xc->error, xc->node_map);
+
+	for (size_t i = 0; i < num_src_elements; i++) xc->element_map[i] = UINT32_MAX;
+	for (size_t i = 0; i < src->nodes.count; i++) xc->node_map[i] = UINT32_MAX;
+
+	size_t num_elements = 0;
+	ufbxi_for_ptr_list(ufbx_element, p_elem, src->elements) {
+		ufbx_element *elem = *p_elem;
+		if (xc->keep[elem->element_id]) {
+			xc->element_map[elem->element_id] = (uint32_t)num_elements++;
+		}
+	}
+
+	xc->dst.elements.count = num_elements;
+	xc->dst.elements.data = ufbxi_push_zero(&xc->result, ufbx_element*, num_elements);
+	ufbxi_check_err(&xc->error, xc->dst.elements.data);
+
+	uint32_t typed_id[UFBX_ELEMENT_TYPE_COUNT];
+	memset(typed_id, 0, sizeof(typed_id));
+	for (size_t t = 0; t < UFBX_ELEMENT_TYPE_COUNT; t++) {
+		size_t count = 0;
+		ufbxi_for_ptr_list(ufbx_element, p_elem, src->elements_by_type[t]) {
+			if (xc->keep[(*p_elem)->element_id]) count++;
+		}
+		xc->dst.elements_by_type[t].count = count;
+		xc->dst.elements_by_type[t].data = count
+			? ufbxi_push_zero(&xc->result, ufbx_element*, count)
+			: NULL;
+		ufbxi_check_err(&xc->error, count == 0 || xc->dst.elements_by_type[t].data);
+	}
+
+	// Copy each retained element into one contiguous buffer. The scene
+	// evaluator assumes elements are packed with the same per-type aligned
+	// strides the loader uses, so they cannot be split across buffer blocks.
+	size_t element_buffer_size = 0;
+	ufbxi_for_ptr_list(ufbx_element, p_elem, src->elements) {
+		ufbx_element *src_elem = *p_elem;
+		if (!xc->keep[src_elem->element_id]) continue;
+		element_buffer_size += (ufbx_element_type_size[src_elem->type] + 7u) & ~(size_t)7u;
+	}
+
+	char *element_data = ufbxi_push(&xc->result, char, element_buffer_size);
+	ufbxi_check_err(&xc->error, element_data);
+	size_t element_offset = 0;
+	ufbxi_for_ptr_list(ufbx_element, p_elem, src->elements) {
+		ufbx_element *src_elem = *p_elem;
+		if (!xc->keep[src_elem->element_id]) continue;
+
+		size_t aligned_size = (ufbx_element_type_size[src_elem->type] + 7u) & ~(size_t)7u;
+		char *raw = element_data + element_offset;
+		element_offset += aligned_size;
+		memcpy(raw, src_elem, ufbx_element_type_size[src_elem->type]);
+
+		ufbx_element *dst_elem = (ufbx_element*)raw;
+		uint32_t new_id = xc->element_map[src_elem->element_id];
+		dst_elem->element_id = new_id;
+		dst_elem->typed_id = typed_id[src_elem->type]++;
+		dst_elem->scene = &xc->dst;
+		dst_elem->dom_node = NULL;
+
+		xc->dst.elements.data[new_id] = dst_elem;
+		xc->dst.elements_by_type[src_elem->type].data[dst_elem->typed_id] = dst_elem;
+
+		if (src_elem->type == UFBX_ELEMENT_NODE) {
+			xc->node_map[((ufbx_node*)src_elem)->typed_id] = dst_elem->typed_id;
+		}
+	}
+
+	xc->dst.root_node = (ufbx_node*)ufbxi_xt_map_elem(xc, &src->root_node->element);
+	ufbxi_check_err(&xc->error, xc->dst.root_node);
+
+	// Independent animation descriptor objects, one per retained container.
+	{
+		// Independent animation descriptor objects. The scene-level anim
+		// uses the layers of the default (first) stack, matching the loader.
+		const ufbx_anim_stack *default_stack = src->anim_stacks.count ? src->anim_stacks.data[0] : NULL;
+		size_t scene_layer_count = default_stack ? default_stack->layers.count : 0;
+		ufbx_anim_layer **scene_layers = ufbxi_push(&xc->result, ufbx_anim_layer*, scene_layer_count);
+		ufbxi_check_err(&xc->error, scene_layers);
+		if (default_stack) {
+			for (size_t i = 0; i < scene_layer_count; i++) {
+				scene_layers[i] = (ufbx_anim_layer*)ufbxi_xt_map_elem(xc,
+					&default_stack->layers.data[i]->element);
+			}
+		}
+		ufbxi_check_err(&xc->error,
+			ufbxi_xt_new_anim(xc, src->anim, scene_layers, scene_layer_count, &xc->dst.anim));
+
+		for (size_t i = 0; i < xc->dst.anim_stacks.count; i++) {
+			ufbx_anim_stack *dst_stack = xc->dst.anim_stacks.data[i];
+			const ufbx_anim_stack *src_stack = src->anim_stacks.data[i];
+
+			ufbx_anim_layer **stack_layers = ufbxi_push(&xc->result, ufbx_anim_layer*, dst_stack->layers.count);
+			ufbxi_check_err(&xc->error, stack_layers);
+			for (size_t j = 0; j < dst_stack->layers.count; j++) {
+				stack_layers[j] = (ufbx_anim_layer*)ufbxi_xt_map_elem(xc, &dst_stack->layers.data[j]->element);
+			}
+			dst_stack->layers.data = stack_layers;
+			ufbxi_check_err(&xc->error,
+				ufbxi_xt_new_anim(xc, src_stack->anim, stack_layers, dst_stack->layers.count, &dst_stack->anim));
+		}
+
+		ufbxi_for_ptr_list(ufbx_anim_layer, p_layer, xc->dst.anim_layers) {
+			ufbx_anim_layer *layer = *p_layer;
+			ufbx_anim_layer **self = ufbxi_push(&xc->result, ufbx_anim_layer*, 1);
+			ufbxi_check_err(&xc->error, self);
+			*self = layer;
+			ufbxi_check_err(&xc->error, ufbxi_xt_new_anim(xc, layer->anim, self, 1, &layer->anim));
+		}
+	}
+
+	ufbxi_check_err(&xc->error, ufbxi_xt_patch_elements(xc));
+	ufbxi_check_err(&xc->error, ufbxi_xt_sort_nodes(xc));
+	ufbxi_check_err(&xc->error, ufbxi_xt_build_connections(xc));
+	ufbxi_xt_refresh_props(xc);
+	ufbxi_check_err(&xc->error, ufbxi_xt_build_poses(xc));
+
+	// Rebuild the name lookup index.
+	{
+		ufbx_name_element *named = ufbxi_push(&xc->result, ufbx_name_element, num_elements);
+		ufbxi_check_err(&xc->error, named);
+		for (size_t i = 0; i < num_elements; i++) {
+			ufbx_element *elem = xc->dst.elements.data[i];
+			named[i].name = elem->name;
+			named[i].type = elem->type;
+			named[i]._internal_key = ufbxi_get_name_key(elem->name.data, elem->name.length);
+			named[i].element = elem;
+		}
+		xc->dst.elements_by_name.data = named;
+		xc->dst.elements_by_name.count = num_elements;
+		ufbxi_unstable_sort(named, num_elements, sizeof(ufbx_name_element), &ufbxi_xt_name_less, NULL);
+	}
+
+	// Metadata/settings stay valid as immutable shared payloads; drop lists
+	// that reference source element identities.
+	xc->dst.metadata = src->metadata;
+	xc->dst.metadata.warnings.data = NULL;
+	xc->dst.metadata.warnings.count = 0;
+	xc->dst.metadata.element_buffer_size = element_buffer_size;
+	xc->dst.metadata.result_memory_used = 0;
+	xc->dst.metadata.temp_memory_used = 0;
+	xc->dst.metadata.result_allocs = 0;
+	xc->dst.metadata.temp_allocs = 0;
+	xc->dst.settings = src->settings;
+	xc->dst.texture_files.data = NULL;
+	xc->dst.texture_files.count = 0;
+	xc->dst.dom_root = NULL;
+
+	// Result-owned mapping arrays.
+	xc->map_element_data = NULL;
+	xc->map_node_data = NULL;
+	if (want_map) {
+		xc->map_element_data = ufbxi_push_copy(&xc->result, uint32_t, num_src_elements, xc->element_map);
+		ufbxi_check_err(&xc->error, xc->map_element_data);
+		xc->map_node_data = ufbxi_push_copy(&xc->result, uint32_t, src->nodes.count, xc->node_map);
+		ufbxi_check_err(&xc->error, xc->map_node_data);
+	}
+
+	return 1;
+}
+
+static ufbxi_nodiscard int ufbxi_extract_imp(ufbxi_extract_context *xc,
+	const ufbx_scene *source, const uint32_t *node_ids, size_t num_nodes,
+	const ufbx_extract_opts *opts, bool want_map)
+{
+	xc->src = source;
+
+	ufbxi_init_ator(&xc->error, &xc->ator_tmp, opts ? &opts->temp_allocator : NULL, "extract temp");
+	ufbxi_init_ator(&xc->error, &xc->ator_result, opts ? &opts->result_allocator : NULL, "extract result");
+	xc->result.ator = &xc->ator_result;
+	xc->result.unordered = true;
+
+	size_t num_elements = source->elements.count;
+	xc->keep = ufbxi_alloc(&xc->ator_tmp, uint8_t, num_elements);
+	ufbxi_check_err(&xc->error, xc->keep);
+	memset(xc->keep, 0, num_elements);
+
+	// Initial selection: requested nodes and all their descendants.
+	// Duplicates and parent/child overlaps collapse as a set.
+	for (size_t i = 0; i < num_nodes; i++) {
+		ufbxi_check_err(&xc->error, ufbxi_xt_mark_subtree(xc, source->nodes.data[node_ids[i]]));
+	}
+
+	// Add the ancestor chain of every initially selected node.
+	ufbxi_for_ptr_list(ufbx_node, p_node, source->nodes) {
+		ufbx_node *node = *p_node;
+		if (xc->keep[node->element.element_id]) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_mark_ancestors(xc, node));
+		}
+	}
+	// The implicit root is always retained.
+	xc->keep[source->root_node->element.element_id] = 1;
+
+	// Seed the closure worklist.
+	for (size_t i = 0; i < num_elements; i++) {
+		if (xc->keep[i]) {
+			ufbxi_check_err(&xc->error, ufbxi_xt_qpush(xc, (uint32_t)i));
+		}
+	}
+
+	// Compute the minimal dependency closure.
+	size_t queue_begin = 0;
+	while (queue_begin < xc->queue_count) {
+		uint32_t id = xc->queue[queue_begin++];
+		ufbx_element *elem = source->elements.data[id];
+		ufbxi_check_err(&xc->error, ufbxi_xt_expand(xc, elem));
+	}
+
+	ufbxi_check_err(&xc->error, ufbxi_xt_check_connections(xc));
+	ufbxi_check_err(&xc->error, ufbxi_xt_mark_animation(xc));
+	ufbxi_check_err(&xc->error, ufbxi_xt_build(xc, want_map));
+
+	// Publish the result as an independent scene, retaining the source so
+	// shared immutable payloads stay alive.
+	ufbxi_scene_imp *src_imp = ufbxi_get_imp(ufbxi_scene_imp, (ufbx_scene*)source);
+	ufbxi_scene_imp *imp = ufbxi_push_zero(&xc->result, ufbxi_scene_imp, 1);
+	ufbxi_check_err(&xc->error, imp);
+	ufbxi_init_ref(&imp->refcount, UFBXI_SCENE_IMP_MAGIC, &src_imp->refcount);
+	imp->magic = UFBXI_SCENE_IMP_MAGIC;
+	imp->scene = xc->dst;
+	imp->refcount.ator = xc->ator_result;
+	imp->refcount.ator.error = NULL;
+	imp->refcount.buf = xc->result;
+	imp->refcount.buf.ator = &imp->refcount.ator;
+
+	imp->scene.metadata.result_memory_used = imp->refcount.ator.current_size;
+	imp->scene.metadata.temp_memory_used = xc->ator_tmp.current_size;
+	imp->scene.metadata.result_allocs = imp->refcount.ator.num_allocs;
+	imp->scene.metadata.temp_allocs = xc->ator_tmp.num_allocs;
+
+	// During construction elements point at the stack-local scene copy;
+	// re-point them at the published scene inside the result allocation.
+	ufbxi_for_ptr_list(ufbx_element, p_elem, imp->scene.elements) {
+		(*p_elem)->scene = &imp->scene;
+	}
+
+	xc->imp = imp;
+	return 1;
+}
+
+static void ufbxi_xt_free_tmp(ufbxi_extract_context *xc)
+{
+	size_t num_elements = xc->src ? xc->src->elements.count : 0;
+	size_t num_nodes = xc->src ? xc->src->nodes.count : 0;
+
+	if (xc->keep) ufbxi_free(&xc->ator_tmp, uint8_t, xc->keep, num_elements);
+	if (xc->queue) ufbxi_free(&xc->ator_tmp, uint32_t, xc->queue, xc->queue_cap);
+	if (xc->node_stack) ufbxi_free(&xc->ator_tmp, ufbx_node*, xc->node_stack, xc->node_stack_cap);
+	if (xc->element_map) ufbxi_free(&xc->ator_tmp, uint32_t, xc->element_map, num_elements);
+	if (xc->node_map) ufbxi_free(&xc->ator_tmp, uint32_t, xc->node_map, num_nodes);
+}
+
+ufbx_abi ufbx_scene *ufbx_extract_scene(
+	const ufbx_scene *source,
+	const uint32_t *node_ids, size_t num_nodes,
+	const ufbx_extract_opts *opts,
+	ufbx_extract_map *map,
+	ufbx_error *error)
+{
+	if (error) memset(error, 0, sizeof(ufbx_error));
+
+	if (opts) {
+		uint32_t opts_cleared_to_zero = opts->_begin_zero | opts->_end_zero;
+		if (opts_cleared_to_zero != 0) {
+			if (error) {
+				memset(error, 0, sizeof(ufbx_error));
+				error->type = UFBX_ERROR_UNINITIALIZED_OPTIONS;
+				error->description.data = "Uninitialized options";
+				error->description.length = strlen(error->description.data);
+			}
+			return NULL;
+		}
+		if (opts->reserved != 0) {
+			if (error) {
+				error->type = UFBX_ERROR_UNINITIALIZED_OPTIONS;
+				error->description.data = "Invalid extract options";
+				error->description.length = strlen(error->description.data);
+			}
+			return NULL;
+		}
+	}
+
+	if (!source) {
+		if (error) {
+			error->type = UFBX_ERROR_UNKNOWN;
+			error->description.data = "Invalid source scene";
+			error->description.length = strlen(error->description.data);
+		}
+		return NULL;
+	}
+
+	ufbxi_scene_imp *src_imp = ufbxi_get_imp(ufbxi_scene_imp, (ufbx_scene*)source);
+	if (src_imp->magic != UFBXI_SCENE_IMP_MAGIC) {
+		if (error) {
+			error->type = UFBX_ERROR_UNKNOWN;
+			error->description.data = "Invalid source scene";
+			error->description.length = strlen(error->description.data);
+		}
+		return NULL;
+	}
+
+	if (!node_ids || num_nodes == 0) {
+		if (error) {
+			error->type = UFBX_ERROR_UNKNOWN;
+			error->description.data = "Empty extraction selection";
+			error->description.length = strlen(error->description.data);
+		}
+		return NULL;
+	}
+
+	for (size_t i = 0; i < num_nodes; i++) {
+		if (node_ids[i] >= source->nodes.count) {
+			if (error) {
+				error->type = UFBX_ERROR_BAD_INDEX;
+				error->description.data = "Node id out of bounds";
+				error->description.length = strlen(error->description.data);
+				ufbxi_fmt_err_info(error, "node_ids[%zu]=%u", i, node_ids[i]);
+			}
+			return NULL;
+		}
+	}
+
+	ufbxi_extract_context xc;
+	memset(&xc, 0, sizeof(xc));
+
+	if (ufbxi_extract_imp(&xc, source, node_ids, num_nodes, opts, map != NULL)) {
+		ufbxi_xt_free_tmp(&xc);
+		ufbxi_free_ator(&xc.ator_tmp);
+		if (error) ufbxi_clear_error(error);
+
+		if (map) {
+			map->element_ids.data = xc.map_element_data;
+			map->element_ids.count = source->elements.count;
+			map->node_ids.data = xc.map_node_data;
+			map->node_ids.count = source->nodes.count;
+		}
+
+		return &xc.imp->scene;
+	}
+
+	ufbxi_fix_error_type(&xc.error, "Failed to extract scene", error);
+	ufbxi_xt_free_tmp(&xc);
+	ufbxi_buf_free(&xc.result);
+	ufbxi_free_ator(&xc.ator_tmp);
+	ufbxi_free_ator(&xc.ator_result);
+	return NULL;
+}
+
 static ufbxi_noinline void ufbxi_free_scene_imp(ufbxi_scene_imp *imp)
 {
 	ufbx_assert(imp->magic == UFBXI_SCENE_IMP_MAGIC);
