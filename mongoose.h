@@ -2372,6 +2372,23 @@ void mg_mqtt_send_header(struct mg_connection *, uint8_t cmd, uint8_t flags,
 void mg_mqtt_ping(struct mg_connection *);
 void mg_mqtt_pong(struct mg_connection *);
 void mg_mqtt_disconnect(struct mg_connection *, const struct mg_mqtt_opts *);
+
+// Decode the MQTT5 property located `*offset` bytes into the properties
+// area described by msg->props_start and msg->props_size within msg->dgram.
+// Callers pass 0 for the first call and keep passing the updated offset.
+// Returns 1 after filling `prop` and advancing `*offset` past the decoded
+// property, 0 when `*offset` sits exactly at the end of the properties
+// area, and -1 when the described area is inconsistent with msg->dgram,
+// `*offset` is out of range, the property ID is unknown, or the property
+// is truncated. On 0 and -1, `prop` and `offset` keep their caller values.
+// On success, fields not used by the property's type are zeroed, and the
+// mg_str views borrow msg->dgram: they remain valid only while that
+// datagram buffer is kept alive and unmodified.
+int mg_mqtt_prop_next(const struct mg_mqtt_message *msg,
+                      struct mg_mqtt_prop *prop, size_t *offset);
+
+// Legacy iterator: returns the offset of the next property, or 0 when the
+// properties area is exhausted or on any error (prop is left unchanged).
 size_t mg_mqtt_next_prop(struct mg_mqtt_message *, struct mg_mqtt_prop *,
                          size_t ofs);
 

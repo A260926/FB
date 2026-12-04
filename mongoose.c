@@ -4271,58 +4271,97 @@ static void mg_send_mqtt_properties(struct mg_connection *c,
   }
 }
 
-size_t mg_mqtt_next_prop(struct mg_mqtt_message *msg, struct mg_mqtt_prop *prop,
-                         size_t ofs) {
-  uint8_t *i = (uint8_t *) msg->dgram.buf + msg->props_start + ofs;
-  uint8_t *end = (uint8_t *) msg->dgram.buf + msg->dgram.len;
-  size_t new_pos = ofs, len;
-  prop->id = i[0];
+int mg_mqtt_prop_next(const struct mg_mqtt_message *msg,
+                      struct mg_mqtt_prop *prop, size_t *offset) {
+  struct mg_mqtt_prop tmp;
+  const uint8_t *area;
+  size_t pos, left;
+  int type;
 
-  if (ofs >= msg->dgram.len || ofs >= msg->props_start + msg->props_size)
-    return 0;
-  i++, new_pos++;
+  if (msg == NULL || prop == NULL || offset == NULL) return -1;
+  // Validate the described properties area using only subtractions of
+  // values already known to be ordered, so that props_start, props_size
+  // and *offset near SIZE_MAX can neither overflow nor form wild pointers
+  if (msg->props_start > msg->dgram.len) return -1;
+  if (msg->props_size > msg->dgram.len - msg->props_start) return -1;
+  if (*offset > msg->props_size) return -1;
+  if (*offset == msg->props_size) return 0;
 
-  switch (mqtt_prop_type_by_id(prop->id)) {
-    case MQTT_PROP_TYPE_STRING_PAIR:
-      prop->key.len = (uint16_t) ((((uint16_t) i[0]) << 8) | i[1]);
-      prop->key.buf = (char *) i + 2;
-      i += 2 + prop->key.len;
-      prop->val.len = (uint16_t) ((((uint16_t) i[0]) << 8) | i[1]);
-      prop->val.buf = (char *) i + 2;
-      new_pos += 2 * sizeof(uint16_t) + prop->val.len + prop->key.len;
-      break;
+  area = (const uint8_t *) msg->dgram.buf + msg->props_start;
+  pos = *offset;
+  memset(&tmp, 0, sizeof(tmp));  // Fields not set below stay zeroed
+  tmp.id = area[pos];            // pos < props_size, always in bounds
+  type = mqtt_prop_type_by_id(tmp.id);
+  if (type < 0) return -1;
+  pos++;
+  left = msg->props_size - pos;  // Bytes available after the identifier
+
+  switch (type) {
     case MQTT_PROP_TYPE_BYTE:
-      prop->iv = (uint8_t) i[0];
-      new_pos++;
+      if (left < 1) return -1;
+      tmp.iv = (uint32_t) area[pos];
+      pos += 1;
       break;
     case MQTT_PROP_TYPE_SHORT:
-      prop->iv = (uint16_t) ((((uint16_t) i[0]) << 8) | i[1]);
-      new_pos += sizeof(uint16_t);
+      if (left < 2) return -1;
+      tmp.iv = (uint32_t) ((((uint16_t) area[pos]) << 8) | area[pos + 1]);
+      pos += 2;
       break;
     case MQTT_PROP_TYPE_INT:
-      prop->iv = ((uint32_t) i[0] << 24) | ((uint32_t) i[1] << 16) |
-                 ((uint32_t) i[2] << 8) | i[3];
-      new_pos += sizeof(uint32_t);
+      if (left < 4) return -1;
+      tmp.iv = ((uint32_t) area[pos] << 24) | ((uint32_t) area[pos + 1] << 16) |
+               ((uint32_t) area[pos + 2] << 8) | (uint32_t) area[pos + 3];
+      pos += 4;
       break;
+    case MQTT_PROP_TYPE_VARIABLE_INT: {
+      size_t v = 0, n = decode_varint(area + pos, left, &v);
+      if (n == 0) return -1;  // Unterminated, or longer than 4 bytes
+      tmp.iv = (uint32_t) v;  // A 4-byte varint is at most 2^28 - 1
+      pos += n;
+      break;
+    }
     case MQTT_PROP_TYPE_STRING:
-      prop->val.len = (uint16_t) ((((uint16_t) i[0]) << 8) | i[1]);
-      prop->val.buf = (char *) i + 2;
-      new_pos += 2 + prop->val.len;
+    case MQTT_PROP_TYPE_BINARY_DATA: {
+      size_t vlen;
+      if (left < 2) return -1;
+      vlen = (size_t) ((((uint16_t) area[pos]) << 8) | area[pos + 1]);
+      if (left - 2 < vlen) return -1;
+      tmp.val.buf = (char *) (area + pos + 2);
+      tmp.val.len = vlen;
+      pos += 2 + vlen;
       break;
-    case MQTT_PROP_TYPE_BINARY_DATA:
-      prop->val.len = (uint16_t) ((((uint16_t) i[0]) << 8) | i[1]);
-      prop->val.buf = (char *) i + 2;
-      new_pos += 2 + prop->val.len;
+    }
+    case MQTT_PROP_TYPE_STRING_PAIR: {
+      size_t klen, vlen;
+      if (left < 2) return -1;
+      klen = (size_t) ((((uint16_t) area[pos]) << 8) | area[pos + 1]);
+      if (left - 2 < klen) return -1;
+      tmp.key.buf = (char *) (area + pos + 2);
+      tmp.key.len = klen;
+      pos += 2 + klen;
+      left = msg->props_size - pos;
+      if (left < 2) return -1;
+      vlen = (size_t) ((((uint16_t) area[pos]) << 8) | area[pos + 1]);
+      if (left - 2 < vlen) return -1;
+      tmp.val.buf = (char *) (area + pos + 2);
+      tmp.val.len = vlen;
+      pos += 2 + vlen;
       break;
-    case MQTT_PROP_TYPE_VARIABLE_INT:
-      len = decode_varint(i, (size_t) (end - i), (size_t *) &prop->iv);
-      new_pos = (!len) ? 0 : new_pos + len;
-      break;
+    }
     default:
-      new_pos = 0;
+      return -1;
   }
 
-  return new_pos;
+  *prop = tmp;  // Commit only on success: callers never see half a prop
+  *offset = pos;
+  return 1;
+}
+
+size_t mg_mqtt_next_prop(struct mg_mqtt_message *msg, struct mg_mqtt_prop *prop,
+                         size_t ofs) {
+  size_t offset = ofs;
+  if (mg_mqtt_prop_next(msg, prop, &offset) != 1) return 0;
+  return offset;
 }
 
 void mg_mqtt_login(struct mg_connection *c, const struct mg_mqtt_opts *opts) {
@@ -4486,12 +4525,25 @@ int mg_mqtt_parse(const uint8_t *buf, size_t len, uint8_t version,
         p += 2;
       }
       if (p > end) return MQTT_MALFORMED;
-      if (version == 5 && p + 2 < end) {
+      if (version == 5) {
+        // The property length is always present in MQTT5 PUBLISH, even
+        // when no payload byte follows: never skip it based on how many
+        // bytes are left
+        struct mg_mqtt_prop prop;
+        size_t prop_ofs = 0;
+        int prc;
         len_len =
             (uint32_t) decode_varint(p, (size_t) (end - p), &m->props_size);
         if (!len_len) return MQTT_MALFORMED;
-        m->props_start = (size_t) (p + len_len - buf);
-        p += len_len + m->props_size;
+        m->props_start = (size_t) (p - buf) + len_len;
+        p += len_len;
+        if (m->props_size > (size_t) (end - p)) return MQTT_MALFORMED;
+        p += m->props_size;
+        // The whole properties area must decode cleanly before MQTT_OK:
+        // a truncated or unknown property makes the packet malformed
+        while ((prc = mg_mqtt_prop_next(m, &prop, &prop_ofs)) == 1) {
+        }
+        if (prc != 0) return MQTT_MALFORMED;
       }
       if (p > end) return MQTT_MALFORMED;
       m->data.buf = (char *) p;
