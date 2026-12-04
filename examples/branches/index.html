@@ -1,0 +1,127 @@
+<!doctype html>
+
+<!--
+  Branch navigation demo for impress.js.
+
+  Open this file in a browser. The toolbar at the bottom right shows, on steps that declare
+  data-branches, one button per branch plus a "Back" button. You can also drive everything from
+  the console:
+
+      impress().branch( "In detail" );
+      impress().branchBack();
+
+  What to try:
+    1. On the "Overview" step, press Space a couple of times to reveal its substeps, then choose
+       the "In detail" branch.
+    2. On the "Detail" step reveal some substeps, then use "Back to overview" (or Back). The
+       overview returns with exactly the substeps you had revealed.
+    3. Branch to the overview again: this is a brand new visit that starts with everything
+       hidden, proving two visits to the same step keep independent state.
+-->
+
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Branches demo | impress.js</title>
+    <link href="../../css/impress-common.css" rel="stylesheet" />
+    <style>
+        body { font-family: "Helvetica Neue", Arial, sans-serif; }
+
+        .step {
+            width: 900px;
+            padding: 40px;
+            border-radius: 12px;
+            background: #ffffff;
+            box-shadow: 0 10px 40px rgba( 0, 0, 0, 0.2 );
+        }
+
+        .step h1 { margin-top: 0; }
+
+        .hint {
+            margin-top: 30px;
+            padding: 12px 16px;
+            background: #eef4ff;
+            border-left: 4px solid #3b82f6;
+            font-size: 14pt;
+        }
+
+        /* Branch toolbar widgets */
+        #impress-branches-toolbar {
+            margin-right: 6px;
+        }
+        #impress-branches-toolbar button {
+            margin-left: 6px;
+            padding: 4px 12px;
+            border: 1px solid #888;
+            border-radius: 6px;
+            background: #fff;
+            cursor: pointer;
+        }
+        #impress-branches-toolbar button:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+        #impress-branch-back {
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body class="impress-not-supported">
+
+<div class="fallback-message">
+    <p>Your browser <b>doesn't support the features required</b> by impress.js.</p>
+</div>
+
+<div id="impress" data-transition-duration="700">
+
+    <!--
+      Step A: the overview. It declares two branches as a JSON object: name -> target step id.
+      The three bullets are substeps with data-substep-order groups.
+    -->
+    <div id="overview" class="step" data-x="0" data-y="0"
+         data-branches='{ "In detail": "detail", "Skip ahead": "end" }'>
+        <h1>Project overview</h1>
+        <p>Reveal the agenda with Space, then pick a branch below.</p>
+        <ul>
+            <li class="substep" data-substep-order="1">First theme</li>
+            <li class="substep" data-substep-order="1">Second theme (same group)</li>
+            <li class="substep" data-substep-order="2">Conclusion</li>
+        </ul>
+        <div class="hint">
+            Branches jump straight to their target, even while substeps are still hidden.
+        </div>
+    </div>
+
+    <!--
+      Step B: the detail page. It can return to the overview or continue. Its single substep is
+      saved on leaving and restored if you ever branch back to this exact visit.
+    -->
+    <div id="detail" class="step" data-x="1400" data-y="0"
+         data-branches='{ "Back to overview": "overview", "Continue to end": "end" }'>
+        <h1>In detail</h1>
+        <p>This page holds the deep-dive content.</p>
+        <p class="substep">A detail bullet you reveal with Space.</p>
+        <p class="substep">Another detail bullet.</p>
+        <div class="hint">
+            Use "Back" to retrace the actual visit order; the overview's substeps are restored.
+        </div>
+    </div>
+
+    <!-- Step C: a plain step without branches or substeps. Ordinary navigation ends the trail. -->
+    <div id="end" class="step" data-x="2800" data-y="0">
+        <h1>The end</h1>
+        <p>No branches are declared here, so the toolbar only shows Back while a trail exists.</p>
+        <p>Ordinary <code>goto()</code>, hash links and real cross-step next/prev end the trail.</p>
+    </div>
+
+</div>
+
+<!-- The branches plugin renders its buttons into this shared toolbar. -->
+<div id="impress-toolbar"></div>
+
+<script type="text/javascript" src="../../js/impress.js"></script>
+<script>impress().init();</script>
+
+</body>
+</html>

@@ -307,6 +307,9 @@ that resembles the `event` object from DOM event handlers:
 
 `event.detail.reason` contains a string, one of "next", "prev" or "goto",
 which tells you which API function was called to initiate the transition.
+Custom APIs may introduce further reason values - for example the
+[branches plugin](branches/README.md) calls `goto()` with the reasons
+"branch" and "branchBack".
 
 `event.detail.transitionDuration` contains the transitionDuration for the 
 upcoming transition.

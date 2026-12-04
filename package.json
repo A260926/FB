@@ -26,7 +26,8 @@
     "build": "node build.js",
     "lint": "npm exec -- jshint src test/*.js && npm exec -- jscs src test/*.js",
     "new-lint": "npm exec -- eslint src test",
-    "test": "npm exec -- karma start --log-level debug --single-run=true"
+    "test": "npm exec -- karma start --log-level debug --single-run=true",
+    "test:branches": "node tools/run-branch-history.cjs"
   },
   "devDependencies": {
     "eslint": "^6.8.0",

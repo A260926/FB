@@ -202,6 +202,8 @@
                 prev: empty,
                 next: empty,
                 swipe: empty,
+                branch: empty,
+                branchBack: empty,
                 tear: empty,
                 lib: {}
             };
@@ -269,9 +271,10 @@
         // `onStepLeave` is called whenever the currentStep element is left
         // but the event is triggered only if the currentStep is the same as
         // lastEntered step.
-        var onStepLeave = function( currentStep, nextStep ) {
+        var onStepLeave = function( currentStep, nextStep, reason ) {
             if ( lastEntered === currentStep ) {
-                lib.util.triggerEvent( currentStep, "impress:stepleave", { next: nextStep } );
+                lib.util.triggerEvent( currentStep, "impress:stepleave",
+                                       { next: nextStep, reason: reason } );
                 lastEntered = null;
             }
         };
@@ -527,7 +530,7 @@
 
             // Trigger leave of currently active element (if it's not the same step again)
             if ( activeStep && activeStep !== el ) {
-                onStepLeave( activeStep, el );
+                onStepLeave( activeStep, el, reason );
             }
 
             // Now we alter transforms of `root` and `canvas` to trigger transitions.
@@ -814,6 +817,11 @@
             next: next,
             prev: prev,
             swipe: swipe,
+
+            // The branches plugin replaces these with its own implementations at impress:init.
+            // Until then (or if the plugin is not in use) they safely return false.
+            branch: empty,
+            branchBack: empty,
             tear: tear,
             lib: lib
         } );

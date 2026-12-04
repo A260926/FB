@@ -402,8 +402,38 @@ var rootElement = document.getElementById( "impress" );
 rootElement.addEventListener( "impress:stepleave", function(event) {
   var currentStep = event.target;
   var nextStep = event.detail.next;
-  console.log( "Left the Step Element '" + currentStep.id + "' and about to enter '" + nextStep.id );
+  var reason = event.detail.reason;
+  console.log( "Left the Step Element '" + currentStep.id + "' and about to enter '" + nextStep.id + "' (" + reason + ")" );
 });
+```
+
+The `event.detail.reason` is the reason string of the underlying `goto()` call: `"next"`, `"prev"`, `"goto"`, or a custom value such as the `"branch"` / `"branchBack"` values used by the branches plugin.
+
+#### .branch( name )
+
+Part of the [branches plugin](src/plugins/branches/README.md). Jumps directly to the target step registered under `name` in the current step's `data-branches` JSON object, without requiring its substeps to be shown first.
+
+Returns the target step element when the transition starts, and `false` when the name is unknown, the target does not exist or is the current step, a transition is already running, or a pre-stepleave plugin aborts the transition.
+
+**Example:**
+
+```JavaScript
+// On a step declaring: data-branches='{ "In detail": "detail" }'
+var api = impress();
+api.branch( "In detail" );
+```
+
+#### .branchBack()
+
+Part of the [branches plugin](src/plugins/branches/README.md). Returns to the most recent visit recorded by a branch navigation, restoring the substep state that visit had when it was left. The history follows the actual visit order (not the document order), so repeated visits to the same step are kept separate.
+
+Returns the target step element on success, or `false` when the history is empty or a transition is running. Ordinary `goto()`, hash navigation and cross-step `next()`/`prev()` clear the history.
+
+**Example:**
+
+```JavaScript
+var api = impress();
+api.branchBack();
 ```
 
 # Improve The Docs
