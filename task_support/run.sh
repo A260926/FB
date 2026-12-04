@@ -12,13 +12,13 @@ if [[ $mode == target ]]; then
  test -s examples/grin.cpp
  c++ -std=c++17 -O1 -pthread -I. -Itask_support/compat -include minpt_scene.h -include minpt_grin.h -c src/grin.cpp -o .task-build/grin.o
  c++ -std=c++17 -O1 -pthread -I. -Itask_support/compat -Dmain=minpt_cli_entry -c minpt.cpp -o .task-build/scene.o
- c++ -std=c++17 -O1 -pthread -I. -Itask_support/compat minpt.cpp .task-build/grin.o -o .task-build/minpt
+ c++ -std=c++17 -O1 -pthread -I. -Itask_support/compat -include minpt_scene.h -include minpt_grin.h minpt.cpp .task-build/grin.o -o .task-build/minpt
 else
  c++ -std=c++17 -O1 -pthread -Itask_support/compat minpt.cpp -o .task-build/minpt
 fi
 if [[ $mode == target ]]; then
-  c++ -std=c++17 -O1 -pthread -I. -Itask_support/compat -include minpt_scene.h -include minpt_grin.h checks/grin.cpp task_support/driver.c .task-build/scene.o .task-build/grin.o -o .task-build/target
-c++ -std=c++17 -O1 -pthread -I. -Itask_support/compat -include minpt_scene.h -include minpt_grin.h examples/grin.cpp .task-build/scene.o .task-build/grin.o -o .task-build/grin-example
+  c++ -std=c++17 -O1 -pthread -I. -Itask_support -Itask_support/compat -include minpt_scene.h -include minpt_grin.h checks/grin.cpp task_support/driver.c .task-build/scene.o .task-build/grin.o -o .task-build/target
+c++ -std=c++17 -O1 -pthread -I. -Itask_support -Itask_support/compat -include minpt_scene.h -include minpt_grin.h examples/grin.cpp .task-build/scene.o .task-build/grin.o -o .task-build/grin-example
 rm -f .task-build/straight.ppm .task-build/bent.ppm
 .task-build/grin-example .task-build
 test -s .task-build/straight.ppm

@@ -23,6 +23,60 @@
 - Importance sampling for BSDFs and environment light
 - Multiple importance sampling among NEE and BSDF sampling
 - Pinhole camera / realistic camera
+- Gradient-index (GRIN) layered-medium rendering (`--grin` mode)
+
+### Gradient-index (GRIN) medium
+
+`--grin` mode renders rays propagating through a continuous, non-scattering
+medium whose refractive index depends only on the world height `y`:
+
+```
+n(y) = n0                       , y < y0
+n(y) = n0 * exp(k * (y - y0))   , y0 <= y <= y1
+n(y) = n0 * exp(k * (y1 - y0))  , y > y1
+```
+
+The field is continuous at `y0`/`y1`, so rays cross the boundaries without
+any reflection, absorption or scattering: outside the layer each ray is a
+straight line and inside it is bent by the analytic ray equation of the
+exponential layer. The medium is only an index field, not a glass surface,
+so there is no interface BSDF.
+
+- **Ray equation and arc length.** Rays obey
+  `dx/ds = u`, `du/ds = (grad n - u (u·grad n)) / n`, where `s` is *true arc
+  length* measured from the ray origin with `|u| = 1`, not the parameter of
+  the (possibly non-unit-length) `R::d`. Each query is clipped to the arc
+  window `[arcMin, maxArc]`, both ends included.
+- **Conserved horizontal momentum.** Because `n` varies only with `y`, the
+  horizontal optical momenta `n*u_x` and `n*u_z` are conserved. A nearly
+  horizontal ray can reach a turning point where `u_y = 0` and bend back;
+  the turn is part of the same analytic solution and is never mistaken for
+  leaving the layer.
+- **Radiance scaling (`L/n²`).** In a medium whose index changes along a
+  ray, basic radiance `L/n²` is invariant. Each curved segment therefore
+  multiplies the path throughput by `(n_start/n_end)²`, including a segment
+  that ends at the far clip: the environment light is then queried along
+  the ray's tangent at `maxArc`.
+- **Intersection.** Curved rays are intersected against the original
+  triangle BVH. Conservative per-segment coordinate ranges prune the tree
+  (the straight chord between endpoints is never used), and one-dimensional
+  root isolation finds both plane crossings of an exponential piece. A whole
+  trajectory lying inside a triangle's plane and zero-area faces are
+  ignored; tangencies are counted.
+- **Transport.** GRIN mode keeps the original camera and `Obj::samp` BSDF
+  sampling but disables explicit light sampling and MIS: only the BSDF
+  random continuation is used and emissive surfaces hit by a path
+  contribute their full weight. Layer crossings and turning points consume
+  no scattering depth and no random numbers; the surface bounce depth and
+  Russian roulette convention are unchanged. With `k = 0` the mode is
+  ordinary straight path tracing in a uniform medium.
+
+The CLI accepts the original nineteen positional arguments followed by an
+optional `--grin y0 y1 n0 k maxArc` block; without it the original renderer,
+its RNG order and its output are unchanged. The same production code is
+exercised through `traceGrin`/`intersectGrin` in `examples/grin.cpp` and
+`checks/grin.cpp`.
+
 
 ### Code
 ```c++ {.line-numbers}
