@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GridStack 布局历史（undo / redo）示例 · 两个子网格</title>
+  <link rel="stylesheet" href="./layout-history/gridstack.css">
+  <style>
+    :root {
+      --lh-bg: #f4f6fa;
+      --lh-panel: #ffffff;
+      --lh-ink: #1f2937;
+      --lh-muted: #6b7280;
+      --lh-accent: #2563eb;
+      --lh-accent-ink: #ffffff;
+      --lh-warn: #b45309;
+      --lh-warn-bg: #fef3c7;
+      --lh-ok: #047857;
+      --lh-err: #b91c1c;
+      --lh-border: #d7dce5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--lh-bg);
+      color: var(--lh-ink);
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    .lh-header {
+      padding: 16px 20px 12px;
+      background: linear-gradient(180deg, #ffffff, #eef2f9);
+      border-bottom: 1px solid var(--lh-border);
+    }
+    .lh-header h1 { margin: 0 0 4px; font-size: 20px; }
+    .lh-sub { margin: 0 0 12px; color: var(--lh-muted); max-width: 980px; }
+    .lh-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    }
+    .lh-btn {
+      appearance: none; border: 1px solid var(--lh-border); background: #fff; color: var(--lh-ink);
+      padding: 7px 14px; border-radius: 8px; font-size: 14px; cursor: pointer;
+      transition: background .15s, border-color .15s, transform .05s;
+    }
+    .lh-btn:hover:not(:disabled) { border-color: var(--lh-accent); color: var(--lh-accent); }
+    .lh-btn:active:not(:disabled) { transform: translateY(1px); }
+    .lh-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .lh-btn-primary { background: var(--lh-accent); border-color: var(--lh-accent); color: var(--lh-accent-ink); font-weight: 600; }
+    .lh-btn-primary:hover:not(:disabled) { background: #1d4ed8; color: #fff; }
+    .lh-btn-warn { background: var(--lh-warn-bg); border-color: #f59e0b; color: var(--lh-warn); font-weight: 600; }
+    .lh-btn-ghost { background: transparent; }
+    .lh-status {
+      font-variant-numeric: tabular-nums; color: var(--lh-muted);
+      background: #eef2f7; border: 1px solid var(--lh-border); border-radius: 6px;
+      padding: 4px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    }
+    .lh-spacer { flex: 1; }
+    .lh-message {
+      margin-top: 10px; min-height: 22px; padding: 6px 10px; border-radius: 6px;
+      font-size: 13px; display: none;
+    }
+    .lh-message[data-kind="info"] { display: block; background: #e0e7ff; color: #3730a3; }
+    .lh-message[data-kind="ok"]   { display: block; background: #d1fae5; color: var(--lh-ok); }
+    .lh-message[data-kind="error"]{ display: block; background: #fee2e2; color: var(--lh-err); }
+    .lh-hint { margin: 10px 0 0; color: var(--lh-muted); font-size: 12.5px; max-width: 1100px; }
+    .lh-grid-host {
+      margin: 18px 20px 8px;
+      min-height: 760px;
+    }
+    .lh-grid-host .grid-stack { background: transparent; }
+    .lh-grid-host .grid-stack-item {
+      border-radius: 10px;
+    }
+    /* card chrome inside grid items */
+    .lh-card {
+      height: 100%; display: flex; flex-direction: column; gap: 8px;
+      padding: 12px; border-radius: 10px;
+      background: var(--lh-panel); border: 1px solid var(--lh-border);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, .08);
+      overflow: hidden;
+    }
+    .lh-card-title { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+    .lh-card-tag {
+      font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+      background: #dbeafe; color: #1d4ed8;
+    }
+    .lh-card-tag.sub-b { background: #dcfce7; color: #15803d; }
+    .lh-card p { margin: 0; color: var(--lh-muted); font-size: 12.5px; }
+    .lh-card label { font-size: 12px; color: var(--lh-muted); display: flex; flex-direction: column; gap: 4px; }
+    .lh-card input[type="text"] {
+      width: 100%; padding: 7px 9px; border: 1px solid var(--lh-border); border-radius: 7px;
+      font: inherit; color: var(--lh-ink); background: #fbfcfe;
+    }
+    .lh-card input[type="text"]:focus { outline: 2px solid #93c5fd; border-color: var(--lh-accent); }
+    .lh-card-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .lh-count-btn {
+      border: 1px solid var(--lh-border); background: #f8fafc; border-radius: 7px;
+      padding: 5px 10px; cursor: pointer; font: inherit; font-size: 12.5px;
+    }
+    .lh-count-btn:hover { border-color: var(--lh-accent); color: var(--lh-accent); }
+    .lh-count-val {
+      min-width: 26px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+      background: #eef2ff; border-radius: 6px; padding: 2px 8px;
+    }
+    .lh-card .lh-grow { flex: 1; }
+    .lh-note { font-size: 11.5px; color: #9aa3b2; }
+    .lh-subgrid-title {
+      position: absolute; top: -22px; left: 4px; font-size: 12px; font-weight: 700;
+      color: var(--lh-muted); letter-spacing: .04em;
+    }
+    .lh-host-item { background: transparent !important; border: none !important; box-shadow: none !important; }
+    .lh-host-item > .grid-stack-item-content { padding-top: 22px; }
+    .lh-sub-grid {
+      height: 100%;
+      background: rgba(37, 99, 235, .05);
+      border: 1.5px dashed #93b4f5;
+      border-radius: 12px;
+      padding: 6px;
+    }
+    .lh-sub-grid.lh-sub-b { background: rgba(21, 128, 61, .05); border-color: #86d3a5; }
+    .lh-footer {
+      padding: 14px 20px 26px; color: var(--lh-muted); font-size: 12.5px;
+    }
+    .lh-footer code {
+      background: #e9edf5; border-radius: 4px; padding: 1px 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .lh-event-log {
+      margin: 8px 20px 0; padding: 8px 12px; max-height: 110px; overflow auto;
+      background: #111827; color: #a7f3d0; border-radius: 8px;
+      font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="lh-header">
+    <h1>GridStack 可选布局历史 <span style="font-size:13px;color:var(--lh-muted);font-weight:400">enableHistory() · run / undo / redo</span></h1>
+    <p class="lh-sub">
+      页面编排器里的面板带着输入框、计数器等独立控件。撤销布局时历史只把<strong>同一个面板元素</strong>放回原网格/位置，
+      不重建内容子树 —— 输入框当前值与已安装的事件监听都会保留。一次拖动或缩放只记一步（含碰撞推开的面板与跨子网格归属变化）。
+    </p>
+    <div class="lh-toolbar">
+      <button id="undo-btn" class="lh-btn lh-btn-primary" type="button" disabled>↶ 撤销 Undo</button>
+      <button id="redo-btn" class="lh-btn lh-btn-primary" type="button" disabled>↷ 重做 Redo</button>
+      <span id="hist-status" class="lh-status">canUndo=false · canRedo=false</span>
+      <span class="lh-spacer"></span>
+      <button id="block-setup-btn" class="lh-btn" type="button">① 脚本搬运「卡片X」到子网格 B（记一步）</button>
+      <button id="block-add-btn" class="lh-btn lh-btn-warn" type="button" disabled>② 阻挡：把 Q 移到 X 原位</button>
+      <button id="block-clear-btn" class="lh-btn" type="button" disabled>③ 移开阻挡 Q</button>
+    </div>
+    <div id="lh-message" class="lh-message" data-kind="info">
+      可直接用鼠标拖动两个子网格中的卡片（或拖动右下角缩放），然后观察撤销/重做按钮状态。
+    </div>
+    <p class="lh-hint">
+      阻挡重试演示：先点 ① 生成一次跨子网格步骤；再点 ② 让同网格的 Q 占住 X 的原位置；此时点「撤销」会返回 false 且整棵树不变；
+      点 ③ 移开 Q 后再点「撤销」即可成功。手动拖动产生的历史同样可以用撤销/重做。
+    </p>
+  </header>
+
+  <main id="grid-host" class="lh-grid-host" aria-label="两个子网格布局示例"></main>
+
+  <div id="lh-event-log" class="lh-event-log" aria-live="polite"></div>
+
+  <footer class="lh-footer">
+    构建：在仓库根目录执行 <code>npm install</code> 后运行 <code>npm run build:history-demo</code>
+    （用本地 sass + rolldown 生成本目录的 <code>gridstack.css</code> 与 <code>gridstack-history.bundle.js</code>）；
+    然后直接用浏览器打开 <code>demo/layout-history.html</code> 即可，<strong>无需启动服务器</strong>。
+    测试：<code>./node_modules/.bin/vitest run spec/layout-history-spec.ts --reporter=verbose</code>。
+    详细说明见 <code>demo/layout-history/README.md</code>。
+  </footer>
+
+  <script src="./layout-history/gridstack-history.bundle.js"></script>
+</body>
+</html>

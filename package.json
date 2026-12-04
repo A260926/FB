@@ -27,6 +27,7 @@
   "scripts": {
     "build": "yarn build:core && yarn build:ng && yarn build:react && yarn build:vue && yarn doc",
     "build:core": "grunt && webpack && tsc --project tsconfig.build.json --stripInternal",
+    "build:history-demo": "sass --no-source-map src/gridstack.scss demo/layout-history/gridstack.css && rolldown demo/layout-history/main.ts --format iife --name LayoutHistoryDemo --platform browser --file demo/layout-history/gridstack-history.bundle.js",
     "build:ng": "cd angular && yarn build && cd .. && grunt copy:dist",
     "build:react": "cd react && yarn build:lib",
     "build:vue": "cd vue && yarn build:lib",

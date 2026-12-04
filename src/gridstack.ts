@@ -26,6 +26,7 @@ import { isTouch } from './dd-touch';
 import { DDManager } from './dd-manager';
 import { DDElementHost } from './dd-element'; /** global instance */
 import { DDDroppable } from './dd-droppable';
+import { LayoutHistory, LayoutHistoryOptions, HistoryPanelState, collectGridTree } from './layout-history';
 const dd = new DDGridStack;
 
 // export all dependent file as well to make it easier for users to just import the main file
@@ -40,13 +41,14 @@ export * from './dd-droppable';
 export * from './dd-resizable';
 export * from './dd-resizable-handle';
 export * from './dd-base-impl';
+export * from './layout-history';
 
 export interface GridHTMLElement extends HTMLElement {
   gridstack?: GridStack; // grid's parent DOM element points back to grid class
 }
 /** list of possible events, or space separated list of them */
 export type GridStackEvent = 'added' | 'change' | 'disable' | 'drag' | 'dragstart' | 'dragstop' | 'dropped' |
-  'enable' | 'removed' | 'resize' | 'resizestart' | 'resizestop' | 'resizecontent';
+  'enable' | 'removed' | 'resize' | 'resizestart' | 'resizestop' | 'resizecontent' | 'historychange';
 
 /** Defines the coordinates of an object */
 export interface MousePosition {
@@ -224,6 +226,9 @@ export class GridStack {
 
   /** point to a parent grid item if we're nested (inside a grid-item in between 2 Grids) */
   public parentGridNode?: GridStackNode;
+
+  /** @internal optional layout history shared by the whole root grid tree (see enableHistory()) */
+  public _layoutHistory?: LayoutHistory;
 
   /** time to wait for animation (if enabled) to be done so content sizing can happen */
   public animationDelay = 300 + 10;
@@ -1224,6 +1229,136 @@ export class GridStack {
   }
 
   /**
+   * Enable the optional element-preserving layout history for this grid tree.
+   * Call this on the ROOT grid (calling it on a sub grid resolves to the root and
+   * returns the same shared history). The returned history exposes `run(fn)`,
+   * `undo()`, `redo()`, `canUndo` and `canRedo`; successful replays dispatch a
+   * `historychange` event on the root grid element.
+   *
+   * Only fixed-column grids in `mode: 'top' | 'float'` with an existing grid tree
+   * are supported: sub grids are neither created nor destroyed by history, and the
+   * panel set is expected to stay identical around each step.
+   *
+   * @example
+   * const history = grid.enableHistory();
+   * grid.el.addEventListener('historychange', (e) => {
+   *   const { reason, canUndo, canRedo } = (e as CustomEvent).detail;
+   *   undoButton.disabled = !canUndo;
+   *   redoButton.disabled = !canRedo;
+   * });
+   * undoButton.onclick = () => history.undo();
+   * redoButton.onclick = () => history.redo();
+   */
+  public enableHistory(options?: LayoutHistoryOptions): LayoutHistory {
+    const root = this._rootGrid();
+    if (!root._layoutHistory) root._layoutHistory = new LayoutHistory(root, options);
+    return root._layoutHistory;
+  }
+
+  /** The layout history attached to the root of this grid tree, if {@link enableHistory} was called. */
+  public get history(): LayoutHistory | undefined {
+    return this._rootGrid()._layoutHistory;
+  }
+
+  /** @internal walk up the nested grid chain to the outermost (root) grid. */
+  public _rootGrid(): GridStack {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    let root: GridStack = this;
+    while (root.parentGridNode?.grid) root = root.parentGridNode.grid!;
+    return root;
+  }
+
+  /** @internal gesture boundary hook - no-op when history is not enabled. */
+  protected _historyGestureBegin(): void {
+    this._rootGrid()._layoutHistory?.gestureBegin();
+  }
+
+  /** @internal gesture commit hook - no-op when history is not enabled. */
+  protected _historyGestureEnd(): void {
+    this._rootGrid()._layoutHistory?.gestureEnd();
+  }
+
+  /**
+   * @internal replay primitive used by LayoutHistory. Restores the given panels to
+   * recorded grid ownership and rectangles by reusing the SAME element and content
+   * subtree (so live inputs/listeners/players are untouched). Engine membership,
+   * `gridstackNode.grid`, DOM parent, position attributes/styles and every grid's
+   * container height are reconciled, and NO added/removed/change event is fired.
+   */
+  public _historyApply(states: HistoryPanelState[]): void {
+    const allGrids = collectGridTree(this._rootGrid());
+
+    for (const s of states) {
+      const el = s.el;
+      const targetGrid = s.grid;
+      let n = el.gridstackNode as GridStackNode | undefined;
+      if (!n || n.el !== el) {
+        n = allGrids.flatMap(g => g.engine.nodes).find(nn => nn.el === el);
+        if (n) el.gridstackNode = n;
+      }
+      if (!n) continue;
+
+      // Clear transient gesture state so the restored node is a clean committed node.
+      delete n._moving;
+      delete n._resizing;
+      delete n._temporaryRemoved;
+      delete n._updating;
+      delete n._skipDown;
+      delete n._lastTried;
+      delete n._lastUiPosition;
+      delete n._rect;
+      delete n._event;
+      delete n._dirty;
+
+      n.x = s.x;
+      n.y = s.y;
+      n.w = s.w;
+      n.h = s.h;
+      n.grid = targetGrid;
+      n.el = el;
+
+      // Reconcile engine membership directly (no collision/pack/notify - the recorded
+      // layout is authoritative and validation guaranteed no outside overlap).
+      allGrids.forEach(g => {
+        g.engine.nodes = g.engine.nodes.filter(nn => nn !== n && nn._id !== n!._id && nn.el !== el);
+      });
+      if (!targetGrid.engine.nodes.includes(n)) targetGrid.engine.nodes.push(n);
+
+      // Re-parent the same element into the recorded owning grid (sub grids are
+      // themselves nested inside their host item, so this is the only DOM move).
+      if (el.parentElement !== targetGrid.el) targetGrid.el.appendChild(el);
+
+      // Rewrite position CSS vars/inline styles and gs-* attributes on the owning grid.
+      Utils.removePositioningStyles(el);
+      targetGrid._writePosAttr(el, n);
+      n._dirty = true;
+
+      // Re-bind GridStack drag/resize to the owning grid + this node. For same-grid
+      // replays this is a cheap no-op-ish rebuild; for cross-grid replays the previous
+      // DD closures were bound to the grid the panel came from, so recreate them.
+      targetGrid._historyRebindWidget(el);
+    }
+
+    // Recompute container rows/heights (handles an emptied sub-grid collapsing and a
+    // parent host tracking its sub-grid) and DOM order across the whole tree.
+    allGrids.forEach(g => {
+      g._updateContainerHeight();
+      g._sortDom();
+    });
+  }
+
+  /** @internal tear down and re-create drag/resize for one restored panel on `this` grid. */
+  protected _historyRebindWidget(el: GridItemHTMLElement): void {
+    const n = el.gridstackNode;
+    if (!n) return;
+    const host = el as DDElementHost;
+    if (host.ddElement?.ddDraggable || host.ddElement?.ddResizable) {
+      this._removeDD(el); // destroys DD, drops el.ddElement and clears n._initDD
+    }
+    this.prepareDragDrop(el);
+  }
+
+  /**
    * Get the position of the cell under a pixel on screen.
    * @param position the position of the pixel to resolve in
    * absolute coordinates, as an object with top and left properties
@@ -1382,7 +1517,7 @@ export class GridStack {
     }
 
     // native CustomEvent handlers - cash the generic handlers so we can easily remove
-    if (name === 'change' || name === 'added' || name === 'removed' || name === 'enable' || name === 'disable') {
+    if (name === 'change' || name === 'added' || name === 'removed' || name === 'enable' || name === 'disable' || name === 'historychange') {
       const noData = (name === 'enable' || name === 'disable');
       if (noData) {
         this._gsEventHandler[name] = (event: Event) => (callback as GridStackEventHandler)(event);
@@ -1413,7 +1548,7 @@ export class GridStack {
       return this;
     }
 
-    if (name === 'change' || name === 'added' || name === 'removed' || name === 'enable' || name === 'disable') {
+    if (name === 'change' || name === 'added' || name === 'removed' || name === 'enable' || name === 'disable' || name === 'historychange') {
       // remove native CustomEvent handlers
       if (this._gsEventHandler[name]) {
         this.el.removeEventListener(name, this._gsEventHandler[name] as EventListener);
@@ -2850,7 +2985,10 @@ export class GridStack {
           }
         }
 
-        if (!node) return false;
+        if (!node) {
+          this._historyGestureEnd();
+          return false;
+        }
 
         // use existing placeholder node as it's already in our list with drop location
         if (wasAdded) {
@@ -2867,7 +3005,10 @@ export class GridStack {
           el.remove(); // reduce flicker as we change depth here, and size further down
         }
         this._removeDD(el);
-        if (!wasAdded) return false;
+        if (!wasAdded) {
+          this._historyGestureEnd();
+          return false;
+        }
         const subGrid = node.subGrid?.el?.gridstack; // set when actual sub-grid present
         Utils.copyPos(node, this._readAttr(this.placeholder)); // placeholder values as moving VERY fast can throw things off #1578
         Utils.removePositioningStyles(el);
@@ -2895,6 +3036,11 @@ export class GridStack {
           (this._gsEventHandler['dropped'] as GridStackDroppedHandler)(
             { ...event, type: 'dropped' } as Event, origNode && origNode.grid ? origNode : undefined, node);
         }
+
+        // Cross-grid (or external) drop fully committed here: close the gesture
+        // history step started in _onStartMoving (the source grid's stop closure
+        // early-returned because the panel now belongs to this grid).
+        this._historyGestureEnd();
 
         return false; // prevent parent from receiving msg (which may be grid as well)
       });
@@ -3037,6 +3183,11 @@ export class GridStack {
           if (Number.isInteger(node.sizeToContent)) node.sizeToContent = node.h; // new soft limit
           this.resizeToContentCheck(widthChanged, node); // wait for width animation if changed
         }
+
+        // One history step per drag/resize gesture that committed on THIS grid. A
+        // cross-grid transfer's source closure early-returns above (the element now
+        // belongs to another grid); the target drop handler closes the transaction.
+        this._historyGestureEnd();
       }
 
       dd.draggable(el, {
@@ -3062,6 +3213,10 @@ export class GridStack {
 
   /** @internal handles actual drag/resize start */
   protected _onStartMoving(el: GridItemHTMLElement, event: Event, ui: DDUIData, node: GridStackNode, cellWidth: number, cellHeight: number): void {
+    // History boundary: capture the whole tree BEFORE any gesture mutation. The
+    // call is idempotent for a gesture that crosses grids (target grid also calls
+    // _onStartMoving during dropover).
+    this._historyGestureBegin();
     this.engine.cleanNodes()
       .beginUpdate(node);
     // @ts-ignore
