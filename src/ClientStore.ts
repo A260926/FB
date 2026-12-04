@@ -6,6 +6,14 @@ export class ClientStore {
     public startClients: Client[] = [];
     public movement = 0;
     public length  = 0;
+    /**
+     * Constant offset added to the accumulated `distX`/`distY` reported by
+     * this store. Used to continue a drag from the position caught while an
+     * inertia glide (or a previous drag) left the canvas. Real pointer deltas
+     * are still accumulated on top of it.
+     */
+    public distOffsetX = 0;
+    public distOffsetY = 0;
     constructor(clients: Client[]) {
         this.startClients = clients;
         this.prevClients = clients;
@@ -24,6 +32,9 @@ export class ClientStore {
 
         this.movement += Math.sqrt(deltaX * deltaX + deltaY * deltaY);
         this.prevClients = clients;
+
+        position.distX += this.distOffsetX;
+        position.distY += this.distOffsetY;
 
         return position;
     }

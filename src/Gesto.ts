@@ -1,10 +1,24 @@
-import { Client, OnDrag, GestoOptions, GestoEvents } from "./types";
+import { Client, OnDrag, GestoOptions, GestoEvents, InertiaOptions, InertiaEndReason } from "./types";
 import {
     getEventClients, isMouseEvent, isMultiTouch,
 } from "./utils";
 import EventEmitter, { TargetParam } from "@scena/event-emitter";
 import { addEvent, removeEvent, now, IObject, getWindow, isWindow } from "@daybrush/utils";
 import { ClientStore } from "./ClientStore";
+import {
+    InertiaSession, InertiaSample,
+    normalizeInertiaOptions, getInertiaVelocity,
+} from "./Inertia";
+
+type InertiaFrameHandle = {
+    raf: boolean;
+    id: number | ReturnType<typeof setTimeout>;
+};
+
+type InertiaTouchTrack = {
+    samples: InertiaSample[];
+    blocked: boolean;
+};
 
 const INPUT_TAGNAMES = ["textarea", "input"];
 /**
@@ -37,6 +51,18 @@ class Gesto extends EventEmitter<GestoEvents> {
     private _preventMouseEventId = 0;
     private _window: WindowProxy = window;
 
+    // Optional inertia lifecycle state.
+    private _inertiaConfig: InertiaOptions | null = null;
+    private _inertiaSession: InertiaSession | null = null;
+    private _inertiaSeq = 0;
+    private _inertiaFrameHandle: InertiaFrameHandle | null = null;
+    private _inertiaTrack: InertiaTouchTrack | null = null;
+    // Persistent origin of the accumulated dist coordinate while inertia is
+    // enabled, so the next touch catches the current visible position.
+    private _coordBaseX = 0;
+    private _coordBaseY = 0;
+    private _destroyed = false;
+
     /**
      *
      */
@@ -61,6 +87,7 @@ class Gesto extends EventEmitter<GestoEvents> {
             events: ["touch", "mouse"],
             ...options,
         };
+        this._inertiaConfig = normalizeInertiaOptions(this.options.inertia);
 
         const { container, events, checkWindowBlur } = this.options;
 
@@ -98,6 +125,10 @@ class Gesto extends EventEmitter<GestoEvents> {
      * Stop Gesto's drag events.
      */
     public stop() {
+        // An active inertia glide is closed at its last emitted visible position.
+        this._stopInertia("stopped");
+        this._inertiaTrack = null;
+
         this.isDrag = false;
         this.data = {};
         this.clientStores = [];
@@ -110,6 +141,12 @@ class Gesto extends EventEmitter<GestoEvents> {
         this._allowClickEvent();
         this._dettachDragEvent();
         this._isDragAPI = false;
+    }
+    /**
+     * Whether an inertia glide is currently running.
+     */
+    public isInertiaRunning(): boolean {
+        return !!this._inertiaSession && this._inertiaSession.status === "running";
     }
     /**
      * The total moved distance
@@ -243,6 +280,12 @@ class Gesto extends EventEmitter<GestoEvents> {
         const targets = this.targets;
         const container = this.options.container!;
 
+        // Release the inertia frame task. `unset` never emits inertiaEnd.
+        this._destroyed = true;
+        this._cancelInertiaFrame();
+        this._inertiaSession = null;
+        this._inertiaTrack = null;
+
         this.off();
         removeEvent(this._window, "blur", this.onBlur);
 
@@ -271,7 +314,7 @@ class Gesto extends EventEmitter<GestoEvents> {
         if (!this.flag && e.cancelable === false) {
             return;
         }
-        const isDragAPI = e.type.indexOf("drag") >= -1;
+        const isDragAPI = e.type.indexOf("drag") > -1;
 
         if (this.flag && isDragAPI) {
             return;
@@ -340,7 +383,28 @@ class Gesto extends EventEmitter<GestoEvents> {
                     addEvent(this._window, "click", this._onClick, true);
                 }
             }
+            // A new touch/mouse/API drag catches the current inertia position:
+            // close the old session at its last emitted visible position and
+            // hand that coordinate to the new store before dragStart is notified.
+            let inertiaBase: { x: number; y: number } | null = null;
+
+            if (this._inertiaConfig) {
+                inertiaBase = this._interruptInertia();
+                if (this._destroyed) {
+                    return false;
+                }
+            }
+
             this.clientStores = [new ClientStore(getEventClients(e))];
+            if (inertiaBase) {
+                const primaryStore = this.getCurrentStore();
+
+                primaryStore.distOffsetX = inertiaBase.x;
+                primaryStore.distOffsetY = inertiaBase.y;
+            }
+            this._inertiaTrack = e && e.type === "touchstart"
+                ? { samples: [], blocked: false }
+                : null;
             this._isIdle = false;
             this.flag = true;
             this.isDrag = false;
@@ -400,6 +464,7 @@ class Gesto extends EventEmitter<GestoEvents> {
         }
         if (this.flag && isMultiTouch(e)) {
             clearTimeout(timer);
+            this._markInertiaBlocked();
             if (isDragStart && (e.touches.length !== e.changedTouches.length)) {
                 return;
             }
@@ -422,6 +487,8 @@ class Gesto extends EventEmitter<GestoEvents> {
         this._prevInputEvent = e;
         const clients = getEventClients(e);
         const result = this.moveClients(clients, e, false);
+
+        this._recordInertiaSample(e, result);
 
         if (this._dragFlag) {
             if (this.pinchFlag || result.deltaX || result.deltaY) {
@@ -516,10 +583,18 @@ class Gesto extends EventEmitter<GestoEvents> {
                 }, 200);
             }
             this._isIdle = true;
+
+            // dragEnd has been notified at its original timing; inertia is an
+            // independent lifecycle and may or may not start from this release.
+            this._coordBaseX = position.distX;
+            this._coordBaseY = position.distY;
+            this._tryStartInertia(e, position.distX, position.distY);
         }
     }
     public onPinchStart(e: TouchEvent) {
         const { pinchThreshold } = this.options;
+
+        this._markInertiaBlocked();
 
         if (this.isDrag && this.getMovement() > pinchThreshold!) {
             return;
@@ -714,6 +789,277 @@ class Gesto extends EventEmitter<GestoEvents> {
         clearTimeout(this._preventMouseEventId);
     }
     private _passCallback = () => { };
+
+    // -------------------------------------------------------------------------
+    // Optional inertia glide lifecycle
+    // -------------------------------------------------------------------------
+
+    /**
+     * Monotonic clock shared by sample timestamps and frame evaluation.
+     * The target window's performance clock wins (also used by the browser
+     * rAF timeline); hosts without it fall back to the global monotonic clock
+     * and finally to Date.now.
+     */
+    private _inertiaNow(): number {
+        const windowPerformance = this._window.performance;
+
+        if (windowPerformance && typeof windowPerformance.now === "function") {
+            return windowPerformance.now();
+        }
+        if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
+            return performance.now();
+        }
+        return now();
+    }
+
+    private _requestInertiaFrame(callback: FrameRequestCallback): InertiaFrameHandle {
+        const win = this._window;
+
+        if (typeof win.requestAnimationFrame === "function") {
+            return { raf: true, id: win.requestAnimationFrame(callback) };
+        }
+        if (typeof requestAnimationFrame === "function") {
+            return { raf: true, id: requestAnimationFrame(callback) };
+        }
+        // Non-browser hosts (for example the Node test runtime) fall back to a
+        // timer; production browsers always use the window's rAF.
+        return { raf: false, id: setTimeout(callback, 16) };
+    }
+
+    private _cancelInertiaFrame() {
+        const handle = this._inertiaFrameHandle;
+
+        this._inertiaFrameHandle = null;
+        if (!handle) {
+            return;
+        }
+        if (handle.raf) {
+            const win = this._window;
+
+            if (typeof win.cancelAnimationFrame === "function") {
+                win.cancelAnimationFrame(handle.id as number);
+            } else if (typeof cancelAnimationFrame === "function") {
+                cancelAnimationFrame(handle.id as number);
+            }
+        } else {
+            clearTimeout(handle.id as ReturnType<typeof setTimeout>);
+        }
+    }
+
+    private _markInertiaBlocked() {
+        if (this._inertiaTrack) {
+            this._inertiaTrack.blocked = true;
+        }
+    }
+
+    private _recordInertiaSample(e: any, result: TargetParam<OnDrag>) {
+        const track = this._inertiaTrack;
+
+        if (!track || track.blocked) {
+            return;
+        }
+        // Only genuine touch-move samples of the qualifying single touch are used.
+        if (!e || e.type !== "touchmove" || !e.touches) {
+            return;
+        }
+        track.samples.push({
+            t: this._inertiaNow(),
+            x: result.distX,
+            y: result.distY,
+        });
+    }
+
+    /**
+     * Evaluate whether the just-ended touch gesture may start inertia and, if
+     * so, create the session. This runs once after dragEnd has been emitted.
+     */
+    private _tryStartInertia(e: any, endX: number, endY: number) {
+        const config = this._inertiaConfig;
+        const track = this._inertiaTrack;
+
+        // The track belongs to the ended gesture and is consumed exactly once.
+        this._inertiaTrack = null;
+
+        if (!config || !track) {
+            return;
+        }
+        // Only a normal touchend of the current touch session starts inertia;
+        // touchcancel, blur/context-menu ends and mouse/drag-API ends do not.
+        if (!e || e.type !== "touchend" || this._isMouseEvent) {
+            return;
+        }
+        // The gesture must have stayed a single-finger drag without pinch.
+        if (track.blocked) {
+            return;
+        }
+        // Bounds constrain only the inertia segment. A release already outside
+        // the bounds starts no inertia (the real drag is never clamped).
+        const { left, right, top, bottom } = config.bounds;
+
+        if (endX < left || endX > right || endY < top || endY > bottom) {
+            return;
+        }
+
+        const endTime = this._inertiaNow();
+        const velocity = getInertiaVelocity(track.samples, endTime);
+
+        if (!velocity) {
+            return;
+        }
+
+        this._startInertiaSession(
+            config, endX, endY,
+            velocity.velocityX, velocity.velocityY,
+            endTime,
+        );
+    }
+
+    private _startInertiaSession(
+        config: InertiaOptions,
+        startX: number,
+        startY: number,
+        velocityX: number,
+        velocityY: number,
+        startTime: number,
+    ) {
+        const seq = ++this._inertiaSeq;
+        const session = new InertiaSession(
+            seq, startTime, startX, startY, velocityX, velocityY, config,
+        );
+
+        this._inertiaSession = session;
+        this._coordBaseX = startX;
+        this._coordBaseY = startY;
+
+        this.emit("inertiaStart", {
+            distX: startX,
+            distY: startY,
+            velocityX,
+            velocityY,
+            deceleration: config.deceleration,
+            bounds: config.bounds,
+        });
+
+        // A handler may have called stop/unset or started another drag inside
+        // inertiaStart; the session must not schedule a frame afterwards.
+        if (this._inertiaSession !== session || session.status !== "running") {
+            return;
+        }
+        this._scheduleInertiaFrame(session);
+    }
+
+    private _scheduleInertiaFrame(session: InertiaSession) {
+        // At most one pending frame per session; drop any stale handle first.
+        this._cancelInertiaFrame();
+        this._inertiaFrameHandle = this._requestInertiaFrame(this._onInertiaFrame);
+    }
+
+    private _onInertiaFrame = (time?: number) => {
+        const session = this._inertiaSession;
+
+        // A stale frame from a previous/ended session must never write again.
+        if (!session || session.status !== "running") {
+            return;
+        }
+
+        const frameTime = typeof time === "number" && Number.isFinite(time)
+            ? time
+            : this._inertiaNow();
+        const state = session.evaluate(frameTime - session.startTime);
+
+        const deltaX = state.x - session.lastX;
+        const deltaY = state.y - session.lastY;
+
+        // The emitted position is the last *visible* position of this session.
+        session.lastX = state.x;
+        session.lastY = state.y;
+        session.lastVelocityX = state.velocityX;
+        session.lastVelocityY = state.velocityY;
+
+        this.emit("inertia", {
+            deltaX,
+            deltaY,
+            distX: state.x,
+            distY: state.y,
+            velocityX: state.velocityX,
+            velocityY: state.velocityY,
+        });
+
+        // Reentrancy inside an inertia handler may stop/unset the session or
+        // start a new drag that interrupted it. Never continue the old session.
+        if (this._inertiaSession !== session || session.status !== "running") {
+            return;
+        }
+
+        if (state.finished) {
+            this._finishInertia(session, "settled");
+            return;
+        }
+        this._scheduleInertiaFrame(session);
+    }
+
+    /**
+     * Close a session at its last emitted visible position and notify
+     * `inertiaEnd` exactly once. Identity checks prevent duplicate ends and
+     * old cleanups from touching a newer session.
+     */
+    private _finishInertia(session: InertiaSession, reason: InertiaEndReason) {
+        if (this._inertiaSession !== session) {
+            return;
+        }
+        session.status = "ended";
+        this._cancelInertiaFrame();
+        this._inertiaSession = null;
+        this._coordBaseX = session.lastX;
+        this._coordBaseY = session.lastY;
+
+        this.emit("inertiaEnd", {
+            reason,
+            distX: session.lastX,
+            distY: session.lastY,
+            velocityX: session.lastVelocityX,
+            velocityY: session.lastVelocityY,
+        });
+    }
+
+    private _stopInertia(reason: InertiaEndReason) {
+        const session = this._inertiaSession;
+
+        if (!session) {
+            return;
+        }
+        this._finishInertia(session, reason);
+    }
+
+    /**
+     * End the running inertia because a new drag session is starting.
+     * The old motion closes at the last emitted visible position with
+     * `reason: "interrupted"`; the returned point is the coordinate the new
+     * drag's dist must continue from.
+     */
+    private _interruptInertia(): { x: number; y: number } {
+        const session = this._inertiaSession;
+
+        if (!session) {
+            return { x: this._coordBaseX, y: this._coordBaseY };
+        }
+
+        session.status = "ended";
+        this._cancelInertiaFrame();
+        this._inertiaSession = null;
+        this._coordBaseX = session.lastX;
+        this._coordBaseY = session.lastY;
+
+        this.emit("inertiaEnd", {
+            reason: "interrupted",
+            distX: session.lastX,
+            distY: session.lastY,
+            velocityX: session.lastVelocityX,
+            velocityY: session.lastVelocityY,
+        });
+
+        return { x: session.lastX, y: session.lastY };
+    }
 }
 
 export default Gesto;

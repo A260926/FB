@@ -28,6 +28,75 @@ export interface Delta {
     deltaY: number;
 }
 /**
+ * Bounds of the inertia segment in the same accumulated dist coordinate
+ * system as the drag that produced the flick.
+ * @typedef
+ * @memberof Gesto.Inertia
+ */
+export interface InertiaBounds {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+}
+/**
+ * Options for the optional post-release inertia glide.
+ * `deceleration` is a positive finite constant deceleration in px/ms^2.
+ * @typedef
+ * @memberof Gesto
+ */
+export interface InertiaOptions {
+    bounds: InertiaBounds;
+    deceleration: number;
+}
+/**
+ * Why an inertia session ended.
+ * - `settled`: both axes came to rest naturally (velocity zero or boundary hit).
+ * - `stopped`: `Gesto.stop()` was called while inertia was running.
+ * - `interrupted`: a new drag started while inertia was still gliding.
+ * @typedef
+ * @memberof Gesto.Inertia
+ */
+export type InertiaEndReason = "settled" | "stopped" | "interrupted";
+/**
+ * @typedef
+ * @memberof Gesto
+ * @extends Gesto.Dist
+ * @extends EventEmitter.EmitterParam
+ */
+export interface OnInertiaStart<T = Gesto> extends Dist, EmitterParam<T> {
+    /** Initial signed velocity on each axis in px/ms. */
+    velocityX: number;
+    velocityY: number;
+    /** Constant deceleration in px/ms^2. */
+    deceleration: number;
+    bounds: InertiaBounds;
+}
+/**
+ * @typedef
+ * @memberof Gesto
+ * @extends Gesto.Delta
+ * @extends Gesto.Dist
+ * @extends EventEmitter.EmitterParam
+ */
+export interface OnInertia<T = Gesto> extends Delta, Dist, EmitterParam<T> {
+    /** Current signed velocity on each axis in px/ms. */
+    velocityX: number;
+    velocityY: number;
+}
+/**
+ * @typedef
+ * @memberof Gesto
+ * @extends Gesto.Dist
+ * @extends EventEmitter.EmitterParam
+ */
+export interface OnInertiaEnd<T = Gesto> extends Dist, EmitterParam<T> {
+    reason: InertiaEndReason;
+    /** Velocity at the last emitted visible position (0 when settled). */
+    velocityX: number;
+    velocityY: number;
+}
+/**
  * @typedef
  * @memberof Gesto
  * @extends Gesto.Client
@@ -195,6 +264,14 @@ export interface GestoOptions {
      */
     dragFocusedInput?: boolean;
     checkWindowBlur?: boolean;
+    /**
+     * Optional inertia glide after a qualifying single-finger touch release.
+     * Disabled by default. When enabled, `bounds` limits only the inertia
+     * segment (in the drag's accumulated dist coordinate system) and
+     * `deceleration` is a positive finite number in px/ms^2.
+     * @default null
+     */
+    inertia?: InertiaOptions | null;
 
 }
 
@@ -209,4 +286,7 @@ export type GestoEvents = {
     "pinchStart": OnPinchStart;
     "pinch": OnPinch;
     "pinchEnd": OnPinchEnd;
+    "inertiaStart": OnInertiaStart;
+    "inertia": OnInertia;
+    "inertiaEnd": OnInertiaEnd;
 };

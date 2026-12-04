@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Gesto Inertia · 触屏滑行演示</title>
+    <style>
+        :root {
+            --blue: #2563eb;
+            --blue-soft: rgba(37, 99, 235, .12);
+            --green: #059669;
+            --amber: #d97706;
+            --red: #dc2626;
+            --ink: #1f2937;
+            --muted: #6b7280;
+            --panel: #ffffff;
+            --bg: #f3f4f6;
+        }
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            overscroll-behavior: none;
+        }
+        .page {
+            max-width: 1080px;
+            margin: 0 auto;
+            padding: 16px 18px 28px;
+        }
+        header.bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 8px 16px;
+            margin-bottom: 12px;
+        }
+        header.bar h1 {
+            font-size: 20px;
+            margin: 0;
+        }
+        header.bar .sub {
+            color: var(--muted);
+            font-size: 13px;
+            flex: 1 1 320px;
+            line-height: 1.5;
+        }
+        .toolbar {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            font-size: 13px;
+        }
+        button {
+            font: inherit;
+            font-size: 13px;
+            border: 1px solid #d1d5db;
+            background: #fff;
+            color: var(--ink);
+            border-radius: 8px;
+            padding: 7px 14px;
+            cursor: pointer;
+        }
+        button:hover { border-color: var(--blue); color: var(--blue); }
+        label.toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+
+        .layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 280px;
+            gap: 14px;
+        }
+        @media (max-width: 860px) {
+            .layout { grid-template-columns: 1fr; }
+        }
+
+        #stage {
+            position: relative;
+            height: min(62vh, 520px);
+            min-height: 360px;
+            background:
+                radial-gradient(circle at 50% 50%, #ffffff 0%, #eef2ff 100%);
+            border: 1px solid #d7dce5;
+            border-radius: 16px;
+            overflow: hidden;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        /* Origin marker for distX = distY = 0 (first drag start coordinate). */
+        #origin {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 10px;
+            height: 10px;
+            margin: -5px 0 0 -5px;
+            border-radius: 50%;
+            background: rgba(31, 41, 55, .35);
+            pointer-events: none;
+        }
+        #origin::before, #origin::after {
+            content: "";
+            position: absolute;
+            background: rgba(31, 41, 55, .18);
+        }
+        #origin::before { left: 4px; top: -9999px; width: 1px; height: 19999px; }
+        #origin::after  { top: 4px; left: -9999px; height: 1px; width: 19999px; }
+
+        /* The inertia bounds rectangle, expressed in the same dist coordinate. */
+        #bounds {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            border: 2px dashed rgba(37, 99, 235, .65);
+            border-radius: 14px;
+            background: var(--blue-soft);
+            pointer-events: none;
+            transition: border-color .15s ease, background .15s ease;
+        }
+        #bounds.hit-x {
+            border-color: var(--amber);
+            background: rgba(217, 119, 6, .10);
+        }
+        #bounds.hit-y {
+            border-color: var(--green);
+            background: rgba(5, 150, 105, .10);
+        }
+        .edge-tag {
+            position: absolute;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            color: var(--blue);
+            background: rgba(255, 255, 255, .85);
+            border: 1px solid rgba(37, 99, 235, .35);
+            border-radius: 6px;
+            padding: 1px 6px;
+            white-space: nowrap;
+        }
+        .edge-tag.l { left: -1px; top: -12px; transform: translate(-50%, -100%); }
+        .edge-tag.r { right: -1px; top: -12px; transform: translate(50%, -100%); }
+        .edge-tag.t { top: -1px; left: -12px; transform: translate(-100%, -50%); }
+        .edge-tag.b { bottom: -1px; left: -12px; transform: translate(-100%, 50%); }
+        .edge-tag.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+        #bounds.hit-x .edge-tag.l.active,
+        #bounds.hit-x .edge-tag.r.active { background: var(--amber); border-color: var(--amber); }
+        #bounds.hit-y .edge-tag.t.active,
+        #bounds.hit-y .edge-tag.b.active { background: var(--green); border-color: var(--green); }
+
+        #block {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 112px;
+            height: 76px;
+            margin-left: -56px;
+            margin-top: -38px;
+            border-radius: 14px;
+            background: linear-gradient(145deg, #4f46e5, #2563eb);
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            font-weight: 700;
+            font-size: 15px;
+            letter-spacing: .5px;
+            box-shadow: 0 10px 24px rgba(37, 99, 235, .35);
+            cursor: grab;
+            touch-action: none;
+            will-change: transform;
+            z-index: 2;
+        }
+        #block:active { cursor: grabbing; }
+        #block .dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: rgba(255, 255, 255, .9);
+            box-shadow: 0 0 0 3px rgba(255,255,255,.25);
+        }
+        #block small { font-size: 11px; font-weight: 500; opacity: .85; }
+
+        #hint {
+            position: absolute;
+            left: 12px;
+            bottom: 10px;
+            right: 12px;
+            font-size: 12.5px;
+            color: var(--muted);
+            background: rgba(255, 255, 255, .82);
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 7px 10px;
+            pointer-events: none;
+            line-height: 1.5;
+        }
+
+        aside.panel {
+            background: var(--panel);
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            font-size: 13px;
+        }
+        .status-row { display: flex; align-items: center; gap: 8px; }
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #e5e7eb;
+            color: #374151;
+        }
+        .pill .led { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; }
+        .pill.drag { background: #dbeafe; color: #1d4ed8; }
+        .pill.drag .led { background: #2563eb; }
+        .pill.inertia { background: #fef3c7; color: #b45309; }
+        .pill.inertia .led { background: #d97706; animation: pulse .7s infinite alternate; }
+        .pill.settled { background: #d1fae5; color: #047857; }
+        .pill.settled .led { background: #059669; }
+        @keyframes pulse { from { opacity: .4; } to { opacity: 1; } }
+
+        .readouts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .readout {
+            background: #f9fafb;
+            border: 1px solid #eef0f3;
+            border-radius: 10px;
+            padding: 7px 9px;
+        }
+        .readout .k { font-size: 11px; color: var(--muted); }
+        .readout .v {
+            font-size: 15px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            word-break: break-all;
+        }
+        .readout.wide { grid-column: 1 / -1; }
+
+        .section-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: .08em;
+            margin: 0;
+        }
+        #log {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            max-height: 230px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 11.5px;
+            font-variant-numeric: tabular-nums;
+        }
+        #log li {
+            border-radius: 8px;
+            padding: 5px 8px;
+            background: #f9fafb;
+            border: 1px solid #eef0f3;
+            line-height: 1.45;
+            word-break: break-all;
+        }
+        #log li .ev { font-weight: 700; }
+        #log li.dragStart .ev { color: #1d4ed8; }
+        #log li.dragEnd .ev { color: #6d28d9; }
+        #log li.inertiaStart .ev { color: #b45309; }
+        #log li.inertia .ev { color: #0369a1; }
+        #log li.inertiaEnd .ev { color: #047857; }
+        #log li.inertiaEnd.interrupted .ev { color: #c2410c; }
+        #log li.inertiaEnd.stopped .ev { color: #b91c1c; }
+        .note {
+            font-size: 12px;
+            color: var(--muted);
+            line-height: 1.6;
+            margin: 0;
+        }
+        .banner-off {
+            display: none;
+            background: #fee2e2;
+            color: #991b1b;
+            border-radius: 10px;
+            padding: 8px 10px;
+            font-size: 12.5px;
+            line-height: 1.5;
+        }
+        body.no-inertia .banner-off { display: block; }
+    </style>
+</head>
+
+<body>
+    <div class="page">
+        <header class="bar">
+            <h1>Gesto Inertia 触屏画布演示</h1>
+            <p class="sub">
+                按住画布中的色块拖动，松手时快速滑动（flick）即可滑行；虚线框是 inertia 的双轴边界（与 distX/distY 同一坐标系）。
+                滑行中再次按下会在当前位置自然接住。桌面浏览器请用 DevTools 设备工具栏模拟触屏，或直接在触屏设备上打开。
+            </p>
+            <div class="toolbar">
+                <label class="toggle">
+                    <input type="checkbox" id="inertiaToggle" checked>
+                    启用 inertia
+                </label>
+                <button id="resetBtn" type="button">重置视图</button>
+            </div>
+        </header>
+
+        <div class="layout">
+            <main id="stage" aria-label="inertia touch canvas">
+                <div id="origin"></div>
+                <div id="bounds">
+                    <span class="edge-tag l" id="tagLeft"></span>
+                    <span class="edge-tag r" id="tagRight"></span>
+                    <span class="edge-tag t" id="tagTop"></span>
+                    <span class="edge-tag b" id="tagBottom"></span>
+                </div>
+                <div id="block">
+                    <span class="dot"></span>
+                    <span>DRAG / FLICK</span>
+                    <small>触摸我</small>
+                </div>
+                <div id="hint">
+                    ① 拖动 → ② 快速松手滑行 → ③ 滑行中再按一次接住。静止抬手、touchcancel、鼠标与双指 pinch 都不会启动惯性。
+                </div>
+            </main>
+
+            <aside class="panel">
+                <div class="banner-off">当前为默认模式：未传入 <code>inertia</code>，松手即停（Gesto 原有行为）。</div>
+                <div class="status-row">
+                    <span class="pill" id="statusPill"><span class="led"></span><span id="statusText">空闲</span></span>
+                </div>
+                <div class="readouts">
+                    <div class="readout"><div class="k">distX (px)</div><div class="v" id="distX">0.0</div></div>
+                    <div class="readout"><div class="k">distY (px)</div><div class="v" id="distY">0.0</div></div>
+                    <div class="readout"><div class="k">velocityX (px/ms)</div><div class="v" id="velX">0.000</div></div>
+                    <div class="readout"><div class="k">velocityY (px/ms)</div><div class="v" id="velY">0.000</div></div>
+                    <div class="readout wide"><div class="k">最近事件 / reason</div><div class="v" id="lastEvent" style="font-size:13px;">—</div></div>
+                </div>
+                <p class="section-title">事件流</p>
+                <ul id="log"></ul>
+                <p class="note" id="configNote"></p>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Real production Gesto build + vendored runtime libs, bundled offline. -->
+    <script src="./gesto-inertia.bundle.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            var params = new URLSearchParams(location.search);
+            var useInertia = params.get('inertia') !== '0';
+            document.body.classList.toggle('no-inertia', !useInertia);
+
+            var stage = document.getElementById('stage');
+            var block = document.getElementById('block');
+            var boundsEl = document.getElementById('bounds');
+            var distXEl = document.getElementById('distX');
+            var distYEl = document.getElementById('distY');
+            var velXEl = document.getElementById('velX');
+            var velYEl = document.getElementById('velY');
+            var lastEventEl = document.getElementById('lastEvent');
+            var statusPill = document.getElementById('statusPill');
+            var statusText = document.getElementById('statusText');
+            var logEl = document.getElementById('log');
+            var configNote = document.getElementById('configNote');
+            var toggle = document.getElementById('inertiaToggle');
+            var resetBtn = document.getElementById('resetBtn');
+
+            toggle.checked = useInertia;
+            toggle.addEventListener('change', function () {
+                location.search = toggle.checked ? '' : '?inertia=0';
+            });
+            resetBtn.addEventListener('click', function () {
+                location.reload();
+            });
+
+            // Responsive bounds in the dist coordinate space: keep the block's
+            // center inside the dashed arena (and the block inside the stage).
+            var BLOCK_W = 112;
+            var BLOCK_H = 76;
+            var PAD = 14;
+            var MAX_X = 220;
+            var MAX_Y = 150;
+            var DECELERATION = 0.002;
+
+            function computeBounds() {
+                var cx = stage.clientWidth / 2;
+                var cy = stage.clientHeight / 2;
+                var availX = Math.max(40, cx - BLOCK_W / 2 - PAD);
+                var availY = Math.max(30, cy - BLOCK_H / 2 - PAD);
+                return {
+                    left: -Math.min(MAX_X, availX),
+                    right: Math.min(MAX_X, availX),
+                    top: -Math.min(MAX_Y, availY),
+                    bottom: Math.min(MAX_Y, availY),
+                };
+            }
+
+            var bounds = computeBounds();
+            boundsEl.style.width = (bounds.right - bounds.left) + 'px';
+            boundsEl.style.height = (bounds.bottom - bounds.top) + 'px';
+            boundsEl.style.transform = 'translate(' + bounds.left + 'px,' + bounds.top + 'px)';
+            document.getElementById('tagLeft').textContent = 'left ' + bounds.left;
+            document.getElementById('tagRight').textContent = 'right ' + bounds.right;
+            document.getElementById('tagTop').textContent = 'top ' + bounds.top;
+            document.getElementById('tagBottom').textContent = 'bottom ' + bounds.bottom;
+            configNote.textContent = useInertia
+                ? 'inertia = { bounds: {left:' + bounds.left + ', right:' + bounds.right +
+                  ', top:' + bounds.top + ', bottom:' + bounds.bottom + '}, deceleration: ' +
+                  DECELERATION + ' px/ms² }'
+                : '未启用 inertia：仅展示原有 drag / pinch 生命周期。';
+
+            var Gesto = window.Gesto;
+            if (!Gesto) {
+                logLine('error', 'Gesto bundle 未加载，请先运行 node task_support/bundle-demo.cjs');
+                return;
+            }
+
+            var logCount = 0;
+            function logLine(kind, text) {
+                var li = document.createElement('li');
+                li.className = kind;
+                li.innerHTML = '<span class="ev">' + kind + '</span> ' + text;
+                logEl.insertBefore(li, logEl.firstChild);
+                logCount++;
+                while (logEl.children.length > 9) {
+                    logEl.removeChild(logEl.lastChild);
+                }
+            }
+
+            function setStatus(mode, text) {
+                statusPill.className = 'pill ' + mode;
+                statusText.textContent = text;
+            }
+
+            function render(e) {
+                block.style.transform = 'translate(' + e.distX + 'px,' + e.distY + 'px)';
+                distXEl.textContent = e.distX.toFixed(1);
+                distYEl.textContent = e.distY.toFixed(1);
+                if (typeof e.velocityX === 'number') {
+                    velXEl.textContent = e.velocityX.toFixed(3);
+                    velYEl.textContent = e.velocityY.toFixed(3);
+                }
+            }
+
+            function clearBoundaryFlags() {
+                boundsEl.classList.remove('hit-x', 'hit-y');
+                ['tagLeft', 'tagRight'].forEach(function (id) {
+                    document.getElementById(id).classList.remove('active');
+                });
+                ['tagTop', 'tagBottom'].forEach(function (id) {
+                    document.getElementById(id).classList.remove('active');
+                });
+            }
+
+            function markBoundaries(e) {
+                var eps = 0.05;
+                var hitX = false;
+                var hitY = false;
+                if (Math.abs(e.distX - bounds.left) <= eps) {
+                    document.getElementById('tagLeft').classList.add('active');
+                    hitX = true;
+                }
+                if (Math.abs(e.distX - bounds.right) <= eps) {
+                    document.getElementById('tagRight').classList.add('active');
+                    hitX = true;
+                }
+                if (Math.abs(e.distY - bounds.top) <= eps) {
+                    document.getElementById('tagTop').classList.add('active');
+                    hitY = true;
+                }
+                if (Math.abs(e.distY - bounds.bottom) <= eps) {
+                    document.getElementById('tagBottom').classList.add('active');
+                    hitY = true;
+                }
+                boundsEl.classList.toggle('hit-x', hitX);
+                boundsEl.classList.toggle('hit-y', hitY);
+            }
+
+            var gestoOptions = {
+                container: window,
+                events: ['touch', 'mouse'],
+                pinchThreshold: Infinity,
+                preventClickEventOnDrag: true,
+            };
+            if (useInertia) {
+                gestoOptions.inertia = { bounds: bounds, deceleration: DECELERATION };
+            }
+
+            var gesto = new Gesto(stage, gestoOptions);
+
+            gesto.on('dragStart', function (e) {
+                setStatus('drag', '拖动中');
+                lastEventEl.textContent = 'dragStart dist=(' + e.distX.toFixed(1) + ',' + e.distY.toFixed(1) + ')';
+                logLine('dragStart', 'dist=(' + e.distX.toFixed(0) + ',' + e.distY.toFixed(0) + ')');
+                render(e);
+            });
+
+            gesto.on('drag', function (e) {
+                render(e);
+            });
+
+            gesto.on('dragEnd', function (e) {
+                setStatus('', useInertia ? '松手，等待惯性判定' : '已结束');
+                lastEventEl.textContent = 'dragEnd dist=(' + e.distX.toFixed(1) + ',' + e.distY.toFixed(1) +
+                    ') isDrag=' + e.isDrag;
+                logLine('dragEnd', 'dist=(' + e.distX.toFixed(0) + ',' + e.distY.toFixed(0) + ')');
+                velXEl.textContent = '0.000';
+                velYEl.textContent = '0.000';
+            });
+
+            gesto.on('pinchStart', function () {
+                logLine('pinchStart', '双指 pinch（该手势不启动 inertia）');
+            });
+            gesto.on('pinchEnd', function () {
+                logLine('pinchEnd', 'pinch 结束');
+            });
+
+            if (useInertia) {
+                gesto.on('inertiaStart', function (e) {
+                    clearBoundaryFlags();
+                    setStatus('inertia', '惯性滑行中');
+                    lastEventEl.textContent = 'inertiaStart v=(' +
+                        e.velocityX.toFixed(3) + ',' + e.velocityY.toFixed(3) + ')';
+                    logLine('inertiaStart', 'pos=(' + e.distX.toFixed(0) + ',' + e.distY.toFixed(0) +
+                        ') v=(' + e.velocityX.toFixed(2) + ',' + e.velocityY.toFixed(2) + ')');
+                    render(e);
+                });
+
+                gesto.on('inertia', function (e) {
+                    render(e);
+                    markBoundaries(e);
+                    lastEventEl.textContent = 'inertia Δ=(' + e.deltaX.toFixed(1) + ',' + e.deltaY.toFixed(1) +
+                        ') v=(' + e.velocityX.toFixed(3) + ',' + e.velocityY.toFixed(3) + ')';
+                });
+
+                gesto.on('inertiaEnd', function (e) {
+                    setStatus(e.reason === 'settled' ? 'settled' : (e.reason === 'interrupted' ? 'drag' : ''),
+                        'inertiaEnd: ' + e.reason);
+                    lastEventEl.textContent = 'inertiaEnd reason=' + e.reason +
+                        ' dist=(' + e.distX.toFixed(1) + ',' + e.distY.toFixed(1) + ')';
+                    logLine('inertiaEnd ' + e.reason, 'reason=' + e.reason +
+                        ' dist=(' + e.distX.toFixed(0) + ',' + e.distY.toFixed(0) + ')');
+                    render(e);
+                    if (e.reason === 'settled') {
+                        setStatus('settled', '自然停止 settled');
+                    } else if (e.reason === 'interrupted') {
+                        setStatus('drag', '已被新触摸接住 interrupted');
+                    } else {
+                        setStatus('', '已停止 stopped');
+                    }
+                });
+            }
+
+            window.addEventListener('resize', function () {
+                // Bounds are fixed at construction to match the tested contract;
+                // a resize only re-renders the arena frame for inspection.
+            });
+
+            logLine('info', useInertia
+                ? 'Gesto 已挂载（inertia 开启），在画布上滑动试试'
+                : 'Gesto 已挂载（inertia 关闭，默认行为）');
+        })();
+    </script>
+</body>
+
+</html>
