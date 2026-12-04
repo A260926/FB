@@ -164,6 +164,75 @@ export type RegisterField<FormValues = Record<string, any>> = <F extends keyof F
   config?: FieldConfig<FormValues[F]>
 ) => Unsubscribe;
 
+/**
+ * Result of a successful edit session commit.
+ */
+export interface EditCommitted<FormValues = Record<string, any>> {
+  status: "committed";
+  /** The complete, newly saved values of the underlying form. */
+  values: FormValues;
+}
+
+/**
+ * Result of a commit whose candidate values failed form-level or field-level
+ * validation. Nothing was written to the underlying form and the session
+ * remains open.
+ */
+export interface EditInvalid {
+  status: "invalid";
+  errors: ValidationErrors;
+}
+
+/**
+ * Result of a commit that was rejected because one or more of the paths that
+ * were actually edited had been changed on the underlying form since the
+ * session was opened. Nothing was written and the session remains open.
+ */
+export interface EditConflict {
+  status: "conflict";
+  /** The edited paths whose values changed on the underlying form. */
+  conflicts: string[];
+}
+
+/**
+ * Result of a commit that was cancelled, either by calling `cancel()` before
+ * committing or while the commit was in flight.
+ */
+export interface EditCancelled {
+  status: "cancelled";
+}
+
+export type EditCommitResult<FormValues = Record<string, any>> =
+  | EditCommitted<FormValues>
+  | EditInvalid
+  | EditConflict
+  | EditCancelled;
+
+/**
+ * A private, isolated editing session over a subset of a form's values.
+ *
+ * `form` supports the same field binding, subscription and validation APIs as
+ * the underlying form, but its values are a snapshot taken when the session
+ * was opened (plus the temporary edits made through the session). Nothing is
+ * written back until `commit()` succeeds.
+ */
+export interface EditSession<
+  FormValues = Record<string, any>,
+  InitialFormValues extends Partial<FormValues> = Partial<FormValues>
+> {
+  form: FormApi<FormValues, InitialFormValues>;
+  /**
+   * Validates the session's changed paths against the underlying form's
+   * current values and, if valid and conflict-free, writes them back.
+   */
+  commit: () => Promise<EditCommitResult<FormValues>>;
+  /**
+   * Closes the session immediately. Any in-flight commit resolves with
+   * `status: "cancelled"` and nothing is written.
+   */
+  cancel: () => void;
+}
+
 export interface InternalFieldState<FieldValue = any> {
   active: boolean;
   afterSubmit?: () => void;
@@ -229,6 +298,18 @@ export interface FormApi<
   InitialFormValues extends Partial<FormValues> = Partial<FormValues>
 > {
   batch: (fn: () => void) => void;
+  /**
+   * Opens an isolated edit session for the given field paths.
+   *
+   * The returned session's `form` behaves like a regular `FormApi` whose
+   * initial values are a snapshot of this form at the time `beginEdit()` was
+   * called. Changes made through that form are kept private until `commit()`
+   * succeeds; the main form's values, field metadata, subscribers and
+   * `onSubmit` never observe the temporary values.
+   *
+   * The same form can only have one active edit session at a time.
+   */
+  beginEdit: (names: readonly string[]) => EditSession<FormValues, InitialFormValues>;
   blur: (name: keyof FormValues) => void;
   change: <F extends keyof FormValues>(name: F, value?: FormValues[F]) => void;
   destroyOnUnregister: boolean;

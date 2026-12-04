@@ -1,5 +1,6 @@
 import getIn from "./structure/getIn";
 import setIn from "./structure/setIn";
+import toPath from "./structure/toPath";
 import publishFieldState from "./publishFieldState";
 import filterFieldState from "./filterFieldState";
 import filterFormState from "./filterFormState";
@@ -10,6 +11,8 @@ import {
   ChangeValue,
   Config,
   ConfigKey,
+  EditSession,
+  EditCommitResult,
   FieldConfig,
   FieldState,
   FieldSubscriber,
@@ -30,6 +33,7 @@ import {
   StateFilter,
   AnyObject,
   DebugFunction,
+  ValidationErrors,
 } from "./types";
 import { FORM_ERROR, ARRAY_ERROR } from "./constants";
 export { version } from "./version";
@@ -71,6 +75,51 @@ const hasAnyError = (errors: AnyObject): boolean => {
 
     return typeof value !== "undefined";
   });
+};
+
+/**
+ * Produces a deep copy of plain objects/arrays. Nonplain values (dates,
+ * functions, class instances, etc.) are preserved by reference. Used to keep
+ * an edit session's temporary values from sharing mutable state with the
+ * underlying form.
+ */
+const deepClone = (value: any, seen: Map<any, any> = new Map()): any => {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+  if (value instanceof RegExp) {
+    return value;
+  }
+  if (seen.has(value)) {
+    return seen.get(value);
+  }
+  if (Array.isArray(value)) {
+    const copy: any[] = [];
+    seen.set(value, copy);
+    value.forEach((item, index) => {
+      copy[index] = deepClone(item, seen);
+    });
+    // Preserve non-index properties such as ARRAY_ERROR.
+    Object.keys(value).forEach((key) => {
+      if (isNaN(Number(key))) {
+        copy[key] = deepClone((value as any)[key], seen);
+      }
+    });
+    return copy;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return value;
+  }
+  const copy: AnyObject = Object.create(prototype);
+  seen.set(value, copy);
+  Object.keys(value).forEach((key) => {
+    copy[key] = deepClone(value[key], seen);
+  });
+  return copy;
 };
 
 function convertToExternalFormState<
@@ -214,6 +263,16 @@ function createForm<
   let preventNotificationWhileValidationPaused = false;
   let nextAsyncValidationKey = 0;
   let nextFieldInstanceId = 0;
+  // Monotonic counter bumped whenever the form's values change. Used by edit
+  // sessions to detect external changes that happened while a commit's
+  // asynchronous validation was in flight.
+  let valuesVersion = 0;
+  const bumpValuesVersion = () => {
+    valuesVersion++;
+  };
+  // The single active edit session, if any. Only one session may be open at a
+  // time; nested sessions are not supported.
+  let activeEditSession: { close: () => void; token?: object } | undefined;
   const asyncValidationPromises: { [key: number]: Promise<any> } = {};
   const pendingAsyncCallbacks: (() => void)[] = [];
   let asyncCallbacksScheduled = false;
@@ -248,6 +307,7 @@ function createForm<
     const before = getIn(state.formState.values as object, name);
     const after = mutate(before);
     state.formState.values = (setIn(state.formState.values as object, name, after) || {}) as FormValues;
+    bumpValuesVersion();
   };
   const renameField: RenameField<FormValues, InitialFormValues> = (state, from, to) => {
     if (state.fields[from]) {
@@ -272,6 +332,7 @@ function createForm<
         (setIn(state.formState.values as object, from, undefined) || {}) as FormValues;
       state.formState.values = (setIn(state.formState.values as object, to, value) || {}) as FormValues;
       delete state.lastFormState;
+      bumpValuesVersion();
     }
   };
 
@@ -775,6 +836,401 @@ function createForm<
       notifyFormListeners();
     },
 
+    beginEdit: (
+      names: readonly string[],
+    ): EditSession<FormValues, InitialFormValues> => {
+      if (activeEditSession) {
+        throw new Error(
+          "An edit session is already active on this form. Nested edit sessions are not supported.",
+        );
+      }
+      if (!Array.isArray(names)) {
+        throw new Error("beginEdit() expects an array of field paths.");
+      }
+
+      const paths = names.map((name) => String(name));
+      paths.forEach((name, index) => {
+        const nameSegments = toPath(name);
+        paths.forEach((other, otherIndex) => {
+          if (index === otherIndex) {
+            return;
+          }
+          if (other === name) {
+            throw new Error(`Duplicate edit path "${name}".`);
+          }
+          const otherSegments = toPath(other);
+          if (
+            otherSegments.length > nameSegments.length &&
+            nameSegments.every((segment, i) => otherSegments[i] === segment)
+          ) {
+            throw new Error(
+              `Edit path "${other}" is nested within "${name}". Edit paths must not contain one another.`,
+            );
+          }
+        });
+      });
+
+      // A shallow snapshot that keeps the main form's object identities, so
+      // conflict detection can compare values with Object.is.
+      const openValues = {
+        ...(state.formState.values as object),
+      } as FormValues;
+      // A deep copy seeds the private form; temporary edits can therefore
+      // never mutate data still referenced by the main form.
+      const privateInitialValues = deepClone(openValues) as InitialFormValues;
+
+      const token = {};
+      let closed = false;
+      let editVersion = 0;
+      let pendingResolve:
+        | ((result: EditCommitResult<FormValues>) => void)
+        | undefined;
+
+      // Paths whose values were actually changed through this session.
+      const modifiedPaths = new Set<string>();
+
+      const closeSession = () => {
+        closed = true;
+        if (activeEditSession && (activeEditSession as any).token === token) {
+          activeEditSession = undefined;
+        }
+      };
+
+      const assertOpen = () => {
+        if (closed) {
+          throw new Error("This edit session has been closed.");
+        }
+      };
+
+      // The editable path that contains `name`, if any. `names` are mutually
+      // exclusive, so at most one path can match.
+      const editablePathFor = (name: string): string | undefined => {
+        if (typeof name !== "string" || !name.length) {
+          return undefined;
+        }
+        const segments = toPath(name);
+        return paths.find((path) => {
+          const pathSegments = toPath(path);
+          return (
+            pathSegments.length <= segments.length &&
+            pathSegments.every((segment, i) => segments[i] === segment)
+          );
+        });
+      };
+
+      // A private form isolates temporary values, field metadata,
+      // subscriptions, validation and notification from the main form.
+      const sessionForm = createForm<FormValues, InitialFormValues>({
+        initialValues: privateInitialValues,
+        validate,
+        onSubmit: () => undefined,
+        callbackScheduler,
+      });
+
+      // Restrict edits to the declared paths and remember which ones were
+      // actually modified. The actual field name is recorded (not merely the
+      // declared root path) so that commits preserve external changes to
+      // sibling paths inside the same editable subtree.
+      const originalChange = sessionForm.change;
+      const guardedChange = (name: any, value?: any) => {
+        assertOpen();
+        const path = editablePathFor(name as string);
+        if (!path) {
+          throw new Error(
+            `Field "${String(
+              name,
+            )}" cannot be edited in this session. Editable paths: ${paths.join(", ")}.`,
+          );
+        }
+        const before = sessionForm.getState().values;
+        originalChange(name, value);
+        const after = sessionForm.getState().values;
+        if (after !== before) {
+          modifiedPaths.add(String(name));
+          editVersion++;
+        }
+      };
+      (sessionForm as any).change = guardedChange;
+
+      // Field bindings must honour the same path restriction: a field's
+      // `change` handler is otherwise bound to the private form's internal
+      // (unguarded) `change`.
+      const patchFieldState = (
+        fieldState: FieldState | undefined,
+        name: string,
+      ) =>
+        fieldState
+          ? Object.assign({}, fieldState, {
+              change: (value: any) => guardedChange(name, value),
+            })
+          : fieldState;
+      const originalRegisterField = sessionForm.registerField;
+      (sessionForm as any).registerField = (
+        name: any,
+        subscriber: any,
+        subscription: any,
+        fieldConfig?: any,
+      ) =>
+        originalRegisterField(
+          name,
+          (fieldState: FieldState) =>
+            subscriber(patchFieldState(fieldState, name as string)),
+          subscription,
+          fieldConfig,
+        );
+
+      const originalGetFieldState = sessionForm.getFieldState;
+      (sessionForm as any).getFieldState = (name: any) =>
+        patchFieldState(originalGetFieldState(name), name as string);
+
+      const originalGetFieldSnapshot = sessionForm.getFieldSnapshot;
+      (sessionForm as any).getFieldSnapshot = (name: any) =>
+        patchFieldState(originalGetFieldSnapshot(name), name as string);
+
+      // APIs that would replace or add values without going through `change()`
+      // are not usable inside a session.
+      const unsupported = (apiName: string) => () => {
+        throw new Error(
+          `${apiName}() is not supported on an edit session form.`,
+        );
+      };
+      (sessionForm as any).initialize = unsupported("initialize");
+      (sessionForm as any).reset = unsupported("reset");
+      (sessionForm as any).restart = unsupported("restart");
+      (sessionForm as any).beginEdit = unsupported("beginEdit");
+      (sessionForm as any).submit = unsupported("submit");
+
+      const getSessionValues = () => sessionForm.getState().values;
+
+      // Field validators registered on the main form are reused for commit
+      // validation, so callers never need to duplicate rules.
+      const collectFieldValidators = () => {
+        const result: {
+          name: string;
+          validator: (value: any, allValues: object, meta?: FieldState) => any;
+        }[] = [];
+        Object.keys(state.fields).forEach((name) => {
+          getValidators(state.fields[name]).forEach((validator) => {
+            result.push({ name, validator });
+          });
+        });
+        return result;
+      };
+
+      const validateCandidate = async (
+        candidate: FormValues,
+      ): Promise<ValidationErrors> => {
+        let formErrors: AnyObject = {};
+        if (validate) {
+          const result = validate({ ...(candidate as object) } as FormValues);
+          const resolved = isPromise(result) ? await result : result;
+          if (resolved && typeof resolved === "object") {
+            formErrors = { ...(resolved as AnyObject) };
+          }
+        }
+
+        const fieldErrors: Record<string, any> = {};
+        const validators = collectFieldValidators();
+        await Promise.all(
+          validators.map(({ name, validator }) => {
+            const field = state.fields[name];
+            const meta =
+              field && (validator.length === 0 || validator.length === 3)
+                ? publishFieldState(
+                    {
+                      ...state.formState,
+                      values: candidate,
+                      errors: formErrors,
+                    } as InternalFormState<FormValues>,
+                    field,
+                  )
+                : undefined;
+            const errorOrPromise = validator(
+              getIn(candidate as object, name),
+              candidate as object,
+              meta,
+            );
+            return Promise.resolve(errorOrPromise).then((error: any) => {
+              if (error !== undefined && !(name in fieldErrors)) {
+                fieldErrors[name] = error;
+              }
+            });
+          }),
+        );
+
+        let errors = formErrors;
+        Object.keys(fieldErrors).forEach((name) => {
+          errors = (setIn(errors, name, fieldErrors[name]) || {}) as AnyObject;
+        });
+        return Object.keys(errors).length ? errors : undefined;
+      };
+
+      const activeChangedPaths = () => Array.from(modifiedPaths);
+
+      const findConflicts = (
+        mainValues: FormValues,
+        changedPaths: string[],
+      ): string[] =>
+        changedPaths.filter(
+          (path) =>
+            !Object.is(
+              getIn(mainValues as object, path),
+              getIn(openValues as object, path),
+            ),
+        );
+
+      const buildCandidate = (
+        mainValues: FormValues,
+        changedPaths: string[],
+      ): FormValues => {
+        const sessionValues = getSessionValues();
+        let candidate = { ...(mainValues as object) } as FormValues;
+        changedPaths.forEach((path) => {
+          candidate = (setIn(
+            candidate as object,
+            path,
+            getIn(sessionValues as object, path),
+          ) || {}) as FormValues;
+        });
+        return candidate;
+      };
+
+      const applyCandidate = (
+        candidate: FormValues,
+        changedPaths: string[],
+      ) => {
+        // A batch defers notification so form subscribers observe exactly one
+        // notification containing the complete new values.
+        api.batch(() => {
+          changedPaths.forEach((path) => {
+            api.change(
+              path as keyof FormValues,
+              getIn(candidate as object, path),
+            );
+          });
+        });
+      };
+
+      const settle = (result: EditCommitResult<FormValues>) => {
+        const resolve = pendingResolve;
+        if (!resolve) {
+          return;
+        }
+        pendingResolve = undefined;
+        resolve(result);
+      };
+
+      const runCommit = async () => {
+        while (pendingResolve && !closed) {
+          const startEditVersion = editVersion;
+          const startValuesVersion = valuesVersion;
+          const startMainValues = state.formState.values;
+          const changedPaths = activeChangedPaths();
+
+          // Compare against the main form's latest values on every attempt.
+          const mainValues = state.formState.values;
+          const conflicts = findConflicts(mainValues, changedPaths);
+          if (conflicts.length) {
+            // Nothing is written; the session stays open.
+            settle({ status: "conflict", conflicts });
+            return;
+          }
+
+          const candidate = buildCandidate(mainValues, changedPaths);
+
+          let errors: ValidationErrors;
+          try {
+            errors = await validateCandidate(candidate);
+          } catch (error) {
+            if (closed || !pendingResolve) {
+              return;
+            }
+            // A rejected validation must not touch the main form or a future
+            // session. The session stays open so the user can retry.
+            settle({ status: "invalid", errors: undefined });
+            return;
+          }
+
+          if (closed || !pendingResolve) {
+            return;
+          }
+
+          // The user edited again, or the main form's values were replaced,
+          // while validation was in flight: the previous result is stale, so
+          // recompute conflicts and validate the newest candidate.
+          if (
+            editVersion !== startEditVersion ||
+            valuesVersion !== startValuesVersion ||
+            state.formState.values !== startMainValues
+          ) {
+            continue;
+          }
+
+          if (errors && hasAnyError(errors)) {
+            settle({ status: "invalid", errors });
+            return;
+          }
+
+          // One last conflict check against the very latest main values.
+          const latestConflicts = findConflicts(
+            state.formState.values,
+            changedPaths,
+          );
+          if (latestConflicts.length) {
+            settle({ status: "conflict", conflicts: latestConflicts });
+            return;
+          }
+
+          applyCandidate(
+            buildCandidate(state.formState.values, changedPaths),
+            changedPaths,
+          );
+          const committedValues = {
+            ...(state.formState.values as object),
+          } as FormValues;
+
+          // Success closes the session before resolving.
+          closeSession();
+          settle({ status: "committed", values: committedValues });
+          return;
+        }
+      };
+
+      const commit = (): Promise<EditCommitResult<FormValues>> => {
+        if (closed) {
+          // A closed session must never write to the main form.
+          return Promise.resolve({ status: "cancelled" });
+        }
+        if (pendingResolve) {
+          throw new Error(
+            "A commit is already in progress for this edit session.",
+          );
+        }
+        return new Promise<EditCommitResult<FormValues>>((resolve) => {
+          pendingResolve = resolve;
+          runCommit().catch(() => {
+            settle({ status: "invalid", errors: undefined });
+          });
+        });
+      };
+
+      const cancel = () => {
+        const resolve = pendingResolve;
+        pendingResolve = undefined;
+        closeSession();
+        if (resolve) {
+          resolve({ status: "cancelled" });
+        }
+      };
+
+      activeEditSession = { close: cancel, token };
+
+      return {
+        form: sessionForm,
+        commit,
+        cancel,
+      };
+    },
     blur: (name: keyof FormValues) => {
       const { fields, formState } = state;
       const previous = fields[name as string];
@@ -896,6 +1352,7 @@ function createForm<
         formState.values =
           ((setIn(formState.values as object, key, savedDirtyValues[key]) as unknown) as FormValues) || ({} as FormValues);
       });
+      bumpValuesVersion();
       // Recalculate modified flag for all fields based on new initialValues
       Object.keys(safeFields).forEach((key) => {
         const field = safeFields[key];
@@ -1016,6 +1473,7 @@ function createForm<
             name as string,
             fieldConfig.initialValue,
           ) || {}) as FormValues;
+          bumpValuesVersion();
           runValidation(undefined, notify);
         } else if (
           // Fix #988: Update initialValue when field's initialValue prop changes
@@ -1046,6 +1504,7 @@ function createForm<
             name as string,
             fieldConfig.defaultValue,
           ) || {}) as FormValues;
+          bumpValuesVersion();
         }
       }
 
@@ -1086,6 +1545,7 @@ function createForm<
           if (destroyOnUnregister && !ignoreUnregister) {
             state.formState.values =
               (setIn(state.formState.values as object, name as string, undefined, true) as FormValues) || ({} as FormValues);
+            bumpValuesVersion();
           }
         }
         if (!silent) {
