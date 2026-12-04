@@ -85,9 +85,29 @@ func (r *Response) Write(b []byte) (n int, err error) {
 // buffered data to the client.
 // See [http.Flusher](https://golang.org/pkg/net/http/#Flusher)
 func (r *Response) Flush() {
+	err := r.FlushError()
+	if err == nil {
+		return
+	}
+	if errors.Is(err, http.ErrNotSupported) {
+		panic(fmt.Errorf("echo: response writer %T does not support flushing (http.Flusher interface)", r.ResponseWriter))
+	}
+	// Keep the historical Flush contract: transport errors are not surfaced.
+	// Callers that need them should use http.NewResponseController(r).Flush(),
+	// which resolves to FlushError.
+}
+
+// FlushError flushes buffered data to the client and returns any transport
+// error the underlying writer reports. It is the error-returning counterpart of
+// Flush and is picked up automatically by http.NewResponseController.
+//
+// Flushing before the response is committed sends the pending status first,
+// exactly like Flush does. An error wrapping http.ErrNotSupported is returned
+// (rather than panicked) when the wrapped response writer cannot be flushed.
+func (r *Response) FlushError() error {
 	if !r.Committed {
 		if !supportsFlush(r.ResponseWriter) {
-			panic(fmt.Errorf("echo: response writer %T does not support flushing (http.Flusher interface)", r.ResponseWriter))
+			return fmt.Errorf("echo: response writer %T does not support flushing (http.Flusher interface): %w", r.ResponseWriter, http.ErrNotSupported)
 		}
 		// Flushing sends the headers, so commit them the same way Write does.
 		if r.Status == 0 {
@@ -95,10 +115,7 @@ func (r *Response) Flush() {
 		}
 		r.WriteHeader(r.Status)
 	}
-	err := http.NewResponseController(r.ResponseWriter).Flush()
-	if err != nil && errors.Is(err, http.ErrNotSupported) {
-		panic(fmt.Errorf("echo: response writer %T does not support flushing (http.Flusher interface)", r.ResponseWriter))
-	}
+	return http.NewResponseController(r.ResponseWriter).Flush()
 }
 
 // Hijack implements the http.Hijacker interface to allow an HTTP handler to
@@ -240,6 +257,11 @@ type headResponseWriter struct {
 	status      int
 	wroteStatus bool
 	bodyBytes   int64
+	// suppressDerivedContentLength skips the Content-Length that commit() would
+	// otherwise derive from bodyBytes. Streamed responses set it because their
+	// fragments are not produced for HEAD requests, so a length computed from
+	// the shell alone would advertise a fabricated full-page size.
+	suppressDerivedContentLength bool
 }
 
 func (w *headResponseWriter) Header() http.Header {
@@ -284,7 +306,8 @@ func (w *headResponseWriter) Unwrap() http.ResponseWriter {
 
 func (w *headResponseWriter) commit() {
 	dst := w.rw.Header()
-	if w.wroteStatus &&
+	if !w.suppressDerivedContentLength &&
+		w.wroteStatus &&
 		dst.Get(HeaderContentLength) == "" &&
 		dst.Get("Transfer-Encoding") == "" &&
 		!statusMustNotHaveBody(w.status) {
