@@ -59,6 +59,41 @@
   cursor: crosshair;
   z-index: 1;
   margin-bottom: 5px;
+  /* The circle itself stays the drag hit area; labels are positioned outside
+     this box and never receive pointer events. */
+  flex: 0 0 auto;
+}
+
+/* Keyed port labels rendered by setNodePorts. They sit beside the port circle,
+   are plain text and must never cover the 20x20 drag hit zone. */
+.drawflow .drawflow-node .input .port-label,
+.drawflow .drawflow-node .output .port-label {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  font-size: 12px;
+  line-height: 1.2;
+  font-family: inherit;
+  font-weight: 600;
+  color: #1f2937;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+  z-index: 2;
+}
+
+.drawflow .drawflow-node .input .port-label {
+  left: 26px;
+  text-align: left;
+}
+
+.drawflow .drawflow-node .output .port-label {
+  right: 26px;
+  text-align: right;
 }
 
 .drawflow .drawflow-node .input {

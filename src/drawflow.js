@@ -1,3 +1,20 @@
+/* Attach the stable key and the plain-text label of a keyed port to its DOM
+   element. The label is a non-interactive child so it can never become the
+   drag target or cover the port circle's hit area. */
+function applyPortKeyAndLabel(portEl, portData) {
+  if (!portData || typeof portData.key !== 'string' || portData.key.length === 0) {
+    return;
+  }
+  portEl.setAttribute('data-port-key', portData.key);
+  let labelEl = portEl.querySelector('.port-label');
+  if (!labelEl) {
+    labelEl = document.createElement('span');
+    labelEl.classList.add('port-label');
+    portEl.appendChild(labelEl);
+  }
+  labelEl.textContent = portData.label === null || portData.label === undefined ? '' : String(portData.label);
+}
+
 export default class Drawflow {
   constructor(container, render = null, parent = null) {
     this.events = {};
@@ -1331,6 +1348,7 @@ export default class Drawflow {
       const input = document.createElement('div');
       input.classList.add("input");
       input.classList.add(input_item);
+      applyPortKeyAndLabel(input, dataNode.inputs[input_item]);
       inputs.appendChild(input);
       Object.keys(dataNode.inputs[input_item].connections).map(function(output_item, index) {
 
@@ -1351,10 +1369,12 @@ export default class Drawflow {
       });
     });
 
-    for(var x = 0; x < Object.keys(dataNode.outputs).length; x++) {
+    const importOutputKeys = Object.keys(dataNode.outputs);
+    for(var x = 0; x < importOutputKeys.length; x++) {
       const output = document.createElement('div');
       output.classList.add("output");
       output.classList.add("output_"+(x+1));
+      applyPortKeyAndLabel(output, dataNode.outputs[importOutputKeys[x]]);
       outputs.appendChild(output);
     }
 
@@ -1569,6 +1589,449 @@ export default class Drawflow {
 
     }
     this.drawflow.drawflow[moduleName].data[id].outputs["output_"+(numOutputs+1)] = { "connections": []};
+  }
+
+  /**
+   * Reconfigure a node's ports with stable keys and display labels.
+   *
+   * @param {string|number} nodeId target node id
+   * @param {{inputs: Array<{key:string, label:*}>, outputs: Array<{key:string, label:*}>}} ports
+   *        Both arrays are ordered by display order. `key` is a non-empty
+   *        unique string within one side and is the stable identity used for
+   *        keep/move/add/remove reconciliation. The positional serials
+   *        input_N/output_N are always renumbered consecutively in the new
+   *        order and stay available for page code and connections.
+   * @returns {{ok:boolean, reason:string|null}}
+   */
+  setNodePorts(nodeId, ports) {
+    const shapeError = this._validateKeyedPortsPayload(ports);
+    if (shapeError) {
+      return { ok: false, reason: shapeError };
+    }
+    const id = String(nodeId);
+    const location = this._findNodeLocation(id);
+    if (!location) {
+      return { ok: false, reason: 'node-not-found' };
+    }
+    const moduleName = location.module;
+    const node = this.drawflow.drawflow[moduleName].data[id];
+
+    // Plan both sides before touching anything so a rejection leaves the
+    // graph and the rendered view completely untouched.
+    const planInputs = this._planPortSide(node.inputs, ports.inputs, 'input');
+    if (planInputs.error) {
+      return { ok: false, reason: planInputs.error };
+    }
+    const planOutputs = this._planPortSide(node.outputs, ports.outputs, 'output');
+    if (planOutputs.error) {
+      return { ok: false, reason: planOutputs.error };
+    }
+
+    const visible = this.module === moduleName;
+
+    // A temporary line dragged out of one of this node's output ports would
+    // otherwise be released against stale serials. Cancel it first.
+    this._cancelConnectionDragForNode(id);
+
+    // Remove only the connections owned by deleted ports. Removals run with
+    // the current serial classes so the original connectionRemoved event and
+    // SVG removal path are used; a self-connection whose two ends are both
+    // deleted is queued once.
+    const removalJobs = [];
+    const seenRemovals = new Set();
+    const queueRemoval = (outId, inId, outClass, inClass) => {
+      const signature = outId + '|' + inId + '|' + outClass + '|' + inClass;
+      if (seenRemovals.has(signature)) {
+        return;
+      }
+      seenRemovals.add(signature);
+      removalJobs.push({ outId: String(outId), inId: String(inId), outClass, inClass });
+    };
+    planOutputs.deleted.forEach((entry) => {
+      entry.port.connections.forEach((record) => {
+        queueRemoval(id, record.node, entry.serial, record.output);
+      });
+    });
+    planInputs.deleted.forEach((entry) => {
+      entry.port.connections.forEach((record) => {
+        queueRemoval(record.node, id, record.input, entry.serial);
+      });
+    });
+    removalJobs.forEach((job) => {
+      this.removeSingleConnection(job.outId, job.inId, job.outClass, job.inClass);
+    });
+
+    // If the selected line belonged to a removed port, drop the stale
+    // selection reference. Retained selected lines keep their path element.
+    if (this.connection_selected && this.connection_selected.parentElement) {
+      const selectedSvg = this.connection_selected.parentElement;
+      if (!selectedSvg.isConnected || !this.precanvas.contains(selectedSvg)) {
+        this.connection_selected = null;
+      }
+    }
+
+    const beforeMapping = {
+      inputs: planInputs.oldEntries.map((entry) => ({
+        serial: entry.serial,
+        key: typeof entry.port.key === 'string' ? entry.port.key : null,
+        label: entry.port.label === undefined ? null : entry.port.label
+      })),
+      outputs: planOutputs.oldEntries.map((entry) => ({
+        serial: entry.serial,
+        key: typeof entry.port.key === 'string' ? entry.port.key : null,
+        label: entry.port.label === undefined ? null : entry.port.label
+      }))
+    };
+
+    // Rebuild the positional maps in display order. Retained port objects are
+    // reused whole, so their connection records and reroute points travel
+    // with the logical port instead of being recreated.
+    const nextInputs = {};
+    const nextOutputs = {};
+    planInputs.items.forEach((item) => {
+      const port = item.entry ? item.entry.port : { connections: [] };
+      port.key = item.key;
+      port.label = item.label;
+      nextInputs[item.serial] = port;
+    });
+    planOutputs.items.forEach((item) => {
+      const port = item.entry ? item.entry.port : { connections: [] };
+      port.key = item.key;
+      port.label = item.label;
+      nextOutputs[item.serial] = port;
+    });
+    node.inputs = nextInputs;
+    node.outputs = nextOutputs;
+
+    // Rewrite the endpoint serial references held by every counterpart
+    // record in this module (connections never cross modules). This also
+    // fixes both ends of self-connections on the updated node.
+    this._rewritePortSerialReferences(moduleName, id, planInputs.rename, planOutputs.rename);
+
+    if (visible && this.precanvas) {
+      // Reuse and reorder the existing port DOM nodes; never rebuild the
+      // node, so listeners attached to ports and the selected line survive.
+      this._renderKeyedPorts(id, planInputs, 'input');
+      this._renderKeyedPorts(id, planOutputs, 'output');
+      // Rename connection SVG classes in one canonical pass after the model
+      // and port classes are final; no class-based lookup happens midway.
+      this._renameConnectionClassesForNode(id, planInputs.rename, planOutputs.rename);
+      this.updateConnectionNodes('node-' + id);
+    }
+
+    const payload = {
+      nodeId: id,
+      module: moduleName,
+      inputs: this._buildPortMappingPayload(beforeMapping.inputs, planInputs),
+      outputs: this._buildPortMappingPayload(beforeMapping.outputs, planOutputs)
+    };
+    this.dispatch('nodePortsChanged', payload);
+
+    return { ok: true, reason: 'ok' };
+  }
+
+  _validateKeyedPortsPayload(ports) {
+    if (ports === null || typeof ports !== 'object' || Array.isArray(ports)) {
+      return 'ports-payload-invalid';
+    }
+    const inputsError = this._validateKeyedPortList(ports.inputs);
+    if (inputsError) {
+      return inputsError;
+    }
+    const outputsError = this._validateKeyedPortList(ports.outputs);
+    if (outputsError) {
+      return outputsError;
+    }
+    return null;
+  }
+
+  _validateKeyedPortList(list) {
+    if (!Array.isArray(list)) {
+      return 'ports-list-not-array';
+    }
+    const seenKeys = new Set();
+    for (const item of list) {
+      if (item === null || typeof item !== 'object') {
+        return 'port-item-invalid';
+      }
+      if (typeof item.key !== 'string' || item.key.length === 0) {
+        return 'port-key-empty';
+      }
+      if (seenKeys.has(item.key)) {
+        return 'port-key-duplicate';
+      }
+      seenKeys.add(item.key);
+    }
+    return null;
+  }
+
+  _findNodeLocation(id) {
+    const modules = this.drawflow.drawflow;
+    const moduleNames = Object.keys(modules);
+    for (let i = 0; i < moduleNames.length; i++) {
+      const moduleName = moduleNames[i];
+      const moduleData = modules[moduleName];
+      if (moduleData && moduleData.data && Object.prototype.hasOwnProperty.call(moduleData.data, id)) {
+        return { module: moduleName };
+      }
+    }
+    return null;
+  }
+
+  /*
+   * Build the reconciliation plan for one side.
+   * - Legacy side (no port carries a key yet, i.e. the first setNodePorts
+   *   call): existing ports adopt the key at the same display position;
+   *   requested items beyond the current count are added; a shorter list is
+   *   rejected by the caller before any mutation.
+   * - Keyed side: keys decide keep / move / add / delete.
+   */
+  _planPortSide(oldMap, newItems, prefix) {
+    const oldEntries = Object.keys(oldMap).map((serial) => ({ serial, port: oldMap[serial] }));
+    const allKeyed = oldEntries.length > 0 && oldEntries.every((entry) =>
+      typeof entry.port.key === 'string' && entry.port.key.length > 0);
+
+    const items = [];
+    const rename = new Map();
+    const deleted = [];
+
+    if (!allKeyed) {
+      if (newItems.length < oldEntries.length) {
+        return { error: 'ports-list-shorter-than-existing' };
+      }
+      oldEntries.forEach((entry, index) => {
+        const serial = prefix + '_' + (index + 1);
+        rename.set(entry.serial, serial);
+        items.push({
+          serial,
+          key: newItems[index].key,
+          label: newItems[index].label,
+          entry
+        });
+      });
+      for (let index = oldEntries.length; index < newItems.length; index++) {
+        items.push({
+          serial: prefix + '_' + (index + 1),
+          key: newItems[index].key,
+          label: newItems[index].label,
+          entry: null
+        });
+      }
+      return { mode: 'positional', oldEntries, items, rename, deleted };
+    }
+
+    const oldByKey = new Map(oldEntries.map((entry) => [entry.port.key, entry]));
+    const retainedSerials = new Set();
+    newItems.forEach((item, index) => {
+      const serial = prefix + '_' + (index + 1);
+      const entry = oldByKey.get(item.key) || null;
+      if (entry) {
+        retainedSerials.add(entry.serial);
+        rename.set(entry.serial, serial);
+      }
+      items.push({ serial, key: item.key, label: item.label, entry });
+    });
+    oldEntries.forEach((entry) => {
+      if (!retainedSerials.has(entry.serial)) {
+        deleted.push(entry);
+      }
+    });
+    return { mode: 'keyed', oldEntries, items, rename, deleted };
+  }
+
+  _rewritePortSerialReferences(moduleName, nodeId, renameInputs, renameOutputs) {
+    const moduleData = this.drawflow.drawflow[moduleName].data;
+    Object.keys(moduleData).forEach((otherId) => {
+      const otherNode = moduleData[otherId];
+      if (!otherNode || !otherNode.outputs || !otherNode.inputs) {
+        return;
+      }
+      // Output-side records hold the target INPUT serial in `output`.
+      Object.keys(otherNode.outputs).forEach((outSerial) => {
+        const port = otherNode.outputs[outSerial];
+        if (!port || !Array.isArray(port.connections)) {
+          return;
+        }
+        port.connections.forEach((record) => {
+          if (String(record.node) === nodeId && renameInputs.has(record.output)) {
+            record.output = renameInputs.get(record.output);
+          }
+        });
+      });
+      // Input-side records hold the source OUTPUT serial in `input`.
+      Object.keys(otherNode.inputs).forEach((inSerial) => {
+        const port = otherNode.inputs[inSerial];
+        if (!port || !Array.isArray(port.connections)) {
+          return;
+        }
+        port.connections.forEach((record) => {
+          if (String(record.node) === nodeId && renameOutputs.has(record.input)) {
+            record.input = renameOutputs.get(record.input);
+          }
+        });
+      });
+    });
+  }
+
+  _renderKeyedPorts(nodeId, plan, prefix) {
+    const nodeEl = this.container.querySelector('#node-' + nodeId);
+    if (!nodeEl) {
+      // Node lives in a non-current module: the model was updated and the
+      // ports render on the next changeModule/import.
+      return;
+    }
+    const listEl = nodeEl.querySelector('.' + prefix + 's');
+    if (!listEl) {
+      return;
+    }
+
+    const oldDomBySerial = new Map();
+    const oldDomByKey = new Map();
+    Array.from(listEl.children).forEach((portEl) => {
+      if (portEl.classList && portEl.classList.contains(prefix)) {
+        const serial = portEl.classList[1];
+        if (serial) {
+          oldDomBySerial.set(serial, portEl);
+        }
+        const key = portEl.getAttribute('data-port-key');
+        if (key) {
+          oldDomByKey.set(key, portEl);
+        }
+      }
+    });
+
+    plan.deleted.forEach((entry) => {
+      const portEl = oldDomBySerial.get(entry.serial) ||
+        (typeof entry.port.key === 'string' ? oldDomByKey.get(entry.port.key) : null);
+      if (portEl) {
+        portEl.remove();
+      }
+      oldDomBySerial.delete(entry.serial);
+      if (typeof entry.port.key === 'string') {
+        oldDomByKey.delete(entry.port.key);
+      }
+    });
+
+    const serialToken = new RegExp('^' + prefix + '_\\d+$');
+    plan.items.forEach((item) => {
+      let portEl = item.entry
+        ? (oldDomBySerial.get(item.entry.serial) || oldDomByKey.get(item.key))
+        : oldDomByKey.get(item.key);
+      if (!portEl) {
+        portEl = document.createElement('div');
+        portEl.classList.add(prefix);
+      }
+      // Normalize to exactly one consecutive positional serial class.
+      Array.from(portEl.classList).forEach((token) => {
+        if (serialToken.test(token)) {
+          portEl.classList.remove(token);
+        }
+      });
+      portEl.classList.add(item.serial);
+      portEl.setAttribute('data-port-key', item.key);
+      applyPortKeyAndLabel(portEl, { key: item.key, label: item.label });
+      // Appending in display order moves retained nodes without recreating
+      // them, preserving any listeners attached directly to the port.
+      listEl.appendChild(portEl);
+    });
+  }
+
+  _renameConnectionClassesForNode(nodeId, renameInputs, renameOutputs) {
+    const connectionSvgs = Array.from(this.precanvas.querySelectorAll('svg.connection'));
+    connectionSvgs.forEach((svg) => {
+      const tokens = Array.from(svg.classList);
+      const inIdToken = tokens.find((token) => token.indexOf('node_in_node-') === 0);
+      const outIdToken = tokens.find((token) => token.indexOf('node_out_node-') === 0);
+      const inSerialToken = tokens.find((token) => /^input_\d+$/.test(token));
+      const outSerialToken = tokens.find((token) => /^output_\d+$/.test(token));
+      if (!inIdToken || !outIdToken || !inSerialToken || !outSerialToken) {
+        return;
+      }
+      const inNodeId = inIdToken.slice('node_in_node-'.length);
+      const outNodeId = outIdToken.slice('node_out_node-'.length);
+      let nextInSerial = inSerialToken;
+      let nextOutSerial = outSerialToken;
+      if (inNodeId === nodeId && renameInputs.has(inSerialToken)) {
+        nextInSerial = renameInputs.get(inSerialToken);
+      }
+      if (outNodeId === nodeId && renameOutputs.has(outSerialToken)) {
+        nextOutSerial = renameOutputs.get(outSerialToken);
+      }
+      if (nextInSerial === inSerialToken && nextOutSerial === outSerialToken) {
+        return;
+      }
+      // Rewrite the whole class attribute in the canonical token order used
+      // by the rest of Drawflow (connection, node_in, node_out, output, input).
+      // classList add/remove would append renamed tokens at the end and break
+      // the positional classList[3]/[4] lookups.
+      svg.setAttribute('class',
+        'connection ' + inIdToken + ' ' + outIdToken + ' ' + nextOutSerial + ' ' + nextInSerial);
+    });
+  }
+
+  _cancelConnectionDragForNode(nodeId) {
+    if (this.connection !== true || !this.ele_selected) {
+      return;
+    }
+    const sourceNodeEl = typeof this.ele_selected.closest === 'function'
+      ? this.ele_selected.closest('.drawflow-node')
+      : null;
+    const sourceNodeId = sourceNodeEl ? String(sourceNodeEl.id).replace(/^node-/, '') : null;
+    if (sourceNodeId !== nodeId) {
+      return;
+    }
+    if (this.connection_ele && this.connection_ele.parentNode) {
+      this.connection_ele.remove();
+    }
+    this.connection_ele = null;
+    this.connection = false;
+    this.ele_selected = null;
+    this.drag = false;
+    this.drag_point = false;
+    this.dispatch('connectionCancel', true);
+  }
+
+  _buildPortMappingPayload(before, plan) {
+    return {
+      before,
+      after: plan.items.map((item) => ({
+        serial: item.serial,
+        key: item.key,
+        label: item.label
+      })),
+      changes: plan.items.map((item) => ({
+        key: item.key,
+        label: item.label,
+        action: item.entry ? (plan.mode === 'positional' ? 'adopt' : 'keep') : 'add',
+        fromSerial: item.entry ? item.entry.serial : null,
+        toSerial: item.serial
+      })),
+      removed: plan.deleted.map((entry) => ({
+        serial: entry.serial,
+        key: typeof entry.port.key === 'string' ? entry.port.key : null
+      })),
+      serialMap: Object.fromEntries(plan.rename)
+    };
+  }
+
+  getNodePorts(id) {
+    var moduleName = this.getModuleFromNodeId(id);
+    if (!moduleName) {
+      return null;
+    }
+    const node = this.drawflow.drawflow[moduleName].data[id];
+    const summarize = (map, prefix) => Object.keys(map).map((serial) => ({
+      serial,
+      key: typeof map[serial].key === 'string' ? map[serial].key : null,
+      label: map[serial].label === undefined ? null : map[serial].label,
+      port: prefix
+    }));
+    return {
+      nodeId: String(id),
+      module: moduleName,
+      inputs: summarize(node.inputs, 'input'),
+      outputs: summarize(node.outputs, 'output')
+    };
   }
 
   removeNodeInput(id, input_class) {
