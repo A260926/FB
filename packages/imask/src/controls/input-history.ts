@@ -1,11 +1,30 @@
 import { type Selection } from '../core/utils';
+import type { ReconfigureBlockLayoutSnapshot } from '../masked/pattern/reconfigure';
 
 
 export
-type InputHistoryState = {
+type InputHistoryValueState = {
   unmaskedValue: string,
   selection: Selection,
 };
+
+/** One successful named-block layout switch, self-contained on both sides */
+export
+type InputHistoryReconfigureState = {
+  reconfigure: {
+    before: ReconfigureBlockLayoutSnapshot,
+    after: ReconfigureBlockLayoutSnapshot,
+  },
+};
+
+export
+type InputHistoryState = InputHistoryValueState | InputHistoryReconfigureState;
+
+
+export
+function isInputHistoryReconfigureState (state: InputHistoryState | undefined): state is InputHistoryReconfigureState {
+  return Boolean(state && (state as InputHistoryReconfigureState).reconfigure);
+}
 
 
 export default

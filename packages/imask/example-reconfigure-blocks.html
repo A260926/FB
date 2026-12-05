@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IMask reconfigureBlocks · 产品标识简版/展开版切换</title>
+  <style>
+    :root {
+      --border: #d0d7de;
+      --accent: #0969da;
+      --bg: #f6f8fa;
+      --ok: #1a7f37;
+      --err: #cf222e;
+      --muted: #656d76;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: #1f2328;
+    }
+    .card {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px 28px;
+      box-shadow: 0 1px 3px rgba(31, 35, 40, .08);
+    }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p.sub { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    label.field { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 18px;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(9, 105, 218, .18); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 20px; }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: #1f2328;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background .12s, border-color .12s;
+    }
+    button:hover { background: var(--bg); border-color: #afb8c1; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: #0860ca; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 13px;
+      line-height: 1.9;
+      background: #fbfdff;
+    }
+    .panel h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    code {
+      background: rgba(175, 184, 193, .25);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+    }
+    .ok { color: var(--ok); font-weight: 600; }
+    .err { color: var(--err); font-weight: 600; }
+    #log {
+      margin-top: 12px;
+      min-height: 22px;
+      font-size: 13px;
+      color: var(--muted);
+      white-space: pre-wrap;
+    }
+    .hint { margin-top: 14px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+    kbd {
+      border: 1px solid var(--border);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      padding: 0 5px;
+      font-size: 11.5px;
+      background: #fff;
+    }
+    #build-note {
+      display: none;
+      margin-top: 16px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #fff8c5;
+      border: 1px solid #d4a72c;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>产品标识输入框：简版 / 展开版切换</h1>
+    <p class="sub">
+      同一份产品标识在两种排布之间移动位置。点击切换调用
+      <code>IMask.InputMask#reconfigureBlocks(options)</code>，
+      命名块按名字迁移各自的值（完整块迁移 <code>typedValue</code>，未填满的块逐字保留
+      <code>rawInputValue</code>），不会把整个 <code>unmaskedValue</code> 重新分段。
+    </p>
+
+    <label class="field" for="productId">产品标识</label>
+    <input type="text" id="productId" autocomplete="off" spellcheck="false"
+           placeholder="例如 12-345">
+
+    <div class="toolbar">
+      <button id="toggleLayout" class="primary" type="button">切换到展开版</button>
+      <button id="undoBtn" type="button">撤销 (Ctrl/⌘+Z)</button>
+      <button id="redoBtn" type="button">重做 (Ctrl/⌘+Shift+Z)</button>
+      <button id="invalidBtn" type="button">尝试不兼容切换（应返回 false）</button>
+    </div>
+
+    <section class="panel">
+      <h2>当前状态</h2>
+      <div>布局 mask：<code id="viewMask"></code> <span id="viewLayoutName"></span></div>
+      <div>输入框文本：<code id="viewValue"></code></div>
+      <div>块值：<code id="viewBlocks"></code></div>
+      <div>事件：accept <span id="viewAccept">0</span> 次 · complete <span id="viewComplete">0</span> 次</div>
+      <div id="log"></div>
+    </section>
+
+    <p class="hint">
+      提示：在输入框内可直接键入数字；<kbd>Ctrl/⌘</kbd>+<kbd>Z</kbd> 撤销、
+      <kbd>Ctrl/⌘</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>（或 <kbd>Ctrl</kbd>+<kbd>Y</kbd>）重做，
+      布局切换本身算作一次历史记录，撤销会同时还原旧布局、所有块值和旧选区。
+    </p>
+    <div id="build-note">
+      未找到 <code>dist/imask.js</code>。请先在仓库根目录或 <code>packages/imask</code> 下执行
+      <code>npm install &amp;&amp; npm run build:core</code> 生成 UMD 产物，然后刷新本页面。
+    </div>
+  </main>
+
+  <script src="dist/imask.js"></script>
+  <!-- 也可以在构建后改用固定版本的 CDN，但 CDN 版本需包含 reconfigureBlocks 特性 -->
+  <script>
+    (function () {
+      if (!window.IMask || !IMask.InputMask.prototype.reconfigureBlocks) {
+        document.getElementById('build-note').style.display = 'block';
+        document.getElementById('toggleLayout').disabled = true;
+        return;
+      }
+
+      // 简版：line(2 位) - seq(3 位)，固定分隔符是单个 '-'
+      var compactOptions = {
+        mask: 'line-seq',
+        blocks: {
+          line: { mask: '00' },
+          seq: { mask: '000' }
+        },
+        lazy: false
+      };
+
+      // 展开版：顺序变为 seq :: line :: chk；line 块自带固定前缀 "L-"，
+      // 并新增只含一位的校验块 chk（切换后从空状态开始）
+      var expandedOptions = {
+        mask: 'seq :: line :: chk',
+        blocks: {
+          seq: { mask: '000' },
+          line: { mask: 'L-00' },
+          chk: { mask: '0' }
+        },
+        lazy: false
+      };
+
+      var inputEl = document.getElementById('productId');
+      var logEl = document.getElementById('log');
+      var toggleBtn = document.getElementById('toggleLayout');
+      var invalidBtn = document.getElementById('invalidBtn');
+      var undoBtn = document.getElementById('undoBtn');
+      var redoBtn = document.getElementById('redoBtn');
+
+      var imask = IMask(inputEl, compactOptions);
+      var isExpanded = false;
+      var acceptCount = 0;
+      var completeCount = 0;
+
+      function log (message, ok) {
+        var line = document.createElement('div');
+        if (ok === true) line.className = 'ok';
+        if (ok === false) line.className = 'err';
+        line.textContent = (ok === true ? '✓ ' : ok === false ? '✗ ' : '') + message;
+        logEl.appendChild(line);
+      }
+
+      function blockSummary () {
+        var names = isExpanded ? ['seq', 'line', 'chk'] : ['line', 'seq'];
+        return names.map(function (name) {
+          var block = imask.masked.maskedBlock(name);
+          if (!block) return name + ': <missing>';
+          var typed = block.typedValue;
+          if (typeof typed === 'number') typed = String(typed);
+          return name + '=' + JSON.stringify(typed === undefined || typed === null ? '' : typed) +
+            ' (raw=' + JSON.stringify(block.rawInputValue || '') + ')';
+        }).join('  ');
+      }
+
+      function render () {
+        document.getElementById('viewMask').textContent = String(imask.masked.mask);
+        document.getElementById('viewLayoutName').textContent = isExpanded ? '（展开版）' : '（简版）';
+        document.getElementById('viewValue').textContent = imask.value;
+        document.getElementById('viewBlocks').textContent = blockSummary();
+        document.getElementById('viewAccept').textContent = String(acceptCount);
+        document.getElementById('viewComplete').textContent = String(completeCount);
+        toggleBtn.textContent = isExpanded ? '切换到简版' : '切换到展开版';
+      }
+
+      imask.on('accept', function () {
+        acceptCount += 1;
+        render();
+      });
+      imask.on('complete', function () {
+        completeCount += 1;
+        log('complete：所有必填块已填满', true);
+      });
+
+      toggleBtn.addEventListener('click', function () {
+        var nextOptions = isExpanded ? compactOptions : expandedOptions;
+        var ok = imask.reconfigureBlocks(nextOptions);
+        if (!ok) {
+          log('切换失败：新配置不满足唯一命名块/无损迁移要求，旧布局与值保持不变', false);
+          return;
+        }
+        isExpanded = !isExpanded;
+        log('已切换到' + (isExpanded ? '展开版 seq :: line :: chk（块值按名字迁移）' : '简版 line-seq'), true);
+        render();
+      });
+
+      invalidBtn.addEventListener('click', function () {
+        // 同一个块名在 pattern 中出现两次 -> 配置中有重复块名 -> 必须返回 false
+        var ok = imask.reconfigureBlocks({
+          mask: 'bad/bad',
+          blocks: { bad: { mask: '00' } }
+        });
+        log('重复块名切换返回 ' + ok + '（应为 false，且界面不变）', ok === false);
+        render();
+      });
+
+      undoBtn.addEventListener('click', function () { imask._onUndo(); render(); });
+      redoBtn.addEventListener('click', function () { imask._onRedo(); render(); });
+
+      // 预置一份示例内容：line=12、seq=345，便于直接观察切换效果
+      imask.unmaskedValue = '12345';
+      render();
+      log('初始简版内容：line=12, seq=345，显示 ' + imask.value);
+      log('点击“切换到展开版”应得到 345 :: L-12 :: _（chk 为空）');
+    })();
+  </script>
+</body>
+</html>

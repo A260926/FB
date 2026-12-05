@@ -2,11 +2,16 @@ import { DIRECTION, type Selection } from '../core/utils';
 import ActionDetails from '../core/action-details';
 import createMask, { type UpdateOpts, maskedClass, type FactoryArg, type FactoryReturnMasked } from '../masked/factory';
 import Masked from '../masked/base';
+import { buildBlockLayoutSnapshot, type ReconfigureBlockLayoutSnapshot, type ReconfigureBlocksResult } from '../masked/pattern/reconfigure';
 import MaskElement from './mask-element';
 import HTMLInputMaskElement, { type InputElement } from './html-input-mask-element';
 import HTMLContenteditableMaskElement from './html-contenteditable-mask-element';
 import IMask from '../core/holder';
-import InputHistory, { type InputHistoryState } from './input-history';
+import InputHistory, {
+  isInputHistoryReconfigureState,
+  type InputHistoryState,
+  type InputHistoryReconfigureState,
+} from './input-history';
 
 
 export
@@ -255,6 +260,77 @@ class InputMask<Opts extends FactoryArg=Record<string, unknown>> {
     if (updateMask || updateOpts) this.updateControl();
   }
 
+  /**
+   * Explicitly switches the named-block pattern composition (`blocks`) to a new
+   * layout. Retained blocks migrate their own values by name (typedValue for
+   * complete blocks, verbatim rawInputValue for incomplete ones); new blocks
+   * start empty and removed blocks are dropped from the live model.
+   *
+   * Returns `false` and leaves options, model, text, typedValue, selection,
+   * history and events untouched when the new configuration is not a
+   * supported unique named-block pattern or a retained block cannot receive
+   * its value losslessly.
+   *
+   * A successful switch is recorded as a single history action; undo restores
+   * the previous layout, all block values and the previous selection, redo
+   * restores the new layout and its mapped selection.
+   */
+  reconfigureBlocks (options: UpdateOpts<Opts>): boolean {
+    if (!(this.masked instanceof IMask.MaskedPattern)) return false;
+
+    this._abortUpdateCursor();
+    const selection: Selection = { start: this.selectionStart, end: this.cursorPos };
+    // block-model boundary is dynamically typed (generic Value / FactoryOpts)
+    const result = (this.masked as unknown as {
+      reconfigureBlocks: (opts: unknown, selection: Selection) => ReconfigureBlocksResult;
+    }).reconfigureBlocks(options, selection);
+    if (!result.ok) return false;
+
+    const historyState: InputHistoryReconfigureState = {
+      reconfigure: { before: result.before, after: result.after },
+    };
+
+    // swap the block model first so listeners observe the new layout and values
+    this.masked = result.masked as FactoryReturnMasked<Opts>;
+    this._value = this.masked.value;
+    this._unmaskedValue = this.masked.unmaskedValue;
+    this._rawInputValue = this.masked.rawInputValue;
+
+    if (this.el.value !== this.masked.displayValue) this.el.value = this.masked.displayValue;
+    this.el.select(result.selection.start, result.selection.end);
+    this._selection = { start: result.selection.start, end: result.selection.end };
+
+    this.history.push(historyState);
+
+    // exactly one accept for the switch; one complete when the result is complete
+    this._fireEvent('accept', this._inputEvent);
+    if (this.masked.isComplete) this._fireEvent('complete', this._inputEvent);
+
+    return true;
+  }
+
+  /** Restores a full layout-switch snapshot (undo/redo of a reconfigure entry) */
+  _applyReconfigureSnapshot (snapshot: ReconfigureBlockLayoutSnapshot) {
+    const restored = buildBlockLayoutSnapshot(snapshot);
+    if (!restored) return;
+
+    this._abortUpdateCursor();
+    this._historyChanging = true;
+    try {
+      this.masked = restored as FactoryReturnMasked<Opts>;
+      this._value = this.masked.value;
+      this._unmaskedValue = this.masked.unmaskedValue;
+      this._rawInputValue = this.masked.rawInputValue;
+
+      const displayValue = this.masked.displayValue;
+      if (this.el.value !== displayValue) this.el.value = displayValue;
+      this.el.select(snapshot.selection.start, snapshot.selection.end);
+      this._selection = { start: snapshot.selection.start, end: snapshot.selection.end };
+    } finally {
+      this._historyChanging = false;
+    }
+  }
+
   /** Updates cursor */
   updateCursor (cursorPos: number) {
     if (cursorPos == null) return;
@@ -385,15 +461,34 @@ class InputMask<Opts extends FactoryArg=Record<string, unknown>> {
   }
 
   _onUndo () {
-    this._applyHistoryState(this.history.undo());
+    const fromState = this.history.currentState;
+    const state = this.history.undo();
+    if (!state) return;
+
+    if (isInputHistoryReconfigureState(state)) {
+      // landing on a switch entry from a later edit: apply its new-layout side
+      this._applyReconfigureSnapshot(state.reconfigure.after);
+    } else if (isInputHistoryReconfigureState(fromState)) {
+      // leaving a switch entry backwards: restore its old-layout side
+      this._applyReconfigureSnapshot(fromState.reconfigure.before);
+    } else {
+      this._applyHistoryState(state);
+    }
   }
 
   _onRedo () {
-    this._applyHistoryState(this.history.redo());
+    const state = this.history.redo();
+    if (!state) return;
+
+    if (isInputHistoryReconfigureState(state)) {
+      this._applyReconfigureSnapshot(state.reconfigure.after);
+    } else {
+      this._applyHistoryState(state);
+    }
   }
 
   _applyHistoryState (state: InputHistoryState | undefined) {
-    if (!state) return;
+    if (!state || isInputHistoryReconfigureState(state)) return;
 
     this._historyChanging = true;
     this.unmaskedValue = state.unmaskedValue;

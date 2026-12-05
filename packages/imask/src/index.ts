@@ -30,6 +30,24 @@ export {
 export { default as MaskedFunction, type MaskedFunctionOptions } from './masked/function';
 export { default as MaskedNumber, type MaskedNumberOptions } from './masked/number';
 export { default as MaskedPattern, type BlockPosData, type Definitions, type MaskedPatternOptions, type MaskedPatternState } from './masked/pattern';
+export {
+  reconfigurePatternBlocks,
+  buildBlockLayoutSnapshot,
+  type ReconfigureBlockPayload,
+  type ReconfigureBlockAnchor,
+  type ReconfigureAnchoredSelection,
+  type ReconfigureBlockLayoutSnapshot,
+  type ReconfigureBlocksSuccess,
+  type ReconfigureBlocksFailure,
+  type ReconfigureBlocksResult,
+} from './masked/pattern/reconfigure';
+export {
+  default as InputHistory,
+  isInputHistoryReconfigureState,
+  type InputHistoryState,
+  type InputHistoryValueState,
+  type InputHistoryReconfigureState,
+} from './controls/input-history';
 export { type default as PatternBlock } from './masked/pattern/block';
 export { default as ChunksTailDetails, type ChunksTailState } from './masked/pattern/chunk-tail-details';
 export { default as PatternFixedDefinition, type PatternFixedDefinitionOptions } from './masked/pattern/fixed-definition';

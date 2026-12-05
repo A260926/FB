@@ -1,7 +1,7 @@
 import ChangeDetails from '../core/change-details';
 import IMask from '../core/holder';
 import { type TailDetails } from '../core/tail-details';
-import { DIRECTION, type Direction } from '../core/utils';
+import { DIRECTION, type Direction, type Selection } from '../core/utils';
 import Masked, { type AppendFlags, type ExtractFlags, type MaskedOptions, type MaskedState } from './base';
 import createMask, { type FactoryArg, normalizeOpts, type ExtendFactoryArgOptions, NormalizedOpts } from './factory';
 import type PatternBlock from './pattern/block';
@@ -9,6 +9,7 @@ import ChunksTailDetails from './pattern/chunk-tail-details';
 import PatternCursor from './pattern/cursor';
 import PatternFixedDefinition from './pattern/fixed-definition';
 import PatternInputDefinition from './pattern/input-definition';
+import { reconfigurePatternBlocks, type ReconfigureBlocksResult } from './pattern/reconfigure';
 import './regexp'; // support for default definitions which are regexp's
 
 
@@ -534,6 +535,22 @@ class MaskedPattern<Value=string> extends Masked<Value> {
     const indices = this._maskedBlocks[name];
     if (!indices) return [];
     return indices.map(gi => this._blocks[gi]);
+  }
+
+  /**
+   * Explicitly switches the named-block composition of the pattern.
+   *
+   * Unlike {@link updateOptions} (which rebuilds and re-pours the whole
+   * unmasked value), retained blocks keep their own values migrated by name:
+   * complete blocks migrate their `typedValue`, incomplete blocks migrate
+   * their verbatim `rawInputValue`. Selection endpoints are anchored by block
+   * name and intra-block input offset.
+   *
+   * The new model is built aside; on any validation or losslessness failure
+   * the current model is returned untouched with `ok: false`.
+   */
+  reconfigureBlocks (opts: Partial<MaskedPatternOptions<Value>>, selection?: Selection): ReconfigureBlocksResult {
+    return reconfigurePatternBlocks(this as unknown as MaskedPattern<any>, opts as Record<string, any>, selection);
   }
 
   override pad (flags?: AppendFlags): ChangeDetails {
