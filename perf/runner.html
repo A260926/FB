@@ -1,0 +1,41 @@
+<script>
+  window.params = new URLSearchParams(window.location.search);
+</script>
+
+<script>
+  let using = params.get("using");
+  let match = using.match(/v(\d+\.\d+\.\d+)/);
+  let path;
+  if (using.endsWith(".js")) {
+    path = `/${using}`;
+  } else if (match) {
+    path = `https://www.unpkg.com/idiomorph@${match[1]}/dist/idiomorph.js`;
+  } else if (using === "idiomorph") {
+    path = "/src/idiomorph.js";
+  } else {
+    path = `/test/lib/${using}.js`;
+  }
+  document.write(`<script src="${path}"><\/script>`);
+</script>
+
+<script type="module">
+  import * as bench from "/bench.js";
+
+  const benchmark = params.get("benchmark");
+  const startUrl = `/perf/benchmarks/${benchmark}.old.html`;
+  const endUrl = `/perf/benchmarks/${benchmark}.new.html`;
+
+  Promise.all([
+    fetch(startUrl).then((r) => r.text()),
+    fetch(endUrl).then((r) => r.text()),
+  ]).then(([start, end]) => {
+    document.body.innerHTML = start;
+    bench.start();
+    if (params.get("using").includes("morphdom")) {
+      morphdom(document.body.firstElementChild, end);
+    } else {
+      Idiomorph.morph(document.body.firstElementChild, end);
+    }
+    bench.stop();
+  });
+</script>

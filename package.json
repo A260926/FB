@@ -1,0 +1,71 @@
+{
+  "name": "idiomorph",
+  "description": "an id-based DOM morphing library",
+  "keywords": [
+    "HTML"
+  ],
+  "version": "0.8.0",
+  "type": "module",
+  "homepage": "https://github.com/bigskysoftware/idiomorph",
+  "bugs": {
+    "url": "https://github.com/bigskysoftware/idiomorph/issues"
+  },
+  "license": "0BSD",
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist/*.js",
+    "dist/*.d.ts"
+  ],
+  "module": "dist/idiomorph.esm.js",
+  "types": "dist/idiomorph.d.ts",
+  "unpkg": "dist/idiomorph.min.js",
+  "exports": {
+    ".": {
+      "types": "./dist/idiomorph.d.ts",
+      "import": "./dist/idiomorph.esm.js"
+    },
+    "./dist/*": "./dist/*"
+  },
+  "scripts": {
+    "test": "web-test-runner",
+    "test:debug": "web-test-runner --manual --open",
+    "test:chrome": "web-test-runner --playwright --browsers chromium",
+    "test:firefox": "web-test-runner --concurrency 1 --playwright --browsers firefox",
+    "test:webkit": "web-test-runner --playwright --browsers webkit",
+    "test:all": "web-test-runner --concurrency 1 --playwright --browsers chromium firefox webkit",
+    "test:ci": "npm run typecheck && npm run format:check && npm run test:all -- --fail-only && node test/lib/ensure-full-coverage.js",
+    "test:coverage": "npm run test:chrome && node test/lib/ensure-full-coverage.js",
+    "perf": "playwright install chromium && node perf/runner.js",
+
+    "dist": "cp -r src/* dist/ && npm run-script esm && npm run-script types && npm run-script uglify && npm run-script gzip && exit",
+    "esm": "(cat src/idiomorph.js && echo \"\nexport {Idiomorph};\") > dist/idiomorph.esm.js",
+    "types": "tsc dist/idiomorph.esm.js --declaration --emitDeclarationOnly --allowJs --skipLibCheck --outDir dist && mv dist/idiomorph.esm.d.ts dist/idiomorph.d.ts",
+    "uglify": "uglifyjs -m eval -o dist/idiomorph.min.js dist/idiomorph.js",
+    "gzip": "gzip -9 -k -f dist/idiomorph.min.js > dist/idiomorph.min.js.gz",
+
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bigskysoftware/idiomorph.git"
+  },
+  "devDependencies": {
+    "@web/test-runner": "^0.20.0",
+    "@web/test-runner-playwright": "^0.11.0",
+    "chai": "^4.3.6",
+    "chai-dom": "^1.11.0",
+    "chromedriver": "latest",
+    "fs-extra": "^9.1.0",
+    "lcov-parse": "^1.0.0",
+    "mocha": "^11.0.1",
+    "playwright": "^1.62.1",
+    "prettier": "^3.4.2",
+    "sinon": "^9.2.4",
+    "tachometer": "^0.7.1",
+    "typescript": "^5.3.3",
+    "uglify-js": "^3.15.0"
+  }
+}
