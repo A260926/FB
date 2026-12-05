@@ -1,0 +1,13 @@
+{
+  "name": "smith-chart-lab",
+  "version": "1.0.0",
+  "description": "射频课堂的 Smith 图匹配操作台（理想单频、纯前端、无仪器连接）",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/",
+    "check": "node tools/check-materials.mjs",
+    "preview": "node tools/preview.mjs"
+  },
+  "license": "CC0-1.0"
+}

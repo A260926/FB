@@ -1,1 +1,137 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smith 图匹配操作台 · 理想单频教学</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">S</span>
+      <div>
+        <h1>Smith 图匹配操作台</h1>
+        <p class="subtitle">理想元件 · 单一频率 · 纯前端计算，不连接任何仪器</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="sample-picker">
+        <label for="sampleSelect">教学样例</label>
+        <select id="sampleSelect">
+          <option value="">— 选择样例载入 —</option>
+        </select>
+      </div>
+      <button id="btnNew" type="button">新建工程</button>
+      <button id="btnOpen" type="button">打开工程</button>
+      <button id="btnSave" type="button" class="primary">保存工程</button>
+      <input id="fileInput" type="file" accept="application/json,.json" hidden>
+      <span id="saveState" class="save-state" title="浏览器本地自动保存"></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左栏：工程参数与元件链 -->
+    <section class="panel left">
+      <h2>工程参数</h2>
+      <div class="field-grid">
+        <label>参考阻抗 Z<sub>ref</sub> (Ω)
+          <input id="zref" type="number" min="0.0001" step="any">
+        </label>
+        <label>工作频率 f (Hz)
+          <input id="freq" type="number" min="0.0001" step="any">
+        </label>
+      </div>
+
+      <fieldset class="load-box">
+        <legend>负载 Z<sub>L</sub></legend>
+        <div class="radio-row">
+          <label><input type="radio" name="loadKind" value="finite"> 复阻抗</label>
+          <label><input type="radio" name="loadKind" value="short"> 短路（显式边界）</label>
+          <label><input type="radio" name="loadKind" value="open"> 开路（显式边界）</label>
+        </div>
+        <div class="field-grid" id="finiteLoadRow">
+          <label>R (Ω)<input id="loadRe" type="number" step="any"></label>
+          <label>X (Ω)<input id="loadIm" type="number" step="any"></label>
+        </div>
+        <p class="hint" id="loadHint"></p>
+      </fieldset>
+
+      <div class="network-head">
+        <h2>匹配网络</h2>
+        <div class="net-tabs" id="netTabs"></div>
+        <div class="net-actions">
+          <button id="btnAddNetwork" type="button" class="ghost">＋ 网络</button>
+          <button id="btnRemoveNetwork" type="button" class="ghost danger">删除当前</button>
+          <label class="switch"><input id="compareToggle" type="checkbox"> 两网络比较</label>
+        </div>
+      </div>
+
+      <div class="add-row">
+        <button id="addSeries" type="button">＋ 串联电抗</button>
+        <button id="addShunt" type="button">＋ 并联电纳</button>
+        <button id="addLine" type="button">＋ 无损传输线</button>
+      </div>
+
+      <ol class="element-list" id="elementList"></ol>
+      <p class="hint" id="chainHint"></p>
+
+      <div class="step-box">
+        <h3>逐级查看</h3>
+        <div class="step-controls">
+          <button id="stepPrev" type="button">◀ 上一步</button>
+          <input id="stepSlider" type="range" min="0" max="0" value="0">
+          <button id="stepNext" type="button">下一步 ▶</button>
+        </div>
+        <p class="hint" id="stepLabel"></p>
+      </div>
+    </section>
+
+    <!-- 中栏：Smith 图 -->
+    <section class="panel chart-panel">
+      <div class="chart-toolbar">
+        <label class="switch"><input id="gridToggle" type="checkbox" checked> 显示导纳网格（虚线）</label>
+        <span class="legend" id="legend"></span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="chart"></canvas>
+      </div>
+      <div class="formula-bar">
+        <code>Γ = (z − 1) / (z + 1)</code>
+        <code>z = (1 + Γ) / (1 − Γ)</code>
+        <code>并联：Y = 1/Z，先叠加 jB 再转回</code>
+        <code>无损线：Γ<sub>in</sub> = Γ<sub>L</sub>·e<sup>−j2βl</sup>，|Γ| 不变</code>
+      </div>
+    </section>
+
+    <!-- 右栏：读数与节点表 -->
+    <section class="panel right">
+      <h2>选中节点读数</h2>
+      <div id="readout" class="readout"></div>
+
+      <h2>链路全部节点</h2>
+      <div class="table-wrap">
+        <table id="nodeTable">
+          <thead>
+            <tr><th>#</th><th>物理 Z (Ω)</th><th>归一化 z</th><th>归一化 y</th><th>|Γ| / ∠Γ</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h2>说明</h2>
+      <ul class="notes">
+        <li>圆点为有限阻抗，方块为<strong>开路 / 短路</strong>边界（Γ=±1），不用极大数代替。</li>
+        <li>串联沿等电阻圆移动；并联沿等电导圆（虚线）移动；无损线沿等 |Γ| 圆旋转。</li>
+        <li>拖动元件行的 <span class="drag-glyph">⇔</span> 可调数值（按住 Shift 微调），也可直接输入精确值。</li>
+        <li>切换 Z<sub>ref</sub> 时整条链从<strong>原始物理元件</strong>重算，不会二次缩放已归一化结果。</li>
+      </ul>
+      <p class="sample-note" id="sampleNote" hidden></p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
