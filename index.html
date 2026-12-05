@@ -1,1 +1,287 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>帆船社 · 换舷策略板（岸上二维课堂推演）</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">⛵</span>
+    <div>
+      <h1>帆船社 · 换舷策略板</h1>
+      <p class="subtitle">岸上二维课堂推演 · 稳定风向 + 简化极坐标表 · 不接实时天气与导航</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="btn ghost" id="btnSelfTest" type="button">🧪 核心自检</button>
+    <button class="btn ghost" id="btnExportReport" type="button">📄 导出 A/B 报告</button>
+    <button class="btn primary" id="btnSaveBoth" type="button">💾 保存两个方案与依据</button>
+    <button class="btn ghost" id="btnReset" type="button">↺ 恢复默认场景</button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- ===================== 左栏：环境与输入 ===================== -->
+  <aside class="panel side-left" aria-label="环境参数">
+    <section class="card">
+      <h2 class="card-title">① 风与禁航区</h2>
+
+      <label class="field">
+        <span class="field-label">稳定风向（风的来向，罗盘角）
+          <strong id="windName" class="value-badge">北风 0°</strong>
+        </span>
+        <span class="wind-inputs">
+          <input type="range" id="windRange" min="0" max="360" step="1" value="0" aria-label="风向滑块">
+          <input type="number" id="windNumber" min="0" max="360" step="1" value="0" class="num" aria-label="风向度数">
+          <span class="unit">°</span>
+        </span>
+        <small class="hint">0°=正北来风，90°=正东来风；调整后保留全部手绘路线，仅重算判定与候选。</small>
+      </label>
+
+      <label class="field">
+        <span class="field-label">朝风禁航半角
+          <strong id="noGoValue" class="value-badge">±40°</strong>
+        </span>
+        <span class="wind-inputs">
+          <input type="range" id="noGoRange" min="20" max="60" step="1" value="40" aria-label="禁航半角">
+          <input type="number" id="noGoNumber" min="20" max="60" step="1" value="40" class="num" aria-label="禁航半角度数">
+          <span class="unit">°</span>
+        </span>
+        <small class="hint">相对风角严格小于该值不可直航；恰等边界按“临界可航”处理并提示。</small>
+      </label>
+
+      <label class="field inline-field">
+        <span class="field-label">每次换舷固定时间损失</span>
+        <span class="wind-inputs">
+          <input type="number" id="tackLossNumber" min="0" max="120" step="1" value="8" class="num wide" aria-label="换舷损失秒数">
+          <span class="unit">秒 / 换舷点</span>
+        </span>
+      </label>
+
+      <div class="scenario-row">
+        <span class="field-label">课堂测试场景</span>
+        <div class="btn-grid-2">
+          <button class="btn mini" type="button" data-scenario="default">默认课堂</button>
+          <button class="btn mini" type="button" data-scenario="crossZero">角度跨零 350°</button>
+          <button class="btn mini" type="button" data-scenario="tangent">岸界端点相切</button>
+          <button class="btn mini" type="button" data-scenario="deadAhead">目标正对风</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">② 简化极坐标船速表</h2>
+      <p class="hint compact">按<strong>相对风角</strong>（航向与风来向夹角，0° 正对风 → 180° 顺风）查船速；相邻行线性插值；左右舷同表。</p>
+      <div class="table-wrap">
+        <table class="polar-table">
+          <thead><tr><th>相对风角°</th><th>船速 m/s</th><th></th></tr></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+      <div class="table-actions">
+        <button class="btn mini" type="button" id="btnAddRow">＋ 添加一行</button>
+        <button class="btn mini" type="button" data-table-preset="default">默认教学表</button>
+        <button class="btn mini" type="button" data-table-preset="sparse">稀疏测试表</button>
+      </div>
+      <p class="hint compact" id="tableHint"></p>
+    </section>
+
+    <section class="card">
+      <details class="coord-details">
+        <summary>③ 场景坐标（米，可精确设置相切）</summary>
+        <div class="coord-grid">
+          <label>起点 S x<input type="number" step="1" data-coord="S.x" value="150"></label>
+          <label>起点 S y<input type="number" step="1" data-coord="S.y" value="180"></label>
+          <label>目标 T x<input type="number" step="1" data-coord="T.x" value="260"></label>
+          <label>目标 T y<input type="number" step="1" data-coord="T.y" value="760"></label>
+          <label>岸端 A x<input type="number" step="1" data-coord="shore.A.x" value="620"></label>
+          <label>岸端 A y<input type="number" step="1" data-coord="shore.A.y" value="260"></label>
+          <label>岸端 B x<input type="number" step="1" data-coord="shore.B.x" value="620"></label>
+          <label>岸端 B y<input type="number" step="1" data-coord="shore.B.y" value="600"></label>
+        </div>
+      </details>
+    </section>
+
+    <section class="card material-entry">
+      <h2 class="card-title">④ 近岸迎风航行材料</h2>
+      <p class="hint compact">换舷原理、极坐标与 VMG、岸界相切判定、近岸风与安全检查单。</p>
+      <a class="btn mini block" href="#materials">📚 打开教学材料</a>
+      <a class="btn mini block" href="tests/selftest.html" target="_blank" rel="noopener">🧪 浏览器自检页</a>
+    </section>
+  </aside>
+
+  <!-- ===================== 中栏：SVG 推演板 + 逐段推进 ===================== -->
+  <section class="board-column" aria-label="路线编辑与推演">
+    <div class="card board-card">
+      <div class="board-toolbar">
+        <div class="plan-tabs" role="tablist" aria-label="当前编辑方案">
+          <button class="plan-tab tab-a active" type="button" data-active-plan="A" role="tab">方案 A</button>
+          <button class="plan-tab tab-b" type="button" data-active-plan="B" role="tab">方案 B</button>
+        </div>
+        <div class="edit-tools">
+          <button class="btn mini" type="button" id="btnAddTack">＋ 换舷点</button>
+          <button class="btn mini danger" type="button" id="btnDeleteTack" disabled>删除选中点</button>
+          <button class="btn mini" type="button" id="btnDraw">✏️ 手绘路线</button>
+        </div>
+      </div>
+      <div class="svg-container">
+        <svg id="board" viewBox="0 0 1000 720" preserveAspectRatio="xMidYMid meet" role="img"
+             aria-label="换舷策略二维推演图：起点、上风目标、岸界、禁航锥与两条方案折线">
+          <rect x="0" y="0" width="1000" height="720" fill="#f8fafc"/>
+          <g id="gridLayer"></g>
+          <g id="coneLayer"></g>
+          <g id="shoreLayer"></g>
+          <g id="routeLayer"></g>
+          <g id="fxLayer"></g>
+          <g id="markerLayer"></g>
+          <g id="drawLayer"></g>
+          <g id="boatLayer"></g>
+          <g id="compassLayer"></g>
+        </svg>
+        <div class="board-legend" aria-hidden="true">
+          <span><i class="lg lg-a"></i>方案 A</span>
+          <span><i class="lg lg-b"></i>方案 B</span>
+          <span><i class="lg lg-bad"></i>失效航段</span>
+          <span><i class="lg lg-graze"></i>擦岸端点</span>
+          <span><i class="lg lg-cross"></i>穿越岸界</span>
+        </div>
+        <div id="drawHint" class="draw-hint" hidden>手绘模式：从起点附近按住拖到目标附近，松开后自动抽稀为换舷点（替换当前方案）。按 Esc 取消。</div>
+      </div>
+
+      <div class="playback" aria-label="逐段推进控制">
+        <div class="pb-controls">
+          <button class="btn mini" type="button" id="btnPbReset" title="回到起点">⏮ 复位</button>
+          <button class="btn mini" type="button" id="btnPbPrev" title="上一段">◀ 上一段</button>
+          <button class="btn play" type="button" id="btnPbPlay" aria-pressed="false">▶ 播放</button>
+          <button class="btn mini" type="button" id="btnPbStep" title="推进到下一段">下一段 ▶</button>
+          <label class="pb-rate">速度
+            <select id="pbRate">
+              <option value="10">10×</option>
+              <option value="30" selected>30×</option>
+              <option value="60">60×</option>
+              <option value="120">120×</option>
+            </select>
+          </label>
+        </div>
+        <input type="range" id="pbScrub" class="pb-scrub" min="0" max="1000" value="0" step="1" aria-label="推演时间轴">
+        <div class="pb-readout" id="pbReadout">选择方案后开始逐段推演</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 右栏：对照 / 候选 / 存档 ===================== -->
+  <aside class="panel side-right" aria-label="方案对照与候选">
+    <section class="card">
+      <h2 class="card-title">⑤ 两条折线预计时间对照</h2>
+      <div id="comparePanel" class="compare-panel"></div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">⑥ 合法候选（按当前风与岸界重算）
+        <button class="btn mini float-right" type="button" id="btnRecompute">↻ 重新计算</button>
+      </h2>
+      <p class="hint compact">调整风向、船速表或场景后自动重算；学员手绘的 A/B 路线不会被覆盖，仅在上方标出失效段。</p>
+      <div id="candidatePanel" class="candidate-panel"></div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">⑦ 方案存档与计算依据</h2>
+      <p class="hint compact">“保存两个方案”会把 A/B 的输入、逐段角度/船速/用时、岸界判定与总时间写入本机存档，并可导出 JSON / Markdown 报告。</p>
+      <div id="archivePanel" class="archive-panel"></div>
+    </section>
+  </aside>
+</main>
+
+<!-- ===================== 教学材料 ===================== -->
+<section class="materials" id="materials">
+  <div class="materials-inner">
+    <h2>📚 附近岸上风航行材料（课堂阅读）</h2>
+    <p class="materials-lead">本板是<strong>二维几何 + 简化极坐标</strong>的岸上推演工具，用来把“禁航区、换舷损失、岸界相切”三件事讲清楚；以下材料帮助学员把推演结果带回真实近岸航行。</p>
+
+    <div class="material-grid">
+      <article class="material-card">
+        <h3>1. 为什么必须换舷：禁航区</h3>
+        <p>帆船不能正对风航行。通常在风来向左右约 <strong>40°–45°</strong> 的“禁航区（no-go zone）”内船无法获得有效前进动力；本板按题目约定取 <strong>±40° 为硬边界</strong>：相对风角严格小于 40° 的航段判失效，恰好 40° 按临界可航处理。</p>
+        <p>到达上风目标的标准做法是走<strong>之字形换舷航线（tacking）</strong>：一段左舷受风、一段右舷受风，每段都保持在禁航区外。目标恰好位于风轴正前方时，直航是一条速度为零（或根本不可航）的直线——本板的候选生成器只会返回带换舷点的折线，不会返回这种直线。</p>
+        <div class="formula">相对风角 θ = |wrap(航向 − 风来向)|；θ &lt; 40° ⇒ 不可直航</div>
+      </article>
+
+      <article class="material-card">
+        <h3>2. 极坐标表与线性插值</h3>
+        <p>极坐标船速表给出不同相对风角下的理想船速：0°（正对风）最慢甚至为零，约 80°–100°（横风）最快，180°（顺风）略降。学员可以按自己船型填简化表；表内相邻角度之间按<strong>线性插值</strong>取速。</p>
+        <p>左右舷使用同一张表，即速度关于风轴对称——这也是本板比较两条对称折线的基础。选最佳近舷角时可参考迎风速度分量：</p>
+        <div class="formula">VMG<sub>上风</sub> = v(θ) · cos θ，取使该值最大的 θ（本板候选自动选取）</div>
+        <p class="muted">注意：真实极坐标还含帆型、海况、舵效与阵风；课堂表是“稳定风 + 理想船”的简化约定。</p>
+      </article>
+
+      <article class="material-card">
+        <h3>3. 时间怎么算：段时间 + 换舷损失</h3>
+        <p>每条折线被拆成若干直航段，逐段计算：</p>
+        <div class="formula">段用时 tᵢ = 段长 Lᵢ / 插值船速 v(θᵢ)<br>总时间 T = Σ tᵢ + N<sub>换舷</sub> × τ<sub>换舷</sub></div>
+        <p>换舷（tack）需要转帆、调帆、船短暂失速，题目约定每次换舷有<strong>固定时间损失 τ</strong>（默认 8 秒，可改）。本板把每个内部换舷点计一次损失，并在对照依据中逐段列出角度、舷别、速度与用时，方便课堂复核。</p>
+      </article>
+
+      <article class="material-card">
+        <h3>4. 岸界：端点相切 ≠ 穿越</h3>
+        <p>本板把岸界建模为一条<strong>有限线段</strong>（如岸线、堤岸或礁岸边界），并把两类接触严格分开：</p>
+        <ul>
+          <li><span class="tag-bad">穿越</span>航段与岸界线段<strong>内部</strong>相交，或与岸界共线重叠 → 航段失效（红色虚线 + ✕ 标记）。</li>
+          <li><span class="tag-graze">擦端点</span>航段恰好经过岸界的某个端点（几何相切/共用端点）→ 模型判为合法并给琥珀色警告。</li>
+        </ul>
+        <p>判定使用带尺度容差的线段相交计算，整数坐标的精确相切不会被浮点误差误判为穿越；测试套件中有专门用例。<strong>教学上必须强调：模型允许“擦端点”只是几何分类，真实航行要留足安全余量</strong>，端点常对应岬角、防波堤头，附近有流、涡与杂物。</p>
+      </article>
+
+      <article class="material-card">
+        <h3>5. 附近岸上风航行要点</h3>
+        <ul>
+          <li><strong>分清岸风方向</strong>：风从陆地吹向水面为离岸风（offshore），利于出发但回程可能要抢风；风从水面吹向陆地为向岸风/迎风岸（on-shore），换舷航线容易被压向岸界，要更早换舷、留更多余量。</li>
+          <li><strong>岸线改变风场</strong>：地形导流、岬角加速、山谷风与岸摩擦会让风向偏转、风速不均；本板的“稳定风向”假设只用于课堂推演，实际训练要现场观察风向袋、波纹与他船。</li>
+          <li><strong>近岸流与涡流</strong>：堤头、岬角、河口附近有潮汐流和涡旋，会同时改变对地航迹与靠岸/离岸判断；本板不建模洋流。</li>
+          <li><strong>安全距离与退出方案</strong>：换舷点不要贴岸设置；每次换舷前确认下一舷航线与岸界的距离，准备“放弃当前航线、向外海绕行”的备选。</li>
+          <li><strong>课堂检查单</strong>：① 风向角度跨 0°/360° 是否归一化？② 航段是否落入 ±40° 锥？③ 与岸界是穿越还是擦端点？④ 换舷损失是否计入？⑤ 两方案是否都基于同一张表、同一风、同一岸界？</li>
+        </ul>
+      </article>
+
+      <article class="material-card">
+        <h3>6. 三个标准测试场景（与自检对应）</h3>
+        <ol>
+          <li><strong>角度跨零</strong>：风向设 350°，检查航向 10°/300° 等的相对角是否正确跨零归一化，原手绘路线保留并重新判定。</li>
+          <li><strong>边界相切</strong>：用“岸界端点相切”场景或坐标面板，让航段精确经过岸端 A，确认显示“擦端点”警告而非红色穿越。</li>
+          <li><strong>换舷损失</strong>：把换舷损失在 0 与 8 秒间切换，对照总时间应恰好相差“换舷点数 × 损失”。</li>
+        </ol>
+        <p class="muted">运行页内“🧪 核心自检”或 <a href="tests/selftest.html" target="_blank" rel="noopener">tests/selftest.html</a> 可看到 14 组用例结果；命令行运行 <code>node tests/run.js</code>。</p>
+      </article>
+    </div>
+
+    <p class="model-boundary"><strong>模型边界：</strong>本工具仅做二维几何与时间的课堂推演，不接入实时天气、AIS/导航、潮汐洋流，不做碰撞避让与真实帆船动力学；所有结果用于教学讨论，不构成航行建议。</p>
+  </div>
+</section>
+
+<footer class="footer">
+  <span>帆船社岸上训练 · 换舷策略板 · 原生 JavaScript + SVG</span>
+  <span>核心测试：<code>node tests/run.js</code> · 本地预览：<code>node tools/preview.mjs</code></span>
+</footer>
+
+<!-- 自检弹窗 -->
+<div class="modal-backdrop" id="testModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="核心自检结果">
+    <div class="modal-head">
+      <h2>核心逻辑自检</h2>
+      <button class="btn mini" type="button" id="btnCloseTest">关闭 ✕</button>
+    </div>
+    <div id="testSummary" class="test-summary"></div>
+    <div id="testResults" class="test-results"></div>
+    <p class="hint">完整页面：<a href="tests/selftest.html" target="_blank" rel="noopener">tests/selftest.html</a>；命令行：<code>node tests/run.js</code></p>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/core.js"></script>
+<script src="tests/cases.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

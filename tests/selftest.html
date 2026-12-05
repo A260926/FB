@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>换舷策略板 · 核心自检</title>
+<style>
+  :root { color-scheme: light; }
+  body { font: 15px/1.7 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f1f5f9; color: #0f172a; }
+  header { background: #0f2742; color: #fff; padding: 20px 28px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0; color: #9fc3e8; font-size: 13px; }
+  main { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+  #summary { font-size: 18px; font-weight: 700; padding: 14px 18px; border-radius: 10px; margin-bottom: 16px; }
+  #summary.pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  #summary.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .case { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 16px; margin-bottom: 8px; display: flex; gap: 10px; align-items: flex-start; }
+  .case .mark { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 700; margin-top: 2px; }
+  .case.pass .mark { background: #16a34a; }
+  .case.fail .mark { background: #dc2626; }
+  .case .name { font-weight: 600; }
+  .case .err { color: #b91c1c; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; white-space: pre-wrap; margin-top: 4px; }
+  a { color: #1d4ed8; }
+  .back { display: inline-block; margin: 8px 0 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>帆船社换舷策略板 · 核心逻辑自检</h1>
+  <p>与 <code>node tests/run.js</code> 共用同一套用例（tests/cases.js）：角度跨零、禁航边界、极坐标插值、岸界相切/穿越、换舷损失、正对风目标、依据序列化。</p>
+</header>
+<main>
+  <a class="back" href="../index.html">← 返回策略板</a>
+  <div id="summary" class="pass">正在运行…</div>
+  <div id="results"></div>
+</main>
+<script src="../js/core.js"></script>
+<script src="./cases.js"></script>
+<script>
+(function () {
+  const check = {
+    eq(actual, expected, msg) {
+      if (!Object.is(actual, expected)) throw new Error((msg || 'eq') + ' | expected=' + JSON.stringify(expected) + ' actual=' + JSON.stringify(actual));
+    },
+    approx(actual, expected, eps, msg) {
+      const e = typeof eps === 'number' ? eps : 1e-6;
+      if (typeof actual !== 'number' || typeof expected !== 'number' || Math.abs(actual - expected) > e) {
+        throw new Error((msg || 'approx') + ' | expected≈' + expected + '±' + e + ' actual=' + actual);
+      }
+    },
+    ok(value, msg) { if (!value) throw new Error(msg || 'expected truthy value'); },
+    deepEq(a, b, msg) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || 'deepEq')); }
+  };
+
+  const cases = window.TackCases.buildCases(window.TackCore);
+  const results = document.getElementById('results');
+  const summary = document.getElementById('summary');
+  let pass = 0, fail = 0;
+  for (const tc of cases) {
+    const row = document.createElement('div');
+    row.className = 'case';
+    const mark = document.createElement('div');
+    mark.className = 'mark';
+    const body = document.createElement('div');
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = tc.name;
+    body.appendChild(name);
+    try {
+      tc.run(check);
+      pass++;
+      row.classList.add('pass');
+      mark.textContent = '✓';
+    } catch (err) {
+      fail++;
+      row.classList.add('fail');
+      mark.textContent = '✕';
+      const e = document.createElement('div');
+      e.className = 'err';
+      e.textContent = (err && err.message) || String(err);
+      body.appendChild(e);
+    }
+    row.appendChild(mark);
+    row.appendChild(body);
+    results.appendChild(row);
+  }
+  summary.className = 'summary ' + (fail ? 'fail' : 'pass');
+  summary.id = 'summary';
+  summary.textContent = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + cases.length + ' 组用例通过' + (fail ? '，' + fail + ' 组失败' : ' — ALL_CORE_TESTS_PASS');
+  document.title = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + cases.length + ' · 换舷策略板自检';
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "sailing-tack-strategy-board",
+  "version": "1.0.0",
+  "private": true,
+  "description": "帆船社岸上训练 · 换舷策略板（原生 JavaScript + SVG 二维课堂推演）",
+  "scripts": {
+    "test": "node tests/run.js && node tests/dom-smoke.js",
+    "test:core": "node tests/run.js",
+    "test:dom": "node tests/dom-smoke.js",
+    "basis": "node tools/export-basis.mjs",
+    "serve": "node tools/preview.mjs",
+    "check-materials": "node tools/check-materials.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}

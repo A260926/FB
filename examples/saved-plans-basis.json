@@ -1,0 +1,410 @@
+{
+  "schema": "tack-board/saved-two-plans@1",
+  "generatedAt": "2026-12-05T18:18:09.035Z",
+  "generator": "tools/export-basis.mjs (js/core.js)",
+  "note": "这是“保存两个方案及其计算依据”的离线样例产物；页面内保存写入浏览器 localStorage 并可导出同样结构的 JSON/Markdown。",
+  "fixtureAlignment": {
+    "source": "fixtures/sample.json",
+    "noGoHalfAngleDeg": 40,
+    "relativeHeadingDeg": 20,
+    "expected": "invalid-upwind-segment",
+    "tackPenaltySeconds": 8
+  },
+  "comparison": {
+    "schema": "tack-board/comparison-basis@1",
+    "exportedAt": "2026-12-05T18:18:09.035Z",
+    "title": "帆船社换舷策略板 · A/B 两方案计算依据",
+    "verdict": "方案 A 比方案 B 快 27 秒",
+    "environment": {
+      "windFromDeg": 0,
+      "windDirectionCN": "北",
+      "noGoHalfAngleDeg": 40,
+      "tackPenaltySeconds": 8
+    },
+    "polarTable": [
+      {
+        "angleDeg": 0,
+        "speedMs": 0
+      },
+      {
+        "angleDeg": 20,
+        "speedMs": 0.5
+      },
+      {
+        "angleDeg": 40,
+        "speedMs": 2.4
+      },
+      {
+        "angleDeg": 50,
+        "speedMs": 3.1
+      },
+      {
+        "angleDeg": 60,
+        "speedMs": 3.6
+      },
+      {
+        "angleDeg": 75,
+        "speedMs": 3.9
+      },
+      {
+        "angleDeg": 90,
+        "speedMs": 4
+      },
+      {
+        "angleDeg": 120,
+        "speedMs": 3.7
+      },
+      {
+        "angleDeg": 150,
+        "speedMs": 3.2
+      },
+      {
+        "angleDeg": 180,
+        "speedMs": 2.8
+      }
+    ],
+    "scene": {
+      "S": {
+        "x": 150,
+        "y": 180
+      },
+      "T": {
+        "x": 260,
+        "y": 760
+      },
+      "shore": {
+        "A": {
+          "x": 620,
+          "y": 260
+        },
+        "B": {
+          "x": 620,
+          "y": 600
+        }
+      }
+    },
+    "plans": {
+      "A": {
+        "schema": "tack-board/plan-basis@1",
+        "slot": "A",
+        "name": "方案 A · 对称近舷（左舷先）",
+        "exportedAt": "2026-12-05T18:18:09.034Z",
+        "conventions": {
+          "coordinate": "二维平面，单位米；x 向东、y 向北（课堂推演，无真实地理投影）",
+          "angle": "罗盘方位角，自正北顺时针，单位度；windFromDeg 为风的来向",
+          "relativeWindAngle": "signedRel = wrapDeg(heading - windFromDeg)，查表使用 |signedRel|",
+          "noGoRule": "|相对风角| < noGoHalfAngleDeg（默认40°）为禁航区内部；恰等于边界按临界可航并提示",
+          "speedRule": "极坐标表按相对风角在线性区间插值；左右舷使用同一张表",
+          "tackRule": "每个内部换舷点计一次固定换舷损失 tackPenaltySeconds（默认8秒）",
+          "shoreRule": "航段与岸界线段内部相交或共线重叠 => 穿越/占用岸界（非法）；仅在岸界端点接触 => 擦端点（允许，警告）"
+        },
+        "environment": {
+          "windFromDeg": 0,
+          "windDirectionCN": "北",
+          "noGoHalfAngleDeg": 40,
+          "tackPenaltySeconds": 8
+        },
+        "polarTable": [
+          {
+            "angleDeg": 0,
+            "speedMs": 0
+          },
+          {
+            "angleDeg": 20,
+            "speedMs": 0.5
+          },
+          {
+            "angleDeg": 40,
+            "speedMs": 2.4
+          },
+          {
+            "angleDeg": 50,
+            "speedMs": 3.1
+          },
+          {
+            "angleDeg": 60,
+            "speedMs": 3.6
+          },
+          {
+            "angleDeg": 75,
+            "speedMs": 3.9
+          },
+          {
+            "angleDeg": 90,
+            "speedMs": 4
+          },
+          {
+            "angleDeg": 120,
+            "speedMs": 3.7
+          },
+          {
+            "angleDeg": 150,
+            "speedMs": 3.2
+          },
+          {
+            "angleDeg": 180,
+            "speedMs": 2.8
+          }
+        ],
+        "scene": {
+          "S": {
+            "x": 150,
+            "y": 180
+          },
+          "T": {
+            "x": 260,
+            "y": 760
+          },
+          "shore": {
+            "A": {
+              "x": 620,
+              "y": 260
+            },
+            "B": {
+              "x": 620,
+              "y": 600
+            }
+          }
+        },
+        "route": {
+          "start": {
+            "x": 150,
+            "y": 180
+          },
+          "tacks": [
+            {
+              "x": 550.61,
+              "y": 516.15
+            }
+          ],
+          "target": {
+            "x": 260,
+            "y": 760
+          }
+        },
+        "result": {
+          "valid": true,
+          "totalDistanceM": 902.32,
+          "sailTimeSec": 291.07,
+          "tackCount": 1,
+          "tackLossSec": 8,
+          "totalTimeSec": 299.07,
+          "totalTimeText": "4:59",
+          "provisionalTotalTimeSec": 299.07,
+          "problems": [],
+          "warnings": []
+        },
+        "legs": [
+          {
+            "index": 1,
+            "from": {
+              "x": 150,
+              "y": 180
+            },
+            "to": {
+              "x": 550.61,
+              "y": 516.15
+            },
+            "lengthM": 522.96,
+            "headingDeg": 50,
+            "signedRelativeDeg": 50,
+            "relativeWindDeg": 50,
+            "tackSide": "左舷受风",
+            "legal": true,
+            "speedMs": 3.1,
+            "speedSource": "interp",
+            "timeSec": 168.7,
+            "shoreRelation": "clear",
+            "shoreDetail": null,
+            "reasons": []
+          },
+          {
+            "index": 2,
+            "from": {
+              "x": 550.61,
+              "y": 516.15
+            },
+            "to": {
+              "x": 260,
+              "y": 760
+            },
+            "lengthM": 379.36,
+            "headingDeg": 310,
+            "signedRelativeDeg": -50,
+            "relativeWindDeg": 50,
+            "tackSide": "右舷受风",
+            "legal": true,
+            "speedMs": 3.1,
+            "speedSource": "interp",
+            "timeSec": 122.38,
+            "shoreRelation": "clear",
+            "shoreDetail": null,
+            "reasons": []
+          }
+        ]
+      },
+      "B": {
+        "schema": "tack-board/plan-basis@1",
+        "slot": "B",
+        "name": "方案 B · 绕岸界端点 B",
+        "exportedAt": "2026-12-05T18:18:09.035Z",
+        "conventions": {
+          "coordinate": "二维平面，单位米；x 向东、y 向北（课堂推演，无真实地理投影）",
+          "angle": "罗盘方位角，自正北顺时针，单位度；windFromDeg 为风的来向",
+          "relativeWindAngle": "signedRel = wrapDeg(heading - windFromDeg)，查表使用 |signedRel|",
+          "noGoRule": "|相对风角| < noGoHalfAngleDeg（默认40°）为禁航区内部；恰等于边界按临界可航并提示",
+          "speedRule": "极坐标表按相对风角在线性区间插值；左右舷使用同一张表",
+          "tackRule": "每个内部换舷点计一次固定换舷损失 tackPenaltySeconds（默认8秒）",
+          "shoreRule": "航段与岸界线段内部相交或共线重叠 => 穿越/占用岸界（非法）；仅在岸界端点接触 => 擦端点（允许，警告）"
+        },
+        "environment": {
+          "windFromDeg": 0,
+          "windDirectionCN": "北",
+          "noGoHalfAngleDeg": 40,
+          "tackPenaltySeconds": 8
+        },
+        "polarTable": [
+          {
+            "angleDeg": 0,
+            "speedMs": 0
+          },
+          {
+            "angleDeg": 20,
+            "speedMs": 0.5
+          },
+          {
+            "angleDeg": 40,
+            "speedMs": 2.4
+          },
+          {
+            "angleDeg": 50,
+            "speedMs": 3.1
+          },
+          {
+            "angleDeg": 60,
+            "speedMs": 3.6
+          },
+          {
+            "angleDeg": 75,
+            "speedMs": 3.9
+          },
+          {
+            "angleDeg": 90,
+            "speedMs": 4
+          },
+          {
+            "angleDeg": 120,
+            "speedMs": 3.7
+          },
+          {
+            "angleDeg": 150,
+            "speedMs": 3.2
+          },
+          {
+            "angleDeg": 180,
+            "speedMs": 2.8
+          }
+        ],
+        "scene": {
+          "S": {
+            "x": 150,
+            "y": 180
+          },
+          "T": {
+            "x": 260,
+            "y": 760
+          },
+          "shore": {
+            "A": {
+              "x": 620,
+              "y": 260
+            },
+            "B": {
+              "x": 620,
+              "y": 600
+            }
+          }
+        },
+        "route": {
+          "start": {
+            "x": 150,
+            "y": 180
+          },
+          "tacks": [
+            {
+              "x": 620,
+              "y": 600
+            }
+          ],
+          "target": {
+            "x": 260,
+            "y": 760
+          }
+        },
+        "result": {
+          "valid": true,
+          "totalDistanceM": 1024.27,
+          "sailTimeSec": 317.75,
+          "tackCount": 1,
+          "tackLossSec": 8,
+          "totalTimeSec": 325.75,
+          "totalTimeText": "5:26",
+          "provisionalTotalTimeSec": 325.75,
+          "problems": [],
+          "warnings": [
+            "第 1 段：航段恰好擦过岸界端点 B（几何相切，允许但应留安全余量）",
+            "第 2 段：航段恰好擦过岸界端点 B（几何相切，允许但应留安全余量）"
+          ]
+        },
+        "legs": [
+          {
+            "index": 1,
+            "from": {
+              "x": 150,
+              "y": 180
+            },
+            "to": {
+              "x": 620,
+              "y": 600
+            },
+            "lengthM": 630.32,
+            "headingDeg": 48.22,
+            "signedRelativeDeg": 48.22,
+            "relativeWindDeg": 48.22,
+            "tackSide": "左舷受风",
+            "legal": true,
+            "speedMs": 2.975,
+            "speedSource": "interp",
+            "timeSec": 211.87,
+            "shoreRelation": "graze-endpoint",
+            "shoreDetail": "航段恰好擦过岸界端点 B（几何相切，允许但应留安全余量）",
+            "reasons": []
+          },
+          {
+            "index": 2,
+            "from": {
+              "x": 620,
+              "y": 600
+            },
+            "to": {
+              "x": 260,
+              "y": 760
+            },
+            "lengthM": 393.95,
+            "headingDeg": 293.96,
+            "signedRelativeDeg": -66.04,
+            "relativeWindDeg": 66.04,
+            "tackSide": "右舷受风",
+            "legal": true,
+            "speedMs": 3.721,
+            "speedSource": "interp",
+            "timeSec": 105.88,
+            "shoreRelation": "graze-endpoint",
+            "shoreDetail": "航段恰好擦过岸界端点 B（几何相切，允许但应留安全余量）",
+            "reasons": []
+          }
+        ]
+      }
+    }
+  }
+}
