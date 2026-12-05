@@ -1,0 +1,9 @@
+node_modules
+npm-debug.log
+/dist
+/full
+package-lock.json
+/preact.js
+/preact.js.map
+/react.js
+/react.js.map
