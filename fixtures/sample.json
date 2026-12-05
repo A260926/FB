@@ -1,0 +1,9 @@
+{
+  "program": [
+    "MOVI r1,1",
+    "BRANCH true,target",
+    "TRAP",
+    "target: MOVI r2,2"
+  ],
+  "expectedTrapReported": false
+}

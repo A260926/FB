@@ -1,0 +1,7 @@
+{
+  "id": "case_f2078c9f",
+  "title": "处理器课堂的乱序执行与精确异常台",
+  "kind": "input-materials-only",
+  "mechanism": "寄存器重命名与保留站消除伪依赖，ROB顺序提交隔离执行结果，分支回退恢复映射并丢弃年轻异常",
+  "sample": "fixtures/sample.json"
+}
