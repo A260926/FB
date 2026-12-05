@@ -1,0 +1,12 @@
+{
+  "name": "seal-engraving-practice-board",
+  "version": "1.0.0",
+  "description": "印章篆刻的反字与刀向练习板（原生 JavaScript + SVG/Canvas，零依赖）",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/preview.mjs",
+    "test": "node --test tests/",
+    "check": "node tools/check-materials.mjs"
+  },
+  "license": "CC0-1.0"
+}

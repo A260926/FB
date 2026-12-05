@@ -1,1 +1,77 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>印章篆刻 · 反字与刀向练习板</title>
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <header>
+    <h1>印章篆刻 · 反字与刀向练习板</h1>
+    <p class="hint">左侧刻石视角直接走刀，右侧是纸面钤印效果与剩余材料连通块。印面到纸面只镜像一次。</p>
+  </header>
+
+  <main id="app">
+    <section class="panel" aria-label="控制台">
+      <h2>练习材料</h2>
+      <div id="glyph-buttons" class="button-row"></div>
+
+      <h2>工具</h2>
+      <div class="radio-row">
+        <label><input type="radio" name="tool" id="tool-carve" checked> 走刀</label>
+        <label><input type="radio" name="tool" id="tool-move"> 移动字形</label>
+      </div>
+      <label class="slider">刀宽
+        <input type="range" id="cut-width" min="2" max="16" step="1" value="6">
+        <span id="cut-width-value">6</span>
+      </label>
+
+      <h2>印式</h2>
+      <div class="radio-row">
+        <label><input type="radio" name="mode" id="mode-red" checked> 朱文（保留材料着墨）</label>
+        <label><input type="radio" name="mode" id="mode-white"> 白文（挖去处着墨）</label>
+      </div>
+
+      <h2>操作</h2>
+      <div class="button-row">
+        <button type="button" id="undo-cut" disabled>撤销上一刀</button>
+        <button type="button" id="export-btn">导出练习</button>
+        <label class="file-btn">打开练习
+          <input type="file" id="import-file" accept="application/json,.json" hidden>
+        </label>
+        <button type="button" id="reset-btn">清空练习板</button>
+      </div>
+
+      <div id="risk-banner" class="banner risk" hidden></div>
+
+      <div id="mismatch-panel" class="banner mismatch" hidden>
+        <h3>刀路失配</h3>
+        <p class="hint">字形已移动，但已确认的刀路几何保持在原坐标，没有暗中跟随。请逐条处理：</p>
+        <ul id="mismatch-list"></ul>
+        <button type="button" id="relocate-all">全部重新定位</button>
+      </div>
+
+      <h3>刀路记录</h3>
+      <ul id="cut-list" class="cut-list"></ul>
+    </section>
+
+    <section class="board" aria-label="练习板">
+      <figure>
+        <figcaption>刻石视角（印面坐标，反字）</figcaption>
+        <svg id="seal-svg" role="img" aria-label="刻石面"></svg>
+      </figure>
+      <figure>
+        <figcaption>钤印效果（纸面，仅一次镜像）</figcaption>
+        <canvas id="print-canvas" width="120" height="120"></canvas>
+      </figure>
+      <figure>
+        <figcaption>剩余材料连通块：<span id="component-count">0</span> 块</figcaption>
+        <canvas id="components-canvas" width="120" height="120"></canvas>
+      </figure>
+    </section>
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

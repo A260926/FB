@@ -1,0 +1,135 @@
+:root {
+  --ink: #b22222;
+  --stone: #d9c9a8;
+  --panel: #fbf7ee;
+  --line: #c9bfa8;
+  --text: #2e2a24;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 15px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: #f1ece0;
+}
+
+header {
+  padding: 1.2rem 1.5rem 0.4rem;
+}
+
+h1 { margin: 0 0 0.2rem; font-size: 1.4rem; }
+h2 { font-size: 1rem; margin: 1.1rem 0 0.4rem; }
+h3 { font-size: 0.95rem; margin: 1rem 0 0.3rem; }
+
+.hint { color: #6b6253; font-size: 0.88rem; margin: 0.2rem 0; }
+
+#app {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 1.2rem;
+  padding: 1rem 1.5rem 2rem;
+  align-items: start;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+button, .file-btn {
+  font: inherit;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid #8c7b58;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+button:hover, .file-btn:hover { background: #f3ead6; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+.radio-row { display: flex; flex-direction: column; gap: 0.3rem; }
+.slider { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.slider input { flex: 1; }
+
+.banner {
+  margin-top: 0.9rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.banner.risk {
+  background: #fdecec;
+  border: 1px solid #d7263d;
+  color: #8c1626;
+}
+
+.banner.mismatch {
+  background: #fff6e5;
+  border: 1px solid #d08a1d;
+}
+
+#mismatch-list, .cut-list {
+  margin: 0.4rem 0;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+}
+
+#mismatch-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.35rem 0;
+}
+
+#mismatch-list span { flex: 1; }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+figure {
+  margin: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.8rem;
+  text-align: center;
+}
+
+figcaption { font-size: 0.9rem; margin-bottom: 0.5rem; color: #554d3e; }
+
+#seal-svg {
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 1;
+  touch-action: none;
+  user-select: none;
+}
+
+canvas {
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 1;
+  image-rendering: pixelated;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #f7f1e3;
+}
+
+@media (max-width: 860px) {
+  #app { grid-template-columns: 1fr; }
+}
