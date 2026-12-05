@@ -1,0 +1,7 @@
+{
+  "id": "case_c487982b",
+  "title": "消防教学的搜索分区与撤离演练",
+  "kind": "input-materials-only",
+  "mechanism": "搜索小队进入路径与安全绳可回退链分离，出口失效传播撤离可达性，区域已搜状态带队伍与轮次来源",
+  "sample": "fixtures/sample.json"
+}

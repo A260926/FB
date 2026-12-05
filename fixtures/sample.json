@@ -1,0 +1,13 @@
+{
+  "ropeChain": [
+    "exit",
+    "hall",
+    "room"
+  ],
+  "closeDoor": [
+    "exit",
+    "hall"
+  ],
+  "otherMapRouteExists": true,
+  "expectedRopeEscape": false
+}
