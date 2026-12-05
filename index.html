@@ -1,1 +1,102 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>斗拱装配讲解器 · 古建社团</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">拱</div>
+      <div class="brand-text">
+        <h1>斗拱装配讲解器</h1>
+        <p class="subtitle">JavaScript · 原生 WebGL ｜ AABB 退让通道 · 承重支撑 · 装配偏序，三类依赖分别判定</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <label class="dataset-picker">
+        <span>数据集</span>
+        <select id="dataset-select" aria-label="选择斗拱数据集"></select>
+      </label>
+      <button id="btn-undo" class="btn" type="button" title="撤销上一次操作（恢复构件位置与临时支撑状态）">↶ 撤销</button>
+      <button id="btn-reset" class="btn" type="button">↺ 重置装配</button>
+      <button id="btn-view" class="btn" type="button">🎯 复位视角</button>
+      <button id="btn-rules" class="btn ghost" type="button">判定规则</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel left-panel" aria-label="构件列表">
+      <div class="panel-head">
+        <h2>构件列表</h2>
+        <span id="part-count" class="count"></span>
+      </div>
+      <div id="part-list" class="part-list" role="listbox" aria-label="选择构件"></div>
+      <div class="legend-mini">
+        <span><i class="dot dot-installed"></i>在位</span>
+        <span><i class="dot dot-removed"></i>已拆</span>
+        <span><i class="dot dot-fixed"></i>基座</span>
+        <span><i class="dot dot-operable"></i>可操作</span>
+      </div>
+      <div class="panel-tip">点击列表或 3D 中的构件查看退出方向与受阻原因；绿色箭头表示通道畅通，红色表示被 AABB 遮挡。</div>
+    </aside>
+
+    <section class="stage-wrap">
+      <div id="stage" class="stage">
+        <canvas id="glcanvas"></canvas>
+        <div id="labels" class="labels" aria-hidden="false"></div>
+        <div id="play-banner" class="play-banner hidden" role="alert"></div>
+        <div id="message-bar" class="message-bar" role="status" aria-live="polite"></div>
+        <div class="stage-hint">拖动旋转 · 滚轮缩放 · 右键 / Shift 拖动平移 · 点击构件选中</div>
+        <div class="axis-legend" aria-hidden="true">
+          <span class="ax ax-x"><b>X</b> 面阔</span>
+          <span class="ax ax-y"><b>Y</b> 竖直</span>
+          <span class="ax ax-z"><b>Z</b> 进深</span>
+        </div>
+        <div id="gl-error" class="gl-error hidden"></div>
+      </div>
+    </section>
+
+    <aside class="panel right-panel" aria-label="讲解与操作">
+      <section id="detail-section" class="card"></section>
+      <section id="temp-section" class="card"></section>
+      <section id="order-section" class="card"></section>
+      <section id="player-section" class="card"></section>
+      <section id="log-section" class="card log-card"></section>
+    </aside>
+  </main>
+
+  <div id="rules-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+    <div class="modal">
+      <h2 id="rules-title">这个讲解器怎样判断「能不能拆」</h2>
+      <div class="rule-grid">
+        <div class="rule-card geom">
+          <h3>① 几何通道（AABB 扫掠）</h3>
+          <p>每件构件给定轴对齐长方体、退出方向与<strong>所需退让距离</strong>。把构件盒沿方向平移该距离，用轴对齐包围盒区间判断是否与其他<strong>在位</strong>构件相交；不做刚体碰撞引擎。</p>
+          <p class="rule-tag">红色半透明体 = 退让扫掠通道；红箭头 = 通道不足，标出最先接触的遮挡件与缺口。</p>
+        </div>
+        <div class="rule-card load">
+          <h3>② 承重支撑（关系图 + 临时支撑）</h3>
+          <p>「能沿方向退出」≠「允许卸掉」。若拆掉某件会让某个仍在位的构件失去<strong>唯一有效支撑</strong>（其他永久支撑已拆、又没有临时支撑），操作被阻止。</p>
+          <p class="rule-tag">为被支撑件加临时支撑后即可操作；撤撑后判定立即恢复。临时支撑只补偿承重，不当作几何遮挡。</p>
+        </div>
+        <div class="rule-card order">
+          <h3>③ 装配偏序（requires 图）</h3>
+          <p>装配顺序约束是独立的有向图。检测到环时列出<strong>环内构件</strong>并在场景中紫色高亮。几何遮挡关系不是偏序边，绝不会被误判进环。</p>
+        </div>
+        <div class="rule-card play">
+          <h3>④ 播放与干预</h3>
+          <p>播放脚本时逐步校验前置条件；若学生手动改动构件使后续步骤失效，播放会在该步<strong>显式停下</strong>并说明原因。撤销可恢复构件位置与临时支撑状态。</p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="rules-close" class="btn primary" type="button">开始讲解</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

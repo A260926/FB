@@ -1,0 +1,16 @@
+{
+  "name": "dougong-assembly-explainer",
+  "version": "1.0.0",
+  "description": "古建社团斗拱装配讲解器：JavaScript + 原生 WebGL，AABB 退让通道、承重支撑与装配偏序环三类依赖分离判定",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "check:materials": "node tools/check-materials.mjs",
+    "start": "node tools/serve-app.mjs",
+    "preview:materials": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}
