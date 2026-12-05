@@ -1,0 +1,9 @@
+{
+  "root": "pan",
+  "suffix": "ba",
+  "rule": {
+    "context": "n+b",
+    "replacement": "m+b"
+  },
+  "expectedSurface": "pamba"
+}

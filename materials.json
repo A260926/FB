@@ -1,0 +1,7 @@
+{
+  "id": "case_4c1e599f",
+  "title": "田野语言的形态切分与异位形选择",
+  "kind": "input-materials-only",
+  "mechanism": "词素边界与表层字串双向映射，音变环境跨词素判定，歧义分析保留多路径并随人工锁定局部剪枝",
+  "sample": "fixtures/sample.json"
+}
