@@ -1,0 +1,19 @@
+{
+  "rotation": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f"
+  ],
+  "gainServe": true,
+  "expectedRotation": [
+    "f",
+    "a",
+    "b",
+    "c",
+    "d",
+    "e"
+  ]
+}

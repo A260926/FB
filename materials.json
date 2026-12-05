@@ -1,0 +1,7 @@
+{
+  "id": "case_d02fc2c4",
+  "title": "排球教学的轮转与自由人替换板",
+  "kind": "input-materials-only",
+  "mechanism": "轮转位置与实际站位分离，自由人替换绑定后排原队员，发球权转换推进轮转且保留换人资格链",
+  "sample": "fixtures/sample.json"
+}
