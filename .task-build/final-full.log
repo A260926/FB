@@ -1,0 +1,74 @@
+API_PROBE wave_online_normal
+WAVE_EXAMPLE ppm=/Volumes/UserFBWorkspace/questions/FS62A775A63B76U68513R120647C66AE80/attempts/20261205T160622146003Z/repo/.task-build/wave.SNkhkf/example-scalar.ppm size=48x48 primaryHits=1342 surface=1342 litGround=1116 shadowGround=22
+WAVE_EXAMPLE primaryStats nodeLoads=34 boxTests=13376 triangleTests=3270 completed=2304 peakTasks=9
+WAVE_EXAMPLE shadowStats rays=1342 occluded=226 nodeLoads=24 boxTests=5986 triangleTests=338
+clang++: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated [-Wdeprecated]
+CASE masks wide_multi_word_divergent checks=3685
+CASE masks identical_129_node_merge checks=1817
+CASE masks lengths_indexed_stride checks=3829
+CASE masks axis_zero_nonunit_directions checks=124
+CASE masks scalar_bundle_dispatch checks=575
+GROUP masks cases=5 checks=10030 COMPLETE
+CASE resume budget_schedule_invariance checks=1005
+CASE resume step_accounting checks=28
+CASE resume midleaf_append_early_prim checks=56
+CASE resume append_after_done_atomic checks=23
+CASE resume two_batches_interleaved checks=422
+CASE resume invalid_construction_and_layout checks=16
+  ppm=.task-build/wave.cBk6MW/example-scalar.ppm 48x48 surface=1342 warmLit=1022 warmShadow=67
+CASE resume example_ppm_shadow_content checks=13833
+GROUP resume cases=7 checks=15383 COMPLETE
+CASE opacity transparent_before_opaque checks=55
+CASE opacity any_early_stop_counts checks=22
+CASE opacity far_cluster_box_culling checks=232
+CASE opacity random_micro_maps checks=611
+GROUP opacity cases=4 checks=920 COMPLETE
+TARGET_COMPLETE cases=16
+API_PROBE wave_online_normal
+WAVE_EXAMPLE ppm=/Volumes/UserFBWorkspace/questions/FS62A775A63B76U68513R120647C66AE80/attempts/20261205T160622146003Z/repo/.task-build/wave.SNkhkf/example-native.ppm size=48x48 primaryHits=1342 surface=1342 litGround=1116 shadowGround=22
+WAVE_EXAMPLE primaryStats nodeLoads=34 boxTests=13376 triangleTests=3270 completed=2304 peakTasks=9
+WAVE_EXAMPLE shadowStats rays=1342 occluded=226 nodeLoads=24 boxTests=5986 triangleTests=338
+clang++: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated [-Wdeprecated]
+CASE masks wide_multi_word_divergent checks=3685
+CASE masks identical_129_node_merge checks=1817
+CASE masks lengths_indexed_stride checks=3829
+CASE masks axis_zero_nonunit_directions checks=124
+CASE masks scalar_bundle_dispatch checks=575
+GROUP masks cases=5 checks=10030 COMPLETE
+CASE resume budget_schedule_invariance checks=1005
+CASE resume step_accounting checks=28
+CASE resume midleaf_append_early_prim checks=56
+CASE resume append_after_done_atomic checks=23
+CASE resume two_batches_interleaved checks=422
+CASE resume invalid_construction_and_layout checks=16
+  ppm=.task-build/wave.cBk6MW/example-native.ppm 48x48 surface=1342 warmLit=1022 warmShadow=67
+CASE resume example_ppm_shadow_content checks=13833
+GROUP resume cases=7 checks=15383 COMPLETE
+CASE opacity transparent_before_opaque checks=55
+CASE opacity any_early_stop_counts checks=22
+CASE opacity far_cluster_box_culling checks=232
+CASE opacity random_micro_maps checks=611
+GROUP opacity cases=4 checks=920 COMPLETE
+TARGET_COMPLETE cases=16
+CASE masks wide_multi_word_divergent checks=3685
+CASE masks identical_129_node_merge checks=1817
+CASE masks lengths_indexed_stride checks=3829
+CASE masks axis_zero_nonunit_directions checks=124
+CASE masks scalar_bundle_dispatch checks=575
+GROUP masks cases=5 checks=10030 COMPLETE
+CASE resume budget_schedule_invariance checks=1005
+CASE resume step_accounting checks=28
+CASE resume midleaf_append_early_prim checks=56
+CASE resume append_after_done_atomic checks=23
+CASE resume two_batches_interleaved checks=422
+CASE resume invalid_construction_and_layout checks=16
+  ppm=.task-build/wave.cBk6MW/example-native.ppm 48x48 surface=1342 warmLit=1022 warmShadow=67
+CASE resume example_ppm_shadow_content checks=13833
+GROUP resume cases=7 checks=15383 COMPLETE
+CASE opacity transparent_before_opaque checks=55
+CASE opacity any_early_stop_counts checks=22
+CASE opacity far_cluster_box_culling checks=232
+CASE opacity random_micro_maps checks=611
+GROUP opacity cases=4 checks=920 COMPLETE
+TARGET_COMPLETE cases=16
+BASELINE closest_t=1.000 primitive=0 short=0 long=1

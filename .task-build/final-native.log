@@ -1,0 +1,21 @@
+CASE masks wide_multi_word_divergent checks=3685
+CASE masks identical_129_node_merge checks=1817
+CASE masks lengths_indexed_stride checks=3829
+CASE masks axis_zero_nonunit_directions checks=124
+CASE masks scalar_bundle_dispatch checks=575
+GROUP masks cases=5 checks=10030 COMPLETE
+CASE resume budget_schedule_invariance checks=1005
+CASE resume step_accounting checks=28
+CASE resume midleaf_append_early_prim checks=56
+CASE resume append_after_done_atomic checks=23
+CASE resume two_batches_interleaved checks=422
+CASE resume invalid_construction_and_layout checks=16
+  ppm=.task-build/wave.cBk6MW/example-native.ppm 48x48 surface=1342 warmLit=1022 warmShadow=67
+CASE resume example_ppm_shadow_content checks=13833
+GROUP resume cases=7 checks=15383 COMPLETE
+CASE opacity transparent_before_opaque checks=55
+CASE opacity any_early_stop_counts checks=22
+CASE opacity far_cluster_box_culling checks=232
+CASE opacity random_micro_maps checks=611
+GROUP opacity cases=4 checks=920 COMPLETE
+TARGET_COMPLETE cases=16

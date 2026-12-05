@@ -24,7 +24,7 @@ for flavor in scalar native; do
   "$build_dir/target-$flavor"
 done
 cp "$build_dir/target-native" .task-build/target
-  output_log=$(mktemp)
+  output_log=".task-build/target-native-capture.log"
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

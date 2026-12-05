@@ -1096,6 +1096,18 @@ public:
 	// WiVeC bundle traversal over the TLAS: TINYBVH_BUNDLE_RAYS rays at a time.
 	int32_t IntersectBundle( Ray* rays ) const;
 	int32_t IsOccludedBundle( Ray* rays, bool* occluded ) const;
+	// WaveBatch staged kernel adapters: the wavefront module schedules the
+	// walk and calls these to reuse the original production triangle test
+	// (BVHBase::TriHit) and the original opacity micro-map rule.  The map
+	// source is explicit so the BVH4_CPU bundle fallback can evaluate the
+	// outer layout's maps while walking the held native binary BVH.  Defined
+	// in the implementation section next to IntersectTri/TriOccludes.
+	// The Nearest variant returns true when an opaque candidate tightened
+	// ray.hit.t.
+	bool WaveIntersectTriangle( Ray& ray, const Index triIdx, const Index i0, const Index i1, const Index i2,
+								const uint32_t* opMap, uint32_t opMapN ) const;
+	bool WaveTriangleOccludes( const Ray& ray, const Index triIdx, const Index i0, const Index i1, const Index i2,
+							   const uint32_t* opMap, uint32_t opMapN ) const;
 	// Basic BVH data
 	Slice verts = {};				// pointer to input primitive array: 3 vertices per tri.
 	Index* vertIdx = 0;			// vertex indices, only used in case the BVH is built over indexed prims.
@@ -2149,6 +2161,21 @@ using BVH_Double = impl::BVH<double, uint64_t>;
 using BVH4_Double = impl::BVH4_CPU<double, uint64_t>;
 using BLASInstanceEx = impl::BLASInstance<double, uint64_t>;
 #endif
+
+// WaveBatch staged-kernel bridge.  The wavefront module (wavefront.cpp)
+// installs the float/uint32 bundle runners at startup; when the module is not
+// linked these pointers stay null and the bundle entry points keep their
+// original scalar per-ray loops.  Inline storage (C++17) gives one symbol per
+// link image while keeping the declaration visible to the template bundle
+// definitions below and to wavefront.cpp's registrar.
+namespace wave_bridge {
+using BundleNearestFn = int32_t ( * )( const BVH& tree, Ray* rays, uint32_t count,
+									   const uint32_t* opmap, uint32_t opmapN );
+using BundleOccludedFn = int32_t ( * )( const BVH& tree, const Ray* rays, bool* occluded, uint32_t count,
+									   const uint32_t* opmap, uint32_t opmapN );
+inline BundleNearestFn bundleNearestFloat = nullptr;
+inline BundleOccludedFn bundleOccludedFloat = nullptr;
+} // namespace wave_bridge
 
 #ifdef ENABLE_VOXEL_SUPPORT
 
@@ -10278,6 +10305,29 @@ TEMPLATED bool BVHBase<Float, Index>::TriOccludes( const Ray& ray, const Slice& 
 	return !opmap || tinybvh_opmap_opaque( opmap, opmapN, triIdx, tinybvh_opmap_index( u, v, opmapN ) );
 }
 
+// WaveBatch narrow adapters: the same production TriHit test and opacity rule
+// as IntersectTri/TriOccludes, with an explicit map source (the batch kernel
+// walks the original binary BVH and may evaluate the outer BVH4_CPU map).
+TEMPLATED bool BVH<Float, Index>::WaveIntersectTriangle( Ray& ray, const Index triIdx, const Index i0, const Index i1, const Index i2,
+														const uint32_t* opMap, uint32_t opMapN ) const
+{
+	Float t, u, v;
+	if (!this->TriHit( ray, verts, i0, i1, i2, t, u, v )) return false;
+	if (opMap && !tinybvh_opmap_opaque( opMap, opMapN, triIdx, tinybvh_opmap_index( u, v, opMapN ) )) return false;
+	const Float tBefore = ray.hit.t;
+	ray.hit.t = t, ray.hit.u = u, ray.hit.v = v;
+	ray.SetHitPrim( triIdx );
+	return ray.hit.t < tBefore;
+}
+
+TEMPLATED bool BVH<Float, Index>::WaveTriangleOccludes( const Ray& ray, const Index triIdx, const Index i0, const Index i1, const Index i2,
+														const uint32_t* opMap, uint32_t opMapN ) const
+{
+	Float t, u, v;
+	if (!this->TriHit( ray, verts, i0, i1, i2, t, u, v )) return false;
+	return !opMap || tinybvh_opmap_opaque( opMap, opMapN, triIdx, tinybvh_opmap_index( u, v, opMapN ) );
+}
+
 // PrecomputeTriangle (helper), transforms a triangle to the format used in:
 // Fast Ray-Triangle Intersections by Coordinate Transformation. Baldwin & Weber, 2016.
 // Improved precision suggestion by Niels Brunekreef.
@@ -10384,9 +10434,25 @@ TEMPLATED void BVH_Verbose<Float, Index>::MergeSubtree( const Index nodeIdx, Ind
 	MergeSubtree( node.right, newIdx, newIdxPtr );
 }
 
-// Bundle traversal - scalar fallback.
+// Bundle traversal - scalar fallback, connected to the staged WaveBatch kernel
+// when the wavefront module is linked (its registrar installs the bridge).
+// The bridge hook storage is the inline variables in the interface section.
+
 TEMPLATED int32_t BVH4_CPU<Float, Index>::IntersectBundle( Ray* rays ) const
 {
+	// No native wide-bundle specialization is active for this instantiation:
+	// route through the native binary BVH this layout was built from and the
+	// shared WaveBatch kernel.  Wide AVX2 bundle specializations (when compiled)
+	// override this definition and keep the original vectorized path.
+	if constexpr (sizeof( Float ) == 4 && sizeof( Index ) == 4)
+	{
+		if (tinybvh::wave_bridge::bundleNearestFloat)
+		{
+			const uint32_t* om = opmap ? opmap : bvh4.bvh.opmap;
+			const uint32_t omN = opmapN ? opmapN : bvh4.bvh.opmapN;
+			return tinybvh::wave_bridge::bundleNearestFloat( bvh4.bvh, rays, TINYBVH_BUNDLE_RAYS, om, omN );
+		}
+	}
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) cost += Intersect( rays[i] );
 	return cost;
@@ -10394,7 +10460,19 @@ TEMPLATED int32_t BVH4_CPU<Float, Index>::IntersectBundle( Ray* rays ) const
 
 TEMPLATED int32_t BVH<Float, Index>::IntersectBundle( Ray* rays ) const
 {
-	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IntersectBundle, not a TLAS." );
+	// TLAS keeps the original WiVeC/scalar TLAS dispatch.  A float binary BLAS
+	// uses the pausable WaveBatch kernel through the bridge when available.
+	if (isTLAS())
+	{
+		int32_t cost = 0;
+		for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) cost += Intersect( rays[i] );
+		return cost;
+	}
+	if constexpr (sizeof( Float ) == 4 && sizeof( Index ) == 4)
+	{
+		if (tinybvh::wave_bridge::bundleNearestFloat)
+			return tinybvh::wave_bridge::bundleNearestFloat( *this, rays, TINYBVH_BUNDLE_RAYS, opmap, opmapN );
+	}
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) cost += Intersect( rays[i] );
 	return cost;
@@ -10402,6 +10480,15 @@ TEMPLATED int32_t BVH<Float, Index>::IntersectBundle( Ray* rays ) const
 
 TEMPLATED int32_t BVH4_CPU<Float, Index>::IsOccludedBundle( Ray* rays, bool* occluded ) const
 {
+	if constexpr (sizeof( Float ) == 4 && sizeof( Index ) == 4)
+	{
+		if (tinybvh::wave_bridge::bundleOccludedFloat)
+		{
+			const uint32_t* om = opmap ? opmap : bvh4.bvh.opmap;
+			const uint32_t omN = opmapN ? opmapN : bvh4.bvh.opmapN;
+			return tinybvh::wave_bridge::bundleOccludedFloat( bvh4.bvh, rays, occluded, TINYBVH_BUNDLE_RAYS, om, omN );
+		}
+	}
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) occluded[i] = IsOccluded( rays[i] ), cost++;
 	return cost;
@@ -10409,7 +10496,17 @@ TEMPLATED int32_t BVH4_CPU<Float, Index>::IsOccludedBundle( Ray* rays, bool* occ
 
 TEMPLATED int32_t BVH<Float, Index>::IsOccludedBundle( Ray* rays, bool* occluded ) const
 {
-	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IsOccludedBundle, not a TLAS." );
+	if (isTLAS())
+	{
+		int32_t cost = 0;
+		for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) occluded[i] = IsOccluded( rays[i] ), cost++;
+		return cost;
+	}
+	if constexpr (sizeof( Float ) == 4 && sizeof( Index ) == 4)
+	{
+		if (tinybvh::wave_bridge::bundleOccludedFloat)
+			return tinybvh::wave_bridge::bundleOccludedFloat( *this, rays, occluded, TINYBVH_BUNDLE_RAYS, opmap, opmapN );
+	}
 	int32_t cost = 0;
 	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) occluded[i] = IsOccluded( rays[i] ), cost++;
 	return cost;

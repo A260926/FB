@@ -2243,8 +2243,14 @@ template <> int32_t impl::BVH4_CPU<float, uint32_t>::IntersectBundle( Ray* rays 
 
 template <> int32_t impl::BVH<float, uint32_t>::IntersectBundle( Ray* rays ) const
 {
-	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IntersectBundle, not a TLAS." );
-	return tinybvh_intersect_bundle( this, rays );
+	if (isTLAS()) return tinybvh_intersect_bundle( this, rays );
+	// Float binary BLAS: the staged WaveBatch kernel owns the new dispatch when
+	// the wavefront module is linked; otherwise fall back to scalar per-ray.
+	if (wave_bridge::bundleNearestFloat)
+		return wave_bridge::bundleNearestFloat( *this, rays, TINYBVH_BUNDLE_RAYS, opmap, opmapN );
+	int32_t cost = 0;
+	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) cost += Intersect( rays[i] );
+	return cost;
 }
 
 // Bundle traversal for occlusion rays.
@@ -2593,8 +2599,13 @@ template <> int32_t impl::BVH4_CPU<float, uint32_t>::IsOccludedBundle( Ray* rays
 
 template <> int32_t impl::BVH<float, uint32_t>::IsOccludedBundle( Ray* rays, bool* occluded ) const
 {
-	BVH_FATAL_ERROR_IF( !isTLAS(), "BVH::IsOccludedBundle, not a TLAS." );
-	return tinybvh_isoccluded_bundle( this, rays, occluded );
+	if (isTLAS()) return tinybvh_isoccluded_bundle( this, rays, occluded );
+	// Float binary BLAS: staged WaveBatch occlusion kernel when linked.
+	if (wave_bridge::bundleOccludedFloat)
+		return wave_bridge::bundleOccludedFloat( *this, rays, occluded, TINYBVH_BUNDLE_RAYS, opmap, opmapN );
+	int32_t cost = 0;
+	for (uint32_t i = 0; i < TINYBVH_BUNDLE_RAYS; i++) occluded[i] = IsOccluded( rays[i] ), cost++;
+	return cost;
 }
 
 #undef OCTANT_DISPATCH_BUNDLE

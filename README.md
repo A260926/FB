@@ -16,7 +16,7 @@ On the GPU, (multicore) CPU performance is dwarfed: TinyBVH traces up to _5 bill
 
 ---
 
-**Contents:** [Getting started](#getting-started) &middot; [Builders](#builders) &middot; [Layouts](#layouts) &middot; [Geometry and traversal](#geometry-and-traversal) &middot; [TLAS and custom geometry](#tlas-instancing-and-custom-geometry) &middot; [Maintaining a BVH](#maintaining-a-bvh) &middot; [bvhopt](#offline-optimization-bvhopt) &middot; [Tools](#tools) &middot; [C API](#c-api) &middot; [Memory and threading](#memory-and-threading) &middot; [Configuration](#configuration) &middot; [Examples](#examples) &middot; [GPU and platforms](#gpu-and-platforms) &middot; [TinyBVH in the wild](#tinybvh-in-the-wild)
+**Contents:** [Getting started](#getting-started) &middot; [Builders](#builders) &middot; [Layouts](#layouts) &middot; [Geometry and traversal](#geometry-and-traversal) &middot; [TLAS and custom geometry](#tlas-instancing-and-custom-geometry) &middot; [Maintaining a BVH](#maintaining-a-bvh) &middot; [bvhopt](#offline-optimization-bvhopt) &middot; [Tools](#tools) &middot; [C API](#c-api) &middot; [Memory and threading](#memory-and-threading) &middot; [Configuration](#configuration) &middot; [WaveBatch](#wavebatch-pausable-node-major-wavefront-traversal) &middot; [Examples](#examples) &middot; [GPU and platforms](#gpu-and-platforms) &middot; [TinyBVH in the wild](#tinybvh-in-the-wild)
 
 ---
 
@@ -203,6 +203,112 @@ Define these before including `tiny_bvh.h`:
 | `NO_DOUBLE_PRECISION_SUPPORT`, `NO_INDEXED_GEOMETRY`, `NO_CUSTOM_GEOMETRY`, `NO_THREADED_BUILDS`, `NO_VOXEL_SUPPORT` | compile out the corresponding feature |
 
 Threaded builds are tuned with the `MT_*` defines at the top of `tiny_bvh.h`.
+
+# WaveBatch: pausable, node-major wavefront traversal
+
+`wavefront.h` / `wavefront.cpp` add a cooperatively scheduled, stepwise traversal
+for offline previews that alternate between batches of primary (nearest-hit) and
+finite shadow (any-occlusion) rays. A `WaveBatch` does not run a whole query in
+one call: `Step(budget)` performs at most `budget` counted operations and returns
+control at granularity of a node load, a single lane/child box test, or a single
+lane/primitive triangle test. The same batch can be paused in the middle of a leaf
+and resumed; new rays can even be appended while an older cohort is halfway
+through a leaf.
+
+```cpp
+#include "wavefront.h"   // already includes tiny_bvh.h
+using namespace tinybvh;
+
+std::vector<Ray> rays = ...;
+std::vector<WaveQuery> queries = { WaveQuery::Nearest, WaveQuery::Any, ... };
+WaveBatch batch( bvh, rays, queries );   // validates inputs; only the root task is queued
+while ( !batch.Done() ) batch.Step( 1024 );
+const std::vector<WaveResult>& results = batch.Results();   // one slot per input ray, in order
+WaveStats stats = batch.Stats();
+```
+
+The implementation walks the **original** float binary `BVH` tree and reuses the
+production triangle test (`BVHBase::TriHit`) and the production opacity micro-map
+rule through narrow adapters; it does not build a second tree and never calls the
+complete scalar `Intersect`/`IsOccluded`/bundle entries to fake progress.
+
+**Supported scope**
+
+* `tinybvh::BVH` (float, 32-bit indices) ordinary binary triangle BLAS built with
+  `Build` / `BuildQuick` object-split results, including indexed geometry
+  (`Build(verts, indices, count)`) and `bvhvec4slice` stride layouts.
+* Opacity micro maps (`SetOpacityMicroMaps`) with the same cell convention as the
+  scalar traversal.
+* Mixed `WaveQuery::Nearest` and `WaveQuery::Any` in one batch; input length is
+  arbitrary and is not limited to `TINYBVH_BUNDLE_RAYS`; non-unit directions and
+  positive/negative zero axis components follow the library's `rD` convention.
+* Multiple `WaveBatch` instances can be advanced interleaved; each batch is driven
+  serially. The BVH, vertices, indices and opacity map must stay alive and
+  read-only for the batch's lifetime; the batch keeps its own ray/query copies.
+* The constructor rejects recognizable unsupported layouts with
+  `std::invalid_argument`: TLAS (`isTLAS()`), custom geometry (`hasCustomGeom()`),
+  and AABB BVHs (`isOverAABBs()`). The double-precision BVH, the wide
+  `BVH4_CPU`/`BVH8_CPU` layouts as WaveBatch trees, `BuildHQ` spatial splits and
+  GPU layouts are outside this API. An unbuilt empty `BVH` is legal and completes
+  all rays as misses immediately.
+
+**Results and semantics**
+
+* `Results()` is indexed by original submission order and grows with `Append`; the
+  value returned by `Append` is the session-wide index of the first new ray.
+  Completed slots are never compacted or renumbered.
+* `Nearest` tightens each lane's own distance bound as opaque candidates are
+  accepted; a candidate rejected by an opacity map does not tighten the bound. On
+  completion a hit carries the production `hit.t/u/v/prim`; a miss preserves the
+  input `hit` fields.
+* `Any` settles a lane on its first opaque hit (`state == Hit`, `occluded == true`)
+  and stops all further work for that lane; its ray is returned exactly as given.
+* `Append` runs the same full input validation atomically (a failure changes
+  nothing) and only registers root work. It is legal between `Step` calls and after
+  `Done()`. A late lane joining a node whose older cohort is already inside a leaf
+  gets a fresh progress cohort at that leaf's first primitive, so it re-tests the
+  earlier primitives while the old cohort continues from its cursor without
+  repeating tests. After all work finishes, appending starts service again.
+* Budget chunking cannot change decisions: budget sequences such as `1`, `7`,
+  `{1,7,3,13,5}` and one large budget produce identical results and identical
+  final statistics (including `peakTasks`).
+
+**Statistics (`WaveStats`)**
+
+| field | meaning |
+| --- | --- |
+| `nodeLoads` | distinct native `bvhNode` metadata records loaded from the tree during this session; each node is loaded at most once and reused by later cohorts and `Append`s |
+| `boxTests` | one per active lane per child AABB slab test at reached interior nodes (both children are tested, as in the scalar traversal) |
+| `triangleTests` | one per active lane per original primitive tested in reached leaves, hits and opacity rejections included; stopped `Any` lanes contribute none after their hit |
+| `completed` | settled lanes, cumulative over all `Append` waves |
+| `peakTasks` | maximum number of non-empty node-major queue tasks held at the same time |
+
+`Step(budget)` returns the exact increment of `nodeLoads + boxTests +
+triangleTests`; `Step(0)` is a no-op. The counters are the budget's operation
+currency, so a budget-1 step makes exactly one counted operation (the first step
+on a non-empty tree is the root node load).
+
+**Production entry-point integration**
+
+When `wavefront.cpp` is linked, the float `BVH::IntersectBundle` /
+`IsOccludedBundle` BLAS dispatch (fixed `TINYBVH_BUNDLE_RAYS` length) runs the same
+kernel to completion; the TLAS dispatch keeps its original path. Without the
+wave module (for example the standalone baseline build) the bridge pointers stay
+null and the original scalar per-ray loops are used. On platforms without a
+native wide-bundle specialization, the float `BVH4_CPU` bundle fallbacks route
+through the native binary `BVH` held in `BVH4_CPU::bvh4.bvh` and the same kernel
+(including the outer layout's opacity map). The AVX2 wide bundle specializations,
+the NEON/AVX single-ray kernels and the ordinary single-ray `Intersect` /
+`IsOccluded` interfaces are unchanged.
+
+The self-contained renderer `examples/wavefront.cpp` builds a triangle scene,
+traces a 48x48 primary Nearest wave, then a finite shadow `Any` wave from each
+primary hit, and writes a P3 PPM to its single output argument. The contract-driven
+test suite is `tests/wavefront_target.cpp` (groups `masks`, `resume`, `opacity`,
+registered through `task_support/check.h`); `bash task_support/run.sh target`
+builds the scalar (`-DTINYBVH_NO_SIMD`) and native flavors, the API probe, the
+example and the tests in fresh build directories and then runs the production
+baseline.
 
 # Examples
 
