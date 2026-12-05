@@ -6,6 +6,9 @@ import filterFormState from "./filterFormState";
 import memoize from "./memoize";
 import isPromise from "./isPromise";
 import shallowEqual from "./shallowEqual";
+import createEditSession from "./editSession";
+import type { EditSessionHost } from "./editSession";
+import type { EditSession } from "./types";
 import {
   ChangeValue,
   Config,
@@ -217,6 +220,8 @@ function createForm<
   const asyncValidationPromises: { [key: number]: Promise<any> } = {};
   const pendingAsyncCallbacks: (() => void)[] = [];
   let asyncCallbacksScheduled = false;
+  // At most one tentative edit session may be active on this form at a time.
+  let activeEditSession: EditSession<FormValues, InitialFormValues> | undefined;
   const clearAsyncValidationPromise = (key: number) => (result: any) => {
     delete asyncValidationPromises[key];
     return result;
@@ -1432,6 +1437,46 @@ function createForm<
 
     getFormSnapshot: (): FormState<FormValues, InitialFormValues> => {
       return calculateNextFormState();
+    },
+
+    beginEdit: (
+      names: Array<keyof FormValues | string>,
+    ): EditSession<FormValues, InitialFormValues> => {
+      if (activeEditSession) {
+        throw new Error(
+          "beginEdit() cannot be called while another edit session is active; nested sessions are not supported",
+        );
+      }
+      const safeNames = (names || []).map((name) => String(name));
+      const host: EditSessionHost<FormValues, InitialFormValues> = {
+        getValues: () => state.formState.values,
+        getInitialValues: () =>
+          state.formState.initialValues as InitialFormValues | undefined,
+        // Read through the mutable config bindings so setConfig() changes are
+        // picked up by the session's validation.
+        getValidate: () => validate,
+        getRegisteredFieldNames: () => Object.keys(state.fields),
+        getRegisteredField: (name: string) => state.fields[name],
+        applyChanges: (changes) => {
+          // One batch => subscribers receive a single complete new version.
+          // Each path is an actual change (conflict-free paths differ from the
+          // current main value), so nothing is silently dropped.
+          api.batch(() => {
+            changes.forEach(({ path, value }) => {
+              api.change(path as keyof FormValues, value as FormValues[keyof FormValues]);
+            });
+          });
+        },
+        onClose: () => {
+          activeEditSession = undefined;
+        },
+      };
+      const session = createEditSession<FormValues, InitialFormValues>({
+        names: safeNames,
+        host,
+      });
+      activeEditSession = session;
+      return session;
     },
   };
   return api;

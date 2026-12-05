@@ -164,6 +164,77 @@ export type RegisterField<FormValues = Record<string, any>> = <F extends keyof F
   config?: FieldConfig<FormValues[F]>
 ) => Unsubscribe;
 
+/**
+ * Possible outcomes of an edit session {@link EditSession.commit}.
+ *
+ * - `committed`: the edited paths were merged into the main form and the session is closed.
+ * - `invalid`: the candidate values failed the main form's validation; nothing was written
+ *   and the session stays open so the user can keep editing.
+ * - `conflict`: at least one actually edited path changed on the main form after the session
+ *   opened; nothing was written and the session stays open.
+ * - `cancelled`: the session was cancelled (or closed) before the commit could finish,
+ *   including validation results that arrived too late.
+ */
+export type EditSessionCommitStatus =
+  | "committed"
+  | "invalid"
+  | "conflict"
+  | "cancelled";
+
+export interface EditSessionCommitResult<FormValues = Record<string, any>> {
+  status: EditSessionCommitStatus;
+  /**
+   * Validation errors of the latest candidate values. Present (and possibly empty)
+   * when `status` is `invalid`.
+   */
+  errors?: ValidationErrors;
+  /**
+   * Edited paths whose value on the main form no longer matches the value captured
+   * when the session opened. Present when `status` is `conflict`.
+   */
+  conflicts?: string[];
+  /**
+   * The main form's values after a successful commit. Present when `status`
+   * is `committed`.
+   */
+  values?: FormValues;
+}
+
+/**
+ * An isolated, tentative editing session created by {@link FormApi.beginEdit}.
+ *
+ * `form` is a fully functional {@link FormApi} seeded with the main form's values
+ * at open time. Only the paths passed to `beginEdit` can be modified; all other
+ * values remain readable for cross-field validation but are never written back.
+ * Nothing reaches the main form until `commit()` succeeds.
+ */
+export interface EditSession<
+  FormValues = Record<string, any>,
+  InitialFormValues extends Partial<FormValues> = Partial<FormValues>
+> {
+  /**
+   * The scratch form backing the session. Supports the same field binding,
+   * subscription and validation APIs as the main form.
+   */
+  form: FormApi<FormValues, InitialFormValues>;
+  /**
+   * Validates the latest candidate values against the main form's record-level
+   * and registered field-level rules and merges the actually edited paths into
+   * the main form when there are no validation errors or conflicts.
+   *
+   * Always resolves (never rejects) with an {@link EditSessionCommitResult}.
+   * After `invalid` or `conflict` the session remains usable; after `committed`
+   * or `cancelled` the session is closed.
+   */
+  commit: () => Promise<EditSessionCommitResult<FormValues>>;
+  /**
+   * Discards all tentative edits and closes the session immediately. Any commit
+   * still in flight resolves as `cancelled`, even if its validation finishes
+   * afterwards.
+   */
+  cancel: () => void;
+}
+
 export interface InternalFieldState<FieldValue = any> {
   active: boolean;
   afterSubmit?: () => void;
@@ -296,6 +367,21 @@ export interface FormApi<
    * @returns The current state of the form, represented by `FormState<FormValues, InitialFormValues>`.
    */
   getFormSnapshot: () => FormState<FormValues, InitialFormValues>;
+  /**
+   * Opens a tentative editing session for the given field paths.
+   *
+   * The returned {@link EditSession} exposes its own {@link FormApi}, seeded with
+   * the main form's current values, that can be edited and validated without the
+   * main form observing anything. Only `names` are editable; the other values are
+   * available read-only so that cross-field validation keeps working. Calling
+   * `commit()` validates the merged candidate values with the main form's own
+   * rules and writes the changed paths back atomically.
+   *
+   * `names` must be mutually distinct paths where no path contains another.
+   * Only one active session is supported per form and sessions cannot be nested.
+   * @param names - The field paths the session is allowed to modify.
+   */
+  beginEdit: (names: Array<keyof FormValues | string>) => EditSession<FormValues, InitialFormValues>;
   ignoreUnregister: boolean;
 }
 

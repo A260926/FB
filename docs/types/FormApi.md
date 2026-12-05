@@ -4,6 +4,39 @@
 
 The following items exist on the object returned by [`createForm()`](../api#createform)
 
+## `beginEdit`
+
+```ts
+(names: string[]) => EditSession
+```
+
+Opens a tentative editing session for the given field paths and returns an
+[`EditSession`](EditSession) `{ form, commit, cancel }`.
+
+The session's `form` is a real `FormApi` seeded with the main form's values at
+open time, supporting the same field bindings, subscriptions and validation.
+Only the given paths are editable; all other values stay available read-only so
+cross-field validation keeps working. The main form's values, field meta,
+subscriptions and `onSubmit` cannot observe any tentative edit until
+`commit()` succeeds.
+
+`names` must be mutually distinct (no path may contain another), only one
+session may be active per form, and sessions cannot be nested.
+
+`commit()` returns a `Promise` resolving to one of:
+
+- `{ status: 'committed', values }` — the actually edited paths were merged into
+  the main form and the session closed.
+- `{ status: 'invalid', errors }` — the candidate failed the main form's own
+  validation; nothing was written and the session stays open.
+- `{ status: 'conflict', conflicts }` — an edited path changed on the main form
+  after the session opened; nothing is written (no partial save) and the session
+  stays open.
+- `{ status: 'cancelled' }` — the session was cancelled before the commit
+  finished; late validation results are ignored.
+
+`cancel()` discards the edits and closes the session immediately.
+
 ## `batch`
 
 ```ts
