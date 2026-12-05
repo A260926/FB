@@ -1,0 +1,7 @@
+{
+  "id": "case_8ee9e1ae",
+  "title": "同声传译台的接力通道切换",
+  "kind": "input-materials-only",
+  "mechanism": "译员接力依赖图检测音源闭环，先建立新通路再原子切断旧通路，维护主持人原声优先级",
+  "sample": "fixtures/sample.json"
+}

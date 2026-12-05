@@ -1,0 +1,16 @@
+{
+  "sources": {
+    "en": "floor",
+    "fr": "en",
+    "de": "fr"
+  },
+  "proposal": {
+    "en": "de"
+  },
+  "expectedCycle": [
+    "en",
+    "de",
+    "fr",
+    "en"
+  ]
+}
