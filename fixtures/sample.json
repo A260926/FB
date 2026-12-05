@@ -1,0 +1,17 @@
+{
+  "input": [
+    [
+      1,
+      0
+    ],
+    [
+      0,
+      0
+    ]
+  ],
+  "polarizerAnglesDeg": [
+    0,
+    90
+  ],
+  "expectedIntensity": 0
+}

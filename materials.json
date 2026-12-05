@@ -1,0 +1,7 @@
+{
+  "id": "case_5916a965",
+  "title": "偏振光路的Jones矩阵渲染演示",
+  "kind": "input-materials-only",
+  "mechanism": "复振幅按光学元件次序传播，局部快轴坐标变换与透射强度合成，非交换元件交换产生不同图像",
+  "sample": "fixtures/sample.json"
+}
