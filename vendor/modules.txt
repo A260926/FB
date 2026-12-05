@@ -1,0 +1,9 @@
+# github.com/samber/go-type-to-string v1.8.0
+## explicit; go 1.18
+github.com/samber/go-type-to-string
+# github.com/stretchr/testify v1.12.1
+## explicit; go 1.17
+# go.uber.org/goleak v1.2.1
+## explicit; go 1.13
+# go.yaml.in/yaml/v3 v3.0.5
+## explicit; go 1.16
