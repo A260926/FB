@@ -1,1 +1,155 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>偏振光路 · Jones 矩阵演示</title>
+  <meta name="description" content="浏览器中的偏振光路实验台：线偏振片、半波片、四分之一波片的 Jones 矩阵传播，观察屏强度与电场端点椭圆。" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="title-block">
+        <span class="eyebrow">OPTICS LAB · JONES CALCULUS</span>
+        <h1>偏振光路实验台</h1>
+        <p>把线偏振片、半波片与四分之一波片拖进光路，按光路顺序做复振幅矩阵传播。观察屏显示真实强度，椭圆视图显示电场端点轨迹。</p>
+      </div>
+      <div class="header-badges">
+        <span class="badge badge--ghost">Canvas 2D</span>
+        <span class="badge badge--ghost">WebGL</span>
+        <span class="badge badge--ghost">原生 JavaScript</span>
+        <span class="badge badge--live" id="liveBadge">—</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="left-rail">
+        <section class="panel palette-panel">
+          <h2>元件库</h2>
+          <p class="panel-hint">拖拽到中央光路，或点击直接追加。</p>
+          <div id="paletteElements" class="palette"></div>
+        </section>
+
+        <section class="panel source-panel">
+          <h2>光源</h2>
+          <label class="field">
+            <span>已知 Jones 向量</span>
+            <select id="sourceSelect"></select>
+          </label>
+          <div class="source-readout">
+            <code id="sourceVector">—</code>
+            <small id="sourceIntensity">—</small>
+          </div>
+          <label class="field">
+            <span>全局相位 <em>仅旋转公共相位</em></span>
+            <input id="phaseSlider" type="range" min="0" max="359" step="1" value="0" />
+            <output id="phaseValue">0°</output>
+          </label>
+          <p class="panel-note" id="phaseNote">全局相位只旋转复振幅，不改变强度与偏振椭圆。</p>
+        </section>
+
+        <section class="panel preset-panel">
+          <h2>示例光路</h2>
+          <div id="presetButtons" class="preset-list"></div>
+          <div id="reorderVariants" class="variant-list" hidden></div>
+          <button id="clearBeam" type="button" class="ghost-button">清空光路</button>
+        </section>
+      </aside>
+
+      <section class="center-stage">
+        <section class="panel beam-panel">
+          <div class="panel-heading">
+            <h2>光路</h2>
+            <span class="hint">传播顺序从左到右 · <code>E<sub>n</sub> = J<sub>n</sub>…J<sub>1</sub>E<sub>0</sub></code></span>
+          </div>
+          <div id="beamRail" class="beam-rail" aria-label="光路画布"></div>
+          <p class="drop-note">把元件卡片拖到这条轨道。拖入的位置决定矩阵乘法次序。</p>
+        </section>
+
+        <div class="view-grid">
+          <section class="panel view-panel">
+            <div class="panel-heading">
+              <h2>观察屏</h2>
+              <span class="hint">亮度严格取 I/I₀</span>
+            </div>
+            <canvas id="screenCanvas" class="screen-canvas" aria-label="观察屏强度"></canvas>
+            <div id="screenReadout" class="view-readout"></div>
+          </section>
+
+          <section class="panel view-panel">
+            <div class="panel-heading">
+              <h2>电场端点椭圆</h2>
+              <span class="hint">WebGL 绘制 · 按 I₀ 标定</span>
+            </div>
+            <div class="ellipse-stage">
+              <canvas id="ellipseCanvas" class="ellipse-canvas"></canvas>
+              <canvas id="ellipseOverlay" class="ellipse-overlay"></canvas>
+            </div>
+            <div id="ellipseState" class="ellipse-state">—</div>
+            <div id="ellipseReadout" class="view-readout"></div>
+          </section>
+        </div>
+
+        <section class="panel output-panel">
+          <div class="panel-heading">
+            <h2>逐级复振幅</h2>
+            <span class="hint">点击任意一行，查看该级元件的矩阵与轴角</span>
+          </div>
+          <div class="summary" id="summaryReadout"></div>
+          <div class="table-wrap">
+            <table class="amplitude-table">
+              <thead>
+                <tr>
+                  <th>级别</th>
+                  <th>元件</th>
+                  <th>E<sub>x</sub></th>
+                  <th>E<sub>y</sub></th>
+                  <th>I</th>
+                  <th>I/I₀</th>
+                </tr>
+              </thead>
+              <tbody id="amplitudeTableBody"></tbody>
+            </table>
+          </div>
+          <div class="final-matrix-block">
+            <h3>累计矩阵 <code>J = J<sub>n</sub>…J<sub>1</sub></code></h3>
+            <div id="finalMatrix"></div>
+          </div>
+        </section>
+      </section>
+
+      <aside class="right-rail">
+        <section class="panel inspector-panel">
+          <div class="panel-heading">
+            <h2>元件检查器</h2>
+            <span class="hint">按级作用</span>
+          </div>
+          <div id="stageEmpty" class="stage-empty">
+            <p>光路为空。添加元件后，这里会显示它的局部矩阵、全局矩阵与逐级输入输出。</p>
+          </div>
+          <div id="stageInspector" class="stage-inspector" hidden></div>
+        </section>
+
+        <section class="panel principle-panel">
+          <h2>计算约定</h2>
+          <ul>
+            <li><strong>局部作用</strong>：<code>J(θ) = R(θ) D Rᵀ(θ)</code>，元件先在自己的快轴/透光轴系里作用。</li>
+            <li><strong>严格顺序</strong>：<code>E<sub>n</sub> = J<sub>n</sub>…J<sub>1</sub>E<sub>0</sub></code>，不做角度代数合并。</li>
+            <li><strong>公共相位</strong>：<code>E → e<sup>iφ</sup>E</code> 不改变 I 与椭圆。</li>
+            <li><strong>消光判定</strong>：<code>I ≤ 10⁻⁶ I₀</code> 时椭圆保持空白，绝不把噪声归一化成亮轨迹。</li>
+            <li><strong>完全偏振</strong>：输入为已知 Jones 向量的单色完全偏振光，不模拟非偏振光。</li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="app-footer">
+      <span>所有矩阵元与强度均在本页实时计算；无第三方光学库。</span>
+      <a href="./tests/">查看测试说明</a>
+    </footer>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
