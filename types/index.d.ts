@@ -60,3 +60,5 @@ export * from './extras/helpers/VertexNormalsHelper';
 export * from './extras/helpers/FaceNormalsHelper';
 export * from './extras/InstancedMesh';
 export * from './extras/Texture3D.js';
+export * from './extras/PrototypeInstance';
+export * from './extras/PrototypeScene';

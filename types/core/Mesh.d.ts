@@ -8,6 +8,7 @@ import type { Vec3 } from '../math/Vec3.js';
 import type { Geometry } from './Geometry.js';
 import type { Program } from './Program.js';
 import type { Camera } from './Camera.js';
+import type { PrototypeInstance } from '../extras/PrototypeInstance.js';
 
 export interface MeshOptions<
     TGeometry extends Geometry = Geometry,
@@ -20,7 +21,12 @@ export interface MeshOptions<
     renderOrder: number;
 }
 
-export type MeshRenderCallback = (renderInfo: { mesh: Mesh; camera?: Camera }) => any;
+export type MeshRenderCallback = (renderInfo: {
+    mesh: Mesh;
+    camera?: Camera;
+    worldMatrix?: Mat4;
+    instancePath?: PrototypeInstance[] | null;
+}) => any;
 
 export interface RaycastHit {
     localPoint: Vec3;
@@ -63,5 +69,9 @@ export class Mesh<
 
     onAfterRender(f: MeshRenderCallback): this;
 
-    draw(options?: { camera?: Camera }): void;
+    draw(options?: {
+        camera?: Camera;
+        worldMatrix?: Mat4 | null;
+        instancePath?: PrototypeInstance[] | null;
+    }): void;
 }

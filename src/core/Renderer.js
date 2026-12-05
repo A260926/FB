@@ -349,7 +349,7 @@ export class Renderer {
         return renderList;
     }
 
-    render({ scene, camera, target = null, update = true, sort = true, frustumCull = true, clear }) {
+    render({ scene, camera, target = null, update = true, sort = true, frustumCull = true, clear, prototypeScene = null }) {
         if (target === null) {
             // make sure no render target bound so draws to canvas
             this.bindFramebuffer();
@@ -378,6 +378,26 @@ export class Renderer {
                     (this.depth ? this.gl.DEPTH_BUFFER_BIT : 0) |
                     (this.stencil ? this.gl.STENCIL_BUFFER_BIT : 0)
             );
+        }
+
+        // Shared-prototype path: the index expands occurrences without
+        // duplicating any Transform tree. update=true syncs first; update=false
+        // reuses the last successfully synced state.
+        if (prototypeScene) {
+            if (update) prototypeScene.sync();
+
+            // Update camera separately, in case not in scene graph
+            if (camera) camera.updateMatrixWorld();
+
+            const renderList = prototypeScene.getRenderList({ camera, sort, frustumCull });
+            renderList.forEach((entry) => {
+                entry.source.draw({
+                    camera,
+                    worldMatrix: entry.worldMatrix,
+                    instancePath: entry.instancePath,
+                });
+            });
+            return;
         }
 
         // updates all scene graph matrices

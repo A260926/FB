@@ -2,6 +2,7 @@ import type { Camera } from './Camera.js';
 import type { Transform } from './Transform.js';
 import type { Mesh } from './Mesh.js';
 import type { RenderTarget } from './RenderTarget.js';
+import type { PrototypeScene } from '../extras/PrototypeScene.js';
 
 export type OGLRenderingContext = (WebGL2RenderingContext | WebGLRenderingContext) & {
     renderer: Renderer;
@@ -171,6 +172,7 @@ export class Renderer {
             sort: boolean;
             frustumCull: boolean;
             clear: boolean;
+            prototypeScene: PrototypeScene;
         }>,
     ): void;
 }

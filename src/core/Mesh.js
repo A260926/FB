@@ -35,7 +35,11 @@ export class Mesh extends Transform {
         return this;
     }
 
-    draw({ camera } = {}) {
+    draw({ camera, worldMatrix = null, instancePath = null } = {}) {
+        // Prototype occurrences pass their own composed world matrix; the
+        // source mesh's worldMatrix/parent are never rewritten to switch place.
+        const drawMatrix = worldMatrix || this.worldMatrix;
+
         if (camera) {
             // Add empty matrix uniforms to program if unset
             if (!this.program.uniforms.modelMatrix) {
@@ -49,22 +53,22 @@ export class Mesh extends Transform {
                 });
             }
 
-            // Set the matrix uniforms
+            // Set the matrix uniforms from this occurrence's world matrix
             this.program.uniforms.projectionMatrix.value = camera.projectionMatrix;
             this.program.uniforms.cameraPosition.value = camera.worldPosition;
             this.program.uniforms.viewMatrix.value = camera.viewMatrix;
-            this.modelViewMatrix.multiply(camera.viewMatrix, this.worldMatrix);
+            this.modelViewMatrix.multiply(camera.viewMatrix, drawMatrix);
             this.normalMatrix.getNormalMatrix(this.modelViewMatrix);
-            this.program.uniforms.modelMatrix.value = this.worldMatrix;
+            this.program.uniforms.modelMatrix.value = drawMatrix;
             this.program.uniforms.modelViewMatrix.value = this.modelViewMatrix;
             this.program.uniforms.normalMatrix.value = this.normalMatrix;
         }
-        this.beforeRenderCallbacks.forEach((f) => f && f({ mesh: this, camera }));
+        this.beforeRenderCallbacks.forEach((f) => f && f({ mesh: this, camera, worldMatrix: drawMatrix, instancePath }));
 
         // determine if faces need to be flipped - when mesh scaled negatively
-        let flipFaces = this.program.cullFace && this.worldMatrix.determinant() < 0;
+        const flipFaces = this.program.cullFace && drawMatrix.determinant() < 0;
         this.program.use({ flipFaces });
         this.geometry.draw({ mode: this.mode, program: this.program });
-        this.afterRenderCallbacks.forEach((f) => f && f({ mesh: this, camera }));
+        this.afterRenderCallbacks.forEach((f) => f && f({ mesh: this, camera, worldMatrix: drawMatrix, instancePath }));
     }
 }

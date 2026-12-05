@@ -53,3 +53,5 @@ export { VertexNormalsHelper } from './extras/helpers/VertexNormalsHelper.js';
 export { FaceNormalsHelper } from './extras/helpers/FaceNormalsHelper.js';
 export { InstancedMesh } from './extras/InstancedMesh.js';
 export { Texture3D } from './extras/Texture3D.js';
+export { PrototypeInstance } from './extras/PrototypeInstance.js';
+export { PrototypeScene } from './extras/PrototypeScene.js';
