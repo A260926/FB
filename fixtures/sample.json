@@ -1,0 +1,17 @@
+{
+  "evidence": {
+    "skillA": [
+      "q1",
+      "q3"
+    ],
+    "skillB": [
+      "q3"
+    ]
+  },
+  "abandon": [
+    "q3"
+  ],
+  "expectedCovered": [
+    "skillA"
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "case_00285bb5",
+  "title": "多轮口试的追问覆盖控制台",
+  "kind": "input-materials-only",
+  "mechanism": "能力证据槽位与追问树分离，等价追问互斥而跨能力证据可共享，时间预算按真实选择路径累计",
+  "sample": "fixtures/sample.json"
+}
