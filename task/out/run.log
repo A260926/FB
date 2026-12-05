@@ -1,0 +1,112 @@
+== [1/5] original baseline probe (legacy behavior) ==
+BASELINE_OK
+== [2/5] build API smoke test ==
+In file included from task/api_smoke.cpp:3:
+In file included from include/Mesh2D.h:4:
+include/Instrmnt.h:82:48: warning: unused parameter 'frequency' [-Wunused-parameter]
+   82 | inline void Instrmnt :: setFrequency( StkFloat frequency )
+      |                                                ^
+include/Instrmnt.h:100:44: warning: unused parameter 'number' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                            ^
+include/Instrmnt.h:100:61: warning: unused parameter 'value' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                                             ^
+3 warnings generated.
+In file included from src/Mesh2D.cpp:27:
+In file included from include/Mesh2D.h:4:
+include/Instrmnt.h:82:48: warning: unused parameter 'frequency' [-Wunused-parameter]
+   82 | inline void Instrmnt :: setFrequency( StkFloat frequency )
+      |                                                ^
+include/Instrmnt.h:100:44: warning: unused parameter 'number' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                            ^
+include/Instrmnt.h:100:61: warning: unused parameter 'value' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                                             ^
+src/Mesh2D.cpp:235:33: warning: unused parameter 'frequency' [-Wunused-parameter]
+  235 | void Mesh2D :: noteOn( StkFloat frequency, StkFloat amplitude )
+      |                                 ^
+src/Mesh2D.cpp:248:34: warning: unused parameter 'amplitude' [-Wunused-parameter]
+  248 | void Mesh2D :: noteOff( StkFloat amplitude )
+      |                                  ^
+5 warnings generated.
+src/Stk.cpp:186:33: warning: unused parameter 'milliseconds' [-Wunused-parameter]
+  186 | void Stk :: sleep(unsigned long milliseconds)
+      |                                 ^
+1 warning generated.
+== [3/5] build drum demo ==
+In file included from task/drum_demo.cpp:15:
+In file included from include/Mesh2D.h:4:
+include/Instrmnt.h:82:48: warning: unused parameter 'frequency' [-Wunused-parameter]
+   82 | inline void Instrmnt :: setFrequency( StkFloat frequency )
+      |                                                ^
+include/Instrmnt.h:100:44: warning: unused parameter 'number' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                            ^
+include/Instrmnt.h:100:61: warning: unused parameter 'value' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                                             ^
+3 warnings generated.
+In file included from src/Mesh2D.cpp:27:
+In file included from include/Mesh2D.h:4:
+include/Instrmnt.h:82:48: warning: unused parameter 'frequency' [-Wunused-parameter]
+   82 | inline void Instrmnt :: setFrequency( StkFloat frequency )
+      |                                                ^
+include/Instrmnt.h:100:44: warning: unused parameter 'number' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                            ^
+include/Instrmnt.h:100:61: warning: unused parameter 'value' [-Wunused-parameter]
+  100 | inline void Instrmnt :: controlChange( int number, StkFloat value )
+      |                                                             ^
+src/Mesh2D.cpp:235:33: warning: unused parameter 'frequency' [-Wunused-parameter]
+  235 | void Mesh2D :: noteOn( StkFloat frequency, StkFloat amplitude )
+      |                                 ^
+src/Mesh2D.cpp:248:34: warning: unused parameter 'amplitude' [-Wunused-parameter]
+  248 | void Mesh2D :: noteOff( StkFloat amplitude )
+      |                                  ^
+5 warnings generated.
+src/Stk.cpp:186:33: warning: unused parameter 'milliseconds' [-Wunused-parameter]
+  186 | void Stk :: sleep(unsigned long milliseconds)
+      |                                 ^
+1 warning generated.
+== [4/5] run API smoke + drum demo ==
+  parity K=0 max re-install trace diff = 0
+  parity K=1 max re-install trace diff = 0
+  parity K=2 max re-install trace diff = 0
+  parity K=3 max re-install trace diff = 0
+  parity K=7 max re-install trace diff = 0
+API_SMOKE_OK
+drum_demo: writing evidence to /Volumes/UserFBWorkspace/questions/FS35E98F9EA217U68546R1206A979A7040/attempts/20261205T160831118790Z/repo/task/out
+  barrier right-island max|v| over 4096 beats = 0
+  parity same-reinstall K=2 max diff vs baseline: p88=0 p33=0
+  parity same-reinstall K=3 max diff vs baseline: p88=0 p33=0
+drum_demo: done
+== [5/5] independent cell-by-cell reference + comparison ==
+ref_mesh: wrote reference traces to /Volumes/UserFBWorkspace/questions/FS35E98F9EA217U68546R1206A979A7040/attempts/20261205T160831118790Z/repo/task/out
+== C++ vs cell-by-cell reference ==
+  L-shape                      max|cpp-ref| col1=2.116e-16 col2=1.717e-16
+  hole                         max|cpp-ref| col1=2.082e-16 col2=2.220e-16
+  rect-hole-points             max|cpp-ref| col1=2.671e-16 col2=2.082e-16
+  barrier                      max|cpp-ref| col1=2.220e-16 col2=0.000e+00
+  parity-base                  max|cpp-ref| col1=2.220e-16 col2=2.220e-16
+  parity-same-K2               max|cpp-ref| col1=2.220e-16 col2=2.220e-16
+  parity-same-K3               max|cpp-ref| col1=2.220e-16 col2=2.220e-16
+  parity-chamfer-K2            max|cpp-ref| col1=1.934e-16 col2=1.978e-16
+  parity-chamfer-K3            max|cpp-ref| col1=1.934e-16 col2=1.978e-16
+  parity-barrier-K120          max|cpp-ref| col1=2.220e-16 col2=1.804e-16
+  parity same K=2 vs unedited baseline: 0.000e+00, 0.000e+00
+  parity same K=3 vs unedited baseline: 0.000e+00, 0.000e+00
+  split parity_same_k2         K=  2 pre-diff=(0.0e+00,0.0e+00) post-diff=(0.000e+00,0.000e+00)
+  split parity_same_k3         K=  3 pre-diff=(0.0e+00,0.0e+00) post-diff=(0.000e+00,0.000e+00)
+  split parity_chamfer_k2      K=  2 pre-diff=(0.0e+00,0.0e+00) post-diff=(2.930e-01,2.116e-01)
+  split parity_chamfer_k3      K=  3 pre-diff=(0.0e+00,0.0e+00) post-diff=(2.930e-01,2.116e-01)
+  split parity_barrier_k120    K=120 pre-diff=(0.0e+00,0.0e+00) post-diff=(1.779e-01,1.409e-01)
+  grid dump 2904 cells, max|cpp-ref| v = 9.714e-17
+  barrier right-island max|v|: cpp=0.000e+00 ref=0.000e+00  left max|v|=1.000e+00
+  hole cells checked in grid dump: 216, non-zero: 0
+  wrote /Volumes/UserFBWorkspace/questions/FS35E98F9EA217U68546R1206A979A7040/attempts/20261205T160831118790Z/repo/task/out/EVIDENCE.md
+COMPARE_OK
+
+ALL_TASK_CHECKS_OK
+Evidence: /Volumes/UserFBWorkspace/questions/FS35E98F9EA217U68546R1206A979A7040/attempts/20261205T160831118790Z/repo/task/out/EVIDENCE.md
