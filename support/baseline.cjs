@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');const {fixture}=require('./graph.cjs');
+const graph=fixture(),{body,clustering}=graph;const original=body.edges.ac;
+graph.cluster('A',['a','b','keepA']);graph.cluster('B',['c','d','keepB']);graph.cluster('Outer',['A','B']);
+assert.deepEqual(clustering.findNode('a'),['Outer','A','a']);
+assert.equal(clustering.getNodesInCluster('A').length,3);
+assert.equal(clustering.getBaseEdges(clustering.getClusteredEdges('ao')[0]).includes('ao'),true);
+assert.equal(graph.visibleEdges().length,1);
+clustering.openCluster('Outer');assert.deepEqual(clustering.findNode('a'),['A','a']);
+clustering.openCluster('A');clustering.openCluster('B');
+assert.equal(Object.keys(body.nodes).length,7);assert.equal(Object.keys(body.edges).length,6);
+assert.equal(body.edges.ac,original);assert.equal(body.edges.ac.options.physics,false);
+assert.equal(graph.visibleEdges().length,6);
+console.log('BASELINE_OK original_nodes=7 original_edges=6 nested_path=Outer/A/a nested_visible_edges=1 restored_edges=6 ac_physics=false');
