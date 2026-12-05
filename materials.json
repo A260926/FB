@@ -1,0 +1,7 @@
+{
+  "id": "case_faa4c451",
+  "title": "实验课堂的电源上电顺序编排",
+  "kind": "input-materials-only",
+  "mechanism": "电源轨依赖与稳定持续时间门槛结合，掉电按反向依赖撤销就绪，重试隔离未完成启动代次",
+  "sample": "fixtures/sample.json"
+}

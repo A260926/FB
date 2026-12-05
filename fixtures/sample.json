@@ -1,0 +1,14 @@
+{
+  "stableWindowMs": 100,
+  "voltageGoodIntervals": [
+    [
+      0,
+      70
+    ],
+    [
+      90,
+      250
+    ]
+  ],
+  "expectedReadyAtMs": 190
+}
