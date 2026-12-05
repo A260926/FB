@@ -1,0 +1,10 @@
+const {existsSync} = require('node:fs');
+const {spawnSync} = require('node:child_process');
+const file = 'test/multiline-list.test.cjs';
+if (!existsSync(file)) throw new Error(`Missing ${file}`);
+const result = spawnSync(process.execPath, ['--test','--test-reporter=tap',file], {encoding:'utf8'});
+process.stdout.write(result.stdout || '');
+process.stderr.write(result.stderr || '');
+const output = result.stdout || '';
+const counts = Object.fromEntries([...output.matchAll(/^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$/gm)].map(x => [x[1],Number(x[2])]));
+if (result.status !== 0 || !(counts.tests >= 5) || counts.tests !== counts.pass || ['fail','cancelled','skipped','todo'].some(k=>counts[k]!==0)) process.exit(1);

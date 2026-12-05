@@ -1,0 +1,35 @@
+const assert = require('node:assert/strict');
+const {blessed, createScreen} = require('./screen.cjs');
+const host = createScreen();
+try {
+  const list = blessed.list({parent:host.screen, top:0, left:0, width:12, height:4, items:['alpha','beta','gamma','delta','epsilon','zeta'], keys:true, mouse:true, style:{selected:{bg:'blue'}}});
+  list.focus();
+  host.screen.render();
+  assert.equal(host.lines()[0].slice(0,5),'alpha');
+  assert.equal(list.items[0].height,1);
+  list.emit('keypress', '', {name:'down'});
+  assert.equal(list.selected,1);
+  host.screen.render();
+  assert.equal(host.lines()[1].slice(0,4),'beta');
+  host.click(1,2);
+  assert.equal(list.selected,2);
+  let actions=[];
+  list.on('action',(item,index)=>actions.push(index));
+  list.emit('keypress','\r',{name:'enter'});
+  assert.deepEqual(actions,[2]);
+  assert.equal(host.lines()[2].slice(0,5),'gamma');
+  console.log(`LIST normal selected=${list.selected} action=${actions[0]} cell=${host.lines()[2].trim()}`);
+  list.select(5);
+  host.screen.render();
+  assert.equal(list.childBase,2);
+  assert.equal(list.getScrollHeight(),6);
+  assert.equal(host.lines()[3].slice(0,4),'zeta');
+  console.log(`SCROLL rows=${list.getScrollHeight()} base=${list.childBase} last=${host.lines()[3].trim()}`);
+  const old = list.items[1];
+  list.setItem(1,'first\nsecond');
+  host.screen.render();
+  assert.equal(old.height,1);
+  assert.equal(list.items[2].rtop,2);
+  assert.equal(list.getScrollHeight(),6);
+  console.log(`MULTILINE existing-height=${old.height} next-top=${list.items[2].rtop} scroll-height=${list.getScrollHeight()}`);
+} finally {host.close();}
