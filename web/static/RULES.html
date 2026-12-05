@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>固定规则说明 · 单败淘汰签表修订器</title>
+<style>
+  body { max-width: 900px; margin: 2.5rem auto; padding: 0 1.25rem;
+         font: 16px/1.8 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #1f2329; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin-top: 2rem; border-bottom: 1px solid #d9dde5; padding-bottom: .3rem; }
+  code { background: #f4f5f7; padding: .1rem .35rem; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { border: 1px solid #d9dde5; padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #f7f8fa; }
+  .note { background: #e7f1ff; border-left: 4px solid #165dff; padding: .6rem .9rem; border-radius: 0 6px 6px 0; }
+  .warn { background: #fff7f6; border-left: 4px solid #d83931; padding: .6rem .9rem; border-radius: 0 6px 6px 0; }
+</style>
+</head>
+<body>
+<h1>固定规则说明</h1>
+<p>本页规则由 <code>internal/bracket</code> 实现并由测试锁定，页面、演示剧本与本文档引用同一套规则。</p>
+
+<h2>1. 参赛人数与签表容量</h2>
+<ul>
+  <li>参赛选手为 8 至 32 人，每人分配唯一的种子序号（1..N）。</li>
+  <li>签表容量取不小于人数的最小二次幂：8→8、9..16→16、17..32→32。</li>
+  <li>容量减去人数即为空位数，每个空位在首轮制造一个轮空来源。</li>
+</ul>
+
+<h2>2. 标准镜像种子位</h2>
+<p>以 1 号种子为锚点，容量每次翻倍时在每个旧种子对面放置“补数种子”（新容量+1−旧种子）。
+固定镜像序列示例：</p>
+<table>
+  <tr><th>容量</th><th>位置 1..容量 的种子序列</th></tr>
+  <tr><td>8</td><td>1, 8, 4, 5, 2, 7, 3, 6</td></tr>
+  <tr><td>16</td><td>1, 16, 8, 9, 4, 13, 5, 12, 2, 15, 7, 10, 3, 14, 6, 11</td></tr>
+</table>
+<p>该分布保证高种子在结构上彼此远离，且固定不随姓名或录入顺序变化。</p>
+
+<h2>3. 轮空与双空位</h2>
+<ul>
+  <li><b>轮空自动晋级</b>：某场只有一名选手（另一槽位为空）时，该选手自动晋级，状态记为 <code>bye</code>，教练不能手工录入或撤销。</li>
+  <li>轮空是结构性派生状态：上游槽位后来被补齐时，轮空自动解除并回到未录入；上游被清空时重新生成。</li>
+  <li><b>双空位不产生选手</b>：两个槽位都为空时状态保持 <code>pending</code>、胜者为 0，向下游传递空槽位，系统绝不会凭空生成选手，也禁止在该场录入比分或弃权。</li>
+</ul>
+
+<h2>4. 四种对阵状态（弃权 ≠ 未录入）</h2>
+<table>
+  <tr><th>状态</th><th>含义</th><th>比分</th><th>产生方式</th></tr>
+  <tr><td><code>pending</code> 未录入</td><td>双方就位但尚无成绩；双空位也处于此状态</td><td>无</td><td>初始 / 撤销后</td></tr>
+  <tr><td><code>finished</code> 已确认</td><td>已录入双方比分，高分者胜（击剑不允许平局）</td><td>有</td><td>教练录入</td></tr>
+  <tr><td><code>walkover</code> 弃权</td><td>指定弃权方，另一方晋级</td><td>无</td><td>教练录入</td></tr>
+  <tr><td><code>bye</code> 轮空</td><td>仅一名选手，自动晋级</td><td>无</td><td>系统派生</td></tr>
+</ul>
+<p class="note">撤回弃权（撤销）会把该场重置为未录入并重新计算全部下游推进；
+它与“从未录入”在数据上同为 <code>pending</code>，但操作历史不同，页面演示中先录弃权再撤回以显式区分这两种状态的转换。</p>
+
+<h2>5. 修订阻塞与逐场撤销</h2>
+<div class="warn">
+若某场胜者将被改写，而其冠军路径下游存在已确认成绩（<code>finished</code>/<code>walkover</code>），
+修订必须先预览：系统列出全部受影响对阵并拒绝提交，<b>不能把新选手替进旧比分</b>。
+</div>
+<ul>
+  <li>教练须从最下游开始逐场撤销（半决赛 → 八强 → …），每撤销一场，阻塞清单缩短。</li>
+  <li>阻塞清单清空后，预览放行，提交才生效；新选手经正常推进进入下游空槽，旧比分不会被冒名顶替。</li>
+  <li>撤销一场只重置该场：状态回 <code>pending</code>、比分/弃权信息清空，随后整体重算槽位推进。</li>
+  <li>不在受影响冠军路径上的另一半签表，其已确认成绩保持原样。</li>
+</ul>
+
+<h2>6. 预览（试算）</h2>
+<ul>
+  <li>所有录入先经 <code>POST /preview</code> 在深拷贝上试算，真实签表不被修改。</li>
+  <li>预览返回：是否允许、阻塞清单（含每场既有成绩明细）、试算前后快照及逐场差异。</li>
+  <li>确认后调用 <code>POST /entries</code> 提交；服务端独立执行同一套校验，绕过页面直接调用 API 同样会被拒绝。</li>
+</ul>
+
+<h2>7. 成绩来源展示</h2>
+<p>每个对阵的两个槽位都可追溯来源：首轮为 <code>seed</code> 种子位或 <code>empty</code> 空位；
+后续轮次为上游的 <code>bye</code> 轮空晋级、<code>win</code> 获胜/弃权晋级，或上游未确认/双空位的 <code>empty</code>。</p>
+
+<h2>8. 十三人演示的固定事实</h2>
+<ul>
+  <li>13 人 → 16 位签表，3 个轮空：<code>r1m0</code>→1 号、<code>r1m4</code>→2 号、<code>r1m6</code>→3 号。</li>
+  <li>纠错点 <code>r1m1</code>：误记 9 号胜，正确为 8 号王瀚胜；受影响下游为 <code>r2m0</code>、<code>r3m0</code> 两场。</li>
+  <li>另一半签表的半决赛 <code>r3m1</code>（2 号钱锐 15:13 胜）在整个纠错流程中保持原样。</li>
+</ul>
+</body>
+</html>

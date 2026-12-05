@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>击剑训练营 · 单败淘汰签表修订器</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>击剑训练营 · 单败淘汰签表修订器</h1>
+    <div class="topbar-actions">
+      <button id="btn-transcript" type="button">查看固定演示剧本</button>
+      <button id="btn-reset" type="button" class="secondary">重置演示签表</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="meta card" id="meta-panel">
+      <h2>签表概况</h2>
+      <div id="meta-body" class="meta-body">加载中…</div>
+    </section>
+
+    <div class="layout">
+      <section class="bracket card">
+        <h2>签表对阵</h2>
+        <p class="hint">点击任意对阵查看来源、录入比分/弃权或撤销成绩。带 <em>轮空</em> 标记的场次为系统自动晋级，不可手工编辑。</p>
+        <div id="bracket" class="bracket-scroll"></div>
+      </section>
+
+      <aside class="side card" id="side-panel">
+        <h2>对阵工作台</h2>
+        <div id="match-detail"><p class="hint">请在左侧选择一场对阵。</p></div>
+      </aside>
+    </div>
+
+    <section class="card" id="preview-panel" hidden>
+      <h2>修订预览（尚未提交）</h2>
+      <div id="preview-body"></div>
+    </section>
+
+    <section class="card" id="transcript-panel" hidden>
+      <h2>固定演示剧本：十三人签表 · 半决赛上游纠错</h2>
+      <div id="transcript-body"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>规则说明见 <a href="/static/RULES.html">RULES.html</a> · 仅使用 Go 标准库与原生 JavaScript · 数据保存在服务内存中</p>
+  </footer>
+
+  <script src="/static/bracket-view.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,466 @@
+{
+  "caseId": "demo-13",
+  "title": "十三人签表：半决赛上游纠错",
+  "players": [
+    {
+      "seed": 1,
+      "name": "赵锋"
+    },
+    {
+      "seed": 2,
+      "name": "钱锐"
+    },
+    {
+      "seed": 3,
+      "name": "孙铭"
+    },
+    {
+      "seed": 4,
+      "name": "李剑"
+    },
+    {
+      "seed": 5,
+      "name": "周霆"
+    },
+    {
+      "seed": 6,
+      "name": "吴昊"
+    },
+    {
+      "seed": 7,
+      "name": "郑钧"
+    },
+    {
+      "seed": 8,
+      "name": "王瀚"
+    },
+    {
+      "seed": 9,
+      "name": "冯磊"
+    },
+    {
+      "seed": 10,
+      "name": "陈鹏"
+    },
+    {
+      "seed": 11,
+      "name": "褚越"
+    },
+    {
+      "seed": 12,
+      "name": "卫然"
+    },
+    {
+      "seed": 13,
+      "name": "蒋涛"
+    }
+  ],
+  "bracketSize": 16,
+  "steps": [
+    {
+      "no": 1,
+      "kind": "stage-a",
+      "title": "纠错前状态已就绪",
+      "detail": "13 人放入 16 位镜像签表，产生 3 个轮空；首轮、八强、两场半决赛均已确认。",
+      "assertions": [
+        "签表容量为 16，轮空 3 场：r1m0→赵锋(1)、r1m4→钱锐(2)、r1m6→孙铭(3)",
+        "r1m1 误记为冯磊(9) 15:13 王瀚(8)，实际胜者应为王瀚",
+        "半决赛 r3m0 赵锋胜、r3m1 钱锐胜"
+      ]
+    },
+    {
+      "no": 2,
+      "kind": "preview-blocked",
+      "title": "预览改判 r1m1：被下游成绩阻塞",
+      "detail": "冯磊→王瀚的胜者变更会传导到 r2m0 与 r3m0，预览拒绝直接覆写旧比分。",
+      "entry": {
+        "round": 1,
+        "index": 1,
+        "scoreA": 15,
+        "scoreB": 13,
+        "walkover": false,
+        "loserSeed": 0
+      },
+      "assertions": [
+        "预览 allowed=false，受影响对阵 2 场：r2m0、r3m0",
+        "阻塞清单逐场列出既有比分，不能把新选手替进旧比分"
+      ]
+    },
+    {
+      "no": 3,
+      "kind": "submit-rejected",
+      "title": "直接提交改判被拒绝",
+      "detail": "服务端返回 ErrBlocked：下游已有确认成绩，须先逐场撤销：r1m1 的胜者将由 9 改为 8，受影响对阵 2 场",
+      "entry": {
+        "round": 1,
+        "index": 1,
+        "scoreA": 15,
+        "scoreB": 13,
+        "walkover": false,
+        "loserSeed": 0
+      }
+    },
+    {
+      "no": 4,
+      "kind": "revert",
+      "title": "撤销半决赛 r3m0",
+      "detail": "r3m0 回到未录入、比分清空；此时再预览改判仍被 r2m0 阻塞。",
+      "assertions": [
+        "r3m0 状态恢复 pending"
+      ]
+    },
+    {
+      "no": 5,
+      "kind": "preview-blocked",
+      "title": "再次预览：仍有一场阻塞",
+      "detail": "半决赛已撤销，八强 r2m0 仍保留冯磊参赛的旧比分。",
+      "entry": {
+        "round": 1,
+        "index": 1,
+        "scoreA": 15,
+        "scoreB": 13,
+        "walkover": false,
+        "loserSeed": 0
+      }
+    },
+    {
+      "no": 6,
+      "kind": "revert",
+      "title": "撤销八强 r2m0",
+      "detail": "r2m0 回到未录入；上半区依赖链已全部松开，下半区 r3m1 从未被触碰。",
+      "assertions": [
+        "r3m1 仍为 finished，钱锐(2) 15:13 褚越(11) 保持原样"
+      ]
+    },
+    {
+      "no": 7,
+      "kind": "preview-allowed",
+      "title": "第三次预览：改判允许提交",
+      "detail": "下游已无确认成绩，试算显示 r1m1 胜者变为王瀚(8)，r2m0 右槽位自动更新为王瀚。",
+      "entry": {
+        "round": 1,
+        "index": 1,
+        "scoreA": 15,
+        "scoreB": 13,
+        "walkover": false,
+        "loserSeed": 0
+      },
+      "assertions": [
+        "预览 allowed=true，r2m0 阵容为赵锋(1) vs 王瀚(8)"
+      ]
+    },
+    {
+      "no": 8,
+      "kind": "submit",
+      "title": "提交改判",
+      "detail": "r1m1 更正为王瀚 15:13 冯磊；轮空链重新推进，赵锋仍经 r1m0 轮空进入 r2m0 左槽位。",
+      "entry": {
+        "round": 1,
+        "index": 1,
+        "scoreA": 15,
+        "scoreB": 13,
+        "walkover": false,
+        "loserSeed": 0
+      },
+      "assertions": [
+        "r1m1 胜者=8，r2m0 阵容 1 vs 8，状态 pending"
+      ]
+    },
+    {
+      "no": 9,
+      "kind": "assert",
+      "title": "核对另一半签表",
+      "detail": "r3m1 钱锐 vs 褚越的确认成绩未受任何影响。",
+      "assertions": [
+        "r3m1 胜者仍为 2 号钱锐，比分 15:13，状态 finished"
+      ]
+    },
+    {
+      "no": 10,
+      "kind": "sources",
+      "title": "查看 r2m0 成绩来源",
+      "detail": "左槽位来自轮空自动晋级，右槽位来自首轮改判后的胜者。"
+    },
+    {
+      "no": 11,
+      "kind": "replay",
+      "title": "重赛八强与半决赛",
+      "detail": "r2m0 王瀚 15:14 赵锋；r3m0 王瀚 15:11 周霆。决赛阵容随之更新。",
+      "assertions": [
+        "决赛 r4m0 阵容为王瀚(8) vs 钱锐(2)，等待录入"
+      ]
+    }
+  ],
+  "finalView": {
+    "players": [
+      {
+        "seed": 1,
+        "name": "赵锋"
+      },
+      {
+        "seed": 2,
+        "name": "钱锐"
+      },
+      {
+        "seed": 3,
+        "name": "孙铭"
+      },
+      {
+        "seed": 4,
+        "name": "李剑"
+      },
+      {
+        "seed": 5,
+        "name": "周霆"
+      },
+      {
+        "seed": 6,
+        "name": "吴昊"
+      },
+      {
+        "seed": 7,
+        "name": "郑钧"
+      },
+      {
+        "seed": 8,
+        "name": "王瀚"
+      },
+      {
+        "seed": 9,
+        "name": "冯磊"
+      },
+      {
+        "seed": 10,
+        "name": "陈鹏"
+      },
+      {
+        "seed": 11,
+        "name": "褚越"
+      },
+      {
+        "seed": 12,
+        "name": "卫然"
+      },
+      {
+        "seed": 13,
+        "name": "蒋涛"
+      }
+    ],
+    "size": 16,
+    "totalRounds": 4,
+    "rounds": [
+      [
+        {
+          "id": "r1m0",
+          "round": 1,
+          "index": 0,
+          "fedFrom": null,
+          "slotA": 1,
+          "slotB": 0,
+          "status": "bye",
+          "scoreA": 0,
+          "scoreB": 0,
+          "winner": 1,
+          "auto": true
+        },
+        {
+          "id": "r1m1",
+          "round": 1,
+          "index": 1,
+          "fedFrom": null,
+          "slotA": 8,
+          "slotB": 9,
+          "status": "finished",
+          "scoreA": 15,
+          "scoreB": 13,
+          "winner": 8
+        },
+        {
+          "id": "r1m2",
+          "round": 1,
+          "index": 2,
+          "fedFrom": null,
+          "slotA": 4,
+          "slotB": 13,
+          "status": "finished",
+          "scoreA": 15,
+          "scoreB": 12,
+          "winner": 4
+        },
+        {
+          "id": "r1m3",
+          "round": 1,
+          "index": 3,
+          "fedFrom": null,
+          "slotA": 5,
+          "slotB": 12,
+          "status": "finished",
+          "scoreA": 15,
+          "scoreB": 11,
+          "winner": 5
+        },
+        {
+          "id": "r1m4",
+          "round": 1,
+          "index": 4,
+          "fedFrom": null,
+          "slotA": 2,
+          "slotB": 0,
+          "status": "bye",
+          "scoreA": 0,
+          "scoreB": 0,
+          "winner": 2,
+          "auto": true
+        },
+        {
+          "id": "r1m5",
+          "round": 1,
+          "index": 5,
+          "fedFrom": null,
+          "slotA": 7,
+          "slotB": 10,
+          "status": "finished",
+          "scoreA": 15,
+          "scoreB": 9,
+          "winner": 7
+        },
+        {
+          "id": "r1m6",
+          "round": 1,
+          "index": 6,
+          "fedFrom": null,
+          "slotA": 3,
+          "slotB": 0,
+          "status": "bye",
+          "scoreA": 0,
+          "scoreB": 0,
+          "winner": 3,
+          "auto": true
+        },
+        {
+          "id": "r1m7",
+          "round": 1,
+          "index": 7,
+          "fedFrom": null,
+          "slotA": 6,
+          "slotB": 11,
+          "status": "finished",
+          "scoreA": 11,
+          "scoreB": 15,
+          "winner": 11
+        }
+      ],
+      [
+        {
+          "id": "r2m0",
+          "round": 2,
+          "index": 0,
+          "fedFrom": [
+            0,
+            1
+          ],
+          "slotA": 1,
+          "slotB": 8,
+          "status": "finished",
+          "scoreA": 14,
+          "scoreB": 15,
+          "winner": 8
+        },
+        {
+          "id": "r2m1",
+          "round": 2,
+          "index": 1,
+          "fedFrom": [
+            2,
+            3
+          ],
+          "slotA": 4,
+          "slotB": 5,
+          "status": "finished",
+          "scoreA": 14,
+          "scoreB": 15,
+          "winner": 5
+        },
+        {
+          "id": "r2m2",
+          "round": 2,
+          "index": 2,
+          "fedFrom": [
+            4,
+            5
+          ],
+          "slotA": 2,
+          "slotB": 7,
+          "status": "finished",
+          "scoreA": 15,
+          "scoreB": 9,
+          "winner": 2
+        },
+        {
+          "id": "r2m3",
+          "round": 2,
+          "index": 3,
+          "fedFrom": [
+            6,
+            7
+          ],
+          "slotA": 3,
+          "slotB": 11,
+          "status": "finished",
+          "scoreA": 10,
+          "scoreB": 15,
+          "winner": 11
+        }
+      ],
+      [
+        {
+          "id": "r3m0",
+          "round": 3,
+          "index": 0,
+          "fedFrom": [
+            0,
+            1
+          ],
+          "slotA": 8,
+          "slotB": 5,
+          "status": "finished",
+          "scoreA": 15,
+          "scoreB": 11,
+          "winner": 8
+        },
+        {
+          "id": "r3m1",
+          "round": 3,
+          "index": 1,
+          "fedFrom": [
+            2,
+            3
+          ],
+          "slotA": 2,
+          "slotB": 11,
+          "status": "finished",
+          "scoreA": 15,
+          "scoreB": 13,
+          "winner": 2
+        }
+      ],
+      [
+        {
+          "id": "r4m0",
+          "round": 4,
+          "index": 0,
+          "fedFrom": [
+            0,
+            1
+          ],
+          "slotA": 8,
+          "slotB": 2,
+          "status": "pending",
+          "scoreA": 0,
+          "scoreB": 0,
+          "winner": 0
+        }
+      ]
+    ]
+  }
+}
