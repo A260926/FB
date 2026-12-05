@@ -1,0 +1,17 @@
+import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+const target='test/multiple-select.test.mjs';
+assert.ok(existsSync(target),'Missing '+target);
+const result=spawnSync(process.execPath,['--import','./support/count-assertions.mjs','--test','--test-reporter=tap',target],{encoding:'utf8',timeout:90000,maxBuffer:8*1024*1024});
+const output=(result.stdout||'')+(result.stderr||'');
+mkdirSync('support/results',{recursive:true});writeFileSync('support/results/target.log',output);
+process.stdout.write(output);
+assert.equal(result.status,0,'Tests must succeed');
+for(const name of ['option-identity','keyboard-selection','native-form','single-select']) assert.ok(output.includes('# Subtest: '+name),'Missing group '+name);
+const total=Number(output.match(/^# tests (\d+)$/m)?.[1]||0);
+assert.ok(total>=4,'All four test groups must execute');
+for(const name of ['fail','cancelled','skipped','todo']) assert.match(output,new RegExp('^# '+name+' 0$','m'));
+const count=[...output.matchAll(/__CONTENT_ASSERTIONS__ (\d+)/g)].reduce((n,m)=>n+Number(m[1]),0);
+assert.ok(count>=12,'Content assertions required');
+console.log('TARGET_PASS tests='+total+' assertions='+count);
