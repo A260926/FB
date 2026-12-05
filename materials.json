@@ -1,0 +1,7 @@
+{
+  "id": "case_7ff642bb",
+  "title": "格律诗的重音候选与省音编辑",
+  "kind": "input-materials-only",
+  "mechanism": "多读音音节候选与格律自动机联配，跨词省音改变边界来源映射，人工锁定局部读法保留其余歧义",
+  "sample": "fixtures/sample.json"
+}

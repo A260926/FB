@@ -1,0 +1,30 @@
+{
+  "words": [
+    {
+      "id": "w1",
+      "stressOptions": [
+        [
+          0
+        ],
+        [
+          1
+        ]
+      ]
+    },
+    {
+      "id": "w2",
+      "stressOptions": [
+        [
+          1
+        ]
+      ]
+    }
+  ],
+  "meter": [
+    0,
+    1
+  ],
+  "expectedFirstWordStress": [
+    0
+  ]
+}
