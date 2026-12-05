@@ -1,1 +1,168 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>非线性动力学的分岔延拓操作台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="title-block">
+      <h1>非线性动力学的分岔延拓操作台</h1>
+      <p class="subtitle">两个固定的二维多项式系统 · 伪弧长延拓 · Jacobian 特征值稳定性</p>
+    </div>
+    <div class="system-picker">
+      <label for="system-select">系统</label>
+      <select id="system-select"></select>
+      <span id="system-family" class="family"></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel equations-panel">
+      <h2>方程</h2>
+      <div class="equation-head">
+        <span id="system-name" class="system-name"></span>
+        <span id="stability-tolerance" class="tolerance"></span>
+      </div>
+      <ul id="equations" class="equations"></ul>
+      <p id="system-note" class="note"></p>
+      <p class="input-note">
+        本页只接受这两个内置系统，不解析任意表达式；所有数值都由内置的 Jacobian 与
+        RK4 计算。
+      </p>
+    </section>
+
+    <section class="panel controls-panel">
+      <h2>参数控制</h2>
+      <div class="mu-control">
+        <div class="mu-head">
+          <label for="mu-slider">分岔参数 <span class="mono">μ</span></label>
+          <input id="mu-input" class="mono" type="number" step="0.001" inputmode="decimal" />
+          <button id="reset-mu" class="link-button" type="button">默认</button>
+        </div>
+        <input id="mu-slider" type="range" />
+      </div>
+
+      <div class="initials">
+        <div class="initials-head">
+          <h3>时间轨迹初值</h3>
+          <button id="reset-initials" class="link-button" type="button">重置初值</button>
+        </div>
+        <div class="initial-row" data-id="A">
+          <span class="initial-label" style="color: var(--trajectory-a)">● A</span>
+          <label>x <input id="init-a-x" class="mono" type="number" step="0.01" /></label>
+          <label>y <input id="init-a-y" class="mono" type="number" step="0.01" /></label>
+          <label class="toggle"><input id="show-a" type="checkbox" checked /> 显示</label>
+        </div>
+        <div class="initial-row" data-id="B">
+          <span class="initial-label" style="color: var(--trajectory-b)">● B</span>
+          <label>x <input id="init-b-x" class="mono" type="number" step="0.01" /></label>
+          <label>y <input id="init-b-y" class="mono" type="number" step="0.01" /></label>
+          <label class="toggle"><input id="show-b" type="checkbox" checked /> 显示</label>
+        </div>
+        <p class="hint">在相平面上拖动 A / B 圆点即可改初值。时间轨迹绑定这里的初值，不受所选平衡点影响。</p>
+      </div>
+
+      <div class="continuation-controls">
+        <h3>平衡分支延拓</h3>
+        <div class="control-row">
+          <label for="continuation-direction">方向</label>
+          <select id="continuation-direction">
+            <option value="negative" selected>μ 减小</option>
+            <option value="positive">μ 增大</option>
+          </select>
+          <label for="continuation-ds">步长 ds</label>
+          <input id="continuation-ds" class="mono" type="number" min="0.0001" max="1" step="0.01" value="0.1" />
+        </div>
+        <div class="button-row">
+          <button id="run-toggle" type="button" class="primary">开始延拓</button>
+          <button id="step-next" type="button">单步</button>
+          <button id="step-prev" type="button">回退</button>
+          <button id="reset-branch" type="button">清除分支</button>
+        </div>
+        <div class="button-row secondary">
+          <button id="fit-branch" type="button">适配 μ–x 视图</button>
+          <span class="hint">滚轮缩放，拖动平移。</span>
+        </div>
+        <div id="continuation-status" class="status" data-state="ok"></div>
+      </div>
+    </section>
+
+    <section class="panel phase-panel">
+      <h2>相图</h2>
+      <div id="phase-wrap" class="canvas-wrap phase-wrap">
+        <canvas id="phase-canvas"></canvas>
+      </div>
+      <div class="legend-line">
+        <span>拖动绿色/橙色圆点修改初值</span>
+        <span>点击平衡点圆点选择延拓起点</span>
+      </div>
+      <h3 class="small-head">时间轨迹</h3>
+      <div id="trajectory-list" class="trajectory-list"></div>
+    </section>
+
+    <section class="panel table-panel">
+      <h2>平衡点与稳定性</h2>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>分支</th>
+            <th>(x, y)</th>
+            <th>特征值</th>
+            <th>稳定性</th>
+            <th>残差 max|F|</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody id="equilibria-body"></tbody>
+      </table>
+      <p class="hint">
+        稳定性由当前 Jacobian 的特征值给出；|Re λ| 落在临界带内时统一显示“临界 / 未决”，
+        不依赖上一步颜色。点击任一行将选中该平衡点为延拓起点，时间轨迹的初值保持不变。
+      </p>
+      <p class="hint">
+        稳定性颜色：<span class="legend-swatch" style="background:#1f6feb"></span>稳定
+        <span class="legend-swatch" style="background:#b7791f"></span>鞍点
+        <span class="legend-swatch" style="background:#d6336c"></span>不稳定
+        <span class="legend-swatch legend-dashed" style="border-color:#7048e8"></span>临界 / 未决
+      </p>
+    </section>
+
+    <section class="panel branch-panel">
+      <h2>平衡分支（μ–x 投影）</h2>
+      <div id="branch-wrap" class="canvas-wrap branch-wrap">
+        <canvas id="branch-canvas"></canvas>
+      </div>
+      <p id="branch-summary" class="branch-summary"></p>
+      <div id="branch-empty" class="branch-empty"></div>
+      <div id="fold-list" class="fold-list"></div>
+      <div class="branch-scroll">
+        <table id="branch-table" class="data-table compact" hidden>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>μ</th>
+              <th>x</th>
+              <th>y</th>
+              <th>弧长 s</th>
+              <th>残差 max|F|</th>
+              <th>稳定性</th>
+            </tr>
+          </thead>
+          <tbody id="branch-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <span>原生 JavaScript · Canvas · 无外部数值库</span>
+    <span>折叠点用伪弧长约束追踪；临界稳定状态显式标出</span>
+  </footer>
+
+  <script type="module" src="./ui/main.js"></script>
+</body>
+</html>
+</html>

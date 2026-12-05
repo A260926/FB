@@ -1,0 +1,12 @@
+{
+  "name": "bifurcation-continuation-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Two-system nonlinear dynamics workbench with pseudo-arclength continuation",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check-materials": "node tools/check-materials.mjs"
+  }
+}
