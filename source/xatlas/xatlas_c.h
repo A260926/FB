@@ -229,6 +229,8 @@ XATLAS_API xatlasAddMeshError xatlasAddMesh(xatlasAtlas *atlas, const xatlasMesh
 XATLAS_API void xatlasAddMeshJoin(xatlasAtlas *atlas);
 XATLAS_API xatlasAddMeshError xatlasAddUvMesh(xatlasAtlas *atlas, const xatlasUvMeshDecl *decl);
 XATLAS_API void xatlasComputeCharts(xatlasAtlas *atlas, const xatlasChartOptions *chartOptions);
+XATLAS_API bool xatlasSetMeshChartConstraints(xatlasAtlas *atlas, uint32_t meshIndex, const uint8_t *flags, uint32_t count);
+XATLAS_API bool xatlasComputeChartsConstrained(xatlasAtlas *atlas, const xatlasChartOptions *chartOptions);
 XATLAS_API void xatlasPackCharts(xatlasAtlas *atlas, const xatlasPackOptions *packOptions);
 XATLAS_API void xatlasGenerate(xatlasAtlas *atlas, const xatlasChartOptions *chartOptions, const xatlasPackOptions *packOptions);
 XATLAS_API void xatlasSetProgressCallback(xatlasAtlas *atlas, xatlasProgressFunc progressFunc, void *progressUserData);

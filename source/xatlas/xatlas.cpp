@@ -6122,15 +6122,19 @@ struct ChartGeneratorType
 
 struct Atlas
 {
-	Atlas() : m_originalUvCharts(m_data), m_planarCharts(m_data), m_clusteredCharts(m_data, m_planarCharts) {}
+	Atlas() : m_originalUvCharts(m_data), m_planarCharts(m_data), m_clusteredCharts(m_data, m_planarCharts), m_useConstrained(false) {}
 
 	uint32_t chartCount() const
 	{
+		if (m_useConstrained)
+			return m_constrainedBases.size();
 		return m_originalUvCharts.chartCount() + m_planarCharts.chartCount() + m_clusteredCharts.chartCount();
 	}
 
 	ConstArrayView<uint32_t> chartFaces(uint32_t chartIndex) const
 	{
+		if (m_useConstrained)
+			return ConstArrayView<uint32_t>(&m_constrainedFaces[m_constrainedFaceOffsets[chartIndex]], m_constrainedFaceOffsets[chartIndex + 1] - m_constrainedFaceOffsets[chartIndex]);
 		if (chartIndex < m_originalUvCharts.chartCount())
 			return m_originalUvCharts.chartFaces(chartIndex);
 		chartIndex -= m_originalUvCharts.chartCount();
@@ -6142,6 +6146,8 @@ struct Atlas
 
 	const Basis &chartBasis(uint32_t chartIndex) const
 	{
+		if (m_useConstrained)
+			return m_constrainedBases[chartIndex];
 		if (chartIndex < m_originalUvCharts.chartCount())
 			return m_originalUvCharts.chartBasis(chartIndex);
 		chartIndex -= m_originalUvCharts.chartCount();
@@ -6153,6 +6159,8 @@ struct Atlas
 
 	ChartGeneratorType::Enum chartGeneratorType(uint32_t chartIndex) const
 	{
+		if (m_useConstrained)
+			return m_constrainedTypes[chartIndex] ? ChartGeneratorType::Planar : ChartGeneratorType::Clustered;
 		if (chartIndex < m_originalUvCharts.chartCount())
 			return ChartGeneratorType::OriginalUv;
 		chartIndex -= m_originalUvCharts.chartCount();
@@ -6164,6 +6172,7 @@ struct Atlas
 	void reset(const Mesh *mesh, const ChartOptions &options)
 	{
 		XA_PROFILE_START(buildAtlasInit)
+		m_useConstrained = false;
 		m_data.options = options;
 		m_data.mesh = mesh;
 		m_data.compute();
@@ -6185,11 +6194,19 @@ struct Atlas
 		XA_PROFILE_END(clusteredCharts)
 	}
 
+	// Defined after ConstrainedEnforcer. Runs the real pipeline with hard join/cut enforcement.
+	bool computeConstrained(const Array<uint32_t> &faceComponent, const Array<uint8_t> &cutEdge);
+
 private:
 	AtlasData m_data;
 	OriginalUvCharts m_originalUvCharts;
 	PlanarCharts m_planarCharts;
 	ClusteredCharts m_clusteredCharts;
+	bool m_useConstrained;
+	Array<uint32_t> m_constrainedFaces; // All constrained chart faces, concatenated.
+	Array<uint32_t> m_constrainedFaceOffsets; // chartCount + 1 offsets into m_constrainedFaces.
+	Array<Basis> m_constrainedBases;
+	Array<uint8_t> m_constrainedTypes; // 1 = Planar, 0 = Clustered.
 };
 
 struct ComputeUvMeshChartsTaskArgs
@@ -6323,6 +6340,593 @@ static bool computeUvMeshCharts(TaskScheduler *taskScheduler, ArrayView<UvMesh *
 	}
 	taskScheduler->wait(&taskGroup);
 	return !progress.cancel;
+}
+
+// Hard chart constraints. Flag values per triangle corner: 0 = free, 1 = hard seam (cut), 2 = hard join.
+static const uint8_t kChartConstraintFree = 0;
+static const uint8_t kChartConstraintCut = 1;
+static const uint8_t kChartConstraintJoin = 2;
+
+struct ChartConstraintError
+{
+	enum Enum
+	{
+		None,
+		BadInput, // Non-manifold, non-oriented, degenerate or otherwise unsupported mesh.
+		EdgeConflict, // Cut and join requested on the same shared edge.
+		JoinOnBoundary, // Join requested on a boundary edge.
+		CutInsideJoin, // A cut separates two faces of the same transitive join component.
+		CrossMaterialJoin, // A join component spans multiple materials.
+		NotADisk // A non-trivial join component is not a topological disk.
+	};
+};
+
+// Small disjoint set union over faces.
+struct ConstraintDSU
+{
+	ConstraintDSU(uint32_t n) : m_parent(MemTag::Mesh), m_rank(MemTag::Mesh)
+	{
+		m_parent.resize(n);
+		m_rank.resize(n);
+		m_rank.zeroOutMemory();
+		for (uint32_t i = 0; i < n; i++)
+			m_parent[i] = i;
+	}
+
+	uint32_t find(uint32_t x)
+	{
+		while (m_parent[x] != x) {
+			m_parent[x] = m_parent[m_parent[x]];
+			x = m_parent[x];
+		}
+		return x;
+	}
+
+	void unite(uint32_t a, uint32_t b)
+	{
+		a = find(a);
+		b = find(b);
+		if (a == b)
+			return;
+		if (m_rank[a] < m_rank[b])
+			swap(a, b);
+		m_parent[b] = a;
+		if (m_rank[a] == m_rank[b])
+			m_rank[a]++;
+	}
+
+private:
+	Array<uint32_t> m_parent;
+	Array<uint32_t> m_rank;
+};
+
+static Array<uint32_t> *newConstraintFaceArray()
+{
+	return new (XA_ALLOC(MemTag::SegmentAtlasChartFaces, Array<uint32_t>)) Array<uint32_t>(MemTag::SegmentAtlasChartFaces);
+}
+
+static void freeConstraintFaceArrays(Array<Array<uint32_t> *> &arrays)
+{
+	for (uint32_t i = 0; i < arrays.size(); i++) {
+		arrays[i]->~Array<uint32_t>();
+		XA_FREE(arrays[i]);
+	}
+}
+
+// Builds exact-index adjacency (epsilon colocal vertices are never merged) and resolves the
+// per-corner flags into join components and hard cut edges. Validates every hard requirement.
+// On success faceComponent contains a compact component id per face and cutEdge is nonzero for
+// every half-edge of a hard cut. hasAnyConstraints is true if at least one flag is nonzero.
+static ChartConstraintError::Enum validateChartConstraints(const Mesh *mesh, const Array<uint8_t> &cornerFlags, Array<uint32_t> &faceComponent, Array<uint8_t> &cutEdge, bool &hasAnyConstraints)
+{
+	const uint32_t faceCount = mesh->faceCount();
+	const uint32_t edgeCount = mesh->edgeCount();
+	if (faceCount == 0 || cornerFlags.size() != edgeCount)
+		return ChartConstraintError::BadInput;
+	hasAnyConstraints = false;
+	for (uint32_t i = 0; i < edgeCount; i++) {
+		if (cornerFlags[i] > kChartConstraintJoin)
+			return ChartConstraintError::BadInput;
+		if (cornerFlags[i] != kChartConstraintFree)
+			hasAnyConstraints = true;
+	}
+	for (uint32_t f = 0; f < faceCount; f++) {
+		if (mesh->isFaceIgnored(f))
+			return ChartConstraintError::BadInput;
+		if (!(mesh->computeFaceArea(f) > 0.0f) || !isFinite(mesh->computeFaceNormal(f)))
+			return ChartConstraintError::BadInput;
+	}
+	// Exact directed edge -> half-edge index. Colocal vertices are deliberately ignored.
+	HashMap<EdgeKey, EdgeHash> edgeMap(MemTag::MeshEdgeMap, edgeCount);
+	for (uint32_t e = 0; e < edgeCount; e++)
+		edgeMap.add(EdgeKey(mesh->vertexAt(meshEdgeIndex0(e)), mesh->vertexAt(meshEdgeIndex1(e))));
+	Array<uint32_t> opposite(MemTag::MeshBoundaries);
+	opposite.resize(edgeCount);
+	opposite.fill(UINT32_MAX);
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		const uint32_t v0 = mesh->vertexAt(meshEdgeIndex0(e));
+		const uint32_t v1 = mesh->vertexAt(meshEdgeIndex1(e));
+		const EdgeKey key(v0, v1);
+		// Duplicate directed edge: duplicate face or inconsistent orientation, not an oriented manifold.
+		if (edgeMap.getNext(key, edgeMap.get(key)) != UINT32_MAX)
+			return ChartConstraintError::BadInput;
+		const uint32_t oe = edgeMap.get(EdgeKey(v1, v0));
+		if (oe != UINT32_MAX) {
+			if (oe == e)
+				return ChartConstraintError::BadInput;
+			opposite[e] = oe;
+		}
+	}
+	// Every undirected edge may be incident to at most two faces.
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		const uint32_t v0 = mesh->vertexAt(meshEdgeIndex0(e));
+		const uint32_t v1 = mesh->vertexAt(meshEdgeIndex1(e));
+		uint32_t count = 0, it = edgeMap.get(EdgeKey(v0, v1));
+		while (it != UINT32_MAX) { count++; it = edgeMap.getNext(EdgeKey(v0, v1), it); }
+		it = edgeMap.get(EdgeKey(v1, v0));
+		while (it != UINT32_MAX) { count++; it = edgeMap.getNext(EdgeKey(v1, v0), it); }
+		if (count > 2)
+			return ChartConstraintError::BadInput;
+	}
+	// Resolve the two sides of each shared edge: 0 + nonzero wins, equal nonzero keeps, 1 + 2 conflicts.
+	Array<uint8_t> resolved(MemTag::Mesh);
+	resolved.resize(edgeCount);
+	resolved.zeroOutMemory();
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		const uint8_t flag = cornerFlags[e];
+		const uint32_t oe = opposite[e];
+		if (oe == UINT32_MAX) {
+			if (flag == kChartConstraintJoin)
+				return ChartConstraintError::JoinOnBoundary;
+			resolved[e] = flag; // A cut on a boundary edge is already an existing seam.
+			continue;
+		}
+		if (e > oe)
+			continue; // Resolve each undirected edge once.
+		const uint8_t oflag = cornerFlags[oe];
+		uint8_t r;
+		if (flag == kChartConstraintFree)
+			r = oflag;
+		else if (oflag == kChartConstraintFree)
+			r = flag;
+		else if (flag == oflag)
+			r = flag;
+		else
+			return ChartConstraintError::EdgeConflict;
+		resolved[e] = r;
+		resolved[oe] = r;
+	}
+	// Transitive join closure over faces.
+	ConstraintDSU dsu(faceCount);
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		if (resolved[e] == kChartConstraintJoin) {
+			const uint32_t oe = opposite[e];
+			XA_DEBUG_ASSERT(oe != UINT32_MAX);
+			dsu.unite(meshEdgeFace(e), meshEdgeFace(oe));
+		}
+	}
+	faceComponent.resize(faceCount);
+	for (uint32_t f = 0; f < faceCount; f++)
+		faceComponent[f] = dsu.find(f);
+	// Compact component ids and gather component faces.
+	Array<uint32_t> compRemap(MemTag::Mesh);
+	compRemap.resize(faceCount);
+	compRemap.fill(UINT32_MAX);
+	Array<Array<uint32_t> *> compFaces(MemTag::Mesh);
+	uint32_t componentCount = 0;
+	for (uint32_t f = 0; f < faceCount; f++) {
+		const uint32_t root = faceComponent[f];
+		if (compRemap[root] == UINT32_MAX) {
+			compRemap[root] = componentCount++;
+			compFaces.push_back(new (XA_ALLOC(MemTag::Mesh, Array<uint32_t>)) Array<uint32_t>(MemTag::Mesh));
+		}
+		faceComponent[f] = compRemap[root];
+		compFaces[faceComponent[f]]->push_back(f);
+	}
+	cutEdge.resize(edgeCount);
+	cutEdge.zeroOutMemory();
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		if (resolved[e] != kChartConstraintCut)
+			continue;
+		cutEdge[e] = 1;
+		if (opposite[e] != UINT32_MAX)
+			cutEdge[opposite[e]] = 1;
+	}
+	// A cut must not separate two faces of the same join component.
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		if (!cutEdge[e] || opposite[e] == UINT32_MAX)
+			continue;
+		if (faceComponent[meshEdgeFace(e)] == faceComponent[meshEdgeFace(opposite[e])]) {
+			freeConstraintFaceArrays(compFaces);
+			return ChartConstraintError::CutInsideJoin;
+		}
+	}
+	// Materials are uniform inside each join component.
+	for (uint32_t c = 0; c < componentCount; c++) {
+		const Array<uint32_t> &faces = *compFaces[c];
+		if (faces.size() < 2)
+			continue;
+		const uint32_t material = mesh->faceMaterial(faces[0]);
+		for (uint32_t i = 1; i < faces.size(); i++) {
+			if (mesh->faceMaterial(faces[i]) != material) {
+				freeConstraintFaceArrays(compFaces);
+				return ChartConstraintError::CrossMaterialJoin;
+			}
+		}
+	}
+	// Every non-trivial join component must be a single oriented topological disk:
+	// manifold interior, Euler characteristic V - E + F == 1 and exactly one boundary loop.
+	for (uint32_t c = 0; c < componentCount; c++) {
+		const Array<uint32_t> &faces = *compFaces[c];
+		if (faces.size() < 2)
+			continue;
+		HashMap<uint32_t, PassthroughHash<uint32_t>> vertMap(MemTag::Mesh, faces.size() * 3);
+		HashMap<EdgeKey, EdgeHash> undirectedEdges(MemTag::MeshEdgeMap, faces.size() * 3);
+		Array<uint32_t> boundaryHalfEdges(MemTag::MeshBoundaries);
+		uint32_t uniqueVerts = 0, uniqueEdges = 0;
+		for (uint32_t i = 0; i < faces.size(); i++) {
+			const uint32_t f = faces[i];
+			for (uint32_t j = 0; j < 3; j++) {
+				const uint32_t v = mesh->vertexAt(f * 3 + j);
+				if (vertMap.get(v) == UINT32_MAX) {
+					vertMap.add(v);
+					uniqueVerts++;
+				}
+				const uint32_t v0 = mesh->vertexAt(f * 3 + j);
+				const uint32_t v1 = mesh->vertexAt(f * 3 + (j + 1) % 3);
+				const EdgeKey key(min(v0, v1), max(v0, v1));
+				if (undirectedEdges.get(key) == UINT32_MAX) {
+					undirectedEdges.add(key);
+					uniqueEdges++;
+				}
+				const uint32_t e = f * 3 + j;
+				if (opposite[e] == UINT32_MAX || faceComponent[meshEdgeFace(opposite[e])] != c)
+					boundaryHalfEdges.push_back(e);
+			}
+		}
+		if (int32_t(uniqueVerts) - int32_t(uniqueEdges) + int32_t(faces.size()) != 1 || boundaryHalfEdges.isEmpty()) {
+			freeConstraintFaceArrays(compFaces);
+			return ChartConstraintError::NotADisk;
+		}
+		// In an oriented manifold each boundary vertex has exactly one outgoing boundary edge.
+		HashMap<uint32_t, PassthroughHash<uint32_t>> outgoing(MemTag::MeshEdgeMap, boundaryHalfEdges.size());
+		Array<uint32_t> outgoingEdge(MemTag::MeshEdgeMap);
+		for (uint32_t i = 0; i < boundaryHalfEdges.size(); i++) {
+			const uint32_t e = boundaryHalfEdges[i];
+			const uint32_t v0 = mesh->vertexAt(meshEdgeIndex0(e));
+			if (outgoing.get(v0) != UINT32_MAX) {
+				freeConstraintFaceArrays(compFaces);
+				return ChartConstraintError::NotADisk;
+			}
+			outgoingEdge.push_back(i);
+			outgoing.add(v0);
+		}
+		Array<uint8_t> boundaryVisited(MemTag::Mesh);
+		boundaryVisited.resize(boundaryHalfEdges.size());
+		boundaryVisited.zeroOutMemory();
+		uint32_t boundaryLoops = 0;
+		for (uint32_t i = 0; i < boundaryHalfEdges.size(); i++) {
+			if (boundaryVisited[i])
+				continue;
+			boundaryLoops++;
+			uint32_t cur = i;
+			for (;;) {
+				boundaryVisited[cur] = 1;
+				const uint32_t endVert = mesh->vertexAt(meshEdgeIndex1(boundaryHalfEdges[cur]));
+				const uint32_t slot = outgoing.get(endVert);
+				if (slot == UINT32_MAX) {
+					freeConstraintFaceArrays(compFaces);
+					return ChartConstraintError::NotADisk;
+				}
+				cur = outgoingEdge[slot];
+				if (boundaryVisited[cur])
+					break;
+			}
+		}
+		if (boundaryLoops != 1) {
+			freeConstraintFaceArrays(compFaces);
+			return ChartConstraintError::NotADisk;
+		}
+	}
+	freeConstraintFaceArrays(compFaces);
+	return ChartConstraintError::None;
+}
+
+// Runs the real planar/clustered chart pipeline and then enforces the hard relations without
+// ever splitting a join component or keeping a hard cut inside one chart. Soft geometric cost
+// still drives all remaining merges, including maxChartArea / maxBoundaryLength limits.
+struct ConstrainedEnforcer
+{
+	ConstrainedEnforcer(AtlasData &data, const Array<uint32_t> &faceComponent, const Array<uint8_t> &cutEdge, Array<uint32_t> &outFaces, Array<uint32_t> &outOffsets, Array<Basis> &outBases, Array<uint8_t> &outTypes) : m_data(data), m_faceComponent(faceComponent), m_cutEdge(cutEdge), m_planarCharts(data), m_clusteredCharts(data, m_planarCharts), m_outFaces(outFaces), m_outOffsets(outOffsets), m_outBases(outBases), m_outTypes(outTypes) {}
+
+	bool compute()
+	{
+		const Mesh *mesh = m_data.mesh;
+		const uint32_t faceCount = mesh->faceCount();
+		// Planar fast path, clustered growth, reseeding, hole filling and merging all run for real.
+		m_planarCharts.compute();
+		m_clusteredCharts.compute();
+		// Gather every chart produced by the regular pipeline as initial face sets, planar first.
+		Array<Array<uint32_t> *> sets(MemTag::SegmentAtlasChartFaces);
+		Array<uint8_t> setHasJoin(MemTag::SegmentAtlasChartFaces);
+		const uint32_t planarCount = m_planarCharts.chartCount();
+		const uint32_t initialCount = planarCount + m_clusteredCharts.chartCount();
+		Array<uint32_t> faceInitialSet(MemTag::Mesh);
+		faceInitialSet.resize(faceCount);
+		faceInitialSet.fill(UINT32_MAX);
+		for (uint32_t i = 0; i < initialCount; i++) {
+			ConstArrayView<uint32_t> faces = (i < planarCount) ? m_planarCharts.chartFaces(i) : m_clusteredCharts.chartFaces(i - planarCount);
+			Array<uint32_t> *set = newConstraintFaceArray();
+			set->copyFrom(faces.data, faces.length);
+			sets.push_back(set);
+			setHasJoin.push_back(0);
+			for (uint32_t j = 0; j < faces.length; j++) {
+				XA_DEBUG_ASSERT(faceInitialSet[faces[j]] == UINT32_MAX);
+				faceInitialSet[faces[j]] = i;
+			}
+		}
+		for (uint32_t f = 0; f < faceCount; f++) {
+			if (faceInitialSet[f] == UINT32_MAX)
+				return false; // Every face must be covered by the regular pipeline.
+			if (componentFaceCount(m_faceComponent[f]) > 1)
+				setHasJoin[faceInitialSet[f]] = 1;
+		}
+		// Contract joins: merge all initial charts touched by the same join component.
+		ConstraintDSU setDsu((uint32_t)sets.size());
+		uint32_t maxComponent = 0;
+		for (uint32_t f = 0; f < faceCount; f++)
+			maxComponent = max(maxComponent, m_faceComponent[f]);
+		Array<uint32_t> compFirstSet(MemTag::Mesh);
+		compFirstSet.resize(maxComponent + 1);
+		compFirstSet.fill(UINT32_MAX);
+		for (uint32_t f = 0; f < faceCount; f++) {
+			const uint32_t c = m_faceComponent[f];
+			if (componentFaceCount(c) < 2)
+				continue;
+			const uint32_t s = faceInitialSet[f];
+			if (compFirstSet[c] == UINT32_MAX)
+				compFirstSet[c] = s;
+			else
+				setDsu.unite(compFirstSet[c], s);
+		}
+		Array<Array<uint32_t> *> mergedSets(MemTag::SegmentAtlasChartFaces);
+		Array<uint8_t> mergedHasJoin(MemTag::SegmentAtlasChartFaces);
+		Array<uint32_t> setRemap(MemTag::Mesh);
+		setRemap.resize(sets.size());
+		setRemap.fill(UINT32_MAX);
+		for (uint32_t i = 0; i < sets.size(); i++) {
+			const uint32_t root = setDsu.find(i);
+			if (setRemap[root] == UINT32_MAX) {
+				setRemap[root] = mergedSets.size();
+				mergedSets.push_back(newConstraintFaceArray());
+				mergedHasJoin.push_back(0);
+			}
+			mergedSets[setRemap[root]]->push_back(*sets[i]);
+			if (setHasJoin[i])
+				mergedHasJoin[setRemap[root]] = 1;
+		}
+		freeConstraintFaceArrays(sets);
+		// Enforce hard cuts: split each merged set along cut edges. Join components stay whole
+		// because validation proved no cut lies inside a join component.
+		Array<Array<uint32_t> *> finalSets(MemTag::SegmentAtlasChartFaces);
+		Array<uint8_t> finalHasJoin(MemTag::SegmentAtlasChartFaces);
+		Array<int32_t> faceFinal(MemTag::Mesh);
+		faceFinal.resize(faceCount);
+		faceFinal.fill(-1);
+		for (uint32_t s = 0; s < mergedSets.size(); s++) {
+			const Array<uint32_t> &src = *mergedSets[s];
+			Array<uint8_t> inSet(MemTag::Mesh);
+			inSet.resize(faceCount);
+			inSet.zeroOutMemory();
+			for (uint32_t i = 0; i < src.size(); i++)
+				inSet[src[i]] = 1;
+			for (uint32_t i = 0; i < src.size(); i++) {
+				const uint32_t start = src[i];
+				if (faceFinal[start] != -1)
+					continue;
+				Array<uint32_t> *out = newConstraintFaceArray();
+				const uint32_t finalId = finalSets.size();
+				finalSets.push_back(out);
+				finalHasJoin.push_back(mergedHasJoin[s]);
+				Array<uint32_t> stack(MemTag::Mesh);
+				stack.push_back(start);
+				faceFinal[start] = (int32_t)finalId;
+				bool hasJoin = false;
+				while (!stack.isEmpty()) {
+					const uint32_t f = stack.back();
+					stack.pop_back();
+					out->push_back(f);
+					if (componentFaceCount(m_faceComponent[f]) > 1)
+						hasJoin = true;
+					for (Mesh::FaceEdgeIterator it(mesh, f); !it.isDone(); it.advance()) {
+						if (it.isBoundary() || m_cutEdge[it.edge()])
+							continue; // Hard cut: the two sides must end up in different charts.
+						const uint32_t of = it.oppositeFace();
+						if (!inSet[of] || faceFinal[of] != -1)
+							continue;
+						faceFinal[of] = (int32_t)finalId;
+						stack.push_back(of);
+					}
+				}
+				if (hasJoin)
+					finalHasJoin[finalId] = 1;
+			}
+		}
+		freeConstraintFaceArrays(mergedSets);
+		// Soft merge pass across free edges, using the same cost limits and seam handling as
+		// ClusteredCharts::mergeCharts. Cuts are never crossed and joins are never split.
+		bool anyMerged = true;
+		while (anyMerged) {
+			anyMerged = false;
+			for (uint32_t a = 0; a < finalSets.size() && !anyMerged; a++) {
+				if (!finalSets[a])
+					continue;
+				for (uint32_t b = 0; b < finalSets.size(); b++) {
+					if (a == b || !finalSets[b])
+						continue;
+					if (!canMerge(a, b, finalSets, faceFinal))
+						continue;
+					finalSets[a]->push_back(*finalSets[b]);
+					finalHasJoin[a] = finalHasJoin[a] || finalHasJoin[b];
+					for (uint32_t i = 0; i < finalSets[b]->size(); i++)
+						faceFinal[(*finalSets[b])[i]] = (int32_t)a;
+					finalSets[b]->~Array<uint32_t>();
+					XA_FREE(finalSets[b]);
+					finalSets[b] = nullptr;
+					anyMerged = true;
+					break;
+				}
+			}
+		}
+		// Publish results with recomputed bases.
+		m_outFaces.clear();
+		m_outOffsets.clear();
+		m_outBases.clear();
+		m_outTypes.clear();
+		m_outOffsets.push_back(0);
+		for (uint32_t i = 0; i < finalSets.size(); i++) {
+			if (!finalSets[i])
+				continue;
+			Array<uint32_t> faces(MemTag::SegmentAtlasChartFaces);
+			finalSets[i]->moveTo(faces);
+			finalSets[i]->~Array<uint32_t>();
+			XA_FREE(finalSets[i]);
+			Array<Vector3> points(MemTag::SegmentAtlasMeshData);
+			points.resize(faces.size() * 3);
+			bool coplanar = true;
+			const Vector3 firstNormal = m_data.faceNormals[faces[0]];
+			for (uint32_t f = 0; f < faces.size(); f++) {
+				const uint32_t face = faces[f];
+				if (!equal(dot(firstNormal, m_data.faceNormals[face]), 1.0f, kEpsilon))
+					coplanar = false;
+				for (uint32_t j = 0; j < 3; j++)
+					points[f * 3 + j] = mesh->position(mesh->vertexAt(face * 3 + j));
+			}
+			Basis basis;
+			if (!Fit::computeBasis(ConstArrayView<Vector3>(points), &basis))
+				return false;
+			m_outFaces.push_back(faces);
+			m_outOffsets.push_back(m_outFaces.size());
+			m_outBases.push_back(basis);
+			m_outTypes.push_back(coplanar ? 1 : 0);
+		}
+		return true;
+	}
+
+private:
+	// Component ids are compacted by the validator; count faces per component once.
+	uint32_t componentFaceCount(uint32_t component)
+	{
+		if (m_componentCounts.isEmpty()) {
+			m_componentCounts.resize(m_faceComponent.size());
+			m_componentCounts.zeroOutMemory();
+			for (uint32_t f = 0; f < m_faceComponent.size(); f++)
+				m_componentCounts[m_faceComponent[f]]++;
+		}
+		return m_componentCounts[component];
+	}
+
+	// Mirrors the merge conditions of ClusteredCharts::mergeCharts, minus cut crossing.
+	bool canMerge(uint32_t a, uint32_t b, const Array<Array<uint32_t> *> &sets, const Array<int32_t> &faceFinal)
+	{
+		const Mesh *mesh = m_data.mesh;
+		const Array<uint32_t> &facesA = *sets[a];
+		const Array<uint32_t> &facesB = *sets[b];
+		float sharedLength = 0.0f, sharedLengthNoSeams = 0.0f, boundaryB = 0.0f;
+		uint32_t sharedEdges = 0;
+		for (uint32_t i = 0; i < facesB.size(); i++) {
+			const uint32_t f = facesB[i];
+			for (Mesh::FaceEdgeIterator it(mesh, f); !it.isDone(); it.advance()) {
+				if (it.isBoundary()) {
+					boundaryB += m_data.edgeLengths[it.edge()];
+					continue;
+				}
+				const uint32_t of = it.oppositeFace();
+				if (faceFinal[of] != (int32_t)a) {
+					boundaryB += m_data.edgeLengths[it.edge()];
+					continue;
+				}
+				if (m_cutEdge[it.edge()])
+					return false; // Never merge across a hard cut.
+				const float l = m_data.edgeLengths[it.edge()];
+				sharedLengthNoSeams += l;
+				sharedEdges++;
+				if (!(it.isSeam() && (isNormalSeam(it.edge()) || it.isTextureSeam())))
+					sharedLength += l;
+			}
+		}
+		if (sharedLengthNoSeams <= 0.0f)
+			return false;
+		// Compare proxies.
+		Vector3 normalA(0.0f), normalB(0.0f);
+		for (uint32_t i = 0; i < facesA.size(); i++)
+			normalA += m_data.faceNormals[facesA[i]];
+		for (uint32_t i = 0; i < facesB.size(); i++)
+			normalB += m_data.faceNormals[facesB[i]];
+		if (dot(normalize(normalA), normalize(normalB)) < XA_MERGE_CHARTS_MIN_NORMAL_DEVIATION)
+			return false;
+		float areaA = 0.0f, areaB = 0.0f, boundaryA = 0.0f;
+		for (uint32_t i = 0; i < facesA.size(); i++) {
+			const uint32_t f = facesA[i];
+			areaA += m_data.faceAreas[f];
+			for (Mesh::FaceEdgeIterator it(mesh, f); !it.isDone(); it.advance()) {
+				if (it.isBoundary() || faceFinal[it.oppositeFace()] != (int32_t)a)
+					boundaryA += m_data.edgeLengths[it.edge()];
+			}
+		}
+		for (uint32_t i = 0; i < facesB.size(); i++)
+			areaB += m_data.faceAreas[facesB[i]];
+		// Soft limits keep applying to free merges.
+		if (m_data.options.maxChartArea > 0.0f && areaA + areaB > m_data.options.maxChartArea)
+			return false;
+		if (m_data.options.maxBoundaryLength > 0.0f && boundaryA + boundaryB - sharedLengthNoSeams > m_data.options.maxBoundaryLength)
+			return false;
+		if (facesA.size() > 1 && facesB.size() == 1 && areaB <= areaA * 0.1f)
+			return true;
+		if (facesB.size() == 2 && sharedEdges >= 2)
+			return true;
+		if (equal(sharedLengthNoSeams, boundaryB, kEpsilon))
+			return true;
+		if (sharedLength > 0.2f * max(0.0f, boundaryA - sharedLengthNoSeams) || sharedLength > 0.75f * boundaryB)
+			return true;
+		return false;
+	}
+
+	bool isNormalSeam(uint32_t edge) const
+	{
+		const uint32_t oppositeEdge = m_data.mesh->oppositeEdge(edge);
+		if (oppositeEdge == UINT32_MAX)
+			return false;
+		const uint32_t f0 = meshEdgeFace(edge);
+		const uint32_t f1 = meshEdgeFace(oppositeEdge);
+		if (m_planarCharts.regionIdFromFace(f0) == m_planarCharts.regionIdFromFace(f1))
+			return false;
+		return !equal(m_data.faceNormals[f0], m_data.faceNormals[f1], kNormalEpsilon);
+	}
+
+	AtlasData &m_data;
+	const Array<uint32_t> &m_faceComponent;
+	const Array<uint8_t> &m_cutEdge;
+	PlanarCharts m_planarCharts;
+	ClusteredCharts m_clusteredCharts;
+	Array<uint32_t> &m_outFaces;
+	Array<uint32_t> &m_outOffsets;
+	Array<Basis> &m_outBases;
+	Array<uint8_t> &m_outTypes;
+	Array<uint32_t> m_componentCounts;
+};
+
+bool Atlas::computeConstrained(const Array<uint32_t> &faceComponent, const Array<uint8_t> &cutEdge)
+{
+	ConstrainedEnforcer enforcer(m_data, faceComponent, cutEdge, m_constrainedFaces, m_constrainedFaceOffsets, m_constrainedBases, m_constrainedTypes);
+	if (!enforcer.compute())
+		return false;
+	if (m_constrainedBases.size() == 0)
+		return false;
+	if (m_constrainedFaceOffsets.size() != m_constrainedBases.size() + 1)
+		return false;
+	m_useConstrained = true;
+	return true;
 }
 
 } // namespace segment
@@ -7406,6 +8010,7 @@ struct CreateAndParameterizeChartTaskGroupArgs
 	ThreadLocal<ChartCtorBuffers> *chartBuffers;
 	const ChartOptions *options;
 	ThreadLocal<PiecewiseParam> *pp;
+	bool *hardFailure = nullptr; // Set if a hard join chart cannot be parameterized without splitting.
 };
 
 struct CreateAndParameterizeChartTaskArgs
@@ -7418,6 +8023,7 @@ struct CreateAndParameterizeChartTaskArgs
 	ConstArrayView<uint32_t> faces;
 	uint32_t chartGroupId;
 	uint32_t chartId;
+	bool hardJoin = false; // Chart contains a non-trivial join component: Piecewise fallback is forbidden.
 };
 
 static void runCreateAndParameterizeChartTask(void *groupUserData, void *taskUserData)
@@ -7433,6 +8039,13 @@ static void runCreateAndParameterizeChartTask(void *groupUserData, void *taskUse
 	XA_PROFILE_END(parameterizeCharts)
 #if XA_RECOMPUTE_CHARTS
 	if (!args->chart->isInvalid()) {
+		XA_PROFILE_END(createChartMeshAndParameterizeThread)
+		return;
+	}
+	if (args->hardJoin) {
+		// A hard join component can never be split, not even by the Piecewise fallback.
+		if (groupArgs->hardFailure)
+			*groupArgs->hardFailure = true;
 		XA_PROFILE_END(createChartMeshAndParameterizeThread)
 		return;
 	}
@@ -7655,6 +8268,183 @@ public:
 		taskArgs.runDtors(); // Has Array member.
 	}
 
+	// Constrained variant. The face group mesh is segmented with hard join/cut enforcement and
+	// join charts are parameterized as whole units; a join chart that cannot be parameterized
+	// without splitting is a hard failure instead of a Piecewise fallback.
+	bool computeChartsConstrained(TaskScheduler *taskScheduler, const ChartOptions &options, Progress *progress, segment::Atlas &atlas, ThreadLocal<UniformGrid2> *boundaryGrid, ThreadLocal<ChartCtorBuffers> *chartBuffers, ThreadLocal<PiecewiseParam> *piecewiseParam, const Array<uint32_t> &sourceFaceComponent, const Array<uint8_t> &sourceCutEdge, const Array<uint8_t> &sourceComponentInJoin)
+	{
+		for (uint32_t i = 0; i < m_charts.size(); i++) {
+			m_charts[i]->~Chart();
+			XA_FREE(m_charts[i]);
+		}
+		m_charts.clear();
+		XA_PROFILE_START(createChartGroupMesh)
+		Mesh *mesh = createMesh();
+		XA_PROFILE_END(createChartGroupMesh)
+		const uint32_t faceCount = mesh->faceCount();
+		// Map source mesh constraints onto the chart group mesh. Corner order is preserved.
+		Array<uint32_t> localComponent(MemTag::Mesh);
+		Array<uint8_t> localCutEdge(MemTag::Mesh);
+		Array<uint8_t> localFaceInJoin(MemTag::Mesh);
+		localComponent.resize(faceCount);
+		localCutEdge.resize(mesh->edgeCount());
+		localCutEdge.zeroOutMemory();
+		localFaceInJoin.resize(faceCount);
+		for (uint32_t f = 0; f < faceCount; f++) {
+			const uint32_t sourceFace = m_faceToSourceFaceMap[f];
+			localComponent[f] = sourceFaceComponent[sourceFace];
+			localFaceInJoin[f] = sourceComponentInJoin[sourceFaceComponent[sourceFace]];
+			for (uint32_t j = 0; j < 3; j++)
+				localCutEdge[f * 3 + j] = sourceCutEdge[sourceFace * 3 + j];
+		}
+		XA_PROFILE_START(buildAtlas)
+		atlas.reset(mesh, options);
+		if (!atlas.computeConstrained(localComponent, localCutEdge)) {
+			mesh->~Mesh();
+			XA_FREE(mesh);
+			XA_PROFILE_END(buildAtlas)
+			return false;
+		}
+		XA_PROFILE_END(buildAtlas)
+		progress->increment(faceCount);
+		const uint32_t chartCount = atlas.chartCount();
+		// Independently verify coverage and every hard relation before parameterizing.
+		Array<uint32_t> chartFaces;
+		chartFaces.resize(chartCount + faceCount);
+		Array<uint8_t> chartHasJoin(MemTag::SegmentAtlasChartFaces);
+		chartHasJoin.resize(chartCount);
+		chartHasJoin.zeroOutMemory();
+		Array<int32_t> faceChart(MemTag::Mesh);
+		faceChart.resize(faceCount);
+		faceChart.fill(-1);
+		uint32_t offset = 0;
+		uint32_t covered = 0;
+		for (uint32_t i = 0; i < chartCount; i++) {
+			ConstArrayView<uint32_t> faces = atlas.chartFaces(i);
+			chartFaces[offset++] = faces.length;
+			for (uint32_t j = 0; j < faces.length; j++) {
+				const uint32_t f = faces[j];
+				chartFaces[offset++] = f;
+				if (faceChart[f] != -1) {
+					mesh->~Mesh();
+					XA_FREE(mesh);
+					return false; // A face ended up in more than one chart.
+				}
+				faceChart[f] = (int32_t)i;
+				covered++;
+				if (localFaceInJoin[f])
+					chartHasJoin[i] = 1;
+			}
+		}
+		if (covered != faceCount) {
+			mesh->~Mesh();
+			XA_FREE(mesh);
+			return false;
+		}
+		for (uint32_t e = 0; e < mesh->edgeCount(); e++) {
+			if (!localCutEdge[e])
+				continue;
+			const uint32_t oe = mesh->oppositeEdge(e);
+			if (oe == UINT32_MAX)
+				continue;
+			if (faceChart[meshEdgeFace(e)] == faceChart[meshEdgeFace(oe)]) {
+				mesh->~Mesh();
+				XA_FREE(mesh);
+				return false; // Hard cut violated.
+			}
+		}
+		mesh->~Mesh();
+		XA_FREE(mesh);
+		XA_PROFILE_START(createChartMeshAndParameterizeReal)
+		CreateAndParameterizeChartTaskGroupArgs groupArgs;
+		groupArgs.progress = progress;
+		groupArgs.boundaryGrid = boundaryGrid;
+		groupArgs.chartBuffers = chartBuffers;
+		groupArgs.options = &options;
+		groupArgs.pp = piecewiseParam;
+		bool hardFailure = false;
+		groupArgs.hardFailure = &hardFailure;
+		TaskGroupHandle taskGroup = taskScheduler->createTaskGroup(&groupArgs, chartCount);
+		Array<CreateAndParameterizeChartTaskArgs> taskArgs;
+		taskArgs.resize(chartCount);
+		taskArgs.runCtors();
+		// All source face lists share one backing store; it must outlive the task group wait.
+		// Reserve the full size up front so storing later charts never invalidates the face
+		// pointers already handed to earlier parameterization tasks.
+		Array<uint32_t> faceStore(MemTag::SegmentAtlasChartFaces);
+		faceStore.reserve(faceCount);
+		offset = 0;
+		for (uint32_t i = 0; i < chartCount; i++) {
+			CreateAndParameterizeChartTaskArgs &args = taskArgs[i];
+			args.basis = &atlas.chartBasis(i);
+			args.chartGeneratorType = atlas.chartGeneratorType(i);
+			args.chart = nullptr;
+			args.chartGroupId = m_id;
+			args.chartId = i;
+			args.hardJoin = chartHasJoin[i] != 0;
+			const uint32_t chartFaceCount = chartFaces[offset++];
+			const uint32_t storeOffset = faceStore.size();
+			faceStore.resize(storeOffset + chartFaceCount);
+			// Faces are group mesh indices; map them to source mesh indices.
+			for (uint32_t j = 0; j < chartFaceCount; j++)
+				faceStore[storeOffset + j] = m_faceToSourceFaceMap[chartFaces[offset + j]];
+			offset += chartFaceCount;
+			args.faces = ConstArrayView<uint32_t>(&faceStore[storeOffset], chartFaceCount);
+			args.mesh = m_sourceMesh;
+			Task task;
+			task.userData = &args;
+			task.func = runCreateAndParameterizeChartTask;
+			taskScheduler->run(taskGroup, task);
+		}
+		taskScheduler->wait(&taskGroup);
+		XA_PROFILE_END(createChartMeshAndParameterizeReal)
+		if (hardFailure || progress->cancel) {
+			for (uint32_t i = 0; i < taskArgs.size(); i++) {
+				if (taskArgs[i].chart) {
+					taskArgs[i].chart->~Chart();
+					XA_FREE(taskArgs[i].chart);
+				}
+				for (uint32_t j = 0; j < taskArgs[i].charts.size(); j++) {
+					taskArgs[i].charts[j]->~Chart();
+					XA_FREE(taskArgs[i].charts[j]);
+				}
+			}
+			taskArgs.runDtors();
+			return false;
+		}
+#if XA_RECOMPUTE_CHARTS
+		uint32_t newChartCount = 0;
+		for (uint32_t i = 0; i < chartCount; i++) {
+			if (taskArgs[i].chart->isInvalid())
+				newChartCount += taskArgs[i].charts.size();
+			else
+				newChartCount++;
+		}
+		m_charts.resize(newChartCount);
+		uint32_t current = 0;
+		for (uint32_t i = 0; i < chartCount; i++) {
+			Chart *chart = taskArgs[i].chart;
+			if (chart->isInvalid()) {
+				chart->~Chart();
+				XA_FREE(chart);
+				continue;
+			}
+			m_charts[current++] = chart;
+		}
+		for (uint32_t i = 0; i < chartCount; i++) {
+			CreateAndParameterizeChartTaskArgs &args = taskArgs[i];
+			for (uint32_t j = 0; j < args.charts.size(); j++)
+				m_charts[current++] = args.charts[j];
+		}
+#else
+		m_charts.resize(chartCount);
+		for (uint32_t i = 0; i < chartCount; i++)
+			m_charts[i] = taskArgs[i].chart;
+#endif
+		taskArgs.runDtors();
+		return true;
+	}
+
 private:
 	Mesh *createMesh()
 	{
@@ -7727,6 +8517,11 @@ struct ChartGroupComputeChartsTaskGroupArgs
 	ThreadLocal<UniformGrid2> *boundaryGrid;
 	ThreadLocal<ChartCtorBuffers> *chartBuffers;
 	ThreadLocal<PiecewiseParam> *piecewiseParam;
+	bool useConstraints = false;
+	const Array<uint32_t> *faceComponent = nullptr;
+	const Array<uint8_t> *cutEdge = nullptr;
+	const Array<uint8_t> *componentInJoin = nullptr;
+	std::atomic<bool> *constraintFailed = nullptr;
 };
 
 static void runChartGroupComputeChartsTask(void *groupUserData, void *taskUserData)
@@ -7736,7 +8531,13 @@ static void runChartGroupComputeChartsTask(void *groupUserData, void *taskUserDa
 	if (args->progress->cancel)
 		return;
 	XA_PROFILE_START(chartGroupComputeChartsThread)
-	chartGroup->computeCharts(args->taskScheduler, *args->options, args->progress, args->atlas->get(), args->boundaryGrid, args->chartBuffers, args->piecewiseParam);
+	if (args->useConstraints) {
+		const bool ok = chartGroup->computeChartsConstrained(args->taskScheduler, *args->options, args->progress, args->atlas->get(), args->boundaryGrid, args->chartBuffers, args->piecewiseParam, *args->faceComponent, *args->cutEdge, *args->componentInJoin);
+		if (!ok && args->constraintFailed)
+			args->constraintFailed->store(true);
+	} else {
+		chartGroup->computeCharts(args->taskScheduler, *args->options, args->progress, args->atlas->get(), args->boundaryGrid, args->chartBuffers, args->piecewiseParam);
+	}
 	XA_PROFILE_END(chartGroupComputeChartsThread)
 }
 
@@ -7749,6 +8550,11 @@ struct MeshComputeChartsTaskGroupArgs
 	ThreadLocal<UniformGrid2> *boundaryGrid;
 	ThreadLocal<ChartCtorBuffers> *chartBuffers;
 	ThreadLocal<PiecewiseParam> *piecewiseParam;
+	bool useConstraints = false;
+	const Array<const Array<uint32_t> *> *constraintComponents = nullptr; // Per mesh.
+	const Array<const Array<uint8_t> *> *constraintCutEdges = nullptr; // Per mesh.
+	const Array<const Array<uint8_t> *> *constraintInJoin = nullptr; // Per mesh, per component.
+	std::atomic<bool> *constraintFailed = nullptr;
 };
 
 struct MeshComputeChartsTaskArgs
@@ -7756,6 +8562,7 @@ struct MeshComputeChartsTaskArgs
 	const Mesh *sourceMesh;
 	Array<ChartGroup *> *chartGroups; // output
 	InvalidMeshGeometry *invalidMeshGeometry; // output
+	uint32_t meshIndex = 0;
 };
 
 #if XA_DEBUG_EXPORT_OBJ_FACE_GROUPS
@@ -7824,7 +8631,7 @@ static void runMeshComputeChartsTask(void *groupUserData, void *taskUserData)
 		args->invalidMeshGeometry->extract(args->sourceMesh, meshFaceGroups);
 		XA_PROFILE_END(extractInvalidMeshGeometry)
 	}
-	// One task for each chart group - compute charts.
+		// One task for each chart group - compute charts.
 	{
 		XA_PROFILE_START(chartGroupComputeChartsReal)
 		// Sort chart groups by face count.
@@ -7843,6 +8650,14 @@ static void runMeshComputeChartsTask(void *groupUserData, void *taskUserData)
 		taskGroupArgs.boundaryGrid = groupArgs->boundaryGrid;
 		taskGroupArgs.chartBuffers = groupArgs->chartBuffers;
 		taskGroupArgs.piecewiseParam = groupArgs->piecewiseParam;
+		if (groupArgs->useConstraints) {
+			const uint32_t mi = args->meshIndex;
+			taskGroupArgs.useConstraints = true;
+			taskGroupArgs.faceComponent = (*groupArgs->constraintComponents)[mi];
+			taskGroupArgs.cutEdge = (*groupArgs->constraintCutEdges)[mi];
+			taskGroupArgs.componentInJoin = (*groupArgs->constraintInJoin)[mi];
+			taskGroupArgs.constraintFailed = groupArgs->constraintFailed;
+		}
 		TaskGroupHandle taskGroup = groupArgs->taskScheduler->createTaskGroup(&taskGroupArgs, chartGroupCount);
 		for (uint32_t i = 0; i < chartGroupCount; i++) {
 			Task task;
@@ -7926,6 +8741,7 @@ public:
 			args.sourceMesh = m_meshes[i];
 			args.chartGroups = &m_meshChartGroups[i];
 			args.invalidMeshGeometry = &m_invalidMeshGeometry[i];
+			args.meshIndex = i;
 		}
 		// Sort meshes by indexCount.
 		Array<float> meshSortData;
@@ -7962,11 +8778,119 @@ public:
 		return true;
 	}
 
+	// Constraint arrays are owned by the Context and must outlive the next compute call.
+	void setChartConstraints(const Array<const Array<uint32_t> *> &components, const Array<const Array<uint8_t> *> &cutEdges, const Array<const Array<uint8_t> *> &inJoin)
+	{
+		m_constraintComponents.copyFrom(components.data(), components.size());
+		m_constraintCutEdges.copyFrom(cutEdges.data(), cutEdges.size());
+		m_constraintInJoin.copyFrom(inJoin.data(), inJoin.size());
+		m_hasConstraints = true;
+	}
+
+	void clearChartConstraints()
+	{
+		m_constraintComponents.clear();
+		m_constraintCutEdges.clear();
+		m_constraintInJoin.clear();
+		m_hasConstraints = false;
+	}
+
+	bool hasChartConstraints() const { return m_hasConstraints; }
+
+	// Constrained compute. New chart groups are built off to the side and published only after
+	// every chart succeeds, so a failure leaves the previous charts (and thus repackability)
+	// untouched.
+	bool computeChartsConstrained(TaskScheduler *taskScheduler, const ChartOptions &options, ProgressFunc progressFunc, void *progressUserData)
+	{
+		XA_PROFILE_START(computeChartsReal)
+		const uint32_t meshCount = m_meshes.size();
+		uint32_t totalFaceCount = 0;
+		for (uint32_t i = 0; i < meshCount; i++)
+			totalFaceCount += m_meshes[i]->faceCount();
+		Progress progress(ProgressCategory::ComputeCharts, progressFunc, progressUserData, totalFaceCount * 2);
+		Array<Array<ChartGroup *> > newChartGroups;
+		newChartGroups.resize(meshCount);
+		newChartGroups.runCtors();
+		Array<InvalidMeshGeometry> newInvalidGeometry;
+		newInvalidGeometry.resize(meshCount);
+		newInvalidGeometry.runCtors();
+		Array<MeshComputeChartsTaskArgs> taskArgs;
+		taskArgs.resize(meshCount);
+		for (uint32_t i = 0; i < meshCount; i++) {
+			MeshComputeChartsTaskArgs &args = taskArgs[i];
+			args.sourceMesh = m_meshes[i];
+			args.chartGroups = &newChartGroups[i];
+			args.invalidMeshGeometry = &newInvalidGeometry[i];
+			args.meshIndex = i;
+		}
+		Array<float> meshSortData;
+		meshSortData.resize(meshCount);
+		for (uint32_t i = 0; i < meshCount; i++)
+			meshSortData[i] = (float)m_meshes[i]->indexCount();
+		RadixSort meshSort;
+		meshSort.sort(meshSortData);
+		ThreadLocal<segment::Atlas> atlas;
+		ThreadLocal<UniformGrid2> boundaryGrid;
+		ThreadLocal<ChartCtorBuffers> chartBuffers;
+		ThreadLocal<PiecewiseParam> piecewiseParam;
+		MeshComputeChartsTaskGroupArgs taskGroupArgs;
+		taskGroupArgs.atlas = &atlas;
+		taskGroupArgs.options = &options;
+		taskGroupArgs.progress = &progress;
+		taskGroupArgs.taskScheduler = taskScheduler;
+		taskGroupArgs.boundaryGrid = &boundaryGrid;
+		taskGroupArgs.chartBuffers = &chartBuffers;
+		taskGroupArgs.piecewiseParam = &piecewiseParam;
+		taskGroupArgs.useConstraints = true;
+		taskGroupArgs.constraintComponents = &m_constraintComponents;
+		taskGroupArgs.constraintCutEdges = &m_constraintCutEdges;
+		taskGroupArgs.constraintInJoin = &m_constraintInJoin;
+		std::atomic<bool> constraintFailed(false);
+		taskGroupArgs.constraintFailed = &constraintFailed;
+		TaskGroupHandle taskGroup = taskScheduler->createTaskGroup(&taskGroupArgs, meshCount);
+		for (uint32_t i = 0; i < meshCount; i++) {
+			Task task;
+			task.userData = &taskArgs[meshSort.ranks()[meshCount - i - 1]];
+			task.func = runMeshComputeChartsTask;
+			taskScheduler->run(taskGroup, task);
+		}
+		taskScheduler->wait(&taskGroup);
+		XA_PROFILE_END(computeChartsReal)
+		if (progress.cancel || constraintFailed.load()) {
+			for (uint32_t i = 0; i < meshCount; i++) {
+				for (uint32_t j = 0; j < newChartGroups[i].size(); j++) {
+					newChartGroups[i][j]->~ChartGroup();
+					XA_FREE(newChartGroups[i][j]);
+				}
+			}
+			newChartGroups.runDtors();
+			newInvalidGeometry.runDtors();
+			return false;
+		}
+		// Publish: destroy the previous chart groups and swap in the new ones.
+		for (uint32_t i = 0; i < m_meshChartGroups.size(); i++) {
+			for (uint32_t j = 0; j < m_meshChartGroups[i].size(); j++) {
+				m_meshChartGroups[i][j]->~ChartGroup();
+				XA_FREE(m_meshChartGroups[i][j]);
+			}
+		}
+		m_meshChartGroups.runDtors();
+		m_invalidMeshGeometry.runDtors();
+		newChartGroups.moveTo(m_meshChartGroups);
+		newInvalidGeometry.moveTo(m_invalidMeshGeometry);
+		m_chartsComputed = true;
+		return true;
+	}
+
 private:
 	Array<const Mesh *> m_meshes;
 	Array<InvalidMeshGeometry> m_invalidMeshGeometry; // 1 per mesh.
 	Array<Array<ChartGroup *> > m_meshChartGroups;
+	Array<const Array<uint32_t> *> m_constraintComponents; // Context-owned, 1 per mesh.
+	Array<const Array<uint8_t> *> m_constraintCutEdges; // Context-owned, 1 per mesh.
+	Array<const Array<uint8_t> *> m_constraintInJoin; // Context-owned, 1 per mesh.
 	bool m_chartsComputed;
+	bool m_hasConstraints = false;
 };
 
 } // namespace param
@@ -8875,6 +9799,16 @@ struct MeshPolygonMapping
 	internal::Array<uint32_t> triangleToPolygonIndicesMap; // Triangle indices to polygon indices.
 };
 
+// Copied per-mesh hard chart constraints and the validated relations derived from them.
+struct MeshChartConstraints
+{
+	internal::Array<uint8_t> cornerFlags; // Raw copied flags, one per triangle corner.
+	internal::Array<uint32_t> faceComponent; // Compact join component id per face.
+	internal::Array<uint8_t> cutEdge; // Nonzero for every half-edge of a hard cut.
+	internal::Array<uint8_t> componentInJoin; // Nonzero for components with more than one face.
+	bool set = false;
+};
+
 struct Context
 {
 	Atlas atlas;
@@ -8888,6 +9822,7 @@ struct Context
 	internal::Array<MeshPolygonMapping *> meshPolygonMappings;
 	internal::Array<internal::UvMesh *> uvMeshes;
 	internal::Array<internal::UvMeshInstance *> uvMeshInstances;
+	internal::Array<MeshChartConstraints> meshConstraints;
 	bool uvMeshChartsComputed = false;
 };
 
@@ -8962,6 +9897,7 @@ void Destroy(Atlas *atlas)
 		mesh->~UvMeshInstance();
 		XA_FREE(mesh);
 	}
+	ctx->meshConstraints.runDtors();
 	ctx->~Context();
 	XA_FREE(ctx);
 #if XA_DEBUG_HEAP
@@ -9355,6 +10291,240 @@ AddMeshError AddUvMesh(Atlas *atlas, const UvMeshDecl &decl)
 	meshInstance->mesh = mesh;
 	XA_PROFILE_END(addMeshCopyData)
 	return AddMeshError::Success;
+}
+
+// Edge-level, setter-visible validation only. Component closure, material and disk topology
+// checks are deferred to compute, as the contract allows semantic failures to surface there.
+static internal::segment::ChartConstraintError::Enum validateConstraintEdges(const internal::Mesh *mesh, const internal::Array<uint8_t> &cornerFlags)
+{
+	const uint32_t faceCount = mesh->faceCount();
+	const uint32_t edgeCount = mesh->edgeCount();
+	if (faceCount == 0 || cornerFlags.size() != edgeCount)
+		return internal::segment::ChartConstraintError::BadInput;
+	for (uint32_t i = 0; i < edgeCount; i++) {
+		if (cornerFlags[i] > internal::segment::kChartConstraintJoin)
+			return internal::segment::ChartConstraintError::BadInput;
+	}
+	// Exact directed edge adjacency. Epsilon colocal vertices never connect components here.
+	internal::HashMap<internal::EdgeKey, internal::EdgeHash> edgeMap(internal::MemTag::MeshEdgeMap, edgeCount);
+	for (uint32_t e = 0; e < edgeCount; e++)
+		edgeMap.add(internal::EdgeKey(mesh->vertexAt(internal::meshEdgeIndex0(e)), mesh->vertexAt(internal::meshEdgeIndex1(e))));
+	internal::Array<uint32_t> opposite(internal::MemTag::MeshBoundaries);
+	opposite.resize(edgeCount);
+	opposite.fill(UINT32_MAX);
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		const uint32_t v0 = mesh->vertexAt(internal::meshEdgeIndex0(e));
+		const uint32_t v1 = mesh->vertexAt(internal::meshEdgeIndex1(e));
+		const internal::EdgeKey key(v0, v1);
+		if (edgeMap.getNext(key, edgeMap.get(key)) != UINT32_MAX)
+			return internal::segment::ChartConstraintError::BadInput;
+		opposite[e] = edgeMap.get(internal::EdgeKey(v1, v0));
+	}
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		const uint32_t v0 = mesh->vertexAt(internal::meshEdgeIndex0(e));
+		const uint32_t v1 = mesh->vertexAt(internal::meshEdgeIndex1(e));
+		uint32_t count = 0, it = edgeMap.get(internal::EdgeKey(v0, v1));
+		while (it != UINT32_MAX) { count++; it = edgeMap.getNext(internal::EdgeKey(v0, v1), it); }
+		it = edgeMap.get(internal::EdgeKey(v1, v0));
+		while (it != UINT32_MAX) { count++; it = edgeMap.getNext(internal::EdgeKey(v1, v0), it); }
+		if (count > 2)
+			return internal::segment::ChartConstraintError::BadInput;
+	}
+	for (uint32_t e = 0; e < edgeCount; e++) {
+		const uint8_t flag = cornerFlags[e];
+		const uint32_t oe = opposite[e];
+		if (oe == UINT32_MAX) {
+			if (flag == internal::segment::kChartConstraintJoin)
+				return internal::segment::ChartConstraintError::JoinOnBoundary;
+			continue;
+		}
+		if (e > oe)
+			continue;
+		const uint8_t oflag = cornerFlags[oe];
+		if (flag != internal::segment::kChartConstraintFree && oflag != internal::segment::kChartConstraintFree && flag != oflag)
+			return internal::segment::ChartConstraintError::EdgeConflict;
+	}
+	return internal::segment::ChartConstraintError::None;
+}
+
+static void ensureConstraintStorage(Context *ctx)
+{
+	const uint32_t meshCount = ctx->meshes.size();
+	if (ctx->meshConstraints.size() < meshCount) {
+		const uint32_t oldSize = ctx->meshConstraints.size();
+		ctx->meshConstraints.resize(meshCount);
+		for (uint32_t i = oldSize; i < meshCount; i++)
+			new (&ctx->meshConstraints[i]) MeshChartConstraints();
+	}
+}
+
+bool SetMeshChartConstraints(Atlas *atlas, uint32_t meshIndex, const uint8_t *flags, uint32_t count)
+{
+	if (!atlas) {
+		XA_PRINT_WARNING("SetMeshChartConstraints: atlas is null.\n");
+		return false;
+	}
+	Context *ctx = (Context *)atlas;
+	if (meshIndex >= ctx->meshes.size()) {
+		XA_PRINT_WARNING("SetMeshChartConstraints: mesh index out of range.\n");
+		return false;
+	}
+	internal::Mesh *mesh = ctx->meshes[meshIndex];
+	const uint32_t expectedCount = mesh->faceCount() * 3;
+	// count == 0 with a null pointer clears the constraints for this mesh.
+	if (count == 0 && flags == nullptr) {
+		ensureConstraintStorage(ctx);
+		MeshChartConstraints &c = ctx->meshConstraints[meshIndex];
+		c.cornerFlags.clear();
+		c.faceComponent.clear();
+		c.cutEdge.clear();
+		c.componentInJoin.clear();
+		c.set = false;
+		return true;
+	}
+	if (flags == nullptr || count != expectedCount) {
+		XA_PRINT_WARNING("SetMeshChartConstraints: null flags or count is not face count * 3.\n");
+		return false;
+	}
+	internal::Array<uint8_t> copied(internal::MemTag::Mesh);
+	copied.resize(count);
+	memcpy(copied.data(), flags, count);
+	const internal::segment::ChartConstraintError::Enum error = validateConstraintEdges(mesh, copied);
+	if (error != internal::segment::ChartConstraintError::None) {
+		XA_PRINT_WARNING("SetMeshChartConstraints: invalid edge constraints (%d).\n", int(error));
+		return false; // Existing constraints and outputs are untouched.
+	}
+	ensureConstraintStorage(ctx);
+	MeshChartConstraints &c = ctx->meshConstraints[meshIndex];
+	c.cornerFlags.destroy();
+	c.cornerFlags.resize(count);
+	memcpy(c.cornerFlags.data(), copied.data(), count);
+	c.faceComponent.clear();
+	c.cutEdge.clear();
+	c.componentInJoin.clear();
+	c.set = true;
+	return true;
+}
+
+bool ComputeChartsConstrained(Atlas *atlas, ChartOptions options)
+{
+	if (!atlas) {
+		XA_PRINT_WARNING("ComputeChartsConstrained: atlas is null.\n");
+		return false;
+	}
+	Context *ctx = (Context *)atlas;
+	AddMeshJoin(atlas);
+	if (ctx->meshes.isEmpty()) {
+		XA_PRINT_WARNING("ComputeChartsConstrained: No meshes. Call AddMesh first.\n");
+		return false;
+	}
+	if (!ctx->uvMeshes.isEmpty() || !ctx->uvMeshInstances.isEmpty()) {
+		XA_PRINT_WARNING("ComputeChartsConstrained: AddUvMesh is not supported.\n");
+		return false;
+	}
+	if (options.useInputMeshUvs || options.paramFunc != nullptr) {
+		XA_PRINT_WARNING("ComputeChartsConstrained: useInputMeshUvs and custom paramFunc are not supported.\n");
+		return false;
+	}
+	const uint32_t meshCount = ctx->meshes.size();
+	ensureConstraintStorage(ctx);
+	for (uint32_t i = 0; i < meshCount; i++) {
+		if (ctx->meshPolygonMappings[i]) {
+			XA_PRINT_WARNING("ComputeChartsConstrained: polygon (faceVertexCount) meshes are not supported.\n");
+			return false;
+		}
+		const internal::Mesh *mesh = ctx->meshes[i];
+		for (uint32_t f = 0; f < mesh->faceCount(); f++) {
+			if (mesh->isFaceIgnored(f)) {
+				XA_PRINT_WARNING("ComputeChartsConstrained: ignored or degenerate faces are not supported.\n");
+				return false;
+			}
+		}
+	}
+	// With no hard relations anywhere, the regular pipeline is reused unchanged.
+	bool anyHardRelation = false;
+	for (uint32_t i = 0; i < meshCount; i++) {
+		if (!ctx->meshConstraints[i].set)
+			continue;
+		for (uint32_t j = 0; j < ctx->meshConstraints[i].cornerFlags.size(); j++) {
+			if (ctx->meshConstraints[i].cornerFlags[j] != internal::segment::kChartConstraintFree) {
+				anyHardRelation = true;
+				break;
+			}
+		}
+		if (anyHardRelation)
+			break;
+	}
+	if (!anyHardRelation) {
+		ctx->paramAtlas.clearChartConstraints();
+		ComputeCharts(atlas, options);
+		return ctx->paramAtlas.chartsComputed();
+	}
+	// Full semantic validation and derivation of join components / cut edges, per mesh.
+	for (uint32_t i = 0; i < meshCount; i++) {
+		MeshChartConstraints &c = ctx->meshConstraints[i];
+		internal::Array<uint8_t> flags(internal::MemTag::Mesh);
+		if (c.set) {
+			flags.resize(c.cornerFlags.size());
+			memcpy(flags.data(), c.cornerFlags.data(), c.cornerFlags.size());
+		} else {
+			flags.resize(ctx->meshes[i]->edgeCount());
+			flags.zeroOutMemory();
+		}
+		internal::Array<uint32_t> components(internal::MemTag::Mesh);
+		internal::Array<uint8_t> cuts(internal::MemTag::Mesh);
+		bool hasAny = false;
+		const internal::segment::ChartConstraintError::Enum error = internal::segment::validateChartConstraints(ctx->meshes[i], flags, components, cuts, hasAny);
+		if (error != internal::segment::ChartConstraintError::None) {
+			XA_PRINT_WARNING("ComputeChartsConstrained: unsatisfiable constraints on mesh %u (%d).\n", i, int(error));
+			return false; // Previous charts and packed outputs stay valid and repackable.
+		}
+		c.faceComponent.destroy();
+		c.faceComponent.resize(components.size());
+		memcpy(c.faceComponent.data(), components.data(), components.size() * sizeof(uint32_t));
+		c.cutEdge.destroy();
+		c.cutEdge.resize(cuts.size());
+		memcpy(c.cutEdge.data(), cuts.data(), cuts.size());
+		uint32_t maxComponent = 0;
+		for (uint32_t f = 0; f < components.size(); f++)
+			maxComponent = internal::max(maxComponent, components[f]);
+		c.componentInJoin.destroy();
+		c.componentInJoin.resize(maxComponent + 1);
+		c.componentInJoin.zeroOutMemory();
+		internal::Array<uint32_t> componentCounts(internal::MemTag::Mesh);
+		componentCounts.resize(maxComponent + 1);
+		componentCounts.zeroOutMemory();
+		for (uint32_t f = 0; f < components.size(); f++)
+			componentCounts[components[f]]++;
+		for (uint32_t k = 0; k <= maxComponent; k++)
+			c.componentInJoin[k] = componentCounts[k] > 1 ? 1 : 0;
+		c.set = true;
+	}
+	internal::Array<const internal::Array<uint32_t> *> components;
+	internal::Array<const internal::Array<uint8_t> *> cutEdges;
+	internal::Array<const internal::Array<uint8_t> *> inJoin;
+	components.resize(meshCount);
+	cutEdges.resize(meshCount);
+	inJoin.resize(meshCount);
+	for (uint32_t i = 0; i < meshCount; i++) {
+		components[i] = &ctx->meshConstraints[i].faceComponent;
+		cutEdges[i] = &ctx->meshConstraints[i].cutEdge;
+		inJoin[i] = &ctx->meshConstraints[i].componentInJoin;
+	}
+	ctx->paramAtlas.setChartConstraints(components, cutEdges, inJoin);
+	// Build the candidate charts fully before publishing; on failure nothing visible is reset.
+	if (!ctx->paramAtlas.computeChartsConstrained(ctx->taskScheduler, options, ctx->progressFunc, ctx->progressUserData)) {
+		XA_PRINT_WARNING("ComputeChartsConstrained: failed; previous charts and packed atlas remain available.\n");
+		return false;
+	}
+	// Success: stale packed output is discarded; PackCharts regenerates the regular outputs.
+	if (atlas->utilization)
+		XA_FREE(atlas->utilization);
+	if (atlas->image)
+		XA_FREE(atlas->image);
+	DestroyOutputMeshes(ctx);
+	memset(&ctx->atlas, 0, sizeof(Atlas));
+	return true;
 }
 
 void ComputeCharts(Atlas *atlas, ChartOptions options)
@@ -9975,6 +11145,16 @@ xatlasAddMeshError xatlasAddUvMesh(xatlasAtlas *atlas, const xatlasUvMeshDecl *d
 void xatlasComputeCharts(xatlasAtlas *atlas, const xatlasChartOptions *chartOptions)
 {
 	xatlas::ComputeCharts((xatlas::Atlas *)atlas, chartOptions ? *(xatlas::ChartOptions *)chartOptions : xatlas::ChartOptions());
+}
+
+bool xatlasSetMeshChartConstraints(xatlasAtlas *atlas, uint32_t meshIndex, const uint8_t *flags, uint32_t count)
+{
+	return xatlas::SetMeshChartConstraints((xatlas::Atlas *)atlas, meshIndex, flags, count);
+}
+
+bool xatlasComputeChartsConstrained(xatlasAtlas *atlas, const xatlasChartOptions *chartOptions)
+{
+	return xatlas::ComputeChartsConstrained((xatlas::Atlas *)atlas, chartOptions ? *(xatlas::ChartOptions *)chartOptions : xatlas::ChartOptions());
 }
 
 void xatlasPackCharts(xatlasAtlas *atlas, const xatlasPackOptions *packOptions)

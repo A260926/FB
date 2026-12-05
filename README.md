@@ -68,6 +68,32 @@ You can call any of these functions multiple times, followed by the proceeding f
 
 See the [viewer](https://github.com/jpcy/xatlas/tree/master/source/examples/viewer) for example code.
 
+### Hard chart constraints (baking seams)
+
+When baking model-space data, some edges must always be chart boundaries (hard seams) while
+groups of faces must always stay inside one chart (hard joins). Ordinary seam weights cannot
+express these requirements, so two additional entry points are provided:
+
+1. `xatlas::SetMeshChartConstraints`: sets one flag per triangle corner (the directed edge from
+   corner `c` to `(c+1)%3`), in `AddMesh` triangle order. The flags are copied, so the input
+   buffer can be released immediately afterwards.
+   - `0`: free edge.
+   - `1`: hard seam — the two faces incident to the edge must end up in different charts.
+   - `2`: hard join — the two incident faces must stay in the same chart, transitively, so a
+     whole connected join component is never split by chart growth, reseeding or fallback.
+   Calling it with `count == 0` and a null pointer clears the constraints for that mesh.
+2. `xatlas::ComputeChartsConstrained`: computes the charts while honoring the constraints, then
+   `xatlas::PackCharts` builds the regular output meshes and atlas as usual. It returns `false`
+   (leaving any previous charts and packed output intact and repackable) for contradictory or
+   unsupported input: a cut inside a join closure, a join on a boundary edge, a join spanning
+   different materials, a non-disk join component, or unsupported mesh features
+   (`faceVertexCount`, ignored/degenerate faces, `AddUvMesh`, `useInputMeshUvs`, custom
+   `paramFunc`). With no hard relations set it is equivalent to `ComputeCharts`.
+
+The C wrappers are `xatlasSetMeshChartConstraints` and `xatlasComputeChartsConstrained` (a null
+options pointer uses the defaults). See `examples/chart_constraints.cpp` for a runnable example
+that also writes an SVG of the resulting charts.
+
 ### Pack multiple atlases into a single atlas
 
 1. Create an empty atlas with `xatlas::Create`.

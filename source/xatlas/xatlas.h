@@ -194,6 +194,23 @@ struct ChartOptions
 // Call after all AddMesh calls. Can be called multiple times to recompute charts with different options.
 void ComputeCharts(Atlas *atlas, ChartOptions options = ChartOptions());
 
+// Hard per-corner chart constraints. Flag values, one per triangle corner c (the directed edge
+// from corner c to (c+1)%3), in AddMesh triangle order:
+//   0 = free edge, 1 = hard seam (the two incident faces must end up in different charts),
+//   2 = hard join (the two incident faces must stay in the same chart, transitively).
+// flags is copied and count must equal the input triangle count * 3.
+// count == 0 and flags == nullptr clears any previously set constraints for the mesh.
+// Returns false (without changing existing constraints) for null/bad arguments, out of range
+// mesh indices, unknown flag values or contradictory edge constraints.
+bool SetMeshChartConstraints(Atlas *atlas, uint32_t meshIndex, const uint8_t *flags, uint32_t count);
+
+// Compute charts while honoring the constraints set with SetMeshChartConstraints.
+// Only supported for non-degenerate, oriented, manifold triangle meshes added with AddMesh.
+// Returns false on unsatisfiable constraints or unsupported input; the previous charts and
+// packed output remain valid and repackable in that case. With no constraints set this is
+// equivalent to ComputeCharts. PackCharts generates the output meshes and atlas as usual.
+bool ComputeChartsConstrained(Atlas *atlas, ChartOptions options = ChartOptions());
+
 struct PackOptions
 {
 	// Charts larger than this will be scaled down. 0 means no limit.
