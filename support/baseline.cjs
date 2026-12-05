@@ -1,0 +1,36 @@
+const assert=require('node:assert/strict');
+const m=require('../hyperscript');
+const makeRender=require('../render/render');
+const domMock=require('../test-utils/domMock');
+const makeMount=require('../api/mount-redraw');
+const throttle=require('../test-utils/throttleMock');
+async function run(){
+ const document=domMock().document,render=makeRender();
+ const root=document.createElement('div');let created=0,clicks=0,redraws=0;
+ const Cell={oninit(v){v.state.serial=++created;},view(v){return m.fragment({},m('button',{onclick(){clicks++;}},v.attrs.label),m('span',v.state.serial));}};
+ const cell=(key,label)=>m(Cell,{key,label});
+ let a=cell('a','A'),b=cell('b','B');render(root,[a,b],()=>redraws++);
+ const ad=a.dom,bd=b.dom;const astate=a.state,bstate=b.state;
+ a=cell('a','AA');b=cell('b','BB');render(root,[b,a],()=>redraws++);
+ assert.equal(root.childNodes.length,4);assert.equal(root.childNodes[0],bd);assert.equal(root.childNodes[2],ad);
+ assert.equal(a.state,astate);assert.equal(b.state,bstate);assert.equal(created,2);
+ ad.dispatchEvent({type:'click'});assert.equal(clicks,1);assert.equal(redraws,1);
+ console.log(`keyed-fragments: nodes=${root.childNodes.length} created=${created} clicks=${clicks} redraws=${redraws}`);
+ const r1=document.createElement('div'),r2=document.createElement('div'),clock=throttle();let n=0;
+ const app=makeMount(render,clock.schedule,{error(e){throw e;}});
+ app.mount(r1,{view(){return m('button',{onclick(){n++;}},String(n));}});
+ app.mount(r2,{view(){return m('p','other');}});
+ r1.firstChild.dispatchEvent({type:'click'});assert.equal(clock.queueLength(),1);clock.fire();
+ assert.equal(r1.firstChild.firstChild.nodeValue,'1');assert.equal(r2.firstChild.firstChild.nodeValue,'other');
+ app.mount(r1,null);assert.equal(r1.childNodes.length,0);assert.equal(r2.childNodes.length,1);
+ console.log(`mount-redraw: value=${n} unmounted=${r1.childNodes.length} other-root=${r2.childNodes.length}`);
+ const exit=document.createElement('div');let release,removed=0;
+ const done=new Promise(resolve=>release=resolve);
+ render(exit,m.fragment({onbeforeremove(){return done;},onremove(){removed++;}},m('i','x'),m('b','y')));
+ render(exit,[]);assert.equal(exit.childNodes.length,2);assert.equal(removed,0);release();
+ await done;await Promise.resolve();await Promise.resolve();
+ assert.equal(exit.childNodes.length,0);assert.equal(removed,1);
+ assert.equal(typeof m.portal,'undefined');
+ console.log(`delayed-removal: nodes=${exit.childNodes.length} removed=${removed} portal=absent`);
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});
