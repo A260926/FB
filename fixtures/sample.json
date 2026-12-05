@@ -1,0 +1,27 @@
+{
+  "contours": [
+    {
+      "id": "outer",
+      "bounds": [
+        0,
+        0,
+        100,
+        100
+      ]
+    },
+    {
+      "id": "hole",
+      "bounds": [
+        20,
+        20,
+        80,
+        80
+      ]
+    }
+  ],
+  "kerf": 0.2,
+  "expectedOrder": [
+    "hole",
+    "outer"
+  ]
+}

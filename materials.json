@@ -1,0 +1,7 @@
+{
+  "id": "case_b13bae01",
+  "title": "激光切割教学的切缝补偿预览",
+  "kind": "input-materials-only",
+  "mechanism": "闭合轮廓内外侧切缝偏移按孔洞奇偶判定，桥位从路径中扣除并在轮廓重排后保持材料连接",
+  "sample": "fixtures/sample.json"
+}
