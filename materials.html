@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开发输入材料 · 格律扫描练习</title>
+<style>
+  body{max-width:900px;margin:2rem auto;font:16px/1.8 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:0 1rem;color:#1f2329}
+  h1{font-size:24px} h2{margin-top:1.8rem;border-bottom:1px solid #e5e8ef;padding-bottom:.3rem}
+  pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem;border-radius:10px;font-size:13px}
+  a{color:#165dff} .card{border:1px solid #e5e8ef;border-radius:12px;padding:14px 18px;margin:12px 0;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+  .tag{display:inline-block;background:#eef3ff;color:#1d39c4;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:700;margin-right:6px}
+  .muted{color:#6b7280;font-size:13px}
+  code{background:#f0f2f8;padding:.1em .38em;border-radius:5px}
+</style>
+<h1>开发输入材料查阅页</h1>
+<p>目标应用已实现：<a href="/index.html">打开格律扫描练习页 →</a>（本页保留最初的合成输入与开发请求查阅功能）。</p>
+
+<div class="card">
+  <strong>项目数据</strong>
+  <ul>
+    <li><a href="/data/dictionary.json">data/dictionary.json</a> — 项目内置合成词典（20 词、29 种读法、2 条教师省音规则、2 类停顿）</li>
+    <li><a href="/data/lesson-materials.json">data/lesson-materials.json</a> — 异读 / 省音 / 停顿三组共 9 条课堂材料与公开参考值</li>
+    <li><a href="/sample.json">fixtures/sample.json</a> — 最初的最小合成输入与公开参考值（<code>expectedFirstWordStress=[0]</code>）</li>
+    <li><a href="/request.txt">REQUEST.md</a> — 完整开发请求</li>
+  </ul>
+  <p class="muted">校验材料：<code>node tools/check-materials.mjs</code>　运行测试：<code>npm test</code>　启动页面：<code>npm run serve</code>（默认 127.0.0.1:8080，可用 PORT 覆盖）</p>
+</div>
+
+<h2>开发请求（REQUEST.md）</h2>
+<pre id="request">加载中…</pre>
+
+<h2>课堂材料速览</h2>
+<div id="materials"><p class="muted">加载中…</p></div>
+
+<script>
+fetch('/request.txt').then(r => r.text()).then(t => { document.getElementById('request').textContent = t; });
+fetch('/data/lesson-materials.json').then(r => r.json()).then(data => {
+  const root = document.getElementById('materials');
+  root.innerHTML = data.groups.map(g => `
+    <div class="card">
+      <span class="tag">${g.id}</span><strong>${g.title}</strong>
+      <p class="muted">${g.summary}</p>
+      <ul>${g.lessons.map(l => `<li><b>${l.title}</b> — <code>${l.line}</code>（模板 ${l.meterId}）</li>`).join('')}</ul>
+    </div>`).join('');
+});
+</script>
+</html>

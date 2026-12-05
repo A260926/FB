@@ -1,1 +1,134 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>格律扫描练习页 · 韦兰语合成词典</title>
+  <meta name="description" content="外语诗歌课格律扫描练习：内置合成词典、异读候选、跨词省音来源映射、停顿编辑、SVG 重音层与课堂进度保存。">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">格律</span>
+        <div>
+          <h1>格律扫描练习页</h1>
+          <p class="subtitle">韦兰语（Vellan）项目内置合成词典 · 异读 / 省音 / 停顿三组课堂材料 · 纯本地 JavaScript + SVG</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="save-status" class="save-status" role="status">尚未保存</span>
+        <button type="button" id="btn-save" class="btn btn-primary">保存课堂进度</button>
+        <button type="button" id="btn-export" class="btn">导出 JSON</button>
+        <button type="button" id="btn-import" class="btn">导入 JSON</button>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+        <button type="button" id="btn-new" class="btn btn-ghost">新建空白行</button>
+      </div>
+    </div>
+    <div id="restore-banner" class="restore-banner" hidden>
+      <span id="restore-text"></span>
+      <button type="button" id="btn-restore-dismiss" class="btn btn-mini">继续编辑</button>
+      <button type="button" id="btn-restore-discard" class="btn btn-mini btn-danger-text">放弃存档</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="workspace">
+      <!-- 诗行输入 -->
+      <section class="card" aria-labelledby="h-input">
+        <h2 id="h-input" class="card-title"><span class="step-no">1</span>输入短诗行</h2>
+        <div class="input-row">
+          <input id="line-input" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="例如：rosa luna 或 la amara（仅识别内置合成词典中的词）"
+                 aria-label="输入短诗行">
+          <button type="button" id="btn-parse" class="btn btn-primary">解析为词片</button>
+        </div>
+        <div id="unknown-bar" class="unknown-bar" hidden></div>
+        <p class="hint">输入后按 Enter 解析；也可以直接从右侧材料载入，或在词典面板点击词条追加词片。所有读音均来自项目附带的 <code>data/dictionary.json</code>，不连接在线发音服务。</p>
+      </section>
+
+      <!-- 模板与教师规则 -->
+      <section class="card" aria-labelledby="h-meter">
+        <h2 id="h-meter" class="card-title"><span class="step-no">2</span>选择格律模板与教师省音规则</h2>
+        <div class="controls-row">
+          <div class="segmented" role="radiogroup" aria-label="格律模板" id="meter-toggle"></div>
+          <div class="rules-box" id="rules-panel" aria-label="教师允许的省音规则"></div>
+        </div>
+      </section>
+
+      <!-- SVG 扫描板 -->
+      <section class="card board-card" aria-labelledby="h-board">
+        <div class="board-head">
+          <h2 id="h-board" class="card-title"><span class="step-no">3</span>词片 · 重音层 · 跨词边界</h2>
+          <div class="legend" aria-hidden="true">
+            <span><i class="dot dot-strong"></i>强</span>
+            <span><i class="dot dot-weak"></i>弱</span>
+            <span><i class="ring ring-bad"></i>偏离</span>
+            <span><i class="pill-legend"></i>省音边界</span>
+            <span><i class="gap-legend">+</i>插入停顿</span>
+          </div>
+        </div>
+        <div id="board-scroll" class="board-scroll">
+          <svg id="board" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="格律扫描图：词片、重音层、模板层与来源映射"></svg>
+        </div>
+        <p class="hint board-hint">拖动词片可调整词序；点击词片在下方锁定读法；点击音节列查看来源；边界上的「允许省音 / 省并中·撤销」切换省音；词片间隙的 <b>＋</b> 插入停顿。任何结构修改都会重算跨词边界，已锁定且身份未变的词保留选择。</p>
+      </section>
+
+      <!-- 匹配摘要 -->
+      <section class="card" aria-labelledby="h-summary">
+        <h2 id="h-summary" class="card-title"><span class="step-no">4</span>匹配结果与最少偏离</h2>
+        <div id="summary" class="summary"></div>
+      </section>
+
+      <!-- 检视器 + 来源映射 -->
+      <section class="card" aria-labelledby="h-inspector">
+        <h2 id="h-inspector" class="card-title">读法锁定与来源映射</h2>
+        <div id="inspector" class="inspector"></div>
+        <div class="source-table-wrap">
+          <h3 class="sub-title">当前检视候选的逐音节来源</h3>
+          <div id="source-table"></div>
+        </div>
+      </section>
+
+      <!-- 候选比较 -->
+      <section class="card" aria-labelledby="h-candidates">
+        <h2 id="h-candidates" class="card-title">候选读法比较</h2>
+        <p class="hint">每张卡片是一组完整读法组合；锁定某个词的读法后，列表只保留兼容候选，其余词的读法仍然全部参与组合。点击卡片在上方 SVG 检视。</p>
+        <div id="candidate-list" class="candidate-list"></div>
+      </section>
+    </section>
+
+    <aside class="sidebar">
+      <section class="card" aria-labelledby="h-materials">
+        <h2 id="h-materials" class="card-title">课堂材料（三组）</h2>
+        <div id="materials-groups" class="materials-groups"></div>
+      </section>
+
+      <section class="card" aria-labelledby="h-dict">
+        <h2 id="h-dict" class="card-title">合成词典 <span class="count-badge" id="dict-count"></span></h2>
+        <input id="dict-search" type="search" placeholder="筛选词条…" aria-label="筛选词典词条">
+        <div id="dict-browser" class="dict-browser"></div>
+      </section>
+
+      <section class="card" aria-labelledby="h-save">
+        <h2 id="h-save" class="card-title">课堂修订存档</h2>
+        <p class="hint">修改会自动保存在本浏览器（localStorage）；也可导出 JSON 带到另一台机器导入继续。测试与引擎见 <code>tests/</code>，运行 <code>npm test</code>。</p>
+        <div class="save-actions">
+          <button type="button" id="btn-save-side" class="btn btn-primary">立即保存</button>
+          <button type="button" id="btn-export-side" class="btn">导出</button>
+          <button type="button" id="btn-import-side" class="btn">导入</button>
+        </div>
+        <p id="save-detail" class="save-detail"></p>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="site-footer">
+    <p>合成素材 CC0-1.0 · 不使用在线发音服务 · 引擎为纯 JavaScript 模块（<code>js/engine.mjs</code>），SVG 版面见 <code>js/layout.mjs</code> / <code>js/svg.mjs</code> · 材料检查 <code>node tools/check-materials.mjs</code></p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="js/app.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "metrical-scan-practice",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "外语诗歌课格律扫描练习页：合成词典、多读法候选、跨词省音来源映射、停顿与词序编辑、SVG 重音层、课堂进度保存。",
+  "scripts": {
+    "test": "node --test tests/",
+    "check-materials": "node tools/check-materials.mjs",
+    "smoke": "node tools/app-smoke.mjs",
+    "serve": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "CC0-1.0"
+}

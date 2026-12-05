@@ -1,0 +1,377 @@
+{
+  "schema": "vellanic-classroom-dictionary/1",
+  "language": {
+    "id": "vellanic",
+    "name": "韦兰语",
+    "nameEn": "Vellan",
+    "description": "为本格律扫描练习页原创的合成外语：词形、词义与全部读音均为课堂教学数据，不对应任何真实语言的发音。"
+  },
+  "provenance": "本词典是项目内置的合成词典（CC0-1.0）。应用不会请求在线发音服务，也不会自动生成或补全词条；所有异读均人工收录在本文件中。",
+  "stressLegend": {
+    "0": "弱（非重读音节，格律记为 ∪ / 0）",
+    "1": "强（重读音节，格律记为 — / 1）"
+  },
+  "elisionRules": [
+    {
+      "id": "rule-standard",
+      "name": "标准省音规则",
+      "summary": "相邻两词中，左词末音节元音属于 a/e/o、右词首音节为任意元音时，两个边缘音节省并为一个音节。省并后重音取两个源音节中的较强者（strong-if-either）。",
+      "finalVowels": ["a", "e", "o"],
+      "initialVowels": ["a", "e", "i", "o", "u"],
+      "stressPolicy": "strong-if-either",
+      "enabledByDefault": true
+    },
+    {
+      "id": "rule-a-final",
+      "name": "严格省音规则（仅词尾 a）",
+      "summary": "教师可启用的更严格规则：只有左词以元音 a 收尾、且右词以元音开头时才允许省并；词尾 e/o 不省。重音同样取两源音节较强者。",
+      "finalVowels": ["a"],
+      "initialVowels": ["a", "e", "i", "o", "u"],
+      "stressPolicy": "strong-if-either",
+      "enabledByDefault": false
+    }
+  ],
+  "pauseTypes": [
+    {
+      "id": "caesura",
+      "name": "诗中顿（caesura）",
+      "symbol": "‖",
+      "blocksElision": true,
+      "hint": "诗行中间的节奏停顿；停顿两侧的词不再直接相邻，跨词省音在该处失效。"
+    },
+    {
+      "id": "breath",
+      "name": "换气停顿",
+      "symbol": "︱",
+      "blocksElision": true,
+      "hint": "朗读换气处的短停顿，同样打断词间元音省并。"
+    }
+  ],
+  "words": [
+    {
+      "id": "la",
+      "text": "la",
+      "gloss": "合成冠词（阴性）",
+      "pos": "冠词",
+      "edgeVowels": { "start": "l", "end": "a" },
+      "readings": [
+        {
+          "id": "la.weak",
+          "label": "单音节·弱读",
+          "syllables": [ { "text": "la", "vowel": "a", "stress": 0 } ]
+        }
+      ]
+    },
+    {
+      "id": "te",
+      "text": "te",
+      "gloss": "合成定冠词（阳性）",
+      "pos": "冠词",
+      "edgeVowels": { "start": "t", "end": "e" },
+      "readings": [
+        {
+          "id": "te.weak",
+          "label": "单音节·弱读",
+          "syllables": [ { "text": "te", "vowel": "e", "stress": 0 } ]
+        }
+      ]
+    },
+    {
+      "id": "no",
+      "text": "no",
+      "gloss": "否定小品词",
+      "pos": "小品词",
+      "edgeVowels": { "start": "n", "end": "o" },
+      "readings": [
+        {
+          "id": "no.weak",
+          "label": "单音节·弱读",
+          "syllables": [ { "text": "no", "vowel": "o", "stress": 0 } ]
+        }
+      ]
+    },
+    {
+      "id": "a",
+      "text": "a",
+      "gloss": "合成介词「向、在」",
+      "pos": "介词",
+      "edgeVowels": { "start": "a", "end": "a" },
+      "readings": [
+        {
+          "id": "a.weak",
+          "label": "单音节·弱读",
+          "syllables": [ { "text": "a", "vowel": "a", "stress": 0 } ]
+        }
+      ]
+    },
+    {
+      "id": "in",
+      "text": "in",
+      "gloss": "合成介词「在……之中」",
+      "pos": "介词",
+      "edgeVowels": { "start": "i", "end": "n" },
+      "readings": [
+        {
+          "id": "in.weak",
+          "label": "单音节·弱读",
+          "syllables": [ { "text": "in", "vowel": "i", "stress": 0 } ]
+        }
+      ]
+    },
+    {
+      "id": "et",
+      "text": "et",
+      "gloss": "合成连词「和」",
+      "pos": "连词",
+      "edgeVowels": { "start": "e", "end": "t" },
+      "readings": [
+        {
+          "id": "et.weak",
+          "label": "单音节·弱读",
+          "syllables": [ { "text": "et", "vowel": "e", "stress": 0 } ]
+        }
+      ]
+    },
+    {
+      "id": "or",
+      "text": "or",
+      "gloss": "合成连词「或」",
+      "pos": "连词",
+      "edgeVowels": { "start": "o", "end": "r" },
+      "readings": [
+        {
+          "id": "or.weak",
+          "label": "单音节·弱读",
+          "syllables": [ { "text": "or", "vowel": "o", "stress": 0 } ]
+        }
+      ]
+    },
+    {
+      "id": "lux",
+      "text": "lux",
+      "gloss": "名词「光」",
+      "pos": "名词",
+      "edgeVowels": { "start": "l", "end": "x" },
+      "readings": [
+        {
+          "id": "lux.strong",
+          "label": "单音节·重读",
+          "syllables": [ { "text": "lux", "vowel": "u", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "sol",
+      "text": "sol",
+      "gloss": "名词「太阳」",
+      "pos": "名词",
+      "edgeVowels": { "start": "s", "end": "l" },
+      "readings": [
+        {
+          "id": "sol.strong",
+          "label": "单音节·重读",
+          "syllables": [ { "text": "sol", "vowel": "o", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "mar",
+      "text": "mar",
+      "gloss": "名词「海」",
+      "pos": "名词",
+      "edgeVowels": { "start": "m", "end": "r" },
+      "readings": [
+        {
+          "id": "mar.strong",
+          "label": "单音节·重读",
+          "syllables": [ { "text": "mar", "vowel": "a", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "vent",
+      "text": "vent",
+      "gloss": "名词「风」",
+      "pos": "名词",
+      "edgeVowels": { "start": "v", "end": "t" },
+      "readings": [
+        {
+          "id": "vent.strong",
+          "label": "单音节·重读",
+          "syllables": [ { "text": "vent", "vowel": "e", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "nox",
+      "text": "nox",
+      "gloss": "名词「夜」",
+      "pos": "名词",
+      "edgeVowels": { "start": "n", "end": "x" },
+      "readings": [
+        {
+          "id": "nox.strong",
+          "label": "单音节·重读",
+          "syllables": [ { "text": "nox", "vowel": "o", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "rosa",
+      "text": "rosa",
+      "gloss": "名词「玫瑰」",
+      "pos": "名词",
+      "edgeVowels": { "start": "r", "end": "a" },
+      "readings": [
+        {
+          "id": "rosa.tro",
+          "label": "首重读 RO-sa（[1,0]）",
+          "syllables": [ { "text": "ro", "vowel": "o", "stress": 1 }, { "text": "sa", "vowel": "a", "stress": 0 } ]
+        },
+        {
+          "id": "rosa.iam",
+          "label": "次重读 ro-SA（[0,1]）",
+          "syllables": [ { "text": "ro", "vowel": "o", "stress": 0 }, { "text": "sa", "vowel": "a", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "luna",
+      "text": "luna",
+      "gloss": "名词「月亮」",
+      "pos": "名词",
+      "edgeVowels": { "start": "l", "end": "a" },
+      "readings": [
+        {
+          "id": "luna.tro",
+          "label": "首重读 LU-na（[1,0]）",
+          "syllables": [ { "text": "lu", "vowel": "u", "stress": 1 }, { "text": "na", "vowel": "a", "stress": 0 } ]
+        },
+        {
+          "id": "luna.iam",
+          "label": "次重读 lu-NA（[0,1]）",
+          "syllables": [ { "text": "lu", "vowel": "u", "stress": 0 }, { "text": "na", "vowel": "a", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "celo",
+      "text": "celo",
+      "gloss": "名词「天穹」",
+      "pos": "名词",
+      "edgeVowels": { "start": "c", "end": "o" },
+      "readings": [
+        {
+          "id": "celo.tro",
+          "label": "首重读 CE-lo（[1,0]）",
+          "syllables": [ { "text": "ce", "vowel": "e", "stress": 1 }, { "text": "lo", "vowel": "o", "stress": 0 } ]
+        },
+        {
+          "id": "celo.iam",
+          "label": "次重读 ce-LO（[0,1]）",
+          "syllables": [ { "text": "ce", "vowel": "e", "stress": 0 }, { "text": "lo", "vowel": "o", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "mira",
+      "text": "mira",
+      "gloss": "形容词「奇妙的」",
+      "pos": "形容词",
+      "edgeVowels": { "start": "m", "end": "a" },
+      "readings": [
+        {
+          "id": "mira.tro",
+          "label": "首重读 MI-ra（[1,0]）",
+          "syllables": [ { "text": "mi", "vowel": "i", "stress": 1 }, { "text": "ra", "vowel": "a", "stress": 0 } ]
+        },
+        {
+          "id": "mira.iam",
+          "label": "次重读 mi-RA（[0,1]）",
+          "syllables": [ { "text": "mi", "vowel": "i", "stress": 0 }, { "text": "ra", "vowel": "a", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "unda",
+      "text": "unda",
+      "gloss": "名词「波浪」",
+      "pos": "名词",
+      "edgeVowels": { "start": "u", "end": "a" },
+      "readings": [
+        {
+          "id": "unda.tro",
+          "label": "首重读 UN-da（[1,0]）",
+          "syllables": [ { "text": "un", "vowel": "u", "stress": 1 }, { "text": "da", "vowel": "a", "stress": 0 } ]
+        },
+        {
+          "id": "unda.iam",
+          "label": "次重读 un-DA（[0,1]）",
+          "syllables": [ { "text": "un", "vowel": "u", "stress": 0 }, { "text": "da", "vowel": "a", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "amara",
+      "text": "amara",
+      "gloss": "名词「溪流」",
+      "pos": "名词",
+      "edgeVowels": { "start": "a", "end": "a" },
+      "readings": [
+        {
+          "id": "amara.3a",
+          "label": "三音节·中重 a-MA-ra（[0,1,0]）",
+          "syllables": [ { "text": "a", "vowel": "a", "stress": 0 }, { "text": "ma", "vowel": "a", "stress": 1 }, { "text": "ra", "vowel": "a", "stress": 0 } ]
+        },
+        {
+          "id": "amara.3b",
+          "label": "三音节·末重 a-ma-RA（[0,0,1]）",
+          "syllables": [ { "text": "a", "vowel": "a", "stress": 0 }, { "text": "ma", "vowel": "a", "stress": 0 }, { "text": "ra", "vowel": "a", "stress": 1 } ]
+        },
+        {
+          "id": "amara.2",
+          "label": "两音节连读 a-mra（[0,1]）",
+          "syllables": [ { "text": "a", "vowel": "a", "stress": 0 }, { "text": "mra", "vowel": "a", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "aurora",
+      "text": "aurora",
+      "gloss": "名词「晨光」",
+      "pos": "名词",
+      "edgeVowels": { "start": "a", "end": "a" },
+      "readings": [
+        {
+          "id": "aurora.3a",
+          "label": "三音节·中重 au-RO-ra（[0,1,0]）",
+          "syllables": [ { "text": "au", "vowel": "a", "stress": 0 }, { "text": "ro", "vowel": "o", "stress": 1 }, { "text": "ra", "vowel": "a", "stress": 0 } ]
+        },
+        {
+          "id": "aurora.3b",
+          "label": "三音节·末重 au-ro-RA（[0,0,1]）",
+          "syllables": [ { "text": "au", "vowel": "a", "stress": 0 }, { "text": "ro", "vowel": "o", "stress": 0 }, { "text": "ra", "vowel": "a", "stress": 1 } ]
+        }
+      ]
+    },
+    {
+      "id": "imago",
+      "text": "imago",
+      "gloss": "名词「影像」",
+      "pos": "名词",
+      "edgeVowels": { "start": "i", "end": "o" },
+      "readings": [
+        {
+          "id": "imago.3a",
+          "label": "三音节·中重 i-MA-go（[0,1,0]）",
+          "syllables": [ { "text": "i", "vowel": "i", "stress": 0 }, { "text": "ma", "vowel": "a", "stress": 1 }, { "text": "go", "vowel": "o", "stress": 0 } ]
+        },
+        {
+          "id": "imago.3b",
+          "label": "三音节·末重 i-ma-GO（[0,0,1]）",
+          "syllables": [ { "text": "i", "vowel": "i", "stress": 0 }, { "text": "ma", "vowel": "a", "stress": 0 }, { "text": "go", "vowel": "o", "stress": 1 } ]
+        }
+      ]
+    }
+  ]
+}

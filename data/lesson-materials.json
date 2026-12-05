@@ -1,0 +1,201 @@
+{
+  "schema": "vellanic-lesson-materials/1",
+  "description": "格律扫描练习页的三组课堂材料：异读、省音、停顿。每条材料给出词序、预置停顿/省音与公开参考匹配值，供界面载入与自动化测试核对。",
+  "groups": [
+    {
+      "id": "group-variant",
+      "title": "异读材料",
+      "icon": "reading",
+      "summary": "词本身收录多种音节数与重音读法；选择弱强格或强弱格后，观察哪些读法组合可以完全匹配。",
+      "lessons": [
+        {
+          "id": "var-rosa-luna",
+          "group": "group-variant",
+          "title": "rosa luna｜两个双音节异读词",
+          "line": "rosa luna",
+          "meterId": "iambic",
+          "description": "rosa 与 luna 各有首重读 [1,0] 和次重读 [0,1] 两种读法。弱强格下只有两个词都取次重读时，整行得到 [0,1,0,1] 完全匹配；切到强弱格则反过来。",
+          "words": ["rosa", "luna"],
+          "pauses": [],
+          "elisions": [],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 0,
+            "exact": [ { "rosa": "rosa.iam", "luna": "luna.iam" } ]
+          }
+        },
+        {
+          "id": "var-la-rosa",
+          "group": "group-variant",
+          "title": "la rosa｜虚词带动异读词",
+          "line": "la rosa",
+          "meterId": "iambic",
+          "description": "弱读冠词 la 只有 [0] 一种读法。弱强格中，rosa 取首重读 [1,0] 时整行 [0,1,0] 恰好是三音节弱强模板；取次重读则在第 2、3 位置偏离。切到强弱格时无完全匹配，最少偏离只在第 1 个位置，来源是 la。",
+          "words": ["la", "rosa"],
+          "pauses": [],
+          "elisions": [],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 0,
+            "exact": [ { "la": "la.weak", "rosa": "rosa.tro" } ]
+          }
+        },
+        {
+          "id": "var-amara-luna",
+          "group": "group-variant",
+          "title": "amara luna｜音节数也会变",
+          "line": "amara luna",
+          "meterId": "iambic",
+          "description": "amara 有三音节两种重音和两音节连读读法。弱强格下存在两个完全匹配候选：amara 三音节中重配 luna 首重读（[0,1,0,1,0]），或 amara 两音节连读配 luna 次重读（[0,1,0,1]）。",
+          "words": ["amara", "luna"],
+          "pauses": [],
+          "elisions": [],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 0,
+            "exact": [
+              { "amara": "amara.3a", "luna": "luna.tro" },
+              { "amara": "amara.2", "luna": "luna.iam" }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "group-elision",
+      "title": "省音材料",
+      "icon": "elision",
+      "summary": "相邻词的词尾元音与词首元音按教师规则省并为一个音节；省并槽位保留指向两个原词的来源映射，可随时撤销。",
+      "lessons": [
+        {
+          "id": "eli-la-amara",
+          "group": "group-elision",
+          "title": "la amara｜冠词词尾 a 与词首 a 省并",
+          "line": "la amara",
+          "meterId": "iambic",
+          "description": "标准规则允许 la 末音节 a 与 amara 首音节 a 省并。省并后 la 的唯一音节与 amara 首音节合成一个弱音节：配 amara.3a 得 [0,1,0]，配 amara.2 得 [0,1]，都与弱强模板完全匹配。撤销省音后没有完全匹配。",
+          "words": ["la", "amara"],
+          "pauses": [],
+          "elisions": [ { "betweenWords": [0, 1], "ruleId": "rule-standard" } ],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 0,
+            "exact": [
+              { "la": "la.weak", "amara": "amara.3a" },
+              { "la": "la.weak", "amara": "amara.2" }
+            ],
+            "elidedSlots": 1,
+            "mergedSources": [ ["la", "amara"] ]
+          }
+        },
+        {
+          "id": "eli-rosa-in",
+          "group": "group-elision",
+          "title": "rosa in｜词尾 a 遇词首 i",
+          "line": "rosa in",
+          "meterId": "trochaic",
+          "description": "rosa 末音节 sa（元音 a）与介词 in 的首音节 i 省并为一个弱音节。rosa 取首重读 [1,0] 时，剩余 ro 强、省并槽弱，整行 [1,0] 与强弱格完全匹配；省并槽在来源映射中同时指向 rosa·sa 与 in·in。",
+          "words": ["rosa", "in"],
+          "pauses": [],
+          "elisions": [ { "betweenWords": [0, 1], "ruleId": "rule-standard" } ],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "trochaic",
+            "bestScore": 0,
+            "exact": [ { "rosa": "rosa.tro", "in": "in.weak" } ],
+            "elidedSlots": 1,
+            "mergedSources": [ ["rosa", "in"] ]
+          }
+        },
+        {
+          "id": "eli-celo-or",
+          "group": "group-elision",
+          "title": "celo or｜省并保留重音，模板可互换",
+          "line": "celo or",
+          "meterId": "iambic",
+          "description": "celo 词尾 o 与 or 词首 o 省并；规则取两源音节较强重音。celo 取次重读 [0,1] 时，其末音节 lo 的重音进入省并槽，整行 [0,1] 匹配弱强格；切到强弱格则 celo 取首重读 [1,0] 匹配。可在教师规则中改开“仅词尾 a”严格规则，观察该省音被撤销。",
+          "words": ["celo", "or"],
+          "pauses": [],
+          "elisions": [ { "betweenWords": [0, 1], "ruleId": "rule-standard" } ],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 0,
+            "exact": [ { "celo": "celo.iam", "or": "or.weak" } ],
+            "crossMeterExact": { "meterId": "trochaic", "exact": [ { "celo": "celo.tro", "or": "or.weak" } ] },
+            "elidedSlots": 1,
+            "mergedSources": [ ["celo", "or"] ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "group-pause",
+      "title": "停顿材料",
+      "icon": "pause",
+      "summary": "在词片之间插入诗中顿或换气停顿；停顿打断跨词边界与省音，重算后已锁定且身份未变的词继续保留读法选择。",
+      "lessons": [
+        {
+          "id": "pau-rosa-luna",
+          "group": "group-pause",
+          "title": "rosa ‖ luna｜停顿不占音节",
+          "line": "rosa luna",
+          "meterId": "iambic",
+          "description": "在 rosa 与 luna 之间插入诗中顿。停顿不产生音节，也阻断两词之间的省音边界；弱强格仍由 rosa.iam + luna.iam 的 [0,1,0,1] 完全匹配。",
+          "words": ["rosa", "luna"],
+          "pauses": [ { "afterWord": 0, "type": "caesura" } ],
+          "elisions": [],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 0,
+            "exact": [ { "rosa": "rosa.iam", "luna": "luna.iam" } ],
+            "pauseCount": 1
+          }
+        },
+        {
+          "id": "pau-la-amara",
+          "group": "group-pause",
+          "title": "la ‖ amara｜停顿阻断省音",
+          "line": "la amara",
+          "meterId": "iambic",
+          "description": "同样的 la + amara 省音对，在中间插入停顿后省音不再可能。全部读法中最少偏离为 1 处：amara 取三音节末重读 a-ma-RA 时序列 [0,0,0,1]，仅第 2 位置（amara 首音节 a）与模板不符，来源可定位到 amara 的具体读法。",
+          "words": ["la", "amara"],
+          "pauses": [ { "afterWord": 0, "type": "caesura" } ],
+          "elisions": [],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 1,
+            "best": [ { "la": "la.weak", "amara": "amara.3b" } ],
+            "mismatchAt": 1,
+            "mismatchSourceWord": "amara",
+            "pauseCount": 1
+          }
+        },
+        {
+          "id": "pau-la-rosa-luna-sol",
+          "group": "group-pause",
+          "title": "la rosa ‖ luna sol｜六音节带顿行",
+          "line": "la rosa luna sol",
+          "meterId": "iambic",
+          "description": "四词六音节、在 rosa 与 luna 之间有诗中顿的较长行。la 弱读、rosa 首重读、luna 首重读、sol 重读拼成 [0,1,0,1,0,1]，与弱强格六音节模板完全匹配。可拖动词序或撤销停顿，观察边界与候选集合重算。",
+          "words": ["la", "rosa", "luna", "sol"],
+          "pauses": [ { "afterWord": 1, "type": "caesura" } ],
+          "elisions": [],
+          "rules": { "rule-standard": true, "rule-a-final": false },
+          "reference": {
+            "meterId": "iambic",
+            "bestScore": 0,
+            "exact": [ { "la": "la.weak", "rosa": "rosa.tro", "luna": "luna.tro", "sol": "sol.strong" } ],
+            "pauseCount": 1
+          }
+        }
+      ]
+    }
+  ]
+}
