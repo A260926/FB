@@ -1,0 +1,11 @@
+{
+  "seedCount": 13,
+  "bracketSize": 16,
+  "expectedByes": 3,
+  "statusKinds": [
+    "pending",
+    "finished",
+    "walkover",
+    "bye"
+  ]
+}

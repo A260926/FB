@@ -1,0 +1,7 @@
+{
+  "id": "case_36dd200a",
+  "title": "击剑训练的淘汰签位修订器",
+  "kind": "input-materials-only",
+  "mechanism": "淘汰签位按种子镜像分布与轮空推进，已完成对阵的上游纠错生成受影响子图并阻止覆写下游成绩",
+  "sample": "fixtures/sample.json"
+}
