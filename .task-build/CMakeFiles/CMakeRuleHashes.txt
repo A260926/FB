@@ -1,0 +1,8 @@
+# Hashes of file build rules.
+f816bb4154d7527d31a740b1d2f7632a CMakeFiles/croptest
+e10abea767f7e761f80535ab0b4da229 CMakeFiles/dist
+54513d2675e05d187d586eef5c9ca545 CMakeFiles/dmg
+9279497624756a3740631fd2bfc15ef2 CMakeFiles/tarball
+8e93ff02b3e85c13873c5b460f7c364b CMakeFiles/testclean
+cc9a944e6e9b32ac74488b14c0ead8e2 CMakeFiles/uninstall
+2c6cd8db5b52bcbf16e16851daa682e5 CMakeFiles/wrappers

@@ -1,0 +1,17 @@
+# Progressive JPEG structured replay description (versioned text)
+FORMAT progressive-replay 1
+IMAGE 64 32 seed=71237282658
+SAMPLING 2 2 1 1 1 1
+RESTART 0
+QUALITY 90
+SUPPLY 0 0 0 3 1 0 0 2 5 0 0 1 17 0 0 2 123 0 0 3 43 0 0 2 135 0 0 2 90 0 0 2 79 0 0 2 131 0 0 1 2 0 0 2 69 0 0 1 70 0 0 1 20 0 0 1 24 0 0 1 26 0 0 2 7 0 0 3 57 0 0 1 29 0 0 2 8 0 0 2 71 0 0 2 27 0 0 2 12 0 0 2 47 0 0 1 401 0
+SCAN 3 0 1 2 0 0 0 0
+SCAN 1 0 1 8 0 1
+SCAN 1 0 1 8 1 0
+SCAN 1 0 9 63 0 0
+SCAN 1 1 1 8 0 1
+SCAN 1 1 1 8 1 0
+SCAN 1 1 9 63 0 0
+SCAN 1 2 1 8 0 1
+SCAN 1 2 1 8 1 0
+SCAN 1 2 9 63 0 0
