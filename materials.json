@@ -1,0 +1,7 @@
+{
+  "id": "case_a3dbc405",
+  "title": "口腔语音训练的发音动作镜像板",
+  "kind": "input-materials-only",
+  "mechanism": "音位动作目标按可见口型与舌位分层排序，镜像显示和左右指令独立映射，练习跳转保留未完成动作",
+  "sample": "fixtures/sample.json"
+}

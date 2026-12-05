@@ -1,0 +1,15 @@
+{
+  "view": "mirror",
+  "anatomicalPoint": [
+    0.25,
+    0.4
+  ],
+  "expectedDisplayPoint": [
+    0.75,
+    0.4
+  ],
+  "expectedStoredPoint": [
+    0.25,
+    0.4
+  ]
+}
