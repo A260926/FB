@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {PrototypeInstance,PrototypeScene} from '../src/index.js';
+import {device,triangle,material,camera,Transform,Mesh} from './fixture.mjs';
+const d=device(),source=new Mesh(d.gl,{geometry:triangle(d.gl),program:material(d.gl)}),root=new Transform();
+const one=new PrototypeInstance(source),two=new PrototypeInstance(source);one.position.x=-1;two.position.x=1;one.setParent(root);two.setParent(root);
+const index=new PrototypeScene(root),c=camera(),before=Array.from(source.worldMatrix);
+d.reset();d.renderer.render({scene:root,prototypeScene:index,camera:c});assert.equal(d.draws.length,2);assert.deepEqual(d.draws.map(x=>x.modelMatrix[12]).sort(),[-1,1]);assert.deepEqual(Array.from(source.worldMatrix),before);assert.equal(source.parent,null);
+const list=index.getRenderList({camera:c});assert.equal(list.length,2);assert(list.every(x=>x.source===source&&x.instancePath.length===1));
+index.resetStats();index.sync();index.getRenderList({camera:c});for(const k of ['sourceVisits','occurrenceUpdates','boundsBuilds','cullTests'])assert.equal(index.stats[k],0,k);
+for(let i=0;i<source.geometry.attributes.position.data.length;i+=3)source.geometry.attributes.position.data[i]+=100;index.markGeometryDirty(source.geometry);d.reset();d.renderer.render({scene:root,prototypeScene:index,camera:c});assert.equal(d.draws.length,0);index.dispose();index.dispose();
+console.log('PROTOTYPES_API_OK');

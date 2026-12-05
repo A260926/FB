@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {device,triangle,material,camera,Transform,Mesh} from './fixture.mjs';
+const d=device(),{gl,renderer}=d,g=triangle(gl),p=material(gl),scene=new Transform();
+const left=new Transform(),right=new Transform();left.position.x=-1;right.position.x=1;left.setParent(scene);right.setParent(scene);
+const a=new Mesh(gl,{geometry:g,program:p}),b=new Mesh(gl,{geometry:g,program:p});a.setParent(left);b.setParent(right);
+const c=camera();d.reset();renderer.render({scene,camera:c});assert.equal(d.draws.length,2);assert.deepEqual(d.draws.map(x=>x.modelMatrix[12]).sort(),[-1,1]);assert(d.draws.every(x=>x.count===3));
+const stable=d.draws.map(x=>x.modelMatrix.slice());d.reset();renderer.render({scene,camera:c});assert.deepEqual(d.draws.map(x=>x.modelMatrix),stable);
+let visited=0;const original=scene.traverse;scene.traverse=function(f){return original.call(this,n=>{visited++;return f(n);});};renderer.getRenderList({scene,camera:c,frustumCull:true,sort:true});assert.equal(visited,5);
+const source=new Mesh(gl,{geometry:g,program:p});source.setParent(left);source.setParent(right);assert.equal(source.parent,right);assert(!left.children.includes(source));right.removeChild(source);
+for(let i=0;i<g.attributes.position.data.length;i+=3)g.attributes.position.data[i]+=100;g.attributes.position.needsUpdate=true;
+d.reset();renderer.render({scene,camera:c});assert.equal(d.draws.length,2);assert(d.calls.some(x=>x.name==='bufferSubData'));
+g.computeBoundingBox();g.computeBoundingSphere();d.reset();renderer.render({scene,camera:c});assert.equal(d.draws.length,0);
+console.log('PROTOTYPES_BASELINE_OK original_draws=2 model_x=-1,1 stable_visits=5 single_parent=true stale_bounds_draws=2 refreshed_draws=0');
