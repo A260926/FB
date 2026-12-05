@@ -16,6 +16,7 @@
 #include <blend2d/raster/workdata_p.h>
 #include <blend2d/support/arenaallocator_p.h>
 #include <blend2d/support/intops_p.h>
+#include <blend2d/support/math_p.h>
 #include <blend2d/support/zeroallocator_p.h>
 
 //! \cond INTERNAL
@@ -81,6 +82,112 @@ static BL_INLINE BLResult fill_box_masked_a(WorkData& work_data, const Pipeline:
   Pipeline::FillFunc fill_func = dispatch_data.fill_func;
   fill_func(&work_data.ctx_data, &fill_data, fetch_data);
 
+  return BL_SUCCESS;
+}
+
+//! Samples the transformed A8 mask at the center of device pixel `(x, y)`.
+//!
+//! The inverse affine mapping in `desc` maps the device pixel center to mask-local coordinates
+//! (the selection top-left corner is `(0, 0)` and source pixel centers are at `(i + 0.5, j + 0.5)`).
+//! Bilinear interpolation is used; taps outside of the selected rectangle contribute zero, so the
+//! filter footprint may cross the selection boundary without clamping or repeating edge pixels.
+static BL_INLINE uint8_t sample_affine_mask_a8(const AffineMaskDesc& desc,
+                                                const BLImageImpl* mask_impl,
+                                                int x, int y) noexcept {
+  double dx = double(x) + 0.5;
+  double dy = double(y) + 0.5;
+
+  // Device pixel center -> mask-local continuous coordinate.
+  double u = dx * desc.inv_m00 + dy * desc.inv_m10 + desc.inv_m20;
+  double v = dx * desc.inv_m01 + dy * desc.inv_m11 + desc.inv_m21;
+
+  // Shift from corner-based coordinates to pixel-index coordinates (pixel `i` center is at `i`).
+  double qx = u - 0.5;
+  double qy = v - 0.5;
+
+  int i0 = Math::floor_to_int(qx);
+  int j0 = Math::floor_to_int(qy);
+  double fx = qx - double(i0);
+  double fy = qy - double(j0);
+  int i1 = i0 + 1;
+  int j1 = j0 + 1;
+
+  const uint8_t* mask_data = static_cast<const uint8_t*>(mask_impl->pixel_data);
+  intptr_t mask_stride = mask_impl->stride;
+
+  auto sample_tap = [&](int i, int j) noexcept -> uint32_t {
+    // Unsigned comparisons also reject negative indices.
+    if (uint32_t(i) >= uint32_t(desc.rect_w) || uint32_t(j) >= uint32_t(desc.rect_h))
+      return 0u;
+    return uint32_t(mask_data[intptr_t(desc.rect_y + j) * mask_stride + intptr_t(desc.rect_x + i)]);
+  };
+
+  uint32_t c00 = sample_tap(i0, j0);
+  uint32_t c10 = sample_tap(i1, j0);
+  uint32_t c01 = sample_tap(i0, j1);
+  uint32_t c11 = sample_tap(i1, j1);
+
+  double w00 = (1.0 - fx) * (1.0 - fy);
+  double w10 = fx * (1.0 - fy);
+  double w01 = (1.0 - fx) * fy;
+  double w11 = fx * fy;
+
+  double coverage = double(c00) * w00 + double(c10) * w10 +
+                    double(c01) * w01 + double(c11) * w11;
+
+  uint32_t value = uint32_t(Math::round(coverage));
+  return uint8_t(bl_min<uint32_t>(value, 255u));
+}
+
+//! Renders a band (rows `[y0, y1)`) of a transformed A8 mask fill through the fixed pipeline
+//! `kMask` fill function. The per-pixel coverage is sampled into a small row buffer and handed to
+//! the same MaskCommand / composition chain used by the aligned mask path, so style fetching
+//! (solid / gradient / pattern) and SRC_OVER / SRC_COPY blending are shared unchanged.
+//!
+//! This routine is used by both the synchronous frontend and the asynchronous band processor,
+//! which keeps the two execution modes byte-identical.
+static BL_INLINE BLResult fill_affine_box_masked_a(WorkData& work_data,
+                                                   const Pipeline::DispatchData& dispatch_data,
+                                                   uint32_t alpha,
+                                                   const BLBoxI& box_i,
+                                                   int y0, int y1,
+                                                   const AffineMaskDesc& desc,
+                                                   const BLImageImpl* mask_impl,
+                                                   const void* fetch_data) noexcept {
+  int width = box_i.x1 - box_i.x0;
+  BL_ASSERT(width > 0 && y0 < y1);
+
+  // One row of coverage bytes is enough: each scanline is dispatched as a single-row mask fill.
+  ArenaAllocator::StatePtr zone_state = work_data.work_zone.save_state();
+  uint8_t* coverage = static_cast<uint8_t*>(work_data.work_zone.alloc(size_t(width), 1u));
+  if (BL_UNLIKELY(coverage == nullptr)) {
+    work_data.work_zone.restore_state(zone_state);
+    return bl_make_error(BL_ERROR_OUT_OF_MEMORY);
+  }
+
+  // Same global-alpha command-type convention as `fill_box_masked_a()`: when the combined alpha is
+  // opaque the raw coverage bytes are used directly; otherwise the mask command multiplies them by
+  // the global/fill alpha.
+  Pipeline::MaskCommandType vMaskCmd = alpha >= 255 ? Pipeline::MaskCommandType::kVMaskA8WithGA
+                                                    : Pipeline::MaskCommandType::kVMaskA8WithoutGA;
+
+  Pipeline::FillFunc fill_func = dispatch_data.fill_func;
+
+  for (int y = y0; y < y1; ++y) {
+    for (int k = 0; k < width; ++k)
+      coverage[k] = sample_affine_mask_a8(desc, mask_impl, box_i.x0 + k, y);
+
+    Pipeline::MaskCommand mask_commands[2];
+    mask_commands[0].init_vmask(vMaskCmd, uint32_t(box_i.x0), uint32_t(box_i.x1), coverage, 0);
+    mask_commands[1].init_end();
+
+    Pipeline::FillData fill_data;
+    fill_data.init_mask_a(alpha, box_i.x0, y, box_i.x1, y + 1, mask_commands);
+
+    fill_func(&work_data.ctx_data, &fill_data, fetch_data);
+  }
+
+  work_data.work_zone.restore_state(zone_state);
   return BL_SUCCESS;
 }
 

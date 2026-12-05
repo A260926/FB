@@ -213,7 +213,10 @@ static CommandStatus fillBoxMaskA(ProcData& proc_data, const RenderCommand& comm
     const uint8_t* mask_data = (static_cast<const uint8_t*>(mask_impl->pixel_data) + intptr_t(maskY) * mask_impl->stride) + maskX * (mask_impl->depth / 8u);
 
     Pipeline::MaskCommand mask_commands[2];
-    Pipeline::MaskCommandType vMaskCmd = command.alpha() >= 255 ? Pipeline::MaskCommandType::kVMaskA8WithoutGA : Pipeline::MaskCommandType::kVMaskA8WithGA;
+    // Must match the synchronous `CommandProcSync::fill_box_masked_a()` convention: opaque combined
+    // alpha uses the raw mask bytes (`kVMaskA8WithGA`), partial alpha folds the global/fill alpha into
+    // the mask span (`kVMaskA8WithoutGA`). The previous ternary was reversed and dropped the alpha.
+    Pipeline::MaskCommandType vMaskCmd = command.alpha() >= 255 ? Pipeline::MaskCommandType::kVMaskA8WithGA : Pipeline::MaskCommandType::kVMaskA8WithoutGA;
 
     mask_commands[0].init_vmask(vMaskCmd, uint32_t(box_i.x0), uint32_t(box_i.x1), mask_data, mask_impl->stride);
     mask_commands[1].init_repeat();
@@ -231,6 +234,31 @@ static CommandStatus fillBoxMaskA(ProcData& proc_data, const RenderCommand& comm
     else {
       // TODO:
     }
+  }
+
+  return CommandStatus(box_i.y1 <= int(proc_data.bandY1()));
+}
+
+static CommandStatus fillBoxMaskAffine(ProcData& proc_data, const RenderCommand& command) noexcept {
+  const RenderCommand::FillBoxMaskAffine& payload = command._payload.box_mask_affine;
+  const BLBoxI& box_i = payload.box_i;
+
+  int y0 = bl_max(box_i.y0, int(proc_data.bandY0()));
+  int y1 = bl_min(box_i.y1, int(proc_data.bandY1()));
+
+  if (y0 < y1) {
+    BLResult result = CommandProcSync::fill_affine_box_masked_a(
+        *proc_data.work_data(),
+        *command.pipe_dispatch_data(),
+        command.alpha(),
+        box_i,
+        y0, y1,
+        *payload.desc.ptr,
+        payload.mask_image_i.ptr,
+        command.get_pipe_fetch_data());
+
+    if (BL_UNLIKELY(result != BL_SUCCESS))
+      proc_data.work_data()->accumulate_error(result);
   }
 
   return CommandStatus(box_i.y1 <= int(proc_data.bandY1()));
@@ -482,6 +510,9 @@ static CommandStatus process_command(ProcData& proc_data, const RenderCommand& c
 
     case RenderCommandType::kFillBoxMaskA:
       return fillBoxMaskA(proc_data, command);
+
+    case RenderCommandType::kFillBoxMaskAffineA:
+      return fillBoxMaskAffine(proc_data, command);
 
     default:
       return CommandStatus::kDone;

@@ -41,7 +41,35 @@ enum class RenderCommandType : uint8_t {
   kFillBoxA = 1,
   kFillBoxU = 2,
   kFillAnalytic = 3,
-  kFillBoxMaskA = 4
+  kFillBoxMaskA = 4,
+  //! Transformed (fractional origin / affine) A8 mask fill with bilinear sampling.
+  kFillBoxMaskAffineA = 5
+};
+
+//! Snapshot of the affine mask placement used by \ref RenderCommandType::kFillBoxMaskAffineA.
+//!
+//! The matrix stores the INVERSE of the mapping that places the selected mask rectangle onto the
+//! device. It maps a device pixel-center coordinate `(x + 0.5, y + 0.5)` to mask-local coordinates
+//! where the selected rectangle's top-left corner is `(0, 0)` and source pixel `(i, j)` center is
+//! `(i + 0.5, j + 0.5)`. The matrix follows the `BLMatrix2D` convention:
+//!
+//!   p.x = d.x * inv_m00 + d.y * inv_m10 + inv_m20
+//!   p.y = d.x * inv_m01 + d.y * inv_m11 + inv_m21
+//!
+//! `rect_x/rect_y/rect_w/rect_h` describe the selected area inside the source A8 image. Pixels
+//! outside of this rectangle contribute zero coverage; neighbors of the selection are never read.
+struct AffineMaskDesc {
+  double inv_m00;
+  double inv_m01;
+  double inv_m10;
+  double inv_m11;
+  double inv_m20;
+  double inv_m21;
+
+  int32_t rect_x;
+  int32_t rect_y;
+  int32_t rect_w;
+  int32_t rect_h;
 };
 
 //! Raster command flags.
@@ -110,6 +138,16 @@ struct RenderCommand {
     BLBoxI box_i;
   };
 
+  //! FillBoxMaskAffineA payload - transformed A8 mask sampled with bilinear interpolation.
+  //!
+  //! The mapping descriptor is owned by the command batch arena (async) or lives on the caller
+  //! stack for the synchronous path. The mask image impl is retained by the command when queued.
+  struct FillBoxMaskAffine {
+    Ptr64<BLImageImpl> mask_image_i;
+    Ptr64<const AffineMaskDesc> desc;
+    BLBoxI box_i;
+  };
+
   //! FillAnalytic and FillMaskAnalytic payload, used by the asynchronous rendering context implementation.
   struct FillAnalytic {
     //! Fetch data used by mask `kTypeFillMaskAnalytic` command types.
@@ -132,6 +170,8 @@ struct RenderCommand {
     FillBox box;
     //! Payload used by FillBoxAMaskA.
     FillBoxMaskA box_mask_a;
+    //! Payload used by FillBoxMaskAffineA.
+    FillBoxMaskAffine box_mask_affine;
     //! Payload used by FillAnalytic in case of asynchronous rendering.
     FillAnalytic analytic;
 
@@ -145,6 +185,7 @@ struct RenderCommand {
   BL_STATIC_ASSERT(sizeof(Payload) == kPayloadDataSize);
   BL_STATIC_ASSERT(sizeof(FillBox) == kPayloadDataSize);
   BL_STATIC_ASSERT(sizeof(FillBoxMaskA) <= kPayloadDataSize);
+  BL_STATIC_ASSERT(sizeof(FillBoxMaskAffine) <= kPayloadDataSize);
   BL_STATIC_ASSERT(sizeof(FillAnalytic) <= kPayloadDataSize);
 
   //! \}
@@ -215,6 +256,15 @@ struct RenderCommand {
     _type = RenderCommandType::kFillBoxMaskA;
   }
 
+  //! Initializes a transformed A8 mask fill command. The `desc` snapshot must remain valid until
+  //! the command is executed (it is allocated from the batch arena in asynchronous mode).
+  BL_INLINE void init_fill_box_mask_affine(const BLBoxI& box_a, const BLImageCore* mask_image, const AffineMaskDesc* desc) noexcept {
+    _payload.box_mask_affine.mask_image_i.ptr = ImageInternal::get_impl(mask_image);
+    _payload.box_mask_affine.desc.ptr = desc;
+    _payload.box_mask_affine.box_i = box_a;
+    _type = RenderCommandType::kFillBoxMaskAffineA;
+  }
+
   //! Sets edges of FillAnalytic or FillMaskAnalytic command.
   BL_INLINE void set_analytic_edges(EdgeStorage<int>* edge_storage) noexcept {
     _payload.analytic.edges.ptr = edge_storage->flatten_edge_links();
@@ -243,6 +293,7 @@ struct RenderCommand {
   BL_INLINE_NODEBUG bool is_fill_box_u() const noexcept { return _type == RenderCommandType::kFillBoxU; }
   BL_INLINE_NODEBUG bool is_fill_analytic() const noexcept { return _type == RenderCommandType::kFillAnalytic; }
   BL_INLINE_NODEBUG bool is_fill_box_mask_a() const noexcept { return _type == RenderCommandType::kFillBoxMaskA; }
+  BL_INLINE_NODEBUG bool is_fill_box_mask_affine() const noexcept { return _type == RenderCommandType::kFillBoxMaskAffineA; }
 
   BL_INLINE_NODEBUG RenderCommandFlags flags() const noexcept { return RenderCommandFlags(_flags); }
   BL_INLINE_NODEBUG bool has_flag(RenderCommandFlags flag) const noexcept { return uint32_t(_flags & flag) != 0; }
