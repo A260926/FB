@@ -1,0 +1,27 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {window, document: doc, makeEvent} = require('./environment.cjs');
+const {render, newVNode, createPortal, linkEvent} = require('../.task-build/inferno/index.js');
+const {VNodeFlags} = require('../.task-build/inferno-vnode-flags/index.js');
+const el = (tag, children, props = null, key = null) => newVNode(VNodeFlags.HtmlElement, tag, null, children, props, key);
+const root = doc.createElement('div'); doc.body.appendChild(root);
+const target = doc.createElement('aside'); doc.body.appendChild(target);
+const nextTarget = doc.createElement('aside'); doc.body.appendChild(nextTarget);
+const calls = [];
+render(el('section', el('button', 'Run', {onClick: linkEvent('linked', (data, event) => {
+  calls.push(data); assert.equal(event.currentTarget.tagName, 'BUTTON');
+})}), {onClick: event => {calls.push('parent'); assert.equal(event.currentTarget.tagName, 'SECTION');}}), root);
+root.querySelector('button').dispatchEvent(makeEvent('click', {bubbles:true}));
+assert.deepEqual(calls, ['linked','parent']);
+render(el('section', createPortal(el('b','one'),target)), root);
+assert.equal(target.textContent,'one');
+const saved = target.firstChild;
+render(el('section', createPortal(el('b','two'),nextTarget)), root);
+assert.equal(nextTarget.firstChild,saved);
+assert.equal(target.childNodes.length,0);
+assert.equal(nextTarget.textContent,'two');
+render(null,root);
+assert.equal(nextTarget.childNodes.length,0);
+assert.equal(root.childNodes.length,0);
+root.remove(); target.remove(); nextTarget.remove();
+console.log(`BASELINE linked=${calls.filter(x=>x==='linked').length} parents=${calls.filter(x=>x==='parent').length} retained=1 target_after=${nextTarget.childNodes.length}`);

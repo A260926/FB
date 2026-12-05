@@ -1,0 +1,45 @@
+{
+  "name": "inferno-shared",
+  "version": "10.0.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Helpers functions for Inferno",
+  "author": {
+    "name": "Dominic Gannaway",
+    "email": "dg@domgan.com"
+  },
+  "bugs": {
+    "url": "https://github.com/infernojs/inferno/issues"
+  },
+  "homepage": "https://github.com/infernojs/inferno#readme",
+  "files": [
+    "index.cjs",
+    "dist/",
+    "package.json"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./index.cjs"
+    },
+    "./dist/index.dev.mjs": "./dist/index.dev.mjs",
+    "./dist/index.mjs": "./dist/index.mjs"
+  },
+  "module": "dist/index.mjs",
+  "dev:module": "dist/index.dev.mjs",
+  "typings": "dist/index.d.ts",
+  "keywords": [
+    "inferno",
+    "helpers"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/infernojs/inferno.git",
+    "directory": "packages/inferno-shared"
+  },
+  "rollup": {
+    "moduleName": "Inferno"
+  },
+  "gitHead": "930f16301f6cdaa85e48641eed9ef49f799fc68a"
+}
