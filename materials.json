@@ -1,0 +1,7 @@
+{
+  "id": "case_3d3b0bb7",
+  "title": "电梯群控课的承诺停站演示",
+  "kind": "input-materials-only",
+  "mechanism": "轿厢承诺停站与方向集选耦合，厅呼取消不删除已登乘目的层，故障撤派保持乘客路径可达",
+  "sample": "fixtures/sample.json"
+}

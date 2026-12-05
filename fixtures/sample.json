@@ -1,0 +1,16 @@
+{
+  "car": {
+    "floor": 3,
+    "direction": "up",
+    "committed": [
+      5
+    ],
+    "insideDestinations": [
+      7
+    ]
+  },
+  "cancelHall": 5,
+  "expectedInsideDestinations": [
+    7
+  ]
+}
