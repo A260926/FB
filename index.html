@@ -1,1 +1,127 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>裸眼立体屏原理演示器 · 多视点 quilt 与透镜模拟</title>
+<style>
+  :root {
+    --bg:#0f1218; --panel:#181d27; --panel2:#1f2632; --line:#2c3543;
+    --txt:#e6eaf0; --muted:#9aa7b8; --accent:#4c9aff; --accent2:#22c1a6; --warn:#ff5db1;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt);
+    font:14px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
+  header { padding:16px 22px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { margin:0 0 4px; font-size:19px; }
+  header p { margin:0; color:var(--muted); font-size:13px; }
+  .layout { display:grid; grid-template-columns:340px 1fr; gap:16px; padding:16px 22px; align-items:start; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .panel h2 { font-size:13px; margin:0 0 10px; color:var(--accent); letter-spacing:.5px; text-transform:uppercase; }
+  .panel h2 .tag { color:var(--muted); font-weight:400; text-transform:none; margin-left:6px; }
+  label.ctl { display:block; margin:9px 0; }
+  label.ctl .name { display:flex; justify-content:space-between; color:var(--muted); font-size:12.5px; margin-bottom:3px; }
+  label.ctl .name b { color:var(--txt); font-weight:600; }
+  input[type=range] { width:100%; }
+  select, input[type=number] { width:100%; background:var(--panel2); color:var(--txt);
+    border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  .modes { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .mode-btn { background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+    border-radius:8px; padding:9px 6px; cursor:pointer; font-size:13px; }
+  .mode-btn:hover { border-color:var(--accent); }
+  .mode-btn.active { background:var(--accent); border-color:var(--accent); color:#04122b; font-weight:700; }
+  .stage { background:#000; border:1px solid var(--line); border-radius:10px; padding:10px; min-height:320px;
+    display:flex; align-items:center; justify-content:center; }
+  canvas { max-width:100%; height:auto; image-rendering:pixelated; }
+  #readout { margin-top:12px; background:var(--panel2); border:1px solid var(--line);
+    border-radius:8px; padding:10px 12px; font-size:12.5px; color:var(--muted); line-height:1.7; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .hint { font-size:11.5px; color:var(--muted); margin-top:4px; }
+  a { color:var(--accent); }
+  .nav { font-size:12.5px; }
+  .nav a { margin-right:14px; }
+  .pill { display:inline-block; background:var(--panel2); border:1px solid var(--line); border-radius:99px;
+    padding:1px 9px; font-size:11.5px; color:var(--accent2); }
+</style>
+</head>
+<body>
+<header>
+  <h1>裸眼立体屏原理演示器</h1>
+  <p>多横向视点离轴渲染 → quilt 拼贴 → 按透镜节距/斜率/中心相位的屏幕输出模拟（原生 WebGL，无专有硬件）
+    <span class="pill">光轴平行 · 共享会聚平面 · 零垂直视差</span>
+    <span class="nav" style="float:right">
+      <a href="calibration.html">校准材料</a>
+      <a href="selfcheck.html">WebGL 自检</a>
+    </span>
+  </p>
+</header>
+
+<div class="layout">
+  <div class="controls">
+    <div class="panel">
+      <h2>校准预设 <span class="tag">六 / 九视点材料</span></h2>
+      <select id="preset"></select>
+      <div class="hint">切换会重置该预设的布局、相机与透镜参数。</div>
+    </div>
+
+    <div class="panel">
+      <h2>A · Quilt 布局 <span class="tag">与采样分开配置</span></h2>
+      <div class="grid2">
+        <label class="ctl"><span class="name">视点数 N</span><input type="number" id="views" min="1" max="16" step="1"></label>
+        <label class="ctl"><span class="name">图块列 × 行</span>
+          <span class="grid2"><input type="number" id="columns" min="1" max="8" step="1">
+          <input type="number" id="rows" min="1" max="8" step="1"></span></label>
+      </div>
+      <label class="ctl"><span class="name">视点写入顺序</span><select id="viewOrder"></select></label>
+      <div class="hint">视点数不能整除图块数时，末尾图块为空格：不写入、不参与选择，quilt 先整体清屏杜绝未初始化纹理。</div>
+    </div>
+
+    <div class="panel">
+      <h2>相机阵列 <span class="tag">离轴 · 共享会聚平面</span></h2>
+      <label class="ctl"><span class="name">相邻相机间距 <b id="eyeVal"></b></span><input type="range" id="eyeSpacing" min="0.02" max="0.4" step="0.01"></label>
+      <label class="ctl"><span class="name">会聚平面深度 <b id="convVal"></b></span><input type="range" id="convergenceDepth" min="2" max="8" step="0.1"></label>
+      <div class="hint">相机只沿 X 平移、光轴互相平行，用偏移裁剪面（off-axis）而非各自 lookAt，避免垂直视差。</div>
+    </div>
+
+    <div class="panel">
+      <h2>B · 透镜与子像素 <span class="tag">物理面板坐标</span></h2>
+      <label class="ctl"><span class="name">透镜节距 pitch（子像素）<b id="pitchVal"></b></span><input type="range" id="pitch" min="1" max="30" step="0.5"></label>
+      <label class="ctl"><span class="name">斜率 slope（子像素/行）<b id="slopeVal"></b></span><input type="range" id="slope" min="-2" max="2" step="0.05"></label>
+      <label class="ctl"><span class="name">中心相位 centerPhase <b id="phaseVal"></b></span><input type="range" id="centerPhase" min="-30" max="30" step="0.5"></label>
+      <label class="ctl"><span class="name">RGB 子像素次序</span><select id="subpixelOrder"></select></label>
+      <div class="hint">子像素次序只决定通道映射，不参与透镜相位计算。</div>
+    </div>
+
+    <div class="panel">
+      <h2>C · 显示方向 <span class="tag">先换面板坐标再选视点</span></h2>
+      <label class="ctl"><span class="name">屏幕旋转（顺时针）</span><select id="rotation"></select></label>
+      <label class="ctl"><span class="name">渲染放大倍数</span>
+        <select id="scale"><option value="1">1×（像素级）</option><option value="2" selected>2×</option><option value="3">3×</option></select></label>
+      <div class="hint">旋转在“显示→物理面板”坐标换算阶段生效，随后才做透镜选择，而非旋转成品图。</div>
+    </div>
+  </div>
+
+  <div class="viewer">
+    <div class="panel">
+      <h2>显示模式</h2>
+      <div class="modes">
+        <button class="mode-btn active" data-mode="lens">透镜屏幕输出</button>
+        <button class="mode-btn" data-mode="single">单视点检查</button>
+        <button class="mode-btn" data-mode="quilt">Quilt 总览</button>
+        <button class="mode-btn" data-mode="diagnostic">视点编号诊断图</button>
+      </div>
+      <label class="ctl" id="singleViewCtl" style="display:none;margin-top:10px">
+        <span class="name">检查视点 <b id="singleViewVal">0</b></span>
+        <input type="range" id="singleView" min="0" max="8" step="1">
+      </label>
+    </div>
+    <div class="stage"><canvas id="glcanvas"></canvas></div>
+    <div id="errorBanner" style="display:none;margin-top:10px;background:#3a1430;border:1px solid #ff5db1;
+      color:#ff9ad0;border-radius:8px;padding:8px 12px;font-size:13px;"></div>
+    <div id="readout"></div>
+  </div>
+</div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

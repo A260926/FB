@@ -1,0 +1,16 @@
+{
+  "name": "lenticular-quilt-demo",
+  "version": "1.0.0",
+  "description": "裸眼立体屏原理演示器：多视点离轴渲染、quilt 拼贴与柱状透镜屏幕输出模拟（原生 WebGL，无硬件依赖）",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "gen:calibration": "node tools/gen-calibration.mjs",
+    "check:materials": "node tools/check-materials.mjs",
+    "serve": "node tools/preview.mjs"
+  },
+  "license": "CC0-1.0",
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>WebGL 像素级自检 · 裸眼立体屏演示器</title>
+<style>
+  body { background:#0f1218; color:#e6eaf0; font:14px/1.6 system-ui,"PingFang SC",sans-serif; margin:0; padding:24px; }
+  h1 { font-size:18px; } .summary { font-size:16px; padding:10px 14px; border-radius:8px; margin:12px 0; }
+  .ok { background:#10331f; border:1px solid #22c1a6; } .bad { background:#3a1430; border:1px solid #ff5db1; }
+  .case { background:#181d27; border:1px solid #2c3543; border-radius:8px; padding:8px 14px; margin:8px 0; }
+  .pass { color:#22c1a6; } .fail { color:#ff5db1; font-weight:700; }
+  code { background:#1f2632; padding:1px 5px; border-radius:4px; }
+  canvas { display:none; }
+</style>
+</head>
+<body>
+<h1>WebGL 像素级自检（真实光栅化路径）</h1>
+<p>领域数学的 Node 测试之外，本页在浏览器里走完整 WebGL 管线：quilt FBO 渲染 → 透镜片元着色器 → readPixels 比对。
+失败项会给出期望/实际数值。</p>
+<div id="summary" class="summary">运行中…</div>
+<div id="results"></div>
+<canvas id="c"></canvas>
+
+<script type="module">
+import { LenticularRenderer } from './src/gl/renderer.js';
+import { buildCameraArray, buildQuiltLayout, projectPoint, toPanelCoords, subpixelChannel } from './src/domain/lenticular.js';
+import { buildScene } from './src/domain/scene.js';
+import { CALIBRATION_PRESETS } from './src/domain/presets.js';
+
+const results = [];
+function check(name, fn) {
+  try { const detail = fn(); results.push({ name, ok: true, detail: detail ?? '' }); }
+  catch (e) { results.push({ name, ok: false, detail: e.message }); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+function hslToRgb(h, s, l) {
+  h /= 360; const a = s * Math.min(l, 1 - l);
+  const f = (n) => { const k = (n + h * 12) % 12;
+    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+function diagColor(view, views) { return hslToRgb(Math.round((view / views) * 360), 0.8, 0.55); }
+
+// 读取默认帧缓冲（画布）在“左上原点”坐标 (x,y) 的 RGBA。
+function readCanvasPixel(renderer, x, y) {
+  const { width: W, height: H } = renderer.gl.canvas;
+  const buf = new Uint8Array(4);
+  renderer.gl.readPixels(x, H - 1 - y, 1, 1, renderer.gl.RGBA, renderer.gl.UNSIGNED_BYTE, buf);
+  return Array.from(buf);
+}
+
+function runPreset(key) {
+  const p = CALIBRATION_PRESETS[key];
+  const W = p.display.width, H = p.display.height, TW = p.tile.width, TH = p.tile.height;
+  const canvas = document.getElementById('c');
+  canvas.width = W; canvas.height = H;
+  const renderer = new LenticularRenderer(canvas);
+  const cam = buildCameraArray({
+    views: p.views, eyeSpacing: p.camera.eyeSpacing, convergenceDepth: p.camera.convergenceDepth,
+    fovY: p.camera.fovYDeg * Math.PI / 180, aspect: p.camera.aspect, zNear: p.camera.zNear, zFar: p.camera.zFar,
+  });
+  const layout = buildQuiltLayout({ views: p.views, columns: p.columns, rows: p.rows, viewOrder: p.viewOrder });
+  const scene = buildScene({ convergenceDepth: p.camera.convergenceDepth });
+  renderer.uploadScene(scene);
+  const config = { rotation: 0, pitch: p.lens.pitch, slope: p.lens.slope, centerPhase: p.lens.centerPhase, subpixelOrder: p.lens.subpixelOrder, singleView: 0 };
+
+  // ---- A. 会聚平面一致性：会聚点在各视点图块同一 NDC 处的像素必须相同
+  check(`[${key}] 会聚平面投影在 ${p.views} 个视点间像素一致`, () => {
+    renderer.renderQuilt(cam, layout, TW, TH);
+    const pt = [0, 0.2, -p.camera.convergenceDepth]; // 十字中心
+    const ndc = projectPoint(cam.cameras[0], pt);
+    const fx = Math.max(2, Math.min(TW - 3, Math.round((ndc[0] * 0.5 + 0.5) * TW)));
+    const fy = Math.max(2, Math.min(TH - 3, Math.round((ndc[1] * 0.5 + 0.5) * TH)));
+    const samples = [];
+    for (let v = 0; v < p.views; v++) {
+      const tile = layout.tileOfView[v];
+      const r = Math.floor(tile / p.columns), c = tile % p.columns;
+      const ox = c * TW, oy = (p.rows - 1 - r) * TH;
+      samples.push(Array.from(renderer.readQuiltPixel(ox + fx, oy + fy)));
+    }
+    for (let v = 1; v < samples.length; v++) {
+      for (let ch = 0; ch < 3; ch++) assert(Math.abs(samples[v][ch] - samples[0][ch]) <= 6,
+        `视点${v} 通道${ch}=${samples[v][ch]} 与视点0=${samples[0][ch]} 偏差过大`);
+    }
+    return `各视点会聚点像素 ≈ rgb(${samples[0].slice(0, 3).join(',')})`;
+  });
+
+  // ---- B. 空格图块已初始化为清屏色，且能被稳定读回（非未初始化纹理）
+  check(`[${key}] 空格图块不参与渲染且纹素已初始化`, () => {
+    const q = renderer.quilt;
+    for (const tile of layout.unusedTiles) {
+      const r = Math.floor(tile / p.columns), c = tile % p.columns;
+      const ox = c * TW + Math.floor(TW / 2), oy = (p.rows - 1 - r) * TH + Math.floor(TH / 2);
+      const px = renderer.readQuiltPixel(ox, oy);
+      assert(Math.abs(px[0] - 15) <= 2 && px[1] === 0 && Math.abs(px[2] - 23) <= 2,
+        `空格 ${tile} 颜色异常 rgba(${Array.from(px).join(',')})，可能读到未初始化纹理`);
+    }
+    return layout.unusedTiles.length ? `空格 [${layout.unusedTiles}] 均为清屏色` : '该预设无空格';
+  });
+
+  // ---- C. 诊断 quilt：有效图块为视点配色，空格为品红（直接读画布，mode=quilt）
+  check(`[${key}] 诊断图块配色与视点编号对应`, () => {
+    renderer.uploadDiagnostic(layout, TW, TH);
+    renderer.drawOutput({ layout, config, mode: 'quilt', diag: true });
+    for (let v = 0; v < p.views; v++) {
+      const tile = layout.tileOfView[v];
+      const r = Math.floor(tile / p.columns), c = tile % p.columns;
+      // quilt 总览：图块行 0 在画面顶部（与 FBO 纹理高 t 对应）。
+      const dx = Math.round((c + 0.06) * (W / p.columns));
+      const dy = Math.round((r + 0.08) * (H / p.rows));
+      const px = readCanvasPixel(renderer, dx, dy);
+      const exp = diagColor(v, p.views);
+      for (let ch = 0; ch < 3; ch++) assert(Math.abs(px[ch] - exp[ch]) <= 14,
+        `视点${v} 图块${tile} 通道${ch}: 实际${px[ch]} 期望≈${exp[ch]}`);
+    }
+    for (const tile of layout.unusedTiles) {
+      const r = Math.floor(tile / p.columns), c = tile % p.columns;
+      const dx = Math.round((c + 0.5) * (W / p.columns));
+      const dy = Math.round((r + 0.5) * (H / p.rows));
+      const px = readCanvasPixel(renderer, dx, dy);
+      assert(px[0] > 240 && px[1] < 30 && px[2] > 240, `空格 ${tile} 应为品红，实际 rgba(${px.join(',')})`);
+    }
+    return '有效图块配色正确，空格品红';
+  });
+
+  // ---- D. 透镜端到端：四种旋转 + RGB/BGR，逐通道比对域模型
+  for (const rotation of [0, 90, 180, 270]) {
+    for (const subpixelOrder of ['RGB', 'BGR']) {
+      check(`[${key}] 透镜输出 旋转${rotation}° ${subpixelOrder} 与域模型逐通道一致`, () => {
+        const cfg = { ...config, rotation, subpixelOrder };
+        renderer.uploadDiagnostic(layout, TW, TH);
+        renderer.drawOutput({ layout, config: cfg, mode: 'lens', diag: true });
+        const { px } = renderer.readPixels();
+        const probes = [[12, 9], [137, 80], [300, 201], [466, 261], [240, 135]];
+        const subCount = subpixelOrder.length;
+        for (const [dx, dy] of probes) {
+          const panel = toPanelCoords(dx, dy, W, H, rotation);
+          const got = [px[((H - 1 - dy) * W + dx) * 4], px[((H - 1 - dy) * W + dx) * 4 + 1], px[((H - 1 - dy) * W + dx) * 4 + 2]];
+          const exp = [0, 0, 0];
+          for (let k = 0; k < subCount; k++) {
+            // 同一像素内各子像素位置不同，需逐 k 重算相位（与着色器循环一致）。
+            const subX = panel.x * subCount + k;
+            const phase = (subX - cfg.slope * panel.y + cfg.centerPhase) / cfg.pitch;
+            const viewK = ((Math.floor(phase) % p.views) + p.views) % p.views;
+            const color = diagColor(viewK, p.views);
+            const { channel } = subpixelChannel(subpixelOrder, k);
+            const chIdx = { r: 0, g: 1, b: 2, w: -1 }[channel];
+            if (chIdx === -1) { exp[0] = color[0]; exp[1] = color[1]; exp[2] = color[2]; }
+            else exp[chIdx] = color[chIdx];
+          }
+          for (let ch = 0; ch < 3; ch++) assert(Math.abs(got[ch] - exp[ch]) <= 12,
+            `像素(${dx},${dy}) 通道${ch}: 实际${got[ch]} 期望${exp[ch]}`);
+        }
+        return '5 个探针像素 × 3 通道全部一致';
+      });
+    }
+  }
+
+  // ---- E. 单视点模式：整屏即所选图块
+  check(`[${key}] 单视点模式输出等于对应图块内容`, () => {
+    renderer.uploadDiagnostic(layout, TW, TH);
+    const v = Math.min(2, p.views - 1);
+    renderer.drawOutput({ layout, config: { ...config, subpixelOrder: 'RGB' }, mode: 'single', diag: true, singleView: v });
+    const { px } = renderer.readPixels();
+    const exp = diagColor(v, p.views);
+    const dx = 40, dy = 30;
+    const got = [px[((H - 1 - dy) * W + dx) * 4], px[((H - 1 - dy) * W + dx) * 4 + 1], px[((H - 1 - dy) * W + dx) * 4 + 2]];
+    for (let ch = 0; ch < 3; ch++) assert(Math.abs(got[ch] - exp[ch]) <= 12,
+      `通道${ch}: 实际${got[ch]} 期望≈${exp[ch]}`);
+    return `视点 ${v} 图块配色铺满画面`;
+  });
+}
+
+try {
+  runPreset('six');
+  runPreset('nine');
+} catch (e) {
+  results.push({ name: '致命错误', ok: false, detail: e.stack });
+}
+
+const pass = results.filter((r) => r.ok).length;
+const sum = document.getElementById('summary');
+sum.className = 'summary ' + (pass === results.length ? 'ok' : 'bad');
+sum.textContent = `${pass}/${results.length} 项通过`;
+document.getElementById('results').innerHTML = results.map((r) =>
+  `<div class="case"><span class="${r.ok ? 'pass' : 'fail'}">${r.ok ? '✔ 通过' : '✘ 失败'}</span>
+   <b>${r.name}</b><div><code>${r.detail.replace(/</g, '&lt;')}</code></div></div>`).join('');
+window.__SELFCHECK__ = { pass, total: results.length, results };
+</script>
+</body>
+</html>
