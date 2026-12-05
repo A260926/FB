@@ -1,0 +1,314 @@
+{
+  "manifest": "autodiff-teaching-station/examples",
+  "version": 1,
+  "note": "三份课堂材料：共享节点累加、双输出加权 VJP、max 分段函数折点。图为纯 JSON，可被教学台导入或由 src/presets.js 重建。",
+  "examples": [
+    {
+      "id": "shared",
+      "title": "共享节点：u = x²，f = u + u",
+      "subtitle": "同一中间结果走两条边，反传把两份贡献累加",
+      "hint": "x=3 时 u=9、f=u+u=18；f 对 u 的两条边各贡献 1，故 ∂f/∂u=2；∂u/∂x=2x=6，于是 df/dx=2×6=12。",
+      "reference": {
+        "x": 3,
+        "expectedF": 18,
+        "expectedDerivative": 12
+      },
+      "graph": {
+        "rev": 1,
+        "nodes": [
+          {
+            "id": "p_shared_x",
+            "type": "input",
+            "label": "x",
+            "value": 3,
+            "constant": false,
+            "x": 56,
+            "y": 300
+          },
+          {
+            "id": "p_shared_u",
+            "type": "square",
+            "label": "u",
+            "value": 0,
+            "constant": false,
+            "x": 280,
+            "y": 300
+          },
+          {
+            "id": "p_shared_f",
+            "type": "add",
+            "label": "f",
+            "value": 0,
+            "constant": false,
+            "x": 520,
+            "y": 300
+          }
+        ],
+        "edges": [
+          {
+            "id": "p_shared_e_xu",
+            "from": "p_shared_x",
+            "to": "p_shared_u",
+            "slot": 0
+          },
+          {
+            "id": "p_shared_e_uf0",
+            "from": "p_shared_u",
+            "to": "p_shared_f",
+            "slot": 0
+          },
+          {
+            "id": "p_shared_e_uf1",
+            "from": "p_shared_u",
+            "to": "p_shared_f",
+            "slot": 1
+          }
+        ],
+        "outputs": [
+          {
+            "id": "p_shared_f",
+            "weight": 1
+          }
+        ]
+      },
+      "computed": {
+        "L": 18,
+        "values": {
+          "p_shared_x": 3,
+          "p_shared_u": 9,
+          "p_shared_f": 18
+        },
+        "adjoints": {
+          "p_shared_f": 1,
+          "p_shared_u": 2,
+          "p_shared_x": 12
+        },
+        "tieEvents": []
+      },
+      "diffChecks": [
+        {
+          "input": "x",
+          "status": "ok",
+          "ad": 12,
+          "centralDifference": 12.000000001677336,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "id": "dual",
+      "title": "双输出加权：L = 1·y₁ + 2·y₂",
+      "subtitle": "向量-雅可比积：输出权重就是反传种子",
+      "hint": "x=1，y₁=e^(x²)≈2.718，y₂=x³=1；dL/dx = 2e + 6 ≈ 11.437。改权重可观察种子变化。",
+      "reference": {
+        "x": 1,
+        "expectedL": 4.718281828459045,
+        "expectedDerivative": 11.43656365691809
+      },
+      "graph": {
+        "rev": 1,
+        "nodes": [
+          {
+            "id": "p_dual_x",
+            "type": "input",
+            "label": "x",
+            "value": 1,
+            "constant": false,
+            "x": 48,
+            "y": 330
+          },
+          {
+            "id": "p_dual_s",
+            "type": "square",
+            "label": "s = x²",
+            "value": 0,
+            "constant": false,
+            "x": 250,
+            "y": 330
+          },
+          {
+            "id": "p_dual_y1",
+            "type": "exp",
+            "label": "y₁ = eˢ",
+            "value": 0,
+            "constant": false,
+            "x": 480,
+            "y": 170
+          },
+          {
+            "id": "p_dual_y2",
+            "type": "mul",
+            "label": "y₂ = s·x",
+            "value": 0,
+            "constant": false,
+            "x": 480,
+            "y": 470
+          }
+        ],
+        "edges": [
+          {
+            "id": "p_dual_e_xs",
+            "from": "p_dual_x",
+            "to": "p_dual_s",
+            "slot": 0
+          },
+          {
+            "id": "p_dual_e_sy1",
+            "from": "p_dual_s",
+            "to": "p_dual_y1",
+            "slot": 0
+          },
+          {
+            "id": "p_dual_e_sy2_0",
+            "from": "p_dual_s",
+            "to": "p_dual_y2",
+            "slot": 0
+          },
+          {
+            "id": "p_dual_e_xy2_1",
+            "from": "p_dual_x",
+            "to": "p_dual_y2",
+            "slot": 1
+          }
+        ],
+        "outputs": [
+          {
+            "id": "p_dual_y1",
+            "weight": 1
+          },
+          {
+            "id": "p_dual_y2",
+            "weight": 2
+          }
+        ]
+      },
+      "computed": {
+        "L": 4.718281828459045,
+        "values": {
+          "p_dual_x": 1,
+          "p_dual_s": 1,
+          "p_dual_y1": 2.718281828459045,
+          "p_dual_y2": 1
+        },
+        "adjoints": {
+          "p_dual_y1": 1,
+          "p_dual_y2": 2,
+          "p_dual_s": 4.718281828459045,
+          "p_dual_x": 11.43656365691809
+        },
+        "tieEvents": []
+      },
+      "diffChecks": [
+        {
+          "input": "x",
+          "status": "ok",
+          "ad": 11.43656365691809,
+          "centralDifference": 11.436563656985754,
+          "reason": null
+        }
+      ]
+    },
+    {
+      "id": "piecewise",
+      "title": "分段函数：m = max(x, 0)（ReLU）",
+      "subtitle": "x=0 两输入相等：显式展示左右分支，不暗选导数",
+      "hint": "把 x 改成 1 看左分支导数 1，改成 −1 看右分支导数 0；停在 0 时可看不可导与次梯度区间。",
+      "reference": {
+        "x": 0,
+        "tie": true,
+        "leftDerivative": 1,
+        "rightDerivative": 0,
+        "averageDerivative": 0.5
+      },
+      "graph": {
+        "rev": 1,
+        "nodes": [
+          {
+            "id": "p_pw_x",
+            "type": "input",
+            "label": "x",
+            "value": 0,
+            "constant": false,
+            "x": 56,
+            "y": 300
+          },
+          {
+            "id": "p_pw_c",
+            "type": "input",
+            "label": "c = 0",
+            "value": 0,
+            "constant": true,
+            "x": 56,
+            "y": 470
+          },
+          {
+            "id": "p_pw_m",
+            "type": "max",
+            "label": "m = max(x, 0)",
+            "value": 0,
+            "constant": false,
+            "x": 320,
+            "y": 380
+          }
+        ],
+        "edges": [
+          {
+            "id": "p_pw_e_xm",
+            "from": "p_pw_x",
+            "to": "p_pw_m",
+            "slot": 0
+          },
+          {
+            "id": "p_pw_e_cm",
+            "from": "p_pw_c",
+            "to": "p_pw_m",
+            "slot": 1
+          }
+        ],
+        "outputs": [
+          {
+            "id": "p_pw_m",
+            "weight": 1
+          }
+        ]
+      },
+      "computed": {
+        "L": 0,
+        "values": {
+          "p_pw_x": 0,
+          "p_pw_c": 0,
+          "p_pw_m": 0
+        },
+        "adjoints": {
+          "p_pw_m": 1,
+          "p_pw_x": 0.5,
+          "p_pw_c": 0.5
+        },
+        "tieEvents": [
+          {
+            "nodeId": "p_pw_m",
+            "tag": "m = max(x, 0)",
+            "a": 0,
+            "b": 0
+          }
+        ]
+      },
+      "diffChecks": [
+        {
+          "input": "x",
+          "status": "skip",
+          "ad": 0.5,
+          "centralDifference": null,
+          "reason": "max 节点「m = max(x, 0)」的两个输入相等（0 = 0），该点不可导"
+        },
+        {
+          "input": "c = 0",
+          "status": "skip",
+          "ad": 0.5,
+          "centralDifference": null,
+          "reason": "max 节点「m = max(x, 0)」的两个输入相等（0 = 0），该点不可导"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "autodiff-teaching-station",
+  "version": "1.0.0",
+  "description": "机器学习基础课自动微分教学台：原生 JavaScript + SVG 的计算图编辑、单步前向/反向传播与版本对照",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/",
+    "smoke": "node tools/smoke-dom.mjs",
+    "check-app": "node tools/check-app.mjs",
+    "check-materials": "node tools/check-materials.mjs",
+    "serve": "node tools/preview.mjs",
+    "dump-examples": "node tools/dump-examples.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}
