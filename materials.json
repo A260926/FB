@@ -1,0 +1,7 @@
+{
+  "id": "case_38048f1f",
+  "title": "天文课堂的赤道仪翻转规划",
+  "kind": "input-materials-only",
+  "mechanism": "赤道坐标与地平坐标时变换算，子午线翻转切换装置支路并保持目标，视场旋转与相机角分离",
+  "sample": "fixtures/sample.json"
+}
