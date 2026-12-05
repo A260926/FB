@@ -1,0 +1,7 @@
+{
+  "id": "case_e673d206",
+  "title": "数字逻辑课的冒险波形解释台",
+  "kind": "input-materials-only",
+  "mechanism": "门延迟事件队列与惯性延迟取消语义区分，组合反馈稳定性探测，输入边沿追溯到毛刺因果锥",
+  "sample": "fixtures/sample.json"
+}
