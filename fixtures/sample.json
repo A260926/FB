@@ -1,0 +1,6 @@
+{
+  "manualOutput": 0.4,
+  "proportionalTerm": 0.1,
+  "derivativeTerm": 0,
+  "expectedIntegralOnAuto": 0.3
+}

@@ -1,0 +1,7 @@
+{
+  "id": "case_63acd238",
+  "title": "温控实训的无扰切换调参台",
+  "kind": "input-materials-only",
+  "mechanism": "PID执行器饱和反馈抗积分累积，手自动切换反算积分状态，采样周期变更保持连续状态量而非重置历史",
+  "sample": "fixtures/sample.json"
+}
