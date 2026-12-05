@@ -9,7 +9,8 @@ if [[ $mode == target ]]; then
   clang -std=gnu99 -O0 -g -fno-builtin -fsanitize-coverage=trace-pc-guard,trace-stores -I. -Isrc -Isrc/ext -c checks/write_probes.c -o .task-build/write_probes.o
 clang -std=gnu99 -O0 -g -fno-builtin -I. -Isrc -Isrc/ext .task-build/trace/*.o .task-build/write_probes.o tools/auth_trace.c tools/auth_fuzz.c checks/test_auth_trace.c task_support/driver.c -o .task-build/target
 clang -std=gnu99 -O0 -g -fno-builtin -I. -Isrc -Isrc/ext .task-build/trace/*.o tools/auth_trace.c tools/auth_fuzz.c tools/auth_fuzz_main.c -o .task-build/auth-fuzz
-  output_log=$(mktemp)
+  output_log=$(mktemp 2>/dev/null) || output_log="${TMPDIR:-/tmp}/.auth-trace-output-$$"
+  : >"$output_log"
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
