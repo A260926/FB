@@ -1,1 +1,215 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>立体构型练习器 · 有机化学课堂</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="40" height="40">
+        <polygon points="24,6 42,18 35,42 13,42 6,18" fill="none" stroke="#7aa2ff" stroke-width="2"/>
+        <line x1="24" y1="24" x2="24" y2="6" stroke="#9db8ff" stroke-width="1.6"/>
+        <line x1="24" y1="24" x2="42" y2="18" stroke="#9db8ff" stroke-width="1.6"/>
+        <line x1="24" y1="24" x2="35" y2="42" stroke="#9db8ff" stroke-width="1.6"/>
+        <line x1="24" y1="24" x2="13" y2="42" stroke="#9db8ff" stroke-width="1.6"/>
+        <line x1="24" y1="24" x2="6" y2="18" stroke="#9db8ff" stroke-width="1.6"/>
+        <circle cx="24" cy="24" r="4.2" fill="#ffd166"/>
+        <circle cx="24" cy="6" r="3.4" fill="#e03131"/>
+        <circle cx="42" cy="18" r="3.4" fill="#4c6ef5"/>
+        <circle cx="35" cy="42" r="3.4" fill="#41454f"/>
+        <circle cx="13" cy="42" r="3.4" fill="#f1f3f5" stroke="#888" stroke-width="1"/>
+        <circle cx="6" cy="18" r="3.4" fill="#37b24d"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>立体构型练习器</h1>
+      <p>无环 · 非同位素小分子 · 中心碳四取代基 · SVG 结构编辑 × 原生 WebGL 联动</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="scope-chip">逐层原子序数规则（页面列明）</span>
+    <button id="btn-selftest" class="btn btn-ghost" type="button">✓ 逻辑自检</button>
+  </div>
+</header>
+
+<section class="rules card" aria-label="优先级规则">
+  <h2>优先级与构型判定规则 <span class="rules-sub">本工具采用的简化 CIP 逐层比较，不涉及完整命名体系</span></h2>
+  <ol class="rules-grid">
+    <li><b>① 先比中心相邻原子</b>：中心碳的四个键各连一个取代基的根原子；直接按原子序数 <b>Z</b> 排高低：H(1) &lt; C(6) &lt; N(7) &lt; O(8) &lt; F(9) &lt; P(15) &lt; S(16) &lt; Cl(17) &lt; Br(35) &lt; I(53)，Z 越大越优先。</li>
+    <li><b>② 相同则按层向外展开</b>：根原子相同时，把每一层原子的邻居按 Z 降序排列（不计回中心的路径；<b>双键按两条、三键按三条</b>展开为相同原子副本），逐层逐位比较，<b>第一次出现差异的层</b>决定优先级；远端原子同样参与。</li>
+    <li><b>③ 两支完全相同则取消手性</b>：两个取代基的逐层签名（元素与键级）完全一致即优先级并列，中心碳不是手性中心，R/S 标记消失。</li>
+    <li><b>④ 判定 R/S</b>：把最低优先级基团转到远离观察者的方向，观察 1→2→3：<b>顺时针为 R，逆时针为 S</b>。</li>
+    <li><b>⑤ 什么动作改变构型</b>：拖拽旋转相机、自动旋转或整体转动都是刚性变换，<b>不改变</b>构型；只有<b>真正交换两个不同取代基</b>（奇置换）或生成镜像才翻转奇偶。结构编辑会改变图并即时重算优先级解释；撤销按完整快照恢复原子身份、解释与构型。</li>
+  </ol>
+</section>
+
+<main class="layout">
+  <!-- ============ 左列：示例 + SVG 编辑 + 槽位 ============ -->
+  <div class="col col-left">
+    <section class="card">
+      <div class="card-head">
+        <h2>课堂示例</h2>
+        <span class="hint">点按载入，操作可撤销 / 回放</span>
+      </div>
+      <div class="example-list" id="example-list">
+        <button class="example-btn active" data-preset="four" type="button">
+          <span class="ex-tag">示例一</span>
+          <span class="ex-body">
+            <span class="ex-title">四个不同取代基</span>
+            <span class="ex-desc">–H · –OH · –CH₃ · –COOH（乳酸型）</span>
+          </span>
+        </button>
+        <button class="example-btn" data-preset="remote" type="button">
+          <span class="ex-tag">示例二</span>
+          <span class="ex-body">
+            <span class="ex-title">远端才分出大小</span>
+            <span class="ex-desc">乙基 –CH₂CH₃ vs 正丙基 –CH₂CH₂CH₃，第 2 层决胜</span>
+          </span>
+        </button>
+        <button class="example-btn" data-preset="identical" type="button">
+          <span class="ex-tag">示例三</span>
+          <span class="ex-body">
+            <span class="ex-title">两支完全相同</span>
+            <span class="ex-desc">两个乙基并列 → 取消 R/S 手性标记</span>
+          </span>
+        </button>
+      </div>
+      <p class="example-desc-text" id="example-desc"></p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>结构编辑 · SVG</h2>
+        <label class="toggle"><input type="checkbox" id="toggle-ids"> 显示原子 ID</label>
+      </div>
+      <div class="svg-wrap" id="svg-wrap">
+        <svg id="svg" role="img" aria-label="分子结构编辑图：点击原子选择"></svg>
+      </div>
+      <div class="editor-panel" id="editor-panel"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>四个取代基槽位</h2>
+        <span class="hint">槽位 ①–④ 对应四面体顶点</span>
+      </div>
+      <div class="slot-cards" id="slot-cards"></div>
+      <div class="swap-box">
+        <div class="swap-row">
+          <label class="swap-label">交换
+            <select id="swap-a" aria-label="交换的第一个槽位"></select>
+          </label>
+          <button id="btn-swap" class="btn btn-primary" type="button">⇄ 交换</button>
+          <label class="swap-label">与
+            <select id="swap-b" aria-label="交换的第二个槽位"></select>
+          </label>
+        </div>
+        <p class="hint">交换两个不同取代基是奇置换：四个组全不同时 R/S 立即反转；交换相同支不改变手性结论。</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ 中列：WebGL 模型 + 镜像 ============ -->
+  <div class="col col-center">
+    <section class="card gl-card">
+      <div class="card-head">
+        <h2>三维模型 · 原生 WebGL</h2>
+        <div class="gl-toolbar">
+          <button id="btn-auto-rotate" class="btn btn-small" type="button" aria-pressed="false">自动旋转</button>
+          <button id="btn-reset-view" class="btn btn-small" type="button">重置视角</button>
+        </div>
+      </div>
+      <div class="gl-stage" id="gl-stage">
+        <canvas id="gl-main"></canvas>
+        <div class="gl-labels" id="gl-labels"></div>
+        <div class="gl-badge" id="gl-badge">—</div>
+        <div class="gl-hint">拖拽旋转相机 · 滚轮缩放 · 点击原子选中（与 SVG 联动）</div>
+      </div>
+    </section>
+
+    <section class="card mirror-card">
+      <div class="card-head">
+        <h2>镜像对照</h2>
+        <div class="mirror-actions">
+          <span class="mirror-label" id="mirror-label">镜像：—</span>
+          <button id="btn-adopt-mirror" class="btn btn-small btn-warn" type="button">采纳镜像为新构型</button>
+        </div>
+      </div>
+      <div class="mirror-body">
+        <div class="gl-stage mirror-stage" id="mirror-stage">
+          <canvas id="gl-mirror"></canvas>
+          <div class="mirror-plane-tag">反射镜像（x → −x）· 拖拽任一画面，两图视角联动</div>
+        </div>
+        <div class="mirror-note" id="mirror-note"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ 右列：判定 + 解释 + 回放 ============ -->
+  <div class="col col-right">
+    <section class="card config-card">
+      <div class="card-head"><h2>构型判定</h2></div>
+      <div id="config-panel"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>逐层优先级解释</h2><span class="hint">每层 Z 降序</span></div>
+      <div class="trace-panel" id="trace-panel"></div>
+    </section>
+
+    <section class="card history-card">
+      <div class="card-head">
+        <h2>操作记录与回放</h2>
+        <span class="hint">保存后可重走每一步</span>
+      </div>
+      <div class="session-actions">
+        <button id="btn-save-json" class="btn btn-small" type="button">💾 导出 JSON</button>
+        <button id="btn-save-local" class="btn btn-small" type="button">存入浏览器</button>
+        <button id="btn-load-local" class="btn btn-small" type="button">读取本地</button>
+        <button id="btn-open-file" class="btn btn-small" type="button">📂 打开回放</button>
+        <input type="file" id="file-session" accept=".json,application/json" hidden>
+      </div>
+      <div class="transport">
+        <button id="btn-step-first" class="btn btn-icon" type="button" title="回到第一步">⏮</button>
+        <button id="btn-undo" class="btn btn-icon" type="button" title="撤销 (Ctrl+Z)">◀</button>
+        <button id="btn-play" class="btn btn-small btn-play" type="button">▶ 自动回放</button>
+        <button id="btn-redo" class="btn btn-icon" type="button" title="重做 (Ctrl+Shift+Z)">▶</button>
+        <button id="btn-step-last" class="btn btn-icon" type="button" title="到最后一步">⏭</button>
+        <span class="step-info" id="step-info">步骤 1 / 1</span>
+      </div>
+      <ul class="timeline" id="timeline-list"></ul>
+    </section>
+  </div>
+</main>
+
+<footer class="footer">
+  <p>立体构型练习器 · 纯原生 JavaScript + SVG + WebGL（零外部依赖）· 逻辑测试 <code>npm test</code>（12 组共享场景 + fixture 核对共 13 项全通过）·
+     <a href="selfcheck.html" target="_blank" rel="noopener">浏览器自检页</a> · 本地预览 <code>node serve.mjs</code> ·
+     输入材料见 <a href="REQUEST.md" target="_blank" rel="noopener">REQUEST.md</a></p>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 自检弹窗 -->
+<div class="modal" id="selftest-modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-label="逻辑自检结果">
+    <div class="modal-head">
+      <h2>逻辑自检</h2>
+      <button id="btn-selftest-close" class="btn btn-small" type="button">关闭</button>
+    </div>
+    <div id="selftest-results" class="selftest-results"></div>
+  </div>
+</div>
+
+<script src="js/core.js"></script>
+<script src="js/scenarios.js"></script>
+<script src="js/selftest.js"></script>
+<script src="js/svg-view.js"></script>
+<script src="js/webgl-view.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

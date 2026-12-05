@@ -1,0 +1,16 @@
+{
+  "name": "stereo-practice-lab",
+  "version": "1.0.0",
+  "description": "有机化学立体构型练习器：带稳定原子身份的四面体手性奇偶、逐层原子序数优先级、SVG 编辑与原生 WebGL 联动",
+  "private": true,
+  "scripts": {
+    "test": "node test/run.js",
+    "smoke": "node test/dom-smoke.js && node test/gl-smoke.js",
+    "test:all": "node test/run.js && node test/dom-smoke.js && node test/gl-smoke.js",
+    "check-materials": "node tools/check-materials.mjs",
+    "serve": "node serve.mjs",
+    "preview-materials": "node tools/preview.mjs"
+  },
+  "keywords": ["chemistry", "stereochemistry", "CIP", "SVG", "WebGL", "education"],
+  "license": "CC0-1.0"
+}
