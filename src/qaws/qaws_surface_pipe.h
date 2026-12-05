@@ -35,4 +35,21 @@ qaws_status qaws_surface_create_pipe(
 	qaws_surface** out_surface,
 	qaws_surface_pipe_desc const* desc);
 
+/* Rebuild the pipe's frame field as the adaptive per-source-span Bishop
+   (rotation-minimizing) field from the shared qaws_sweep_rmf module. A positive
+   angular_tolerance in radians, supported in [1e-7, 1e-3], rebuilds the field
+   (the pipe created by qaws_surface_create_pipe already uses the adaptive field
+   at the 1e-5 default precision). initial_normal is projected onto the normal
+   plane of the path start tangent; NULL keeps the pipe's original start
+   direction (the axis-heuristic frame of the fixed-table implementation).
+   Passing angular_tolerance == 0 releases the adaptive field and restores the
+   original fixed-sample double-reflection pipe table. Invalid precision,
+   invalid normal or a zero-speed path returns a non-success status and keeps
+   the currently available mode. The cache uses the allocator the surface was
+   created with. */
+qaws_status qaws_surface_pipe_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance);
+
 #endif /* QAWS_SURFACE_PIPE_H */

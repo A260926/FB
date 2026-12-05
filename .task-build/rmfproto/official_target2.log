@@ -1,0 +1,5 @@
+-- Configuring done (0.5s)
+-- Generating done (0.1s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSD22816870382U68505R1206E8DA80570/attempts/20261205T160458834103Z/repo/.task-build/library
+[100%] Built target qaws
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.44S4kDq3A5: Operation not permitted

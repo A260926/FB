@@ -1,4 +1,5 @@
 #include "qaws_surface_pipe.h"
+#include "qaws_sweep_rmf.h"
 #include "qaws_eval.h"
 #include "qaws_inspect.h"
 #include "internal/qaws_internal_surface.h"
@@ -18,11 +19,13 @@ typedef struct qaws_surface_pipe_impl
 	qaws_scalar radius_x;
 	qaws_scalar radius_y;
 	/* rotation-minimizing frames at uniform u samples, by double reflection (Wang et al. 2008): the path's point and unit
-	   tangent there, the frame's normal and binormal */
+	   tangent there, the frame's normal and binormal. This is the original fixed-table mode, kept for tol=0 restore. */
 	qaws_vec3 frame_P[PIPE_FRAME_SAMPLES + 1];
 	qaws_vec3 frame_T[PIPE_FRAME_SAMPLES + 1];
 	qaws_vec3 frame_N[PIPE_FRAME_SAMPLES + 1];
 	qaws_vec3 frame_B[PIPE_FRAME_SAMPLES + 1];
+	/* the adaptive per-source-span Bishop field (the default pipe mode at 1e-5); NULL uses the fixed table above */
+	qaws_sweep_rmf_field* rmf;
 } qaws_surface_pipe_impl;
 
 /* ------------------------------------------------------------------ */
@@ -165,6 +168,132 @@ static void pipe_du(qaws_surface_pipe_impl const* impl, qaws_scalar u, qaws_scal
 /*  Surface evaluation                                                 */
 /* ------------------------------------------------------------------ */
 
+/* Pipe on the shared adaptive Bishop field: every quantity comes from the same
+   field query at the mapped curve parameter, so the section frame is continuous
+   across adaptive table intervals. */
+static qaws_status pipe_rmf_frame_at(qaws_surface_pipe_impl const* impl, qaws_scalar u,
+	qaws_sweep_rmf_frame* fr)
+{
+	qaws_scalar s_path = impl->path_range.max_value - impl->path_range.min_value;
+	qaws_scalar t_path = impl->path_range.min_value + u * s_path;
+	return qaws_sweep_rmf_field_query(fr, impl->rmf, t_path);
+}
+
+static qaws_status pipe_rmf_surface_eval(
+	qaws_surface const* surface,
+	qaws_scalar u,
+	qaws_scalar v,
+	unsigned int eval_flags,
+	qaws_surface_eval_result* out_result)
+{
+	qaws_surface_pipe_impl const* impl = (qaws_surface_pipe_impl const*)surface->impl;
+	qaws_scalar rx = impl->radius_x;
+	qaws_scalar ry = impl->radius_y;
+	qaws_scalar pi = QAWS_LITERAL(3.14159265358979323846);
+	qaws_scalar two_pi = QAWS_LITERAL(2.0) * pi;
+	qaws_scalar theta = two_pi * v;
+	qaws_scalar cos_theta = QAWS_COS(theta);
+	qaws_scalar sin_theta = QAWS_SIN(theta);
+	qaws_scalar s_path = impl->path_range.max_value - impl->path_range.min_value;
+
+	qaws_sweep_rmf_frame fr;
+	qaws_vec3 N, B, pos;
+	qaws_status s;
+
+	s = pipe_rmf_frame_at(impl, u, &fr);
+	if (s != QAWS_STATUS_OK) return s;
+	N = fr.normal;
+	B = fr.binormal;
+
+	pos.x = fr.position.x + rx * cos_theta * N.x + ry * sin_theta * B.x;
+	pos.y = fr.position.y + rx * cos_theta * N.y + ry * sin_theta * B.y;
+	pos.z = fr.position.z + rx * cos_theta * N.z + ry * sin_theta * B.z;
+
+	if (eval_flags & QAWS_SURFACE_EVAL_POSITION)
+	{
+		out_result->position = pos;
+		out_result->valid_flags |= QAWS_SURFACE_EVAL_POSITION;
+	}
+
+	if (eval_flags & QAWS_SURFACE_EVAL_DV)
+	{
+		qaws_scalar dnx = -rx * sin_theta;
+		qaws_scalar dny = ry * cos_theta;
+		out_result->dv.x = two_pi * (dnx * N.x + dny * B.x);
+		out_result->dv.y = two_pi * (dnx * N.y + dny * B.y);
+		out_result->dv.z = two_pi * (dnx * N.z + dny * B.z);
+		out_result->valid_flags |= QAWS_SURFACE_EVAL_DV;
+	}
+
+	if (eval_flags & QAWS_SURFACE_EVAL_DVV)
+	{
+		qaws_scalar tp2 = two_pi * two_pi;
+		qaws_scalar ddnx = -rx * cos_theta;
+		qaws_scalar ddny = -ry * sin_theta;
+		out_result->dvv.x = tp2 * (ddnx * N.x + ddny * B.x);
+		out_result->dvv.y = tp2 * (ddnx * N.y + ddny * B.y);
+		out_result->dvv.z = tp2 * (ddnx * N.z + ddny * B.z);
+		out_result->valid_flags |= QAWS_SURFACE_EVAL_DVV;
+	}
+
+	if (eval_flags & (QAWS_SURFACE_EVAL_DU | QAWS_SURFACE_EVAL_DUU | QAWS_SURFACE_EVAL_DUV))
+	{
+		qaws_vec3 du, dn_u, db_u;
+		/* dS/du = s_path*(C' + rx*ca*dN/dt + ry*sa*dB/dt); the field rates are
+		   RMF rates w.r.t. the native curve parameter */
+		du.x = s_path * (fr.path_derivative.x + rx * cos_theta * fr.dn_dt.x + ry * sin_theta * fr.db_dt.x);
+		du.y = s_path * (fr.path_derivative.y + rx * cos_theta * fr.dn_dt.y + ry * sin_theta * fr.db_dt.y);
+		du.z = s_path * (fr.path_derivative.z + rx * cos_theta * fr.dn_dt.z + ry * sin_theta * fr.db_dt.z);
+		dn_u.x = s_path * fr.dn_dt.x; dn_u.y = s_path * fr.dn_dt.y; dn_u.z = s_path * fr.dn_dt.z;
+		db_u.x = s_path * fr.db_dt.x; db_u.y = s_path * fr.db_dt.y; db_u.z = s_path * fr.db_dt.z;
+
+		if (eval_flags & QAWS_SURFACE_EVAL_DU)
+		{
+			out_result->du = du;
+			out_result->valid_flags |= QAWS_SURFACE_EVAL_DU;
+		}
+
+		if (eval_flags & QAWS_SURFACE_EVAL_DUU)
+		{
+			qaws_scalar h = QAWS_LITERAL(1e-4);
+			qaws_scalar u_lo = u - h < 0 ? 0 : u - h;
+			qaws_scalar u_hi = u + h > 1 ? 1 : u + h;
+			qaws_sweep_rmf_frame f_lo, f_hi;
+			qaws_vec3 d_lo, d_hi;
+			s = pipe_rmf_frame_at(impl, u_lo, &f_lo);
+			if (s == QAWS_STATUS_OK)
+				s = pipe_rmf_frame_at(impl, u_hi, &f_hi);
+			if (s != QAWS_STATUS_OK) return s;
+			d_lo.x = s_path * (f_lo.path_derivative.x + rx * cos_theta * f_lo.dn_dt.x + ry * sin_theta * f_lo.db_dt.x);
+			d_lo.y = s_path * (f_lo.path_derivative.y + rx * cos_theta * f_lo.dn_dt.y + ry * sin_theta * f_lo.db_dt.y);
+			d_lo.z = s_path * (f_lo.path_derivative.z + rx * cos_theta * f_lo.dn_dt.z + ry * sin_theta * f_lo.db_dt.z);
+			d_hi.x = s_path * (f_hi.path_derivative.x + rx * cos_theta * f_hi.dn_dt.x + ry * sin_theta * f_hi.db_dt.x);
+			d_hi.y = s_path * (f_hi.path_derivative.y + rx * cos_theta * f_hi.dn_dt.y + ry * sin_theta * f_hi.db_dt.y);
+			d_hi.z = s_path * (f_hi.path_derivative.z + rx * cos_theta * f_hi.dn_dt.z + ry * sin_theta * f_hi.db_dt.z);
+			out_result->duu.x = (d_hi.x - d_lo.x) / (u_hi - u_lo);
+			out_result->duu.y = (d_hi.y - d_lo.y) / (u_hi - u_lo);
+			out_result->duu.z = (d_hi.z - d_lo.z) / (u_hi - u_lo);
+			out_result->valid_flags |= QAWS_SURFACE_EVAL_DUU;
+		}
+
+		if (eval_flags & QAWS_SURFACE_EVAL_DUV)
+		{
+			out_result->duv.x = two_pi * (-rx * sin_theta * dn_u.x + ry * cos_theta * db_u.x);
+			out_result->duv.y = two_pi * (-rx * sin_theta * dn_u.y + ry * cos_theta * db_u.y);
+			out_result->duv.z = two_pi * (-rx * sin_theta * dn_u.z + ry * cos_theta * db_u.z);
+			out_result->valid_flags |= QAWS_SURFACE_EVAL_DUV;
+		}
+	}
+
+	if (eval_flags & QAWS_SURFACE_EVAL_NORMAL)
+	{
+		qaws_internal_surface_normal(&out_result->normal, out_result->du, out_result->dv);
+		out_result->valid_flags |= QAWS_SURFACE_EVAL_NORMAL;
+	}
+
+	return QAWS_STATUS_OK;
+}
+
 /* Pipe surface: S(u,v) = P(u) + rx * cos(theta) * N(u) + ry * sin(theta) * B(u)
    where theta = 2 * pi * v.
    N(u), B(u) are a rotation-minimizing frame (pipe_frame).
@@ -180,6 +309,8 @@ static qaws_status pipe_surface_eval(
 {
 	qaws_surface_pipe_impl const* impl =
 		(qaws_surface_pipe_impl const*)surface->impl;
+	if (impl->rmf)
+		return pipe_rmf_surface_eval(surface, u, v, eval_flags, out_result);
 	qaws_scalar rx = impl->radius_x;
 	qaws_scalar ry = impl->radius_y;
 	qaws_scalar pi = QAWS_LITERAL(3.14159265358979323846);
@@ -274,6 +405,9 @@ static qaws_status pipe_surface_eval(
 
 static void pipe_surface_destroy(void* impl, qaws_allocator const* allocator)
 {
+	qaws_surface_pipe_impl* pi = (qaws_surface_pipe_impl*)impl;
+	if (pi->rmf)
+		qaws_sweep_rmf_field_destroy(pi->rmf, allocator);
 	qaws_internal_dealloc(impl, allocator);
 }
 
@@ -327,11 +461,47 @@ qaws_status qaws_surface_create_pipe_ex(
 	impl->path_range = qaws_curve_get_parameter_range(desc->path);
 	impl->radius_x = desc->radius_x;
 	impl->radius_y = ry;
+	impl->rmf = NULL;
 
-	/* rotation-minimizing frames along the path */
+	/* the original fixed-table rotation-minimizing frames (restored by
+	   qaws_surface_pipe_set_rmf(..., 0)) */
 	precompute_frames(impl);
 
 	surface->impl = impl;
+
+	/* the production pipe path: the adaptive per-span Bishop field at the 1e-5
+	   default precision, started from the pipe's original start direction */
+	{
+		qaws_eval_result_3d c0;
+		qaws_vec3 t0, n0, b0;
+		qaws_status st0;
+		memset(&c0, 0, sizeof(c0));
+		st0 = qaws_curve_evaluate_3d(&c0, impl->path, impl->path_range.min_value,
+			QAWS_EVAL_FLAG_POSITION | QAWS_EVAL_FLAG_D1);
+		if (st0 != QAWS_STATUS_OK)
+		{
+			qaws_internal_surface_free(surface);
+			return st0;
+		}
+		t0 = c0.d1;
+		if (v3_len(t0) > QAWS_LITERAL(1e-15))
+			v3_norm(&t0);
+		else
+		{
+			t0.x = QAWS_ZERO; t0.y = QAWS_ZERO; t0.z = QAWS_ONE;
+		}
+		build_frame(t0, &n0, &b0);
+		{
+			qaws_status st = qaws_sweep_rmf_field_create(&impl->rmf, impl->path, &n0,
+				QAWS_SWEEP_RMF_PIPE_DEFAULT_TOL, surface->allocator);
+			if (st != QAWS_STATUS_OK)
+			{
+				qaws_internal_surface_free(surface);
+				return st;
+			}
+		}
+	}
+
 	*out_surface = surface;
 	return QAWS_STATUS_OK;
 }
@@ -341,4 +511,73 @@ qaws_status qaws_surface_create_pipe(
 	qaws_surface_pipe_desc const* desc)
 {
 	return qaws_surface_create_pipe_ex(out_surface, desc, NULL);
+}
+
+qaws_status qaws_surface_pipe_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance)
+{
+	qaws_surface_pipe_impl* impl;
+	qaws_sweep_rmf_field* new_field = NULL;
+	qaws_vec3 start_normal, start_binormal;
+	qaws_vec3 const* use_normal = initial_normal;
+	qaws_status st;
+
+	if (!surface || !surface->impl)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	if (surface->kind != QAWS_SURFACE_KIND_PIPE)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+	impl = (qaws_surface_pipe_impl*)surface->impl;
+
+	/* NaN compares unequal to itself; negative values are not tolerances */
+	if (angular_tolerance != angular_tolerance || angular_tolerance < QAWS_ZERO)
+		return QAWS_STATUS_INVALID_ARGUMENT;
+
+	if (angular_tolerance == QAWS_ZERO)
+	{
+		/* release the adaptive field and restore the fixed-table pipe frames */
+		if (impl->rmf)
+		{
+			qaws_sweep_rmf_field_destroy(impl->rmf, surface->allocator);
+			impl->rmf = NULL;
+		}
+		return QAWS_STATUS_OK;
+	}
+
+	if (angular_tolerance < QAWS_SWEEP_RMF_TOL_MIN || angular_tolerance > QAWS_SWEEP_RMF_TOL_MAX)
+		return QAWS_STATUS_OUT_OF_RANGE;
+
+	if (initial_normal == NULL)
+	{
+		/* keep the pipe's original start direction: the build_frame heuristic on
+		   the start tangent (the same vector the fixed table used at u = 0) */
+		qaws_eval_result_3d c0;
+		qaws_vec3 t0;
+		memset(&c0, 0, sizeof(c0));
+		st = qaws_curve_evaluate_3d(&c0, impl->path, impl->path_range.min_value,
+			QAWS_EVAL_FLAG_POSITION | QAWS_EVAL_FLAG_D1);
+		if (st != QAWS_STATUS_OK)
+			return st;
+		t0 = c0.d1;
+		if (v3_len(t0) > QAWS_LITERAL(1e-15))
+			v3_norm(&t0);
+		else
+		{
+			t0.x = QAWS_ZERO; t0.y = QAWS_ZERO; t0.z = QAWS_ONE;
+		}
+		build_frame(t0, &start_normal, &start_binormal);
+		use_normal = &start_normal;
+	}
+
+	/* build into a fresh field first: any failure keeps the current mode */
+	st = qaws_sweep_rmf_field_create(&new_field, impl->path, use_normal,
+		angular_tolerance, surface->allocator);
+	if (st != QAWS_STATUS_OK)
+		return st;
+
+	if (impl->rmf)
+		qaws_sweep_rmf_field_destroy(impl->rmf, surface->allocator);
+	impl->rmf = new_field;
+	return QAWS_STATUS_OK;
 }

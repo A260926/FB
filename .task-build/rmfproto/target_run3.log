@@ -1,0 +1,35 @@
+  span_transport narrow unit-domain default pipe: max chord direction error 7.957e-10 at ref 24576
+  span_transport narrow [0,10] domain tight RMF: max chord direction error 7.530e-10 at ref 24576
+CASE span_transport chain_narrow_unit_and_domain checks=9
+  span_transport Frenet swept inflection position jump 2.002498 (baseline observed 2.0025)
+  span_transport RMF swept on inflection: max chord direction error 4.743e-16 at ref 3384
+  span_transport RMF swept inflection vicinity jump 2.000e-07
+CASE span_transport inflection_continuity_and_reswitch checks=19
+  span_transport cubic Bezier RMF max chord err 3.713e-09
+  span_transport non-uniform B-Spline RMF max chord err 7.779e-10
+  span_transport positive-weight NURBS RMF max chord err 1.313e-09
+  span_transport straight guide frame orthonormal worst 0.000e+00
+CASE span_transport supported_bezier_bspline_nurbs checks=84
+GROUP span_transport cases=3 checks=112 COMPLETE
+  surface_differentials RMF swept (twisted path, B-spline profile): rel err du=5.00e-10 dv=3.99e-13 duv=1.05e-08 duu=4.51e-07
+CASE surface_differentials rmf_swept_differentials checks=80
+  surface_differentials RMF elliptical pipe (twisted path): rel err du=5.05e-10 dv=2.80e-12 duv=4.81e-09 duu=5.19e-07
+  surface_differentials smooth knot crossings: worst relative du diff 1.057e-06, surface-normal diff 8.367e-07
+  surface_differentials narrow cluster crossings: worst frame angle across boundary step 5.408e-03 rad
+CASE surface_differentials rmf_pipe_differentials_continuity checks=96
+GROUP surface_differentials cases=2 checks=176 COMPLETE
+  mode_allocator swept: failed switches kept the active field (max diff 0.0e+00); alloc calls 23
+  mode_allocator swept: disable restored the original Frenet result (max diff 0.0e+00)
+  mode_allocator swept: allocator blocks balanced after destroy (alloc=89 free=89 live=0)
+CASE mode_allocator swept_enable_rebuild_disable_allocator checks=38
+  mode_allocator pipe: allocator blocks balanced after destroy (alloc=30 free=30 live=0, at create=9)
+CASE mode_allocator pipe_default_cache_and_switching_allocator checks=16
+GROUP mode_allocator cases=2 checks=54 COMPLETE
+  precision_batch f64: 48 scalar points agree with shuffled and reversed batches (max diff 0.0e+00)
+  precision_batch f64 tight RMF direction error 7.930e-10
+CASE precision_batch f64_scalar_batch_any_order checks=245
+  precision_batch f32 tight RMF direction max chord error 2.495e-06 (allow 2e-5)
+  precision_batch f32: 24 points shuffled-batch max component diff 0.000e+00
+CASE precision_batch f32_symbols_and_batch checks=12344
+GROUP precision_batch cases=2 checks=12589 COMPLETE
+TARGET_COMPLETE cases=9

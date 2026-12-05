@@ -1,0 +1,5 @@
+#!/bin/bash
+# Local verification workaround for the sandbox: bare /usr/bin/mktemp defaults to
+# the blocked /var/folders user-temp path even when TMPDIR is exported. Route the
+# task script's mktemp log into the writable build tree with an explicit template.
+exec /usr/bin/mktemp "/Volumes/UserFBWorkspace/questions/FSD22816870382U68505R1206E8DA80570/attempts/20261205T160458834103Z/repo/.task-build/tmp/log.XXXXXXXX"

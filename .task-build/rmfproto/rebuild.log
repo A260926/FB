@@ -1,0 +1,11 @@
+-- Configuring done (0.2s)
+-- Generating done (0.1s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSD22816870382U68505R1206E8DA80570/attempts/20261205T160458834103Z/repo/.task-build/library
+[  0%] Building C object CMakeFiles/qaws.dir/qaws_precision/qaws_surface_pipe_f64.c.o
+[  0%] Building C object CMakeFiles/qaws.dir/qaws_precision/qaws_surface_pipe_f32.c.o
+[  1%] Building C object CMakeFiles/qaws.dir/qaws_precision/qaws_surface_swept_f32.c.o
+[  1%] Building C object CMakeFiles/qaws.dir/qaws_precision/qaws_surface_swept_f64.c.o
+[  2%] Building C object CMakeFiles/qaws.dir/qaws_precision/qaws_sweep_rmf_f32.c.o
+[  2%] Building C object CMakeFiles/qaws.dir/qaws_precision/qaws_sweep_rmf_f64.c.o
+[  3%] Linking C static library libqaws.a
+[100%] Built target qaws

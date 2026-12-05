@@ -1,0 +1,18 @@
+FAIL tests/sweep_rmf_task.c:801 worst_du_jump < 1e-6
+  span_transport narrow unit-domain default pipe: max chord direction error 7.957e-10 at ref 24576
+  span_transport narrow [0,10] domain tight RMF: max chord direction error 7.530e-10 at ref 24576
+CASE span_transport chain_narrow_unit_and_domain checks=9
+  span_transport Frenet swept inflection position jump 2.002498 (baseline observed 2.0025)
+  span_transport RMF swept on inflection: max chord direction error 4.743e-16 at ref 3384
+  span_transport RMF swept inflection vicinity jump 2.000e-07
+CASE span_transport inflection_continuity_and_reswitch checks=19
+  span_transport cubic Bezier RMF max chord err 3.713e-09
+  span_transport non-uniform B-Spline RMF max chord err 7.779e-10
+  span_transport positive-weight NURBS RMF max chord err 1.313e-09
+  span_transport straight guide frame orthonormal worst 0.000e+00
+CASE span_transport supported_bezier_bspline_nurbs checks=84
+GROUP span_transport cases=3 checks=112 COMPLETE
+  surface_differentials RMF swept (twisted path, B-spline profile): rel err du=5.00e-10 dv=3.99e-13 duv=1.05e-08 duu=4.51e-07
+CASE surface_differentials rmf_swept_differentials checks=80
+  surface_differentials RMF elliptical pipe (twisted path): rel err du=5.05e-10 dv=2.80e-12 duv=4.81e-09 duu=5.19e-07
+  surface_differentials narrow knot crossings: worst relative du jump 1.270e+04, normal jump 1.930e+00

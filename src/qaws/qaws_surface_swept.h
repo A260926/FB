@@ -40,4 +40,22 @@ qaws_status qaws_surface_create_swept(
 	qaws_surface** out_surface,
 	qaws_surface_swept_desc const* desc);
 
+/* Switch an existing swept surface to the adaptive Bishop (rotation-minimizing,
+   parallel-transport) frame field built per source knot span by the shared
+   qaws_sweep_rmf module; the position, derivatives and normal then all come
+   from that one continuous field (no Frenet inflection jump, no twist about the
+   tangent). initial_normal is projected onto the normal plane of the path start
+   tangent; NULL selects a perpendicular direction from the tangent alone.
+   angular_tolerance is the angular error target in radians, supported in
+   [1e-7, 1e-3] (NaN, out-of-range and non-finite values are refused).
+   Passing angular_tolerance == 0 releases the RMF field and restores the
+   original per-query Frenet behavior. A failed enable or rebuild (bad normal,
+   zero-speed path, allocation failure, ...) returns a non-success status and
+   leaves the surface's current mode and field available. The field cache is
+   allocated and freed through the allocator the surface was created with. */
+qaws_status qaws_surface_swept_set_rmf(
+	qaws_surface* surface,
+	qaws_vec3 const* initial_normal,
+	qaws_scalar angular_tolerance);
+
 #endif /* QAWS_SURFACE_SWEPT_H */

@@ -168,6 +168,7 @@ src/qaws/mesh/qaws_mesh_intersect.c
   src/qaws/qaws_surface_bilinear.c
   src/qaws/qaws_surface_biquadratic.c
   src/qaws/qaws_surface_pipe.c
+  src/qaws/qaws_sweep_rmf.c
   src/qaws/qaws_surface_loft.c
   src/qaws/qaws_surface_gordon.c
   src/qaws/qaws_surface_offset.c

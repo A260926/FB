@@ -1,0 +1,4 @@
+/Volumes/UserFBWorkspace/questions/FSD22816870382U68505R1206E8DA80570/attempts/20261205T160458834103Z/repo/.task-build/library/CMakeFiles/qaws.dir
+/Volumes/UserFBWorkspace/questions/FSD22816870382U68505R1206E8DA80570/attempts/20261205T160458834103Z/repo/.task-build/library/CMakeFiles/amalgamate.dir
+/Volumes/UserFBWorkspace/questions/FSD22816870382U68505R1206E8DA80570/attempts/20261205T160458834103Z/repo/.task-build/library/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FSD22816870382U68505R1206E8DA80570/attempts/20261205T160458834103Z/repo/.task-build/library/CMakeFiles/rebuild_cache.dir
