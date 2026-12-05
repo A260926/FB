@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "id": "example-eccentric-tilted",
+  "title": "偏心工具与倾斜工件示例",
+  "units": "mm",
+  "frames": [
+    {
+      "id": "frame-workpiece",
+      "name": "倾斜工件坐标",
+      "base": {
+        "p": {
+          "x": 300,
+          "y": 0,
+          "z": 50
+        },
+        "q": {
+          "w": 0.9762960071199334,
+          "x": 0,
+          "y": 0.21643961393810288,
+          "z": 0
+        }
+      }
+    }
+  ],
+  "tools": [
+    {
+      "id": "tool-eccentric",
+      "name": "偏心工具",
+      "tip": {
+        "p": {
+          "x": 0,
+          "y": 35,
+          "z": 120
+        },
+        "q": {
+          "w": 0.9961946980917455,
+          "x": 0.08715574274765818,
+          "y": 0,
+          "z": 0
+        }
+      }
+    }
+  ],
+  "points": [
+    {
+      "id": "p-approach",
+      "name": "接近点",
+      "frameId": "frame-workpiece",
+      "toolId": "tool-eccentric",
+      "pose": {
+        "p": {
+          "x": 0,
+          "y": 0,
+          "z": 150
+        },
+        "q": {
+          "w": 1,
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      }
+    },
+    {
+      "id": "p-dip",
+      "name": "下探点",
+      "frameId": "frame-workpiece",
+      "toolId": "tool-eccentric",
+      "pose": {
+        "p": {
+          "x": 80,
+          "y": 0,
+          "z": 120
+        },
+        "q": {
+          "w": 0.017452406437283376,
+          "x": 0,
+          "y": 0,
+          "z": 0.9998476951563913
+        }
+      },
+      "note": "相对接近点绕 Z 转 178°，接近半周，验证最短旋转插值"
+    },
+    {
+      "id": "p-across",
+      "name": "横移点",
+      "frameId": "frame-workpiece",
+      "toolId": "tool-eccentric",
+      "pose": {
+        "p": {
+          "x": 80,
+          "y": 60,
+          "z": 120
+        },
+        "q": {
+          "w": -0.017452406437283376,
+          "x": -0,
+          "y": -0,
+          "z": -0.9998476951563913
+        }
+      },
+      "note": "与下探点同姿态，四元数取相反符号"
+    },
+    {
+      "id": "p-retreat",
+      "name": "退回点",
+      "frameId": "frame-workpiece",
+      "toolId": "tool-eccentric",
+      "pose": {
+        "p": {
+          "x": 0,
+          "y": 60,
+          "z": 150
+        },
+        "q": {
+          "w": 1,
+          "x": 0,
+          "y": 0,
+          "z": 0
+        }
+      }
+    }
+  ],
+  "paths": [
+    {
+      "id": "path-1",
+      "name": "演示路径",
+      "pointIds": [
+        "p-approach",
+        "p-dip",
+        "p-across",
+        "p-retreat"
+      ],
+      "segmentsPerSample": 12
+    }
+  ]
+}

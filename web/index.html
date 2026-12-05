@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>示教点管理（离线笛卡尔预览）</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header>
+    <h1>示教点管理 <span class="sub">离线 · 仅笛卡尔位姿 · 无机械臂逆解</span></h1>
+    <div class="header-actions">
+      <label class="unit-switch">长度单位
+        <select id="unit-select">
+          <option value="mm">毫米 mm</option>
+          <option value="in">英寸 in</option>
+        </select>
+      </label>
+      <button id="btn-reload" type="button">重新载入</button>
+      <button id="btn-save" type="button" class="primary">保存工程</button>
+      <span id="status" class="status" role="status"></span>
+    </div>
+  </header>
+
+  <main>
+    <aside class="panel">
+      <section>
+        <h2>示教点（保存在工件坐标系）</h2>
+        <ul id="point-list" class="point-list"></ul>
+        <div class="row">
+          <button id="btn-add-point" type="button">新增点（虚拟工具当前位姿）</button>
+          <button id="btn-delete-point" type="button" class="danger">删除选中</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>虚拟工具位姿编辑<span class="hint" id="edit-frame-hint"></span></h2>
+        <div class="grid3">
+          <label>X<input id="pose-x" type="number" step="any"></label>
+          <label>Y<input id="pose-y" type="number" step="any"></label>
+          <label>Z<input id="pose-z" type="number" step="any"></label>
+        </div>
+        <div class="row nudge">
+          <span class="hint">位置微调（沿工件轴，步长 <span id="step-label"></span>）</span>
+        </div>
+        <div class="grid6">
+          <button data-nudge="x-" type="button">X−</button>
+          <button data-nudge="x+" type="button">X＋</button>
+          <button data-nudge="y-" type="button">Y−</button>
+          <button data-nudge="y+" type="button">Y＋</button>
+          <button data-nudge="z-" type="button">Z−</button>
+          <button data-nudge="z+" type="button">Z＋</button>
+        </div>
+        <div class="row">
+          <label>姿态轴
+            <select id="rot-axis">
+              <option value="x">局部 X</option>
+              <option value="y">局部 Y</option>
+              <option value="z" selected>局部 Z</option>
+            </select>
+          </label>
+          <label>角度 °<input id="rot-angle" type="number" step="any"></label>
+          <button id="btn-apply-rot" type="button">应用姿态</button>
+        </div>
+        <div class="grid6">
+          <button data-rot="x-" type="button">绕X −5°</button>
+          <button data-rot="x+" type="button">绕X +5°</button>
+          <button data-rot="y-" type="button">绕Y −5°</button>
+          <button data-rot="y+" type="button">绕Y +5°</button>
+          <button data-rot="z-" type="button">绕Z −5°</button>
+          <button data-rot="z+" type="button">绕Z +5°</button>
+        </div>
+        <p class="hint">当前姿态四元数（w,x,y,z）：<code id="pose-quat"></code></p>
+      </section>
+
+      <section>
+        <h2>同一位姿，切换坐标系查看</h2>
+        <select id="view-frame"></select>
+        <dl id="pose-readout" class="readout"></dl>
+      </section>
+
+      <section>
+        <h2>重新标定工件坐标</h2>
+        <p class="hint">两种保存语义彼此独立，必须显式选择其中一种。</p>
+        <label>工件框<select id="recal-frame"></select></label>
+        <div class="grid3">
+          <label>新原点 X<input id="recal-x" type="number" step="any"></label>
+          <label>新原点 Y<input id="recal-y" type="number" step="any"></label>
+          <label>新原点 Z<input id="recal-z" type="number" step="any"></label>
+        </div>
+        <div class="row">
+          <label>旋转轴
+            <select id="recal-axis">
+              <option value="x">基座 X</option>
+              <option value="y" selected>基座 Y</option>
+              <option value="z">基座 Z</option>
+            </select>
+          </label>
+          <label>角度 °<input id="recal-angle" type="number" step="any" value="0"></label>
+        </div>
+        <div class="col">
+          <button id="btn-keep-world" type="button" class="primary">① 保持空间位姿不变（重解释局部坐标）</button>
+          <button id="btn-move-frame" type="button">② 整条路径随工件移动（保留局部坐标）</button>
+        </div>
+        <p id="recal-result" class="hint"></p>
+      </section>
+
+      <section>
+        <h2>工具偏置（TCP）</h2>
+        <div class="grid3">
+          <label>偏置 X<input id="tool-x" type="number" step="any"></label>
+          <label>偏置 Y<input id="tool-y" type="number" step="any"></label>
+          <label>偏置 Z<input id="tool-z" type="number" step="any"></label>
+        </div>
+        <div class="row">
+          <label>倾斜轴
+            <select id="tool-axis">
+              <option value="x" selected>法兰 X</option>
+              <option value="y">法兰 Y</option>
+              <option value="z">法兰 Z</option>
+            </select>
+          </label>
+          <label>角度 °<input id="tool-angle" type="number" step="any"></label>
+          <button id="btn-apply-tool" type="button">应用工具</button>
+        </div>
+        <p class="hint">修改后三维视图同时重算<span style="color:#19d3c5">刀尖轨迹</span>与<span style="color:#fa9e2e">法兰轨迹</span>。</p>
+      </section>
+    </aside>
+
+    <section class="viewport">
+      <canvas id="glcanvas"></canvas>
+      <div class="legend">
+        <span><i style="background:#ed433d"></i>X 轴</span>
+        <span><i style="background:#4ab852"></i>Y 轴</span>
+        <span><i style="background:#4073f2"></i>Z 轴</span>
+        <span><i style="background:#19d3c5"></i>刀尖轨迹</span>
+        <span><i style="background:#fa9e2e"></i>法兰轨迹</span>
+        <span><i style="background:#c78cf2"></i>工具连线</span>
+      </div>
+      <div class="playback">
+        <button id="btn-play" type="button">▶ 播放</button>
+        <input id="scrub" type="range" min="0" max="1000" value="0">
+        <span id="play-time" class="hint">t=0.00</span>
+      </div>
+      <p class="mouse-hint">左键拖动旋转 · 右键拖动平移 · 滚轮缩放</p>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

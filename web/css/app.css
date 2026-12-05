@@ -1,0 +1,147 @@
+:root {
+  --bg: #1b1e26;
+  --panel: #232733;
+  --panel-2: #2b3040;
+  --line: #394052;
+  --text: #e8ebf2;
+  --muted: #9aa3b5;
+  --accent: #4073f2;
+  --danger: #e0554f;
+  --tip: #19d3c5;
+  --flange: #fa9e2e;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 14px/1.5 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--panel);
+  border-bottom: 1px solid #343a4a;
+  flex-wrap: wrap;
+}
+
+h1 { font-size: 1.05rem; margin: 0; }
+h1 .sub { color: var(--muted); font-weight: 400; font-size: 0.82rem; margin-left: 0.5rem; }
+h2 { font-size: 0.92rem; margin: 0 0 0.5rem; color: #cfd6e4; }
+
+.header-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+main {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 0.8rem;
+  padding: 0.8rem;
+  height: calc(100vh - 58px);
+}
+
+.panel {
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid #343a4a;
+  border-radius: 10px;
+  padding: 0.7rem;
+}
+
+.panel section {
+  background: var(--panel-2);
+  border: 1px solid #343a4a;
+  border-radius: 8px;
+  padding: 0.7rem;
+  margin-bottom: 0.7rem;
+}
+
+.viewport {
+  position: relative;
+  border: 1px solid #343a4a;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1b1e26;
+  min-height: 400px;
+}
+
+#glcanvas { width: 100%; height: 100%; display: block; }
+
+button, select, input {
+  font: inherit;
+  color: var(--text);
+  background: #333a4d;
+  border: 1px solid #46506a;
+  border-radius: 6px;
+  padding: 0.32rem 0.5rem;
+}
+
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { border-color: var(--danger); color: #ffb3b0; }
+
+input[type="number"] { width: 100%; }
+input[type="range"] { flex: 1; }
+
+label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--muted); }
+.row { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.5rem; flex-wrap: wrap; }
+.row label { flex: 1; }
+.col { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.5rem; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
+.grid6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.3rem; margin-top: 0.5rem; }
+.grid6 button { padding: 0.28rem 0; font-size: 0.78rem; }
+
+.point-list { list-style: none; margin: 0 0 0.5rem; padding: 0; max-height: 180px; overflow-y: auto; }
+.point-list li {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #3c445a;
+  border-radius: 6px;
+  margin-bottom: 0.3rem;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.point-list li.selected { border-color: var(--accent); background: #2c3a63; }
+.point-list .meta { color: var(--muted); font-size: 0.75rem; }
+
+.hint { color: var(--muted); font-size: 0.78rem; margin: 0.35rem 0 0; }
+.status { font-size: 0.8rem; color: var(--tip); min-width: 8rem; }
+.status.error { color: #ff8a86; }
+
+.readout { margin: 0.5rem 0 0; display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.6rem; font-size: 0.8rem; }
+.readout dt { color: var(--muted); }
+.readout dd { margin: 0; font-variant-numeric: tabular-nums; }
+code { background: #1b1e26; padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.75rem; }
+
+.legend {
+  position: absolute; top: 0.6rem; left: 0.6rem;
+  background: rgba(20, 23, 31, 0.82);
+  border: 1px solid #343a4a;
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+  display: flex; gap: 0.7rem; flex-wrap: wrap;
+  font-size: 0.78rem; color: var(--muted);
+}
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 0.25rem; }
+
+.playback {
+  position: absolute; bottom: 0.6rem; left: 0.6rem; right: 0.6rem;
+  background: rgba(20, 23, 31, 0.85);
+  border: 1px solid #343a4a;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+  display: flex; align-items: center; gap: 0.7rem;
+}
+.mouse-hint { position: absolute; right: 0.8rem; top: 3.2rem; color: var(--muted); font-size: 0.75rem; margin: 0; }
+
+@media (max-width: 980px) {
+  main { grid-template-columns: 1fr; height: auto; }
+  .viewport { height: 60vh; }
+}
