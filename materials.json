@@ -1,0 +1,7 @@
+{
+  "id": "case_c3914326",
+  "title": "数字通信的码间干扰眼图试验台",
+  "kind": "input-materials-only",
+  "mechanism": "离散多径卷积与符号采样相位联合演示，训练段LMS均衡适应后冻结，眼图折叠保留过采样时间基准",
+  "sample": "fixtures/sample.json"
+}
