@@ -1,0 +1,7 @@
+{
+  "id": "case_268d25bc",
+  "title": "张量场的无向主线纹理渲染",
+  "kind": "input-materials-only",
+  "mechanism": "二维对称张量特征方向符号连续选取，双向流线卷积跨像素稳定，近各向同性退化区停止而非随机挑轴",
+  "sample": "fixtures/sample.json"
+}

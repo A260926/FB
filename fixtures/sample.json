@@ -1,0 +1,20 @@
+{
+  "tensor": [
+    [
+      3,
+      0
+    ],
+    [
+      0,
+      1
+    ]
+  ],
+  "expectedPrincipalAxis": [
+    1,
+    0
+  ],
+  "signEquivalent": [
+    -1,
+    0
+  ]
+}
