@@ -1,0 +1,16 @@
+{
+  "action": {
+    "id": "fight1",
+    "generation": 2,
+    "partners": [
+      "a",
+      "b"
+    ],
+    "prop": "sword"
+  },
+  "lateReady": {
+    "person": "a",
+    "generation": 1
+  },
+  "expected": "remain-blocked"
+}

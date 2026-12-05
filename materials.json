@@ -1,0 +1,7 @@
+{
+  "id": "case_4a823bf2",
+  "title": "舞台打斗排练的安全口令门控",
+  "kind": "input-materials-only",
+  "mechanism": "危险动作依赖双人就绪与安全区确认，停演锁存跨越所有后继动作，复位要求重建本轮确认",
+  "sample": "fixtures/sample.json"
+}

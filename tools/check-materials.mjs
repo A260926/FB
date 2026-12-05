@@ -1,0 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const manifest = JSON.parse(await readFile(new URL('../materials.json', import.meta.url), 'utf8'));
+assert.equal(manifest.kind, 'input-materials-only');
+assert.ok(manifest.id && manifest.title && manifest.mechanism);
+const sample = JSON.parse(await readFile(new URL('../fixtures/sample.json', import.meta.url), 'utf8'));
+assert.ok(sample && typeof sample === 'object' && !Array.isArray(sample));
+assert.ok(Object.keys(sample).length >= 2);
+const request = await readFile(new URL('../REQUEST.md', import.meta.url), 'utf8');
+assert.ok(request.trim().length >= 120);
+console.log('INPUT_MATERIAL_OK ' + manifest.id + ' fields=' + Object.keys(sample).length);
+console.log('Scope: input parsing only; no target feature was implemented or tested.');
