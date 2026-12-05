@@ -1,0 +1,7 @@
+{
+  "id": "case_60f8acff",
+  "title": "手写笔课堂的笔锋轨迹回授",
+  "kind": "input-materials-only",
+  "mechanism": "笔压倾角与轨迹采样不同步时按时间插值，抬笔切段后保留原始样本与平滑预览双表示",
+  "sample": "fixtures/sample.json"
+}
