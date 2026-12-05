@@ -1,0 +1,14 @@
+{
+  "supports": {
+    "top": [
+      "left",
+      "right"
+    ]
+  },
+  "present": [
+    "top",
+    "left"
+  ],
+  "remove": "left",
+  "expected": "blocked-unsupported-top"
+}

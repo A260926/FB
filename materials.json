@@ -1,0 +1,7 @@
+{
+  "id": "case_a8e3c539",
+  "title": "古建筑斗拱的装配层级讲解器",
+  "kind": "input-materials-only",
+  "mechanism": "榫卯插接方向形成装配偏序，遮挡件与承重依赖分离，拆卸操作验证受支撑结构及可用退让空间",
+  "sample": "fixtures/sample.json"
+}
