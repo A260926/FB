@@ -1,0 +1,16 @@
+{
+  "name": "bimatrix-support-lab",
+  "version": "1.0.0",
+  "description": "运筹学课堂双矩阵博弈教学页：有理数精确运算、SVG、支持集枚举、退化均衡集合与概率锁定实验",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/",
+    "check-materials": "node tools/check-materials.mjs",
+    "serve": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}

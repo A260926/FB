@@ -1,1 +1,123 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>双矩阵博弈 · 支持集均衡解释台（运筹学课堂）</title>
+  <meta name="description" content="运筹学课堂双矩阵博弈教学页：有理数精确运算、SVG 可视化、最佳回应、纯策略均衡、支持集枚举与混合策略候选的逐项保留/剔除解释、退化线段与概率锁定实验。">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">博弈</div>
+      <div>
+        <h1>双矩阵博弈 · 支持集均衡解释台</h1>
+        <p class="subtitle">JavaScript 有理数线性运算（BigInt 精确分数） · SVG 可视化 · 每个候选逐项解释保留或剔除</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-export" class="btn" type="button">导出课堂记录</button>
+      <button id="btn-print" class="btn btn-ghost" type="button">打印 / 存 PDF</button>
+      <button id="btn-clear-log" class="btn btn-ghost" type="button">清空课堂记录</button>
+    </div>
+  </header>
+
+  <div class="scope-note" role="note">
+    适用范围声明：本页只对<strong>给定的双矩阵数学模型</strong>求解纳什均衡（最佳回应、纯策略均衡、混合策略候选与退化均衡集合），
+    用于运筹学课堂教学；它不是对弈游戏，不模拟对局过程，也不提供任何现实投资建议。
+  </div>
+
+  <main class="layout">
+    <section class="col-left" aria-label="收益编辑与矩阵">
+      <div class="card" id="examples-card">
+        <h2>① 课堂示例（三个必讲情形）</h2>
+        <div id="example-buttons" class="example-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>② 修改收益（支持精确分数）</h2>
+        <div class="dim-row">
+          <label>行玩家策略数
+            <select id="dim-m" aria-label="行玩家策略数">
+              <option value="1">1</option>
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+            </select>
+          </label>
+          <label>列玩家策略数
+            <select id="dim-n" aria-label="列玩家策略数">
+              <option value="1">1</option>
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+            </select>
+          </label>
+          <button id="btn-restore-example" class="btn btn-small" type="button">恢复当前示例初始收益</button>
+        </div>
+        <p class="hint">每个格子上下两个输入：<strong class="c-row">上行 = 行玩家收益 A</strong>（蓝），<strong class="c-col">下行 = 列玩家收益 B</strong>（橙）。
+          可填整数、小数或分数，例如 <code>3</code>、<code>0.5</code>、<code>1/2</code>、<code>-3/4</code>；所有均衡计算均按精确有理数进行。</p>
+        <div id="editor-wrap" class="editor-scroll"></div>
+        <div id="parse-error" class="parse-error" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2>③ 收益矩阵 · 最佳回应与纯均衡</h2>
+        <div id="matrix-svg"></div>
+        <div class="legend" aria-label="图例">
+          <span><i class="swatch row-bar"></i>行玩家对该列的最佳回应（A 收益）</span>
+          <span><i class="swatch col-bar"></i>列玩家对该行的最佳回应（B 收益）</span>
+          <span><i class="swatch ne-ring"></i>纯策略纳什均衡格子（★）</span>
+        </div>
+        <div id="pure-summary" class="pure-summary"></div>
+      </div>
+    </section>
+
+    <section class="col-right" aria-label="求解结果与课堂记录">
+      <div class="card" id="overview-card">
+        <h2>④ 求解总览</h2>
+        <div id="overview"></div>
+        <div id="br-graph-wrap" class="br-wrap"></div>
+        <div id="compare-card" class="compare-card" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2>⑤ 支持集候选：逐项保留 / 剔除解释</h2>
+        <p class="hint">
+          枚举两个玩家全部非空支持集对（最多 7×7 = 49 个）。每个候选依次接受三项检验：
+          <strong>(a) 集内策略期望收益相等</strong>（精确线性方程联立）；
+          <strong>(b) 解出的概率非负且归一</strong>（负值直接判非法，<strong>绝不裁零</strong>）；
+          <strong>(c) 集外策略期望收益不得更高</strong>。
+          退化导致欠定时，结果以<strong>区间 / 线段 / 多边形与端点</strong>表示，不随机挑点冒充唯一解。
+        </p>
+        <div id="candidates"></div>
+      </div>
+
+      <div class="card" id="lock-card">
+        <h2>⑥ 锁定一个概率 · 剩余可行集合与失效约束</h2>
+        <div id="lock-panel"></div>
+      </div>
+
+      <div class="card">
+        <h2>⑦ 课堂修改过程（自动保存在本浏览器）</h2>
+        <div class="log-actions">
+          <span id="log-count" class="muted"></span>
+          <span>
+            <button id="btn-log-export" class="btn btn-small" type="button">导出记录 JSON</button>
+          </span>
+        </div>
+        <div id="log-list" class="log-list"></div>
+      </div>
+
+      <footer class="foot">
+        <p>
+          实现模块：<code>src/rat.mjs</code>（BigInt 有理数）、<code>src/linsolve.mjs</code>（高斯-若尔当消元、区间与凸区域）、
+          <code>src/game.mjs</code>（最佳回应 / 支持集枚举 / 锁定切片 / 旧解对照）、<code>src/svg.js</code>（SVG 图形）、<code>src/app.js</code>（交互与课堂日志）。
+          领域测试：<code>node --test tests/</code>；本地预览：<code>node tools/preview.mjs</code>（默认 127.0.0.1:8080）。
+        </p>
+      </footer>
+    </section>
+  </main>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
