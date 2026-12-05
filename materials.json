@@ -1,0 +1,7 @@
+{
+  "id": "case_c50e1fb7",
+  "title": "裸眼立体屏的多视点拼贴预览",
+  "kind": "input-materials-only",
+  "mechanism": "相机阵列离轴投影与quilt图块重排，透镜相位按物理子像素选择视点，屏幕旋转保持校准坐标",
+  "sample": "fixtures/sample.json"
+}
