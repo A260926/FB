@@ -1,0 +1,19 @@
+culled (occlusion=1):
+  bound_tests        2140
+  split_nodes        500
+  diced_grids        14
+  shaded_vertices    6420
+  emitted_triangles  11620
+  occluded_nodes     90
+  peak_grid_vertices 502
+  peak_live_vertices 502
+reference (occlusion=0):
+  bound_tests        2002
+  split_nodes        500
+  diced_grids        1502
+  shaded_vertices    469692
+  emitted_triangles  826076
+  occluded_nodes     0
+  peak_grid_vertices 504
+  peak_live_vertices 504
+images_identical     yes

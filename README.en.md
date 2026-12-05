@@ -24,6 +24,49 @@
 * Compiled version:
 [https://github.com/skywind3000/mini3d/releases](https://github.com/skywind3000/mini3d/releases)
 
+## Reyes surface microgrid pipeline (mini3d.h / reyes.h / reyes.c / reyes_grid.c)
+
+A bounded microgrid (Reyes-style) off-screen pipeline on top of the original triangle path: it consumes bicubic patches with procedural displacement directly, split/dices by on-screen size, clips against the six frustum planes and feeds the original trapezoid/scanline raster — no pre-generated dense mesh is required. The original core types are exposed by the new `mini3d.h`; the surface entry points live in `reyes.h`.
+
+### Interface
+
+```c
+#include "reyes.h"   /* pulls in mini3d.h, <stddef.h>, <stdint.h> */
+int reyes_render(device_t *device, const reyes_patch *patches, size_t count,
+                 const reyes_options *options, reyes_stats *stats);
+```
+
+### Control point order and surface definition
+
+* `cp[4*j+i]` is the bicubic Bernstein control point at `(u=i/3, v=j/3)`, `u,v` in `[0,1]`.
+* World surface: `S(u,v) = sum_i sum_j B_i^3(u) B_j^3(v) cp[4*j+i] + displacement_axis * amplitude * sin(2*pi*ku*u) * sin(2*pi*kv*v)`.
+* Displacement is exactly zero on the four boundary edges; `displacement_axis` and `light_dir` are world unit vectors; `ku,kv` in `1..8`; `amplitude` may be negative or zero (flat patches allowed).
+* Normals come from the analytic `du x dv` (normalized); vertex color = `color * (ambient + (1-ambient) * max(0, n.light_dir))`; double-sided, normal follows the parameter orientation (never flipped toward the camera).
+
+### Shared edges
+
+* Edge order is `u=0, u=1, v=0, v=1` with local station parameters `v, v, u, u`.
+* `edge_id = 0` means unconnected; a nonzero id must appear on exactly two edges. `edge_reverse` maps the local parameter to the common `t` or `1-t`.
+* The caller guarantees the corresponding control curves agree in the common direction (identical geometry with different ids is not welded); both sides emit identical common parameter stations.
+
+### Camera and state
+
+* `world` must be identity, `view` a finite rigid body, `projection` a `matrix_set_perspective` result matching `near_z/far_z` (`0 < near < far`).
+* Only `RENDER_STATE_COLOR` is supported. Input and device matrices, texture and `render_state` are left untouched; the device's previous color/depth participates as the occlusion starting point; the `occlusion` switch only changes the amount of work, never the image.
+
+### Memory limits
+
+* Vertices evaluated for any single live grid <= `max_grid_vertices` (in `[16, 4096]`).
+* Total simultaneously live evaluated vertices <= 2 x `max_grid_vertices` (leaf-by-leaf streaming, never materializing the whole microtriangle net; capacity shortage keeps splitting).
+* Resident input control points, scalar station tables and frame color/depth do not count as grid vertices.
+
+### Return values
+
+* ` 1`: success; new color/depth and `stats` are published.
+* ` 0`: parameter or allocation error.
+* `-1`: fineness/capacity cannot be met within `max_depth` (in `1..16`).
+* On failure the device color/depth, device state and `stats` keep their previous values (no half image is published), and the next legal call still renders; an empty scene (`count = 0`) succeeds with color/depth preserved and all-zero stats.
+
 ## Demonstration
 
 Texture Mapping：RENDER_STATE_TEXTURE
