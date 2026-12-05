@@ -10,6 +10,9 @@ target_sources(chowdsp_wdf_tests
         RTypeTest.cpp
         SIMDTest.cpp
         CombinedComponentTest.cpp
+        ReconfigureTest.cpp
+        ReconfigureRTypeTest.cpp
+        ReconfigureCombinedTest.cpp
         TestRunner.cpp
 )
 

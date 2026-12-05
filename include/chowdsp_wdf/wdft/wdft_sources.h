@@ -74,6 +74,28 @@ namespace wdft
             wdf.G = (T) 1.0 / wdf.R;
         }
 
+        inline bool supportsReconfigureComponent (ReconfigureComponentType type) const override
+        {
+            return type == ReconfigureComponentType::Resistance;
+        }
+
+        inline bool isValidReconfigurationValue (ReconfigureComponentType type, double value) const override
+        {
+            return type == ReconfigureComponentType::Resistance && std::isfinite (value) && value > 0.0;
+        }
+
+        /** A resistive source stores no energy: only its resistance changes. */
+        inline void commitReconfiguration() override
+        {
+            if (hasPendingReconfiguration (ReconfigureComponentType::Resistance))
+            {
+                R_value = (T) reconfigurePending[(size_t) ReconfigureComponentType::Resistance].value;
+                calcImpedance();
+            }
+
+            BaseWDF::commitReconfiguration();
+        }
+
         /** Sets the voltage of the voltage source, in Volts */
         void setVoltage (T newV) { Vs = newV; }
 
@@ -170,6 +192,54 @@ namespace wdft
             return wdf.b;
         }
 
+        inline bool supportsReconfigureComponent (ReconfigureComponentType type) const override
+        {
+            return type == ReconfigureComponentType::Capacitance || type == ReconfigureComponentType::SampleRate;
+        }
+
+        inline bool isValidReconfigurationValue (ReconfigureComponentType type, double value) const override
+        {
+            if (! std::isfinite (value) || value <= 0.0)
+                return false;
+
+            return type == ReconfigureComponentType::Capacitance || type == ReconfigureComponentType::SampleRate;
+        }
+
+        /**
+         * Commits a capacitance/sample-rate change. The port waves are re-referenced
+         * to the new impedance keeping the physical port voltage and current (exact
+         * for a sample-rate-only switch), the integrator state z tracks the new
+         * incident wave, and the source delay is cleared so no stale source jump is
+         * added to the first post-switch reflected wave.
+         */
+        inline void commitReconfiguration() override
+        {
+            const bool changeC = hasPendingReconfiguration (ReconfigureComponentType::Capacitance);
+            const bool changeFs = hasPendingReconfiguration (ReconfigureComponentType::SampleRate);
+
+            if (changeC || changeFs)
+            {
+                const T oldC = C_value;
+                const T newC = changeC ? (T) reconfigurePending[(size_t) ReconfigureComponentType::Capacitance].value : C_value;
+                const T newFs = changeFs ? (T) reconfigurePending[(size_t) ReconfigureComponentType::SampleRate].value : fs;
+
+                const T oldVoltage = (wdf.a + wdf.b) * (T) 0.5;
+                const T oldCurrent = (wdf.a - wdf.b) * (T) 0.5 * wdf.G;
+                const T newVoltage = oldVoltage * (oldC / newC);
+
+                C_value = newC;
+                fs = newFs;
+                calcImpedance();
+
+                wdf.a = newVoltage + wdf.R * oldCurrent;
+                wdf.b = newVoltage - wdf.R * oldCurrent;
+                z = wdf.a;
+                v_1 = v_0;
+            }
+
+            BaseWDF::commitReconfiguration();
+        }
+
         WDFMembers<T> wdf;
 
     private:
@@ -259,6 +329,28 @@ namespace wdft
         {
             wdf.R = R_value;
             wdf.G = (T) 1.0 / wdf.R;
+        }
+
+        inline bool supportsReconfigureComponent (ReconfigureComponentType type) const override
+        {
+            return type == ReconfigureComponentType::Resistance;
+        }
+
+        inline bool isValidReconfigurationValue (ReconfigureComponentType type, double value) const override
+        {
+            return type == ReconfigureComponentType::Resistance && std::isfinite (value) && value > 0.0;
+        }
+
+        /** A resistive source stores no energy: only its resistance changes. */
+        inline void commitReconfiguration() override
+        {
+            if (hasPendingReconfiguration (ReconfigureComponentType::Resistance))
+            {
+                R_value = (T) reconfigurePending[(size_t) ReconfigureComponentType::Resistance].value;
+                calcImpedance();
+            }
+
+            BaseWDF::commitReconfiguration();
         }
 
         /** Sets the current of the current source, in Amps */
@@ -361,6 +453,63 @@ namespace wdft
         {
             wdf.b = -(z + Vs);
             return wdf.b;
+        }
+
+        inline bool supportsReconfigureComponent (ReconfigureComponentType type) const override
+        {
+            return type == ReconfigureComponentType::Resistance
+                || type == ReconfigureComponentType::Capacitance
+                || type == ReconfigureComponentType::SampleRate;
+        }
+
+        inline bool isValidReconfigurationValue (ReconfigureComponentType type, double value) const override
+        {
+            if (! std::isfinite (value) || value <= 0.0)
+                return false;
+
+            return type == ReconfigureComponentType::Resistance
+                || type == ReconfigureComponentType::Capacitance
+                || type == ReconfigureComponentType::SampleRate;
+        }
+
+        /**
+         * Commits an R/C/sample-rate change while preserving the capacitor charge and
+         * the series branch current. The internal cap voltage is Vc = z*R/R_port; the
+         * reflected-wave identity b = -(z+Vs) and the current a-b = 2*R_port*I are
+         * both rebuilt against the new impedance.
+         */
+        inline void commitReconfiguration() override
+        {
+            const bool changeR = hasPendingReconfiguration (ReconfigureComponentType::Resistance);
+            const bool changeC = hasPendingReconfiguration (ReconfigureComponentType::Capacitance);
+            const bool changeFs = hasPendingReconfiguration (ReconfigureComponentType::SampleRate);
+
+            if (changeR || changeC || changeFs)
+            {
+                const T oldR = R_value;
+                const T oldRport = wdf.R;
+                const T oldC = C_value;
+                const T newR = changeR ? (T) reconfigurePending[(size_t) ReconfigureComponentType::Resistance].value : R_value;
+                const T newC = changeC ? (T) reconfigurePending[(size_t) ReconfigureComponentType::Capacitance].value : C_value;
+                const T newT = changeFs ? (T) 1.0 / (T) reconfigurePending[(size_t) ReconfigureComponentType::SampleRate].value : tt;
+
+                const T branchCurrent = (wdf.a - wdf.b) * (T) 0.5 * wdf.G;
+                const T capVoltage = z * (oldR / oldRport);
+
+                // charge conservation
+                const T newCapVoltage = capVoltage * (oldC / newC);
+
+                R_value = newR;
+                C_value = newC;
+                tt = newT;
+                calcImpedance();
+
+                z = newCapVoltage * (wdf.R / newR);
+                wdf.b = -(z + Vs);
+                wdf.a = wdf.b + (T) 2.0 * wdf.R * branchCurrent;
+            }
+
+            BaseWDF::commitReconfiguration();
         }
 
         WDFMembers<T> wdf;

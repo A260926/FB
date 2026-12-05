@@ -38,6 +38,29 @@ namespace wdf
         /** Sub-classes override this function to propogate a reflected wave. */
         virtual T reflected() noexcept = 0;
 
+        /**
+         * Reconfiguration tree walk for the dynamic API: dynamic nodes are linked
+         * through wdfParent rather than the templated BaseWDF parent pointer, so the
+         * visited-set walk must follow wdfParent to reach each adaptor exactly once.
+         * Dynamic R-type adaptors connect their ports with connectToParent() instead,
+         * in which case the BaseWDF parent points at another dynamic WDF node.
+         */
+        inline void reconfigureImpedanceChange (std::vector<wdft::BaseWDF*>& visited) override
+        {
+            if (std::find (visited.begin(), visited.end(), this) != visited.end())
+                return;
+
+            visited.push_back (this);
+            calcImpedance();
+
+            WDF<T>* next = wdfParent;
+            if (next == nullptr && this->parent != nullptr)
+                next = static_cast<WDF<T>*> (this->parent); // dynamic R-type down-port
+
+            if (next != nullptr)
+                next->reconfigureImpedanceChange (visited);
+        }
+
         /** Probe the voltage across this circuit element. */
         inline T voltage() const noexcept
         {
@@ -99,6 +122,37 @@ namespace wdf
         {
             this->wdf.b = internalWDF.reflected();
             return this->wdf.b;
+        }
+
+        inline bool supportsReconfigureComponent (wdft::ReconfigureComponentType type) const override
+        {
+            return internalWDF.supportsReconfigureComponent (type);
+        }
+
+        inline bool isValidReconfigurationValue (wdft::ReconfigureComponentType type, double value) const override
+        {
+            return internalWDF.isValidReconfigurationValue (type, value);
+        }
+
+        /** Forwards the staged changes to the templated element and commits there. */
+        inline void commitReconfiguration() override
+        {
+            for (size_t i = 0; i < 4; ++i)
+            {
+                if (this->reconfigurePending[i].active)
+                    internalWDF.stageReconfiguration ((wdft::ReconfigureComponentType) i, this->reconfigurePending[i].value);
+            }
+
+            internalWDF.commitReconfiguration();
+
+            // the templated element re-referenced its own wave memory; mirror it
+            // so the dynamic node presents the same new impedance and state
+            this->wdf.R = internalWDF.wdf.R;
+            this->wdf.G = internalWDF.wdf.G;
+            this->wdf.a = internalWDF.wdf.a;
+            this->wdf.b = internalWDF.wdf.b;
+
+            wdft::BaseWDF::commitReconfiguration();
         }
 
     protected:

@@ -66,6 +66,48 @@ struct RCLowpass {
 More complicated examples can be found in the
 [examples](https://github.com/jatinchowdhury18/WaveDigitalFilters) repository.
 
+### Reconfiguring a circuit between samples
+
+A preset switch may change several R/L/C values (and the host may change the
+sample rate) at the same callback boundary. The element-level `setXValue()` /
+`prepare()` functions change one impedance at a time and, for R-type trees, do
+not rebuild the scattering matrix; `prepare()` also resets the stored state.
+For an inter-sample switch that must preserve the circuit's stored energy, use
+the atomic `reconfigure` operation instead:
+
+```cpp
+namespace wdft = chowdsp::wdft;
+using wdft::ReconfigureComponentType;
+
+// commit every change together, between two audio samples
+wdft::reconfigure ({
+    { &r1, ReconfigureComponentType::Resistance,    2.0e3 },
+    { &c1, ReconfigureComponentType::Capacitance,   2.2e-6 },
+    { &l1, ReconfigureComponentType::Inductance,    0.04   },
+    { &c1, ReconfigureComponentType::SampleRate,    96000.0 },
+    { &l1, ReconfigureComponentType::SampleRate,    96000.0 },
+});
+```
+
+The commit happens in three stages:
+1. every entry is validated up front (finite, positive values; a component the
+   element actually supports; no element/type listed twice) — nothing changes
+   if any entry is invalid, so a failed commit never leaves half a circuit;
+2. each element applies its change while conserving its physical state:
+   capacitors keep charge `q = C*V` (so `V` scales by `C/C'`), inductors keep
+   flux linkage `lambda = L*I` (so `I` scales by `L/L'`), and a sample-rate-only
+   change leaves `V` and `I` untouched. The wave memory is re-referenced to the
+   new impedance so the next processed sample consumes the new memory;
+3. the impedance tree and every R-type scattering matrix are rebuilt once,
+   bottom-up, with each node recomputed a single time.
+
+If exceptions are undesirable, the non-throwing `tryReconfigure()` returns a
+`ReconfigureResult` (`Success`, `InvalidValue`, `UnsupportedComponent`, or
+`DuplicateChange`) instead of throwing `ReconfigurationError`. The same
+operation is available on the run-time `wdf::` and compile-time `wdft::` APIs
+and in the amalgamated single header; the original `setXValue()`, `reset()`,
+`prepare()`, and per-sample calls keep their existing semantics.
+
 ### Using XSIMD
 
 There are two specific situations where you may want to use
