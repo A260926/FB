@@ -1,0 +1,11 @@
+{
+  "crossings": [
+    {
+      "id": "x",
+      "over": "s1",
+      "under": "s3"
+    }
+  ],
+  "dragOnly": true,
+  "expectedCrossingIdentity": "x"
+}

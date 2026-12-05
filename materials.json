@@ -1,0 +1,7 @@
+{
+  "id": "case_38749471",
+  "title": "绳结教学的穿越次序检查台",
+  "kind": "input-materials-only",
+  "mechanism": "绳段有向交叉词与端点连接联合约束，局部变形保持交叉身份，穿越翻转改变结型而普通拖动不改变",
+  "sample": "fixtures/sample.json"
+}
