@@ -1,0 +1,97 @@
+{
+  "name": "方向显式声明与编号独立",
+  "description": "段 V1 声明为 reverse，因此只能从 L 走到 K。段 W1 与 V1 几何重合但编号不同，声明为 forward；两条几何重合的段是独立资源，使用次数分开统计。锁定 V1 的路线不会被 W1 顶替。",
+  "course": {
+    "schemaVersion": 1,
+    "name": "reverse",
+    "teams": 2,
+    "legs": [
+      {
+        "number": 1,
+        "name": "第1棒",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 2,
+        "name": "第2棒",
+        "start": "S",
+        "finish": "F"
+      }
+    ],
+    "checkpoints": [
+      {
+        "id": "S",
+        "x": 100,
+        "y": 260
+      },
+      {
+        "id": "K",
+        "x": 330,
+        "y": 260
+      },
+      {
+        "id": "L",
+        "x": 560,
+        "y": 260
+      },
+      {
+        "id": "F",
+        "x": 700,
+        "y": 260
+      }
+    ],
+    "edges": [
+      {
+        "id": "K1",
+        "from": "S",
+        "to": "K",
+        "length": 120.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "V1",
+        "from": "L",
+        "to": "K",
+        "length": 120.0,
+        "directions": [
+          "reverse"
+        ]
+      },
+      {
+        "id": "W1",
+        "from": "K",
+        "to": "L",
+        "length": 120.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "F1",
+        "from": "L",
+        "to": "F",
+        "length": 80.0,
+        "directions": [
+          "forward"
+        ]
+      }
+    ]
+  },
+  "locks": [
+    {
+      "team": 1,
+      "leg": 2,
+      "routeId": "L2:K1f>V1r>F1f"
+    }
+  ],
+  "notes": [
+    "V1 与 W1 同几何、不同编号；解算不可把它们视为同一段。",
+    "同一段能否反向使用完全由 directions 决定，绝不默认允许。"
+  ],
+  "expectations": {
+    "status": "fair"
+  }
+}

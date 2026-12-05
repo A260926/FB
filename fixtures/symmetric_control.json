@@ -1,0 +1,72 @@
+{
+  "name": "对称控制样例",
+  "description": "两棒各走一条互不相交的训练段；所有队伍都必须跑同样两棒，因此逐段累计次数必然相同。用于验证“无锁定且课程对称时必定公平”的控制路径。",
+  "course": {
+    "schemaVersion": 1,
+    "name": "symmetric-control",
+    "teams": 2,
+    "legs": [
+      {
+        "number": 1,
+        "name": "第1棒",
+        "start": "S1",
+        "finish": "F1"
+      },
+      {
+        "number": 2,
+        "name": "第2棒",
+        "start": "S2",
+        "finish": "F2"
+      }
+    ],
+    "checkpoints": [
+      {
+        "id": "S1",
+        "x": 100,
+        "y": 200
+      },
+      {
+        "id": "F1",
+        "x": 400,
+        "y": 200
+      },
+      {
+        "id": "S2",
+        "x": 100,
+        "y": 400
+      },
+      {
+        "id": "F2",
+        "x": 400,
+        "y": 400
+      }
+    ],
+    "edges": [
+      {
+        "id": "L1a",
+        "from": "S1",
+        "to": "F1",
+        "length": 100,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "L2a",
+        "from": "S2",
+        "to": "F2",
+        "length": 100,
+        "directions": [
+          "forward"
+        ]
+      }
+    ]
+  },
+  "locks": [],
+  "expectations": {
+    "status": "fair"
+  },
+  "notes": [
+    "对称控制：每队跑同样的两棒，逐段次数相同。"
+  ]
+}

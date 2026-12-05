@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>定向越野 · 分叉接力公平编排（离线）</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="dot"></span>
+    <h1>定向越野 · 分叉接力公平编排</h1>
+    <span class="offline" title="本页完全离线，仅在本地运行">离线</span>
+  </div>
+  <div class="topbar-actions">
+    <button id="btn-new" class="ghost" title="清空并新建课程">新建</button>
+    <select id="fixture-select" title="加载内置示例">
+      <option value="">加载示例…</option>
+    </select>
+    <button id="btn-import" class="ghost">导入 JSON</button>
+    <button id="btn-export" class="ghost">导出场景</button>
+    <input type="file" id="file-input" accept="application/json" hidden>
+  </div>
+</header>
+
+<div class="layout">
+  <section class="canvas-wrap">
+    <div class="canvas-toolbar">
+      <div class="tool-group" role="group" aria-label="画布工具">
+        <button class="tool active" data-tool="select" title="选择 / 拖动检查点">选择</button>
+        <button class="tool" data-tool="checkpoint" title="点击画布添加检查点">加检查点</button>
+        <button class="tool" data-tool="edge" title="依次点击两个检查点连接训练段">连段</button>
+        <button class="tool" data-tool="forbid" title="依次点击两条训练段添加禁连">禁连</button>
+      </div>
+      <div class="tool-group">
+        <button id="btn-fit" class="ghost" title="重置视图">重置视图</button>
+        <button id="btn-del" class="danger ghost" title="删除选中的检查点或训练段">删除选中</button>
+      </div>
+      <div class="hint" id="tool-hint">选择检查点可拖动；选择训练段可编辑方向与长度。</div>
+    </div>
+
+    <div class="svg-host" id="svg-host">
+      <svg id="canvas" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" aria-label="检查点连接画布">
+        <defs>
+          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e6e9ef" stroke-width="1"/>
+          </pattern>
+          <marker id="arrow-fwd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+          </marker>
+        </defs>
+        <rect x="-5000" y="-5000" width="12000" height="12000" fill="url(#grid)"/>
+        <g id="layer-routes"></g>
+        <g id="layer-edges"></g>
+        <g id="layer-preview"></g>
+        <g id="layer-nodes"></g>
+        <g id="layer-overlay"></g>
+      </svg>
+      <div class="legend" id="legend"></div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="course">课程</button>
+      <button class="tab" data-tab="locks">分叉与锁定</button>
+      <button class="tab" data-tab="solve">求解</button>
+      <button class="tab" data-tab="preview">预演</button>
+    </nav>
+
+    <div class="tab-panel active" data-panel="course">
+      <div class="field-row">
+        <label>课程名称 <input id="course-name" type="text" maxlength="60"></label>
+        <label>队数 <input id="team-count" type="number" min="1" max="8"></label>
+      </div>
+      <div class="field-row">
+        <label>棒数 <input id="leg-count" type="number" min="1" max="4"></label>
+        <label class="grow">说明 <input id="course-desc" type="text" maxlength="120" placeholder="可选：课程或场地备注"></label>
+      </div>
+      <div class="limit-note">硬上限：8 队 · 4 棒 · 30 条训练段。当前：<span id="limits-live"></span></div>
+
+      <details open class="block">
+        <summary>检查点 <span class="count" id="cp-count"></span></summary>
+        <div class="list" id="cp-list"></div>
+        <div class="block-actions"><button id="btn-reset-legs" class="ghost small">各棒起终点取首尾检查点</button></div>
+      </details>
+
+      <details open class="block">
+        <summary>训练段 <span class="count" id="edge-count"></span></summary>
+        <div class="list" id="edge-list"></div>
+        <p class="micro">几何重合但编号不同的段是独立资源，使用次数分别统计。</p>
+      </details>
+
+      <details open class="block">
+        <summary>禁连二元组 <span class="count" id="forbid-count"></span></summary>
+        <div class="list" id="forbid-list"></div>
+        <p class="micro">禁连是有向的：(前段, 后段) 仅禁止这一顺序连续通过。反序需另行添加。</p>
+      </details>
+
+      <details open class="block">
+        <summary>棒次起终点</summary>
+        <div class="list" id="leg-list"></div>
+      </details>
+
+      <details class="block">
+        <summary>规则速查</summary>
+        <div class="micro" style="margin:.4rem .6rem">
+          公平 = 每队在每个训练段上的累计使用次数完全相同；总距离相等不算公平。<br>
+          每棒路线 = 起点到终点、不重复检查点的简单路径；方向按每条段的声明。<br>
+          禁连 (前段→后段) 是有向的，只禁止这一顺序。<br>
+          几何重合但编号不同的段是两条独立资源。<br>
+          锁定导致无解时，系统列出冲突锁定与失衡路段，绝不自动改锁。
+        </div>
+      </details>
+    </div>
+
+    <div class="tab-panel" data-panel="locks">
+      <p class="section-note">每一棒的合法路线由方向声明与禁连二元组决定。勾选“锁定”把某队某棒钉在一条路线上；求解器绝不会自动改动锁定。</p>
+      <div class="field-row">
+        <label>路线浏览目标队 <select id="lock-team"></select></label>
+        <label class="grow">提示 <span class="micro" style="margin:0">点击路线可直接锁定到当前目标队</span></label>
+      </div>
+      <div id="route-browser" class="route-browser"></div>
+      <div class="lock-grid" id="lock-grid"></div>
+      <div class="block-actions">
+        <button id="btn-clear-locks" class="ghost small">清除全部锁定</button>
+      </div>
+    </div>
+
+    <div class="tab-panel" data-panel="solve">
+      <div class="solve-actions">
+        <button id="btn-solve" class="primary">求解分叉组合</button>
+        <span id="solve-state" class="state-pill idle">未求解</span>
+      </div>
+      <div id="solve-summary" class="solve-summary"></div>
+      <div id="usage-table" class="usage-wrap"></div>
+      <div id="conflict-report"></div>
+      <div id="unbalanced-report"></div>
+    </div>
+
+    <div class="tab-panel" data-panel="preview">
+      <div class="field-row">
+        <label>队伍 <select id="preview-team"></select></label>
+        <label>棒次 <select id="preview-leg"></select></label>
+      </div>
+      <div class="preview-actions">
+        <button id="btn-play-leg" class="primary small">播放本棒</button>
+        <button id="btn-play-team" class="ghost small">播放整队</button>
+        <button id="btn-stop" class="ghost small">停止</button>
+      </div>
+      <div id="preview-readout" class="preview-readout"></div>
+      <div id="preview-steps" class="preview-steps"></div>
+      <div id="preview-teams" class="preview-teams"></div>
+    </div>
+  </aside>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+{
+  "name": "禁连参与组合求解（可解）",
+  "description": "四段两组互换分叉。禁连禁止 E3→E4 连续通过，因此南分叉在第1棒不可用；此时第1棒的合法路线只剩北分叉。要求 2 队 2 棒仍然公平：两棒都只能走北分叉，于是每段被每队使用两次，逐段次数相同，公平解存在。若禁连同时禁止 E1→E2，则没有任何合法路线，应报告 leg-no-route。",
+  "course": {
+    "schemaVersion": 1,
+    "name": "forbidden-combo",
+    "teams": 2,
+    "legs": [
+      { "number": 1, "name": "第1棒", "start": "S", "finish": "F" },
+      { "number": 2, "name": "第2棒", "start": "S", "finish": "F" }
+    ],
+    "checkpoints": [
+      { "id": "S", "name": "起点", "x": 80, "y": 260 },
+      { "id": "A", "name": "北分叉", "x": 320, "y": 120 },
+      { "id": "B", "name": "南分叉", "x": 320, "y": 400 },
+      { "id": "F", "name": "终点", "x": 620, "y": 260 }
+    ],
+    "edges": [
+      { "id": "E1", "from": "S", "to": "A", "length": 180.0, "directions": ["forward"] },
+      { "id": "E2", "from": "A", "to": "F", "length": 180.0, "directions": ["forward"] },
+      { "id": "E3", "from": "S", "to": "B", "length": 180.0, "directions": ["forward"] },
+      { "id": "E4", "from": "B", "to": "F", "length": 180.0, "directions": ["forward"] }
+    ],
+    "forbiddenPairs": [
+      { "before": "E3", "after": "E4" }
+    ]
+  },
+  "locks": [
+    { "team": 1, "leg": 1, "routeId": "L1:E1f>E2f" }
+  ],
+  "expectations": {
+    "status": "fair",
+    "allDistinct": false
+  },
+  "notes": [
+    "禁连只作用于 E3→E4 这一顺序，不影响 E1→E2。",
+    "锁定仍有效，且公平解存在（所有队都必须走剩余的北分叉）。"
+  ]
+}

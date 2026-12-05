@@ -1,0 +1,301 @@
+{
+  "name": "八队四棒上限示例（十组共享分叉）",
+  "description": "8 队、4 棒、10 组分叉共 20 段训练段，均在 30 段上限内。每队四棒各选四个不同分叉时，每段恰好被每队使用一次；队与队可选择不同的分叉顺序而不改变逐段累计次数，因此可得 8 个互不相同的公平组合。",
+  "course": {
+    "schemaVersion": 1,
+    "name": "max-eight",
+    "teams": 8,
+    "legs": [
+      {
+        "number": 1,
+        "name": "第1棒",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 2,
+        "name": "第2棒",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 3,
+        "name": "第3棒",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 4,
+        "name": "第4棒",
+        "start": "S",
+        "finish": "F"
+      }
+    ],
+    "checkpoints": [
+      {
+        "id": "S",
+        "name": "起点",
+        "x": 60,
+        "y": 320
+      },
+      {
+        "id": "F",
+        "name": "终点",
+        "x": 940,
+        "y": 320
+      },
+      {
+        "id": "P1",
+        "name": "分叉1",
+        "x": 500,
+        "y": 88
+      },
+      {
+        "id": "P2",
+        "name": "分叉2",
+        "x": 500,
+        "y": 136
+      },
+      {
+        "id": "P3",
+        "name": "分叉3",
+        "x": 500,
+        "y": 184
+      },
+      {
+        "id": "P4",
+        "name": "分叉4",
+        "x": 500,
+        "y": 232
+      },
+      {
+        "id": "P5",
+        "name": "分叉5",
+        "x": 500,
+        "y": 280
+      },
+      {
+        "id": "P6",
+        "name": "分叉6",
+        "x": 500,
+        "y": 328
+      },
+      {
+        "id": "P7",
+        "name": "分叉7",
+        "x": 500,
+        "y": 376
+      },
+      {
+        "id": "P8",
+        "name": "分叉8",
+        "x": 500,
+        "y": 424
+      },
+      {
+        "id": "P9",
+        "name": "分叉9",
+        "x": 500,
+        "y": 472
+      },
+      {
+        "id": "P10",
+        "name": "分叉10",
+        "x": 500,
+        "y": 520
+      }
+    ],
+    "edges": [
+      {
+        "id": "A1",
+        "from": "S",
+        "to": "P1",
+        "length": 304,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B1",
+        "from": "P1",
+        "to": "F",
+        "length": 297,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A2",
+        "from": "S",
+        "to": "P2",
+        "length": 308,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B2",
+        "from": "P2",
+        "to": "F",
+        "length": 294,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A3",
+        "from": "S",
+        "to": "P3",
+        "length": 312,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B3",
+        "from": "P3",
+        "to": "F",
+        "length": 291,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A4",
+        "from": "S",
+        "to": "P4",
+        "length": 316,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B4",
+        "from": "P4",
+        "to": "F",
+        "length": 288,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A5",
+        "from": "S",
+        "to": "P5",
+        "length": 320,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B5",
+        "from": "P5",
+        "to": "F",
+        "length": 285,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A6",
+        "from": "S",
+        "to": "P6",
+        "length": 324,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B6",
+        "from": "P6",
+        "to": "F",
+        "length": 282,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A7",
+        "from": "S",
+        "to": "P7",
+        "length": 328,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B7",
+        "from": "P7",
+        "to": "F",
+        "length": 279,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A8",
+        "from": "S",
+        "to": "P8",
+        "length": 332,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B8",
+        "from": "P8",
+        "to": "F",
+        "length": 276,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A9",
+        "from": "S",
+        "to": "P9",
+        "length": 336,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B9",
+        "from": "P9",
+        "to": "F",
+        "length": 273,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "A10",
+        "from": "S",
+        "to": "P10",
+        "length": 340,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "B10",
+        "from": "P10",
+        "to": "F",
+        "length": 270,
+        "directions": [
+          "forward"
+        ]
+      }
+    ],
+    "forbiddenPairs": []
+  },
+  "locks": [],
+  "notes": [
+    "硬上限为 8 队、4 棒、30 段；本示例用 20 段。",
+    "公平解存在且各队组合不同：任取 8 个由 4 个不同分叉组成的排列。"
+  ],
+  "expectations": {
+    "status": "fair",
+    "allDistinct": true
+  }
+}

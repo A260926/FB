@@ -1,0 +1,91 @@
+{
+  "name": "公平互换分叉（参考解）",
+  "description": "两棒共享同一组四段。每队在两棒中轮流使用 A、B 两条分叉，使每段恰好被每队使用一次；各队总距离相同，逐段次数也相同。",
+  "course": {
+    "schemaVersion": 1,
+    "name": "swap",
+    "teams": 2,
+    "legs": [
+      {
+        "number": 1,
+        "name": "第1棒（起点→终点）",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 2,
+        "name": "第2棒（起点→终点）",
+        "start": "S",
+        "finish": "F"
+      }
+    ],
+    "checkpoints": [
+      {
+        "id": "S",
+        "name": "起点",
+        "x": 80,
+        "y": 260
+      },
+      {
+        "id": "A",
+        "name": "北分叉",
+        "x": 320,
+        "y": 120
+      },
+      {
+        "id": "B",
+        "name": "南分叉",
+        "x": 320,
+        "y": 400
+      },
+      {
+        "id": "F",
+        "name": "终点",
+        "x": 620,
+        "y": 260
+      }
+    ],
+    "edges": [
+      {
+        "id": "E1",
+        "from": "S",
+        "to": "A",
+        "length": 180.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "E2",
+        "from": "A",
+        "to": "F",
+        "length": 180.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "E3",
+        "from": "S",
+        "to": "B",
+        "length": 190.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "E4",
+        "from": "B",
+        "to": "F",
+        "length": 170.0,
+        "directions": [
+          "forward"
+        ]
+      }
+    ]
+  },
+  "locks": [],
+  "expectations": {
+    "status": "fair"
+  }
+}

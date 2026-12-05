@@ -1,0 +1,99 @@
+{
+  "name": "三队四棒满负荷",
+  "description": "8 队 4 棒与 30 段边是硬上限；本输入用 3 队 4 棒展示多棒共享训练段时的组合求解。每棒在 S→F 之间有两个分叉选择，全部落在一组共享段上。",
+  "course": {
+    "schemaVersion": 1,
+    "name": "three-four",
+    "teams": 3,
+    "legs": [
+      {
+        "number": 1,
+        "name": "第1棒",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 2,
+        "name": "第2棒",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 3,
+        "name": "第3棒",
+        "start": "S",
+        "finish": "F"
+      },
+      {
+        "number": 4,
+        "name": "第4棒",
+        "start": "S",
+        "finish": "F"
+      }
+    ],
+    "checkpoints": [
+      {
+        "id": "S",
+        "x": 80,
+        "y": 260
+      },
+      {
+        "id": "A",
+        "x": 320,
+        "y": 120
+      },
+      {
+        "id": "B",
+        "x": 320,
+        "y": 400
+      },
+      {
+        "id": "F",
+        "x": 620,
+        "y": 260
+      }
+    ],
+    "edges": [
+      {
+        "id": "E1",
+        "from": "S",
+        "to": "A",
+        "length": 180.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "E2",
+        "from": "A",
+        "to": "F",
+        "length": 180.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "E3",
+        "from": "S",
+        "to": "B",
+        "length": 180.0,
+        "directions": [
+          "forward"
+        ]
+      },
+      {
+        "id": "E4",
+        "from": "B",
+        "to": "F",
+        "length": 180.0,
+        "directions": [
+          "forward"
+        ]
+      }
+    ]
+  },
+  "locks": [],
+  "expectations": {
+    "status": "fair"
+  }
+}
