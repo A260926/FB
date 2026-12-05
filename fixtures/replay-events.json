@@ -1,0 +1,176 @@
+{
+  "id": "replay_bifeng_01",
+  "title": "笔锋课堂可重放事件脚本",
+  "description": "合成 PointerEvent 风格事件：第 1 笔含主事件与合并采样时间错位、缺失压力（按时间线性插值）、重复时间戳；第 2 笔验证抬笔分段与不跨段平滑；第 3 笔验证指针捕获丢失后中断，且重连后的远处移动不补成长线。坐标为 Canvas 局部 CSS 像素，脚本视图为 1000x720、旋转 0，与纸面 1:1。",
+  "paper": { "width": 1000, "height": 720 },
+  "view": { "width": 1000, "height": 720, "rotation": 0, "zoom": 1 },
+  "brush": { "size": 18, "color": "#1c1917" },
+  "reference": {
+    "stroke1SampleAtT20Pressure": 0.6666666666666666,
+    "stroke1SampleAtT30Pressure": 0.5333333333333333,
+    "fixtureInterpolationT5": 0.5,
+    "strokeCounts": [7, 4, 2],
+    "flatSampleCount": 13
+  },
+  "events": [
+    {
+      "kind": "pointerdown",
+      "t": 0,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 100,
+      "y": 300,
+      "pressure": 0.2,
+      "tiltX": 10,
+      "tiltY": 0,
+      "coalesced": []
+    },
+    {
+      "kind": "pointermove",
+      "t": 10,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 200,
+      "y": 300,
+      "pressure": 0.8,
+      "tiltX": 12,
+      "tiltY": 2,
+      "coalesced": []
+    },
+    {
+      "kind": "pointermove",
+      "t": 40,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 380,
+      "y": 290,
+      "pressure": 0.4,
+      "tiltX": 8,
+      "tiltY": -4,
+      "coalesced": [
+        { "t": 20, "x": 260, "y": 296, "pressure": null, "tiltX": null, "tiltY": null },
+        { "t": 30, "x": 320, "y": 292, "pressure": null, "tiltX": null, "tiltY": null },
+        { "t": 30, "x": 322, "y": 291, "pressure": null, "tiltX": null, "tiltY": null }
+      ]
+    },
+    {
+      "kind": "pointerup",
+      "t": 50,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 440,
+      "y": 290,
+      "pressure": 0.2,
+      "tiltX": 6,
+      "tiltY": 0,
+      "coalesced": []
+    },
+
+    {
+      "kind": "pointerdown",
+      "t": 120,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 120,
+      "y": 470,
+      "pressure": 0.5,
+      "tiltX": -6,
+      "tiltY": 8,
+      "coalesced": []
+    },
+    {
+      "kind": "pointermove",
+      "t": 130,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 180,
+      "y": 480,
+      "pressure": 0.7,
+      "tiltX": -4,
+      "tiltY": 10,
+      "coalesced": []
+    },
+    {
+      "kind": "pointermove",
+      "t": 140,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 240,
+      "y": 470,
+      "pressure": 0.3,
+      "tiltX": -2,
+      "tiltY": 6,
+      "coalesced": []
+    },
+    {
+      "kind": "pointerup",
+      "t": 150,
+      "pointerId": 1,
+      "pointerType": "pen",
+      "x": 300,
+      "y": 460,
+      "pressure": 0.5,
+      "tiltX": 0,
+      "tiltY": 4,
+      "coalesced": []
+    },
+
+    {
+      "kind": "pointerdown",
+      "t": 200,
+      "pointerId": 3,
+      "pointerType": "pen",
+      "x": 520,
+      "y": 300,
+      "pressure": 0.6,
+      "tiltX": 20,
+      "tiltY": 0,
+      "coalesced": []
+    },
+    {
+      "kind": "pointermove",
+      "t": 210,
+      "pointerId": 3,
+      "pointerType": "pen",
+      "x": 580,
+      "y": 302,
+      "pressure": 0.65,
+      "tiltX": 22,
+      "tiltY": 2,
+      "coalesced": []
+    },
+    {
+      "kind": "lostpointercapture",
+      "t": 215,
+      "pointerId": 3,
+      "pointerType": "pen",
+      "x": 580,
+      "y": 302,
+      "pressure": 0.65,
+      "tiltX": 22,
+      "tiltY": 2
+    },
+    {
+      "kind": "pointermove",
+      "t": 260,
+      "pointerId": 3,
+      "pointerType": "pen",
+      "x": 900,
+      "y": 300,
+      "pressure": 0.9,
+      "tiltX": 30,
+      "tiltY": 0
+    },
+    {
+      "kind": "pointerup",
+      "t": 265,
+      "pointerId": 3,
+      "pointerType": "pen",
+      "x": 900,
+      "y": 300,
+      "pressure": 0.9,
+      "tiltX": 30,
+      "tiltY": 0
+    }
+  ]
+}

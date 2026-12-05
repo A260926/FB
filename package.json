@@ -1,0 +1,17 @@
+{
+  "name": "bifeng-handwriting-practice",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "平板浏览器手写练习页：保留原始轨迹/压力/倾角/时间，可开关平滑叠加，事件逐样本回放；原生 JS + Canvas + localStorage，零运行时依赖。",
+  "scripts": {
+    "test": "node --test test/transform.test.mjs test/sampling.test.mjs test/strokes.test.mjs test/gesture.test.mjs test/replay.test.mjs test/render.test.mjs",
+    "check": "node tools/check-materials.mjs && node tools/check-page.mjs",
+    "check-materials": "node tools/check-materials.mjs",
+    "check-page": "node tools/check-page.mjs",
+    "serve": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

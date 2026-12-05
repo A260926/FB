@@ -1,1 +1,169 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2b2620" />
+  <title>笔锋课堂 · 手写轨迹回放练习页</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">笔</span>
+      <div class="brand-text">
+        <h1>笔锋课堂</h1>
+        <p>原始轨迹 · 压力 · 倾角 · 时间 全保留，平滑笔迹可叠加</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-undo" class="btn" type="button" title="撤销最后一笔（Ctrl/⌘+Z）">↶ 撤销</button>
+      <button id="btn-export" class="btn" type="button" title="把全部笔画导出为 JSON">导出 JSON</button>
+      <button id="btn-import" class="btn" type="button">导入</button>
+      <input id="import-file" type="file" accept="application/json,.json" hidden />
+      <button id="btn-clear" class="btn btn-danger" type="button">清空</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="canvas-column" aria-label="书写区">
+      <div class="toolbar" role="toolbar" aria-label="笔刷与视图工具">
+        <div class="tool-group" role="group" aria-label="墨色">
+          <span class="tool-label">墨色</span>
+          <button class="swatch is-active" data-color="#1c1917" style="--sw:#1c1917" type="button" title="墨黑" aria-label="墨黑"></button>
+          <button class="swatch" data-color="#7f1d1d" style="--sw:#7f1d1d" type="button" title="朱砂" aria-label="朱砂"></button>
+          <button class="swatch" data-color="#1e3a8a" style="--sw:#1e3a8a" type="button" title="花青" aria-label="花青"></button>
+          <button class="swatch" data-color="#065f46" style="--sw:#065f46" type="button" title="松石绿" aria-label="松石绿"></button>
+        </div>
+
+        <div class="tool-group" role="group" aria-label="笔刷粗细">
+          <label class="tool-label" for="brush-size">笔宽 <output id="brush-size-val">18</output></label>
+          <input id="brush-size" type="range" min="6" max="40" step="1" value="18" />
+        </div>
+
+        <div class="tool-group" role="group" aria-label="压力模式">
+          <span class="tool-label">压力</span>
+          <label class="seg">
+            <input type="radio" name="pressure-mode" value="device" checked />
+            <span>设备压感</span>
+          </label>
+          <label class="seg">
+            <input type="radio" name="pressure-mode" value="fixed" />
+            <span>固定压力</span>
+          </label>
+          <label class="fixed-pressure-wrap" id="fixed-pressure-wrap" title="鼠标用户可使用固定压力">
+            <input id="fixed-pressure" type="range" min="0.05" max="1" step="0.01" value="0.55" disabled />
+            <output id="fixed-pressure-val">0.55</output>
+          </label>
+        </div>
+
+        <div class="tool-group" role="group" aria-label="叠加显示">
+          <span class="tool-label">叠加</span>
+          <label class="check"><input id="toggle-smooth" type="checkbox" checked /> 平滑笔迹</label>
+          <label class="check"><input id="toggle-points" type="checkbox" /> 采样点</label>
+          <label class="check"><input id="toggle-tilt" type="checkbox" /> 倾角朝向</label>
+          <label class="check">
+            <select id="grid-mode" aria-label="练习格">
+              <option value="mi">米字格</option>
+              <option value="grid">方格</option>
+              <option value="none">无格</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="tool-group tool-group-view" role="group" aria-label="画布视图">
+          <span class="tool-label">视图</span>
+          <button id="btn-rotate-left" class="btn btn-icon" type="button" title="逆时针旋转 90°">⟲</button>
+          <button id="btn-rotate-right" class="btn btn-icon" type="button" title="顺时针旋转 90°（R）">⟳</button>
+          <span class="view-val" id="rotation-val">0°</span>
+          <button id="btn-zoom-out" class="btn btn-icon" type="button" title="缩小">−</button>
+          <button id="btn-zoom-in" class="btn btn-icon" type="button" title="放大">＋</button>
+          <span class="view-val" id="zoom-val">100%</span>
+          <button id="btn-reset-view" class="btn" type="button" title="旋转/缩放/平移复位">复位</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap" id="canvas-wrap">
+        <canvas id="paper-canvas" aria-label="手写画布：使用触控笔、手指或鼠标书写"></canvas>
+        <div class="canvas-hint" id="canvas-hint">
+          用笔/手指/鼠标书写 · 双指捏合缩放与扭转不会记成笔画 · 旋转画布后笔迹仍在纸面坐标
+        </div>
+        <div class="live-readout" id="live-readout" aria-live="off">就绪：落笔后显示最新样本的时间 / 坐标 / 压力 / 倾角</div>
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <div class="statusbar" id="statusbar">
+        <span id="stat-strokes">0 笔</span>
+        <span id="stat-samples">0 样本</span>
+        <span id="stat-storage">本地存储已启用</span>
+      </div>
+    </section>
+
+    <aside class="side-panel">
+      <section class="card" aria-labelledby="stroke-list-title">
+        <div class="card-head">
+          <h2 id="stroke-list-title">笔段记录</h2>
+          <span class="card-sub" id="stroke-count-badge">0</span>
+        </div>
+        <div id="stroke-list" class="stroke-list">
+          <p class="empty-note">还没有笔画。在左侧画布落笔即可，每一笔的原始样本都会保存在本机。</p>
+        </div>
+      </section>
+
+      <section class="card replay-card" aria-labelledby="replay-title">
+        <div class="card-head">
+          <h2 id="replay-title">事件逐样本回看</h2>
+          <span class="card-sub">内置脚本</span>
+        </div>
+        <p class="hint">
+          一组可重放的 PointerEvent：合并采样与压力错时、重复时间戳、抬笔分段、捕获丢失中断。
+          载入后可逐样本步进，并可切换旋转 90° 对照落点与倾角换算。
+        </p>
+        <button id="replay-load" class="btn btn-primary btn-block" type="button">载入并重放内置笔事件</button>
+
+        <div class="replay-stage">
+          <canvas id="replay-canvas" aria-label="回放画布"></canvas>
+          <div class="replay-empty" id="replay-empty">脚本尚未载入</div>
+        </div>
+
+        <div class="transport" id="replay-transport" hidden>
+          <button id="rp-first" class="btn btn-icon" type="button" title="第一个样本">⏮</button>
+          <button id="rp-prev" class="btn" type="button">◀ 样本</button>
+          <button id="rp-play" class="btn btn-primary" type="button">▶ 播放</button>
+          <button id="rp-next" class="btn" type="button">样本 ▶</button>
+          <button id="rp-last" class="btn btn-icon" type="button" title="最后一个样本">⏭</button>
+          <select id="rp-speed" aria-label="回放速度">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+          <select id="rp-rotation" aria-label="回放视图旋转">
+            <option value="0" selected>旋转 0°</option>
+            <option value="90">旋转 90°</option>
+            <option value="180">旋转 180°</option>
+            <option value="270">旋转 270°</option>
+          </select>
+        </div>
+
+        <input id="rp-scrub" class="scrub" type="range" min="0" max="0" value="0" step="1" disabled aria-label="样本进度" />
+        <div class="readout" id="replay-readout">载入脚本后，这里显示当前样本的 t / x / y / 压力（含插值标记）/ 倾角。</div>
+        <div id="sample-table" class="sample-table" aria-label="样本列表"></div>
+      </section>
+
+      <section class="card help-card" aria-labelledby="help-title">
+        <h2 id="help-title">课堂与测试</h2>
+        <ul class="help-list">
+          <li>黑色为原始压力笔带；蓝色为按笔独立计算的平滑叠加（可开关）。</li>
+          <li>橙色点是原始采样；红色椭圆/短线是按纸面坐标换算后的笔倾朝向。</li>
+          <li>中断笔段带红色叉号与虚线圈，撤销只移除最后一个完整笔段。</li>
+          <li>数据仅存于浏览器 localStorage，无网络、无机器学习服务。</li>
+        </ul>
+        <p class="hint">领域算法与 32 项测试（旋转落点、笔段分割、缺失压力插值、手势隔离、回放）：<code>npm test</code>；本地查阅：<code>npm run serve</code>。</p>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="src/app.mjs"></script>
+</body>
+</html>
