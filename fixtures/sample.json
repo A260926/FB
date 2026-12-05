@@ -1,0 +1,20 @@
+{
+  "bars": [
+    [
+      "a",
+      "b",
+      40
+    ],
+    [
+      "b",
+      "c",
+      30
+    ],
+    [
+      "a",
+      "c",
+      100
+    ]
+  ],
+  "expected": "inconsistent-triangle"
+}

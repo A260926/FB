@@ -1,0 +1,7 @@
+{
+  "id": "case_aa83baef",
+  "title": "机械装配教学的约束自由度探查",
+  "kind": "input-materials-only",
+  "mechanism": "平面刚体铰链滑轨约束联立求解，冗余约束与矛盾约束区分，拖动锁定件时展示最小冲突约束集",
+  "sample": "fixtures/sample.json"
+}
