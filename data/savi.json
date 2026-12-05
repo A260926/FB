@@ -1,0 +1,159 @@
+{
+  "id": "savi",
+  "title": "Savi 合成语言（课堂练习词库）",
+  "description": "供语言学课堂使用的虚构语言。表层词由前缀、一个词根、后缀构成，再经过有序音变规则。",
+  "maxAffixes": 3,
+  "alphabet": ["a", "e", "i", "o", "u", "p", "b", "t", "d", "k", "g", "m", "n", "s", "z", "r", "l", "v"],
+  "roots": [
+    { "id": "pan", "form": "pan", "gloss": "覆盖", "pos": "动词" },
+    { "id": "pam", "form": "pam", "gloss": "压", "pos": "动词" },
+    { "id": "tas", "form": "tas", "gloss": "坐", "pos": "动词" },
+    { "id": "ta", "form": "ta", "gloss": "做", "pos": "动词" },
+    { "id": "saku", "form": "saku", "gloss": "手", "pos": "名词" },
+    { "id": "mera", "form": "mera", "gloss": "看", "pos": "动词" },
+    { "id": "nala", "form": "nala", "gloss": "水", "pos": "名词" },
+    { "id": "ruma", "form": "ruma", "gloss": "家", "pos": "名词" },
+    { "id": "kita", "form": "kita", "gloss": "来", "pos": "动词" },
+    { "id": "tupu", "form": "tupu", "gloss": "石", "pos": "名词" },
+    { "id": "kapan", "form": "kapan", "gloss": "肩", "pos": "名词" },
+    { "id": "vesa", "form": "vesa", "gloss": "雨", "pos": "名词" },
+    { "id": "numi", "form": "numi", "gloss": "名字", "pos": "名词" },
+    { "id": "asa", "form": "asa", "gloss": "带", "pos": "动词" }
+  ],
+  "prefixes": [
+    { "id": "ka", "form": "ka", "gloss": "使役（使…）" },
+    { "id": "ma", "form": "ma", "gloss": "否定（不…）" },
+    { "id": "su", "form": "su", "gloss": "方向（向…）" },
+    { "id": "po", "form": "po", "gloss": "反复（再…）" }
+  ],
+  "suffixes": [
+    { "id": "ba", "form": "ba", "gloss": "宾格 ACC" },
+    { "id": "ni", "form": "ni", "gloss": "属格 GEN" },
+    { "id": "sa", "form": "sa", "gloss": "与格 DAT" },
+    { "id": "ku", "form": "ku", "gloss": "工具 INS" },
+    { "id": "ra", "form": "ra", "gloss": "复数 PL" },
+    { "id": "a", "form": "a", "gloss": "陈述 PRED" },
+    { "id": "pe", "form": "pe", "gloss": "方位 LOC" }
+  ],
+  "rules": [
+    {
+      "id": "r1",
+      "name": "鼻音同化（n → m / __ b）",
+      "find": "n+b",
+      "replace": "m+b",
+      "description": "词根末尾的 n 紧邻后缀开头的 b 时，跨词素边界同化为 m。"
+    },
+    {
+      "id": "r2",
+      "name": "鼻音同化（n → m / __ p）",
+      "find": "n+p",
+      "replace": "m+p",
+      "description": "词根末尾的 n 紧邻后缀开头的 p 时，跨词素边界同化为 m。"
+    },
+    {
+      "id": "r3",
+      "name": "跨边界浊化（s → z / __ b）",
+      "find": "s+b",
+      "replace": "z+b",
+      "description": "词根末尾的 s 紧邻后缀开头的 b 时，跨词素边界浊化为 z。"
+    },
+    {
+      "id": "r4",
+      "name": "元音合并（a + a → a）",
+      "find": "a+a",
+      "replace": "a",
+      "description": "相邻的两个 a 合并为一个。若发生在词素边界，删去第二个 a，后续字符的来源索引不变。"
+    }
+  ],
+  "practice": [
+    {
+      "kind": "cross-boundary",
+      "label": "跨边界鼻音同化",
+      "morphemes": ["pan", "ba"],
+      "expectedSurface": "pamba",
+      "note": "n 属于词根 pan，b 属于后缀 ba；r1 跨越词素边界改写 n。"
+    },
+    {
+      "kind": "cross-boundary",
+      "label": "跨边界浊化",
+      "morphemes": ["tas", "ba"],
+      "expectedSurface": "tazba",
+      "note": "词根末尾 s 与后缀开头 b 相邻，r3 将 s 改写为 z。"
+    },
+    {
+      "kind": "cross-boundary",
+      "label": "跨边界双规则链",
+      "morphemes": ["ka", "pan", "ba"],
+      "expectedSurface": "kapamba",
+      "note": "前缀 ka 后接 pan，再经 r1 与后缀 ba 同化；规则只改写根尾，不碰前缀。"
+    },
+    {
+      "kind": "deletion",
+      "label": "边界元音合并后的索引",
+      "morphemes": ["mera", "a", "ni"],
+      "expectedSurface": "merani",
+      "note": "r4 删去后缀 a 的一个 a；后缀 ni 的 n、i 仍指向 ni 的第 0、1 个字符。"
+    },
+    {
+      "kind": "deletion",
+      "label": "前缀元音合并",
+      "morphemes": ["ma", "asa"],
+      "expectedSurface": "masa",
+      "note": "前缀 ma 的 a 与词根 asa 的 a 在边界经 r4 合并；词根 asa 的 s、a 来源索引不变。"
+    },
+    {
+      "kind": "homograph",
+      "label": "同形异析：pamba",
+      "surface": "pamba",
+      "expectedAnalyses": [
+        ["pan", "ba"],
+        ["pam", "ba"],
+        ["pan", "ba", "a"],
+        ["pam", "ba", "a"]
+      ],
+      "note": "pan 经 r1 得 pamba；pam 直接加 ba 也得到 pamba；ba+a 再经 r4 合并同样得到 pamba。四条路径全部保留。"
+    },
+    {
+      "kind": "homograph",
+      "label": "同形异析：merani",
+      "surface": "merani",
+      "expectedAnalyses": [
+        ["mera", "ni"],
+        ["mera", "a", "ni"]
+      ],
+      "note": "mera+ni 直接成词；mera+a+ni 在边界经 r4 合并同样成词。"
+    },
+    {
+      "kind": "homograph",
+      "label": "同形异析：kapan",
+      "surface": "kapan",
+      "expectedAnalyses": [
+        ["kapan"],
+        ["ka", "pan"]
+      ],
+      "note": "kapan 既是词根，也可分析为前缀 ka + 词根 pan。"
+    },
+    {
+      "kind": "homograph",
+      "label": "同形异析：tasa",
+      "surface": "tasa",
+      "expectedAnalyses": [
+        ["ta", "sa"],
+        ["tas", "a"],
+        ["ta", "a", "sa"],
+        ["ta", "sa", "a"]
+      ],
+      "note": "不同词根与不同后缀组合同形；含 r4 合并产生的更长切分。"
+    },
+    {
+      "kind": "homograph",
+      "label": "同形异析：pampe",
+      "surface": "pampe",
+      "expectedAnalyses": [
+        ["pan", "pe"],
+        ["pam", "pe"]
+      ],
+      "note": "pan 经 r2 得 pampe；pam 直接加 pe 也得 pampe。pe 以 e 结尾，不会与后缀 a 合并。"
+    }
+  ]
+}

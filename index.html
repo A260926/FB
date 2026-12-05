@@ -1,1 +1,72 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Savi 形态分析练习 · 词素切分与音变</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="page-head">
+    <div>
+      <h1>Savi 形态分析练习</h1>
+      <p>从表层词分析词根与词缀组合，或从词素串生成表层形式。所有候选都使用同一套有序音变规则。</p>
+    </div>
+    <div class="scope-note">有限词库 · 最多 3 个词缀 · 本地 JavaScript，无外部服务</div>
+  </header>
+
+  <div id="error-bar" class="error-bar" role="alert"></div>
+
+  <main class="layout">
+    <section class="panel wide">
+      <h2>1. 词素编辑器 <span class="hint">点击词典条目加入，顺序为 前缀 → 词根 → 后缀</span></h2>
+      <div id="morpheme-list" class="morpheme-list"></div>
+      <div id="editor-warnings"></div>
+      <div class="editor-actions">
+        <label class="mini-field">词素串（用 + 连接）
+          <input id="morpheme-string" type="text" placeholder="例如 ka+pan+ba" spellcheck="false" />
+        </label>
+        <button id="string-to-editor-btn" type="button" class="ghost">词素串 → 编辑器</button>
+        <button id="editor-to-string-btn" type="button" class="ghost">编辑器 → 词素串</button>
+        <button id="clear-editor-btn" type="button" class="ghost danger">清空</button>
+      </div>
+      <div id="editor-status" class="editor-status"></div>
+      <div id="editor-guide" class="editor-guide"></div>
+      <div class="action-row">
+        <button id="generate-btn" type="button" class="primary">生成表层形式（逐规则单步）</button>
+        <button id="generate-to-analysis-btn" type="button" class="ghost">生成结果送入分析</button>
+      </div>
+      <div id="generation" class="generation"></div>
+    </section>
+
+    <section class="panel sidebar">
+      <h2>词典</h2>
+      <div id="dictionary" class="dictionary"></div>
+      <h2>有序音变规则 <span class="hint">+ 表示词素边界</span></h2>
+      <div id="rule-list" class="rule-list"></div>
+    </section>
+
+    <section class="panel wide">
+      <h2>2. 表层词分析 <span class="hint">独立搜索所有词素组合，保留全部分析</span></h2>
+      <div class="analysis-input-row">
+        <input id="analysis-input" type="text" placeholder="输入表层词，例如 pamba" spellcheck="false" autocomplete="off" />
+        <button id="analyze-btn" type="button" class="primary">分析</button>
+      </div>
+      <div id="analysis-result" class="analysis-result"><p class="empty">输入表层词后开始。</p></div>
+    </section>
+
+    <section class="panel sidebar">
+      <h2>课堂练习材料</h2>
+      <p class="hint">点击载入材料。同形异析材料填入分析框；跨边界与删除音材料填入编辑器。</p>
+      <div id="practice-list" class="practice-list"></div>
+      <div id="practice-note" class="practice-note"></div>
+    </section>
+  </main>
+
+  <footer class="page-foot">
+    <span>所有字符保留来源：每个表层字符都可追溯到原词素及其字符序号。</span>
+  </footer>
+
+  <script type="module" src="./ui.js"></script>
+</body>
+</html>

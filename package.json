@@ -1,0 +1,12 @@
+{
+  "name": "savi-morphology-practice",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Savi synthetic-language morphology analysis and generation practice page",
+  "scripts": {
+    "start": "node tools/preview.mjs",
+    "test": "node --test",
+    "check": "node tools/check-materials.mjs"
+  }
+}
