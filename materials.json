@@ -1,0 +1,7 @@
+{
+  "id": "case_e24322b2",
+  "title": "非线性动力学的分岔延拓操作台",
+  "kind": "input-materials-only",
+  "mechanism": "平衡点伪弧长延拓跨越折叠支路，Jacobian特征值判定稳定性，时间积分轨迹与平衡分支保留不同初值身份",
+  "sample": "fixtures/sample.json"
+}

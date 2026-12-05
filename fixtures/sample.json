@@ -1,0 +1,18 @@
+{
+  "system": "dx=mu-x*x;dy=-y",
+  "mu": 1,
+  "expectedEquilibria": [
+    [
+      1,
+      0
+    ],
+    [
+      -1,
+      0
+    ]
+  ],
+  "expectedStability": [
+    "stable",
+    "saddle"
+  ]
+}
