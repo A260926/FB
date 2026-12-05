@@ -1,0 +1,13 @@
+{
+  "name": "equilibrium-extent-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "化学平衡课堂的反应程度联动台：A+B⇌C 与 A+C⇌D 争用同一反应物的无量纲理想课堂模型",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "check": "node tools/check-materials.mjs",
+    "preview": "node tools/preview.mjs",
+    "dump-examples": "node tools/dump-examples.mjs"
+  }
+}
