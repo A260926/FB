@@ -3,7 +3,7 @@ import TouchSwipeMixin from '../src/base/TouchSwipeMixin.js';
 import ListBox from '../src/base/ListBox.js';
 import {setState,state,swipeStart,swipeLeft,swipeLeftTransitionEnd,ids,defaultState} from '../src/base/internal.js';
 class BaselineSwipe extends SwipeCommandsMixin(TouchSwipeMixin(ListBox)) {
- get [defaultState]() {return {...super[defaultState],swipeLeftFollowsThrough:true,swipeLeftRemovesItem:true};}
+ get [defaultState]() {return Object.assign({}, super[defaultState], {swipeLeftFollowsThrough:true,swipeLeftRemovesItem:true});}
  [swipeLeftTransitionEnd]() {this.completed=(this.completed||0)+1;}
 }
 customElements.define('baseline-swipe',BaselineSwipe);

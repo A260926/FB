@@ -141,6 +141,10 @@ export { default as SingleSelectAPIMixin } from "./base/SingleSelectAPIMixin.js"
 export { default as SlotContentMixin } from "./base/SlotContentMixin.js";
 export { default as SlotItemsMixin } from "./base/SlotItemsMixin.js";
 export { default as SwipeCommandsMixin } from "./base/SwipeCommandsMixin.js";
+export type {
+  SwipeCommandRequestDetail,
+  SwipeCommandRequestEvent,
+} from "./base/SwipeCommandsMixin.js";
 export { default as SwipeDirectionMixin } from "./base/SwipeDirectionMixin.js";
 export { default as TapCursorMixin } from "./base/TapCursorMixin.js";
 export { default as TimerCursorMixin } from "./base/TimerCursorMixin.js";
