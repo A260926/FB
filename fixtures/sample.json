@@ -1,0 +1,16 @@
+{
+  "claim": "c",
+  "supports": [
+    [
+      "e1",
+      "c"
+    ],
+    [
+      "e2",
+      "c"
+    ]
+  ],
+  "withdraw": "e1",
+  "stillValid": "e2",
+  "expected": "supported"
+}

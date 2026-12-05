@@ -1,0 +1,7 @@
+{
+  "id": "case_99821838",
+  "title": "辩论训练的举证责任移动图",
+  "kind": "input-materials-only",
+  "mechanism": "论证支撑与反驳分型，前提撤回按依赖传播未证状态，举证责任由规则节点转移而非简单可达性",
+  "sample": "fixtures/sample.json"
+}
