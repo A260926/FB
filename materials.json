@@ -1,0 +1,7 @@
+{
+  "id": "case_dedf416f",
+  "title": "混合策略均衡的支持集解释台",
+  "kind": "input-materials-only",
+  "mechanism": "双矩阵博弈支持集枚举与无差异约束联立，零概率候选按严格不等式检验，退化情形保留连续均衡集合",
+  "sample": "fixtures/sample.json"
+}

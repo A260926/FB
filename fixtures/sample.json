@@ -1,0 +1,30 @@
+{
+  "rowPayoff": [
+    [
+      1,
+      -1
+    ],
+    [
+      -1,
+      1
+    ]
+  ],
+  "columnPayoff": [
+    [
+      -1,
+      1
+    ],
+    [
+      1,
+      -1
+    ]
+  ],
+  "expectedRowProbabilities": [
+    "1/2",
+    "1/2"
+  ],
+  "expectedColumnProbabilities": [
+    "1/2",
+    "1/2"
+  ]
+}
