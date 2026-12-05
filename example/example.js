@@ -35,6 +35,31 @@ dragula([$('left-copy-1tomany'), $('right-copy-1tomany')], {
   }
 });
 
+// content layout editor: hold Alt mid-drag to copy, release Alt to move again
+var layoutOptions = {
+  copyOnAlt: false,
+  copySortSource: true
+};
+var layoutDrake = dragula([$('left-layout'), $('right-layout')], layoutOptions);
+var layoutToggle = $('layout-toggle');
+var layoutEffect = $('layout-effect');
+crossvent.add(layoutToggle, 'change', function () {
+  // the same options object is consulted on every drag, so this flips new drags
+  layoutOptions.copyOnAlt = layoutToggle.checked;
+  layoutEffect.textContent = layoutToggle.checked ? 'On: hold Alt while dragging to copy' : 'Off: move only';
+});
+layoutDrake.on('effectchange', function (effect, node) {
+  var label = node.textContent.trim();
+  if (effect === 'copy') {
+    layoutEffect.textContent = 'Effect: copy (new clone of ' + label + ')';
+  } else {
+    layoutEffect.textContent = 'Effect: move (original block ' + label + ')';
+  }
+});
+layoutDrake.on('dragend', function () {
+  layoutEffect.textContent = layoutOptions.copyOnAlt ? 'On: hold Alt while dragging to copy' : 'Off: move only';
+});
+
 dragula([sortable]);
 
 crossvent.add(sortable, 'click', clickHandler);

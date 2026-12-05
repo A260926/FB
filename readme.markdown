@@ -95,6 +95,7 @@ dragula(containers, {
   },
   direction: 'vertical',             // Y axis is considered when determining where an element would be dropped
   copy: false,                       // elements are moved by default, not copied
+  copyOnAlt: false,                  // hold Alt during a mouse drag to switch move to copy on the fly
   copySortSource: false,             // elements in copy-source containers can be reordered
   revertOnSpill: false,              // spilling will put the element back where it was dragged from, if this is true
   removeOnSpill: false,              // spilling will `.remove` the element, if this is true
@@ -174,6 +175,23 @@ copy: function (el, source) {
   return el.className === 'you-may-copy-us';
 }
 ```
+#### `options.copyOnAlt`
+
+When set to `true`, a **mouse** drag whose fixed [`copy`](#optionscopy) strategy resolved to `false` starts as a move and lets the user hold `Alt` at any time to copy instead, without dropping and grabbing again. Releasing `Alt` returns to moving the original. The current key state at release decides the result.
+
+- The option is off by default and only applies where the fixed `copy` strategy is `false`; fixed `copy` drags and touch drags keep their existing rules.
+- Switching to copy restores the original element to its start slot in the source and lets a fresh clone take over the preview. Switching back removes that clone and reattaches the same original node at the current preview position — its identity and event listeners are never replaced by a clone. If the original's next sibling was removed by the UI while dragging, it is appended at the end of the source instead; the source container itself is never rebuilt, so blocks inserted by the UI are kept.
+- A key press works even if the pointer doesn't move: `accepts` and the drop position are re-evaluated using the last pointer coordinates. Repeated `keydown` events while `Alt` is held only switch once, and there is always a single mirror and a single preview node.
+- Grabbing while `Alt` is already held starts the drag in copy mode. `drake.start(item)` starts as a move and can still be toggled with `Alt`.
+- An `effectchange` event is emitted only when the effect actually changes. The mirror gets a `gu-mirror-move` or `gu-mirror-copy` class so you can show a move/copy hint. Window blur, `cancel(true)`, or `destroy()` during one of these drags restores the original and discards the temporary clone.
+
+```js
+dragula([left, right], { copyOnAlt: true });
+drake.on('effectchange', function (effect, node, source) {
+  // effect is 'move' or 'copy'; node is the element now previewing that effect
+});
+```
+
 #### `options.copySortSource`
 
 If `copy` is set to `true` _(or a method that returns `true`)_ and `copySortSource` is `true` as well, users will be able to sort elements in `copy`-source containers.
@@ -273,6 +291,7 @@ Event Name | Listener Arguments               | Event Description
 `over`     | `el, container, source`          | `el` is over `container`, and originally came from `source`
 `out`      | `el, container, source`          | `el` was dragged out of `container` or dropped, and originally came from `source`
 `cloned`   | `clone, original, type`          | DOM element `original` was cloned as `clone`, of `type` _(`'mirror'` or `'copy'`)_. Fired for mirror images and when `copy: true`
+`effectchange` | `effect, node, source`       | With [`copyOnAlt`](#optionscopyonalt), fired only when the live drag effect switches between `'move'` and `'copy'`. `node` is the element now responsible for the preview — the original for a move, the fresh clone for a copy
 
 #### `drake.canMove(item)`
 

@@ -163,6 +163,36 @@ dragula([document.getElementById(left), document.getElementById(right)], {
     </pre>
   </div>
   <div class='parent'>
+    <label for='hy'>Content layout editor: flip the switch, then hold <kbd>Alt</kbd> mid-drag to copy a block without dropping it. Release <kbd>Alt</kbd> to go back to moving the original.</label>
+    <div class='wrapper'>
+      <div id='left-layout' class='container layout'>
+        <div>Hero block</div>
+        <div>Body paragraph</div>
+        <div>Image gallery</div>
+      </div>
+      <div id='right-layout' class='container layout'>
+        <div>Quote card</div>
+        <div>Divider</div>
+      </div>
+    </div>
+    <div class='layout-controls'>
+      <label class='switch-line'><input type='checkbox' id='layout-toggle'> Enable <code>copyOnAlt</code></label>
+      <span id='layout-effect' class='layout-effect'>Off: move only</span>
+    </div>
+    <pre>
+      <code>
+var options = { copyOnAlt: false, copySortSource: true };
+var drake = dragula([left, right], options);
+toggle.addEventListener('change', function () {
+  options.copyOnAlt = toggle.checked;
+});
+drake.on('effectchange', function (effect, node, source) {
+  // effect is 'move' or 'copy'; node is the block now previewing that effect
+});
+      </code>
+    </pre>
+  </div>
+  <div class='parent'>
     <label for='hy'>Drag handles float your cruise?</label>
     <div class='wrapper'>
       <div id='left-lovehandles' class='container'>

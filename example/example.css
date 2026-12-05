@@ -220,3 +220,41 @@ button:hover {
   margin-top: -8px;
   line-height: 16px;
 }
+
+kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  font-family: Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: #942A57;
+  background-color: #ecf0f1;
+  border-radius: 3px;
+}
+
+.layout-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+  padding: 10px;
+  background-color: rgba(0, 0, 0, 0.2);
+}
+
+.layout-controls .switch-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  cursor: pointer;
+}
+
+.layout-controls input {
+  display: inline-block;
+  width: auto;
+  margin: 0;
+}
+
+.layout-effect {
+  font-size: 14px;
+  font-style: italic;
+}

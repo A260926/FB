@@ -25,6 +25,10 @@ function dragula (initialContainers, options) {
   var _renderTimer; // timer for setTimeout renderMirrorImage
   var _lastDropTarget = null; // last container item was over
   var _grabbed; // holds mousedown context until first mousemove
+  var _copyOnAlt; // dynamic move/copy mode is active for this drag
+  var _alt; // alt key is currently held
+  var _lastX; // last known pointer clientX
+  var _lastY; // last known pointer clientY
 
   var o = options || {};
   if (o.moves === void 0) { o.moves = always; }
@@ -33,6 +37,7 @@ function dragula (initialContainers, options) {
   if (o.containers === void 0) { o.containers = initialContainers || []; }
   if (o.isContainer === void 0) { o.isContainer = never; }
   if (o.copy === void 0) { o.copy = false; }
+  if (o.copyOnAlt === void 0) { o.copyOnAlt = false; }
   if (o.copySortSource === void 0) { o.copySortSource = false; }
   if (o.revertOnSpill === void 0) { o.revertOnSpill = false; }
   if (o.removeOnSpill === void 0) { o.removeOnSpill = false; }
@@ -67,6 +72,9 @@ function dragula (initialContainers, options) {
     var op = remove ? 'remove' : 'add';
     touchy(documentElement, op, 'mousedown', grab);
     touchy(documentElement, op, 'mouseup', release);
+    crossvent[op](global, 'keydown', altDown);
+    crossvent[op](global, 'keyup', altUp);
+    crossvent[op](global, 'blur', blurCancel);
   }
 
   function eventualMovements (remove) {
@@ -82,6 +90,10 @@ function dragula (initialContainers, options) {
 
   function destroy () {
     events(true);
+    if (_copyOnAlt && drake.dragging) {
+      cancel(true);
+      return;
+    }
     release({});
   }
 
@@ -104,6 +116,7 @@ function dragula (initialContainers, options) {
     if (!context) {
       return;
     }
+    context.mouse = isMouseEvent(e);
     _grabbed = context;
     eventualMovements();
     if (e.type === 'mousedown') {
@@ -144,6 +157,16 @@ function dragula (initialContainers, options) {
     movements();
     end();
     start(grabbed);
+
+    if (_copyOnAlt) {
+      _lastX = getCoord('clientX', e) || 0;
+      _lastY = getCoord('clientY', e) || 0;
+      _alt = !!e.altKey;
+      if (_alt) {
+        beginDynamicCopy();
+      }
+      updateMirrorEffect();
+    }
 
     var offset = getOffset(_item);
     _offsetX = getCoord('pageX', e) - offset.left;
@@ -202,6 +225,13 @@ function dragula (initialContainers, options) {
   }
 
   function start (context) {
+    // dynamic alt copy only applies where the fixed copy strategy resolved to false;
+    // touch grabs keep their old rules, manual .start() is treated as a mouse drag
+    _copyOnAlt = o.copyOnAlt === true &&
+      isCopy(context.item, context.source) === false &&
+      context.mouse !== false;
+    _alt = false;
+
     if (isCopy(context.item, context.source)) {
       _copy = context.item.cloneNode(true);
       drake.emit('cloned', _copy, context.item, 'copy');
@@ -224,6 +254,10 @@ function dragula (initialContainers, options) {
       return;
     }
     var item = _copy || _item;
+    if (_copyOnAlt) {
+      settleDynamic(getParent(item), item);
+      return;
+    }
     drop(item, getParent(item));
   }
 
@@ -244,6 +278,10 @@ function dragula (initialContainers, options) {
     var clientY = getCoord('clientY', e) || 0;
     var elementBehindCursor = getElementBehindPoint(_mirror, clientX, clientY);
     var dropTarget = findDropTarget(elementBehindCursor, clientX, clientY);
+    if (_copyOnAlt) {
+      settleDynamic(dropTarget, item);
+      return;
+    }
     if (dropTarget && ((_copy && o.copySortSource) || (!_copy || dropTarget !== _source))) {
       drop(item, dropTarget);
     } else if (o.removeOnSpill) {
@@ -251,6 +289,44 @@ function dragula (initialContainers, options) {
     } else {
       cancel();
     }
+  }
+
+  function settleDynamic (dropTarget, item) {
+    if (_copy) {
+      if (dropTarget === _source) {
+        if (o.copySortSource) {
+          commitDynamicSourceCopy(item);
+        } else {
+          // copies never commit into their own source unless copySortSource opts in
+          cancel(true);
+        }
+      } else if (dropTarget) {
+        drop(item, dropTarget);
+      } else if (o.removeOnSpill) {
+        remove();
+      } else {
+        // nowhere valid to land: discard the clone and put the original back home
+        cancel(true);
+      }
+      return;
+    }
+    if (dropTarget) {
+      drop(item, dropTarget);
+    } else if (o.removeOnSpill) {
+      remove();
+    } else {
+      cancel();
+    }
+  }
+
+  function commitDynamicSourceCopy (item) {
+    // the original stays at its restored start position, the clone is committed
+    if (getParent(item) !== _source) {
+      var reference = _currentSibling && getParent(_currentSibling) === _source ? _currentSibling : null;
+      _source.insertBefore(item, reference);
+    }
+    drake.emit('drop', item, _source, _source, _currentSibling);
+    cleanup();
   }
 
   function drop (item, target) {
@@ -275,6 +351,10 @@ function dragula (initialContainers, options) {
     if (parent) {
       parent.removeChild(item);
     }
+    if (_copyOnAlt && _copy) {
+      // dropping the clone must never take the original along with it
+      ensureOriginalHome();
+    }
     drake.emit(_copy ? 'cancel' : 'remove', item, parent, _source);
     cleanup();
   }
@@ -287,6 +367,10 @@ function dragula (initialContainers, options) {
     var item = _copy || _item;
     var parent = getParent(item);
     var initial = isInitialPlacement(parent);
+    if (_copyOnAlt) {
+      cancelDynamic(reverts, item, parent, initial);
+      return;
+    }
     if (initial === false && reverts) {
       if (_copy) {
         if (parent) {
@@ -297,6 +381,24 @@ function dragula (initialContainers, options) {
       }
     }
     if (initial || reverts) {
+      drake.emit('cancel', item, _source, _source);
+    } else {
+      drake.emit('drop', item, parent, _source, _currentSibling);
+    }
+    cleanup();
+  }
+
+  function cancelDynamic (reverts, item, parent, initial) {
+    if (_copy) {
+      if (parent) {
+        parent.removeChild(_copy);
+      }
+      ensureOriginalHome();
+      drake.emit('cancel', item, _source, _source);
+    } else if (reverts) {
+      restoreOriginal();
+      drake.emit('cancel', item, _source, _source);
+    } else if (initial) {
       drake.emit('cancel', item, _source, _source);
     } else {
       drake.emit('drop', item, parent, _source, _currentSibling);
@@ -320,6 +422,9 @@ function dragula (initialContainers, options) {
     }
     drake.emit('dragend', item);
     _source = _item = _copy = _initialSibling = _currentSibling = _renderTimer = _lastDropTarget = null;
+    _copyOnAlt = false;
+    _alt = false;
+    _lastX = _lastY = 0;
   }
 
   function isInitialPlacement (target, s) {
@@ -365,6 +470,10 @@ function dragula (initialContainers, options) {
 
     var clientX = getCoord('clientX', e) || 0;
     var clientY = getCoord('clientY', e) || 0;
+    if (_copyOnAlt) {
+      _lastX = clientX;
+      _lastY = clientY;
+    }
     var x = clientX - _offsetX;
     var y = clientY - _offsetY;
 
@@ -414,6 +523,107 @@ function dragula (initialContainers, options) {
     function out () { if (_lastDropTarget) { moved('out'); } }
   }
 
+  function altDown (e) {
+    if (!drake.dragging || !_copyOnAlt || !e.altKey) {
+      return;
+    }
+    if (_alt) {
+      return; // repeated keydown must not clone the item again
+    }
+    _alt = true;
+    beginDynamicCopy();
+    rePreviewAtLastPointer();
+  }
+
+  function altUp (e) {
+    if (!drake.dragging || !_copyOnAlt || e.altKey) {
+      return;
+    }
+    if (!_alt) {
+      return;
+    }
+    _alt = false;
+    endDynamicCopy();
+    rePreviewAtLastPointer();
+  }
+
+  function blurCancel () {
+    if (!drake.dragging || !_copyOnAlt) {
+      return;
+    }
+    cancel(true);
+  }
+
+  function beginDynamicCopy () {
+    if (_copy) {
+      return;
+    }
+    var copy = _item.cloneNode(true);
+    _copy = copy;
+    drake.emit('cloned', copy, _item, 'copy');
+    restoreOriginal();
+    classes.rm(_item, 'gu-transit');
+    classes.add(copy, 'gu-transit');
+    updateMirrorEffect();
+    drake.emit('effectchange', 'copy', copy, _source);
+  }
+
+  function endDynamicCopy () {
+    var copy = _copy;
+    if (!copy) {
+      return;
+    }
+    var parent = getParent(copy);
+    if (parent) {
+      parent.removeChild(copy);
+    }
+    _copy = null;
+    classes.rm(copy, 'gu-transit');
+    classes.add(_item, 'gu-transit');
+    updateMirrorEffect();
+    drake.emit('effectchange', 'move', _item, _source);
+  }
+
+  function rePreviewAtLastPointer () {
+    if (!_mirror) {
+      return;
+    }
+    updateMirrorEffect();
+    // the pointer may not have moved at all: re-run accepts and placement
+    // against the last known pointer coordinates
+    drag({ clientX: _lastX, clientY: _lastY, preventDefault: noop });
+  }
+
+  function restoreOriginal () {
+    var parent = getParent(_item);
+    if (parent) {
+      parent.removeChild(_item);
+    }
+    if (_initialSibling && getParent(_initialSibling) === _source) {
+      _source.insertBefore(_item, _initialSibling);
+    } else {
+      // anchor gone (UI deleted it): keep every UI-inserted block, append at the end
+      _source.appendChild(_item);
+    }
+  }
+
+  function ensureOriginalHome () {
+    if (getParent(_item) !== _source) {
+      restoreOriginal();
+    }
+  }
+
+  function updateMirrorEffect () {
+    // the move/copy hint only exists in dynamic alt mode; fixed strategies
+    // keep the bare gu-mirror class so legacy styling and tests are untouched
+    if (!_mirror || !_copyOnAlt) {
+      return;
+    }
+    classes.rm(_mirror, 'gu-mirror-move');
+    classes.rm(_mirror, 'gu-mirror-copy');
+    classes.add(_mirror, _copy ? 'gu-mirror-copy' : 'gu-mirror-move');
+  }
+
   function spillOver (el) {
     classes.rm(el, 'gu-hide');
   }
@@ -433,6 +643,7 @@ function dragula (initialContainers, options) {
     classes.rm(_mirror, 'gu-transit');
     classes.add(_mirror, 'gu-mirror');
     o.mirrorContainer.appendChild(_mirror);
+    updateMirrorEffect();
     touchy(documentElement, 'add', 'mousemove', drag);
     classes.add(o.mirrorContainer, 'gu-unselectable');
     drake.emit('cloned', _mirror, _item, 'mirror');
@@ -494,6 +705,13 @@ function dragula (initialContainers, options) {
     return typeof o.copy === 'boolean' ? o.copy : o.copy(item, container);
   }
 }
+
+function isMouseEvent (e) {
+  // MSPointerEvent.MSPOINTER_TYPE_MOUSE is 3
+  return e.type === 'mousedown' || e.pointerType === 'mouse' || e.pointerType === 3;
+}
+
+function noop () {}
 
 function touchy (el, op, type, fn) {
   var touch = {
