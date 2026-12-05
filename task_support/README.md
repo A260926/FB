@@ -1,0 +1,2 @@
+Use bash task_support/run.sh baseline for the existing production renderer. The included Linear headers are sufficient for standard C++17 compilation; no system FFT backend or dependency download is used.
+The target command compiles tests/stems.cpp with the group registry, then runs a separate API consumer and examples/stems.cpp. The example receives an output directory and must create four fresh interleaved double PCM files with two channels each. Generated files are placed in .task-build.
