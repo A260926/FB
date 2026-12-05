@@ -1,0 +1,2883 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>口腔动作教学板 · 离线镜像练习</title>
+<style>
+:root {
+  --bg: #f6f4ef;
+  --panel: #ffffff;
+  --ink: #1d2733;
+  --muted: #66758a;
+  --line: #e3e0d8;
+  --accent: #2f5bd0;
+  --accent-soft: #e8eefc;
+  --warn: #b7791f;
+  --warn-soft: #fdf3dd;
+  --danger: #b42318;
+  --danger-soft: #fde8e6;
+  --ok: #20744a;
+  --ok-soft: #e7f4ec;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(20, 30, 45, .06), 0 8px 24px rgba(20, 30, 45, .06);
+  font-synthesis: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.app { max-width: 1440px; margin: 0 auto; padding: 18px 22px 46px; }
+
+/* ---------- header ---------- */
+.masthead {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 22px; padding: 14px 4px 20px; flex-wrap: wrap;
+}
+.brand h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
+.brand .sub { margin: 6px 0 0; color: var(--muted); font-size: 14px; max-width: 640px; }
+.scope-note {
+  display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
+}
+.scope-note span {
+  background: #ece9e1; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: #5b5546;
+}
+.hdr-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.save-status { font-size: 12.5px; color: var(--muted); min-width: 120px; text-align: right; }
+.save-status--ok { color: var(--ok); }
+.save-status--error { color: var(--danger); }
+
+/* ---------- shared buttons ---------- */
+.btn {
+  border: 1px solid var(--line); background: #fff; border-radius: 10px;
+  padding: 9px 14px; font-size: 14px; box-shadow: 0 1px 1px rgba(20,30,45,.04);
+  transition: background .15s ease, border-color .15s ease, transform .08s ease;
+}
+.btn:hover { background: #fbfaf6; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn--primary:hover { background: #264fb9; }
+.btn--ghost { background: transparent; }
+.btn--danger { border-color: #e7b4ae; color: var(--danger); background: #fff; }
+.btn--sm { padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
+.btn.is-active { background: var(--accent-soft); border-color: #a5bcf0; color: #1d3fa8; font-weight: 600; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: #fff; }
+.segmented .btn { border: 0; border-radius: 0; box-shadow: none; }
+.segmented .btn + .btn { border-left: 1px solid var(--line); }
+.segmented .btn.is-active { background: var(--accent-soft); }
+
+/* ---------- layout ---------- */
+.layout {
+  display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(360px, 1fr);
+  gap: 18px; align-items: start;
+}
+@media (max-width: 1080px) { .layout { grid-template-columns: 1fr; } }
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); overflow: hidden;
+}
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 13px 16px; border-bottom: 1px solid var(--line); background: #fffdf8;
+}
+.panel-head h2 { margin: 0; font-size: 15px; letter-spacing: .01em; }
+.panel-head .hint { font-size: 12.5px; color: var(--muted); }
+.panel-body { padding: 14px 16px; }
+
+/* ---------- stage ---------- */
+.stage-wrap { position: relative; background: linear-gradient(180deg,#fffdf8,#f9f6ee); }
+.stage-topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px 8px; flex-wrap: wrap;
+}
+.view-banner { font-size: 12.5px; color: #5d6472; }
+.badge { display: inline-block; font-size: 12px; padding: 4px 9px; border-radius: 999px; background: #eef1f6; color: #38445a; }
+.badge--paused { background: var(--warn-soft); color: #84570d; border: 1px solid #f0d9a6; }
+.badge--playing { background: var(--accent-soft); color: #1d3fa8; border: 1px solid #bfd0f6; }
+#stage { position: relative; margin: 0 8px; border-radius: 12px; }
+#stage svg { width: 100%; height: auto; display: block; }
+.stage-controls {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 10px 16px 14px; border-top: 1px solid var(--line);
+}
+.control-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.control-tab {
+  display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--line);
+  background: #fff; border-radius: 999px; padding: 5px 11px 5px 7px; font-size: 12.5px;
+}
+.control-tab .swatch { width: 10px; height: 10px; border-radius: 50%; }
+.control-tab.is-active { box-shadow: 0 0 0 3px rgba(47,91,208,.14); font-weight: 600; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+.blocked-note {
+  margin: 0 16px 14px; padding: 10px 12px; border-radius: 10px;
+  background: #f5f3ec; border: 1px solid #e6e1d4; font-size: 12.5px; color: #5b5546;
+  min-height: 38px;
+}
+.blocked-note.is-blocked { background: var(--danger-soft); border-color: #f2c6c0; color: #8a3226; }
+
+/* ---------- playback ---------- */
+.playback-bar { border-top: 1px solid var(--line); padding: 13px 16px 15px; background: #fffdf8; }
+.playback-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.playback-row .step-info { font-size: 13px; color: #3b4960; min-height: 18px; flex: 1; min-width: 180px; }
+.play-controls { display: flex; gap: 6px; align-items: center; }
+.playhead-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+input[type="range"] { flex: 1; accent-color: var(--accent); height: 22px; }
+.playhead-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.speed-wrap { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.speed-wrap input { width: 92px; flex: none; }
+
+/* ---------- side panels ---------- */
+.side { display: flex; flex-direction: column; gap: 18px; }
+.pose-list, .branch-list, .segment-list { list-style: none; margin: 0; padding: 0; }
+.pose-row { border-bottom: 1px solid #f0ede5; }
+.pose-row:last-child { border-bottom: 0; }
+.pose-select {
+  display: flex; width: 100%; align-items: flex-start; gap: 10px; text-align: left;
+  background: transparent; border: 0; padding: 11px 14px;
+}
+.pose-row.is-active { background: var(--accent-soft); }
+.pose-select:hover { background: #faf8f2; }
+.pose-index {
+  width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: #ece7dc; color: #6b604d; font-size: 12px; font-weight: 700; margin-top: 2px;
+}
+.pose-row.is-active .pose-index { background: #c9d8f8; color: #1d3fa8; }
+.pose-main { min-width: 0; flex: 1; }
+.pose-label { display: block; font-weight: 600; font-size: 13.5px; }
+.pose-coords { display: block; color: var(--muted); font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; }
+.pose-flags { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.flag { font-size: 11px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--danger-soft); color: var(--danger); font-weight: 700; }
+.seg-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.seg-dot.seg--ok { background: #34a56f; }
+.seg-dot.seg--range { background: #e0a11c; }
+.seg-dot.seg--palate { background: #d2435e; }
+.seg-note { padding: 0 14px 11px 48px; font-size: 11.5px; line-height: 1.45; color: #6d6657; }
+.seg-note.seg--ok { color: #4c7a61; }
+.seg-note.seg--range, .seg-note.seg--palate { color: #9a4a35; }
+
+.branch-row { border-bottom: 1px solid #f0ede5; }
+.branch-row:last-child { border-bottom: 0; }
+.branch-row.is-active { background: #f0effa; }
+.branch-select { display: flex; width: 100%; gap: 10px; align-items: flex-start; text-align: left; background: transparent; border: 0; padding: 11px 14px; }
+.branch-select:hover { background: #faf8f2; }
+.branch-index { flex: none; min-width: 28px; padding: 2px 6px; border-radius: 6px; background: #efeaf8; color: #5f4a9c; font-size: 11px; font-weight: 700; text-align: center; }
+.branch-main { min-width: 0; flex: 1; }
+.branch-label { display: block; font-size: 13px; font-weight: 600; }
+.branch-meta { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+.empty { color: var(--muted); font-size: 12.5px; margin: 4px 0; line-height: 1.6; }
+.empty code { background: #f1eee6; padding: 1px 5px; border-radius: 4px; }
+
+/* ---------- segments ---------- */
+.seg-alert {
+  margin: 0 16px 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft);
+  border: 1px solid #eed9a8; color: #7a5207; font-size: 12.5px; display: none;
+}
+.segment {
+  border: 1px solid #ece8de; border-radius: 11px; margin: 0 14px 10px; padding: 10px 12px;
+  background: #fff; cursor: pointer;
+}
+.segment:hover { border-color: #d9d2c2; }
+.segment--ok { border-left: 4px solid #34a56f; }
+.segment--range { border-left: 4px solid #e0a11c; background: #fffdf5; }
+.segment--palate { border-left: 4px solid #d2435e; background: #fff8f7; }
+.segment-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg-index { font-size: 11px; color: #8b8170; background: #f3efe5; border-radius: 5px; padding: 1px 6px; }
+.seg-title { font-size: 13px; font-weight: 600; flex: 1; min-width: 120px; }
+.seg-title .arrow { color: #a49a86; font-weight: 400; margin: 0 2px; }
+.seg-status { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.segment--ok .seg-status { background: var(--ok-soft); color: var(--ok); }
+.segment--range .seg-status { background: var(--warn-soft); color: var(--warn); }
+.segment--palate .seg-status { background: var(--danger-soft); color: var(--danger); }
+.seg-tag { font-size: 10.5px; background: #efeaf8; color: #5f4a9c; border-radius: 999px; padding: 1px 7px; }
+.seg-problems { margin: 8px 0 0; padding-left: 18px; font-size: 11.5px; color: #6f4b3e; }
+.seg-problems li { margin: 2px 0; }
+.segment-list { padding-top: 12px; }
+
+/* ---------- detail ---------- */
+#pose-detail h3 { margin: 0 0 6px; font-size: 16px; }
+#pose-detail h4 { margin: 16px 0 6px; font-size: 12.5px; color: var(--muted); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.tag { font-size: 10.5px; background: #efeaf8; color: #5f4a9c; border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+.student-notes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.student-notes > div { background: #fbfaf5; border: 1px solid #ece7da; border-radius: 10px; padding: 9px 11px; }
+.note-side { font-size: 11px; color: #7c7463; font-weight: 700; letter-spacing: .04em; }
+.student-notes p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; }
+.view-note-line { font-size: 11.5px; color: var(--muted); margin: 9px 0 0; }
+.coord-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.coord-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #ece8de; }
+.coord-table td { padding: 5px 6px; border-bottom: 1px solid #f2eee5; vertical-align: top; }
+.coord-table tr.is-selected td { background: #f4f7fe; }
+.coord-table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #38445a; white-space: nowrap; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.detail-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.pose-editor { display: grid; gap: 8px; margin: 4px 0 12px; }
+.pose-editor label { display: grid; gap: 4px; font-size: 11.5px; color: #7c7463; font-weight: 600; }
+.pose-editor input {
+  border: 1px solid #ddd7c9; border-radius: 8px; padding: 7px 9px; font-size: 12.5px;
+  background: #fff; color: #243447; font-weight: 400;
+}
+.pose-editor input:focus { outline: 2px solid #bfd0f6; border-color: #a5bcf0; }
+.danger-ghost { border: 1px solid #e7b4ae; color: var(--danger); background: transparent; border-radius: 8px; padding: 6px 11px; font-size: 12px; }
+.danger-ghost:disabled { opacity: .35; cursor: not-allowed; }
+.coords { background: #f7f5ee; border-radius: 8px; padding: 8px 10px; font: 11.5px/1.6 ui-monospace, monospace; color: #46536b; margin: 8px 0 0; white-space: pre-wrap; }
+
+/* ---------- diagnostics ---------- */
+#diagnostics { font-size: 12.5px; }
+.ok-line { color: var(--ok); margin: 0; line-height: 1.5; }
+.err-line { color: #8a3226; margin: 0 0 6px; line-height: 1.5; }
+
+/* ---------- toast ---------- */
+#toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 16px);
+  background: #1d2733; color: #fff; padding: 10px 16px; border-radius: 999px;
+  font-size: 13px; box-shadow: 0 8px 30px rgba(20,30,45,.28); opacity: 0; pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease; z-index: 50; max-width: 92vw;
+}
+#toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- help ---------- */
+details.help { margin-top: 18px; }
+details.help summary { cursor: pointer; font-size: 13px; color: #46536b; padding: 4px 2px; }
+details.help .help-body { font-size: 12.5px; color: #525f74; background: #fffdf8; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-top: 8px; line-height: 1.7; }
+details.help .help-body h4 { margin: 10px 0 4px; color: #344054; }
+details.help .help-body ul { margin: 0; padding-left: 20px; }
+.file-import { display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="masthead">
+    <div class="brand">
+      <h1>口腔动作教学板</h1>
+      <p class="sub">在侧剖面上设置舌尖、舌背、上下唇与下颌，把姿态排成练习；可切换正面镜像视图，逐步播放姿态过渡。仅呈现几何动作，不做诊断，不使用摄像头。</p>
+      <div class="scope-note">
+        <span>离线运行</span><span>无摄像头</span><span>不做诊断</span><span>数据保存在本机</span>
+      </div>
+    </div>
+    <div class="hdr-actions">
+      <span id="save-status" class="save-status">尚未保存</span>
+      <button class="btn" id="btn-save" title="保存到浏览器本地存储">保存</button>
+      <button class="btn" id="btn-export">导出 JSON</button>
+      <button class="btn" id="btn-import">导入 JSON</button>
+      <input class="file-import" id="file-import" type="file" accept="application/json,.json">
+      <button class="btn btn--ghost" id="btn-reset">重置示例</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ======= 左：舞台 ======= -->
+    <section class="panel stage-panel">
+      <div class="panel-head">
+        <h2>侧面解剖 / 正面镜像</h2>
+        <div class="segmented" role="group" aria-label="视图切换">
+          <button class="btn" id="btn-view-side">侧面解剖</button>
+          <button class="btn" id="btn-view-front">正面镜像</button>
+        </div>
+        <button class="btn" id="btn-mirror">镜像：开</button>
+      </div>
+
+      <div class="stage-topbar">
+        <span class="view-banner" id="view-banner"></span>
+        <span id="stage-badge"></span>
+      </div>
+
+      <div class="stage-wrap">
+        <div id="stage" aria-live="polite"></div>
+      </div>
+
+      <div class="stage-controls">
+        <div class="control-tabs" id="control-tabs" role="group" aria-label="当前控制点">
+          <button class="control-tab" data-control="tongueTip"><i class="swatch" style="background:#d2435e"></i>舌尖</button>
+          <button class="control-tab" data-control="tongueDorsum"><i class="swatch" style="background:#e07b41"></i>舌背</button>
+          <button class="control-tab" data-control="upperLip"><i class="swatch" style="background:#7b5bd6"></i>上唇</button>
+          <button class="control-tab" data-control="lowerLip"><i class="swatch" style="background:#2f9e8f"></i>下唇</button>
+          <button class="control-tab" data-control="jaw"><i class="swatch" style="background:#4d6bd8"></i>下颌</button>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><i style="background:#34a56f"></i>平滑</span>
+          <span><i style="background:#e0a11c"></i>触界</span>
+          <span><i style="background:#d2435e"></i>穿腭阻断</span>
+        </div>
+      </div>
+
+      <p class="blocked-note" id="blocked-note"></p>
+
+      <div class="playback-bar">
+        <div class="playback-row">
+          <div class="play-controls">
+            <button class="btn btn--sm" id="btn-step-prev" title="上一个姿态">◀ 上一步</button>
+            <button class="btn btn--sm btn--primary" id="btn-play">▶ 播放</button>
+            <button class="btn btn--sm" id="btn-step-next" title="下一个姿态">下一步 ▶</button>
+            <button class="btn btn--sm" id="btn-pause">暂停</button>
+            <button class="btn btn--sm" id="btn-pause-mid" title="在两姿态之间的当前位置暂停，随后拖动控制点会创建分支">在当前位置暂停</button>
+            <button class="btn btn--sm" id="btn-clear-pause">退出暂停</button>
+          </div>
+          <div class="speed-wrap">
+            <span>速度</span>
+            <input id="speed" type="range" min="0.5" max="2.5" step="0.1" value="1">
+            <span id="speed-val">1.0×</span>
+          </div>
+        </div>
+        <div class="playhead-row">
+          <span class="playhead-label">逐步进度</span>
+          <input id="playhead" type="range" min="0" max="2" step="0.01" value="0" aria-label="播放进度">
+          <span class="playhead-label">0 → 末姿态</span>
+          <label class="speed-wrap"><input id="include-branches" type="checkbox" checked style="width:auto"> 播放包含分支</label>
+        </div>
+        <p class="step-info" id="step-info" style="margin:8px 0 0;font-size:12.5px;color:#3b4960"></p>
+      </div>
+    </section>
+
+    <!-- ======= 右：编辑与检查 ======= -->
+    <aside class="side">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>姿态列表</h2>
+          <div class="hdr-actions">
+            <button class="btn btn--sm" id="btn-add-empty" title="在末尾新建空白姿态">＋ 新建姿态</button>
+            <button class="btn btn--sm" id="btn-add-pose" title="基于当前姿态新建并插入其后">＋ 复制姿态</button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <ul class="pose-list" id="pose-list"></ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>过渡检查</h2>
+          <span class="hint">触界或穿腭的段会标出</span>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <div class="seg-alert" id="seg-alert"></div>
+          <ol class="segment-list" id="segment-list"></ol>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>分支</h2>
+          <span class="hint">暂停中拖动生成，不改原姿态</span>
+        </div>
+        <div class="panel-body">
+          <ul class="branch-list" id="branch-list"></ul>
+          <button class="btn btn--sm danger-ghost" id="btn-delete-branch">删除选中分支</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>姿态详情</h2>
+        </div>
+        <div class="panel-body" id="pose-detail"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>坐标检查</h2>
+        </div>
+        <div class="panel-body" id="diagnostics"></div>
+      </div>
+    </aside>
+  </main>
+
+  <details class="help">
+    <summary>使用说明与设计约束</summary>
+    <div class="help-body">
+      <h4>操作</h4>
+      <ul>
+        <li>在侧面视图中拖动彩色控制点，分别调整舌尖、舌背、上唇、下唇与下颌。</li>
+        <li>用顶部「正面镜像 / 侧面解剖」切换视图；镜像只翻转显示与指示方向，保存的舌位不变。</li>
+        <li>拖动「逐步进度」滑块或用上一步/下一步查看相邻姿态的插值。</li>
+        <li>把进度拖到两姿态之间，点「在当前位置暂停」，再拖动任一控制点：会生成新分支，原练习姿态保持不变。</li>
+      </ul>
+      <h4>约束与提示</h4>
+      <ul>
+        <li>每个控制点有自己的局部活动范围。插值会逐点采样；直线路径触到范围上界时，该段标为「不能平滑过渡」。</li>
+        <li>舌尖与舌背有独立的局部活动上界；任何绘制或保存都不会进入硬腭保护区，因此舌尖不会穿过硬腭。</li>
+        <li>保存/导出包含原始姿态、分支及其父子关系；重新打开会恢复全部内容。</li>
+        <li>本工具只演示几何动作，不进行发音诊断，也不从摄像头评分。</li>
+      </ul>
+    </div>
+  </details>
+</div>
+
+<div id="toast" role="status"></div>
+<script>
+(() => {
+'use strict';
+/* ===== src/model.js ===== */
+/* 口腔动作教学板 — 数据与几何模型
+ *
+ * 坐标约定（保存为"解剖坐标"，与视图无关）：
+ *   x: 0 = 口腔最前方（唇侧），1 = 口腔最后方（咽侧）
+ *   y: 0 = 口腔顶部（硬腭侧），1 = 口腔底部（舌下/下颌床）
+ *
+ * 每个控制点有自己的局部活动范围（矩形 + 舌部的"上界台阶"）。
+ * 台阶上界使活动区域非凸：从齿背高位直接滑到腭后低位时，
+ * 直线插值会撞上上界，于是这一段必须被标记为"不能平滑过渡"。
+ * 硬腭带是独立的保护区域，舌尖任何时刻都不得进入。
+ */
+
+const CONTROL_IDS = ['tongueTip', 'tongueDorsum', 'upperLip', 'lowerLip', 'jaw'];
+
+const CONTROL_META = {
+  tongueTip: {
+    label: '舌尖',
+    short: '舌尖',
+    kind: 'tongue',
+    range: { min: [0.16, 0.255], max: [0.60, 0.94] },
+    anchor: [0.36, 0.70],
+    color: '#d2435e',
+    desc: '舌尖向上抬起，靠近上齿龈或硬腭前部。',
+  },
+  tongueDorsum: {
+    label: '舌背',
+    short: '舌背',
+    kind: 'tongue',
+    range: { min: [0.34, 0.268], max: [0.74, 0.78] },
+    anchor: [0.48, 0.68],
+    color: '#e07b41',
+    desc: '舌背隆起，接触软腭或靠近软腭。',
+  },
+  upperLip: {
+    label: '上唇',
+    short: '上唇',
+    kind: 'lip',
+    range: { min: [0.02, 0.24], max: [0.13, 0.50] },
+    anchor: [0.06, 0.30],
+    color: '#7b5bd6',
+    desc: '上唇位置，控制圆唇与张口度；下缘可达下唇以形成双唇闭合。',
+  },
+  lowerLip: {
+    label: '下唇',
+    short: '下唇',
+    kind: 'lip',
+    range: { min: [0.02, 0.42], max: [0.13, 0.72] },
+    anchor: [0.06, 0.62],
+    color: '#2f9e8f',
+    desc: '下唇位置，与上唇相合构成闭塞或圆唇。',
+  },
+  jaw: {
+    label: '下颌',
+    short: '下颌',
+    kind: 'jaw',
+    range: { min: [0.02, 0.62], max: [0.16, 0.90] },
+    anchor: [0.11, 0.75],
+    color: '#4d6bd8',
+    desc: '下颌开合程度，影响下颌床高度。',
+  },
+};
+
+const VIEWS = ['side', 'frontal'];
+
+/* 硬腭保护区（解剖坐标）：x 在齿后到软腭之间，y 为腭顶厚度带。
+ * 舌尖/舌背的有效姿态都在带的左缘之外或下缘之下。 */
+const PALATE = {
+  xFrom: 0.21,
+  xTo: 0.66,
+  yTop: 0.175,
+  yBottom: 0.265,
+};
+
+/* 舌尖的局部上界：上齿背之后（x<=0.20）可贴近齿背（0.255）；
+ * 越过齿背即进入硬腭前缘，舌尖必须低于腭带下缘（0.27）。
+ * 舌背的上界同样取腭带下缘，使软腭接触成为可能。 */
+function tongueCeiling(controlId, x) {
+  if (controlId === 'tongueDorsum') return 0.268;
+  if (controlId !== 'tongueTip') return 0;
+  return x <= 0.20 ? 0.255 : 0.27;
+}
+
+function clamp(v, lo, hi) {
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function clamp01(v) {
+  return clamp(v, 0, 1);
+}
+
+function dist(a, b) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
+function clonePoint(p) {
+  return [p[0], p[1]];
+}
+
+function rangeBounds(controlId) {
+  return { min: CONTROL_META[controlId].range.min, max: CONTROL_META[controlId].range.max };
+}
+
+/* 限制到矩形活动范围；返回是否发生钳制。 */
+function clampToRange(controlId, point) {
+  const r = CONTROL_META[controlId].range;
+  const out = [
+    clamp(point[0], r.min[0], r.max[0]),
+    clamp(point[1], r.min[1], r.max[1]),
+  ];
+  return { point: out, clamped: out[0] !== point[0] || out[1] !== point[1] };
+}
+
+/* 把点解析为可安全绘制/保存的姿态点：矩形范围 + 舌部上界 + 腭带回避。 */
+function resolvePoint(controlId, point) {
+  const { point: rect } = clampToRange(controlId, point);
+  const out = clonePoint(rect);
+  if (CONTROL_META[controlId].kind === 'tongue') {
+    const minY = tongueCeiling(controlId, out[0]);
+    if (out[1] < minY) out[1] = minY;
+  }
+  if (isInPalateBand(controlId, out)) {
+    out[1] = PALATE.yBottom + 0.01;
+  }
+  // 避开腭带后仍需满足上界
+  if (CONTROL_META[controlId].kind === 'tongue') {
+    const minY = tongueCeiling(controlId, out[0]);
+    if (out[1] < minY) out[1] = minY;
+  }
+  return out;
+}
+
+function isInPalateBand(controlId, point) {
+  if (CONTROL_META[controlId].kind !== 'tongue') return false;
+  return point[0] >= PALATE.xFrom
+    && point[0] <= PALATE.xTo
+    && point[1] >= PALATE.yTop
+    && point[1] <= PALATE.yBottom;
+}
+
+function tonguePassesPalate(tip, dorsum) {
+  if (tip && isInPalateBand('tongueTip', tip)) return true;
+  if (dorsum && isInPalateBand('tongueDorsum', dorsum)) return true;
+  return false;
+}
+
+/* ---------- 姿态 ---------- */
+
+/* 保留原始数值，不做静默修正；非法值由 validatePose 报告。
+ * 只有导入数据缺失/非数字时才回退到 anchor。 */
+function normalizePose(raw) {
+  const points = {};
+  for (const id of CONTROL_IDS) {
+    const src = raw && raw.points && raw.points[id] ? raw.points[id] : CONTROL_META[id].anchor;
+    const x = Number(src[0]);
+    const y = Number(src[1]);
+    points[id] = Number.isFinite(x) && Number.isFinite(y)
+      ? [x, y]
+      : clonePoint(CONTROL_META[id].anchor);
+  }
+  return {
+    id: String(raw && raw.id ? raw.id : 'pose').replace(/[^a-zA-Z0-9._-]/g, '_'),
+    label: String(raw && raw.label ? raw.label : '未命名姿态'),
+    studentLeft: String(raw && raw.studentLeft ? raw.studentLeft : ''),
+    studentRight: String(raw && raw.studentRight ? raw.studentRight : ''),
+    points,
+  };
+}
+
+function validatePose(pose) {
+  const issues = [];
+  for (const id of CONTROL_IDS) {
+    const p = pose.points[id];
+    if (!p || p.length !== 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) {
+      issues.push({ code: 'shape', control: id, message: `${CONTROL_META[id].label}坐标无效` });
+      continue;
+    }
+    const r = CONTROL_META[id].range;
+    const inRect = p[0] >= r.min[0] && p[0] <= r.max[0]
+      && p[1] >= r.min[1] && p[1] <= r.max[1];
+    if (!inRect) {
+      issues.push({ code: 'range', control: id, message: `${CONTROL_META[id].label}超出局部活动范围` });
+    }
+    if (CONTROL_META[id].kind === 'tongue') {
+      if (isInPalateBand(id, p)) {
+        issues.push({ code: 'palate', control: id, message: `${CONTROL_META[id].label}进入硬腭保护区` });
+      } else if (p[1] < tongueCeiling(id, p[0]) - 1e-9) {
+        issues.push({ code: 'range', control: id, message: `${CONTROL_META[id].label}越过局部活动上界` });
+      }
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+/* ---------- 插值 ---------- */
+
+const SAMPLE_COUNT = 24;
+
+/* 逐点检查一条控制点在 A→B 直线路径上的合法性。
+ * 返回该控制点的问题（range / ceiling / palate），每个控制点最多一组。 */
+function checkControlPath(controlId, pa, pb) {
+  const problems = [];
+  const kind = CONTROL_META[controlId].kind;
+  let rangeAt = null;
+  let ceilingAt = null;
+  let palateAt = null;
+  for (let s = 0; s <= SAMPLE_COUNT; s++) {
+    const t = s / SAMPLE_COUNT;
+    const x = pa[0] + (pb[0] - pa[0]) * t;
+    const y = pa[1] + (pb[1] - pa[1]) * t;
+    const r = CONTROL_META[controlId].range;
+    if (x < r.min[0] - 1e-9 || x > r.max[0] + 1e-9
+      || y < r.min[1] - 1e-9 || y > r.max[1] + 1e-9) {
+      if (!rangeAt) rangeAt = { t, x, y };
+      continue;
+    }
+    if (kind === 'tongue') {
+      if (isInPalateBand(controlId, [x, y])) {
+        if (!palateAt) palateAt = { t, x, y };
+        continue;
+      }
+      if (y < tongueCeiling(controlId, x) - 1e-9) {
+        if (!ceilingAt) ceilingAt = { t, x, y };
+      }
+    }
+  }
+  if (rangeAt) {
+    problems.push({
+      code: 'range',
+      control: controlId,
+      label: CONTROL_META[controlId].label,
+      message: `${CONTROL_META[controlId].label}的活动范围在这一段被触及，不能平滑过渡`,
+      at: rangeAt,
+    });
+  }
+  if (ceilingAt) {
+    problems.push({
+      code: 'range',
+      control: controlId,
+      label: CONTROL_META[controlId].label,
+      message: `${CONTROL_META[controlId].label}触及局部活动上界，不能平滑过渡`,
+      at: ceilingAt,
+    });
+  }
+  if (palateAt) {
+    problems.push({
+      code: 'palate',
+      control: controlId,
+      label: CONTROL_META[controlId].label,
+      message: `${CONTROL_META[controlId].label}会在这一段穿过硬腭，已阻断`,
+      at: palateAt,
+    });
+  }
+  return problems;
+}
+
+/* 线性插值并采样检查。
+ * points 是解析后的安全点，用于绘制；
+ * raw   是未修正的插值点，用于诊断。 */
+function interpolatePose(a, b, t) {
+  const k = clamp01(t);
+  const points = {};
+  const raw = {};
+  const problems = [];
+  for (const id of CONTROL_IDS) {
+    const pa = a.points[id];
+    const pb = b.points[id];
+    const r = [pa[0] + (pb[0] - pa[0]) * k, pa[1] + (pb[1] - pa[1]) * k];
+    raw[id] = r;
+    points[id] = resolvePoint(id, r);
+    const found = checkControlPath(id, pa, pb);
+    for (const p of found) problems.push(p);
+  }
+  const hasPalate = problems.some((p) => p.code === 'palate');
+  return {
+    points,
+    raw,
+    t: k,
+    problems,
+    violations: problems.filter((p) => p.code !== 'palate'),
+    palateHits: problems.filter((p) => p.code === 'palate'),
+    blocked: problems.length > 0,
+    status: hasPalate ? 'palate' : problems.length ? 'range' : 'ok',
+  };
+}
+
+function problemStatus(problems) {
+  if (problems.some((p) => p.code === 'palate')) return 'palate';
+  if (problems.length) return 'range';
+  return 'ok';
+}
+
+/* 分析一组相邻姿态。 */
+function analyzePoses(poses) {
+  const segments = [];
+  for (let i = 0; i < poses.length - 1; i++) {
+    const inter = interpolatePose(poses[i], poses[i + 1], 0);
+    segments.push({
+      index: i,
+      from: poses[i].id,
+      to: poses[i + 1].id,
+      fromLabel: poses[i].label,
+      toLabel: poses[i + 1].label,
+      status: problemStatus(inter.problems),
+      problems: inter.problems,
+    });
+  }
+  return segments;
+}
+
+function segmentAt(poses, i, t) {
+  if (i < 0 || i >= poses.length - 1) return null;
+  return interpolatePose(poses[i], poses[i + 1], t);
+}
+
+/* 状态文案 */
+function statusText(status) {
+  if (status === 'palate') return '会穿过硬腭 · 已阻断';
+  if (status === 'range') return '不能平滑过渡';
+  return '平滑过渡';
+}
+
+/* ---------- 镜像 ---------- */
+
+/* 镜像显示用 1e-6 网格量化，保证"显示→保存"往返得到原值，
+ * 不会因 1-(1-x) 的浮点误差侵蚀保存的舌位。 */
+const MIRROR_QUANTUM = 1e6;
+
+function quantize(v) {
+  return Math.round(v * MIRROR_QUANTUM) / MIRROR_QUANTUM;
+}
+
+/* 解剖 → 显示。镜像只翻转显示 x，不改变保存坐标。
+ * 侧面视图传 mirror=false；正面镜像视图传 mirror=true。 */
+function projectPoint(point, view, mirror) {
+  if (view === 'frontal' && mirror) return [quantize(1 - point[0]), quantize(point[1])];
+  return [point[0], point[1]];
+}
+
+/* 显示 → 解剖（与 projectPoint 互逆）。 */
+function unprojectPoint(displayPoint, view, mirror) {
+  if (view === 'frontal' && mirror) return [quantize(1 - displayPoint[0]), quantize(displayPoint[1])];
+  return [displayPoint[0], displayPoint[1]];
+}
+
+function mirrorRoundTrip(point, view, mirror) {
+  const display = projectPoint(point, view, mirror);
+  const stored = unprojectPoint(display, view, mirror);
+  return { display, stored };
+}
+
+/* 视图中的屏幕方向映射。 */
+function orientationLabels(view, mirror) {
+  if (view === 'frontal' && mirror) {
+    return {
+      screenLeft: '学生右',
+      screenRight: '学生左',
+      textLeft: '学生右',
+      textRight: '学生左',
+      leftTextFrom: 'studentRight',
+      rightTextFrom: 'studentLeft',
+      note: '正面镜像：屏幕左 = 学生右；保存的舌位不变',
+    };
+  }
+  if (view === 'frontal') {
+    return {
+      screenLeft: '学生左',
+      screenRight: '学生右',
+      textLeft: '学生左',
+      textRight: '学生右',
+      leftTextFrom: 'studentLeft',
+      rightTextFrom: 'studentRight',
+      note: '正面视图（未镜像）：屏幕左 = 学生左',
+    };
+  }
+  return {
+    screenLeft: '口腔前',
+    screenRight: '口腔后',
+    textLeft: '学生左',
+    textRight: '学生右',
+    leftTextFrom: 'studentLeft',
+    rightTextFrom: 'studentRight',
+    note: '侧面解剖：屏幕左 = 唇侧，屏幕右 = 咽侧；左右说明仍按学生自身方向',
+  };
+}
+
+/* 供正面视图绘制方向指示：显示坐标中控制点偏离中线的方式。
+ * 镜像使指示方向翻转；接收的 anatomical 坐标不被修改。 */
+function frontalIndicator(controlId, pose, mirror) {
+  const p = pose.points[controlId];
+  const display = projectPoint(p, 'frontal', mirror);
+  const fromCenter = display[0] - 0.5;
+  return {
+    control: controlId,
+    label: CONTROL_META[controlId].label,
+    display,
+    direction: fromCenter < 0 ? 'screen-left' : 'screen-right',
+    towardCenter: Math.abs(fromCenter) < 0.5,
+  };
+}
+
+/* ---------- 练习结构 ---------- */
+
+let idSeed = Date.now();
+
+function makePoseId(prefix = 'pose') {
+  idSeed += 1;
+  return `${prefix}-${idSeed}-${Math.floor(Math.random() * 1000)}`;
+}
+
+function createPose(fields) {
+  const points = {};
+  for (const id of CONTROL_IDS) {
+    points[id] = (fields.points && fields.points[id]) || clonePoint(CONTROL_META[id].anchor);
+  }
+  return normalizePose({
+    id: fields.id || makePoseId(),
+    label: fields.label || '新姿态',
+    studentLeft: fields.studentLeft || '',
+    studentRight: fields.studentRight || '',
+    points,
+  });
+}
+
+/* ---------- 序列化 ---------- */
+
+function serializePose(p) {
+  return {
+    id: p.id,
+    label: p.label,
+    studentLeft: p.studentLeft,
+    studentRight: p.studentRight,
+    points: CONTROL_IDS.reduce((acc, id) => {
+      acc[id] = [p.points[id][0], p.points[id][1]];
+      return acc;
+    }, {}),
+  };
+}
+
+function serializeExercise(exercise) {
+  return JSON.stringify({
+    schema: 'oral-motor-board/v1',
+    title: exercise.title,
+    view: exercise.view || 'side',
+    mirror: exercise.mirror !== false,
+    poses: exercise.poses.map(serializePose),
+    branchOf: exercise.branchOf || null,
+    branches: (exercise.branches || []).map((b) => ({
+      id: b.id,
+      label: b.label,
+      poseId: b.poseId || b.pose.id,
+      t: b.t,
+      adjustedControl: b.adjustedControl || null,
+      fork: b.fork
+        ? {
+          fromPoseId: b.fork.fromPoseId,
+          toPoseId: b.fork.toPoseId,
+          fromIndex: b.fork.fromIndex ?? null,
+          toIndex: b.fork.toIndex ?? null,
+        }
+        : null,
+      pose: serializePose(b.pose),
+    })),
+  }, null, 2);
+}
+
+function deserializeExercise(text) {
+  const raw = JSON.parse(text);
+  if (!raw || !Array.isArray(raw.poses)) throw new Error('练习文件缺少 poses');
+  const poses = raw.poses.map(normalizePose);
+  const branches = Array.isArray(raw.branches)
+    ? raw.branches
+      .filter((b) => b && b.pose)
+      .map((b) => ({
+        id: String(b.id || makePoseId('branch')),
+        label: String(b.label || '分支'),
+        poseId: String(b.poseId || (b.pose.id || '')),
+        t: Number.isFinite(Number(b.t)) ? Number(b.t) : 0.5,
+        adjustedControl: b.adjustedControl || null,
+        fork: b.fork && b.fork.fromPoseId && b.fork.toPoseId
+          ? {
+            fromPoseId: String(b.fork.fromPoseId),
+            toPoseId: String(b.fork.toPoseId),
+            fromIndex: b.fork.fromIndex ?? null,
+            toIndex: b.fork.toIndex ?? null,
+          }
+          : null,
+        pose: normalizePose(b.pose),
+      }))
+    : [];
+  const report = poses.map((p) => ({ id: p.id, ...validatePose(p) }));
+  const branchReport = branches.map((b) => ({ id: b.pose.id, ...validatePose(b.pose) }));
+  return {
+    exercise: {
+      schema: 'oral-motor-board/v1',
+      title: String(raw.title || '未命名练习'),
+      view: raw.view === 'frontal' ? 'frontal' : 'side',
+      mirror: raw.mirror !== false,
+      poses,
+      branches,
+      branchOf: raw.branchOf || null,
+    },
+    report,
+    branchReport,
+  };
+}
+
+/* ===== src/samples.js ===== */
+/* 示例练习：三个辅音动作
+ * 坐标均为解剖坐标（x=0 唇侧/前，x=1 咽侧/后；y=0 顶部，y=1 底部）。
+ *
+ * 第 1 段 [t] → [k] 的舌尖连线会从齿背高位斜向腭前，擦过硬腭前缘的保护区；
+ * 因此本板把这一段标为"会穿过硬腭 · 已阻断"，并提示需要中间姿态（先把舌尖
+ * 降下来，再后缩）。第 2 段 [k] → [p] 可平滑过渡。
+ * 这是几何演示，不代表发音诊断。
+ */
+
+const base = {
+  tongueTip: [0.40, 0.50],
+  tongueDorsum: [0.50, 0.62],
+  upperLip: [0.075, 0.30],
+  lowerLip: [0.075, 0.62],
+  jaw: [0.11, 0.74],
+};
+
+function buildSampleExercise() {
+  const poses = [
+    createPose({
+      id: 's1-t',
+      label: '① [t] 舌尖齿龈音',
+      studentLeft: '你的左侧：舌尖抬到上齿龈后方，形成阻塞；舌背保持中位。',
+      studentRight: '你的右侧：下颌微开，双唇放松半开，气流被舌尖挡在后面。',
+      points: {
+        ...base,
+        // 舌尖贴在上齿背下缘（位于硬腭保护区左侧）
+        tongueTip: [0.19, 0.256],
+        tongueDorsum: [0.50, 0.62],
+        upperLip: [0.075, 0.30],
+        lowerLip: [0.075, 0.62],
+        jaw: [0.11, 0.70],
+      },
+    }),
+    createPose({
+      id: 's2-k',
+      label: '② [k] 舌背软腭音',
+      studentLeft: '你的左侧：舌背中后部向软腭隆起；舌尖此时保持较高位置，便于观察它与硬腭前缘的距离。',
+      studentRight: '你的右侧：下颌半开，双唇放松；注意不要让舌尖沿腭面拖过去。',
+      points: {
+        ...base,
+        // 舌背贴近软腭前部；舌尖略微后缩，与 [t] 的直线连线会擦过硬腭前缘
+        tongueTip: [0.36, 0.305],
+        tongueDorsum: [0.70, 0.285],
+        upperLip: [0.075, 0.30],
+        lowerLip: [0.075, 0.60],
+        jaw: [0.11, 0.68],
+      },
+    }),
+    createPose({
+      id: 's3-p',
+      label: '③ [p] 双唇闭合音',
+      studentLeft: '你的左侧：上下唇轻轻合拢，舌尖自然放回下门齿后方，舌背放松。',
+      studentRight: '你的右侧：下颌稳定，双唇后方的气流被短暂挡住，然后轻轻释放。',
+      points: {
+        ...base,
+        tongueTip: [0.42, 0.56],
+        tongueDorsum: [0.50, 0.64],
+        // 上唇到下唇内缘，形成双唇闭合
+        upperLip: [0.075, 0.50],
+        lowerLip: [0.075, 0.48],
+        jaw: [0.11, 0.70],
+      },
+    }),
+  ];
+
+  return {
+    schema: 'oral-motor-board/v1',
+    title: '三个辅音动作示例（[t] → [k] → [p]）',
+    view: 'side',
+    mirror: true,
+    poses,
+    branches: [],
+    branchOf: null,
+  };
+}
+
+/* ===== src/render.js ===== */
+/* 口腔动作教学板 — SVG 渲染
+ * 纯函数：输入姿态与状态，输出 SVG 字符串；内部不保存任何状态。
+ *
+ * 侧剖视图的所有解剖轮廓均由 model.js 的解剖坐标推导，
+ * "画出来的硬腭/牙齿/舌位"与约束检测使用同一套几何。
+ */
+
+const VIEW_W = 1000;
+const VIEW_H = 660;
+
+/* 侧剖可视区域：解剖坐标 x∈[0,1] → 屏幕。 */
+const SIDE_LAYOUT = { left: 120, top: 96, width: 760, height: 470 };
+
+/* 正面视图：口腔椭圆的内接区域。 */
+const FRONT_LAYOUT = { left: 285, top: 168, width: 430, height: 350 };
+
+const fmt = (n) => (Math.round(n * 100) / 100).toFixed(2);
+
+function escapeXml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function toSide(point) {
+  return [
+    SIDE_LAYOUT.left + point[0] * SIDE_LAYOUT.width,
+    SIDE_LAYOUT.top + point[1] * SIDE_LAYOUT.height,
+  ];
+}
+
+function toFront(point, mirror) {
+  const display = projectPoint(point, 'frontal', mirror);
+  return [
+    FRONT_LAYOUT.left + display[0] * FRONT_LAYOUT.width,
+    FRONT_LAYOUT.top + display[1] * FRONT_LAYOUT.height,
+  ];
+}
+
+function fromSideSvg(x, y) {
+  return [
+    (x - SIDE_LAYOUT.left) / SIDE_LAYOUT.width,
+    (y - SIDE_LAYOUT.top) / SIDE_LAYOUT.height,
+  ];
+}
+
+function fromFrontSvg(x, y) {
+  return [
+    (x - FRONT_LAYOUT.left) / FRONT_LAYOUT.width,
+    (y - FRONT_LAYOUT.top) / FRONT_LAYOUT.height,
+  ];
+}
+
+/* ---------- 路径工具 ---------- */
+
+/* Catmull-Rom → 三次贝塞尔，让口腔轮廓平滑且不自交。 */
+function smoothPath(points, closed = false) {
+  const pts = points.map(toSide);
+  if (pts.length < 2) return '';
+  const get = (i) => {
+    if (closed) return pts[(i + pts.length) % pts.length];
+    if (i < 0) return pts[0];
+    if (i >= pts.length) return pts[pts.length - 1];
+    return pts[i];
+  };
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  const count = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < count; i++) {
+    const p0 = get(i - 1);
+    const p1 = get(i);
+    const p2 = get(i + 1);
+    const p3 = get(i + 2);
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C ${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+  }
+  if (closed) d += ' Z';
+  return d;
+}
+
+function linePath(points) {
+  return points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${toSide(p).map((n) => n.toFixed(1)).join(' ')}`).join(' ');
+}
+
+/* 生成一条带宽度的"牙"（解剖坐标，横向宽度按像素）。 */
+function tooth(controlPointX, topY, height, widthPx, fill = '#fffdf8') {
+  const [x, y] = toSide([controlPointX, topY]);
+  return `<rect x="${(x - widthPx / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${widthPx}" height="${(height * SIDE_LAYOUT.height).toFixed(1)}" rx="4" fill="${fill}" stroke="#bfae9b" stroke-width="1" />`;
+}
+
+/* ---------- 侧剖解剖 ---------- */
+
+function headProfile() {
+  return `<path class="head-profile" fill="#fcefe6" stroke="#d9b7a7" stroke-width="2" d="${smoothPath([
+    [-0.05, -0.10],
+    [0.32, -0.14],
+    [0.92, -0.12],
+    [1.10, 0.08],
+    [1.14, 0.50],
+    [1.04, 0.92],
+    [0.78, 1.10],
+    [0.44, 1.13],
+    [0.10, 1.02],
+    [-0.07, 0.78],
+    [-0.10, 0.40],
+    [-0.08, 0.06],
+  ], true)}" />`;
+}
+
+/* 口腔腔体：上界贴硬腭下缘，后界经软腭与咽部，下界为口腔底。 */
+function oralCavity() {
+  return `<path class="oral-cavity" fill="#6f2a3d" fill-opacity="0.12" stroke="none" d="${smoothPath([
+    [0.050, 0.205],
+    [0.120, 0.238],
+    [0.210, 0.272],
+    [0.420, 0.270],
+    [0.660, 0.268],
+    [0.750, 0.300],
+    [0.795, 0.400],
+    [0.855, 0.520],
+    [0.900, 0.640],
+    [0.800, 0.800],
+    [0.600, 0.900],
+    [0.340, 0.910],
+    [0.140, 0.845],
+    [0.075, 0.720],
+    [0.050, 0.580],
+  ], true)}" />`;
+}
+
+/* 硬腭组织：上缘略高于保护带，下缘即保护带下缘。 */
+function hardPalate() {
+  const top = smoothPath([
+    [PALATE.xFrom, PALATE.yTop + 0.012],
+    [0.32, PALATE.yTop - 0.014],
+    [0.50, PALATE.yTop - 0.022],
+    [0.64, PALATE.yTop - 0.010],
+    [PALATE.xTo, PALATE.yTop + 0.012],
+  ]);
+  const bottom = smoothPath([
+    [PALATE.xTo, PALATE.yBottom],
+    [0.60, PALATE.yBottom + 0.004],
+    [0.38, PALATE.yBottom + 0.004],
+    [PALATE.xFrom, PALATE.yBottom],
+  ]);
+  return `<path class="hard-palate" fill="#efd8c2" stroke="#b98d6c" stroke-width="1.6"
+    d="${top} ${bottom.replace(/^M/, 'L')} Z" />`;
+}
+
+/* 硬腭保护区：与约束同一组常量，供学生看到"任何姿态都不进入"。 */
+function palateBand() {
+  const [x1, y1] = toSide([PALATE.xFrom, PALATE.yTop]);
+  const [x2, y2] = toSide([PALATE.xTo, PALATE.yBottom]);
+  return `<rect class="palate-band" x="${x1.toFixed(1)}" y="${y1.toFixed(1)}"
+      width="${(x2 - x1).toFixed(1)}" height="${(y2 - y1).toFixed(1)}"
+      fill="#d2435e" fill-opacity="0.07" stroke="#d2435e" stroke-opacity="0.45"
+      stroke-dasharray="4 4" stroke-width="1" />`;
+}
+
+function softPalate() {
+  return `<g class="soft-palate">
+    <path fill="#e3b9a0" stroke="#bd8a70" stroke-width="1.4" d="${smoothPath([
+    [PALATE.xTo, PALATE.yTop + 0.012],
+    [0.780, 0.230],
+    [0.812, 0.330],
+    [0.798, 0.420],
+    [0.762, 0.402],
+    [0.745, 0.300],
+    [PALATE.xTo, PALATE.yBottom],
+  ], true)}" />
+    <ellipse cx="${toSide([0.800, 0.438])[0].toFixed(1)}" cy="${toSide([0.800, 0.438])[1].toFixed(1)}"
+      rx="10" ry="20" fill="#e8c2ab" stroke="#bd8a70" stroke-width="1.1" />
+    <text class="anatomy-label" x="${toSide([0.792, 0.360])[0].toFixed(1)}" y="${toSide([0.792, 0.360])[1].toFixed(1)}"
+      fill="#8a5f47" font-size="12" text-anchor="middle">软腭</text>
+  </g>`;
+}
+
+function teethRows(jawDelta) {
+  const upper = [0.138, 0.158, 0.178, 0.198].map((x) => tooth(x, 0.204, 0.052, 12)).join('');
+  const lower = [0.138, 0.158, 0.178].map((x) => tooth(x, 0.606, 0.050, 12)).join('');
+  return `<g class="teeth teeth--upper">${upper}</g>
+    <g class="teeth teeth--lower" transform="translate(0 ${jawDelta.toFixed(1)})">${lower}</g>`;
+}
+
+function lowerJawLine(jawDelta) {
+  return `<path class="jaw-line" fill="none" stroke="#c79b82" stroke-width="2" stroke-dasharray="7 5"
+    transform="translate(0 ${jawDelta.toFixed(1)})"
+    d="${smoothPath([
+    [0.060, 0.690],
+    [0.230, 0.790],
+    [0.500, 0.845],
+    [0.820, 0.800],
+    [0.900, 0.720],
+  ])}" />`;
+}
+
+function tongueShape(pose) {
+  const tip = pose.points.tongueTip;
+  const dorsum = pose.points.tongueDorsum;
+  const surfaceY = Math.min(tip[1], dorsum[1]) - 0.006;
+  const surfaceC = [((tip[0] + dorsum[0]) / 2), surfaceY];
+  const base = [0.905, 0.735];
+  const floor = [0.520, 0.930];
+  const front = [0.190, 0.870];
+
+  const tipP = toSide(tip);
+  const dorsumP = toSide(dorsum);
+  const surfC = toSide(surfaceC);
+  const baseP = toSide(base);
+  const floorP = toSide(floor);
+  const frontP = toSide(front);
+
+  return `<g class="tongue-shape">
+    <path fill="#e2657c" fill-opacity="0.40" stroke="#c9405a" stroke-width="2"
+      d="M ${tipP[0].toFixed(1)} ${tipP[1].toFixed(1)}
+        Q ${surfC[0].toFixed(1)} ${surfC[1].toFixed(1)} ${dorsumP[0].toFixed(1)} ${dorsumP[1].toFixed(1)}
+        Q ${((dorsumP[0] + baseP[0]) / 2 + 20).toFixed(1)} ${((dorsumP[1] + baseP[1]) / 2).toFixed(1)} ${baseP[0].toFixed(1)} ${baseP[1].toFixed(1)}
+        Q ${floorP[0].toFixed(1)} ${(floorP[1] + 10).toFixed(1)} ${frontP[0].toFixed(1)} ${frontP[1].toFixed(1)}
+        Q ${(frontP[0] - 14).toFixed(1)} ${((frontP[1] + tipP[1]) / 2).toFixed(1)} ${tipP[0].toFixed(1)} ${tipP[1].toFixed(1)} Z" />
+    <path fill="none" stroke="#a92d46" stroke-width="2.6" opacity="0.85"
+      d="M ${tipP[0].toFixed(1)} ${tipP[1].toFixed(1)}
+        Q ${surfC[0].toFixed(1)} ${surfC[1].toFixed(1)} ${dorsumP[0].toFixed(1)} ${dorsumP[1].toFixed(1)}" />
+  </g>`;
+}
+
+function lips(pose) {
+  const upper = toSide(pose.points.upperLip);
+  const lower = toSide(pose.points.lowerLip);
+  const x = toSide([0.050, 0])[0];
+  return `<g class="lips">
+    <path fill="#dd918b" fill-opacity="0.62" stroke="#c4736c" stroke-width="2"
+      d="M ${(x + 6).toFixed(1)} ${upper[1].toFixed(1)}
+        C ${(x - 24).toFixed(1)} ${(upper[1] - 14).toFixed(1)} ${(x - 34).toFixed(1)} ${(upper[1] + 2).toFixed(1)} ${(x - 26).toFixed(1)} ${(upper[1] + 18).toFixed(1)}" />
+    <path fill="#dd918b" fill-opacity="0.62" stroke="#c4736c" stroke-width="2"
+      d="M ${(x + 6).toFixed(1)} ${lower[1].toFixed(1)}
+        C ${(x - 26).toFixed(1)} ${(lower[1] + 10).toFixed(1)} ${(x - 34).toFixed(1)} ${(lower[1] + 28).toFixed(1)} ${(x - 24).toFixed(1)} ${(lower[1] + 42).toFixed(1)}" />
+  </g>`;
+}
+
+function sideRanges(selectedControl) {
+  return CONTROL_IDS.map((id) => {
+    const r = CONTROL_META[id].range;
+    const [x1, y1] = toSide(r.min);
+    const [x2, y2] = toSide(r.max);
+    const isSel = id === selectedControl;
+    const meta = CONTROL_META[id];
+    return `<rect class="range-rect${isSel ? ' range-rect--selected' : ''}"
+        x="${x1.toFixed(1)}" y="${y1.toFixed(1)}" width="${(x2 - x1).toFixed(1)}" height="${(y2 - y1).toFixed(1)}" rx="9"
+        stroke="${meta.color}" fill="${meta.color}" fill-opacity="${isSel ? 0.06 : 0.015}"
+        stroke-opacity="${isSel ? 0.85 : 0.22}" stroke-width="${isSel ? 2 : 1}" />`
+      + (isSel
+        ? `<text class="range-label" x="${(x1 + 7).toFixed(1)}" y="${(y1 + 17).toFixed(1)}"
+            fill="${meta.color}" font-size="11">${escapeXml(meta.label)}局部活动范围</text>`
+        : '');
+  }).join('');
+}
+
+/* 舌尖的局部上界，用折线精确表达：齿背区 x<=0.20 可到 0.255，
+ * 之后必须低于腭带下缘 0.265（这里画 0.27 作为安全线）。 */
+function ceilingLine() {
+  const xs = [0.16, 0.20, 0.20, 0.60];
+  const levels = [0.255, 0.255, 0.27, 0.27];
+  const d = xs.map((x, i) => {
+    const [px, py] = toSide([x, levels[i]]);
+    return `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
+  }).join(' ');
+  return `<path class="ceiling-line" d="${d}" fill="none" stroke="#d2435e"
+      stroke-width="2" stroke-dasharray="7 5" opacity="0.6" />
+    <text class="tiny-label" x="${(toSide([0.16, 0.255])[0] + 4).toFixed(1)}"
+      y="${(toSide([0.16, 0.255])[1] - 10).toFixed(1)}" fill="#a33047" font-size="10.5">舌尖局部上界</text>`;
+}
+
+function gridMarkup() {
+  const L = SIDE_LAYOUT;
+  let out = '';
+  for (let i = 0; i <= 10; i++) {
+    const x = L.left + (i / 10) * L.width;
+    const y = L.top + (i / 10) * L.height;
+    out += `<line x1="${x}" y1="${L.top}" x2="${x}" y2="${L.top + L.height}" stroke="#c7d2e0" stroke-width="0.7" opacity="0.38" />`;
+    out += `<line x1="${L.left}" y1="${y}" x2="${L.left + L.width}" y2="${y}" stroke="#c7d2e0" stroke-width="0.7" opacity="0.38" />`;
+  }
+  return `<g class="coordinate-grid">${out}</g>`;
+}
+
+function axisArrows() {
+  const L = SIDE_LAYOUT;
+  const y = L.top + L.height * 0.55;
+  return `<g class="axis-arrows">
+    <path d="M ${L.left - 96} ${y} L ${L.left - 26} ${y}" stroke="#5a6b80" stroke-width="2" marker-end="url(#arrow)" />
+    <text x="${L.left - 100}" y="${y + 18}" fill="#5a6b80" font-size="12.5">口腔前</text>
+    <path d="M ${L.left + L.width + 20} ${y} L ${L.left + L.width + 88} ${y}" stroke="#5a6b80" stroke-width="2" marker-end="url(#arrow)" />
+    <text x="${L.left + L.width + 34}" y="${y + 18}" fill="#5a6b80" font-size="12.5">口腔后</text>
+  </g>`;
+}
+
+function handleMarkup(point, controlId, view, mirror, selectedControl) {
+  const [cx, cy] = view === 'side' ? toSide(point) : toFront(point, mirror);
+  const meta = CONTROL_META[controlId];
+  const selected = selectedControl === controlId;
+  const r = selected ? 11.5 : 8.5;
+  const display = projectPoint(point, 'frontal', mirror);
+  const chipWidth = view === 'side' ? 118 : 132;
+  const chip = selected
+    ? `<rect x="${(cx + 13).toFixed(1)}" y="${(cy - 12).toFixed(1)}" width="${chipWidth}" height="23" rx="6"
+        fill="#101828" fill-opacity="0.88" />
+      <text x="${(cx + 22).toFixed(1)}" y="${(cy + 4).toFixed(1)}" fill="#ffffff" font-size="11.5"
+        font-family="ui-monospace, SFMono-Regular, Menlo, monospace">${view === 'side'
+    ? `x ${fmt(point[0])} · y ${fmt(point[1])}`
+    : `存 ${fmt(point[0])} · 显 ${fmt(display[0])}`}</text>`
+    : '';
+  return `<g class="handle-group${selected ? ' is-selected' : ''}" data-control-group="${controlId}">
+    <circle class="handle" data-control="${controlId}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}"
+      fill="${meta.color}" stroke="${selected ? '#101828' : '#ffffff'}" stroke-width="${selected ? 3 : 2}"
+      style="cursor:grab" />
+    <text class="handle-label" x="${(cx + 14).toFixed(1)}" y="${(cy - 11).toFixed(1)}"
+      fill="#243447" font-size="11.5">${escapeXml(meta.label)}</text>
+    ${chip}
+  </g>`;
+}
+
+function directionBadgeSide(pose, selectedControl) {
+  if (!selectedControl) return '';
+  const [cx, cy] = toSide(pose.points[selectedControl]);
+  const meta = CONTROL_META[selectedControl];
+  const p = pose.points[selectedControl];
+  const towardFront = p[0] < 0.5;
+  const dir = towardFront ? '前（唇侧）' : '后（咽侧）';
+  const dx = towardFront ? -52 : 52;
+  return `<g class="direction-indicator">
+    <line x1="${cx.toFixed(1)}" y1="${(cy + 34).toFixed(1)}" x2="${(cx + dx).toFixed(1)}" y2="${(cy + 34).toFixed(1)}"
+      stroke="${meta.color}" stroke-width="2.5" marker-end="url(#arrow)" />
+    <text x="${(cx + dx + (towardFront ? -70 : 6)).toFixed(1)}" y="${(cy + 52).toFixed(1)}"
+      fill="#455468" font-size="12">解剖方向：${dir}</text>
+  </g>`;
+}
+
+function renderSideScene({ pose, selectedControl }) {
+  const handles = CONTROL_IDS
+    .map((id) => handleMarkup(pose.points[id], id, 'side', false, selectedControl))
+    .join('');
+  const jawDelta = (pose.points.jaw[1] - 0.70) * SIDE_LAYOUT.height * 0.9;
+  return `<svg class="stage-svg stage-svg--side" viewBox="0 0 ${VIEW_W} ${VIEW_H}"
+    role="img" aria-label="侧面口腔解剖视图">
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6b80" />
+      </marker>
+    </defs>
+    ${headProfile()}
+    ${oralCavity()}
+    <g class="anatomy">
+      ${hardPalate()}
+      ${palateBand()}
+      ${softPalate()}
+      ${teethRows(jawDelta)}
+      ${lowerJawLine(jawDelta)}
+    </g>
+    ${gridMarkup()}
+    ${sideRanges(selectedControl)}
+    ${ceilingLine()}
+    ${lips(pose)}
+    ${tongueShape(pose)}
+    ${axisArrows()}
+    <g class="anatomy-labels">
+      <text x="${(toSide([0.475, 0])[0]).toFixed(1)}" y="${(toSide([0.475, PALATE.yTop])[1] - 12).toFixed(1)}"
+        text-anchor="middle" fill="#8a5f47" font-size="12">硬腭</text>
+      <text x="${(toSide([0.34, 0])[0]).toFixed(1)}" y="${(toSide([0.34, 0.90])[1] + 26).toFixed(1)}"
+        fill="#8a5f47" font-size="12">下颌</text>
+      <text x="${(toSide([0, 0])[0] - 62).toFixed(1)}" y="${(toSide([0, 0.28])[1]).toFixed(1)}"
+        fill="#8a5f47" font-size="12">上唇</text>
+      <text x="${(toSide([0, 0])[0] - 62).toFixed(1)}" y="${(toSide([0, 0.62])[1]).toFixed(1)}"
+        fill="#8a5f47" font-size="12">下唇</text>
+    </g>
+    ${directionBadgeSide(pose, selectedControl)}
+    ${handles}
+    <text x="${SIDE_LAYOUT.left}" y="${VIEW_H - 34}" fill="#66758a" font-size="12">
+      保存坐标：x=0 唇侧 → x=1 咽侧；y=0 顶部 → y=1 底部。红色虚线框为硬腭保护区，任何姿态都不进入。
+    </text>
+  </svg>`;
+}
+
+/* ---------- 正面视图 ---------- */
+
+function frontalMouthFrame(mirror) {
+  const L = orientationLabels('frontal', mirror);
+  const cx = VIEW_W / 2;
+  return `<g class="frontal-anatomy">
+    <ellipse cx="${cx}" cy="${VIEW_H / 2 - 26}" rx="356" ry="292" fill="#fcefe6" stroke="#d9b7a7" stroke-width="2" />
+    <line x1="${cx}" y1="54" x2="${cx}" y2="${VIEW_H - 66}" stroke="#9aa7b8" stroke-dasharray="9 8" stroke-width="1.4" />
+    <ellipse cx="${cx}" cy="${VIEW_H / 2 - 4}" rx="288" ry="188" fill="#6f2a3d" fill-opacity="0.12" stroke="#c48d7c" stroke-width="2" />
+    <text x="${cx + 14}" y="80" fill="#5a6b80" font-size="12.5">中线 / 镜像轴</text>
+    <text x="88" y="82" fill="#243447" font-size="19">${escapeXml(L.screenLeft)}</text>
+    <text x="${VIEW_W - 88}" y="82" text-anchor="end" fill="#243447" font-size="19">${escapeXml(L.screenRight)}</text>
+  </g>`;
+}
+
+function frontalLips(pose, mirror) {
+  const uy = toFront(pose.points.upperLip, mirror)[1];
+  const ly = toFront(pose.points.lowerLip, mirror)[1];
+  const cx = VIEW_W / 2;
+  const lipLeft = cx - 232;
+  const lipRight = cx + 232;
+  const closed = ly - uy < 30;
+  return `<g class="frontal-lips">
+    <path d="M ${lipLeft} ${uy} Q ${cx} ${uy - 40} ${lipRight} ${uy}"
+      fill="none" stroke="#d07f78" stroke-width="17" stroke-linecap="round" opacity="0.55" />
+    <path d="M ${lipLeft} ${ly} Q ${cx} ${ly + 44} ${lipRight} ${ly}"
+      fill="none" stroke="#d07f78" stroke-width="19" stroke-linecap="round" opacity="0.55" />
+    ${closed ? `<line x1="${lipLeft + 40}" y1="${(uy + ly) / 2}" x2="${lipRight - 40}" y2="${(uy + ly) / 2}"
+      stroke="#9e4f49" stroke-width="2" opacity="0.45" stroke-dasharray="6 4" />` : ''}
+  </g>`;
+}
+
+function frontalTongue(pose, mirror) {
+  const tip = toFront(pose.points.tongueTip, mirror);
+  const dorsum = toFront(pose.points.tongueDorsum, mirror);
+  const cx = VIEW_W / 2;
+  const midY = Math.max(tip[1], dorsum[1]) + 64;
+  const rx = Math.max(118, Math.abs(tip[0] - cx) + 70);
+  const ry = Math.max(64, midY - Math.min(tip[1], dorsum[1]) + 26);
+  return `<g class="frontal-tongue">
+    <ellipse cx="${cx}" cy="${midY}" rx="${rx}" ry="${ry}" fill="#e2657c" fill-opacity="0.30"
+      stroke="#c9405a" stroke-width="2" />
+    <circle cx="${tip[0]}" cy="${tip[1]}" r="15" fill="#e2657c" fill-opacity="0.55" stroke="#b3354c" stroke-width="2" />
+    <circle cx="${dorsum[0]}" cy="${dorsum[1]}" r="18" fill="#e2657c" fill-opacity="0.22"
+      stroke="#b3354c" stroke-width="1.5" stroke-dasharray="4 3" />
+    <text x="${cx}" y="${midY + 4}" text-anchor="middle" fill="#8f3145" font-size="12">舌面</text>
+  </g>`;
+}
+
+function frontalDirection(pose, mirror, selectedControl) {
+  if (!selectedControl) return '';
+  const [cx, cy] = toFront(pose.points[selectedControl], mirror);
+  const L = orientationLabels('frontal', mirror);
+  const leftOfCenter = cx < VIEW_W / 2;
+  const color = CONTROL_META[selectedControl].color;
+  const sideName = leftOfCenter ? L.screenLeft : L.screenRight;
+  return `<g class="direction-indicator">
+    <line x1="${VIEW_W / 2}" y1="${cy}" x2="${leftOfCenter ? cx + 24 : cx - 24}" y2="${cy}"
+      stroke="${color}" stroke-width="2.5" marker-end="url(#arrow)" />
+    <text x="${leftOfCenter ? 92 : VIEW_W - 92}" y="${cy - 8}" text-anchor="${leftOfCenter ? 'start' : 'end'}"
+      fill="#455468" font-size="13">显示侧 = ${escapeXml(sideName)}</text>
+    <text x="${leftOfCenter ? 92 : VIEW_W - 92}" y="${cy + 10}" text-anchor="${leftOfCenter ? 'start' : 'end'}"
+      fill="#8897aa" font-size="11.5">${mirror ? '镜像已翻转指示' : '未镜像'}</text>
+  </g>`;
+}
+
+function frontRanges(selectedControl, mirror) {
+  return CONTROL_IDS.map((id) => {
+    const r = CONTROL_META[id].range;
+    const a = projectPoint(r.min, 'frontal', mirror);
+    const b = projectPoint(r.max, 'frontal', mirror);
+    const x1 = FRONT_LAYOUT.left + Math.min(a[0], b[0]) * FRONT_LAYOUT.width;
+    const x2 = FRONT_LAYOUT.left + Math.max(a[0], b[0]) * FRONT_LAYOUT.width;
+    const y1 = FRONT_LAYOUT.top + Math.min(a[1], b[1]) * FRONT_LAYOUT.height;
+    const y2 = FRONT_LAYOUT.top + Math.max(a[1], b[1]) * FRONT_LAYOUT.height;
+    const meta = CONTROL_META[id];
+    const isSel = id === selectedControl;
+    return `<rect class="range-rect${isSel ? ' range-rect--selected' : ''}"
+      x="${x1.toFixed(1)}" y="${y1.toFixed(1)}" width="${(x2 - x1).toFixed(1)}" height="${(y2 - y1).toFixed(1)}" rx="9"
+      stroke="${meta.color}" fill="${meta.color}" fill-opacity="${isSel ? 0.06 : 0.015}"
+      stroke-opacity="${isSel ? 0.85 : 0.22}" stroke-width="${isSel ? 2 : 1}" />`;
+  }).join('');
+}
+
+function renderFrontalScene({ pose, selectedControl, mirror }) {
+  const L = orientationLabels('frontal', mirror);
+  const handles = CONTROL_IDS
+    .map((id) => handleMarkup(pose.points[id], id, 'frontal', mirror, selectedControl))
+    .join('');
+  return `<svg class="stage-svg stage-svg--front" viewBox="0 0 ${VIEW_W} ${VIEW_H}"
+    role="img" aria-label="正面镜像口部视图">
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6b80" />
+      </marker>
+    </defs>
+    ${frontalMouthFrame(mirror)}
+    ${frontRanges(selectedControl, mirror)}
+    ${frontalLips(pose, mirror)}
+    ${frontalTongue(pose, mirror)}
+    ${frontalDirection(pose, mirror, selectedControl)}
+    ${handles}
+    <text x="${VIEW_W / 2}" y="${VIEW_H - 34}" text-anchor="middle" fill="#66758a" font-size="12">
+      镜像只翻转显示与指示方向：屏幕左 = ${escapeXml(L.screenLeft)}，屏幕右 = ${escapeXml(L.screenRight)}；保存的舌位不变。
+    </text>
+  </svg>`;
+}
+
+function statusBadge(status) {
+  if (status === 'palate') return { label: '穿腭 · 已阻断', tone: 'danger' };
+  if (status === 'range') return { label: '不能平滑过渡', tone: 'warn' };
+  return { label: '平滑过渡', tone: 'ok' };
+}
+
+/* ===== src/practice.js ===== */
+/* 口腔动作教学板 — 练习会话与编辑事务
+ *
+ * 稳定性质：
+ * 1. 姿态只保存解剖坐标；视图镜像只发生在显示层（见 model.projectPoint）。
+ * 2. 相邻姿态插值逐点采样，触及局部活动边界或硬腭时，标记整段无法平滑过渡。
+ * 3. 播放暂停在中间时拖动控制点，创建分支姿态；原始练习姿态保持不变。
+ */
+
+function clonePose(p) {
+  return normalizePose({
+    id: p.id,
+    label: p.label,
+    studentLeft: p.studentLeft,
+    studentRight: p.studentRight,
+    points: CONTROL_IDS.reduce((acc, id) => {
+      acc[id] = clonePoint(p.points[id]);
+      return acc;
+    }, {}),
+  });
+}
+
+function cloneBranch(b) {
+  return {
+    id: b.id,
+    label: b.label,
+    poseId: b.poseId || b.pose.id,
+    t: b.t,
+    adjustedControl: b.adjustedControl || null,
+    fork: b.fork
+      ? {
+        fromPoseId: b.fork.fromPoseId,
+        toPoseId: b.fork.toPoseId,
+        fromIndex: b.fork.fromIndex ?? null,
+        toIndex: b.fork.toIndex ?? null,
+      }
+      : null,
+    pose: clonePose(b.pose),
+  };
+}
+
+function cloneExercise(exercise) {
+  return {
+    schema: exercise.schema || 'oral-motor-board/v1',
+    title: exercise.title || '未命名练习',
+    view: exercise.view === 'frontal' ? 'frontal' : 'side',
+    mirror: exercise.mirror !== false,
+    poses: exercise.poses.map(clonePose),
+    branches: (exercise.branches || []).map(cloneBranch),
+    branchOf: exercise.branchOf || null,
+  };
+}
+
+function createSession(exercise) {
+  const ex = cloneExercise(exercise);
+  const first = ex.poses[0] ? ex.poses[0].id : null;
+  return {
+    exercise: ex,
+    selectedPoseId: first,
+    selection: first ? { kind: 'pose', id: first } : null,
+    paused: null,
+    playback: { position: 0, playing: false, speed: 1, includeBranches: true },
+    lastAction: null,
+    log: [],
+  };
+}
+
+function selectedEntry(state) {
+  if (!state.selection) return null;
+  if (state.selection.kind === 'branch') {
+    const b = state.exercise.branches.find((x) => x.id === state.selection.id);
+    return b ? { kind: 'branch', branch: b, pose: b.pose } : null;
+  }
+  const p = state.exercise.poses.find((x) => x.id === state.selection.id);
+  return p ? { kind: 'pose', pose: p } : null;
+}
+
+function selectedPose(state) {
+  return selectedEntry(state)?.pose || null;
+}
+
+function branchesOf(state) {
+  return state.exercise.branches;
+}
+
+function selectPose(state, poseId) {
+  const base = state.exercise.poses.find((p) => p.id === poseId);
+  if (base) {
+    state.selection = { kind: 'pose', id: poseId };
+    state.selectedPoseId = poseId;
+    state.paused = null;
+    return true;
+  }
+  const branch = state.exercise.branches.find((b) => b.pose.id === poseId || b.poseId === poseId);
+  if (branch) {
+    state.selection = { kind: 'branch', id: branch.id };
+    state.selectedPoseId = branch.pose.id;
+    state.paused = null;
+    return true;
+  }
+  return false;
+}
+
+/* ---------- 播放序列 ---------- */
+
+/* 基础姿态按顺序播放；分支按 fork 关系插到其 from→to 之间（含由分支派生的段）。
+ * includeBranches=false 时只播放原始练习。 */
+function buildPlaybackSequence(exercise, includeBranches = true) {
+  const items = exercise.poses.map((p, baseIndex) => ({
+    pose: p, viaBranch: false, baseIndex,
+  }));
+  if (!includeBranches) return items;
+
+  const pending = (exercise.branches || [])
+    .filter((b) => b && b.fork)
+    .slice()
+    .sort((a, b) => a.t - b.t);
+
+  // 迭代插入：处理可放在当前序列中的分支，直到稳定。
+  // 这允许"分支上的分支"沿播放链继续插入。
+  let progressed = true;
+  while (progressed && pending.length) {
+    progressed = false;
+    for (let pi = pending.length - 1; pi >= 0; pi--) {
+      const b = pending[pi];
+      const fromIdx = items.findIndex((it) => it.pose.id === b.fork.fromPoseId);
+      if (fromIdx < 0) continue;
+      const forkKey = `${b.fork.fromPoseId}->${b.fork.toPoseId}`;
+      const after = items[fromIdx + 1];
+      // 允许插在 from 之后：后续要么是对应 to，要么是同 fork 点的其他分支。
+      if (!after) continue;
+      const canInsert = after.pose.id === b.fork.toPoseId
+        || (after.viaBranch && after.forkKey === forkKey);
+      if (!canInsert) continue;
+
+      // 同 fork 点内按 t 排序；相同 t 时保持插入顺序稳定。
+      let pos = fromIdx + 1;
+      while (pos < items.length) {
+        const it = items[pos];
+        const sameFork = (it.pose.id === b.fork.toPoseId && !it.viaBranch)
+          ? false
+          : it.viaBranch && it.forkKey === forkKey;
+        if (!sameFork) break;
+        if (it.forkT > b.t) break;
+        pos += 1;
+      }
+      items.splice(pos, 0, {
+        pose: b.pose,
+        viaBranch: true,
+        branchId: b.id,
+        branchIndex: pi,
+        baseIndex: items[fromIdx].baseIndex,
+        forkT: b.t,
+        forkFrom: b.fork.fromPoseId,
+        forkTo: b.fork.toPoseId,
+        forkKey,
+      });
+      pending.splice(pi, 1);
+      progressed = true;
+    }
+  }
+  return items;
+}
+
+/* 播放序列中每段的过渡分析（含分支插入段）。 */
+function analyzePlayback(exercise, includeBranches = true) {
+  const seq = buildPlaybackSequence(exercise, includeBranches);
+  const segments = analyzePoses(seq.map((s) => s.pose));
+  return segments.map((seg) => ({ ...seg, viaBranch: seq[seg.index].viaBranch && seq[seg.index + 1].viaBranch }));
+}
+
+/* ---------- 暂停 ---------- */
+
+/* 在基础姿态 i 与 i+1 之间的 t 处暂停。 */
+function pauseBetween(state, fromIndex, t) {
+  const from = state.exercise.poses[fromIndex];
+  const to = state.exercise.poses[fromIndex + 1];
+  if (!from || !to) return null;
+  return pauseAtIds(state, from.id, to.id, t, fromIndex);
+}
+
+/* 按姿态 id 暂停（支持播放序列里由分支派生的段）。 */
+function pauseAtIds(state, fromId, toId, t, fromIndex = null) {
+  const from = findPoseById(state, fromId);
+  const to = findPoseById(state, toId);
+  if (!from || !to) return null;
+  const k = Math.min(0.999, Math.max(0.001, Number(t)));
+  state.paused = {
+    fromIndex: fromIndex ?? state.exercise.poses.findIndex((p) => p.id === fromId),
+    fromPoseId: from.id,
+    toPoseId: to.id,
+    t: k,
+    fromIsBranch: Boolean(findBranchByPoseId(state, fromId)),
+    toIsBranch: Boolean(findBranchByPoseId(state, toId)),
+  };
+  state.selection = null;
+  state.selectedPoseId = null;
+  state.lastAction = { kind: 'pause', ...state.paused };
+  return state.paused;
+}
+
+function findPoseById(state, id) {
+  const base = state.exercise.poses.find((p) => p.id === id);
+  if (base) return base;
+  const b = state.exercise.branches.find((x) => x.pose.id === id || x.poseId === id);
+  return b ? b.pose : null;
+}
+
+function findBranchByPoseId(state, id) {
+  return state.exercise.branches.find((x) => x.pose.id === id || x.poseId === id) || null;
+}
+
+function clearPause(state) {
+  if (!state.paused) return false;
+  state.lastAction = { kind: 'unpause' };
+  state.paused = null;
+  return true;
+}
+
+function pausedSnapshot(state) {
+  if (!state.paused) return null;
+  const from = findPoseById(state, state.paused.fromPoseId);
+  const to = findPoseById(state, state.paused.toPoseId);
+  if (!from || !to) return null;
+  return interpolatePose(from, to, state.paused.t);
+}
+
+/* ---------- 拖动控制点 ---------- */
+
+/* displayPoint 使用当前视图的显示坐标；先反投影为解剖坐标再写。
+ * 暂停中：分叉；未暂停：修改选中的姿态。 */
+function dragControl(state, controlId, displayPoint, view, mirror) {
+  if (!CONTROL_META[controlId]) throw new Error('未知控制点: ' + controlId);
+  const anatomical = unprojectPoint(displayPoint, view, mirror);
+  if (state.paused) return forkFromPause(state, controlId, anatomical);
+  return editSelectedPose(state, controlId, anatomical);
+}
+
+function editSelectedPose(state, controlId, anatomical) {
+  const entry = selectedEntry(state);
+  if (!entry) return { kind: 'none', reason: '没有选中姿态' };
+  const next = resolvePoint(controlId, anatomical);
+  const prev = entry.pose.points[controlId];
+  const unchanged = prev[0] === next[0] && prev[1] === next[1];
+  entry.pose.points[controlId] = next;
+  state.lastAction = {
+    kind: 'edit',
+    poseId: entry.pose.id,
+    control: controlId,
+    before: clonePoint(prev),
+    after: clonePoint(next),
+    unchanged,
+  };
+  state.log.push(state.lastAction);
+  return {
+    kind: 'pose',
+    poseId: entry.pose.id,
+    control: controlId,
+    point: clonePoint(next),
+    clamped: !unchanged && (prev[0] !== next[0] || prev[1] !== next[1]),
+    unchanged,
+  };
+}
+
+/* 关键事务：暂停中拖动一定创建新分支，原练习的姿态全部保持原样。 */
+function forkFromPause(state, controlId, anatomicalPoint) {
+  const p = state.paused;
+  if (!p) throw new Error('只能在暂停的过渡中间分叉');
+  const from = findPoseById(state, p.fromPoseId);
+  const to = findPoseById(state, p.toPoseId);
+  if (!from || !to) throw new Error('暂停位置对应的姿态不存在');
+
+  const snapshot = interpolatePose(from, to, p.t);
+  // 原始姿态的完整深拷贝，用于断言未被修改。
+  const originalsBefore = state.exercise.poses.map((x) => clonePose(x));
+  const branchesBefore = state.exercise.branches.map((b) => JSON.stringify(cloneBranch(b)));
+  // 也保护当前暂停的 from/to（若它们本身是分支）。
+  const pausePosesBefore = [clonePose(from), clonePose(to)];
+
+  const safePoint = resolvePoint(controlId, anatomicalPoint);
+  const branchPose = {
+    id: makePoseId('branch-pose'),
+    label: `分支：${from.label} → ${to.label} @ ${(p.t * 100).toFixed(0)}%`,
+    studentLeft: `暂停在「${from.label}」到「${to.label}」的 ${(p.t * 100).toFixed(0)}% 处，`
+      + `只调整了${CONTROL_META[controlId].label}；这是一个新分支。`,
+    studentRight: '原始练习姿态保持不变；可继续播放、再分叉或保存练习。',
+    points: CONTROL_IDS.reduce((acc, id) => {
+      acc[id] = id === controlId ? clonePoint(safePoint) : clonePoint(snapshot.points[id]);
+      return acc;
+    }, {}),
+  };
+
+  const branch = {
+    id: makePoseId('branch'),
+    label: branchPose.label,
+    poseId: branchPose.id,
+    t: p.t,
+    adjustedControl: controlId,
+    fork: {
+      fromPoseId: from.id,
+      toPoseId: to.id,
+      fromIndex: p.fromIsBranch ? null : p.fromIndex,
+      toIndex: p.toIsBranch ? null : p.fromIndex + 1,
+    },
+    pose: branchPose,
+  };
+
+  state.exercise.branches.push(branch);
+  state.selection = { kind: 'branch', id: branch.id };
+  state.selectedPoseId = branchPose.id;
+  // 暂停保持激活：同一暂停点可继续产生并列分支。
+  state.lastAction = {
+    kind: 'fork',
+    branchId: branch.id,
+    poseId: branchPose.id,
+    originalUntouched: true,
+    pause: { ...p },
+    control: controlId,
+    before: snapshot.points[controlId],
+    after: safePoint,
+  };
+  state.log.push(state.lastAction);
+
+  // 验证已有姿态与既有分支确实一字未动（防御性断言，测试也会覆盖）。
+  const originalsAfter = state.exercise.poses.map((x) => clonePose(x));
+  for (let i = 0; i < originalsBefore.length; i++) {
+    if (JSON.stringify(originalsBefore[i]) !== JSON.stringify(originalsAfter[i])) {
+      throw new Error('内部错误：分叉修改了原始姿态');
+    }
+  }
+  for (let i = 0; i < branchesBefore.length; i++) {
+    if (JSON.stringify(cloneBranch(state.exercise.branches[i])) !== branchesBefore[i]) {
+      throw new Error('内部错误：分叉修改了既有分支');
+    }
+  }
+
+  return {
+    kind: 'branch',
+    branch,
+    poseId: branchPose.id,
+    originalUntouched: true,
+    clamped: Boolean(
+      anatomicalPoint[0] !== safePoint[0] || anatomicalPoint[1] !== safePoint[1],
+    ),
+    point: clonePoint(safePoint),
+    snapshotPoint: clonePoint(snapshot.points[controlId]),
+  };
+}
+
+/* 直接编辑指定姿态（用于暂停分叉后的同一手势后续拖动，避免每次
+ * pointermove 都新建分支）。 */
+function editPoseById(state, poseId, controlId, displayPoint, view, mirror) {
+  if (!CONTROL_META[controlId]) throw new Error('未知控制点: ' + controlId);
+  const anatomical = unprojectPoint(displayPoint, view, mirror);
+  const pose = findPoseById(state, poseId);
+  if (!pose) return { kind: 'none', reason: '姿态不存在' };
+  const next = resolvePoint(controlId, anatomical);
+  const prev = pose.points[controlId];
+  const unchanged = prev[0] === next[0] && prev[1] === next[1];
+  pose.points[controlId] = next;
+  state.lastAction = {
+    kind: 'edit-branch',
+    poseId,
+    control: controlId,
+    before: clonePoint(prev),
+    after: clonePoint(next),
+    unchanged,
+  };
+  return { kind: 'pose', poseId, control: controlId, point: clonePoint(next), unchanged };
+}
+
+/* ---------- 姿态编辑（文字、排序、新建） ---------- */
+
+function updatePoseText(state, poseId, field, value) {
+  if (!['label', 'studentLeft', 'studentRight'].includes(field)) {
+    throw new Error('不支持的文字字段: ' + field);
+  }
+  const pose = findPoseById(state, poseId);
+  if (!pose) return null;
+  pose[field] = String(value);
+  state.lastAction = { kind: 'text', poseId, field };
+  state.log.push(state.lastAction);
+  return pose;
+}
+
+function movePose(state, poseId, dir) {
+  const idx = state.exercise.poses.findIndex((p) => p.id === poseId);
+  if (idx < 0) return false;
+  const target = idx + dir;
+  if (target < 0 || target >= state.exercise.poses.length) return false;
+  const [p] = state.exercise.poses.splice(idx, 1);
+  state.exercise.poses.splice(target, 0, p);
+  state.lastAction = { kind: 'reorder', poseId, from: idx, to: target };
+  state.log.push(state.lastAction);
+  return true;
+}
+
+function addBlankPose(state, template = null) {
+  const src = template || state.exercise.poses[state.exercise.poses.length - 1];
+  const points = {};
+  for (const id of CONTROL_IDS) {
+    points[id] = src && src.points[id] ? clonePoint(src.points[id]) : clonePoint(CONTROL_META[id].anchor);
+  }
+  const pose = normalizePose({
+    id: makePoseId('pose'),
+    label: `新姿态 ${state.exercise.poses.length + 1}`,
+    studentLeft: '（在此填写面向学生左侧的说明）',
+    studentRight: '（在此填写面向学生右侧的说明）',
+    points,
+  });
+  const at = src ? state.exercise.poses.findIndex((p) => p.id === src.id) + 1 : state.exercise.poses.length;
+  state.exercise.poses.splice(at, 0, pose);
+  state.selection = { kind: 'pose', id: pose.id };
+  state.selectedPoseId = pose.id;
+  state.paused = null;
+  return pose;
+}
+
+/* ---------- 保存 / 重开 ---------- */
+
+function saveExercise(state) {
+  return serializeExercise({
+    ...state.exercise,
+    branches: state.exercise.branches,
+  });
+}
+
+function openExercise(text) {
+  const { exercise, report, branchReport } = deserializeExercise(text);
+  const state = createSession(exercise);
+  state.log.push({ kind: 'open', title: exercise.title });
+  return { state, report, branchReport };
+}
+
+/* ---------- 报告辅助 ---------- */
+
+function validateState(state) {
+  const out = new Map();
+  for (const p of state.exercise.poses) out.set(p.id, validatePose(p));
+  for (const b of state.exercise.branches) out.set(b.pose.id, validatePose(b.pose));
+  return out;
+}
+
+function segmentSummary(segments) {
+  return segments.map((s) => ({
+    index: s.index,
+    fromLabel: s.fromLabel,
+    toLabel: s.toLabel,
+    status: s.status,
+    messages: s.problems.map((p) => p.message),
+  }));
+}
+
+/* ===== src/ui.js ===== */
+/* 口腔动作教学板 — 离线应用编排（无框架，ES 模块）
+ * 使用 localStorage 做会话保存；也可导出/导入 JSON 文件。
+ */
+
+const STORAGE_KEY = 'oral-motor-board.v1';
+
+const ui = {
+  svgHost: null,
+  status: null,
+  poseList: null,
+  branchList: null,
+  segmentList: null,
+  player: null,
+  playhead: null,
+  stepInfo: null,
+  detail: null,
+  viewToggle: null,
+  mirrorToggle: null,
+  controlTabs: null,
+  toast: null,
+  blocked: null,
+  diagnostics: null,
+};
+
+let state = null;
+let view = 'side';
+let mirror = true;
+let selectedControl = 'tongueTip';
+let playbackTimer = null;
+/* 一次拖动手势的记录：暂停中第一次拖动创建分支，后续 move 只编辑该分支。 */
+let dragSession = { branchPoseId: null };
+
+function $(id) { return document.getElementById(id); }
+
+function boot() {
+  ui.svgHost = $('stage');
+  ui.status = $('save-status');
+  ui.poseList = $('pose-list');
+  ui.branchList = $('branch-list');
+  ui.segmentList = $('segment-list');
+  ui.playhead = $('playhead');
+  ui.stepInfo = $('step-info');
+  ui.detail = $('pose-detail');
+  ui.toast = $('toast');
+  ui.blocked = $('blocked-note');
+  ui.diagnostics = $('diagnostics');
+  ui.controlTabs = $('control-tabs');
+
+  bindToolbar();
+  loadInitial();
+  renderAll();
+}
+
+function loadInitial() {
+  const saved = safeRead(STORAGE_KEY);
+  if (saved) {
+    try {
+      const { state: restored } = openExercise(saved);
+      state = restored;
+      view = state.exercise.view;
+      mirror = state.exercise.mirror;
+      toast('已从本地存储恢复练习');
+      return;
+    } catch {
+      // 存储内容损坏时回退到示例，并保留原数据供人工导出排查。
+      toast('本地保存的练习无法读取，已载入示例');
+    }
+  }
+  state = createSession(buildSampleExercise());
+  view = state.exercise.view;
+  mirror = state.exercise.mirror;
+}
+
+function safeRead(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function safeWrite(key, value) {
+  try { localStorage.setItem(key, value); return true; } catch { return false; }
+}
+
+/* ---------- 工具栏 ---------- */
+
+function bindToolbar() {
+  $('btn-view-side').addEventListener('click', () => setView('side'));
+  $('btn-view-front').addEventListener('click', () => setView('frontal'));
+  $('btn-mirror').addEventListener('click', toggleMirror);
+  $('btn-play').addEventListener('click', startPlayback);
+  $('btn-pause').addEventListener('click', pausePlayback);
+  $('btn-step-prev').addEventListener('click', () => stepBy(-1));
+  $('btn-step-next').addEventListener('click', () => stepBy(1));
+  $('btn-save').addEventListener('click', saveToStorage);
+  $('btn-export').addEventListener('click', exportFile);
+  $('btn-import').addEventListener('click', () => $('file-import').click());
+  $('file-import').addEventListener('change', handleImport);
+  $('btn-reset').addEventListener('click', resetSample);
+  $('btn-add-pose').addEventListener('click', addPoseFromCurrent);
+  $('btn-add-empty').addEventListener('click', addEmptyPose);
+  $('btn-delete-branch').addEventListener('click', deleteSelectedBranch);
+  $('speed').addEventListener('input', () => {
+    state.playback.speed = Number($('speed').value);
+    $('speed-val').textContent = state.playback.speed.toFixed(1) + '×';
+  });
+  $('include-branches').addEventListener('change', (e) => {
+    state.playback.includeBranches = e.target.checked;
+    renderAll();
+  });
+  $('playhead').addEventListener('input', () => seekPlayhead(Number($('playhead').value)));
+  $('btn-pause-mid').addEventListener('click', pauseAtCurrentPosition);
+  $('btn-clear-pause').addEventListener('click', () => { clearPause(state); renderAll(); });
+  bindControlTabs();
+}
+
+function bindControlTabs() {
+  if (!ui.controlTabs) return;
+  ui.controlTabs.querySelectorAll('button[data-control]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedControl = btn.getAttribute('data-control');
+      renderControlTabs();
+      renderStage();
+    });
+  });
+}
+
+function renderControlTabs() {
+  if (!ui.controlTabs) return;
+  ui.controlTabs.querySelectorAll('button[data-control]').forEach((btn) => {
+    const id = btn.getAttribute('data-control');
+    btn.classList.toggle('is-active', id === selectedControl);
+    btn.style.borderColor = controlColor(id);
+  });
+}
+
+function controlColor(id) {
+  return CONTROL_META[id].color;
+}
+
+function setView(next) {
+  view = next;
+  state.exercise.view = next;
+  renderAll();
+}
+
+function toggleMirror() {
+  mirror = !mirror;
+  state.exercise.mirror = mirror;
+  renderAll();
+}
+
+function toast(msg) {
+  if (!ui.toast) return;
+  ui.toast.textContent = msg;
+  ui.toast.classList.add('is-visible');
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => ui.toast.classList.remove('is-visible'), 2600);
+  // 在 Node 测试环境里不阻止进程退出；浏览器无 unref。
+  if (typeof toast._timer.unref === 'function') toast._timer.unref();
+}
+
+function saveToStorage() {
+  const ok = safeWrite(STORAGE_KEY, saveExercise(state));
+  if (ok) {
+    ui.status.textContent = '已保存 ' + new Date().toLocaleTimeString();
+    ui.status.className = 'save-status save-status--ok';
+    toast('练习已保存在本机浏览器');
+  } else {
+    ui.status.textContent = '浏览器存储不可用，请导出 JSON';
+    ui.status.className = 'save-status save-status--error';
+  }
+  renderAll();
+}
+
+function exportFile() {
+  const text = saveExercise(state);
+  const blob = new Blob([text], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (state.exercise.title || 'oral-practice').replace(/\s+/g, '_') + '.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast('已导出练习 JSON');
+}
+
+function handleImport(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const { state: next, report } = openExercise(String(reader.result));
+      state = next;
+      view = state.exercise.view;
+      mirror = state.exercise.mirror;
+      const bad = report.filter((r) => !r.ok);
+      toast(bad.length
+        ? `已打开练习；${bad.length} 个姿态存在坐标问题，已在右侧报告`
+        : '已打开练习');
+      renderAll();
+    } catch (err) {
+      toast('无法读取该文件：' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  ev.target.value = '';
+}
+
+function resetSample() {
+  if (!confirm('重置为三个辅音示例？当前未保存的修改会丢失。')) return;
+  state = createSession(buildSampleExercise());
+  view = 'side';
+  mirror = true;
+  safeWrite(STORAGE_KEY, saveExercise(state));
+  toast('已重置为示例练习');
+  renderAll();
+}
+
+function addPoseFromCurrent() {
+  addBlankPose(state, selectedEntry(state)?.pose || null);
+  afterAddPose('已基于当前姿态新建一个姿态');
+}
+
+function addEmptyPose() {
+  const src = state.exercise.poses[0] || null;
+  addBlankPose(state, src);
+  afterAddPose('已新建姿态');
+}
+
+function afterAddPose(msg) {
+  stopTimer();
+  renderAll();
+  toast(msg + '；可在右侧修改坐标与说明');
+  const input = $('edit-label');
+  if (input) input.focus();
+}
+
+function deleteSelectedBranch() {
+  const entry = selectedEntry(state);
+  if (!entry || entry.kind !== 'branch') { toast('请先在分支列表选中一个分支'); return; }
+  const before = state.exercise.branches.length;
+  state.exercise.branches = state.exercise.branches.filter((b) => b.id !== entry.branch.id);
+  if (state.exercise.branches.length !== before) {
+    state.selection = null;
+    state.selectedPoseId = null;
+    toast('已删除分支；原始姿态未受影响');
+    renderAll();
+  }
+}
+
+/* ---------- 播放 ---------- */
+
+function playbackItems() {
+  return buildPlaybackSequence(state.exercise, state.playback.includeBranches);
+}
+
+function stopTimer() {
+  if (playbackTimer) {
+    clearInterval(playbackTimer);
+    playbackTimer = null;
+  }
+  state.playback.playing = false;
+  const btn = $('btn-play');
+  if (btn) btn.textContent = '▶ 播放';
+}
+
+function startPlayback() {
+  if (playbackTimer) return;
+  if (state.paused) {
+    toast('当前处于暂停：拖动控制点可建分支，或先点“退出暂停”再播放');
+    return;
+  }
+  const items = playbackItems();
+  if (!items.length) return;
+  if (state.playback.position >= items.length - 1) state.playback.position = 0;
+  state.playback.playing = true;
+  $('btn-play').textContent = '⏸ 播放中';
+  const tick = () => {
+    const pos = nextPosition();
+    if (pos === null) {
+      stopTimer();
+      renderAll();
+      return;
+    }
+    state.playback.position = pos;
+    renderPlaybackFrame();
+    if (pos >= items.length - 1) {
+      stopTimer();
+      renderAll();
+    }
+  };
+  const interval = Math.max(120, 900 / state.playback.speed);
+  playbackTimer = setInterval(tick, interval);
+  if (typeof playbackTimer.unref === 'function') playbackTimer.unref();
+  tick();
+}
+
+function pausePlayback() {
+  stopTimer();
+  renderAll();
+}
+
+function nextPosition() {
+  const items = playbackItems();
+  const segCount = items.length - 1;
+  if (segCount <= 0) return null;
+  let p = state.playback.position + 0.02 * state.playback.speed;
+  if (p >= segCount) return segCount; // 到达末姿态
+  return p;
+}
+
+/* 位置 p 的语义：整数 i 表示第 i 个姿态；i + f 表示第 i→i+1 段的 f 比例。 */
+function renderPlaybackFrame() {
+  const items = playbackItems();
+  const p = Math.min(state.playback.position, items.length - 1);
+  const i = Math.floor(p);
+  const f = p - i;
+  if (i >= items.length - 1) {
+    state.playback.position = items.length - 1;
+    renderStageForPose(items[items.length - 1].pose, { playing: true });
+    updatePlayhead(items.length - 1, items);
+    return;
+  }
+  const from = items[i].pose;
+  const to = items[i + 1].pose;
+  const inter = segmentAt(items.map((x) => x.pose), i, f);
+  const pose = { ...from, points: inter ? inter.points : from.points, label: `${from.label} → ${to.label}` };
+  renderStageForPose(pose, { playing: true, inter, from, to, index: i, frac: f });
+  updateStageFrameChrome(inter);
+  updatePlayhead(p, items);
+}
+
+function seekPlayhead(value) {
+  state.playback.position = value;
+  renderPlaybackFrame();
+}
+
+function updatePlayhead(p, items) {
+  const segCount = Math.max(1, items.length - 1);
+  const i = Math.floor(p);
+  const f = p - i;
+  if (ui.playhead) {
+    ui.playhead.max = String(Math.max(0, items.length - 1));
+    ui.playhead.value = String(Math.min(items.length - 1, p));
+  }
+  if (ui.stepInfo) {
+    const seg = items[Math.min(i, items.length - 1)];
+    const next = items[Math.min(i + 1, items.length - 1)];
+    const label = p >= items.length - 1
+      ? `到达：${seg.pose.label}`
+      : `第 ${i + 1} 段：${seg.pose.label} → ${next.pose.label} · ${(f * 100).toFixed(0)}%`;
+    ui.stepInfo.textContent = label;
+  }
+}
+
+function stepBy(dir) {
+  stopTimer();
+  const items = playbackItems();
+  const p = state.playback.position;
+  if (dir < 0) {
+    // 从分段中间先退回段首，再退到上一姿态。
+    const atNode = Math.abs(p - Math.round(p)) < 1e-6;
+    const target = atNode ? Math.round(p) - 1 : Math.floor(p);
+    state.playback.position = Math.max(0, target);
+  } else {
+    const atNode = Math.abs(p - Math.round(p)) < 1e-6;
+    const target = atNode ? Math.round(p) + 1 : Math.ceil(p);
+    state.playback.position = Math.min(items.length - 1, target);
+  }
+  renderPlaybackFrame();
+}
+
+/* ---------- 渲染 ---------- */
+
+function renderAll() {
+  renderModeChrome();
+  renderControlTabs();
+  renderPoseList();
+  renderBranchList();
+  renderSegmentList();
+  renderDetail();
+  renderDiagnostics();
+  renderStage();
+  renderPlaybackBar();
+}
+
+function renderModeChrome() {
+  const sideBtn = $('btn-view-side');
+  const frontBtn = $('btn-view-front');
+  const mirrorBtn = $('btn-mirror');
+  if (sideBtn) sideBtn.classList.toggle('is-active', view === 'side');
+  if (frontBtn) frontBtn.classList.toggle('is-active', view === 'frontal');
+  if (mirrorBtn) {
+    mirrorBtn.classList.toggle('is-active', view === 'frontal' && mirror);
+    mirrorBtn.textContent = mirror ? '镜像：开' : '镜像：关';
+    mirrorBtn.disabled = view === 'side';
+  }
+  const banner = $('view-banner');
+  if (banner) {
+    const L = orientationLabels(view, mirror);
+    banner.textContent = view === 'frontal'
+      ? `正面镜像视图 · 屏幕左 = ${L.screenLeft} · 保存舌位不变`
+      : '侧面解剖视图 · 左侧为唇侧、右侧为咽侧';
+  }
+}
+
+function renderStage() {
+  if (!ui.svgHost) return;
+  let pose;
+  let inter = null;
+  if (state.paused) {
+    const snap = pausedSnapshot(state);
+    const from = findPoseById(state, state.paused.fromPoseId);
+    // 暂停中已创建分支时，继续显示该分支（跟随拖动更新）。
+    const branchPose = dragSession.branchPoseId
+      ? findPoseById(state, dragSession.branchPoseId)
+      : null;
+    pose = branchPose || { ...from, points: snap.points, label: '暂停中：插值姿态' };
+    inter = snap;
+  } else if (state.playback.playing) {
+    return; // 由 renderPlaybackFrame 驱动
+  } else {
+    const entry = selectedEntry(state);
+    pose = entry ? entry.pose : state.exercise.poses[0];
+  }
+
+  const svg = view === 'side'
+    ? renderSideScene({ pose, selectedControl })
+    : renderFrontalScene({ pose, selectedControl, mirror });
+  ui.svgHost.innerHTML = svg;
+
+  attachHandles();
+  renderStageNotes(pose, inter);
+}
+
+function renderStageForPose(pose, opts) {
+  const svg = view === 'side'
+    ? renderSideScene({ pose, selectedControl })
+    : renderFrontalScene({ pose, selectedControl, mirror });
+  ui.svgHost.innerHTML = svg;
+  attachHandles();
+  renderStageNotes(pose, opts.inter || null);
+}
+
+/* 播放/插值帧更新时，同步画面提示、插值段状态与进度文字。 */
+function updateStageFrameChrome(inter) {
+  const badge = $('stage-badge');
+  if (badge) {
+    badge.innerHTML = state.playback.playing
+      ? '<span class="badge badge--playing">播放中</span>'
+      : '<span class="badge">逐步查看 · 插值帧</span>';
+  }
+  if (ui.blocked) {
+    if (inter && inter.problems.length) {
+      ui.blocked.classList.add('is-blocked');
+      ui.blocked.textContent = '这一段被标记为' + statusText(inter.status) + '：'
+        + inter.problems.map((p) => p.message).join('；')
+        + '。播放不会强行把舌尖拉进硬腭。';
+    } else {
+      ui.blocked.classList.remove('is-blocked');
+      ui.blocked.textContent = '平滑过渡中：插值点均在各自的局部活动范围内。';
+    }
+  }
+}
+
+function renderStageNotes(pose, inter) {
+  const badge = $('stage-badge');
+  if (!badge) return;
+  if (state.paused) {
+    badge.innerHTML = '<span class="badge badge--paused">暂停 · 拖动控制点会创建新分支</span>';
+    if (ui.blocked) {
+      ui.blocked.classList.remove('is-blocked');
+      ui.blocked.textContent = dragSession.branchPoseId
+        ? '分支已创建：原始姿态未改变，继续拖动只会更新这个分支。'
+        : '暂停中：原始姿态不会被改动；拖动任意控制点将生成新分支。';
+    }
+    return;
+  }
+  if (state.playback.playing) {
+    badge.innerHTML = '<span class="badge badge--playing">播放中</span>';
+    if (ui.blocked) {
+      if (inter && inter.problems.length) {
+        ui.blocked.classList.add('is-blocked');
+        ui.blocked.textContent = '这一段被标记为' + statusText(inter.status) + '：'
+          + inter.problems.map((p) => p.message).join('；');
+      } else {
+        ui.blocked.classList.remove('is-blocked');
+        ui.blocked.textContent = '平滑过渡中：插值点均在各自的局部活动范围内。';
+      }
+    }
+    return;
+  }
+  const entry = selectedEntry(state);
+  const v = entry ? validatePose(entry.pose) : null;
+  badge.innerHTML = entry
+    ? `<span class="badge">${entry.kind === 'branch' ? '分支姿态' : '原始姿态'} · ${escapeHtml(entry.pose.label)}</span>`
+    : '';
+  if (!ui.blocked) return;
+  ui.blocked.classList.remove('is-blocked');
+  if (v && !v.ok) {
+    ui.blocked.textContent = '坐标检查：' + v.issues.map((i) => i.message).join('；');
+  } else {
+    ui.blocked.textContent = '拖动画面中的彩色控制点来调整姿态；用下方“播放 / 逐步进度”查看姿态之间的过渡。';
+  }
+}
+
+function attachHandles() {
+  const svg = ui.svgHost.querySelector('svg');
+  if (!svg) return;
+  svg.querySelectorAll('circle.handle').forEach((circle) => {
+    const id = circle.getAttribute('data-control');
+    circle.addEventListener('pointerdown', (ev) => beginDrag(ev, id, svg));
+  });
+}
+
+function beginDrag(ev, controlId, svg) {
+  ev.preventDefault();
+  if (ev.target && ev.target.setPointerCapture) {
+    try { ev.target.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+  }
+  selectedControl = controlId;
+  renderControlTabs();
+  // 每次新手势从"未创建分支"开始；暂停中第一次移动才分叉。
+  dragSession = { branchPoseId: null };
+  const move = (moveEv) => {
+    // 拖动过程中会重绘舞台，旧 SVG 节点会被替换；每次都取当前舞台里的 SVG，
+    // 避免 getScreenCTM() 在脱离文档的旧节点上返回 null 而丢失坐标。
+    const liveSvg = ui.svgHost.querySelector('svg') || svg;
+    const svgPoint = clientToSvg(liveSvg, moveEv.clientX, moveEv.clientY);
+    if (!svgPoint) return;
+    const displayPoint = view === 'side'
+      ? fromSideSvg(svgPoint[0], svgPoint[1])
+      : fromFrontSvg(svgPoint[0], svgPoint[1]);
+    const clampedDisplay = clampDisplay(displayPoint);
+    applyDrag(controlId, clampedDisplay);
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    dragSession = { branchPoseId: null };
+    renderAll();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+function applyDrag(controlId, displayPoint) {
+  let res;
+  if (dragSession.branchPoseId) {
+    // 同一次手势内：只更新刚才创建的分支，不再新增分支。
+    res = editPoseById(state, dragSession.branchPoseId, controlId, displayPoint, view, mirror);
+  } else {
+    res = dragControl(state, controlId, displayPoint, view, mirror);
+    if (res.kind === 'branch') {
+      dragSession.branchPoseId = res.poseId;
+      toast('已创建新分支；原始练习未修改');
+    }
+  }
+  if (res.kind === 'none') {
+    toast(res.reason || '没有可编辑姿态');
+    return;
+  }
+  renderStage();
+  renderPoseList();
+  renderBranchList();
+  renderSegmentList();
+  renderDetail();
+  renderDiagnostics();
+  renderStageNotesAfterDrag();
+}
+
+function renderStageNotesAfterDrag() {
+  if (!ui.blocked || !state.paused) return;
+  ui.blocked.classList.remove('is-blocked');
+  ui.blocked.textContent = dragSession.branchPoseId
+    ? '分支已创建：本次拖动会持续更新这个分支；松开后可在分支列表选中它。'
+    : '暂停仍在继续：每次拖动控制点都会产生一个新分支。';
+}
+
+/* 屏幕坐标 → 显示归一化坐标，限制在实际可拖动的边界。 */
+function clampDisplay(p) {
+  return [Math.min(1, Math.max(0, p[0])), Math.min(1, Math.max(0, p[1]))];
+}
+
+function clientToSvg(svg, clientX, clientY) {
+  const pt = svg.createSVGPoint();
+  pt.x = clientX;
+  pt.y = clientY;
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const local = pt.matrixTransform(ctm.inverse());
+  return [local.x, local.y];
+}
+
+/* ---------- 侧栏 ---------- */
+
+function renderPoseList() {
+  if (!ui.poseList) return;
+  const ex = state.exercise;
+  const segs = analyzePlayback(ex, false);
+  const rows = ex.poses.map((p, i) => {
+    const active = state.selection && state.selection.kind === 'pose' && state.selection.id === p.id;
+    const issue = validatePose(p);
+    const seg = segs[i];
+    const statusCls = seg ? ('seg--' + seg.status) : '';
+    const segNote = seg
+      ? `<div class="seg-note ${statusCls}">${seg.status === 'ok'
+        ? '下一段可平滑过渡'
+        : '下一段：' + escapeHtml(seg.problems.map((x) => x.label + ' · ' + x.message).join('；'))}</div>`
+      : '';
+    return `<li class="pose-row${active ? ' is-active' : ''}" data-pose-row="${p.id}">
+      <button class="pose-select" data-pose-id="${p.id}">
+        <span class="pose-index">${i + 1}</span>
+        <span class="pose-main">
+          <span class="pose-label">${escapeHtml(p.label)}</span>
+          <span class="pose-coords">舌尖 ${fmtPoint(p.points.tongueTip)} · 舌背 ${fmtPoint(p.points.tongueDorsum)}</span>
+        </span>
+        <span class="pose-flags">
+          ${issue.ok ? '' : '<span class="flag flag--error" title="坐标需修正">!</span>'}
+          ${seg ? `<span class="seg-dot ${statusCls}" title="${escapeHtml(statusText(seg.status))}"></span>` : ''}
+        </span>
+      </button>
+      ${segNote}
+    </li>`;
+  }).join('');
+  ui.poseList.innerHTML = rows;
+  for (const el of ui.poseList.querySelectorAll('.pose-select')) {
+    el.addEventListener('click', () => {
+      clearPause(state);
+      dragSession = { branchPoseId: null };
+      selectPose(state, el.getAttribute('data-pose-id'));
+      state.playback.position = 0;
+      stopTimer();
+      renderAll();
+    });
+  }
+}
+
+function renderBranchList() {
+  if (!ui.branchList) return;
+  const branches = state.exercise.branches;
+  if (!branches.length) {
+    ui.branchList.innerHTML = '<p class="empty">还没有分支。播放中暂停在任意两姿态之间，再拖动控制点即可生成。</p>';
+    return;
+  }
+  ui.branchList.innerHTML = branches.map((b, i) => {
+    const active = state.selection && state.selection.kind === 'branch' && state.selection.id === b.id;
+    const from = findPoseById(state, b.fork ? b.fork.fromPoseId : '');
+    const to = findPoseById(state, b.fork ? b.fork.toPoseId : '');
+    const v = validatePose(b.pose);
+    return `<li class="branch-row${active ? ' is-active' : ''}" data-branch-id="${b.id}">
+      <button class="branch-select" data-branch-id="${b.id}">
+        <span class="branch-index">B${i + 1}</span>
+        <span class="branch-main">
+          <span class="branch-label">${escapeHtml(b.pose.label)}</span>
+          <span class="branch-meta">来自「${escapeHtml(from ? from.label : '?')}」→「${escapeHtml(to ? to.label : '?')}」 · ${(b.t * 100).toFixed(0)}%</span>
+        </span>
+        <span class="pose-flags">${v.ok ? '' : '<span class="flag flag--error">!</span>'}</span>
+      </button>
+    </li>`;
+  }).join('');
+  ui.branchList.querySelectorAll('.branch-select').forEach((el) => {
+    el.addEventListener('click', () => {
+      const id = el.getAttribute('data-branch-id');
+      const b = state.exercise.branches.find((x) => x.id === id);
+      if (!b) return;
+      clearPause(state);
+      dragSession = { branchPoseId: null };
+      selectPose(state, b.pose.id);
+      stopTimer();
+      renderAll();
+    });
+  });}
+
+function renderSegmentList() {
+  if (!ui.segmentList) return;
+  const segs = analyzePlayback(state.exercise, state.playback.includeBranches);
+  const items = buildPlaybackSequence(state.exercise, state.playback.includeBranches);
+  ui.segmentList.innerHTML = segs.map((seg) => {
+    const cls = 'segment segment--' + seg.status;
+    const branchNote = items[seg.index + 1] && items[seg.index + 1].viaBranch
+      ? '<span class="seg-tag">经分支</span>' : '';
+    return `<li class="${cls}" data-seg-index="${seg.index}">
+      <div class="segment-head">
+        <span class="seg-index">${seg.index + 1}</span>
+        <span class="seg-title">${escapeHtml(seg.fromLabel)} <span class="arrow">→</span> ${escapeHtml(seg.toLabel)}</span>
+        ${branchNote}
+        <span class="seg-status">${escapeHtml(statusText(seg.status))}</span>
+      </div>
+      ${seg.problems.length ? `<ul class="seg-problems">${seg.problems.map((p) => `<li>${escapeHtml(p.message)}${p.at ? ` · t≈${Math.round(p.at.t * 100)}%` : ''}</li>`).join('')}</ul>` : ''}
+    </li>`;
+  }).join('') || '<p class="empty">至少需要两个姿态才能形成过渡段。</p>';
+
+  ui.segmentList.querySelectorAll('[data-seg-index]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const i = Number(el.getAttribute('data-seg-index'));
+      if (state.paused) clearPause(state);
+      // 停在段中点：既能看到插值帧，也便于接着“在当前位置暂停”建分支。
+      state.playback.position = Math.min(i + 0.5, Math.max(0, items.length - 1));
+      stopTimer();
+      renderPlaybackFrame();
+    });
+  });
+
+  const blocked = segs.filter((s) => s.status !== 'ok');
+  const banner = $('seg-alert');
+  if (banner) {
+    if (blocked.length) {
+      banner.style.display = 'block';
+      banner.innerHTML = `⚠ ${blocked.length} 段无法平滑过渡：`
+        + blocked.map((s) => `第 ${s.index + 1} 段`).join('、')
+        + '。到达这些边界时不会强行插值，也不会让舌尖穿过硬腭。';
+    } else {
+      banner.style.display = 'none';
+    }
+  }
+}
+
+function renderDetail() {
+  if (!ui.detail) return;
+  const entry = selectedEntry(state);
+  if (!entry) {
+    if (state.paused) {
+      const snap = pausedSnapshot(state);
+      const from = findPoseById(state, state.paused.fromPoseId);
+      const to = findPoseById(state, state.paused.toPoseId);
+      ui.detail.innerHTML = `<h3>暂停中 · ${(state.paused.t * 100).toFixed(0)}%</h3>
+        <p class="muted">${escapeHtml(from.label)} → ${escapeHtml(to.label)}</p>
+        <p class="hint">拖动任意控制点会在这一点创建新分支；原始姿态保持不变。</p>
+        ${snap ? `<pre class="coords">${escapeHtml(coordText(snap.points))}</pre>` : ''}`;
+      return;
+    }
+    ui.detail.innerHTML = '<p class="empty">选择一个姿态查看坐标与学生说明。</p>';
+    return;
+  }
+  const p = entry.pose;
+  const L = orientationLabels(view, mirror);
+  const leftText = p[L.leftTextFrom] || p.studentLeft;
+  const rightText = p[L.rightTextFrom] || p.studentRight;
+  const editable = entry.kind === 'pose';
+  ui.detail.innerHTML = `<h3>${escapeHtml(p.label)}${entry.kind === 'branch' ? ' <span class="tag">分支</span>' : ''}</h3>
+    ${editable ? `<div class="pose-editor">
+      <label>姿态名称<input id="edit-label" data-edit="label" value="${escapeAttr(p.label)}"></label>
+      <label>${escapeHtml(L.textLeft)} 的说明<input id="edit-left" data-edit="studentLeft" value="${escapeAttr(leftText)}"></label>
+      <label>${escapeHtml(L.textRight)} 的说明<input id="edit-right" data-edit="studentRight" value="${escapeAttr(rightText)}"></label>
+    </div>` : ''}
+    <div class="student-notes">
+      <div><span class="note-side">${escapeHtml(L.textLeft)}</span><p>${escapeHtml(leftText)}</p></div>
+      <div><span class="note-side">${escapeHtml(L.textRight)}</span><p>${escapeHtml(rightText)}</p></div>
+    </div>
+    <p class="view-note-line">${escapeHtml(L.note)}</p>
+    <h4>解剖坐标（保存值）</h4>
+    <table class="coord-table">
+      <thead><tr><th>控制点</th><th>局部范围</th><th>保存坐标</th><th>显示坐标</th></tr></thead>
+      <tbody>
+        ${CONTROL_IDS.map((id) => {
+    const r = CONTROL_META[id].range;
+    const disp = projectPoint(p.points[id], view, mirror);
+    const isSel = id === selectedControl;
+    return `<tr${isSel ? ' class="is-selected"' : ''}>
+            <td><span class="dot" style="background:${CONTROL_META[id].color}"></span>${CONTROL_META[id].label}</td>
+            <td class="mono">x ${r.min[0]}–${r.max[0]}<br>y ${r.min[1]}–${r.max[1]}</td>
+            <td class="mono">${fmtPoint(p.points[id])}</td>
+            <td class="mono">${fmtPoint(disp)}</td>
+          </tr>`;
+  }).join('')}
+      </tbody>
+    </table>
+    <div class="detail-actions">
+      ${editable ? `<button id="detail-move-up" class="btn btn--sm">↑ 上移</button>
+        <button id="detail-move-down" class="btn btn--sm">↓ 下移</button>` : ''}
+      <button id="detail-delete-branch" class="danger-ghost"${entry.kind === 'branch' ? '' : ' disabled'}>删除此分支</button>
+    </div>`;
+
+  // 文字编辑：输入即更新模型，但重绘详情会丢焦点；用 input 事件只改模型，
+  // 在 change/blur 时再刷新列表。
+  ui.detail.querySelectorAll('input[data-edit]').forEach((input) => {
+    const field = input.getAttribute('data-edit');
+    input.addEventListener('input', () => {
+      updatePoseText(state, p.id, field, input.value);
+    });
+    input.addEventListener('change', () => {
+      renderPoseList();
+      renderSegmentList();
+      renderStageNotes(p, null);
+    });
+  });
+
+  const up = $('detail-move-up');
+  if (up) up.addEventListener('click', () => { movePose(state, p.id, -1); renderAll(); });
+  const down = $('detail-move-down');
+  if (down) down.addEventListener('click', () => { movePose(state, p.id, 1); renderAll(); });
+  const del = $('detail-delete-branch');
+  if (del) del.addEventListener('click', deleteSelectedBranch);
+}
+
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/`/g, '&#96;');
+}
+
+function renderDiagnostics() {
+  if (!ui.diagnostics) return;
+  const problems = [];
+  state.exercise.poses.forEach((p) => {
+    const v = validatePose(p);
+    if (!v.ok) problems.push(`${p.label}：${v.issues.map((i) => i.message).join('；')}`);
+  });
+  state.exercise.branches.forEach((b) => {
+    const v = validatePose(b.pose);
+    if (!v.ok) problems.push(`${b.pose.label}：${v.issues.map((i) => i.message).join('；')}`);
+  });
+  if (!problems.length) {
+    ui.diagnostics.innerHTML = '<p class="ok-line">✓ 所有保存姿态的坐标都在各自局部活动范围内，且没有进入硬腭保护区。</p>';
+  } else {
+    ui.diagnostics.innerHTML = problems.map((p) => `<p class="err-line">⚠ ${escapeHtml(p)}</p>`).join('');
+  }
+}
+
+function renderPlaybackBar() {
+  const items = playbackItems();
+  const p = state.playback.position;
+  if (ui.playhead) {
+    ui.playhead.max = String(Math.max(0, items.length - 1));
+    ui.playhead.value = String(Math.max(0, Math.min(items.length - 1, p)));
+  }
+  if (ui.stepInfo && !state.playback.playing) {
+    if (items.length < 2) {
+      ui.stepInfo.textContent = '至少需要两个姿态才能播放过渡。';
+    } else {
+      const i = Math.min(items.length - 1, Math.floor(p));
+      const f = p - i;
+      if (p >= items.length - 1) {
+        ui.stepInfo.textContent = `到达：${items[items.length - 1].pose.label}`;
+      } else {
+        ui.stepInfo.textContent = `第 ${i + 1} 段：${items[i].pose.label} → ${items[i + 1].pose.label}`
+          + (f > 0 ? ` · ${(f * 100).toFixed(0)}%` : '');
+      }
+    }
+  }
+  const pauseMidBtn = $('btn-pause-mid');
+  if (pauseMidBtn) {
+    const i = Math.floor(p);
+    const f = p - i;
+    pauseMidBtn.disabled = Boolean(state.paused) || items.length < 2 || !(f > 0.02 && f < 0.98);
+    pauseMidBtn.textContent = state.paused ? '已暂停（可拖动控制点）' : '在当前位置暂停';
+  }
+}
+
+function pauseAtCurrentPosition() {
+  const items = playbackItems();
+  const p = state.playback.position;
+  const i = Math.floor(p);
+  const f = p - i;
+  if (items.length < 2 || !(f > 0.02 && f < 0.98)) {
+    toast('请先把播放头拖到两姿态之间（进度条中间）再暂停');
+    return;
+  }
+  const from = items[i].pose;
+  const to = items[i + 1].pose;
+  pauseAtIds(state, from.id, to.id, f, i);
+  stopTimer();
+  toast('已暂停在中间；现在拖动控制点会创建新分支');
+  renderAll();
+}
+
+/* ---------- 工具 ---------- */
+
+function fmtPoint(p) {
+  return `(${p[0].toFixed(2)}, ${p[1].toFixed(2)})`;
+}
+
+function coordText(points) {
+  return CONTROL_IDS.map((id) => `${CONTROL_META[id].label}: ${fmtPoint(points[id])}`).join('\n');
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/* ---------- 调试 / 测试入口 ---------- */
+
+function getAppState() {
+  return state;
+}
+
+/* 供 UI 冒烟测试模拟一次控制点拖动（与 pointermove 路径相同）。 */
+function __test_dragForUi(controlId, displayPoint) {
+  dragSession = { branchPoseId: null };
+  applyDrag(controlId, displayPoint);
+  const res = state.lastAction;
+  dragSession = { branchPoseId: null };
+  return res;
+}
+
+/* 测试入口：模拟 pointermove 的连续拖动，返回本次手势最终结果。 */
+function __test_dragSequenceForUi(controlId, points) {
+  dragSession = { branchPoseId: null };
+  for (const p of points) applyDrag(controlId, p);
+  const res = state.lastAction;
+  dragSession = { branchPoseId: null };
+  return res;
+}
+
+function __test_selectBranch(branchId) {
+  const b = state.exercise.branches.find((x) => x.id === branchId);
+  if (!b) return false;
+  selectPose(state, b.pose.id);
+  renderAll();
+  return true;
+}
+
+function setAppState(next) {
+  state = next;
+  renderAll();
+}
+
+
+boot();
+})();
+</script>
+</body>
+</html>

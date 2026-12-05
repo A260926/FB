@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>口腔动作教学板 · 离线镜像练习</title>
+<style>
+:root {
+  --bg: #f6f4ef;
+  --panel: #ffffff;
+  --ink: #1d2733;
+  --muted: #66758a;
+  --line: #e3e0d8;
+  --accent: #2f5bd0;
+  --accent-soft: #e8eefc;
+  --warn: #b7791f;
+  --warn-soft: #fdf3dd;
+  --danger: #b42318;
+  --danger-soft: #fde8e6;
+  --ok: #20744a;
+  --ok-soft: #e7f4ec;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(20, 30, 45, .06), 0 8px 24px rgba(20, 30, 45, .06);
+  font-synthesis: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.app { max-width: 1440px; margin: 0 auto; padding: 18px 22px 46px; }
+
+/* ---------- header ---------- */
+.masthead {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 22px; padding: 14px 4px 20px; flex-wrap: wrap;
+}
+.brand h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
+.brand .sub { margin: 6px 0 0; color: var(--muted); font-size: 14px; max-width: 640px; }
+.scope-note {
+  display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
+}
+.scope-note span {
+  background: #ece9e1; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: #5b5546;
+}
+.hdr-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.save-status { font-size: 12.5px; color: var(--muted); min-width: 120px; text-align: right; }
+.save-status--ok { color: var(--ok); }
+.save-status--error { color: var(--danger); }
+
+/* ---------- shared buttons ---------- */
+.btn {
+  border: 1px solid var(--line); background: #fff; border-radius: 10px;
+  padding: 9px 14px; font-size: 14px; box-shadow: 0 1px 1px rgba(20,30,45,.04);
+  transition: background .15s ease, border-color .15s ease, transform .08s ease;
+}
+.btn:hover { background: #fbfaf6; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn--primary:hover { background: #264fb9; }
+.btn--ghost { background: transparent; }
+.btn--danger { border-color: #e7b4ae; color: var(--danger); background: #fff; }
+.btn--sm { padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
+.btn.is-active { background: var(--accent-soft); border-color: #a5bcf0; color: #1d3fa8; font-weight: 600; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: #fff; }
+.segmented .btn { border: 0; border-radius: 0; box-shadow: none; }
+.segmented .btn + .btn { border-left: 1px solid var(--line); }
+.segmented .btn.is-active { background: var(--accent-soft); }
+
+/* ---------- layout ---------- */
+.layout {
+  display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(360px, 1fr);
+  gap: 18px; align-items: start;
+}
+@media (max-width: 1080px) { .layout { grid-template-columns: 1fr; } }
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); overflow: hidden;
+}
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 13px 16px; border-bottom: 1px solid var(--line); background: #fffdf8;
+}
+.panel-head h2 { margin: 0; font-size: 15px; letter-spacing: .01em; }
+.panel-head .hint { font-size: 12.5px; color: var(--muted); }
+.panel-body { padding: 14px 16px; }
+
+/* ---------- stage ---------- */
+.stage-wrap { position: relative; background: linear-gradient(180deg,#fffdf8,#f9f6ee); }
+.stage-topbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px 8px; flex-wrap: wrap;
+}
+.view-banner { font-size: 12.5px; color: #5d6472; }
+.badge { display: inline-block; font-size: 12px; padding: 4px 9px; border-radius: 999px; background: #eef1f6; color: #38445a; }
+.badge--paused { background: var(--warn-soft); color: #84570d; border: 1px solid #f0d9a6; }
+.badge--playing { background: var(--accent-soft); color: #1d3fa8; border: 1px solid #bfd0f6; }
+#stage { position: relative; margin: 0 8px; border-radius: 12px; }
+#stage svg { width: 100%; height: auto; display: block; }
+.stage-controls {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 10px 16px 14px; border-top: 1px solid var(--line);
+}
+.control-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.control-tab {
+  display: inline-flex; align-items: center; gap: 6px; border: 1.5px solid var(--line);
+  background: #fff; border-radius: 999px; padding: 5px 11px 5px 7px; font-size: 12.5px;
+}
+.control-tab .swatch { width: 10px; height: 10px; border-radius: 50%; }
+.control-tab.is-active { box-shadow: 0 0 0 3px rgba(47,91,208,.14); font-weight: 600; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+.blocked-note {
+  margin: 0 16px 14px; padding: 10px 12px; border-radius: 10px;
+  background: #f5f3ec; border: 1px solid #e6e1d4; font-size: 12.5px; color: #5b5546;
+  min-height: 38px;
+}
+.blocked-note.is-blocked { background: var(--danger-soft); border-color: #f2c6c0; color: #8a3226; }
+
+/* ---------- playback ---------- */
+.playback-bar { border-top: 1px solid var(--line); padding: 13px 16px 15px; background: #fffdf8; }
+.playback-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.playback-row .step-info { font-size: 13px; color: #3b4960; min-height: 18px; flex: 1; min-width: 180px; }
+.play-controls { display: flex; gap: 6px; align-items: center; }
+.playhead-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+input[type="range"] { flex: 1; accent-color: var(--accent); height: 22px; }
+.playhead-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.speed-wrap { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.speed-wrap input { width: 92px; flex: none; }
+
+/* ---------- side panels ---------- */
+.side { display: flex; flex-direction: column; gap: 18px; }
+.pose-list, .branch-list, .segment-list { list-style: none; margin: 0; padding: 0; }
+.pose-row { border-bottom: 1px solid #f0ede5; }
+.pose-row:last-child { border-bottom: 0; }
+.pose-select {
+  display: flex; width: 100%; align-items: flex-start; gap: 10px; text-align: left;
+  background: transparent; border: 0; padding: 11px 14px;
+}
+.pose-row.is-active { background: var(--accent-soft); }
+.pose-select:hover { background: #faf8f2; }
+.pose-index {
+  width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: #ece7dc; color: #6b604d; font-size: 12px; font-weight: 700; margin-top: 2px;
+}
+.pose-row.is-active .pose-index { background: #c9d8f8; color: #1d3fa8; }
+.pose-main { min-width: 0; flex: 1; }
+.pose-label { display: block; font-weight: 600; font-size: 13.5px; }
+.pose-coords { display: block; color: var(--muted); font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; }
+.pose-flags { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.flag { font-size: 11px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--danger-soft); color: var(--danger); font-weight: 700; }
+.seg-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.seg-dot.seg--ok { background: #34a56f; }
+.seg-dot.seg--range { background: #e0a11c; }
+.seg-dot.seg--palate { background: #d2435e; }
+.seg-note { padding: 0 14px 11px 48px; font-size: 11.5px; line-height: 1.45; color: #6d6657; }
+.seg-note.seg--ok { color: #4c7a61; }
+.seg-note.seg--range, .seg-note.seg--palate { color: #9a4a35; }
+
+.branch-row { border-bottom: 1px solid #f0ede5; }
+.branch-row:last-child { border-bottom: 0; }
+.branch-row.is-active { background: #f0effa; }
+.branch-select { display: flex; width: 100%; gap: 10px; align-items: flex-start; text-align: left; background: transparent; border: 0; padding: 11px 14px; }
+.branch-select:hover { background: #faf8f2; }
+.branch-index { flex: none; min-width: 28px; padding: 2px 6px; border-radius: 6px; background: #efeaf8; color: #5f4a9c; font-size: 11px; font-weight: 700; text-align: center; }
+.branch-main { min-width: 0; flex: 1; }
+.branch-label { display: block; font-size: 13px; font-weight: 600; }
+.branch-meta { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+.empty { color: var(--muted); font-size: 12.5px; margin: 4px 0; line-height: 1.6; }
+.empty code { background: #f1eee6; padding: 1px 5px; border-radius: 4px; }
+
+/* ---------- segments ---------- */
+.seg-alert {
+  margin: 0 16px 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft);
+  border: 1px solid #eed9a8; color: #7a5207; font-size: 12.5px; display: none;
+}
+.segment {
+  border: 1px solid #ece8de; border-radius: 11px; margin: 0 14px 10px; padding: 10px 12px;
+  background: #fff; cursor: pointer;
+}
+.segment:hover { border-color: #d9d2c2; }
+.segment--ok { border-left: 4px solid #34a56f; }
+.segment--range { border-left: 4px solid #e0a11c; background: #fffdf5; }
+.segment--palate { border-left: 4px solid #d2435e; background: #fff8f7; }
+.segment-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg-index { font-size: 11px; color: #8b8170; background: #f3efe5; border-radius: 5px; padding: 1px 6px; }
+.seg-title { font-size: 13px; font-weight: 600; flex: 1; min-width: 120px; }
+.seg-title .arrow { color: #a49a86; font-weight: 400; margin: 0 2px; }
+.seg-status { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.segment--ok .seg-status { background: var(--ok-soft); color: var(--ok); }
+.segment--range .seg-status { background: var(--warn-soft); color: var(--warn); }
+.segment--palate .seg-status { background: var(--danger-soft); color: var(--danger); }
+.seg-tag { font-size: 10.5px; background: #efeaf8; color: #5f4a9c; border-radius: 999px; padding: 1px 7px; }
+.seg-problems { margin: 8px 0 0; padding-left: 18px; font-size: 11.5px; color: #6f4b3e; }
+.seg-problems li { margin: 2px 0; }
+.segment-list { padding-top: 12px; }
+
+/* ---------- detail ---------- */
+#pose-detail h3 { margin: 0 0 6px; font-size: 16px; }
+#pose-detail h4 { margin: 16px 0 6px; font-size: 12.5px; color: var(--muted); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.tag { font-size: 10.5px; background: #efeaf8; color: #5f4a9c; border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+.student-notes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.student-notes > div { background: #fbfaf5; border: 1px solid #ece7da; border-radius: 10px; padding: 9px 11px; }
+.note-side { font-size: 11px; color: #7c7463; font-weight: 700; letter-spacing: .04em; }
+.student-notes p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; }
+.view-note-line { font-size: 11.5px; color: var(--muted); margin: 9px 0 0; }
+.coord-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.coord-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #ece8de; }
+.coord-table td { padding: 5px 6px; border-bottom: 1px solid #f2eee5; vertical-align: top; }
+.coord-table tr.is-selected td { background: #f4f7fe; }
+.coord-table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #38445a; white-space: nowrap; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.detail-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.pose-editor { display: grid; gap: 8px; margin: 4px 0 12px; }
+.pose-editor label { display: grid; gap: 4px; font-size: 11.5px; color: #7c7463; font-weight: 600; }
+.pose-editor input {
+  border: 1px solid #ddd7c9; border-radius: 8px; padding: 7px 9px; font-size: 12.5px;
+  background: #fff; color: #243447; font-weight: 400;
+}
+.pose-editor input:focus { outline: 2px solid #bfd0f6; border-color: #a5bcf0; }
+.danger-ghost { border: 1px solid #e7b4ae; color: var(--danger); background: transparent; border-radius: 8px; padding: 6px 11px; font-size: 12px; }
+.danger-ghost:disabled { opacity: .35; cursor: not-allowed; }
+.coords { background: #f7f5ee; border-radius: 8px; padding: 8px 10px; font: 11.5px/1.6 ui-monospace, monospace; color: #46536b; margin: 8px 0 0; white-space: pre-wrap; }
+
+/* ---------- diagnostics ---------- */
+#diagnostics { font-size: 12.5px; }
+.ok-line { color: var(--ok); margin: 0; line-height: 1.5; }
+.err-line { color: #8a3226; margin: 0 0 6px; line-height: 1.5; }
+
+/* ---------- toast ---------- */
+#toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 16px);
+  background: #1d2733; color: #fff; padding: 10px 16px; border-radius: 999px;
+  font-size: 13px; box-shadow: 0 8px 30px rgba(20,30,45,.28); opacity: 0; pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease; z-index: 50; max-width: 92vw;
+}
+#toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- help ---------- */
+details.help { margin-top: 18px; }
+details.help summary { cursor: pointer; font-size: 13px; color: #46536b; padding: 4px 2px; }
+details.help .help-body { font-size: 12.5px; color: #525f74; background: #fffdf8; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-top: 8px; line-height: 1.7; }
+details.help .help-body h4 { margin: 10px 0 4px; color: #344054; }
+details.help .help-body ul { margin: 0; padding-left: 20px; }
+.file-import { display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="masthead">
+    <div class="brand">
+      <h1>口腔动作教学板</h1>
+      <p class="sub">在侧剖面上设置舌尖、舌背、上下唇与下颌，把姿态排成练习；可切换正面镜像视图，逐步播放姿态过渡。仅呈现几何动作，不做诊断，不使用摄像头。</p>
+      <div class="scope-note">
+        <span>离线运行</span><span>无摄像头</span><span>不做诊断</span><span>数据保存在本机</span>
+      </div>
+    </div>
+    <div class="hdr-actions">
+      <span id="save-status" class="save-status">尚未保存</span>
+      <button class="btn" id="btn-save" title="保存到浏览器本地存储">保存</button>
+      <button class="btn" id="btn-export">导出 JSON</button>
+      <button class="btn" id="btn-import">导入 JSON</button>
+      <input class="file-import" id="file-import" type="file" accept="application/json,.json">
+      <button class="btn btn--ghost" id="btn-reset">重置示例</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ======= 左：舞台 ======= -->
+    <section class="panel stage-panel">
+      <div class="panel-head">
+        <h2>侧面解剖 / 正面镜像</h2>
+        <div class="segmented" role="group" aria-label="视图切换">
+          <button class="btn" id="btn-view-side">侧面解剖</button>
+          <button class="btn" id="btn-view-front">正面镜像</button>
+        </div>
+        <button class="btn" id="btn-mirror">镜像：开</button>
+      </div>
+
+      <div class="stage-topbar">
+        <span class="view-banner" id="view-banner"></span>
+        <span id="stage-badge"></span>
+      </div>
+
+      <div class="stage-wrap">
+        <div id="stage" aria-live="polite"></div>
+      </div>
+
+      <div class="stage-controls">
+        <div class="control-tabs" id="control-tabs" role="group" aria-label="当前控制点">
+          <button class="control-tab" data-control="tongueTip"><i class="swatch" style="background:#d2435e"></i>舌尖</button>
+          <button class="control-tab" data-control="tongueDorsum"><i class="swatch" style="background:#e07b41"></i>舌背</button>
+          <button class="control-tab" data-control="upperLip"><i class="swatch" style="background:#7b5bd6"></i>上唇</button>
+          <button class="control-tab" data-control="lowerLip"><i class="swatch" style="background:#2f9e8f"></i>下唇</button>
+          <button class="control-tab" data-control="jaw"><i class="swatch" style="background:#4d6bd8"></i>下颌</button>
+        </div>
+        <div class="legend" aria-hidden="true">
+          <span><i style="background:#34a56f"></i>平滑</span>
+          <span><i style="background:#e0a11c"></i>触界</span>
+          <span><i style="background:#d2435e"></i>穿腭阻断</span>
+        </div>
+      </div>
+
+      <p class="blocked-note" id="blocked-note"></p>
+
+      <div class="playback-bar">
+        <div class="playback-row">
+          <div class="play-controls">
+            <button class="btn btn--sm" id="btn-step-prev" title="上一个姿态">◀ 上一步</button>
+            <button class="btn btn--sm btn--primary" id="btn-play">▶ 播放</button>
+            <button class="btn btn--sm" id="btn-step-next" title="下一个姿态">下一步 ▶</button>
+            <button class="btn btn--sm" id="btn-pause">暂停</button>
+            <button class="btn btn--sm" id="btn-pause-mid" title="在两姿态之间的当前位置暂停，随后拖动控制点会创建分支">在当前位置暂停</button>
+            <button class="btn btn--sm" id="btn-clear-pause">退出暂停</button>
+          </div>
+          <div class="speed-wrap">
+            <span>速度</span>
+            <input id="speed" type="range" min="0.5" max="2.5" step="0.1" value="1">
+            <span id="speed-val">1.0×</span>
+          </div>
+        </div>
+        <div class="playhead-row">
+          <span class="playhead-label">逐步进度</span>
+          <input id="playhead" type="range" min="0" max="2" step="0.01" value="0" aria-label="播放进度">
+          <span class="playhead-label">0 → 末姿态</span>
+          <label class="speed-wrap"><input id="include-branches" type="checkbox" checked style="width:auto"> 播放包含分支</label>
+        </div>
+        <p class="step-info" id="step-info" style="margin:8px 0 0;font-size:12.5px;color:#3b4960"></p>
+      </div>
+    </section>
+
+    <!-- ======= 右：编辑与检查 ======= -->
+    <aside class="side">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>姿态列表</h2>
+          <div class="hdr-actions">
+            <button class="btn btn--sm" id="btn-add-empty" title="在末尾新建空白姿态">＋ 新建姿态</button>
+            <button class="btn btn--sm" id="btn-add-pose" title="基于当前姿态新建并插入其后">＋ 复制姿态</button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <ul class="pose-list" id="pose-list"></ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>过渡检查</h2>
+          <span class="hint">触界或穿腭的段会标出</span>
+        </div>
+        <div class="panel-body" style="padding:0">
+          <div class="seg-alert" id="seg-alert"></div>
+          <ol class="segment-list" id="segment-list"></ol>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>分支</h2>
+          <span class="hint">暂停中拖动生成，不改原姿态</span>
+        </div>
+        <div class="panel-body">
+          <ul class="branch-list" id="branch-list"></ul>
+          <button class="btn btn--sm danger-ghost" id="btn-delete-branch">删除选中分支</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>姿态详情</h2>
+        </div>
+        <div class="panel-body" id="pose-detail"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>坐标检查</h2>
+        </div>
+        <div class="panel-body" id="diagnostics"></div>
+      </div>
+    </aside>
+  </main>
+
+  <details class="help">
+    <summary>使用说明与设计约束</summary>
+    <div class="help-body">
+      <h4>操作</h4>
+      <ul>
+        <li>在侧面视图中拖动彩色控制点，分别调整舌尖、舌背、上唇、下唇与下颌。</li>
+        <li>用顶部「正面镜像 / 侧面解剖」切换视图；镜像只翻转显示与指示方向，保存的舌位不变。</li>
+        <li>拖动「逐步进度」滑块或用上一步/下一步查看相邻姿态的插值。</li>
+        <li>把进度拖到两姿态之间，点「在当前位置暂停」，再拖动任一控制点：会生成新分支，原练习姿态保持不变。</li>
+      </ul>
+      <h4>约束与提示</h4>
+      <ul>
+        <li>每个控制点有自己的局部活动范围。插值会逐点采样；直线路径触到范围上界时，该段标为「不能平滑过渡」。</li>
+        <li>舌尖与舌背有独立的局部活动上界；任何绘制或保存都不会进入硬腭保护区，因此舌尖不会穿过硬腭。</li>
+        <li>保存/导出包含原始姿态、分支及其父子关系；重新打开会恢复全部内容。</li>
+        <li>本工具只演示几何动作，不进行发音诊断，也不从摄像头评分。</li>
+      </ul>
+    </div>
+  </details>
+</div>
+
+<div id="toast" role="status"></div>
+<script type="module">
+  import { boot } from './src/ui.js';
+  boot();
+</script>
+</body>
+</html>
