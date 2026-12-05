@@ -38,6 +38,7 @@ set(OPENNURBS_PUBLIC_HEADERS
   opennurbs_convex_poly.h
   opennurbs_crc.h
   opennurbs_curve.h
+  opennurbs_curvedcage.h
   opennurbs_curveonsurface.h
   opennurbs_curveproxy.h
   opennurbs_cylinder.h
@@ -221,6 +222,7 @@ set(OPENNURBS_PUBLIC_SOURCES
   opennurbs_convex_poly.cpp
   opennurbs_crc.cpp
   opennurbs_curve.cpp
+  opennurbs_curvedcage.cpp
   opennurbs_curveonsurface.cpp
   opennurbs_curveproxy.cpp
   opennurbs_cylinder.cpp

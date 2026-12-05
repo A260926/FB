@@ -28,6 +28,48 @@ Please see ["Getting started"](https://developer.rhino3d.com/guides/opennurbs/ge
 
 There's also a collection of [example 3dm files](example_files/) available for testing.
 
+## Curved cage mesh binding
+
+`opennurbs_curvedcage.h` adds `ON_CurvedCageBinding`, which binds a
+render mesh to an already curved (non-parallelepiped) tensor product
+Bezier cage without first fitting the model into a box.
+
+```cpp
+ON_CurvedCageBinding binding;
+ON_CurvedCageBinding::Options options;     // work budget + tolerances
+ON_CurvedCageBinding::Status status =
+    binding.Bind(rest_cage, rest_mesh, options);
+if (status != ON_CurvedCageBinding::Status::Success) { /* handle */ }
+
+ON_3dPoint q;
+binding.Parameter(vertex_index, q);        // read the stored parameter
+
+ON_Mesh deformed;                           // independent new mesh
+if (!binding.Apply(target_cage, deformed)) { /* singular target, etc. */ }
+```
+
+`Bind` certifies over the whole unit cube that each render vertex has
+exactly one non-singular interior preimage of the rest cage, using
+conservative interval subdivision and Krawczyk/Newton-Moore uniqueness
+tests rather than local Newton or fixed sampling.  `NoPreimage`,
+`MultiplePreimages`, `Singular`, `Undetermined` (budget or numerical
+envelope exhausted) and `InvalidInput` are reported separately; a
+failed `Bind` keeps the previous binding.  Repeated `Apply` calls
+always restart from the stored rest parameters and differentials, so
+errors never accumulate.  The binding owns its own copy of the rest
+cage and mesh.
+
+The standalone program `examples/curvedcage_demo.cpp` takes one output
+path, binds the fixed fixture mesh, applies the target cage and writes
+a version 80 `.3dm` containing exactly the deformed mesh:
+
+```sh
+cage_demo curvedcage.3dm
+```
+
+The task build and the `inverse`, `differential` and `mesh` contract
+groups run through `bash task_support/run.sh target`.
+
 ## Questions?
 
 For technical support, please head over to [Discourse](https://discourse.mcneel.com/category/opennurbs).

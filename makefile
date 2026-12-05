@@ -118,6 +118,7 @@ ON_INC = opennurbs.h \
 	opennurbs_cone.h \
 	opennurbs_crc.h \
 	opennurbs_curve.h \
+	opennurbs_curvedcage.h \
 	opennurbs_curveonsurface.h \
 	opennurbs_curveproxy.h \
 	opennurbs_cylinder.h \
@@ -289,6 +290,7 @@ ON_SRC = opennurbs_3dm_attributes.cpp \
 	opennurbs_cone.cpp \
 	opennurbs_crc.cpp \
 	opennurbs_curve.cpp \
+	opennurbs_curvedcage.cpp \
 	opennurbs_curveonsurface.cpp \
 	opennurbs_curveproxy.cpp \
 	opennurbs_cylinder.cpp \
