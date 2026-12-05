@@ -1,0 +1,11 @@
+{
+  "name": "glitch-logic-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Event-driven digital logic teaching lab for gate delay, hazards and glitch tracing",
+  "scripts": {
+    "test": "node --test test/",
+    "serve": "node tools/serve.mjs"
+  }
+}

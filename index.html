@@ -1,1 +1,140 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>逻辑门冒险实验台 · 事件驱动波形溯源</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">⌁</div>
+      <div>
+        <h1>逻辑门冒险实验台</h1>
+        <p>连接门电路 · 设置上升/下降延迟 · 逐事件推进 · 在波形上点选溯源</p>
+      </div>
+    </div>
+    <div class="toolbar">
+      <label class="field-inline">
+        <span>示例</span>
+        <select id="exampleSelect">
+          <option value="staticHazard">静态冒险：Y 的窄脉冲</option>
+          <option value="shortPulse">短脉冲：惯性 vs 传输</option>
+          <option value="simultaneousEdges">同时边沿：XOR</option>
+          <option value="feedback">反馈：锁存 vs 振荡环</option>
+        </select>
+      </label>
+      <button id="btnLoadExample" class="btn">载入</button>
+      <span class="sep"></span>
+      <button id="btnStep" class="btn">单步</button>
+      <button id="btnRun" class="btn btn-primary">自动运行</button>
+      <button id="btnRunAll" class="btn">跑到稳定/上限</button>
+      <button id="btnReset" class="btn">重置</button>
+      <span class="sep"></span>
+      <button id="btnSave" class="btn">保存工程</button>
+      <button id="btnLoad" class="btn">载入工程</button>
+      <button id="btnVerify" class="btn" title="重新加载当前工程并比较事件序列">校验复现</button>
+      <input id="fileInput" type="file" accept="application/json,.json" hidden>
+    </div>
+  </header>
+
+  <div id="statusBar" class="status-bar">
+    <span id="statusPill" class="pill">就绪</span>
+    <span id="statusText">选择示例或直接修改电路。</span>
+    <span id="timeText" class="time-text">t = 0</span>
+  </div>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>添加元件</h2>
+        <div class="palette">
+          <button class="palette-btn" data-add-source="switch">+ 开关</button>
+          <button class="palette-btn" data-add-gate="AND">+ 与门</button>
+          <button class="palette-btn" data-add-gate="OR">+ 或门</button>
+          <button class="palette-btn" data-add-gate="NOT">+ 非门</button>
+          <button class="palette-btn" data-add-gate="XOR">+ 异或门</button>
+          <button class="palette-btn" data-add-gate="NAND">+ 与非门</button>
+          <button class="palette-btn" data-add-gate="NOR">+ 或非门</button>
+        </div>
+        <p class="hint">点击元件按钮后，在接线区空白处单击放置。拖动可移动；点输出端再点输入端即可接线。</p>
+      </section>
+
+      <section class="panel">
+        <h2>开关 / 输入</h2>
+        <div id="sourceList" class="source-list"></div>
+        <div class="row">
+          <button id="btnUndoSwitch" class="btn small">撤销上一次开关</button>
+        </div>
+        <p class="hint">开关在“当前仿真时刻”作为一批输入提交；多个开关请借助时间脚本在同一 tick 同时翻转。</p>
+      </section>
+
+      <section class="panel" id="inspectorPanel">
+        <h2>属性</h2>
+        <div id="inspector" class="inspector muted">在接线区选择一个门或开关。</div>
+      </section>
+
+      <section class="panel">
+        <h2>时间脚本</h2>
+        <textarea id="scriptInput" spellcheck="false" rows="8"></textarea>
+        <div class="row">
+          <button id="btnApplyScript" class="btn small">应用脚本</button>
+          <button id="btnClearScript" class="btn small">清空脚本</button>
+        </div>
+        <p class="hint">每行：<code>tick 网络名 值</code>。同一 tick 的边沿会合并为一批求值，不会按行序产生假毛刺。也可粘贴 <code>[{"tick":10,"net":"A","value":1}]</code>。</p>
+      </section>
+
+      <section class="panel">
+        <h2>毛刺清单</h2>
+        <div id="pulseList" class="pulse-list muted">运行后列出窄脉冲；点击可溯源。</div>
+      </section>
+    </aside>
+
+    <section class="main-column">
+      <div class="panel schematic-panel">
+        <div class="panel-head">
+          <h2>接线区 <span class="sub">SVG</span></h2>
+          <div id="wireHint" class="wire-hint">拖动节点可移动；点输出端 → 点输入端接线；点空白取消。</div>
+        </div>
+        <div class="schematic-wrap">
+          <svg id="schematic" viewBox="0 0 1040 520" preserveAspectRatio="xMinYMin meet" role="img" aria-label="逻辑门接线图"></svg>
+        </div>
+      </div>
+
+      <div class="panel wave-panel">
+        <div class="panel-head">
+          <h2>波形窗 <span class="sub">Canvas</span></h2>
+          <div class="wave-meta">
+            <span id="waveInfo"></span>
+            <label class="field-inline compact">
+              <span>缩放</span>
+              <input id="zoomRange" type="range" min="0.5" max="4" step="0.1" value="1">
+            </label>
+          </div>
+        </div>
+        <canvas id="waveCanvas" height="300"></canvas>
+        <p class="hint wave-hint">在波形上单击任意点：显示该网络在该时刻的取值，并沿门延迟逐级回溯到输入边沿。红色阴影为窄脉冲（毛刺候选）。</p>
+      </div>
+
+      <div class="panel trace-panel">
+        <div class="panel-head">
+          <h2>波形点选溯源</h2>
+          <span id="traceMeta" class="sub"></span>
+        </div>
+        <div id="traceBody" class="trace-body muted">尚未点选波形。运行仿真后点击某条波形，或点击毛刺清单中的条目。</div>
+      </div>
+
+      <div class="panel events-panel">
+        <div class="panel-head">
+          <h2>事件推进记录</h2>
+          <span class="sub">每次“单步”处理一个 tick 事件组</span>
+        </div>
+        <div id="eventLog" class="event-log muted">尚无事件。</div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./src/ui.js"></script>
+</body>
+</html>
