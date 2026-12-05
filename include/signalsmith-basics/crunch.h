@@ -9,11 +9,24 @@ SIGNALSMITH_DSP_VERSION_CHECK(1, 4, 1)
 #include "../stfx/stfx-library.h"
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace signalsmith { namespace basics {
 
+// Defined in src/curve-crunch.cpp.  The curve-aware path reaches it through
+// the hook below, so a program that only uses the original static API (and
+// never links the curve translation unit) still builds.  The hook is set by
+// `setCrunchCurves`, which lives in the same translation unit as the
+// definition, so the value used in production is exactly `crunchPathGain`.
+double crunchPathGain(double x0, double k0, double x1, double k1);
+inline double (*crunchPathGainHook)(double, double, double, double) = nullptr;
+
+struct CrunchCurvePoint;
+
 template<class BaseEffect>
-class CrunchSTFX;
+struct CrunchSTFX;
 
 using CrunchFloat = stfx::LibraryEffect<float, CrunchSTFX>;
 using CrunchDouble = stfx::LibraryEffect<double, CrunchSTFX>;
@@ -81,14 +94,107 @@ struct CrunchSTFX : public BaseEffect {
 		for (auto &f : cutFilters) f.reset();
 		for (auto &f : toneFilters) f.reset();
 		for (auto &f : outputFilters) f.reset();
+		// The curve clock and the ADAA predecessor restart, but the prepared
+		// curves themselves are retained.
+		curveFrame = 0;
+		curveFresh = true;
+		curveActive = false;
 	}
 	
 	int latencySamples() const {
 		return oversampleHalfLatency*2;
 	}
 	
+	// ---- Curve-aware processing --------------------------------------------
+	// Prepared (allocated) before processing by the curve API; the curved
+	// path below performs no allocation.
+	struct CurveSamples {
+		std::vector<std::uint64_t> frames;
+		std::vector<double> values;
+		// `Points` is a container of CrunchCurvePoint; only instantiated from
+		// src/curve-crunch.cpp, where the type is complete.
+		template<class Points>
+		void assign(const Points &points) {
+			frames.resize(points.size());
+			values.resize(points.size());
+			for (size_t i = 0; i < points.size(); ++i) {
+				frames[i] = points[i].frame;
+				values[i] = points[i].value;
+			}
+		}
+		// Linear interpolation at an absolute frame coordinate, holding
+		// beyond either endpoint.
+		double at(double coord) const {
+			if (frames.empty()) return 0;
+			if (coord <= double(frames.front())) return values.front();
+			if (coord >= double(frames.back())) return values.back();
+			std::size_t lo = 0, hi = frames.size() - 1;
+			while (hi - lo > 1) {
+				std::size_t mid = (lo + hi)/2;
+				if (double(frames[mid]) <= coord) lo = mid;
+				else hi = mid;
+			}
+			double f0 = double(frames[lo]), f1 = double(frames[hi]);
+			double t = (coord - f0)/(f1 - f0);
+			return values[lo] + (values[hi] - values[lo])*t;
+		}
+	};
+
+	CurveSamples curveDrive, curveFuzz;
+	std::uint64_t curveFrame = 0;
+	bool curveFresh = true;
+	bool curveActive = false;
+	// Per-block pointer workspace, sized once in `setCrunchCurves`.
+	std::vector<const double *> curveInPtrs;
+	std::vector<double *> curveOutPtrs;
+
+	// Reuses the exact same oversampler, cut/tone/output filters and
+	// parameter state as `processSTFX`; only the per-oversampled-point drive
+	// and fuzz come from the prepared curves.  Curve coordinate for
+	// oversampled point i is `curveFrame + i*0.5` (i.e. n and n+0.5 for
+	// input frame n).  Parameters other than drive/fuzz stay fixed.
+	template <class Io, class Config, class Block>
+	void processSTFXCurves(Io &io, Config &config, Block &block) {
+		(void)block;
+		Sample outputGain = Sample(outGain.from()); // fixed during a curve render
+
+		for (size_t c = 0; c < channels; ++c) {
+			auto &cutFilter = cutFilters[c];
+			cutFilter.highpass(cutHz/(config.sampleRate*2));
+			auto &gainshaper = gainshapers[c];
+			if (curveFresh) gainshaper.prepare(0, Sample(curveFuzz.at(0.0)));
+			auto &toneFilter = toneFilters[c];
+			toneFilter.lowpass(toneHz/(config.sampleRate*2));
+			auto &outputFilter = outputFilters[c];
+
+			oversampler.upChannel(int(c), io.input[c], int(block.length));
+			Sample *samples = oversampler[int(c)];
+			for (size_t i = 0; i < block.length*2; ++i) {
+				const double coord = double(curveFrame) + i*0.5;
+				const double d = curveDrive.at(coord);
+				const double k = curveFuzz.at(coord);
+				const Sample raw = samples[i]*Sample(d);
+				// Output highpass frequency at this curve coordinate; the
+				// biquad keeps its internal state across reconfiguration.
+				outputFilter.highpass((10 + 40*k)/(config.sampleRate*2));
+
+				Sample gain = gainshaper.joint(cutFilter(raw), Sample(k))*outputGain;
+				Sample y = raw*toneFilter(gain);
+				samples[i] = outputFilter(y);
+			}
+			oversampler.downChannel(int(c), io.output[c], int(block.length));
+		}
+		curveFresh = false;
+	}
+
 	template <class Io, class Config, class Block>
 	void processSTFX(Io &io, Config &config, Block &block) {
+		if (curveActive) {
+			// A curved block: the clock already covers the current block's
+			// coordinate range, and is advanced by the curve API afterwards.
+			processSTFXCurves(io, config, block);
+			return;
+		}
 		auto inputGain = block.smooth(drive);
 
 		double outputGainFrom = outGain.from();
@@ -102,7 +208,7 @@ struct CrunchSTFX : public BaseEffect {
 			outputGainTo /= drive.to()*averageGainTo;
 		}
 		auto outputGain = block.smooth(outputGainFrom, outputGainTo);
-		
+
 		for (size_t c = 0; c < channels; ++c) {
 			auto &cutFilter = cutFilters[c];
 			cutFilter.highpass(cutHz/(config.sampleRate*2));
@@ -125,15 +231,17 @@ struct CrunchSTFX : public BaseEffect {
 			oversampler.downChannel(int(c), io.output[c], int(block.length));
 		}
 	}
-	
+
 private:
 	size_t channels = 0;
 	signalsmith::rates::Oversampler2xFIR<Sample> oversampler;
 	struct GainshapeADAA {
 		Sample prevX = 0, prevIntegral = 0;
-		Sample fuzzPositive = 1, fuzzNegative = 1;
+		Sample prevK = 0; // fuzz at the predecessor point (curve mode)
+		Sample fuzz = 0, fuzzPositive = 1, fuzzNegative = 1;
 
 		void setFuzzFactor(Sample k) {
+			fuzz = k;
 			fuzzPositive = 1 + k - k*k;
 			fuzzNegative = 1 - k - k*k;
 			prevIntegral = integralGain(prevX);
@@ -155,9 +263,10 @@ private:
 			return std::log(std::sqrt(1 + range*range) + range)/range;
 		}
 		static constexpr Sample minDiffX = 1e-4;
-	
+
 		void reset() {
 			prevX = 0;
+			prevK = 0;
 			prevIntegral = integralGain(prevX);
 		}
 
@@ -169,6 +278,24 @@ private:
 			prevIntegral = integral;
 			if (std::abs(diffX) < minDiffX) return gain(x);
 			return diffIntegral/diffX;
+		}
+
+		// Curve mode: the ADAA predecessor is the previous oversampled point
+		// and carries both x and k.  `prepare` seeds it (first block: x=0,
+		// k=k(0)); `joint` integrates the mean gain along the joint path.
+		void prepare(Sample x0, Sample k0) {
+			prevX = x0;
+			prevK = k0;
+			fuzz = k0;
+			fuzzPositive = 1 + k0 - k0*k0;
+			fuzzNegative = 1 - k0 - k0*k0;
+			prevIntegral = integralGain(prevX);
+		}
+		Sample joint(Sample x, Sample k) {
+			const Sample result = Sample(crunchPathGainHook(prevX, prevK, x, k));
+			prevX = x;
+			prevK = k;
+			return result;
 		}
 	};
 	std::vector<GainshapeADAA> gainshapers;
