@@ -1,0 +1,7 @@
+{
+  "id": "case_7cb662c4",
+  "title": "精馏课堂的逐级图解推演",
+  "kind": "input-materials-only",
+  "mechanism": "平衡曲线与分段操作线阶梯求交，进料板切换操作线，夹点收敛判定区分无限级与数值停滞",
+  "sample": "fixtures/sample.json"
+}
