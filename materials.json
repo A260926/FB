@@ -1,0 +1,7 @@
+{
+  "id": "case_91a597ca",
+  "title": "多手柄训练台的输入归一与热插拔",
+  "kind": "input-materials-only",
+  "mechanism": "手柄轴校准区间与径向死区合成，设备槽位复用按连接代次隔离，虚拟动作按多来源持有计数避免提前释放",
+  "sample": "fixtures/sample.json"
+}

@@ -1,0 +1,10 @@
+{
+  "owners": {
+    "actionA": [
+      "keyboard:k",
+      "pad1:b0"
+    ]
+  },
+  "release": "pad1:b0",
+  "expectedActionStillHeld": true
+}
