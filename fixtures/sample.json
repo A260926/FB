@@ -1,0 +1,16 @@
+{
+  "heightField": "h(u,v)=u",
+  "uv": [
+    0.5,
+    0.5
+  ],
+  "viewTangent": [
+    0,
+    0,
+    1
+  ],
+  "expectedHitUv": [
+    0.5,
+    0.5
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "case_f62480b0",
+  "title": "浮雕材质的视差交点与自遮挡",
+  "kind": "input-materials-only",
+  "mechanism": "高度场切线空间射线求交与光线二次遮挡联动，非均匀物体缩放正确变换观察向量，UV边界统一裁剪",
+  "sample": "fixtures/sample.json"
+}
