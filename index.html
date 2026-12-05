@@ -1,1 +1,137 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>课堂合成反应 · 配平与限量试剂练习台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M20 6h8v6l9.5 17.2A6 6 0 0 1 32.2 39H15.8a6 6 0 0 1-5.3-9.8L20 12V6z"
+                fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/>
+          <path d="M14.5 30h19" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="21" cy="34.5" r="1.6" fill="currentColor"/>
+          <circle cx="28" cy="33" r="1.2" fill="currentColor"/>
+        </svg>
+        <div>
+          <h1>课堂合成反应 · 配平与限量试剂练习台</h1>
+          <p class="subtitle">输入化学式，查看元素数量与配平过程；配平后用虚拟试剂卡演示限量试剂、分批加料与剩余量</p>
+        </div>
+      </div>
+      <div class="scope-badges">
+        <span class="scope-badge">仅课堂合成材料</span>
+        <span class="scope-badge">纯虚拟计算</span>
+        <span class="scope-badge">不连接实验设备</span>
+        <span class="scope-badge">无现实操作建议</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel" id="examplesPanel">
+      <div class="panel-head">
+        <h2><span class="step-no">①</span> 选择课堂示例</h2>
+        <p class="panel-hint">示例覆盖结晶水合物、离子电荷方程、两次加料、配平歧义与方向分组冲突；也可以选择空白台自行输入。</p>
+      </div>
+      <div class="example-grid" id="exampleGrid"></div>
+    </section>
+
+    <section class="panel" id="builderPanel">
+      <div class="panel-head">
+        <h2><span class="step-no">②</span> 录入反应物种</h2>
+        <p class="panel-hint">
+          每行一个物种。支持括号 <code>Ca(OH)2</code>、嵌套括号 <code>[Fe(CN)6]4-</code>、
+          离子电荷 <code>SO4^2-</code>、<code>Fe^{3+}</code>、<code>SO4(2-)</code>、<code>Fe³⁺</code>，
+          以及结晶水 <code>CuSO4·5H2O</code>、<code>CaCl2·2H2O</code>（也接受 <code>CuSO4.5H2O</code>）。
+        </p>
+      </div>
+      <div class="builder-grid">
+        <div class="side-col side-react">
+          <div class="side-head">
+            <span class="side-tag tag-react">反应物（左侧）</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-add="react">＋ 添加物种</button>
+          </div>
+          <div class="rows" id="reactRows"></div>
+        </div>
+        <div class="arrow-col" aria-hidden="true">
+          <span class="big-arrow">⇌</span>
+          <span class="arrow-note">守恒配平</span>
+        </div>
+        <div class="side-col side-prod">
+          <div class="side-head">
+            <span class="side-tag tag-prod">生成物（右侧）</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-add="prod">＋ 添加物种</button>
+          </div>
+          <div class="rows" id="prodRows"></div>
+        </div>
+      </div>
+      <div class="builder-actions">
+        <button id="balanceBtn" type="button" class="btn btn-primary btn-large">开始配平（元素 + 电荷守恒）</button>
+        <span id="builderMsg" class="msg-line" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="panel hidden" id="balancePanel">
+      <div class="panel-head">
+        <h2><span class="step-no">③</span> 配平过程与守恒核对</h2>
+        <p class="panel-hint">求解器对元素与电荷行做精确有理数高斯消元（BigInt），系数最终化为最小正整数；多解时只呈现自由度与所需约束，不擅自选解。</p>
+      </div>
+      <div id="balanceStatus"></div>
+      <div id="equationView" class="equation-view"></div>
+      <div id="systemView" class="system-view"></div>
+      <h3 class="table-title">元素与电荷计数矩阵（各物种自身组成）</h3>
+      <div id="matrixView" class="table-wrap"></div>
+      <h3 class="table-title">配平守恒核对表（按最终系数加权）</h3>
+      <div id="balanceTableView" class="table-wrap"></div>
+      <div id="constraintPanel"></div>
+      <div id="conflictPanel"></div>
+    </section>
+
+    <section class="panel hidden" id="labPanel">
+      <div class="panel-head">
+        <h2><span class="step-no">④</span> 虚拟试剂卡：限量试剂与分批加料</h2>
+        <p class="panel-hint">
+          卡面起始量载入后先完成一次反应；之后每批加料只让<b>本批新增量</b>与<b>此前剩余量</b>继续反应，
+          已消耗的物质和已生成的产物不重新计算。撤销加料会恢复该批之前的剩余与生成物。
+        </p>
+      </div>
+      <div class="lab-toolbar">
+        <button id="loadInitialBtn" type="button" class="btn btn-primary">载入卡面起始量（重置并首次反应）</button>
+        <button id="addBatchBtn" type="button" class="btn btn-accent">执行加料批次</button>
+        <button id="undoBtn" type="button" class="btn btn-warn" disabled>↶ 撤销最近一次加料</button>
+        <button id="demoBatchesBtn" type="button" class="btn btn-ghost hidden">一键演示示例两次加料</button>
+        <span id="labMsg" class="msg-line" role="status" aria-live="polite"></span>
+      </div>
+      <div class="cards-grid" id="cardsGrid"></div>
+      <div class="lab-bottom-grid">
+        <div class="subpanel">
+          <h3 class="table-title">生成物物质卡</h3>
+          <div id="productsView" class="products-grid"></div>
+        </div>
+        <div class="subpanel">
+          <h3 class="table-title">加料批次记录（LIFO 撤销）</h3>
+          <ol id="batchLog" class="batch-log"></ol>
+        </div>
+      </div>
+      <h3 class="table-title">反应槽联动守恒表（精确有理数台账）</h3>
+      <div id="liveTableView" class="table-wrap"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><b>范围声明：</b>本页仅用于课堂合成材料的形式化反应练习，所有试剂、数量与现象均为网页内虚拟数据；
+        不连接任何实验设备或传感器，也不提供现实实验操作、安全防护或投料建议。</p>
+      <p>核心计算为原生 JavaScript + BigInt 精确有理数（无第三方数值包）。自动化测试：<code>node --test test/</code>（39 项：核心算法 31 项 + 页面接线冒烟 8 项，含配平歧义、单位换算、撤销后总量守恒）。
+        本地静态预览：<code>node tools/serve-app.mjs</code> 后访问 <code>http://127.0.0.1:8080/</code>（或沿用 <code>node tools/preview.mjs</code>）。</p>
+    </div>
+  </footer>
+
+  <script src="js/chem-core.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

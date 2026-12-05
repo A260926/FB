@@ -1,0 +1,15 @@
+{
+  "name": "chem-balance-lab",
+  "version": "1.0.0",
+  "description": "课堂合成反应配平与限量试剂练习页（原生 JavaScript + BigInt 精确有理数，零依赖）",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/",
+    "serve": "node tools/serve-app.mjs",
+    "check-materials": "node tools/check-materials.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}
