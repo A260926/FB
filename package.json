@@ -1,0 +1,16 @@
+{
+  "name": "knot-crossing-editor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "户外绳结课的二维穿越次序教学编辑器（原生 JavaScript + SVG，零依赖）",
+  "scripts": {
+    "test": "node --test tests/",
+    "examples": "node tools/build-examples.mjs",
+    "serve": "node tools/serve.mjs",
+    "check-materials": "node tools/check-materials.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

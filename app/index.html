@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>绳结穿越次序教学编辑器</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>绳结穿越次序教学编辑器</h1>
+      <span class="badge">教学示意 · 不评价现实承载安全</span>
+    </div>
+    <input id="lessonTitle" class="lesson-title" value="未命名讲解" aria-label="讲解标题">
+    <div class="toolbar">
+      <button id="btnAddOpen" type="button">＋开口绳</button>
+      <button id="btnAddLoop" type="button">＋封闭绳环</button>
+      <button id="btnOrigin" type="button" title="为封闭绳环选择新的阅读起点">选阅读起点</button>
+      <span class="sep"></span>
+      <button id="btnUndo" type="button" title="Ctrl/⌘+Z">撤销</button>
+      <button id="btnRedo" type="button" title="Ctrl/⌘+Shift+Z">重做</button>
+      <span class="sep"></span>
+      <button id="btnExampleLoop" type="button">示例：单绳环</button>
+      <button id="btnExampleTwo" type="button">示例：双绳连接</button>
+      <button id="btnSave" type="button">保存讲解</button>
+      <label class="file-btn">载入讲解<input id="fileLoad" type="file" accept="application/json,.json" hidden></label>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="canvas-wrap">
+      <svg id="board" viewBox="0 0 900 640" role="img" aria-label="绳结编辑画布"></svg>
+      <div id="flash" class="flash" role="status"></div>
+      <div class="playbar">
+        <button id="btnFirst" type="button">⏮ 开头</button>
+        <button id="btnPrev" type="button">◀ 上一步</button>
+        <span id="stepLabel" class="step-label">最新 0/0</span>
+        <button id="btnNext" type="button">下一步 ▶</button>
+        <button id="btnLast" type="button">最新 ⏭</button>
+        <button id="btnPlay" type="button" class="primary">逐步播放</button>
+      </div>
+      <p class="hint">拖动白色节点整理版面（不会改变任何上下关系）；双击绳段插入节点（分裂绳段、次序保留）；点击交叉标记进行裁决。</p>
+    </section>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>沿绳穿越词</h2>
+        <div id="words"></div>
+      </section>
+      <section class="panel">
+        <h2>交叉检查器</h2>
+        <div id="inspector"></div>
+      </section>
+      <section class="panel grow">
+        <h2>步骤历史</h2>
+        <div id="history" class="history"></div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="js/app.mjs"></script>
+</body>
+</html>
