@@ -37,3 +37,6 @@ examples/segments
 examples/symbols
 examples/relocations
 examples/tests/test1
+
+# task_support/run.sh build directory
+.task-build/

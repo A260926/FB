@@ -42,6 +42,12 @@ typedef struct {
     std::string section_name;
     std::string section_type; 
     int section_size, section_ent_size, section_addr_align;
+    // Table identities retained from the section header so table-scoped
+    // consumers (e.g. the TLS audit) never merge same-numbered entries of
+    // different tables. section_link is sh_link (symbol/string-table peer).
+    uint32_t section_link = 0;
+    uint32_t section_info = 0;
+    uint64_t section_flags = 0;
 } section_t;
 
 typedef struct {
@@ -54,13 +60,22 @@ typedef struct {
     std::string symbol_index;
     std::intptr_t symbol_value;
     int symbol_num = 0, symbol_size = 0;
-    std::string symbol_type, symbol_bind, symbol_visibility, symbol_name, symbol_section;      
+    std::string symbol_type, symbol_bind, symbol_visibility, symbol_name, symbol_section;
+    // Owning symbol table section number and the string-table section named
+    // by that table's sh_link; indices are never merged across tables.
+    uint32_t symbol_table_section = 0;
+    uint32_t symbol_strtab_section = 0;
 } symbol_t;
 
 typedef struct {
     std::intptr_t relocation_offset, relocation_info, relocation_symbol_value;
     std::string   relocation_type, relocation_symbol_name, relocation_section_name;
     std::intptr_t relocation_plt_address;
+    // Owning SHT_RELA section number, original zero-based record index inside
+    // it, and the symbol-table section number held in the RELA sh_link.
+    uint32_t relocation_section_index = 0;
+    uint32_t relocation_record_index = 0;
+    uint32_t relocation_symbol_table = 0;
 } relocation_t;
 
 
@@ -74,7 +89,18 @@ class Elf_parser {
         std::vector<symbol_t> get_symbols();
         std::vector<relocation_t> get_relocations();
         uint8_t *get_memory_map();
-        
+
+        // Retained file size from fstat and bounds-checked raw ELF64
+        // structure access. The TLS audit builds on these instead of opening
+        // and parsing the file with a separate byte tool.
+        uint64_t get_file_size() const;
+        bool elf64_ehdr(Elf64_Ehdr &out) const;
+        bool elf64_shdr(uint32_t index, Elf64_Shdr &out) const;
+        bool elf64_phdr(uint32_t index, Elf64_Phdr &out) const;
+        // Returns a pointer into the read-only mapping for [offset, offset+len)
+        // or nullptr when the range is not fully inside the file.
+        const uint8_t *elf_bounded_bytes(uint64_t offset, uint64_t len) const;
+
     private:
         void load_memory_map();
 
@@ -93,8 +119,9 @@ class Elf_parser {
         std::string get_rel_symbol_name(
             uint64_t &sym_idx, std::vector<symbol_t> &syms);
 
-        std::string m_program_path; 
+        std::string m_program_path;
         uint8_t *m_mmap_program;
+        uint64_t m_file_size = 0;
 };
 
 }

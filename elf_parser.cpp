@@ -21,6 +21,8 @@
 // SOFTWARE.
 
 #include "elf_parser.hpp"
+#include <cstdint>
+#include <cstring>
 using namespace elf_parser;
 
 std::vector<section_t> Elf_parser::get_sections() {
@@ -41,8 +43,11 @@ std::vector<section_t> Elf_parser::get_sections() {
         section.section_offset = shdr[i].sh_offset;
         section.section_size = shdr[i].sh_size;
         section.section_ent_size = shdr[i].sh_entsize;
-        section.section_addr_align = shdr[i].sh_addralign; 
-        
+        section.section_addr_align = shdr[i].sh_addralign;
+        section.section_link = shdr[i].sh_link;
+        section.section_info = shdr[i].sh_info;
+        section.section_flags = shdr[i].sh_flags;
+
         sections.push_back(section);
     }
     return sections;
@@ -117,6 +122,9 @@ std::vector<symbol_t> Elf_parser::get_symbols() {
             symbol.symbol_visibility= get_symbol_visibility(syms_data[i].st_other);
             symbol.symbol_index     = get_symbol_index(syms_data[i].st_shndx);
             symbol.symbol_section   = sec.section_name;
+            symbol.symbol_table_section = static_cast<uint32_t>(sec.section_index);
+            symbol.symbol_strtab_section =
+                static_cast<uint32_t>(shdr[sec.section_index].sh_link);
             
             if(sec.section_type == "SHT_SYMTAB")
                 symbol.symbol_name = std::string(sh_strtab_p + syms_data[i].st_name);
@@ -169,7 +177,10 @@ std::vector<relocation_t> Elf_parser::get_relocations() {
             
             rel.relocation_plt_address = plt_vma_address + (i + 1) * plt_entry_size;
             rel.relocation_section_name = sec.section_name;
-            
+            rel.relocation_section_index = static_cast<uint32_t>(sec.section_index);
+            rel.relocation_record_index = static_cast<uint32_t>(i);
+            rel.relocation_symbol_table = static_cast<uint32_t>(sec.section_link);
+
             relocations.push_back(rel);
         }
     }
@@ -178,6 +189,56 @@ std::vector<relocation_t> Elf_parser::get_relocations() {
 
 uint8_t *Elf_parser::get_memory_map() {
     return m_mmap_program;
+}
+
+uint64_t Elf_parser::get_file_size() const {
+    return m_file_size;
+}
+
+const uint8_t *Elf_parser::elf_bounded_bytes(uint64_t offset, uint64_t len) const {
+    if (len > m_file_size || offset > m_file_size - len)
+        return nullptr;
+    return m_mmap_program + offset;
+}
+
+bool Elf_parser::elf64_ehdr(Elf64_Ehdr &out) const {
+    const uint8_t *p = elf_bounded_bytes(0, sizeof(Elf64_Ehdr));
+    if (!p)
+        return false;
+    std::memcpy(&out, p, sizeof(out));
+    return true;
+}
+
+bool Elf_parser::elf64_shdr(uint32_t index, Elf64_Shdr &out) const {
+    Elf64_Ehdr eh;
+    if (!elf64_ehdr(eh))
+        return false;
+    uint64_t stride = eh.e_shentsize != 0 ? eh.e_shentsize
+                                           : static_cast<uint64_t>(sizeof(Elf64_Shdr));
+    if (stride == 0 || static_cast<uint64_t>(index) > UINT64_MAX / stride)
+        return false;
+    uint64_t off = eh.e_shoff + static_cast<uint64_t>(index) * stride;
+    const uint8_t *p = elf_bounded_bytes(off, sizeof(Elf64_Shdr));
+    if (!p)
+        return false;
+    std::memcpy(&out, p, sizeof(out));
+    return true;
+}
+
+bool Elf_parser::elf64_phdr(uint32_t index, Elf64_Phdr &out) const {
+    Elf64_Ehdr eh;
+    if (!elf64_ehdr(eh))
+        return false;
+    uint64_t stride = eh.e_phentsize != 0 ? eh.e_phentsize
+                                           : static_cast<uint64_t>(sizeof(Elf64_Phdr));
+    if (stride == 0 || static_cast<uint64_t>(index) > UINT64_MAX / stride)
+        return false;
+    uint64_t off = eh.e_phoff + static_cast<uint64_t>(index) * stride;
+    const uint8_t *p = elf_bounded_bytes(off, sizeof(Elf64_Phdr));
+    if (!p)
+        return false;
+    std::memcpy(&out, p, sizeof(out));
+    return true;
 }
 
 void Elf_parser::load_memory_map() {
@@ -192,6 +253,7 @@ void Elf_parser::load_memory_map() {
         printf("Err: fstat\n");
         exit(-1);
     }
+    m_file_size = static_cast<uint64_t>(st.st_size);
     m_mmap_program = static_cast<uint8_t*>(mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0));
     if (m_mmap_program == MAP_FAILED) {
         printf("Err: mmap\n");
