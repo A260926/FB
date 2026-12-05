@@ -286,6 +286,105 @@ tests.createSingleton = () => {
   };
 };
 
+tests.singletonFocus = () => {
+  const container = document.getElementById('singletonFocus');
+  const entries = Array.from(container.querySelectorAll('.entry'));
+  const aliases = Array.from(container.querySelectorAll('.alias'));
+  const removeButtons = Array.from(
+    container.querySelectorAll('.remove-member')
+  );
+  const reorderButton = document.getElementById('singletonFocusReorder');
+  const resetButton = document.getElementById('singletonFocusReset');
+
+  function createContent(index) {
+    const fragment = document.createDocumentFragment();
+    const label = document.createElement('label');
+    label.textContent = `Setting ${index + 1}`;
+    label.style.display = 'block';
+
+    const nameInput = document.createElement('input');
+    nameInput.placeholder = 'name';
+
+    const valueInput = document.createElement('input');
+    valueInput.placeholder = 'value';
+
+    fragment.appendChild(label);
+    fragment.appendChild(nameInput);
+    fragment.appendChild(valueInput);
+
+    return fragment;
+  }
+
+  function createInstances() {
+    return entries.map((entry, index) =>
+      tippy(entry, {
+        content: createContent(index),
+        interactive: true,
+        duration: 0,
+        trigger: 'mouseenter focus click',
+        triggerTarget:
+          index < aliases.length ? [entry, aliases[index]] : undefined,
+      })
+    );
+  }
+
+  let instances = createInstances();
+
+  const singleton = createSingleton(instances, {
+    interactive: true,
+    retainFocus: true,
+    duration: 0,
+    delay: [0, 200],
+    placement: 'bottom',
+    moveTransition: 'transform 0.15s ease-out',
+  });
+
+  const removeMember = (entry) => {
+    if (instances.length <= 1) {
+      return;
+    }
+
+    const index = instances.findIndex(
+      (instance) => instance.reference === entry
+    );
+
+    if (index < 0) {
+      return;
+    }
+
+    const [removed] = instances.splice(index, 1);
+    singleton.setInstances(instances);
+    removed.destroy();
+  };
+
+  removeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const entry = button.closest('.row').querySelector('.entry');
+      removeMember(entry);
+    });
+  });
+
+  reorderButton.addEventListener('click', () => {
+    if (instances.length < 2) {
+      return;
+    }
+
+    instances = [instances[instances.length - 1], ...instances.slice(0, -1)];
+    singleton.setInstances(instances);
+  });
+
+  resetButton.addEventListener('click', () => {
+    instances.forEach((instance) => instance.destroy());
+    instances = createInstances();
+    singleton.setInstances(instances);
+  });
+
+  return () => {
+    instances.forEach((instance) => instance.destroy());
+    singleton.destroy();
+  };
+};
+
 tests.delegate = () => {
   const refs = Array.from(document.querySelectorAll('#delegate button'));
 

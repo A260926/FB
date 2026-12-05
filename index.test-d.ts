@@ -57,6 +57,9 @@ expectType<CreateSingletonInstance>(
 expectType<CreateSingletonInstance>(
   createSingleton(tippyInstances, {overrides: ['content']})
 );
+expectType<CreateSingletonInstance>(
+  createSingleton(tippyInstances, {retainFocus: true})
+);
 expectType<(instances: Instance<any>[]) => void>(singleton.setInstances);
 
 // TODO: I want to assert that these *don't* error, but `tsd` does not provide

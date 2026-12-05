@@ -64,6 +64,39 @@ const singleton = createSingleton(tippyInstances, {
 });
 ```
 
+#### Retaining focus while editing
+
+When the shared tippy is interactive and contains inputs, hovering or focusing
+another entry would normally replace the content the user is editing. Pass
+`retainFocus: true` to make the displayed source instance **occupy** the
+singleton once focus enters its popper:
+
+```js
+const singleton = createSingleton(tippyInstances, {
+  interactive: true,
+  retainFocus: true,
+});
+```
+
+While occupied, `mouseenter`, `focus` and `click` on any other entry (along with
+programmatic `show()`, `showNext()` and `showPrevious()`) do not replace the
+current content, position reference or ARIA ownership, and the popper is not
+hidden when the pointer leaves. Only the last valid switch request is
+remembered.
+
+Moving focus between elements inside the popper keeps the occupation. After a
+`focusout`, the real `activeElement` is checked at the next microtask
+checkpoint: if focus returned to the popper in the same round, the occupation
+holds. Otherwise the remembered request is applied using the source instance's
+latest `content`, `overrides` and position reference (no stale snapshot),
+without stealing focus back. With no pending request the occupation is simply
+released and the current source stays on screen.
+
+An explicit `hide()` still runs the normal `onHide` flow: the occupation and
+pending request are only cleared once the hide succeeds, so a rejected hide
+keeps both intact. When the current source is removed via `setInstances()` or
+destroyed, the shared display is force-ended even if `onHide` would reject it.
+
 ### Showing specific tippy instance
 
 The `.show()` method of singleton accepts an additional parameter:

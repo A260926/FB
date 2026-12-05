@@ -98,6 +98,60 @@
   </div>
 </div>
 
+<div class="container" id="singletonFocus">
+  <style>
+    #singletonFocus .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 6px 0;
+    }
+
+    #singletonFocus .alias {
+      background: #ddd;
+    }
+
+    #singletonFocus .remove-member {
+      background: #f3d5d5;
+      font-size: 13px;
+    }
+
+    #singletonFocus .controls {
+      margin-top: 14px;
+      display: flex;
+      gap: 8px;
+    }
+
+    #singletonFocus .controls button {
+      background: #d8e6f3;
+    }
+  </style>
+  <div class="wrapper">
+    <p>
+      Open an entry, type in the inputs, then reorder or remove other members:
+      the edit in progress is preserved until focus leaves the popper.
+    </p>
+    <div class="row">
+      <button class="entry">Setting A</button>
+      <button class="alias">Alias A</button>
+      <button class="remove-member" data-index="0">Remove A</button>
+    </div>
+    <div class="row">
+      <button class="entry">Setting B</button>
+      <button class="alias">Alias B</button>
+      <button class="remove-member" data-index="1">Remove B</button>
+    </div>
+    <div class="row">
+      <button class="entry">Setting C</button>
+      <button class="remove-member" data-index="2">Remove C</button>
+    </div>
+    <div class="controls">
+      <button id="singletonFocusReorder">Reorder members</button>
+      <button id="singletonFocusReset">Reset members</button>
+    </div>
+  </div>
+</div>
+
 <div class="container" id="delegate">
   <div class="wrapper">
     <button class="reference" data-tippy-content="Tippy A">Reference</button>

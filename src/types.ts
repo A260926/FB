@@ -181,6 +181,7 @@ export interface Delegate<TProps = Props> {
 
 export type CreateSingletonProps<TProps = Props> = TProps & {
   overrides: Array<keyof TProps>;
+  retainFocus?: boolean;
 };
 
 export type CreateSingletonInstance<TProps = CreateSingletonProps> = Instance<
