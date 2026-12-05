@@ -149,6 +149,35 @@ func (d *DAG) listServicesHavingNoDependent(scopeID, scopeName string, serviceNa
 	return out
 }
 
+// listServicesHavingNoDependentInScope is like listServicesHavingNoDependent
+// but only counts dependents that belong to the same scope. Edges coming from
+// ancestor entries (for example a root-level explicit alias of a request-scoped
+// service) are owned by the ancestor's teardown and must not block the
+// dependency-ordered shutdown of the scope's own scoped instances.
+func (d *DAG) listServicesHavingNoDependentInScope(scopeID, scopeName string, serviceNames []string) []string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	out := make([]string, 0, len(serviceNames))
+	for _, name := range serviceNames {
+		desc := newServiceDescription(scopeID, scopeName, name)
+
+		hasInternalDependent := false
+		for dependent := range d.dependents[desc] {
+			if dependent.ScopeID == scopeID {
+				hasInternalDependent = true
+				break
+			}
+		}
+
+		if !hasInternalDependent {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
 // explainService provides information about a service's dependencies and dependents in the DAG.
 // This function returns the list of services that the specified service depends on,
 // as well as the list of services that depend on the specified service.

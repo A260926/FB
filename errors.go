@@ -13,6 +13,16 @@ var (
 	ErrServiceNotMatch    = errors.New("DI: could not find service satisfying interface")
 	ErrCircularDependency = errors.New("DI: circular dependency detected")
 	ErrHealthCheckTimeout = errors.New("DI: health check timeout")
+
+	// ErrScopedDependency is returned when a request-scoped service would be
+	// captured by an ordinary singleton whose instance is cached in a scope
+	// that outlives the scope owning the scoped instance (typically the root
+	// scope). The scoped provider is never invoked in that case, so no
+	// short-lived instance is silently promoted to a long-lived singleton.
+	//
+	// The returned error wraps this sentinel (use errors.Is) and carries the
+	// full dependency chain that led to the rejected resolution.
+	ErrScopedDependency = errors.New("DI: scoped service cannot be captured by a singleton owned by a parent scope")
 )
 
 // ShutdownReport represents the result of a shutdown operation.

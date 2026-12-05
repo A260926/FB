@@ -32,11 +32,23 @@ func newVirtualScope(predecessor Injector, invokerChain []string) *virtualScope 
 //   - Providing debugging information about service invocation chains
 //
 // Fields:
-//   - self: The underlying injector being wrapped
-//   - invokerChain: The chain of service names that have been invoked, used for circular dependency detection
+//   - self: The underlying injector being wrapped. For ordinary services this is the
+//     scope where the service declaration lives (and where its singleton cache lives).
+//     For a scoped service's own provider, it is the concrete scope that owns the
+//     scoped instance, so dependency resolution sees that scope's overrides.
+//   - invokerChain: The chain of service names that have been invoked, used for circular
+//     dependency detection
+//   - owner: The concrete scope that owns request-scoped instances for the whole
+//     resolution tree. Set at the top-level entry and inherited by nested resolutions.
+//   - singletonScopes: Cache scopes of ordinary lazy singletons currently being built
+//     along the invocation chain (outermost first). A scoped resolution whose owner is
+//     a different (typically descendant) scope is rejected with ErrScopedDependency,
+//     because the singleton would capture a short-lived scoped instance.
 type virtualScope struct {
-	self         Injector
-	invokerChain []string
+	self            Injector
+	invokerChain    []string
+	owner           *Scope
+	singletonScopes []*Scope
 }
 
 // pass through

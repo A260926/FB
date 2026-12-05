@@ -31,6 +31,13 @@ const (
 	// No singleton caching is performed, ensuring a fresh instance every time. It is basically a factory.
 	ServiceTypeTransient ServiceType = "transient"
 
+	// ServiceTypeScoped represents a service whose declaration is shared across
+	// scopes (usually registered on the root scope) but whose successfully built
+	// instance is cached independently inside every concrete scope that resolves
+	// it. Sibling scopes and parent/child scopes never share an instance; a
+	// resolution performed directly on the root scope is owned by the root.
+	ServiceTypeScoped ServiceType = "scoped"
+
 	// ServiceTypeAlias represents a service that is an alias to another service.
 	// It provides a different interface or name for accessing an existing service.
 	ServiceTypeAlias ServiceType = "alias"
@@ -42,6 +49,7 @@ var serviceTypeToIcon = map[ServiceType]string{
 	ServiceTypeLazy:      "😴",
 	ServiceTypeEager:     "🔁",
 	ServiceTypeTransient: "🏭",
+	ServiceTypeScoped:    "🎒",
 	ServiceTypeAlias:     "🔗",
 }
 

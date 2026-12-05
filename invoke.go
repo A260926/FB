@@ -28,8 +28,10 @@ func invokeAnyByName(i Injector, name string) (any, error) {
 	injector := getInjectorOrDefault(i)
 
 	vScope, isVirtualScope := injector.(*virtualScope)
+	var singletonScopes []*Scope
 	if isVirtualScope {
 		invokerChain = vScope.invokerChain
+		singletonScopes = append([]*Scope(nil), vScope.singletonScopes...)
 
 		if err := vScope.detectCircularDependency(name); err != nil {
 			return nil, err
@@ -43,8 +45,10 @@ func invokeAnyByName(i Injector, name string) (any, error) {
 		return nil, serviceNotFound(injector, ErrServiceNotFound, invokerChain)
 	}
 
+	owner := resolutionOwner(injector)
+
 	if isVirtualScope {
-		vScope.addDependency(injector, name, serviceScope)
+		vScope.addDependency(injector, name, effectiveInstanceScope(serviceAny, serviceScope, owner))
 	}
 
 	service, ok := serviceAny.(serviceWrapperAny)
@@ -52,18 +56,40 @@ func invokeAnyByName(i Injector, name string) (any, error) {
 		return nil, serviceNotFound(injector, ErrServiceNotFound, invokerChain)
 	}
 
+	// An ordinary lazy singleton caches its instance in serviceScope. Record
+	// that cache scope in the construction ancestry so a nested scoped
+	// resolution can refuse to be captured by a longer-lived singleton.
+	childSingletonScopes := singletonScopes
+	if service.getServiceType() == ServiceTypeLazy {
+		childSingletonScopes = append(append([]*Scope(nil), singletonScopes...), serviceScope)
+	}
+
 	injector.RootScope().opts.onBeforeInvocation(serviceScope, name)
-	instance, err := service.getInstanceAny(newVirtualScope(serviceScope, invokerChain))
+	vs := newVirtualScope(serviceScope, invokerChain)
+	vs.owner = owner
+	vs.singletonScopes = childSingletonScopes
+	instance, err := service.getInstanceAny(vs)
 	injector.RootScope().opts.onAfterInvocation(serviceScope, name, err)
 	if err != nil {
 		return nil, err
 	}
 
-	serviceScope.onServiceInvoke(name)
+	effectiveInstanceScope(serviceAny, serviceScope, owner).onServiceInvoke(name)
 
 	injector.RootScope().opts.Logf("DI: service %s invoked", name)
 
 	return instance, nil
+}
+
+// effectiveInstanceScope returns the scope that owns the constructed instance
+// of the resolved service. Scoped services belong to the resolution owner
+// (the concrete request scope); every other service keeps the scope where its
+// declaration wrapper lives (and where its cache lives).
+func effectiveInstanceScope(serviceAny any, declarationScope *Scope, owner *Scope) *Scope {
+	if _, isScoped := serviceAny.(scopedMarker); isScoped && owner != nil {
+		return owner
+	}
+	return declarationScope
 }
 
 // invokeByName retrieves and instantiates a service by name with type safety.
@@ -84,8 +110,10 @@ func invokeByName[T any](i Injector, name string) (T, error) {
 	injector := getInjectorOrDefault(i)
 
 	vScope, isVirtualScope := injector.(*virtualScope)
+	var singletonScopes []*Scope
 	if isVirtualScope {
 		invokerChain = vScope.invokerChain
+		singletonScopes = append([]*Scope(nil), vScope.singletonScopes...)
 
 		if err := vScope.detectCircularDependency(name); err != nil {
 			return empty[T](), err
@@ -99,24 +127,36 @@ func invokeByName[T any](i Injector, name string) (T, error) {
 		return empty[T](), serviceNotFound(injector, ErrServiceNotFound, invokerChain)
 	}
 
-	if isVirtualScope {
-		vScope.addDependency(injector, name, serviceScope)
-	}
+	owner := resolutionOwner(injector)
 
 	service, ok := serviceAny.(serviceWrapper[T])
 	if !ok {
 		return empty[T](), serviceTypeMismatch(inferServiceName[T](), serviceAny.(serviceWrapperAny).getTypeName()) //nolint:errcheck,forcetypeassert
 	}
 
+	if isVirtualScope {
+		vScope.addDependency(injector, name, effectiveInstanceScope(serviceAny, serviceScope, owner))
+	}
+
+	// Track ordinary lazy singletons under construction for the scoped
+	// capture guard (see rejectScopedCapture).
+	childSingletonScopes := singletonScopes
+	if service.getServiceType() == ServiceTypeLazy {
+		childSingletonScopes = append(append([]*Scope(nil), singletonScopes...), serviceScope)
+	}
+
 	injector.RootScope().opts.onBeforeInvocation(serviceScope, name)
-	instance, err := service.getInstance(newVirtualScope(serviceScope, invokerChain))
+	vs := newVirtualScope(serviceScope, invokerChain)
+	vs.owner = owner
+	vs.singletonScopes = childSingletonScopes
+	instance, err := service.getInstance(vs)
 	injector.RootScope().opts.onAfterInvocation(serviceScope, name, err)
 
 	if err != nil {
 		return empty[T](), err
 	}
 
-	serviceScope.onServiceInvoke(name)
+	effectiveInstanceScope(serviceAny, serviceScope, owner).onServiceInvoke(name)
 
 	injector.RootScope().opts.Logf("DI: service %s invoked", name)
 
@@ -141,8 +181,10 @@ func invokeByGenericType[T any](i Injector) (T, error) {
 	var invokerChain []string
 
 	vScope, isVirtualScope := injector.(*virtualScope)
+	var singletonScopes []*Scope
 	if isVirtualScope {
 		invokerChain = vScope.invokerChain
+		singletonScopes = append([]*Scope(nil), vScope.singletonScopes...)
 	}
 
 	var serviceInstance any
@@ -174,10 +216,18 @@ func invokeByGenericType[T any](i Injector) (T, error) {
 		}
 	}
 
+	owner := resolutionOwner(injector)
+
+	childSingletonScopes := singletonScopes
+	if gst, isWrapper := serviceInstance.(serviceWrapperGetServiceType); isWrapper && gst.getServiceType() == ServiceTypeLazy {
+		childSingletonScopes = append(append([]*Scope(nil), singletonScopes...), serviceScope)
+	}
+
 	injector.RootScope().opts.onBeforeInvocation(serviceScope, serviceAliasName)
-	instance, err := serviceInstance.(serviceWrapperGetInstanceAny).getInstanceAny( //nolint:errcheck,forcetypeassert
-		newVirtualScope(serviceScope, append(invokerChain, serviceRealName)),
-	)
+	vs := newVirtualScope(serviceScope, append(invokerChain, serviceRealName))
+	vs.owner = owner
+	vs.singletonScopes = childSingletonScopes
+	instance, err := serviceInstance.(serviceWrapperGetInstanceAny).getInstanceAny(vs) //nolint:errcheck,forcetypeassert
 	injector.RootScope().opts.onAfterInvocation(serviceScope, serviceAliasName, err)
 
 	if err != nil {
@@ -188,10 +238,10 @@ func invokeByGenericType[T any](i Injector) (T, error) {
 		// We chose to register the real service name in invocation chain, because using the
 		// interface name would break cycle detection.
 
-		vScope.addDependency(injector, serviceRealName, serviceScope)
+		vScope.addDependency(injector, serviceRealName, effectiveInstanceScope(serviceInstance, serviceScope, owner))
 	}
 
-	serviceScope.onServiceInvoke(serviceRealName)
+	effectiveInstanceScope(serviceInstance, serviceScope, owner).onServiceInvoke(serviceRealName)
 
 	injector.RootScope().opts.Logf("DI: service %s invoked", serviceAliasName)
 

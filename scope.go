@@ -27,6 +27,12 @@ func newScope(name string, root *RootScope, parent *Scope) *Scope {
 		mu:       sync.RWMutex{},
 		services: make(map[string]any),
 
+		// scopedServices is the reverse index of request-scoped instance slots
+		// owned by this scope, keyed by the shared declaration name. Entries are
+		// added only when a scoped declaration is resolved through this scope;
+		// health checks, listing and shutdown never create slots by themselves.
+		scopedServices: map[string]scopedSlotHandle{},
+
 		orderedInvocation:      map[string]int{},
 		orderedInvocationIndex: 0,
 	}
@@ -54,6 +60,12 @@ type Scope struct {
 
 	mu       sync.RWMutex   // Mutex for thread-safe operations
 	services map[string]any // Map of registered services
+
+	// scopedServices maps a scoped declaration name to the per-scope slot that
+	// owns this scope's instance. It is runtime state (like the invocation
+	// order), not a declaration: cloning and listing declarations must not copy
+	// or enumerate it as a registered service.
+	scopedServices map[string]scopedSlotHandle
 
 	// Storing the invocation order is not needed anymore, but we keep it
 	// for improved observability in unit tests.
@@ -332,6 +344,14 @@ func (s *Scope) asyncHealthCheckWithContext(ctx context.Context) map[string]<-ch
 	for name := range s.services {
 		asyncResults[name] = s.rootScope.queueServiceHealthcheck(ctx, s, name)
 	}
+	// Scoped instances owned by this scope are observed through their slots.
+	// Only slots that were actually resolved are indexed; unbuilt scoped
+	// declarations never appear here and are never constructed by a check.
+	for name := range s.scopedServices {
+		if _, exists := asyncResults[name]; !exists {
+			asyncResults[name] = s.rootScope.queueServiceHealthcheck(ctx, s, name)
+		}
+	}
 	s.mu.RUnlock()
 
 	// @TODO: We should not check the status of services that are not inherited (overridden in a child tree)
@@ -437,7 +457,20 @@ func (s *Scope) shutdownServicesInParallel(ctx context.Context) *ShutdownReport 
 	listServices := func() []string {
 		s.mu.RLock()
 		defer s.mu.RUnlock()
-		return keys(s.services)
+
+		// Direct declarations registered in this scope plus the scoped instance
+		// slots owned by this scope. Scoped declaration wrappers themselves live
+		// in the declaring (typically root) scope and are not listed here.
+		names := make([]string, 0, len(s.services)+len(s.scopedServices))
+		for name := range s.services {
+			names = append(names, name)
+		}
+		for name := range s.scopedServices {
+			if _, inServices := s.services[name]; !inServices {
+				names = append(names, name)
+			}
+		}
+		return names
 	}
 
 	for {
@@ -448,9 +481,12 @@ func (s *Scope) shutdownServicesInParallel(ctx context.Context) *ShutdownReport 
 		}
 
 		// Check, under a single DAG lock, which services have no dependents
-		// (dependencies allowed here). Services having dependents must be
-		// shutdown first; the next iteration will shutdown the current service.
-		servicesToShutdown := s.rootScope.dag.listServicesHavingNoDependent(s.id, s.name, services)
+		// *inside this scope* (dependencies allowed here). Edges coming from
+		// ancestor entries such as root-level aliases of a scoped declaration
+		// belong to the ancestor's teardown and must not pin request-owned
+		// instances. Services having internal dependents must be shutdown first;
+		// the next iteration will shutdown the current service.
+		servicesToShutdown := s.rootScope.dag.listServicesHavingNoDependentInScope(s.id, s.name, services)
 
 		if len(servicesToShutdown) > 0 {
 			r := s.shutdownServicesWithoutDependenciesInParallel(ctx, servicesToShutdown)
@@ -736,12 +772,28 @@ func (s *Scope) serviceHealthCheck(ctx context.Context, name string) error {
 	s.mu.RLock()
 
 	serviceAny, ok := s.services[name]
-	if !ok {
-		s.mu.RUnlock()
+	scopedRef, scopedRefOk := s.scopedServices[name]
+
+	s.mu.RUnlock()
+
+	if !ok && !scopedRefOk {
 		return serviceNotFound(s, ErrServiceNotFound, []string{name})
 	}
 
-	s.mu.RUnlock()
+	// A scoped instance owned by this scope is reached through its slot
+	// reverse index. The slot itself decides whether the instance is built.
+	if scopedRefOk && !ok {
+		return scopedRef.healthcheckScoped(ctx)
+	}
+
+	// When the name resolves to a shared scoped declaration held directly by
+	// this scope (typically the root enumerating its declarations), check the
+	// slot owned by this very scope instead of fanning out to every tenant.
+	if scopedRouter, isScoped := serviceAny.(interface {
+		healthcheckForScope(context.Context, *Scope) error
+	}); isScoped {
+		return scopedRouter.healthcheckForScope(ctx, s)
+	}
 
 	service, ok := serviceAny.(serviceWrapperHealthcheck)
 	if ok {
@@ -763,6 +815,9 @@ func (s *Scope) serviceHealthCheck(ctx context.Context, name string) error {
 // This method checks if the service implements the Shutdowner interface and calls
 // its shutdown method. The service is then removed from the scope.
 //
+// For scoped services owned by this scope, the per-scope slot is shut down; the
+// shared declaration lives in the declaring scope and is never deleted here.
+//
 // Parameters:
 //   - ctx: Context for cancellation and timeout control
 //   - name: The name of the service to shut down
@@ -772,15 +827,38 @@ func (s *Scope) serviceHealthCheck(ctx context.Context, name string) error {
 func (s *Scope) serviceShutdown(ctx context.Context, name string) error {
 	s.mu.Lock()
 	serviceAny, ok := s.services[name]
+	scopedRef, scopedRefOk := s.scopedServices[name]
+
 	if ok {
 		delete(s.services, name) // service is removed from DI container
 		delete(s.orderedInvocation, name)
 		s.RootScope().dag.removeService(s.id, s.name, name)
 	}
+	if scopedRefOk {
+		// The slot reverse index is runtime state of this scope. Drop it so the
+		// shutdown loop terminates and the report lists the instance once. The
+		// slot itself remains referenced by the shared declaration wrapper and
+		// its shutdown is idempotent.
+		delete(s.scopedServices, name)
+		if !ok {
+			delete(s.orderedInvocation, name)
+			s.RootScope().dag.removeService(s.id, s.name, name)
+		}
+	}
 	s.mu.Unlock()
 
-	if !ok {
+	if !ok && !scopedRefOk {
 		return serviceNotFound(s, ErrServiceNotFound, []string{name})
+	}
+
+	// A scoped slot owned by this scope (the shared declaration is not held in
+	// this scope's services map) is released through its slot exactly once.
+	if scopedRefOk && !ok {
+		s.logf("requested shutdown for scoped service %s", name)
+		s.RootScope().opts.onBeforeShutdown(s, name)
+		err := scopedRef.shutdownScoped(ctx)
+		s.RootScope().opts.onAfterShutdown(s, name, err)
+		return err
 	}
 
 	var err error
@@ -798,6 +876,18 @@ func (s *Scope) serviceShutdown(ctx context.Context, name string) error {
 	}
 
 	return err
+}
+
+// addScopedRef records that a scoped slot is owned by this scope. It is called
+// by the scoped wrapper when a declaration is resolved through the scope.
+func (s *Scope) addScopedRef(name string, ref scopedSlotHandle) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.scopedServices == nil {
+		s.scopedServices = map[string]scopedSlotHandle{}
+	}
+	s.scopedServices[name] = ref
 }
 
 /**********************************
