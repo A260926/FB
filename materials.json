@@ -1,0 +1,7 @@
+{
+  "id": "case_38005232",
+  "title": "航空教学的程序转弯逐步演练",
+  "kind": "input-materials-only",
+  "mechanism": "二维航迹按航向与风矢量积分，程序段终止条件结合沿程距离和越线，暂停编辑风场不重写已飞航迹",
+  "sample": "fixtures/sample.json"
+}

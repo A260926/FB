@@ -1,0 +1,15 @@
+{
+  "airspeed": [
+    100,
+    0
+  ],
+  "wind": [
+    0,
+    20
+  ],
+  "durationSeconds": 36,
+  "expectedDisplacementKm": [
+    1,
+    0.2
+  ]
+}
