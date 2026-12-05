@@ -1,0 +1,5 @@
+{
+  "expression": "(lambda x. lambda y. x) y",
+  "expectedAlphaEquivalent": "lambda z. y",
+  "forbidden": "lambda y. y"
+}

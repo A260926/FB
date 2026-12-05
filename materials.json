@@ -1,0 +1,7 @@
+{
+  "id": "case_aa9afb6c",
+  "title": "Lambda演算的捕获规避替换工作台",
+  "kind": "input-materials-only",
+  "mechanism": "绑定变量身份与显示名称分离，beta规约前alpha重命名规避自由变量捕获，策略分支保存不同规约路径与来源映射",
+  "sample": "fixtures/sample.json"
+}
