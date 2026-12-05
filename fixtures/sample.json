@@ -1,0 +1,34 @@
+{
+  "operations": [
+    {
+      "rotation": [
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          0,
+          0,
+          1
+        ]
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "position": [
+    0,
+    0,
+    "1/3"
+  ],
+  "expectedOrbitSize": 1
+}

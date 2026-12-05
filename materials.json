@@ -1,0 +1,7 @@
+{
+  "id": "case_fcfe9435",
+  "title": "晶体学对称轨道的特殊位置编辑器",
+  "kind": "input-materials-only",
+  "mechanism": "有理数仿射对称群闭包作用于分数坐标，模晶格去重保留稳定子信息，特殊位置移动引起轨道分裂与占位守恒提示",
+  "sample": "fixtures/sample.json"
+}
