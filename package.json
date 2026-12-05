@@ -1,0 +1,12 @@
+{
+  "name": "gem-meridian-flip-demo",
+  "version": "1.0.0",
+  "description": "天文社德式赤道仪过中天翻转浏览器演示（JavaScript + SVG，无真实星历/设备控制）",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/",
+    "serve": "node tools/serve.mjs",
+    "check-materials": "node tools/check-materials.mjs"
+  },
+  "license": "CC0-1.0"
+}

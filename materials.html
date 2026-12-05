@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开发输入材料 · 赤道仪翻转任务</title>
+<style>
+  body { max-width: 880px; margin: 3rem auto; font: 16px/1.8 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; padding: 0 1rem; color: #172033; }
+  pre { white-space: pre-wrap; background: #f4f5f7; padding: 1rem; border-radius: 10px; }
+  a { color: #165dff; }
+  .app-link { display: inline-block; margin-bottom: 1.5rem; background: #2f6fed; color: #fff !important; text-decoration: none; padding: 10px 18px; border-radius: 10px; font-weight: 700; }
+</style>
+<h1>开发输入材料</h1>
+<p>本页保留任务最初的公开输入材料查阅入口。目标应用已实现：<a class="app-link" href="/index.html">打开赤道仪翻转演示 →</a></p>
+<p>查看合成最小输入：<a href="fixtures/sample.json">fixtures/sample.json</a>（参考值：φ=30°、δ=0°、H=0 → 高度角 60°）。</p>
+<h2>REQUEST.md</h2>
+<pre id="request">加载中…</pre>
+<script>
+  fetch('REQUEST.md').then((r) => r.text()).then((t) => { document.getElementById('request').textContent = t; })
+    .catch((e) => { document.getElementById('request').textContent = '请通过 node tools/serve.mjs 或任意静态服务器访问本页（file:// 下 fetch 可能被浏览器拦截）。' + e; });
+</script>
+</html>

@@ -1,1 +1,245 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>德式赤道仪过中天翻转 · 天文社互动演示</title>
+  <meta name="description" content="输入纬度、恒星时、赤经赤纬与相机安装角，用 SVG 简化支架模型演示德式赤道仪的中天翻转、东西侧姿态与成像视场朝向。">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div>
+        <h1>德式赤道仪为什么要<span class="hl">过中天翻转</span>？</h1>
+        <p class="subtitle">浏览器互动演示 · 简化支架运动学 + 原生 SVG · 不使用真实星历，不连接设备</p>
+      </div>
+      <div class="header-badges">
+        <span class="badge badge-doc">JavaScript + SVG</span>
+        <button id="btnHeaderTests" class="badge badge-test" type="button" title="运行坐标往返 / 翻转一致 / 角度连续性测试">
+          自测 <b id="headerTestCount">…</b>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="app-grid">
+
+      <!-- ============ 左：输入与控制 ============ -->
+      <aside class="card controls-card" aria-label="参数与控制">
+        <fieldset id="controlFieldset">
+          <legend class="card-title">① 观测参数</legend>
+
+          <div class="ctrl-group" id="presetRow" data-focus="presets">
+            <label class="ctrl-label">教学参数（两组）</label>
+            <div class="preset-buttons">
+              <button type="button" class="btn btn-preset" id="presetEquator">赤道附近<br><b>φ = 2° · δ = 2°</b></button>
+              <button type="button" class="btn btn-preset" id="presetHigh">高纬<br><b>φ = 60° · δ = 60°</b></button>
+            </div>
+            <button type="button" class="btn btn-ghost btn-block" id="presetChallenge">纬度突变素材（φ=2° → 60°，δ=−25°）</button>
+            <p class="preset-note" id="presetNote"></p>
+          </div>
+
+          <div class="ctrl-group" id="field-lat" data-focus="phi">
+            <label class="ctrl-label" for="latRange">观测纬度 φ（北纬为正）<span class="ctrl-value" id="latValue">2.0°</span></label>
+            <div class="slider-row">
+              <input type="range" id="latRange" min="-90" max="90" step="1" value="2" aria-label="观测纬度滑块">
+              <input type="number" id="latNum" min="-90" max="90" step="0.5" value="2" class="num-input" aria-label="观测纬度数值">
+            </div>
+            <p class="ctrl-hint">决定极轴 K 的仰角；暂停后拖动它即可重算整套姿态。φ&lt;0 时本北半球模型会标记不可达。</p>
+          </div>
+
+          <div class="ctrl-group" id="field-lst" data-focus="lst">
+            <label class="ctrl-label" for="lstHour">固定恒星时 θ（小时）<span class="ctrl-value" id="lstValue">11h 28m</span></label>
+            <div class="slider-row">
+              <input type="range" id="lstRange" min="0" max="24" step="0.05" value="11.4667" aria-label="恒星时滑块（小时）">
+              <input type="number" id="lstHour" min="0" max="24" step="0.01" value="11.47" class="num-input" aria-label="恒星时小时数">
+            </div>
+            <p class="ctrl-hint">推进 θ → 时角 H = θ − α 连续增大，目标在天空中沿周日圈移动。</p>
+          </div>
+
+          <div class="ctrl-group" id="field-ra" data-focus="ra">
+            <label class="ctrl-label" for="raHour">目标赤经 α（小时）<span class="ctrl-value" id="raValue">12h 00m</span></label>
+            <div class="slider-row">
+              <input type="range" id="raRange" min="0" max="24" step="0.05" value="12" aria-label="赤经滑块（小时）">
+              <input type="number" id="raHour" min="0" max="24" step="0.05" value="12" class="num-input" aria-label="赤经小时数">
+            </div>
+          </div>
+
+          <div class="ctrl-group" id="field-dec" data-focus="dec">
+            <label class="ctrl-label" for="decRange">目标赤纬 δ <span class="ctrl-value" id="decValue">2.0°</span></label>
+            <div class="slider-row">
+              <input type="range" id="decRange" min="-90" max="90" step="1" value="2" aria-label="赤纬滑块">
+              <input type="number" id="decNum" min="-90" max="90" step="0.5" value="2" class="num-input" aria-label="赤纬数值">
+            </div>
+          </div>
+
+          <div class="ctrl-group" id="field-gamma" data-focus="gamma">
+            <label class="ctrl-label" for="gammaRange">相机安装角 γ（绕镜筒光轴）<span class="ctrl-value" id="gammaValue">0°</span></label>
+            <div class="slider-row">
+              <input type="range" id="gammaRange" min="0" max="360" step="1" value="0" aria-label="相机安装角滑块">
+              <input type="number" id="gammaNum" min="-360" max="360" step="1" value="0" class="num-input" aria-label="相机安装角数值">
+            </div>
+            <p class="ctrl-hint">γ 只改变相机传感器相对镜筒的朝向；它与“翻转支路的 180°”是两份独立贡献。</p>
+          </div>
+
+          <div class="ctrl-group">
+            <label class="ctrl-label">成像视场尺寸（度）</label>
+            <div class="fov-inputs">
+              <label>宽 <input type="number" id="fovW" min="0.2" max="30" step="0.1" value="3.2" class="num-input small"></label>
+              <label>高 <input type="number" id="fovH" min="0.2" max="30" step="0.1" value="2.4" class="num-input small"></label>
+            </div>
+          </div>
+
+          <div class="ctrl-group playback-group">
+            <label class="ctrl-label">恒星时逐步推进</label>
+            <div class="step-row">
+              <select id="stepSize" class="select-input" aria-label="单步角度">
+                <option value="0.25">0.25°（精细）</option>
+                <option value="1" selected>1°（≈4 分钟）</option>
+                <option value="5">5°</option>
+                <option value="15">15°（1 小时）</option>
+              </select>
+              <button type="button" class="btn btn-step" id="btnStepBack" title="后退一步（←）">◀ 单步</button>
+              <button type="button" class="btn btn-step" id="btnStepFwd" title="前进一步（→）">单步 ▶</button>
+            </div>
+            <div class="step-row">
+              <button type="button" class="btn btn-play" id="btnPlay">▶ 播放恒星时</button>
+              <select id="speedRate" class="select-input" aria-label="播放速度">
+                <option value="2">2°/s</option>
+                <option value="6" selected>6°/s</option>
+                <option value="20">20°/s</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-ghost btn-block" id="btnMeridian">定位到当前目标的中天（H = 0）</button>
+            <p class="ctrl-hint">快捷键：<kbd>空格</kbd> 播放/暂停，<kbd>←</kbd>/<kbd>→</kbd> 单步，<kbd>F</kbd> 翻转。</p>
+          </div>
+
+          <div class="ctrl-group" id="field-branch" data-focus="branch">
+            <label class="ctrl-label">支架解支路</label>
+            <div class="branch-row">
+              <span class="branch-chip" id="branchChip">支路 A · 常规解</span>
+            </div>
+            <div class="step-row">
+              <button type="button" class="btn btn-flip" id="btnFlip">🔄 过中天翻转（A → B）</button>
+              <button type="button" class="btn btn-ghost" id="btnBranchA" title="直接回到支路 A（无动画）">复位 A</button>
+            </div>
+            <label class="check-row"><input type="checkbox" id="flipAnimChk" checked> 翻转时播放支架转动动作（目标天空位置不变）</label>
+          </div>
+        </fieldset>
+      </aside>
+
+      <!-- ============ 中：3D 支架 + 角度读数 ============ -->
+      <section class="card stage-card" id="stageCard" aria-label="简化支架三维模型">
+        <div class="card-head">
+          <h2 class="card-title">② 简化德式赤道仪姿态（ENU 三维投影）</h2>
+          <span class="pose-badge" id="poseBadge">计算中…</span>
+        </div>
+        <div id="mountView" class="svg-host mount-host"></div>
+        <div id="reachBanner" class="reach-banner" aria-live="polite"></div>
+        <div class="angle-grid" id="angleGrid" aria-label="各角度当前值与含义"></div>
+        <div class="legend-row">
+          <span><i class="sw sw-blue"></i>极轴/RA 轴 K</span>
+          <span><i class="sw sw-purple"></i>DEC 轴</span>
+          <span><i class="sw sw-orange"></i>鞍座/镜筒侧</span>
+          <span><i class="sw sw-gray"></i>重锤</span>
+          <span><i class="sw sw-cam"></i>相机机身</span>
+          <span><i class="sw sw-red"></i>相机上轴 U / 视场</span>
+          <span><i class="sw sw-green"></i>相机右轴 R</span>
+        </div>
+      </section>
+
+      <!-- ============ 右：天空图 + 相机视场 ============ -->
+      <aside class="right-col">
+        <section class="card sky-card" id="skyCard" data-focus="sky" aria-label="天空视图">
+          <div class="card-head">
+            <h2 class="card-title">③ 天空视图（天顶等距投影）</h2>
+          </div>
+          <div id="skyView" class="svg-host sky-host"></div>
+          <div class="legend-row legend-dark">
+            <span><i class="sw sw-amber"></i>本次推进轨迹</span>
+            <span><i class="sw sw-sky"></i>目标周日圈</span>
+            <span><i class="sw sw-rose"></i>成像视场 footprint</span>
+          </div>
+        </section>
+
+        <section class="card fov-card" aria-label="相机成像视场">
+          <div class="card-head">
+            <h2 class="card-title">④ 相机成像视场（传感器视图 + 合成校准星网）</h2>
+          </div>
+          <div id="fovView" class="svg-host fov-host"></div>
+          <div id="fovDecomp" class="fov-decomp"></div>
+          <p class="ctrl-hint">合成星网固定在天空中，随相机正交帧 (R, U, f) 变换；不依赖真实星历。翻转后整网旋转 180°，而 γ 的旋转是连续可调的。</p>
+        </section>
+      </aside>
+    </div>
+
+    <!-- ============ 引导步骤 ============ -->
+    <section class="card tour-card" id="tourCard" aria-label="逐步引导">
+      <div class="card-head">
+        <h2 class="card-title">⑤ 课堂引导：逐步观察每个角度的含义</h2>
+        <button type="button" class="btn btn-show" id="btnShow">▶ 一键演出翻转全过程</button>
+      </div>
+      <div class="tour-body">
+        <div class="tour-text">
+          <h3 id="tourTitle">从这里开始</h3>
+          <p id="tourBody">点击“下一步”，用 8 个步骤走完：参数含义 → 恒星时连续推进 → 天顶方位奇异 → 支路翻转 → 翻转后连续 → γ 与翻转分离 → 暂停改纬度与不可达 → 高纬对照与测试。</p>
+        </div>
+        <div class="tour-nav">
+          <button type="button" class="btn btn-ghost" id="tourPrev">← 上一步</button>
+          <div class="tour-dots" id="tourDots"></div>
+          <button type="button" class="btn btn-primary" id="tourNext">下一步 →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 测试 ============ -->
+    <section class="card test-card" id="testCard" data-focus="tests" aria-label="自动化测试">
+      <div class="card-head">
+        <h2 class="card-title">⑥ 领域测试：坐标往返 · 翻转前后目标一致 · 角度连续性</h2>
+        <button type="button" class="btn btn-primary" id="btnRunTests">重新运行测试</button>
+      </div>
+      <div id="testSummary" class="test-summary">正在运行…</div>
+      <ul id="testList" class="test-list"></ul>
+      <p class="ctrl-hint">同一套检查在 <code>js/checks.js</code> 中实现：浏览器点按钮即可运行；命令行执行 <code>npm test</code>（Node <code>node --test tests/</code>）会运行完全相同的断言，另含 <code>fixtures/sample.json</code> 参考值（φ=30°, δ=0°, H=0 → h=60°）。</p>
+    </section>
+
+    <!-- ============ 原理说明 ============ -->
+    <section class="card notes-card" aria-label="原理与约定">
+      <h2 class="card-title">原理与演示边界（给讲课用）</h2>
+      <div class="notes-grid">
+        <div>
+          <h3>坐标链</h3>
+          <p>地面 ENU 架中，北天极方向 <code>K=(0, cosφ, sinφ)</code>，子午面赤道上中天方向 <code>M=(0, −sinφ, cosφ)</code>，且 <code>K×M=东</code>。目标方向</p>
+          <p class="formula">r = cosδ·(cosH·M − sinH·东) + sinδ·K，&nbsp; H = θ − α。</p>
+          <p>高度 <code>h=asin(r.U)</code>，方位 <code>A=atan2(r.E, r.N)</code>（北=0，东=90，南=180，西=270）。页面所有图形直接用向量绘制，角度主值只用于读数；连续量一律解卷绕。</p>
+        </div>
+        <div>
+          <h3>翻转是换解，不是目标移动</h3>
+          <p>同一目标的两组关节解：</p>
+          <p class="formula">A：a=−H，β=δ　｜　B：a=180°−H，β=180°−δ</p>
+          <p>两支路的光轴 f 逐分量相同（测试容差 1e-11°）。B 相对 A，DEC 轴有向端与镜筒参考轴同时取反——鞍座从 DEC 轴一侧换到另一侧（几何上即东/西侧姿态互换），相机帧绕光轴恰好转 180°。天空中的目标轨迹不因翻转中断或跳边。</p>
+        </div>
+        <div>
+          <h3>视场朝向的两份贡献</h3>
+          <p>相机正交帧 <code>(R, U, f)</code> 由支架帧 <code>(xt, yt, f)</code> 叠加安装角 γ 得到：<code>U=cosγ·yt+sinγ·xt</code>，<code>R=−sinγ·yt+cosγ·xt</code>，且 <code>R×U=f</code>。支路翻转对相机帧是精确的 π 变换，与 γ 无关。跨天顶时方位角本身奇异，但向量帧连续，因此不会出现取模导致的整圈突转。</p>
+        </div>
+        <div>
+          <h3>可达性与简化假设</h3>
+          <p>硬性不可达判定：纬度超出本北半球模型 0°–85°（极轴 K 仰角须为 φ），或目标高度 h&lt;0（地平线下，两支路皆不可指）。另有基于卡通尺寸的镜筒/重锤净空琥珀色提示。本演示为教学简化：不含真实大气折射、星历、公差、线缆限位与设备协议；南半球可把 K 镜像到南天极后复用同一套支路推导。</p>
+        </div>
+      </div>
+      <p class="footer-links">输入材料与原始占位页保留在 <code>materials.html</code>；本地静态服务：<code>node tools/serve.mjs</code>（默认 127.0.0.1:8080，可用 PORT 覆盖），或直接用浏览器打开 <code>index.html</code>。</p>
+    </section>
+
+    <footer class="site-footer">
+      <span>天文社课堂演示 · 纯前端实现（js/astro.js 运动学核心 + js/checks.js 测试 + js/app.js SVG 渲染）· CC0-1.0</span>
+    </footer>
+  </main>
+
+  <script src="js/astro.js"></script>
+  <script src="js/checks.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
