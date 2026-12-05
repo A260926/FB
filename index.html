@@ -1,1 +1,174 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>单纯形教学台 · 两阶段枢轴实验室</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">S</div>
+      <div>
+        <h1>单纯形教学台 <span class="brand-sub">两阶段 · 可交互枢轴实验室</span></h1>
+        <p class="subtitle">运筹学课程用 ｜ 限定 8 个决策变量 × 12 条约束 ｜ JavaScript BigInt 整数分数运算 ｜ 不依赖任何优化库</p>
+      </div>
+    </div>
+    <nav class="tabs" id="mainTabs">
+      <button class="tab-btn active" data-tab="bench">枢轴台</button>
+      <button class="tab-btn" data-tab="materials">教学材料</button>
+      <button class="tab-btn" data-tab="conventions">算法约定与测试</button>
+    </nav>
+  </header>
+
+  <!-- ================= 枢轴台 ================= -->
+  <main id="tab-bench" class="tab-panel active">
+    <div class="workspace">
+      <!-- 左：题目输入（结构化表单，不是通用表格编辑器） -->
+      <aside class="panel input-panel" aria-label="题目输入">
+        <h2><span class="h-num">1</span>输入题目</h2>
+        <div class="form-row form-row-3">
+          <label class="field">目标
+            <select id="senseSel">
+              <option value="max">最大化 max</option>
+              <option value="min">最小化 min</option>
+            </select>
+          </label>
+          <label class="field">变量数
+            <select id="nVarsSel"></select>
+          </label>
+          <label class="field">约束数
+            <select id="mConsSel"></select>
+          </label>
+        </div>
+
+        <div class="objective-block">
+          <div class="block-label">目标系数 <code>z =</code>
+            <span id="objSenseLabel" class="sense-tag max">max</span>
+          </div>
+          <div id="objectiveGrid" class="coef-grid objective-grid"></div>
+        </div>
+
+        <div class="constraints-block">
+          <div class="block-label">约束（混合方向，系数与右端均为有理数）</div>
+          <div id="constraintGrid" class="constraint-grid"></div>
+        </div>
+
+        <p class="rational-hint">系数可填整数（<code>2</code>）、分数（<code>1/2</code>、<code>-3/4</code>）或有限小数（<code>0.25</code>）；留空按 0。决策变量默认非负。</p>
+
+        <div class="case-loader">
+          <div class="block-label">内置教学案例（点击即载入并建表）</div>
+          <div id="caseButtons" class="case-buttons"></div>
+        </div>
+
+        <div class="form-actions">
+          <button id="buildBtn" class="btn primary big">标准化并建立第一阶段表</button>
+          <button id="resetFormBtn" class="btn ghost">恢复默认表单</button>
+        </div>
+        <div id="formError" class="form-error" role="alert" hidden></div>
+      </aside>
+
+      <!-- 中：枢轴工作台 -->
+      <section class="panel bench-panel" aria-label="单纯形表工作台">
+        <div class="stage-stepper" id="stageStepper">
+          <button class="step" data-goto="report"><span class="dot">1</span><span>标准化<br>与映射</span></button>
+          <div class="step-line" id="line1"></div>
+          <div class="step" id="stepPhase1"><span class="dot">2</span><span>第一阶段<br>人工变量 w</span></div>
+          <div class="step-line" id="line2"></div>
+          <div class="step" id="stepPhase2"><span class="dot">3</span><span>第二阶段<br>目标恢复 z</span></div>
+        </div>
+
+        <div class="bench-toolbar">
+          <div class="node-title-wrap">
+            <div id="nodeBranch" class="branch-tag"></div>
+            <div id="nodeTitle" class="node-title">尚未建表</div>
+          </div>
+          <div class="bench-buttons">
+            <button id="blandStepBtn" class="btn" title="按 Bland 规则执行一个枢轴">Bland 单步</button>
+            <button id="autoBtn" class="btn primary">▶ 自动演示</button>
+            <button id="stopAutoBtn" class="btn danger" hidden>■ 停止</button>
+            <button id="undoBtn" class="btn ghost">↶ 回退</button>
+            <button id="latestBtn" class="btn ghost">最新表</button>
+            <button id="verifyBtn" class="btn ghost">全历史自检</button>
+          </div>
+        </div>
+        <div id="verifyReport" class="verify-report" hidden></div>
+
+        <div class="bench-body">
+          <div class="table-card">
+            <div class="table-scroll" id="tableScroll">
+              <table id="tableauTable" class="tableau" aria-label="单纯形表"></table>
+            </div>
+            <div class="table-legend" id="tableLegend"></div>
+          </div>
+          <aside class="analysis-panel" id="analysisPanel" aria-label="枢轴分析"></aside>
+        </div>
+
+        <div id="guidancePanel"></div>
+        <div id="resultPanel"></div>
+      </section>
+
+      <!-- 右：历史树 -->
+      <aside class="panel history-panel" aria-label="历史表树">
+        <h2><span class="h-num">2</span>历史表 · 回退 · 分叉</h2>
+        <p class="hint">每个节点是一张不可变的精确表。点击任意历史表查看；在旧表上选择新枢轴即长出新分支。</p>
+        <div id="historyTree" class="history-tree"></div>
+        <div class="history-legend">
+          <span class="legend-dot main"></span>主线
+          <span class="legend-dot branch"></span>分叉
+          <span class="legend-icon">★</span>当前查看
+        </div>
+      </aside>
+    </div>
+
+    <!-- 标准化报告 -->
+    <section class="panel report-panel" id="standardReport" hidden>
+      <div class="report-head">
+        <h2>标准化过程与原问题映射</h2>
+        <button class="btn ghost" id="collapseReportBtn">收起</button>
+      </div>
+      <div class="report-grid">
+        <div>
+          <h3>逐步标准化事件</h3>
+          <ol id="standardEvents" class="events"></ol>
+        </div>
+        <div>
+          <h3>原约束 → 标准化行映射</h3>
+          <div id="mappingTableWrap" class="mapping-wrap">
+            <table class="mapping-table" id="mappingTable"></table>
+          </div>
+          <h3>变量列身份</h3>
+          <div id="varIdentity" class="var-identity"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= 教学材料 ================= -->
+  <main id="tab-materials" class="tab-panel" hidden>
+    <section class="panel materials-panel">
+      <h2>教学材料：四类典型情形</h2>
+      <p class="hint">每份材料都绑定一个可直接载入枢轴台的精确案例；引擎对每一步做等式关系与原问题映射校验（<code>npm test</code>，30 个测试）。</p>
+      <div id="topicCards" class="topic-cards"></div>
+      <h2 style="margin-top:2rem">全部内置案例</h2>
+      <div id="caseMaterials" class="case-materials"></div>
+    </section>
+  </main>
+
+  <!-- ================= 约定 ================= -->
+  <main id="tab-conventions" class="tab-panel" hidden>
+    <section class="panel conventions-panel">
+      <h2>计算约定与教学口径</h2>
+      <div id="conventionsBody"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>单纯形教学台 · 原创教学材料 CC0-1.0 · 核心模块 <code>src/fraction.mjs · model.mjs · tableau.mjs · solver.mjs · verify.mjs</code></span>
+    <span>运行测试：<code>npm test</code> ｜ 预览：<code>npm run serve</code>（127.0.0.1:8080）</span>
+  </footer>
+
+  <script type="module" src="./src/ui/app.mjs"></script>
+</body>
+</html>

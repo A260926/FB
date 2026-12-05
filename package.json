@@ -1,0 +1,16 @@
+{
+  "name": "simplex-teaching-bench",
+  "version": "1.0.0",
+  "description": "运筹学两阶段单纯形可交互教学台（8 变量 / 12 约束，精确整数分数运算，无优化库）",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "check-materials": "node tools/check-materials.mjs",
+    "serve": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "CC0-1.0"
+}
