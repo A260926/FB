@@ -1,0 +1,7 @@
+{
+  "id": "case_79f1099b",
+  "title": "定向越野的分叉路线公平编排",
+  "kind": "input-materials-only",
+  "mechanism": "多棒次分叉组合满足各路线段累计均衡，禁连边约束参与组合求解，无解时返回冲突配额集",
+  "sample": "fixtures/sample.json"
+}

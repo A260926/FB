@@ -1,0 +1,14 @@
+{
+  "teamTotals": {
+    "a": {
+      "x": 2,
+      "y": 1
+    },
+    "b": {
+      "x": 1,
+      "y": 2
+    }
+  },
+  "equalDistance": true,
+  "expectedFair": false
+}
