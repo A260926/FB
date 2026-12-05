@@ -1,1 +1,126 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>平面连杆装配 · 约束自由度探查</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+  <h1>平面连杆装配工作台</h1>
+  <span class="sub">二维刚体 · 铰链 / 滑轨约束 · 拖动驱动 · 自由度与过约束分析（不计受力与弹性）</span>
+</header>
+
+<div class="layout">
+  <!-- 左：工具与示例 -->
+  <aside>
+    <section class="panel">
+      <h2>装配工具</h2>
+      <div class="tool-grid">
+        <button class="tool active" data-tool="select">
+          <span class="icon">✥</span>选择 / 拖动
+        </button>
+        <button class="tool" data-tool="add-bar">
+          <span class="icon">╱</span>杆件
+        </button>
+        <button class="tool" data-tool="add-fixed">
+          <span class="icon">⌂</span>固定铰
+        </button>
+        <button class="tool" data-tool="add-rotary">
+          <span class="icon">◉</span>转动铰
+        </button>
+        <button class="tool" data-tool="add-rail">
+          <span class="icon">⇔</span>直线滑轨
+        </button>
+      </div>
+      <div class="rail-options">
+        <label>滑轨方向 <b id="rail-angle-val">0°</b>
+          <input type="range" id="rail-angle" min="-90" max="90" step="5" value="0">
+        </label>
+      </div>
+      <p class="hint">
+        杆件：依次点两个铰，长度取当前间距并锁定。<br>
+        滑轨：先选方向，再点目标铰。<br>
+        拖动橙色输入铰驱动机构；<kbd>双击</kbd>铰可固定/取消固定观察件。
+      </p>
+    </section>
+
+    <section class="panel">
+      <h2>教学示例</h2>
+      <button class="action fixture" data-fixture="four-bar">铰链四杆机构</button>
+      <button class="action fixture" data-fixture="slider-crank">曲柄滑块机构</button>
+      <button class="action fixture" data-fixture="inconsistent">矛盾装配（不可闭合）</button>
+    </section>
+
+    <section class="panel">
+      <h2>历史</h2>
+      <button class="action primary" id="btn-undo" disabled>↶ 撤销（恢复上次装配支路）</button>
+      <button class="action" id="btn-reselect" style="display:none">重新选择装配支路</button>
+      <button class="action danger" id="btn-clear">清空画布</button>
+    </section>
+  </aside>
+
+  <!-- 中：画布 -->
+  <main class="stage-wrap">
+    <svg id="stage" class="stage" aria-label="连杆装配画布"></svg>
+    <div class="banner" id="banner">
+      <span id="banner-text"></span>
+      <button class="action" id="banner-close" style="width:auto;margin:0">知道了</button>
+    </div>
+    <section class="panel" id="replay" style="margin-top:12px; display:none">
+      <h2>求解失败前的有效姿态（逐步查看）</h2>
+      <div class="replay-controls">
+        <button class="action" id="replay-prev">← 上一步</button>
+        <span class="step-info" id="replay-info"></span>
+        <button class="action" id="replay-next">下一步 →</button>
+      </div>
+      <input type="range" class="step-slider" id="replay-slider" min="0" max="0" value="0">
+    </section>
+  </main>
+
+  <!-- 右：分析 -->
+  <aside>
+    <section class="panel">
+      <h2>当前机构</h2>
+      <div class="sec-title" id="meta-title" style="margin-top:0">铰链四杆机构</div>
+      <p class="hint" id="meta-desc" style="margin-top:2px"></p>
+    </section>
+
+    <section class="panel">
+      <h2>剩余自由度</h2>
+      <div class="dof-number free" id="dof-number">1</div>
+      <p class="dof-meta" id="dof-note"></p>
+      <div class="dof-breakdown">
+        <span>坐标变量数</span><b id="dof-vars">0</b>
+        <span>距离约束数</span><b id="dof-rows">0</b>
+        <span>约束矩阵秩</span><b id="dof-rank">0</b>
+        <span>冗余约束行</span><b id="dof-redundant">0</b>
+      </div>
+      <p class="hint">自由度 = 变量数 − 独立约束数（矩阵秩）。秩不足的约束行是<b>重复表达</b>，不是矛盾；真正矛盾的闭环会单独标红。</p>
+    </section>
+
+    <section class="panel">
+      <h2>约束清单</h2>
+      <ul class="constraint-list" id="constraint-list"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>图例</h2>
+      <div class="legend">
+        <span><i style="background:var(--bar)"></i>杆件（长度锁定）</span>
+        <span><i class="circle"></i>转动铰</span>
+        <span><i style="background:var(--fixed)"></i>固定铰</span>
+        <span><i style="background:var(--rail)"></i>滑轨</span>
+        <span><i style="background:var(--input)"></i>输入铰</span>
+        <span><i style="background:var(--pin)"></i>固定观察件</span>
+        <span><i style="background:var(--danger)"></i>冲突约束</span>
+        <span><i style="background:var(--warn)"></i>冗余（重复）</span>
+      </div>
+    </section>
+  </aside>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

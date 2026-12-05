@@ -1,0 +1,16 @@
+{
+  "name": "planar-linkage-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "平面连杆装配教学工作台：原生 JavaScript 与 SVG 的约束/自由度/装配支路探查",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/preview.mjs",
+    "test": "node --test test/",
+    "check": "node tools/check-materials.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}
