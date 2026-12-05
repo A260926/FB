@@ -1,0 +1,9 @@
+{"Time":"2026-12-06T03:49:56.102681+09:00","Action":"start","Package":"github.com/rabbitmq/amqp091-go"}
+{"Time":"2026-12-06T03:49:56.175776+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline"}
+{"Time":"2026-12-06T03:49:56.175882+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Output":"=== RUN   TestReceiptProductionBaseline\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:01.176466+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Output":"    receipt_baseline_test.go:20: real return dispatch, independent deferred ack, multiple confirm, and wire encoding checked\n"}
+{"Time":"2026-12-06T03:50:01.17652+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Output":"--- PASS: TestReceiptProductionBaseline (5.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:01.176539+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Elapsed":5}
+{"Time":"2026-12-06T03:50:01.176557+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:01.177508+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Output":"ok  \tgithub.com/rabbitmq/amqp091-go\t5.075s\n"}
+{"Time":"2026-12-06T03:50:01.177564+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Elapsed":5.075}

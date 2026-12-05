@@ -101,6 +101,14 @@ type Channel struct {
 	confirms   *confirms
 	confirming atomic.Bool
 
+	// receipts backs the bounded PublishWithReceipt API. It is always
+	// allocated but stays unarmed until EnablePublishReceipts.
+	receipts *publishReceiptTracker
+
+	// returnNotifyDrops counts legacy NotifyReturn notifications dropped
+	// non-blockingly in receipt mode because a listener buffer was full.
+	returnNotifyDrops atomic.Uint64
+
 	// Selects on any errors from shutdown during RPC
 	errors chan *Error
 
@@ -236,6 +244,7 @@ func newChannel(c *Connection, id uint16) *Channel {
 		rpc:        make(chan message),
 		consumers:  makeConsumers(),
 		confirms:   newConfirms(),
+		receipts:   newPublishReceiptTracker(),
 		recv:       (*Channel).recvMethod,
 		errors:     make(chan *Error, 1),
 		close:      make(chan struct{}),
@@ -541,10 +550,7 @@ func (ch *Channel) dispatch(msg message) {
 		}
 
 	case *basicReturn:
-		ret := newReturn(*m)
-		ch.notifyM.RLock()
-		notifyAll(ch.returns, *ret)
-		ch.notifyM.RUnlock()
+		ch.dispatchReturn(m)
 
 	case *basicAck:
 		if ch.confirming.Load() {
@@ -554,6 +560,7 @@ func (ch *Channel) dispatch(msg message) {
 				ch.confirms.One(Confirmation{m.DeliveryTag, true})
 			}
 		}
+		ch.receipts.onConfirm(m.DeliveryTag, true, m.Multiple)
 
 	case *basicNack:
 		if ch.confirming.Load() {
@@ -563,6 +570,7 @@ func (ch *Channel) dispatch(msg message) {
 				ch.confirms.One(Confirmation{m.DeliveryTag, false})
 			}
 		}
+		ch.receipts.onConfirm(m.DeliveryTag, false, m.Multiple)
 
 	case *basicDeliver:
 		ch.consumers.send(m.ConsumerTag, newDelivery(ch, m))
@@ -2299,6 +2307,12 @@ func (ch *Channel) closeResources(err error) {
 			ch.confirms.Close()
 		}
 
+		// Settle any receipt still waiting for a confirmation as Unknown.
+		// Returns already matched are retained on the receipt snapshots.
+		if ch.receipts != nil {
+			ch.receipts.terminateUnknown()
+		}
+
 		ch.noNotify = true
 
 		ch.lifeCycle.SetState(StateClosed, err)
@@ -2567,6 +2581,14 @@ func (ch *Channel) resetState() {
 
 	if ch.confirms != nil {
 		ch.confirms.reset()
+	}
+
+	// The confirm sequence restarts at 1 on the reopened session. Move all
+	// old receipts to the previous generation (settled Unknown with any
+	// retained return) and start fresh token/tag indexes so a stale token can
+	// never match a publish in the new generation.
+	if ch.receipts != nil {
+		ch.receipts.rotateGeneration()
 	}
 }
 

@@ -1,0 +1,49 @@
+{"Time":"2026-12-06T03:50:01.739029+09:00","Action":"start","Package":"github.com/rabbitmq/amqp091-go"}
+{"Time":"2026-12-06T03:50:01.816078+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts"}
+{"Time":"2026-12-06T03:50:01.816208+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts","Output":"=== RUN   TestPublishReceipts\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:01.816259+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/routing"}
+{"Time":"2026-12-06T03:50:01.816269+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/routing","Output":"=== RUN   TestPublishReceipts/routing\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.27265+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/routing","Output":"--- PASS: TestPublishReceipts/routing (0.46s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.272715+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/routing","Elapsed":0.46}
+{"Time":"2026-12-06T03:50:02.272755+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms"}
+{"Time":"2026-12-06T03:50:02.272766+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms","Output":"=== RUN   TestPublishReceipts/mixed_confirms\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.272779+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/ordering_batch_and_interleave"}
+{"Time":"2026-12-06T03:50:02.272799+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/ordering_batch_and_interleave","Output":"=== RUN   TestPublishReceipts/mixed_confirms/ordering_batch_and_interleave\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.42422+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/ordering_batch_and_interleave","Output":"--- PASS: TestPublishReceipts/mixed_confirms/ordering_batch_and_interleave (0.15s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.424274+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/ordering_batch_and_interleave","Elapsed":0.15}
+{"Time":"2026-12-06T03:50:02.424294+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/overflow_capacity_and_cancel"}
+{"Time":"2026-12-06T03:50:02.424304+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/overflow_capacity_and_cancel","Output":"=== RUN   TestPublishReceipts/mixed_confirms/overflow_capacity_and_cancel\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.777639+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/overflow_capacity_and_cancel","Output":"--- PASS: TestPublishReceipts/mixed_confirms/overflow_capacity_and_cancel (0.35s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.777695+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/overflow_capacity_and_cancel","Elapsed":0.35}
+{"Time":"2026-12-06T03:50:02.777714+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/stranger_returns_order"}
+{"Time":"2026-12-06T03:50:02.777726+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/stranger_returns_order","Output":"=== RUN   TestPublishReceipts/mixed_confirms/stranger_returns_order\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.929196+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/stranger_returns_order","Output":"--- PASS: TestPublishReceipts/mixed_confirms/stranger_returns_order (0.15s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.92927+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms/stranger_returns_order","Elapsed":0.15}
+{"Time":"2026-12-06T03:50:02.929288+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms","Output":"--- PASS: TestPublishReceipts/mixed_confirms (0.66s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.929299+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/mixed_confirms","Elapsed":0.66}
+{"Time":"2026-12-06T03:50:02.92931+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown"}
+{"Time":"2026-12-06T03:50:02.929318+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown","Output":"=== RUN   TestPublishReceipts/shutdown\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.929327+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/disconnect_unknown"}
+{"Time":"2026-12-06T03:50:02.929334+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/disconnect_unknown","Output":"=== RUN   TestPublishReceipts/shutdown/disconnect_unknown\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.92943+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/disconnect_unknown","Output":"--- PASS: TestPublishReceipts/shutdown/disconnect_unknown (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.929443+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/disconnect_unknown","Elapsed":0}
+{"Time":"2026-12-06T03:50:02.929452+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/write_failure_no_placeholder"}
+{"Time":"2026-12-06T03:50:02.929459+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/write_failure_no_placeholder","Output":"=== RUN   TestPublishReceipts/shutdown/write_failure_no_placeholder\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.929543+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/write_failure_no_placeholder","Output":"--- PASS: TestPublishReceipts/shutdown/write_failure_no_placeholder (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:02.929553+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/write_failure_no_placeholder","Elapsed":0}
+{"Time":"2026-12-06T03:50:02.929563+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/recovery_new_generation"}
+{"Time":"2026-12-06T03:50:02.929571+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/recovery_new_generation","Output":"=== RUN   TestPublishReceipts/shutdown/recovery_new_generation\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:03.164608+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/recovery_new_generation","Output":"--- PASS: TestPublishReceipts/shutdown/recovery_new_generation (0.24s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:03.164639+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown/recovery_new_generation","Elapsed":0.24}
+{"Time":"2026-12-06T03:50:03.164661+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown","Output":"--- PASS: TestPublishReceipts/shutdown (0.24s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:03.164677+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts/shutdown","Elapsed":0.24}
+{"Time":"2026-12-06T03:50:03.164686+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts","Output":"--- PASS: TestPublishReceipts (1.35s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:03.164704+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestPublishReceipts","Elapsed":1.35}
+{"Time":"2026-12-06T03:50:03.164714+09:00","Action":"run","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline"}
+{"Time":"2026-12-06T03:50:03.164726+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Output":"=== RUN   TestReceiptProductionBaseline\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:08.166728+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Output":"    receipt_baseline_test.go:20: real return dispatch, independent deferred ack, multiple confirm, and wire encoding checked\n"}
+{"Time":"2026-12-06T03:50:08.166838+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Output":"--- PASS: TestReceiptProductionBaseline (5.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:08.166858+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Test":"TestReceiptProductionBaseline","Elapsed":5}
+{"Time":"2026-12-06T03:50:08.166874+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-06T03:50:08.171841+09:00","Action":"output","Package":"github.com/rabbitmq/amqp091-go","Output":"ok  \tgithub.com/rabbitmq/amqp091-go\t6.432s\n"}
+{"Time":"2026-12-06T03:50:08.171865+09:00","Action":"pass","Package":"github.com/rabbitmq/amqp091-go","Elapsed":6.433}
