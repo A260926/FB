@@ -1,0 +1,16 @@
+{
+  "name": "adaptive-staircase-classroom-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "心理学方法课：双交错自适应阶梯 + Canvas 合成灰度纹理浏览器演示（含可复现种子、会话保存与测试脚本）",
+  "scripts": {
+    "test": "node --test tests/",
+    "verify": "node scripts/verify-scenarios.js",
+    "check-materials": "node tools/check-materials.mjs",
+    "serve": "node tools/serve-app.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}

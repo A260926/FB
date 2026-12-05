@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>受试页 · 哪侧更亮？自适应阶梯演示</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">眼</span>受试页 · 亮度辨别任务</div>
+  <div class="spacer"></div>
+  <span class="seed-badge" id="seedBadge">种子 —</span>
+  <a class="nav-link" href="index.html">首页</a>
+  <a class="nav-link" href="instructor.html">教员台</a>
+</header>
+
+<main class="wrap">
+  <div class="stage-layout">
+    <!-- 左：刺激舞台 -->
+    <section class="card stage-card">
+      <div class="hud">
+        <span class="trial-counter" id="trialCounter">待开始</span>
+        <span class="stair-badge stair-a" id="stairBadge">未分配阶梯</span>
+        <span class="phase-hint" id="phaseHint">点击“开始演示”</span>
+        <div class="spacer" style="flex:1"></div>
+        <div class="btn-row">
+          <button class="btn btn-sm" id="btnPause" type="button" disabled>⏸ 暂停</button>
+          <button class="btn btn-sm" id="btnRestart" type="button">↻ 重置</button>
+          <button class="btn btn-sm" id="btnSave" type="button">💾 保存会话</button>
+          <button class="btn btn-sm" id="btnLoad" type="button">📂 载入会话</button>
+          <input type="file" id="fileSession" accept=".json,application/json" class="hidden">
+        </div>
+      </div>
+
+      <div class="patch-grid">
+        <button class="patch" id="patchL" type="button" aria-label="左侧纹理，按左箭头或点击选择左侧更亮">
+          <span class="canvas-frame"><canvas id="canvasL" width="256" height="256"></canvas></span>
+          <span class="patch-tag">左侧更亮 <kbd>←</kbd> <kbd>A</kbd></span>
+        </button>
+        <button class="patch" id="patchR" type="button" aria-label="右侧纹理，按右箭头或点击选择右侧更亮">
+          <span class="canvas-frame"><canvas id="canvasR" width="256" height="256"></canvas></span>
+          <span class="patch-tag">右侧更亮 <kbd>→</kbd> <kbd>D</kbd></span>
+        </button>
+      </div>
+
+      <div class="window-row" id="windowWrap">
+        <div class="window-label"><span>回答窗口（独立计时）</span><span id="windowTime">—</span></div>
+        <div class="window-track"><div class="window-fill" id="windowBarFill"></div></div>
+      </div>
+
+      <div class="feedback hidden" id="feedback"></div>
+
+      <!-- 开始覆盖层 -->
+      <div class="overlay" id="startOverlay">
+        <div class="overlay-card">
+          <h2>亮度辨别 · 自适应阶梯演示</h2>
+          <p>请判断<b>左右两块合成灰度纹理</b>哪一块整体更亮。
+             按 <kbd>←</kbd> / <kbd>→</kbd>（或 <kbd>A</kbd>/<kbd>D</kbd>），也可以直接点击纹理。
+             规则固定：<b>同一阶梯连续答对 2 次，差异减小；答错 1 次，差异增大</b>。</p>
+          <div class="start-form">
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfgSeed">随机种子（可复现）</label>
+                <input id="cfgSeed" type="text" value="PSY-METHOD-2026" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="cfgTrials">总试次数</label>
+                <input id="cfgTrials" type="number" min="1" max="200" value="32">
+              </div>
+              <div class="field">
+                <label for="cfgWindow">回答窗口 (ms)</label>
+                <input id="cfgWindow" type="number" min="200" max="60000" step="100" value="4000">
+              </div>
+              <div class="field">
+                <label for="cfgCatchEvery">每 N 试次一个捕获 (0=关)</label>
+                <input id="cfgCatchEvery" type="number" min="0" max="50" value="6">
+              </div>
+            </div>
+            <details>
+              <summary>高级参数（阶梯初值 / 步长 / 边界 / 间隙）</summary>
+              <div class="form-grid" style="margin-top:12px">
+                <div class="field"><label for="cfgGap">反馈间隙 (ms)</label><input id="cfgGap" type="number" min="0" max="20000" step="50" value="1100"></div>
+                <div class="field"><label for="cfgStep">初始步长 d</label><input id="cfgStep" type="number" step="0.01" value="0.06"></div>
+                <div class="field"><label for="cfgStartA">阶梯 A 初值</label><input id="cfgStartA" type="number" step="0.01" value="0.60"></div>
+                <div class="field"><label for="cfgStartB">阶梯 B 初值</label><input id="cfgStartB" type="number" step="0.01" value="0.12"></div>
+                <div class="field"><label for="cfgMin">下界 d_min</label><input id="cfgMin" type="number" step="0.01" value="0.03"></div>
+                <div class="field"><label for="cfgMax">上界 d_max</label><input id="cfgMax" type="number" step="0.01" value="0.90"></div>
+                <div class="field"><label for="cfgCatchDelta">捕获试次 d</label><input id="cfgCatchDelta" type="number" step="0.01" value="0.85"></div>
+                <div class="field" style="justify-content:flex-end"><button class="btn btn-sm" id="btnDice" type="button">🎲 换一个种子</button></div>
+              </div>
+            </details>
+            <p class="muted" style="margin-top:10px">种子相同 ⇒ 左右位置、纹理图案、试次序列完全相同，便于课堂复现与对照。</p>
+          </div>
+          <div class="btn-row" style="justify-content:center">
+            <button class="btn btn-primary" id="btnStart" type="button" style="font-size:1.05rem;padding:12px 34px">▶ 开始演示</button>
+            <button class="btn" id="btnRestoreAutosave" type="button" style="display:none">↩ 恢复上次自动保存</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 暂停覆盖层 -->
+      <div class="overlay hidden" id="pauseOverlay">
+        <div class="overlay-card">
+          <h2 id="pauseTitle">已暂停</h2>
+          <p id="pauseText"></p>
+          <div class="btn-row" style="justify-content:center;margin-top:8px">
+            <button class="btn btn-primary" id="btnResume" type="button">▶ 继续（重新呈现刺激）</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 结束覆盖层 -->
+      <div class="overlay hidden" id="finishOverlay">
+        <div class="overlay-card">
+          <h2>演示完成</h2>
+          <p id="finishSummary"></p>
+          <div class="btn-row" style="justify-content:center;margin-top:10px">
+            <button class="btn btn-primary" id="btnFinishSave" type="button" onclick="document.getElementById('btnSave').click()">💾 保存会话 JSON</button>
+            <button class="btn" id="btnFinishRestart" type="button">↻ 用相同种子再来一次</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右：阶梯状态 + 原因流 -->
+    <aside class="side-col">
+      <section class="card stair-card" id="stairCardA"></section>
+      <section class="card stair-card" id="stairCardB"></section>
+      <section class="card">
+        <h2>每次变化的原因 <span class="sub">事件归属 / 截断 / 捕获 / 超时同步记录</span></h2>
+        <div class="feed" id="feed"></div>
+      </section>
+      <section class="card">
+        <h2>课堂提示</h2>
+        <p class="muted" style="margin:0;font-size:.86rem">
+          试着观察：阶梯 A 从高差异下降、阶梯 B 从低差异上升，二者在阈值附近交替反转；
+          第 4 次反转后步长减半，调整变得更精细。捕获试次（虚线徽章）差异很大，用于检查是否认真判断；
+          超时不会被记成错误。所有记录可保存为 JSON 供课后复盘。
+        </p>
+      </section>
+    </aside>
+  </div>
+
+  <p class="footer-note">
+    本页面为心理学方法课教学演示：纹理由种子确定性合成，不采集、不上传任何真实研究数据。
+  </p>
+</main>
+
+<script src="js/rng.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/texture.js"></script>
+<script src="js/bus.js"></script>
+<script src="js/participant.js"></script>
+<script>
+  // 结束覆盖层的“再来一次”复用重置逻辑
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('btnFinishRestart');
+    if (b) b.addEventListener('click', function () { document.getElementById('btnRestart').click(); });
+  });
+</script>
+</body>
+</html>

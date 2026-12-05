@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教员台 · 自适应双阶梯监控与会话管理</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">教</span>教员台 · 自适应阶梯控制台</div>
+  <div class="spacer"></div>
+  <span class="conn-pill" id="connStatus">未连接受试页</span>
+  <a class="nav-link" href="index.html">首页</a>
+  <a class="nav-link" href="participant.html" target="_blank" rel="noopener">打开受试页 ↗</a>
+</header>
+
+<main class="wrap">
+  <div class="instructor-layout">
+    <!-- 左列：配置与指挥 -->
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <section class="card">
+        <h2>① 实验配置 <span class="sub">种子决定一切随机序列</span></h2>
+        <div class="form-grid">
+          <div class="field" style="grid-column:1/-1">
+            <label for="seed">随机种子（文本或数字）</label>
+            <input id="seed" type="text" value="PSY-METHOD-2026" autocomplete="off">
+          </div>
+          <div class="field"><label for="totalTrials">总试次数</label><input id="totalTrials" type="number" min="1" max="200" value="32"></div>
+          <div class="field"><label for="responseWindowMs">回答窗口 ms</label><input id="responseWindowMs" type="number" step="100" value="4000"></div>
+          <div class="field"><label for="gapMs">反馈间隙 ms</label><input id="gapMs" type="number" step="50" value="1100"></div>
+          <div class="field"><label for="step">初始步长 d</label><input id="step" type="number" step="0.01" value="0.06"></div>
+          <div class="field"><label for="startA">阶梯 A 初值</label><input id="startA" type="number" step="0.01" value="0.60"></div>
+          <div class="field"><label for="startB">阶梯 B 初值</label><input id="startB" type="number" step="0.01" value="0.12"></div>
+          <div class="field"><label for="minDelta">下界 d_min</label><input id="minDelta" type="number" step="0.01" value="0.03"></div>
+          <div class="field"><label for="maxDelta">上界 d_max</label><input id="maxDelta" type="number" step="0.01" value="0.90"></div>
+          <div class="field"><label for="catchEvery">捕获间隔 N（0 关）</label><input id="catchEvery" type="number" min="0" max="50" value="6"></div>
+          <div class="field"><label for="catchDelta">捕获试次 d</label><input id="catchDelta" type="number" step="0.01" value="0.85"></div>
+          <div class="field"><label for="grayScale">d→灰度级差系数</label><input id="grayScale" type="number" step="10" value="200"></div>
+        </div>
+        <p class="legend-note">固定教学规则（不在页面开放修改）：连对 2 次降一步、错 1 次升一步；
+          按真实强度方向计反转；第 4 次反转步长减半。</p>
+        <div class="btn-row" style="margin-top:12px">
+          <a class="btn btn-primary" id="openParticipant" href="participant.html" target="_blank" rel="noopener">② 应用配置并打开受试页</a>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>③ 课堂指挥 <span class="sub">对已打开的受试页发命令</span></h2>
+        <div class="btn-row">
+          <button class="btn btn-primary btn-sm" id="cmdStart" type="button">▶ 开始</button>
+          <button class="btn btn-sm" id="cmdPause" type="button">⏸ 暂停</button>
+          <button class="btn btn-sm" id="cmdResume" type="button">▶ 继续（重呈现）</button>
+          <button class="btn btn-danger btn-sm" id="cmdReset" type="button">↻ 重置</button>
+        </div>
+        <p class="legend-note">暂停后恢复时，受试页会重新呈现当前未完成刺激并开启全新回答窗口，
+          不会沿用已过期窗口。</p>
+      </section>
+
+      <section class="card">
+        <h2>④ 会话保存 / 载入</h2>
+        <div class="btn-row">
+          <button class="btn btn-sm" id="btnSaveView" type="button">💾 保存当前会话 JSON</button>
+          <button class="btn btn-sm" id="btnLoadView" type="button">📂 载入会话文件</button>
+          <input type="file" id="fileLoad" accept=".json,application/json" class="hidden">
+          <button class="btn btn-sm btn-primary" id="btnPushLoad" type="button" disabled>📤 推送到受试页继续</button>
+        </div>
+        <p class="legend-note">保存的 JSON 包含全部试次的呈现帧、回答窗口、阶梯归属、事件原因与两条阶梯状态；
+          载入后可在本台复盘，也可推送给受试页从断点继续（未完成试次按暂停-恢复语义重新呈现）。</p>
+      </section>
+
+      <section class="card">
+        <h2>⑤ 核心规则自检</h2>
+        <p class="muted" style="margin:0 0 10px;font-size:.86rem">在浏览器内运行与 <code>npm test</code> 同源的不变量检查：
+          参考值、边界截断、捕获、超时、迟到按键、暂停重呈现、双阶梯独立、种子复现。</p>
+        <button class="btn btn-sm" id="btnSelfTest" type="button">运行自检</button>
+        <div class="selftest-output hidden" id="selftestOutput"></div>
+      </section>
+    </div>
+
+    <!-- 右列：监控 -->
+    <div style="display:flex;flex-direction:column;gap:18px;min-width:0">
+      <section class="card">
+        <h2>两条阶梯的独立状态
+          <span class="sub" id="monitorStatus">尚无快照</span>
+          <span class="spacer" style="flex:1"></span>
+          <span class="muted mono" id="monitorSession"></span>
+        </h2>
+        <div class="mon-grid">
+          <div class="card mon-card stair-card" id="monCardA" style="box-shadow:none;padding:12px"></div>
+          <div class="card mon-card stair-card" id="monCardB" style="box-shadow:none;padding:12px"></div>
+        </div>
+        <p class="muted hidden" id="monitorEmpty" style="margin-top:10px">
+          还没有收到受试页数据。请点击左侧“应用配置并打开受试页”，在受试页开始演示；
+          或用“载入会话文件”查看已保存的会话。
+        </p>
+      </section>
+
+      <section class="card chart-card">
+        <h2>强度轨迹 <span class="sub">● 正式试次　□ 捕获试次　▲ 真实反转（触发步长减半）</span></h2>
+        <canvas id="chart" width="780" height="260"></canvas>
+      </section>
+
+      <section class="card">
+        <h2>每次变化的原因 · 事件日志</h2>
+        <div class="filter-bar">
+          <button class="filter-btn active" data-filter="all" type="button">全部</button>
+          <button class="filter-btn" data-filter="change" type="button">阶梯变化 / 捕获</button>
+          <button class="filter-btn" data-filter="timing" type="button">呈现 / 作答 / 超时 / 暂停</button>
+          <button class="filter-btn" data-filter="reject" type="button">输入归属拒绝</button>
+        </div>
+        <div class="table-scroll">
+          <table class="data">
+            <thead><tr>
+              <th>#</th><th>时刻</th><th>类型</th><th>试次/阶梯</th><th>原因（含截断/反转/减半）</th><th>强度变化</th>
+            </tr></thead>
+            <tbody id="logTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>试次独立记录 <span class="sub">呈现帧 · 回答窗口 · 所属阶梯 分别落账</span></h2>
+        <div class="table-scroll">
+          <table class="data">
+            <thead><tr>
+              <th>试次</th><th>序</th><th>阶梯</th><th>类型</th><th>亮侧</th><th>差异 d/Δ灰</th>
+              <th>呈现帧</th><th>回答窗口 ms</th><th>作答</th><th>结果</th><th>更新阶梯</th>
+            </tr></thead>
+            <tbody id="trialsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>页面事件归属 · 被拒绝的输入</h2>
+        <div id="rejectedList"><p class="muted">暂无被拒绝的输入。</p></div>
+      </section>
+    </div>
+  </div>
+
+  <p class="footer-note">
+    教员台仅展示课堂演示的合成操作记录；不连接任何研究数据库，不采集真实被试数据。
+  </p>
+</main>
+
+<script src="js/rng.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/texture.js"></script>
+<script src="js/bus.js"></script>
+<script src="js/selftest.js"></script>
+<script src="js/instructor.js"></script>
+</body>
+</html>

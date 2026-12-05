@@ -1,1 +1,101 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自适应阶梯课堂演示 · 双交错阶梯与合成灰度纹理</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">阶</span>自适应阶梯 · 心理学方法课演示</div>
+  <div class="spacer"></div>
+  <a class="nav-link" href="index.html">课程首页</a>
+  <a class="nav-link" href="instructor.html">教员台</a>
+  <a class="nav-link" href="participant.html">受试页</a>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>讲清「自适应阶梯」：让差异跟着学生的判断走</h1>
+    <p class="lead">
+      屏幕左右各呈现一块<b>由种子生成的合成灰度纹理</b>，学生判断哪侧更亮。
+      程序用 <b>A / B 两条严格交错的阶梯</b>独立调整亮度差：连对两次降低差异、答错一次升高差异；
+      按真实强度方向计数反转，第 4 次反转后步长减半。
+      本演示<b>全部数据均为合成与课堂操作记录，不采集任何真实研究数据</b>。
+    </p>
+    <div class="notice">
+      课堂推荐流程：教员台设置种子与参数 → 打开受试页（可同一浏览器两个标签）→ 学生用 ← / → 或点击作答 →
+      教员台实时查看两条阶梯状态、轨迹图与每次变化的原因 → 保存会话 JSON，课后可载入继续演示。
+    </div>
+  </section>
+
+  <section class="role-cards">
+    <a class="card role-card" href="instructor.html">
+      <div class="role-icon">🧑‍🏫</div>
+      <h2>教员台</h2>
+      <p class="muted">配置可复现种子、试次数、回答窗口与捕获节奏；实时监控 A/B 阶梯的 d、步长、反转与连对计数；
+      查看强度轨迹图、每条变化的中文原因、试次的呈现帧/窗口/阶梯归属表、被拒绝的迟到按键；
+      保存/载入会话、远程暂停继续、运行内置自检。</p>
+      <span class="go">进入教员台 →</span>
+    </a>
+    <a class="card role-card" href="participant.html">
+      <div class="role-icon">🧑‍🎓</div>
+      <h2>受试页</h2>
+      <p class="muted">两块 Canvas 合成灰度纹理并排呈现；键盘 ←/→（或 A/D）与点击均可作答；
+      每试次有独立回答窗口与倒计时；暂停恢复会<b>重新呈现同一刺激并重置完整窗口</b>；
+      右侧实时显示两条阶梯状态与事件原因流；可保存/恢复会话。</p>
+      <span class="go">进入受试页 →</span>
+    </a>
+  </section>
+
+  <section class="card">
+    <h2>规则与工程保证 <span class="sub">课堂上可以逐条对照页面日志讲解</span></h2>
+    <div class="rule-strip">
+      <div class="rule-chip"><b><span class="n">1</span>2-down-1-up</b>
+        <p>同一阶梯上连续答对 2 次，差异降一个步长；答错 1 次，差异升一个步长。两条阶梯各自维护连对计数。</p></div>
+      <div class="rule-chip"><b><span class="n">2</span>双阶梯交错</b>
+        <p>试次按序号 A、B、A、B… 严格分配；A 从高差异（0.60，易）起步，B 从低差异（0.12，难）起步，各自向阈值收敛。</p></div>
+      <div class="rule-chip"><b><span class="n">3</span>反转与减半</b>
+        <p>只有强度<b>真正改变方向</b>才算反转；被上下界截住、数值未变不计反转。累计 4 次反转后步长 0.06→0.03。</p></div>
+      <div class="rule-chip"><b><span class="n">4</span>捕获试次</b>
+        <p>每 6 个试次插入一个高差异捕获试次（可关）。它照常记录作答与帧/窗口/阶梯槽位，但<b>完全不更新阶梯</b>。</p></div>
+      <div class="rule-chip"><b><span class="n">5</span>超时 ≠ 答错</b>
+        <p>窗口到期只落 <code>timeout</code> 结局：不构造错误回答、不触发升降、不动反转计数。</p></div>
+      <div class="rule-chip"><b><span class="n">6</span>事件归属</b>
+        <p>每次按键按事件时间戳对照<b>当前开放窗口</b>归属；上一试次的迟到按键在间隙或新窗口中都会被拒绝并留痕。</p></div>
+    </div>
+  </section>
+
+  <section class="doc-grid" style="margin-top:18px">
+    <div class="card">
+      <h2>运行测试与场景脚本</h2>
+      <p class="muted">零依赖、无需联网。核心逻辑同时被浏览器与 Node 使用。</p>
+      <pre class="code">npm test                # node:test 全套断言
+npm run verify          # 打印边界截断/捕获/迟到按键/双阶梯/暂停脚本轨迹
+node tools/check-materials.mjs   # 校验题目输入材料</pre>
+      <p class="muted">测试覆盖：fixtures 参考值 0.10/0.02/[对,对]→0.08、边界截断与反转计数、
+      四次反转减半、捕获不更新、超时非答错、迟到按键归属、暂停重呈现、双阶梯独立、
+      种子可复现，以及用假 DOM 驱动的<b>页面事件归属</b>测试。</p>
+    </div>
+    <div class="card">
+      <h2>如何打开</h2>
+      <p>直接双击 <code>index.html</code> 即可（全部为经典脚本，无模块跨域问题）。
+      也可以在仓库目录启动本地静态服务：</p>
+      <pre class="code">npm run serve
+# 或
+python3 -m http.server 8000
+# 浏览器访问 http://127.0.0.1:8123 （npm run serve）
+# 或 http://127.0.0.1:8000</pre>
+      <p class="muted">教员台与受试页在同一浏览器打开时会通过 BroadcastChannel/localStorage 实时同步；
+      即使不同步，受试页也可独立运行，双方都支持 JSON 会话保存与载入。</p>
+    </div>
+  </section>
+
+  <p class="footer-note">
+    自适应阶梯课堂演示 · 纯前端 JavaScript + Canvas · 确定性种子（mulberry32 / xmur3）·
+    不采集、不上传任何真实研究数据 · 适用于心理学研究方法 / 心理物理学教学
+  </p>
+</main>
+</body>
+</html>
