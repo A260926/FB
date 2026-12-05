@@ -1,0 +1,14 @@
+{
+  "name": "cutlab-kerf-bridge-teaching",
+  "version": "1.0.0",
+  "private": true,
+  "description": "创客教室切缝补偿与留桥教学预览工具（JavaScript + SVG，仅教学路径，不控制机器）",
+  "scripts": {
+    "test": "node --test test/",
+    "smoke": "node tools/dom-smoke.mjs",
+    "serve": "node tools/preview.mjs",
+    "check-materials": "node tools/check-materials.mjs"
+  },
+  "keywords": ["laser-cutting", "kerf", "bridge", "svg", "teaching"],
+  "license": "CC0-1.0"
+}

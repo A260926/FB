@@ -1,1 +1,157 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutLab · 切缝与留桥教学工作台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">✂</span>
+    <div class="brand-text">
+      <strong>CutLab 切缝 · 留桥工作台</strong>
+      <span class="brand-sub">线段 / 圆弧封闭轮廓 · 包含层级判内外 · 切缝补偿与顺序预演</span>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="safety-badge" title="本工具只生成教学用路径与清单，不连接、不控制任何切割机器">⚠ 仅教学路径 · 不控制机器</span>
+    <a class="btn btn-ghost" href="test/browser-tests.html" target="_blank" rel="noopener">独立测试页</a>
+    <button class="btn btn-ghost" id="btnExportSvg" type="button">导出 SVG</button>
+    <button class="btn btn-ghost" id="btnCopyList" type="button">复制路径清单</button>
+    <button class="btn btn-primary" id="btnExportJson" type="button">导出教学路径 JSON</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <!-- 左侧：工具与参数 -->
+  <aside class="panel panel-left">
+    <section class="card">
+      <h2 class="card-title">示例材料</h2>
+      <select id="presetSelect" class="input" aria-label="选择示例">
+        <option value="double-layer">双层孔洞（层级 + 顺序）</option>
+        <option value="narrow-slot">窄槽（补偿消失 / 自交）</option>
+        <option value="cross-seam">跨接缝留桥材料</option>
+        <option value="blank">空白练习（单圆角板）</option>
+        <option value="sample">公开样例 sample.json</option>
+      </select>
+      <p class="hint" id="presetDesc"></p>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">编辑工具</h2>
+      <div class="tool-group" role="tablist" aria-label="工具">
+        <button class="tool-btn active" data-tool="select" type="button">
+          <span class="tool-ico">➤</span><span>选择 / 拖动</span><kbd>V</kbd>
+        </button>
+        <button class="tool-btn" data-tool="bridge" type="button">
+          <span class="tool-ico">🌉</span><span>放置留桥</span><kbd>B</kbd>
+        </button>
+        <button class="tool-btn" data-tool="zoom" type="button">
+          <span class="tool-ico">⊡</span><span>框选放大</span><kbd>Z</kbd>
+        </button>
+      </div>
+      <p class="hint" id="toolHint">拖动顶点 / 圆弧中心 / 半径手柄改几何；拖动轮廓本体平移；双击边插入顶点；选中后按 Delete 删除顶点或留桥。</p>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">切缝与留桥参数</h2>
+      <label class="field">
+        <span>切缝宽度 kerf（mm）<small>补偿量 = kerf / 2</small></span>
+        <div class="row">
+          <input type="range" id="kerfRange" min="0.1" max="20" step="0.1" value="2" class="grow">
+          <input type="number" id="kerfNumber" min="0" step="0.1" value="2" class="input input-num" aria-label="切缝宽度">
+        </div>
+      </label>
+      <label class="field">
+        <span>新留桥长度（沿边 mm）</span>
+        <input type="number" id="bridgeLenInput" min="0.5" step="0.5" value="4" class="input">
+      </label>
+      <div class="check-grid">
+        <label><input type="checkbox" id="toggleKerfBand" checked> 切缝带</label>
+        <label><input type="checkbox" id="toggleLabels" checked> 标签</label>
+        <label><input type="checkbox" id="toggleArrows" checked> 方向箭头</label>
+        <label><input type="checkbox" id="toggleGrid" checked> 网格</label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">视图</h2>
+      <div class="btn-row">
+        <button class="btn" id="btnZoomIn" type="button">放大 +</button>
+        <button class="btn" id="btnZoomOut" type="button">缩小 −</button>
+        <button class="btn" id="btnFit" type="button">适应全图</button>
+        <button class="btn" id="btnActual" type="button">1:1</button>
+      </div>
+      <p class="hint">滚轮以光标为中心缩放；空白处拖动平移；Shift + 拖动也可框选放大。坐标单位 mm（y 轴向上）。</p>
+    </section>
+
+    <section class="card card-note">
+      <h2 class="card-title">教学安全约定</h2>
+      <ul class="dot-list">
+        <li>切割顺序由包含层级决定：最深层 → 孔洞 → 承载它的外边界。</li>
+        <li>补偿方向只看层级奇偶，不看绘制顺逆时针。</li>
+        <li>本工具输出仅供课堂讨论，<strong>不生成机器指令、不连接设备</strong>。</li>
+      </ul>
+    </section>
+  </aside>
+
+  <!-- 中间：SVG 画布 -->
+  <main class="canvas-wrap" id="canvasWrap">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg" aria-label="切缝与留桥预览画布"></svg>
+    <div class="canvas-toolchip" id="toolChip">选择 / 拖动</div>
+    <div class="coords" id="coords">x —, y — mm</div>
+
+    <div class="transport" id="transport">
+      <button class="tbtn" id="btnStepBack" type="button" title="上一步">⏮</button>
+      <button class="tbtn tbtn-play" id="btnPlay" type="button" title="播放 / 暂停顺序预演">▶</button>
+      <button class="tbtn" id="btnStepFwd" type="button" title="下一步">⏭</button>
+      <input type="range" id="playRange" min="0" max="1000" value="0" class="play-range" aria-label="当前步骤进度">
+      <select id="speedSelect" class="input input-speed" aria-label="预演速度">
+        <option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+      </select>
+      <label class="reverse-check"><input type="checkbox" id="reverseToggle"> 反转走刀方向</label>
+      <span class="play-label" id="playLabel">未开始预演</span>
+    </div>
+  </main>
+
+  <!-- 右侧：检查 / 轮廓 / 顺序 / 数据 -->
+  <aside class="panel panel-right">
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="issues" type="button">检查 <span class="tab-badge" id="issueBadge">0</span></button>
+      <button class="tab" data-tab="tree" type="button">轮廓</button>
+      <button class="tab" data-tab="order" type="button">顺序预演</button>
+      <button class="tab" data-tab="data" type="button">数据 / JSON</button>
+    </nav>
+    <div class="tab-body">
+      <section class="tab-pane active" id="pane-issues"></section>
+      <section class="tab-pane" id="pane-tree" hidden></section>
+      <section class="tab-pane" id="pane-order" hidden></section>
+      <section class="tab-pane" id="pane-data" hidden>
+        <p class="hint">粘贴或编辑文档 JSON 后点“应用 JSON”。支持 <code>segments</code>（line / arc）与公开样例的 <code>bounds:[x0,y0,x1,y1]</code> 矩形约定。</p>
+        <textarea id="jsonArea" class="json-area" spellcheck="false"></textarea>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="btnApplyJson" type="button">应用 JSON</button>
+          <button class="btn" id="btnRefreshJson" type="button">重置为当前文档</button>
+          <label class="btn btn-file">载入 .json<input type="file" id="jsonFile" accept=".json,application/json" hidden></label>
+        </div>
+        <p class="form-error" id="jsonError" hidden></p>
+        <details class="schema-help">
+          <summary>JSON 格式与圆弧写法</summary>
+          <pre id="schemaExample"></pre>
+        </details>
+      </section>
+    </div>
+  </aside>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/cutlab-core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

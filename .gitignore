@@ -1,0 +1,5 @@
+node_modules/
+.render-check/
+.chrome-tmp/
+*.log
+.DS_Store

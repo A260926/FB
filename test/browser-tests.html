@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CutLab 独立测试（浏览器运行）</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; margin: 0; background: #f1f5f9; color: #0f172a; }
+  header { background: #111827; color: #f9fafb; padding: 18px 24px; }
+  header h1 { margin: 0 0 4px; font-size: 18px; }
+  header p { margin: 0; font-size: 13px; color: #9ca3af; }
+  main { max-width: 900px; margin: 20px auto; padding: 0 16px; }
+  .summary { font-size: 16px; font-weight: 700; padding: 14px 18px; border-radius: 12px; margin-bottom: 16px; }
+  .summary.pass { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .summary.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .group { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 14px; overflow: hidden; }
+  .group h2 { font-size: 14px; margin: 0; padding: 12px 16px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+  .test { display: flex; gap: 10px; align-items: flex-start; padding: 9px 16px; font-size: 13px; border-top: 1px solid #f1f5f9; }
+  .test:first-of-type { border-top: none; }
+  .mark { flex: none; width: 20px; text-align: center; font-weight: 700; }
+  .test.ok .mark { color: #16a34a; }
+  .test.bad .mark { color: #dc2626; }
+  .test .msg { color: #6b7280; font-size: 12px; white-space: pre-wrap; }
+  .test.bad .name { color: #991b1b; font-weight: 600; }
+  footer { text-align: center; font-size: 12px; color: #6b7280; padding: 10px 0 30px; }
+  code { background: #e2e8f0; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CutLab 核心库独立测试 · 浏览器版</h1>
+  <p>同一套 <code>js/cutlab-core.js</code> 在浏览器中运行；Node 版完整测试见 <code>npm test</code>（test/*.test.js，32 项）。</p>
+</header>
+<main>
+  <div id="summary" class="summary">运行中…</div>
+  <div id="results"></div>
+</main>
+<footer>本页只测试几何与规划逻辑；应用页面见 <a href="../index.html">index.html</a>。</footer>
+
+<script src="../js/cutlab-core.js"></script>
+<script>
+(function () {
+  'use strict';
+  const C = window.CutLab;
+  const results = [];
+  function test(name, fn) {
+    try { fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, msg: e && e.message ? e.message : String(e) }); }
+  }
+  function assert(cond, msg) { if (!cond) throw new Error(msg || '断言失败'); }
+  function approx(a, b, eps) { return Math.abs(a - b) <= (eps == null ? 1e-6 : eps); }
+
+  /* ---------- 偏移方向 ---------- */
+  test('偏移方向：CCW 外方板向外(d=1)包围盒扩到 ±1/101', () => {
+    const sq = [C.makeLine(0,0,100,0), C.makeLine(100,0,100,100), C.makeLine(100,100,0,100), C.makeLine(0,100,0,0)];
+    const off = C.computeOffset(C.orientCCW(sq), 1, -1);
+    const xs = off.samples.map(p => p.x), ys = off.samples.map(p => p.y);
+    assert(approx(Math.min(...xs), -1), 'minX=' + Math.min(...xs));
+    assert(approx(Math.max(...xs), 101), 'maxX=' + Math.max(...xs));
+    assert(approx(Math.min(...ys), -1), 'minY=' + Math.min(...ys));
+    assert(approx(Math.max(...ys), 101), 'maxY=' + Math.max(...ys));
+    assert(off.selfHits.length === 0);
+  });
+  test('偏移方向：CW 绘制的外边界结果与 CCW 一致', () => {
+    const sq = [C.makeLine(0,0,100,0), C.makeLine(100,0,100,100), C.makeLine(100,100,0,100), C.makeLine(0,100,0,0)];
+    const p1 = C.buildPlan({ kerf: 2, contours: [{ id: 'o', segments: sq }] });
+    const p2 = C.buildPlan({ kerf: 2, contours: [{ id: 'o', segments: C.reverseContour(sq) }] });
+    const a = p1.nodeById.o.offset.samples, b = p2.nodeById.o.offset.samples;
+    assert(a.length === b.length);
+    assert(approx(a[0].x, b[0].x, 1e-6) && approx(a[0].y, b[0].y, 1e-6));
+    assert.equal(p2.nodeById.o.side, -1);
+  });
+  test('偏移方向：CW 圆孔（depth1）向内补偿 r=40-2=38', () => {
+    const plan = C.buildPlan({
+      kerf: 4,
+      contours: [
+        C.roundedRect('outer', '外', 0, 0, 200, 200, 10),
+        C.circleContour('hole', '孔', 100, 100, 40, false),
+      ],
+    });
+    assert.deepEqual(plan.order, ['hole', 'outer']);
+    const h = plan.nodeById.hole;
+    assert.equal(h.side, 1);
+    const arc = h.offset.pieces.find(p => p.kind === 'arc' && !p.joinRole);
+    assert(approx(arc.r, 38, 1e-9), 'r=' + arc.r);
+  });
+  test('偏移方向：双层示例奇偶层级方向 -1/+1/-1', () => {
+    const p = C.buildPlan(C.PRESET_DOUBLE_LAYER.doc);
+    assert.deepEqual(p.order, ['inner-nest', 'big-hole', 'outer']);
+    assert.equal(p.nodeById.outer.side, -1);
+    assert.equal(p.nodeById['big-hole'].side, 1);
+    assert.equal(p.nodeById['inner-nest'].side, -1);
+  });
+
+  /* ---------- 几何退化 ---------- */
+  test('几何退化：窄槽(宽4,kerf6)报 slot-disappeared 且指向 slot-thin', () => {
+    const p = C.buildPlan(C.PRESET_NARROW_SLOT.doc);
+    const iss = p.issues.filter(i => i.contourIds.includes('slot-thin'));
+    assert(iss.length >= 1, '应有问题');
+    assert(iss.some(i => ['slot-disappeared', 'offset-self-intersection'].includes(i.kind)), iss.map(i => i.kind).join(','));
+    assert.equal(p.nodeById['slot-ok'].pathReady, true);
+  });
+  test('几何退化：r=1 圆孔 kerf4 圆弧塌陷报 offset-degenerate', () => {
+    const p = C.buildPlan({ kerf: 4, contours: [
+      C.roundedRect('o', 'o', 0, 0, 120, 120, 8),
+      C.circleContour('tiny', 'tiny', 60, 60, 1, true)] });
+    assert(p.issues.some(i => i.kind === 'offset-degenerate' && i.contourIds.includes('tiny')));
+  });
+  test('几何退化：未闭合轮廓报 not-closed', () => {
+    const p = C.buildPlan({ kerf: 2, contours: [{ id: 'open', name: '开口', segments: [
+      C.makeLine(0,0,100,0), C.makeLine(100,0,100,100), C.makeLine(100,100,0,100)] }] });
+    assert(p.issues.some(i => i.kind === 'not-closed' && i.contourIds[0] === 'open'));
+  });
+  test('几何退化：蝴蝶结自交检测命中 (5,5)', () => {
+    const hits = C.polylineSelfHits([{x:0,y:0},{x:10,y:10},{x:10,y:0},{x:0,y:10}]);
+    assert(hits.length >= 1);
+    assert(approx(hits[0].point.x, 5, 1e-6) && approx(hits[0].point.y, 5, 1e-6));
+  });
+  test('几何退化：相交双轮廓报 contour-intersection', () => {
+    const p = C.buildPlan({ kerf: 2, contours: [C.rectContour('a','a',0,0,60,60), C.rectContour('b','b',40,40,100,100)] });
+    assert(p.issues.some(i => i.kind === 'contour-intersection'));
+  });
+  test('几何退化：跨轮廓补偿相撞报 offset-cross-contour', () => {
+    const p = C.buildPlan({ kerf: 20, contours: [
+      C.roundedRect('outer', '外', 0, 0, 200, 200, 10),
+      C.circleContour('hole', '孔', 100, 100, 60, false),
+      C.circleContour('nest', '内层', 130, 100, 20, true)] });
+    assert(p.issues.some(i => i.kind === 'offset-cross-contour'));
+  });
+
+  /* ---------- 留桥物理位置 ---------- */
+  test('留桥位置：底边中点吸附 (50,0)，刀路锚点 (50,-1)', () => {
+    const doc = { kerf: 2, contours: [{ id: 'o', segments: C.rectContour('o','o',0,0,100,100).segments }],
+      bridges: [{ id: 'b1', contourId: 'o', x: 50, y: 0.7, len: 4 }] };
+    const b = C.buildPlan(doc).nodeById.o.bridges[0];
+    assert(approx(b.place.point.x, 50) && approx(b.place.point.y, 0));
+    assert(approx(b.place.s, 50));
+    assert(approx(b.offAnchor.x, 50) && approx(b.offAnchor.y, -1));
+  });
+  test('留桥位置：反转走刀后材料锚点与导出锚点不变', () => {
+    const doc = { kerf: 2, contours: [{ id: 'o', segments: C.rectContour('o','o',0,0,100,100).segments }],
+      bridges: [{ id: 'b1', contourId: 'o', x: 50, y: 0, len: 6 }] };
+    const plan = C.buildPlan(doc);
+    const rev = C.reverseContour(plan.nodeById.o.segs);
+    const s1 = C.closestPointOnContour(plan.nodeById.o.segs, { x: 50, y: 0 });
+    const s2 = C.closestPointOnContour(rev, { x: 50, y: 0 });
+    assert(C.dist(s1.point, s2.point) < 1e-9);
+    const f = C.buildTeachingPath(plan, { reversed: false }).steps[0].bridges[0];
+    const r = C.buildTeachingPath(plan, { reversed: true }).steps[0].bridges[0];
+    assert.deepEqual(r.materialAnchor, f.materialAnchor);
+    assert.deepEqual(r.toolPathAnchor, f.toolPathAnchor);
+  });
+  test('留桥碰撞：重叠区间报 bridge-collision 并列桥 id', () => {
+    const doc = { kerf: 2, contours: [{ id: 'o', segments: C.rectContour('o','o',0,0,100,100).segments }],
+      bridges: [
+        { id: 'a', contourId: 'o', x: 40, y: 0, len: 4 },
+        { id: 'b', contourId: 'o', x: 41, y: 0, len: 4 }] };
+    const p = C.buildPlan(doc);
+    const iss = p.issues.filter(i => i.kind === 'bridge-collision');
+    assert(iss.length === 1 && iss[0].bridgeIds.sort().join(',') === 'a,b');
+  });
+  test('留桥碰撞：跨接缝圆周区间判定', () => {
+    assert.equal(C.circularIntervalsOverlap(0, 6, 2, 2, 400), true);
+    assert.equal(C.circularIntervalsOverlap(0, 6, 50, 4, 400), false);
+    const doc = { kerf: 2, contours: [{ id: 'o', segments: C.rectContour('o','o',0,0,100,100).segments }],
+      bridges: [
+        { id: 'seam', contourId: 'o', x: 0, y: 0, len: 6 },
+        { id: 'near', contourId: 'o', x: 2, y: 0, len: 2 }] };
+    assert(C.buildPlan(doc).issues.some(i => i.kind === 'bridge-collision'));
+  });
+  test('留桥渲染切分：跨缝桥 run 覆盖接缝两侧', () => {
+    const p = C.buildPlan(C.PRESET_CROSS_SEAM.doc);
+    const o = p.nodeById.outer;
+    const i = o.bridges.findIndex(b => b.id === 'b-seam');
+    const run = o.view.runs.bridgeRuns[i];
+    const xs = run.map(pt => pt.x);
+    assert(run.length >= 2 && Math.min(...xs) < 14 && Math.max(...xs) > 14, JSON.stringify(xs));
+  });
+  test('顺序：公开样例满足 expectedOrder hole -> outer', () => {
+    const sample = { kerf: 0.2, contours: [
+      { id: 'outer', bounds: [0,0,100,100] }, { id: 'hole', bounds: [20,20,80,80] }] };
+    assert.deepEqual(C.buildPlan(sample).order, ['hole', 'outer']);
+  });
+
+  /* ---------- 输出 ---------- */
+  const groups = [
+    { title: '偏移方向（offset direction）', names: ['偏移方向：CCW 外方板向外(d=1)包围盒扩到 ±1/101', '偏移方向：CW 绘制的外边界结果与 CCW 一致', '偏移方向：CW 圆孔（depth1）向内补偿 r=40-2=38', '偏移方向：双层示例奇偶层级方向 -1/+1/-1'] },
+    { title: '几何退化（degeneration）', names: ['几何退化：窄槽(宽4,kerf6)报 slot-disappeared 且指向 slot-thin', '几何退化：r=1 圆孔 kerf4 圆弧塌陷报 offset-degenerate', '几何退化：未闭合轮廓报 not-closed', '几何退化：蝴蝶结自交检测命中 (5,5)', '几何退化：相交双轮廓报 contour-intersection', '几何退化：跨轮廓补偿相撞报 offset-cross-contour'] },
+    { title: '留桥物理位置（bridge position）', names: ['留桥位置：底边中点吸附 (50,0)，刀路锚点 (50,-1)', '留桥位置：反转走刀后材料锚点与导出锚点不变', '留桥碰撞：重叠区间报 bridge-collision 并列桥 id', '留桥碰撞：跨接缝圆周区间判定', '留桥渲染切分：跨缝桥 run 覆盖接缝两侧', '顺序：公开样例满足 expectedOrder hole -> outer'] },
+  ];
+  const byName = new Map(results.map(r => [r.name, r]));
+  const root = document.getElementById('results');
+  let pass = 0, fail = 0;
+  for (const g of groups) {
+    const div = document.createElement('div');
+    div.className = 'group';
+    div.innerHTML = `<h2>${g.title}</h2>`;
+    for (const name of g.names) {
+      const r = byName.get(name);
+      if (r.ok) pass++; else fail++;
+      const row = document.createElement('div');
+      row.className = 'test ' + (r.ok ? 'ok' : 'bad');
+      row.innerHTML = `<span class="mark">${r.ok ? '✓' : '✖'}</span><span><span class="name">${name}</span>` +
+        (r.ok ? '' : `<div class="msg">${esc(r.msg || '')}</div>`) + `</span>`;
+      div.appendChild(row);
+    }
+    root.appendChild(div);
+  }
+  function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+  const sum = document.getElementById('summary');
+  sum.className = 'summary ' + (fail === 0 ? 'pass' : 'fail');
+  sum.textContent = `浏览器测试结果：${pass} 通过 / ${fail} 失败（共 ${pass + fail} 项）`;
+  document.title = fail === 0 ? 'CutLab 测试全部通过' : `CutLab 测试 ${fail} 项失败`;
+})();
+</script>
+</body>
+</html>
