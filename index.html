@@ -1,1 +1,165 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>程序转弯与侧风 · 教学模拟演练器</title>
+<style>
+  :root {
+    --bg: #0b1017; --panel: #121a25; --panel2: #18222f; --line: #263346;
+    --text: #d9e4f2; --muted: #8595ab; --accent: #4da3ff; --warn: #ffd166;
+    --ok: #2fa86b; --bad: #e2565f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 ui-sans-serif, system-ui, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  }
+  header {
+    padding: 14px 20px 12px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #101923, #0b1017);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .01em; }
+  .banner {
+    border: 1px dashed var(--warn); color: var(--warn); border-radius: 6px;
+    padding: 4px 10px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  .sub { color: var(--muted); font-size: 12px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 0; min-height: calc(100vh - 70px); }
+  .stage { position: relative; min-width: 0; border-right: 1px solid var(--line); }
+  #map { display: block; width: 100%; height: calc(100vh - 70px); background: #0c131c; }
+  .legend {
+    position: absolute; left: 14px; bottom: 14px; background: rgba(12,17,26,.86);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 12px; color: var(--muted);
+  }
+  .legend b { color: var(--text); font-weight: 600; }
+  aside { background: var(--panel); overflow-y: auto; max-height: calc(100vh - 70px); }
+  section { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label { display: block; font-size: 12px; color: var(--muted); }
+  input[type=number], select {
+    width: 100%; margin-top: 3px; background: #0c131c; color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font: inherit;
+  }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 12px; font: inherit; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: #1d4f86; border-color: #2a6cae; }
+  button.small { padding: 3px 8px; font-size: 11.5px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .status { margin-top: 10px; font-size: 12.5px; color: var(--warn); min-height: 18px; }
+  .sample-btns button { flex: 1; font-size: 12px; }
+  .tl-row {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 8px;
+    padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px;
+  }
+  .tl-row .tl-name { font-weight: 600; }
+  .tl-row .tl-time { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .tl-row .tl-reason { grid-column: 1 / -1; color: var(--muted); }
+  .tl-row button { grid-column: 1 / -1; justify-self: start; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; margin-right: 6px; }
+  .tag.duration { background: #1d3a2b; color: #6fd39d; }
+  .tag.crossed { background: #17365c; color: #7bb8ff; }
+  .tag.timeout { background: #4a2427; color: #ff9aa2; }
+  .tag.active { background: #332d14; color: var(--warn); }
+  .reason-row { font-size: 12px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  .reason-row .muted { color: var(--muted); display: block; padding-left: 0; }
+  .branch-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 12.5px; }
+  .branch-row.active { background: #14233a; border-radius: 6px; padding-left: 6px; }
+  .branch-row.archived { opacity: .55; }
+  .branch-label { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  pre#readout { margin: 0; font-size: 11.5px; color: var(--muted); background: #0c131c; border: 1px solid var(--line); border-radius: 6px; padding: 8px; overflow-x: auto; }
+  .reasons-head { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    aside { max-height: none; }
+    #map { height: 54vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>程序转弯与侧风 · 二维演练器</h1>
+  <span class="banner">教学模拟 · 非真实导航</span>
+  <span class="sub">用 Canvas 演示机头方向与地面航迹的差别；不提供真实飞行建议。</span>
+</header>
+<main>
+  <div class="stage">
+    <canvas id="map"></canvas>
+    <div class="legend">
+      <b>粗实线</b> 地面航迹 · <b>短刻度</b> 每步机头方向 · <b>箭头</b> 当前机头 ·
+      <b>虚线</b> 截获参考线 · <b>黄圈</b> 改风分界 · <b>圆圈</b> 越线落点
+    </div>
+  </div>
+  <aside>
+    <section>
+      <h2>飞行参数</h2>
+      <div class="grid2">
+        <label>空速 kt<input id="airspeed" type="number" min="10" max="300" step="1" value="100"></label>
+        <label>转弯角速度 °/s<input id="turnrate" type="number" min="0.5" max="30" step="0.5" value="3"></label>
+        <label>风来向 °<input id="winddir" type="number" min="0" max="360" step="5" value="0"></label>
+        <label>风速 kt<input id="windkt" type="number" min="0" max="120" step="1" value="0"></label>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <label>积分步长 s<select id="stepsec">
+          <option value="0.05">0.05</option><option value="1" selected>1</option>
+          <option value="2">2</option><option value="5">5</option><option value="12">12</option>
+        </select></label>
+        <label>播放倍率 <span id="spshow">1×</span><input id="speed" type="range" min="0.25" max="20" step="0.25" value="1"></label>
+      </div>
+      <div class="status" style="margin-top:2px;color:var(--muted)">
+        倍率只改观看速度；步长改的是积分精度，两者都不应改变最终航迹形状（格内差异仅为数值精度）。
+      </div>
+      <div class="row">
+        <button id="resetbtn" class="primary">新试飞（应用参数）</button>
+      </div>
+      <div class="row">
+        <button id="runbtn" class="primary">开始</button>
+        <button id="pausebtn" disabled>暂停</button>
+      </div>
+      <div class="row">
+        <button id="applywind">暂停后应用新风</button>
+      </div>
+      <div class="status" id="status">就绪。</div>
+    </section>
+
+    <section>
+      <h2>样例</h2>
+      <div class="row sample-btns">
+        <button id="example-nw" data-name="无风" data-cfg='{"airspeedKt":100,"turnRateDegPerSec":3,"wind":{"fromDeg":0,"kt":0},"stepSec":1}'>无风</button>
+        <button id="example-xw" data-name="侧风 30 kt" data-cfg='{"airspeedKt":100,"turnRateDegPerSec":3,"wind":{"fromDeg":270,"kt":30},"stepSec":1}'>侧风</button>
+        <button id="example-coarse" data-name="粗步长越线" data-cfg='{"airspeedKt":100,"turnRateDegPerSec":3,"wind":{"fromDeg":0,"kt":0},"stepSec":12,"plan":[{"type":"straight","name":"直飞段","headingDeg":90,"durationSec":12},{"type":"turn","name":"定时右转","direction":1,"durationSec":30},{"type":"capture","name":"短距离截获","headingDeg":180,"reference":{"aheadNm":0.4,"lineHeadingDeg":90},"maxDurationSec":120}]}'>粗步长</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>试飞分支（可对照）</h2>
+      <div id="branches"></div>
+    </section>
+
+    <section>
+      <h2>分段与结束原因</h2>
+      <div id="timeline"></div>
+    </section>
+
+    <section>
+      <h2>本段结束的具体原因</h2>
+      <div id="reasons"></div>
+    </section>
+
+    <section>
+      <h2>实时读数</h2>
+      <pre id="readout"></pre>
+    </section>
+  </aside>
+</main>
+<script type="module" src="./src/ui.js"></script>
+</body>
+</html>
