@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const {createDesktop}=require('./platform.cjs');
+const desktop=createDesktop();const m=desktop.realm();
+m.layout.loadLayout({root:{type:'row',content:[{type:'component',componentType:'editor',title:'left',componentState:{value:17}},{type:'component',componentType:'editor',title:'right',componentState:{value:23}}]}});
+assert.equal(m.bound.length,2);
+const a=m.layout.createPopoutFromContentItem(m.layout.rootItem.contentItems[1].contentItems[0],{left:10,top:20,width:500,height:300},'return-A',1);
+desktop.tick();
+assert.equal(m.layout.openPopouts.length,1);
+assert.equal(a.getGlInstance().saveLayout().root.componentState.value,23);
+const saved=m.layout.saveLayout();assert.equal(saved.openPopouts.length,1);
+a.popIn();desktop.tick();desktop.tick();
+assert.equal(m.layout.openPopouts.length,0);
+assert.equal(m.layout.saveLayout().root.content.length,2);
+console.log('BASELINE_OK components=2 popouts=1 returned=2 values=17,23');
