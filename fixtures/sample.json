@@ -1,0 +1,6 @@
+{
+  "p": 5,
+  "q": 4,
+  "expectedGeometry": "hyperbolic",
+  "condition": "1/5+1/4<1/2"
+}

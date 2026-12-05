@@ -1,0 +1,7 @@
+{
+  "id": "case_4e6da741",
+  "title": "庞加莱圆盘的测地线镶嵌渲染",
+  "kind": "input-materials-only",
+  "mechanism": "双曲等距变换生成规则镶嵌，测地线与圆盘边界正交，视点移动用Mobius变换保持交角且去重群词等价面",
+  "sample": "fixtures/sample.json"
+}
