@@ -1,0 +1,5 @@
+cc -I../../src -O3   -c -o test_libpd.o test_libpd.c
+make -C ..
+make[1]: Nothing to be done for `libpd'.
+cp ../libpd.dylib .
+cc -o test_libpd test_libpd.o libpd.dylib

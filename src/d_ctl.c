@@ -241,6 +241,15 @@ typedef struct _vline
     t_float x_inlet2;
     t_vseg *x_list;
     t_vseg *x_tail;
+    /* host-logical-time mapping supplied by the DSP local context; used for
+       vline~ objects inside block~ contexts with overlap / block resize /
+       integer up- or down-sampling.  When x_hostmap is false the original
+       sample-level timing path is used unchanged (ordinary patches). */
+    t_dsp_timemap *x_timemap;
+    int x_hostmap;
+    /* value the absolute host-map evaluator starts from when the retained
+       segment list is walked; updated by stop/negative-delay resets */
+    double x_basevalue;
 } t_vline;
 
 static t_int *vline_tilde_perform(t_int *w)
@@ -306,6 +315,100 @@ static t_int *vline_tilde_perform(t_int *w)
     return (w+4);
 }
 
+    /* Absolute evaluation of the scheduled envelope at one sample tag time
+       (milliseconds in the object's clock reference frame).  The segment
+       list is ordered by start time and is retained by the host-map path
+       (window executions overlap), so this is a pure function of the
+       schedule and the host time: every overlapping window covering the
+       same tag gets the same value.  The rules mirror vline_tilde_perform:
+       zero-length segments jump (strictly after their start), ramps are
+       linear from the value the preceding schedule leaves at the start,
+       and a ramp past its stop time snaps to its target. */
+static double vline_host_eval_at(t_vline *x, double t)
+{
+    double base = x->x_basevalue;
+    t_vseg *s = x->x_list;
+    double chainval = base; /* envelope value at the current segment's start */
+    double result = base;
+    while (s)
+    {
+        t_vseg *nxt = s->s_next;
+        double ts = s->s_starttime;
+        double te = s->s_stoptime;
+        double v = (double)s->s_target;
+        double v0 = chainval;
+        if (ts < t)
+        {
+            if (te <= ts)
+                result = v;                 /* zero-length jump */
+            else if (t <= te)
+                result = v0 + (v - v0) * (t - ts) / (te - ts);
+            else
+                result = v;                 /* ramp past its stop: snap */
+        }
+            /* propagate the chain baseline to the next segment's start,
+               evaluating this ramp at that instant when necessary */
+        double tnext = nxt ? nxt->s_starttime : te;
+        if (te <= ts || tnext <= ts)
+            chainval = v;
+        else if (tnext <= te)
+            chainval = v0 + (v - v0) * (tnext - ts) / (te - ts);
+        else
+            chainval = v;
+        s = nxt;
+    }
+    return result;
+}
+
+    /* Host-logical-clock mapped path for vline~ objects inside block~
+       contexts with overlap, changed block size or integer up/down
+       sampling.  The DSP context publishes a t_dsp_timemap describing the
+       physical interval between adjacent local samples (overlap is divided
+       out; resampling stays in) and the position of this window's sample
+       grid on the host clock.
+
+       Unlike the original block-driven loop this renderer evaluates the
+       whole scheduled segment list read-only for every window execution:
+       overlapping windows that cover the same host sample therefore derive
+       the same envelope value from the same schedule, and a window computed
+       after a message is accepted simply uses the new schedule while earlier
+       window vectors stay as delivered.  Segment nodes are never freed here;
+       the shared message handler still owns list insertion/replacement and
+       "stop"/negative-delay clears the list.  The transition rules are kept
+       identical to vline_tilde_perform() so the mapped envelope is the same
+       function of host time as the ordinary (legacy) chain. */
+static t_int *vline_tilde_perform_hostmap(t_int *w)
+{
+    t_vline *x = (t_vline *)(w[1]);
+    t_sample *out = (t_sample *)(w[2]);
+    int n = (int)(w[3]), i;
+    t_dsp_timemap *tm = x->x_timemap;
+    double nowrel = clock_gettimesince(x->x_referencetime);
+    double base = nowrel + tm->tm_origin_offset;
+    double msecpersamp = tm->tm_dt_ms;
+    double timenow = base;
+    int nowindex = (int)(clock_tickduration_ms() / msecpersamp + 0.5) - 1;
+    t_sample nowvalue = 0;
+    int havenow = 0;
+    for (i = 0; i < n; i++)
+    {
+        double timenext = timenow + msecpersamp;
+        t_sample v = (t_sample)vline_host_eval_at(x, timenext);
+        *out++ = v;
+        if (i == nowindex)
+        {
+            nowvalue = v;
+            havenow = 1;
+        }
+        timenow = timenext;
+    }
+        /* keep the persistent current value coherent for "stop" (which
+           freezes at x_value) and for the next graph rebuild */
+    x->x_value = havenow ? (double)nowvalue :
+        (double)out[-1];
+    return (w+4);
+}
+
 static void vline_tilde_stop(t_vline *x)
 {
     t_vseg *s1, *s2;
@@ -317,6 +420,7 @@ static void vline_tilde_stop(t_vline *x)
     x->x_inlet1 = x->x_inlet2 = 0;
     x->x_target = x->x_value;
     x->x_stoptime = 1e20;
+    x->x_basevalue = x->x_value;
 }
 
 static void vline_tilde_float(t_vline *x, t_float f)
@@ -406,11 +510,62 @@ static void vline_tilde_float(t_vline *x, t_float f)
     x->x_inlet1 = x->x_inlet2 = 0;
 }
 
+static void vline_adopt_legacy_state(t_vline *x);
+
 static void vline_tilde_dsp(t_vline *x, t_signal **sp)
 {
-    dsp_add(vline_tilde_perform, 3, x, sp[0]->s_vec, (t_int)sp[0]->s_n);
+    int was_hostmap = x->x_hostmap;
+    x->x_timemap = sp[0]->s_timemap;
+    x->x_hostmap = (x->x_timemap && x->x_timemap->tm_active);
+    if (x->x_hostmap)
+    {
+        if (!was_hostmap)
+            vline_adopt_legacy_state(x);
+        dsp_add(vline_tilde_perform_hostmap, 3, x, sp[0]->s_vec,
+            (t_int)sp[0]->s_n);
+    }
+    else
+        dsp_add(vline_tilde_perform, 3, x, sp[0]->s_vec,
+            (t_int)sp[0]->s_n);
     x->x_samppermsec = ((double)(sp[0]->s_sr)) / 1000;
     x->x_msecpersamp = ((double)1000) / sp[0]->s_sr;
+}
+
+    /* When a graph rebuild moves a surviving vline~ from the ordinary
+       sample-level path into a host-time-mapped block context (e.g. a
+       [block~] is reconfigured from the identity block to a larger/overlap
+       block at runtime), the legacy engine has already consumed the active
+       ramp segment and only its integrated state remains.  Reconstruct a
+       retained segment that continues the same line from the rebuild
+       boundary so the mapped renderer keeps running the unfinished ramp and
+       still chains into the future segments left in x_list. */
+static void vline_adopt_legacy_state(t_vline *x)
+{
+    double tnow = clock_gettimesince(x->x_referencetime);
+    t_vseg *s;
+    if (x->x_inc != 0.0 && x->x_stoptime < 1e19 && x->x_stoptime > tnow)
+    {
+        double v0 = x->x_value - x->x_inc; /* last legacy output at boundary */
+        double rem = x->x_stoptime - tnow;
+        s = (t_vseg *)t_getbytes(sizeof(*s));
+        s->s_target = x->x_target;
+        s->s_starttime = tnow;
+        s->s_stoptime = tnow + rem;       /* == x->x_stoptime */
+        s->s_next = x->x_list;
+        x->x_list = s;
+        x->x_basevalue = v0;
+    }
+    else if (x->x_value != 0.0 || x->x_list)
+    {
+            /* active constant (or a frozen value before future segments) */
+        s = (t_vseg *)t_getbytes(sizeof(*s));
+        s->s_target = (t_sample)x->x_value;
+        s->s_starttime = tnow;
+        s->s_stoptime = tnow;            /* zero-length anchor jump */
+        s->s_next = x->x_list;
+        x->x_list = s;
+        x->x_basevalue = x->x_value;
+    }
 }
 
 static void *vline_tilde_new(void)
@@ -427,6 +582,9 @@ static void *vline_tilde_new(void)
     x->x_tail = 0;
     x->x_samppermsec = 0;
     x->x_stoptime = 1e20;
+    x->x_timemap = 0;
+    x->x_hostmap = 0;
+    x->x_basevalue = 0;
     return (x);
 }
 

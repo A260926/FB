@@ -1,0 +1,1157 @@
+{
+ "prefix": "task_verify/out/before_matrix/ovl1024_o4",
+ "n_records": 335,
+ "n_a": 240,
+ "n_b": 95,
+ "ref_host_samples": 15360,
+ "tapA_vs_dac_maxerr": 0.0,
+ "tapA_vs_dac_samples": 15360,
+ "b_samples_compared": 60672,
+ "b_samples_outside_ref": 768,
+ "max_B_vs_A_err": 0.999131978,
+ "max_B_vs_A_at": [
+  0,
+  1,
+  256,
+  512.0,
+  0.999131978,
+  0.0
+ ],
+ "repeated_host_points": 15360,
+ "repeated_pairs": 92288,
+ "max_repeated_disagreement": 0.999131978,
+ "repeated_worst": [
+  512,
+  [
+   [
+    0,
+    0,
+    512,
+    0.0
+   ],
+   [
+    0,
+    1,
+    256,
+    0.999131978
+   ],
+   [
+    0,
+    2,
+    0,
+    0.332465291
+   ]
+  ]
+ ],
+ "a_edges": [
+  [
+   128,
+   0.996527791
+  ],
+  [
+   2176,
+   0.300000012
+  ],
+  [
+   4864,
+   -0.30000001200000004
+  ],
+  [
+   6784,
+   0.337916613
+  ],
+  [
+   9600,
+   0.5999999869999999
+  ]
+ ],
+ "b_edges": [
+  {
+   "phase": 0,
+   "serial": 1,
+   "edges": [
+    [
+     512.0,
+     0.9991
+    ]
+   ]
+  },
+  {
+   "phase": 0,
+   "serial": 9,
+   "edges": [
+    [
+     2560.0,
+     0.3
+    ]
+   ]
+  },
+  {
+   "phase": 1,
+   "serial": 28,
+   "edges": [
+    [
+     7040.0,
+     0.3461
+    ]
+   ]
+  },
+  {
+   "phase": 1,
+   "serial": 50,
+   "edges": [
+    [
+     9856.0,
+     0.6
+    ]
+   ]
+  }
+ ],
+ "b_windows": [
+  {
+   "phase": 0,
+   "serial": 0,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 1.333333,
+   "h0": 0.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 1,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 6.666667,
+   "h0": 256.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 2,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 12.0,
+   "h0": 512.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 3,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 17.333333,
+   "h0": 768.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 4,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 22.666666,
+   "h0": 1024.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 5,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 28.0,
+   "h0": 1280.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 6,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 33.333333,
+   "h0": 1536.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 7,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 38.666666,
+   "h0": 1792.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 8,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 44.0,
+   "h0": 2048.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 9,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 49.333333,
+   "h0": 2304.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 10,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 54.666666,
+   "h0": 2560.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 11,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 59.999999,
+   "h0": 2816.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 12,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 65.333333,
+   "h0": 3072.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 13,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 70.666666,
+   "h0": 3328.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 14,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 75.999999,
+   "h0": 3584.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 15,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 81.333332,
+   "h0": 3840.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 16,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 86.666666,
+   "h0": 4096.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 17,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 91.999999,
+   "h0": 4352.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 18,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 97.333332,
+   "h0": 4608.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 19,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 102.666666,
+   "h0": 4864.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 20,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 107.999999,
+   "h0": 5120.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 21,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 113.333332,
+   "h0": 5376.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 22,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 118.666665,
+   "h0": 5632.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 23,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 123.999999,
+   "h0": 5888.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 24,
+   "n": 1024,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 129.333332,
+   "h0": 6144.0,
+   "spacing": 1.0,
+   "nsamp": 1024
+  },
+  {
+   "phase": 1,
+   "serial": 25,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 134.666665,
+   "h0": 6400.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 26,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 137.333332,
+   "h0": 6528.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 27,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 139.999999,
+   "h0": 6656.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 28,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 142.666665,
+   "h0": 6784.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 29,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 145.333332,
+   "h0": 6912.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 30,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 147.999998,
+   "h0": 7040.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 31,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 150.666665,
+   "h0": 7168.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 32,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 153.333332,
+   "h0": 7296.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 33,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 155.999998,
+   "h0": 7424.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 34,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 158.666665,
+   "h0": 7552.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 35,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 161.333332,
+   "h0": 7680.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 36,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 163.999998,
+   "h0": 7808.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 37,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 166.666665,
+   "h0": 7936.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 38,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 169.333332,
+   "h0": 8064.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 39,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 171.999998,
+   "h0": 8192.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 40,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 174.666665,
+   "h0": 8320.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 41,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 177.333331,
+   "h0": 8448.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 42,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 179.999998,
+   "h0": 8576.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 43,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 182.666665,
+   "h0": 8704.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 44,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 185.333331,
+   "h0": 8832.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 45,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 187.999998,
+   "h0": 8960.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 46,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 190.666665,
+   "h0": 9088.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 47,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 193.333331,
+   "h0": 9216.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 48,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 195.999998,
+   "h0": 9344.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 49,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 198.666665,
+   "h0": 9472.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 50,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 201.333331,
+   "h0": 9600.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 51,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 203.999998,
+   "h0": 9728.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 52,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 206.666664,
+   "h0": 9856.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 53,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 209.333331,
+   "h0": 9984.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 54,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 211.999998,
+   "h0": 10112.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 55,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 214.666664,
+   "h0": 10240.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 56,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 217.333331,
+   "h0": 10368.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 57,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 219.999998,
+   "h0": 10496.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 58,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 222.666664,
+   "h0": 10624.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 59,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 225.333331,
+   "h0": 10752.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 60,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 227.999998,
+   "h0": 10880.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 61,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 230.666664,
+   "h0": 11008.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 62,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 233.333331,
+   "h0": 11136.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 63,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 235.999997,
+   "h0": 11264.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 64,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 238.666664,
+   "h0": 11392.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 65,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 241.333331,
+   "h0": 11520.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 66,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 243.999997,
+   "h0": 11648.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 67,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 246.666664,
+   "h0": 11776.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 68,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 249.333331,
+   "h0": 11904.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 69,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 251.999997,
+   "h0": 12032.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 70,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 254.666664,
+   "h0": 12160.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 71,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 257.333331,
+   "h0": 12288.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 72,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 259.999997,
+   "h0": 12416.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 73,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 262.666664,
+   "h0": 12544.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 74,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 265.33333,
+   "h0": 12672.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 75,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 267.999997,
+   "h0": 12800.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 76,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 270.666664,
+   "h0": 12928.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 77,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 273.33333,
+   "h0": 13056.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 78,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 275.999997,
+   "h0": 13184.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 79,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 278.666664,
+   "h0": 13312.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 80,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 281.33333,
+   "h0": 13440.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 81,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 283.999997,
+   "h0": 13568.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 82,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 286.666664,
+   "h0": 13696.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 83,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 289.33333,
+   "h0": 13824.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 84,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 291.999997,
+   "h0": 13952.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 85,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 294.666664,
+   "h0": 14080.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 86,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 297.33333,
+   "h0": 14208.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 87,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 299.999997,
+   "h0": 14336.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 88,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 302.666663,
+   "h0": 14464.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 89,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 305.33333,
+   "h0": 14592.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 90,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 307.999997,
+   "h0": 14720.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 91,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 310.666663,
+   "h0": 14848.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 92,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 313.33333,
+   "h0": 14976.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 93,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 315.999997,
+   "h0": 15104.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  },
+  {
+   "phase": 1,
+   "serial": 94,
+   "n": 512,
+   "sr": 192000.0,
+   "overlap": 4,
+   "host_ms": 318.666663,
+   "h0": 15232.0,
+   "spacing": 1.0,
+   "nsamp": 512
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+== task_verify/out/before_matrix/ovl1024_o4
+records=335 A=240 B=95 ref samples=15360
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=60672 outside_ref=768 MAX abs err = 0.999132
+  worst at (phase,ser,j,hs,B,A): (0, 1, 256, 512.0, 0.9991, 0.0)
+repeated coverage: host points with >=2 windows=15360 pairs=92288 max intra-host disagreement=0.999132
+  worst repeat host sample 512 records: [(0, 0, 512, 0.0), (0, 1, 256, 0.99913), (0, 2, 0, 0.33247)]
+A edges (host sample, delta): [(128, 0.996527791), (2176, 0.300000012), (4864, -0.30000001200000004), (6784, 0.337916613), (9600, 0.5999999869999999)]
+B edges per window (first 12):
+   {'phase': 0, 'serial': 1, 'edges': [(512.0, 0.9991)]}
+   {'phase': 0, 'serial': 9, 'edges': [(2560.0, 0.3)]}
+   {'phase': 1, 'serial': 28, 'edges': [(7040.0, 0.3461)]}
+   {'phase': 1, 'serial': 50, 'edges': [(9856.0, 0.6)]}
+wrote task_verify/out/before_matrix/ovl1024_o4.json

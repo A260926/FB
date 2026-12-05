@@ -1,0 +1,7 @@
+pd 0.57.0
+bonk version 1.5
+fiddle version 1.1 TEST4
+pd~ version 0.54
+pique 0.1 for PD version 23
+rebuild block~ -> 512 4 ud=1 off=0 at tick 100 (host 133.333 ms)
+tap records: 335 -> task_verify/out/before_matrix/ovl1024_o4_taps.csv

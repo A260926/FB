@@ -45,6 +45,7 @@ struct _instanceugen
     int u_phase;
     int u_loud;
     struct _dspcontext *u_context;
+    t_dsp_timemap u_defaulttimemap; /* host identity map for top-level contexts */
 };
 
 #define THIS (pd_this->pd_ugen)
@@ -55,6 +56,13 @@ void d_ugen_newpdinstance(void)
     THIS->u_dspchain = 0;
     THIS->u_dspchainsize = 0;
     THIS->u_signals = 0;
+        /* NB: STUFF (and hence sys_getsr()) is not initialized yet; the
+           default map is inactive and only provides placeholder values. */
+    THIS->u_defaulttimemap.tm_dt_ms = 1000.0 / 48000.0;
+    THIS->u_defaulttimemap.tm_origin_offset = 0.0;
+    THIS->u_defaulttimemap.tm_n = DEFDACBLKSIZE;
+    THIS->u_defaulttimemap.tm_active = 0;
+    THIS->u_defaulttimemap.tm_gen = 0;
 }
 
 void d_ugen_freepdinstance(void)
@@ -148,6 +156,7 @@ typedef struct _block
     int x_downsample;   /* downsampling-factor */
     int x_offset;       /* offset block calculation */
     int x_return;       /* stop right after this block (for one-shots) */
+    t_dsp_timemap x_timemap; /* host-time mapping published per execution */
 } t_block;
 
 static void block_set(t_block *x, t_floatarg fvecsize, t_floatarg foverlap,
@@ -335,6 +344,12 @@ static t_int *block_prolog(t_int *w)
     {
         x->x_count = x->x_frequency;
         x->x_phase = (x->x_period > 1 ? 1 : 0);
+            /* publish this window's position on the host logical clock:
+               the block starts at the beginning of the current host tick;
+               the map's per-sample interval already excludes overlap and
+               includes integer up/down-sampling. */
+        x->x_timemap.tm_origin_offset = -clock_tickduration_ms();
+        x->x_timemap.tm_gen++;
         return (w + PROLOGCALL);        /* beginning of block is next ugen */
     }
 }
@@ -350,6 +365,12 @@ static t_int *block_epilog(t_int *w)
     if (count)
     {
         x->x_count = count;
+            /* the epilog loops back to recompute the block's ugens for the
+               next small sub-block (period==1, frequency>1); advance the
+               published host origin by one local block span */
+        x->x_timemap.tm_origin_offset +=
+            (double)x->x_calcsize * x->x_timemap.tm_dt_ms;
+        x->x_timemap.tm_gen++;
         return (w - (x->x_blocklength -
             (PROLOGCALL + EPILOGCALL)));   /* go to ugen after prolog */
     }
@@ -583,6 +604,7 @@ t_signal *signal_new(int length, int nchans, t_float sr, t_sample *scalarptr)
     ret->s_overlap = 0;
     ret->s_refcount = 0;
     ret->s_borrowedfrom = 0;
+    ret->s_timemap = 0;
     if (THIS->u_loud) post("new %lx: %lx", ret, ret->s_vec);
     return (ret);
 }
@@ -591,6 +613,7 @@ t_signal *signal_newlike(const t_signal *sig)
 {
     t_signal *s = signal_new(sig->s_length, sig->s_nchans, sig->s_sr, 0);
     s->s_overlap = sig->s_overlap;
+    s->s_timemap = sig->s_timemap;
     return s;
 }
 
@@ -606,6 +629,7 @@ void signal_setborrowed(t_signal *sig, t_signal *sig2)
     sig->s_nchans = sig2->s_nchans;
     sig->s_sr = sig2->s_sr;
     sig->s_overlap = sig2->s_overlap;
+    sig->s_timemap = sig2->s_timemap;
     sig->s_nalloc = sig2->s_nalloc;
     sig2->s_refcount++;
     if (THIS->u_loud) post("set borrowed %lx: from %lx vec %lx",
@@ -617,6 +641,7 @@ void signal_setborrowed(t_signal *sig, t_signal *sig2)
 void signal_setmultiout(t_signal **sig, int nchans)
 {
     int overlap = (*sig)->s_overlap;
+    t_dsp_timemap *timemap = (*sig)->s_timemap;
     if (nchans > 0)
         *sig = signal_new((*sig)->s_length, nchans, (*sig)->s_sr, 0);
     else
@@ -627,6 +652,7 @@ void signal_setmultiout(t_signal **sig, int nchans)
         dsp_add_zero((*sig)->s_vec, (*sig)->s_length);
     }
     (*sig)->s_overlap = overlap;
+    (*sig)->s_timemap = timemap;
 }
 
 static int signal_compatible(t_signal *s1, t_signal *s2)
@@ -684,6 +710,7 @@ struct _dspcontext
     unsigned int dc_reblock:1;      /* true if we have to reblock in/outlets */
     unsigned int dc_switched:1;     /* true if we're switched */
     unsigned int dc_warnedmulti:1;  /* already warned about bad multi input */
+    t_dsp_timemap *dc_timemap; /* host-time map for this context's signals */
 };
 #define DC_LENGTH(x) ((x)->dc_nullsignal.s_length)
 #define DC_SR(x) ((x)->dc_nullsignal.s_sr)
@@ -697,6 +724,7 @@ t_signal *signal_newfromcontext(int borrowed, int nchans)
     t_signal *s = signal_new((borrowed? 0 : DC_LENGTH(THIS->u_context)), nchans,
         DC_SR(THIS->u_context), 0);
     s->s_overlap = DC_OVERLAP(THIS->u_context);
+    s->s_timemap = THIS->u_context->dc_timemap;
     return s;
 }
 
@@ -789,6 +817,11 @@ t_dspcontext *ugen_start_graph(int toplevel, t_signal **sp,
     dc->dc_noutlets = noutlets;
     dc->dc_warnedmulti = 0;
     dc->dc_parentcontext = THIS->u_context;
+    /* child contexts inherit the nearest enclosing block~'s host-time map;
+       a context that owns a block~ repoints it to that block's map in
+       ugen_done_graph() */
+    dc->dc_timemap = (THIS->u_context ? THIS->u_context->dc_timemap :
+        &THIS->u_defaulttimemap);
     THIS->u_context = dc;
     return (dc);
 }
@@ -940,6 +973,7 @@ static void ugen_doit(t_dspcontext *dc, t_ugenbox *u)
                     uin->i_signal->s_n);
             }
             uin->i_signal->s_overlap = DC_OVERLAP(dc);
+            uin->i_signal->s_timemap = dc->dc_timemap;
             uin->i_signal->s_refcount = 1;
         }
     }
@@ -986,6 +1020,7 @@ static void ugen_doit(t_dspcontext *dc, t_ugenbox *u)
             *sig = &dc->dc_nullsignal;
         else *sig = signal_new(DC_LENGTH(dc), 1, DC_SR(dc), 0);
         (*sig)->s_overlap = DC_OVERLAP(dc);
+        (*sig)->s_timemap = dc->dc_timemap;
 
     }
         /* now call the DSP scheduling routine for the ugen.  This
@@ -1205,6 +1240,24 @@ void ugen_done_graph(t_dspcontext *dc)
     dc->dc_nullsignal.s_length = calcsize;
     dc->dc_nullsignal.s_overlap = totaloverlap;
     dc->dc_nullsignal.s_nchans = -1;    /* fake so we can sanity check */
+
+        /* Install this context's host-time mapping.  For a block~ context
+           the map lives in the persistent block object (so it survives
+           graph rebuilds and is updated per window execution by the block
+           prolog/epilog).  Overlap multiplicity is divided out of the
+           reported context rate: it counts overlapping window executions,
+           not the physical spacing of adjacent local samples; the integer
+           up/down-sampling ratio stays in tm_dt_ms. */
+    if (blk)
+    {
+        dc->dc_timemap = &blk->x_timemap;
+        blk->x_timemap.tm_n = calcsize;
+        blk->x_timemap.tm_dt_ms = 1000.0 * (double)totaloverlap / (double)srate;
+        blk->x_timemap.tm_active = reblock ? 1 : 0;
+        blk->x_timemap.tm_origin_offset = 0.0;
+        blk->x_timemap.tm_gen = 0;
+    }
+    dc->dc_nullsignal.s_timemap = dc->dc_timemap;
 
         /* if we're reblocking or switched, we now have to create output
         signals to fill in for the "borrowed" ones we have now.  This

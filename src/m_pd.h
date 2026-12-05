@@ -438,6 +438,34 @@ EXTERN double clock_gettimesincewithunits(double prevsystime,
 EXTERN double clock_getsystimeafter(double delaytime);
 EXTERN void clock_free(t_clock *x);
 
+    /* duration in milliseconds of one host DSP tick (the top-level block
+       of STUFF->st_schedblocksize samples at the host sample rate) */
+EXTERN double clock_tickduration_ms(void);
+
+    /* Host-logical-time mapping for a DSP context's local sample grid.
+       The DSP core programs a map for every block execution that actually
+       runs (block~ prologue / epilogue), so timing-sensitive objects such
+       as vline~ can map their local samples onto the common host logical
+       clock.  Overlap multiplies the number of overlapping window
+       executions; it does NOT change the physical interval between adjacent
+       local samples.  Integer up/down-sampling does change that interval,
+       and is reflected in tm_dt_ms.
+
+       tm_origin_offset is the position of local sample 0's nominal instant
+       relative to the host logical time at which the map was programmed
+       (both in milliseconds).  A consumer running in the same DSP tick
+       converts it to its own clock reference by adding
+       clock_gettimesince() of its reference time. */
+typedef struct _dsp_timemap
+{
+    double tm_dt_ms;          /* physical ms between adjacent local samples */
+    double tm_origin_offset;  /* ms: local sample 0 instant minus host now */
+    int tm_n;                 /* local vector length per execution */
+    int tm_active;            /* 1 if the context mapping is not the host
+                                 identity block (overlap/resize/resample) */
+    int tm_gen;               /* incremented each time the map is programmed */
+} t_dsp_timemap;
+
 /* ----------------- pure data ---------------- */
 EXTERN t_pd *pd_new(t_class *cls);
 EXTERN void pd_free(t_pd *x);
@@ -736,6 +764,7 @@ typedef struct _signal
     struct _signal *s_nextfree;         /* next in freelist */
     struct _signal *s_nextused;         /* next in used list */
     int s_nalloc;      /* allocated size of array in points */
+    t_dsp_timemap *s_timemap; /* host-time mapping of the owning DSP context */
 } t_signal;
 
 typedef t_int *(*t_perfroutine)(t_int *args);

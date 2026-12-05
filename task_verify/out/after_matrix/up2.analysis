@@ -1,0 +1,10 @@
+== task_verify/out/after_matrix/up2
+records=288 A=240 B=48 ref samples=15360
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=49152 outside_ref=0 MAX abs err = 0.996528
+  worst at (phase,ser,j,hs,B,A): (0, 0, 256, 128.0, 0.0, 0.9965)
+repeated coverage: host points with >=2 windows=15359 pairs=62460 max intra-host disagreement=0.6
+  worst repeat host sample 9728 records: [(1, 25, 1023, 0.1), (1, 26, 0, 0.7), (1, 26, 1, 0.7), (1, 26, 2, 0.7)]
+A edges (host sample, delta): [(128, 0.996527791), (2176, 0.300000012), (4864, -0.30000001200000004), (6784, 0.337916613), (9600, 0.5999999869999999)]
+B edges per window (first 12):
+wrote task_verify/out/after_matrix/up2.json

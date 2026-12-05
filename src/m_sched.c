@@ -183,6 +183,15 @@ double clock_getsystimeafter(double delaytime)
     return (pd_this->pd_systime + TIMEUNITPERMSEC * delaytime);
 }
 
+    /* duration in milliseconds of one host DSP tick, i.e. the time span
+       of the top-level scheduler block at the host sample rate.  This is
+       the common time axis all local block contexts are aligned to. */
+double clock_tickduration_ms(void)
+{
+    return ((double)STUFF->st_schedblocksize /
+        (double)STUFF->st_dacsr * 1000.0);
+}
+
 void clock_free(t_clock *x)
 {
     clock_unset(x);

@@ -1,0 +1,33 @@
+BEFORE (stock Pd 0.57.0) epoch-aware invariants
+### normal
+I1 same-tick B-vs-A: samples=10880 MAX err=6.000e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=0 gridpoints=0 MAX disagreement=0.000e+00 (PASS thr=0.0001)
+OVERALL: FAIL
+### ovl256_o4
+I1 same-tick B-vs-A: samples=10880 MAX err=6.000e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=83904 gridpoints=15552 MAX disagreement=6.000e-01 (FAIL thr=0.0001)
+OVERALL: FAIL
+### ovl512_o4
+I1 same-tick B-vs-A: samples=5440 MAX err=9.965e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=76288 gridpoints=15744 MAX disagreement=8.880e-01 (FAIL thr=0.0001)
+OVERALL: FAIL
+### ovl1024_o4
+I1 same-tick B-vs-A: samples=6080 MAX err=6.000e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=72704 gridpoints=15360 MAX disagreement=7.769e-01 (FAIL thr=0.0001)
+OVERALL: FAIL
+### ovl1024_o2
+I1 same-tick B-vs-A: samples=3072 MAX err=6.000e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=49408 gridpoints=15360 MAX disagreement=6.661e-01 (FAIL thr=0.0001)
+OVERALL: FAIL
+### blk1024_o1
+I1 same-tick B-vs-A: samples=704 MAX err=6.000e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=0 gridpoints=0 MAX disagreement=0.000e+00 (PASS thr=0.0001)
+OVERALL: FAIL
+### up2
+I1 same-tick B-vs-A: samples=10506 MAX err=6.000e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=0 gridpoints=512 MAX disagreement=0.000e+00 (PASS thr=0.0001)
+OVERALL: FAIL
+### down2
+I1 same-tick B-vs-A: samples=480 MAX err=6.000e-01 (FAIL thr=0.0001)
+I2 same-epoch overlap: pairs=0 gridpoints=0 MAX disagreement=0.000e+00 (PASS thr=0.0001)
+OVERALL: FAIL

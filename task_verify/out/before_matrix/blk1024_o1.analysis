@@ -1,0 +1,13 @@
+== task_verify/out/before_matrix/blk1024_o1
+records=251 A=240 B=11 ref samples=15360
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=14336 outside_ref=1024 MAX abs err = 0.996528
+  worst at (phase,ser,j,hs,B,A): (0, 0, 128, 128.0, 0.0, 0.9965)
+repeated coverage: host points with >=2 windows=0 pairs=0 max intra-host disagreement=0
+A edges (host sample, delta): [(128, 0.996527791), (2176, 0.300000012), (4864, -0.30000001200000004), (6784, 0.337916613), (9600, 0.5999999869999999)]
+B edges per window (first 12):
+   {'phase': 0, 'serial': 1, 'edges': [(1088.0, 0.9965)]}
+   {'phase': 0, 'serial': 3, 'edges': [(3136.0, 0.3)]}
+   {'phase': 1, 'serial': 7, 'edges': [(8768.0, 0.3379)]}
+   {'phase': 1, 'serial': 8, 'edges': [(11584.0, 0.6)]}
+wrote task_verify/out/before_matrix/blk1024_o1.json

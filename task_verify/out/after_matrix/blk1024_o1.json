@@ -1,0 +1,170 @@
+{
+ "prefix": "task_verify/out/after_matrix/blk1024_o1",
+ "n_records": 251,
+ "n_a": 240,
+ "n_b": 11,
+ "ref_host_samples": 15360,
+ "tapA_vs_dac_maxerr": 0.0,
+ "tapA_vs_dac_samples": 15360,
+ "b_samples_compared": 14337,
+ "b_samples_outside_ref": 1023,
+ "max_B_vs_A_err": 0.9965269038377282,
+ "max_B_vs_A_at": [
+  0,
+  0,
+  128,
+  127.99999910974658,
+  0.0,
+  0.9965269038377282
+ ],
+ "repeated_host_points": 0,
+ "repeated_pairs": 0,
+ "max_repeated_disagreement": 0.0,
+ "repeated_worst": null,
+ "a_edges": [
+  [
+   128,
+   0.996527791
+  ],
+  [
+   2176,
+   0.300000012
+  ],
+  [
+   4864,
+   -0.30000001200000004
+  ],
+  [
+   6784,
+   0.337916613
+  ],
+  [
+   9600,
+   0.5999999869999999
+  ]
+ ],
+ "b_edges": [],
+ "b_windows": [
+  {
+   "phase": 0,
+   "serial": 0,
+   "n": 1024,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 1.333333,
+   "h0": -6.854534112e-07,
+   "spacing": 0.9999999984,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 1,
+   "n": 1024,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 22.666666,
+   "h0": 1023.9999888000001,
+   "spacing": 0.9999999984,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 2,
+   "n": 1024,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 44.0,
+   "h0": 2047.9999776000002,
+   "spacing": 0.9999999984,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 3,
+   "n": 1024,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 65.333333,
+   "h0": 3071.9999664,
+   "spacing": 0.9999999984,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 4,
+   "n": 1024,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 86.666666,
+   "h0": 4095.9999552000004,
+   "spacing": 0.9999999984,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 5,
+   "n": 1024,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 107.999999,
+   "h0": 5119.999968000001,
+   "spacing": 0.9999999984,
+   "nsamp": 1024
+  },
+  {
+   "phase": 0,
+   "serial": 6,
+   "n": 1024,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 129.333332,
+   "h0": 6143.999952,
+   "spacing": 0.9999999984,
+   "nsamp": 1024
+  },
+  {
+   "phase": 1,
+   "serial": 7,
+   "n": 2048,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 171.999998,
+   "h0": 8191.99992,
+   "spacing": 0.9999999984,
+   "nsamp": 2048
+  },
+  {
+   "phase": 1,
+   "serial": 8,
+   "n": 2048,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 214.666664,
+   "h0": 10239.999888,
+   "spacing": 0.9999999984,
+   "nsamp": 2048
+  },
+  {
+   "phase": 1,
+   "serial": 9,
+   "n": 2048,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 257.333331,
+   "h0": 12287.999856,
+   "spacing": 0.9999999984,
+   "nsamp": 2048
+  },
+  {
+   "phase": 1,
+   "serial": 10,
+   "n": 2048,
+   "sr": 48000.0,
+   "overlap": 1,
+   "host_ms": 299.999997,
+   "h0": 14335.999824000002,
+   "spacing": 0.9999999984,
+   "nsamp": 2048
+  }
+ ]
+}

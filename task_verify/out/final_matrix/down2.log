@@ -1,0 +1,7 @@
+pd 0.57.0
+bonk version 1.5
+fiddle version 1.1 TEST4
+pd~ version 0.54
+pique 0.1 for PD version 23
+rebuild block~ -> 1024 1 ud=0.25 off=0 at tick 100 (host 133.333 ms)
+tap records: 249 -> task_verify/out/final_matrix/down2_taps.csv

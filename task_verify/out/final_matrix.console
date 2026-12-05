@@ -1,0 +1,44 @@
+== building libpd ==
+== generating patches ==
+== building probe ==
+== run normal (cmp_normal.pd rebuild 128,1,1,0) ==
+== task_verify/out/final_matrix/normal
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=8960 outside_ref=0 MAX abs err = 5.76e-05
+repeated coverage: host points with >=2 windows=0 pairs=0 max intra-host disagreement=0
+== run ovl256_o4 (cmp_ovl256_o4.pd rebuild 512,4,1,0) ==
+== task_verify/out/final_matrix/ovl256_o4
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=60675 outside_ref=765 MAX abs err = 0.996527
+repeated coverage: host points with >=2 windows=15552 pairs=90688 max intra-host disagreement=0.996528
+== run ovl512_o4 (cmp_ovl512_o4.pd rebuild 1024,4,1,0) ==
+== task_verify/out/final_matrix/ovl512_o4
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=59907 outside_ref=1533 MAX abs err = 0.996527
+repeated coverage: host points with >=2 windows=15744 pairs=89216 max intra-host disagreement=0.996528
+== run ovl1024_o4 (cmp_ovl1024_o4.pd rebuild 512,4,1,0) ==
+== task_verify/out/final_matrix/ovl1024_o4
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=60675 outside_ref=765 MAX abs err = 0.996527
+repeated coverage: host points with >=2 windows=15360 pairs=92288 max intra-host disagreement=0.6
+== run ovl1024_o2 (cmp_ovl1024_o2.pd rebuild 1024,4,1,0) ==
+== task_verify/out/final_matrix/ovl1024_o2
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=47619 outside_ref=1533 MAX abs err = 0.996527
+repeated coverage: host points with >=2 windows=15360 pairs=59136 max intra-host disagreement=0.6
+== run blk1024_o1 (cmp_blk1024_o1.pd rebuild 2048,1,1,0) ==
+== task_verify/out/final_matrix/blk1024_o1
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=14337 outside_ref=1023 MAX abs err = 0.996527
+repeated coverage: host points with >=2 windows=0 pairs=0 max intra-host disagreement=0
+== run up2 (cmp_up2.pd rebuild 1024,1,4,0) ==
+== task_verify/out/final_matrix/up2
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=49152 outside_ref=0 MAX abs err = 0.996528
+repeated coverage: host points with >=2 windows=15359 pairs=62460 max intra-host disagreement=0.6
+== run down2 (cmp_down2.pd rebuild 1024,1,0.25,0) ==
+== task_verify/out/final_matrix/down2
+tapA vs dac ch0 max err = 0.000e+00 over 15360 samples
+B vs A: compared=8961 outside_ref=255 MAX abs err = 0.996527
+repeated coverage: host points with >=2 windows=0 pairs=0 max intra-host disagreement=0
+MATRIX DONE -> task_verify/out/final_matrix

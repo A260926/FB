@@ -1,0 +1,16 @@
+stage: start
+pd 0.57.0
+bonk version 1.5
+fiddle version 1.1 TEST4
+pd~ version 0.54
+pique 0.1 for PD version 23
+stage: libpd_init ok
+stage: init_audio rc=0 block=64
+stage: openfile -> 0x10373ba90
+stage: dsp msg rc=0
+stage: sent float
+stage: process 0 rc=0 out0=0.250000
+stage: process 1 rc=0 out0=0.250000
+stage: process 2 rc=0 out0=0.250000
+stage: process 3 rc=0 out0=0.250000
+stage: done
