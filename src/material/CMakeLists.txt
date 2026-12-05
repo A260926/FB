@@ -30,4 +30,5 @@ target_sources(libyafaray4
 		material_light.cc
 		material_mirror.cc
 		material_null.cc
+		material_smith_conductor.cc
 )

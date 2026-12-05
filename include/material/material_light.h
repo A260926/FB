@@ -49,6 +49,7 @@ class LightMaterial final : public Material
 		static std::string printMeta(const std::vector<std::string> &excluded_params) { return class_meta::print<Params>(excluded_params); }
 		[[nodiscard]] ParamMap getAsParamMap(bool only_non_default) const override;
 		LightMaterial(Logger &logger, ParamResult &param_result, const ParamMap &param_map, const Items<Material> &materials);
+		[[nodiscard]] bool isSmithWalkCompatible() const override { return true; }
 
 	private:
 		[[nodiscard]] Type type() const override { return Type::Light; }

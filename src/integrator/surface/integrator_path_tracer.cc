@@ -30,6 +30,12 @@
 #include "integrator/volume/integrator_volume.h"
 #include "render/imagefilm.h"
 #include "render/render_monitor.h"
+#include "render/render_control.h"
+#include "material/material_smith_conductor.h"
+#include "material/material_shiny_diffuse.h"
+#include "material/material_light.h"
+#include "scene/scene.h"
+#include <algorithm>
 
 namespace yafaray {
 
@@ -43,6 +49,7 @@ std::map<std::string, const ParamMeta *> PathIntegrator::Params::getParamMetaMap
 	PARAM_META(russian_roulette_min_bounces_);
 	PARAM_META(no_recursive_);
 	PARAM_META(caustic_type_);
+	PARAM_META(smith_walk_);
 	return param_meta_map;
 }
 
@@ -53,6 +60,7 @@ PathIntegrator::Params::Params(ParamResult &param_result, const ParamMap &param_
 	PARAM_LOAD(russian_roulette_min_bounces_);
 	PARAM_LOAD(no_recursive_);
 	PARAM_ENUM_LOAD(caustic_type_);
+	PARAM_LOAD(smith_walk_);
 }
 
 ParamMap PathIntegrator::getAsParamMap(bool only_non_default) const
@@ -64,6 +72,7 @@ ParamMap PathIntegrator::getAsParamMap(bool only_non_default) const
 	PARAM_SAVE(russian_roulette_min_bounces_);
 	PARAM_SAVE(no_recursive_);
 	PARAM_ENUM_SAVE(caustic_type_);
+	PARAM_SAVE(smith_walk_);
 	return param_map;
 }
 
@@ -83,12 +92,53 @@ PathIntegrator::PathIntegrator(Logger &logger, ParamResult &param_result, const 
 bool PathIntegrator::preprocess(RenderMonitor &render_monitor, const RenderControl &render_control, const Scene &scene)
 {
 	bool success = SurfaceIntegrator::preprocess(render_monitor, render_control, scene);
+	render_control_ = &render_control;
 	std::stringstream set;
 
 	render_monitor.addTimerEvent("prepass");
 	render_monitor.startTimer("prepass");
 
 	set << "Path Tracing  ";
+
+	if(params_.smith_walk_)
+	{
+		// Explicit Smith random-walk mode has a deliberately restricted, explicitly validated configuration.
+		set << "smith_walk=true ";
+		if(MonteCarloIntegrator::params_.transparent_shadows_)
+		{
+			logger_.logError(getName(), ": smith_walk mode does not support transparent shadows.");
+			success = false;
+		}
+		if(params_.caustic_type_.has(CausticType::Photon))
+		{
+			logger_.logError(getName(), ": smith_walk mode does not support photon maps.");
+			success = false;
+		}
+		if(vol_integrator_)
+		{
+			logger_.logError(getName(), ": smith_walk mode does not support volume integrators or participating media.");
+			success = false;
+		}
+		for(const auto &[material, material_name, material_enabled] : scene.getMaterials())
+		{
+			if(!material || !material_enabled) continue;
+			if(material->getVolumeHandler(false) || material->getVolumeHandler(true))
+			{
+				logger_.logError(getName(), ": smith_walk mode does not support materials with volumetric handlers (material '", material_name, "').");
+				success = false;
+			}
+			if(!material->isSmithWalkCompatible())
+			{
+				logger_.logError(getName(), ": smith_walk mode only supports smith_conductor, pure diffuse shinydiffusemat and light materials. Material '", material_name, "' is not supported.");
+				success = false;
+			}
+		}
+		if(!success)
+		{
+			logger_.logError(getName(), ": smith_walk preprocessing failed because of an unsupported scene configuration. The render will not start.");
+			const_cast<RenderControl &>(render_control).setCanceled();
+		}
+	}
 
 	if(MonteCarloIntegrator::params_.transparent_shadows_)
 	{
@@ -97,7 +147,7 @@ bool PathIntegrator::preprocess(RenderMonitor &render_monitor, const RenderContr
 	set << "RayDepth=" << MonteCarloIntegrator::params_.r_depth_ << " npaths=" << params_.path_samples_ << " bounces=" << params_.bounces_ << " min_bounces=" << params_.russian_roulette_min_bounces_ << " ";
 
 
-	if(params_.caustic_type_.has(CausticType::Photon))
+	if(params_.caustic_type_.has(CausticType::Photon) && !params_.smith_walk_)
 	{
 		success = success && createCausticMap(render_monitor, render_control);
 	}
@@ -137,6 +187,7 @@ bool PathIntegrator::preprocess(RenderMonitor &render_monitor, const RenderContr
 
 std::pair<Rgb, float> PathIntegrator::integrate(Ray &ray, RandomGenerator &random_generator, std::vector<int> &correlative_sample_number, ColorLayers *color_layers, int ray_level, bool chromatic_enabled, float wavelength, int additional_depth, const RayDivision &ray_division, const PixelSamplingData &pixel_sampling_data)
 {
+	if(params_.smith_walk_) return integrateSmithWalk(ray, random_generator, color_layers);
 	static int calls = 0;
 	++calls;
 	Rgb col {0.f};
@@ -310,6 +361,114 @@ std::pair<Rgb, float> PathIntegrator::integrate(Ray &ray, RandomGenerator &rando
 	{
 		applyVolumetricEffects(col, alpha, color_layers, ray, random_generator, *vol_integrator_, MonteCarloIntegrator::params_.transparent_background_);
 	}
+	return {std::move(col), alpha};
+}
+
+std::pair<Rgb, float> PathIntegrator::integrateSmithWalk(Ray &ray, RandomGenerator &random_generator, ColorLayers *color_layers)
+{
+	Rgb col{0.f};
+	float alpha = 1.f;
+
+	auto [sp, tmax] = accelerator_->intersect(ray, image_film_->getCamera());
+	ray.tmax_ = tmax;
+	if(!sp)
+	{
+		// No hit: the camera ray escapes to the (constant) background, same data path as the legacy mode.
+		std::tie(col, alpha) = background(ray, color_layers, MonteCarloIntegrator::params_.transparent_background_, MonteCarloIntegrator::params_.transparent_background_refraction_, background_, 0);
+		return {std::move(col), alpha};
+	}
+
+	const Vec3f first_wo{-ray.dir_};
+	// Emission of the surface directly hit by the camera ray is always visible.
+	if(sp->mat_data_->bsdf_flags_.has(BsdfFlags::Emit)) col += sp->emit(first_wo);
+
+	Rgb throughput{1.f};
+	std::unique_ptr<const SurfacePoint> hit{std::move(sp)};
+	Vec3f wo{first_wo};
+
+	// One un-split macro path. bounces counts real surface events only; internal Smith micro
+	// collisions are never counted here. No NEE, no photon maps, no legacy specular recursion.
+	for(int depth = 0; depth < params_.bounces_; ++depth)
+	{
+		if(render_control_ && render_control_->canceled()) return {std::move(col), alpha};
+		const Material *material = hit->getMaterial();
+		Vec3f next_dir;
+		Rgb full_weight{0.f};
+
+		if(const auto *smith_material = dynamic_cast<const SmithConductorMaterial *>(material))
+		{
+			// The single caller sample stream: variable (0,1) draws, no global/shared RNG.
+			smith_walk::SmithFunctionRng rng{[&random_generator]()
+			{
+				float value = static_cast<float>(random_generator());
+				if(!(value > 0.f)) value = std::numeric_limits<float>::min();
+				else if(value >= 1.f) value = 1.f - std::numeric_limits<float>::epsilon();
+				return value;
+			}};
+			const auto walk_result = smith_material->sampleSmithWalk(*hit, wo, rng, nullptr);
+			if(walk_result.status_ == smith_walk::SmithWalkStatus::BudgetExceeded)
+			{
+				// Explicit failure: log once, cancel the RenderControl and stop this render.
+				// It is never turned into a black sample and the path is not re-drawn.
+				bool expected = false;
+				if(smith_budget_failed_.compare_exchange_strong(expected, true))
+				{
+					logger_.logError(getName(), ": smith_conductor micro path exceeded max_internal_events=",
+							smith_material->getSmithParams().max_internal_events_, " after ", walk_result.micro_events_,
+							" real micro collisions. Rendering cancelled.");
+				}
+				if(render_control_) const_cast<RenderControl *>(render_control_)->setCanceled();
+				return {std::move(col), alpha};
+			}
+			if(walk_result.status_ != smith_walk::SmithWalkStatus::Escaped)
+			{
+				// Compensated Russian roulette absorbed the path: the remaining transport energy is lost.
+				return {std::move(col), alpha};
+			}
+			next_dir = walk_result.escaped_dir_;
+			// FULL weight of the whole hidden micro-path; the integrator multiplies it exactly once.
+			full_weight = walk_result.transport_weight_;
+		}
+		else
+		{
+			// Pure diffuse shinydiffusemat uses the same macro continuation, multiplying its albedo.
+			Sample sample{static_cast<float>(random_generator()), static_cast<float>(random_generator()), BsdfFlags::All};
+			float sample_weight = 0.f;
+			const Rgb bsdf_color = hit->sample(wo, next_dir, sample, sample_weight, true, 0.f, image_film_->getCamera());
+			if(sample.pdf_ <= 0.f || bsdf_color.isBlack()) return {std::move(col), alpha};
+			full_weight = bsdf_color * sample_weight; // Lambertian: cosine/pdf cancellation leaves the albedo
+		}
+
+		throughput *= full_weight;
+
+		Ray next_ray;
+		next_ray.from_ = hit->p_;
+		next_ray.dir_ = next_dir;
+		next_ray.tmin_ = ray_min_dist_;
+		next_ray.tmax_ = -1.f;
+		next_ray.time_ = ray.time_;
+		auto [next_hit, next_tmax] = accelerator_->intersect(next_ray, image_film_->getCamera());
+		if(!next_hit)
+		{
+			// Escaped to the background through a real successor ray (layers are only tracked for camera misses).
+			Rgb background_color{0.f};
+			float background_alpha = 1.f;
+			std::tie(background_color, background_alpha) = background(next_ray, nullptr, MonteCarloIntegrator::params_.transparent_background_, MonteCarloIntegrator::params_.transparent_background_refraction_, background_, depth + 1);
+			col += throughput * background_color;
+			alpha = std::max(alpha, background_alpha);
+			return {std::move(col), alpha};
+		}
+		hit = std::move(next_hit);
+		wo = -next_ray.dir_;
+		// Emissive surface reached through a real successor ray: the original emitted radiance.
+		if(hit->mat_data_->bsdf_flags_.has(BsdfFlags::Emit))
+		{
+			col += throughput * hit->emit(wo);
+			return {std::move(col), alpha};
+		}
+	}
+
+	// Macro depth exhausted: no further scattering; emission gathered so far stays.
 	return {std::move(col), alpha};
 }
 

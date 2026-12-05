@@ -21,7 +21,7 @@ rm -f .task-build/demo-output/smith.ppm .task-build/demo-output/smith.csv
 .task-build/demo .task-build/demo-output
 test -s .task-build/demo-output/smith.ppm
 test -s .task-build/demo-output/smith.csv
-  output_log=$(mktemp)
+  output_log=$(mktemp 2>/dev/null || mktemp ./.task-build/task-support.XXXXXX)
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

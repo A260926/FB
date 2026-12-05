@@ -21,8 +21,11 @@
 #define LIBYAFARAY_INTEGRATOR_PATH_TRACER_H
 
 #include "integrator_photon_caustic.h"
+#include <atomic>
 
 namespace yafaray {
+
+class RenderControl;
 
 class PathIntegrator final : public CausticPhotonIntegrator
 {
@@ -57,9 +60,15 @@ class PathIntegrator final : public CausticPhotonIntegrator
 			PARAM_DECL(int, russian_roulette_min_bounces_, 0, "russian_roulette_min_bounces", "Minimum number of bounces where russian roulette is not applied. Afterwards russian roulette will be used until the maximum selected bounces. If min_bounces >= max_bounces, then no russian roulette takes place");
 			PARAM_DECL(bool, no_recursive_, false, "no_recursive", "");
 			PARAM_ENUM_DECL(CausticType , caustic_type_, CausticType::Path, "caustic_type", "");
+			PARAM_DECL(bool, smith_walk_, false, "smith_walk", "Explicit continuous Smith/GGX random-walk mode: light is gathered only through real successor rays hitting emissive geometry or escaping to the background. No NEE, photon maps or legacy specular recursive splits. Unsupported scene configurations fail preprocessing explicitly");
 		} params_;
 		bool preprocess(RenderMonitor &render_monitor, const RenderControl &render_control, const Scene &scene) override;
 		std::pair<Rgb, float> integrate(Ray &ray, RandomGenerator &random_generator, std::vector<int> &correlative_sample_number, ColorLayers *color_layers, int ray_level, bool chromatic_enabled, float wavelength, int additional_depth, const RayDivision &ray_division, const PixelSamplingData &pixel_sampling_data) override;
+		//! Explicit smith_walk transport: one un-split macro path, full-weight micro walks, light only from real hits/background.
+		std::pair<Rgb, float> integrateSmithWalk(Ray &ray, RandomGenerator &random_generator, ColorLayers *color_layers);
+
+		const RenderControl *render_control_ = nullptr; //!< used to cancel the render when a Smith walk exhausts its event budget
+		std::atomic<bool> smith_budget_failed_{false};  //!< latches the first budget failure so the Error is logged once
 };
 
 } //namespace yafaray

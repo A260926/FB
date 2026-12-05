@@ -109,6 +109,17 @@ class Material
 			most materials unless there's a less expensive way or smarter scattering approach */
 		virtual bool scatterPhoton(const MaterialData *mat_data, const SurfacePoint &sp, const Vec3f &wi, Vec3f &wo, PSample &s, bool chromatic, float wavelength, const Camera *camera) const;
 
+		/*! Capability check for the PathIntegrator explicit smith_walk mode.
+			Only the SmithConductorMaterial (continuous Smith/GGX random walk) returns true.
+			Incompatible entry points such as direct lighting must check this instead of silently going black. */
+		virtual bool supportsSmithWalk() const { return false; }
+
+		/*! Compatibility check for the restricted PathIntegrator smith_walk scene configuration.
+			The mode only supports smith_conductor, pure diffuse shinydiffusemat and light materials,
+			without volumes, transparency, translucency or mirror components. Preprocessing fails on
+			anything else rather than silently rendering black. */
+		virtual bool isSmithWalkCompatible() const { return false; }
+
 		virtual float getMatIor() const { return 1.5f; }
 		virtual Rgb getDiffuseColor(const NodeTreeData &node_tree_data) const { return Rgb{0.f}; }
 		virtual Rgb getGlossyColor(const NodeTreeData &node_tree_data) const { return Rgb{0.f}; }
@@ -152,7 +163,7 @@ class Material
 		struct Type : public Enum<Type>
 		{
 			using Enum::Enum;
-			enum : ValueType_t { None, Blend, CoatedGlossy, Glass, Mirror, Null, Glossy, RoughGlass, ShinyDiffuse, Light, Mask };
+			enum : ValueType_t { None, Blend, CoatedGlossy, Glass, Mirror, Null, Glossy, RoughGlass, ShinyDiffuse, Light, Mask, SmithConductor };
 			inline static const EnumMap<ValueType_t> map_{{
 					{"blend_mat", Blend, ""},
 					{"coated_glossy", CoatedGlossy, ""},
@@ -164,6 +175,7 @@ class Material
 					{"shinydiffusemat", ShinyDiffuse, ""},
 					{"light_mat", Light, ""},
 					{"mask_mat", Mask, ""},
+					{"smith_conductor", SmithConductor, ""},
 				}};
 		};
 		const struct Params

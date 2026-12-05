@@ -58,6 +58,7 @@ class ShinyDiffuseMaterial final : public NodeMaterial
 		static std::string printMeta(const std::vector<std::string> &excluded_params) { return class_meta::print<Params>(excluded_params); }
 		[[nodiscard]] ParamMap getAsParamMap(bool only_non_default) const override;
 		ShinyDiffuseMaterial(Logger &logger, ParamResult &param_result, const ParamMap &param_map, const Items <Material> &materials);
+		[[nodiscard]] bool isSmithWalkCompatible() const override { return is_diffuse_ && !is_transparent_ && !is_translucent_ && !is_mirror_; }
 
 	private:
 		[[nodiscard]] Type type() const override { return Type::ShinyDiffuse; }
