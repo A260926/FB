@@ -31,6 +31,7 @@ export interface VListProps<T = unknown>
       | "onScrollEnd"
       | "onResize"
       | "keepMounted"
+      | "tabNavigation"
     >,
     ViewportComponentAttributes {}
 
@@ -47,6 +48,7 @@ export const VList = /*#__PURE__*/ forwardRef<VListHandle, VListProps>(
       shift,
       horizontal,
       keepMounted,
+      tabNavigation,
       cache,
       ssrCount,
       item,
@@ -78,6 +80,7 @@ export const VList = /*#__PURE__*/ forwardRef<VListHandle, VListProps>(
           shift={shift}
           horizontal={horizontal}
           keepMounted={keepMounted}
+          tabNavigation={tabNavigation}
           cache={cache}
           ssrCount={ssrCount}
           item={item}

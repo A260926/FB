@@ -19,6 +19,8 @@ interface ListItemProps {
   _as: "div" | CustomItemComponent;
   _isHorizontal: boolean;
   _isSSR: boolean | undefined;
+  _onRowMount?: ((el: HTMLElement, index: number) => void) | undefined;
+  _onRowUnmount?: ((el: HTMLElement) => void) | undefined;
 }
 
 /**
@@ -34,11 +36,22 @@ export const ListItem = /*#__PURE__*/ memo(
     _as: Element,
     _isHorizontal: isHorizontal,
     _isSSR: isSSR,
+    _onRowMount,
+    _onRowUnmount,
   }: ListItemProps): ReactElement => {
     const ref = useRef<HTMLDivElement>(null);
 
     // The index may be changed if elements are inserted to or removed from the start of props.children
     useIsomorphicLayoutEffect(() => resizer(ref.current!, index), [index]);
+
+    useIsomorphicLayoutEffect(() => {
+      if (!_onRowMount) {
+        return;
+      }
+      const el = ref.current!;
+      _onRowMount(el, index);
+      return () => _onRowUnmount && _onRowUnmount(el);
+    }, [index, _onRowMount, _onRowUnmount]);
 
     const style = useMemo((): CSSProperties => {
       const style: CSSProperties = {

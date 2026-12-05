@@ -8,6 +8,7 @@ import {
   type RefObject,
   useReducer,
   type Ref,
+  useMemo,
 } from "react";
 import {
   UPDATE_SCROLL_EVENT,
@@ -35,7 +36,12 @@ import { useChildren } from "./useChildren.js";
 import {
   type CustomContainerComponent,
   type CustomItemComponent,
+  type TabNavigationConfig,
 } from "./types.js";
+import {
+  createTabNavigationController,
+  type TabNavigationController,
+} from "./tabNavigation.js";
 
 /**
  * Methods of {@link Virtualizer}.
@@ -131,6 +137,15 @@ export interface VirtualizerProps<T = unknown> {
    */
   keepMounted?: readonly number[];
   /**
+   * Enable logical Tab/Shift+Tab navigation across the rows of the list.
+   *
+   * While a row has another focusable control in the tab direction, the browser's default behavior is kept. When Tab leaves the last focusable control of a row (or Shift+Tab leaves the first), the list scrolls to the next (or previous) available row and, once that row is actually mounted, hands the focus to its first (or last) focusable control.
+   *
+   * **Enabled only for vertical lists, normal DOM in the same document, and controls with no `tabindex` or `tabindex="0"`.** Positive tabindex, Shadow DOM, and nested virtualizers are not supported.
+   * @defaultValue false
+   */
+  tabNavigation?: TabNavigationConfig;
+  /**
    * You can restore cache by passing a {@link CacheSnapshot} on mount. This is useful when you want to restore scroll position after navigation. The snapshot can be obtained from {@link VirtualizerHandle.cache}.
    *
    * **The length of items should be the same as when you take the snapshot, otherwise restoration may not work as expected.**
@@ -189,6 +204,7 @@ export const Virtualizer = /*#__PURE__*/ forwardRef<
       shift,
       horizontal: horizontalProp,
       keepMounted,
+      tabNavigation,
       cache,
       startMargin = 0,
       ssrCount,
@@ -230,6 +246,44 @@ export const Virtualizer = /*#__PURE__*/ forwardRef<
       ];
     });
 
+    // Tab navigation has to read the latest render's logical order, while the
+    // document listeners are registered only once. Only vertical lists are
+    // supported.
+    const tabIsEnabled = !!tabNavigation && !horizontalProp;
+    const tabIsEnabledRef = useLatestRef(tabIsEnabled);
+    const tabIsRowEnabled =
+      typeof tabNavigation === "object" && tabNavigation.isRowEnabled;
+    const tabIsRowEnabledRef = useLatestRef(
+      (index: number) => (tabIsRowEnabled && tabIsRowEnabled(index)) ?? true,
+    );
+    const tabGetKeyRef = useRef<(index: number) => React.Key>(() => "");
+    // Current synchronously during render, because `$getKeepIndexes()` below
+    // is called before the layout effects update the other refs.
+    const tabCountRef = useRef(count);
+    tabCountRef.current = count;
+    const tabRerenderRef = useRef<(() => void) | null>(null);
+    const tabControllerRef = useRef<TabNavigationController | null>(null);
+    if (!tabControllerRef.current) {
+      tabControllerRef.current = createTabNavigationController({
+        getContainer: () => containerRef.current,
+        getListContainer: () =>
+          horizontalProp
+            ? containerRef.current
+            : (containerRef.current?.parentElement ?? null),
+        getCount: () => tabCountRef.current,
+        getKey: (index) =>
+          index >= 0 && index < tabCountRef.current
+            ? tabGetKeyRef.current(index)
+            : "",
+        getEnabled: () => tabIsEnabledRef.current,
+        getIsRowEnabled: () => tabIsRowEnabledRef.current || (() => true),
+        requestRender: () => tabRerenderRef.current?.(),
+        scrollToIndex: (index) =>
+          driver.$scroll(index, { align: "nearest" }) as void,
+      });
+    }
+    const tabController = tabControllerRef.current;
+
     // The elements length and cached items length are different just after element is added/removed.
     store.$update(ACTION_ITEMS_LENGTH_CHANGE, count, shift);
     store.$update(ACTION_START_OFFSET_CHANGE, startMargin);
@@ -239,6 +293,11 @@ export const Virtualizer = /*#__PURE__*/ forwardRef<
       undefined,
       store.$getStateVersion,
     );
+    // A separate version for the extra rows kept mounted by tab navigation
+    // (the current focus row and the last pending handoff target).
+    const [tabVersion, tabRerender] = useReducer((v: number) => v + 1, 0);
+    void tabVersion;
+    tabRerenderRef.current = tabRerender;
 
     const isScrolling = store.$isScrolling();
     const totalSize = store.$getTotalSize();
@@ -293,6 +352,47 @@ export const Virtualizer = /*#__PURE__*/ forwardRef<
       driver.$effect();
     }, [stateVersion]);
 
+    tabGetKeyRef.current = (index) => getKey(renderElement(index), index);
+
+    const tabKeepIndexes = tabController
+      ? tabController.$getKeepIndexes()
+      : undefined;
+    const tabIsActive = !!(tabController && tabIsEnabled);
+    useIsomorphicLayoutEffect(() => {
+      if (!tabIsActive) {
+        return;
+      }
+      tabController!.$observe();
+      return () => tabController!.$dispose();
+    }, [tabIsActive]);
+
+    // The logical order may have changed in many ways (insertion, deletion,
+    // reordering), all of which have to be reconciled against the tracked keys.
+    useIsomorphicLayoutEffect(() => {
+      tabController && tabController.$onItemsChange();
+    });
+    useIsomorphicLayoutEffect(() => {
+      tabController && tabController.$onEnabledChange();
+    }, [tabIsEnabled]);
+
+    const tabOnRowMount = useMemo(() => {
+      if (!tabController) {
+        return undefined;
+      }
+      return (el: HTMLElement, index: number) =>
+        tabController.$onRowMount(
+          el,
+          getKey(renderElement(index), index),
+          index,
+        );
+    }, [tabController, renderElement]);
+    const tabOnRowUnmount = useMemo(() => {
+      if (!tabController) {
+        return undefined;
+      }
+      return (el: HTMLElement) => tabController.$onRowUnmount(el);
+    }, [tabController]);
+
     useImperativeHandle(ref, () => {
       return {
         get cache() {
@@ -321,6 +421,11 @@ export const Virtualizer = /*#__PURE__*/ forwardRef<
     }, []);
 
     const indexes: number[] = [];
+    const addIndex = (index: number) => {
+      if (index >= 0 && index < count && !indexes.includes(index)) {
+        indexes.push(index);
+      }
+    };
     if (keepMounted) {
       const mounted = new Set(keepMounted);
       for (let [i, j] = store.$getRange(bufferSize); i <= j; i++) {
@@ -328,12 +433,24 @@ export const Virtualizer = /*#__PURE__*/ forwardRef<
       }
       for (const index of sort([...mounted])) {
         if (index >= 0 && index < count) {
-          indexes.push(index);
+          addIndex(index);
         }
       }
     } else {
       for (let [i, j] = store.$getRange(bufferSize); i <= j; i++) {
-        indexes.push(i);
+        addIndex(i);
+      }
+    }
+    if (tabKeepIndexes) {
+      // Extra rows are only the current focus row and the pending handoff
+      // target, never the whole list.
+      for (const index of tabKeepIndexes) {
+        if (index >= 0 && index < count) {
+          addIndex(index);
+        }
+      }
+      if (indexes.length > 1) {
+        sort(indexes);
       }
     }
     for (const index of indexes) {
@@ -349,6 +466,8 @@ export const Virtualizer = /*#__PURE__*/ forwardRef<
           _children={e}
           _isHorizontal={isHorizontal}
           _isSSR={isSSR.current}
+          _onRowMount={tabOnRowMount}
+          _onRowUnmount={tabOnRowUnmount}
         />,
       );
     }
