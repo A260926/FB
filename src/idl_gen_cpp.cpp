@@ -3057,6 +3057,12 @@ class CppGenerator : public BaseGenerator {
     const auto native_name = NativeName(Name(struct_def), &struct_def, opts_);
     code_.SetValue("NATIVE_NAME", native_name);
     code_.SetValue("STRUCT_NAME", Name(struct_def));
+    // Fully qualified C++ name, used as the stable per-schema-type tag of a
+    // table verification proof so identical layouts of different schema
+    // tables never share a proof.
+    code_.SetValue(
+        "PROOF_CPP_NAME",
+        WrapInNameSpace(struct_def.defined_namespace, Name(struct_def)));
     code_ +=
         "struct {{STRUCT_NAME}} FLATBUFFERS_FINAL_CLASS"
         " : private ::flatbuffers::Table {";
@@ -3077,6 +3083,12 @@ class CppGenerator : public BaseGenerator {
     }
 
     GenFullyQualifiedNameGetter(struct_def, Name(struct_def));
+
+    // Stable identity of this schema table type for verification proofs.
+    code_ += "  static const void *ProofTypeId() {";
+    code_ += "    static const int proof_tag = 0;";
+    code_ += "    return &proof_tag;";
+    code_ += "  }";
 
     // Generate field id constants.
     if (!struct_def.fields.vec.empty()) {
@@ -3152,7 +3164,8 @@ class CppGenerator : public BaseGenerator {
     code_ +=
         "  bool Verify(::flatbuffers::VerifierTemplate<B> "
         "&verifier) const {";
-    code_ += "    return VerifyTableStart(verifier)\\";
+    code_ +=
+        "    return verifier.template BeginTable<{{PROOF_CPP_NAME}}>(this)\\";
     for (const auto& field : struct_def.fields.vec) {
       if (field->deprecated) {
         continue;

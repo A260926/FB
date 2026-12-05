@@ -1,0 +1,15 @@
+// Schemas for the table verification proof contract tests.
+namespace PShape;
+
+table Leaf {
+  id:int;
+}
+
+table Node {
+  value:int;
+  left:Node;
+  right:Node;
+  leaf:Leaf;
+}
+
+root_type Node;

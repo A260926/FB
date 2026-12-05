@@ -1,0 +1,30 @@
+// Nested flatbuffer domains for the table verification proof contract tests.
+// Inner and Twin have an identical wire layout but are distinct schema types.
+// Chain is self-referencing so a nested domain can itself span several table
+// depths.
+namespace PDom;
+
+table Inner {
+  x:int;
+}
+
+table Twin {
+  x:int;
+}
+
+table Chain {
+  v:int;
+  child:Chain;
+}
+
+table Wrap {
+  one:[ubyte] (nested_flatbuffer:"Inner");
+  two:[ubyte] (nested_flatbuffer:"Inner");
+  other:[ubyte] (nested_flatbuffer:"Twin");
+  p:[ubyte] (nested_flatbuffer:"Inner");
+  q:[ubyte] (nested_flatbuffer:"Inner");
+  deep:[ubyte] (nested_flatbuffer:"Chain");
+  deep2:[ubyte] (nested_flatbuffer:"Chain");
+}
+
+root_type Wrap;

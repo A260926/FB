@@ -1,0 +1,224 @@
+[
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/file_manager.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/file_manager.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/file_manager.cpp",
+  "output": "CMakeFiles/flatc.dir/src/file_manager.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/file_name_manager.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/file_name_manager.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/file_name_manager.cpp",
+  "output": "CMakeFiles/flatc.dir/src/file_name_manager.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_parser.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_parser.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_parser.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_parser.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_text.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_text.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_text.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_text.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/reflection.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/reflection.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/reflection.cpp",
+  "output": "CMakeFiles/flatc.dir/src/reflection.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/util.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/util.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/util.cpp",
+  "output": "CMakeFiles/flatc.dir/src/util.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_binary.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_binary.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_binary.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_binary.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_cpp.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_cpp.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_cpp.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_cpp.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_csharp.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_csharp.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_csharp.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_csharp.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_dart.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_dart.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_dart.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_dart.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_kotlin.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_kotlin.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_kotlin.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_kotlin.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_kotlin_kmp.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_kotlin_kmp.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_kotlin_kmp.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_kotlin_kmp.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_go.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_go.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_go.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_go.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_java.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_java.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_java.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_java.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_ts.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_ts.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_ts.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_ts.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_php.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_php.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_php.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_php.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_python.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_python.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_python.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_python.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_lobster.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_lobster.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_lobster.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_lobster.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_rust.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_rust.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_rust.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_rust.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_fbs.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_fbs.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_fbs.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_fbs.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_grpc.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_grpc.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_grpc.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_grpc.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_json_schema.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_json_schema.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_json_schema.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_json_schema.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/idl_gen_swift.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_swift.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/idl_gen_swift.cpp",
+  "output": "CMakeFiles/flatc.dir/src/idl_gen_swift.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/flatc.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/flatc.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/flatc.cpp",
+  "output": "CMakeFiles/flatc.dir/src/flatc.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/flatc_main.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/flatc_main.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/flatc_main.cpp",
+  "output": "CMakeFiles/flatc.dir/src/flatc_main.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/include/codegen/python.cc.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include/codegen/python.cc",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include/codegen/python.cc",
+  "output": "CMakeFiles/flatc.dir/include/codegen/python.cc.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/binary_annotator.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/binary_annotator.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/binary_annotator.cpp",
+  "output": "CMakeFiles/flatc.dir/src/binary_annotator.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/annotated_binary_text_gen.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/annotated_binary_text_gen.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/annotated_binary_text_gen.cpp",
+  "output": "CMakeFiles/flatc.dir/src/annotated_binary_text_gen.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/bfbs_gen_lua.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/bfbs_gen_lua.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/bfbs_gen_lua.cpp",
+  "output": "CMakeFiles/flatc.dir/src/bfbs_gen_lua.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/bfbs_gen_nim.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/bfbs_gen_nim.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/bfbs_gen_nim.cpp",
+  "output": "CMakeFiles/flatc.dir/src/bfbs_gen_nim.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/src/code_generators.cpp.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/code_generators.cpp",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/src/code_generators.cpp",
+  "output": "CMakeFiles/flatc.dir/src/code_generators.cpp.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/grpc/src/compiler/cpp_generator.cc.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/cpp_generator.cc",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/cpp_generator.cc",
+  "output": "CMakeFiles/flatc.dir/grpc/src/compiler/cpp_generator.cc.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/grpc/src/compiler/go_generator.cc.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/go_generator.cc",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/go_generator.cc",
+  "output": "CMakeFiles/flatc.dir/grpc/src/compiler/go_generator.cc.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/grpc/src/compiler/java_generator.cc.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/java_generator.cc",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/java_generator.cc",
+  "output": "CMakeFiles/flatc.dir/grpc/src/compiler/java_generator.cc.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/grpc/src/compiler/python_generator.cc.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/python_generator.cc",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/python_generator.cc",
+  "output": "CMakeFiles/flatc.dir/grpc/src/compiler/python_generator.cc.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/grpc/src/compiler/swift_generator.cc.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/swift_generator.cc",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/swift_generator.cc",
+  "output": "CMakeFiles/flatc.dir/grpc/src/compiler/swift_generator.cc.o"
+},
+{
+  "directory": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/.task-build/cmake",
+  "command": "/usr/bin/c++ -DFLATBUFFERS_LOCALE_INDEPENDENT=0 -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/include -I/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc -O3 -DNDEBUG -std=c++14 -Wall -pedantic -Wextra -Wno-unused-parameter -Wold-style-cast -fsigned-char -Wnon-virtual-dtor -Wnewline-eof -Wno-unknown-warning-option -Wmissing-declarations -Wzero-as-null-pointer-constant -Wimplicit-fallthrough -Wextra-semi -o CMakeFiles/flatc.dir/grpc/src/compiler/ts_generator.cc.o -c /Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/ts_generator.cc",
+  "file": "/Volumes/UserFBWorkspace/questions/FSE371B4C15F46U68518R12069FAC47930/attempts/20261205T160530782085Z/repo/grpc/src/compiler/ts_generator.cc",
+  "output": "CMakeFiles/flatc.dir/grpc/src/compiler/ts_generator.cc.o"
+}
+]

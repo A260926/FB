@@ -17,10 +17,56 @@
 #ifndef FLATBUFFERS_VERIFIER_H_
 #define FLATBUFFERS_VERIFIER_H_
 
+#include <unordered_map>
+#include <unordered_set>
+
 #include "flatbuffers/base.h"
 #include "flatbuffers/vector.h"
 
 namespace flatbuffers {
+
+// Kinds of verification failures reported when table verification proofs are
+// reused. See VerifierTemplate::GetVerificationReport().
+enum class VerificationError : uint8_t {
+  // The whole root buffer verified successfully.
+  none,
+  // A table was reached through a path deeper than Options::max_depth.
+  depth_limit,
+  // More distinct tables were expanded than Options::max_tables allows.
+  table_limit,
+  // Any structural or bounds check failed.
+  invalid_buffer,
+};
+
+// Result of a single root verification. Only populated when the verifier was
+// constructed with Options::reuse_tables enabled.
+//
+// Compatibility notes:
+//  * Options::reuse_tables defaults to false, so existing verifier callers,
+//    default budgets and the wire format are unchanged.
+//  * Generated headers produced before proof support keep working: their
+//    Verify() entries drive VerifyTableStart()/EndTable() directly and never
+//    produce or consume proofs, even when mixed with newer headers.
+//  * Proofs live only inside one root verification transaction (including any
+//    nested verifications). They are discarded when the root call returns,
+//    are never shared between Verifier instances or root calls, and the input
+//    buffer is never modified.
+//  * A proof is keyed by the byte domain (buffer origin and length), the
+//    schema table type and the table offset. Tables with identical layouts
+//    but different schema types, and tables inside different nested byte
+//    domains, never share a proof.
+struct VerificationReport {
+  VerificationError error = VerificationError::none;
+  // Number of tables whose whole reachable subgraph was actually expanded.
+  uoffset_t committed_tables = 0;
+  // Number of times a completed table proof was reused instead of expanding.
+  uoffset_t cache_hits = 0;
+  // Offset of the failing byte domain's start relative to the outermost
+  // buffer. Zero for the ordinary root domain.
+  size_t domain_offset = 0;
+  // Offset of the failing table (or checked location) inside its domain.
+  size_t offset = 0;
+};
 
 // Helper class to verify the integrity of a FlatBuffer
 template <bool TrackVerifierBufferSize>
@@ -39,12 +85,18 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
     size_t max_size = FLATBUFFERS_MAX_BUFFER_SIZE;
     // Use assertions to check for errors.
     bool assert = false;
+    // If true, generated Verify() entries participate in table verification
+    // proofs: a completed proof (reachable subgraph height plus checked byte
+    // coverage) is stored per buffer domain, schema table type and table
+    // offset, and shared references reuse it instead of re-expanding.
+    bool reuse_tables = false;
   };
 
   explicit VerifierTemplate(const uint8_t* const buf, const size_t buf_len,
                             const Options& opts)
       : buf_(buf), size_(buf_len), opts_(opts) {
     FLATBUFFERS_ASSERT(size_ < opts.max_size);
+    if (opts_.reuse_tables) OpenProofState(0);
   }
 
   // Deprecated API, please construct with VerifierTemplate::Options.
@@ -83,11 +135,19 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
         upper_bound_ = upper_bound;
       }
     }
-    return Check(elem_len < size_ && elem <= size_ - elem_len);
+    const bool ok = elem_len < size_ && elem <= size_ - elem_len;
+    if (!ok) {
+      RecordError(VerificationError::invalid_buffer, elem);
+    } else if (opts_.reuse_tables) {
+      AddCoverage(elem, elem_len);
+    }
+    return Check(ok);
   }
 
   bool VerifyAlignment(const size_t elem, const size_t align) const {
-    return Check((elem & (align - 1)) == 0 || !opts_.check_alignment);
+    const bool ok = (elem & (align - 1)) == 0 || !opts_.check_alignment;
+    if (!ok) RecordError(VerificationError::invalid_buffer, elem);
+    return Check(ok);
   }
 
   // Verify a range indicated by sizeof(T).
@@ -136,10 +196,16 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
   // Verify a pointer (may be NULL) to string.
   bool VerifyString(const String* const str) const {
     size_t end;
-    return !str || (VerifyVectorOrString<uoffset_t>(
-                        reinterpret_cast<const uint8_t*>(str), 1, &end) &&
-                    Verify(end, 1) &&           // Must have terminator
-                    Check(buf_[end] == '\0'));  // Terminating byte must be 0.
+    if (!str) return true;
+    if (!VerifyVectorOrString<uoffset_t>(
+            reinterpret_cast<const uint8_t*>(str), 1, &end))
+      return false;
+    if (!Verify(end, 1)) return false;  // Must have terminator
+    if (!Check(buf_[end] == '\0')) {    // Terminating byte must be 0.
+      RecordError(VerificationError::invalid_buffer, end);
+      return false;
+    }
+    return true;
   }
 
   // Common code between vectors and strings.
@@ -153,8 +219,10 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
     // be 0.
     const LenT size = ReadScalar<LenT>(vec);
     const auto max_elems = opts_.max_size / elem_size;
-    if (!Check(size < max_elems))
+    if (!Check(size < max_elems)) {
+      RecordError(VerificationError::invalid_buffer, vec_offset);
       return false;  // Protect against byte_size overflowing.
+    }
     const auto byte_size = sizeof(LenT) + elem_size * size;
     if (end) *end = vec_offset + byte_size;
     return Verify(vec_offset, byte_size);
@@ -191,37 +259,117 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
     const auto vtableo =
         tableo - static_cast<size_t>(ReadScalar<soffset_t>(table));
     // Check the vtable size field, then check vtable fits in its entirety.
-    if (!(VerifyComplexity() && Verify<voffset_t>(vtableo) &&
+    if (!(VerifyComplexity(tableo) && Verify<voffset_t>(vtableo) &&
           VerifyAlignment(ReadScalar<voffset_t>(buf_ + vtableo),
                           sizeof(voffset_t))))
       return false;
     const auto vsize = ReadScalar<voffset_t>(buf_ + vtableo);
-    return Check((vsize & 1) == 0) && Verify(vtableo, vsize);
+    if (!Check((vsize & 1) == 0)) {
+      RecordError(VerificationError::invalid_buffer, vtableo);
+      return false;
+    }
+    // Generated headers produced before proof support drive verification
+    // through this entry directly; keep a sentinel frame so EndTable() never
+    // pops a proof frame belonging to a newer table.
+    if (opts_.reuse_tables && state_) {
+      stack_.push_back(
+          Frame(ProofKey(buf_, size_, tableo, nullptr), 0, false, true));
+    }
+    return Verify(vtableo, vsize);
+  }
+
+  // Generated table Verify() entries call this instead of VerifyTableStart()
+  // so that a completed proof can be started, reused or committed. T is the
+  // schema table type; structurally identical tables of different types keep
+  // distinct proofs through T::ProofTypeId().
+  template <typename T>
+  bool BeginTable(const void* const table_ptr) {
+    const uint8_t* const table =
+        reinterpret_cast<const uint8_t*>(table_ptr);
+    if (!opts_.reuse_tables) {
+      return VerifyTableStart(table);
+    }
+
+    const auto tableo = static_cast<size_t>(table - buf_);
+    const ProofKey key(buf_, size_, tableo, T::ProofTypeId());
+
+    // Completed proof: reuse it, but every referencing path still has to obey
+    // max_depth. A hit never consumes a max_tables slot.
+    const auto completed = state_->completed.find(key);
+    if (completed != state_->completed.end()) {
+      if (static_cast<size_t>(depth_) + 1 > opts_.max_depth) {
+        RecordError(VerificationError::depth_limit, tableo);
+        return false;
+      }
+      ++state_->cache_hits;
+      ++depth_;
+      stack_.push_back(Frame(key, completed->second.height, true));
+      MergeCoverage(completed->second.coverage);
+      return true;
+    }
+
+    // A table still being expanded on the active stack is a reference cycle;
+    // builder-produced buffers can never form one.
+    if (state_->in_progress.count(key) != 0) {
+      RecordError(VerificationError::invalid_buffer, tableo);
+      return false;
+    }
+
+    // First visit: reserve depth and a table slot, then check the vtable.
+    if (static_cast<size_t>(depth_) + 1 > opts_.max_depth) {
+      RecordError(VerificationError::depth_limit, tableo);
+      return false;
+    }
+    if (table_counter() + 1 > opts_.max_tables) {
+      RecordError(VerificationError::table_limit, tableo);
+      return false;
+    }
+    if (!VerifyTableStructure(table))
+      return false;
+
+    ++depth_;
+    ++table_counter();
+    state_->in_progress.insert(key);
+    stack_.push_back(Frame(key, 1, false));
+    return true;
+  }
+
+  // Called at the end of a table to pop the depth count and, when proofs are
+  // enabled, commit the table's full reachable-subgraph proof.
+  bool EndTable() {
+    if (!opts_.reuse_tables || stack_.empty()) {
+      // Generated headers produced before proof support have no
+      // BeginTable()/frame pair, so they only balance the depth count.
+      depth_--;
+      return true;
+    }
+
+    Frame frame = std::move(stack_.back());
+    stack_.pop_back();
+    --depth_;
+
+    if (!frame.legacy && !frame.cached) {
+      state_->in_progress.erase(frame.key);
+      state_->completed.emplace(
+          frame.key, Proof(frame.height, std::move(frame.coverage)));
+      ++state_->committed_tables;
+    }
+
+    if (!stack_.empty()) {
+      Frame& parent = stack_.back();
+      if (frame.height + 1 > parent.height) {
+        parent.height = frame.height + 1;
+      }
+      MergeFrameCoverage(parent, frame.coverage);
+    }
+    return true;
   }
 
   template <typename T>
   bool VerifyBufferFromStart(const char* const identifier, const size_t start) {
-    // Buffers have to be of some size to be valid. The reason it is a runtime
-    // check instead of static_assert, is that nested flatbuffers go through
-    // this call and their size is determined at runtime.
-    if (!Check(size_ >= FLATBUFFERS_MIN_BUFFER_SIZE)) return false;
-
-    // If an identifier is provided, check that we have a buffer
-    if (identifier && !Check((size_ >= 2 * sizeof(flatbuffers::uoffset_t) &&
-                              BufferHasIdentifier(buf_ + start, identifier)))) {
-      return false;
-    }
-
-    // Call T::Verify, which must be in the generated code for this type.
-    const auto o = VerifyOffset<uoffset_t>(start);
-    if (!Check(o != 0)) return false;
-    if (!(reinterpret_cast<const T*>(buf_ + start + o)->Verify(*this))) {
-      return false;
-    }
-    if (TrackVerifierBufferSize) {
-      if (GetComputedSize() == 0) return false;
-    }
-    return true;
+    const bool owns = BeginRoot();
+    const bool ok = VerifyBufferImpl<T>(identifier, start);
+    return FinishRoot(owns, ok);
   }
 
   template <typename T, int&..., typename SizeT>
@@ -234,10 +382,25 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
     if (!buf) return true;
 
     // If there is a nested buffer, it must be greater than the min size.
-    if (!Check(buf->size() >= FLATBUFFERS_MIN_BUFFER_SIZE)) return false;
+    if (!Check(buf->size() >= FLATBUFFERS_MIN_BUFFER_SIZE)) {
+      RecordError(VerificationError::invalid_buffer,
+                  static_cast<size_t>(buf->data() - buf_));
+      return false;
+    }
 
+    if (!opts_.reuse_tables) {
+      VerifierTemplate<TrackVerifierBufferSize> nested_verifier(
+          buf->data(), buf->size(), opts_);
+      return nested_verifier.VerifyBuffer<T>(identifier);
+    }
+
+    // The nested domain shares this root's budget and transaction, but keeps
+    // its own bounds and identity: its domain starts where the byte vector's
+    // data lives inside the enclosing domain.
+    const auto nested_domain_abs =
+        domain_abs_ + static_cast<size_t>(buf->data() - buf_);
     VerifierTemplate<TrackVerifierBufferSize> nested_verifier(
-        buf->data(), buf->size(), opts_);
+        buf->data(), buf->size(), opts_, state_, nested_domain_abs, depth_);
     return nested_verifier.VerifyBuffer<T>(identifier);
   }
 
@@ -254,11 +417,17 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
 
   template <typename T, typename SizeT = uoffset_t>
   bool VerifySizePrefixedBuffer(const char* const identifier) {
-    return Verify<SizeT>(0U) &&
-           // Ensure the prefixed size is within the bounds of the provided
-           // length.
-           Check(ReadScalar<SizeT>(buf_) + sizeof(SizeT) <= size_) &&
-           VerifyBufferFromStart<T>(identifier, sizeof(SizeT));
+    const bool owns = BeginRoot();
+    bool ok = Verify<SizeT>(0U) &&
+              // Ensure the prefixed size is within the bounds of the provided
+              // length.
+              Check(ReadScalar<SizeT>(buf_) + sizeof(SizeT) <= size_);
+    if (!ok) {
+      RecordError(VerificationError::invalid_buffer, 0);
+      return FinishRoot(owns, false);
+    }
+    ok = VerifyBufferImpl<T>(identifier, sizeof(SizeT));
+    return FinishRoot(owns, ok);
   }
 
   template <typename OffsetT = uoffset_t, typename SOffsetT = soffset_t>
@@ -266,9 +435,15 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
     if (!Verify<OffsetT>(start)) return 0;
     const auto o = ReadScalar<OffsetT>(buf_ + start);
     // May not point to itself.
-    if (!Check(o != 0)) return 0;
+    if (!Check(o != 0)) {
+      RecordError(VerificationError::invalid_buffer, start);
+      return 0;
+    }
     // Can't wrap around larger than the max size.
-    if (!Check(static_cast<SOffsetT>(o) >= 0)) return 0;
+    if (!Check(static_cast<SOffsetT>(o) >= 0)) {
+      RecordError(VerificationError::invalid_buffer, start);
+      return 0;
+    }
     // Must be inside the buffer to create a pointer from it (pointer outside
     // buffer is UB).
     if (!Verify(start + o, 1)) return 0;
@@ -283,16 +458,22 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
   // Called at the start of a table to increase counters measuring data
   // structure depth and amount, and possibly bails out with false if limits set
   // by the constructor have been hit. Needs to be balanced with EndTable().
-  bool VerifyComplexity() {
+  bool VerifyComplexity(const size_t tableo = 0) {
     depth_++;
-    num_tables_++;
-    return Check(depth_ <= opts_.max_depth && num_tables_ <= opts_.max_tables);
-  }
-
-  // Called at the end of a table to pop the depth count.
-  bool EndTable() {
-    depth_--;
-    return true;
+    table_counter()++;
+    if (depth_ > opts_.max_depth) {
+      RecordError(VerificationError::depth_limit, tableo);
+      depth_--;
+      table_counter()--;
+      return false;
+    }
+    if (table_counter() > opts_.max_tables) {
+      RecordError(VerificationError::table_limit, tableo);
+      depth_--;
+      table_counter()--;
+      return false;
+    }
+    return Check(true);
   }
 
   // Returns the message size in bytes.
@@ -318,6 +499,10 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
     return 0;
   }
 
+  // Report for the most recent root verification. Defaulted while proofs are
+  // disabled or before any root call has happened.
+  VerificationReport GetVerificationReport() const { return report_; }
+
   std::vector<uint8_t>* GetFlexReuseTracker() { return flex_reuse_tracker_; }
 
   void SetFlexReuseTracker(std::vector<uint8_t>* const rt) {
@@ -325,6 +510,249 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
   }
 
  private:
+  struct Interval {
+    size_t begin;
+    size_t end;
+  };
+
+  // Identity of a table proof: the byte domain (origin pointer and length),
+  // the schema table type tag and the table offset inside that domain.
+  struct ProofKey {
+    const uint8_t* domain_base;
+    size_t domain_size;
+    size_t table_offset;
+    const void* type_tag;
+
+    ProofKey(const uint8_t* base, size_t len, size_t off, const void* tag)
+        : domain_base(base),
+          domain_size(len),
+          table_offset(off),
+          type_tag(tag) {}
+
+    bool operator==(const ProofKey& other) const {
+      return domain_base == other.domain_base &&
+             domain_size == other.domain_size &&
+             table_offset == other.table_offset &&
+             type_tag == other.type_tag;
+    }
+  };
+
+  struct ProofKeyHash {
+    size_t operator()(const ProofKey& key) const {
+      size_t h = std::hash<const uint8_t*>()(key.domain_base);
+      h ^= std::hash<size_t>()(key.domain_size) + 0x9e3779b9 + (h << 6) +
+           (h >> 2);
+      h ^= std::hash<size_t>()(key.table_offset) + 0x9e3779b9 + (h << 6) +
+           (h >> 2);
+      h ^= std::hash<const void*>()(key.type_tag) + 0x9e3779b9 + (h << 6) +
+           (h >> 2);
+      return h;
+    }
+  };
+
+  struct Proof {
+    // Max table height of the reachable subgraph (leaf == 1).
+    uoffset_t height;
+    // Checked byte ranges, domain-relative, kept as a disjoint union.
+    std::vector<Interval> coverage;
+
+    Proof(uoffset_t h, std::vector<Interval> cov)
+        : height(h), coverage(std::move(cov)) {}
+  };
+
+  struct Frame {
+    ProofKey key;
+    uoffset_t height;
+    bool cached;
+    // Tables from pre-proof generated headers do not produce proofs.
+    bool legacy;
+    std::vector<Interval> coverage;
+
+    Frame(const ProofKey& k, uoffset_t h, bool is_cached,
+          bool is_legacy = false)
+        : key(k), height(h), cached(is_cached), legacy(is_legacy) {}
+  };
+
+  struct ProofState {
+    std::unordered_map<ProofKey, Proof, ProofKeyHash> completed;
+    std::unordered_set<ProofKey, ProofKeyHash> in_progress;
+    uoffset_t num_tables = 0;
+    uoffset_t committed_tables = 0;
+    uoffset_t cache_hits = 0;
+    VerificationError first_error = VerificationError::none;
+    size_t error_domain = 0;
+    size_t error_offset = 0;
+  };
+
+  // Nested-domain constructor: shares the root transaction and budgets.
+  VerifierTemplate(const uint8_t* const buf, const size_t buf_len,
+                   const Options& opts,
+                   const std::shared_ptr<ProofState>& state,
+                   const size_t domain_abs, const uoffset_t parent_depth)
+      : buf_(buf),
+        size_(buf_len),
+        opts_(opts),
+        depth_(parent_depth),
+        state_(state),
+        domain_abs_(domain_abs),
+        nested_(true) {}
+
+  void OpenProofState(const size_t domain_abs) {
+    state_ = std::make_shared<ProofState>();
+    domain_abs_ = domain_abs;
+    depth_ = 0;
+    num_tables_ = 0;
+    upper_bound_ = 0;
+    stack_.clear();
+  }
+
+  // Opens a root transaction. Every root call starts from a fresh one, so no
+  // active stack, counters or coverage survive from a previous (failed) call.
+  // Nested verifiers do not own the transaction.
+  bool BeginRoot() {
+    if (nested_) return false;
+    if (!opts_.reuse_tables) {
+      depth_ = 0;
+      num_tables_ = 0;
+      upper_bound_ = 0;
+      report_ = VerificationReport();
+      return true;
+    }
+    OpenProofState(0);
+    return true;
+  }
+
+  // Publishes the report only on the outermost root call and drops every
+  // proof: proofs never persist across roots.
+  bool FinishRoot(const bool owns, const bool ok) {
+    if (!owns) return ok;
+    if (!opts_.reuse_tables) return ok;
+
+    if (ok) {
+      report_.error = VerificationError::none;
+      report_.committed_tables = state_->committed_tables;
+      report_.cache_hits = state_->cache_hits;
+      report_.domain_offset = 0;
+      report_.offset = 0;
+    } else {
+      report_.error = state_->first_error == VerificationError::none
+                          ? VerificationError::invalid_buffer
+                          : state_->first_error;
+      report_.committed_tables = 0;
+      report_.cache_hits = 0;
+      report_.domain_offset = state_->error_domain;
+      report_.offset = state_->error_offset;
+    }
+    // Discard the whole transaction; nothing is reusable afterwards.
+    state_.reset();
+    stack_.clear();
+    depth_ = 0;
+    num_tables_ = 0;
+    // upper_bound_ is intentionally retained for SizeVerifier callers that
+    // read GetComputedSize() after the root call; BeginRoot() resets it.
+    return ok;
+  }
+
+  template <typename T>
+  bool VerifyBufferImpl(const char* const identifier, const size_t start) {
+    // Buffers have to be of some size to be valid. The reason it is a runtime
+    // check instead of static_assert, is that nested flatbuffers go through
+    // this call and their size is determined at runtime.
+    if (!Check(size_ >= FLATBUFFERS_MIN_BUFFER_SIZE)) {
+      RecordError(VerificationError::invalid_buffer, start);
+      return false;
+    }
+
+    // If an identifier is provided, check that we have a buffer
+    if (identifier && !Check((size_ >= 2 * sizeof(flatbuffers::uoffset_t) &&
+                              BufferHasIdentifier(buf_ + start, identifier)))) {
+      RecordError(VerificationError::invalid_buffer, start);
+      return false;
+    }
+
+    // Call T::Verify, which must be in the generated code for this type.
+    const auto o = VerifyOffset<uoffset_t>(start);
+    if (!Check(o != 0)) {
+      RecordError(VerificationError::invalid_buffer, start);
+      return false;
+    }
+    if (!(reinterpret_cast<const T*>(buf_ + start + o)->Verify(*this)))
+      return false;
+    if (TrackVerifierBufferSize) {
+      if (GetComputedSize() == 0) return false;
+    }
+    return true;
+  }
+
+  void RecordError(const VerificationError error,
+                   const size_t domain_relative_offset) const {
+    if (!state_ ||
+        state_->first_error != VerificationError::none) {
+      return;
+    }
+    state_->first_error = error;
+    state_->error_domain = domain_abs_;
+    state_->error_offset = domain_relative_offset;
+  }
+
+  // Structural vtable checks without the complexity accounting, which the
+  // proof machinery handles itself in BeginTable().
+  FLATBUFFERS_SUPPRESS_UBSAN("unsigned-integer-overflow")
+  bool VerifyTableStructure(const uint8_t* const table) const {
+    const auto tableo = static_cast<size_t>(table - buf_);
+    if (!Verify<soffset_t>(tableo)) return false;
+    const auto vtableo =
+        tableo - static_cast<size_t>(ReadScalar<soffset_t>(table));
+    if (!(Verify<voffset_t>(vtableo) &&
+          VerifyAlignment(ReadScalar<voffset_t>(buf_ + vtableo),
+                          sizeof(voffset_t))))
+      return false;
+    const auto vsize = ReadScalar<voffset_t>(buf_ + vtableo);
+    if (!Check((vsize & 1) == 0)) {
+      RecordError(VerificationError::invalid_buffer, vtableo);
+      return false;
+    }
+    return Verify(vtableo, vsize);
+  }
+
+  static void MergeIntervalInto(std::vector<Interval>& ranges,
+                                const Interval& iv) {
+    if (iv.begin == iv.end) return;
+    for (auto& existing : ranges) {
+      if (iv.begin <= existing.end && existing.begin <= iv.end) {
+        // Overlapping or adjacent: extend in place.
+        if (iv.begin < existing.begin) existing.begin = iv.begin;
+        if (iv.end > existing.end) existing.end = iv.end;
+        return;
+      }
+    }
+    ranges.push_back(iv);
+  }
+
+  void AddCoverage(const size_t elem, const size_t elem_len) const {
+    if (!state_ || stack_.empty()) return;
+    MergeIntervalInto(stack_.back().coverage,
+                      Interval{elem, elem + elem_len});
+  }
+
+  void MergeCoverage(const std::vector<Interval>& ranges) {
+    for (const auto& iv : ranges) {
+      MergeIntervalInto(stack_.back().coverage, iv);
+      if (TrackVerifierBufferSize && iv.end > upper_bound_) {
+        upper_bound_ = iv.end;
+      }
+    }
+  }
+
+  static void MergeFrameCoverage(Frame& parent,
+                                 const std::vector<Interval>& ranges) {
+    for (const auto& iv : ranges) MergeIntervalInto(parent.coverage, iv);
+  }
+
+  uoffset_t& table_counter() {
+    return state_ ? state_->num_tables : num_tables_;
+  }
+
   const uint8_t* buf_;
   const size_t size_;
   const Options opts_;
@@ -334,6 +762,17 @@ class VerifierTemplate FLATBUFFERS_FINAL_CLASS {
   uoffset_t depth_ = 0;
   uoffset_t num_tables_ = 0;
   std::vector<uint8_t>* flex_reuse_tracker_ = nullptr;
+
+  // Proof support; null whenever reuse_tables is off or the root finished.
+  mutable std::shared_ptr<ProofState> state_;
+  // Frames of tables currently open on this verifier instance. Nested
+  // verifiers keep their own stack because coverage is domain-relative.
+  mutable std::vector<Frame> stack_;
+  // Start of this verifier's domain relative to the outermost buffer.
+  size_t domain_abs_ = 0;
+  // Nested verifiers share the transaction instead of owning it.
+  bool nested_ = false;
+  VerificationReport report_;
 };
 
 // Specialization for 64-bit offsets.
