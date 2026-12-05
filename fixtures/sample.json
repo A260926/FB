@@ -1,0 +1,15 @@
+{
+  "seamLength": 100,
+  "samplesA": [
+    0,
+    25,
+    100
+  ],
+  "samplesB": [
+    0,
+    50,
+    100
+  ],
+  "anchorDistance": 25,
+  "expectedBParameter": 0.25
+}

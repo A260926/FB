@@ -1,0 +1,7 @@
+{
+  "id": "case_61557d97",
+  "title": "制鞋楦面分片的接边对照",
+  "kind": "input-materials-only",
+  "mechanism": "曲面参数域裁片边界对应三维弧长，二维展开应变与缝边对位耦合，边界重采样不更换锚点身份",
+  "sample": "fixtures/sample.json"
+}
