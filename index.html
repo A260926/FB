@@ -1,1 +1,139 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lambda 演算工作台</title>
+<style>
+  :root {
+    --ink: #1d2129; --muted: #6b7280; --line: #d8dce3;
+    --accent: #165dff; --redex: #e8801a; --sel: #165dff; --bg: #f7f8fa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  button, select, input[type=text], input[type=number] {
+    font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink);
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { opacity: .9; }
+  #input-row { display: flex; gap: 8px; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); align-items: center; flex-wrap: wrap; }
+  #expr { flex: 1; min-width: 280px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  #parse-err { color: #c0392b; width: 100%; margin: 0; min-height: 1em; font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(380px, 1.6fr) minmax(260px, .9fr); gap: 10px; padding: 10px 16px; align-items: start; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  section h2 { font-size: 13px; color: var(--muted); margin: 0 0 6px; font-weight: 600; letter-spacing: .02em; }
+  #textview { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; line-height: 1.9; word-break: break-all; }
+  #textview span { border-radius: 3px; padding: 0 1px; }
+  #textview span.node { cursor: pointer; }
+  #textview span.hl { background: #e8f0ff; outline: 1px solid #b9ccf5; }
+  #textview span.sel { background: #d3e2ff; outline: 1px solid var(--sel); }
+  #textview span.redex { text-decoration: underline wavy var(--redex); }
+  #fvview .fv { display: inline-block; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; padding: 0 8px; margin: 2px 4px 2px 0; font-family: ui-monospace, monospace; }
+  #fvview .empty { color: var(--muted); }
+  #redexlist button { display: block; width: 100%; text-align: left; margin: 3px 0; font-family: ui-monospace, monospace; font-size: 13px; border-color: #f0c9a0; }
+  #redexlist button:hover { border-color: var(--redex); color: var(--redex); }
+  #info dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; }
+  #info dt { color: var(--muted); } #info dd { margin: 0; font-family: ui-monospace, monospace; word-break: break-all; }
+  #controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #controls .limit { width: 64px; }
+  #status-line { font-size: 13px; margin-top: 6px; min-height: 1.4em; }
+  #status-line.nf { color: #137333; } #status-line.paused { color: #b26a00; }
+  #tree-wrap { overflow: auto; max-height: 520px; }
+  #tree .edge { stroke: #b6bcc8; stroke-width: 1.2; fill: none; }
+  #tree circle { fill: #fff; stroke: #8a93a3; stroke-width: 1.4; cursor: pointer; }
+  #tree text { font-size: 12px; text-anchor: middle; dominant-baseline: central; pointer-events: none; font-family: ui-monospace, monospace; }
+  #tree g.redex circle { stroke: var(--redex); stroke-width: 2.4; fill: #fff4e8; }
+  #tree g.sel circle { stroke: var(--sel); stroke-width: 2.6; fill: #e8f0ff; }
+  #tree g.hl circle { stroke: var(--accent); }
+  #history ul { list-style: none; margin: 0; padding-left: 14px; border-left: 1px dashed var(--line); }
+  #history > ul { padding-left: 0; border-left: none; }
+  #history li { margin: 2px 0; }
+  #history .entry { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: none; padding: 3px 8px; border-radius: 6px; font-size: 13px; }
+  #history .entry:hover { border-color: var(--accent); }
+  #history .entry.current { background: #e8f0ff; border-color: var(--sel); }
+  #history .badge { font-size: 11px; border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+  #history .badge.nf { background: #dcf5e3; color: #137333; }
+  #history .badge.paused { background: #fdeecd; color: #8a5a00; }
+  #history .badge.open { background: #eceff3; color: var(--muted); }
+  #history .strat { color: var(--muted); font-size: 12px; margin-left: 4px; }
+  #save-row { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+  .hint { font-size: 12px; color: var(--muted); }
+</style>
+
+<header>
+  <h1>λ 演算工作台</h1>
+  <span class="hint">示例：</span>
+  <button data-ex="capture">捕获反例</button>
+  <button data-ex="shadow">影子绑定</button>
+  <button data-ex="omega">发散项 Ω</button>
+  <button data-ex="eta_like">嵌套捕获</button>
+</header>
+
+<div id="input-row">
+  <input type="text" id="expr" spellcheck="false"
+    placeholder="输入项，如 (lambda x. lambda y. x) y —— 支持 λx. \x. lambda x. 与 λx y. 语法糖">
+  <button id="parse-btn" class="primary">解析</button>
+  <p id="parse-err"></p>
+</div>
+
+<main>
+  <div>
+    <section>
+      <h2>带括号文本（点击子式查看，点击波浪线处规约）</h2>
+      <div id="textview"></div>
+      <label class="hint"><input type="checkbox" id="color-origin"> 按来源步数着色</label>
+    </section>
+    <section>
+      <h2>自由变量集合</h2>
+      <div id="fvview"></div>
+    </section>
+    <section>
+      <h2>可规约位置（β 红色）</h2>
+      <div id="redexlist"></div>
+    </section>
+    <section>
+      <h2>选中子式信息</h2>
+      <div id="info"><p class="hint">在文本或语法树中点击一个子式。</p></div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>规约控制</h2>
+      <div id="controls">
+        <select id="strategy">
+          <option value="normal">正规序（最左最外）</option>
+          <option value="applicative">应用序（最左最内）</option>
+        </select>
+        <button id="step-btn" class="primary">单步规约</button>
+        <button id="run-btn">连续规约，上限</button>
+        <input type="number" id="limit" class="limit" value="100" min="1" max="5000"> 步
+      </div>
+      <p id="status-line"></p>
+    </section>
+    <section>
+      <h2>语法树（橙色 = 可规约位置，点击即在此处规约）</h2>
+      <div id="tree-wrap"><svg id="tree" role="img" aria-label="语法树"></svg></div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>规约历史（点击任意状态跳回，再规约即分叉；旧路径保留）</h2>
+      <div id="history"></div>
+    </section>
+    <section>
+      <h2>存档</h2>
+      <div id="save-row">
+        <span id="save-state">已自动保存</span>
+        <button id="clear-btn">清除存档并重置</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script type="module" src="src/app.js"></script>

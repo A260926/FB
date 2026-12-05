@@ -1,0 +1,10 @@
+{
+  "name": "lambda-workbench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "preview": "node tools/preview.mjs",
+    "check": "node tools/check-materials.mjs"
+  }
+}

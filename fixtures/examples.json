@@ -1,0 +1,27 @@
+{
+  "capture": {
+    "name": "捕获反例",
+    "expr": "(lambda x. lambda y. x) y",
+    "expectAlpha": "lambda z. y",
+    "forbidden": "lambda y. y",
+    "note": "代入前必须 α 重命名内层 λy，否则自由变量 y 被捕获成恒等函数"
+  },
+  "shadow": {
+    "name": "影子绑定",
+    "expr": "(lambda x. lambda x. x) y",
+    "expectAlpha": "lambda x. x",
+    "note": "内层 λx 遮蔽外层 λx；规约后自由变量 y 被丢弃，得到恒等函数"
+  },
+  "omega": {
+    "name": "发散项 Ω",
+    "expr": "(lambda x. x x) (lambda x. x x)",
+    "diverges": true,
+    "note": "自应用每步规约回自身（α 等价），不存在正规形，只能按步数暂停"
+  },
+  "eta_like": {
+    "name": "嵌套捕获",
+    "expr": "(lambda x. lambda y. x y) y",
+    "expectAlpha": "lambda z. y z",
+    "note": "参数 y 出现在函数体内层 λy 之下，重命名后得到 λz. y z"
+  }
+}
