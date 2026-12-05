@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>无线电半双工演练</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>📻 无线电培训班 · 半双工通话演练</h1>
+  <a href="/instructor/">教员台</a>
+</header>
+<main>
+  <div class="card">
+    <h2>演练说明</h2>
+    <p class="muted">
+      本页面仅用短提示音模拟发射，<b>不访问麦克风，也不连接真实电台</b>。
+      普通发射只有频道空闲才成功；同一逻辑时刻的请求按席位编号裁决；
+      紧急呼叫可中止普通发射，被中止者必须重新按下；松开后保留 200ms 尾音窗口，此间普通呼叫视为忙；
+      断线会结束发射但仍走尾音，重连后旧的按下事件不能复活。
+    </p>
+  </div>
+  <div class="card">
+    <h2>选择学员席位</h2>
+    <div class="grid seats" id="seats"></div>
+  </div>
+</main>
+<script type="module">
+  import { api, esc } from '/static/app.js';
+  const state = await api('/api/state');
+  document.getElementById('seats').innerHTML = state.stations.map((s) => `
+    <a class="seat-link" href="/station/${s.id}/">
+      <div style="font-size:1.1rem;font-weight:700">席位 ${s.id} · ${esc(s.name)}</div>
+      <div class="muted" style="margin-top:.3rem">按住说话（PTT）与紧急呼叫台</div>
+    </a>`).join('');
+</script>
+</body>
+</html>

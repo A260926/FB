@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>教员台 · 时间线</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1>🧑‍🏫 教员台 · 频道占用与呼叫记录</h1>
+  <a href="/">学员入口</a>
+  <span id="clock" class="badge off">0 ms</span>
+</header>
+<main>
+  <div class="card">
+    <h2>频道与演示控制</h2>
+    <div class="row" style="justify-content:space-between">
+      <div id="channel" class="row"></div>
+      <div class="row">
+        <span class="muted">时间倍率（只影响演示速度）</span>
+        <button class="speed-pill" data-speed="0.5">0.5×</button>
+        <button class="speed-pill" data-speed="1">1×</button>
+        <button class="speed-pill" data-speed="2">2×</button>
+        <button class="speed-pill" data-speed="4">4×</button>
+        <button id="reset" class="danger">重置演练</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>发射时间线（深色=发射，浅色=200ms 尾音窗口）</h2>
+    <canvas id="timeline"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>席位状态</h2>
+    <div class="grid seats" id="seats"></div>
+  </div>
+
+  <div class="card">
+    <h2>呼叫记录</h2>
+    <div class="log" id="log"></div>
+  </div>
+</main>
+<script type="module" src="/static/instructor.js"></script>
+</body>
+</html>

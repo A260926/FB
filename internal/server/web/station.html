@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学员台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <h1 id="title">学员台</h1>
+  <a href="/">返回选席</a>
+  <a href="/instructor/">教员台</a>
+  <span id="conn" class="badge off">连接中…</span>
+</header>
+<main>
+  <div class="card">
+    <h2>频道状态</h2>
+    <div class="row" style="justify-content:space-between">
+      <div id="channel" class="row"></div>
+      <div class="muted">模拟时钟 <span id="clock">0</span> ms · 倍率 <span id="speed">1</span>×</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>按住说话（PTT）</h2>
+    <div class="row" style="align-items:center;gap:2rem">
+      <button id="ptt" class="ptt" disabled>按住<br>说话</button>
+      <button id="emg" class="emg danger" disabled>紧急<br>呼叫</button>
+      <div style="flex:1;min-width:240px">
+        <div id="abort" class="abort-banner" hidden>⛔ 你的发射被紧急呼叫中止，必须重新按下才能再次发射</div>
+        <div id="feedback" class="feedback" style="margin-top:.8rem">等待操作…</div>
+        <div class="row" style="margin-top:.8rem">
+          <button id="disconnect" class="ghost">模拟断线</button>
+          <button id="reconnect" class="ghost" hidden>重新连接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>本席状态</h2>
+    <div id="self" class="row"></div>
+  </div>
+</main>
+<script type="module" src="/static/station.js"></script>
+</body>
+</html>
