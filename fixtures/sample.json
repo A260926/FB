@@ -1,0 +1,13 @@
+{
+  "equation": "H2 + O2 -> H2O",
+  "expectedCoefficients": [
+    2,
+    1,
+    2
+  ],
+  "moles": {
+    "H2": 3,
+    "O2": 1
+  },
+  "expectedRemainingH2": 1
+}

@@ -1,0 +1,7 @@
+{
+  "id": "case_81b49420",
+  "title": "化学教学的方程配平与限量试剂台",
+  "kind": "input-materials-only",
+  "mechanism": "元素及电荷守恒整数核求解与最简系数选取，反应程度受试剂量约束，分步加料只作用未消耗库存",
+  "sample": "fixtures/sample.json"
+}
