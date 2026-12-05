@@ -1,0 +1,7 @@
+{
+  "id": "case_344675d0",
+  "title": "无人机课程的失联返航状态演练",
+  "kind": "input-materials-only",
+  "mechanism": "返航阶段与操纵权模式分层，围栏和剩余电量限制返航动作，链路恢复要求显式交权而非自动续控",
+  "sample": "fixtures/sample.json"
+}

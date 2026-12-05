@@ -1,0 +1,7 @@
+{
+  "mode": "return-home",
+  "phase": "cruise",
+  "link": "restored",
+  "takeover": false,
+  "expectedMode": "return-home"
+}
