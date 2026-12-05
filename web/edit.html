@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>问题图编辑</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🛠️ 问题图编辑<span class="sub">十二卡演示 · 分支 / 能力点 / 耗时 / 等价组</span></div>
+    <div class="top-actions">
+      <a class="btn light" href="/">← 返回控制台</a>
+      <button class="btn light" id="btnExport" type="button">⬇ 导出 JSON</button>
+      <label class="btn light" for="fileImport" style="cursor:pointer">⬆ 导入 JSON</label>
+      <input type="file" id="fileImport" accept=".json,application/json" hidden>
+      <button class="btn light" id="btnReset" type="button">↺ 恢复十二卡演示</button>
+      <button class="btn primary" id="btnSave" type="button">💾 保存图（对新会话生效）</button>
+    </div>
+  </header>
+
+  <main class="edit-grid">
+    <aside class="card-panel">
+      <div class="editor-actions" style="margin-bottom:10px">
+        <button class="btn primary sm" id="btnAddCard" type="button">＋ 新增卡片</button>
+      </div>
+      <div class="card-list" id="cardList"></div>
+    </aside>
+
+    <section>
+      <div id="banner"></div>
+      <div class="card-panel" id="editor"></div>
+      <div class="card-panel" style="margin-top:14px">
+        <h3>🎯 能力点目录</h3>
+        <div id="compList"></div>
+        <button class="btn sm" id="btnAddComp" type="button" style="margin-top:6px">＋ 新增能力点</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/edit.js"></script>
+</body>
+</html>

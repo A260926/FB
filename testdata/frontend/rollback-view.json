@@ -1,0 +1,1403 @@
+{
+  "backtrackReport": {
+    "targetRoundId": "r-75b55b2bc817",
+    "targetCardId": "Q01",
+    "abandonedRoundIds": [
+      "r-ddfab3a99448"
+    ],
+    "abandonedCardIds": [
+      "Q02"
+    ],
+    "withdrawn": [
+      {
+        "id": "ev-121af31a1494",
+        "roundId": "r-ddfab3a99448",
+        "cardId": "Q02",
+        "compId": "C_OPS",
+        "note": "Q02 共享安全证据",
+        "active": false,
+        "seq": 7,
+        "createdAt": "2026-12-05T16:48:28.422223Z"
+      },
+      {
+        "id": "ev-8fcb28a03933",
+        "roundId": "r-ddfab3a99448",
+        "cardId": "Q02",
+        "compId": "C_SAFE",
+        "note": "Q02 共享安全证据",
+        "active": false,
+        "seq": 8,
+        "createdAt": "2026-12-05T16:48:28.422223Z"
+      }
+    ],
+    "removedCompIds": [
+      "C_OPS"
+    ],
+    "keptSharedComps": [
+      "C_SAFE"
+    ],
+    "coverageAfter": {
+      "items": [
+        {
+          "comp": {
+            "id": "C_SAFE",
+            "name": "安全规程",
+            "desc": "停电验电、挂牌上锁、防护用品与作业边界"
+          },
+          "covered": true,
+          "count": 1,
+          "sources": [
+            {
+              "evidenceId": "ev-3cc4202caabb",
+              "roundId": "r-75b55b2bc817",
+              "cardId": "Q01",
+              "cardTitle": "开场：日常点检与交接",
+              "equivDuplicate": false,
+              "note": "Q01 双点证据",
+              "at": "16:48:28"
+            }
+          ]
+        },
+        {
+          "comp": {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_EMERG",
+            "name": "应急处置",
+            "desc": "触电、电气火灾等突发事件的处置"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_DOC",
+            "name": "记录沟通",
+            "desc": "点检/故障记录、交接班与汇报"
+          },
+          "covered": true,
+          "count": 1,
+          "sources": [
+            {
+              "evidenceId": "ev-a857a18c2ddd",
+              "roundId": "r-75b55b2bc817",
+              "cardId": "Q01",
+              "cardTitle": "开场：日常点检与交接",
+              "equivDuplicate": false,
+              "note": "Q01 双点证据",
+              "at": "16:48:28"
+            }
+          ]
+        }
+      ],
+      "coveredCount": 2,
+      "totalCount": 6
+    }
+  },
+  "ok": true,
+  "view": {
+    "session": {
+      "id": "sess-12a18fec6c85",
+      "candidate": "退回演示学员",
+      "budgetSec": 900,
+      "createdAt": "2026-12-05T16:48:28.422179Z",
+      "updatedAt": "2026-12-05T16:48:28.422232Z",
+      "graph": {
+        "id": "vocational-oral-12cards-v1",
+        "title": "机电设备运维·职业培训口试追问图（十二卡演示）",
+        "root": "Q01",
+        "suggestedBudgetSec": 1200,
+        "competencies": [
+          {
+            "id": "C_SAFE",
+            "name": "安全规程",
+            "desc": "停电验电、挂牌上锁、防护用品与作业边界"
+          },
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          },
+          {
+            "id": "C_EMERG",
+            "name": "应急处置",
+            "desc": "触电、电气火灾等突发事件的处置"
+          },
+          {
+            "id": "C_DOC",
+            "name": "记录沟通",
+            "desc": "点检/故障记录、交接班与汇报"
+          }
+        ],
+        "cards": [
+          {
+            "id": "Q01",
+            "code": "Q01",
+            "title": "开场：日常点检与交接",
+            "stem": "请完整说一遍你每班开工前的设备点检流程，以及和上一班交接时必须确认哪些内容？",
+            "hint": "关注是否先看运行记录、是否确认安全装置与工具、交接是否记录+口头双确认。学员只说“看看设备”时，可转入 Q02 或 Q03。",
+            "estSec": 90,
+            "covers": [
+              "C_DOC",
+              "C_SAFE"
+            ],
+            "edges": [
+              {
+                "to": "Q02",
+                "label": "展开：电机相关的电气点检"
+              },
+              {
+                "to": "Q03",
+                "label": "切入：一次突发停机"
+              }
+            ]
+          },
+          {
+            "id": "Q02",
+            "code": "Q02",
+            "title": "电机启动前的检查项目",
+            "stem": "一台三相异步电动机明天要投用，启动前你会检查哪些项目？出现哪些情况严禁合闸？",
+            "hint": "听是否覆盖绝缘、接地、紧固件、防护罩、周围杂物与点动试转；严禁合闸条件要能说出安全依据。",
+            "estSec": 150,
+            "covers": [
+              "C_OPS",
+              "C_SAFE"
+            ],
+            "edges": [
+              {
+                "to": "Q04",
+                "label": "追问：运行中异响与过热"
+              },
+              {
+                "to": "Q09",
+                "label": "追问：配电箱内检修安全"
+              }
+            ]
+          },
+          {
+            "id": "Q03",
+            "code": "Q03",
+            "title": "产线电机突然停机的排查思路",
+            "stem": "产线一台电机运行中突然跳闸停机，操作工按复位没有反应。请说出你的排查顺序。",
+            "hint": "先保安全（断电验电）再排查；区分电源、控制回路、机械负载、电机本体；不得直接反复复位。",
+            "estSec": 180,
+            "covers": [
+              "C_DIAG",
+              "C_OPS"
+            ],
+            "edges": [
+              {
+                "to": "Q04",
+                "label": "深入：过热跳闸如何定位"
+              },
+              {
+                "to": "Q06",
+                "label": "追问：排查过程如何记录汇报"
+              }
+            ]
+          },
+          {
+            "id": "Q04",
+            "code": "Q04",
+            "title": "过热跳闸：机械还是电气原因",
+            "stem": "这台电机外壳烫手、热继电器动作。你怎么判断是机械卡滞，还是绕组/绝缘等电气原因？",
+            "hint": "关注测温/手感、盘车、测三相电流、测绝缘电阻的分层顺序；先机械后电气、先外部后本体。",
+            "estSec": 210,
+            "covers": [
+              "C_DIAG",
+              "C_METER"
+            ],
+            "edges": [
+              {
+                "to": "Q05",
+                "label": "用仪表验证你的判断"
+              },
+              {
+                "to": "Q08",
+                "label": "支线：排查中有人触电"
+              }
+            ]
+          },
+          {
+            "id": "Q05",
+            "code": "Q05",
+            "title": "万用表与兆欧表的使用判读",
+            "stem": "请说明用兆欧表测量电机绕组对地绝缘的步骤和合格判据，以及用万用表测三相电压、电流时的注意事项。",
+            "hint": "兆欧表电压等级选择、断电放电、接线方式、≥0.5MΩ 判据；万用表量程、表笔插孔、严禁带电测电阻。",
+            "estSec": 180,
+            "covers": [
+              "C_METER"
+            ],
+            "edges": [
+              {
+                "to": "Q12",
+                "label": "进入收尾总结"
+              }
+            ]
+          },
+          {
+            "id": "Q06",
+            "code": "Q06",
+            "title": "故障记录与交接班沟通",
+            "stem": "这次故障从发现到处理完成，你会在哪些记录上填写什么？交接给下一班时重点交代什么？",
+            "hint": "点检表、维修工单、运行日志；时间、现象、措施、更换备件、遗留风险与复验结果。",
+            "estSec": 120,
+            "covers": [
+              "C_DOC"
+            ],
+            "edges": [
+              {
+                "to": "Q12",
+                "label": "进入收尾总结"
+              }
+            ]
+          },
+          {
+            "id": "Q07",
+            "code": "Q07",
+            "title": "停电检修的挂牌上锁（LOTO）",
+            "stem": "需要进入配电柜检修，你具体怎么做才能保证别人不会误送电？挂牌和上锁分别起什么作用？",
+            "hint": "停电、验电、放电、挂牌、个人上锁、钥匙自持、试送电验证；牌与锁的责任区别要讲清。",
+            "estSec": 150,
+            "covers": [
+              "C_SAFE"
+            ],
+            "equivGroup": "EQ-LOCKOUT",
+            "edges": [
+              {
+                "to": "Q10",
+                "label": "追问：送电前的确认"
+              }
+            ]
+          },
+          {
+            "id": "Q08",
+            "code": "Q08",
+            "title": "发现有人触电如何处置",
+            "stem": "你在现场看到一名同事触碰带电体后无法脱离，你的第一步做什么？后续急救流程是什么？",
+            "hint": "先断电或用绝缘物使伤者脱离，严禁徒手拉扯；呼救、评估意识呼吸、CPR/AED、拨打 120、保护现场。",
+            "estSec": 150,
+            "covers": [
+              "C_EMERG"
+            ],
+            "equivGroup": "EQ-EMERG",
+            "edges": [
+              {
+                "to": "Q11",
+                "label": "等价追问：换成电气火灾情境"
+              }
+            ]
+          },
+          {
+            "id": "Q09",
+            "code": "Q09",
+            "title": "配电箱内检修的安全措施",
+            "stem": "打开配电箱对内部元件检修时，除了停电，还要落实哪些安全措施？旁边回路仍然带电怎么办？",
+            "hint": "验电、挂牌、遮蔽带电邻柜、绝缘工具、专人监护、绝缘防护用品；不得越过遮蔽范围作业。",
+            "estSec": 150,
+            "covers": [
+              "C_SAFE"
+            ],
+            "equivGroup": "EQ-LOCKOUT",
+            "edges": [
+              {
+                "to": "Q07",
+                "label": "等价情境追问：挂牌上锁怎么做"
+              }
+            ]
+          },
+          {
+            "id": "Q10",
+            "code": "Q10",
+            "title": "检修完成后送电前的确认",
+            "stem": "检修完成准备恢复送电，送电前你要确认哪些事项？由谁确认、按什么顺序确认？",
+            "hint": "工具清点、人员撤离、护罩复位、绝缘复测、摘牌解锁顺序、逐级送电与试运行观察。",
+            "estSec": 120,
+            "covers": [
+              "C_SAFE",
+              "C_OPS"
+            ],
+            "edges": [
+              {
+                "to": "Q12",
+                "label": "进入收尾总结"
+              }
+            ]
+          },
+          {
+            "id": "Q11",
+            "code": "Q11",
+            "title": "电气火灾的应急处置",
+            "stem": "配电柜内冒烟起火，手边有干粉和二氧化碳灭火器，你怎么处置？哪些做法绝对不允许？",
+            "hint": "先断电再灭火；禁止用水/泡沫；选择合适灭火器、保持安全距离、报警疏散；CO₂ 注意通风与防冻伤。",
+            "estSec": 150,
+            "covers": [
+              "C_EMERG"
+            ],
+            "equivGroup": "EQ-EMERG",
+            "edges": [
+              {
+                "to": "Q12",
+                "label": "进入收尾总结"
+              }
+            ]
+          },
+          {
+            "id": "Q12",
+            "code": "Q12",
+            "title": "收尾：本次口试总结",
+            "stem": "请用一分钟总结今天这台电机从异常到恢复的关键步骤，以及你认为最需要提醒班组的一条风险。",
+            "hint": "考察结构化复述：安全、诊断、操作、记录是否闭环；作为终卡无后续分支。",
+            "estSec": 120,
+            "covers": [
+              "C_DOC",
+              "C_OPS"
+            ],
+            "edges": []
+          }
+        ]
+      },
+      "currentRoundId": "r-75b55b2bc817",
+      "trail": [
+        "r-75b55b2bc817"
+      ],
+      "rounds": [
+        {
+          "id": "r-75b55b2bc817",
+          "seq": 1,
+          "cardId": "Q01",
+          "enteredAt": "2026-12-05T16:48:28.422183Z",
+          "actualSec": 120,
+          "evidenceIds": [
+            "ev-a857a18c2ddd",
+            "ev-3cc4202caabb"
+          ],
+          "status": "done"
+        },
+        {
+          "id": "r-ddfab3a99448",
+          "seq": 2,
+          "cardId": "Q02",
+          "branchLabel": "展开：电机相关的电气点检",
+          "enteredAt": "2026-12-05T16:48:28.422222Z",
+          "actualSec": 170,
+          "evidenceIds": [
+            "ev-121af31a1494",
+            "ev-8fcb28a03933"
+          ],
+          "status": "abandoned"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev-a857a18c2ddd",
+          "roundId": "r-75b55b2bc817",
+          "cardId": "Q01",
+          "compId": "C_DOC",
+          "note": "Q01 双点证据",
+          "active": true,
+          "seq": 3,
+          "createdAt": "2026-12-05T16:48:28.422216Z"
+        },
+        {
+          "id": "ev-3cc4202caabb",
+          "roundId": "r-75b55b2bc817",
+          "cardId": "Q01",
+          "compId": "C_SAFE",
+          "note": "Q01 双点证据",
+          "active": true,
+          "seq": 4,
+          "createdAt": "2026-12-05T16:48:28.422217Z"
+        },
+        {
+          "id": "ev-121af31a1494",
+          "roundId": "r-ddfab3a99448",
+          "cardId": "Q02",
+          "compId": "C_OPS",
+          "note": "Q02 共享安全证据",
+          "active": false,
+          "seq": 7,
+          "createdAt": "2026-12-05T16:48:28.422223Z"
+        },
+        {
+          "id": "ev-8fcb28a03933",
+          "roundId": "r-ddfab3a99448",
+          "cardId": "Q02",
+          "compId": "C_SAFE",
+          "note": "Q02 共享安全证据",
+          "active": false,
+          "seq": 8,
+          "createdAt": "2026-12-05T16:48:28.422223Z"
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "at": "2026-12-05T16:48:28.422183Z",
+          "type": "create",
+          "data": {
+            "budgetSec": 900,
+            "candidate": "退回演示学员",
+            "cardCount": 12,
+            "graphId": "vocational-oral-12cards-v1",
+            "graphTitle": "机电设备运维·职业培训口试追问图（十二卡演示）"
+          }
+        },
+        {
+          "seq": 2,
+          "at": "2026-12-05T16:48:28.422184Z",
+          "type": "start",
+          "data": {
+            "cardId": "Q01"
+          }
+        },
+        {
+          "seq": 5,
+          "at": "2026-12-05T16:48:28.422217Z",
+          "type": "evidence",
+          "data": {
+            "addedComps": [
+              "C_DOC",
+              "C_SAFE"
+            ],
+            "cardId": "Q01",
+            "compIds": [
+              "C_DOC",
+              "C_SAFE"
+            ],
+            "equivDuplicates": 0,
+            "roundId": "r-75b55b2bc817"
+          }
+        },
+        {
+          "seq": 6,
+          "at": "2026-12-05T16:48:28.422222Z",
+          "type": "advance",
+          "data": {
+            "actualSec": 120,
+            "from": "Q01",
+            "label": "展开：电机相关的电气点检",
+            "to": "Q02"
+          }
+        },
+        {
+          "seq": 9,
+          "at": "2026-12-05T16:48:28.422224Z",
+          "type": "evidence",
+          "data": {
+            "addedComps": [
+              "C_OPS"
+            ],
+            "cardId": "Q02",
+            "compIds": [
+              "C_OPS",
+              "C_SAFE"
+            ],
+            "equivDuplicates": 0,
+            "roundId": "r-ddfab3a99448"
+          }
+        },
+        {
+          "seq": 10,
+          "at": "2026-12-05T16:48:28.422232Z",
+          "type": "backtrack",
+          "data": {
+            "abandonedRounds": 1,
+            "keptSharedComps": [
+              "C_SAFE"
+            ],
+            "removedComps": [
+              "C_OPS"
+            ],
+            "targetCardId": "Q01",
+            "withdrawn": 2
+          }
+        }
+      ],
+      "counter": 10
+    },
+    "graph": {
+      "id": "vocational-oral-12cards-v1",
+      "title": "机电设备运维·职业培训口试追问图（十二卡演示）",
+      "root": "Q01",
+      "suggestedBudgetSec": 1200,
+      "competencies": [
+        {
+          "id": "C_SAFE",
+          "name": "安全规程",
+          "desc": "停电验电、挂牌上锁、防护用品与作业边界"
+        },
+        {
+          "id": "C_DIAG",
+          "name": "故障诊断",
+          "desc": "现象收集、分段排查与因果定位"
+        },
+        {
+          "id": "C_OPS",
+          "name": "设备操作",
+          "desc": "启停、参数、点检与规范操作"
+        },
+        {
+          "id": "C_METER",
+          "name": "测量仪器",
+          "desc": "万用表、兆欧表的选择、使用与判读"
+        },
+        {
+          "id": "C_EMERG",
+          "name": "应急处置",
+          "desc": "触电、电气火灾等突发事件的处置"
+        },
+        {
+          "id": "C_DOC",
+          "name": "记录沟通",
+          "desc": "点检/故障记录、交接班与汇报"
+        }
+      ],
+      "cards": [
+        {
+          "id": "Q01",
+          "code": "Q01",
+          "title": "开场：日常点检与交接",
+          "stem": "请完整说一遍你每班开工前的设备点检流程，以及和上一班交接时必须确认哪些内容？",
+          "hint": "关注是否先看运行记录、是否确认安全装置与工具、交接是否记录+口头双确认。学员只说“看看设备”时，可转入 Q02 或 Q03。",
+          "estSec": 90,
+          "covers": [
+            "C_DOC",
+            "C_SAFE"
+          ],
+          "edges": [
+            {
+              "to": "Q02",
+              "label": "展开：电机相关的电气点检"
+            },
+            {
+              "to": "Q03",
+              "label": "切入：一次突发停机"
+            }
+          ]
+        },
+        {
+          "id": "Q02",
+          "code": "Q02",
+          "title": "电机启动前的检查项目",
+          "stem": "一台三相异步电动机明天要投用，启动前你会检查哪些项目？出现哪些情况严禁合闸？",
+          "hint": "听是否覆盖绝缘、接地、紧固件、防护罩、周围杂物与点动试转；严禁合闸条件要能说出安全依据。",
+          "estSec": 150,
+          "covers": [
+            "C_OPS",
+            "C_SAFE"
+          ],
+          "edges": [
+            {
+              "to": "Q04",
+              "label": "追问：运行中异响与过热"
+            },
+            {
+              "to": "Q09",
+              "label": "追问：配电箱内检修安全"
+            }
+          ]
+        },
+        {
+          "id": "Q03",
+          "code": "Q03",
+          "title": "产线电机突然停机的排查思路",
+          "stem": "产线一台电机运行中突然跳闸停机，操作工按复位没有反应。请说出你的排查顺序。",
+          "hint": "先保安全（断电验电）再排查；区分电源、控制回路、机械负载、电机本体；不得直接反复复位。",
+          "estSec": 180,
+          "covers": [
+            "C_DIAG",
+            "C_OPS"
+          ],
+          "edges": [
+            {
+              "to": "Q04",
+              "label": "深入：过热跳闸如何定位"
+            },
+            {
+              "to": "Q06",
+              "label": "追问：排查过程如何记录汇报"
+            }
+          ]
+        },
+        {
+          "id": "Q04",
+          "code": "Q04",
+          "title": "过热跳闸：机械还是电气原因",
+          "stem": "这台电机外壳烫手、热继电器动作。你怎么判断是机械卡滞，还是绕组/绝缘等电气原因？",
+          "hint": "关注测温/手感、盘车、测三相电流、测绝缘电阻的分层顺序；先机械后电气、先外部后本体。",
+          "estSec": 210,
+          "covers": [
+            "C_DIAG",
+            "C_METER"
+          ],
+          "edges": [
+            {
+              "to": "Q05",
+              "label": "用仪表验证你的判断"
+            },
+            {
+              "to": "Q08",
+              "label": "支线：排查中有人触电"
+            }
+          ]
+        },
+        {
+          "id": "Q05",
+          "code": "Q05",
+          "title": "万用表与兆欧表的使用判读",
+          "stem": "请说明用兆欧表测量电机绕组对地绝缘的步骤和合格判据，以及用万用表测三相电压、电流时的注意事项。",
+          "hint": "兆欧表电压等级选择、断电放电、接线方式、≥0.5MΩ 判据；万用表量程、表笔插孔、严禁带电测电阻。",
+          "estSec": 180,
+          "covers": [
+            "C_METER"
+          ],
+          "edges": [
+            {
+              "to": "Q12",
+              "label": "进入收尾总结"
+            }
+          ]
+        },
+        {
+          "id": "Q06",
+          "code": "Q06",
+          "title": "故障记录与交接班沟通",
+          "stem": "这次故障从发现到处理完成，你会在哪些记录上填写什么？交接给下一班时重点交代什么？",
+          "hint": "点检表、维修工单、运行日志；时间、现象、措施、更换备件、遗留风险与复验结果。",
+          "estSec": 120,
+          "covers": [
+            "C_DOC"
+          ],
+          "edges": [
+            {
+              "to": "Q12",
+              "label": "进入收尾总结"
+            }
+          ]
+        },
+        {
+          "id": "Q07",
+          "code": "Q07",
+          "title": "停电检修的挂牌上锁（LOTO）",
+          "stem": "需要进入配电柜检修，你具体怎么做才能保证别人不会误送电？挂牌和上锁分别起什么作用？",
+          "hint": "停电、验电、放电、挂牌、个人上锁、钥匙自持、试送电验证；牌与锁的责任区别要讲清。",
+          "estSec": 150,
+          "covers": [
+            "C_SAFE"
+          ],
+          "equivGroup": "EQ-LOCKOUT",
+          "edges": [
+            {
+              "to": "Q10",
+              "label": "追问：送电前的确认"
+            }
+          ]
+        },
+        {
+          "id": "Q08",
+          "code": "Q08",
+          "title": "发现有人触电如何处置",
+          "stem": "你在现场看到一名同事触碰带电体后无法脱离，你的第一步做什么？后续急救流程是什么？",
+          "hint": "先断电或用绝缘物使伤者脱离，严禁徒手拉扯；呼救、评估意识呼吸、CPR/AED、拨打 120、保护现场。",
+          "estSec": 150,
+          "covers": [
+            "C_EMERG"
+          ],
+          "equivGroup": "EQ-EMERG",
+          "edges": [
+            {
+              "to": "Q11",
+              "label": "等价追问：换成电气火灾情境"
+            }
+          ]
+        },
+        {
+          "id": "Q09",
+          "code": "Q09",
+          "title": "配电箱内检修的安全措施",
+          "stem": "打开配电箱对内部元件检修时，除了停电，还要落实哪些安全措施？旁边回路仍然带电怎么办？",
+          "hint": "验电、挂牌、遮蔽带电邻柜、绝缘工具、专人监护、绝缘防护用品；不得越过遮蔽范围作业。",
+          "estSec": 150,
+          "covers": [
+            "C_SAFE"
+          ],
+          "equivGroup": "EQ-LOCKOUT",
+          "edges": [
+            {
+              "to": "Q07",
+              "label": "等价情境追问：挂牌上锁怎么做"
+            }
+          ]
+        },
+        {
+          "id": "Q10",
+          "code": "Q10",
+          "title": "检修完成后送电前的确认",
+          "stem": "检修完成准备恢复送电，送电前你要确认哪些事项？由谁确认、按什么顺序确认？",
+          "hint": "工具清点、人员撤离、护罩复位、绝缘复测、摘牌解锁顺序、逐级送电与试运行观察。",
+          "estSec": 120,
+          "covers": [
+            "C_SAFE",
+            "C_OPS"
+          ],
+          "edges": [
+            {
+              "to": "Q12",
+              "label": "进入收尾总结"
+            }
+          ]
+        },
+        {
+          "id": "Q11",
+          "code": "Q11",
+          "title": "电气火灾的应急处置",
+          "stem": "配电柜内冒烟起火，手边有干粉和二氧化碳灭火器，你怎么处置？哪些做法绝对不允许？",
+          "hint": "先断电再灭火；禁止用水/泡沫；选择合适灭火器、保持安全距离、报警疏散；CO₂ 注意通风与防冻伤。",
+          "estSec": 150,
+          "covers": [
+            "C_EMERG"
+          ],
+          "equivGroup": "EQ-EMERG",
+          "edges": [
+            {
+              "to": "Q12",
+              "label": "进入收尾总结"
+            }
+          ]
+        },
+        {
+          "id": "Q12",
+          "code": "Q12",
+          "title": "收尾：本次口试总结",
+          "stem": "请用一分钟总结今天这台电机从异常到恢复的关键步骤，以及你认为最需要提醒班组的一条风险。",
+          "hint": "考察结构化复述：安全、诊断、操作、记录是否闭环；作为终卡无后续分支。",
+          "estSec": 120,
+          "covers": [
+            "C_DOC",
+            "C_OPS"
+          ],
+          "edges": []
+        }
+      ]
+    },
+    "currentCard": {
+      "id": "Q01",
+      "code": "Q01",
+      "title": "开场：日常点检与交接",
+      "stem": "请完整说一遍你每班开工前的设备点检流程，以及和上一班交接时必须确认哪些内容？",
+      "hint": "关注是否先看运行记录、是否确认安全装置与工具、交接是否记录+口头双确认。学员只说“看看设备”时，可转入 Q02 或 Q03。",
+      "estSec": 90,
+      "covers": [
+        "C_DOC",
+        "C_SAFE"
+      ],
+      "edges": [
+        {
+          "to": "Q02",
+          "label": "展开：电机相关的电气点检"
+        },
+        {
+          "to": "Q03",
+          "label": "切入：一次突发停机"
+        }
+      ]
+    },
+    "currentRound": {
+      "id": "r-75b55b2bc817",
+      "seq": 1,
+      "cardId": "Q01",
+      "enteredAt": "2026-12-05T16:48:28.422183Z",
+      "actualSec": 120,
+      "evidenceIds": [
+        "ev-a857a18c2ddd",
+        "ev-3cc4202caabb"
+      ],
+      "status": "done"
+    },
+    "trail": [
+      {
+        "round": {
+          "id": "r-75b55b2bc817",
+          "seq": 1,
+          "cardId": "Q01",
+          "enteredAt": "2026-12-05T16:48:28.422183Z",
+          "actualSec": 120,
+          "evidenceIds": [
+            "ev-a857a18c2ddd",
+            "ev-3cc4202caabb"
+          ],
+          "status": "done"
+        },
+        "card": {
+          "id": "Q01",
+          "code": "Q01",
+          "title": "开场：日常点检与交接",
+          "stem": "请完整说一遍你每班开工前的设备点检流程，以及和上一班交接时必须确认哪些内容？",
+          "hint": "关注是否先看运行记录、是否确认安全装置与工具、交接是否记录+口头双确认。学员只说“看看设备”时，可转入 Q02 或 Q03。",
+          "estSec": 90,
+          "covers": [
+            "C_DOC",
+            "C_SAFE"
+          ],
+          "edges": [
+            {
+              "to": "Q02",
+              "label": "展开：电机相关的电气点检"
+            },
+            {
+              "to": "Q03",
+              "label": "切入：一次突发停机"
+            }
+          ]
+        },
+        "activeEvidenceCount": 2
+      }
+    ],
+    "coverage": {
+      "items": [
+        {
+          "comp": {
+            "id": "C_SAFE",
+            "name": "安全规程",
+            "desc": "停电验电、挂牌上锁、防护用品与作业边界"
+          },
+          "covered": true,
+          "count": 1,
+          "sources": [
+            {
+              "evidenceId": "ev-3cc4202caabb",
+              "roundId": "r-75b55b2bc817",
+              "cardId": "Q01",
+              "cardTitle": "开场：日常点检与交接",
+              "equivDuplicate": false,
+              "note": "Q01 双点证据",
+              "at": "16:48:28"
+            }
+          ]
+        },
+        {
+          "comp": {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_EMERG",
+            "name": "应急处置",
+            "desc": "触电、电气火灾等突发事件的处置"
+          },
+          "covered": false,
+          "count": 0,
+          "sources": []
+        },
+        {
+          "comp": {
+            "id": "C_DOC",
+            "name": "记录沟通",
+            "desc": "点检/故障记录、交接班与汇报"
+          },
+          "covered": true,
+          "count": 1,
+          "sources": [
+            {
+              "evidenceId": "ev-a857a18c2ddd",
+              "roundId": "r-75b55b2bc817",
+              "cardId": "Q01",
+              "cardTitle": "开场：日常点检与交接",
+              "equivDuplicate": false,
+              "note": "Q01 双点证据",
+              "at": "16:48:28"
+            }
+          ]
+        }
+      ],
+      "coveredCount": 2,
+      "totalCount": 6
+    },
+    "budget": {
+      "budgetSec": 900,
+      "usedSec": 290,
+      "liveSec": 0,
+      "remainingSec": 610,
+      "overSec": 0,
+      "overBudget": false
+    },
+    "branches": [
+      {
+        "edge": {
+          "to": "Q02",
+          "label": "展开：电机相关的电气点检"
+        },
+        "card": {
+          "id": "Q02",
+          "code": "Q02",
+          "title": "电机启动前的检查项目",
+          "stem": "一台三相异步电动机明天要投用，启动前你会检查哪些项目？出现哪些情况严禁合闸？",
+          "hint": "听是否覆盖绝缘、接地、紧固件、防护罩、周围杂物与点动试转；严禁合闸条件要能说出安全依据。",
+          "estSec": 150,
+          "covers": [
+            "C_OPS",
+            "C_SAFE"
+          ],
+          "edges": [
+            {
+              "to": "Q04",
+              "label": "追问：运行中异响与过热"
+            },
+            {
+              "to": "Q09",
+              "label": "追问：配电箱内检修安全"
+            }
+          ]
+        },
+        "estSec": 150,
+        "newCompIds": [
+          "C_OPS"
+        ],
+        "newComps": [
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "overSec": 0
+      },
+      {
+        "edge": {
+          "to": "Q03",
+          "label": "切入：一次突发停机"
+        },
+        "card": {
+          "id": "Q03",
+          "code": "Q03",
+          "title": "产线电机突然停机的排查思路",
+          "stem": "产线一台电机运行中突然跳闸停机，操作工按复位没有反应。请说出你的排查顺序。",
+          "hint": "先保安全（断电验电）再排查；区分电源、控制回路、机械负载、电机本体；不得直接反复复位。",
+          "estSec": 180,
+          "covers": [
+            "C_DIAG",
+            "C_OPS"
+          ],
+          "edges": [
+            {
+              "to": "Q04",
+              "label": "深入：过热跳闸如何定位"
+            },
+            {
+              "to": "Q06",
+              "label": "追问：排查过程如何记录汇报"
+            }
+          ]
+        },
+        "estSec": 180,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "overSec": 0
+      }
+    ],
+    "plans": [
+      {
+        "index": 1,
+        "route": [
+          "Q02",
+          "Q04",
+          "Q08"
+        ],
+        "routeTitles": [
+          "电机启动前的检查项目",
+          "过热跳闸：机械还是电气原因",
+          "发现有人触电如何处置"
+        ],
+        "estSec": 510,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS",
+          "C_METER",
+          "C_EMERG"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          },
+          {
+            "id": "C_EMERG",
+            "name": "应急处置",
+            "desc": "触电、电气火灾等突发事件的处置"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q08"
+      },
+      {
+        "index": 2,
+        "route": [
+          "Q03",
+          "Q04",
+          "Q08"
+        ],
+        "routeTitles": [
+          "产线电机突然停机的排查思路",
+          "过热跳闸：机械还是电气原因",
+          "发现有人触电如何处置"
+        ],
+        "estSec": 540,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS",
+          "C_METER",
+          "C_EMERG"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          },
+          {
+            "id": "C_EMERG",
+            "name": "应急处置",
+            "desc": "触电、电气火灾等突发事件的处置"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q08"
+      },
+      {
+        "index": 3,
+        "route": [
+          "Q02",
+          "Q04"
+        ],
+        "routeTitles": [
+          "电机启动前的检查项目",
+          "过热跳闸：机械还是电气原因"
+        ],
+        "estSec": 360,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS",
+          "C_METER"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q04"
+      },
+      {
+        "index": 4,
+        "route": [
+          "Q03",
+          "Q04"
+        ],
+        "routeTitles": [
+          "产线电机突然停机的排查思路",
+          "过热跳闸：机械还是电气原因"
+        ],
+        "estSec": 390,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS",
+          "C_METER"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q04"
+      },
+      {
+        "index": 5,
+        "route": [
+          "Q02",
+          "Q04",
+          "Q05"
+        ],
+        "routeTitles": [
+          "电机启动前的检查项目",
+          "过热跳闸：机械还是电气原因",
+          "万用表与兆欧表的使用判读"
+        ],
+        "estSec": 540,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS",
+          "C_METER"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q05"
+      },
+      {
+        "index": 6,
+        "route": [
+          "Q03",
+          "Q04",
+          "Q05"
+        ],
+        "routeTitles": [
+          "产线电机突然停机的排查思路",
+          "过热跳闸：机械还是电气原因",
+          "万用表与兆欧表的使用判读"
+        ],
+        "estSec": 570,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS",
+          "C_METER"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          },
+          {
+            "id": "C_METER",
+            "name": "测量仪器",
+            "desc": "万用表、兆欧表的选择、使用与判读"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q05"
+      },
+      {
+        "index": 7,
+        "route": [
+          "Q03"
+        ],
+        "routeTitles": [
+          "产线电机突然停机的排查思路"
+        ],
+        "estSec": 180,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q03"
+      },
+      {
+        "index": 8,
+        "route": [
+          "Q03",
+          "Q06"
+        ],
+        "routeTitles": [
+          "产线电机突然停机的排查思路",
+          "故障记录与交接班沟通"
+        ],
+        "estSec": 300,
+        "newCompIds": [
+          "C_DIAG",
+          "C_OPS"
+        ],
+        "newComps": [
+          {
+            "id": "C_DIAG",
+            "name": "故障诊断",
+            "desc": "现象收集、分段排查与因果定位"
+          },
+          {
+            "id": "C_OPS",
+            "name": "设备操作",
+            "desc": "启停、参数、点检与规范操作"
+          }
+        ],
+        "equivNotes": [],
+        "fits": true,
+        "remainingSec": 610,
+        "overSec": 0,
+        "endCardId": "Q06"
+      }
+    ]
+  }
+}

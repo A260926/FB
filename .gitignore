@@ -1,0 +1,11 @@
+# 运行时保存的会话与编辑后的问题图（内置十二卡演示图 data/demo_graph.json 受版本管理）
+data/sessions/*.json
+data/graph.edited.json
+*.tmp
+
+# Go 构建缓存与二进制
+/examconsole
+*.test
+
+# 编辑器/系统
+.DS_Store

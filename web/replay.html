@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>回合回看</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🎞️ 回合回看<span class="sub">完整路径 · 证据来去 · 退回记录</span></div>
+    <div class="session-meta" id="meta"><span class="pill">加载中…</span></div>
+    <div class="top-actions">
+      <a class="btn light" id="linkConsole" href="/">← 返回控制台</a>
+      <a class="btn light" id="linkScreen" href="/screen.html" target="_blank" rel="noopener">🖥️ 大屏</a>
+    </div>
+  </header>
+
+  <main class="replay-grid">
+    <section class="card-panel replay-player" id="player">
+      <div class="empty-hint">加载会话中…</div>
+    </section>
+    <section class="col">
+      <div class="card-panel">
+        <h3>🧭 回合时间线 <span class="muted">（含已放弃分支）</span></h3>
+        <div class="round-timeline" id="timeline"></div>
+      </div>
+      <div class="card-panel event-log">
+        <h3>🧾 操作事件</h3>
+        <div class="feed" id="events" style="max-height:340px"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/replay.js"></script>
+</body>
+</html>

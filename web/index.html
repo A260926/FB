@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>口试追问控制台</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🎯 口试追问控制台<span class="sub">分支选择 · 证据登记 · 覆盖与预算</span></div>
+    <div class="session-meta" id="sessionMeta"><span class="pill">正在载入…</span></div>
+    <div class="top-actions">
+      <button class="btn light" id="btnSessions" type="button">📁 会话管理</button>
+      <button class="btn light" id="btnSave" type="button">💾 保存会话</button>
+      <a class="btn light" id="linkScreen" href="/screen.html" target="_blank" rel="noopener">🖥️ 大屏</a>
+      <a class="btn light" id="linkReplay" href="/replay.html" target="_blank" rel="noopener">🎞️ 回合回看</a>
+      <a class="btn light" href="/edit.html">🛠️ 问题图编辑</a>
+    </div>
+  </header>
+
+  <main class="console-grid">
+    <!-- 左列：当前问题 + 证据 + 路径 -->
+    <section class="col col-current">
+      <div class="card-panel question-panel">
+        <div class="q-head">
+          <span class="q-code" id="qCode">Q--</span>
+          <h2 id="qTitle">加载中…</h2>
+          <span class="est-badge" id="qEst">预计 --</span>
+        </div>
+        <div class="q-stem" id="qStem"></div>
+        <details class="q-hint" id="qHintWrap">
+          <summary>教员引导提示（仅控制台可见，大屏不显示）</summary>
+          <div id="qHint"></div>
+        </details>
+
+        <div class="timer-row">
+          <div class="timer" id="timer">0:00</div>
+          <label class="actual-edit">实际用时（秒）
+            <input id="actualSecInput" type="number" min="0" step="1" value="0" inputmode="numeric">
+          </label>
+          <span class="timer-hint">进入本卡自动计时；输入框会随计时更新，也可手动校正。选择分支或退回时按此值登记实际用时。</span>
+        </div>
+
+        <div class="evidence-box">
+          <h3 style="font-size:14.5px;margin-bottom:2px">登记本回答已出现的证据
+            <span class="muted">（一个回答可同时给两个能力点）</span></h3>
+          <div class="comp-checks" id="compChecks"></div>
+          <textarea id="evidenceNote" rows="2" placeholder="证据备注：学员的关键表述 / 操作表现（可选，会进入回合回看）"></textarea>
+          <button class="btn primary block" id="btnRecordEvidence" type="button">✅ 记录证据</button>
+          <div class="current-evidence" id="currentEvidence"></div>
+        </div>
+      </div>
+
+      <div class="card-panel trail-panel">
+        <h3>🗺️ 当前路径与退回 <span class="muted">点“退回到此卡”可换分支，仅撤回放弃路径独有的证据</span></h3>
+        <ol class="trail" id="trail"></ol>
+      </div>
+    </section>
+
+    <!-- 中列：分支 + 预算 + 方案 -->
+    <section class="col col-branches">
+      <div class="card-panel">
+        <h3>🧭 现场选择追问分支</h3>
+        <div class="branch-list" id="branches"></div>
+      </div>
+      <div class="card-panel" id="budgetPanel"></div>
+      <div class="card-panel plans-panel">
+        <h3>📋 剩余可问方案 <span class="muted">按实际已耗时间计算，时长为各卡预计之和</span></h3>
+        <div class="plan-list" id="plans"></div>
+      </div>
+    </section>
+
+    <!-- 右列：覆盖看板 + 操作流 -->
+    <section class="col col-coverage">
+      <div class="card-panel coverage-panel">
+        <h3>📊 能力覆盖看板 <span class="coverage-count" id="coverageCount"></span></h3>
+        <div class="coverage-list" id="coverage"></div>
+      </div>
+      <div class="card-panel feed-panel">
+        <h3>🧾 操作记录（审计流）</h3>
+        <div class="feed" id="feed"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/console.js"></script>
+</body>
+</html>

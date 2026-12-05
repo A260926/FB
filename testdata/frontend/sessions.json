@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "sessions": [
+    {
+      "activeEvidence": 4,
+      "budgetSec": 1200,
+      "candidate": "大屏演示学员",
+      "createdAt": "2026-12-05T16:48:28.343184Z",
+      "currentCardId": "Q07",
+      "currentCardTitle": "停电检修的挂牌上锁（LOTO）",
+      "id": "sess-9638d859c520",
+      "rounds": 4,
+      "updatedAt": "2026-12-05T16:48:28.343247Z",
+      "usedSec": 540
+    },
+    {
+      "activeEvidence": 2,
+      "budgetSec": 900,
+      "candidate": "退回演示学员",
+      "createdAt": "2026-12-05T16:48:28.422179Z",
+      "currentCardId": "Q01",
+      "currentCardTitle": "开场：日常点检与交接",
+      "id": "sess-12a18fec6c85",
+      "rounds": 2,
+      "updatedAt": "2026-12-05T16:48:28.422232Z",
+      "usedSec": 290
+    }
+  ]
+}
