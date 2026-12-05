@@ -1,0 +1,7 @@
+{
+  "id": "case_6926f101",
+  "title": "线性规划课堂的两阶段枢轴台",
+  "kind": "input-materials-only",
+  "mechanism": "两阶段单纯形基变量身份跨表变换保持，Bland规则终止退化循环，人工变量退出与不可行证书对应约束来源",
+  "sample": "fixtures/sample.json"
+}

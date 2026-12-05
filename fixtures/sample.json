@@ -1,0 +1,22 @@
+{
+  "objective": [
+    1
+  ],
+  "constraints": [
+    {
+      "a": [
+        1
+      ],
+      "op": ">=",
+      "b": 2
+    },
+    {
+      "a": [
+        1
+      ],
+      "op": "<=",
+      "b": 1
+    }
+  ],
+  "expected": "infeasible"
+}
