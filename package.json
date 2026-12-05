@@ -26,6 +26,8 @@
 		"minify": "node ./scripts/minify.js",
 		"build": "npm run build:es && npm run build:umd && npm run minify",
 		"test:compat": "node ./scripts/test-compat.js",
+		"test:virtual": "node task_support/feature.test.cjs",
+		"test:baseline": "node task_support/baseline.cjs",
 		"test": "node ./scripts/test.js"
 	},
 	"maintainers": [

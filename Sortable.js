@@ -810,6 +810,17 @@
     for (var option in allEventProperties) {
       evt[option] = allEventProperties[option];
     }
+    // Virtual adapter mode: every drag event carries the stable entry key
+    // identity and the resolved landing key, even when the drag node was
+    // recycled or scrolled out of the DOM window.
+    if (virtualSession) {
+      if (evt.key == null) evt.key = virtualSession.key;
+      if (evt.itemKey == null) evt.itemKey = virtualSession.key;
+      if (evt.oldKey == null) evt.oldKey = virtualSession.key;
+      if (evt.newKey == null && virtualSession.target) {
+        evt.newKey = virtualSession.target.beforeKey == null ? null : virtualSession.target.beforeKey;
+      }
+    }
     if (rootEl) {
       rootEl.dispatchEvent(evt);
     }
@@ -1053,6 +1064,609 @@
     }
   };
 
+  /* =====================================================================
+   * Explicit virtual-list adapter mode
+   * ---------------------------------------------------------------------
+   * In ordinary mode Sortable treats `dragEl` (a DOM node) as the identity
+   * of the dragged entry and mutates the DOM while sorting. That breaks
+   * for virtual windows: the dragged node can be scrolled out of the DOM
+   * or recycled (same <li> rebound to another stable key).
+   *
+   * When a Sortable is created with `options.virtual` (or
+   * `options.virtualAdapter`) pointing at an application adapter, the
+   * drag identity becomes a stable key for the whole session. Sortable
+   * never moves adapter-managed nodes itself; it computes a GLOBAL logical
+   * insertion boundary from the adapter's logical offsets, asks the
+   * adapter to render the needed index range, and commits exactly once by
+   * calling `adapter.move(key, targetListId, beforeKey)`.
+   *
+   * Adapter contract (per list; a multi-column app builds one adapter per
+   * column, sharing one data store):
+   *   listId                         stable string id of this list
+   *   getKeys() -> string[]          the COMPLETE logical key sequence
+   *   getStartIndex() -> number      first logical index in the DOM window
+   *   getNode(key) -> Element|null   current key -> bound DOM node
+   *   getKey(node) -> string|null    current bound node -> key
+   *   getOffset(keyOrIndex) -> number
+   *                                  logical top offset (px) of the item;
+   *                                  variable heights are allowed and the
+   *                                  value is global within the list
+   *   renderRange(start,end) -> Promise
+   *                                  async request to render that index
+   *                                  range; resolution means the window
+   *                                  DOM has been updated
+   *   move(key, targetListId, beforeKey)
+   *                                  apply the data change; beforeKey is
+   *                                  the key to insert before, or null for
+   *                                  the end of targetListId
+   *   optional: overscan, scrollEl, itemHeight(key,i), hasKey(key)
+   *
+   * Ordinary lists (no `virtual` option) keep the original node-based
+   * path unchanged.
+   * =================================================================== */
+  var virtualSession = null;
+  var virtualListSeq = 0;
+
+  function virtualNormalizeAdapter(raw) {
+    function fn(name) {
+      return typeof raw[name] === 'function' ? raw[name].bind(raw) : null;
+    }
+    var keys = raw.keys;
+    return {
+      raw: raw,
+      listId: raw.listId != null ? raw.listId : (raw.id != null ? raw.id : (raw.list != null ? raw.list : null)),
+      overscan: Number(raw.overscan) || 0,
+      scrollEl: raw.scrollEl || raw.scroller || null,
+      getKeys: fn('getKeys') || fn('getKeySequence') || (Array.isArray(keys) ? function () { return keys; } : (typeof keys === 'function' ? keys.bind(raw) : null)),
+      getStartIndex: fn('getStartIndex') || fn('getWindowStart') || fn('startIndex') || function () {
+        var s = raw.startIndex != null ? raw.startIndex : (raw.windowStart != null ? raw.windowStart : raw.start);
+        return typeof s === 'function' ? s.call(raw) : (typeof s === 'number' ? s : 0);
+      },
+      getNode: fn('getNode') || fn('nodeOf') || fn('resolveNode') || null,
+      getKey: fn('getKey') || fn('keyOf') || fn('resolveKey') || null,
+      getOffset: fn('getOffset') || fn('offset') || fn('getLogicalOffset') || fn('getLogicalOffsetAt') || null,
+      renderRange: fn('renderRange') || fn('renderWindow') || fn('render') || fn('requestRenderRange') || null,
+      move: fn('move') || fn('commitMove') || null,
+      hasKey: fn('hasKey') || fn('containsKey') || null
+    };
+  }
+
+  function virtualInitSortable(sortable) {
+    var raw = sortable.options.virtual || sortable.options.virtualAdapter;
+    if (!raw || typeof raw !== 'object') {
+      sortable._virtualAdapter = null;
+      return;
+    }
+    var va = virtualNormalizeAdapter(raw);
+    if (!va.getKeys || !va.getOffset || !va.renderRange || !va.move) {
+      throw new Error('Sortable[virtual]: adapter must provide getKeys(), getOffset(keyOrIndex), renderRange(start,end) and move(key,targetList,beforeKey)');
+    }
+    va.listId = va.listId || sortable.el.id || ('virtual-list-' + (++virtualListSeq));
+    sortable._virtualAdapter = va;
+  }
+
+  function virtualGetKeys(va) {
+    var k = va.getKeys ? va.getKeys() : [];
+    return Array.isArray(k) ? k : [];
+  }
+
+  function virtualResolveKey(va, node) {
+    if (!node) return null;
+    if (va.getKey) {
+      var k = va.getKey(node);
+      if (k != null) return k;
+    }
+    if (node.getAttribute) {
+      var dk = node.getAttribute('data-key');
+      if (dk != null) return dk;
+      var di = node.getAttribute('data-id');
+      if (di != null) return di;
+    }
+    if (node.dataset) {
+      if (node.dataset.key != null) return node.dataset.key;
+      if (node.dataset.id != null) return node.dataset.id;
+    }
+    return null;
+  }
+
+  function virtualOffsetAt(va, keys, i) {
+    if (!va.getOffset) return 0;
+    var v;
+    try { v = va.getOffset(keys[i]); } catch (e) { v = undefined; }
+    if (typeof v !== 'number' || isNaN(v)) {
+      try { v = va.getOffset(i); } catch (e) { v = undefined; }
+    }
+    return typeof v === 'number' && !isNaN(v) ? v : 0;
+  }
+
+  function virtualItemBottom(va, keys, i, top) {
+    top = top == null ? virtualOffsetAt(va, keys, i) : top;
+    if (i + 1 < keys.length) {
+      var next = virtualOffsetAt(va, keys, i + 1);
+      if (next > top) return next;
+    }
+    var node = va.getNode ? va.getNode(keys[i]) : null;
+    if (node && node.getBoundingClientRect) {
+      var r = node.getBoundingClientRect();
+      if (r && typeof r.height === 'number' && r.height > 0) return top + r.height;
+    }
+    var h = typeof va.raw.itemHeight === 'function' ? va.raw.itemHeight(keys[i], i) : 48;
+    return top + (h || 48);
+  }
+
+  function virtualPoint(evt) {
+    var t = evt && ((evt.touches && evt.touches[0]) || (evt.changedTouches && evt.changedTouches[0]) || evt);
+    return {
+      x: t && t.clientX != null ? t.clientX : (evt && evt.clientX != null ? evt.clientX : 0),
+      y: t && t.clientY != null ? t.clientY : (evt && evt.clientY != null ? evt.clientY : 0)
+    };
+  }
+
+  // Global logical insertion boundary for a pointer position inside one
+  // virtual list. Uses cumulative logical offsets (variable heights), never
+  // "DOM child index + window start".
+  function virtualComputePlacement(sortable, va, point) {
+    var el = sortable.el;
+    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { top: 0, left: 0, height: el.clientHeight || 0, width: el.clientWidth || 0, bottom: (el.clientHeight || 0) };
+    var scrollTop = el.scrollTop || 0;
+    var contentY = point.y - rect.top + scrollTop;
+    var keys = virtualGetKeys(va);
+    var n = keys.length;
+    var boundary = n;
+    for (var i = 0; i < n; i++) {
+      var top = virtualOffsetAt(va, keys, i);
+      var bottom = virtualItemBottom(va, keys, i, top);
+      var mid = (top + bottom) / 2;
+      if (contentY < mid) { boundary = i; break; }
+    }
+    if (boundary < 0) boundary = 0;
+    if (boundary > n) boundary = n;
+    return {
+      boundary: boundary,
+      beforeKey: boundary < n ? keys[boundary] : null,
+      afterKey: boundary > 0 ? keys[boundary - 1] : null,
+      contentY: contentY,
+      keys: keys
+    };
+  }
+
+  function virtualLogicalRect(sortable, va, key) {
+    var keys = virtualGetKeys(va);
+    var i = keys.indexOf(key);
+    if (i < 0) i = 0;
+    var top = virtualOffsetAt(va, keys, i);
+    var bottom = virtualItemBottom(va, keys, i, top);
+    var el = sortable.el;
+    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { top: 0, left: 0, right: el.clientWidth || 0, width: el.clientWidth || 0 };
+    var scrollTop = el.scrollTop || 0;
+    return {
+      top: rect.top + top - scrollTop,
+      left: rect.left,
+      bottom: rect.top + bottom - scrollTop,
+      right: rect.right,
+      width: rect.width,
+      height: bottom - top
+    };
+  }
+
+  function virtualIsDeleted(session) {
+    var va = session.adapter;
+    try {
+      if (typeof va.hasKey === 'function') return !va.hasKey(session.key);
+      var keys = virtualGetKeys(va);
+      return !Array.isArray(keys) || keys.indexOf(session.key) === -1;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function virtualTapIndex(sortable, target) {
+    var va = sortable._virtualAdapter;
+    if (!va) return;
+    var key = virtualResolveKey(va, target);
+    sortable._virtualPendingKey = key;
+    if (key != null) {
+      var i = virtualGetKeys(va).indexOf(key);
+      if (i >= 0) {
+        // Events expose GLOBAL logical indices, not the window-local DOM index.
+        oldIndex = i;
+        oldDraggableIndex = i;
+      }
+    }
+  }
+
+  function virtualSessionBegin(sortable, target, evt) {
+    var va = sortable._virtualAdapter;
+    if (!va) return null;
+    var key = sortable._virtualPendingKey != null ? sortable._virtualPendingKey : virtualResolveKey(va, target);
+    if (key == null) {
+      throw new Error('Sortable[virtual]: cannot resolve a stable key for the dragged node');
+    }
+    var keys = virtualGetKeys(va);
+    var originIndex = keys.indexOf(key);
+    if (originIndex < 0) originIndex = typeof oldIndex === 'number' && oldIndex >= 0 ? oldIndex : 0;
+
+    var session = {
+      active: true,
+      settled: false,
+      cancelRequested: false,
+      source: sortable,
+      adapter: va,
+      key: key,
+      dragNode: target,
+      originListId: va.listId,
+      originIndex: originIndex,
+      windowStart: typeof va.getStartIndex === 'function' ? va.getStartIndex() : 0,
+      target: null,
+      putSortable: null,
+      pointer: { x: evt && evt.clientX != null ? evt.clientX : 0, y: evt && evt.clientY != null ? evt.clientY : 0 },
+      scrollBindings: [],
+      keyHandler: null,
+      donePromise: null,
+      resolveDone: null
+    };
+    session.donePromise = new Promise(function (resolve) { session.resolveDone = resolve; });
+    sortable._virtualCommitPromise = session.donePromise;
+
+    // Initial logical target is the item's own slot (insert before itself).
+    session.target = {
+      sortable: sortable, adapter: va, listId: va.listId, el: sortable.el,
+      boundary: originIndex, beforeKey: key,
+      afterKey: originIndex > 0 ? keys[originIndex - 1] : null,
+      commitIndex: originIndex, sig: va.listId + '|' + key
+    };
+
+    virtualSession = session;
+    sortable._virtualSession = session;
+    oldIndex = originIndex;
+    oldDraggableIndex = originIndex;
+    newIndex = originIndex;
+    newDraggableIndex = originIndex;
+
+    // Scroll frames on any virtual list re-evaluate the global landing point
+    // from the last pointer position (AutoScroll mutates scrollTop).
+    for (var i = 0; i < sortables.length; i++) {
+      var sEl = sortables[i];
+      var s = sEl && sEl[expando];
+      if (s && s._virtualAdapter) {
+        (function (sInstance) {
+          var scroller = sInstance._virtualAdapter.scrollEl || sInstance.el;
+          var fn = function () {
+            if (virtualSession === session && session.active) {
+              virtualHandleDragOver(sInstance, {
+                type: 'scroll',
+                clientX: session.pointer.x,
+                clientY: session.pointer.y,
+                target: sInstance.el,
+                rootEl: sInstance.el,
+                cancelable: false,
+                preventDefault: function () {},
+                stopPropagation: function () {}
+              });
+            }
+          };
+          on(scroller, 'scroll', fn);
+          session.scrollBindings.push({ el: scroller, type: 'scroll', fn: fn });
+        })(s);
+      }
+    }
+
+    // Explicit cancel (Escape) for both drag paths.
+    var ownerDoc = sortable.el.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (ownerDoc && ownerDoc.addEventListener) {
+      session.keyHandler = function (e) {
+        if (e && (e.key === 'Escape' || e.keyCode === 27)) {
+          session.cancelRequested = true;
+          e.preventDefault && e.preventDefault();
+          sortable._onDrop({ type: 'keydown', key: 'Escape', keyCode: 27, preventDefault: function () {}, stopPropagation: function () {} });
+        }
+      };
+      on(ownerDoc, 'keydown', session.keyHandler);
+    }
+
+    return session;
+  }
+
+  // Request the window covering the current viewport (+ overscan). Requests
+  // carry a per-list token so a late resolution of an older range can never
+  // pull the landing point back to the old window.
+  function virtualRequestWindow(sortable, va, point) {
+    if (typeof va.renderRange !== 'function') return;
+    var el = sortable.el;
+    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { height: el.clientHeight || 0 };
+    var viewTop = el.scrollTop || 0;
+    var viewBottom = viewTop + (el.clientHeight || rect.height || 0);
+    var keys = virtualGetKeys(va);
+    var n = keys.length;
+    var start = n, end = 0;
+    for (var i = 0; i < n; i++) {
+      var top = virtualOffsetAt(va, keys, i);
+      var bot = virtualItemBottom(va, keys, i, top);
+      if (bot >= viewTop && top <= viewBottom) {
+        if (i < start) start = i;
+        if (i + 1 > end) end = i + 1;
+      }
+    }
+    var over = va.overscan || 0;
+    start = Math.max(0, start - over);
+    end = Math.min(n, end + over);
+    if (start >= end) { start = 0; end = Math.min(n, 8); }
+
+    var token = (sortable._virtualRenderToken || 0) + 1;
+    sortable._virtualRenderToken = token;
+    var last = sortable._virtualLastRange;
+    if (last && last.start === start && last.end === end) return;
+    sortable._virtualLastRange = { start: start, end: end, token: token };
+
+    var p;
+    try { p = va.renderRange(start, end); } catch (e) { return; }
+    if (p && typeof p.then === 'function') {
+      Promise.resolve(p).then(function () {
+        if (sortable._virtualRenderToken !== token) return; // stale (older window completed late)
+        var s = virtualSession;
+        if (s && s.active) {
+          if (virtualIsDeleted(s)) { virtualAbortDeleted(s); return; }
+          virtualHandleDragOver(sortable, {
+            type: 'render',
+            clientX: s.pointer.x,
+            clientY: s.pointer.y,
+            target: sortable.el,
+            rootEl: sortable.el,
+            cancelable: false,
+            preventDefault: function () {},
+            stopPropagation: function () {}
+          });
+        }
+      }, function () {});
+    }
+  }
+
+  // Virtual counterpart of Sortable.prototype._onDragOver. Returns true when
+  // the event was consumed by the virtual engine (used by the fallback
+  // elementFromPoint walk to stop bubbling).
+  function virtualHandleDragOver(sortable, evt) {
+    var session = virtualSession;
+    if (!session || !session.active) return false;
+    var va = sortable._virtualAdapter;
+    if (!va) return false;
+
+    var point = virtualPoint(evt);
+    session.pointer = point;
+    if (typeof va.getStartIndex === 'function') {
+      try { session.windowStart = va.getStartIndex(); } catch (e) {}
+    }
+
+    // The app deleted the dragged entry while the drag was in flight: end and
+    // clean up, never resurrect/re-render the removed key.
+    if (virtualIsDeleted(session)) {
+      virtualAbortDeleted(session);
+      return true;
+    }
+
+    pluginEvent('dragOver', sortable, { evt: evt, isOwner: sortable === session.source, axis: 'vertical' });
+    if (Sortable.eventCanceled) return true;
+    if (sortable.options.disabled) return false;
+
+    var isOwner = sortable === session.source;
+    var accepted = false;
+
+    if (isOwner) {
+      accepted = sortable.options.sort !== false;
+    } else if (session.putSortable === sortable) {
+      accepted = true;
+    } else {
+      // The original group pull/put rules keep working across virtual lists.
+      var pullOk = session.source.options.group.checkPull(sortable, session.source, session.dragNode, evt);
+      var putOk = sortable.options.group.checkPut(sortable, session.source, session.dragNode, evt);
+      session.lastPutMode = pullOk;
+      sortable.lastPutMode = pullOk;
+      accepted = !!pullOk && !!putOk;
+      if (accepted) session.putSortable = sortable;
+    }
+
+    if (!accepted) return false;
+
+    var placement;
+    try {
+      placement = virtualComputePlacement(sortable, va, point);
+    } catch (e) {
+      return false;
+    }
+
+    // The original `move` event / options.onMove rejection rule.
+    var targetNode = placement.beforeKey != null && va.getNode ? va.getNode(placement.beforeKey) : null;
+    if (!targetNode) targetNode = va.scrollEl || sortable.el;
+    var dragRect = virtualLogicalRect(session.source, session.adapter, session.key);
+    var targetRect = targetNode && targetNode.getBoundingClientRect ? targetNode.getBoundingClientRect()
+      : virtualLogicalRect(sortable, va, placement.beforeKey || placement.afterKey);
+    var willInsertAfter = placement.beforeKey == null;
+    var moveRet = _onMove(session.source.el, sortable.el, session.dragNode, dragRect, targetNode, targetRect, evt, willInsertAfter);
+    if (moveRet === false) return false;
+
+    // Index the key will occupy AFTER the single committed move.
+    var commitIndex;
+    if (sortable === session.source) {
+      var d = session.originIndex;
+      commitIndex = placement.boundary > d ? placement.boundary - 1 : placement.boundary;
+      if (commitIndex < 0) commitIndex = 0;
+    } else {
+      commitIndex = placement.boundary;
+    }
+
+    var sig = va.listId + '|' + (placement.beforeKey == null ? 'END' : placement.beforeKey);
+    var prevSig = session.target ? session.target.sig : null;
+    session.target = {
+      sortable: sortable, adapter: va, listId: va.listId, el: sortable.el,
+      boundary: placement.boundary, beforeKey: placement.beforeKey, afterKey: placement.afterKey,
+      commitIndex: commitIndex, sig: sig, point: point
+    };
+    newIndex = commitIndex;
+    newDraggableIndex = commitIndex;
+
+    if (sig !== prevSig) {
+      _dispatchEvent({
+        sortable: sortable, rootEl: sortable.el, name: 'change', toEl: sortable.el,
+        newIndex: commitIndex, newDraggableIndex: commitIndex, originalEvent: evt,
+        extraEventProperties: { key: session.key, oldKey: session.key, newKey: placement.beforeKey == null ? null : placement.beforeKey }
+      });
+    }
+
+    virtualRequestWindow(sortable, va, point);
+    return true;
+  }
+
+  function virtualTeardown(session) {
+    var source = session.source;
+    try { clearInterval(source._loopId); } catch (e) {}
+    source._loopId = null;
+    try { clearTimeout(source._dragStartTimer); } catch (e) {}
+    try { _cancelNextTick(source.cloneId); } catch (e) {}
+    try { _cancelNextTick(source._dragStartId); } catch (e) {}
+
+    if (source.nativeDraggable) {
+      off(document, 'drop', source);
+      off(source.el, 'dragstart', source._onDragStart);
+      if (session.dragNode) off(session.dragNode, 'dragend', source);
+    }
+    if (typeof source._offMoveEvents === 'function') source._offMoveEvents();
+    if (typeof source._offUpEvents === 'function') source._offUpEvents();
+    off(document, 'dragover', _checkOutsideTargetEl);
+
+    for (var i = 0; i < session.scrollBindings.length; i++) {
+      var b = session.scrollBindings[i];
+      off(b.el, b.type, b.fn);
+    }
+    session.scrollBindings.length = 0;
+
+    var ownerDoc = source.el && (source.el.ownerDocument || (typeof document !== 'undefined' ? document : null));
+    if (session.keyHandler && ownerDoc) off(ownerDoc, 'keydown', session.keyHandler);
+    session.keyHandler = null;
+
+    if (ghostEl && ghostEl.parentNode) ghostEl.parentNode.removeChild(ghostEl);
+    if (cloneEl && cloneEl.parentNode) cloneEl.parentNode.removeChild(cloneEl);
+
+    var opts = source.options || {};
+    if (session.dragNode) {
+      css(session.dragNode, 'transform', '');
+      toggleClass(session.dragNode, opts.ghostClass, false);
+      toggleClass(session.dragNode, opts.chosenClass, false);
+      toggleClass(session.dragNode, opts.dragClass, false);
+    }
+  }
+
+  function virtualEmitTerminal(session, evt, canceled, changed, target) {
+    var source = session.source;
+    var oldIdx = session.originIndex;
+    var key = session.key;
+    var finalNewIdx = target ? target.commitIndex : oldIdx;
+    var landingKey = target ? (target.beforeKey == null ? null : target.beforeKey) : key;
+    var effectiveNewIdx = canceled || !changed ? oldIdx : finalNewIdx;
+    var effectiveNewKey = canceled || !changed ? key : landingKey;
+
+    _dispatchEvent({
+      sortable: source, name: 'unchoose', toEl: source.el,
+      newIndex: null, newDraggableIndex: null, originalEvent: evt,
+      extraEventProperties: { key: key, oldKey: key }
+    });
+
+    if (!canceled && changed && target) {
+      var kp = { key: key, oldKey: key, newKey: landingKey };
+      if (target.listId !== session.originListId) {
+        var ts = target.sortable;
+        _dispatchEvent({ sortable: ts, rootEl: target.el, name: 'add', toEl: target.el, fromEl: source.el, oldIndex: oldIdx, newIndex: finalNewIdx, oldDraggableIndex: oldIdx, newDraggableIndex: finalNewIdx, originalEvent: evt, extraEventProperties: kp });
+        _dispatchEvent({ sortable: source, rootEl: source.el, name: 'remove', toEl: target.el, fromEl: source.el, oldIndex: oldIdx, newIndex: finalNewIdx, oldDraggableIndex: oldIdx, newDraggableIndex: finalNewIdx, originalEvent: evt, extraEventProperties: kp });
+        _dispatchEvent({ sortable: ts, rootEl: target.el, name: 'sort', toEl: target.el, fromEl: source.el, oldIndex: oldIdx, newIndex: finalNewIdx, oldDraggableIndex: oldIdx, newDraggableIndex: finalNewIdx, originalEvent: evt, extraEventProperties: kp });
+        _dispatchEvent({ sortable: source, name: 'sort', toEl: target.el, fromEl: source.el, oldIndex: oldIdx, newIndex: finalNewIdx, oldDraggableIndex: oldIdx, newDraggableIndex: finalNewIdx, originalEvent: evt, extraEventProperties: kp });
+        if (ts && typeof ts.save === 'function') ts.save();
+      } else {
+        _dispatchEvent({ sortable: source, rootEl: source.el, name: 'update', toEl: source.el, oldIndex: oldIdx, newIndex: finalNewIdx, oldDraggableIndex: oldIdx, newDraggableIndex: finalNewIdx, originalEvent: evt, extraEventProperties: kp });
+        _dispatchEvent({ sortable: source, rootEl: source.el, name: 'sort', toEl: source.el, oldIndex: oldIdx, newIndex: finalNewIdx, oldDraggableIndex: oldIdx, newDraggableIndex: finalNewIdx, originalEvent: evt, extraEventProperties: kp });
+      }
+    }
+
+    _dispatchEvent({
+      sortable: source, name: 'end', toEl: target ? target.el : source.el,
+      oldIndex: oldIdx, newIndex: effectiveNewIdx, oldDraggableIndex: oldIdx, newDraggableIndex: effectiveNewIdx,
+      originalEvent: evt,
+      extraEventProperties: { key: key, oldKey: key, newKey: effectiveNewKey, virtualCanceled: !!canceled, virtualCommitted: !canceled && !!changed }
+    });
+
+    if (typeof source.save === 'function') source.save();
+  }
+
+  function virtualAbortDeleted(session) {
+    if (session.settled) return;
+    session.active = false;
+    session.settled = true;
+    var source = session.source;
+    try {
+      pluginEvent('drop', source, { evt: { type: 'virtual-item-deleted' } });
+    } catch (e) {}
+    virtualTeardown(session);
+    var oldIdx = session.originIndex;
+    var key = session.key;
+    _dispatchEvent({ sortable: source, name: 'unchoose', toEl: source.el, newIndex: null, newDraggableIndex: null, originalEvent: null, extraEventProperties: { key: key, oldKey: key } });
+    _dispatchEvent({
+      sortable: source, name: 'end', toEl: source.el,
+      oldIndex: oldIdx, newIndex: oldIdx, oldDraggableIndex: oldIdx, newDraggableIndex: oldIdx, originalEvent: null,
+      extraEventProperties: { key: key, oldKey: key, newKey: key, virtualDeleted: true, virtualCanceled: true }
+    });
+    try { source._nulling(); } catch (e) {}
+    if (virtualSession === session) virtualSession = null;
+    source._virtualSession = null;
+    if (session.resolveDone) session.resolveDone();
+  }
+
+  // Commit (drop / pointerup / native drop) or cancel (pointercancel,
+  // touchcancel, native dragend without drop, Escape). Exactly one
+  // adapter.move() call for a committed change; zero for cancel/no-change.
+  function virtualHandleDrop(source, evt) {
+    var session = virtualSession;
+    if (!session || session.source !== source || !session.active) return;
+    session.active = false;
+
+    var type = evt && evt.type;
+    var canceled = session.cancelRequested ||
+      type === 'pointercancel' || type === 'touchcancel' ||
+      type === 'dragend' || type === 'keydown' || type === 'virtual-cancel';
+
+    pluginEvent('drop', source, { evt: evt });
+    if (Sortable.eventCanceled) {
+      session.settled = true;
+      virtualTeardown(session);
+      virtualEmitTerminal(session, evt, true, false, session.target);
+      source._nulling();
+      if (virtualSession === session) virtualSession = null;
+      source._virtualSession = null;
+      if (session.resolveDone) session.resolveDone();
+      return true;
+    }
+
+    var target = session.target;
+    var changed = !canceled && !!target &&
+      (target.listId !== session.originListId || target.commitIndex !== session.originIndex);
+
+    var moveResult;
+    if (changed && typeof session.adapter.move === 'function') {
+      moveResult = session.adapter.move(session.key, target.listId, target.beforeKey == null ? null : target.beforeKey);
+    }
+    var movePromise = moveResult && typeof moveResult.then === 'function' ? Promise.resolve(moveResult) : null;
+
+    var settle = function () {
+      if (session.settled) return;
+      session.settled = true;
+      virtualTeardown(session);
+      virtualEmitTerminal(session, evt, canceled, changed, target);
+      source._nulling();
+      if (virtualSession === session) virtualSession = null;
+      source._virtualSession = null;
+      if (session.resolveDone) session.resolveDone();
+    };
+
+    if (movePromise) { movePromise.then(settle, settle); } else { settle(); }
+    return true;
+  }
+
   /**
    * @class  Sortable
    * @param  {HTMLElement}  el
@@ -1120,6 +1734,9 @@
       !(name in options) && (options[name] = defaults[name]);
     }
     _prepareGroup(options);
+
+    // Explicit virtual adapter mode (no-op for ordinary node-based lists)
+    virtualInitSortable(this);
 
     // Bind all private methods
     for (var fn in this) {
@@ -1207,6 +1824,10 @@
       oldIndex = index(target);
       oldDraggableIndex = index(target, options.draggable);
 
+      // Virtual adapter mode: replace the window-local DOM index with the
+      // entry's GLOBAL logical index and capture its stable key.
+      virtualTapIndex(this, target);
+
       // Check filter
       if (typeof filter === 'function') {
         if (filter.call(this, evt, target, this)) {
@@ -1269,6 +1890,10 @@
         lastDownEl = target;
         activeGroup = options.group;
         Sortable.dragged = dragEl;
+
+        // Virtual adapter mode: open a key-identity session for this drag.
+        virtualSessionBegin(_this, target, evt);
+
         tapEvt = {
           target: dragEl,
           clientX: (touch || evt).clientX,
@@ -1641,6 +2266,11 @@
         _this = this,
         completedFired = false;
       if (_silent) return;
+      // Virtual adapter mode routes over detection through the global
+      // key/offset engine instead of moving recycled DOM nodes.
+      if (virtualSession && virtualSession.active && this._virtualAdapter) {
+        return virtualHandleDragOver(this, evt);
+      }
       function dragOverEvent(name, extra) {
         pluginEvent(name, _this, _objectSpread2({
           evt: evt,
@@ -1896,6 +2526,10 @@
       off(document, 'selectstart', this);
     },
     _onDrop: function _onDrop( /**Event*/evt) {
+      // Virtual adapter mode owns commit/cancel for the key-identity session.
+      if (virtualSession && virtualSession.active && virtualSession.source === this) {
+        return virtualHandleDrop(this, evt);
+      }
       var el = this.el,
         options = this.options;
 
@@ -2384,6 +3018,15 @@
    */
   Sortable.get = function (element) {
     return element[expando];
+  };
+
+  /**
+   * Current virtual-adapter drag session (null when no virtual drag is
+   * active). Exposed for application debugging and regression tests.
+   * @return {Object|null}
+   */
+  Sortable.getVirtualSession = function () {
+    return virtualSession;
   };
 
   /**

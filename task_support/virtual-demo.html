@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sortable 虚拟列表适配模式 · 双列跨窗口示例</title>
+<style>
+	:root {
+		--bg: #0f172a;
+		--panel: #1e293b;
+		--panel-2: #273449;
+		--line: #334155;
+		--text: #e2e8f0;
+		--muted: #94a3b8;
+		--accent: #38bdf8;
+		--accent-2: #34d399;
+		--warn: #fbbf24;
+		--danger: #f87171;
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+		background: radial-gradient(1200px 600px at 70% -10%, #1e3a5f 0%, var(--bg) 55%);
+		color: var(--text);
+		min-height: 100vh;
+	}
+	header {
+		padding: 18px 24px 10px;
+	}
+	h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; }
+	header p { margin: 0; color: var(--muted); max-width: 980px; }
+	.toolbar {
+		display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+		padding: 10px 24px 14px;
+	}
+	.toolbar label { display: inline-flex; align-items: center; gap: 7px; color: var(--text); cursor: pointer; user-select: none; }
+	.toolbar input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
+	button {
+		background: var(--accent); color: #06283d; border: 0; border-radius: 8px;
+		padding: 7px 14px; font-weight: 700; cursor: pointer;
+	}
+	button.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+	.stats { display: flex; gap: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.stats b { color: var(--accent-2); }
+	#session { color: var(--warn); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+	main {
+		display: grid; grid-template-columns: 1fr 1fr 320px; gap: 16px;
+		padding: 0 24px 24px; align-items: start;
+	}
+	@media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+	.column {
+		background: rgba(30, 41, 59, .82); border: 1px solid var(--line);
+		border-radius: 14px; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35);
+	}
+	.column h2 {
+		margin: 0; padding: 12px 16px; font-size: 14px; letter-spacing: .04em;
+		background: var(--panel-2); border-bottom: 1px solid var(--line);
+		display: flex; justify-content: space-between; align-items: center;
+	}
+	.column h2 .count { color: var(--muted); font-weight: 500; font-size: 12px; }
+	.vlist {
+		list-style: none; margin: 0; padding: 0;
+		height: 460px; overflow-y: auto; overflow-x: hidden;
+		position: relative; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+	}
+	.vlist::-webkit-scrollbar { width: 10px; }
+	.vlist::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+	.v-sizer { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
+	.v-item {
+		position: absolute; left: 10px; right: 10px;
+		display: flex; align-items: center; gap: 10px;
+		padding: 0 14px;
+		background: linear-gradient(180deg, #334155, #2b3a52);
+		border: 1px solid #3f4f68; border-radius: 10px;
+		color: var(--text); cursor: grab; user-select: none;
+		will-change: transform;
+	}
+	.v-item .key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); font-size: 12px; min-width: 58px; }
+	.v-item .bar { flex: 1; height: 8px; border-radius: 99px; background: rgba(148,163,184,.25); position: relative; overflow: hidden; }
+	.v-item .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); opacity: .75; }
+	.v-item .h { color: var(--muted); font-size: 11px; min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+	.v-item.sortable-ghost { opacity: .35; outline: 2px dashed var(--accent); outline-offset: -2px; }
+	.v-item.sortable-chosen { box-shadow: 0 0 0 2px var(--accent) inset; }
+	.v-fallback {
+		background: #f8fafc !important; color: #0f172a !important;
+		border-radius: 10px; box-shadow: 0 18px 40px rgba(0,0,0,.5);
+		opacity: .92 !important; cursor: grabbing; z-index: 100000;
+	}
+	.v-fallback .key { color: #0369a1; }
+	.logpanel {
+		background: rgba(30, 41, 59, .82); border: 1px solid var(--line);
+		border-radius: 14px; padding: 12px 14px; max-height: 520px; overflow: auto;
+	}
+	.logpanel h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); letter-spacing: .05em; }
+	#log { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+	#log li {
+		padding: 6px 8px; margin-bottom: 6px; border-radius: 8px;
+		background: var(--panel-2); border: 1px solid var(--line);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		word-break: break-all;
+	}
+	#log li .t { color: var(--muted); margin-right: 6px; }
+	#log li.ev-end { border-color: var(--accent-2); }
+	#log li.ev-move { border-color: var(--warn); }
+	#log li.ev-cancel { border-color: var(--danger); }
+	.hint { color: var(--muted); font-size: 12px; padding: 0 24px 20px; }
+	code { background: var(--panel-2); padding: 1px 6px; border-radius: 5px; color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+	<h1>Sortable 显式虚拟适配模式 · 双列跨窗口拖拽示例</h1>
+	<p>每个列只渲染一个节点窗口并复用 <code>&lt;li&gt;</code> 节点；拖动身份是稳定 key 而非 DOM 节点。
+		拖动条目滚出窗口或节点被回收后，预览仍表示原条目；边缘 AutoScroll 的落点按全局逻辑偏移计算。
+		提交只调用一次 <code>adapter.move(key, targetList, beforeKey)</code>，Esc / pointercancel 取消不写数据。</p>
+</header>
+
+<div class="toolbar">
+	<label><input type="checkbox" id="nativeMode"> 使用原生 HTML 拖拽路径（默认关闭 = Fallback 指针路径）</label>
+	<button id="resetBtn" class="ghost">重置数据</button>
+	<div class="stats">
+		<span>move 调用：<b id="moveCount">0</b></span>
+		<span>当前会话：<span id="session">无</span></span>
+	</div>
+</div>
+
+<main>
+	<section class="column">
+		<h2>左列 · Backlog <span class="count" id="count-L"></span></h2>
+		<ul id="L" class="vlist" aria-label="左列虚拟列表"></ul>
+	</section>
+	<section class="column">
+		<h2>右列 · Sprint <span class="count" id="count-R"></span></h2>
+		<ul id="R" class="vlist" aria-label="右列虚拟列表"></ul>
+	</section>
+	<aside class="logpanel">
+		<h3>事件 / 提交日志（全局 index 与 key）</h3>
+		<ol id="log"></ol>
+	</aside>
+</main>
+
+<p class="hint">操作：按住条目拖动（可拖到另一列、拖到列顶/底边缘触发自动滚动以跨越多个窗口）；
+	按 <code>Esc</code> 或触发 pointercancel 取消。自动化回归见 <code>task_support/feature.test.cjs</code>。</p>
+
+<script src="../Sortable.js"></script>
+<script>
+(function () {
+	'use strict';
+
+	var ITEM_COUNT = 80;
+	var POOL_SIZE = 14;
+	var OVERSCAN = 2;
+	var HEIGHT_PATTERN = [52, 72, 44, 60];
+	function heightAt(i) { return HEIGHT_PATTERN[i % HEIGHT_PATTERN.length]; }
+	// 高度随 key 的原始序号走，跨列移动后条目高度保持不变
+	function heightOfKey(key) { return heightAt(parseInt(String(key).split('-k')[1], 10) || 0); }
+
+	/* ---------------- 应用数据模型（两列共享） ---------------- */
+	function buildModel() {
+		var model = {};
+		['L', 'R'].forEach(function (id) {
+			var keys = [];
+			var heights = [];
+			for (var i = 0; i < ITEM_COUNT; i++) {
+				keys.push(id + '-k' + i);
+				heights.push(heightAt(i));
+			}
+			model[id] = { keys: keys, heights: heights, offsets: [], total: 0 };
+			recompute(model[id]);
+		});
+		return model;
+	}
+	function recompute(list) {
+		list.offsets = [0];
+		for (var i = 0; i < list.heights.length; i++) {
+			list.offsets.push(list.offsets[i] + list.heights[i]);
+		}
+		list.total = list.offsets[list.keys.length];
+	}
+	var initialModel = buildModel();
+	var model = buildModel();
+	var owner = new Map();
+	['L', 'R'].forEach(function (id) { model[id].keys.forEach(function (k) { owner.set(k, id); }); });
+
+	var moveCount = 0;
+	var moveCountEl = document.getElementById('moveCount');
+	var sessionEl = document.getElementById('session');
+	var logEl = document.getElementById('log');
+
+	function now() {
+		var d = new Date();
+		return ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + '.' + ('0' + d.getMilliseconds()).slice(-3);
+	}
+	function logLine(cls, text) {
+		var li = document.createElement('li');
+		if (cls) li.className = cls;
+		var t = document.createElement('span');
+		t.className = 't';
+		t.textContent = now();
+		li.appendChild(t);
+		li.appendChild(document.createTextNode(text));
+		logEl.insertBefore(li, logEl.firstChild);
+		while (logEl.children.length > 9) logEl.removeChild(logEl.lastChild);
+	}
+
+	/* 真正改数据的唯一入口 —— 与回归测试中的 VirtualWorld.move 同契约 */
+	function worldMove(key, targetList, beforeKey) {
+		moveCount++;
+		moveCountEl.textContent = String(moveCount);
+
+		var fromId = owner.get(key);
+		var from = model[fromId];
+		var si = from.keys.indexOf(key);
+		if (si >= 0) from.keys.splice(si, 1);
+		from.heights = from.keys.map(heightOfKey);
+		recompute(from);
+		owner.delete(key);
+
+		var to = model[targetList];
+		var j = beforeKey == null ? to.keys.length : to.keys.indexOf(beforeKey);
+		if (j < 0) j = to.keys.length;
+		to.keys.splice(j, 0, key);
+		to.heights = to.keys.map(heightOfKey);
+		recompute(to);
+		owner.set(key, targetList);
+
+		logLine('ev-move', 'move #' + moveCount + '(' + key + ' -> ' + targetList +
+			', before=' + (beforeKey == null ? 'END' : beforeKey) + ')');
+
+		renderers[fromId].refresh();
+		renderers[targetList].refresh();
+		updateCounts();
+	}
+
+	/* ---------------- 虚拟窗口渲染器（节点池 + 回收） ---------------- */
+	function createRenderer(listId, el) {
+		var list = model[listId];
+		var sizer = document.createElement('div');
+		sizer.className = 'v-sizer';
+		el.appendChild(sizer);
+
+		var pool = [];
+		for (var p = 0; p < POOL_SIZE; p++) {
+			var li = document.createElement('li');
+			li.className = 'v-item';
+			var keySpan = document.createElement('span');
+			keySpan.className = 'key';
+			var bar = document.createElement('span');
+			bar.className = 'bar';
+			var fill = document.createElement('i');
+			bar.appendChild(fill);
+			var hSpan = document.createElement('span');
+			hSpan.className = 'h';
+			li.appendChild(keySpan);
+			li.appendChild(bar);
+			li.appendChild(hSpan);
+			pool.push(li);
+		}
+
+		var binding = new Map();   // node -> key
+		var nodeByKey = new Map(); // key -> node
+		var windowStart = 0, windowEnd = 0;
+		var renderToken = 0;
+		var scrollRaf = 0;
+
+		function bindNode(node, key, globalIndex) {
+			var h = heightOfKey(key);
+			node.setAttribute('data-key', key);
+			node.setAttribute('data-id', key);
+			node.style.top = list.offsets[globalIndex] + 'px';
+			node.style.height = h + 'px';
+			node.querySelector('.key').textContent = key;
+			node.querySelector('.h').textContent = h + 'px';
+			node.querySelector('.bar i').style.width = Math.round(30 + (h / 72) * 70) + '%';
+		}
+
+		function applyRange(start, end) {
+			start = Math.max(0, start | 0);
+			end = Math.min(list.keys.length, end | 0);
+			if (end <= start) { start = 0; end = Math.min(list.keys.length, 8); }
+			windowStart = start;
+			windowEnd = end;
+			sizer.style.height = list.total + 'px';
+
+			// 把池节点从 DOM 摘下（保留节点对象以便回收复用）
+			for (var i = 0; i < pool.length; i++) {
+				if (pool[i].parentNode === el) el.removeChild(pool[i]);
+			}
+			binding.clear();
+			nodeByKey.clear();
+
+			var needed = end - start;
+			while (pool.length < needed) {
+				var extra = document.createElement('li');
+				extra.className = 'v-item';
+				extra.textContent = '';
+				pool.push(extra);
+			}
+			for (var k = 0; k < needed; k++) {
+				var globalIndex = start + k;
+				var key = list.keys[globalIndex];
+				var node = pool[k];
+				// 真实渲染器在复用时会重置 class/内容；这里模拟同样的行为
+				node.className = 'v-item';
+				if (!node.querySelector('.key')) {
+					node.innerHTML = '<span class="key"></span><span class="bar"><i></i></span><span class="h"></span>';
+				}
+				bindNode(node, key, globalIndex);
+				el.appendChild(node);
+				binding.set(node, key);
+				nodeByKey.set(key, node);
+			}
+		}
+
+		function visibleRange() {
+			var top = el.scrollTop;
+			var bottom = top + el.clientHeight;
+			var start = 0, end = list.keys.length;
+			for (var i = 0; i < list.keys.length; i++) {
+				if (list.offsets[i + 1] > top) { start = Math.max(0, i - OVERSCAN); break; }
+			}
+			for (var j = list.keys.length - 1; j >= 0; j--) {
+				if (list.offsets[j] < bottom) { end = Math.min(list.keys.length, j + 1 + OVERSCAN); break; }
+			}
+			return [start, end];
+		}
+
+		el.addEventListener('scroll', function () {
+			if (scrollRaf) return;
+			scrollRaf = requestAnimationFrame(function () {
+				scrollRaf = 0;
+				var r = visibleRange();
+				applyRange(r[0], r[1]);
+			});
+		});
+
+		return {
+			listId: listId,
+			el: el,
+			getWindowStart: function () { return windowStart; },
+			getNode: function (key) { return nodeByKey.get(key) || null; },
+			getKey: function (node) { return binding.get(node) || null; },
+			getOffset: function (k) {
+				if (typeof k === 'number') return list.offsets[Math.max(0, Math.min(k, list.keys.length))];
+				var idx = list.keys.indexOf(k);
+				return idx < 0 ? 0 : list.offsets[idx];
+			},
+			// 适配器契约：异步渲染某个索引区间，resolve 时窗口 DOM 已更新
+			renderRange: function (start, end) {
+				var token = ++renderToken;
+				return new Promise(function (resolve) {
+					setTimeout(function () {
+						if (token === renderToken) applyRange(start, end);
+						resolve();
+					}, 0);
+				});
+			},
+			move: worldMove,
+			refresh: function () {
+				applyRange(windowStart, windowEnd);
+			},
+			reset: function () {
+				el.scrollTop = 0;
+				var r = visibleRange();
+				applyRange(r[0], r[1]);
+			}
+		};
+	}
+
+	var renderers = {};
+	renderers.L = createRenderer('L', document.getElementById('L'));
+	renderers.R = createRenderer('R', document.getElementById('R'));
+	renderers.L.reset();
+	renderers.R.reset();
+
+	function updateCounts() {
+		document.getElementById('count-L').textContent = model.L.keys.length + ' 条';
+		document.getElementById('count-R').textContent = model.R.keys.length + ' 条';
+	}
+	updateCounts();
+
+	/* ---------------- 接通 Sortable（原生 + fallback 可切换） ---------------- */
+	var sortables = [];
+	var nativeToggle = document.getElementById('nativeMode');
+
+	function attachEventLog(el) {
+		['start', 'change', 'add', 'remove', 'update', 'end'].forEach(function (name) {
+			el.addEventListener(name, function (evt) {
+				if (name === 'change' && evt.newIndex === evt.oldIndex) return;
+				var cls = name === 'end' ? 'ev-end' : '';
+				var msg = name.toUpperCase() +
+					' [' + (evt.oldKey || '-') + ' #' + evt.oldIndex + '] -> [' +
+					(evt.newKey == null ? '-' : evt.newKey) + ' #' + evt.newIndex + ']';
+				if (evt.virtualCanceled) { cls = 'ev-cancel'; msg += ' (canceled)'; }
+				if (evt.virtualDeleted) { cls = 'ev-cancel'; msg += ' (deleted)'; }
+				logLine(cls, msg);
+			});
+		});
+	}
+	// 应用侧日志监听挂在元素上，模式切换重建 Sortable 时不会重复绑定
+	attachEventLog(document.getElementById('L'));
+	attachEventLog(document.getElementById('R'));
+
+	function createSortables() {
+		sortables.forEach(function (s) { try { s.destroy(); } catch (e) {} });
+		sortables = [];
+		['L', 'R'].forEach(function (id) {
+			var el = document.getElementById(id);
+			var s = new Sortable(el, {
+				direction: 'vertical',
+				group: { name: 'virtual-board' },
+				animation: 180,
+				forceFallback: nativeToggle.checked === false, // 勾选原生时关闭 fallback
+				fallbackTolerance: 4,
+				scroll: true,
+				scrollSensitivity: 48,
+				scrollSpeed: 14,
+				ghostClass: 'v-ghost',
+				chosenClass: 'v-chosen',
+				dragClass: 'v-drag',
+				fallbackClass: 'v-fallback',
+				virtual: renderers[id]
+			});
+			sortables.push(s);
+		});
+		logLine('', 'Sortable 已就绪（' + (nativeToggle.checked ? '原生 DnD 路径' : 'Fallback 指针路径') + '）');
+	}
+	createSortables();
+
+	nativeToggle.addEventListener('change', createSortables);
+
+	document.getElementById('resetBtn').addEventListener('click', function () {
+		// 原地重置模型，保证渲染器闭包持有的 list 对象与数据一致
+		var fresh = buildModel();
+		['L', 'R'].forEach(function (id) {
+			model[id].keys = fresh[id].keys;
+			model[id].heights = fresh[id].heights;
+			recompute(model[id]);
+		});
+		owner = new Map();
+		['L', 'R'].forEach(function (id) { model[id].keys.forEach(function (k) { owner.set(k, id); }); });
+		moveCount = 0;
+		moveCountEl.textContent = '0';
+		logEl.innerHTML = '';
+		renderers.L.reset();
+		renderers.R.reset();
+		updateCounts();
+		logLine('', '数据已重置');
+	});
+
+	// 会话状态指示灯（调试身份保持）
+	setInterval(function () {
+		var sess = Sortable.getVirtualSession ? Sortable.getVirtualSession() : null;
+		if (sess) {
+			sessionEl.textContent = sess.key + ' @' + sess.originListId + '#' + sess.originIndex +
+				' -> ' + (sess.target ? sess.target.listId + ':' + (sess.target.beforeKey || 'END') + '#' + sess.target.commitIndex : '?');
+		} else {
+			sessionEl.textContent = '无';
+		}
+	}, 120);
+
+	logLine('', '示例加载完成：可跨列、可边缘滚动跨窗口；Esc 取消');
+})();
+</script>
+</body>
+</html>

@@ -808,6 +808,29 @@ Support this project with your organization. Your logo will show up here with a 
 <a href="https://opencollective.com/Sortable/organization/8/website"><img src="https://opencollective.com/Sortable/organization/8/avatar.svg"></a>
 <a href="https://opencollective.com/Sortable/organization/9/website"><img src="https://opencollective.com/Sortable/organization/9/avatar.svg"></a>
 
+## Virtual lists (explicit virtual adapter mode)
+
+For virtualized lists where only one window of items exists in the DOM and the
+same `<li>` nodes are recycled onto other keys, Sortable ships an explicit
+**virtual adapter mode**. Pass a `virtual` adapter to `new Sortable(el, { virtual })`
+and the drag identity becomes a stable item key instead of the `dragEl` node:
+landing positions are computed from the adapter's full key sequence and
+variable-height logical offsets, async window renders are token-guarded so a
+late old-window render cannot move the landing point back, edge AutoScroll
+recomputes the global target on scroll frames, the original group
+pull/put/`onMove` rejection rules keep working across columns, and commit
+calls `adapter.move(key, targetList, beforeKey)` exactly once (cancel and
+mid-drag deletion call it zero times). Both the native DnD and fallback
+pointer paths share the engine. Lists without `virtual` keep the original
+node-based behavior unchanged.
+
+The full adapter contract and compatibility notes are in
+[`task_support/VIRTUAL_ADAPTER.md`](task_support/VIRTUAL_ADAPTER.md), a
+runnable two-column demo is [`task_support/virtual-demo.html`](task_support/virtual-demo.html),
+and the deterministic regression suite is
+[`task_support/feature.test.cjs`](task_support/feature.test.cjs)
+(`node task_support/feature.test.cjs`).
+
 ## MIT LICENSE
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
