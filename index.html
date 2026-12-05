@@ -1,1 +1,302 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>离线布光练习台 · 环境光与闪光分量分离</title>
+<meta name="description" content="摄影培训班离线布光练习台：老师给定环境光与闪光测光值，学员调节快门、光圈、ISO、闪光功率与减光镜，用两条分量与线性合成解释变化。">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="34" height="34">
+        <circle cx="12" cy="13" r="7" fill="#f59e0b"/>
+        <path d="M22 6 L16 17 h5 l-3 9 9-13 h-5 l3-7 z" fill="#3b82f6"/>
+      </svg>
+    </div>
+    <div>
+      <h1>离线布光练习台</h1>
+      <p>环境光 × 闪光 · 两条分量与线性合成亮度的分开演示</p>
+    </div>
+  </div>
+  <div class="chips" aria-label="练习台边界约定">
+    <span class="chip chip-amber">手动闪光</span>
+    <span class="chip chip-blue">快门 ≤ 同步 1/200″</span>
+    <span class="chip chip-violet">档位 1/3 档</span>
+    <span class="chip chip-green">纯原生 JS · 离线无服务</span>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- ① 老师测光值 -->
+  <section class="card" id="teacher-card" aria-labelledby="t-teacher">
+    <div class="card-head">
+      <h2 id="t-teacher"><span class="step-no">①</span>老师给定测光值</h2>
+      <p class="card-sub">两组测光基准各自独立；学员参数与基准相等时，对应分量恰好为 0 档。</p>
+    </div>
+    <div class="teacher-grid">
+      <div class="meter-box meter-ambient">
+        <h3><span class="dot dot-amb"></span>环境光测光（连续光 · 逆光背景）</h3>
+        <div class="ref-controls" id="ambient-ref-controls"></div>
+        <p class="meter-summary" id="ambient-meter-summary"></p>
+      </div>
+      <div class="meter-box meter-flash">
+        <h3><span class="dot dot-fla"></span>闪光测光（手动灯 · 非品牌协议）</h3>
+        <div class="ref-controls" id="flash-ref-controls"></div>
+        <p class="meter-summary" id="flash-meter-summary"></p>
+      </div>
+    </div>
+    <div class="teacher-actions">
+      <label class="sync-pick">同步速度上限
+        <select id="sync-select" aria-label="同步速度上限"></select>
+      </label>
+      <button class="btn btn-primary" id="btn-preset" type="button">载入逆光人像合成参数</button>
+      <button class="btn btn-ghost" id="btn-reset-meter" type="button">恢复默认测光</button>
+    </div>
+  </section>
+
+  <!-- ② 学员滑杆与锁定 -->
+  <section class="card" id="params-card" aria-labelledby="t-params">
+    <div class="card-head">
+      <h2 id="t-params"><span class="step-no">②</span>学员调节：五个三分之一档滑杆</h2>
+      <p class="card-sub">拖动即按 1/3 档步进。点「锁定」后该滑杆禁用，自动补偿绝不会改动锁定项。</p>
+    </div>
+    <div id="param-rows" class="param-rows"></div>
+    <p class="rule-line">
+      <b>作用规则：</b>快门只改变<span class="txt-amb">环境光</span>；光圈、ISO、镜头前减光镜同时作用
+      <span class="txt-amb">环境光</span>与<span class="txt-fla">闪光</span>；闪光功率只作用<span class="txt-fla">闪光</span>。
+      快门最快被钳制在所选同步速度。
+    </p>
+  </section>
+
+  <!-- ③ 两分量与合成 -->
+  <section class="card" id="scene-card" aria-labelledby="t-scene">
+    <div class="card-head">
+      <h2 id="t-scene"><span class="step-no">③</span>两条分量与合成亮度</h2>
+      <p class="card-sub">示意图为纯 SVG 原理示意（非真实照片），明暗映射自线性分量；数值以右侧计算为准。</p>
+    </div>
+
+    <div class="scene-grid">
+      <div class="scene-frame">
+        <svg id="scene" viewBox="0 0 560 300" role="img" aria-label="逆光人像布光原理示意图：暖色环境逆光与冷色正面闪光">
+          <defs>
+            <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffe6bd"/>
+              <stop offset="52%" stop-color="#f4a868"/>
+              <stop offset="100%" stop-color="#cf6f3c"/>
+            </linearGradient>
+            <radialGradient id="sunHalo" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#fff6dd" stop-opacity="0.95"/>
+              <stop offset="45%" stop-color="#ffd27a" stop-opacity="0.55"/>
+              <stop offset="100%" stop-color="#ffd27a" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="flashHalo" cx="50%" cy="45%" r="55%">
+              <stop offset="0%" stop-color="#dce9ff" stop-opacity="0.9"/>
+              <stop offset="100%" stop-color="#bcd4ff" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+
+          <rect x="0" y="0" width="560" height="300" fill="url(#skyGrad)"/>
+          <rect id="ambient-veil-dark" x="0" y="0" width="560" height="300" fill="#241631" opacity="0"/>
+          <rect id="ambient-veil-light" x="0" y="0" width="560" height="300" fill="#ffffff" opacity="0"/>
+
+          <g id="sun-group">
+            <circle cx="118" cy="92" r="92" fill="url(#sunHalo)"/>
+            <circle cx="118" cy="92" r="40" fill="#fff2cf"/>
+            <g stroke="#ffe9b8" stroke-width="4" stroke-linecap="round" opacity="0.8">
+              <line x1="118" y1="34" x2="118" y2="20"/>
+              <line x1="118" y1="150" x2="118" y2="164"/>
+              <line x1="60" y1="92" x2="46" y2="92"/>
+              <line x1="176" y1="92" x2="190" y2="92"/>
+              <line x1="77" y1="51" x2="67" y2="41"/>
+              <line x1="159" y1="133" x2="169" y2="143"/>
+              <line x1="159" y1="51" x2="169" y2="41"/>
+              <line x1="77" y1="133" x2="67" y2="143"/>
+            </g>
+          </g>
+
+          <path d="M0 236 L72 192 L126 216 L192 178 L262 212 L332 186 L420 216 L492 194 L560 222 L560 300 L0 300 Z"
+                fill="#7c4a3a" opacity="0.5"/>
+          <rect x="0" y="240" width="560" height="60" fill="#382a33"/>
+
+          <!-- 逆光人物剪影（环境光形成轮廓） -->
+          <g id="portrait-silhouette">
+            <circle cx="330" cy="152" r="33" fill="#241c33"/>
+            <path d="M248 300 C250 238 282 208 330 208 C378 208 410 238 412 300 Z" fill="#241c33"/>
+            <path d="M297 140 C296 112 312 100 330 100 C350 100 365 114 363 142 C356 128 346 122 330 122 C314 122 304 128 297 140 Z" fill="#1b1527"/>
+          </g>
+
+          <!-- 闪光正面照亮的人物层（亮度映射 L_F） -->
+          <circle id="flash-glow" cx="330" cy="170" r="130" fill="url(#flashHalo)" opacity="0"/>
+          <g id="flash-subject" opacity="0.4">
+            <circle cx="330" cy="152" r="33" fill="#f4d4b8"/>
+            <path d="M248 300 C250 238 282 208 330 208 C378 208 410 238 412 300 Z" fill="#e7b28d"/>
+            <path d="M297 140 C296 112 312 100 330 100 C350 100 365 114 363 142 C356 128 346 122 330 122 C314 122 304 128 297 140 Z" fill="#c98d6b"/>
+          </g>
+
+          <!-- 闪光光源符号（相机位正面） -->
+          <g id="flash-icon" transform="translate(470,58)">
+            <circle cx="18" cy="26" r="30" fill="#bcd4ff" opacity="0.35"/>
+            <path d="M16 0 L2 30 h13 L9 58 L36 22 H22 L30 0 Z" fill="#e8f0ff" stroke="#2f7df6" stroke-width="2.5" stroke-linejoin="round"/>
+          </g>
+
+          <text x="30" y="34" class="svg-label svg-label-warm">环境光 · 逆光</text>
+          <text x="408" y="34" class="svg-label svg-label-cool">闪光 · 正面补光</text>
+          <text x="30" y="56" class="svg-value" id="scene-a-value">ΔA 0.00 档</text>
+          <text x="408" y="56" class="svg-value" id="scene-f-value">ΔF 0.00 档</text>
+          <text x="280" y="288" text-anchor="middle" class="svg-caption">示意图：图层明暗由两路线性亮度驱动，不代表真实成像</text>
+        </svg>
+      </div>
+
+      <div class="readout-pane">
+        <div class="comp-grid" id="comp-cards"></div>
+        <div class="composite-banner" id="composite-banner">
+          <div class="eq" id="cv-eq"></div>
+          <div class="cv-stop-row">
+            <span class="cv-stop-label">合成亮度档差<br><small>（相对单路测光基准 L=1）</small></span>
+            <b class="cv-stop-value" id="cv-c-stop">+1.00 档</b>
+          </div>
+          <p class="comp-note" id="cv-c-note"></p>
+          <div class="linear-stack" aria-hidden="true">
+            <div class="linear-stack-seg seg-amb" id="stack-a"></div>
+            <div class="linear-stack-seg seg-fla" id="stack-f"></div>
+          </div>
+          <div class="linear-stack-legend">
+            <span><i class="dot dot-amb"></i>环境光占比 <b id="stack-a-pct">50%</b></span>
+            <span><i class="dot dot-fla"></i>闪光占比 <b id="stack-f-pct">50%</b></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ④ 前后对照 -->
+  <section class="card" id="compare-card" aria-labelledby="t-compare">
+    <div class="card-head">
+      <h2 id="t-compare"><span class="step-no">④</span>前后对照</h2>
+      <p class="card-sub">把任一时刻记为「前」基准，之后的所有调节都与它并排比较；初始「前」= 逆光人像预设。</p>
+    </div>
+    <div class="compare-actions">
+      <button class="btn btn-primary" id="btn-snapshot" type="button">把当前记为『前』</button>
+      <button class="btn btn-ghost" id="btn-restore-before" type="button">恢复『前』参数</button>
+      <span class="before-meta" id="before-meta"></span>
+    </div>
+    <div class="compare-bars" id="compare-bars"></div>
+    <div class="table-wrap">
+      <table class="compare-table" id="compare-table">
+        <thead>
+          <tr><th>项目</th><th>『前』基准</th><th>当前『后』</th><th>变化</th></tr>
+        </thead>
+        <tbody id="compare-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ⑤ 锁定与自动补偿 -->
+  <section class="card compensate-card" id="compensate-card" aria-labelledby="t-comp">
+    <div class="card-head">
+      <h2 id="t-comp"><span class="step-no">⑤</span>锁定与自动补偿</h2>
+      <p class="card-sub">锁定项不参与补偿；补偿器只在你选定（或自动选择）的<b>未锁定自由量</b>上走 1/3 档网格，就近回到目标合成亮度，并如实报告网格残差。</p>
+    </div>
+
+    <div class="freedom" id="freedom-list"></div>
+
+    <div class="comp-controls">
+      <div class="comp-field">
+        <label for="lever-select">补偿杠杆（只能选自由量）</label>
+        <select id="lever-select"></select>
+      </div>
+      <div class="comp-field comp-target-field">
+        <span class="field-label">目标合成亮度</span>
+        <div class="target-modes">
+          <label class="radio-pill"><input type="radio" name="target-mode" value="before" checked> 维持『前』对照</label>
+          <label class="radio-pill"><input type="radio" name="target-mode" value="manual"> 手动目标</label>
+        </div>
+        <div class="target-slider-row">
+          <input type="range" id="target-range" min="-6" max="12" step="1" value="3" aria-label="手动目标合成档">
+          <output id="target-value">D*=+1.00 档 · C*=2.000</output>
+        </div>
+      </div>
+      <div class="comp-field comp-action-field">
+        <button class="btn btn-primary btn-large" id="btn-compensate" type="button">执行自动补偿</button>
+      </div>
+    </div>
+
+    <div class="comp-preview" id="comp-preview" aria-live="polite"></div>
+    <div class="comp-result" id="comp-result" role="status" aria-live="polite"></div>
+
+    <div class="demo-script">
+      <span class="demo-title">课堂演示脚本（一键编排）：</span>
+      <button class="btn btn-small" id="demo-equal" type="button">演示① 两路等亮合成</button>
+      <button class="btn btn-small" id="demo-shutter" type="button">演示② 快门快 1 档</button>
+      <button class="btn btn-small btn-demo-lock" id="demo-lock" type="button">演示③ 锁定光圈＋补偿</button>
+    </div>
+  </section>
+
+  <!-- ⑥ 逆光人像参数 -->
+  <section class="card preset-card" id="preset-card" aria-labelledby="t-preset">
+    <div class="card-head">
+      <h2 id="t-preset"><span class="step-no">⑥</span>逆光人像 · 合成参数（教学范例）</h2>
+      <p class="card-sub">黄昏逆光：环境光测背景，闪光补正面；下列参数让两路分量同时落在测光基准上。</p>
+    </div>
+    <div class="preset-grid">
+      <div class="table-wrap">
+        <table class="preset-table">
+          <thead><tr><th>参数 / 测光值</th><th>设定</th><th>教学说明</th></tr></thead>
+          <tbody id="preset-body"></tbody>
+        </table>
+      </div>
+      <div class="preset-story">
+        <h3>为什么这样合成</h3>
+        <p id="preset-story-text"></p>
+        <div class="preset-result">
+          <div><span>环境光分量</span><b>ΔA = 0.00 档</b><small>L<sub>A</sub> = 1.000</small></div>
+          <div class="preset-plus">＋</div>
+          <div><span>闪光分量</span><b>ΔF = 0.00 档</b><small>L<sub>F</sub> = 1.000</small></div>
+          <div class="preset-eq">→</div>
+          <div class="preset-combined"><span>线性合成</span><b>C = 2.000</b><small>Δ合成 = +1.00 档</small></div>
+        </div>
+        <button class="btn btn-primary" id="btn-preset-card" type="button">载入这组参数到练习台</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ⑦ 自检 -->
+  <section class="card test-card" id="test-card" aria-labelledby="t-test">
+    <div class="card-head">
+      <h2 id="t-test"><span class="step-no">⑦</span>模型自检与测试</h2>
+      <p class="card-sub">页面内置断言与 <code>node test/model.test.js</code> 共用同一套纯函数；Node 测试还会读取 <code>fixtures/sample.json</code> 的公开参考值。</p>
+    </div>
+    <div class="test-actions">
+      <button class="btn" id="btn-selfcheck" type="button">重新运行自检</button>
+      <span class="selfcheck-summary" id="selfcheck-summary"></span>
+      <code class="cmd-hint">npm test</code>
+    </div>
+    <ul class="selfcheck-list" id="selfcheck-list"></ul>
+  </section>
+
+  <footer class="foot">
+    <div class="foot-grid">
+      <div>
+        <h4>计算约定</h4>
+        <p>所有档位以三分之一档整数坐标保存；每路档差坐标为整数，线性值每次由坐标直接 <code>2^(d3/3)</code> 求得，不逐档累乘。合成严格按
+        <code>C = 2^ΔA + 2^ΔF</code> 在线性域相加，再以 <code>log₂ C</code> 转档差。</p>
+      </div>
+      <div>
+        <h4>边界与范围</h4>
+        <p>仅模拟手动闪光，快门不超过所选同步速度（默认 1/200″，可选 1/250″）；不模拟任何相机品牌协议、TTL 或无线电引闪。全部素材为原创 SVG / 文字，无真实照片、无外部服务、无网络请求，可直接双击 <code>index.html</code> 离线使用。</p>
+      </div>
+    </div>
+    <p class="copyright">离线布光练习台 · 摄影培训班教学工具 · 输入材料许可 CC0-1.0</p>
+  </footer>
+</main>
+
+<noscript><p style="padding:2rem;text-align:center">本练习台需要启用 JavaScript（所有计算均在本地浏览器完成，不发起网络请求）。</p></noscript>
+<script src="js/model.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

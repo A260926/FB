@@ -1,0 +1,13 @@
+{
+  "name": "offline-lighting-bench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "离线布光练习台：环境光与闪光分量分离的摄影培训工具（原生 JS，无外部依赖）",
+  "scripts": {
+    "test": "node test/model.test.js && node test/dom-smoke.js",
+    "check:page": "node tools/check-page.mjs",
+    "materials": "node tools/check-materials.mjs",
+    "preview": "node tools/preview.mjs"
+  },
+  "license": "CC0-1.0"
+}
