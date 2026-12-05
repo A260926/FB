@@ -150,6 +150,68 @@ If build with configuration type "Release", then:
 
     ctest -C Release
 
+## Ogg/Theora shot-list splicing (`theora_edit`) ##
+
+This tree additionally ships a non-transcoding, packet-copy shot-list editor
+for Ogg/Theora material:
+
+- `include/ogg/theora_edit.h` — public C99 API with the opaque
+  `ogg_theora_plan` and `ogg_theora_cut { uint32_t stream; uint64_t begin, end; }`
+  (half-open `[begin, end)` frame intervals; `begin` must be a keyframe).
+- `src/theora_index.c` — strict Ogg page walk/CRC/page-number/continuity
+  validation, packet index with source byte intervals, Theora 3.2.1 header
+  and granule checks.
+- `src/theora_edit.c` — plan create/destroy and the repeatable write path
+  that re-reads packets from the original source and re-pages them with
+  `ogg_stream_packetin/pageout/flush` (no source page copying, no hand-made
+  CRC).
+- `examples/theora_edit.c` — command line front end.
+- `tests/theora_edit.c` — registered `anchors`/`montage`/`errors` cases
+  (no `main`; driven by `task_support/driver.c` via `task_support/check.h`).
+
+Multiple Theora logical streams may be concatenated one after another in one
+file (interleaved multi-track is rejected).  Every stream referenced by a cut
+must share byte-identical identification and setup packets; comment packets
+may differ.  The output keeps the three headers of the first cut's stream,
+copies the selected frame packets unchanged in cut order (reverse, overlapping
+and repeated cuts are allowed), and writes one continuous new clock with
+granule `((k + 1) << shift) + (n - k)` where `n` is the output frame number
+and `k` the frame number of the latest output keyframe.
+
+### Running the full task check ###
+
+    bash task_support/run.sh target
+
+This configures and builds the bundled libogg static library with CMake,
+compiles `src/theora_index.c` and `src/theora_edit.c` with the new header
+force-included, builds and runs the fixed `task_support/api_consumer.c`
+check, builds `examples/theora_edit.c`, runs it on
+`tests/fixtures/frames.ogv` with the `[0,2)` cut and independently verifies
+the output headers, the two preserved frame payloads and the rebased
+granule, then builds and runs `task_support/driver.c tests/theora_edit.c`
+and checks the `anchors`/`montage`/`errors` group summaries, and finally runs
+the baseline fixture check.  A non-zero exit from any step (missing/empty/
+failing example or test) propagates the failure.
+
+### Using the example directly ###
+
+    cc -std=c99 -Iinclude -I.task-build/ogg/include \
+       examples/theora_edit.c \
+       .task-build/theora_index.o .task-build/theora_edit.o \
+       .task-build/ogg/libogg.a -o .task-build/example
+
+    .task-build/example tests/fixtures/frames.ogv out.ogv 0 0 2
+
+The arguments are `INPUT OUTPUT STREAM BEGIN END [STREAM BEGIN END ...]`;
+each triple is one cut and triples are emitted in command-line order.  The
+wrapper removes a stale output before invoking the example, and the fixed
+consumer reopens the result and checks the first two frames:
+
+    rm -f out.ogv
+    .task-build/example tests/fixtures/frames.ogv out.ogv 0 0 2
+    test -s out.ogv
+    .task-build/consumer --verify out.ogv
+
 ## License ##
 
 THIS FILE IS PART OF THE OggVorbis SOFTWARE CODEC SOURCE CODE.
