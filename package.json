@@ -1,0 +1,13 @@
+{
+  "name": "eye-diagram-bench",
+  "version": "1.0.0",
+  "description": "离线眼图试验台：合成极性符号、离散多径、采样相位与五抽头 LMS 均衡课堂演示",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/",
+    "check": "node tools/check-materials.mjs",
+    "preview": "node tools/preview.mjs"
+  },
+  "license": "CC0-1.0"
+}
