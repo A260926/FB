@@ -1,0 +1,21 @@
+{
+  "tailMs": 200,
+  "events": [
+    [
+      0,
+      "press",
+      "a"
+    ],
+    [
+      100,
+      "release",
+      "a"
+    ],
+    [
+      250,
+      "press",
+      "b"
+    ]
+  ],
+  "expected": "b-busy-until-300"
+}

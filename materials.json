@@ -1,0 +1,7 @@
+{
+  "id": "case_67f9c222",
+  "title": "无线电课堂的半双工抢话演练",
+  "kind": "input-materials-only",
+  "mechanism": "半双工载波占用与发射尾音窗口耦合，优先呼叫打断后显式归还通道，碰撞按交叠区间判定",
+  "sample": "fixtures/sample.json"
+}
