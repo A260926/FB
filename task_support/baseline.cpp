@@ -1,0 +1,5 @@
+#include "elf_parser.hpp"
+#include "task_support/fixture.hpp"
+#include <cassert>
+#include <iostream>
+int main(){std::string p=".task-build/tls-baseline.elf";auto bytes=fixture::tls();fixture::save(p,bytes);elf_parser::Elf_parser image(p);auto segs=image.get_segments();auto syms=image.get_symbols();auto rels=image.get_relocations();assert(segs.size()==2);assert(segs[1].segment_filesize==16&&segs[1].segment_memsize==64);assert(syms.size()==3);assert(syms[1].symbol_name=="tls_cell"&&syms[1].symbol_value==8);assert(syms[2].symbol_name=="tls_bss"&&syms[2].symbol_value==32);assert(rels.size()==3);assert(rels[0].relocation_offset==0x5000);assert(rels[1].relocation_offset==0x5008);assert(rels[2].relocation_offset==0x5010);assert((uint64_t(rels[0].relocation_info)&0xffffffff)==16);assert((uint64_t(rels[1].relocation_info)&0xffffffff)==17);assert((uint64_t(rels[2].relocation_info)&0xffffffff)==18);assert(rels[0].relocation_symbol_name=="tls_cell");std::cout<<"TLS_RAW_OK template=16 mem=64 cell=8 bss=32 targets=20480,20488,20496 types=16,17,18\n";std::cout<<"BASELINE_OK raw_tls_getters_verified\n";}
