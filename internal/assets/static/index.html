@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>舞台排练安全口令台 · 搭档确认 / 场务清区 / 停演锁</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">🎭</span>
+      <div class="brand-text">
+        <h1>舞台排练安全口令台</h1>
+        <p class="brand-sub">本地网页 · Go 标准库 + 原生浏览器 · 仅模拟排练流程，不连接真实舞台设备</p>
+      </div>
+    </div>
+    <nav class="view-switch" role="tablist" aria-label="视图切换">
+      <button class="view-tab active" data-action="switch-view" data-view="sm" role="tab" aria-selected="true">🎛️ 舞监台</button>
+      <button class="view-tab" data-action="switch-view" data-view="actor" role="tab" aria-selected="false">🙋 演员大按钮</button>
+      <button class="view-tab" data-action="switch-view" data-view="replay" role="tab" aria-selected="false">🧪 消息回放验证</button>
+    </nav>
+    <div class="sync-state" id="syncState" title="页面每秒与本地服务同步状态">
+      <span class="sync-dot"></span><span id="syncText">同步中…</span>
+    </div>
+  </header>
+
+  <div class="lock-banner" id="lockBanner" hidden role="alert">
+    <div class="lock-banner-main">
+      <span class="lock-icon" aria-hidden="true">⛔</span>
+      <div>
+        <strong class="lock-title">停演锁定中 —— 整段动作链已立即锁住</strong>
+        <div class="lock-detail" id="lockDetail"></div>
+      </div>
+    </div>
+    <button class="btn-resume" data-action="resume">
+      <span class="btn-resume-icon">▶</span>
+      <span>恢复排练<small>解除锁定后须重新取得本轮三人确认</small></span>
+    </button>
+  </div>
+
+  <main class="main">
+    <!-- ================= 舞监台 ================= -->
+    <section class="view view-sm" id="view-sm" aria-label="舞监台">
+      <div class="toolbar">
+        <p class="flow-hint">
+          <b>口令门控：</b>搭档 A 就绪 → 搭档 B 就绪 → 场务确认安全区清空 → 舞监发出开始口令。
+          任一条件不满足，卡片会明确列出<b>当前为什么不能开始</b>。任何人都可按红色停演。
+        </p>
+        <div class="toolbar-actions">
+          <button class="btn-stop-medium" data-action="stop" id="smStopBtn">⛔ 全员停演</button>
+          <button class="btn-ghost" data-action="reset" id="resetBtn">↺ 重置为初始排练</button>
+        </div>
+      </div>
+      <div class="cards-grid" id="cardsGrid"><!-- 三张排练卡片由 app.js 渲染 --></div>
+
+      <section class="prop-board" aria-label="道具占用板">
+        <div class="section-head">
+          <h2>🎒 道具占用板</h2>
+          <p>道具被某组占用时，其他需要同一道具的卡片会在口令处收到冲突原因；交接是占用权的显式转移。</p>
+        </div>
+        <div class="prop-list" id="propList"></div>
+        <form class="handoff-form" id="handoffForm" autocomplete="off">
+          <label class="handoff-field">
+            <span>道具</span>
+            <select id="hoProp" data-ho="prop"></select>
+          </label>
+          <span class="handoff-arrow">从</span>
+          <label class="handoff-field">
+            <span>交出卡片</span>
+            <select id="hoFrom" data-ho="from"></select>
+          </label>
+          <span class="handoff-arrow">交给</span>
+          <label class="handoff-field">
+            <span>接收卡片</span>
+            <select id="hoTo" data-ho="to"></select>
+          </label>
+          <button type="button" class="btn-handoff" data-action="handoff">📦 登记道具交接</button>
+        </form>
+      </section>
+    </section>
+
+    <!-- ================= 演员大按钮视图 ================= -->
+    <section class="view view-actor hidden" id="view-actor" aria-label="演员大按钮视图">
+      <div class="actor-role-bar" id="actorRoleBar">
+        <span class="role-bar-label">我是：</span>
+        <button class="role-btn active" data-action="role-select" data-role="a">
+          <span class="role-big">A</span><span>搭档 A <em id="roleNameA">—</em></span>
+        </button>
+        <button class="role-btn" data-action="role-select" data-role="b">
+          <span class="role-big">B</span><span>搭档 B <em id="roleNameB">—</em></span>
+        </button>
+        <button class="role-btn" data-action="role-select" data-role="zone">
+          <span class="role-big">务</span><span>场务<small>确认区域清空</small></span>
+        </button>
+      </div>
+
+      <div class="actor-card-chips" id="actorCardChips"><!-- 卡片选择由 app.js 渲染 --></div>
+
+      <div class="actor-stage" id="actorStage"><!-- 大按钮舞台由 app.js 渲染 --></div>
+
+      <button class="big-stop" data-action="stop" id="actorStopBtn">
+        <span class="big-stop-icon">⛔</span>
+        <span>停 演<small>任何人按下都立即锁住整段动作链</small></span>
+      </button>
+    </section>
+
+    <!-- ================= 消息回放验证 ================= -->
+    <section class="view view-replay hidden" id="view-replay" aria-label="消息回放验证">
+      <div class="replay-layout">
+        <aside class="replay-sidebar">
+          <div class="replay-sidebar-head">
+            <h2>可控消息回放</h2>
+            <p>脚本与服务端共用同一状态机，每条消息可单步或整段运行，并执行断言。</p>
+            <button class="btn-primary" data-action="replay-run-all">▶ 运行全部验证</button>
+          </div>
+          <div id="replayList" class="replay-list"></div>
+          <div id="replayAllReport" class="replay-all-report"></div>
+        </aside>
+        <div class="replay-main" id="replayMain">
+          <div class="replay-empty" id="replayEmpty">
+            <div class="replay-empty-icon">🧪</div>
+            <p>从左侧选择一段回放脚本。</p>
+            <p class="muted">三段验证主题：停演与开始同时到达、替换搭档、道具交接（含两种到达顺序变体）。</p>
+          </div>
+          <div id="replayPanel" class="replay-panel hidden">
+            <div class="replay-panel-head">
+              <div>
+                <h2 id="rpTitle"></h2>
+                <p id="rpDesc" class="muted"></p>
+              </div>
+            </div>
+            <div class="replay-controls">
+              <button class="btn-primary" data-action="replay-run">▶ 运行并验证断言</button>
+              <button class="btn-ghost" data-action="replay-step">⏭ 单步下一条</button>
+              <button class="btn-ghost" data-action="replay-reset">⏮ 回到开头</button>
+              <button class="btn-ghost" data-action="replay-autoplay" id="rpAutoplayBtn">⏩ 自动单步</button>
+              <span class="replay-progress" id="rpProgress"></span>
+            </div>
+            <div id="rpReport" class="rp-report"></div>
+            <ol class="replay-trace" id="rpTrace"></ol>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>状态仅保存在本地 Go 进程内存中 · 刷新页面不丢失 · 可随时重置</span>
+    <span class="footer-right">验证入口：<code>go test ./...</code> 与 <code>go run ./cmd/replay</code></span>
+  </footer>
+
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
