@@ -1,0 +1,13 @@
+{
+  "name": "ooo-teaching-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "计算机组成课用的小型乱序执行教学台：ROB、保留站、寄存器重命名与精确异常",
+  "scripts": {
+    "test": "node --test tests/",
+    "build": "node tools/build-app.mjs",
+    "check": "node tools/check-app.mjs",
+    "cases": "node tools/test-cases.mjs"
+  }
+}

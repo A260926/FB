@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>乱序执行教学台 · ROB / 保留站 / 精确异常</title>
+<style>
+/*__STYLE__*/
+</style>
+</head>
+<body>
+<header>
+  <h1>乱序执行教学台 · ROB / 保留站 / 精确异常</h1>
+  <p>
+    整数 ADD、MUL、MOVI、条件分支与显式 TRAP，无内存指令。固定延迟、两个保留站、八项重排序缓冲。
+    每周期可看发射、执行、写回、提交与寄存器重命名；执行完成不等于架构状态生效，异常只在 ROB 队首报告。
+  </p>
+</header>
+
+<div class="wrap">
+
+  <section class="card">
+    <h2>控制台
+      <span class="cycle-badge" id="cycleBadge">—</span>
+      <span class="status-pill" id="viewMode">—</span>
+      <span class="hint" id="snapIndex">—</span>
+      <span class="spacer" style="flex:1"></span>
+      <span class="hint">快捷键：n/空格 单步，b 后退，r 运行到结束</span>
+    </h2>
+    <div class="card-body">
+      <div class="toolbar">
+        <button class="primary" id="btnStep">单步前进</button>
+        <button id="btnBack">后退一周期</button>
+        <button id="btnPlay">自动播放</button>
+        <button id="btnRun">运行到结束</button>
+        <select id="speedSelect" title="播放速度">
+          <option value="1500">慢速 1.5s</option>
+          <option value="750" selected>中速 0.75s</option>
+          <option value="300">快速 0.3s</option>
+        </select>
+        <input type="range" id="snapSlider" min="0" max="0" value="0" style="flex:1;min-width:140px" title="拖动查看历史周期">
+      </div>
+      <div class="toolbar" style="margin-top:10px">
+        <span class="hint">当前 PC：<span class="mono" id="pcLabel">—</span></span>
+        <span class="hint">下一标签：<span class="mono" id="nextTagLabel">—</span></span>
+      </div>
+      <div class="report-box" id="replaceNotice" style="display:none;margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>程序与配置
+        <span class="status-pill" id="programInfo">—</span>
+      </h2>
+      <div class="card-body">
+        <div class="toolbar" style="margin-bottom:8px">
+          <select id="scenarioSelect" title="教学材料"></select>
+          <button id="scenarioLink" class="primary">载入此材料并复位</button>
+        </div>
+        <p class="hint" id="scenarioDesc" style="margin:0 0 4px"></p>
+        <p class="hint" id="scenarioExpected" style="margin:0 0 10px"></p>
+        <textarea id="programEditor" rows="10" spellcheck="false" aria-label="教学汇编程序"></textarea>
+        <div class="errors" id="programErrors"></div>
+        <div class="toolbar" style="margin-top:10px">
+          <button id="btnApply">载入程序并复位</button>
+          <button id="btnReplace" class="danger">暂停并清空未提交状态，换下一段</button>
+        </div>
+        <p class="hint" style="margin-top:8px">
+          “换下一段”会丢弃 ROB、保留站、译码队列、挂起 TRAP 与全部投机重命名，重命名表回到已提交值；
+          已提交架构结果保留，周期号继续递增，便于对照换段前后。
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>结构参数与固定延迟</h2>
+      <div class="card-body">
+        <div class="grid-3" style="gap:10px">
+          <label class="field">发射/取指宽度<input type="number" id="cfgIssue" min="1" max="8" value="2"></label>
+          <label class="field">提交宽度<input type="number" id="cfgCommit" min="1" max="8" value="1"></label>
+          <label class="field">ROB 容量<input type="number" id="cfgRob" min="1" max="32" value="8"></label>
+          <label class="field">保留站数量<input type="number" id="cfgStations" min="1" max="8" value="2"></label>
+          <label class="field">取指队列容量<input type="number" id="cfgQueue" min="1" max="16" value="4"></label>
+        </div>
+        <div class="grid-3" style="gap:10px;margin-top:10px">
+          <label class="field">MOVI 延迟<input type="number" id="latMovi" min="1" max="40" value="1"></label>
+          <label class="field">ADD 延迟<input type="number" id="latAdd" min="1" max="40" value="2"></label>
+          <label class="field">MUL 延迟<input type="number" id="latMul" min="1" max="40" value="6"></label>
+          <label class="field">BRANCH 延迟<input type="number" id="latBranch" min="1" max="40" value="1"></label>
+          <label class="field">TRAP 延迟<input type="number" id="latTrap" min="1" max="40" value="1"></label>
+        </div>
+        <p class="hint" style="margin-top:10px">
+          修改参数后点“载入程序并复位”生效。默认：2 条/周期发射、1 条/周期提交、8 项 ROB、2 个保留站；
+          固定延迟仅用于计数，执行完成当周期不提交。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>寄存器重命名映射 <span class="hint">#标签 = ROB 表项；rN@值 = 已提交架构值</span></h2>
+      <div class="card-body"><div class="rename-grid" id="renameGrid"></div></div>
+    </div>
+    <div class="card">
+      <h2>保留站 <span class="status-pill" id="stationUse">—</span></h2>
+      <div class="card-body"><div class="station-list" id="stationList"></div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>重排序缓冲 ROB <span class="status-pill" id="robCount">—</span>
+      <span class="hint">只允许队首提交；非队首完成结果仅停在 ROB 中</span>
+    </h2>
+    <div class="card-body"><div class="rob-list" id="robList"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>本周期流水线活动 <span class="hint" id="eventCount">—</span></h2>
+    <div class="card-body"><div id="pipelineGrid"></div></div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>精确异常报告</h2>
+      <div class="card-body"><div class="report-box" id="reportBox"></div></div>
+    </div>
+    <div class="card">
+      <h2>键指标</h2>
+      <div class="card-body"><div class="stat-grid" id="statsGrid"></div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>表格时间线 <span class="hint" id="timelineCount">—</span>
+      <span class="hint">点击“后退/单步”或拖动滑块可回看任意周期；本行高亮为当前快照</span>
+    </h2>
+    <div class="card-body table-wrap" style="max-height:420px;overflow:auto">
+      <table>
+        <thead><tr>
+          <th>周期</th><th>PC</th><th>活动</th><th>ROB 条数</th><th>ROB 内容</th><th>R1 映射</th><th>R1 架构值</th>
+        </tr></thead>
+        <tbody id="timelineBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>事件日志（截至当前快照）</h2>
+      <div class="card-body"><div class="event-log" id="eventLog"></div></div>
+    </div>
+    <div class="card">
+      <h2>保存 · 载入 · 重新播放</h2>
+      <div class="card-body">
+        <div class="toolbar">
+          <input type="text" id="recordTitle" placeholder="记录标题（可选）" style="flex:1;min-width:140px">
+          <button class="primary" id="btnSave">保存记录（下载 JSON）</button>
+        </div>
+        <div class="toolbar" style="margin-top:8px">
+          <button id="btnLoadFile">载入记录文件</button>
+          <input type="file" id="recordFile" accept="application/json,.json" hidden>
+          <button id="btnReplaySaved">重放并逐周期核对</button>
+          <button id="btnShowSaved">查看保存的时间线</button>
+        </div>
+        <span class="status-pill" id="savedInfo" style="margin-top:8px;display:inline-block">尚未保存</span>
+        <div class="report-box" id="replayResult" style="margin-top:10px"><span class="hint">尚未重放。</span></div>
+        <p class="hint" style="margin-top:10px">
+          记录包含程序段落、配置、换段时刻与逐周期快照。重放会从复位状态按相同换段时刻重跑，
+          逐周期 JSON 比对，并用 FNV-1a 摘要核对。载入记录只恢复参数，点“载入程序并复位”才实际执行。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>教学要点</h2>
+    <div class="card-body help">
+      <h3>执行完成 ≠ 架构状态生效</h3>
+      <ul>
+        <li>写回只把结果写入 ROB 表项并唤醒等待同一标签的消费者；架构寄存器（Rename 卡片里的“架构值”）只在 ROB 队首提交时更新。</li>
+        <li>快照同时显示 ROB 内容、映射表和架构寄存器，可逐周期对照三者。</li>
+      </ul>
+      <h3>精确异常：TRAP 必须成为队首才报告</h3>
+      <ul>
+        <li>TRAP 执行完成后状态显示“完成·异常挂起”，异常报告区仍为“未报告”。</li>
+        <li>它前面的指令全部提交后，TRAP 成为队首并提交，此时才报告；其后年轻指令全部丢弃。</li>
+        <li>若更老的分支随后判定走错路，年轻 TRAP 随错路径一起丢弃，异常也不报告（公开样例即此情形）。</li>
+      </ul>
+      <h3>多个写者同一寄存器</h3>
+      <ul>
+        <li>发射写指令时把映射改成该指令的标签。写回只唤醒“标签完全相同”的消费者，旧写者不会唤醒新消费者，也不会覆盖新映射。</li>
+        <li>旧写者提交时架构值暂时变为旧值，但映射仍指向新标签；新写者提交时改回架构值。</li>
+      </ul>
+      <h3>分支回退</h3>
+      <ul>
+        <li>预测不跳转；实际跳转且目标不等于顺序下一条时判错。分支在提交时回退，丢弃全部年轻指令，</li>
+        <li>重命名表恢复为已提交值，取指重定向到实际目标，已提交结果保留。</li>
+      </ul>
+    </div>
+  </section>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/*__SCRIPTS__*/
+</script>
+</body>
+</html>
