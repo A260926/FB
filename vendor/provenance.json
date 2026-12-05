@@ -1,0 +1,97 @@
+{
+  "happy-dom": {
+    "name": "happy-dom",
+    "version": "15.11.7",
+    "gitHead": "d3566f4b2d4b82b3188d7476f492894534f1cfcb",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/capricorn86/happy-dom.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "db9854f11e5dd3fd4ab20cbbcfdf7bd9e17cd971",
+      "tarball": "https://registry.npmjs.org/happy-dom/-/happy-dom-15.11.7.tgz",
+      "fileCount": 4696,
+      "integrity": "sha512-KyrFvnl+J9US63TEzwoiJOQzZBJY7KgBushJA8X61DMbNsH+2ONkDuLDnCnwUiPTF42tLoEmrPyoqbenVA5zrg==",
+      "signatures": [
+        {
+          "sig": "MEUCIQC5n6LcsX/JE90UVqCZ/5rVNqAlRTDNtveqy6ONKezrXgIgDdZwqqlWbWYfTADCjSZGGVdShrjImlBPprXPZ+0y0Dk=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 12229182
+    }
+  },
+  "entities": {
+    "name": "entities",
+    "version": "4.5.0",
+    "gitHead": "61afd4701eaa736978b13c7351cd3de9a96b04bc",
+    "license": "BSD-2-Clause",
+    "repository": {
+      "url": "git://github.com/fb55/entities.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "5d268ea5e7113ec74c4d033b79ea5a35a488fb48",
+      "tarball": "https://registry.npmjs.org/entities/-/entities-4.5.0.tgz",
+      "fileCount": 68,
+      "integrity": "sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==",
+      "signatures": [
+        {
+          "sig": "MEUCIFnDuAfvOEAP+8GFqwPx1P0ODfSteOsQwx1FXj4Hell1AiEAxPf8dru+/3BMiBsS4fAxNQprQF3RS8qteSY1KDlj928=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 412892,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v4.10.10\r\nComment: https://openpgpjs.org\r\n\r\nwsFzBAEBCAAGBQJkOEKkACEJED1NWxICdlZqFiEECWMYAoorWMhJKdjhPU1b\r\nEgJ2VmoFVA/+NeBYybvDjHNs6XnWGm1rPER3YLHIGzNCBw9iC8Ts7hC7wM43\r\nKRo7fqLeNqHQ17l1NvGoY/Nad0P+dMMjnI86JteeWj5XaO4U5ZVQa89HxWT4\r\nf41ozfQmbguBcwHrIrXuXw0UpvIhwe5E1QHPXMTuGhkqSklwCAX8NAW0Rxpq\r\n2tSPKR+PR7TB8U+/QG6gw6MkCelLeAGbXI9c6PYgrdR4WEZJdvBohtQl+xpx\r\n/tUzQ4Nv0VQxMfOzjsC/z4rRK3pR72s+GBT5e8zqVqXSqFha44pWGpSpdOiI\r\nkqKKCwFTLND8u3v6gwwS3mEChh9i70m4aI36jARIFidTTEaBgKk/lVlsMeua\r\nJG5WDxFfcmv3DeezxkIYJ1RgPq5ZWqylzxOay7zjq/DEFeTn0WUbJCciPELp\r\nSc/6XExhcpcdJ6dHkLdUWnvid6yqmc1fPcUy2TbIVXmmeTkmEULek+UJy/Sh\r\n1gJi/HOlk61F8WyvHGDNns0DqZmgMb7sbmXgRHMsgkBq0g+u0O2Jy1ElVapC\r\nMQN3IgeBUFrxL8Fjm4ym3ETJamE7FIqwVZxxAABMsuApJNb82LiRiDEqtYDA\r\ntBGcOd8OR7YK4O6Fa2UnEmx8xKXaipl17ADinGuBJ+vI3Krv9N+BHlbUZf8R\r\nkZvsiilF0BXTeD4IYczbO9NOQMKhufQSlM8=\r\n=NiHs\r\n-----END PGP SIGNATURE-----\r\n"
+    }
+  },
+  "webidl-conversions": {
+    "name": "webidl-conversions",
+    "version": "7.0.0",
+    "gitHead": "7b8f708ffd7476fb60d18cef75bbdf4e60831191",
+    "license": "BSD-2-Clause",
+    "repository": {
+      "url": "git+https://github.com/jsdom/webidl-conversions.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "256b4e1882be7debbf01d05f0aa2039778ea080a",
+      "tarball": "https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz",
+      "fileCount": 4,
+      "integrity": "sha512-VwddBukDzu71offAQR975unBIGqfKZpM+8ZX6ySk8nYhVoo5CYaZyzt3YBvYtRtO+aoGlqxPg/B87NGVZ/fu6g==",
+      "signatures": [
+        {
+          "sig": "MEQCIHyXRqxzmxnnM8Ki06j4FTK42iKSO7EEoNpF5/wz1hJ7AiAXyuglgTQI9q+xpyB4sNm+Mp4en4OyMDXQMzcB4KsUgg==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 24242,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJhPVHKCRA9TVsSAnZWagAAQf8P/3MK9mHGqmcyYC+udJ2M\nPCRfgJqenbBMzAh7MULPImllbS6Uqx8eovj77reae34qtFEXeCXtZWghniBi\nTbGqYF+ZMYBcdAj6tbtL+J6Y71G58BnD+/3albTjuUJ+eoEePpZxOS3iU9yg\nls45OrTiyoJx6hCyRtRK08O/2LhryYmKhNqrIWJ6M59UEcZERLlL7DP9+F1Z\nSY5orK40kgtxAtdnMmEW3HWWkCeznaSeRUf644fV5Im0ZVABlO5O2hTI4oqm\nEhMaTJL2KmBEAXONP1YQ/3xc+n8By2AJ3dZ7XXefb8ZHOPAL5wkoCG844Qxo\nJOlLkQVaZSiTOBZuQMKTHWaCtLXXmxpUEe/u69wruaBJGnPIvDt/4RVfFqq3\n12LrHOj2W6gLsK7+8B2rhRH1K45CSsjjll1F5UTulWJEFGvmiOdWNPYjnMVf\n9yjlhIkHsDcuMDJdKseD3yjZRHpfZCd7v7UADwjgBt11s3Pb5+SfWkidkY63\nwdHGh4rwvZMxu5NvmL4YmwhdDzU2REMOuqacf/QQ552wqBKKwECYeMpgz1gE\nxVSgUrf4B2F+5uZibM2vssHsfkSSQMJqB+kZ8K4PsLGPG/Z2hsByWAozDIzv\ndUbUp3CTg/WGwkbZxqGTsleeS8/WGceaoggedc3VdMY640W5laLyLvKx2WfB\nfbZx\r\n=Lefy\r\n-----END PGP SIGNATURE-----\r\n"
+    }
+  },
+  "whatwg-mimetype": {
+    "name": "whatwg-mimetype",
+    "version": "3.0.0",
+    "gitHead": "e68afa4a11909575daf67b41061b251c61c8135d",
+    "license": "MIT",
+    "repository": {
+      "url": "git+https://github.com/jsdom/whatwg-mimetype.git",
+      "type": "git"
+    },
+    "dist": {
+      "shasum": "5fa1a7623867ff1af6ca3dc72ad6b8a4208beba7",
+      "tarball": "https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-3.0.0.tgz",
+      "fileCount": 8,
+      "integrity": "sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDmpztDcV5tnuYit7gm8swkVOqualQdIGJqzjdA26sY8gIgV9+uuI62ttWx9XWtuF9kDhmmpUyWjSaFkTOQobNOPN0=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ],
+      "unpackedSize": 16809,
+      "npm-signature": "-----BEGIN PGP SIGNATURE-----\r\nVersion: OpenPGP.js v3.0.13\r\nComment: https://openpgpjs.org\r\n\r\nwsFcBAEBCAAQBQJh3BQDCRA9TVsSAnZWagAAcxUP/jD9zCBjG9J5Z+2W+dtf\nEfFkZjqPOBVe0ANHwdyL9OHE0Lg6MgfVKYhbTTBpNCu2109VPw00j1Vad3ZY\nmempn9qMhPLG9t3uH340L/ZP0hA+P6woNylTpEaZV5XRzFZ8mFgShhKI8W/P\nISj1y8YknGUTkFZAPutLEnZi0RiKPNSt9Yl1qB3+NCtQswA/7DO3tPLhlBJ3\nhwKTMyLYpZ4N6lDTj1XoInXvncWqCkoZsfS8rygmxNDRKaGsXsKIsHc/qsDr\nXiSQRAS49DSqgbsXwy/F8LtOxTSh/R+fRzhHSYXdXj38j3MTCIdyR3C1xO8R\nxxPeWns5SY0oBidO4rrvKoibarpYIY+907yESrWZYGCL/vCp384nJcFk+Vf0\nZtEZv1puhpjM2AfyllqkydWk+vW9Z/ZnozpJK4M6SsEk2Ng25TZ5lmSAE9Jz\n4gPAJbK9sjj12FVYI10N3mMXQtQL6ET0V9Guukq95OK6B4d/V0xsc1pkntJm\nuFJUHHRd9U0q1WW57QcfhNfEpjNqXL1GqTdnbVcqvR7HygRMTnamPbDTW4fV\npwqKJEsBICSs0PBP9gPgJfh9OYk/IMJ/UmnbiAGIW51qiSl+aud0YpUMX8Hj\nER2kyKctZKMwVZeasUG/h9qADEpyRlrhbsLOSxELw0uiYEYrtAxZJgsOvpmp\nrCzw\r\n=anWe\r\n-----END PGP SIGNATURE-----\r\n"
+    }
+  }
+}

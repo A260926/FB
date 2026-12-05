@@ -1,0 +1,5 @@
+
+# Fixed vendored runtime sources are part of the reproducible seed.
+!vendor/
+!vendor/node_modules/
+!vendor/node_modules/**
