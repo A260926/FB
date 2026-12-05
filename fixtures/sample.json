@@ -1,0 +1,6 @@
+{
+  "expression": "u=x*x;f=u+u",
+  "x": 3,
+  "expectedF": 18,
+  "expectedDerivative": 12
+}

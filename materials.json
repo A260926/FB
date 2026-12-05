@@ -1,0 +1,7 @@
+{
+  "id": "case_96e6f3ba",
+  "title": "自动微分课堂的共享计算图回传台",
+  "kind": "input-materials-only",
+  "mechanism": "共享子表达式反向伴随累加与节点版本绑定，向量雅可比积沿拓扑逆序传播，分段函数不可导点显式保留左右结果",
+  "sample": "fixtures/sample.json"
+}
