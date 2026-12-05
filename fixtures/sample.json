@@ -1,0 +1,10 @@
+{
+  "rule": "2-down-1-up",
+  "value": 0.1,
+  "step": 0.02,
+  "answers": [
+    true,
+    true
+  ],
+  "expectedNext": 0.08
+}

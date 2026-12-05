@@ -1,0 +1,7 @@
+{
+  "id": "case_801da6da",
+  "title": "知觉实验的自适应阶梯操作台",
+  "kind": "input-materials-only",
+  "mechanism": "双阶梯交错试次按有效回答更新刺激强度，反转计数决定步长，捕获试次和迟到回答不改变估计状态",
+  "sample": "fixtures/sample.json"
+}
