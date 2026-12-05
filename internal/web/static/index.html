@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多路电源上电虚拟控制台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>多路电源上电虚拟控制台</h1>
+    <p class="subtitle">纯合成电压教学仿真 · 不连接任何真实电源硬件 · 时间由可推进虚拟时钟驱动</p>
+  </div>
+  <div class="clock-box">
+    <div><span class="clock-label">虚拟时刻</span><strong id="clockNow">0 ms</strong></div>
+    <div><span class="clock-label">启动代次</span><strong id="clockGen">0</strong></div>
+  </div>
+</header>
+
+<section class="panel controls">
+  <div class="control-group">
+    <button id="btnStart" class="primary">▶ 启动 / 重新启动</button>
+    <button id="btnAuto">自动推进：关</button>
+  </div>
+  <div class="control-group">
+    <span class="group-label">推进时钟</span>
+    <button data-step="10">+10 ms</button>
+    <button data-step="50">+50 ms</button>
+    <button data-step="100">+100 ms</button>
+    <label class="inline">自定义
+      <input type="number" id="customStep" value="25" min="1" style="width:5rem"> ms
+      <button id="btnCustom">推进</button>
+    </label>
+  </div>
+  <div class="control-group">
+    <span class="group-label">注入合成扰动</span>
+    <select id="glitchRail"></select>
+    <label class="inline"><input type="number" id="glitchDuration" value="30" min="1" style="width:5rem"> ms</label>
+    <label class="inline"><input type="number" id="glitchVoltage" value="0" step="0.01" style="width:6rem"> V</label>
+    <button id="btnGlitch">注入</button>
+  </div>
+  <div class="control-group">
+    <span class="group-label">示例</span>
+    <button data-scenario="default">三路级联+独立</button>
+    <button data-scenario="cycle">依赖环示例</button>
+    <button id="btnEditConfig">编辑配置 JSON</button>
+  </div>
+</section>
+
+<div id="cycleBanner" class="banner warning hidden"></div>
+<div id="errorBanner" class="banner error hidden"></div>
+
+<section class="panel">
+  <h2>电源轨状态</h2>
+  <div id="railGrid" class="rail-grid"></div>
+</section>
+
+<section class="panel">
+  <h2>时间图 <small>状态色块 · 合格带（绿）· 欠压线（红虚线）· 电压曲线 · 事件标记（悬停看解释）</small></h2>
+  <div class="chart-wrap">
+    <canvas id="timeline" height="420"></canvas>
+    <div id="chartTooltip" class="chart-tooltip hidden"></div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>逐事件解释 <small>每个事件都给出“发生了什么”和“为什么”</small></h2>
+  <div class="event-filter">
+    <label class="inline"><input type="checkbox" id="autoScroll" checked> 自动滚动到最新</label>
+    <select id="railFilter"><option value="">全部电源轨</option></select>
+  </div>
+  <ol id="eventLog" class="event-log"></ol>
+</section>
+
+<dialog id="configDialog">
+  <form method="dialog">
+    <h3>教师配置（JSON）</h3>
+    <p class="hint">字段：stableWindowMs 稳定观察窗、sampleStepMs、rails[].dependsOn/rampMs/targetVoltage/goodLow/goodHigh/undervoltage/faultAction(retry|shutdown)/scenario 预设扰动。</p>
+    <textarea id="configText" spellcheck="false"></textarea>
+    <menu>
+      <button value="cancel">取消</button>
+      <button id="btnApplyConfig" value="apply" class="primary">应用配置</button>
+    </menu>
+  </form>
+</dialog>
+
+<footer>
+  状态机与定时事件由 Go 标准库服务驱动；时间图为原生 JavaScript Canvas。所有数值均为合成教学数据。
+</footer>
+
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
