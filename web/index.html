@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>排球训练轮转板 · 教练编辑页</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>排球训练轮转板</h1>
+  <span class="sub">教练编辑页 · 轮转序号与实际接发站位分层</span>
+  <a href="/view">只读场地图 →</a>
+</header>
+
+<main>
+  <!-- 简化训练规则：直接写在页面上，前后端共用同一套措辞 -->
+  <section class="panel rules" id="rulesPanel">
+    <h2>简化训练规则（不接入正式赛事系统）</h2>
+    <ol id="rulesList"></ol>
+  </section>
+
+  <section class="panel" style="margin-top:16px">
+    <div class="toolrow">
+      <button class="primary" id="btnDemo">载入示例训练过程（含自由人与普通换人）</button>
+      <button id="btnNew">新建空白板</button>
+      <select id="boardSelect"><option value="">选择已保存的板…</option></select>
+      <button id="btnLoad">载入</button>
+      <button class="primary" id="btnSave">保存当前板</button>
+      <span class="meta" id="boardId"></span>
+    </div>
+  </section>
+
+  <div id="workspace" hidden>
+    <div class="grid two" style="margin-top:16px">
+      <!-- 记分与回合操作 -->
+      <section class="panel">
+        <h2>记分与回合</h2>
+        <div class="scoreboard">
+          <div class="score"><span class="srv" id="srvHome" hidden title="发球方"></span>主队 <span id="scoreHome">0</span></div>
+          <div class="score"><span class="srv" id="srvAway" hidden title="发球方"></span>客队 <span id="scoreAway">0</span></div>
+          <div class="meta">
+            第 <b id="setNo">1</b> 局 ·
+            已顺时针轮转 <b id="rotCount">0</b> 次 ·
+            当前第 <b id="turnNo">0</b> 回合
+          </div>
+        </div>
+        <div class="toolrow" style="margin-top:12px">
+          <button class="primary" id="btnScoreHome">主队得分</button>
+          <button class="primary" id="btnScoreAway">客队得分</button>
+          <button id="btnUndo">↩ 撤销上一次得分</button>
+          <button class="danger" id="btnEndSet">结束本局并归档</button>
+        </div>
+        <p class="note-line" id="noteLine" style="margin-top:10px"></p>
+      </section>
+
+      <!-- 换人操作 -->
+      <section class="panel">
+        <h2>换人操作</h2>
+        <p class="meta">先在左侧轮转板点选一个号位，再执行操作。当前选中：<b id="selectedPos">未选择</b></p>
+        <div class="toolrow">
+          <button id="btnLibero">自由人上场 / 原位换回</button>
+        </div>
+        <div class="toolrow" style="margin-top:10px">
+          <label>换人组合 <input type="text" id="pairKey" value="A" size="4"></label>
+          <label>替补
+            <select id="benchSelect"></select>
+          </label>
+          <button id="btnNormalSub">普通换人 / 原搭档换回</button>
+        </div>
+        <div style="margin-top:12px" id="pairingsBox"></div>
+      </section>
+    </div>
+
+    <div class="grid two" style="margin-top:16px">
+      <!-- 轮转序号层 -->
+      <section class="panel">
+        <h2>轮转序号板 <span class="tag rot">号位固定 · 拖动不改变序号</span></h2>
+        <div id="rotationCourt"></div>
+      </section>
+
+      <!-- 实际接发站位层 -->
+      <section class="panel">
+        <h2>实际接发站位 <span class="tag place">可拖开 · 与轮转序号分离</span></h2>
+        <div id="placementCourt"></div>
+      </section>
+    </div>
+
+    <div class="grid two" style="margin-top:16px">
+      <section class="panel">
+        <h2>合法性提示</h2>
+        <div id="warningsBox"></div>
+      </section>
+      <section class="panel">
+        <h2>示例操作日志</h2>
+        <div style="max-height:260px;overflow:auto">
+          <table class="log" id="demoLogTable">
+            <thead><tr><th>#</th><th>操作</th><th>结果</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="meta" id="demoLogEmpty">载入示例训练过程后显示。</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- 逐回合回放 -->
+    <section class="panel" style="margin-top:16px">
+      <h2>逐回合回放 <span class="tag readonly">保存前后均可查看当时队形</span></h2>
+      <div class="toolrow" style="margin-bottom:10px">
+        <label>选择局
+          <select id="replaySetSelect"></select>
+        </label>
+        <button id="btnReplayLive">返回实时队形</button>
+      </div>
+      <div class="timeline" id="turnTimeline"></div>
+      <div id="replayBox" style="margin-top:14px"></div>
+    </section>
+  </div>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

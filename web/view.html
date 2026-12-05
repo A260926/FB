@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>排球训练轮转板 · 只读场地图</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>只读场地图</h1>
+  <span class="sub">只展示队形与逐回合回放，无任何编辑操作</span>
+  <a href="/">← 返回教练编辑页</a>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="toolrow">
+      <label>选择已保存的板
+        <select id="boardSelect"><option value="">载入中…</option></select>
+      </label>
+      <button id="btnOpen" class="small">打开</button>
+      <button id="btnLive" class="small">查看编辑页当前板</button>
+      <span class="meta" id="boardMeta"></span>
+    </div>
+  </section>
+
+  <div id="viewer" hidden>
+    <section class="panel" style="margin-top:16px">
+      <div class="scoreboard">
+        <div class="score">主队 <span id="scoreHome">0</span></div>
+        <div class="score">客队 <span id="scoreAway">0</span></div>
+        <div class="meta" id="scoreMeta"></div>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:16px">
+      <h2>逐回合回放 <span class="tag readonly">只读</span></h2>
+      <div class="toolrow" style="margin-bottom:10px">
+        <label>选择局
+          <select id="replaySetSelect"></select>
+        </label>
+      </div>
+      <div class="timeline" id="turnTimeline"></div>
+    </section>
+
+    <div class="grid two" style="margin-top:16px">
+      <section class="panel">
+        <h2>轮转序号板 <span class="tag rot">号位固定</span></h2>
+        <div id="rotationCourt"></div>
+      </section>
+      <section class="panel">
+        <h2>实际接发站位 <span class="tag place">与轮转序号分离</span></h2>
+        <div id="placementCourt"></div>
+      </section>
+    </div>
+
+    <div class="grid two" style="margin-top:16px">
+      <section class="panel">
+        <h2>合法性提示（该回合）</h2>
+        <div id="warningsBox"></div>
+      </section>
+      <section class="panel">
+        <h2>该回合信息</h2>
+        <p class="note-line" id="noteLine"></p>
+        <div id="subsBox" class="pair-list"></div>
+      </section>
+    </div>
+  </div>
+
+  <section class="panel rules" style="margin-top:16px">
+    <h2>简化训练规则</h2>
+    <ol id="rulesList"></ol>
+  </section>
+</main>
+
+<script type="module" src="/static/view.js"></script>
+</body>
+</html>
