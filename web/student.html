@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学生操纵页 · 无人机状态演练</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🎮 学生操纵页 <span class="dot">/</span> 虚拟飞行</div>
+  <nav>
+    <a href="/index.html">首页</a>
+    <a href="/instructor.html">教员台</a>
+    <a href="/student.html" class="active">学生操纵页</a>
+    <a href="/replay.html">事件回放</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="clock">逻辑时间 <b id="clock-t">0.0</b> s</div>
+</header>
+
+<main class="wrap">
+  <div class="status-strip" id="student-badges"></div>
+  <div id="student-banner" class="banner"></div>
+
+  <div class="grid grid-2">
+    <div>
+      <section class="card">
+        <h2>飞行模式切换</h2>
+        <div class="mode-switch">
+          <button id="mode-manual" type="button">✋ 手动<span class="sub">方向 + 高度全控</span></button>
+          <button id="mode-alt" type="button">🎯 定高<span class="sub">高度保持 · 水平可控</span></button>
+          <button id="mode-rth" type="button">🏠 返航<span class="sub">爬升·回程·下降</span></button>
+        </div>
+        <div id="takeover-box" class="hidden" style="margin-top:14px">
+          <button class="btn btn-primary btn-block" id="takeover-btn" type="button" style="padding:14px;font-size:1.02rem">
+            🤝 我已明确接管（退出返航 → 手动）
+          </button>
+          <p class="small" style="margin:8px 2px 0">链路恢复仅恢复通信，不会自动交权；点击本按钮或直接切换「手动/定高」才算明确接管。</p>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>手动操纵（按住生效）</h2>
+        <div class="control-layout">
+          <div class="dpad">
+            <button class="up" data-vec="y" data-val="1" type="button" aria-label="向北">▲</button>
+            <button class="left" data-vec="x" data-val="-1" type="button" aria-label="向西">◀</button>
+            <div class="center">地图<br>方向</div>
+            <button class="right" data-vec="x" data-val="1" type="button" aria-label="向东">▶</button>
+            <button class="down" data-vec="y" data-val="-1" type="button" aria-label="向南">▼</button>
+          </div>
+          <div class="vpad">
+            <button id="up-alt" data-vec="z" data-val="1" type="button">⬆ 上升（Q / R）</button>
+            <button id="down-alt" data-vec="z" data-val="-1" type="button">⬇ 下降（E / F）</button>
+            <p class="small" style="margin:4px 0 0">
+              键盘：<span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> 或方向键平移；
+              <span class="kbd">Q</span> 上升、<span class="kbd">E</span> 下降。<br>
+              定高模式下高度通道锁定；返航/低电量下降时操纵自动失效。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>当前状态</h2>
+        <div class="status-strip" id="student-metrics"></div>
+        <h3>课堂规则提示</h3>
+        <ul class="small" style="margin:0;padding-left:18px;line-height:1.9">
+          <li>链路失联后，返航程序自动执行 <b>爬升 → 回程 → 下降</b>。</li>
+          <li>返航高度低于围栏顶部且航线穿围栏时，无人机停在 <b>WAIT-FENCE</b> 等待，不会穿越。</li>
+          <li>链路恢复 ≠ 交权：必须由你<b>明确接管</b>才退出返航。</li>
+          <li>电量低于阈值时，<b>低电量强制下降</b>优先于普通返航。</li>
+          <li>教员暂停期间，时间、电量与运动全部冻结。</li>
+        </ul>
+      </section>
+    </div>
+
+    <div>
+      <section class="card">
+        <h2>虚拟飞行态势</h2>
+        <div class="grid grid-map">
+          <div class="map-frame">
+            <svg id="map-svg" viewBox="0 0 760 560" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="map-coord" id="map-coord">坐标：—</div>
+          </div>
+          <div class="altimeter-wrap"><svg id="alt-svg"></svg></div>
+        </div>
+        <div class="map-legend">
+          <span><i style="background:#f87171;opacity:.5"></i>虚拟围栏</span>
+          <span><i style="background:#34d399"></i>起降点</span>
+          <span><i style="background:#38bdf8"></i>轨迹</span>
+          <span><i style="background:#fbbf24"></i>返航航线</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>状态改变原因（同步事件流）</h2>
+        <div class="row" style="margin-bottom:8px">
+          <a class="btn btn-sm" href="/replay.html" target="_blank">查看完整回放 ↗</a>
+          <span class="small" id="event-count"></span>
+        </div>
+        <div class="event-list" id="event-list"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<div class="toast-stack" id="toast-stack"></div>
+<script src="/assets/common.js"></script>
+<script src="/assets/map.js"></script>
+<script src="/assets/student.js"></script>
+</body>
+</html>

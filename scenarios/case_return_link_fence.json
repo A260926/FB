@@ -1,0 +1,40 @@
+{
+  "id": "case_return_link_fence",
+  "title": "回程中恢复链路与围栏冲突",
+  "description": "教员剧本：无人机在围栏西侧巡航时链路失联，自动进入爬升-回程-下降三阶段；回程途中链路恢复但学生不接管，返航继续；返航高度40m低于围栏顶部60m且航线穿过围栏，无人机停在围栏前 WAIT-FENCE 等待；随后学生明确接管退出返航。用于交权规则与围栏冲突裁决教学。",
+  "tags": ["失联返航", "链路恢复", "显式交权", "围栏冲突", "等待状态"],
+  "config": {
+    "home": {"x": 0, "y": 0},
+    "fence": {"x0": -55, "y0": -40, "x1": -35, "y1": 40, "top": 60},
+    "cruiseAlt": 40,
+    "battery": 100,
+    "lowBattery": 20,
+    "drainPerSec": 0.05,
+    "startPose": {"x": -90, "y": 0, "alt": 20},
+    "startMode": "alt-hold",
+    "manualSpeed": 6,
+    "manualVertSpeed": 2.5,
+    "returnSpeed": 8,
+    "climbRate": 3,
+    "descendRate": 2.5,
+    "fenceClearance": 1,
+    "maxAlt": 120,
+    "bounds": {"xMin": -200, "yMin": -120, "xMax": 200, "yMax": 120}
+  },
+  "script": [
+    {"at": 1.0, "cmd": "link_lost"},
+    {"at": 10.0, "cmd": "link_restored"},
+    {"at": 16.0, "cmd": "takeover"}
+  ],
+  "expect": {
+    "finalMode": "manual",
+    "modesSeen": ["alt-hold", "return-home", "manual"],
+    "phasesSeen": ["climb", "return", "wait-fence"],
+    "eventTitlesContain": ["链路失联", "链路恢复", "围栏冲突", "学生明确接管"],
+    "eventReasonsContain": ["不自动把操纵权交回学生", "低于围栏顶部", "禁止穿越"],
+    "waitFence": true,
+    "neverCrossFence": true,
+    "linkRestoreNoTakeover": true,
+    "minEvents": 8
+  }
+}

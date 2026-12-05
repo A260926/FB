@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>状态回放 · 无人机演练</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🎞️ 状态回放 <span class="dot">/</span> 每次状态改变的原因</div>
+  <nav>
+    <a href="/index.html">首页</a>
+    <a href="/instructor.html">教员台</a>
+    <a href="/student.html">学生操纵页</a>
+    <a href="/replay.html" class="active">事件回放</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="clock" id="replay-title">加载中…</div>
+</header>
+
+<main class="wrap">
+  <div class="grid grid-2">
+    <div>
+      <section class="card">
+        <h2>回放控制</h2>
+        <div class="replay-controls">
+          <button class="btn btn-green" id="play-btn" type="button">▶ 播放</button>
+          <button class="btn" id="step-back-btn" type="button">⏮ 事件</button>
+          <button class="btn" id="step-forward-btn" type="button">事件 ⏭</button>
+          <input type="range" id="timeline" min="0" max="1000" value="0" step="1">
+          <span class="mono" id="replay-time" style="min-width:110px;text-align:right">0.0 / 0.0s</span>
+        </div>
+        <div class="status-strip" id="replay-badges"></div>
+        <div id="selected-event" class="event-item" style="display:none;margin-top:6px"></div>
+        <p class="small" style="margin-top:10px">
+          拖动时间轴逐帧回放地图与高度尺；点击右侧任意事件可跳转到该状态改变时刻，卡片显示完整原因。
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>事件时间线（含原因）</h2>
+        <div class="event-list tall" id="event-list"></div>
+      </section>
+    </div>
+
+    <div>
+      <section class="card">
+        <h2>回放态势</h2>
+        <div class="grid grid-map">
+          <div class="map-frame">
+            <svg id="map-svg" viewBox="0 0 760 560" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="map-coord" id="map-coord">坐标：—</div>
+          </div>
+          <div class="altimeter-wrap"><svg id="alt-svg"></svg></div>
+        </div>
+        <div class="map-legend">
+          <span><i style="background:#f87171;opacity:.5"></i>虚拟围栏</span>
+          <span><i style="background:#34d399"></i>起降点</span>
+          <span><i style="background:#38bdf8"></i>轨迹</span>
+          <span><i style="background:#fbbf24"></i>返航航线</span>
+        </div>
+        <div class="status-strip" id="replay-metrics" style="margin-top:12px"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<div class="toast-stack" id="toast-stack"></div>
+<script src="/assets/common.js"></script>
+<script src="/assets/map.js"></script>
+<script src="/assets/replay.js"></script>
+</body>
+</html>

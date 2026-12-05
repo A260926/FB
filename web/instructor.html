@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教员台 · 无人机状态演练</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🧑‍🏫 教员台 <span class="dot">/</span> 课堂演练控制</div>
+  <nav>
+    <a href="/index.html">首页</a>
+    <a href="/instructor.html" class="active">教员台</a>
+    <a href="/student.html">学生操纵页</a>
+    <a href="/replay.html">事件回放</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="clock">逻辑时间 <b id="clock-t">0.0</b> s · <span id="clock-status">就绪</span></div>
+</header>
+
+<main class="wrap">
+  <div class="grid grid-2">
+    <!-- 左列：设置与控制 -->
+    <div>
+      <section class="card">
+        <h2>① 演练参数设置</h2>
+        <div class="field">
+          <label>起降点（返航目标，虚拟坐标 / 米）</label>
+          <div class="fields-2">
+            <input type="number" id="home-x" value="0" step="1">
+            <input type="number" id="home-y" value="0" step="1">
+          </div>
+        </div>
+        <div class="field">
+          <label>虚拟围栏矩形对角点与顶部高度（米）</label>
+          <div class="fields-4">
+            <input type="number" id="fence-x0" value="-55" title="x0">
+            <input type="number" id="fence-y0" value="-40" title="y0">
+            <input type="number" id="fence-x1" value="-35" title="x1">
+            <input type="number" id="fence-y1" value="40" title="y1">
+          </div>
+          <div class="row" style="margin-top:6px">
+            <input type="number" id="fence-top" value="60" step="1" style="width:120px" title="围栏顶部高度">
+            <span class="small">围栏顶部高度 Top</span>
+            <button class="btn btn-sm" id="pick-home-btn" type="button">地图点选起降点</button>
+            <button class="btn btn-sm" id="pick-fence-btn" type="button">地图点选围栏两角</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>飞行高度（同时作为失联返航目标高度）：<output id="cruise-alt-out">30</output> m</label>
+          <div class="range-row">
+            <input type="range" id="cruise-alt" min="5" max="120" step="1" value="30">
+            <input type="number" id="cruise-alt-num" value="30" min="5" max="120" step="1" style="width:80px">
+          </div>
+        </div>
+        <div class="field">
+          <label>初始电量：<output id="battery-out">80</output> %</label>
+          <div class="range-row">
+            <input type="range" id="battery" min="0" max="100" step="1" value="80">
+            <input type="number" id="battery-num" value="80" min="0" max="100" step="1" style="width:80px">
+          </div>
+        </div>
+        <div class="fields-2">
+          <div class="field">
+            <label>低电量强制下降阈值（%）</label>
+            <input type="number" id="low-battery" value="20" min="1" max="100" step="1">
+          </div>
+          <div class="field">
+            <label>虚拟耗电速率（%/逻辑秒，教学刻度）</label>
+            <input type="number" id="drain-rate" value="0.05" min="0" max="5" step="0.01">
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" id="apply-btn" type="button">应用设置并开始</button>
+          <button class="btn" id="reset-btn" type="button">复位</button>
+          <select id="speed-select" title="逻辑时间倍率" style="padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--text)">
+            <option value="1">时钟 1×</option>
+            <option value="2">时钟 2×</option>
+            <option value="4">时钟 4×</option>
+          </select>
+        </div>
+        <p class="small" style="margin:8px 0 0">参数均为课堂虚拟刻度，不是真实飞行器参数；应用设置会重置当前演练。</p>
+      </section>
+
+      <section class="card">
+        <h2>② 模拟控制与故障注入</h2>
+        <div class="status-strip" id="inst-badges"></div>
+        <div class="row">
+          <button class="btn btn-green" id="resume-btn" type="button">▶ 继续 / 开始</button>
+          <button class="btn btn-amber" id="pause-btn" type="button">⏸ 暂停（冻结时间·电量·运动）</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn btn-red" id="link-lost-btn" type="button">📵 注入链路失联</button>
+          <button class="btn btn-primary" id="link-restored-btn" type="button">📶 恢复链路（不自动交权）</button>
+        </div>
+        <div id="wait-panel" class="banner warn" style="margin-top:12px"></div>
+        <div id="replan-row" class="row hidden" style="margin-top:10px">
+          <label class="small">围栏等待处置：提高返航高度至</label>
+          <input type="number" id="replan-alt" value="70" min="1" max="200" step="1" style="width:90px">
+          <span class="small">m 后重新规划（≥ 围栏顶部可越障）</span>
+          <button class="btn btn-primary btn-sm" id="replan-btn" type="button">重新规划返航</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>③ 课堂剧本材料</h2>
+        <div id="scenario-list"><p class="small">正在加载剧本清单…</p></div>
+      </section>
+    </div>
+
+    <!-- 右列：地图 / 高度尺 / 事件 -->
+    <div>
+      <section class="card">
+        <h2>虚拟飞行态势（二维地图 + 高度尺）</h2>
+        <div class="grid grid-map">
+          <div class="map-frame">
+            <div class="pick-hint" id="pick-hint"></div>
+            <svg id="map-svg" viewBox="0 0 760 560" preserveAspectRatio="xMidYMid meet"></svg>
+            <div class="map-coord" id="map-coord">坐标：—</div>
+          </div>
+          <div class="altimeter-wrap"><svg id="alt-svg"></svg></div>
+        </div>
+        <div class="map-legend">
+          <span><i style="background:#f87171;opacity:.5"></i>虚拟围栏（顶部高度）</span>
+          <span><i style="background:#34d399"></i>起降点 H</span>
+          <span><i style="background:#38bdf8"></i>飞行轨迹</span>
+          <span><i style="background:#fbbf24"></i>返航计划航线</span>
+          <span><i style="background:#e8f0fb"></i>无人机</span>
+        </div>
+        <div class="status-strip" style="margin-top:12px" id="inst-metrics"></div>
+      </section>
+
+      <section class="card">
+        <h2>状态改变原因日志（实时）</h2>
+        <div class="row" style="margin-bottom:8px">
+          <a class="btn btn-sm" href="/replay.html" target="_blank">打开完整回放 ↗</a>
+          <button class="btn btn-sm btn-ghost" id="export-events-btn" type="button">导出事件 JSON</button>
+          <span class="small" id="event-count"></span>
+        </div>
+        <div class="event-list" id="event-list"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<div class="toast-stack" id="toast-stack"></div>
+<script src="/assets/common.js"></script>
+<script src="/assets/map.js"></script>
+<script src="/assets/instructor.js"></script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>无人机课程 · 纯软件状态演练台</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🛩️ 无人机课程状态演练台 <span class="dot">·</span> 纯软件</div>
+  <nav>
+    <a href="/index.html" class="active">首页</a>
+    <a href="/instructor.html">教员台</a>
+    <a href="/student.html">学生操纵页</a>
+    <a href="/replay.html">事件回放</a>
+  </nav>
+</header>
+<main class="portal">
+  <h1>失联返航 · 交权 · 围栏冲突 课堂演练</h1>
+  <p class="lead">
+    教员设置起降点、虚拟围栏、飞行高度与电量；学生在操纵页切换手动、定高与返航。
+    后端使用 Go 标准库推进确定性逻辑时间，前端以二维地图与高度尺展示虚拟飞行。
+    本演练台不连接真实飞控，所有速度/电量均为课堂虚拟刻度，不提供实飞参数。
+  </p>
+  <div class="portal-cards">
+    <a class="portal-card" href="/instructor.html">
+      <div class="icon">🧑‍🏫</div>
+      <h2>教员台</h2>
+      <p>设置起降点与矩形围栏（含顶部高度）、飞行高度、初始电量与低电阈值；注入失联/恢复链路、暂停/继续、载入课堂剧本、处置围栏等待。</p>
+    </a>
+    <a class="portal-card" href="/student.html">
+      <div class="icon">🎮</div>
+      <h2>学生操纵页</h2>
+      <p>切换手动 / 定高 / 返航；方向键与高度按钮操纵虚拟无人机。失联时返航程序接管；链路恢复后须明确接管才退出返航；低电量下降优先级最高。</p>
+    </a>
+    <a class="portal-card" href="/replay.html">
+      <div class="icon">🎞️</div>
+      <h2>状态回放</h2>
+      <p>逐帧重播地图与高度尺，事件时间线列出每一次状态改变及其原因，可点击事件跳转核对。</p>
+    </a>
+  </div>
+  <div class="foot-note">
+    课堂规则要点：① 失联后依次执行爬升 → 回程 → 下降，返航高度低于围栏顶部且航线穿围栏时停在 WAIT-FENCE 等待，绝不穿越；
+    ② 链路恢复只恢复通信，不自动交权，学生明确接管后才退出返航；
+    ③ 低电量强制下降优先于普通返航；教员暂停时逻辑时间、电量与运动一起冻结。
+    <br>服务启动：<span class="kbd">go run .</span> 后访问 <span class="kbd">http://127.0.0.1:8080/</span>；测试：<span class="kbd">go test ./...</span>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "id": "case_low_battery_priority",
+  "title": "低电量强制下降优先于普通返航",
+  "description": "教员剧本：无人机在返航爬升/回程过程中电量降到低电量阈值，低电量强制下降立即接管，保持当前水平位置就地下降着陆；之后链路恢复也不改变该优先动作。验证模式优先级。耗电速率为课堂虚拟刻度。",
+  "tags": ["低电量", "优先级", "强制下降", "返航覆盖"],
+  "config": {
+    "home": {"x": 0, "y": 0},
+    "fence": {"x0": -10, "y0": -10, "x1": 10, "y1": 10, "top": 5},
+    "cruiseAlt": 40,
+    "battery": 30,
+    "lowBattery": 20,
+    "drainPerSec": 1.0,
+    "startPose": {"x": -90, "y": 0, "alt": 30},
+    "startMode": "manual",
+    "returnSpeed": 8,
+    "climbRate": 3,
+    "descendRate": 2.5,
+    "fenceClearance": 1,
+    "maxAlt": 120,
+    "bounds": {"xMin": -200, "yMin": -120, "xMax": 200, "yMax": 120}
+  },
+  "script": [
+    {"at": 2.0, "cmd": "link_lost"},
+    {"at": 12.0, "cmd": "link_restored"}
+  ],
+  "expect": {
+    "finalMode": "low-descent",
+    "finalPhase": "done",
+    "finalStatus": "landed",
+    "linkAtEnd": "ok",
+    "modesSeen": ["manual", "return-home", "low-descent"],
+    "phasesSeen": ["climb", "return", "descend", "done"],
+    "eventTitlesContain": ["链路失联", "低电量强制下降", "链路恢复", "已着陆"],
+    "eventReasonsContain": ["优先于普通返航"],
+    "minEvents": 8
+  }
+}
