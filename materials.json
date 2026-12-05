@@ -1,0 +1,7 @@
+{
+  "id": "case_60d259d9",
+  "title": "化学平衡课堂的反应程度联动台",
+  "kind": "input-materials-only",
+  "mechanism": "共享物种的多反应程度受非负可行域约束，质量作用方程在对数域求解，稀释和补料重建守恒总量而非重置转化率",
+  "sample": "fixtures/sample.json"
+}
