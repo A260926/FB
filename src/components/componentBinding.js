@@ -19,7 +19,22 @@
                     // Any in-flight loading operation is no longer relevant, so make sure we ignore its completion
                     currentLoadingOperationId = null;
                 },
-                originalChildNodes = ko.utils.makeArray(ko.virtualElements.childNodes(element));
+                originalChildNodes = ko.utils.makeArray(ko.virtualElements.childNodes(element)),
+                slotSupport = ko.components._slotSupport,
+                slotRegistry = new slotSupport['SlotRegistry'](element, bindingContext);
+
+            // Move the caller's nodes into a detached keeper. They are bound lazily (only once the
+            // loaded component template turns out to contain slot outlets), in the caller's own
+            // binding context, so control-flow bindings around declarations stay alive for the
+            // lifetime of the component. Slotless components keep the legacy binding behaviour.
+            var keeper = slotRegistry.keeper;
+            for (var i = 0; i < originalChildNodes.length; i++) {
+                keeper.appendChild(originalChildNodes[i]);
+            }
+            var defaultSlotNodes = slotSupport['getDefaultSlotNodes'](originalChildNodes);
+            if (defaultSlotNodes.length) {
+                slotRegistry.registerSlot(slotSupport['defaultSlotName'], defaultSlotNodes, bindingContext);
+            }
 
             ko.virtualElements.emptyNode(element);
             ko.utils.domNodeDisposal.addDisposeCallback(element, disposeAssociatedComponentViewModel);
@@ -55,7 +70,19 @@
                     if (!componentDefinition) {
                         throw new Error('Unknown component \'' + componentName + '\'');
                     }
+
+                    // Salvage live projected content (and its bindings) before the old template DOM is
+                    // removed, so surviving slots are not recreated by the child's own redraw.
+                    slotRegistry.salvageProjectedNodes();
+                    slotRegistry.beginRender();
                     cloneTemplateIntoElement(componentName, componentDefinition, element);
+
+                    // Only components whose template contains slot outlets need the caller's nodes
+                    // bound in the caller context (and the slot machinery active at all).
+                    var usesSlots = slotRegistry.usesSlots(componentDefinition['template']);
+                    if (usesSlots) {
+                        slotRegistry.ensureKeeperBound();
+                    }
 
                     var componentInfo = {
                         'element': element,
@@ -67,6 +94,9 @@
                             'extend': function(ctx) {
                                 ctx['$component'] = componentViewModel;
                                 ctx['$componentTemplateNodes'] = originalChildNodes;
+                                // Lets every slot outlet inside the template find the registry of this
+                                // component, including outlets rendered by virtual (comment) elements.
+                                ctx[slotSupport['registryContextKey']] = slotRegistry;
                             }
                         });
 
@@ -76,6 +106,7 @@
 
                     currentViewModel = componentViewModel;
                     ko.applyBindingsToDescendants(childBindingContext, element);
+                    slotRegistry.pruneOrphans();
                 });
             }, null, { disposeWhenNodeIsRemoved: element });
 

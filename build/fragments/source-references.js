@@ -27,6 +27,7 @@ knockoutDebugCallback([
     'src/components/defaultLoader.js',
     'src/components/customElements.js',
     'src/components/componentBinding.js',
+    'src/components/slotBindings.js',
     'src/binding/defaultBindings/attr.js',
     'src/binding/defaultBindings/checked.js',
     'src/binding/defaultBindings/css.js',
