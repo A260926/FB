@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>电梯群控课程演示 · 承诺停站与方向集选</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">🛗</div>
+    <div>
+      <h1>电梯群控课程演示</h1>
+      <p class="subtitle">两台虚拟轿厢 · 服务 8 层 · 呼梯 → 登乘 → 选层 → 调度 · 开门/关门/逐层移动均为显式逻辑步</p>
+    </div>
+  </div>
+  <div class="controls">
+    <button id="btnStep" class="btn primary" type="button">⏭ 下一步</button>
+    <button id="btnAuto" class="btn" type="button">▶ 自动运行</button>
+    <button id="btnReset" class="btn" type="button">↺ 重置</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="btnSaveReplay" class="btn" type="button">💾 保存回放</button>
+    <label class="btn file-btn">📂 加载回放
+      <input id="fileReplay" type="file" accept=".json,application/json" hidden>
+    </label>
+  </div>
+</header>
+
+<section class="scenario-bar" aria-label="教学场景">
+  <span class="scenario-label">教学场景（含断言与逐步解释）：</span>
+  <button class="btn scenario" data-scenario="reverse_same_floor" type="button">① 同层反向呼叫</button>
+  <button class="btn scenario" data-scenario="near_stop_cancel" type="button">② 临近停站取消</button>
+  <button class="btn scenario" data-scenario="loaded_fault" type="button">③ 载客故障与救援</button>
+  <span id="replayStatus" class="replay-status">自由练习：直接在楼层旁提交厅呼</span>
+  <div id="replayControls" class="replay-controls" hidden>
+    <button id="btnReplayPlay" class="btn tiny" type="button">▶ 播放</button>
+    <button id="btnReplayStep" class="btn tiny" type="button">⏭ 单帧</button>
+    <button id="btnReplayStop" class="btn tiny" type="button">⏹ 退出回放</button>
+    <span id="replayProgress" class="replay-progress"></span>
+  </div>
+</section>
+
+<main class="layout">
+  <section class="panel building-panel">
+    <h2>楼宇示意与学生呼梯 <span class="hint">点击楼层行的 ↑ / ↓ 提交厅呼</span></h2>
+    <div id="building" class="building"></div>
+    <div class="call-form">
+      <label>快捷呼梯：
+        <select id="callFloor" aria-label="呼梯楼层"></select>
+        <button class="btn up-btn" id="callUp" type="button">↑ 上行厅呼</button>
+        <button class="btn down-btn" id="callDown" type="button">↓ 下行厅呼</button>
+      </label>
+    </div>
+    <div class="rules">
+      <h3>引擎强制的课堂规则</h3>
+      <ul>
+        <li><b>承诺不回头：</b>轿厢已承诺的前方停站与当前方向，不会被新请求瞬间改变；新请求只按方向规则插入序列。</li>
+        <li><b>取消边界：</b>厅呼取消只撤销尚未登乘的等待者；轿内已选目的层始终保留。</li>
+        <li><b>反向等待：</b>同层反向厅呼只有在轿厢以对应方向开门服务时才消除。</li>
+        <li><b>故障救援：</b>故障轿厢上的乘客进入“待救援”状态，由独立救援流程疏散；未登乘请求才重新分配给健康轿厢。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="panel cars-panel">
+    <h2>轿厢状态与轿内选层盘 <span class="hint">乘客登乘后点亮目的层按钮</span></h2>
+    <div id="carCards" class="car-cards"></div>
+  </section>
+
+  <section class="panel dispatch-panel">
+    <h2>调度视图 · 每个请求的归属</h2>
+    <div id="requestTable" class="request-table"></div>
+    <h3 class="check-title">场景验证点</h3>
+    <div id="checkList" class="check-list">
+      <p class="muted">点击顶部三个教学场景，或加载回放文件后，这里会逐条显示“请求归属 / 承诺停站变化”的断言结果。</p>
+    </div>
+  </section>
+</main>
+
+<section class="panel log-panel">
+  <div class="log-head">
+    <h2>逐步解释（逻辑步流水）</h2>
+    <div class="log-filters">
+      <label class="nowrap"><input type="checkbox" id="autoScroll" checked> 自动滚动</label>
+      <button id="btnClearView" class="btn tiny" type="button">清空显示</button>
+    </div>
+  </div>
+  <div id="log" class="log" aria-live="polite"></div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

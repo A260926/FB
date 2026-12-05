@@ -1,0 +1,500 @@
+{
+  "format": "elevator-replay/v1",
+  "id": "reverse_same_floor",
+  "title": "场景一 · 同层反向呼叫",
+  "description": "同一楼层的上行/下行厅呼由同一台轿厢按方向腿分别服务：上行停站只消除上行请求，反向请求等待对应方向服务。",
+  "floors": 8,
+  "frames": [
+    {
+      "action": {
+        "type": "reset"
+      }
+    },
+    {
+      "action": {
+        "type": "place_car",
+        "car_id": "A",
+        "floor": 4
+      }
+    },
+    {
+      "action": {
+        "type": "place_car",
+        "car_id": "B",
+        "floor": 1
+      }
+    },
+    {
+      "action": {
+        "type": "hall_call",
+        "floor": 4,
+        "dir": "up",
+        "id": "H1"
+      }
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H1",
+        "owner": "A"
+      },
+      "note": "4F 上行呼梯优先分配给就在 4F 的 A"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H1",
+        "status": "waiting"
+      },
+      "note": "H1 尚未登乘"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 4,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "A 立即承诺 4F 上行停站"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "B",
+        "floors": []
+      },
+      "note": "B 布置在 1F 待机、无承诺"
+    },
+    {
+      "action": {
+        "type": "hall_call",
+        "floor": 4,
+        "dir": "down",
+        "id": "H2"
+      }
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H2",
+        "owner": "A"
+      },
+      "note": "B 在 1F 对 4F 下行属于反向转场；A 虽需走完上行腿再换向，但同层就近，代价更低"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 4,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "新的反向请求没有让 A 瞬间掉头：当前承诺仍是 4F 上行"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "stopped"
+      },
+      "note": "A 停在承诺层 4F，等待开门步"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "A",
+        "door": "open"
+      },
+      "note": "A 执行开门逻辑步"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H1",
+        "status": "boarded"
+      },
+      "note": "上行 H1 在 4F 上行服务中登乘"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "onboard"
+      },
+      "note": "H1 对应乘客 P1 登乘，等待选层"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "waiting"
+      },
+      "note": "同层下行 H2 方向不符，仍等待，未被消除"
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "同层反向厅呼 H2"
+      },
+      "note": "解释明确提示反向厅呼保留等待"
+    },
+    {
+      "action": {
+        "type": "select_destination",
+        "car_id": "A",
+        "floor": 7,
+        "passenger_id": "P1"
+      }
+    },
+    {
+      "check": {
+        "type": "passenger_destination",
+        "passenger": "P1",
+        "floors": [
+          7
+        ]
+      },
+      "note": "学生为 P1 选择目的层 7F"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 4,
+            "dir": "up"
+          },
+          {
+            "floor": 7,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "7F 按上行方向插入当前承诺序列，4F 停站仍在"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "A",
+        "door": "closed"
+      },
+      "note": "关门逻辑步完成"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          7
+        ]
+      },
+      "note": "4F 停站已结束，承诺序列只剩 7F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 7
+      },
+      "note": "A 逐层到达 7F"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "stopped"
+      },
+      "note": "到达承诺停站 7F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "alighted"
+      },
+      "note": "P1 在目的层 7F 正常下客"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H1",
+        "status": "served"
+      },
+      "note": "H1 行程完成"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": []
+      },
+      "note": "上行腿承诺全部完成"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 4,
+            "dir": "down"
+          }
+        ]
+      },
+      "note": "上行腿结束后才换向：下行承诺 4F，方向为下行"
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 6
+      },
+      "note": "换向后续逐层移动，第一步到 6F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 4
+      },
+      "note": "A 回到 4F"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "stopped"
+      },
+      "note": "到达 4F 下行承诺停站"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "A",
+        "door": "open"
+      },
+      "note": "A 以对应下行方向开门"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "boarded"
+      },
+      "note": "同层反向 H2 现在获得下行方向服务，才被消除"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P2",
+        "status": "onboard"
+      },
+      "note": "H2 对应乘客 P2 登乘"
+    },
+    {
+      "action": {
+        "type": "select_destination",
+        "car_id": "A",
+        "floor": 2,
+        "passenger_id": "P2"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 4,
+            "dir": "down"
+          },
+          {
+            "floor": 2,
+            "dir": "down"
+          }
+        ]
+      },
+      "note": "P2 目的层 2F 插入下行承诺序列"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          2
+        ]
+      },
+      "note": "剩余承诺 2F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P2",
+        "status": "alighted"
+      },
+      "note": "P2 在 2F 下客"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "served"
+      },
+      "note": "H2 行程完成"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "parked"
+      },
+      "note": "A 回到待机"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H1",
+        "status": "served"
+      },
+      "note": "H1 最终已送达"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "served"
+      },
+      "note": "H2 最终已送达（反向等待规则成立）"
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "承诺"
+      },
+      "note": "日志包含承诺调度说明"
+    }
+  ]
+}

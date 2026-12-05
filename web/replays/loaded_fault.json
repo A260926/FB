@@ -1,0 +1,818 @@
+{
+  "format": "elevator-replay/v1",
+  "id": "loaded_fault",
+  "title": "场景三 · 载客故障与救援",
+  "description": "故障后未登乘请求重新分配给健康轿厢；轿内乘客进入明确待救援状态，由独立救援流程疏散，绝不直接挪到另一台。",
+  "floors": 8,
+  "frames": [
+    {
+      "action": {
+        "type": "reset"
+      }
+    },
+    {
+      "action": {
+        "type": "place_car",
+        "car_id": "A",
+        "floor": 1
+      }
+    },
+    {
+      "action": {
+        "type": "place_car",
+        "car_id": "B",
+        "floor": 8
+      }
+    },
+    {
+      "action": {
+        "type": "hall_call",
+        "floor": 3,
+        "dir": "up",
+        "id": "H1"
+      }
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H1",
+        "owner": "A"
+      },
+      "note": "H1 分配给 A"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          3
+        ]
+      },
+      "note": "A 承诺 3F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 3
+      },
+      "note": "A 到达 3F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "onboard"
+      },
+      "note": "P1 登乘 A"
+    },
+    {
+      "action": {
+        "type": "select_destination",
+        "car_id": "A",
+        "floor": 6,
+        "passenger_id": "P1"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 3,
+            "dir": "up"
+          },
+          {
+            "floor": 6,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "P1 目的 6F 进入承诺"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          6
+        ]
+      },
+      "note": "A 仅剩 6F 目的承诺"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 5
+      },
+      "note": "A 载着 P1 到 5F，距 6F 一层"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "moving"
+      },
+      "note": "A 处于逐层移动阶段（故障可发生在任意逻辑步之间）"
+    },
+    {
+      "action": {
+        "type": "hall_call",
+        "floor": 6,
+        "dir": "up",
+        "id": "H2"
+      }
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H2",
+        "owner": "A"
+      },
+      "note": "6F 上行与 A 当前腿同向，H2 并入 A 的 6F 停站"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 6,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "6F 停站汇聚了 inside:P1 与 hall:H2 两个来源"
+    },
+    {
+      "action": {
+        "type": "hall_call",
+        "floor": 7,
+        "dir": "up",
+        "id": "H3"
+      }
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H3",
+        "owner": "A"
+      },
+      "note": "7F 上行同样在 A 当前上行腿前方，插入承诺序列"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 6,
+            "dir": "up"
+          },
+          {
+            "floor": 7,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "A 的承诺停站变为 [6,7]，方向始终上行"
+    },
+    {
+      "check": {
+        "type": "all_requests_owned"
+      },
+      "note": "所有等待请求都有归属"
+    },
+    {
+      "check": {
+        "type": "passenger_destination",
+        "passenger": "P1",
+        "floors": [
+          6
+        ]
+      },
+      "note": "故障前 P1 目的层为 6F"
+    },
+    {
+      "action": {
+        "type": "fault_car",
+        "car_id": "A"
+      }
+    },
+    {
+      "check": {
+        "type": "car_faulted",
+        "car": "A",
+        "faulted": true
+      },
+      "note": "A 进入故障状态"
+    },
+    {
+      "check": {
+        "type": "car_rescue_stage",
+        "car": "A",
+        "stage": "pending"
+      },
+      "note": "A 的救援状态机初始为 pending（明确待救援）"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "rescue_pending"
+      },
+      "note": "载客故障：P1 立即进入 rescue_pending"
+    },
+    {
+      "check": {
+        "type": "passenger_destination",
+        "passenger": "P1",
+        "floors": [
+          6
+        ]
+      },
+      "note": "P1 的 6F 目的层随救援记录保留，未被删除或转移"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": []
+      },
+      "note": "A 的活跃承诺序列清空（不再驱动）"
+    },
+    {
+      "check": {
+        "type": "car_frozen_committed",
+        "car": "A",
+        "floors": [
+          6,
+          7
+        ]
+      },
+      "note": "故障前承诺 [6,7] 冻结为事故记录"
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H2",
+        "owner": "B"
+      },
+      "note": "未登乘 H2 从 A 撤派，重新分配给健康轿厢 B"
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H3",
+        "owner": "B"
+      },
+      "note": "未登乘 H3 同样重新分配给 B"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "waiting"
+      },
+      "note": "H2 仍为等待者（未登乘）"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H3",
+        "status": "waiting"
+      },
+      "note": "H3 仍为等待者（未登乘）"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "B",
+        "stops": [
+          {
+            "floor": 6,
+            "dir": "down"
+          }
+        ]
+      },
+      "note": "B 从 8F 起步，按最近扫描先规划下行腿到 6F（H2 为上行，方向不符将被过滤）"
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "待救援"
+      },
+      "note": "日志明确宣布轿内乘客进入待救援状态"
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "撤派"
+      },
+      "note": "日志记录未登乘请求撤派与重新分配"
+    },
+    {
+      "action": {
+        "type": "rescue_begin",
+        "car_id": "A"
+      }
+    },
+    {
+      "check": {
+        "type": "car_rescue_stage",
+        "car": "A",
+        "stage": "responding"
+      },
+      "note": "学生/教员显式启动独立救援流程"
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "救援流程启动"
+      },
+      "note": "救援是独立作业，不并入 B 的服务"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_rescue_stage",
+        "car": "A",
+        "stage": "opening"
+      },
+      "note": "救援推进①：响应并就近平层准备"
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "B",
+        "floor": 7
+      },
+      "note": "B 同时逐层移动 8→7"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "B",
+        "mode": "moving"
+      },
+      "note": "B 继续群控服务"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_rescue_stage",
+        "car": "A",
+        "stage": "evacuating"
+      },
+      "note": "救援推进②：应急门打开"
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "A",
+        "door": "open"
+      },
+      "note": "A 应急门开启"
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "B",
+        "floor": 6
+      },
+      "note": "B 到达 6F"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "B",
+        "mode": "stopped"
+      },
+      "note": "B 在 6F 待开门（下行服务方向）"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_rescue_stage",
+        "car": "A",
+        "stage": "done"
+      },
+      "note": "救援推进③：疏散完成"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "rescued"
+      },
+      "note": "P1 已通过救援疏散，状态 rescued（不是被挪到 B）"
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "B",
+        "door": "open"
+      },
+      "note": "B 在 6F 开门"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "B",
+        "mode": "open"
+      },
+      "note": "B 进入服务步"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "waiting"
+      },
+      "note": "H2 虽在 6F，但本次是下行服务，仍等待对应上行服务"
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "同层反向厅呼 H2"
+      },
+      "note": "B 在 6F 开门时同样演示方向耦合过滤"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "B",
+        "door": "closed"
+      },
+      "note": "B 关闭 6F 门"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "B",
+        "floors": []
+      },
+      "note": "下行腿结束，H2/H3 仍在等待，等待下一上行腿规划"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "B",
+        "stops": [
+          {
+            "floor": 6,
+            "dir": "up"
+          },
+          {
+            "floor": 7,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "B 换向为上行：6F 接 H2、7F 接 H3"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "B",
+        "mode": "stopped"
+      },
+      "note": "B 在 6F 上行承诺停站待开门"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "B",
+        "door": "open"
+      },
+      "note": "B 以匹配的上行方向开门"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "boarded"
+      },
+      "note": "重新分配的 H2 获得匹配上行服务并登乘 B"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P2",
+        "status": "onboard"
+      },
+      "note": "H2 对应乘客 P2 在 B 上"
+    },
+    {
+      "action": {
+        "type": "select_destination",
+        "car_id": "B",
+        "floor": 8,
+        "passenger_id": "P2"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "B",
+        "stops": [
+          {
+            "floor": 6,
+            "dir": "up"
+          },
+          {
+            "floor": 7,
+            "dir": "up"
+          },
+          {
+            "floor": 8,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "P2 选 8F，追加为最远承诺"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "B",
+        "floors": [
+          7,
+          8
+        ]
+      },
+      "note": "B 的承诺剩 7F（H3）与 8F（P2）"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "B",
+        "floor": 7
+      },
+      "note": "B 到达 7F"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "B",
+        "mode": "stopped"
+      },
+      "note": "7F 上行停站待开门"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H3",
+        "status": "boarded"
+      },
+      "note": "H3 在 7F 上行服务中登乘 B"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P3",
+        "status": "onboard"
+      },
+      "note": "H3 对应乘客 P3 在 B 上"
+    },
+    {
+      "action": {
+        "type": "select_destination",
+        "car_id": "B",
+        "floor": 8,
+        "passenger_id": "P3"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "B",
+        "stops": [
+          {
+            "floor": 7,
+            "dir": "up"
+          },
+          {
+            "floor": 8,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "P3 也选 8F，与 P2 的目的层合并为同一停站"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "B",
+        "floors": [
+          8
+        ]
+      },
+      "note": "B 驶向 8F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "B",
+        "floor": 8
+      },
+      "note": "B 到达 8F"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "B",
+        "mode": "stopped"
+      },
+      "note": "8F 停站待开门"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P2",
+        "status": "alighted"
+      },
+      "note": "P2 在 8F 下客"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P3",
+        "status": "alighted"
+      },
+      "note": "P3 在 8F 下客"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "served"
+      },
+      "note": "H2 经撤派重分配后由 B 送达"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H3",
+        "status": "served"
+      },
+      "note": "H3 经撤派重分配后由 B 送达"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "B",
+        "mode": "parked"
+      },
+      "note": "B 完成全部重分配任务"
+    },
+    {
+      "check": {
+        "type": "car_faulted",
+        "car": "A",
+        "faulted": true
+      },
+      "note": "A 始终保持故障停用"
+    },
+    {
+      "check": {
+        "type": "car_rescue_stage",
+        "car": "A",
+        "stage": "done"
+      },
+      "note": "A 的救援流程保持完成态"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "rescued"
+      },
+      "note": "故障轿厢乘客走救援结局，未混入 B 的乘客表"
+    }
+  ]
+}

@@ -1,0 +1,422 @@
+{
+  "format": "elevator-replay/v1",
+  "id": "near_stop_cancel",
+  "title": "场景二 · 临近停站取消",
+  "description": "取消只撤未登乘等待者；临近停站时承诺锁定，停站仍执行；轿内已选目的层不受影响。",
+  "floors": 8,
+  "frames": [
+    {
+      "action": {
+        "type": "reset"
+      }
+    },
+    {
+      "action": {
+        "type": "place_car",
+        "car_id": "A",
+        "floor": 1
+      }
+    },
+    {
+      "action": {
+        "type": "hall_call",
+        "floor": 2,
+        "dir": "up",
+        "id": "H1"
+      }
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H1",
+        "owner": "A"
+      },
+      "note": "2F 上行分配给最近的 A"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          2
+        ]
+      },
+      "note": "A 承诺 2F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 2
+      },
+      "note": "A 到达登乘层 2F"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "stopped"
+      },
+      "note": "2F 到站待开门"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H1",
+        "status": "boarded"
+      },
+      "note": "H1 已登乘"
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "onboard"
+      },
+      "note": "P1 在轿内待选层"
+    },
+    {
+      "action": {
+        "type": "select_destination",
+        "car_id": "A",
+        "floor": 7,
+        "passenger_id": "P1"
+      }
+    },
+    {
+      "check": {
+        "type": "passenger_destination",
+        "passenger": "P1",
+        "floors": [
+          7
+        ]
+      },
+      "note": "P1 选定 7F（该目的层此后不受任何厅呼取消影响）"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 2,
+            "dir": "up"
+          },
+          {
+            "floor": 7,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "2F 当前停站 + 7F 目的层承诺"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          7
+        ]
+      },
+      "note": "关门后承诺只剩轿内目的层 7F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 3
+      },
+      "note": "A 到达 3F，与公开样例 car.floor=3 一致"
+    },
+    {
+      "action": {
+        "type": "hall_call",
+        "floor": 5,
+        "dir": "up",
+        "id": "H2"
+      }
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H2",
+        "owner": "A"
+      },
+      "note": "5F 上行与 A 当前上行腿同向且在前方，分配给 A"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 5,
+            "dir": "up"
+          },
+          {
+            "floor": 7,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "新厅呼插入为前方承诺 5F；7F 轿内目的层保留"
+    },
+    {
+      "check": {
+        "type": "passenger_destination",
+        "passenger": "P1",
+        "floors": [
+          7
+        ]
+      },
+      "note": "取消前 P1 目的层仍是 7F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 4
+      },
+      "note": "A 走到 4F，进入 5F 临近区间"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          5,
+          7
+        ]
+      },
+      "note": "移动后承诺序列不变"
+    },
+    {
+      "action": {
+        "type": "cancel_hall",
+        "request_id": "H2"
+      }
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "cancelled"
+      },
+      "note": "H2 是尚未登乘的等待者，取消成功"
+    },
+    {
+      "check": {
+        "type": "request_owner",
+        "request": "H2",
+        "owner": ""
+      },
+      "note": "H2 归属释放（历史中保留 assigned→released 轨迹）"
+    },
+    {
+      "check": {
+        "type": "passenger_destination",
+        "passenger": "P1",
+        "floors": [
+          7
+        ]
+      },
+      "note": "核心断言：取消 5F 厅呼没有删除轿内 7F 目的层（对应 sample.expectedInsideDestinations=[7]）"
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          5,
+          7
+        ]
+      },
+      "note": "核心断言：临近取消不移除已锁定的 5F 承诺，承诺停站变化仅体现为来源撤销"
+    },
+    {
+      "check": {
+        "type": "car_committed_stops",
+        "car": "A",
+        "stops": [
+          {
+            "floor": 5,
+            "dir": "up"
+          },
+          {
+            "floor": 7,
+            "dir": "up"
+          }
+        ]
+      },
+      "note": "序列方向与楼层顺序保持"
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "承诺锁定"
+      },
+      "note": "解释说明临近停站承诺锁定"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 5
+      },
+      "note": "A 仍按承诺到达 5F"
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "stopped"
+      },
+      "note": "保留的 5F 停站照常进入开门流程"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_door",
+        "car": "A",
+        "door": "open"
+      },
+      "note": "5F 开门"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "log_contains",
+        "text": "承诺停站仍被执行"
+      },
+      "note": "即使厅呼已取消，锁定承诺仍完成停站作业"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H2",
+        "status": "cancelled"
+      },
+      "note": "H2 保持已取消，不会被重新接走"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_committed",
+        "car": "A",
+        "floors": [
+          7
+        ]
+      },
+      "note": "5F 承诺执行完毕后移除，继续驶向 7F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_floor",
+        "car": "A",
+        "floor": 7
+      },
+      "note": "A 到达 P1 的目的层 7F"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "passenger_status",
+        "passenger": "P1",
+        "status": "alighted"
+      },
+      "note": "P1 在 7F 正常下客，行程未受取消影响"
+    },
+    {
+      "check": {
+        "type": "request_status",
+        "request": "H1",
+        "status": "served"
+      },
+      "note": "H1 正常送达"
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "action": {
+        "type": "step"
+      }
+    },
+    {
+      "check": {
+        "type": "car_mode",
+        "car": "A",
+        "mode": "parked"
+      },
+      "note": "场景结束 A 待机"
+    }
+  ]
+}
