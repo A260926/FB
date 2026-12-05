@@ -1,0 +1,5 @@
+node_modules/
+.chrome-smoke/
+.tmp/
+*.log
+.DS_Store

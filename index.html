@@ -1,1 +1,332 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>康乐活动室 · 手柄训练台</title>
+<meta name="description" content="不含游戏的手柄训练台：方向指示 + 动作灯，支持 Gamepad API、离线虚拟面板、校准向导、输入图与回放器">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+      <rect x="2" y="14" width="44" height="22" rx="11" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+      <circle cx="15" cy="25" r="5" fill="#0f172a" stroke="#7dd3fc" stroke-width="2"/>
+      <circle cx="33" cy="21" r="2.6" fill="#34d399"/>
+      <circle cx="39" cy="27" r="2.6" fill="#fbbf24"/>
+    </svg>
+    <div class="brand-text">
+      <h1>康乐活动室 · 手柄训练台 <span class="badge">不含游戏</span></h1>
+      <p>两人协同训练：玩家一控制<b>方向指示</b>，玩家二控制<b>动作灯</b> · 原生 JavaScript · 全离线运行</p>
+    </div>
+  </div>
+  <div class="status-chips" id="deviceStatus" aria-live="polite"></div>
+  <nav class="tabnav" role="tablist">
+    <button class="tab-btn active" data-tab="train" role="tab">训练台</button>
+    <button class="tab-btn" data-tab="devices" role="tab">设备 / 虚拟面板</button>
+    <button class="tab-btn" data-tab="coach" role="tab">教员设置</button>
+    <button class="tab-btn" data-tab="replay" role="tab">回放器</button>
+    <button class="tab-btn" data-tab="materials" role="tab">训练材料</button>
+    <button class="tab-btn" data-tab="selftest" role="tab">自检</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ================= 训练台 ================= -->
+  <section class="tab-panel active" id="tab-train" role="tabpanel">
+    <div class="material-banner hidden" id="materialBanner">
+      <span class="material-banner-dot"></span>
+      <span id="materialBannerText">材料播放中</span>
+      <button class="mini-btn" id="exitMaterialBtn">退出材料，返回实时设备</button>
+    </div>
+    <div class="stage-grid">
+      <section class="card station-card p1-card">
+        <header class="card-head">
+          <div>
+            <h2>玩家一 · 方向指示</h2>
+            <p class="card-sub">左/右摇杆（可交换）、十字键、键盘方向键/WASD、虚拟方向台</p>
+          </div>
+          <span class="tag tag-blue" id="p1DeviceTag">等待输入</span>
+        </header>
+        <div class="direction-stage">
+          <div class="compass" id="compass" aria-label="方向指示">
+            <span class="c-arrow c-nw" data-dir="dirLeft" title="左">◀</span>
+            <span class="c-arrow c-n" data-dir="dirUp" title="上">▲</span>
+            <span class="c-arrow c-ne" data-dir="dirRight" title="右">▶</span>
+            <span class="c-arrow c-w" data-dir="dirLeft" title="左">◀</span>
+            <span class="c-core" id="compassCore">
+              <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" class="core-ring"/><circle cx="20" cy="20" r="5" class="core-dot" id="compassDot"/></svg>
+            </span>
+            <span class="c-arrow c-e" data-dir="dirRight" title="右">▶</span>
+            <span class="c-arrow c-sw" data-dir="dirLeft" title="左">◀</span>
+            <span class="c-arrow c-s" data-dir="dirDown" title="下">▼</span>
+            <span class="c-arrow c-se" data-dir="dirRight" title="右">▶</span>
+          </div>
+          <canvas id="stickCanvas" class="stick-canvas" width="340" height="340" aria-label="摇杆原始值与处理后向量"></canvas>
+        </div>
+        <div class="readout-grid" id="stickReadout"></div>
+      </section>
+
+      <section class="card graph-card">
+        <header class="card-head">
+          <div>
+            <h2>输入图</h2>
+            <p class="card-sub">原始输入 → 逐轴校准 → 轴变换 → 径向死区 → 方向/绑定 → 多来源持有 → 最终动作</p>
+          </div>
+          <span class="live-pill"><span class="live-dot"></span>实时</span>
+        </header>
+        <div id="inputGraph" class="input-graph"></div>
+        <div class="compare-block">
+          <div class="compare-head">
+            <h3>原始输入 <span class="vs">vs</span> 最终动作</h3>
+            <div class="legend">
+              <span><i class="lg lg-raw"></i>原始轴</span>
+              <span><i class="lg lg-norm"></i>校准归一</span>
+              <span><i class="lg lg-out"></i>死区输出</span>
+              <span><i class="lg lg-act"></i>动作灯</span>
+            </div>
+          </div>
+          <canvas id="compareCanvas" class="compare-canvas" height="280"></canvas>
+          <div class="diff-readout" id="compareDiff"></div>
+        </div>
+        <div class="event-log">
+          <div class="event-log-head"><h3>来源边沿日志</h3><button class="mini-btn" id="clearLogBtn">清空</button></div>
+          <div class="event-log-list" id="eventLog"></div>
+        </div>
+      </section>
+
+      <section class="card station-card p2-card">
+        <header class="card-head">
+          <div>
+            <h2>玩家二 · 动作灯</h2>
+            <p class="card-sub">手柄按钮 0–3、键盘 K / L / J / ;、虚拟动作按钮；多来源同按取“或”</p>
+          </div>
+          <span class="tag tag-amber" id="p2DeviceTag">等待输入</span>
+        </header>
+        <div class="lamps" id="lampPanel"></div>
+        <div class="lamp-detail" id="lampSources"></div>
+        <p class="note-box">同一动作允许键盘、手柄、虚拟面板<b>同时按住</b>：每个来源独立计数，松开其中一个不会提前灭灯，只有全部来源松开才熄灭。</p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ================= 设备 / 虚拟面板 ================= -->
+  <section class="tab-panel" id="tab-devices" role="tabpanel">
+    <div class="devices-grid">
+      <section class="card">
+        <header class="card-head">
+          <div>
+            <h2>真实 Gamepad API 设备</h2>
+            <p class="card-sub">标准映射：左摇杆 axes 0/1、右摇杆 2/3、十字键 buttons 12–15、动作键 0–3</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" id="refreshPadsBtn">重新扫描</button>
+            <button class="btn btn-primary" id="simConnectBtn">模拟接入手柄（槽位 1）</button>
+          </div>
+        </header>
+        <div id="realPadList" class="pad-list"></div>
+        <p class="note-box">浏览器要求至少一次用户手势后才会暴露 Gamepad：点击本页任意位置或按一下手柄按键即可。设备 <code>gamepaddisconnected</code> 后会立即释放它拥有的动作；同一槽位被新手柄复用时按<b>连接代次</b>隔离，不继承旧会话。</p>
+      </section>
+
+      <section class="card virtual-card">
+        <header class="card-head">
+          <div>
+            <h2>完全离线虚拟设备面板</h2>
+            <p class="card-sub">没有手柄也能训练：所有控件都是本页 DOM/Canvas，不发起任何网络请求</p>
+          </div>
+          <span class="tag tag-green">OFFLINE</span>
+        </header>
+        <div class="virtual-grid">
+          <div class="virtual-station">
+            <h3 class="virtual-title">玩家一 · 虚拟方向台</h3>
+            <div class="vpad">
+              <div class="vstick" id="vStick" role="slider" aria-label="虚拟摇杆" aria-valuemin="-100" aria-valuemax="100">
+                <div class="vstick-ring"></div>
+                <div class="vstick-cross"></div>
+                <div class="vstick-knob" id="vStickKnob"></div>
+              </div>
+              <div class="vdpad" id="vDpad">
+                <button class="v-dbtn v-up" data-vdir="dirUp" aria-label="上">▲</button>
+                <button class="v-dbtn v-left" data-vdir="dirLeft" aria-label="左">◀</button>
+                <button class="v-dbtn v-down" data-vdir="dirDown" aria-label="下">▼</button>
+                <button class="v-dbtn v-right" data-vdir="dirRight" aria-label="右">▶</button>
+              </div>
+            </div>
+            <p class="hint">拖动摇杆（支持指针/触摸）或按住方向键；键盘 ↑↓←→ 与 WASD 同样映射到方向动作。</p>
+          </div>
+          <div class="virtual-station">
+            <h3 class="virtual-title">玩家二 · 虚拟动作台</h3>
+            <div class="vbuttons" id="vButtons">
+              <button class="v-abtn" data-vaction="actionA" style="--lamp:#34d399"><span class="vab-key">K</span><span class="vab-name">动作灯 A</span></button>
+              <button class="v-abtn" data-vaction="actionB" style="--lamp:#fbbf24"><span class="vab-key">L</span><span class="vab-name">动作灯 B</span></button>
+              <button class="v-abtn" data-vaction="actionC" style="--lamp:#60a5fa"><span class="vab-key">J</span><span class="vab-name">动作灯 C</span></button>
+              <button class="v-abtn" data-vaction="actionD" style="--lamp:#f87171"><span class="vab-key">;</span><span class="vab-name">动作灯 D</span></button>
+            </div>
+            <p class="hint">按住按钮点亮对应动作灯；可与真实手柄、键盘同时按住同一动作，观察多来源合并。</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ================= 教员设置 ================= -->
+  <section class="tab-panel" id="tab-coach" role="tabpanel">
+    <div class="coach-grid">
+      <section class="card">
+        <header class="card-head"><h2>摇杆与轴设置</h2><p class="card-sub">设置实时作用于输入图，并保存在本机浏览器</p></header>
+        <div class="setting-row">
+          <label for="deadzoneRange">径向死区 <output id="dzValue">18%</output></label>
+          <input type="range" id="deadzoneRange" min="0" max="60" step="1" value="18">
+          <p class="hint">死区作用于二维向量（径向、方向无关）；死区外按 (r-dz)/(1-dz) 重映射。</p>
+        </div>
+        <div class="setting-row">
+          <label for="dirThresholdRange">方向触发阈值 <output id="dirThValue">40%</output></label>
+          <input type="range" id="dirThresholdRange" min="20" max="80" step="1" value="40">
+        </div>
+        <div class="setting-row toggle-grid">
+          <button class="toggle-btn" id="swapSticksBtn" aria-pressed="false">交换左/右摇杆轴<small id="swapSticksState">方向来源：左摇杆（axes 0/1）</small></button>
+          <button class="toggle-btn" id="swapXYBtn" aria-pressed="false">交换 X / Y 轴<small>横竖轴互换</small></button>
+          <button class="toggle-btn" id="invertXBtn" aria-pressed="false">反转左右轴 (X)<small>左右方向反向</small></button>
+          <button class="toggle-btn" id="invertYBtn" aria-pressed="false">反转上下轴 (Y)<small>上下方向反向</small></button>
+        </div>
+        <div class="setting-row button-row">
+          <button class="btn btn-primary" id="openWizardBtn">打开校准向导</button>
+          <button class="btn" id="resetSettingsBtn">恢复默认设置</button>
+        </div>
+        <div class="calib-status" id="calibStatus"></div>
+      </section>
+
+      <section class="card binding-card">
+        <header class="card-head">
+          <div>
+            <h2>按钮 / 动作绑定</h2>
+            <p class="card-sub">点“重绑”后按下新按钮即可更换；同一动作保留键盘/虚拟等其它来源</p>
+          </div>
+          <button class="btn" id="resetBindingsBtn">恢复默认绑定</button>
+        </header>
+        <div class="rebind-banner hidden" id="rebindBanner">
+          <span class="rebind-spinner"></span>
+          <span id="rebindText">正在等待新的按下…</span>
+          <button class="mini-btn" id="cancelRebindBtn">取消 (Esc)</button>
+        </div>
+        <div class="binding-table" id="bindingTable"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ================= 回放器 ================= -->
+  <section class="tab-panel" id="tab-replay" role="tabpanel">
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>记录与回放器</h2>
+          <p class="card-sub">记录原始快照与最终动作摘要；回放把原始输入重新流过完整输入图</p>
+        </div>
+      </header>
+      <div class="transport">
+        <button class="btn rec-btn" id="recBtn"><span class="rec-dot"></span>开始记录</button>
+        <button class="btn" id="playBtn" disabled>▶ 播放</button>
+        <button class="btn" id="pauseBtn" disabled>⏸ 暂停</button>
+        <button class="btn" id="stopReplayBtn" disabled>⏹ 回到开头</button>
+        <label class="speed-label">速度
+          <select id="speedSelect"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+        </label>
+        <input type="range" id="timelineRange" min="0" max="1000" value="0" class="timeline-range">
+        <span class="time-label" id="timeLabel">0.0s / 0.0s</span>
+        <button class="btn" id="exportTraceBtn" disabled>导出 JSON</button>
+        <button class="btn" id="importTraceBtn">导入 JSON</button>
+        <input type="file" id="importTraceFile" accept="application/json,.json" hidden>
+      </div>
+      <div class="replay-grid">
+        <div class="replay-canvas-wrap">
+          <canvas id="replayCanvas" class="replay-canvas" height="320"></canvas>
+        </div>
+        <div class="trace-log">
+          <h3>帧 / 事件日志</h3>
+          <div class="trace-log-list" id="traceLog"></div>
+        </div>
+      </div>
+      <p class="note-box">导出的 trace 是纯 JSON（含每帧原始轴值、按钮状态、边沿与动作结果），可离线保存、分享或用 <code>node</code> 直接解析；导入后可拖动进度条逐帧对照。</p>
+    </section>
+  </section>
+
+  <!-- ================= 训练材料 ================= -->
+  <section class="tab-panel" id="tab-materials" role="tabpanel">
+    <div class="material-grid" id="materialCards"></div>
+  </section>
+
+  <!-- ================= 自检 ================= -->
+  <section class="tab-panel" id="tab-selftest" role="tabpanel">
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>内置测试</h2>
+          <p class="card-sub">归一化 · 径向死区 · 动作释放 · 槽位复用 · 绑定更换 · 记录回放（与 <code>npm test</code> 同一套用例）</p>
+        </div>
+        <div class="head-actions">
+          <span class="selftest-summary" id="selftestSummary"></span>
+          <button class="btn btn-primary" id="runSelfTestBtn">重新运行</button>
+        </div>
+      </header>
+      <ul class="selftest-list" id="selftestList"></ul>
+      <p class="note-box">命令行运行：<code>npm test</code>（Node 内置 test runner，零依赖）；浏览器独立测试页：<code>tests/browser-tests.html</code>。</p>
+    </section>
+  </section>
+</main>
+
+<!-- ================= 校准向导 ================= -->
+<div class="modal-backdrop hidden" id="wizardModal" role="dialog" aria-modal="true" aria-labelledby="wizardTitle">
+  <div class="modal wizard-modal">
+    <header class="modal-head">
+      <h2 id="wizardTitle">校准向导 · 逐轴范围归一</h2>
+      <button class="icon-btn" id="closeWizardBtn" aria-label="关闭">×</button>
+    </header>
+    <div class="wizard-body">
+      <ol class="wizard-steps" id="wizardSteps"></ol>
+      <div class="wizard-live">
+        <canvas id="wizardCanvas" width="300" height="300"></canvas>
+        <div class="wizard-side">
+          <label class="wizard-device-label" for="wizardDevice">校准设备 / 轴</label>
+          <select id="wizardDevice" class="wizard-select"></select>
+          <div class="readout-grid" id="wizardReadout"></div>
+          <p class="wizard-hint" id="wizHint"></p>
+        </div>
+      </div>
+      <div class="wizard-actions">
+        <button class="btn" id="wizPrevBtn">上一步</button>
+        <button class="btn btn-primary" id="wizCaptureBtn">记录当前值</button>
+        <button class="btn" id="wizMaterialBtn">载入偏心材料校准</button>
+        <button class="btn btn-primary" id="wizFinishBtn">完成并应用</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="src/core/sources.js"></script>
+<script src="src/core/math.js"></script>
+<script src="src/core/HoldRegistry.js"></script>
+<script src="src/core/BindingMap.js"></script>
+<script src="src/core/Actions.js"></script>
+<script src="src/core/DeviceManager.js"></script>
+<script src="src/core/InputPipeline.js"></script>
+<script src="src/core/Recorder.js"></script>
+<script src="src/core/Station.js"></script>
+<script src="src/core/Scenarios.js"></script>
+<script src="tests/core-cases.js"></script>
+<script src="src/browser/dom.js"></script>
+<script src="src/browser/keyboard-source.js"></script>
+<script src="src/browser/gamepad-source.js"></script>
+<script src="src/browser/virtual-panel.js"></script>
+<script src="src/browser/stage-view.js"></script>
+<script src="src/browser/graph-view.js"></script>
+<script src="src/browser/comparison-view.js"></script>
+<script src="src/browser/calibration-wizard.js"></script>
+<script src="src/browser/replay-ui.js"></script>
+<script src="src/browser/materials-ui.js"></script>
+<script src="src/browser/selftest.js"></script>
+<script src="src/browser/app.js"></script>
+</body>
+</html>

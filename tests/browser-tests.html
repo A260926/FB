@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>训练台核心测试 · 浏览器</title>
+<style>
+  body { font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0b1220; color: #e6edf7; margin: 0; padding: 24px; }
+  h1 { font-size: 1.2rem; }
+  #summary { font-family: ui-monospace, monospace; font-size: 1rem; padding: 10px 16px; border-radius: 10px; display: inline-block; margin-bottom: 16px; }
+  #summary.ok { background: rgba(52,211,153,.15); color: #6ee7b7; border: 1px solid rgba(52,211,153,.4); }
+  #summary.bad { background: rgba(248,113,113,.15); color: #fca5a5; border: 1px solid rgba(248,113,113,.4); }
+  ul { list-style: none; padding: 0; margin: 0; max-width: 980px; }
+  li { padding: 10px 14px; border-radius: 10px; margin-bottom: 8px; background: #141f33; border: 1px solid #26344f; border-left: 4px solid #34d399; font-size: .9rem; }
+  li.fail { border-left-color: #f87171; background: rgba(248,113,113,.08); }
+  .err { display: block; color: #fca5a5; font-family: ui-monospace, monospace; font-size: .78rem; white-space: pre-wrap; margin-top: 6px; }
+  .ms { color: #64748b; font-family: ui-monospace, monospace; font-size: .75rem; margin-left: 8px; }
+  a { color: #38bdf8; }
+</style>
+</head>
+<body>
+<h1>康乐活动室 · 手柄训练台 — 核心语义测试（浏览器）</h1>
+<p><a href="../index.html">返回训练台</a> · 同一套用例也可运行 <code>npm test</code></p>
+<div id="summary">运行中…</div>
+<ul id="list"></ul>
+
+<script src="../src/core/sources.js"></script>
+<script src="../src/core/math.js"></script>
+<script src="../src/core/HoldRegistry.js"></script>
+<script src="../src/core/BindingMap.js"></script>
+<script src="../src/core/Actions.js"></script>
+<script src="../src/core/DeviceManager.js"></script>
+<script src="../src/core/InputPipeline.js"></script>
+<script src="../src/core/Recorder.js"></script>
+<script src="../src/core/Station.js"></script>
+<script src="../src/core/Scenarios.js"></script>
+<script src="core-cases.js"></script>
+<script>
+(function () {
+  const report = window.TS.CoreCases.runCoreTests();
+  const summary = document.getElementById('summary');
+  summary.textContent = `通过 ${report.passed}/${report.total}` + (report.failed ? ` · 失败 ${report.failed}` : ' · 全部通过');
+  summary.className = report.failed ? 'bad' : 'ok';
+  const list = document.getElementById('list');
+  for (const r of report.results) {
+    const li = document.createElement('li');
+    if (!r.ok) li.className = 'fail';
+    const title = document.createElement('div');
+    title.textContent = (r.ok ? '✔ ' : '✖ ') + r.name;
+    const ms = document.createElement('span');
+    ms.className = 'ms';
+    ms.textContent = r.ms + 'ms';
+    title.appendChild(ms);
+    li.appendChild(title);
+    if (!r.ok) {
+      const err = document.createElement('span');
+      err.className = 'err';
+      err.textContent = r.error + (r.stack ? '\n' + r.stack : '');
+      li.appendChild(err);
+    }
+    list.appendChild(li);
+  }
+  document.title = (report.failed ? 'FAIL ' : 'PASS ') + report.passed + '/' + report.total + ' · 训练台测试';
+})();
+</script>
+</body>
+</html>

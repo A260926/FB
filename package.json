@@ -1,0 +1,21 @@
+{
+  "name": "kangle-controller-training-station",
+  "version": "1.0.0",
+  "private": true,
+  "description": "康乐活动室手柄训练台：原生 JavaScript 实现的输入归一、多来源持有、热插拔会话隔离、校准向导、输入图与回放器",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test tests/",
+    "check-materials": "node tools/check-materials.mjs",
+    "serve": "node tools/preview.mjs"
+  },
+  "keywords": [
+    "gamepad-api",
+    "input-normalization",
+    "radial-deadzone",
+    "calibration-wizard",
+    "offline",
+    "vanilla-javascript"
+  ],
+  "license": "CC0-1.0"
+}
