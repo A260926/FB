@@ -1,0 +1,11 @@
+{
+  "referenceOhms": 50,
+  "loadOhms": [
+    100,
+    0
+  ],
+  "expectedGamma": [
+    0.3333333333333333,
+    0
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "case_ad352372",
+  "title": "射频课堂的Smith图匹配操作台",
+  "kind": "input-materials-only",
+  "mechanism": "复阻抗与反射系数双表示转换，串并联元件在阻抗导纳域分别运算，传输线旋转保持无损反射幅度",
+  "sample": "fixtures/sample.json"
+}
