@@ -4,6 +4,63 @@ This is a C++11 library for pitch and time stretching, using the final approach 
 
 It can handle a wide-range of pitch-shifts (multiple octaves) but time-stretching sounds best for more modest changes (between 0.75x and 1.5x).  There are some audio examples and an interactive web demo on the [main project page](https://signalsmith-audio.co.uk/code/stretch/).
 
+## Multi-stem time-stretching (`signalsmith-stems.h`)
+
+`SignalsmithStems<Sample>` time-stretches several stems together so that their sum stays
+equal to the time-stretch of their mix.  Each stem keeps its own sound; the added
+`channels` mix-reference outputs are exactly what `SignalsmithStretch` produces for the
+summed input (same seed, configuration and call sequence).
+
+```cpp
+#include "signalsmith-stems.h"
+
+signalsmith::stretch::SignalsmithStems<float> stems(seed);
+stems.configure(nStems, channels, blockSamples, intervalSamples, splitComputation);
+
+// inputs: nStems*channels planar streams, indexed stem*channels + channel
+// outputs: the same nStems*channels streams, followed by `channels` mix channels
+const float *inputs[nStems*channels];
+float *outputs[nStems*channels + channels];
+stems.process(inputs, inputSamples, outputs, outputSamples);
+
+stems.seek(inputs, inputSamples, playbackRate);
+stems.flush(outputs, outputSamples, playbackRate);
+stems.reset();
+```
+
+### Layout and latency
+
+* **Input stream order** is stem-major: `stem*channels + channel`.  With `nStems` strides
+  and 2 interleaved channels, the interleaved input order is
+  `[stem0 ch0, stem0 ch1, stem1 ch0, stem1 ch1, …]`.
+* **Output stream order** is the `nStems*channels` stem streams in the same stem-major
+  order, then `channels` mix-reference streams (one per physical channel, channel-major).
+* `configure(stems, channels, blockSamples, intervalSamples, splitComputation)` takes the
+  same parameters and time meanings as `SignalsmithStretch::configure(channels, …)`,
+  including the extra interval of output latency when `splitComputation` is enabled.
+  `inputLatency()` / `outputLatency()` report those values.
+* `seek()`, `flush()`, `reset()` follow the original class: `flush()` uses the same finite
+  tail rule; the reference and stems advance through windows, pre-roll, previous-spectrum
+  re-analysis, split computation and overlap-add together.
+* Supported: `float`/`double`, 1–4 stems, mono/stereo, 1024/256 and 2048/512 windows
+  (and other sizes), input:output frame ratios between 0.5 and 2.  Input samples must be
+  finite (values in `[-1, 1]`); a non-finite input makes that call reject the block (it
+  silences the outputs and does not advance state).  Only pitch-preserving time-stretching
+  is exposed.
+
+### Zero-reference behaviour
+
+For every synthesis window and every native (integer) FFT bin, the reference analysis
+spectrum `X` and the reference spectrum `Y` about to be synthesised define one complex
+transfer `G = Y / X`.  Every stem's own analysis spectrum is multiplied by that same `G`
+(no stem selects its own peaks, advances its own phase, or is split out by level), so the
+stems sum back to the reference.
+
+If `X` is exactly zero — for example two non-zero, anti-phase stems that cancel — the last
+non-zero `G` for that channel and bin is reused (starting at 1).  Such stems are still
+analysed, transferred and synthesised; they are never skipped or zeroed.  Non-finite or
+underflowing complex ratios fall back to that same remembered gain.
+
 ## How to use it
 
 Just include `signalsmith-stretch.h` where needed:
