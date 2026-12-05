@@ -1,1 +1,147 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>晶体学特殊位置实验室 · 有理数对称群与轨道分合</title>
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 40 40" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+          <path d="M20 4 L34 12 V28 L20 36 L6 28 V12 Z"/>
+          <path d="M20 4 V20 M20 20 L34 12 M20 20 L6 12 M20 20 V36"/>
+        </g>
+        <circle cx="20" cy="20" r="3.2" fill="currentColor"/>
+      </svg>
+      <div class="brand-text">
+        <h1>晶体学特殊位置实验室</h1>
+        <p>有理数仿射生成元 · 群闭包 · 精确模晶格等价 · 轨道合并与分裂</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btn-undo" class="btn btn-ghost" title="撤销（Ctrl/Cmd+Z）">↶ 撤销</button>
+      <button id="btn-redo" class="btn btn-ghost" title="重做（Ctrl/Cmd+Shift+Z）">↷ 重做</button>
+      <span class="top-sep"></span>
+      <button id="btn-selftest" class="btn btn-ghost">核心自测</button>
+      <button id="btn-restore-autosave" class="btn btn-ghost" hidden>恢复暂存</button>
+      <button id="btn-load" class="btn btn-ghost">打开工程</button>
+      <button id="btn-save" class="btn btn-primary">保存工程</button>
+      <input type="file" id="file-input" accept=".json,application/json,.cryst.json" hidden>
+    </div>
+  </header>
+
+  <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+  <main class="layout">
+    <!-- 左列：生成元 + 闭包 -->
+    <section class="col col-left">
+      <article class="card">
+        <div class="card-head">
+          <h2><span class="step-no">1</span>生成元操作表</h2>
+          <button id="btn-add-gen" class="btn btn-primary btn-sm">＋ 添加生成元</button>
+        </div>
+        <p class="hint">
+          输入最多 <b>12</b> 个有理数仿射操作 <code>p ↦ M·p + t</code>（分数坐标）。
+          单元格支持 <code>1/3</code>、<code>-2/4</code>、<code>0.5</code> 等写法，
+          来源系数约分后分母 ≤ <b>12</b>。复合后平移按整数晶格 Z³ 取模，等价判定全部使用精确有理数。
+        </p>
+        <div id="preset-bar" class="preset-bar" aria-label="教学材料预设"></div>
+        <div id="generator-table" class="gen-table"></div>
+        <div id="gen-warnings" class="gen-warnings"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2><span class="step-no">2</span>群闭包</h2>
+          <div id="closure-stats" class="stats"></div>
+        </div>
+        <p class="hint">BFS 闭包同时乘生成元及其逆元；每个元素保留复合词路径。点击任意操作可送入“逐步复合”。</p>
+        <div id="closure-list" class="closure-list"></div>
+      </article>
+    </section>
+
+    <!-- 中列：WebGL 视图 + 逐步复合 -->
+    <section class="col col-center">
+      <article class="card view-card">
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="gl-canvas" aria-label="三维晶胞视图，可拖动橙色源原子"></canvas>
+          <div id="view-overlay" class="view-overlay"></div>
+          <div id="canvas-hud" class="canvas-hud"></div>
+          <div id="webgl-fallback" class="webgl-fallback" hidden>
+            当前浏览器未提供 WebGL，三维晶胞视图不可用；精确计算、操作表与轨道表仍可正常使用。
+          </div>
+        </div>
+        <div class="view-toolbar">
+          <div class="seg" id="drag-plane-seg" role="group" aria-label="拖动平面">
+            <span class="seg-label">拖动平面</span>
+            <button type="button" data-plane="xy" class="seg-btn active">XY · 固定 z</button>
+            <button type="button" data-plane="xz" class="seg-btn">XZ · 固定 y</button>
+            <button type="button" data-plane="yz" class="seg-btn">YZ · 固定 x</button>
+            <button type="button" data-plane="camera" class="seg-btn">视线平面</button>
+          </div>
+          <div class="view-btns">
+            <button id="btn-view-persp" class="btn btn-sm">透视</button>
+            <button id="btn-view-top" class="btn btn-sm">顶视 c</button>
+            <button id="btn-view-front" class="btn btn-sm">正视 b</button>
+            <button id="btn-view-side" class="btn btn-sm">侧视 a</button>
+            <label class="chk"><input type="checkbox" id="chk-grid" checked> 1/12 网格</label>
+          </div>
+        </div>
+        <p class="hint view-hint">
+          拖动<b style="color:#e8590c">橙色源原子</b>（自动吸附 1/12 网格）观察合并/分裂；拖动空白处旋转视角，滚轮缩放；
+          点击蓝色等价位置可查看其产生操作。紫色细线/柱与半透明面是当前群的对称元素（轴/镜面/反演点），
+          进入特殊位置时高亮加粗。
+        </p>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2><span class="step-no">3</span>逐步复合</h2>
+        </div>
+        <div id="compose-lab"></div>
+      </article>
+    </section>
+
+    <!-- 右列：轨道 + 占位 + 说明 -->
+    <section class="col col-right">
+      <article class="card">
+        <div class="card-head">
+          <h2><span class="step-no">4</span>探索原子与等价轨道</h2>
+        </div>
+        <div id="atom-editor"></div>
+        <div id="transition-banner"></div>
+        <div id="orbit-table" class="orbit-table"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2><span class="step-no">5</span>占位与总质量解释</h2>
+        </div>
+        <div id="accounting-panel"></div>
+      </article>
+
+      <article class="card help-card">
+        <h2>计算口径与教学约定</h2>
+        <ul class="help-list">
+          <li><b>精确判定：</b>所有分数用 BigInt 归一化有理数；两个位置模 Z³ 相等当且仅当坐标差为整数，不存在浮点误并。</li>
+          <li><b>轨道-稳定子：</b>群阶 |G| = 重数 m × 稳定子阶 |S|。原子在一般位置时 |S|=1；移到对称轴/镜面/反演中心上时 |S| 增大、m 减小（合并）；离开后分裂。</li>
+          <li><b>平移周期：</b>操作平移复合后按整数晶格取模；纯半晶格平移在环面上作用自由，只复制位点、不固定点。</li>
+          <li><b>占位不静默复制：</b>等价位置是对称映像还是独立位点、总占位如何计数，必须由你在第 5 步显式确认。</li>
+          <li><b>边界：</b>生成元 ≤ 12，来源分母 ≤ 12，闭包硬上限 1024；超限或奇异/非法操作会指出具体行、单元格与复合路径。本应用不读取任何晶体数据库。</li>
+        </ul>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>晶体学特殊位置实验室 · 纯 JavaScript + 原生 WebGL · 无外部依赖 · 教学演示模型（分数坐标晶胞示意图）</span>
+  </footer>
+
+  <div id="modal-root"></div>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

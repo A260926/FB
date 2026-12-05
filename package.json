@@ -1,0 +1,17 @@
+{
+  "name": "crystal-special-position-lab",
+  "version": "1.0.0",
+  "description": "晶体学特殊位置教学应用：有理数仿射生成元、群闭包、精确模晶格等价与轨道分合（原生 JavaScript + WebGL，无依赖）",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node tools/check-materials.mjs && node --check src/cryst-core.js && node --check src/history.js && node --check src/selftest.js && node --check src/webgl-view.js && node --check src/app.js",
+    "serve": "node tools/preview.mjs",
+    "smoke:dom": "node tools/dom-smoke.mjs"
+  },
+  "keywords": ["crystallography", "symmetry", "space-group", "rational-arithmetic", "webgl", "education"],
+  "license": "CC0-1.0",
+  "engines": {
+    "node": ">=18"
+  }
+}
