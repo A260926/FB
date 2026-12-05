@@ -1,0 +1,6 @@
+{
+  "noGoHalfAngleDeg": 40,
+  "relativeHeadingDeg": 20,
+  "expected": "invalid-upwind-segment",
+  "tackPenaltySeconds": 8
+}

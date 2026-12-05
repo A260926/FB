@@ -1,0 +1,7 @@
+{
+  "id": "case_7fb31218",
+  "title": "船帆训练的抢风换舷策略板",
+  "kind": "input-materials-only",
+  "mechanism": "航向相对风角分区驱动换舷状态，禁航区与岸界限制候选，计划比较使用实际折线路径而非直线距离",
+  "sample": "fixtures/sample.json"
+}
