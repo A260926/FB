@@ -1,0 +1,12 @@
+{
+  "point": [
+    2,
+    3
+  ],
+  "sealWidth": 10,
+  "expectedPrintPoint": [
+    8,
+    3
+  ],
+  "mode": "white-letter"
+}

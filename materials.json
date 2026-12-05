@@ -1,0 +1,7 @@
+{
+  "id": "case_6ac75c07",
+  "title": "印章篆刻的反字与刀向练习板",
+  "kind": "input-materials-only",
+  "mechanism": "字形轮廓镜像与朱白文布尔关系分离，刀路方向沿材料边界计算，局部撤刀保留连通笔画",
+  "sample": "fixtures/sample.json"
+}
