@@ -1,0 +1,12 @@
+{
+  "name": "binary-distillation-mccabe-thiele",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "二元理想精馏 McCabe-Thiele 逐级图解教学页",
+  "scripts": {
+    "test": "node --test tests/",
+    "check": "node tools/check-materials.mjs",
+    "preview": "node tools/preview.mjs"
+  }
+}

@@ -1,1 +1,176 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>二元精馏 · McCabe–Thiele 逐级图解</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="title-block">
+    <p class="eyebrow">化工原理 · 二元理想物系</p>
+    <h1>精馏塔的逐级图解 <span>McCabe–Thiele</span></h1>
+  </div>
+  <div class="scope-chips" aria-label="模型范围">
+    <span>固定相对挥发度 α</span>
+    <span>全凝器不计理论级</span>
+    <span>饱和液体进料 q = 1</span>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="workspace card" aria-label="图解绘图区">
+    <div class="canvas-toolbar">
+      <div class="step-group" role="group" aria-label="逐级控制">
+        <button id="firstBtn" class="btn ghost" type="button" title="回到第一级">⤒ 首级</button>
+        <button id="backBtn" class="btn" type="button" title="回退一级（←）">← 上一级</button>
+        <button id="nextBtn" class="btn primary" type="button" title="前进一级（→）">下一级 →</button>
+        <button id="allBtn" class="btn ghost" type="button" title="一次展开全部台阶">全部展开</button>
+      </div>
+      <div class="status-inline">
+        <span id="stageProgress" class="stage-progress">第 0 级</span>
+        <span id="refluxBadge" class="badge neutral" hidden></span>
+      </div>
+      <div class="zoom-group" role="group" aria-label="视图">
+        <button id="zoomOutBtn" class="btn icon" type="button" title="缩小视图">−</button>
+        <button id="zoomInBtn" class="btn icon" type="button" title="放大视图">＋</button>
+        <button id="zoomFocusBtn" class="btn ghost" type="button" title="把当前级放大到局部">聚焦当前级</button>
+        <button id="zoomResetBtn" class="btn ghost" type="button" title="回到全图">复位视图</button>
+      </div>
+    </div>
+
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="chart" aria-label="McCabe-Thiele 平衡线与操作线阶梯图"></canvas>
+      <div id="hoverReadout" class="hover-readout" hidden></div>
+      <p class="canvas-hint">滚轮缩放 · 拖动平移 · 双击放大</p>
+    </div>
+
+    <div class="legend" aria-label="图例">
+      <span><i class="sw equilibrium"></i>平衡线</span>
+      <span><i class="sw diagonal"></i>对角线</span>
+      <span><i class="sw rectifying"></i>精馏操作线</span>
+      <span><i class="sw stripping"></i>提馏操作线</span>
+      <span><i class="sw feed"></i>进料线</span>
+      <span><i class="sw step"></i>当前级</span>
+      <span><i class="sw done"></i>已完成台阶</span>
+      <span id="ghostLegend" hidden><i class="sw ghost"></i>上一方案</span>
+    </div>
+  </section>
+
+  <aside class="sidebar">
+    <section class="card controls" aria-label="参数设置">
+      <div class="card-heading">
+        <h2>参数</h2>
+        <span id="validationTag" class="badge ok">可启动</span>
+      </div>
+
+      <div class="param" data-param="alpha">
+        <div class="param-label">
+          <label for="alphaNum">相对挥发度 α</label>
+          <span class="param-hint">固定值</span>
+        </div>
+        <div class="param-inputs">
+          <input id="alphaRange" type="range" min="1.05" max="5" step="0.01" value="2" aria-label="相对挥发度滑块">
+          <input id="alphaNum" type="number" min="1.05" max="5" step="0.01" value="2" inputmode="decimal">
+        </div>
+      </div>
+
+      <div class="param" data-param="xD">
+        <div class="param-label"><label for="xDNum">塔顶组成 x<sub>D</sub></label><span class="param-hint">轻组分富集</span></div>
+        <div class="param-inputs">
+          <input id="xDRange" type="range" min="0.05" max="0.99" step="0.01" value="0.9" aria-label="塔顶组成滑块">
+          <input id="xDNum" type="number" min="0.05" max="0.99" step="0.01" value="0.9" inputmode="decimal">
+        </div>
+      </div>
+
+      <div class="param" data-param="xF">
+        <div class="param-label"><label for="xFNum">进料组成 x<sub>F</sub></label><span class="param-hint">饱和液体</span></div>
+        <div class="param-inputs">
+          <input id="xFRange" type="range" min="0.02" max="0.98" step="0.01" value="0.4" aria-label="进料组成滑块">
+          <input id="xFNum" type="number" min="0.02" max="0.98" step="0.01" value="0.4" inputmode="decimal">
+        </div>
+      </div>
+
+      <div class="param" data-param="xB">
+        <div class="param-label"><label for="xBNum">塔底组成 x<sub>B</sub></label><span class="param-hint">釜液</span></div>
+        <div class="param-inputs">
+          <input id="xBRange" type="range" min="0.01" max="0.95" step="0.01" value="0.1" aria-label="塔底组成滑块">
+          <input id="xBNum" type="number" min="0.01" max="0.95" step="0.01" value="0.1" inputmode="decimal">
+        </div>
+      </div>
+
+      <div class="param" data-param="R">
+        <div class="param-label"><label for="RNum">回流比 R</label><span id="rminHint" class="param-hint"></span></div>
+        <div class="param-inputs">
+          <input id="RRange" type="range" min="0.2" max="8" step="0.05" value="3" aria-label="回流比滑块">
+          <input id="RNum" type="number" min="0.2" max="8" step="0.05" value="3" inputmode="decimal">
+        </div>
+      </div>
+
+      <div class="order-line" aria-live="polite">
+        <span class="order-chip" data-order="xB">xB</span>
+        <span class="order-op">&lt;</span>
+        <span class="order-chip" data-order="xF">xF</span>
+        <span class="order-op">&lt;</span>
+        <span class="order-chip" data-order="xD">xD</span>
+        <span id="orderNote" class="order-note">组成顺序有效，可启动</span>
+      </div>
+
+      <div id="validation" class="validation" role="alert" hidden></div>
+
+      <div class="control-actions">
+        <button id="applyBtn" class="btn primary wide" type="button">应用参数并重新推演</button>
+        <button id="defaultsBtn" class="btn ghost" type="button">恢复默认</button>
+      </div>
+      <p class="fine-print">拖动滑块时只预览候选操作线与进料线（青色虚线），松开后才替换方案；上一组已启动方案会保留为灰色虚线对照。</p>
+    </section>
+
+    <section class="card status-card" aria-label="当前状态">
+      <div class="card-heading">
+        <h2>当前状态</h2>
+        <span id="statusTag" class="badge neutral">未启动</span>
+      </div>
+      <p id="stageNote" class="stage-note">拖动参数或直接开始逐级推演。</p>
+      <div id="currentCard" class="current-card"></div>
+      <div id="terminationCard" class="termination" hidden></div>
+    </section>
+
+    <section class="card compare-card" id="compareCard" aria-label="上一方案对照" hidden>
+      <div class="card-heading">
+        <h2>上一方案对照</h2>
+        <span class="badge ghosted">灰色虚线</span>
+      </div>
+      <div id="compareBody" class="compare-body"></div>
+    </section>
+
+    <section class="card stages-card" aria-label="各级组成">
+      <div class="card-heading">
+        <h2>各级组成</h2>
+        <span id="stageCountTag" class="badge neutral">—</span>
+      </div>
+      <div class="table-scroll">
+        <table class="stage-table">
+          <thead>
+            <tr>
+              <th>级</th>
+              <th>x</th>
+              <th>y</th>
+              <th>段</th>
+            </tr>
+          </thead>
+          <tbody id="stageRows"></tbody>
+        </table>
+      </div>
+      <p id="tableHint" class="fine-print">前进一级，就展开一级的组成。</p>
+    </section>
+  </aside>
+</main>
+
+<footer class="footnote">
+  <p>课堂模型：平衡线 y = αx / (1 + (α−1)x)，精馏段 y = Rx/(R+1) + x<sub>D</sub>/(R+1)，提馏段过进料交点与 (x<sub>B</sub>, x<sub>B</sub>)。全凝器不计理论级；默认按再沸器计入最后一级。</p>
+</footer>
+
+<script type="module" src="./src/app.js"></script>
+</body>
+</html>
