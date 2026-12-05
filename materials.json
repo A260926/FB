@@ -1,0 +1,7 @@
+{
+  "id": "case_bff95963",
+  "title": "摄影布光课的测光补偿操作台",
+  "kind": "input-materials-only",
+  "mechanism": "闪光与环境光曝光分量分离，快门仅影响环境项，光圈ISO和滤镜在对数档位中合成并保留锁定量",
+  "sample": "fixtures/sample.json"
+}
