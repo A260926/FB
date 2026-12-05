@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>论证推演练习台 · 举证责任移动图</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>论证推演练习台</h1>
+    <p class="sub">连接支撑与反驳，逐轮观察状态传播、举证责任与撤回恢复（课堂训练规则，不作法律判断）</p>
+  </div>
+  <div class="top-actions">
+    <button id="btn-rules" class="ghost" type="button">训练规则 R1–R5</button>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main class="layout">
+  <aside class="sidebar" id="sidebar">
+    <section class="card">
+      <h2>1. 选择课堂材料</h2>
+      <select id="template-select"></select>
+      <button id="btn-new-session" class="primary" type="button">用该模板新建练习</button>
+      <p id="session-title" class="session-title"></p>
+    </section>
+
+    <section class="card" id="guide-card" hidden>
+      <h2>2. 教学指南（逐轮）</h2>
+      <ol id="guide-list" class="guide-list"></ol>
+    </section>
+
+    <section class="card">
+      <h2>3. 编辑图</h2>
+      <div class="row">
+        <button id="mode-support" type="button">连线：支撑</button>
+        <button id="mode-attack" type="button">连线：反驳</button>
+        <button id="mode-off" type="button">退出连线</button>
+      </div>
+      <p id="connect-hint" class="hint"></p>
+      <form id="add-node-form" class="add-form">
+        <select id="new-node-type">
+          <option value="evidence">证据</option>
+          <option value="claim" selected>主张</option>
+          <option value="rule">推理规则</option>
+          <option value="exception">例外</option>
+        </select>
+        <input id="new-node-label" placeholder="节点名称（必填）" maxlength="60">
+        <textarea id="new-node-text" placeholder="节点说明（可选）" rows="2"></textarea>
+        <label class="inline" id="require-all-row">
+          <input type="checkbox" id="new-node-require-all"> 合取节点：全部前提接地才成立（常用于推理规则）
+        </label>
+        <button class="primary" type="submit">新增节点（新一轮）</button>
+      </form>
+      <p class="hint">拖动节点可调整布局；布局仅保存在本浏览器，论证结构的每一轮变更由服务端保存。</p>
+    </section>
+
+    <section class="card">
+      <h2>历史会话</h2>
+      <ul id="session-list" class="session-list"></ul>
+    </section>
+  </aside>
+
+  <section class="stage">
+    <div class="stage-head">
+      <div id="main-summary" class="main-summary">尚未载入会话。</div>
+      <div class="stage-buttons">
+        <button id="btn-zoom-out" type="button">－</button>
+        <button id="btn-zoom-in" type="button">＋</button>
+        <button id="btn-zoom-reset" type="button">复位</button>
+      </div>
+    </div>
+    <div class="canvas-wrap" id="canvas-wrap">
+      <svg id="graph" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow-support" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#2e7d32"></path>
+          </marker>
+          <marker id="arrow-attack" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#c62828"></path>
+          </marker>
+        </defs>
+        <g id="viewport"></g>
+      </svg>
+    </div>
+
+    <div class="timeline" id="timeline"></div>
+  </section>
+
+  <aside class="sidebar right" id="detail-panel">
+    <section class="card">
+      <h2>本轮变更与结论</h2>
+      <div id="round-meta"></div>
+    </section>
+    <section class="card" id="node-detail-card" hidden>
+      <h2>节点推演说明</h2>
+      <div id="node-detail"></div>
+    </section>
+    <section class="card" id="edge-detail-card" hidden>
+      <h2>关系线</h2>
+      <div id="edge-detail"></div>
+    </section>
+    <section class="card">
+      <h2>图例</h2>
+      <ul class="legend">
+        <li><span class="dot established"></span>成立</li>
+        <li><span class="dot refuted"></span>被驳倒</li>
+        <li><span class="dot disputed"></span>有争议</li>
+        <li><span class="dot undetermined"></span>未确定</li>
+        <li><span class="dot withdrawn"></span>已撤回</li>
+        <li><span class="line support-line"></span>支撑关系</li>
+        <li><span class="line attack-line"></span>反驳关系</li>
+      </ul>
+    </section>
+  </aside>
+</main>
+
+<dialog id="rules-dialog">
+  <h2>项目训练规则（非法律规则）</h2>
+  <ol id="rules-list"></ol>
+  <p id="disclaimer-text" class="hint"></p>
+  <form method="dialog"><button>知道了</button></form>
+</dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>

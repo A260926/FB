@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "disclaimer": "本材料为辩论课堂的虚构训练素材，所有人物与场景均为合成；推演只使用本项目明确列出的训练规则，不构成也不模拟任何法律判断。",
+  "rules": [
+    "R1 证据接地：未撤回的证据是论证起点；其他节点须有一条从未撤回证据出发、全由支撑关系组成的路径才接地。",
+    "R2 循环不生证：互相支撑的循环不能自行形成证据；没有循环外证据入口时，循环内节点不接地。",
+    "R3 未证例外不转移责任：例外只有被证据接地才成为有效反驳并转移举证责任；仅凭一条反驳线不能推翻主张。",
+    "R4 撤回传播：节点撤回后经过它的支撑链全部失效，依赖它的论证逐跳更新；另有独立接地支撑的结论仍可维持。",
+    "R5 互攻保留争议：接地支撑与接地反驳并存时为有争议，同时展示双方依据，引擎不替学生裁决。"
+  ],
+  "templates": [
+    {
+      "id": "tpl_burden_withdrawal",
+      "title": "模板一：举证责任移动、共享前提撤回与恢复",
+      "case": {
+        "id": "case_burden_withdrawal",
+        "title": "虚构校园场景：实验楼门禁争执（训练用）",
+        "mainClaim": "c",
+        "nodes": [
+          {"id": "c", "type": "claim", "label": "主张：B 周三晚进入了实验楼", "text": "课堂虚构主张，等待学生连接支撑与反驳。", "x": 700, "y": 240},
+          {"id": "e1", "type": "evidence", "label": "门禁记录：B 的校园卡 19:12 刷闸", "text": "系统导出的刷卡记录截图。", "x": 80, "y": 80},
+          {"id": "e0", "type": "evidence", "label": "管理规定：校园卡仅限本人使用", "text": "学生手册节选，用于支撑共享前提。", "x": 80, "y": 240},
+          {"id": "sp", "type": "claim", "label": "共享前提：刷卡记录对应持卡人本人在场", "text": "被规则 R1 依赖的共享前提；撤回它会同时影响所有依赖它的论证。", "x": 360, "y": 240},
+          {"id": "r1", "type": "rule", "label": "规则 R1：刷卡记录＋本人在场前提 ⇒ 持卡人进入大楼", "text": "合取规则：两个前提都接地时规则才启动。", "x": 520, "y": 120, "requireAll": true},
+          {"id": "e2", "type": "evidence", "label": "值班同学证言：看到穿着相似者进入", "text": "独立于门禁记录的另一条证据。", "x": 80, "y": 440},
+          {"id": "x1", "type": "exception", "label": "例外：卡片当时被盗刷", "text": "例外节点；未获证据前只是被提出，不能转移举证责任。", "x": 460, "y": 460}
+        ],
+        "edges": [
+          {"id": "ed_e0_sp", "type": "support", "from": "e0", "to": "sp"},
+          {"id": "ed_e1_r1", "type": "support", "from": "e1", "to": "r1"},
+          {"id": "ed_sp_r1", "type": "support", "from": "sp", "to": "r1"},
+          {"id": "ed_r1_c", "type": "support", "from": "r1", "to": "c"},
+          {"id": "ed_e2_c", "type": "support", "from": "e2", "to": "c"}
+        ]
+      },
+      "guide": [
+        {"round": 0, "action": {"kind": "note", "note": "初始图：规则 R1 由两条前提合取支撑主主张，证言 e2 是独立支撑；例外 x1 已在图上但没有任何连线。"}},
+        {"round": 1, "action": {"kind": "add_edge", "edge": {"id": "ed_x1_c", "type": "attack", "from": "x1", "to": "c"}, "note": "学生画出例外反驳线 x1→c"}},
+        {"round": 2, "action": {"kind": "add_node", "node": {"id": "e3", "type": "evidence", "label": "监控画面：刷卡者遮挡面部且体型与 B 明显不符", "text": "新增的支持例外的证据。", "x": 120, "y": 580}, "note": "拿出支持例外的证据（节点）"}},
+        {"round": 3, "action": {"kind": "add_edge", "edge": {"id": "ed_e3_x1", "type": "support", "from": "e3", "to": "x1"}, "note": "证据 e3 支撑例外 x1"}},
+        {"round": 4, "action": {"kind": "withdraw_node", "nodeId": "e3", "note": "撤掉监控证据，观察责任回移"}},
+        {"round": 5, "action": {"kind": "withdraw_node", "nodeId": "sp", "note": "撤回共享前提，检查依赖传播与独立支撑"}},
+        {"round": 6, "action": {"kind": "restore_node", "nodeId": "sp", "note": "恢复共享前提，检查论证恢复"}}
+      ],
+      "expectations": [
+        "第 0 轮：主主张成立；r1 因 e1 与 sp 均接地而启动，e2 提供独立支撑。",
+        "第 1 轮：x1 是未证例外，仅一条反驳线不推翻 c；c 仍成立，举证责任留在例外提出方。",
+        "第 2-3 轮：e3 接地 x1 后，例外成为有效反驳，举证责任转移给主张方，c 变为有争议并同时展示双方依据。",
+        "第 4 轮：撤回 e3 后 x1 重新未接地，反驳失效，c 恢复成立，责任回到例外提出方。",
+        "第 5 轮：撤回共享前提 sp，r1 因缺少合取前提而停摆并逐跳传播；但独立支撑 e2 仍接地，c 维持成立。",
+        "第 6 轮：恢复 sp 后 r1 重新启动，论证回到第 4 轮后的成立状态。"
+      ]
+    },
+    {
+      "id": "tpl_cycle_mutual",
+      "title": "模板二：互相支撑的循环与互相攻击",
+      "case": {
+        "id": "case_cycle_mutual",
+        "title": "虚构校园场景：实验记录与书包之争（训练用）",
+        "mainClaim": "w1",
+        "nodes": [
+          {"id": "p", "type": "claim", "label": "主张 P：当晚有实验项目在进行", "text": "与 Q 互相支撑，形成循环。", "x": 220, "y": 120},
+          {"id": "q", "type": "claim", "label": "主张 Q：项目记录由在场人员填写", "text": "与 P 互相支撑，形成循环。", "x": 520, "y": 120},
+          {"id": "w1", "type": "claim", "label": "主张 W1：进门者背着 B 的书包", "text": "与 W2 互相攻击。", "x": 200, "y": 400},
+          {"id": "w2", "type": "claim", "label": "主张 W2：B 的书包当晚留在宿舍", "text": "与 W1 互相攻击。", "x": 560, "y": 400},
+          {"id": "ew1", "type": "evidence", "label": "证据：值班登记截图", "text": "支撑 W1。", "x": 60, "y": 540},
+          {"id": "ew2", "type": "evidence", "label": "证据：室友书面证言", "text": "支撑 W2。", "x": 700, "y": 540}
+        ],
+        "edges": [
+          {"id": "ed_pq", "type": "support", "from": "p", "to": "q"},
+          {"id": "ed_qp", "type": "support", "from": "q", "to": "p"},
+          {"id": "ed_ew1_w1", "type": "support", "from": "ew1", "to": "w1"},
+          {"id": "ed_ew2_w2", "type": "support", "from": "ew2", "to": "w2"},
+          {"id": "ed_w1_w2", "type": "attack", "from": "w1", "to": "w2"},
+          {"id": "ed_w2_w1", "type": "attack", "from": "w2", "to": "w1"}
+        ]
+      },
+      "guide": [
+        {"round": 0, "action": {"kind": "note", "note": "初始图：P↔Q 互撑循环无外部证据；W1、W2 各有证据且互攻。"}},
+        {"round": 1, "action": {"kind": "add_node", "node": {"id": "e6", "type": "evidence", "label": "证据：实验室预约系统当晚预约单", "text": "从循环外部给 P 提供证据入口。", "x": 220, "y": 280}, "note": "给循环加入外部证据（节点）"}},
+        {"round": 2, "action": {"kind": "add_edge", "edge": {"id": "ed_e6_p", "type": "support", "from": "e6", "to": "p"}, "note": "e6 支撑 P，观察循环是否借外部入口接地"}},
+        {"round": 3, "action": {"kind": "withdraw_node", "nodeId": "e6", "note": "撤回外部证据，循环应回到未接地"}}
+      ],
+      "expectations": [
+        "第 0 轮：P、Q 标记为循环成员且未接地（循环不自行生证），状态未确定；W1、W2 各自接地又被接地对方攻击，均为有争议，并各自展示依据。",
+        "第 1-2 轮：外部证据 e6 接地 P 后，Q 经由循环内支撑链也接地；说明接地来自循环外证据，而非循环自我证明。",
+        "第 3 轮：撤回 e6，外部入口消失，P、Q 同时回到未确定；互攻的 W1、W2 不受影响，仍为有争议。"
+      ]
+    }
+  ]
+}
