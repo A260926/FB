@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>温控调参台 · 单回路 PID 纯软件仿真</title>
+<link rel="stylesheet" href="/web/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>温控调参台 <span class="sub">单回路 PID · 一阶惯性 + 2 秒纯滞后 · 纯软件仿真（不接温控仪）</span></h1>
+  </div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="bench">交互调参台</button>
+    <button class="tab" data-tab="materials">教学材料（4 组）</button>
+  </nav>
+</header>
+
+<!-- ============ 交互调参台 ============ -->
+<main id="tab-bench" class="tab-panel active">
+  <section class="model-card">
+    <h2>模型方程与离散方法</h2>
+    <div class="eq-grid">
+      <div>
+        <p class="eq-title">连续对象（固定）</p>
+        <p class="eq">τ · dT/dt + (T − T₀) = K · u(t − θ)</p>
+        <p class="eq-note">K = 40 °C ｜ τ = 10 s ｜ θ = 2 s（纯滞后）｜ T₀ = 20 °C ｜ u ∈ [0, 1]</p>
+      </div>
+      <div>
+        <p class="eq-title">离散方法：零阶保持（ZOH）精确解，令 a = e<sup>−h/τ</sup></p>
+        <p class="eq">T[k+1] = T₀ + a·(T[k] − T₀) + K·(1 − a)·u(t − θ)</p>
+        <p class="eq-note">分段恒定输入下的解析解，非前向欧拉；改 h 不影响稳定性与稳态增益。</p>
+      </div>
+      <div>
+        <p class="eq-title">PID（理想式，e = SP − PV）</p>
+        <p class="eq">u* = Kp·e + I + D ， u = sat(u*) ， D = Kd·(PV[k−1] − PV[k])/h</p>
+        <p class="eq-note">I[k+1] = I[k] + h·(Ki·e + Kb·(u − u*))，Kb = Ki/Kp（回算抗积分累积）；微分只作用于测量值。</p>
+      </div>
+      <div>
+        <p class="eq-title">滞后队列与无扰切换</p>
+        <p class="eq">队列存 (t, u)，按时间戳取回 u(t − θ) ｜ 手动→自动：I = u − Kp·e − D</p>
+        <p class="eq-note">队列与积分状态都以真实秒数保存；改采样周期保留物理量，不保留数组下标。</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="bench-grid">
+    <!-- 左侧控制区 -->
+    <aside class="controls">
+      <fieldset>
+        <legend>播放控制</legend>
+        <div class="btn-row">
+          <button id="btn-play" class="primary">▶ 播放</button>
+          <button id="btn-step">单步 +1 拍</button>
+          <button id="btn-reset">重置</button>
+        </div>
+        <label class="field">
+          <span>播放倍率</span>
+          <select id="sel-speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>采样周期 h（s）</span>
+          <select id="sel-dt">
+            <option value="0.25">0.25</option>
+            <option value="0.5" selected>0.50</option>
+            <option value="1">1.00</option>
+            <option value="2">2.00</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>运行模式</legend>
+        <div class="btn-row">
+          <button id="btn-auto" class="mode active">自动 PID</button>
+          <button id="btn-manual" class="mode">手动</button>
+        </div>
+        <label class="field" id="manual-field">
+          <span>手动执行器输出 u</span>
+          <input type="range" id="in-manual" min="0" max="1" step="0.01" value="0" disabled>
+          <output id="out-manual">0.00</output>
+        </label>
+        <p class="hint" id="mode-hint">自动模式：PID 计算输出。</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>设定值</legend>
+        <label class="field">
+          <span>SP（°C）</span>
+          <input type="number" id="in-sp-num" min="20" max="80" step="1" value="40">
+        </label>
+        <input type="range" id="in-sp-range" min="20" max="80" step="1" value="40">
+      </fieldset>
+
+      <fieldset>
+        <legend>方案与参数锁定</legend>
+        <div class="btn-row">
+          <label class="radio"><input type="radio" name="scheme" value="A" checked> 方案 A（温和）</label>
+          <label class="radio"><input type="radio" name="scheme" value="B"> 方案 B（激进/低上限）</label>
+        </div>
+        <label class="field switch">
+          <input type="checkbox" id="ck-compare" checked>
+          <span>同屏对照两方案（同步推进）</span>
+        </label>
+        <label class="field switch">
+          <input type="checkbox" id="ck-lock">
+          <span>锁定 Kp / Ki / Kd / 执行器上限（演示时防误改）</span>
+        </label>
+      </fieldset>
+
+      <fieldset id="fs-params">
+        <legend>调参（实时生效）</legend>
+        <div id="params-A" class="param-group">
+          <p class="group-title">方案 A</p>
+          <label class="field"><span>Kp（1/°C）</span><input type="number" step="0.01" data-scheme="A" data-key="kp"></label>
+          <label class="field"><span>Ki（1/°C·s）</span><input type="number" step="0.005" data-scheme="A" data-key="ki"></label>
+          <label class="field"><span>Kd（s/°C）</span><input type="number" step="0.05" data-scheme="A" data-key="kd"></label>
+          <label class="field"><span>执行器上限 uMax</span><input type="number" step="0.05" min="0.05" max="1" data-scheme="A" data-key="uMax"></label>
+        </div>
+        <div id="params-B" class="param-group">
+          <p class="group-title">方案 B</p>
+          <label class="field"><span>Kp（1/°C）</span><input type="number" step="0.01" data-scheme="B" data-key="kp"></label>
+          <label class="field"><span>Ki（1/°C·s）</span><input type="number" step="0.005" data-scheme="B" data-key="ki"></label>
+          <label class="field"><span>Kd（s/°C）</span><input type="number" step="0.05" data-scheme="B" data-key="kd"></label>
+          <label class="field"><span>执行器上限 uMax</span><input type="number" step="0.05" min="0.05" max="1" data-scheme="B" data-key="uMax"></label>
+        </div>
+      </fieldset>
+    </aside>
+
+    <!-- 右侧图表与读数 -->
+    <section class="view">
+      <div class="readouts" id="readouts"></div>
+      <div class="chart-card">
+        <h2>温度曲线 <span class="legend-note">红底 = 当前方案执行器饱和区间</span></h2>
+        <canvas id="chart-temp"></canvas>
+      </div>
+      <div class="chart-card">
+        <h2>执行器输出与积分分量 <span class="legend-note">点线 = uMax（阶梯）</span></h2>
+        <canvas id="chart-out"></canvas>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- ============ 教学材料 ============ -->
+<main id="tab-materials" class="tab-panel">
+  <p class="materials-intro">
+    下列材料由 <code>tests/materials/</code> 同构模块生成（页面与 <code>node --test</code> 共用同一份场景代码），
+    覆盖 REQUEST 要求的饱和恢复、手自动切换、周期变更三组材料，并附播放倍率一致性。断言见 <code>tests/materials.test.mjs</code>。
+  </p>
+  <div id="materials-root"></div>
+</main>
+
+<script type="module" src="/web/app.mjs"></script>
+</body>
+</html>
