@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>消防社团 · 教室搜索演练台</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">消</div>
+      <div>
+        <h1>消防社团 · 教室搜索演练台</h1>
+        <p class="subtitle" id="subtitle">Go 标准库 + JavaScript + SVG ｜ 双出口 · 回路走廊 · 绳链撤离判定</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="round-badge" id="round-badge">第 1 轮</span>
+      <button id="btn-demo" class="btn btn-primary" type="button">▶ 播放交叉演练脚本</button>
+      <button id="btn-reset" class="btn btn-light" type="button">↺ 重置轮次</button>
+      <button id="btn-print" class="btn btn-ghost" type="button">打印平面图</button>
+    </div>
+  </header>
+
+  <div class="disclaimer" id="notice">加载演练规则中…</div>
+
+  <main class="layout">
+    <section class="card map-card">
+      <div class="card-head">
+        <h2>楼层平面图 <span class="muted">点击相邻节点移动铺绳 · 点击门徽标由教员开关门</span></h2>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="svg-wrap">
+        <svg id="map" viewBox="0 0 1060 700" preserveAspectRatio="xMidYMid meet"
+             role="img" aria-label="教室楼层平面图：双出口、回路走廊、六间房间与八樘门，小队绳链实时绘制"></svg>
+      </div>
+      <div class="map-hint" id="map-hint">正在连接本地 Go 服务…</div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <div class="card-head">
+          <h2>撤离可达性判定</h2>
+          <span class="muted">关门后按各队有效绳链实时重算</span>
+        </div>
+        <div id="escape-list" class="escape-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>虚拟小队与搜索来源</h2>
+          <span class="muted">标记绑定 轮次 + 房间 + 队伍</span>
+        </div>
+        <div id="team-list" class="team-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>教员 · 门状态控制</h2>
+          <span class="muted">也可直接点击图上的门徽标</span>
+        </div>
+        <div id="door-list" class="door-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>交叉小队 / 绳链共用段</h2>
+        </div>
+        <div id="cross-list" class="cross-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>演练事件日志</h2>
+        </div>
+        <div id="log-list" class="log-list"></div>
+      </section>
+
+      <section class="card rules no-print">
+        <div class="card-head"><h2>演练规则（规则明确的桌面训练约定）</h2></div>
+        <ol class="rules-list">
+          <li><b>移动即铺绳：</b>选中小队后点击与当前位置相邻的节点，小队沿该边进入并铺设一段本队安全绳（彩色链；虚线样式区分小队）。</li>
+          <li><b>绳链才是退路：</b>撤离判定只承认本队已铺设绳链上、且链上各门当前开启的路线；地图上任意未走路线（包括回路另一侧与别队绳段）都不能冒充现成绳链。</li>
+          <li><b>教员关门：</b>点击门徽标或右侧开关关闭/开启门；关门后系统立即重新判定每队能否沿绳回出口，并解释受影响小队为何需要退回、退到哪个节点。</li>
+          <li><b>搜索来源：</b>小队位于房间内时可标记“搜索完成”，记录为 轮次 + 房间 + 队伍；一队退回不清除其他队记录；撤回误标只删除该队自己的来源。</li>
+          <li><b>重置轮次：</b>轮次加一，门恢复全开，小队回到锚定出口，绳链与全部标记清空，上一轮内容不带入新轮次。</li>
+        </ol>
+        <p class="safety-note">⚠ 本页面仅用于消防社团的课堂桌面推演：不连接传感器、不采集现场数据，不构成、也不能替代任何真实火灾救援指导。</p>
+      </section>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
