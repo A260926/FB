@@ -1,0 +1,7 @@
+{
+  "id": "case_fd0f1d93",
+  "title": "化学立体构型的取代操作练习器",
+  "kind": "input-materials-only",
+  "mechanism": "带稳定原子身份的四面体手性奇偶性维护，旋转视图与交换取代基语义分离，重复取代基使手性标签失效",
+  "sample": "fixtures/sample.json"
+}

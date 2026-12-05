@@ -1,0 +1,13 @@
+{
+  "priorities": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "swap": [
+    1,
+    2
+  ],
+  "expectedParityFlip": true
+}
