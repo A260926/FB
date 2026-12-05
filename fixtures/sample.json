@@ -1,0 +1,27 @@
+{
+  "frameTranslation": [
+    100,
+    0,
+    0
+  ],
+  "localPoint": [
+    10,
+    0,
+    0
+  ],
+  "newFrameTranslation": [
+    120,
+    0,
+    0
+  ],
+  "keepWorldExpectedLocal": [
+    -10,
+    0,
+    0
+  ],
+  "moveWithFrameExpectedWorld": [
+    130,
+    0,
+    0
+  ]
+}

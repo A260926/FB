@@ -1,0 +1,7 @@
+{
+  "id": "case_3cfd78da",
+  "title": "机器人教学的示教点坐标切换",
+  "kind": "input-materials-only",
+  "mechanism": "工具坐标与工件坐标刚体变换复合，示教点保存物理位姿，坐标基重定义时区分重解释与重定位",
+  "sample": "fixtures/sample.json"
+}
