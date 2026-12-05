@@ -1,1 +1,62 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>楦面裁片展开工作台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>楦面裁片展开工作台</h1>
+      <p class="sub">三维楦面（WebGL）与二维纸样（Canvas）对照 · 弧长接缝对位 · 翻转显式标记 · 纯本地离线</p>
+    </div>
+    <div class="actions">
+      <button id="saveFile" type="button">保存工作区</button>
+      <button id="loadFile" type="button">读取工作区</button>
+      <button id="resetAll" type="button" class="ghost">重置全部</button>
+      <input id="fileInput" type="file" accept="application/json,.json" hidden>
+    </div>
+  </header>
+
+  <div class="tabs" id="panelTabs"></div>
+
+  <div class="toolbar">
+    <button id="turnOver" type="button">翻片（镜像并切换正反面标记）</button>
+    <button id="resetPose" type="button">恢复本片默认摆放</button>
+    <button id="fit2d" type="button" class="ghost">二维视图适配</button>
+    <span class="hint">二维视图：拖拽蓝/红锚点调整本片（锚1 平移、锚2 旋转）；空白处拖动平移，滚轮缩放。三维视图：拖动旋转，Shift/右键平移，滚轮缩放。</span>
+  </div>
+
+  <main>
+    <section class="view-pane">
+      <h2>三维楦面 <span class="tag">WebGL · 双面材质，反面压暗</span></h2>
+      <canvas id="gl"></canvas>
+      <p class="legend">
+        <span class="dot orange"></span>接缝（两侧采样密度不同）
+        <span class="dot blue"></span>锚点顶点
+        <span class="dot red"></span>翻转/闭合冲突三角形
+      </p>
+    </section>
+
+    <section class="view-pane">
+      <h2>二维展开纸样 <span class="tag">Canvas · 等边长内在展开</span></h2>
+      <canvas id="canvas2d"></canvas>
+      <p class="legend">
+        <span class="line orange"></span>A 侧接缝
+        <span class="line purple"></span>B 侧接缝
+        <span class="line green"></span>弧长对位差异连线
+        <span class="swatch hatch"></span>反面（翻片）
+        <span class="swatch redfill"></span>负面积翻转
+      </p>
+    </section>
+
+    <aside id="sidebar" class="sidebar"></aside>
+  </main>
+
+  <div id="flash" class="flash"></div>
+
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>

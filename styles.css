@@ -1,0 +1,177 @@
+:root {
+  --ink: #1f2733;
+  --muted: #6b7480;
+  --line: #dde3ea;
+  --bg: #f3f5f8;
+  --accent: #1d4ed8;
+  --danger: #c12718;
+  --warn: #b45309;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 14px/1.55 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 0.9rem 1.2rem 0.6rem;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 0.98rem; margin: 0 0 0.5rem; }
+h3 { margin: 0 0 0.5rem; }
+h4 { margin: 1rem 0 0.4rem; font-size: 0.85rem; color: var(--muted); }
+
+.sub { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.85rem; }
+
+.actions { display: flex; gap: 0.5rem; }
+
+button {
+  font: inherit;
+  padding: 0.42rem 0.8rem;
+  border: 1px solid #b9c3d0;
+  border-radius: 7px;
+  background: #fff;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); color: var(--accent); }
+button.ghost { background: #f6f8fb; }
+
+.tabs {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.6rem 1.2rem 0;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.tab { border-radius: 8px 8px 0 0; border-bottom: none; }
+.tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 1.2rem;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.hint { color: var(--muted); font-size: 0.8rem; }
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 330px;
+  gap: 0.8rem;
+  padding: 0.8rem 1.2rem 1.4rem;
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  main { grid-template-columns: 1fr; }
+}
+
+.view-pane {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.7rem;
+  min-width: 0;
+}
+
+.tag {
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+}
+
+canvas {
+  width: 100%;
+  height: 560px;
+  display: block;
+  border-radius: 8px;
+  background: #fbfcfe;
+  touch-action: none;
+}
+#gl { background: #f6f8fb; }
+
+.legend {
+  margin: 0.5rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+}
+.dot, .line, .swatch { display: inline-block; vertical-align: middle; margin-right: 0.25rem; }
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.dot.orange { background: #f28c0d; }
+.dot.blue { background: #1a2ee6; }
+.dot.red { background: rgba(214, 45, 32, 0.65); }
+.line { width: 18px; height: 3px; border-radius: 2px; }
+.line.orange { background: #d97706; }
+.line.purple { background: #7c3aed; }
+.line.green { background: #28aa3c; }
+.swatch { width: 14px; height: 14px; border: 1px solid #999; border-radius: 3px; }
+.swatch.hatch {
+  background: repeating-linear-gradient(45deg, #cfd6df 0 3px, #eef1f5 3px 6px);
+}
+.swatch.redfill { background: rgba(214, 45, 32, 0.42); }
+
+.sidebar {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.8rem;
+  max-height: 640px;
+  overflow: auto;
+}
+.sidebar p { margin: 0.35rem 0; font-size: 0.85rem; }
+.muted { color: var(--muted); }
+.danger { color: var(--danger); font-weight: 600; }
+
+.front-badge { color: #17603a; }
+.back-badge { color: #8a5a00; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+th, td {
+  border: 1px solid var(--line);
+  padding: 0.2rem 0.35rem;
+  text-align: right;
+}
+th:first-child, td:first-child { text-align: left; }
+tr.neg td { background: #fde7e4; color: #8c1d12; font-weight: 600; }
+tr.warn td { background: #fdf3e2; color: var(--warn); }
+
+.flash {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 12px);
+  background: #111827;
+  color: #fff;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s, transform 0.25s;
+  font-size: 0.85rem;
+}
+.flash.show { opacity: 0.95; transform: translate(-50%, 0); }

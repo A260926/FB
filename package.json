@@ -1,0 +1,18 @@
+{
+  "name": "shoe-last-flatten-workbench",
+  "version": "1.0.0",
+  "description": "鞋楦三角网格裁片展开教学工作台：三维楦面 + 二维纸样、弧长接缝对位、翻转显式标记",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/",
+    "check-materials": "node tools/check-materials.mjs",
+    "generate-fixtures": "node tools/generate-fixtures.mjs",
+    "serve": "node tools/serve.mjs",
+    "preview": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "CC0-1.0"
+}
