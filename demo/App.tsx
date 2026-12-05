@@ -66,6 +66,15 @@ const makeFakeData = () => {
 
 const ContextExample = React.createContext("");
 
+// responsive config exercised by tests-playwright/responsive.spec.ts; kept as a module level
+// constant so its identity is stable across re-renders
+const testResponsiveConfig = {
+    collapseBelow: 800,
+    expandAbove: 900,
+    tabsetIds: ["outline", "tools"],
+    borderId: "border_right",
+};
+
 const borderIconStyle = { width: "1em", height: "1em", display: "flex", alignItems: "center" };
 
 // a side panel splitting the layout (side by side)
@@ -685,6 +694,7 @@ function App() {
                 //     }
                 // }}
                 onTabSetPlaceHolder={onTabSetPlaceHolder}
+                responsive={layoutFile === "test_responsive" ? testResponsiveConfig : undefined}
 
                 // classNameMapper={
                 //     className => {

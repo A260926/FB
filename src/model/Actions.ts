@@ -1,5 +1,5 @@
 import { DockLocation } from "./DockLocation";
-import { IGlobalAttributes, IJsonRect, IJsonRowNode, IJsonTabNode, IRowAttributes, ITabAttributes, ITabSetAttributes } from "./IJsonModel";
+import { IGlobalAttributes, IJsonRect, IJsonRowNode, IJsonTabNode, IResponsiveConfig, IRowAttributes, ITabAttributes, ITabSetAttributes } from "./IJsonModel";
 import { ILayoutType } from "./IJsonModel";
 
 /**
@@ -27,6 +27,9 @@ export class Actions {
     static MOVE_POPOUT_TO_FRONT = "FlexLayout_MoveFloatToFront";
 
     static CREATE_SUBLAYOUT = "FlexLayout_CreateSubLayout";
+
+    static CONFIGURE_RESPONSIVE = "FlexLayout_ConfigureResponsive";
+    static SYNC_RESPONSIVE_WIDTH = "FlexLayout_SyncResponsiveWidth";
 
     /**
      * Adds a tab node to the given tabset node
@@ -247,6 +250,29 @@ export class Actions {
      */
     static createSubLayout(layout: IJsonRowNode, rect: IJsonRect, type: ILayoutType): Action {
         return new Action(Actions.CREATE_SUBLAYOUT, { layout, rect, type });
+    }
+
+    /**
+     * Sets (or clears, when config is undefined) the responsive collapse configuration of
+     * the model. Throws when the config references tabsets or a border that do not exist in
+     * the main layout, or when the thresholds are invalid.
+     * @param config the responsive config, or undefined to disable responsive behavior
+     * @returns {Action} the action
+     */
+    static configureResponsive(config?: IResponsiveConfig): Action {
+        return new Action(Actions.CONFIGURE_RESPONSIVE, { config });
+    }
+
+    /**
+     * Re-evaluates the responsive state against the measured width of the main layout
+     * container. Normally dispatched by the Layout's size listener; width below
+     * collapseBelow collapses the configured tabsets into the right border, width at or
+     * above expandAbove restores them, and the hysteresis band keeps the current state.
+     * @param width the measured width in px
+     * @returns {Action} the action
+     */
+    static syncResponsiveWidth(width: number): Action {
+        return new Action(Actions.SYNC_RESPONSIVE_WIDTH, { width });
     }
 }
 

@@ -170,6 +170,7 @@ export const LayoutInternal = React.forwardRef<LayoutController, ILayoutInternal
             controller.updateRect();
             controller.syncLayoutMetrics();
             controller.positionTabPanels();
+            controller.syncResponsiveWidth();
             if (controller.isReLayout()) {
                 controller.redrawLayout();
                 controller.setReLayout(false);
@@ -271,6 +272,35 @@ export const LayoutInternal = React.forwardRef<LayoutController, ILayoutInternal
         }
         return;
     }, [props.model, controller]);
+
+    // responsive behavior is only driven by the main layout: sublayouts (including popout and
+    // floating windows) pass the same props through, but must not configure or sync the model
+    const hadResponsiveProp = React.useRef(false);
+    React.useEffect(() => {
+        if (!controller.isMainLayout()) {
+            return;
+        }
+        const currentModel = controller.getProps().model;
+        const responsive = controller.getProps().responsive;
+        if (responsive !== undefined) {
+            // configureResponsive validates before storing: an invalid prop throws without
+            // changing the layout. Reconfiguring is idempotent, so a model replacement just
+            // re-applies it.
+            currentModel.configureResponsive(responsive);
+            hadResponsiveProp.current = true;
+        } else if (hadResponsiveProp.current) {
+            // the prop was explicitly removed: disable the feature (a config restored from json
+            // without the prop is left untouched)
+            currentModel.configureResponsive(undefined);
+            hadResponsiveProp.current = false;
+        }
+        // cover the case where the container already had its final size when the model/config
+        // became available (the ResizeObserver also fires on observe, this is a belt-and-braces
+        // initial evaluation on the next frame once metrics are mounted)
+        const win = layoutRef.current?.ownerDocument.defaultView ?? window;
+        const raf = win.requestAnimationFrame(() => controller.syncResponsiveWidth());
+        return () => win.cancelAnimationFrame(raf);
+    }, [controller, props.model, props.responsive]);
 
     // offscreen probes measured by updateLayoutMetrics; only the main layout measures them,
     // so only the main layout renders them
@@ -551,6 +581,20 @@ export class LayoutController {
                 this._layout.setRect(rect);
                 this.redrawLayout();
             }
+        }
+    };
+
+    // evaluate the responsive thresholds against the main layout container's measured width;
+    // the model action is only dispatched when the width crosses a threshold, so resizes inside
+    // the hysteresis band do not touch the layout
+    syncResponsiveWidth = () => {
+        if (!this.isMainLayout()) {
+            return; // sublayouts, popouts and floating windows never drive responsive behavior
+        }
+        const manager = this._props.model.getResponsiveManager();
+        const width = this.getDomRect().width;
+        if (manager.needsWidthSync(width)) {
+            this.doAction(Actions.syncResponsiveWidth(width));
         }
     };
 

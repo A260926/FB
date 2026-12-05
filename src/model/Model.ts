@@ -9,8 +9,9 @@ import { BorderNode } from "./BorderNode";
 import { BorderSet } from "./BorderSet";
 import { IDraggable } from "./IDraggable";
 import { IDropTarget } from "./IDropTarget";
-import { IGlobalAttributes, IJsonModel, IJsonSubLayout, IJsonRowNode, ITabSetAttributes } from "./IJsonModel";
+import { IGlobalAttributes, IJsonModel, IJsonSubLayout, IJsonRowNode, IResponsiveConfig, ITabSetAttributes } from "./IJsonModel";
 import { Node } from "./Node";
+import { ResponsiveManager } from "./ResponsiveManager";
 import { RowNode } from "./RowNode";
 import { TabNode } from "./TabNode";
 import { TabSetNode } from "./TabSetNode";
@@ -51,6 +52,8 @@ export class Model {
     private onAllowDrop?: (dragNode: Node, dropInfo: DropInfo) => boolean;
     /** @internal */
     private onCreateTabSet?: (tabNode?: TabNode) => ITabSetAttributes;
+    /** @internal */
+    private responsiveManager: ResponsiveManager;
 
     /**
      * 'private' constructor. Use the static method Model.fromJson(json) to create a model
@@ -65,6 +68,7 @@ export class Model {
         this.mainLayout = new Layout(Model.MAIN_LAYOUT_ID, "window", Rect.empty());
         this.layouts.set(Model.MAIN_LAYOUT_ID, this.mainLayout);
         this.splitterSize = 8;
+        this.responsiveManager = new ResponsiveManager(this);
     }
 
     /**
@@ -332,6 +336,18 @@ export class Model {
                 break;
             }
 
+            case Actions.CONFIGURE_RESPONSIVE: {
+                // configure() validates before mutating, so an invalid config throws and the
+                // layout is left unchanged
+                this.responsiveManager.configure(action.data.config as IResponsiveConfig | undefined);
+                break;
+            }
+
+            case Actions.SYNC_RESPONSIVE_WIDTH: {
+                this.responsiveManager.syncWidth(action.data.width as number);
+                break;
+            }
+
             default:
                 break;
         }
@@ -388,6 +404,22 @@ export class Model {
      */
     getBorderSet() {
         return this.borders;
+    }
+
+    /**
+     * Enables (or disables, when passed undefined) responsive collapsing of named main-layout
+     * tabsets into the right border. The same can be dispatched via
+     * `Actions.configureResponsive`. Throws and leaves the layout unchanged for an invalid
+     * config (unknown/duplicate tabsets, missing right border, or non-finite thresholds that
+     * do not satisfy 0 < collapseBelow < expandAbove).
+     */
+    configureResponsive(config?: IResponsiveConfig) {
+        this.responsiveManager.configure(config);
+    }
+
+    /** @internal */
+    getResponsiveManager() {
+        return this.responsiveManager;
     }
 
     /**
@@ -468,6 +500,16 @@ export class Model {
         model.mainLayout.setRootRow(RowNode.fromJson(json.layout, model, model.mainLayout));
         model.tidy(); // initial tidy of node tree
 
+        // restore the collapsed bookkeeping before validating the config: a model saved while
+        // collapsed has its managed tabsets only in the saved snapshot, not in the live tree
+        if (json.responsiveState) {
+            model.responsiveManager.restoreState(json.responsiveState);
+        }
+        if (json.responsive) {
+            // validate against the freshly loaded tree (and any saved snapshot) before accepting
+            model.responsiveManager.configure(json.responsive, json.responsiveState?.layoutJson);
+        }
+
         if (previousModel) {
             model.adoptedFromModel = previousModel;
             previousModel.adoptedFromModel = undefined; // only retain the immediately previous model
@@ -514,6 +556,8 @@ export class Model {
             borders: this.borders.toJson(),
             layout: this.mainLayout.getRootRow()!.toJson(),
             subLayouts: subLayouts,
+            responsive: this.responsiveManager.getConfig(),
+            responsiveState: this.responsiveManager.getState(),
         };
     }
 

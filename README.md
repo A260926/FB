@@ -346,6 +346,42 @@ Many optional properties can be applied to the layout:
 
 [Layout Properties Documentation](https://caplin.github.io/FlexLayout/demos/v0.10/typedoc/interfaces/ILayoutProps.html)
 
+## Responsive Layout
+
+Pass the optional `responsive` prop to collapse named main-layout tabsets into the existing
+right border when the layout container narrows, and restore them when it widens again:
+
+```jsx
+<Layout
+    model={model}
+    factory={factory}
+    responsive={{
+        collapseBelow: 800, // collapse when the container width drops below 800px
+        expandAbove: 900,   // restore at or above 900px (the band between keeps the current state)
+        tabsetIds: ["outline", "tools"], // main-layout tabsets, in the order their tabs move into the border
+        borderId: "border_right",        // only the right border is supported
+    }}
+/>
+```
+
+The configuration is validated before it is applied: thresholds must be finite with
+`0 < collapseBelow < expandAbove`, `tabsetIds` must reference distinct tabsets that exist in
+the main layout (popout and floating windows never participate), and `borderId` must be an
+existing right border. An invalid config throws and leaves the layout unchanged.
+
+Collapsing moves the existing tab nodes (their input state, identities and order are kept)
+after the border's own tabs, without opening a border that was closed. Expanding restores the
+original nested split directions, adjacency, weights and selection from an internal snapshot;
+tabs closed while collapsed do not reappear, tabs dragged out stay where they were moved to,
+and unrelated edits (renames, tabs added manually) are preserved. A group whose tabs were all
+removed is not restored as an empty group.
+
+The same behavior is available on the model via `Model#configureResponsive`,
+`Actions.configureResponsive` and `Actions.syncResponsiveWidth`, and the collapse source
+information is saved by `Model.toJson()` and restored by `Model.fromJson()`, so a model saved
+while collapsed expands correctly once reloaded into a wide container. Older layout json
+without this information loads unchanged.
+
 
 ## JSON Model Definition
 

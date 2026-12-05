@@ -2,7 +2,7 @@ import * as React from "react";
 import { useRef, useImperativeHandle } from "react";
 import { TabNode } from "../model/TabNode";
 import { TabSetNode } from "../model/TabSetNode";
-import { IJsonTabNode } from "../model/IJsonModel";
+import { IJsonTabNode, IResponsiveConfig } from "../model/IJsonModel";
 import { Node } from "../model/Node";
 import { Action } from "../model/Actions";
 import { BorderNode } from "../model/BorderNode";
@@ -72,6 +72,14 @@ export interface ILayoutProps {
     tabDragSpeed?: number;
     /** set to constrain floating panels to within the layout control */
     constrainFloatPanels?: boolean;
+    /**
+     * Optional responsive configuration. When set, the width of the main layout container is
+     * watched: below `collapseBelow` the tabs of the named main-layout tabsets are moved into
+     * the right border, and at or above `expandAbove` they are restored to their original
+     * positions. The config is validated eagerly (invalid values throw without changing the
+     * layout) and is persisted with the model via `Model.toJson()`.
+     */
+    responsive?: IResponsiveConfig;
 }
 
 export interface ILayoutApi {

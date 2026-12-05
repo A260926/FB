@@ -1,0 +1,83 @@
+{
+  "global": {},
+  "borders": [
+    {
+      "type": "border",
+      "location": "right",
+      "show": true,
+      "selected": -1,
+      "children": [
+        {
+          "type": "tab",
+          "id": "side1",
+          "name": "Side",
+          "component": "testing"
+        }
+      ]
+    }
+  ],
+  "layout": {
+    "type": "row",
+    "weight": 100,
+    "children": [
+      {
+        "type": "row",
+        "weight": 50,
+        "children": [
+          {
+            "type": "tabset",
+            "id": "outline",
+            "weight": 30,
+            "children": [
+              {
+                "type": "tab",
+                "id": "o1",
+                "name": "Outline1",
+                "component": "testing"
+              },
+              {
+                "type": "tab",
+                "id": "o2",
+                "name": "Outline2",
+                "component": "testing"
+              }
+            ]
+          },
+          {
+            "type": "tabset",
+            "id": "tools",
+            "weight": 70,
+            "selected": 1,
+            "children": [
+              {
+                "type": "tab",
+                "id": "t1",
+                "name": "Tools1",
+                "component": "testing"
+              },
+              {
+                "type": "tab",
+                "id": "t2",
+                "name": "Tools2",
+                "component": "testing"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "tabset",
+        "id": "body",
+        "weight": 50,
+        "children": [
+          {
+            "type": "tab",
+            "id": "b1",
+            "name": "Body",
+            "component": "testing"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -8,9 +8,62 @@ export interface IJsonModel {
     borders?: IJsonBorderNode[];
     layout: IJsonRowNode; // top level 'row' is horizontal, rows inside rows take opposite orientation to parent row (ie can act as columns)
     subLayouts?: Record<string, IJsonSubLayout>;
+    /**
+     * Optional responsive configuration: when the main layout container narrows below
+     * `responsive.collapseBelow` the configured main-layout tabsets are collapsed into the
+     * right border, and restored once the width reaches `responsive.expandAbove`. Saved and
+     * restored with the model via toJson/fromJson.
+     */
+    responsive?: IResponsiveConfig;
+    /**
+     * Internal bookkeeping for a model saved while responsive groups are collapsed; not
+     * intended to be hand edited. Absent from layouts saved while expanded (and from older
+     * layout json, which keeps loading unchanged).
+     * @internal
+     */
+    responsiveState?: IResponsiveRuntimeState;
 
     /** @deprecated Use `subLayouts` instead. */
     popouts?: Record<string, IJsonPopout>;
+}
+
+/**
+ * Responsive collapse/expand configuration (see {@link IJsonModel.responsive}).
+ * Widths are measured against the main layout container element.
+ */
+export interface IResponsiveConfig {
+    /** below this container width (px) the configured tabsets collapse into the border */
+    collapseBelow: number;
+    /** at or above this container width (px) the collapsed tabsets expand again; must be greater than collapseBelow */
+    expandAbove: number;
+    /** ids of the main-layout tabsets that collapse, in the order their tabs are moved into the border */
+    tabsetIds: string[];
+    /** id of the right border receiving the collapsed tabs, must be "border_right" */
+    borderId: string;
+}
+
+/**
+ * Persisted bookkeeping of a tabset currently collapsed into the responsive border.
+ * @internal
+ */
+export interface IResponsiveCollapsedState {
+    tabsetId: string;
+    /** ids of the tabs that were moved into the border, in their original tabset order */
+    tabIds: string[];
+    /** the selected tab id at collapse time, or undefined if none was selected */
+    selectedTabId?: string;
+}
+
+/**
+ * Persisted responsive runtime state: which groups are collapsed, the tabs that belonged to
+ * each one, and a snapshot of the main row tree used to restore nesting and weights.
+ * @internal
+ */
+export interface IResponsiveRuntimeState {
+    collapsed: IResponsiveCollapsedState[];
+    layoutJson: IJsonRowNode;
+    /** id of the main-layout tabset that was active when collapse happened, if it was a managed one */
+    activeTabsetId?: string;
 }
 
 export interface IJsonRect {
