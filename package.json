@@ -1,0 +1,13 @@
+{
+  "name": "relais-console",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "离线同传控制台：Go 标准库服务 + 原生浏览器页面（开发期 Node 校验脚本，无第三方依赖）",
+  "scripts": {
+    "check:routing": "node tools/check-routing.mjs",
+    "check:materials": "node tools/check-materials.mjs",
+    "check:js": "node --check web/app.js && node --check web/routing-core.js",
+    "check": "bash scripts/check.sh"
+  }
+}

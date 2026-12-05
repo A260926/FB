@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>离线同传控制台 · 六译员席位接力演练</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">🎧</span>
+      <div>
+        <h1>离线同传控制台</h1>
+        <p>会议培训室 · 六个译员席位 · 页面提示音替代音频 · 不接会议平台</p>
+      </div>
+    </div>
+    <div class="top-status">
+      <span class="conn"><span id="connDot" class="dot dot-off"></span><span id="connText">连接中…</span></span>
+      <span class="stat">方案版本 <b id="revLabel">r–</b></span>
+      <span class="stat">消息序号 <b id="seqLabel">#–</b></span>
+      <label class="operator">操作员
+        <input id="operatorName" type="text" maxlength="20" placeholder="输入姓名/工号" autocomplete="off">
+      </label>
+      <button id="resetBtn" class="btn btn-ghost" type="button">重置环境</button>
+    </div>
+  </header>
+
+  <div id="hostBanner" class="host-banner hidden" role="alert">
+    <span class="host-banner-icon">📢</span>
+    <div><b>主持人插话中</b> —— 所有监听点已临时回到会场原声；插话结束后自动恢复各席位当前通道（含插话期间提交的换源）。</div>
+    <button id="hostEndBtn" class="btn btn-amber" type="button">结束插话</button>
+  </div>
+
+  <main class="layout">
+    <section class="col-main">
+      <section class="panel audio-panel" aria-labelledby="audioTitle">
+        <div class="panel-head">
+          <h2 id="audioTitle">听音台 <span class="hint">WebAudio 实时生成不同频率提示音</span></h2>
+          <div class="audio-controls">
+            <button id="audioEnable" class="btn btn-primary" type="button">🔊 启用声音</button>
+            <label class="volume">音量
+              <input id="volume" type="range" min="0" max="1" step="0.01" value="0.16">
+            </label>
+            <span id="audioStatus" class="audio-status">声音未启用：浏览器要求先点击按钮授权</span>
+          </div>
+        </div>
+        <div id="monitorChips" class="monitor-chips" aria-live="polite"></div>
+        <div id="channelLegend" class="channel-legend"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="seatsTitle">
+        <div class="panel-head">
+          <h2 id="seatsTitle">译员席位 <span class="hint">在卡片上直接切换输入源（写入草稿），提交后整单原子生效</span></h2>
+        </div>
+        <div id="seatGrid" class="seat-grid"></div>
+      </section>
+
+      <section class="panel graph-panel" aria-labelledby="graphTitle">
+        <div class="panel-head">
+          <h2 id="graphTitle">实际通路图</h2>
+          <label class="graph-focus">高亮链路
+            <select id="graphFocus"></select>
+          </label>
+        </div>
+        <div id="graphWrap" class="graph-wrap">
+          <svg id="graphSvg" viewBox="0 0 820 430" role="img" aria-label="席位接力通路图"></svg>
+        </div>
+        <div id="pathDetail" class="path-detail"></div>
+        <div class="graph-legend">
+          <span><i class="lg lg-edge"></i>已生效路由</span>
+          <span><i class="lg lg-active"></i>当前高亮链路</span>
+          <span><i class="lg lg-override"></i>主持人插话临时覆盖</span>
+          <span><i class="lg lg-off"></i>席位离线</span>
+        </div>
+      </section>
+    </section>
+
+    <aside class="col-side">
+      <section class="panel host-panel" aria-labelledby="hostTitle">
+        <h2 id="hostTitle">主持人插话（临时优先级最高）</h2>
+        <button id="hostToggle" class="btn btn-big btn-amber-outline" type="button">▶ 开始主持人插话</button>
+        <p class="hint">插话是临时覆盖，不改写已保存方案；结束后恢复“各自原来的通道”。若在插话期间提交换源，恢复的是换源后的当前配置。</p>
+      </section>
+
+      <section class="panel draft-panel" aria-labelledby="draftTitle">
+        <div class="panel-head">
+          <h2 id="draftTitle">切换方案草稿</h2>
+          <span id="draftBase" class="tag tag-muted">未开始编辑</span>
+        </div>
+        <div id="draftChanges" class="draft-changes"></div>
+        <div id="draftMsg" class="draft-msg" role="status"></div>
+        <div id="cycleBox" class="alert alert-cycle hidden" role="alert">
+          <div class="alert-title">⛔ 检测到完整环路，整单不予提交</div>
+          <div id="cycleContent" class="cycle-content"></div>
+          <div class="alert-foot">原通路保持继续工作；请断开环中至少一条边后再提交。</div>
+        </div>
+        <div id="conflictBox" class="alert alert-conflict hidden" role="alert">
+          <div class="alert-title">⚠️ 方案已过期，被明确拒绝</div>
+          <div id="conflictText" class="conflict-text"></div>
+          <div class="alert-actions">
+            <button id="rebaseBtn" class="btn btn-primary btn-sm" type="button">保留我的草稿，基于最新版本合并</button>
+            <button id="conflictDiscardBtn" class="btn btn-ghost btn-sm" type="button">放弃草稿</button>
+          </div>
+        </div>
+        <div class="draft-actions">
+          <button id="validateBtn" class="btn" type="button">🔍 校验环路</button>
+          <button id="submitBtn" class="btn btn-primary" type="button">✅ 提交整个方案</button>
+          <button id="discardBtn" class="btn btn-ghost" type="button">清空草稿</button>
+        </div>
+      </section>
+
+      <section class="panel script-panel" aria-labelledby="scriptTitle">
+        <div class="panel-head">
+          <h2 id="scriptTitle">完整演示剧本 <span class="hint">可控消息顺序 · 可实际听辨</span></h2>
+        </div>
+        <ol id="scriptSteps" class="script-steps"></ol>
+        <div class="script-actions">
+          <button id="scriptNext" class="btn btn-primary" type="button">执行下一步</button>
+          <button id="scriptAuto" class="btn" type="button">自动连播</button>
+          <button id="scriptReset" class="btn btn-ghost" type="button">重置剧本</button>
+        </div>
+        <div id="conflictLab" class="conflict-lab hidden"></div>
+        <div id="scriptLog" class="script-log" aria-live="polite"></div>
+      </section>
+
+      <section class="panel events-panel" aria-labelledby="eventsTitle">
+        <div class="panel-head">
+          <h2 id="eventsTitle">服务端消息顺序</h2>
+          <button id="refreshEventsBtn" class="btn btn-tiny" type="button">刷新</button>
+        </div>
+        <ul id="eventList" class="event-list"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="page-footer">
+    <span>离线同传控制台 · Go 标准库 + 浏览器原生 WebAudio/ESM · 无外部资源</span>
+    <span>已生效方案持久化于服务端 <code>data/state.json</code>，消息顺序见 <code>data/audit.jsonl</code></span>
+    <span>演示路径与 API 见 <code>README.md</code></span>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
