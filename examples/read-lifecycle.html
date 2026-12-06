@@ -1,0 +1,160 @@
+<!DOCTYPE HTML>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="utf-8" />
+    <title>read() lifecycle - nested prompts and targeted cancel</title>
+    <meta name="author" content="jQuery Terminal"/>
+    <meta name="Description" content="Nested read() sessions, each bound to its
+          own interpreter frame and AbortSignal, with targeted cancellation."/>
+    <script src="../js/jquery-1.7.1.min.js"></script>
+    <script src="../js/jquery.terminal-src.js"></script>
+    <link href="../css/jquery.terminal-src.css" rel="stylesheet"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <style>
+     body {
+         margin: 0;
+         padding: 12px;
+         font-family: sans-serif;
+     }
+     .controls {
+         margin: 0 0 10px 0;
+     }
+     .controls button {
+         margin-right: 8px;
+         padding: 6px 10px;
+         cursor: pointer;
+     }
+     .controls .group-label {
+         margin-right: 6px;
+         font-weight: bold;
+     }
+     #term {
+         height: 420px;
+     }
+    </style>
+  </head>
+<body>
+  <div class="controls">
+    <span class="group-label">Flow:</span>
+    <button id="btn-interview" type="button">start interview</button>
+    <button id="btn-stacked" type="button">start stacked reads</button>
+    <span class="group-label" style="margin-left:18px;">Targeted abort:</span>
+    <button id="btn-cancel-a" type="button">cancel lower read (a:)</button>
+    <button id="btn-cancel-b" type="button">cancel upper read (b:)</button>
+  </div>
+  <div id="term"></div>
+<script>
+jQuery(function($) {
+    // one AbortController per live read() session; a targeted abort only ever
+    // touches the single frame that owns that controller
+    var controllers = {
+        a: null,
+        b: null
+    };
+    function signal_for(name) {
+        var controller = new AbortController();
+        controllers[name] = controller;
+        return controller.signal;
+    }
+    function abort(name, message) {
+        if (controllers[name]) {
+            controllers[name].abort(new Error(message));
+        } else {
+            term.echo('no active "' + name + '" read to cancel');
+        }
+    }
+    function clear_signal(name) {
+        controllers[name] = null;
+    }
+
+    var term = $('#term').terminal({
+        help: function() {
+            this.echo([
+                'available commands:',
+                '  interview  - chained questions, next read() starts inside ' +
+                    'the previous success callback',
+                '  stacked    - an ordinary push() interpreter with two stacked ' +
+                    'read() calls (a: then b:)',
+                '  exit       - leave the pushed wizard interpreter',
+                '',
+                'while the stacked reads are open use the buttons above to abort',
+                'only the lower (a:) or the upper (b:) session.'
+            ].join('\n'));
+        },
+        // sequential nested questions: every success() immediately starts the
+        // next read(); the previous frame exits first so the new prompt keeps
+        // the input and the password mask is scoped to its own frame
+        interview: function() {
+            var answers = {};
+            var t = this;
+            t.read('your name: ', function(name) {
+                answers.name = name;
+                t.read('password: ', {
+                    mask: true,
+                    success: function(password) {
+                        answers.password = new Array(password.length + 1).join('*');
+                        t.read('role: ', function(role) {
+                            answers.role = role;
+                            t.echo('welcome ' + answers.name +
+                                   ', role "' + answers.role + '"' +
+                                   ', password stored as ' + answers.password);
+                        });
+                    }
+                });
+            });
+        },
+        // two reads stacked on top of a normal push() interpreter, each with
+        // its own signal; cancelling one never pops the other or the wizard
+        stacked: function() {
+            var t = this;
+            t.push(function(command) {
+                t.echo('wizard received: ' + command);
+            }, {
+                name: 'wizard',
+                prompt: 'wiz> '
+            });
+            t.read('a: ', {
+                signal: signal_for('a'),
+                success: function(value) {
+                    clear_signal('a');
+                    t.echo('a: resolved with "' + value + '"');
+                },
+                cancel: function() {
+                    clear_signal('a');
+                    t.echo('a: cancelled (its frame removed, b: kept)');
+                }
+            });
+            t.read('b: ', {
+                signal: signal_for('b'),
+                success: function(value) {
+                    clear_signal('b');
+                    t.echo('b: resolved with "' + value + '"');
+                },
+                cancel: function() {
+                    clear_signal('b');
+                    t.echo('b: cancelled (its frame removed, a: kept)');
+                }
+            });
+        }
+    }, {
+        greetings: 'read() lifecycle demo - type "help" and try ' +
+                   '"interview" or "stacked"',
+        prompt: 'app> '
+    });
+
+    $('#btn-interview').on('click', function() {
+        term.exec('interview');
+    });
+    $('#btn-stacked').on('click', function() {
+        term.exec('stacked');
+    });
+    $('#btn-cancel-a').on('click', function() {
+        abort('a', 'lower a: read aborted from the page');
+    });
+    $('#btn-cancel-b').on('click', function() {
+        abort('b', 'upper b: read aborted from the page');
+    });
+});
+</script>
+</body>
+</html>

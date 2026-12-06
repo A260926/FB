@@ -114,6 +114,9 @@ declare namespace JQueryTerminal {
         delay?: number;
         success?: (result: string) => void;
         cancel?: voidFunction;
+        signal?: AbortSignal;
+        mask?: boolean | string;
+        onReady?: voidFunction;
     }
 
     type AnsiColorType = {

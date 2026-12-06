@@ -8057,7 +8057,6 @@
     // :: All terminal globals
     // -------------------------------------------------------------------------
     var requests = []; // jQuery AJAX and Abort controllers for canceling on CTRL+D
-    var abort_controllers = [];
     var terminals = new Cycle(); // list of terminals global in this scope
     // state for all terminals, terminals can't have own array fo state because
     // there is only one popstate event
@@ -10358,6 +10357,116 @@
             return self.data('terminal');
         }
         // -----------------------------------------------------------------
+        // :: read() sessions
+        // :: every read() owns one interpreter stack frame together with its
+        // :: own AbortSignal, deferred and callbacks; ending a session can
+        // :: only remove the frame that belongs to it, so stacked reads and
+        // :: ordinary push() interpreters never get popped by a neighbour.
+        // -----------------------------------------------------------------
+        var read_sessions = [];
+        // abort controllers created by signal()/timeout() for this instance,
+        // used by abort() (CTRL+D) so other terminals stay untouched
+        var abort_controllers = [];
+        // true while destroy() is tearing this instance down
+        var destroying = false;
+        function abort_error(message) {
+            var err = new Error(message || strings().abortError);
+            err.name = 'AbortError';
+            return err;
+        }
+        function find_abort_controller(signal) {
+            for (var i = abort_controllers.length; i--;) {
+                if (abort_controllers[i].signal === signal) {
+                    return abort_controllers[i];
+                }
+            }
+            return null;
+        }
+        function signal_reason(signal) {
+            if (signal && signal.aborted && signal.reason !== undefined) {
+                return signal.reason;
+            }
+            return abort_error();
+        }
+        function find_read_session(frame) {
+            for (var i = read_sessions.length; i--;) {
+                if (read_sessions[i].frame === frame) {
+                    return read_sessions[i];
+                }
+            }
+            return null;
+        }
+        function detach_read_session(session) {
+            var index = $.inArray(session, read_sessions);
+            if (index !== -1) {
+                read_sessions.splice(index, 1);
+            }
+            if (session.signal && is_function(session.signal.removeEventListener)) {
+                session.signal.removeEventListener('abort', session.on_abort);
+            }
+        }
+        function remove_read_frame(session) {
+            if (session.frame_removed) {
+                return;
+            }
+            session.frame_removed = true;
+            if (interpreters.top() === session.frame) {
+                // the session still owns the active frame, pop it and let the
+                // surviving predecessor take over prompt, mask and history
+                self.pop();
+            } else {
+                // the frame was already taken off the stack (host pop/destroy)
+                // or another frame is on top of it: drop only this frame
+                var data = interpreters.data();
+                var index = $.inArray(session.frame, data);
+                if (index !== -1) {
+                    data.splice(index, 1);
+                }
+            }
+        }
+        // shared single ending path used by submit, signal abort, CTRL+D,
+        // host pop() and destroy(); guarantees one settlement and one callback
+        function finish_read_session(session, reason) {
+            if (session.finished) {
+                return;
+            }
+            session.finished = true;
+            detach_read_session(session);
+            remove_read_frame(session);
+            if (session.succeeded) {
+                session.defer.resolve(session.value);
+                if (is_function(session.options.success)) {
+                    session.options.success(session.value);
+                }
+            } else {
+                session.defer.reject(reason);
+                if (is_function(session.options.cancel)) {
+                    session.options.cancel();
+                }
+            }
+        }
+        // called by pop() whenever a frame leaves the stack
+        function notify_frame_popped(frame) {
+            var session = find_read_session(frame);
+            if (session && !session.finished) {
+                // host removed the frame (host pop, CTRL+D or reset): treat
+                // the read as cancelled using its signal reason when present
+                finish_read_session(session, signal_reason(session.signal));
+            }
+        }
+        // destroy() ends every unfinished read of this instance; the stack and
+        // command line are being torn down so the frames must not be popped
+        function destroy_read_sessions() {
+            var sessions = read_sessions.slice();
+            for (var i = 0; i < sessions.length; ++i) {
+                var session = sessions[i];
+                if (!session.finished) {
+                    session.frame_removed = true;
+                    finish_read_session(session, abort_error());
+                }
+            }
+        }
+        // -----------------------------------------------------------------
         // TERMINAL METHODS
         // -----------------------------------------------------------------
         var public_api = $.omap({
@@ -12186,52 +12295,99 @@
                         return self.set_prompt(prompt).read(message, options);
                     });
                 }
-                // return from read() should not pause terminal
-                force_awake = true;
-                var defer = jQuery.Deferred();
-                if (options.signal.aborted) {
-                    defer.reject();
+                function rejected_read(reason) {
+                    // return from read() should not pause terminal
+                    force_awake = true;
+                    var defer = jQuery.Deferred();
+                    defer.reject(reason);
+                    if (is_function(options.cancel)) {
+                        options.cancel();
+                    }
                     return defer.promise();
                 }
-                self.push(function(string) {
-                    defer.resolve(string);
-                    if (is_function(options.success)) {
-                        options.success(string);
+                if (destroying) {
+                    return rejected_read(abort_error());
+                }
+                // return from read() should not pause terminal
+                force_awake = true;
+                if (options.signal.aborted) {
+                    return rejected_read(signal_reason(options.signal));
+                }
+                var defer = jQuery.Deferred();
+                var session = {
+                    options: options,
+                    signal: options.signal,
+                    defer: defer,
+                    frame: null,
+                    finished: false,
+                    succeeded: false,
+                    value: undefined,
+                    frame_removed: false,
+                    on_abort: null
+                };
+                session.on_abort = function() {
+                    if (session.finished) {
+                        return;
                     }
-                    exit();
+                    // signal abort can only end this session's own read
+                    finish_read_session(session, signal_reason(session.signal));
+                };
+                read_sessions.push(session);
+                // attach right away so an abort before the pushed frame is
+                // created still settles the promise; released on finish
+                options.signal.addEventListener('abort', session.on_abort);
+                self.push(function(string) {
+                    if (session.finished) {
+                        return;
+                    }
+                    session.succeeded = true;
+                    session.value = string;
+                    // pop the frame and stabilise the predecessor before the
+                    // success callback can start the next read()
+                    finish_read_session(session);
                 }, {
                     name: 'read',
                     history: false,
                     prompt: message || '',
                     onStart: function() {
-                        options.signal.addEventListener('abort', abort_handler);
+                        session.frame = interpreters.top();
+                        if (typeof options.mask !== 'undefined') {
+                            self.set_mask(options.mask === true ?
+                                         settings.maskChar : options.mask);
+                        }
+                        if (session.finished) {
+                            if (destroying) {
+                                // destroy() already settled this session; the
+                                // teardown discards the stack and command line
+                                return;
+                            }
+                            // aborted before the frame was created: remove the
+                            // just pushed frame without touching anything else
+                            self.pop();
+                        }
                     },
                     keymap: {
                         'CTRL+D': function() {
-                            self.abort();
+                            if (session.finished) {
+                                return false;
+                            }
+                            var controller = find_abort_controller(options.signal);
+                            if (controller) {
+                                // owned signal (self.signal()/timeout()):
+                                // abort it so every listener reacts, the
+                                // abort listener finishes this read
+                                if (!controller.signal.aborted) {
+                                    controller.abort(abort_error());
+                                }
+                            } else {
+                                // external signal we don't own: cancel only
+                                // this read with a plain AbortError
+                                finish_read_session(session, abort_error());
+                            }
                             return false;
                         }
                     }
                 });
-                function reject(value) {
-                    defer.reject(value);
-                    if (is_function(options.cancel)) {
-                        options.cancel();
-                    }
-                }
-                function exit() {
-                    self.pop();
-                    if (settings.history) {
-                        command_line.history().enable();
-                    }
-                }
-                function abort_handler() {
-                    exit();
-                    reject(options.signal.reason);
-                }
-                if (settings.history) {
-                    command_line.history().disable();
-                }
                 if (is_function(options.onReady)) {
                     options.onReady.call(self);
                 }
@@ -12352,6 +12508,10 @@
                             display_exception(e, 'onExit');
                         }
                     }
+                    // the frame is gone and prompt, mask and history of the
+                    // surviving predecessor are restored; if it belonged to a
+                    // read() settle that session as cancelled exactly once
+                    notify_frame_popped(current);
                 }
                 return self;
             },
@@ -12440,12 +12600,16 @@
             reset: function() {
                 when_ready(function ready() {
                     self.clear();
+                    var removed = [];
                     while (interpreters.size() > 1) {
-                        interpreters.pop();
+                        removed.push(interpreters.pop());
                     }
                     prepare_top_interpreter();
                     show_greetings();
                     initialize();
+                    // cancel any read() whose frame reset() removed so no
+                    // waiting session is left dangling
+                    removed.forEach(notify_frame_popped);
                 });
                 return self;
             },
@@ -12476,6 +12640,10 @@
             // -------------------------------------------------------------
             destroy: function() {
                 when_ready(function ready() {
+                    destroying = true;
+                    // reject every read() that is still waiting, without
+                    // touching interpreters of other terminals
+                    destroy_read_sessions();
                     command_line.destroy().remove();
                     self.resizer('unbind');
                     self.touch_scroll('unbind');
