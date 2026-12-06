@@ -454,6 +454,63 @@ accessibleAutocomplete.enhanceSelectElement({
 
 Any null options will also be filtered out of the options used to populate the `source` of the autocomplete element. To preserve options with no value in the autocomplete, then pass a `preserveNullOptions` flag of `true` to `enhanceSelectElement`.
 
+### Multiple selection (`<select multiple>`)
+
+When the enhanced `<select>` has the `multiple` attribute, `enhanceSelectElement` automatically switches the same `Autocomplete` component into multi-select mode — it does not render a separate widget. The search box remains a query field; confirmed choices are rendered as removable chips above the search box, while the original `<select multiple>` stays the single form field and keeps its `name`, options and `required` state.
+
+```html
+<form id="office-form" method="post" action="/apply">
+  <label for="offices">选择办公点（可多选）</label>
+  <select id="offices" name="office" multiple required>
+    <option value="sh-office">上海</option>
+    <option value="sh-home" selected>上海</option>
+    <option value="bj-office">北京</option>
+    <option value="gz-old" disabled>广州（已停用）</option>
+    <optgroup label="华东大区" disabled>
+      <option value="hz-office">杭州</option>
+      <option value="nj-home" selected>南京</option>
+    </optgroup>
+  </select>
+  <button type="submit">提交</button>
+  <button type="reset">重置</button>
+</form>
+
+<script type="module">
+  import accessibleAutocomplete from './src/wrapper.js'
+
+  accessibleAutocomplete.enhanceSelectElement({
+    selectElement: document.querySelector('#offices'),
+    // Optional positive integer cap. It only blocks *adding* beyond the cap;
+    // removing chips (or Backspace) still works. A readable status message is
+    // shown when a confirmation would exceed the limit.
+    maxSelected: 5,
+    // In multiple mode onConfirm receives a fresh array of the selected
+    // option VALUES in native <option> order. It is called only after the
+    // native select has been updated and one bubbling `input` and one
+    // bubbling `change` event have been dispatched on the select, so a
+    // business callback reading FormData already sees the new state.
+    onConfirm: (values) => {
+      console.log(values) // e.g. ['sh-office', 'sh-home', 'nj-home']
+    }
+  })
+</script>
+```
+
+Key behaviour:
+
+- **Identity is the native option, never the display text.** Two options labelled `上海` with values `sh-office` and `sh-home` are distinct candidates: both can be selected and removed individually. Candidates always follow native `option` order; there is no deduplication by label and no reverse lookup of the first matching text.
+- **The query is only a query.** Typing never writes to the select's value and the search input is never submitted under the select's `name` (the adapter forces its name to `''`), so `FormData` only ever contains the real option values, repeated per selected option in native order.
+- **Confirming** with click, Enter (after arrow-key navigation) or the highlighted candidate adds the option once; confirming an already-selected option is a no-op that fires no events and no `onConfirm`. After a confirmation the query is cleared and focus stays in the search box so the user can keep selecting. Enter on the search box never triggers implicit form submission.
+- **Removing** a chip uses its keyboard-operable remove button (focus returns to the search box). With an empty query, Backspace removes the last *removable* chip; with a non-empty query Backspace only edits the query.
+- **Disabled options and options inside a disabled `<optgroup>` cannot be newly added** (they are skipped by arrow navigation and blocked on activation). A disabled option that was selected in the original markup is still shown as a locked chip but has no remove control and cannot be removed.
+- **Blur never confirms.** Clicking away or tabbing out leaves any typed-but-unconfirmed text as plain search text; it is not promoted to a selection.
+- **Status announcements** are split into two channels: the debounced candidate-results region reports the number of matches and the highlighted candidate, and an immediate live region reports add/remove/limit/duplicate results. Already-selected chips are never described as the current query. Override the wording with `tMultipleSelected(entry)`, `tMultipleRemoved(entry)`, `tMultipleAlreadySelected(entry)`, `tMultipleLimit(max)`, `tMultipleRequired()` and `tMultipleRemoveLabel(entry)`.
+- **Required validation follows the confirmed set**, not the query text: the search input mirrors the select's `required` constraint through `setCustomValidity` (so text typed but not confirmed keeps the form invalid), and form validation failure routes focus to the search box. The hidden native select retains `required` and its selected state.
+- **Reset:** when the form's `reset` default action completes, the chips are rebuilt from each option's live `defaultSelected`, the query is cleared and the constraint is recomputed (a mount-time copy is not reused). A reset whose event is `preventDefault` leaves everything unchanged. Reset never dispatches `input`/`change` and never calls `onConfirm`.
+- `maxSelected` can also be declared declaratively with `data-max-selected="5"` on the `<select>`; the option value takes precedence.
+
+A runnable example of the same source under the workspace's Node DOM harness is at [`examples/multiple-select.example.mjs`](examples/multiple-select.example.mjs) (`node examples/multiple-select.example.mjs`), and a browser-style markup example is at [`examples/multiple-select.html`](examples/multiple-select.html). The behaviour is covered by `test/multiple-select.test.mjs` (`node support/run-target.mjs`).
+
 ## Analytics and tracking
 
 The following events get triggered on the input element during the life cycle of the autocomplete:

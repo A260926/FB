@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>accessible-autocomplete · select[multiple] 多选示例</title>
+  <!--
+    样式来自组件自带的 src/autocomplete.css（使用构建产物时为
+    dist/accessible-autocomplete.min.css）。
+  -->
+  <link rel="stylesheet" href="../src/autocomplete.css">
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #0b0c0c; }
+    label { display: block; font-weight: 700; margin-bottom: .5rem; }
+    pre { background: #f3f2f1; padding: 1rem; overflow-x: auto; }
+    #output { margin-top: 1rem; font-family: ui-monospace, monospace; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>申请表 · 多选办公点</h1>
+  <p>
+    原生 <code>&lt;select multiple&gt;</code> 仍是唯一的表单字段：
+    搜索框只负责查询，已确认的选项显示为可移除的条目，
+    提交时 FormData 按原生 option 顺序携带真实 <code>value</code>。
+  </p>
+
+  <form id="office-form" method="post" action="/apply">
+    <label for="offices">选择申请办公点（可多选）</label>
+
+    <!--
+      注意：两个 option 的显示文字都是“上海”，但 value 不同，
+      它们是两个不同候选，可以同时选择、分别移除。
+      禁用的 option 以及 disabled optgroup 中的项不能新增；
+      原本选中的禁用项仍会显示，但没有移除按钮。
+    -->
+    <select id="offices" name="office" multiple required>
+      <option value="sh-office">上海</option>
+      <option value="sh-home" selected>上海</option>
+      <option value="bj-office">北京</option>
+      <option value="gz-old" disabled>广州（已停用）</option>
+      <optgroup label="华东大区" disabled>
+        <option value="hz-office">杭州</option>
+        <option value="nj-home" selected>南京</option>
+      </optgroup>
+      <option value="cd-office">成都</option>
+    </select>
+
+    <p>
+      <button type="submit">提交申请</button>
+      <button type="reset">重置</button>
+    </p>
+  </form>
+
+  <h2>实际提交的字段</h2>
+  <pre id="output">（提交后在此显示 FormData）</pre>
+
+  <!--
+    使用构建产物时引入 UMD 包：
+      <script src="../dist/accessible-autocomplete.min.js"></script>
+    本仓库的 Node 测试/示例通过 support/register.mjs 现场编译 JSX，
+    并由 support/dom.mjs 提供 jsdom 与固定版本 Preact，
+    可运行 `node examples/multiple-select.example.mjs` 查看等价流程。
+  -->
+  <script src="../dist/accessible-autocomplete.min.js"></script>
+  <script>
+    const form = document.querySelector('#office-form')
+    const output = document.querySelector('#output')
+
+    window.accessibleAutocomplete.enhanceSelectElement({
+      selectElement: document.querySelector('#offices'),
+      // 可选：最多新增 5 项；只限制新增，不阻止移除。
+      maxSelected: 5,
+      // 多选模式下 onConfirm 收到独立的已选 value 数组（原生 option 顺序）。
+      // 此时原生 select 已更新，且 input/change 冒泡事件已派发。
+      onConfirm: (values) => {
+        console.log('confirmed values:', values)
+      }
+    })
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault() // 示例：不真正跳转
+      output.textContent = [...new FormData(form).entries()]
+        .map(([name, value]) => `${name}=${value}`)
+        .join('\n')
+    })
+  </script>
+</body>
+</html>

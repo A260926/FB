@@ -65,7 +65,9 @@ export default class Status extends Component {
       tNoResults,
       tSelectedOption,
       tResults,
-      className
+      className,
+      actionMessage,
+      actionSeq
     } = this.props
     const { bump, debounced, silenced } = this.state
 
@@ -118,6 +120,21 @@ export default class Status extends Component {
           aria-live='polite'
         >
           {(!silenced && debounced && !bump) ? content : ''}
+        </div>
+        {/*
+          Multi-select add/remove/limit feedback is announced immediately and
+          independently of the debounced candidate-results region above, so a
+          selection or removal is never conflated with the current query.
+          The key forces a fresh live node for repeated messages.
+        */}
+        <div
+          id={id + '__status--action'}
+          key={actionSeq || 0}
+          role='status'
+          aria-atomic='true'
+          aria-live='polite'
+        >
+          {actionMessage || ''}
         </div>
       </div>
     )

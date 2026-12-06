@@ -1,0 +1,159 @@
+TAP version 13
+# Subtest: option-identity
+    # Subtest: same label with different values are distinct options and initial disabled selection is locked
+    ok 1 - same label with different values are distinct options and initial disabled selection is locked
+      ---
+      duration_ms: 13.619084
+      type: 'test'
+      ...
+    # Subtest: search returns both same-labelled candidates in native order with real values
+    ok 2 - search returns both same-labelled candidates in native order with real values
+      ---
+      duration_ms: 1513.204833
+      type: 'test'
+      ...
+    # Subtest: confirming the second same-labelled row does not reverse-lookup the first text match
+    ok 3 - confirming the second same-labelled row does not reverse-lookup the first text match
+      ---
+      duration_ms: 41.491459
+      type: 'test'
+      ...
+    # Subtest: disabled options and options inside a disabled optgroup cannot be added
+    ok 4 - disabled options and options inside a disabled optgroup cannot be added
+      ---
+      duration_ms: 21.330042
+      type: 'test'
+      ...
+    1..4
+ok 1 - option-identity
+  ---
+  duration_ms: 1591.051083
+  type: 'test'
+  ...
+# Subtest: keyboard-selection
+    # Subtest: continuous arrow + Enter selection keeps focus in the search box and clears the query
+    ok 1 - continuous arrow + Enter selection keeps focus in the search box and clears the query
+      ---
+      duration_ms: 23.431709
+      type: 'test'
+      ...
+    # Subtest: Enter on the search field never submits the form
+    ok 2 - Enter on the search field never submits the form
+      ---
+      duration_ms: 10.0365
+      type: 'test'
+      ...
+    # Subtest: blur never promotes unconfirmed query text into a selection
+    ok 3 - blur never promotes unconfirmed query text into a selection
+      ---
+      duration_ms: 10.664083
+      type: 'test'
+      ...
+    # Subtest: maxSelected blocks new additions with a readable prompt but allows removal and re-add
+    ok 4 - maxSelected blocks new additions with a readable prompt but allows removal and re-add
+      ---
+      duration_ms: 39.6025
+      type: 'test'
+      ...
+    # Subtest: Backspace with a non-empty query only edits the query and never removes chips
+    ok 5 - Backspace with a non-empty query only edits the query and never removes chips
+      ---
+      duration_ms: 15.544291
+      type: 'test'
+      ...
+    # Subtest: chip remove buttons are keyboard operable and return focus to the search box
+    ok 6 - chip remove buttons are keyboard operable and return focus to the search box
+      ---
+      duration_ms: 23.059167
+      type: 'test'
+      ...
+    # Subtest: arrow navigation skips disabled candidates
+    ok 7 - arrow navigation skips disabled candidates
+      ---
+      duration_ms: 15.442958
+      type: 'test'
+      ...
+    1..7
+ok 2 - keyboard-selection
+  ---
+  duration_ms: 138.87275
+  type: 'test'
+  ...
+# Subtest: native-form
+    # Subtest: FormData always carries real values in native option order with no extra query parameter
+    ok 1 - FormData always carries real values in native option order with no extra query parameter
+      ---
+      duration_ms: 11.609167
+      type: 'test'
+      ...
+    # Subtest: real add/remove updates the select first, then one input and one change, then onConfirm with fresh values
+    ok 2 - real add/remove updates the select first, then one input and one change, then onConfirm with fresh values
+      ---
+      duration_ms: 12.73125
+      type: 'test'
+      ...
+    # Subtest: required is driven by the confirmed set: typed-but-unconfirmed query stays invalid and validation focuses the search box
+    ok 3 - required is driven by the confirmed set: typed-but-unconfirmed query stays invalid and validation focuses the search box
+      ---
+      duration_ms: 10.927125
+      type: 'test'
+      ...
+    # Subtest: form reset restores each option.defaultSelected, clears query and recomputes constraints without events or onConfirm
+    ok 4 - form reset restores each option.defaultSelected, clears query and recomputes constraints without events or onConfirm
+      ---
+      duration_ms: 41.831875
+      type: 'test'
+      ...
+    # Subtest: reset re-reads defaultSelected at reset time rather than a mount-time copy
+    ok 5 - reset re-reads defaultSelected at reset time rather than a mount-time copy
+      ---
+      duration_ms: 34.735959
+      type: 'test'
+      ...
+    # Subtest: prevented reset keeps the current selection, chips and query untouched
+    ok 6 - prevented reset keeps the current selection, chips and query untouched
+      ---
+      duration_ms: 39.456666
+      type: 'test'
+      ...
+    # Subtest: data-max-selected attribute also caps additions
+    ok 7 - data-max-selected attribute also caps additions
+      ---
+      duration_ms: 15.613625
+      type: 'test'
+      ...
+    1..7
+ok 3 - native-form
+  ---
+  duration_ms: 167.967625
+  type: 'test'
+  ...
+# Subtest: single-select
+    # Subtest: single select enhancement keeps the original index/text behaviour and submits the value
+    ok 1 - single select enhancement keeps the original index/text behaviour and submits the value
+      ---
+      duration_ms: 11.881417
+      type: 'test'
+      ...
+    # Subtest: direct source array usage is unchanged and confirms the raw value
+    ok 2 - direct source array usage is unchanged and confirms the raw value
+      ---
+      duration_ms: 11.429958
+      type: 'test'
+      ...
+    1..2
+ok 4 - single-select
+  ---
+  duration_ms: 23.7005
+  type: 'test'
+  ...
+# __CONTENT_ASSERTIONS__ 190
+1..4
+# tests 24
+# suites 0
+# pass 24
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2302.83325
