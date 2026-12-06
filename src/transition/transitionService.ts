@@ -20,9 +20,10 @@ import { ViewService } from '../view/view';
 import { UIRouter } from '../router';
 import { registerAddCoreResolvables, treeChangesCleanup } from '../hooks/coreResolvables';
 import { registerRedirectToHook } from '../hooks/redirectTo';
-import { registerOnExitHook, registerOnRetainHook, registerOnEnterHook } from '../hooks/onEnterExitRetain';
+import { registerOnExitHook, registerOnRetainHook, registerOnEnterHook, registerOnInactivateHook, registerOnReactivateHook } from '../hooks/onEnterExitRetain';
 import { registerEagerResolvePath, registerLazyResolveState, registerResolveRemaining } from '../hooks/resolve';
 import { registerLoadEnteringViews, registerActivateViews } from '../hooks/views';
+import { registerKeepAlivePlanHook } from '../hooks/keepAlive';
 import { registerUpdateGlobalState } from '../hooks/updateGlobals';
 import { registerUpdateUrl } from '../hooks/url';
 import { registerLazyLoadHook } from '../hooks/lazyLoad';
@@ -144,6 +145,9 @@ export class TransitionService implements IHookRegistry, Disposable {
     onExit: Function;
     onRetain: Function;
     onEnter: Function;
+    onInactivate: Function;
+    onReactivate: Function;
+    keepAlive: Function;
     eagerResolve: Function;
     lazyResolve: Function;
     resolveAll: Function;
@@ -222,6 +226,14 @@ export class TransitionService implements IHookRegistry, Disposable {
     return;
   }
   /** @inheritdoc */
+  onInactivate(criteria: HookMatchCriteria, callback: TransitionStateHookFn, options?: HookRegOptions): Function {
+    return;
+  }
+  /** @inheritdoc */
+  onReactivate(criteria: HookMatchCriteria, callback: TransitionStateHookFn, options?: HookRegOptions): Function {
+    return;
+  }
+  /** @inheritdoc */
   onFinish(criteria: HookMatchCriteria, callback: TransitionHookFn, options?: HookRegOptions): Function {
     return;
   }
@@ -288,6 +300,10 @@ export class TransitionService implements IHookRegistry, Disposable {
     this._defineEvent('onExit', Phase.RUN, 100, paths.exiting, REVERSE_SORT);
     this._defineEvent('onRetain', Phase.RUN, 200, paths.retained);
     this._defineEvent('onEnter', Phase.RUN, 300, paths.entering);
+    // Keep-alive hooks run alongside exit/enter.  Inactivation is child-first (reverse sort);
+    // reactivation is parent-first (normal sort).
+    this._defineEvent('onInactivate', Phase.RUN, 150, paths.suspended, REVERSE_SORT);
+    this._defineEvent('onReactivate', Phase.RUN, 350, paths.reactivated);
     this._defineEvent('onFinish', Phase.RUN, 400, paths.to);
 
     this._defineEvent(
@@ -321,6 +337,8 @@ export class TransitionService implements IHookRegistry, Disposable {
     this._definePathType('exiting', STATE);
     this._definePathType('retained', STATE);
     this._definePathType('entering', STATE);
+    this._definePathType('suspended', STATE);
+    this._definePathType('reactivated', STATE);
   }
 
   /** @internal */
@@ -404,6 +422,11 @@ export class TransitionService implements IHookRegistry, Disposable {
     fns.onExit = registerOnExitHook(this);
     fns.onRetain = registerOnRetainHook(this);
     fns.onEnter = registerOnEnterHook(this);
+
+    // Wire up keep-alive state hooks
+    fns.onInactivate = registerOnInactivateHook(this);
+    fns.onReactivate = registerOnReactivateHook(this);
+    fns.keepAlive = registerKeepAlivePlanHook(this);
 
     // Wire up Resolve hooks
     fns.eagerResolve = registerEagerResolvePath(this);

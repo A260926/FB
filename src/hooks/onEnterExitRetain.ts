@@ -56,3 +56,29 @@ export const registerOnRetainHook = (transitionService: TransitionService) =>
 const onEnterHook: TransitionStateHookFn = makeEnterExitRetainHook('onEnter');
 export const registerOnEnterHook = (transitionService: TransitionService) =>
   transitionService.onEnter({ entering: (state) => !!state.onEnter }, onEnterHook);
+
+/**
+ * The [[TransitionStateHookFn]] for onInactivate
+ *
+ * When a state is being suspended (left for an unrelated branch), the state's .onInactivate function is invoked.
+ *
+ * Registered using `transitionService.onInactivate({ suspended: (state) => !!state.onInactivate }, onInactivateHook);`
+ *
+ * See: [[IHookRegistry.onInactivate]] and [[StateDeclaration.keepAlive]]
+ */
+const onInactivateHook: TransitionStateHookFn = makeEnterExitRetainHook('onInactivate');
+export const registerOnInactivateHook = (transitionService: TransitionService) =>
+  transitionService.onInactivate({ suspended: (state) => !!state.onInactivate }, onInactivateHook);
+
+/**
+ * The [[TransitionStateHookFn]] for onReactivate
+ *
+ * When a suspended keep-alive branch is targeted again, the state's .onReactivate function is invoked.
+ *
+ * Registered using `transitionService.onReactivate({ reactivated: (state) => !!state.onReactivate }, onReactivateHook);`
+ *
+ * See: [[IHookRegistry.onReactivate]] and [[StateDeclaration.keepAlive]]
+ */
+const onReactivateHook: TransitionStateHookFn = makeEnterExitRetainHook('onReactivate');
+export const registerOnReactivateHook = (transitionService: TransitionService) =>
+  transitionService.onReactivate({ reactivated: (state) => !!state.onReactivate }, onReactivateHook);

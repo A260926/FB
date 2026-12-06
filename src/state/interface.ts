@@ -666,6 +666,50 @@ export interface StateDeclaration {
   lazyLoad?: (transition: Transition, state: StateDeclaration) => Promise<LazyLoadResult>;
 
   /**
+   * Enables keep-alive behavior for the state and its currently active descendants.
+   *
+   * When a state declared with `keepAlive: true` is left for an unrelated branch of the state
+   * tree (for example, a sibling workspace), the active path segment (this state through its
+   * deepest active descendant) is *suspended* instead of exited.
+   *
+   * - The state's `onInactivate` hook is invoked (child states first, parent states last).
+   *   `onExit` is **not** invoked.
+   * - The path segment's [[Resolvable]] data and [[ViewConfig]] objects are retained.
+   *
+   * When a later transition targets the same branch again (using the same state), the suspended
+   * path is reused:
+   *
+   * - The previously fetched resolves are not re-fetched and the same [[ViewConfig]] objects are
+   *   reused (their `load` is not called again).
+   * - The state's `onReactivate` hook is invoked (parent states first, child states last).
+   *   `onEnter` is not invoked.
+   *
+   * Dynamic parameters are updated in place (following the normal `dynamic` semantics); a branch
+   * is never rebuilt just because a dynamic parameter value changed.  If a non-dynamic parameter
+   * of the branch (or of one of its ancestors) changes, or an ancestor is reloaded, the suspended
+   * branch is truly exited (its `onExit` hooks run, children before parents).
+   *
+   * The suspended data is scoped to a single [[UIRouter]] instance.
+   */
+  keepAlive?: boolean;
+
+  /**
+   * A Transition Hook called when the state's keep-alive branch is suspended.
+   *
+   * The branch root and all its currently active descendants are inactivated (children before
+   * parents), but are not exited.  See [[StateDeclaration.keepAlive]].
+   */
+  onInactivate?: TransitionStateHookFn;
+
+  /**
+   * A Transition Hook called when the state's keep-alive branch is reactivated.
+   *
+   * The branch root and all its kept descendants are reactivated (parents before children),
+   * reusing their existing resolves and view configs.  See [[StateDeclaration.keepAlive]].
+   */
+  onReactivate?: TransitionStateHookFn;
+
+  /**
    * Marks all the state's parameters as `dynamic`.
    *
    * All parameters on the state will use this value for `dynamic` as a default.

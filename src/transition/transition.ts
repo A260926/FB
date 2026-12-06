@@ -119,6 +119,14 @@ export class Transition implements IHookRegistry {
     return;
   }
   /** @inheritdoc */
+  onInactivate(criteria: HookMatchCriteria, callback: TransitionStateHookFn, options?: HookRegOptions): Function {
+    return;
+  }
+  /** @inheritdoc */
+  onReactivate(criteria: HookMatchCriteria, callback: TransitionStateHookFn, options?: HookRegOptions): Function {
+    return;
+  }
+  /** @inheritdoc */
   onFinish(criteria: HookMatchCriteria, callback: TransitionHookFn, options?: HookRegOptions): Function {
     return;
   }
@@ -172,7 +180,7 @@ export class Transition implements IHookRegistry {
     this._options = extend({ current: val(this) }, targetState.options());
     this.$id = router.transitionService._transitionCount++;
     const toPath = PathUtils.buildToPath(fromPath, targetState);
-    this._treeChanges = PathUtils.treeChanges(fromPath, toPath, this._options.reloadState);
+    this._treeChanges = PathUtils.treeChanges(fromPath, toPath, this._options.reloadState, router.keepAliveService);
     this.createTransitionHookRegFns();
 
     const onCreateHooks = this._hookBuilder.buildHooksForPhase(TransitionHookPhase.CREATE);
@@ -182,6 +190,8 @@ export class Transition implements IHookRegistry {
   }
 
   private applyViewConfigs(router: UIRouter) {
+    // Only entering states need new ViewConfigs; retained/restored nodes keep the configs created on their
+    // original transition.  (A restored keep-alive branch must not have its ViewConfig objects recreated.)
     const enteringStates = this._treeChanges.entering.map((node) => node.state);
     PathUtils.applyViewConfigs(router.transitionService.$view, this._treeChanges.to, enteringStates);
   }
@@ -419,7 +429,19 @@ export class Transition implements IHookRegistry {
    */
   injector(state?: StateOrName, pathName = 'to'): UIInjector {
     let path: PathNode[] = this._treeChanges[pathName];
-    if (state) path = PathUtils.subPath(path, (node) => node.state === state || node.state.name === state);
+    if (state) {
+      const predicate = (node: PathNode) =>
+        node.state === state || node.state.self === state || node.state.name === state;
+      const subPath = PathUtils.subPath(path, predicate);
+      if (subPath) {
+        path = subPath;
+      } else {
+        // The state may not be part of the requested path (e.g. an onInactivate hook reads resolves from the
+        // suspended branch which is only present in the "from" path).  Fall back to the "from" path.
+        const fromSubPath = PathUtils.subPath(this._treeChanges.from, predicate);
+        if (fromSubPath) path = fromSubPath;
+      }
+    }
     return new ResolveContext(path).injector();
   }
 
@@ -585,6 +607,37 @@ export class Transition implements IHookRegistry {
    */
   retained(): StateDeclaration[] {
     return map(this._treeChanges.retained, prop('state')).map(stateSelf);
+  }
+
+  /**
+   * Gets the states being suspended (kept alive) by this transition.
+   *
+   * A suspended state was previously active (in a `keepAlive: true` branch) but is being left for a different
+   * branch.  It is not exited; its resolves and view configs are retained for a later reactivation.
+   *
+   * @returns an array of states that will be suspended during this transition.
+   */
+  suspended(): StateDeclaration[] {
+    return map(this._treeChanges.suspended, prop('state')).map(stateSelf);
+  }
+
+  /**
+   * Gets the keep-alive branch states being reactivated by this transition.
+   *
+   * @returns an array of branch root states whose suspended resolves and view configs are being reused.
+   */
+  reactivated(): StateDeclaration[] {
+    return map(this._treeChanges.reactivated, prop('state')).map(stateSelf);
+  }
+
+  /** @internal True if this transition suspends at least one keep-alive branch */
+  _suspendsKeepAlive(): boolean {
+    return !!(this._treeChanges.suspended && this._treeChanges.suspended.length);
+  }
+
+  /** @internal True if this transition reactivates at least one keep-alive branch */
+  _reactivatesKeepAlive(): boolean {
+    return !!(this._treeChanges.reactivated && this._treeChanges.reactivated.length);
   }
 
   /**

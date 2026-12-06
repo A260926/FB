@@ -4,6 +4,7 @@ import { TransitionService } from './transition/transitionService';
 import { ViewService } from './view/view';
 import { StateRegistry } from './state/stateRegistry';
 import { StateService } from './state/stateService';
+import { KeepAliveService } from './state/keepAlive';
 import { UIRouterGlobals } from './globals';
 import { UIRouterPlugin, Disposable } from './interface';
 import { values, removeFrom } from './common/common';
@@ -68,6 +69,14 @@ export class UIRouter {
   /** Provides services related to states */
   stateService = new StateService(this);
 
+  /**
+   * Per-router storage for suspended keep-alive branches
+   *
+   * See [[StateDeclaration.keepAlive]]
+   * @internal
+   */
+  keepAliveService = new KeepAliveService();
+
   /** @internal plugin instances are registered here */
   private _plugins: { [key: string]: UIRouterPlugin } = {};
 
@@ -120,6 +129,7 @@ export class UIRouter {
     this.disposable(this.globals);
     this.disposable(this.stateService);
     this.disposable(this.stateRegistry);
+    this.disposable(this.keepAliveService);
     this.disposable(this.transitionService);
     this.disposable(this.urlService);
     this.disposable(locationService);

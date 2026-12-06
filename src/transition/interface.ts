@@ -6,6 +6,7 @@ import { StateObject } from '../state/stateObject';
 import { PathNode } from '../path/pathNode';
 import { TargetState } from '../state/targetState';
 import { RegisteredHook } from './hookRegistry';
+import { KeepAlivePlan } from '../state/keepAlive';
 
 /**
  * The TransitionOptions object can be used to change the behavior of a transition.
@@ -128,7 +129,7 @@ export interface TransitionHookOptions {
  */
 export interface TreeChanges {
   /** @nodoc */
-  [key: string]: PathNode[] | undefined;
+  [key: string]: PathNode[] | KeepAlivePlan | undefined;
 
   /** The path of nodes in the state tree that the transition is coming *from* */
   from: PathNode[];
@@ -175,6 +176,36 @@ export interface TreeChanges {
    * `exiting` and `entering` paths.
    */
   entering: PathNode[];
+
+  /**
+   * The path of active nodes that are being suspended by this transition.
+   *
+   * These nodes belong to a `keepAlive: true` branch which is no longer targeted by the transition.
+   * Their `onInactivate` hooks are invoked (children before parents), but `onExit` is not.
+   * Their resolves and view configs are retained and reused if the branch is later reactivated.
+   *
+   * See [[StateDeclaration.keepAlive]]
+   */
+  suspended: PathNode[];
+
+  /**
+   * The nodes of the keep-alive branches being reactivated by this transition.
+   *
+   * Each node belongs to a suspended branch whose stored node data (resolves and view configs) are being reused.
+   * `onReactivate` hooks are invoked (parents before children); `onEnter`/resolve/view load are not repeated.
+   *
+   * See [[StateDeclaration.keepAlive]]
+   */
+  reactivated: PathNode[];
+
+  /**
+   * The staged changes this transition makes to the router's suspended-branch registry.
+   *
+   * The plan is committed only when the transition succeeds, so a transition that is blocked
+   * (`onBefore` returning false) or whose resolve fails cannot destroy a previously suspended branch.
+   * @internal
+   */
+  keepAlivePlan?: KeepAlivePlan;
 }
 
 export type IHookRegistration = (
@@ -540,6 +571,60 @@ export interface IHookRegistry {
   onEnter(matchCriteria: HookMatchCriteria, callback: TransitionStateHookFn, options?: HookRegOptions): Function;
 
   /**
+   * Registers a [[TransitionStateHookFn]], called when a specific keep-alive state is suspended.
+   *
+   * A state is inactivated when the transition leaves a `keepAlive: true` branch for a different branch.
+   * The state (and its active descendants) are suspended instead of exited.
+   * States are inactivated children before parents.
+   *
+   * ### Return value
+   *
+   * The hook's return value can be used to pause, cancel, or redirect the current Transition.
+   * See [[HookResult]] for more information.
+   *
+   * ### Inside a state declaration
+   *
+   * Instead of registering `onInactivate` hooks using the [[TransitionService]], you may define an `onInactivate`
+   * hook directly on a state declaration (see: [[StateDeclaration.onInactivate]]).
+   *
+   * @param matchCriteria defines which Transitions the Hook should be invoked for.
+   * @param callback the hook function which will be invoked.
+   * @returns a function which deregisters the hook.
+   */
+  onInactivate(
+    matchCriteria: HookMatchCriteria,
+    callback: TransitionStateHookFn,
+    options?: HookRegOptions
+  ): Function;
+
+  /**
+   * Registers a [[TransitionStateHookFn]], called when a specific keep-alive state is reactivated.
+   *
+   * A state is reactivated when a transition targets the same `keepAlive: true` branch again, reusing the
+   * previously suspended resolves and view configs.
+   * States are reactivated parents before children.
+   *
+   * ### Return value
+   *
+   * The hook's return value can be used to pause, cancel, or redirect the current Transition.
+   * See [[HookResult]] for more information.
+   *
+   * ### Inside a state declaration
+   *
+   * Instead of registering `onReactivate` hooks using the [[TransitionService]], you may define an `onReactivate`
+   * hook directly on a state declaration (see: [[StateDeclaration.onReactivate]]).
+   *
+   * @param matchCriteria defines which Transitions the Hook should be invoked for.
+   * @param callback the hook function which will be invoked.
+   * @returns a function which deregisters the hook.
+   */
+  onReactivate(
+    matchCriteria: HookMatchCriteria,
+    callback: TransitionStateHookFn,
+    options?: HookRegOptions
+  ): Function;
+
+  /**
    * Registers a [[TransitionStateHookFn]], called when a specific state is retained/kept.
    *
    * Registers a lifecycle hook, which is invoked (during a transition) for
@@ -805,6 +890,10 @@ export interface HookMatchCriteria {
   retained?: HookMatchCriterion;
   /** A [[HookMatchCriterion]] to match any state that would be entering */
   entering?: HookMatchCriterion;
+  /** A [[HookMatchCriterion]] to match any state that would be suspended (keep-alive) */
+  suspended?: HookMatchCriterion;
+  /** A [[HookMatchCriterion]] to match any keep-alive branch root being reactivated */
+  reactivated?: HookMatchCriterion;
 }
 
 export interface IMatchingNodes {
@@ -815,6 +904,8 @@ export interface IMatchingNodes {
   exiting: PathNode[];
   retained: PathNode[];
   entering: PathNode[];
+  suspended: PathNode[];
+  reactivated: PathNode[];
 }
 
 /** @internal */

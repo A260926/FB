@@ -32,11 +32,15 @@ export const registerLoadEnteringViews = (transitionService: TransitionService) 
  * After a transition is complete, this hook deactivates the old views from the previous state,
  * and activates the new views from the destination state.
  *
+ * Suspended keep-alive branches have their views deactivated (they are not displayed), but their
+ * [[ViewConfig]] objects are retained.  Reactivated branches re-use the same ViewConfig objects
+ * (they are not re-created nor re-loaded by `loadEnteringViews`).
+ *
  * See [[ViewService]]
  */
 const activateViews: TransitionHookFn = (transition: Transition) => {
-  const enteringViews = transition.views('entering');
-  const exitingViews = transition.views('exiting');
+  const enteringViews = transition.views('entering').concat(transition.views('reactivated'));
+  const exitingViews = transition.views('exiting').concat(transition.views('suspended'));
   if (!enteringViews.length && !exitingViews.length) return;
 
   const $view: ViewService = transition.router.viewService;

@@ -27,7 +27,12 @@ const isTransition = inArray(TRANSITION_TOKENS);
 // This function removes resolves for '$transition$' and `Transition` from the treeChanges.
 // Do not use this on current transitions, only on old ones.
 export const treeChangesCleanup = (trans: Transition) => {
-  const nodes = values(trans.treeChanges()).reduce(unnestR, []).reduce(uniqR, []);
+  // Only consider the path arrays (not metadata such as the staged keep-alive plan)
+  const nodes = values(trans.treeChanges())
+    .filter(Array.isArray)
+    .reduce(unnestR, [])
+    .reduce(uniqR, [])
+    .filter((node: PathNode) => node && Array.isArray(node.resolvables));
 
   // If the resolvable is a Transition, return a new resolvable with null data
   const replaceTransitionWithNull = (r: Resolvable): Resolvable => {
