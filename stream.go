@@ -33,6 +33,11 @@ type Stream struct {
 	recvWindow uint32
 	sendWindow uint32
 
+	// sendWeight is the scheduling weight of the stream, read by the
+	// session send scheduler. It defaults to 1 so all streams share the
+	// connection equally.
+	sendWeight uint32
+
 	id      uint32
 	session *Session
 
@@ -71,6 +76,7 @@ func newStream(session *Session, id uint32, state streamState) *Stream {
 		id:           id,
 		session:      session,
 		state:        state,
+		sendWeight:   1,
 		controlHdr:   header(make([]byte, headerSize)),
 		controlErr:   make(chan error, 1),
 		sendHdr:      header(make([]byte, headerSize)),
@@ -94,6 +100,25 @@ func (s *Stream) Session() *Session {
 // StreamID returns the ID of this stream
 func (s *Stream) StreamID() uint32 {
 	return s.id
+}
+
+// SetSendWeight sets the scheduling weight of the stream, which determines
+// its share of the underlying connection relative to other streams while
+// both have data queued: a stream with weight W receives roughly W times
+// the throughput of a stream with weight 1. All streams default to a
+// weight of 1, giving them equal shares, and a zero weight is treated as
+// 1. It has no effect unless the session was configured with
+// EnableSendScheduler.
+func (s *Stream) SetSendWeight(weight uint32) {
+	if weight == 0 {
+		weight = 1
+	}
+	atomic.StoreUint32(&s.sendWeight, weight)
+}
+
+// SendWeight returns the scheduling weight of the stream.
+func (s *Stream) SendWeight() uint32 {
+	return atomic.LoadUint32(&s.sendWeight)
 }
 
 // Read is used to read from the stream. It is safe to call Write, Read, and/or
@@ -219,7 +244,7 @@ START:
 
 	// Send the header
 	s.sendHdr.encode(typeData, flags, s.id, max)
-	if err = s.session.waitForSendErr(s.sendHdr, body, s.sendErr); err != nil {
+	if err = s.session.waitForSendStream(s.sendHdr, body, s.sendErr, s, false); err != nil {
 		if errors.Is(err, ErrSessionShutdown) || errors.Is(err, ErrConnectionWriteTimeout) {
 			// Message left in ready queue, header re-use is unsafe.
 			s.sendHdr = header(make([]byte, headerSize))
@@ -321,7 +346,7 @@ func (s *Stream) sendClose() error {
 	flags := s.sendFlags()
 	flags |= flagFIN
 	s.controlHdr.encode(typeWindowUpdate, flags, s.id, 0)
-	if err := s.session.waitForSendErr(s.controlHdr, nil, s.controlErr); err != nil {
+	if err := s.session.waitForSendStream(s.controlHdr, nil, s.controlErr, s, true); err != nil {
 		if errors.Is(err, ErrSessionShutdown) || errors.Is(err, ErrConnectionWriteTimeout) {
 			// Message left in ready queue, header re-use is unsafe.
 			s.controlHdr = header(make([]byte, headerSize))
@@ -412,6 +437,9 @@ func (s *Stream) forceClose() {
 	s.state = streamClosed
 	s.stateLock.Unlock()
 	s.notifyWaiting()
+	// The stream is gone, so drop anything queued for it and release
+	// blocked writers right away.
+	s.session.purgeScheduledStream(s, ErrStreamClosed)
 }
 
 // processFlags is used to update the state of the stream
@@ -462,6 +490,9 @@ func (s *Stream) processFlags(flags uint16) error {
 		s.state = streamReset
 		closeStream = true
 		s.notifyWaiting()
+		// The peer is discarding our frames, so drop anything queued
+		// for this stream and release blocked writers right away.
+		s.session.purgeScheduledStream(s, ErrConnectionReset)
 	}
 	return nil
 }

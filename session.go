@@ -69,6 +69,11 @@ type Session struct {
 	// or to send a header out directly.
 	sendCh chan *sendReady
 
+	// scheduler is the weighted fair queue used to order outbound frames
+	// when Config.EnableSendScheduler is set. It is nil otherwise, in
+	// which case frames are sent in submission order.
+	scheduler *sendScheduler
+
 	// recvDoneCh is closed when recv() exits to avoid a race
 	// between stream registration and stream shutdown
 	recvDoneCh chan struct{}
@@ -89,6 +94,15 @@ type sendReady struct {
 	mu   sync.Mutex // Protects Body from unsafe reads.
 	Body []byte
 	Err  chan error
+
+	// stream is set for frames that must stay ordered with respect to a
+	// stream (data frames and FINs) and are therefore subject to the
+	// send scheduler. It is nil for session control frames.
+	stream *Stream
+
+	// isClose marks a FIN, which the scheduler orders after any data
+	// already queued for the same stream.
+	isClose bool
 }
 
 // newSession is used to construct a new session
@@ -117,6 +131,9 @@ func newSession(config *Config, conn io.ReadWriteCloser, client bool) *Session {
 		s.nextStreamID = 1
 	} else {
 		s.nextStreamID = 2
+	}
+	if config.EnableSendScheduler {
+		s.scheduler = newSendScheduler(config)
 	}
 	go s.recv()
 	go s.send()
@@ -391,6 +408,14 @@ func (s *Session) waitForSend(hdr header, body []byte) error {
 // potential shutdown. Since there's the expectation that sends can happen
 // in a timely manner, we enforce the connection write timeout here.
 func (s *Session) waitForSendErr(hdr header, body []byte, errCh chan error) error {
+	return s.waitForSendStream(hdr, body, errCh, nil, false)
+}
+
+// waitForSendStream is waitForSendErr that additionally classifies the
+// frame for the send scheduler: stream must be non-nil for frames that
+// have to stay ordered with respect to a stream's data (data frames and
+// FINs), and isClose marks a FIN.
+func (s *Session) waitForSendStream(hdr header, body []byte, errCh chan error, stream *Stream, isClose bool) error {
 	t := timerPool.Get()
 	timer := t.(*time.Timer)
 	timer.Reset(s.config.ConnectionWriteTimeout)
@@ -403,7 +428,7 @@ func (s *Session) waitForSendErr(hdr header, body []byte, errCh chan error) erro
 		timerPool.Put(t)
 	}()
 
-	ready := &sendReady{Hdr: hdr, Body: body, Err: errCh}
+	ready := &sendReady{Hdr: hdr, Body: body, Err: errCh, stream: stream, isClose: isClose}
 	select {
 	case s.sendCh <- ready:
 	case <-s.shutdownCh:
@@ -427,8 +452,10 @@ func (s *Session) waitForSendErr(hdr header, body []byte, errCh chan error) erro
 		if ready.Body == nil {
 			return // Body was already copied in `send`.
 		}
-		newBody := make([]byte, len(body))
-		copy(newBody, body)
+		// Only the remaining unsent body is copied: the send scheduler
+		// may already have fragmented and sent part of the buffer.
+		newBody := make([]byte, len(ready.Body))
+		copy(newBody, ready.Body)
 		ready.Body = newBody
 	}
 
@@ -479,6 +506,9 @@ func (s *Session) send() {
 
 func (s *Session) sendLoop() error {
 	defer close(s.sendDoneCh)
+	if s.scheduler != nil {
+		return s.sendLoopScheduled()
+	}
 	var bodyBuf bytes.Buffer
 	for {
 		bodyBuf.Reset()
@@ -526,6 +556,15 @@ func (s *Session) sendLoop() error {
 		case <-s.shutdownCh:
 			return nil
 		}
+	}
+}
+
+// purgeScheduledStream drops any frames queued by the send scheduler for
+// the given stream and releases their waiters with err. It is a no-op when
+// the send scheduler is disabled.
+func (s *Session) purgeScheduledStream(stream *Stream, err error) {
+	if s.scheduler != nil {
+		s.scheduler.purge(stream, err)
 	}
 }
 

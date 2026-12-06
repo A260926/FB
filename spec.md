@@ -138,3 +138,20 @@ provide an error code:
 * 0x0 Normal termination
 * 0x1 Protocol error
 * 0x2 Internal error
+
+# Implementation notes
+
+The framing above places no constraint on how a sender splits a
+stream's bytes into Data frames: a single large write may be emitted
+as many smaller Data frames, and frames belonging to different
+streams may be interleaved in any order, as long as the frames of
+each individual stream stay in order. Receivers must therefore not
+assume that frame boundaries correspond to write boundaries.
+
+This implementation optionally uses that freedom to schedule sends:
+with `EnableSendScheduler` set, large writes are fragmented and data
+frames of different streams are interleaved according to per-stream
+weights (weighted fair queueing by bytes), while control frames
+(window updates, pings, goaways, closes) may bypass queued data.
+This is entirely local to the sender; the wire format is unchanged
+and no negotiation with the peer is required.

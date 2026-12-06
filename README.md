@@ -19,6 +19,9 @@ Yamux features include:
   * Enables persistent connections over a load balancer
 * Efficient
   * Enables thousands of logical streams with low overhead
+* Optional weighted fair scheduling
+  * Per-stream send weights share the connection in proportion to weight
+  * Control frames bypass queued bulk data, keeping interactive streams responsive
 
 ## Documentation
 

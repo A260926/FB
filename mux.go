@@ -47,6 +47,36 @@ type Config struct {
 	// and send a RST to the remote side.
 	StreamCloseTimeout time.Duration
 
+	// EnableSendScheduler turns on weighted fair scheduling of data frames
+	// across streams. When enabled, each stream may be assigned a send
+	// weight (see Stream.SetSendWeight) and the session shares the
+	// underlying connection between streams in proportion to their
+	// weights, measured in bytes. Large writes are fragmented so that a
+	// single stream cannot monopolize the connection, and control frames
+	// (window updates, pings, goaways and stream closes) bypass queued
+	// data. When disabled, frames are written strictly in the order they
+	// are submitted. The wire format is identical either way, so a
+	// scheduled session interoperates with an unscheduled peer.
+	EnableSendScheduler bool
+
+	// SchedulerMaxFrameSize is the maximum payload carried by a single
+	// data frame when the send scheduler is enabled. Larger writes are
+	// split into multiple frames so that streams interleave on the
+	// connection. Defaults to 16KB when zero.
+	SchedulerMaxFrameSize uint32
+
+	// SchedulerMaxQueue bounds the number of frames of each class (data
+	// and control) that the send scheduler buffers waiting for the
+	// connection. Once the bound is reached, writers block until frames
+	// drain. Defaults to 64 when zero.
+	SchedulerMaxQueue int
+
+	// SchedulerMaxBytes bounds the total payload bytes the send scheduler
+	// buffers waiting for the connection. A frame larger than the limit
+	// is still accepted when the queue is empty so that large windows
+	// cannot deadlock. Defaults to 4MB when zero.
+	SchedulerMaxBytes uint32
+
 	// LogOutput is used to control the log destination. Either Logger or
 	// LogOutput can be set, not both.
 	LogOutput io.Writer
