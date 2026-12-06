@@ -13,6 +13,7 @@ Isomorphic async tools for Preact.
   - [Routing](#routing)
   - [Prerendering](#prerendering)
   - [Nested Routing](#nested-routing)
+  - [Focus Restoration](#focus-restoration)
   - [Non-JS Servers](#non-js-servers)
   - [API Docs](#api-docs)
     - [\<LocationProvider\>](#locationprovider)
@@ -145,6 +146,52 @@ It will not be used for any of the following:
   - `/movies`
   - `/movies/`
 
+## Focus Restoration
+
+Keyboard and screen-reader users benefit when focus follows navigation to the control they were using rather than being reset to `<body>`. The History API [`<LocationProvider>`](#locationprovider) can restore focus automatically, and the feature is **opt-in** via the `focusRestoration` prop — without it the router behaves exactly as before. The [Navigation API entry](#navigation-api-entry-docs) is not extended with this feature.
+
+Mark the interactive controls in your pages with a stable `data-iso-focus-key`, and mark the control a leaf page should receive on its first visit with `data-iso-focus-default`:
+
+```jsx
+import { LocationProvider, Router, Route } from 'preact-iso';
+
+const SearchPage = () => (
+	<section>
+		<h1>Search</h1>
+		{/* The default landing control for this leaf page */}
+		<input
+			data-iso-focus-key="search-query"
+			data-iso-focus-default
+			type="search"
+			aria-label="Search"
+		/>
+		<button type="submit" data-iso-focus-key="search-submit">
+			Search
+		</button>
+	</section>
+);
+
+const App = () => (
+	<LocationProvider focusRestoration>
+		<Router>
+			<Route path="/" component={HomePage} />
+			<Route path="/search" component={SearchPage} />
+		</Router>
+	</LocationProvider>
+);
+```
+
+The restoration rules are deliberately conservative:
+
+- **First mount** never moves focus.
+- After an intercepted link click or a `route()` call, focus is moved only once the **whole matched route branch** is actually displayed. Parent layouts render first while a nested or lazy leaf is still loading; the coordinator keeps waiting instead of focusing the layout or dropping focus on `<body>`. While a lazy page loads, the outgoing page stays mounted and remains operable.
+- **Back/forward** returns to the control that was focused when that specific history entry was last left. Memories are keyed by history entry (an opaque id stored in `history.state`), never by URL, so two visits to the same URL can each remember a different control. The records are kept in memory for the lifetime of that `<LocationProvider>` mount only.
+- **`replace`** does not add a history layer and never inherits the replaced page's focus; business fields already present in `history.state` are preserved.
+- Restoration searches only the **currently displayed leaf page**. If the remembered control has been removed, is hidden, `disabled`, or lives inside an `inert` region, the page's `data-iso-focus-default` is used instead. If no usable landing exists, focus stays where it is.
+- Focus is applied with `focus({ preventScroll: true })`, so restoration never changes the page's scroll position.
+- If the user actively moves focus while an automatic move is still waiting (for example while a lazy route loads), the automatic move yields to that interaction and is not replayed when the load finishes, on repeated renders, or after the Provider unmounts.
+- Same-page fragment links (`#section`) and links the router does not take over (modifier clicks, cross-origin links, other `target`s, `download`, or links outside `scope`) do not schedule an automatic focus move.
+
 ## Non-JS Servers
 
 For those using non-JS servers (e.g., PHP, Python, Ruby, etc.) to serve your Preact app, you may want to use our ["polyglot-utils"](./polyglot-utils), a collection of our route matching logic ported to various other languages. Combined with a route manifest, this will allow your server to better understand which assets will be needed at runtime for a given URL, allowing you to say insert preload tags for those assets in the HTML head prior to serving the page.
@@ -160,6 +207,7 @@ A context provider that provides the current location to its children. This is r
 Props:
 
   - `scope?: string | RegExp` - Sets a scope for the paths that the router will handle (intercept). If a path does not match the scope, either by starting with the provided string or matching the RegExp, the router will ignore it and default browser navigation will apply.
+  - `focusRestoration?: boolean` - Opt in to optional per-history-entry focus restoration for keyboard navigation. Pages mark controls with `data-iso-focus-key` and their initial landing with `data-iso-focus-default`. See [Focus Restoration](#focus-restoration) for the full behavior and examples. Defaults to `false`, leaving focus behavior unchanged.
 
 Typically, you would wrap your entire app in this provider:
 

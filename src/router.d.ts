@@ -1,7 +1,18 @@
 import { AnyComponent, ComponentChildren, Context, VNode } from 'preact';
 
 export const LocationProvider: {
-	(props: { scope?: string | RegExp; children?: ComponentChildren; }): VNode;
+	(props: {
+		scope?: string | RegExp;
+		/**
+		 * Opt in to optional navigation focus restoration (History API entry
+		 * only). When enabled, controls marked with `data-iso-focus-key` are
+		 * remembered per history entry and restored on back/forward, while
+		 * `data-iso-focus-default` marks the initial landing control of a leaf
+		 * page. Defaults to `false`, preserving the original focus behavior.
+		 */
+		focusRestoration?: boolean;
+		children?: ComponentChildren;
+	}): VNode;
 	ctx: Context<LocationHook>;
 };
 
