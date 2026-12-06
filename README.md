@@ -745,6 +745,28 @@ func main() {
 
 The handler supports all `slog` features including `WithAttrs`, `WithGroup`, nested groups, and `LogValuer` resolution. slog levels are mapped to zerolog levels (e.g. `slog.LevelDebug` to `zerolog.DebugLevel`).
 
+### Group encoding modes
+
+How `WithGroup` and `slog.Group` are rendered is selected at construction with `WithSlogGroupMode`. Both modes write through the same zerolog `Event` and encoder channels, so the output is identical under the JSON and CBOR (`binary_log`) builds.
+
+- `SlogGroupFlatten` (the default) keeps the historical behavior and joins group names into dotted keys:
+
+```go
+h := zerolog.NewSlogHandler(zl) // or zerolog.WithSlogGroupMode(zerolog.SlogGroupFlatten)
+slog.New(h.WithGroup("request")).Info("handled", "id", "req-1")
+// Output: {"level":"info","request.id":"req-1", ...}
+```
+
+- `SlogGroupNested` keeps groups as real nested objects instead of flattening them. Groups that never receive an attribute are omitted, an empty-name group opens the current object, and an attribute key that itself contains a dot (for example `service.name`) stays one literal key rather than being split into a path:
+
+```go
+h := zerolog.NewSlogHandler(zl, zerolog.WithSlogGroupMode(zerolog.SlogGroupNested))
+slog.New(h.WithGroup("request")).Info("handled", "id", "req-1", "service.name", "api")
+// Output: {"level":"info","request":{"id":"req-1","service.name":"api"}, ...}
+```
+
+`WithAttrs` follows the slog contract: `LogValuer` values are resolved once when the attributes are bound, while `LogValuer` values carried by a record are resolved in `Handle` and are never evaluated when the record's level is disabled.
+
 ## Related Projects
 
 - [grpc-zerolog](https://github.com/cheapRoc/grpc-zerolog): Implementation of `grpclog.LoggerV2` interface using `zerolog`
