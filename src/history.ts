@@ -17,6 +17,15 @@ import {Plugin, Command, PluginKey, EditorState, Transaction, SelectionBookmark}
 // once. (It stores only the bookmark, since that way we don't have to
 // provide a document until the selection is actually applied, which
 // is useful when compressing.)
+//
+// When the plugin is created with `branching: true`, the undo history
+// is additionally kept as a tree of 'HistNode's. Every history event
+// is an edge ('HistEdge') in that tree, and editing again after
+// undoing grows a new branch instead of discarding the old redo path.
+// Each edge stores the same kind of item ropes as a linear branch —
+// one rope that undoes the event and one that redoes it — so that
+// position mapping keeps working through mirror-aware 'Mapping's
+// rather than through stored documents. Edges never hold a document.
 
 // Used to schedule history compression
 const max_empty_items = 500
@@ -240,16 +249,138 @@ class Item {
   }
 }
 
+// --- Branching history tree -------------------------------------------------
+
+// A node in the undo-history tree. The root represents the state at
+// the start of the tracked history; every edge (a `HistEdge`) is one
+// undoable event. The current node is the node corresponding to the
+// document the editor is currently showing.
+class HistNode {
+  // Edges leading away from this node (redoable alternatives), in
+  // creation order.
+  edges: HistEdge[] = []
+  // Outgoing edge used by the default `redo` command.
+  preferred: HistEdge | null = null
+  // Distance in events from the tree root.
+  depth = 0
+  // Edge by which this node is reached from its parent (null on root).
+  parentEdge: HistEdge | null = null
+}
+
+class HistEdge {
+  constructor(
+    // Node this edge leaves from.
+    public from: HistNode,
+    // Node reached by redoing the event.
+    public to: HistNode,
+    // Stable identifier of the redo alternative at `from`.
+    readonly id: number,
+    // Forward steps that apply the event, in order. They are recorded
+    // in the coordinates of the document at `from`; when an external
+    // (non-history) change moves the document underneath a hidden edge,
+    // the steps are moved with plain position mapping rather than by
+    // storing a document.
+    public steps: Step[],
+    // Inverted steps that undo the event, in forward order. Undo
+    // applies them last-to-first. They live in the coordinates of the
+    // document at `to`.
+    public revSteps: Step[],
+    // Selection active before the event (restored when the event is
+    // undone), in `from` coordinates.
+    public startSel: SelectionBookmark,
+    // Selection active after the event (restored when the event is
+    // redone), in `to` coordinates.
+    public endSel: SelectionBookmark
+  ) {}
+}
+
+// Wrapper for the tree identity. A new wrapper (with a new root) is
+// created on every structural or coordinate change, so history states
+// stay persistent: an old state's branch positions are never disturbed
+// by building (and possibly discarding) a later state.
+class HistTree {
+  constructor(public root: HistNode, public nextId: number) {}
+}
+
+// Persistently clone a tree, structurally copying every node and edge
+// (ids and depths preserved) and recording old→new identities in the
+// returned maps. When `adjust` is given, each edge's steps and
+// bookmarks are rewritten through it; otherwise the edges are copied
+// unchanged.
+function cloneTree(tree: HistTree,
+                   adjust: ((edge: HistEdge) => {steps: Step[], revSteps: Step[],
+                                                 startSel: SelectionBookmark, endSel: SelectionBookmark}) | null) {
+  let nodeMap = new Map<HistNode, HistNode>, edgeMap = new Map<HistEdge, HistEdge>
+  let cloneNode = (node: HistNode): HistNode => {
+    let copy = new HistNode()
+    copy.depth = node.depth
+    nodeMap.set(node, copy)
+    let edges: HistEdge[] = []
+    for (let edge of node.edges) {
+      let adjusted = adjust ? adjust(edge) : null
+      let edgeCopy = new HistEdge(copy, null!, edge.id,
+                                  adjusted ? adjusted.steps : edge.steps.slice(),
+                                  adjusted ? adjusted.revSteps : edge.revSteps.slice(),
+                                  adjusted ? adjusted.startSel : edge.startSel,
+                                  adjusted ? adjusted.endSel : edge.endSel)
+      edgeMap.set(edge, edgeCopy)
+      let child = cloneNode(edge.to)
+      edgeCopy.to = child
+      child.parentEdge = edgeCopy
+      edges.push(edgeCopy)
+    }
+    copy.edges = edges
+    if (node.preferred) {
+      let index = node.edges.indexOf(node.preferred)
+      copy.preferred = index < 0 ? null : edges[index]
+    }
+    return copy
+  }
+  return {tree: new HistTree(cloneNode(tree.root), tree.nextId), nodeMap, edgeMap}
+}
+
+// Persistently move every edge in the tree through a document
+// transformation's position maps. This is used only for external
+// (non-history) changes — an `addToHistory: false` edit or a remote
+// collab change — which really happen in the current document and are
+// shared by every branch, so all redoable alternatives must follow
+// them. History edits themselves never remap sibling branches: each
+// edge keeps the coordinates of its source node. Steps the mapping
+// deletes entirely are dropped, the same way the collab rebase logic
+// drops them. No edge ever holds a full document.
+function remapWholeTree(tree: HistTree, current: HistNode, mapping: Mapping) {
+  let result = cloneTree(tree, edge => {
+    let steps: Step[] = [], revSteps: Step[] = []
+    for (let step of edge.steps) {
+      let mapped = step.map(mapping)
+      if (mapped) steps.push(mapped)
+    }
+    for (let step of edge.revSteps) {
+      let mapped = step.map(mapping)
+      if (mapped) revSteps.push(mapped)
+    }
+    return {steps, revSteps, startSel: edge.startSel.map(mapping), endSel: edge.endSel.map(mapping)}
+  })
+  return {tree: result.tree, current: result.nodeMap.get(current)!}
+}
+
 // The value of the state field that tracks undo/redo history for that
 // state. Will be stored in the plugin state when the history plugin
 // is active.
+//
+// In linear mode `tree` is null and the value behaves exactly like
+// the classic two-stack history. In branching mode `tree` holds the
+// event tree while `done`/`undone` mirror the items along the current
+// active path (so selective undo and collab rebasing keep working).
 class HistoryState {
   constructor(
     readonly done: Branch,
     readonly undone: Branch,
     readonly prevRanges: readonly number[] | null,
     readonly prevTime: number,
-    readonly prevComposition: number
+    readonly prevComposition: number,
+    readonly tree: HistTree | null = null,
+    readonly current: HistNode | null = null
   ) {}
 }
 
@@ -260,7 +391,8 @@ function applyTransaction(history: HistoryState, state: EditorState, tr: Transac
   let historyTr = tr.getMeta(historyKey), rebased
   if (historyTr) return historyTr.historyState
 
-  if (tr.getMeta(closeHistoryKey)) history = new HistoryState(history.done, history.undone, null, 0, -1)
+  if (tr.getMeta(closeHistoryKey)) history = new HistoryState(history.done, history.undone, null, 0, -1,
+                                                               history.tree, history.current)
 
   let appended = tr.getMeta("appendedTransaction")
 
@@ -270,10 +402,10 @@ function applyTransaction(history: HistoryState, state: EditorState, tr: Transac
     if (appended.getMeta(historyKey).redo)
       return new HistoryState(history.done.addTransform(tr, undefined, options, mustPreserveItems(state)),
                               history.undone, rangesFor(tr.mapping.maps),
-                              history.prevTime, history.prevComposition)
+                              history.prevTime, history.prevComposition, history.tree, history.current)
     else
       return new HistoryState(history.done, history.undone.addTransform(tr, undefined, options, mustPreserveItems(state)),
-                              null, history.prevTime, history.prevComposition)
+                              null, history.prevTime, history.prevComposition, history.tree, history.current)
   } else if (tr.getMeta("addToHistory") !== false && !(appended && appended.getMeta("addToHistory") === false)) {
     // Group transforms that occur in quick succession into one event.
     let composition = tr.getMeta("composition")
@@ -281,19 +413,29 @@ function applyTransaction(history: HistoryState, state: EditorState, tr: Transac
       (!appended && history.prevComposition != composition &&
        (history.prevTime < (tr.time || 0) - options.newGroupDelay || !isAdjacentTo(tr, history.prevRanges!)))
     let prevRanges = appended ? mapRanges(history.prevRanges!, tr.mapping) : rangesFor(tr.mapping.maps)
-    return new HistoryState(history.done.addTransform(tr, newGroup ? state.selection.getBookmark() : undefined,
-                                                      options, mustPreserveItems(state)),
-                            Branch.empty, prevRanges, tr.time, composition == null ? history.prevComposition : composition)
+    let done = history.done.addTransform(tr, newGroup ? state.selection.getBookmark() : undefined,
+                                         options, mustPreserveItems(state))
+    if (history.tree)
+      return branchRecord(history, state, tr, done, prevRanges, composition, newGroup)
+    return new HistoryState(done, Branch.empty, prevRanges, tr.time,
+                            composition == null ? history.prevComposition : composition)
   } else if (rebased = tr.getMeta("rebased")) {
     // Used by the collab module to tell the history that some of its
     // content has been rebased.
+    let remapped = history.tree && remapWholeTree(history.tree, history.current!, tr.mapping)
     return new HistoryState(history.done.rebased(tr, rebased),
                             history.undone.rebased(tr, rebased),
-                            mapRanges(history.prevRanges!, tr.mapping), history.prevTime, history.prevComposition)
+                            mapRanges(history.prevRanges!, tr.mapping), history.prevTime, history.prevComposition,
+                            remapped && remapped.tree, remapped ? remapped.current : history.current)
   } else {
+    // An edit outside the history (addToHistory: false, or a remote
+    // change): apply to the document immediately and move all hidden
+    // branches' steps and bookmarks along with it.
+    let remapped = history.tree && remapWholeTree(history.tree, history.current!, tr.mapping)
     return new HistoryState(history.done.addMaps(tr.mapping.maps),
                             history.undone.addMaps(tr.mapping.maps),
-                            mapRanges(history.prevRanges!, tr.mapping), history.prevTime, history.prevComposition)
+                            mapRanges(history.prevRanges!, tr.mapping), history.prevTime, history.prevComposition,
+                            remapped && remapped.tree, remapped ? remapped.current : history.current)
   }
 }
 
@@ -331,6 +473,18 @@ function mapRanges(ranges: readonly number[], mapping: Mapping) {
 function histTransaction(history: HistoryState, state: EditorState, redo: boolean): Transaction | null {
   let preserveItems = mustPreserveItems(state)
   let histOptions = (historyKey.get(state)!.spec as any).config as Required<HistoryOptions>
+
+  if (history.tree) {
+    if (redo) {
+      let edge = history.current!.preferred
+      if (!edge) return null
+      return branchRedoTransaction(history, state, edge, histOptions, preserveItems)
+    }
+    let edge = history.current!.parentEdge
+    if (!edge) return null
+    return branchUndoTransaction(history, state, edge, histOptions, preserveItems)
+  }
+
   let pop = (redo ? history.undone : history.done).popEvent(state, preserveItems)
   if (!pop) return null
 
@@ -340,6 +494,148 @@ function histTransaction(history: HistoryState, state: EditorState, redo: boolea
 
   let newHist = new HistoryState(redo ? added : pop.remaining, redo ? pop.remaining : added, null, 0, -1)
   return pop.transform.setSelection(selection).setMeta(historyKey, {redo, historyState: newHist})
+}
+
+// --- Branching tree operations ----------------------------------------------
+
+// Add the event(s) of `tr` to the tree, either extending the active
+// event (continuation of the current edge) or growing a new edge (a
+// new event, possibly a new branch). History edits never move the
+// existing edges — each edge keeps the coordinates of its source node,
+// and the new edge is recorded directly in the current node's frame.
+// Undoing resets the grouping clock, so the first edit after an undo
+// always lands as a new edge, even when it is adjacent to the undone
+// event, happens immediately, or belongs to the same composition.
+function branchRecord(history: HistoryState, state: EditorState, tr: Transaction,
+                      done: Branch, prevRanges: readonly number[], composition: number | null | undefined,
+                      newGroup: boolean): HistoryState {
+  let startBookmark = state.selection.getBookmark()
+  let endBookmark = tr.selection.getBookmark()
+  let revSteps: Step[] = []
+  for (let i = 0; i < tr.steps.length; i++)
+    revSteps.push(tr.steps[i].invert(tr.docs[i]))
+
+  // Clone for persistence; positions of existing edges are unchanged.
+  let {tree, nodeMap, edgeMap} = cloneTree(history.tree!, null)
+  let current = nodeMap.get(history.current!)!
+
+  let target: HistNode
+  if (!newGroup && current.parentEdge) {
+    // Continue the active event on the edge leading into the current
+    // node: append the new native steps to it.
+    let edge = edgeMap.get(history.current!.parentEdge!)!
+    edge.steps.push(...tr.steps)
+    edge.revSteps.push(...revSteps)
+    edge.endSel = endBookmark
+    target = current
+  } else {
+    // A new event. At a node with existing outgoing edges this is a
+    // new writing branch; otherwise it extends the current path.
+    let node = new HistNode()
+    node.depth = current.depth + 1
+    let edge = new HistEdge(current, node, tree.nextId, tr.steps.slice(), revSteps, startBookmark, endBookmark)
+    node.parentEdge = edge
+    current.edges.push(edge)
+    // The newest edit is the most recently used branch.
+    current.preferred = edge
+    tree.nextId++
+    target = node
+  }
+
+  let result = new HistoryState(done, Branch.empty, prevRanges, tr.time,
+                                composition == null ? history.prevComposition : composition,
+                                tree, target)
+  pruneDepth(tree, target, (historyKey.get(state)!.spec as any).config as Required<HistoryOptions>)
+  return result
+}
+
+// Build the transaction that undoes `edge` (moving from `edge.to`
+// back to `edge.from`). The edge carries its own inverted steps in the
+// current document's coordinates, so undo is self-contained and works
+// even at a branch point where the linear redo stack has been emptied.
+// The tree only changes position (current node and the default
+// branch); no edge coordinates move, because every edge already lives
+// in its source node's frame.
+function branchUndoTransaction(history: HistoryState, state: EditorState, edge: HistEdge,
+                               histOptions: Required<HistoryOptions>, preserveItems: boolean): Transaction {
+  let transform = state.tr
+  for (let i = edge.revSteps.length - 1; i >= 0; i--)
+    transform.maybeStep(edge.revSteps[i])
+
+  let {tree, edgeMap} = cloneTree(history.tree!, null)
+  let newEdge = edgeMap.get(edge)!
+
+  // Keep the linear stacks consistent when they still cover the event.
+  let pop = history.done.popEvent(state, preserveItems)
+  let done = pop ? pop.remaining : history.done
+  let undone = history.undone.addTransform(transform, state.selection.getBookmark(), histOptions, preserveItems)
+  let newHist = new HistoryState(done, undone, null, 0, -1, tree, newEdge.from)
+  // This edge is now the most recently used alternative at its source.
+  newEdge.from.preferred = newEdge
+  return transform.setSelection(newEdge.startSel.resolve(transform.doc))
+    .setMeta(historyKey, {redo: false, historyState: newHist})
+}
+
+// Build the transaction that redoes `edge` (moving from `edge.from`
+// to `edge.to`). The edge's forward steps are recorded in the source
+// node's coordinates — which are the live document's coordinates, since
+// the current node is `edge.from` — so they are stepped directly. No
+// other edge coordinates change.
+function branchRedoTransaction(history: HistoryState, state: EditorState, edge: HistEdge,
+                               histOptions: Required<HistoryOptions>, preserveItems: boolean): Transaction {
+  let transform = state.tr
+  for (let step of edge.steps) transform.maybeStep(step)
+
+  let {tree, edgeMap} = cloneTree(history.tree!, null)
+  let newEdge = edgeMap.get(edge)!
+
+  let done = history.done.addTransform(transform, newEdge.startSel, histOptions, preserveItems)
+  let newHist = new HistoryState(done, history.undone, null, 0, -1, tree, newEdge.to)
+  newEdge.from.preferred = newEdge
+  return transform.setSelection(newEdge.endSel.resolve(transform.doc))
+    .setMeta(historyKey, {redo: true, historyState: newHist})
+}
+
+// Enforce the per-root-to-leaf event limit. The active path is cut at
+// the root with the existing overflow tolerance; side branches that
+// can no longer be reached from any surviving node are released with
+// it. Surviving edge ids are never renumbered.
+function pruneDepth(tree: HistTree, current: HistNode, options: Required<HistoryOptions>) {
+  let overflow = current.depth - options.depth
+  if (overflow <= DEPTH_OVERFLOW) return
+
+  // Nodes on the active path, root to leaf.
+  let path: HistNode[] = []
+  for (let node: HistNode | null = current; node; node = node.parentEdge ? node.parentEdge.from : null)
+    path.push(node)
+  path.reverse()
+
+  let newRoot = path[overflow]
+  newRoot.parentEdge = null
+  tree.root = newRoot
+  reDepth(newRoot)
+
+  // Every surviving root-to-leaf path may span at most `depth` events.
+  let trim = (node: HistNode) => {
+    if (node.depth >= options.depth) {
+      node.edges = []
+      node.preferred = null
+      return
+    }
+    for (let edge of node.edges) trim(edge.to)
+  }
+  trim(newRoot)
+}
+
+function reDepth(root: HistNode) {
+  let visit = (node: HistNode) => {
+    for (let edge of node.edges) {
+      edge.to.depth = node.depth + 1
+      visit(edge.to)
+    }
+  }
+  root.depth = 0
+  visit(root)
 }
 
 let cachedPreserveItems = false, cachedPreserveItemsPlugins: readonly Plugin[] | null = null
@@ -379,6 +675,16 @@ interface HistoryOptions {
   /// started. Defaults to 500 (milliseconds). Note that when changes
   /// aren't adjacent, a new group is always started.
   newGroupDelay?: number
+
+  /// When true, undoing events and then editing in another direction
+  /// does not discard the old redo path. Instead all writing paths are
+  /// kept as a tree of history events: ordinary undo walks back along
+  /// the current path, redo follows the most recently used branch, and
+  /// the alternatives at the current position can be inspected with
+  /// [`redoBranches`](#history.redoBranches) and selected with
+  /// [`redoBranch`](#history.redoBranch). Defaults to false, which
+  /// keeps the classic linear undo/redo behavior.
+  branching?: boolean
 }
 
 /// Returns a plugin that enables the undo history for an editor. The
@@ -388,15 +694,24 @@ interface HistoryOptions {
 /// You can set an `"addToHistory"` [metadata
 /// property](#state.Transaction.setMeta) of `false` on a transaction
 /// to prevent it from being rolled back by undo.
+///
+/// Pass `branching: true` to keep writing branches: after undoing,
+/// new edits create a new branch instead of clearing the redo
+/// history.
 export function history(config: HistoryOptions = {}): Plugin {
   config = {depth: config.depth || 100,
-            newGroupDelay: config.newGroupDelay || 500}
+            newGroupDelay: config.newGroupDelay || 500,
+            branching: config.branching || false}
 
   return new Plugin({
     key: historyKey,
 
     state: {
       init() {
+        if ((config as Required<HistoryOptions>).branching) {
+          let root = new HistNode()
+          return new HistoryState(Branch.empty, Branch.empty, null, 0, -1, new HistTree(root, 1), root)
+        }
         return new HistoryState(Branch.empty, Branch.empty, null, 0, -1)
       },
       apply(tr, hist, state) {
@@ -423,7 +738,13 @@ export function history(config: HistoryOptions = {}): Plugin {
 function buildCommand(redo: boolean, scroll: boolean): Command {
   return (state, dispatch) => {
     let hist = historyKey.getState(state)
-    if (!hist || (redo ? hist.undone : hist.done).eventCount == 0) return false
+    if (!hist) return false
+    if (hist.tree) {
+      let available = redo ? hist.current!.preferred != null : hist.current!.parentEdge != null
+      if (!available) return false
+    } else if ((redo ? hist.undone : hist.done).eventCount == 0) {
+      return false
+    }
     if (dispatch) {
       let tr = histTransaction(hist, state, redo)
       if (tr) dispatch(scroll ? tr.scrollIntoView() : tr)
@@ -432,10 +753,14 @@ function buildCommand(redo: boolean, scroll: boolean): Command {
   }
 }
 
-/// A command function that undoes the last change, if any.
+/// A command function that undoes the last change, if any. In a
+/// branching history this walks back along the current writing path.
 export const undo = buildCommand(false, true)
 
-/// A command function that redoes the last undone change, if any.
+/// A command function that redoes the last undone change, if any. In
+/// a branching history this follows the most recently used branch at
+/// the current position; use [`redoBranch`](#history.redoBranch) to
+/// pick a specific alternative.
 export const redo = buildCommand(true, true)
 
 /// A command function that undoes the last change. Don't scroll the
@@ -446,16 +771,78 @@ export const undoNoScroll = buildCommand(false, false)
 /// scroll the selection into view.
 export const redoNoScroll = buildCommand(true, false)
 
-/// The amount of undoable events available in a given state.
+/// The amount of undoable events available in a given state. In a
+/// branching history this is the number of events from the current
+/// node back to the root.
 export function undoDepth(state: EditorState) {
   let hist = historyKey.getState(state)
-  return hist ? hist.done.eventCount : 0
+  if (!hist) return 0
+  return hist.tree ? hist.current!.depth : hist.done.eventCount
 }
 
 /// The amount of redoable events available in a given editor state.
+/// In a branching history this is the number of events that can be
+/// continuously redone along the current default path.
 export function redoDepth(state: EditorState) {
   let hist = historyKey.getState(state)
-  return hist ? hist.undone.eventCount : 0
+  if (!hist) return 0
+  if (hist.tree) {
+    let depth = 0
+    for (let node = hist.current!; node.preferred; node = node.preferred.to) depth++
+    return depth
+  }
+  return hist.undone.eventCount
+}
+
+/// Describes a redoable alternative at the current history position.
+/// Each item corresponds to one outgoing edge of the current node.
+export interface RedoBranch {
+  /// Stable identifier of this branch for the lifetime of its
+  /// underlying edge. The id survives round trips through undo/redo,
+  /// branch queries, and transactions that don't change the document,
+  /// and is never reused or renumbered while the edge survives.
+  id: number
+
+  /// Number of events that can be redone in one continuous sequence
+  /// when taking this branch — one for the alternative itself, plus
+  /// the events along the default branch at every subsequent node.
+  depth: number
+}
+
+/// Return the directly redoable branches at the current position of a
+/// branching history. Returns an empty array when the history plugin
+/// is absent, branching is disabled, or there is nothing to redo.
+export function redoBranches(state: EditorState): RedoBranch[] {
+  let hist = historyKey.getState(state)
+  if (!hist || !hist.tree) return []
+  let result: RedoBranch[] = []
+  for (let edge of hist.current!.edges) {
+    let depth = 1
+    for (let node = edge.to; node.preferred; node = node.preferred.to) depth++
+    result.push({id: edge.id, depth})
+  }
+  return result
+}
+
+/// Returns a command that redoes one event along the branch identified
+/// by `id`. The branch must be a direct alternative of the current
+/// history node. The command returns false (and dispatches nothing)
+/// when no such branch exists. Without a `dispatch` argument it only
+/// queries: it neither changes the default branch nor any other
+/// history state.
+export function redoBranch(id: number): Command {
+  return (state, dispatch) => {
+    let hist = historyKey.getState(state)
+    if (!hist || !hist.tree) return false
+    let edge = hist.current!.edges.find(e => e.id === id)
+    if (!edge) return false
+    if (dispatch) {
+      let histOptions = (historyKey.get(state)!.spec as any).config as Required<HistoryOptions>
+      let tr = branchRedoTransaction(hist, state, edge, histOptions, mustPreserveItems(state))
+      dispatch(tr.scrollIntoView())
+    }
+    return true
+  }
 }
 
 /// Returns true if the given transaction was generated by the history
