@@ -11,6 +11,36 @@ export type {HideOptions} from './middleware/hide';
 export {hide} from './middleware/hide';
 export type {InlineOptions} from './middleware/inline';
 export {inline} from './middleware/inline';
+export {
+  buildJointAnchorCandidates,
+  combineBoundaries,
+  computeArrowAim,
+  getJointPlacementCandidates,
+  getRectOverflow,
+  intersectRect,
+  jointAnchor,
+  JointAnchorController,
+  pointInRect,
+  pointRectMiss,
+  rectArea,
+  resolveJointAnchorFragments,
+  selectJointAnchor,
+} from './jointAnchor';
+export type {
+  JointAnchorArrowHint,
+  JointAnchorCandidate,
+  JointAnchorCandidateScore,
+  JointAnchorFragment,
+  JointAnchorFragmentInput,
+  JointAnchorFragmentMeasurement,
+  JointAnchorHiddenFragment,
+  JointAnchorMiddlewareData,
+  JointAnchorOptions,
+  JointAnchorPlacementScore,
+  JointAnchorRect,
+  JointAnchorSelectOptions,
+  JointAnchorSelection,
+} from './jointAnchor';
 export type {OffsetOptions} from './middleware/offset';
 export {offset} from './middleware/offset';
 export type {LimitShiftOptions, ShiftOptions} from './middleware/shift';

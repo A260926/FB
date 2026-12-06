@@ -230,3 +230,101 @@ main {
     padding: 0 1rem;
   }
 }
+
+/* Joint anchor annotation demo */
+.joint-demo {
+  position: relative;
+  width: 100%;
+  max-width: 680px;
+}
+
+.joint-scroll {
+  position: relative;
+  overflow: auto;
+  width: 100%;
+  height: 420px;
+  padding: 20px 24px;
+  border: 1px solid #9aa0b4;
+  border-radius: 8px;
+  background: #ffffff;
+  scroll-behavior: auto;
+}
+
+.joint-article {
+  font-size: 16px;
+  line-height: 1.9;
+  color: #2b2f3a;
+}
+
+.joint-article p {
+  margin: 0 0 1.1em;
+}
+
+.joint-mark {
+  background: linear-gradient(180deg, rgba(253, 230, 138, 0.35), #fde68a);
+  border-radius: 3px;
+  padding: 0 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: default;
+}
+
+.joint-card {
+  position: absolute;
+  width: 264px;
+  padding: 12px 14px 10px;
+  border-radius: 10px;
+  background: #111827;
+  color: #f9fafb;
+  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.28);
+  font-size: 13px;
+  line-height: 1.5;
+  z-index: 10;
+}
+
+.joint-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+
+.joint-card-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fbbf24;
+  flex: none;
+}
+
+.joint-card-body {
+  color: #d1d5db;
+  margin-bottom: 8px;
+}
+
+.joint-card-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  padding-top: 8px;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.joint-card-meta strong {
+  color: #fbbf24;
+}
+
+.joint-arrow {
+  width: 12px;
+  height: 12px;
+  background: #111827;
+  transform: rotate(45deg);
+}
+
+.joint-demo + h2 {
+  margin-top: 24px;
+}

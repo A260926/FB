@@ -10,6 +10,7 @@ import type {
   Strategy,
 } from '@floating-ui/utils';
 import type {detectOverflow} from './detectOverflow';
+import type {JointAnchorMiddlewareData} from './jointAnchor';
 
 type Promisable<T> = T | Promise<T>;
 
@@ -97,6 +98,7 @@ export interface MiddlewareData {
         enabled: {[key in Axis]: boolean};
       })
     | undefined;
+  jointAnchor?: JointAnchorMiddlewareData | undefined;
 }
 
 export interface ComputePositionConfig {

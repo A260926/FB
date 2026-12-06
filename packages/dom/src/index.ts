@@ -46,6 +46,29 @@ export {
   shift,
   size,
 } from './middleware';
+export {
+  JointAnchorController,
+  createDomJointAnchorFragments,
+  jointAnchor,
+  measureDomJointAnchorSource,
+  rectToClientRect,
+} from './jointAnchor';
+export type {
+  DomJointAnchorDescriptor,
+  DomJointAnchorSource,
+  JointAnchorCandidate,
+  JointAnchorCandidateScore,
+  JointAnchorFragment,
+  JointAnchorFragmentInput,
+  JointAnchorFragmentMeasurement,
+  JointAnchorHiddenFragment,
+  JointAnchorMiddlewareData,
+  JointAnchorOptions,
+  JointAnchorPlacementScore,
+  JointAnchorRect,
+  JointAnchorSelectOptions,
+  JointAnchorSelection,
+} from './jointAnchor';
 export {platform} from './platform';
 export type {
   ArrowOptions,

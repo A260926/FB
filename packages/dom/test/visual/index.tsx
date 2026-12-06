@@ -22,6 +22,7 @@ import {Flip} from './spec/Flip';
 import {Hide} from './spec/Hide';
 import {IFrame} from './spec/IFrame';
 import {Inline} from './spec/Inline';
+import {JointAnchor} from './spec/JointAnchor';
 import {LayoutViewport} from './spec/LayoutViewport';
 import {Offset} from './spec/Offset';
 import {Perf} from './spec/Perf';
@@ -58,6 +59,7 @@ const ROUTES = [
   {path: 'hide', component: Hide},
   {path: 'autoPlacement', component: AutoPlacement},
   {path: 'inline', component: Inline},
+  {path: 'joint-anchor', component: JointAnchor},
   {path: 'AutoUpdate', component: AutoUpdate},
   {path: 'AutoUpdate-root-resize', component: AutoUpdateRootResize},
   {path: 'shadow-DOM', component: ShadowDOM},
