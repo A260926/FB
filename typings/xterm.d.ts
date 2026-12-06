@@ -557,6 +557,27 @@ declare module '@xterm/xterm' {
   }
 
   /**
+   * A handler that can approve, rewrite or cancel a paste before any of its
+   * text is sent to the process. It is invoked with the raw, unprocessed
+   * paste text and an `AbortSignal` that is aborted when the pending paste is
+   * invalidated (for example when the registration is disposed or the
+   * terminal is reset).
+   *
+   * The handler may run synchronously or asynchronously. Return the text to
+   * send instead of the original paste, or `null` (or a promise resolving to
+   * `null`) to cancel the paste. Throwing or returning a rejected promise is
+   * treated the same as canceling.
+   *
+   * Line ending normalization, ESC handling and bracketed paste wrapping are
+   * still performed by the terminal and use the modes active at the moment the
+   * approved text is actually sent, so they must not be applied by the
+   * handler.
+   */
+  export interface IPasteApprovalHandler {
+    (data: string, signal: AbortSignal): string | null | Promise<string | null>;
+  }
+
+  /**
    * An event that can be listened to.
    * @returns an `IDisposable` to stop listening.
    */
@@ -1401,6 +1422,27 @@ declare module '@xterm/xterm' {
      * @param data The text to write to the terminal.
      */
     paste(data: string): void;
+
+    /**
+     * Registers a handler that is asked to approve every paste, whether it
+     * originates from a DOM paste event or a direct {@link paste} call, before
+     * the pasted text is sent to the process.
+     *
+     * The handler receives the raw paste text and an `AbortSignal`. It may
+     * return the replacement text synchronously or asynchronously; returning
+     * `null`, throwing or rejecting cancels the paste. Only one handler may be
+     * registered at a time per terminal, registering another one while a
+     * registration is active throws; after the returned `IDisposable` is
+     * disposed a new handler can be registered.
+     *
+     * Pasting does not block other input: keyboard, IME and `input` data keeps
+     * its arrival order relative to the pending pastes, and protocol replies,
+     * focus reports and mouse events continue to be sent immediately.
+     * @param handler The handler invoked for every pending paste.
+     * @returns An `IDisposable` that unregisters the handler and aborts the
+     * pastes it has not finished sending.
+     */
+    registerPasteHandler(handler: IPasteApprovalHandler): IDisposable;
 
     /**
      * Tells the renderer to refresh terminal content between two rows

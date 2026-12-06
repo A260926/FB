@@ -154,7 +154,7 @@ export class CompositionHelper {
       // Cancel any delayed composition send requests and send the input immediately.
       this._isSendingComposition = false;
       const input = this._textarea.value.substring(this._compositionPosition.start, this._compositionPosition.end);
-      this._coreService.triggerDataEvent(input, true);
+      this._coreService.triggerUserInputEvent(input);
     } else {
       // Make a deep copy of the composition position here as a new compositionstart event may
       // fire before the setTimeout executes.
@@ -196,7 +196,7 @@ export class CompositionHelper {
             input = value.substring(currentCompositionPosition.start, Math.max(currentCompositionPosition.start, valueEnd));
           }
           if (input.length > 0) {
-            this._coreService.triggerDataEvent(input, true);
+            this._coreService.triggerUserInputEvent(input);
           }
         }
       }, 0);
@@ -225,11 +225,11 @@ export class CompositionHelper {
         this._dataAlreadySent = diff;
 
         if (newValue.length > oldValue.length) {
-          this._coreService.triggerDataEvent(diff, true);
+          this._coreService.triggerUserInputEvent(diff);
         } else if (newValue.length < oldValue.length) {
-          this._coreService.triggerDataEvent(`${C0.DEL}`, true);
+          this._coreService.triggerUserInputEvent(`${C0.DEL}`);
         } else if ((newValue.length === oldValue.length) && (newValue !== oldValue)) {
-          this._coreService.triggerDataEvent(newValue, true);
+          this._coreService.triggerUserInputEvent(newValue);
         }
 
       }

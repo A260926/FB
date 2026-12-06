@@ -12,7 +12,7 @@ import { AddonManager } from '../../common/public/AddonManager';
 import { BufferNamespaceApi } from '../../common/public/BufferNamespaceApi';
 import { ParserApi } from '../../common/public/ParserApi';
 import { UnicodeApi } from '../../common/public/UnicodeApi';
-import { IBufferNamespace as IBufferNamespaceApi, IDecoration, IDecorationOptions, IDisposable, ILinkProvider, ILocalizableStrings, IMarker, IModes, IParser, IRenderDimensions, ITerminalAddon, Terminal as ITerminalApi, ITerminalInitOnlyOptions, IUnicodeHandling } from '@xterm/xterm';
+import { IBufferNamespace as IBufferNamespaceApi, IDecoration, IDecorationOptions, IDisposable, ILinkProvider, ILocalizableStrings, IMarker, IModes, IParser, IPasteApprovalHandler, IRenderDimensions, ITerminalAddon, Terminal as ITerminalApi, ITerminalInitOnlyOptions, IUnicodeHandling } from '@xterm/xterm';
 import type { IEvent } from '../../common/Event';
 
 /**
@@ -230,6 +230,9 @@ export class Terminal extends Disposable implements ITerminalApi {
   }
   public paste(data: string): void {
     this._core.paste(data);
+  }
+  public registerPasteHandler(handler: IPasteApprovalHandler): IDisposable {
+    return this._core.registerPasteHandler(handler);
   }
   public refresh(start: number, end: number): void {
     this._verifyIntegers(start, end);

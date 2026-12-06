@@ -88,6 +88,9 @@ export class MockTerminal implements ITerminal {
   public paste(data: string): void {
     throw new Error('Method not implemented.');
   }
+  public registerPasteHandler(handler: any): IDisposable {
+    throw new Error('Method not implemented.');
+  }
   public open(parent: HTMLElement): void {
     throw new Error('Method not implemented.');
   }

@@ -1,0 +1,212 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>xterm.js paste approval example</title>
+  <!--
+    Run a static server from the repository root and open this page, e.g.
+      python3 -m http.server
+      open http://localhost:8000/examples/paste-approval.html
+    (opening the file directly with file:// blocks ES module imports in most browsers.)
+  -->
+  <link rel="stylesheet" href="../css/xterm.css" />
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      display: grid;
+      grid-template-columns: minmax(480px, 1fr) 380px;
+      gap: 16px;
+      background: #1e1e1e;
+      color: #ddd;
+    }
+    h1 { font-size: 16px; margin: 0 0 8px; }
+    #terminal { height: 420px; background: #000; padding: 8px; }
+    .panel {
+      background: #252526;
+      border: 1px solid #3c3c3c;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .panel h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .05em; }
+    .pending-item {
+      border: 1px solid #444;
+      border-radius: 4px;
+      padding: 8px;
+      margin-bottom: 8px;
+      background: #2d2d2d;
+    }
+    .pending-item.aborted { opacity: .5; text-decoration: line-through; }
+    .pending-item .raw {
+      font-family: ui-monospace, monospace;
+      white-space: pre-wrap;
+      word-break: break-all;
+      margin-bottom: 6px;
+    }
+    button {
+      background: #0e639c;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 4px 10px;
+      margin-right: 6px;
+      cursor: pointer;
+    }
+    button.cancel { background: #a1260d; }
+    button.secondary { background: #555; }
+    #data-log {
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      max-height: 240px;
+      overflow: auto;
+      background: #1b1b1b;
+      border-radius: 4px;
+      padding: 8px;
+    }
+    #data-log .entry { white-space: pre-wrap; word-break: break-all; }
+    #data-log .protocol { color: #4ec9b0; }
+    p.hint { font-size: 12px; color: #9d9d9d; line-height: 1.5; }
+    .empty { color: #777; font-style: italic; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div>
+    <h1>Terminal — paste is held until you approve it</h1>
+    <div class="panel">
+      <div id="terminal"></div>
+    </div>
+    <div class="panel">
+      <h2>Actions</h2>
+      <button id="programmatic-paste">Paste "first\nsecond" via paste()</button>
+      <button id="device-status" class="secondary">Send CSI 5 n (device status query)</button>
+      <button id="bracketed-toggle" class="secondary">Toggle bracketed paste (2004)</button>
+      <p class="hint">
+        Paste with Ctrl/Cmd+V (or the button above), then approve or cancel it on the right.<br>
+        Try: paste A, type <code>x</code>, paste B, press Enter — approve B first. Input still
+        reaches the process in the order everything arrived, and the device status reply is sent
+        immediately even while pastes are pending.
+      </p>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h2>Pending paste approvals (<span id="pending-count">0</span>)</h2>
+      <div id="pending-list"><div class="empty">No pending pastes</div></div>
+    </div>
+    <div class="panel">
+      <h2>Actual onData order</h2>
+      <div id="data-log"><div class="empty">Nothing sent yet</div></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { Terminal } from '../lib/xterm.mjs';
+
+    const term = new Terminal({
+      cols: 80,
+      rows: 20,
+      scrollOnUserInput: true
+    });
+    term.open(document.getElementById('terminal'));
+    term.writeln('Paste something: it will be held on the right until you approve or cancel it.');
+    term.writeln('');
+
+    let nextId = 0;
+    const pendingApprovals = [];
+
+    const pendingListEl = document.getElementById('pending-list');
+    const pendingCountEl = document.getElementById('pending-count');
+    const dataLogEl = document.getElementById('data-log');
+    let dataIndex = 0;
+
+    function renderPending() {
+      pendingCountEl.textContent = String(pendingApprovals.length);
+      if (pendingApprovals.length === 0) {
+        pendingListEl.innerHTML = '<div class="empty">No pending pastes</div>';
+        return;
+      }
+      pendingListEl.innerHTML = '';
+      for (const item of pendingApprovals) {
+        const row = document.createElement('div');
+        row.className = 'pending-item' + (item.signal.aborted ? ' aborted' : '');
+
+        const raw = document.createElement('div');
+        raw.className = 'raw';
+        raw.textContent = `#${item.id}  ${JSON.stringify(item.data)}`;
+        row.appendChild(raw);
+
+        const approve = document.createElement('button');
+        approve.textContent = 'Approve (send as-is)';
+        approve.disabled = item.signal.aborted;
+        approve.addEventListener('click', () => {
+          item.resolve(item.data);
+        });
+        row.appendChild(approve);
+
+        const cancel = document.createElement('button');
+        cancel.className = 'cancel';
+        cancel.textContent = 'Cancel';
+        cancel.disabled = item.signal.aborted;
+        cancel.addEventListener('click', () => {
+          item.resolve(null);
+        });
+        row.appendChild(cancel);
+
+        pendingListEl.appendChild(row);
+      }
+    }
+
+    function logData(data, isProtocol) {
+      if (dataIndex === 0) {
+        dataLogEl.innerHTML = '';
+      }
+      dataIndex++;
+      const entry = document.createElement('div');
+      entry.className = 'entry' + (isProtocol ? ' protocol' : '');
+      entry.textContent = `${String(dataIndex).padStart(2, '0')}  ${JSON.stringify(data)}`;
+      dataLogEl.appendChild(entry);
+      dataLogEl.scrollTop = dataLogEl.scrollHeight;
+    }
+
+    // Everything the process receives, in the exact order it is sent. Protocol replies such as
+    // the device status answer are highlighted so it is clear they pass pending pastes directly.
+    term.onData(data => logData(data, /^\x1b\[\??\d*n$/.test(data)));
+
+    term.registerPasteHandler((data, signal) => {
+      const id = ++nextId;
+      const item = { id, data, signal, resolve: null };
+      return new Promise(resolve => {
+        item.resolve = resolve;
+        pendingApprovals.push(item);
+        signal.addEventListener('abort', () => renderPending());
+        renderPending();
+      }).then(result => {
+        const index = pendingApprovals.indexOf(item);
+        if (index !== -1) {
+          pendingApprovals.splice(index, 1);
+        }
+        renderPending();
+        return result;
+      });
+    });
+
+    document.getElementById('programmatic-paste').addEventListener('click', () => {
+      term.paste('first\nsecond');
+    });
+
+    // A protocol reply must pass straight through while pastes are still pending.
+    document.getElementById('device-status').addEventListener('click', () => {
+      term.write('\x1b[5n');
+    });
+
+    let bracketed = false;
+    document.getElementById('bracketed-toggle').addEventListener('click', () => {
+      bracketed = !bracketed;
+      term.write(bracketed ? '\x1b[?2004h' : '\x1b[?2004l');
+    });
+  </script>
+</body>
+</html>

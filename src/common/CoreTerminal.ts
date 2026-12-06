@@ -181,7 +181,13 @@ export abstract class CoreTerminal extends Disposable implements ICoreTerminal {
   }
 
   public input(data: string, wasUserInput: boolean = true): void {
-    this.coreService.triggerDataEvent(data, wasUserInput);
+    // User text goes through the optional input gate (paste approval ordering); programmatic
+    // input with wasUserInput=false is sent immediately, like protocol traffic.
+    if (wasUserInput) {
+      this.coreService.triggerUserInputEvent(data);
+    } else {
+      this.coreService.triggerDataEvent(data, false);
+    }
   }
 
   public resize(x: number, y: number): void {

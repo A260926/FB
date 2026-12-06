@@ -41,21 +41,34 @@ export function copyHandler(ev: ClipboardEvent, selectionService: ISelectionServ
 }
 
 /**
- * Redirect the clipboard's data to the terminal's input handler.
+ * Redirect the clipboard's data to the terminal's paste handling.
+ * @param ev The original paste event.
+ * @param submitPaste Forwards the raw clipboard text to the terminal's paste pipeline, which
+ * either sends it synchronously or hands it to a registered paste approval handler. When the
+ * paste is intercepted for approval the browser's default insertion into the textarea is
+ * prevented, since the approval flow owns when the text is actually sent.
  */
-export function handlePasteEvent(ev: ClipboardEvent, textarea: HTMLTextAreaElement, coreService: ICoreService, optionsService: IOptionsService): void {
+export function handlePasteEvent(ev: ClipboardEvent, submitPaste: (text: string) => boolean): void {
   ev.stopPropagation();
   if (ev.clipboardData) {
     const text = ev.clipboardData.getData('text/plain');
-    paste(text, textarea, coreService, optionsService);
+    if (submitPaste(text)) {
+      ev.preventDefault();
+    }
   }
 }
 
-export function paste(text: string, textarea: HTMLTextAreaElement, coreService: ICoreService, optionsService: IOptionsService): void {
+/**
+ * Synchronous paste path used when no paste approval handler is registered. The approval flow
+ * performs the same transformations itself at the actual send time.
+ */
+export function paste(text: string, textarea: HTMLTextAreaElement | undefined, coreService: ICoreService, optionsService: IOptionsService): void {
   text = prepareTextForTerminal(text);
   text = bracketTextForPaste(text, coreService.decPrivateModes.bracketedPasteMode && optionsService.rawOptions.ignoreBracketedPasteMode !== true);
   coreService.triggerDataEvent(text, true);
-  textarea.value = '';
+  if (textarea) {
+    textarea.value = '';
+  }
 }
 
 /**

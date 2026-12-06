@@ -57,8 +57,29 @@ export interface IMouseStateService {
 }
 
 export const ICoreService = createDecorator<ICoreService>('CoreService');
+
+/**
+ * Optional sink that intercepts ordinary text input (keyboard, IME composition commits and public
+ * `input` calls) before it is emitted. This is used to serialize input behind asynchronous paste
+ * approvals. Protocol replies, focus reports and mouse events must not be routed through the gate.
+ */
+export interface IInputGate {
+  /**
+   * Offers text input to the gate before it is emitted.
+   * @returns `true` when the data was intercepted and must not be emitted by the core service,
+   * `false` when the original synchronous behavior should run.
+   */
+  interceptInput(data: string, wasUserInput: boolean): boolean;
+}
+
 export interface ICoreService {
   serviceBrand: undefined;
+
+  /**
+   * Optional input gate installed by the browser terminal to queue text input behind pending paste
+   * approvals while preserving arrival order.
+   */
+  inputGate: IInputGate | undefined;
 
   /**
    * Initially the cursor will not be visible until the first time the terminal
@@ -85,8 +106,24 @@ export interface ICoreService {
    * resulting from parsing incoming data). When true this will also:
    * - Scroll to the bottom of the buffer if option scrollOnUserInput is true.
    * - Fire the `onUserInput` event (so selection can be cleared).
+   *
+   * This always emits immediately; protocol traffic (device status replies, focus reports and
+   * mouse events) must use this method so it is never delayed by a pending paste approval.
    */
   triggerDataEvent(data: string, wasUserInput?: boolean): void;
+
+  /**
+   * Triggers an onData event for ordinary text typed by the user (keyboard, IME composition
+   * commits and public `input(data, true)` calls). When an {@link inputGate} is installed the
+   * input may be queued so that its arrival order relative to pending paste approvals is kept.
+   */
+  triggerUserInputEvent(data: string): void;
+
+  /**
+   * Emits a data event bypassing {@link inputGate}. This is used to flush input whose ordered
+   * position was already resolved by the paste approval flow.
+   */
+  emitDataEvent(data: string, wasUserInput?: boolean): void;
 
   /**
    * Triggers the onBinary event in the public API.

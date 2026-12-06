@@ -21,7 +21,7 @@
  *   http://linux.die.net/man/7/urxvt
  */
 
-import { IDecoration, IDecorationOptions, IDisposable, ILinkProvider, IMarker, IRenderDimensions as IRenderDimensionsApi } from '@xterm/xterm';
+import { IDecoration, IDecorationOptions, IDisposable, ILinkProvider, IMarker, IPasteApprovalHandler, IRenderDimensions as IRenderDimensionsApi } from '@xterm/xterm';
 import { copyHandler, handlePasteEvent, moveTextAreaUnderMouseCursor, paste, rightClickHandler } from './Clipboard';
 import * as Strings from './LocalizableStrings';
 import { OscLinkProvider } from './OscLinkProvider';
@@ -38,6 +38,7 @@ import { CoreBrowserService } from './services/CoreBrowserService';
 import { LinkProviderService } from './services/LinkProviderService';
 import { MouseCoordsService } from './services/MouseCoordsService';
 import { MouseEventCssClasses, MouseService } from './services/MouseService';
+import { PasteApprovalService } from './services/PasteApprovalService';
 import { RenderService } from './services/RenderService';
 import { SelectionService } from './services/SelectionService';
 import { ICharSizeService, ICharacterJoinerService, ICoreBrowserService, IKeyboardService, ILinkProviderService, IMouseCoordsService, IMouseService, IRenderService, ISelectionService, IThemeService } from './services/Services';
@@ -83,6 +84,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
   private readonly _decorationService: DecorationService;
   private readonly _keyboardService: IKeyboardService;
   private readonly _linkProviderService: ILinkProviderService;
+  private readonly _pasteApprovalService: PasteApprovalService;
 
   // Optional browser services
   private _charSizeService: ICharSizeService | undefined;
@@ -180,6 +182,10 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     this._linkProviderService = this._instantiationService.createInstance(LinkProviderService);
     this._instantiationService.setService(ILinkProviderService, this._linkProviderService);
     this._linkProviderService.registerLinkProvider(this._instantiationService.createInstance(OscLinkProvider));
+
+    // Paste approval and the ordered input gate. Created up front so pastes and handler
+    // registrations work before the terminal is opened as well.
+    this._pasteApprovalService = this._register(this._instantiationService.createInstance(PasteApprovalService));
 
     // Setup InputHandler listeners
     this._register(this._inputHandler.onRequestBell(() => this._onBell.fire()));
@@ -375,7 +381,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
       }
       copyHandler(event, this._selectionService!);
     }));
-    const pasteHandlerWrapper = (event: ClipboardEvent): void => handlePasteEvent(event, this.textarea!, this.coreService, this.optionsService);
+    const pasteHandlerWrapper = (event: ClipboardEvent): void => handlePasteEvent(event, (text) => this._submitPaste(text));
     this._register(addDisposableListener(this.textarea!, 'paste', pasteHandlerWrapper));
     this._register(addDisposableListener(this.element!, 'paste', pasteHandlerWrapper));
 
@@ -512,6 +518,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
     this._register(addDisposableListener(this.textarea, 'focus', (ev: FocusEvent) => this._handleTextAreaFocus(ev)));
     this._register(addDisposableListener(this.textarea, 'blur', () => this._handleTextAreaBlur()));
+    this._pasteApprovalService.textarea = this.textarea;
     this._helperContainer.appendChild(this.textarea);
 
     this._charSizeService = this._instantiationService.createInstance(CharSizeService, this._document, this._helperContainer);
@@ -733,7 +740,24 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
   }
 
   public paste(data: string): void {
-    paste(data, this.textarea!, this.coreService, this.optionsService);
+    this._submitPaste(data);
+  }
+
+  /**
+   * Routes raw paste text either through the registered approval handler or, when none is
+   * registered, through the original synchronous paste behavior.
+   * @returns `true` when the paste was intercepted by an approval handler.
+   */
+  private _submitPaste(data: string): boolean {
+    if (this._pasteApprovalService.requestPaste(data)) {
+      return true;
+    }
+    paste(data, this.textarea, this.coreService, this.optionsService);
+    return false;
+  }
+
+  public registerPasteHandler(handler: IPasteApprovalHandler): IDisposable {
+    return this._pasteApprovalService.registerHandler(handler);
   }
 
   public attachCustomKeyEventHandler(customKeyEventHandler: CustomKeyEventHandler): void {
@@ -929,7 +953,11 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     const wasModifierOnly = this._keyboardService.useWin32InputMode && wasModifierKeyOnlyEvent(event);
     this._onKey.fire({ key: result.key, domEvent: event });
     this._showCursor();
-    this.coreService.triggerDataEvent(result.key, !wasModifierOnly);
+    if (!wasModifierOnly) {
+      this.coreService.triggerUserInputEvent(result.key);
+    } else {
+      this.coreService.triggerDataEvent(result.key, false);
+    }
 
     // Cancel events when not in screen reader mode so events don't get bubbled up and handled by
     // other listeners. When screen reader mode is enabled, we don't cancel them (unless ctrl or alt
@@ -973,7 +1001,11 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     const result = this._keyboardService.evaluateKeyUp(ev);
     if (result?.key) {
       const wasModifierOnly = this._keyboardService.useWin32InputMode && wasModifierKeyOnlyEvent(ev);
-      this.coreService.triggerDataEvent(result.key, !wasModifierOnly);
+      if (!wasModifierOnly) {
+        this.coreService.triggerUserInputEvent(result.key);
+      } else {
+        this.coreService.triggerDataEvent(result.key, false);
+      }
     }
 
     this.updateCursorStyle(ev);
@@ -1019,7 +1051,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
     this._onKey.fire({ key, domEvent: ev });
     this._showCursor();
-    this.coreService.triggerDataEvent(key, true);
+    this.coreService.triggerUserInputEvent(key);
 
     this._keyPressHandled = true;
 
@@ -1050,7 +1082,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
       this._unprocessedDeadKey = false;
 
       const text = ev.data;
-      this.coreService.triggerDataEvent(text, true);
+      this.coreService.triggerUserInputEvent(text);
       return true;
     }
 
@@ -1107,6 +1139,9 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
    * using DECSTR (soft reset, CSI ! p) or RIS instead (hard reset, ESC c).
    */
   public reset(): void {
+    // Discard all input waiting on paste approvals and abort the in-flight ones. The handler
+    // registration itself is kept so it keeps applying after the reset.
+    this._pasteApprovalService.reset();
     /**
      * Since _setup handles a full terminal creation, we have to carry forward
      * a few things that should not reset.

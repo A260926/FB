@@ -108,6 +108,7 @@ export class MockCharsetService implements ICharsetService {
 
 export class MockCoreService implements ICoreService {
   public serviceBrand: any;
+  public inputGate: any = undefined;
   public isCursorInitialized: boolean = true;
   public isCursorHidden: boolean = false;
   public isFocused: boolean = false;
@@ -141,6 +142,8 @@ export class MockCoreService implements ICoreService {
   public onRequestScrollToBottom: IEvent<void> = new Emitter<void>().event;
   public reset(): void { }
   public triggerDataEvent(data: string, wasUserInput?: boolean): void { }
+  public triggerUserInputEvent(data: string): void { }
+  public emitDataEvent(data: string, wasUserInput?: boolean): void { }
   public triggerBinaryEvent(data: string): void { }
 }
 

@@ -5,7 +5,7 @@
 
 import { Disposable } from '../Lifecycle';
 import { IDecPrivateModes, IKittyKeyboardState, IModes } from '../Types';
-import { IBufferService, ICoreService, ILogService, IOptionsService } from './Services';
+import { IBufferService, ICoreService, IInputGate, ILogService, IOptionsService } from './Services';
 import { Emitter } from '../Event';
 
 const DEFAULT_MODES: IModes = Object.freeze({
@@ -37,6 +37,8 @@ const DEFAULT_KITTY_KEYBOARD_STATE = (): IKittyKeyboardState => ({
 
 export class CoreService extends Disposable implements ICoreService {
   public serviceBrand: any;
+
+  public inputGate: IInputGate | undefined;
 
   public isCursorInitialized: boolean;
   public isCursorHidden: boolean = false;
@@ -72,6 +74,29 @@ export class CoreService extends Disposable implements ICoreService {
   }
 
   public triggerDataEvent(data: string, wasUserInput: boolean = false): void {
+    this.emitDataEvent(data, wasUserInput);
+  }
+
+  /**
+   * Triggers a data event for ordinary text input (keyboard, IME composition commits and public
+   * `input(data, true)` calls). Unlike {@link triggerDataEvent} this consults the optional
+   * {@link inputGate}, so the text can be queued behind pending paste approvals while preserving
+   * arrival order. Protocol replies, focus reports and mouse events keep using
+   * {@link triggerDataEvent} and therefore stay immediate.
+   */
+  public triggerUserInputEvent(data: string): void {
+    if (this.inputGate?.interceptInput(data, true)) {
+      return;
+    }
+    this.emitDataEvent(data, true);
+  }
+
+  /**
+   * Emits a data event without consulting the {@link inputGate}. Used directly for protocol
+   * traffic and by the paste approval flow to flush input whose ordered position was already
+   * resolved.
+   */
+  public emitDataEvent(data: string, wasUserInput: boolean = false): void {
     // Prevents all events to pty process if stdin is disabled
     if (this._optionsService.rawOptions.disableStdin) {
       return;
