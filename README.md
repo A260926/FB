@@ -171,5 +171,91 @@ cmake -B buildDir \
 -DOSD_PATCH_SHADER_SOURCE_GLSL=1  // GLSL Patch Shader Source
 -DOSD_PATCH_SHADER_SOURCE_HLSL=1  // HLSL Patch Shader Source
 -DOSD_PATCH_SHADER_SOURCE_MSL=1   // MSL Patch Shader Source
-````
+```
+
+---
+
+## Bfr regular-surface plane clipping (`opensubdiv/bfr/clipSurface.h`)
+
+This task adds a self-contained clipping entry point for the Bfr regular
+Catmull-Clark limit surface:
+
+```cpp
+bool OpenSubdiv::Bfr::ClipRegularSurfaceMesh(
+    Far::TopologyRefiner const & topology,
+    std::vector<double> const & positions,   // numCoarseVertices * 3
+    std::vector<double> const & uv,          // channel-0 coarse FVar values * 2
+    std::vector<int> const & selectedFaces,  // unique coarse face ids
+    ClipPlane const & plane,                 // keeps dot(n,P)+d >= 0
+    ClipOptions const & options,             // geometricTolerance, planeTolerance, maxDepth
+    ClippedMesh & output, std::string & error);
+```
+
+The implementation lives in `opensubdiv/bfr/clipSurface.{h,cpp}` (public
+contract and input validation) and
+`opensubdiv/bfr/trimTessellation.{h,cpp}` (conservative subdividable surface
+bounds, adaptive clip-line resolution and conforming trimmed-domain assembly).
+The pre-existing Bfr evaluation and subdivision entry points are unchanged.
+
+### Supported scope
+
+* Catmull-Clark scheme, all-quad oriented manifold control cage without holes
+  or explicit sharp edges (implicit boundary sharpening from boundary
+  interpolation options is tolerated for interior selected faces).
+* Every selected face's Bfr **position** `Surface<double>` is a single regular
+  bicubic patch (`Surface::IsRegular()`); the channel-0 face-varying surface
+  is evaluated through the same Bfr API and may be irregular/discontinuous at
+  UV seams.
+* Input coordinates within `[-16, 16]`; non-degenerate parametric tangents
+  (length in `[1e-3, 100]`, `sin(angle) >= 1e-4`); transverse plane
+  intersections with `|grad_uv g| >= 1e-3`, separated events and coarse
+  vertices off the plane.  `geometricTolerance > 0`, `planeTolerance > 0`,
+  `1 <= maxDepth <= 24`.  `geometricTolerance = 1e-3` /
+  `planeTolerance = 1e-8` is the reference operating point.
+* Handles multi-segment transverse lines, closed contours internal to a face
+  (even when all coarse corners lie on one side), contours crossing coarse
+  edges, and unequal adaptive depths on adjacent faces.
+
+### Output and guarantees
+
+* `ClippedMesh` is an owned indexed triangle mesh: shared positions are keyed
+  by coarse topology identity (coarse vertices / coordinated coarse-edge knot
+  schedules), never by spatial welding, so spatially coincident separate
+  components stay independent and UV seams keep multiple corners per
+  position.  Every triangle carries its source face id and three
+  `ClipCorner` records with the face parameter `(u,v)` in `[0,1]^2`, the
+  channel-0 FVar UV at that parameter, and the unit analytic normal
+  `normalize(du x dv)` from the Bfr position surface.
+* All output vertices come from real Bfr evaluations; adaptive subdivision
+  decisions use conservative Bézier convex-hull bounds on the plane scalar
+  and conservative Hessian interpolation-error bounds.  Coarse-edge knot
+  lists are built once per edge and shared by both incident faces, giving
+  identical sub-segments and no T-junctions.
+* Strict tangency, a whole face/coarse edge coplanar with the plane, or a
+  zero line through a coarse vertex are rejected with `false` and a non-empty
+  error.  If the depth budget is exhausted before the bounds resolve, the
+  call also returns `false` (never an incomplete mesh reported as success).
+  On any failure the caller's `output` is left field-by-field unchanged.
+  An empty `selectedFaces` list is a successful empty result.
+* No cap/closure is generated; output boundaries are exactly the selection
+  outer boundary and the plane intersection.
+
+### Tests and example
+
+* `tests/clip_contracts.cpp` registers the `bounds`, `topology` and
+  `attributes` groups through `task_support/check.h` / the `task_cases`
+  table (it defines no `main`; `task_support/driver.c` provides it).  The
+  cases cross-check against an independent tensor cubic B-spline reference
+  and a dense converging reference, including internal loops, same-side
+  corners, cross-face unequal refinement, reversed shared edges, UV seams,
+  coincident components and failure atomicity.
+* `examples/clip_surface.cpp <output.obj>` builds a curved seam-UV grid,
+  clips the central regular block and writes a non-empty OBJ with
+  `v`/`vt`/`vn`/`f` records.
+* `bash task_support/run.sh baseline` builds the upstream baseline probe;
+  `bash task_support/run.sh target` force-compiles the four new production
+  files, builds the fixed `task_support/api_consumer.cpp` consumer, runs the
+  example and the contract suite, and re-runs the baseline evaluation path.
+
+Only C++17 and the CPU sources shipped in this repository are required.
 
