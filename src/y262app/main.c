@@ -548,6 +548,8 @@ void usage( )
 	fprintf( stderr, "\t-interlaced         :  enable field macroblock modes\n");
 	fprintf( stderr, "\t-bff                :  first input frame is bottom field first\n");
 	fprintf( stderr, "\t-pulldown_frcode <num>:frame rate code to pull input up to\n");
+	fprintf( stderr, "\t-start_timecode <tc>:  start time code of the first input frame, hh:mm:ss[:ff], implies the output frame rate is a multiple of 24/25/30\n");
+	fprintf( stderr, "\t-drop_timecode       :  use drop frame time code ( 30000/1001 output only )\n");
 	fprintf( stderr, "\t-quality <number>   :  encoder complexity, negative faster, positive slower\n");
 	fprintf( stderr, "\t-frcode <number>    :  frame rate code, see mpeg2 spec\n");
 	fprintf( stderr, "\t-arinfo <number>    :  aspect ratio information, see mpeg2 spec\n");
@@ -563,6 +565,84 @@ void usage( )
 	fprintf( stderr, "\t-intermat <textfile>:  use the 64 numbers in the file as inter matrix\n");
 	fprintf( stderr, "\t-videoformat <fmt>  :  pal, secam, ntsc, 709 or unknown \n");
 	fprintf( stderr, "\t-mpeg1              :  output mpeg1 instead mpeg2, constraints apply\n" );
+}
+
+/*
+parses a time code given as hh:mm:ss, hh:mm:ss:ff or hh:mm:ss;ff. a ';' before the frame
+count marks a drop frame time code. returns 0 on success, -1 on malformed input.
+*/
+int32_t parse_time_code( const char *pc_tc, int32_t *pi_hours, int32_t *pi_minutes, int32_t *pi_seconds, int32_t *pi_frames, int32_t *pi_drop_frame )
+{
+	char rgc_fields[ 4 ][ 8 ];
+	int32_t i_num_fields, i_field, i_char, i_digits;
+	int32_t rgi_value[ 4 ];
+
+	i_num_fields = 0;
+	i_digits = 0;
+	for( i_field = 0; i_field < 4; i_field++ )
+	{
+		rgc_fields[ i_field ][ 0 ] = 0;
+	}
+	for( i_char = 0; pc_tc[ i_char ] != 0; i_char++ )
+	{
+		char c = pc_tc[ i_char ];
+		if( c == ':' || c == ';' )
+		{
+			if( i_digits == 0 || i_num_fields >= 4 )
+			{
+				return -1;
+			}
+			i_num_fields++;
+			i_digits = 0;
+		}
+		else if( c >= '0' && c <= '9' )
+		{
+			if( i_num_fields >= 4 || i_digits >= 7 )
+			{
+				return -1;
+			}
+			rgc_fields[ i_num_fields ][ i_digits++ ] = c;
+			rgc_fields[ i_num_fields ][ i_digits ] = 0;
+		}
+		else
+		{
+			return -1;
+		}
+	}
+	if( i_digits == 0 )
+	{
+		return -1;
+	}
+	i_num_fields++; /* number of fields = separators + 1 */
+
+	/* fields after seconds are only valid with a separator, so this accepts
+	   hh:mm:ss or hh:mm:ss:ff / hh:mm:ss;ff */
+	if( i_num_fields < 3 || i_num_fields > 4 )
+	{
+		return -1;
+	}
+
+	for( i_field = 0; i_field < i_num_fields; i_field++ )
+	{
+		rgi_value[ i_field ] = atoi( rgc_fields[ i_field ] );
+	}
+	rgi_value[ 3 ] = i_num_fields == 4 ? rgi_value[ 3 ] : 0;
+
+	if( rgi_value[ 0 ] < 0 || rgi_value[ 0 ] > 23 ||
+		rgi_value[ 1 ] < 0 || rgi_value[ 1 ] > 59 ||
+		rgi_value[ 2 ] < 0 || rgi_value[ 2 ] > 59 ||
+		rgi_value[ 3 ] < 0 || rgi_value[ 3 ] > 59 )
+	{
+		return -1;
+	}
+
+	*pi_hours = rgi_value[ 0 ];
+	*pi_minutes = rgi_value[ 1 ];
+	*pi_seconds = rgi_value[ 2 ];
+	*pi_frames = rgi_value[ 3 ];
+	*pi_drop_frame = ( i_num_fields == 4 && strchr( pc_tc, ';' ) != NULL ) ? 1 : 0;
+
+	return 0;
 }
 
 int32_t read_mat( uint8_t *pui8_filename, uint8_t *pui8_mat )
@@ -832,6 +912,29 @@ int32_t main( int32_t i_argc, char *rgpi8_argv[] )
 		else if( strcmp( ( char *)rgpi8_argv[ i_idx ], "-pulldown_frcode" ) == 0 )
 		{
 			s_config.i_pulldown_frame_rate_code = atoi( ( char *)rgpi8_argv[ ++i_idx ] );
+		}
+		else if( strcmp( ( char *)rgpi8_argv[ i_idx ], "-start_timecode" ) == 0 )
+		{
+			int32_t i_drop_frame;
+			if( parse_time_code( rgpi8_argv[ ++i_idx ], &s_config.i_start_time_code_hours, &s_config.i_start_time_code_minutes, &s_config.i_start_time_code_seconds, &s_config.i_start_time_code_frames, &i_drop_frame ) < 0 )
+			{
+				fprintf( stderr, "invalid start time code '%s', expected hh:mm:ss[:ff|;ff]\n", rgpi8_argv[ i_idx ] );
+				return -1;
+			}
+			s_config.b_start_time_code = 1;
+			if( i_drop_frame )
+			{
+				s_config.b_time_code_drop_frame = 1;
+			}
+		}
+		else if( strcmp( ( char *)rgpi8_argv[ i_idx ], "-drop_timecode" ) == 0 )
+		{
+			s_config.b_time_code_drop_frame = 1;
+			/* -drop_timecode without -start_timecode still enables the time code at 00:00:00;00 */
+			if( !s_config.b_start_time_code )
+			{
+				s_config.b_start_time_code = 1;
+			}
 		}
 		else if( strcmp( ( char *)rgpi8_argv[ i_idx ], "-quality" ) == 0 )
 		{

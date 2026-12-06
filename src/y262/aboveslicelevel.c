@@ -251,6 +251,82 @@ void y262_write_sequence_display_extension( y262_t *ps_context )
 
 }
 
+/*
+drop frame time code mapping. a real frame index counts every displayed frame. the drop frame
+label number counts as if every minute had frame rate * 60 frame numbers, but two frame
+numbers are skipped at every minute that is not a multiple of ten. the number of frame
+numbers skipped up to a label is therefore 2 * ( whole minutes - whole ten minute blocks ).
+*/
+static int64_t y262_time_code_drop_frame_from_label( y262_t *ps_context, int64_t i64_label )
+{
+	int64_t i64_frames_per_minute, i64_frames_per_ten_minutes;
+
+	i64_frames_per_minute = ( int64_t )ps_context->i_time_code_frame_rate * 60LL;
+	i64_frames_per_ten_minutes = ( int64_t )ps_context->i_time_code_frame_rate * 600LL;
+
+	return i64_label - 2LL * ( i64_label / i64_frames_per_minute - i64_label / i64_frames_per_ten_minutes );
+}
+
+/* real frame index to drop frame label: solve the mapping above to a fixed point */
+static int64_t y262_time_code_drop_frame_label( y262_t *ps_context, int64_t i64_real_frames )
+{
+	int64_t i64_frames_per_minute, i64_frames_per_ten_minutes, i64_label, i64_prev_label;
+
+	i64_frames_per_minute = ( int64_t )ps_context->i_time_code_frame_rate * 60LL;
+	i64_frames_per_ten_minutes = ( int64_t )ps_context->i_time_code_frame_rate * 600LL;
+
+	i64_label = i64_real_frames;
+	do
+	{
+		i64_prev_label = i64_label;
+		i64_label = i64_real_frames + 2LL * ( i64_label / i64_frames_per_minute - i64_label / i64_frames_per_ten_minutes );
+	} while( i64_label != i64_prev_label );
+
+	return i64_label;
+}
+
+/*
+converts a count of displayed fields since the start time code into an mpeg gop time code.
+two displayed fields make up one time code frame, so for a fractional output frame rate
+( 30000/1001 ) the frame number is the field count divided by two, rounding down.
+in drop frame mode the time code skips the 00 and 01 frame numbers at the start of every
+minute that is not a multiple of ten, and wraps at 24 hours.
+*/
+void y262_get_time_code( y262_t *ps_context, int64_t i64_display_fields, int32_t *pi_hours, int32_t *pi_minutes, int32_t *pi_seconds, int32_t *pi_frames, bool_t *pb_drop_frame )
+{
+	int32_t i_time_code_frame_rate;
+	int64_t i64_label, i64_real_frames;
+
+	i_time_code_frame_rate = ps_context->i_time_code_frame_rate;
+	*pb_drop_frame = ps_context->b_time_code_drop_frame;
+
+	/* the start value is a time code label. its frame count is the label frame number */
+	i64_label = ps_context->i_start_time_code_frames;
+	i64_label += ( int64_t )i_time_code_frame_rate * ( ps_context->i_start_time_code_seconds + 60LL * ( ps_context->i_start_time_code_minutes + 60LL * ps_context->i_start_time_code_hours ) );
+
+	if( ps_context->b_time_code_drop_frame )
+	{
+		/* convert the start label to a real frame index, add the elapsed time code frames and
+		   convert back to a drop frame label */
+		i64_real_frames = y262_time_code_drop_frame_from_label( ps_context, i64_label );
+		i64_real_frames += i64_display_fields / 2;
+		i64_label = y262_time_code_drop_frame_label( ps_context, i64_real_frames );
+	}
+	else
+	{
+		/* labels are simply counted and wrap every 24 hours */
+		i64_label += i64_display_fields / 2;
+		i64_label %= ( int64_t )i_time_code_frame_rate * 60LL * 60LL * 24LL;
+	}
+
+	*pi_frames = ( int32_t )( i64_label % i_time_code_frame_rate );
+	i64_label /= i_time_code_frame_rate;
+	*pi_seconds = ( int32_t )( i64_label % 60LL );
+	i64_label /= 60LL;
+	*pi_minutes = ( int32_t )( i64_label % 60LL );
+	*pi_hours = ( int32_t )( ( i64_label / 60LL ) % 24LL );
+}
+
 void y262_write_group_of_pictures_header( y262_t *ps_context )
 {
 	y262_bitstream_t *ps_bitstream;
@@ -269,23 +345,34 @@ void y262_write_group_of_pictures_header( y262_t *ps_context )
 	y262_bitstream_write( ps_bitstream, STARTCODE_GROUP, 8 );
 
 	/* fixme: need next picture with temporal reference 0, is this here correct ? */
-	i64_ticks = ps_context->s_ratectrl.i64_output_seconds;
+	if( ps_context->b_start_time_code )
+	{
+		/* the current picture is the I picture whose gop header this is. the time code applies to
+		   the first displayed picture of the gop ( temporal_reference 0 ), which can be coded after
+		   the I picture in decode order */
+		y262_get_time_code( ps_context, ps_context->ps_input_picture->i64_gop_display_fields_before, &i_hours, &i_minutes, &i_seconds, &i_frames, &b_drop_frame_flag );
+	}
+	else
+	{
+		/* legacy behaviour: derive the time code from the rate control output counters */
+		i64_ticks = ps_context->s_ratectrl.i64_output_seconds;
 
-	i64_ticks_per_unit = 3600LL;
-	i_hours = ( int32_t )( i64_ticks / i64_ticks_per_unit );
-	i64_ticks = i64_ticks % i64_ticks_per_unit;
-	i_hours = i_hours % 24;
+		i64_ticks_per_unit = 3600LL;
+		i_hours = ( int32_t )( i64_ticks / i64_ticks_per_unit );
+		i64_ticks = i64_ticks % i64_ticks_per_unit;
+		i_hours = i_hours % 24;
 
-	i64_ticks_per_unit = 60LL;
-	i_minutes = ( int32_t )( i64_ticks / i64_ticks_per_unit );
-	i64_ticks = i64_ticks % i64_ticks_per_unit;
+		i64_ticks_per_unit = 60LL;
+		i_minutes = ( int32_t )( i64_ticks / i64_ticks_per_unit );
+		i64_ticks = i64_ticks % i64_ticks_per_unit;
 
-	i64_ticks_per_unit = 1;
-	i_seconds = ( int32_t ) (i64_ticks / i64_ticks_per_unit );
-	i64_ticks = i64_ticks % i64_ticks_per_unit;
+		i64_ticks_per_unit = 1;
+		i_seconds = ( int32_t ) (i64_ticks / i64_ticks_per_unit );
+		i64_ticks = i64_ticks % i64_ticks_per_unit;
 
-	i_frames = ( int32_t ) ps_context->s_ratectrl.i64_output_frames;
-	b_drop_frame_flag = FALSE; /* FIXME */
+		i_frames = ( int32_t ) ps_context->s_ratectrl.i64_output_frames;
+		b_drop_frame_flag = FALSE; /* FIXME */
+	}
 
 	y262_bitstream_write( ps_bitstream, b_drop_frame_flag, 1 );
 	y262_bitstream_write( ps_bitstream, i_hours, 5 );

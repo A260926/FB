@@ -300,6 +300,8 @@ typedef struct {
 	int32_t b_top_field_first;
 	int32_t b_repeat_first_field;
 	int32_t b_backward_pred_only;
+	int64_t i64_display_fields_before; /* number of displayed fields of all previous input pictures, in display order */
+	int64_t i64_gop_display_fields_before; /* for an I picture: display fields before the first displayed picture of its gop */
 
 	y262_lookahead_mb_t *ps_lookahead;
 	int32_t i_forward_pon;
@@ -699,6 +701,7 @@ typedef struct y262_s {
 	int32_t i_max_buffered_input_pictures;
 	int32_t i_current_input_pon;
 	int32_t i_current_input_field;
+	int64_t i64_input_display_fields; /* total displayed fields of all pushed input pictures */
 	int32_t i_lookahead_next_ref;
 	int32_t i_lookahead_next_pon;
 	int32_t i_leading_lookahead_don;
@@ -706,6 +709,15 @@ typedef struct y262_s {
 	int32_t i_current_encoder_don;
 	int32_t i_keyframe_countdown;
 	int32_t i_last_keyframe_temporal_reference;
+
+	bool_t b_start_time_code; /* if != 0, gop headers get a time code derived from the start time code */
+	int32_t i_start_time_code_hours;
+	int32_t i_start_time_code_minutes;
+	int32_t i_start_time_code_seconds;
+	int32_t i_start_time_code_frames;
+	bool_t b_time_code_drop_frame;
+	int32_t i_time_code_frame_rate; /* nominal time code frames per second ( 24, 25 or 30 ) */
+
 	int32_t i_current_eof_pon;
 	int32_t i_current_eof_don;
 	y262_picture_t rgs_buffered_input_pictures[ MAX_BUFFERED_INPUT_PICTURES ];

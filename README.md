@@ -56,6 +56,9 @@ Sample output:
         -interlaced         :  enable field macroblock modes
         -bff                :  first input frame is bottom field first
         -pulldown_frcode <num>:frame rate code to pull input up to
+        -start_timecode <tc>:  start time code of the first input frame ( hh:mm:ss[:ff] or
+                               hh:mm:ss;ff for drop frame ), writes gop header time codes
+        -drop_timecode      :  write drop frame time code numbers ( 30000/1001 output only )
         -quality <number>   :  encoder complexity, negative faster, positive slower
         -frcode <number>    :  frame rate code, see mpeg2 spec
         -arinfo <number>    :  aspect ratio information, see mpeg2 spec
@@ -94,6 +97,27 @@ pulldown in the resulting file. Aspect ratio is set to 4:3. The encoder will pla
 and between the frames of the so resulting IPPPPI sequence 2 B Frames each ( IBBPBBPBBPBBPBBIBB.. ). The
 elementary stream is written to test_p1.m2v. The video format and colorspace parameters are written out to
 specify ntsc. Field macroblock modes are enabled, slowing things down a lot for a slight coding gain.
+
+Start time code: The -start_timecode option writes a time code into every group of pictures header of
+the output instead of the time code the encoder would otherwise derive from its rate control counters.
+This is useful when the input was captured from tape and starts in the middle of a recording, so that the
+encoded stream keeps the time code of the original material. The given time code belongs to the first
+displayed field of the first input picture. Each following gop header takes the time code of the first
+displayed picture of that gop, which is the picture whose temporal_reference is zero. Because of B frame
+reordering that picture can be coded after the gop's I picture, so the time code of a gop is not
+necessarily the time code of its I picture. With 3:2 pulldown ( a 30000/1001 output rate ) two displayed
+fields advance the time code by one frame, rounding down when a gop starts on a half frame. When the
+resulting time code is not a whole number of frames the frame count is rounded down. With a 25 fps
+output every picture advances the time code by one frame. Drop frame time code ( -drop_timecode, or a
+';' before the frame count of the start time code ) is only valid for a 30000/1001 output; it skips the
+00 and 01 frame numbers at the start of every minute that is not a multiple of ten, and the time code
+wraps around after 24 hours. Invalid start time codes are rejected by y262_initialize before any input
+is consumed.
+
+Given a start time code of 01:00:00:00 and a 3:2 pulldown encode, a gop starting at the ninth displayed
+field gets the time code 01:00:00:04 ( nine fields are four whole frames plus one half frame ). The
+time codes in a stream can be checked with a reader such as the gop_tc_probe example, which prints each
+gop's time code next to the picture with temporal_reference zero and the pictures that follow it.
 
 Possible -frcode and -pulldown_frcode ( frame rate ) values
 ```

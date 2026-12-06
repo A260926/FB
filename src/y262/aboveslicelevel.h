@@ -32,6 +32,7 @@ void y262_write_sequence_header( y262_t *ps_context );
 void y262_write_sequence_extension( y262_t *ps_context );
 void y262_write_sequence_display_extension( y262_t *ps_context );
 void y262_write_group_of_pictures_header( y262_t *ps_context );
+void y262_get_time_code( y262_t *ps_context, int64_t i64_display_fields, int32_t *pi_hours, int32_t *pi_minutes, int32_t *pi_seconds, int32_t *pi_frames, bool_t *pb_drop_frame );
 void y262_write_picture_header( y262_t *ps_context, int32_t i_picture_coding_type );
 void y262_write_picture_coding_extension( y262_t *ps_context );
 void y262_write_user_data( y262_t *ps_context, int32_t i_which );

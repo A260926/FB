@@ -30,6 +30,30 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include "y262.h"
 
+/* nominal time code frame rate of an mpeg frame rate code. for the fractional rate codes
+   24000/1001, 30000/1001 and 60000/1001 the time code counts as if they were 24, 30 and 60 */
+static int32_t y262_time_code_frame_rate_from_code( int32_t i_code )
+{
+	switch( i_code )
+	{
+	case 1:
+	case 2:
+		return 24;
+	case 3:
+		return 25;
+	case 4:
+	case 5:
+		return 30;
+	case 6:
+		return 50;
+	case 7:
+	case 8:
+		return 60;
+	default:
+		return 0;
+	}
+}
+
 void *y262_alloc( size_t s_size )
 {
 	size_t s_offs;
@@ -499,6 +523,48 @@ int32_t y262_initialize( void *p_y262, y262_configuration_t *ps_config )
 			return Y262_INIT_ERROR_PFRAMERATE;
 		}
 	}
+	if( ps_config->b_start_time_code )
+	{
+		int32_t i_time_code_frame_rate;
+
+		/* the time code applies to the first displayed field of the first input picture, so the
+		   frame rate that matters for the frame count is the output ( pulldown ) frame rate */
+		i_time_code_frame_rate = y262_time_code_frame_rate_from_code( ps_config->i_pulldown_frame_rate_code ? ps_config->i_pulldown_frame_rate_code : ps_config->i_frame_rate_code );
+		if( i_time_code_frame_rate <= 0 || i_time_code_frame_rate > 30 )
+		{
+			return Y262_INIT_ERROR_TIME_CODE;
+		}
+		if( ps_config->i_start_time_code_hours < 0 || ps_config->i_start_time_code_hours > 23 )
+		{
+			return Y262_INIT_ERROR_TIME_CODE;
+		}
+		if( ps_config->i_start_time_code_minutes < 0 || ps_config->i_start_time_code_minutes > 59 )
+		{
+			return Y262_INIT_ERROR_TIME_CODE;
+		}
+		if( ps_config->i_start_time_code_seconds < 0 || ps_config->i_start_time_code_seconds > 59 )
+		{
+			return Y262_INIT_ERROR_TIME_CODE;
+		}
+		if( ps_config->i_start_time_code_frames < 0 || ps_config->i_start_time_code_frames >= i_time_code_frame_rate )
+		{
+			return Y262_INIT_ERROR_TIME_CODE;
+		}
+		if( ps_config->b_time_code_drop_frame && i_time_code_frame_rate != 30 )
+		{
+			/* drop frame time code is only defined for 30000/1001 */
+			return Y262_INIT_ERROR_TIME_CODE;
+		}
+		if( ps_config->i_pulldown_frame_rate_code == 0 ||
+			ps_config->i_pulldown_frame_rate_code == ps_config->i_frame_rate_code )
+		{
+			/* a time code needs a frame rate with a well defined nominal frame count */
+			if( y262_time_code_frame_rate_from_code( ps_config->i_frame_rate_code ) == 0 )
+			{
+				return Y262_INIT_ERROR_TIME_CODE;
+			}
+		}
+	}
 	if( ps_config->i_aspect_ratio_information < 1 || ps_config->i_aspect_ratio_information > 4 && !ps_config->b_mpeg1 )
 	{
 		return Y262_INIT_ERROR_ASPECT;
@@ -688,6 +754,7 @@ int32_t y262_initialize( void *p_y262, y262_configuration_t *ps_config )
 	ps_y262->i_num_lookahead_pictures = MAX( 1, ps_config->i_lookahead_pictures );	/* lookahead */
 	ps_y262->i_current_input_pon = 0;
 	ps_y262->i_current_input_field = ps_config->b_top_field_first ? 0 : 1;
+	ps_y262->i64_input_display_fields = 0;
 	ps_y262->i_leading_lookahead_don = 0;
 	ps_y262->i_current_lookahead_don = 0;
 	ps_y262->i_current_encoder_don = 0;
@@ -698,6 +765,16 @@ int32_t y262_initialize( void *p_y262, y262_configuration_t *ps_config )
 	ps_y262->b_closed_gop = ps_config->b_closed_gop;
 	ps_y262->i_keyframe_countdown = 0;
 	ps_y262->i_last_keyframe_temporal_reference = 0;
+	ps_y262->b_start_time_code = ps_config->b_start_time_code;
+	ps_y262->i_start_time_code_hours = ps_config->i_start_time_code_hours;
+	ps_y262->i_start_time_code_minutes = ps_config->i_start_time_code_minutes;
+	ps_y262->i_start_time_code_seconds = ps_config->i_start_time_code_seconds;
+	ps_y262->i_start_time_code_frames = ps_config->i_start_time_code_frames;
+	ps_y262->b_time_code_drop_frame = ps_config->b_time_code_drop_frame;
+	{
+		int32_t i_time_code_code = ps_config->i_pulldown_frame_rate_code ? ps_config->i_pulldown_frame_rate_code : ps_config->i_frame_rate_code;
+		ps_y262->i_time_code_frame_rate = y262_time_code_frame_rate_from_code( i_time_code_code );
+	}
 	if( ps_y262->b_sequence_mpeg1 )
 	{
 		ps_y262->rgi_fcode[ 0 ][ 0 ] = ps_config->rgi_fcode[ 0 ];
@@ -1145,8 +1222,11 @@ void y262_deinitialize( void *p_y262 )
 
 	for( i_idx = 0; i_idx < ps_y262->i_num_slice_encoders; i_idx++ )
 	{
-		y262_bitstream_deinit( &ps_y262->rgps_slice_encoders[ i_idx ]->s_bitstream );
-		y262_dealloc( ps_y262->rgps_slice_encoders[ i_idx ] );
+		if( ps_y262->rgps_slice_encoders[ i_idx ] != NULL )
+		{
+			y262_bitstream_deinit( &ps_y262->rgps_slice_encoders[ i_idx ]->s_bitstream );
+			y262_dealloc( ps_y262->rgps_slice_encoders[ i_idx ] );
+		}
 	}
 
 	y262_dealloc( ps_y262 );
@@ -1192,13 +1272,17 @@ int32_t y262_push_input_picture( void *p_y262, y262_input_picture_t *ps_picture,
 			ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].b_repeat_first_field = FALSE;
 		}
 		ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].b_top_field_first = ( ps_y262->i_current_input_field & 1 ) ? FALSE : TRUE;
+		ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].i64_display_fields_before = ps_y262->i64_input_display_fields;
+		ps_y262->rgs_buffered_input_pictures[ i_buf_idx ].i64_gop_display_fields_before = -1;
 		if( ps_picture->i_frame_structure == Y262_INPUT_PICTURE_FRAME_PROGRESSIVE_REPEAT )
 		{
 			ps_y262->i_current_input_field += 3;
+			ps_y262->i64_input_display_fields += 3;
 		}
 		else
 		{
 			ps_y262->i_current_input_field += 2;
+			ps_y262->i64_input_display_fields += 2;
 		}
 
 		if( ps_y262->b_multithreading )

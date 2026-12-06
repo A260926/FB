@@ -365,6 +365,18 @@ void y262_process_lookahead_internal( y262_t *ps_y262 )
 	}
 	ps_pic->i_temporal_reference = MAX( 0, ps_pic->i_temporal_reference ); /* if stream ends in a keyframe i_next_pon points past end behind the keyframe */
 
+	if( ps_pic->i_frame_type == PICTURE_CODING_TYPE_I )
+	{
+		int32_t i_gop_first_idx;
+
+		/* the gop's time code belongs to the first displayed picture of the gop, which is the
+		   picture with temporal_reference 0. in decode order it can be a b picture that follows
+		   this i picture, so look up its display field count instead of using the i picture's */
+		i_gop_first_idx = y262_get_input_frame_pon( ps_y262, ps_y262->i_last_keyframe_temporal_reference );
+		assert( i_gop_first_idx >= 0 );
+		ps_pic->i64_gop_display_fields_before = ps_y262->rgs_buffered_input_pictures[ i_gop_first_idx ].i64_display_fields_before;
+	}
+
 	i_forward_ref_pon = ps_pic->i_don - 1;
 	i_backward_ref_pon = i_next_ref;
 

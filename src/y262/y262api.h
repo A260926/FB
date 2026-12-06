@@ -137,6 +137,21 @@ typedef struct {
 	int32_t i_pulldown_frame_rate_code; /* framerate code to pull input up to ( field repeat has to be done by application ) */
 	int32_t i_aspect_ratio_information; /* aspect ratio code, see mpeg2 spec or readme txt for valid values */
 
+	/*
+	optional start time code for the group of pictures headers.
+	the values below are only used when b_start_time_code is set. the time code applies to the
+	first displayed field of the first input picture. subsequent gop headers are derived from this
+	by accumulating the number of displayed fields of the pictures that came before the picture
+	carrying temporal_reference 0 of the gop.
+	i_hours 0-23, i_minutes 0-59, i_seconds 0-59, i_frames 0-29 ( or lower depending on the output frame rate ).
+	*/
+	int32_t b_start_time_code; /* if this is != 0 the start time code below is used */
+	int32_t i_start_time_code_hours;
+	int32_t i_start_time_code_minutes;
+	int32_t i_start_time_code_seconds;
+	int32_t i_start_time_code_frames;
+	int32_t b_time_code_drop_frame; /* if != 0 and the output frame rate is 30000/1001 then use drop frame time code */
+
 #define BITRATE_CONTROL_CQ    0
 #define BITRATE_CONTROL_PASS1 1
 #define BITRATE_CONTROL_PASS2 2
@@ -276,6 +291,8 @@ void *y262_create( y262_configuration_t *ps_config );
 #define Y262_INIT_ERROR_CONTEXT -29
 /* invalid chroma format for profile */
 #define Y262_INIT_ERROR_PROFILE_CHROMA_FORMAT -30
+/* invalid start time code */
+#define Y262_INIT_ERROR_TIME_CODE -31
 
 /*
 initializes the encoder context p_y262 with the encoding configuration ps_config.
