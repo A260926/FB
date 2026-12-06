@@ -2,6 +2,20 @@
 
 **ATTN**: This project uses [semantic versioning](http://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `ResponseBudget` (also `Budget`) middleware and `NewResponseBudget`
+  constructor. It limits the time from the start of a request to the first
+  final response (`FirstByteTimeout`) and the idle time between actual outputs
+  once streaming has started (`IdleTimeout`). A pre-commit timeout produces a
+  `504 Gateway Timeout`; a mid-stream timeout aborts the response without
+  appending an error page. Handler output crosses a bounded, cancelable queue,
+  and writes after a timeout return `ErrResponseBudgetExceeded`. `Hijack` is
+  refused and `101 Switching Protocols` is answered with `501 Not
+  Implemented`.
+
 ## [3.1.2] - [2026-10-25]
 
 ### Fixed

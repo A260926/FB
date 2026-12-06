@@ -304,6 +304,47 @@ router.PathPrefix("/web").Handler(common.With(
 
 ## Bundled Middleware
 
+### ResponseBudget
+
+`ResponseBudget` is an optional middleware that puts two time budgets around
+the response written by the handlers behind it:
+
+* **First-byte timeout** — the time from the start of the request to the first
+  *final* response. Informational (`1xx`) responses other than `101` do not
+  count, and they do not restart the deadline (it is always measured from
+  request start). If the deadline expires before anything final has been
+  committed, the middleware answers `504 Gateway Timeout` and discards the
+  headers the handler had accumulated.
+* **Idle timeout** — once the response has started streaming (a final status
+  was committed, `Flush` was called, or body bytes were written), the time
+  allowed between two actual outputs. When it expires the response is aborted:
+  no further bytes are written, and no error page is appended to a response
+  that already started.
+
+Handlers keep using an ordinary `http.ResponseWriter`. The handler runs in its
+own goroutine, and the goroutine that owns the HTTP connection performs all
+commits, flushes and aborts; handler output crosses a bounded queue that
+provides backpressure. When the queue is full a handler's `Write` blocks, and
+it is released with the stable error `negroni.ErrResponseBudgetExceeded` if the
+response is aborted or the request is canceled.
+
+``` go
+n := negroni.New()
+n.Use(negroni.NewResponseBudget(5*time.Second, 30*time.Second))
+n.UseHandler(mux)
+```
+
+`Hijack` is not supported (it returns an error wrapping
+`http.ErrNotSupported`), and an `101 Switching Protocols` response is refused
+with `501 Not Implemented`, because the connection must not be handed to a
+goroutine that is still subject to the budget.
+
+Because Go cannot forcibly stop a goroutine, a handler that ignores its
+`Request.Context` keeps running after a timeout (the middleware does not wait
+for it to exit, and cannot reclaim resources it holds). Likewise an underlying
+`Write` that has entered an uncancelable block cannot be forcibly interrupted;
+the timeout is enforced once control returns to the connection goroutine.
+
 ### Static
 
 This middleware will serve files on the filesystem. If the files do not exist,
