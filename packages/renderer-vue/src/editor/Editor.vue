@@ -11,6 +11,7 @@
         @pointermove.self="onPointerMove"
         @pointerdown="onPointerDown"
         @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
         @wheel.self="panZoom.onMouseWheel"
         @keydown="keyDown"
         @keyup="keyUp"
@@ -40,6 +41,9 @@
                     :connection="temporaryConnection.temporaryConnection.value"
                 />
             </slot>
+            <template v-for="preview in outputTransferPreviews" :key="preview.key">
+                <TemporaryConnection :connection="preview.connection" />
+            </template>
         </svg>
 
         <div class="node-container" :style="nodeContainerStyle">
@@ -103,6 +107,7 @@ import Background from "./Background.vue";
 import Node from "../node/Node.vue";
 import ConnectionWrapper from "../connection/ConnectionWrapper.vue";
 import TemporaryConnection from "../connection/TemporaryConnection.vue";
+import { ITemporaryConnection } from "../connection/connection";
 import Sidebar from "../sidebar/Sidebar.vue";
 import Minimap from "../components/Minimap.vue";
 import NodePalette from "../nodepalette/NodePalette.vue";
@@ -133,6 +138,25 @@ const nodeContainerStyle = computed(() => ({
     ...panZoom.styles.value,
 }));
 
+// one preview connection per transferred connection:
+// from the hovered destination output (or the mouse) to the original input
+const outputTransferPreviews = computed(() => {
+    const transfer = temporaryConnection.outputTransfer.value;
+    if (!transfer) {
+        return [];
+    }
+    return transfer.connections.map((connection) => ({
+        key: connection.id,
+        connection: {
+            status: transfer.status,
+            from: transfer.target ?? connection.to,
+            to: transfer.target ? connection.to : undefined,
+            mx: transfer.mx,
+            my: transfer.my,
+        } as ITemporaryConnection,
+    }));
+});
+
 // Reason: https://github.com/newcat/baklavajs/issues/54
 const counter = ref(0);
 props.viewModel.editor.hooks.load.subscribe(token, (s) => {
@@ -155,7 +179,7 @@ const onPointerDown = (ev: PointerEvent) => {
             unselectAllNodes();
             panZoom.onPointerDown(ev);
         }
-        temporaryConnection.onMouseDown();
+        temporaryConnection.onMouseDown(ev);
     }
 };
 
@@ -164,9 +188,16 @@ const onPointerUp = (ev: PointerEvent) => {
     temporaryConnection.onMouseUp();
 };
 
+const onPointerCancel = () => {
+    temporaryConnection.onPointerCancel();
+};
+
 const keyDown = (ev: KeyboardEvent) => {
     if (ev.key === "Tab") {
         ev.preventDefault();
+    }
+    if (ev.key === "Escape") {
+        temporaryConnection.cancelOutputTransfer();
     }
     props.viewModel.commandHandler.handleKeyDown(ev);
 };

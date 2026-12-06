@@ -48,6 +48,8 @@ interface NegativeCheckConnectionResult {
 
 export type CheckConnectionResult = PositiveCheckConnectionResult | NegativeCheckConnectionResult;
 
+export type TransferOutputConnectionsResult = { ok: true; reason: null } | { ok: false; reason: string };
+
 export class Graph implements IBaklavaEventEmitter, IBaklavaTapable {
     public id = uuidv4();
     public editor: Editor;
@@ -215,6 +217,104 @@ export class Graph implements IBaklavaEventEmitter, IBaklavaTapable {
             this.events.removeConnection.emit(connection);
             this.connectionEvents.removeTarget(connection.events);
         }
+    }
+
+    /**
+     * Transfer all connections that currently start at the `source` output interface
+     * to the `destination` output interface.
+     *
+     * The transfer is atomic: either all connections are moved or the graph is left unchanged.
+     * Connections that already exist at the destination interface are kept, and every
+     * transferred connection keeps its `Connection` instance, its id and its target interface.
+     *
+     * Both interfaces must be output interfaces of nodes that are part of this graph.
+     * Transferring to the same interface or transferring from an interface without
+     * connections is a no-op and reports success.
+     *
+     * @param source Output interface whose connections should be moved
+     * @param destination Output interface that should receive the connections
+     * @returns An object with `ok` indicating success and `reason` being `null` on success
+     * or a human-readable reason when the transfer was rejected.
+     */
+    public transferOutputConnections(
+        source: NodeInterface<any>,
+        destination: NodeInterface<any>,
+    ): TransferOutputConnectionsResult {
+        const fail = (reason: string): TransferOutputConnectionsResult => ({ ok: false, reason });
+
+        if (!source || source.isInput !== false) {
+            return fail("Source interface is not an output interface");
+        }
+        if (!destination || destination.isInput !== false) {
+            return fail("Destination interface is not an output interface");
+        }
+        const sourceNode = this.findNodeById(source.nodeId);
+        if (!sourceNode || !Object.values(sourceNode.outputs).includes(source)) {
+            return fail("Source interface does not belong to a node in this graph");
+        }
+        const destinationNode = this.findNodeById(destination.nodeId);
+        if (!destinationNode || !Object.values(destinationNode.outputs).includes(destination)) {
+            return fail("Destination interface does not belong to a node in this graph");
+        }
+
+        if (source === destination) {
+            return { ok: true, reason: null };
+        }
+
+        const transferredConnections = this.connections.filter((c) => c.from === source);
+        if (transferredConnections.length === 0) {
+            return { ok: true, reason: null };
+        }
+
+        // Preflight phase: check every candidate connection without modifying the graph,
+        // so subscribers of the check/before* events always observe the original graph.
+        // If any candidate is rejected, the whole transfer is rejected.
+        for (const connection of transferredConnections) {
+            const to = connection.to;
+
+            if (destination.nodeId === to.nodeId) {
+                return fail("Transferring the connections would create a connection from a node to itself");
+            }
+            if (this.connections.some((c) => c.from === destination && c.to === to)) {
+                return fail("A connection from the destination output to the same input already exists");
+            }
+
+            const checkConnectionResult = this.checkConnection(destination, to);
+            if (!checkConnectionResult.connectionAllowed) {
+                return fail("The connection check rejected transferring a connection to the destination output");
+            }
+            const foreignConnectionInDanger = checkConnectionResult.connectionsInDanger.some(
+                (c) => !transferredConnections.some((t) => t.id === c.id),
+            );
+            if (foreignConnectionInDanger) {
+                return fail(
+                    "Transferring the connections would require removing connections outside of the transferred bundle",
+                );
+            }
+
+            if (this.events.beforeAddConnection.emit({ from: destination, to }).prevented) {
+                return fail("Adding a connection from the destination output was prevented");
+            }
+            if (this.events.beforeRemoveConnection.emit(connection).prevented) {
+                return fail("Removing a connection from the source output was prevented");
+            }
+        }
+
+        // Commit phase: rewire all connections and update the interface counters first,
+        // so every notification below already observes the final state of the graph.
+        // The connection objects themselves are kept and therefore are not destructed.
+        for (const connection of transferredConnections) {
+            connection.from = destination;
+        }
+        source.connectionCount -= transferredConnections.length;
+        destination.connectionCount += transferredConnections.length;
+
+        for (const connection of transferredConnections) {
+            this.events.removeConnection.emit({ id: connection.id, from: source, to: connection.to });
+            this.events.addConnection.emit(connection);
+        }
+
+        return { ok: true, reason: null };
     }
 
     /**
