@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>tabbable navigation index — custom element demo</title>
+    <style>
+      :root {
+        --accent: #b603f6;
+        --ink: #1f2430;
+        --muted: #6b7280;
+        --panel-bg: #ffffff;
+        --page-bg: #f3f4f8;
+        --border: #d7d9e2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        color: var(--ink);
+        background: var(--page-bg);
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+      p.lead {
+        margin: 0 0 16px;
+        color: var(--muted);
+        font-size: 14px;
+        max-width: 900px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(320px, 420px) 1fr;
+        gap: 20px;
+        align-items: start;
+      }
+      .toolbar {
+        background: var(--panel-bg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      button {
+        font: inherit;
+        padding: 7px 12px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: #fff;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .status {
+        background: var(--panel-bg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+        font-size: 14px;
+      }
+      .status h2 {
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+      #current-id {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-weight: 700;
+        color: var(--accent);
+      }
+      #sequence {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 10px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .chip {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: #f8f8fc;
+      }
+      .chip.current {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      #stats {
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      #stage {
+        min-height: 200px;
+      }
+      #log {
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+      props-panel {
+        display: block;
+      }
+    </style>
+
+    <!-- Shadow DOM template for the custom element -->
+    <template id="props-panel-shadow-template">
+      <style>
+        :host {
+          display: block;
+          background: var(--panel-bg, #fff);
+          border: 1px solid var(--border, #d7d9e2);
+          border-radius: 10px;
+          padding: 16px;
+          font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+          color: var(--ink, #1f2430);
+        }
+        h2 {
+          margin: 0 0 12px;
+          font-size: 16px;
+        }
+        .row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin: 10px 0;
+          flex-wrap: wrap;
+        }
+        label {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 13px;
+        }
+        input[type='text'] {
+          font: inherit;
+          padding: 6px 8px;
+          border: 1px solid #c3c6d4;
+          border-radius: 6px;
+          min-width: 140px;
+        }
+        button {
+          font: inherit;
+          padding: 6px 12px;
+          border-radius: 6px;
+          border: 1px solid #c3c6d4;
+          background: #fff;
+          cursor: pointer;
+        }
+        fieldset {
+          border: 1px dashed #b9bccb;
+          border-radius: 8px;
+          margin: 12px 0;
+          padding: 10px 12px;
+        }
+        legend {
+          font-size: 12px;
+          color: #6b7280;
+          padding: 0 6px;
+        }
+        :host(:focus-within) {
+          border-color: var(--accent, #b603f6);
+        }
+        :focus {
+          outline: 3px solid rgba(182, 3, 246, 0.45);
+          outline-offset: 2px;
+        }
+      </style>
+      <h2>Dynamic properties panel (&lt;props-panel&gt;)</h2>
+      <div class="row">
+        <slot name="title"></slot>
+      </div>
+      <fieldset id="panel-fieldset">
+        <legend>Properties (shadow fieldset)</legend>
+        <slot name="fields"></slot>
+        <div class="row">
+          <label>
+            Shadow-native
+            <input id="shadow-input" type="text" placeholder="shadow input" />
+          </label>
+          <button id="shadow-action" type="button">Shadow action</button>
+        </div>
+      </fieldset>
+      <div class="row">
+        <slot name="footer"></slot>
+        <button id="shadow-footer" type="button" tabindex="1">
+          Shadow footer (tabindex=1)
+        </button>
+      </div>
+    </template>
+
+    <h1>tabbable navigation index — custom element demo</h1>
+    <p class="lead">
+      A lifecycle <code>createTabbableIndex(panel, { getShadowRoot: true })</code>
+      walks the real Tab order across light DOM, slots and the custom element's
+      shadow root. Mutate the panel below; the MutationObserver +
+      <code>slotchange</code> invalidation keeps the index fresh without
+      re-querying unaffected shadow roots. Use Prev/Next (or ←/→ when not typing
+      in a field).
+    </p>
+
+    <div class="layout">
+      <div>
+        <div class="toolbar" role="toolbar" aria-label="Navigation index controls">
+          <button id="btn-prev" type="button">← Previous</button>
+          <button id="btn-next" class="primary" type="button">Next →</button>
+          <button id="btn-refresh" type="button">Refresh</button>
+          <button id="btn-mount" type="button">Mount panel</button>
+          <button id="btn-unmount" type="button">Unmount</button>
+          <button id="btn-disable-fieldset" type="button">
+            Toggle fieldset disabled
+          </button>
+          <button id="btn-move" type="button">Move first field to end</button>
+          <button id="btn-rename-slot" type="button">Rename fields slot</button>
+          <button id="btn-add-field" type="button">Add slotted field</button>
+          <button id="btn-replace-shadow" type="button">
+            Replace shadow content
+          </button>
+          <button id="btn-disconnect" type="button">Disconnect panel</button>
+          <button id="btn-reconnect" type="button">Reconnect panel</button>
+        </div>
+
+        <div class="status">
+          <h2>Current</h2>
+          <div>
+            <span id="current-id">—</span>
+          </div>
+          <h2 style="margin-top: 12px">Index order</h2>
+          <ul id="sequence"></ul>
+          <div id="stats"></div>
+          <div id="log" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div id="stage" aria-label="Demo stage"></div>
+    </div>
+
+    <script type="module">
+      import {
+        tabbable,
+        createTabbableIndex,
+      } from '../../src/index.js';
+
+      // ---- Instrument the realm so the browser regression spec can verify
+      //      that every observer is disconnected and every slotchange
+      //      listener is removed on dispose / repeated mount cycles. ----
+      const observerStats = { created: 0, disconnected: 0 };
+      const listenerStats = { slotchangeAdded: 0, slotchangeRemoved: 0 };
+
+      const NativeMutationObserver = window.MutationObserver;
+      class CountingMutationObserver extends NativeMutationObserver {
+        constructor(callback) {
+          super(callback);
+          observerStats.created += 1;
+        }
+        disconnect() {
+          observerStats.disconnected += 1;
+          return super.disconnect();
+        }
+      }
+      window.MutationObserver = CountingMutationObserver;
+
+      const nativeAddEventListener = EventTarget.prototype.addEventListener;
+      const nativeRemoveEventListener =
+        EventTarget.prototype.removeEventListener;
+      EventTarget.prototype.addEventListener = function (type, ...args) {
+        if (type === 'slotchange') {
+          listenerStats.slotchangeAdded += 1;
+        }
+        return nativeAddEventListener.call(this, type, ...args);
+      };
+      EventTarget.prototype.removeEventListener = function (type, ...args) {
+        if (type === 'slotchange') {
+          listenerStats.slotchangeRemoved += 1;
+        }
+        return nativeRemoveEventListener.call(this, type, ...args);
+      };
+
+      // ---- Custom element: <props-panel> with an open shadow root ----
+      class PropsPanel extends HTMLElement {
+        constructor() {
+          super();
+          const shadow = this.attachShadow({ mode: 'open' });
+          const template = document.getElementById(
+            'props-panel-shadow-template'
+          );
+          shadow.appendChild(template.content.cloneNode(true));
+        }
+      }
+      if (!window.customElements.get('props-panel')) {
+        window.customElements.define('props-panel', PropsPanel);
+      }
+
+      const PANEL_LIGHT_HTML = `
+        <span slot="title"><strong>Inspector</strong></span>
+        <label slot="fields">
+          Name
+          <input id="field-name" type="text" value="name" />
+        </label>
+        <label slot="fields">
+          Label
+          <input id="field-label" type="text" value="label" />
+        </label>
+        <button slot="fields" id="field-apply" type="button" tabindex="2">
+          Apply (tabindex=2)
+        </button>
+        <a slot="footer" id="field-help" href="#help">Help link</a>
+      `;
+
+      const REPLACED_SHADOW_HTML = `
+        <style>
+          :host { display:block; border:2px solid #0ea5e9; border-radius:10px; padding:16px;
+            font-family: system-ui, sans-serif; }
+          button, input { font: inherit; padding: 6px 10px; margin: 4px 6px 4px 0;
+            border-radius: 6px; border: 1px solid #c3c6d4; }
+          :focus { outline: 3px solid rgba(14,165,233,.5); }
+        </style>
+        <h2>Replaced shadow content</h2>
+        <button id="replaced-one" type="button">Replaced button 1</button>
+        <input id="replaced-two" type="text" placeholder="replaced input" />
+        <button id="replaced-three" type="button" tabindex="1">
+          Replaced tabindex=1
+        </button>
+      `;
+
+      const stage = document.getElementById('stage');
+      const sequenceEl = document.getElementById('sequence');
+      const currentIdEl = document.getElementById('current-id');
+      const statsEl = document.getElementById('stats');
+      const logEl = document.getElementById('log');
+
+      let panel = null;
+      let index = null;
+      let fieldCounter = 0;
+
+      const idOf = (node) => {
+        if (!node) return null;
+        return node.id || node.getAttribute('id') || node.tagName.toLowerCase();
+      };
+
+      const flushTick = () =>
+        new Promise((resolve) => setTimeout(resolve, 0));
+
+      function log(message) {
+        logEl.textContent = message;
+      }
+
+      function render() {
+        const sequence = index ? index.getItems() : [];
+        sequenceEl.innerHTML = '';
+        sequence.forEach((node) => {
+          const chip = document.createElement('li');
+          chip.className = 'chip';
+          chip.dataset.id = idOf(node);
+          chip.textContent = idOf(node);
+          if (index && index.current === node) {
+            chip.classList.add('current');
+          }
+          sequenceEl.appendChild(chip);
+        });
+
+        currentIdEl.textContent = index && index.current ? idOf(index.current) : '—';
+
+        const currentIndex = index ? index.currentIndex : -1;
+        document.getElementById('btn-prev').disabled =
+          !index || currentIndex <= 0;
+        document.getElementById('btn-next').disabled =
+          !index || currentIndex >= sequence.length - 1;
+
+        statsEl.textContent =
+          `observers created/disconnected: ${observerStats.created}/${observerStats.disconnected}` +
+          ` · slotchange listeners added/removed: ${listenerStats.slotchangeAdded}/${listenerStats.slotchangeRemoved}`;
+      }
+
+      function mountPanel() {
+        unmountPanel();
+        panel = document.createElement('props-panel');
+        panel.id = 'props-panel';
+        panel.innerHTML = PANEL_LIGHT_HTML;
+        stage.appendChild(panel);
+        index = createTabbableIndex(panel, { getShadowRoot: true });
+        render();
+        log(`Mounted <props-panel> with ${index.getItems().length} tabbable nodes`);
+        return getSequence();
+      }
+
+      function unmountPanel() {
+        if (index) {
+          index.dispose();
+          index = null;
+        }
+        if (panel) {
+          panel.remove();
+          panel = null;
+        }
+        render();
+      }
+
+      function getSequence() {
+        return index ? index.getItems().map(idOf) : [];
+      }
+
+      function getStaticSequence() {
+        if (!panel) return [];
+        return tabbable(panel, { getShadowRoot: true }).map(idOf);
+      }
+
+      function findNode(id) {
+        if (!panel) return null;
+        const light = panel.querySelector(`#${CSS.escape(id)}`);
+        if (light) return light;
+        const root = panel.shadowRoot;
+        return root ? root.querySelector(`#${CSS.escape(id)}`) : null;
+      }
+
+      // ---- Toolbar wiring ----
+      document.getElementById('btn-next').addEventListener('click', () => {
+        const node = index ? index.next() : null;
+        if (node && typeof node.focus === 'function') node.focus();
+        render();
+      });
+      document.getElementById('btn-prev').addEventListener('click', () => {
+        const node = index ? index.previous() : null;
+        if (node && typeof node.focus === 'function') node.focus();
+        render();
+      });
+      document.getElementById('btn-refresh').addEventListener('click', () => {
+        if (index) {
+          index.refresh();
+          render();
+          log('Refreshed index');
+        }
+      });
+      document.getElementById('btn-mount').addEventListener('click', () => {
+        mountPanel();
+      });
+      document.getElementById('btn-unmount').addEventListener('click', () => {
+        unmountPanel();
+        log('Unmounted panel; index disposed and observers released');
+      });
+
+      document
+        .getElementById('btn-disable-fieldset')
+        .addEventListener('click', async () => {
+          const fieldset = panel?.shadowRoot?.querySelector('#panel-fieldset');
+          if (!fieldset) return;
+          fieldset.disabled = !fieldset.disabled;
+          await flushTick();
+          index?.refresh();
+          render();
+          log(`Shadow fieldset disabled=${fieldset.disabled}`);
+        });
+
+      document.getElementById('btn-move').addEventListener('click', async () => {
+        const firstField = panel?.querySelector('#field-name');
+        if (!firstField) return;
+        // Move the slotted label (its assigned input) to the end of the host.
+        const label = firstField.closest('label');
+        panel.appendChild(label || firstField);
+        await flushTick();
+        index?.refresh();
+        render();
+        log('Moved first slotted field to the end of the panel');
+      });
+
+      document
+        .getElementById('btn-rename-slot')
+        .addEventListener('click', async () => {
+          const slot = panel?.shadowRoot?.querySelector('slot[name="fields"]');
+          if (!slot) return;
+          const renamed = slot.getAttribute('name') === 'fields';
+          slot.setAttribute('name', renamed ? 'fields-renamed' : 'fields');
+          await flushTick();
+          index?.refresh();
+          render();
+          log(`Fields slot renamed to "${slot.getAttribute('name')}"`);
+        });
+
+      document.getElementById('btn-add-field').addEventListener('click', async () => {
+        if (!panel) return;
+        fieldCounter += 1;
+        const label = document.createElement('label');
+        label.setAttribute('slot', 'fields');
+        label.textContent = `Extra ${fieldCounter} `;
+        const input = document.createElement('input');
+        input.id = `field-extra-${fieldCounter}`;
+        input.type = 'text';
+        input.value = `extra-${fieldCounter}`;
+        label.appendChild(input);
+        panel.appendChild(label);
+        await flushTick();
+        index?.refresh();
+        render();
+        log(`Added slotted field #${fieldCounter}`);
+      });
+
+      document
+        .getElementById('btn-replace-shadow')
+        .addEventListener('click', async () => {
+          const root = panel?.shadowRoot;
+          if (!root) return;
+          root.innerHTML = REPLACED_SHADOW_HTML;
+          await flushTick();
+          index?.refresh();
+          render();
+          log('Replaced shadow root content');
+        });
+
+      document
+        .getElementById('btn-disconnect')
+        .addEventListener('click', () => {
+          if (panel) {
+            panel.remove();
+            log('Panel disconnected from the document');
+          }
+        });
+      document
+        .getElementById('btn-reconnect')
+        .addEventListener('click', async () => {
+          if (panel && !panel.isConnected) {
+            stage.appendChild(panel);
+            await flushTick();
+            index?.refresh();
+            render();
+            log('Panel reconnected to the document');
+          }
+        });
+
+      // Arrow-key navigation when not editing a field.
+      document.addEventListener('keydown', (event) => {
+        const active = document.activeElement;
+        const tag = active?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          active?.isContentEditable
+        ) {
+          return;
+        }
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          document.getElementById('btn-next').click();
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          document.getElementById('btn-prev').click();
+        }
+      });
+
+      // ---- Test/automation handle used by the Cypress regression spec ----
+      window.__navDemo = {
+        mount: mountPanel,
+        unmount: unmountPanel,
+        next: () => {
+          const node = index ? index.next() : null;
+          if (node && typeof node.focus === 'function') node.focus();
+          render();
+          return idOf(node);
+        },
+        previous: () => {
+          const node = index ? index.previous() : null;
+          if (node && typeof node.focus === 'function') node.focus();
+          render();
+          return idOf(node);
+        },
+        refresh: () => {
+          index?.refresh();
+          render();
+          return getSequence();
+        },
+        toggleFieldsetDisabled: async () => {
+          document.getElementById('btn-disable-fieldset').click();
+          await flushTick();
+          return getSequence();
+        },
+        moveFirstFieldToEnd: async () => {
+          document.getElementById('btn-move').click();
+          await flushTick();
+          return getSequence();
+        },
+        renameSlot: async () => {
+          document.getElementById('btn-rename-slot').click();
+          await flushTick();
+          return getSequence();
+        },
+        addField: async () => {
+          document.getElementById('btn-add-field').click();
+          await flushTick();
+          return getSequence();
+        },
+        replaceShadowContent: async () => {
+          document.getElementById('btn-replace-shadow').click();
+          await flushTick();
+          return getSequence();
+        },
+        disconnect: async () => {
+          document.getElementById('btn-disconnect').click();
+          await flushTick();
+          return getSequence();
+        },
+        reconnect: async () => {
+          document.getElementById('btn-reconnect').click();
+          await flushTick();
+          return getSequence();
+        },
+        getSequence,
+        getStaticSequence,
+        getCurrentId: () => (index ? idOf(index.current) : null),
+        getCurrentNode: () => (index ? index.current : null),
+        findNode,
+        isConnected: () => Boolean(panel && panel.isConnected),
+        getStats: () => ({
+          observersCreated: observerStats.created,
+          observersDisconnected: observerStats.disconnected,
+          slotchangeAdded: listenerStats.slotchangeAdded,
+          slotchangeRemoved: listenerStats.slotchangeRemoved,
+        }),
+        staticIsolationCheck: () => {
+          const before = tabbable(panel, { getShadowRoot: true }).map(idOf);
+          const probe = createTabbableIndex(panel, { getShadowRoot: true });
+          probe.next();
+          probe.next();
+          probe.previous();
+          probe.refresh();
+          probe.dispose();
+          const after = tabbable(panel, { getShadowRoot: true }).map(idOf);
+          return { before, after, equal: JSON.stringify(before) === JSON.stringify(after) };
+        },
+      };
+
+      // Initial mount.
+      mountPanel();
+    </script>
+  </body>
+</html>

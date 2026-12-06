@@ -151,6 +151,62 @@ Returns a negative, 0, or positive number that expresses the node's tab index in
 
 The specific exceptions may change over time. See the implementation for specific behavior.
 
+### createTabbableIndex (navigation index)
+
+```js
+import { createTabbableIndex } from 'tabbable';
+// also available as `tabbable.createIndex(container, options)` and
+// `tabbable.createNavigationIndex(container, options)`
+
+const index = createTabbableIndex(panel, { getShadowRoot: true });
+
+index.next(); // → the next tabbable node in real Tab order, or null at the end
+index.previous(); // → the previous tabbable node, or null at the start
+index.refresh(); // → reconcile pending DOM invalidations; returns the index
+index.dispose(); // → disconnect observers and remove listeners
+```
+
+A lifecycle-aware index for repeatedly stepping through the tabbable nodes of a
+dynamic panel (for example a properties inspector that changes while the user
+navigates). The index returns the **original DOM nodes** in exactly the order a
+single `tabbable(container, options)` query produces — positive `tabindex`
+ordering, slot assignment and accessible shadow-root order are all reused from
+the same traversal and sort rules.
+
+- `container: Element` (**Required**)
+- `options`:
+    - All the [common options](#common-options) (notably `displayCheck` and `getShadowRoot`).
+    - `includeContainer: boolean` (default: false) — same meaning as `tabbable`.
+    - `wrap: boolean` (default: false) — when `true`, `next()`/`previous()` wrap around at the ends; otherwise they return `null` at the boundary without moving the cursor past it.
+    - `onRootCollect: (root: Node, kind: string, count: number) => void` — optional telemetry called after each per-root candidate collection. `index.collectionCounts` (`Map<Node, number>`) exposes the same counts.
+
+The index tracks changes with a `MutationObserver` (observing the container,
+every accessible shadow root and the owner document) plus `slotchange` listeners
+on every discovered slot. Records are mapped to the affected collection scope:
+
+- Same-round mutations are coalesced into one batched refresh, and `next()`/
+  `previous()` reconcile pending invalidations before reading the index, so a
+  navigation always sees the current DOM.
+- Consecutive navigations with no DOM changes only read the cached index — no
+  tree re-query runs.
+- A local change recollects only the invalidated root; clean shadow subtrees are
+  reused (their existing candidates are globally re-sorted). Disabling a
+  `fieldset`, moving nodes, renaming a slot, replacing shadow-root content and
+  disconnecting the container are all handled.
+- If the current node was deleted or became non-tabbable, its last position is
+  used to locate the successor that now occupies that slot; the stale node is
+  never returned.
+- `dispose()` disconnects the observer and removes every `slotchange` listener;
+  the index must not be used afterwards.
+
+A runnable custom-element demo lives at
+[`test/demo/navigation-index.html`](./test/demo/navigation-index.html) (open it
+through any static server, e.g. `npx serve test/demo`), with browser regression
+coverage in
+[`test/e2e/navigation-index.cy.js`](./test/e2e/navigation-index.cy.js) and
+unit coverage in
+[`test/unit/navigation-index.test.js`](./test/unit/navigation-index.test.js).
+
 ## Common Options
 
 These options apply to all APIs.

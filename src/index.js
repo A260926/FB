@@ -664,4 +664,745 @@ const isFocusable = function (node, options) {
   return isNodeMatchingSelectorFocusable(options, node);
 };
 
-export { tabbable, focusable, isTabbable, isFocusable, getTabIndex };
+// ---------------------------------------------------------------------------
+// Lifecycle-aware tabbable navigation index
+// ---------------------------------------------------------------------------
+
+const hasMutationObserver = typeof MutationObserver !== 'undefined';
+
+const navigationMutationObserverConfig = {
+  childList: true,
+  subtree: true,
+  attributes: true,
+};
+
+const navigationDocumentObserverConfig = {
+  childList: true,
+  subtree: true,
+};
+
+/**
+ * A cached collection unit.
+ *
+ * Every unit owns one "collection root" and the raw, unsorted candidate tree
+ * produced by walking that root's element list. Units correspond to:
+ *  - the navigation container's light tree (`container`),
+ *  - an accessible shadow root (`shadow`),
+ *  - the light children of a host with an undisclosed shadow (`shadow-light`),
+ *  - the assigned/fallback content of a `<slot>` (`slot`).
+ *
+ * A unit's `raw` array is mutated in place on recollect so that parent scope
+ * objects keep referencing the same live array.
+ */
+class NavigationUnit {
+  /**
+   * @param {'container'|'shadow'|'shadow-light'|'slot'} kind
+   * @param {Node} key node that identifies the root (for counts/observation)
+   * @param {() => Array<Element>} resolveElements element list to walk
+   * @param {boolean} includeContainer whether the first element may be a candidate
+   */
+  constructor(kind, key, resolveElements, includeContainer) {
+    this.kind = kind;
+    this.key = key;
+    this.resolveElements = resolveElements;
+    this.includeContainer = includeContainer;
+    this.raw = [];
+    this.dirty = true;
+  }
+}
+
+/**
+ * A lifecycle-aware index of the tabbable nodes within `container`, kept in
+ * real Tab order.
+ *
+ * The ordered list produced by the index is always the same list a single
+ * `tabbable(container, options)` call would return: the same candidate rules,
+ * the same slot/shadow traversal and the same tab-index sort.
+ *
+ * DOM changes are tracked with a `MutationObserver` (observing the container,
+ * every accessible shadow root and the owner document for disconnects) plus
+ * `slotchange` listeners on every discovered slot. Records are mapped to the
+ * affected collection units so that a mutation only recollects the invalidated
+ * root; clean units (and therefore unaffected shadow subtrees) are never
+ * re-queried. Same-round mutations are coalesced into one batched refresh, and
+ * every navigation reconciles pending invalidations before reading the index.
+ */
+class TabbableNavigationIndex {
+  /**
+   * @param {Element} container root element to index
+   * @param {Object} [options] same options as `tabbable` plus index options
+   * @param {'full'|'full-native'|'legacy-full'|'non-zero-area'|'none'} [options.displayCheck]
+   * @param {boolean|((node: Element) => ShadowRoot|boolean|undefined)} [options.getShadowRoot]
+   * @param {boolean} [options.includeContainer] include the container itself
+   * @param {boolean} [options.wrap=false] wrap around at the first/last item
+   * @param {(root: Node, kind: string, collectionCount: number) => void} [options.onRootCollect]
+   *  telemetry hook called after each per-root candidate collection
+   */
+  constructor(container, options) {
+    if (!container || container.nodeType !== 1) {
+      throw new Error(
+        'A tabbable navigation index requires an Element container'
+      );
+    }
+
+    this._container = container;
+    this._options = options || {};
+    this._shadowTraversal = Boolean(this._options.getShadowRoot);
+
+    this._rootUnit = new NavigationUnit(
+      'container',
+      container,
+      () => [container],
+      Boolean(this._options.includeContainer)
+    );
+
+    /** @type {Map<Node, NavigationUnit>} */
+    this._unitsByKey = new Map();
+    this._unitsByKey.set(container, this._rootUnit);
+
+    /** @type {Set<NavigationUnit>} */
+    this._slotUnits = new Set();
+
+    /** @type {WeakSet<ShadowRoot>} */
+    this._observedShadowRoots = new WeakSet();
+
+    /** @type {Array<{ target: EventTarget, type: string, handler: Function }>} */
+    this._listeners = [];
+
+    /** Per-root candidate collection counts (keyed by collection root node). */
+    this._collectionCounts = new Map();
+
+    this._items = [];
+    this._current = null;
+    this._currentIndex = -1;
+    this._disposed = false;
+    this._refreshScheduled = false;
+    // Attachment state of the container. A disconnect/reconnect changes the
+    // visibility/attachment result of EVERY cached fragment, so a transition
+    // forces a full invalidation instead of reusing clean child units.
+    this._wasConnected = Boolean(container.isConnected);
+
+    this._handleMutationRecords = this._handleMutationRecords.bind(this);
+    this._handleSlotChange = this._handleSlotChange.bind(this);
+    this._flushScheduledRefresh = this._flushScheduledRefresh.bind(this);
+
+    this._observer = hasMutationObserver
+      ? new MutationObserver(this._handleMutationRecords)
+      : null;
+
+    // Build the initial index with one complete collection pass.
+    this._reconcile();
+    this._startObserving();
+  }
+
+  /**
+   * The current ordered array of tabbable nodes (the same order as
+   * `tabbable(container, options)`). The array is the index's live result and
+   * is replaced on refresh; do not mutate it.
+   * @returns {Element[]}
+   */
+  getItems() {
+    return this._items;
+  }
+
+  /** @returns {Element[]} */
+  get items() {
+    return this._items;
+  }
+
+  /**
+   * The node the cursor most recently returned, or `null` before the first
+   * navigation / when the index is empty.
+   * @returns {Element|null}
+   */
+  get current() {
+    return this._current;
+  }
+
+  /**
+   * The cursor's position in the latest ordering. When the current node has been
+   * removed from the index, this retains its last position and is used to
+   * locate its successor.
+   * @returns {number}
+   */
+  get currentIndex() {
+    return this._currentIndex;
+  }
+
+  /**
+   * Per-root candidate collection counts recorded by this index. Useful for
+   * verifying that unchanged shadow subtrees are not re-collected.
+   * @returns {Map<Node, number>}
+   */
+  getCollectionCounts() {
+    return this._collectionCounts;
+  }
+
+  /** @returns {Map<Node, number>} */
+  get collectionCounts() {
+    return this._collectionCounts;
+  }
+
+  /**
+   * Reconcile any invalidated collection scopes and rebuild the ordered list.
+   * Dirty scopes are recollected individually; clean roots are reused and
+   * only the existing candidates are globally re-sorted.
+   *
+   * This is also called by `next()`/`previous()` so that pending batched
+   * invalidations are committed before a navigation reads the index.
+   * @returns {TabbableNavigationIndex}
+   */
+  refresh() {
+    this._assertNotDisposed();
+
+    // Environments without MutationObserver cannot track invalidation
+    // asynchronously, so a refresh performs a complete rebuild there.
+    if (!this._observer) {
+      this._markAllUnitsDirty();
+    } else {
+      this._checkConnectionTransition();
+    }
+
+    this._reconcile();
+    return this;
+  }
+
+  /**
+   * Detect a container disconnect/reconnect (which can change the tabbability
+   * of every cached candidate via attachment/visibility checks) and invalidate
+   * all scopes in that case. The check itself is an O(1) native property read
+   * and does not collect candidates.
+   * @private
+   */
+  _checkConnectionTransition() {
+    const connected = Boolean(this._container.isConnected);
+    if (connected !== this._wasConnected) {
+      this._wasConnected = connected;
+      this._markAllUnitsDirty();
+    }
+  }
+
+  /**
+   * Return the next tabbable node in real Tab order and move the cursor to it.
+   *
+   * With no current cursor, returns the first node. At the end of the index
+   * (and unless `wrap: true`), returns `null` and keeps the cursor at the last
+   * position. If the current node was deleted or became non-tabbable, its last
+   * position is used to locate the successor that now occupies that slot; the
+   * stale node itself is never returned.
+   * @returns {Element|null}
+   */
+  next() {
+    this._assertNotDisposed();
+    this.refresh();
+
+    const items = this._items;
+    if (items.length === 0) {
+      this._current = null;
+      this._currentIndex = -1;
+      return null;
+    }
+
+    const currentInItems = this._current ? items.indexOf(this._current) : -1;
+
+    let targetIndex;
+    if (currentInItems !== -1) {
+      targetIndex = currentInItems + 1;
+    } else if (this._current) {
+      // The previous current disappeared from the index: its last slot now
+      // holds the successor (or a later node after a shrink).
+      targetIndex = this._currentIndex;
+    } else {
+      targetIndex = 0;
+    }
+
+    if (targetIndex >= items.length) {
+      if (this._options.wrap) {
+        targetIndex = 0;
+      } else {
+        // Reached the end: do not move the cursor past the last item.
+        return null;
+      }
+    }
+    if (targetIndex < 0) {
+      targetIndex = 0;
+    }
+
+    const node = items[targetIndex];
+    this._current = node;
+    this._currentIndex = targetIndex;
+    return node;
+  }
+
+  /**
+   * Return the previous tabbable node in real Tab order and move the cursor to
+   * it. Symmetric to {@link TabbableNavigationIndex#next}.
+   * @returns {Element|null}
+   */
+  previous() {
+    this._assertNotDisposed();
+    this.refresh();
+
+    const items = this._items;
+    if (items.length === 0) {
+      this._current = null;
+      this._currentIndex = -1;
+      return null;
+    }
+
+    const currentInItems = this._current ? items.indexOf(this._current) : -1;
+
+    let targetIndex;
+    if (currentInItems !== -1) {
+      targetIndex = currentInItems - 1;
+    } else if (this._current) {
+      // The previous current disappeared: step back from its last slot.
+      targetIndex = this._currentIndex - 1;
+    } else {
+      // No cursor yet: the cursor sits before the first item.
+      targetIndex = -1;
+    }
+
+    if (targetIndex < 0) {
+      if (this._options.wrap) {
+        targetIndex = items.length - 1;
+      } else {
+        // Reached the beginning without moving the cursor.
+        return null;
+      }
+    }
+    if (targetIndex >= items.length) {
+      targetIndex = items.length - 1;
+    }
+
+    const node = items[targetIndex];
+    this._current = node;
+    this._currentIndex = targetIndex;
+    return node;
+  }
+
+  /**
+   * Disconnect the MutationObserver, remove every `slotchange` listener and
+   * release all cached units. The index must not be used after disposal.
+   * @returns {void}
+   */
+  dispose() {
+    if (this._disposed) {
+      return;
+    }
+    this._disposed = true;
+    this._refreshScheduled = false;
+
+    if (this._observer) {
+      this._observer.disconnect();
+    }
+    for (let i = 0; i < this._listeners.length; i += 1) {
+      const listener = this._listeners[i];
+      listener.target.removeEventListener(listener.type, listener.handler);
+    }
+    this._listeners.length = 0;
+
+    this._unitsByKey.clear();
+    this._slotUnits.clear();
+    this._collectionCounts.clear();
+    this._observedShadowRoots = new WeakSet();
+
+    this._items = [];
+    this._current = null;
+    this._currentIndex = -1;
+  }
+
+  /** @private */
+  _assertNotDisposed() {
+    if (this._disposed) {
+      throw new Error('Cannot use a disposed tabbable navigation index');
+    }
+  }
+
+  /** @private */
+  _addListener(target, type, handler) {
+    target.addEventListener(type, handler);
+    this._listeners.push({ target, type, handler });
+  }
+
+  /** @private */
+  _startObserving() {
+    if (!this._observer) {
+      return;
+    }
+    this._observer.observe(this._container, navigationMutationObserverConfig);
+
+    // Observe the owner document structurally so disconnecting/moving the
+    // container itself (a mutation whose target is its parent) is detected.
+    const ownerDocument = this._container.ownerDocument;
+    if (ownerDocument) {
+      this._observer.observe(ownerDocument, navigationDocumentObserverConfig);
+    }
+  }
+
+  /** @private */
+  _observeShadowRoot(shadowRoot) {
+    if (!this._observer || this._observedShadowRoots.has(shadowRoot)) {
+      return;
+    }
+    this._observedShadowRoots.add(shadowRoot);
+    this._observer.observe(shadowRoot, navigationMutationObserverConfig);
+  }
+
+  /**
+   * @private
+   * @param {'container'|'shadow'|'shadow-light'|'slot'} kind
+   * @param {Node} key
+   * @param {() => Array<Element>} resolveElements
+   * @param {boolean} includeContainer
+   * @returns {NavigationUnit}
+   */
+  _getOrCreateUnit(kind, key, resolveElements, includeContainer) {
+    const existing = this._unitsByKey.get(key);
+    if (existing && existing.kind === kind) {
+      return existing;
+    }
+
+    const unit = new NavigationUnit(
+      kind,
+      key,
+      resolveElements,
+      includeContainer
+    );
+    this._unitsByKey.set(key, unit);
+
+    if (kind === 'slot') {
+      this._slotUnits.add(unit);
+      this._addListener(key, 'slotchange', this._handleSlotChange);
+    }
+
+    return unit;
+  }
+
+  /** @private */
+  _markAllUnitsDirty() {
+    this._rootUnit.dirty = true;
+    this._unitsByKey.forEach((unit) => {
+      unit.dirty = true;
+    });
+  }
+
+  /** @private */
+  _markAllSlotUnitsDirty() {
+    this._slotUnits.forEach((unit) => {
+      unit.dirty = true;
+    });
+  }
+
+  /** @private */
+  _scheduleBatchRefresh() {
+    if (this._disposed || this._refreshScheduled) {
+      return;
+    }
+    this._refreshScheduled = true;
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(this._flushScheduledRefresh);
+    } else {
+      Promise.resolve().then(this._flushScheduledRefresh);
+    }
+  }
+
+  /** @private */
+  _flushScheduledRefresh() {
+    this._refreshScheduled = false;
+    if (this._disposed) {
+      return;
+    }
+    this.refresh();
+  }
+
+  /**
+   * @private
+   * @param {MutationRecord[]} records
+   */
+  _handleMutationRecords(records) {
+    if (this._disposed) {
+      return;
+    }
+    for (let i = 0; i < records.length; i += 1) {
+      this._markRecordDirty(records[i]);
+    }
+    this._scheduleBatchRefresh();
+  }
+
+  /** @private */
+  _handleSlotChange(event) {
+    if (this._disposed) {
+      return;
+    }
+    const unit = this._unitsByKey.get(event.target);
+    if (unit && unit.kind === 'slot') {
+      unit.dirty = true;
+    }
+    this._scheduleBatchRefresh();
+  }
+
+  /**
+   * Map a mutation record to the collection unit(s) whose cached fragment is
+   * invalidated.
+   * @private
+   * @param {MutationRecord} record
+   */
+  _markRecordDirty(record) {
+    const target = record.target;
+
+    // The mutation target is itself a registered collection root (the
+    // container, a shadow root or a slot element).
+    const exactUnit = this._unitsByKey.get(target);
+    if (exactUnit) {
+      exactUnit.dirty = true;
+      if (
+        exactUnit.kind === 'slot' &&
+        record.type === 'attributes' &&
+        record.attributeName === 'name'
+      ) {
+        // Renaming a slot reassigns light nodes across slots.
+        this._markAllSlotUnitsDirty();
+      }
+      return;
+    }
+
+    // A descendant target maps to its containing root node: a shadow root for
+    // shadow-tree mutations, the owner document for light-DOM mutations.
+    let rootNode;
+    try {
+      rootNode =
+        typeof target.getRootNode === 'function' ? target.getRootNode() : null;
+    } catch (err) {
+      rootNode = null;
+    }
+
+    if (rootNode) {
+      const rootUnit = this._unitsByKey.get(rootNode);
+      if (rootUnit) {
+        rootUnit.dirty = true;
+        return;
+      }
+    }
+
+    // Light-DOM / document-level mutation: the container walk owns this tree.
+    this._rootUnit.dirty = true;
+
+    // Slot assignment changes when a light node's `slot` attribute changes or
+    // when nodes are inserted/removed in the light tree; refresh every slot
+    // fragment so reassignment is picked up even before `slotchange` fires.
+    if (
+      record.type === 'childList' ||
+      (record.type === 'attributes' && record.attributeName === 'slot')
+    ) {
+      this._markAllSlotUnitsDirty();
+    }
+  }
+
+  /** @private */
+  _recordCollection(unit) {
+    const count = (this._collectionCounts.get(unit.key) || 0) + 1;
+    this._collectionCounts.set(unit.key, count);
+    if (typeof this._options.onRootCollect === 'function') {
+      this._options.onRootCollect(unit.key, unit.kind, count);
+    }
+  }
+
+  /**
+   * Commit a freshly collected raw fragment into a unit, keeping the unit's
+   * array identity stable for parent scopes.
+   * @private
+   * @param {NavigationUnit} unit
+   * @param {Array<Element|{scopeParent: Element, candidates: Array}>} nextRaw
+   */
+  _commitRaw(unit, nextRaw) {
+    unit.raw.length = 0;
+    for (let i = 0; i < nextRaw.length; i += 1) {
+      unit.raw.push(nextRaw[i]);
+    }
+    unit.dirty = false;
+    this._recordCollection(unit);
+  }
+
+  /**
+   * Collect the simple (non-shadow) container root using the same query path
+   * as the static `tabbable()` API.
+   * @private
+   */
+  _collectSimpleRoot() {
+    const raw = getCandidates(
+      this._container,
+      this._options.includeContainer,
+      isNodeMatchingSelectorTabbable.bind(null, this._options)
+    );
+    this._commitRaw(this._rootUnit, raw);
+  }
+
+  /**
+   * Collect one unit's walk, mirroring `getCandidatesIteratively` exactly while
+   * reusing cached child units at slot/shadow boundaries.
+   * @private
+   * @param {NavigationUnit} unit
+   */
+  _collectUnit(unit) {
+    const nextRaw = [];
+    const initialElements = Array.from(unit.resolveElements());
+    const elementsToCheck = initialElements.slice();
+
+    while (elementsToCheck.length) {
+      const element = elementsToCheck.shift();
+
+      if (isInert(element, false)) {
+        continue;
+      }
+
+      if (element.tagName === 'SLOT') {
+        const slotUnit = this._getOrCreateUnit(
+          'slot',
+          element,
+          () => {
+            const currentAssigned =
+              typeof element.assignedElements === 'function'
+                ? element.assignedElements()
+                : [];
+            return currentAssigned.length
+              ? currentAssigned
+              : Array.from(element.children);
+          },
+          true
+        );
+        if (slotUnit.dirty) {
+          this._collectUnit(slotUnit);
+        }
+        nextRaw.push({
+          scopeParent: element,
+          candidates: slotUnit.raw,
+        });
+        continue;
+      }
+
+      const validCandidate = matches.call(element, candidateSelector);
+      if (
+        validCandidate &&
+        isNodeMatchingSelectorTabbable(this._options, element) &&
+        (unit.includeContainer || !initialElements.includes(element))
+      ) {
+        nextRaw.push(element);
+      }
+
+      const shadowRoot =
+        element.shadowRoot ||
+        (typeof this._options.getShadowRoot === 'function' &&
+          this._options.getShadowRoot(element));
+
+      const validShadowRoot =
+        !isInert(shadowRoot, false) && isShadowRootTabbable(element);
+
+      if (shadowRoot && validShadowRoot) {
+        const isBlackBoxShadow = shadowRoot === true;
+        const childKey = isBlackBoxShadow ? element : shadowRoot;
+        const childUnit = this._getOrCreateUnit(
+          isBlackBoxShadow ? 'shadow-light' : 'shadow',
+          childKey,
+          isBlackBoxShadow
+            ? () => Array.from(element.children)
+            : () => Array.from(shadowRoot.children),
+          true
+        );
+        if (childUnit.dirty) {
+          this._collectUnit(childUnit);
+        }
+        if (!isBlackBoxShadow) {
+          this._observeShadowRoot(shadowRoot);
+        }
+        nextRaw.push({
+          scopeParent: element,
+          candidates: childUnit.raw,
+        });
+      } else {
+        // No shadow root: dig into the element's light-dom children.
+        elementsToCheck.unshift(...element.children);
+      }
+    }
+
+    this._commitRaw(unit, nextRaw);
+  }
+
+  /**
+   * Recompute every dirty unit and rebuild the sorted ordered list. Clean
+   * units are reused; sorting runs over the existing candidate tree.
+   * @private
+   */
+  _reconcile() {
+    if (this._shadowTraversal) {
+      if (this._rootUnit.dirty) {
+        this._collectUnit(this._rootUnit);
+      }
+      // Observer records map directly to descendant roots without dirtying
+      // their ancestors, so collect any independently invalidated units.
+      this._unitsByKey.forEach((unit) => {
+        if (unit.dirty) {
+          this._collectUnit(unit);
+        }
+      });
+    } else if (this._rootUnit.dirty) {
+      this._collectSimpleRoot();
+    }
+
+    this._items = sortByOrder(this._rootUnit.raw);
+    this._syncCursorPosition();
+  }
+
+  /**
+   * Keep the cursor position aligned with the new ordering when the current
+   * node survives; otherwise retain the last position for successor lookup.
+   * @private
+   */
+  _syncCursorPosition() {
+    if (this._current) {
+      const index = this._items.indexOf(this._current);
+      if (index !== -1) {
+        this._currentIndex = index;
+      }
+    }
+  }
+}
+
+/**
+ * Create a lifecycle-aware navigation index for `container`.
+ *
+ * The returned index exposes `next()`, `previous()`, `refresh()` and
+ * `dispose()`. Its ordering matches a complete `tabbable(container, options)`
+ * query, including positive tabindex ordering, slot assignment and accessible
+ * shadow-root order.
+ *
+ * @param {Element} container root element to index
+ * @param {Object} [options] same options as `tabbable` plus `wrap`/`onRootCollect`
+ * @returns {TabbableNavigationIndex}
+ */
+function createTabbableIndex(container, options) {
+  return new TabbableNavigationIndex(container, options);
+}
+
+// Attach the factory to the primary `tabbable` export so the API is available
+// as `tabbable.createIndex(container, options)` (and descriptive aliases).
+tabbable.createIndex = createTabbableIndex;
+tabbable.createNavigationIndex = createTabbableIndex;
+tabbable.createTabbableIndex = createTabbableIndex;
+tabbable.TabbableNavigationIndex = TabbableNavigationIndex;
+tabbable.NavigationIndex = TabbableNavigationIndex;
+
+export {
+  tabbable,
+  focusable,
+  isTabbable,
+  isFocusable,
+  getTabIndex,
+  createTabbableIndex,
+  TabbableNavigationIndex,
+  TabbableNavigationIndex as NavigationIndex,
+};
+
+export const createNavigationIndex = createTabbableIndex;
+export const createTabbableNavigation = createTabbableIndex;
+export const createIndex = createTabbableIndex;
