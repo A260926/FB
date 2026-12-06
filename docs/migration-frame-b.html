@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Migration destination iframe B</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px 16px;
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        color: #1f2937;
+        background: #f0fdf4;
+      }
+
+      .frame-header {
+        border-bottom: 2px solid #86efac;
+        padding-bottom: 8px;
+        margin-bottom: 12px;
+      }
+
+      .frame-header h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        color: #15803d;
+      }
+
+      .frame-header p {
+        margin: 0;
+        font-size: 12px;
+        color: #4b5563;
+      }
+
+      #migration-slot {
+        min-height: 120px;
+        border: 2px dashed #4ade80;
+        border-radius: 8px;
+        padding: 8px;
+        background: rgba(255, 255, 255, 0.6);
+      }
+
+      #migration-slot:empty::before {
+        content: 'Tool panel will be moved into this document…';
+        color: #6b7280;
+        font-style: italic;
+      }
+
+      .frame-footer {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #6b7280;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="frame-header">
+      <h2>Same-origin iframe B</h2>
+      <p>
+        A second independent same-origin <code>Document</code>. Migrating here
+        detaches the trap from iframe A and attaches it to this document.
+      </p>
+    </header>
+
+    <div id="migration-slot" aria-label="iframe B panel slot"></div>
+
+    <p class="frame-footer">
+      The trap instance is never destroyed or recreated during these moves.
+    </p>
+  </body>
+</html>

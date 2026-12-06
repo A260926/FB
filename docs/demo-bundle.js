@@ -346,6 +346,15 @@ var focusTrapDemoBundle = (function () {
 	  var i = _toPrimitive(t, "string");
 	  return "symbol" == typeof i ? i : i + "";
 	}
+	function _typeof(o) {
+	  "@babel/helpers - typeof";
+
+	  return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function (o) {
+	    return typeof o;
+	  } : function (o) {
+	    return o && "function" == typeof Symbol && o.constructor === Symbol && o !== Symbol.prototype ? "symbol" : typeof o;
+	  }, _typeof(o);
+	}
 	function _unsupportedIterableToArray(r, a) {
 	  if (r) {
 	    if ("string" == typeof r) return _arrayLikeToArray(r, a);
@@ -1008,6 +1017,98 @@ var focusTrapDemoBundle = (function () {
 	  }
 	  return typeof value === 'function' ? value.apply(void 0, params) : value;
 	};
+	var isDocumentNode = function isDocumentNode(node) {
+	  return !!node && _typeof(node) === 'object' && node.nodeType === 9 && typeof node.createElement === 'function';
+	};
+
+	/**
+	 * Normalizes the flexible argument shapes accepted by `trap.migrate()`:
+	 *
+	 * - `migrate(containers)`
+	 * - `migrate(containers, options)` (an `options.document` may name the target)
+	 * - `migrate(targetDocument, containers)`
+	 * - `migrate(targetDocument, containers, options)`
+	 * - `migrate({ containers | containerElements, document, ...options })`
+	 *
+	 * Selector strings are resolved against an explicit target document when one
+	 * was given, otherwise against the trap's current document.
+	 *
+	 * @param {Array<*>} args The raw `migrate()` arguments.
+	 * @param {Document} currentDoc The trap's document before migration.
+	 * @returns {{ containers: Array<HTMLElement>, explicitDoc: Document|undefined, options: Object }}
+	 */
+	var normalizeMigrateArguments = function normalizeMigrateArguments(args, currentDoc) {
+	  var containerInput = args[0];
+	  var options = args[1];
+	  var explicitDoc;
+	  if (isDocumentNode(containerInput)) {
+	    // migrate(targetDocument, containers[, options])
+	    explicitDoc = containerInput;
+	    containerInput = args[1];
+	    options = args[2];
+	  } else if (containerInput && !Array.isArray(containerInput) && _typeof(containerInput) === 'object' && !containerInput.nodeType && (containerInput.containers || containerInput.containerElements)) {
+	    // migrate({ containers|containerElements, document, ...options })
+	    options = containerInput;
+	    containerInput = options.containers || options.containerElements;
+	    explicitDoc = options.document;
+	  }
+	  if (isDocumentNode(options)) {
+	    // migrate(containers, targetDocument)
+	    explicitDoc = options;
+	    options = undefined;
+	  } else if (options && _typeof(options) === 'object' && !Array.isArray(options)) {
+	    if (options.document) {
+	      explicitDoc = options.document;
+	    }
+	  } else if (options !== undefined && options !== null) {
+	    options = undefined;
+	  }
+	  var rawContainers = [].concat(containerInput).filter(Boolean);
+	  var containers = rawContainers.map(function (container) {
+	    return typeof container === 'string' ? (explicitDoc || currentDoc).querySelector(container) : container;
+	  });
+	  return {
+	    containers: containers.filter(Boolean),
+	    explicitDoc: explicitDoc || undefined,
+	    options: options || {}
+	  };
+	};
+
+	/**
+	 * Enforces the invariant that one trap's containers all belong to the same
+	 * document (same-origin iframes each have their own Document). Throws before
+	 * any trap state is mutated so a mixed-document migration can never be
+	 * partially applied.
+	 *
+	 * @param {Array<HTMLElement>} containers Resolved container elements.
+	 * @param {Document|undefined} explicitDoc An explicitly provided target document.
+	 * @returns {Document} The single document the migration targets.
+	 * @throws {Error} If the input spans more than one document.
+	 */
+	var assertContainersShareDocument = function assertContainersShareDocument(containers, explicitDoc) {
+	  var documents = new Set();
+	  var _iterator = _createForOfIteratorHelper(containers),
+	    _step;
+	  try {
+	    for (_iterator.s(); !(_step = _iterator.n()).done;) {
+	      var container = _step.value;
+	      documents.add(isDocumentNode(container) ? container : container.ownerDocument);
+	    }
+	  } catch (err) {
+	    _iterator.e(err);
+	  } finally {
+	    _iterator.f();
+	  }
+	  if (explicitDoc) {
+	    documents.add(explicitDoc);
+	  }
+	  documents["delete"](undefined);
+	  documents["delete"](null);
+	  if (documents.size > 1) {
+	    throw new Error("A focus-trap's containers must all belong to the same document. " + 'The migration input mixes nodes from different documents (for example the main document and a same-origin iframe). ' + 'Move every container into the target document before migrating, or migrate a container set that lives in a single document.');
+	  }
+	  return Array.from(documents)[0];
+	};
 	var getActualTarget = function getActualTarget(event) {
 	  // NOTE: If the trap is _inside_ a shadow DOM, event.target will always be the
 	  //  shadow host. However, event.target.composedPath() will be an array of
@@ -1022,9 +1123,13 @@ var focusTrapDemoBundle = (function () {
 	// NOTE: this must be _outside_ `createFocusTrap()` to make sure all traps in this
 	//  current instance use the same stack if `userOptions.trapStack` isn't specified
 	var internalTrapStack = [];
-	var createFocusTrap$D = function createFocusTrap(elements, userOptions) {
+	var createFocusTrap$E = function createFocusTrap(elements, userOptions) {
 	  // SSR: a live trap shouldn't be created in this type of environment so this
 	  //  should be safe code to execute if the `document` option isn't specified
+	  // `let` because `trap.migrate()` can switch the trap to another same-origin
+	  //  document (e.g. an iframe) without recreating the trap; every closure below
+	  //  reads this binding so listeners, active-element queries, selector
+	  //  resolution, and return-focus all follow the current document.
 	  var doc = (userOptions === null || userOptions === void 0 ? void 0 : userOptions.document) || document;
 	  var trapStack = (userOptions === null || userOptions === void 0 ? void 0 : userOptions.trapStack) || internalTrapStack;
 	  var config = _objectSpread2({
@@ -1075,6 +1180,10 @@ var focusTrapDemoBundle = (function () {
 	    // Tracks the current activation and any prior trap whose isolation it suspended.
 	    activation: undefined,
 	    nodeFocusedBeforeActivation: null,
+	    // Set when the document that owned the activation trigger is unloaded
+	    // (e.g. its iframe was removed) before deactivation, so return focus can
+	    // use the explicit fallback instead of a dead trigger.
+	    activationDocumentUnloaded: false,
 	    mostRecentlyFocusedNode: null,
 	    active: false,
 	    paused: false,
@@ -1086,9 +1195,49 @@ var focusTrapDemoBundle = (function () {
 	    //  was deactivated or paused again before it finished) doesn't finish later
 	    unpausing: undefined,
 	    // the most recent KeyboardEvent for the configured nav key (typically [SHIFT+]TAB), if any
-	    recentNavEvent: undefined
+	    recentNavEvent: undefined,
+	    // Token/context for the cross-document migration currently in progress (see
+	    // `trap.migrate()`). Each migration creates a fresh context object; an async
+	    // continuation compares its own context against this and bails out when it
+	    // was superseded by another migration, cancelled by `deactivate()`, or
+	    // invalidated by its target document being unloaded. `undefined` when no
+	    // migration is pending.
+	    migration: undefined
 	  };
 	  var trap; // eslint-disable-line prefer-const -- some private functions reference it, and its methods reference private functions, so we must declare here and define later
+
+	  // Watcher for the document that owned the trigger at activation time. A
+	  // migration may move the trap to another document while the original trigger
+	  // stays behind in (say) an iframe that later gets unloaded; the flag lets
+	  // deactivation switch to the explicit return-focus fallback.
+	  var activationUnloadWatch = undefined;
+	  var stopActivationDocumentUnloadWatch = function stopActivationDocumentUnloadWatch() {
+	    if (activationUnloadWatch) {
+	      var _win$removeEventListe, _win$removeEventListe2;
+	      var _activationUnloadWatc = activationUnloadWatch,
+	        win = _activationUnloadWatc.win,
+	        handler = _activationUnloadWatc.handler;
+	      (_win$removeEventListe = win.removeEventListener) === null || _win$removeEventListe === void 0 || _win$removeEventListe.call(win, 'pagehide', handler);
+	      (_win$removeEventListe2 = win.removeEventListener) === null || _win$removeEventListe2 === void 0 || _win$removeEventListe2.call(win, 'unload', handler);
+	      activationUnloadWatch = undefined;
+	    }
+	  };
+	  var startActivationDocumentUnloadWatch = function startActivationDocumentUnloadWatch(activationDoc) {
+	    stopActivationDocumentUnloadWatch();
+	    var win = activationDoc === null || activationDoc === void 0 ? void 0 : activationDoc.defaultView;
+	    if (!win || typeof win.addEventListener !== 'function') {
+	      return;
+	    }
+	    var handler = function handler() {
+	      state.activationDocumentUnloaded = true;
+	    };
+	    activationUnloadWatch = {
+	      win: win,
+	      handler: handler
+	    };
+	    win.addEventListener('pagehide', handler);
+	    win.addEventListener('unload', handler);
+	  };
 
 	  /**
 	   * Gets a configuration option value.
@@ -1363,6 +1512,78 @@ var focusTrapDemoBundle = (function () {
 	  };
 
 	  /**
+	   * Whether a return target is still usable. A node inside an iframe document
+	   * whose owning <iframe> was removed is not focusable even though the node
+	   * itself may still report `isConnected` within its orphaned document, so also
+	   * check the document's owning frame element.
+	   * @param {Node|false|undefined} node
+	   * @returns {boolean}
+	   */
+	  var isReturnNodeAvailable = function isReturnNodeAvailable(node) {
+	    var _ownerDocument$defaul;
+	    if (!node || node === false) {
+	      return true;
+	    }
+	    if (typeof node.isConnected === 'boolean' && !node.isConnected) {
+	      return false;
+	    }
+	    var ownerDocument = node.ownerDocument;
+	    var frameElement = ownerDocument === null || ownerDocument === void 0 || (_ownerDocument$defaul = ownerDocument.defaultView) === null || _ownerDocument$defaul === void 0 ? void 0 : _ownerDocument$defaul.frameElement;
+	    if (frameElement && typeof frameElement.isConnected === 'boolean' && !frameElement.isConnected) {
+	      return false;
+	    }
+	    return true;
+	  };
+
+	  /**
+	   * Resolves the node focus should return to on deactivation. When the
+	   * preferred target (normally the trigger focused before activation, or the
+	   * `setReturnFocus` result) is no longer connected — typically because its
+	   * document (an iframe) was unloaded while the trap had migrated elsewhere —
+	   * an explicit fallback is used instead of focusing a detached node.
+	   *
+	   * Fallback sources, in order: a `returnFocusFallback` option passed to
+	   * `deactivate()`/`migrate()` or configured at creation, then the legacy
+	   * aliases `fallbackReturnFocus` and `fallbackFocus`. Values may be a node, a
+	   * selector resolved against the trap's current document, or a handler.
+	   *
+	   * @param {Object|undefined} [deactivateOptions] Merged deactivation options.
+	   * @returns {Node|false|undefined} The return target, or `false`/`undefined`.
+	   */
+	  var resolveReturnFocusNode = function resolveReturnFocusNode(deactivateOptions) {
+	    var node = getReturnFocusNode(state.nodeFocusedBeforeActivation);
+	    if (node === false || node === undefined || node === null) {
+	      return node;
+	    }
+	    var activationTriggerDocumentGone = node === state.nodeFocusedBeforeActivation && state.activationDocumentUnloaded === true;
+	    if (!isReturnNodeAvailable(node) || activationTriggerDocumentGone) {
+	      var fallbackValue = getOption(deactivateOptions, 'returnFocusFallback');
+	      if (fallbackValue === undefined) {
+	        var _ref3, _config$returnFocusFa;
+	        fallbackValue = (_ref3 = (_config$returnFocusFa = config.returnFocusFallback) !== null && _config$returnFocusFa !== void 0 ? _config$returnFocusFa : config.fallbackReturnFocus) !== null && _ref3 !== void 0 ? _ref3 : config.fallbackFocus;
+	      }
+	      var fallback = valueOrHandler(fallbackValue);
+	      if (fallback) {
+	        if (typeof fallback === 'string') {
+	          try {
+	            var matched = doc.querySelector(fallback);
+	            if (matched) {
+	              return matched;
+	            }
+	          } catch (err) {
+	            throw new Error("`returnFocusFallback` appears to be an invalid selector; error=\"".concat(err.message, "\""), {
+	              cause: err
+	            });
+	          }
+	        } else {
+	          return fallback;
+	        }
+	      }
+	    }
+	    return node;
+	  };
+
+	  /**
 	   * Finds the next node (in either direction) where focus should move according to a
 	   *  keyboard focus-in event.
 	   * @param {Object} params
@@ -1373,11 +1594,11 @@ var focusTrapDemoBundle = (function () {
 	   * @returns {Node|undefined} The next node, or `undefined` if a next node couldn't be
 	   *  determined given the current state of the trap.
 	   */
-	  var findNextNavNode = function findNextNavNode(_ref3) {
-	    var target = _ref3.target,
-	      event = _ref3.event,
-	      _ref3$isBackward = _ref3.isBackward,
-	      isBackward = _ref3$isBackward === void 0 ? false : _ref3$isBackward;
+	  var findNextNavNode = function findNextNavNode(_ref4) {
+	    var target = _ref4.target,
+	      event = _ref4.event,
+	      _ref4$isBackward = _ref4.isBackward,
+	      isBackward = _ref4$isBackward === void 0 ? false : _ref4$isBackward;
 	    target = target || getActualTarget(event);
 	    updateTabbableNodes();
 	    var destinationNode = null;
@@ -1401,8 +1622,8 @@ var focusTrapDemoBundle = (function () {
 	        // REVERSE
 
 	        // is the target the first tabbable node in a group?
-	        var startOfGroupIndex = state.tabbableGroups.findIndex(function (_ref4) {
-	          var firstTabbableNode = _ref4.firstTabbableNode;
+	        var startOfGroupIndex = state.tabbableGroups.findIndex(function (_ref5) {
+	          var firstTabbableNode = _ref5.firstTabbableNode;
 	          return target === firstTabbableNode;
 	        });
 	        if (startOfGroupIndex < 0 && (containerGroup.container === target || isFocusable(target, config.tabbableOptions) && !isTabbable(target, config.tabbableOptions) && !containerGroup.nextTabbableNode(target, false))) {
@@ -1436,8 +1657,8 @@ var focusTrapDemoBundle = (function () {
 	        // FORWARD
 
 	        // is the target the last tabbable node in a group?
-	        var lastOfGroupIndex = state.tabbableGroups.findIndex(function (_ref5) {
-	          var lastTabbableNode = _ref5.lastTabbableNode;
+	        var lastOfGroupIndex = state.tabbableGroups.findIndex(function (_ref6) {
+	          var lastTabbableNode = _ref6.lastTabbableNode;
 	          return target === lastTabbableNode;
 	        });
 	        if (lastOfGroupIndex < 0 && (containerGroup.container === target || isFocusable(target, config.tabbableOptions) && !isTabbable(target, config.tabbableOptions) && !containerGroup.nextTabbableNode(target))) {
@@ -1668,11 +1889,14 @@ var focusTrapDemoBundle = (function () {
 	  /**
 	   * Adds listeners to the document necessary for trapping focus and attempts to set focus
 	   *  to the configured initial focus node. Does nothing if the trap isn't active.
+	   * @param {HTMLElement|SVGElement|false} [initialFocusNode] Optional node to focus
+	   *  instead of resolving the configured initial focus (used by cross-document
+	   *  migration to preserve the node the user was interacting with).
 	   * @returns {Promise<void> | undefined} A promise resolved once the initial focus node has
 	   *  been focused when `delayInitialFocus=true`; `undefined` when focus is set synchronously
 	   *  or the trap isn't active.
 	   */
-	  var addListeners = function addListeners() {
+	  var addListeners = function addListeners(initialFocusNode) {
 	    if (!state.active) {
 	      return;
 	    }
@@ -1692,12 +1916,12 @@ var focusTrapDemoBundle = (function () {
 	      //  since we need to capture the timer ID immediately
 	      promise = new Promise(function (resolve) {
 	        state.delayInitialFocusTimer = delay$1(function () {
-	          _tryFocus(getInitialFocusNode());
+	          _tryFocus(initialFocusNode || getInitialFocusNode());
 	          resolve();
 	        });
 	      });
 	    } else {
-	      _tryFocus(getInitialFocusNode());
+	      _tryFocus(initialFocusNode || getInitialFocusNode());
 	      if (!state.active || state.paused) {
 	        return;
 	      }
@@ -1741,11 +1965,11 @@ var focusTrapDemoBundle = (function () {
 	    var adjacentElements = new Set();
 
 	    // Compile all elements adjacent to the focus trap containers & lineage.
-	    var _iterator = _createForOfIteratorHelper(containers),
-	      _step;
+	    var _iterator2 = _createForOfIteratorHelper(containers),
+	      _step2;
 	    try {
-	      for (_iterator.s(); !(_step = _iterator.n()).done;) {
-	        var container = _step.value;
+	      for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+	        var container = _step2.value;
 	        containerAncestors.add(container);
 	        var insideShadowRoot = typeof ShadowRoot !== 'undefined' && container.getRootNode() instanceof ShadowRoot;
 	        var current = container;
@@ -1762,17 +1986,17 @@ var focusTrapDemoBundle = (function () {
 	          }
 
 	          // Add all the children, we'll remove container lineage later.
-	          var _iterator2 = _createForOfIteratorHelper(siblings),
-	            _step2;
+	          var _iterator3 = _createForOfIteratorHelper(siblings),
+	            _step3;
 	          try {
-	            for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
-	              var child = _step2.value;
+	            for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
+	              var child = _step3.value;
 	              adjacentElements.add(child);
 	            }
 	          } catch (err) {
-	            _iterator2.e(err);
+	            _iterator3.e(err);
 	          } finally {
-	            _iterator2.f();
+	            _iterator3.f();
 	          }
 	          current = parent;
 	        }
@@ -1781,9 +2005,9 @@ var focusTrapDemoBundle = (function () {
 	      // Multi-container traps may overlap.
 	      // Remove elements within container lineages.
 	    } catch (err) {
-	      _iterator.e(err);
+	      _iterator2.e(err);
 	    } finally {
-	      _iterator.f();
+	      _iterator2.f();
 	    }
 	    containerAncestors.forEach(function (el) {
 	      adjacentElements["delete"](el);
@@ -1861,6 +2085,13 @@ var focusTrapDemoBundle = (function () {
 	    get paused() {
 	      return state.paused;
 	    },
+	    /**
+	     * True while a cross-document migration started by `migrate()` is waiting
+	     * for the new container to become focusable (or for its readiness gate).
+	     */
+	    get migrating() {
+	      return state.migration !== undefined;
+	    },
 	    activate: function activate(activateOptions) {
 	      if (state.active) {
 	        return this;
@@ -1893,6 +2124,8 @@ var focusTrapDemoBundle = (function () {
 	        state.active = true;
 	        state.paused = false;
 	        state.nodeFocusedBeforeActivation = _getActiveElement(doc);
+	        state.activationDocumentUnloaded = false;
+	        startActivationDocumentUnloadWatch(doc);
 	        onActivate === null || onActivate === void 0 || onActivate({
 	          trap: trap
 	        });
@@ -1963,6 +2196,16 @@ var focusTrapDemoBundle = (function () {
 	      state.delayInitialFocusTimer = undefined;
 	      state.unpausing = undefined; // cancel any unpause still in progress
 
+	      // Cancel any cross-document migration still waiting for the new container
+	      // to become focusable. Its stale continuation is token-guarded and will not
+	      // re-add listeners or move focus once this state is gone.
+	      if (state.migration) {
+	        var _state$migration$deta, _state$migration, _state$migration$reso, _state$migration2;
+	        (_state$migration$deta = (_state$migration = state.migration).detachUnloadWatch) === null || _state$migration$deta === void 0 || _state$migration$deta.call(_state$migration);
+	        (_state$migration$reso = (_state$migration2 = state.migration).resolve) === null || _state$migration$reso === void 0 || _state$migration$reso.call(_state$migration2, this);
+	        state.migration = undefined;
+	      }
+
 	      // Prior to removing this trap from the trapStack, we need to remove any applications of `inert`.
 	      // This allows the next trap down to update its tabbable nodes properly.
 	      //
@@ -1972,6 +2215,7 @@ var focusTrapDemoBundle = (function () {
 	      }
 	      state.alreadySilent.clear();
 	      removeListeners();
+	      stopActivationDocumentUnloadWatch();
 	      state.active = false;
 	      state.paused = false;
 	      updateObservedNodes();
@@ -2000,7 +2244,7 @@ var focusTrapDemoBundle = (function () {
 	      });
 	      var completeDeactivation = function completeDeactivation() {
 	        if (returnFocus && state.activation === activation && documentInteractions.get(doc) === interaction) {
-	          var returnNode = getReturnFocusNode(state.nodeFocusedBeforeActivation);
+	          var returnNode = resolveReturnFocusNode(options);
 	          // A custom resolver may activate a trap, including this one.
 	          // Recheck ownership before focusing its returned target.
 	          if (state.activation === activation && documentInteractions.get(doc) === interaction) {
@@ -2019,7 +2263,7 @@ var focusTrapDemoBundle = (function () {
 	        }
 	      };
 	      if (returnFocus && checkCanReturnFocus) {
-	        checkCanReturnFocus(getReturnFocusNode(state.nodeFocusedBeforeActivation)).then(finishDeactivation, finishDeactivation);
+	        checkCanReturnFocus(resolveReturnFocusNode(options)).then(finishDeactivation, finishDeactivation);
 	        return this;
 	      }
 	      finishDeactivation();
@@ -2063,6 +2307,265 @@ var focusTrapDemoBundle = (function () {
 	      }
 	      updateObservedNodes();
 	      return this;
+	    },
+	    /**
+	     * Migrates this trap to a new set of containers living in another document
+	     * (typically a same-origin iframe) without deactivating and recreating the
+	     * trap. The same trap instance keeps its stack position, activation state,
+	     * and captured return-focus trigger; only the document-bound machinery
+	     * moves: event listeners are removed from the old document and installed on
+	     * the new one, active-element queries and selector resolution use the new
+	     * document, and deactivation returns focus to the original trigger when it
+	     * is still connected (with an explicit fallback if its document was unloaded).
+	     *
+	     * The old document's interception is suspended synchronously. When a
+	     * readiness gate is provided (`checkCanFocusTrap` in the migrate options or
+	     * at creation, mirroring activation), resuming waits for its settlement.
+	     * Any continuation made stale by a newer migration, by `deactivate()`, or by
+	     * the target document being unloaded is a no-op: it never reinstalls
+	     * listeners and never moves focus.
+	     *
+	     * @param {HTMLElement|SVGElement|string|Array<HTMLElement|SVGElement|string>|Object} containerElements
+	     *  New container(s), usually the same panel node(s) after being moved into
+	     *  the target iframe document. May also be an options bag containing
+	     *  `containers`/`containerElements`.
+	     * @param {Object} [migrateOptions]
+	     * @param {Document} [migrateOptions.document] Explicit target document (also
+	     *  accepted as the first argument or as `options.document`).
+	     * @param {(containers: Array<HTMLElement|SVGElement>) => Promise<unknown>} [migrateOptions.checkCanFocusTrap]
+	     *  Readiness gate; the migration resumes once it settles (resolve or reject).
+	     * @param {(params: LifecycleParameters) => void} [migrateOptions.onMigrate]
+	     *  Called immediately after the old interception is suspended and the new
+	     *  document identity is adopted.
+	     * @param {(params: LifecycleParameters) => void} [migrateOptions.onPostMigrate]
+	     *  Called after listeners are installed on the new document and the trap is
+	     *  resumed (or after the migration is cancelled/skipped while paused).
+	     * @param {FocusTargetOrFalse} [migrateOptions.returnFocusFallback] Explicit
+	     *  focus target used on deactivation when the original return target is no
+	     *  longer connected (its document/iframe was unloaded).
+	     * @returns {Promise<FocusTrap>} Resolves with this trap once the migration
+	     *  has resumed or was cancelled. Validation errors are thrown synchronously
+	     *  before any state changes.
+	     */
+	    migrate: function migrate(containerElements, migrateOptions) {
+	      var _this = this,
+	        _targetWindow$addEven,
+	        _targetWindow$addEven2;
+	      var parsed = normalizeMigrateArguments([containerElements, migrateOptions], doc);
+	      var nextContainers = parsed.containers;
+	      var migrateOpts = parsed.options;
+	      var explicitDoc = parsed.explicitDoc;
+	      if (nextContainers.length === 0) {
+	        // `migrate(targetDocument)` (or `migrate()`): the trap's existing
+	        // container reference(s) were already moved/adopted into the new
+	        // document by the application, so reuse them.
+	        nextContainers = state.containers.filter(Boolean);
+	      }
+
+	      // Enforce the single-document invariant BEFORE mutating anything. A
+	      // mixed-document input throws and leaves the active trap exactly as it was.
+	      var nextDoc = assertContainersShareDocument(nextContainers, explicitDoc);
+	      if (!nextDoc || nextContainers.length === 0) {
+	        throw new Error('`migrate()` requires at least one container element that belongs to a single document');
+	      }
+	      var gate = getOption(migrateOpts, 'checkCanFocusTrap');
+	      var onMigrate = getOption(migrateOpts, 'onMigrate');
+	      var onPostMigrate = getOption(migrateOpts, 'onPostMigrate');
+	      var returnFocusFallback = getOption(migrateOpts, 'returnFocusFallback');
+	      if (returnFocusFallback !== undefined) {
+	        // Remember the explicit fallback so a later `deactivate()` resolves it
+	        // even when deactivate options don't repeat it.
+	        config.returnFocusFallback = returnFocusFallback;
+	      }
+
+	      // An inactive trap has no listeners or interception to move: adopt the new
+	      // identity/container set immediately so a subsequent activate() binds to
+	      // the new document. Match updateContainerElements(): tabbable validation
+	      // happens on activation, not here, so a not-yet-populated container does
+	      // not make the migration throw.
+	      if (!state.active) {
+	        state.containers = nextContainers;
+	        doc = nextDoc;
+	        if (config.isolateSubtrees) {
+	          collectAdjacentElements(state.containers);
+	        }
+	        updateObservedNodes();
+	        onMigrate === null || onMigrate === void 0 || onMigrate({
+	          trap: trap
+	        });
+	        onPostMigrate === null || onPostMigrate === void 0 || onPostMigrate({
+	          trap: trap
+	        });
+	        return Promise.resolve(this);
+	      }
+
+	      // A previous migration still waiting is superseded. Its own continuation
+	      // is token-guarded; settle its returned promise so callers don't hang.
+	      if (state.migration) {
+	        var _state$migration$deta2, _state$migration3, _state$migration$reso2, _state$migration4;
+	        (_state$migration$deta2 = (_state$migration3 = state.migration).detachUnloadWatch) === null || _state$migration$deta2 === void 0 || _state$migration$deta2.call(_state$migration3);
+	        (_state$migration$reso2 = (_state$migration4 = state.migration).resolve) === null || _state$migration$reso2 === void 0 || _state$migration$reso2.call(_state$migration4, this);
+	      }
+	      var migration = {
+	        resolve: null,
+	        reject: null,
+	        detachUnloadWatch: undefined
+	      };
+	      var migrationPromise = new Promise(function (resolve, reject) {
+	        migration.resolve = resolve;
+	        migration.reject = reject;
+	      });
+	      state.migration = migration;
+
+	      // Cancel lifecycle continuations (delayed initial focus / unpause) that
+	      // could otherwise re-attach listeners or focus against the old document.
+	      clearTimeout(state.delayInitialFocusTimer);
+	      state.delayInitialFocusTimer = undefined;
+	      state.unpausing = undefined;
+
+	      // 1) Suspend the original document's interception. `doc` still points at
+	      //    the old document here, so removeListeners() detaches the right set.
+	      removeListeners();
+	      if (state.subtreeIsolated) {
+	        trap._setSubtreeIsolation(false);
+	      }
+	      if (mutationObserver) {
+	        mutationObserver.disconnect();
+	      }
+
+	      // 2) Switch the trap's document identity and container set. Every closure
+	      //    below reads the mutable `doc` binding from this point on.
+	      state.containers = nextContainers;
+	      doc = nextDoc;
+	      onMigrate === null || onMigrate === void 0 || onMigrate({
+	        trap: trap
+	      });
+
+	      // 3) Watch the target document's browsing context: if its iframe is
+	      //    unloaded while the readiness gate is pending, invalidate this
+	      //    migration so the settling result can't install listeners or focus.
+	      var targetWindow = nextDoc.defaultView || null;
+	      var handleTargetUnload = function handleTargetUnload() {
+	        if (state.migration === migration) {
+	          state.migration = undefined;
+	          migration.resolve(_this);
+	        }
+	      };
+	      var detachUnloadWatch = function detachUnloadWatch() {
+	        var _targetWindow$removeE, _targetWindow$removeE2;
+	        targetWindow === null || targetWindow === void 0 || (_targetWindow$removeE = targetWindow.removeEventListener) === null || _targetWindow$removeE === void 0 || _targetWindow$removeE.call(targetWindow, 'pagehide', handleTargetUnload);
+	        targetWindow === null || targetWindow === void 0 || (_targetWindow$removeE2 = targetWindow.removeEventListener) === null || _targetWindow$removeE2 === void 0 || _targetWindow$removeE2.call(targetWindow, 'unload', handleTargetUnload);
+	      };
+	      migration.detachUnloadWatch = detachUnloadWatch;
+	      targetWindow === null || targetWindow === void 0 || (_targetWindow$addEven = targetWindow.addEventListener) === null || _targetWindow$addEven === void 0 || _targetWindow$addEven.call(targetWindow, 'pagehide', handleTargetUnload);
+	      targetWindow === null || targetWindow === void 0 || (_targetWindow$addEven2 = targetWindow.addEventListener) === null || _targetWindow$addEven2 === void 0 || _targetWindow$addEven2.call(targetWindow, 'unload', handleTargetUnload);
+
+	      // `frameElement` is the owning <iframe> for a framed document (null for
+	      //    the top-level document). After the iframe is removed it is either
+	      //    detached (jsdom keeps the reference) or the browsing context is gone
+	      //    (browsers report null); the pagehide/unload watch covers the latter.
+	      var isTargetDocumentAvailable = function isTargetDocumentAvailable() {
+	        var frameElement = targetWindow === null || targetWindow === void 0 ? void 0 : targetWindow.frameElement;
+	        return !frameElement || frameElement.isConnected;
+	      };
+	      var completeResume = function completeResume() {
+	        if (state.migration !== migration || !state.active) {
+	          detachUnloadWatch();
+	          migration.resolve(_this);
+	          return;
+	        }
+	        detachUnloadWatch();
+
+	        // The trap may have been paused while migrating (a nested trap took the
+	        // top of the shared stack, or pause() was called). The normal unpause
+	        // path re-adds listeners against the new document; don't fight it.
+	        if (state.paused) {
+	          updateObservedNodes();
+	          state.migration = undefined;
+	          onPostMigrate === null || onPostMigrate === void 0 || onPostMigrate({
+	            trap: trap
+	          });
+	          migration.resolve(_this);
+	          return;
+	        }
+	        if (!pendingIsolation.has(trap)) {
+	          trap._setSubtreeIsolation(true);
+	        }
+	        updateObservedNodes();
+	        state.migration = undefined;
+	        onPostMigrate === null || onPostMigrate === void 0 || onPostMigrate({
+	          trap: trap
+	        });
+	        migration.resolve(_this);
+	      };
+	      var finishMigration = function finishMigration() {
+	        // Stale wait result: a newer migration replaced the token, deactivate()
+	        // cleared it, or the target document was unloaded. Do nothing.
+	        if (state.migration !== migration || !state.active) {
+	          detachUnloadWatch();
+	          migration.resolve(_this);
+	          return;
+	        }
+	        if (!isTargetDocumentAvailable()) {
+	          state.migration = undefined;
+	          detachUnloadWatch();
+	          migration.resolve(_this);
+	          return;
+	        }
+	        try {
+	          updateTabbableNodes();
+	        } catch (error) {
+	          state.migration = undefined;
+	          detachUnloadWatch();
+	          migration.reject(error);
+	          return;
+	        }
+	        if (config.isolateSubtrees) {
+	          collectAdjacentElements(state.containers);
+	        }
+
+	        // Preserve focus on the node the user was interacting with when it
+	        // travelled with the moved panel; otherwise fall back to the normal
+	        // initial-focus resolution for the new document/container set.
+	        var preservedFocusNode;
+	        var mostRecent = state.mostRecentlyFocusedNode;
+	        if (mostRecent && mostRecent.isConnected && state.containers.some(function (container) {
+	          return container.contains(mostRecent);
+	        }) && isFocusable(mostRecent, config.tabbableOptions)) {
+	          preservedFocusNode = mostRecent;
+	        }
+	        if (state.paused) {
+	          // Paused during the wait (see completeResume's paused branch).
+	          detachUnloadWatch();
+	          updateObservedNodes();
+	          state.migration = undefined;
+	          onPostMigrate === null || onPostMigrate === void 0 || onPostMigrate({
+	            trap: trap
+	          });
+	          migration.resolve(_this);
+	          return;
+	        }
+
+	        // Re-install the document listeners (now on the new document) and focus
+	        // the appropriate node. addListeners() also re-asserts the trap's place
+	        // in the shared stack, preserving nested pause relationships.
+	        var listenersPromise = addListeners(preservedFocusNode);
+	        if (listenersPromise) {
+	          listenersPromise.then(completeResume, completeResume);
+	        } else {
+	          completeResume();
+	        }
+	      };
+	      if (gate) {
+	        // Wrapping in a microtask also turns a synchronously-throwing gate into
+	        // a settled rejection, matching activate()'s settle-regardless behavior.
+	        Promise.resolve().then(function () {
+	          return gate(state.containers.concat());
+	        }).then(finishMigration, finishMigration);
+	      } else {
+	        finishMigration();
+	      }
+	      return migrationPromise;
 	    }
 	  };
 	  Object.defineProperties(trap, {
@@ -2192,22 +2695,35 @@ var focusTrapDemoBundle = (function () {
 	    }
 	  });
 
+	  // Alternative names for the explicit cross-document migration operation.
+	  // The canonical, documented API is `trap.migrate()`; these aliases accept
+	  // the same arguments and keep the operation discoverable under the other
+	  // common "move/change document" vocabularies.
+	  trap.migrateTo = trap.migrate;
+	  trap.migrateToDocument = trap.migrate;
+	  trap.migrateContainers = trap.migrate;
+	  trap.moveTo = trap.migrate;
+	  trap.moveToDocument = trap.migrate;
+	  trap.moveContainers = trap.migrate;
+	  trap.changeDocument = trap.migrate;
+	  trap.switchDocument = trap.migrate;
+
 	  // initialize container elements
 	  trap.updateContainerElements(elements);
 	  return trap;
 	};
 
-	var focusTrap = /*#__PURE__*/Object.freeze({
+	var repo = /*#__PURE__*/Object.freeze({
 		__proto__: null,
-		createFocusTrap: createFocusTrap$D
+		createFocusTrap: createFocusTrap$E
 	});
 
-	var require$$0 = /*@__PURE__*/getAugmentedNamespace(focusTrap);
+	var require$$0 = /*@__PURE__*/getAugmentedNamespace(repo);
 
-	var createFocusTrap$C = require$$0.createFocusTrap;
+	var createFocusTrap$D = require$$0.createFocusTrap;
 	var _default = function _default() {
 	  var container = document.getElementById('default');
-	  var focusTrap = createFocusTrap$C('#default', {
+	  var focusTrap = createFocusTrap$D('#default', {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2219,7 +2735,7 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-default').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$B = require$$0.createFocusTrap;
+	var createFocusTrap$C = require$$0.createFocusTrap;
 	var globalTrapStack = function globalTrapStack() {
 	  var container = document.getElementById('global-trap-stack');
 	  var counter = container.querySelector('.counter');
@@ -2227,7 +2743,7 @@ var focusTrapDemoBundle = (function () {
 	  var updateCounter = function updateCounter() {
 	    counter.innerHTML = window.__trapStack.length;
 	  };
-	  var focusTrap = createFocusTrap$B('#global-trap-stack', {
+	  var focusTrap = createFocusTrap$C('#global-trap-stack', {
 	    trapStack: window.__trapStack,
 	    onPostActivate: function onPostActivate() {
 	      container.classList.add('is-active');
@@ -2243,11 +2759,11 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-global-trap-stack').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$A = require$$0.createFocusTrap;
+	var createFocusTrap$B = require$$0.createFocusTrap;
 	var animatedDialog = function animatedDialog() {
 	  var container = document.getElementById('animated-dialog');
 	  var activatedFlag = document.getElementById('animated-dialog-trap-activated');
-	  var focusTrap = createFocusTrap$A('#animated-dialog', {
+	  var focusTrap = createFocusTrap$B('#animated-dialog', {
 	    // Called before focus is sent
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
@@ -2283,13 +2799,13 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-animated-dialog').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$z = require$$0.createFocusTrap;
+	var createFocusTrap$A = require$$0.createFocusTrap;
 	var animatedTrigger = function animatedTrigger() {
 	  var container = document.getElementById('animated-trigger');
 	  var trigger = document.getElementById('activate-animated-trigger');
 	  var deactivatedFlag = document.getElementById('animated-trigger-trap-deactivated');
 	  var returnFocusCheckbox = document.getElementById('animated-trigger-returnfocus');
-	  var focusTrap = createFocusTrap$z('#animated-trigger', {
+	  var focusTrap = createFocusTrap$A('#animated-trigger', {
 	    // Called before focus is sent
 	    onActivate: function onActivate() {
 	      container.classList.add('is-active');
@@ -2325,11 +2841,11 @@ var focusTrapDemoBundle = (function () {
 	  });
 	};
 
-	var createFocusTrap$y = require$$0.createFocusTrap;
+	var createFocusTrap$z = require$$0.createFocusTrap;
 	var _escapeDeactivates = function escapeDeactivates() {
 	  var container = document.getElementById('escape-deactivates');
 	  var escapeDeactivatesOption = document.getElementById('escape-deactivates-option');
-	  var focusTrap = createFocusTrap$y('#escape-deactivates', {
+	  var focusTrap = createFocusTrap$z('#escape-deactivates', {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2348,7 +2864,7 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-escape-deactivates').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$x = require$$0.createFocusTrap;
+	var createFocusTrap$y = require$$0.createFocusTrap;
 	var escapeKeyCancelation = function escapeKeyCancelation() {
 	  var container = document.getElementById('escape-key-cancelation');
 	  var escapeCancelingInput = document.getElementById('escape-handling-input');
@@ -2357,7 +2873,7 @@ var focusTrapDemoBundle = (function () {
 	      event.preventDefault();
 	    }
 	  });
-	  var focusTrap = createFocusTrap$x('#escape-key-cancelation', {
+	  var focusTrap = createFocusTrap$y('#escape-key-cancelation', {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2372,7 +2888,7 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-escape-key-cancelation').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$w = require$$0.createFocusTrap;
+	var createFocusTrap$x = require$$0.createFocusTrap;
 	var initialElementNoEscape = function initialElementNoEscape() {
 	  var container = document.getElementById('iene');
 	  var activateTrigger = document.getElementById('activate-iene');
@@ -2381,7 +2897,7 @@ var focusTrapDemoBundle = (function () {
 	  var initialize = function initialize(_ref) {
 	    var _ref$initialFocus = _ref.initialFocus,
 	      initialFocus = _ref$initialFocus === void 0 ? '#focused-input' : _ref$initialFocus;
-	    return createFocusTrap$w(container, {
+	    return createFocusTrap$x(container, {
 	      onActivate: function onActivate() {
 	        return container.classList.add('is-active');
 	      },
@@ -2418,11 +2934,11 @@ var focusTrapDemoBundle = (function () {
 	  });
 	};
 
-	var createFocusTrap$v = require$$0.createFocusTrap;
+	var createFocusTrap$w = require$$0.createFocusTrap;
 	var trickyInitialFocus = function trickyInitialFocus() {
 	  var container = document.getElementById('tif');
 	  var focusable = document.getElementById('tif-hide-focusable');
-	  var focusTrap = createFocusTrap$v(container, {
+	  var focusTrap = createFocusTrap$w(container, {
 	    fallbackFocus: container,
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
@@ -2441,7 +2957,7 @@ var focusTrapDemoBundle = (function () {
 	  });
 	};
 
-	var createFocusTrap$u = require$$0.createFocusTrap;
+	var createFocusTrap$v = require$$0.createFocusTrap;
 	var initialSelectorWithFallback = function initialSelectorWithFallback() {
 	  var container = document.getElementById('iswf');
 	  var activateTrigger = document.getElementById('activate-iswf');
@@ -2450,7 +2966,7 @@ var focusTrapDemoBundle = (function () {
 	  var button = document.getElementById('initial-focus-btn-iswf');
 	  var buttonParent = button.parentNode;
 	  var initialize = function initialize() {
-	    return createFocusTrap$u(container, {
+	    return createFocusTrap$v(container, {
 	      onActivate: function onActivate() {
 	        return container.classList.add('is-active');
 	      },
@@ -2481,10 +2997,10 @@ var focusTrapDemoBundle = (function () {
 	  });
 	};
 
-	var createFocusTrap$t = require$$0.createFocusTrap;
+	var createFocusTrap$u = require$$0.createFocusTrap;
 	var initiallyFocusedContainer = function initiallyFocusedContainer() {
 	  var container = document.getElementById('ifc');
-	  var focusTrap = createFocusTrap$t('#ifc', {
+	  var focusTrap = createFocusTrap$u('#ifc', {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2500,11 +3016,11 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-ifc').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$s = require$$0.createFocusTrap;
+	var createFocusTrap$t = require$$0.createFocusTrap;
 	var hiddenTreasures = function hiddenTreasures() {
 	  var container = document.getElementById('ht');
 	  var more = document.getElementById('ht-more');
-	  var focusTrap = createFocusTrap$s(container, {
+	  var focusTrap = createFocusTrap$t(container, {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2521,7 +3037,7 @@ var focusTrapDemoBundle = (function () {
 	  });
 	};
 
-	var createFocusTrap$r = require$$0.createFocusTrap;
+	var createFocusTrap$s = require$$0.createFocusTrap;
 	var nested = function nested() {
 	  var primary = document.getElementById('nested');
 	  var nested = document.getElementById('nested-nested');
@@ -2531,7 +3047,7 @@ var focusTrapDemoBundle = (function () {
 	  primary.dataset.ftTestPrimaryOnPostPauseCalledTimes = 0;
 	  primary.dataset.ftTestPrimaryOnUnpauseCalledTimes = 0;
 	  primary.dataset.ftTestPrimaryOnPostUnpauseCalledTimes = 0;
-	  var primaryFocusTrap = createFocusTrap$r('#nested', {
+	  var primaryFocusTrap = createFocusTrap$s('#nested', {
 	    onDeactivate: function onDeactivate() {
 	      return primary.style.display = 'none';
 	    },
@@ -2548,7 +3064,7 @@ var focusTrapDemoBundle = (function () {
 	      return primary.dataset.ftTestPrimaryOnPostUnpauseCalledTimes++;
 	    }
 	  });
-	  var nestedFocusTrap = createFocusTrap$r('#nested-nested', {
+	  var nestedFocusTrap = createFocusTrap$s('#nested-nested', {
 	    onDeactivate: function onDeactivate() {
 	      nested.style.display = 'none';
 	    }
@@ -2565,16 +3081,16 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('nested-deactivate-nested').addEventListener('click', nestedFocusTrap.deactivate);
 	};
 
-	var createFocusTrap$q = require$$0.createFocusTrap;
+	var createFocusTrap$r = require$$0.createFocusTrap;
 	var sibling = function sibling() {
 	  var container = document.getElementById('sibling-first');
 	  var second = document.getElementById('sibling-second');
-	  var firstFocusTrap = createFocusTrap$q('#sibling-first', {
+	  var firstFocusTrap = createFocusTrap$r('#sibling-first', {
 	    onDeactivate: function onDeactivate() {
 	      return container.classList.remove('is-active');
 	    }
 	  });
-	  var secondFocusTrap = createFocusTrap$q('#sibling-second', {
+	  var secondFocusTrap = createFocusTrap$r('#sibling-second', {
 	    onDeactivate: function onDeactivate() {
 	      second.style.display = 'none';
 	      second.classList.remove('is-active');
@@ -2593,10 +3109,10 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-second-sibling').addEventListener('click', secondFocusTrap.deactivate);
 	};
 
-	var createFocusTrap$p = require$$0.createFocusTrap;
+	var createFocusTrap$q = require$$0.createFocusTrap;
 	var inputActivation = function inputActivation() {
 	  var container = document.getElementById('input-activation');
-	  var focusTrap = createFocusTrap$p(container, {
+	  var focusTrap = createFocusTrap$q(container, {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2608,10 +3124,10 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-input-activation').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$o = require$$0.createFocusTrap;
+	var createFocusTrap$p = require$$0.createFocusTrap;
 	var container = document.getElementById('delay');
 	var delay = function delay() {
-	  var focusTrap = createFocusTrap$o(container, {
+	  var focusTrap = createFocusTrap$p(container, {
 	    onActivate: function onActivate() {
 	      container.style.opacity = '1';
 	      container.classList.add('is-active');
@@ -2645,10 +3161,10 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('close-button-delay').addEventListener('click', hideContainer);
 	};
 
-	var createFocusTrap$n = require$$0.createFocusTrap;
+	var createFocusTrap$o = require$$0.createFocusTrap;
 	var radio = function radio() {
 	  var container = document.getElementById('radio');
-	  var focusTrap = createFocusTrap$n('#radio', {
+	  var focusTrap = createFocusTrap$o('#radio', {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2660,10 +3176,10 @@ var focusTrapDemoBundle = (function () {
 	  document.getElementById('deactivate-radio').addEventListener('click', focusTrap.deactivate);
 	};
 
-	var createFocusTrap$m = require$$0.createFocusTrap;
+	var createFocusTrap$n = require$$0.createFocusTrap;
 	var iframe = function iframe() {
 	  var container = document.getElementById('iframe');
-	  var focusTrap = createFocusTrap$m('#iframe', {
+	  var focusTrap = createFocusTrap$n('#iframe', {
 	    onActivate: function onActivate() {
 	      return container.classList.add('is-active');
 	    },
@@ -2673,6 +3189,227 @@ var focusTrapDemoBundle = (function () {
 	  });
 	  document.getElementById('activate-iframe').addEventListener('click', focusTrap.activate);
 	  document.getElementById('deactivate-iframe').addEventListener('click', focusTrap.deactivate);
+	};
+
+	var createFocusTrap$m = require$$0.createFocusTrap;
+
+	/**
+	 * Demo: migrate one already-open focus trap between the main document and two
+	 * real same-origin iframes without destroying/recreating the trap.
+	 *
+	 * The same `#migration-panel` node is physically moved into the destination
+	 * document's slot and `trap.migrate(panel, options)` switches the trap's
+	 * listeners, active-element queries, and return-focus target to that document.
+	 * The optional readiness gate is a controllable Promise so the ordering of
+	 * migration / cancellation can be exercised manually (and from Cypress).
+	 */
+	var migrationBetweenIframes = function migrationBetweenIframes() {
+	  var root = document.getElementById('demo-migration');
+	  if (!root) {
+	    return;
+	  }
+	  var activateButton = document.getElementById('activate-migration');
+	  var deactivateButton = document.getElementById('migration-deactivate');
+	  var moveToFrameAButton = document.getElementById('migrate-to-frame-a');
+	  var moveToFrameBButton = document.getElementById('migrate-to-frame-b');
+	  var moveBackToMainButton = document.getElementById('migrate-back-main');
+	  var slowGateCheckbox = document.getElementById('migration-slow-gate');
+	  var resolveGateButton = document.getElementById('migration-resume-gate');
+	  var statusElement = document.getElementById('migration-status');
+	  var logElement = document.getElementById('migration-log');
+	  var panel = document.getElementById('migration-panel');
+	  var mainSlot = document.getElementById('migration-main-slot');
+	  var frameA = document.getElementById('migration-frame-a');
+	  var frameB = document.getElementById('migration-frame-b');
+	  var panelCloseButton = document.getElementById('migration-panel-close');
+
+	  /** @type {'main'|'a'|'b'} */
+	  var currentTarget = 'main';
+	  /** @type {{ promise: Promise<void>, resolve: () => void } | null} */
+	  var readinessGate = null;
+	  var migrationInFlight = false;
+	  var log = function log(message) {
+	    var entry = document.createElement('li');
+	    entry.textContent = "".concat(new Date().toLocaleTimeString(), " \u2014 ").concat(message);
+	    logElement.prepend(entry);
+	    while (logElement.children.length > 10) {
+	      logElement.lastElementChild.remove();
+	    }
+	  };
+	  var setStatus = function setStatus(message) {
+	    statusElement.textContent = message;
+	  };
+	  var targetLabel = function targetLabel(target) {
+	    if (target === 'main') {
+	      return 'main document';
+	    }
+	    return "same-origin iframe ".concat(target.toUpperCase());
+	  };
+
+	  /** Reports which demo document currently owns the moved panel node. */
+	  var detectTarget = function detectTarget() {
+	    var ownerDoc = panel.ownerDocument;
+	    if (ownerDoc === (frameA === null || frameA === void 0 ? void 0 : frameA.contentDocument)) {
+	      return 'a';
+	    }
+	    if (ownerDoc === (frameB === null || frameB === void 0 ? void 0 : frameB.contentDocument)) {
+	      return 'b';
+	    }
+	    return 'main';
+	  };
+	  var getSlot = function getSlot(target) {
+	    var _frame$contentDocumen;
+	    if (target === 'main') {
+	      return mainSlot;
+	    }
+	    var frame = target === 'a' ? frameA : frameB;
+	    return (frame === null || frame === void 0 || (_frame$contentDocumen = frame.contentDocument) === null || _frame$contentDocumen === void 0 ? void 0 : _frame$contentDocumen.getElementById('migration-slot')) || null;
+	  };
+	  var setControlsEnabled = function setControlsEnabled(active) {
+	    moveToFrameAButton.disabled = !active;
+	    moveToFrameBButton.disabled = !active;
+	    moveBackToMainButton.disabled = !active;
+	    deactivateButton.disabled = !active;
+	    activateButton.disabled = active;
+	  };
+	  var resolveReadinessGate = function resolveReadinessGate() {
+	    if (readinessGate) {
+	      readinessGate.resolve();
+	      readinessGate = null;
+	    }
+	    resolveGateButton.hidden = true;
+	  };
+	  var trap = createFocusTrap$m(panel, {
+	    // Keep focus restoration synchronous in the demo so the effect of a
+	    // migration is immediately visible (the library default delay is covered
+	    // by the unit/E2E suites).
+	    delayInitialFocus: false,
+	    onActivate: function onActivate() {
+	      setControlsEnabled(true);
+	      currentTarget = detectTarget();
+	      setStatus("Trapped in ".concat(targetLabel(currentTarget)));
+	      log("Trap activated in ".concat(targetLabel(currentTarget)));
+	    },
+	    onDeactivate: function onDeactivate() {
+	      setControlsEnabled(false);
+	      resolveReadinessGate();
+	      setStatus('Idle — focus returned to the "Open tool panel" button');
+	      log('Trap deactivated; original trigger regained focus');
+	    },
+	    onMigrate: function onMigrate() {
+	      setStatus("Migrating \u2014 old document interception suspended (".concat(targetLabel(currentTarget), ")"));
+	      log("Migration started toward ".concat(targetLabel(currentTarget)));
+	    },
+	    onPostMigrate: function onPostMigrate() {
+	      setStatus("Trapped in ".concat(targetLabel(currentTarget)));
+	      log("Migration complete; listeners active in ".concat(targetLabel(currentTarget)));
+	    }
+	  });
+	  var movePanelTo = /*#__PURE__*/function () {
+	    var _ref = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee(target) {
+	      var slot, migrateOptions, resolveGate, promise, _t;
+	      return _regenerator().w(function (_context) {
+	        while (1) switch (_context.p = _context.n) {
+	          case 0:
+	            if (!(!trap.active || migrationInFlight)) {
+	              _context.n = 1;
+	              break;
+	            }
+	            return _context.a(2);
+	          case 1:
+	            slot = getSlot(target);
+	            if (slot) {
+	              _context.n = 2;
+	              break;
+	            }
+	            log("Target ".concat(targetLabel(target), " is not ready yet"));
+	            return _context.a(2);
+	          case 2:
+	            migrationInFlight = true;
+	            currentTarget = target;
+
+	            // Physically move the SAME panel node into the destination document.
+	            // appendChild adopts the node into the slot's ownerDocument.
+	            slot.appendChild(panel);
+	            migrateOptions = {};
+	            if (slowGateCheckbox.checked) {
+	              promise = new Promise(function (resolve) {
+	                resolveGate = resolve;
+	              });
+	              readinessGate = {
+	                promise: promise,
+	                resolve: resolveGate
+	              };
+	              resolveGateButton.hidden = false;
+	              migrateOptions.checkCanFocusTrap = function () {
+	                return promise;
+	              };
+	              log('Slow readiness gate armed — press "Resolve readiness gate" to resume');
+	            }
+	            _context.p = 3;
+	            _context.n = 4;
+	            return trap.migrate(panel, migrateOptions);
+	          case 4:
+	            log("migrate() settled (active=".concat(trap.active, ", migrating=").concat(trap.migrating, ")"));
+	            _context.n = 6;
+	            break;
+	          case 5:
+	            _context.p = 5;
+	            _t = _context.v;
+	            log("Migration failed: ".concat(_t.message));
+	            setStatus("Migration failed: ".concat(_t.message));
+	          case 6:
+	            _context.p = 6;
+	            migrationInFlight = false;
+	            if (!slowGateCheckbox.checked) {
+	              resolveGateButton.hidden = true;
+	            }
+	            return _context.f(6);
+	          case 7:
+	            return _context.a(2);
+	        }
+	      }, _callee, null, [[3, 5, 6, 7]]);
+	    }));
+	    return function movePanelTo(_x) {
+	      return _ref.apply(this, arguments);
+	    };
+	  }();
+	  activateButton.addEventListener('click', function () {
+	    trap.activate();
+	  });
+	  deactivateButton.addEventListener('click', function () {
+	    // Resolve any held gate first so a stale wait can settle as cancelled;
+	    // deactivate() itself cancels the migration token regardless.
+	    resolveReadinessGate();
+	    trap.deactivate();
+	  });
+	  panelCloseButton.addEventListener('click', function () {
+	    trap.deactivate();
+	  });
+	  moveToFrameAButton.addEventListener('click', function () {
+	    return movePanelTo('a');
+	  });
+	  moveToFrameBButton.addEventListener('click', function () {
+	    return movePanelTo('b');
+	  });
+	  moveBackToMainButton.addEventListener('click', function () {
+	    return movePanelTo('main');
+	  });
+	  resolveGateButton.addEventListener('click', resolveReadinessGate);
+
+	  // Exposed for automated checks / manual debugging from the console.
+	  window.__migrationDemo = {
+	    trap: trap,
+	    moveTo: movePanelTo,
+	    get currentTarget() {
+	      return currentTarget;
+	    },
+	    get gatePending() {
+	      return readinessGate !== null;
+	    },
+	    resolveGate: resolveReadinessGate
+	  };
+	  log('Migration demo ready — open the tool panel to begin');
 	};
 
 	var createFocusTrap$l = require$$0.createFocusTrap;
@@ -3635,6 +4372,7 @@ var focusTrapDemoBundle = (function () {
 	delay();
 	radio();
 	iframe();
+	migrationBetweenIframes();
 	allowOutsideClick();
 	clickOutsideDeactivates();
 	setReturnFocus();

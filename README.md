@@ -315,6 +315,14 @@ Default: `window.document`. Document where the focus trap will be active. This e
 
 - ⚠️ Note that FocusTrap will be unable to trap focus outside the iFrame if you configure this option to be the iFrame's document. It will only trap focus _inside_ of it (as the demo shows). If you want to trap focus _outside_ as well, then your FocusTrap must be configured on an element that [contains the iFrame](https://focus-trap.github.io/focus-trap/#demo-iframe).
 
+##### returnFocusFallback
+
+```typescript
+FocusTarget
+```
+
+Default: `undefined`. An explicit node, selector (resolved against the trap's current document), or function returning one, used when the focus-return target on deactivation is no longer connected — most commonly the original trigger button whose document (an iframe) was unloaded after the trap [migrated](#trap-migrate) to another document. When the preferred return target is still connected, this option is ignored and focus returns to it as usual. It can also be passed per `deactivate({ returnFocusFallback })` or per `migrate({ returnFocusFallback })`.
+
 ##### tabbableOptions
 
 [Tabbable options](https://github.com/focus-trap/tabbable#common-options) configurable on FocusTrap (all the *common options*).
@@ -386,6 +394,14 @@ trap.paused: boolean
 ```
 
 True if the trap is currently paused.
+
+### trap.migrating
+
+```typescript
+trap.migrating: boolean
+```
+
+True while a cross-document migration started with [`trap.migrate()`](#trap-migrate) is in progress — i.e. the old document's interception has been suspended and the migration is waiting for the new container to become focusable (or for its `checkCanFocusTrap` gate to settle).
 
 ### trap.activate()
 
@@ -497,6 +513,62 @@ When you call `createFocusTrap()`, you give it an element (or selector), or an a
 A use case for this is found in focus-trap-react, where React `ref`'s may not be initialized yet, but when they are you want to have them be a container element.
 
 Returns the `trap`.
+
+### trap.migrate()
+
+```typescript
+trap.migrate(containerElements, [migrateOptions]) => Promise<FocusTrap>
+```
+
+Migrates an **already-active** trap's containers to another document — typically a same-origin iframe — without deactivating and recreating the trap. This is for applications that move an open tool panel (the same DOM node(s)) from the main document into an iframe, or between two iframes.
+
+The same trap instance keeps its position in the `trapStack`, its activation state, its lifecycle, and the trigger it will return focus to on deactivation. Only the document-bound machinery moves to the containers' new owner document:
+
+- event listeners are removed from the old document and installed on the new one;
+- active-element resolution (including shadow-root traversal) and selector resolution use the new document;
+- the mutation observer watches the new containers;
+- on deactivation, focus is returned to the original trigger when it is still connected; if that trigger's document (e.g. its iframe) was unloaded, the explicit `returnFocusFallback` target is used instead.
+
+All of a trap's containers must belong to the same document. Passing a mixed-document container set (for example one node from the main document and one from an iframe) throws synchronously **before any trap state changes**.
+
+The old document's interception is suspended synchronously when `migrate()` is called. If a readiness gate is supplied (`migrateOptions.checkCanFocusTrap`, or the creation-time `checkCanFocusTrap`), resuming listeners waits for the gate Promise to settle (resolve or reject, mirroring `activate()`). The returned Promise resolves with the trap once migration has resumed or been cancelled.
+
+A migration's asynchronous continuation is token-guarded. If, while waiting, the application calls `migrate()` again, calls `deactivate()`, or the target document's browsing context is unloaded (its owning iframe is removed), the stale wait result is a no-op: it never reinstalls listeners on the new document and never steals focus. Nested-trap pause/resume relationships on a shared `trapStack` are preserved; if the trap is paused while migrating (a nested trap took the top of the stack, or `pause()` was called), the normal unpause path installs listeners against the new document.
+
+Supported call shapes (the container argument accepts the same shapes as `updateContainerElements`, plus a target `Document` when the existing container references were already moved):
+
+```js
+// Move the panel node into an iframe document first (appendChild adopts it),
+// then migrate the same trap.
+iframeDoc.body.appendChild(panel);
+await trap.migrate(panel);
+
+// Explicit target document / selector resolution and a controllable gate.
+await trap.migrate('#panel', {
+  document: iframeDoc,
+  checkCanFocusTrap: (containers) => panelReady.promise,
+  onMigrate: ({ trap }) => log('migration suspended old document'),
+  onPostMigrate: ({ trap }) => log('listeners live in the iframe'),
+  returnFocusFallback: fallbackButton,
+});
+
+// Alternate argument orders / options bag are also accepted:
+await trap.migrate(iframeDoc, panel);
+await trap.migrate(iframeDoc, [panel], { checkCanFocusTrap });
+await trap.migrate({ containers: [panel], document: iframeDoc });
+```
+
+`migrateOptions`:
+
+- **document** `{Document}`: explicit target document (also accepted as the first argument). Must match the resolved containers' owner document when nodes are given.
+- **checkCanFocusTrap** `{(containers: Array<HTMLElement | SVGElement>) => Promise<unknown>}`: readiness gate; defaults to the creation-time option of the same name.
+- **onMigrate** `{(params: LifecycleParameters) => void}`: called immediately after the old document's interception is suspended and the new document identity/container set has been adopted, before the gate settles.
+- **onPostMigrate** `{(params: LifecycleParameters) => void}`: called after listeners are installed on the new document and the trap is resumed, or after the migration is skipped because the trap was paused while waiting.
+- **returnFocusFallback** `{FocusTarget}`: explicit node/selector/handler used on deactivation when the original return target is no longer connected because its document was unloaded. Also configurable at creation (`returnFocusFallback`) or per `deactivate()` call.
+
+A migration on an **inactive** trap simply adopts the new document/container set immediately (no listeners to move), so a later `activate()` binds to the new document.
+
+The `docs/#demo-migration` demo (`docs/js/migration-between-iframes.js`, with two real same-origin iframe pages `docs/migration-frame-a.html` and `docs/migration-frame-b.html`) demonstrates Tab/Shift+Tab wrapping and Escape across the documents; `test/suites/migration.test.js` and `test/suites/migrationDemo.test.js` cover migration, cancellation, gate ordering, nested-stack restoration, and the unloaded-document fallback with controllable Promises.
 
 ## Examples
 

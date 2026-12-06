@@ -228,6 +228,18 @@ declare module 'focus-trap' {
     document?: Document;
 
     /**
+     * An explicit focus target used when a trap is deactivated and the preferred
+     * return target (the element focused before activation, or the result of
+     * `setReturnFocus`) is no longer connected — for example because its
+     * document (an iframe) was unloaded after the trap migrated to another
+     * document.
+     *
+     * Accepts a DOM node, a selector string resolved against the trap's current
+     * document, or a function returning one.
+     */
+    returnFocusFallback?: FocusTarget;
+
+    /**
      * Specific tabbable options configurable on focus-trap.
      */
     tabbableOptions?: FocusTrapTabbableOptions;
@@ -271,11 +283,63 @@ declare module 'focus-trap' {
     'onDeactivate' | 'onPostDeactivate' | 'checkCanReturnFocus'
   > {
     returnFocus?: boolean;
+    /**
+     * Explicit focus target used when the preferred return target is no longer
+     * connected (its document/iframe was unloaded). Overrides the configured
+     * `returnFocusFallback` for this deactivation.
+     */
+    returnFocusFallback?: FocusTarget;
   }
+
+  /**
+   * Options for {@link FocusTrap.migrate}. The readiness gate and lifecycle
+   * hooks mirror activation; `document` may name the target document when the
+   * container input is a selector or an explicit document is preferred.
+   */
+  interface MigrateOptions extends Pick<
+    Options,
+    'checkCanFocusTrap' | 'document' | 'returnFocusFallback'
+  > {
+    /**
+     * Called immediately after the old document's interception is suspended and
+     * the new document identity/container set has been adopted, before the
+     * readiness gate settles and listeners are installed on the new document.
+     */
+    onMigrate?: (params: LifecycleParameters) => void;
+
+    /**
+     * Called after migration fully resumes (listeners installed on the new
+     * document and focus restored) or after the migration is cancelled/skipped
+     * because the trap was paused while waiting.
+     */
+    onPostMigrate?: (params: LifecycleParameters) => void;
+  }
+
+  /**
+   * Container input accepted by {@link FocusTrap.migrate}: the same shapes as
+   * {@link FocusTrap.updateContainerElements}, plus a single target `Document`
+   * (with the existing containers reused after being moved) or an options bag
+   * carrying the container list.
+   */
+  type MigrateContainerInput =
+    | HTMLElement
+    | SVGElement
+    | Document
+    | string
+    | Array<HTMLElement | SVGElement | string>
+    | (MigrateOptions & {
+        containers?: Array<HTMLElement | SVGElement | string>;
+        containerElements?: Array<HTMLElement | SVGElement | string>;
+      });
 
   export interface FocusTrap {
     active: boolean;
     paused: boolean;
+    /**
+     * True while a cross-document migration is in progress and waiting for the
+     * new container to become focusable / its readiness gate to settle.
+     */
+    migrating: boolean;
     activate(activateOptions?: ActivateOptions): FocusTrap;
     deactivate(deactivateOptions?: DeactivateOptions): FocusTrap;
     pause(pauseOptions?: PauseOptions): FocusTrap;
@@ -287,6 +351,40 @@ declare module 'focus-trap' {
         | string
         | Array<HTMLElement | SVGElement | string>
     ): FocusTrap;
+
+    /**
+     * Migrates this trap's containers to another document (typically a
+     * same-origin iframe) without destroying and recreating the trap.
+     *
+     * The old document's listeners are suspended synchronously; once the new
+     * container is ready (and the optional `checkCanFocusTrap` gate settles),
+     * listeners, active-element queries, and selector resolution move to the
+     * new document. A migration superseded by another migration, cancelled via
+     * {@link FocusTrap.deactivate}, or invalidated by its target document
+     * being unloaded completes as a no-op continuation.
+     *
+     * All containers must belong to the same document; mixed-document input
+     * throws synchronously before any state changes.
+     *
+     * @returns A promise resolving to this trap once migration has resumed or
+     *   been cancelled. Validation errors are thrown synchronously.
+     */
+    migrate(
+      containerElements: MigrateContainerInput,
+      migrateOptions?: MigrateOptions
+    ): Promise<FocusTrap>;
+
+    /** @deprecated Use {@link FocusTrap.migrate} with the same arguments. */
+    migrateTo(
+      containerElements: MigrateContainerInput,
+      migrateOptions?: MigrateOptions
+    ): Promise<FocusTrap>;
+
+    /** @deprecated Use {@link FocusTrap.migrate} with the same arguments. */
+    moveToDocument(
+      containerElements: MigrateContainerInput,
+      migrateOptions?: MigrateOptions
+    ): Promise<FocusTrap>;
   }
 
   /**

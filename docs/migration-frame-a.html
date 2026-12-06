@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Migration destination iframe A</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px 16px;
+        font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-size: 14px;
+        color: #1f2937;
+        background: #f0f7ff;
+      }
+
+      .frame-header {
+        border-bottom: 2px solid #93c5fd;
+        padding-bottom: 8px;
+        margin-bottom: 12px;
+      }
+
+      .frame-header h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        color: #1d4ed8;
+      }
+
+      .frame-header p {
+        margin: 0;
+        font-size: 12px;
+        color: #4b5563;
+      }
+
+      #migration-slot {
+        min-height: 120px;
+        border: 2px dashed #60a5fa;
+        border-radius: 8px;
+        padding: 8px;
+        background: rgba(255, 255, 255, 0.6);
+      }
+
+      #migration-slot:empty::before {
+        content: 'Tool panel will be moved into this document…';
+        color: #6b7280;
+        font-style: italic;
+      }
+
+      .frame-footer {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #6b7280;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="frame-header">
+      <h2>Same-origin iframe A</h2>
+      <p>
+        This is a separate <code>Document</code> served from the same origin as
+        the demo page. The migrated focus trap binds its listeners here.
+      </p>
+    </header>
+
+    <div id="migration-slot" aria-label="iframe A panel slot"></div>
+
+    <p class="frame-footer">
+      Tip: Tab and Shift+Tab stay inside the moved panel; Escape returns to the
+      button in the parent document.
+    </p>
+  </body>
+</html>

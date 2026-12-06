@@ -39,7 +39,9 @@ body {
   position: absolute;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.5s, visibility 0.5s;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
 }
 
 .animated-dialog.is-active {
@@ -50,7 +52,9 @@ body {
 .animated-trigger {
   opacity: 1;
   visibility: visible;
-  transition: opacity 0.5s, visibility 0.5s;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
 }
 
 .animated-trigger.is-triggered {
@@ -84,7 +88,7 @@ kbd {
 }
 
 .demo-in-iframe-wrapper {
-  display:flex;
+  display: flex;
 }
 .demo-in-iframe-wrapper > aside {
   padding: 1em 2em;
@@ -92,6 +96,73 @@ kbd {
 }
 
 [inert],
-[aria-hidden="true"]:not(.icon) {
+[aria-hidden='true']:not(.icon) {
   opacity: 0.5;
+}
+
+/*
+ * Cross-document trap migration demo (#demo-migration)
+ */
+.migration-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.migration-gate-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.migration-main-slot {
+  margin: 12px 0;
+}
+
+#migration-panel {
+  background: #fff7ed;
+  border-color: #fb923c;
+}
+
+#migration-panel .migration-hint {
+  margin-bottom: 0;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.migration-frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.migration-iframe {
+  flex: 1 1 280px;
+  min-width: 260px;
+  height: 340px;
+  border: 1px solid #9ca3af;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.migration-log {
+  list-style: none;
+  margin: 8px 0;
+  padding: 8px 12px;
+  max-height: 180px;
+  overflow-y: auto;
+  background: #111827;
+  color: #d1fae5;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.migration-log li {
+  white-space: pre-wrap;
+  word-break: break-word;
 }

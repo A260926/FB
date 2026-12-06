@@ -115,6 +115,120 @@ const valueOrHandler = function (value, ...params) {
   return typeof value === 'function' ? value(...params) : value;
 };
 
+const isDocumentNode = function (node) {
+  return (
+    !!node &&
+    typeof node === 'object' &&
+    node.nodeType === 9 &&
+    typeof node.createElement === 'function'
+  );
+};
+
+/**
+ * Normalizes the flexible argument shapes accepted by `trap.migrate()`:
+ *
+ * - `migrate(containers)`
+ * - `migrate(containers, options)` (an `options.document` may name the target)
+ * - `migrate(targetDocument, containers)`
+ * - `migrate(targetDocument, containers, options)`
+ * - `migrate({ containers | containerElements, document, ...options })`
+ *
+ * Selector strings are resolved against an explicit target document when one
+ * was given, otherwise against the trap's current document.
+ *
+ * @param {Array<*>} args The raw `migrate()` arguments.
+ * @param {Document} currentDoc The trap's document before migration.
+ * @returns {{ containers: Array<HTMLElement>, explicitDoc: Document|undefined, options: Object }}
+ */
+const normalizeMigrateArguments = function (args, currentDoc) {
+  let containerInput = args[0];
+  let options = args[1];
+  let explicitDoc;
+
+  if (isDocumentNode(containerInput)) {
+    // migrate(targetDocument, containers[, options])
+    explicitDoc = containerInput;
+    containerInput = args[1];
+    options = args[2];
+  } else if (
+    containerInput &&
+    !Array.isArray(containerInput) &&
+    typeof containerInput === 'object' &&
+    !containerInput.nodeType &&
+    (containerInput.containers || containerInput.containerElements)
+  ) {
+    // migrate({ containers|containerElements, document, ...options })
+    options = containerInput;
+    containerInput = options.containers || options.containerElements;
+    explicitDoc = options.document;
+  }
+
+  if (isDocumentNode(options)) {
+    // migrate(containers, targetDocument)
+    explicitDoc = options;
+    options = undefined;
+  } else if (
+    options &&
+    typeof options === 'object' &&
+    !Array.isArray(options)
+  ) {
+    if (options.document) {
+      explicitDoc = options.document;
+    }
+  } else if (options !== undefined && options !== null) {
+    options = undefined;
+  }
+
+  const rawContainers = [].concat(containerInput).filter(Boolean);
+  const containers = rawContainers.map((container) =>
+    typeof container === 'string'
+      ? (explicitDoc || currentDoc).querySelector(container)
+      : container
+  );
+
+  return {
+    containers: containers.filter(Boolean),
+    explicitDoc: explicitDoc || undefined,
+    options: options || {},
+  };
+};
+
+/**
+ * Enforces the invariant that one trap's containers all belong to the same
+ * document (same-origin iframes each have their own Document). Throws before
+ * any trap state is mutated so a mixed-document migration can never be
+ * partially applied.
+ *
+ * @param {Array<HTMLElement>} containers Resolved container elements.
+ * @param {Document|undefined} explicitDoc An explicitly provided target document.
+ * @returns {Document} The single document the migration targets.
+ * @throws {Error} If the input spans more than one document.
+ */
+const assertContainersShareDocument = function (containers, explicitDoc) {
+  const documents = new Set();
+
+  for (const container of containers) {
+    documents.add(
+      isDocumentNode(container) ? container : container.ownerDocument
+    );
+  }
+  if (explicitDoc) {
+    documents.add(explicitDoc);
+  }
+  documents.delete(undefined);
+  documents.delete(null);
+
+  if (documents.size > 1) {
+    throw new Error(
+      "A focus-trap's containers must all belong to the same document. " +
+        'The migration input mixes nodes from different documents (for example the main document and a same-origin iframe). ' +
+        'Move every container into the target document before migrating, or migrate a container set that lives in a single document.'
+    );
+  }
+
+  return Array.from(documents)[0];
+};
+
 const getActualTarget = function (event) {
   // NOTE: If the trap is _inside_ a shadow DOM, event.target will always be the
   //  shadow host. However, event.target.composedPath() will be an array of
@@ -135,7 +249,11 @@ const internalTrapStack = [];
 const createFocusTrap = function (elements, userOptions) {
   // SSR: a live trap shouldn't be created in this type of environment so this
   //  should be safe code to execute if the `document` option isn't specified
-  const doc = userOptions?.document || document;
+  // `let` because `trap.migrate()` can switch the trap to another same-origin
+  //  document (e.g. an iframe) without recreating the trap; every closure below
+  //  reads this binding so listeners, active-element queries, selector
+  //  resolution, and return-focus all follow the current document.
+  let doc = userOptions?.document || document;
 
   const trapStack = userOptions?.trapStack || internalTrapStack;
 
@@ -191,6 +309,10 @@ const createFocusTrap = function (elements, userOptions) {
     // Tracks the current activation and any prior trap whose isolation it suspended.
     activation: undefined,
     nodeFocusedBeforeActivation: null,
+    // Set when the document that owned the activation trigger is unloaded
+    // (e.g. its iframe was removed) before deactivation, so return focus can
+    // use the explicit fallback instead of a dead trigger.
+    activationDocumentUnloaded: false,
     mostRecentlyFocusedNode: null,
     active: false,
     paused: false,
@@ -206,9 +328,46 @@ const createFocusTrap = function (elements, userOptions) {
 
     // the most recent KeyboardEvent for the configured nav key (typically [SHIFT+]TAB), if any
     recentNavEvent: undefined,
+
+    // Token/context for the cross-document migration currently in progress (see
+    // `trap.migrate()`). Each migration creates a fresh context object; an async
+    // continuation compares its own context against this and bails out when it
+    // was superseded by another migration, cancelled by `deactivate()`, or
+    // invalidated by its target document being unloaded. `undefined` when no
+    // migration is pending.
+    migration: undefined,
   };
 
   let trap; // eslint-disable-line prefer-const -- some private functions reference it, and its methods reference private functions, so we must declare here and define later
+
+  // Watcher for the document that owned the trigger at activation time. A
+  // migration may move the trap to another document while the original trigger
+  // stays behind in (say) an iframe that later gets unloaded; the flag lets
+  // deactivation switch to the explicit return-focus fallback.
+  let activationUnloadWatch = undefined;
+
+  const stopActivationDocumentUnloadWatch = function () {
+    if (activationUnloadWatch) {
+      const { win, handler } = activationUnloadWatch;
+      win.removeEventListener?.('pagehide', handler);
+      win.removeEventListener?.('unload', handler);
+      activationUnloadWatch = undefined;
+    }
+  };
+
+  const startActivationDocumentUnloadWatch = function (activationDoc) {
+    stopActivationDocumentUnloadWatch();
+    const win = activationDoc?.defaultView;
+    if (!win || typeof win.addEventListener !== 'function') {
+      return;
+    }
+    const handler = () => {
+      state.activationDocumentUnloaded = true;
+    };
+    activationUnloadWatch = { win, handler };
+    win.addEventListener('pagehide', handler);
+    win.addEventListener('unload', handler);
+  };
 
   /**
    * Gets a configuration option value.
@@ -536,6 +695,91 @@ const createFocusTrap = function (elements, userOptions) {
       params: [previousActiveElement],
     });
     return node ? node : node === false ? false : previousActiveElement;
+  };
+
+  /**
+   * Whether a return target is still usable. A node inside an iframe document
+   * whose owning <iframe> was removed is not focusable even though the node
+   * itself may still report `isConnected` within its orphaned document, so also
+   * check the document's owning frame element.
+   * @param {Node|false|undefined} node
+   * @returns {boolean}
+   */
+  const isReturnNodeAvailable = function (node) {
+    if (!node || node === false) {
+      return true;
+    }
+    if (typeof node.isConnected === 'boolean' && !node.isConnected) {
+      return false;
+    }
+    const ownerDocument = node.ownerDocument;
+    const frameElement = ownerDocument?.defaultView?.frameElement;
+    if (
+      frameElement &&
+      typeof frameElement.isConnected === 'boolean' &&
+      !frameElement.isConnected
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  /**
+   * Resolves the node focus should return to on deactivation. When the
+   * preferred target (normally the trigger focused before activation, or the
+   * `setReturnFocus` result) is no longer connected — typically because its
+   * document (an iframe) was unloaded while the trap had migrated elsewhere —
+   * an explicit fallback is used instead of focusing a detached node.
+   *
+   * Fallback sources, in order: a `returnFocusFallback` option passed to
+   * `deactivate()`/`migrate()` or configured at creation, then the legacy
+   * aliases `fallbackReturnFocus` and `fallbackFocus`. Values may be a node, a
+   * selector resolved against the trap's current document, or a handler.
+   *
+   * @param {Object|undefined} [deactivateOptions] Merged deactivation options.
+   * @returns {Node|false|undefined} The return target, or `false`/`undefined`.
+   */
+  const resolveReturnFocusNode = function (deactivateOptions) {
+    const node = getReturnFocusNode(state.nodeFocusedBeforeActivation);
+
+    if (node === false || node === undefined || node === null) {
+      return node;
+    }
+
+    const activationTriggerDocumentGone =
+      node === state.nodeFocusedBeforeActivation &&
+      state.activationDocumentUnloaded === true;
+
+    if (!isReturnNodeAvailable(node) || activationTriggerDocumentGone) {
+      let fallbackValue = getOption(deactivateOptions, 'returnFocusFallback');
+      if (fallbackValue === undefined) {
+        fallbackValue =
+          config.returnFocusFallback ??
+          config.fallbackReturnFocus ??
+          config.fallbackFocus;
+      }
+
+      const fallback = valueOrHandler(fallbackValue);
+      if (fallback) {
+        if (typeof fallback === 'string') {
+          try {
+            const matched = doc.querySelector(fallback);
+            if (matched) {
+              return matched;
+            }
+          } catch (err) {
+            throw new Error(
+              `\`returnFocusFallback\` appears to be an invalid selector; error="${err.message}"`,
+              { cause: err }
+            );
+          }
+        } else {
+          return fallback;
+        }
+      }
+    }
+
+    return node;
   };
 
   /**
@@ -896,11 +1140,14 @@ const createFocusTrap = function (elements, userOptions) {
   /**
    * Adds listeners to the document necessary for trapping focus and attempts to set focus
    *  to the configured initial focus node. Does nothing if the trap isn't active.
+   * @param {HTMLElement|SVGElement|false} [initialFocusNode] Optional node to focus
+   *  instead of resolving the configured initial focus (used by cross-document
+   *  migration to preserve the node the user was interacting with).
    * @returns {Promise<void> | undefined} A promise resolved once the initial focus node has
    *  been focused when `delayInitialFocus=true`; `undefined` when focus is set synchronously
    *  or the trap isn't active.
    */
-  const addListeners = function () {
+  const addListeners = function (initialFocusNode) {
     if (!state.active) {
       return;
     }
@@ -920,12 +1167,12 @@ const createFocusTrap = function (elements, userOptions) {
       //  since we need to capture the timer ID immediately
       promise = new Promise((resolve) => {
         state.delayInitialFocusTimer = delay(function () {
-          tryFocus(getInitialFocusNode());
+          tryFocus(initialFocusNode || getInitialFocusNode());
           resolve();
         });
       });
     } else {
-      tryFocus(getInitialFocusNode());
+      tryFocus(initialFocusNode || getInitialFocusNode());
       if (!state.active || state.paused) {
         return;
       }
@@ -1097,6 +1344,14 @@ const createFocusTrap = function (elements, userOptions) {
       return state.paused;
     },
 
+    /**
+     * True while a cross-document migration started by `migrate()` is waiting
+     * for the new container to become focusable (or for its readiness gate).
+     */
+    get migrating() {
+      return state.migration !== undefined;
+    },
+
     activate(activateOptions) {
       if (state.active) {
         return this;
@@ -1135,6 +1390,8 @@ const createFocusTrap = function (elements, userOptions) {
         state.active = true;
         state.paused = false;
         state.nodeFocusedBeforeActivation = getActiveElement(doc);
+        state.activationDocumentUnloaded = false;
+        startActivationDocumentUnloadWatch(doc);
 
         onActivate?.({ trap });
 
@@ -1215,6 +1472,15 @@ const createFocusTrap = function (elements, userOptions) {
       state.delayInitialFocusTimer = undefined;
       state.unpausing = undefined; // cancel any unpause still in progress
 
+      // Cancel any cross-document migration still waiting for the new container
+      // to become focusable. Its stale continuation is token-guarded and will not
+      // re-add listeners or move focus once this state is gone.
+      if (state.migration) {
+        state.migration.detachUnloadWatch?.();
+        state.migration.resolve?.(this);
+        state.migration = undefined;
+      }
+
       // Prior to removing this trap from the trapStack, we need to remove any applications of `inert`.
       // This allows the next trap down to update its tabbable nodes properly.
       //
@@ -1224,6 +1490,7 @@ const createFocusTrap = function (elements, userOptions) {
       }
       state.alreadySilent.clear();
       removeListeners();
+      stopActivationDocumentUnloadWatch();
       state.active = false;
       state.paused = false;
       updateObservedNodes();
@@ -1264,9 +1531,7 @@ const createFocusTrap = function (elements, userOptions) {
           state.activation === activation &&
           documentInteractions.get(doc) === interaction
         ) {
-          const returnNode = getReturnFocusNode(
-            state.nodeFocusedBeforeActivation
-          );
+          const returnNode = resolveReturnFocusNode(options);
           // A custom resolver may activate a trap, including this one.
           // Recheck ownership before focusing its returned target.
           if (
@@ -1288,9 +1553,10 @@ const createFocusTrap = function (elements, userOptions) {
       };
 
       if (returnFocus && checkCanReturnFocus) {
-        checkCanReturnFocus(
-          getReturnFocusNode(state.nodeFocusedBeforeActivation)
-        ).then(finishDeactivation, finishDeactivation);
+        checkCanReturnFocus(resolveReturnFocusNode(options)).then(
+          finishDeactivation,
+          finishDeactivation
+        );
         return this;
       }
 
@@ -1349,6 +1615,277 @@ const createFocusTrap = function (elements, userOptions) {
       updateObservedNodes();
 
       return this;
+    },
+
+    /**
+     * Migrates this trap to a new set of containers living in another document
+     * (typically a same-origin iframe) without deactivating and recreating the
+     * trap. The same trap instance keeps its stack position, activation state,
+     * and captured return-focus trigger; only the document-bound machinery
+     * moves: event listeners are removed from the old document and installed on
+     * the new one, active-element queries and selector resolution use the new
+     * document, and deactivation returns focus to the original trigger when it
+     * is still connected (with an explicit fallback if its document was unloaded).
+     *
+     * The old document's interception is suspended synchronously. When a
+     * readiness gate is provided (`checkCanFocusTrap` in the migrate options or
+     * at creation, mirroring activation), resuming waits for its settlement.
+     * Any continuation made stale by a newer migration, by `deactivate()`, or by
+     * the target document being unloaded is a no-op: it never reinstalls
+     * listeners and never moves focus.
+     *
+     * @param {HTMLElement|SVGElement|string|Array<HTMLElement|SVGElement|string>|Object} containerElements
+     *  New container(s), usually the same panel node(s) after being moved into
+     *  the target iframe document. May also be an options bag containing
+     *  `containers`/`containerElements`.
+     * @param {Object} [migrateOptions]
+     * @param {Document} [migrateOptions.document] Explicit target document (also
+     *  accepted as the first argument or as `options.document`).
+     * @param {(containers: Array<HTMLElement|SVGElement>) => Promise<unknown>} [migrateOptions.checkCanFocusTrap]
+     *  Readiness gate; the migration resumes once it settles (resolve or reject).
+     * @param {(params: LifecycleParameters) => void} [migrateOptions.onMigrate]
+     *  Called immediately after the old interception is suspended and the new
+     *  document identity is adopted.
+     * @param {(params: LifecycleParameters) => void} [migrateOptions.onPostMigrate]
+     *  Called after listeners are installed on the new document and the trap is
+     *  resumed (or after the migration is cancelled/skipped while paused).
+     * @param {FocusTargetOrFalse} [migrateOptions.returnFocusFallback] Explicit
+     *  focus target used on deactivation when the original return target is no
+     *  longer connected (its document/iframe was unloaded).
+     * @returns {Promise<FocusTrap>} Resolves with this trap once the migration
+     *  has resumed or was cancelled. Validation errors are thrown synchronously
+     *  before any state changes.
+     */
+    migrate(containerElements, migrateOptions) {
+      const parsed = normalizeMigrateArguments(
+        [containerElements, migrateOptions],
+        doc
+      );
+      let nextContainers = parsed.containers;
+      const migrateOpts = parsed.options;
+      const explicitDoc = parsed.explicitDoc;
+
+      if (nextContainers.length === 0) {
+        // `migrate(targetDocument)` (or `migrate()`): the trap's existing
+        // container reference(s) were already moved/adopted into the new
+        // document by the application, so reuse them.
+        nextContainers = state.containers.filter(Boolean);
+      }
+
+      // Enforce the single-document invariant BEFORE mutating anything. A
+      // mixed-document input throws and leaves the active trap exactly as it was.
+      const nextDoc = assertContainersShareDocument(
+        nextContainers,
+        explicitDoc
+      );
+
+      if (!nextDoc || nextContainers.length === 0) {
+        throw new Error(
+          '`migrate()` requires at least one container element that belongs to a single document'
+        );
+      }
+
+      const gate = getOption(migrateOpts, 'checkCanFocusTrap');
+      const onMigrate = getOption(migrateOpts, 'onMigrate');
+      const onPostMigrate = getOption(migrateOpts, 'onPostMigrate');
+      const returnFocusFallback = getOption(migrateOpts, 'returnFocusFallback');
+      if (returnFocusFallback !== undefined) {
+        // Remember the explicit fallback so a later `deactivate()` resolves it
+        // even when deactivate options don't repeat it.
+        config.returnFocusFallback = returnFocusFallback;
+      }
+
+      // An inactive trap has no listeners or interception to move: adopt the new
+      // identity/container set immediately so a subsequent activate() binds to
+      // the new document. Match updateContainerElements(): tabbable validation
+      // happens on activation, not here, so a not-yet-populated container does
+      // not make the migration throw.
+      if (!state.active) {
+        state.containers = nextContainers;
+        doc = nextDoc;
+        if (config.isolateSubtrees) {
+          collectAdjacentElements(state.containers);
+        }
+        updateObservedNodes();
+        onMigrate?.({ trap });
+        onPostMigrate?.({ trap });
+        return Promise.resolve(this);
+      }
+
+      // A previous migration still waiting is superseded. Its own continuation
+      // is token-guarded; settle its returned promise so callers don't hang.
+      if (state.migration) {
+        state.migration.detachUnloadWatch?.();
+        state.migration.resolve?.(this);
+      }
+
+      const migration = {
+        resolve: null,
+        reject: null,
+        detachUnloadWatch: undefined,
+      };
+      const migrationPromise = new Promise((resolve, reject) => {
+        migration.resolve = resolve;
+        migration.reject = reject;
+      });
+      state.migration = migration;
+
+      // Cancel lifecycle continuations (delayed initial focus / unpause) that
+      // could otherwise re-attach listeners or focus against the old document.
+      clearTimeout(state.delayInitialFocusTimer);
+      state.delayInitialFocusTimer = undefined;
+      state.unpausing = undefined;
+
+      // 1) Suspend the original document's interception. `doc` still points at
+      //    the old document here, so removeListeners() detaches the right set.
+      removeListeners();
+      if (state.subtreeIsolated) {
+        trap._setSubtreeIsolation(false);
+      }
+      if (mutationObserver) {
+        mutationObserver.disconnect();
+      }
+
+      // 2) Switch the trap's document identity and container set. Every closure
+      //    below reads the mutable `doc` binding from this point on.
+      state.containers = nextContainers;
+      doc = nextDoc;
+
+      onMigrate?.({ trap });
+
+      // 3) Watch the target document's browsing context: if its iframe is
+      //    unloaded while the readiness gate is pending, invalidate this
+      //    migration so the settling result can't install listeners or focus.
+      const targetWindow = nextDoc.defaultView || null;
+      const handleTargetUnload = () => {
+        if (state.migration === migration) {
+          state.migration = undefined;
+          migration.resolve(this);
+        }
+      };
+      const detachUnloadWatch = () => {
+        targetWindow?.removeEventListener?.('pagehide', handleTargetUnload);
+        targetWindow?.removeEventListener?.('unload', handleTargetUnload);
+      };
+      migration.detachUnloadWatch = detachUnloadWatch;
+      targetWindow?.addEventListener?.('pagehide', handleTargetUnload);
+      targetWindow?.addEventListener?.('unload', handleTargetUnload);
+
+      // `frameElement` is the owning <iframe> for a framed document (null for
+      //    the top-level document). After the iframe is removed it is either
+      //    detached (jsdom keeps the reference) or the browsing context is gone
+      //    (browsers report null); the pagehide/unload watch covers the latter.
+      const isTargetDocumentAvailable = () => {
+        const frameElement = targetWindow?.frameElement;
+        return !frameElement || frameElement.isConnected;
+      };
+
+      const completeResume = () => {
+        if (state.migration !== migration || !state.active) {
+          detachUnloadWatch();
+          migration.resolve(this);
+          return;
+        }
+
+        detachUnloadWatch();
+
+        // The trap may have been paused while migrating (a nested trap took the
+        // top of the shared stack, or pause() was called). The normal unpause
+        // path re-adds listeners against the new document; don't fight it.
+        if (state.paused) {
+          updateObservedNodes();
+          state.migration = undefined;
+          onPostMigrate?.({ trap });
+          migration.resolve(this);
+          return;
+        }
+
+        if (!pendingIsolation.has(trap)) {
+          trap._setSubtreeIsolation(true);
+        }
+        updateObservedNodes();
+        state.migration = undefined;
+        onPostMigrate?.({ trap });
+        migration.resolve(this);
+      };
+
+      const finishMigration = () => {
+        // Stale wait result: a newer migration replaced the token, deactivate()
+        // cleared it, or the target document was unloaded. Do nothing.
+        if (state.migration !== migration || !state.active) {
+          detachUnloadWatch();
+          migration.resolve(this);
+          return;
+        }
+
+        if (!isTargetDocumentAvailable()) {
+          state.migration = undefined;
+          detachUnloadWatch();
+          migration.resolve(this);
+          return;
+        }
+
+        try {
+          updateTabbableNodes();
+        } catch (error) {
+          state.migration = undefined;
+          detachUnloadWatch();
+          migration.reject(error);
+          return;
+        }
+
+        if (config.isolateSubtrees) {
+          collectAdjacentElements(state.containers);
+        }
+
+        // Preserve focus on the node the user was interacting with when it
+        // travelled with the moved panel; otherwise fall back to the normal
+        // initial-focus resolution for the new document/container set.
+        let preservedFocusNode;
+        const mostRecent = state.mostRecentlyFocusedNode;
+        if (
+          mostRecent &&
+          mostRecent.isConnected &&
+          state.containers.some((container) =>
+            container.contains(mostRecent)
+          ) &&
+          isFocusable(mostRecent, config.tabbableOptions)
+        ) {
+          preservedFocusNode = mostRecent;
+        }
+
+        if (state.paused) {
+          // Paused during the wait (see completeResume's paused branch).
+          detachUnloadWatch();
+          updateObservedNodes();
+          state.migration = undefined;
+          onPostMigrate?.({ trap });
+          migration.resolve(this);
+          return;
+        }
+
+        // Re-install the document listeners (now on the new document) and focus
+        // the appropriate node. addListeners() also re-asserts the trap's place
+        // in the shared stack, preserving nested pause relationships.
+        const listenersPromise = addListeners(preservedFocusNode);
+        if (listenersPromise) {
+          listenersPromise.then(completeResume, completeResume);
+        } else {
+          completeResume();
+        }
+      };
+
+      if (gate) {
+        // Wrapping in a microtask also turns a synchronously-throwing gate into
+        // a settled rejection, matching activate()'s settle-regardless behavior.
+        Promise.resolve()
+          .then(() => gate(state.containers.concat()))
+          .then(finishMigration, finishMigration);
+      } else {
+        finishMigration();
+      }
+
+      return migrationPromise;
     },
   };
 
@@ -1487,6 +2024,19 @@ const createFocusTrap = function (elements, userOptions) {
       },
     },
   });
+
+  // Alternative names for the explicit cross-document migration operation.
+  // The canonical, documented API is `trap.migrate()`; these aliases accept
+  // the same arguments and keep the operation discoverable under the other
+  // common "move/change document" vocabularies.
+  trap.migrateTo = trap.migrate;
+  trap.migrateToDocument = trap.migrate;
+  trap.migrateContainers = trap.migrate;
+  trap.moveTo = trap.migrate;
+  trap.moveToDocument = trap.migrate;
+  trap.moveContainers = trap.migrate;
+  trap.changeDocument = trap.migrate;
+  trap.switchDocument = trap.migrate;
 
   // initialize container elements
   trap.updateContainerElements(elements);

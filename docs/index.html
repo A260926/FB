@@ -722,6 +722,97 @@
       </p>
     </div>
 
+    <div id="demo-migration">
+      <h2 id="migration-heading">migrate a panel between same-origin iframes</h2>
+      <p>
+        The tool panel below starts as an open focus trap in this main
+        document. The <strong>Move panel</strong> buttons physically move the
+        <em>same</em> panel node into one of two real same-origin iframes (or
+        back to the main document) and call <code>trap.migrate()</code> — the
+        trap is never destroyed or recreated. Its listeners, active-element
+        queries, and return-focus target switch to the new document. Tab and
+        Shift+Tab wrap inside the panel in whichever document it currently
+        lives; Escape closes the trap and returns focus to the
+        <strong>Open tool panel</strong> button.
+      </p>
+      <p class="migration-controls">
+        <button id="activate-migration" type="button" aria-describedby="migration-heading">
+          Open tool panel
+        </button>
+        <button id="migrate-to-frame-a" type="button" disabled>
+          Move panel → iframe A
+        </button>
+        <button id="migrate-to-frame-b" type="button" disabled>
+          Move panel → iframe B
+        </button>
+        <button id="migrate-back-main" type="button" disabled>
+          Move panel back to main
+        </button>
+        <button id="migration-deactivate" type="button" disabled>
+          Deactivate (Esc)
+        </button>
+      </p>
+      <p class="migration-gate-controls">
+        <label>
+          <input type="checkbox" id="migration-slow-gate" />
+          Simulate slow container readiness (controllable Promise gate)
+        </label>
+        <button id="migration-resume-gate" type="button" hidden>
+          Resolve readiness gate
+        </button>
+      </p>
+      <p>
+        Current document:
+        <strong id="migration-status" role="status">idle (main document)</strong>
+      </p>
+      <div id="migration-main-slot" class="migration-main-slot">
+        <div
+          id="migration-panel"
+          class="trap migration-panel"
+          aria-labelledby="migration-panel-title"
+        >
+          <h3 id="migration-panel-title">Tool panel</h3>
+          <p>
+            <label for="migration-title">Title</label>
+            <input id="migration-title" type="text" value="Panel draft" />
+          </p>
+          <p class="migration-panel-actions">
+            <button type="button" id="migration-action-one">Action one</button>
+            <button type="button" id="migration-action-two">Action two</button>
+          </p>
+          <p>
+            <button type="button" id="migration-panel-close">
+              Close panel (Escape)
+            </button>
+          </p>
+          <p class="migration-hint">
+            Tab / Shift+Tab cycles the panel controls and wraps at the edges.
+          </p>
+        </div>
+      </div>
+      <div class="migration-frames">
+        <iframe
+          id="migration-frame-a"
+          src="./migration-frame-a.html"
+          title="Migration destination iframe A"
+          class="migration-iframe"
+        ></iframe>
+        <iframe
+          id="migration-frame-b"
+          src="./migration-frame-b.html"
+          title="Migration destination iframe B"
+          class="migration-iframe"
+        ></iframe>
+      </div>
+      <ul id="migration-log" class="migration-log" aria-live="polite"></ul>
+      <p>
+        <a
+          href="https://github.com/focus-trap/focus-trap/blob/master/docs/js/migration-between-iframes.js"
+          >View demo source <span class="icon" aria-hidden="true">&gt;&gt;</span></a
+        >
+      </p>
+    </div>
+
     <div id="demo-aesd">
       <h2 id="aesd-heading">activation element in shadow DOM</h2>
       <p>
