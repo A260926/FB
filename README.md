@@ -823,6 +823,17 @@ A scrollable list which can display selectable items.
   (Default: true).
 - __invertSelected__ - Whether to automatically override tags and invert fg of
   item when selected (Default: `true`).
+- __multiline__ - When `true`, each item may span several terminal rows. Item
+  text is wrapped to the list's actual content width with the usual tag,
+  character-width and word-wrapping rules (and explicit `\n` line breaks are
+  honored), and each item's box grows to its wrapped row count. Every wrapped
+  row belongs to the same selectable/activatable item: Up/Down still move one
+  item at a time, Enter and clicks keep the usual `action`/`select` events,
+  the selected background covers all visible continuation rows, and scrolling
+  moves in real screen rows with minimal scrolling to reveal the selected
+  item. When omitted or `false`, every item stays on a single row and the
+  classic list behavior is unchanged.
+
 
 ##### Properties:
 
@@ -863,6 +874,81 @@ A scrollable list which can display selectable items.
   executed with the result.
 - __fuzzyFind([string/regex/callback])__ - Find an item based on its text
   content.
+
+##### Multiline items (title + summary)
+
+Set `multiline: true` when an item needs more than one row, for example a
+ticket picker showing a bold title followed by a wrapped summary. The title
+and summary are one string per item (an explicit `\n` also breaks a line), so
+the item remains a single selectable entry with a single index.
+
+``` js
+var blessed = require('blessed');
+
+var screen = blessed.screen({ smartCSR: true, title: 'tickets' });
+
+var tickets = [
+  {
+    title: 'Login fails after SSO redirect',
+    summary: 'Users are sent back to the login page after the identity '
+      + 'provider callback; the session cookie loses its SameSite attribute '
+      + 'in the current Chrome build.'
+  },
+  {
+    title: 'CSV export drops the timezone',
+    summary: 'Exported timestamps are written in UTC instead of the account '
+      + 'timezone. A regression from the recent query refactor.'
+  },
+  {
+    title: 'Flaky arm64 CI: websocket handshake timeout',
+    summary: 'The integration suite times out while waiting for the '
+      + 'websocket handshake on the arm64 runners; rerunning the job usually '
+      + 'passes.'
+  }
+];
+
+var list = blessed.list({
+  parent: screen,
+  top: 0,
+  left: 0,
+  width: '100%',
+  height: '100%',
+  multiline: true,   // wrap each item over as many rows as it needs
+  tags: true,        // enable {bold}...{/bold} inside item strings
+  keys: true,
+  mouse: true,
+  items: tickets.map(function(ticket) {
+    return '{bold}' + ticket.title + '{/bold}\n' + ticket.summary;
+  }),
+  style: {
+    selected: { bg: 'blue', fg: 'white' },
+    item: { fg: 'white' }
+  }
+});
+
+list.focus();
+
+// Enter, or clicking any visible continuation row of the selected item a
+// second time, emits the same action/select events as a one-line list.
+list.on('action', function(item, index) {
+  console.log('Opened ticket #' + index + ': ' + tickets[index].title);
+});
+
+screen.key(['escape', 'C-c'], function() {
+  return process.exit(0);
+});
+
+screen.render();
+```
+
+When the selected item is outside the viewport the list scrolls by the smallest
+number of rows needed to show it completely; an item taller than the viewport
+is aligned with its first row at the top. Resizing the terminal rewraps every
+item to the new content width on the next render while keeping the selected
+item object, index and value. `setItem`, `appendItem`, `insertItem` and
+`removeItem` re-stack the rows automatically. With a border, padding or
+scrollbar, wrapping width and mouse hit areas are limited to the actual
+content rectangle.
 
 
 #### FileManager (from List)
