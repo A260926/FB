@@ -140,6 +140,8 @@ var sortable = new Sortable(el, {
 	invertedSwapThreshold: 1, // Threshold of the inverted swap zone (will be set to swapThreshold value by default)
 	direction: 'horizontal', // Direction of Sortable (will be detected automatically if not given)
 
+	grid: false, // Set to true (or an options object) for the explicit CSS-grid mode: rect-built visual rows/seams with hysteresis for variable-width/spanning cards and RTL
+
 	forceFallback: false,  // ignore the HTML5 DnD behaviour and force the fallback to kick in
 
 	fallbackClass: "sortable-fallback",  // Class name for the cloned DOM Element when using forceFallback
@@ -336,6 +338,47 @@ Sortable.create(el, {
 	}
 });
 ```
+
+
+---
+
+
+#### `grid` option (explicit grid sorting mode)
+
+The default `direction`-based algorithm is built for linear lists (rows or columns) and decides the insertion point from the pointer axis and the previous/next sibling. It is not a good fit for CSS grid workspaces with cards of different widths, cards that span two columns (or rows), RTL flow and responsive container widths: the same pointer position can map to different seams after wrapping, and edges next to a large spanning card can cause the insertion to flip back and forth.
+
+Set `grid: true` to enable the explicit grid mode. The mode is opt-in; when `grid` is `false` (the default) the original linear rules are used unchanged.
+
+```js
+var grid = new Sortable(document.getElementById('grid'), {
+	grid: true,            // or { hysteresis, edgeHysteresis, zonePadding, topEpsilon, marker, markerClass }
+	animation: 180,
+	// Cards may use grid-column: span 2 / grid-row: span 2 as usual;
+	// the browser keeps owning the layout.
+});
+```
+
+How it works:
+
+- **Visual rows and legal seams from screen rectangles.** On every evaluation the visible draggable cards are measured with their *layout* rectangles (FLIP transforms are compensated, so animated rects never drive decisions). Cards are clustered into visual rows by their top edge, and one anchored seam (`before:<data-id>` or `end`) is built per legal DOM slot, with a boundary segment and hit zone derived from the neighbouring cards' rectangles. Seam identity is anchored to stable DOM elements, never to raw mouse coordinates or the previous sibling.
+- **Stable, hysteretic selection.** A committed seam freezes the reference boundary captured *before* its insertion. While the drag center stays inside that frozen exit band the seam is kept; switching to a neighbour requires crossing the band. Seams adjacent to a spanning/tall card use a wider `edgeHysteresis` band, so the selection cannot oscillate at a big card's edge.
+- **Re-measure after the hypothetical insertion.** A candidate is committed by moving the DOM node (Sortable's normal live reorder), then the layout is re-measured and wrapping is detected. Leaving the seam still uses the pre-entry reference boundary, so the drag placeholder's own reflow/wrapping deformation is never read as a new crossing.
+- **Geometry refresh.** A `ResizeObserver` (with a window-resize fallback) re-observes the container and cards; changing the container width, switching RTL (`dir="rtl"`), or changing card sizes externally refreshes the geometry. Each drag-over also re-measures.
+- **Cross-list.** Every grid Sortable instance computes seams with its own container's direction/rectangles, so dragging between grid lists of different column counts or RTL/LTR works through the normal `group`/`put` pipeline.
+- **Cancel.** While a grid drag is active, <kbd>Esc</kbd> (or `sortable.cancelDrag()`) restores the exact DOM order captured at drag start and runs the FLIP animation back. The `cancel` event / `onCancel` callback is fired.
+
+A ready-to-run example with RTL and width/column switches, spanning cards, a cross-list panel and a live order/event log is at [`tests/grid.html`](tests/grid.html). The geometry core (`Sortable.GridEngine`) and the frame-driven session (`Sortable.GridSession`) are DOM-free and accept injected geometry and a frame clock; the fixed-geometry/frame-clock test suite is [`tests/grid/grid.test.js`](tests/grid/grid.test.js) (`node --test tests/grid/`), and a jsdom end-to-end wiring check lives in `scripts/grid-dom-check.cjs`.
+
+Grid tuning options (all optional):
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `hysteresis` | `12` | px extra exit band for an ordinary seam's frozen reference |
+| `edgeHysteresis` | `22` | px extra exit band for seams next to a spanning/tall card |
+| `zonePadding` | `18` | px base extension of seam hit zones/bands |
+| `topEpsilon` | `8` | px tolerance for clustering card tops into a visual row |
+| `marker` | `true` | show the body-level seam indicator element |
+| `markerClass` | `'sortable-grid-marker'` | class for the seam indicator (style it in your CSS) |
 
 
 ---
@@ -589,6 +632,10 @@ sortable.sort(order.reverse(), true); // apply
 
 ##### save()
 Save the current sorting (see [store](#store))
+
+
+##### cancelDrag():`Boolean`
+Cancel the active drag and restore the order from when the drag started. In grid mode the captured DOM order is restored through the grid session (with FLIP animation); in the default linear mode the dragged item is returned to its recorded slot. Fires the `cancel` event / `onCancel` callback and then runs the normal drag-end cleanup. Also bound to <kbd>Esc</kbd> while a `grid` drag is active. Returns `false` when no drag is active.
 
 
 ##### destroy()

@@ -1,0 +1,408 @@
+/*
+ * Sortable explicit grid mode — example + browser self-test styles.
+ * The grid is a plain CSS grid: Sortable only reorders DOM children;
+ * the browser owns all placement, including span-2 cards and RTL flow.
+ */
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	background: #f3f5fa;
+	color: #20242e;
+}
+
+.grid-page {
+	max-width: 1320px;
+	margin: 0 auto;
+	padding: 28px 22px 90px;
+}
+
+.grid-header h1 {
+	margin: 0 0 6px;
+	font-size: 26px;
+	letter-spacing: -0.01em;
+}
+
+.grid-header p {
+	margin: 0 0 18px;
+	color: #5b6478;
+	font-size: 14px;
+	line-height: 1.6;
+	max-width: 860px;
+}
+
+.grid-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	background: #ffffff;
+	border: 1px solid #e2e7f2;
+	border-radius: 14px;
+	padding: 12px 14px;
+	margin-bottom: 18px;
+	box-shadow: 0 4px 18px rgba(32, 36, 46, 0.05);
+}
+
+.grid-toolbar .tb-group {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding-right: 12px;
+	margin-right: 2px;
+	border-right: 1px solid #e6eaf4;
+}
+
+.grid-toolbar .tb-label {
+	font-size: 12px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: #8a93a8;
+	margin-right: 4px;
+}
+
+.grid-btn {
+	appearance: none;
+	border: 1px solid #cfd7ea;
+	background: #f7f9fd;
+	color: #2c3550;
+	font-size: 13px;
+	font-weight: 600;
+	padding: 7px 12px;
+	border-radius: 9px;
+	cursor: pointer;
+	transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.05s;
+}
+
+.grid-btn:hover {
+	background: #eef3ff;
+	border-color: #aebfe8;
+}
+
+.grid-btn:active {
+	transform: translateY(1px);
+}
+
+.grid-btn[aria-pressed="true"] {
+	background: #3556d6;
+	border-color: #3556d6;
+	color: #fff;
+}
+
+.grid-btn.grid-btn--danger[aria-pressed="true"] {
+	background: #d64545;
+	border-color: #d64545;
+}
+
+.grid-workspace {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 330px;
+	gap: 18px;
+	align-items: start;
+}
+
+@media (max-width: 1080px) {
+	.grid-workspace {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.grid-panel {
+	background: #fff;
+	border: 1px solid #e2e7f2;
+	border-radius: 16px;
+	padding: 16px;
+	box-shadow: 0 8px 28px rgba(32, 36, 46, 0.06);
+}
+
+.grid-panel + .grid-panel {
+	margin-top: 18px;
+}
+
+.grid-panel h3 {
+	margin: 0 0 4px;
+	font-size: 15px;
+}
+
+.grid-panel .panel-hint {
+	margin: 0 0 12px;
+	font-size: 12.5px;
+	color: #8a93a8;
+	line-height: 1.5;
+}
+
+.grid-board {
+	display: grid;
+	grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+	grid-auto-rows: minmax(84px, auto);
+	gap: var(--gap, 16px);
+	position: relative;
+	width: 100%;
+	min-height: 140px;
+	padding: 2px;
+	border-radius: 12px;
+	transition: max-width 0.25s ease;
+}
+
+.grid-board[data-width="narrow"] {
+	--cols: 3;
+	max-width: 640px;
+}
+
+.grid-board[data-width="standard"] {
+	--cols: 4;
+	max-width: 940px;
+}
+
+.grid-board[data-width="wide"] {
+	--cols: 5;
+	max-width: 1180px;
+}
+
+.grid-board[data-dir="rtl"] {
+	direction: rtl;
+}
+
+.grid-board[data-dir="ltr"] {
+	direction: ltr;
+}
+
+.grid-card {
+	min-height: 84px;
+	border-radius: 13px;
+	padding: 12px 14px;
+	background: linear-gradient(135deg, #e9f0fe 0%, #dbe6fd 100%);
+	border: 1px solid #c8d6f5;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: 8px;
+	cursor: grab;
+	user-select: none;
+	-webkit-user-select: none;
+	box-shadow: 0 2px 7px rgba(40, 60, 120, 0.08);
+	overflow: hidden;
+	transition: box-shadow 0.15s ease, border-color 0.15s ease;
+	touch-action: none;
+}
+
+.grid-card:hover {
+	border-color: #9fb6ec;
+	box-shadow: 0 6px 18px rgba(40, 60, 120, 0.14);
+}
+
+.grid-card .card-id {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	opacity: 0.55;
+}
+
+.grid-card .card-title {
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.grid-card .card-meta {
+	font-size: 12px;
+	opacity: 0.65;
+}
+
+/* Cards spanning two columns — the tricky wide cards. */
+.grid-card--wide {
+	grid-column: span 2;
+	background: linear-gradient(135deg, #e4f7ee 0%, #cfeee0 100%);
+	border-color: #aedcc6;
+}
+
+/* A card spanning two rows — the tall "big card" edge case. */
+.grid-card--tall {
+	grid-row: span 2;
+	min-height: 184px;
+	background: linear-gradient(135deg, #fff0dd 0%, #ffe0bd 100%);
+	border-color: #f0cd9c;
+}
+
+/* External size change (toolbar button) — ResizeObserver refreshes geometry. */
+.grid-board.size-lg .grid-card:not(.grid-card--tall) {
+	min-height: 118px;
+}
+
+.grid-board.size-lg .grid-card--tall {
+	min-height: 252px;
+}
+
+/* Sortable states */
+.grid-ghost {
+	opacity: 0.32;
+	border-style: dashed !important;
+}
+
+.grid-chosen {
+	box-shadow: 0 14px 34px rgba(35, 55, 130, 0.28) !important;
+	border-color: #6f8fe0 !important;
+}
+
+.grid-drag {
+	opacity: 0.92;
+}
+
+.sortable-fallback.grid-drag {
+	box-shadow: 0 18px 44px rgba(20, 30, 70, 0.35);
+	cursor: grabbing;
+}
+
+/* Explicit seam marker (fixed-position overlay drawn by GridMode). */
+.sortable-grid-marker {
+	background: linear-gradient(180deg, #2f6bff, #7aa2ff);
+	border-radius: 4px;
+	box-shadow: 0 0 0 2px rgba(47, 107, 255, 0.18), 0 0 16px rgba(47, 107, 255, 0.65);
+	z-index: 9999;
+}
+
+.sortable-grid-marker.is-horizontal {
+	background: linear-gradient(90deg, #2f6bff, #7aa2ff);
+}
+
+.sortable-grid-marker.is-edge {
+	background: linear-gradient(180deg, #ff8a3d, #ffc46b);
+	box-shadow: 0 0 0 2px rgba(255, 138, 61, 0.2), 0 0 18px rgba(255, 138, 61, 0.7);
+}
+
+.sortable-grid-marker.is-horizontal.is-edge {
+	background: linear-gradient(90deg, #ff8a3d, #ffc46b);
+}
+
+/* Side panel: order + event log */
+.grid-side {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.order-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-height: 30px;
+}
+
+.order-chip {
+	font-size: 12px;
+	font-weight: 700;
+	padding: 4px 9px;
+	border-radius: 999px;
+	background: #eef2fd;
+	border: 1px solid #d4dcf3;
+	color: #33406e;
+}
+
+.order-chip.is-dragging {
+	background: #3556d6;
+	border-color: #3556d6;
+	color: #fff;
+}
+
+.event-log {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	max-height: 260px;
+	overflow-y: auto;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 11.5px;
+	line-height: 1.55;
+}
+
+.event-log li {
+	padding: 5px 8px;
+	border-radius: 7px;
+	color: #4a5470;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.event-log li:nth-child(odd) {
+	background: #f6f8fd;
+}
+
+.event-log li .ev-name {
+	font-weight: 700;
+	color: #3556d6;
+}
+
+.event-log li.ev-cancel .ev-name {
+	color: #d64545;
+}
+
+.event-log li.ev-wrap .ev-name {
+	color: #d97706;
+}
+
+.kbd {
+	display: inline-block;
+	font-family: ui-monospace, Menlo, monospace;
+	font-size: 11px;
+	padding: 1px 6px;
+	border-radius: 6px;
+	border: 1px solid #cfd7ea;
+	border-bottom-width: 2px;
+	background: #f7f9fd;
+	color: #33406e;
+}
+
+.grid-note {
+	font-size: 12.5px;
+	color: #5b6478;
+	line-height: 1.7;
+}
+
+.grid-note code {
+	background: #f0f3fb;
+	border: 1px solid #e0e6f5;
+	border-radius: 5px;
+	padding: 1px 5px;
+	font-size: 11.5px;
+}
+
+/* Self-test page */
+.selftest-results {
+	margin: 20px;
+	padding: 16px;
+	border-radius: 12px;
+	font-family: ui-monospace, Menlo, monospace;
+	font-size: 13px;
+	line-height: 1.7;
+	white-space: pre-wrap;
+	background: #101423;
+	color: #cdd6f4;
+}
+
+.selftest-results.pass {
+	border: 2px solid #2fbf71;
+}
+
+.selftest-results.fail {
+	border: 2px solid #e5484d;
+}
+
+.selftest-board-wrap {
+	margin: 20px;
+	padding: 16px;
+	background: #fff;
+	border-radius: 16px;
+	border: 1px solid #e2e7f2;
+}
+
+.selftest-board-wrap h2 {
+	font-size: 16px;
+	margin: 0 0 12px;
+}

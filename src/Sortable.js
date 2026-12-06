@@ -15,6 +15,10 @@ import PluginManager from './PluginManager.js';
 
 import dispatchEvent from './EventDispatcher.js';
 
+import GridEngine from './grid/GridEngine.js';
+import { GridSession } from './grid/GridSession.js';
+import { createGridMode, GridMode } from './grid/GridMode.js';
+
 import {
 	on,
 	off,
@@ -396,7 +400,15 @@ function Sortable(el, options) {
 		fallbackOffset: {x: 0, y: 0},
 		// Disabled on Safari: #1571; Enabled on Safari IOS: #2244
 		supportPointer: Sortable.supportPointer !== false && ('PointerEvent' in window) && (!Safari || IOS),
-		emptyInsertThreshold: 5
+		emptyInsertThreshold: 5,
+
+		// Explicit grid sorting mode. `false` keeps the default linear
+		// (list/flex/float) insertion rules untouched. Set to `true` (or an
+		// options object) for CSS grid workspaces with variable-width /
+		// spanning cards, RTL and responsive widths. Insertion seams are built
+		// from visible card rectangles with hysteretic stability instead of
+		// raw mouse axis or the previous DOM sibling.
+		grid: false
 	};
 
 	PluginManager.initializePlugins(this, el, defaults);
@@ -443,6 +455,12 @@ function Sortable(el, options) {
 
 	// Add animation state manager
 	Object.assign(this, AnimationStateManager());
+
+	// Explicit grid sorting mode (opt-in). When disabled (the default) the
+	// original linear list insertion algorithm is used unchanged.
+	if (options.grid) {
+		this._gridMode = createGridMode(this);
+	}
 }
 
 Sortable.prototype = /** @lends Sortable.prototype */ {
@@ -456,6 +474,59 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 
 	_getDirection: function(evt, target) {
 		return (typeof this.options.direction === 'function') ? this.options.direction.call(this, evt, target, dragEl) : this.options.direction;
+	},
+
+	/**
+	 * Explicit grid-mode drag-over entry point. The geometry/seam decision
+	 * lives in GridMode/GridEngine; this method only bridges Sortable's
+	 * capture / change / completion pipeline.
+	 */
+	_gridDragOver: function(evt, gridApi) {
+		return this._gridMode.handleDragOver(evt, gridApi);
+	},
+
+	/**
+	 * Cancel the active drag and restore the order from drag start.
+	 * Grid mode restores the captured DOM order through the grid session;
+	 * the default linear mode restores the recorded next-sibling slot.
+	 * Also wired to Escape while a grid drag is active.
+	 */
+	cancelDrag: function() {
+		if (!Sortable.active || !dragEl) return false;
+
+		if (this.options.grid && this._gridMode) {
+			this._gridMode.cancelDrag();
+		} else if (rootEl) {
+			if (nextEl) {
+				rootEl.insertBefore(dragEl, nextEl);
+			} else {
+				rootEl.appendChild(dragEl);
+			}
+		}
+
+		_dispatchEvent({
+			sortable: this,
+			name: 'cancel',
+			toEl: rootEl || this.el,
+			originalEvent: { type: 'cancel' }
+		});
+
+		this._onDrop({
+			type: 'cancel',
+			cancelable: true,
+			preventDefault() {},
+			stopPropagation() {}
+		});
+
+		return true;
+	},
+
+	_onGridCancelKey: function(evt) {
+		if (evt.key === 'Escape' || evt.keyCode === 27) {
+			evt.preventDefault();
+			evt.stopPropagation && evt.stopPropagation();
+			this.cancelDrag();
+		}
 	},
 
 	_onTapStart: function (/** Event|TouchEvent */evt) {
@@ -635,6 +706,11 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 				on(ownerDocument, 'touchcancel', _this._onDrop);
 			}
 
+			// Grid mode: Escape cancels and restores the original order.
+			if (options.grid) {
+				on(ownerDocument, 'keydown', _this._onGridCancelKey);
+			}
+
 			// Make dragEl draggable (must be before delay for FireFox)
 			if (FireFox && this.nativeDraggable) {
 				this.options.touchStartThreshold = 4;
@@ -746,6 +822,10 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			Sortable.active = this;
 
 			fallback && this._appendGhost();
+
+			// Grid mode: open a geometry session for this drag (captures the
+			// initial DOM order used by cancel).
+			this._gridMode && this._gridMode.onDragStarted(dragEl);
 
 			// Drag start event
 			_dispatchEvent({
@@ -1166,6 +1246,12 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 			dragOverEvent('dragOverValid');
 			if (Sortable.eventCanceled) return completedFired;
 
+			// Explicit grid mode: visual rows + rect-built seams with
+			// hysteretic stability replace the linear swap/axis decision.
+			if (options.grid && this._gridMode) {
+				return this._gridDragOver(evt, { capture, completed, changed });
+			}
+
 			if (revert) {
 				parentEl = rootEl; // actualization
 				capture();
@@ -1351,6 +1437,7 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 		off(ownerDocument, 'pointerup', this._onDrop);
 		off(ownerDocument, 'pointercancel', this._onDrop);
 		off(ownerDocument, 'touchcancel', this._onDrop);
+		off(ownerDocument, 'keydown', this._onGridCancelKey);
 		off(document, 'selectstart', this);
 	},
 
@@ -1565,6 +1652,10 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 		savedInputChecked.length =
 		lastDx =
 		lastDy = 0;
+
+		// Close grid geometry sessions for every grid instance involved in
+		// the drag (source + cross-list targets) and hide seam markers.
+		GridMode.notifyDragEnded();
 	},
 
 	handleEvent: function (/**Event*/evt) {
@@ -1711,6 +1802,11 @@ Sortable.prototype = /** @lends Sortable.prototype */ {
 		this._disableDelayedDragEvents();
 
 		sortables.splice(sortables.indexOf(this.el), 1);
+
+		if (this._gridMode) {
+			this._gridMode.destroy();
+			this._gridMode = null;
+		}
 
 		this.el = el = null;
 	},
@@ -2026,6 +2122,13 @@ Sortable.create = function (el, options) {
 
 // Export
 Sortable.version = version;
+
+// Explicit grid mode building blocks. The engine/session are DOM-free and
+// accept injected geometry/clock, which makes the grid behaviour testable
+// with fixed rectangles and a manual frame clock.
+Sortable.GridEngine = GridEngine;
+Sortable.GridSession = GridSession;
+Sortable.GridMode = GridMode;
 
 
 export default Sortable;

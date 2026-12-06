@@ -9,8 +9,19 @@ function _arrayLikeToArray(r, a) {
   for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e];
   return n;
 }
-function _arrayWithoutHoles(r) {
-  if (Array.isArray(r)) return _arrayLikeToArray(r);
+function _classCallCheck(a, n) {
+  if (!(a instanceof n)) throw new TypeError("Cannot call a class as a function");
+}
+function _defineProperties(e, r) {
+  for (var t = 0; t < r.length; t++) {
+    var o = r[t];
+    o.enumerable = o.enumerable || !1, o.configurable = !0, "value" in o && (o.writable = !0), Object.defineProperty(e, _toPropertyKey(o.key), o);
+  }
+}
+function _createClass(e, r, t) {
+  return r && _defineProperties(e.prototype, r), t && _defineProperties(e, t), Object.defineProperty(e, "prototype", {
+    writable: !1
+  }), e;
 }
 function _defineProperty(e, r, t) {
   return (r = _toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
@@ -30,7 +41,43 @@ function _extends() {
   }, _extends.apply(null, arguments);
 }
 function _iterableToArray(r) {
-  if ("undefined" != typeof Symbol && null != r[Symbol.iterator] || null != r["@@iterator"]) return Array.from(r);
+  var e = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"];
+  if (Array.isArray(r) && (null == e || e === ("undefined" != typeof Symbol && [][Symbol.iterator]) || e === []["@@iterator"])) return r;
+  if (null != e) {
+    for (var t, o = [], a = e.call(r); !(t = a.next()).done;) o.push(t.value);
+    return o;
+  }
+}
+function _iterableToArrayLimit(r, t) {
+  var e = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"];
+  if (Array.isArray(r) && (null == e || e === ("undefined" != typeof Symbol && [][Symbol.iterator]) || e === []["@@iterator"])) return r;
+  if (null != e) {
+    var l,
+      n,
+      i,
+      a,
+      u = [],
+      o = !0,
+      f = !1;
+    try {
+      if (i = (e = e.call(r)).next, 0 === t) {
+        if (Object(e) !== e) return;
+        o = !1;
+      } else for (; !(o = (l = i.call(e)).done) && (u.push(l.value), u.length !== t); o = !0);
+    } catch (r) {
+      f = !0, n = r;
+    } finally {
+      try {
+        if (!o && null != e.return && (a = e.return(), Object(a) !== a)) return;
+      } finally {
+        if (f) throw n;
+      }
+    }
+    return u;
+  }
+}
+function _nonIterableRest() {
+  throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
 }
 function _nonIterableSpread() {
   throw new TypeError("Invalid attempt to spread non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
@@ -76,18 +123,22 @@ function _objectWithoutPropertiesLoose(r, e) {
   }
   return t;
 }
-function _toConsumableArray(r) {
-  return _arrayWithoutHoles(r) || _iterableToArray(r) || _unsupportedIterableToArray(r) || _nonIterableSpread();
+function _slicedToArray(r, e) {
+  return _iterableToArrayLimit(r, e) || _unsupportedIterableToArray(r, e) || _nonIterableRest();
 }
-function _toPrimitive(t, r) {
+function _toConsumableArray(r) {
+  var a = _iterableToArray(r);
+  return a === r ? _arrayLikeToArray(r) : a || _unsupportedIterableToArray(r) || _nonIterableSpread();
+}
+function _toPrimitive(t, e) {
   if ("object" != typeof t || !t) return t;
-  var e = t[Symbol.toPrimitive];
-  if (void 0 !== e) {
-    var i = e.call(t, r || "default");
+  var r;
+  if ("undefined" != typeof Symbol && void 0 !== (r = t[Symbol.toPrimitive])) {
+    var i = r.call(t, e || "default");
     if ("object" != typeof i) return i;
     throw new TypeError("@@toPrimitive must return a primitive value.");
   }
-  return ("string" === r ? String : Number)(t);
+  return ("string" === e ? String : Number)(t);
 }
 function _toPropertyKey(t) {
   var i = _toPrimitive(t, "string");
@@ -134,7 +185,7 @@ function on(el, event, fn) {
 function off(el, event, fn) {
   el.removeEventListener(event, fn, !IE11OrLess && captureMode);
 }
-function matches( /**HTMLElement*/el, /**String*/selector) {
+function matches(/**HTMLElement*/el, /**String*/selector) {
   if (!selector) return;
   selector[0] === '>' && (selector = selector.substring(1));
   if (el) {
@@ -155,7 +206,7 @@ function matches( /**HTMLElement*/el, /**String*/selector) {
 function getParentOrHost(el) {
   return el.host && el !== document && el.host.nodeType && el.host !== el ? el.host : el.parentNode;
 }
-function closest( /**HTMLElement*/el, /**String*/selector, /**HTMLElement*/ctx, includeCTX) {
+function closest(/**HTMLElement*/el, /**String*/selector, /**HTMLElement*/ctx, includeCTX) {
   if (el) {
     ctx = ctx || document;
     do {
@@ -812,6 +863,1570 @@ function dispatchEvent(_ref) {
   }
 }
 
+/**
+ * GridEngine
+ *
+ * Pure, dependency-free geometry + seam-selection core for Sortable's
+ * explicit `grid` mode.
+ *
+ * The engine knows nothing about the DOM or a clock: callers supply fixed
+ * geometry snapshots (screen rectangles of the currently visible cards, in
+ * *layout* coordinates — CSS transforms from FLIP animations must be removed
+ * before measuring) and a drag-center point. It returns the legal insertion
+ * seam (an anchor in DOM order) that should be committed.
+ *
+ * Stability model
+ * ---------------
+ * Seams are built from visual rows clustered out of card rectangles. A seam
+ * owns a boundary segment (the gap between its DOM neighbours) and a hit
+ * zone. Once a seam is committed the boundary reference captured *before*
+ * the insertion is frozen. While the drag center stays inside that frozen
+ * reference exit band the active seam is kept, even if the freshly measured
+ * layout (which now contains the drag placeholder and any reflow it caused)
+ * would suggest another seam. Leaving a seam therefore always uses the
+ * pre-entry reference boundary; the placeholder's own deformation can never
+ * be read as the next crossing. Switching to a neighbour requires crossing
+ * the inflated exit band, and seams next to spanning/tall cards get a larger
+ * edge band so the selection cannot oscillate at a big card's edge.
+ */
+
+var GRID_ENGINE_DEFAULTS = {
+  // px: |rect.top - rowTop| within which two cards are considered the same
+  // visual row (grid track tops are exact, this only absorbs rounding).
+  topEpsilon: 8,
+  // px: base extension of a seam hit zone / boundary band.
+  zonePadding: 18,
+  // px: extra hysteresis added to the frozen exit band of an ordinary seam.
+  hysteresis: 12,
+  // px: extra hysteresis for seams adjacent to a card that spans columns /
+  // rows or is materially taller than the row pitch (the "big card edge").
+  edgeHysteresis: 22,
+  // A card whose height exceeds rowPitch * ratio is treated as a tall card.
+  edgeHeightRatio: 1.45,
+  // Minimum inferred gap used when a row has no measurable adjacent gap.
+  fallbackGap: 16
+};
+
+/**
+ * Normalize a rect ({left,top,right,bottom} or {x,y,w,h}) to a common shape.
+ * @param  {Object} rect
+ * @return {Object}
+ */
+function normalizeRect(rect) {
+  if (!rect) return null;
+  var x = rect.x != null ? rect.x : rect.left;
+  var y = rect.y != null ? rect.y : rect.top;
+  var w = rect.w != null ? rect.w : rect.right - rect.left;
+  var h = rect.h != null ? rect.h : rect.bottom - rect.top;
+  return {
+    x: x,
+    y: y,
+    w: w,
+    h: h,
+    left: x,
+    top: y,
+    right: x + w,
+    bottom: y + h,
+    cx: x + w / 2,
+    cy: y + h / 2
+  };
+}
+function median(values) {
+  var arr = values.filter(function (v) {
+    return isFinite(v) && v > 0;
+  }).sort(function (a, b) {
+    return a - b;
+  });
+  if (!arr.length) return 0;
+  var mid = Math.floor(arr.length / 2);
+  return arr.length % 2 ? arr[mid] : (arr[mid - 1] + arr[mid]) / 2;
+}
+
+/**
+ * Cluster card rectangles into visual rows using their top edge (grid items
+ * that start on the same track share their top). Spanning cards keep the top
+ * of the row they start in and are flagged via their geometry/span hints.
+ *
+ * @param  {Array<Object>} cards  `{id, domIndex, rect, spanCols?, spanRows?}`
+ * @param  {Object}        options
+ * @return {Array<Object>} rows ordered top-to-bottom, cards ordered x-wise
+ */
+function buildVisualRows(cards) {
+  var options = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
+  var opts = _extends({}, GRID_ENGINE_DEFAULTS, options);
+  var sorted = cards.map(function (card) {
+    return {
+      card: card,
+      rect: normalizeRect(card.rect)
+    };
+  }).sort(function (a, b) {
+    return a.rect.top - b.rect.top || a.rect.left - b.rect.left;
+  });
+  var rows = [];
+  sorted.forEach(function (_ref) {
+    var card = _ref.card,
+      rect = _ref.rect;
+    var row = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (Math.abs(rows[i].anchorTop - rect.top) <= opts.topEpsilon) {
+        row = rows[i];
+        break;
+      }
+    }
+    if (!row) {
+      row = {
+        id: 'grid-row-' + rows.length,
+        anchorTop: rect.top,
+        top: rect.top,
+        bottom: rect.bottom,
+        left: rect.left,
+        right: rect.right,
+        cards: []
+      };
+      rows.push(row);
+    }
+    row.cards.push({
+      card: card,
+      rect: rect
+    });
+    row.top = Math.min(row.top, rect.top);
+    row.bottom = Math.max(row.bottom, rect.bottom);
+    row.left = Math.min(row.left, rect.left);
+    row.right = Math.max(row.right, rect.right);
+  });
+
+  // Row pitch from distinct track tops.
+  var tops = rows.map(function (row) {
+    return row.anchorTop;
+  }).sort(function (a, b) {
+    return a - b;
+  });
+  var topDiffs = [];
+  for (var i = 1; i < tops.length; i++) {
+    var d = tops[i] - tops[i - 1];
+    if (d > 1) topDiffs.push(d);
+  }
+  var rowPitch = median(topDiffs) || median(cards.map(function (c) {
+    return normalizeRect(c.rect).h;
+  })) || opts.fallbackGap;
+  rows.forEach(function (row, rowIndex) {
+    row.cards.sort(function (a, b) {
+      return a.rect.left - b.rect.left;
+    });
+    row.pitch = rowPitch;
+    row.centerY = (row.top + row.bottom) / 2;
+    row.index = rowIndex;
+  });
+  return rows;
+}
+
+/**
+ * Infer the median horizontal gap between physically adjacent cards that
+ * share a row.
+ */
+function inferColumnGap(rows, fallback) {
+  var gaps = [];
+  rows.forEach(function (row) {
+    for (var i = 1; i < row.cards.length; i++) {
+      var a = row.cards[i - 1].rect;
+      var b = row.cards[i].rect;
+      var gap = b.left - a.right;
+      if (gap > -2 && gap < 200) gaps.push(gap);
+    }
+  });
+  return median(gaps) || fallback;
+}
+
+/**
+ * Distance from point p to segment a-b.
+ */
+function distanceToSegment(p, a, b) {
+  var vx = b.x - a.x;
+  var vy = b.y - a.y;
+  var lenSq = vx * vx + vy * vy;
+  var t = lenSq ? ((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq : 0;
+  t = Math.max(0, Math.min(1, t));
+  var qx = a.x + t * vx;
+  var qy = a.y + t * vy;
+  return Math.hypot(p.x - qx, p.y - qy);
+}
+
+/**
+ * Distance from point p to an axis-aligned rect (0 when inside).
+ */
+function distanceToRect(p, r) {
+  var dx = Math.max(r.x - p.x, 0, p.x - (r.x + r.w));
+  var dy = Math.max(r.y - p.y, 0, p.y - (r.y + r.h));
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Convert a seam boundary descriptor into its two segment endpoints.
+ */
+function boundarySegment(boundary) {
+  if (boundary.axis === 'v') {
+    return [{
+      x: boundary.at,
+      y: boundary.from
+    }, {
+      x: boundary.at,
+      y: boundary.to
+    }];
+  }
+  return [{
+    x: boundary.from,
+    y: boundary.at
+  }, {
+    x: boundary.to,
+    y: boundary.at
+  }];
+}
+function pointInRect(p, r) {
+  return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+}
+function isLargeCard(entry, rowPitch, opts) {
+  var card = entry.card;
+  var rect = entry.rect;
+  if ((card.spanCols || 1) >= 2 || (card.spanRows || 1) >= 2) return true;
+  return rect.h > rowPitch * opts.edgeHeightRatio;
+}
+
+/**
+ * Build the ordered list of legal insertion seams for a snapshot.
+ *
+ * Seam `i` (0..others.length) means "put the dragged card immediately before
+ * `others[i]`" (`before:<id>`) for i < others.length, or "append at the end"
+ * (`end`) for the last slot. `others` are the visible draggable cards in DOM
+ * order with the dragged card filtered out, so seam identity is anchored to
+ * stable DOM elements rather than mouse coordinates or a previous sibling.
+ *
+ * @param  {Object} snapshot `{direction:'ltr'|'rtl', container:Rect, cards:[CardGeom], dragId}`
+ * @param  {Object} options
+ * @return {{seams:Array, rows:Array, rowByCard:Map}}
+ */
+function buildGridSeams(snapshot) {
+  var options = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
+  var opts = _extends({}, GRID_ENGINE_DEFAULTS, options);
+  var direction = snapshot.direction === 'rtl' ? 'rtl' : 'ltr';
+  var container = normalizeRect(snapshot.container) || {
+    x: 0,
+    y: 0,
+    w: 0,
+    h: 0
+  };
+  var cards = (snapshot.cards || []).map(function (card) {
+    return _extends({}, card, {
+      rect: normalizeRect(card.rect)
+    });
+  });
+  var dragId = snapshot.dragId == null ? null : snapshot.dragId;
+  var rows = buildVisualRows(cards, opts);
+  var rowByCard = new Map();
+  rows.forEach(function (row) {
+    return row.cards.forEach(function (entry) {
+      return rowByCard.set(entry.card.id, row);
+    });
+  });
+  var gapX = inferColumnGap(rows, opts.fallbackGap);
+  var gapY = gapX; // grid gaps are usually uniform; row pitch minus heights is unreliable with spans
+
+  // Cards in DOM order, excluding the dragged one for slot enumeration.
+  // Seam identity is anchored to the remaining cards (`before:<id>` / `end`).
+  var others = cards.filter(function (card) {
+    return card.id !== dragId;
+  });
+  var cardIndexById = new Map(cards.map(function (card, i) {
+    return [card.id, i];
+  }));
+  var seams = [];
+  for (var i = 0; i <= others.length; i++) {
+    var next = i < others.length ? others[i] : null;
+
+    // Geometry neighbours come from the FULL current DOM sequence: when
+    // the dragged placeholder already occupies this slot, it is the
+    // immediate predecessor and its rect defines the reference gap. This
+    // is what makes the initial active reference and post-commit marker
+    // line up with the real layout.
+    var geomPrev = null;
+    if (next) {
+      var fullIndex = cardIndexById.get(next.id);
+      if (fullIndex > 0) geomPrev = cards[fullIndex - 1];
+    } else if (cards.length) {
+      geomPrev = cards[cards.length - 1];
+    }
+    var id = next ? 'before:' + next.id : 'end';
+    seams.push(makeSeam({
+      id: id,
+      index: i,
+      prev: geomPrev,
+      next: next,
+      direction: direction,
+      container: container,
+      rows: rows,
+      rowByCard: rowByCard,
+      gapX: gapX,
+      gapY: gapY,
+      opts: opts,
+      isLarge: function isLarge(card) {
+        if (!card) return false;
+        var row = rowByCard.get(card.id);
+        var entry = row && row.cards.find(function (e) {
+          return e.card.id === card.id;
+        });
+        return entry ? isLargeCard(entry, row.pitch, opts) : (card.spanCols || 1) >= 2 || (card.spanRows || 1) >= 2;
+      }
+    }));
+  }
+  return {
+    seams: seams,
+    rows: rows,
+    rowByCard: rowByCard
+  };
+}
+function makeSeam(ctx) {
+  var id = ctx.id,
+    index = ctx.index,
+    prev = ctx.prev,
+    next = ctx.next,
+    direction = ctx.direction,
+    container = ctx.container,
+    rowByCard = ctx.rowByCard,
+    gapX = ctx.gapX,
+    gapY = ctx.gapY,
+    opts = ctx.opts,
+    isLarge = ctx.isLarge;
+  var prevRow = prev ? rowByCard.get(prev.id) : null;
+  var nextRow = next ? rowByCard.get(next.id) : null;
+  var sameRow = !!(prev && next && prevRow && nextRow && prevRow.id === nextRow.id);
+
+  // Spanning / tall neighbours widen the hysteresis band.
+  var edgeCardIds = [prev, next].filter(function (c) {
+    return c && isLarge(c);
+  }).map(function (c) {
+    return c.id;
+  });
+  var edge = edgeCardIds.length > 0;
+  var exitBand = opts.zonePadding + (edge ? opts.edgeHysteresis : opts.hysteresis);
+  var descriptor;
+  if (sameRow && intervalsDisjointAlongX(prev.rect, next.rect)) {
+    // ── Intra-row column gap: vertical boundary segment ──────────────
+    var a = Math.min(prev.rect.right, next.rect.right); // right edge of the left projection
+    var b = Math.max(prev.rect.left, next.rect.left); // left edge of the right projection
+    var at = (a + b) / 2;
+    var gapWidth = Math.max(0, b - a);
+
+    // Shared vertical extent of the two neighbours (where they are side by
+    // side); fall back to the union for unusual alignments.
+    var y0 = Math.max(prev.rect.top, next.rect.top);
+    var y1 = Math.min(prev.rect.bottom, next.rect.bottom);
+    if (y1 <= y0) {
+      y0 = Math.min(prev.rect.top, next.rect.top);
+      y1 = Math.max(prev.rect.bottom, next.rect.bottom);
+    }
+    var halfWidth = opts.zonePadding + gapWidth / 2;
+    descriptor = {
+      kind: 'column',
+      anchor: {
+        x: at,
+        y: (y0 + y1) / 2
+      },
+      boundary: {
+        axis: 'v',
+        at: at,
+        from: y0,
+        to: y1
+      },
+      band: {
+        y0: prevRow.top - gapY / 2,
+        y1: prevRow.bottom + gapY / 2
+      },
+      zone: {
+        x: at - halfWidth,
+        y: y0 - opts.zonePadding,
+        w: halfWidth * 2,
+        h: y1 - y0 + opts.zonePadding * 2
+      }
+    };
+  } else if (next && !prev) {
+    // ── First slot: outer leading edge of the first card's row ───────
+    var row = nextRow;
+    var rtl = direction === 'rtl';
+    var _at = rtl ? row.right + gapX / 2 : row.left - gapX / 2;
+    var _y = row.top;
+    var _y2 = row.bottom;
+    var _halfWidth = opts.zonePadding + gapX / 2;
+    descriptor = {
+      kind: 'start-edge',
+      anchor: {
+        x: _at,
+        y: (_y + _y2) / 2
+      },
+      boundary: {
+        axis: 'v',
+        at: _at,
+        from: _y,
+        to: _y2
+      },
+      band: {
+        y0: row.top - gapY / 2,
+        y1: row.bottom + gapY / 2
+      },
+      zone: {
+        x: _at - _halfWidth,
+        y: _y - opts.zonePadding,
+        w: _halfWidth * 2,
+        h: _y2 - _y + opts.zonePadding * 2
+      }
+    };
+  } else if (next) {
+    // ── Slot before a card that starts (or belongs to) another row: the
+    // seam is the row-wrap boundary at the leading edge of next's row ──
+    var _row = nextRow;
+    var _rtl = direction === 'rtl';
+
+    // Horizontal segment in the gap just above the next row, spanning the
+    // row's width (the wrap slot belongs to the whole row transition).
+    var lineY = next.rect.top - gapY / 2;
+    var x0 = Math.min(_row.left, container.left) - gapX / 2;
+    var x1 = Math.max(_row.right, container.right) + gapX / 2;
+    var halfHeight = opts.zonePadding + gapY / 2;
+    descriptor = {
+      kind: 'row-break',
+      anchor: {
+        x: next.rect.cx,
+        y: lineY
+      },
+      boundary: {
+        axis: 'h',
+        at: lineY,
+        from: x0,
+        to: x1
+      },
+      // This seam inserts at the START of the next row, so its row
+      // territory is that next row's band (not the gap line alone).
+      band: {
+        y0: _row.top - gapY / 2,
+        y1: _row.bottom + gapY / 2
+      },
+      zone: {
+        x: x0 - opts.zonePadding,
+        y: lineY - halfHeight,
+        w: x1 - x0 + opts.zonePadding * 2,
+        h: halfHeight * 2
+      },
+      // The visual insertion point is the leading slot of the new row.
+      leadPoint: {
+        x: _rtl ? _row.right + gapX / 2 : _row.left - gapX / 2,
+        y: next.rect.cy
+      }
+    };
+  } else {
+    // ── End slot: outer trailing edge of the last card's row ──────────
+    var _row2 = prevRow;
+    var _rtl2 = direction === 'rtl';
+    var _at2 = _rtl2 ? _row2.left - gapX / 2 : _row2.right + gapX / 2;
+    var _y3 = _row2.top;
+    var _y4 = _row2.bottom;
+    var _halfWidth2 = opts.zonePadding + gapX / 2;
+    descriptor = {
+      kind: 'end-edge',
+      anchor: {
+        x: _at2,
+        y: (_y3 + _y4) / 2
+      },
+      boundary: {
+        axis: 'v',
+        at: _at2,
+        from: _y3,
+        to: _y4
+      },
+      band: {
+        y0: _row2.top - gapY / 2,
+        y1: _row2.bottom + gapY / 2
+      },
+      zone: {
+        x: _at2 - _halfWidth2,
+        y: _y3 - opts.zonePadding,
+        w: _halfWidth2 * 2,
+        h: _y4 - _y3 + opts.zonePadding * 2
+      }
+    };
+  }
+  return _extends({
+    id: id,
+    index: index,
+    edge: edge,
+    edgeCardIds: edgeCardIds,
+    exitBand: exitBand,
+    ref: null,
+    // Vertical band of the visual row this seam serves. Scoring uses it to
+    // keep a pointer inside a row from being claimed by the horizontal
+    // wrap boundary of the row below (whose segment spans full width).
+    band: descriptor.band || null
+  }, descriptor);
+}
+function intervalsDisjointAlongX(a, b) {
+  // True when the two x-projections are separated by a gap (a small
+  // tolerance absorbs sub-pixel rounding). The gap may be wide because the
+  // drag placeholder sits between the DOM neighbours.
+  return Math.max(a.left, b.left) > Math.min(a.right, b.right) + 1;
+}
+
+/**
+ * Freeze the geometry of a seam as the reference used while it is active.
+ * The snapshot must be the one measured *before* the committing insertion.
+ */
+function freezeSeamRef(seam, options) {
+  var opts = _extends({}, GRID_ENGINE_DEFAULTS, options);
+  return {
+    id: seam.id,
+    kind: seam.kind,
+    boundary: {
+      axis: seam.boundary.axis,
+      at: seam.boundary.at,
+      from: seam.boundary.from,
+      to: seam.boundary.to
+    },
+    zone: _extends({}, seam.zone),
+    anchor: _extends({}, seam.anchor),
+    exitBand: seam.exitBand || opts.zonePadding + (seam.edge ? opts.edgeHysteresis : opts.hysteresis),
+    edge: !!seam.edge
+  };
+}
+
+/**
+ * Stateful seam selector with sticky hysteresis.
+ */
+var GridEngine = /*#__PURE__*/function () {
+  function GridEngine(options) {
+    _classCallCheck(this, GridEngine);
+    this.options = _extends({}, GRID_ENGINE_DEFAULTS, options);
+    this.snapshot = null;
+    this.seams = [];
+    this.rows = [];
+    this.active = null; // { id, index, ref }
+    this.history = []; // committed seam ids (for diagnostics/tests)
+    this.lastDecision = null;
+  }
+
+  /** Replace the geometry snapshot and rebuild candidate seams. */
+  return _createClass(GridEngine, [{
+    key: "update",
+    value: function update(snapshot) {
+      this.snapshot = snapshot;
+      var built = buildGridSeams(snapshot, this.options);
+      this.seams = built.seams;
+      this.rows = built.rows;
+      return this.seams;
+    }
+
+    /**
+     * Set the initial active seam to the dragged card's current DOM slot,
+     * freezing the reference geometry from the current (pre-drag-move) layout.
+     */
+  }, {
+    key: "initializeDrag",
+    value: function initializeDrag(dragId) {
+      if (!this.snapshot) return null;
+      var cards = this.snapshot.cards || [];
+      var dragIndex = cards.findIndex(function (c) {
+        return c.id === dragId;
+      });
+      var others = cards.filter(function (c) {
+        return c.id !== dragId;
+      });
+      var slot;
+      if (dragIndex === -1) {
+        // Drag is not (yet) inside this container (cross-list target).
+        slot = null;
+      } else {
+        // Number of non-drag cards preceding the drag in DOM order.
+        slot = cards.slice(0, dragIndex).filter(function (c) {
+          return c.id !== dragId;
+        }).length;
+      }
+      if (slot == null) {
+        this.active = null;
+        return null;
+      }
+      var seamId = slot < others.length ? 'before:' + others[slot].id : 'end';
+      var seam = this.seams.find(function (s) {
+        return s.id === seamId;
+      }) || this.seams[slot];
+      if (!seam) return null;
+      this.active = {
+        id: seam.id,
+        index: seam.index,
+        ref: freezeSeamRef(seam, this.options)
+      };
+      this.history = [seam.id];
+      return this.active;
+    }
+
+    /**
+     * Evaluate a drag-center point.
+     * @return {Object|null} decision `{id,index,kind,state:'enter'|'stable'|'switch'|'hold',x,y,seam}`
+     */
+  }, {
+    key: "resolve",
+    value: function resolve(x, y) {
+      var _this = this;
+      var p = {
+        x: x,
+        y: y
+      };
+      if (!this.seams.length) {
+        this.lastDecision = null;
+        return null;
+      }
+      var scored = this.seams.map(function (seam) {
+        return {
+          seam: seam,
+          score: _this._score(seam, p)
+        };
+      }).sort(function (a, b) {
+        return a.score - b.score;
+      });
+      var best = scored[0].seam;
+      if (this.active) {
+        var ref = this.active.ref;
+
+        // Stability rule: the active seam owns the pointer while the
+        // center remains inside its FROZEN reference exit band. The frozen
+        // geometry predates the insertion, so post-insertion reflow /
+        // placeholder deformation cannot kick us out.
+        if (this._insideReferenceExit(p, ref)) {
+          return this._decision(this.active.id, 'stable', p, best);
+        }
+
+        // The center crossed the reference boundary with hysteresis.
+        if (best.id !== this.active.id && this._isTargetPlausible(best, p)) {
+          return this._decision(best.id, 'switch', p, best);
+        }
+
+        // The nearest seam is still the active one (or no target is
+        // plausible): keep the committed position.
+        return this._decision(this.active.id, 'stable', p, best);
+      }
+      if (this._isTargetPlausible(best, p)) {
+        return this._decision(best.id, 'enter', p, best);
+      }
+      return null;
+    }
+
+    /**
+     * Confirm that a decision was committed to the DOM. The reference for the
+     * new active seam is frozen from the PRE-insertion seam descriptor (the
+     * engine's current seams were built from the pre snapshot).
+     */
+  }, {
+    key: "commit",
+    value: function commit(decision, preSnapshot) {
+      var seam = this.seams.find(function (s) {
+        return s.id === decision.id;
+      }) || preSnapshot && buildGridSeams(preSnapshot, this.options).seams.find(function (s) {
+        return s.id === decision.id;
+      });
+      if (!seam) return this.active;
+      this.active = {
+        id: seam.id,
+        index: seam.index,
+        ref: freezeSeamRef(seam, this.options)
+      };
+      if (this.history[this.history.length - 1] !== seam.id) {
+        this.history.push(seam.id);
+      }
+      return this.active;
+    }
+  }, {
+    key: "reset",
+    value: function reset() {
+      this.active = null;
+      this.history = [];
+      this.lastDecision = null;
+    }
+  }, {
+    key: "getActiveId",
+    value: function getActiveId() {
+      return this.active ? this.active.id : null;
+    }
+
+    // ── internals ──────────────────────────────────────────────────────────
+  }, {
+    key: "_score",
+    value: function _score(seam, p) {
+      var _boundarySegment = boundarySegment(seam.boundary),
+        _boundarySegment2 = _slicedToArray(_boundarySegment, 2),
+        a = _boundarySegment2[0],
+        b = _boundarySegment2[1];
+      var dBoundary = distanceToSegment(p, a, b);
+      var dZone = distanceToRect(p, seam.zone);
+
+      // Strong row-territory preference: a seam serves one visual row; a
+      // pointer well outside that row's band should not be claimed by the
+      // seam (notably a full-width row-break line).
+      var dBand = 0;
+      if (seam.band) {
+        dBand = Math.max(seam.band.y0 - p.y, 0, p.y - seam.band.y1);
+      }
+
+      // Boundary proximity is the primary signal; zone containment breaks
+      // ties and keeps strips that span a whole row transition competitive.
+      return dBoundary + dZone * 0.25 + dBand * 2;
+    }
+  }, {
+    key: "_insideReferenceExit",
+    value: function _insideReferenceExit(p, ref) {
+      var _boundarySegment3 = boundarySegment(ref.boundary),
+        _boundarySegment4 = _slicedToArray(_boundarySegment3, 2),
+        a = _boundarySegment4[0],
+        b = _boundarySegment4[1];
+
+      // Generous band around the frozen boundary segment.
+      if (distanceToSegment(p, a, b) <= ref.exitBand) return true;
+
+      // Also stay while inside the frozen hit zone (expanded by hysteresis).
+      var z = ref.zone;
+      var expanded = {
+        x: z.x - this.options.hysteresis,
+        y: z.y - this.options.hysteresis,
+        w: z.w + this.options.hysteresis * 2,
+        h: z.h + this.options.hysteresis * 2
+      };
+      return pointInRect(p, expanded);
+    }
+  }, {
+    key: "_isTargetPlausible",
+    value: function _isTargetPlausible(seam, p) {
+      // Any seam is a legal DOM slot; this only rejects points far outside
+      // the grid area (e.g. stray coordinates before a drag starts).
+      var reach = this.options.zonePadding + 220;
+      var _boundarySegment5 = boundarySegment(seam.boundary),
+        _boundarySegment6 = _slicedToArray(_boundarySegment5, 2),
+        a = _boundarySegment6[0],
+        b = _boundarySegment6[1];
+      return distanceToRect(p, seam.zone) <= reach || distanceToSegment(p, a, b) <= reach;
+    }
+  }, {
+    key: "_decision",
+    value: function _decision(id, state, p, best) {
+      var seam = this.seams.find(function (s) {
+        return s.id === id;
+      }) || best;
+      var decision = {
+        id: id,
+        index: seam ? seam.index : -1,
+        kind: seam ? seam.kind : null,
+        state: state,
+        x: p.x,
+        y: p.y,
+        edge: seam ? seam.edge : false,
+        seam: seam
+      };
+      this.lastDecision = decision;
+      return decision;
+    }
+  }]);
+}();
+
+/**
+ * Compare two snapshots and report whether the committed insertion changed
+ * the visual row packing (wrapping). Row assignment is keyed by card id and
+ * compared on cluster anchors.
+ */
+function detectWrap(preSnapshot, postSnapshot, options) {
+  var preRows = buildVisualRows(preSnapshot.cards || [], options);
+  var postRows = buildVisualRows(postSnapshot.cards || [], options);
+  var preRowOf = new Map();
+  preRows.forEach(function (row) {
+    return row.cards.forEach(function (e) {
+      return preRowOf.set(e.card.id, row.anchorTop);
+    });
+  });
+  var postRowOf = new Map();
+  postRows.forEach(function (row) {
+    return row.cards.forEach(function (e) {
+      return postRowOf.set(e.card.id, row.anchorTop);
+    });
+  });
+  var moved = [];
+  preRowOf.forEach(function (top, id) {
+    var postTop = postRowOf.get(id);
+    if (postTop == null || Math.abs(postTop - top) > (options && options.topEpsilon || GRID_ENGINE_DEFAULTS.topEpsilon)) {
+      moved.push(id);
+    }
+  });
+  return {
+    wrapped: preRows.length !== postRows.length || moved.length > 0,
+    preRowCount: preRows.length,
+    postRowCount: postRows.length,
+    movedCards: moved
+  };
+}
+
+function createRafClock() {
+  if (typeof requestAnimationFrame !== 'undefined') {
+    return {
+      request: function request(cb) {
+        return requestAnimationFrame(cb);
+      },
+      cancel: function cancel(id) {
+        cancelAnimationFrame(id);
+      },
+      now: function now() {
+        return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      }
+    };
+  }
+
+  // Node / non-browser fallback: manual-style timers.
+  return {
+    request: function request(cb) {
+      return setTimeout(function () {
+        return cb(Date.now());
+      }, 16);
+    },
+    cancel: function cancel(id) {
+      clearTimeout(id);
+    },
+    now: function now() {
+      return Date.now();
+    }
+  };
+}
+var GridSession = /*#__PURE__*/function () {
+  /**
+   * @param {Object} adapter
+   * @param {Object} [options]
+   * @param {Object} [options.engine]      options forwarded to GridEngine
+   * @param {Object} [options.clock]       injectable frame clock
+   * @param {boolean} [options.loop=false] run a continuous rAF loop after start
+   * @param {Function} [options.onEvent]   `(type, payload) => void`
+   */
+  function GridSession(adapter) {
+    var options = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
+    _classCallCheck(this, GridSession);
+    this.adapter = adapter;
+    this.options = options;
+    this.clock = options.clock || createRafClock();
+    this.engine = new GridEngine(options.engine || {});
+    this._listeners = new Map();
+    this._frameId = null;
+    this._running = false;
+    this._pointer = null;
+    this._lastResult = null;
+    this.dragId = adapter.dragId || null;
+    this.initialOrder = null;
+    this.appliedId = null;
+    this.lastWrap = null;
+    this.frame = 0;
+  }
+  return _createClass(GridSession, [{
+    key: "on",
+    value: function on(type, fn) {
+      var _this = this;
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+      return function () {
+        return _this.off(type, fn);
+      };
+    }
+  }, {
+    key: "off",
+    value: function off(type, fn) {
+      this._listeners.get(type) && this._listeners.get(type)["delete"](fn);
+    }
+  }, {
+    key: "emit",
+    value: function emit(type, payload) {
+      this._listeners.get(type) && this._listeners.get(type).forEach(function (fn) {
+        try {
+          fn(payload);
+        } catch (err) {/* listener errors must not break dragging */}
+      });
+      if (typeof this.options.onEvent === 'function') {
+        this.options.onEvent(type, payload);
+      }
+    }
+
+    /** Capture the initial DOM order and establish the starting seam. */
+  }, {
+    key: "start",
+    value: function start() {
+      this._running = true;
+      this.frame = 0;
+      this.initialOrder = this.adapter.getOrder ? this.adapter.getOrder() : null;
+      var snapshot = this.adapter.measure();
+      this.engine.update(snapshot);
+      this.engine.initializeDrag(this.dragId);
+      this.appliedId = this.engine.getActiveId();
+      this.emit('start', {
+        order: this.initialOrder,
+        activeId: this.appliedId,
+        snapshot: snapshot
+      });
+      if (this.options.loop) {
+        this._schedule();
+      }
+      return this;
+    }
+
+    /** Store the latest drag-center point. */
+  }, {
+    key: "setPointer",
+    value: function setPointer(x, y) {
+      this._pointer = {
+        x: x,
+        y: y
+      };
+    }
+
+    /**
+     * Event-driven entry point: store the point and run one evaluation frame.
+     * @return {Object|null} step result
+     */
+  }, {
+    key: "pushPoint",
+    value: function pushPoint(x, y) {
+      this.setPointer(x, y);
+      return this.step();
+    }
+
+    /**
+     * Advance one frame: measure, decide, and commit exactly one seam change
+     * (if the decision differs from the applied one). Safe to call manually
+     * from a test clock or from the rAF loop.
+     */
+  }, {
+    key: "step",
+    value: function step() {
+      if (!this._running) return null;
+      this.frame++;
+      if (!this._pointer) {
+        this.emit('frame', {
+          frame: this.frame,
+          changed: false
+        });
+        return {
+          changed: false,
+          frame: this.frame
+        };
+      }
+
+      // 1. Real layout geometry (animation transforms already excluded by
+      //    the adapter). This is the geometry used for decisions.
+      var pre = this.adapter.measure();
+      this.engine.update(pre);
+
+      // 2. Decide with sticky hysteresis against frozen references.
+      var decision = this.engine.resolve(this._pointer.x, this._pointer.y);
+      if (!decision) {
+        this._emitFrame(false);
+        return {
+          changed: false,
+          decision: null,
+          frame: this.frame
+        };
+      }
+
+      // 3. Same committed seam (stable / hold): no DOM mutation, no
+      //    re-measure feedback loop.
+      if (decision.id === this.appliedId) {
+        this._updateMarker(decision.seam || this._findSeam(decision.id), pre);
+        this._lastResult = {
+          changed: false,
+          decision: decision,
+          frame: this.frame
+        };
+        this.emit('stable', {
+          decision: decision,
+          frame: this.frame
+        });
+        this._emitFrame(false);
+        return this._lastResult;
+      }
+
+      // 4. Tentatively apply the candidate insertion (this is the
+      //    "hypothetical insertion" the spec asks us to re-measure after).
+      this.emit('beforeCommit', {
+        decision: decision,
+        pre: pre,
+        frame: this.frame
+      });
+      this.adapter.move(decision);
+
+      // 5. Re-measure the real layout after insertion and detect wrapping.
+      var post = this.adapter.measure();
+      var wrap = detectWrap(pre, post, this.engine.options);
+      this.lastWrap = wrap;
+
+      // 6. Freeze the reference boundary FROM THE PRE-INSERTION snapshot so
+      //    leaving this seam is judged against the geometry before the
+      //    placeholder deformed the grid. Then refresh candidate seams from
+      //    the post-insertion layout for the *next* decision.
+      this.engine.commit(decision, pre);
+      this.engine.update(post);
+      this.appliedId = decision.id;
+      var postSeam = this._findSeam(decision.id);
+      this._updateMarker(postSeam || decision.seam, post);
+      var result = {
+        changed: true,
+        decision: decision,
+        pre: pre,
+        post: post,
+        wrap: wrap,
+        frame: this.frame
+      };
+      this._lastResult = result;
+      this.emit('commit', result);
+      if (wrap.wrapped) {
+        this.emit('wrap', wrap);
+      }
+      this._emitFrame(true);
+      return result;
+    }
+
+    /** Run one scheduled animation frame (used by the injected clock). */
+  }, {
+    key: "tick",
+    value: function tick() {
+      var result = this.step();
+      if (this._running && this.options.loop) {
+        this._schedule();
+      }
+      return result;
+    }
+
+    /**
+     * Cancel the drag: restore the order captured at `start()` and hide the
+     * seam marker. The adapter is responsible for any FLIP animation.
+     */
+  }, {
+    key: "cancel",
+    value: function cancel() {
+      if (!this._running && !this.initialOrder) return {
+        cancelled: false
+      };
+      this._running = false;
+      if (this._frameId != null) {
+        this.clock.cancel(this._frameId);
+        this._frameId = null;
+      }
+      var restored = null;
+      if (this.initialOrder && this.adapter.restore) {
+        restored = this.adapter.restore(this.initialOrder);
+      }
+      if (this.adapter.marker && this.adapter.marker.hide) {
+        this.adapter.marker.hide();
+      }
+      this.engine.reset();
+      this.appliedId = null;
+      var payload = {
+        order: this.initialOrder,
+        restored: restored,
+        frame: this.frame
+      };
+      this.emit('cancel', payload);
+      return _objectSpread2({
+        cancelled: true
+      }, payload);
+    }
+  }, {
+    key: "destroy",
+    value: function destroy() {
+      this.cancel();
+      this._listeners.clear();
+    }
+
+    // ── internals ──────────────────────────────────────────────────────────
+  }, {
+    key: "_schedule",
+    value: function _schedule() {
+      var _this2 = this;
+      this._frameId = this.clock.request(function () {
+        return _this2.tick();
+      });
+    }
+  }, {
+    key: "_findSeam",
+    value: function _findSeam(id) {
+      return this.engine.seams.find(function (s) {
+        return s.id === id;
+      }) || null;
+    }
+  }, {
+    key: "_updateMarker",
+    value: function _updateMarker(seam, snapshot) {
+      var marker = this.adapter.marker;
+      if (!marker || !marker.show || !seam) return;
+      marker.show(seam, snapshot || this.engine.snapshot);
+    }
+  }, {
+    key: "_emitFrame",
+    value: function _emitFrame(changed) {
+      this.emit('frame', {
+        frame: this.frame,
+        changed: changed
+      });
+    }
+  }]);
+}();
+
+var CARD_ID_PROP = '__sortableGridCardId__';
+var MARKER_ATTR = 'data-sortable-grid-marker';
+var ACTIVE_MODES = new Set();
+var cardIdSeq = 0;
+function getCardId(el) {
+  if (el.getAttribute) {
+    var dataId = el.getAttribute('data-id');
+    if (dataId) return dataId;
+  }
+  if (!el[CARD_ID_PROP]) {
+    cardIdSeq += 1;
+    el[CARD_ID_PROP] = 'grid-card-' + cardIdSeq;
+  }
+  return el[CARD_ID_PROP];
+}
+
+/**
+ * Layout rectangle excluding the element's own in-flight FLIP transform.
+ * `getBoundingClientRect()` includes transforms; the grid decision must use
+ * the real layout box so an animation cannot be mistaken for a crossing.
+ */
+function getLayoutRect(el) {
+  var rect = getRect(el);
+  var m = matrix(el, true);
+  return normalizeRect({
+    x: rect.left - (m ? m.e : 0),
+    y: rect.top - (m ? m.f : 0),
+    w: rect.width,
+    h: rect.height
+  });
+}
+function parseSpan(value) {
+  if (!value) return null;
+  var match = /span\s+(\d+)/.exec(String(value));
+  return match ? parseInt(match[1], 10) : null;
+}
+var GridMode = /*#__PURE__*/function () {
+  /**
+   * @param {Sortable} sortable
+   * @param {Object} [options] normalized grid options
+   */
+  function GridMode(sortable, options) {
+    var _this = this;
+    _classCallCheck(this, GridMode);
+    this.sortable = sortable;
+    this.el = sortable.el;
+    this.options = _extends({
+      marker: true,
+      markerClass: 'sortable-grid-marker',
+      refreshOnResize: true,
+      hysteresis: 12,
+      edgeHysteresis: 22,
+      zonePadding: 18,
+      topEpsilon: 8
+    }, options || {});
+    this.session = null;
+    this.dragEl = null;
+    this.api = null;
+    this.markerEl = null;
+    this._resizeObserver = null;
+    this._resizeRaf = null;
+    this._onWindowResize = this._handleExternalResize.bind(this);
+    this.adapter = {
+      get dragId() {
+        return this._mode && this._mode.dragEl ? getCardId(this._mode.dragEl) : null;
+      },
+      measure: function measure() {
+        return _this.measureSnapshot();
+      },
+      getOrder: function getOrder() {
+        return _this.getCardOrder();
+      },
+      move: function move(decision) {
+        return _this._moveDom(decision);
+      },
+      restore: function restore(order) {
+        return _this.restoreOrder(order);
+      },
+      marker: {
+        show: function show(seam, snapshot) {
+          return _this.showMarker(seam, snapshot);
+        },
+        hide: function hide() {
+          return _this.hideMarker();
+        }
+      }
+    };
+    // Keep a back-reference for the adapter's dynamic dragId getter.
+    this.adapter._mode = this;
+    if (this.options.marker) {
+      this._createMarker();
+    }
+    if (this.options.refreshOnResize && typeof ResizeObserver !== 'undefined') {
+      this._resizeObserver = new ResizeObserver(function () {
+        return _this._handleExternalResize();
+      });
+      this._observeGeometryTargets();
+    } else if (typeof window !== 'undefined') {
+      window.addEventListener('resize', this._onWindowResize);
+    }
+    ACTIVE_MODES.add(this);
+  }
+
+  /** Normalized grid options live on the Sortable options object. */
+  return _createClass(GridMode, [{
+    key: "gridOptions",
+    get: function get() {
+      return this.sortable.options.grid && _typeof(this.sortable.options.grid) === 'object' ? this.sortable.options.grid : {};
+    }
+
+    // ── lifecycle ──────────────────────────────────────────────────────────
+
+    /** Called from Sortable._dragStarted for the owning sortable. */
+  }, {
+    key: "onDragStarted",
+    value: function onDragStarted(dragEl) {
+      this._beginDrag(dragEl);
+    }
+
+    /**
+     * Lazily begin (or switch) the session for the element currently being
+     * dragged. Called on every grid drag-over so cross-list targets get their
+     * own geometry rules/session.
+     */
+  }, {
+    key: "ensureDrag",
+    value: function ensureDrag(dragEl) {
+      if (!dragEl) return;
+      if (this.session && this.dragEl === dragEl && this.session._running) return;
+      this._beginDrag(dragEl);
+    }
+  }, {
+    key: "_beginDrag",
+    value: function _beginDrag(dragEl) {
+      this._endSession();
+      this.dragEl = dragEl;
+      this.api = null;
+      var engineOptions = {
+        topEpsilon: this.gridOptions.topEpsilon != null ? this.gridOptions.topEpsilon : this.options.topEpsilon,
+        zonePadding: this.gridOptions.zonePadding != null ? this.gridOptions.zonePadding : this.options.zonePadding,
+        hysteresis: this.gridOptions.hysteresis != null ? this.gridOptions.hysteresis : this.options.hysteresis,
+        edgeHysteresis: this.gridOptions.edgeHysteresis != null ? this.gridOptions.edgeHysteresis : this.options.edgeHysteresis
+      };
+      this.session = new GridSession(this.adapter, {
+        engine: engineOptions
+      });
+      this.session.start();
+      this._observeGeometryTargets();
+    }
+
+    /** Drag finished (drop) — end the session without restoring order. */
+  }, {
+    key: "onDragEnd",
+    value: function onDragEnd() {
+      this._endSession();
+      this.hideMarker();
+    }
+
+    /** Esc / programmatic cancel — restore the order captured at drag start. */
+  }, {
+    key: "cancelDrag",
+    value: function cancelDrag() {
+      if (!this.session) return false;
+      var sortable = this.sortable;
+
+      // Capture FLIP state of the current layout before restoring.
+      if (typeof sortable.captureAnimationState === 'function') {
+        sortable.captureAnimationState();
+      }
+      var result = this.session.cancel();
+      if (typeof sortable.animateAll === 'function') {
+        sortable.animateAll();
+      }
+      GridMode.notifyDragEnded();
+      return result && result.cancelled;
+    }
+  }, {
+    key: "destroy",
+    value: function destroy() {
+      this._endSession();
+      this.hideMarker();
+      if (this.markerEl && this.markerEl.parentNode) {
+        this.markerEl.parentNode.removeChild(this.markerEl);
+      }
+      if (this._resizeObserver) {
+        this._resizeObserver.disconnect();
+        this._resizeObserver = null;
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', this._onWindowResize);
+      }
+      if (this._resizeRaf && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(this._resizeRaf);
+      }
+      ACTIVE_MODES["delete"](this);
+    }
+  }, {
+    key: "handleDragOver",
+    value:
+    // ── event entry point (called from Sortable._onDragOver) ─────────────────
+
+    /**
+     * @param {Event} evt dragover / emulated dragover with clientX/clientY
+     * @param {Object} api Sortable closure helpers {capture, completed, changed}
+     * @return {*} the value returned by api.completed(...)
+     */
+    function handleDragOver(evt, api) {
+      var dragEl = this.sortable.constructor.dragged;
+      this.ensureDrag(dragEl);
+      this.api = api || null;
+      var x = evt.clientX;
+      var y = evt.clientY;
+      var result = this.session.pushPoint(x, y);
+      if (result && result.changed) {
+        return api && api.completed ? api.completed(true) : true;
+      }
+      return api && api.completed ? api.completed(false) : false;
+    }
+
+    // ── geometry ───────────────────────────────────────────────────────────
+
+    /** All visible, draggable card elements in DOM order. */
+  }, {
+    key: "getCardElements",
+    value: function getCardElements() {
+      var options = this.sortable.options;
+      var ghost = this.sortable.constructor.ghost;
+      var children = this.el.children;
+      var cards = [];
+      for (var i = 0; i < children.length; i++) {
+        var child = children[i];
+        if (child === this.markerEl || child === ghost) continue;
+        if (child.hasAttribute && child.hasAttribute(MARKER_ATTR)) continue;
+        if (css(child, 'display') === 'none') continue;
+        if (!closest(child, options.draggable, this.el, false)) continue;
+        cards.push(child);
+      }
+      return cards;
+    }
+  }, {
+    key: "getCardOrder",
+    value: function getCardOrder() {
+      return this.getCardElements().map(getCardId);
+    }
+  }, {
+    key: "measureSnapshot",
+    value: function measureSnapshot() {
+      var direction = css(this.el, 'direction') === 'rtl' ? 'rtl' : 'ltr';
+      var container = getLayoutRect(this.el);
+      var dragEl = this.dragEl || this.sortable.constructor.dragged;
+      var dragId = dragEl ? getCardId(dragEl) : null;
+      var cards = this.getCardElements().map(function (el, domIndex) {
+        var style = css(el);
+        var spanCols = parseSpan(el.getAttribute('data-span-cols') || el.getAttribute('data-grid-span') || style.gridColumnEnd || style['grid-column-end']);
+        var spanRows = parseSpan(el.getAttribute('data-span-rows') || style.gridRowEnd || style['grid-row-end']);
+        return {
+          id: getCardId(el),
+          element: el,
+          domIndex: domIndex,
+          rect: getLayoutRect(el),
+          spanCols: spanCols || 1,
+          spanRows: spanRows || 1
+        };
+      });
+      return {
+        direction: direction,
+        container: container,
+        cards: cards,
+        dragId: dragId
+      };
+    }
+
+    /** External width/size change: re-observe targets and force a fresh step. */
+  }, {
+    key: "_handleExternalResize",
+    value: function _handleExternalResize() {
+      var _this2 = this;
+      this._observeGeometryTargets();
+      if (this._resizeRaf && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(this._resizeRaf);
+      }
+      var run = function run() {
+        _this2._resizeRaf = null;
+        if (_this2.session && _this2.session._running && _this2.session._pointer) {
+          // Re-measure on the next frame using the new geometry; the
+          // frozen active reference keeps selection stable.
+          _this2.session.step();
+        }
+      };
+      if (typeof requestAnimationFrame !== 'undefined') {
+        this._resizeRaf = requestAnimationFrame(run);
+      } else {
+        run();
+      }
+    }
+  }, {
+    key: "_observeGeometryTargets",
+    value: function _observeGeometryTargets() {
+      var _this3 = this;
+      if (!this._resizeObserver) return;
+      this._resizeObserver.observe(this.el);
+      this.getCardElements().forEach(function (card) {
+        return _this3._resizeObserver.observe(card);
+      });
+    }
+
+    // ── DOM mutations ──────────────────────────────────────────────────────
+  }, {
+    key: "_moveDom",
+    value: function _moveDom(decision) {
+      var options = this.sortable.options;
+      var dragEl = this.dragEl || this.sortable.constructor.dragged;
+      if (!dragEl) return;
+
+      // Sortable's capture/change pipeline wraps the mutation exactly like
+      // the built-in linear insertion branch.
+      if (this.api && this.api.capture) this.api.capture();
+      var el = this.el;
+      if (decision.id === 'end') {
+        var last = lastChild(el, options.draggable);
+        if (last && last.nextSibling) {
+          el.insertBefore(dragEl, last.nextSibling);
+        } else {
+          el.appendChild(dragEl);
+        }
+      } else {
+        var anchorId = decision.id.indexOf('before:') === 0 ? decision.id.slice('before:'.length) : null;
+        var anchor = anchorId ? this._elementById(anchorId) : null;
+        if (anchor && anchor !== dragEl && anchor.parentNode === el) {
+          el.insertBefore(dragEl, anchor);
+        } else {
+          // Anchor missing (e.g. cross-container timing): append safely.
+          el.appendChild(dragEl);
+        }
+      }
+      if (this.api && this.api.changed) this.api.changed();
+    }
+  }, {
+    key: "restoreOrder",
+    value: function restoreOrder(order) {
+      var _this4 = this;
+      var elements = [];
+      (order || []).forEach(function (id) {
+        var el = _this4._elementById(id);
+        if (el) elements.push(el);
+      });
+
+      // Re-append in the recorded order; existing nodes are moved, not cloned.
+      elements.forEach(function (el) {
+        return _this4.el.appendChild(el);
+      });
+      return elements.length;
+    }
+  }, {
+    key: "_elementById",
+    value: function _elementById(id) {
+      var cards = this.getCardElements();
+      for (var i = 0; i < cards.length; i++) {
+        if (getCardId(cards[i]) === id) return cards[i];
+      }
+      // WeakMap-id cards without data-id can be found via the id property.
+      var all = this.el.querySelectorAll ? this.el.querySelectorAll('*') : [];
+      for (var _i = 0; _i < all.length; _i++) {
+        if (all[_i][CARD_ID_PROP] === id) return all[_i];
+      }
+      return null;
+    }
+
+    // ── seam marker (placeholder feedback) ──────────────────────────────────
+  }, {
+    key: "_createMarker",
+    value: function _createMarker() {
+      var marker = document.createElement('div');
+      marker.setAttribute(MARKER_ATTR, '');
+      marker.className = this.options.markerClass || 'sortable-grid-marker';
+      marker.setAttribute('aria-hidden', 'true');
+      marker.style.position = 'fixed';
+      marker.style.pointerEvents = 'none';
+      marker.style.zIndex = '9999';
+      marker.style.display = 'none';
+      // Body-level fixed overlay: it must never become a grid child (and
+      // therefore never participate in layout or draggable indexing).
+      (document.body || this.el.ownerDocument.body).appendChild(marker);
+      this.markerEl = marker;
+    }
+  }, {
+    key: "showMarker",
+    value: function showMarker(seam) {
+      if (!this.markerEl || !seam || !seam.boundary) return;
+      var b = seam.boundary;
+      var bar = 5;
+      var pad = 8;
+      var style;
+      if (b.axis === 'v') {
+        var top = Math.min(b.from, b.to) - pad;
+        var height = Math.abs(b.to - b.from) + pad * 2;
+        style = {
+          display: 'block',
+          left: b.at - bar / 2 + 'px',
+          top: top + 'px',
+          width: bar + 'px',
+          height: Math.max(12, height) + 'px'
+        };
+        this.markerEl.classList.add('is-vertical');
+        this.markerEl.classList.remove('is-horizontal');
+      } else {
+        var left = Math.min(b.from, b.to) - pad;
+        var width = Math.abs(b.to - b.from) + pad * 2;
+        style = {
+          display: 'block',
+          left: left + 'px',
+          top: b.at - bar / 2 + 'px',
+          width: Math.max(12, width) + 'px',
+          height: bar + 'px'
+        };
+        this.markerEl.classList.add('is-horizontal');
+        this.markerEl.classList.remove('is-vertical');
+      }
+      this.markerEl.classList.toggle('is-edge', !!seam.edge);
+      _extends(this.markerEl.style, style);
+    }
+  }, {
+    key: "hideMarker",
+    value: function hideMarker() {
+      if (this.markerEl) this.markerEl.style.display = 'none';
+    }
+  }, {
+    key: "_endSession",
+    value: function _endSession() {
+      if (this.session) {
+        this.session.destroy();
+        this.session = null;
+      }
+      this.dragEl = null;
+      this.api = null;
+    }
+  }], [{
+    key: "notifyDragEnded",
+    value: function notifyDragEnded() {
+      ACTIVE_MODES.forEach(function (mode) {
+        return mode.onDragEnd();
+      });
+    }
+  }]);
+}();
+
+/**
+ * Create (or return the existing) GridMode for a Sortable instance.
+ * @param {Sortable} sortable
+ * @return {GridMode}
+ */
+function createGridMode(sortable) {
+  return new GridMode(sortable, sortable.options.grid && _typeof(sortable.options.grid) === 'object' ? sortable.options.grid : {});
+}
+
 var _excluded = ["evt"];
 var pluginEvent = function pluginEvent(eventName, sortable) {
   var _ref = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : {},
@@ -1105,7 +2720,14 @@ function Sortable(el, options) {
     },
     // Disabled on Safari: #1571; Enabled on Safari IOS: #2244
     supportPointer: Sortable.supportPointer !== false && 'PointerEvent' in window && (!Safari || IOS),
-    emptyInsertThreshold: 5
+    emptyInsertThreshold: 5,
+    // Explicit grid sorting mode. `false` keeps the default linear
+    // (list/flex/float) insertion rules untouched. Set to `true` (or an
+    // options object) for CSS grid workspaces with variable-width /
+    // spanning cards, RTL and responsive widths. Insertion seams are built
+    // from visible card rectangles with hysteretic stability instead of
+    // raw mouse axis or the previous DOM sibling.
+    grid: false
   };
   PluginManager.initializePlugins(this, el, defaults);
 
@@ -1147,6 +2769,12 @@ function Sortable(el, options) {
 
   // Add animation state manager
   _extends(this, AnimationStateManager());
+
+  // Explicit grid sorting mode (opt-in). When disabled (the default) the
+  // original linear list insertion algorithm is used unchanged.
+  if (options.grid) {
+    this._gridMode = createGridMode(this);
+  }
 }
 Sortable.prototype = /** @lends Sortable.prototype */{
   constructor: Sortable,
@@ -1158,7 +2786,55 @@ Sortable.prototype = /** @lends Sortable.prototype */{
   _getDirection: function _getDirection(evt, target) {
     return typeof this.options.direction === 'function' ? this.options.direction.call(this, evt, target, dragEl) : this.options.direction;
   },
-  _onTapStart: function _onTapStart( /** Event|TouchEvent */evt) {
+  /**
+   * Explicit grid-mode drag-over entry point. The geometry/seam decision
+   * lives in GridMode/GridEngine; this method only bridges Sortable's
+   * capture / change / completion pipeline.
+   */
+  _gridDragOver: function _gridDragOver(evt, gridApi) {
+    return this._gridMode.handleDragOver(evt, gridApi);
+  },
+  /**
+   * Cancel the active drag and restore the order from drag start.
+   * Grid mode restores the captured DOM order through the grid session;
+   * the default linear mode restores the recorded next-sibling slot.
+   * Also wired to Escape while a grid drag is active.
+   */
+  cancelDrag: function cancelDrag() {
+    if (!Sortable.active || !dragEl) return false;
+    if (this.options.grid && this._gridMode) {
+      this._gridMode.cancelDrag();
+    } else if (rootEl) {
+      if (nextEl) {
+        rootEl.insertBefore(dragEl, nextEl);
+      } else {
+        rootEl.appendChild(dragEl);
+      }
+    }
+    _dispatchEvent({
+      sortable: this,
+      name: 'cancel',
+      toEl: rootEl || this.el,
+      originalEvent: {
+        type: 'cancel'
+      }
+    });
+    this._onDrop({
+      type: 'cancel',
+      cancelable: true,
+      preventDefault: function preventDefault() {},
+      stopPropagation: function stopPropagation() {}
+    });
+    return true;
+  },
+  _onGridCancelKey: function _onGridCancelKey(evt) {
+    if (evt.key === 'Escape' || evt.keyCode === 27) {
+      evt.preventDefault();
+      evt.stopPropagation && evt.stopPropagation();
+      this.cancelDrag();
+    }
+  },
+  _onTapStart: function _onTapStart(/** Event|TouchEvent */evt) {
     if (!evt.cancelable) return;
     var _this = this,
       el = this.el,
@@ -1248,7 +2924,7 @@ Sortable.prototype = /** @lends Sortable.prototype */{
     // Prepare `dragstart`
     this._prepareDragStart(evt, touch, target);
   },
-  _prepareDragStart: function _prepareDragStart( /** Event */evt, /** Touch */touch, /** HTMLElement */target) {
+  _prepareDragStart: function _prepareDragStart(/** Event */evt, /** Touch */touch, /** HTMLElement */target) {
     var _this = this,
       el = _this.el,
       options = _this.options,
@@ -1319,6 +2995,11 @@ Sortable.prototype = /** @lends Sortable.prototype */{
         on(ownerDocument, 'touchcancel', _this._onDrop);
       }
 
+      // Grid mode: Escape cancels and restores the original order.
+      if (options.grid) {
+        on(ownerDocument, 'keydown', _this._onGridCancelKey);
+      }
+
       // Make dragEl draggable (must be before delay for FireFox)
       if (FireFox && this.nativeDraggable) {
         this.options.touchStartThreshold = 4;
@@ -1354,7 +3035,7 @@ Sortable.prototype = /** @lends Sortable.prototype */{
       }
     }
   },
-  _delayedDragTouchMoveHandler: function _delayedDragTouchMoveHandler( /** TouchEvent|PointerEvent **/e) {
+  _delayedDragTouchMoveHandler: function _delayedDragTouchMoveHandler(/** TouchEvent|PointerEvent **/e) {
     var touch = e.touches ? e.touches[0] : e;
     if (Math.max(Math.abs(touch.clientX - this._lastX), Math.abs(touch.clientY - this._lastY)) >= Math.floor(this.options.touchStartThreshold / (this.nativeDraggable && window.devicePixelRatio || 1))) {
       this._disableDelayedDrag();
@@ -1376,7 +3057,7 @@ Sortable.prototype = /** @lends Sortable.prototype */{
     off(ownerDocument, 'touchmove', this._delayedDragTouchMoveHandler);
     off(ownerDocument, 'pointermove', this._delayedDragTouchMoveHandler);
   },
-  _triggerDragStart: function _triggerDragStart( /** Event */evt, /** Touch */touch) {
+  _triggerDragStart: function _triggerDragStart(/** Event */evt, /** Touch */touch) {
     touch = touch || evt.pointerType == 'touch' && evt;
     if (!this.nativeDraggable || touch) {
       if (this.options.supportPointer) {
@@ -1416,6 +3097,10 @@ Sortable.prototype = /** @lends Sortable.prototype */{
       toggleClass(dragEl, options.ghostClass, true);
       Sortable.active = this;
       fallback && this._appendGhost();
+
+      // Grid mode: open a geometry session for this drag (captures the
+      // initial DOM order used by cancel).
+      this._gridMode && this._gridMode.onDragStarted(dragEl);
 
       // Drag start event
       _dispatchEvent({
@@ -1461,7 +3146,7 @@ Sortable.prototype = /** @lends Sortable.prototype */{
       _unhideGhostForTarget();
     }
   },
-  _onTouchMove: function _onTouchMove( /**TouchEvent*/evt) {
+  _onTouchMove: function _onTouchMove(/**TouchEvent*/evt) {
     if (tapEvt) {
       var options = this.options,
         fallbackTolerance = options.fallbackTolerance,
@@ -1554,7 +3239,7 @@ Sortable.prototype = /** @lends Sortable.prototype */{
       css(ghostEl, 'transform-origin', tapDistanceLeft / parseInt(ghostEl.style.width) * 100 + '% ' + tapDistanceTop / parseInt(ghostEl.style.height) * 100 + '%');
     }
   },
-  _onDragStart: function _onDragStart( /**Event*/evt, /**boolean*/fallback) {
+  _onDragStart: function _onDragStart(/**Event*/evt, /**boolean*/fallback) {
     var _this = this;
     var dataTransfer = evt.dataTransfer;
     var options = _this.options;
@@ -1619,7 +3304,7 @@ Sortable.prototype = /** @lends Sortable.prototype */{
     }
   },
   // Returns true - if no further action is needed (either inserted or another condition)
-  _onDragOver: function _onDragOver( /**Event*/evt) {
+  _onDragOver: function _onDragOver(/**Event*/evt) {
     var el = this.el,
       target = evt.target,
       dragRect,
@@ -1745,6 +3430,16 @@ Sortable.prototype = /** @lends Sortable.prototype */{
       dragRect = getRect(dragEl);
       dragOverEvent('dragOverValid');
       if (Sortable.eventCanceled) return completedFired;
+
+      // Explicit grid mode: visual rows + rect-built seams with
+      // hysteretic stability replace the linear swap/axis decision.
+      if (options.grid && this._gridMode) {
+        return this._gridDragOver(evt, {
+          capture: capture,
+          completed: completed,
+          changed: changed
+        });
+      }
       if (revert) {
         parentEl = rootEl; // actualization
         capture();
@@ -1887,9 +3582,10 @@ Sortable.prototype = /** @lends Sortable.prototype */{
     off(ownerDocument, 'pointerup', this._onDrop);
     off(ownerDocument, 'pointercancel', this._onDrop);
     off(ownerDocument, 'touchcancel', this._onDrop);
+    off(ownerDocument, 'keydown', this._onGridCancelKey);
     off(document, 'selectstart', this);
   },
-  _onDrop: function _onDrop( /**Event*/evt) {
+  _onDrop: function _onDrop(/**Event*/evt) {
     var el = this.el,
       options = this.options;
 
@@ -2044,8 +3740,12 @@ Sortable.prototype = /** @lends Sortable.prototype */{
       }
     });
     savedInputChecked.length = lastDx = lastDy = 0;
+
+    // Close grid geometry sessions for every grid instance involved in
+    // the drag (source + cross-list targets) and hide seam markers.
+    GridMode.notifyDragEnded();
   },
-  handleEvent: function handleEvent( /**Event*/evt) {
+  handleEvent: function handleEvent(/**Event*/evt) {
     switch (evt.type) {
       case 'drop':
       case 'dragend':
@@ -2163,6 +3863,10 @@ Sortable.prototype = /** @lends Sortable.prototype */{
     this._onDrop();
     this._disableDelayedDragEvents();
     sortables.splice(sortables.indexOf(this.el), 1);
+    if (this._gridMode) {
+      this._gridMode.destroy();
+      this._gridMode = null;
+    }
     this.el = el = null;
   },
   _hideClone: function _hideClone() {
@@ -2201,7 +3905,7 @@ Sortable.prototype = /** @lends Sortable.prototype */{
     }
   }
 };
-function _globalDragOver( /**Event*/evt) {
+function _globalDragOver(/**Event*/evt) {
   if (evt.dataTransfer) {
     evt.dataTransfer.dropEffect = 'move';
   }
@@ -2409,6 +4113,13 @@ Sortable.create = function (el, options) {
 
 // Export
 Sortable.version = version;
+
+// Explicit grid mode building blocks. The engine/session are DOM-free and
+// accept injected geometry/clock, which makes the grid behaviour testable
+// with fixed rectangles and a manual frame clock.
+Sortable.GridEngine = GridEngine;
+Sortable.GridSession = GridSession;
+Sortable.GridMode = GridMode;
 
 var autoScrolls = [],
   scrollEl,
@@ -2969,13 +4680,13 @@ function MultiDragPlugin() {
         insertMultiDragElements(!this.options.removeCloneOnHide, rootEl);
       }
     },
-    dragOverCompleted: function dragOverCompleted(_ref10) {
-      var sortable = _ref10.sortable,
-        isOwner = _ref10.isOwner,
-        insertion = _ref10.insertion,
-        activeSortable = _ref10.activeSortable,
-        parentEl = _ref10.parentEl,
-        putSortable = _ref10.putSortable;
+    dragOverCompleted: function dragOverCompleted(_ref0) {
+      var sortable = _ref0.sortable,
+        isOwner = _ref0.isOwner,
+        insertion = _ref0.insertion,
+        activeSortable = _ref0.activeSortable,
+        parentEl = _ref0.parentEl,
+        putSortable = _ref0.putSortable;
       var options = this.options;
       if (insertion) {
         // Clones must be hidden before folding animation to capture dragRectAbsolute properly
@@ -3025,10 +4736,10 @@ function MultiDragPlugin() {
         }
       }
     },
-    dragOverAnimationCapture: function dragOverAnimationCapture(_ref11) {
-      var dragRect = _ref11.dragRect,
-        isOwner = _ref11.isOwner,
-        activeSortable = _ref11.activeSortable;
+    dragOverAnimationCapture: function dragOverAnimationCapture(_ref1) {
+      var dragRect = _ref1.dragRect,
+        isOwner = _ref1.isOwner,
+        activeSortable = _ref1.activeSortable;
       multiDragElements.forEach(function (multiDragElement) {
         multiDragElement.thisAnimationDuration = null;
       });
@@ -3045,14 +4756,14 @@ function MultiDragPlugin() {
         removeMultiDragElements();
       }
     },
-    drop: function drop(_ref12) {
-      var evt = _ref12.originalEvent,
-        rootEl = _ref12.rootEl,
-        parentEl = _ref12.parentEl,
-        sortable = _ref12.sortable,
-        dispatchSortableEvent = _ref12.dispatchSortableEvent,
-        oldIndex = _ref12.oldIndex,
-        putSortable = _ref12.putSortable;
+    drop: function drop(_ref10) {
+      var evt = _ref10.originalEvent,
+        rootEl = _ref10.rootEl,
+        parentEl = _ref10.parentEl,
+        sortable = _ref10.sortable,
+        dispatchSortableEvent = _ref10.dispatchSortableEvent,
+        oldIndex = _ref10.oldIndex,
+        putSortable = _ref10.putSortable;
       var toSortable = putSortable || this.sortable;
       if (!evt) return;
       var options = this.options,
@@ -3079,38 +4790,36 @@ function MultiDragPlugin() {
             var lastIndex = index(lastMultiDragSelect),
               currentIndex = index(dragEl$1);
             if (~lastIndex && ~currentIndex && lastIndex !== currentIndex) {
-              (function () {
-                // Must include lastMultiDragSelect (select it), in case modified selection from no selection
-                // (but previous selection existed)
-                var n, i;
-                if (currentIndex > lastIndex) {
-                  i = lastIndex;
-                  n = currentIndex;
-                } else {
-                  i = currentIndex;
-                  n = lastIndex + 1;
-                }
-                var filter = options.filter;
-                for (; i < n; i++) {
-                  if (~multiDragElements.indexOf(children[i])) continue;
-                  // Check if element is draggable
-                  if (!closest(children[i], options.draggable, parentEl, false)) continue;
-                  // Check if element is filtered
-                  var filtered = filter && (typeof filter === 'function' ? filter.call(sortable, evt, children[i], sortable) : filter.split(',').some(function (criteria) {
-                    return closest(children[i], criteria.trim(), parentEl, false);
-                  }));
-                  if (filtered) continue;
-                  toggleClass(children[i], options.selectedClass, true);
-                  multiDragElements.push(children[i]);
-                  dispatchEvent({
-                    sortable: sortable,
-                    rootEl: rootEl,
-                    name: 'select',
-                    targetEl: children[i],
-                    originalEvent: evt
-                  });
-                }
-              })();
+              // Must include lastMultiDragSelect (select it), in case modified selection from no selection
+              // (but previous selection existed)
+              var n, i;
+              if (currentIndex > lastIndex) {
+                i = lastIndex;
+                n = currentIndex;
+              } else {
+                i = currentIndex;
+                n = lastIndex + 1;
+              }
+              var filter = options.filter;
+              for (; i < n; i++) {
+                if (~multiDragElements.indexOf(children[i])) continue;
+                // Check if element is draggable
+                if (!closest(children[i], options.draggable, parentEl, false)) continue;
+                // Check if element is filtered
+                var filtered = filter && (typeof filter === 'function' ? filter.call(sortable, evt, children[i], sortable) : filter.split(',').some(function (criteria) {
+                  return closest(children[i], criteria.trim(), parentEl, false);
+                }));
+                if (filtered) continue;
+                toggleClass(children[i], options.selectedClass, true);
+                multiDragElements.push(children[i]);
+                dispatchEvent({
+                  sortable: sortable,
+                  rootEl: rootEl,
+                  name: 'select',
+                  targetEl: children[i],
+                  originalEvent: evt
+                });
+              }
             }
           } else {
             lastMultiDragSelect = dragEl$1;
@@ -3204,6 +4913,7 @@ function MultiDragPlugin() {
     },
     nullingGlobal: function nullingGlobal() {
       this.isMultiDrag = dragStarted = false;
+      dragEl$1 = null;
       multiDragClones.length = 0;
     },
     destroyGlobal: function destroyGlobal() {

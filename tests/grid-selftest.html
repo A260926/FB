@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<title>Grid self-test</title>
+	<link rel="stylesheet" href="./grid.css">
+	<style>
+		body { background: #eef1f8; }
+		.lin-list {
+			display: block;
+			width: 260px;
+			background: #fff;
+			border: 1px solid #dfe5f2;
+			border-radius: 12px;
+			padding: 8px;
+		}
+		.lin-list > div {
+			height: 54px;
+			line-height: 54px;
+			margin-bottom: 8px;
+			border: 2px solid #b9c8ef;
+			border-radius: 8px;
+			background: linear-gradient(135deg, #eef3ff, #dde7fd);
+			text-align: center;
+			font: 700 16px Helvetica, Arial, sans-serif;
+			color: #2c3550;
+		}
+		.lin-list > div:last-child { margin-bottom: 0; }
+		.lin-ghost { opacity: 0.35; }
+		#linear-wrap { margin: 0 20px 20px; }
+		#linear-wrap h2 { font-size: 16px; margin: 0 0 12px; }
+	</style>
+</head>
+<body data-selftest="running">
+	<div class="selftest-board-wrap">
+		<h2>Grid workspace (real layout, synthetic fallback drags)</h2>
+		<div class="grid-board" id="board-main" data-width="standard" data-dir="ltr" style="max-width: 1080px"></div>
+	</div>
+
+	<div id="linear-wrap">
+		<h2>Default linear list regression (grid option absent)</h2>
+		<div class="lin-list" id="linear-list">
+			<div>Item 1</div>
+			<div>Item 2</div>
+			<div>Item 3</div>
+			<div>Item 4</div>
+			<div>Item 5</div>
+		</div>
+	</div>
+
+	<pre class="selftest-results" id="selftest-results">running…</pre>
+
+	<script src="../Sortable.js"></script>
+	<script src="./grid-demo.js"></script>
+	<script src="./grid-selftest.js"></script>
+</body>
+</html>

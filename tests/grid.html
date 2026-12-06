@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Sortable · 显式 Grid 排序模式（跨列卡片 / RTL / 宽度变化）</title>
+	<link rel="stylesheet" href="./grid.css">
+</head>
+<body>
+<div class="grid-page">
+	<header class="grid-header">
+		<h1>Sortable 显式 Grid 排序模式</h1>
+		<p>
+			卡片宽度不同，包含跨两列的宽卡片（<code>.grid-card--wide</code>）与跨两行的大卡片
+			（<code>.grid-card--tall</code>）。插入缝由当前可见卡片的<strong>真实屏幕矩形</strong>构建视觉行与合法缝，
+			带滞后稳定区，靠近大卡片边缘不会抖动；DOM 顺序是唯一最终结果，布局交给 CSS Grid。
+			拖动时按 <span class="kbd">Esc</span> 或点击“取消”可恢复原顺序。
+		</p>
+	</header>
+
+	<div class="grid-toolbar" role="toolbar" aria-label="Grid 演示控制">
+		<div class="tb-group">
+			<span class="tb-label">方向</span>
+			<button class="grid-btn" id="btn-rtl" aria-pressed="false" type="button">RTL：关</button>
+		</div>
+		<div class="tb-group">
+			<span class="tb-label">容器宽度 / 列数</span>
+			<button class="grid-btn" data-width="narrow" type="button">窄 · 3 列</button>
+			<button class="grid-btn" data-width="standard" aria-pressed="true" type="button">标准 · 4 列</button>
+			<button class="grid-btn" data-width="wide" type="button">宽 · 5 列</button>
+		</div>
+		<div class="tb-group">
+			<span class="tb-label">外部尺寸</span>
+			<button class="grid-btn" id="btn-size" aria-pressed="false" type="button">加大卡片高度</button>
+		</div>
+		<div class="tb-group">
+			<button class="grid-btn grid-btn--danger" id="btn-cancel" type="button">取消 (Esc)</button>
+			<button class="grid-btn" id="btn-reset" type="button">重置顺序</button>
+		</div>
+	</div>
+
+	<div class="grid-workspace">
+		<section>
+			<div class="grid-panel">
+				<h3>主工作区 · 跨列卡片网格</h3>
+				<p class="panel-hint">拖动任意卡片；橙色标记表示相邻跨列/跨行大卡片的高滞后边缘缝。</p>
+				<div class="grid-board" id="grid-main" data-width="standard" data-dir="ltr"></div>
+			</div>
+
+			<div class="grid-panel">
+				<h3>跨列表 · 同组第二个 Grid（按目标网格规则计算缝）</h3>
+				<p class="panel-hint">两个网格共享 <code>group: 'grid-workspace'</code>，可把卡片拖入候选池，反之亦然。</p>
+				<div class="grid-board" id="grid-pool" data-width="standard" data-dir="ltr" style="--cols:3;max-width:100%"></div>
+			</div>
+		</section>
+
+		<aside class="grid-side">
+			<div class="grid-panel">
+				<h3>主网格 DOM 顺序（最终结果）</h3>
+				<p class="panel-hint">浏览器按此顺序做 Grid 布局。</p>
+				<div class="order-chips" id="order-chips"></div>
+			</div>
+			<div class="grid-panel">
+				<h3>事件 / 换行日志</h3>
+				<ul class="event-log" id="event-log"></ul>
+			</div>
+			<div class="grid-panel">
+				<h3>实现要点</h3>
+				<p class="grid-note">
+					<code>grid: true</code> 开启显式网格模式；默认的线性列表规则保持不变。<br>
+					几何来自 <code>getBoundingClientRect</code> 并扣除 FLIP 变换（动画矩形与布局矩形分离）；
+					候选缝在假设插入后重新测量，换行时沿用进入该缝前的参考边界判断离开；
+					<code>ResizeObserver</code> 在容器宽度或卡片尺寸外部变化后刷新几何。
+				</p>
+			</div>
+		</aside>
+	</div>
+</div>
+
+<script src="../Sortable.js"></script>
+<script src="./grid-demo.js"></script>
+<script type="text/javascript">
+(function () {
+	'use strict';
+
+	var mainBoard = document.getElementById('grid-main');
+	var poolBoard = document.getElementById('grid-pool');
+	var chipsEl = document.getElementById('order-chips');
+	var logEl = document.getElementById('event-log');
+
+	function log(name, evt) {
+		var li = document.createElement('li');
+		var wrap = name === 'wrap';
+		li.className = 'ev-' + name;
+		var detail = '';
+		if (evt && evt.item && evt.item.getAttribute) {
+			detail = ' · ' + evt.item.getAttribute('data-id');
+		} else if (evt && evt.decision) {
+			detail = ' · ' + evt.decision.id;
+		}
+		if (name === 'cancel') {
+			detail = ' · 已恢复原顺序';
+		}
+		li.innerHTML = '<span class="ev-name">' + name + '</span>' + detail;
+		logEl.insertBefore(li, logEl.firstChild);
+		while (logEl.children.length > 10) logEl.removeChild(logEl.lastChild);
+	}
+
+	function renderChips(activeId) {
+		var order = GridDemo.orderIds(mainBoard);
+		chipsEl.innerHTML = '';
+		order.forEach(function (id) {
+			var chip = document.createElement('span');
+			chip.className = 'order-chip' + (id === activeId ? ' is-dragging' : '');
+			chip.textContent = id;
+			chipsEl.appendChild(chip);
+		});
+	}
+
+	var main = GridDemo.createWorkspace({
+		board: mainBoard,
+		cards: GridDemo.MAIN_CARDS,
+		group: 'grid-workspace',
+		onEvent: function (name, evt) {
+			log(name, evt);
+			if (name === 'start' && evt.item) {
+				renderChips(evt.item.getAttribute('data-id'));
+			}
+			if (name === 'update' || name === 'sort' || name === 'end' || name === 'cancel') {
+				renderChips();
+			}
+		}
+	});
+
+	var pool = GridDemo.createWorkspace({
+		board: poolBoard,
+		cards: GridDemo.POOL_CARDS,
+		group: 'grid-workspace',
+		onEvent: function (name, evt) {
+			log('pool:' + name, evt);
+			if (name === 'end' || name === 'add' || name === 'remove' || name === 'cancel') renderChips();
+		}
+	});
+
+	renderChips();
+	log('ready', { decision: { id: 'grid mode active' } });
+
+	// ── RTL toggle ──────────────────────────────────────────────────────
+	var btnRtl = document.getElementById('btn-rtl');
+	var rtl = false;
+	btnRtl.addEventListener('click', function () {
+		rtl = !rtl;
+		mainBoard.setAttribute('data-dir', rtl ? 'rtl' : 'ltr');
+		poolBoard.setAttribute('data-dir', rtl ? 'rtl' : 'ltr');
+		btnRtl.setAttribute('aria-pressed', String(rtl));
+		btnRtl.textContent = rtl ? 'RTL：开' : 'RTL：关';
+		log(rtl ? 'rtl-on' : 'rtl-off');
+		// Geometry is re-measured on the next drag-over; nudge the mode's
+		// ResizeObserver path by dispatching a resize-free refresh hook.
+		if (main.sortable._gridMode && main.sortable._gridMode._handleExternalResize) {
+			main.sortable._gridMode._handleExternalResize();
+		}
+	});
+
+	// ── Width / column presets ──────────────────────────────────────────
+	var widthButtons = document.querySelectorAll('[data-width]');
+	widthButtons.forEach(function (btn) {
+		btn.addEventListener('click', function () {
+			var w = btn.getAttribute('data-width');
+			mainBoard.setAttribute('data-width', w);
+			widthButtons.forEach(function (b) {
+				b.setAttribute('aria-pressed', String(b === btn));
+			});
+			log('width:' + w);
+		});
+	});
+
+	// ── External card size change ────────────────────────────────────────
+	var btnSize = document.getElementById('btn-size');
+	var sizeLarge = false;
+	btnSize.addEventListener('click', function () {
+		sizeLarge = !sizeLarge;
+		mainBoard.classList.toggle('size-lg', sizeLarge);
+		btnSize.setAttribute('aria-pressed', String(sizeLarge));
+		btnSize.textContent = sizeLarge ? '恢复卡片高度' : '加大卡片高度';
+		log(sizeLarge ? 'card-size:large' : 'card-size:normal');
+	});
+
+	// ── Cancel / reset ───────────────────────────────────────────────────
+	document.getElementById('btn-cancel').addEventListener('click', function () {
+		main.sortable.cancelDrag();
+		pool.sortable.cancelDrag();
+	});
+
+	document.getElementById('btn-reset').addEventListener('click', function () {
+		// Cancel any in-flight drag first.
+		main.sortable.cancelDrag();
+		pool.sortable.cancelDrag();
+
+		// Move every known card back to its home board (cards may have
+		// crossed lists), then restore the canonical DOM order.
+		['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12'].forEach(function (id) {
+			var el = document.querySelector('.grid-card[data-id="' + id + '"]');
+			if (el) mainBoard.appendChild(el);
+		});
+		['p1', 'p2', 'p3', 'p4'].forEach(function (id) {
+			var el = document.querySelector('.grid-card[data-id="' + id + '"]');
+			if (el) poolBoard.appendChild(el);
+		});
+		renderChips();
+		log('reset');
+	});
+
+	// Expose for automated checks / debugging.
+	window.GridExample = { main: main, pool: pool, renderChips: renderChips };
+})();
+</script>
+</body>
+</html>
