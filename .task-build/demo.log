@@ -1,0 +1,55 @@
+libvterm Kitty keyboard protocol event trace
+(bytes shown are what the terminal client would send to the shell)
+
+== query initial keyboard flags
+  app writes [?u               (CSI ? u)
+      outbound: ESC[?0u   [hex 1b 5b 3f 30 75]
+
+== application enables flag 1 (disambiguate escape codes)
+  app writes [=1u              (CSI = 1 ; mode omitted (replace))
+  client key event: unichar U+63 mod=0x4 type=1 (Ctrl+C is now CSI 99;5u instead of ETX)
+      outbound: ESC[99;5u   [hex 1b 5b 39 39 3b 35 75]
+  client key event: unichar U+61 mod=0x0 type=1 (ordinary text still uses the raw byte)
+      outbound: a   [hex 61]
+
+== application upgrades to flags 3 (1|2, report event types)
+  app writes [=3u              (CSI = 3 u)
+  client key event: key=5 mod=0x0 type=2 (auto-repeat of Up)
+      outbound: ESC[1;1:2A   [hex 1b 5b 31 3b 31 3a 32 41]
+  client key event: key=5 mod=0x0 type=3 (release of Up)
+      outbound: ESC[1;1:3A   [hex 1b 5b 31 3b 31 3a 33 41]
+  client key event: key=261 mod=0x1 type=2 (Shift+F5 repeat)
+      outbound: ESC[15;2:2~   [hex 1b 5b 31 35 3b 32 3a 32 7e]
+
+== nested push/pop and flag 8 (all keys as events)
+  app writes [>11u             (CSI > 11 u (push 1|2|8))
+  app writes [?u               (CSI ? u (expect CSI ? 11 u))
+      outbound: ESC[?11u   [hex 1b 5b 3f 31 31 75]
+  client key event: unichar U+61 mod=0x0 type=3 (release of plain a under flag 11)
+      outbound: ESC[97;1:3u   [hex 1b 5b 39 37 3b 31 3a 33 75]
+  app writes [<1u              (CSI < 1 u (pop))
+  app writes [?u               (CSI ? u (back to flags 3))
+      outbound: ESC[?3u   [hex 1b 5b 3f 33 75]
+
+== switch to the alternate screen (its stack starts at 0)
+  app writes [?1049h           (CSI ? 1049 h)
+  app writes [?u               (query alt stack (expect CSI ? 0 u))
+      outbound: ESC[?0u   [hex 1b 5b 3f 30 75]
+  app writes [=11u             (alt screen enables 11)
+  client key event: key=257 mod=0x0 type=1 (F1 uses the protocol CSI 11 P form)
+      outbound: ESC[11P   [hex 1b 5b 31 31 50]
+  app writes [?1049l           (CSI ? 1049 l (back to primary))
+  app writes [?u               (primary stack restored (expect CSI ? 3 u))
+      outbound: ESC[?3u   [hex 1b 5b 3f 33 75]
+
+== terminal reset clears both stacks; negotiation is gone
+  app writes [?u               (query after reset (expect CSI ? 0 u))
+      outbound: ESC[?0u   [hex 1b 5b 3f 30 75]
+  client key event: key=5 mod=0x0 type=1 (legacy Up is CSI A again)
+      outbound: ESC[A   [hex 1b 5b 41]
+  client key event: unichar U+63 mod=0x4 type=1 (legacy Ctrl+C is ETX again)
+      outbound: \x03   [hex 03]
+  client key event: key=2 mod=0x1 type=1 (legacy Shift+Tab is CSI Z)
+      outbound: ESC[Z   [hex 1b 5b 5a]
+
+KEYBOARD_DEMO_COMPLETE

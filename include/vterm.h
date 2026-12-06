@@ -368,6 +368,29 @@ size_t vterm_output_read(VTerm *vt, char *buffer, size_t len);
 void vterm_keyboard_unichar(VTerm *vt, uint32_t c, VTermModifier mod);
 void vterm_keyboard_key(VTerm *vt, VTermKey key, VTermModifier mod);
 
+/* Key event phase reported to the keyboard encoder. The numeric values are
+ * fixed to match the event-type sub-field of the Kitty keyboard protocol
+ * (press = 1, repeat = 2, release = 3). */
+typedef enum {
+  VTERM_KEYEVENT_PRESS  = 1,
+  VTERM_KEYEVENT_REPEAT = 2,
+  VTERM_KEYEVENT_RELEASE = 3,
+} VTermKeyEventType;
+
+/* Event-aware equivalents of vterm_keyboard_unichar()/vterm_keyboard_key().
+ *
+ * For vterm_keyboard_unichar_event(), @c is the caller-provided Unicode key
+ * code; the library does not consult the operating-system keyboard layout
+ * and does not derive associated text. When the negotiated Kitty keyboard
+ * flags are zero the original byte stream is preserved: REPEAT is encoded
+ * like PRESS and RELEASE produces no output. The older two functions are
+ * thin PRESS wrappers around these entry points.
+ */
+void vterm_keyboard_unichar_event(VTerm *vt, uint32_t c, VTermModifier mod,
+    VTermKeyEventType type);
+void vterm_keyboard_key_event(VTerm *vt, VTermKey key, VTermModifier mod,
+    VTermKeyEventType type);
+
 void vterm_keyboard_start_paste(VTerm *vt);
 void vterm_keyboard_end_paste(VTerm *vt);
 

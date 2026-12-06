@@ -140,6 +140,32 @@ x = xterm
    x   CSI ' }          = DECIC
    x   CSI ' ~          = DECDC
 
+    Kitty keyboard protocol negotiation (https://sw.kovidgoyal.net/kitty/keyboard-protocol/)
+
+   x   CSI = flags ; mode u = set keyboard flags on the current screen stack top
+                               mode omitted/1 = replace, 2 = set bits, 3 = clear
+   x   CSI ? u          = query current flags; replies CSI ? flags u
+   x   CSI > flags u    = push a new stack top (flags omitted = 0); max 16 levels,
+                               pushing when full evicts the earliest level
+   x   CSI < count u    = pop count levels (count omitted = 1; 0 = no-op;
+                               popping past the bottom restores the initial 0)
+
+   Only flag bits 1 (disambiguate escape codes), 2 (press/repeat/release event
+   types) and 8 (report all text keys as key events) are stored and reported;
+   other bits are ignored. The primary and alternate screens keep separate
+   stacks; RIS, DECSTR and vterm_screen_reset() clear both stacks.
+
+   Key events emitted by vterm_keyboard_unichar_event()/vterm_keyboard_key_event()
+   use the form  CSI key-code [; modifiers[:event-type]] final
+   with modifiers = VTermModifier bitmask + 1 (default 1 omitted for a plain
+   press), event-type 1 press (default omitted), 2 repeat, 3 release.
+   Text/control keys use the 'u' final and their Unicode key code; cursor,
+   editing and function keys keep their protocol CSI terminator (A/B/C/D/H/F,
+   ~ or P/Q/R/S). With flags 0 the original libvterm byte stream is used:
+   REPEAT equals PRESS and RELEASE emits nothing. Enter/Tab/Backspace release
+   events additionally require flag 8; ordinary text without flag 8 keeps the
+   raw text path and reports no release.
+
     OSCs
 
    x   OSC 0;           = Set icon name and title

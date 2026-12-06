@@ -97,6 +97,8 @@ static VTermState *vterm_state_new(VTerm *vt)
   if(*state->encoding_utf8.enc->init)
     (*state->encoding_utf8.enc->init)(state->encoding_utf8.enc, state->encoding_utf8.data);
 
+  vterm_kbd_stacks_reset(state);
+
   return state;
 }
 
@@ -957,6 +959,12 @@ static int on_csi(const char *leader, const long args[], int argcount, const cha
   int leader_byte = 0;
   int intermed_byte = 0;
   int cancel_phantom = 1;
+
+  /* Kitty keyboard protocol negotiation sequences. Anything not matching
+   * the four protocol forms is left to the generic dispatch below, including
+   * its unrecognised-CSI fallback. */
+  if(vterm_kbd_handle_csi(state, leader, args, argcount, intermed, command))
+    return 1;
 
   if(leader && leader[0]) {
     if(leader[1]) // longer than 1 char
@@ -2118,6 +2126,10 @@ void vterm_state_reset(VTermState *state, int hard)
   state->mouse_flags = 0;
 
   state->vt->mode.ctrl8bit   = 0;
+
+  /* Both screen stacks return to their initial single 0 top; this covers
+   * RIS (ESC c), DECSTR (CSI ! p) and vterm_screen_reset() alike. */
+  vterm_kbd_stacks_reset(state);
 
   for(int col = 0; col < state->cols; col++)
     if(col % 8 == 0)

@@ -36,6 +36,20 @@ typedef struct {
   char           data[4*sizeof(uint32_t)];
 } VTermEncodingInstance;
 
+/* Kitty keyboard protocol progressive-enhancement flag stack.
+ *
+ * Each screen buffer (primary and alternate) owns one stack. Entry
+ * flags[depth-1] is the currently negotiated flag mask; the stack always
+ * contains at least the initial value 0. The stack holds at most
+ * VTERM_KBD_STACK_DEPTH_MAX levels; pushing when full evicts the earliest
+ * entry. Only the protocol bits 1, 2 and 8 are stored.
+ */
+#define VTERM_KBD_STACK_DEPTH_MAX 16
+typedef struct {
+  unsigned char flags[VTERM_KBD_STACK_DEPTH_MAX];
+  int depth;
+} VTermKbdFlagStack;
+
 struct VTermPen
 {
   VTermColor fg;
@@ -125,6 +139,10 @@ struct VTermState
 
   VTermEncodingInstance encoding[4], encoding_utf8;
   int gl_set, gr_set, gsingle_set;
+
+  /* Kitty keyboard protocol flag stacks, one per screen buffer; the active
+   * one is selected by mode.alt_screen (BUFIDX_PRIMARY / BUFIDX_ALTSCREEN) */
+  VTermKbdFlagStack kbd_stack[2];
 
   struct VTermPen pen;
 
@@ -287,6 +305,15 @@ enum {
 };
 
 void vterm_state_push_output_sprintf_CSI(VTermState *vts, const char *format, ...);
+
+/* Kitty keyboard protocol negotiation (implemented in keyboard.c) */
+void vterm_kbd_stacks_reset(VTermState *state);
+unsigned int vterm_kbd_current_flags(const VTermState *state);
+/* Returns 1 if the CSI sequence is one of the Kitty keyboard negotiation
+ * sequences and was consumed; 0 otherwise so the generic CSI dispatch and
+ * unrecognised-CSI fallback can handle it. */
+int vterm_kbd_handle_csi(VTermState *state, const char *leader,
+    const long args[], int argcount, const char *intermed, char command);
 
 void vterm_screen_free(VTermScreen *screen);
 
