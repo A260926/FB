@@ -79,6 +79,12 @@ const rollupAlias = [
 			: path.join(root, 'hooks/src/index.js')
 	},
 	{
+		find: /^preact\/hot$/,
+		replacement: MINIFY
+			? path.join(root, 'dist/preact.mjs')
+			: path.join(root, 'src/hot-swap.js')
+	},
+	{
 		find: /^preact\/test-utils$/,
 		replacement: MINIFY
 			? path.join(root, 'test-utils/dist/testUtils.mjs')

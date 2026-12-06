@@ -32,6 +32,10 @@
       "types": "./hooks/src/index.d.ts",
       "default": "./hooks/dist/hooks.mjs"
     },
+    "./hot": {
+      "types": "./src/hot-swap.d.ts",
+      "default": "./dist/preact.mjs"
+    },
     "./test-utils": {
       "types": "./test-utils/src/index.d.ts",
       "default": "./test-utils/dist/testUtils.mjs"

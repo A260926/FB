@@ -100,6 +100,71 @@ render(<App />, document.body);
 
 ---
 
+## Hot replacement with explicit hook-slot mapping (opt-in)
+
+The core renderer never swaps a mounted component function in place by itself;
+`createHotSwap` adds an explicit, opt-in replacement hook for local component
+previewers and HMR integrations. The caller supplies the old component, the new
+component and a **stable mapping of hook-slot ids to hook call positions** in
+each version. Slot identity is never guessed from function source text.
+
+```jsx
+import { render, createHotSwap } from 'preact';
+import { useState, useRef, useEffect } from 'preact/hooks';
+
+const hot = createHotSwap({
+	onReport: event => console.log('[hot-swap]', event)
+});
+
+// A stable host per preview target; its vnode type never changes, so the
+// subtree (including keyed children and DOM nodes) is reconciled in place.
+render(<hot.Slot id="counter" initial={CounterV1} />, container);
+
+// CounterV1 hook order: 0 count (useState), 1 rootRef (useRef),
+//                        2 telemetry (useEffect)
+// CounterV2 hook order: 0 count, 1 label (new), 2 rootRef,
+//                        3 probe (new useLayoutEffect), 4 telemetry
+hot.replace({
+	id: 'counter',
+	from: CounterV1,
+	to: CounterV2,
+	slots: {
+		count: { from: 0, to: 0 }, // mapped state slot -> same object/value
+		rootRef: { from: 1, to: 2 }, // mapped ref slot  -> same ref object
+		telemetry: { from: 2, to: 4 } // mapped effect slot -> re-established
+	}
+});
+```
+
+Semantics:
+
+- **Mapped slots** keep the exact hook state object, including a `setState`
+  update that was already queued. The new initializer is ignored for them.
+- **New slots** (new positions not covered by the mapping) are created by the
+  new component's own initializers on the next render.
+- **Removed slots** (old positions not covered by the mapping) are dropped:
+  their effect cleanups run with normal phase ordering — layout cleanups in
+  the commit phase, passive cleanups after paint, before the new passive
+  effects.
+- **Unmapped/removed updates** are discarded and reported through the result
+  and `onReport`; stale dispatchers are neutralized so an old closure can
+  never re-commit the previous component.
+- Replacement is validated atomically (unknown slot, stale `from`, bad or
+  duplicate indices, missing `preact/hooks` state); a failed call throws
+  `HotSwapError` and leaves the live component untouched. A component that
+  throws in the new version is still handled by the nearest ErrorBoundary;
+  `hot.rollback(id)` restores the previous implementation and hook list.
+- Components that never call `createHotSwap` are unaffected: the option hooks
+  the controller installs are transparent passthroughs.
+
+A runnable switchable example (counter + keyed subscription component,
+add/remove slot transitions, pending updates, cleanup log and a failing
+version with boundary recovery) lives in `demo/hot-swap.jsx` and is available
+on the **Hot Swap** route of the demo app. Tests:
+`test/browser/hot-swap.test.jsx`.
+
+---
+
 ## Sponsors
 
 Become a sponsor and get your logo on our README on GitHub with a link to your site. [[Become a sponsor](https://opencollective.com/preact#sponsor)]

@@ -27,6 +27,7 @@ import Contenteditable from './contenteditable';
 import { MobXDemo } from './mobx';
 import Zustand from './zustand';
 import ReduxToolkit from './redux-toolkit';
+import HotSwapDemo from './hot-swap';
 
 let isBenchmark = /(\/spiral|\/pythagoras|[#&]bench)/g.test(
 	window.location.href
@@ -143,6 +144,9 @@ class App extends Component {
 						<Link href="/redux-toolkit" activeClassName="active">
 							redux-toolkit
 						</Link>
+						<Link href="/hot-swap" activeClassName="active">
+							Hot Swap
+						</Link>
 					</nav>
 				</header>
 				<main>
@@ -175,6 +179,7 @@ class App extends Component {
 						<Contenteditable path="/contenteditable" />
 						<Zustand path="/zustand" />
 						<ReduxToolkit path="/redux-toolkit" />
+						<HotSwapDemo path="/hot-swap" />
 					</Router>
 				</main>
 			</div>

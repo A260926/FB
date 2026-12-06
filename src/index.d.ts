@@ -360,3 +360,8 @@ export interface Context<T> extends preact.Provider<T> {
 export interface PreactContext<T> extends Context<T> {}
 
 export function createContext<T>(defaultValue: T): Context<T>;
+
+//
+// Explicit opt-in hot component replacement (stable hook-slot mapping)
+// -----------------------------------
+export * from './hot-swap';
