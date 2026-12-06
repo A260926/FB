@@ -157,6 +157,35 @@ server.Emit("some:event", dataForClient, func (so socketio.Socket, data string) 
 })
 ```
 
+##### Context-aware ACK waits: EmitWithAck
+
+Besides the callback style above, a server namespace connection can wait for
+the client acknowledgement with a `context.Context`:
+
+```go
+// Called from a goroutine other than the connection's read-loop handler.
+args, err := ns.EmitWithAck(ctx, "some:event", dataForClient)
+if err != nil {
+	// ctx canceled/deadline, ack timeout, write failure, namespace
+	// disconnect or underlying connection close.
+	log.Println("ack failed:", err)
+	return
+}
+// args are the decoded acknowledgement arguments; binary attachments are
+// returned as *parser.Buffer after every binary frame has been collected.
+log.Println("Client ACK with data:", args)
+```
+
+`EmitWithAck` removes its pending request exactly once when the ACK arrives or
+the wait is terminated. A namespace disconnect or a reconnect to the same
+namespace invalidates the previous generation's pending requests and wire ids
+are allocated from a connection-global monotonic counter, so a late ACK from
+an old generation can never reach a new request. Unknown or duplicate ACK ids
+are ignored. The runnable, in-memory demonstration is
+`ExampleNamespace_EmitWithAck` in the root package tests (two namespaces
+issuing requests concurrently; one is cancelled while the other receives its
+full result and all pending counts return to zero).
+
 ##### Broadcast to All connected Client
 * Server-side
 

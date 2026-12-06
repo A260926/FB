@@ -194,6 +194,7 @@ func (c *Client) clientWrite() {
 		case pkg := <-c.conn.writeChan:
 			if err := c.conn.encoder.Encode(pkg.Header, pkg.Data); err != nil {
 				c.conn.onError(pkg.Header.Namespace, err)
+				c.conn.failAckWrite(pkg.Header, err)
 			}
 		}
 	}

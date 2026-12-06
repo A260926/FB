@@ -1,12 +1,15 @@
 package socketio
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"reflect"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/googollee/go-socket.io/engineio"
 	"github.com/googollee/go-socket.io/parser"
@@ -28,7 +31,9 @@ type Conn interface {
 type conn struct {
 	engineio.Conn
 
-	id         uint64
+	id    uint64
+	nsGen uint64
+
 	handlers   *namespaceHandlers
 	namespaces *namespaces
 
@@ -40,6 +45,12 @@ type conn struct {
 	quitChan  chan struct{}
 
 	closeOnce sync.Once
+
+	// ackClock/ackTimeout drive the wait timer of EmitWithAck. Tests inject
+	// a controllable clock and a short timeout; production uses the real
+	// clock and defaultAckTimeout.
+	ackClock   ackClock
+	ackTimeout time.Duration
 }
 
 func newConn(engineConn engineio.Conn, handlers *namespaceHandlers) *conn {
@@ -52,6 +63,8 @@ func newConn(engineConn engineio.Conn, handlers *namespaceHandlers) *conn {
 		quitChan:   make(chan struct{}),
 		handlers:   handlers,
 		namespaces: newNamespaces(),
+		ackClock:   realAckClock{},
+		ackTimeout: defaultAckTimeout,
 	}
 }
 
@@ -59,12 +72,15 @@ func (c *conn) Close() error {
 	var err error
 
 	c.closeOnce.Do(func() {
-		// for each namespace, leave all rooms, and call the disconnect handler.
+		// for each namespace, leave all rooms, call the disconnect handler,
+		// and fail every outstanding context acknowledgement of that
+		// namespace generation.
 		c.namespaces.Range(func(ns string, nc *namespaceConn) {
 			if nh, _ := c.handlers.Get(ns); nh != nil && nh.onDisconnect != nil {
 				nh.onDisconnect(nc, clientDisconnectMsg)
 			}
 			nc.LeaveAll()
+			nc.acks.failAll(ErrConnectionClosed)
 		})
 		err = c.Conn.Close()
 
@@ -72,6 +88,13 @@ func (c *conn) Close() error {
 	})
 
 	return err
+}
+
+// nextNamespaceGeneration returns a monotonic generation number for a
+// namespace connection created on this underlying connection. It never
+// resets, so a reconnect to the same namespace gets a fresh generation.
+func (c *conn) nextNamespaceGeneration() uint64 {
+	return atomic.AddUint64(&c.nsGen, 1)
 }
 
 func (c *conn) connect() error {
@@ -106,10 +129,28 @@ func (c *conn) connect() error {
 	return nil
 }
 
+// nextID returns a connection-global monotonic packet/ack id. It is atomic so
+// Emit/EmitWithAck may be called concurrently from different namespace
+// connections sharing the same underlying connection.
 func (c *conn) nextID() uint64 {
-	c.id++
+	return atomic.AddUint64(&c.id, 1)
+}
 
-	return c.id
+// failAckWrite settles the EmitWithAck promise attached to a packet whose
+// encoding or transport write failed. It is a no-op when the packet is not an
+// acknowledgement request or the promise was already settled by an ACK,
+// cancellation, timeout or lifecycle cleanup.
+func (c *conn) failAckWrite(header parser.Header, writeErr error) {
+	if !header.NeedAck || header.ID == 0 {
+		return
+	}
+
+	nc, ok := c.namespaces.Get(header.Namespace)
+	if !ok || nc.acks == nil {
+		return
+	}
+
+	nc.acks.cancel(header.ID, fmt.Errorf("%w: %v", ErrAckWrite, writeErr))
 }
 
 func (c *conn) write(header parser.Header, args ...reflect.Value) {

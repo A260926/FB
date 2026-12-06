@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/ioutil"
 	"reflect"
@@ -381,4 +382,141 @@ func (d *Decoder) detachBuffer(v reflect.Value, buffers []Buffer) error {
 	}
 
 	return nil
+}
+
+// DecodeArgsGeneric decodes the current packet body into generic values without
+// a user-provided function signature. It returns the decoded arguments as a
+// []interface{}.
+//
+// Every binary attachment announced by the packet header is read from the
+// transport and attached as *Buffer at its placeholder position before any
+// result is returned. If an attachment frame is missing or has the wrong type,
+// the method returns an error and no partially decoded argument slice is
+// handed to the caller.
+func (d *Decoder) DecodeArgsGeneric() ([]interface{}, error) {
+	r := d.packetReader.(io.Reader)
+	if d.isEvent {
+		// readEvent consumed the event name together with the separating
+		// comma; re-add the opening bracket so the remaining argument list
+		// parses as a JSON array.
+		r = io.MultiReader(strings.NewReader("["), r)
+	}
+
+	var rawArgs []json.RawMessage
+	if err := json.NewDecoder(r).Decode(&rawArgs); err != nil {
+		if err == io.EOF {
+			// Packet without a JSON body (e.g. an ack with no arguments).
+			rawArgs = nil
+		} else {
+			_ = d.DiscardLast()
+			return nil, err
+		}
+	}
+
+	// The text frame is fully consumed; release it before reading binary
+	// frames, mirroring DecodeArgs.
+	_ = d.DiscardLast()
+
+	buffers := make([]Buffer, d.bufferCount)
+	for i := range buffers {
+		ft, fr, err := d.r.NextReader()
+		if err != nil {
+			return nil, err
+		}
+
+		buffers[i].Data, err = d.readBuffer(ft, fr)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	args := make([]interface{}, 0, len(rawArgs))
+	for _, raw := range rawArgs {
+		arg, err := decodeGenericArg(raw, buffers)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, arg)
+	}
+
+	return args, nil
+}
+
+func decodeGenericArg(raw json.RawMessage, buffers []Buffer) (interface{}, error) {
+	var v interface{}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+
+	return attachGenericBuffers(v, buffers)
+}
+
+// attachGenericBuffers replaces socket.io binary placeholders with the
+// collected Buffer values. It walks nested objects and arrays so attachments
+// inside structs represented as maps are resolved as well.
+func attachGenericBuffers(v interface{}, buffers []Buffer) (interface{}, error) {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		if num, ok := placeholderBufferNum(t); ok {
+			if int(num) >= len(buffers) {
+				return nil, fmt.Errorf("%w: index %d, have %d", errInvalidBufferIndex, num, len(buffers))
+			}
+
+			b := buffers[num]
+			return &b, nil
+		}
+
+		if t["type"] == bufferTypeName {
+			if data, ok := t["data"].([]interface{}); ok {
+				out := make([]byte, len(data))
+				for i, d := range data {
+					n, ok := d.(float64)
+					if !ok || n < 0 || n > 255 || n != float64(byte(n)) {
+						return nil, fmt.Errorf("invalid Buffer byte value: %v", d)
+					}
+					out[i] = byte(n)
+				}
+
+				return &Buffer{Data: out}, nil
+			}
+		}
+
+		for key, elem := range t {
+			nv, err := attachGenericBuffers(elem, buffers)
+			if err != nil {
+				return nil, err
+			}
+			t[key] = nv
+		}
+
+		return t, nil
+
+	case []interface{}:
+		for i, elem := range t {
+			nv, err := attachGenericBuffers(elem, buffers)
+			if err != nil {
+				return nil, err
+			}
+			t[i] = nv
+		}
+
+		return t, nil
+
+	default:
+		return v, nil
+	}
+}
+
+func placeholderBufferNum(m map[string]interface{}) (uint64, bool) {
+	placeholder, ok := m["_placeholder"].(bool)
+	if !ok || !placeholder {
+		return 0, false
+	}
+
+	num, ok := m["num"].(float64)
+	if !ok || num < 0 || num != float64(uint64(num)) {
+		return 0, false
+	}
+
+	return uint64(num), true
 }

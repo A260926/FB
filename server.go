@@ -283,6 +283,9 @@ func (s *Server) serveWrite(c *conn) {
 		case pkg := <-c.writeChan:
 			if err := c.encoder.Encode(pkg.Header, pkg.Data); err != nil {
 				c.onError(pkg.Header.Namespace, err)
+				// Settle any EmitWithAck waiter attached to this packet so it
+				// does not hang until timeout or connection close.
+				c.failAckWrite(pkg.Header, err)
 			}
 		}
 	}

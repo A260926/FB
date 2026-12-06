@@ -1,6 +1,7 @@
 package socketio
 
 import (
+	"fmt"
 	"log"
 
 	"github.com/googollee/go-socket.io/logger"
@@ -12,10 +13,22 @@ var emtpyFH = newAckFunc(func() {})
 func ackPacketHandler(c *conn, header parser.Header) error {
 	nc, ok := c.namespaces.Get(header.Namespace)
 	if !ok {
+		// The namespace generation is gone (disconnected) or unknown. Still
+		// read and discard the body so the decoder stays aligned with the
+		// packet stream; no business callback is invoked.
 		_ = c.decoder.DiscardLast()
 		return nil
 	}
 
+	// Context-based EmitWithAck requests are tracked per namespace generation.
+	// The atomic take guarantees an ACK racing with timeout/cancellation is
+	// consumed exactly once.
+	if promise := nc.acks.take(header.ID); promise != nil {
+		return dispatchAckPromise(c, promise, header)
+	}
+
+	// Legacy callback-style acknowledgements keep the original lookup and
+	// invocation semantics.
 	defer nc.ack.Delete(header.ID)
 
 	rawFunc, ok := nc.ack.Load(header.ID)
@@ -46,6 +59,25 @@ func ackPacketHandler(c *conn, header parser.Header) error {
 		c.onError(header.Namespace, err)
 		return errHandleDispatch
 	}
+
+	return nil
+}
+
+// dispatchAckPromise fully decodes an EmitWithAck acknowledgement, including
+// all binary attachments, before settling the waiting promise. A decode
+// failure settles the promise with an error and is returned to the read loop
+// so the connection is closed (the packet stream is no longer aligned).
+func dispatchAckPromise(c *conn, promise *ackPromise, header parser.Header) error {
+	args, err := c.decoder.DecodeArgsGeneric()
+	if err != nil {
+		logger.Info("Error decoding EmitWithAck response", "namespace", header.Namespace, "id", header.ID, "err", err.Error())
+		promise.complete(nil, fmt.Errorf("%w: %v", ErrAckDecode, err))
+		c.onError(header.Namespace, err)
+
+		return errDecodeArgs
+	}
+
+	promise.complete(args, nil)
 
 	return nil
 }
@@ -137,6 +169,11 @@ func disconnectPacketHandler(c *conn, header parser.Header) error {
 
 	c.namespaces.Delete(header.Namespace)
 
+	// End every wait belonging to this namespace generation and drop its
+	// pending entries. A later reconnect creates a fresh namespaceConn with a
+	// fresh registry, so late ACKs from this generation cannot reach it.
+	conn.acks.failAll(ErrNamespaceDisconnected)
+
 	handler, ok := c.handlers.Get(header.Namespace)
 	if !ok {
 		return nil
@@ -204,6 +241,8 @@ func clientDisconnectPacketHandler(c *conn, header parser.Header) error {
 	conn.LeaveAll()
 
 	c.namespaces.Delete(header.Namespace)
+
+	conn.acks.failAll(ErrNamespaceDisconnected)
 
 	handler, ok := c.handlers.Get(header.Namespace)
 	if !ok {
