@@ -128,7 +128,24 @@ namespace SoLoud
 		mActiveVoiceCount = 0;
 		int i;
 		for (i = 0; i < VOICE_COUNT; i++)
+		{
 			mActiveVoice[i] = 0;
+			mVoicePlanFlag[i] = 0;
+		}
+		mBusVoiceQuotaCount = 0;
+		mBusVoiceQuotaNextOrder = 0;
+		mMixedVoiceCount = 0;
+		mTickOnlyVoiceCount = 0;
+		for (i = 0; i < BUS_VOICE_QUOTA_COUNT; i++)
+		{
+			mBusVoiceQuotaHandle[i] = 0;
+			mBusVoiceQuotaMin[i] = 0;
+			mBusVoiceQuotaPriority[i] = 0;
+			mBusVoiceQuotaOrder[i] = 0;
+			mBusVoiceQuotaMixed[i] = 0;
+			mBusVoiceQuotaTicked[i] = 0;
+			mBusVoiceQuotaSatisfied[i] = false;
+		}
 		for (i = 0; i < FILTERS_PER_STREAM; i++)
 		{
 			mFilter[i] = NULL;
@@ -1971,6 +1988,19 @@ namespace SoLoud
 
 		mActiveVoiceDirty = false;
 
+		// Drop quotas whose bus has stopped. Doing this here means a fully
+		// stale quota list immediately falls back to the legacy path in the
+		// same planning pass.
+		pruneBusVoiceQuotas_internal();
+
+		// Optional per-bus quotas take over the selection when configured.
+		// With no quotas the legacy path below is used unchanged.
+		if (mBusVoiceQuotaCount > 0)
+		{
+			calcBusQuotaActiveVoices_internal();
+			return;
+		}
+
 		// Populate
 		unsigned int i, candidates, mustlive;
 		candidates = 0;
@@ -1995,6 +2025,7 @@ namespace SoLoud
 		{
 			// everything is audible, early out
 			mActiveVoiceCount = candidates;
+			updatePlanReport_internal();
 			mapResampleBuffers_internal();
 			return;
 		}
@@ -2007,6 +2038,7 @@ namespace SoLoud
 			// ate all our active voice slots.
 			// This is a potentially an error situation, but we have no way to report
 			// error from here. And asserting could be bad, too.
+			updatePlanReport_internal();
 			return;
 		}
 
@@ -2049,6 +2081,7 @@ namespace SoLoud
 			len = stack[--pos];          
 		}	
 		// TODO: should the rest of the voices be flagged INAUDIBLE?
+		updatePlanReport_internal();
 		mapResampleBuffers_internal();
 	}
 

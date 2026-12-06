@@ -221,6 +221,15 @@ void Soloud_setLoopPoint(Soloud * aSoloud, unsigned int aVoiceHandle, double aLo
 void Soloud_setLooping(Soloud * aSoloud, unsigned int aVoiceHandle, int aLooping);
 void Soloud_setAutoStop(Soloud * aSoloud, unsigned int aVoiceHandle, int aAutoStop);
 int Soloud_setMaxActiveVoiceCount(Soloud * aSoloud, unsigned int aVoiceCount);
+int Soloud_setBusVoiceQuota(Soloud * aSoloud, unsigned int aBusHandle, unsigned int aMinVoices, unsigned int aPriority /* = 0 */);
+int Soloud_clearBusVoiceQuota(Soloud * aSoloud, unsigned int aBusHandle);
+unsigned int Soloud_getMixedVoiceCount(Soloud * aSoloud);
+unsigned int Soloud_getTickOnlyVoiceCount(Soloud * aSoloud);
+unsigned int Soloud_getBusRenderedVoiceCount(Soloud * aSoloud, unsigned int aBusHandle);
+unsigned int Soloud_getBusTickVoiceCount(Soloud * aSoloud, unsigned int aBusHandle);
+unsigned int Soloud_getBusVoiceQuotaRenderedCount(Soloud * aSoloud, unsigned int aBusHandle);
+unsigned int Soloud_getBusVoiceQuotaTickCount(Soloud * aSoloud, unsigned int aBusHandle);
+int Soloud_getBusVoiceQuotaSatisfied(Soloud * aSoloud, unsigned int aBusHandle);
 void Soloud_setInaudibleBehavior(Soloud * aSoloud, unsigned int aVoiceHandle, int aMustTick, int aKill);
 void Soloud_setGlobalVolume(Soloud * aSoloud, float aVolume);
 void Soloud_setPostClipScaler(Soloud * aSoloud, float aScaler);

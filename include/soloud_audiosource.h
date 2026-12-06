@@ -121,7 +121,10 @@ namespace SoLoud
 			// If inaudible, should still be ticked (default = pause)
 			INAUDIBLE_TICK = 128,
 			// Don't auto-stop sound
-			DISABLE_AUTOSTOP = 256
+			DISABLE_AUTOSTOP = 256,
+			// This audio instance is a BusInstance. Used by the voice planner
+			// to identify bus levels (and to validate quota bus handles).
+			BUS = 512
 		};
 		// Ctor
 		AudioSourceInstance();

@@ -88,6 +88,10 @@ freely, subject to the following restrictions:
 // Maximum number of concurrent voices (hard limit is 4095)
 #define VOICE_COUNT 1024
 
+	// Maximum number of simultaneously configured per-bus voice quotas.
+	// Kept as a fixed-size table so the mixer never has to allocate memory.
+	#define BUS_VOICE_QUOTA_COUNT 64
+
 // 1)mono, 2)stereo 4)quad 6)5.1 8)7.1
 #define MAX_CHANNELS 8
 
@@ -335,6 +339,59 @@ namespace SoLoud
 		void setAutoStop(handle aVoiceHandle, bool aAutoStop);
 		// Set current maximum active voice setting
 		result setMaxActiveVoiceCount(unsigned int aVoiceCount);
+
+		// Configure an optional minimum voice quota for a bus that is currently
+		// playing. aMinVoices is the number of the bus' direct child voices that
+		// must be kept renderable even when the regular volume-based selection
+		// would drop them. Each bus level from a child voice up to the root only
+		// consumes one active voice slot; bus instances required by a selected
+		// child are counted (and shared) automatically.
+		//
+		// If several quotas cannot all fit, the one with the highest aPriority
+		// wins. Equal priorities are resolved in the order the quotas were
+		// configured. Setting a quota with aMinVoices == 0 clears it.
+		//
+		// The handle must resolve to a live BusInstance. A quota is tied to the
+		// handle (including its play index), so a stopped bus' quota will not
+		// leak onto a later playback instance that happens to reuse the slot.
+		result setBusVoiceQuota(handle aBusHandle, unsigned int aMinVoices, unsigned int aPriority = 0);
+		// Remove a quota. Unknown/stale handles are accepted and ignored.
+		result clearBusVoiceQuota(handle aBusHandle);
+
+		// Aliases for the above.
+		result setBusQuota(handle aBusHandle, unsigned int aMinVoices, unsigned int aPriority = 0) { return setBusVoiceQuota(aBusHandle, aMinVoices, aPriority); }
+		result clearBusQuota(handle aBusHandle) { return clearBusVoiceQuota(aBusHandle); }
+		result setVoiceQuota(handle aBusHandle, unsigned int aMinVoices, unsigned int aPriority = 0) { return setBusVoiceQuota(aBusHandle, aMinVoices, aPriority); }
+		result clearVoiceQuota(handle aBusHandle) { return clearBusVoiceQuota(aBusHandle); }
+		result reserveBusVoices(handle aBusHandle, unsigned int aMinVoices, unsigned int aPriority = 0) { return setBusVoiceQuota(aBusHandle, aMinVoices, aPriority); }
+		result releaseBusVoices(handle aBusHandle) { return clearBusVoiceQuota(aBusHandle); }
+
+		// Number of voices that were actually sent through the mixer by the
+		// most recent active voice plan. This includes bus instances (which are
+		// needed to route the sound) but excludes sources that are only ticked.
+		unsigned int getMixedVoiceCount();
+		// Number of inaudible sources that were ticked along (must-tick) by the
+		// most recent plan. These do not count as mixed output.
+		unsigned int getTickOnlyVoiceCount();
+		// Aliases.
+		unsigned int getRenderedVoiceCount() { return getMixedVoiceCount(); }
+		unsigned int getTickVoiceCount() { return getTickOnlyVoiceCount(); }
+
+		// Report the number of direct child voices of a bus that were actually
+		// mixed / ticked by the most recent plan. The handle has to be a live
+		// BusInstance handle; stale handles report zero.
+		unsigned int getBusRenderedVoiceCount(handle aBusHandle);
+		unsigned int getBusTickVoiceCount(handle aBusHandle);
+		// Same information for a configured quota, plus whether its minimum was
+		// met by the most recent plan.
+		unsigned int getBusVoiceQuotaRenderedCount(handle aBusHandle);
+		unsigned int getBusVoiceQuotaTickCount(handle aBusHandle);
+		bool getBusVoiceQuotaSatisfied(handle aBusHandle);
+		// Aliases.
+		unsigned int getBusQuotaVoiceCount(handle aBusHandle) { return getBusVoiceQuotaRenderedCount(aBusHandle); }
+		unsigned int getBusQuotaTickCount(handle aBusHandle) { return getBusVoiceQuotaTickCount(aBusHandle); }
+		bool getBusQuotaSatisfied(handle aBusHandle) { return getBusVoiceQuotaSatisfied(aBusHandle); }
+
 		// Set behavior for inaudible sounds
 		void setInaudibleBehavior(handle aVoiceHandle, bool aMustTick, bool aKill);
 		// Set the global volume
@@ -464,6 +521,10 @@ namespace SoLoud
 
 		// Update list of active voices
 		void calcActiveVoices_internal();
+		// Update list of active voices using the configured per-bus quotas.
+		void calcBusQuotaActiveVoices_internal();
+		// Recompute the mixed/tick-only plan report from the active voice list.
+		void updatePlanReport_internal();
 		// Map resample buffers to active voices
 		void mapResampleBuffers_internal();
 		// Perform mixing for a specific bus
@@ -589,6 +650,38 @@ namespace SoLoud
 		unsigned int mActiveVoiceCount;
 		// Active voices list needs to be recalculated
 		bool mActiveVoiceDirty;
+
+		// Per-bus voice quotas. Fixed-size storage; no per-frame allocation.
+		handle mBusVoiceQuotaHandle[BUS_VOICE_QUOTA_COUNT];
+		unsigned int mBusVoiceQuotaMin[BUS_VOICE_QUOTA_COUNT];
+		unsigned int mBusVoiceQuotaPriority[BUS_VOICE_QUOTA_COUNT];
+		// Configure order; used to make equal-priority conflicts stable.
+		unsigned int mBusVoiceQuotaOrder[BUS_VOICE_QUOTA_COUNT];
+		// Scratch results of the latest plan, per configured quota.
+		unsigned int mBusVoiceQuotaMixed[BUS_VOICE_QUOTA_COUNT];
+		unsigned int mBusVoiceQuotaTicked[BUS_VOICE_QUOTA_COUNT];
+		bool mBusVoiceQuotaSatisfied[BUS_VOICE_QUOTA_COUNT];
+		unsigned int mBusVoiceQuotaCount;
+		unsigned int mBusVoiceQuotaNextOrder;
+
+		// Plan report: voices actually sent through the mixer and voices that
+		// were only ticked because they are inaudible (must-tick).
+		unsigned int mMixedVoiceCount;
+		unsigned int mTickOnlyVoiceCount;
+		// Scratch map from voice index to plan flags, filled by the planner.
+		unsigned int mVoicePlanFlag[VOICE_COUNT];
+		// Planner scratch lists; fixed-size so the mix path never allocates.
+		unsigned int mPlanBusList[VOICE_COUNT];
+		unsigned int mPlanMustTickList[VOICE_COUNT];
+		unsigned int mPlanAudibleList[VOICE_COUNT];
+		bool mPlanBusNeeded[VOICE_COUNT];
+		unsigned int mPlanQuotaOrder[BUS_VOICE_QUOTA_COUNT];
+
+		// Internal: find a configured quota for a live bus handle. Returns -1.
+		int findBusVoiceQuota_internal(handle aBusHandle) const;
+		// Internal: drop quotas whose bus handle no longer resolves to a live
+		// BusInstance (e.g. the bus was stopped and its handle went stale).
+		void pruneBusVoiceQuotas_internal();
 	};
 };
 
