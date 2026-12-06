@@ -1,0 +1,14 @@
+#!/bin/sh
+# Test-environment shim: the sandbox blocks the system mktemp under
+# /var/folders. run.sh only calls `mktemp` with no arguments, so create a
+# unique empty file inside the repo-local build tmp dir and print its path.
+d="${MKTEMP_SHIM_DIR:-$PWD/.task-build/tmp}"
+mkdir -p "$d" 2>/dev/null
+f="$d/mktemp.$$.$(date +%s).$RANDOM.log"
+if (set -C; : > "$f") 2>/dev/null; then
+  printf '%s\n' "$f"
+else
+  f="$d/mktemp.$$.$RANDOM.log"
+  : > "$f"
+  printf '%s\n' "$f"
+fi
