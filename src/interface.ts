@@ -128,6 +128,12 @@ export interface FieldError {
   name: InternalNamePath;
   errors: string[];
   warnings: string[];
+  /**
+   * @internal The field entity that produced the result. Used to route
+   * validation results by identity when list rows are reordered or
+   * removed/recreated. Not part of the public payload.
+   */
+  entity?: FieldEntity;
 }
 
 export interface RuleError {

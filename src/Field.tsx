@@ -32,8 +32,7 @@ const EMPTY_ERRORS: any[] = [];
 const EMPTY_WARNINGS: any[] = [];
 
 export type ShouldUpdate<Values = any> =
-  | boolean
-  | ((prevValues: Values, nextValues: Values, info: { source?: string }) => boolean);
+  boolean | ((prevValues: Values, nextValues: Values, info: { source?: string }) => boolean);
 
 function requireUpdate(
   shouldUpdate: ShouldUpdate,
@@ -93,13 +92,22 @@ export interface InternalFieldProps<Values = any> {
   /** @private Passed by Form.List props. Do not use since it will break by path check. */
   isList?: boolean;
 
+  /**
+   * @private Whether this field is a row of a `Form.List` running with
+   * `getRowKey`. Its meta is bound to the row identity and must survive
+   * whole-list external replacement / reorder.
+   */
+  listKeyed?: boolean;
+
   /** @private Pass context as prop instead of context api
    *  since class component can not get context in constructor */
   fieldContext?: InternalFormInstance;
 }
 
-export interface FieldProps<Values = any>
-  extends Omit<InternalFieldProps<Values>, 'name' | 'fieldContext'> {
+export interface FieldProps<Values = any> extends Omit<
+  InternalFieldProps<Values>,
+  'name' | 'fieldContext'
+> {
   name?: NamePath<Values>;
 }
 
@@ -253,10 +261,18 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
 
     const namePathMatch = namePathList && containsNamePath(namePathList, namePath);
 
-    // `setFieldsValue` is a quick access to update related status
+    // `setFieldsValue` is a quick access to update related status.
+    // For rows of a keyed Form.List, an external whole-list replacement may
+    // reorder identities: this instance still reports its old index path at
+    // notification time and will move to the new path on the next render.
+    // Its touched / error / validating state belongs to the row identity, so
+    // do not reset it here; reconciliation by stable `field.key` carries the
+    // state to the new path.
+    const isKeyedListRow = this.props.listKeyed && this.props.isListField && !this.props.isList;
     if (
       info.type === 'valueUpdate' &&
       info.source === 'external' &&
+      !isKeyedListRow &&
       !isEqual(prevValue, curValue)
     ) {
       this.touched = true;
@@ -445,6 +461,13 @@ class Field extends React.PureComponent<InternalFieldProps, FieldState> implemen
         .then((ruleErrors: RuleError[] = EMPTY_ERRORS) => {
           if (this.validatePromise === rootPromise) {
             this.validatePromise = null;
+
+            // The field (and its row identity) has been removed. Late results
+            // must not be applied to the unmounted instance; a recreated row
+            // with the same business key mounts a brand new Field entity.
+            if (!this.mounted) {
+              return;
+            }
 
             // Get errors & warnings
             const nextErrors: string[] = [];
@@ -715,6 +738,7 @@ function WrapperField<Values = any>({ name, ...restProps }: FieldProps<Values>) 
       key={key}
       name={namePath}
       isListField={isMergedListField}
+      listKeyed={!!listContext?.keyed}
       {...restProps}
       fieldContext={fieldContext}
     />

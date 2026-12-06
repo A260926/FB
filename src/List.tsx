@@ -11,6 +11,7 @@ import type {
 import FieldContext from './FieldContext';
 import Field from './Field';
 import { move, getNamePath } from './utils/valueUtil';
+import { resolveRowIdentities, type RowIdentity, type RowKey } from './utils/rowKeyUtil';
 import type { ListContextProps } from './ListContext';
 import ListContext from './ListContext';
 
@@ -18,6 +19,11 @@ export interface ListField {
   name: number;
   key: number;
   isListField: boolean;
+  /**
+   * The business identity returned by `getRowKey` when keyed mode is enabled.
+   * `key` stays the stable React key managed by the List.
+   */
+  rowKey?: RowKey;
 }
 
 export interface ListOperations {
@@ -33,8 +39,34 @@ export interface ListProps<Values = any> {
   initialValue?: any[];
   children?: (fields: ListField[], operations: ListOperations, meta: Meta) => React.ReactNode;
 
+  /**
+   * Provide a stable business identity for each row from its value, e.g.
+   * `row => row.id`. The returned key must be a `string` or a finite
+   * `number` and unique within the same List (keys are distinguished by
+   * type, so `'1'` and `1` are different rows).
+   *
+   * When enabled, rows sharing the same identity reuse the same field key,
+   * component instance and field meta (touched / errors / warnings /
+   * validating) across `add`, `remove`, `move` and external value replacement
+   * (`setFieldValue` / `setFieldsValue`). `name` always remains the current
+   * numeric index. When omitted, List keeps its original positional key
+   * behavior.
+   */
+  getRowKey?: (value: StoreValue) => RowKey;
+
   /** @private Passed by Form.List props. Do not use since it will break by path check. */
   isListField?: boolean;
+}
+
+interface KeyManager {
+  /** Legacy mode: stable numeric keys aligned with row positions. */
+  keys: number[];
+  id: number;
+  /** Keyed mode: type-discriminated identity token -> stable numeric React key. */
+  rowKeyMap: Map<string, number>;
+  rowId: number;
+  /** Latest resolved identities, indexed by current row position. */
+  rowIdentities: RowIdentity[] | null;
 }
 
 function List<Values = any>({
@@ -43,11 +75,22 @@ function List<Values = any>({
   children,
   rules,
   validateTrigger,
+  getRowKey,
   isListField,
 }: ListProps<Values>) {
   const context = React.useContext(FieldContext);
   const wrapperListContext = React.useContext(ListContext);
-  const keyRef = React.useRef({ keys: [], id: 0 });
+  const keyRef = React.useRef<KeyManager>(null as unknown as KeyManager);
+
+  if (!keyRef.current) {
+    keyRef.current = {
+      keys: [],
+      id: 0,
+      rowKeyMap: new Map<string, number>(),
+      rowId: 0,
+      rowIdentities: null,
+    };
+  }
 
   const keyManager = keyRef.current;
 
@@ -64,13 +107,24 @@ function List<Values = any>({
   // List context
   const listContext = React.useMemo<ListContextProps>(
     () => ({
+      keyed: !!getRowKey,
       getKey: (namePath: InternalNamePath) => {
         const len = prefixName.length;
-        const pathName = namePath[len];
+        const pathName = namePath[len] as number;
+
+        // Keyed mode: resolve the stable key through the row identity at
+        // the given current position.
+        if (getRowKey && keyManager.rowIdentities) {
+          const identity = keyManager.rowIdentities[pathName];
+          if (identity) {
+            return [keyManager.rowKeyMap.get(identity.token) ?? pathName, namePath.slice(len + 1)];
+          }
+        }
+
         return [keyManager.keys[pathName], namePath.slice(len + 1)];
       },
     }),
-    [keyManager, prefixName],
+    [keyManager, prefixName, getRowKey],
   );
 
   // User should not pass `children` as other type.
@@ -178,8 +232,46 @@ function List<Values = any>({
               }
             }
 
+            const rowValues = listValue as StoreValue[];
+
+            // Keyed mode derives every row key from its business identity on
+            // every render, so add/remove/move and external replacement all
+            // converge on the same identity -> stable key mapping.
+            let rowIdentities: RowIdentity[] | null = null;
+            if (getRowKey) {
+              rowIdentities = resolveRowIdentities(rowValues, getRowKey, prefixName);
+              keyManager.rowIdentities = rowIdentities;
+
+              // Release identities that no longer exist in this list.
+              const currentTokens = new Set(rowIdentities.map(identity => identity.token));
+              keyManager.rowKeyMap.forEach((_stableKey, token) => {
+                if (!currentTokens.has(token)) {
+                  keyManager.rowKeyMap.delete(token);
+                }
+              });
+            } else {
+              keyManager.rowIdentities = null;
+            }
+
             return children(
-              (listValue as StoreValue[]).map((__, index): ListField => {
+              rowValues.map((rowValue, index): ListField => {
+                if (getRowKey && rowIdentities) {
+                  const identity = rowIdentities[index];
+                  let rowKey = keyManager.rowKeyMap.get(identity.token);
+                  if (rowKey === undefined) {
+                    rowKey = keyManager.rowId;
+                    keyManager.rowId += 1;
+                    keyManager.rowKeyMap.set(identity.token, rowKey);
+                  }
+
+                  return {
+                    name: index,
+                    key: rowKey,
+                    isListField: true,
+                    rowKey: identity.raw,
+                  };
+                }
+
                 let key = keyManager.keys[index];
                 if (key === undefined) {
                   keyManager.keys[index] = keyManager.id;

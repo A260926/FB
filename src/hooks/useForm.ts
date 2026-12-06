@@ -867,17 +867,48 @@ export class FormStore {
       const fields = this.getFields();
 
       /**
-       * Fill errors since `fields` may be replaced by controlled fields
+       * Fill errors since `fields` may be replaced by controlled fields.
+       *
+       * Results are routed back to the exact field entity that ran the
+       * validation. For keyed Form.List rows the entity instance follows the
+       * business identity across reorder and remove/recreate, while its name
+       * path changes to the current index. Matching only by the path captured
+       * when validation started would attach a stale row's result to another
+       * row (e.g. swap indices or delete + recreate the same key).
        */
       if (filedErrors) {
-        const cache = new NameMap<string[]>();
-        filedErrors.forEach(({ name, errors }) => {
-          cache.set(name, errors);
+        const entityMap = this.getFieldsMap(true);
+        const resultByEntity = new Map<FieldEntity, FieldError>();
+        const resultByPath = new NameMap<FieldError>();
+
+        filedErrors.forEach(result => {
+          if (result.entity) {
+            resultByEntity.set(result.entity, result);
+          }
+          resultByPath.set(result.name, result);
         });
 
         fields.forEach(field => {
-          // eslint-disable-next-line no-param-reassign
-          field.errors = cache.get(field.name) || field.errors;
+          const fieldNamePath = field.name as InternalNamePath;
+          const entity = entityMap.get(fieldNamePath);
+          const entityResult = entity ? resultByEntity.get(entity) : undefined;
+          const pathResult = resultByPath.get(fieldNamePath);
+
+          // A path-indexed result is only trustworthy when it belongs to the
+          // entity currently registered at that path (or carries no entity,
+          // which keeps the legacy behavior for external callers).
+          const matchedResult =
+            entityResult ||
+            (pathResult && (!pathResult.entity || pathResult.entity === entity)
+              ? pathResult
+              : undefined);
+
+          if (matchedResult) {
+            // eslint-disable-next-line no-param-reassign
+            field.errors = matchedResult.errors;
+            // eslint-disable-next-line no-param-reassign
+            field.warnings = matchedResult.warnings;
+          }
         });
       }
 
@@ -959,10 +990,18 @@ export class FormStore {
           ...options,
         });
 
-        // Wrap promise with field
+        // Wrap promise with field. Keep the entity reference and resolve the
+        // name path at settlement time: a keyed List row may have moved to a
+        // new index while validation was in flight, and results must land on
+        // the identity's current path rather than the captured old index.
         promiseList.push(
           promise
-            .then<any, RuleError>(() => ({ name: fieldNamePath, errors: [], warnings: [] }))
+            .then<any, RuleError>(() => ({
+              entity: field,
+              name: field.getNamePath(),
+              errors: [],
+              warnings: [],
+            }))
             .catch((ruleErrors: RuleError[]) => {
               const mergedErrors: string[] = [];
               const mergedWarnings: string[] = [];
@@ -975,19 +1014,18 @@ export class FormStore {
                 }
               });
 
-              if (mergedErrors.length) {
-                return Promise.reject({
-                  name: fieldNamePath,
-                  errors: mergedErrors,
-                  warnings: mergedWarnings,
-                });
-              }
-
-              return {
-                name: fieldNamePath,
+              const result: FieldError = {
+                entity: field,
+                name: field.getNamePath(),
                 errors: mergedErrors,
                 warnings: mergedWarnings,
               };
+
+              if (mergedErrors.length) {
+                return Promise.reject(result);
+              }
+
+              return result;
             }),
         );
       }
@@ -1014,13 +1052,13 @@ export class FormStore {
         }
         return Promise.reject<string[]>([]);
       })
-      .catch((results: { name: InternalNamePath; errors: string[] }[]) => {
+      .catch((results: FieldError[]) => {
         const errorList = results.filter(result => result && result.errors.length);
         const errorMessage = errorList[0]?.errors?.[0];
         return Promise.reject({
           message: errorMessage,
           values: this.getFieldsValue(namePathList),
-          errorFields: errorList,
+          errorFields: errorList.map(({ name, errors, warnings }) => ({ name, errors, warnings })),
           outOfDate: this.lastValidatePromise !== summaryPromise,
         });
       });
