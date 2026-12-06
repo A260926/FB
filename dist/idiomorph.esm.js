@@ -2,7 +2,6 @@
  * @typedef {object} ConfigHead
  *
  * @property {'merge' | 'append' | 'morph' | 'none'} [style]
- * @property {boolean} [block]
  * @property {function(Element): boolean} [shouldPreserve]
  * @property {function(Element): boolean} [shouldReAppend]
  * @property {function(Element): boolean} [shouldRemove]
@@ -22,12 +21,39 @@
  */
 
 /**
+ * @typedef {object} IslandConfig
+ *
+ * @property {string} id - The stable identifier (the element's `id` attribute) of a
+ * persistent island root. The old island node and its entire subtree are preserved by
+ * identity and relocated to the position declared by the response.
+ */
+
+/**
+ * One entry of the explicit persistent-island configuration: either a stable island
+ * id string or an {@link IslandConfig} object.
+ *
+ * @typedef {string | IslandConfig} IslandOption
+ */
+
+/**
+ * @typedef {object} IslandPlanEntry
+ *
+ * @property {string} id
+ * @property {Element | null} oldElt
+ * @property {Element | null} newElt
+ */
+
+/**
  * @typedef {object} Config
  *
  * @property {'outerHTML' | 'innerHTML'} [morphStyle]
  * @property {boolean} [ignoreActive]
  * @property {boolean} [ignoreActiveValue]
  * @property {boolean} [restoreFocus]
+ * @property {Array<IslandOption> | IslandOption} [islands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslandIds]
+ * @property {Array<IslandOption> | IslandOption} [islandIds]
  * @property {ConfigCallbacks} [callbacks]
  * @property {ConfigHead} [head]
  */
@@ -42,7 +68,6 @@
  * @typedef {object} ConfigHeadInternal
  *
  * @property {'merge' | 'append' | 'morph' | 'none'} style
- * @property {boolean} [block]
  * @property {(function(Element): boolean) | NoOp} shouldPreserve
  * @property {(function(Element): boolean) | NoOp} shouldReAppend
  * @property {(function(Element): boolean) | NoOp} shouldRemove
@@ -68,6 +93,10 @@
  * @property {boolean} [ignoreActive]
  * @property {boolean} [ignoreActiveValue]
  * @property {boolean} [restoreFocus]
+ * @property {Array<IslandOption> | IslandOption} [islands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslandIds]
+ * @property {Array<IslandOption> | IslandOption} [islandIds]
  * @property {ConfigCallbacksInternal} callbacks
  * @property {ConfigHeadInternal} head
  */
@@ -90,7 +119,7 @@
  * @param {Node} oldNode
  * @param {Node | HTMLCollection | Node[] | string | null} newContent
  * @param {Config} [config]
- * @returns {Promise<Node[]> | Node[]}
+ * @returns {Node[]}
  */
 
 // base IIFE to define idiomorph
@@ -114,6 +143,8 @@ var Idiomorph = (function () {
    * @property {ConfigInternal['restoreFocus']} restoreFocus
    * @property {Map<Node, Set<string>>} idMap
    * @property {Set<string>} persistentIds
+   * @property {Set<string>} islandIds
+   * @property {Map<string, IslandPlanEntry>} islands
    * @property {ConfigInternal['callbacks']} callbacks
    * @property {ConfigInternal['head']} head
    * @property {HTMLDivElement} pantry
@@ -125,6 +156,209 @@ var Idiomorph = (function () {
   //=============================================================================
 
   const noOp = () => {};
+
+  /**
+   * Thrown before any DOM mutation when a response declares persistent islands in a
+   * shape that cannot be applied while preserving every island node by identity:
+   * a duplicated island id, a parent island inverted into its own child island, or
+   * two formerly independent islands merged into a nested pair. The old DOM is left
+   * exactly as it was.
+   */
+  class PersistentIslandError extends Error {
+    /**
+     * @param {string} message
+     * @param {{ code?: string, islandId?: string, violations?: Array<{code: string, islandId?: string, message: string}> }} [details]
+     */
+    constructor(message, details = {}) {
+      super(message);
+      this.name = "PersistentIslandError";
+      this.code = details.code || "PERSISTENT_ISLAND_INVALID";
+      if (details.islandId != null) this.islandId = details.islandId;
+      this.violations = details.violations || [];
+    }
+  }
+
+  /**
+   * Normalizes the explicit persistent-island configuration (the primary `islands`
+   * option plus the `persistentIslands` / `persistentIslandIds` aliases) into a
+   * deduplicated set of stable island ids. Entries may be id strings or
+   * `{ id: "..." }` objects.
+   *
+   * @param {{
+   *   islands?: Array<IslandOption> | IslandOption | { ids?: Array<string> };
+   *   island?: Array<IslandOption> | IslandOption;
+   *   persistentIslands?: Array<IslandOption> | IslandOption;
+   *   persistentIslandIds?: Array<IslandOption> | IslandOption;
+   *   islandIds?: Array<IslandOption> | IslandOption;
+   * }} config
+   * @returns {Set<string>}
+   */
+  function normalizeIslandIds(config) {
+    const raw =
+      config.islands ??
+      config.island ??
+      config.persistentIslands ??
+      config.persistentIslandIds ??
+      config.islandIds;
+    /** @type {Set<string>} */
+    const islandIds = new Set();
+    if (raw == null) return islandIds;
+    // Also accept a single `{ ids: ["a", "b"] }` container.
+    if (
+      !Array.isArray(raw) &&
+      typeof raw === "object" &&
+      Array.isArray(/** @type {{ ids?: unknown }} */ (raw).ids)
+    ) {
+      for (const id of /** @type {Array<string>} */ (
+        /** @type {{ ids: Array<string> }} */ (raw).ids
+      )) {
+        if (typeof id === "string" && id) islandIds.add(id);
+      }
+      return islandIds;
+    }
+    const entries = Array.isArray(raw) ? raw : [raw];
+    for (const entry of entries) {
+      if (typeof entry === "string") {
+        if (entry) islandIds.add(entry);
+      } else if (entry != null && typeof entry === "object") {
+        const id = /** @type {IslandConfig} */ (entry).id;
+        if (typeof id === "string" && id) islandIds.add(id);
+      }
+    }
+    return islandIds;
+  }
+
+  /**
+   * Finds every element in `root` carrying the given id, including the root itself
+   * when its own `id` attribute matches.
+   *
+   * @param {Node} root
+   * @param {string} id
+   * @returns {Element[]}
+   */
+  function findIslandElements(root, id) {
+    /** @type {Element[]} */
+    const found = [];
+    const rootElt = /** @type {Partial<Element>} */ (root);
+    if (rootElt.getAttribute?.("id") === id) {
+      found.push(/** @type {Element} */ (root));
+    }
+    if (rootElt.querySelectorAll) {
+      const selector = `[id="${CSS.escape(id)}"]`;
+      for (const elt of rootElt.querySelectorAll(selector)) {
+        found.push(elt);
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Reports the containment relationship between two distinct island root elements.
+   *
+   * @param {Element} a
+   * @param {Element} b
+   * @returns {"a-ancestor-of-b" | "b-ancestor-of-a" | "disjoint"}
+   */
+  function islandContainment(a, b) {
+    if (a.contains(b)) return "a-ancestor-of-b";
+    if (b.contains(a)) return "b-ancestor-of-a";
+    return "disjoint";
+  }
+
+  /**
+   * Inspects the whole old and target trees for the configured islands and builds the
+   * relocation plan. Every structural rule is checked up front so that an invalid
+   * response is rejected atomically, before the morph mutates anything.
+   *
+   * The allowed island forest is the same containment forest as the current DOM:
+   * nested islands stay nested in the same direction (only the outermost island is
+   * moved as a unit), while duplicate declarations, nesting inversions (a parent
+   * island moved inside its own child island) and new nesting between previously
+   * independent islands are refused.
+   *
+   * @param {Node} oldRoot
+   * @param {Node} newRoot
+   * @param {Set<string>} islandIds
+   * @returns {Map<string, IslandPlanEntry>}
+   * @throws {PersistentIslandError}
+   */
+  function createIslandPlan(oldRoot, newRoot, islandIds) {
+    /** @type {Map<string, IslandPlanEntry>} */
+    const plan = new Map();
+    /** @type {Array<{ code: string, islandId?: string, message: string }>} */
+    const violations = [];
+
+    for (const id of islandIds) {
+      const newMatches = findIslandElements(newRoot, id);
+      const oldMatches = findIslandElements(oldRoot, id);
+
+      if (newMatches.length > 1) {
+        violations.push({
+          code: "duplicate-island",
+          islandId: id,
+          message: `Persistent island "${id}" is declared ${newMatches.length} times in the response, but an island id must be declared exactly once.`,
+        });
+      }
+
+      plan.set(id, {
+        id,
+        oldElt: oldMatches[0] ?? null,
+        newElt: newMatches[0] ?? null,
+      });
+    }
+
+    // Check the containment forest over every pair of islands located in both trees.
+    const located = /** @type {IslandPlanEntry[]} */ (
+      [...plan.values()].filter((entry) => entry.oldElt && entry.newElt)
+    );
+    for (let i = 0; i < located.length; i++) {
+      for (let j = i + 1; j < located.length; j++) {
+        const a = located[i];
+        const b = located[j];
+        const oldRel = islandContainment(
+          /** @type {Element} */ (a.oldElt),
+          /** @type {Element} */ (b.oldElt),
+        );
+        const newRel = islandContainment(
+          /** @type {Element} */ (a.newElt),
+          /** @type {Element} */ (b.newElt),
+        );
+
+        if (oldRel === "disjoint" && newRel !== "disjoint") {
+          violations.push({
+            code: "islands-merged",
+            islandId: a.id,
+            message: `Persistent islands "${a.id}" and "${b.id}" are independent in the current DOM but the response nests one inside the other; independent islands cannot be merged into a nested island.`,
+          });
+        } else if (
+          (oldRel === "a-ancestor-of-b" && newRel === "b-ancestor-of-a") ||
+          (oldRel === "b-ancestor-of-a" && newRel === "a-ancestor-of-b")
+        ) {
+          violations.push({
+            code: "island-nesting-cycle",
+            islandId: a.id,
+            message: `Persistent island "${a.id}" contains "${b.id}" in the current DOM, but the response moves "${a.id}" inside "${b.id}"; this parent/child island inversion would require rebuilding an island and is refused.`,
+          });
+        }
+      }
+    }
+
+    if (violations.length > 0) {
+      const first = violations[0];
+      throw new PersistentIslandError(
+        `Refusing to morph: invalid persistent island structure (${violations.length} problem${violations.length > 1 ? "s" : ""}). ${violations
+          .map((violation) => violation.message)
+          .join(" ")}`,
+        {
+          code: first.code,
+          islandId: first.islandId,
+          violations,
+        },
+      );
+    }
+
+    return plan;
+  }
   /**
    * Default configuration values, updatable by users now
    * @type {ConfigInternal}
@@ -156,30 +390,23 @@ var Idiomorph = (function () {
    * @param {Node} oldNode
    * @param {Node | HTMLCollection | Node[] | string | null} newContent
    * @param {Config} [config]
-   * @returns {Promise<Node[]> | Node[]}
+   * @returns {Node[]}
    */
   function morph(oldNode, newContent, config = {}) {
     const oldElt = normalizeElement(oldNode);
     const newNode = normalizeParent(newContent);
     const ctx = createMorphContext(oldElt, newNode, config);
 
-    return withHeadBlocking(
-      ctx,
-      oldElt,
-      newNode,
-      /** @param {MorphContext} ctx */ (ctx) => {
-        const morphedNodes = saveAndRestoreFocus(ctx, () => {
-          if (ctx.morphStyle === "innerHTML") {
-            morphChildren(ctx, oldElt, newNode);
-            return Array.from(oldElt.childNodes);
-          } else {
-            return morphOuterHTML(ctx, oldElt, newNode);
-          }
-        });
-        ctx.pantry.remove();
-        return morphedNodes;
-      },
-    );
+    const morphedNodes = saveAndRestoreFocus(ctx, () => {
+      if (ctx.morphStyle === "innerHTML") {
+        morphChildren(ctx, oldElt, newNode);
+        return Array.from(oldElt.childNodes);
+      } else {
+        return morphOuterHTML(ctx, oldElt, newNode);
+      }
+    });
+    ctx.pantry.remove();
+    return morphedNodes;
   }
 
   /**
@@ -294,6 +521,22 @@ var Idiomorph = (function () {
 
       // run through all the new content
       for (const newChild of newParent.childNodes) {
+        // Explicit persistent islands are relocated as identity-preserved whole
+        // subtrees and are never morphed from the response. This check runs before
+        // ordinary matching so an island root (and, for nested islands, only the
+        // outermost declaration) is moved exactly once; nested island declarations
+        // inside it are never visited because we do not recurse into the new island.
+        const placedIsland = placeIslandIfDeclared(
+          ctx,
+          newChild,
+          oldParent,
+          insertionPoint,
+        );
+        if (placedIsland) {
+          insertionPoint = placedIsland.nextSibling;
+          continue;
+        }
+
         // once we reach the end of the old parent content skip to the end and insert the rest
         if (insertionPoint && insertionPoint != endPoint) {
           const bestMatch = findBestMatch(
@@ -597,6 +840,38 @@ var Idiomorph = (function () {
     }
 
     /**
+     * Removes every id contained in a relocated persistent-island subtree from the id
+     * sets of the island's erstwhile ancestors. Unlike
+     * {@link removeElementFromAncestorsIdMaps}, this covers ided descendants that ride
+     * along inside the preserved island.
+     *
+     * @param {Element} islandElt - the relocated island root
+     * @param {MorphContext} ctx
+     */
+    function pruneIslandSubtreeFromAncestorIdMaps(islandElt, ctx) {
+      /** @type {Set<string>} */
+      const subtreeIds = new Set();
+      const rootId = islandElt.getAttribute("id");
+      if (rootId) subtreeIds.add(rootId);
+      for (const descendant of islandElt.querySelectorAll("[id]")) {
+        const id = descendant.getAttribute("id");
+        if (id) subtreeIds.add(id);
+      }
+      /** @type {Node | null} */
+      let ancestor = islandElt.parentNode;
+      while (ancestor) {
+        const idSet = ctx.idMap.get(ancestor);
+        if (idSet) {
+          for (const id of subtreeIds) idSet.delete(id);
+          if (!idSet.size) {
+            ctx.idMap.delete(ancestor);
+          }
+        }
+        ancestor = ancestor.parentNode;
+      }
+    }
+
+    /**
      * Moves an element before another element within the same parent.
      * Uses the `moveBefore` API if available (and working), otherwise falls back to `insertBefore`.
      * This is essentialy a forward-compat wrapper.
@@ -619,6 +894,45 @@ var Idiomorph = (function () {
       } else {
         parentNode.insertBefore(element, after);
       }
+    }
+
+    /**
+     * Handles a new child that declares a configured persistent island. The preserved
+     * old island root (with its entire subtree, event listeners and input state) is
+     * moved as a single unit to the current insertion point; it is never morphed from
+     * the response and no added/removed lifecycle callbacks fire for the relocation.
+     *
+     * For nested islands only the outermost declaration reaches this function: the
+     * branch `continue`s without descending into the new island, so inner island
+     * declarations ride along inside the moved outer subtree and are not moved again.
+     *
+     * @param {MorphContext} ctx
+     * @param {Node} newChild
+     * @param {any} oldParent - real Element, DocumentFragment or SlicedParentNode
+     * @param {Node | null} insertionPoint
+     * @returns {Element | null} the relocated island element, or null when the
+     * declaration is not a configured island with a preserved old counterpart
+     */
+    function placeIslandIfDeclared(ctx, newChild, oldParent, insertionPoint) {
+      if (!is.element(newChild)) return null;
+      const newElt = /** @type {Element} */ (newChild);
+      const islandId = newElt.getAttribute("id");
+      if (!islandId || !ctx.islandIds.has(islandId)) return null;
+
+      const planEntry = ctx.islands.get(islandId);
+      const islandElt = planEntry?.oldElt || null;
+      // No preserved old counterpart (the id is only declared by the response): let
+      // the ordinary matching/creation path handle this declaration.
+      if (!islandElt) return null;
+
+      // The island moves as a whole subtree, so every id contained in it (the
+      // island root plus ided descendants such as inputs or buttons) has just left
+      // its erstwhile ancestor chains. Prune all of them from the ancestor id sets
+      // so an emptied old wrapper is removed through the normal removal path (with
+      // callbacks) rather than being panted as an id-bearing carrier.
+      pruneIslandSubtreeFromAncestorIdMaps(islandElt, ctx);
+      moveBefore(oldParent, islandElt, insertionPoint);
+      return islandElt;
     }
 
     return morphChildren;
@@ -861,41 +1175,11 @@ var Idiomorph = (function () {
   // Head Management Functions
   //=============================================================================
   /**
-   * @param {MorphContext} ctx
-   * @param {Element} oldNode
-   * @param {Element} newNode
-   * @param {function} callback
-   * @returns {Node[] | Promise<Node[]>}
-   */
-  function withHeadBlocking(ctx, oldNode, newNode, callback) {
-    if (ctx.head.block && ctx.head.style !== "none") {
-      const oldHead = oldNode.querySelector("head");
-      const newHead = newNode.querySelector("head");
-      if (oldHead && newHead) {
-        const promises = handleHeadElement(oldHead, newHead, ctx);
-        // when head promises resolve, proceed ignoring the head tag
-        return Promise.all(promises).then(() => {
-          const newCtx = Object.assign(ctx, {
-            head: {
-              block: false,
-              style: "none",
-            },
-          });
-          return callback(newCtx);
-        });
-      }
-    }
-    // just proceed if we not head blocking
-    return callback(ctx);
-  }
-
-  /**
    *  The HEAD tag can be handled specially, either w/ a 'merge' or 'append' style
    *
    * @param {Element} oldHead
    * @param {Element} newHead
    * @param {MorphContext} ctx
-   * @returns {Promise<void>[]}
    */
   function handleHeadElement(oldHead, newHead, ctx) {
     let added = [];
@@ -946,7 +1230,6 @@ var Idiomorph = (function () {
     // nodes to append to the head tag
     nodesToAppend.push(...srcToNewHeadNodes.values());
 
-    let promises = [];
     for (const newNode of nodesToAppend) {
       // TODO: This could theoretically be null, based on type
       let newElt = /** @type {ChildNode} */ (
@@ -954,19 +1237,6 @@ var Idiomorph = (function () {
           .firstChild
       );
       if (ctx.callbacks.beforeNodeAdded(newElt) !== false) {
-        if (
-          ("href" in newElt && newElt.href) ||
-          ("src" in newElt && newElt.src)
-        ) {
-          /** @type {(result?: any) => void} */ let resolve;
-          let promise = new Promise(function (_resolve) {
-            resolve = _resolve;
-          });
-          newElt.addEventListener("load", function () {
-            resolve();
-          });
-          promises.push(promise);
-        }
         oldHead.appendChild(newElt);
         ctx.callbacks.afterNodeAdded(newElt);
         added.push(newElt);
@@ -987,7 +1257,6 @@ var Idiomorph = (function () {
       kept: preserved,
       removed: removed,
     });
-    return promises;
   }
 
   //=============================================================================
@@ -1002,8 +1271,6 @@ var Idiomorph = (function () {
      * @returns {MorphContext}
      */
     function createMorphContext(oldNode, newContent, config) {
-      const { persistentIds, idMap } = createIdMaps(oldNode, newContent);
-
       const mergedConfig = mergeDefaults(config);
       const morphStyle = mergedConfig.morphStyle || "outerHTML";
       if (!["innerHTML", "outerHTML"].includes(morphStyle)) {
@@ -1019,6 +1286,28 @@ var Idiomorph = (function () {
         throw `Do not understand how to morph head style ${headStyle}`;
       }
 
+      // Explicit persistent islands. Validate the whole target island forest before
+      // any DOM mutation (the pantry is created below) so an invalid response is
+      // rejected atomically and the old DOM stays untouched.
+      const islandIds = normalizeIslandIds(mergedConfig);
+      /** @type {Node} */
+      const newIslandRoot =
+        /** @type {any} */ (newContent).__idiomorphRoot || newContent;
+      const islands = createIslandPlan(oldNode, newIslandRoot, islandIds);
+      // Island ids located in the old tree also feed the id-set maps so ancestor
+      // wrappers match and empty carriers are routed correctly.
+      const islandIdsInOldTree = new Set(
+        [...islands.values()]
+          .filter((entry) => entry.oldElt)
+          .map((entry) => entry.id),
+      );
+
+      const { persistentIds, idMap } = createIdMaps(
+        oldNode,
+        newContent,
+        islandIdsInOldTree,
+      );
+
       const doc = oldNode.ownerDocument;
 
       return {
@@ -1032,6 +1321,8 @@ var Idiomorph = (function () {
         restoreFocus: mergedConfig.restoreFocus,
         idMap: idMap,
         persistentIds: persistentIds,
+        islandIds: islandIds,
+        islands: islands,
         pantry: createPantry(doc),
         activeElementAndParents: createActiveElementAndParents(oldNode, doc),
         callbacks: mergedConfig.callbacks,
@@ -1160,13 +1451,23 @@ var Idiomorph = (function () {
      *
      * @param {Element} oldContent  the old content that will be morphed
      * @param {Element} newContent  the new content to morph to
+     * @param {Set<string>} [extraPersistentIds] explicit persistent-island ids that
+     * must participate in id-set matching even when the heuristic id/Tag matching
+     * would not promote them
      * @returns {IdSets}
      */
-    function createIdMaps(oldContent, newContent) {
+    function createIdMaps(
+      oldContent,
+      newContent,
+      extraPersistentIds = new Set(),
+    ) {
       const oldIdElements = findIdElements(oldContent);
       const newIdElements = findIdElements(newContent);
 
       const persistentIds = createPersistentIds(oldIdElements, newIdElements);
+      for (const id of extraPersistentIds) {
+        persistentIds.add(id);
+      }
 
       /** @type {Map<Node, Set<string>>} */
       let idMap = new Map();
@@ -1458,6 +1759,7 @@ var Idiomorph = (function () {
   return {
     morph,
     defaults,
+    PersistentIslandError,
   };
 })();
 

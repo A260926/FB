@@ -1,6 +1,5 @@
 export type ConfigHead = {
     style?: "merge" | "append" | "morph" | "none";
-    block?: boolean;
     shouldPreserve?: (arg0: Element) => boolean;
     shouldReAppend?: (arg0: Element) => boolean;
     shouldRemove?: (arg0: Element) => boolean;
@@ -19,18 +18,39 @@ export type ConfigCallbacks = {
     afterNodeRemoved?: (arg0: Element) => void;
     beforeAttributeUpdated?: (arg0: string, arg1: Element, arg2: "update" | "remove") => boolean;
 };
+export type IslandConfig = {
+    /**
+     * - The stable identifier (the element's `id` attribute) of a
+     * persistent island root. The old island node and its entire subtree are preserved by
+     * identity and relocated to the position declared by the response.
+     */
+    id: string;
+};
+/**
+ * One entry of the explicit persistent-island configuration: either a stable island
+ * id string or an {@link IslandConfig} object.
+ */
+export type IslandOption = string | IslandConfig;
+export type IslandPlanEntry = {
+    id: string;
+    oldElt: Element | null;
+    newElt: Element | null;
+};
 export type Config = {
     morphStyle?: "outerHTML" | "innerHTML";
     ignoreActive?: boolean;
     ignoreActiveValue?: boolean;
     restoreFocus?: boolean;
+    islands?: Array<IslandOption> | IslandOption;
+    persistentIslands?: Array<IslandOption> | IslandOption;
+    persistentIslandIds?: Array<IslandOption> | IslandOption;
+    islandIds?: Array<IslandOption> | IslandOption;
     callbacks?: ConfigCallbacks;
     head?: ConfigHead;
 };
 export type NoOp = () => void;
 export type ConfigHeadInternal = {
     style: "merge" | "append" | "morph" | "none";
-    block?: boolean;
     shouldPreserve: ((arg0: Element) => boolean) | NoOp;
     shouldReAppend: ((arg0: Element) => boolean) | NoOp;
     shouldRemove: ((arg0: Element) => boolean) | NoOp;
@@ -54,6 +74,10 @@ export type ConfigInternal = {
     ignoreActive?: boolean;
     ignoreActiveValue?: boolean;
     restoreFocus?: boolean;
+    islands?: Array<IslandOption> | IslandOption;
+    persistentIslands?: Array<IslandOption> | IslandOption;
+    persistentIslandIds?: Array<IslandOption> | IslandOption;
+    islandIds?: Array<IslandOption> | IslandOption;
     callbacks: ConfigCallbacksInternal;
     head: ConfigHeadInternal;
 };
@@ -65,12 +89,11 @@ export type IdSets = {
     persistentIds: Set<string>;
     idMap: Map<Node, Set<string>>;
 };
-export type Morph = (oldNode: Node, newContent: Node | HTMLCollection | Node[] | string | null, config?: Config) => Promise<Node[]> | Node[];
+export type Morph = (oldNode: Node, newContent: Node | HTMLCollection | Node[] | string | null, config?: Config) => Node[];
 /**
  * @typedef {object} ConfigHead
  *
  * @property {'merge' | 'append' | 'morph' | 'none'} [style]
- * @property {boolean} [block]
  * @property {function(Element): boolean} [shouldPreserve]
  * @property {function(Element): boolean} [shouldReAppend]
  * @property {function(Element): boolean} [shouldRemove]
@@ -88,12 +111,36 @@ export type Morph = (oldNode: Node, newContent: Node | HTMLCollection | Node[] |
  * @property {function(string, Element, "update" | "remove"): boolean} [beforeAttributeUpdated]
  */
 /**
+ * @typedef {object} IslandConfig
+ *
+ * @property {string} id - The stable identifier (the element's `id` attribute) of a
+ * persistent island root. The old island node and its entire subtree are preserved by
+ * identity and relocated to the position declared by the response.
+ */
+/**
+ * One entry of the explicit persistent-island configuration: either a stable island
+ * id string or an {@link IslandConfig} object.
+ *
+ * @typedef {string | IslandConfig} IslandOption
+ */
+/**
+ * @typedef {object} IslandPlanEntry
+ *
+ * @property {string} id
+ * @property {Element | null} oldElt
+ * @property {Element | null} newElt
+ */
+/**
  * @typedef {object} Config
  *
  * @property {'outerHTML' | 'innerHTML'} [morphStyle]
  * @property {boolean} [ignoreActive]
  * @property {boolean} [ignoreActiveValue]
  * @property {boolean} [restoreFocus]
+ * @property {Array<IslandOption> | IslandOption} [islands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslandIds]
+ * @property {Array<IslandOption> | IslandOption} [islandIds]
  * @property {ConfigCallbacks} [callbacks]
  * @property {ConfigHead} [head]
  */
@@ -106,7 +153,6 @@ export type Morph = (oldNode: Node, newContent: Node | HTMLCollection | Node[] |
  * @typedef {object} ConfigHeadInternal
  *
  * @property {'merge' | 'append' | 'morph' | 'none'} style
- * @property {boolean} [block]
  * @property {(function(Element): boolean) | NoOp} shouldPreserve
  * @property {(function(Element): boolean) | NoOp} shouldReAppend
  * @property {(function(Element): boolean) | NoOp} shouldRemove
@@ -130,6 +176,10 @@ export type Morph = (oldNode: Node, newContent: Node | HTMLCollection | Node[] |
  * @property {boolean} [ignoreActive]
  * @property {boolean} [ignoreActiveValue]
  * @property {boolean} [restoreFocus]
+ * @property {Array<IslandOption> | IslandOption} [islands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslands]
+ * @property {Array<IslandOption> | IslandOption} [persistentIslandIds]
+ * @property {Array<IslandOption> | IslandOption} [islandIds]
  * @property {ConfigCallbacksInternal} callbacks
  * @property {ConfigHeadInternal} head
  */
@@ -149,7 +199,7 @@ export type Morph = (oldNode: Node, newContent: Node | HTMLCollection | Node[] |
  * @param {Node} oldNode
  * @param {Node | HTMLCollection | Node[] | string | null} newContent
  * @param {Config} [config]
- * @returns {Promise<Node[]> | Node[]}
+ * @returns {Node[]}
  */
 /**
  *

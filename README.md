@@ -91,8 +91,62 @@ Idiomorph supports the following options:
 | `ignoreActive: false`         | If `true`, idiomorph will skip the active element                                                          | `Idiomorph.morph(..., {ignoreActive:true})`                              |
 | `ignoreActiveValue: false`    | If `true`, idiomorph will not update the active element's value                                            | `Idiomorph.morph(..., {ignoreActiveValue:true})`                         |
 | `restoreFocus: true`          | If `true`, idiomorph will attempt to restore any lost focus and selection state after the morph.           | `Idiomorph.morph(..., {restoreFocus:true})`                              |
+| `islands: []`                 | Explicit **persistent islands**: stable ids of island roots that must be preserved by identity and moved as whole subtrees | `Idiomorph.morph(..., {islands:['rich-editor']})`            |
 | `head: {style: 'merge', ...}` | Allows you to control how the `head` tag is merged. See the [head](#the-head-tag) section for more details | `Idiomorph.morph(..., {head:{style:'merge'}})`                           |
 | `callbacks: {...}`            | Allows you to insert callbacks when events occur in the morph lifecycle. See the callback table below      | `Idiomorph.morph(..., {callbacks:{beforeNodeAdded:function(node){...}})` |
+
+### Persistent islands
+
+When a partial page refresh embeds a region that the application owns and keeps
+state in — for example a rich-text editor with event listeners, a contentEditable
+surface or a form with unsaved input — the server may move that region between
+wrapper layers in the response. The ordinary id-set matching already tries hard to
+reuse nodes, but an explicitly declared **persistent island** gives Idiomorph a
+stronger guarantee: the old island element (and its entire subtree) is preserved
+by identity, relocated to the position declared by the response, and **never
+morphed from the response**. Event listeners stay attached, internal input and
+editing state is untouched, and relocating an island is a move rather than a
+destroy-and-recreate, so no `beforeNodeAdded`/`afterNodeAdded` or
+`beforeNodeRemoved`/`afterNodeRemoved` callbacks fire for the island itself.
+Content outside the islands — titles, lists, attributes and so on — is morphed
+normally.
+
+Declare islands by the stable `id` the application uses for each island root:
+
+```js
+Idiomorph.morph(pageElement, responseHTML, {
+  morphStyle: "outerHTML", // "innerHTML" works too
+  islands: ["rich-editor", "comments-thread"],
+});
+```
+
+Entries may also be objects (`islands: [{ id: "rich-editor" }]`), and the
+`persistentIslands` / `persistentIslandIds` aliases are accepted. Both
+`outerHTML` and `innerHTML` morph styles are supported.
+
+Islands may be nested, provided the nesting relationship is the same in the
+current DOM and the response (for example an outer `#studio-island` containing
+`#rich-editor` in both trees). In that case only the **outermost** island is
+moved once; the inner island rides along inside the preserved outer subtree and
+is not moved or processed separately.
+
+Before any DOM mutation, Idiomorph inspects the whole target tree and the current
+island forest. The following response shapes are invalid and cause the morph to
+be **rejected atomically** — an `Idiomorph.PersistentIslandError` is thrown (with
+a `code` of `duplicate-island`, `island-nesting-cycle` or `islands-merged`) and
+the old DOM is left exactly as it was:
+
+* the same island id is declared more than once in the response;
+* a parent island is moved inside its own child island, inverting the nesting;
+* two islands that were independent in the current DOM are merged into a nested
+  pair in the response.
+
+A runnable, dependency-free demonstration (cross-wrapper moves in both morph
+styles, nested islands, focus, the callback log and all three rejection cases)
+lives at [`test/demo/persistent-islands.html`](test/demo/persistent-islands.html);
+open it directly in a browser or serve the repository root and visit
+`/test/demo/persistent-islands.html`. Regression coverage is in
+[`test/persistent-islands.js`](test/persistent-islands.js).
 
 #### Callbacks
 

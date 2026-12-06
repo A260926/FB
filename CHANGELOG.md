@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* Added:
+  * Explicit **persistent islands** configuration (`islands: ["id", ...]`, with `persistentIslands` / `persistentIslandIds` / `islandIds` aliases and `{ id }` / `{ ids }` entry shapes). Declared island roots and their entire subtrees are preserved by identity and relocated to the response's position across wrapper layers, without being morphed from the response or firing added/removed callbacks for the move. Nested islands keep their containment and only the outermost island is moved once; both `outerHTML` and `innerHTML` morph styles are supported. Invalid target forests (duplicate island declaration, parent-into-child nesting inversion, or merging formerly independent islands into nested islands) are validated against the whole target tree up front and rejected atomically with `Idiomorph.PersistentIslandError` (`duplicate-island` / `island-nesting-cycle` / `islands-merged`), leaving the old DOM untouched. Includes a runnable demo at `test/demo/persistent-islands.html` and regression tests in `test/persistent-islands.js`.
+
 * Removed:
   * Move the htmx extension out of tree into [htmx-ext-morph](https://github.com/bigskysoftware/htmx-extensions/tree/main/src/morph). (@botandrose) #111
   * Remove the undocumented `head.block` option. I hereby commit `Idiomorph.morph()` to being a sync function. Please open an issue if you miss this. (@botandrose)

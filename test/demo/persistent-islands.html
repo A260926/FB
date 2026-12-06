@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idiomorph 持久岛（Persistent Islands）演示</title>
+    <script src="../../src/idiomorph.js"></script>
+    <style>
+      :root {
+        --ink: #1f2937;
+        --muted: #6b7280;
+        --line: #d1d5db;
+        --bg: #f3f4f6;
+        --card: #ffffff;
+        --island: #1d4ed8;
+        --island-bg: #eff6ff;
+        --ok: #047857;
+        --ok-bg: #ecfdf5;
+        --bad: #b91c1c;
+        --bad-bg: #fef2f2;
+        --warn: #92400e;
+        --warn-bg: #fffbeb;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        line-height: 1.55;
+      }
+      main {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 26px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 32px 0 8px;
+        border-bottom: 2px solid var(--line);
+        padding-bottom: 6px;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 14px 0 6px;
+      }
+      p.lead {
+        color: var(--muted);
+        margin: 0 0 16px;
+        max-width: 80ch;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px 18px;
+        margin: 12px 0;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin: 10px 0;
+      }
+      button {
+        font: inherit;
+        padding: 7px 14px;
+        border-radius: 7px;
+        border: 1px solid #9ca3af;
+        background: #fff;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      button:hover {
+        background: #f9fafb;
+      }
+      button.primary {
+        background: var(--island);
+        border-color: var(--island);
+        color: #fff;
+      }
+      button.primary:hover {
+        background: #1e40af;
+      }
+      button.danger {
+        border-color: var(--bad);
+        color: var(--bad);
+      }
+      label.mode {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 14px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: #f9fafb;
+        border: 1px solid var(--line);
+      }
+      .pill {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 2px 9px;
+        border-radius: 999px;
+        vertical-align: middle;
+      }
+      .pill.ok {
+        color: var(--ok);
+        background: var(--ok-bg);
+        border: 1px solid #a7f3d0;
+      }
+      .pill.bad {
+        color: var(--bad);
+        background: var(--bad-bg);
+        border: 1px solid #fecaca;
+      }
+      .pill.info {
+        color: var(--island);
+        background: var(--island-bg);
+        border: 1px solid #bfdbfe;
+      }
+      .banner {
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 14px;
+        margin: 10px 0;
+        display: none;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .banner.show {
+        display: block;
+      }
+      .banner.error {
+        background: var(--bad-bg);
+        border: 1px solid #fecaca;
+        color: var(--bad);
+      }
+      .banner.success {
+        background: var(--ok-bg);
+        border: 1px solid #a7f3d0;
+        color: var(--ok);
+      }
+      .banner.warn {
+        background: var(--warn-bg);
+        border: 1px solid #fde68a;
+        color: var(--warn);
+      }
+      /* The simulated server-rendered page */
+      #demo-page,
+      #nested-page,
+      .reject-root {
+        border: 1px dashed #9ca3af;
+        border-radius: 8px;
+        padding: 12px 14px;
+        margin: 10px 0;
+        background: #fcfcfd;
+      }
+      .page-head h1 {
+        font-size: 20px;
+        margin: 0 0 2px;
+      }
+      .page-head .subtitle {
+        margin: 0 0 8px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .slot {
+        border: 2px dashed #c4b5fd;
+        background: #faf5ff;
+        border-radius: 8px;
+        padding: 10px;
+        margin: 10px 0;
+        position: relative;
+      }
+      .slot::before {
+        content: attr(data-slot-label);
+        position: absolute;
+        top: -10px;
+        left: 12px;
+        background: #faf5ff;
+        padding: 0 6px;
+        font-size: 11px;
+        color: #6d28d9;
+        font-family: var(--mono);
+      }
+      .island {
+        border: 2px solid var(--island);
+        background: var(--island-bg);
+        border-radius: 8px;
+        padding: 12px;
+        position: relative;
+        outline: none;
+      }
+      .island::after {
+        content: "PERSISTENT ISLAND · " attr(data-island-id);
+        position: absolute;
+        top: -10px;
+        right: 10px;
+        background: var(--island);
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-family: var(--mono);
+      }
+      .editor[contenteditable="true"] {
+        min-height: 64px;
+        background: #fff;
+        border: 1px solid #bfdbfe;
+        border-radius: 6px;
+        padding: 8px 10px;
+        cursor: text;
+      }
+      .editor[contenteditable="true"]:focus {
+        box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.18);
+      }
+      .editor-bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+      .tool-btn {
+        font-size: 13px;
+        padding: 4px 10px;
+      }
+      #editor-tag {
+        font: inherit;
+        padding: 5px 8px;
+        border: 1px solid #9ca3af;
+        border-radius: 6px;
+        min-width: 180px;
+      }
+      ul#demo-list,
+      ul#nested-list {
+        margin: 8px 0 0;
+        padding-left: 22px;
+      }
+      ul#demo-list li,
+      ul#nested-list li {
+        margin: 2px 0;
+      }
+      .status-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .status-grid .stat {
+        background: #f9fafb;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 7px 10px;
+        font-size: 13px;
+      }
+      .stat b {
+        font-family: var(--mono);
+        font-weight: 600;
+      }
+      pre.log,
+      textarea.payload {
+        font-family: var(--mono);
+        font-size: 12px;
+        background: #111827;
+        color: #e5e7eb;
+        border-radius: 8px;
+        padding: 10px 12px;
+        overflow: auto;
+      }
+      pre.log {
+        max-height: 260px;
+        margin: 8px 0 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      textarea.payload {
+        width: 100%;
+        min-height: 150px;
+        resize: vertical;
+        border: 1px solid #374151;
+      }
+      .log-line.add {
+        color: #86efac;
+      }
+      .log-line.remove {
+        color: #fca5a5;
+      }
+      .log-line.move {
+        color: #93c5fd;
+      }
+      .log-line.info {
+        color: #fde68a;
+      }
+      .two-col {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 860px) {
+        .two-col {
+          grid-template-columns: 1fr;
+        }
+      }
+      .reject-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 14px;
+      }
+      .reject-panel .reject-root {
+        padding: 10px;
+      }
+      .reject-panel .mini-island {
+        border: 2px solid var(--island);
+        background: var(--island-bg);
+        border-radius: 6px;
+        padding: 8px;
+        margin: 6px 0;
+        font-size: 13px;
+      }
+      .reject-panel .mini-island.child {
+        border-color: #7c3aed;
+        background: #f5f3ff;
+      }
+      .reject-status {
+        font-size: 13px;
+        margin-top: 6px;
+        min-height: 20px;
+      }
+      code {
+        font-family: var(--mono);
+        background: #e5e7eb;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 0.92em;
+      }
+      footer {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 28px 0 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>♻️ Idiomorph 持久岛（Persistent Islands）演示</h1>
+      <p class="lead">
+        局部刷新页面里嵌着一个正在编辑的富文本区域。通过显式配置
+        <code>islands: ["rich-editor"]</code>，Idiomorph
+        会按稳定标识保留旧岛节点及其整个子树：服务器可以把岛从一个包装层移动到另一个包装层，
+        但不会重建岛、不会丢失事件监听器、也不会改动内部输入状态；岛外的标题、列表和属性照常更新。
+        下面的所有操作都直接调用 <code>Idiomorph.morph</code>（源码：
+        <code>src/idiomorph.js</code>）。
+      </p>
+
+      <!-- ============================ 主场景：富文本岛 ============================ -->
+      <h2>1. 富文本编辑岛：跨包装层移动 + 岛外更新</h2>
+      <div class="card">
+        <div class="toolbar">
+          <label class="mode">
+            morphStyle
+            <select id="morph-style">
+              <option value="outerHTML">outerHTML（整页根节点）</option>
+              <option value="innerHTML">innerHTML（#demo-page 内部）</option>
+            </select>
+          </label>
+          <button class="primary" id="btn-move">应用刷新：把编辑器移到新包装层</button>
+          <button id="btn-outside">只更新岛外内容</button>
+          <button id="btn-focus">聚焦岛內输入框</button>
+          <button id="btn-reset">重置演示（reload）</button>
+          <span id="identity-pill" class="pill ok">岛节点身份：同一节点</span>
+        </div>
+        <div id="main-banner" class="banner"></div>
+
+        <div id="demo-page" data-version="1">
+          <header class="page-head">
+            <h1 id="demo-title">季度报告（草稿）</h1>
+            <p class="subtitle">局部刷新响应中的标题、列表与属性会更新；蓝色边框内是持久岛。</p>
+          </header>
+
+          <section class="slot slot-a" id="editor-slot-a" data-slot-label="wrapper-a / 旧包装层">
+            <div
+              id="rich-editor"
+              class="island editor"
+              data-island-id="rich-editor"
+              contenteditable="true"
+              spellcheck="false"
+            >
+              <p>在这里直接编辑 <strong>这段富文本</strong>，或点击下面的工具按钮、在输入框里打字。</p>
+              <div class="editor-bar">
+                <button type="button" id="editor-tool" class="tool-btn">
+                  工具按钮点击次数：<span id="tool-count">0</span>
+                </button>
+                <input id="editor-tag" type="text" value="draft-tag" aria-label="编辑器标签" />
+              </div>
+            </div>
+          </section>
+
+          <ul id="demo-list">
+            <li id="demo-li-1">大纲：背景</li>
+            <li id="demo-li-2">大纲：数据</li>
+          </ul>
+        </div>
+
+        <div class="status-grid">
+          <div class="stat">当前 <code>#rich-editor</code> 引用：<b id="st-identity">同一节点 ✓</b></div>
+          <div class="stat">岛父包装层：<b id="st-parent">wrapper-a</b></div>
+          <div class="stat">工具按钮监听器计数：<b id="st-clicks">0</b></div>
+          <div class="stat">岛內输入框值：<b id="st-value">draft-tag</b></div>
+          <div class="stat">富文本内容：<b id="st-text">在这里直接编辑 这段富文本，或点击下面的工具按钮、在输入框里打字。</b></div>
+          <div class="stat">当前焦点：<b id="st-focus">body</b></div>
+          <div class="stat">标题：<b id="st-title">季度报告（草稿）</b></div>
+          <div class="stat">列表项数：<b id="st-list">2</b></div>
+        </div>
+
+        <h3>生命周期回调日志（岛的移位不会触发 added/removed）</h3>
+        <pre class="log" id="event-log">等待操作…</pre>
+      </div>
+
+      <div class="card">
+        <h3>自定义响应（outerHTML，可随意修改后应用；非法岛结构会被原子拒绝）</h3>
+        <textarea class="payload" id="custom-payload"></textarea>
+        <div class="toolbar">
+          <button class="primary" id="btn-custom">应用自定义响应</button>
+          <button id="btn-fill-payload">恢复为“跨包装层移动”载荷</button>
+        </div>
+      </div>
+
+      <!-- ============================ 嵌套岛 ============================ -->
+      <h2>2. 正常的嵌套岛：只移动最外层一次</h2>
+      <div class="card">
+        <p class="lead" style="margin-bottom: 6px">
+          <code>#studio-island</code>（外岛）包含 <code>#nested-editor</code>（内岛），两者都在
+          <code>islands</code> 配置中。响应把外岛整体移到新包装层并保持嵌套关系：Idiomorph
+          只对外岛执行一次移动，内岛随子树一起移动，不会被单独搬迁或重建。
+        </p>
+        <div class="toolbar">
+          <button class="primary" id="btn-nested">应用嵌套岛移动响应</button>
+          <span id="nested-pill" class="pill info">尚未移动</span>
+        </div>
+        <div id="nested-banner" class="banner"></div>
+        <div id="nested-page" data-version="1">
+          <h1 id="nested-title">工作室页面</h1>
+          <section class="slot slot-a" data-slot-label="nested wrapper-a">
+            <div id="studio-island" class="island" data-island-id="studio-island">
+              <div class="chrome">
+                <div
+                  id="nested-editor"
+                  class="island editor"
+                  data-island-id="nested-editor"
+                  contenteditable="true"
+                >
+                  <p>内层富文本：<strong>嵌套岛状态</strong>会随外岛保留。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+          <ul id="nested-list">
+            <li>项目一</li>
+          </ul>
+        </div>
+        <pre class="log" id="nested-log">等待操作…</pre>
+      </div>
+
+      <!-- ============================ 非法响应拒绝 ============================ -->
+      <h2>3. 非法目标树：整树检查后原子拒绝，旧 DOM 原样保留</h2>
+      <p class="lead">
+        以下三种响应都会在任何 DOM 变更之前完成校验并抛出
+        <code>Idiomorph.PersistentIslandError</code>（带 <code>code</code>
+        ）。捕获后页面保持操作前的状态，节点引用、监听器与输入状态都不变。
+      </p>
+      <div class="reject-grid">
+        <div class="card reject-panel">
+          <h3>3a. 同一响应重复声明岛标识</h3>
+          <div class="reject-root" id="dup-root">
+            <div id="dup-island" class="mini-island">岛 #dup-island（正在编辑）</div>
+          </div>
+          <div class="toolbar">
+            <button class="danger" data-reject="dup">发送重复声明响应</button>
+          </div>
+          <div class="reject-status" id="dup-status">就绪。</div>
+        </div>
+
+        <div class="card reject-panel">
+          <h3>3b. 把父岛移入自己的子岛（嵌套反转）</h3>
+          <div class="reject-root" id="cycle-root">
+            <div id="parent-island" class="mini-island">
+              父岛 #parent-island
+              <div id="child-island" class="mini-island child">子岛 #child-island</div>
+            </div>
+          </div>
+          <div class="toolbar">
+            <button class="danger" data-reject="cycle">发送嵌套反转响应</button>
+          </div>
+          <div class="reject-status" id="cycle-status">就绪。</div>
+        </div>
+
+        <div class="card reject-panel">
+          <h3>3c. 原来独立的岛被合并为嵌套岛</h3>
+          <div class="reject-root" id="merge-root">
+            <div id="island-a" class="mini-island">独立岛 #island-a</div>
+            <div id="island-b" class="mini-island">独立岛 #island-b</div>
+          </div>
+          <div class="toolbar">
+            <button class="danger" data-reject="merge">发送合并嵌套响应</button>
+          </div>
+          <div class="reject-status" id="merge-status">就绪。</div>
+        </div>
+      </div>
+
+      <footer>
+        回归测试：<code>test/persistent-islands.js</code>（节点身份、焦点/选择、回调顺序、原子拒绝、嵌套移动计数，覆盖
+        outerHTML 与 innerHTML 两种模式）。运行：<code>npm test -- test/persistent-islands.js</code>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var IdiomorphGlobal = window.Idiomorph;
+        var $ = function (id) {
+          return document.getElementById(id);
+        };
+
+        function banner(el, kind, text) {
+          el.className = "banner show " + kind;
+          el.textContent = text;
+        }
+        function clearBanner(el) {
+          el.className = "banner";
+          el.textContent = "";
+        }
+
+        function makeLogger(logEl) {
+          var lines = [];
+          return {
+            lines: lines,
+            log: function (text, cls) {
+              lines.push({ text: text, cls: cls || "" });
+              logEl.innerHTML = lines
+                .slice(-80)
+                .map(function (line) {
+                  return '<div class="log-line ' + line.cls + '">' +
+                    escapeHtml(line.text) + "</div>";
+                })
+                .join("");
+              logEl.scrollTop = logEl.scrollHeight;
+            },
+            callbacks: function (tag) {
+              function label(node) {
+                if (!node || node.nodeType !== 1) return "#text";
+                if (node.id) return node.tagName.toLowerCase() + "#" + node.id;
+                if (node.classList && node.classList.length) {
+                  return node.tagName.toLowerCase() + "." +
+                    Array.prototype.join.call(node.classList, ".");
+                }
+                return node.tagName.toLowerCase();
+              }
+              return {
+                beforeNodeAdded: function (node) {
+                  this._push && this._push();
+                  this.log(tag + " beforeNodeAdded " + label(node), "add");
+                },
+                afterNodeAdded: function (node) {
+                  this.log(tag + " afterNodeAdded " + label(node), "add");
+                },
+                beforeNodeMorphed: function (oldNode) {
+                  this.log(tag + " beforeNodeMorphed " + label(oldNode));
+                },
+                afterNodeMorphed: function (oldNode) {
+                  this.log(tag + " afterNodeMorphed " + label(oldNode));
+                },
+                beforeNodeRemoved: function (node) {
+                  this.log(tag + " beforeNodeRemoved " + label(node), "remove");
+                },
+                afterNodeRemoved: function (node) {
+                  this.log(tag + " afterNodeRemoved " + label(node), "remove");
+                },
+              };
+            },
+          };
+        }
+
+        function escapeHtml(value) {
+          return String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        function snapshotStatus() {
+          var editor = $("rich-editor");
+          var toolCount = $("tool-count");
+          var tag = $("editor-tag");
+          $("st-identity").textContent =
+            document.getElementById("rich-editor") === editorRef ? "同一节点 ✓" : "节点已重建 ✗";
+          $("identity-pill").className =
+            "pill " + (document.getElementById("rich-editor") === editorRef ? "ok" : "bad");
+          $("identity-pill").textContent =
+            document.getElementById("rich-editor") === editorRef
+              ? "岛节点身份：同一节点"
+              : "岛节点身份：已改变！";
+          var slot = editor.closest(".slot");
+          $("st-parent").textContent = slot ? slot.getAttribute("data-slot-label") || slot.className : "（无包装层）";
+          $("st-clicks").textContent = String(clickCount);
+          $("st-value").textContent = tag.value;
+          $("st-text").textContent = editor.textContent.slice(0, 48) +
+            (editor.textContent.length > 48 ? "…" : "");
+          $("st-focus").textContent = document.activeElement
+            ? document.activeElement.id || document.activeElement.tagName.toLowerCase()
+            : "body";
+          $("st-title").textContent = $("demo-title").textContent;
+          $("st-list").textContent = String($("demo-list").querySelectorAll("li").length);
+          return { editor: editor, toolCount: toolCount, tag: tag };
+        }
+
+        // ---- Main scenario state and listeners (attached once to the live island) ----
+        var editorRef = $("rich-editor");
+        var clickCount = 0;
+        $("editor-tool").addEventListener("click", function () {
+          clickCount++;
+          $("tool-count").textContent = String(clickCount);
+          $("st-clicks").textContent = String(clickCount);
+          mainLogger.log("岛內工具按钮被点击（监听器仍然有效），计数=" + clickCount, "move");
+        });
+        $("editor-tag").addEventListener("input", function () {
+          $("st-value").textContent = $("editor-tag").value;
+        });
+
+        var mainLogger = makeLogger($("event-log"));
+        mainLogger.log("演示就绪：已在 #rich-editor 上绑定工具按钮监听器。", "info");
+
+        var MOVE_INNER =
+          '<h1 id="demo-title">季度报告（已刷新）</h1>' +
+          '<div class="slot slot-b" id="editor-slot-b" data-slot-label="wrapper-b / 新包装层">' +
+          '<div id="rich-editor" class="island editor server-markup" data-island-id="rich-editor" ' +
+          'contenteditable="true" spellcheck="false" data-server-stale="1">' +
+          "<p>服务器返回的岛內旧内容（应被忽略）</p>" +
+          '<div class="editor-bar">' +
+          '<button type="button" id="editor-tool" class="tool-btn">工具按钮点击次数：<span id="tool-count">0</span></button>' +
+          '<input id="editor-tag" type="text" value="server-stale-value" aria-label="编辑器标签" />' +
+          "</div></div></div>" +
+          '<ul id="demo-list">' +
+          '<li id="demo-li-1">大纲：背景（已更新）</li>' +
+          '<li id="demo-li-2">大纲：数据</li>' +
+          '<li id="demo-li-3">大纲：结论（新增）</li>' +
+          "</ul>";
+        var MOVE_OUTER =
+          '<div id="demo-page" data-version="2" data-refreshed="true">' + MOVE_INNER + "</div>";
+
+        var OUTSIDE_INNER =
+          '<header class="page-head"><h1 id="demo-title">季度报告（仅岛外更新 v3）</h1>' +
+          '<p class="subtitle">岛保持在原包装层，标题与列表更新。</p></header>' +
+          '<section class="slot slot-a" id="editor-slot-a" data-slot-label="wrapper-a / 旧包装层">' +
+          '<div id="rich-editor" class="island editor" data-island-id="rich-editor" ' +
+          'contenteditable="true" spellcheck="false"><p>响应中的岛占位内容（应被忽略）</p></div></section>' +
+          '<ul id="demo-list"><li id="demo-li-1">大纲：背景 v3</li>' +
+          '<li id="demo-li-2">大纲：数据</li>' +
+          '<li id="demo-li-3">大纲：结论</li></ul>';
+        var OUTSIDE_OUTER =
+          '<div id="demo-page" data-version="3">' + OUTSIDE_INNER + "</div>";
+
+        $("custom-payload").value = MOVE_OUTER;
+        $("btn-fill-payload").addEventListener("click", function () {
+          $("custom-payload").value = MOVE_OUTER;
+        });
+
+        function runMainMorph(payload, style, label) {
+          clearBanner($("main-banner"));
+          var callbacks = mainLogger.callbacks("[main]");
+          // The logger callbacks need access to `log`; bind explicitly.
+          Object.keys(callbacks).forEach(function (key) {
+            var fn = callbacks[key];
+            callbacks[key] = function () {
+              var args = arguments;
+              return fn.apply({ log: mainLogger.log.bind(mainLogger) }, args);
+            };
+          });
+          try {
+            IdiomorphGlobal.morph($("demo-page"), payload, {
+              morphStyle: style,
+              islands: ["rich-editor"],
+              callbacks: callbacks,
+            });
+            banner($("main-banner"), "success", "✔  morph 完成（" + style + "）：" + label);
+            mainLogger.log("morph 完成：" + label + "（" + style + "）", "info");
+          } catch (error) {
+            banner(
+              $("main-banner"),
+              "error",
+              "✖  morph 被拒绝：" + (error.name || "Error") + " [" + (error.code || "-") + "]\n" +
+                error.message,
+            );
+            mainLogger.log("morph 被拒绝：" + error.code + " " + error.message, "remove");
+          }
+          snapshotStatus();
+        }
+
+        $("btn-move").addEventListener("click", function () {
+          var style = $("morph-style").value;
+          runMainMorph(style === "outerHTML" ? MOVE_OUTER : MOVE_INNER, style,
+            "岛从 wrapper-a 移到 wrapper-b，岛外标题/列表/属性已更新");
+        });
+        $("btn-outside").addEventListener("click", function () {
+          var style = $("morph-style").value;
+          runMainMorph(style === "outerHTML" ? OUTSIDE_OUTER : OUTSIDE_INNER, style,
+            "仅岛外内容更新，岛保持原位");
+        });
+        $("btn-custom").addEventListener("click", function () {
+          runMainMorph($("custom-payload").value, "outerHTML", "自定义载荷");
+        });
+        $("btn-focus").addEventListener("click", function () {
+          var tag = $("editor-tag");
+          if (tag) {
+            tag.focus();
+            try {
+              tag.setSelectionRange(0, tag.value.length);
+            } catch (e) {}
+          }
+          snapshotStatus();
+        });
+        $("btn-reset").addEventListener("click", function () {
+          window.location.reload();
+        });
+
+        // Refresh status once after load.
+        snapshotStatus();
+
+        // ---- Nested islands scenario ----
+        var nestedLogger = makeLogger($("nested-log"));
+        nestedLogger.log("嵌套岛演示就绪。", "info");
+        var nestedOuterRef = $("studio-island");
+        var nestedInnerRef = $("nested-editor");
+
+        var NESTED_AFTER =
+          '<div id="nested-page" data-version="2">' +
+          '<h1 id="nested-title">工作室页面（已刷新）</h1>' +
+          '<div class="slot slot-b" data-slot-label="nested wrapper-b / 新包装层">' +
+          '<div id="studio-island" class="island" data-island-id="studio-island">' +
+          '<div class="chrome">' +
+          '<div id="nested-editor" class="island editor server" data-island-id="nested-editor" ' +
+          'contenteditable="true"><p>服务器旧内容（应被忽略）</p></div>' +
+          "</div></div></div>" +
+          '<ul id="nested-list"><li>项目一（更新）</li><li>项目二（新增）</li></ul></div>';
+
+        $("btn-nested").addEventListener("click", function () {
+          clearBanner($("nested-banner"));
+          var moveEvents = [];
+          var countMoves = function (node) {
+            var origInsert = Node.prototype.insertBefore;
+            var origMove = Element.prototype.moveBefore;
+            var counts = new Map([
+              [nestedOuterRef, 0],
+              [nestedInnerRef, 0],
+            ]);
+            Node.prototype.insertBefore = function (child, ref) {
+              if (counts.has(child)) counts.set(child, counts.get(child) + 1);
+              return origInsert.call(this, child, ref);
+            };
+            if (origMove) {
+              Element.prototype.moveBefore = function (child, ref) {
+                if (counts.has(child)) counts.set(child, counts.get(child) + 1);
+                return origMove.call(this, child, ref);
+              };
+            }
+            try {
+              IdiomorphGlobal.morph($("nested-page"), NESTED_AFTER, {
+                morphStyle: "outerHTML",
+                islands: ["studio-island", "nested-editor"],
+                callbacks: {
+                  afterNodeAdded: function (node) {
+                    if (node === nestedOuterRef || node === nestedInnerRef) {
+                      moveEvents.push("add:" + node.id);
+                    }
+                  },
+                  afterNodeRemoved: function (node) {
+                    if (node === nestedOuterRef || node === nestedInnerRef) {
+                      moveEvents.push("remove:" + node.id);
+                    }
+                  },
+                },
+              });
+            } finally {
+              Node.prototype.insertBefore = origInsert;
+              if (origMove) Element.prototype.moveBefore = origMove;
+            }
+            return counts;
+          };
+
+          try {
+            var counts = countMoves();
+            var outerSame = document.getElementById("studio-island") === nestedOuterRef;
+            var innerSame = document.getElementById("nested-editor") === nestedInnerRef;
+            var outerMoves = counts.get(nestedOuterRef);
+            var innerMoves = counts.get(nestedInnerRef);
+            var msg =
+              "外岛身份保持：" + outerSame + "；内岛身份保持：" + innerSame + "\n" +
+              "外岛直接移动次数：" + outerMoves + "（期望 1）；内岛直接移动次数：" + innerMoves +
+              "（期望 0，随外岛移动）\n" +
+              "岛节点出现在 added/removed 回调中：" + (moveEvents.length ? moveEvents.join(", ") : "否");
+            banner($("nested-banner"), outerSame && innerSame && outerMoves === 1 && innerMoves === 0
+              ? "success"
+              : "warn", msg);
+            $("nested-pill").className = "pill " +
+              (outerSame && innerSame && outerMoves === 1 ? "ok" : "bad");
+            $("nested-pill").textContent =
+              "外岛移动 " + outerMoves + " 次，内岛移动 " + innerMoves + " 次";
+            nestedLogger.log(msg.replace(/\n/g, " | "), "move");
+          } catch (error) {
+            banner($("nested-banner"), "error", "被拒绝：" + error.message);
+            nestedLogger.log("被拒绝：" + error.code, "remove");
+          }
+        });
+
+        // ---- Rejection panels ----
+        var REJECT_PAYLOADS = {
+          dup: {
+            ids: ["dup-island"],
+            target: "dup-root",
+            before: function () {
+              return $("dup-root").innerHTML;
+            },
+            payload:
+              '<div id="dup-island" class="mini-island">第一次声明</div>' +
+              '<div><div id="dup-island" class="mini-island">第二次声明（重复）</div></div>',
+            status: "dup-status",
+          },
+          cycle: {
+            ids: ["parent-island", "child-island"],
+            target: "cycle-root",
+            payload:
+              '<div id="child-island" class="mini-island child">' +
+              '<div id="parent-island" class="mini-island">父岛被移到子岛内部（反转）</div></div>',
+            status: "cycle-status",
+          },
+          merge: {
+            ids: ["island-a", "island-b"],
+            target: "merge-root",
+            payload:
+              '<div id="island-a" class="mini-island">岛 A（现在嵌套了 B）' +
+              '<div id="island-b" class="mini-island">岛 B 被合并进来</div></div>',
+            status: "merge-status",
+          },
+        };
+
+        Array.prototype.forEach.call(
+          document.querySelectorAll("[data-reject]"),
+          function (button) {
+            button.addEventListener("click", function () {
+              var key = button.getAttribute("data-reject");
+              var spec = REJECT_PAYLOADS[key];
+              var statusEl = $(spec.status);
+              var root = $(spec.target);
+              var snapshot = root.innerHTML;
+              var refs = {};
+              spec.ids.forEach(function (id) {
+                refs[id] = document.getElementById(id);
+              });
+              statusEl.style.color = "var(--warn)";
+              statusEl.textContent = "正在整树校验…";
+              var error = null;
+              try {
+                IdiomorphGlobal.morph(root, spec.payload, { islands: spec.ids });
+              } catch (e) {
+                error = e;
+              }
+              var unchanged = root.innerHTML === snapshot;
+              var refsKept = spec.ids.every(function (id) {
+                return document.getElementById(id) === refs[id];
+              });
+              if (error && error.name === "PersistentIslandError" && unchanged && refsKept) {
+                statusEl.style.color = "var(--ok)";
+                statusEl.innerHTML =
+                  "✔ 已拒绝（<code>" + escapeHtml(error.code) + "</code>），旧 DOM 与节点引用原样保留。";
+              } else if (!error) {
+                statusEl.style.color = "var(--bad)";
+                statusEl.textContent = "✖ 预期应被拒绝，但 morph 成功了！";
+              } else {
+                statusEl.style.color = "var(--bad)";
+                statusEl.textContent =
+                  "✖ 拒绝后状态异常：unchanged=" + unchanged + " refsKept=" + refsKept +
+                  " error=" + error.code;
+              }
+            });
+          },
+        );
+      })();
+    </script>
+  </body>
+</html>
