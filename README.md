@@ -8,6 +8,7 @@
 - Automatic loading and saving of session data via middleware.
 - Choice of 19 different server-side session stores including PostgreSQL, MySQL, MSSQL, SQLite, Redis and many others. Custom session stores are also supported.
 - Supports multiple sessions per request, 'flash' messages, session token regeneration, idle and absolute session timeouts, and 'remember me' functionality.
+- Nested in-request savepoints (`BeginSavepoint`, `CommitSavepoint`, `RollbackSavepoint`) let an optional branch modify the session and either merge its changes or roll them back without touching the store early.
 - Easy to extend and customize. Communicate session tokens to/from clients in HTTP headers or request/response bodies.
 - Efficient design. Smaller, faster and uses less memory than [gorilla/sessions](https://github.com/gorilla/sessions).
 
@@ -286,6 +287,36 @@ if err != nil {
 	log.Fatal(err)
 }
 ```
+
+### In-Request Savepoints
+
+Sometimes an optional branch of your request logic needs to modify the session, but if the branch fails you want to discard its changes while keeping everything else. The `BeginSavepoint`, `CommitSavepoint` and `RollbackSavepoint` methods provide nested, in-request savepoints for this.
+
+Starting a savepoint takes a deep copy of the current session data (the copy is made through the session `Codec`, so slices and nested maps retrieved with `Get` and then mutated are also restored correctly). If any value cannot be handled by the `Codec`, the error is returned when the savepoint starts and no savepoint is created.
+
+```go
+sp, err := sessionManager.BeginSavepoint(r.Context())
+if err != nil {
+    // A value in the session cannot be encoded by the Codec.
+    return err
+}
+
+err = optionalBranch(r)
+if err != nil {
+    // Discard every change made since BeginSavepoint (including the token
+    // deletions that RenewToken or Destroy would otherwise have performed).
+    return sessionManager.RollbackSavepoint(r.Context(), sp)
+}
+
+// Merge the branch's changes into the enclosing session.
+err = sessionManager.CommitSavepoint(r.Context(), sp)
+```
+
+Savepoints nest like a stack and must be ended in the reverse order in which they were started; ending them in any other order returns an `ErrSavepointOrder` error without discarding changes. An inner `CommitSavepoint` only merges the changes into the enclosing savepoint &mdash; nothing is written to the store until the outermost savepoint has been committed (or the request finishes with no savepoint active). Calling `Commit` while a savepoint is active returns `ErrSavepointActive`.
+
+Token deletions triggered by `RenewToken` and `Destroy` are deferred while a savepoint is active: they are performed when the outermost savepoint is committed, and cancelled by a rollback, so a rolled-back branch can never delete the token that the client is still presenting. The normal `Put`, `Get`, `Pop`, `Clear` and `RememberMe` operations continue to work inside a savepoint.
+
+If the response has already been written, `BeginSavepoint` returns `ErrResponseAlreadyWritten`. If a request ends with a savepoint still open, the `LoadAndSave` middleware returns an `ErrUnclosedSavepoint` error rather than silently discarding the changes.
 
 ### Multiple Writes, Flushing and Streaming Responses
 

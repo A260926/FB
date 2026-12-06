@@ -40,6 +40,26 @@ type sessionData struct {
 	token    string
 	values   map[string]interface{}
 	mu       sync.Mutex
+
+	// savepoints holds the nested savepoint stack, with the most recently
+	// started savepoint at the end.
+	savepoints []*snapshot
+
+	// nextSavepointID is used to hand out monotonically increasing savepoint
+	// IDs, including IDs for savepoints whose creation fails (so a failed
+	// BeginSavepoint never reuses an ID).
+	nextSavepointID int
+
+	// pendingDeletes holds store tokens whose deletion was requested by
+	// RenewToken or Destroy while a savepoint was active. The deletions are
+	// flushed when the outermost savepoint is committed, and discarded when the
+	// savepoint is rolled back.
+	pendingDeletes []string
+
+	// responseWritten records that the response headers have already been
+	// written. It prevents a new savepoint from being started when the
+	// deferred store writes could no longer be performed.
+	responseWritten bool
 }
 
 func newSessionData(lifetime, idleTimeout time.Duration) *sessionData {
@@ -135,6 +155,14 @@ func (s *SessionManager) Commit(ctx context.Context) (string, time.Time, error) 
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
 
+	if len(sd.savepoints) > 0 {
+		return "", time.Time{}, ErrSavepointActive
+	}
+
+	if err := s.flushPendingDeletes(ctx, sd); err != nil {
+		return "", time.Time{}, err
+	}
+
 	if sd.token == "" {
 		var err error
 		if sd.token, err = generateToken(); err != nil {
@@ -168,7 +196,10 @@ func (s *SessionManager) Destroy(ctx context.Context) error {
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
 
-	err := s.doStoreDelete(ctx, sd.token)
+	// When a savepoint is active the deletion is deferred until the outermost
+	// savepoint is committed, so that rolling back never removes a token the
+	// client is still presenting.
+	err := s.queueTokenDelete(ctx, sd, sd.token)
 	if err != nil {
 		return err
 	}
@@ -324,11 +355,11 @@ func (s *SessionManager) RenewToken(ctx context.Context) error {
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
 
-	if sd.token != "" {
-		err := s.doStoreDelete(ctx, sd.token)
-		if err != nil {
-			return err
-		}
+	// The old token is deleted immediately when no savepoint is active;
+	// otherwise the deletion is deferred until the outermost savepoint is
+	// committed, so that a rollback keeps the token the client is using.
+	if err := s.queueTokenDelete(ctx, sd, sd.token); err != nil {
+		return err
 	}
 
 	newToken, err := generateToken()
@@ -378,7 +409,7 @@ func (s *SessionManager) MergeSession(ctx context.Context, token string) error {
 	}
 
 	sd.status = Modified
-	return s.doStoreDelete(ctx, token)
+	return s.queueTokenDelete(ctx, sd, token)
 }
 
 // Status returns the current status of the session data.

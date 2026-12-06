@@ -165,6 +165,11 @@ func (s *SessionManager) LoadAndSave(next http.Handler) http.Handler {
 		next.ServeHTTP(sw, sr)
 
 		if !sw.responseWritten {
+			if s.savepointsActive(sr.Context()) {
+				s.ErrorFunc(w, sr, ErrUnclosedSavepoint)
+				return
+			}
+
 			err := s.commitAndAddSessionCookie(w, sr)
 			if err != nil {
 				s.ErrorFunc(w, sr, err)
@@ -172,7 +177,7 @@ func (s *SessionManager) LoadAndSave(next http.Handler) http.Handler {
 			}
 		}
 
-		if s.Status(ctx) == Modified {
+		if s.Status(ctx) == Modified && !s.savepointsActive(ctx) {
 			panic(ErrUncommittedModification)
 		}
 	})
@@ -180,6 +185,10 @@ func (s *SessionManager) LoadAndSave(next http.Handler) http.Handler {
 
 func (s *SessionManager) commitAndAddSessionCookie(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
+
+	if s.savepointsActive(ctx) {
+		return ErrUnclosedSavepoint
+	}
 
 	switch s.Status(ctx) {
 	case Modified:
@@ -251,6 +260,7 @@ type sessionResponseWriter struct {
 func (sw *sessionResponseWriter) Write(b []byte) (int, error) {
 	if !sw.responseWritten {
 		sw.responseWritten = true
+		sw.sessionManager.markResponseWritten(sw.request)
 
 		err := sw.sessionManager.commitAndAddSessionCookie(sw.ResponseWriter, sw.request)
 		if err != nil {
@@ -265,6 +275,7 @@ func (sw *sessionResponseWriter) Write(b []byte) (int, error) {
 func (sw *sessionResponseWriter) WriteHeader(code int) {
 	if !sw.responseWritten {
 		sw.responseWritten = true
+		sw.sessionManager.markResponseWritten(sw.request)
 
 		err := sw.sessionManager.commitAndAddSessionCookie(sw.ResponseWriter, sw.request)
 		if err != nil {
