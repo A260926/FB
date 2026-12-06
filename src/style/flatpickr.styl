@@ -557,6 +557,18 @@ span.flatpickr-weekday
     cursor not-allowed
     color alpha($dayForeground, 0.1)
 
+  // Barrier walls in range mode: distinguishable from plain disabled
+  // endpoint days and never crossed by a range path.
+  &.flatpickr-barrier, &.flatpickr-barrier:hover
+    color #c0392b
+    background alpha(#e74c3c, 0.14)
+    border-color alpha(#e74c3c, 0.6)
+    cursor not-allowed
+    font-weight 600
+
+  &.barrier-blocked
+    cursor not-allowed
+
   &.week.selected
     border-radius 0
     box-shadow: (-2.5*$dayMargin) 0 0 $selectedDayBackground,

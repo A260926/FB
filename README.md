@@ -45,6 +45,46 @@ IE9 and up, Edge, iOS Safari 6+, Chrome 8+, Firefox 6+
 
 Demos and documentation: https://flatpickr.js.org
 
+### Range barriers (`mode: "range"`)
+
+`disable` only restricts which days can be used as selection endpoints. The
+optional `barrier` option uses the same rule grammar as `disable` (dates,
+date strings, `{ from, to }` ranges or `(date) => boolean` predicates) and
+additionally acts as a wall that a continuous range may not cross:
+
+```js
+flatpickr("#range", {
+  mode: "range",
+  barrier: [
+    "2026-01-15",          // a single wall day
+    { from: "2026-02-01", to: "2026-02-03" }, // a wall span
+    (date) => date.getDay() === 0,             // every Sunday
+  ],
+  barrierAction: "reject", // or "truncate" for committed input
+  onBarrier: (dates, value, fp, notice) => {
+    // notice: { reason, source, outcome, message, barrierDate, ... }
+    console.log(notice.message);
+  },
+});
+```
+
+- Mouse hover and keyboard preview clamp at the last selectable calendar day
+  on the start side of the first barrier; days beyond the wall get the
+  `notAllowed` class and barrier days get `flatpickr-barrier`.
+- Typed entry, `setDate` and initial `defaultDate` use the same calendar-day
+  rule. With `barrierAction: "reject"` (default) a crossing range is refused
+  and the previous value is restored; `"truncate"` clamps the end to the day
+  before the barrier.
+- Paths are computed on local calendar dates (year/month/day), never
+  `ms / 86400000`, so DST transitions and leap days cannot shift the result.
+- Changing `barrier` at runtime via `fp.set("barrier", rules)` re-validates the
+  current range and synchronizes the input value; multi-month panels and
+  reverse selection are handled by the same rule.
+
+A runnable calendar demo is included at [`barrier-demo.html`](./barrier-demo.html)
+(`npm start` then open `/barrier-demo.html`, or build with `npm run build` and
+serve the repository root).
+
 See also:
 * [angular2+-flatpickr addon](https://github.com/mezoistvan/ng2-flatpickr)
 * [angularJS-flatpickr addon](https://www.npmjs.com/package/angular-flatpickr)

@@ -27,7 +27,8 @@ export type HookKey =
   | "onReady"
   | "onValueUpdate"
   | "onYearChange"
-  | "onPreCalendarPosition";
+  | "onPreCalendarPosition"
+  | "onBarrier";
 
 export const HOOKS: HookKey[] = [
   "onChange",
@@ -42,7 +43,58 @@ export const HOOKS: HookKey[] = [
   "onValueUpdate",
   "onYearChange",
   "onPreCalendarPosition",
+  "onBarrier",
 ];
+
+/**
+ * How a range that reaches a barrier is handled for committed input
+ * (typed entry, `setDate`, and runtime `barrier` updates).
+ *
+ * - "reject": the offending range is refused and the previous valid
+ *   value is restored (or the field is cleared when there was none).
+ * - "truncate": the end is clamped to the last selectable calendar day
+ *   on the start side of the first barrier.
+ *
+ * Interactive mouse/keyboard preview always clamps at the barrier
+ * regardless of this setting.
+ */
+export type BarrierAction = "reject" | "truncate";
+
+/** Where a barrier decision originated from. */
+export type BarrierSource =
+  | "mouse"
+  | "keyboard"
+  | "input"
+  | "setDate"
+  | "config"
+  | "preview";
+
+/** The outcome of a barrier check. */
+export type BarrierOutcome = "blocked" | "rejected" | "truncated" | "clamped";
+
+/**
+ * Payload passed as the fourth argument of the `onBarrier` hook whenever
+ * a range path meets a barrier, so mouse preview, keyboard movement,
+ * manual input, `setDate` and runtime config changes all report through
+ * the same callback.
+ */
+export interface BarrierNotice {
+  reason: "barrier-crossed" | "barrier-endpoint";
+  source: BarrierSource;
+  outcome: BarrierOutcome;
+  /** Human-readable explanation (local calendar dates, YYYY-MM-DD). */
+  message: string;
+  /** Requested/anchor range start, local calendar day key. */
+  start?: string;
+  /** Requested range end, local calendar day key. */
+  end?: string;
+  /** First barrier calendar day on the path, YYYY-MM-DD. */
+  barrierDate?: string;
+  /** The parsed rule that matched the barrier day. */
+  barrierRule?: DateLimit<Date>;
+  /** The dates kept after a truncation. */
+  acceptedDates?: Date[];
+}
 
 export type Plugin<E = {}> = (fp: Instance & E) => Options;
 
@@ -115,6 +167,26 @@ export interface BaseOptions {
     Disables certain dates, preventing them from being selected.
     See https://chmln.github.io/flatpickr/examples/#disabling-specific-dates */
   disable: DateLimit<DateOption>[];
+
+  /*
+    Range-mode only. Barrier rules use the same grammar as `disable`
+    (dates, date strings, `{from, to}` ranges or predicate functions),
+    but instead of only restricting endpoints they act as walls that a
+    continuous range may not cross: a barrier day cannot lie inside the
+    selected path. Mouse hover and keyboard preview clamp at the last
+    selectable day on the start side of the first barrier; committed
+    input (typing, `setDate`, runtime updates) follows `barrierAction`.
+    When omitted (the default) range behavior is unchanged.
+  */
+  barrier: DateLimit<DateOption>[];
+
+  /*
+    Policy for committed range input that crosses a `barrier`.
+    Defaults to "reject" (restore the previous valid value / clear).
+    "truncate" clamps the range end to the last allowed day before the
+    barrier. Interactive preview always clamps regardless of this value.
+  */
+  barrierAction: BarrierAction;
 
   /* Set this to true to always use the non-native picker on mobile devices.
 By default, Flatpickr utilizes native datetime widgets unless certain options (e.g. disable) are used. */
@@ -216,6 +288,13 @@ Use it along with "enableTime" to create a time picker. */
   /* Fires after the year has changed */
   onYearChange: Hook | Hook[];
 
+  /*
+    Fires whenever a range interaction or committed value meets a
+    `barrier`. The fourth argument is a `BarrierNotice` describing the
+    source, outcome and the blocking calendar date.
+  */
+  onBarrier: Hook | Hook[];
+
   onPreCalendarPosition: Hook | Hook[];
 
   /* A custom datestring parser */
@@ -272,6 +351,7 @@ export type Options = Partial<BaseOptions>;
 
 export interface ParsedOptions {
   _disable: DateLimit<Date>[];
+  _barrier: DateLimit<Date>[];
   _enable?: DateLimit<Date>[];
   _maxDate?: Date;
   _maxTime?: Date;
@@ -286,6 +366,8 @@ export interface ParsedOptions {
   appendTo?: HTMLElement;
   ariaDateFormat: string;
   autoFillDefaultTime: boolean;
+  barrier: DateLimit<Date>[];
+  barrierAction: BarrierAction;
   clickOpens: boolean;
   closeOnSelect: boolean;
   conjunction: string;
@@ -328,6 +410,7 @@ export interface ParsedOptions {
   onValueUpdate: Hook[];
   onYearChange: Hook[];
   onPreCalendarPosition: Hook[];
+  onBarrier: Hook[];
   parseDate?: BaseOptions["parseDate"];
   plugins: Plugin[];
   position: BaseOptions["position"];
@@ -343,6 +426,7 @@ export interface ParsedOptions {
 
 export const defaults: ParsedOptions = {
   _disable: [],
+  _barrier: [],
   allowInput: false,
   allowInvalidPreload: false,
   altFormat: "F j, Y",
@@ -361,6 +445,8 @@ export const defaults: ParsedOptions = {
   defaultMinute: 0,
   defaultSeconds: 0,
   disable: [],
+  barrier: [],
+  barrierAction: "reject",
   disableMobile: false,
   enableSeconds: false,
   enableTime: false,
@@ -410,6 +496,7 @@ export const defaults: ParsedOptions = {
   onValueUpdate: [],
   onYearChange: [],
   onPreCalendarPosition: [],
+  onBarrier: [],
   plugins: [],
   position: "auto",
   positionElement: undefined,

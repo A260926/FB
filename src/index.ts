@@ -9,6 +9,9 @@ import {
   Hook,
   HookKey,
   HOOKS,
+  BarrierNotice,
+  BarrierSource,
+  BarrierAction,
 } from "./types/options";
 
 import { Locale, CustomLocale, key as LocaleKey } from "./types/locale";
@@ -27,11 +30,15 @@ import {
   compareDates,
   createDateParser,
   createDateFormatter,
-  duration,
   isBetween,
   getDefaultHours,
   calculateSecondsSinceMidnight,
   parseSeconds,
+  startOfCalendarDay,
+  compareCalendarDays,
+  addCalendarDays,
+  eachCalendarDay,
+  calendarDayKey,
 } from "./utils/dates";
 
 import { tokenRegex, monthToStr } from "./utils/formatting";
@@ -70,6 +77,7 @@ function FlatpickrInstance(
   self.createDay = createDay;
   self.destroy = destroy;
   self.isEnabled = isEnabled;
+  self.isBarrier = isBarrier;
   self.jumpToDate = jumpToDate;
   self.updateValue = updateValue;
   self.open = open;
@@ -733,6 +741,14 @@ function FlatpickrInstance(
       dayElement.classList.add("flatpickr-disabled");
     }
 
+    // Barrier days are walls for range paths: visually and functionally
+    // non-selectable, while keeping their own marker class so the
+    // barrier rule can be distinguished from plain `disable` dates.
+    if (self.config.mode === "range" && isBarrier(date, true)) {
+      dayElement.classList.add("flatpickr-barrier", "flatpickr-disabled");
+      dayElement.setAttribute("aria-disabled", "true");
+    }
+
     if (self.config.mode === "range") {
       if (isDateInRange(date) && !isDateSelected(date))
         dayElement.classList.add("inRange");
@@ -756,8 +772,44 @@ function FlatpickrInstance(
   }
 
   function focusOnDayElem(targetNode: DayElement) {
-    targetNode.focus();
-    if (self.config.mode === "range") onMouseOver(targetNode);
+    let focusNode: DayElement = targetNode;
+    // The preview is driven by the attempted candidate even when focus is
+    // redirected to the clamped day, so the barrier painting/notice shows
+    // the wall that stopped the movement.
+    let previewNode: DayElement = targetNode;
+
+    // After the range start is chosen, keyboard movement follows the
+    // same barrier rule as mouse preview: a step that would reach or
+    // cross a wall is redirected to the last selectable day on the
+    // start side of that barrier.
+    if (
+      self.config.mode === "range" &&
+      self.selectedDates.length === 1 &&
+      targetNode &&
+      targetNode.dateObj
+    ) {
+      const resolution = resolveBarrierPreview(
+        self.selectedDates[0],
+        targetNode.dateObj
+      );
+
+      if (resolution.hit) {
+        if (resolution.clampCell !== undefined) {
+          focusNode = resolution.clampCell;
+        } else if (resolution.limit !== undefined) {
+          // The clamped day is outside the rendered panels (e.g. after
+          // Ctrl+month navigation across a year boundary): move the view
+          // to it and focus the freshly rendered cell.
+          jumpToDate(resolution.limit);
+          const cell = findDayCellByDate(resolution.limit);
+          if (cell !== undefined) focusNode = cell;
+        }
+      }
+    }
+
+    focusNode.focus();
+    if (self.config.mode === "range")
+      onMouseOver(previewNode, "flatpickr-day", "keyboard");
   }
 
   function getFirstAvailableDay(delta: number) {
@@ -934,7 +986,7 @@ function FlatpickrInstance(
 
     self.days = self.daysContainer.firstChild as HTMLDivElement;
     if (self.config.mode === "range" && self.selectedDates.length === 1) {
-      onMouseOver();
+      onMouseOver(undefined, "flatpickr-day", "preview");
     }
   }
 
@@ -1478,12 +1530,13 @@ function FlatpickrInstance(
 
       if (lostFocus && isIgnored) {
         if (self.config.allowInput) {
-          self.setDate(
+          setDate(
             self._input.value,
             false,
             self.config.altInput
               ? self.config.altFormat
-              : self.config.dateFormat
+              : self.config.dateFormat,
+            "input"
           );
         }
 
@@ -1610,6 +1663,356 @@ function FlatpickrInstance(
     return !bool;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Barrier rules: range-mode path walls                               */
+  /*                                                                     */
+  /* `barrier` shares the `disable` rule grammar but, unlike `disable`   */
+  /* (which only decides whether a day may be an endpoint), a barrier    */
+  /* may not be crossed by a range path. All path reasoning uses local   */
+  /* calendar days (never ms / 86400000) so DST switches cannot shift    */
+  /* the result by a day.                                                */
+  /* ------------------------------------------------------------------ */
+
+  /** Dedupes preview `onBarrier` notices while the same wall stays active. */
+  let barrierPreviewKey: string | undefined;
+
+  /** Cells currently marked by the barrier preview pass (for cleanup). */
+  let barrierMarkedCells: DayElement[] = [];
+
+  function isBarrier(date: DateOption, timeless = true): boolean {
+    if (self.config.mode !== "range" || self.config._barrier.length === 0)
+      return false;
+
+    const dateToCheck = self.parseDate(date, undefined, timeless);
+    if (dateToCheck === undefined) return false;
+
+    return self.config._barrier.some((rule) =>
+      barrierRuleMatches(rule, dateToCheck)
+    );
+  }
+
+  function barrierRuleMatches(
+    rule: DateLimit<Date>,
+    dateToCheck: Date
+  ): boolean {
+    if (typeof rule === "function") return !!rule(dateToCheck);
+
+    if (rule instanceof Date)
+      return compareCalendarDays(dateToCheck, rule) === 0;
+
+    if (typeof rule === "string") {
+      const parsed = self.parseDate(
+        (rule as unknown) as string,
+        undefined,
+        true
+      );
+      return (
+        parsed !== undefined && compareCalendarDays(dateToCheck, parsed) === 0
+      );
+    }
+
+    if (typeof rule === "object" && rule !== null) {
+      const range = rule as DateRangeLimit<Date>;
+      if (range.from && range.to)
+        return (
+          compareCalendarDays(dateToCheck, range.from) >= 0 &&
+          compareCalendarDays(dateToCheck, range.to) <= 0
+        );
+    }
+
+    return false;
+  }
+
+  interface BarrierHit {
+    date: Date;
+    rule: DateLimit<Date>;
+    onAnchor: boolean;
+  }
+
+  /**
+   * Returns the first barrier calendar day on the local-calendar path
+   * from `anchor` to `candidate`, walking one calendar day at a time.
+   */
+  function findBarrierOnPath(
+    anchor: Date,
+    candidate: Date
+  ): BarrierHit | undefined {
+    if (self.config.mode !== "range" || self.config._barrier.length === 0)
+      return undefined;
+
+    const anchorDay = startOfCalendarDay(anchor);
+    const candidateDay = startOfCalendarDay(candidate);
+    let hit: BarrierHit | undefined;
+
+    eachCalendarDay(anchorDay, candidateDay, (day) => {
+      if (hit !== undefined) return;
+
+      for (const rule of self.config._barrier) {
+        if (barrierRuleMatches(rule, day)) {
+          hit = {
+            date: day,
+            rule,
+            onAnchor: compareCalendarDays(day, anchorDay) === 0,
+          };
+          return;
+        }
+      }
+    });
+
+    return hit;
+  }
+
+  /**
+   * The last selectable calendar day on the anchor side of `wall` - the
+   * clamped preview/endpoint. Walks toward the anchor so a `disable` or
+   * min/max day immediately before the wall does not become the end.
+   * Returns undefined when no usable day exists between anchor and wall.
+   */
+  function findLastSelectableBeforeWall(
+    wall: Date,
+    anchor: Date
+  ): Date | undefined {
+    const anchorDay = startOfCalendarDay(anchor);
+    const wallDay = startOfCalendarDay(wall);
+    const direction = compareCalendarDays(wallDay, anchorDay) >= 0 ? 1 : -1;
+
+    let day = addCalendarDays(wallDay, -direction);
+
+    for (let i = 0; i < 400; i++) {
+      const relativeToAnchor = compareCalendarDays(day, anchorDay);
+
+      if (relativeToAnchor === 0)
+        return isEnabled(day, true) && !isBarrier(day, true) ? day : undefined;
+
+      // walked past the anchor without finding a usable day
+      if (relativeToAnchor * direction < 0) return undefined;
+
+      if (isEnabled(day, true) && !isBarrier(day, true)) return day;
+
+      day = addCalendarDays(day, -direction);
+    }
+
+    return undefined;
+  }
+
+  /** Finds the rendered day cell for a local calendar day. */
+  function findDayCellByDate(date: Date): DayElement | undefined {
+    if (self.daysContainer === undefined) return undefined;
+
+    const key = calendarDayKey(startOfCalendarDay(date));
+    const cells = Array.prototype.slice.call(
+      self.daysContainer.querySelectorAll(".flatpickr-day")
+    ) as DayElement[];
+
+    let fallback: DayElement | undefined;
+
+    for (const cell of cells) {
+      if (calendarDayKey(cell.dateObj) !== key) continue;
+
+      if (
+        cell.className.indexOf("hidden") === -1 &&
+        !cell.classList.contains("flatpickr-disabled")
+      )
+        return cell;
+
+      if (fallback === undefined) fallback = cell;
+    }
+
+    return fallback;
+  }
+
+  function barrierNotice(
+    source: BarrierSource,
+    outcome: BarrierNotice["outcome"],
+    reason: BarrierNotice["reason"],
+    range: { start?: Date; end?: Date },
+    hit?: BarrierHit,
+    acceptedDates?: Date[]
+  ): BarrierNotice {
+    const start = range.start ? calendarDayKey(range.start) : undefined;
+    const end = range.end ? calendarDayKey(range.end) : undefined;
+    const barrierDate = hit ? calendarDayKey(hit.date) : undefined;
+
+    const messageParts: string[] = [];
+
+    if (reason === "barrier-endpoint")
+      messageParts.push(
+        `Barrier date ${barrierDate ?? ""} cannot be used as a range endpoint.`
+      );
+    else
+      messageParts.push(
+        `Range${start && end ? ` ${start} to ${end}` : ""} crosses a barrier${
+          barrierDate ? ` on ${barrierDate}` : ""
+        }.`
+      );
+
+    if (outcome === "rejected")
+      messageParts.push(
+        `The range was rejected (barrierAction: "${self.config.barrierAction}").`
+      );
+    else if (outcome === "truncated" && acceptedDates && acceptedDates.length)
+      messageParts.push(
+        `The range was truncated to ${acceptedDates
+          .map((d) => calendarDayKey(d))
+          .join(" to ")}.`
+      );
+    else if (outcome === "clamped")
+      messageParts.push(
+        "Preview stops at the last selectable day before the barrier."
+      );
+    else if (outcome === "blocked")
+      messageParts.push("Selection across the barrier was blocked.");
+
+    return {
+      reason,
+      source,
+      outcome,
+      message: messageParts.join(" "),
+      start,
+      end,
+      barrierDate,
+      barrierRule: hit?.rule,
+      acceptedDates,
+    };
+  }
+
+  function emitBarrierNotice(notice: BarrierNotice) {
+    triggerEvent("onBarrier", notice);
+  }
+
+  interface RangeBarrierReconciliation {
+    status: "ok" | "rejected" | "truncated";
+    dates: Date[];
+    notice?: BarrierNotice;
+  }
+
+  /**
+   * Validates a committed range (typed entry, `setDate`, runtime config
+   * updates) against the barrier rules and applies `barrierAction`.
+   * Interactive preview/keyboard clamping uses the lighter
+   * `resolveBarrierPreview` path instead.
+   */
+  function reconcileRangeWithBarrier(
+    dates: Date[],
+    source: BarrierSource
+  ): RangeBarrierReconciliation {
+    if (
+      self.config.mode !== "range" ||
+      self.config._barrier.length === 0 ||
+      dates.length === 0
+    )
+      return { status: "ok", dates };
+
+    const sorted = dates
+      .filter((d): d is Date => d instanceof Date && !isNaN(d.getTime()))
+      .sort((a, b) => compareCalendarDays(a, b));
+
+    const policy: BarrierAction = self.config.barrierAction;
+    const start = sorted[0];
+    const end = sorted[sorted.length - 1];
+
+    // A lone anchor is only problematic when it sits on a wall.
+    if (sorted.length === 1) {
+      const hit = findBarrierOnPath(start, start);
+      if (!hit) return { status: "ok", dates: sorted };
+
+      return {
+        status: "rejected",
+        dates: [],
+        notice: barrierNotice(
+          source,
+          "rejected",
+          "barrier-endpoint",
+          { start },
+          hit
+        ),
+      };
+    }
+
+    const hit = findBarrierOnPath(start, end);
+    if (!hit) return { status: "ok", dates: sorted };
+
+    if (policy === "reject")
+      return {
+        status: "rejected",
+        dates: [],
+        notice: barrierNotice(
+          source,
+          "rejected",
+          hit.onAnchor ? "barrier-endpoint" : "barrier-crossed",
+          { start, end },
+          hit
+        ),
+      };
+
+    // truncate: clamp the far end to the last selectable day on the
+    // start side of the first barrier.
+    const limit = findLastSelectableBeforeWall(hit.date, start);
+
+    if (limit === undefined || compareCalendarDays(limit, start) < 0) {
+      if (!isBarrier(start, true) && isEnabled(start, true)) {
+        const accepted = [start];
+        return {
+          status: "truncated",
+          dates: accepted,
+          notice: barrierNotice(
+            source,
+            "truncated",
+            "barrier-crossed",
+            { start, end },
+            hit,
+            accepted
+          ),
+        };
+      }
+
+      return {
+        status: "rejected",
+        dates: [],
+        notice: barrierNotice(
+          source,
+          "rejected",
+          hit.onAnchor ? "barrier-endpoint" : "barrier-crossed",
+          { start, end },
+          hit
+        ),
+      };
+    }
+
+    const accepted =
+      compareCalendarDays(limit, start) === 0 ? [start] : [start, limit];
+
+    return {
+      status: "truncated",
+      dates: accepted,
+      notice: barrierNotice(
+        source,
+        "truncated",
+        "barrier-crossed",
+        { start, end },
+        hit,
+        accepted
+      ),
+    };
+  }
+
+  /**
+   * Interactive clamp for a hover/focus candidate: finds the first wall
+   * on the anchor→candidate path and the cell of the last allowed day.
+   */
+  function resolveBarrierPreview(
+    anchor: Date,
+    candidate: Date
+  ): { hit?: BarrierHit; limit?: Date; clampCell?: DayElement } {
+    const hit = findBarrierOnPath(anchor, candidate);
+    if (!hit) return {};
+
+    const limit = findLastSelectableBeforeWall(hit.date, anchor);
+    if (!limit) return { hit };
+
+    return { hit, limit, clampCell: findDayCellByDate(limit) };
+  }
+
   function isInView(elem: Element) {
     if (self.daysContainer !== undefined)
       return (
@@ -1629,12 +2032,13 @@ function FlatpickrInstance(
       valueChanged &&
       !(e.relatedTarget && isCalendarElem(e.relatedTarget as HTMLElement))
     ) {
-      self.setDate(
+      setDate(
         self._input.value,
         true,
         e.target === self.altInput
           ? self.config.altFormat
-          : self.config.dateFormat
+          : self.config.dateFormat,
+        "input"
       );
     }
   }
@@ -1661,12 +2065,13 @@ function FlatpickrInstance(
 
     if (e.keyCode === 13 && isInput) {
       if (allowInput) {
-        self.setDate(
+        setDate(
           self._input.value,
           true,
           eventTarget === self.altInput
             ? self.config.altFormat
-            : self.config.dateFormat
+            : self.config.dateFormat,
+          "input"
         );
         self.close();
         return (eventTarget as HTMLElement).blur();
@@ -1814,39 +2219,175 @@ function FlatpickrInstance(
     }
   }
 
-  function onMouseOver(elem?: DayElement, cellClass = "flatpickr-day") {
+  /**
+   * Barrier-specific preview painting. Runs after the legacy
+   * `disable`-driven preview so the two rules stay independent:
+   * `disable` keeps its historical endpoint/preview behavior while
+   * `barrier` clamps the preview at the last selectable day before the
+   * first wall and marks everything past it as not allowed.
+   */
+  function paintBarrierPreview(
+    anchor: Date,
+    candidate: Date,
+    cellClass: string,
+    source: BarrierSource
+  ) {
+    // Clear classes added by the previous barrier pass on cells that
+    // survived a rebuild-free hover move.
+    barrierMarkedCells.forEach((cell) => {
+      cell.classList.remove("notAllowed", "barrier-blocked");
+    });
+    barrierMarkedCells = [];
+
+    if (self.config._barrier.length === 0) {
+      barrierPreviewKey = undefined;
+      return;
+    }
+
+    const resolution = resolveBarrierPreview(anchor, candidate);
+    if (!resolution.hit) {
+      barrierPreviewKey = undefined;
+      return;
+    }
+
+    const hit = resolution.hit;
+    const limit = resolution.limit;
+    const anchorDay = startOfCalendarDay(anchor);
+    const wallDay = startOfCalendarDay(hit.date);
+    const direction = compareCalendarDays(wallDay, anchorDay) >= 0 ? 1 : -1;
+    const noticeKey = `${calendarDayKey(anchorDay)}|${calendarDayKey(
+      wallDay
+    )}|${direction}`;
+
+    const cells = Array.from(
+      self.rContainer!.querySelectorAll(
+        `*:nth-child(-n+${self.config.showMonths}) > .${cellClass}`
+      )
+    ) as DayElement[];
+
+    cells.forEach((cell) => {
+      const day = startOfCalendarDay(cell.dateObj);
+      const relWall = compareCalendarDays(day, wallDay);
+      const beyondWall = direction === 1 ? relWall > 0 : relWall < 0;
+      const isWallDay = relWall === 0;
+
+      if (beyondWall) {
+        cell.classList.add("notAllowed", "barrier-blocked");
+        ["inRange", "startRange", "endRange"].forEach((c) =>
+          cell.classList.remove(c)
+        );
+        barrierMarkedCells.push(cell);
+        return;
+      }
+
+      if (isWallDay) {
+        cell.classList.add("flatpickr-barrier", "flatpickr-disabled");
+        cell.classList.remove("inRange", "startRange", "endRange");
+        return;
+      }
+
+      if (limit) {
+        const relLimit = compareCalendarDays(day, startOfCalendarDay(limit));
+        const relAnchor = compareCalendarDays(day, anchorDay);
+
+        if (relLimit === 0) {
+          // The clamped far endpoint uses the visual side convention
+          // (forward hover -> endRange, reverse hover -> startRange).
+          cell.classList.add(direction === 1 ? "endRange" : "startRange");
+          cell.classList.remove(direction === 1 ? "startRange" : "endRange");
+        } else {
+          const strictlyInside =
+            direction === 1
+              ? relAnchor > 0 && relLimit < 0
+              : relAnchor < 0 && relLimit > 0;
+
+          if (strictlyInside) cell.classList.add("inRange");
+
+          // Strip range fill from the strip between the clamped end and
+          // the wall (those days are not part of the valid window).
+          const betweenLimitAndWall =
+            direction === 1
+              ? relLimit > 0 && relWall < 0
+              : relLimit < 0 && relWall > 0;
+
+          if (betweenLimitAndWall)
+            cell.classList.remove("inRange", "startRange", "endRange");
+        }
+      }
+    });
+
+    // The redraw-restore pass ("preview") repaints classes but does not
+    // report a new interaction; only genuine mouse/keyboard movement
+    // emits, and repeated moves against the same wall are deduplicated.
+    const isInteractive = source === "mouse" || source === "keyboard";
+
+    if (isInteractive && barrierPreviewKey !== noticeKey) {
+      barrierPreviewKey = noticeKey;
+      emitBarrierNotice(
+        barrierNotice(
+          source,
+          "clamped",
+          "barrier-crossed",
+          { start: anchor, end: candidate },
+          hit,
+          limit ? [anchor, limit] : undefined
+        )
+      );
+    }
+  }
+
+  function onMouseOver(
+    elem?: DayElement,
+    cellClass = "flatpickr-day",
+    source: BarrierSource = "mouse"
+  ) {
     if (
       self.selectedDates.length !== 1 ||
       (elem &&
         (!elem.classList.contains(cellClass) ||
-          elem.classList.contains("flatpickr-disabled")))
+          (elem.classList.contains("flatpickr-disabled") &&
+            !elem.classList.contains("flatpickr-barrier"))))
     )
       return;
 
+    const anchorDate = self.selectedDates[0];
     const hoverDate = elem
         ? elem.dateObj.getTime()
         : (self.days.firstElementChild as DayElement).dateObj.getTime(),
       initialDate = (self.parseDate(
-        self.selectedDates[0],
+        anchorDate,
         undefined,
         true
       ) as Date).getTime(),
-      rangeStartDate = Math.min(hoverDate, self.selectedDates[0].getTime()),
-      rangeEndDate = Math.max(hoverDate, self.selectedDates[0].getTime());
+      anchorTime = anchorDate.getTime(),
+      rangeStartDate = Math.min(hoverDate, anchorTime),
+      rangeEndDate = Math.max(hoverDate, anchorTime);
 
     let containsDisabled = false;
 
     let minRange = 0,
       maxRange = 0;
 
-    for (let t = rangeStartDate; t < rangeEndDate; t += duration.DAY) {
-      if (!isEnabled(new Date(t), true)) {
-        containsDisabled =
-          containsDisabled || (t > rangeStartDate && t < rangeEndDate);
+    // Walk local calendar days instead of stepping ms by 86400000 so
+    // DST transitions cannot skip or duplicate a day.
+    const scanStart = startOfCalendarDay(new Date(rangeStartDate));
+    const scanEnd = startOfCalendarDay(new Date(rangeEndDate));
+    let scanDay = scanStart;
 
-        if (t < initialDate && (!minRange || t > minRange)) minRange = t;
-        else if (t > initialDate && (!maxRange || t < maxRange)) maxRange = t;
+    while (compareCalendarDays(scanDay, scanEnd) < 0) {
+      if (!isEnabled(scanDay, true)) {
+        containsDisabled =
+          containsDisabled || compareCalendarDays(scanDay, scanStart) > 0;
+
+        const scanTime = scanDay.getTime();
+
+        if (scanTime < initialDate && (!minRange || scanTime > minRange))
+          minRange = scanTime;
+        else if (scanTime > initialDate && (!maxRange || scanTime < maxRange))
+          maxRange = scanTime;
       }
+
+      scanDay = addCalendarDays(scanDay, 1);
     }
 
     const hoverableCells = Array.from(
@@ -1877,11 +2418,7 @@ function FlatpickrInstance(
       });
 
       if (elem !== undefined) {
-        elem.classList.add(
-          hoverDate <= self.selectedDates[0].getTime()
-            ? "startRange"
-            : "endRange"
-        );
+        elem.classList.add(hoverDate <= anchorTime ? "startRange" : "endRange");
 
         if (initialDate < hoverDate && timestamp === initialDate)
           dayElem.classList.add("startRange");
@@ -1895,6 +2432,9 @@ function FlatpickrInstance(
           dayElem.classList.add("inRange");
       }
     });
+
+    if (self.config.mode === "range")
+      paintBarrierPreview(anchorDate, new Date(hoverDate), cellClass, source);
   }
 
   function onResize() {
@@ -2031,6 +2571,25 @@ function FlatpickrInstance(
         self.config._disable = parseDateRules(dates);
       },
     });
+
+    // The initial config spread may already carry `barrier` rules from
+    // `flatpickr.setDefaults`; the accessor below replaces the plain
+    // property, so parse that seeded value into `_barrier` first.
+    const seededBarrier = self.config.barrier;
+
+    Object.defineProperty(self.config, "barrier", {
+      get: () => self.config._barrier,
+      set: (dates) => {
+        self.config._barrier = parseDateRules(dates || []);
+      },
+    });
+
+    if (
+      Array.isArray(seededBarrier) &&
+      seededBarrier.length > 0 &&
+      self.config._barrier.length === 0
+    )
+      self.config._barrier = parseDateRules(seededBarrier);
 
     const timeMode = userConfig.mode === "time";
 
@@ -2328,21 +2887,51 @@ function FlatpickrInstance(
 
     const t = findParent(getEventTarget(e) as Element, isSelectable);
 
-    if (t === undefined) return;
+    if (t === undefined) {
+      // A click/Enter landing on a barrier wall is explained through the
+      // same onBarrier callback instead of failing silently.
+      if (self.config.mode === "range" && self.config._barrier.length > 0) {
+        const barrierCell = findParent(
+          getEventTarget(e) as Element,
+          (day) =>
+            !!day.classList &&
+            day.classList.contains("flatpickr-day") &&
+            day.classList.contains("flatpickr-barrier")
+        ) as DayElement | undefined;
+
+        if (barrierCell && barrierCell.dateObj) {
+          const source: BarrierSource =
+            e.type === "keydown" ? "keyboard" : "mouse";
+          const anchor = self.selectedDates[0];
+          const hit = findBarrierOnPath(
+            anchor || barrierCell.dateObj,
+            barrierCell.dateObj
+          );
+
+          emitBarrierNotice(
+            barrierNotice(
+              source,
+              "blocked",
+              "barrier-endpoint",
+              { start: anchor, end: barrierCell.dateObj },
+              hit
+            )
+          );
+        }
+      }
+      return;
+    }
 
     const target = t as DayElement;
-
-    const selectedDate = (self.latestSelectedDateObj = new Date(
-      target.dateObj.getTime()
-    ));
+    let targetNode: DayElement = target;
+    let selectedDate = new Date(target.dateObj.getTime());
+    self.latestSelectedDateObj = selectedDate;
 
     const shouldChangeMonth =
       (selectedDate.getMonth() < self.currentMonth ||
         selectedDate.getMonth() >
           self.currentMonth + self.config.showMonths - 1) &&
       self.config.mode !== "range";
-
-    self.selectedDateElem = target;
 
     if (self.config.mode === "single") self.selectedDates = [selectedDate];
     else if (self.config.mode === "multiple") {
@@ -2354,12 +2943,72 @@ function FlatpickrInstance(
       if (self.selectedDates.length === 2) {
         self.clear(false, false);
       }
+
+      const source: BarrierSource = e.type === "keydown" ? "keyboard" : "mouse";
+
+      if (self.selectedDates.length === 0) {
+        // First endpoint (or the restart after a completed range) must
+        // not be a barrier day.
+        if (isBarrier(selectedDate, true)) {
+          emitBarrierNotice(
+            barrierNotice(
+              source,
+              "blocked",
+              "barrier-endpoint",
+              { end: selectedDate },
+              findBarrierOnPath(selectedDate, selectedDate)
+            )
+          );
+          return;
+        }
+      } else if (self.selectedDates.length === 1) {
+        // Completing the range: clamp to the last selectable day on
+        // the start side of the first barrier instead of crossing it.
+        const resolution = resolveBarrierPreview(
+          self.selectedDates[0],
+          selectedDate
+        );
+
+        if (resolution.hit) {
+          if (!resolution.limit) {
+            emitBarrierNotice(
+              barrierNotice(
+                source,
+                "blocked",
+                "barrier-crossed",
+                { start: self.selectedDates[0], end: selectedDate },
+                resolution.hit
+              )
+            );
+            return;
+          }
+
+          selectedDate = new Date(resolution.limit.getTime());
+          self.latestSelectedDateObj = selectedDate;
+          targetNode = resolution.clampCell || target;
+
+          emitBarrierNotice(
+            barrierNotice(
+              source,
+              "clamped",
+              "barrier-crossed",
+              { start: self.selectedDates[0], end: target.dateObj },
+              resolution.hit,
+              [self.selectedDates[0], resolution.limit]
+            )
+          );
+        }
+      }
+
+      self.selectedDateElem = targetNode;
       self.latestSelectedDateObj = selectedDate;
       self.selectedDates.push(selectedDate);
 
       // unless selecting same date twice, sort ascendingly
       if (compareDates(selectedDate, self.selectedDates[0], true) !== 0)
         self.selectedDates.sort((a, b) => a.getTime() - b.getTime());
+    } else {
+      self.selectedDateElem = targetNode;
     }
 
     setHoursFromInputs();
@@ -2413,12 +3062,34 @@ function FlatpickrInstance(
     triggerChange();
   }
 
+  /**
+   * Re-validates the current selection after a runtime `barrier` /
+   * `barrierAction` change. When the existing range becomes invalid the
+   * selection (and therefore the input value, via the `updateValue` that
+   * follows `set`) is reconciled - never only the calendar screen.
+   */
+  function reconcileBarrierConfig() {
+    if (self.config.mode !== "range" || self.selectedDates.length === 0) return;
+
+    const result = reconcileRangeWithBarrier(self.selectedDates, "config");
+
+    if (result.status === "ok") return;
+
+    self.selectedDates = result.dates;
+    self.latestSelectedDateObj =
+      self.selectedDates[self.selectedDates.length - 1];
+
+    if (result.notice) emitBarrierNotice(result.notice);
+  }
+
   const CALLBACKS: { [k in keyof Options]: Function[] } = {
     locale: [setupLocale, updateWeekdays],
     showMonths: [buildMonths, setCalendarWidth, buildWeekdays],
     minDate: [jumpToDate],
     maxDate: [jumpToDate],
     positionElement: [updatePositionElement],
+    barrier: [reconcileBarrierConfig],
+    barrierAction: [reconcileBarrierConfig],
     clickOpens: [
       () => {
         if (self.config.clickOpens === true) {
@@ -2505,12 +3176,36 @@ function FlatpickrInstance(
   function setDate(
     date: DateOption | DateOption[],
     triggerChange = false,
-    format = self.config.dateFormat
+    format = self.config.dateFormat,
+    source: BarrierSource = "setDate"
   ) {
     if ((date !== 0 && !date) || (date instanceof Array && date.length === 0))
       return self.clear(triggerChange);
 
+    // Snapshot the committed selection so a rejected barrier attempt can
+    // revert the input to the last valid value instead of leaving a
+    // stale or half-applied range on screen.
+    const previousDates = self.selectedDates.slice();
+
     setSelectedDate(date, format);
+
+    if (self.config.mode === "range" && self.config._barrier.length > 0) {
+      const result = reconcileRangeWithBarrier(self.selectedDates, source);
+
+      if (result.status === "rejected") {
+        self.selectedDates = previousDates;
+        self.latestSelectedDateObj =
+          self.selectedDates[self.selectedDates.length - 1];
+
+        if (result.notice) emitBarrierNotice(result.notice);
+      } else if (result.status === "truncated") {
+        self.selectedDates = result.dates;
+        self.latestSelectedDateObj =
+          self.selectedDates[self.selectedDates.length - 1];
+
+        if (result.notice) emitBarrierNotice(result.notice);
+      }
+    }
 
     self.latestSelectedDateObj =
       self.selectedDates[self.selectedDates.length - 1];
@@ -2575,6 +3270,23 @@ function FlatpickrInstance(
         : self.input.value);
 
     if (preloadedDate) setSelectedDate(preloadedDate, self.config.dateFormat);
+
+    // Initial values go through the same barrier rule as setDate so a
+    // preloaded range can never render a path crossing a wall while
+    // the input still shows the unvalidated value.
+    if (self.config.mode === "range" && self.config._barrier.length > 0) {
+      const initialReconciliation = reconcileRangeWithBarrier(
+        self.selectedDates,
+        "setDate"
+      );
+
+      if (initialReconciliation.status !== "ok") {
+        self.selectedDates = initialReconciliation.dates;
+
+        if (initialReconciliation.notice)
+          emitBarrierNotice(initialReconciliation.notice);
+      }
+    }
 
     self._initialDate =
       self.selectedDates.length > 0

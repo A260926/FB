@@ -139,6 +139,72 @@ export function compareDates(date1: Date, date2: Date, timeless = true) {
 }
 
 /**
+ * Normalize a date to its local calendar day (year, month, date at
+ * 00:00:00). Range/barrier reasoning is based on local calendar dates
+ * rather than millisecond spans so that DST transitions (23/25-hour
+ * days) can never shift a boundary by one day.
+ */
+export function startOfCalendarDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+/**
+ * Compare two dates by their local calendar day.
+ * Returns -1 when `a` is before `b`, 0 on the same calendar day and
+ * 1 when `a` is after `b`.
+ */
+export function compareCalendarDays(a: Date, b: Date): number {
+  const aKey = a.getFullYear() * 10000 + (a.getMonth() + 1) * 100 + a.getDate();
+  const bKey = b.getFullYear() * 10000 + (b.getMonth() + 1) * 100 + b.getDate();
+
+  return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;
+}
+
+/**
+ * Add (or subtract) `days` local calendar days. Date construction with
+ * the local year/month/day components handles DST transitions and leap
+ * days correctly, unlike `date.getTime() + days * 86400000`.
+ */
+export function addCalendarDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+/**
+ * Build a stable `YYYY-MM-DD` key for a local calendar day.
+ */
+export function calendarDayKey(date: Date): string {
+  const pad2 = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(
+    date.getDate()
+  )}`;
+}
+
+/**
+ * Visit every local calendar day between `from` and `to` (inclusive),
+ * walking one calendar day at a time in the direction of `to`.
+ *
+ * Iterating with a fixed 86400000 ms step skips or duplicates days
+ * around DST switches; calendar construction does not.
+ */
+export function eachCalendarDay(
+  from: Date,
+  to: Date,
+  visit: (day: Date) => void
+): void {
+  const start = startOfCalendarDay(from);
+  const end = startOfCalendarDay(to);
+  const step = compareCalendarDays(start, end) <= 0 ? 1 : -1;
+
+  let current = start;
+  for (let guard = 0; guard < 100000; guard++) {
+    visit(current);
+
+    if (compareCalendarDays(current, end) === 0) break;
+    current = addCalendarDays(current, step);
+  }
+}
+
+/**
  * Compute the difference in times, measured in ms
  */
 export function compareTimes(date1: Date, date2: Date) {

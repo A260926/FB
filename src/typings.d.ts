@@ -9,6 +9,10 @@ import {
   DateOption as _DateOption,
   DateRangeLimit as _DateRangeLimit,
   Plugin as _Plugin,
+  BarrierNotice as _BarrierNotice,
+  BarrierAction as _BarrierAction,
+  BarrierSource as _BarrierSource,
+  BarrierOutcome as _BarrierOutcome,
 } from "./types/options";
 
 import {
@@ -34,6 +38,10 @@ declare namespace flatpickr {
     export type DateRangeLimit = _DateRangeLimit;
     export type Plugin = _Plugin;
     export type LocaleKey = _LocaleKey;
+    export type BarrierNotice = _BarrierNotice;
+    export type BarrierAction = _BarrierAction;
+    export type BarrierSource = _BarrierSource;
+    export type BarrierOutcome = _BarrierOutcome;
   }
 }
 

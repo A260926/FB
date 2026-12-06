@@ -1,4 +1,4 @@
-import { DateOption, Options, ParsedOptions } from "./options";
+import { DateOption, Options, ParsedOptions, BarrierSource } from "./options";
 import { Locale, CustomLocale, key as LocaleKey } from "./locale";
 
 import { RevFormat, Formats, TokenRegex } from "../utils/formatting";
@@ -94,9 +94,14 @@ export type Instance = Elements &
     close: () => void;
     destroy: () => void;
     isEnabled: (date: DateOption, timeless?: boolean) => boolean;
+    isBarrier: (date: DateOption, timeless?: boolean) => boolean;
     jumpToDate: (date?: DateOption, triggerChange?: boolean) => void;
     updateValue: (triggerChange?: boolean) => void;
-    onMouseOver: (elem?: DayElement, cellClass?: string) => void;
+    onMouseOver: (
+      elem?: DayElement,
+      cellClass?: string,
+      source?: BarrierSource
+    ) => void;
     open: (e?: FocusEvent | MouseEvent, positionElement?: HTMLElement) => void;
     redraw: () => void;
     set: (

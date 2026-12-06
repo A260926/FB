@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>flatpickr · range barrier demo</title>
+
+  <link rel="stylesheet" href="./dist/flatpickr.css">
+
+  <style>
+    :root {
+      --ink: #2b2f36;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --accent: #4f6bed;
+      --barrier: #c0392b;
+      --barrier-bg: rgba(231, 76, 60, 0.14);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 40px 24px 80px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        Oxygen, Ubuntu, "Helvetica Neue", Arial, sans-serif;
+      color: var(--ink);
+      background: #f6f7fb;
+    }
+
+    .wrap { max-width: 1080px; margin: 0 auto; }
+
+    header h1 { margin: 0 0 8px; font-size: 28px; }
+    header p { margin: 0 0 8px; color: var(--muted); line-height: 1.6; }
+
+    code {
+      background: #eef1f8;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 0.92em;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin: 18px 0 28px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .legend-item { display: inline-flex; align-items: center; gap: 8px; }
+
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      display: inline-block;
+    }
+
+    .swatch-barrier { background: var(--barrier-bg); border-color: rgba(231, 76, 60, 0.6); }
+    .swatch-blocked { background: rgba(0, 0, 0, 0.06); }
+    .swatch-range { background: var(--accent); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06);
+    }
+
+    .card.wide { grid-column: 1 / -1; }
+
+    .card h2 { margin: 0 0 6px; font-size: 17px; }
+    .card .desc { margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.55; }
+
+    label.field { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+
+    input.demo-input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      color: var(--ink);
+    }
+
+    input.demo-input:focus { outline: 2px solid rgba(79, 107, 237, 0.35); border-color: var(--accent); }
+
+    .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: #fff;
+      color: var(--accent);
+    }
+
+    button:hover { filter: brightness(1.05); }
+
+    .notice {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      color: #9a3412;
+      font-size: 12.5px;
+      line-height: 1.55;
+      min-height: 18px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    #log {
+      margin: 0;
+      max-height: 220px;
+      overflow: auto;
+      background: #111827;
+      color: #d1fae5;
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-size: 12px;
+      line-height: 1.6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .log-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .log-head h2 { margin: 0; font-size: 15px; }
+
+    .inline-calendar { margin-top: 8px; }
+
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+
+    a.back { color: var(--accent); text-decoration: none; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <p><a class="back" href="./index.html">← flatpickr quick start</a></p>
+      <h1>Range <code>barrier</code> demo</h1>
+      <p>
+        In <code>mode: "range"</code>, <code>disable</code> only decides which
+        days can be endpoints. The optional <code>barrier</code> config uses the
+        same rule grammar (dates, strings, <code>{ from, to }</code> ranges or
+        predicate functions) but acts as a wall that a continuous window may
+        not cross. Mouse hover, keyboard movement, typed input and
+        <code>setDate</code> all share the same local-calendar-day rule.
+      </p>
+      <p>
+        Interaction preview clamps at the last selectable day on the start
+        side of the first barrier. Committed input follows
+        <code>barrierAction: "reject"</code> (default, restores the previous
+        value) or <code>"truncate"</code> (clamps the end). Every decision is
+        reported through the <code>onBarrier(dates, value, self, notice)</code>
+        hook with a consistent <code>BarrierNotice</code> payload.
+      </p>
+    </header>
+
+    <div class="legend">
+      <span class="legend-item"><span class="swatch swatch-barrier"></span> barrier wall</span>
+      <span class="legend-item"><span class="swatch swatch-blocked"></span> beyond barrier (notAllowed)</span>
+      <span class="legend-item"><span class="swatch swatch-range"></span> selected range</span>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>1 · Work window with weekly walls</h2>
+        <p class="desc">
+          Every Sunday is a barrier (predicate rule), plus two fixed wall days.
+          Hover or use arrow keys after picking the start; the preview stops at
+          the last day before the wall. Try reverse selection too.
+        </p>
+        <label class="field" for="basic">Select a continuous work window</label>
+        <input id="basic" class="demo-input" placeholder="Pick start then end" readonly>
+        <div class="notice" id="basic-notice">No barrier event yet.</div>
+      </section>
+
+      <section class="card">
+        <h2>2 · Reject vs truncate programmatic input</h2>
+        <p class="desc">
+          Both pickers share the same barrier (today + 6 days). The buttons call
+          <code>setDate</code> with a range that crosses the wall. Reject restores
+          the previous value; truncate clamps the end to the day before the wall.
+          You can also type a range with <code>allowInput</code> and press Enter.
+        </p>
+        <label class="field" for="reject">barrierAction: "reject"</label>
+        <input id="reject" class="demo-input" placeholder="YYYY-MM-DD to YYYY-MM-DD">
+        <div class="row">
+          <button type="button" data-demo="reject" data-action="cross">setDate crossing barrier</button>
+          <button type="button" class="secondary" data-demo="reject" data-action="clean">setDate clean range</button>
+        </div>
+        <div class="notice" id="reject-notice">No barrier event yet.</div>
+
+        <label class="field" for="truncate" style="margin-top:16px">barrierAction: "truncate"</label>
+        <input id="truncate" class="demo-input" placeholder="YYYY-MM-DD to YYYY-MM-DD">
+        <div class="row">
+          <button type="button" data-demo="truncate" data-action="cross">setDate crossing barrier</button>
+          <button type="button" class="secondary" data-demo="truncate" data-action="clean">setDate clean range</button>
+        </div>
+        <div class="notice" id="truncate-notice">No barrier event yet.</div>
+      </section>
+
+      <section class="card wide">
+        <h2>3 · Two-month panels</h2>
+        <p class="desc">
+          <code>showMonths: 2</code> with a barrier inside the second panel.
+          Mouse preview across panels and keyboard arrow travel across the panel
+          boundary both clamp at the same day. Use Ctrl+arrow to switch months.
+        </p>
+        <label class="field" for="multi">Two-month range</label>
+        <input id="multi" class="demo-input" placeholder="Pick a range across the panels" readonly>
+        <div class="notice" id="multi-notice">No barrier event yet.</div>
+      </section>
+
+      <section class="card wide">
+        <h2>4 · Calendar edge dates: DST · leap day · year boundary</h2>
+        <p class="desc">
+          Barriers pinned to <code>2024-03-10</code> (US DST spring-forward),
+          <code>2024-02-29</code> (leap day) and <code>2023-12-31</code> (New
+          Year's Eve). All path math uses local calendar days, so the 23-hour
+          DST day and the leap day never shift the clamp by one. The calendars
+          below are inline; click a start and hover/arrow across a wall.
+        </p>
+        <div class="two-col">
+          <div>
+            <label class="field" for="edge-dst">Feb–Mar 2024 (leap day + DST)</label>
+            <input id="edge-dst" class="demo-input" placeholder="Inline calendar" readonly>
+            <div class="notice" id="edge-dst-notice">No barrier event yet.</div>
+          </div>
+          <div>
+            <label class="field" for="edge-year">Dec 2023 – Jan 2024 (year boundary)</label>
+            <input id="edge-year" class="demo-input" placeholder="Inline calendar" readonly>
+            <div class="notice" id="edge-year-notice">No barrier event yet.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card wide">
+        <div class="log-head">
+          <h2>Consistent onBarrier callback log</h2>
+          <button type="button" class="secondary" id="clear-log">Clear log</button>
+        </div>
+        <pre id="log"></pre>
+      </section>
+    </div>
+  </div>
+
+  <script src="./dist/flatpickr.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var logEl = document.getElementById("log");
+      var noticeEls = {};
+
+      function pad(n) { return (n < 10 ? "0" : "") + n; }
+      function key(d) {
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+      }
+      function addDays(d, n) {
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+      }
+      function today() { return new Date(); }
+
+      function makeHook(label, noticeId) {
+        return function (dates, value, self, notice) {
+          var line =
+            "[" + new Date().toLocaleTimeString() + "] " +
+            label + " · " + notice.source + "/" + notice.outcome +
+            (notice.barrierDate ? " · barrier=" + notice.barrierDate : "") +
+            "\n  " + notice.message;
+
+          logEl.textContent += line + "\n\n";
+          logEl.scrollTop = logEl.scrollHeight;
+
+          if (noticeId) {
+            var el = document.getElementById(noticeId);
+            if (el) el.textContent = notice.message;
+          }
+          noticeEls[label] = notice;
+        };
+      }
+
+      document.getElementById("clear-log").addEventListener("click", function () {
+        logEl.textContent = "";
+      });
+
+      // ---- Card 1: weekly Sunday walls + fixed walls relative to today ----
+      var t = today();
+      var fixedWallA = addDays(t, 5);
+      var wallRangeFrom = addDays(t, 12);
+      var wallRangeTo = addDays(t, 14);
+
+      var basic = flatpickr("#basic", {
+        mode: "range",
+        animate: false,
+        disableMobile: true,
+        barrier: [
+          function (date) { return date.getDay() === 0; }, // every Sunday
+          key(fixedWallA),
+          { from: key(wallRangeFrom), to: key(wallRangeTo) }
+        ],
+        onBarrier: makeHook("basic", "basic-notice")
+      });
+
+      // ---- Card 2: reject vs truncate, same crossing barrier --------------
+      var policyWall = addDays(t, 6);
+      var crossStart = addDays(t, 2);
+      var crossEnd = addDays(t, 12);
+      var cleanStart = addDays(t, 1);
+      var cleanEnd = addDays(t, 3);
+
+      var rejectFp = flatpickr("#reject", {
+        mode: "range",
+        animate: false,
+        allowInput: true,
+        disableMobile: true,
+        barrier: [key(policyWall)],
+        barrierAction: "reject",
+        onBarrier: makeHook("reject", "reject-notice")
+      });
+
+      var truncateFp = flatpickr("#truncate", {
+        mode: "range",
+        animate: false,
+        allowInput: true,
+        disableMobile: true,
+        barrier: [key(policyWall)],
+        barrierAction: "truncate",
+        onBarrier: makeHook("truncate", "truncate-notice")
+      });
+
+      document.querySelectorAll("button[data-demo]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var fp = btn.getAttribute("data-demo") === "reject" ? rejectFp : truncateFp;
+          var crossing = btn.getAttribute("data-action") === "cross";
+          fp.setDate(
+            crossing ? [crossStart, crossEnd] : [cleanStart, cleanEnd],
+            true
+          );
+        });
+      });
+
+      // ---- Card 3: two-month panels ---------------------------------------
+      var multi = flatpickr("#multi", {
+        mode: "range",
+        animate: false,
+        showMonths: 2,
+        disableMobile: true,
+        barrier: [key(addDays(t, 35))], // roughly into the second panel
+        onBarrier: makeHook("multi", "multi-notice")
+      });
+      multi.jumpToDate(t);
+
+      // ---- Card 4: edge dates, inline calendars --------------------------
+      var edgeDst = flatpickr("#edge-dst", {
+        mode: "range",
+        inline: true,
+        animate: false,
+        showMonths: 2,
+        disableMobile: true,
+        barrier: ["2024-02-29", "2024-03-10"],
+        onBarrier: makeHook("edge-dst", "edge-dst-notice")
+      });
+      edgeDst.jumpToDate("2024-02-20");
+
+      var edgeYear = flatpickr("#edge-year", {
+        mode: "range",
+        inline: true,
+        animate: false,
+        showMonths: 2,
+        disableMobile: true,
+        barrier: ["2023-12-31"],
+        onBarrier: makeHook("edge-year", "edge-year-notice")
+      });
+      edgeYear.jumpToDate("2023-12-01");
+    })();
+  </script>
+</body>
+</html>
