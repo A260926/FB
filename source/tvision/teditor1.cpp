@@ -193,6 +193,10 @@ TEditor::TEditor( const TRect& bounds,
     growMode = gfGrowHiX | gfGrowHiY;
     options |= ofSelectable;
     eventMask = evMouseDown | evKeyDown | evCommand | evBroadcast;
+    doc = 0;
+    docLink = 0;
+    docContinues = False;
+    syncing = False;
     showCursor();
     initBuffer();
     if( buffer != 0 )
@@ -212,6 +216,7 @@ TEditor::~TEditor()
 
 void TEditor::shutDown()
 {
+    detachDocument();
     doneBuffer();
     TView::shutDown();
 }

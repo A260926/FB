@@ -42,6 +42,8 @@ uint scan( const char *block, uint size, const char *str );
 uint iScan( const char *block, uint size, const char *str );
 }
 
+#include "teditor_doc.h"
+
 static int getCharCategory( char ch )
 {
     if( ch == ' ' || ch == '\t' || ch == '\0' )
@@ -158,12 +160,12 @@ void TEditor::copyAndConvertLineEndings( char *dest, const char *src, uint srcLe
         }
 }
 
-Boolean TEditor::insertBuffer( const char *p,
-                               uint offset,
-                               uint length,
-                               Boolean allowUndo,
-                               Boolean selectText
-                             )
+Boolean TEditor::insertBufferCore( const char *p,
+                                   uint offset,
+                                   uint length,
+                                   Boolean allowUndo,
+                                   Boolean selectText
+                                 )
 {
     selecting = False;
     uint selLen = selEnd - selStart;
@@ -441,6 +443,38 @@ Boolean TEditor::search( const char *findStr, ushort opts )
 
 void TEditor::setBufLen( uint length )
 {
+    if( doc != 0 )
+        {
+        // A shared view is reloaded through the document so every pane sees
+        // the new text; the view itself restarts at the beginning, exactly as
+        // a private editor does after setBufLen(). Callers place the new
+        // bytes at the end of the working buffer (see TMemo::setData).
+        uint oldLen = doc->len;
+        const char *src = buffer + bufSize - length;
+        doc->reserve( length + 1 );
+        doc->len = length;
+        for( uint i = 0; i < length; ++i )
+            doc->text[i] = src[i];
+        doc->clearUndo();
+        doc->setUndo( 0, 0 );
+        selStart = 0;
+        selEnd = 0;
+        curPtr = 0;
+        delta.x = 0;
+        delta.y = 0;
+        curPos = delta;
+        limit.x = maxLineLength;
+        syncFromDocument();
+        limit.y = countLines( doc->text, doc->len ) + 1;
+        drawLine = 0;
+        drawPtr = 0;
+        modified = False;
+        lineEndingType = detectLineEndingType();
+        for( TEditor *v = docLink; v != this; v = v->docLink )
+            v->documentChanged( 0, oldLen, length );
+        update(ufView);
+        return;
+        }
     bufLen = length;
     gapLen = bufSize - length;
     selStart = 0;
@@ -545,8 +579,20 @@ void TEditor::setSelect( uint newStart, uint newEnd, Boolean curStart )
             curPos.y -= countLines(&buffer[curPtr], l);
             memmove( &buffer[curPtr + gapLen], &buffer[curPtr], l);
             }
-        delCount = 0;
-        insCount = 0;
+        if( doc == 0 )
+            {
+            delCount = 0;
+            insCount = 0;
+            }
+        else
+            {
+            // Cursor motion does not invalidate the document's record; the
+            // next edit decides whether it extends it or starts a new one.
+            delCount = doc->delCount;
+            insCount = doc->insCount;
+            if( syncing == False )
+                docContinues = False;
+            }
         setBufSize(bufLen);
         }
     drawLine = curPos.y;
@@ -607,19 +653,6 @@ void TEditor::trackCursor( Boolean center )
     else
         scrollTo( max(curPos.x - size.x + 1, min(delta.x, curPos.x)),
                   max(curPos.y - size.y + 1, min(delta.y, curPos.y)));
-}
-
-void TEditor::undo()
-{
-    if( delCount != 0 || insCount != 0 )
-        {
-        selStart = curPtr - insCount;
-        selEnd = curPtr;
-        uint length = delCount;
-        delCount = 0;
-        insCount = 0;
-        insertBuffer(buffer, curPtr + gapLen - length, length, False, True);
-        }
 }
 
 void TEditor::unlock()
@@ -707,6 +740,10 @@ TStreamable *TEditor::build()
 
 TEditor::TEditor( StreamableInit ) noexcept : TView( streamableInit )
 {
+    doc = 0;
+    docLink = 0;
+    docContinues = False;
+    syncing = False;
 }
 
 #endif

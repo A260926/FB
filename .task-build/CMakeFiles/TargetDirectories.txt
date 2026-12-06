@@ -1,0 +1,4 @@
+/Volumes/UserFBWorkspace/questions/FS44400E8C5082U68703/attempts/20261206T162053472221Z/repo/.task-build/CMakeFiles/tv.dir
+/Volumes/UserFBWorkspace/questions/FS44400E8C5082U68703/attempts/20261206T162053472221Z/repo/.task-build/CMakeFiles/baseline.dir
+/Volumes/UserFBWorkspace/questions/FS44400E8C5082U68703/attempts/20261206T162053472221Z/repo/.task-build/CMakeFiles/edit_cache.dir
+/Volumes/UserFBWorkspace/questions/FS44400E8C5082U68703/attempts/20261206T162053472221Z/repo/.task-build/CMakeFiles/rebuild_cache.dir

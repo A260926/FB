@@ -189,6 +189,7 @@ class _FAR TScrollBar;
 class _FAR TIndicator;
 struct _FAR TEvent;
 class _FAR TMenuItem;
+struct TEditorDocument;
 
 class TEditor : public TView
 {
@@ -201,6 +202,14 @@ public:
     virtual ~TEditor();
 
     virtual void shutDown();
+
+    // Makes this view drop its current private text and attach to the
+    // document (gap buffer, text length and one-step undo record) used by
+    // 'other'. Subsequent edits in any attached view are visible in all of
+    // them. This view restarts at the document start with an empty selection
+    // and zero scroll offset; 'other' and its state are left untouched.
+    // Attaching to itself or to the document it already uses is a no-op.
+    void shareDocument( TEditor &other );
 
     char bufChar( uint );
     uint bufPtr( uint );
@@ -215,6 +224,7 @@ public:
     virtual void initBuffer();
     virtual TMenuItem& initContextMenu( TPoint );
     Boolean insertBuffer( const char *, uint, uint, Boolean, Boolean );
+    Boolean insertBufferCore( const char *, uint, uint, Boolean, Boolean );
     virtual Boolean insertFrom( TEditor * );
     Boolean insertText( const void *, uint, Boolean );
     void scrollTo( int, int );
@@ -289,6 +299,19 @@ public:
     Boolean overwrite;
     Boolean autoIndent;
 
+    // Document shared through shareDocument(). When non-null, the logical
+    // text and the one-step undo record live in this object; buffer,
+    // bufSize, bufLen and gapLen stay per-view working copies that are
+    // refreshed from the document before each edit. Null for editors that
+    // keep a private buffer, preserving original behaviour. docLink forms a
+    // circular ring of the views attached to the same document.
+    TEditorDocument *doc;
+    TEditor *docLink;
+    // True only while this view is positioned to continue its own last
+    // typing run; any cursor motion (and another view's edit) clears it.
+    Boolean docContinues;
+    Boolean syncing;
+
     static TEditorDialog _NEAR editorDialog;
     static ushort _NEAR editorFlags;
     static char _NEAR findStr[maxFindStrLen];
@@ -312,6 +335,23 @@ private:
     void copyAndConvertLineEndings( char *, const char *, uint );
     uint nextWordBoundary( uint );
     uint prevWordBoundary( uint );
+
+    // Shared document support. The document owns the logical text and the
+    // one-step undo record while at least one view is attached; each view
+    // keeps its own gap buffer as a working copy. The last view to leave
+    // releases the document, and no document ever points back at a view.
+    void detachDocument();
+    // Rebuilds the private gap buffer from the document when another view
+    // changed the text, keeping this view's own cursor and scroll position.
+    void syncFromDocument();
+    void growWorkingBuffer( uint );
+    // Publishes an edit that replaced [a, b) with n bytes and migrates the
+    // other attached views; publishReset does the same after an operation
+    // (such as undo) that consumes the one-step record.
+    void publishEdit( uint a, uint b, uint n, Boolean allowUndo );
+    void publishReset( uint a, uint b, uint n );
+    void documentChanged( uint a, uint b, uint n );
+    static uint migrateEndpoint( uint p, uint a, uint b, uint n );
 
     static const LineEndingType defaultLineEndingType;
 

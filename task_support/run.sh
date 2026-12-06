@@ -8,7 +8,11 @@ cmake --build .task-build -j 6
 if [[ $mode == target ]]; then
   rm -f .task-build/target
 c++ -std=c++14 -Iinclude -I. task_support/driver.c support/production-binding.cpp test/shared_document.cpp .task-build/libtv.a -pthread -o .task-build/target
-  output_log=$(mktemp)
+  if [[ -n "${TMPDIR:-}" ]]; then
+    output_log=$(mktemp "${TMPDIR%/}/target.XXXXXX" 2>/dev/null || mktemp)
+  else
+    output_log=$(mktemp)
+  fi
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1
