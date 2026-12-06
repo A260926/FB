@@ -1,6 +1,9 @@
 'use strict';
 
 
+import { refresh_radio_groups, destroy_radio_state } from './radio_manager';
+
+
 const instances = new WeakMap();
 
 
@@ -27,8 +30,24 @@ export default function Wrapper(form, settings) {
 
 
 Wrapper.prototype = {
+
+  /**
+   * re-reconcile already displayed radio-group warnings after a batch
+   * of DOM modifications (members removed/added/renamed, form or
+   * form-attribute ownership changed, groups split or merged).
+   *
+   * Does not fire validation events and does not change checked state.
+   * No-op after destroy().
+   */
+  refresh() {
+    refresh_radio_groups(this);
+    return this;
+  },
+
   destroy() {
     instances.delete(this.form);
+    /* remove radio warnings and the ARIA tokens owned by this wrapper */
+    destroy_radio_state(this);
     if (this._destruct) {
       this._destruct();
     }

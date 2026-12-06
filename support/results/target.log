@@ -1,0 +1,122 @@
+TAP version 13
+# Subtest: group-lifecycle
+    # Subtest: runs the static required group: one warning, correct anchor/message/ARIA, silent idempotent refresh
+    ok 1 - runs the static required group: one warning, correct anchor/message/ARIA, silent idempotent refresh
+      ---
+      duration_ms: 5.6
+      type: 'test'
+      ...
+    # Subtest: keeps the displayed error on the survivor after deleting the first member
+    ok 2 - keeps the displayed error on the survivor after deleting the first member
+      ---
+      duration_ms: 1.216625
+      type: 'test'
+      ...
+    # Subtest: anchors on a newly inserted first member and adds it to the ARIA group
+    ok 3 - anchors on a newly inserted first member and adds it to the ARIA group
+      ---
+      duration_ms: 0.868917
+      type: 'test'
+      ...
+    # Subtest: never uses disabled members as anchors and clears a group with no verifiable member
+    ok 4 - never uses disabled members as anchors and clears a group with no verifiable member
+      ---
+      duration_ms: 0.786458
+      type: 'test'
+      ...
+    # Subtest: inherits shown state across a split into two groups and collapses back on merge
+    ok 5 - inherits shown state across a split into two groups and collapses back on merge
+      ---
+      duration_ms: 0.947625
+      type: 'test'
+      ...
+    # Subtest: follows renamed members and form-attribute external members, and migrates across forms under a global wrapper
+    ok 6 - follows renamed members and form-attribute external members, and migrates across forms under a global wrapper
+      ---
+      duration_ms: 1.83525
+      type: 'test'
+      ...
+    # Subtest: never shows an error for a group that was never reported, but reports it on demand
+    ok 7 - never shows an error for a group that was never reported, but reports it on demand
+      ---
+      duration_ms: 0.782834
+      type: 'test'
+      ...
+    # Subtest: clears a refreshed prompt when the group becomes valid or loses all members
+    ok 8 - clears a refreshed prompt when the group becomes valid or loses all members
+      ---
+      duration_ms: 0.845084
+      type: 'test'
+      ...
+    # Subtest: keeps text-control validation, canceled invalid events and the showWarning Renderer convention
+    ok 9 - keeps text-control validation, canceled invalid events and the showWarning Renderer convention
+      ---
+      duration_ms: 1.278958
+      type: 'test'
+      ...
+    # Subtest: routes refresh content through the configured attach/setMessage/detach Renderer entries
+    ok 10 - routes refresh content through the configured attach/setMessage/detach Renderer entries
+      ---
+      duration_ms: 0.561833
+      type: 'test'
+      ...
+    1..10
+ok 1 - group-lifecycle
+  ---
+  duration_ms: 15.280459
+  type: 'suite'
+  ...
+# Subtest: aria-ownership
+    # Subtest: preserves business tokens and page-appended tokens while migrating the library id
+    ok 1 - preserves business tokens and page-appended tokens while migrating the library id
+      ---
+      duration_ms: 0.639042
+      type: 'test'
+      ...
+    # Subtest: migrates ARIA references through successive anchor removals without duplicates
+    ok 2 - migrates ARIA references through successive anchor removals without duplicates
+      ---
+      duration_ms: 0.639
+      type: 'test'
+      ...
+    # Subtest: destroy removes the wrapper warning and its tokens while leaving business attributes intact
+    ok 3 - destroy removes the wrapper warning and its tokens while leaving business attributes intact
+      ---
+      duration_ms: 0.453
+      type: 'test'
+      ...
+    1..3
+ok 2 - aria-ownership
+  ---
+  duration_ms: 1.795625
+  type: 'suite'
+  ...
+# Subtest: wrapper-isolation
+    # Subtest: keeps two same-named groups on two forms and two interleaved wrappers independent
+    ok 1 - keeps two same-named groups on two forms and two interleaved wrappers independent
+      ---
+      duration_ms: 0.990292
+      type: 'test'
+      ...
+    # Subtest: cleans old references when a member crosses wrappers and never pre-shows the destination group
+    ok 2 - cleans old references when a member crosses wrappers and never pre-shows the destination group
+      ---
+      duration_ms: 1.067959
+      type: 'test'
+      ...
+    1..2
+ok 3 - wrapper-isolation
+  ---
+  duration_ms: 2.095625
+  type: 'suite'
+  ...
+# __CONTENT_ASSERTIONS__ 275
+1..3
+# tests 15
+# suites 3
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 208.4195

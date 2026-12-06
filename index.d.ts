@@ -47,11 +47,28 @@ export interface HyperformValidator {
   (element: HTMLElement): boolean;
 }
 
+export interface HyperformWrapper {
+  /**
+   * Re-reconcile radio-group warnings that have already been reported
+   * after a batch of DOM modifications (options removed/added/renamed,
+   * members moved between forms, groups split or merged).
+   *
+   * Does not fire validation events and does not change checked state.
+   * No-op after destroy().
+   */
+  refresh(): HyperformWrapper;
+
+  /** Remove hyperform behavior and the warnings/ARIA tokens owned by this wrapper. */
+  destroy(): void;
+
+  [key: string]: any;
+}
+
 export interface HyperformStatic {
   version: string;
 
   /** initializes hyperform on a specific form or globally */
-  (target: Window | HTMLFormElement, options?: HyperformOptions): void;
+  (target: Window | HTMLFormElement | HTMLElement, options?: HyperformOptions): HyperformWrapper;
 
   /** TODO: add documentation */
   ValidityState(element: HTMLElement): ValidityState;

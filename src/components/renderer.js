@@ -4,7 +4,7 @@
 import { message_store } from './message_store';
 import { get_wrapper } from './wrapper';
 import generate_id from '../tools/generate_id';
-import { get_radiogroup } from '../tools/get_radiogroup';
+import { report_radio_warning } from './radio_manager';
 
 
 const warningsCache = new WeakMap();
@@ -38,26 +38,17 @@ const DefaultRenderer = {
    * i.e., showing and hiding warnings
    */
   showWarning: function(element, whole_form_validated=false) {
+    if (element.type === 'radio') {
+      /* radio groups are reconciled as a whole by the radio group
+       * manager, including anchor migration and token based ARIA
+       * wiring (see wrapper.refresh()) */
+      return report_radio_warning(element, whole_form_validated);
+    }
+
     let warning;
     let warning_element = element;
     let referring_elements = [element];
 
-    if (element.type === 'radio') {
-      const radiogroup = get_radiogroup(element);
-      if (whole_form_validated && radiogroup[0] !== element) {
-        /* don't render error messages on subsequent radio buttons of the
-         * same group. This assumes, that element.validity.valueMissing is the only
-         * possible validation failure for radio buttons, i.e., that there are
-         * no individual validation problems on a single input. */
-        return;
-      } else {
-        /* an existing warning should be removed. We need to look it up in
-         * the cache with the right element, that is, with the first element
-         * from the current radiogroup. */
-        warning_element = radiogroup[0];
-        referring_elements = radiogroup;
-      }
-    }
     warning = warningsCache.get(warning_element);
 
     const msg = message_store.get(warning_element).toString();
@@ -123,6 +114,11 @@ const Renderer = {
   getWarning: element => warningsCache.get(element),
 
 };
+
+
+/* shared with the radio group manager so setCustomValidity() can find a
+ * radio group's current warning through any of its members */
+export { warningsCache as warningCache };
 
 
 export default Renderer;

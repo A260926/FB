@@ -101,6 +101,57 @@ if (hyperform.willValidate(some_input_element)) {
 [The full documentation](https://hyperform.js.org/docs/) provides you with all
 the nitty-gritty details and tricks.
 
+### Dynamic radio groups and `refresh()`
+
+Dynamic questionnaires may reorder, remove or rename the options of a radio
+group, move an option to another question or even another `<form>`, or split
+and merge groups. Hyperform keeps a radio group's single error message and its
+ARIA references on the group's anchor member, so after a batch of such DOM
+changes you can reconcile the already displayed prompt without destroying and
+re-initializing the form:
+
+```js
+const wrapper = hyperform(document.querySelector('#choice-form'), {
+  revalidate: 'never',
+});
+
+// The required group "choice" has not been answered yet ...
+form.reportValidity(); // shows one .hf-warning next to the group
+
+// ... then the page rewrites the group in one batch:
+firstOption.remove();          // delete the former anchor
+otherOption.name = 'choice';   // rename / reassign members
+externalOption.setAttribute('form', 'choice-form'); // form="" association
+// insert / move / split / merge members here as well
+
+wrapper.refresh();             // re-anchor and migrate the existing prompt
+```
+
+`refresh()` recomputes the groups from the **current** form owner (honoring
+the `form` attribute for external members) and the current `name`, and keeps
+the already presented state by member continuity:
+
+* the single remaining prompt moves next to the first member that can
+  participate in constraint validation (disabled members are never anchors);
+* a split inherits the shown state on every part that still contains old
+  members, and a merge inherits it as soon as one part was shown;
+* groups that are now valid or have no verifiable members get their prompt
+  removed; brand-new groups that were never reported do not show an error
+  early;
+* the warning id stays stable and is maintained as a token in the members'
+  `aria-describedby` and `aria-errormessage`; your own tokens and tokens added
+  by the page are preserved, and only the ids owned by this wrapper are
+  removed when a member leaves, the prompt disappears or `wrapper.destroy()`
+  runs;
+* `refresh()` neither dispatches `invalid`, `valid`, `validate` or `submit`
+  events nor changes the checked state, and repeated calls do not accumulate
+  nodes or references.
+
+The reconciliation still renders content through the configured message
+store and the `Renderer` extension entries (`setMessage`, `attachWarning`,
+`detachWarning`). Call `wrapper.destroy()` to remove the wrapper's prompts and
+ARIA tokens; `refresh()` is a no-op afterwards.
+
 ### What About the UI?
 
 You might be wondering, how to get nifty datepickers and range sliders and
