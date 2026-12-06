@@ -60,8 +60,9 @@ func (h *hub) exit(msg envelope) {
 	defer h.mu.Unlock()
 
 	for s := range h.sessions {
-		s.writeMessage(msg)
-		s.Close()
+		// A single mandatory close frame per session; enqueueClose never
+		// coalesces or drops it under queue pressure.
+		s.queueCloseFrame(msg)
 	}
 	h.sessions = make(map[*Session]struct{})
 	h.open.Store(false)
@@ -72,7 +73,18 @@ func (h *hub) broadcast(msg envelope) {
 	defer h.mu.RUnlock()
 
 	for s := range h.sessions {
-		if msg.filter == nil || msg.filter(s) {
+		// The filter is evaluated independently for every connection; each
+		// matching session owns its own queue and decides (via enqueue) how
+		// the message is scheduled. Enqueue is non-blocking with respect to
+		// the network write, so one slow session cannot hold up the loop or
+		// any other session.
+		if msg.filter != nil && !msg.filter(s) {
+			continue
+		}
+
+		if msg.key != "" {
+			s.writeKeyed(msg.key, msg)
+		} else {
 			s.writeMessage(msg)
 		}
 	}

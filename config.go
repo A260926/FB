@@ -8,7 +8,7 @@ type Config struct {
 	PongWait                  time.Duration // Timeout for waiting on pong.
 	PingPeriod                time.Duration // Duration between pings.
 	MaxMessageSize            int64         // Maximum size in bytes of a message.
-	MessageBufferSize         int           // The max amount of messages that can be in a sessions buffer before it starts dropping them.
+	MessageBufferSize         int           // The max amount of messages that can be waiting in a sessions queue before new (non-replacing) enqueues are rejected with ErrMessageBufferFull. Keyed coalesced replacements reuse an existing slot and never consume capacity; close frames are always enqueued.
 	ConcurrentMessageHandling bool          // Handle messages from sessions concurrently.
 }
 

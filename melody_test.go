@@ -585,6 +585,7 @@ func TestErrSessionClosed(t *testing.T) {
 
 func TestErrMessageBufferFull(t *testing.T) {
 	done := make(chan bool)
+	var closeDone sync.Once
 
 	ws := NewTestServerHandler(func(session *Session, msg []byte) {
 		session.Write(msg)
@@ -593,7 +594,7 @@ func TestErrMessageBufferFull(t *testing.T) {
 	ws.m.Config.MessageBufferSize = 0
 	ws.m.HandleError(func(s *Session, err error) {
 		if errors.Is(err, ErrMessageBufferFull) {
-			close(done)
+			closeDone.Do(func() { close(done) })
 		}
 	})
 	server := httptest.NewServer(ws)

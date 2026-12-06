@@ -1,3 +1,19 @@
+## Unreleased
+
+* Add optional keyed coalescing broadcast entry points for replaceable device
+  status state: `BroadcastCoalesced`, `BroadcastCoalescedFilter`,
+  `BroadcastBinaryCoalesced`, `BroadcastBinaryCoalescedFilter` and
+  deadline-aware variants, plus `Session.WriteCoalesced` /
+  `WriteBinaryCoalesced`.
+* Replace the per-session buffered channel with an ordered `writeQueue` that
+  supports in-place same-key replacement within a barrier-delimited interval
+  (`A1, A2, C, A3 -> A2, C, A3`), capacity counted by waiting entries,
+  defensive payload copies, atomic pop/unindex and guaranteed close frames.
+  Ordinary `Write`/`Broadcast` semantics are unchanged.
+* Add a device-status demo under `demo/device_status` and comprehensive
+  coalescing tests (queue semantics, scripted blocking write end, `net.Pipe`
+  end-to-end checks, fast/slow connection isolation, callback truthfulness).
+
 ## 2025-10-28 (v1.4.0)
 
 * Support per-message write deadlines by @troutowicz (PR-100)

@@ -109,7 +109,55 @@ func main() {
 
 ### [More examples](https://github.com/olahol/melody/tree/master/examples)
 
-## [Documentation](https://godoc.org/github.com/olahol/melody)
+## Coalesced broadcasts for device status
+
+When a device-status page is fed by `Broadcast`, a slow connection can fill its
+queue with a long tail of outdated states for the same device. The optional
+keyed broadcast entry lets the caller supply a business key (for example
+`device:42:status`):
+
+```go
+// High-frequency state push: pending same-key messages on each connection are
+// replaced by the newest value instead of queueing every update.
+m.BroadcastCoalesced("device:42:status", payload)
+
+// Filtered / binary / deadline-aware variants follow the same naming as the
+// regular broadcast API:
+m.BroadcastCoalescedFilter("device:42:status", payload, func(s *melody.Session) bool {
+    v, _ := s.Get("watch")
+    return v == "device-page"
+})
+m.BroadcastBinaryCoalesced("device:42:status", binaryPayload)
+m.BroadcastCoalescedWithDeadline("device:42:status", payload, 2*time.Second)
+```
+
+Semantics (per connection, independently):
+
+* A same-key message that is still **waiting in the queue** replaces the
+  previous waiting entry in place; the payload is copied, so mutating the
+  caller's slice after the call cannot pollute the queue.
+* Ordinary `Write`/`Broadcast` messages are **ordering barriers**. Merging only
+  happens inside one ordered interval: `A1(key=A), A2(key=A), C(command), A3(key=A)`
+  is delivered as `A2, C, A3` — the pre-barrier `A` values can never collapse
+  across `C`.
+* A message already popped by the write pump and being written to the network
+  is owned by the writer and cannot be replaced.
+* Queue capacity (`Config.MessageBufferSize`) counts messages actually
+  waiting. The first same-key enqueue into a full queue can still fail with
+  `ErrMessageBufferFull` (reported via `HandleError`); replacing an existing
+  keyed entry uses no extra slot. Close/control frames are always enqueued and
+  are never coalesced.
+* `HandleSentMessage` / `HandleSentMessageBinary` fire only after a frame was
+  successfully written; a replaced-away message never produces a sent callback.
+
+This is a replaceable-state optimization, not a delivery guarantee: it does
+not persist messages or replay them after disconnect. A runnable demo is in
+[`demo/device_status`](demo/device_status) and the guarantees are covered by
+`coalesce_test.go`.
+
+## Documentation
+
+[godoc.org/github.com/olahol/melody](https://godoc.org/github.com/olahol/melody)
 
 ## Contributors
 

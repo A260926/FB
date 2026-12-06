@@ -7,4 +7,5 @@ type envelope struct {
 	msg       []byte
 	filter    filterFunc
 	writeWait time.Duration // Optional per-message deadline (0 = use Config.WriteWait)
+	key       string        // Optional coalescing business key; "" means an ordinary barrier message
 }
