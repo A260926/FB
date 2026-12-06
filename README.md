@@ -86,6 +86,8 @@ The returned value will typically be the `fromNode`. However, in situations wher
 Supported options (all optional):
 
 - **getNodeKey** (`Function(node)`) - Called to get the `Node`'s unique identifier. This is used by `morphdom` to rearrange elements rather than creating and destroying an element that already exists. This defaults to using the `Node`'s `id` property. (Note that form fields must not have a `name` corresponding to forms' DOM properties, e.g. `id`.)
+- **getKeySpaceBoundary** (`Function(node)`) - Optional key-space boundary callback. When provided, every element for which the callback returns a truthy value starts an independent *key space*: the boundary owns its own descendant key index, so the same key (for example a repeated `id` or `data-field="name"`) may be used inside several boundaries such as multiple independent `<form>` elements. Nodes are only reused within the same logical key space; a boundary's internal inputs can never be matched to a same-keyed node inside another form. The boundary element itself is still indexed in its parent key space, so it can be moved, reordered or removed by its own outer key (e.g. `id="form-a"`). Returning a string/number uses it as the boundary identity in diagnostics; returning `true` falls back to the node's key. Boundary correspondence (inserted, moved, deleted or qualification changed) is determined during the pre-update indexing pass before any DOM mutation; a boundary without a corresponding old boundary is created as a fresh subtree and old nodes are never searched across boundaries. When this option is omitted morphdom keeps the historical single whole-tree key lookup.
+- **onDuplicateKey** (`Function(info)`) - Called for each duplicate key detected inside one key space while indexing (the `info` object contains `key`, `boundary`, `boundaryKey`, `boundaryLabel`, `nodes` and `side`). If no handler is provided and a duplicate key exists within a boundary, morphdom throws an `Error` that names the containing boundary before the update starts, so a bad key configuration can never leave a half-updated page. Duplicate keys across different boundaries are allowed and are not reported.
 - **addChild** (`Function(parentNode, childNode)`) - Called when adding a new child to a parent. By default, `parentNode.appendChild(childNode)` is invoked. Use this callback to customize how a new child is added.
 - **onBeforeNodeAdded** (`Function(node)`) - Called before a `Node` in the `to` tree is added to the `from` tree. If this function returns `false` then the node will not be added. Should return the node to be added.
 - **onNodeAdded** (`Function(node)`) - Called after a `Node` in the `to` tree has been added to the `from` tree.
@@ -104,6 +106,15 @@ var morphdom = require('morphdom');
 var morphedNode = morphdom(fromNode, toNode, {
   getNodeKey: function(node) {
     return node.id;
+  },
+  getKeySpaceBoundary: function(node) {
+    // Return a truthy value (or a boundary identity) for elements that
+    // delimit an independent key space, e.g. <form> elements.
+    return node.tagName === 'FORM' ? (node.id || true) : null;
+  },
+  onDuplicateKey: function(info) {
+    // Optional duplicate-key diagnostic sink; without it duplicates inside a
+    // boundary throw an error that names the boundary.
   },
   addChild: function(parentNode, childNode) {
     parentNode.appendChild(childNode);
@@ -135,6 +146,83 @@ var morphedNode = morphdom(fromNode, toNode, {
   }
 });
 ```
+
+## Key-space boundaries: multiple forms with repeated field keys
+
+A page that renders several independent small forms often repeats the same
+field keys inside each form (e.g. both forms contain `data-field="name"` or an
+`id="name"` input). The default whole-tree key lookup cannot tell those
+same-keyed nodes apart and may move a field from one form into another when the
+forms are reordered. Pass `getKeySpaceBoundary` to mark each form (or any other
+independent subtree) as its own key space:
+
+```javascript
+var morphdom = require('morphdom');
+
+function getNodeKey(el) {
+  return el.getAttribute('data-key') || el.getAttribute('data-field') || el.id;
+}
+
+function getKeySpaceBoundary(el) {
+  // Every <form> is an independent key space. The returned value is used as
+  // the boundary identity in duplicate-key diagnostics.
+  if (el && el.nodeType === 1 && el.tagName === 'FORM') {
+    return el.getAttribute('data-form') || el.id || true;
+  }
+  return null;
+}
+
+morphdom(containerEl, newHtml, {
+  getNodeKey: getNodeKey,
+  getKeySpaceBoundary: getKeySpaceBoundary,
+  onDuplicateKey: function(info) {
+    // info.key / info.boundary / info.boundaryKey / info.nodes
+    console.warn('Duplicate key', info.key, 'in boundary', info.boundaryLabel);
+  }
+});
+```
+
+With the two forms below swapping order in the target markup, the boundary
+elements `form-a` and `form-b` are reused and moved by their outer `id` keys,
+while each form's `name`/`note` fields are reused strictly inside their own
+boundary — the value the user typed into form A stays attached to form A even
+though form A is now rendered second:
+
+```html
+<!-- before -->
+<div id="list">
+  <form data-form="a" id="form-a"><input data-field="name"><textarea data-field="note"></textarea></form>
+  <form data-form="b" id="form-b"><input data-field="name"><textarea data-field="note"></textarea></form>
+</div>
+
+<!-- after (order swapped; same repeated field keys inside each form) -->
+<div id="list">
+  <form data-form="b" id="form-b"><input data-field="name"><textarea data-field="note"></textarea></form>
+  <form data-form="a" id="form-a"><input data-field="name"><textarea data-field="note"></textarea></form>
+</div>
+```
+
+Lifecycle behavior:
+
+- **Inserted boundary** (no matching outer key) -> the whole boundary subtree is
+  created fresh; the add walk uses an empty private index and never searches
+  old nodes in other boundaries.
+- **Moved boundary** (same outer key, different position) -> the boundary
+  element itself is moved by the normal outer keyed algorithm; its private
+  index keeps descendant identity.
+- **Removed boundary** -> its subtree is discarded with the usual
+  `onBeforeNodeDiscarded` / `onNodeDiscarded` callbacks (each node reported
+  once).
+- **Boundary qualification canceled** (the element is no longer marked in the
+  target) -> the old boundary subtree is still morphed with its private index,
+  so existing field nodes keep their identity.
+- **Duplicate key inside one boundary** -> the diagnostic names the boundary;
+  by default morphdom throws before touching the DOM (or calls
+  `onDuplicateKey` when provided).
+
+`childrenOnly`, `onBeforeElUpdated` returning a replacement element,
+`onBeforeNodeAdded`/`addChild`, and the `select`/`textarea` special
+synchronization all keep working inside key spaces.
 
 # FAQ
 

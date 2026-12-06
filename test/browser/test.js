@@ -1692,4 +1692,316 @@ describe('morphdom' , function() {
 
          expect(div1).to.equal(div1_2);
      });
+
+    describe('key space boundaries', function() {
+        this.timeout(0);
+
+        function parseHtml(html) {
+            var tpl = document.createElement('template');
+            tpl.innerHTML = html.trim();
+            return tpl.content.firstElementChild;
+        }
+
+        // Typical application key: an explicit data-key/data-field, falling
+        // back to the element id. Repeated values are expected across forms.
+        function appGetNodeKey(el) {
+            if (!el || !el.getAttribute) {
+                return undefined;
+            }
+            return el.getAttribute('data-key') || el.getAttribute('data-field') || el.id || undefined;
+        }
+
+        // Mark every <form> as an independent key-space boundary. The returned
+        // descriptor is used as the boundary identity in diagnostics.
+        function formKeySpaceBoundary(el) {
+            if (el && el.nodeType === 1 && el.tagName === 'FORM') {
+                return el.getAttribute('data-form') || el.id || true;
+            }
+            return null;
+        }
+
+        it('keeps edited field content with its original form when two same-field forms swap', function() {
+            var from = parseHtml(
+                '<div id="list">' +
+                '<form data-form="a" id="form-a"><input type="text" data-field="name" name="name"><textarea data-field="note" name="note"></textarea></form>' +
+                '<form data-form="b" id="form-b"><input type="text" data-field="name" name="name"><textarea data-field="note" name="note"></textarea></form>' +
+                '</div>');
+
+            var formA = from.querySelector('[data-form="a"]');
+            var formB = from.querySelector('[data-form="b"]');
+            var inputA = formA.querySelector('[data-field="name"]');
+            var inputB = formB.querySelector('[data-field="name"]');
+            var textareaA = formA.querySelector('[data-field="note"]');
+
+            // Simulate the user editing the fields before the re-render.
+            inputA.value = 'Alice';
+            inputB.value = 'Bob';
+            textareaA.value = 'note-A';
+
+            var to = parseHtml(
+                '<div id="list">' +
+                '<form data-form="b" id="form-b"><input type="text" data-field="name" name="name" value="Bob"><textarea data-field="note" name="note">note-B</textarea></form>' +
+                '<form data-form="a" id="form-a"><input type="text" data-field="name" name="name" value="Alice"><textarea data-field="note" name="note">note-A</textarea></form>' +
+                '</div>');
+
+            var discarded = [];
+            var morphed = morphdom(from, to, {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary,
+                onNodeDiscarded: function(node) { discarded.push(node); }
+            });
+
+            // The two boundary forms swapped places in the live tree.
+            expect(Array.prototype.map.call(morphed.querySelectorAll('form'), function(f) {
+                return f.getAttribute('data-form');
+            })).to.deep.equal(['b', 'a']);
+
+            // Boundary elements themselves are the same nodes, moved by outer keys.
+            expect(morphed.querySelector('[data-form="a"]')).to.equal(formA);
+            expect(morphed.querySelector('[data-form="b"]')).to.equal(formB);
+
+            // The edited nodes stay inside their original boundary: the internal
+            // same-named inputs can never be stolen from the other form.
+            expect(formA.querySelector('[data-field="name"]')).to.equal(inputA);
+            expect(formB.querySelector('[data-field="name"]')).to.equal(inputB);
+            expect(formA.contains(inputA)).to.equal(true);
+            expect(formB.contains(inputB)).to.equal(true);
+            expect(inputA.value).to.equal('Alice');
+            expect(inputB.value).to.equal('Bob');
+            expect(formA.querySelector('[data-field="note"]')).to.equal(textareaA);
+            expect(textareaA.value).to.equal('note-A');
+
+            // A pure swap reuses every node so no discard callbacks fire.
+            expect(discarded.length).to.equal(0);
+        });
+
+        it('never matches a repeated keyed field inside another boundary when field order changes', function() {
+            var from = parseHtml(
+                '<div id="list">' +
+                '<form id="form-a" data-form="a"><input data-key="name" value="A-name"><input data-key="email" value="A-email"></form>' +
+                '<form id="form-b" data-form="b"><input data-key="name" value="B-name"><input data-key="email" value="B-email"></form>' +
+                '</div>');
+
+            var aName = from.querySelector('#form-a [data-key="name"]');
+            var aEmail = from.querySelector('#form-a [data-key="email"]');
+            var bName = from.querySelector('#form-b [data-key="name"]');
+            var bEmail = from.querySelector('#form-b [data-key="email"]');
+
+            var to = parseHtml(
+                '<div id="list">' +
+                '<form id="form-b" data-form="b"><input data-key="email" value="B-email"><input data-key="name" value="B-name"></form>' +
+                '<form id="form-a" data-form="a"><input data-key="email" value="A-email"><input data-key="name" value="A-name"></form>' +
+                '</div>');
+
+            var discarded = [];
+            morphdom(from, to, {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary,
+                onNodeDiscarded: function(node) { discarded.push(node); }
+            });
+
+            // Each boundary keeps exactly its own two inputs (no duplicates/orphans).
+            expect(from.querySelectorAll('#form-a input').length).to.equal(2);
+            expect(from.querySelectorAll('#form-b input').length).to.equal(2);
+            expect(from.querySelector('#form-a [data-key="name"]')).to.equal(aName);
+            expect(from.querySelector('#form-a [data-key="email"]')).to.equal(aEmail);
+            expect(from.querySelector('#form-b [data-key="name"]')).to.equal(bName);
+            expect(from.querySelector('#form-b [data-key="email"]')).to.equal(bEmail);
+
+            // The fields were reordered inside each form and reused in place.
+            expect(from.querySelector('#form-a input').getAttribute('data-key')).to.equal('email');
+            expect(from.querySelector('#form-a input:nth-child(2)').getAttribute('data-key')).to.equal('name');
+            expect(discarded.length).to.equal(0);
+        });
+
+        it('creates a fresh subtree when a boundary has no matching old boundary', function() {
+            var from = parseHtml('<div id="list"><form data-form="a" id="form-a"><input data-field="name"></form></div>');
+            var formA = from.querySelector('[data-form="a"]');
+            var inputA = formA.querySelector('input');
+            var added = [];
+
+            morphdom(from, parseHtml(
+                '<div id="list">' +
+                '<form data-form="a" id="form-a"><input data-field="name"></form>' +
+                '<form data-form="c" id="form-c"><input data-field="name"><input data-field="email"></form>' +
+                '</div>'), {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary,
+                onNodeAdded: function(node) { added.push(node); }
+            });
+
+            expect(from.querySelectorAll('form').length).to.equal(2);
+            expect(from.querySelector('[data-form="a"]')).to.equal(formA);
+            expect(formA.querySelector('input')).to.equal(inputA);
+
+            var formC = from.querySelector('[data-form="c"]');
+            expect(formC).to.not.equal(null);
+            expect(formC.querySelectorAll('input').length).to.equal(2);
+            // The new boundary's same-key input is freshly created, never stolen.
+            expect(formC.querySelector('[data-field="name"]')).to.not.equal(inputA);
+            expect(added.some(function(n) { return n.nodeType === 1 && n.tagName === 'FORM'; })).to.equal(true);
+        });
+
+        it('discards a removed boundary subtree with exactly-once discard callbacks', function() {
+            var from = parseHtml(
+                '<div id="list">' +
+                '<form data-form="a" id="form-a"><input data-field="name"><textarea data-field="note"></textarea></form>' +
+                '<form data-form="b" id="form-b"><input data-field="name"></form>' +
+                '</div>');
+            var formB = from.querySelector('[data-form="b"]');
+            var inputB = formB.querySelector('input');
+            var beforeDiscarded = [];
+            var discarded = [];
+
+            morphdom(from, parseHtml(
+                '<div id="list"><form data-form="a" id="form-a"><input data-field="name"><textarea data-field="note"></textarea></form></div>'), {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary,
+                onBeforeNodeDiscarded: function(node) { beforeDiscarded.push(node); return true; },
+                onNodeDiscarded: function(node) { discarded.push(node); }
+            });
+
+            expect(from.querySelectorAll('form').length).to.equal(1);
+            expect(discarded.filter(function(n) { return n === formB; }).length).to.equal(1);
+            expect(discarded.filter(function(n) { return n === inputB; }).length).to.equal(1);
+            expect(beforeDiscarded.filter(function(n) { return n === formB; }).length).to.equal(1);
+            // onBeforeNodeDiscarded only wraps the node removed via removeNode;
+            // descendant reporting goes through onNodeDiscarded.
+            expect(beforeDiscarded.some(function(n) { return n === inputB; })).to.equal(false);
+            expect(formB.parentNode).to.equal(null);
+        });
+
+        it('counts discard callbacks once when a keyed field is removed inside a boundary', function() {
+            // morphdom is called directly on the boundary element itself.
+            var form = parseHtml('<form data-form="a" id="form-a"><input data-key="name"><input data-key="email"></form>');
+            var email = form.querySelector('[data-key="email"]');
+            var discarded = [];
+
+            morphdom(form, parseHtml('<form data-form="a" id="form-a"><input data-key="name"></form>'), {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary,
+                onNodeDiscarded: function(node) { discarded.push(node); }
+            });
+
+            expect(form.querySelectorAll('input').length).to.equal(1);
+            expect(discarded.filter(function(n) { return n === email; }).length).to.equal(1);
+            expect(email.parentNode).to.equal(null);
+        });
+
+        it('keeps reusing the old boundary subtree when boundary qualification is canceled', function() {
+            var from = parseHtml('<div><form data-boundary="yes" id="form-a"><input data-field="name"></form></div>');
+            var formA = from.querySelector('#form-a');
+            var inputA = formA.querySelector('input');
+
+            morphdom(from, parseHtml('<div><form id="form-a"><input data-field="name" value="x"></form></div>'), {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: function(el) {
+                    return el && el.tagName === 'FORM' && el.hasAttribute('data-boundary') ? el.id : null;
+                }
+            });
+
+            expect(from.querySelector('#form-a')).to.equal(formA);
+            expect(formA.querySelector('input')).to.equal(inputA);
+            expect(formA.hasAttribute('data-boundary')).to.equal(false);
+        });
+
+        it('reports a duplicate key with its boundary and aborts before mutating the page', function() {
+            var from = parseHtml('<div id="list"><form data-form="a" id="form-a"><input data-field="name" value="one"><input data-field="name" value="two"></form></div>');
+            var snapshot = from.outerHTML;
+
+            expect(function() {
+                morphdom(from, parseHtml('<div id="list"><form data-form="a" id="form-a"><input data-field="name"></form></div>'), {
+                    getNodeKey: appGetNodeKey,
+                    getKeySpaceBoundary: formKeySpaceBoundary
+                });
+            }).to.throw(/Duplicate key[\s\S]*name[\s\S]*form-a/);
+
+            // The diagnostic is raised in the pre-update indexing phase, so the
+            // page is never left half-updated.
+            expect(from.outerHTML).to.equal(snapshot);
+        });
+
+        it('passes boundary context to the duplicate-key diagnostic callback', function() {
+            var from = parseHtml('<div><form data-form="billing" id="bill"><input data-key="email"><input data-key="email"></form></div>');
+            var reports = [];
+
+            morphdom(from, parseHtml('<div><form data-form="billing" id="bill"><input data-key="email"></form></div>'), {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary,
+                onDuplicateKey: function(info) { reports.push(info); }
+            });
+
+            expect(reports.length).to.equal(1);
+            expect(reports[0].key).to.equal('email');
+            expect(reports[0].boundary.id).to.equal('bill');
+            expect(reports[0].boundaryKey).to.equal('billing');
+            expect(reports[0].nodes.length).to.equal(2);
+        });
+
+        it('still supports childrenOnly together with key-space boundaries', function() {
+            var from = parseHtml('<div id="root" class="a"><form data-form="a" id="form-a"><input data-field="name" value="old"></form></div>');
+
+            morphdom(from, parseHtml('<div id="root" class="b"><form data-form="a" id="form-a"><input data-field="name" value="new"></form></div>'), {
+                childrenOnly: true,
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary
+            });
+
+            // The root element itself is skipped (attributes unchanged)...
+            expect(from.className).to.equal('a');
+            // ...while the boundary subtree below it is morphed and scoped.
+            expect(from.querySelector('input').value).to.equal('new');
+            expect(from.querySelector('form').getAttribute('data-form')).to.equal('a');
+        });
+
+        it('preserves onBeforeElUpdated returning a replacement element inside a boundary', function() {
+            var from = parseHtml('<div><form data-form="a" id="form-a"><section id="branch"><span>old</span></section></form></div>');
+            var branch = from.querySelector('#branch');
+            var replacement = document.createElement('section');
+            replacement.id = 'branch';
+            var updated = [];
+
+            morphdom(from, parseHtml('<div><form data-form="a" id="form-a"><section id="branch"><span>target</span></section></form></div>'), {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary,
+                onBeforeElUpdated: function(fromEl) {
+                    if (fromEl === branch) {
+                        branch.parentNode.replaceChild(replacement, branch);
+                        return replacement;
+                    }
+                    return true;
+                },
+                onElUpdated: function(el) { updated.push(el); }
+            });
+
+            expect(from.querySelector('#branch')).to.equal(replacement);
+            expect(replacement.querySelector('span').textContent).to.equal('target');
+            expect(updated.indexOf(replacement) !== -1).to.equal(true);
+        });
+
+        it('keeps select and textarea special synchronization inside boundaries', function() {
+            var from = parseHtml(
+                '<div><form data-form="a" id="form-a">' +
+                '<select data-field="color"><option value="r" selected>Red</option><option value="b">Blue</option></select>' +
+                '<textarea data-field="bio">old bio</textarea>' +
+                '</form></div>');
+            var select = from.querySelector('select');
+            var textarea = from.querySelector('textarea');
+            select.selectedIndex = 1;
+            textarea.value = 'user edited';
+
+            morphdom(from, parseHtml(
+                '<div><form data-form="a" id="form-a">' +
+                '<select data-field="color"><option value="r">Red</option><option value="b" selected>Blue</option></select>' +
+                '<textarea data-field="bio">new bio</textarea>' +
+                '</form></div>'), {
+                getNodeKey: appGetNodeKey,
+                getKeySpaceBoundary: formKeySpaceBoundary
+            });
+
+            expect(select.selectedIndex).to.equal(1);
+            expect(select.querySelector('option[value="b"]').selected).to.equal(true);
+            expect(textarea.value).to.equal('new bio');
+        });
+    });
 });
