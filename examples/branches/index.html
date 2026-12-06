@@ -1,0 +1,86 @@
+<!doctype html>
+
+<!--
+  Branch plugin demo.
+
+  Open this file in a browser and use the buttons in the bottom-right toolbar (or the
+  impress().branch() / impress().branchBack() API) to walk the branching presentation.
+  The same page is driven headlessly by tools/run-branch-history.cjs.
+-->
+
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <title>impress.js branch plugin demo</title>
+    <link href="../../css/impress-common.css" rel="stylesheet" />
+    <style>
+        body { font-family: "Open Sans", Arial, sans-serif; }
+        .step {
+            width: 900px;
+            padding: 40px 60px;
+            border-radius: 10px;
+            background: #fff;
+            box-shadow: 0 2px 12px rgba( 0, 0, 0, .15 );
+        }
+        .substep { margin: 0.5em 0; }
+        h1 { margin-top: 0; }
+        code { background: #f0f0f0; padding: 0 .3em; border-radius: 4px; }
+
+        /* Branch toolbar widgets */
+        #impress-branch-controls { margin-right: 10px; }
+        #impress-branch-controls button {
+            margin-left: 6px;
+            padding: 4px 12px;
+            cursor: pointer;
+        }
+        #impress-branch-controls button:disabled {
+            cursor: default;
+            opacity: 0.4;
+        }
+        .impress-branch-back { font-weight: bold; }
+    </style>
+</head>
+<body class="impress-not-supported">
+
+<div id="impress" data-transition-duration="120">
+
+    <div id="A" class="step" data-x="0" data-y="0"
+         data-branches='{"细讲": "B", "略过": "C"}'>
+        <h1>A 页：分支入口</h1>
+        <p>下面两组要点由 substep 插件逐组展开：</p>
+        <p class="substep" data-substep-order="1">第一组 · 要点 1（同组同时展开）</p>
+        <p class="substep" data-substep-order="1">第一组 · 要点 2</p>
+        <p class="substep">第二组 · 要点 3（默认顺序，单独展开）</p>
+        <p>不必展开完，直接选分支即可跳走；返回时会恢复离开时的现场。</p>
+    </div>
+
+    <div id="B" class="step" data-x="1400" data-y="0"
+         data-branches='{"回到A": "A", "去C": "C"}'>
+        <h1>B 页：细讲</h1>
+        <p class="substep">B 的子步骤 1</p>
+        <p class="substep">B 的子步骤 2</p>
+        <p>从这里回 A，会产生对 A 的第二次独立访问。</p>
+    </div>
+
+    <div id="C" class="step" data-x="2800" data-y="0"
+         data-branches='{"回A": "A", "去B": "B", "坏链路": "no-such-step", "本页": "C"}'>
+        <h1>C 页：略过</h1>
+        <p>“坏链路”指向不存在的 step，“本页”指向 C 自己——二者都会被拒绝。</p>
+    </div>
+
+    <div id="D" class="step" data-x="4200" data-y="0">
+        <h1>D 页：普通导航终点</h1>
+        <p>用普通 goto / 哈希 / 真正跨页的 next、prev 来到这里，会结束并清空分支来路。</p>
+    </div>
+
+</div>
+
+<div id="impress-toolbar"></div>
+
+<script src="../../js/impress.js"></script>
+<script>
+    impress().init();
+</script>
+
+</body>
+</html>

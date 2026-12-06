@@ -19,6 +19,9 @@ jobs:
           name: build
           command: npm run build
       - run:
+          name: branch-history-tests
+          command: npm run test:branch
+      - run:
           name: lint
           command: npm run lint
       - run:

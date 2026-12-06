@@ -4,5 +4,9 @@
 /npm-debug.log
 /*.tgz
 
+# Local npm cache and scratch browser profiles
+/.chrome-profile
+/.npm-cache
+
 # Files for editors and other tools
 /.brackets.json

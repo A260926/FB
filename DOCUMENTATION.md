@@ -173,6 +173,21 @@ The order in which the CSS `rotateX(), rotateY(), rotateZ()` transforms are appl
 
 By default the rotation order is `data-rotate-order="xyz"`. For some advanced uses you may need to change it. The demo presentation [3D rotations](examples/3D-rotations/index.html) sets this attribute to rotate some steps into positions that are impossible to reach with the default order.
 
+#### Branching navigation (data-branches)
+
+A [Step Element](#step-element) may declare optional named branch choices. The value must be a JSON object mapping a display name to a target [Step Element](#step-element) id. A branch choice jumps directly to its target, even if the current step's substeps have not all been shown.
+
+**Example:**
+
+```html
+<div id="A" class="step"
+     data-branches='{"细讲": "B", "略过": "C"}'>
+  ...
+</div>
+```
+
+If the toolbar plugin is enabled (`<div id="impress-toolbar"></div>`), the names are rendered as keyboard-accessible buttons together with a **返回来路** button that walks back along the actual visit history. The same operations are available through the JavaScript API, see [`.branch()`](#branch-name) and [`.branchBack()`](#branchback). The complete behavior, including how substep state is saved and restored per visit, is documented in [src/plugins/branch/README.md](src/plugins/branch/README.md).
+
 
 ## CSS
 
@@ -404,6 +419,34 @@ rootElement.addEventListener( "impress:stepleave", function(event) {
   var nextStep = event.detail.next;
   console.log( "Left the Step Element '" + currentStep.id + "' and about to enter '" + nextStep.id );
 });
+```
+
+#### <a id="branch-name"></a>.branch( name )
+
+Requires the branch plugin (included in the standard build). On the current step, looks up `name` in its `data-branches` JSON object and jumps directly to the mapped target step, even if the current step's substeps have not all been shown. The visit is pushed onto a history stack, with its substep scene saved on leave.
+
+Returns the target step element on success, or `false` when a transition is already in progress, the name is not declared, the target does not exist, the target is the current step itself, or a pre-stepleave plugin aborts the transition. Nothing is recorded unless the jump actually completes.
+
+**Example:**
+
+```JavaScript
+var api = impress();
+api.init();
+api.branch( "细讲" );
+```
+
+#### <a id="branchback"></a>.branchBack()
+
+Requires the branch plugin (included in the standard build). Returns to the previous visit in the actual visit history (not the DOM order of steps), restoring that visit's saved substep scene. The same step can have several independent visits, for example in `A -> B -> A`. Choosing another branch after returning abandons the segment that was branched away from.
+
+Returns the target step element on success, or `false` while a transition is in progress, when there is no earlier visit to return to, or when a pre-stepleave plugin aborts the transition. A normal `.goto()`, hash navigation, or a `.next()`/`.prev()` that really crosses to another step ends and clears the current branch segment; in-page substep show/hide does not.
+
+**Example:**
+
+```JavaScript
+var api = impress();
+api.init();
+api.branchBack();
 ```
 
 # Improve The Docs
