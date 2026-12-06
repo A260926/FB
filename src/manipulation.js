@@ -7,6 +7,8 @@ import { rtagName } from "./manipulation/var/rtagName.js";
 import { wrapMap } from "./manipulation/wrapMap.js";
 import { getAll } from "./manipulation/getAll.js";
 import { domManip } from "./manipulation/domManip.js";
+import { atomicManip } from "./manipulation/atomicManip.js";
+import { manipulationTarget } from "./manipulation/manipulationTarget.js";
 import { setGlobalEval } from "./manipulation/setGlobalEval.js";
 import { dataPriv } from "./data/var/dataPriv.js";
 import { dataUser } from "./data/var/dataUser.js";
@@ -22,17 +24,6 @@ var
 	// Support: IE <=10 - 11+
 	// In IE using regex groups here causes severe slowdowns.
 	rnoInnerhtml = /<script|<style|<link/i;
-
-// Prefer a tbody over its parent table for containing new rows
-function manipulationTarget( elem, content ) {
-	if ( nodeName( elem, "table" ) &&
-		nodeName( content.nodeType !== 11 ? content : content.firstChild, "tr" ) ) {
-
-		return jQuery( elem ).children( "tbody" )[ 0 ] || elem;
-	}
-
-	return elem;
-}
 
 function cloneCopyEvent( src, dest ) {
 	var type, i, l,
@@ -221,6 +212,37 @@ jQuery.fn.extend( {
 				this.parentNode.insertBefore( elem, this.nextSibling );
 			}
 		} );
+	},
+
+	// Atomic variants of the methods above. All targets are structurally
+	// validated against the untouched DOM before any insertion happens:
+	// when any target would make the underlying DOM call throw a
+	// predictable HierarchyRequestError, no target is modified and every
+	// source node keeps its original position, order, data and events.
+	// On success the multi-target cloning and data/event copying rules of
+	// the regular methods apply, and scripts embedded in the content run
+	// only after every insertion has succeeded - never during preflight
+	// and never after a structural failure.
+	//
+	// The guarantee only covers predictable DOM structure errors. Side
+	// effects outside of structural DOM changes are not rolled back:
+	// custom element lifecycle callbacks fired by a successful insertion
+	// and any external effect an executed script triggers on its own are
+	// outside the scope of the rollback.
+	appendAtomic: function() {
+		return atomicManip( this, arguments, "append" );
+	},
+
+	prependAtomic: function() {
+		return atomicManip( this, arguments, "prepend" );
+	},
+
+	beforeAtomic: function() {
+		return atomicManip( this, arguments, "before" );
+	},
+
+	afterAtomic: function() {
+		return atomicManip( this, arguments, "after" );
 	},
 
 	empty: function() {

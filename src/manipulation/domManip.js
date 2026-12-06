@@ -3,23 +3,9 @@ import { flat } from "../var/flat.js";
 import { rscriptType } from "./var/rscriptType.js";
 import { getAll } from "./getAll.js";
 import { buildFragment } from "./buildFragment.js";
+import { disableScript, restoreScript } from "./var/scriptToggle.js";
 import { dataPriv } from "../data/var/dataPriv.js";
 import { DOMEval } from "../core/DOMEval.js";
-
-// Replace/restore the type attribute of script elements for safe DOM manipulation
-function disableScript( elem ) {
-	elem.type = ( elem.getAttribute( "type" ) !== null ) + "/" + elem.type;
-	return elem;
-}
-function restoreScript( elem ) {
-	if ( ( elem.type || "" ).slice( 0, 5 ) === "true/" ) {
-		elem.type = elem.type.slice( 5 );
-	} else {
-		elem.removeAttribute( "type" );
-	}
-
-	return elem;
-}
 
 export function domManip( collection, args, callback, ignored ) {
 

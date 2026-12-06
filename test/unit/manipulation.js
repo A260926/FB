@@ -3254,3 +3254,507 @@ QUnit.test( "should handle node removal in event's remove hook (gh-5214)", funct
 	assert.verifySteps( [ "one", "two", "three" ], "All elements were processed in order" );
 } );
 
+// ---------------------------------------------------------------------------
+// Atomic insertion entry points: appendAtomic / prependAtomic /
+// beforeAtomic / afterAtomic.
+//
+// Every target is structurally validated before any node is adopted or
+// inserted. These tests also prove failures do not insert first and undo
+// afterwards (a MutationObserver would record such temporary mutations).
+// ---------------------------------------------------------------------------
+
+( function() {
+	var atomicMethods = [
+		"appendAtomic",
+		"prependAtomic",
+		"beforeAtomic",
+		"afterAtomic"
+	];
+
+	function hierarchyName( error ) {
+		return error && error.name === "HierarchyRequestError";
+	}
+
+	QUnit.test( "atomic*: successful insertion keeps the multi-target cloning convention",
+		function( assert ) {
+
+			assert.expect( 12 );
+
+			var fixture = jQuery( "#qunit-fixture" ),
+				operations = [
+					{
+						method: "appendAtomic",
+						build: function() {
+							fixture.html(
+								"<div id='a-t1'></div><div id='a-t2'></div>" +
+								"<div id='a-t3'></div>"
+							);
+						},
+						verify: function( host, node ) {
+							return host.lastChild === node;
+						}
+					},
+					{
+						method: "prependAtomic",
+						build: function() {
+							fixture.html(
+								"<div id='a-t1'><span>old</span></div>" +
+								"<div id='a-t2'><span>old</span></div>" +
+								"<div id='a-t3'><span>old</span></div>"
+							);
+						},
+						verify: function( host, node ) {
+							return host.firstChild === node;
+						}
+					},
+					{
+						method: "beforeAtomic",
+						build: function() {
+							fixture.html(
+								"<div id='a-p1'><i id='a-t1'></i><i id='a-t2'></i>" +
+								"<i id='a-t3'></i></div>"
+							);
+						},
+						verify: function( host, node ) {
+							return node.nextSibling === host;
+						}
+					},
+					{
+						method: "afterAtomic",
+						build: function() {
+							fixture.html(
+								"<div id='a-p1'><i id='a-t1'></i><i id='a-t2'></i>" +
+								"<i id='a-t3'></i></div>"
+							);
+						},
+						verify: function( host, node ) {
+							return host.nextSibling === node;
+						}
+					}
+				];
+
+			operations.forEach( function( operation ) {
+				operation.build();
+
+				var targets = jQuery( "#a-t1, #a-t2, #a-t3" ),
+					original = jQuery( "<b class='a-node'>x</b>" )[ 0 ],
+					result = targets[ operation.method ]( original );
+
+				assert.equal(
+					document.querySelectorAll( ".a-node" ).length, 3,
+					operation.method + ": one copy per target"
+				);
+				assert.ok(
+					operation.verify(
+						document.getElementById( "a-t3" ), original
+					),
+					operation.method + ": the original node lands on the last target"
+				);
+				assert.equal( result, targets, operation.method + ": returns the collection" );
+			} );
+		}
+	);
+
+	QUnit.test( "atomic*: a later invalid target rolls back every target and the source",
+		function( assert ) {
+
+			assert.expect( 28 );
+
+			atomicMethods.forEach( function( method ) {
+
+				jQuery( "#qunit-fixture" ).html(
+					"<div id='a-good'></div>" +
+					"<div id='a-src' data-mark='keep'><span id='a-bad'></span></div>"
+				);
+
+				var fixture = document.getElementById( "qunit-fixture" ),
+					fixtureBefore = fixture.innerHTML,
+					source = document.getElementById( "a-src" ),
+					sourceParentBefore = source.parentNode,
+					sourceNextBefore = source.nextSibling,
+					observer = new MutationObserver( function() {} );
+
+				observer.observe( fixture, { childList: true, subtree: true } );
+
+				var clicks = 0;
+				jQuery( source )
+					.data( "answer", 42 )
+					.on( "click", function() {
+						clicks++;
+					} );
+
+				assert.throws( function() {
+					jQuery( "#a-good, #a-bad" )[ method ]( jQuery( source ) );
+				}, hierarchyName, method + ": throws a HierarchyRequestError" );
+
+				assert.equal(
+					document.getElementById( "qunit-fixture" ).innerHTML,
+					fixtureBefore,
+					method + ": target markup is byte-identical to the pre-call state"
+				);
+				assert.equal(
+					source.parentNode, sourceParentBefore,
+					method + ": source node kept its parent"
+				);
+				assert.equal(
+					source.nextSibling, sourceNextBefore,
+					method + ": source node kept its position"
+				);
+				assert.equal(
+					jQuery( source ).data( "answer" ), 42,
+					method + ": source node kept its data"
+				);
+
+				jQuery( source ).trigger( "click" );
+				assert.equal(
+					clicks, 1,
+					method + ": source node kept its event bindings"
+				);
+
+				// An insert-then-undo implementation would leave mutation
+				// records behind; a real preflight leaves none at all.
+				assert.equal(
+					observer.takeRecords().length, 0,
+					method + ": no DOM mutation happened during the failed call"
+				);
+				observer.disconnect();
+			} );
+		}
+	);
+
+	QUnit.test( "atomic*: cloned copies get isolated data and their own events",
+		function( assert ) {
+
+			assert.expect( 8 );
+
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-c1'></div><div id='a-c2'></div>"
+			);
+
+			var clicks = 0,
+				$source = jQuery( "<p id='a-cloned'>x</p>" )
+					.data( "k", "original" )
+					.data( "n", 1 )
+					.on( "click", function() {
+						clicks++;
+					} ),
+				source = $source[ 0 ];
+
+			jQuery( "#a-c1, #a-c2" ).appendAtomic( $source );
+
+			var clone = document.getElementById( "a-c1" ).firstChild,
+				$clone = jQuery( clone );
+
+			assert.notEqual( clone, source, "First target received a clone" );
+			assert.equal( $clone.data( "k" ), "original", "User data was copied" );
+			assert.equal( $clone.data( "n" ), 1, "Numeric user data was copied" );
+
+			$clone.data( "k", "changed" ).data( "n", 2 );
+			assert.equal(
+				jQuery( source ).data( "k" ), "original",
+				"Changing clone data does not touch the original node"
+			);
+			assert.equal(
+				jQuery( source ).data( "n" ), 1,
+				"Changing clone numeric data does not touch the original node"
+			);
+
+			$clone.trigger( "click" );
+			jQuery( source ).trigger( "click" );
+			assert.equal( clicks, 2, "Each copy fires its own bound handler" );
+
+			jQuery( clone ).off( "click" );
+			jQuery( clone ).trigger( "click" );
+			jQuery( source ).trigger( "click" );
+			assert.equal(
+				clicks, 3,
+				"Removing a handler from the clone leaves the original intact"
+			);
+			assert.equal(
+				document.getElementById( "a-c2" ).firstChild, source,
+				"The last target received the original node"
+			);
+		}
+	);
+
+	QUnit.test( "atomic*: fragment scripts run once after success and never on failure",
+		function( assert ) {
+
+			assert.expect( 6 );
+
+			Globals.register( "atomicScriptRuns" );
+			Globals.register( "atomicScriptRunsFail" );
+			window.atomicScriptRuns = 0;
+			window.atomicScriptRunsFail = 0;
+
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-s1'></div><div id='a-s2'></div>"
+			);
+
+			jQuery( "#a-s1, #a-s2" ).appendAtomic(
+				"<div><script>window.atomicScriptRuns++;</script><b>x</b></div>"
+			);
+			assert.equal(
+				window.atomicScriptRuns, 1,
+				"Script runs exactly once even though two targets received content"
+			);
+			assert.equal(
+				document.querySelectorAll( "#a-s1 b, #a-s2 b" ).length, 2,
+				"Both targets received the content"
+			);
+
+			// Now make the second target a descendant of one of the source
+			// nodes; the structural failure must happen before any script runs.
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-ok'></div>" +
+				"<div id='a-ancestor'><span id='a-desc'></span></div>"
+			);
+
+			assert.throws( function() {
+				jQuery( "#a-ok, #a-desc" ).appendAtomic(
+					document.getElementById( "a-ancestor" ),
+					"<p><script>window.atomicScriptRunsFail++;</script></p>"
+				);
+			}, hierarchyName, "The structurally invalid call throws" );
+
+			assert.equal(
+				window.atomicScriptRunsFail, 0,
+				"No script runs when the preflight fails"
+			);
+			assert.equal(
+				window.atomicScriptRuns, 1,
+				"Scripts from the earlier successful call are not re-run"
+			);
+			assert.equal(
+				document.getElementById( "a-ok" ).childNodes.length, 0,
+				"The earlier target was not left with half-inserted content"
+			);
+		}
+	);
+
+	QUnit.test( "atomic*: DocumentFragment content and DocumentFragment targets",
+		function( assert ) {
+
+			assert.expect( 7 );
+
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-f1'></div><div id='a-f2'></div>"
+			);
+
+			var fragment = document.createDocumentFragment();
+			fragment.appendChild( document.createElement( "em" ) );
+			fragment.appendChild( document.createTextNode( "z" ) );
+
+			jQuery( "#a-f1, #a-f2" ).appendAtomic( fragment );
+
+			assert.equal(
+				document.getElementById( "a-f1" ).innerHTML.toLowerCase(),
+				"<em></em>z",
+				"The first target received a clone of the fragment content"
+			);
+			assert.equal(
+				document.getElementById( "a-f2" ).innerHTML.toLowerCase(),
+				"<em></em>z",
+				"The last target received the original fragment content"
+			);
+			assert.equal(
+				fragment.childNodes.length, 0,
+				"The source fragment was emptied, following the normal rules"
+			);
+
+			// A DocumentFragment used as a target.
+			var targetFragment = document.createDocumentFragment(),
+				holder = document.createElement( "div" );
+			holder.id = "a-frag-holder";
+			targetFragment.appendChild( holder );
+
+			jQuery( targetFragment ).appendAtomic( "<span id='a-in-frag'>f</span>" );
+
+			assert.equal(
+				targetFragment.firstChild, holder,
+				"Fragment target keeps its existing child"
+			);
+			assert.equal(
+				holder.nextSibling.id, "a-in-frag",
+				"Fragment target receives the appended content"
+			);
+
+			// Multiple live nodes keep their relative order.
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-order'><i id='a-o1'></i><i id='a-o2'></i></div>" +
+				"<div id='a-dest1'></div><div id='a-dest2'></div>"
+			);
+			jQuery( "#a-dest1, #a-dest2" ).appendAtomic(
+				jQuery( "#a-o1, #a-o2" )
+			);
+			assert.equal(
+				jQuery( "#a-dest1" ).children().get().map( function( el ) {
+					return el.id;
+				} ).join( "," ),
+				"a-o1,a-o2",
+				"Cloned content keeps the source node order"
+			);
+			assert.equal(
+				jQuery( "#a-dest2" ).children().get().map( function( el ) {
+					return el.id;
+				} ).join( "," ),
+				"a-o1,a-o2",
+				"Moved content keeps the source node order"
+			);
+		}
+	);
+
+	QUnit.test( "atomic*: repeated targets and detached before/after targets",
+		function( assert ) {
+
+			assert.expect( 7 );
+
+			jQuery( "#qunit-fixture" ).html( "<div id='a-dup'></div>" );
+			var duplicated = document.getElementById( "a-dup" );
+			jQuery( [ duplicated, duplicated ] ).appendAtomic( "<b>x</b>" );
+			assert.equal(
+				duplicated.querySelectorAll( "b" ).length, 2,
+				"A repeated target receives one copy per occurrence"
+			);
+
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-dup-src'><span id='a-dup-bad'></span></div>"
+			);
+			var dupMarkup = document.getElementById( "qunit-fixture" ).innerHTML;
+			assert.throws( function() {
+				jQuery( [
+					document.getElementById( "a-dup-bad" ),
+					document.getElementById( "a-dup-bad" )
+				] ).appendAtomic(
+					jQuery( "#a-dup-src" )
+				);
+			}, hierarchyName, "A repeated invalid target still fails" );
+			assert.equal(
+				document.getElementById( "qunit-fixture" ).innerHTML,
+				dupMarkup,
+				"A repeated invalid target fails without any insertion"
+			);
+
+			// before/after skip detached targets just like the regular methods.
+			var detached = document.createElement( "div" ),
+				attached = jQuery( "<div id='a-attached'></div>" )
+					.appendTo( "#qunit-fixture" )[ 0 ],
+				content = jQuery( "<b>x</b>" )[ 0 ];
+
+			jQuery( [ detached, attached ] ).beforeAtomic( content );
+			assert.equal(
+				attached.previousSibling, content,
+				"beforeAtomic inserts next to the attached target"
+			);
+			assert.equal(
+				detached.childNodes.length, 0,
+				"beforeAtomic leaves the detached target alone"
+			);
+
+			var orphan = document.createElement( "div" ),
+				$kept = jQuery( "<i>keep</i>" ),
+				keptParent = $kept[ 0 ].parentNode;
+			jQuery( [ orphan ] ).afterAtomic( $kept );
+			assert.equal(
+				$kept[ 0 ].parentNode, keptParent,
+				"An all-detached afterAtomic call is a no-op for the source"
+			);
+			assert.equal(
+				$kept[ 0 ].isConnected, false,
+				"The no-op source node stays detached"
+			);
+		}
+	);
+
+	QUnit.test( "atomic*: cross-document nodes are adopted; mixed documents are rejected",
+		function( assert ) {
+
+			assert.expect( 8 );
+
+			var otherDoc = document.implementation.createHTMLDocument( "other" );
+
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-x1'></div><div id='a-x2'></div>"
+			);
+
+			var alien = otherDoc.createElement( "span" );
+			alien.id = "a-alien";
+			alien.textContent = "foreign";
+			otherDoc.body.appendChild( alien );
+
+			jQuery( "#a-x1, #a-x2" ).appendAtomic( jQuery( alien ) );
+
+			assert.equal(
+				document.getElementById( "a-x1" ).firstChild.ownerDocument,
+				document,
+				"The cloned copy was adopted into the target document"
+			);
+			assert.equal(
+				document.getElementById( "a-x2" ).firstChild, alien,
+				"The original foreign node moved into the last target"
+			);
+			assert.equal(
+				alien.ownerDocument, document,
+				"The original foreign node changed documents"
+			);
+			assert.equal(
+				otherDoc.body.contains( alien ), false,
+				"Nothing of the foreign node remains in its old document"
+			);
+
+			// Targets from two documents cannot share one fragment.
+			jQuery( "#qunit-fixture" ).html( "<div id='a-main'></div>" );
+			var foreignTarget = otherDoc.createElement( "div" );
+			otherDoc.body.appendChild( foreignTarget );
+
+			var $moveable = jQuery( "<i id='a-mv'>m</i>" ),
+				moveableParent = $moveable[ 0 ].parentNode,
+				mainMarkup = document.getElementById( "qunit-fixture" ).innerHTML;
+
+			assert.throws( function() {
+				jQuery( [
+					document.getElementById( "a-main" ),
+					foreignTarget
+				] ).appendAtomic( $moveable );
+			}, hierarchyName, "Mixed-document targets are rejected" );
+			assert.equal(
+				document.getElementById( "qunit-fixture" ).innerHTML,
+				mainMarkup,
+				"The main-document target is untouched"
+			);
+			assert.equal(
+				foreignTarget.childNodes.length, 0,
+				"The foreign-document target is untouched"
+			);
+			assert.equal(
+				$moveable[ 0 ].parentNode, moveableParent,
+				"The source node was never adopted or moved"
+			);
+		}
+	);
+
+	QUnit.test( "atomic*: function arguments are evaluated per target",
+		function( assert ) {
+
+			assert.expect( 2 );
+
+			jQuery( "#qunit-fixture" ).html(
+				"<div id='a-fn1'></div><div id='a-fn2'></div>"
+			);
+
+			jQuery( "#a-fn1, #a-fn2" ).appendAtomic( function( index ) {
+				return "<b class='a-fn'>" + index + "</b>";
+			} );
+
+			assert.equal(
+				jQuery( "#a-fn1 b" ).text(), "0",
+				"First target gets the function result for index 0"
+			);
+			assert.equal(
+				jQuery( "#a-fn2 b" ).text(), "1",
+				"Second target gets the function result for index 1"
+			);
+		}
+	);
+} )();
+
