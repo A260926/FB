@@ -1,5 +1,10 @@
 // core
-export { htmlDomApi } from "./htmldomapi";
+export {
+  htmlDomApi,
+  withOwnerDocument,
+  withEnclosingOwnerDocument,
+  currentOwnerDocument
+} from "./htmldomapi";
 export { init } from "./init";
 export { thunk } from "./thunk";
 export { vnode } from "./vnode";

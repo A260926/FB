@@ -1,0 +1,82 @@
+<!doctype html>
+<html>
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <title>Snabbdom across two documents</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 1.5em;
+        color: #222;
+      }
+      h1 {
+        font-weight: normal;
+      }
+      .frames {
+        display: flex;
+        gap: 1em;
+      }
+      .frame-card {
+        flex: 1;
+      }
+      iframe {
+        width: 100%;
+        height: 16em;
+        border: 2px solid #1293ea;
+        border-radius: 4px;
+        background: #fff;
+      }
+      .frame-card.overlay iframe {
+        border-color: #d1495b;
+      }
+      #log {
+        margin-top: 1em;
+        padding: 0.8em 1em;
+        background: #f4f6f8;
+        border-radius: 4px;
+        font-family: ui-monospace, Menlo, monospace;
+        font-size: 0.85em;
+        white-space: pre-wrap;
+      }
+      .ok {
+        color: #1a7f37;
+      }
+      .bad {
+        color: #b42318;
+      }
+      button {
+        padding: 0.4em 0.9em;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>One <code>patch</code>, two documents, nested <code>attachTo</code></h1>
+    <p>
+      The blue frame is the admin application document. The red frame is a
+      separate overlay document hosting the popover layer. Both are real
+      <code>Document</code> objects reached through the iframes.
+    </p>
+    <div class="frames">
+      <div class="frame-card app">
+        <h2>app document</h2>
+        <iframe
+          id="appFrame"
+          srcdoc="<!doctype html><html><body style='font-family:sans-serif'><div id='root'></div><hr><div id='nestedHost'></div></body></html>"
+        ></iframe>
+      </div>
+      <div class="frame-card overlay">
+        <h2>overlay document</h2>
+        <iframe
+          id="overlayFrame"
+          srcdoc="<!doctype html><html><body style='font-family:sans-serif;background:#fff5f5'><div id='layer'></div></body></html>"
+        ></iframe>
+      </div>
+    </div>
+    <p>
+      <button id="rerender" type="button">Add panel content (incremental patch)</button>
+    </p>
+    <div id="log">starting…</div>
+    <script type="module" src="./index.js"></script>
+  </body>
+</html>

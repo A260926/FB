@@ -43,11 +43,74 @@ export interface DOMAPI {
   isDocumentFragment?: (node: Node) => node is DocumentFragment;
 }
 
+/**
+ * Stack of documents that new nodes are created in while patching.
+ *
+ * Each entry belongs to one active `createElm` walk. Reentrant patches
+ * invoked from hooks push their own entries and pop them again on their
+ * way out, so the outer walk keeps creating its remaining nodes in its
+ * own document even if the inner patch touched another document. A
+ * thrown inner patch is removed from the stack as well, so no document
+ * leaks into the next top-level patch.
+ */
+const ownerDocumentStack: Document[] = [];
+
+function activeDocument(): Document {
+  return ownerDocumentStack[ownerDocumentStack.length - 1] ?? document;
+}
+
+/**
+ * The document that node creation calls are currently scoped to.
+ * Defaults to the global document outside of any patch walk.
+ */
+export function currentOwnerDocument(): Document {
+  return activeDocument();
+}
+
+/**
+ * Runs `fn` while every node created through the default DOM API belongs
+ * to `ownerDocument`. Nested scopes (e.g. an `attachTo` subtree targeting
+ * another document) override the outer scope for their own walk. Passing
+ * no document keeps the currently active scope so ordinary child walks
+ * inherit their parent's document.
+ */
+export function withOwnerDocument<T>(
+  ownerDocument: Document | null | undefined,
+  fn: () => T
+): T {
+  if (ownerDocument === null || ownerDocument === undefined) {
+    return fn();
+  }
+  ownerDocumentStack.push(ownerDocument);
+  try {
+    return fn();
+  } finally {
+    ownerDocumentStack.pop();
+  }
+}
+
+/**
+ * Runs `fn` in the document scope enclosing the current one. This is how
+ * an `attachTo` vnode builds its placeholder: while the real subtree is
+ * being created in the target document's scope, the placeholder must
+ * still belong to the logical parent container's document.
+ */
+export function withEnclosingOwnerDocument<T>(fn: () => T): T {
+  const current = ownerDocumentStack.pop();
+  try {
+    return fn();
+  } finally {
+    if (current !== undefined) {
+      ownerDocumentStack.push(current);
+    }
+  }
+}
+
 function createElement(
   tagName: any,
   options?: ElementCreationOptions
 ): HTMLElement {
-  return document.createElement(tagName, options);
+  return activeDocument().createElement(tagName, options);
 }
 
 function createElementNS(
@@ -55,19 +118,23 @@ function createElementNS(
   qualifiedName: string,
   options?: ElementCreationOptions
 ): Element {
-  return document.createElementNS(namespaceURI, qualifiedName, options);
+  return activeDocument().createElementNS(
+    namespaceURI,
+    qualifiedName,
+    options
+  );
 }
 
 function createDocumentFragment(): SnabbdomFragment {
-  return parseFragment(document.createDocumentFragment());
+  return parseFragment(activeDocument().createDocumentFragment());
 }
 
 function createTextNode(text: string): Text {
-  return document.createTextNode(text);
+  return activeDocument().createTextNode(text);
 }
 
 function createComment(text: string): Comment {
-  return document.createComment(text);
+  return activeDocument().createComment(text);
 }
 
 function insertBefore(

@@ -1,7 +1,8 @@
 import { Module } from "./modules/module";
 import { Key, vnode, VNode } from "./vnode";
 import * as is from "./is";
-import { htmlDomApi, DOMAPI } from "./htmldomapi";
+import { htmlDomApi, DOMAPI, withOwnerDocument } from "./htmldomapi";
+import type { AttachData } from "./helpers/attachto";
 
 type VNodeQueue = VNode[];
 
@@ -138,76 +139,99 @@ export function init(
 
   function createElm(vnode: VNode, insertedVnodeQueue: VNodeQueue): Node {
     let i: number;
-    const data = vnode.data;
+    let data = vnode.data;
     const hook = data?.hook;
     hook?.init?.(vnode);
+    // An init hook (e.g. a thunk) may replace vnode.data, re-read it.
+    data = vnode.data;
     const children = vnode.children;
     const sel = vnode.sel;
-    if (sel === "!") {
-      vnode.text ??= "";
-      vnode.elm = api.createComment(vnode.text);
-    } else if (sel === "") {
-      // textNode has no selector
-      vnode.elm = api.createTextNode(vnode.text!);
-    } else if (sel !== undefined) {
-      // Parse selector
-      const hashIdx = sel.indexOf("#");
-      const dotIdx = sel.indexOf(".", hashIdx);
-      const hash = hashIdx > 0 ? hashIdx : sel.length;
-      const dot = dotIdx > 0 ? dotIdx : sel.length;
-      const tag =
-        hashIdx !== -1 || dotIdx !== -1
-          ? sel.slice(0, Math.min(hash, dot))
-          : sel;
-      const ns = data?.ns;
-      const elm =
-        ns === undefined
-          ? api.createElement(tag, data)
-          : api.createElementNS(ns, tag, data);
-      vnode.elm = elm;
-      if (hash < dot) elm.setAttribute("id", sel.slice(hash + 1, dot));
-      if (dotIdx > 0)
-        elm.setAttribute("class", sel.slice(dot + 1).replace(/\./g, " "));
-      for (i = 0; i < cbs.create.length; ++i) cbs.create[i](emptyNode, vnode);
-      if (
-        is.primitive(vnode.text) &&
-        (!is.array(children) || children.length === 0)
-      ) {
-        // allow h1 and similar nodes to be created w/ text and empty child list
-        api.appendChild(elm, api.createTextNode(vnode.text));
-      }
-      if (is.array(children)) {
-        for (i = 0; i < children.length; ++i) {
-          const ch = children[i];
-          if (ch != null) {
-            api.appendChild(elm, createElm(ch as VNode, insertedVnodeQueue));
+    // An attachTo vnode creates its real subtree in the target element's
+    // document; the placeholder still belongs to the logical parent's
+    // document (see helpers/attachto). Nested attachTo vnodes push their
+    // own target document and therefore override this scope. Without
+    // attachData the current document is inherited from the caller.
+    const attachData: AttachData | undefined = data?.attachData;
+    const ownerDocument = attachData?.target?.ownerDocument;
+    return withOwnerDocument(ownerDocument, () => {
+      if (sel === "!") {
+        vnode.text ??= "";
+        vnode.elm = api.createComment(vnode.text);
+      } else if (sel === "") {
+        // textNode has no selector
+        vnode.elm = api.createTextNode(vnode.text!);
+      } else if (sel !== undefined) {
+        // Parse selector
+        const hashIdx = sel.indexOf("#");
+        const dotIdx = sel.indexOf(".", hashIdx);
+        const hash = hashIdx > 0 ? hashIdx : sel.length;
+        const dot = dotIdx > 0 ? dotIdx : sel.length;
+        const tag =
+          hashIdx !== -1 || dotIdx !== -1
+            ? sel.slice(0, Math.min(hash, dot))
+            : sel;
+        const ns = data?.ns;
+        const elm =
+          ns === undefined
+            ? api.createElement(tag, data)
+            : api.createElementNS(ns, tag, data);
+        vnode.elm = elm;
+        if (hash < dot) elm.setAttribute("id", sel.slice(hash + 1, dot));
+        if (dotIdx > 0)
+          elm.setAttribute("class", sel.slice(dot + 1).replace(/\./g, " "));
+        for (i = 0; i < cbs.create.length; ++i) cbs.create[i](emptyNode, vnode);
+        if (
+          is.primitive(vnode.text) &&
+          (!is.array(children) || children.length === 0)
+        ) {
+          // allow h1 and similar nodes to be created w/ text and empty child list
+          api.appendChild(elm, api.createTextNode(vnode.text));
+        }
+        if (is.array(children)) {
+          for (i = 0; i < children.length; ++i) {
+            const ch = children[i];
+            if (ch != null) {
+              api.appendChild(elm, createElm(ch as VNode, insertedVnodeQueue));
+            }
           }
         }
-      }
-      if (hook !== undefined) {
-        hook.create?.(emptyNode, vnode);
-        if (hook.insert !== undefined) {
-          insertedVnodeQueue.push(vnode);
+        if (hook !== undefined) {
+          hook.create?.(emptyNode, vnode);
+          if (hook.insert !== undefined) {
+            insertedVnodeQueue.push(vnode);
+          }
         }
-      }
-    } else if (options?.experimental?.fragments && vnode.children) {
-      vnode.elm = (
-        api.createDocumentFragment ?? documentFragmentIsNotSupported
-      )();
-      for (i = 0; i < cbs.create.length; ++i) cbs.create[i](emptyNode, vnode);
-      for (i = 0; i < vnode.children.length; ++i) {
-        const ch = vnode.children[i];
-        if (ch != null) {
-          api.appendChild(
-            vnode.elm,
-            createElm(ch as VNode, insertedVnodeQueue)
-          );
+      } else if (options?.experimental?.fragments && vnode.children) {
+        vnode.elm = (
+          api.createDocumentFragment ?? documentFragmentIsNotSupported
+        )();
+        for (i = 0; i < cbs.create.length; ++i) cbs.create[i](emptyNode, vnode);
+        for (i = 0; i < vnode.children.length; ++i) {
+          const ch = vnode.children[i];
+          if (ch != null) {
+            api.appendChild(
+              vnode.elm,
+              createElm(ch as VNode, insertedVnodeQueue)
+            );
+          }
         }
+      } else {
+        vnode.elm = api.createTextNode(vnode.text!);
       }
-    } else {
-      vnode.elm = api.createTextNode(vnode.text!);
-    }
-    return vnode.elm;
+      return vnode.elm;
+    });
+  }
+
+  function createChildElm(
+    parentElm: Node,
+    vnode: VNode,
+    insertedVnodeQueue: VNodeQueue
+  ): Node {
+    // New vnodes born while diffing must use the real parent's document;
+    // an attachTo vnode still overrides this with its target's document.
+    return withOwnerDocument(parentElm.ownerDocument, () =>
+      createElm(vnode, insertedVnodeQueue)
+    );
   }
 
   function addVnodes(
@@ -221,7 +245,15 @@ export function init(
     for (; startIdx <= endIdx; ++startIdx) {
       const ch = vnodes[startIdx];
       if (ch != null) {
-        api.insertBefore(parentElm, createElm(ch, insertedVnodeQueue), before);
+        // Nodes inserted here on a later patch must be born in the real
+        // (possibly attachTo target) parent's document, not in the
+        // document of the patch root.
+        const childElm = createChildElm(
+          parentElm,
+          ch,
+          insertedVnodeQueue
+        );
+        api.insertBefore(parentElm, childElm, before);
       }
     }
   }
@@ -341,7 +373,7 @@ export function init(
           // `newStartVnode` is new, create and insert it in beginning
           api.insertBefore(
             parentElm,
-            createElm(newStartVnode, insertedVnodeQueue),
+            createChildElm(parentElm, newStartVnode, insertedVnodeQueue),
             oldStartVnode.elm!
           );
           newStartVnode = newCh[++newStartIdx];
@@ -349,7 +381,7 @@ export function init(
           // `newEndVnode` is new, create and insert it in the end
           api.insertBefore(
             parentElm,
-            createElm(newEndVnode, insertedVnodeQueue),
+            createChildElm(parentElm, newEndVnode, insertedVnodeQueue),
             api.nextSibling(oldEndVnode.elm!)
           );
           newEndVnode = newCh[--newEndIdx];
@@ -360,7 +392,7 @@ export function init(
           if (elmToMove.sel !== newStartVnode.sel) {
             api.insertBefore(
               parentElm,
-              createElm(newStartVnode, insertedVnodeQueue),
+              createChildElm(parentElm, newStartVnode, insertedVnodeQueue),
               oldStartVnode.elm!
             );
           } else {
@@ -444,24 +476,31 @@ export function init(
       oldVnode = emptyDocumentFragmentAt(oldVnode);
     }
 
-    if (sameVnode(oldVnode, vnode)) {
-      patchVnode(oldVnode, vnode, insertedVnodeQueue);
-    } else {
-      elm = oldVnode.elm!;
-      parent = api.parentNode(elm) as Node;
+    // A patch root inherits the document of the real node it replaces.
+    // The scope stays active across the insert hooks too: a reentrant
+    // patch triggered from a hook pushes its own document and restores
+    // this one on return, and a throwing inner patch cannot leave any
+    // document behind on the stack.
+    return withOwnerDocument(oldVnode.elm!.ownerDocument, () => {
+      if (sameVnode(oldVnode, vnode)) {
+        patchVnode(oldVnode, vnode, insertedVnodeQueue);
+      } else {
+        elm = oldVnode.elm!;
+        parent = api.parentNode(elm) as Node;
 
-      createElm(vnode, insertedVnodeQueue);
+        createElm(vnode, insertedVnodeQueue);
 
-      if (parent !== null) {
-        api.insertBefore(parent, vnode.elm!, api.nextSibling(elm));
-        removeVnodes(parent, [oldVnode], 0, 0);
+        if (parent !== null) {
+          api.insertBefore(parent, vnode.elm!, api.nextSibling(elm));
+          removeVnodes(parent, [oldVnode], 0, 0);
+        }
       }
-    }
 
-    for (i = 0; i < insertedVnodeQueue.length; ++i) {
-      insertedVnodeQueue[i].data!.hook!.insert!(insertedVnodeQueue[i]);
-    }
-    for (i = 0; i < cbs.post.length; ++i) cbs.post[i]();
-    return vnode;
+      for (i = 0; i < insertedVnodeQueue.length; ++i) {
+        insertedVnodeQueue[i].data!.hook!.insert!(insertedVnodeQueue[i]);
+      }
+      for (i = 0; i < cbs.post.length; ++i) cbs.post[i]();
+      return vnode;
+    });
   };
 }

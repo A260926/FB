@@ -1,4 +1,8 @@
 import { VNode, VNodeData } from "../vnode";
+import {
+  currentOwnerDocument,
+  withEnclosingOwnerDocument
+} from "../htmldomapi";
 
 export interface AttachData {
   [key: string]: any;
@@ -41,7 +45,12 @@ function destroy(vnode: VNodeWithAttachData): void {
 function create(_: any, vnode: VNodeWithAttachData): void {
   const real = vnode.elm;
   const attachData = vnode.data.attachData;
-  const placeholder = document.createElement("span");
+  // The real subtree above was created in target.ownerDocument's scope.
+  // The placeholder takes the place of the vnode in its logical parent,
+  // so build it in the enclosing document scope instead of the target's.
+  const placeholder = withEnclosingOwnerDocument(() =>
+    currentOwnerDocument().createElement("span")
+  );
   // Replace actual element with dummy placeholder
   // Snabbdom will then insert placeholder instead
   vnode.elm = placeholder;
