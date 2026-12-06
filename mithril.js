@@ -163,6 +163,78 @@ function *domFor(vnode4) {
 	}
 	while (domSize0)
 }
+// Normalizes the optional exit-budget configuration accepted by `m.mount`
+// (and by the renderer's fourth argument).
+//
+// A budget bounds how long a removal round may wait for `onbeforeremove`
+// promises. When no positive budget is configured, `null` is returned and the
+// renderer keeps the historical behavior of waiting for every hook to settle.
+//
+// The normalized policy is shared by every render pass of a mount root (it is
+// stored in a WeakMap by `api/mount-redraw`), so the cycles created by each
+// removal round can register themselves on `policy.cycles` and be forced
+// together when the root is unmounted or replaced.
+function normalizeExitOptions(input, logger0) {
+	if (input == null) return null
+	// Already normalized by a previous call (e.g. the mount layer reusing a
+	// stored policy).
+	if (input.isExitPolicy === true) return input
+	var budget
+	if (typeof input === "number") {
+		budget = input
+	} else if (typeof input === "object") {
+		budget = firstFiniteNumber(
+			input.exitBudget,
+			input.exitBudgetMs,
+			input.budget,
+			input.budgetMs,
+			input.removalBudget,
+			input.exitTimeout,
+			input.timeout
+		)
+	} else {
+		return null
+	}
+	if (typeof budget !== "number" || !isFinite(budget) || budget < 0) return null
+	var onTimeout = firstFunction(
+		input.onExitTimeout,
+		input.onExitBudgetTimeout,
+		input.onExitBudget,
+		input.onExitCycleTimeout,
+		input.onBudgetTimeout,
+		input.onExit,
+		input.onTimeout
+	)
+	var onError = firstFunction(
+		input.onError,
+		input.onRemovalError,
+		input.onHookError,
+		input.onExitError
+	)
+	return {
+		isExitPolicy: true,
+		budget: budget,
+		onTimeout: onTimeout,
+		onError: onError,
+		logger: logger0 || (typeof console !== "undefined" ? console : null),
+		// Active removal cycles (objects with a `force(reason)` method) for the
+		// mount root this policy belongs to.
+		cycles: []
+	}
+}
+function firstFiniteNumber() {
+	for (var i = 0; i < arguments.length; i++) {
+		var value0 = arguments[i]
+		if (typeof value0 === "number" && isFinite(value0) && value0 >= 0) return value0
+	}
+	return undefined
+}
+function firstFunction() {
+	for (var i = 0; i < arguments.length; i++) {
+		if (typeof arguments[i] === "function") return arguments[i]
+	}
+	return null
+}
 var _14 = function() {
 	var nameSpace = {
 		svg: "http://www.w3.org/2000/svg",
@@ -170,6 +242,13 @@ var _14 = function() {
 	}
 	var currentRedraw
 	var currentRender
+	var currentCycle
+	// Vnodes whose `onremove` lifecycle has already been dispatched. Removal
+	// can converge through two paths for the same vnode: its own delayed-removal
+	// unit settling (or being force-finished by an exit budget) and the
+	// recursive `onremove` walk of an ancestor that is torn down later. The set
+	// makes the hook and the event-listener release idempotent.
+	var removedVnodes = new WeakSet()
 	function getDocument(dom) {
 		return dom.ownerDocument;
 	}
@@ -415,32 +494,32 @@ var _14 = function() {
 		else {
 			var isOldKeyed = old[0] != null && old[0].key != null
 			var isKeyed = vnodes[0] != null && vnodes[0].key != null
-			var start = 0, oldStart = 0
-			if (!isOldKeyed) while (oldStart < old.length && old[oldStart] == null) oldStart++
-			if (!isKeyed) while (start < vnodes.length && vnodes[start] == null) start++
+			var start = 0, oldStart = 0, o, v
 			if (isOldKeyed !== isKeyed) {
-				removeNodes(parent, old, oldStart, old.length)
-				createNodes(parent, vnodes, start, vnodes.length, hooks, nextSibling, ns)
+				removeNodes(parent, old, 0, old.length)
+				createNodes(parent, vnodes, 0, vnodes.length, hooks, nextSibling, ns)
 			} else if (!isKeyed) {
 				// Don't index past the end of either list (causes deopts).
 				var commonLength = old.length < vnodes.length ? old.length : vnodes.length
 				// Rewind if necessary to the first non-null index on either side.
 				// We could alternatively either explicitly create or remove nodes when `start !== oldStart`
 				// but that would be optimizing for sparse lists which are more rare than dense ones.
+				while (oldStart < old.length && old[oldStart] == null) oldStart++
+				while (start < vnodes.length && vnodes[start] == null) start++
 				start = start < oldStart ? start : oldStart
 				for (; start < commonLength; start++) {
 					o = old[start]
 					v = vnodes[start]
 					if (o === v || o == null && v == null) continue
-					else if (o == null) createNode(parent, v, hooks, ns, getNextSibling(old, start + 1, nextSibling))
+					else if (o == null) createNode(parent, v, hooks, ns, getNextSibling(old, start + 1, old.length, nextSibling))
 					else if (v == null) removeNode(parent, o)
-					else updateNode(parent, o, v, hooks, getNextSibling(old, start + 1, nextSibling), ns)
+					else updateNode(parent, o, v, hooks, getNextSibling(old, start + 1, old.length, nextSibling), ns)
 				}
 				if (old.length > commonLength) removeNodes(parent, old, start, old.length)
 				if (vnodes.length > commonLength) createNodes(parent, vnodes, start, vnodes.length, hooks, nextSibling, ns)
 			} else {
 				// keyed diff
-				var oldEnd = old.length - 1, end = vnodes.length - 1, map, o, v, oe, ve, topSibling
+				var oldEnd = old.length - 1, end = vnodes.length - 1, oe, ve, topSibling
 				// bottom-up
 				while (oldEnd >= oldStart && end >= start) {
 					oe = old[oldEnd]
@@ -456,13 +535,13 @@ var _14 = function() {
 					v = vnodes[start]
 					if (o.key !== v.key) break
 					oldStart++, start++
-					if (o !== v) updateNode(parent, o, v, hooks, getNextSibling(old, oldStart, nextSibling), ns)
+					if (o !== v) updateNode(parent, o, v, hooks, getNextSibling(old, oldStart, oldEnd + 1, nextSibling), ns)
 				}
 				// swaps and list reversals
 				while (oldEnd >= oldStart && end >= start) {
 					if (start === end) break
 					if (o.key !== ve.key || oe.key !== v.key) break
-					topSibling = getNextSibling(old, oldStart, nextSibling)
+					topSibling = getNextSibling(old, oldStart, oldEnd, nextSibling)
 					moveDOM(parent, oe, topSibling)
 					if (oe !== v) updateNode(parent, oe, v, hooks, topSibling, ns)
 					if (++start <= --end) moveDOM(parent, o, nextSibling)
@@ -487,17 +566,18 @@ var _14 = function() {
 				else if (oldStart > oldEnd) createNodes(parent, vnodes, start, end + 1, hooks, nextSibling, ns)
 				else {
 					// inspired by ivi https://github.com/ivijs/ivi/ by Boris Kaul
-					var originalNextSibling = nextSibling, vnodesLength = end - start + 1, oldIndices = new Array(vnodesLength), li=0, i=0, pos = 2147483647, matched = 0, map, lisIndices
-					for (i = 0; i < vnodesLength; i++) oldIndices[i] = -1
-					for (i = end; i >= start; i--) {
-						if (map == null) map = getKeyMap(old, oldStart, oldEnd + 1)
-						ve = vnodes[i]
-						var oldIndex = map[ve.key]
-						if (oldIndex != null) {
-							pos = (oldIndex < pos) ? oldIndex : -1 // becomes -1 if nodes were re-ordered
-							oldIndices[i-start] = oldIndex
-							oe = old[oldIndex]
-							old[oldIndex] = null
+					var originalNextSibling = nextSibling, pos = 2147483647, matched = 0
+					var oldIndices = new Array(end - start + 1).fill(-1)
+					var map = Object.create(null)
+					for (var i = start; i <= end; i++) map[vnodes[i].key] = i
+					for (var i = oldEnd; i >= oldStart; i--) {
+						oe = old[i]
+						var newIndex = map[oe.key]
+						if (newIndex != null) {
+							pos = (newIndex < pos) ? newIndex : -1 // becomes -1 if nodes were re-ordered
+							oldIndices[newIndex-start] = i
+							ve = vnodes[newIndex]
+							old[i] = null
 							if (oe !== ve) updateNode(parent, oe, ve, hooks, nextSibling, ns)
 							if (ve.dom != null) nextSibling = ve.dom
 							matched++
@@ -510,22 +590,22 @@ var _14 = function() {
 						if (pos === -1) {
 							// the indices of the indices of the items that are part of the
 							// longest increasing subsequence in the oldIndices list
-							lisIndices = makeLisIndices(oldIndices)
-							li = lisIndices.length - 1
-							for (i = end; i >= start; i--) {
-								v = vnodes[i]
-								if (oldIndices[i-start] === -1) createNode(parent, v, hooks, ns, nextSibling)
+							var lisIndices = makeLisIndices(oldIndices)
+							var li = lisIndices.length - 1
+							for (var i = end; i >= start; i--) {
+								ve = vnodes[i]
+								if (oldIndices[i-start] === -1) createNode(parent, ve, hooks, ns, nextSibling)
 								else {
 									if (lisIndices[li] === i - start) li--
-									else moveDOM(parent, v, nextSibling)
+									else moveDOM(parent, ve, nextSibling)
 								}
-								if (v.dom != null) nextSibling = vnodes[i].dom
+								if (ve.dom != null) nextSibling = ve.dom
 							}
 						} else {
-							for (i = end; i >= start; i--) {
-								v = vnodes[i]
-								if (oldIndices[i-start] === -1) createNode(parent, v, hooks, ns, nextSibling)
-								if (v.dom != null) nextSibling = vnodes[i].dom
+							for (var i = end; i >= start; i--) {
+								ve = vnodes[i]
+								if (oldIndices[i-start] === -1) createNode(parent, ve, hooks, ns, nextSibling)
+								if (ve.dom != null) nextSibling = ve.dom
 							}
 						}
 					}
@@ -614,17 +694,6 @@ var _14 = function() {
 			vnode3.domSize = 0
 		}
 	}
-	function getKeyMap(vnodes, start, end) {
-		var map = Object.create(null)
-		for (; start < end; start++) {
-			var vnode3 = vnodes[start]
-			if (vnode3 != null) {
-				var key = vnode3.key
-				if (key != null) map[key] = start
-			}
-		}
-		return map
-	}
 	// Lifted from ivi https://github.com/ivijs/ivi/
 	// takes a list of unique numbers (-1 is special and can
 	// occur multiple times) and returns an array with the indices
@@ -671,8 +740,8 @@ var _14 = function() {
 		lisTemp.length = 0
 		return result
 	}
-	function getNextSibling(vnodes, i, nextSibling) {
-		for (; i < vnodes.length; i++) {
+	function getNextSibling(vnodes, i, end, nextSibling) {
+		for (; i < end; i++) {
 			if (vnodes[i] != null && vnodes[i].dom != null) return vnodes[i].dom
 		}
 		return nextSibling
@@ -715,29 +784,88 @@ var _14 = function() {
 			if (vnode3 != null) removeNode(parent, vnode3)
 		}
 	}
-	function tryBlockRemove(parent, vnode3, source, counter) {
+	// A `unit` tracks the removal of a single vnode: the counter mirrors the
+	// historical one (1 initial slot + one per blocking hook) and `finalized`
+	// guarantees the terminal onremove/removeDOM pair runs at most once, even
+	// when a budget forces the unit while a hook promise is still pending and
+	// settles later.
+	function removeNode(parent, vnode3) {
+		var unit = {
+			v: 1,
+			parent: parent,
+			vnode: vnode3,
+			cycle: currentCycle,
+			finalized: false,
+			registrations: []
+		}
+		if (typeof vnode3.tag !== "string" && typeof vnode3.state.onbeforeremove === "function") tryBlockRemove(unit, vnode3, vnode3.state, "state")
+		if (vnode3.attrs && typeof vnode3.attrs.onbeforeremove === "function") tryBlockRemove(unit, vnode3, vnode3.attrs, "attrs")
+		tryResumeRemove(unit)
+	}
+	function tryBlockRemove(unit, vnode3, source, owner) {
 		var original = vnode3.state
 		var result = callHook.call(source.onbeforeremove, vnode3)
 		if (result == null) return
 		var generation = currentRender
 		for (var dom of domFor(vnode3)) delayedRemoval.set(dom, generation)
-		counter.v++
-		Promise.resolve(result).finally(function () {
-			checkState(vnode3, original)
-			tryResumeRemove(parent, vnode3, counter)
+		unit.v++
+		var registration = {
+			vnode: vnode3,
+			owner: owner,
+			hook: "onbeforeremove",
+			fn: source.onbeforeremove,
+			settled: false,
+			timedOut: false
+		}
+		unit.registrations.push(registration)
+		if (unit.cycle != null) unit.cycle.register(unit, registration)
+		// Attach both branches so a rejected hook promise is routed to error
+		// reporting instead of becoming an unhandled rejection. The settlement
+		// still drives the same counter-based convergence as the old `finally`.
+		Promise.resolve(result).then(function () {
+			settleRemovalHook(unit, vnode3, original, registration)
+		}, function (error) {
+			reportExitError(exitPolicyOf(unit), error, registration)
+			settleRemovalHook(unit, vnode3, original, registration)
+		}).catch(function (error) {
+			// Last-resort guard so a failure in the convergence/reporting
+			// callbacks can never surface as an unhandled rejection.
+			reportExitError(exitPolicyOf(unit), error, registration)
+			try { tryResumeRemove(unit) } catch (e) { /* reported by settle path */ }
 		})
 	}
-	function tryResumeRemove(parent, vnode3, counter) {
-		if (--counter.v === 0) {
-			onremove(vnode3)
-			removeDOM(parent, vnode3)
+	function exitPolicyOf(unit) {
+		return unit.cycle == null ? null : unit.cycle.policy
+	}
+	function settleRemovalHook(unit, vnode3, original, registration) {
+		registration.settled = true
+		try {
+			checkState(vnode3, original)
+		} catch (error) {
+			reportExitError(exitPolicyOf(unit), error, registration)
+		}
+		try {
+			tryResumeRemove(unit)
+		} catch (error) {
+			reportExitError(exitPolicyOf(unit), error, registration)
 		}
 	}
-	function removeNode(parent, vnode3) {
-		var counter = {v: 1}
-		if (typeof vnode3.tag !== "string" && typeof vnode3.state.onbeforeremove === "function") tryBlockRemove(parent, vnode3, vnode3.state, counter)
-		if (vnode3.attrs && typeof vnode3.attrs.onbeforeremove === "function") tryBlockRemove(parent, vnode3, vnode3.attrs, counter)
-		tryResumeRemove(parent, vnode3, counter)
+	function tryResumeRemove(unit) {
+		if (--unit.v === 0) completeUnit(unit, false)
+	}
+	function completeUnit(unit, forced) {
+		if (unit.finalized) return
+		unit.finalized = true
+		onremove(unit.vnode)
+		// On the budget's forced convergence the old hook promise may still be
+		// retained by user code (and with it the whole vnode/DOM graph). Detach
+		// the registered event listeners explicitly so handler closures and the
+		// DOM event maps cannot survive the expired cycle. Natural completion
+		// keeps the historical behavior (the listener list is released with
+		// the node once references drop).
+		if (forced) releaseTreeEvents(unit.vnode)
+		removeDOM(unit.parent, unit.vnode)
+		if (unit.cycle != null) unit.cycle.unitFinalized(unit)
 	}
 	function removeDOM(parent, vnode3) {
 		if (vnode3.dom == null) return
@@ -747,7 +875,197 @@ var _14 = function() {
 			for (var dom of domFor(vnode3)) parent.removeChild(dom)
 		}
 	}
+	// Exit budget / removal cycle coordination.
+	//
+	// A cycle corresponds to one top-level render pass (one removal round).
+	// Every component/element removed in that pass that blocks on an
+	// `onbeforeremove` promise registers a hook with the same cycle, so the
+	// budget is shared across the whole round. If all hooks settle in time the
+	// timer is cancelled and the normal promise-driven path finishes every
+	// unit. If the budget elapses first, `force` finalizes every unit whose
+	// hooks are still pending, emits a report describing those hooks, and the
+	// late promise settlements become no-ops through the unit/vnode guards.
+	function createExitCycle(policy) {
+		var timer = null
+		var closed = false
+		var units = []
+		function arm() {
+			if (timer != null || closed) return
+			// Read the timer globals lazily so test fake clocks installed after
+			// module load (and the browser/Node globals) are honored.
+			var setTimer = typeof setTimeout !== "undefined" ? setTimeout : null
+			if (setTimer == null) return
+			timer = setTimer(function () {
+				timer = null
+				cycle.force("budget")
+			}, policy.budget)
+		}
+		function clearTimer() {
+			if (timer != null) {
+				if (typeof clearTimeout !== "undefined") clearTimeout(timer)
+				timer = null
+			}
+		}
+		function register(unit) {
+			// One unit (one removed vnode) can register several blocking hooks
+			// (component state + attrs); track the unit only once.
+			if (units.indexOf(unit) === -1) units.push(unit)
+			arm()
+		}
+		function unitFinalized(unit) {
+			var index = units.indexOf(unit)
+			if (index >= 0) units.splice(index, 1)
+			if (units.length === 0) close()
+		}
+		function close() {
+			if (closed) return
+			closed = true
+			clearTimer()
+			var index = policy.cycles.indexOf(cycle)
+			if (index >= 0) policy.cycles.splice(index, 1)
+		}
+		function force(reason) {
+			if (closed) return
+			clearTimer()
+			var report = {
+				budget: policy.budget,
+				reason: reason || "budget",
+				timedOut: true,
+				count: 0,
+				hooks: []
+			}
+			var stuckUnits = []
+			for (var i = 0; i < units.length; i++) {
+				var unit = units[i]
+				var pending = []
+				for (var j = 0; j < unit.registrations.length; j++) {
+					var registration = unit.registrations[j]
+					if (!registration.settled) pending.push(registration)
+				}
+				if (pending.length !== 0) {
+					stuckUnits.push(unit)
+					for (var k = 0; k < pending.length; k++) {
+						pending[k].timedOut = true
+						report.hooks.push(describeExitHook(pending[k]))
+					}
+				}
+			}
+			report.count = report.hooks.length
+			// Stable aliases for callers that prefer a "pending" vocabulary.
+			report.pendingHooks = report.hooks.slice()
+			report.vnodes = stuckUnits.map(function (stuckUnit) { return stuckUnit.vnode })
+			// Report before forcing so observers see the unfinished hook set.
+			if (report.count !== 0) reportExitTimeout(policy, report)
+			// Uniformly converge every unit still waiting on this round.
+			for (var m2 = 0; m2 < stuckUnits.length; m2++) {
+				try {
+					completeUnit(stuckUnits[m2], true)
+				} catch (error) {
+					reportExitError(policy, error, null)
+				}
+			}
+			close()
+		}
+		var cycle = {
+			policy: policy,
+			register: register,
+			unitFinalized: unitFinalized,
+			force: force
+		}
+		policy.cycles.push(cycle)
+		return cycle
+	}
+	function describeExitHook(registration) {
+		var vnode3 = registration.vnode
+		var tag
+		if (typeof vnode3.tag === "string") tag = vnode3.tag
+		else if (vnode3.tag != null) tag = vnode3.tag.name || vnode3.tag.displayName || "component"
+		else tag = "vnode"
+		var key = vnode3.key == null ? null : vnode3.key
+		return {
+			vnode: vnode3,
+			tag: tag,
+			key: key,
+			owner: registration.owner,
+			hook: registration.hook,
+			fn: registration.fn,
+			label: tag + (key != null ? "[" + key + "]" : "") + " " + registration.owner + "." + registration.hook
+		}
+	}
+	function reportExitError(policy, error, registration) {
+		// Reporting must never throw: a broken user reporter or logger must not
+		// break removal convergence or create an unhandled rejection.
+		try {
+			if (policy != null && typeof policy.onError === "function") {
+				policy.onError(error, registration == null ? null : describeExitHook(registration))
+				return
+			}
+			var logger = policy != null ? policy.logger : (typeof console !== "undefined" ? console : null)
+			if (logger != null && typeof logger.error === "function") {
+				logger.error(registration == null ? "Mithril exit cleanup error:" : "Mithril onbeforeremove hook rejected:", error)
+			}
+		} catch (reportingError) {
+			try {
+				if (typeof console !== "undefined" && console != null && typeof console.error === "function") {
+					console.error("Mithril exit error reporting failed:", reportingError)
+				}
+			} catch (e) { /* nothing else to do */ }
+		}
+	}
+	function reportExitTimeout(policy, report) {
+		if (policy != null && typeof policy.onTimeout === "function") {
+			try {
+				policy.onTimeout(report)
+				return
+			} catch (error) {
+				reportExitError(policy, error, null)
+				return
+			}
+		}
+		var logger = policy != null ? policy.logger : (typeof console !== "undefined" ? console : null)
+		if (logger == null) return
+		var labels = report.hooks.map(function (hook) { return hook.label })
+		var message = "Mithril exit budget of " + report.budget + "ms expired; " + report.count + " onbeforeremove hook(s) did not settle: " + labels.join(", ")
+		if (typeof logger.warn === "function") logger.warn(message, report.hooks)
+		else if (typeof logger.error === "function") logger.error(message, report.hooks)
+	}
+	function releaseVnodeEvents(vnode3) {
+		var events = vnode3.events
+		if (events == null) return
+		if (vnode3.dom != null && typeof vnode3.dom.removeEventListener === "function") {
+			// One EventDict is registered per event type; detach every type the
+			// vnode still has a handler for so no listener (and no handler
+			// closure) survives the forced removal.
+			for (var key in events) {
+				if (key.length > 2 && key.charAt(0) === "o" && key.charAt(1) === "n" && events[key] != null) {
+					vnode3.dom.removeEventListener(key.slice(2), events, false)
+				}
+			}
+		}
+		// Stop the EventDict from scheduling a redraw if a late event reaches it.
+		events._ = null
+		vnode3.events = null
+	}
+	// Walks a removed vnode subtree and detaches every DOM event listener.
+	// Used only by the budget's forced convergence path; natural removal keeps
+	// the historical `onremove` behavior.
+	function releaseTreeEvents(vnode3) {
+		if (vnode3 == null) return
+		if (typeof vnode3.tag !== "string") {
+			if (vnode3.instance != null) releaseTreeEvents(vnode3.instance)
+		} else {
+			releaseVnodeEvents(vnode3)
+			var children2 = vnode3.children
+			if (Array.isArray(children2)) {
+				for (var i = 0; i < children2.length; i++) {
+					if (children2[i] != null) releaseTreeEvents(children2[i])
+				}
+			}
+		}
+	}
 	function onremove(vnode3) {
+		if (vnode3 == null || removedVnodes.has(vnode3)) return
+		removedVnodes.add(vnode3)
 		if (typeof vnode3.tag !== "string" && typeof vnode3.state.onremove === "function") callHook.call(vnode3.state.onremove, vnode3)
 		if (vnode3.attrs && typeof vnode3.attrs.onremove === "function") callHook.call(vnode3.attrs.onremove, vnode3)
 		if (typeof vnode3.tag !== "string") {
@@ -1003,16 +1321,19 @@ var _14 = function() {
 		return true
 	}
 	var currentDOM
-	return function(dom, vnodes, redraw) {
+	return function(dom, vnodes, redraw, exitOptions) {
 		if (!dom) throw new TypeError("DOM element being rendered to does not exist.")
 		if (currentDOM != null && dom.contains(currentDOM)) {
 			throw new TypeError("Node is currently being rendered to and thus is locked.")
 		}
 		var prevRedraw = currentRedraw
 		var prevDOM = currentDOM
+		var prevCycle = currentCycle
 		var hooks = []
 		var active = activeElement(dom)
 		var namespace = dom.namespaceURI
+		var exitPolicy = normalizeExitOptions(exitOptions)
+		currentCycle = exitPolicy == null ? null : createExitCycle(exitPolicy)
 		currentDOM = dom
 		currentRedraw = typeof redraw === "function" ? redraw : undefined
 		currentRender = {}
@@ -1028,49 +1349,86 @@ var _14 = function() {
 		} finally {
 			currentRedraw = prevRedraw
 			currentDOM = prevDOM
+			currentCycle = prevCycle
 		}
 	}
 }
 var render = _14()
-var _21 = function(render2, schedule, console) {
+var _22 = function(render3, schedule, console) {
 	var subscriptions = []
-	var pending = false
+	var pending0 = false
 	var offset = -1
+	// Per-mount-root exit budget policy. The same normalized policy (and its
+	// registry of active removal cycles) is reused by every render pass of a
+	// root, including the explicit unmount/replace teardown.
+	var exitPolicies = new WeakMap()
+	function policyFor(root) {
+		if (root == null || (typeof root !== "object" && typeof root !== "function")) return null
+		return exitPolicies.get(root) || null
+	}
+	// Explicit forced convergence for removal rounds started by earlier
+	// redraws of this root that are still waiting on `onbeforeremove`
+	// promises. Used when the root is unmounted or replaced so teardown is
+	// never held hostage by a child promise that never settles. Only active
+	// when an exit budget was configured; without a policy the historical
+	// wait-forever behavior is untouched.
+	function forceRootCycles(policy, reason) {
+		if (policy == null || !Array.isArray(policy.cycles)) return
+		var cycles = policy.cycles.slice()
+		for (var i = 0; i < cycles.length; i++) {
+			try {
+				cycles[i].force(reason)
+			} catch (e) {
+				console.error(e)
+			}
+		}
+	}
 	function sync() {
 		for (offset = 0; offset < subscriptions.length; offset += 2) {
-			try { render2(subscriptions[offset], Vnode(subscriptions[offset + 1]), redraw) }
+			try { render3(subscriptions[offset], Vnode(subscriptions[offset + 1]), redraw, policyFor(subscriptions[offset])) }
 			catch (e) { console.error(e) }
 		}
 		offset = -1
 	}
 	function redraw() {
-		if (!pending) {
-			pending = true
+		if (!pending0) {
+			pending0 = true
 			schedule(function() {
-				pending = false
+				pending0 = false
 				sync()
 			})
 		}
 	}
 	redraw.sync = sync
-	function mount(root, component) {
+	function mount(root, component, options) {
 		if (component != null && component.view == null && typeof component !== "function") {
 			throw new TypeError("m.mount expects a component, not a vnode.")
 		}
-		var index = subscriptions.indexOf(root)
-		if (index >= 0) {
-			subscriptions.splice(index, 2)
-			if (index <= offset) offset -= 2
-			render2(root, [])
+		// Omitting `options` keeps the budget previously configured for this
+		// root (e.g. the test harness unmounting with `m.mount(root, null)`).
+		var previousPolicy = policyFor(root)
+		var policy = options === undefined ? previousPolicy : normalizeExitOptions(options, console)
+		var index0 = subscriptions.indexOf(root)
+		if (index0 >= 0) {
+			subscriptions.splice(index0, 2)
+			if (index0 <= offset) offset -= 2
+			// Close out rounds from previous redraws (registered on the policy
+			// the root was mounted with) before tearing the root down, then run
+			// the teardown render itself under the (possibly new) budget.
+			forceRootCycles(previousPolicy, "root-unmount")
+			render3(root, [], undefined, policy)
 		}
 		if (component != null) {
+			if (root != null && (typeof root === "object" || typeof root === "function")) exitPolicies.set(root, policy)
 			subscriptions.push(root, component)
-			render2(root, Vnode(component), redraw)
+			render3(root, Vnode(component), redraw, policy)
+		} else if (root != null && (typeof root === "object" || typeof root === "function")) {
+			exitPolicies.delete(root)
 		}
 	}
 	return {mount: mount, redraw: redraw}
 }
-var mountRedraw = _21(render, typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame : null, typeof console !== "undefined" ? console : null)
+var mountRedraw = _22(render, typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame : null, typeof console !== "undefined" ? console : null)
 var buildQueryString = function(object) {
 	if (Object.prototype.toString.call(object) !== "[object Object]") return ""
 	var args = []
@@ -1078,18 +1436,18 @@ var buildQueryString = function(object) {
 		destructure(key2, object[key2])
 	}
 	return args.join("&")
-	function destructure(key2, value1) {
-		if (Array.isArray(value1)) {
-			for (var i = 0; i < value1.length; i++) {
-				destructure(key2 + "[" + i + "]", value1[i])
+	function destructure(key2, value2) {
+		if (Array.isArray(value2)) {
+			for (var i = 0; i < value2.length; i++) {
+				destructure(key2 + "[" + i + "]", value2[i])
 			}
 		}
-		else if (Object.prototype.toString.call(value1) === "[object Object]") {
-			for (var i in value1) {
-				destructure(key2 + "[" + i + "]", value1[i])
+		else if (Object.prototype.toString.call(value2) === "[object Object]") {
+			for (var i in value2) {
+				destructure(key2 + "[" + i + "]", value2[i])
 			}
 		}
-		else args.push(encodeURIComponent(key2) + (value1 != null && value1 !== "" ? "=" + encodeURIComponent(value1) : ""))
+		else args.push(encodeURIComponent(key2) + (value2 != null && value2 !== "" ? "=" + encodeURIComponent(value2) : ""))
 	}
 }
 // Returns `path` from `template` + `params`
@@ -1105,10 +1463,10 @@ var buildPathname = function(template, params) {
 	var path = template.slice(0, pathEnd)
 	var query = {}
 	Object.assign(query, params)
-	var resolved = path.replace(/:([^\/\.-]+)(\.{3})?/g, function(m3, key1, variadic) {
+	var resolved = path.replace(/:([^\/\.-]+)(\.{3})?/g, function(m5, key1, variadic) {
 		delete query[key1]
 		// If no such parameter exists, don't interpolate it.
-		if (params[key1] == null) return m3
+		if (params[key1] == null) return m5
 		// Escape normal parameters, but not variadic ones.
 		return variadic ? params[key1] : encodeURIComponent(String(params[key1]))
 	})
@@ -1126,7 +1484,7 @@ var buildPathname = function(template, params) {
 	if (newHashIndex >= 0) result0 += (hashIndex < 0 ? "" : "&") + resolved.slice(newHashIndex)
 	return result0
 }
-var _25 = function($window, oncompletion) {
+var _27 = function($window, oncompletion) {
 	function PromiseProxy(executor) {
 		return new Promise(executor)
 	}
@@ -1170,7 +1528,7 @@ var _25 = function($window, oncompletion) {
 						// Browsers do the right thing and throw here, and we
 						// should honor that and do the right thing by
 						// preferring `xhr.response` where possible/practical.
-						var response = ev.target.response, message
+						var response = ev.target.response, message0
 						if (responseType === "json") {
 							// For IE and Edge, which don't implement
 							// `responseType: "json"`.
@@ -1206,9 +1564,15 @@ var _25 = function($window, oncompletion) {
 						}
 						else {
 							var completeErrorResponse = function() {
-								try { message = ev.target.responseText }
-								catch (e) { message = response }
-								var error = new Error(message)
+								try { message0 = ev.target.responseText }
+								catch (e) { message0 = response }
+								// Error() stringifies non-strings poorly (e.g. [object Object]);
+								// responseText is also unavailable for responseType json/arraybuffer/etc.
+								if (typeof message0 !== "string") {
+									try { message0 = JSON.stringify(message0) }
+									catch (stringifyError) { message0 = String(message0) }
+								}
+								var error = new Error(message0)
 								error.code = ev.target.status
 								error.response = response
 								reject(error)
@@ -1299,7 +1663,7 @@ var _25 = function($window, oncompletion) {
 		}
 	}
 }
-var request = _25(typeof window !== "undefined" ? window : null, mountRedraw.redraw)
+var request = _27(typeof window !== "undefined" ? window : null, mountRedraw.redraw)
 /*
 Percent encodings encode UTF-8 bytes, so this regexp needs to match that.
 Here's how UTF-8 encodes stuff:
@@ -1338,9 +1702,9 @@ var parseQueryString = function(string) {
 	for (var i = 0; i < entries.length; i++) {
 		var entry = entries[i].split("=")
 		var key4 = decodeURIComponentSafe(entry[0])
-		var value2 = entry.length === 2 ? decodeURIComponentSafe(entry[1]) : ""
-		if (value2 === "true") value2 = true
-		else if (value2 === "false") value2 = false
+		var value3 = entry.length === 2 ? decodeURIComponentSafe(entry[1]) : ""
+		if (value3 === "true") value3 = true
+		else if (value3 === "false") value3 = false
 		var levels = key4.split(/\]\[?|\[/)
 		var cursor = data0
 		if (key4.indexOf("[") > -1) levels.pop()
@@ -1356,7 +1720,7 @@ var parseQueryString = function(string) {
 			}
 			// Disallow direct prototype pollution
 			else if (level === "__proto__") break
-			if (j0 === levels.length - 1) cursor[level] = value2
+			if (j0 === levels.length - 1) cursor[level] = value3
 			else {
 				// Read own properties exclusively to disallow indirect
 				// prototype pollution
@@ -1402,8 +1766,8 @@ var compileTemplate = function(template) {
 		// don't also accidentally escape `-` and make it harder to detect it to
 		// ban it from template parameters.
 		/:([^\/.-]+)(\.{3}|\.(?!\.)|-)?|[\\^$*+.()|\[\]{}]/g,
-		function(m4, key5, extra) {
-			if (key5 == null) return "\\" + m4
+		function(m6, key5, extra) {
+			if (key5 == null) return "\\" + m6
 			keys.push({k: key5, r: extra === "..."})
 			if (extra === "...") return "(.*)"
 			if (extra === ".") return "([^/]+)\\."
@@ -1421,7 +1785,7 @@ var compileTemplate = function(template) {
 		var values = regexp.exec(data1.path)
 		if (values == null) return false
 		for (var i = 0; i < keys.length; i++) {
-			data1.params[keys[i].k] = keys[i].r ? values[i + 1] : decodeURIComponent(values[i + 1])
+			data1.params[keys[i].k] = keys[i].r ? values[i + 1] : decodeURIComponentSafe(values[i + 1])
 		}
 		return true
 	}
@@ -1466,7 +1830,7 @@ var censor = function(attrs7, extras) {
 	}
 	return result2
 }
-var _31 = function($window, mountRedraw0) {
+var _33 = function($window, mountRedraw0) {
 	var p = Promise.resolve()
 	var scheduled = false
 	var ready = false
@@ -1501,7 +1865,12 @@ var _31 = function($window, mountRedraw0) {
 				if (prefix[0] !== "/") prefix = "/" + prefix
 			}
 		}
-		var path0 = decodeURIComponentSafe(prefix).slice(route.prefix.length)
+		// This seemingly useless `.concat()` speeds up the tests quite a bit,
+		// since the representation is consistently a relatively poorly
+		// optimized cons string.
+		var path0 = prefix.concat()
+			.replace(/(?:%[a-f89][a-f0-9])+/gim, decodeURIComponentSafe)
+			.slice(route.prefix.length)
 		var data = parsePathname(path0)
 		Object.assign(data.params, $window.history.state)
 		function reject(e) {
@@ -1610,7 +1979,7 @@ var _31 = function($window, mountRedraw0) {
 			//
 			// We don't strip the other parameters because for convenience we
 			// let them be specified in the selector as well.
-			var child0 = hyperscript(
+			var child1 = hyperscript(
 				vnode6.attrs.selector || "a",
 				censor(vnode6.attrs, ["options", "params", "selector", "onclick"]),
 				vnode6.children
@@ -1622,18 +1991,18 @@ var _31 = function($window, mountRedraw0) {
 			// The attribute is coerced so users don't get surprised over
 			// `disabled: 0` resulting in a button that's somehow routable
 			// despite being visibly disabled.
-			if (child0.attrs.disabled = Boolean(child0.attrs.disabled)) {
-				child0.attrs.href = null
-				child0.attrs["aria-disabled"] = "true"
+			if (child1.attrs.disabled = Boolean(child1.attrs.disabled)) {
+				child1.attrs.href = null
+				child1.attrs["aria-disabled"] = "true"
 				// If you *really* do want add `onclick` on a disabled link, use
 				// an `oncreate` hook to add it.
 			} else {
 				options = vnode6.attrs.options
 				onclick = vnode6.attrs.onclick
 				// Easier to build it now to keep it isomorphic.
-				href = buildPathname(child0.attrs.href, vnode6.attrs.params)
-				child0.attrs.href = route.prefix + href
-				child0.attrs.onclick = function(e) {
+				href = buildPathname(child1.attrs.href, vnode6.attrs.params)
+				child1.attrs.href = route.prefix + href
+				child1.attrs.onclick = function(e) {
 					var result1
 					if (typeof onclick === "function") {
 						result1 = onclick.call(e.currentTarget, e)
@@ -1667,7 +2036,7 @@ var _31 = function($window, mountRedraw0) {
 					}
 				}
 			}
-			return child0
+			return child1
 		},
 	}
 	route.param = function(key3) {
@@ -1675,7 +2044,7 @@ var _31 = function($window, mountRedraw0) {
 	}
 	return route
 }
-var router = _31(typeof window !== "undefined" ? window : null, mountRedraw)
+var router = _33(typeof window !== "undefined" ? window : null, mountRedraw)
 var m = function m() { return hyperscript.apply(this, arguments) }
 m.m = hyperscript
 m.trust = hyperscript.trust

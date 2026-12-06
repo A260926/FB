@@ -4,6 +4,7 @@ var Vnode = require("./vnode")
 var delayedRemoval = require("./delayedRemoval")
 var domFor = require("./domFor")
 var cachedAttrsIsStaticMap = require("./cachedAttrsIsStaticMap")
+var normalizeExitOptions = require("./exitBudget")
 
 module.exports = function() {
 	var nameSpace = {
@@ -13,6 +14,14 @@ module.exports = function() {
 
 	var currentRedraw
 	var currentRender
+	var currentCycle
+
+	// Vnodes whose `onremove` lifecycle has already been dispatched. Removal
+	// can converge through two paths for the same vnode: its own delayed-removal
+	// unit settling (or being force-finished by an exit budget) and the
+	// recursive `onremove` walk of an ancestor that is torn down later. The set
+	// makes the hook and the event-listener release idempotent.
+	var removedVnodes = new WeakSet()
 
 	function getDocument(dom) {
 		return dom.ownerDocument;
@@ -571,31 +580,91 @@ module.exports = function() {
 			if (vnode != null) removeNode(parent, vnode)
 		}
 	}
-	function tryBlockRemove(parent, vnode, source, counter) {
+	// A `unit` tracks the removal of a single vnode: the counter mirrors the
+	// historical one (1 initial slot + one per blocking hook) and `finalized`
+	// guarantees the terminal onremove/removeDOM pair runs at most once, even
+	// when a budget forces the unit while a hook promise is still pending and
+	// settles later.
+	function removeNode(parent, vnode) {
+		var unit = {
+			v: 1,
+			parent: parent,
+			vnode: vnode,
+			cycle: currentCycle,
+			finalized: false,
+			registrations: []
+		}
+		if (typeof vnode.tag !== "string" && typeof vnode.state.onbeforeremove === "function") tryBlockRemove(unit, vnode, vnode.state, "state")
+		if (vnode.attrs && typeof vnode.attrs.onbeforeremove === "function") tryBlockRemove(unit, vnode, vnode.attrs, "attrs")
+		tryResumeRemove(unit)
+	}
+	function tryBlockRemove(unit, vnode, source, owner) {
 		var original = vnode.state
 		var result = callHook.call(source.onbeforeremove, vnode)
 		if (result == null) return
 
 		var generation = currentRender
 		for (var dom of domFor(vnode)) delayedRemoval.set(dom, generation)
-		counter.v++
+		unit.v++
 
-		Promise.resolve(result).finally(function () {
-			checkState(vnode, original)
-			tryResumeRemove(parent, vnode, counter)
+		var registration = {
+			vnode: vnode,
+			owner: owner,
+			hook: "onbeforeremove",
+			fn: source.onbeforeremove,
+			settled: false,
+			timedOut: false
+		}
+		unit.registrations.push(registration)
+		if (unit.cycle != null) unit.cycle.register(unit, registration)
+
+		// Attach both branches so a rejected hook promise is routed to error
+		// reporting instead of becoming an unhandled rejection. The settlement
+		// still drives the same counter-based convergence as the old `finally`.
+		Promise.resolve(result).then(function () {
+			settleRemovalHook(unit, vnode, original, registration)
+		}, function (error) {
+			reportExitError(exitPolicyOf(unit), error, registration)
+			settleRemovalHook(unit, vnode, original, registration)
+		}).catch(function (error) {
+			// Last-resort guard so a failure in the convergence/reporting
+			// callbacks can never surface as an unhandled rejection.
+			reportExitError(exitPolicyOf(unit), error, registration)
+			try { tryResumeRemove(unit) } catch (e) { /* reported by settle path */ }
 		})
 	}
-	function tryResumeRemove(parent, vnode, counter) {
-		if (--counter.v === 0) {
-			onremove(vnode)
-			removeDOM(parent, vnode)
+	function exitPolicyOf(unit) {
+		return unit.cycle == null ? null : unit.cycle.policy
+	}
+	function settleRemovalHook(unit, vnode, original, registration) {
+		registration.settled = true
+		try {
+			checkState(vnode, original)
+		} catch (error) {
+			reportExitError(exitPolicyOf(unit), error, registration)
+		}
+		try {
+			tryResumeRemove(unit)
+		} catch (error) {
+			reportExitError(exitPolicyOf(unit), error, registration)
 		}
 	}
-	function removeNode(parent, vnode) {
-		var counter = {v: 1}
-		if (typeof vnode.tag !== "string" && typeof vnode.state.onbeforeremove === "function") tryBlockRemove(parent, vnode, vnode.state, counter)
-		if (vnode.attrs && typeof vnode.attrs.onbeforeremove === "function") tryBlockRemove(parent, vnode, vnode.attrs, counter)
-		tryResumeRemove(parent, vnode, counter)
+	function tryResumeRemove(unit) {
+		if (--unit.v === 0) completeUnit(unit, false)
+	}
+	function completeUnit(unit, forced) {
+		if (unit.finalized) return
+		unit.finalized = true
+		onremove(unit.vnode)
+		// On the budget's forced convergence the old hook promise may still be
+		// retained by user code (and with it the whole vnode/DOM graph). Detach
+		// the registered event listeners explicitly so handler closures and the
+		// DOM event maps cannot survive the expired cycle. Natural completion
+		// keeps the historical behavior (the listener list is released with
+		// the node once references drop).
+		if (forced) releaseTreeEvents(unit.vnode)
+		removeDOM(unit.parent, unit.vnode)
+		if (unit.cycle != null) unit.cycle.unitFinalized(unit)
 	}
 	function removeDOM(parent, vnode) {
 		if (vnode.dom == null) return
@@ -606,7 +675,205 @@ module.exports = function() {
 		}
 	}
 
+	// Exit budget / removal cycle coordination.
+	//
+	// A cycle corresponds to one top-level render pass (one removal round).
+	// Every component/element removed in that pass that blocks on an
+	// `onbeforeremove` promise registers a hook with the same cycle, so the
+	// budget is shared across the whole round. If all hooks settle in time the
+	// timer is cancelled and the normal promise-driven path finishes every
+	// unit. If the budget elapses first, `force` finalizes every unit whose
+	// hooks are still pending, emits a report describing those hooks, and the
+	// late promise settlements become no-ops through the unit/vnode guards.
+	function createExitCycle(policy) {
+		var timer = null
+		var closed = false
+		var units = []
+
+		function arm() {
+			if (timer != null || closed) return
+			// Read the timer globals lazily so test fake clocks installed after
+			// module load (and the browser/Node globals) are honored.
+			var setTimer = typeof setTimeout !== "undefined" ? setTimeout : null
+			if (setTimer == null) return
+			timer = setTimer(function () {
+				timer = null
+				cycle.force("budget")
+			}, policy.budget)
+		}
+		function clearTimer() {
+			if (timer != null) {
+				if (typeof clearTimeout !== "undefined") clearTimeout(timer)
+				timer = null
+			}
+		}
+		function register(unit) {
+			// One unit (one removed vnode) can register several blocking hooks
+			// (component state + attrs); track the unit only once.
+			if (units.indexOf(unit) === -1) units.push(unit)
+			arm()
+		}
+		function unitFinalized(unit) {
+			var index = units.indexOf(unit)
+			if (index >= 0) units.splice(index, 1)
+			if (units.length === 0) close()
+		}
+		function close() {
+			if (closed) return
+			closed = true
+			clearTimer()
+			var index = policy.cycles.indexOf(cycle)
+			if (index >= 0) policy.cycles.splice(index, 1)
+		}
+		function force(reason) {
+			if (closed) return
+			clearTimer()
+
+			var report = {
+				budget: policy.budget,
+				reason: reason || "budget",
+				timedOut: true,
+				count: 0,
+				hooks: []
+			}
+			var stuckUnits = []
+			for (var i = 0; i < units.length; i++) {
+				var unit = units[i]
+				var pending = []
+				for (var j = 0; j < unit.registrations.length; j++) {
+					var registration = unit.registrations[j]
+					if (!registration.settled) pending.push(registration)
+				}
+				if (pending.length !== 0) {
+					stuckUnits.push(unit)
+					for (var k = 0; k < pending.length; k++) {
+						pending[k].timedOut = true
+						report.hooks.push(describeExitHook(pending[k]))
+					}
+				}
+			}
+			report.count = report.hooks.length
+			// Stable aliases for callers that prefer a "pending" vocabulary.
+			report.pendingHooks = report.hooks.slice()
+			report.vnodes = stuckUnits.map(function (stuckUnit) { return stuckUnit.vnode })
+
+			// Report before forcing so observers see the unfinished hook set.
+			if (report.count !== 0) reportExitTimeout(policy, report)
+
+			// Uniformly converge every unit still waiting on this round.
+			for (var m = 0; m < stuckUnits.length; m++) {
+				try {
+					completeUnit(stuckUnits[m], true)
+				} catch (error) {
+					reportExitError(policy, error, null)
+				}
+			}
+			close()
+		}
+
+		var cycle = {
+			policy: policy,
+			register: register,
+			unitFinalized: unitFinalized,
+			force: force
+		}
+		policy.cycles.push(cycle)
+		return cycle
+	}
+	function describeExitHook(registration) {
+		var vnode = registration.vnode
+		var tag
+		if (typeof vnode.tag === "string") tag = vnode.tag
+		else if (vnode.tag != null) tag = vnode.tag.name || vnode.tag.displayName || "component"
+		else tag = "vnode"
+		var key = vnode.key == null ? null : vnode.key
+		return {
+			vnode: vnode,
+			tag: tag,
+			key: key,
+			owner: registration.owner,
+			hook: registration.hook,
+			fn: registration.fn,
+			label: tag + (key != null ? "[" + key + "]" : "") + " " + registration.owner + "." + registration.hook
+		}
+	}
+	function reportExitError(policy, error, registration) {
+		// Reporting must never throw: a broken user reporter or logger must not
+		// break removal convergence or create an unhandled rejection.
+		try {
+			if (policy != null && typeof policy.onError === "function") {
+				policy.onError(error, registration == null ? null : describeExitHook(registration))
+				return
+			}
+			var logger = policy != null ? policy.logger : (typeof console !== "undefined" ? console : null)
+			if (logger != null && typeof logger.error === "function") {
+				logger.error(registration == null ? "Mithril exit cleanup error:" : "Mithril onbeforeremove hook rejected:", error)
+			}
+		} catch (reportingError) {
+			try {
+				if (typeof console !== "undefined" && console != null && typeof console.error === "function") {
+					console.error("Mithril exit error reporting failed:", reportingError)
+				}
+			} catch (e) { /* nothing else to do */ }
+		}
+	}
+	function reportExitTimeout(policy, report) {
+		if (policy != null && typeof policy.onTimeout === "function") {
+			try {
+				policy.onTimeout(report)
+				return
+			} catch (error) {
+				reportExitError(policy, error, null)
+				return
+			}
+		}
+		var logger = policy != null ? policy.logger : (typeof console !== "undefined" ? console : null)
+		if (logger == null) return
+		var labels = report.hooks.map(function (hook) { return hook.label })
+		var message = "Mithril exit budget of " + report.budget + "ms expired; " + report.count + " onbeforeremove hook(s) did not settle: " + labels.join(", ")
+		if (typeof logger.warn === "function") logger.warn(message, report.hooks)
+		else if (typeof logger.error === "function") logger.error(message, report.hooks)
+	}
+
+	function releaseVnodeEvents(vnode) {
+		var events = vnode.events
+		if (events == null) return
+		if (vnode.dom != null && typeof vnode.dom.removeEventListener === "function") {
+			// One EventDict is registered per event type; detach every type the
+			// vnode still has a handler for so no listener (and no handler
+			// closure) survives the forced removal.
+			for (var key in events) {
+				if (key.length > 2 && key.charAt(0) === "o" && key.charAt(1) === "n" && events[key] != null) {
+					vnode.dom.removeEventListener(key.slice(2), events, false)
+				}
+			}
+		}
+		// Stop the EventDict from scheduling a redraw if a late event reaches it.
+		events._ = null
+		vnode.events = null
+	}
+
+	// Walks a removed vnode subtree and detaches every DOM event listener.
+	// Used only by the budget's forced convergence path; natural removal keeps
+	// the historical `onremove` behavior.
+	function releaseTreeEvents(vnode) {
+		if (vnode == null) return
+		if (typeof vnode.tag !== "string") {
+			if (vnode.instance != null) releaseTreeEvents(vnode.instance)
+		} else {
+			releaseVnodeEvents(vnode)
+			var children = vnode.children
+			if (Array.isArray(children)) {
+				for (var i = 0; i < children.length; i++) {
+					if (children[i] != null) releaseTreeEvents(children[i])
+				}
+			}
+		}
+	}
+
 	function onremove(vnode) {
+		if (vnode == null || removedVnodes.has(vnode)) return
+		removedVnodes.add(vnode)
 		if (typeof vnode.tag !== "string" && typeof vnode.state.onremove === "function") callHook.call(vnode.state.onremove, vnode)
 		if (vnode.attrs && typeof vnode.attrs.onremove === "function") callHook.call(vnode.attrs.onremove, vnode)
 		if (typeof vnode.tag !== "string") {
@@ -869,17 +1136,20 @@ module.exports = function() {
 
 	var currentDOM
 
-	return function(dom, vnodes, redraw) {
+	return function(dom, vnodes, redraw, exitOptions) {
 		if (!dom) throw new TypeError("DOM element being rendered to does not exist.")
 		if (currentDOM != null && dom.contains(currentDOM)) {
 			throw new TypeError("Node is currently being rendered to and thus is locked.")
 		}
 		var prevRedraw = currentRedraw
 		var prevDOM = currentDOM
+		var prevCycle = currentCycle
 		var hooks = []
 		var active = activeElement(dom)
 		var namespace = dom.namespaceURI
 
+		var exitPolicy = normalizeExitOptions(exitOptions)
+		currentCycle = exitPolicy == null ? null : createExitCycle(exitPolicy)
 		currentDOM = dom
 		currentRedraw = typeof redraw === "function" ? redraw : undefined
 		currentRender = {}
@@ -895,6 +1165,7 @@ module.exports = function() {
 		} finally {
 			currentRedraw = prevRedraw
 			currentDOM = prevDOM
+			currentCycle = prevCycle
 		}
 	}
 }
