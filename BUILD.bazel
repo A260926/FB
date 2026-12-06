@@ -112,6 +112,7 @@ ftxui_cc_library(
         "src/ftxui/dom/selection_style.cpp",
         "src/ftxui/dom/separator.cpp",
         "src/ftxui/dom/size.cpp",
+        "src/ftxui/dom/spatial_registry.hpp",
         "src/ftxui/dom/spinner.cpp",
         "src/ftxui/dom/strikethrough.cpp",
         "src/ftxui/dom/table.cpp",

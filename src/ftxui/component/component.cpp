@@ -16,6 +16,7 @@
 #include "ftxui/component/event.hpp"           // for Event
 #include "ftxui/dom/elements.hpp"              // for text, Element
 #include "ftxui/dom/node.hpp"                  // for Node, Elements
+#include "ftxui/dom/spatial_registry.hpp"      // for SpatialRegistry
 #include "ftxui/screen/box.hpp"                // for Box
 
 namespace ftxui::animation {
@@ -152,7 +153,13 @@ Element ComponentBase::Render() {
     }
   };
 
-  return std::make_shared<Wrapper>(std::move(element), Active(), Focused());
+  // The spatial tracker records where this component is drawn. It stays
+  // outside the Wrapper, so every component -- including ones that do not
+  // take part in the DOM focus chain -- reports its geometry.
+  auto wrapper = std::make_shared<Wrapper>(std::move(element), Active(),
+                                          Focused());
+  return std::make_shared<SpatialRegistry::Tracker>(
+      std::move(wrapper), reinterpret_cast<uintptr_t>(this));
 }
 
 /// @brief Draw the component.

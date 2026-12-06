@@ -275,6 +275,22 @@ Produced by: `ftxui::Container::Stacked()` from
 `ftxui::dbox`), routing keyboard focus to the topmost child and promoting a
 child when clicked. This is useful for floating windows or layered overlays.
 
+## Spatial {#component-spatial}
+
+Produced by: `ftxui::Container::Spatial()` from
+"ftxui/component/component.hpp". It keeps the layout of its child, but moves
+the focus according to the screen position of the focusable components rather
+than their order in the component tree. No control or rectangle has to be
+registered manually: the geometry is the visible bounding box recorded during
+the most recent render.
+
+Plain arrow keys are first offered to the child, so inputs keep editing their
+text and index-based containers keep their own navigation; spatial navigation
+runs only when such a key is not consumed. `Alt`+arrow keys always perform
+spatial navigation directly. Hidden branches (`Maybe`, unselected `Tab`,
+inactive `Modal` branches) and components fully clipped by a frame are not
+navigation targets.
+
 # Modal {#component-modal}
 
 Produced by: `ftxui::Modal()` from "ftxui/component/component.hpp". It overlays
@@ -385,8 +401,8 @@ In FTXUI, **event/focus routing** and **visual layout** are intentionally
 decoupled:
 
 - **Containers** (`Container::Vertical`, `Container::Horizontal`,
-  `Container::Tab`, `Container::Stacked`) define the component tree used for
-  focus navigation and event propagation.
+  `Container::Tab`, `Container::Stacked`, `Container::Spatial`) define the
+  component tree used for focus navigation and event propagation.
 - **`Renderer(container, [&] { ... })`** attaches a custom visual layout to a
   container while forwarding all events to it. You do not need to call
   `container->Render()` — you can call each child's `->Render()` directly inside

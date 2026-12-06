@@ -8,8 +8,10 @@
 #include <cstddef>
 #include "ftxui/dom/node.hpp"
 #include "ftxui/dom/selection.hpp"    // for Selection
+#include "ftxui/dom/spatial_registry.hpp"  // for SpatialRegistry
 #include "ftxui/screen/screen.hpp"    // for Screen
 #include "ftxui/screen/terminal.hpp"  // for GetQuirks
+#include "ftxui/util/autoreset.hpp"   // for AutoReset
 
 namespace ftxui {
 
@@ -109,6 +111,12 @@ void Render(Screen& screen, Node* node, Selection& selection) {
   box.x_max = screen.dimx() - 1;
   box.y_max = screen.dimy() - 1;
 
+  // Record the components actually drawn, with their visible boxes, so that
+  // spatial navigation can reason about screen geometry without re-rendering.
+  SpatialRegistry spatial_registry;
+  AutoReset<SpatialRegistry*> registry_scope(&SpatialRegistry::Active(),
+                                             &spatial_registry);
+
   Node::Status status;
   node->Check(&status);
   const int max_iterations = 20;
@@ -171,6 +179,9 @@ void Render(Screen& screen, Node* node, Selection& selection) {
   // Step 4: Draw the element.
   screen.stencil = box;
   node->Render(screen);
+
+  // The geometry of every drawn component is now known until the next render.
+  SpatialRegistry::SetLast(spatial_registry.entries());
 
   // Step 5: Apply shaders
   screen.ApplyShader();

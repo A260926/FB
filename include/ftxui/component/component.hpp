@@ -49,6 +49,17 @@ FTXUI_EXPORT(COMPONENT)
 Component Horizontal(Components children, int* selector);
 FTXUI_EXPORT(COMPONENT) Component Tab(Components children, int* selector);
 FTXUI_EXPORT(COMPONENT) Component Stacked(Components children);
+
+// Wrap |child| in a navigation domain where the focus moves according to the
+// screen position of the focusable components, rather than their order in the
+// component tree. The layout of |child| is preserved: no control or rectangle
+// has to be registered manually.
+//
+// Geometry is collected from the most recent Render(screen, component->Render())
+// call. Plain arrow keys are first offered to |child| and trigger spatial
+// navigation only when they are not consumed; Alt+arrow keys always trigger
+// spatial navigation directly.
+FTXUI_EXPORT(COMPONENT) Component Spatial(Component child);
 }  // namespace Container
 
 FTXUI_EXPORT(COMPONENT) Component Button(ButtonOption options);

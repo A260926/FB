@@ -96,6 +96,7 @@ component_examples = [
   'slider',
   'slider_direction',
   'slider_rgb',
+  'spatial_navigation',
   'tab_horizontal',
   'tab_vertical',
   'terminal_info',

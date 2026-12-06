@@ -15,6 +15,11 @@ Next
   supporting it ignore it. See #1304.
 - Feature: Support Alt+Arrow keys (word navigation for Left/Right) and
   Alt+Backspace (delete word backward) in the `Input` component.
+- Feature: Add `Container::Spatial(child)`, a navigation domain that keeps the
+  child's layout but moves the focus by screen position. Geometry is collected
+  from the last render without registering controls or rectangles manually.
+  Plain arrows keep their existing behavior, while Alt+arrows always trigger
+  spatial navigation.
 - Feature: Support more editing shortcuts in the `Input` component, matching
   what macOS terminals send for Cmd and Option keys:
   - Ctrl+A / Ctrl+E: move to the beginning / end of the line.

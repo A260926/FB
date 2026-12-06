@@ -3,17 +3,33 @@
 // the LICENSE file.
 #include <algorithm>  // for max, min
 #include <cstddef>    // for size_t
+#include <cstdint>    // for uintptr_t
+#include <cstdlib>    // for abs
 #include <memory>  // for make_shared, __shared_ptr_access, allocator, shared_ptr, allocator_traits<>::value_type
+#include <unordered_map>  // for unordered_map
 #include <utility>  // for move
+#include <vector>   // for vector
 
 #include "ftxui/component/component.hpp"  // for Horizontal, Vertical, Tab
 #include "ftxui/component/component_base.hpp"  // for Components, Component, ComponentBase
-#include "ftxui/component/event.hpp"  // for Event, Event::Tab, Event::TabReverse, Event::ArrowDown, Event::ArrowLeft, Event::ArrowRight, Event::ArrowUp, Event::End, Event::Home, Event::PageDown, Event::PageUp
+#include "ftxui/component/event.hpp"  // for Event, Event::Tab, Event::TabReverse, Event::ArrowDown, Event::ArrowLeft, Event::ArrowRight, Event::ArrowUp, Event::ArrowDownAlt, Event::ArrowLeftAlt, Event::ArrowRightAlt, Event::ArrowUpAlt, Event::End, Event::Home, Event::PageDown, Event::PageUp
 #include "ftxui/component/mouse.hpp"  // for Mouse, Mouse::WheelDown, Mouse::WheelUp
 #include "ftxui/dom/elements.hpp"  // for text, Elements, operator|, reflect, Element, hbox, vbox
+#include "ftxui/dom/spatial_registry.hpp"  // for SpatialRegistry
 #include "ftxui/screen/box.hpp"  // for Box
 
 namespace ftxui {
+
+namespace {
+// Marker for components drawing only their active child, like Container::Tab.
+// Their inactive branches must not enter spatial navigation, even when they
+// are still drawn (the background of a Modal for instance).
+class IExclusiveBranch {
+ public:
+  virtual ~IExclusiveBranch() = default;
+  virtual Component ExclusiveActiveChild() = 0;
+};
+}  // namespace
 
 class ContainerBase : public ComponentBase {
  public:
@@ -228,7 +244,7 @@ class HorizontalContainer : public ContainerBase {
   }
 };
 
-class TabContainer : public ContainerBase {
+class TabContainer : public ContainerBase, public IExclusiveBranch {
  public:
   using ContainerBase::ContainerBase;
 
@@ -250,6 +266,8 @@ class TabContainer : public ContainerBase {
   bool OnMouseEvent(Event event) override {
     return ActiveChild() && ActiveChild()->OnEvent(event);
   }
+
+  Component ExclusiveActiveChild() override { return ActiveChild(); }
 };
 
 class StackedContainer : public ContainerBase {
@@ -308,6 +326,229 @@ class StackedContainer : public ContainerBase {
     }
     return false;
   }
+};
+
+// A navigation domain keeping its child's layout. Focus moves to the
+// focusable leaf whose box, recorded during the last render, is geometrically
+// in the requested direction. The component tree order is only used to break
+// ties, never as a coordinate.
+class SpatialContainer : public ComponentBase {
+ public:
+  explicit SpatialContainer(Component child) { Add(std::move(child)); }
+
+  Element OnRender() override {
+    rendered_ = true;
+    return ComponentBase::OnRender();
+  }
+
+  bool OnEvent(Event event) override {
+    if (event.is_mouse()) {
+      return ComponentBase::OnEvent(std::move(event));
+    }
+
+    const Direction direction = DirectionOf(event);
+    if (direction == Direction::None) {
+      return ComponentBase::OnEvent(event);
+    }
+
+    // Plain arrows are first offered to the child: inputs and inner
+    // containers get to consume them. Alt+arrows bypass them so that an
+    // index-based inner container cannot swallow the spatial command.
+    if (!IsAltArrow(event)) {
+      if (ComponentBase::OnEvent(event)) {
+        return true;
+      }
+    }
+
+    if (!Focused()) {
+      return false;
+    }
+    return Navigate(direction);
+  }
+
+ private:
+  enum class Direction { None, Up, Down, Left, Right };
+
+  static Direction DirectionOf(const Event& event) {
+    if (event == Event::ArrowUp || event == Event::ArrowUpAlt) {
+      return Direction::Up;
+    }
+    if (event == Event::ArrowDown || event == Event::ArrowDownAlt) {
+      return Direction::Down;
+    }
+    if (event == Event::ArrowLeft || event == Event::ArrowLeftAlt) {
+      return Direction::Left;
+    }
+    if (event == Event::ArrowRight || event == Event::ArrowRightAlt) {
+      return Direction::Right;
+    }
+    return Direction::None;
+  }
+
+  static bool IsAltArrow(const Event& event) {
+    return event == Event::ArrowUpAlt || event == Event::ArrowDownAlt ||
+           event == Event::ArrowLeftAlt || event == Event::ArrowRightAlt;
+  }
+
+  struct Candidate {
+    ComponentBase* component;
+    Box box;
+    size_t order;
+  };
+
+  // Recursive preorder walk. Only the deepest focusable components -- the
+  // ones without any focusable descendant -- are candidates, and only when
+  // they were drawn with a visible box during the last render.
+  void CollectCandidates(
+      ComponentBase* node,
+      const std::unordered_map<uintptr_t, Box>& drawn,
+      std::vector<Candidate>& candidates) {
+    // Tab-like components only expose their active branch. The other
+    // branches (e.g. the background of a Modal) may still be drawn, but they
+    // cannot receive navigation.
+    if (auto* exclusive = dynamic_cast<IExclusiveBranch*>(node)) {
+      const Component active = exclusive->ExclusiveActiveChild();
+      if (active) {
+        CollectCandidates(active.get(), drawn, candidates);
+      }
+      return;
+    }
+
+    bool has_focusable_child = false;
+    for (size_t i = 0; i < node->ChildCount(); ++i) {
+      const Component& child = node->ChildAt(i);
+      if (child->Focusable()) {
+        has_focusable_child = true;
+      }
+    }
+
+    if (node->Focusable() && !has_focusable_child) {
+      const auto it = drawn.find(reinterpret_cast<uintptr_t>(node));
+      if (it != drawn.end()) {
+        candidates.push_back(
+            Candidate{node, it->second, candidates.size()});
+      }
+    }
+
+    for (size_t i = 0; i < node->ChildCount(); ++i) {
+      CollectCandidates(node->ChildAt(i).get(), drawn, candidates);
+    }
+  }
+
+  bool Navigate(Direction direction) {
+    // The first render of this navigation domain has not completed yet: keep
+    // the focus unchanged. Without a render there is no usable geometry.
+    if (!rendered_) {
+      return false;
+    }
+
+    const std::vector<SpatialRegistry::Entry>& entries =
+        SpatialRegistry::GetLast();
+
+    // Geometry of the components actually drawn, clipped to the visible
+    // stencil. Fully clipped components have an empty box and are dropped.
+    std::unordered_map<uintptr_t, Box> drawn;
+    drawn.reserve(entries.size());
+    for (const SpatialRegistry::Entry& entry : entries) {
+      if (!entry.box.IsEmpty()) {
+        drawn[entry.component] = entry.box;
+      }
+    }
+
+    std::vector<Candidate> candidates;
+    CollectCandidates(this, drawn, candidates);
+    if (candidates.empty()) {
+      return false;
+    }
+
+    // The current focus is the leaf at the end of the ActiveChild chain.
+    ComponentBase* focused = this;
+    while (Component active = focused->ActiveChild()) {
+      focused = active.get();
+    }
+    const auto current_it =
+        std::find_if(candidates.begin(), candidates.end(),
+                     [&](const Candidate& c) {
+                       return c.component == focused;
+                     });
+    if (current_it == candidates.end()) {
+      return false;
+    }
+    const Box current = current_it->box;
+
+    const bool horizontal = direction == Direction::Left ||
+                            direction == Direction::Right;
+    const bool forward = direction == Direction::Right ||
+                         direction == Direction::Down;
+
+    const Candidate* best = nullptr;
+    int best_edge_gap = 0;
+    int best_cross_distance = 0;
+    for (const Candidate& candidate : candidates) {
+      if (candidate.component == focused) {
+        continue;
+      }
+      const Box target = candidate.box;
+
+      // Projections on the axis perpendicular to the movement must intersect.
+      if (horizontal) {
+        if (std::max(current.y_min, target.y_min) >
+            std::min(current.y_max, target.y_max)) {
+          continue;
+        }
+      } else {
+        if (std::max(current.x_min, target.x_min) >
+            std::min(current.x_max, target.x_max)) {
+          continue;
+        }
+      }
+
+      // Strict half-plane from the current center, expressed as a
+      // non-negative gap between the facing edges along the movement axis.
+      int edge_gap;
+      int cross_distance;
+      if (horizontal) {
+        edge_gap = forward ? target.x_min - current.x_max
+                           : current.x_min - target.x_max;
+        if (edge_gap < 0) {
+          continue;
+        }
+        // Doubled center distance, so no fractional coordinates.
+        cross_distance = std::abs(
+            (target.y_min + target.y_max) - (current.y_min + current.y_max));
+      } else {
+        edge_gap = forward ? target.y_min - current.y_max
+                           : current.y_min - target.y_max;
+        if (edge_gap < 0) {
+          continue;
+        }
+        cross_distance = std::abs(
+            (target.x_min + target.x_max) - (current.x_min + current.x_max));
+      }
+
+      // Ordering: edge gap, then perpendicular center distance, then tree
+      // preorder. The reverse move follows the same symmetric rules.
+      if (!best || edge_gap < best_edge_gap ||
+          (edge_gap == best_edge_gap &&
+           (cross_distance < best_cross_distance ||
+            (cross_distance == best_cross_distance &&
+             candidate.order < best->order)))) {
+        best = &candidate;
+        best_edge_gap = edge_gap;
+        best_cross_distance = cross_distance;
+      }
+    }
+
+    if (!best) {
+      return false;
+    }
+
+    // Reconfigure every ancestor, including nested panels, to the new focus.
+    best->component->TakeFocus();
+    return true;
+  }
+
+  bool rendered_ = false;
 };
 
 namespace Container {
@@ -445,6 +686,29 @@ Component Tab(Components children, int* selector) {
 /// ```
 Component Stacked(Components children) {
   return std::make_shared<StackedContainer>(std::move(children));
+}
+
+/// @brief Keep |child|'s layout while navigating its focusable components by
+/// screen position instead of tree order.
+///
+/// The geometry used for navigation is the one recorded by the most recent
+/// Render(screen, component->Render()) call: no control or rectangle needs to
+/// be registered manually, and navigation never triggers an extra render.
+///
+/// Plain arrow keys are first offered to |child|; spatial navigation happens
+/// only when they are not consumed. Alt+arrow keys always perform spatial
+/// navigation directly.
+///
+/// @param child The component defining the layout and the navigation domain.
+/// @ingroup component
+///
+/// ### Example
+///
+/// ```cpp
+/// auto component = Container::Spatial(irregular_layout);
+/// ```
+Component Spatial(Component child) {
+  return std::make_shared<SpatialContainer>(std::move(child));
 }
 
 }  // namespace Container
