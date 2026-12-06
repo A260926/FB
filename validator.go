@@ -28,6 +28,16 @@ type validate struct {
 	fldIsPointer   bool          // StructLevel & FieldLevel
 	isPartial      bool
 	hasExcludes    bool
+	// curStructNs always mirrors the structNs argument of the in-flight
+	// traverseField call. Unlike actualNs, which is only refreshed for struct
+	// level callbacks, this stays accurate while field tags run and gives
+	// registered field level validators the current struct namespace.
+	curStructNs []byte
+	// inc is non-nil only during an incremental validation run; when set the
+	// executor consults it to decide which fields, dive elements and struct
+	// level callbacks actually run. A nil value preserves the full
+	// validation behaviour byte for byte.
+	inc *incrementalRun
 }
 
 // parent and current will be the same the first run of validateStruct
@@ -47,6 +57,11 @@ func (v *validate) validateStruct(ctx context.Context, parent reflect.Value, cur
 
 	// ct is nil on top level struct, and structs as fields that have no tag info
 	// so if nil or if not nil and the structonly tag isn't present
+	var structKey string
+	if v.inc != nil {
+		structKey = segmentsKey(v.inc.relativeNamespace(structNs))
+	}
+
 	if ct == nil || ct.typeof != typeStructOnly {
 		var f *cField
 
@@ -69,6 +84,10 @@ func (v *validate) validateStruct(ctx context.Context, parent reflect.Value, cur
 				}
 			}
 
+			if v.inc != nil && !v.inc.fieldSelected(structKey, f) {
+				continue
+			}
+
 			v.traverseField(ctx, current, current.Field(f.idx), ns, structNs, f, f.cTags)
 		}
 	}
@@ -77,6 +96,12 @@ func (v *validate) validateStruct(ctx context.Context, parent reflect.Value, cur
 	// first iteration will have no info about nostructlevel tag, and is checked prior to
 	// calling the next iteration of validateStruct called from traverseField.
 	if cs.fn != nil {
+		if v.inc != nil {
+			if _, forced := v.inc.forcedStructs[structKey]; !forced && !v.inc.structLevelSelected(cs, v.inc.relativeNamespace(structNs)) {
+				return
+			}
+		}
+
 		v.slflParent = parent
 		v.slCurrent = current
 		v.ns = ns
@@ -90,6 +115,8 @@ func (v *validate) validateStruct(ctx context.Context, parent reflect.Value, cur
 func (v *validate) traverseField(ctx context.Context, parent reflect.Value, current reflect.Value, ns []byte, structNs []byte, cf *cField, ct *cTag) {
 	var typ reflect.Type
 	var kind reflect.Kind
+
+	v.curStructNs = structNs
 
 	current, kind, v.fldIsPointer = v.extractTypeInternal(current, false)
 
@@ -286,8 +313,19 @@ OUTER:
 
 				var i64 int64
 				reusableCF := &cField{}
+				var structKey string
+
+				if v.inc != nil {
+					structKey = segmentsKey(v.inc.relativeNamespace(structNs))
+				}
 
 				for i := 0; i < current.Len(); i++ {
+					if v.inc != nil {
+						if !v.inc.elementSelectedKey(diveElementKey(structKey, cf.name, strconv.Itoa(i))) {
+							continue
+						}
+					}
+
 					i64 = int64(i)
 
 					v.misc = append(v.misc[0:0], cf.name...)
@@ -314,9 +352,20 @@ OUTER:
 
 				var pv string
 				reusableCF := &cField{}
+				var structKey string
+
+				if v.inc != nil {
+					structKey = segmentsKey(v.inc.relativeNamespace(structNs))
+				}
 
 				for _, key := range current.MapKeys() {
 					pv = fmt.Sprintf("%v", key)
+
+					if v.inc != nil {
+						if !v.inc.elementSelectedKey(diveElementKey(structKey, cf.name, pv)) {
+							continue
+						}
+					}
 
 					v.misc = append(v.misc[0:0], cf.name...)
 					v.misc = append(v.misc, '[')

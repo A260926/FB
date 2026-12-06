@@ -85,6 +85,7 @@ type Validate struct {
 	pool                   *sync.Pool
 	tagNameFunc            TagNameFunc
 	structLevelFuncs       map[reflect.Type]StructLevelFuncCtx
+	structLevelDeps        map[reflect.Type][]string
 	customFuncs            map[reflect.Type]CustomTypeFunc
 	aliases                map[string]string
 	validations            map[string]internalValidationFuncWrapper
@@ -273,6 +274,50 @@ func (v *Validate) RegisterStructValidationCtx(fn StructLevelFuncCtx, types ...i
 
 		v.structLevelFuncs[reflect.TypeOf(t)] = fn
 	}
+}
+
+// RegisterStructValidationDependencies declares the field paths that a struct
+// level validation registered with RegisterStructValidation(Ctx) reads.
+//
+// During incremental validation (see StructIncremental) a struct level
+// callback is re-run only when one of the declared paths, or a subtree of one,
+// is part of the change set. Paths are relative to the struct and use the
+// same dotted/bracketed namespace as the rest of the library, e.g. "Start",
+// "Inner.Code" or "Lines[0].Amount"; concrete indexes are treated as "any
+// element" so a change to any slice element matches "Lines[*]"-style
+// dependencies. Without a declaration the struct level callback is
+// conservatively re-run whenever anything within the struct changes.
+//
+// NOTE:
+// - this method is not thread-safe it is intended that these all be registered prior to any validation
+func (v *Validate) RegisterStructValidationDependencies(t interface{}, deps ...string) error {
+	typ := reflect.TypeOf(t)
+	if typ == nil {
+		return errors.New("RegisterStructValidationDependencies: type cannot be nil")
+	}
+	if typ.Kind() == reflect.Ptr {
+		typ = typ.Elem()
+	}
+	if typ.Kind() != reflect.Struct {
+		return fmt.Errorf("RegisterStructValidationDependencies: %s is not a struct", typ)
+	}
+	if len(deps) == 0 {
+		return errors.New("RegisterStructValidationDependencies: at least one dependency path is required")
+	}
+
+	if v.structLevelDeps == nil {
+		v.structLevelDeps = make(map[reflect.Type][]string)
+	}
+
+	copied := make([]string, len(deps))
+	copy(copied, deps)
+	v.structLevelDeps[typ] = copied
+
+	// Force recompilation so the dependency information reaches the cached
+	// cStruct even when the type was validated before registration.
+	v.structCache.Delete(typ)
+
+	return nil
 }
 
 // RegisterStructValidationMapRules registers validate map rules.

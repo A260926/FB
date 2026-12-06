@@ -50,6 +50,27 @@ func (sc *structCache) Set(key reflect.Type, value *cStruct) {
 	sc.m.Store(nm)
 }
 
+// Delete removes a cached struct compilation, forcing it to be rebuilt the
+// next time it is requested. It is used when dependency information registered
+// after the first validation invalidates an already compiled cStruct.
+func (sc *structCache) Delete(key reflect.Type) {
+	sc.lock.Lock()
+	defer sc.lock.Unlock()
+
+	m := sc.m.Load().(map[reflect.Type]*cStruct)
+	if _, ok := m[key]; !ok {
+		return
+	}
+
+	nm := make(map[reflect.Type]*cStruct, len(m)-1)
+	for k, v := range m {
+		if k != key {
+			nm[k] = v
+		}
+	}
+	sc.m.Store(nm)
+}
+
 type tagCache struct {
 	lock sync.Mutex
 	m    atomic.Value // map[string]*cTag
@@ -74,6 +95,17 @@ type cStruct struct {
 	name   string
 	fields []*cField
 	fn     StructLevelFuncCtx
+	// explicitDeps holds the struct-level dependency paths registered via
+	// RegisterStructValidationDependencies. A nil entry means none were
+	// declared, in which case the struct-level callback is conservatively
+	// re-run for any change within the struct.
+	explicitDeps    []string
+	hasExplicitDeps bool
+	// dependents maps a struct namespace (relative to this struct, without a
+	// type-name prefix) to the indexes of fields whose tag chains reference
+	// it. It is compiled once from the cached cTag chains and powers
+	// incremental validation's affected-field resolution.
+	dependents map[string][]int
 }
 
 type cField struct {
@@ -82,6 +114,16 @@ type cField struct {
 	altName    string
 	namesEqual bool
 	cTags      *cTag
+	// deps holds the struct namespaces that tags positioned before the first
+	// dive read, relative to the struct lexically containing this field.
+	// These are field level dependencies: a change to one of them re-runs this
+	// field's own tags.
+	deps []string
+	// elemDeps holds dependencies of tags applied after the first dive, which
+	// execute once per slice/map element. A change to one of them re-runs
+	// every element, since the reference is resolved on the containing
+	// struct, not on an individual element.
+	elemDeps []string
 }
 
 type cTag struct {
@@ -114,6 +156,11 @@ func (v *Validate) extractStructCache(current reflect.Value, sName string) *cStr
 	}
 
 	cs = &cStruct{name: sName, fields: make([]*cField, 0), fn: v.structLevelFuncs[typ]}
+
+	if deps, ok := v.structLevelDeps[typ]; ok {
+		cs.explicitDeps = deps
+		cs.hasExplicitDeps = true
+	}
 
 	numFields := current.NumField()
 	rules := v.rules[typ]
@@ -160,13 +207,23 @@ func (v *Validate) extractStructCache(current reflect.Value, sName string) *cStr
 			ctag = new(cTag)
 		}
 
-		cs.fields = append(cs.fields, &cField{
+		cf := &cField{
 			idx:        i,
 			name:       fld.Name,
 			altName:    customName,
 			cTags:      ctag,
 			namesEqual: fld.Name == customName,
-		})
+		}
+		cf.deps, cf.elemDeps = extractFieldDependencies(ctag)
+
+		for _, dep := range cf.deps {
+			if cs.dependents == nil {
+				cs.dependents = make(map[string][]int)
+			}
+			cs.dependents[dep] = append(cs.dependents[dep], len(cs.fields))
+		}
+
+		cs.fields = append(cs.fields, cf)
 	}
 	v.structCache.Set(typ, cs)
 	return cs
@@ -341,4 +398,197 @@ func (v *Validate) fetchCacheTag(tag string) *cTag {
 		}
 	}
 	return ctag
+}
+
+// diveWildcard marks "any element of the slice/array/map currently being
+// dived into" within a compiled dependency path.
+const (
+	wildcardIndexName = "*"
+	diveWildcard      = leftBracket + wildcardIndexName + rightBracket
+)
+
+// sameStructFieldDepsTags enumerates built-in tags whose parameter references
+// a field on the same struct as the field being validated.
+var sameStructFieldDepsTags = map[string]struct{}{
+	"eqfield":                       {},
+	"nefield":                       {},
+	"gtfield":                       {},
+	"gtefield":                      {},
+	"ltfield":                       {},
+	"ltefield":                      {},
+	"fieldcontains":                 {},
+	"fieldexcludes":                 {},
+	"postcode_iso3166_alpha2_field": {},
+}
+
+// crossStructFieldDepsTags enumerates the "*csfield" tags, whose parameter
+// namespaces other structs (typically reached through an embedded or nested
+// field). At execution time the param is resolved from the current parent
+// struct, so the compiled dependency is kept relative to the containing
+// struct just like the same-struct tags.
+var crossStructFieldDepsTags = map[string]struct{}{
+	"eqcsfield":  {},
+	"necsfield":  {},
+	"gtcsfield":  {},
+	"gtecsfield": {},
+	"ltcsfield":  {},
+	"ltecsfield": {},
+}
+
+// fieldListDepsTags take one or more field references as their whole param.
+var fieldListDepsTags = map[string]struct{}{
+	requiredWithTag:       {},
+	requiredWithAllTag:    {},
+	requiredWithoutTag:    {},
+	requiredWithoutAllTag: {},
+	excludedWithTag:       {},
+	excludedWithAllTag:    {},
+	excludedWithoutTag:    {},
+	excludedWithoutAllTag: {},
+}
+
+// fieldValueDepsTags take alternating field/value pairs; only the entries at
+// even positions name fields.
+var fieldValueDepsTags = map[string]struct{}{
+	requiredIfTag:     {},
+	requiredUnlessTag: {},
+	excludedIfTag:     {},
+	excludedUnlessTag: {},
+	skipUnlessTag:     {},
+}
+
+// extractFieldDependencies compiles the statically known field dependencies of
+// a field's cached tag chain into struct namespaces relative to the struct
+// lexically containing the field, splitting them by scope:
+//
+//   - fieldDeps collects tags positioned before the first dive. A change to
+//     one of them re-runs the field's own tags.
+//   - elementDeps collects tags at or after the first dive. They execute once
+//     per element but still resolve their params on the containing struct, so
+//     a change re-runs every element of the dive'd collection.
+//
+// Concrete indexes are wildcarded, e.g. "Lines[0].Amount" becomes
+// "Lines[*].Amount". Custom validators whose dependencies cannot be inferred
+// from tags contribute nothing here; callers declare them explicitly instead.
+func extractFieldDependencies(ct *cTag) (fieldDeps []string, elementDeps []string) {
+	fieldSeen := make(map[string]struct{})
+	elementSeen := make(map[string]struct{})
+	inDive := false
+
+	add := func(param string) {
+		if len(param) == 0 {
+			return
+		}
+
+		dep := wildcardIndexes(param)
+
+		if inDive {
+			if _, ok := elementSeen[dep]; ok {
+				return
+			}
+			elementSeen[dep] = struct{}{}
+			elementDeps = append(elementDeps, dep)
+			return
+		}
+
+		if _, ok := fieldSeen[dep]; ok {
+			return
+		}
+		fieldSeen[dep] = struct{}{}
+		fieldDeps = append(fieldDeps, dep)
+	}
+
+	var walk func(cur *cTag)
+	walk = func(cur *cTag) {
+		for ; cur != nil; cur = cur.next {
+			switch cur.typeof {
+			case typeDive:
+				inDive = true
+				continue
+			case typeKeys:
+				if cur.keys != nil {
+					walk(cur.keys)
+				}
+				continue
+			case typeEndKeys:
+				continue
+			}
+
+			if !cur.hasTag || len(cur.tag) == 0 {
+				continue
+			}
+
+			if _, ok := sameStructFieldDepsTags[cur.tag]; ok {
+				add(cur.param)
+				continue
+			}
+
+			if _, ok := crossStructFieldDepsTags[cur.tag]; ok {
+				add(cur.param)
+				continue
+			}
+
+			if _, ok := fieldListDepsTags[cur.tag]; ok {
+				for _, param := range parseOneOfParam2(cur.param) {
+					add(param)
+				}
+				continue
+			}
+
+			if _, ok := fieldValueDepsTags[cur.tag]; ok {
+				params := parseOneOfParam2(cur.param)
+				for i := 0; i+1 < len(params); i += 2 {
+					add(params[i])
+				}
+			}
+		}
+	}
+
+	walk(ct)
+	return fieldDeps, elementDeps
+}
+
+// wildcardIndexes replaces concrete slice indexes such as [2] with the [*]
+// wildcard so that a compiled dependency matches every element of a slice.
+func wildcardIndexes(ns string) string {
+	if !strings.ContainsRune(ns, '[') {
+		return ns
+	}
+
+	var b strings.Builder
+	b.Grow(len(ns))
+
+	for i := 0; i < len(ns); i++ {
+		if ns[i] != leftBracket[0] {
+			b.WriteByte(ns[i])
+			continue
+		}
+
+		end := strings.IndexByte(ns[i:], rightBracket[0])
+		if end < 0 {
+			b.WriteString(ns[i:])
+			break
+		}
+
+		inside := ns[i+1 : i+end]
+		if len(inside) > 0 {
+			numeric := true
+			for j := 0; j < len(inside); j++ {
+				if inside[j] < '0' || inside[j] > '9' {
+					numeric = false
+					break
+				}
+			}
+			if numeric {
+				b.WriteString(diveWildcard)
+				i += end
+				continue
+			}
+		}
+
+		b.WriteString(ns[i : i+end+1])
+		i += end
+	}
+
+	return b.String()
 }
