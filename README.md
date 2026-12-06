@@ -337,6 +337,7 @@ interface TreeProps<T> {
   selectionFollowsFocus?: boolean;
   disableMultiSelection?: boolean;
   disableDeselectOnClick?: boolean;
+  rangeSelection?: "session";
   disableSelect?: string | boolean | BoolFunc<T>;
   disableEdit?: string | boolean | BoolFunc<T>;
   disableDrag?: string | boolean | BoolFunc<T>;

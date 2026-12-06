@@ -45,6 +45,17 @@ export interface TreeProps<T> {
   selectionFollowsFocus?: boolean;
   disableMultiSelection?: boolean;
   disableDeselectOnClick?: boolean;
+  /**
+   * How Shift+ArrowDown/ArrowUp build a multi-row selection. The default
+   * ("legacy") extends immediately against the current store selection. Set to
+   * "session" to treat one Shift-hold as a live preview: the first Shift+Arrow
+   * snapshots the selection and focus, each further arrow recomputes the range
+   * from a fixed anchor against the tree as it currently is, Shift-release
+   * commits, and Escape (or focus leaving the tree) restores the snapshot.
+   * The session tolerates `data` being replaced, reordered, or deleted while
+   * it is open and never depends on stale row indices.
+   */
+  rangeSelection?: "session";
   disableSelect?: string | boolean | BoolFunc<T>;
   disableEdit?: string | boolean | BoolFunc<T>;
   disableDrag?: string | boolean | BoolFunc<T>;

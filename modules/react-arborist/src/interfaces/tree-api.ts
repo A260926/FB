@@ -10,7 +10,7 @@ import { DefaultNode } from "../components/default-node.js";
 import { NodeApi } from "./node-api.js";
 import { edit } from "../state/edit-slice.js";
 import { Actions, RootState } from "../state/root-reducer.js";
-import { focus, treeBlur } from "../state/focus-slice.js";
+import { focus, restoreFocus, treeBlur } from "../state/focus-slice.js";
 import { createRoot } from "../data/create-root.js";
 import { ROOT_ID } from "../data/root-id.js";
 import { actions as visibility } from "../state/open-slice.js";
@@ -51,6 +51,37 @@ export class TreeApi<T> {
   private typeaheadMatched = false;
   private typeaheadTimeout: ReturnType<typeof setTimeout> | null = null;
 
+  /** Shift-key range preview state for `rangeSelection="session"`.
+   *
+   * Holds node identities, never row indices: the same objects can be
+   * reordered, hidden under a collapsed folder, or removed while the user is
+   * still holding Shift. `base*` are the selection and focus captured when the
+   * first Shift+Arrow started the preview; they are the only values restored
+   * when the preview is cancelled. */
+  private rangeSession: {
+    anchorId: string;
+    endpointId: string;
+    /* Visible projections of the two ids, refreshed on every apply. */
+    anchorVisibleId: string;
+    endpointVisibleId: string;
+    baseIds: Set<string>;
+    baseAnchor: string | null;
+    baseMostRecent: string | null;
+    baseFocusId: string | null;
+  } | null = null;
+  /** Structural changes observed during render that the session must reconcile
+   * with. `update()` runs inside React's render phase, so it only records the
+   * reason here; the provider flushes it from an effect, which is where calling
+   * `onSelect` is allowed. */
+  private rangePending: "none" | "data" | "search" = "none";
+  /** Ids of the visible rows as of the last update(). Compared after a
+   * structural update so an unchanged re-render does not emit onSelect. */
+  private rangeVisibleSignature: string | null = null;
+  /** Every node in the current tree, hidden ones included. Rebuilt lazily and
+   * dropped by update(); used to keep hidden originally-selected nodes in the
+   * session's selection and to tell "deleted" apart from "hidden". */
+  private rangeNodesCache: Map<string, NodeApi<T>> | null = null;
+
   constructor(
     public store: Store<RootState, Actions>,
     public props: TreeProps<T>,
@@ -63,17 +94,44 @@ export class TreeApi<T> {
     this.visibleNodes = visibleNodes;
     this.matchCount = matchCount;
     this.idToIndex = createIndex(this.visibleNodes);
+    this.rangeVisibleSignature = this.visibleSignature();
   }
 
   /* Changes here must also be made in constructor() */
   update(props: TreeProps<T>) {
+    const prev = this.props;
     this.props = props;
+    this.rangeNodesCache = null;
     this.root = createRoot<T>(this);
     const { list: visibleNodes, matchCount } = createList<T>(this);
     this.visibleNodes = visibleNodes;
     this.matchCount = matchCount;
     this.idToIndex = createIndex(this.visibleNodes);
     this.rowOffsets = null;
+    /* A Shift range preview tracks node identities, so a data replacement, a
+       reorder, a deletion, or a fold/unfold has to be reconciled against the
+       fresh tree. Search changes are handled separately because they cancel the
+       preview instead of moving it. update() runs during render, where calling
+       onSelect would be illegal, so only record the reason; the provider flushes
+       it from an effect. A re-render that leaves the visible rows identical
+       (e.g. a changed callback identity) is not structural and must not emit a
+       selection notification. */
+    if (this.rangeSession && this.rangeVisibleSignature !== null) {
+      if (props.selection !== prev.selection) {
+        /* An externally controlled selection takes priority: drop the pending
+           reconciliation and let the provider's selection effect end the
+           preview and apply the new value. */
+        this.rangePending = "none";
+      } else if (props.searchTerm !== prev.searchTerm) {
+        this.rangePending = "search";
+      } else if (
+        props.data !== prev.data ||
+        this.visibleSignature() !== this.rangeVisibleSignature
+      ) {
+        this.rangePending = "data";
+      }
+    }
+    this.rangeVisibleSignature = this.visibleSignature();
     /* Variable-height mode renders a VariableSizeList, which caches item
        measurements by index and never invalidates them on its own. When the
        visible nodes change (insert/remove/reorder), those cached sizes belong
@@ -417,6 +475,8 @@ export class TreeApi<T> {
 
   focus(node: Identity | T, opts: { scroll?: boolean } = {}) {
     if (!node) return;
+    /* A public focus move ends any open range preview first, committing it. */
+    this.commitPendingRangeSession();
     /* Focus is responsible for scrolling, while selection is
      * responsible for focus. If selectionFollowsFocus, then
      * just select it. */
@@ -455,8 +515,13 @@ export class TreeApi<T> {
     this.focus(this.at(index));
   }
 
+  /** A public select ends any open preview by committing it, then continues
+       with the original single-select below. */
   select(node: Identity | T, opts: { align?: Align; focus?: boolean } = {}) {
     if (!node) return;
+    /* A public select ends any open preview by committing it, then continues
+       with the original single-select below. */
+    this.commitPendingRangeSession();
     const changeFocus = opts.focus !== false;
     const id = this.identify(node);
     if (changeFocus) this.dispatch(focus(id));
@@ -475,12 +540,14 @@ export class TreeApi<T> {
 
   deselect(node: Identity | T) {
     if (!node) return;
+    this.commitPendingRangeSession();
     const id = this.identify(node);
     this.dispatch(selection.remove(id));
     safeRun(this.props.onSelect, this.selectedNodes);
   }
 
   selectMulti(identity: Identity | T, opts: { align?: Align; focus?: boolean } = {}) {
+    this.commitPendingRangeSession();
     const node = this.get(this.identifyNull(identity));
     if (!node) return;
     const changeFocus = opts.focus !== false;
@@ -499,6 +566,9 @@ export class TreeApi<T> {
 
   selectContiguous(identity: Identity | T) {
     if (!identity) return;
+    /* A public select ends any open preview by committing it. The original
+       action then runs against the committed anchor. */
+    this.commitPendingRangeSession();
     const id = this.identify(identity);
     this.dispatch(focus(id));
     if (this.get(id)?.isSelectable) {
@@ -517,10 +587,12 @@ export class TreeApi<T> {
 
   deselectAll() {
     // setSelection fires onSelect; don't fire it again here (see #332).
+    this.commitPendingRangeSession();
     this.setSelection({ ids: [], anchor: null, mostRecent: null });
   }
 
   selectAll() {
+    this.commitPendingRangeSession();
     const allSelectableNodes = this.filterSelectableNodes(Object.keys(this.idToIndex));
     // setSelection fires onSelect; don't fire it again here (see #332).
     this.setSelection({
@@ -543,11 +615,326 @@ export class TreeApi<T> {
     anchor: Identity | T;
     mostRecent: Identity | T;
   }) {
+    /* A public selection write ends any preview and then applies the new value
+       exactly as given, without re-deriving a range. commitRangeSession()
+       dispatches focus before this dispatch, so the committed focus remains
+       unless args carries its own. */
+    this.commitPendingRangeSession();
     const ids = new Set(args.ids?.map((i) => this.identify(i)));
     const anchor = this.identifyNull(args.anchor);
     const mostRecent = this.identifyNull(args.mostRecent);
     this.dispatch(selection.set({ ids, anchor, mostRecent }));
     safeRun(this.props.onSelect, this.selectedNodes);
+  }
+
+  /* Range selection session (rangeSelection="session") */
+
+  /** True while a Shift-key range preview is active and uncommitted. */
+  get isRangeSessionActive() {
+    return this.rangeSession !== null;
+  }
+
+  /** A public selection change ends any open preview first: the preview's own
+   * selection becomes the committed selection, then the original action runs
+   * against it. Returns whether a session was open. */
+  commitPendingRangeSession(): boolean {
+    if (!this.rangeSession) return false;
+    this.commitRangeSession();
+    return true;
+  }
+
+  /** A non-Shift navigation ends a preview (committing it) so the move applies
+     to the committed state rather than a still-live preview. */
+  navigateTo(identity: Identity | T | null) {
+    this.commitPendingRangeSession();
+    if (identity) this.focus(identity);
+  }
+
+  /** Start a range preview if this tree opts into the session mode. Returns
+   * false when the caller should fall back to the original behavior (mode off,
+   * multi-selection disabled, or already editing). */
+  beginRangeSession(): boolean {
+    if (this.props.rangeSelection !== "session") return false;
+    if (this.props.disableMultiSelection) return false;
+    if (this.isEditing) return false;
+    if (this.rangeSession) return true;
+    /* A session starts from the focused row. Without one there is nothing to
+       anchor to, so let the caller's original behavior run. */
+    const anchorId = this.state.nodes.focus.id;
+    if (!anchorId) return false;
+    const base = this.state.nodes.selection;
+    this.rangeSession = {
+      anchorId,
+      endpointId: anchorId,
+      anchorVisibleId: anchorId,
+      endpointVisibleId: anchorId,
+      baseIds: new Set(base.ids),
+      baseAnchor: base.anchor,
+      baseMostRecent: base.mostRecent,
+      baseFocusId: anchorId,
+    };
+    return true;
+  }
+
+  /**
+   * Extend (or shrink) the preview to `endpoint` and focus it. Each call
+   * recomputes the whole range from the anchor captured at session start, so
+   * the result never depends on the row indices the previous preview used.
+   */
+  extendRangeSession(identity: Identity | T): boolean {
+    const session = this.rangeSession;
+    if (!session) return false;
+    const endpointId = this.identifyNull(identity);
+    if (!endpointId) return false;
+    session.endpointId = endpointId;
+    this.applyRangeSession({ scroll: true });
+    return this.rangeSession !== null;
+  }
+
+  /** The visible node a Shift-arrow should move relative to: the session's
+   * projected endpoint while a preview is open, otherwise the focused row
+   * (projected to its nearest visible ancestor when a structural update hid
+   * it). Null when there is no focus at all. */
+  private rangeCursor(): NodeApi<T> | null {
+    const id = this.rangeSession ? this.rangeSession.endpointId : this.state.nodes.focus.id;
+    if (!id) return null;
+    const all = this.allNodes();
+    return this.rangeProject(id, all) ?? (this.rangeSession
+      ? this.rangeProject(this.rangeSession.anchorId, all)
+      : null);
+  }
+
+  /** The row a Shift+ArrowDown should extend to. Falls back to the first row
+   * with no focus, matching the legacy key handler. */
+  nextRangeNode(): NodeApi<T> | null {
+    const cursor = this.rangeCursor();
+    if (!cursor) return this.firstNode;
+    return this.at((cursor.rowIndex ?? -1) + 1);
+  }
+
+  /** The row a Shift+ArrowUp should extend to. Falls back to the last row with
+   * no focus, matching the legacy key handler. */
+  prevRangeNode(): NodeApi<T> | null {
+    const cursor = this.rangeCursor();
+    if (!cursor) return this.lastNode;
+    return this.at((cursor.rowIndex ?? 0) - 1);
+  }
+
+  /** Commit the preview, keeping its selection and focusing its endpoint. */
+  commitRangeSession() {
+    if (!this.rangeSession) return;
+    const endpointVisibleId =
+      this.rangeSession.endpointVisibleId || this.rangeSession.anchorVisibleId;
+    this.rangeSession = null;
+    this.rangePending = "none";
+    const focusId = this.rangeVisibleFocus(endpointVisibleId, this.allNodes());
+    this.dispatch(focus(focusId));
+    if (focusId) this.scrollQuietly(focusId, "smart");
+    if (this.focusedNode) safeRun(this.props.onFocus, this.focusedNode);
+  }
+
+  /** Called by the key handler on Shift release: commit the preview. */
+  releaseRangeSession() {
+    if (!this.rangeSession) return;
+    this.commitRangeSession();
+  }
+
+  /** Discard an open preview and restore the snapshot. No-op when no preview
+     is active, so callers can invoke it unconditionally. */
+  cancelPendingRangeSession(opts: { restoreDomFocus?: boolean } = {}) {
+    this.cancelRangeSession(opts);
+  }
+
+  /** End an open preview without restoring anything or notifying. Used when an
+     externally controlled `selection` prop takes priority: its value is applied
+     immediately afterwards and should be the only notification. */
+  abandonRangeSession() {
+    this.rangeSession = null;
+    this.rangePending = "none";
+  }
+
+  /**
+   * Drop the preview and restore the selection and logical focus captured at
+   * session start. Nodes that have since been deleted are not resurrected.
+   * `restoreDomFocus: false` (used when the tree loses focus) only restores the
+   * logical focus, so a control outside the tree keeps the DOM focus it took.
+   */
+  cancelRangeSession(opts: { restoreDomFocus?: boolean } = {}) {
+    const session = this.rangeSession;
+    if (!session) return;
+    /* End the session before writing the restored selection: the public
+       selection methods would otherwise treat this as a commit. */
+    this.rangeSession = null;
+    this.rangePending = "none";
+    const all = this.allNodes();
+    const ids = new Set<string>();
+    for (const id of session.baseIds) {
+      if (all.has(id)) ids.add(id);
+    }
+    /* Only the parts of the snapshot that still exist are restored. */
+    const anchor =
+      session.baseAnchor !== null && all.has(session.baseAnchor) ? session.baseAnchor : null;
+    const mostRecent =
+      session.baseMostRecent !== null && all.has(session.baseMostRecent)
+        ? session.baseMostRecent
+        : null;
+    this.dispatch(selection.set({ ids, anchor, mostRecent }));
+    /* A hidden pre-session focus falls to its nearest visible ancestor; a
+       deleted one to the first visible selectable row; an empty tree to null
+       (the tree container keeps focus). */
+    const focusId = this.rangeVisibleFocus(session.baseFocusId, all);
+    if (opts.restoreDomFocus === false) {
+      this.dispatch(restoreFocus(focusId));
+    } else {
+      this.dispatch(focus(focusId));
+      if (focusId) this.scrollQuietly(focusId, "smart");
+    }
+    safeRun(this.props.onSelect, this.rangeSelectionPayload(ids));
+  }
+
+  /** Called by the provider after render: reconcile a pending structural or
+   * search change. Safe place for onSelect, which apply/cancel may call. */
+  flushPendingRangeUpdate() {
+    const pending = this.rangePending;
+    this.rangePending = "none";
+    if (!pending || !this.rangeSession) return;
+    if (pending === "search") {
+      /* A changed search terminates the session like a cancel would, before the
+         new filter is applied by the provider effect that follows. */
+      this.cancelRangeSession({ restoreDomFocus: false });
+      return;
+    }
+    this.applyRangeSession();
+  }
+
+  /* Recompute the selection as "the base selection, plus the visible selectable
+   * nodes from the anchor to the endpoint". Both ids may be hidden under a
+   * collapsed ancestor; they are projected onto the nearest visible ancestor for
+   * the range computation but stay the stored identities, so expanding the
+   * folder again restores the precise endpoints. A deleted anchor cancels the
+   * preview; a deleted endpoint falls back to the anchor. */
+  private applyRangeSession(opts: { scroll?: boolean } = {}) {
+    if (!this.rangeSession) return;
+    const session = this.rangeSession;
+    const all = this.allNodes();
+    /* Stored identities are checked against the full tree so a merely hidden
+       node is not mistaken for a deleted one. */
+    if (!all.has(session.anchorId)) {
+      this.cancelRangeSession();
+      return;
+    }
+    const anchorProjection = this.rangeProject(session.anchorId, all);
+    if (!anchorProjection) {
+      /* The anchor still exists but can no longer be reached through a visible
+         row (a new filter hid it with every ancestor). There is no range to
+         draw, so end the preview like a cancel. */
+      this.cancelRangeSession();
+      return;
+    }
+    const anchor = anchorProjection;
+    const endpoint = all.has(session.endpointId)
+      ? (this.rangeProject(session.endpointId, all) ?? anchor)
+      : anchor;
+    /* Remember the visible projections so commit and later focus moves use the
+       same nodes the range was drawn through. */
+    session.anchorVisibleId = anchor.id;
+    session.endpointVisibleId = endpoint.id;
+
+    /* Rebuild the preview from scratch off the base snapshot. Selected nodes
+       outside the range are kept even when hidden; only surviving ones are
+       kept, so a deleted node never comes back from the snapshot. */
+    const ids = new Set<string>();
+    for (const id of session.baseIds) {
+      if (all.has(id)) ids.add(id);
+    }
+    for (const node of this.nodesBetween(anchor.id, endpoint.id)) {
+      /* Disabled nodes are never added by the range. */
+      if (node.isSelectable) ids.add(node.id);
+    }
+    this.dispatch(selection.set({ ids, anchor: anchor.id, mostRecent: endpoint.id }));
+    /* Logical focus follows the visible endpoint. Rows read isFocused, so the
+       highlight is painted on this render. A keyboard-driven move also reveals
+       the endpoint like a focus move would. A structural reconciliation runs
+       inside React's render pass, where starting react-window's async scroll
+       would schedule state updates outside act(); it relies on the row effect
+       to reveal the focused row instead. */
+    this.dispatch(focus(endpoint.id));
+    if (opts.scroll) this.scrollQuietly(endpoint, "smart");
+    /* One notification per logical change. */
+    safeRun(this.props.onSelect, this.rangeSelectionPayload(ids));
+  }
+
+  /** Resolve an identity against the tree as it is now. A visible node is
+   * returned as-is, a hidden one projects to its nearest visible ancestor, and
+   * a deleted one returns null (which is how deletion is told from hiding). */
+  private rangeProject(id: string, all: Map<string, NodeApi<T>>): NodeApi<T> | null {
+    if (!id) return null;
+    const node = all.get(id);
+    if (!node) return null;
+    return this.get(id) ?? this.nearestVisibleAncestor(id, all);
+  }
+
+  /** The nearest visible node for a hidden id, or null when it has no visible
+   * ancestor. */
+  private nearestVisibleAncestor(id: string, all: Map<string, NodeApi<T>>): NodeApi<T> | null {
+    const node = all.get(id);
+    if (!node) return null;
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      const visible = this.get(parent.id);
+      if (visible) return visible;
+    }
+    return null;
+  }
+
+  /**
+   * Resolve a focus target against the tree as it is now. A visible id is
+   * kept, a hidden one resolves to its nearest visible ancestor, and a hidden
+   * one with no visible ancestor (filtered out together with its parents), or
+   * a deleted one, resolves to the first visible selectable node. An empty
+   * tree returns null so focus stays on the tree container.
+   */
+  private rangeVisibleFocus(id: string | null, all: Map<string, NodeApi<T>>): string | null {
+    if (id !== null && all.has(id)) {
+      const visible = this.get(id);
+      if (visible) return visible.id;
+      const ancestor = this.nearestVisibleAncestor(id, all);
+      if (ancestor) return ancestor.id;
+    }
+    return this.visibleNodes.find((node) => node.isSelectable)?.id ?? null;
+  }
+
+  /**
+   * The node list used by the range session's `onSelect` callback: every
+   * still-existing selected node, hidden ones included. Unlike selectedNodes
+   * this is built from the full tree rather than the visible list, so a
+   * selection hidden under a collapsed folder is still reported.
+   */
+  rangeSelectionPayload(ids: Set<string>): NodeApi<T>[] {
+    const all = this.allNodes();
+    const nodes: NodeApi<T>[] = [];
+    for (const id of ids) {
+      const node = this.get(id) ?? all.get(id);
+      if (node) nodes.push(node);
+    }
+    return nodes;
+  }
+
+  /** Every node in the tree, including those hidden by a collapsed folder or
+   * the current filter. Cached until the next structural update. */
+  private allNodes(): Map<string, NodeApi<T>> {
+    if (this.rangeNodesCache) return this.rangeNodesCache;
+    const map = new Map<string, NodeApi<T>>();
+    utils.walk(this.root, (node) => {
+      if (!node.isRoot) map.set(node.id, node);
+    });
+    this.rangeNodesCache = map;
+    return map;
+  }
+
+  /** An order-sensitive fingerprint of the visible rows, used to detect a
+   * structural change between renders without comparing row objects. */
+  private visibleSignature(): string {
+    return this.visibleNodes.map((node) => node.id).join("\u0000");
   }
 
   /* Drag and Drop */
@@ -985,7 +1372,11 @@ export class TreeApi<T> {
   }
 
   onBlur() {
+    /* Mark the tree unfocused before restoring an open preview's logical
+       focus. Both dispatches land in one render, so the restored row is never
+       focused in the DOM after focus has already moved to another control. */
     this.dispatch(treeBlur());
+    this.cancelRangeSession({ restoreDomFocus: false });
   }
 
   onItemsRendered(args: ListOnItemsRenderedProps) {

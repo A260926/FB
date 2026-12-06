@@ -245,6 +245,10 @@ export function TreeProvider<T>({ treeProps, imperativeHandle, children }: Props
     () => () => {
       api.cancelHover();
       api.clearTypeahead();
+      /* A tree that unmounts mid-preview drops the session without restoring
+         anything or calling onSelect: there is nothing left to render, and the
+         callback must not fire after unmount. */
+      api.abandonRangeSession();
     },
     [api],
   );
@@ -252,8 +256,22 @@ export function TreeProvider<T>({ treeProps, imperativeHandle, children }: Props
   /* Expose the tree api */
   useImperativeHandle(imperativeHandle, () => api);
 
-  /* Change selection based on props */
+  /* A Shift range preview is built against node identities, so a structural
+     update (data replaced, reordered, or deleted; a folder toggled) and a
+     changed search term have to be reconciled against the freshly-built
+     visible list. api.update() runs during render, where onSelect must not be
+     called; it only records what happened, and this effect applies it. It runs
+     before the selection effect below so a new search cancels the preview
+     before the new filter is applied. */
   useEffect(() => {
+    api.flushPendingRangeUpdate();
+  }, [state.nodes.open, api.props]);
+
+  /* Change selection based on props. An external update takes priority over an
+     open preview: the preview is dropped and the new value applied, so the app
+     sees exactly what it wrote. */
+  useEffect(() => {
+    api.abandonRangeSession();
     if (api.props.selection) {
       api.select(api.props.selection, { focus: false });
     } else {

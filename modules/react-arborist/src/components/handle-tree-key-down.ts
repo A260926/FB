@@ -92,8 +92,20 @@ function handleArrowDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeAp
   }
 
   if (!e.shiftKey || tree.props.disableMultiSelection) {
-    tree.focus(next);
+    /* A plain move ends any open preview, committing it before navigating. */
+    tree.navigateTo(next);
     return;
+  }
+
+  /* Session mode: the first Shift+Arrow starts a preview from the focused row,
+     and every further one extends from the session's projected endpoint. The
+     target is resolved against the tree as it is now, so a reorder or collapse
+     between moves can't send the range through a stale row index. */
+  if (
+    tree.props.rangeSelection === "session" &&
+    (tree.isRangeSessionActive || tree.beginRangeSession())
+  ) {
+    if (tree.extendRangeSession(tree.nextRangeNode())) return;
   }
 
   if (!next) return;
@@ -112,8 +124,16 @@ function handleArrowUp<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<
   const prev = tree.prevNode;
 
   if (!e.shiftKey || tree.props.disableMultiSelection) {
-    tree.focus(prev);
+    /* A plain move ends any open preview, committing it before navigating. */
+    tree.navigateTo(prev);
     return;
+  }
+
+  if (
+    tree.props.rangeSelection === "session" &&
+    (tree.isRangeSessionActive || tree.beginRangeSession())
+  ) {
+    if (tree.extendRangeSession(tree.prevRangeNode())) return;
   }
 
   if (!prev) return;
@@ -246,6 +266,20 @@ function handlePageDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi
   tree.pageDown();
 }
 
+/* Escape cancels an open Shift range preview, restoring the selection and
+   logical focus captured when it started. With no preview it does nothing, so
+   it is never swallowed from the tree's own row handlers. */
+function handleEscape<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) {
+  if (!tree.isRangeSessionActive) return;
+  e.preventDefault();
+  tree.cancelPendingRangeSession();
+}
+
+/* Shift is listed so a bare Shift keydown does not fall through to typeahead.
+   Pressing it does nothing; releasing it commits an open range preview (see
+   handleTreeKeyUp). */
+function handleShift<T>(_e: React.KeyboardEvent<HTMLDivElement>, _tree: TreeApi<T>) {}
+
 type KeyHandler = <T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) => void;
 
 /* One entry per command, keyed by KeyboardEvent.key. A key that isn't listed
@@ -266,7 +300,14 @@ const KEY_HANDLERS: Record<string, KeyHandler> = {
   "*": handleOpenSiblings,
   PageUp: handlePageUp,
   PageDown: handlePageDown,
+  Escape: handleEscape,
+  Shift: handleShift,
 };
+
+/* Keys that must not commit an open preview before their handler runs: the
+   two Shift-arrows drive the preview itself, Escape cancels it, Shift release
+   commits it, and Tab leaves the tree (which cancels via the blur path). */
+const RANGE_SESSION_KEYS = new Set(["ArrowUp", "ArrowDown", "Escape", "Shift", "Tab"]);
 
 export function handleTreeKeyDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) {
   if (tree.isEditing) return;
@@ -274,6 +315,11 @@ export function handleTreeKeyDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tre
 
   const handler = KEY_HANDLERS[e.key];
   if (handler) {
+    /* Any other command (a plain arrow move, Home/End, Space, Backspace, …) is
+       an ordinary action: commit the preview first, then run it as usual. */
+    if (tree.isRangeSessionActive && !RANGE_SESSION_KEYS.has(e.key)) {
+      tree.commitPendingRangeSession();
+    }
     handler(e, tree);
     return;
   }
@@ -281,4 +327,14 @@ export function handleTreeKeyDown<T>(e: React.KeyboardEvent<HTMLDivElement>, tre
   if (!isPlainCharacterKey(e)) return;
 
   tree.typeahead(e.key);
+}
+
+/* Releasing Shift commits an open range preview. The handlers above ignore
+   editable targets and the rename input so a nested control keeps the key. */
+export function handleTreeKeyUp<T>(e: React.KeyboardEvent<HTMLDivElement>, tree: TreeApi<T>) {
+  if (e.key !== "Shift") return;
+  if (tree.isEditing) return;
+  if (isEditableTarget(e.target, e.currentTarget)) return;
+  if (!tree.isRangeSessionActive) return;
+  tree.releaseRangeSession();
 }
