@@ -2,11 +2,14 @@ import bpmnIoPlugin from 'eslint-plugin-bpmn-io';
 
 const files = {
   ignored: [
-    'tmp'
+    'tmp',
+    'examples/**/dist',
+    'examples/**/webpack.config.cjs'
   ],
   build: [
     '*.js',
-    '*.mjs'
+    '*.mjs',
+    'examples/**/build.cjs'
   ],
   test: [
     '**/test/**/*.js'

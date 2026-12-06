@@ -2,6 +2,8 @@ node_modules/
 dist/
 tmp/
 coverage/
+.npm-cache/
+examples/**/dist/
 lib/**/*.d.ts
 lib/**/*.d.ts.map
 .idea/
