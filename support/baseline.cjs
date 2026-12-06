@@ -30,7 +30,7 @@ async function run(){
  render(exit,[]);assert.equal(exit.childNodes.length,2);assert.equal(removed,0);release();
  await done;await Promise.resolve();await Promise.resolve();
  assert.equal(exit.childNodes.length,0);assert.equal(removed,1);
- assert.equal(typeof m.portal,'undefined');
- console.log(`delayed-removal: nodes=${exit.childNodes.length} removed=${removed} portal=absent`);
+ assert.equal(typeof m.portal,'function');
+ console.log(`delayed-removal: nodes=${exit.childNodes.length} removed=${removed} portal=present`);
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -4,6 +4,7 @@ var Vnode = require("./vnode")
 var delayedRemoval = require("./delayedRemoval")
 var domFor = require("./domFor")
 var cachedAttrsIsStaticMap = require("./cachedAttrsIsStaticMap")
+var portal = require("./portal")
 
 module.exports = function() {
 	var nameSpace = {
@@ -67,6 +68,7 @@ module.exports = function() {
 				case "#": createText(parent, vnode, nextSibling); break
 				case "<": createHTML(parent, vnode, ns, nextSibling); break
 				case "[": createFragment(parent, vnode, hooks, ns, nextSibling); break
+				case portal.tag: createPortal(parent, vnode, hooks, ns, nextSibling); break
 				default: createElement(parent, vnode, hooks, ns, nextSibling)
 			}
 		}
@@ -109,6 +111,46 @@ module.exports = function() {
 		vnode.dom = fragment.firstChild
 		vnode.domSize = fragment.childNodes.length
 		insertDOM(parent, fragment, nextSibling)
+	}
+	// A portal keeps its place in the logical tree (its vnode is diffed like a
+	// fragment), but none of its DOM is inserted under `parent`. The children
+	// render straight into the external target element and are ordered there by
+	// the portal registry at the end of the render pass. The vnode itself
+	// reports no DOM (dom stays null), so parent summaries and sibling anchors
+	// never count its remote nodes.
+	function createPortal(parent, vnode, hooks, ns, nextSibling) {
+		var target = vnode.instance
+		var entry = portal.attach(vnode)
+		if (vnode.children != null) {
+			var children = vnode.children
+			createNodes(target, children, 0, children.length, hooks, null, ns)
+		}
+		portal.registerRange(entry, vnode)
+	}
+	function updatePortal(parent, old, vnode, hooks, nextSibling, ns) {
+		var oldTarget = old.instance
+		var newTarget = vnode.instance
+		var entry = portal.findEntry(old)
+		if (entry == null) {
+			// Defensive fallback: treat it as a fresh portal.
+			removeNode(parent, old)
+			createPortal(parent, vnode, hooks, ns, nextSibling)
+			return
+		}
+		vnode.instance = oldTarget
+		if (oldTarget !== newTarget) {
+			// Same-key portal changing target: move the live subtree over so
+			// element identity, component state and event handlers survive.
+			portal.relocate(entry, old, newTarget)
+			vnode.instance = newTarget
+		}
+		portal.updateEntry(entry, vnode)
+		var children = vnode.children
+		// The anchor is whatever physically follows the owned range; the
+		// portal registry restores logical ordering at end of pass.
+		var anchor = portal.anchorAfter(entry)
+		updateNodes(newTarget, old.children, children, hooks, anchor, ns)
+		portal.registerRange(entry, vnode)
 	}
 	function createElement(parent, vnode, hooks, ns, nextSibling) {
 		var tag = vnode.tag
@@ -268,6 +310,14 @@ module.exports = function() {
 	// variable rather than fetching it using `getNextSibling()`.
 
 	function updateNodes(parent, old, vnodes, hooks, nextSibling, ns) {
+		portal.enterGroup(parent, old, vnodes)
+		try {
+			updateNodesBody(parent, old, vnodes, hooks, nextSibling, ns)
+		} finally {
+			portal.exitGroup()
+		}
+	}
+	function updateNodesBody(parent, old, vnodes, hooks, nextSibling, ns) {
 		if (old === vnodes || old == null && vnodes == null) return
 		else if (old == null || old.length === 0) createNodes(parent, vnodes, 0, vnodes.length, hooks, nextSibling, ns)
 		else if (vnodes == null || vnodes.length === 0) removeNodes(parent, old, 0, old.length)
@@ -408,6 +458,7 @@ module.exports = function() {
 					case "#": updateText(old, vnode); break
 					case "<": updateHTML(parent, old, vnode, ns, nextSibling); break
 					case "[": updateFragment(parent, old, vnode, hooks, nextSibling, ns); break
+					case portal.tag: updatePortal(parent, old, vnode, hooks, nextSibling, ns); break
 					default: updateElement(old, vnode, hooks, ns)
 				}
 			}
@@ -532,6 +583,9 @@ module.exports = function() {
 
 	// This handles fragments with zombie children (removed from vdom, but persisted in DOM through onbeforeremove)
 	function moveDOM(parent, vnode, nextSibling) {
+		// A portal has no DOM of its own under the logical parent; the portal
+		// registry places its remote range at the end of the render pass.
+		if (vnode.tag === portal.tag) return
 		if (vnode.dom != null) {
 			var target
 			if (vnode.domSize == null || vnode.domSize === 1) {
@@ -578,6 +632,13 @@ module.exports = function() {
 
 		var generation = currentRender
 		for (var dom of domFor(vnode)) delayedRemoval.set(dom, generation)
+		// A portal reports no local dom, so its remote range is stamped through
+		// its entry instead; this is what parks it as a removable zombie while
+		// the onbeforeremove promise is pending.
+		if (vnode.tag === portal.tag) {
+			var portalEntry = portal.findEntry(vnode)
+			if (portalEntry != null) portal.stampRemoval(portalEntry, generation)
+		}
 		counter.v++
 
 		Promise.resolve(result).finally(function () {
@@ -593,11 +654,27 @@ module.exports = function() {
 	}
 	function removeNode(parent, vnode) {
 		var counter = {v: 1}
+		if (vnode.tag === portal.tag) {
+			// Keep the range out of reflow ordering while a possible
+			// onbeforeremove promise is pending; it is detached in removeDOM.
+			var portalEntry = portal.findEntry(vnode)
+			if (portalEntry != null) portal.markLeaving(portalEntry, true)
+		}
 		if (typeof vnode.tag !== "string" && typeof vnode.state.onbeforeremove === "function") tryBlockRemove(parent, vnode, vnode.state, counter)
 		if (vnode.attrs && typeof vnode.attrs.onbeforeremove === "function") tryBlockRemove(parent, vnode, vnode.attrs, counter)
 		tryResumeRemove(parent, vnode, counter)
 	}
 	function removeDOM(parent, vnode) {
+		if (vnode.tag === portal.tag) {
+			// The remote DOM lives under the portal target, not the logical
+			// parent, and only the entry's own nodes may be touched.
+			var entry = portal.findEntry(vnode)
+			if (entry != null) {
+				portal.removeOwned(entry)
+				portal.detach(entry)
+			}
+			return
+		}
 		if (vnode.dom == null) return
 		if (vnode.domSize == null || vnode.domSize === 1) {
 			parent.removeChild(vnode.dom)
@@ -611,6 +688,24 @@ module.exports = function() {
 		if (vnode.attrs && typeof vnode.attrs.onremove === "function") callHook.call(vnode.attrs.onremove, vnode)
 		if (typeof vnode.tag !== "string") {
 			if (vnode.instance != null) onremove(vnode.instance)
+		} else if (vnode.tag === portal.tag) {
+			// The portal's own DOM lives in its external target, so release it
+			// here regardless of whether the portal was removed directly or
+			// nested inside another element/fragment/component being removed.
+			var entry = portal.findEntry(vnode)
+			if (entry != null) {
+				portal.removeOwned(entry)
+				portal.detach(entry)
+			}
+			// Children still get their own onremove hooks, then return early:
+			// a portal has no events and its remote DOM was handled above.
+			var portalChildren = vnode.children
+			if (Array.isArray(portalChildren)) {
+				for (var i = 0; i < portalChildren.length; i++) {
+					var portalChild = portalChildren[i]
+					if (portalChild != null) onremove(portalChild)
+				}
+			}
 		} else {
 			if (vnode.events != null) vnode.events._ = null
 			var children = vnode.children
@@ -864,6 +959,10 @@ module.exports = function() {
 		vnode.attrs = old.attrs
 		vnode.children = old.children
 		vnode.text = old.text
+		if (old.tag === portal.tag) {
+			vnode.instance = old.instance
+			portal.keepEntry(old, vnode)
+		}
 		return true
 	}
 
@@ -883,6 +982,7 @@ module.exports = function() {
 		currentDOM = dom
 		currentRedraw = typeof redraw === "function" ? redraw : undefined
 		currentRender = {}
+		portal.beginRender(dom)
 		try {
 			// First time rendering into a node clears it out
 			if (dom.vnodes == null) dom.textContent = ""
@@ -892,6 +992,10 @@ module.exports = function() {
 			// `document.activeElement` can return null: https://html.spec.whatwg.org/multipage/interaction.html#dom-document-activeelement
 			if (active != null && activeElement(dom) !== active && typeof active.focus === "function") active.focus()
 			for (var i = 0; i < hooks.length; i++) hooks[i]()
+			portal.endRender()
+		} catch (e) {
+			portal.abort()
+			throw e
 		} finally {
 			currentRedraw = prevRedraw
 			currentDOM = prevDOM
