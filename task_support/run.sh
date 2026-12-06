@@ -8,7 +8,7 @@ export GOCACHE="${RUNTIME_GOCACHE:-${TMPDIR:-/tmp}/runtime-case_faf4b027-go-cach
 go build .
 if [[ $mode == target ]]; then
   test -s task_support/target_test.go
-  output_log=$(mktemp)
+  output_log=$(mktemp "${TMPDIR:-/tmp}/pongo2-target.XXXXXX")
   trap 'rm -f "$output_log"' EXIT
   set +e
   go test -race -count=1 -v ./task_support -run '^(TestDynamicLayoutChain|TestDynamicLayoutIsolation|TestDynamicLayoutErrors)$' >"$output_log" 2>&1

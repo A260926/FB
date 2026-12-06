@@ -85,14 +85,19 @@ type Template struct {
 	tokens []*Token
 
 	// parent points to the template this one extends (via {% extends %} tag).
-	// nil if this is a base template with no parent. During execution,
-	// the engine walks up this chain to find the root template to render.
+	// nil if this is a base template with no parent. Static string extends are
+	// linked here at parse time; dynamic extends are resolved per execution in
+	// renderState and never written back to the shared AST.
 	parent *Template
 
-	// child points to the template that extends this one. This reverse link
-	// allows parent templates to delegate block rendering to their children.
-	// nil if no template extends this one.
+	// child points to the template that extends this one through a static
+	// {% extends %} relationship. Dynamic overrides are tracked per execution
+	// in renderState instead, so cached templates stay safe for concurrent use.
 	child *Template
+
+	// extendsNode is this template's root-level {% extends %} node, if any.
+	// It drives per-execution resolution of dynamic inheritance chains.
+	extendsNode *tagExtendsNode
 
 	// blocks maps block names to their NodeWrapper implementations. When a
 	// child template defines {% block name %}...{% endblock %}, it registers
@@ -213,22 +218,18 @@ func (tpl *Template) applyWhitespaceOptions() {
 
 // newContextForExecution prepares the template and context for execution.
 // It performs several tasks:
-//  1. Walks up the inheritance chain to find the root parent template
+//  1. Resolves the inheritance chain for this execution (dynamic extends are
+//     evaluated once against the merged globals/context)
 //  2. Merges global variables with the provided context
 //  3. Validates context keys are valid identifiers
 //  4. Checks for naming conflicts between context keys and macros
 //
-// Returns the root parent template to execute, the execution context, and any error.
+// Returns the outermost layout of the selected chain, the execution context,
+// and any error.
 func (tpl *Template) newContextForExecution(context Context) (*Template, *ExecutionContext, error) {
 	// Apply TrimBlocks/LStripBlocks whitespace options exactly once.
 	// Using sync.Once ensures thread-safety for concurrent execution.
 	tpl.whitespaceOnce.Do(tpl.applyWhitespaceOptions)
-
-	// Determine the parent to be executed (for template inheritance)
-	parent := tpl
-	for parent.parent != nil {
-		parent = parent.parent
-	}
 
 	// Create context if none is given
 	newContext := make(Context)
@@ -241,14 +242,14 @@ func (tpl *Template) newContextForExecution(context Context) (*Template, *Execut
 			// Check for context name syntax
 			err := newContext.checkForValidIdentifiers()
 			if err != nil {
-				return parent, nil, err
+				return tpl, nil, err
 			}
 
 			// Check for clashes with macro names
 			for k := range newContext {
 				_, has := tpl.exportedMacros[k]
 				if has {
-					return parent, nil, &Error{
+					return tpl, nil, &Error{
 						Filename:  tpl.name,
 						Sender:    "execution",
 						OrigError: fmt.Errorf("context key name '%s' clashes with macro '%s'", k, k),
@@ -259,9 +260,63 @@ func (tpl *Template) newContextForExecution(context Context) (*Template, *Execut
 	}
 
 	// Create operational context
-	ctx := newExecutionContext(parent, newContext)
+	ctx := newExecutionContext(tpl, newContext)
 
-	return parent, ctx, nil
+	// Resolve the inheritance chain selected for this execution. The chain is
+	// stored in the per-execution renderState, so concurrent renders never
+	// share parent/child selection.
+	root, err := tpl.resolveInheritanceChain(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// From now on the outermost layout is the template being executed.
+	ctx.template = root
+
+	return root, ctx, nil
+}
+
+// resolveInheritanceChain walks the extends tags starting at tpl and records
+// the selected parent for every link in the execution's renderState. Each
+// dynamic extends expression is evaluated exactly once, against the merged
+// public context only; static extends are linked without any evaluation.
+// It returns the outermost layout of the chain, or an error (invalid parent
+// expression, missing file or cycle) before any layout body is rendered.
+func (tpl *Template) resolveInheritanceChain(ctx *ExecutionContext) (*Template, error) {
+	state := ctx.renderState()
+	state.markVisited(tpl)
+
+	current := tpl
+	for {
+		node := current.extendsNode
+		if node == nil {
+			// No further parent: current is the outermost layout.
+			return state.rootOf(tpl), nil
+		}
+
+		if node.staticParent != nil {
+			if err := state.setStaticParent(current, node.staticParent); err != nil {
+				return nil, node.chainError(current, err)
+			}
+			current = node.staticParent
+			continue
+		}
+
+		// Dynamic parent: run the extends node once, positioned at the
+		// template that declares it. Child contexts share the renderState,
+		// so the resolved link lands in this execution's chain.
+		linkCtx := NewChildExecutionContext(ctx)
+		linkCtx.template = current
+		if err := node.Execute(linkCtx, &templateWriter{w: io.Discard}); err != nil {
+			return nil, err
+		}
+
+		parent := state.parentOf(current)
+		if parent == nil {
+			return nil, node.chainError(current, fmt.Errorf("the 'extends' expression did not select a parent"))
+		}
+		current = parent
+	}
 }
 
 // execute is the internal execution method that renders the template to a TemplateWriter.
@@ -373,42 +428,44 @@ func (tpl *Template) Execute(context Context) (string, error) {
 // Blocks not found in the template (or its parents) are omitted from the result.
 // The method walks up the template inheritance chain to find all requested blocks.
 func (tpl *Template) ExecuteBlocks(context Context, blocks []string) (map[string]string, error) {
-	var parents []*Template
 	result := make(map[string]string)
 
-	parent := tpl
-	for parent != nil {
-		// We only want to execute the template if it has a block we want
+	// Resolving the context also resolves the per-execution inheritance chain
+	// (including dynamic extends) and its renderState.
+	root, ctx, err := tpl.newContextForExecution(context)
+	if err != nil {
+		return nil, err
+	}
+	state := ctx.renderState()
+
+	// Walk the selected chain from the entry template up to the outermost
+	// layout, collecting the templates that define one of the requested blocks.
+	var parents []*Template
+	for _, current := range state.chainOf(tpl) {
 		for _, block := range blocks {
-			if _, ok := parent.blocks[block]; ok {
-				parents = append(parents, parent)
+			if _, ok := current.blocks[block]; ok {
+				parents = append(parents, current)
 				break
 			}
 		}
-		parent = parent.parent
 	}
 
+	// Block bodies execute against the outermost layout context, matching the
+	// regular rendering entry point.
+	blockCtx := NewChildExecutionContext(ctx)
+	blockCtx.template = root
+
+	var buffer *bytes.Buffer
 	for _, t := range parents {
-		var buffer *bytes.Buffer
-		var ctx *ExecutionContext
-		var err error
 		for _, blockName := range blocks {
 			if _, ok := result[blockName]; ok {
 				continue
 			}
 			if blockWrapper, ok := t.blocks[blockName]; ok {
-				// assign the buffer if we haven't done so
 				if buffer == nil {
 					buffer = bytes.NewBuffer(make([]byte, 0, int(float64(t.size)*1.3)))
 				}
-				// assign the context if we haven't done so
-				if ctx == nil {
-					_, ctx, err = t.newContextForExecution(context)
-					if err != nil {
-						return nil, err
-					}
-				}
-				bErr := blockWrapper.Execute(ctx, buffer)
+				bErr := blockWrapper.Execute(blockCtx, buffer)
 				if bErr != nil {
 					return nil, bErr
 				}

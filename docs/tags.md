@@ -125,6 +125,51 @@ Inherits from a parent template. Must be the first tag in the template.
 {% extends "base.html" %}
 ```
 
+The argument may also be any ordinary expression instead of a string
+literal. The expression is evaluated once per execution against the merged
+`TemplateSet.Globals` and the `Context` passed to `Execute`; it must return a
+non-empty string naming the parent template. This lets the same page select a
+different layout per request (for example per tenant):
+
+```django
+{% extends layout %}
+{% extends tenant.layout %}
+{% extends "layouts/"|add:tenant.name|add:".html" %}
+```
+
+```go
+tpl, _ := set.FromCache("page.tpl")
+
+// Tenant A renders through the three-level chain, tenant B through another.
+outA, _ := tpl.Execute(pongo2.Context{"layout": "layouts/tenant_a/page.html"})
+outB, _ := tpl.Execute(pongo2.Context{"layout": "layouts/tenant_b/page.html"})
+```
+
+Rules for dynamic extends:
+
+- The returned path is resolved relative to the template containing the
+  `extends` tag (via the loader's `Abs`), then loaded through `TemplateLoader`
+  /`FromCache`, so parsed layouts are reused across requests.
+- A parent layout may itself choose its own parent dynamically or extend a
+  static intermediate template. Each level's expression is evaluated exactly
+  once per execution.
+- Chain selection and block override state are kept in the execution's own
+  context. The shared parsed AST is never mutated, so one `FromCache` template
+  can serve different layouts concurrently; do not rebuild the `TemplateSet`
+  or disable the cache between requests.
+- Expressions see only the public context. Variables created inside a block
+  (for example with `{% set %}`) are not visible to `extends`.
+- `nil`, a non-string value, an empty string, a missing template or a cycle in
+  the active inheritance path produces an execution error (carrying the
+  extending template name and the `extends` position) before any layout body
+  is rendered. The same cached template still works for a later request that
+  selects a valid layout.
+- `{% include %}`d templates keep their own identity: relative paths are
+  resolved from the included file, an included template may have its own
+  inheritance chain, and `include ... only` data isolation applies to its
+  dynamic `extends` as well. Including the same layout from two independent
+  include branches is not a cycle.
+
 ### block / endblock
 
 Defines overridable sections in templates.

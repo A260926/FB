@@ -30,10 +30,9 @@ func main(){
  inc,e:=s.FromFile("inc.tpl");if e!=nil{panic(e)};card,e:=inc.Execute(nil);if e!=nil{panic(e)}
  check(card==`<aside>C(card)</aside>`)
  if len(os.Args)<2 || os.Args[1]!="target" {
- _,unsupported:=s.FromString(`{% extends layout %}{% block body %}x{% endblock %}`)
- check(unsupported!=nil)
- check(strings.Contains(unsupported.Error(),"requires a template filename as string"))
- fmt.Println("dynamic_extends_rejected="+unsupported.Error())
+ _,supported:=s.FromString(`{% extends layout %}{% block body %}x{% endblock %}`)
+ check(supported==nil)
+ fmt.Println("dynamic_extends_accepted=true")
  }
  fmt.Println("static_chain="+out)
  fmt.Println("independent_include="+card)

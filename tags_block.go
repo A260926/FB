@@ -45,9 +45,10 @@ type tagBlockNode struct {
 }
 
 // getBlockWrappers collects all block wrappers with the same name from the
-// template inheritance chain. It walks from the current template down through
-// all child templates, gathering overriding block definitions.
-func (node *tagBlockNode) getBlockWrappers(tpl *Template) []*NodeWrapper {
+// template inheritance chain active for this execution. It walks from the
+// current (outermost) template down through the renderState's child links,
+// gathering overriding block definitions.
+func (node *tagBlockNode) getBlockWrappers(state *renderState, tpl *Template) []*NodeWrapper {
 	nodeWrappers := make([]*NodeWrapper, 0)
 	var t *NodeWrapper
 
@@ -56,22 +57,25 @@ func (node *tagBlockNode) getBlockWrappers(tpl *Template) []*NodeWrapper {
 		if t != nil {
 			nodeWrappers = append(nodeWrappers, t)
 		}
-		tpl = tpl.child
+		tpl = state.children[tpl]
 	}
 
 	return nodeWrappers
 }
 
 // Execute renders the most-derived (child-most) version of this block.
-// It sets up the block context with Super() support for accessing parent blocks.
+// It sets up the block context with Super() support for accessing parent
+// blocks. The previous "block" private entry is restored afterwards so a block
+// invoked from inside another block cannot rewrite the outer block's Super
+// position.
 func (node *tagBlockNode) Execute(ctx *ExecutionContext, writer TemplateWriter) error {
 	tpl := ctx.template
 	if tpl == nil {
 		panic("internal error: tpl == nil")
 	}
 
-	// Determine the block to execute
-	blockWrappers := node.getBlockWrappers(tpl)
+	// Determine the block to execute from the per-execution inheritance chain.
+	blockWrappers := node.getBlockWrappers(ctx.renderState(), tpl)
 	lenBlockWrappers := len(blockWrappers)
 
 	if lenBlockWrappers == 0 {
@@ -79,11 +83,17 @@ func (node *tagBlockNode) Execute(ctx *ExecutionContext, writer TemplateWriter) 
 	}
 
 	blockWrapper := blockWrappers[lenBlockWrappers-1]
+	previousBlock, hadBlock := ctx.Private["block"]
 	ctx.Private["block"] = tagBlockInformation{
 		ctx:      ctx,
 		wrappers: blockWrappers[0 : lenBlockWrappers-1],
 	}
 	err := blockWrapper.Execute(ctx, writer)
+	if hadBlock {
+		ctx.Private["block"] = previousBlock
+	} else {
+		delete(ctx.Private, "block")
+	}
 	if err != nil {
 		return err
 	}
