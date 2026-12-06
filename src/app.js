@@ -14,6 +14,7 @@ var PublicMethods = {
   is:                  function(state)       { return this._fsm.is(state)                                     },
   can:                 function(transition)  { return this._fsm.can(transition)                               },
   cannot:              function(transition)  { return this._fsm.cannot(transition)                            },
+  cancel:              function()            { return this._fsm.cancel()                                      },
   observe:             function()            { return this._fsm.observe(arguments)                            },
   transitions:         function()            { return this._fsm.transitions()                                 },
   allTransitions:      function()            { return this._fsm.allTransitions()                              },

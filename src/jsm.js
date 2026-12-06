@@ -6,11 +6,19 @@ var mixin      = require('./util/mixin'),
 
 //-------------------------------------------------------------------------------------------------
 
+var CANCELLED = 'cancelled',  // returned when a pending transition is cancelled before its state commits
+    TOO_LATE  = 'too-late',   // returned when cancel() arrives after the state has already committed
+    NOOP      = function() {};
+
+//-------------------------------------------------------------------------------------------------
+
 function JSM(context, config) {
-  this.context   = context;
-  this.config    = config;
-  this.state     = config.init.from;
-  this.observers = [context];
+  this.context        = context;
+  this.config         = config;
+  this.state          = config.init.from;
+  this.observers      = [context];
+  this.pending        = false;
+  this.currentTransit = null;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -81,7 +89,7 @@ mixin(JSM.prototype, {
 
     this.config.addState(to);  // might need to add this state if it's unknown (e.g. conditional transition or goto)
 
-    this.beginTransit();
+    var record = this.beginTransit();
 
     args.unshift({             // this context will be passed to each lifecycle event observer
       transition: transition,
@@ -103,13 +111,57 @@ mixin(JSM.prototype, {
                 this.observersForEvent(lifecycle.onAfter.transition),
                 this.observersForEvent(lifecycle.onAfter[transition]),
                 this.observersForEvent(lifecycle.on[transition])
-    ], args);
+    ], args, record);
   },
 
-  beginTransit: function()          { this.pending = true;                 },
-  endTransit:   function(result)    { this.pending = false; return result; },
-  failTransit:  function(result)    { this.pending = false; throw result;  },
-  doTransit:    function(lifecycle) { this.state = lifecycle.to;           },
+  cancel: function() {
+    var record = this.currentTransit;
+    if (!this.isPending() || !record)
+      return false;                        // no transition in progress, nothing to cancel
+    if (record.committed)
+      return TOO_LATE;                     // state already committed, transition must run to completion
+    record.cancelled = true;               // prevents any further lifecycle events for this transition
+    return this.endTransit(record, CANCELLED);
+  },
+
+  beginTransit: function() {
+    this.pending = true;
+    this.currentTransit = {
+      committed: false,   // set once doTransit assigns the new state
+      cancelled: false,   // set when cancel() interrupts this transition before commit
+      promise:   null,    // lazily created the first time a lifecycle observer returns a promise
+      resolve:   null,
+      reject:    null
+    };
+    return this.currentTransit;
+  },
+
+  endTransit: function(record, result) {
+    if (this.currentTransit === record) {
+      this.pending        = false;
+      this.currentTransit = null;
+    }
+    if (record.resolve)
+      record.resolve(result); // a promise settles at most once, so a cancelled transition stays cancelled
+    return result;
+  },
+
+  failTransit: function(record, error) {
+    if (this.currentTransit === record) {
+      this.pending        = false;
+      this.currentTransit = null;
+    }
+    if (record.reject)
+      record.reject(error);
+    else
+      throw error;
+  },
+
+  doTransit: function(lifecycle) {
+    if (this.currentTransit)
+      this.currentTransit.committed = true;
+    this.state = lifecycle.to;
+  },
 
   observe: function(args) {
     if (args.length === 2) {
@@ -132,9 +184,9 @@ mixin(JSM.prototype, {
     return [ event, result, true ]
   },
 
-  observeEvents: function(events, args, previousEvent, previousResult) {
+  observeEvents: function(events, args, record, previousEvent, previousResult) {
     if (events.length === 0) {
-      return this.endTransit(previousResult === undefined ? true : previousResult);
+      return this.endTransit(record, previousResult === undefined ? true : previousResult);
     }
 
     var event     = events[0][0],
@@ -145,24 +197,63 @@ mixin(JSM.prototype, {
     if (event && pluggable && event !== previousEvent)
       plugin.hook(this, 'lifecycle', args);
 
+    if (record.cancelled)
+      return CANCELLED; // a plugin lifecycle hook cancelled the transition
+
     if (observers.length === 0) {
       events.shift();
-      return this.observeEvents(events, args, event, previousResult);
+      return this.observeEvents(events, args, record, event, previousResult);
     }
     else {
       var observer = observers.shift(),
           result = observer[event].apply(observer, args);
-      if (result && typeof result.then === 'function') {
-        return result.then(this.observeEvents.bind(this, events, args, event))
-                     .catch(this.failTransit.bind(this))
+      if (record.cancelled) {
+        if (result && typeof result.then === 'function')
+          result.then(NOOP, NOOP); // the abandoned promise must never surface an unhandled rejection
+        return CANCELLED;
+      }
+      else if (result && typeof result.then === 'function') {
+        return this.waitForObserver(record, result, events, args, event);
       }
       else if (result === false) {
-        return this.endTransit(false);
+        return this.endTransit(record, false);
       }
       else {
-        return this.observeEvents(events, args, event, result);
+        return this.observeEvents(events, args, record, event, result);
       }
     }
+  },
+
+  waitForObserver: function(record, thenable, events, args, event) {
+    var self = this;
+    if (!record.promise) {
+      record.promise = new Promise(function(resolve, reject) {
+        record.resolve = resolve;
+        record.reject  = reject;
+      });
+    }
+    thenable.then(
+      function(value) { self.resumeTransit(record, events, args, event, value); },
+      function(error) { self.rejectTransit(record, error);                      }
+    );
+    return record.promise;
+  },
+
+  resumeTransit: function(record, events, args, event, value) {
+    if (record !== this.currentTransit)
+      return; // a cancelled (or superseded) transition must not disturb the current one
+    try {
+      this.observeEvents(events, args, record, event, value);
+    }
+    catch (error) {
+      this.failTransit(record, error);
+    }
+  },
+
+  rejectTransit: function(record, error) {
+    if (record !== this.currentTransit)
+      return; // swallow a late rejection from a cancelled transition
+    this.failTransit(record, error);
   },
 
   onInvalidTransition: function(transition, from, to) {

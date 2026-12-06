@@ -57,3 +57,47 @@ For example (using jQuery effects):
 
 > Be sure that you always resolve (or reject) your Promise eventually, otherwise the state
   machine will be stuck forever within that pending transition.
+
+## Cancelling a Pending Transition
+
+Instead of waiting for a returned Promise to settle, the caller can explicitly cancel the
+pending transition at any time by calling `cancel()` on the state machine:
+
+```javascript
+  var fsm = new StateMachine({
+    init: 'menu',
+    transitions: [
+      { name: 'play', from: 'menu', to: 'game' }
+    ],
+    methods: {
+      onLeaveMenu: function() {
+        return new Promise(function(resolve, reject) {
+          $('#menu').fadeOut('slow', resolve)
+        })
+      }
+    }
+  })
+
+  var result = fsm.play()   // transition is now pending on the fadeOut promise
+  fsm.cancel()              // ... but we changed our mind
+```
+
+`cancel()` returns one of:
+
+ * `'cancelled'` - the transition was cancelled **before** its state was committed. The
+   state machine keeps its original state, no further lifecycle events for that transition
+   are fired, and the promise returned by the original transition call resolves with the
+   value `'cancelled'`. Side effects already produced by earlier lifecycle events are **not**
+   rolled back automatically.
+ * `'too-late'` - the transition had already committed its new state (the `onEnter`/`onAfter`
+   phase). The transition is left to run to completion and the state is **not** reverted.
+ * `false` - there was no transition in progress, so nothing was cancelled.
+
+A cancelled state machine is immediately ready to accept a new transition - you do not need
+to wait for the abandoned Promise to settle. If that abandoned Promise later resolves or
+rejects, it is ignored: it cannot disturb a newer transition, and its rejection will never
+surface as an unhandled rejection.
+
+While a transition is pending, firing another transition still raises the usual
+`transition is invalid while previous transition is still in progress` exception - cancel
+the pending transition first if you want to replace it.
