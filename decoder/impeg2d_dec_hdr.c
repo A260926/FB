@@ -1030,7 +1030,8 @@ void impeg2d_dec_pic_data_thread(dec_state_t *ps_dec)
                     num_rows = MIN((s_job.i2_end_mb_y << 4), ps_dec->u2_vertical_size);
                     num_rows -= start_row;
 
-                    if(ps_dec->u4_deinterlace && (0 == ps_dec->u2_progressive_frame))
+                    if(ps_dec->u4_deinterlace && ps_dec->ps_disp_pic &&
+                       (0 == ps_dec->ps_disp_pic->u2_progressive_frame))
                     {
                         impeg2d_deinterlace(ps_dec,
                                             ps_dec->ps_disp_pic,
@@ -1123,7 +1124,8 @@ void impeg2d_dec_pic_data_thread(dec_state_t *ps_dec)
                     start_row = s_job.i2_start_mb_y << 4;
                     num_rows = MIN((s_job.i2_end_mb_y << 4), ps_dec->u2_vertical_size);
                     num_rows -= start_row;
-                    if(ps_dec->u4_deinterlace && (0 == ps_dec->u2_progressive_frame))
+                    if(ps_dec->u4_deinterlace && ps_dec->ps_disp_pic &&
+                       (0 == ps_dec->ps_disp_pic->u2_progressive_frame))
                     {
                         impeg2d_deinterlace(ps_dec,
                                             ps_dec->ps_disp_pic,
@@ -1147,7 +1149,8 @@ void impeg2d_dec_pic_data_thread(dec_state_t *ps_dec)
         {
             if((NULL != ps_dec->ps_disp_pic) && ((0 == ps_dec->u4_share_disp_buf) || (IV_YUV_420P != ps_dec->i4_chromaFormat)))
             {
-                if(ps_dec->u4_deinterlace && (0 == ps_dec->u2_progressive_frame))
+                if(ps_dec->u4_deinterlace &&
+                   (0 == ps_dec->ps_disp_pic->u2_progressive_frame))
                 {
                     impeg2d_deinterlace(ps_dec,
                                         ps_dec->ps_disp_pic,
@@ -1310,6 +1313,9 @@ static WORD32 impeg2d_init_thread_dec_ctxt(dec_state_t *ps_dec,
     ps_dec_thd->ps_func_forw_or_back = ps_dec->ps_func_forw_or_back;
     ps_dec_thd->pv_deinterlacer_ctxt = ps_dec->pv_deinterlacer_ctxt;
     ps_dec_thd->ps_deint_pic = ps_dec->ps_deint_pic;
+    /* Snapshot of the display-order weave history so worker threads take the
+     * same previous-field decision as the main thread. */
+    ps_dec_thd->ps_deint_prv_pic = ps_dec->ps_deint_prv_pic;
     ps_dec_thd->pu1_deint_fmt_buf = ps_dec->pu1_deint_fmt_buf;
 
     return 0;

@@ -148,6 +148,18 @@ set_target_properties(libmpeg2dec
 libmpeg2_add_executable(mpeg2dec libmpeg2dec SOURCES ${MPEG2_ROOT}/examples/decoder/main.c)
 target_compile_definitions(mpeg2dec PRIVATE PROFILE_ENABLE MD5_DISABLE)
 
+# Deinterlacing regression tests (see task_support/README.md and run.sh)
+libmpeg2_add_executable(deint_regress libmpeg2dec
+                        SOURCES ${MPEG2_ROOT}/task_support/deint_regress.c)
+libmpeg2_add_executable(deint_unit libmpeg2dec
+                        SOURCES ${MPEG2_ROOT}/task_support/deint_unit.c)
+
+enable_testing()
+add_test(NAME deint_unit
+         COMMAND deint_unit)
+add_test(NAME deint_regress
+         COMMAND deint_regress ${MPEG2_ROOT}/task_support)
+
 if(NOT "${SYSTEM_NAME}" STREQUAL "Darwin")
   libmpeg2_add_fuzzer(mpeg2_dec_fuzzer libmpeg2dec SOURCES ${MPEG2_ROOT}/fuzzer/mpeg2_dec_fuzzer.cpp)
 endif()

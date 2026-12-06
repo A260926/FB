@@ -56,6 +56,14 @@ typedef struct
     /* To store the buffer's picture type */
     e_pic_type_t e_pic_type;
 
+    /* Picture coding extension flags of the picture stored in this buffer.
+     * These describe the picture itself, so the display stage can take its
+     * progressive/interlaced and field-order decisions from the picture that
+     * is actually being displayed rather than the one currently being parsed.
+     */
+    UWORD16 u2_progressive_frame;
+    UWORD16 u2_top_field_first;
+
 }pic_buf_t;
 
 typedef void pf_copy_mb_t (yuv_buf_t *src_buf,

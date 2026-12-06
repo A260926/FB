@@ -414,6 +414,14 @@ typedef struct dec_state_struct_t
     /** Picture buffer held by deinterlacer */
     pic_buf_t       *ps_deint_pic;
 
+    /** Picture whose fields were used by the previous display-stage
+     * deinterlace. Unlike ps_deint_pic this tracks display order: it is only
+     * updated after an interlaced picture is shown, and is cleared when a
+     * progressive picture breaks the interlaced run. NULL selects the no
+     * previous-field spatial fallback.
+     */
+    pic_buf_t       *ps_deint_prv_pic;
+
     /** Buffer used after deinterlacer for format conversion */
     UWORD8          *pu1_deint_fmt_buf;
 

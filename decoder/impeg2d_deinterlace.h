@@ -27,4 +27,8 @@ WORD32 impeg2d_deinterlace(dec_state_t *ps_dec,
                            WORD32 start_row,
                            WORD32 num_rows);
 
+/* Updates the display-order field history after a picture is shown. */
+void impeg2d_deint_note_displayed_pic(dec_state_t *ps_dec,
+                                      pic_buf_t *ps_disp_pic);
+
 #endif /* __IMPEG2D_DEINTERLACE_H__ */
