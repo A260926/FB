@@ -1016,6 +1016,58 @@ const App = () => (
 
 {% endraw %}
 
+### Syncing Carousels
+
+Set the same `sync-group` on multiple carousels and give each slide a unique `slide-key` to keep the carousels in
+sync. Slides are matched by key instead of index, so each carousel can order its items differently — useful when
+pairing a large view with thumbnails. Synced carousels are expected to show one slide per page, move one slide at a
+time and have autoplay turned off. When a carousel doesn't have the group's current slide, it keeps its position
+and sets the readonly `syncMissing` property until the slide becomes available.
+
+```html:preview
+<sl-carousel sync-group="synced-gallery" navigation pagination mouse-dragging style="margin-bottom: 1rem;">
+  <sl-carousel-item slide-key="mountains">
+    <img
+      alt="The sun shines on the mountains and trees (by Adam Kool on Unsplash)"
+      src="/assets/examples/carousel/mountains.jpg"
+    />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="waterfall">
+    <img
+      alt="A waterfall in the middle of a forest (by Thomas Kelly on Unsplash)"
+      src="/assets/examples/carousel/waterfall.jpg"
+    />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="sunset">
+    <img
+      alt="The sun is setting over a lavender field (by Leonard Cotte on Unsplash)"
+      src="/assets/examples/carousel/sunset.jpg"
+    />
+  </sl-carousel-item>
+</sl-carousel>
+
+<sl-carousel sync-group="synced-gallery" pagination orientation="vertical" style="height: 8rem;">
+  <sl-carousel-item slide-key="sunset">
+    <img
+      alt="The sun is setting over a lavender field (by Leonard Cotte on Unsplash)"
+      src="/assets/examples/carousel/sunset.jpg"
+    />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="mountains">
+    <img
+      alt="The sun shines on the mountains and trees (by Adam Kool on Unsplash)"
+      src="/assets/examples/carousel/mountains.jpg"
+    />
+  </sl-carousel-item>
+  <sl-carousel-item slide-key="waterfall">
+    <img
+      alt="A waterfall in the middle of a forest (by Thomas Kelly on Unsplash)"
+      src="/assets/examples/carousel/waterfall.jpg"
+    />
+  </sl-carousel-item>
+</sl-carousel>
+```
+
 ### Gallery Example
 
 The carousel has a robust API that makes it possible to extend and customize. This example syncs the active slide with a set of thumbnails, effectively creating a gallery-style carousel.

@@ -31,5 +31,6 @@ export type { SlSelectionChangeEvent } from './sl-selection-change.js';
 export type { SlShowEvent } from './sl-show.js';
 export type { SlSlideChangeEvent } from './sl-slide-change.js';
 export type { SlStartEvent } from './sl-start.js';
+export type { SlSyncChangeEvent } from './sl-sync-change.js';
 export type { SlTabHideEvent } from './sl-tab-hide.js';
 export type { SlTabShowEvent } from './sl-tab-show.js';
