@@ -207,6 +207,7 @@ func (v *IDTokenVerifier) Verify(ctx context.Context, rawIDToken string) (*IDTok
 	}
 
 	distributedClaims := make(map[string]claimSource)
+	claimSourceIDs := make(map[string]string)
 
 	//step through the token to map claim names to claim sources"
 	for cn, src := range token.ClaimNames {
@@ -218,6 +219,7 @@ func (v *IDTokenVerifier) Verify(ctx context.Context, rawIDToken string) (*IDTok
 			return nil, fmt.Errorf("oidc: source does not exist")
 		}
 		distributedClaims[cn] = s
+		claimSourceIDs[cn] = src
 	}
 
 	t := &IDToken{
@@ -230,7 +232,9 @@ func (v *IDTokenVerifier) Verify(ctx context.Context, rawIDToken string) (*IDTok
 		AccessTokenHash:   token.AtHash,
 		claims:            payload,
 		distributedClaims: distributedClaims,
+		claimSourceIDs:    claimSourceIDs,
 		sigAlgorithm:      sig.Header.Algorithm,
+		verifier:          v,
 	}
 
 	// Check issuer.

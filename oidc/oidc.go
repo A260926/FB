@@ -553,6 +553,13 @@ type IDToken struct {
 
 	// Map of distributed claim names to claim sources
 	distributedClaims map[string]claimSource
+
+	// Map of distributed claim names to the source ID that declares them.
+	claimSourceIDs map[string]string
+
+	// Verifier that produced this token. It is used to verify claim source
+	// JWTs through the same signature verification path as the main token.
+	verifier *IDTokenVerifier
 }
 
 // Claims unmarshals the raw JSON payload of the ID Token into a provided struct.
@@ -619,6 +626,9 @@ type idToken struct {
 type claimSource struct {
 	Endpoint    string `json:"endpoint"`
 	AccessToken string `json:"access_token"`
+	// JWT holds an aggregated claim source: a JWT whose payload contains the
+	// claims directly, rather than an endpoint that must be fetched.
+	JWT string `json:"jwt"`
 }
 
 type stringAsBool bool
