@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Golden Layout · 像素尺寸约束与溢出布局示例</title>
+    <style>
+        :root {
+            --demo-bg: #1e1f24;
+            --demo-panel: #2a2c34;
+            --demo-border: #3a3d48;
+            --demo-text: #e6e8ef;
+            --demo-muted: #9aa0b4;
+            --demo-accent: #4c8dff;
+            --demo-warn: #ffb454;
+            --demo-ok: #4cc38a;
+            --demo-danger: #ff6b6b;
+        }
+        * { box-sizing: border-box; }
+        html, body { height: 100%; margin: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            background: var(--demo-bg);
+            color: var(--demo-text);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        #demo-toolbar {
+            flex: 0 0 auto;
+            background: var(--demo-panel);
+            border-bottom: 1px solid var(--demo-border);
+            padding: 8px 12px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 14px;
+            font-size: 12.5px;
+            z-index: 10;
+        }
+        #demo-toolbar .group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding-right: 14px;
+            border-right: 1px solid var(--demo-border);
+        }
+        #demo-toolbar .group:last-child { border-right: none; }
+        #demo-toolbar label { color: var(--demo-muted); white-space: nowrap; }
+        #demo-toolbar input[type="number"], #demo-toolbar select {
+            background: #1b1c21;
+            color: var(--demo-text);
+            border: 1px solid var(--demo-border);
+            border-radius: 5px;
+            padding: 4px 6px;
+            font-size: 12.5px;
+            width: 74px;
+        }
+        #demo-toolbar select { width: auto; max-width: 190px; }
+        #demo-toolbar button {
+            background: #343744;
+            color: var(--demo-text);
+            border: 1px solid var(--demo-border);
+            border-radius: 5px;
+            padding: 5px 10px;
+            font-size: 12.5px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        #demo-toolbar button:hover { border-color: var(--demo-accent); color: #fff; }
+        #demo-toolbar button.primary { background: var(--demo-accent); border-color: var(--demo-accent); color: #fff; }
+        #demo-toolbar button.warn { border-color: var(--demo-warn); color: var(--demo-warn); }
+        #demo-status {
+            flex: 0 0 auto;
+            background: #23252d;
+            border-bottom: 1px solid var(--demo-border);
+            padding: 5px 12px;
+            font-size: 11.5px;
+            color: var(--demo-muted);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 16px;
+            max-height: 54px;
+            overflow: auto;
+        }
+        #demo-status .item b { color: var(--demo-text); font-weight: 600; }
+        #demo-status .overflow { color: var(--demo-warn); }
+        #demo-status .ok { color: var(--demo-ok); }
+        #demo-log {
+            flex: 0 0 auto;
+            max-height: 74px;
+            overflow: auto;
+            background: #191a1f;
+            border-bottom: 1px solid var(--demo-border);
+            padding: 4px 12px;
+            font-size: 11.5px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: var(--demo-muted);
+        }
+        #demo-log .line { white-space: pre-wrap; }
+        #demo-log .line.err { color: var(--demo-danger); }
+        #demo-log .line.ok { color: var(--demo-ok); }
+        #demo-stage {
+            flex: 1 1 auto;
+            position: relative;
+            min-height: 0;
+            padding: 10px;
+            background: var(--demo-bg);
+        }
+        #demo-host {
+            width: 100%;
+            height: 100%;
+            border: 1px dashed var(--demo-border);
+            border-radius: 6px;
+            overflow: hidden;
+            background: #20222a;
+        }
+        /* Demo panel contents rendered inside Golden Layout containers */
+        .demo-panel {
+            height: 100%;
+            width: 100%;
+            padding: 10px 12px;
+            overflow: auto;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #222;
+            background: #f7f8fb;
+        }
+        .demo-panel.dark { color: #e6e8ef; background: #2b2e38; }
+        .demo-panel h3 { margin: 0 0 6px; font-size: 13px; }
+        .demo-panel .muted { color: #6b7280; font-size: 12px; }
+        .demo-panel.dark .muted { color: #9aa0b4; }
+        .demo-panel textarea {
+            width: 100%;
+            min-height: 120px;
+            resize: vertical;
+            border: 1px solid #c9cede;
+            border-radius: 5px;
+            padding: 8px;
+            font: inherit;
+            background: #fff;
+            color: #1f2430;
+        }
+        .demo-toolbar-content {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+            flex-wrap: nowrap;
+            min-width: max-content;
+        }
+        .demo-toolbar-content .tb-btn {
+            flex: 0 0 auto;
+            border: 1px solid #b9c0d4;
+            background: #eef1f8;
+            color: #2b3245;
+            border-radius: 4px;
+            padding: 4px 10px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .demo-toolbar-content .tb-sep { width: 1px; height: 20px; background: #c9cede; flex: 0 0 auto; }
+        .demo-console-lines {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+        }
+        .demo-console-lines .info { color: #2f6fed; }
+        .demo-console-lines .warn { color: #b06a00; }
+        #demo-help {
+            position: absolute;
+            right: 22px;
+            bottom: 22px;
+            z-index: 5;
+            background: rgba(20, 22, 28, 0.92);
+            border: 1px solid var(--demo-border);
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-size: 11.5px;
+            color: var(--demo-muted);
+            max-width: 360px;
+            line-height: 1.55;
+            pointer-events: none;
+        }
+        #demo-help code { color: #9ec1ff; }
+    </style>
+</head>
+<body>
+    <div id="demo-toolbar">
+        <div class="group">
+            <label>宿主尺寸</label>
+            <input id="hostWidth" type="number" min="320" max="2400" step="10" value="1100" />
+            <span>×</span>
+            <input id="hostHeight" type="number" min="240" max="1600" step="10" value="720" />
+            <button id="applySizeBtn" class="primary">应用尺寸</button>
+            <button data-preset="1100,720">1100×720</button>
+            <button data-preset="900,600">900×600</button>
+            <button data-preset="640,480">640×480</button>
+            <button data-preset="520,420">520×420</button>
+        </div>
+        <div class="group">
+            <label>面板报告</label>
+            <select id="panelSelect"></select>
+            <button id="tightenBtn" class="warn">收紧最小尺寸</button>
+            <button id="loosenBtn">放宽约束</button>
+            <button id="resetReportBtn">恢复初始报告</button>
+            <button id="asyncBurstBtn">模拟异步内容</button>
+        </div>
+        <div class="group">
+            <button id="saveBtn">保存布局</button>
+            <button id="reloadBtn">重新加载已保存</button>
+            <button id="resetLayoutBtn">重置示例布局</button>
+        </div>
+    </div>
+    <div id="demo-status"></div>
+    <div id="demo-log"></div>
+    <div id="demo-stage">
+        <div id="demo-host"></div>
+        <div id="demo-help">
+            拖动分隔条可改变比例；拖动中切换 Tab 或收到新的尺寸报告，可行区间会按当前手势位置重新钳制。<br />
+            窗口小到无法满足所有最小值时进入 <b style="color:var(--demo-warn)">溢出滚动</b>，恢复尺寸后回到最后一次可行比例。<br />
+            组件通过 <code>container.reportSizeConstraints({ minWidth, maxWidth, minHeight, maxHeight })</code> 报告像素约束，最大值缺省为 Infinity；非法区间整次拒绝。
+        </div>
+    </div>
+</body>
+</html>

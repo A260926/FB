@@ -34,6 +34,8 @@ export namespace DomConstants {
         Column = 'lm_column',
         Row = 'lm_row',
         Root = 'lm_root',
+        /** Added to a row/column whose children's minimum constraints exceed the available track (overflow layout). */
+        ConstraintsOverflow = 'lm_constraints-overflow',
         Icon = 'lm_icon',
         Bg = 'lm_bg',
         DropTargetIndicator = 'lm_dropTargetIndicator',

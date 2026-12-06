@@ -1248,7 +1248,10 @@ export interface UndefinableSizeWithUnit {
 /** @internal */
 export function parseSize(sizeString: string, allowableSizeUnits: readonly SizeUnitEnum[]): SizeWithUnit {
     const { numericPart: digitsPart, firstNonNumericCharPart: firstNonDigitPart } = splitStringAtFirstNonNumericChar(sizeString);
-    const size = Number.parseInt(digitsPart, 10);
+    // parseFloat (not parseInt): the splitter preserves a decimal point, and
+    // decimal percentage ratios produced by saveLayout()/fromResolved() must
+    // round-trip without integer truncation.
+    const size = Number.parseFloat(digitsPart);
     if (isNaN(size)) {
         throw new ConfigurationError(`${i18nStrings[I18nStringId.InvalidNumberPartInSizeString]}: ${sizeString}`);
     } else {

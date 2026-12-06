@@ -7,6 +7,7 @@ import { ContentItem } from '../items/content-item';
 import { LayoutManager } from '../layout-manager';
 import { EventEmitter } from '../utils/event-emitter';
 import { JsonValue, LogicalZIndex, LogicalZIndexToDefaultMap } from '../utils/types';
+import { createDefaultSizeConstraints, normalizeSizeConstraintsReport, SizeConstraints, SizeConstraintsReport } from '../utils/size-constraints';
 import { deepExtend, setElementHeight, setElementWidth } from '../utils/utils';
 
 /** @public */
@@ -35,6 +36,8 @@ export class ComponentContainer extends EventEmitter {
     private _stackMaximised = false;
     /** @internal */
     private _logicalZIndex: LogicalZIndex;
+    /** @internal */
+    private _sizeConstraints: SizeConstraints = createDefaultSizeConstraints();
 
     stateRequestEvent: ComponentContainer.StateRequestEventHandler | undefined;
     virtualRectingRequiredEvent: ComponentContainer.VirtualRectingRequiredEvent | undefined;
@@ -196,6 +199,47 @@ export class ComponentContainer extends EventEmitter {
                 }
             }
         }
+    }
+
+    /**
+     * Returns the pixel size constraints currently reported by this container.
+     * The returned object is frozen; the defaults are `minWidth = minHeight = 0`
+     * and `maxWidth = maxHeight = Number.POSITIVE_INFINITY`.
+     */
+    getSizeConstraints(): SizeConstraints {
+        return this._sizeConstraints;
+    }
+
+    /**
+     * Reports this component's pixel-level size constraints to the layout.
+     *
+     * The report describes the minimum and maximum CSS pixel size the component
+     * can accept on each axis (for example a long-text editor reporting a large
+     * `minHeight`, or a horizontal toolbar reporting a small `maxHeight`).
+     * Omitted fields default to minimum `0` and maximum `Infinity`.
+     *
+     * The report is validated as a single atomic update: if any interval is
+     * illegal (non-numeric value, negative minimum, `min > max`, ...), an
+     * {@link ApiError} is thrown and the previous constraints are kept; other
+     * panels are unaffected.
+     *
+     * Only the constraints of the active tab of a stack participate in layout
+     * calculation; switching tabs immediately propagates the newly active
+     * component's report. Nested rows/columns combine the constraints along
+     * both axes and account for header and splitter occupancy.
+     *
+     * @param report - Pixel constraints for the four axes.
+     * @returns The normalized constraints now in effect.
+     */
+    reportSizeConstraints(report: SizeConstraintsReport): SizeConstraints {
+        // normalize first so an illegal report never mutates the current state
+        const normalized = normalizeSizeConstraintsReport(report);
+        this._sizeConstraints = normalized;
+
+        this.emit('sizeConstraintsChanged', normalized);
+        this._layoutManager.handleComponentSizeConstraintsChanged();
+
+        return normalized;
     }
 
     /**

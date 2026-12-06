@@ -53,7 +53,9 @@
     "doc:typeddocfull": "npx del-cli doc/full && typedoc --options ./typedoc.full.json",
     "doc:typeddocstrip": "npx del-cli doc/strip && typedoc --options ./typedoc.stripInternal.json",
     "apitest:build": "webpack --mode development --config ./apitest/webpack.config.js",
-    "apitest:serve": "webpack serve --mode development --config ./apitest/webpack.config.js"
+    "apitest:serve": "webpack serve --mode development --config ./apitest/webpack.config.js",
+    "demo:constraints:build": "webpack --mode development --config ./examples/constraints-demo/webpack.config.js",
+    "demo:constraints": "webpack serve --mode development --config ./examples/constraints-demo/webpack.config.js"
   },
   "devDependencies": {
     "@microsoft/api-documenter": "^7.12.7",

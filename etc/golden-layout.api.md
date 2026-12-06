@@ -4,6 +4,11 @@
 
 ```ts
 
+// Warning: (ae-internal-missing-underscore) The name "allocateAxisSizes" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function allocateAxisSizes(track: number, intervals: readonly AxisInterval[], preferredRatios: readonly number[]): AxisAllocation;
+
 // @public (undocumented)
 export class ApiError extends ExternalError {
     // @internal
@@ -22,6 +27,26 @@ export interface AreaLinkedRect {
     y1: number;
     // (undocumented)
     y2: number;
+}
+
+// Warning: (ae-internal-missing-underscore) The name "AxisAllocation" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export interface AxisAllocation {
+    readonly feasible: boolean;
+    readonly overflowPixels: number;
+    readonly sizes: number[];
+    readonly totalMinimum: number;
+}
+
+// Warning: (ae-internal-missing-underscore) The name "AxisInterval" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export interface AxisInterval {
+    // (undocumented)
+    max: number;
+    // (undocumented)
+    min: number;
 }
 
 // @public (undocumented)
@@ -46,6 +71,11 @@ export class BrowserPopout extends EventEmitter {
     // (undocumented)
     toConfig(): ResolvedPopoutLayoutConfig;
 }
+
+// Warning: (ae-internal-missing-underscore) The name "clampToInterval" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function clampToInterval(value: number, min: number, max: number): number;
 
 // @public (undocumented)
 export class ComponentContainer extends EventEmitter {
@@ -86,6 +116,7 @@ export class ComponentContainer extends EventEmitter {
     focus(suppressEvent?: boolean): void;
     // @deprecated (undocumented)
     getElement(): HTMLElement;
+    getSizeConstraints(): SizeConstraints;
     // @deprecated
     getState(): JsonValue | undefined;
     // (undocumented)
@@ -101,6 +132,7 @@ export class ComponentContainer extends EventEmitter {
     // (undocumented)
     get parent(): ComponentItem;
     replaceComponent(itemConfig: ComponentItemConfig): void;
+    reportSizeConstraints(report: SizeConstraintsReport): SizeConstraints;
     // (undocumented)
     setBaseLogicalZIndex(): void;
     // (undocumented)
@@ -268,6 +300,11 @@ export namespace ComponentItemConfig {
     export function resolve(itemConfig: ComponentItemConfig, rowAndColumnChildLegacySizeDefault: boolean): ResolvedComponentItemConfig;
 }
 
+// Warning: (ae-internal-missing-underscore) The name "computeSplitterOffsetRange" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function computeSplitterOffsetRange(beforeSize: number, afterSize: number, beforeInterval: AxisInterval, afterInterval: AxisInterval): AxisInterval;
+
 // @public @deprecated (undocumented)
 export type Config = LayoutConfig;
 
@@ -376,6 +413,9 @@ export namespace ContentItem {
         surface: number;
     }
 }
+
+// @public
+export function createDefaultSizeConstraints(): SizeConstraints;
 
 // @public
 export class DragSource {
@@ -527,6 +567,8 @@ export namespace EventEmitter {
         // @deprecated (undocumented)
         "shown": NoParams;
         // (undocumented)
+        "sizeConstraintsChanged": SizeConstraintsParam;
+        // (undocumented)
         "stackHeaderClick": ClickBubblingEventParam;
         // (undocumented)
         "stackHeaderTouchStart": TouchStartBubblingEventParam;
@@ -549,6 +591,8 @@ export namespace EventEmitter {
     export type NoParams = [];
     // (undocumented)
     export type PopoutParam = [BrowserPopout];
+    // (undocumented)
+    export type SizeConstraintsParam = [SizeConstraints];
     // (undocumented)
     export type StringParam = [string];
     // (undocumented)
@@ -849,6 +893,16 @@ export namespace I18nStrings {
 // @public (undocumented)
 export const i18nStrings: string[];
 
+// Warning: (ae-internal-missing-underscore) The name "intersectIntervals" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function intersectIntervals(intervals: readonly AxisInterval[]): AxisInterval;
+
+// Warning: (ae-internal-missing-underscore) The name "isIntervalFeasible" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal (undocumented)
+export function isIntervalFeasible(interval: AxisInterval): boolean;
+
 // @public (undocumented)
 export interface ItemConfig {
     content?: ItemConfig[];
@@ -1124,6 +1178,8 @@ export abstract class LayoutManager extends EventEmitter {
     //
     // @internal (undocumented)
     get groundItem(): GroundItem | undefined;
+    // @internal
+    handleComponentSizeConstraintsChanged(): void;
     // (undocumented)
     get height(): number | null;
     // @internal
@@ -1149,6 +1205,8 @@ export abstract class LayoutManager extends EventEmitter {
     newItemAtLocation(itemConfig: RowOrColumnItemConfig | StackItemConfig | ComponentItemConfig, locationSelectors?: readonly LayoutManager.LocationSelector[]): ContentItem | undefined;
     // (undocumented)
     get openPopouts(): BrowserPopout[];
+    // @internal (undocumented)
+    registerConstraintAwareRowOrColumn(rowOrColumn: RowOrColumn): void;
     removeDragSource(dragSource: DragSource): void;
     resizeDebounceExtendedWhenPossible: boolean;
     resizeDebounceInterval: number;
@@ -1177,6 +1235,8 @@ export abstract class LayoutManager extends EventEmitter {
     abstract unbindComponent(container: ComponentContainer, virtual: boolean, component: ComponentContainer.Component | undefined): void;
     // @deprecated
     unminifyConfig(config: ResolvedLayoutConfig): ResolvedLayoutConfig;
+    // @internal (undocumented)
+    unregisterConstraintAwareRowOrColumn(rowOrColumn: RowOrColumn): void;
     updateRootSize(force?: boolean): void;
     // @deprecated (undocumented)
     updateSize(width: number, height: number): void;
@@ -1262,6 +1322,9 @@ export const LogicalZIndexToDefaultMap: {
     drag: string;
     stackMaximised: string;
 };
+
+// @public
+export function normalizeSizeConstraintsReport(report: SizeConstraintsReport | null | undefined | unknown): SizeConstraints;
 
 // Warning: (ae-internal-missing-underscore) The name "parseSize" should be prefixed with an underscore because the declaration is marked as @internal
 //
@@ -1695,17 +1758,33 @@ export class RowOrColumn extends ContentItem {
     // @internal
     constructor(isColumn: boolean, layoutManager: LayoutManager, config: ResolvedRowOrColumnItemConfig,
     _rowOrColumnParent: ContentItem);
+    // Warning: (ae-forgotten-export) The symbol "Splitter" needs to be exported by the entry point index.d.ts
+    //
+    // @internal (undocumented)
+    get activeDragSplitter(): Splitter | null;
     addChild(contentItem: ContentItem, index?: number, suspendResize?: boolean): number;
     // (undocumented)
     addComponent(componentType: JsonValue, componentState?: JsonValue, title?: string, index?: number): number;
     // (undocumented)
     addItem(itemConfig: RowOrColumnItemConfig | StackItemConfig | ComponentItemConfig, index?: number): number;
+    // @internal (undocumented)
+    destroy(): void;
+    // @internal (undocumented)
+    getSplitterCount(): number;
+    // @internal (undocumented)
+    getSplitters(): readonly Splitter[];
+    // @internal (undocumented)
+    getSplitterSize(): number;
+    // @internal
+    handleConstraintsChangedWhileIdleOrDragging(): void;
     // @internal
     init(): void;
+    get isOverflow(): boolean;
     // (undocumented)
     newComponent(componentType: JsonValue, componentState?: JsonValue, title?: string, index?: number): ComponentItem;
     // (undocumented)
     newItem(itemConfig: RowOrColumnItemConfig | StackItemConfig | ComponentItemConfig, index?: number): ContentItem;
+    get overflowPixels(): number;
     removeChild(contentItem: ContentItem, keepChild: boolean): void;
     replaceChild(oldChild: ContentItem, newChild: ContentItem): void;
     // @internal (undocumented)
@@ -1772,6 +1851,26 @@ export namespace Side {
     const // (undocumented)
     bottom = "bottom";
 }
+
+// @public
+export interface SizeConstraints {
+    // (undocumented)
+    readonly maxHeight: number;
+    // (undocumented)
+    readonly maxWidth: number;
+    // (undocumented)
+    readonly minHeight: number;
+    // (undocumented)
+    readonly minWidth: number;
+}
+
+// @public
+export type SizeConstraintsReport = {
+    minWidth?: number;
+    maxWidth?: number;
+    minHeight?: number;
+    maxHeight?: number;
+};
 
 // @public
 export type SizeUnit = 'px' | '%' | 'fr' | 'em';
@@ -1936,6 +2035,11 @@ export namespace StyleConstants {
     defaultComponentStackMaximisedZIndex = "41";
 }
 
+// Warning: (ae-internal-missing-underscore) The name "sumIntervals" should be prefixed with an underscore because the declaration is marked as @internal
+//
+// @internal
+export function sumIntervals(intervals: readonly AxisInterval[], gap?: number): AxisInterval;
+
 // @public
 export class Tab {
     // @internal
@@ -1989,6 +2093,9 @@ export interface UndefinableSizeWithUnit {
     // (undocumented)
     sizeUnit: SizeUnitEnum;
 }
+
+// @public
+export const UNLIMITED_SIZE: number;
 
 // @public (undocumented)
 export class VirtualLayout extends LayoutManager {

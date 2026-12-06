@@ -420,3 +420,40 @@ $height6: 15px; // Appears 1 time
     z-index: 20;
   }
 }
+
+// Constraint-driven overflow layout
+// ---------------------------------
+// Applied to a row/column when the summed pixel minimums of its active
+// children (which already include nested headers and splitters) exceed the
+// available main track. Minimum sizes are preserved: instead of shrinking
+// panels below their reported constraints, the row/column becomes a flex
+// track that scrolls along its main axis. The class is removed again as soon
+// as the track can satisfy all constraints, at which point the last feasible
+// ratios are restored.
+.lm_row.lm_constraints-overflow {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  > .lm_item,
+  > .lm_splitter {
+    float: none;
+    flex: 0 0 auto;
+  }
+}
+
+.lm_column.lm_constraints-overflow {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  overflow-y: auto;
+  overflow-x: hidden;
+
+  > .lm_item,
+  > .lm_splitter {
+    float: none;
+    flex: 0 0 auto;
+  }
+}

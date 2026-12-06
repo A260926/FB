@@ -105,6 +105,10 @@ export abstract class LayoutManager extends EventEmitter {
     /** @internal */
     private _sizeInvalidationBeginCount = 0;
     /** @internal */
+    private readonly _constraintAwareRowOrColumns = new Set<RowOrColumn>();
+    /** @internal */
+    private _sizeConstraintsFlushScheduled = false;
+    /** @internal */
     protected _constructorOrSubWindowLayoutConfig: LayoutConfig | undefined; // protected for backwards compatibility
 
     /** @internal */
@@ -686,6 +690,43 @@ export abstract class LayoutManager extends EventEmitter {
             throw new UnexpectedUndefinedError('LMURS28881');
         } else {
             this._groundItem.updateSize(force);
+        }
+    }
+
+    /** @internal */
+    registerConstraintAwareRowOrColumn(rowOrColumn: RowOrColumn): void {
+        this._constraintAwareRowOrColumns.add(rowOrColumn);
+    }
+
+    /** @internal */
+    unregisterConstraintAwareRowOrColumn(rowOrColumn: RowOrColumn): void {
+        this._constraintAwareRowOrColumns.delete(rowOrColumn);
+    }
+
+    /**
+     * Called by {@link (ComponentContainer:class).reportSizeConstraints} after a report
+     * has been validated and accepted.
+     *
+     * Any row/column with an in-progress splitter gesture refreshes its feasible
+     * interval immediately from the current gesture position (and clamps it),
+     * so a report arriving mid-drag cannot jump the handle back. A single
+     * coalesced root relayout is then scheduled to apply the new constraints to
+     * the whole tree (including nested rows/columns and overflow state).
+     * @internal
+     */
+    handleComponentSizeConstraintsChanged(): void {
+        for (const rowOrColumn of this._constraintAwareRowOrColumns) {
+            rowOrColumn.handleConstraintsChangedWhileIdleOrDragging();
+        }
+
+        if (!this._sizeConstraintsFlushScheduled && this._isInitialised) {
+            this._sizeConstraintsFlushScheduled = true;
+            globalThis.queueMicrotask(() => {
+                this._sizeConstraintsFlushScheduled = false;
+                if (this._isInitialised) {
+                    this.updateRootSize(true);
+                }
+            });
         }
     }
 

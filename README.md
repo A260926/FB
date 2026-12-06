@@ -15,6 +15,34 @@ Golden Layout is a Javascript layout manager which enables you to layout compone
 * Works in modern browsers (Firefox, Chrome)
 * Responsive design
 
+## Pixel size constraints
+
+Components can report pixel-level `minWidth / maxWidth / minHeight / maxHeight`
+constraints from their `ComponentContainer`:
+
+```ts
+container.reportSizeConstraints({ minWidth: 320, maxWidth: 360, minHeight: 300 });
+// omitted minimums default to 0; omitted maximums default to Number.POSITIVE_INFINITY
+```
+
+A report is validated atomically — an illegal interval (negative/non-numeric
+values or `min > max`) throws an `ApiError`, the whole report is rejected and
+the previous constraints stay in force; other panels are unaffected. Stacks
+forward only the **active tab's** constraints (tab switches update immediately),
+and nested rows/columns combine constraints on both axes while accounting for
+real header and splitter occupancy. During a splitter drag, a tab switch or a
+new report recomputes the feasible range from the current gesture position and
+clamps it (no jump back to the drag-start ratio, no negative sizes). When the
+viewport cannot satisfy all minimums, the affected row/column enters a scrollable
+overflow layout that preserves minimums; when space returns, the last feasible
+ratios are restored and temporary overflow sizes are never saved by
+`saveLayout()`.
+
+* Interactive nested example: [`examples/constraints-demo/`](examples/constraints-demo/README.md)
+  — `npm run demo:constraints`
+* Browser-level coverage (real DOM sizes, pointer drags, save/reload ratios,
+  consecutive tab convergence): `test/specs/size-constraints-tests.ts`
+
 ## Development
 
 Except for simple bug-fixes, commits should go into the `dev` branch, which will become version 3.0.  The `dev` branch is quite unstable (and not backwards compatible), but should hopefully stabilize soon.

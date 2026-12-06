@@ -1,6 +1,7 @@
 import { BrowserPopout } from '../controls/browser-popout';
 import { Tab } from '../controls/tab';
 import { ComponentItem } from '../items/component-item';
+import type { SizeConstraints } from './size-constraints';
 
 /**
  * A generic and very fast EventEmitter implementation. On top of emitting the actual event it emits an
@@ -195,6 +196,7 @@ export namespace EventEmitter {
         /** @deprecated - use show instead */
         "shown": NoParams;
         "stateChanged": NoParams;
+        "sizeConstraintsChanged": SizeConstraintsParam;
         "tab": TabParam;
         "tabCreated": TabParam;
         "titleChanged": StringParam;
@@ -219,6 +221,7 @@ export namespace EventEmitter {
     export type TabParam = [Tab];
     export type BubblingEventParam = [EventEmitter.BubblingEvent]
     export type StringParam = [string];
+    export type SizeConstraintsParam = [SizeConstraints];
     export type DragStartParams = [originalX: number, originalY: number];
     export type DragStopParams = [event: PointerEvent | undefined];
     export type DragParams = [offsetX: number, offsetY: number, event: PointerEvent];

@@ -1,10 +1,16 @@
 import { ComponentItemConfig, ItemConfig, RowOrColumnItemConfig, StackItemConfig } from '../config/config'
 import { ResolvedRowOrColumnItemConfig, ResolvedStackItemConfig } from '../config/resolved-config'
+import { ConstraintAggregator } from '../constraints/constraint-aggregator'
 import { Splitter } from '../controls/splitter'
 import { AssertError, UnexpectedNullError } from '../errors/internal-error'
 import { LayoutManager } from '../layout-manager'
 import { DomConstants } from '../utils/dom-constants'
 import { ItemType, JsonValue, SizeUnitEnum, WidthOrHeightPropertyName } from '../utils/types'
+import {
+    allocateAxisSizes,
+    clampToInterval,
+    computeSplitterOffsetRange,
+} from '../utils/size-constraints'
 import {
     getElementHeight,
     getElementWidth,
@@ -39,6 +45,32 @@ export class RowOrColumn extends ContentItem {
     private _splitterMinPosition: number | null;
     /** @internal */
     private _splitterMaxPosition: number | null;
+    /** @internal */
+    private _activeDragSplitter: Splitter | null = null;
+    /** @internal */
+    private _overflow = false;
+    /** @internal */
+    private _overflowPixels = 0;
+    /**
+     * Percentage ratios of the last allocation that could satisfy every
+     * constraint. Kept separately so that temporary overflow sizes (window too
+     * small for all minimums) are never written into the persisted layout.
+     * @internal
+     */
+    private _lastFeasibleRatios: number[] | null = null;
+
+    /** Whether this row/column is currently in the constraint-driven overflow layout. */
+    get isOverflow(): boolean { return this._overflow; }
+    /** Pixels by which the summed minimums exceed the available main track while overflowing. */
+    get overflowPixels(): number { return this._overflowPixels; }
+    /** @internal */
+    get activeDragSplitter(): Splitter | null { return this._activeDragSplitter; }
+    /** @internal */
+    getSplitterCount(): number { return this._splitter.length; }
+    /** @internal */
+    getSplitters(): readonly Splitter[] { return this._splitter; }
+    /** @internal */
+    getSplitterSize(): number { return this._splitterSize; }
 
     /** @internal */
     constructor(isColumn: boolean, layoutManager: LayoutManager, config: ResolvedRowOrColumnItemConfig,
@@ -58,6 +90,8 @@ export class RowOrColumn extends ContentItem {
         this._splitterPosition = null;
         this._splitterMinPosition = null;
         this._splitterMaxPosition = null;
+
+        this.layoutManager.registerConstraintAwareRowOrColumn(this);
 
         switch (config.type) {
             case ItemType.row:
@@ -216,6 +250,13 @@ export class RowOrColumn extends ContentItem {
         this.emitBaseBubblingEvent('stateChanged');
     }
 
+    /** @internal */
+    override destroy(): void {
+        this.layoutManager.unregisterConstraintAwareRowOrColumn(this);
+        this._activeDragSplitter = null;
+        super.destroy();
+    }
+
     /**
      * Called whenever the dimensions of this item or one of its parents change
      */
@@ -277,80 +318,172 @@ export class RowOrColumn extends ContentItem {
     private updateNodeSize(): void {
         if (this.contentItems.length > 0) {
             this.calculateRelativeSizes();
-            this.setAbsoluteSizes();
+            this.allocateSizes();
         }
         this.emitBaseBubblingEvent('stateChanged');
         this.emit('resize');
     }
 
     /**
-     * Turns the relative sizes calculated by calculateRelativeSizes into
-     * absolute pixel values and applies them to the children's DOM elements
+     * Measures this item's box, combines the active constraints of its children
+     * (including nested headers and splitters) and allocates the main-axis
+     * track with the constraint solver. The resulting pixel sizes are applied
+     * directly to the children's DOM elements.
      *
-     * Assigns additional pixels to counteract Math.floor
+     * In overflow (the summed minimums do not fit) every child keeps its
+     * minimum and this item gets the `lm_constraints-overflow` class so the
+     * CSS makes the track scrollable. The stored percentage ratios are left
+     * at the last feasible values and are restored once the layout is feasible
+     * again.
      * @internal
      */
-    private setAbsoluteSizes() {
-        const absoluteSizes = this.calculateAbsoluteSizes();
+    private allocateSizes(): void {
+        const { width: elementWidth, height: elementHeight } = getElementWidthAndHeight(this.element);
+
+        const mainElementSize = this._isColumn ? elementHeight : elementWidth;
+        const crossAxisSize = this._isColumn ? elementWidth : elementHeight;
+        const splitterOccupancy = ConstraintAggregator.getSplitterOccupancy(this);
+        const trackSize = Math.max(0, mainElementSize - splitterOccupancy);
+
+        const intervals = ConstraintAggregator.getChildMainIntervals(this);
+        const preferredRatios = this.contentItems.map((contentItem) => contentItem.size);
+        const allocation = allocateAxisSizes(trackSize, intervals, preferredRatios);
 
         for (let i = 0; i < this.contentItems.length; i++) {
-            if (absoluteSizes.additionalPixel - i > 0) {
-                absoluteSizes.itemSizes[i]++;
-            }
+            const contentItem = this.contentItems[i];
+            const itemSize = allocation.sizes[i] ?? 0;
 
             if (this._isColumn) {
-                setElementWidth(this.contentItems[i].element, absoluteSizes.crossAxisSize);
-                setElementHeight(this.contentItems[i].element, absoluteSizes.itemSizes[i]);
+                setElementWidth(contentItem.element, crossAxisSize);
+                setElementHeight(contentItem.element, itemSize);
             } else {
-                setElementWidth(this.contentItems[i].element, absoluteSizes.itemSizes[i]);
-                setElementHeight(this.contentItems[i].element, absoluteSizes.crossAxisSize);
+                setElementWidth(contentItem.element, itemSize);
+                setElementHeight(contentItem.element, crossAxisSize);
+            }
+        }
+
+        this.applyAllocationState(allocation.feasible, allocation.overflowPixels, allocation.sizes, trackSize);
+
+        // A relayout (tab switch, size report, container resize) while a
+        // splitter gesture is in progress must recompute the gesture's feasible
+        // interval from the fresh geometry and clamp the live position.
+        if (this._activeDragSplitter !== null) {
+            this.refreshActiveDragBounds();
+        }
+    }
+
+    /**
+     * Updates the overflow flag/classes and keeps the persisted ratio state
+     * invariant: `contentItem.size` always represents the last FEASIBLE ratios.
+     * @internal
+     */
+    private applyAllocationState(
+        feasible: boolean,
+        overflowPixels: number,
+        sizes: readonly number[],
+        trackSize: number,
+    ): void {
+        if (feasible) {
+            if (this._overflow) {
+                this._overflow = false;
+                this._overflowPixels = 0;
+                this.element.classList.remove(DomConstants.ClassName.ConstraintsOverflow);
+            }
+
+            // Keep the tree's percentage ratios aligned with the applied pixel
+            // allocation so saveLayout()/reload() persist exactly what the user
+            // sees (including constraint-clamped proportions).
+            if (trackSize > 0) {
+                for (let i = 0; i < this.contentItems.length; i++) {
+                    const contentItem = this.contentItems[i];
+                    contentItem.size = (sizes[i] / trackSize) * 100;
+                    contentItem.sizeUnit = SizeUnitEnum.Percent;
+                }
+            }
+
+            this._lastFeasibleRatios = this.contentItems.map((contentItem) => contentItem.size);
+        } else {
+            this._overflow = true;
+            this._overflowPixels = overflowPixels;
+            this.element.classList.add(DomConstants.ClassName.ConstraintsOverflow);
+
+            // Temporary overflow sizes (minimums) must never become the saved
+            // user layout. Restore the last feasible ratios; the next feasible
+            // allocation converges back to them.
+            if (this._lastFeasibleRatios !== null && this._lastFeasibleRatios.length === this.contentItems.length) {
+                for (let i = 0; i < this.contentItems.length; i++) {
+                    const contentItem = this.contentItems[i];
+                    contentItem.size = this._lastFeasibleRatios[i];
+                    contentItem.sizeUnit = SizeUnitEnum.Percent;
+                }
+            } else {
+                this._lastFeasibleRatios = this.contentItems.map((contentItem) => contentItem.size);
             }
         }
     }
 
     /**
-     * Calculates the absolute sizes of all of the children of this Item.
-     * @returns Set with absolute sizes and additional pixels.
+     * Called by the layout manager when a component container reports new
+     * constraints. If a splitter drag is active on this row/column the
+     * feasible interval is recomputed immediately from the current gesture
+     * offset and the handle is re-clamped; otherwise the scheduled root
+     * relayout performs the full re-allocation.
      * @internal
      */
-    private calculateAbsoluteSizes(): RowOrColumn.AbsoluteSizes {
-        const totalSplitterSize = (this.contentItems.length - 1) * this._splitterSize;
-        const { width: elementWidth, height: elementHeight } = getElementWidthAndHeight(this.element);
-
-        let totalSize: number;
-        let crossAxisSize: number;
-        if (this._isColumn) {
-            totalSize = elementHeight - totalSplitterSize;
-            crossAxisSize = elementWidth;
-        } else {
-            totalSize = elementWidth - totalSplitterSize;
-            crossAxisSize = elementHeight;
+    handleConstraintsChangedWhileIdleOrDragging(): void {
+        if (this._activeDragSplitter === null) {
+            return;
         }
-
-        let totalAssigned = 0;
-        const itemSizes = [];
-
-        for (let i = 0; i < this.contentItems.length; i++) {
-            const contentItem = this.contentItems[i];
-            let itemSize: number;
-            if (contentItem.sizeUnit === SizeUnitEnum.Percent) {
-                itemSize = Math.floor(totalSize * (contentItem.size / 100));
+        this.refreshActiveDragBounds();
+        if (this._splitterPosition !== null) {
+            const offsetPixels = numberToPixels(this._splitterPosition);
+            if (this._isColumn) {
+                this._activeDragSplitter.element.style.top = offsetPixels;
             } else {
-                throw new AssertError('ROCCAS6692');
+                this._activeDragSplitter.element.style.left = offsetPixels;
             }
+        }
+    }
 
-            totalAssigned += itemSize;
-            itemSizes.push(itemSize);
+    /**
+     * Recomputes the live drag offset interval from the CURRENT pixel sizes of
+     * the two items adjacent to the active splitter and their CURRENT aggregated
+     * constraints (active tab reports only, nested combination included). The
+     * current gesture offset is clamped into the new interval, so a tab switch
+     * or constraint report mid-gesture never snaps back to the drag-start ratio
+     * and never produces negative sizes.
+     * @internal
+     */
+    private refreshActiveDragBounds(): void {
+        const splitter = this._activeDragSplitter;
+        if (splitter === null) {
+            return;
         }
 
-        const additionalPixel = Math.floor(totalSize - totalAssigned);
+        const items = this.getSplitItems(splitter);
+        const index = this._splitter.indexOf(splitter);
+        const intervals = ConstraintAggregator.getChildMainIntervals(this);
+        const beforeInterval = intervals[index];
+        const afterInterval = intervals[index + 1];
+        if (beforeInterval === undefined || afterInterval === undefined) {
+            return;
+        }
 
-        return {
-            itemSizes,
-            additionalPixel,
-            totalSize,
-            crossAxisSize,
-        };
+        const beforeSize = pixelsToNumber(items.before.element.style[this._dimension]);
+        const afterSize = pixelsToNumber(items.after.element.style[this._dimension]);
+        const range = computeSplitterOffsetRange(beforeSize, afterSize, beforeInterval, afterInterval);
+
+        // A conflicting (transient) interval is normal while a relayout is in
+        // flight; widen to an ordered range so clamping stays well-defined.
+        const minPosition = Math.min(range.min, range.max);
+        const maxPosition = Math.max(range.min, range.max);
+
+        this._splitterMinPosition = minPosition;
+        this._splitterMaxPosition = maxPosition;
+
+        if (this._splitterPosition !== null) {
+            this._splitterPosition = clampToInterval(this._splitterPosition, minPosition, maxPosition);
+        }
     }
 
     /**
@@ -401,7 +534,8 @@ export class RowOrColumn extends ContentItem {
          * Everything adds up to hundred, all good :-)
          */
         if (Math.round(total) === 100) {
-            this.respectMinItemSize();
+            // Ratio normalization only; pixel constraints are enforced by the
+            // constraint-aware allocation solver in allocateSizes().
             return;
         } else {
             /**
@@ -414,7 +548,6 @@ export class RowOrColumn extends ContentItem {
                     contentItem.size = fractionalAllocatedSize * (contentItem.size / totalFractionalSize);
                     contentItem.sizeUnit = SizeUnitEnum.Percent;
                 }
-                this.respectMinItemSize();
                 return;
             } else {
 
@@ -439,89 +572,6 @@ export class RowOrColumn extends ContentItem {
                 for (let i = 0; i < this.contentItems.length; i++) {
                     const contentItem = this.contentItems[i];
                     contentItem.size = (contentItem.size / total) * 100;
-                }
-
-                this.respectMinItemSize();
-            }
-        }
-    }
-
-    /**
-     * Adjusts the column widths to respect the dimensions minItemWidth if set.
-     * @internal
-     */
-    private respectMinItemSize() {
-        interface Entry {
-            size: number;
-        }
-
-        const minItemSize = this.calculateContentItemMinSize(this);
-
-        if (minItemSize <= 0 || this.contentItems.length <= 1) {
-            return;
-        } else {
-            let totalOverMin = 0;
-            let totalUnderMin = 0;
-            const entriesOverMin: Entry[] = [];
-            const allEntries: Entry[] = [];
-
-            const absoluteSizes = this.calculateAbsoluteSizes();
-
-            /**
-             * Figure out how much we are under the min item size total and how much room we have to use.
-             */
-            for (let i = 0; i < absoluteSizes.itemSizes.length; i++) {
-                const itemSize = absoluteSizes.itemSizes[i];
-
-                let entry: Entry;
-                if (itemSize < minItemSize) {
-                    totalUnderMin += minItemSize - itemSize;
-                    entry = {
-                        size: minItemSize
-                    };
-
-                } else {
-                    totalOverMin += itemSize - minItemSize;
-                    entry = {
-                        size: itemSize
-                    };
-                    entriesOverMin.push(entry);
-                }
-
-                allEntries.push(entry);
-            }
-
-            /**
-             * If there is nothing under min, or there is not enough over to make up the difference, do nothing.
-             */
-            if (totalUnderMin === 0 || totalUnderMin > totalOverMin) {
-                return;
-            } else {
-                /**
-                 * Evenly reduce all columns that are over the min item width to make up the difference.
-                 */
-                const reducePercent = totalUnderMin / totalOverMin;
-                let remainingSize = totalUnderMin;
-                for (let i = 0; i < entriesOverMin.length; i++) {
-                    const entry = entriesOverMin[i];
-                    const reducedSize = Math.round((entry.size - minItemSize) * reducePercent);
-                    remainingSize -= reducedSize;
-                    entry.size -= reducedSize;
-                }
-
-                /**
-                 * Take anything remaining from the last item.
-                 */
-                if (remainingSize !== 0) {
-                    allEntries[allEntries.length - 1].size -= remainingSize;
-                }
-
-                /**
-                 * Set every items size relative to 100 relative to its size to total
-                 */
-                for (let i = 0; i < this.contentItems.length; i++) {
-                    const contentItem = this.contentItems[i];
-                    contentItem.size = (allEntries[i].size / absoluteSizes.totalSize) * 100;
                 }
             }
         }
@@ -565,50 +615,19 @@ export class RowOrColumn extends ContentItem {
         };
     }
 
-    private calculateContentItemMinSize(contentItem: ContentItem) {
-        const minSize = contentItem.minSize;
-        if (minSize !== undefined) {
-            if (contentItem.minSizeUnit === SizeUnitEnum.Pixel) {
-                return minSize;
-            } else {
-                throw new AssertError('ROCGMD98831', JSON.stringify(contentItem));
-            }
-        } else {
-            const dimensions = this.layoutManager.layoutConfig.dimensions;
-            return this._isColumn ? dimensions.defaultMinItemHeight : dimensions.defaultMinItemWidth;
-        }
-    }
-
     /**
-     * Gets the minimum dimensions for the given item configuration array
-     * @internal
-     */
-    private calculateContentItemsTotalMinSize(contentItems: readonly ContentItem[]) {
-        let totalMinSize = 0;
-
-        for (const contentItem of contentItems) {
-            totalMinSize += this.calculateContentItemMinSize(contentItem);
-        }
-
-        return totalMinSize;
-    }
-
-    /**
-     * Invoked when a splitter's dragListener fires dragStart. Calculates the splitters
-     * movement area once (so that it doesn't need calculating on every mousemove event)
+     * Invoked when a splitter's dragListener fires dragStart. The feasible
+     * movement interval is derived from the current pixel sizes and the
+     * aggregated constraints (active tabs only, nested combination including
+     * headers and splitters). The interval is recomputed and clamped from the
+     * live gesture position whenever a tab switch or a new size report occurs
+     * mid-gesture (see the private refreshActiveDragBounds method).
      * @internal
      */
     private onSplitterDragStart(splitter: Splitter) {
-        const items = this.getSplitItems(splitter);
-
-        const beforeWidth = pixelsToNumber(items.before.element.style[this._dimension]);
-        const afterSize = pixelsToNumber(items.after.element.style[this._dimension]);
-        const beforeMinSize = this.calculateContentItemsTotalMinSize(items.before.contentItems);
-        const afterMinSize = this.calculateContentItemsTotalMinSize(items.after.contentItems);
-
+        this._activeDragSplitter = splitter;
         this._splitterPosition = 0;
-        this._splitterMinPosition = -1 * (beforeWidth - beforeMinSize);
-        this._splitterMaxPosition = afterSize - afterMinSize;
+        this.refreshActiveDragBounds();
     }
 
     /**
@@ -626,8 +645,7 @@ export class RowOrColumn extends ContentItem {
         if (this._splitterMinPosition === null || this._splitterMaxPosition === null) {
             throw new UnexpectedNullError('ROCOSD59226');
         }
-        offset = Math.max(offset, this._splitterMinPosition);
-        offset = Math.min(offset, this._splitterMaxPosition);
+        offset = clampToInterval(offset, this._splitterMinPosition, this._splitterMaxPosition);
 
         this._splitterPosition = offset;
         const offsetPixels = numberToPixels(offset);
@@ -651,14 +669,30 @@ export class RowOrColumn extends ContentItem {
             const items = this.getSplitItems(splitter);
             const sizeBefore = pixelsToNumber(items.before.element.style[this._dimension]);
             const sizeAfter = pixelsToNumber(items.after.element.style[this._dimension]);
-            const splitterPositionInRange = (this._splitterPosition + sizeBefore) / (sizeBefore + sizeAfter);
+            const pairSize = sizeBefore + sizeAfter;
+
+            // Derive the committed ratio from the CURRENT (constraint-clamped)
+            // gesture position and the current pixel geometry. The subsequent
+            // updateSize runs the solver, which enforces the intervals and, in
+            // overflow, keeps the last feasible ratios instead of persisting the
+            // temporary minimum allocation.
+            const splitterPositionInRange = pairSize > 0
+                ? (this._splitterPosition + sizeBefore) / pairSize
+                : 0.5;
             const totalRelativeSize = items.before.size + items.after.size;
 
             items.before.size = splitterPositionInRange * totalRelativeSize;
             items.after.size = (1 - splitterPositionInRange) * totalRelativeSize;
+            items.before.sizeUnit = SizeUnitEnum.Percent;
+            items.after.sizeUnit = SizeUnitEnum.Percent;
 
             splitter.element.style.top = numberToPixels(0);
             splitter.element.style.left = numberToPixels(0);
+
+            this._activeDragSplitter = null;
+            this._splitterPosition = null;
+            this._splitterMinPosition = null;
+            this._splitterMaxPosition = null;
 
             globalThis.requestAnimationFrame(() => this.updateSize(false));
         }
