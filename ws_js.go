@@ -64,6 +64,10 @@ type Conn struct {
 	readSignal chan struct{}
 	readBufMu  sync.Mutex
 	readBuf    []wsjs.MessageEvent
+
+	// curReader is the reader returned by the most recent Reader call.
+	// The browser delivers a whole message at once, so Discard drains it.
+	curReader io.Reader
 }
 
 func (c *Conn) close(err error, wasClean bool) {
@@ -346,7 +350,89 @@ func (c *Conn) Reader(ctx context.Context) (MessageType, io.Reader, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return typ, bytes.NewReader(p), nil
+	r := bytes.NewReader(p)
+	c.readBufMu.Lock()
+	c.curReader = r
+	c.readBufMu.Unlock()
+	return typ, r, nil
+}
+
+// Discard drains the unread remainder of the current message up to
+// maxBytes bytes. Unlike the native implementation, the browser WebSocket
+// API owns framing and decompression and already buffers the complete
+// message, so this drains the reader returned by the most recent Reader
+// call. If the budget is exhausted before the reader reaches EOF, the
+// connection is closed with StatusMessageTooBig and an error wrapping
+// ErrDiscardLimit is returned.
+func (c *Conn) Discard(ctx context.Context, maxBytes int64) (int64, error) {
+	if maxBytes < 0 {
+		return 0, errors.New("websocket: Discard maxBytes must be non-negative")
+	}
+
+	c.readBufMu.Lock()
+	r := c.curReader
+	c.readBufMu.Unlock()
+	if r == nil {
+		return 0, errors.New("websocket: Discard requires an active message from Reader")
+	}
+
+	var discarded int64
+	buf := make([]byte, 32*1024)
+	var probe [1]byte
+
+	read := func(p []byte) (int, error) {
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		default:
+		}
+		return r.Read(p)
+	}
+
+	for {
+		p := buf
+		if remaining := maxBytes - discarded; remaining < int64(len(p)) {
+			p = p[:remaining]
+		}
+
+		n, err := read(p)
+		discarded += int64(n)
+		if errors.Is(err, io.EOF) {
+			c.clearCurReader(r)
+			return discarded, nil
+		}
+		if err != nil {
+			return discarded, err
+		}
+
+		if discarded < maxBytes {
+			continue
+		}
+
+		// Probe one byte to distinguish an exact-budget message end from
+		// one that still has bytes.
+		pn, perr := read(probe[:])
+		discarded += int64(pn)
+		if errors.Is(perr, io.EOF) && pn == 0 {
+			c.clearCurReader(r)
+			return discarded, nil
+		}
+		if perr != nil {
+			return discarded, perr
+		}
+
+		limitErr := fmt.Errorf("%w: limit=%d bytes, discarded=%d", ErrDiscardLimit, maxBytes, discarded)
+		_ = c.Close(StatusMessageTooBig, limitErr.Error())
+		return discarded, limitErr
+	}
+}
+
+func (c *Conn) clearCurReader(r io.Reader) {
+	c.readBufMu.Lock()
+	if c.curReader == r {
+		c.curReader = nil
+	}
+	c.readBufMu.Unlock()
 }
 
 // Writer returns a writer to write a WebSocket data message to the connection.

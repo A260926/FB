@@ -48,6 +48,107 @@ func (c *Conn) Read(ctx context.Context) (MessageType, []byte, error) {
 	return typ, b, err
 }
 
+// Discard reads and discards the unread remainder of the message opened by
+// the most recent successful Reader call.
+//
+// Discard drives the same frame and decompression path as reading the
+// returned io.Reader to EOF: continuation frames are consumed, control
+// frames interleaved between fragments (ping, pong and close) are handled
+// normally, and the permessage-deflate context-takeover dictionary is
+// updated with every decompressed byte so the next message decodes with the
+// right context. Compressed bytes are never skipped directly.
+//
+// maxBytes bounds the number of decompressed bytes Discard consumes. It
+// returns the number of decompressed bytes discarded. If maxBytes is
+// reached before the end of the current message, Discard returns an error
+// wrapping ErrDiscardLimit, sends a close frame with StatusMessageTooBig
+// and closes the connection. The remaining fragments are therefore never
+// misread as the next message. A budget that covers the whole message is
+// treated as success, including a budget exactly equal to the message
+// length.
+//
+// Discard must only be used after Reader and before calling Reader again.
+// As with Reader and Read, only one reader may be active at a time: Discard
+// holds the read lock for its entire duration, so concurrent Reader or Read
+// calls are serialized against it. After a successful Discard the connection
+// is positioned at the next message and Reader may be called again.
+//
+// The passed context bounds the frame reads; cancelling it closes the
+// connection, as it does for Reader and Read.
+func (c *Conn) Discard(ctx context.Context, maxBytes int64) (int64, error) {
+	if maxBytes < 0 {
+		return 0, errors.New("websocket: Discard maxBytes must be non-negative")
+	}
+
+	err := c.readMu.lock(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to discard message: %w", err)
+	}
+	defer c.readMu.unlock()
+
+	mr := c.msgReader
+	if !mr.active {
+		return 0, errors.New("websocket: Discard requires an active message from Reader")
+	}
+
+	// Discard drives the same locked read chain as msgReader.Read, so its
+	// context bounds the frame and payload reads. readCtx is only accessed
+	// while readMu is held; mr.ctx stays the Reader context used to acquire
+	// the lock and is not mutated here.
+	mr.readCtx = ctx
+
+	var discarded int64
+	buf := make([]byte, 32*1024)
+	var probe [1]byte
+
+	for {
+		// Cap the read at the remaining budget so a data read never consumes
+		// more decompressed bytes than allowed.
+		p := buf
+		if remaining := maxBytes - discarded; remaining < int64(len(p)) {
+			p = p[:remaining]
+		}
+
+		n, err := mr.readLocked(p)
+		discarded += int64(n)
+		if errors.Is(err, io.EOF) {
+			mr.active = false
+			return discarded, nil
+		}
+		if err != nil {
+			return discarded, err
+		}
+
+		if discarded < maxBytes {
+			continue
+		}
+
+		// The budget is spent. Probe one byte to tell a message that ends
+		// exactly at the budget from one that still has fragments.
+		pn, perr := mr.readLocked(probe[:])
+		discarded += int64(pn)
+		if errors.Is(perr, io.EOF) && pn == 0 {
+			mr.active = false
+			return discarded, nil
+		}
+		if perr != nil {
+			return discarded, perr
+		}
+
+		// The budget was reached while the current message still has content.
+		// Close instead of leaving the stream mid-message.
+		limitErr := fmt.Errorf("%w: limit=%d decompressed bytes, discarded=%d", ErrDiscardLimit, maxBytes, discarded)
+		c.writeError(StatusMessageTooBig, limitErr)
+
+		// c.close closes mr which force-locks readMu. Release our hold first,
+		// matching the close-frame path in handleControl. The deferred unlock
+		// below is a no-op drain after mr.close takes the lock.
+		c.readMu.unlock()
+		_ = c.close()
+		return discarded, limitErr
+	}
+}
+
 // CloseRead starts a goroutine to read from the connection until it is closed
 // or a data message is received.
 //
@@ -398,13 +499,24 @@ func (c *Conn) reader(ctx context.Context) (_ MessageType, _ io.Reader, err erro
 type msgReader struct {
 	c *Conn
 
-	ctx         context.Context
+	// ctx is the context passed to Reader. It bounds the read-lock
+	// acquisition in Read and is set once per message by reset.
+	ctx context.Context
+	// readCtx bounds the frame and payload reads on the locked read chain.
+	// It equals ctx for Reader-driven reads and is switched to Discard's
+	// context while Discard drains the message; it is only read under readMu.
+	readCtx     context.Context
 	flate       bool
 	flateReader io.Reader
 	flateBufio  *bufio.Reader
 	flateTail   strings.Reader
 	limitReader *limitReader
 	dict        *slidingWindow
+
+	// active is true between reset for a new message and the terminal EOF
+	// (or a successful Discard). It lets Conn.Discard reject calls without
+	// an open message without changing the fin-based Reader guard.
+	active bool
 
 	fin           bool
 	payloadLength int64
@@ -416,7 +528,9 @@ type msgReader struct {
 
 func (mr *msgReader) reset(ctx context.Context, h header) {
 	mr.ctx = ctx
+	mr.readCtx = ctx
 	mr.flate = h.rsv1
+	mr.active = true
 	mr.limitReader.reset(mr.readFunc)
 
 	if mr.flate {
@@ -439,12 +553,19 @@ func (mr *msgReader) Read(p []byte) (n int, err error) {
 	}
 	defer mr.c.readMu.unlock()
 
+	return mr.readLocked(p)
+}
+
+// readLocked reads decompressed message bytes. The caller must hold
+// c.readMu, as msgReader.Read and Conn.Discard do for their whole drain.
+func (mr *msgReader) readLocked(p []byte) (n int, err error) {
 	n, err = mr.limitReader.Read(p)
 	if mr.flate && mr.flateContextTakeover() {
 		p = p[:n]
 		mr.dict.write(p)
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) && mr.fin && mr.flate {
+		mr.active = false
 		mr.putFlateReader()
 		return n, io.EOF
 	}
@@ -464,7 +585,7 @@ func (mr *msgReader) read(p []byte) (int, error) {
 				return 0, io.EOF
 			}
 
-			h, err := mr.c.readLoop(mr.ctx)
+			h, err := mr.c.readLoop(mr.readCtx)
 			if err != nil {
 				return 0, err
 			}
@@ -482,7 +603,7 @@ func (mr *msgReader) read(p []byte) (int, error) {
 			p = p[:mr.payloadLength]
 		}
 
-		n, err := mr.c.readFramePayload(mr.ctx, p)
+		n, err := mr.c.readFramePayload(mr.readCtx, p)
 		if err != nil {
 			return n, err
 		}
