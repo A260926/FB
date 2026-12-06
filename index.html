@@ -1,1 +1,147 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>庞加莱圆盘的规则镶嵌 {p,q}</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --panel: #182033;
+    --panel2: #1f2a42;
+    --ink: #e8edf7;
+    --muted: #9fb0cc;
+    --accent: #5ab0ff;
+    --warn: #ffb454;
+    --bad: #ff6b6b;
+    --good: #4ade80;
+    --line: #2c3a58;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header { padding: 14px 20px 6px; }
+  header h1 { margin: 0 0 4px; font-size: 19px; }
+  header p { margin: 0; color: var(--muted); }
+  .layout { display: flex; gap: 16px; padding: 14px 20px 24px; align-items: flex-start; flex-wrap: wrap; }
+  .stage { position: relative; }
+  canvas {
+    background: radial-gradient(circle at 50% 50%, #14203a 0%, #0b1020 78%);
+    border: 1px solid var(--line); border-radius: 10px; touch-action: none;
+    cursor: grab; display: block;
+  }
+  canvas.dragging { cursor: grabbing; }
+  aside { width: 330px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h2 { margin: 0 0 8px; font-size: 14px; color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+  label { color: var(--muted); }
+  input[type="number"], select {
+    width: 64px; background: var(--panel2); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px;
+  }
+  input[type="range"] { flex: 1; }
+  button {
+    background: var(--panel2); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 6px; padding: 5px 10px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #1d3b63; border-color: #2f5f99; }
+  .preset { font-weight: 600; }
+  #classify { border-radius: 8px; padding: 9px 11px; font-size: 13px; }
+  #classify.hyperbolic { background: #123322; border: 1px solid #1f6b43; }
+  #classify.euclidean { background: #3a3210; border: 1px solid #7a6820; }
+  #classify.spherical, #classify.spherical-impossible { background: #3a1d24; border: 1px solid #7a3340; }
+  #classify.invalid { background: #331620; border: 1px solid #7a2a40; }
+  #classify .title { font-weight: 700; margin-bottom: 2px; }
+  #classify .detail { color: var(--muted); }
+  .stat { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+  .stat b { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  #freezePanel { display: none; }
+  #freezePanel.on { display: block; }
+  .wordlist {
+    max-height: 150px; overflow: auto; background: var(--panel2); border-radius: 6px;
+    padding: 6px 8px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px;
+  }
+  .wordlist div { padding: 1px 0; }
+  .wordlist .dup { color: var(--warn); }
+  .pill { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; }
+  #selftest { font-size: 13px; }
+  #selftest.ok { color: var(--good); }
+  #selftest.fail { color: var(--bad); }
+  .hint { font-size: 12px; color: var(--muted); }
+  canvas + .hint { position: absolute; left: 10px; bottom: 8px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+</style>
+</head>
+<body>
+<header>
+  <h1>庞加莱圆盘的规则镶嵌 <span class="pill" id="pqBadge">{5,4}</span></h1>
+  <p>每个顶点有 q 个正 p 边形相接；边是与边界圆正交的测地圆弧，过圆心时退化为直径。拖动改变视点，作用方式是保持圆盘的 Möbius 等距变换。</p>
+</header>
+
+<div class="layout">
+  <div class="stage">
+    <canvas id="view" width="760" height="760"></canvas>
+    <div class="hint">拖动 = Möbius 移动视点 · 滚轮 = 旋转视角 · 单击 = 点选/冻结面</div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>参数</h2>
+      <div class="row">
+        <label>p（边数）</label>
+        <input id="pInput" type="number" min="3" max="20" value="5">
+        <label>q（顶点相接数）</label>
+        <input id="qInput" type="number" min="3" max="20" value="4">
+        <button id="applyBtn" class="primary">生成</button>
+      </div>
+      <div class="row">
+        <button class="preset" data-p="5" data-q="4">示例 {5,4}</button>
+        <button class="preset" data-p="7" data-q="3">示例 {7,3}</button>
+      </div>
+      <div id="classify"></div>
+    </div>
+
+    <div class="card">
+      <h2>展开与细化</h2>
+      <div class="row">
+        <label>群词深度上限</label>
+        <input id="depthInput" type="number" min="1" max="30" value="14">
+        <label>面数上限</label>
+        <input id="maxFacesInput" type="number" min="100" max="12000" step="500" value="6000">
+      </div>
+      <div class="row">
+        <label>最小投影尺寸</label>
+        <input id="minPxInput" type="range" min="1" max="18" step="0.5" value="5">
+        <b id="minPxLabel">5 px</b>
+      </div>
+      <div class="row">
+        <button id="resetViewBtn">复位视点</button>
+        <label class="hint"><input id="frontierToggle" type="checkbox" checked> 显示细化前沿（橙）</label>
+      </div>
+      <div id="stats"></div>
+    </div>
+
+    <div class="card" id="freezePanel">
+      <h2>冻结面：生成路径与重复消除</h2>
+      <div id="freezeBody"></div>
+      <div class="row" style="margin-bottom:0">
+        <button id="unfreezeBtn">解冻</button>
+        <span class="hint">冻结后拖动视点，高亮仍跟随同一面身份。</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>页面自检</h2>
+      <button id="selftestBtn">运行几何自检</button>
+      <div id="selftest" class="hint">检查边界正交、内角保持、Möbius 保角与面身份稳定。</div>
+    </div>
+  </aside>
+</div>
+
+<script type="module" src="./src/app.mjs"></script>
+</body>
+</html>

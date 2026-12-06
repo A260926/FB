@@ -1,0 +1,16 @@
+{
+  "name": "poincare-disk-tiling",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "庞加莱圆盘规则镶嵌 {p,q}：反射群生成、SU(1,1) Möbius 视点、Canvas 渲染，无几何引擎依赖。",
+  "scripts": {
+    "test": "node --test test/",
+    "check-materials": "node tools/check-materials.mjs",
+    "preview": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "CC0-1.0"
+}
