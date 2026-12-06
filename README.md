@@ -176,6 +176,37 @@ let store = process.env.NODE_ENV === 'production' ?  createStore(initialState) :
 // ...
 ```
 
+### Optimistic actions (transactions)
+
+`store.transaction({ optimistic, promise, key })` starts an explicit optimistic
+transaction: the `optimistic` patch is committed immediately, and when the
+completion Promise settles the confirmed patch is merged — or, on rejection,
+only the fields the transaction still owns are restored in a single rollback
+commit. Fields edited by a manual `setState` or by a newer instance of the same
+action while the request is in flight are preserved, and a stale older request
+can never overwrite a newer confirmation. Handles are cancellable (`tx.cancel()`
+releases the wait and the transaction registry), and React/Preact `connect`
+sees one logical commit per phase.
+
+```js
+import createStore, { REMOVE } from 'unistore';
+
+const store = createStore({ title: 'Draft', draft: 'x' });
+
+const tx = store.transaction({
+  key: 'save',
+  optimistic: { title: 'Saving…', draft: REMOVE }, // immediate temp UI / field deletion
+  promise: api.save().then(res => ({ title: res.title })) // confirm patch; reject => field-scoped rollback
+});
+
+tx.promise.then(result => console.log(result.status)); // 'committed' | 'rolled-back' | 'cancelled'
+tx.cancel(); // cancel + rollback still-owned fields + release
+```
+
+See the full worked example with per-timepoint UI and store state (two
+interleaved actions + one direct edit), plus delete/retry/unmount recipes and
+the test walkthrough: [`examples/optimistic.md`](examples/optimistic.md).
+
 ### Examples
 
 [README Example on CodeSandbox](https://codesandbox.io/s/l7y7w5qkz9)
