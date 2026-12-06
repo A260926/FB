@@ -46,6 +46,12 @@ export type ResolveOptions = {
   hash?: boolean;
   noMatchWarning?: boolean;
 };
+export type QLifecycle = {
+  // Set by `destroy`: the run must not continue past any async boundary.
+  cancelled: boolean;
+  // Set once the run reached its terminal step; later callbacks are ignored.
+  settled: boolean;
+};
 export type QContext = {
   currentLocationPath: string;
   to: string;
@@ -55,6 +61,7 @@ export type QContext = {
   navigateOptions?: NavigateOptions;
   resolveOptions?: ResolveOptions;
   notFoundHandled?: boolean;
+  __lifecycle?: QLifecycle;
 };
 export type GenerateOptions = {
   includeRoot: boolean;

@@ -50,6 +50,12 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
   let routes: Route[] = [];
   let destroyed = false;
   let genericHooks: RouteHooks;
+  // The contracts produced for the queues started by this instance. Destroying
+  // the router aborts every one of them so hooks that resolve after `destroy`
+  // cannot continue a navigation.
+  let lifecycles: Set<any> = new Set();
+  // The link nodes this instance attached a click listener to.
+  let linkedNodes: any[] = [];
 
   const isPushStateAvailable = pushStateAvailable();
   const isWindowAvailable = windowAvailable();
@@ -90,6 +96,40 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
     };
   }
 
+  function beginLifecycle(extra?: Object) {
+    const lifecycle = { cancelled: false, settled: false };
+    lifecycles.add(lifecycle);
+    return { ...extra, __lifecycle: lifecycle };
+  }
+  function setLifecycleState(context: QContext, state: "settled" | "cancelled") {
+    const lifecycle = context && context.__lifecycle;
+    if (lifecycle && !lifecycle.cancelled) {
+      lifecycle[state] = true;
+    }
+  }
+  function settleLifecycle(context: QContext) {
+    setLifecycleState(context, "settled");
+    if (context && context.__lifecycle) {
+      lifecycles.delete(context.__lifecycle);
+    }
+  }
+  function dropWaiting() {
+    self.__waiting.length = 0;
+    self.__dirty = false;
+  }
+  function removeLinkListener(link) {
+    if (
+      link &&
+      link.hasListenerAttached &&
+      (link.__navigoOwner === undefined || link.__navigoOwner === self)
+    ) {
+      link.removeEventListener("click", link.navigoHandler);
+      link.hasListenerAttached = false;
+      link.__navigoOwner = undefined;
+      link.navigoHandler = undefined;
+    }
+  }
+
   // public APIs
   function on(
     path: string | Function | Object | RegExp,
@@ -117,6 +157,9 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
     return this;
   }
   function resolve(to?: string, options?: ResolveOptions): false | Match[] {
+    if (destroyed) {
+      return false;
+    }
     if (self.__dirty) {
       self.__waiting.push(() => self.resolve(to, options));
       return;
@@ -125,13 +168,13 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
     }
     to = to ? `${clean(root)}/${clean(to)}` : undefined;
     // console.log("-- resolve --> " + to, self.__dirty);
-    const context: QContext = {
+    const context: QContext = beginLifecycle({
       instance: self,
       to,
       currentLocationPath: to,
       navigateOptions: {},
       resolveOptions: { ...DEFAULT_RESOLVE_OPTIONS, ...options },
-    };
+    });
     Q(
       [
         setLocationPath,
@@ -149,6 +192,9 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
     return context.matches ? context.matches : false;
   }
   function navigate(to: string, navigateOptions?: NavigateOptions): void {
+    if (destroyed) {
+      return;
+    }
     // console.log("-- navigate --> " + to, self.__dirty);
     if (self.__dirty) {
       self.__waiting.push(() => self.navigate(to, navigateOptions));
@@ -157,7 +203,7 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
       self.__dirty = true;
     }
     to = `${clean(root)}/${clean(to)}`;
-    const context: QContext = {
+    const context: QContext = beginLifecycle({
       instance: self,
       to,
       navigateOptions: navigateOptions || {},
@@ -166,7 +212,7 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
           ? navigateOptions.resolveOptions
           : DEFAULT_RESOLVE_OPTIONS,
       currentLocationPath: _checkForAHash(to),
-    };
+    });
     Q(
       [
         checkForDeprecationMethods,
@@ -218,11 +264,26 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
     }
   }
   function destroy() {
+    // Idempotent: the second call finds nothing left to tear down.
     this.routes = routes = [];
     if (isPushStateAvailable) {
       window.removeEventListener("popstate", this.__popstateListener);
     }
-    this.destroyed = destroyed = true;
+
+    // This is the termination boundary of the navigation lifecycle. Every
+    // queue started by this instance stops at its next async boundary, so a
+    // before/leave hook that resolves later cannot reach the handler, write
+    // to the browser history or start the next queued navigation.
+    destroyed = true;
+    this.destroyed = true;
+    lifecycles.forEach((lifecycle) => {
+      lifecycle.cancelled = true;
+    });
+    lifecycles.clear();
+    dropWaiting();
+
+    linkedNodes.forEach(removeLinkListener);
+    linkedNodes = [];
   }
   function notFound(handler, hooks?: RouteHooks) {
     self._notFoundRoute = createRoute(
@@ -234,19 +295,23 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
     return this;
   }
   function updatePageLinks() {
-    if (!isWindowAvailable) return;
+    // A destroyed instance must never bind links again, e.g. when its own
+    // handler called `destroy` and `callHandler` still refreshes the links.
+    if (destroyed || !isWindowAvailable) return self;
     findLinks().forEach((link) => {
       if (
         "false" === link.getAttribute("data-navigo") ||
         "_blank" === link.getAttribute("target")
       ) {
         if (link.hasListenerAttached) {
-          link.removeEventListener("click", link.navigoHandler);
+          removeLinkListener(link);
+          linkedNodes = linkedNodes.filter((node) => node !== link);
         }
         return;
       }
       if (!link.hasListenerAttached) {
         link.hasListenerAttached = true;
+        link.__navigoOwner = self;
         link.navigoHandler = function (e) {
           if (
             (e.ctrlKey || e.metaKey) &&
@@ -269,13 +334,17 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
             link.getAttribute("data-navigo-options")
           );
 
-          if (!destroyed) {
-            e.preventDefault();
-            e.stopPropagation();
-            self.navigate(clean(location), options);
+          // A listener that outlived its instance must not navigate, and must
+          // not swallow the click either.
+          if (destroyed) {
+            return;
           }
+          e.preventDefault();
+          e.stopPropagation();
+          self.navigate(clean(location), options);
         };
         link.addEventListener("click", link.navigoHandler);
+        linkedNodes.push(link);
       }
     });
     return self;
@@ -413,6 +482,10 @@ export default function Navigo(appRoute?: string, options?: RouterOptions) {
     return routes.find((r) => r.handler === nameOrHandler);
   }
   function __markAsClean(context: QContext) {
+    settleLifecycle(context);
+    if (context.instance.destroyed) {
+      return;
+    }
     context.instance.__dirty = false;
     if (context.instance.__waiting.length > 0) {
       context.instance.__waiting.shift()();
