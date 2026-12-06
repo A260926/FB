@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-//go:embed testdata/*/*.html testdata/*/*.tmpl testdata/*/*/*.tmpl
+//go:embed testdata/*/*.html testdata/*/*.tmpl testdata/*/*/*.tmpl testdata/*/*/*/*.tmpl
 var EmbedFixtures embed.FS
 
 func TestEmbedFileSystemTemplateLookup(t *testing.T) {

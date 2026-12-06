@@ -1,0 +1,7 @@
+{{template "head" .}}
+<div class="layout">
+{{yield}}
+<aside>{{block "sidebar" .}}fallback sidebar{{end}}</aside>
+{{template "widget"}}
+</div>
+{{template "foot"}}

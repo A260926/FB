@@ -8,9 +8,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/fsnotify/fsnotify"
@@ -126,6 +123,13 @@ type Options struct {
 	BufferPool GenericBufferPool
 	// Custom JSON Encoder. Defaults to encoding/json.NewEncoder.
 	JSONEncoder func(w io.Writer) JSONEncoder
+	// PageScopes enables page-level template scoping. Each entry names a page
+	// directory (relative to Directory) and its entry template. When set, every
+	// page is compiled into its own template set together with the shared
+	// templates, so pages may reuse block names like "content" or "sidebar"
+	// without overriding each other. When empty, the historical single-tree
+	// compilation behavior is preserved.
+	PageScopes []PageScope
 }
 
 // HTMLOptions is a struct for overriding some rendering Options for specific HTML call.
@@ -152,13 +156,41 @@ type Render struct {
 
 	// Customize Secure with an Options struct.
 	opt             Options
-	templates       *template.Template
+	templateSet     *TemplateSet
 	compiledCharset string
 	hasWatcher      bool
+
+	// compileLock serializes compilations and guards compileErr independently
+	// of lock, so a recompile never swaps in a partially built generation while
+	// other requests are reading the published one.
+	compileLock sync.Mutex
+	compileErr  error
+	// watcher is the currently active development-mode directory watcher. It
+	// is replaced on every successful recompile; the previous watcher is
+	// closed first so watchers never accumulate.
+	watcher *fsnotify.Watcher
+	// closed is set by Close so a late watcher event can never start a new
+	// compile (and a new watcher) after the Render was shut down.
+	closed bool
 }
 
-// New constructs a new Render instance with the supplied options.
+// New constructs a new Render instance with the supplied options. It keeps the
+// historical behavior of not returning an error: when the first template
+// compilation fails, the error is retained and surfaced on the first HTML
+// render instead of panicking. Prefer NewWithError when startup failures need
+// to be handled explicitly.
 func New(options ...Options) *Render {
+	r, _ := NewWithError(options...)
+
+	return r
+}
+
+// NewWithError constructs a new Render instance with the supplied options and
+// returns the error of the first template compilation, if any. A failed first
+// compile leaves the Render without a published generation; HTML calls then
+// return ErrNoTemplatesAvailable (wrapping the compile error) rather than
+// panicking or writing an empty 200 response.
+func NewWithError(options ...Options) (*Render, error) {
 	var o Options
 	if len(options) > 0 {
 		o = options[0]
@@ -167,9 +199,9 @@ func New(options ...Options) *Render {
 	r := Render{opt: o}
 
 	r.prepareOptions()
-	r.CompileTemplates()
+	err := r.CompileTemplates()
 
-	return &r
+	return &r, err
 }
 
 func (r *Render) prepareOptions() {
@@ -235,170 +267,21 @@ func (r *Render) prepareOptions() {
 	}
 }
 
-func (r *Render) CompileTemplates() {
-	if r.opt.Asset == nil || r.opt.AssetNames == nil {
-		r.compileTemplatesFromDir()
-
-		return
-	}
-
-	r.compileTemplatesFromAsset()
-}
-
-func (r *Render) compileTemplatesFromDir() {
-	dir := r.opt.Directory
-	tmpTemplates := template.New(dir)
-
-	if len(r.opt.HTMLTemplateOption) > 0 {
-		tmpTemplates.Option(r.opt.HTMLTemplateOption)
-	}
-
-	tmpTemplates.Delims(r.opt.Delims.Left, r.opt.Delims.Right)
-
-	var watcher *fsnotify.Watcher
-
-	if r.opt.IsDevelopment {
-		var err error
-
-		watcher, err = fsnotify.NewWatcher()
-		if err != nil {
-			log.Printf("Unable to create new watcher for template files. "+
-				"Templates will be recompiled on every render. Error: %v\n", err)
-		}
-	}
-
-	// Walk the supplied directory and compile any files that match our extension list.
-	_ = r.opt.FileSystem.Walk(dir, func(path string, info os.FileInfo, _ error) error {
-		// Fix same-extension-dirs bug: some dir might be named to: "users.tmpl", "local.html".
-		// These dirs should be excluded as they are not valid golang templates, but files under
-		// them should be treat as normal.
-		// If is a dir, return immediately (dir is not a valid golang template).
-		if info != nil && watcher != nil {
-			_ = watcher.Add(path)
-		}
-
-		if info == nil || info.IsDir() {
-			return nil
-		}
-
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-
-		ext := ""
-		if strings.Contains(rel, ".") {
-			ext = filepath.Ext(rel)
-		}
-
-		for _, extension := range r.opt.Extensions {
-			if ext == extension {
-				buf, err := r.opt.FileSystem.ReadFile(path)
-				if err != nil {
-					panic(err)
-				}
-
-				name := (rel[0 : len(rel)-len(ext)])
-				tmpl := tmpTemplates.New(filepath.ToSlash(name))
-
-				// Add our funcmaps.
-				for _, funcs := range r.opt.Funcs {
-					tmpl.Funcs(funcs)
-				}
-
-				// Break out if this parsing fails. We don't want any silent server starts.
-				template.Must(tmpl.Funcs(helperFuncs()).Parse(string(buf)))
-
-				break
-			}
-		}
-
-		return nil
-	})
-
-	r.lock.Lock()
-	defer r.lock.Unlock()
-	r.templates = tmpTemplates
-
-	if r.hasWatcher = watcher != nil; r.hasWatcher {
-		go func() {
-			select {
-			case _, ok := <-watcher.Events:
-				if !ok {
-					return
-				}
-			case _, ok := <-watcher.Errors:
-				if !ok {
-					return
-				}
-			}
-			_ = watcher.Close()
-			r.CompileTemplates()
-		}()
-	}
-}
-
-func (r *Render) compileTemplatesFromAsset() {
-	dir := r.opt.Directory
-	tmpTemplates := template.New(dir)
-
-	if len(r.opt.HTMLTemplateOption) > 0 {
-		tmpTemplates.Option(r.opt.HTMLTemplateOption)
-	}
-
-	tmpTemplates.Delims(r.opt.Delims.Left, r.opt.Delims.Right)
-
-	for _, path := range r.opt.AssetNames() {
-		if !strings.HasPrefix(path, dir) {
-			continue
-		}
-
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			panic(err)
-		}
-
-		ext := ""
-		if strings.Contains(rel, ".") {
-			ext = filepath.Ext(rel) // match the directory walker: only the final extension
-		}
-
-		for _, extension := range r.opt.Extensions {
-			if ext == extension {
-				buf, err := r.opt.Asset(path)
-				if err != nil {
-					panic(err)
-				}
-
-				name := (rel[0 : len(rel)-len(ext)])
-				tmpl := tmpTemplates.New(filepath.ToSlash(name))
-
-				// Add our funcmaps.
-				for _, funcs := range r.opt.Funcs {
-					tmpl.Funcs(funcs)
-				}
-
-				// Break out if this parsing fails. We don't want any silent server starts.
-				template.Must(tmpl.Funcs(helperFuncs()).Parse(string(buf)))
-
-				break
-			}
-		}
-	}
-
-	r.lock.Lock()
-	defer r.lock.Unlock()
-	r.templates = tmpTemplates
-}
-
 // TemplateLookup is a wrapper around template.Lookup and returns
 // the template with the given name that is associated with t, or nil
-// if there is no such template.
+// if there is no such template. In page-scope mode local templates resolve
+// inside their page's own tree.
 func (r *Render) TemplateLookup(t string) *template.Template {
-	r.lock.RLock()
-	defer r.lock.RUnlock()
+	set := r.currentTemplateSet()
+	if set == nil {
+		return nil
+	}
 
-	return r.templates.Lookup(t)
+	if found := set.Lookup(t); found != nil {
+		return found.Lookup(t)
+	}
+
+	return nil
 }
 
 func (r *Render) execute(templates *template.Template, name string, binding interface{}) (*bytes.Buffer, error) {
@@ -513,18 +396,44 @@ func (r *Render) Data(w io.Writer, status int, v []byte, opts ...CallOptions) er
 	return r.Render(w, d, v)
 }
 
-// HTML builds up the response from the specified template and bindings.
-func (r *Render) HTML(w io.Writer, status int, name string, binding interface{}, htmlOpt ...HTMLOptions) error {
-	// If we are in development mode, recompile the templates on every HTML request.
-	r.lock.RLock() // rlock here because we're reading the hasWatcher
-	if r.opt.IsDevelopment && !r.hasWatcher {
-		r.lock.RUnlock() // runlock here because CompileTemplates will lock
-		r.CompileTemplates()
-		r.lock.RLock()
+// renderError writes err as an HTTP 500 unless automatic error rendering is
+// disabled, then returns err so callers keep the historical error contract.
+func (r *Render) renderError(w io.Writer, err error) error {
+	if hw, ok := w.(http.ResponseWriter); ok && !r.opt.DisableHTTPErrorRendering {
+		http.Error(hw, err.Error(), http.StatusInternalServerError)
 	}
 
-	templates := r.templates
-	r.lock.RUnlock()
+	return err
+}
+
+// HTML builds up the response from the specified template and bindings. It
+// always renders against one fully compiled generation: in development mode a
+// failed recompile leaves the previous generation in service, and when no
+// generation has ever been compiled an error is returned instead of panicking
+// or writing an empty response.
+func (r *Render) HTML(w io.Writer, status int, name string, binding interface{}, htmlOpt ...HTMLOptions) error {
+	// In development mode recompile per request when no watcher is available;
+	// a failed compile is kept on r.compileErr and the previous generation
+	// stays published.
+	if r.opt.IsDevelopment {
+		r.ensureDevelopmentGeneration()
+	}
+
+	set := r.currentTemplateSet()
+	if set == nil {
+		err := ErrNoTemplatesAvailable
+		if compileErr := r.CompileError(); compileErr != nil {
+			err = fmt.Errorf("%w: %v", ErrNoTemplatesAvailable, compileErr)
+		}
+
+		return r.renderError(w, err)
+	}
+
+	templates := set.Lookup(name)
+	if templates == nil {
+		// Preserve the historical html/template wording for undefined names.
+		return r.renderError(w, undefinedTemplateError(name))
+	}
 
 	opt := r.prepareHTMLOptions(htmlOpt)
 	if tpl := templates.Lookup(name); tpl != nil {

@@ -260,6 +260,93 @@ By default, the template is not required to define all partials referenced in th
 layout. If you want an error to be returned when a template does not define a
 partial, set `Options.RequirePartials = true`.
 
+### Page Scopes
+
+When several pages share one layout, each page often wants to define its own
+`content` and `sidebar` blocks using the same names. In a single template tree
+those names collide and the last parsed definition silently overrides the
+others. Setting `Options.PageScopes` compiles every page into its own template
+tree together with the shared templates, so same-named blocks in different
+pages never override each other. Templates outside every scope directory are
+treated as shared (layouts and shared partials); only templates inside a scope
+directory are local to that page.
+
+~~~
+templates/
+  |__ layout.tmpl              # shared layout, e.g. {{ block "sidebar" . }}...{{ end }} {{ yield }}
+  |__ partials/                # shared partials, available to every page
+  |__ pages/
+       |__ home/
+       |     |__ index.tmpl    # {{ define "content" }}...{{ end }}
+       |     |__ widget.tmpl   # page-local partial
+       |__ about/
+             |__ index.tmpl    # its own {{ define "content" }}...{{ end }}
+             |__ widget.tmpl
+~~~
+
+~~~ go
+r, err := render.NewWithError(render.Options{
+    Directory: "templates",
+    Layout:    "layout",
+    PageScopes: []render.PageScope{
+        {RelativePath: "pages/home", Entry: "index"},
+        {RelativePath: "pages/about", Entry: "index"},
+    },
+})
+// ...
+_ = r.HTML(w, http.StatusOK, "pages/home/index", data)
+_ = r.HTML(w, http.StatusOK, "pages/about/index", data)
+~~~
+
+`RelativePath` is the page directory relative to `Directory` and `Entry` is the
+entry template name relative to that directory (without extension). The entry
+is rendered using the joined name (`pages/home/index`). The same relative
+naming rules apply to directories, embedded filesystems (`EmbedFileSystem` /
+`render.FS`) and `Asset` callbacks.
+
+In scoped mode a compilation fails with a readable `ErrTemplateCompile` error
+when:
+
+- a template has a syntax error,
+- two files inside the same scope (or the shared set) define the same name,
+- a configured entry template does not exist,
+- or the configured `Layout` is missing.
+
+When `PageScopes` is empty, Render keeps its historical single-tree behavior,
+including last-write-wins for duplicate definitions.
+
+### Atomic Recompilation and Compile Errors
+
+`CompileTemplates` always builds a complete new generation of templates before
+publishing it. A failed compile leaves the previously published generation
+untouched, so requests can never observe a partially compiled set (for example
+a new layout mixed with an old partial). In development mode (`IsDevelopment`)
+the same atomic swap is used by the filesystem watcher and the per-request
+recompile fallback.
+
+- `NewWithError` returns the error of the first compilation. If the very first
+  compile fails (no usable generation exists), `HTML` returns
+  `ErrNoTemplatesAvailable` wrapping the compile error instead of panicking or
+  writing an empty response. `New` keeps the legacy no-error constructor
+  signature and retains the failure for the first `HTML` call.
+- `CompileError` returns the most recent failed compilation error, or nil when
+  the last compilation succeeded.
+- `Close` stops the development-mode watcher.
+
+~~~ go
+r, err := render.NewWithError(render.Options{Directory: "templates"})
+if err != nil {
+    // Handle the startup failure explicitly.
+    log.Fatal(err)
+}
+
+// After a hot reload attempt fails, the previous generation keeps serving
+// requests and the failure remains inspectable.
+if compileErr := r.CompileError(); compileErr != nil {
+    log.Printf("using previous template generation: %v", compileErr)
+}
+~~~
+
 ### Character Encodings
 Render will automatically set the proper Content-Type header based on which function you call. See below for an example of what the default settings would output (note that UTF-8 is the default, and binary data does not output the charset):
 ~~~ go
