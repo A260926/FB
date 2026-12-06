@@ -19,6 +19,11 @@ func (rt *router) add(p Pattern, h http.Handler) {
 	*rt = append(*rt, route{p, h})
 }
 
+// routesInOrder returns every registered route in original registration order.
+func (rt *router) routesInOrder() []route {
+	return *rt
+}
+
 func (rt *router) route(r *http.Request) *http.Request {
 	for _, route := range *rt {
 		if r2 := route.Match(r); r2 != nil {

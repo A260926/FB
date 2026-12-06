@@ -25,6 +25,12 @@ type Mux struct {
 	middleware []func(http.Handler) http.Handler
 	router     router
 	root       bool
+
+	// automaticMethods toggles the automatic OPTIONS and 405 responses
+	// implemented by method_probe.go. It is configured at boot (typically on
+	// the root Mux returned by NewMux) and defaults to false, which preserves
+	// Goji's historical routing behavior exactly.
+	automaticMethods bool
 }
 
 /*
@@ -70,6 +76,16 @@ func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx = context.WithValue(ctx, internal.Path, r.URL.EscapedPath())
 		r = r.WithContext(ctx)
 	}
+
+	// When automatic method responses are enabled at the entry Mux, the
+	// read-only method probe decides whether the request's own method reaches
+	// a real route. Requests that do reach one fall through to the ordinary
+	// routing and middleware pipeline below; the probe itself never runs
+	// middleware or handlers.
+	if m.automaticMethods && m.respondAutomaticMethods(w, r) {
+		return
+	}
+
 	r = m.router.route(r)
 	m.handler.ServeHTTP(w, r)
 }

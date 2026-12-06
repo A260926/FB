@@ -63,6 +63,14 @@ func (rt *router) add(p Pattern, h http.Handler) {
 	}
 }
 
+// routesInOrder returns every registered route in original registration
+// order. The trie only uses the route indices for prefix pruning; the probe
+// in method_probe.go walks this slice directly so that both router
+// implementations produce identical method discovery results.
+func (rt *router) routesInOrder() []route {
+	return rt.routes
+}
+
 func (rt *router) route(r *http.Request) *http.Request {
 	tn := &rt.wildcard
 	if tn2, ok := rt.methods[r.Method]; ok {
