@@ -994,11 +994,11 @@ example.passedElement.element.addEventListener(
 
 ### change
 
-**Payload:** `value: string`
+**Payload:** `value: string` for a single add/remove; `value: string[]` (the complete resulting selection in rendered order) for the aggregated event emitted by [`replaceSelection`](#replaceselectionvalues-string-this)
 
 **Input types affected:** `text`, `select-one`, `select-multiple`
 
-**Usage:** Triggered each time an item is added/removed **by a user**.
+**Usage:** Triggered each time an item is added/removed **by a user**, and exactly once after a successful `replaceSelection` batch (after the per-item `addItem`/`removeItem` events).
 
 ### search
 
@@ -1268,6 +1268,68 @@ const example = new Choices(element, {
 });
 
 example.setChoiceByValue('Two'); // Choice with value of 'Two' has now been selected.
+```
+
+### replaceSelection(values: string[]): this;
+
+**Input types affected:** `text`, `select-multiple` (also `select-one` / `singleModeForMultiSelect` with a single value)
+
+**Usage:** Atomically replace the whole selection with an ordered set of **existing choice values**. Use this when a multi-select has a group of associated choices that must be swapped together (for example a "saved filter" or a bulk edit): the request is validated in full and committed in one batch, instead of removing items one by one and adding the new ones afterwards.
+
+Each entry is matched against a choice currently in the store with the configured [`valueComparer`](#valuecomparer) — the same comparison used by `setChoiceByValue`. Choices hidden by an active search filter and choices nested inside option groups are matched as well.
+
+**Validation and atomicity.** The whole request is validated before any state is changed. On failure a `ReplaceSelectionError` is thrown (exported from the package entry point, with a `code` of `invalid-values`, `choice-not-found`, `choice-disabled`, `duplicate-value` or `max-item-count` and a `value` when applicable), and the instance is left exactly as it was before the call: the search text input value, search results, highlight position, the backing native `<select>` and the visible selected items are all unchanged, and no `removeItem`/`addItem`/`change` event is fired. In particular, a removal is never emitted before a later addition is found to be invalid.
+
+The checks are:
+
+- `values` must be an array;
+- every value must match an existing choice via `valueComparer`;
+- the matched choice must not be disabled (a disabled group disables every choice it contains);
+- entries must be unique under `valueComparer` (and must not resolve to the same choice) — duplicates are rejected even when `duplicateItemsAllowed` is `true`;
+- the number of entries must not exceed `maxItemCount` (`select-one` and `singleModeForMultiSelect` are capped at one).
+
+Passing an empty array clears the selection.
+
+**Ordering and identity.** Already-selected items that are still requested keep their stable identity (the same internal choice/item object and DOM node) and their current order. Values that are not selected yet are added in the order they appear in the request and appended at the end. Selected items absent from the request are removed.
+
+**Events.** Every removed item emits exactly one `removeItem` event (in current item order), every newly added choice emits one `addItem` event (in request order), and then a single aggregated `change` event is dispatched with `event.detail.value` set to the complete resulting value array in rendered order. The events are emitted after the batch transaction and its render have completed, so an event handler that calls `setChoices` or `replaceSelection` again runs against the fully committed new state; the outer call performs no further render that could overwrite the inner operation's result.
+
+The original item-by-item methods (`setValue`, `setChoiceByValue`, `removeActiveItemsByValue`, `removeActiveItems`, `removeHighlightedItems`, …) keep their existing behaviour and per-item event granularity.
+
+**Example:**
+
+```js
+const choices = new Choices(element, {
+  maxItemCount: 5,
+  choices: [
+    { label: 'UK', choices: [
+      { value: 'London', label: 'London', selected: true },
+      { value: 'Manchester', label: 'Manchester' },
+    ]},
+    { label: 'FR', choices: [
+      { value: 'Paris', label: 'Paris' },
+      { value: 'Lyon', label: 'Lyon', disabled: true },
+    ]},
+    { value: 'Tokyo', label: 'Tokyo' },
+  ],
+});
+
+// Keep 'London' (stable identity/order), drop nothing else selected, append
+// 'Paris' and 'Tokyo' in request order.
+choices.replaceSelection(['London', 'Paris', 'Tokyo']);
+
+// Atomic failure: 'Lyon' is disabled, so nothing is removed or added and no
+// removeItem event is fired.
+try {
+  choices.replaceSelection(['London', 'Lyon']);
+} catch (error) {
+  if (error.code === 'choice-disabled') {
+    console.warn(`Cannot select disabled choice: ${error.value}`);
+  }
+}
+
+// Reset to the initial (or any other) set in one call.
+choices.replaceSelection([]);
 ```
 
 ### clearStore();

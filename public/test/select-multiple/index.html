@@ -1336,6 +1336,172 @@
             });
           </script>
         </div>
+
+        <div data-test-hook="replace-selection">
+          <h3>replaceSelection: atomic group replacement (groups, placeholder, dynamic disabled)</h3>
+          <form id="replace-selection-form">
+            <label for="choices-replace-selection"
+              >Bulk-replace the whole selection with one call</label
+            >
+            <select
+              class="form-control"
+              name="choices-replace-selection"
+              id="choices-replace-selection"
+              multiple
+            >
+              <option value="">Choose a city…</option>
+              <optgroup label="UK">
+                <option value="London" selected>London</option>
+                <option value="Manchester">Manchester</option>
+                <option value="Liverpool">Liverpool</option>
+              </optgroup>
+              <optgroup label="FR">
+                <option value="Paris" selected>Paris</option>
+                <option value="Lyon">Lyon</option>
+                <option value="Marseille" disabled>Marseille</option>
+              </optgroup>
+              <optgroup label="DE">
+                <option value="Munich">Munich</option>
+                <option value="Berlin" disabled>Berlin</option>
+              </optgroup>
+              <option value="Tokyo">Tokyo</option>
+            </select>
+
+            <p class="replace-selection-controls">
+              <button type="button" class="push-bottom" data-replace="preset">
+                Replace: London + Paris + Tokyo
+              </button>
+              <button type="button" class="push-bottom" data-replace="reorder">
+                Replace (reordered): Tokyo, London, Manchester
+              </button>
+              <button type="button" class="push-bottom" data-replace="clear">
+                Clear selection
+              </button>
+              <button type="button" class="push-bottom" data-replace="invalid-disabled">
+                Invalid: includes disabled Marseille
+              </button>
+              <button type="button" class="push-bottom" data-replace="invalid-duplicate">
+                Invalid: duplicate London
+              </button>
+              <button type="button" class="push-bottom" data-replace="invalid-limit">
+                Invalid: exceeds maxItemCount (4)
+              </button>
+              <button type="button" class="push-bottom" data-toggle-disabled="Munich">
+                Disable Munich
+              </button>
+              <button type="reset" class="push-bottom">Reset form</button>
+            </p>
+
+            <p
+              role="status"
+              data-test-hook="replace-selection-status"
+              class="replace-selection-status"
+              style="font-weight: bold; min-height: 1.2em;"
+            >
+              Ready — initial selection is London + Paris.
+            </p>
+            <pre
+              data-test-hook="replace-selection-log"
+              class="replace-selection-log"
+              style="max-height: 160px; overflow: auto; background: #f5f5f5; padding: 8px; font-size: 12px;"
+            ></pre>
+          </form>
+          <script>
+            document.addEventListener('DOMContentLoaded', function() {
+              const root = document.querySelector('[data-test-hook="replace-selection"]');
+              const select = root.querySelector('#choices-replace-selection');
+              const status = root.querySelector('[data-test-hook="replace-selection-status"]');
+              const logEl = root.querySelector('[data-test-hook="replace-selection-log"]');
+              const eventLog = [];
+
+              const appendLog = (line) => {
+                eventLog.push(line);
+                logEl.textContent = eventLog.slice(-16).join('\n');
+              };
+
+              const choices = new Choices(select, {
+                allowHTML: false,
+                removeItemButton: true,
+                maxItemCount: 4,
+                shouldSort: false,
+              });
+
+              // Exposed for automated regression tests / manual debugging.
+              window.replaceSelectionChoices = choices;
+              window.replaceSelectionEventLog = eventLog;
+
+              ['addItem', 'removeItem', 'change'].forEach((type) => {
+                select.addEventListener(type, (event) => {
+                  const detail = event.detail;
+                  let payload = '';
+                  if (detail && typeof detail === 'object' && 'value' in detail) {
+                    payload = JSON.stringify(detail.value);
+                  } else if (detail && typeof detail === 'object' && 'id' in detail) {
+                    payload = String(detail.value);
+                  }
+                  appendLog(`${type} ${payload}`);
+                });
+              });
+
+              const runReplace = (values, label) => {
+                try {
+                  choices.replaceSelection(values);
+                  status.textContent = `OK (${label}) → ${JSON.stringify(choices.getValue(true))}`;
+                  status.style.color = '#005F75';
+                  appendLog(`replaceSelection OK [${values.join(', ')}]`);
+                } catch (error) {
+                  status.textContent = `Rejected [${error.code}]: ${error.message}`;
+                  status.style.color = '#d33141';
+                  appendLog(`replaceSelection REJECTED ${error.code}`);
+                }
+              };
+
+              root.querySelectorAll('[data-replace]').forEach((button) => {
+                button.addEventListener('click', () => {
+                  switch (button.dataset.replace) {
+                    case 'preset':
+                      runReplace(['London', 'Paris', 'Tokyo'], 'London, Paris, Tokyo');
+                      break;
+                    case 'reorder':
+                      runReplace(['Tokyo', 'London', 'Manchester'], 'reordered');
+                      break;
+                    case 'clear':
+                      runReplace([], 'empty');
+                      break;
+                    case 'invalid-disabled':
+                      runReplace(['London', 'Marseille'], 'disabled choice');
+                      break;
+                    case 'invalid-duplicate':
+                      runReplace(['London', 'London'], 'duplicate value');
+                      break;
+                    case 'invalid-limit':
+                      runReplace(
+                        ['London', 'Manchester', 'Liverpool', 'Paris', 'Lyon', 'Tokyo'],
+                        'over maxItemCount',
+                      );
+                      break;
+                    default:
+                      break;
+                  }
+                });
+              });
+
+              const toggleDisabledButton = root.querySelector('[data-toggle-disabled]');
+              toggleDisabledButton.addEventListener('click', () => {
+                const value = toggleDisabledButton.dataset.toggleDisabled;
+                const option = select.querySelector(`option[value="${value}"]`);
+                option.disabled = !option.disabled;
+                // Rebuild choices from the backing <select> so the disabled
+                // state (and group propagation) is picked up.
+                choices.refresh();
+                toggleDisabledButton.textContent = option.disabled
+                  ? `Enable ${value}`
+                  : `Disable ${value}`;
+                appendLog(`toggle ${value} disabled=${option.disabled}`);
+              });
+            });
+          </script>
+        </div>
       </div>
     </div>
   </body>

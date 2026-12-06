@@ -96,6 +96,28 @@ var PassedElementTypes = {
     SelectMultiple: 'select-multiple',
 };
 
+/**
+ * Thrown by {@link Choices.replaceSelection} when the requested replacement
+ * cannot be validated or committed atomically.
+ *
+ * The {@link code} discriminates the reason and {@link value} carries the
+ * offending request value when one is available.
+ */
+var ReplaceSelectionError = /** @class */ (function (_super) {
+    __extends(ReplaceSelectionError, _super);
+    function ReplaceSelectionError(code, message, value) {
+        var _this = _super.call(this, message) || this;
+        _this.name = 'ReplaceSelectionError';
+        _this.code = code;
+        _this.value = value;
+        // Ensure `instanceof ReplaceSelectionError` works when the bundle is
+        // transpiled to ES5 (the built bundles target older browsers).
+        Object.setPrototypeOf(_this, ReplaceSelectionError.prototype);
+        return _this;
+    }
+    return ReplaceSelectionError;
+}(Error));
+
 var addChoice = function (choice) { return ({
     type: ActionType.ADD_CHOICE,
     choice: choice,
@@ -2183,6 +2205,141 @@ var Choices = /** @class */ (function () {
         return this;
     };
     /**
+     * Atomically replace the whole selection with an ordered set of **existing
+     * choice values**. Unlike calling `removeActiveItemsByValue`/`removeItem` and
+     * `setChoiceByValue` one by one, the request is validated in full before any
+     * state is touched and committed as a single batch.
+     *
+     * **Matching:** every entry is resolved against a choice currently in the
+     * store using the configured `valueComparer` — the same comparison used by
+     * {@link Choices.setChoiceByValue}. Choices hidden by an active search
+     * filter and choices nested inside groups are matched as well.
+     *
+     * **Validation (any failure throws {@link ReplaceSelectionError} and leaves
+     * the instance completely untouched — no `removeItem`/`addItem`/`change`
+     * events, and the text input value, search results, highlight position,
+     * backing native select and rendered items all remain as before the call):**
+     * - a non-array argument;
+     * - a value that does not match an existing choice (`choice-not-found`);
+     * - a matched choice that is disabled, including choices disabled by a
+     *   disabled group (`choice-disabled`);
+     * - duplicate entries judged by `valueComparer`, or entries resolving to the
+     *   same choice (`duplicate-value`);
+     * - more entries than `maxItemCount` (`max-item-count`); select-one and
+     *   `singleModeForMultiSelect` are capped at one.
+     *
+     * Passing an empty array clears the current selection.
+     *
+     * **Commit order:** items already selected and still requested keep their
+     * stable identity (same choice/item object and DOM node) and their original
+     * order. Requested values that are not selected yet are added in input order
+     * and appended at the end. Selected items not present in the request are
+     * removed.
+     *
+     * **Events:** each removed item emits exactly one `removeItem` event (in
+     * current item order), each added choice emits one `addItem` event (in input
+     * order), and then a single aggregated `change` event is emitted whose
+     * `detail.value` is the complete resulting value array in rendered order.
+     * Events are dispatched after the batch transaction and its render have
+     * completed, so an event handler that calls `setChoices` or `replaceSelection`
+     * again runs against the fully committed new state; the outer call performs
+     * no further render that could overwrite the inner operation's result.
+     *
+     * The original item-by-item methods (`setValue`, `setChoiceByValue`,
+     * `removeActiveItems*`, `removeHighlightedItems`, …) keep their existing
+     * behaviour and event granularity.
+     *
+     * **Input types affected:** `text`, `select-multiple` (and `select-one` /
+     * `singleModeForMultiSelect` with a single value).
+     *
+     * @example
+     * ```js
+     * const choices = new Choices(element, { maxItemCount: 5 });
+     *
+     * // Keep 'London' (stable identity/order), remove 'Paris', append 'Tokyo'.
+     * choices.replaceSelection(['London', 'Tokyo']);
+     *
+     * // Atomic failure: nothing changes and no removeItem event is fired.
+     * try {
+     *   choices.replaceSelection(['London', 'Disabled City']);
+     * } catch (err) {
+     *   console.error(err.code, err.message);
+     * }
+     * ```
+     */
+    Choices.prototype.replaceSelection = function (values) {
+        var _this = this;
+        if (!this.initialisedOK) {
+            this._warnChoicesInitFailed('replaceSelection');
+            return this;
+        }
+        if (!Array.isArray(values)) {
+            throw new ReplaceSelectionError('invalid-values', 'replaceSelection expects an array of existing choice values');
+        }
+        var config = this.config;
+        // Resolve and validate the whole request against the live choice store.
+        // This phase is intentionally side-effect free: no store dispatch, no
+        // events and no DOM/search mutation happen until every value is valid.
+        var targets = [];
+        var targetIds = new Set();
+        var requestedValues = [];
+        values.forEach(function (value) {
+            var isDuplicateRequest = requestedValues.some(function (existing) { return config.valueComparer(existing, value); });
+            if (isDuplicateRequest) {
+                throw new ReplaceSelectionError('duplicate-value', "replaceSelection received duplicate value \"".concat(String(value), "\""), String(value));
+            }
+            requestedValues.push(value);
+            var choice = _this._store.choices.find(function (candidate) { return config.valueComparer(candidate.value, value); });
+            if (!choice) {
+                throw new ReplaceSelectionError('choice-not-found', "replaceSelection could not find an existing choice with value \"".concat(String(value), "\""), String(value));
+            }
+            if (choice.disabled) {
+                throw new ReplaceSelectionError('choice-disabled', "replaceSelection cannot select disabled choice \"".concat(String(choice.value), "\""), String(choice.value));
+            }
+            if (targetIds.has(choice.id)) {
+                throw new ReplaceSelectionError('duplicate-value', "replaceSelection values resolve to the same choice (id ".concat(choice.id, ")"), String(value));
+            }
+            targets.push(choice);
+            targetIds.add(choice.id);
+        });
+        var effectiveMaxItemCount = this._isSelectOneElement || config.singleModeForMultiSelect ? 1 : config.maxItemCount;
+        if (effectiveMaxItemCount > 0 && targets.length > effectiveMaxItemCount) {
+            throw new ReplaceSelectionError('max-item-count', "replaceSelection accepts at most ".concat(effectiveMaxItemCount, " values but received ").concat(targets.length));
+        }
+        // Build the diff against the committed selection. Kept items are left
+        // untouched so their object/DOM identity and order are preserved.
+        var currentItems = this._store.items;
+        var removedItems = [];
+        currentItems.forEach(function (item) {
+            if (!targetIds.has(item.id)) {
+                removedItems.push(item);
+            }
+        });
+        var addedChoices = targets.filter(function (choice) { return !currentItems.some(function (item) { return item.id === choice.id; }); });
+        // One transaction commits the whole replacement; the store renders once
+        // when the transaction closes.
+        this._store.withTxn(function () {
+            removedItems.forEach(function (item) {
+                _this._removeItemFromStore(item);
+            });
+            addedChoices.forEach(function (choice) {
+                _this._store.dispatch(addItem(choice));
+            });
+        });
+        // Events are emitted after commit/render. A handler re-entering the API
+        // therefore observes the new state as committed and there is no outer
+        // render left that could overwrite the inner operation's result.
+        removedItems.forEach(function (item) {
+            _this.passedElement.triggerEvent(EventType.removeItem, getChoiceForOutput(item));
+        });
+        addedChoices.forEach(function (choice) {
+            _this.passedElement.triggerEvent(EventType.addItem, getChoiceForOutput(choice));
+        });
+        // One aggregated change for the complete replacement.
+        this._triggerChange(this.getValue(true));
+        return this;
+    };
+    /**
      * Set choices of select input via an array of objects (or function that returns array of object or promise of it),
      * a value field name and a label field name.
      * This behaves the same as passing items via the choices option but can be called after initialising Choices.
@@ -3503,12 +3660,21 @@ var Choices = /** @class */ (function () {
         if (!item.id) {
             return;
         }
+        this._removeItemFromStore(item);
+        this.passedElement.triggerEvent(EventType.removeItem, getChoiceForOutput(item));
+    };
+    /**
+     * Applies the removal of an item to the store (and its backing option/DOM
+     * bookkeeping via the items reducer) without emitting the `removeItem` event.
+     * Used by {@link Choices.replaceSelection}, which emits every removal event
+     * once after the whole batch has been committed.
+     */
+    Choices.prototype._removeItemFromStore = function (item) {
         this._store.dispatch(removeItem$1(item));
         var notice = this._notice;
         if (notice && notice.type === NoticeTypes.noChoices) {
             this._clearNotice();
         }
-        this.passedElement.triggerEvent(EventType.removeItem, getChoiceForOutput(item));
     };
     Choices.prototype._addChoice = function (choice, withEvents, userTriggered) {
         if (withEvents === void 0) { withEvents = true; }

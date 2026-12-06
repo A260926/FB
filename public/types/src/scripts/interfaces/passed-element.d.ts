@@ -47,14 +47,20 @@ export interface EventMap {
         choice: InputChoice;
     }>;
     /**
-     * Triggered each time an item is added/removed **by a user**.
+     * Triggered each time an item is added/removed **by a user**, and exactly
+     * once after a successful {@link Choices.replaceSelection} batch.
+     *
+     * For a single add/remove the detail `value` is the affected value (string).
+     * For the aggregated `replaceSelection` change the detail `value` is the
+     * complete resulting selection as an array in rendered item order (kept
+     * items keep their original order, newly added items follow the input order).
      *
      * **Input types affected:** text, select-one, select-multiple
      *
      * Arguments: value
      */
     change: CustomEvent<{
-        value: string;
+        value: string | string[];
     }>;
     /**
      * Triggered when a user types into an input to search choices. When a search is ended, a search event with an empty value with no resultCount is triggered.
