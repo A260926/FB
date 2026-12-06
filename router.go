@@ -335,6 +335,98 @@ func (r *Router) Handle(method, path string, handle Handle) {
 	}
 }
 
+// HandleConstrained registers a request handle for the given method and path,
+// enabling wildcard coexistence: a parameter segment may share its level with
+// fixed segments and with other, differently constrained parameters.
+//
+// The constraints map is keyed by the wildcard name (without the leading ':'
+// or '*'). A missing or nil entry means the parameter matches any non-empty
+// single segment. A present predicate must return true for the concrete
+// segment before that branch is selected; the predicate is plain Go code, so
+// no regex syntax is embedded in the path.
+//
+// At every segment the router tries, in order:
+//  1. the fixed branch (e.g. "/files/new");
+//  2. the constrained parameter branches, in registration order;
+//  3. the unconstrained parameter;
+//  4. a catch-all parameter, if present.
+//
+// When a candidate cannot complete the whole path, the router backtracks to
+// the next candidate at the same segment and discards the parameters the
+// failed candidate collected. The original Handle method and its conflict
+// rules are unchanged; coexistence is only enabled through this method.
+func (r *Router) HandleConstrained(method, path string, handle Handle, constraints map[string]ParamConstraint) {
+	if method == "" {
+		panic("method must not be empty")
+	}
+	if len(path) < 1 || path[0] != '/' {
+		panic("path must begin with '/' in path '" + path + "'")
+	}
+	if handle == nil {
+		panic("handle must not be nil")
+	}
+
+	// Every constraint must belong to a wildcard of the registered path.
+	for name := range constraints {
+		if !hasWildcardName(path, name) {
+			panic("constraint for unknown parameter ':" + name + "' in path '" + path + "'")
+		}
+	}
+
+	varsCount := uint16(0)
+	if r.SaveMatchedRoutePath {
+		varsCount++
+		handle = r.saveMatchedRoutePath(path, handle)
+	}
+
+	if r.trees == nil {
+		r.trees = make(map[string]*node)
+	}
+
+	root := r.trees[method]
+	if root == nil {
+		root = new(node)
+		r.trees[method] = root
+
+		r.globalAllowed = r.allowed("*", "")
+	}
+
+	root.addRouteConstrained(path, handle, constraints)
+
+	// Update maxParams
+	if paramsCount := countParams(path); paramsCount+varsCount > r.maxParams {
+		r.maxParams = paramsCount + varsCount
+	}
+
+	// Lazy-init paramsPool alloc func
+	if r.paramsPool.New == nil && r.maxParams > 0 {
+		r.paramsPool.New = func() interface{} {
+			ps := make(Params, 0, r.maxParams)
+			return &ps
+		}
+	}
+}
+
+// hasWildcardName reports whether path contains a ':' or '*' wildcard named
+// name.
+func hasWildcardName(path, name string) bool {
+	for i := 0; i < len(path); i++ {
+		if path[i] != ':' && path[i] != '*' {
+			continue
+		}
+		start := i + 1
+		end := start
+		for end < len(path) && path[end] != '/' {
+			end++
+		}
+		if path[start:end] == name {
+			return true
+		}
+		i = end
+	}
+	return false
+}
+
 // Handler is an adapter which allows the usage of an http.Handler as a
 // request handle.
 // The Params are available in the request context under ParamsKey.

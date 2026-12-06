@@ -93,6 +93,58 @@ Pattern: /src/*filepath
  /src/subdir/somefile.go   match
 ```
 
+### Coexisting static and constrained parameters
+
+The standard registration rules forbid a parameter and a static segment at the
+same level (e.g. `/files/new` next to `/files/:id`). `HandleConstrained`
+opts into a coexistence mode where that is allowed. Each parameter may carry a
+plain Go predicate (`ParamConstraint`) that decides whether a concrete segment
+is accepted; no regex syntax is embedded in the path.
+
+At every segment the router tries, in order:
+
+1. the fixed branch;
+2. the constrained parameter branches, in registration order;
+3. the unconstrained parameter;
+4. a catch-all, if present.
+
+When a branch cannot complete the whole path, the router backtracks to the next
+candidate at the same segment and discards the parameters the failed branch
+collected. `Lookup`, `ServeHTTP`, trailing-slash redirects, case correction and
+the automatic OPTIONS/405 handling all use this matching, so a method whose
+constraint rejects the segment is never listed in the `Allow` header. The
+original `Handle` method and its conflict rules are unchanged; coexistence is
+only enabled through `HandleConstrained`.
+
+```go
+isPositiveInt := func(s string) bool {
+    if s == "" {
+        return false
+    }
+    for _, r := range s {
+        if r < '0' || r > '9' {
+            return false
+        }
+    }
+    return true
+}
+
+// /files/new is a fixed entry, /files/:id only takes decimal ids and
+// /files/:slug accepts any other non-empty single segment.
+router.HandleConstrained(http.MethodGet, "/files/new", newHandler, nil)
+router.HandleConstrained(http.MethodGet, "/files/:id", idHandler,
+    map[string]httprouter.ParamConstraint{"id": isPositiveInt})
+router.HandleConstrained(http.MethodGet, "/files/:slug", slugHandler, nil)
+router.HandleConstrained(http.MethodGet, "/files/:slug/history", historyHandler, nil)
+```
+
+```
+ /files/new            -> newHandler        (fixed branch wins)
+ /files/123            -> idHandler         id=123
+ /files/report         -> slugHandler       slug=report
+ /files/new/history    -> historyHandler    slug=new  (fixed branch backtracks)
+```
+
 ## How does it work?
 
 The router relies on a tree structure which makes heavy use of *common prefixes*, it is basically a *compact* [*prefix tree*](https://en.wikipedia.org/wiki/Trie) (or just [*Radix tree*](https://en.wikipedia.org/wiki/Radix_tree)). Nodes with a common prefix also share a common parent. Here is a short example what the routing tree for the `GET` request method could look like:
