@@ -70,6 +70,12 @@ export abstract class LayoutManager extends EventEmitter {
     private _groundItem: GroundItem | undefined = undefined;
     /** @internal */
     private _openPopouts: BrowserPopout[] = [];
+    /**
+     * Stable 'closed' subscription per popout so ownership adoption can move the
+     * reconcile notification from the old owner layout to the new one.
+     * @internal
+     */
+    private _popoutClosedHandlers = new Map<BrowserPopout, () => void>();
     /** @internal */
     private _dropTargetIndicator: DropTargetIndicator | null = null;
     /** @internal */
@@ -913,7 +919,9 @@ export abstract class LayoutManager extends EventEmitter {
         const browserPopout = new BrowserPopout(config, initialWindow, this);
 
         browserPopout.on('initialised', () => this.emit('windowOpened', browserPopout));
-        browserPopout.on('closed', () => this.reconcilePopoutWindows());
+        const closedHandler = (): void => this.reconcilePopoutWindows();
+        this._popoutClosedHandlers.set(browserPopout, closedHandler);
+        browserPopout.on('closed', closedHandler);
 
         this._openPopouts.push(browserPopout);
 
@@ -940,6 +948,131 @@ export abstract class LayoutManager extends EventEmitter {
         if (this._windowBeforeUnloadListening) {
             globalThis.removeEventListener('beforeunload', this._windowBeforeUnloadListener);
             this._windowBeforeUnloadListening = false;
+        }
+    }
+
+    /**
+     * Takes over the still-open direct child popouts of a sub-window layout
+     * that is being docked into this layout (the sub-window's own popIn flow).
+     *
+     * The {@link BrowserPopout} instances are transferred as-is: their native
+     * windows, Golden Layout instances, active component objects and edit state
+     * are preserved (no close-and-reopen). Only the ownership records, the
+     * deferred 'closed' reconciliation subscription and the EventHub parent
+     * link (`window.opener`) are moved to this receiving layout.
+     *
+     * Pop-in parent markers that the transferred popouts were registered
+     * against inside the docking layout are restored on the freshly rebuilt
+     * tree so the adopted popouts can later popIn to their original marked
+     * parent node and insertion index; if the node was deleted in the
+     * meantime the existing {@link BrowserPopout.popIn} fallback applies.
+     *
+     * @param subLayoutManager - the layout manager of the window being docked (A)
+     * @param rebuiltRootItem - the docking layout's root item as rebuilt inside
+     *        this layout's tree by the existing popIn reconstruction
+     * @returns the popouts now owned by this layout
+     * @internal
+     */
+    adoptChildPopouts(subLayoutManager: LayoutManager, rebuiltRootItem: ContentItem | undefined): BrowserPopout[] {
+        const adopted: BrowserPopout[] = [];
+        const sourcePopouts = subLayoutManager._openPopouts;
+
+        for (const popout of sourcePopouts) {
+            let isAlive = true;
+            try {
+                isAlive = popout.getWindow().closed === false;
+            } catch (e) {
+                isAlive = false;
+            }
+
+            if (!isAlive) {
+                // Already closed but not yet reconciled by the old owner. It is
+                // not a surviving descendant and must not be adopted.
+                continue;
+            }
+
+            // Move the deferred 'closed' -> reconcile subscription from the old
+            // owner to this receiving layout, so later close notifications
+            // update this layout's records instead of the dying window's.
+            const previousClosedHandler = subLayoutManager._popoutClosedHandlers.get(popout);
+            if (previousClosedHandler !== undefined) {
+                popout.off('closed', previousClosedHandler);
+                subLayoutManager._popoutClosedHandlers.delete(popout);
+            }
+            const closedHandler = (): void => this.reconcilePopoutWindows();
+            this._popoutClosedHandlers.set(popout, closedHandler);
+            popout.on('closed', closedHandler);
+
+            // Rebind the popout's owner so its own future popIn/close flow
+            // rebuilds into this receiving layout.
+            popout.transferOwnership(this);
+
+            // Re-point the EventHub upward broadcast link away from the
+            // docking window (which is about to close) to this window.
+            popout.retargetEventParent(globalThis as unknown as Window);
+
+            this._openPopouts.push(popout);
+            adopted.push(popout);
+        }
+
+        if (adopted.length > 0) {
+            // Detach the transferred records from the old owner's list. Its
+            // unload/destroy path (closeAllOpenPopouts) and any stale
+            // reconciliation can then neither close these windows nor drop
+            // the new owner's records.
+            subLayoutManager._openPopouts = sourcePopouts.filter((popout) => !adopted.includes(popout));
+
+            this.restoreAdoptedPopInParentMarkers(subLayoutManager, rebuiltRootItem);
+            this.emit('stateChanged');
+        }
+
+        return adopted;
+    }
+
+    /**
+     * Copies the pop-in parent markers of the docking layout's live tree onto
+     * the corresponding nodes of the rebuilt tree in the receiving layout.
+     * The rebuilt tree is generated from the same saved configuration, so the
+     * two trees have identical structure and can be walked in parallel.
+     * @internal
+     */
+    private restoreAdoptedPopInParentMarkers(subLayoutManager: LayoutManager,
+        rebuiltRootItem: ContentItem | undefined): void {
+        if (rebuiltRootItem === undefined) {
+            return;
+        }
+
+        const sourceGroundItem = subLayoutManager._groundItem;
+        if (sourceGroundItem !== undefined) {
+            // Markers registered directly on the docking window's GroundItem
+            // (the popped item was the window's only root) correspond to the
+            // whole rebuilt root planted in the receiving layout.
+            for (const popInParentId of sourceGroundItem.popInParentIds) {
+                rebuiltRootItem.addPopInParentId(popInParentId);
+            }
+        }
+
+        const sourceRootItem = subLayoutManager.rootItem;
+        if (sourceRootItem !== undefined) {
+            LayoutManager.copyPopInParentMarkers(sourceRootItem, rebuiltRootItem);
+        }
+    }
+
+    /**
+     * Parallel tree walk that copies pop-in parent ids from a live source tree
+     * node to the matching node of a config-rebuilt target tree.
+     * @internal
+     */
+    private static copyPopInParentMarkers(sourceItem: ContentItem, targetItem: ContentItem): void {
+        for (const popInParentId of sourceItem.popInParentIds) {
+            targetItem.addPopInParentId(popInParentId);
+        }
+
+        const sourceChildren = sourceItem.contentItems;
+        const targetChildren = targetItem.contentItems;
+        const childCount = Math.min(sourceChildren.length, targetChildren.length);
+        for (let i = 0; i < childCount; i++) {
+            LayoutManager.copyPopInParentMarkers(sourceChildren[i], targetChildren[i]);
         }
     }
 
@@ -1335,6 +1468,7 @@ export abstract class LayoutManager extends EventEmitter {
             if (this._openPopouts[i].getWindow().closed === false) {
                 openPopouts.push(this._openPopouts[i]);
             } else {
+                this._popoutClosedHandlers.delete(this._openPopouts[i]);
                 this.emit('windowClosed', this._openPopouts[i]);
             }
         }

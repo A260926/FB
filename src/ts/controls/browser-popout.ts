@@ -95,6 +95,40 @@ export class BrowserPopout extends EventEmitter {
     }
 
     /**
+     * The layout manager that currently owns this popout record.
+     * @internal
+     */
+    get ownerLayoutManager(): LayoutManager {
+        return this._layoutManager;
+    }
+
+    /**
+     * Transfers ownership of this popout to another layout manager. This is used
+     * when the window that owns the popout is itself docked (popped in) and the
+     * receiving window takes over its still-alive direct child popouts.
+     *
+     * Only the ownership reference is rebound: the native window, the Golden
+     * Layout instance and all active component objects/state are preserved.
+     * @internal
+     */
+    transferOwnership(newLayoutManager: LayoutManager): void {
+        this._layoutManager = newLayoutManager;
+    }
+
+    /**
+     * Re-points the native window opener link that {@link EventHub} uses to
+     * bubble userBroadcast events to the parent window. After an adoption the
+     * old owner window is being closed, so the link must lead to the receiving
+     * window instead.
+     * @internal
+     */
+    retargetEventParent(parentWindow: Window): void {
+        if (this._popoutWindow !== null) {
+            this._popoutWindow.opener = parentWindow;
+        }
+    }
+
+    /**
      * Retrieves the native BrowserWindow backing this popout.
      * Might throw an UnexpectedNullError exception when the window is not initialized yet.
      * @public
@@ -167,6 +201,18 @@ export class BrowserPopout extends EventEmitter {
         const newContentItem = this._layoutManager.createAndInitContentItem(copiedRoot, parentItem);
 
         parentItem.addChild(newContentItem, index);
+
+        /*
+         * This popout (A) is being docked into this._layoutManager (M) and its
+         * own window is about to run the original close flow. Hand over every
+         * still-alive direct child popout (B, C, ...) to the receiving layout
+         * so they keep their native windows / Golden Layout instances instead
+         * of being closed together with A. The rebuilt A tree carries the
+         * original pop-in parent markers so the adopted popouts can later dock
+         * back into their marked node and insertion position.
+         */
+        this._layoutManager.adoptChildPopouts(this.getGlInstance(), newContentItem);
+
         if (this._layoutManager.layoutConfig.settings.popInOnClose) {
             this._onClose();
         } else {

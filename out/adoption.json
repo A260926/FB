@@ -1,0 +1,31 @@
+{
+  "scenario": "M -> A -> B/C; A docked back to M with descendant adoption",
+  "survivingWindows": 2,
+  "duplicateWindows": 0,
+  "duplicateRecords": 0,
+  "broadcastReceipts": 6,
+  "broadcastPerWindow": [
+    2,
+    2,
+    2
+  ],
+  "adoptedMarkers": [
+    "return-B",
+    "return-C"
+  ],
+  "newOwnerOpenPopouts": [
+    "return-B",
+    "return-C"
+  ],
+  "savedPopoutParentIds": [
+    "return-B",
+    "return-C"
+  ],
+  "mDockedStatesAfter": [
+    11,
+    101,
+    404,
+    33
+  ],
+  "aClosed": true
+}

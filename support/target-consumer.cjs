@@ -10,7 +10,7 @@ function run(){
  assert.equal(b.getGlInstance(),bl);assert.equal(c.getGlInstance(),cl);assert.equal(br.bound[0],bc);assert.equal(cr.bound[0],cc);
  assert.equal(main.layout.openPopouts.length,2);assert.equal(ar.layout.openPopouts.length,0);
  const saved=main.layout.saveLayout();assert.equal(saved.openPopouts.length,2);
- assert.deepEqual(saved.openPopouts.map(p=>p.root.componentState.value).sort(),[202,303]);
+ assert.deepEqual([...saved.openPopouts.map(p=>p.root.componentState.value)].sort(),[202,303]);
  const seen=[0,0,0];[main.layout,bl,cl].forEach((l,i)=>l.eventHub.on('userBroadcast',()=>seen[i]++));
  bl.eventHub.emitUserBroadcast('from-B');assert.deepEqual(seen,[1,1,1]);
  main.layout.eventHub.emitUserBroadcast('from-M');assert.deepEqual(seen,[2,2,2]);
