@@ -27,6 +27,14 @@ const isEscKey = event => event.code === "Escape" || event.keyCode === 27;
 
 let ariaHiddenInstances = 0;
 
+const isThenable = value => {
+  try {
+    return value != null && typeof value.then === "function";
+  } catch (e) {
+    return false;
+  }
+};
+
 export default class ModalPortal extends Component {
   static defaultProps = {
     style: {
@@ -61,6 +69,7 @@ export default class ModalPortal extends Component {
     onAfterOpen: PropTypes.func,
     onAfterClose: PropTypes.func,
     onRequestClose: PropTypes.func,
+    beforeRequestClose: PropTypes.func,
     closeTimeoutMS: PropTypes.number,
     shouldFocusAfterRender: PropTypes.bool,
     shouldCloseOnOverlayClick: PropTypes.bool,
@@ -90,6 +99,15 @@ export default class ModalPortal extends Component {
 
     this.shouldClose = null;
     this.moveFromContentToOverlay = null;
+
+    // Asynchronous close-confirmation state. `pendingRequestClose` holds the
+    // single in-flight confirmation for this portal, if any.
+    // `requestCloseLocked` is set once a confirmation has passed and
+    // `onRequestClose` has been notified, until the caller actually closes
+    // the controlled modal.
+    this.pendingRequestClose = null;
+    this.requestCloseLocked = false;
+    this.unmounted = false;
   }
 
   componentDidMount() {
@@ -122,6 +140,14 @@ export default class ModalPortal extends Component {
       this.close();
     }
 
+    // A parent that force-closes the modal bypasses confirmation: invalidate
+    // any in-flight request (resolving it as cancelled) and drop the lock.
+    if (!this.props.isOpen) {
+      this.cancelPendingRequestClose();
+      this.requestCloseLocked = false;
+      this.requestCloseLockedPromise = null;
+    }
+
     // Focus only needs to be set once when the modal is being opened
     if (
       this.props.shouldFocusAfterRender &&
@@ -136,6 +162,8 @@ export default class ModalPortal extends Component {
     if (this.state.isOpen) {
       this.afterClose();
     }
+    this.unmounted = true;
+    this.cancelPendingRequestClose();
     clearTimeout(this.closeTimer);
     cancelAnimationFrame(this.openAnimationFrame);
   }
@@ -295,7 +323,7 @@ export default class ModalPortal extends Component {
 
     if (this.props.shouldCloseOnEsc && isEscKey(event)) {
       event.stopPropagation();
-      this.requestClose(event);
+      this.requestCloseFromEvent(event, "escape");
     }
   };
 
@@ -306,7 +334,7 @@ export default class ModalPortal extends Component {
 
     if (this.shouldClose && this.props.shouldCloseOnOverlayClick) {
       if (this.ownerHandlesClose()) {
-        this.requestClose(event);
+        this.requestCloseFromEvent(event, "overlay");
       } else {
         this.focusContent();
       }
@@ -332,8 +360,122 @@ export default class ModalPortal extends Component {
     this.shouldClose = false;
   };
 
-  requestClose = event =>
-    this.ownerHandlesClose() && this.props.onRequestClose(event);
+  /**
+   * Public entry point used by `Modal#requestClose` (for example from a custom
+   * close button). The button entry point has no DOM event, so `event` is null.
+   * Always returns a promise, fulfilled with `true` when `onRequestClose` was
+   * notified and `false` when the request was cancelled or is not requestable.
+   */
+  requestClose = () => this.requestCloseWithReason("programmatic", null);
+
+  requestCloseFromEvent = (event, reason) =>
+    this.requestCloseWithReason(reason, event);
+
+  requestCloseWithReason = (reason, event) => {
+    if (!this.canRequestClose() || !this.ownerHandlesClose()) {
+      return Promise.resolve(false);
+    }
+
+    // Once a confirmation has passed, keep ignoring further entry points until
+    // the caller actually closes the controlled modal. This lock only exists
+    // when a confirmation function is configured.
+    if (this.requestCloseLocked) {
+      return this.requestCloseLockedPromise || Promise.resolve(true);
+    }
+
+    // Coalesce every entry point into the single in-flight confirmation,
+    // keeping the earliest reason and event, and sharing its promise.
+    if (this.pendingRequestClose) {
+      return this.pendingRequestClose.promise;
+    }
+
+    // Without a confirmation function the original synchronous behavior is
+    // preserved: notify `onRequestClose` immediately.
+    if (!this.props.beforeRequestClose) {
+      this.props.onRequestClose(event);
+      return Promise.resolve(true);
+    }
+
+    return this.startRequestClose(reason, event);
+  };
+
+  startRequestClose = (reason, event) => {
+    const pendingRequestClose = {
+      reason,
+      event,
+      cancelled: false,
+      resolve: null,
+      promise: null
+    };
+    pendingRequestClose.promise = new Promise(resolve => {
+      pendingRequestClose.resolve = resolve;
+    });
+    this.pendingRequestClose = pendingRequestClose;
+
+    const finish = confirmed => {
+      // Late results from a confirmation that was superseded (external close,
+      // unmount or reopen) must never notify anything.
+      if (
+        pendingRequestClose.cancelled ||
+        this.pendingRequestClose !== pendingRequestClose ||
+        this.unmounted
+      ) {
+        return;
+      }
+      this.pendingRequestClose = null;
+
+      if (confirmed) {
+        this.requestCloseLocked = true;
+        this.requestCloseLockedPromise = Promise.resolve(true);
+        try {
+          // `onRequestClose` is caller code. If it throws in this async path
+          // the rejection would otherwise be unhandled, so release the lock
+          // and resolve `false` instead.
+          this.props.onRequestClose(event);
+          pendingRequestClose.resolve(true);
+        } catch (error) {
+          this.requestCloseLocked = false;
+          this.requestCloseLockedPromise = null;
+          pendingRequestClose.resolve(false);
+        }
+      } else {
+        pendingRequestClose.resolve(false);
+      }
+    };
+
+    const cancel = () => finish(false);
+
+    let result;
+    try {
+      result = this.props.beforeRequestClose({ reason, event });
+    } catch (error) {
+      cancel();
+      return pendingRequestClose.promise;
+    }
+
+    if (isThenable(result)) {
+      Promise.resolve(result).then(value => finish(value === true), cancel);
+    } else {
+      // Only a strict `true` allows the notification.
+      finish(result === true);
+    }
+
+    return pendingRequestClose.promise;
+  };
+
+  cancelPendingRequestClose = () => {
+    const pendingRequestClose = this.pendingRequestClose;
+    if (!pendingRequestClose) return;
+    this.pendingRequestClose = null;
+    pendingRequestClose.cancelled = true;
+    pendingRequestClose.resolve(false);
+  };
+
+  canRequestClose = () =>
+    !this.unmounted &&
+    this.props.isOpen &&
+    this.state.isOpen &&
+    !this.state.beforeClose;
 
   ownerHandlesClose = () => this.props.onRequestClose;
 

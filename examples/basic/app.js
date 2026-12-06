@@ -6,6 +6,7 @@ import MultipleModals from './multiple_modals';
 import Forms from './forms';
 import ReactRouter from './react-router';
 import NestedModals from './nested_modals';
+import CloseRequest from './close_request';
 
 const appElement = document.getElementById('example');
 
@@ -16,6 +17,7 @@ const examples = [
   Forms,
   MultipleModals,
   NestedModals,
+  CloseRequest,
   ReactRouter
 ];
 

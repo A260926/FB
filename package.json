@@ -16,6 +16,7 @@
   "scripts": {
     "start": "npx webpack-dev-server --config ./scripts/webpack.config.js --inline --host 127.0.0.1 --content-base examples/",
     "test": "cross-env NODE_ENV=test karma start",
+    "test:close-request": "cross-env NODE_ENV=test karma start karma.close-request.conf.js --single-run",
     "lint": "eslint src/"
   },
   "authors": [

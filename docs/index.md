@@ -50,8 +50,17 @@ import ReactModal from 'react-modal';
   onRequestClose={
     handleRequestCloseFunc
   /* Function that will be run when the modal is requested
-     to be closed (either by clicking on overlay or pressing ESC).
+     to be closed (either by clicking on overlay or pressing ESC,
+     or by calling `modalRef.requestClose()`).
      Note: It is not called if isOpen is changed by other means. */}
+
+  beforeRequestClose={
+    ({reason, event}) => confirmClose()
+  /* Optional async guard that runs before `onRequestClose`. Receives
+     the `reason` ("escape", "overlay" or "programmatic") and the DOM
+     `event` (null for a custom close button). Return a boolean or a
+     Promise<boolean>; only a strict `true` proceeds. See "Async close
+     confirmation" below. */}
 
   closeTimeoutMS={
     0
@@ -208,6 +217,53 @@ You can use ref callbacks to get the overlay and content DOM nodes directly:
   <p>Modal Content.</p>
 </Modal>
 ```
+
+The modal instance also exposes `requestClose()`, which runs the same close
+request flow as Escape or an overlay click — useful for a custom close button.
+It always returns a `Promise<boolean>`, fulfilled with `true` when
+`onRequestClose` was notified and `false` when the request was cancelled or
+cannot be made (the modal is closing, closed, unmounted, or there is no
+`onRequestClose`):
+
+```jsx
+<Modal ref={modal => (this.modal = modal)} /* ... */>
+  <button onClick={() => this.modal.requestClose()}>Close</button>
+</Modal>
+```
+
+## [Async close confirmation](#async-close-confirmation)
+
+When unsaved content must be protected, pass `beforeRequestClose`. It runs
+before `onRequestClose` with `{reason, event}`, where `reason` is `"escape"`,
+`"overlay"` or `"programmatic"` (the `requestClose()` button entry, for which
+`event` is `null`). It may return a boolean or a `Promise<boolean>`; only a
+strict `true` lets the request proceed:
+
+```jsx
+<Modal
+  isOpen={this.state.isOpen}
+  onRequestClose={this.closeModal}
+  beforeRequestClose={({reason, event}) =>
+    this.state.dirty ? this.confirmSave() : true
+  }
+  // ...
+/>
+```
+
+- `react-modal` never closes a controlled modal by itself. An approved request
+  only calls `onRequestClose`; the caller must update `isOpen`.
+- Escape, overlay clicks and `requestClose()` calls made while one confirmation
+  is pending are coalesced into that single confirmation. The earliest
+  `reason`/`event` is kept and every button entry returns the same promise.
+- `false`, a thrown error or a rejected promise cancels the request without an
+  unhandled rejection, and a later action may retry. Once approved, the request
+  is not repeated or re-notified until `isOpen` actually becomes `false`.
+- Setting `isOpen` to `false` directly is a forced close: it bypasses
+  confirmation and cancels any in-flight request. A pending request also
+  resolves to `false` immediately, without waiting on the confirmer, when the
+  modal is force-closed or unmounted.
+- When no `beforeRequestClose` is configured, Escape and overlay clicks keep
+  their original synchronous `onRequestClose` behavior.
 
 ## [License](#license)
 
