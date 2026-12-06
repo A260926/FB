@@ -23,6 +23,7 @@ knockoutDebugCallback([
     'src/virtualElements.js',
     'src/binding/bindingProvider.js',
     'src/binding/bindingAttributeSyntax.js',
+    'src/binding/foreachMigration.js',
     'src/components/loaderRegistry.js',
     'src/components/defaultLoader.js',
     'src/components/customElements.js',

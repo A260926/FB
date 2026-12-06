@@ -1473,3 +1473,30 @@ function testIgnoreDependencies() {
 
     foobar.toUpperCase();
 }
+
+// Explicit foreach entry migration API (ko.utils.foreachMove and the "key" option)
+function testForeachMigration() {
+    const source = document.createElement('div');
+    const target = document.createElement('div');
+    const items = ko.observableArray([{ id: 1, name: 'a' }, { id: 2, name: 'b' }]);
+
+    // The "key" option accepts a property name or a function.
+    const keyByFunction: ko.TemplateForeachOptions<{ id: number; name: string }> = { key: (item) => item.id };
+    const keyByName: ko.TemplateForeachOptions<{ id: number }> = { key: 'id' };
+    void keyByFunction;
+    void keyByName;
+
+    // foreachMove returns a boolean and accepts the optional onMoved callback.
+    const moved: boolean = ko.utils.foreachMove(source, target, 1, {
+        onMoved: (nodes, entry) => { void nodes.length; void entry; }
+    });
+    void moved;
+
+    // rebindNodeBindingContext takes and returns a binding context.
+    const ctx = ko.contextFor(source);
+    if (ctx) {
+        const rebound: ko.BindingContext = ko.rebindNodeBindingContext(source, ctx);
+        void rebound;
+    }
+}
+testForeachMigration();

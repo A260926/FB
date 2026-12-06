@@ -396,17 +396,36 @@
             }
             bindingInfo.alreadyBound = true;
         }
-        if (!alreadyBound) {
-            bindingInfo.context = bindingContext;
-        }
+        // The context is held in a mutable cell so an already-bound node can later be re-pointed at
+        // another context without re-creating any bindings (see ko.rebindNodeBindingContext). Every
+        // binding computed below reads through the cell, so one re-evaluation picks up the new
+        // context hierarchy ($parent, $parents, $index, "as" aliases, let/using properties).
+        var contextCell = bindingInfo.contextCell || (bindingInfo.contextCell = { current: bindingContext });
+        contextCell.current = bindingContext;
+        bindingInfo.context = bindingContext;
         if (!bindingInfo.notifiedEvents) {
             bindingInfo.notifiedEvents = {};
         }
+        // Each invocation gets its own binding scope. A node can be bound more than once through
+        // explicit sourceBindings (e.g. the "value" handler on a checkbox re-binds it as
+        // "checkedValue"), so accessor state must stay per invocation rather than being shared and
+        // overwritten. All scopes share the single contextCell above.
+        if (!bindingInfo.scopes) {
+            bindingInfo.scopes = [];
+        }
+        var scope = {
+            bindingsCell: { current: null },  // current binding accessors for this invocation
+            bindingsUpdater: null,            // accessor-regeneration computed (provider binding only)
+            updateComputeds: []               // per-binding update computeds
+        };
+        bindingInfo.scopes.push(scope);
+        var bindingsCell = scope.bindingsCell;
 
         // Use bindings if given, otherwise fall back on asking the bindings provider to give us some bindings
         var bindings;
         if (sourceBindings && typeof sourceBindings !== 'function') {
             bindings = sourceBindings;
+            bindingsCell.current = bindings;
         } else {
             var provider = ko.bindingProvider['instance'],
                 getBindings = provider['getBindingAccessors'] || getBindingsAndMakeAccessors;
@@ -415,20 +434,26 @@
             // the binding context is updated or if the binding provider accesses observables.
             var bindingsUpdater = ko.dependentObservable(
                 function() {
-                    bindings = sourceBindings ? sourceBindings(bindingContext, node) : getBindings.call(provider, node, bindingContext);
+                    var currentContext = contextCell.current;
+                    bindings = sourceBindings ? sourceBindings(currentContext, node) : getBindings.call(provider, node, currentContext);
+                    bindingsCell.current = bindings;
                     // Register a dependency on the binding context to support observable view models.
                     if (bindings) {
-                        if (bindingContext[contextSubscribable]) {
-                            bindingContext[contextSubscribable]();
+                        if (currentContext[contextSubscribable]) {
+                            currentContext[contextSubscribable]();
                         }
-                        if (bindingContext[contextDataDependency]) {
-                            bindingContext[contextDataDependency]();
+                        if (currentContext[contextDataDependency]) {
+                            currentContext[contextDataDependency]();
                         }
                     }
                     return bindings;
                 },
                 null, { disposeWhenNodeIsRemoved: node }
             );
+
+            // Keep a reference so the context of an already-bound node can later be re-pointed
+            // (see ko.rebindNodeBindingContext, used by explicit foreach entry migration).
+            scope.bindingsUpdater = bindingsUpdater;
 
             if (!bindings || !bindingsUpdater.isActive())
                 bindingsUpdater = null;
@@ -446,19 +471,23 @@
                         return evaluateValueAccessor(bindingsUpdater()[bindingKey]);
                     };
                 } : function(bindingKey) {
-                    return bindings[bindingKey];
+                    // Read through the cell so accessors regenerated during a context re-point
+                    // (ko.rebindNodeBindingContext) are used even when the updater is inactive.
+                    // Return the raw accessor (not a pre-evaluated value) to preserve semantics.
+                    return bindingsCell.current[bindingKey];
                 };
 
             // Use of allBindings as a function is maintained for backwards compatibility, but its use is deprecated
             var allBindings = function() {
-                return ko.utils.objectMap(bindingsUpdater ? bindingsUpdater() : bindings, evaluateValueAccessor);
+                return ko.utils.objectMap(bindingsUpdater ? bindingsUpdater() : bindingsCell.current, evaluateValueAccessor);
             };
             // The following is the 3.x allBindings API
             allBindings['get'] = function(key) {
-                return bindings[key] && evaluateValueAccessor(getValueAccessor(key));
+                var current = bindingsCell.current;
+                return current[key] && evaluateValueAccessor(getValueAccessor(key));
             };
             allBindings['has'] = function(key) {
-                return key in bindings;
+                return key in bindingsCell.current;
             };
 
             if (ko.bindingEvent.childrenComplete in bindings) {
@@ -513,15 +542,18 @@
                         });
                     }
 
-                    // Run update in its own computed wrapper
+                    // Run update in its own computed wrapper. It reads the context through the
+                    // mutable cell (rather than the closed-over contextToExtend) so that after a
+                    // ko.rebindNodeBindingContext re-point, re-evaluation observes the new context.
                     if (typeof handlerUpdateFn == "function") {
-                        ko.dependentObservable(
+                        scope.updateComputeds.push(ko.dependentObservable(
                             function() {
-                                handlerUpdateFn(node, getValueAccessor(bindingKey), allBindings, contextToExtend['$data'], contextToExtend);
+                                var currentContext = contextCell.current;
+                                handlerUpdateFn(node, getValueAccessor(bindingKey), allBindings, currentContext['$data'], currentContext);
                             },
                             null,
                             { disposeWhenNodeIsRemoved: node }
-                        );
+                        ));
                     }
                 } catch (ex) {
                     ex.message = "Unable to process binding \"" + bindingKey + ": " + bindings[bindingKey] + "\"\nMessage: " + ex.message;
@@ -540,6 +572,56 @@
     ko.storedBindingContextForNode = function (node) {
         var bindingInfo = ko.utils.domData.get(node, boundElementDomDataKey);
         return bindingInfo && bindingInfo.context;
+    }
+
+    // Re-point an already-bound node at a different binding context without disposing or
+    // re-creating any of its bindings. The binding-accessor computed and every binding's update
+    // computed are re-evaluated against the new context (they read it through a mutable context
+    // cell), which re-runs each binding update and re-subscribes it to the new context hierarchy
+    // ($parent, $parents, $index, "as" aliases, let/using properties). Init functions are not
+    // re-run, so component instances, control-flow state and existing subscriptions are retained.
+    // Used to migrate a rendered foreach entry into another container.
+    ko.rebindNodeBindingContext = function (node, bindingContext) {
+        var bindingInfo = ko.utils.domData.get(node, boundElementDomDataKey);
+        if (!bindingInfo || !bindingInfo.alreadyBound) {
+            throw Error("ko.rebindNodeBindingContext: the node has not been bound yet");
+        }
+        if (!(bindingContext instanceof ko.bindingContext)) {
+            throw Error("ko.rebindNodeBindingContext: a ko.bindingContext instance is required");
+        }
+
+        // Re-point the shared cell; every scope's binding computeds read through it.
+        if (bindingInfo.contextCell) {
+            bindingInfo.contextCell.current = bindingContext;
+        }
+        bindingInfo.context = bindingContext;
+
+        // A node may hold several binding scopes (a primary provider scope and any scopes added by
+        // handlers that re-bind the node, e.g. value->checkedValue). Re-evaluate each one so all of
+        // its bindings observe the new context. Init functions are never re-run, so component
+        // instances and control-flow state are retained.
+        var scopes = bindingInfo.scopes || [];
+        for (var s = 0; s < scopes.length; s++) {
+            var scope = scopes[s];
+
+            // Regenerate this scope's accessors against the new context first; the per-binding
+            // update computeds below then call accessors that close over the new context.
+            if (scope.bindingsUpdater) {
+                scope.bindingsUpdater.evaluateImmediate();
+            }
+
+            // Re-run each binding's update computed. evaluateImmediate always invokes the read
+            // function (the binding update), whether or not the computed is active or its value
+            // changed, so context-derived bindings such as text: $parent.tag or text: $index
+            // recompute.
+            for (var i = 0; i < scope.updateComputeds.length; i++) {
+                var updateComputed = scope.updateComputeds[i];
+                if (updateComputed) {
+                    updateComputed.evaluateImmediate();
+                }
+            }
+        }
+        return bindingContext;
     }
 
     function getBindingContext(viewModelOrBindingContext, extendContextCallback) {
@@ -605,4 +687,5 @@
     ko.exportSymbol('applyBindingsToNode', ko.applyBindingsToNode);
     ko.exportSymbol('contextFor', ko.contextFor);
     ko.exportSymbol('dataFor', ko.dataFor);
+    ko.exportSymbol('rebindNodeBindingContext', ko.rebindNodeBindingContext);
 })();

@@ -174,6 +174,22 @@
         // activateBindingsCallback for added items, we can store the binding context in the former to use in the latter.
         var arrayItemContext, asName = options['as'];
 
+        // Register this container so a rendered entry can later be explicitly migrated to another
+        // foreach container (see ko.utils.foreachMove). The registration is refreshed on every
+        // update because the parent binding context can change, and is torn down with the node.
+        var migrationRegistry = ko.utils.foreachMigration.registerForeach(targetNode, {
+            parentContext: parentBindingContext,
+            'as': asName,
+            noChildContext: options['noChildContext'],
+            keyAccessor: options['key']
+        });
+        if (!migrationRegistry.disposeCallbackRegistered) {
+            migrationRegistry.disposeCallbackRegistered = true;
+            ko.utils.domNodeDisposal.addDisposeCallback(targetNode, function () {
+                ko.utils.foreachMigration.unregisterForeach(targetNode);
+            });
+        }
+
         // This will be called by setDomNodeChildrenFromArrayMapping to get the nodes to add to targetNode
         var executeTemplateForArrayItem = function (arrayValue, index) {
             // Support selecting template as a function of the data being rendered
@@ -197,6 +213,12 @@
             activateBindingsOnContinuousNodeArray(addedNodesArray, arrayItemContext);
             if (options['afterRender'])
                 options['afterRender'](addedNodesArray, arrayValue);
+
+            // Record the rendered entry (nodes + binding context) so foreachMove can hand the
+            // exact same nodes off to another container. Stale records (entries removed through
+            // the normal diffing path, including beforeRemove animations) are pruned first.
+            ko.utils.foreachMigration.registerRenderedEntry(
+                targetNode, arrayValue, index, addedNodesArray.slice(0), arrayItemContext, migrationRegistry.keyAccessor);
 
             // release the "cache" variable, so that it can be collected by
             // the GC when its value isn't used from within the bindings anymore.

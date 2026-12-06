@@ -460,6 +460,10 @@ export function applyBindingAccessorsToNode<T = any>(node: Node, bindings: Bindi
 export function dataFor<T = any>(node: Node): T;
 export function contextFor<T = any>(node: Node): BindingContext<T>;
 
+// Re-points an already-bound node at a different binding context without disposing or
+// re-creating its bindings (used by explicit foreach entry migration).
+export function rebindNodeBindingContext<T = any>(node: Node, bindingContext: BindingContext<T>): BindingContext<T>;
+
 export const bindingHandlers: BindingHandlers;
 export function getBindingHandler(handler: string): BindingHandler;
 
@@ -695,6 +699,14 @@ export module utils {
     }
 
     export function setDomNodeChildrenFromArrayMapping<T = any>(domNode: Node, array: T[], mapping: MappingFunction<T>, options?: MappingOptions<T>, callbackAfterAddingNodes?: MappingAfterAddFunction<T>): void;
+
+    // Explicit migration of a rendered foreach entry (identified by its stable key) into another
+    // foreach container. The original DOM nodes, component instances and subscriptions are kept;
+    // the entry's binding context is re-pointed at the target container.
+    export interface ForeachMoveOptions {
+        onMoved?: (nodes: Node[], arrayEntry: any) => void;
+    }
+    export function foreachMove(sourceElement: Node, targetElement: Node, key: any, options?: ForeachMoveOptions): boolean;
 }
 
 //#endregion
@@ -709,6 +721,9 @@ export interface TemplateOptions<T = any> {
 export interface TemplateForeachOptions<T = any> extends TemplateOptions<T[]>, utils.MappingOptions<T> {
     as?: string;
     includeDestroyed?: boolean;
+    // Name of an item property, or a function returning a stable key used to identify rendered
+    // entries for explicit migration with ko.utils.foreachMove.
+    key?: string | ((item: T) => any);
 }
 
 export interface BindingTemplateOptions extends TemplateOptions, utils.MappingOptions {
@@ -723,6 +738,7 @@ export interface BindingTemplateOptions extends TemplateOptions, utils.MappingOp
 
     as?: string;
     includeDestroyed?: boolean;
+    key?: string | ((item: any) => any);
 }
 
 export interface BindingHandlers {

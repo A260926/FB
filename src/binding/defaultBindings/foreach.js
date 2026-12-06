@@ -19,6 +19,7 @@ ko.bindingHandlers['foreach'] = {
                 'as': unwrappedValue['as'],
                 'noChildContext': unwrappedValue['noChildContext'],
                 'includeDestroyed': unwrappedValue['includeDestroyed'],
+                'key': unwrappedValue['key'],
                 'afterAdd': unwrappedValue['afterAdd'],
                 'beforeRemove': unwrappedValue['beforeRemove'],
                 'afterRender': unwrappedValue['afterRender'],
