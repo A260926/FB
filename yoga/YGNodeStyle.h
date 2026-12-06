@@ -60,6 +60,13 @@ YG_EXPORT YGOverflow YGNodeStyleGetOverflow(YGNodeConstRef node);
 YG_EXPORT void YGNodeStyleSetDisplay(YGNodeRef node, YGDisplay display);
 YG_EXPORT YGDisplay YGNodeStyleGetDisplay(YGNodeConstRef node);
 
+// Collapses the node as a flex item of its parent: it stays in the tree, but
+// takes no main-axis space, margins or flex, and its subtree is laid out at
+// zero size, while its original line's cross size still acts as a strut on
+// whatever line its zero-size position lands in. Defaults to false.
+YG_EXPORT void YGNodeStyleSetCollapsed(YGNodeRef node, bool collapsed);
+YG_EXPORT bool YGNodeStyleGetCollapsed(YGNodeConstRef node);
+
 YG_EXPORT void YGNodeStyleSetFlex(YGNodeRef node, float flex);
 YG_EXPORT float YGNodeStyleGetFlex(YGNodeConstRef node);
 

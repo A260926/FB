@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <cstring>
 #include <optional>
+#include <unordered_map>
+#include <vector>
 
 #include <yoga/Yoga.h>
 
@@ -750,6 +752,31 @@ void cleanupContentsNodesRecursively(
   }
 }
 
+// Collapse only applies to items that take part in this parent's flex flow.
+// display: none keeps its own zeroing treatment, and absolutely positioned
+// children keep theirs, regardless of the flag.
+static inline bool isCollapsedFlexItem(const yoga::Node* const child) {
+  return child->style().collapsed() &&
+      child->style().display() != Display::None &&
+      child->style().positionType() != PositionType::Absolute;
+}
+
+// Lays out a collapsed item, and therefore its whole subtree, at zero size.
+// This goes through the same zeroing path as display: none rather than a 0x0
+// layout call: fixed-size nodes short-circuit the recursive layout and would
+// leave their descendants at their old size, and the reset also discards the
+// subtree's measurement caches, so nothing computed before collapsing can be
+// read back as a valid result, and showing the item again recomputes it.
+static void layoutCollapsedItemAtZero(yoga::Node* const child) {
+  zeroOutLayoutRecursively(child);
+  child->setLayoutPosition(0.0f, PhysicalEdge::Left);
+  child->setLayoutPosition(0.0f, PhysicalEdge::Top);
+  child->setLayoutPosition(0.0f, PhysicalEdge::Right);
+  child->setLayoutPosition(0.0f, PhysicalEdge::Bottom);
+  child->setHasNewLayout(true);
+  child->setDirty(false);
+}
+
 float calculateAvailableInnerDimension(
     const yoga::Node* const node,
     const Direction direction,
@@ -849,6 +876,35 @@ static float computeFlexBasisForChildren(
     }
 
     if (child->style().positionType() == PositionType::Absolute) {
+      continue;
+    }
+    if (isCollapsedFlexItem(child)) {
+      if (performLayout) {
+        // Measure the item normally for now: the preliminary line pass needs
+        // its real basis and cross size to establish the original lines and
+        // their cross sizes (its strut). It is laid out at zero size after
+        // that pass, before any visible-item flex step.
+        computeFlexBasisForChild(
+            node,
+            child,
+            availableInnerWidth,
+            widthSizingMode,
+            availableInnerHeight,
+            ownerWidth,
+            ownerHeight,
+            heightSizingMode,
+            direction,
+            layoutMarkerData,
+            depth,
+            generationCount);
+        // It takes no basis or main-axis margin in the re-flow, so do not add
+        // it to totalOuterFlexBasis.
+        child->setLayoutComputedFlexBasisGeneration(generationCount);
+      }
+      // Measure-only passes exclude it entirely: a collapsed item contributes
+      // no content size, mirroring how the layout pass leaves it out of the
+      // re-flow. The strut is a property of the full layout pass, not of a
+      // tentative content-size measurement.
       continue;
     }
     if (child == singleFlexChild) {
@@ -2275,6 +2331,124 @@ static void calculateLayoutImpl(
 
   const OrderedChildren orderedChildren{node};
 
+  // When a flex item is collapsed, first run line breaking as if every item
+  // still participated normally: this establishes, for every line, the cross
+  // size the items on it would have produced together. Each collapsed item
+  // remembers that size for the line it originally belonged to as its strut.
+  // The main flow below then re-breaks with the collapsed items at zero main
+  // size, and a re-formed line may not be shorter than the strut of any
+  // collapsed item whose zero-size position lands on it.
+  //
+  // The strut is the whole original line's cross size, not the collapsed
+  // item's own width or height, and it is recomputed from the current
+  // constraints on every layout pass: nothing is cached across passes.
+  bool hasCollapsedItem = false;
+  std::unordered_map<const yoga::Node*, float> collapsedStruts;
+  for (auto child : orderedChildren) {
+    if (isCollapsedFlexItem(child)) {
+      hasCollapsedItem = true;
+      break;
+    }
+  }
+  if (performLayout && hasCollapsedItem) {
+    OrderedChildren::Iterator preLineIterator = orderedChildren.begin();
+    for (size_t preLineCount = 0;
+         preLineIterator != orderedChildren.end();
+         preLineCount++) {
+      auto preLine = calculateFlexLine(
+          node,
+          ownerDirection,
+          ownerWidth,
+          mainAxisOwnerSize,
+          availableInnerWidth,
+          availableInnerMainDim,
+          preLineIterator,
+          orderedChildren.end(),
+          preLineCount,
+          /*treatCollapsedAsZero*/ false);
+
+      float preLineCrossDim = 0.0f;
+      if (!preLine.itemsInFlow.empty()) {
+        // Run the ordinary flex and cross-size steps in measure mode so the
+        // children get their real main/cross dimensions under the current
+        // constraints, including measure callbacks. No positions are written
+        // (performLayout is false), and everything here is recomputed by the
+        // real pass below; only the resulting cross size is kept, as the
+        // line's strut.
+        if (yoga::isDefined(availableInnerMainDim)) {
+          preLine.layout.remainingFreeSpace =
+              availableInnerMainDim - preLine.sizeConsumed;
+        } else if (preLine.sizeConsumed < 0) {
+          preLine.layout.remainingFreeSpace = -preLine.sizeConsumed;
+        }
+        resolveFlexibleLength(
+            node,
+            preLine,
+            mainAxis,
+            crossAxis,
+            direction,
+            ownerWidth,
+            mainAxisOwnerSize,
+            availableInnerMainDim,
+            availableInnerCrossDim,
+            availableInnerWidth,
+            availableInnerHeight,
+            mainAxisOverflows,
+            sizingModeCrossDim,
+            /*performLayout*/ false,
+            layoutMarkerData,
+            depth,
+            generationCount);
+        justifyMainAxis(
+            node,
+            preLine,
+            mainAxis,
+            crossAxis,
+            direction,
+            sizingModeMainDim,
+            sizingModeCrossDim,
+            mainAxisOwnerSize,
+            ownerWidth,
+            availableInnerMainDim,
+            availableInnerCrossDim,
+            availableInnerWidth,
+            /*performLayout*/ false,
+            isBaselineLayout(node));
+        preLineCrossDim = preLine.layout.crossDim;
+        if (!isNodeFlexWrap &&
+            sizingModeCrossDim == SizingMode::StretchFit) {
+          preLineCrossDim = availableInnerCrossDim;
+        }
+        if (!isNodeFlexWrap) {
+          preLineCrossDim =
+              boundAxis(
+                  node,
+                  crossAxis,
+                  direction,
+                  preLineCrossDim + paddingAndBorderAxisCross,
+                  crossAxisOwnerSize,
+                  ownerWidth) -
+              paddingAndBorderAxisCross;
+        }
+      }
+      for (auto child : preLine.itemsInFlow) {
+        if (isCollapsedFlexItem(child)) {
+          collapsedStruts.emplace(child, preLineCrossDim);
+        }
+      }
+    }
+
+    // The struts are fixed. Now collapse every marked subtree through the
+    // normal zeroing path, so the flexing and alignment below only see
+    // visible items and no pre-collapse result can be read back as the
+    // item's final layout.
+    for (auto child : orderedChildren) {
+      if (isCollapsedFlexItem(child)) {
+        layoutCollapsedItemAtZero(child);
+      }
+    }
+  }
+
   // Iterator representing the beginning of the current line
   OrderedChildren::Iterator startOfLineIterator = orderedChildren.begin();
 
@@ -2290,6 +2464,11 @@ static void calculateLayoutImpl(
   // Max main dimension of all the lines.
   float maxLineMainDim = 0;
   const bool isNodeBaselineLayout = isBaselineLayout(node);
+
+  // The lines of the actual re-flow, kept so the multi-line alignment pass can
+  // re-derive each line's cross size together with the collapsed struts.
+  std::vector<FlexLine> flexLines;
+  flexLines.reserve(node->getLayoutChildCount());
   for (; startOfLineIterator != orderedChildren.end(); lineCount++) {
     auto flexLine = calculateFlexLine(
         node,
@@ -2300,7 +2479,22 @@ static void calculateLayoutImpl(
         availableInnerMainDim,
         startOfLineIterator,
         orderedChildren.end(),
-        lineCount);
+        lineCount,
+        /*treatCollapsedAsZero*/ hasCollapsedItem);
+
+    if (hasCollapsedItem) {
+      // This re-formed line may not be shorter than the strut of any
+      // collapsed item whose zero-size position lands on it. The strut is the
+      // cross size of that item's original line, established above. It is
+      // applied after justification, when the line's own cross size is known.
+      for (auto child : flexLine.collapsedItems) {
+        const auto strut = collapsedStruts.find(child);
+        if (strut != collapsedStruts.end()) {
+          flexLine.strutCrossDim =
+              yoga::maxOrDefined(flexLine.strutCrossDim, strut->second);
+        }
+      }
+    }
 
     // If we don't need to measure the cross axis, we can skip the entire flex
     // step.
@@ -2431,6 +2625,13 @@ static void calculateLayoutImpl(
         availableInnerWidth,
         performLayout,
         isNodeBaselineLayout);
+
+    if (hasCollapsedItem) {
+      // The visible items alone determine the line's cross size, but a
+      // collapsed item's original-line strut keeps it at least that tall.
+      flexLine.layout.crossDim = yoga::maxOrDefined(
+          flexLine.layout.crossDim, flexLine.strutCrossDim);
+    }
 
     float containerCrossAxis = availableInnerCrossDim;
     if (sizingModeCrossDim == SizingMode::MaxContent ||
@@ -2588,6 +2789,7 @@ static void calculateLayoutImpl(
     totalLineCrossDim += flexLine.layout.crossDim + appliedCrossGap;
     maxLineMainDim =
         yoga::maxOrDefined(maxLineMainDim, flexLine.layout.mainDim);
+    flexLines.push_back(std::move(flexLine));
   }
 
   // STEP 8: MULTI-LINE CONTENT ALIGNMENT
@@ -2678,6 +2880,10 @@ static void calculateLayoutImpl(
           if (child->getLineIndex() != i) {
             break;
           }
+          if (isCollapsedFlexItem(child)) {
+            // Its subtree is already zeroed; it contributes no cross size.
+            continue;
+          }
           if (child->isLayoutDimensionDefined(crossAxis)) {
             lineHeight = yoga::maxOrDefined(
                 lineHeight,
@@ -2705,6 +2911,13 @@ static void calculateLayoutImpl(
       }
       endIterator = iterator;
       currentLead += i != 0 ? crossAxisGap : 0;
+      if (hasCollapsedItem) {
+        // The visible children alone may understate the line: a collapsed
+        // item's strut can be what keeps it tall. Use the cross size already
+        // finalized for this line in the main loop.
+        lineHeight = yoga::maxOrDefined(
+            lineHeight, flexLines[i].layout.crossDim);
+      }
       lineHeight += extraSpacePerLine;
 
       for (iterator = startIterator; iterator != endIterator; iterator++) {
@@ -2713,6 +2926,11 @@ static void calculateLayoutImpl(
           continue;
         }
         if (child->style().positionType() != PositionType::Absolute) {
+          if (isCollapsedFlexItem(child)) {
+            // Collapsed items keep their zeroed layout; visible-item
+            // alignment must not move or resize them.
+            continue;
+          }
           switch (resolveChildAlignment(node, child)) {
             case Align::Start:
             case Align::End:
@@ -2916,7 +3134,8 @@ static void calculateLayoutImpl(
   // positions on wrap-reverse.
   if (performLayout && node->style().flexWrap() == Wrap::WrapReverse) {
     for (auto child : node->getLayoutChildren()) {
-      if (child->style().positionType() != PositionType::Absolute) {
+      if (child->style().positionType() != PositionType::Absolute &&
+          !isCollapsedFlexItem(child)) {
         child->setLayoutPosition(
             node->getLayout().measuredDimension(dimension(crossAxis)) -
                 child->getLayout().position(flexStartEdge(crossAxis)) -
@@ -2935,9 +3154,11 @@ static void calculateLayoutImpl(
       for (auto child : node->getLayoutChildren()) {
         // Absolute children will be handled by their containing block since we
         // cannot guarantee that their positions are set when their parents are
-        // done with layout.
+        // done with layout. Collapsed children keep the zero layout the
+        // collapse pass gave them.
         if (child->style().display() == Display::None ||
-            child->style().positionType() == PositionType::Absolute) {
+            child->style().positionType() == PositionType::Absolute ||
+            isCollapsedFlexItem(child)) {
           continue;
         }
         if (needsMainTrailingPos) {

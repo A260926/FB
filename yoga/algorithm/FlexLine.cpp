@@ -23,9 +23,11 @@ FlexLine calculateFlexLine(
     const float availableInnerMainDim,
     OrderedChildren::Iterator& iterator,
     const OrderedChildren::Iterator childrenEnd,
-    const size_t lineCount) {
+    const size_t lineCount,
+    const bool treatCollapsedAsZero) {
   std::vector<yoga::Node*> itemsInFlow;
   itemsInFlow.reserve(node->getChildCount());
+  std::vector<yoga::Node*> collapsedItems;
 
   float sizeConsumed = 0.0f;
   float totalFlexGrowFactors = 0.0f;
@@ -46,6 +48,15 @@ FlexLine calculateFlexLine(
     auto child = *iterator;
     if (child->style().display() == Display::None ||
         child->style().positionType() == PositionType::Absolute) {
+      continue;
+    }
+
+    // A collapsed item keeps its place in the iteration (its zero-size
+    // position decides which line carries its strut), but contributes no
+    // auto margins, basis, flex factor or gap to this re-flow.
+    if (treatCollapsedAsZero && child->style().collapsed()) {
+      child->setLineIndex(lineCount);
+      collapsedItems.push_back(child);
       continue;
     }
 
@@ -128,8 +139,10 @@ FlexLine calculateFlexLine(
 
   return FlexLine{
       .itemsInFlow = std::move(itemsInFlow),
+      .collapsedItems = std::move(collapsedItems),
       .sizeConsumed = sizeConsumed,
       .numberOfAutoMargins = numberOfAutoMargins,
+      .strutCrossDim = 0.0f,
       .layout = FlexLineRunningLayout{
           totalFlexGrowFactors,
           totalFlexShrinkScaledFactors,

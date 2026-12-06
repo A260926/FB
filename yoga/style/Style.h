@@ -132,6 +132,18 @@ class YG_EXPORT Style {
     display_ = value;
   }
 
+  // Whether the node is collapsed as a flex item of its parent. The node stays
+  // in the tree, but contributes no main-axis space, margins or flex, and its
+  // subtree is laid out at zero size. Only an item that participates in its
+  // parent's flex flow is affected; the flag is neither parsed from CSS text
+  // nor inherited by children.
+  bool collapsed() const {
+    return collapsed_;
+  }
+  void setCollapsed(bool value) {
+    collapsed_ = value;
+  }
+
   FloatOptional flex() const {
     return pool_.getNumber(flex_);
   }
@@ -690,6 +702,7 @@ class YG_EXPORT Style {
         alignItems_ == other.alignItems_ && alignSelf_ == other.alignSelf_ &&
         positionType_ == other.positionType_ && flexWrap_ == other.flexWrap_ &&
         overflow_ == other.overflow_ && display_ == other.display_ &&
+        collapsed_ == other.collapsed_ &&
         boxSizing_ == other.boxSizing_ &&
         numbersEqual(flex_, pool_, other.flex_, other.pool_) &&
         numbersEqual(flexGrow_, pool_, other.flexGrow_, other.pool_) &&
@@ -952,6 +965,7 @@ class YG_EXPORT Style {
   Wrap flexWrap_ : bitCount<Wrap>() = Wrap::NoWrap;
   Overflow overflow_ : bitCount<Overflow>() = Overflow::Visible;
   Display display_ : bitCount<Display>() = Display::Flex;
+  bool collapsed_ : 1 = false;
   BoxSizing boxSizing_ : bitCount<BoxSizing>() = BoxSizing::BorderBox;
 
   StyleValueHandle flex_{};

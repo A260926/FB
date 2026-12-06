@@ -168,6 +168,14 @@ YGDisplay YGNodeStyleGetDisplay(const YGNodeConstRef node) {
   return unscopedEnum(resolveRef(node)->style().display());
 }
 
+void YGNodeStyleSetCollapsed(const YGNodeRef node, const bool collapsed) {
+  updateStyle<&Style::collapsed, &Style::setCollapsed>(node, collapsed);
+}
+
+bool YGNodeStyleGetCollapsed(const YGNodeConstRef node) {
+  return resolveRef(node)->style().collapsed();
+}
+
 void YGNodeStyleSetFlex(const YGNodeRef node, const float flex) {
   updateStyle<&Style::flex, &Style::setFlex>(node, FloatOptional{flex});
 }

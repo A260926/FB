@@ -44,6 +44,12 @@ struct FlexLine {
   // available dimensions.
   const std::vector<yoga::Node*> itemsInFlow{};
 
+  // Collapsed items whose zero-size position lands on this line. They take no
+  // part in flexing, main-axis margins or visible alignment, but the cross
+  // size of the line each one was on before collapsing (its strut) still keeps
+  // this line tall enough.
+  const std::vector<yoga::Node*> collapsedItems{};
+
   // Accumulation of the dimensions and margin of all the children on the
   // current line. This will be used in order to either set the dimensions of
   // the node if none already exist or to compute the remaining space left for
@@ -52,6 +58,10 @@ struct FlexLine {
 
   // Number of edges along the line flow with an auto margin.
   const size_t numberOfAutoMargins{0};
+
+  // Largest strut carried by a collapsed item on this line: the cross size of
+  // the line that item belonged to when every item participated normally.
+  float strutCrossDim{0.0f};
 
   // Layout information about the line computed in steps after line-breaking
   FlexLineRunningLayout layout{};
@@ -64,6 +74,11 @@ struct FlexLine {
 // This function assumes that all the children of node have their
 // computedFlexBasis properly computed (to do this, use the
 // computeFlexBasisForChildren function).
+//
+// When treatCollapsedAsZero is true, collapsed flex items take zero main-axis
+// space (no basis, margin or gap) while still being assigned a line; callers
+// use the normal (false) pass first to record each collapsed item's original
+// line, then this pass to re-flow the visible items.
 FlexLine calculateFlexLine(
     yoga::Node* node,
     Direction ownerDirection,
@@ -73,6 +88,7 @@ FlexLine calculateFlexLine(
     float availableInnerMainDim,
     OrderedChildren::Iterator& iterator,
     OrderedChildren::Iterator childrenEnd,
-    size_t lineCount);
+    size_t lineCount,
+    bool treatCollapsedAsZero = false);
 
 } // namespace facebook::yoga
