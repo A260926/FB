@@ -3104,6 +3104,17 @@ struct ImGuiTableCellData
     ImGuiTableColumnIdx         Column;     // Column number
 };
 
+// Record of a merged cell submitted with TableSetColumnSpan() during the current frame.
+// Stored in ImGuiTable::Spans, consumed by TableEndRow() (background) and TableDrawBorders() (inner vertical borders).
+// sizeof() ~ 12 bytes
+struct ImGuiTableSpanRecord
+{
+    ImGuiTableColumnIdx         ColumnStart;    // First column of the merged cell (storage index, left-most in display order)
+    ImGuiTableColumnIdx         ColumnEnd;      // Last column of the merged cell (storage index, right-most in display order)
+    float                       PosY1;          // Vertical extents of the row owning the merged cell
+    float                       PosY2;
+};
+
 // Parameters for TableAngledHeadersRowEx()
 // This may end up being refactored for more general purpose.
 // sizeof() ~ 12 bytes
@@ -3223,6 +3234,9 @@ struct IMGUI_API ImGuiTable
     ImGuiTableColumnIdx         FreezeColumnsRequest;       // Requested frozen columns count
     ImGuiTableColumnIdx         FreezeColumnsCount;         // Actual frozen columns count (== FreezeColumnsRequest, or == 0 when no scrolling offset)
     ImGuiTableColumnIdx         RowCellDataCurrent;         // Index of current RowCellData[] entry in current row
+    ImGuiTableColumnIdx         CurrentSpanEndColumn;       // Last column of the merged cell being submitted (TableSetColumnSpan), -1 when not inside a merged cell
+    int                         SpansCurrentRowStart;       // Index into Spans[] of the first merged cell of the current row, -1 if none
+    ImVector<ImGuiTableSpanRecord> Spans;                   // Merged cells submitted this frame, used to extend cell background and hide inner vertical borders
     ImGuiTableDrawChannelIdx    DummyDrawChannel;           // Redirect non-visible columns here.
     ImGuiTableDrawChannelIdx    Bg2DrawChannelCurrent;      // For Selectable() and other widgets drawing across columns after the freezing line. Index within DrawSplitter.Channels[]
     ImGuiTableDrawChannelIdx    Bg2DrawChannelUnfrozen;

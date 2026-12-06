@@ -93,6 +93,37 @@ ImGui::End();
 
 Dear ImGui allows you to **create elaborate tools** as well as very short-lived ones. On the extreme side of short-livedness: using the Edit&Continue (hot code reload) feature of modern compilers you can add a few widgets to tweak variables while your application is running, and remove the code a minute later! Dear ImGui is not just for tweaking values. You can use it to trace a running algorithm by just emitting text commands. You can use it along with your own reflection data to browse your dataset live. You can use it to expose the internals of a subsystem in your engine, to create a logger, an inspection tool, a profiler, a debugger, an entire game-making editor/framework, etc.
 
+**Property inspectors with merged table cells**
+
+A common tool layout is the property inspector: a table with a name column, a value column and a description column, where some rows need a wide editor (or a wrapped description) spanning the value and description columns. `ImGui::TableSetColumnSpan()` merges adjacent enabled columns of a regular body row into a single cell, so any widget (buttons, `InputText`, wrapped text, ...) can use the combined width while the table keeps its usual column layout, borders and row heights:
+
+```cpp
+if (ImGui::BeginTable("properties", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingFixedFit))
+{
+    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthFixed, 120.0f);
+    ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+    ImGui::TableSetupColumn("Description", ImGuiTableColumnFlags_WidthStretch);
+
+    // Regular row: one widget per column
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted("Label");
+    ImGui::TableSetColumnIndex(1); ImGui::InputText("##label", buf, IM_COUNTOF(buf));
+    ImGui::TableSetColumnIndex(2); ImGui::TextUnformatted("Object label");
+
+    // Merged row: the editor + note share one cell spanning Value and Description
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted("Path");
+    if (ImGui::TableSetColumnSpan(1, 2)) // merges columns 1..2 starting at column 1
+    {
+        ImGui::InputText("##path", path, IM_COUNTOF(path)); // uses the full merged width
+        ImGui::TextWrapped("Long explanation that wraps within the merged cell.");
+    }
+    ImGui::EndTable();
+}
+```
+
+The span follows the current enabled display order, so it keeps working when columns are reordered or hidden (`ImGuiTableFlags_Reorderable`/`ImGuiTableFlags_Hideable`). It is available in regular body rows only (no header rows, frozen columns or `ImGuiTableFlags_ScrollX`/`ScrollY` tables) and returns false without altering the current cell when the requested range isn't available.
+
 ### How it works
 
 The IMGUI paradigm through its API tries to minimize superfluous state duplication, state synchronization, and state retention from the user's point of view. It is less error-prone (less code and fewer bugs) than traditional retained-mode interfaces, and lends itself to creating dynamic user interfaces. Check out the Wiki's [About the IMGUI paradigm](https://github.com/ocornut/imgui/wiki#about-the-imgui-paradigm) section for more details.

@@ -533,6 +533,9 @@ bool    ImGui::BeginTableEx(const char* name, ImGuiID id, int columns_count, ImG
 
     table->CurrentColumn = -1;
     table->CurrentRow = -1;
+    table->CurrentSpanEndColumn = -1;
+    table->SpansCurrentRowStart = -1;
+    table->Spans.clear();
     table->InnerClipRect = (inner_window == outer_window) ? table->WorkRect : inner_window->ClipRect;
     if (inner_window == outer_window)
         table->InnerClipRect.ShrinkClamp(temp_data->BorderOuterSizes.Min, temp_data->BorderOuterSizes.Max);
@@ -2101,6 +2104,7 @@ void ImGui::TableBeginRow(ImGuiTable* table)
     table->CurrentColumn = -1;
     table->RowBgColor[0] = table->RowBgColor[1] = IM_COL32_DISABLE;
     table->RowCellDataCurrent = -1;
+    table->SpansCurrentRowStart = -1;
     table->IsInsideRow = true;
 
     // Begin frozen rows
@@ -2140,6 +2144,10 @@ void ImGui::TableEndRow(ImGuiTable* table)
         TableEndCell(table);
         table->CurrentColumn = -1;
     }
+
+    // Lock the vertical extents of merged cells submitted in this row, now that the final row height is known
+    for (int span_n = table->SpansCurrentRowStart; span_n != -1 && span_n < table->Spans.Size; span_n++)
+        table->Spans[span_n].PosY2 = table->RowPosY2;
 
     // Logging
     if (g.LogEnabled)
@@ -2212,10 +2220,23 @@ void ImGui::TableEndRow(ImGuiTable* table)
                 // As we render the BG here we need to clip things (for layout we would not)
                 // FIXME: This cancels the OuterPadding addition done by TableGetCellBgRect(), need to keep it while rendering correctly while scrolling.
                 const ImGuiTableColumn* column = &table->Columns[cell_data->Column];
+
+                // A merged cell (TableSetColumnSpan) extends its background over all its columns
+                int cell_end_column_n = cell_data->Column;
+                for (int span_n = table->SpansCurrentRowStart; span_n != -1 && span_n < table->Spans.Size; span_n++)
+                    if (table->Spans[span_n].ColumnStart == cell_data->Column)
+                    {
+                        cell_end_column_n = table->Spans[span_n].ColumnEnd;
+                        break;
+                    }
+                const ImGuiTableColumn* end_column = &table->Columns[cell_end_column_n];
+
                 ImRect cell_bg_rect = TableGetCellBgRect(table, cell_data->Column);
+                if (cell_end_column_n != cell_data->Column)
+                    cell_bg_rect.Max.x = ImMin(end_column->MaxX, table->WorkRect.Max.x);
                 cell_bg_rect.ClipWith(table->BgClipRect);
                 cell_bg_rect.Min.x = ImMax(cell_bg_rect.Min.x, column->ClipRect.Min.x);     // So that first column after frozen one gets clipped when scrolling
-                cell_bg_rect.Max.x = ImMin(cell_bg_rect.Max.x, column->MaxX);
+                cell_bg_rect.Max.x = ImMin(cell_bg_rect.Max.x, end_column->MaxX);
                 if (cell_bg_rect.Min.y < cell_bg_rect.Max.y)
                     window->DrawList->AddRectFilled(cell_bg_rect.Min, cell_bg_rect.Max, cell_data->BgColor);
             }
@@ -2300,7 +2321,8 @@ bool ImGui::TableSetColumnIndex(int column_n)
     if (!table)
         return false;
 
-    if (table->CurrentColumn != column_n)
+    // Re-selecting the current column still ends a merged cell (TableSetColumnSpan) in progress
+    if (table->CurrentColumn != column_n || table->CurrentSpanEndColumn != -1)
     {
         if (table->CurrentColumn != -1)
             TableEndCell(table);
@@ -2321,11 +2343,28 @@ bool ImGui::TableNextColumn()
     if (!table)
         return false;
 
-    if (table->IsInsideRow && table->CurrentColumn + 1 < table->ColumnsCount)
+    // After a merged cell (TableSetColumnSpan), the next column is the next enabled column in
+    // display order after the merged range, rather than the next column in storage order.
+    int next_column_n = table->CurrentColumn + 1;
+    if (table->CurrentSpanEndColumn != -1)
+    {
+        next_column_n = -1;
+        for (int order_n = table->Columns[table->CurrentSpanEndColumn].DisplayOrder + 1; order_n < table->ColumnsCount; order_n++)
+        {
+            const int candidate_n = table->DisplayOrderToIndex[order_n];
+            if (table->Columns[candidate_n].IsEnabled)
+            {
+                next_column_n = candidate_n;
+                break;
+            }
+        }
+    }
+
+    if (table->IsInsideRow && next_column_n != -1 && next_column_n < table->ColumnsCount)
     {
         if (table->CurrentColumn != -1)
             TableEndCell(table);
-        TableBeginCell(table, table->CurrentColumn + 1);
+        TableBeginCell(table, next_column_n);
     }
     else
     {
@@ -2338,6 +2377,71 @@ bool ImGui::TableNextColumn()
     return table->Columns[table->CurrentColumn].IsRequestOutput;
 }
 
+// [Public] Append into a cell merging 'enabled_count' consecutive enabled columns, starting from the
+// position of 'column_n' in the current display order. Hidden columns are skipped over and don't count.
+// - Only supported in regular body rows: not in header rows, not across frozen columns, not with ScrollX/ScrollY.
+// - The merged cell uses the existing column widths as-is: no extra width is allocated for the merged range,
+//   and cell padding is only applied at both ends of the merged range.
+// - TableNextColumn() after a merged cell moves to the next enabled column after the merged range.
+// - Returns false without altering the current cell when the request cannot be honored
+//   (invalid parameters, hidden start column, or not enough enabled columns remaining).
+bool ImGui::TableSetColumnSpan(int column_n, int enabled_count)
+{
+    ImGuiContext& g = *GImGui;
+    ImGuiTable* table = g.CurrentTable;
+    if (!table)
+        return false;
+
+    // Validate the request first: on failure the current cell must be left untouched.
+    if (column_n < 0 || column_n >= table->ColumnsCount || enabled_count < 1)
+        return false;
+    if (!table->IsInsideRow || (table->RowFlags & ImGuiTableRowFlags_Headers))
+        return false; // Only regular body rows are supported
+    if (table->Flags & (ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY))
+        return false; // Scrolling tables are not supported
+    if (table->FreezeColumnsRequest > 0 || table->FreezeColumnsCount > 0)
+        return false; // Frozen columns are not supported
+    ImGuiTableColumn* column = &table->Columns[column_n];
+    if (!column->IsEnabled)
+        return false; // Start column is hidden
+    if (enabled_count == 1)
+        return TableSetColumnIndex(column_n);
+
+    // Find the last column of the merged range, walking the enabled columns in display order
+    int last_column_n = column_n;
+    int found_count = 1;
+    for (int order_n = column->DisplayOrder + 1; order_n < table->ColumnsCount && found_count < enabled_count; order_n++)
+    {
+        const int candidate_n = table->DisplayOrderToIndex[order_n];
+        if (!table->Columns[candidate_n].IsEnabled)
+            continue; // Hidden columns are skipped over
+        last_column_n = candidate_n;
+        found_count++;
+    }
+    if (found_count < enabled_count)
+        return false; // Not enough enabled columns remaining
+
+    // Begin the merged cell (TableBeginCell picks up CurrentSpanEndColumn to extend the cell)
+    if (table->CurrentColumn != -1)
+        TableEndCell(table);
+    table->CurrentSpanEndColumn = (ImGuiTableColumnIdx)last_column_n;
+    TableBeginCell(table, column_n);
+
+    // Record the merged range so TableEndRow()/TableDrawBorders() can extend the cell background
+    // and hide the inner vertical borders crossed by the merged cell.
+    ImGuiTableSpanRecord span_record;
+    span_record.ColumnStart = (ImGuiTableColumnIdx)column_n;
+    span_record.ColumnEnd = (ImGuiTableColumnIdx)last_column_n;
+    span_record.PosY1 = table->RowPosY1;
+    span_record.PosY2 = table->RowPosY2; // Final height is patched in by TableEndRow()
+    if (table->SpansCurrentRowStart == -1)
+        table->SpansCurrentRowStart = table->Spans.Size;
+    table->Spans.push_back(span_record);
+
+    // Return whether the column is visible (same meaning as TableSetColumnIndex())
+    return table->Columns[column_n].IsRequestOutput;
+}
+
 
 // [Internal] Called by TableSetColumnIndex()/TableNextColumn()
 // This is called very frequently, so we need to be mindful of unnecessary overhead.
@@ -2348,6 +2452,11 @@ void ImGui::TableBeginCell(ImGuiTable* table, int column_n)
     ImGuiTableColumn* column = &table->Columns[column_n];
     ImGuiWindow* window = table->InnerWindow;
     table->CurrentColumn = column_n;
+
+    // A merged cell (TableSetColumnSpan) covers every column up to and including CurrentSpanEndColumn:
+    // the work area and clipping rectangle extend over the whole merged range, with padding only at both ends.
+    const int span_end_column_n = table->CurrentSpanEndColumn;
+    ImGuiTableColumn* span_end_column = (span_end_column_n != -1) ? &table->Columns[span_end_column_n] : column;
 
     // Start position is roughly ~~ CellRect.Min + CellPadding + Indent
     float start_x = column->WorkMinX;
@@ -2365,8 +2474,8 @@ void ImGui::TableBeginCell(ImGuiTable* table, int column_n)
     // Note how WorkRect.Max.y is only set once during layout
     window->WorkRect.Min.y = window->DC.CursorPos.y;
     window->WorkRect.Min.x = column->WorkMinX;
-    window->WorkRect.Max.x = column->WorkMaxX;
-    window->DC.ItemWidth = column->ItemWidth;
+    window->WorkRect.Max.x = span_end_column->WorkMaxX;
+    window->DC.ItemWidth = (span_end_column_n != -1) ? (span_end_column->WorkMaxX - column->WorkMinX) : column->ItemWidth;
 
     window->SkipItems = column->IsSkipItems;
     if (column->IsSkipItems)
@@ -2385,7 +2494,10 @@ void ImGui::TableBeginCell(ImGuiTable* table, int column_n)
     else
     {
         // FIXME-TABLE: Could avoid this if draw channel is dummy channel?
-        SetWindowClipRectBeforeSetChannel(window, column->ClipRect);
+        ImRect cell_clip_rect = column->ClipRect;
+        if (span_end_column_n != -1)
+            cell_clip_rect.Max.x = span_end_column->ClipRect.Max.x;
+        SetWindowClipRectBeforeSetChannel(window, cell_clip_rect);
         table->DrawSplitter->SetCurrentChannel(window->DrawList, column->DrawChannelCurrent);
     }
 
@@ -2402,6 +2514,7 @@ void ImGui::TableEndCell(ImGuiTable* table)
 {
     ImGuiTableColumn* column = &table->Columns[table->CurrentColumn];
     ImGuiWindow* window = table->InnerWindow;
+    const bool is_span_cell = (table->CurrentSpanEndColumn != -1);
 
     if (window->DC.IsSetPos)
         ErrorCheckUsingSetCursorPosToExtendParentBoundaries();
@@ -2412,14 +2525,22 @@ void ImGui::TableEndCell(ImGuiTable* table)
         p_max_pos_x = &column->ContentMaxXHeadersUsed;  // Useful in case user submit contents in header row that is not a TableHeader() call
     else
         p_max_pos_x = table->IsUnfrozenRows ? &column->ContentMaxXUnfrozen : &column->ContentMaxXFrozen;
-    *p_max_pos_x = ImMax(*p_max_pos_x, window->DC.CursorMaxPos.x);
+    // For a merged cell, don't attribute the width of contents overflowing into the other columns to the first column
+    float content_max_x = window->DC.CursorMaxPos.x;
+    if (is_span_cell)
+        content_max_x = ImMin(content_max_x, column->WorkMaxX);
+    *p_max_pos_x = ImMax(*p_max_pos_x, content_max_x);
     if (column->IsEnabled)
         table->RowPosY2 = ImMax(table->RowPosY2, window->DC.CursorMaxPos.y + table->RowCellPaddingY);
-    column->ItemWidth = window->DC.ItemWidth;
+    if (!is_span_cell)
+        column->ItemWidth = window->DC.ItemWidth;
 
     // Propagate text baseline for the entire row
     // FIXME-TABLE: Here we propagate text baseline from the last line of the cell.. instead of the first one.
     table->RowTextBaseline = ImMax(table->RowTextBaseline, window->DC.PrevLineTextBaseOffset);
+
+    // A merged cell (TableSetColumnSpan) always ends with its cell
+    table->CurrentSpanEndColumn = -1;
 }
 
 //-------------------------------------------------------------------------
@@ -3049,7 +3170,25 @@ void ImGui::TableDrawBorders(ImGuiTable* table)
             else if ((table->Flags & (ImGuiTableFlags_NoBordersInBodyUntilResize | ImGuiTableFlags_NoBordersInBody)) == 0)
                 draw_y2 = draw_y2_body;
             if (draw_y2 > draw_y1)
-                inner_drawlist->AddLineV(draw_x2, draw_y1, draw_y2, TableGetColumnBorderCol(table, order_n, column_n), border_size_inner);
+            {
+                const ImU32 border_col = TableGetColumnBorderCol(table, order_n, column_n);
+                // Hide the segments of this border which are crossed by a merged cell (TableSetColumnSpan).
+                // Span records are submitted in row order so their vertical ranges don't overlap.
+                float segment_y1 = draw_y1;
+                for (int span_n = 0; span_n < table->Spans.Size; span_n++)
+                {
+                    const ImGuiTableSpanRecord& span = table->Spans[span_n];
+                    if (table->Columns[span.ColumnStart].DisplayOrder > order_n || table->Columns[span.ColumnEnd].DisplayOrder <= order_n)
+                        continue; // This border is not interior to the merged cell
+                    if (span.PosY2 <= segment_y1 || span.PosY1 >= draw_y2)
+                        continue;
+                    if (span.PosY1 > segment_y1)
+                        inner_drawlist->AddLineV(draw_x2, segment_y1, span.PosY1, border_col, border_size_inner);
+                    segment_y1 = ImMax(segment_y1, span.PosY2);
+                }
+                if (draw_y2 > segment_y1)
+                    inner_drawlist->AddLineV(draw_x2, segment_y1, draw_y2, border_col, border_size_inner);
+            }
         }
     }
 

@@ -919,6 +919,7 @@ namespace ImGui
     IMGUI_API void          TableNextRow(ImGuiTableRowFlags row_flags = 0, float min_row_height = 0.0f); // append into the first cell of a new row. 'min_row_height' include the minimum top and bottom padding aka CellPadding.y * 2.0f.
     IMGUI_API bool          TableNextColumn();                                  // append into the next column (or first column of next row if currently in last column). Return true when column is visible.
     IMGUI_API bool          TableSetColumnIndex(int column_n);                  // append into the specified column. Return true when column is visible.
+    IMGUI_API bool          TableSetColumnSpan(int column_n, int enabled_count);// append into a cell horizontally merging 'enabled_count' enabled columns, starting from the position of 'column_n' in the current display order (hidden columns are skipped over). Return true when column is visible. Only supported in regular body rows: not in header rows, not across frozen columns, not with ImGuiTableFlags_ScrollX/ScrollY. Returns false without altering the current cell when the request cannot be honored.
 
     // Tables: Headers & Columns declaration
     // - Use TableSetupColumn() to specify label, resizing policy, default width/weight, various other flags etc.
