@@ -1,0 +1,225 @@
+:root {
+  --ink: #1d2129;
+  --muted: #6b7280;
+  --line: #d9dce1;
+  --accent: #165dff;
+  --warn: #b06010;
+  --bg: #f7f8fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font: 15px/1.65 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+header,
+footer {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 1.4rem 1.2rem 0.4rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 0.4rem;
+}
+
+h2 {
+  font-size: 1.02rem;
+  margin: 1.2rem 0 0.5rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.lede {
+  color: var(--muted);
+  margin: 0;
+  max-width: 72ch;
+}
+
+main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0.8rem 1.2rem 2rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 1.4rem;
+  align-items: start;
+}
+
+.stage {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.9rem;
+}
+
+#canvas {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  display: block;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  border-radius: 4px;
+}
+
+.status {
+  margin: 0.6rem 0 0.2rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0.4rem 0 0;
+}
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #0002;
+  vertical-align: -2px;
+  margin-right: 0.25rem;
+}
+
+.swatch.degenerate {
+  background: rgb(176, 96, 16);
+}
+
+.swatch.marker-square {
+  border-radius: 2px;
+  background: #0e42d2;
+}
+
+.swatch.marker-diamond {
+  transform: rotate(45deg);
+  border-radius: 2px;
+  background: #0e42d2;
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+}
+
+.row {
+  display: block;
+  margin-bottom: 0.7rem;
+  font-weight: 600;
+}
+
+.row input[type="range"],
+.row select,
+.row .inline {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  font-weight: 400;
+}
+
+.inline {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.inline input {
+  flex: 1;
+  min-width: 0;
+}
+
+.check {
+  display: block;
+  font-weight: 400;
+  margin: 0.35rem 0;
+}
+
+.hint {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0.2rem 0 0.6rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.32rem 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.buttons {
+  margin-top: 0.6rem;
+}
+
+input[type="number"],
+select {
+  font: inherit;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.inspect {
+  font-size: 0.85rem;
+}
+
+.inspect table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.3rem;
+}
+
+.inspect td {
+  padding: 0.18rem 0;
+  border-bottom: 1px solid #eef0f3;
+  vertical-align: top;
+}
+
+.inspect td:first-child {
+  color: var(--muted);
+  white-space: nowrap;
+  padding-right: 0.5rem;
+}
+
+.inspect .sub {
+  margin: 0.6rem 0 0;
+  font-weight: 600;
+}
+
+footer p {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+code {
+  background: #eef0f3;
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+}
+
+@media (max-width: 900px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+}

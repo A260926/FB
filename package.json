@@ -1,0 +1,16 @@
+{
+  "name": "tensor-lic-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "二维对称张量场主方向的线积分卷积（LIC）纹理与流线演示",
+  "scripts": {
+    "test": "node --test test/",
+    "check": "node tools/check-materials.mjs",
+    "serve": "node tools/preview.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "CC0-1.0"
+}

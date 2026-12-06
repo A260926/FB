@@ -1,1 +1,85 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>开发输入材料</title><style>body{max-width:850px;margin:3rem auto;font:18px/1.8 system-ui;padding:0 1rem}pre{white-space:pre-wrap;background:#f4f5f7;padding:1rem}a{color:#165dff}</style><h1>开发输入材料</h1><p>此页用于查阅开发请求和合成输入，目标应用尚待实现。</p><p><a href="/sample.json">查看合成输入</a></p><pre id="request"></pre><script>fetch('/request.txt').then(r=>r.text()).then(t=>document.getElementById('request').textContent=t)</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>张量场主方向 LIC 纹理演示</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>二维张量场的无向主线纹理渲染</h1>
+    <p class="lede">
+      每个格点一个对称二阶张量；先插值张量分量、再求主特征方向，
+      用线积分卷积（LIC）展示主轴，叠加少量双向流线。
+      主方向只有轴向没有正反，积分时按上一步方向连续选号。
+    </p>
+  </header>
+
+  <main>
+    <section class="stage">
+      <canvas id="canvas" width="640" height="640"></canvas>
+      <p class="status" id="compute-status">等待初始化…</p>
+      <p class="legend">
+        <span class="swatch degenerate"></span> 退化区（各向异性低于公开阈值，积分终止）
+        <span class="swatch marker-square"></span> 退化终止端
+        <span class="swatch marker-diamond"></span> 边界终止端
+      </p>
+    </section>
+
+    <aside class="panel">
+      <h2>场与噪声</h2>
+      <label class="row">合成场
+        <select id="field-preset"></select>
+      </label>
+      <label class="row">噪声种子（锁定）
+        <span class="inline">
+          <input type="number" id="noise-seed" min="0" step="1">
+          <button type="button" id="apply-seed">应用</button>
+        </span>
+      </label>
+      <p class="hint">相同种子生成完全相同的白噪声，编辑前后纹理差异只来自张量场。</p>
+
+      <h2>积分参数</h2>
+      <label class="row">单侧积分长度
+        <input type="range" id="kernel-length">
+        <span id="kernel-value"></span>
+      </label>
+      <label class="row">流线密度（每行布种数）
+        <input type="range" id="streamline-density">
+      </label>
+      <label class="check"><input type="checkbox" id="show-streamlines" checked> 显示流线</label>
+      <label class="check"><input type="checkbox" id="show-handles" checked> 显示格点张量手柄</label>
+
+      <h2>编辑前后对比</h2>
+      <p class="hint" id="compare-hint" hidden>
+        已存在编辑前快照：拖动手柄旋转格点主轴后，可切换三种视图对比纹理。
+      </p>
+      <label class="check"><input type="radio" name="compare" value="current" checked disabled> 当前纹理</label>
+      <label class="check"><input type="radio" name="compare" value="before" disabled> 编辑前纹理</label>
+      <label class="check"><input type="radio" name="compare" value="diff" disabled> 前后差异（红色热力）</label>
+      <div class="inline buttons">
+        <button type="button" id="undo-edit" disabled>撤销编辑</button>
+        <button type="button" id="reset-field">重置场</button>
+      </div>
+
+      <h2>选点查看</h2>
+      <div id="inspect-panel" class="inspect">
+        <p>点击画布任意位置查看该点插值张量、特征值、各向异性与主轴角度；
+        点击流线布种可选中整条流线并查看两侧有效长度与终止原因。
+        拖动绿色手柄可旋转该格点张量的主轴。</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer>
+    <p>
+      实现要点：张量分量双线性插值后再特征分解；RK4 双向积分并逐步行号连续；
+      各向异性比低于 <code>0.08</code> 时终止并标记退化区；
+      LIC 卷积权重按两侧实际有效长度归一。纯 JavaScript + Canvas 2D，无可视化库。
+    </p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
