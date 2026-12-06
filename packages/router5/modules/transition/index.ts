@@ -50,7 +50,11 @@ export default function transition(
 
     const isUnknownRoute = toState.name === constants.UNKNOWN_ROUTE
     const asyncBase = { isCancelled, toState, fromState }
-    const { toDeactivate, toActivate } = transitionPath(toState, fromState)
+    const { toDeactivate, toActivate } = transitionPath(
+        toState,
+        fromState,
+        router.getParamComparisonContext()
+    )
 
     const canDeactivate =
         !fromState || opts.forceDeactivate

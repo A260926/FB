@@ -1,6 +1,15 @@
-import transitionPath, { nameToIDs } from './transitionPath'
+import transitionPath, {
+    nameToIDs,
+    getParamType,
+    paramsEqual
+} from './transitionPath'
 import shouldUpdateNode from './shouldUpdateNode'
 
-export { shouldUpdateNode, nameToIDs }
+export {
+    shouldUpdateNode,
+    nameToIDs,
+    getParamType,
+    paramsEqual
+}
 
 export default transitionPath

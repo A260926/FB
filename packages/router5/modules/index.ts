@@ -17,9 +17,15 @@ export {
     SubscribeState,
     SubscribeFn,
     Listener,
-    Subscription
+    Subscription,
+    ParamType,
+    ParamTypes,
+    ParamTypeRegistry,
+    ParamComparisonContext
 } from './types/router'
 export { State, StateMeta, NavigationOptions } from './types/base'
+
+export { getParamType, paramsEqual } from 'router5-transition-path'
 
 export {
     createRouter,

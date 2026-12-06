@@ -16,6 +16,26 @@ import {
     CancelFn
 } from './base'
 
+export interface ParamType {
+    encode?(value: any): any
+    decode?(value: any): any
+    equals?(a: any, b: any): boolean
+}
+
+export interface ParamTypes {
+    [paramName: string]: ParamType
+}
+
+export interface ParamTypeRegistry {
+    [routeName: string]: ParamTypes
+}
+
+export interface ParamComparisonContext {
+    paramTypes?: ParamTypeRegistry
+    equals?(routeName: string, paramName: string, a: any, b: any): boolean
+    getParamType?(routeName: string, paramName: string): ParamType | undefined
+}
+
 export interface Route<
     Dependencies extends DefaultDependencies = DefaultDependencies
 > {
@@ -27,6 +47,7 @@ export interface Route<
     encodeParams?(stateParams: Params): Params
     decodeParams?(pathParams: Params): Params
     defaultParams?: Params
+    paramTypes?: ParamTypes
 }
 
 export interface Options {
@@ -61,6 +82,7 @@ export interface Config {
     encoders: Record<string, any>
     defaultParams: Record<string, any>
     forwardMap: Record<string, any>
+    paramTypes: ParamTypeRegistry
 }
 
 export interface Router<
@@ -84,7 +106,7 @@ export interface Router<
         strictEquality?: boolean,
         ignoreQueryParams?: boolean
     ): boolean
-    buildPath(route: string, params?: Params): string
+    buildPath(route: string, params?: Params, encode?: boolean): string
     matchPath(path: string, source?: string): State | null
     setRootPath(rootPath: string): void
 
@@ -104,9 +126,18 @@ export interface Router<
     areStatesEqual(
         state1: State,
         state2: State,
-        ignoreQueryParams?: boolean
+        ignoreQueryParams?: boolean,
+        context?: ParamComparisonContext
     ): boolean
-    areStatesDescendants(parentState: State, childState: State): boolean
+    areStatesDescendants(
+        parentState: State,
+        childState: State,
+        context?: ParamComparisonContext
+    ): boolean
+    getParamComparisonContext(): ParamComparisonContext
+    getParamType(routeName: string, paramName: string): ParamType | undefined
+    serializeState(state: State): State
+    deserializeState(state: State): State
     forwardState(routeName: string, routeParams: Params): SimpleState
     buildState(routeName: string, routeParams: Params): RouteNodeState | null
 

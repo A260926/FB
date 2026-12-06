@@ -1,6 +1,11 @@
 import { RouteNode } from 'route-node'
 import { constants } from '../constants'
 import { Router, Route } from '../types/router'
+import {
+    registerParamTypes,
+    decodeTypedParams,
+    encodeTypedParams
+} from './typedParams'
 
 export default function withRoutes<Dependencies>(
     routes: Array<Route<Dependencies>> | RouteNode
@@ -31,6 +36,38 @@ export default function withRoutes<Dependencies>(
 
             if (route.defaultParams)
                 router.config.defaultParams[route.name] = route.defaultParams
+
+            if (route.paramTypes)
+                registerParamTypes(
+                    router,
+                    route.name,
+                    route.path,
+                    route.paramTypes
+                )
+        }
+
+        // Register param types for a pre-built RouteNode tree.
+        if (routes instanceof RouteNode) {
+            const registerTree = (node: RouteNode, path: string) => {
+                const fullName = node.parent
+                    ? path
+                        ? `${path}.${node.name}`
+                        : node.name
+                    : ''
+                if (node.name !== undefined && node.name !== '') {
+                    const paramTypes = (node as any).paramTypes
+                    if (paramTypes) {
+                        registerParamTypes(
+                            router,
+                            fullName,
+                            node.path,
+                            paramTypes
+                        )
+                    }
+                }
+                node.children.forEach(child => registerTree(child, fullName))
+            }
+            registerTree(rootNode, '')
         }
 
         router.rootNode = rootNode
@@ -73,7 +110,7 @@ export default function withRoutes<Dependencies>(
             )
         }
 
-        router.buildPath = (route, params) => {
+        router.buildPath = (route, params = {}, encode = true) => {
             if (route === constants.UNKNOWN_ROUTE) {
                 return params.path
             }
@@ -91,8 +128,11 @@ export default function withRoutes<Dependencies>(
             const encodedParams = router.config.encoders[route]
                 ? router.config.encoders[route](paramsWithDefault)
                 : paramsWithDefault
+            const finalParams = encode
+                ? encodeTypedParams(router, route, encodedParams)
+                : encodedParams
 
-            return router.rootNode.buildPath(route, encodedParams, {
+            return router.rootNode.buildPath(route, finalParams, {
                 trailingSlashMode,
                 queryParamsMode,
                 queryParams,
@@ -106,9 +146,18 @@ export default function withRoutes<Dependencies>(
 
             if (match) {
                 const { name, params, meta } = match
+
+                let typedParams
+                try {
+                    typedParams = decodeTypedParams(router, name, params)
+                } catch (_) {
+                    // A failed typed decode must not produce a state.
+                    return null
+                }
+
                 const decodedParams = router.config.decoders[name]
-                    ? router.config.decoders[name](params)
-                    : params
+                    ? router.config.decoders[name](typedParams)
+                    : typedParams
                 const {
                     name: routeName,
                     params: routeParams

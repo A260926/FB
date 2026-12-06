@@ -69,12 +69,25 @@ export default function withNavigation<Dependencies>(
             return
         }
 
-        const toState = router.makeState(
-            route.name,
-            route.params,
-            router.buildPath(route.name, route.params),
-            { params: route.meta, options: opts }
-        )
+        let toState
+        try {
+            toState = router.makeState(
+                route.name,
+                route.params,
+                router.buildPath(route.name, route.params),
+                { params: route.meta, options: opts }
+            )
+        } catch (err) {
+            // Typed param encoding failed: do not commit a new state.
+            done(err instanceof Object ? err : { error: err })
+            router.invokeEventListeners(
+                constants.TRANSITION_ERROR,
+                null,
+                router.getState(),
+                err
+            )
+            return
+        }
         const sameStates = router.getState()
             ? router.areStatesEqual(router.getState(), toState, false)
             : false

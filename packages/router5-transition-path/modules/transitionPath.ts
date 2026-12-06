@@ -18,6 +18,30 @@ export interface State {
     [key: string]: any
 }
 
+export interface ParamType {
+    encode?(value: any): any
+    decode?(value: any): any
+    equals?(a: any, b: any): boolean
+}
+
+export interface ParamTypes {
+    [paramName: string]: ParamType
+}
+
+/**
+ * Param types keyed by route name. A type declared on a route applies to all
+ * of that route's descendants.
+ */
+export interface ParamTypeRegistry {
+    [routeName: string]: ParamTypes
+}
+
+export interface ParamComparisonContext {
+    paramTypes?: ParamTypeRegistry
+    equals?(routeName: string, paramName: string, a: any, b: any): boolean
+    getParamType?(routeName: string, paramName: string): ParamType | undefined
+}
+
 export interface TransitionPath {
     intersection: string
     toDeactivate: string[]
@@ -48,9 +72,89 @@ const extractSegmentParams = (name: string, state: State): SegementParams => {
     }, {})
 }
 
+const registryFromContext = (
+    context?: ParamComparisonContext | ParamTypeRegistry
+): ParamTypeRegistry | undefined => {
+    if (!context) return undefined
+    if ((context as ParamComparisonContext).paramTypes)
+        return (context as ParamComparisonContext).paramTypes
+    return context as ParamTypeRegistry
+}
+
+/**
+ * Resolve the param type which owns `paramName` for a route. The nearest
+ * ancestor declaring a type for the param wins; declarations are validated
+ * to be unique along an ancestor chain.
+ */
+export const getParamType = (
+    context: ParamComparisonContext | ParamTypeRegistry | undefined,
+    routeName: string,
+    paramName: string
+): ParamType | undefined => {
+    if (!context) return undefined
+
+    if (typeof (context as ParamComparisonContext).getParamType === 'function') {
+        return (context as ParamComparisonContext).getParamType(
+            routeName,
+            paramName
+        )
+    }
+
+    const registry = registryFromContext(context)
+    if (!registry) return undefined
+
+    const ids = nameToIDs(routeName)
+    for (let i = ids.length - 1; i >= 0; i -= 1) {
+        const types = registry[ids[i]]
+        if (types && types[paramName]) return types[paramName]
+    }
+
+    return undefined
+}
+
+/**
+ * Compare two param values using the typed param rules supplied by `context`.
+ * Untyped params fall back to strict equality, preserving existing behaviour.
+ */
+export const paramsEqual = (
+    context: ParamComparisonContext | ParamTypeRegistry | undefined,
+    routeName: string,
+    paramName: string,
+    a: any,
+    b: any
+): boolean => {
+    if (
+        context &&
+        typeof (context as ParamComparisonContext).equals === 'function'
+    ) {
+        return (context as ParamComparisonContext).equals(
+            routeName,
+            paramName,
+            a,
+            b
+        )
+    }
+
+    const type = getParamType(context, routeName, paramName)
+
+    if (type) {
+        if (typeof type.equals === 'function') return type.equals(a, b)
+        if (typeof type.encode === 'function') {
+            try {
+                return type.encode(a) === type.encode(b)
+            } catch (_) {
+                return a === b
+            }
+        }
+    }
+
+    return a === b
+}
+
 export default function transitionPath(
     toState: State,
-    fromState: State | null
+    fromState: State | null,
+    context?: ParamComparisonContext | ParamTypeRegistry
 ): TransitionPath {
     const toStateOptions =
         (toState.meta && toState.meta && toState.meta.options) || {}
@@ -77,7 +181,8 @@ export default function transitionPath(
             if (Object.keys(leftParams).length === 0) continue
 
             const different = Object.keys(leftParams).some(
-                p => rightParams[p] !== leftParams[p]
+                p =>
+                    !paramsEqual(context, left, p, leftParams[p], rightParams[p])
             )
             if (different) {
                 return i

@@ -1,13 +1,19 @@
-import transitionPath from './transitionPath'
-import { State } from './transitionPath'
+import transitionPath, {
+    State,
+    ParamComparisonContext,
+    ParamTypeRegistry
+} from './transitionPath'
 
-export default function shouldUpdateNode(nodeName: string) {
+export default function shouldUpdateNode(
+    nodeName: string,
+    context?: ParamComparisonContext | ParamTypeRegistry
+) {
     return (toState: State, fromSate: State): boolean => {
         const {
             intersection,
             toActivate,
             toDeactivate: toDeactivateReversed
-        } = transitionPath(toState, fromSate)
+        } = transitionPath(toState, fromSate, context)
 
         const toDeactivate = [...toDeactivateReversed].reverse()
 

@@ -1,6 +1,14 @@
 import { Router } from '../types/router'
 import { State } from '../types/base'
 import { constants } from '../constants'
+import { paramsEqual } from 'router5-transition-path'
+import {
+    getComparisonContext,
+    getParamType,
+    encodeTypedParams,
+    decodeTypedParams,
+    hasTypedParams
+} from './typedParams'
 
 export default function withState<Dependencies>(
     router: Router<Dependencies>
@@ -34,8 +42,29 @@ export default function withState<Dependencies>(
             options
         })
 
-    router.areStatesEqual = (state1, state2, ignoreQueryParams = true) => {
+    const resolveEquals = context => (
+        routeName: string,
+        paramName: string,
+        a: any,
+        b: any
+    ) =>
+        paramsEqual(
+            context || router.getParamComparisonContext(),
+            routeName,
+            paramName,
+            a,
+            b
+        )
+
+    router.areStatesEqual = (
+        state1,
+        state2,
+        ignoreQueryParams = true,
+        context?
+    ) => {
         if (state1.name !== state2.name) return false
+
+        const equals = resolveEquals(context)
 
         const getUrlParams = name =>
             router.rootNode
@@ -53,18 +82,69 @@ export default function withState<Dependencies>(
 
         return (
             state1Params.length === state2Params.length &&
-            state1Params.every(p => state1.params[p] === state2.params[p])
+            state1Params.every(p =>
+                equals(state1.name, p, state1.params[p], state2.params[p])
+            )
         )
     }
 
-    router.areStatesDescendants = (parentState, childState) => {
+    router.areStatesDescendants = (parentState, childState, context?) => {
         const regex = new RegExp('^' + parentState.name + '\\.(.*)$')
         if (!regex.test(childState.name)) return false
-        // If child state name extends parent state name, and all parent state params
-        // are in child state params.
-        return Object.keys(parentState.params).every(
-            p => parentState.params[p] === childState.params[p]
+
+        const equals = resolveEquals(context)
+
+        // If child state name extends parent state name, and all parent state
+        // params are equal in child state params.
+        return Object.keys(parentState.params).every(p =>
+            equals(
+                parentState.name,
+                p,
+                parentState.params[p],
+                childState.params[p]
+            )
         )
+    }
+
+    router.getParamComparisonContext = () => getComparisonContext(router)
+
+    router.getParamType = (routeName, paramName) =>
+        getParamType(router, routeName, paramName)
+
+    router.serializeState = state => {
+        if (!state) return state
+
+        const hasTypes = hasTypedParams(router, state.name)
+        const serialized = {
+            ...state,
+            params: encodeTypedParams(router, state.name, state.params)
+        }
+
+        // Mark the wire format only when a typed param is in play, so
+        // untyped history entries stay byte-identical to legacy ones.
+        if (hasTypes) {
+            serialized.meta = {
+                ...(state.meta || {}),
+                typedParams: true
+            }
+        }
+
+        return serialized
+    }
+
+    router.deserializeState = state => {
+        // Legacy history entries predate typed serialization: use their
+        // params as-is so old snapshots keep working.
+        const typed = state && state.meta && state.meta.typedParams === true
+        if (!typed) return state
+
+        const { typedParams, ...meta } = state.meta
+
+        return {
+            ...state,
+            params: decodeTypedParams(router, state.name, state.params),
+            meta: Object.keys(meta).length ? meta : undefined
+        }
     }
 
     router.forwardState = (routeName, routeParams) => {

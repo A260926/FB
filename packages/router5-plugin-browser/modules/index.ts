@@ -95,18 +95,23 @@ function browserPluginFactory(
             )
             const url = router.buildUrl(name, params)
             router.lastKnownState = state
-            browser.replaceState(state, title, url)
+            browser.replaceState(router.serializeState(state), title, url)
         }
 
         function updateBrowserState(state, url, replace) {
-            const trimmedState = state
+            // History entries hold a plain, structured-cloneable wire format:
+            // typed business values are encoded and never handed to history
+            // directly. Comparison semantics live on the router, not the
+            // snapshot.
+            const serialized = state ? router.serializeState(state) : state
+            const trimmedState = serialized
                 ? {
-                      meta: state.meta,
-                      name: state.name,
-                      params: state.params,
-                      path: state.path
+                      meta: serialized.meta,
+                      name: serialized.name,
+                      params: serialized.params,
+                      path: serialized.path
                   }
-                : state
+                : serialized
             const finalState =
                 options.mergeState === true
                     ? { ...browser.getState(), ...trimmedState }
@@ -120,15 +125,23 @@ function browserPluginFactory(
             const routerState = router.getState()
             // Do nothing if no state or if last know state is poped state (it should never happen)
             const newState = !evt.state || !evt.state.name
-            const state = newState
-                ? router.matchPath(browser.getLocation(options), source)
-                : router.makeState(
-                      evt.state.name,
-                      evt.state.params,
-                      evt.state.path,
-                      { ...evt.state.meta, source },
-                      evt.state.meta.id
-                  )
+            let state
+            try {
+                state = newState
+                    ? router.matchPath(browser.getLocation(options), source)
+                    : router.deserializeState(
+                          router.makeState(
+                              evt.state.name,
+                              evt.state.params,
+                              evt.state.path,
+                              { ...evt.state.meta, source },
+                              evt.state.meta.id
+                          )
+                      )
+            } catch (err) {
+                // A failed typed decode must not commit a new active state.
+                state = null
+            }
             const { defaultRoute, defaultParams } = routerOptions
 
             if (!state) {

@@ -32,7 +32,8 @@ const createRouter = <
         decoders: {},
         encoders: {},
         defaultParams: {},
-        forwardMap: {}
+        forwardMap: {},
+        paramTypes: {}
     }
 
     return pipe<Dependencies>(
