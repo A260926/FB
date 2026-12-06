@@ -889,6 +889,10 @@ class Editor {
                 session.insert({ row: range.start.row, column: 0 }, text);
             });
         } else {
+            // while snippet tabstops are active, clipboard lines belong to the
+            // snippet expansion instances rather than to every selection
+            if (this.tabstopManager && this.tabstopManager.handleMultiSelectPaste(text))
+                return;
             var lines = text.split(/\r\n|\r|\n/);
             var ranges = this.selection.rangeList.ranges;
 

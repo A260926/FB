@@ -381,20 +381,38 @@ class SnippetManager {
 
         var tabstopManager = new TabstopManager(editor);
         var selectionId = editor.inVirtualSelectionMode && editor.selection.index;
+        // when several cursors expand the same snippet, each expansion is a
+        // separate instance whose linked fields must only mirror that instance
+        tabstopManager.$virtualSelectionId = selectionId != null ? selectionId : null;
         //@ts-expect-error TODO: potential wrong arguments
         tabstopManager.addTabstops(processedSnippet.tabstops, range.start, end, selectionId);
     }
     insertSnippet(editor, snippetText, options={}) {
         var self = this;
-        if (editor.inVirtualSelectionMode)
-            return self.insertSnippetForSelection(editor, snippetText, options);
+        var tabstopManager = editor.tabstopManager;
+        if (tabstopManager)
+            tabstopManager.$nestedSnippetGuard++;
+        try {
+            if (editor.inVirtualSelectionMode)
+                return self.insertSnippetForSelection(editor, snippetText, options);
 
-        editor.forEachSelection(function() {
-            self.insertSnippetForSelection(editor, snippetText, options);
-        }, null, {keepOrder: true});
+            editor.forEachSelection(function() {
+                self.insertSnippetForSelection(editor, snippetText, options);
+            }, null, {keepOrder: true});
+        } finally {
+            if (tabstopManager)
+                tabstopManager.$nestedSnippetGuard--;
+        }
 
-        if (editor.tabstopManager)
+        if (editor.tabstopManager) {
+            // mirrors of the enclosing snippet still have to reflect the text
+            // the inner snippet wrote into the outer field
+            if (tabstopManager && tabstopManager.$pendingSnippetSync) {
+                tabstopManager.$pendingSnippetSync = false;
+                tabstopManager.updateLinkedFields();
+            }
             editor.tabstopManager.tabNext();
+        }
     }
 
     $getScope(editor) {
@@ -435,11 +453,25 @@ class SnippetManager {
 
     expandWithTab(editor, options) {
         var self = this;
-        var result = editor.forEachSelection(function() {
-            return self.expandSnippetForSelection(editor, options);
-        }, null, {keepOrder: true});
-        if (result && editor.tabstopManager)
+        var tabstopManager = editor.tabstopManager;
+        if (tabstopManager)
+            tabstopManager.$nestedSnippetGuard++;
+        var result;
+        try {
+            result = editor.forEachSelection(function() {
+                return self.expandSnippetForSelection(editor, options);
+            }, null, {keepOrder: true});
+        } finally {
+            if (tabstopManager)
+                tabstopManager.$nestedSnippetGuard--;
+        }
+        if (result && editor.tabstopManager) {
+            if (tabstopManager && tabstopManager.$pendingSnippetSync) {
+                tabstopManager.$pendingSnippetSync = false;
+                tabstopManager.updateLinkedFields();
+            }
             editor.tabstopManager.tabNext();
+        }
         return result;
     }
 
@@ -786,9 +818,16 @@ class TabstopManager {
             return editor.tabstopManager;
         editor.tabstopManager = this;
         this.$onChange = this.onChange.bind(this);
+        this.$onExec = this.onExec.bind(this);
         this.$onChangeSelection = lang.delayedCall(this.onChangeSelection.bind(this)).schedule;
         this.$onChangeSession = this.onChangeSession.bind(this);
         this.$onAfterExec = this.onAfterExec.bind(this);
+        this.$virtualSelectionId = null;
+        this.$nestedSnippetGuard = 0;
+        this.$pendingSnippetSync = false;
+        this.$lastEditCommand = null;
+        this.$lastEditArgs = "";
+        this.$lastEditTime = 0;
         this.attach(editor);
     }
 
@@ -801,6 +840,8 @@ class TabstopManager {
         this.editor.on("change", this.$onChange);
         this.editor.on("changeSelection", this.$onChangeSelection);
         this.editor.on("changeSession", this.$onChangeSession);
+        // runs before the command body, i.e. before any document delta
+        this.editor.commands.on("exec", this.$onExec);
         this.editor.commands.on("afterExec", this.$onAfterExec);
         this.editor.keyBinding.addKeyboardHandler(this.keyboardHandler);
     }
@@ -812,6 +853,7 @@ class TabstopManager {
         this.editor.off("change", this.$onChange);
         this.editor.off("changeSelection", this.$onChangeSelection);
         this.editor.off("changeSession", this.$onChangeSession);
+        this.editor.commands.off("exec", this.$onExec);
         this.editor.commands.off("afterExec", this.$onAfterExec);
         this.editor.keyBinding.removeKeyboardHandler(this.keyboardHandler);
         this.editor.tabstopManager = null;
@@ -847,29 +889,240 @@ class TabstopManager {
         if (!this.$inChange && isRemove && session.getLength() == 1 && !session.getValue())
             this.detach();
     }
+    /**
+     * @param {any[]} ts
+     * @param {number} id
+     * @return {Range[]}
+     */
+    $collectLinkedRanges(ts, id) {
+        var result = [];
+        for (var i = 0; i < ts.length; i++) {
+            var range = ts[i];
+            if (range.linked && (id == null || range.$snippetSelectionId === id))
+                result.push(range);
+        }
+        return result;
+    }
+    /**
+     * Refreshes every linked field from the primary field of the expansion
+     * instance it belongs to. Primary ranges are read live, so fields further
+     * down stay aligned even when earlier fields grow, shrink, become empty or
+     * span several lines.
+     */
     updateLinkedFields() {
         var ts = this.selectedTabstop;
         if (!ts || !ts.hasLinkedRanges || !ts.firstNonLinked)
             return;
-        this.$inChange = true;
-        var session = this.session;
-        var text = session.getTextRange(ts.firstNonLinked);
-        for (var i = 0; i < ts.length; i++) {
-            var range = ts[i];
-            if (!range.linked)
+        var edits = [];
+        var groupMap = {};
+        for (var k = 0; k < ts.length; k++) {
+            var primaryRange = ts[k];
+            if (primaryRange.linked)
                 continue;
-            var original = range.original;
-            var fmt = exports.snippetManager.tmStrFormat(text, original, this.editor);
-            session.replace(range, fmt);
+            var groupId = primaryRange.$snippetSelectionId == null ? -1 : primaryRange.$snippetSelectionId;
+            if (groupMap[groupId] != null)
+                continue;
+            groupMap[groupId] = edits.length;
+            edits.push({
+                id: groupId,
+                primary: primaryRange,
+                linkedRanges: this.$collectLinkedRanges(ts, groupId === -1 ? null : groupId)
+            });
         }
-        this.$inChange = false;
+        this.$applyLinkedEdits(edits);
+    }
+    /**
+     * @param {{id:number, primary: Range, linkedRanges: Range[]}[]} edits
+     */
+    $applyLinkedEdits(edits) {
+        var session = this.session;
+        var undoManager = session.$undoManager;
+        // mirror updates must land in the same undo group as the primary edit
+        // that triggered them
+        if (undoManager && undoManager.startNewGroup)
+            session.mergeUndoDeltas = true;
+        this.$inChange = true;
+        try {
+            for (var i = 0; i < edits.length; i++) {
+                var edit = edits[i];
+                // read the live primary range: the range list keeps tracking it
+                // through growth, shrinkage and multiline edits, so mirrors of
+                // fields further down never end up misaligned
+                var text = session.getTextRange(edit.primary);
+                for (var j = 0; j < edit.linkedRanges.length; j++) {
+                    var range = edit.linkedRanges[j];
+                    var original = range.original;
+                    var fmt = exports.snippetManager.tmStrFormat(text, original, this.editor);
+                    session.replace(range, fmt);
+                }
+            }
+        } finally {
+            this.$inChange = false;
+        }
+        // the group stays open: onExec() of the next edit decides where it ends
+    }
+    /**
+     * Handles a paste into several active snippet fields when the number of
+     * clipboard lines does not match the number of selections. Without this
+     * the default paste would put the whole clipboard into every selection,
+     * even though the fields belong to separate expansion instances.
+     * @param {string} text
+     * @return {boolean}
+     */
+    handleMultiSelectPaste(text) {
+        var editor = this.editor;
+        var ts = this.selectedTabstop;
+        if (!ts)
+            return false;
+        var fields = [];
+        for (var i = 0; i < ts.length; i++) {
+            if (!ts[i].linked)
+                fields.push(ts[i]);
+        }
+        if (!fields.length)
+            return false;
+        // single-cursor snippets keep the default paste behaviour
+        for (i = 0; i < fields.length; i++) {
+            if (fields[i].$snippetSelectionId == null)
+                return false;
+        }
+        // the default line-per-selection paste already does the right thing
+        var lines = text.split(/\r\n|\r|\n/);
+        if (lines.length === editor.selection.rangeList.ranges.length)
+            return false;
+
+        fields.sort(function(a, b) {
+            return Range.comparePoints(a.start, b.start);
+        });
+        // group the editable fields by expansion instance, in document order
+        var groups = [];
+        var groupById = {};
+        fields.forEach(function(field) {
+            var id = field.$snippetSelectionId;
+            if (!groupById[id]) {
+                groupById[id] = {id: id, fields: []};
+                groups.push(groupById[id]);
+            }
+            groupById[id].fields.push(field);
+        });
+        if (groups.length <= 1)
+            return false;
+
+        var chunks;
+        if (lines.length === groups.length) {
+            chunks = lines.slice();
+        } else if (lines.length < groups.length) {
+            chunks = groups.map(function() { return text; });
+        } else {
+            // split the clipboard across instances, keeping all normal fields
+            // of one instance in sync with its share
+            var size = Math.max(1, Math.floor(lines.length / groups.length));
+            chunks = groups.map(function(group, index) {
+                var from = index * size;
+                var to = index === groups.length - 1 ? lines.length : from + size;
+                return lines.slice(from, to).join("\n");
+            });
+        }
+
+        var undoManager = this.session.$undoManager;
+        if (undoManager && undoManager.startNewGroup) {
+            // this paste is a new edit, not a continuation of the expansion
+            undoManager.lastDeltas = null;
+            this.session.mergeUndoDeltas = true;
+        }
+        this.$inChange = true;
+        try {
+            for (var g = groups.length; g--;) {
+                var groupFields = groups[g].fields;
+                for (var f = groupFields.length; f--;)
+                    this.session.replace(groupFields[f], chunks[g]);
+            }
+        } finally {
+            this.$inChange = false;
+        }
+        // direct session.replace() does not maintain the multi-selection, so
+        // put one cursor at the end of every edited field back in place
+        this.$restoreFieldSelection(fields);
+        // the paste command's afterExec refreshes the linked fields
+        return true;
+    }
+    /**
+     * Rebuilds the editor selection from the current (already moved) field
+     * ranges, one cursor per editable field in document order.
+     * @param {Range[]} fields
+     */
+    $restoreFieldSelection(fields) {
+        var editor = this.editor;
+        var ordered = fields.slice().sort(function(a, b) {
+            return Range.comparePoints(a.start, b.start);
+        });
+        var multiSelect = editor.multiSelect;
+        multiSelect.toSingleRange(Range.fromPoints(ordered[0].end, ordered[0].end));
+        for (var i = 1; i < ordered.length; i++)
+            multiSelect.addRange(Range.fromPoints(ordered[i].end, ordered[i].end));
+    }
+    /**
+     * Runs before the command body, hence before any document delta of the
+     * edit. Editing an active tabstop starts a fresh undo group unless the
+     * command coalesces with the previous one, so the field edit and every
+     * mirror update it triggers undo/redo as a single document change.
+     * @param {{command: any, args: any}} e
+     * @internal
+     */
+    onExec(e) {
+        var command = e.command;
+        if (!command || command.readOnly || this.$nestedSnippetGuard)
+            return;
+        var editor = this.editor;
+        var name = command.name;
+        var mergeable = editor.$mergeableCommands.indexOf(name) !== -1;
+        var shouldMerge = mergeable && this.$lastEditCommand
+            && this.$lastEditCommand.name === name;
+        if (shouldMerge && name == "insertstring") {
+            shouldMerge = editor.mergeNextCommand !== false
+                && (!/\s/.test(e.args) || /\s/.test(this.$lastEditArgs));
+        }
+        if (shouldMerge && editor.$mergeUndoDeltas != "always"
+            && Date.now() - this.$lastEditTime > 2000) {
+            shouldMerge = false;
+        }
+        this.$lastEditCommand = command;
+        this.$lastEditArgs = e.args;
+        this.$lastEditTime = Date.now();
+
+        // only sessions containing linked fields need explicit undo grouping;
+        // purely plain snippets keep the editor's default undo behaviour
+        if (!this.$sessionHasLinkedFields())
+            return;
+        if (shouldMerge)
+            return;
+        var undoManager = this.session.$undoManager;
+        if (undoManager && undoManager.startNewGroup)
+            undoManager.lastDeltas = null;
+    }
+    /**
+     * @return {boolean}
+     */
+    $sessionHasLinkedFields() {
+        for (var i = 0; i < this.tabstops.length; i++) {
+            if (this.tabstops[i].hasLinkedRanges)
+                return true;
+        }
+        return false;
     }
     /**
      * @internal
      */
     onAfterExec(e) {
-        if (e.command && !e.command.readOnly)
-            this.updateLinkedFields();
+        if (!e.command || e.command.readOnly)
+            return;
+        // a snippet expanded into an active tabstop drives its own linked fields;
+        // refresh once the nested snippet session is in place instead
+        if (this.$nestedSnippetGuard) {
+            this.$pendingSnippetSync = true;
+            return;
+        }
+        this.updateLinkedFields();
     }
     /**
      * @internal
@@ -910,6 +1163,7 @@ class TabstopManager {
     }
     selectTabstop(index) {
         this.$openTabstops = null;
+        var previousTabstop = this.selectedTabstop;
         var ts = this.tabstops[this.index];
         if (ts)
             this.addTabstopMarkers(ts);
@@ -919,6 +1173,10 @@ class TabstopManager {
             return;
 
         this.selectedTabstop = ts;
+        // moving to another placeholder ends the current editing sequence, so
+        // the next field starts its own undo group
+        if (ts !== previousTabstop)
+            this.$lastEditCommand = null;
         var range = ts.firstNonLinked || ts;
         if (ts.choices) range.cursor = range.start;
         if (!this.editor.inVirtualSelectionMode) {
@@ -966,6 +1224,10 @@ class TabstopManager {
                 movePoint(range.end, start);
                 range.original = p;
                 range.tabstop = dest;
+                // ranges created together inside one forEachSelection pass belong
+                // to the same multi-cursor snippet expansion instance
+                if (this.$virtualSelectionId != null)
+                    range.$snippetSelectionId = this.$virtualSelectionId;
                 ranges.push(range);
                 if (dest != ts)
                     dest.unshift(range);
