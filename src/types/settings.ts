@@ -18,6 +18,7 @@ export type TomSettings = {
 	diacritics				: boolean,
 	create					: boolean|TomCreate,
 	createOnBlur			: boolean,
+	nonBlockingCreate		: boolean,
 	createFilter			: RegExp|string|TomCreateFilter,
 	highlight				: boolean,
 	openOnFocus				: boolean,

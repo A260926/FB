@@ -115,3 +115,95 @@
 		left: -10000px;
 	}
 }
+
+// Non-blocking create pending chips (settings.nonBlockingCreate)
+// Selectors/!important keep the dashed/pending look distinct from the
+// standard selected-item chip rules regardless of theme specificity.
+.#{$select-ns}-control .#{$select-ns}-pending {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	margin: 0 $select-margin-item-x $select-margin-item-y 0;
+	padding: $select-padding-item-y $select-padding-item-x;
+	background: $select-color-item !important;
+	color: $select-color-item-text;
+	border: $select-width-item-border dashed $select-color-item-border !important;
+	border-radius: $select-border-radius;
+	opacity: .92;
+	cursor: default;
+
+	.ts-pending-label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ts-pending-state {
+		font-size: .85em;
+		font-style: italic;
+		opacity: .75;
+	}
+
+	// small inline action buttons (retry / remove)
+	.ts-pending-retry,
+	.ts-pending-remove {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		padding: 0;
+		margin: 0;
+		border: 0;
+		border-radius: 50%;
+		background: rgba(0, 0, 0, 8%);
+		color: inherit;
+		font-size: 12px;
+		line-height: 1;
+		cursor: pointer;
+
+		&:hover,
+		&:focus-visible {
+			background: rgba(0, 0, 0, 18%);
+			outline: 1px solid currentcolor;
+		}
+	}
+
+	.ts-pending-remove {
+		font-size: 14px;
+	}
+
+	&.ts-pending--pending .ts-pending-state::before {
+		content: '\2026';
+		animation: ts-pending-dots 1.2s steps(4, end) infinite;
+	}
+
+	&.ts-pending--error {
+		border-color: #c0392b !important;
+		border-style: solid !important;
+		background: #fdecea !important;
+		color: #a93226;
+
+		.ts-pending-state {
+			font-style: normal;
+			font-weight: 600;
+			opacity: 1;
+		}
+
+		.ts-pending-retry {
+			background: #c0392b;
+			color: #fff;
+		}
+
+		.ts-pending-remove {
+			background: rgba(192, 57, 43, 15%);
+		}
+	}
+}
+
+@keyframes ts-pending-dots {
+	0%   { opacity: .2; }
+	50%  { opacity: 1; }
+	100% { opacity: .2; }
+}

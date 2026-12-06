@@ -10,6 +10,12 @@ export default {
 	diacritics: true,
 	create: null,
 	createOnBlur: false,
+	// When true, async `create(input, callback)` calls run without locking the
+	// control: every submission freezes its text into an independent pending
+	// item and the user can keep typing the next tag. Callbacks settle only
+	// their own pending item; completions may arrive out of order while the
+	// final tag order stays the submission order.
+	nonBlockingCreate: false,
 	createFilter: null,
 	clearAfterSelect: false,
 	highlight: true,

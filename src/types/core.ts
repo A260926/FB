@@ -27,6 +27,40 @@ export type TomCreateCallback = (data?:TomOption)=>void;
 
 export type TomCreate = (input:string,create:TomCreateCallback) => boolean;
 
+/**
+ * Lifecycle of a single non-blocking create request.
+ *
+ *  - `pending`  : the create() call has not reported a result yet
+ *  - `error`    : the create() call reported failure / invalid data; the
+ *                 pending chip stays visible and can be retried on its own
+ *  - `success`  : the result was merged into the selected items
+ *  - `cancelled`: the pending item was removed, the control was cleared or
+ *                 reset via setValue(), or the instance was destroyed; any
+ *                 late callback for this record is ignored
+ */
+export type TomPendingCreateStatus = 'pending'|'error'|'success'|'cancelled';
+
+export interface TomPendingCreate {
+	id					: number;
+	/** 1-based position of this submission in the submission sequence */
+	seq					: number;
+	/** frozen text captured at submit time (never affected by later typing) */
+	input				: string;
+	status				: TomPendingCreateStatus;
+	/** chip element rendered inside the control while the request is active */
+	el					: HTMLElement;
+	/** number of create() attempts (initial + retries) */
+	attempts			: number;
+	/** settled value hash once the request succeeded */
+	value				: null|string;
+	/** true when the settled value was merged into an existing item by dedup */
+	merged				?: boolean;
+	/** idempotent completion function handed to the user's create() */
+	complete			: TomCreateCallback;
+	/** callback passed to createItem() for this submission (fired once) */
+	onDone				?: TomCreateCallback;
+}
+
 export type TomCreateOptgroup = (create:TomCreateCallback) => TomOption;
 
 export interface TomItem extends HTMLElement{

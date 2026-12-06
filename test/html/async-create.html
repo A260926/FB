@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Tom Select — Non-blocking Async Create Demo</title>
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<link rel="stylesheet" href="../../node_modules/bootstrap/dist/css/bootstrap.min.css">
+	<link rel="stylesheet" href="../../dist/css/tom-select.default.css">
+	<style>
+		body { background: #f5f7fa; padding: 24px; }
+		.demo-wrap { max-width: 860px; margin: 0 auto; }
+		.ac-demo-panel { border: 1px solid #dee2e6; border-radius: .5rem; padding: .75rem; background: #fff; }
+		.ac-queue { display: flex; flex-direction: column; gap: .375rem; }
+		.ac-req { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: .375rem; padding: .35rem .5rem; font-size: .875rem; }
+		.ac-req.is-done { opacity: .7; border-color: #b7e4c7; background: #f1fff5; }
+		.ac-req.is-failed { border-color: #f1aeb5; background: #fff5f5; }
+		.ac-req__text { font-weight: 600; }
+		.ac-req__state { color: #6c757d; font-style: italic; }
+		.ac-req.is-done .ac-req__state { color: #198754; font-style: normal; }
+		.ac-req.is-failed .ac-req__state { color: #dc3545; font-style: normal; }
+		.ac-log { min-height: 1.2em; word-break: break-word; }
+		#select-async-create-demo { width: 100%; }
+	</style>
+</head>
+<body>
+<div class="demo-wrap">
+	<h1 class="h3 mb-2">Non-blocking async create</h1>
+	<p class="text-muted">
+		Submit several tags quickly — each press of Enter freezes its text into an independent
+		pending chip and the input keeps working. Use the <strong>Complete</strong> /
+		<strong>Fail</strong> buttons below to decide the callback completion order yourself;
+		tags always land in submission order. Failed chips get a ↻ retry (own request only);
+		the × on a chip removes the pending item and invalidates its late callback.
+	</p>
+
+	<select id="select-async-create-demo" multiple placeholder="Type a tag and press Enter (try 3 in a row)..."></select>
+
+	<div class="ac-demo-panel mt-3" id="ac-demo-panel">
+		<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+			<strong class="me-auto">Pending requests — manual completion order</strong>
+			<button type="button" class="btn btn-sm btn-outline-primary" id="ac-resolve-all">Complete all (submit order)</button>
+			<button type="button" class="btn btn-sm btn-outline-danger" id="ac-fail-all">Fail all</button>
+			<button type="button" class="btn btn-sm btn-outline-secondary" id="ac-reset">Reset</button>
+		</div>
+		<div class="ac-queue" id="ac-queue">
+			<div class="ac-empty text-muted small" id="ac-empty">No requests yet. Type above and press Enter.</div>
+		</div>
+		<div class="ac-readout mt-2 small">
+			<div><strong>getValue():</strong> <code id="ac-value">(empty)</code></div>
+			<div><strong>Items order:</strong> <code id="ac-order">(empty)</code></div>
+			<div class="ac-log text-muted mt-1" id="ac-log" aria-live="polite">events: none</div>
+		</div>
+	</div>
+
+	<p class="text-muted small mt-3">
+		This page loads the built bundle from <code>dist/js/tom-select.complete.js</code>.
+		Run <code>npm run build</code> first if the bundle is missing.
+	</p>
+</div>
+
+<script src="../../dist/js/tom-select.complete.js"></script>
+<script>
+(function () {
+	var queue = document.getElementById('ac-queue');
+	var empty = document.getElementById('ac-empty');
+	var valueOut = document.getElementById('ac-value');
+	var orderOut = document.getElementById('ac-order');
+	var logOut = document.getElementById('ac-log');
+	var logLines = [];
+
+	function log(message) {
+		logLines.push(message);
+		if (logLines.length > 6) logLines.shift();
+		logOut.textContent = 'events: ' + logLines.join('  |  ');
+	}
+	function refreshReadout() {
+		var value = ts.getValue();
+		valueOut.textContent = Array.isArray(value)
+			? (value.length ? value.join(', ') : '(empty)')
+			: (value || '(empty)');
+		orderOut.textContent = ts.items.length ? ts.items.join('  →  ') : '(empty)';
+	}
+	function refreshEmpty() {
+		empty.style.display = queue.querySelectorAll('.ac-req').length ? 'none' : '';
+	}
+	function removeRowsForRecord(recordId) {
+		queue.querySelectorAll('[data-ac-record="' + recordId + '"]').forEach(function (row) { row.remove(); });
+		refreshEmpty();
+	}
+
+	var ts = new TomSelect('#select-async-create-demo', {
+		create: function (input, cb) {
+			// The callback handed to create() is the record's current attempt
+			// wrapper, so it identifies the pending record (also across retries).
+			var record = ts.pendingCreates.filter(function (r) { return r.complete === cb; })[0];
+
+			var row = document.createElement('div');
+			row.className = 'ac-req';
+			if (record) row.setAttribute('data-ac-record', String(record.id));
+
+			var text = document.createElement('span');
+			text.className = 'ac-req__text';
+			text.textContent = '“' + input + '”';
+			var state = document.createElement('span');
+			state.className = 'ac-req__state';
+			state.textContent = 'waiting for callback…';
+			var ok = document.createElement('button');
+			ok.type = 'button';
+			ok.className = 'btn btn-sm btn-success ac-ok';
+			ok.textContent = 'Complete';
+			var bad = document.createElement('button');
+			bad.type = 'button';
+			bad.className = 'btn btn-sm btn-outline-danger ac-fail';
+			bad.textContent = 'Fail';
+
+			row.appendChild(text);
+			row.appendChild(state);
+			row.appendChild(ok);
+			row.appendChild(bad);
+			queue.appendChild(row);
+			refreshEmpty();
+			log('create() called with “' + input + '”');
+
+			ok.addEventListener('click', function () {
+				ok.disabled = true;
+				bad.disabled = true;
+				cb({ value: 'tag-' + input.toLowerCase().replace(/[^a-z0-9]+/g, '-'), text: input });
+				row.classList.add('is-done');
+				state.textContent = 'completed';
+				log('callback resolved “' + input + '”');
+				refreshReadout();
+			});
+			bad.addEventListener('click', function () {
+				ok.disabled = true;
+				bad.disabled = true;
+				cb(); // no data -> the pending chip enters the failed state
+				row.classList.add('is-failed');
+				state.textContent = 'failed (use ↻ on the chip to retry)';
+				log('callback failed “' + input + '”');
+			});
+
+			// Callback-style async create returning undefined stays pending
+			// until one of the manual buttons invokes cb.
+			return undefined;
+		},
+		nonBlockingCreate: true,
+		maxItems: 6,
+		placeholder: 'Type a tag and press Enter…'
+	});
+
+	ts.on('change', refreshReadout);
+	ts.on('item_add', function (value) { log('item_add: ' + value); refreshReadout(); });
+	ts.on('pending_error', function (record) { log('pending #' + record.id + ' failed'); });
+	ts.on('pending_remove', function (record) { log('pending #' + record.id + ' removed'); removeRowsForRecord(record.id); refreshReadout(); });
+	ts.on('pending_resolve', function (record) { log('pending #' + record.id + ' settled as ' + record.value); });
+
+	document.getElementById('ac-resolve-all').addEventListener('click', function () {
+		ts.pendingCreates.filter(function (record) { return record.status === 'pending'; }).forEach(function (record) {
+			record.complete({ value: record.input, text: record.input });
+		});
+		queue.querySelectorAll('.ac-req').forEach(function (row) {
+			if (!row.classList.contains('is-failed')) {
+				row.classList.add('is-done');
+				var stateEl = row.querySelector('.ac-req__state');
+				if (stateEl) stateEl.textContent = 'completed';
+				row.querySelectorAll('button').forEach(function (button) { button.disabled = true; });
+			}
+		});
+		refreshReadout();
+	});
+
+	document.getElementById('ac-fail-all').addEventListener('click', function () {
+		ts.pendingCreates.filter(function (record) { return record.status === 'pending'; }).forEach(function (record) { record.complete(); });
+		queue.querySelectorAll('.ac-req').forEach(function (row) {
+			if (!row.classList.contains('is-done')) {
+				row.classList.add('is-failed');
+				var stateEl = row.querySelector('.ac-req__state');
+				if (stateEl) stateEl.textContent = 'failed';
+				row.querySelectorAll('button').forEach(function (button) { button.disabled = true; });
+			}
+		});
+	});
+
+	document.getElementById('ac-reset').addEventListener('click', function () {
+		ts.clear();
+		queue.querySelectorAll('.ac-req').forEach(function (row) { row.remove(); });
+		logLines = [];
+		logOut.textContent = 'events: none';
+		refreshEmpty();
+		refreshReadout();
+	});
+
+	refreshReadout();
+	window.__acDemo = ts;
+})();
+</script>
+</body>
+</html>

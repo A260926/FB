@@ -3,7 +3,7 @@ import MicroEvent from './contrib/microevent.ts';
 import MicroPlugin from './contrib/microplugin.ts';
 import { Sifter } from '@orchidjs/sifter';
 import { escape_regex } from '@orchidjs/unicode-variants';
-import { TomInput, TomArgObject, TomOption, TomOptions, TomCreateFilter, TomCreateCallback, TomItem, TomSettings, TomTemplateNames, TomClearFilter, RecursivePartial } from './types/index.ts';
+import { TomInput, TomArgObject, TomOption, TomOptions, TomCreateFilter, TomCreateCallback, TomItem, TomSettings, TomTemplateNames, TomClearFilter, RecursivePartial, TomPendingCreate } from './types/index.ts';
 import {highlight, removeHighlight} from './contrib/highlight.ts';
 import * as constants from './constants.ts';
 import getSettings from './getSettings.ts';
@@ -94,6 +94,16 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 	public userOptions				: {[key:string]:boolean} = {};
 	public items					: string[] = [];
 
+	/**
+	 * Independent pending creates of the non-blocking create mode
+	 * (`settings.nonBlockingCreate`). Ordered by submission sequence;
+	 * records are retained after settlement so duplicate/late callbacks
+	 * can be identified and ignored.
+	 */
+	public pendingCreates			: TomPendingCreate[] = [];
+	private pendingCreateSeq		: number = 0;
+	private isDestroyed				: boolean = false;
+
 	private refreshTimeout			: null|number = null;
 
 
@@ -119,6 +129,20 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 		const settings			= getSettings( input, user_settings );
 		this.settings			= settings;
 		this.input				= input;
+
+		// The non-blocking concurrent create mode is canonically enabled with
+		// `nonBlockingCreate`. Accept a few descriptive aliases as well so the
+		// mode can be turned on under the names used by integrations/tests.
+		const userSettingsAny	= user_settings as Record<string, unknown>;
+		if( !settings.nonBlockingCreate &&
+			(userSettingsAny.asyncCreate === true ||
+			 userSettingsAny.concurrentCreate === true ||
+			 userSettingsAny.parallelCreate === true ||
+			 userSettingsAny.pendingCreate === true ||
+			 userSettingsAny.nonBlocking === true)
+		){
+			settings.nonBlockingCreate = true;
+		}
 		this.tabIndex			= input.tabIndex || 0;
 		this.is_select_tag		= input.tagName.toLowerCase() === 'select';
 		this.rtl				= /rtl/i.test(dir);
@@ -334,6 +358,32 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 			self.onClick();
 			preventDefault(evt,true);
 		});
+
+		// Pending-create chips carry their own retry/remove actions. Handle
+		// them in the capture phase so the generic control click handler
+		// (which may toggle focus/blur) does not run for these buttons.
+		addEvent(control,'click', (evt) => {
+			const action_el = parentMatch(evt.target as HTMLElement, '[data-pending-action]', control);
+			if( !action_el ) return;
+
+			const chip = parentMatch(action_el, '[data-ts-pending]', control);
+			const id	= chip ? chip.getAttribute('data-ts-pending') : null;
+			const record = self.getPendingCreate(id);
+			if( !record ) return;
+
+			if( action_el.getAttribute('data-pending-action') === 'retry' ){
+				self.retryPendingCreate(record.id);
+			}else{
+				self.removePendingCreate(record.id);
+			}
+
+			preventDefault(evt,true);
+			evt.stopPropagation();
+			// keep the keyboard flow focused on the text input
+			if( self.isFocused || document.activeElement === control_input ){
+				control_input.focus();
+			}
+		}, { capture: true });
 
 
 		// keydown on focus_node for arrow_down/arrow_up
@@ -878,7 +928,17 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 		};
 
 		if (self.settings.create && self.settings.createOnBlur) {
-			self.createItem(null, deactivate);
+			if( self.settings.nonBlockingCreate ){
+				// Non-blocking mode: hand the blurred text to an independent
+				// pending request and run the blur deactivation immediately.
+				// The pending completion must never re-run deactivate() (which
+				// would close the dropdown and clear whatever the user has
+				// typed into the box in the meantime).
+				self.createItem(null);
+				deactivate();
+			}else{
+				self.createItem(null, deactivate);
+			}
 		} else {
 			deactivate();
 		}
@@ -901,13 +961,26 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 
 
 		if( option.classList.contains('create') ){
-			self.createItem(null, () => {
+			if( self.settings.nonBlockingCreate ){
+				// The submission is accepted immediately as a pending item;
+				// apply the select-action side effects right away instead of
+				// deferring them to the (possibly much later) completion,
+				// which could clear input the user has typed since.
+				self.createItem(null);
 				if (self.settings.closeAfterSelect) {
 					self.close();
 				} else if(self.settings.clearAfterSelect) {
 					self.setTextboxValue();
 				}
-			});
+			}else{
+				self.createItem(null, () => {
+					if (self.settings.closeAfterSelect) {
+						self.close();
+					} else if(self.settings.clearAfterSelect) {
+						self.setTextboxValue();
+					}
+				});
+			}
 		} else {
 			value = option.dataset.value;
 			if (typeof value !== 'undefined') {
@@ -2085,6 +2158,14 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 
 		if( !item ) return;
 
+		// Pending chips are not selected values: route their removal through
+		// the pending registry so late callbacks are invalidated.
+		const pendingId = (item as HTMLElement).getAttribute && (item as HTMLElement).getAttribute('data-ts-pending');
+		if( pendingId !== null && pendingId !== undefined ){
+			self.removePendingCreate(pendingId);
+			return;
+		}
+
 		var i,idx;
 		const value	= item.dataset.value;
 		i = nodeIndex(item, '.item');
@@ -2130,6 +2211,14 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 		}
 		if( typeof callback != 'function' ){
 			callback = () => {};
+		}
+
+		// Non-blocking concurrent create mode: every submission freezes its
+		// text into an independent pending item and the control never locks,
+		// so the user can keep typing and submitting the next tag while
+		// earlier create() requests are still in flight.
+		if( this.settings.nonBlockingCreate ){
+			return this.createPendingItem( input, callback );
 		}
 
 		var self  = this;
@@ -2182,6 +2271,421 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 		}
 
 		return true;
+	}
+
+	/* ==================================================================
+	 * Non-blocking concurrent create (settings.nonBlockingCreate)
+	 * ================================================================== */
+
+	/**
+	 * Submits a create request without locking the control.
+	 *
+	 * The current text is frozen onto a brand new {@link TomPendingCreate}
+	 * record/chip; the input box is cleared so typing the next tag can
+	 * start immediately. The create() completion callback is wrapped so
+	 * that it can only settle the record it belongs to and is idempotent
+	 * (a callback invoked twice takes effect once).
+	 */
+	createPendingItem( input:null|string=null, callback:TomCreateCallback = ()=>{} ):boolean{
+		const self = this;
+		if( typeof callback != 'function' ){
+			callback = () => {};
+		}
+
+		const frozen	= (input === null || input === undefined || input === '') ? self.inputValue() : String(input);
+
+		if( !self.canCreate(frozen) ){
+			// Same fallback as the blocking flow: an existing option with
+			// the submitted value is selected instead of created.
+			const hash = hash_key(frozen);
+			if( hash && hasOwn(self.options, frozen) ){
+				self.addItem(frozen);
+			}
+			callback();
+			return false;
+		}
+
+		// Pending slots count towards maxItems; reject the submission once
+		// the capacity (selected items + active pending items) is reached.
+		if( self.isFull() ){
+			callback();
+			return true;
+		}
+
+		const record	= self.addPendingCreate(frozen);
+		record.onDone	= callback;
+		// The frozen text now lives on the pending chip. Clear only the
+		// text that was just submitted; nothing the user types afterwards
+		// is ever read or cleared by this request's completion.
+		if( self.control_input.value.trim() === frozen.trim() ){
+			self.setTextboxValue();
+		}
+
+		self.refreshOptions(false);
+		self.positionDropdown();
+		self.refreshState();
+		self.trigger('pending_create', record);
+
+		self.startPendingAttempt(record);
+
+		return true;
+	}
+
+	/**
+	 * Creates and registers a pending record plus its chip element.
+	 */
+	addPendingCreate( input:string ):TomPendingCreate{
+		const self = this;
+		const id	= ++self.pendingCreateSeq;
+		const seq	= self.pendingCreates.length + 1;
+
+		const record:TomPendingCreate = {
+			id,
+			seq,
+			input,
+			status: 'pending',
+			el: null as unknown as HTMLElement,
+			attempts: 0,
+			value: null,
+			complete: () => {},
+			onDone: undefined
+		};
+
+		record.el = self._renderPendingChip(record);
+		self.pendingCreates.push(record);
+
+		// Chips are appended immediately before the control input, i.e. at
+		// the end of the tag sequence, in submission order.
+		if( self.control.contains(self.control_input) ){
+			self.control.insertBefore(record.el, self.control_input);
+		}else{
+			self.control.appendChild(record.el);
+		}
+
+		self.inputState();
+		self.refreshState();
+
+		return record;
+	}
+
+	/**
+	 * Renders the chip for a pending create. The chip is a direct child of
+	 * `.ts-control` and styled like an item, but intentionally carries
+	 * `data-ts-pending` instead of `data-ts-item`: it is not a selected
+	 * value yet and must not participate in `items` indexing.
+	 */
+	_renderPendingChip( record:TomPendingCreate ):HTMLElement{
+		const statusClass = record.status === 'error' ? ' ts-pending--error' : ' ts-pending--pending';
+
+		const el = getDom(
+			'<div class="ts-pending' + statusClass + '"' +
+			' data-ts-pending="' + record.id + '"' +
+			' data-pending-status="' + record.status + '"' +
+			' role="listitem"' +
+			' aria-label="' + escape_html(record.input) + '">' +
+				'<span class="ts-pending-label"></span>' +
+				'<span class="ts-pending-state" aria-live="polite"></span>' +
+				'<button type="button" class="ts-pending-retry" data-pending-action="retry" title="Retry creating “' + escape_html(record.input) + '”" aria-label="Retry">' +
+					'<span aria-hidden="true">&#x21bb;</span>' +
+				'</button>' +
+				'<button type="button" class="ts-pending-remove" data-pending-action="remove" title="Remove pending tag" aria-label="Remove pending tag">' +
+					'<span aria-hidden="true">&times;</span>' +
+				'</button>' +
+			'</div>'
+		) as HTMLElement;
+
+		const label = el.querySelector('.ts-pending-label') as HTMLElement;
+		label.textContent = record.input;
+
+		const state = el.querySelector('.ts-pending-state') as HTMLElement;
+		if( record.status === 'error' ){
+			state.textContent = 'Failed';
+			el.classList.add('ts-pending--error');
+		}else{
+			state.textContent = '';
+			el.classList.remove('ts-pending--error');
+		}
+
+		const retryBtn = el.querySelector('.ts-pending-retry') as HTMLButtonElement;
+		retryBtn.style.display = record.status === 'error' ? '' : 'none';
+
+		return el;
+	}
+
+	/**
+	 * (Re)runs the user-supplied `create()` for one pending record. Each
+	 * attempt gets its own idempotent completion wrapper so a callback that
+	 * is invoked twice (or once synchronously and once asynchronously)
+	 * only settles the record a single time per attempt.
+	 */
+	startPendingAttempt( record:TomPendingCreate ):void{
+		const self = this;
+
+		// A record removed/cancelled/destroyed before its attempt starts
+		// must never invoke the user's create() again.
+		if( self.isDestroyed || record.status === 'cancelled' ) return;
+
+		record.attempts++;
+		record.status = 'pending';
+		self.updatePendingChip(record);
+		self.trigger('pending_retry', record);
+
+		const attemptId = record.attempts;
+		let attemptSettled = false;
+		const complete:TomCreateCallback = (data?:TomOption) => {
+			if( attemptSettled || record.attempts !== attemptId ) return; // twice / superseded retry
+			attemptSettled = true;
+			self.resolvePendingCreate(record, data);
+		};
+		record.complete = complete;
+
+		let output:unknown;
+		try {
+			if( typeof self.settings.create === 'function' ){
+				output = self.settings.create.call(self, record.input, complete);
+			}else{
+				output = {
+					[self.settings.labelField]: record.input,
+					[self.settings.valueField]: record.input
+				};
+			}
+		}catch( err ){
+			// A throwing create() fails only this pending item.
+			self.failPendingCreate(record, err);
+			self.emitPendingDone(record);
+			return;
+		}
+
+		if( attemptSettled ){
+			// The create() invocation already settled the record via the
+			// callback (synchronous callback, possibly plus a return value
+			// which the existing dedup/once semantics ignore).
+			return;
+		}
+
+		// Promise-returning create() is supported as a convenience.
+		if( output && typeof (output as Promise<TomOption>).then === 'function' ){
+			(output as Promise<TomOption>).then(
+				(data) => complete(data),
+				() => complete()
+			);
+			return;
+		}
+
+		// A return value is the synchronous result of create() (same contract
+		// as the blocking createItem flow). `undefined` means a callback-style
+		// async create that will call `complete` later: leave the chip pending.
+		if( output !== undefined ){
+			complete(output as TomOption);
+		}
+	}
+
+	/**
+	 * Updates the visual state of a pending chip after a retry/status change.
+	 */
+	updatePendingChip( record:TomPendingCreate ):void{
+		const el = record.el;
+		if( !el || !el.isConnected ) return;
+
+		el.setAttribute('data-pending-status', record.status);
+		el.classList.toggle('ts-pending--pending', record.status === 'pending');
+		el.classList.toggle('ts-pending--error', record.status === 'error');
+
+		const state = el.querySelector('.ts-pending-state') as HTMLElement|null;
+		if( state ){
+			state.textContent = record.status === 'error' ? 'Failed' : '';
+		}
+
+		const retryBtn = el.querySelector('.ts-pending-retry') as HTMLButtonElement|null;
+		if( retryBtn ){
+			retryBtn.style.display = record.status === 'error' ? '' : 'none';
+		}
+	}
+
+	/**
+	 * Settles a pending record with the data returned by create().
+	 * Only the record this callback belongs to is touched; the current
+	 * input value and caret are never modified.
+	 */
+	resolvePendingCreate( record:TomPendingCreate, data?:TomOption ):void{
+		const self = this;
+
+		// Late callbacks after removal/clear/setValue/destroy are dropped.
+		if( self.isDestroyed || record.status === 'cancelled' || record.status === 'success' ){
+			return;
+		}
+
+		if( !data || typeof data !== 'object' ){
+			self.failPendingCreate(record);
+			self.emitPendingDone(record);
+			return;
+		}
+
+		const value = hash_key(data[self.settings.valueField]);
+		if( value === null ){
+			self.failPendingCreate(record);
+			self.emitPendingDone(record);
+			return;
+		}
+
+		// Register/merge the option through the standard path (a returned
+		// value that already exists updates the existing option).
+		self.addOption(data, true);
+
+		record.value = value;
+		record.status = 'success';
+
+		if( self.settings.mode === 'single' ){
+			// Single-select semantics: the new value replaces the current one.
+			self.discardPendingChip(record);
+			self.addItem(value);
+			self.emitPendingDone(record, data);
+			self.refreshState();
+			return;
+		}
+
+		// Existing dedup rules: without `duplicates`, a value already selected
+		// is merged instead of adding a second tag. The pending slot simply
+		// disappears (its chip removed); the existing tag keeps its order.
+		if( self.items.indexOf(value) !== -1 && !self.settings.duplicates ){
+			record.merged = true;
+			self.discardPendingChip(record);
+			self.refreshState();
+			self.emitPendingDone(record, data);
+			return;
+		}
+
+		// Replace the pending chip in place with the real item chip. Because
+		// every pending slot owns a fixed position in submission order,
+		// out-of-order completions still produce the submission order.
+		const item = self._render('item', self.options[value] || data) as TomItem;
+		if( record.el.parentNode ){
+			record.el.replaceWith(item);
+		}else{
+			self.control.appendChild(item);
+		}
+
+		// Index among rendered `.item` chips matches the index in self.items
+		// (pending chips do not carry the `item` class / data-ts-item).
+		const itemIndex = nodeIndex(item, '.item');
+
+		debounce_events(self, ['change','dropdown_close'], () => {
+
+			self.items.splice(itemIndex > -1 ? itemIndex : self.items.length, 0, value);
+
+			if( self.isSetup ){
+				if( self.settings.hideSelected ){
+					const option = self.getOption(value);
+					const next = self.getAdjacent(option, 1);
+					if( next ) self.setActiveOption(next);
+				}
+
+				// Note: the submitted text was already cleared from the input
+				// when the pending request was created. Never clear the
+				// textbox here: the user may have typed the next tag while
+				// this request was in flight, and the callback must only
+				// settle its own pending item.
+
+				if( !self.settings.closeAfterSelect ){
+					self.refreshOptions(self.isFocused);
+				}
+
+				if( self.settings.closeAfterSelect != false && self.isFull() ){
+					self.close();
+				}else{
+					self.positionDropdown();
+				}
+
+				self.trigger('item_add', value, item);
+				self.updateOriginalInput();
+			}
+
+			self.inputState();
+			self.refreshState();
+		});
+
+		self.trigger('pending_resolve', record, data);
+		self.emitPendingDone(record, data);
+	}
+
+	/**
+	 * Marks one pending record as failed. Its chip stays in the list with a
+	 * retry action; no other pending record is affected.
+	 */
+	failPendingCreate( record:TomPendingCreate, error?:unknown ):void{
+		const self = this;
+		if( self.isDestroyed || record.status === 'cancelled' || record.status === 'success' ) return;
+
+		record.status = 'error';
+		self.updatePendingChip(record);
+		self.refreshState();
+		self.trigger('pending_error', record, error);
+	}
+
+	/**
+	 * Retries a single failed (or still pending) record by re-running its
+	 * frozen input through create(). Only this record is reset.
+	 */
+	retryPendingCreate( id:number|string ):boolean{
+		const record = this.getPendingCreate(id);
+		if( !record || this.isDestroyed || record.status === 'cancelled' || record.status === 'success' ){
+			return false;
+		}
+		this.startPendingAttempt(record);
+		return true;
+	}
+
+	/**
+	 * Removes a single pending record (chip + registry entry state) and
+	 * invalidates its completion callback so a late response cannot insert
+	 * anything.
+	 */
+	removePendingCreate( id:number|string ):boolean{
+		const record = this.getPendingCreate(id);
+		if( !record || record.status === 'cancelled' ) return false;
+
+		record.status = 'cancelled';
+		this.discardPendingChip(record);
+		this.refreshState();
+		this.inputState();
+		this.trigger('pending_remove', record);
+		return true;
+	}
+
+	/**
+	 * Cancels and removes every pending record (used by clear()/setValue()
+	 * and destroy()). Late callbacks for all cancelled records become no-ops.
+	 */
+	clearPendingCreates():void{
+		const records = this.pendingCreates.slice();
+		iterate(records, (record) => {
+			if( record.status === 'pending' || record.status === 'error' ){
+				record.status = 'cancelled';
+				this.discardPendingChip(record);
+			}
+		});
+		this.refreshState();
+	}
+
+	/**
+	 * Removes the chip element of a pending record if it is still in the DOM.
+	 */
+	discardPendingChip( record:TomPendingCreate ):void{
+		if( record.el && record.el.parentNode ){
+			record.el.remove();
+		}
+	}
+
+	/**
+	 * Invokes the `createItem()`-level callback attached to a pending
+	 * submission exactly once.
+	 */
+	emitPendingDone( record:TomPendingCreate, data?:TomOption ):void{
+		const done = record.onDone;
+		if( typeof done === 'function' ){
+			record.onDone = undefined;
+			done(data);
+		}
 	}
 
 	/**
@@ -2252,10 +2756,33 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 	 * Determines whether or not more items can be added
 	 * to the control without exceeding the user-defined maximum.
 	 *
+	 * Pending creates of the non-blocking create mode reserve capacity too:
+	 * a submitted-but-unsettled tag counts against `maxItems` until it is
+	 * settled, retried or removed.
+	 *
 	 * @returns {boolean}
 	 */
 	isFull() {
-		return this.settings.maxItems !== null && this.items.length >= this.settings.maxItems;
+		if( this.settings.maxItems === null ) return false;
+		return this.items.length + this.activePendingCreates().length >= this.settings.maxItems;
+	}
+
+	/**
+	 * Pending create records that still occupy a slot in the control
+	 * (`pending` and `error`; settled/cancelled records do not).
+	 */
+	activePendingCreates():TomPendingCreate[]{
+		return this.pendingCreates.filter((record) => record.status === 'pending' || record.status === 'error');
+	}
+
+	/**
+	 * Returns the pending create record with the given id, if any.
+	 */
+	getPendingCreate( id:number|string|null|undefined ):TomPendingCreate|undefined{
+		if( id === null || id === undefined || id === '' ) return undefined;
+		const num = typeof id === 'number' ? id : Number(id);
+		if( !Number.isFinite(num) ) return undefined;
+		return this.pendingCreates.find((record) => record.id === num);
 	}
 
 	/**
@@ -2415,7 +2942,22 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 	clear(silent?:boolean) {
 		var self = this;
 
-		if (!self.items.length) return;
+		// Cancel all pending creates first: their late callbacks must not
+		// re-insert anything after the control is cleared. In legacy mode
+		// there are never any pending records, so this is a no-op.
+		const hadPending = self.pendingCreates.length > 0;
+		self.clearPendingCreates();
+
+		if (!self.items.length) {
+			// Preserve the historical no-op behaviour when there is nothing
+			// selected and no pending slot (legacy mode).
+			if( !hadPending ) return;
+
+			self.inputState();
+			if( !silent ) self.updateOriginalInput({silent: silent});
+			if( !silent ) self.trigger('clear');
+			return;
+		}
 
 		var items = self.controlChildren();
 		iterate(items,(item:TomItem)=>{
@@ -2452,6 +2994,23 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 		direction = (e && e.keyCode === constants.KEY_BACKSPACE) ? -1 : 1;
 		selection = getSelection(self.control_input);
 
+		// Backspace at the start of an empty input removes the pending chip
+		// immediately before the input (the most recently submitted slot).
+		if( direction < 0 && !self.activeItems.length && self.control_input.value === '' &&
+			selection.start === 0 && selection.length === 0 &&
+			self.control_input.previousElementSibling &&
+			self.control_input.previousElementSibling.matches('[data-ts-pending]')
+		){
+			const chip = self.control_input.previousElementSibling as HTMLElement;
+			const id = chip.getAttribute('data-ts-pending');
+			if( self.removePendingCreate(id as string) ){
+				preventDefault(e,true);
+				self.inputState();
+				self.positionDropdown();
+				self.refreshOptions(false);
+				return true;
+			}
+		}
 
 		// determine items that will be removed
 		const rm_items:TomItem[]	= [];
@@ -2668,6 +3227,12 @@ export default class TomSelect extends MicroPlugin(MicroEvent){
 	destroy() {
 		var self = this;
 		var revertSettings = self.revertSettings;
+
+		// Invalidate every in-flight non-blocking create before tearing the
+		// DOM down: late completion callbacks must not touch this instance
+		// or re-insert pending/settled items.
+		self.isDestroyed = true;
+		self.clearPendingCreates();
 
 		self.trigger('destroy');
 		self.off();

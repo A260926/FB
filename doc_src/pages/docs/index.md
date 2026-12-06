@@ -134,6 +134,15 @@ create: function(input,callback){
 
 
 <tr>
+	<td><code>nonBlockingCreate</code></td>
+	<td>
+		When true with an asynchronous <code>create(input, callback)</code>, each submission freezes its text into an independent <em>pending item</em> and the control stays editable, so the next tag can be typed immediately. Create requests may complete out of order; tags are always ordered by submission order and the completion callback only settles its own pending item (a callback invoked twice is ignored). Pending items count towards <code>maxItems</code>, failed items expose a retry action for themselves, and late callbacks after removing a pending item, <code>clear()</code>, <code>setValue()</code> or <code>destroy()</code> are ignored. The default <code>false</code> keeps the legacy locking create flow.
+	<td><code>boolean</code></td>
+	<td><code>false</code></td>
+</tr>
+
+
+<tr>
 	<td><code>createFilter</code></td>
 	<td>
 		Specifies a RegExp or a string containing a regular expression that the current search filter must match to be allowed to be created. May also be a predicate function that takes the filter text and returns whether it is allowed.</td>
