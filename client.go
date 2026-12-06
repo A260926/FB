@@ -117,9 +117,22 @@ type Dialer struct {
 
 	// EnableCompression specifies if the client should attempt to negotiate
 	// per message compression (RFC 7692). Setting this value to true does not
-	// guarantee that compression will be supported. Currently only "no context
-	// takeover" modes are supported.
+	// guarantee that compression will be supported. Currently only the 15 bit
+	// window size is supported.
 	EnableCompression bool
+
+	// EnableContextTakeover enables the RFC 7692 "context takeover" mode when
+	// per message compression is negotiated. The write and read directions each
+	// retain a sliding window of uncompressed history across messages, which
+	// allows later messages to reference earlier ones.
+	//
+	// EnableContextTakeover has no effect unless EnableCompression is true. When
+	// it is false (the default), the client requests, and requires, that both
+	// directions reset the compression context after every message. When it is
+	// true, the client offers context takeover for both directions and accepts
+	// a peer that requires a reset in only one of the two directions; the other
+	// direction still uses context takeover.
+	EnableContextTakeover bool
 
 	// Jar specifies the cookie jar.
 	// If Jar is nil, cookies are not sent in requests and ignored
@@ -251,7 +264,14 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 	}
 
 	if d.EnableCompression {
-		req.Header["Sec-WebSocket-Extensions"] = []string{"permessage-deflate; server_no_context_takeover; client_no_context_takeover"}
+		if d.EnableContextTakeover {
+			// Offer context takeover for both directions. The peer may still
+			// demand no_context_takeover for either direction, which is
+			// handled when the response is parsed.
+			req.Header["Sec-WebSocket-Extensions"] = []string{"permessage-deflate"}
+		} else {
+			req.Header["Sec-WebSocket-Extensions"] = []string{"permessage-deflate; server_no_context_takeover; client_no_context_takeover"}
+		}
 	}
 
 	if d.HandshakeTimeout != 0 {
@@ -374,11 +394,32 @@ func (d *Dialer) DialContext(ctx context.Context, urlStr string, requestHeader h
 		if ext[""] != "permessage-deflate" {
 			continue
 		}
+		// The server's parameters constrain the "context takeover" of each
+		// direction independently. A *_no_context_takeover parameter asks the
+		// peer identified by that prefix to reset its context after every
+		// message:
+		//
+		//   server_no_context_takeover: the server (write) direction resets.
+		//   client_no_context_takeover: the client (our read) direction resets.
+		//
+		// In the legacy (EnableContextTakeover == false) mode both are
+		// mandatory. In the takeover mode each direction is negotiated
+		// separately and a missing parameter means context takeover for that
+		// direction.
 		_, snct := ext["server_no_context_takeover"]
 		_, cnct := ext["client_no_context_takeover"]
-		if !snct || !cnct {
+
+		serverTakeover := d.EnableContextTakeover && !snct
+		clientTakeover := d.EnableContextTakeover && !cnct
+
+		if !d.EnableContextTakeover && (!snct || !cnct) {
 			return nil, resp, errInvalidCompression
 		}
+
+		// The server direction is our read direction; the client direction is
+		// our write direction.
+		conn.readContextTakeover = serverTakeover
+		conn.writeContextTakeover = clientTakeover
 		conn.newCompressionWriter = compressNoContextTakeover
 		conn.newDecompressionReader = decompressNoContextTakeover
 		break

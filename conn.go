@@ -258,6 +258,12 @@ type Conn struct {
 	enableWriteCompression bool
 	compressionLevel       int
 	newCompressionWriter   func(io.WriteCloser, int) io.WriteCloser
+	// writeContextTakeover enables RFC 7692 context takeover for the write
+	// direction: writeHistory retains up to maxContextTakeoverHistory bytes of
+	// uncompressed data from previous compressed messages on this connection.
+	// It is independent of readContextTakeover.
+	writeContextTakeover bool
+	writeHistory         []byte
 
 	// Read fields
 	reader  io.ReadCloser // the current reader returned to the application
@@ -279,6 +285,9 @@ type Conn struct {
 
 	readDecompress         bool // whether last read frame had RSV1 set
 	newDecompressionReader func(io.Reader) io.ReadCloser
+	// readContextTakeover enables history retention for the read direction.
+	readContextTakeover bool
+	readHistory         []byte
 }
 
 func newConn(conn net.Conn, isServer bool, readBufferSize, writeBufferSize int, writeBufferPool BufferPool, br *bufio.Reader, writeBuf []byte) *Conn {
@@ -531,7 +540,12 @@ func (c *Conn) NextWriter(messageType int) (io.WriteCloser, error) {
 	}
 	c.writer = &mw
 	if c.newCompressionWriter != nil && c.enableWriteCompression && isData(messageType) {
-		w := c.newCompressionWriter(c.writer, c.compressionLevel)
+		var w io.WriteCloser
+		if c.writeContextTakeover {
+			w = newContextTakeoverWriter(c.writer, c.compressionLevel, &c.writeHistory)
+		} else {
+			w = c.newCompressionWriter(c.writer, c.compressionLevel)
+		}
 		mw.compress = true
 		c.writer = w
 	}
@@ -742,9 +756,28 @@ func (w *messageWriter) Close() error {
 
 // WritePreparedMessage writes prepared message into connection.
 func (c *Conn) WritePreparedMessage(pm *PreparedMessage) error {
+	compress := c.newCompressionWriter != nil && c.enableWriteCompression && isData(pm.messageType)
+	if compress && c.writeContextTakeover {
+		// A context takeover frame depends on the per-connection write
+		// history, so a cached wire representation cannot be reused. Fall
+		// back to the regular write path, which uses the same history that
+		// subsequent WriteMessage/NextWriter calls use.
+		_, err := c.NextWriter(pm.messageType)
+		if err != nil {
+			return err
+		}
+		// The prepared message has remembered a private copy of the payload.
+		_, err = c.writer.Write(pm.data)
+		if err != nil {
+			c.writer.Close()
+			return err
+		}
+		return c.writer.Close()
+	}
+
 	frameType, frameData, err := pm.frame(prepareKey{
 		isServer:         c.isServer,
-		compress:         c.newCompressionWriter != nil && c.enableWriteCompression && isData(pm.messageType),
+		compress:         compress,
 		compressionLevel: c.compressionLevel,
 	})
 	if err != nil {
@@ -1007,9 +1040,18 @@ func (c *Conn) handleProtocolError(message string) error {
 // permanent. Once this method returns a non-nil error, all subsequent calls to
 // this method return the same error.
 func (c *Conn) NextReader() (messageType int, r io.Reader, err error) {
-	// Close previous reader, only relevant for decompression.
+	// Close previous reader, only relevant for decompression. For context
+	// takeover, Close consumes any unread compressed payload so the retained
+	// history advances through the whole message. A decompression error found
+	// while draining is a permanent error for the connection.
 	if c.reader != nil {
-		c.reader.Close()
+		if _, ok := c.reader.(*contextTakeoverReader); ok {
+			if err := c.reader.Close(); err != nil && c.readErr == nil {
+				c.readErr = err
+			}
+		} else {
+			c.reader.Close()
+		}
 		c.reader = nil
 	}
 
@@ -1027,7 +1069,11 @@ func (c *Conn) NextReader() (messageType int, r io.Reader, err error) {
 			c.messageReader = &messageReader{c}
 			c.reader = c.messageReader
 			if c.readDecompress {
-				c.reader = c.newDecompressionReader(c.reader)
+				if c.readContextTakeover {
+					c.reader = newContextTakeoverReader(c.reader, &c.readHistory)
+				} else {
+					c.reader = c.newDecompressionReader(c.reader)
+				}
 			}
 			return frameType, c.reader, nil
 		}

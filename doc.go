@@ -218,10 +218,25 @@
 //
 //  conn.EnableWriteCompression(false)
 //
-// Currently this package does not support compression with "context takeover".
-// This means that messages must be compressed and decompressed in isolation,
-// without retaining sliding window or dictionary state across messages. For
-// more details refer to RFC 7692.
+// By default each message is compressed and decompressed in isolation, without
+// retaining sliding window or dictionary state across messages ("no context
+// takeover"). Setting EnableContextTakeover on the Dialer or Upgrader, in
+// addition to EnableCompression, negotiates the RFC 7692 "context takeover"
+// mode instead: each direction of a connection retains a 32KiB sliding window
+// of the uncompressed data from previous messages, so a message can reference
+// data from earlier messages in the same direction.
+//
+//  var upgrader = websocket.Upgrader{
+//      EnableCompression:     true,
+//      EnableContextTakeover: true,
+//  }
+//
+// The two directions are negotiated independently. A peer may still require
+// that one direction reset its context after every message
+// ("client_no_context_takeover" or "server_no_context_takeover"), in which
+// case only that direction resets while the other keeps its history.
+// EnableContextTakeover has no effect unless EnableCompression is enabled, and
+// only the 15 bit window size is supported.
 //
 // Use of compression is experimental and may result in decreased performance.
 package websocket

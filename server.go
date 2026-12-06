@@ -68,9 +68,20 @@ type Upgrader struct {
 
 	// EnableCompression specify if the server should attempt to negotiate per
 	// message compression (RFC 7692). Setting this value to true does not
-	// guarantee that compression will be supported. Currently only "no context
-	// takeover" modes are supported.
+	// guarantee that compression will be supported. Currently only the 15 bit
+	// window size is supported.
 	EnableCompression bool
+
+	// EnableContextTakeover enables the RFC 7692 "context takeover" mode when
+	// per message compression is negotiated. Each direction retains a sliding
+	// window of uncompressed history across messages, unless the client
+	// requested that a specific direction reset its context after every
+	// message.
+	//
+	// EnableContextTakeover has no effect unless EnableCompression is true. When
+	// it is false (the default), the server requires both directions to reset
+	// their context after every message.
+	EnableContextTakeover bool
 }
 
 func (u *Upgrader) returnError(w http.ResponseWriter, r *http.Request, status int, reason string) (*Conn, error) {
@@ -162,12 +173,37 @@ func (u *Upgrader) Upgrade(w http.ResponseWriter, r *http.Request, responseHeade
 
 	// Negotiate PMCE
 	var compress bool
+	// The two directions are negotiated independently when context takeover is
+	// enabled. serverNoContextTakeover applies to our write direction and
+	// clientNoContextTakeover applies to our read direction.
+	var serverNoContextTakeover, clientNoContextTakeover bool
+	var responseExtension string
 	if u.EnableCompression {
 		for _, ext := range parseExtensions(r.Header) {
 			if ext[""] != "permessage-deflate" {
 				continue
 			}
 			compress = true
+			if u.EnableContextTakeover {
+				// The client may request a reset for either direction. Those
+				// parameters describe the peer's requirements and are echoed
+				// in the response, as RFC 7692 requires.
+				_, clientNoContextTakeover = ext["client_no_context_takeover"]
+				_, serverNoContextTakeover = ext["server_no_context_takeover"]
+
+				responseExtension = "permessage-deflate"
+				if clientNoContextTakeover {
+					responseExtension += "; client_no_context_takeover"
+				}
+				if serverNoContextTakeover {
+					responseExtension += "; server_no_context_takeover"
+				}
+			} else {
+				// Legacy mode: require both directions to reset.
+				serverNoContextTakeover = true
+				clientNoContextTakeover = true
+				responseExtension = "permessage-deflate; server_no_context_takeover; client_no_context_takeover"
+			}
 			break
 		}
 	}
@@ -216,6 +252,10 @@ func (u *Upgrader) Upgrade(w http.ResponseWriter, r *http.Request, responseHeade
 	if compress {
 		c.newCompressionWriter = compressNoContextTakeover
 		c.newDecompressionReader = decompressNoContextTakeover
+		// The server direction is our write direction; the client direction is
+		// our read direction.
+		c.writeContextTakeover = !serverNoContextTakeover
+		c.readContextTakeover = !clientNoContextTakeover
 	}
 
 	// Use larger of hijacked buffer and connection write buffer for header.
@@ -234,7 +274,9 @@ func (u *Upgrader) Upgrade(w http.ResponseWriter, r *http.Request, responseHeade
 		p = append(p, "\r\n"...)
 	}
 	if compress {
-		p = append(p, "Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover; client_no_context_takeover\r\n"...)
+		p = append(p, "Sec-WebSocket-Extensions: "...)
+		p = append(p, responseExtension...)
+		p = append(p, "\r\n"...)
 	}
 	for k, vs := range responseHeader {
 		if k == "Sec-Websocket-Protocol" {
@@ -370,4 +412,3 @@ func (b *brNetConn) Read(p []byte) (n int, err error) {
 func (b *brNetConn) NetConn() net.Conn {
 	return b.Conn
 }
-
