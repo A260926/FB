@@ -1,0 +1,9 @@
+{
+  "name": "runtime-baseline-tools",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "esbuild": "^0.15.6",
+    "jsdom": "^24.1.3"
+  }
+}

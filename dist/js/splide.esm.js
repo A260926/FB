@@ -6,7 +6,7 @@ function _createClass(Constructor, protoProps, staticProps) { if (protoProps) _d
  * Splide.js
  * Version  : 4.1.4
  * License  : MIT
- * Copyright: 2022 Naotoshi Fujita
+ * Copyright: 2026 Naotoshi Fujita
  */
 var MEDIA_PREFERS_REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 var CREATED = 1;
@@ -1425,6 +1425,8 @@ function Move(Splide2, Components2, options) {
   }
 
   function move(dest, index, prev, callback) {
+    var generation = Splide2.generation;
+
     if (dest !== index && canShift(dest > prev)) {
       cancel();
       translate(shift(getPosition(), dest > prev), true);
@@ -1433,6 +1435,10 @@ function Move(Splide2, Components2, options) {
     set(MOVING);
     emit(EVENT_MOVE, index, prev, dest);
     Transition.start(index, function () {
+      if (Splide2.generation !== generation) {
+        return;
+      }
+
       set(IDLE);
       emit(EVENT_MOVED, index, prev, dest);
       callback && callback();
@@ -2641,6 +2647,7 @@ function Pagination(Splide2, Components2, options) {
       var button = prev.button;
       removeClass(button, CLASS_ACTIVE);
       removeAttribute(button, ARIA_SELECTED);
+      removeAttribute(button, ARIA_CURRENT);
       setAttribute(button, TAB_INDEX, -1);
     }
 
@@ -2648,6 +2655,7 @@ function Pagination(Splide2, Components2, options) {
       var _button = curr.button;
       addClass(_button, CLASS_ACTIVE);
       setAttribute(_button, ARIA_SELECTED, true);
+      setAttribute(_button, ARIA_CURRENT, "true");
       setAttribute(_button, TAB_INDEX, "");
     }
 
@@ -2833,6 +2841,257 @@ function Live(Splide2, Components2, options) {
   };
 }
 
+var snapshots = /* @__PURE__ */new WeakMap();
+
+function saveIdentity(root, snapshot) {
+  snapshots.set(root, snapshot);
+}
+
+function readIdentity(root) {
+  return snapshots.get(root);
+}
+
+function resolveIdentityTarget(snapshot, current) {
+  if (!current.length) {
+    return null;
+  }
+
+  if (!snapshot) {
+    return current[0] || null;
+  }
+
+  var active = snapshot.activeEl;
+
+  if (active && current.indexOf(active) > -1) {
+    return active;
+  }
+
+  var order = snapshot.order && snapshot.order.length ? snapshot.order : [];
+  var k = Number.isInteger(snapshot.activeOrdinal) ? snapshot.activeOrdinal : order.indexOf(active);
+
+  if (k < 0) {
+    k = 0;
+  }
+
+  var alive = function alive(el) {
+    return !!el && current.indexOf(el) > -1;
+  };
+
+  for (var j = k + 1; j < order.length; j++) {
+    if (alive(order[j])) {
+      return order[j];
+    }
+  }
+
+  for (var _j = k - 1; _j >= 0; _j--) {
+    if (alive(order[_j])) {
+      return order[_j];
+    }
+  }
+
+  var index = Math.min(Math.max(k, 0), current.length - 1);
+  return current[index] || current[0] || null;
+}
+
+function Identity(Splide2, Components2) {
+  var event = EventInterface(Splide2);
+  var root = Splide2.root;
+  var Pagination = Components2.Pagination,
+      Arrows = Components2.Arrows,
+      Slides = Components2.Slides,
+      Controller = Components2.Controller,
+      Move = Components2.Move,
+      Elements = Components2.Elements;
+
+  function originalSlides() {
+    var list = Elements.list || root.querySelector(".splide__list");
+    return list ? children(list, "." + CLASS_SLIDE + ":not(." + CLASS_CLONE + ")") : [];
+  }
+
+  function captureFocus() {
+    var active = document.activeElement;
+
+    if (!isHTMLElement(active) || active === document.body || !root.contains(active)) {
+      return null;
+    }
+
+    if (Pagination && Pagination.items) {
+      var item = Pagination.items.find(function (page) {
+        return page.button === active;
+      });
+
+      if (item) {
+        return {
+          kind: "pagination",
+          page: item.page
+        };
+      }
+    }
+
+    if (Arrows && Arrows.arrows) {
+      if (Arrows.arrows.prev === active) {
+        return {
+          kind: "arrow",
+          direction: "prev"
+        };
+      }
+
+      if (Arrows.arrows.next === active) {
+        return {
+          kind: "arrow",
+          direction: "next"
+        };
+      }
+    }
+
+    var slide = active.closest("." + CLASS_SLIDE + ":not(." + CLASS_CLONE + ")");
+
+    if (slide && root.contains(slide)) {
+      return {
+        kind: "slide",
+        node: active,
+        slide: slide
+      };
+    }
+
+    if (root.contains(active)) {
+      return {
+        kind: "element",
+        node: active
+      };
+    }
+
+    return null;
+  }
+
+  function capture() {
+    var current = originalSlides();
+    var index = Splide2.index;
+    var activeEl = null;
+    var slide = Slides && Slides.getAt ? Slides.getAt(index) : void 0;
+
+    if (slide && !slide.isClone) {
+      activeEl = slide.slide;
+    }
+
+    if (!activeEl && current.length) {
+      activeEl = current[Math.min(Math.max(index, 0), current.length - 1)];
+    }
+
+    var ordinal = activeEl ? current.indexOf(activeEl) : -1;
+    saveIdentity(root, {
+      activeEl: activeEl,
+      activeOrdinal: ordinal > -1 ? ordinal : index,
+      order: current,
+      focus: captureFocus()
+    });
+  }
+
+  function restoreFocus(snapshot) {
+    var focusTarget = snapshot.focus;
+
+    if (!focusTarget) {
+      return;
+    }
+
+    if (focusTarget.kind === "pagination" && Pagination && Pagination.items) {
+      var item = Pagination.items[focusTarget.page];
+
+      if (item) {
+        focus(item.button);
+      }
+
+      return;
+    }
+
+    if (focusTarget.kind === "arrow" && Arrows && Arrows.arrows) {
+      var button = focusTarget.direction === "prev" ? Arrows.arrows.prev : Arrows.arrows.next;
+
+      if (button) {
+        focus(button);
+      }
+
+      return;
+    }
+
+    if (focusTarget.kind === "slide") {
+      if (focusTarget.node.isConnected && root.contains(focusTarget.node)) {
+        focus(focusTarget.node);
+        return;
+      }
+
+      var target = resolveIdentityTarget(snapshot, originalSlides());
+
+      if (target) {
+        focus(target);
+
+        if (document.activeElement !== target) {
+          var selector = Splide2.options.focusableNodes || "a, button, textarea, input, select, iframe";
+          var focusable = target.querySelector(selector);
+          focus(focusable || target);
+        }
+      }
+
+      return;
+    }
+
+    if (focusTarget.kind === "element" && focusTarget.node.isConnected) {
+      focus(focusTarget.node);
+    }
+  }
+
+  function restore() {
+    var snapshot = readIdentity(root);
+
+    if (!snapshot) {
+      return;
+    }
+
+    var current = originalSlides();
+    var target = resolveIdentityTarget(snapshot, current);
+
+    if (!target) {
+      return;
+    }
+
+    var ordinal = current.indexOf(target);
+
+    if (ordinal < 0) {
+      return;
+    }
+
+    Controller.setIndex(ordinal);
+    Move.jump(ordinal);
+    Slides.update();
+
+    if (Pagination) {
+      Pagination.update();
+    }
+
+    if (Arrows && typeof Arrows.update === "function") {
+      Arrows.update();
+    }
+
+    restoreFocus(snapshot);
+  }
+
+  function mount() {
+    restore();
+  }
+
+  function destroy() {
+    capture();
+    event.destroy();
+  }
+
+  return {
+    mount: mount,
+    destroy: destroy,
+    capture: capture,
+    restore: restore
+  };
+}
+
 var ComponentConstructors = /*#__PURE__*/Object.freeze({
   __proto__: null,
   Media: Media,
@@ -2853,7 +3112,8 @@ var ComponentConstructors = /*#__PURE__*/Object.freeze({
   Pagination: Pagination,
   Sync: Sync,
   Wheel: Wheel,
-  Live: Live
+  Live: Live,
+  Identity: Identity
 });
 var I18N = {
   prev: "Previous slide",
@@ -2990,6 +3250,7 @@ var _Splide = /*#__PURE__*/function () {
     this.event = EventInterface();
     this.Components = {};
     this.state = State(CREATED);
+    this.generation = 0;
     this.splides = [];
     this._o = {};
     this._E = {};
@@ -3018,6 +3279,7 @@ var _Splide = /*#__PURE__*/function () {
     var state = this.state,
         Components2 = this.Components;
     assert(state.is([CREATED, DESTROYED]), "Already mounted!");
+    this.generation += 1;
     state.set(CREATED);
     this._C = Components2;
     this._T = Transition || this._T || (this.is(FADE) ? Fade : Slide);

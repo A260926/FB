@@ -1,6 +1,7 @@
 import { ARROW_LEFT, ARROW_RIGHT } from '../../constants/arrows';
 import {
   ARIA_CONTROLS,
+  ARIA_CURRENT,
   ARIA_LABEL,
   ARIA_ORIENTATION,
   ARIA_SELECTED,
@@ -252,6 +253,7 @@ export function Pagination( Splide: Splide, Components: Components, options: Opt
       const { button } = prev;
       removeClass( button, CLASS_ACTIVE );
       removeAttribute( button, ARIA_SELECTED );
+      removeAttribute( button, ARIA_CURRENT );
       setAttribute( button, TAB_INDEX, -1 );
     }
 
@@ -259,6 +261,7 @@ export function Pagination( Splide: Splide, Components: Components, options: Opt
       const { button } = curr;
       addClass( button, CLASS_ACTIVE );
       setAttribute( button, ARIA_SELECTED, true );
+      setAttribute( button, ARIA_CURRENT, 'true' );
       setAttribute( button, TAB_INDEX, '' );
     }
 

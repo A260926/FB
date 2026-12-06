@@ -89,6 +89,11 @@ export function Move( Splide: Splide, Components: Components, options: Options )
    * @param callback - Optional. A callback function invoked after transition ends.
    */
   function move( dest: number, index: number, prev: number, callback?: AnyFunction ): void {
+    // The generation that owns this move. A breakpoint destroy / remount (or
+    // an application-level remount) bumps `Splide.generation`; a completion
+    // callback from the old generation must not update the new instance.
+    const generation = Splide.generation;
+
     if ( dest !== index && canShift( dest > prev ) ) {
       cancel();
       translate( shift( getPosition(), dest > prev ), true );
@@ -98,6 +103,10 @@ export function Move( Splide: Splide, Components: Components, options: Options )
     emit( EVENT_MOVE, index, prev, dest );
 
     Transition.start( index, () => {
+      if ( Splide.generation !== generation ) {
+        return;
+      }
+
       set( IDLE );
       emit( EVENT_MOVED, index, prev, dest );
       callback && callback();

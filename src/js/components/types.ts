@@ -18,5 +18,6 @@ export type { PaginationComponent } from './Pagination/Pagination';
 export type { SyncComponent }       from './Sync/Sync';
 export type { WheelComponent }      from './Wheel/Wheel';
 export type { LiveComponent }       from './Live/Live';
+export type { IdentityComponent, IdentitySnapshot, IdentityFocus } from './Identity/Identity';
 
 export type { PaginationData, PaginationItem } from './Pagination/Pagination';

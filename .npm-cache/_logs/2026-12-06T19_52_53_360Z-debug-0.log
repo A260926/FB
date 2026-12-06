@@ -1,0 +1,66 @@
+0 verbose cli /opt/homebrew/Cellar/node/26.13.1_4/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.20.0
+2 info using node@v26.13.1
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.npmrc
+5 silly config load:file:/Users/solo/.npmrc
+6 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/etc/npmrc
+7 verbose title npm ci
+8 verbose argv "ci" "--prefix" "/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo" "--cache" "/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.npm-cache" "--no-audit" "--no-fund"
+9 verbose logfile logs-max:10 dir:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.npm-cache/_logs/2026-12-06T19_52_53_360Z-
+10 verbose logfile /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.npm-cache/_logs/2026-12-06T19_52_53_360Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+13 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+14 silly idealTree buildDeps
+15 silly fetch manifest jest@^28.0.0
+16 silly packumentCache full:https://registry.npmjs.org/jest cache-miss
+17 http fetch GET 200 https://registry.npmjs.org/jest 94ms (cache miss)
+18 silly packumentCache full:https://registry.npmjs.org/jest set size:undefined disposed:false
+19 http fetch GET 200 https://registry.npmjs.org/npm 246ms
+20 verbose stack Error: could not resolve
+20 verbose stack     at PlaceDep.failPeerConflict (/opt/homebrew/lib/node_modules/npm/node_modules/@npmcli/arborist/lib/place-dep.js:504:25)
+20 verbose stack     at new PlaceDep (/opt/homebrew/lib/node_modules/npm/node_modules/@npmcli/arborist/lib/place-dep.js:158:21)
+20 verbose stack     at #buildDepStep (/opt/homebrew/lib/node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/build-ideal-tree.js:1032:18)
+20 verbose stack     at async Arborist.buildIdealTree (/opt/homebrew/lib/node_modules/npm/node_modules/@npmcli/arborist/lib/arborist/build-ideal-tree.js:180:7)
+20 verbose stack     at async CI.exec (/opt/homebrew/lib/node_modules/npm/lib/commands/ci.js:78:5)
+20 verbose stack     at async Npm.exec (/opt/homebrew/lib/node_modules/npm/lib/npm.js:193:9)
+20 verbose stack     at async module.exports (/opt/homebrew/lib/node_modules/npm/lib/cli/entry.js:67:5)
+21 error code ERESOLVE
+22 error ERESOLVE could not resolve
+23 error
+24 error While resolving: ts-jest@28.0.8
+24 error Found: jest@29.0.1
+24 error node_modules/jest
+24 error   dev jest@"^29.0.1" from the root project
+24 error
+24 error Could not resolve dependency:
+24 error peer jest@"^28.0.0" from ts-jest@28.0.8
+24 error node_modules/ts-jest
+24 error   dev ts-jest@"next" from the root project
+24 error
+24 error Conflicting peer dependency: jest@28.1.3
+24 error node_modules/jest
+24 error   peer jest@"^28.0.0" from ts-jest@28.0.8
+24 error   node_modules/ts-jest
+24 error     dev ts-jest@"next" from the root project
+24 error
+24 error Fix the upstream dependency conflict, or retry this command with --force or --legacy-peer-deps to accept an incorrect (and potentially broken) dependency resolution.
+25 error
+25 error
+25 error For a full report see:
+25 error /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.npm-cache/_logs/2026-12-06T19_52_53_360Z-eresolve-report.txt
+26 silly unfinished npm timer idealTree:buildDeps 1796586773608
+27 silly unfinished npm timer idealTree:node_modules/ts-jest 1796586773608
+28 verbose cwd /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo
+29 verbose os Darwin 27.0.0
+30 verbose node v26.13.1
+31 verbose npm  v11.20.0
+32 notice
+32 notice New major version of npm available! 11.20.0 -> 12.2.3
+32 notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+32 notice To update run: npm install -g npm@12.2.3
+32 notice  { force: true, Symbol(proc-log.meta): true }
+33 verbose exit 1
+34 verbose code 1
+35 error A complete log of this run can be found in: /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.npm-cache/_logs/2026-12-06T19_52_53_360Z-debug-0.log

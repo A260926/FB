@@ -1,0 +1,1288 @@
+0 verbose cli /opt/homebrew/Cellar/node/26.13.1_4/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.20.0
+2 info using node@v26.13.1
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npmrc
+5 silly config load:file:/Users/solo/.npmrc
+6 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/etc/npmrc
+7 verbose title npm install esbuild@0.15.6 jsdom@20.0.3
+8 verbose argv "install" "--prefix" "/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools" "esbuild@0.15.6" "jsdom@20.0.3" "--no-audit" "--no-fund" "--cache" "/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npm-cache"
+9 verbose logfile logs-max:10 dir:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npm-cache/_logs/2026-12-06T19_29_51_678Z-
+10 verbose logfile /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npm-cache/_logs/2026-12-06T19_29_51_678Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+13 silly idealTree buildDeps
+14 silly fetch manifest esbuild@0.15.6
+15 silly packumentCache full:https://registry.npmjs.org/esbuild cache-miss
+16 http fetch GET 200 https://registry.npmjs.org/npm 117ms
+17 http fetch GET 200 https://registry.npmjs.org/esbuild 114ms (cache miss)
+18 silly packumentCache full:https://registry.npmjs.org/esbuild set size:undefined disposed:false
+19 silly fetch manifest jsdom@20.0.3
+20 silly packumentCache full:https://registry.npmjs.org/jsdom cache-miss
+21 http fetch GET 200 https://registry.npmjs.org/jsdom 36ms (cache miss)
+22 silly packumentCache full:https://registry.npmjs.org/jsdom set size:undefined disposed:false
+23 silly placeDep ROOT esbuild@0.15.6 OK for: runtime-baseline-tools@1.0.0 want: 0.15.6
+24 silly placeDep ROOT jsdom@20.0.3 OK for: runtime-baseline-tools@1.0.0 want: 20.0.3
+25 silly fetch manifest esbuild-linux-32@0.15.6
+26 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-32 cache-miss
+27 silly fetch manifest esbuild-linux-64@0.15.6
+28 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-64 cache-miss
+29 silly fetch manifest esbuild-sunos-64@0.15.6
+30 silly packumentCache full:https://registry.npmjs.org/esbuild-sunos-64 cache-miss
+31 silly fetch manifest esbuild-darwin-64@0.15.6
+32 silly packumentCache full:https://registry.npmjs.org/esbuild-darwin-64 cache-miss
+33 silly fetch manifest esbuild-linux-arm@0.15.6
+34 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-arm cache-miss
+35 silly fetch manifest esbuild-netbsd-64@0.15.6
+36 silly packumentCache full:https://registry.npmjs.org/esbuild-netbsd-64 cache-miss
+37 silly fetch manifest esbuild-android-64@0.15.6
+38 silly packumentCache full:https://registry.npmjs.org/esbuild-android-64 cache-miss
+39 silly fetch manifest esbuild-freebsd-64@0.15.6
+40 silly packumentCache full:https://registry.npmjs.org/esbuild-freebsd-64 cache-miss
+41 silly fetch manifest esbuild-openbsd-64@0.15.6
+42 silly packumentCache full:https://registry.npmjs.org/esbuild-openbsd-64 cache-miss
+43 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-32 41ms (cache miss)
+44 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-32 set size:undefined disposed:false
+45 silly fetch manifest esbuild-windows-32@0.15.6
+46 silly packumentCache full:https://registry.npmjs.org/esbuild-windows-32 cache-miss
+47 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-64 44ms (cache miss)
+48 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-64 set size:undefined disposed:false
+49 silly fetch manifest esbuild-windows-64@0.15.6
+50 silly packumentCache full:https://registry.npmjs.org/esbuild-windows-64 cache-miss
+51 http fetch GET 200 https://registry.npmjs.org/esbuild-android-64 64ms (cache miss)
+52 silly packumentCache full:https://registry.npmjs.org/esbuild-android-64 set size:undefined disposed:false
+53 silly fetch manifest esbuild-linux-arm64@0.15.6
+54 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-arm64 cache-miss
+55 http fetch GET 200 https://registry.npmjs.org/esbuild-sunos-64 66ms (cache miss)
+56 silly packumentCache full:https://registry.npmjs.org/esbuild-sunos-64 set size:undefined disposed:false
+57 silly fetch manifest esbuild-linux-s390x@0.15.6
+58 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-s390x cache-miss
+59 http fetch GET 200 https://registry.npmjs.org/esbuild-openbsd-64 78ms (cache miss)
+60 silly packumentCache full:https://registry.npmjs.org/esbuild-openbsd-64 set size:undefined disposed:false
+61 silly fetch manifest esbuild-darwin-arm64@0.15.6
+62 silly packumentCache full:https://registry.npmjs.org/esbuild-darwin-arm64 cache-miss
+63 http fetch GET 200 https://registry.npmjs.org/esbuild-windows-32 38ms (cache miss)
+64 silly packumentCache full:https://registry.npmjs.org/esbuild-windows-32 set size:undefined disposed:false
+65 silly fetch manifest esbuild-android-arm64@0.15.6
+66 silly packumentCache full:https://registry.npmjs.org/esbuild-android-arm64 cache-miss
+67 http fetch GET 200 https://registry.npmjs.org/esbuild-netbsd-64 84ms (cache miss)
+68 silly packumentCache full:https://registry.npmjs.org/esbuild-netbsd-64 set size:undefined disposed:false
+69 silly fetch manifest esbuild-freebsd-arm64@0.15.6
+70 silly packumentCache full:https://registry.npmjs.org/esbuild-freebsd-arm64 cache-miss
+71 http fetch GET 200 https://registry.npmjs.org/esbuild-windows-64 43ms (cache miss)
+72 silly packumentCache full:https://registry.npmjs.org/esbuild-windows-64 set size:undefined disposed:false
+73 silly fetch manifest esbuild-linux-ppc64le@0.15.6
+74 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-ppc64le cache-miss
+75 http fetch GET 200 https://registry.npmjs.org/esbuild-freebsd-64 99ms (cache miss)
+76 silly packumentCache full:https://registry.npmjs.org/esbuild-freebsd-64 set size:undefined disposed:false
+77 silly fetch manifest esbuild-linux-riscv64@0.15.6
+78 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-riscv64 cache-miss
+79 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-arm 100ms (cache miss)
+80 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-arm set size:undefined disposed:false
+81 silly fetch manifest esbuild-windows-arm64@0.15.6
+82 silly packumentCache full:https://registry.npmjs.org/esbuild-windows-arm64 cache-miss
+83 http fetch GET 200 https://registry.npmjs.org/esbuild-darwin-arm64 29ms (cache miss)
+84 silly packumentCache full:https://registry.npmjs.org/esbuild-darwin-arm64 set size:undefined disposed:false
+85 silly fetch manifest @esbuild/linux-loong64@0.15.6
+86 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-loong64 cache-miss
+87 http fetch GET 200 https://registry.npmjs.org/esbuild-android-arm64 35ms (cache miss)
+88 silly packumentCache full:https://registry.npmjs.org/esbuild-android-arm64 set size:undefined disposed:false
+89 silly fetch manifest esbuild-linux-mips64le@0.15.6
+90 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-mips64le cache-miss
+91 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-arm64 57ms (cache miss)
+92 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-arm64 set size:undefined disposed:false
+93 silly fetch manifest ws@^8.11.0
+94 silly packumentCache full:https://registry.npmjs.org/ws cache-miss
+95 http fetch GET 200 https://registry.npmjs.org/esbuild-darwin-64 124ms (cache miss)
+96 silly packumentCache full:https://registry.npmjs.org/esbuild-darwin-64 set size:undefined disposed:false
+97 silly fetch manifest abab@^2.0.6
+98 silly packumentCache full:https://registry.npmjs.org/abab cache-miss
+99 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-ppc64le 38ms (cache miss)
+100 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-ppc64le set size:undefined disposed:false
+101 silly fetch manifest acorn@^8.8.1
+102 silly packumentCache full:https://registry.npmjs.org/acorn cache-miss
+103 http fetch GET 200 https://registry.npmjs.org/esbuild-windows-arm64 29ms (cache miss)
+104 silly packumentCache full:https://registry.npmjs.org/esbuild-windows-arm64 set size:undefined disposed:false
+105 silly fetch manifest cssom@^0.5.0
+106 silly packumentCache full:https://registry.npmjs.org/cssom cache-miss
+107 http fetch GET 200 https://registry.npmjs.org/esbuild-freebsd-arm64 53ms (cache miss)
+108 silly packumentCache full:https://registry.npmjs.org/esbuild-freebsd-arm64 set size:undefined disposed:false
+109 silly fetch manifest saxes@^6.0.0
+110 silly packumentCache full:https://registry.npmjs.org/saxes cache-miss
+111 http fetch GET 200 https://registry.npmjs.org/@esbuild%2flinux-loong64 30ms (cache miss)
+112 silly packumentCache full:https://registry.npmjs.org/@esbuild%2flinux-loong64 set size:undefined disposed:false
+113 silly fetch manifest nwsapi@^2.2.2
+114 silly packumentCache full:https://registry.npmjs.org/nwsapi cache-miss
+115 http fetch GET 200 https://registry.npmjs.org/cssom 29ms (cache miss)
+116 silly packumentCache full:https://registry.npmjs.org/cssom set size:undefined disposed:false
+117 silly fetch manifest parse5@^7.1.1
+118 silly packumentCache full:https://registry.npmjs.org/parse5 cache-miss
+119 http fetch GET 200 https://registry.npmjs.org/nwsapi 21ms (cache miss)
+120 silly packumentCache full:https://registry.npmjs.org/nwsapi set size:undefined disposed:false
+121 silly fetch manifest cssstyle@^2.3.0
+122 silly packumentCache full:https://registry.npmjs.org/cssstyle cache-miss
+123 http fetch GET 200 https://registry.npmjs.org/acorn 34ms (cache miss)
+124 silly packumentCache full:https://registry.npmjs.org/acorn set size:undefined disposed:false
+125 silly fetch manifest data-urls@^3.0.2
+126 silly packumentCache full:https://registry.npmjs.org/data-urls cache-miss
+127 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-mips64le 46ms (cache miss)
+128 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-mips64le set size:undefined disposed:false
+129 silly fetch manifest escodegen@^2.0.0
+130 silly packumentCache full:https://registry.npmjs.org/escodegen cache-miss
+131 http fetch GET 200 https://registry.npmjs.org/ws 43ms (cache miss)
+132 silly packumentCache full:https://registry.npmjs.org/ws set size:undefined disposed:false
+133 silly fetch manifest form-data@^4.0.0
+134 silly packumentCache full:https://registry.npmjs.org/form-data cache-miss
+135 http fetch GET 200 https://registry.npmjs.org/saxes 29ms (cache miss)
+136 silly packumentCache full:https://registry.npmjs.org/saxes set size:undefined disposed:false
+137 silly fetch manifest decimal.js@^10.4.2
+138 silly packumentCache full:https://registry.npmjs.org/decimal.js cache-miss
+139 http fetch GET 200 https://registry.npmjs.org/cssstyle 22ms (cache miss)
+140 silly packumentCache full:https://registry.npmjs.org/cssstyle set size:undefined disposed:false
+141 silly fetch manifest whatwg-url@^11.0.0
+142 silly packumentCache full:https://registry.npmjs.org/whatwg-url cache-miss
+143 http fetch GET 200 https://registry.npmjs.org/parse5 27ms (cache miss)
+144 silly packumentCache full:https://registry.npmjs.org/parse5 set size:undefined disposed:false
+145 silly fetch manifest symbol-tree@^3.2.4
+146 silly packumentCache full:https://registry.npmjs.org/symbol-tree cache-miss
+147 http fetch GET 200 https://registry.npmjs.org/data-urls 26ms (cache miss)
+148 silly packumentCache full:https://registry.npmjs.org/data-urls set size:undefined disposed:false
+149 silly fetch manifest domexception@^4.0.0
+150 silly packumentCache full:https://registry.npmjs.org/domexception cache-miss
+151 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-s390x 122ms (cache miss)
+152 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-s390x set size:undefined disposed:false
+153 silly fetch manifest tough-cookie@^4.1.2
+154 silly packumentCache full:https://registry.npmjs.org/tough-cookie cache-miss
+155 http fetch GET 200 https://registry.npmjs.org/form-data 24ms (cache miss)
+156 silly packumentCache full:https://registry.npmjs.org/form-data set size:undefined disposed:false
+157 silly fetch manifest acorn-globals@^7.0.0
+158 silly packumentCache full:https://registry.npmjs.org/acorn-globals cache-miss
+159 http fetch GET 200 https://registry.npmjs.org/escodegen 26ms (cache miss)
+160 silly packumentCache full:https://registry.npmjs.org/escodegen set size:undefined disposed:false
+161 silly fetch manifest whatwg-encoding@^2.0.0
+162 silly packumentCache full:https://registry.npmjs.org/whatwg-encoding cache-miss
+163 http fetch GET 200 https://registry.npmjs.org/decimal.js 26ms (cache miss)
+164 silly packumentCache full:https://registry.npmjs.org/decimal.js set size:undefined disposed:false
+165 silly fetch manifest whatwg-mimetype@^3.0.0
+166 silly packumentCache full:https://registry.npmjs.org/whatwg-mimetype cache-miss
+167 http fetch GET 200 https://registry.npmjs.org/whatwg-url 23ms (cache miss)
+168 silly packumentCache full:https://registry.npmjs.org/whatwg-url set size:undefined disposed:false
+169 silly fetch manifest http-proxy-agent@^5.0.0
+170 silly packumentCache full:https://registry.npmjs.org/http-proxy-agent cache-miss
+171 http fetch GET 200 https://registry.npmjs.org/whatwg-encoding 19ms (cache miss)
+172 silly packumentCache full:https://registry.npmjs.org/whatwg-encoding set size:undefined disposed:false
+173 silly fetch manifest https-proxy-agent@^5.0.1
+174 silly packumentCache full:https://registry.npmjs.org/https-proxy-agent cache-miss
+175 http fetch GET 200 https://registry.npmjs.org/symbol-tree 23ms (cache miss)
+176 silly packumentCache full:https://registry.npmjs.org/symbol-tree set size:undefined disposed:false
+177 silly fetch manifest w3c-xmlserializer@^4.0.0
+178 silly packumentCache full:https://registry.npmjs.org/w3c-xmlserializer cache-miss
+179 http fetch GET 200 https://registry.npmjs.org/acorn-globals 24ms (cache miss)
+180 silly packumentCache full:https://registry.npmjs.org/acorn-globals set size:undefined disposed:false
+181 silly fetch manifest webidl-conversions@^7.0.0
+182 silly packumentCache full:https://registry.npmjs.org/webidl-conversions cache-miss
+183 http fetch GET 200 https://registry.npmjs.org/tough-cookie 25ms (cache miss)
+184 silly packumentCache full:https://registry.npmjs.org/tough-cookie set size:undefined disposed:false
+185 silly fetch manifest xml-name-validator@^4.0.0
+186 silly packumentCache full:https://registry.npmjs.org/xml-name-validator cache-miss
+187 http fetch GET 200 https://registry.npmjs.org/whatwg-mimetype 23ms (cache miss)
+188 silly packumentCache full:https://registry.npmjs.org/whatwg-mimetype set size:undefined disposed:false
+189 silly fetch manifest html-encoding-sniffer@^3.0.0
+190 silly packumentCache full:https://registry.npmjs.org/html-encoding-sniffer cache-miss
+191 http fetch GET 200 https://registry.npmjs.org/esbuild-linux-riscv64 122ms (cache miss)
+192 silly packumentCache full:https://registry.npmjs.org/esbuild-linux-riscv64 set size:undefined disposed:false
+193 silly fetch manifest is-potential-custom-element-name@^1.0.1
+194 silly packumentCache full:https://registry.npmjs.org/is-potential-custom-element-name cache-miss
+195 http fetch GET 200 https://registry.npmjs.org/http-proxy-agent 19ms (cache miss)
+196 silly packumentCache full:https://registry.npmjs.org/http-proxy-agent set size:undefined disposed:false
+197 http fetch GET 200 https://registry.npmjs.org/w3c-xmlserializer 19ms (cache miss)
+198 silly packumentCache full:https://registry.npmjs.org/w3c-xmlserializer set size:undefined disposed:false
+199 http fetch GET 200 https://registry.npmjs.org/https-proxy-agent 19ms (cache miss)
+200 silly packumentCache full:https://registry.npmjs.org/https-proxy-agent set size:undefined disposed:false
+201 http fetch GET 200 https://registry.npmjs.org/webidl-conversions 18ms (cache miss)
+202 silly packumentCache full:https://registry.npmjs.org/webidl-conversions set size:undefined disposed:false
+203 http fetch GET 200 https://registry.npmjs.org/xml-name-validator 21ms (cache miss)
+204 silly packumentCache full:https://registry.npmjs.org/xml-name-validator set size:undefined disposed:false
+205 http fetch GET 200 https://registry.npmjs.org/abab 112ms (cache miss)
+206 silly packumentCache full:https://registry.npmjs.org/abab set size:undefined disposed:false
+207 http fetch GET 200 https://registry.npmjs.org/html-encoding-sniffer 21ms (cache miss)
+208 silly packumentCache full:https://registry.npmjs.org/html-encoding-sniffer set size:undefined disposed:false
+209 http fetch GET 200 https://registry.npmjs.org/is-potential-custom-element-name 21ms (cache miss)
+210 silly packumentCache full:https://registry.npmjs.org/is-potential-custom-element-name set size:undefined disposed:false
+211 http fetch GET 200 https://registry.npmjs.org/domexception 128ms (cache miss)
+212 silly packumentCache full:https://registry.npmjs.org/domexception set size:undefined disposed:false
+213 silly placeDep ROOT @esbuild/linux-loong64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+214 silly placeDep ROOT esbuild-android-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+215 silly placeDep ROOT esbuild-android-arm64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+216 silly placeDep ROOT esbuild-darwin-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+217 silly placeDep ROOT esbuild-darwin-arm64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+218 silly placeDep ROOT esbuild-freebsd-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+219 silly placeDep ROOT esbuild-freebsd-arm64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+220 silly placeDep ROOT esbuild-linux-32@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+221 silly placeDep ROOT esbuild-linux-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+222 silly placeDep ROOT esbuild-linux-arm@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+223 silly placeDep ROOT esbuild-linux-arm64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+224 silly placeDep ROOT esbuild-linux-mips64le@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+225 silly placeDep ROOT esbuild-linux-ppc64le@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+226 silly placeDep ROOT esbuild-linux-riscv64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+227 silly placeDep ROOT esbuild-linux-s390x@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+228 silly placeDep ROOT esbuild-netbsd-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+229 silly placeDep ROOT esbuild-openbsd-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+230 silly placeDep ROOT esbuild-sunos-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+231 silly placeDep ROOT esbuild-windows-32@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+232 silly placeDep ROOT esbuild-windows-64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+233 silly placeDep ROOT esbuild-windows-arm64@0.15.6 OK for: esbuild@0.15.6 want: 0.15.6
+234 silly placeDep ROOT abab@2.0.6 OK for: jsdom@20.0.3 want: ^2.0.6
+235 silly placeDep ROOT acorn@8.19.0 OK for: jsdom@20.0.3 want: ^8.8.1
+236 silly placeDep ROOT acorn-globals@7.0.1 OK for: jsdom@20.0.3 want: ^7.0.0
+237 silly placeDep ROOT cssom@0.5.0 OK for: jsdom@20.0.3 want: ^0.5.0
+238 silly placeDep ROOT cssstyle@2.3.0 OK for: jsdom@20.0.3 want: ^2.3.0
+239 silly placeDep ROOT data-urls@3.0.2 OK for: jsdom@20.0.3 want: ^3.0.2
+240 silly placeDep ROOT decimal.js@10.6.0 OK for: jsdom@20.0.3 want: ^10.4.2
+241 silly placeDep ROOT domexception@4.0.0 OK for: jsdom@20.0.3 want: ^4.0.0
+242 silly placeDep ROOT escodegen@2.1.0 OK for: jsdom@20.0.3 want: ^2.0.0
+243 silly placeDep ROOT form-data@4.0.6 OK for: jsdom@20.0.3 want: ^4.0.0
+244 silly placeDep ROOT html-encoding-sniffer@3.0.0 OK for: jsdom@20.0.3 want: ^3.0.0
+245 silly placeDep ROOT http-proxy-agent@5.0.0 OK for: jsdom@20.0.3 want: ^5.0.0
+246 silly placeDep ROOT https-proxy-agent@5.0.1 OK for: jsdom@20.0.3 want: ^5.0.1
+247 silly placeDep ROOT is-potential-custom-element-name@1.0.1 OK for: jsdom@20.0.3 want: ^1.0.1
+248 silly placeDep ROOT nwsapi@2.2.28 OK for: jsdom@20.0.3 want: ^2.2.2
+249 silly placeDep ROOT parse5@7.3.0 OK for: jsdom@20.0.3 want: ^7.1.1
+250 silly placeDep ROOT saxes@6.0.0 OK for: jsdom@20.0.3 want: ^6.0.0
+251 silly placeDep ROOT symbol-tree@3.2.4 OK for: jsdom@20.0.3 want: ^3.2.4
+252 silly placeDep ROOT tough-cookie@4.1.4 OK for: jsdom@20.0.3 want: ^4.1.2
+253 silly placeDep ROOT w3c-xmlserializer@4.0.0 OK for: jsdom@20.0.3 want: ^4.0.0
+254 silly placeDep ROOT webidl-conversions@7.0.0 OK for: jsdom@20.0.3 want: ^7.0.0
+255 silly placeDep ROOT whatwg-encoding@2.0.0 OK for: jsdom@20.0.3 want: ^2.0.0
+256 silly placeDep ROOT whatwg-mimetype@3.0.0 OK for: jsdom@20.0.3 want: ^3.0.0
+257 silly placeDep ROOT whatwg-url@11.0.0 OK for: jsdom@20.0.3 want: ^11.0.0
+258 silly placeDep ROOT ws@8.23.1 OK for: jsdom@20.0.3 want: ^8.11.0
+259 silly placeDep ROOT xml-name-validator@4.0.0 OK for: jsdom@20.0.3 want: ^4.0.0
+260 silly fetch manifest acorn-walk@^8.0.2
+261 silly packumentCache full:https://registry.npmjs.org/acorn-walk cache-miss
+262 silly fetch manifest cssom@~0.3.6
+263 silly packumentCache full:https://registry.npmjs.org/cssom cache-miss
+264 silly fetch manifest estraverse@^5.2.0
+265 silly packumentCache full:https://registry.npmjs.org/estraverse cache-miss
+266 silly fetch manifest esutils@^2.0.2
+267 silly packumentCache full:https://registry.npmjs.org/esutils cache-miss
+268 silly fetch manifest esprima@^4.0.1
+269 silly packumentCache full:https://registry.npmjs.org/esprima cache-miss
+270 silly fetch manifest source-map@~0.6.1
+271 silly packumentCache full:https://registry.npmjs.org/source-map cache-miss
+272 silly fetch manifest hasown@^2.0.4
+273 silly packumentCache full:https://registry.npmjs.org/hasown cache-miss
+274 silly fetch manifest asynckit@^0.4.0
+275 silly packumentCache full:https://registry.npmjs.org/asynckit cache-miss
+276 silly fetch manifest mime-types@^2.1.35
+277 silly packumentCache full:https://registry.npmjs.org/mime-types cache-miss
+278 http cache https://registry.npmjs.org/cssom 5ms (cache hit)
+279 silly packumentCache full:https://registry.npmjs.org/cssom set size:42138 disposed:false
+280 silly fetch manifest combined-stream@^1.0.8
+281 silly packumentCache full:https://registry.npmjs.org/combined-stream cache-miss
+282 http fetch GET 200 https://registry.npmjs.org/hasown 22ms (cache miss)
+283 silly packumentCache full:https://registry.npmjs.org/hasown set size:undefined disposed:false
+284 silly fetch manifest es-set-tostringtag@^2.1.0
+285 silly packumentCache full:https://registry.npmjs.org/es-set-tostringtag cache-miss
+286 http fetch GET 200 https://registry.npmjs.org/esutils 24ms (cache miss)
+287 silly packumentCache full:https://registry.npmjs.org/esutils set size:undefined disposed:false
+288 silly fetch manifest debug@4
+289 silly packumentCache full:https://registry.npmjs.org/debug cache-miss
+290 http fetch GET 200 https://registry.npmjs.org/mime-types 23ms (cache miss)
+291 silly packumentCache full:https://registry.npmjs.org/mime-types set size:undefined disposed:false
+292 silly fetch manifest agent-base@6
+293 silly packumentCache full:https://registry.npmjs.org/agent-base cache-miss
+294 http fetch GET 200 https://registry.npmjs.org/esprima 25ms (cache miss)
+295 silly packumentCache full:https://registry.npmjs.org/esprima set size:undefined disposed:false
+296 silly fetch manifest @tootallnate/once@2
+297 silly packumentCache full:https://registry.npmjs.org/@tootallnate%2fonce cache-miss
+298 http fetch GET 200 https://registry.npmjs.org/estraverse 25ms (cache miss)
+299 silly packumentCache full:https://registry.npmjs.org/estraverse set size:undefined disposed:false
+300 silly fetch manifest debug@4
+301 silly packumentCache full:https://registry.npmjs.org/debug cache-miss
+302 http fetch GET 200 https://registry.npmjs.org/combined-stream 22ms (cache miss)
+303 silly packumentCache full:https://registry.npmjs.org/combined-stream set size:undefined disposed:false
+304 silly fetch manifest agent-base@6
+305 silly packumentCache full:https://registry.npmjs.org/agent-base cache-miss
+306 http fetch GET 200 https://registry.npmjs.org/asynckit 26ms (cache miss)
+307 silly packumentCache full:https://registry.npmjs.org/asynckit set size:undefined disposed:false
+308 silly fetch manifest entities@^6.0.0
+309 silly packumentCache full:https://registry.npmjs.org/entities cache-miss
+310 http fetch GET 200 https://registry.npmjs.org/source-map 28ms (cache miss)
+311 silly packumentCache full:https://registry.npmjs.org/source-map set size:undefined disposed:false
+312 silly fetch manifest xmlchars@^2.2.0
+313 silly packumentCache full:https://registry.npmjs.org/xmlchars cache-miss
+314 http fetch GET 200 https://registry.npmjs.org/es-set-tostringtag 19ms (cache miss)
+315 silly packumentCache full:https://registry.npmjs.org/es-set-tostringtag set size:undefined disposed:false
+316 silly fetch manifest psl@^1.1.33
+317 silly packumentCache full:https://registry.npmjs.org/psl cache-miss
+318 http fetch GET 200 https://registry.npmjs.org/agent-base 20ms (cache miss)
+319 silly packumentCache full:https://registry.npmjs.org/agent-base set size:undefined disposed:false
+320 silly fetch manifest punycode@^2.1.1
+321 silly packumentCache full:https://registry.npmjs.org/punycode cache-miss
+322 http fetch GET 200 https://registry.npmjs.org/xmlchars 20ms (cache miss)
+323 silly packumentCache full:https://registry.npmjs.org/xmlchars set size:undefined disposed:false
+324 silly fetch manifest url-parse@^1.5.3
+325 silly packumentCache full:https://registry.npmjs.org/url-parse cache-miss
+326 http fetch GET 200 https://registry.npmjs.org/entities 23ms (cache miss)
+327 silly packumentCache full:https://registry.npmjs.org/entities set size:undefined disposed:false
+328 silly fetch manifest universalify@^0.2.0
+329 silly packumentCache full:https://registry.npmjs.org/universalify cache-miss
+330 http fetch GET 200 https://registry.npmjs.org/debug 25ms (cache miss)
+331 silly packumentCache full:https://registry.npmjs.org/debug set size:undefined disposed:false
+332 silly fetch manifest iconv-lite@0.6.3
+333 silly packumentCache full:https://registry.npmjs.org/iconv-lite cache-miss
+334 http fetch GET 200 https://registry.npmjs.org/@tootallnate%2fonce 27ms (cache miss)
+335 silly packumentCache full:https://registry.npmjs.org/@tootallnate%2fonce set size:undefined disposed:false
+336 silly fetch manifest tr46@^3.0.0
+337 silly packumentCache full:https://registry.npmjs.org/tr46 cache-miss
+338 http fetch GET 200 https://registry.npmjs.org/agent-base 27ms (cache miss)
+339 silly packumentCache full:https://registry.npmjs.org/agent-base set size:undefined disposed:false
+340 http fetch GET 200 https://registry.npmjs.org/debug 35ms (cache miss)
+341 silly packumentCache full:https://registry.npmjs.org/debug set size:undefined disposed:false
+342 http fetch GET 200 https://registry.npmjs.org/psl 19ms (cache miss)
+343 silly packumentCache full:https://registry.npmjs.org/psl set size:undefined disposed:false
+344 http fetch GET 200 https://registry.npmjs.org/universalify 17ms (cache miss)
+345 silly packumentCache full:https://registry.npmjs.org/universalify set size:undefined disposed:false
+346 http fetch GET 200 https://registry.npmjs.org/tr46 15ms (cache miss)
+347 silly packumentCache full:https://registry.npmjs.org/tr46 set size:undefined disposed:false
+348 http fetch GET 200 https://registry.npmjs.org/punycode 25ms (cache miss)
+349 silly packumentCache full:https://registry.npmjs.org/punycode set size:undefined disposed:false
+350 http fetch GET 200 https://registry.npmjs.org/url-parse 22ms (cache miss)
+351 silly packumentCache full:https://registry.npmjs.org/url-parse set size:undefined disposed:false
+352 http fetch GET 200 https://registry.npmjs.org/iconv-lite 21ms (cache miss)
+353 silly packumentCache full:https://registry.npmjs.org/iconv-lite set size:undefined disposed:false
+354 http fetch GET 200 https://registry.npmjs.org/acorn-walk 115ms (cache miss)
+355 silly packumentCache full:https://registry.npmjs.org/acorn-walk set size:undefined disposed:false
+356 silly placeDep ROOT acorn-walk@8.3.5 OK for: acorn-globals@7.0.1 want: ^8.0.2
+357 silly placeDep node_modules/cssstyle cssom@0.3.8 OK for: cssstyle@2.3.0 want: ~0.3.6
+358 silly placeDep ROOT esprima@4.0.1 OK for: escodegen@2.1.0 want: ^4.0.1
+359 silly placeDep ROOT estraverse@5.3.0 OK for: escodegen@2.1.0 want: ^5.2.0
+360 silly placeDep ROOT esutils@2.0.3 OK for: escodegen@2.1.0 want: ^2.0.2
+361 silly placeDep ROOT source-map@0.6.1 OK for: escodegen@2.1.0 want: ~0.6.1
+362 silly placeDep ROOT asynckit@0.4.0 OK for: form-data@4.0.6 want: ^0.4.0
+363 silly placeDep ROOT combined-stream@1.0.8 OK for: form-data@4.0.6 want: ^1.0.8
+364 silly placeDep ROOT es-set-tostringtag@2.1.0 OK for: form-data@4.0.6 want: ^2.1.0
+365 silly placeDep ROOT hasown@2.0.4 OK for: form-data@4.0.6 want: ^2.0.4
+366 silly placeDep ROOT mime-types@2.1.35 OK for: form-data@4.0.6 want: ^2.1.35
+367 silly fetch manifest delayed-stream@~1.0.0
+368 silly packumentCache full:https://registry.npmjs.org/delayed-stream cache-miss
+369 silly fetch manifest es-errors@^1.3.0
+370 silly packumentCache full:https://registry.npmjs.org/es-errors cache-miss
+371 silly fetch manifest get-intrinsic@^1.2.6
+372 silly packumentCache full:https://registry.npmjs.org/get-intrinsic cache-miss
+373 silly fetch manifest has-tostringtag@^1.0.2
+374 silly packumentCache full:https://registry.npmjs.org/has-tostringtag cache-miss
+375 silly fetch manifest hasown@^2.0.2
+376 silly packumentCache full:https://registry.npmjs.org/hasown cache-miss
+377 silly fetch manifest function-bind@^1.1.2
+378 silly packumentCache full:https://registry.npmjs.org/function-bind cache-miss
+379 silly fetch manifest mime-db@1.52.0
+380 silly packumentCache full:https://registry.npmjs.org/mime-db cache-miss
+381 http cache https://registry.npmjs.org/hasown 2ms (cache hit)
+382 silly packumentCache full:https://registry.npmjs.org/hasown set size:18314 disposed:false
+383 http fetch GET 200 https://registry.npmjs.org/has-tostringtag 20ms (cache miss)
+384 silly packumentCache full:https://registry.npmjs.org/has-tostringtag set size:undefined disposed:false
+385 http fetch GET 200 https://registry.npmjs.org/function-bind 21ms (cache miss)
+386 silly packumentCache full:https://registry.npmjs.org/function-bind set size:undefined disposed:false
+387 http fetch GET 200 https://registry.npmjs.org/es-errors 21ms (cache miss)
+388 silly packumentCache full:https://registry.npmjs.org/es-errors set size:undefined disposed:false
+389 http fetch GET 200 https://registry.npmjs.org/mime-db 20ms (cache miss)
+390 silly packumentCache full:https://registry.npmjs.org/mime-db set size:undefined disposed:false
+391 http fetch GET 200 https://registry.npmjs.org/get-intrinsic 22ms (cache miss)
+392 silly packumentCache full:https://registry.npmjs.org/get-intrinsic set size:undefined disposed:false
+393 http fetch GET 200 https://registry.npmjs.org/delayed-stream 23ms (cache miss)
+394 silly packumentCache full:https://registry.npmjs.org/delayed-stream set size:undefined disposed:false
+395 silly placeDep ROOT delayed-stream@1.0.0 OK for: combined-stream@1.0.8 want: ~1.0.0
+396 silly placeDep ROOT es-errors@1.3.0 OK for: es-set-tostringtag@2.1.0 want: ^1.3.0
+397 silly placeDep ROOT get-intrinsic@1.3.0 OK for: es-set-tostringtag@2.1.0 want: ^1.2.6
+398 silly placeDep ROOT has-tostringtag@1.0.2 OK for: es-set-tostringtag@2.1.0 want: ^1.0.2
+399 silly fetch manifest gopd@^1.2.0
+400 silly packumentCache full:https://registry.npmjs.org/gopd cache-miss
+401 silly fetch manifest get-proto@^1.0.1
+402 silly packumentCache full:https://registry.npmjs.org/get-proto cache-miss
+403 silly fetch manifest has-symbols@^1.1.0
+404 silly packumentCache full:https://registry.npmjs.org/has-symbols cache-miss
+405 silly fetch manifest es-object-atoms@^1.1.1
+406 silly packumentCache full:https://registry.npmjs.org/es-object-atoms cache-miss
+407 silly fetch manifest math-intrinsics@^1.1.0
+408 silly packumentCache full:https://registry.npmjs.org/math-intrinsics cache-miss
+409 silly fetch manifest es-define-property@^1.0.1
+410 silly packumentCache full:https://registry.npmjs.org/es-define-property cache-miss
+411 silly fetch manifest call-bind-apply-helpers@^1.0.2
+412 silly packumentCache full:https://registry.npmjs.org/call-bind-apply-helpers cache-miss
+413 silly fetch manifest has-symbols@^1.0.3
+414 silly packumentCache full:https://registry.npmjs.org/has-symbols cache-miss
+415 http fetch GET 200 https://registry.npmjs.org/math-intrinsics 21ms (cache miss)
+416 silly packumentCache full:https://registry.npmjs.org/math-intrinsics set size:undefined disposed:false
+417 http fetch GET 200 https://registry.npmjs.org/has-symbols 21ms (cache miss)
+418 silly packumentCache full:https://registry.npmjs.org/has-symbols set size:undefined disposed:false
+419 http fetch GET 200 https://registry.npmjs.org/es-define-property 21ms (cache miss)
+420 silly packumentCache full:https://registry.npmjs.org/es-define-property set size:undefined disposed:false
+421 http fetch GET 200 https://registry.npmjs.org/es-object-atoms 22ms (cache miss)
+422 silly packumentCache full:https://registry.npmjs.org/es-object-atoms set size:undefined disposed:false
+423 http fetch GET 200 https://registry.npmjs.org/has-symbols 26ms (cache miss)
+424 silly packumentCache full:https://registry.npmjs.org/has-symbols set size:undefined disposed:false
+425 http fetch GET 200 https://registry.npmjs.org/get-proto 26ms (cache miss)
+426 silly packumentCache full:https://registry.npmjs.org/get-proto set size:undefined disposed:false
+427 http fetch GET 200 https://registry.npmjs.org/call-bind-apply-helpers 27ms (cache miss)
+428 silly packumentCache full:https://registry.npmjs.org/call-bind-apply-helpers set size:undefined disposed:false
+429 http fetch GET 200 https://registry.npmjs.org/gopd 31ms (cache miss)
+430 silly packumentCache full:https://registry.npmjs.org/gopd set size:undefined disposed:false
+431 silly placeDep ROOT call-bind-apply-helpers@1.0.2 OK for: get-intrinsic@1.3.0 want: ^1.0.2
+432 silly placeDep ROOT es-define-property@1.0.1 OK for: get-intrinsic@1.3.0 want: ^1.0.1
+433 silly placeDep ROOT es-object-atoms@1.1.2 OK for: get-intrinsic@1.3.0 want: ^1.1.1
+434 silly placeDep ROOT function-bind@1.1.2 OK for: get-intrinsic@1.3.0 want: ^1.1.2
+435 silly placeDep ROOT get-proto@1.0.1 OK for: get-intrinsic@1.3.0 want: ^1.0.1
+436 silly placeDep ROOT gopd@1.2.0 OK for: get-intrinsic@1.3.0 want: ^1.2.0
+437 silly placeDep ROOT has-symbols@1.1.0 OK for: get-intrinsic@1.3.0 want: ^1.1.0
+438 silly placeDep ROOT math-intrinsics@1.1.0 OK for: get-intrinsic@1.3.0 want: ^1.1.0
+439 silly fetch manifest dunder-proto@^1.0.1
+440 silly packumentCache full:https://registry.npmjs.org/dunder-proto cache-miss
+441 http fetch GET 200 https://registry.npmjs.org/dunder-proto 20ms (cache miss)
+442 silly packumentCache full:https://registry.npmjs.org/dunder-proto set size:undefined disposed:false
+443 silly placeDep ROOT dunder-proto@1.0.1 OK for: get-proto@1.0.1 want: ^1.0.1
+444 silly placeDep ROOT @tootallnate/once@2.0.1 OK for: http-proxy-agent@5.0.0 want: 2
+445 silly placeDep ROOT agent-base@6.0.2 OK for: http-proxy-agent@5.0.0 want: 6
+446 silly placeDep ROOT debug@4.4.3 OK for: http-proxy-agent@5.0.0 want: 4
+447 silly fetch manifest ms@^2.1.3
+448 silly packumentCache full:https://registry.npmjs.org/ms cache-miss
+449 http fetch GET 200 https://registry.npmjs.org/ms 21ms (cache miss)
+450 silly packumentCache full:https://registry.npmjs.org/ms set size:undefined disposed:false
+451 silly placeDep ROOT ms@2.1.3 OK for: debug@4.4.3 want: ^2.1.3
+452 silly placeDep ROOT mime-db@1.52.0 OK for: mime-types@2.1.35 want: 1.52.0
+453 silly placeDep ROOT entities@6.0.1 OK for: parse5@7.3.0 want: ^6.0.0
+454 silly placeDep ROOT xmlchars@2.2.0 OK for: saxes@6.0.0 want: ^2.2.0
+455 silly placeDep ROOT psl@1.15.0 OK for: tough-cookie@4.1.4 want: ^1.1.33
+456 silly placeDep ROOT punycode@2.3.1 OK for: tough-cookie@4.1.4 want: ^2.1.1
+457 silly placeDep ROOT universalify@0.2.0 OK for: tough-cookie@4.1.4 want: ^0.2.0
+458 silly placeDep ROOT url-parse@1.5.10 OK for: tough-cookie@4.1.4 want: ^1.5.3
+459 silly fetch manifest punycode@^2.3.1
+460 silly packumentCache full:https://registry.npmjs.org/punycode cache-miss
+461 silly fetch manifest querystringify@^2.1.1
+462 silly packumentCache full:https://registry.npmjs.org/querystringify cache-miss
+463 silly fetch manifest requires-port@^1.0.0
+464 silly packumentCache full:https://registry.npmjs.org/requires-port cache-miss
+465 http cache https://registry.npmjs.org/punycode 1ms (cache hit)
+466 silly packumentCache full:https://registry.npmjs.org/punycode set size:61278 disposed:false
+467 http fetch GET 200 https://registry.npmjs.org/querystringify 26ms (cache miss)
+468 silly packumentCache full:https://registry.npmjs.org/querystringify set size:undefined disposed:false
+469 http fetch GET 200 https://registry.npmjs.org/requires-port 26ms (cache miss)
+470 silly packumentCache full:https://registry.npmjs.org/requires-port set size:undefined disposed:false
+471 silly placeDep ROOT querystringify@2.2.0 OK for: url-parse@1.5.10 want: ^2.1.1
+472 silly placeDep ROOT requires-port@1.0.0 OK for: url-parse@1.5.10 want: ^1.0.0
+473 silly placeDep ROOT iconv-lite@0.6.3 OK for: whatwg-encoding@2.0.0 want: 0.6.3
+474 silly fetch manifest safer-buffer@>= 2.1.2 < 3.0.0
+475 silly packumentCache full:https://registry.npmjs.org/safer-buffer cache-miss
+476 http fetch GET 200 https://registry.npmjs.org/safer-buffer 27ms (cache miss)
+477 silly packumentCache full:https://registry.npmjs.org/safer-buffer set size:undefined disposed:false
+478 silly placeDep ROOT safer-buffer@2.1.2 OK for: iconv-lite@0.6.3 want: >= 2.1.2 < 3.0.0
+479 silly placeDep ROOT tr46@3.0.0 OK for: whatwg-url@11.0.0 want: ^3.0.0
+480 silly reify moves {}
+481 http cache querystringify@https://registry.npmjs.org/querystringify/-/querystringify-2.2.0.tgz 0ms (cache hit)
+482 http cache tr46@https://registry.npmjs.org/tr46/-/tr46-3.0.0.tgz 0ms (cache hit)
+483 http cache url-parse@https://registry.npmjs.org/url-parse/-/url-parse-1.5.10.tgz 0ms (cache hit)
+484 http cache safer-buffer@https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz 0ms (cache hit)
+485 http cache punycode@https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz 0ms (cache hit)
+486 http cache psl@https://registry.npmjs.org/psl/-/psl-1.15.0.tgz 0ms (cache hit)
+487 http cache xmlchars@https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz 0ms (cache hit)
+488 http cache iconv-lite@https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz 0ms (cache hit)
+489 http cache universalify@https://registry.npmjs.org/universalify/-/universalify-0.2.0.tgz 0ms (cache hit)
+490 http cache requires-port@https://registry.npmjs.org/requires-port/-/requires-port-1.0.0.tgz 0ms (cache hit)
+491 http cache agent-base@https://registry.npmjs.org/agent-base/-/agent-base-6.0.2.tgz 0ms (cache hit)
+492 http cache entities@https://registry.npmjs.org/entities/-/entities-6.0.1.tgz 0ms (cache hit)
+493 http cache ms@https://registry.npmjs.org/ms/-/ms-2.1.3.tgz 0ms (cache hit)
+494 http cache debug@https://registry.npmjs.org/debug/-/debug-4.4.3.tgz 0ms (cache hit)
+495 http cache math-intrinsics@https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz 0ms (cache hit)
+496 http cache @tootallnate/once@https://registry.npmjs.org/@tootallnate/once/-/once-2.0.1.tgz 0ms (cache hit)
+497 http cache mime-db@https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz 0ms (cache hit)
+498 http cache dunder-proto@https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz 0ms (cache hit)
+499 http cache function-bind@https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz 0ms (cache hit)
+500 http cache gopd@https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz 0ms (cache hit)
+501 http cache has-symbols@https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz 0ms (cache hit)
+502 http cache get-proto@https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz 0ms (cache hit)
+503 http cache es-define-property@https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz 0ms (cache hit)
+504 http cache mime-types@https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz 0ms (cache hit)
+505 http cache has-tostringtag@https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz 0ms (cache hit)
+506 http cache es-errors@https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz 0ms (cache hit)
+507 http cache call-bind-apply-helpers@https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz 0ms (cache hit)
+508 http cache es-set-tostringtag@https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz 0ms (cache hit)
+509 http cache es-object-atoms@https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz 0ms (cache hit)
+510 http cache source-map@https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz 0ms (cache hit)
+511 http cache esutils@https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz 0ms (cache hit)
+512 http cache esprima@https://registry.npmjs.org/esprima/-/esprima-4.0.1.tgz 0ms (cache hit)
+513 http cache get-intrinsic@https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz 0ms (cache hit)
+514 http cache hasown@https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz 0ms (cache hit)
+515 http cache estraverse@https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz 0ms (cache hit)
+516 http cache combined-stream@https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz 0ms (cache hit)
+517 http cache delayed-stream@https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz 0ms (cache hit)
+518 http cache xml-name-validator@https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-4.0.0.tgz 0ms (cache hit)
+519 http cache whatwg-mimetype@https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-3.0.0.tgz 0ms (cache hit)
+520 http cache asynckit@https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz 0ms (cache hit)
+521 http cache w3c-xmlserializer@https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-4.0.0.tgz 0ms (cache hit)
+522 http cache ws@https://registry.npmjs.org/ws/-/ws-8.23.1.tgz 0ms (cache hit)
+523 http cache acorn-walk@https://registry.npmjs.org/acorn-walk/-/acorn-walk-8.3.5.tgz 0ms (cache hit)
+524 http cache webidl-conversions@https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz 0ms (cache hit)
+525 http cache tough-cookie@https://registry.npmjs.org/tough-cookie/-/tough-cookie-4.1.4.tgz 0ms (cache hit)
+526 http cache whatwg-url@https://registry.npmjs.org/whatwg-url/-/whatwg-url-11.0.0.tgz 0ms (cache hit)
+527 http cache whatwg-encoding@https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-2.0.0.tgz 0ms (cache hit)
+528 http cache symbol-tree@https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz 0ms (cache hit)
+529 http cache parse5@https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz 0ms (cache hit)
+530 http cache nwsapi@https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz 0ms (cache hit)
+531 http cache http-proxy-agent@https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-5.0.0.tgz 0ms (cache hit)
+532 http cache https-proxy-agent@https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-5.0.1.tgz 0ms (cache hit)
+533 http cache saxes@https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz 0ms (cache hit)
+534 http cache form-data@https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz 0ms (cache hit)
+535 http cache decimal.js@https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz 0ms (cache hit)
+536 http cache is-potential-custom-element-name@https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz 0ms (cache hit)
+537 http cache html-encoding-sniffer@https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-3.0.0.tgz 0ms (cache hit)
+538 http cache escodegen@https://registry.npmjs.org/escodegen/-/escodegen-2.1.0.tgz 0ms (cache hit)
+539 http cache cssom@https://registry.npmjs.org/cssom/-/cssom-0.5.0.tgz 0ms (cache hit)
+540 http cache acorn-globals@https://registry.npmjs.org/acorn-globals/-/acorn-globals-7.0.1.tgz 0ms (cache hit)
+541 http cache domexception@https://registry.npmjs.org/domexception/-/domexception-4.0.0.tgz 0ms (cache hit)
+542 http cache cssstyle@https://registry.npmjs.org/cssstyle/-/cssstyle-2.3.0.tgz 0ms (cache hit)
+543 http cache data-urls@https://registry.npmjs.org/data-urls/-/data-urls-3.0.2.tgz 0ms (cache hit)
+544 http cache acorn@https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz 0ms (cache hit)
+545 http cache jsdom@https://registry.npmjs.org/jsdom/-/jsdom-20.0.3.tgz 0ms (cache hit)
+546 http cache esbuild-darwin-arm64@https://registry.npmjs.org/esbuild-darwin-arm64/-/esbuild-darwin-arm64-0.15.6.tgz 0ms (cache hit)
+547 http cache abab@https://registry.npmjs.org/abab/-/abab-2.0.6.tgz 0ms (cache hit)
+548 http cache esbuild@https://registry.npmjs.org/esbuild/-/esbuild-0.15.6.tgz 0ms (cache hit)
+549 silly tarball no local data for querystringify@https://registry.npmjs.org/querystringify/-/querystringify-2.2.0.tgz. Extracting by manifest.
+550 silly tarball no local data for tr46@https://registry.npmjs.org/tr46/-/tr46-3.0.0.tgz. Extracting by manifest.
+551 silly tarball no local data for url-parse@https://registry.npmjs.org/url-parse/-/url-parse-1.5.10.tgz. Extracting by manifest.
+552 silly tarball no local data for safer-buffer@https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz. Extracting by manifest.
+553 http cache cssom@https://registry.npmjs.org/cssom/-/cssom-0.3.8.tgz 0ms (cache hit)
+554 silly tarball no local data for punycode@https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz. Extracting by manifest.
+555 silly tarball no local data for psl@https://registry.npmjs.org/psl/-/psl-1.15.0.tgz. Extracting by manifest.
+556 silly tarball no local data for xmlchars@https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz. Extracting by manifest.
+557 silly tarball no local data for iconv-lite@https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz. Extracting by manifest.
+558 silly tarball no local data for universalify@https://registry.npmjs.org/universalify/-/universalify-0.2.0.tgz. Extracting by manifest.
+559 silly tarball no local data for requires-port@https://registry.npmjs.org/requires-port/-/requires-port-1.0.0.tgz. Extracting by manifest.
+560 silly tarball no local data for agent-base@https://registry.npmjs.org/agent-base/-/agent-base-6.0.2.tgz. Extracting by manifest.
+561 silly tarball no local data for entities@https://registry.npmjs.org/entities/-/entities-6.0.1.tgz. Extracting by manifest.
+562 silly tarball no local data for ms@https://registry.npmjs.org/ms/-/ms-2.1.3.tgz. Extracting by manifest.
+563 silly tarball no local data for debug@https://registry.npmjs.org/debug/-/debug-4.4.3.tgz. Extracting by manifest.
+564 silly tarball no local data for math-intrinsics@https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz. Extracting by manifest.
+565 silly tarball no local data for @tootallnate/once@https://registry.npmjs.org/@tootallnate/once/-/once-2.0.1.tgz. Extracting by manifest.
+566 silly tarball no local data for mime-db@https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz. Extracting by manifest.
+567 silly tarball no local data for dunder-proto@https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz. Extracting by manifest.
+568 silly tarball no local data for function-bind@https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz. Extracting by manifest.
+569 silly tarball no local data for gopd@https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz. Extracting by manifest.
+570 silly tarball no local data for has-symbols@https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz. Extracting by manifest.
+571 silly tarball no local data for get-proto@https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz. Extracting by manifest.
+572 silly tarball no local data for es-define-property@https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz. Extracting by manifest.
+573 silly tarball no local data for mime-types@https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz. Extracting by manifest.
+574 silly tarball no local data for has-tostringtag@https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz. Extracting by manifest.
+575 silly tarball no local data for es-errors@https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz. Extracting by manifest.
+576 silly tarball no local data for call-bind-apply-helpers@https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz. Extracting by manifest.
+577 silly tarball no local data for es-set-tostringtag@https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz. Extracting by manifest.
+578 silly tarball no local data for es-object-atoms@https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz. Extracting by manifest.
+579 silly tarball no local data for source-map@https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz. Extracting by manifest.
+580 silly tarball no local data for esutils@https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz. Extracting by manifest.
+581 silly tarball no local data for esprima@https://registry.npmjs.org/esprima/-/esprima-4.0.1.tgz. Extracting by manifest.
+582 silly tarball no local data for get-intrinsic@https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz. Extracting by manifest.
+583 silly tarball no local data for hasown@https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz. Extracting by manifest.
+584 silly tarball no local data for estraverse@https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz. Extracting by manifest.
+585 silly tarball no local data for combined-stream@https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz. Extracting by manifest.
+586 silly tarball no local data for delayed-stream@https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz. Extracting by manifest.
+587 silly tarball no local data for xml-name-validator@https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-4.0.0.tgz. Extracting by manifest.
+588 silly tarball no local data for whatwg-mimetype@https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-3.0.0.tgz. Extracting by manifest.
+589 silly tarball no local data for asynckit@https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz. Extracting by manifest.
+590 silly tarball no local data for w3c-xmlserializer@https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-4.0.0.tgz. Extracting by manifest.
+591 silly tarball no local data for ws@https://registry.npmjs.org/ws/-/ws-8.23.1.tgz. Extracting by manifest.
+592 silly tarball no local data for acorn-walk@https://registry.npmjs.org/acorn-walk/-/acorn-walk-8.3.5.tgz. Extracting by manifest.
+593 silly tarball no local data for webidl-conversions@https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz. Extracting by manifest.
+594 silly tarball no local data for tough-cookie@https://registry.npmjs.org/tough-cookie/-/tough-cookie-4.1.4.tgz. Extracting by manifest.
+595 silly tarball no local data for whatwg-url@https://registry.npmjs.org/whatwg-url/-/whatwg-url-11.0.0.tgz. Extracting by manifest.
+596 silly tarball no local data for whatwg-encoding@https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-2.0.0.tgz. Extracting by manifest.
+597 silly tarball no local data for symbol-tree@https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz. Extracting by manifest.
+598 silly tarball no local data for parse5@https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz. Extracting by manifest.
+599 silly tarball no local data for nwsapi@https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz. Extracting by manifest.
+600 silly tarball no local data for http-proxy-agent@https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-5.0.0.tgz. Extracting by manifest.
+601 silly tarball no local data for https-proxy-agent@https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-5.0.1.tgz. Extracting by manifest.
+602 silly tarball no local data for saxes@https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz. Extracting by manifest.
+603 silly tarball no local data for form-data@https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz. Extracting by manifest.
+604 silly tarball no local data for decimal.js@https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz. Extracting by manifest.
+605 silly tarball no local data for is-potential-custom-element-name@https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz. Extracting by manifest.
+606 silly tarball no local data for html-encoding-sniffer@https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-3.0.0.tgz. Extracting by manifest.
+607 silly tarball no local data for escodegen@https://registry.npmjs.org/escodegen/-/escodegen-2.1.0.tgz. Extracting by manifest.
+608 silly tarball no local data for cssom@https://registry.npmjs.org/cssom/-/cssom-0.5.0.tgz. Extracting by manifest.
+609 silly tarball no local data for acorn-globals@https://registry.npmjs.org/acorn-globals/-/acorn-globals-7.0.1.tgz. Extracting by manifest.
+610 silly tarball no local data for domexception@https://registry.npmjs.org/domexception/-/domexception-4.0.0.tgz. Extracting by manifest.
+611 silly tarball no local data for cssstyle@https://registry.npmjs.org/cssstyle/-/cssstyle-2.3.0.tgz. Extracting by manifest.
+612 silly tarball no local data for data-urls@https://registry.npmjs.org/data-urls/-/data-urls-3.0.2.tgz. Extracting by manifest.
+613 silly tarball no local data for acorn@https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz. Extracting by manifest.
+614 silly tarball no local data for jsdom@https://registry.npmjs.org/jsdom/-/jsdom-20.0.3.tgz. Extracting by manifest.
+615 silly tarball no local data for esbuild-darwin-arm64@https://registry.npmjs.org/esbuild-darwin-arm64/-/esbuild-darwin-arm64-0.15.6.tgz. Extracting by manifest.
+616 silly tarball no local data for abab@https://registry.npmjs.org/abab/-/abab-2.0.6.tgz. Extracting by manifest.
+617 silly tarball no local data for esbuild@https://registry.npmjs.org/esbuild/-/esbuild-0.15.6.tgz. Extracting by manifest.
+618 silly tarball no local data for cssom@https://registry.npmjs.org/cssom/-/cssom-0.3.8.tgz. Extracting by manifest.
+619 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/iconv-lite.iml'
+620 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/iconv-lite.iml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/iconv-lite.iml'] {
+620 silly tar   errno: -1,
+620 silly tar   code: 'EPERM',
+620 silly tar   syscall: 'open',
+620 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/iconv-lite.iml',
+620 silly tar   entry: Fs {
+620 silly tar     _events: [Object: null prototype] {},
+620 silly tar     _eventsCount: 0,
+620 silly tar     _maxListeners: undefined,
+620 silly tar     writable: false,
+620 silly tar     readable: false,
+620 silly tar     extended: undefined,
+620 silly tar     globalExtended: undefined,
+620 silly tar     header: As {
+620 silly tar       cksumValid: true,
+620 silly tar       needPax: false,
+620 silly tar       nullBlock: false,
+620 silly tar       block: undefined,
+620 silly tar       path: 'package/.idea/iconv-lite.iml',
+620 silly tar       mode: 420,
+620 silly tar       uid: undefined,
+620 silly tar       gid: undefined,
+620 silly tar       size: 458,
+620 silly tar       cksum: 5644,
+620 silly tar       linkpath: '',
+620 silly tar       uname: '',
+620 silly tar       gname: '',
+620 silly tar       devmaj: 0,
+620 silly tar       devmin: 0,
+620 silly tar       atime: undefined,
+620 silly tar       ctime: undefined,
+620 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+620 silly tar       charset: undefined,
+620 silly tar       comment: undefined
+620 silly tar     },
+620 silly tar     startBlockSize: 512,
+620 silly tar     blockRemain: 0,
+620 silly tar     remain: 0,
+620 silly tar     type: 'File',
+620 silly tar     meta: false,
+620 silly tar     ignore: false,
+620 silly tar     path: '.idea/iconv-lite.iml',
+620 silly tar     mode: 438,
+620 silly tar     uid: undefined,
+620 silly tar     gid: undefined,
+620 silly tar     uname: '',
+620 silly tar     gname: '',
+620 silly tar     size: 458,
+620 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+620 silly tar     atime: undefined,
+620 silly tar     ctime: undefined,
+620 silly tar     linkpath: undefined,
+620 silly tar     dev: undefined,
+620 silly tar     ino: undefined,
+620 silly tar     nlink: undefined,
+620 silly tar     invalid: false,
+620 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/iconv-lite.iml',
+620 silly tar     unsupported: false,
+620 silly tar     Symbol(shapeMode): false,
+620 silly tar     Symbol(kCapture): false,
+620 silly tar     Symbol(flowing): false,
+620 silly tar     Symbol(paused): true,
+620 silly tar     Symbol(pipes): [ [Gt] ],
+620 silly tar     Symbol(buffer): [],
+620 silly tar     Symbol(objectMode): false,
+620 silly tar     Symbol(encoding): null,
+620 silly tar     Symbol(async): false,
+620 silly tar     Symbol(decoder): null,
+620 silly tar     Symbol(EOF): true,
+620 silly tar     Symbol(emittedEnd): true,
+620 silly tar     Symbol(emittingEnd): false,
+620 silly tar     Symbol(closed): false,
+620 silly tar     Symbol(emittedError): null,
+620 silly tar     Symbol(bufferLength): 0,
+620 silly tar     Symbol(destroyed): false,
+620 silly tar     Symbol(signal): undefined,
+620 silly tar     Symbol(aborted): false,
+620 silly tar     Symbol(dataListeners): 0,
+620 silly tar     Symbol(discarded): false
+620 silly tar   },
+620 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite',
+620 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+620 silly tar }
+621 http fetch GET 200 https://registry.npmjs.org/punycode/-/punycode-2.3.1.tgz 38ms (cache miss)
+622 http fetch GET 200 https://registry.npmjs.org/querystringify/-/querystringify-2.2.0.tgz 39ms (cache miss)
+623 http fetch GET 200 https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz 39ms (cache miss)
+624 http fetch GET 200 https://registry.npmjs.org/universalify/-/universalify-0.2.0.tgz 38ms (cache miss)
+625 http fetch GET 200 https://registry.npmjs.org/url-parse/-/url-parse-1.5.10.tgz 39ms (cache miss)
+626 http fetch GET 200 https://registry.npmjs.org/tr46/-/tr46-3.0.0.tgz 40ms (cache miss)
+627 http fetch GET 200 https://registry.npmjs.org/xmlchars/-/xmlchars-2.2.0.tgz 42ms (cache miss)
+628 http fetch GET 200 https://registry.npmjs.org/psl/-/psl-1.15.0.tgz 49ms (cache miss)
+629 http fetch GET 200 https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz 87ms (cache miss)
+630 http fetch GET 200 https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz 86ms (cache miss)
+631 http fetch GET 200 https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz 87ms (cache miss)
+632 http fetch GET 200 https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz 109ms (cache miss)
+633 http fetch GET 200 https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz 112ms (cache miss)
+634 http fetch GET 200 https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz 123ms (cache miss)
+635 http fetch GET 200 https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz 148ms (cache miss)
+636 http fetch GET 200 https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz 153ms (cache miss)
+637 http fetch GET 200 https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz 155ms (cache miss)
+638 http fetch GET 200 https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz 162ms (cache miss)
+639 http fetch GET 200 https://registry.npmjs.org/estraverse/-/estraverse-5.3.0.tgz 164ms (cache miss)
+640 http fetch GET 200 https://registry.npmjs.org/es-set-tostringtag/-/es-set-tostringtag-2.1.0.tgz 164ms (cache miss)
+641 http fetch GET 200 https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz 166ms (cache miss)
+642 http fetch GET 200 https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.2.tgz 167ms (cache miss)
+643 http fetch GET 200 https://registry.npmjs.org/requires-port/-/requires-port-1.0.0.tgz 170ms (cache miss)
+644 http fetch GET 200 https://registry.npmjs.org/hasown/-/hasown-2.0.4.tgz 169ms (cache miss)
+645 http fetch GET 200 https://registry.npmjs.org/ms/-/ms-2.1.3.tgz 172ms (cache miss)
+646 http fetch GET 200 https://registry.npmjs.org/combined-stream/-/combined-stream-1.0.8.tgz 172ms (cache miss)
+647 http fetch GET 200 https://registry.npmjs.org/delayed-stream/-/delayed-stream-1.0.0.tgz 172ms (cache miss)
+648 http fetch GET 200 https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-2.0.0.tgz 172ms (cache miss)
+649 http fetch GET 200 https://registry.npmjs.org/esutils/-/esutils-2.0.3.tgz 174ms (cache miss)
+650 http fetch GET 200 https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-4.0.0.tgz 173ms (cache miss)
+651 http fetch GET 200 https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-4.0.0.tgz 173ms (cache miss)
+652 warn deprecated whatwg-encoding@2.0.0: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+653 http fetch GET 200 https://registry.npmjs.org/symbol-tree/-/symbol-tree-3.2.4.tgz 173ms (cache miss)
+654 http fetch GET 200 https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-3.0.0.tgz 174ms (cache miss)
+655 http fetch GET 200 https://registry.npmjs.org/abab/-/abab-2.0.6.tgz 172ms (cache miss)
+656 http fetch GET 200 https://registry.npmjs.org/escodegen/-/escodegen-2.1.0.tgz 174ms (cache miss)
+657 http fetch GET 200 https://registry.npmjs.org/is-potential-custom-element-name/-/is-potential-custom-element-name-1.0.1.tgz 174ms (cache miss)
+658 warn deprecated abab@2.0.6: Use your platform's native atob() and btoa() methods instead
+659 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles'
+660 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles'] {
+660 silly tar   errno: -2,
+660 silly tar   code: 'ENOENT',
+660 silly tar   syscall: 'lstat',
+660 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles',
+660 silly tar   entry: Fs {
+660 silly tar     _events: [Object: null prototype] { end: [Function (anonymous)] },
+660 silly tar     _eventsCount: 1,
+660 silly tar     _maxListeners: undefined,
+660 silly tar     writable: false,
+660 silly tar     readable: true,
+660 silly tar     extended: undefined,
+660 silly tar     globalExtended: undefined,
+660 silly tar     header: As {
+660 silly tar       cksumValid: true,
+660 silly tar       needPax: false,
+660 silly tar       nullBlock: false,
+660 silly tar       block: undefined,
+660 silly tar       path: 'package/.idea/codeStyles/codeStyleConfig.xml',
+660 silly tar       mode: 420,
+660 silly tar       uid: undefined,
+660 silly tar       gid: undefined,
+660 silly tar       size: 142,
+660 silly tar       cksum: 7280,
+660 silly tar       linkpath: '',
+660 silly tar       uname: '',
+660 silly tar       gname: '',
+660 silly tar       devmaj: 0,
+660 silly tar       devmin: 0,
+660 silly tar       atime: undefined,
+660 silly tar       ctime: undefined,
+660 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+660 silly tar       charset: undefined,
+660 silly tar       comment: undefined
+660 silly tar     },
+660 silly tar     startBlockSize: 512,
+660 silly tar     blockRemain: 0,
+660 silly tar     remain: 0,
+660 silly tar     type: 'File',
+660 silly tar     meta: false,
+660 silly tar     ignore: false,
+660 silly tar     path: '.idea/codeStyles/codeStyleConfig.xml',
+660 silly tar     mode: 438,
+660 silly tar     uid: undefined,
+660 silly tar     gid: undefined,
+660 silly tar     uname: '',
+660 silly tar     gname: '',
+660 silly tar     size: 142,
+660 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+660 silly tar     atime: undefined,
+660 silly tar     ctime: undefined,
+660 silly tar     linkpath: undefined,
+660 silly tar     dev: undefined,
+660 silly tar     ino: undefined,
+660 silly tar     nlink: undefined,
+660 silly tar     invalid: false,
+660 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles/codeStyleConfig.xml',
+660 silly tar     unsupported: false,
+660 silly tar     Symbol(shapeMode): false,
+660 silly tar     Symbol(kCapture): false,
+660 silly tar     Symbol(flowing): false,
+660 silly tar     Symbol(paused): true,
+660 silly tar     Symbol(pipes): [],
+660 silly tar     Symbol(buffer): [
+660 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 50 72 6f 6a 65 63 74 43 6f 64 65 53 74 79 6c 65 43 6f 6e 66 69 67 75 72 61 74 69 6f 6e 22 3e 0a 20 ... 92 more bytes>
+660 silly tar     ],
+660 silly tar     Symbol(objectMode): false,
+660 silly tar     Symbol(encoding): null,
+660 silly tar     Symbol(async): false,
+660 silly tar     Symbol(decoder): null,
+660 silly tar     Symbol(EOF): true,
+660 silly tar     Symbol(emittedEnd): false,
+660 silly tar     Symbol(emittingEnd): false,
+660 silly tar     Symbol(closed): false,
+660 silly tar     Symbol(emittedError): null,
+660 silly tar     Symbol(bufferLength): 142,
+660 silly tar     Symbol(destroyed): false,
+660 silly tar     Symbol(signal): undefined,
+660 silly tar     Symbol(aborted): false,
+660 silly tar     Symbol(dataListeners): 0,
+660 silly tar     Symbol(discarded): false
+660 silly tar   },
+660 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite',
+660 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+660 silly tar }
+661 http fetch GET 200 https://registry.npmjs.org/data-urls/-/data-urls-3.0.2.tgz 188ms (cache miss)
+662 http fetch GET 200 https://registry.npmjs.org/domexception/-/domexception-4.0.0.tgz 188ms (cache miss)
+663 http fetch GET 200 https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-5.0.1.tgz 189ms (cache miss)
+664 http fetch GET 200 https://registry.npmjs.org/cssom/-/cssom-0.5.0.tgz 189ms (cache miss)
+665 http fetch GET 200 https://registry.npmjs.org/webidl-conversions/-/webidl-conversions-7.0.0.tgz 190ms (cache miss)
+666 http fetch GET 200 https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-3.0.0.tgz 189ms (cache miss)
+667 http fetch GET 200 https://registry.npmjs.org/acorn-globals/-/acorn-globals-7.0.1.tgz 189ms (cache miss)
+668 http fetch GET 200 https://registry.npmjs.org/saxes/-/saxes-6.0.0.tgz 190ms (cache miss)
+669 http fetch GET 200 https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-5.0.0.tgz 190ms (cache miss)
+670 http fetch GET 200 https://registry.npmjs.org/@tootallnate/once/-/once-2.0.1.tgz 194ms (cache miss)
+671 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/modules.xml'
+672 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/modules.xml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/modules.xml'] {
+672 silly tar   errno: -1,
+672 silly tar   code: 'EPERM',
+672 silly tar   syscall: 'open',
+672 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/modules.xml',
+672 silly tar   entry: Fs {
+672 silly tar     _events: [Object: null prototype] {},
+672 silly tar     _eventsCount: 0,
+672 silly tar     _maxListeners: undefined,
+672 silly tar     writable: false,
+672 silly tar     readable: false,
+672 silly tar     extended: undefined,
+672 silly tar     globalExtended: undefined,
+672 silly tar     header: As {
+672 silly tar       cksumValid: true,
+672 silly tar       needPax: false,
+672 silly tar       nullBlock: false,
+672 silly tar       block: undefined,
+672 silly tar       path: 'package/.idea/modules.xml',
+672 silly tar       mode: 420,
+672 silly tar       uid: undefined,
+672 silly tar       gid: undefined,
+672 silly tar       size: 272,
+672 silly tar       cksum: 5398,
+672 silly tar       linkpath: '',
+672 silly tar       uname: '',
+672 silly tar       gname: '',
+672 silly tar       devmaj: 0,
+672 silly tar       devmin: 0,
+672 silly tar       atime: undefined,
+672 silly tar       ctime: undefined,
+672 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+672 silly tar       charset: undefined,
+672 silly tar       comment: undefined
+672 silly tar     },
+672 silly tar     startBlockSize: 512,
+672 silly tar     blockRemain: 0,
+672 silly tar     remain: 0,
+672 silly tar     type: 'File',
+672 silly tar     meta: false,
+672 silly tar     ignore: false,
+672 silly tar     path: '.idea/modules.xml',
+672 silly tar     mode: 438,
+672 silly tar     uid: undefined,
+672 silly tar     gid: undefined,
+672 silly tar     uname: '',
+672 silly tar     gname: '',
+672 silly tar     size: 272,
+672 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+672 silly tar     atime: undefined,
+672 silly tar     ctime: undefined,
+672 silly tar     linkpath: undefined,
+672 silly tar     dev: undefined,
+672 silly tar     ino: undefined,
+672 silly tar     nlink: undefined,
+672 silly tar     invalid: false,
+672 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/modules.xml',
+672 silly tar     unsupported: false,
+672 silly tar     Symbol(shapeMode): false,
+672 silly tar     Symbol(kCapture): false,
+672 silly tar     Symbol(flowing): false,
+672 silly tar     Symbol(paused): true,
+672 silly tar     Symbol(pipes): [ [Gt] ],
+672 silly tar     Symbol(buffer): [],
+672 silly tar     Symbol(objectMode): false,
+672 silly tar     Symbol(encoding): null,
+672 silly tar     Symbol(async): false,
+672 silly tar     Symbol(decoder): null,
+672 silly tar     Symbol(EOF): true,
+672 silly tar     Symbol(emittedEnd): true,
+672 silly tar     Symbol(emittingEnd): false,
+672 silly tar     Symbol(closed): false,
+672 silly tar     Symbol(emittedError): null,
+672 silly tar     Symbol(bufferLength): 0,
+672 silly tar     Symbol(destroyed): false,
+672 silly tar     Symbol(signal): undefined,
+672 silly tar     Symbol(aborted): false,
+672 silly tar     Symbol(dataListeners): 0,
+672 silly tar     Symbol(discarded): false
+672 silly tar   },
+672 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite',
+672 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+672 silly tar }
+673 http fetch GET 200 https://registry.npmjs.org/acorn-walk/-/acorn-walk-8.3.5.tgz 216ms (cache miss)
+674 http fetch GET 200 https://registry.npmjs.org/has-tostringtag/-/has-tostringtag-1.0.2.tgz 217ms (cache miss)
+675 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/inspectionProfiles'
+676 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/inspectionProfiles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/inspectionProfiles'] {
+676 silly tar   errno: -2,
+676 silly tar   code: 'ENOENT',
+676 silly tar   syscall: 'lstat',
+676 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/inspectionProfiles',
+676 silly tar   entry: Fs {
+676 silly tar     _events: [Object: null prototype] { end: [Function (anonymous)] },
+676 silly tar     _eventsCount: 1,
+676 silly tar     _maxListeners: undefined,
+676 silly tar     writable: false,
+676 silly tar     readable: true,
+676 silly tar     extended: undefined,
+676 silly tar     globalExtended: undefined,
+676 silly tar     header: As {
+676 silly tar       cksumValid: true,
+676 silly tar       needPax: false,
+676 silly tar       nullBlock: false,
+676 silly tar       block: undefined,
+676 silly tar       path: 'package/.idea/inspectionProfiles/Project_Default.xml',
+676 silly tar       mode: 420,
+676 silly tar       uid: undefined,
+676 silly tar       gid: undefined,
+676 silly tar       size: 251,
+676 silly tar       cksum: 8142,
+676 silly tar       linkpath: '',
+676 silly tar       uname: '',
+676 silly tar       gname: '',
+676 silly tar       devmaj: 0,
+676 silly tar       devmin: 0,
+676 silly tar       atime: undefined,
+676 silly tar       ctime: undefined,
+676 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+676 silly tar       charset: undefined,
+676 silly tar       comment: undefined
+676 silly tar     },
+676 silly tar     startBlockSize: 512,
+676 silly tar     blockRemain: 0,
+676 silly tar     remain: 0,
+676 silly tar     type: 'File',
+676 silly tar     meta: false,
+676 silly tar     ignore: false,
+676 silly tar     path: '.idea/inspectionProfiles/Project_Default.xml',
+676 silly tar     mode: 438,
+676 silly tar     uid: undefined,
+676 silly tar     gid: undefined,
+676 silly tar     uname: '',
+676 silly tar     gname: '',
+676 silly tar     size: 251,
+676 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+676 silly tar     atime: undefined,
+676 silly tar     ctime: undefined,
+676 silly tar     linkpath: undefined,
+676 silly tar     dev: undefined,
+676 silly tar     ino: undefined,
+676 silly tar     nlink: undefined,
+676 silly tar     invalid: false,
+676 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/inspectionProfiles/Project_Default.xml',
+676 silly tar     unsupported: false,
+676 silly tar     Symbol(shapeMode): false,
+676 silly tar     Symbol(kCapture): false,
+676 silly tar     Symbol(flowing): false,
+676 silly tar     Symbol(paused): true,
+676 silly tar     Symbol(pipes): [],
+676 silly tar     Symbol(buffer): [
+676 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 49 6e 73 70 65 63 74 69 6f 6e 50 72 6f 6a 65 63 74 50 72 6f 66 69 6c 65 4d 61 6e 61 67 65 72 22 3e ... 201 more bytes>
+676 silly tar     ],
+676 silly tar     Symbol(objectMode): false,
+676 silly tar     Symbol(encoding): null,
+676 silly tar     Symbol(async): false,
+676 silly tar     Symbol(decoder): null,
+676 silly tar     Symbol(EOF): true,
+676 silly tar     Symbol(emittedEnd): false,
+676 silly tar     Symbol(emittingEnd): false,
+676 silly tar     Symbol(closed): false,
+676 silly tar     Symbol(emittedError): null,
+676 silly tar     Symbol(bufferLength): 251,
+676 silly tar     Symbol(destroyed): false,
+676 silly tar     Symbol(signal): undefined,
+676 silly tar     Symbol(aborted): false,
+676 silly tar     Symbol(dataListeners): 0,
+676 silly tar     Symbol(discarded): false
+676 silly tar   },
+676 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite',
+676 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+676 silly tar }
+677 http fetch GET 200 https://registry.npmjs.org/esprima/-/esprima-4.0.1.tgz 219ms (cache miss)
+678 warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles'
+679 silly tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles' [Error: ENOENT: no such file or directory, lstat '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles'] {
+679 silly tar   errno: -2,
+679 silly tar   code: 'ENOENT',
+679 silly tar   syscall: 'lstat',
+679 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles',
+679 silly tar   entry: Fs {
+679 silly tar     _events: [Object: null prototype] { end: [Function (anonymous)] },
+679 silly tar     _eventsCount: 1,
+679 silly tar     _maxListeners: undefined,
+679 silly tar     writable: false,
+679 silly tar     readable: true,
+679 silly tar     extended: undefined,
+679 silly tar     globalExtended: undefined,
+679 silly tar     header: As {
+679 silly tar       cksumValid: true,
+679 silly tar       needPax: false,
+679 silly tar       nullBlock: false,
+679 silly tar       block: undefined,
+679 silly tar       path: 'package/.idea/codeStyles/Project.xml',
+679 silly tar       mode: 420,
+679 silly tar       uid: undefined,
+679 silly tar       gid: undefined,
+679 silly tar       size: 2141,
+679 silly tar       cksum: 6473,
+679 silly tar       linkpath: '',
+679 silly tar       uname: '',
+679 silly tar       gname: '',
+679 silly tar       devmaj: 0,
+679 silly tar       devmin: 0,
+679 silly tar       atime: undefined,
+679 silly tar       ctime: undefined,
+679 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+679 silly tar       charset: undefined,
+679 silly tar       comment: undefined
+679 silly tar     },
+679 silly tar     startBlockSize: 2560,
+679 silly tar     blockRemain: 0,
+679 silly tar     remain: 0,
+679 silly tar     type: 'File',
+679 silly tar     meta: false,
+679 silly tar     ignore: false,
+679 silly tar     path: '.idea/codeStyles/Project.xml',
+679 silly tar     mode: 438,
+679 silly tar     uid: undefined,
+679 silly tar     gid: undefined,
+679 silly tar     uname: '',
+679 silly tar     gname: '',
+679 silly tar     size: 2141,
+679 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+679 silly tar     atime: undefined,
+679 silly tar     ctime: undefined,
+679 silly tar     linkpath: undefined,
+679 silly tar     dev: undefined,
+679 silly tar     ino: undefined,
+679 silly tar     nlink: undefined,
+679 silly tar     invalid: false,
+679 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/codeStyles/Project.xml',
+679 silly tar     unsupported: false,
+679 silly tar     Symbol(shapeMode): false,
+679 silly tar     Symbol(kCapture): false,
+679 silly tar     Symbol(flowing): false,
+679 silly tar     Symbol(paused): true,
+679 silly tar     Symbol(pipes): [],
+679 silly tar     Symbol(buffer): [
+679 silly tar       <Buffer 3c 63 6f 6d 70 6f 6e 65 6e 74 20 6e 61 6d 65 3d 22 50 72 6f 6a 65 63 74 43 6f 64 65 53 74 79 6c 65 43 6f 6e 66 69 67 75 72 61 74 69 6f 6e 22 3e 0a 20 ... 975 more bytes>,
+679 silly tar       <Buffer 6f 6e 20 6e 61 6d 65 3d 22 53 50 41 43 45 53 5f 57 49 54 48 49 4e 5f 4f 42 4a 45 43 54 5f 4c 49 54 45 52 41 4c 5f 42 52 41 43 45 53 22 20 76 61 6c 75 ... 1066 more bytes>
+679 silly tar     ],
+679 silly tar     Symbol(objectMode): false,
+679 silly tar     Symbol(encoding): null,
+679 silly tar     Symbol(async): false,
+679 silly tar     Symbol(decoder): null,
+679 silly tar     Symbol(EOF): true,
+679 silly tar     Symbol(emittedEnd): false,
+679 silly tar     Symbol(emittingEnd): false,
+679 silly tar     Symbol(closed): false,
+679 silly tar     Symbol(emittedError): null,
+679 silly tar     Symbol(bufferLength): 2141,
+679 silly tar     Symbol(destroyed): false,
+679 silly tar     Symbol(signal): undefined,
+679 silly tar     Symbol(aborted): false,
+679 silly tar     Symbol(dataListeners): 0,
+679 silly tar     Symbol(discarded): false
+679 silly tar   },
+679 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite',
+679 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+679 silly tar }
+680 warn deprecated domexception@4.0.0: Use your platform's native DOMException instead
+681 http fetch GET 200 https://registry.npmjs.org/esbuild/-/esbuild-0.15.6.tgz 219ms (cache miss)
+682 warn tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/vcs.xml'
+683 silly tar TAR_ENTRY_ERROR EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/vcs.xml' [Error: EPERM: operation not permitted, open '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/vcs.xml'] {
+683 silly tar   errno: -1,
+683 silly tar   code: 'EPERM',
+683 silly tar   syscall: 'open',
+683 silly tar   path: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/vcs.xml',
+683 silly tar   entry: Fs {
+683 silly tar     _events: [Object: null prototype] {},
+683 silly tar     _eventsCount: 0,
+683 silly tar     _maxListeners: undefined,
+683 silly tar     writable: false,
+683 silly tar     readable: false,
+683 silly tar     extended: undefined,
+683 silly tar     globalExtended: undefined,
+683 silly tar     header: As {
+683 silly tar       cksumValid: true,
+683 silly tar       needPax: false,
+683 silly tar       nullBlock: false,
+683 silly tar       block: undefined,
+683 silly tar       path: 'package/.idea/vcs.xml',
+683 silly tar       mode: 420,
+683 silly tar       uid: undefined,
+683 silly tar       gid: undefined,
+683 silly tar       size: 180,
+683 silly tar       cksum: 4975,
+683 silly tar       linkpath: '',
+683 silly tar       uname: '',
+683 silly tar       gname: '',
+683 silly tar       devmaj: 0,
+683 silly tar       devmin: 0,
+683 silly tar       atime: undefined,
+683 silly tar       ctime: undefined,
+683 silly tar       mtime: 1985-10-26T08:15:00.000Z,
+683 silly tar       charset: undefined,
+683 silly tar       comment: undefined
+683 silly tar     },
+683 silly tar     startBlockSize: 512,
+683 silly tar     blockRemain: 0,
+683 silly tar     remain: 0,
+683 silly tar     type: 'File',
+683 silly tar     meta: false,
+683 silly tar     ignore: false,
+683 silly tar     path: '.idea/vcs.xml',
+683 silly tar     mode: 438,
+683 silly tar     uid: undefined,
+683 silly tar     gid: undefined,
+683 silly tar     uname: '',
+683 silly tar     gname: '',
+683 silly tar     size: 180,
+683 silly tar     mtime: 1985-10-26T08:15:00.000Z,
+683 silly tar     atime: undefined,
+683 silly tar     ctime: undefined,
+683 silly tar     linkpath: undefined,
+683 silly tar     dev: undefined,
+683 silly tar     ino: undefined,
+683 silly tar     nlink: undefined,
+683 silly tar     invalid: false,
+683 silly tar     absolute: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite/.idea/vcs.xml',
+683 silly tar     unsupported: false,
+683 silly tar     Symbol(shapeMode): false,
+683 silly tar     Symbol(kCapture): false,
+683 silly tar     Symbol(flowing): false,
+683 silly tar     Symbol(paused): true,
+683 silly tar     Symbol(pipes): [ [Gt] ],
+683 silly tar     Symbol(buffer): [],
+683 silly tar     Symbol(objectMode): false,
+683 silly tar     Symbol(encoding): null,
+683 silly tar     Symbol(async): false,
+683 silly tar     Symbol(decoder): null,
+683 silly tar     Symbol(EOF): true,
+683 silly tar     Symbol(emittedEnd): true,
+683 silly tar     Symbol(emittingEnd): false,
+683 silly tar     Symbol(closed): false,
+683 silly tar     Symbol(emittedError): null,
+683 silly tar     Symbol(bufferLength): 0,
+683 silly tar     Symbol(destroyed): false,
+683 silly tar     Symbol(signal): undefined,
+683 silly tar     Symbol(aborted): false,
+683 silly tar     Symbol(dataListeners): 0,
+683 silly tar     Symbol(discarded): false
+683 silly tar   },
+683 silly tar   cwd: '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/iconv-lite',
+683 silly tar   tarCode: 'TAR_ENTRY_ERROR'
+683 silly tar }
+684 http fetch GET 200 https://registry.npmjs.org/debug/-/debug-4.4.3.tgz 224ms (cache miss)
+685 http fetch GET 200 https://registry.npmjs.org/nwsapi/-/nwsapi-2.2.28.tgz 222ms (cache miss)
+686 http fetch GET 200 https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz 225ms (cache miss)
+687 http fetch GET 200 https://registry.npmjs.org/tough-cookie/-/tough-cookie-4.1.4.tgz 223ms (cache miss)
+688 http fetch GET 200 https://registry.npmjs.org/agent-base/-/agent-base-6.0.2.tgz 226ms (cache miss)
+689 http fetch GET 200 https://registry.npmjs.org/form-data/-/form-data-4.0.6.tgz 224ms (cache miss)
+690 http fetch GET 200 https://registry.npmjs.org/asynckit/-/asynckit-0.4.0.tgz 226ms (cache miss)
+691 http fetch GET 200 https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz 228ms (cache miss)
+692 http fetch GET 200 https://registry.npmjs.org/decimal.js/-/decimal.js-10.6.0.tgz 227ms (cache miss)
+693 http fetch GET 200 https://registry.npmjs.org/whatwg-url/-/whatwg-url-11.0.0.tgz 259ms (cache miss)
+694 http fetch GET 200 https://registry.npmjs.org/cssom/-/cssom-0.3.8.tgz 258ms (cache miss)
+695 http fetch GET 200 https://registry.npmjs.org/ws/-/ws-8.23.1.tgz 265ms (cache miss)
+696 http fetch GET 200 https://registry.npmjs.org/acorn/-/acorn-8.19.0.tgz 271ms (cache miss)
+697 http fetch GET 200 https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz 276ms (cache miss)
+698 http fetch GET 200 https://registry.npmjs.org/parse5/-/parse5-7.3.0.tgz 329ms (cache miss)
+699 http fetch GET 200 https://registry.npmjs.org/cssstyle/-/cssstyle-2.3.0.tgz 329ms (cache miss)
+700 http fetch GET 200 https://registry.npmjs.org/entities/-/entities-6.0.1.tgz 336ms (cache miss)
+701 http fetch GET 200 https://registry.npmjs.org/esbuild-darwin-arm64/-/esbuild-darwin-arm64-0.15.6.tgz 341ms (cache miss)
+702 http fetch GET 200 https://registry.npmjs.org/jsdom/-/jsdom-20.0.3.tgz 425ms (cache miss)
+703 info run esbuild@0.15.6 postinstall node_modules/esbuild node install.js
+704 info run esbuild@0.15.6 postinstall { code: 0, signal: null }
+705 silly ADD node_modules/tr46
+706 silly ADD node_modules/safer-buffer
+707 silly ADD node_modules/iconv-lite
+708 silly ADD node_modules/requires-port
+709 silly ADD node_modules/querystringify
+710 silly ADD node_modules/url-parse
+711 silly ADD node_modules/universalify
+712 silly ADD node_modules/punycode
+713 silly ADD node_modules/psl
+714 silly ADD node_modules/xmlchars
+715 silly ADD node_modules/entities
+716 silly ADD node_modules/mime-db
+717 silly ADD node_modules/ms
+718 silly ADD node_modules/debug
+719 silly ADD node_modules/agent-base
+720 silly ADD node_modules/@tootallnate/once
+721 silly ADD node_modules/dunder-proto
+722 silly ADD node_modules/math-intrinsics
+723 silly ADD node_modules/has-symbols
+724 silly ADD node_modules/gopd
+725 silly ADD node_modules/get-proto
+726 silly ADD node_modules/function-bind
+727 silly ADD node_modules/es-object-atoms
+728 silly ADD node_modules/es-define-property
+729 silly ADD node_modules/call-bind-apply-helpers
+730 silly ADD node_modules/has-tostringtag
+731 silly ADD node_modules/get-intrinsic
+732 silly ADD node_modules/es-errors
+733 silly ADD node_modules/delayed-stream
+734 silly ADD node_modules/mime-types
+735 silly ADD node_modules/hasown
+736 silly ADD node_modules/es-set-tostringtag
+737 silly ADD node_modules/combined-stream
+738 silly ADD node_modules/asynckit
+739 silly ADD node_modules/source-map
+740 silly ADD node_modules/esutils
+741 silly ADD node_modules/estraverse
+742 silly ADD node_modules/esprima
+743 silly ADD node_modules/acorn-walk
+744 silly ADD node_modules/xml-name-validator
+745 silly ADD node_modules/ws
+746 silly ADD node_modules/whatwg-url
+747 silly ADD node_modules/whatwg-mimetype
+748 silly ADD node_modules/whatwg-encoding
+749 silly ADD node_modules/webidl-conversions
+750 silly ADD node_modules/w3c-xmlserializer
+751 silly ADD node_modules/tough-cookie
+752 silly ADD node_modules/symbol-tree
+753 silly ADD node_modules/saxes
+754 silly ADD node_modules/parse5
+755 silly ADD node_modules/nwsapi
+756 silly ADD node_modules/is-potential-custom-element-name
+757 silly ADD node_modules/https-proxy-agent
+758 silly ADD node_modules/http-proxy-agent
+759 silly ADD node_modules/html-encoding-sniffer
+760 silly ADD node_modules/form-data
+761 silly ADD node_modules/escodegen
+762 silly ADD node_modules/domexception
+763 silly ADD node_modules/decimal.js
+764 silly ADD node_modules/data-urls
+765 silly ADD node_modules/cssstyle
+766 silly ADD node_modules/cssstyle/node_modules/cssom
+767 silly ADD node_modules/cssom
+768 silly ADD node_modules/acorn-globals
+769 silly ADD node_modules/acorn
+770 silly ADD node_modules/abab
+771 silly ADD node_modules/esbuild-darwin-arm64
+772 silly ADD node_modules/jsdom
+773 silly ADD node_modules/esbuild
+774 warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+774 warn install-scripts   esbuild@0.15.6 (postinstall: node install.js)
+774 warn install-scripts
+774 warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+775 verbose cwd /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo
+776 verbose os Darwin 27.0.0
+777 verbose node v26.13.1
+778 verbose npm  v11.20.0
+779 notice
+779 notice New major version of npm available! 11.20.0 -> 12.2.3
+779 notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+779 notice To update run: npm install -g npm@12.2.3
+779 notice  { force: true, Symbol(proc-log.meta): true }
+780 verbose exit 0
+781 info ok

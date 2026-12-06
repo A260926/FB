@@ -1,0 +1,8 @@
+{
+  "q": "case_15c907da",
+  "repo": "Splidejs/splide",
+  "status": "passed",
+  "observations": [
+    "mount 2 slides, go(1), destroy"
+  ]
+}

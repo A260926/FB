@@ -1,0 +1,22 @@
+'Log files:
+/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.npm-cache/_logs/2026-12-06T19_52_53_360Z-debug-0.log
+
+# npm resolution error report
+
+While resolving: ts-jest@28.0.8
+Found: jest@29.0.1
+node_modules/jest
+  dev jest@"^29.0.1" from the root project
+
+Could not resolve dependency:
+peer jest@"^28.0.0" from ts-jest@28.0.8
+node_modules/ts-jest
+  dev ts-jest@"next" from the root project
+
+Conflicting peer dependency: jest@28.1.3
+node_modules/jest
+  peer jest@"^28.0.0" from ts-jest@28.0.8
+  node_modules/ts-jest
+    dev ts-jest@"next" from the root project
+
+Fix the upstream dependency conflict, or retry this command with --force or --legacy-peer-deps to accept an incorrect (and potentially broken) dependency resolution.

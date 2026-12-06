@@ -17,3 +17,4 @@ export { Pagination } from './Pagination/Pagination';
 export { Sync }       from './Sync/Sync';
 export { Wheel }      from './Wheel/Wheel';
 export { Live }       from './Live/Live';
+export { Identity }   from './Identity/Identity';

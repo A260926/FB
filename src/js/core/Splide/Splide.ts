@@ -50,6 +50,17 @@ export class Splide {
   readonly state: StateObject = State( CREATED );
 
   /**
+   * The mount generation.
+   *
+   * Every `mount()` call increments this value. Animation callbacks captured
+   * by a previous generation (for example a transition finishing after a
+   * breakpoint-driven destroy / remount) must not touch the new instance.
+   *
+   * @since 4.1.5
+   */
+  generation = 0;
+
+  /**
    * An array with SyncTarget objects for splide instances to sync with.
    */
   readonly splides: SyncTarget[] = [];
@@ -112,6 +123,7 @@ export class Splide {
     const { state, Components } = this;
     assert( state.is( [ CREATED, DESTROYED ] ), 'Already mounted!' );
 
+    this.generation += 1;
     state.set( CREATED );
 
     this._C = Components;

@@ -1,0 +1,383 @@
+0 verbose cli /opt/homebrew/Cellar/node/26.13.1_4/bin/node /opt/homebrew/bin/npm
+1 info using npm@11.20.0
+2 info using node@v26.13.1
+3 silly config load:file:/opt/homebrew/lib/node_modules/npm/npmrc
+4 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npmrc
+5 silly config load:file:/Users/solo/.npmrc
+6 silly config load:file:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/etc/npmrc
+7 verbose title npm install jsdom@24.1.3
+8 verbose argv "install" "--prefix" "/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools" "jsdom@24.1.3" "--no-audit" "--no-fund" "--cache" "/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npm-cache"
+9 verbose logfile logs-max:10 dir:/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npm-cache/_logs/2026-12-06T20_17_32_701Z-
+10 verbose logfile /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/.npm-cache/_logs/2026-12-06T20_17_32_701Z-debug-0.log
+11 silly logfile done cleaning log files
+12 silly packumentCache heap:4395630592 maxSize:1098907648 maxEntrySize:549453824
+13 silly idealTree buildDeps
+14 silly fetch manifest jsdom@24.1.3
+15 silly packumentCache full:https://registry.npmjs.org/jsdom cache-miss
+16 http fetch GET 200 https://registry.npmjs.org/jsdom 211ms (cache revalidated)
+17 silly packumentCache full:https://registry.npmjs.org/jsdom set size:1105705 disposed:false
+18 silly placeDep ROOT jsdom@24.1.3 REPLACE for: runtime-baseline-tools@1.0.0 want: 24.1.3
+19 silly fetch manifest cssstyle@^4.0.1
+20 silly packumentCache full:https://registry.npmjs.org/cssstyle cache-miss
+21 silly fetch manifest data-urls@^5.0.0
+22 silly packumentCache full:https://registry.npmjs.org/data-urls cache-miss
+23 silly fetch manifest whatwg-url@^14.0.0
+24 silly packumentCache full:https://registry.npmjs.org/whatwg-url cache-miss
+25 silly fetch manifest rrweb-cssom@^0.7.1
+26 silly packumentCache full:https://registry.npmjs.org/rrweb-cssom cache-miss
+27 silly fetch manifest whatwg-encoding@^3.1.1
+28 silly packumentCache full:https://registry.npmjs.org/whatwg-encoding cache-miss
+29 silly fetch manifest whatwg-mimetype@^4.0.0
+30 silly packumentCache full:https://registry.npmjs.org/whatwg-mimetype cache-miss
+31 silly fetch manifest http-proxy-agent@^7.0.2
+32 silly packumentCache full:https://registry.npmjs.org/http-proxy-agent cache-miss
+33 silly fetch manifest https-proxy-agent@^7.0.5
+34 silly packumentCache full:https://registry.npmjs.org/https-proxy-agent cache-miss
+35 silly fetch manifest w3c-xmlserializer@^5.0.0
+36 silly packumentCache full:https://registry.npmjs.org/w3c-xmlserializer cache-miss
+37 http fetch GET 200 https://registry.npmjs.org/data-urls 68ms (cache revalidated)
+38 silly packumentCache full:https://registry.npmjs.org/data-urls set size:39855 disposed:false
+39 silly fetch manifest webidl-conversions@^7.0.0
+40 silly packumentCache full:https://registry.npmjs.org/webidl-conversions cache-miss
+41 http fetch GET 200 https://registry.npmjs.org/https-proxy-agent 69ms (cache revalidated)
+42 silly packumentCache full:https://registry.npmjs.org/https-proxy-agent set size:83792 disposed:false
+43 silly fetch manifest xml-name-validator@^5.0.0
+44 silly packumentCache full:https://registry.npmjs.org/xml-name-validator cache-miss
+45 http fetch GET 200 https://registry.npmjs.org/http-proxy-agent 70ms (cache revalidated)
+46 silly packumentCache full:https://registry.npmjs.org/http-proxy-agent set size:57253 disposed:false
+47 silly fetch manifest html-encoding-sniffer@^4.0.0
+48 silly packumentCache full:https://registry.npmjs.org/html-encoding-sniffer cache-miss
+49 http fetch GET 200 https://registry.npmjs.org/whatwg-url 70ms (cache revalidated)
+50 silly packumentCache full:https://registry.npmjs.org/whatwg-url set size:188793 disposed:false
+51 http fetch GET 200 https://registry.npmjs.org/cssstyle 71ms (cache revalidated)
+52 silly packumentCache full:https://registry.npmjs.org/cssstyle set size:165320 disposed:false
+53 http fetch GET 200 https://registry.npmjs.org/whatwg-mimetype 74ms (cache revalidated)
+54 silly packumentCache full:https://registry.npmjs.org/whatwg-mimetype set size:28179 disposed:false
+55 http fetch GET 200 https://registry.npmjs.org/whatwg-encoding 74ms (cache revalidated)
+56 silly packumentCache full:https://registry.npmjs.org/whatwg-encoding set size:25704 disposed:false
+57 http fetch GET 200 https://registry.npmjs.org/w3c-xmlserializer 75ms (cache revalidated)
+58 silly packumentCache full:https://registry.npmjs.org/w3c-xmlserializer set size:38739 disposed:false
+59 http fetch GET 200 https://registry.npmjs.org/xml-name-validator 24ms (cache revalidated)
+60 silly packumentCache full:https://registry.npmjs.org/xml-name-validator set size:11085 disposed:false
+61 http fetch GET 200 https://registry.npmjs.org/html-encoding-sniffer 23ms (cache revalidated)
+62 silly packumentCache full:https://registry.npmjs.org/html-encoding-sniffer set size:26275 disposed:false
+63 http fetch GET 200 https://registry.npmjs.org/webidl-conversions 24ms (cache revalidated)
+64 silly packumentCache full:https://registry.npmjs.org/webidl-conversions set size:46073 disposed:false
+65 http fetch GET 200 https://registry.npmjs.org/rrweb-cssom 118ms (cache miss)
+66 silly packumentCache full:https://registry.npmjs.org/rrweb-cssom set size:undefined disposed:false
+67 silly placeDep ROOT cssstyle@4.6.0 OK for: jsdom@24.1.3 want: ^4.0.1
+68 silly placeDep ROOT data-urls@5.0.0 OK for: jsdom@24.1.3 want: ^5.0.0
+69 silly placeDep ROOT html-encoding-sniffer@4.0.0 OK for: jsdom@24.1.3 want: ^4.0.0
+70 silly placeDep ROOT http-proxy-agent@7.0.2 OK for: jsdom@24.1.3 want: ^7.0.2
+71 silly placeDep ROOT https-proxy-agent@7.0.6 OK for: jsdom@24.1.3 want: ^7.0.5
+72 silly placeDep ROOT rrweb-cssom@0.7.1 OK for: jsdom@24.1.3 want: ^0.7.1
+73 silly placeDep ROOT w3c-xmlserializer@5.0.0 OK for: jsdom@24.1.3 want: ^5.0.0
+74 silly placeDep ROOT webidl-conversions@7.0.0 OK for: jsdom@24.1.3 want: ^7.0.0
+75 silly placeDep ROOT whatwg-encoding@3.1.1 OK for: jsdom@24.1.3 want: ^3.1.1
+76 silly placeDep ROOT whatwg-mimetype@4.0.0 OK for: jsdom@24.1.3 want: ^4.0.0
+77 silly placeDep ROOT whatwg-url@14.2.0 OK for: jsdom@24.1.3 want: ^14.0.0
+78 silly placeDep ROOT xml-name-validator@5.0.0 OK for: jsdom@24.1.3 want: ^5.0.0
+79 silly fetch manifest rrweb-cssom@^0.8.0
+80 silly packumentCache full:https://registry.npmjs.org/rrweb-cssom cache-miss
+81 silly fetch manifest @asamuzakjp/css-color@^3.2.0
+82 silly packumentCache full:https://registry.npmjs.org/@asamuzakjp%2fcss-color cache-miss
+83 silly fetch manifest debug@^4.3.4
+84 silly packumentCache full:https://registry.npmjs.org/debug cache-miss
+85 silly fetch manifest agent-base@^7.1.0
+86 silly packumentCache full:https://registry.npmjs.org/agent-base cache-miss
+87 silly fetch manifest debug@4
+88 silly packumentCache full:https://registry.npmjs.org/debug cache-miss
+89 silly fetch manifest agent-base@^7.1.2
+90 silly packumentCache full:https://registry.npmjs.org/agent-base cache-miss
+91 silly fetch manifest iconv-lite@0.6.3
+92 silly packumentCache full:https://registry.npmjs.org/iconv-lite cache-miss
+93 silly fetch manifest tr46@^5.1.0
+94 silly packumentCache full:https://registry.npmjs.org/tr46 cache-miss
+95 http cache https://registry.npmjs.org/rrweb-cssom 5ms (cache hit)
+96 silly packumentCache full:https://registry.npmjs.org/rrweb-cssom set size:10104 disposed:false
+97 http fetch GET 200 https://registry.npmjs.org/debug 20ms (cache revalidated)
+98 silly packumentCache full:https://registry.npmjs.org/debug set size:195840 disposed:false
+99 http fetch GET 200 https://registry.npmjs.org/agent-base 21ms (cache revalidated)
+100 silly packumentCache full:https://registry.npmjs.org/agent-base set size:72085 disposed:false
+101 http fetch GET 200 https://registry.npmjs.org/agent-base 22ms (cache revalidated)
+102 silly packumentCache full:https://registry.npmjs.org/agent-base set size:72085 disposed:false
+103 silly packumentCache full:https://registry.npmjs.org/agent-base dispose
+104 http fetch GET 200 https://registry.npmjs.org/debug 23ms (cache revalidated)
+105 silly packumentCache full:https://registry.npmjs.org/debug set size:195840 disposed:false
+106 silly packumentCache full:https://registry.npmjs.org/debug dispose
+107 http fetch GET 200 https://registry.npmjs.org/iconv-lite 26ms (cache revalidated)
+108 silly packumentCache full:https://registry.npmjs.org/iconv-lite set size:137820 disposed:false
+109 http fetch GET 200 https://registry.npmjs.org/tr46 30ms (cache revalidated)
+110 silly packumentCache full:https://registry.npmjs.org/tr46 set size:49976 disposed:false
+111 http fetch GET 200 https://registry.npmjs.org/@asamuzakjp%2fcss-color 34ms (cache miss)
+112 silly packumentCache full:https://registry.npmjs.org/@asamuzakjp%2fcss-color set size:undefined disposed:false
+113 silly placeDep ROOT @asamuzakjp/css-color@3.2.0 OK for: cssstyle@4.6.0 want: ^3.2.0
+114 silly placeDep node_modules/cssstyle rrweb-cssom@0.8.0 OK for: cssstyle@4.6.0 want: ^0.8.0
+115 silly fetch manifest lru-cache@^10.4.3
+116 silly packumentCache full:https://registry.npmjs.org/lru-cache cache-miss
+117 silly fetch manifest @csstools/css-calc@^2.1.3
+118 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-calc cache-miss
+119 silly fetch manifest @csstools/css-tokenizer@^3.0.3
+120 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-tokenizer cache-miss
+121 silly fetch manifest @csstools/css-color-parser@^3.0.9
+122 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-color-parser cache-miss
+123 silly fetch manifest @csstools/css-parser-algorithms@^3.0.4
+124 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-parser-algorithms cache-miss
+125 http fetch GET 200 https://registry.npmjs.org/@csstools%2fcss-color-parser 28ms (cache miss)
+126 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-color-parser set size:undefined disposed:false
+127 http fetch GET 200 https://registry.npmjs.org/@csstools%2fcss-calc 30ms (cache miss)
+128 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-calc set size:undefined disposed:false
+129 http fetch GET 200 https://registry.npmjs.org/lru-cache 33ms (cache miss)
+130 silly packumentCache full:https://registry.npmjs.org/lru-cache set size:undefined disposed:false
+131 http fetch GET 200 https://registry.npmjs.org/@csstools%2fcss-parser-algorithms 37ms (cache miss)
+132 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-parser-algorithms set size:undefined disposed:false
+133 http fetch GET 200 https://registry.npmjs.org/@csstools%2fcss-tokenizer 45ms (cache miss)
+134 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcss-tokenizer set size:undefined disposed:false
+135 silly placeDep ROOT @csstools/css-calc@2.1.4 OK for: @asamuzakjp/css-color@3.2.0 want: ^2.1.3
+136 silly placeDep ROOT @csstools/css-tokenizer@3.0.4 OK for: @csstools/css-calc@2.1.4 want: ^3.0.4
+137 silly placeDep ROOT @csstools/css-parser-algorithms@3.0.5 OK for: @csstools/css-calc@2.1.4 want: ^3.0.5
+138 silly placeDep ROOT @csstools/css-color-parser@3.1.0 OK for: @asamuzakjp/css-color@3.2.0 want: ^3.0.9
+139 silly placeDep ROOT lru-cache@10.4.3 OK for: @asamuzakjp/css-color@3.2.0 want: ^10.4.3
+140 silly fetch manifest @csstools/color-helpers@^5.1.0
+141 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcolor-helpers cache-miss
+142 http fetch GET 200 https://registry.npmjs.org/@csstools%2fcolor-helpers 32ms (cache miss)
+143 silly packumentCache full:https://registry.npmjs.org/@csstools%2fcolor-helpers set size:undefined disposed:false
+144 silly placeDep ROOT @csstools/color-helpers@5.1.0 OK for: @csstools/css-color-parser@3.1.0 want: ^5.1.0
+145 silly placeDep ROOT agent-base@7.1.4 OK for: http-proxy-agent@7.0.2 want: ^7.1.0
+146 silly placeDep ROOT debug@4.4.3 OK for: http-proxy-agent@7.0.2 want: ^4.3.4
+147 silly fetch manifest ms@^2.1.3
+148 silly packumentCache full:https://registry.npmjs.org/ms cache-miss
+149 http fetch GET 200 https://registry.npmjs.org/ms 33ms (cache revalidated)
+150 silly packumentCache full:https://registry.npmjs.org/ms set size:92208 disposed:false
+151 silly placeDep ROOT ms@2.1.3 OK for: debug@4.4.3 want: ^2.1.3
+152 silly placeDep ROOT iconv-lite@0.6.3 OK for: whatwg-encoding@3.1.1 want: 0.6.3
+153 silly fetch manifest safer-buffer@>= 2.1.2 < 3.0.0
+154 silly packumentCache full:https://registry.npmjs.org/safer-buffer cache-miss
+155 http fetch GET 200 https://registry.npmjs.org/safer-buffer 20ms (cache revalidated)
+156 silly packumentCache full:https://registry.npmjs.org/safer-buffer set size:18521 disposed:false
+157 silly placeDep ROOT safer-buffer@2.1.2 OK for: iconv-lite@0.6.3 want: >= 2.1.2 < 3.0.0
+158 silly placeDep ROOT tr46@5.1.1 OK for: whatwg-url@14.2.0 want: ^5.1.0
+159 silly reify mark retired [
+159 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/@tootallnate/once'
+159 silly reify ]
+160 silly reify mark retired [
+160 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/abab'
+160 silly reify ]
+161 silly reify mark retired [
+161 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/acorn',
+161 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/acorn'
+161 silly reify ]
+162 silly reify mark retired [
+162 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/acorn-globals'
+162 silly reify ]
+163 silly reify mark retired [
+163 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/acorn-walk'
+163 silly reify ]
+164 silly reify mark retired [
+164 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/agent-base'
+164 silly reify ]
+165 silly reify mark retired [
+165 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/cssom'
+165 silly reify ]
+166 silly reify mark retired [
+166 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/cssstyle'
+166 silly reify ]
+167 silly reify mark retired [
+167 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/data-urls'
+167 silly reify ]
+168 silly reify mark retired [
+168 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/domexception'
+168 silly reify ]
+169 silly reify mark retired [
+169 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/escodegen',
+169 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/escodegen',
+169 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/esgenerate'
+169 silly reify ]
+170 silly reify mark retired [
+170 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/esprima',
+170 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/esparse',
+170 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/esvalidate'
+170 silly reify ]
+171 silly reify mark retired [
+171 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/estraverse'
+171 silly reify ]
+172 silly reify mark retired [
+172 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/esutils'
+172 silly reify ]
+173 silly reify mark retired [
+173 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/html-encoding-sniffer'
+173 silly reify ]
+174 silly reify mark retired [
+174 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/http-proxy-agent'
+174 silly reify ]
+175 silly reify mark retired [
+175 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/https-proxy-agent'
+175 silly reify ]
+176 silly reify mark retired [
+176 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/jsdom'
+176 silly reify ]
+177 silly reify mark retired [
+177 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/source-map'
+177 silly reify ]
+178 silly reify mark retired [
+178 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/tr46'
+178 silly reify ]
+179 silly reify mark retired [
+179 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/w3c-xmlserializer'
+179 silly reify ]
+180 silly reify mark retired [
+180 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/whatwg-encoding'
+180 silly reify ]
+181 silly reify mark retired [
+181 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/whatwg-mimetype'
+181 silly reify ]
+182 silly reify mark retired [
+182 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/whatwg-url'
+182 silly reify ]
+183 silly reify mark retired [
+183 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/xml-name-validator'
+183 silly reify ]
+184 silly reify moves {
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/@tootallnate/once': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/@tootallnate/.once-RkE1nM2J',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/abab': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.abab-sVRQ8xh4',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/acorn': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.acorn-tPFZT6tf',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/acorn': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/.acorn-Oceiev05',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/acorn-globals': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.acorn-globals-xKQ6CurJ',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/acorn-walk': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.acorn-walk-Thj9Z1lQ',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/agent-base': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.agent-base-BRlJbjyF',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/cssom': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.cssom-iwVYPyon',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/cssstyle': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.cssstyle-PvtuUSKy',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/data-urls': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.data-urls-g29hvXZm',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/domexception': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.domexception-yE15W6Th',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/escodegen': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.escodegen-0oxH0xHw',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/escodegen': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/.escodegen-l404MGgr',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/esgenerate': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/.esgenerate-5NXeNbvn',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/esprima': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.esprima-aeP1Rejt',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/esparse': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/.esparse-uIfOrg37',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/esvalidate': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.bin/.esvalidate-eAQLiWHk',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/estraverse': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.estraverse-geChuT86',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/esutils': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.esutils-wblXfwX5',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/html-encoding-sniffer': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.html-encoding-sniffer-7BJdxJW1',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/http-proxy-agent': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.http-proxy-agent-N65F8el6',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/https-proxy-agent': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.https-proxy-agent-gIDuAIZz',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/jsdom': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.jsdom-kWtK6a3W',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/source-map': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.source-map-SMVFJHwe',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/tr46': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.tr46-tZctsSPU',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/w3c-xmlserializer': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.w3c-xmlserializer-4hWBGuOA',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/whatwg-encoding': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.whatwg-encoding-ViyE3uBS',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/whatwg-mimetype': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.whatwg-mimetype-NY6m55kF',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/whatwg-url': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.whatwg-url-gGRHaRBN',
+184 silly reify   '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/xml-name-validator': '/Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo/.runtime-baseline-tools/node_modules/.xml-name-validator-o2dGkjvE'
+184 silly reify }
+185 http cache lru-cache@https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz 0ms (cache hit)
+186 http cache @csstools/color-helpers@https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz 0ms (cache hit)
+187 http cache @csstools/css-calc@https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz 0ms (cache hit)
+188 http cache @csstools/css-tokenizer@https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz 0ms (cache hit)
+189 http cache rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.7.1.tgz 0ms (cache hit)
+190 http cache @csstools/css-color-parser@https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz 0ms (cache hit)
+191 http cache @asamuzakjp/css-color@https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz 0ms (cache hit)
+192 http cache w3c-xmlserializer@https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz 0ms (cache hit)
+193 http cache whatwg-url@https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz 0ms (cache hit)
+194 http cache whatwg-encoding@https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz 0ms (cache hit)
+195 http cache xml-name-validator@https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz 0ms (cache hit)
+196 http cache @csstools/css-parser-algorithms@https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz 0ms (cache hit)
+197 http cache whatwg-mimetype@https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz 0ms (cache hit)
+198 http cache jsdom@https://registry.npmjs.org/jsdom/-/jsdom-24.1.3.tgz 0ms (cache hit)
+199 http cache https-proxy-agent@https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz 0ms (cache hit)
+200 http cache data-urls@https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz 0ms (cache hit)
+201 http cache cssstyle@https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz 0ms (cache hit)
+202 http cache http-proxy-agent@https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz 0ms (cache hit)
+203 http cache html-encoding-sniffer@https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz 1ms (cache hit)
+204 http cache tr46@https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz 0ms (cache hit)
+205 silly tarball no local data for lru-cache@https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz. Extracting by manifest.
+206 silly tarball no local data for @csstools/color-helpers@https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz. Extracting by manifest.
+207 silly tarball no local data for @csstools/css-calc@https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz. Extracting by manifest.
+208 http cache rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz 0ms (cache hit)
+209 silly tarball no local data for @csstools/css-tokenizer@https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz. Extracting by manifest.
+210 silly tarball no local data for rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.7.1.tgz. Extracting by manifest.
+211 http cache agent-base@https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz 0ms (cache hit)
+212 silly tarball no local data for @csstools/css-color-parser@https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz. Extracting by manifest.
+213 silly tarball no local data for @asamuzakjp/css-color@https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz. Extracting by manifest.
+214 silly tarball no local data for w3c-xmlserializer@https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz. Extracting by manifest.
+215 silly tarball no local data for whatwg-url@https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz. Extracting by manifest.
+216 silly tarball no local data for whatwg-encoding@https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz. Extracting by manifest.
+217 silly tarball no local data for @csstools/css-parser-algorithms@https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz. Extracting by manifest.
+218 silly tarball no local data for whatwg-mimetype@https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz. Extracting by manifest.
+219 silly tarball no local data for jsdom@https://registry.npmjs.org/jsdom/-/jsdom-24.1.3.tgz. Extracting by manifest.
+220 silly tarball no local data for https-proxy-agent@https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz. Extracting by manifest.
+221 silly tarball no local data for data-urls@https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz. Extracting by manifest.
+222 silly tarball no local data for cssstyle@https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz. Extracting by manifest.
+223 silly tarball no local data for http-proxy-agent@https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz. Extracting by manifest.
+224 silly tarball no local data for html-encoding-sniffer@https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz. Extracting by manifest.
+225 silly tarball no local data for tr46@https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz. Extracting by manifest.
+226 silly tarball no local data for xml-name-validator@https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz. Extracting by manifest.
+227 silly tarball no local data for rrweb-cssom@https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz. Extracting by manifest.
+228 silly tarball no local data for agent-base@https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz. Extracting by manifest.
+229 http fetch GET 200 https://registry.npmjs.org/@csstools/css-tokenizer/-/css-tokenizer-3.0.4.tgz 38ms (cache miss)
+230 http fetch GET 200 https://registry.npmjs.org/w3c-xmlserializer/-/w3c-xmlserializer-5.0.0.tgz 41ms (cache miss)
+231 http fetch GET 200 https://registry.npmjs.org/@csstools/color-helpers/-/color-helpers-5.1.0.tgz 43ms (cache miss)
+232 http fetch GET 200 https://registry.npmjs.org/whatwg-url/-/whatwg-url-14.2.0.tgz 42ms (cache miss)
+233 http fetch GET 200 https://registry.npmjs.org/@csstools/css-calc/-/css-calc-2.1.4.tgz 43ms (cache miss)
+234 http fetch GET 200 https://registry.npmjs.org/@csstools/css-color-parser/-/css-color-parser-3.1.0.tgz 70ms (cache miss)
+235 http fetch GET 200 https://registry.npmjs.org/html-encoding-sniffer/-/html-encoding-sniffer-4.0.0.tgz 71ms (cache miss)
+236 http fetch GET 200 https://registry.npmjs.org/xml-name-validator/-/xml-name-validator-5.0.0.tgz 71ms (cache miss)
+237 http fetch GET 200 https://registry.npmjs.org/whatwg-encoding/-/whatwg-encoding-3.1.1.tgz 71ms (cache miss)
+238 warn deprecated whatwg-encoding@3.1.1: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+239 http fetch GET 200 https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-7.0.2.tgz 76ms (cache miss)
+240 http fetch GET 200 https://registry.npmjs.org/data-urls/-/data-urls-5.0.0.tgz 87ms (cache miss)
+241 http fetch GET 200 https://registry.npmjs.org/whatwg-mimetype/-/whatwg-mimetype-4.0.0.tgz 88ms (cache miss)
+242 http fetch GET 200 https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.7.1.tgz 95ms (cache miss)
+243 http fetch GET 200 https://registry.npmjs.org/tr46/-/tr46-5.1.1.tgz 99ms (cache miss)
+244 http fetch GET 200 https://registry.npmjs.org/@csstools/css-parser-algorithms/-/css-parser-algorithms-3.0.5.tgz 100ms (cache miss)
+245 http fetch GET 200 https://registry.npmjs.org/agent-base/-/agent-base-7.1.4.tgz 98ms (cache miss)
+246 http fetch GET 200 https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-7.0.6.tgz 102ms (cache miss)
+247 http fetch GET 200 https://registry.npmjs.org/lru-cache/-/lru-cache-10.4.3.tgz 135ms (cache miss)
+248 http fetch GET 200 https://registry.npmjs.org/rrweb-cssom/-/rrweb-cssom-0.8.0.tgz 134ms (cache miss)
+249 http fetch GET 200 https://registry.npmjs.org/cssstyle/-/cssstyle-4.6.0.tgz 156ms (cache miss)
+250 http fetch GET 200 https://registry.npmjs.org/@asamuzakjp/css-color/-/css-color-3.2.0.tgz 168ms (cache miss)
+251 http fetch GET 200 https://registry.npmjs.org/jsdom/-/jsdom-24.1.3.tgz 323ms (cache miss)
+252 silly ADD node_modules/@csstools/color-helpers
+253 silly ADD node_modules/lru-cache
+254 silly ADD node_modules/@csstools/css-color-parser
+255 silly ADD node_modules/@csstools/css-parser-algorithms
+256 silly ADD node_modules/@csstools/css-tokenizer
+257 silly ADD node_modules/@csstools/css-calc
+258 silly ADD node_modules/@asamuzakjp/css-color
+259 silly ADD node_modules/rrweb-cssom
+260 silly CHANGE node_modules/xml-name-validator
+261 silly CHANGE node_modules/whatwg-url
+262 silly CHANGE node_modules/whatwg-mimetype
+263 silly CHANGE node_modules/whatwg-encoding
+264 silly CHANGE node_modules/w3c-xmlserializer
+265 silly CHANGE node_modules/tr46
+266 silly REMOVE node_modules/source-map
+267 silly CHANGE node_modules/jsdom
+268 silly CHANGE node_modules/https-proxy-agent
+269 silly CHANGE node_modules/http-proxy-agent
+270 silly CHANGE node_modules/html-encoding-sniffer
+271 silly REMOVE node_modules/esutils
+272 silly REMOVE node_modules/estraverse
+273 silly REMOVE node_modules/esprima
+274 silly REMOVE node_modules/escodegen
+275 silly REMOVE node_modules/domexception
+276 silly CHANGE node_modules/data-urls
+277 silly CHANGE node_modules/cssstyle
+278 silly ADD node_modules/cssstyle/node_modules/rrweb-cssom
+279 silly REMOVE node_modules/cssstyle/node_modules/cssom
+280 silly REMOVE node_modules/cssom
+281 silly CHANGE node_modules/agent-base
+282 silly REMOVE node_modules/acorn-walk
+283 silly REMOVE node_modules/acorn-globals
+284 silly REMOVE node_modules/acorn
+285 silly REMOVE node_modules/abab
+286 silly REMOVE node_modules/@tootallnate/once
+287 warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+287 warn install-scripts   esbuild@0.15.6 (postinstall: node install.js)
+287 warn install-scripts
+287 warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+288 verbose cwd /Volumes/UserFBWorkspace/questions/FSF507A4D5D50FU68670/attempts/20261206T192052133628Z/repo
+289 verbose os Darwin 27.0.0
+290 verbose node v26.13.1
+291 verbose npm  v11.20.0
+292 verbose exit 0
+293 info ok

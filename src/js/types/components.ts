@@ -28,5 +28,6 @@ export interface Components {
   Sync: Types.SyncComponent;
   Wheel: Types.WheelComponent;
   Live: Types.LiveComponent;
+  Identity: Types.IdentityComponent;
   Transition: TransitionComponent;
 }
