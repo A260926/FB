@@ -7,11 +7,43 @@ import PluralResolver from './PluralResolver.js';
 import Interpolator from './Interpolator.js';
 import Formatter from './Formatter.js';
 import BackendConnector from './BackendConnector.js';
+import LanguageSwitchSession, {
+  LanguageSwitchCancelledError,
+  LANGUAGE_SWITCH_REASON_SUPERSEDED,
+  LANGUAGE_SWITCH_REASON_DESTROYED,
+  LANGUAGE_SWITCH_REASON_USER_CANCELLED,
+} from './LanguageSwitchSession.js';
 import { get as getDefaults, transformOptions } from './defaults.js';
 import { defer, isString, callbackApiOf, isSafeLanguageCode } from './utils.js';
 import keysFromSelector from './selector.js';
 
 const noop = () => {}
+
+// Resolves whether a language switch may be committed when its load round settled with errors
+// (a namespace or a fallback language failed). The default 'commit' preserves i18next's historical
+// behavior (the errors are reported to the callback while the switch still applies); 'abort' keeps
+// the previous language and the session settles as failed. Per-call options override the instance
+// option, and several boolean spellings are accepted so integrations can name the policy as they
+// like (`allowPartialLoad: false` is equivalent to the abort policy).
+const resolveLanguageChangeFailurePolicy = (options = {}, callOptions = {}) => {
+  const fromBoolean = (value) => (typeof value === 'boolean' ? (value ? 'commit' : 'abort') : undefined);
+  const policy =
+    callOptions.languageChangeFailurePolicy ??
+    callOptions.languageSwitchFailurePolicy ??
+    callOptions.failurePolicy ??
+    callOptions.loadFailurePolicy ??
+    callOptions.policy ??
+    fromBoolean(callOptions.commitOnPartialLoad) ??
+    fromBoolean(callOptions.allowPartialLoad) ??
+    fromBoolean(callOptions.allowPartialLanguageLoad) ??
+    fromBoolean(options.commitOnPartialLoad) ??
+    fromBoolean(options.allowPartialLoad) ??
+    fromBoolean(options.allowPartialLanguageLoad) ??
+    options.languageChangeFailurePolicy ??
+    options.languageSwitchFailurePolicy ??
+    'commit';
+  return policy === 'abort' || policy === 'fail' || policy === false ? 'abort' : 'commit';
+};
 
 // defaults under the given options, with the interpolation options merged one level deep
 const withDefaults = (options) => {
@@ -79,6 +111,13 @@ class I18n extends EventEmitter {
     // with the logger module, until then it logs to the console with the options given here
     this.logger = new Logger(null, this.options);
     this.modules = { external: [] };
+
+    // Cancellable language-switch sessions owned by this instance. A clone has its own registry even
+    // though it shares the parent's backendConnector and store: cancelling one instance's session
+    // never touches another instance's or a clone's waiters on the shared requests.
+    this._languageSwitchSessions = new Set();
+    this._latestLanguageSwitchSession = null;
+    this.destroyed = false;
 
     bindMemberFunctions(this);
 
@@ -437,9 +476,162 @@ class I18n extends EventEmitter {
     }
   }
 
+  // Legacy entry point. Keeps the historical contract: the returned promise resolves with the
+  // bound t function once the load round settles, and the optional callback gets (err, t). The
+  // promise is augmented with the cancellable session handle (`cancel()`, `promise` with the
+  // explicit result, `signal`, and live `cancelled`/`status` getters), so existing callers keep
+  // working while new code can cancel the round through the returned value.
   changeLanguage(lng, callback) {
+    let options = { thenMode: 'legacy' };
+    if (typeof callback === 'function') {
+      options.callback = callback;
+    } else if (callback && typeof callback === 'object') {
+      options = { ...callback, thenMode: 'legacy' };
+    }
+    const session = this._startLanguageSwitch(lng, options);
+    return this._attachLanguageSwitchHandle(session);
+  }
+
+  // Attaches the session surface to the legacy Promise<TFunction> returned by changeLanguage().
+  _attachLanguageSwitchHandle(session) {
+    const handle = session.legacyPromise;
+    handle.session = session;
+    handle.promise = session.promise;
+    handle.signal = session.signal;
+    handle.cancel = (reason) => session.cancel(reason);
+    [
+      'id',
+      'status',
+      'active',
+      'settled',
+      'done',
+      'cancelled',
+      'committed',
+      'failed',
+      'lng',
+      'requestedLng',
+      'result',
+      'errors',
+      'reason',
+    ].forEach((key) => {
+      Object.defineProperty(handle, key, {
+        get: () => session[key],
+        configurable: true,
+        enumerable: true,
+      });
+    });
+    return handle;
+  }
+
+  // Starts a cancellable language-switch session. Unlike changeLanguage(), `await session` (and
+  // `await session.promise`) resolves with an explicit result:
+  //   { status: 'committed', committed: true, lng, t }
+  //   { status: 'cancelled', cancelled: true, reason, lng }
+  //   { status: 'failed', failed: true, errors, lng }   (only when the failure policy aborts)
+  // Options: `{ signal?: AbortSignal, callback?: (err, t) => void, ...policy overrides }`.
+  changeLanguageSession(lng, options = {}) {
+    const opts = typeof options === 'function' ? { callback: options } : { ...(options || {}) };
+    return this._startLanguageSwitch(lng, { ...opts, thenMode: 'result' });
+  }
+
+  // Aliases for the session API, so integrations can name the concept however they prefer.
+  createLanguageSwitchSession(lng, options) {
+    return this.changeLanguageSession(lng, options);
+  }
+
+  createLanguageChangeSession(lng, options) {
+    return this.changeLanguageSession(lng, options);
+  }
+
+  languageChangeSession(lng, options) {
+    return this.changeLanguageSession(lng, options);
+  }
+
+  changeLanguageWithSession(lng, options) {
+    return this.changeLanguageSession(lng, options);
+  }
+
+  startLanguageSwitch(lng, options) {
+    return this.changeLanguageSession(lng, options);
+  }
+
+  // Cancels a session: a session object returned by changeLanguage*(), its numeric id, or a
+  // result-like `{ session }`. Without a target the newest pending session of this instance is
+  // cancelled. The underlying shared backend requests keep running and their resources are cached.
+  cancelLanguageSwitch(target, reason = LANGUAGE_SWITCH_REASON_USER_CANCELLED) {
+    const session = this._resolveLanguageSwitchTarget(target);
+    if (session && this._languageSwitchSessions.has(session)) return session.cancel(reason);
+    return undefined;
+  }
+
+  // Backward-friendly alias.
+  cancelLanguageChange(target, reason) {
+    return this.cancelLanguageSwitch(target, reason);
+  }
+
+  _resolveLanguageSwitchTarget(target) {
+    if (target instanceof LanguageSwitchSession) return target;
+    if (target && typeof target === 'object' && target.session instanceof LanguageSwitchSession) {
+      return target.session;
+    }
+    if (typeof target === 'number' || (isString(target) && /^\d+$/.test(target))) {
+      return [...this._languageSwitchSessions].find((s) => s.id === Number(target));
+    }
+    if (isString(target)) {
+      // a language code: the newest session targeting it, else the newest session overall
+      const sessions = [...this._languageSwitchSessions];
+      return (
+        [...sessions].reverse().find((s) => s.requestedLng === target || s.lng === target) ||
+        this._latestLanguageSwitchSession
+      );
+    }
+    return this._latestLanguageSwitchSession;
+  }
+
+  // Tears the instance down: every pending session gets an explicit cancelled result (reason
+  // 'destroyed'), all instance listeners are removed and late load callbacks become no-ops for
+  // committing/emitting. The shared backendConnector and its in-flight, merged requests are left
+  // untouched so clones and other instances keep their waiters.
+  destroy() {
+    if (this.destroyed) return this;
+    this.destroyed = true;
+    this._languageSwitchSessions.forEach((session) => {
+      if (session.status === 'pending') session.cancel(LANGUAGE_SWITCH_REASON_DESTROYED);
+    });
+    this._languageSwitchSessions.clear();
+    this._latestLanguageSwitchSession = null;
+    this.emit('destroyed');
+    this.removeAllListeners();
+    return this;
+  }
+
+  _registerLanguageSwitchSession(session) {
+    this._languageSwitchSessions.add(session);
+    // A newer switch supersedes the previous round: its caller gets an explicit cancellation
+    // result and the old round can no longer commit or emit languageChanged. The loads themselves
+    // are shared at the connector level and are not aborted.
+    const previous = this._latestLanguageSwitchSession;
+    if (
+      previous &&
+      previous !== session &&
+      previous.status === 'pending' &&
+      this.options.cancelPreviousLanguageSwitch !== false
+    ) {
+      previous.cancel(LANGUAGE_SWITCH_REASON_SUPERSEDED);
+    }
+    this._latestLanguageSwitchSession = session;
+  }
+
+  _startLanguageSwitch(lng, options = {}) {
+    const session = new LanguageSwitchSession({ requestedLng: lng, options, thenMode: options.thenMode });
+    this._registerLanguageSwitchSession(session);
+
+    const userCallback = typeof options.callback === 'function' ? options.callback : undefined;
+    const failurePolicy = resolveLanguageChangeFailurePolicy(this.options, options);
+
+    // Keep the historical marker used by react-i18next's precheck and by init's race guard; it is
+    // the raw requested code, exactly as changeLanguage() set it before.
     this.isLanguageChangingTo = lng;
-    const deferred = defer();
     this.emit('languageChanging', lng);
 
     const setLngProps = (l) => {
@@ -450,21 +642,54 @@ class I18n extends EventEmitter {
       this.setResolvedLanguage(l);
     };
 
-    const done = (err, l) => {
-      if (l) {
-        if (this.isLanguageChangingTo === lng) {
-          setLngProps(l);
-          this.translator.changeLanguage(l);
-          this.isLanguageChangingTo = undefined;
-          this.emit('languageChanged', l);
-          this.logger.log('languageChanged', l);
+    // Called once when the connector round for this switch settled (all its lng|ns namespaces
+    // answered, successfully or not). This is where the atomic commit decision happens: before
+    // this point `this.language`/`this.languages`/the translator still describe the previous
+    // committed language, so a page translation round can never mix two current languages.
+    const finishRound = (err, l) => {
+      if (session.roundSettled) return;
+      session.roundSettled = true;
+
+      const boundT = (...args) => this.t(...args);
+      const isHead = this._latestLanguageSwitchSession === session;
+      const loadHadErrors = Array.isArray(err) ? err.length > 0 : Boolean(err);
+      const mayCommit = Boolean(l) && !session.cancelled && !this.destroyed && isHead;
+
+      if (mayCommit && loadHadErrors && failurePolicy === 'abort') {
+        // Configuration says a partially failed fallback/namespace load is not committable: keep
+        // the previous language and report the round as failed with the connector errors.
+        session.markFailed(err);
+        if (isHead) this.isLanguageChangingTo = undefined;
+        this.emit('languageChangeFailed', l, err);
+      } else if (mayCommit) {
+        // Atomic commit: language props, translator and the event switch together, after every
+        // resource this round waited for is in the store.
+        setLngProps(l);
+        this.translator.changeLanguage(l);
+        if (isHead) this.isLanguageChangingTo = undefined;
+        session.markCommitted(l, boundT);
+        this.emit('languageChanged', l);
+        this.logger.log('languageChanged', l);
+      } else if (session.status === 'pending') {
+        // Cancelled by a newer session / explicit cancel / destroy, or no language resolved.
+        if (this.destroyed) {
+          session.cancel(LANGUAGE_SWITCH_REASON_DESTROYED);
+        } else if (!l) {
+          session.markCompleted(boundT);
+        } else {
+          session.cancel(new LanguageSwitchCancelledError(LANGUAGE_SWITCH_REASON_SUPERSEDED));
         }
-      } else {
+      }
+
+      if (isHead && session.status !== 'committed') {
         this.isLanguageChangingTo = undefined;
       }
 
-      deferred.resolve((...args) => this.t(...args));
-      if (callback) callback(err, (...args) => this.t(...args));
+      // Legacy settlement: the promise returned by changeLanguage() and its callback always run
+      // when the load round settles, as before; cancellation only changes the commit decision and
+      // the rich session result.
+      session.resolveLegacyT(boundT);
+      if (userCallback) userCallback(err, boundT);
     };
 
     const setLng = lngs => {
@@ -485,6 +710,7 @@ class I18n extends EventEmitter {
       if (supportedLngs && isRefusedLanguageCode(this, l)) l = this.services.languageUtils.getBestMatchFromCodes([]);
 
       if (l) {
+        session.setTargetLng(l);
         if (!this.language) {
           setLngProps(l);
         }
@@ -494,7 +720,7 @@ class I18n extends EventEmitter {
       }
 
       this.loadResources(l, err => {
-        done(err, l);
+        finishRound(err, l);
       });
     };
 
@@ -511,7 +737,7 @@ class I18n extends EventEmitter {
       setLng(lng);
     }
 
-    return deferred;
+    return session;
   }
 
   // `fixedOpts` (optional 4th arg) carries options that are tied to the

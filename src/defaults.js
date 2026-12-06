@@ -29,6 +29,17 @@ export const get = () => ({
   enableSelector: false,
 
   partialBundledLanguages: false, // allow bundling certain languages that are not remotely fetched
+  // What a language switch does when its load round settled with errors (a namespace or a fallback
+  // language failed). 'commit' (default, historical behavior): the switch is applied once the round
+  // settles and the errors are passed to the callback. 'abort': the previous language stays current
+  // and the switch session settles as 'failed' (see changeLanguageSession()). Per-call options and
+  // the boolean spellings allowPartialLoad / allowPartialLanguageLoad / commitOnPartialLoad override
+  // this.
+  languageChangeFailurePolicy: 'commit', // | 'commit' | 'abort'
+  // Starting a new changeLanguage()/changeLanguageSession() cancels the previous still-pending
+  // session: its caller gets an explicit cancelled result and the stale round can neither commit nor
+  // emit languageChanged for its language. The shared backend requests are never aborted.
+  cancelPreviousLanguageSwitch: true,
   saveMissing: false, // enable to send missing values
   updateMissing: false, // enable to update default values if different from translated value (only useful on initial development, or when keeping code as source of truth)
   saveMissingTo: 'fallback', // 'current' || 'all'

@@ -41,6 +41,18 @@ class EventEmitter {
     });
   }
 
+  // Node-style teardown: without an event every listener is removed; with one, only that event's.
+  removeAllListeners(event) {
+    if (event === undefined) {
+      this.observers = {};
+    } else {
+      (typeof event === 'string' ? event.split(' ') : [event]).forEach((e) => {
+        delete this.observers[e];
+      });
+    }
+    return this;
+  }
+
   once(event, listener) {
     const wrapper = (...args) => {
       // removed first, so a listener that emits the same event again or throws still runs once

@@ -31,6 +31,10 @@ export type ExistsFunction<
   TInterpolationMap extends object = $Dictionary,
 > = i18nextMod.ExistsFunction<TKeys, TInterpolationMap>;
 export type CloneOptions = i18nextMod.CloneOptions;
+export type LanguageSwitchSessionOptions = i18nextMod.LanguageSwitchSessionOptions;
+export type LanguageSwitchResult = i18nextMod.LanguageSwitchResult;
+export type LanguageChangePromise = i18nextMod.LanguageChangePromise;
+export { LanguageSwitchSession, LanguageSwitchCancelledError } from './index.js';
 
 export type * from './typescript/options.js';
 export type * from './typescript/t.js';
@@ -51,6 +55,15 @@ export const loadResources: i18n['loadResources'];
 export const reloadResources: i18n['reloadResources'];
 export const use: i18n['use'];
 export const changeLanguage: i18n['changeLanguage'];
+export const changeLanguageSession: i18n['changeLanguageSession'];
+export const createLanguageSwitchSession: i18n['createLanguageSwitchSession'];
+export const createLanguageChangeSession: i18n['createLanguageChangeSession'];
+export const languageChangeSession: i18n['languageChangeSession'];
+export const changeLanguageWithSession: i18n['changeLanguageWithSession'];
+export const startLanguageSwitch: i18n['startLanguageSwitch'];
+export const cancelLanguageSwitch: i18n['cancelLanguageSwitch'];
+export const cancelLanguageChange: i18n['cancelLanguageChange'];
+export const destroy: i18n['destroy'];
 export const getFixedT: i18n['getFixedT'];
 export const t: i18n['t'];
 export const exists: i18n['exists'];

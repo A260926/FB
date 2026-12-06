@@ -303,6 +303,126 @@ export interface CloneOptions extends InitOptions {
   forkResourceStore?: boolean;
 }
 
+/**
+ * Options for a single cancellable language-switch session (`i18n.changeLanguageSession`).
+ * The policy fields override the matching `InitOptions` for this round only.
+ */
+export interface LanguageSwitchSessionOptions {
+  /** An AbortSignal; aborting it cancels the session with an explicit cancelled result. */
+  signal?: AbortSignal;
+  /** Called when the load round settles, with the connector errors (if any) and the bound t. */
+  callback?: Callback;
+  languageChangeFailurePolicy?: 'commit' | 'abort';
+  languageSwitchFailurePolicy?: 'commit' | 'abort';
+  failurePolicy?: 'commit' | 'abort' | 'fail';
+  policy?: 'commit' | 'abort' | 'fail';
+  commitOnPartialLoad?: boolean;
+  allowPartialLoad?: boolean;
+  allowPartialLanguageLoad?: boolean;
+}
+
+/**
+ * The explicit outcome of a language-switch session. The session promise always resolves to one of
+ * these (cancellation is a result, not a rejection); the boolean discriminants cover the common
+ * `result.cancelled` / `result.committed` / `result.failed` checks.
+ */
+export interface LanguageSwitchResult {
+  session: LanguageSwitchSession;
+  id: number;
+  status: 'pending' | 'committed' | 'cancelled' | 'failed' | 'completed';
+  ok: boolean;
+  cancelled: boolean;
+  canceled: boolean;
+  committed: boolean;
+  failed: boolean;
+  pending: boolean;
+  /** The resolved code the round committed (or attempted). */
+  lng?: string;
+  /** The code originally passed to changeLanguage* (may be undefined for detector-driven calls). */
+  requestedLng?: string;
+  /** Cancellation reason (string code, Error or AbortSignal.reason). */
+  reason?: unknown;
+  /** The connector error array when the abort policy rejected a partially failed round. */
+  errors?: unknown;
+  /** The bound t function on a committed result. */
+  t?: TFunction;
+}
+
+/**
+ * Error carried as `LanguageSwitchResult.reason` (and thrown by callers that prefer rejection) when
+ * a session is cancelled. The session promise itself resolves with a `cancelled` result.
+ */
+export declare class LanguageSwitchCancelledError extends Error {
+  name: 'LanguageSwitchCancelledError';
+  code: 'LANGUAGE_SWITCH_CANCELLED';
+  cancelled: true;
+  reason?: unknown;
+  constructor(reason?: unknown);
+}
+
+/**
+ * A cancellable language-switch session returned by `i18n.changeLanguageSession()` (and exposed as
+ * the `session`/handle of the legacy `changeLanguage()` promise). Cancelling it only withdraws the
+ * session's claim to commit: shared backend requests keep running, their resources are cached and
+ * other sessions / clones are unaffected.
+ */
+export declare class LanguageSwitchSession implements PromiseLike<LanguageSwitchResult> {
+  readonly id: number;
+  readonly requestedLng?: string;
+  lng?: string;
+  readonly options: LanguageSwitchSessionOptions;
+  status: LanguageSwitchResult['status'];
+  readonly cancelled: boolean;
+  readonly committed: boolean;
+  readonly failed: boolean;
+  readonly settled: boolean;
+  readonly active: boolean;
+  readonly done: boolean;
+  readonly reason?: unknown;
+  readonly errors?: unknown;
+  readonly result?: LanguageSwitchResult;
+  /** The session's own AbortController signal (aborted by cancel()). */
+  readonly signal: AbortSignal;
+  /** Resolves with the explicit {@link LanguageSwitchResult} for every terminal state. */
+  readonly promise: Promise<LanguageSwitchResult>;
+  /** The legacy promise used by `changeLanguage()`, resolving with the bound t function. */
+  readonly legacyPromise: Promise<TFunction>;
+  /** Cancels the session. Idempotent; returns the terminal result. */
+  cancel(reason?: unknown): LanguageSwitchResult;
+  then<TResult1 = LanguageSwitchResult, TResult2 = never>(
+    onfulfilled?:
+      ((value: LanguageSwitchResult) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+    onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null | undefined,
+  ): Promise<TResult1 | TResult2>;
+  catch<TResult = never>(
+    onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | null | undefined,
+  ): Promise<LanguageSwitchResult | TResult>;
+  finally(onfinally?: (() => void) | null | undefined): Promise<LanguageSwitchResult>;
+}
+
+/**
+ * The legacy `changeLanguage()` return: a `Promise<TFunction>` augmented with the session handle so
+ * the round can be cancelled through the returned value while the historical await/callback contract
+ * is unchanged.
+ */
+export type LanguageChangePromise = Promise<TFunction> & {
+  session: LanguageSwitchSession;
+  promise: Promise<LanguageSwitchResult>;
+  signal: AbortSignal;
+  cancel(reason?: unknown): LanguageSwitchResult;
+  id: number;
+  status: LanguageSwitchResult['status'];
+  cancelled: boolean;
+  committed: boolean;
+  failed: boolean;
+  settled: boolean;
+  lng?: string;
+  requestedLng?: string;
+  result?: LanguageSwitchResult;
+  errors?: unknown;
+  reason?: unknown;
+};
+
 export interface CustomInstanceExtensions {}
 
 // Used just here to exclude `DefaultNamespace` which can be both string or array from `FlatNamespace`
@@ -416,8 +536,86 @@ export interface i18n extends CustomInstanceExtensions {
   /**
    * Changes the language. The callback will be called as soon translations were loaded or an error occurs while loading.
    * HINT: For easy testing - setting lng to 'cimode' will set t function to always return the key.
+   *
+   * The returned promise resolves with the bound `t` (historical contract) and is augmented with the
+   * cancellable session handle (`cancel()`, `promise` with the explicit result, `signal`). For the
+   * rich result object directly use {@link changeLanguageSession}.
    */
-  changeLanguage(lng?: string, callback?: Callback): Promise<TFunction>;
+  changeLanguage(lng?: string, callback?: Callback): LanguageChangePromise;
+
+  /**
+   * Starts a cancellable language-switch session. `await` the returned session (or its `promise`)
+   * for an explicit result: `committed`, `cancelled` (superseded by a newer switch, aborted via
+   * `signal` or `cancel()`, or destroyed) or `failed` (a partially failed load round when the
+   * `languageChangeFailurePolicy: 'abort'` configuration refuses the commit).
+   *
+   * A newer session cancels the previous pending one by default (`cancelPreviousLanguageSwitch`).
+   * Cancelling never aborts the shared backend requests: equal `lng|ns` loads stay merged and late
+   * resources are still cached under their language, but a cancelled session never changes the
+   * current language or emits `languageChanged` for its language.
+   */
+  changeLanguageSession(
+    lng?: string,
+    options?: LanguageSwitchSessionOptions,
+  ): LanguageSwitchSession;
+
+  /** Alias of {@link changeLanguageSession}. */
+  createLanguageSwitchSession(
+    lng?: string,
+    options?: LanguageSwitchSessionOptions,
+  ): LanguageSwitchSession;
+
+  /** Alias of {@link changeLanguageSession}. */
+  createLanguageChangeSession(
+    lng?: string,
+    options?: LanguageSwitchSessionOptions,
+  ): LanguageSwitchSession;
+
+  /** Alias of {@link changeLanguageSession}. */
+  languageChangeSession(
+    lng?: string,
+    options?: LanguageSwitchSessionOptions,
+  ): LanguageSwitchSession;
+
+  /** Alias of {@link changeLanguageSession}. */
+  changeLanguageWithSession(
+    lng?: string,
+    options?: LanguageSwitchSessionOptions,
+  ): LanguageSwitchSession;
+
+  /** Alias of {@link changeLanguageSession}. */
+  startLanguageSwitch(lng?: string, options?: LanguageSwitchSessionOptions): LanguageSwitchSession;
+
+  /**
+   * Cancels a language-switch session: a session object, its numeric id, a language code (the
+   * newest session targeting it) or a `{ session }` result. Without a target the newest pending
+   * session of this instance is cancelled. Returns the terminal result, or `undefined` when no
+   * matching session exists.
+   */
+  cancelLanguageSwitch(
+    target?: LanguageSwitchSession | LanguageSwitchResult | number | string | null,
+    reason?: unknown,
+  ): LanguageSwitchResult | undefined;
+
+  /** Backward-friendly alias of {@link cancelLanguageSwitch}. */
+  cancelLanguageChange(
+    target?: LanguageSwitchSession | LanguageSwitchResult | number | string | null,
+    reason?: unknown,
+  ): LanguageSwitchResult | undefined;
+
+  /**
+   * Tears the instance down: all pending switch sessions settle as `cancelled` with reason
+   * `'destroyed'`, all event listeners are removed and late load callbacks no longer commit or emit.
+   * The shared backend connector and its in-flight merged requests are left intact for clones and
+   * other instances sharing the services. Idempotent.
+   */
+  destroy(): this;
+
+  /**
+   * Removes event listeners. Without an event every listener is removed; with an event only that
+   * event's listeners are removed.
+   */
+  removeAllListeners(event?: string): this;
 
   /**
    * Is set to the current detected or set language.
@@ -561,6 +759,15 @@ export interface i18n extends CustomInstanceExtensions {
    * Gets fired when changeLanguage got called.
    */
   on(event: 'languageChanged', callback: (lng: string) => void): this;
+
+  /**
+   * Gets fired when a language-switch round settled with load errors and the configured
+   * `languageChangeFailurePolicy: 'abort'` refused to commit it (the current language is unchanged).
+   */
+  on(
+    event: 'languageChangeFailed',
+    callback: (lng: string, errors: readonly unknown[]) => void,
+  ): this;
 
   /**
    * Event listener
@@ -719,6 +926,14 @@ export const loadResources: i18n['loadResources'];
 export const reloadResources: i18n['reloadResources'];
 export const use: i18n['use'];
 export const changeLanguage: i18n['changeLanguage'];
+export const changeLanguageSession: i18n['changeLanguageSession'];
+export const createLanguageSwitchSession: i18n['createLanguageSwitchSession'];
+export const createLanguageChangeSession: i18n['createLanguageChangeSession'];
+export const languageChangeSession: i18n['languageChangeSession'];
+export const changeLanguageWithSession: i18n['changeLanguageWithSession'];
+export const startLanguageSwitch: i18n['startLanguageSwitch'];
+export const cancelLanguageSwitch: i18n['cancelLanguageSwitch'];
+export const destroy: i18n['destroy'];
 export const getFixedT: i18n['getFixedT'];
 export const t: i18n['t'];
 export const exists: i18n['exists'];

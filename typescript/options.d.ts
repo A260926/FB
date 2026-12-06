@@ -779,6 +779,48 @@ export interface InitOptions<T = object> extends PluginOptions<T> {
   retryTimeout?: number;
 
   /**
+   * What a language switch does when its load round settled with errors (a namespace or a
+   * fallback language failed).
+   *
+   * - `'commit'` (default, the historical behavior): the switch is applied once the round settles
+   *   and the errors are passed to the `changeLanguage` callback / session result.
+   * - `'abort'`: the previous language stays current, no `languageChanged` is emitted for the
+   *   attempted language and the `changeLanguageSession()` result settles as `'failed'`.
+   *
+   * The boolean aliases `allowPartialLanguageLoad` / `allowPartialLoad` / `commitOnPartialLoad`
+   * and the per-call `changeLanguageSession(lng, options)` overrides are accepted as well.
+   * @default 'commit'
+   */
+  languageChangeFailurePolicy?: 'commit' | 'abort';
+
+  /**
+   * When true (default), starting a new `changeLanguage()` / `changeLanguageSession()` cancels the
+   * previous still-pending switch session: its caller receives an explicit `cancelled` result and
+   * the stale round can no longer commit or emit `languageChanged` for its language. The shared
+   * backend requests are never aborted and their resources are still cached.
+   * @default true
+   */
+  cancelPreviousLanguageSwitch?: boolean;
+
+  /**
+   * Boolean alias for `languageChangeFailurePolicy`: `false` means a partially failed load round
+   * is not committable (the switch stays on the previous language).
+   * @default true
+   */
+  allowPartialLanguageLoad?: boolean;
+
+  /**
+   * Shorter boolean alias for {@link allowPartialLanguageLoad}.
+   * @default true
+   */
+  allowPartialLoad?: boolean;
+
+  /**
+   * Boolean alias on the per-call session options: `false` forces the abort policy for that switch.
+   */
+  commitOnPartialLoad?: boolean;
+
+  /**
    * Initializes the internal formatter for the in-built formats as cached version.
    * Can be set to false for this type of issues: https://github.com/i18next/i18next/issues/2227
    * @default true
