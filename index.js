@@ -175,15 +175,24 @@
    */
 
   Page.prototype.stop = function() {
-    if (!this._running) return;
+    var wasRunning = this._running;
     this.current = '';
     this.len = 0;
     this._running = false;
 
-    var window = this._window;
-    this._click && window.document.removeEventListener(clickEvent, this.clickHandler, false);
-    hasWindow && window.removeEventListener('popstate', this._onpopstate, false);
-    hasWindow && window.removeEventListener('hashchange', this._onpopstate, false);
+    // Always detach our own listeners, even when start() was called with
+    // { dispatch: false } or configure() attached them directly. Each
+    // instance's handlers are bound to that instance, so unloading one
+    // micro-frontend never touches the others. removeEventListener is a
+    // no-op when the listener wasn't attached in the first place.
+    var win = this._window;
+    if (win) {
+      this._click && win.document.removeEventListener(clickEvent, this.clickHandler, false);
+      hasWindow && win.removeEventListener('popstate', this._onpopstate, false);
+      hasWindow && win.removeEventListener('hashchange', this._onpopstate, false);
+    }
+
+    return wasRunning;
   };
 
   /**
@@ -338,6 +347,96 @@
   };
 
   /**
+   * Resolve the anchor for a click, if any.
+   *
+   * Clicks may land on an icon or on text nested inside an anchor, and the
+   * anchor can live inside an open ShadowRoot. The composed event path is the
+   * authoritative ancestor chain (it crosses shadow boundaries), so we walk it
+   * first; when it is unavailable we climb parentNode / assigned-slot chains
+   * manually. Never decodes the URL: ownership is decided on raw segments.
+   *
+   * @param {Event} e
+   * @return {Element|null}
+   * @api private
+   */
+  Page.prototype._findAnchor = function(e) {
+    var el = e.target;
+    var i, node, path;
+
+    // composedPath()/e.path report the real chain across shadow roots.
+    path = e.composedPath ? e.composedPath() : e.path;
+    if (path) {
+      for (i = 0; i < path.length; i++) {
+        node = path[i];
+        if (node && node.nodeName && node.nodeName.toUpperCase() === 'A' && node.href) {
+          return node;
+        }
+      }
+    }
+
+    // Fallback for events without a composed path. parentNode stops at a
+    // shadow boundary; hop through the shadow host (and any assigned slot)
+    // until we reach the document or find an anchor.
+    while (el) {
+      if (el.nodeName && 'A' === el.nodeName.toUpperCase()) {
+        return el.href ? el : null;
+      }
+      if (el.parentNode) {
+        el = el.parentNode;
+      } else if (el.host) {
+        // el is a shadow root: continue from its host element.
+        el = el.host;
+      } else if (el.assignedSlot) {
+        el = el.assignedSlot;
+      } else {
+        break;
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Decide whether an (already same-origin) path belongs to this instance.
+   *
+   * Matching is performed on the raw, still-percent-encoded pathname, so an
+   * encoded slash ("%2F") can never be decoded into a segment boundary. A base
+   * only owns a path when it equals it or is followed by a path separator,
+   * which keeps "/studio" from hijacking links under "/studio-preview".
+   *
+   * @param {string} pathname - encoded pathname beginning with "/"
+   * @return {boolean}
+   * @api private
+   */
+  Page.prototype._ownsPath = function(pathname) {
+    var base = this._getBase();
+    if (!base) return true;
+
+    if (pathname === base) return true;
+    if (pathname.indexOf(base) !== 0) return false;
+
+    // a base that itself ends in a separator has consumed the boundary
+    if (base.charAt(base.length - 1) === '/') return true;
+
+    var next = pathname.charAt(base.length);
+    return next === '/' || next === '';
+  };
+
+  /**
+   * Strip this instance's base from an encoded path, but only when the base
+   * matches on a real path boundary. Returns null when the path is not owned.
+   *
+   * @param {string} pathname
+   * @return {string|null}
+   * @api private
+   */
+  Page.prototype._stripBase = function(pathname) {
+    if (!this._ownsPath(pathname)) return null;
+    var base = this._getBase();
+    var rest = base ? pathname.slice(base.length) : pathname;
+    return rest.charAt(0) === '/' ? rest : '/' + rest;
+  };
+
+  /**
    * Handle "click" events.
    */
 
@@ -345,31 +444,16 @@
   Page.prototype.clickHandler = function(e) {
     if (1 !== this._which(e)) return;
 
+    // modifier-clicks keep the browser's native behavior (new tab, etc.)
     if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    // another handler already claimed this event
     if (e.defaultPrevented) return;
 
-    // ensure link
-    // use shadow dom when available if not, fall back to composedPath()
-    // for browsers that only have shady
-    var el = e.target;
-    var eventPath = e.path || (e.composedPath ? e.composedPath() : null);
+    // resolve the real anchor, including anchors nested in an open ShadowRoot
+    var el = this._findAnchor(e);
+    if (!el) return;
 
-    if(eventPath) {
-      for (var i = 0; i < eventPath.length; i++) {
-        if (!eventPath[i].nodeName) continue;
-        if (eventPath[i].nodeName.toUpperCase() !== 'A') continue;
-        if (!eventPath[i].href) continue;
-
-        el = eventPath[i];
-        break;
-      }
-    }
-
-    // continue ensure link
-    // el.nodeName for svg links are 'a' instead of 'A'
-    while (el && 'A' !== el.nodeName.toUpperCase()) el = el.parentNode;
-    if (!el || 'A' !== el.nodeName.toUpperCase()) return;
-
+    // el.nodeName for svg links is 'a' instead of 'A'
     // check if link is inside an svg
     // in this case, both href and target are always inside an object
     var svg = (typeof el.href === 'object') && el.href.constructor.name === 'SVGAnimatedString';
@@ -386,7 +470,7 @@
     // Check for mailto: in the href
     if (link && link.indexOf('mailto:') > -1) return;
 
-    // check target
+    // check target - links opening another window/target keep native behavior
     // svg target is an object and its desired value is in .baseVal property
     if (svg ? el.target.baseVal : el.target) return;
 
@@ -407,20 +491,37 @@
       path = path.replace(/^\/[a-zA-Z]:\//, '/');
     }
 
-    // same page
+    // remember the full encoded path; Context strips the base itself
     var orig = path;
+
+    // separate the (encoded) pathname from query/hash before testing ownership
+    var queryIndex = path.indexOf('?');
+    var hashIndex = path.indexOf('#');
+    var split = path.length;
+    if (~queryIndex && ~hashIndex) {
+      split = Math.min(queryIndex, hashIndex);
+    } else if (~queryIndex) {
+      split = queryIndex;
+    } else if (~hashIndex) {
+      split = hashIndex;
+    }
+    var pathname = path.slice(0, split);
+
     var pageBase = this._getBase();
 
-    if (path.indexOf(pageBase) === 0) {
-      path = path.substr(pageBase.length);
+    if (this._hashbang) {
+      // hashbang routing: the route lives in the fragment; the pathname only
+      // has to stay within this instance's base. Context parses base and "#!"
+      // from the full path itself.
+      if (pageBase && !this._ownsPath(pathname)) return;
+    } else {
+      // history routing: only links inside our own base are ours. A plain
+      // string-prefix check would let "/studio" steal "/studio-preview/...".
+      if (this._stripBase(pathname) === null) return;
     }
 
-    if (this._hashbang) path = path.replace('#!', '');
-
-    if (pageBase && orig === path && (!isLocation || this._window.location.protocol !== 'file:')) {
-      return;
-    }
-
+    // claim the event once: every other instance on this document now sees
+    // defaultPrevented and bails, so only one history entry is produced
     e.preventDefault();
     this.show(orig);
   };

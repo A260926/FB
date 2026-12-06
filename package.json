@@ -17,7 +17,8 @@
   "module": "page.mjs",
   "scripts": {
     "engine-deps": "install-engine-dependencies",
-    "test": "jshint index.js test/tests.js && mocha test/tests.js",
+    "test": "jshint index.js test/tests.js && mocha test/tests.js test/micro-frontend-tests.js",
+    "test:micro": "mocha test/micro-frontend-tests.js",
     "serve": "serve test --symlinks",
     "test-cov": "jscoverage index.js index-cov.js; PAGE_COV=1 mocha test/tests.js -R html-cov > coverage.html",
     "make": "rollup -c rollup.config.js"
@@ -33,6 +34,7 @@
     "jade": "^1.7.0",
     "jscoverage": "^0.5.9",
     "jsdom": "^11.5.1",
+    "jsdom22": "npm:jsdom@^22.1.0",
     "jshint": "^2.5.10",
     "mocha": "^2.0.1",
     "mocha-lcov-reporter": "0.0.1",
