@@ -24,6 +24,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"hash"
 
 	"github.com/go-jose/go-jose/v4/json"
 )
@@ -126,8 +127,30 @@ type payloadSigner interface {
 	signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error)
 }
 
+// streamCapableSigner is implemented by payload signers that can sign data
+// incrementally. This lets the detached-stream signing path feed payload
+// bytes to the cryptographic backend without buffering them.
+//
+// newDigest returns a fresh hasher for the message (for signers that hash the
+// payload and then sign the digest) or a fresh MAC for HMAC signers.
+// signDigest finalizes a digest produced by newDigest and returns the signature.
+type streamCapableSigner interface {
+	newDigest(alg SignatureAlgorithm) (hash.Hash, error)
+	signDigest(digest []byte, alg SignatureAlgorithm) ([]byte, error)
+}
+
 type payloadVerifier interface {
 	verifyPayload(payload []byte, signature []byte, alg SignatureAlgorithm) error
+}
+
+// streamCapableVerifier is implemented by payload verifiers that can verify a
+// signature over data hashed incrementally.
+//
+// newDigest returns a fresh hasher for the message (or a fresh MAC for HMAC
+// verifiers); verifyDigest checks the supplied signature against the digest.
+type streamCapableVerifier interface {
+	newDigest(alg SignatureAlgorithm) (hash.Hash, error)
+	verifyDigest(digest []byte, signature []byte, alg SignatureAlgorithm) error
 }
 
 type genericSigner struct {
@@ -256,54 +279,67 @@ func newJWKSigner(alg SignatureAlgorithm, signingKey JSONWebKey) (recipientSigIn
 	return recipient, nil
 }
 
+// recipientHeaders builds the protected header for a recipient, reusing the
+// same rules as the buffered signing path. It returns the header map together
+// with the marshalled protected header and whether the payload is base64url
+// encoded.
+func (ctx *genericSigner) recipientHeaders(recipient recipientSigInfo) (map[HeaderKey]interface{}, []byte, bool, error) {
+	protected := map[HeaderKey]interface{}{
+		headerAlgorithm: string(recipient.sigAlg),
+	}
+
+	if recipient.publicKey != nil && recipient.publicKey() != nil {
+		// We want to embed the JWK or set the kid header, but not both. Having a protected
+		// header that contains an embedded JWK while also simultaneously containing the kid
+		// header is confusing, and at least in ACME the two are considered to be mutually
+		// exclusive. The fact that both can exist at the same time is a somewhat unfortunate
+		// result of the JOSE spec. We've decided that this library will only include one or
+		// the other to avoid this confusion.
+		//
+		// See https://github.com/go-jose/go-jose/issues/157 for more context.
+		if ctx.embedJWK {
+			protected[headerJWK] = recipient.publicKey()
+		} else {
+			keyID := recipient.publicKey().KeyID
+			if keyID != "" {
+				protected[headerKeyID] = keyID
+			}
+		}
+	}
+
+	if ctx.nonceSource != nil {
+		nonce, err := ctx.nonceSource.Nonce()
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("go-jose/go-jose: Error generating nonce: %v", err)
+		}
+		protected[headerNonce] = nonce
+	}
+
+	for k, v := range ctx.extraHeaders {
+		protected[k] = v
+	}
+
+	serializedProtected := mustSerializeJSON(protected)
+	needsBase64 := true
+
+	if b64, ok := protected[headerB64]; ok {
+		if needsBase64, ok = b64.(bool); !ok {
+			return nil, nil, false, errors.New("go-jose/go-jose: Invalid b64 header parameter")
+		}
+	}
+
+	return protected, serializedProtected, needsBase64, nil
+}
+
 func (ctx *genericSigner) Sign(payload []byte) (*JSONWebSignature, error) {
 	obj := &JSONWebSignature{}
 	obj.payload = payload
 	obj.Signatures = make([]Signature, len(ctx.recipients))
 
 	for i, recipient := range ctx.recipients {
-		protected := map[HeaderKey]interface{}{
-			headerAlgorithm: string(recipient.sigAlg),
-		}
-
-		if recipient.publicKey != nil && recipient.publicKey() != nil {
-			// We want to embed the JWK or set the kid header, but not both. Having a protected
-			// header that contains an embedded JWK while also simultaneously containing the kid
-			// header is confusing, and at least in ACME the two are considered to be mutually
-			// exclusive. The fact that both can exist at the same time is a somewhat unfortunate
-			// result of the JOSE spec. We've decided that this library will only include one or
-			// the other to avoid this confusion.
-			//
-			// See https://github.com/go-jose/go-jose/issues/157 for more context.
-			if ctx.embedJWK {
-				protected[headerJWK] = recipient.publicKey()
-			} else {
-				keyID := recipient.publicKey().KeyID
-				if keyID != "" {
-					protected[headerKeyID] = keyID
-				}
-			}
-		}
-
-		if ctx.nonceSource != nil {
-			nonce, err := ctx.nonceSource.Nonce()
-			if err != nil {
-				return nil, fmt.Errorf("go-jose/go-jose: Error generating nonce: %v", err)
-			}
-			protected[headerNonce] = nonce
-		}
-
-		for k, v := range ctx.extraHeaders {
-			protected[k] = v
-		}
-
-		serializedProtected := mustSerializeJSON(protected)
-		needsBase64 := true
-
-		if b64, ok := protected[headerB64]; ok {
-			if needsBase64, ok = b64.(bool); !ok {
-				return nil, errors.New("go-jose/go-jose: Invalid b64 header parameter")
-			}
+		protected, serializedProtected, needsBase64, err := ctx.recipientHeaders(recipient)
+		if err != nil {
+			return nil, err
 		}
 
 		var input bytes.Buffer

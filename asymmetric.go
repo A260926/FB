@@ -27,6 +27,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash"
 	"math/big"
 
 	josecipher "github.com/go-jose/go-jose/v4/cipher"
@@ -259,42 +260,69 @@ func (ctx rsaDecrypterSigner) decrypt(jek []byte, alg KeyAlgorithm, generator ke
 	return nil, ErrUnsupportedAlgorithm
 }
 
-// Sign the given payload
-func (ctx rsaDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
-	var hash crypto.Hash
-
+// hashForAlgorithm returns the hash to use for the given signature algorithm.
+func (ctx rsaDecrypterSigner) hashForAlgorithm(alg SignatureAlgorithm) (crypto.Hash, error) {
 	switch alg {
 	case RS256, PS256:
-		hash = crypto.SHA256
+		return crypto.SHA256, nil
 	case RS384, PS384:
-		hash = crypto.SHA384
+		return crypto.SHA384, nil
 	case RS512, PS512:
-		hash = crypto.SHA512
+		return crypto.SHA512, nil
 	default:
-		return Signature{}, ErrUnsupportedAlgorithm
+		return 0, ErrUnsupportedAlgorithm
+	}
+}
+
+// newDigest returns a fresh hasher for the given signature algorithm.
+func (ctx rsaDecrypterSigner) newDigest(alg SignatureAlgorithm) (hash.Hash, error) {
+	h, err := ctx.hashForAlgorithm(alg)
+	if err != nil {
+		return nil, err
+	}
+	return h.New(), nil
+}
+
+// signDigest signs a pre-computed digest.
+func (ctx rsaDecrypterSigner) signDigest(hashed []byte, alg SignatureAlgorithm) ([]byte, error) {
+	h, err := ctx.hashForAlgorithm(alg)
+	if err != nil {
+		return nil, err
 	}
 
-	hasher := hash.New()
-
-	// According to documentation, Write() on hash never fails
-	_, _ = hasher.Write(payload)
-	hashed := hasher.Sum(nil)
-
 	var out []byte
-	var err error
 
 	switch alg {
 	case RS256, RS384, RS512:
 		// TODO(https://github.com/go-jose/go-jose/issues/40): As of go1.20, the
 		// random parameter is legacy and ignored, and it can be nil.
 		// https://cs.opensource.google/go/go/+/refs/tags/go1.20:src/crypto/rsa/pkcs1v15.go;l=263;bpv=0;bpt=1
-		out, err = rsa.SignPKCS1v15(RandReader, ctx.privateKey, hash, hashed)
+		out, err = rsa.SignPKCS1v15(RandReader, ctx.privateKey, h, hashed)
 	case PS256, PS384, PS512:
-		out, err = rsa.SignPSS(RandReader, ctx.privateKey, hash, hashed, &rsa.PSSOptions{
+		out, err = rsa.SignPSS(RandReader, ctx.privateKey, h, hashed, &rsa.PSSOptions{
 			SaltLength: rsa.PSSSaltLengthEqualsHash,
 		})
 	}
 
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// Sign the given payload
+func (ctx rsaDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
+	hasher, err := ctx.newDigest(alg)
+	if err != nil {
+		return Signature{}, err
+	}
+
+	// According to documentation, Write() on hash never fails
+	_, _ = hasher.Write(payload)
+	hashed := hasher.Sum(nil)
+
+	out, err := ctx.signDigest(hashed, alg)
 	if err != nil {
 		return Signature{}, err
 	}
@@ -305,35 +333,61 @@ func (ctx rsaDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm
 	}, nil
 }
 
-// Verify the given payload
-func (ctx rsaEncrypterVerifier) verifyPayload(payload []byte, signature []byte, alg SignatureAlgorithm) error {
-	var hash crypto.Hash
+// newDigest returns a fresh hasher for the given signature algorithm.
+func (ctx rsaEncrypterVerifier) newDigest(alg SignatureAlgorithm) (hash.Hash, error) {
+	var h crypto.Hash
 
 	switch alg {
 	case RS256, PS256:
-		hash = crypto.SHA256
+		h = crypto.SHA256
 	case RS384, PS384:
-		hash = crypto.SHA384
+		h = crypto.SHA384
 	case RS512, PS512:
-		hash = crypto.SHA512
+		h = crypto.SHA512
+	default:
+		return nil, ErrUnsupportedAlgorithm
+	}
+
+	return h.New(), nil
+}
+
+// verifyDigest verifies a signature over a pre-computed digest.
+func (ctx rsaEncrypterVerifier) verifyDigest(hashed []byte, signature []byte, alg SignatureAlgorithm) error {
+	var h crypto.Hash
+
+	switch alg {
+	case RS256, PS256:
+		h = crypto.SHA256
+	case RS384, PS384:
+		h = crypto.SHA384
+	case RS512, PS512:
+		h = crypto.SHA512
 	default:
 		return ErrUnsupportedAlgorithm
 	}
 
-	hasher := hash.New()
+	switch alg {
+	case RS256, RS384, RS512:
+		return rsa.VerifyPKCS1v15(ctx.publicKey, h, hashed, signature)
+	case PS256, PS384, PS512:
+		return rsa.VerifyPSS(ctx.publicKey, h, hashed, signature, nil)
+	}
+
+	return ErrUnsupportedAlgorithm
+}
+
+// Verify the given payload
+func (ctx rsaEncrypterVerifier) verifyPayload(payload []byte, signature []byte, alg SignatureAlgorithm) error {
+	hasher, err := ctx.newDigest(alg)
+	if err != nil {
+		return err
+	}
 
 	// According to documentation, Write() on hash never fails
 	_, _ = hasher.Write(payload)
 	hashed := hasher.Sum(nil)
 
-	switch alg {
-	case RS256, RS384, RS512:
-		return rsa.VerifyPKCS1v15(ctx.publicKey, hash, hashed, signature)
-	case PS256, PS384, PS512:
-		return rsa.VerifyPSS(ctx.publicKey, hash, hashed, signature, nil)
-	}
-
-	return ErrUnsupportedAlgorithm
+	return ctx.verifyDigest(hashed, signature, alg)
 }
 
 // Encrypt the given payload and update the object.
@@ -497,37 +551,52 @@ func (ctx edEncrypterVerifier) verifyPayload(payload []byte, signature []byte, a
 	return nil
 }
 
-// Sign the given payload
-func (ctx ecDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
+// ecAlgorithmParams returns the expected key bit size and hash for the given
+// ECDSA signature algorithm.
+func ecAlgorithmParams(curveBits int, alg SignatureAlgorithm) (int, crypto.Hash, error) {
 	var expectedBitSize int
-	var hash crypto.Hash
+	var h crypto.Hash
 
 	switch alg {
 	case ES256:
 		expectedBitSize = 256
-		hash = crypto.SHA256
+		h = crypto.SHA256
 	case ES384:
 		expectedBitSize = 384
-		hash = crypto.SHA384
+		h = crypto.SHA384
 	case ES512:
 		expectedBitSize = 521
-		hash = crypto.SHA512
+		h = crypto.SHA512
+	default:
+		return 0, 0, ErrUnsupportedAlgorithm
 	}
 
-	curveBits := ctx.privateKey.Curve.Params().BitSize
 	if expectedBitSize != curveBits {
-		return Signature{}, fmt.Errorf("go-jose/go-jose: expected %d bit key, got %d bits instead", expectedBitSize, curveBits)
+		return 0, 0, fmt.Errorf("go-jose/go-jose: expected %d bit key, got %d bits instead", expectedBitSize, curveBits)
 	}
 
-	hasher := hash.New()
+	return expectedBitSize, h, nil
+}
 
-	// According to documentation, Write() on hash never fails
-	_, _ = hasher.Write(payload)
-	hashed := hasher.Sum(nil)
+// newDigest returns a fresh hasher for the given signature algorithm.
+func (ctx ecDecrypterSigner) newDigest(alg SignatureAlgorithm) (hash.Hash, error) {
+	_, h, err := ecAlgorithmParams(ctx.privateKey.Curve.Params().BitSize, alg)
+	if err != nil {
+		return nil, err
+	}
+	return h.New(), nil
+}
+
+// signDigest signs a pre-computed digest.
+func (ctx ecDecrypterSigner) signDigest(hashed []byte, alg SignatureAlgorithm) ([]byte, error) {
+	curveBits := ctx.privateKey.Curve.Params().BitSize
+	if _, _, err := ecAlgorithmParams(curveBits, alg); err != nil {
+		return nil, err
+	}
 
 	r, s, err := ecdsa.Sign(RandReader, ctx.privateKey, hashed)
 	if err != nil {
-		return Signature{}, err
+		return nil, err
 	}
 
 	keyBytes := curveBits / 8
@@ -546,7 +615,24 @@ func (ctx ecDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm)
 	sBytesPadded := make([]byte, keyBytes)
 	copy(sBytesPadded[keyBytes-len(sBytes):], sBytes)
 
-	out := append(rBytesPadded, sBytesPadded...)
+	return append(rBytesPadded, sBytesPadded...), nil
+}
+
+// Sign the given payload
+func (ctx ecDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
+	hasher, err := ctx.newDigest(alg)
+	if err != nil {
+		return Signature{}, err
+	}
+
+	// According to documentation, Write() on hash never fails
+	_, _ = hasher.Write(payload)
+	hashed := hasher.Sum(nil)
+
+	out, err := ctx.signDigest(hashed, alg)
+	if err != nil {
+		return Signature{}, err
+	}
 
 	return Signature{
 		Signature: out,
@@ -554,34 +640,54 @@ func (ctx ecDecrypterSigner) signPayload(payload []byte, alg SignatureAlgorithm)
 	}, nil
 }
 
-// Verify the given payload
-func (ctx ecEncrypterVerifier) verifyPayload(payload []byte, signature []byte, alg SignatureAlgorithm) error {
-	var keySize int
-	var hash crypto.Hash
+// newDigest returns a fresh hasher for the given signature algorithm.
+func (ctx ecEncrypterVerifier) newDigest(alg SignatureAlgorithm) (hash.Hash, error) {
+	h, _, err := ecVerifyAlgorithmParams(alg)
+	if err != nil {
+		return nil, err
+	}
+	return h.New(), nil
+}
 
+// ecVerifyAlgorithmParams returns the hash and per-coordinate key size for an
+// ECDSA verification algorithm.
+func ecVerifyAlgorithmParams(alg SignatureAlgorithm) (crypto.Hash, int, error) {
 	switch alg {
 	case ES256:
-		keySize = 32
-		hash = crypto.SHA256
+		return crypto.SHA256, 32, nil
 	case ES384:
-		keySize = 48
-		hash = crypto.SHA384
+		return crypto.SHA384, 48, nil
 	case ES512:
-		keySize = 66
-		hash = crypto.SHA512
+		return crypto.SHA512, 66, nil
 	default:
-		return ErrUnsupportedAlgorithm
+		return 0, 0, ErrUnsupportedAlgorithm
+	}
+}
+
+// Verify the given payload
+func (ctx ecEncrypterVerifier) verifyPayload(payload []byte, signature []byte, alg SignatureAlgorithm) error {
+	hasher, err := ctx.newDigest(alg)
+	if err != nil {
+		return err
+	}
+
+	// According to documentation, Write() on hash never fails
+	_, _ = hasher.Write(payload)
+	hashed := hasher.Sum(nil)
+
+	return ctx.verifyDigest(hashed, signature, alg)
+}
+
+// verifyDigest verifies a signature over a pre-computed digest.
+func (ctx ecEncrypterVerifier) verifyDigest(hashed []byte, signature []byte, alg SignatureAlgorithm) error {
+	_, keySize, err := ecVerifyAlgorithmParams(alg)
+	if err != nil {
+		return err
 	}
 
 	if len(signature) != 2*keySize {
 		return fmt.Errorf("go-jose/go-jose: invalid signature size, have %d bytes, wanted %d", len(signature), 2*keySize)
 	}
-
-	hasher := hash.New()
-
-	// According to documentation, Write() on hash never fails
-	_, _ = hasher.Write(payload)
-	hashed := hasher.Sum(nil)
 
 	r := big.NewInt(0).SetBytes(signature[:keySize])
 	s := big.NewInt(0).SetBytes(signature[keySize:])

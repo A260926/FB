@@ -33,6 +33,11 @@ type rawJSONWebSignature struct {
 	Protected  *byteBuffer        `json:"protected,omitempty"`
 	Header     *rawHeader         `json:"header,omitempty"`
 	Signature  *byteBuffer        `json:"signature,omitempty"`
+
+	// protectedEncoded holds the exact base64url encoding of the protected
+	// header when it was received in compact serialization. It is empty when
+	// the input was JSON serialization or when the header was synthesized.
+	protectedEncoded string
 }
 
 // rawSignatureInfo represents a single JWS signature over the JWS payload and protected header.
@@ -40,6 +45,10 @@ type rawSignatureInfo struct {
 	Protected *byteBuffer `json:"protected,omitempty"`
 	Header    *rawHeader  `json:"header,omitempty"`
 	Signature *byteBuffer `json:"signature,omitempty"`
+
+	// protectedEncoded holds the exact base64url encoding of the protected
+	// header as received, when available.
+	protectedEncoded string
 }
 
 // JSONWebSignature represents a signed JWS object after parsing.
@@ -265,9 +274,10 @@ func (parsed *rawJSONWebSignature) sanitized(signatureAlgorithms []SignatureAlgo
 		// the original bytes of a protected header, and fall back on marshaling the
 		// header struct only if those bytes are not available.
 		signature.original = &rawSignatureInfo{
-			Protected: parsed.Protected,
-			Header:    parsed.Header,
-			Signature: parsed.Signature,
+			Protected:        parsed.Protected,
+			Header:           parsed.Header,
+			Signature:        parsed.Signature,
+			protectedEncoded: parsed.protectedEncoded,
 		}
 
 		var err error
@@ -403,9 +413,10 @@ func parseSignedCompact(
 	}
 
 	raw := &rawJSONWebSignature{
-		Payload:   newBuffer(payload),
-		Protected: newBuffer(rawProtected),
-		Signature: newBuffer(signature),
+		Payload:          newBuffer(payload),
+		Protected:        newBuffer(rawProtected),
+		Signature:        newBuffer(signature),
+		protectedEncoded: protected,
 	}
 	return raw.sanitized(signatureAlgorithms)
 }

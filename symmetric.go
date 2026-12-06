@@ -455,6 +455,57 @@ func (ctx *symmetricKeyCipher) decryptKey(headers rawHeader, recipient *recipien
 	return nil, ErrUnsupportedAlgorithm
 }
 
+// newDigest returns a fresh, keyed HMAC hasher for the given algorithm.
+func (ctx symmetricMac) newDigest(alg SignatureAlgorithm) (hash.Hash, error) {
+	var h func() hash.Hash
+
+	// https://datatracker.ietf.org/doc/html/rfc7518#section-3.2
+	// A key of the same size as the hash output (for instance, 256 bits for
+	// "HS256") or larger MUST be used
+	switch alg {
+	case HS256:
+		if len(ctx.key)*8 < 256 {
+			return nil, ErrInvalidKeySize
+		}
+		h = sha256.New
+	case HS384:
+		if len(ctx.key)*8 < 384 {
+			return nil, ErrInvalidKeySize
+		}
+		h = sha512.New384
+	case HS512:
+		if len(ctx.key)*8 < 512 {
+			return nil, ErrInvalidKeySize
+		}
+		h = sha512.New
+	default:
+		return nil, ErrUnsupportedAlgorithm
+	}
+
+	return hmac.New(h, ctx.key), nil
+}
+
+// signDigest finalizes a keyed HMAC digest. For HMAC the digest produced by
+// newDigest() is the MAC itself, so it is returned unchanged. The algorithm was
+// already validated when newDigest() created the hasher.
+func (ctx symmetricMac) signDigest(digest []byte, _ SignatureAlgorithm) ([]byte, error) {
+	return digest, nil
+}
+
+// verifyDigest compares a computed HMAC digest against the received MAC. The
+// algorithm was already validated when newDigest() created the hasher.
+func (ctx symmetricMac) verifyDigest(digest []byte, mac []byte, _ SignatureAlgorithm) error {
+	if len(mac) != len(digest) {
+		return errors.New("go-jose/go-jose: invalid hmac")
+	}
+
+	if subtle.ConstantTimeCompare(mac, digest) != 1 {
+		return errors.New("go-jose/go-jose: invalid hmac")
+	}
+
+	return nil
+}
+
 // Sign the given payload
 func (ctx symmetricMac) signPayload(payload []byte, alg SignatureAlgorithm) (Signature, error) {
 	mac, err := ctx.hmac(payload, alg)
@@ -475,48 +526,17 @@ func (ctx symmetricMac) verifyPayload(payload []byte, mac []byte, alg SignatureA
 		return errors.New("go-jose/go-jose: failed to compute hmac")
 	}
 
-	if len(mac) != len(expected) {
-		return errors.New("go-jose/go-jose: invalid hmac")
-	}
-
-	match := subtle.ConstantTimeCompare(mac, expected)
-	if match != 1 {
-		return errors.New("go-jose/go-jose: invalid hmac")
-	}
-
-	return nil
+	return ctx.verifyDigest(expected, mac, alg)
 }
 
 // Compute the HMAC based on the given alg value
 func (ctx symmetricMac) hmac(payload []byte, alg SignatureAlgorithm) ([]byte, error) {
-	var hash func() hash.Hash
-
-	// https://datatracker.ietf.org/doc/html/rfc7518#section-3.2
-	// A key of the same size as the hash output (for instance, 256 bits for
-	// "HS256") or larger MUST be used
-	switch alg {
-	case HS256:
-		if len(ctx.key)*8 < 256 {
-			return nil, ErrInvalidKeySize
-		}
-		hash = sha256.New
-	case HS384:
-		if len(ctx.key)*8 < 384 {
-			return nil, ErrInvalidKeySize
-		}
-		hash = sha512.New384
-	case HS512:
-		if len(ctx.key)*8 < 512 {
-			return nil, ErrInvalidKeySize
-		}
-		hash = sha512.New
-	default:
-		return nil, ErrUnsupportedAlgorithm
+	digest, err := ctx.newDigest(alg)
+	if err != nil {
+		return nil, err
 	}
 
-	hmac := hmac.New(hash, ctx.key)
-
 	// According to documentation, Write() on hash never fails
-	_, _ = hmac.Write(payload)
-	return hmac.Sum(nil), nil
+	_, _ = digest.Write(payload)
+	return digest.Sum(nil), nil
 }
