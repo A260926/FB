@@ -63,6 +63,30 @@ schema. That's what `tableNodes` is for:
    perform more specific behavior.
 
 
+ * **`tableFillHandle`**`(options: ?TableFillHandleOptions) → Plugin`\
+   Creates a [plugin](http://prosemirror.net/docs/ref/#state.Plugin)
+   that shows a draggable fill handle at the bottom-right corner of
+   the current CellSelection. Dragging the handle right, down or
+   diagonally snaps the target rectangle to an integer number of the
+   source block's columns and rows. While dragging only a DOM preview
+   is shown (no transactions are dispatched); releasing the mouse
+   runs the [`fillCellSelection`](#fillcellselection) command with
+   the snapped half-open `{bottom, right}` bounds.
+
+   The handle and preview are plain DOM elements owned by the
+   plugin's plugin view (classes `table-fill-handle` and
+   `table-fill-preview`, styled in `style/tables.css`). A drag is
+   cancelled on Escape, window blur, the editor becoming read-only
+   or destroyed, release outside the table, or when concurrent
+   transactions change the source block or invalidate the target.
+   Each editor that includes the plugin gets an independent
+   controller, so two editors on the same page never share a drag.
+
+   `TableFillHandleOptions` optionally accepts `handleClassName` and
+   `previewClassName`, extra CSS classes appended to the handle and
+   preview elements.
+
+
 ### class CellSelection extends Selection
 
 A [`Selection`](http://prosemirror.net/docs/ref/#state.Selection)
@@ -150,6 +174,40 @@ available to users.
  * **`splitCellWithType`**`(getType: fn({row: number, col: number, node: Node}) → NodeType) → fn(EditorState, dispatch: ?fn(tr: Transaction)) → bool`\
    Split a selected cell, whose rowpan or colspan is greater than one,
    into smaller cells with the cell type (th, td) returned by getType function.
+
+
+ * **`fillCellSelection`**`(target: FillCellSelectionTarget) → Command`\
+   Returns a command that repeats the current CellSelection's source
+   rectangle periodically over the target rectangle described by
+   `target`. `target.bottom` and `target.right` are the exclusive
+   (half-open) lower and right bounds in the table's logical grid;
+   the target's top-left corner is the source rectangle's top-left
+   corner and the original selection stays in place as the first
+   repeating block.
+
+   The target must contain the source rectangle and its width and
+   height must be exact integer multiples of the source width and
+   height. The source rectangle and the whole target boundary must
+   not cut through a merged (rowspan/colspan) cell, no repeated block
+   may leave a half span, and the target must stay inside the
+   existing table grid (rows and columns are never added). Any
+   violation — or a selection that is not a CellSelection — makes the
+   command return `false` without dispatching a transaction.
+
+   Source cells are copied with their content, marks, embedded nodes,
+   header/body type and custom attributes; the source itself is
+   retained. Copied cells' `colwidth` is rebuilt from the old widths
+   of the target columns they cover: unspecified columns contribute
+   `0`, and when all rebuilt widths are `0` the attribute is set to
+   `null`. On success a single transaction replaces the target cells
+   and selects the whole target, preserving the original anchor/head
+   horizontal and vertical orientation; the resulting table is
+   directly valid for `TableMap` and `tableEditing`. The
+   `tableFillHandle` plugin invokes this same command on mouse
+   release, and the demo's Table menu exposes a "Fill selection
+   (repeat)" entry built on it.
+
+   `FillCellSelectionTarget` is `{ bottom: number; right: number }`.
 
 
  * **`setCellAttr`**`(name: string, value: any) → fn(EditorState, dispatch: ?fn(tr: Transaction)) → bool`\

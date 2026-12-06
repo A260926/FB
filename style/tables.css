@@ -46,3 +46,51 @@
   background: rgba(200, 200, 255, 0.4);
   pointer-events: none;
 }
+
+/* Fill handle for the tableFillHandle plugin. The overlay layer is a
+   fixed-position sibling of the editor DOM so it never interferes with
+   ProseMirror's document diffing. */
+.table-fill-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+}
+.table-fill-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #1a73e8;
+  border-radius: 1px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+  pointer-events: auto;
+  z-index: 101;
+}
+.table-fill-handle:hover,
+.table-fill-handle.table-fill-handle-active {
+  background: #1a73e8;
+}
+.table-fill-overlay.is-dragging .table-fill-handle {
+  /* Let coordinate hit-testing reach the cells under the cursor. */
+  pointer-events: none;
+}
+.table-fill-preview {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #1a73e8;
+  background: rgba(26, 115, 232, 0.12);
+  pointer-events: none;
+  z-index: 100;
+}
+.table-fill-preview.table-fill-preview-invalid {
+  border-color: #d93025;
+  background: rgba(217, 48, 37, 0.12);
+}
+.table-fill-preview.table-fill-preview-valid {
+  border-color: #188038;
+  background: rgba(24, 128, 56, 0.1);
+}

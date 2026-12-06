@@ -22,6 +22,8 @@ schema. That's what `tableNodes` is for:
 
 @tableEditing
 
+@tableFillHandle
+
 @CellSelection
 
 ### Commands
@@ -46,6 +48,8 @@ available to users.
 @splitCell
 
 @splitCellWithType
+
+@fillCellSelection
 
 @setCellAttr
 

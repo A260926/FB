@@ -1,12 +1,36 @@
 import { Node as ProsemirrorNode } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 
-import type { TableRect } from '../../src';
-import { CellSelection, tableEditing, TableMap, toggleHeader } from '../../src';
+import type {
+  FillCellSelectionTarget,
+  TableFillHandleOptions,
+  TableRect,
+} from '../../src';
+import {
+  CellSelection,
+  fillCellSelection,
+  tableEditing,
+  tableFillHandle,
+  TableMap,
+  toggleHeader,
+} from '../../src';
 
 export const tableEditing1 = tableEditing();
 export const tableWithNodeSelection = tableEditing({
   allowTableNodeSelection: true,
+});
+
+export const fillHandle = tableFillHandle();
+export const fillHandleWithOptions = tableFillHandle({
+  handleClassName: 'my-fill-handle',
+  previewClassName: 'my-fill-preview',
+} satisfies TableFillHandleOptions);
+
+const fillTarget: FillCellSelectionTarget = { bottom: 4, right: 6 };
+export const fillCommand = fillCellSelection(fillTarget);
+export const fillCommandWithoutTarget = fillCellSelection({
+  bottom: 2,
+  right: 2,
 });
 
 const map = new TableMap(0, 0, [], null);
