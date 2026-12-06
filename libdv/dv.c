@@ -72,6 +72,12 @@
 
 int dv_use_mmx;
 
+/* Frame decode entry points (dv_decode_full_frame and
+ * dv_decode_fields) share this lock so the VLC/bitstream machinery and
+ * decoder tables are never driven concurrently through the same
+ * process-wide decode path. */
+static pthread_mutex_t dv_frame_decode_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 #if HAVE_LIBPOPT
 static void
 dv_decoder_popt_callback(poptContext con, enum poptCallbackReason reason, 
@@ -450,13 +456,12 @@ dv_decode_full_frame(dv_decoder_t *dv, const uint8_t *buffer,
 
   bitstream_t bs = { 0 };
   dv_videosegment_t vs = { 0, 0, &bs };
-  static pthread_mutex_t dv_mutex = PTHREAD_MUTEX_INITIALIZER;
   dv_videosegment_t *seg = &vs;
   dv_macroblock_t *mb;
   int ds, v, m;
   unsigned int offset = 0, dif = 0, audio=0;
 
-  pthread_mutex_lock(&dv_mutex);
+  pthread_mutex_lock(&dv_frame_decode_mutex);
   seg->isPAL = (dv->system == e_dv_system_625_50);
 
   /* each DV frame consists of a sequence of DIF segments  */
@@ -523,7 +528,7 @@ dv_decode_full_frame(dv_decoder_t *dv, const uint8_t *buffer,
     } /* for v */
 
   } /* ds */
-  pthread_mutex_unlock(&dv_mutex);
+  pthread_mutex_unlock(&dv_frame_decode_mutex);
 
 #if RANGE_CHECKING
   for(i=0;i<6;i++) {
@@ -531,6 +536,328 @@ dv_decode_full_frame(dv_decoder_t *dv, const uint8_t *buffer,
   }
 #endif
 } /* dv_decode_full_frame  */
+
+/* ---------------------------------------------------------------------------
+ * Direct two-field planar output
+ *
+ * The renderers below route the already decoded (dequantised/iDCT) block
+ * samples into independent half-height field grids.  They deliberately
+ * mirror the sample-to-display placement of the existing full-frame YUV
+ * renderers (dv_mb411_YUY2 / dv_mb411_right_YUY2 / dv_mb420_YV12), so
+ * the field planes are exactly the parity grids sampled from a normal
+ * full-frame decode.  No scaling or field merging happens here.
+ */
+
+int
+dv_field_grid_dimensions(const dv_decoder_t *dv, int field,
+                          int *y_width, int *y_height,
+                          int *c_width, int *c_height)
+{
+  if(dv == NULL || dv->width <= 0 || dv->height <= 0) return -1;
+  if(field != DV_FIELD_EVEN_ROWS && field != DV_FIELD_ODD_ROWS) return -1;
+
+  if(y_width)  *y_width  = dv->width;
+  if(y_height) *y_height = dv->height / 2;
+
+  if(dv->sampling == e_dv_sample_420) {
+    /* PAL 4:2:0: the frame chroma grid is (W/2) x (H/2).  Splitting its
+     * rows by parity leaves a (W/2) x (H/4) chroma grid per field. */
+    if(c_width)  *c_width  = dv->width / 2;
+    if(c_height) *c_height = dv->height / 4;
+  } else {
+    /* NTSC 4:1:1: chroma is W/4 wide and keeps all H frame rows (full
+     * vertical rate).  Splitting those rows by parity leaves
+     * (W/4) x (H/2) chroma per field. */
+    if(c_width)  *c_width  = dv->width / 4;
+    if(c_height) *c_height = dv->height / 2;
+  }
+  return 0;
+} /* dv_field_grid_dimensions */
+
+static int
+dv_field_plane_fits(const dv_field_plane_t *pl, int row_bytes, int rows)
+{
+  size_t span;
+
+  if(pl == NULL || pl->data == NULL || rows <= 0 || row_bytes <= 0)
+    return 0;
+  if(pl->pitch < row_bytes)
+    return 0;
+  if(pl->offset > pl->capacity)
+    return 0;
+  span = (size_t)(rows - 1) * (size_t)pl->pitch + (size_t)row_bytes;
+  /* pl->offset <= pl->capacity already checked, so this subtraction is safe
+   * and the comparison also rejects any size_t overflow in span. */
+  return span <= pl->capacity - pl->offset;
+} /* dv_field_plane_fits */
+
+static int
+dv_field_view_valid(const dv_decoder_t *dv, const dv_field_view_t *view)
+{
+  int cw, ch;
+
+  if(dv->sampling == e_dv_sample_420) {
+    cw = dv->width / 2;
+    ch = dv->height / 4;
+  } else {
+    cw = dv->width / 4;
+    ch = dv->height / 2;
+  }
+  return dv_field_plane_fits(&view->y, dv->width, dv->height / 2) &&
+         dv_field_plane_fits(&view->u, cw, ch) &&
+         dv_field_plane_fits(&view->v, cw, ch);
+} /* dv_field_view_valid */
+
+typedef struct {
+  dv_decoder_t *dv;
+  const dv_field_view_t *view[2]; /* indexed by display-row parity */
+} dv_field_render_t;
+
+/* Map a post-iDCT signed coefficient to an 8-bit plane sample using the
+ * same lookup semantics as YUY2.c (the YUV full-frame renderer). */
+static inline uint8_t
+dv_field_y_byte(const dv_decoder_t *dv, int coeff)
+{
+  int i = CLAMP(coeff, -256, 511);
+  int value = i + 128;
+
+  if(dv->add_ntsc_setup) {
+    /* Match the construction of ylut_setup[] in dv_YUY2_init(). */
+    if(dv->clamp_luma == TRUE) value = CLAMP(value, 16, 235);
+    else                       value = CLAMP(value, 0, 255);
+    value += 16;
+    return (uint8_t)CLAMP(value, 0, 255);
+  }
+  if(dv->clamp_luma == TRUE) value = CLAMP(value, 16, 235);
+  else                       value = CLAMP(value, 0, 255);
+  return (uint8_t)value;
+} /* dv_field_y_byte */
+
+static inline uint8_t
+dv_field_uv_byte(const dv_decoder_t *dv, int coeff)
+{
+  int i = CLAMP(coeff, -128, 127);
+  int value = i + 128;
+  if(dv->clamp_chroma == TRUE) value = CLAMP(value, 16, 240);
+  return (uint8_t)value;
+} /* dv_field_uv_byte */
+
+/* Write one sample into the field grid selected by the parity of the
+ * frame-grid coordinate y.  For luma, (x,y) are frame luma coordinates;
+ * for chroma they are coordinates in the (already subsampled) frame
+ * chroma grid.  In both cases the field destination row is y >> 1 and the
+ * column is x, which is exactly the independent-grid sampling rule. */
+static inline void
+dv_field_put(const dv_field_render_t *r, int plane, int x, int y,
+             uint8_t value)
+{
+  int parity = y & 1;
+  const dv_field_view_t *view = r->view[parity];
+  const dv_field_plane_t *pl;
+  uint8_t *dst;
+
+  if(view == NULL)
+    return; /* this field was not requested; parsing still ran fully */
+
+  if(plane == 0)      pl = &view->y;
+  else if(plane == 1) pl = &view->u; /* Cb */
+  else                pl = &view->v; /* Cr */
+
+  dst = pl->data + pl->offset
+        + (size_t)(y >> 1) * (size_t)pl->pitch + (size_t)x;
+  *dst = value;
+} /* dv_field_put */
+
+/* NTSC 4:1:1 normal macroblock.  dv_place_411_macroblock() places this
+ * MB as a 32 x 8 display region at (mb->x, mb->y): the four 8x8 luma
+ * blocks sit side by side (b0..b3 at x offsets 0,8,16,24).  The Cb/Cr
+ * blocks are 8x8 grids at 1/4 horizontal and full vertical rate; their
+ * raster order matches the linear chroma consumption in
+ * dv_mb411_YUY2().  b[5] is Cb (U), b[4] is Cr (V). */
+static void
+dv_field_render_mb411(dv_field_render_t *r, const dv_macroblock_t *mb)
+{
+  const dv_decoder_t *dv = r->dv;
+  int bi, br, bc;
+
+  for(bi = 0; bi < 4; bi++) {
+    int bx = mb->x + bi * 8;
+    const dv_coeff_t *co = mb->b[bi].coeffs;
+    for(br = 0; br < 8; br++) {
+      int y = mb->y + br;
+      for(bc = 0; bc < 8; bc++)
+        dv_field_put(r, 0, bx + bc, y,
+                     dv_field_y_byte(dv, co[br * 8 + bc]));
+    }
+  }
+
+  for(br = 0; br < 8; br++) {
+    int yc = mb->y + br;
+    for(bc = 0; bc < 8; bc++) {
+      int xc = mb->x / 4 + bc;
+      dv_field_put(r, 1, xc, yc,
+                   dv_field_uv_byte(dv, mb->b[5].coeffs[br * 8 + bc]));
+      dv_field_put(r, 2, xc, yc,
+                   dv_field_uv_byte(dv, mb->b[4].coeffs[br * 8 + bc]));
+    }
+  }
+} /* dv_field_render_mb411 */
+
+/* NTSC 4:1:1 right-edge macroblock (mb->x >= 704).  This is the special
+ * current-code path: dv_place_411_macroblock() gives a 16 x 16 region and
+ * dv_mb411_right_YUY2()/dv_mb411_right_rgb() arrange the four luma blocks
+ * as a 2x2 grid.  The 8x8 chroma block is split by its columns: physical
+ * chroma rows R=0..7 (display rows mb->y..mb->y+7) use coded columns
+ * 0..3, while R=8..15 use coded columns 4..7; physical chroma column
+ * cc=0..3 maps to frame chroma columns mb->x/4 + cc. */
+static void
+dv_field_render_mb411_right(dv_field_render_t *r, const dv_macroblock_t *mb)
+{
+  const dv_decoder_t *dv = r->dv;
+  static const int yox[4] = { 0, 8, 0, 8 };
+  static const int yoy[4] = { 0, 0, 8, 8 };
+  int bi, br, bc, R, cc;
+
+  for(bi = 0; bi < 4; bi++) {
+    int bx = mb->x + yox[bi];
+    int by = mb->y + yoy[bi];
+    const dv_coeff_t *co = mb->b[bi].coeffs;
+    for(br = 0; br < 8; br++) {
+      int y = by + br;
+      for(bc = 0; bc < 8; bc++)
+        dv_field_put(r, 0, bx + bc, y,
+                     dv_field_y_byte(dv, co[br * 8 + bc]));
+    }
+  }
+
+  for(R = 0; R < 16; R++) {
+    int yc = mb->y + R;
+    int src_row = R & 7;
+    int col_base = (R & 8) ? 4 : 0;
+    for(cc = 0; cc < 4; cc++) {
+      int idx = src_row * 8 + col_base + cc;
+      int xc = mb->x / 4 + cc;
+      dv_field_put(r, 1, xc, yc,
+                   dv_field_uv_byte(dv, mb->b[5].coeffs[idx]));
+      dv_field_put(r, 2, xc, yc,
+                   dv_field_uv_byte(dv, mb->b[4].coeffs[idx]));
+    }
+  }
+} /* dv_field_render_mb411_right */
+
+/* PAL 4:2:0 macroblock.  This mirrors dv_mb420_YV12(): the four luma
+ * blocks form a 16 x 16 grid at (mb->x, mb->y), and the two 8x8 chroma
+ * blocks are the native half-rate chroma grid at (mb->x/2, mb->y/2).
+ * The chroma rows are routed by their own grid parity (even chroma rows
+ * to field 0, odd to field 1); the destination row is yc >> 1 computed in
+ * chroma coordinates, so the already-halved PAL chroma is not halved
+ * again through the luma grid.  b[5] is Cb (U), b[4] is Cr (V). */
+static void
+dv_field_render_mb420(dv_field_render_t *r, const dv_macroblock_t *mb)
+{
+  const dv_decoder_t *dv = r->dv;
+  static const int yox[4] = { 0, 8, 0, 8 };
+  static const int yoy[4] = { 0, 0, 8, 8 };
+  int bi, br, bc, cr, cc;
+
+  for(bi = 0; bi < 4; bi++) {
+    int bx = mb->x + yox[bi];
+    int by = mb->y + yoy[bi];
+    const dv_coeff_t *co = mb->b[bi].coeffs;
+    for(br = 0; br < 8; br++) {
+      int y = by + br;
+      for(bc = 0; bc < 8; bc++)
+        dv_field_put(r, 0, bx + bc, y,
+                     dv_field_y_byte(dv, co[br * 8 + bc]));
+    }
+  }
+
+  for(cr = 0; cr < 8; cr++) {
+    int yc = mb->y / 2 + cr;
+    for(cc = 0; cc < 8; cc++) {
+      int xc = mb->x / 2 + cc;
+      dv_field_put(r, 1, xc, yc,
+                   dv_field_uv_byte(dv, mb->b[5].coeffs[cr * 8 + cc]));
+      dv_field_put(r, 2, xc, yc,
+                   dv_field_uv_byte(dv, mb->b[4].coeffs[cr * 8 + cc]));
+    }
+  }
+} /* dv_field_render_mb420 */
+
+int
+dv_decode_fields(dv_decoder_t *dv, const uint8_t *buffer,
+                 const dv_field_view_t *field_even,
+                 const dv_field_view_t *field_odd)
+{
+  bitstream_t bs = { 0 };
+  dv_videosegment_t vs = { 0, 0, &bs };
+  dv_videosegment_t *seg = &vs;
+  dv_field_render_t render;
+  int ds, v, m;
+  unsigned int offset = 0, dif = 0;
+  int have_even, have_odd;
+
+  if(dv == NULL || buffer == NULL)
+    return -1;
+  if(dv->width <= 0 || dv->height <= 0 || dv->num_dif_seqs <= 0)
+    return -1; /* dv_parse_header() has not populated the format */
+
+  have_even = (field_even != NULL);
+  have_odd  = (field_odd  != NULL);
+  if(!have_even && !have_odd)
+    return -1;
+
+  /* Validate every view that will be written BEFORE touching output.
+   * The parse/decode walk below is deterministic and the plane geometry
+   * is fixed by the parsed standard, so this guarantees an undersized
+   * plane fails the whole call without leaving a partial field. */
+  if(have_even && !dv_field_view_valid(dv, field_even))
+    return -2;
+  if(have_odd  && !dv_field_view_valid(dv, field_odd))
+    return -2;
+
+  render.dv = dv;
+  render.view[DV_FIELD_EVEN_ROWS] = field_even;
+  render.view[DV_FIELD_ODD_ROWS]  = field_odd;
+
+  pthread_mutex_lock(&dv_frame_decode_mutex);
+  seg->isPAL = (dv->system == e_dv_system_625_50);
+
+  /* Same DIF-sequence / video-segment walk as dv_decode_full_frame():
+   * VLC bit allocation can spill across the five macroblocks of a video
+   * segment, so every segment is parsed as a unit and every macroblock
+   * is dequantised/iDCT'd regardless of which field(s) the caller wants. */
+  for(ds = 0; ds < dv->num_dif_seqs; ds++) {
+    dif += 6; /* skip the first 6 DIF blocks of the sequence */
+    for(v = 0; v < 27; v++) {
+      /* skip audio block - interleaved before every 3rd video segment */
+      if(!(v % 3))
+        dif++;
+      offset = dif * 80;
+      _dv_bitstream_new_buffer(seg->bs, (uint8_t *)buffer + offset, 80 * 5);
+      dv_parse_video_segment(seg, dv->quality);
+      dif += 5;
+      seg->i = ds;
+      seg->k = v;
+
+      for(m = 0; m < 5; m++) {
+        dv_macroblock_t *mb = &seg->mb[m];
+        dv_decode_macroblock(dv, mb, dv->quality);
+        dv_place_macroblock(dv, seg, mb, m);
+
+        if(dv->sampling == e_dv_sample_420)
+          dv_field_render_mb420(&render, mb);
+        else if(mb->x >= 704)
+          dv_field_render_mb411_right(&render, mb);
+        else
+          dv_field_render_mb411(&render, mb);
+      }
+    } /* for v */
+  } /* for ds */
+
+  pthread_mutex_unlock(&dv_frame_decode_mutex);
+  return 0;
+} /* dv_decode_fields */
 
 /* ---------------------------------------------------------------------------
  */
