@@ -212,6 +212,36 @@ func (s *SecureCookie) MinAge(value int) *SecureCookie {
 	return s
 }
 
+// MaxAgeSeconds returns the maximum age configured for this codec, in
+// seconds. Zero means no restriction.
+func (s *SecureCookie) MaxAgeSeconds() int64 {
+	return s.maxAge
+}
+
+// MinAgeSeconds returns the minimum age configured for this codec, in
+// seconds. Zero means no restriction.
+func (s *SecureCookie) MinAgeSeconds() int64 {
+	return s.minAge
+}
+
+// Now returns the current timestamp, in seconds, according to the codec's
+// clock (or the wall clock when no override is configured).
+func (s *SecureCookie) Now() int64 {
+	return s.timestamp()
+}
+
+// SetTimeFunc overrides the clock used for issuance timestamps and expiry
+// checks. Passing nil restores the wall clock. It is primarily useful in
+// tests.
+func (s *SecureCookie) SetTimeFunc(f func() time.Time) *SecureCookie {
+	if f == nil {
+		s.timeFunc = nil
+	} else {
+		s.timeFunc = func() int64 { return f().UTC().Unix() }
+	}
+	return s
+}
+
 // HashFunc sets the hash function used to create HMAC.
 //
 // Default is crypto/sha256.New.
@@ -257,6 +287,16 @@ func (s *SecureCookie) SetSerializer(sz Serializer) *SecureCookie {
 // the current serialization/encryption settings on s and then base64-encoded,
 // is shorter than the maximum permissible length.
 func (s *SecureCookie) Encode(name string, value interface{}) (string, error) {
+	return s.encode(name, value, s.timestamp(), 0)
+}
+
+// encode is the implementation shared by Encode and EncodeWithMetadata.
+//
+// A zero deadline encodes exactly the historical securecookie format: the
+// serialized value is not wrapped. A positive deadline records it as signed
+// metadata inside the authenticated value so that later decodes can enforce
+// the earlier absolute deadline even when the codec's own MaxAge is longer.
+func (s *SecureCookie) encode(name string, value interface{}, timestamp, deadline int64) (string, error) {
 	if s.err != nil {
 		return "", s.err
 	}
@@ -270,6 +310,10 @@ func (s *SecureCookie) Encode(name string, value interface{}) (string, error) {
 	if b, err = s.sz.Serialize(value); err != nil {
 		return "", cookieError{cause: err, typ: usageError}
 	}
+	// 1b. Attach the signed absolute deadline, if any.
+	if deadline > 0 {
+		b = attachMetadata(b, deadline)
+	}
 	// 2. Encrypt (optional).
 	if s.block != nil {
 		if b, err = encrypt(s.block, b); err != nil {
@@ -278,7 +322,7 @@ func (s *SecureCookie) Encode(name string, value interface{}) (string, error) {
 	}
 	b = encode(b)
 	// 3. Create MAC for "name|date|value". Extra pipe to be used later.
-	b = []byte(fmt.Sprintf("%s|%d|%s|", name, s.timestamp(), b))
+	b = []byte(fmt.Sprintf("%s|%d|%s|", name, timestamp, b))
 	mac := createMac(hmac.New(s.hashFunc, s.hashKey), b[:len(b)-1])
 	// Append mac, remove name.
 	b = append(b, mac...)[len(name)+1:]
@@ -292,6 +336,19 @@ func (s *SecureCookie) Encode(name string, value interface{}) (string, error) {
 	return string(b), nil
 }
 
+// EncodeWithMetadata encodes value with an explicitly supplied original
+// issuance timestamp instead of the current time, and records deadline as
+// signed expiry metadata. A deadline of zero means "no additional deadline";
+// the output is then byte-for-byte the same as Encode would produce at that
+// timestamp.
+//
+// This is intended for key-rotation migration: re-signing an existing
+// credential must preserve its original issuance time and must not extend its
+// absolute validity.
+func (s *SecureCookie) EncodeWithMetadata(name string, value interface{}, issued, deadline int64) (string, error) {
+	return s.encode(name, value, issued, deadline)
+}
+
 // Decode decodes a cookie value.
 //
 // It decodes, verifies a message authentication code, optionally decrypts and
@@ -301,60 +358,118 @@ func (s *SecureCookie) Encode(name string, value interface{}) (string, error) {
 // it was stored. The value argument is the encoded cookie value. The dst
 // argument is where the cookie will be decoded. It must be a pointer.
 func (s *SecureCookie) Decode(name, value string, dst interface{}) error {
+	_, _, _, err := s.decodeWithMetadata(name, value, dst)
+	return err
+}
+
+// decodeWithMetadata verifies and decodes value, returning the original
+// issuance timestamp and the recorded absolute deadline (zero when the value
+// carries no signed deadline metadata).
+func (s *SecureCookie) decodeWithMetadata(name, value string, dst interface{}) (issued, deadline int64, hasMetadata bool, err error) {
 	if s.err != nil {
-		return s.err
+		return 0, 0, false, s.err
 	}
 	if s.hashKey == nil {
 		s.err = errHashKeyNotSet
-		return s.err
+		return 0, 0, false, s.err
 	}
 	// 1. Check length.
 	if s.maxLength != 0 && len(value) > s.maxLength {
-		return fmt.Errorf("%s: %d", errValueToDecodeTooLong, len(value))
+		return 0, 0, false, fmt.Errorf("%s: %d", errValueToDecodeTooLong, len(value))
 	}
 	// 2. Decode from base64.
 	b, err := decode([]byte(value))
 	if err != nil {
-		return err
+		return 0, 0, false, err
 	}
 	// 3. Verify MAC. Value is "date|value|mac".
 	parts := bytes.SplitN(b, []byte("|"), 3)
 	if len(parts) != 3 {
-		return ErrMacInvalid
+		return 0, 0, false, ErrMacInvalid
 	}
 	h := hmac.New(s.hashFunc, s.hashKey)
 	b = append([]byte(name+"|"), b[:len(b)-len(parts[2])-1]...)
 	if err = verifyMac(h, b, parts[2]); err != nil {
-		return err
+		return 0, 0, false, err
 	}
 	// 4. Verify date ranges.
 	var t1 int64
 	if t1, err = strconv.ParseInt(string(parts[0]), 10, 64); err != nil {
-		return errTimestampInvalid
+		return 0, 0, false, errTimestampInvalid
 	}
 	t2 := s.timestamp()
 	if s.minAge != 0 && t1 > t2-s.minAge {
-		return errTimestampTooNew
+		return 0, 0, false, errTimestampTooNew
 	}
 	if s.maxAge != 0 && t1 < t2-s.maxAge {
-		return errTimestampExpired
+		return 0, 0, false, errTimestampExpired
 	}
 	// 5. Decrypt (optional).
 	b, err = decode(parts[1])
 	if err != nil {
-		return err
+		return 0, 0, false, err
 	}
 	if s.block != nil {
 		if b, err = decrypt(s.block, b); err != nil {
-			return err
+			return 0, 0, false, err
 		}
 	}
-	// 6. Deserialize.
-	if err = s.sz.Deserialize(b, dst); err != nil {
-		return cookieError{cause: err, typ: decodeError}
+	// 6. Check signed deadline metadata, if present.
+	body, metaDeadline, hasMeta := splitMetadata(b)
+	if hasMeta {
+		// An authenticated deadline that has been reached expires the value,
+		// even when this codec's own MaxAge would allow a longer life.
+		if metaDeadline <= t2 {
+			return 0, 0, false, errTimestampExpired
+		}
+		deadline = metaDeadline
+		hasMetadata = true
+	} else {
+		body = b
+		deadline = 0
+		hasMetadata = false
+	}
+	// 7. Deserialize.
+	if err = s.sz.Deserialize(body, dst); err != nil {
+		return 0, 0, false, cookieError{cause: err, typ: decodeError}
 	}
 	// Done.
-	return nil
+	return t1, deadline, hasMetadata, nil
+}
+
+// DecodeIssued decodes a cookie value and returns the authenticated issuance
+// timestamp of the credential it carries.
+//
+// The timestamp is the value embedded by securecookie itself when the cookie
+// was signed; it is not derived from any surrounding state and is therefore
+// trustworthy only when DecodeIssued returns a nil error.
+func (s *SecureCookie) DecodeIssued(name, value string, dst interface{}) (int64, error) {
+	issued, _, _, err := s.decodeWithMetadata(name, value, dst)
+	return issued, err
+}
+
+// DecodeDeadline decodes a cookie value and returns the authenticated absolute
+// deadline recorded by EncodeWithMetadata, and false when the value carries no
+// deadline metadata.
+func (s *SecureCookie) DecodeDeadline(name, value string, dst interface{}) (deadline int64, ok bool, err error) {
+	_, dl, has, err := s.decodeWithMetadata(name, value, dst)
+	if err != nil {
+		return 0, false, err
+	}
+	return dl, has, nil
+}
+
+// DecodeWithMetadata decodes a cookie value and returns its authenticated
+// issuance timestamp and the absolute deadline recorded by
+// EncodeWithMetadata. The boolean reports whether the value carries deadline
+// metadata; it is false for values produced by Encode or by legacy
+// securecookie versions.
+//
+// Decoding fails if the codec's own MaxAge or the recorded deadline has been
+// exceeded, so callers can rely on the returned timestamps only after a nil
+// error.
+func (s *SecureCookie) DecodeWithMetadata(name, value string, dst interface{}) (issued, deadline int64, hasDeadline bool, err error) {
+	return s.decodeWithMetadata(name, value, dst)
 }
 
 // timestamp returns the current timestamp, in seconds.
@@ -385,6 +500,72 @@ func verifyMac(h hash.Hash, value []byte, mac []byte) error {
 		return nil
 	}
 	return ErrMacInvalid
+}
+
+// Metadata -------------------------------------------------------------------
+
+// Deadline metadata is stored inside the authenticated payload, before any
+// optional encryption, so its authenticity is covered by the same MAC as the
+// cookie value. The wrapped layout is:
+//
+//	[magic][unsigned varint deadline][serialized value]
+//
+// The magic begins with 0x00, which the gob and JSON serializers cannot
+// produce as a first byte, and the whole record is covered by the HMAC.
+// Legacy payloads (from Encode or from older securecookie releases) never
+// start with the magic sequence, so they are decoded unchanged.
+var metadataMagic = []byte{0x00, 'S', 'C', 'M', 'D', 0x01}
+
+func attachMetadata(payload []byte, deadline int64) []byte {
+	out := make([]byte, 0, len(metadataMagic)+len(payload)+16)
+	out = append(out, metadataMagic...)
+	out = append(out, encodeVarint(uint64(deadline))...)
+	out = append(out, payload...)
+	return out
+}
+
+// splitMetadata splits a decrypted payload into the serialized value and,
+// when present, the signed deadline. A wrapped payload must start with the
+// metadata magic and carry a complete, positive varint deadline; anything
+// else is treated as a legacy unwrapped payload.
+func splitMetadata(payload []byte) (body []byte, deadline int64, ok bool) {
+	if !bytes.HasPrefix(payload, metadataMagic) {
+		return payload, 0, false
+	}
+	d, n := decodeVarint(payload[len(metadataMagic):])
+	if n == 0 || d <= 0 {
+		return payload, 0, false
+	}
+	return payload[len(metadataMagic)+n:], d, true
+}
+
+// encodeVarint encodes v as an unsigned LEB128 varint.
+func encodeVarint(v uint64) []byte {
+	var out []byte
+	for v >= 0x80 {
+		out = append(out, byte(v)|0x80)
+		v >>= 7
+	}
+	return append(out, byte(v))
+}
+
+// decodeVarint decodes an unsigned LEB128 varint and returns the number of
+// bytes consumed, or 0 if the input is not a complete varint.
+func decodeVarint(b []byte) (int64, int) {
+	var v uint64
+	var shift uint
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if shift >= 64 {
+			return 0, 0
+		}
+		v |= uint64(c&0x7f) << shift
+		if c&0x80 == 0 {
+			return int64(v), i + 1
+		}
+		shift += 7
+	}
+	return 0, 0
 }
 
 // Encryption -----------------------------------------------------------------

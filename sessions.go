@@ -38,6 +38,18 @@ type Session struct {
 	IsNew   bool
 	store   Store
 	name    string
+
+	// migration is non-nil when this session was successfully decoded from a
+	// cookie signed by a backend codec. It records everything needed to
+	// re-issue the credential under the primary codec without changing its
+	// absolute validity.
+	migration *sessionMigration
+	// migrated reports that the migration entry point already handled this
+	// session for the current request, so a second call is a no-op.
+	migrated bool
+	// migratedErr records the outcome of the first migration attempt so that
+	// repeated calls do not write another cookie but report the same error.
+	migratedErr error
 }
 
 // Flashes returns a slice of flash messages from the session.
@@ -79,6 +91,23 @@ func (s *Session) AddFlash(value interface{}, vars ...string) {
 // the response or returning from the handler.
 func (s *Session) Save(r *http.Request, w http.ResponseWriter) error {
 	return s.store.Save(r, w, s)
+}
+
+// Migrate is a convenience method to migrate this session to the primary
+// codec. It is the same as calling store.(interface{ Migrate(...) }) but only
+// for stores that support explicit migration; see CookieStore.Migrate.
+//
+// It does not renew the session and produces no cookie for sessions that are
+// new or already use the primary codec.
+func (s *Session) Migrate(r *http.Request, w http.ResponseWriter) error {
+	if s.store == nil {
+		return ErrMigrationUnsupported
+	}
+	m, ok := s.store.(migratingStore)
+	if !ok {
+		return ErrMigrationUnsupported
+	}
+	return m.Migrate(r, w, s)
 }
 
 // Name returns the name used to register the session.
@@ -163,6 +192,55 @@ func (s *Registry) Save(w http.ResponseWriter) error {
 	return nil
 }
 
+// Migrate explicitly migrates every registered session that was decoded from
+// a non-primary codec, re-issuing it under the primary codec while preserving
+// its original absolute deadline. Sessions that are new, already use the
+// primary codec, or were not decoded at all are left untouched and report no
+// error. Stores that do not support migration are skipped.
+//
+// Each session is handled independently: a failure for one session does not
+// prevent the others from being migrated, and no session that failed writes a
+// cookie. Sessions already handled by a previous Migrate call in the same
+// request are not written again; their earlier outcome is reported.
+//
+// This is an explicit, opt-in operation and is independent of Save: it does not
+// renew sessions and does not change Values, IsNew, flashes or session Options.
+//
+// Typical handler usage:
+//
+//	session, err := store.Get(r, "session-name")
+//	// ... read session.Values ...
+//	if err := sessions.Migrate(r, w); err != nil {
+//	    // handle; failed sessions wrote no cookies
+//	}
+func (s *Registry) Migrate(w http.ResponseWriter) error {
+	var errMulti MultiError
+	for name, info := range s.sessions {
+		session := info.s
+		if session == nil {
+			continue
+		}
+		if session.store == nil {
+			errMulti = append(errMulti, fmt.Errorf(
+				"sessions: missing store for session %q", name))
+			continue
+		}
+		m, ok := session.store.(migratingStore)
+		if !ok {
+			// This store has no migration capability; leave it alone.
+			continue
+		}
+		if err := m.Migrate(s.request, w, session); err != nil {
+			errMulti = append(errMulti, fmt.Errorf(
+				"sessions: error migrating session %q -- %v", name, err))
+		}
+	}
+	if errMulti != nil {
+		return errMulti
+	}
+	return nil
+}
+
 // Helpers --------------------------------------------------------------------
 
 func init() {
@@ -172,6 +250,14 @@ func init() {
 // Save saves all sessions used during the current request.
 func Save(r *http.Request, w http.ResponseWriter) error {
 	return GetRegistry(r).Save(w)
+}
+
+// Migrate explicitly migrates all sessions read during the current request to
+// the primary codec, preserving their original absolute deadlines. It is
+// independent of Save and opt-in per request; see Registry.Migrate for the
+// per-session rules.
+func Migrate(r *http.Request, w http.ResponseWriter) error {
+	return GetRegistry(r).Migrate(w)
 }
 
 // NewCookie returns an http.Cookie with the options set. It also sets
