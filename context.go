@@ -76,6 +76,14 @@ type Context struct {
 
 	methodsAllowed   []methodTyp // allowed methods in case of a 405
 	methodNotAllowed bool
+
+	// mountChain is the stack of Mount instances entered while routing the
+	// current request, outermost mount first. Each Mount is the concrete
+	// attachment registration (with its per-entry error handlers) that handed
+	// the request to a sub-router. It is request-scoped state: Reset clears it
+	// so a Context borrowed from the pool for a later request never carries
+	// the previous request's mount identity.
+	mountChain []*Mount
 }
 
 // Reset a routing context to its initial state.
@@ -93,6 +101,11 @@ func (x *Context) Reset() {
 	x.methodNotAllowed = false
 	x.methodsAllowed = x.methodsAllowed[:0]
 	x.parentCtx = nil
+
+	// Drop every mount identity from the previous request. The Mount values
+	// themselves are shared, long-lived registrations and are not modified.
+	clear(x.mountChain)
+	x.mountChain = x.mountChain[:0]
 }
 
 // Clone a routing context so that it may be used outside of the request/response
@@ -115,6 +128,9 @@ func (x *Context) Clone() *Context {
 
 	clone.RoutePatterns = slices.Clone(x.RoutePatterns)
 	clone.methodsAllowed = slices.Clone(x.methodsAllowed)
+	// Mount instances are shared, immutable-per-registration values; clone
+	// the chain slice so the copy does not alias the request's stack.
+	clone.mountChain = slices.Clone(x.mountChain)
 
 	return &clone
 }

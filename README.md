@@ -172,6 +172,37 @@ func AdminOnly(next http.Handler) http.Handler {
 ```
 
 
+### Mounting one sub-router at multiple entry points
+
+The same `*chi.Mux` (routes and middleware defined once) can be attached to
+several entry paths with `MountWithOptions`. Each call creates an independent
+mount instance and can carry its own `NotFound` and `MethodNotAllowed`
+handlers. The mount instance of the request actually traversed is carried on
+the routing context through nested routers, so error pages never leak
+between entries regardless of registration order.
+
+```go
+portal := buildPortal() // routes + middleware maintained once
+
+app.MountWithOptions("/console/{tenant}", portal,
+    chi.WithMountNotFound(consoleNotFound),
+    chi.WithMountMethodNotAllowed(consoleMethodNotAllowed),
+)
+app.MountWithOptions("/embed/{tenant}", portal,
+    chi.WithMountNotFound(embedNotFound),
+    chi.WithMountMethodNotAllowed(embedMethodNotAllowed),
+)
+```
+
+Error handling resolves in this order: the failing router's own
+`NotFound`/`MethodNotAllowed` handler first, then the nearest explicit handler
+along the request's mount chain (innermost mount outward), then the owning
+parent routers' inherited handlers, and finally chi's defaults. The classic
+`Mount` call is unchanged and keeps its historical single-mount inheritance
+behavior. See [`_examples/mount-options`](_examples/mount-options/main.go) for
+a runnable server with httptest coverage.
+
+
 ## Router interface
 
 chi's router is based on a kind of [Patricia Radix trie](https://en.wikipedia.org/wiki/Radix_tree).

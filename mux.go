@@ -63,6 +63,13 @@ func NewMux() *Mux {
 func (mx *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Ensure the mux has some routes defined on the mux
 	if mx.handler == nil {
+		// When entered as a mounted sub-router the request already carries
+		// chi's routing context, so resolve the missing-route response through
+		// the per-request mount chain as routeHTTP does below.
+		if rctx, _ := r.Context().Value(RouteCtxKey).(*Context); rctx != nil {
+			mx.resolveNotFound(rctx).ServeHTTP(w, r)
+			return
+		}
 		mx.NotFoundHandler().ServeHTTP(w, r)
 		return
 	}
@@ -292,6 +299,14 @@ func (mx *Mux) Route(pattern string, fn func(r Router)) Router {
 // Note that Mount() simply sets a wildcard along the `pattern` that will continue
 // routing at the `handler`, which in most cases is another chi.Router. As a result,
 // if you define two Mount() routes on the exact same pattern the mount will panic.
+//
+// Mount keeps the historical single-mount behavior: when the mounted router does
+// not define its own error handlers, the parent mux's NotFound and
+// MethodNotAllowed handlers are inherited into it (and recursively into its
+// subrouters). For mounting the same sub-router at several entry points with
+// entry-specific error handlers, use [Mux.MountWithOptions] instead, which keeps
+// the shared router untouched and carries the per-request mount identity through
+// nested routing.
 func (mx *Mux) Mount(pattern string, handler http.Handler) {
 	if handler == nil {
 		panic(fmt.Sprintf("chi: attempting to Mount() a nil handler on '%s'", pattern))
@@ -320,6 +335,18 @@ func (mx *Mux) Mount(pattern string, handler http.Handler) {
 		subr.MethodNotAllowed(mx.methodNotAllowedHandler)
 	}
 
+	// The legacy Mount entry is still a distinct mount instance on the
+	// per-request chain, but it carries no explicit per-entry error handlers;
+	// the inheritance above preserves the previous behavior.
+	mx.registerMount(pattern, handler, &Mount{pattern: pattern, parent: mx, target: handler})
+}
+
+// registerMount performs the actual tree registration shared by Mount and
+// MountWithOptions. The mount handler shifts the routing path past the
+// previous subrouter, resets the connecting wildcard parameter, and records
+// the mount instance on the request's routing context for the duration of
+// the nested dispatch.
+func (mx *Mux) registerMount(pattern string, handler http.Handler, mount *Mount) {
 	mountHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rctx := RouteContext(r.Context())
 
@@ -331,6 +358,13 @@ func (mx *Mux) Mount(pattern string, handler http.Handler) {
 		if n >= 0 && rctx.URLParams.Keys[n] == "*" && len(rctx.URLParams.Values) > n {
 			rctx.URLParams.Values[n] = ""
 		}
+
+		// Make this concrete mount entry the current mount identity for the
+		// whole nested routing lifecycle, including error handling at any
+		// depth below it. The stack is popped when the mounted handler returns
+		// and the Context is Reset before returning to the pool.
+		rctx.pushMount(mount)
+		defer rctx.popMount()
 
 		handler.ServeHTTP(w, r)
 	})
@@ -475,7 +509,11 @@ func (mx *Mux) routeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	method, ok := methodMap[rctx.RouteMethod]
 	if !ok {
-		mx.MethodNotAllowedHandler().ServeHTTP(w, r)
+		if h := mx.resolveMethodNotAllowed(rctx); h != nil {
+			h.ServeHTTP(w, r)
+		} else {
+			mx.MethodNotAllowedHandler().ServeHTTP(w, r)
+		}
 		return
 	}
 
@@ -492,9 +530,13 @@ func (mx *Mux) routeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rctx.methodNotAllowed {
-		mx.MethodNotAllowedHandler(rctx.methodsAllowed...).ServeHTTP(w, r)
+		if h := mx.resolveMethodNotAllowed(rctx); h != nil {
+			h.ServeHTTP(w, r)
+		} else {
+			mx.MethodNotAllowedHandler(rctx.methodsAllowed...).ServeHTTP(w, r)
+		}
 	} else {
-		mx.NotFoundHandler().ServeHTTP(w, r)
+		mx.resolveNotFound(rctx).ServeHTTP(w, r)
 	}
 }
 
