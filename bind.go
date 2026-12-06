@@ -170,6 +170,9 @@ func bindPathAndQuery(c *Context, target any) error {
 // is cached here; per-request, per-instance reflect.Value operations still happen in bindData.
 type bindFieldMeta struct {
 	index int // field index within the struct
+	// fieldName is the Go struct field name, used to build canonical field paths
+	// for traced binding errors and traces (e.g. "EmbedA.ID").
+	fieldName string
 	// fieldKind is the DECLARED field kind (typeField.Type.Kind()), used only for unmarshal dispatch.
 	// It is intentionally not the post-anonymous-pointer-deref live kind; bindData computes that
 	// separately as structFieldKind where needed.
@@ -177,9 +180,15 @@ type bindFieldMeta struct {
 	anonymous bool   // reflect.StructField.Anonymous
 	formatTag string // value of the `format` struct tag
 	// binding-source tag values. bindData is only ever called with one of these four tags (see the
-	// callers BindPathValues/BindQueryParams/BindBody/BindHeaders). Keep these fields, the four
+	// callers BindPathValues/BindQueryParams/BindBody/BindHeaders). Keep these fields, the
 	// f.Tag.Get(...) lines in bindMetaFor, and the tagName switch in sync if a source is ever added.
 	param, query, form, header string
+	// pathTag is the optional `path` struct tag naming a route path parameter.
+	// It is an explicit alias of the historical `param` tag for the path source;
+	// when both are present, `path` takes precedence (see tagName).
+	pathTag string
+	// jsonTag is the raw value of the `json` struct tag (name,options) used by the traced JSON phase.
+	jsonTag string
 }
 
 // tagName returns the field's tag value for the given binding source tag.
@@ -187,6 +196,9 @@ type bindFieldMeta struct {
 func (m *bindFieldMeta) tagName(tag string) string {
 	switch tag {
 	case "param":
+		if m.pathTag != "" {
+			return m.pathTag
+		}
 		return m.param
 	case "query":
 		return m.query
@@ -218,6 +230,7 @@ func bindMetaFor(typ reflect.Type) *bindStructMeta {
 		f := typ.Field(i)
 		meta.fields[i] = bindFieldMeta{
 			index:     i,
+			fieldName: f.Name,
 			anonymous: f.Anonymous,
 			fieldKind: f.Type.Kind(),
 			formatTag: f.Tag.Get("format"),
@@ -225,6 +238,8 @@ func bindMetaFor(typ reflect.Type) *bindStructMeta {
 			query:     f.Tag.Get("query"),
 			form:      f.Tag.Get("form"),
 			header:    f.Tag.Get("header"),
+			pathTag:   f.Tag.Get("path"),
+			jsonTag:   f.Tag.Get("json"),
 		}
 	}
 	bindStructCache.Store(typ, meta)
