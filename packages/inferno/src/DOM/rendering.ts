@@ -23,6 +23,7 @@ import {
   renderCheck,
 } from './utils/common';
 import { type DelegateEventTypes } from './events/delegation';
+import { registerRoot, unregisterRoot } from './events/ancestry';
 
 const hasDocumentAvailable: boolean = typeof document !== 'undefined';
 
@@ -93,6 +94,9 @@ export function renderInternal(
       if (mustCloneVNode(input as VNode, null)) {
         input = directClone(input as VNode);
       }
+      // The render root identity stamps every element mounted into this container, so a
+      // delegated dispatch can keep to its own source tree across portals and shared targets
+      registerRoot(parentDOM as Node);
       mount(
         input as VNode,
         parentDOM as Element,
@@ -108,6 +112,9 @@ export function renderInternal(
     if (isNullOrUndef(input)) {
       remove(rootInput, parentDOM as Element, animations);
       (parentDOM as any).$V = null;
+      // The whole source tree is gone: detach its identity so nodes kept alive by foreign code
+      // can no longer resolve back to this render root
+      unregisterRoot(parentDOM as Node);
     } else {
       if (mustCloneVNode(input as VNode, rootInput)) {
         input = directClone(input as VNode);

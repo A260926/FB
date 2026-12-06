@@ -5,6 +5,10 @@ import {
   normalizeEventName,
 } from './../utils/common';
 import { isLinkEventObject } from './linkEvent';
+import {
+  getDispatchRoot,
+  getLogicalParent,
+} from './ancestry';
 
 interface IEventData {
   dom: Element;
@@ -168,8 +172,26 @@ function dispatchEvents(
   prop: string,
   eventData: IEventData,
 ): void {
-  let dom = getTargetNode(event);
-  do {
+  const target = getTargetNode(event);
+  // Pin the dispatch to the render root that owns the original target. Portal jumps stay inside
+  // this source tree, so target containers, other applications and roots rendered into during a
+  // handler never join the synthetic chain.
+  const dispatchRoot = getDispatchRoot(target);
+
+  // Snapshot the full logical chain before any handler runs. A handler may setState and replace
+  // the current node, or render synchronously into another root; the running dispatch keeps the
+  // ancestry it started with instead of following a mutated tree.
+  const chain: Node[] = [];
+  let node: Node | null = target;
+
+  while (!isNull(node)) {
+    chain.push(node);
+    node = getLogicalParent(node, dispatchRoot);
+  }
+
+  for (let i = 0; i < chain.length; ++i) {
+    const dom: any = chain[i];
+
     // Html Nodes can be nested fe: span inside button in that scenario browser does not handle disabled attribute on parent,
     // because the event listener is on document.body
     // Don't process clicks on disabled elements
@@ -193,8 +215,7 @@ function dispatchEvents(
         return;
       }
     }
-    dom = dom.parentNode;
-  } while (!isNull(dom));
+  }
 }
 
 function stopPropagation(): void {

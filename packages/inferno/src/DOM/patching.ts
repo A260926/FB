@@ -41,6 +41,16 @@ import {
 } from './utils/componentUtil';
 import { validateKeys } from '../core/validate';
 import { mountRef, unmountRef } from '../core/refs';
+import {
+  beginPortalMount,
+  claimBoundaryRoots,
+  endPortalMount,
+  findBoundaryOwner,
+  getPortalOwner,
+  rehomePortal,
+  releaseBoundaryRoot,
+  syncPortal,
+} from './events/ancestry';
 
 function replaceWithNewNode(
   lastVNode,
@@ -51,7 +61,22 @@ function replaceWithNewNode(
   lifecycle: Array<() => void>,
   animations: AnimationQueues,
 ): void {
+  // Resolve a portal boundary claim before the old node leaves, then re-apply it once the
+  // replacement is mounted. This covers a component swapping its own top-level node, where
+  // the portal vNode itself is never patched.
+  const boundaryOwner = findBoundaryOwner(lastVNode, parentDOM);
+
+  if (boundaryOwner !== null) {
+    releaseBoundaryRoot(boundaryOwner, lastVNode);
+  }
+
   unmount(lastVNode, animations);
+
+  if (boundaryOwner !== null) {
+    // The replacement lands in another application's mounted host: keep the portal active so
+    // the whole new subtree is stamped with the source render root, not the host's
+    beginPortalMount(boundaryOwner);
+  }
 
   // One replaceChild, unless leave hooks inside lastVNode have to animate out before its removal
   if (
@@ -72,6 +97,14 @@ function replaceWithNewNode(
       animations,
     );
     removeVNodeDOM(lastVNode, parentDOM, animations);
+  }
+
+  if (boundaryOwner !== null) {
+    endPortalMount();
+  }
+
+  if (boundaryOwner !== null) {
+    claimBoundaryRoots(boundaryOwner, nextVNode);
   }
 }
 
@@ -255,12 +288,22 @@ function patchPortal(
   const nextContainer = nextVNode.ref as Element;
   let nextChildren = nextVNode.children as VNode;
   const nextChildFlags = nextVNode.flags & VNodeFlags.ChildFlagsMask;
+  const owner = getPortalOwner(lastVNode);
 
   if (
     nextChildFlags === VNodeFlags.HasVNodeChildren &&
     mustCloneVNode(nextChildren, lastVNode.children as VNode)
   ) {
     nextChildren = nextVNode.children = directClone(nextChildren);
+  }
+
+  // The same portal keeps its source owner across renders; a changed target container only
+  // rehomes it, it never re-records a physical parent
+  if (owner !== undefined) {
+    rehomePortal(owner, nextVNode, nextContainer);
+    // Keep the portal active while reconciling so newly mounted children keep the portal's
+    // render root even when the target container belongs to another application
+    beginPortalMount(owner);
   }
 
   patchChildren(
@@ -277,6 +320,10 @@ function patchPortal(
     animations,
   );
 
+  if (owner !== undefined) {
+    endPortalMount();
+  }
+
   nextVNode.dom = lastVNode.dom;
 
   if (lastContainer !== nextContainer && !isInvalid(nextChildren)) {
@@ -284,6 +331,12 @@ function patchPortal(
     if (activeMoveAnimations !== null) {
       activeMoveAnimations.reparent(nextChildren, nextContainer);
     }
+  }
+
+  // Rebuild the portal boundary claims from the reconciled tree, so added, removed, replaced
+  // or fragment roots all keep pointing back at this portal's source placeholder
+  if (owner !== undefined) {
+    syncPortal(owner, lastVNode.children as VNode, nextChildren);
   }
 }
 

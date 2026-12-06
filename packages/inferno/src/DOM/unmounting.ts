@@ -2,6 +2,7 @@ import type { VNode } from '../core/types';
 import { isFunction, isNull, isNullOrUndef } from 'inferno-shared';
 import { VNodeFlags } from 'inferno-vnode-flags';
 import { unmountSyntheticEvents } from './events/delegation';
+import { disposePortal, unmarkElement } from './events/ancestry';
 import {
   AnimationQueues,
   NO_ANIMATIONS,
@@ -44,6 +45,10 @@ export function unmount(vNode, animations: AnimationQueues): void {
         unmountSyntheticEvents(dom, bits);
       }
     }
+
+    // Drop logical ownership: an unmounted node re-inserted by foreign code must not resolve
+    // back to this tree anymore
+    unmarkElement(vNode.dom);
 
     if (flags & VNodeFlags.MultipleChildren) {
       if (flags & VNodeFlags.HasKeyedChildren) {
@@ -116,6 +121,8 @@ export function unmount(vNode, animations: AnimationQueues): void {
       }
       unmount(children, childAnimations);
     } else if (flags & VNodeFlags.Portal) {
+      // Release the portal's source-tree links before its content is torn down
+      disposePortal(vNode, children);
       remove(children as VNode, vNode.ref, animations);
     } else if (flags & VNodeFlags.Fragment) {
       if (flags & VNodeFlags.MultipleChildren) {

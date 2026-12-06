@@ -33,6 +33,13 @@ import {
 } from './utils/componentUtil';
 import { validateKeys } from '../core/validate';
 import { mountRef } from '../core/refs';
+import {
+  beginPortalMount,
+  createPortalOwner,
+  endPortalMount,
+  markMountedElement,
+  syncPortal,
+} from './events/ancestry';
 
 export function mount(
   vNode: VNode,
@@ -118,13 +125,28 @@ function mountPortal(
   if (mustCloneVNode(children, null)) {
     vNode.children = children = directClone(children);
   }
-  mount(children, vNode.ref, context, false, null, lifecycle, animations);
 
   const placeHolderVNode = createVoidVNode();
 
   mountText(placeHolderVNode, parentDOM, nextNode);
 
   vNode.dom = placeHolderVNode.dom;
+
+  // Logical ownership links the portal's target content back to this placeholder in the
+  // source tree. It is created before the subtree mounts so nested portals inherit its root.
+  const owner = createPortalOwner(
+    vNode,
+    placeHolderVNode.dom as Node,
+    vNode.ref as Node,
+    parentDOM,
+  );
+
+  beginPortalMount(owner);
+  mount(children, vNode.ref, context, false, null, lifecycle, animations);
+  endPortalMount();
+
+  // Claim the boundary element(s) the portal places directly into its target container.
+  syncPortal(owner, null, children);
 }
 
 function mountFragment(
@@ -203,6 +225,11 @@ export function mountElement(
     vNode.type,
     (isSVG = isSVG || (flags & VNodeFlags.SvgElement) > 0),
   ));
+
+  // Track the element and stamp its render root before the children mount, so descendants
+  // resolve the same root even when they physically live inside a portal target container
+  markMountedElement(dom, parentDOM);
+
   let children = vNode.children;
 
   if (!isNullOrUndef(className) && className !== '') {
