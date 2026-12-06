@@ -1,0 +1,76 @@
+{% macro render(id) %}
+  <section id="{{ id }}" class="{{ id }}">
+    <article class="TreeLayoutWrapper">
+      <header class="TreeLayoutHeader">
+        <h3 class="Heading Heading--size3 Heading--colorWhite">Tree layout</h3>
+        <p class="TreeLayoutHint">
+          Drag a title row over another: top third inserts before, bottom third
+          inserts after and the middle third nests it as the last child.
+        </p>
+      </header>
+
+      <ol class="TreeLayout" data-root>
+        <li class="TreeLayoutNode" data-node="home">
+          <div class="TreeLayoutRow" data-row>
+            <button class="TreeLayoutToggle" type="button" aria-label="Toggle home">▾</button>
+            <span class="TreeLayoutLabel">Home</span>
+          </div>
+          <ol class="TreeLayoutChildren" data-children>
+            <li class="TreeLayoutNode" data-node="hero">
+              <div class="TreeLayoutRow" data-row>
+                <span class="TreeLayoutSpacer"></span>
+                <span class="TreeLayoutLabel">Hero banner</span>
+              </div>
+            </li>
+            <li class="TreeLayoutNode" data-node="collection">
+              <div class="TreeLayoutRow" data-row>
+                <button class="TreeLayoutToggle" type="button" aria-label="Toggle collection">▾</button>
+                <span class="TreeLayoutLabel">Collection list</span>
+              </div>
+              <ol class="TreeLayoutChildren" data-children>
+                <li class="TreeLayoutNode" data-node="featured">
+                  <div class="TreeLayoutRow" data-row>
+                    <span class="TreeLayoutSpacer"></span>
+                    <span class="TreeLayoutLabel">Featured products</span>
+                  </div>
+                </li>
+                <li class="TreeLayoutNode" data-node="promo">
+                  <div class="TreeLayoutRow" data-row>
+                    <span class="TreeLayoutSpacer"></span>
+                    <span class="TreeLayoutLabel">Promotion grid</span>
+                  </div>
+                </li>
+              </ol>
+            </li>
+          </ol>
+        </li>
+        <li class="TreeLayoutNode TreeLayoutNode--isCollapsed" data-node="pages" data-collapsed>
+          <div class="TreeLayoutRow" data-row>
+            <button class="TreeLayoutToggle" type="button" aria-label="Toggle pages">▸</button>
+            <span class="TreeLayoutLabel">Pages</span>
+          </div>
+          <ol class="TreeLayoutChildren" data-children>
+            <li class="TreeLayoutNode" data-node="about">
+              <div class="TreeLayoutRow" data-row>
+                <span class="TreeLayoutSpacer"></span>
+                <span class="TreeLayoutLabel">About us</span>
+              </div>
+            </li>
+            <li class="TreeLayoutNode" data-node="contact">
+              <div class="TreeLayoutRow" data-row>
+                <span class="TreeLayoutSpacer"></span>
+                <span class="TreeLayoutLabel">Contact</span>
+              </div>
+            </li>
+          </ol>
+        </li>
+        <li class="TreeLayoutNode" data-node="footer">
+          <div class="TreeLayoutRow" data-row>
+            <span class="TreeLayoutSpacer"></span>
+            <span class="TreeLayoutLabel">Footer</span>
+          </div>
+        </li>
+      </ol>
+    </article>
+  </section>
+{% endmacro %}

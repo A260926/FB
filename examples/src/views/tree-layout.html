@@ -1,0 +1,29 @@
+{% extends 'templates/document.html' %}
+
+{% import 'components/Document/Head.html' as Head %}
+{% import 'components/Sidebar/Sidebar.html' as Sidebar %}
+{% import 'components/PageHeader/PageHeader.html' as PageHeader %}
+
+{% import 'content/Sortable/TreeLayout/TreeLayout.html' as TreeLayout %}
+
+{% set ViewAttr = {
+  id: 'TreeLayout',
+  parent: 'Sortable',
+  child: 'Tree layout',
+  subheading: 'Drag whole subtrees between nested layout sections with TreeSortable. Hover a collapsed branch to open it.'
+} %}
+
+{% block PageId %}{{ ViewAttr.id }}{% endblock %}
+
+{% block head %}
+  {{ Head.render(ViewAttr) }}
+{% endblock %}
+
+{% block sidebar %}
+  {{ Sidebar.render(ViewAttr, DataPages) }}
+{% endblock %}
+
+{% block main %}
+  {{ PageHeader.render(ViewAttr) }}
+  {{ TreeLayout.render(ViewAttr.id) }}
+{% endblock %}

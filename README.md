@@ -127,6 +127,8 @@ You can find the documentation for each module within their respective directori
   - [SortAnimation](src/Plugins/SortAnimation)
 - [Sortable](src/Sortable)
   - [SortableEvent](src/Sortable/SortableEvent)
+- [TreeSortable](src/TreeSortable)
+  - [TreeSortableEvent](src/TreeSortable/TreeSortableEvent)
 - [Swappable](src/Swappable)
   - [SwappableEvent](src/Swappable/SwappableEvent)
 

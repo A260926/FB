@@ -1,0 +1,107 @@
+////
+/// Content
+/// TreeLayout
+////
+
+@import 'utils/shared/layout';
+
+.TreeLayout {
+  @include centered-width(columns(5));
+
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.TreeLayoutWrapper {
+  background: #212529;
+  border-radius: 0.4rem;
+  padding: 2rem;
+}
+
+.TreeLayoutHeader {
+  margin-bottom: 1.6rem;
+
+  .TreeLayoutHint {
+    color: #c3cfd8;
+    font-size: 1.3rem;
+    line-height: 1.5;
+    margin: 0.8rem 0 0;
+  }
+}
+
+.TreeLayoutChildren {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 2.4rem;
+}
+
+.TreeLayoutRow {
+  align-items: center;
+  background: #31373d;
+  border: 0.1rem solid transparent;
+  border-radius: 0.4rem;
+  color: #fafbfc;
+  cursor: grab;
+  display: flex;
+  font-size: 1.4rem;
+  gap: 0.8rem;
+  margin-bottom: 0.6rem;
+  padding: 1rem 1.2rem;
+
+  &:hover {
+    border-color: #0042ff;
+  }
+}
+
+.TreeLayoutLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.TreeLayoutSpacer,
+.TreeLayoutToggle {
+  flex: 0 0 2rem;
+  width: 2rem;
+}
+
+.TreeLayoutToggle {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: #c3cfd8;
+  cursor: pointer;
+  font-size: 1.2rem;
+  padding: 0;
+}
+
+// collapsed branches hide their direct child list
+.TreeLayoutNode--isCollapsed {
+  > .TreeLayoutChildren {
+    display: none;
+  }
+}
+
+// TreeSortable preview markers
+.tree-sortable-source--preview {
+  opacity: 0.4;
+}
+
+.tree-sortable-row--insert-before {
+  border-color: #0042ff;
+  box-shadow: 0 -0.3rem 0 #0042ff;
+}
+
+.tree-sortable-row--insert-after {
+  border-color: #0042ff;
+  box-shadow: 0 0.3rem 0 #0042ff;
+}
+
+.tree-sortable-row--insert-child,
+.tree-sortable-list--insert-child {
+  border-color: #ca8cff;
+  box-shadow: inset 0 0 0 0.2rem #ca8cff;
+}

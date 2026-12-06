@@ -8,6 +8,7 @@ import UniqueDropzone from './Droppable/UniqueDropzone';
 import SimpleList from './Sortable/SimpleList';
 import Transformed from './Sortable/Transformed';
 import MultipleContainers from './Sortable/MultipleContainers';
+import TreeLayout from './Sortable/TreeLayout';
 // Swappable
 import Flexbox from './Swappable/Flexbox';
 import Floated from './Swappable/Floated';
@@ -25,6 +26,7 @@ const Content = {
   SimpleList,
   Transformed,
   MultipleContainers,
+  TreeLayout,
   Flexbox,
   Floated,
   GridLayout,

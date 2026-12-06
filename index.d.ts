@@ -77,6 +77,8 @@ declare module '@shopify/draggable' {
       ? SortableSortedEvent
       : TEventName extends 'sortable:stop'
       ? SortableStopEvent
+      : TEventName extends 'tree:move'
+      ? TreeMoveEvent
       : TEventName extends 'swappable:start'
       ? SwappableStartEvent
       : TEventName extends 'swappable:swap'
@@ -470,6 +472,26 @@ declare module '@shopify/draggable' {
   }
 
   export class Sortable<T = SortableEventNames> extends Draggable<T> {}
+
+  /**
+   * TreeSortable
+   */
+  export type TreeSortableEventNames = 'tree:move' | DraggableEventNames;
+
+  export class TreeMoveEvent extends AbstractEvent {
+    readonly dragEvent: DragEvent;
+    readonly node: HTMLElement;
+    readonly parent: HTMLElement;
+    readonly before: HTMLElement | null;
+  }
+
+  export class TreeSortable<T = TreeSortableEventNames> extends Draggable<T> {
+    root: HTMLElement;
+    expandDelay: number;
+    setExpanded(node: HTMLElement, expanded: boolean): void;
+    isCollapsed(node: HTMLElement): boolean;
+    cancel(): void;
+  }
 
   /**
    * Swappable
