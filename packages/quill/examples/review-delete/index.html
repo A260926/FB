@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quill 审阅删除模块 · 双编辑器示例</title>
+    <link rel="stylesheet" href="../../dist/dist/quill.snow.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <div>
+        <h1>Quill 可选审阅删除模块 <code>review-delete</code></h1>
+        <p class="subtitle">
+          开启后，删除先变成<span class="tag tag-pending">待审区间</span>：原文（含同段文字与内嵌对象）仍在真实文档中、可见且可选中；
+          <b>接受</b>才真正删除，<b>拒绝</b>恢复普通内容。另一个编辑器通过
+          <code>updateContents(delta, 'api')</code> 施加外部变更，待审区间按左闭右开
+          <code>[start, end)</code> 跟随 Delta 映射。
+        </p>
+      </div>
+      <label class="switch">
+        <input id="enable-toggle" type="checkbox" checked />
+        <span>启用审阅删除拦截</span>
+      </label>
+    </header>
+
+    <main class="layout">
+      <section class="card" id="card-a">
+        <div class="card-head">
+          <h2>编辑器 A · 审阅编辑器（安装模块）</h2>
+          <div class="card-actions">
+            <button id="accept-all" class="btn btn-primary" type="button">全部接受</button>
+            <button id="reject-all" class="btn" type="button">全部拒绝</button>
+          </div>
+        </div>
+
+        <div id="toolbar-a" class="toolbar">
+          <button type="button" class="ql-bold" data-format="bold" title="加粗">B</button>
+          <button type="button" class="ql-italic" data-format="italic" title="斜体"><i>I</i></button>
+          <button type="button" class="ql-underline" data-format="underline" title="下划线"><u>U</u></button>
+          <button type="button" class="ql-strike" data-format="strike" title="删除线">S</button>
+          <button id="insert-image-a" type="button" class="btn btn-small" title="在光标处插入内嵌图片">＋ 内嵌图片</button>
+          <button id="stage-selection" type="button" class="btn btn-small" title="把当前选区直接登记为待审区间（API stageRange）">登记选区为待审</button>
+        </div>
+        <div id="editor-a"></div>
+
+        <div class="review-panel">
+          <div class="review-panel-head">
+            <h3>待审区间 <span id="review-count" class="count">0</span></h3>
+            <button id="highlight-toggle" class="btn btn-small" type="button">高亮联动：开</button>
+          </div>
+          <ul id="review-list" class="review-list">
+            <li class="review-empty">暂无待审区间 —— 在编辑器 A 中选中文字/图片后按 Backspace / Delete，或粘贴替换选区。</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="card" id="card-b">
+        <div class="card-head">
+          <h2>编辑器 B · 外部变更源（普通 Quill）</h2>
+          <label class="sync-check">
+            <input id="sync-toggle" type="checkbox" checked />
+            <span>B 的每次 text-change 都作为外部 Delta 应用到 A</span>
+          </label>
+        </div>
+        <div id="toolbar-b" class="toolbar">
+          <button type="button" class="ql-bold" data-format="bold" title="加粗">B</button>
+          <button type="button" class="ql-italic" data-format="italic" title="斜体"><i>I</i></button>
+          <button type="button" class="ql-underline" data-format="underline" title="下划线"><u>U</u></button>
+          <button id="insert-image-b" type="button" class="btn btn-small">＋ 内嵌图片</button>
+          <button id="scripted-interleave" type="button" class="btn btn-small btn-accent">运行交错更新脚本</button>
+        </div>
+        <div id="editor-b"></div>
+        <p class="hint">
+          在 B 中输入、格式化、删除都会通过 <code>quillA.updateContents(delta, 'api')</code>
+          进入 A。注意观察 A 中待审区间的位置映射、边界插入归属，以及两个相邻但不同 id 的区间不会合并。
+        </p>
+      </section>
+    </main>
+
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="card-head">
+          <h2>Delta 导出（编辑器 A）</h2>
+          <div class="card-actions">
+            <label class="sync-check"><input id="auto-export" type="checkbox" checked /> 自动刷新</label>
+            <button id="refresh-export" class="btn btn-small" type="button">刷新</button>
+          </div>
+        </div>
+        <div class="export-tabs">
+          <button class="tab active" data-export="review">review-delete 侧车 JSON</button>
+          <button class="tab" data-export="delta">完整 Delta（含标记属性）</button>
+          <button class="tab" data-export="clean">干净 Delta（剥离标记）</button>
+        </div>
+        <pre id="export-view" class="export-view"></pre>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>事件日志</h2><button id="clear-log" class="btn btn-small" type="button">清空</button></div>
+        <ul id="event-log" class="event-log"></ul>
+      </div>
+    </section>
+
+    <footer class="page-footer">
+      <p>
+        运行方式：先在仓库根目录执行 <code>npm run build -w quill</code> 生成
+        <code>packages/quill/dist/dist/quill.js</code>，然后用浏览器直接打开本页面，
+        或在 <code>packages/quill</code> 下运行 <code>npx serve .</code> 后访问
+        <code>/examples/review-delete/index.html</code>。
+      </p>
+    </footer>
+
+    <script src="../../dist/dist/quill.js"></script>
+    <script src="demo.js"></script>
+  </body>
+</html>

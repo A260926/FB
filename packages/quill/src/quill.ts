@@ -35,11 +35,14 @@ import Formula from './formats/formula.js';
 import Image from './formats/image.js';
 import Video from './formats/video.js';
 
+import ReviewDeleteMark from './formats/review-delete.js';
+
 import CodeBlock, { Code as InlineCode } from './formats/code.js';
 
 import Syntax from './modules/syntax.js';
 import Table from './modules/table.js';
 import Toolbar from './modules/toolbar.js';
+import ReviewDeleteModuleClass from './modules/review-delete.js';
 
 import Icons from './ui/icons.js';
 import Picker from './ui/picker.js';
@@ -98,10 +101,12 @@ Quill.register(
     'formats/formula': Formula,
     'formats/image': Image,
     'formats/video': Video,
+    'formats/review-delete': ReviewDeleteMark,
 
     'modules/syntax': Syntax,
     'modules/table': Table,
     'modules/toolbar': Toolbar,
+    'modules/review-delete': ReviewDeleteModuleClass,
 
     'themes/bubble': BubbleTheme,
     'themes/snow': SnowTheme,
@@ -131,5 +136,30 @@ export type {
   ExpandedQuillOptions,
   QuillOptions,
 };
+
+export { default as ReviewDeleteModule } from './modules/review-delete.js';
+export { default as ReviewDeleteMark } from './formats/review-delete.js';
+export {
+  REVIEW_DELETE_FORMAT,
+  REVIEW_DELETE_EVENT,
+  REVIEW_DELETE_DEFAULTS,
+  extractDeleteSpans,
+  rewriteDeletesToMarkers,
+  mapSegmentsThroughDelta,
+  scanMarkerRuns,
+  buildDeleteDelta,
+  buildFormatDelta,
+  stripReviewMarkers,
+  createReviewExport,
+} from './modules/review-delete.js';
+export type {
+  ReviewSegment,
+  ReviewItem,
+  ReviewExport,
+  ReviewExportRange,
+  ReviewDeleteOptions,
+  ReviewDeleteEventPayload,
+  ReviewDeleteEventType,
+} from './modules/review-delete.js';
 
 export default Quill;
