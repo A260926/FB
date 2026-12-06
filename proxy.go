@@ -18,6 +18,32 @@ type ProxyHttpServer struct {
 	sess int64
 	// KeepDestinationHeaders indicates the proxy should retain any headers present in the http.Response before proxying
 	KeepDestinationHeaders bool
+	// ForwardInformationalResponses enables relaying upstream 1xx
+	// informational responses (currently 102 Processing and 103 Early Hints)
+	// to the downstream client as they arrive, instead of discarding them
+	// inside the RoundTripper. The feature is opt-in and stays disabled by
+	// default, so existing traffic and handlers are unaffected until it is
+	// set.
+	//
+	// It applies to every proxy path (plain HTTP, HTTP/1 MITM inside a
+	// CONNECT tunnel and HTTP/2 MITM) and to whichever RoundTripper the
+	// request actually uses, including a custom ProxyCtx.RoundTripper. Only
+	// 102 and 103 are forwarded: 100 Continue stays owned by the request
+	// body/Expect flow and 101 Switching Protocols by the upgrade flow.
+	//
+	// Each informational response is forwarded with its own headers only.
+	// Standard hop-by-hop headers, the headers nominated by Connection,
+	// Content-Length, Transfer-Encoding and Trailer are stripped first.
+	// Headers from one informational response never leak into a later one,
+	// the final response or another request on a reused connection. Response
+	// handlers (OnResponse) still run only for the final response.
+	//
+	// If the request carries an httptrace.ClientTrace, its
+	// Got1xxResponse hook keeps being invoked for every 1xx response, on an
+	// independent header copy. When the hook rejects an informational
+	// response by returning an error, that response is not forwarded and the
+	// request terminates through the usual RoundTrip error path.
+	ForwardInformationalResponses bool
 	// setting Verbose to true will log information on each request sent to the proxy
 	Verbose bool
 	// Logger is used to emit log messages. Defaults to log.New(os.Stderr, "", log.LstdFlags).

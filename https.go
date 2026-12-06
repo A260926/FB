@@ -548,6 +548,15 @@ func (proxy *ProxyHttpServer) handleHttps(w http.ResponseWriter, r *http.Request
 				scheme = "https"
 			}
 
+			// All writes to the MITM'd client go through this serialized
+			// writer: the local 100 Continue is produced from the goroutine
+			// reading the request body, while forwarded 102/103 header blocks
+			// and the final response head/body are written from the response
+			// goroutine. Serializing whole writes keeps status lines and
+			// header blocks coherent without buffering the upload or the
+			// final response body.
+			connWriter := &mutexWriter{w: client}
+
 			clientReader := http1parser.NewRequestReader(proxy.PreventCanonicalization, client)
 			for !clientReader.IsEOF() {
 				req, err := clientReader.ReadRequest()
@@ -565,12 +574,15 @@ func (proxy *ProxyHttpServer) handleHttps(w http.ResponseWriter, r *http.Request
 					return
 				}
 				// The hijacked MITM connection has no net/http server to send
-				// 100 Continue when a handler reads the request body.
+				// 100 Continue when a handler reads the request body. The
+				// continue writer shares connWriter with the informational
+				// sink and the final response writer, so a local 100, a
+				// forwarded 103 and the final head can never interleave.
 				hasBody := req.Body != nil && req.Body != http.NoBody
 				expectsContinue := headerContains(req.Header, "Expect", "100-continue")
 				var continueBody *continueOnRead
 				if req.ProtoAtLeast(1, 1) && hasBody && expectsContinue {
-					continueBody = &continueOnRead{ReadCloser: req.Body, client: client, canWrite: true}
+					continueBody = &continueOnRead{ReadCloser: req.Body, client: connWriter, canWrite: true}
 					req.Body = continueBody
 				}
 
@@ -616,6 +628,17 @@ func (proxy *ProxyHttpServer) handleHttps(w http.ResponseWriter, r *http.Request
 					ctx.Req = req
 
 					req, resp := proxy.filterRequest(req, ctx)
+
+					// Install the informational sink for this request. It
+					// writes through the same serialized connection writer as
+					// the local 100 Continue and the final response. A new
+					// sink per request keeps one 103's headers off the next
+					// request on a reused connection.
+					var infoSink InformationalWriter
+					if proxy.ForwardInformationalResponses {
+						infoSink = &http1InformationalWriter{writer: connWriter}
+					}
+
 					if resp == nil {
 						if err != nil {
 							if req.URL != nil {
@@ -627,6 +650,9 @@ func (proxy *ProxyHttpServer) handleHttps(w http.ResponseWriter, r *http.Request
 						}
 						if !proxy.KeepHeader {
 							RemoveProxyHeaders(ctx, req)
+						}
+						if infoSink != nil {
+							req = proxy.prepareInformationalRoundTrip(req, infoSink)
 						}
 						resp, err = ctx.RoundTrip(req)
 						if err != nil {
@@ -690,7 +716,9 @@ func (proxy *ProxyHttpServer) handleHttps(w http.ResponseWriter, r *http.Request
 						// body (or else we wouldn't be able to relay the stream).
 						resp.Body = nil
 						// Buffer the head so it ships as one TLS record, not one tiny record per header (trips strict clients).
-						bw := bufio.NewWriter(client)
+						// connWriter keeps the upgrade head serialized with any
+						// earlier 100 Continue or forwarded informational response.
+						bw := bufio.NewWriter(connWriter)
 						if err := writeProtocolSwitchHead(bw, resp); err != nil {
 							ctx.Warnf("Cannot write response header from mitm'd client: %v", err)
 							return false
@@ -722,7 +750,11 @@ func (proxy *ProxyHttpServer) handleHttps(w http.ResponseWriter, r *http.Request
 
 					resp.Body = &onceCloseBody{ReadCloser: resp.Body}
 					defer resp.Body.Close()
-					writer := &responseHeadWriter{writer: client}
+					// The final head/body share connWriter with the local
+					// 100 Continue and forwarded informational responses, so
+					// an informational block arriving while the upload is
+					// still in flight cannot corrupt the final framing.
+					writer := &responseHeadWriter{writer: connWriter}
 					if err := resp.Write(writer); err != nil {
 						ctx.Warnf("Cannot write response from mitm'd client: %v", err)
 						return false

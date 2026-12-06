@@ -22,11 +22,57 @@ func (proxy *ProxyHttpServer) handleHttp(w http.ResponseWriter, r *http.Request)
 			RemoveProxyHeaders(ctx, r)
 		}
 
-		var err error
-		resp, err = ctx.RoundTrip(r)
-		if err != nil {
-			ctx.Error = err
+		// Expect: 100-continue uploads cannot use the ResponseWriter sink
+		// without a race: the server writes the local 100 Continue from the
+		// body-reading goroutine while a forwarded 103 is written from the
+		// serving goroutine. Take over the connection and serialize every
+		// write instead. Falls through to the pump when hijacking is
+		// unavailable.
+		if proxy.ForwardInformationalResponses && expectsContinue(r) {
+			if proxy.serveHijackedInformational(w, r, ctx) {
+				return
+			}
 		}
+	}
+
+	// When informational forwarding is enabled, every upstream 102/103
+	// arriving inside the RoundTripper is written straight to the client via
+	// the response writer. The snapshot keeps the final response header map
+	// free of informational-only headers and preserves any headers middleware
+	// set before the handler ran.
+	var infoSink *responseWriterInformationalSink
+	if proxy.ForwardInformationalResponses {
+		infoSink = newResponseWriterInformationalSink(w)
+	}
+
+	if resp == nil {
+		if infoSink != nil {
+			// The trace hook follows the actual request chain: the default
+			// Transport, a custom ProxyCtx.RoundTripper, and any
+			// Got1xxResponse observer already installed on the request. The
+			// pump keeps every ResponseWriter call on this serving goroutine.
+			r = proxy.prepareInformationalRoundTrip(r, infoSink)
+			var err error
+			resp, err = infoSink.pumpRoundTrip(func() (*http.Response, error) {
+				return ctx.RoundTrip(r)
+			})
+			if err != nil {
+				ctx.Error = err
+			}
+		} else {
+			var err error
+			resp, err = ctx.RoundTrip(r)
+			if err != nil {
+				ctx.Error = err
+			}
+		}
+	}
+
+	// Informational responses never leak into the final response headers or
+	// into an error response: restore the header map to its pre-hint state
+	// before any response filter or final write runs.
+	if infoSink != nil {
+		infoSink.restore()
 	}
 
 	var origBody io.ReadCloser

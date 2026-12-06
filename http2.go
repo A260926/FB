@@ -154,6 +154,16 @@ func (proxy *ProxyHttpServer) handleH2MitmStream(
 	}
 
 	req, resp := proxy.filterRequest(r, ctx)
+
+	// Snapshot the response writer header map before any upstream
+	// informational response can touch it. Each 102/103 is forwarded as its
+	// own HEADERS frame and the map is restored afterwards, so hint headers
+	// never bleed into the final response or a later stream.
+	var infoSink *responseWriterInformationalSink
+	if proxy.ForwardInformationalResponses {
+		infoSink = newResponseWriterInformationalSink(w)
+	}
+
 	if resp == nil {
 		removeH2HopByHopHeaders(req)
 		if !proxy.KeepHeader {
@@ -166,14 +176,35 @@ func (proxy *ProxyHttpServer) handleH2MitmStream(
 			req.Body = http.NoBody
 		}
 
+		if infoSink != nil {
+			// Forwarding follows whichever RoundTripper this request chain
+			// actually uses, including a custom ProxyCtx.RoundTripper. The
+			// pump keeps every ResponseWriter call on this stream's handler
+			// goroutine.
+			req = proxy.prepareInformationalRoundTrip(req, infoSink)
+		}
+
 		var err error
-		resp, err = ctx.RoundTrip(req)
+		if infoSink != nil {
+			resp, err = infoSink.pumpRoundTrip(func() (*http.Response, error) {
+				return ctx.RoundTrip(req)
+			})
+		} else {
+			resp, err = ctx.RoundTrip(req)
+		}
 		if err != nil {
 			ctx.Warnf("HTTP/2 MITM: upstream RoundTrip failed: %v", err)
+			if infoSink != nil {
+				infoSink.restore()
+			}
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
 		ctx.Logf("resp %v", resp.Status)
+	}
+
+	if infoSink != nil {
+		infoSink.restore()
 	}
 
 	origBody := resp.Body

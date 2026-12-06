@@ -241,6 +241,55 @@ proxy.OnRequest(goproxy.UrlMatches(regexp.MustCompile(`.*gif$`))).HandleConnect(
 proxy.OnRequest(goproxy.UrlMatches(regexp.MustCompile(`.*gif$`))).Do(YourReqHandlerFunc())
 ```
 
+## Forwarding informational responses (102/103)
+
+By default the proxy consumes upstream `1xx` informational responses inside
+the transport and only the final response reaches the browser. Set
+`ForwardInformationalResponses` to relay upstream `102 Processing` and
+`103 Early Hints` to the client as soon as they arrive, so resource
+preloading can run in parallel with page generation:
+
+```go
+proxy := goproxy.NewProxyHttpServer()
+proxy.ForwardInformationalResponses = true // opt-in; disabled by default
+```
+
+The switch applies to every proxy path without adding a separate entry
+point: plain HTTP requests, HTTP/1 MITM inside a CONNECT tunnel and
+HTTP/2 MITM. It follows the request's actual chain, including a
+`ProxyCtx.RoundTripper` chosen by a request filter and any
+`httptrace.ClientTrace` already installed on the request.
+
+Behavior and guarantees:
+
+- Only `102` and `103` are forwarded. `100 Continue` stays owned by the
+  request-body / `Expect: 100-continue` flow (it is never duplicated), and
+  `101 Switching Protocols` keeps using the existing upgrade flow.
+- Each informational response carries only its own headers; repeated
+  `Link` values and their order are preserved. Headers from one response
+  never mix into the next one, the final response, an error response, or a
+  later request on a reused connection.
+- Standard hop-by-hop headers, the headers named by `Connection`, and
+  `Content-Length`, `Transfer-Encoding` and `Trailer` are stripped from
+  every forwarded informational response. Headers pre-set on the final
+  response by surrounding middleware are still kept, following the
+  existing `KeepDestinationHeaders` policy.
+- `OnResponse` handlers continue to run for the final response only; two
+  `103` responses do not invoke them twice.
+- A request's existing `Got1xxResponse` trace hook is still called once per
+  informational response with an independent header copy. If it rejects a
+  response by returning an error, that response is not forwarded and the
+  request ends through the normal `RoundTrip` error path; mutating the
+  hook's copy cannot change what is forwarded.
+- The upload is never fully pre-read, the final body is never buffered, and
+  the final response is not awaited before relaying a hint. In HTTP/1 MITM
+  the local `100 Continue`, forwarded informational blocks and the final
+  response are serialized onto the connection so their status lines and
+  header blocks can never interleave.
+- Requests answered directly by a request filter, requests with no
+  upstream informational response, and the feature being switched off all
+  keep their previous behavior.
+
 ## Error handling
 ### Generic error
 If an error occurs while handling a request through the proxy, by default
