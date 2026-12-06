@@ -6,6 +6,16 @@
   -ms-filter: "progid:DXImageTransform.Microsoft.Alpha(Opacity=80)";
   filter: alpha(opacity=80);
 }
+.gu-group-mirror {
+  opacity: 1 !important;
+  -ms-filter: none !important;
+  filter: none !important;
+}
+.gu-group-mirror .gu-group-card {
+  opacity: 0.8;
+  -ms-filter: "progid:DXImageTransform.Microsoft.Alpha(Opacity=80)";
+  filter: alpha(opacity=80);
+}
 .gu-hide {
   display: none !important;
 }

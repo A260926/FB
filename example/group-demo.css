@@ -1,0 +1,97 @@
+#group-demo {
+  background-color: #3a2449;
+  padding: 20px;
+  margin: 50px 0;
+}
+
+#group-demo h2 {
+  text-align: center;
+  margin-top: 0;
+}
+
+#group-demo .gd-toolbar {
+  text-align: center;
+  margin-bottom: 15px;
+}
+
+#group-demo .gd-toolbar button {
+  padding: 8px 10px;
+  font-size: 14px;
+  margin: 3px;
+}
+
+#group-demo .gd-boards {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+}
+
+#group-demo .gd-column {
+  display: table-cell;
+  width: 33.3%;
+  vertical-align: top;
+  background-color: rgba(255, 255, 255, 0.15);
+  padding: 10px;
+  border: 2px dashed transparent;
+}
+
+#group-demo .gd-column + .gd-column {
+  border-left: 0;
+}
+
+#group-demo .gd-column h4 {
+  text-align: center;
+  margin: 0 0 10px;
+}
+
+#group-demo .gd-card {
+  margin: 8px 0;
+  padding: 10px;
+  background-color: rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+#group-demo .gd-card.gd-selected {
+  border-color: #f1c40f;
+  background-color: rgba(241, 196, 15, 0.35);
+}
+
+#group-demo .gd-card.gd-blocked {
+  border-color: #e74c3c;
+}
+
+#group-demo .gd-card.gd-blocked::after {
+  content: ' (blocked from right column)';
+  font-size: 12px;
+  color: #ffb4a8;
+}
+
+#group-demo .gu-group-mirror {
+  background: transparent;
+  padding: 0;
+}
+
+#group-demo .gu-group-mirror .gu-group-card {
+  margin: 6px 0;
+  padding: 10px;
+  background-color: rgba(0, 0, 0, 0.5);
+  border: 1px solid #f1c40f;
+  list-style: none;
+}
+
+#group-demo .gd-log {
+  margin-top: 15px;
+  max-height: 220px;
+  overflow-y: auto;
+  background-color: rgba(0, 0, 0, 0.4);
+  padding: 10px;
+  font-family: Menlo, monospace;
+  font-size: 12px;
+}
+
+#group-demo .gd-log-line {
+  padding: 2px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  word-break: break-all;
+}

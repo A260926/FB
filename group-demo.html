@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset='utf-8'>
+<link href='dist/dragula.css' rel='stylesheet' type='text/css' />
+<link href='example/example.css' rel='stylesheet' type='text/css' />
+<link href='example/group-demo.css' rel='stylesheet' type='text/css' />
+<title>dragula &mdash; group drag demo</title>
+<h1><a href='index.html'>dragula: group drag</a></h1>
+<div id='group-demo'>
+  <h2>Multi-card (group) dragging</h2>
+  <p style='text-align:center'>
+    Click cards to build a selection (the app owns it), then drag any selected card to move the whole set.
+    Press <code>Esc</code> to cancel a drag and roll every card back to its origin.
+  </p>
+  <div class='gd-toolbar'>
+    <button id='gd-insert' type='button'>insert card into left</button>
+    <button id='gd-remove' type='button'>remove a card (external DOM change)</button>
+    <button id='gd-block' type='button'>toggle blocked rule on selection</button>
+    <button id='gd-destroy' type='button'>destroy left container</button>
+    <button id='gd-recovery-toggle' type='button'>recovery container: ON</button>
+    <button id='gd-clear' type='button'>clear selection</button>
+  </div>
+  <div class='gd-boards'>
+    <div id='gd-left' class='gd-column'>
+      <h4>left</h4>
+      <div class='gd-card'>alpha</div>
+      <div class='gd-card'>bravo</div>
+      <div class='gd-card'>charlie</div>
+      <div class='gd-card'>delta</div>
+    </div>
+    <div id='gd-right' class='gd-column'>
+      <h4>right (rejects groups containing a blocked card)</h4>
+      <div class='gd-card'>echo</div>
+      <div class='gd-card'>foxtrot</div>
+    </div>
+    <div id='gd-recovery' class='gd-column'>
+      <h4>recovery container (used when an origin is destroyed)</h4>
+    </div>
+  </div>
+  <div id='gd-log' class='gd-log'></div>
+</div>
+<script src='dist/dragula.js'></script>
+<script src='example/group-demo.min.js'></script>

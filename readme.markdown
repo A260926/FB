@@ -274,6 +274,22 @@ Event Name | Listener Arguments               | Event Description
 `out`      | `el, container, source`          | `el` was dragged out of `container` or dropped, and originally came from `source`
 `cloned`   | `clone, original, type`          | DOM element `original` was cloned as `clone`, of `type` _(`'mirror'` or `'copy'`)_. Fired for mirror images and when `copy: true`
 
+During a group drag, every one of the events above is also emitted once per card, plus the following group-level events. `items` preserves the original selection order, `sources` holds each card's frozen origin, and `details` is an array of `{ item, copy, source, sibling, container, alive }` entries.
+
+Event Name              | Listener Arguments                                         | Event Description
+------------------------|------------------------------------------------------------|-------------------------------------------------------------------------------------
+`group:drag`            | `items, sources, details`                                  | A group drag started
+`group:shadow`          | `items, container, sources, details, references`           | The whole group's drop position previewed inside `container`
+`group:over`            | `items, container, sources, details`                       | The group entered `container`
+`group:out`             | `items, container, sources, details`                       | The group left `container`
+`group:drop`            | `items, target, sources, details, references`              | Every card was dropped into `target`, with per-item details and references
+`group:drop:rejected`   | `items, target, sources, details`                          | `target` no longer accepted the whole group at drop time, so nothing was dropped
+`group:cancel`          | `items, sources, details, { reverted }`                    | The group drag was cancelled; `reverted` is `true` when cards were rolled back to their origins
+`group:cancel:rejected` | `items, sources, details, { reason }`                      | The atomic restore plan was invalid (e.g. `unrecoverable-container`); nothing moved and the drag stays alive
+`group:remove`          | `items, containers, sources, details`                      | Every card was removed from the DOM (spill with `removeOnSpill`)
+`group:spill`           | `items, sources, details, { action }`                      | The pointer was released outside every container; `action` is `cancel`, `revert` or `remove`
+`group:dragend`         | `items, sources, details`                                  | The group drag ended for any reason
+
 #### `drake.canMove(item)`
 
 Returns whether the `drake` instance can accept drags for a DOM element `item`. This method returns `true` when all the conditions outlined below are met, and `false` otherwise.
@@ -281,6 +297,24 @@ Returns whether the `drake` instance can accept drags for a DOM element `item`. 
 - `item` is a child of one of the specified containers for `drake`
 - `item` passes the pertinent [`invalid`](#optionsinvalid) checks
 - `item` passes a `moves` check
+
+#### `drake.startGroup(items, event?)`
+
+Starts a **group drag** for a caller-provided selection. `items` is an array (or array-like) of card elements, and the optional `event` is the mouse or touch event that triggered the drag, used to align the group mirror with the pointer. The selection order is the order in which cards are moved and restored, so callers control it.
+
+Every candidate is validated exactly like a solo drag &mdash; it must live in a known container and pass [`invalid`](#optionsinvalid) and [`moves`](#optionsmoves) &mdash; which means placeholder elements and detached nodes can never be treated as cards. Duplicate entries are de-duplicated, and an invalid selection makes `startGroup` return `false` without starting a drag. A valid start returns `true`.
+
+When the drag starts, dragula freezes, for every card, the card itself, its origin container and its original next sibling (the restore anchor). A single mirror renders the whole stack; the mirror is built with `cloneNode`, so it shows the cards visually but never copies their event listeners, and placeholder elements are never cloned into it.
+
+A target container only accepts the group when [`accepts`](#optionsaccepts) passes for **every** card in the selection. While the drag is in progress the application may insert or remove other cards &mdash; even cards belonging to the selection; removed cards are skipped and reported as not alive in the event details.
+
+On cancellation, each surviving card is restored through its still-living original anchor; if an anchor is gone, the nearest later surviving anchor in the same origin container is used, and when every anchor for a run is lost the cards go back to the **tail of their origin container**, always in the original order. If an origin container was destroyed, the `options.revertContainer` function is asked for a replacement. The full restore plan is validated up front: if a single card has nowhere to go, the entire plan is rejected (a `group:cancel:rejected` event fires), nothing moves, and the drag stays alive so the application can retry.
+
+Group-specific events are listed [below](#drakeon-events). All of them include a `details` array with one entry per card: `{ item, copy, source, sibling, container, alive }`.
+
+#### `options.revertContainer`
+
+A function with signature `(el, source, index)` used only by group drags. When card `el` needs to be restored to its origin `source` but that container is no longer attached to the DOM, this function must return the container to restore into. Returning a non-container or `null` rejects the whole group restore plan.
 
 #### `drake.destroy()`
 
