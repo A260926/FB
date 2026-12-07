@@ -1,0 +1,78 @@
+Note: Google Test filter = stream_prediction.*:stream_restart.*:stream_lifecycle.*
+[==========] Running 10 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 3 tests from stream_prediction
+[ RUN      ] stream_prediction.ParameterMatrixAcrossChunkPatterns
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_prediction.ParameterMatrixAcrossChunkPatterns (0 ms)
+[ RUN      ] stream_prediction.RunHeavyMulticomponentInterruption
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_prediction.RunHeavyMulticomponentInterruption (0 ms)
+[ RUN      ] stream_prediction.CustomPresetParametersAreApplied
+[       OK ] stream_prediction.CustomPresetParametersAreApplied (0 ms)
+[----------] 3 tests from stream_prediction (0 ms total)
+
+[----------] 3 tests from stream_restart
+[ RUN      ] stream_restart.BundledRestartFixturesMatchReference
+STREAM_RESTART_FIXTURE file=test8_ilv_line_rm_7.jls bytes=114397 rst_markers=36 ref_rows=196608
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_restart.BundledRestartFixturesMatchReference (15 ms)
+[ RUN      ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled (4 ms)
+[ RUN      ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1025: Failure
+Value of: code == jpegls_errc::restart_marker_not_found || code == jpegls_errc::invalid_data || code == jpegls_errc::need_more_data
+  Actual: false
+Expected: true
+unexpected error code 7
+
+[  FAILED  ] stream_restart.DeclaredIntervalWithoutMarkersThrows (3 ms)
+[----------] 3 tests from stream_restart (23 ms total)
+
+[----------] 4 tests from stream_lifecycle
+[ RUN      ] stream_lifecycle.DefaultConstructionAndResetToNewSize
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_lifecycle.DefaultConstructionAndResetToNewSize (0 ms)
+[ RUN      ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState (0 ms)
+[ RUN      ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal
+[       OK ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal (0 ms)
+[ RUN      ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows (0 ms)
+[----------] 4 tests from stream_lifecycle (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 10 tests from 3 test suites ran. (23 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 8 tests, listed below:
+[  FAILED  ] stream_prediction.ParameterMatrixAcrossChunkPatterns
+[  FAILED  ] stream_prediction.RunHeavyMulticomponentInterruption
+[  FAILED  ] stream_restart.BundledRestartFixturesMatchReference
+[  FAILED  ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled
+[  FAILED  ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+[  FAILED  ] stream_lifecycle.DefaultConstructionAndResetToNewSize
+[  FAILED  ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState
+[  FAILED  ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+
+ 8 FAILED TESTS
+MISSING_EXECUTED_SUITE stream_input
+EXECUTED_SUITE stream_prediction passed=1
+MISSING_EXECUTED_SUITE stream_restart
+EXECUTED_SUITE stream_lifecycle passed=1

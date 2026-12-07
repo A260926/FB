@@ -1,0 +1,170 @@
+-- CharLS version: 3.0.0
+-- Building as main project, CMake version: 4.4.5
+-- Configuring done (0.0s)
+-- Generating done (0.4s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/.check-build
+[  3%] Built target gtest
+[  7%] Built target gtest_main
+[ 33%] Built target charls
+[ 37%] Built target check-baseline
+[ 45%] Built target check-stream-contract
+[100%] Built target charls-test
+Note: Google Test filter = stream_input.*:stream_prediction.*:stream_restart.*:stream_lifecycle.*
+[==========] Running 15 tests from 4 test suites.
+[----------] Global test environment set-up.
+[----------] 5 tests from stream_input
+[ RUN      ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+[       OK ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference (4 ms)
+[ RUN      ] stream_input.FrameInfoAndRowContract
+[       OK ] stream_input.FrameInfoAndRowContract (0 ms)
+[ RUN      ] stream_input.ConsumedAccountingWithOverwrittenStorage
+[       OK ] stream_input.ConsumedAccountingWithOverwrittenStorage (0 ms)
+[ RUN      ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+[       OK ] stream_input.AppComAndSpiFFSegmentsAreSkipped (0 ms)
+[ RUN      ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels
+[       OK ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels (0 ms)
+[----------] 5 tests from stream_input (4 ms total)
+
+[----------] 3 tests from stream_prediction
+[ RUN      ] stream_prediction.ParameterMatrixAcrossChunkPatterns
+STREAM_PREDICTION_MATRIX runs=96 specs=24
+[       OK ] stream_prediction.ParameterMatrixAcrossChunkPatterns (3 ms)
+[ RUN      ] stream_prediction.RunHeavyMulticomponentInterruption
+[       OK ] stream_prediction.RunHeavyMulticomponentInterruption (0 ms)
+[ RUN      ] stream_prediction.CustomPresetParametersAreApplied
+[       OK ] stream_prediction.CustomPresetParametersAreApplied (0 ms)
+[----------] 3 tests from stream_prediction (3 ms total)
+
+[----------] 3 tests from stream_restart
+[ RUN      ] stream_restart.BundledRestartFixturesMatchReference
+STREAM_RESTART_FIXTURE file=test8_ilv_line_rm_7.jls bytes=114397 rst_markers=36 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test8_ilv_sample_rm_7.jls bytes=110529 rst_markers=36 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test8_ilv_sample_rm_300.jls bytes=99756 rst_markers=0 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test16_rm_5.jls bytes=69062 rst_markers=51 ref_rows=131072
+STREAM_RESTART_BYTEWISE file=test16_rm_5.jls row_starts=256 rst=51 need=68805
+[       OK ] stream_restart.BundledRestartFixturesMatchReference (406 ms)
+[ RUN      ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled
+[       OK ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled (7 ms)
+[ RUN      ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+[       OK ] stream_restart.DeclaredIntervalWithoutMarkersThrows (0 ms)
+[----------] 3 tests from stream_restart (414 ms total)
+
+[----------] 4 tests from stream_lifecycle
+[ RUN      ] stream_lifecycle.DefaultConstructionAndResetToNewSize
+[       OK ] stream_lifecycle.DefaultConstructionAndResetToNewSize (0 ms)
+[ RUN      ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState
+[       OK ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState (0 ms)
+[ RUN      ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal
+[       OK ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal (0 ms)
+[ RUN      ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+STREAM_MEMORY_EVIDENCE width=8 height=64 compressed=98 alloc_total_bytes=6428 alloc_count=10 row_starts=64 rows_delivered=64
+STREAM_REPLAY_EVIDENCE height=64 rows_checked=64 row_starts=64 bit_cache_bytes=71 need_input_calls=36
+STREAM_MEMORY_EVIDENCE width=8 height=512 compressed=535 alloc_total_bytes=6444 alloc_count=11 row_starts=512 rows_delivered=512
+STREAM_REPLAY_EVIDENCE height=512 rows_checked=512 row_starts=512 bit_cache_bytes=508 need_input_calls=36
+STREAM_MEMORY_EVIDENCE width=8 height=4096 compressed=3999 alloc_total_bytes=6924 alloc_count=15 row_starts=4096 rows_delivered=4096
+STREAM_REPLAY_EVIDENCE height=4096 rows_checked=4096 row_starts=4096 bit_cache_bytes=3972 need_input_calls=36
+STREAM_CHUNK_EVIDENCE chunk=1 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=2 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=16 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=1024 row_starts=512 rows=4096
+[       OK ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows (1 ms)
+[----------] 4 tests from stream_lifecycle (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 15 tests from 4 test suites ran. (423 ms total)
+[  PASSED  ] 15 tests.
+EXECUTED_SUITE stream_input passed=5
+EXECUTED_SUITE stream_prediction passed=3
+EXECUTED_SUITE stream_restart passed=3
+EXECUTED_SUITE stream_lifecycle passed=4
+STREAM_CONTRACT_EXECUTED tests=15
+Running main() from /Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/checks/vendor/googletest/googletest/src/gtest_main.cc
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from start_baseline
+[ RUN      ] start_baseline.full_frame_old_paths
+FULL_FRAME_OLD_PATH_OK mode=0 bytes=703
+FULL_FRAME_OLD_PATH_OK mode=1 bytes=2109
+FULL_FRAME_OLD_PATH_OK mode=2 bytes=2109
+[       OK ] start_baseline.full_frame_old_paths (0 ms)
+[ RUN      ] start_baseline.high_precision_near_lossless
+HIGH_PRECISION_OLD_PATH_OK samples=527
+[       OK ] start_baseline.high_precision_near_lossless (0 ms)
+[----------] 2 tests from start_baseline (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 2 tests.
+Running main() from /Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/checks/vendor/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = compliance_test.*:scan_decoder_test.*:regular_mode_context_test.*:run_mode_context_test.*
+[==========] Running 26 tests from 4 test suites.
+[----------] Global test environment set-up.
+[----------] 17 tests from compliance_test
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_none_lossless
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_none_lossless (4 ms)
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_line_lossless
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_line_lossless (3 ms)
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_sample_lossless
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_sample_lossless (4 ms)
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_none_near_lossless_3
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_none_near_lossless_3 (4 ms)
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_line_near_lossless_3
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_line_near_lossless_3 (4 ms)
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_sample_near_lossless_3
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_sample_near_lossless_3 (4 ms)
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_none_lossless_non_default
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_none_lossless_non_default (0 ms)
+[ RUN      ] compliance_test.decode_encode_color_8_bit_interleave_none_near_lossless_3_non_default
+[       OK ] compliance_test.decode_encode_color_8_bit_interleave_none_near_lossless_3_non_default (0 ms)
+[ RUN      ] compliance_test.decode_encode_monochrome_16_bit_lossless
+[       OK ] compliance_test.decode_encode_monochrome_16_bit_lossless (1 ms)
+[ RUN      ] compliance_test.decode_monochrome_16_bit_near_lossless_3
+[       OK ] compliance_test.decode_monochrome_16_bit_near_lossless_3 (0 ms)
+[ RUN      ] compliance_test.decode_encode_tulips_monochrome_8_bit_lossless_hp
+[       OK ] compliance_test.decode_encode_tulips_monochrome_8_bit_lossless_hp (5 ms)
+[ RUN      ] compliance_test.decode_color_8_bit_interleave_none_lossless_restart_7
+[       OK ] compliance_test.decode_color_8_bit_interleave_none_lossless_restart_7 (2 ms)
+[ RUN      ] compliance_test.decode_color_8_bit_interleave_line_lossless_restart_7
+[       OK ] compliance_test.decode_color_8_bit_interleave_line_lossless_restart_7 (2 ms)
+[ RUN      ] compliance_test.decode_color_8_bit_interleave_sample_lossless_restart_7
+[       OK ] compliance_test.decode_color_8_bit_interleave_sample_lossless_restart_7 (2 ms)
+[ RUN      ] compliance_test.decode_color_8_bit_interleave_sample_lossless_restart_300
+[       OK ] compliance_test.decode_color_8_bit_interleave_sample_lossless_restart_300 (2 ms)
+[ RUN      ] compliance_test.decode_monochrome_16_bit_restart_5
+[       OK ] compliance_test.decode_monochrome_16_bit_restart_5 (1 ms)
+[ RUN      ] compliance_test.decode_mapping_table_sample_annex_h4_5
+[       OK ] compliance_test.decode_mapping_table_sample_annex_h4_5 (0 ms)
+[----------] 17 tests from compliance_test (44 ms total)
+
+[----------] 1 test from regular_mode_context_test
+[ RUN      ] regular_mode_context_test.compute_golomb_coding_parameter
+[       OK ] regular_mode_context_test.compute_golomb_coding_parameter (0 ms)
+[----------] 1 test from regular_mode_context_test (0 ms total)
+
+[----------] 1 test from run_mode_context_test
+[ RUN      ] run_mode_context_test.update_variable
+[       OK ] run_mode_context_test.update_variable (0 ms)
+[----------] 1 test from run_mode_context_test (0 ms total)
+
+[----------] 7 tests from scan_decoder_test
+[ RUN      ] scan_decoder_test.decode_encoded_ff_pattern
+[       OK ] scan_decoder_test.decode_encoded_ff_pattern (0 ms)
+[ RUN      ] scan_decoder_test.peek_byte
+[       OK ] scan_decoder_test.peek_byte (0 ms)
+[ RUN      ] scan_decoder_test.read_bit
+[       OK ] scan_decoder_test.read_bit (0 ms)
+[ RUN      ] scan_decoder_test.peek_0_bits
+[       OK ] scan_decoder_test.peek_0_bits (0 ms)
+[ RUN      ] scan_decoder_test.peek_0_bits_empty_buffer
+[       OK ] scan_decoder_test.peek_0_bits_empty_buffer (0 ms)
+[ RUN      ] scan_decoder_test.read_unary_code_with_prefix_larger_than_buffer_throws_invalid_data
+[       OK ] scan_decoder_test.read_unary_code_with_prefix_larger_than_buffer_throws_invalid_data (0 ms)
+[ RUN      ] scan_decoder_test.initialize_with_empty_buffer_throws_invalid_data
+[       OK ] scan_decoder_test.initialize_with_empty_buffer_throws_invalid_data (0 ms)
+[----------] 7 tests from scan_decoder_test (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 26 tests from 4 test suites ran. (45 ms total)
+[  PASSED  ] 26 tests.
+CHARLS_BASELINE_OK
+CHARLS_STREAM_TARGET_OK

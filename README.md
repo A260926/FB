@@ -86,6 +86,91 @@ For other platforms, more install options, how to build from source, and more, t
 
 Once you have the library, the sample folder provides some code samples to get you started.
 
+### Incremental row-by-row decoding (C++17)
+
+`charls/jpegls_stream_decoder.hpp` provides `charls::jpegls_stream_decoder`, an incremental
+entry point for pipelines that receive JPEG-LS bytes in small segments and consume one image
+row at a time. It never reassembles the whole compressed file or the whole image; its retained
+state scales with the row width, component count and bit depth. The example below shows the
+required `consumed` advancement, the `row_ready` handling, the `final` shutdown and `reset()`
+reuse:
+
+```cpp
+#include <charls/jpegls_stream_decoder.hpp>
+
+#include <algorithm>
+#include <cstddef>
+#include <iostream>
+#include <vector>
+
+void decode_streaming_rows(const std::vector<std::byte>& stream)
+{
+    charls::jpegls_stream_decoder decoder;
+
+    constexpr std::size_t chunk_size = 4096;
+    std::size_t offset = 0;
+
+    for (;;)
+    {
+        std::size_t length = 0;
+        const std::byte* data = nullptr;
+        bool final_interval = false;
+
+        if (offset < stream.size())
+        {
+            length = std::min(chunk_size, stream.size() - offset);
+            data = stream.data() + offset;
+            final_interval = (offset + length == stream.size());
+        }
+        else
+        {
+            // All bytes have been offered; keep submitting empty intervals with final=true
+            // so the decoder can consume and verify the EOI marker.
+            final_interval = true;
+        }
+
+        const charls::stream_decode_result result = decoder.push(data, length, final_interval);
+
+        // Advance by the number of raw bytes accepted from this interval. If `consumed` is
+        // smaller than `length`, the unconsumed suffix is resent on the next iteration.
+        offset += result.consumed;
+
+        switch (result.status)
+        {
+        case charls::stream_decode_status::need_input:
+            // The accepted bytes did not complete a row yet; feed the next segment.
+            break;
+
+        case charls::stream_decode_status::row_ready:
+        {
+            // Exactly one complete next row (starting at row 0). The returned memory is owned
+            // by the decoder and stays valid until the next push() or reset(). The layout is
+            // identical to jpegls_decoder: packed components per pixel, host-endian 16-bit
+            // samples for more than 8 bits per sample.
+            const auto [row, row_size] = decoder.row();
+            std::cout << "delivered row with " << row_size << " bytes\n";
+            // Hand [row, row + row_size) to the downstream line consumer here.
+            break;
+        }
+
+        case charls::stream_decode_status::done:
+            // Every row was delivered and the EOI marker was consumed and verified. Bytes
+            // after EOI remain owned by the caller. Reset to reuse the decoder for another
+            // stream (or call reset() after a jpegls_error to recover from a malformed stream).
+            decoder.reset();
+            return;
+        }
+    }
+}
+```
+
+`push` throws `charls::jpegls_error` on truncated or malformed input; after such an error the
+decoder is in a failed state and only `reset()` makes it reusable. The streaming decoder
+supports known dimensions, 2–16 bit single-component images and 2–4 component `ILV_LINE` /
+`ILV_SAMPLE` single-scan images (including NEAR, custom preset parameters and DRI/restart
+markers); unsupported layouts such as multi-scan `ILV_NONE`, mapping tables, HP color
+transforms and DNL/extended dimensions are rejected before any pixel is delivered.
+
 ## Release Management
 
 This repository is provided as source code, and specifically does not offer binary releases. Instead, it is encouraged to either “live at head” (build from the latest version of or, if necessary, build against a known, supported branch, known as a Long Term Support (LTS) branch.

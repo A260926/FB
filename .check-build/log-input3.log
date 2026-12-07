@@ -1,0 +1,30 @@
+Note: Google Test filter = stream_input.*
+[==========] Running 5 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 5 tests from stream_input
+[ RUN      ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference (0 ms)
+[ RUN      ] stream_input.FrameInfoAndRowContract
+[       OK ] stream_input.FrameInfoAndRowContract (0 ms)
+[ RUN      ] stream_input.ConsumedAccountingWithOverwrittenStorage
+[       OK ] stream_input.ConsumedAccountingWithOverwrittenStorage (0 ms)
+[ RUN      ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+[       OK ] stream_input.AppComAndSpiFFSegmentsAreSkipped (0 ms)
+[ RUN      ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels
+[       OK ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels (3 ms)
+[----------] 5 tests from stream_input (4 ms total)
+
+[----------] Global test environment tear-down
+[==========] 5 tests from 1 test suite ran. (4 ms total)
+[  PASSED  ] 4 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+
+ 1 FAILED TEST
+EXECUTED_SUITE stream_input passed=4
+MISSING_EXECUTED_SUITE stream_prediction
+MISSING_EXECUTED_SUITE stream_restart
+MISSING_EXECUTED_SUITE stream_lifecycle

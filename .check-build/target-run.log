@@ -1,0 +1,29 @@
+-- CharLS version: 3.0.0
+-- Building as main project, CMake version: 4.4.5
+-- Configuring done (0.1s)
+-- Generating done (0.4s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/.check-build
+[  3%] Built target gtest
+[  7%] Built target gtest_main
+[  9%] Building CXX object CMakeFiles/charls.dir/src/stream_decoder.cpp.o
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/src/stream_decoder.cpp:164:13: warning: ignoring return value of function declared with 'nodiscard' attribute [-Wunused-result]
+  164 |             fill_cache();
+      |             ^~~~~~~~~~
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/src/stream_decoder.cpp:212:9: warning: ignoring return value of function declared with 'nodiscard' attribute [-Wunused-result]
+  212 |         fill_cache();
+      |         ^~~~~~~~~~
+2 warnings generated.
+[ 11%] Linking CXX static library libcharls.a
+[ 33%] Built target charls
+[ 35%] Building CXX object CMakeFiles/check-baseline.dir/checks/start_test.cpp.o
+[ 37%] Linking CXX executable check-stream-contract
+[ 43%] Built target check-stream-contract
+[ 47%] Building CXX object test/CMakeFiles/charls-test.dir/compliance_test.cpp.o
+[ 47%] Building CXX object test/CMakeFiles/charls-test.dir/encode_test.cpp.o
+[ 49%] Building CXX object test/CMakeFiles/charls-test.dir/documentation_test.cpp.o
+[ 50%] Linking CXX executable check-baseline
+[ 50%] Built target check-baseline
+[ 52%] Linking CXX executable charls-test
+Copying test data files to build directory
+[100%] Built target charls-test
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.VSo2rvfr8U: Operation not permitted

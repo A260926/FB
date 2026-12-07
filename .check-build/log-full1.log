@@ -1,0 +1,219 @@
+Note: Google Test filter = stream_input.*:stream_prediction.*:stream_restart.*:stream_lifecycle.*
+[==========] Running 15 tests from 4 test suites.
+[----------] Global test environment set-up.
+[----------] 5 tests from stream_input
+[ RUN      ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference (0 ms)
+[ RUN      ] stream_input.FrameInfoAndRowContract
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_input.FrameInfoAndRowContract (0 ms)
+[ RUN      ] stream_input.ConsumedAccountingWithOverwrittenStorage
+[       OK ] stream_input.ConsumedAccountingWithOverwrittenStorage (0 ms)
+[ RUN      ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_input.AppComAndSpiFFSegmentsAreSkipped (0 ms)
+[ RUN      ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels
+[       OK ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels (8 ms)
+[----------] 5 tests from stream_input (8 ms total)
+
+[----------] 3 tests from stream_prediction
+[ RUN      ] stream_prediction.ParameterMatrixAcrossChunkPatterns
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_prediction.ParameterMatrixAcrossChunkPatterns (0 ms)
+[ RUN      ] stream_prediction.RunHeavyMulticomponentInterruption
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:812: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+  reference
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+run-heavy chunk=1
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:812: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+  reference
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+run-heavy chunk=2
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:812: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+  reference
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+run-heavy chunk=3
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:812: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+  reference
+    Which is: { 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, 1-byte object <78>, ... }
+run-heavy chunk=5
+
+DBG_INVALID site=reader-marker need=10 valid=6 qpos=0 qsize=2 final=1 pc=8 x=3 comp=0 row=2 gk=10
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_prediction.RunHeavyMulticomponentInterruption (0 ms)
+[ RUN      ] stream_prediction.CustomPresetParametersAreApplied
+[       OK ] stream_prediction.CustomPresetParametersAreApplied (0 ms)
+[----------] 3 tests from stream_prediction (0 ms total)
+
+[----------] 3 tests from stream_restart
+[ RUN      ] stream_restart.BundledRestartFixturesMatchReference
+DBG_INVALID site=reader-marker need=1 valid=0 qpos=0 qsize=4 final=0 pc=6 x=254 comp=0 row=4 gk=4
+STREAM_RESTART_FIXTURE file=test8_ilv_line_rm_7.jls bytes=114397 rst_markers=36 ref_rows=196608
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_restart.BundledRestartFixturesMatchReference (4 ms)
+[ RUN      ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled
+DBG_INVALID site=reader-marker need=1 valid=0 qpos=8 qsize=13 final=0 pc=6 x=107 comp=0 row=4 gk=4
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream, the encoded bit stream contains a general structural problem" thrown in the test body.
+
+[  FAILED  ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled (4 ms)
+[ RUN      ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1025: Failure
+Value of: code == jpegls_errc::restart_marker_not_found || code == jpegls_errc::invalid_data || code == jpegls_errc::need_more_data
+  Actual: false
+Expected: true
+unexpected error code 7
+
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_restart.DeclaredIntervalWithoutMarkersThrows (2 ms)
+[----------] 3 tests from stream_restart (10 ms total)
+
+[----------] 4 tests from stream_lifecycle
+[ RUN      ] stream_lifecycle.DefaultConstructionAndResetToNewSize
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1059: Failure
+Expected equality of these values:
+  r1.rows
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <34>, 1-byte object <EB>, 1-byte object <11>, 1-byte object <12>, 1-byte object <11>, 1-byte object <12>, 1-byte object <06>, 1-byte object <08>, 1-byte object <07>, 1-byte object <07> }
+  raw_first
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <33>, 1-byte object <EA>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13>, 1-byte object <14>, 1-byte object <06>, 1-byte object <06>, 1-byte object <06>, 1-byte object <06> }
+
+[  FAILED  ] stream_lifecycle.DefaultConstructionAndResetToNewSize (0 ms)
+[ RUN      ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState (0 ms)
+[ RUN      ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal (0 ms)
+[ RUN      ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+STREAM_MEMORY_EVIDENCE width=8 height=64 compressed=98 alloc_total_bytes=6339 alloc_count=7 row_starts=62 rows_delivered=62
+STREAM_REPLAY_EVIDENCE height=64 rows_checked=62 row_starts=62 bit_cache_bytes=71 need_input_calls=36
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1332: Failure
+Expected equality of these values:
+  rows_checked
+    Which is: 62
+  static_cast<size_t>(height)
+    Which is: 64
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1333: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.row_starts)
+    Which is: 62
+  static_cast<uint64_t>(height)
+    Which is: 64
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1334: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.rows_delivered)
+    Which is: 62
+  static_cast<uint64_t>(height)
+    Which is: 64
+
+STREAM_MEMORY_EVIDENCE width=8 height=512 compressed=535 alloc_total_bytes=6355 alloc_count=8 row_starts=499 rows_delivered=499
+STREAM_REPLAY_EVIDENCE height=512 rows_checked=499 row_starts=499 bit_cache_bytes=497 need_input_calls=36
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1332: Failure
+Expected equality of these values:
+  rows_checked
+    Which is: 499
+  static_cast<size_t>(height)
+    Which is: 512
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1333: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.row_starts)
+    Which is: 499
+  static_cast<uint64_t>(height)
+    Which is: 512
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1334: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.rows_delivered)
+    Which is: 499
+  static_cast<uint64_t>(height)
+    Which is: 512
+
+STREAM_MEMORY_EVIDENCE width=8 height=4096 compressed=3999 alloc_total_bytes=6835 alloc_count=12 row_starts=3963 rows_delivered=3963
+STREAM_REPLAY_EVIDENCE height=4096 rows_checked=3963 row_starts=3963 bit_cache_bytes=3844 need_input_calls=36
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1332: Failure
+Expected equality of these values:
+  rows_checked
+    Which is: 3963
+  static_cast<size_t>(height)
+    Which is: 4096
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1333: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.row_starts)
+    Which is: 3963
+  static_cast<uint64_t>(height)
+    Which is: 4096
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1334: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.rows_delivered)
+    Which is: 3963
+  static_cast<uint64_t>(height)
+    Which is: 4096
+
+STREAM_CHUNK_EVIDENCE chunk=1 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=2 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=16 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=1024 row_starts=512 rows=4096
+[  FAILED  ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows (0 ms)
+[----------] 4 tests from stream_lifecycle (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 15 tests from 4 test suites ran. (23 ms total)
+[  PASSED  ] 3 tests.
+[  FAILED  ] 12 tests, listed below:
+[  FAILED  ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+[  FAILED  ] stream_input.FrameInfoAndRowContract
+[  FAILED  ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+[  FAILED  ] stream_prediction.ParameterMatrixAcrossChunkPatterns
+[  FAILED  ] stream_prediction.RunHeavyMulticomponentInterruption
+[  FAILED  ] stream_restart.BundledRestartFixturesMatchReference
+[  FAILED  ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled
+[  FAILED  ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+[  FAILED  ] stream_lifecycle.DefaultConstructionAndResetToNewSize
+[  FAILED  ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState
+[  FAILED  ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal
+[  FAILED  ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+
+12 FAILED TESTS
+EXECUTED_SUITE stream_input passed=2
+EXECUTED_SUITE stream_prediction passed=1
+MISSING_EXECUTED_SUITE stream_restart
+MISSING_EXECUTED_SUITE stream_lifecycle

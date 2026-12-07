@@ -1,0 +1,69 @@
+Note: Google Test filter = stream_input.*:stream_prediction.*:stream_restart.*:stream_lifecycle.*
+[==========] Running 15 tests from 4 test suites.
+[----------] Global test environment set-up.
+[----------] 5 tests from stream_input
+[ RUN      ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+[       OK ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference (4 ms)
+[ RUN      ] stream_input.FrameInfoAndRowContract
+[       OK ] stream_input.FrameInfoAndRowContract (0 ms)
+[ RUN      ] stream_input.ConsumedAccountingWithOverwrittenStorage
+[       OK ] stream_input.ConsumedAccountingWithOverwrittenStorage (0 ms)
+[ RUN      ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+[       OK ] stream_input.AppComAndSpiFFSegmentsAreSkipped (0 ms)
+[ RUN      ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels
+[       OK ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels (4 ms)
+[----------] 5 tests from stream_input (8 ms total)
+
+[----------] 3 tests from stream_prediction
+[ RUN      ] stream_prediction.ParameterMatrixAcrossChunkPatterns
+STREAM_PREDICTION_MATRIX runs=96 specs=24
+[       OK ] stream_prediction.ParameterMatrixAcrossChunkPatterns (3 ms)
+[ RUN      ] stream_prediction.RunHeavyMulticomponentInterruption
+[       OK ] stream_prediction.RunHeavyMulticomponentInterruption (0 ms)
+[ RUN      ] stream_prediction.CustomPresetParametersAreApplied
+[       OK ] stream_prediction.CustomPresetParametersAreApplied (0 ms)
+[----------] 3 tests from stream_prediction (3 ms total)
+
+[----------] 3 tests from stream_restart
+[ RUN      ] stream_restart.BundledRestartFixturesMatchReference
+STREAM_RESTART_FIXTURE file=test8_ilv_line_rm_7.jls bytes=114397 rst_markers=36 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test8_ilv_sample_rm_7.jls bytes=110529 rst_markers=36 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test8_ilv_sample_rm_300.jls bytes=99756 rst_markers=0 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test16_rm_5.jls bytes=69062 rst_markers=51 ref_rows=131072
+STREAM_RESTART_BYTEWISE file=test16_rm_5.jls row_starts=256 rst=51 need=68805
+[       OK ] stream_restart.BundledRestartFixturesMatchReference (474 ms)
+[ RUN      ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled
+[       OK ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled (8 ms)
+[ RUN      ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+[       OK ] stream_restart.DeclaredIntervalWithoutMarkersThrows (0 ms)
+[----------] 3 tests from stream_restart (482 ms total)
+
+[----------] 4 tests from stream_lifecycle
+[ RUN      ] stream_lifecycle.DefaultConstructionAndResetToNewSize
+[       OK ] stream_lifecycle.DefaultConstructionAndResetToNewSize (0 ms)
+[ RUN      ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState
+[       OK ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState (0 ms)
+[ RUN      ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal
+[       OK ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal (0 ms)
+[ RUN      ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+STREAM_MEMORY_EVIDENCE width=8 height=64 compressed=98 alloc_total_bytes=6428 alloc_count=10 row_starts=64 rows_delivered=64
+STREAM_REPLAY_EVIDENCE height=64 rows_checked=64 row_starts=64 bit_cache_bytes=71 need_input_calls=36
+STREAM_MEMORY_EVIDENCE width=8 height=512 compressed=535 alloc_total_bytes=6444 alloc_count=11 row_starts=512 rows_delivered=512
+STREAM_REPLAY_EVIDENCE height=512 rows_checked=512 row_starts=512 bit_cache_bytes=508 need_input_calls=36
+STREAM_MEMORY_EVIDENCE width=8 height=4096 compressed=3999 alloc_total_bytes=6924 alloc_count=15 row_starts=4096 rows_delivered=4096
+STREAM_REPLAY_EVIDENCE height=4096 rows_checked=4096 row_starts=4096 bit_cache_bytes=3972 need_input_calls=36
+STREAM_CHUNK_EVIDENCE chunk=1 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=2 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=16 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=1024 row_starts=512 rows=4096
+[       OK ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows (0 ms)
+[----------] 4 tests from stream_lifecycle (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 15 tests from 4 test suites ran. (496 ms total)
+[  PASSED  ] 15 tests.
+EXECUTED_SUITE stream_input passed=5
+EXECUTED_SUITE stream_prediction passed=3
+EXECUTED_SUITE stream_restart passed=3
+EXECUTED_SUITE stream_lifecycle passed=4
+STREAM_CONTRACT_EXECUTED tests=15

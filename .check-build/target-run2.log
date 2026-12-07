@@ -1,0 +1,18 @@
+-- CharLS version: 3.0.0
+-- Building as main project, CMake version: 4.4.5
+-- Configuring done (0.1s)
+-- Generating done (0.3s)
+-- Build files have been written to: /Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/.check-build
+[  3%] Built target gtest
+[  7%] Built target gtest_main
+[  9%] Building CXX object CMakeFiles/charls.dir/src/stream_decoder.cpp.o
+[ 11%] Linking CXX static library libcharls.a
+[ 33%] Built target charls
+[ 35%] Linking CXX executable check-baseline
+[ 37%] Linking CXX executable check-stream-contract
+[ 39%] Built target check-baseline
+[ 45%] Built target check-stream-contract
+[ 47%] Linking CXX executable charls-test
+Copying test data files to build directory
+[100%] Built target charls-test
+mktemp: mkstemp failed on /var/folders/p2/zw2ndsdj6mz28tl3pxkctzy80000gn/T/tmp.kJN2NDuvxZ: Operation not permitted

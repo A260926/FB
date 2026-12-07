@@ -1,0 +1,75 @@
+Note: Google Test filter = stream_input.*
+[==========] Running 5 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 5 tests from stream_input
+[ RUN      ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:306: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <31>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+  reference
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <33>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:312: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <31>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+  raw
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <33>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:306: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <31>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+  reference
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <33>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:312: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <31>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+  raw
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <33>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:471: Failure
+Expected equality of these values:
+  result.rows
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <31>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+  reference
+    Which is: { 1-byte object <E1>, 1-byte object <53>, 1-byte object <33>, 1-byte object <11>, 1-byte object <12>, 1-byte object <13> }
+cut=0 spec bps=8 c=1
+
+[  FAILED  ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference (0 ms)
+[ RUN      ] stream_input.FrameInfoAndRowContract
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_input.FrameInfoAndRowContract (0 ms)
+[ RUN      ] stream_input.ConsumedAccountingWithOverwrittenStorage
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_input.ConsumedAccountingWithOverwrittenStorage (0 ms)
+[ RUN      ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+unknown file: Failure
+C++ exception with description "Invalid JPEG-LS stream: missing End Of Image (EOI) marker" thrown in the test body.
+
+[  FAILED  ] stream_input.AppComAndSpiFFSegmentsAreSkipped (0 ms)
+[ RUN      ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels
+[       OK ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels (5 ms)
+[----------] 5 tests from stream_input (6 ms total)
+
+[----------] Global test environment tear-down
+[==========] 5 tests from 1 test suite ran. (6 ms total)
+[  PASSED  ] 1 test.
+[  FAILED  ] 4 tests, listed below:
+[  FAILED  ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+[  FAILED  ] stream_input.FrameInfoAndRowContract
+[  FAILED  ] stream_input.ConsumedAccountingWithOverwrittenStorage
+[  FAILED  ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+
+ 4 FAILED TESTS
+EXECUTED_SUITE stream_input passed=1
+MISSING_EXECUTED_SUITE stream_prediction
+MISSING_EXECUTED_SUITE stream_restart
+MISSING_EXECUTED_SUITE stream_lifecycle

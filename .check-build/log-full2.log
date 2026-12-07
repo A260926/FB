@@ -1,0 +1,147 @@
+Note: Google Test filter = stream_input.*:stream_prediction.*:stream_restart.*:stream_lifecycle.*
+[==========] Running 15 tests from 4 test suites.
+[----------] Global test environment set-up.
+[----------] 5 tests from stream_input
+[ RUN      ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference
+[       OK ] stream_input.SmallImagesEveryCutAndBytewiseMatchReference (4 ms)
+[ RUN      ] stream_input.FrameInfoAndRowContract
+[       OK ] stream_input.FrameInfoAndRowContract (0 ms)
+[ RUN      ] stream_input.ConsumedAccountingWithOverwrittenStorage
+[       OK ] stream_input.ConsumedAccountingWithOverwrittenStorage (0 ms)
+[ RUN      ] stream_input.AppComAndSpiFFSegmentsAreSkipped
+[       OK ] stream_input.AppComAndSpiFFSegmentsAreSkipped (0 ms)
+[ RUN      ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels
+[       OK ] stream_input.UnsupportedLayoutsAreRejectedBeforePixels (0 ms)
+[----------] 5 tests from stream_input (4 ms total)
+
+[----------] 3 tests from stream_prediction
+[ RUN      ] stream_prediction.ParameterMatrixAcrossChunkPatterns
+STREAM_PREDICTION_MATRIX runs=96 specs=24
+[       OK ] stream_prediction.ParameterMatrixAcrossChunkPatterns (3 ms)
+[ RUN      ] stream_prediction.RunHeavyMulticomponentInterruption
+[       OK ] stream_prediction.RunHeavyMulticomponentInterruption (0 ms)
+[ RUN      ] stream_prediction.CustomPresetParametersAreApplied
+[       OK ] stream_prediction.CustomPresetParametersAreApplied (0 ms)
+[----------] 3 tests from stream_prediction (3 ms total)
+
+[----------] 3 tests from stream_restart
+[ RUN      ] stream_restart.BundledRestartFixturesMatchReference
+STREAM_RESTART_FIXTURE file=test8_ilv_line_rm_7.jls bytes=114397 rst_markers=36 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test8_ilv_sample_rm_7.jls bytes=110529 rst_markers=36 ref_rows=196608
+STREAM_RESTART_FIXTURE file=test8_ilv_sample_rm_300.jls bytes=99756 rst_markers=0 ref_rows=196608
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:874: Failure
+Value of: rst_offsets.empty()
+  Actual: true
+Expected: false
+test8_ilv_sample_rm_300.jls
+
+[  FAILED  ] stream_restart.BundledRestartFixturesMatchReference (382 ms)
+[ RUN      ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled
+[       OK ] stream_restart.ExtraFillBytesAndWrongMarkerAreHandled (7 ms)
+[ RUN      ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1025: Failure
+Value of: code == jpegls_errc::restart_marker_not_found || code == jpegls_errc::invalid_data || code == jpegls_errc::need_more_data
+  Actual: false
+Expected: true
+unexpected error code 7
+
+[  FAILED  ] stream_restart.DeclaredIntervalWithoutMarkersThrows (0 ms)
+[----------] 3 tests from stream_restart (390 ms total)
+
+[----------] 4 tests from stream_lifecycle
+[ RUN      ] stream_lifecycle.DefaultConstructionAndResetToNewSize
+[       OK ] stream_lifecycle.DefaultConstructionAndResetToNewSize (0 ms)
+[ RUN      ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState
+[       OK ] stream_lifecycle.TwoObjectsInterleavedDoNotShareState (0 ms)
+[ RUN      ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal
+[       OK ] stream_lifecycle.ErrorStateRequiresResetAndDoneIsTerminal (0 ms)
+[ RUN      ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+STREAM_MEMORY_EVIDENCE width=8 height=64 compressed=98 alloc_total_bytes=6339 alloc_count=7 row_starts=62 rows_delivered=62
+STREAM_REPLAY_EVIDENCE height=64 rows_checked=62 row_starts=62 bit_cache_bytes=71 need_input_calls=36
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1332: Failure
+Expected equality of these values:
+  rows_checked
+    Which is: 62
+  static_cast<size_t>(height)
+    Which is: 64
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1333: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.row_starts)
+    Which is: 62
+  static_cast<uint64_t>(height)
+    Which is: 64
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1334: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.rows_delivered)
+    Which is: 62
+  static_cast<uint64_t>(height)
+    Which is: 64
+
+STREAM_MEMORY_EVIDENCE width=8 height=512 compressed=535 alloc_total_bytes=6355 alloc_count=8 row_starts=499 rows_delivered=499
+STREAM_REPLAY_EVIDENCE height=512 rows_checked=499 row_starts=499 bit_cache_bytes=497 need_input_calls=36
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1332: Failure
+Expected equality of these values:
+  rows_checked
+    Which is: 499
+  static_cast<size_t>(height)
+    Which is: 512
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1333: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.row_starts)
+    Which is: 499
+  static_cast<uint64_t>(height)
+    Which is: 512
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1334: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.rows_delivered)
+    Which is: 499
+  static_cast<uint64_t>(height)
+    Which is: 512
+
+STREAM_MEMORY_EVIDENCE width=8 height=4096 compressed=3999 alloc_total_bytes=6835 alloc_count=12 row_starts=3963 rows_delivered=3963
+STREAM_REPLAY_EVIDENCE height=4096 rows_checked=3963 row_starts=3963 bit_cache_bytes=3844 need_input_calls=36
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1332: Failure
+Expected equality of these values:
+  rows_checked
+    Which is: 3963
+  static_cast<size_t>(height)
+    Which is: 4096
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1333: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.row_starts)
+    Which is: 3963
+  static_cast<uint64_t>(height)
+    Which is: 4096
+
+/Volumes/UserFBWorkspace/questions/FSFE895A4B656CU6060R1208E1EBE5340/attempts/20261207T202637140191Z/repo/test/stream_decoder_contract_test.cpp:1334: Failure
+Expected equality of these values:
+  static_cast<uint64_t>(stats.rows_delivered)
+    Which is: 3963
+  static_cast<uint64_t>(height)
+    Which is: 4096
+
+STREAM_CHUNK_EVIDENCE chunk=1 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=2 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=16 row_starts=512 rows=4096
+STREAM_CHUNK_EVIDENCE chunk=1024 row_starts=512 rows=4096
+[  FAILED  ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows (0 ms)
+[----------] 4 tests from stream_lifecycle (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 15 tests from 4 test suites ran. (399 ms total)
+[  PASSED  ] 12 tests.
+[  FAILED  ] 3 tests, listed below:
+[  FAILED  ] stream_restart.BundledRestartFixturesMatchReference
+[  FAILED  ] stream_restart.DeclaredIntervalWithoutMarkersThrows
+[  FAILED  ] stream_lifecycle.HighNarrowImageKeepsConstantStorageAndNeverReplaysRows
+
+ 3 FAILED TESTS
+EXECUTED_SUITE stream_input passed=5
+EXECUTED_SUITE stream_prediction passed=3
+EXECUTED_SUITE stream_restart passed=1
+EXECUTED_SUITE stream_lifecycle passed=3
