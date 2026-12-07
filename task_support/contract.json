@@ -1,0 +1,1 @@
+{"groups":["tracks","transport","lifecycle"],"target":"tests/automation.test.mjs","example":"examples/automation.mjs","outputKey":"segments","marker":"SYNTH_AUTOMATION_OK"}

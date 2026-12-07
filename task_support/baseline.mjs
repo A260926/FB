@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';import {createRuntime,rms} from './runtime.mjs';
+const r=createRuntime();
+r.evaluate('currentFilterEnv=0;currentFilterMod=0;currentModOsc1=0;currentModOsc2=0;currentFilterCutoff=12;currentEnvR=2;currentFilterEnvR=2;midiMessageReceived({data:[0x90,69,100]})');
+assert.ok(r.evaluate('voices[69] instanceof Voice'));
+const before=r.processTo(0.125);assert.ok(rms(before)>1e-5);
+r.widgets.get('osc1mix').setValue(20,true);r.widgets.get('fFreq').setValue(10,true);
+assert.equal(r.uiEvents.length,2);
+assert.equal(r.evaluate('voices[69].osc1Gain.gain.value'),0.1);
+assert.equal(r.evaluate('voices[69].filter1.frequency.value'),1024);
+r.evaluate('globalThis.tail=voices[69];midiMessageReceived({data:[0x80,69,0]})');
+assert.equal(r.evaluate('voices[69]'),null);
+const tail=r.processTo(0.15);assert.ok(rms(tail,6000)>1e-7);
+r.evaluate('midiMessageReceived({data:[0x90,69,100]})');
+assert.ok(r.evaluate('voices[69]!==tail'));
+r.evaluate('midiMessageReceived({data:[0x90,69,0]})');
+const ending=r.processTo(0.7);assert.ok(rms(ending,Math.floor(0.6*48000))<1e-6);
+console.log('BASELINE_OK graph=production midi_note=1 live_mix=0.1 cutoff=1024 release_pcm=nonzero retrigger=distinct end=silent');
+console.log('GAP held-note lookup removes still-audible tail; automation constructor='+r.evaluate('typeof SynthAutomation'));

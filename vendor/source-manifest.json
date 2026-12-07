@@ -1,0 +1,1950 @@
+{
+  "source": "npm locked published packages; complete production dependency closure, no install scripts",
+  "engine": "web-audio-engine@0.13.4",
+  "license_source": "https://mohayonao.mit-license.org/",
+  "packages": [
+    {
+      "path": "runtime_modules/audio-type",
+      "name": "audio-type",
+      "version": "1.0.2",
+      "resolved": "https://registry.npmjs.org/audio-type/-/audio-type-1.0.2.tgz",
+      "integrity": "sha512-vEbOFc2+he+/b5tLmnBINnHUYb3GDzW5tNPa9DHdyKdyLxO0w3V1Dtr9wjLswPXByCCt9uTRu6IzHZ/J/Om4uw==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio",
+      "name": "biquad-coeffs-webaudio",
+      "version": "1.2.0",
+      "resolved": "https://registry.npmjs.org/biquad-coeffs-webaudio/-/biquad-coeffs-webaudio-1.2.0.tgz",
+      "integrity": "sha512-wLvCRy6dt5/KJBiViyzqFn2zf/mQnXvSfUbAXnD1U2sC+AG3AQY29N3dHJgnoDBytQMcjkuYguV/90m0BTcUOg==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1",
+      "name": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0",
+      "resolved": "https://registry.npmjs.org/biquad-coeffs-webaudio-v1/-/biquad-coeffs-webaudio-v1-1.2.0.tgz",
+      "integrity": "sha512-ozb34pekehZ8XmQFv4se+osI4GZYICOxkjgfD3YG0uxfvWmbZp4FSInNBZfTDTam7Sd3Chq2exlqasX+df14Tg==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2",
+      "name": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0",
+      "resolved": "https://registry.npmjs.org/biquad-coeffs-webaudio-v2/-/biquad-coeffs-webaudio-v2-1.2.0.tgz",
+      "integrity": "sha512-xdK2tWv6AKab8sqnCgFBleJaxOHpW1HeY2tManUU2bpYYJFE2xhNHVVmKhroXZq2lfy7rjNNJOHK4Gm2y7LgIQ==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/fourier-transform",
+      "name": "fourier-transform",
+      "version": "1.1.2",
+      "resolved": "https://registry.npmjs.org/fourier-transform/-/fourier-transform-1.1.2.tgz",
+      "integrity": "sha512-TjdHddt7Wul3RXvm3O5euI64aAzUPhE1rqzuAFsIu7Puyny6CNLgL8bbKtYoIK71HSF90o+9WjUmRsXmYGYD0Q==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/is-flac",
+      "name": "is-flac",
+      "version": "1.1.3",
+      "resolved": "https://registry.npmjs.org/is-flac/-/is-flac-1.1.3.tgz",
+      "integrity": "sha512-6tkSCHA0gLSL3x5kMwbrfrG6HVWn9tWnhgOccc2GjWg7WT6LoaX/2yW2NXQjuNyUwOnRuG1MTx1iGRw66q9LLA==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/is-m4a",
+      "name": "is-m4a",
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/is-m4a/-/is-m4a-1.1.1.tgz",
+      "integrity": "sha512-Avv6n972chuHNXbB32W5zB4DIRi/JiZMjySToKHTfAYmK4wOYrLFIJ98J9F2IYClamtU0ytm4lngVYqb46P1Sg==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/is-mp3",
+      "name": "is-mp3",
+      "version": "1.1.4",
+      "resolved": "https://registry.npmjs.org/is-mp3/-/is-mp3-1.1.4.tgz",
+      "integrity": "sha512-qufa5BQ1Q3qYPVvf1m+P+fEs1FZeZRYbqFUy1b5WCz+pr2Qnn4bFLTRUYxhhVn0Iwke2odiWG4pPEZmeqmHEXg==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/is-ogg",
+      "name": "is-ogg",
+      "version": "1.1.3",
+      "resolved": "https://registry.npmjs.org/is-ogg/-/is-ogg-1.1.3.tgz",
+      "integrity": "sha512-xrAzy3FyDhEybbfFbHEgSNdLt6IMnGnvHqJAFyt7cU0riuVnt/p+ve6Z5UjC6u7hTeCz4jzihdXxgTuA0aO9/w==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/is-wav",
+      "name": "is-wav",
+      "version": "1.1.3",
+      "resolved": "https://registry.npmjs.org/is-wav/-/is-wav-1.1.3.tgz",
+      "integrity": "sha512-DORUItB3VpzeNCNKJfLoHRaoI+9Kc63cc6dd5qwzPjTc+A4AZ1FHCxmT/9txWacpa+J3gQqYrjvbVXDnLwkwnA==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/nmap",
+      "name": "nmap",
+      "version": "1.1.0",
+      "resolved": "https://registry.npmjs.org/nmap/-/nmap-1.1.0.tgz",
+      "integrity": "sha512-Mczjm9cSruux65U7fh6mWiSEpfmqVZFY5M4zGXz5VBI9tSFqrdLSqegeqC/IiUDh8mbC8JUF948bJz1VogdVyQ==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/pify",
+      "name": "pify",
+      "version": "3.0.0",
+      "resolved": "https://registry.npmjs.org/pify/-/pify-3.0.0.tgz",
+      "integrity": "sha512-C3FsVNH1udSEX48gGX1xfvwTWfsYWj5U+8/uK15BGzIGrKoUpghX8hWZwa/OFnakBiiVNmBvemTJR5mcy7iPcg==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/read-chunk",
+      "name": "read-chunk",
+      "version": "2.1.0",
+      "resolved": "https://registry.npmjs.org/read-chunk/-/read-chunk-2.1.0.tgz",
+      "integrity": "sha512-QQqB2O9KX/BnztP1xkTRsBxABcWHCXTqQYmEm/DdNId1nw+leKkZvV/g5oCKUrXolGtU3zouoIxMLToAYyDgDw==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/safe-buffer",
+      "name": "safe-buffer",
+      "version": "5.2.1",
+      "resolved": "https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz",
+      "integrity": "sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions",
+      "name": "scijs-window-functions",
+      "version": "2.0.2",
+      "resolved": "https://registry.npmjs.org/scijs-window-functions/-/scijs-window-functions-2.0.2.tgz",
+      "integrity": "sha512-VpMbP/mqbwOqZgSdkNRQgn/0sPrx0r5yhG99lyenoYFaw45vKN3BmTLNSaTaEV7d7s6s8viSaKR4uhOa+lsbFg==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/wav-decoder",
+      "name": "wav-decoder",
+      "version": "1.3.0",
+      "resolved": "https://registry.npmjs.org/wav-decoder/-/wav-decoder-1.3.0.tgz",
+      "integrity": "sha512-4U6O/JNb1dPO90CO2YMTQ5N2plJcntm39vNMvRq9VZ4Vy5FzS7Lnx95N2QcYUyKYcZfCbhI//W3dSHA8YnOQyQ==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/wav-encoder",
+      "name": "wav-encoder",
+      "version": "1.3.0",
+      "resolved": "https://registry.npmjs.org/wav-encoder/-/wav-encoder-1.3.0.tgz",
+      "integrity": "sha512-FXJdEu2qDOI+wbVYZpu21CS1vPEg5NaxNskBr4SaULpOJMrLE6xkH8dECa7PiS+ZoeyvP7GllWUAxPN3AvFSEw==",
+      "license": "MIT"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine",
+      "name": "web-audio-engine",
+      "version": "0.13.4",
+      "resolved": "https://registry.npmjs.org/web-audio-engine/-/web-audio-engine-0.13.4.tgz",
+      "integrity": "sha512-ZglW6UMlHXXzHhHiMjhr6qMT1Jwg9OydRo1lg6T864+SaoPUnJtvD6AW4uWa+Gl++Cw8CkpIk/5Arc5QiKugJA==",
+      "license": "MIT"
+    }
+  ],
+  "files": [
+    {
+      "path": "runtime_modules/.package-lock.json",
+      "sha256": "1e16dfc4c7cdd6f1e2e4a51eb09921415f1ea511277f86859d23fdbac316a208",
+      "package": null,
+      "version": null
+    },
+    {
+      "path": "runtime_modules/audio-type/cli.js",
+      "sha256": "cede0a573659e08369e11be7f36c1c564f3eb793c08e447b63583821a032cd30",
+      "package": "audio-type",
+      "version": "1.0.2"
+    },
+    {
+      "path": "runtime_modules/audio-type/index.js",
+      "sha256": "85f9071c510776606f513a3b7699589eec41e73884df375271f2e31075af9b19",
+      "package": "audio-type",
+      "version": "1.0.2"
+    },
+    {
+      "path": "runtime_modules/audio-type/license",
+      "sha256": "a630036221455fa3ec4224a919c00da89fc5442118d36549ed1cc06d1a31b0d1",
+      "package": "audio-type",
+      "version": "1.0.2"
+    },
+    {
+      "path": "runtime_modules/audio-type/package.json",
+      "sha256": "90e6a74cfcac6390aea273a44e212071718f808f3bbbc0652bb6527c42b108ad",
+      "package": "audio-type",
+      "version": "1.0.2"
+    },
+    {
+      "path": "runtime_modules/audio-type/readme.md",
+      "sha256": "30326d8dd2d5435244c94a701e78b279a005a6f11e6399443a4f2eab270fddf4",
+      "package": "audio-type",
+      "version": "1.0.2"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio/README.md",
+      "sha256": "118ad3a9b558398de3d4f3739acd4518ff9121d351ea06d62097ee67df38e815",
+      "package": "biquad-coeffs-webaudio",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio/lib/index.js",
+      "sha256": "10e3a367fa47a2c76e81ff96797b54dbbaeb8f7cbb89de500772ebc64c12d799",
+      "package": "biquad-coeffs-webaudio",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio/package.json",
+      "sha256": "09f059fe8175bda4621198535d618d9cf0349d721c17e2548c440c0a4f704946",
+      "package": "biquad-coeffs-webaudio",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/README.md",
+      "sha256": "11f4e8a0893448cbb520ab42424708abda84c56ca1ee945c1c0dd87a8b1b80ee",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/allpass.js",
+      "sha256": "8fe9342c66eded61ea3e3dfddb6a664f842383df4532877e12bbf6614a3e1258",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/bandpass.js",
+      "sha256": "257eb83186aaf93ecac34b36b04e29e8e410d575b0c8e58e87a3faccfb825bb8",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/highpass.js",
+      "sha256": "35000fb2320c23854e5da53b5cae352d1a3a05fbffc0ce5456f85d973eb3a782",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/highshelf.js",
+      "sha256": "053bbb07ed9ade29cc848187a9aa9b9b54560f117f6ef758f7ee5010cc30cc29",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/index.js",
+      "sha256": "a65240041bb4221f819bafb7de4de295068aadff3c51b23216a9a88759f03b8d",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/lowpass.js",
+      "sha256": "46d03459a7d5a4920018662a800292f2edf20833b93c540b01571ef2f732cd06",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/lowshelf.js",
+      "sha256": "d2b1183c04355888f41bf471cdb6d127d2bcf2a5d21a39f9f41328b31f45edf1",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/notch.js",
+      "sha256": "7ed3bf3ec00fb966b28bb2039b82d417d000440a66747a8b9f2e7d3b752c6274",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/lib/peaking.js",
+      "sha256": "b9fa5d6d0415c10900763cb9007d74529340d559ce907d7ec5360fa68486a387",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v1/package.json",
+      "sha256": "26f01c517d0ac42290c7aca466633a99d88f5e81f42f5d6fd547ec9b28eab96c",
+      "package": "biquad-coeffs-webaudio-v1",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/README.md",
+      "sha256": "afc494d62101ac7c3c0d86f5224006402a4b37b569783d22622688a46f1a0a5c",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/allpass.js",
+      "sha256": "7bbb04a29df1560bf91778c1a33dc4b3657848919963cf1e4236c6c49f9dc8c2",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/bandpass.js",
+      "sha256": "75e75eeadece68f95b23360cb0c358df812c1aa60047a9ddeb4c05bf7129ca57",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/highpass.js",
+      "sha256": "959b5578c174bb85488a0b0a4562b570ede6bd4cf706a68d78d56ceccc829448",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/highshelf.js",
+      "sha256": "72c05ed138d2842f06640b08c166d65d6ef2fe20a9949fd4f5845b56c0754105",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/index.js",
+      "sha256": "a65240041bb4221f819bafb7de4de295068aadff3c51b23216a9a88759f03b8d",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/lowpass.js",
+      "sha256": "2fbce1e0ac7dcabfff0e39346d7e8e9c3e03b213a2e5ee601b4fb9921ef43713",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/lowshelf.js",
+      "sha256": "95aedbf406c4ef192a9f6aa152482fc11804658f1fd0d7016f4cc7015174eec5",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/notch.js",
+      "sha256": "59ffcba336848f46ab10e5d681b725db9d31280966bc9601992c1ff1f73e4b01",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/lib/peaking.js",
+      "sha256": "1c0bcab71ee9ce922fc97ed1e54db7ec997db628f1f854c49c47c1b030063130",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/biquad-coeffs-webaudio-v2/package.json",
+      "sha256": "6d5c28e696149ee2f40212b38ae28386a4b023c3bb5ee38e7d7a45d7302dae98",
+      "package": "biquad-coeffs-webaudio-v2",
+      "version": "1.2.0"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/.eslintrc.json",
+      "sha256": "814c0f68b86c5b955d5d4efddd8bc166fb269370e2f75a69458f56982a010cdc",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/.npmignore",
+      "sha256": "e78732a93dba6ad403c692ebb2b5abb176bd501fbf2c3c972ffc8b2a215a4aad",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/.travis.yml",
+      "sha256": "3bc0a6bb8d0b2fac7a3cda6f9d7d5f276c7e836ce21d674a4594e6404f575b39",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/asm.js",
+      "sha256": "6b86e427166f83347b85bf73603f82e9684addba649556a334a9834713e2ee5e",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/benchmark/run.js",
+      "sha256": "470baff885c3cedc4fb96ab83241ec74feee0e6be1b7064527550ada00eab5e1",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/benchmark/suite.js",
+      "sha256": "d6eca7848f09d613580b2c6a11a8b4890c786e18ff97e5bb4be62dc0ceb1b1bb",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/benchmark.md",
+      "sha256": "9d4dc035b409b2a5e64475dab117ef136195e4c3759aada48b6093e6b1f75f72",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/index.js",
+      "sha256": "715e369140021918b346f4040bfde262f6e0600147b1f54d46bbd5ed5a6b85ad",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/lib/fft-asm.js",
+      "sha256": "910c210c1ef03b04a98c6b04899b7d188aed84eed6a56d39fe9b8fb421adf9a4",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/package.json",
+      "sha256": "5192981e9b42c674235d7c8313514c6d74361a4bceb6982ef2d19868eb1203d9",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/process.md",
+      "sha256": "95d4df1691e0d3e94163e4ac794a968af9fc0074dbf37e2edf8710b1f8e75f8a",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/readme.md",
+      "sha256": "2d1b134cf1b4a7ff44c6bb1a8cf8d41f8979b547dfebbecd49ac1b20cf30fcf0",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/fourier-transform/test.js",
+      "sha256": "5a47d35483a0831d55a563d682729d4b95bda5672926165d2893603a78cf6e1d",
+      "package": "fourier-transform",
+      "version": "1.1.2"
+    },
+    {
+      "path": "runtime_modules/is-flac/index.js",
+      "sha256": "c667d6797f9982e6fc3e98d6f8cef1fa57cf3f53f7f3a55812a24efae595b3f5",
+      "package": "is-flac",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-flac/license",
+      "sha256": "a630036221455fa3ec4224a919c00da89fc5442118d36549ed1cc06d1a31b0d1",
+      "package": "is-flac",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-flac/package.json",
+      "sha256": "87f97ca1c7386c00e5f886ca11433e06ce18fbaab63e794be59b0a6f30cc8999",
+      "package": "is-flac",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-flac/readme.md",
+      "sha256": "59f09f9f1b02b27c36c9d7057a81363f4e47e91078da30e8e46e08a719f06b47",
+      "package": "is-flac",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-m4a/index.js",
+      "sha256": "11097765d4d2c63ab240f8ba5990bef2ba5e37bfa9b594af51425d33161ebeb0",
+      "package": "is-m4a",
+      "version": "1.1.1"
+    },
+    {
+      "path": "runtime_modules/is-m4a/license",
+      "sha256": "a630036221455fa3ec4224a919c00da89fc5442118d36549ed1cc06d1a31b0d1",
+      "package": "is-m4a",
+      "version": "1.1.1"
+    },
+    {
+      "path": "runtime_modules/is-m4a/package.json",
+      "sha256": "4c301921d193de1415e02688afedabc72d1c1476cb8e0424f24dca790970c2dd",
+      "package": "is-m4a",
+      "version": "1.1.1"
+    },
+    {
+      "path": "runtime_modules/is-m4a/readme.md",
+      "sha256": "ab3902edf277001cc8a1f3e6559eff0955f1efd633d7665687fb0b6dce7e9a3d",
+      "package": "is-m4a",
+      "version": "1.1.1"
+    },
+    {
+      "path": "runtime_modules/is-mp3/index.js",
+      "sha256": "79f6cd62346bfc9f2e41d764f75756b5cdb095f044c69d2854e864fa1b757cd8",
+      "package": "is-mp3",
+      "version": "1.1.4"
+    },
+    {
+      "path": "runtime_modules/is-mp3/license",
+      "sha256": "a630036221455fa3ec4224a919c00da89fc5442118d36549ed1cc06d1a31b0d1",
+      "package": "is-mp3",
+      "version": "1.1.4"
+    },
+    {
+      "path": "runtime_modules/is-mp3/package.json",
+      "sha256": "937dde0c01b1fa458a502ed4b7312b8d55e2d9f0d2ccf95a4bdc3b30841bd17d",
+      "package": "is-mp3",
+      "version": "1.1.4"
+    },
+    {
+      "path": "runtime_modules/is-mp3/readme.md",
+      "sha256": "0d6a258f058a17cf7865217e626389f04b6d27e805454fec75357acd8bc420bf",
+      "package": "is-mp3",
+      "version": "1.1.4"
+    },
+    {
+      "path": "runtime_modules/is-ogg/index.js",
+      "sha256": "71f25981b2f6cd5708128281d693e933fdbeac4da05aacaf934679d1498cfe19",
+      "package": "is-ogg",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-ogg/license",
+      "sha256": "a630036221455fa3ec4224a919c00da89fc5442118d36549ed1cc06d1a31b0d1",
+      "package": "is-ogg",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-ogg/package.json",
+      "sha256": "9077bcd26efeb042c9e05e6ae6c95815c549c5e37beee7cd68ae96900ad4089d",
+      "package": "is-ogg",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-ogg/readme.md",
+      "sha256": "541453a08b53ec043e75f154debd4ec4f3fd8263d301391e22502c23465ee61c",
+      "package": "is-ogg",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-wav/index.js",
+      "sha256": "202693a48ad8c2ffbba9440d6567b1ec6e001023328a23fb8310cdae449514c9",
+      "package": "is-wav",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-wav/license",
+      "sha256": "a630036221455fa3ec4224a919c00da89fc5442118d36549ed1cc06d1a31b0d1",
+      "package": "is-wav",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-wav/package.json",
+      "sha256": "d884030559cd1c6be2d3a90560926b9ccfbcc10681496001755865e075aef6d6",
+      "package": "is-wav",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/is-wav/readme.md",
+      "sha256": "4ef6407ec4139d976c1666c26a929faeca0d9a141bf6b18a47c81a8f2290686e",
+      "package": "is-wav",
+      "version": "1.1.3"
+    },
+    {
+      "path": "runtime_modules/nmap/README.md",
+      "sha256": "1b290f8542e544454fcc57cc3437cf8dfd7ff014a7c22d572a5f0fa2e3349d60",
+      "package": "nmap",
+      "version": "1.1.0"
+    },
+    {
+      "path": "runtime_modules/nmap/index.js",
+      "sha256": "eac4eabdfa673bc6fc32ab686036cf3058b42e1485864e5a8a738249701cdbde",
+      "package": "nmap",
+      "version": "1.1.0"
+    },
+    {
+      "path": "runtime_modules/nmap/package.json",
+      "sha256": "40a70ddbd99e9482f8ca72ec47b1760d75cb9ebbc56d131f9ae1b566ba3baa1d",
+      "package": "nmap",
+      "version": "1.1.0"
+    },
+    {
+      "path": "runtime_modules/pify/index.js",
+      "sha256": "e77abeca1a83a97d2f03a88ded75d2e52ebd1d7a4ec9f2ac9ea816417d5effc8",
+      "package": "pify",
+      "version": "3.0.0"
+    },
+    {
+      "path": "runtime_modules/pify/license",
+      "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0",
+      "package": "pify",
+      "version": "3.0.0"
+    },
+    {
+      "path": "runtime_modules/pify/package.json",
+      "sha256": "7d90a2e3e51176476ad26a1ab00523dccc83a9f84d276695beb8f56b7850b772",
+      "package": "pify",
+      "version": "3.0.0"
+    },
+    {
+      "path": "runtime_modules/pify/readme.md",
+      "sha256": "c24ec375a18ac354c18bc931e924162496d0ee6391a6172db6a529eb7d4e4714",
+      "package": "pify",
+      "version": "3.0.0"
+    },
+    {
+      "path": "runtime_modules/read-chunk/index.js",
+      "sha256": "199c76c52e60e810cd0aad3e32e3b93fd25964032a5ce0a34924b4578894a429",
+      "package": "read-chunk",
+      "version": "2.1.0"
+    },
+    {
+      "path": "runtime_modules/read-chunk/license",
+      "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0",
+      "package": "read-chunk",
+      "version": "2.1.0"
+    },
+    {
+      "path": "runtime_modules/read-chunk/package.json",
+      "sha256": "ef9816e9f40d0bf8c3a86dccd4c3e56d6510b81100d158756d4142eceb14e5be",
+      "package": "read-chunk",
+      "version": "2.1.0"
+    },
+    {
+      "path": "runtime_modules/read-chunk/readme.md",
+      "sha256": "52ee79e83b6b05d2300f70e2f358966bc3f6e1a28a4ff50fcf1ef8719c26f944",
+      "package": "read-chunk",
+      "version": "2.1.0"
+    },
+    {
+      "path": "runtime_modules/safe-buffer/LICENSE",
+      "sha256": "c7cc929b57080f4b9d0c6cf57669f0463fc5b39906344dfc8d3bc43426b30eac",
+      "package": "safe-buffer",
+      "version": "5.2.1"
+    },
+    {
+      "path": "runtime_modules/safe-buffer/README.md",
+      "sha256": "d301a850808775718ddb510d4bf2a922d9b0afa72894e67137daa20fbeafac05",
+      "package": "safe-buffer",
+      "version": "5.2.1"
+    },
+    {
+      "path": "runtime_modules/safe-buffer/index.d.ts",
+      "sha256": "5e379df3d61561c2ed7789b5995b9ba2143bbba21a905e2381e16efe7d1fa424",
+      "package": "safe-buffer",
+      "version": "5.2.1"
+    },
+    {
+      "path": "runtime_modules/safe-buffer/index.js",
+      "sha256": "184d5c4a83512e3f49d4d5b52f7073f601f933bad11f1fbb3ad364ca5e6478e1",
+      "package": "safe-buffer",
+      "version": "5.2.1"
+    },
+    {
+      "path": "runtime_modules/safe-buffer/package.json",
+      "sha256": "e4018fdbfe625433371f48274fee26f520bbe865e0d8c85bf3aa07424134b90c",
+      "package": "safe-buffer",
+      "version": "5.2.1"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/.npmignore",
+      "sha256": "01403577e3b2b24964271c3b90aee6f168384ba25b70350924a1ef4c577e1c2d",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/.travis.yml",
+      "sha256": "185da283eced23dbb49519cd49e8e11aa4e8a380bf01da6e2723cb7c2186cf8c",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/README.md",
+      "sha256": "9c99a2177bc5a43a359176c4b2a8577192591f501dfed88226f2c467d0969c10",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/bartlett-hann.js",
+      "sha256": "559d69380666328852383e91cc2b05a6b0b19e06c44965cc376d5f6e9e98fd6a",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/bartlett.js",
+      "sha256": "979c64bd5f5c8a6c140cd2a90c6cbd9dd1f336997cac9131cf31d5bb3d486844",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/blackman-harris.js",
+      "sha256": "c9f62f86f403f73cca47c25c8a305341916ce646b2e265b1c623d122033ceccb",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/blackman-nuttall.js",
+      "sha256": "9fdafffc7f4b23ed876ab0afca45f791c93361e352ec1e8ccb69fc7ad3b4f109",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/blackman.js",
+      "sha256": "5912a2e4c02e5d732bc1df0d3c8c24442f34284c74300d57b92b67eb7df82694",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/cosine.js",
+      "sha256": "a94c612b86ebebcd922d172eb3d0b430190a1dcb62d24e92bf4c8abefe77a3f3",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/bartlett-hann.csv",
+      "sha256": "57576fccba7a4df0ca1e5dbaca65c08621c6963d767dd0ce354e7379c2443bf1",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/bartlett.csv",
+      "sha256": "8c0eab3f7138e4fa250dcc4ee2196d3b8f5c41bc15e46885252dbb8658df44d7",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/blackman-harris.csv",
+      "sha256": "ca7d3eff3c66b549f280abb11bb25d188ca8a7e12bab347efe17081116773d27",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/blackman-nuttall.csv",
+      "sha256": "bbd141f04245b8d2cfe0bc0d8daad3c4696bc4588d9db58a9f7f2e38c5ea8593",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/blackman.csv",
+      "sha256": "e0f7ff5c35055e6f0c7a07f7eb0ab32048a66f7a230f4684ac27a1131890fd73",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/cosine.csv",
+      "sha256": "16df4da6e52a08f444d14b4d4038b05c9501b95e848b05ed340a52f9297e13c0",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/exact-blackman.csv",
+      "sha256": "27929ff634968b4b539883e4aa1d709e39a04bca9d36c90af9b4436994884190",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/flattop.csv",
+      "sha256": "3eea7dd3d5fdb96fd6edaaaad884245a3c4023a5f4fc3d1510c6cb4030cee126",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/gaussian.csv",
+      "sha256": "85429563c45bd9c46a1bac0035742aeb9b3b2d9bf9e7c2b068346e708b86f217",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/hamming.csv",
+      "sha256": "ec3dda217dded4aed623f0199e4b9327d8ee8cc5b62528b8f55c9577858d3039",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/hann.csv",
+      "sha256": "091f6a931463a50a83cc409227fb8d8aa8449f220186c7c248c3164de50c635d",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/lanczos.csv",
+      "sha256": "fdcdde5b2b556037e43bf0aab14a2c73fd6c0ada36e7bb10862712eea0b0e50c",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/nuttall.csv",
+      "sha256": "f8c13dd6b75f52e6a3f0ef641df2e0061be16d44f2549866506ab48cdec01c97",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/rectangular.csv",
+      "sha256": "1ce821d8709d2857727ebf1ce278b5ed3366f28fda494d8263ac8ffd3a644a55",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/triangular.csv",
+      "sha256": "14ec4ddc6bad0b38352dc4258379e6a7329a74c0e2833036027777f7e8f03143",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/tukey.csv",
+      "sha256": "4b9f663bdf657aea22a2f94cfcc4510200c1ac5d141b240c5c07405ef89bc062",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/data/welch.csv",
+      "sha256": "cf67e45bd47efa60de321a405ba52647a84f35bc085474d5739722f3ddf37236",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/bartlett-hann-1.png",
+      "sha256": "c873302ee8ea00fc8a18be3bc3561b005c7311b10989878a4de0bb07b54e5950",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/bartlett-hann-2.png",
+      "sha256": "01477675e3b58cce44825bd1654716103f3629a1787f0f44ebf66c611ccf6cfb",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/blackman-1.png",
+      "sha256": "83110b9c9668627f987ce151cf7ff466c351b60cb0d53bf231f5ff34f1abc290",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/blackman-2.png",
+      "sha256": "376e8ed2e8c0da10e81f11afc60f57eb30043e004103bb781d4cc9b65d33470d",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/blackman-harris-1.png",
+      "sha256": "2a0f2dba4577120b8ed632b717231db48a538d0bd3b79a1fb411c4c7e2bf022b",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/blackman-harris-2.png",
+      "sha256": "dc6f8d8eda6aa155536e4f6fb93683ffcd089ca1f5e6b12da8808c8cf910a81e",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/blackman-nuttall-1.png",
+      "sha256": "2a0f2dba4577120b8ed632b717231db48a538d0bd3b79a1fb411c4c7e2bf022b",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/blackman-nuttall-2.png",
+      "sha256": "533295d12a23134f7e528b8af1a1ea1a6bfa16d4339e31cebf641be66027e1c2",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/cosine.png",
+      "sha256": "ad05c790b6435cee148a4c5f273195f5e460aa624e30567a958256e31851b4e6",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/flattop-1.png",
+      "sha256": "e33e81897979f922c6db5fef0d0088f93791fd909cd566d285431f8e74ab945d",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/flattop-2.png",
+      "sha256": "590a189a2581cff83782e05374d5983287db216c7e5791334ea821de7d20371d",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/gaussian-1.png",
+      "sha256": "62af92aebdd17564c8ec9dc4331973d331731f551cb475857f22e1848ae7a4e9",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/gaussian-2.png",
+      "sha256": "741500ebb1292fdd683e3a59a258d1ce64fbfbbced063313bddc286d29942325",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/hamming-1.png",
+      "sha256": "e10c4a0916796c0fe7c7d545b23344132028525ada03d8bd160c224137f5637a",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/hamming-2.png",
+      "sha256": "df0ca28bd870c913befe4bcd92ba580e25ff08f3c4f32aee4b86abd854009fc4",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/hann.png",
+      "sha256": "0d8f73f2f0a15e7afefd4aeab46c377b492e02a54499f27cf62a01c5b61aca1f",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/lanczos.png",
+      "sha256": "36a88f214dc725f54fb8bd511db28410c1cdb86517750a59629f33146a2f071e",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/nuttall-1.png",
+      "sha256": "2a0f2dba4577120b8ed632b717231db48a538d0bd3b79a1fb411c4c7e2bf022b",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/nuttall-2.png",
+      "sha256": "4d9a751855ef332765f63db5780bd6ca51689e418fd6ac6b1bf3c8faa56c40c0",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/rectangular.png",
+      "sha256": "afa1d9b85cffb432dcfd8da4af1e8a75542cfa5bdea7e7da37da5b5e6b664f57",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/triangular.png",
+      "sha256": "87f1ce20b563fa676b6e4188e4063db2f67b864c8b58519dfd48de00a0c25a11",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/tukey.png",
+      "sha256": "38be0fd82f91fec5f64989af77376c9911d9ae3fb48231a9b937a4c8f68d3caa",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/equations/welch.png",
+      "sha256": "b3806cdd8a26b460aee7cfbf424b339187ac8d2e6c42d228e22c044933d9b0de",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/generate.js",
+      "sha256": "281abde0b82a1622487f363f08dc1326e61f68382879a0968852e54001e507e4",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/bartlett-hann.png",
+      "sha256": "1255048003cf44210a1b1e94827c426fb76c10b48fe803d2848603312ccd2584",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/bartlett.png",
+      "sha256": "c20e3ed55367a13f509f3c6fa925e5dabe957868affd1f92bc07d5a582ed52cc",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/blackman-harris.png",
+      "sha256": "c28ddd08a20e787bb192c81dafd09eaf4c2ec78673e33c32c5914fb635f81263",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/blackman-nuttall.png",
+      "sha256": "2ab7e43fba9b669b18193a32650a9773b5211e03f704745eb7e602f191097112",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/blackman.png",
+      "sha256": "38f6ab39a4222dd11a25af07499b56ccb690b1abfdce689c24ed053053863cbe",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/cosine.png",
+      "sha256": "704f3e6c00295c72303793f6b16bcbc69760703f6bb8bb72cf380a107ddd2fd4",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/exact-blackman.png",
+      "sha256": "f68323b8173fb5657fd05bab914aeb2b9ae4c2947030ac1898d794c06b780149",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/flattop.png",
+      "sha256": "bcb86ac8505edd006a1ed6690e4b188142c6ef91aee7ec18ba71a4b4a8d42324",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/gaussian.png",
+      "sha256": "35f1d53de01edb003f12ab6dcad31a063cb3964385a7afc1c274cd8f22bde7a9",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/hamming.png",
+      "sha256": "9d172b58c31756172c7e51f61286c14f4eae94aceff79c5b7be0c7ade5f9fdb7",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/hann.png",
+      "sha256": "b26169561ecf994eb1b95c010186f935ff03a991e2b93ba517908527ab343e2a",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/lanczos.png",
+      "sha256": "b584dd4392e829d30dcd3edf025f307e9b30f9c8e6cc593ec1b82dd4c3ce0716",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/nuttall.png",
+      "sha256": "2da8e148d08aaf7c4174528048fa8e0712045a6f432601885311de6adf35b244",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/rectangular.png",
+      "sha256": "594d10920d9705d60cffbe6e1d83956be6bc7c251120e66f1cd0cdffd4a44c25",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/triangular.png",
+      "sha256": "ed9aa64ffa9180787b01d92b5027dff7b3f9d223325fae0ef2a24e421962cf41",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/tukey.png",
+      "sha256": "bbd9ae9773d65e3880e00bdfbb1f62734b73e49f5a31592e9758118bbfd402d5",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plots/welch.png",
+      "sha256": "c8903efc6803d824943df2e4be1b961a484966eb6ccd057f0c91dbea9c91f9e2",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/exact-blackman.js",
+      "sha256": "87f9efe8ac5df237df2a59ee655e8fbaab85c63cf41fc42bf454a06012bab0d3",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/flat-top.js",
+      "sha256": "1724fdb01028781227b9e3a8da8958bbca3429de01eb18cce1043f1b090e6847",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/gaussian.js",
+      "sha256": "fa47c8f0805a955c49ea7046934405c832ef67afbca049004cbfb4d95f933388",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/hamming.js",
+      "sha256": "fcbb7a90a049b80131a0ad5a5e14240c2625e30fa7d5bb2673673e5dae7e21d0",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/hann.js",
+      "sha256": "c6a8441465b88003d0db1c9d940cc612943ebd617946ec77b99bd296b5c1855e",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/index.js",
+      "sha256": "9eb92810a5530173f02de04dda01efcca13ac55d09670fe3b751036ea634bf70",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/lanczos.js",
+      "sha256": "dc793738f822a5ffb97749b7dfa0daa11579784874dc929968fc35cf2a56ec55",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/nuttall.js",
+      "sha256": "9be0c00118af8588890c0401ab9b42e43d86607575c3e1556a4250aada169221",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/package.json",
+      "sha256": "a51fab1858639a7a0681f37bf5e93319ef2009fbbe75b6833a38b524401e839e",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/rectangular.js",
+      "sha256": "e7af2d1a29a20a24d178dce4b27ee49e0d6ae832228489b9d193de9396fde69b",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/sinc.js",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/test/test.js",
+      "sha256": "1391163c516fcc680cbc332112ece460b9fcef7c62c7fb3b2e2115fdd94bac18",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/triangular.js",
+      "sha256": "2dc5d96fcb7770f4589831cd9c2ccb79402115be941920f26ecbfb9df5555666",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/tukey.js",
+      "sha256": "b04a2241fb1c7d81700c9ea7c5890cff3f9fa036b4aa78a60af9802604372c8b",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/scijs-window-functions/welch.js",
+      "sha256": "ee1b78238f6ee96c66969e69f8fac32cf96f86ee8897508d0bdb4cad34cf2f26",
+      "package": "scijs-window-functions",
+      "version": "2.0.2"
+    },
+    {
+      "path": "runtime_modules/wav-decoder/README.md",
+      "sha256": "3a3595ad2ad40c0d5eee3c3ae822152a49ade38c5a596b0c0a416133bf64d005",
+      "package": "wav-decoder",
+      "version": "1.3.0"
+    },
+    {
+      "path": "runtime_modules/wav-decoder/index.js",
+      "sha256": "1123bb6f215f4c724264c3893addc6270eccc7fa89a26d51d55dfc8248405542",
+      "package": "wav-decoder",
+      "version": "1.3.0"
+    },
+    {
+      "path": "runtime_modules/wav-decoder/package.json",
+      "sha256": "0e946b2de5dfe2ee571ffd44b6a72afa348dd9c3387f903a879c0de46c51db8b",
+      "package": "wav-decoder",
+      "version": "1.3.0"
+    },
+    {
+      "path": "runtime_modules/wav-encoder/README.md",
+      "sha256": "c9d3f10243c1dffbb3056a3e2eb3c957c6b0deaf3df6474e800f20f5ebc6726b",
+      "package": "wav-encoder",
+      "version": "1.3.0"
+    },
+    {
+      "path": "runtime_modules/wav-encoder/index.js",
+      "sha256": "0fd4b27ba46b292a952b6afafb8c1d4d83cf66370aa93ab77a6bcf0458126671",
+      "package": "wav-encoder",
+      "version": "1.3.0"
+    },
+    {
+      "path": "runtime_modules/wav-encoder/package.json",
+      "sha256": "d26c619d06dcaa7abf8845844c1c5b61a52c43d82c21bf751ff68963014993ce",
+      "package": "wav-encoder",
+      "version": "1.3.0"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/README.md",
+      "sha256": "d4d19297f2cefae5fc7cdf33baa6002a5091d76801b3dc998bcfb75d73828c32",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/build/web-audio-engine.js",
+      "sha256": "2dcfefee4ab4120c38dd1d47a640c997e6ce6589b662827dad097981e161907d",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AnalyserNode.js",
+      "sha256": "527c25c1af897e80bbcad1b3f30c1738cd6e6ff7922036e1d784ca67df5e3184",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AudioBuffer.js",
+      "sha256": "19832f272b6b036b2baa9b271d7fb01a2033dd06696e6caabd07d54a1c14e562",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AudioBufferSourceNode.js",
+      "sha256": "9c397886db0547626803c0f824d6cef756eed75848297afb926b1446d5071c2b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AudioDestinationNode.js",
+      "sha256": "ff7a281a66c8565db1f164df565ede3ee7e2082c36ee64d3b24d6552572b062a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AudioListener.js",
+      "sha256": "7a31607f960d7b14c82f5909070dcb85c742e5604ce3f067763ce8aa94e917fe",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AudioNode.js",
+      "sha256": "06cd5638d2a660f7ed4f9a6acacfcf21d1a13a97673b27063371ce52610aa561",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AudioParam.js",
+      "sha256": "cef97ced5b78cc58eaa922f88d2941d5c8989818be7b77c3d9670523c0d51c2c",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/AudioScheduledSourceNode.js",
+      "sha256": "10c93c8dd7e6b99028aafafa2c0fb6f62784853984bdfb373fa2a24b75750c2a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/BaseAudioContext.js",
+      "sha256": "31c97f8a9dbfa3a3bbbfc995ed6e471d955d5711f08aa95fd997e74243cd9545",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/BiquadFilterNode.js",
+      "sha256": "fe89ef7db83788361e85cfde2f716cf41fa1a8db82d4ce0d6542a5a1a8bc7ba7",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/ChannelMergerNode.js",
+      "sha256": "a23d2ed57f11b9928e17e48c32a3d503d561bb9f236ffb9c014278987922cc25",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/ChannelSplitterNode.js",
+      "sha256": "dc273c78552bc5bcbd25b0bd653f0480ecbc2306bb07261a1918f6a181fb62d9",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/ConstantSourceNode.js",
+      "sha256": "6e10bdae01fed1862c2a2c0d202994ead9c1c8a93a90f414b9755ad9627abd9b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/ConvolverNode.js",
+      "sha256": "46891a9e4c4a3c58237335cdc323ee2b5f314c006722d3a485259b75cc33a09f",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/DelayNode.js",
+      "sha256": "85047e966250bd8fb3b330dc14ab9ebe914394ab31db09df7025fca5fd92847a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/DynamicsCompressorNode.js",
+      "sha256": "b85f06bba209730744dba25c3c8407db5e20d7c1ea892f4f8c8c66b1b46a6273",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/EventTarget.js",
+      "sha256": "cba7de9440faa9924405d94a392ddc3a8edb0f7506d068f3912303be43440292",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/GainNode.js",
+      "sha256": "adf04eb8039db4c11c7cc2ec3b2567f63ecff94bee5fe641d94452287b5f849c",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/IIRFilterNode.js",
+      "sha256": "80f80eb398922c3279d2826f0d84b34427c00a16195b0dd55375cb3bdde77b59",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/OscillatorNode.js",
+      "sha256": "5cf05dfda378a56bf394ffe27a513dc1ca317551949862da271f7eac87484dfa",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/PannerNode.js",
+      "sha256": "c19a60beb1b49991f93b673aab2cde580de91329485d2dc4b294d5219391bfb5",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/PeriodicWave.js",
+      "sha256": "4f32e7380f55c5abb1c44d63e8f3d85ce2161b17fde53b1e98eddc47cc0e3c26",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/ScriptProcessorNode.js",
+      "sha256": "a25a5ee01821c659d689636914d5704dc6dec3af287be223b6e0acb1a3b0e210",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/SpatialListener.js",
+      "sha256": "55610a50458ea30caae6da81c17868947a6e2e67af2c6d779a15db4b3f1c52fd",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/SpatialPannerNode.js",
+      "sha256": "05455e79acb99fe793f7d716efe40fff122ccab4d72ace6fdd0e1588341a4324",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/StereoPannerNode.js",
+      "sha256": "28ac981590bbca3b432ddc37bfb70af2e547f04c1c7022d248d321681816c230",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/WaveShaperNode.js",
+      "sha256": "9b8012fbbc345e81a35b14d7f2684f9ec09ddf1b62c82f4a7ec012f9fbe9ad6b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/api/index.js",
+      "sha256": "a8d88be82a9aecc772442766266120311a4f14a790caf2632df83fa4c35a6284",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/config.js",
+      "sha256": "ef4cb693b3edfd4d1c0f32336535907c25d32ed8145e763b30dc2c95cd52753c",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/AudioContextState.js",
+      "sha256": "f3e482271c8aeea204609bfebc16ee701982e2fcecedf3cdab3a1848f0ea67ce",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/AudioParamEvent.js",
+      "sha256": "a416ae0afb28da4ff698b47edabb89e02d072e863db05303086cfc4a07b2d704",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/AudioParamRate.js",
+      "sha256": "527f34dd8f70ee39a38d941361665cbc276f69afd87af3143cc4d49ab9a579da",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/BiquadFilterType.js",
+      "sha256": "541067f7b279a56e9e41a9b5cb87203de58cd4ffc15f3990b3f119462297c510",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/ChannelCountMode.js",
+      "sha256": "7f33a472c8f780c33b05b30270909e294c2cc9d71d7b21fe0eee6a851695a5e0",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/ChannelInterpretation.js",
+      "sha256": "7ee85139384259c056f3dfb21b87cb95a163ada44e19cb081fb634d920742896",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/OscillatorType.js",
+      "sha256": "bc33e5ea31a6063224a597361be1af9ed61dbe550abf4963ff2ede64050cd6b5",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/PlaybackState.js",
+      "sha256": "ae5467db2014bb3a14a98f811f46665c63c9b19054dfa5b6662c417ddc7995fb",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/constants/index.js",
+      "sha256": "f8b753c0a509b57293570c3ffc30c74680e3bc1bb6dfe0c98aa675cb52780084",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/context/OfflineAudioContext.js",
+      "sha256": "decd4897518a25b3d4f1a834018727a0665cf84d8b9202f0b3e7264048f44dc9",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/context/RenderingAudioContext.js",
+      "sha256": "a648fd3249348e04ca1f122046275db5841028a04bcbf768988a1c695a0dbd7a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/context/StreamAudioContext.js",
+      "sha256": "09763dd8dfbb63c4b0bf3457a7819425e9722be2c727be51e412a9ecd9e8bdeb",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/context/WebAudioContext.js",
+      "sha256": "bb2008ca0e5de52f982e1a3f0d42489bb92119a889bfa103dcc6606bcc470900",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/decoder.js",
+      "sha256": "406a992b19e7397a3c44d60b4113d2fb37770cdd00f1c037e5cd47827be66c6e",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/encoder.js",
+      "sha256": "259dfc7a8c331a5ac90d6120bc3d01a6287637f4fef32febcb6bd1bed44fa689",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AnalyserNode.js",
+      "sha256": "657d85776a906a615b6b777d2343855722a1999ec7e73b38b6b91161dbbd0f96",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioBuffer.js",
+      "sha256": "d1c320d11cdb4f29570686c2bf9d26260bc2d4ce815904615d57786df8681156",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioBufferSourceNode.js",
+      "sha256": "33dde9734f2492ec50ffca9d236d92b242edb46ff678f1b463dd03038246f127",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioContext.js",
+      "sha256": "1d3a3f2857d1894bcd97b0b3bab294853a44d1bb73a685cec1d2d80ad0ea04d6",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioDestinationNode.js",
+      "sha256": "455c822975c9819fc10493ea01218527fa983d0f480cc0ecaab314b7dcfffe9e",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioListener.js",
+      "sha256": "2ab5eb523457c949b055d47f9b6fcfbd3b690aca592f351bba1f75da54e85b7e",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioNode.js",
+      "sha256": "8e1bef8fa39460a833faeffa579fac8530239f3f21d333364b45fcb4c1110211",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioParam.js",
+      "sha256": "2afdf86c4d2f27b35dc82b78aa45cc71cecce9ac42854ad02b828482f98d3c01",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioScheduledSourceNode.js",
+      "sha256": "bb090a1a2ba7e6a35b7c1a794ede843b394a77ba7a2174537006134ae9310db9",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/AudioSourceNode.js",
+      "sha256": "cdecb1ddc301f9b82de2b6c8ded13b6fa5dd3565fad930f4aeaf873601961a3f",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/BasePannerNode.js",
+      "sha256": "01c87a5d2624ebf5010c5e537b2b6ed4c1feab2f0a4f64a43d6e10673b50a5dd",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/BiquadFilterNode.js",
+      "sha256": "6735fd37c70d1f2bed03dfc4b1c06d163812527bea371b926a4f05258b560d71",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/ChannelMergerNode.js",
+      "sha256": "5c63923b7438b406df8c37fcfabc016b317d1bdaea9ec98fd63ab3d0bbdb3d61",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/ChannelSplitterNode.js",
+      "sha256": "86a64d3e4fcbdb6063f1ece11c532e9017a8be4152240a7a40e511847286edcd",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/ConstantSourceNode.js",
+      "sha256": "eaa4aae301ef83e04813ceb261d9849e10069e9217d39e6e52323bc175dcd5bd",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/ConvolverNode.js",
+      "sha256": "40277cd03efccd63bdc0d1ebdcdd0ce47f864181a48759ce88917967e92b2edf",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/DelayNode.js",
+      "sha256": "3b4fe64b8b107353676ed8d00e59b2337d3d0d7ac6dfcda5adedb20fd7712dd6",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/DynamicsCompressorNode.js",
+      "sha256": "dd4676c4ea193acd8ec8a31e52df8e392322c2c89bc78a8d534baf4510910060",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/EventTarget.js",
+      "sha256": "f6969481700150b46fa35788bb634a594c2fc4298881e42d6b345a9e5e4b6b91",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/GainNode.js",
+      "sha256": "c67a485ea27797388b76e4ef236ce1bb1038e8e61fd1d6bb92bc4848bd87a5b8",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/IIRFilterNode.js",
+      "sha256": "e819d888735bb017e2a750e087c0fd4b000a29afe083a7b1e837df10849a3f9a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/OscillatorNode.js",
+      "sha256": "6b5c31c3e77fcee785e98dea4d4eb59069b159a018951c4ecb6260c951054596",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/PannerNode.js",
+      "sha256": "6973f0642c82950903daf5268a4e1b6702665de5d025c910f17c8791706181e2",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/PeriodicWave.js",
+      "sha256": "3d551898b8e2b8766d5605d1344c7d08eb94870f38bfac7ac327ba69fd025b7d",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/ScriptProcessorNode.js",
+      "sha256": "cb2a06628d7178f97733869cab74018ca7efc06623a66b453181a4a1fb4d6859",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/SpatialListener.js",
+      "sha256": "373dfad5eade33923e0189193025476504827db853c77d0d27069cf7e22c340b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/SpatialPannerNode.js",
+      "sha256": "13c81f6645dce9e098bf8a43ed1aaee27a3a904e84232e11b21e0e496b61dace",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/StereoPannerNode.js",
+      "sha256": "4bd737db2b32c9885f7407a245e88cb0832a80ce3058c195efbca10fdcc437c3",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/WaveShaperNode.js",
+      "sha256": "2cb7140dd4541dbba71ab043e0119d7263786eae850a673638b55f540c1ee283",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/core/AudioBus.js",
+      "sha256": "5982596d8a45db343d9bc249c8d8032580df5bea5fbc05df63245f75f7acc9aa",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/core/AudioData.js",
+      "sha256": "c730300d7340ecff7e5305e1b0962e6afb081033b0e3b2bb79362a31b09d2c0b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/core/AudioNodeInput.js",
+      "sha256": "3663ce4a26a02368f4f5f4e3627382fac8c2e35e483eff05a172777cfdde93c9",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/core/AudioNodeOutput.js",
+      "sha256": "450e799e27496dd1d6e815a8275de9dd473bc6c0d6a0423590f24db149e41b94",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/AnalyserNode.js",
+      "sha256": "29a1eb856a270e892a8a1983b6d55d31a55bac62874cd6090155c5efe366557d",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/AudioBufferSourceNode.js",
+      "sha256": "7fb2348af939253e3df13848be035190db47d4ec537952bb0a8751861a6aeabd",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/AudioParam.js",
+      "sha256": "8455ead65c5426e99c9b804d63fbea7757a11bbe78de06376944b7f25e64da9a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/BiquadFilterKernel.js",
+      "sha256": "53cd2c203efd04f5a4cb9b4c04df3bb6f7dbf3997860581737c5ed23133f87ba",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/BiquadFilterNode.js",
+      "sha256": "23544e3a6ec12accad0b3f0edd279e98371d019b102d30d5f511932d1457fcd3",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/ChannelMergerNode.js",
+      "sha256": "1cc2fb9f2ccb3fef38ec356006974e53fd0ae1814d43667f85a8274b99055b9c",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/ChannelSplitterNode.js",
+      "sha256": "d4f620ae345ec8fdd9ac7d9669936147cd0b21b4b6c59dfecb91e20842d08206",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/ConstantSourceNode.js",
+      "sha256": "da0d31402777f5131ea394e3e2e059c30f8c394602bbddb39ee1e4998b3351b9",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/ConvolverNode.js",
+      "sha256": "0951ac2555b698ed4037a9cc3884dcaafff6b3787b2dad8b6a665ec81d05bea1",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/DelayNode.js",
+      "sha256": "025e73c7a1b693ab50c196e2cf42475c3fd0721246a7bcda6f8a9d8074c47d0e",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/DynamicsCompressorNode.js",
+      "sha256": "553627ab40452d28161418f57ec9613fe71e071cfbcf45d61a12221906fe5eff",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/GainNode.js",
+      "sha256": "e9a11605e9c7af2c8ca6cef8e4743e2292e5e2ff628ca7f7a87da39bb69db441",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/IIRFilterKernel.js",
+      "sha256": "613131df611a67692cc6fad1bd004d4e7854e099d7e9eb102c6d6a0e2301daa2",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/IIRFilterNode.js",
+      "sha256": "7a07fe1276505773ff7d7c021b5ce434cca84c53311b354a45b1da9a38474ffb",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/OscillatorNode.js",
+      "sha256": "fdf04060a3405909c6e0647482301ca8a315644fe37cfc4cf5cb71fb329b67f7",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/PannerNode.js",
+      "sha256": "3cb564929ee6471bf445439e6e7759b72735ce87f05ba211c08048e73ef775f3",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/PeriodicWave.js",
+      "sha256": "a38eb082f3136be4f4381cada85ce0b21cd7e87376e193fc3c248fc51648aa8b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/ScriptProcessorNode.js",
+      "sha256": "3573b8f4b0e56c130472f4b3a99acfffec5069c561ba1eee7544821420764e2b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/SpatialPannerNode.js",
+      "sha256": "dfb5dd043eff1f4202e1aecf92b6a4e0e00142b15b21ccb09b041fe678691dbe",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/StereoPannerNode.js",
+      "sha256": "49bf1da2eee33ad99730b17eb1b1619908c5288727bf0e82e8c9761e883cde0c",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/dsp/WaveShaperNode.js",
+      "sha256": "30f9fc90d3e2d981c3f5dbeaa5f2065db65072cc0156462dfbb0c494a7b5d2e9",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/impl/index.js",
+      "sha256": "beddd4a647c525544a2addb31daad8858b9c63d6b04de4384834eca1e2085a04",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/index.js",
+      "sha256": "ac404795bdda89795f3c8225e06c20ce6a3a02eb331a14ca99d5bf2d5ee1d873",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/AudioDataUtils.js",
+      "sha256": "7af6036491355444c6c0f8fb04357c23850b3a81eab7cae009f27d47f16c6d91",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/AudioParamUtils.js",
+      "sha256": "6c2b1d8655b7b46049ecd1a29debc73af746f542ada4759f5c576650dd6763dc",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/DecoderUtils.js",
+      "sha256": "162e66e59024ccf1723e363f8cce33cd6757781fce1fc0e385e0de7f8183034e",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/EncoderUtils.js",
+      "sha256": "138c0b08ed238917c4842985386ed72eaa11a152fca68d13cb20067db2b75360",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/FilterUtils.js",
+      "sha256": "35ab301110b7bc418dd4cc6864af253a361809d3ad737278eb310c0b25f93100",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/PCMArrayBufferWriter.js",
+      "sha256": "04de80d969ac4cae6945ed1ce74dc6e25ebe46c4ec997d79c3ea41af6860ae79",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/PCMBufferWriter.js",
+      "sha256": "e6329173a20fbbfcc671b131498e32725f9c7d0aad53db6a092dde79be09882b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/PCMEncoder.js",
+      "sha256": "b16cb015896ce8a6e37a73f1806e3e88f9ed9f3c0112113548395bce607aad0d",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/index.js",
+      "sha256": "c9f17854ad8ebde522f5875202c89dcdb00bf96b07408cd6e0a420daa88aeda9",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/setImmediate.js",
+      "sha256": "f945018cf5ae4301f844a22858af3e816b72a1d750324a98c3751d423a831b1c",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/clamp.js",
+      "sha256": "edd7a016cbacf9c510eca9af34af1288e4106f890e85a152848d82572e1425e2",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/defaults.js",
+      "sha256": "400fef35b2f0af0d5a1561002b0fa103d9bdb666550678fea2e5fdc32fdbaa57",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/defineProp.js",
+      "sha256": "47afb2d66c67728a52ac60cb76ea4edf8028b571f86f11f2d562aea86a06ca06",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/fill.js",
+      "sha256": "31b7aa2d16a7d494d704d3cd46b4fc1851c1844cbc1468cd9fe1cb8128f70b8a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/fillRange.js",
+      "sha256": "46e8b592e78687559e8d96a07ee47aae30a1b6462290b2121e01b28d13fa8477",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/normalize.js",
+      "sha256": "3c3c3a76ee82ecd50a9c8f5f521d2e80630eb94acda89a4b3acda9f556ca0525",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toArrayIfNeeded.js",
+      "sha256": "8c4829eedbfd9fa40109373010fb161833a2bd2fd09a11cc24271231d8d1f8f5",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toAudioTime.js",
+      "sha256": "6bcc9080853f268e4509f672f6701109b1a7cb30076338d7338a93eb75fe923b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toDecibel.js",
+      "sha256": "fa7a3e4b5828ab3d7fce5d142f9c5c6d078acb6121b58409a8559da16461e8e0",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toGain.js",
+      "sha256": "b6169784d5e5de79a337229bf65e5e1e03e57c8748aa1ab4953275676391806a",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toImpl.js",
+      "sha256": "a48243567f5fb40d3ea37721391cc205a297a25116ddba1221b3b63cec78cdae",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toNumber.js",
+      "sha256": "b62bd3d6f67c206493005abbfc6273574c052c954e38ba79c120ff2b6c9181bf",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toPowerOfTwo.js",
+      "sha256": "6d1b93af4af10a96715539660a056c8a522a533ece2a3d857be6d34574a473cd",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toValidBitDepth.js",
+      "sha256": "0640be69ced6e79fadd96a6db2bef798d0ceae5ba8aae1a2abf20e4cb313101d",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toValidBlockSize.js",
+      "sha256": "ed789794ea78afdb5e2a00e8cd0622949fa4bc18330d3a904eb7373c49e54494",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toValidNumberOfChannels.js",
+      "sha256": "81153f55b5dd4f9a31a42268448647d702fa5db8e5351b64d65859c6e2b05a4e",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/lib/utils/utils/toValidSampleRate.js",
+      "sha256": "c29e51a46fba215b1d0a26722aa9b97256c00702a279334cbf0f5a1ec94f0aa8",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    },
+    {
+      "path": "runtime_modules/web-audio-engine/package.json",
+      "sha256": "34a8189fc93a23fe18ecd7e664aa81340e43738c9fb68a2e098abf02e729fd8b",
+      "package": "web-audio-engine",
+      "version": "0.13.4"
+    }
+  ],
+  "excluded_nonruntime_files": [
+    {
+      "path": "runtime_modules/scijs-window-functions/docs/plot.py",
+      "sha256": "eed846fc5146d157c3530f0bb3ae81227d3d8e817f5dda85aff94b9f7a1147fd",
+      "package": "scijs-window-functions",
+      "version": "2.0.2",
+      "reason": "documentation plotting utility only; no Python permitted in delivered seed; original retained in separately retained source package"
+    }
+  ]
+}
