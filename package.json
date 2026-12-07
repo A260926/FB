@@ -1,0 +1,8 @@
+{
+  "name": "workbench-source-workspace",
+  "private": true,
+  "scripts": {
+    "baseline": "node task_support/baseline.cjs",
+    "target": "node task_support/run-target.cjs"
+  }
+}

@@ -1,0 +1,1 @@
+const fs=require('node:fs');const path=require('node:path');const root=path.resolve(__dirname,'..');const link=path.join(root,'node_modules');if(!fs.existsSync(link))fs.symlinkSync('vendor/runtime_modules',link,'dir');require.resolve('jsdom');require.resolve('typescript');console.log('OFFLINE_INSTALL_OK');

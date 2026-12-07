@@ -1,0 +1,1 @@
+const cp=require('node:child_process');const fs=require('node:fs');const path=require('node:path');process.chdir(path.resolve(__dirname,'..'));fs.rmSync('.task-build',{recursive:true,force:true});cp.execFileSync(process.execPath,['vendor/runtime_modules/typescript/bin/tsc','-p','task_support/tsconfig.json'],{stdio:'inherit'});console.log('SOURCE_BUILD_OK');

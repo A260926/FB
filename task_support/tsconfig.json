@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "lib": [
+      "ES2020",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "strict": false,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": false,
+    "noEmitOnError": true,
+    "rootDir": "../src",
+    "outDir": "../.task-build"
+  },
+  "include": [
+    "../src/**/*.js"
+  ],
+  "exclude": [
+    "../src/index.js"
+  ]
+}
