@@ -1,0 +1,16 @@
+{
+  "contentType": "multipart/form-data; boundary=upload-boundary",
+  "fields": {
+    "description": "release files"
+  },
+  "files": [
+    {
+      "name": "alpha.txt",
+      "hex": "616c7068610a"
+    },
+    {
+      "name": "beta.bin",
+      "hex": "62657461006279746573"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "attachment-upload-service",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "baseline": "node task_support/run.cjs baseline",
+    "start": "NODE_PATH=./vendor/runtime_modules node app/server.cjs"
+  }
+}
