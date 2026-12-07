@@ -1,0 +1,56 @@
+{
+  "panes": [
+    {
+      "id": "General",
+      "minimum": [
+        420,
+        240
+      ],
+      "preferred": [
+        600,
+        360
+      ],
+      "maximum": [
+        900,
+        680
+      ]
+    },
+    {
+      "id": "Advanced",
+      "minimum": [
+        640,
+        500
+      ],
+      "preferred": [
+        820,
+        620
+      ],
+      "maximum": [
+        1200,
+        1000
+      ]
+    }
+  ],
+  "displays": [
+    {
+      "id": "wide",
+      "visibleFrame": [
+        0,
+        0,
+        1440,
+        900
+      ],
+      "backingScaleFactor": 2
+    },
+    {
+      "id": "small",
+      "visibleFrame": [
+        1440,
+        -120,
+        540,
+        380
+      ],
+      "backingScaleFactor": 1
+    }
+  ]
+}
