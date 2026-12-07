@@ -1,0 +1,90 @@
+{
+  "pattern": {
+    "castOn": {
+      "S": 4,
+      "M": 6
+    },
+    "rows": [
+      {
+        "id": "r1",
+        "ops": [
+          {
+            "type": "size",
+            "cases": {
+              "S": [
+                {
+                  "type": "repeat",
+                  "count": 2,
+                  "ops": [
+                    {
+                      "type": "k"
+                    },
+                    {
+                      "type": "p"
+                    }
+                  ]
+                }
+              ],
+              "M": [
+                {
+                  "type": "repeat",
+                  "count": 3,
+                  "ops": [
+                    {
+                      "type": "k"
+                    },
+                    {
+                      "type": "p"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "ops": [
+          {
+            "type": "size",
+            "cases": {
+              "S": [
+                {
+                  "type": "dec2"
+                },
+                {
+                  "type": "yo"
+                },
+                {
+                  "type": "k"
+                },
+                {
+                  "type": "k"
+                }
+              ],
+              "M": [
+                {
+                  "type": "repeat",
+                  "count": 3,
+                  "ops": [
+                    {
+                      "type": "dec2"
+                    },
+                    {
+                      "type": "yo"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "sizes": [
+    "S",
+    "M"
+  ]
+}
