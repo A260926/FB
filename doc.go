@@ -192,6 +192,45 @@ Install wrappers for individual jobs by explicitly wrapping them:
 		cron.SkipIfStillRunning(logger),
 	).Then(job)
 
+Pausing and resuming jobs
+
+An entry can be temporarily suspended and later resumed by its EntryID without
+removing and recreating it:
+
+	cron.Pause(id)
+	// ... no new invocations start; an invocation already running continues ...
+	cron.Resume(id, cron.ResumeOptions{Policy: cron.CatchupNone})
+
+While paused the entry's schedule and job are kept intact, and no new
+invocation is started; an invocation already in flight simply runs to
+completion. On resume, activations whose scheduled time passed during the
+pause may be replayed. The missed points are reconstructed by repeatedly
+calling Schedule.Next on the real calendar sequence, so time zones,
+daylight-saving transitions and uneven custom schedules are honored exactly
+rather than estimated from durations.
+
+Three policies are available through ResumeOptions:
+
+  - CatchupNone: discard every missed activation.
+  - CatchupAll: replay every missed activation, capped at MaxCatchupLimit.
+  - CatchupLastN: replay only the most recent Limit missed activations
+    (Limit is clamped to MaxCatchupLimit).
+
+Replayed invocations carry their original scheduled time, not the resume
+time. A job that implements JobWithTime receives it via RunAt; the built-in
+Recover, SkipIfStillRunning and DelayIfStillRunning wrappers propagate the
+scheduled time, so catch-ups cooperate with the configured chain. The
+snapshot returned by Entries reports the entry's paused flag, the planned
+next activation and the number of catch-ups still queued separately.
+Catch-ups that have not started are discarded when the Cron is stopped or
+the entry is removed.
+
+Controllable clock
+
+By default Cron uses the real wall clock. A different implementation of the
+Clock interface can be supplied with WithClock, which is mainly useful for
+driving schedules deterministically in tests.
+
 Thread safety
 
 Since the Cron service runs concurrently with the calling code, some amount of
