@@ -1,16 +1,130 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>图纸批注视口</title>
-<link rel="stylesheet" href="review.css"><script src="../output/panzoom.js"></script>
-<h1>图纸批注视口</h1><p>拖动图纸、滚轮缩放。旋转按钮需要新的相机接口；两个视口保留各自的外层变换。</p>
-<div class="toolbar"><button id="rotate">绕批注点旋转 30°</button><button id="fit">取景到批注区域</button><button id="reset">重置视口</button></div>
-<section>DOM 视口<div class="scroll" id="dom"></div></section><section>SVG 视口<div class="scroll" id="svg"></div></section><pre id="status"></pre>
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图纸批注视口 · affine 旋转相机</title>
+<link rel="stylesheet" href="review.css">
+<script src="../output/panzoom.js"></script>
+<h1>图纸批注视口</h1>
+<p class="lead">DOM 图纸与 SVG 图纸共用同一个生产 panzoom 实例的 <code>affine: true</code> 相机：
+相机只表示图纸自己的 <code>T(x,y) · S(scale) · R(angle)</code>（angle 为保存的绝对弧度，初始 0，正值顺时针）。
+拖动跟随客户区位移，滚轮与双指缩放保持指针 / 双指中点下的图纸点；绕批注点旋转与矩形取景都会保留外层 CSS 剪切、滚动、SVG 非方形 viewBox 与留白。</p>
+
+<div class="toolbar">
+  <button id="rotate" type="button">绕批注点旋转 30°</button>
+  <button id="fit" type="button">取景到批注区域</button>
+  <button id="reset" type="button">重置视口</button>
+  <span class="hint">拖动平移 · 滚轮缩放 · 单指平移 · 双指捏合</span>
+</div>
+
+<section class="viewport-card">
+  <h2>DOM 视口 <span class="badge">无边框无 padding 的 owner · owner 自带可逆二维 CSS 仿射剪切 · 外层滚动</span></h2>
+  <div class="scroll" id="dom" aria-label="DOM 图纸视口"></div>
+  <div class="readout" id="readout-dom">相机状态：等待挂载…</div>
+</section>
+
+<section class="viewport-card">
+  <h2>SVG 视口 <span class="badge">初始无 transform 的目标 g · 父 g 含平移/旋转/非均匀缩放/剪切 · 根 svg 保留 viewBox 与 preserveAspectRatio 留白</span></h2>
+  <div class="scroll" id="svg" aria-label="SVG 图纸视口"></div>
+  <div class="readout" id="readout-svg">相机状态：等待挂载…</div>
+</section>
+
+<section class="help-card">
+  <h2>交互与约定说明</h2>
+  <ul class="help">
+    <li><b>拖动 / 单指平移</b>：沿用生产鼠标与触摸输入路径；客户区位移经外层逆仿射换算到图纸父坐标，图纸点在屏幕上跟随手指 / 鼠标 1:1 移动，外层剪切或滚动后仍然成立。</li>
+    <li><b>滚轮 / 双指缩放</b>：沿用 <code>zoomAbs / zoomByRatio</code> 输入路径，缩放锚点是鼠标位置或双指中点对应的图纸点；缩放范围 <code>minZoom=0.05</code>、<code>maxZoom=8</code>，旋转角度在缩放中保持。</li>
+    <li><b>绕批注点旋转</b>：<code>#rotate</code> 按钮读取 anchor 批注点（<code>drawing.points.anchor = [180,100]</code>）的真实屏幕位置，调用应用包装 <code>rotateClient</code> → <code>camera.rotateTo(x, y, angle)</code>；每次点击在当前绝对角度上累加 π/6（30°），旋转前后 anchor 指向同一个图纸点。</li>
+    <li><b>取景</b>：<code>#fit</code> 调用 <code>camera.showRectangle(drawing.fit)</code>，保持当前 angle，把矩形四角投影到实际 owner 内容框（SVG 含 viewBox 留白的完整客户区，而非外层 CSS 变换后的包围盒），选不超过 maxZoom 的最大可行 scale 并居中；小于 minZoom 会抛 RangeError 且不改相机。</li>
+    <li><b>重置</b>：<code>#reset</code> 重新挂载两个视口，恢复初始外层变换、viewBox、滚动位置与单位相机。</li>
+    <li><b>坐标约定</b>：<code>rotateTo / zoomTo / zoomAbs / smoothZoom / smoothZoomAbs</code> 的 x、y 都是客户区 CSS 像素减去 <code>owner.getBoundingClientRect()</code> 的 left、top，沿屏幕轴；<code>moveTo / moveBy</code> 仍使用图纸父坐标。相机不折入任何外层变换。</li>
+    <li>本页两个视口均以 <code>window.remount(kind, true)</code>（affine 模式）挂载；非 affine 的旧行为由 <code>window.remount(kind, false)</code> 保留，且不新增双指旋转手势。</li>
+  </ul>
+</section>
+
+<pre id="status" role="status" aria-live="polite">就绪：两个视口已挂载，可拖动、滚轮缩放或点击“绕批注点旋转 30°”。</pre>
+
 <script type="module">
-import {mountViewport} from '../application/viewport.js';
-const drawing=await(await fetch('../fixtures/drawing.json')).json();
-window.views={};
-window.remount=(kind,affine=true)=>{views[kind]?.dispose();return views[kind]=mountViewport(document.getElementById(kind),kind,drawing,affine);};
-window.drawing=drawing;remount('dom');remount('svg');
-document.getElementById('rotate').onclick=()=>{try{for(const v of Object.values(views)){const p=v.screenPoint('anchor');v.rotateClient(p.x,p.y,(v.camera.getTransform().angle||0)+Math.PI/6);}}catch(e){document.getElementById('status').textContent=e.message;}};
-document.getElementById('fit').onclick=()=>{for(const v of Object.values(views))v.fit();};
-document.getElementById('reset').onclick=()=>{remount('dom');remount('svg');};
-window.appReady=true;
-</script></html>
+import { mountViewport } from '../application/viewport.js';
+
+const drawing = await (await fetch('../fixtures/drawing.json')).json();
+window.drawing = drawing;
+window.views = {};
+
+const statusEl = document.getElementById('status');
+const readoutEls = { dom: document.getElementById('readout-dom'), svg: document.getElementById('readout-svg') };
+let readoutQueued = false;
+
+function setStatus(message) {
+  statusEl.textContent = message;
+}
+
+function formatCamera(kind, view) {
+  const t = view.camera.getTransform();
+  const angle = typeof t.angle === 'number' ? t.angle : 0;
+  const deg = (angle * 180) / Math.PI;
+  return `${kind.toUpperCase()} 相机：angle=${angle.toFixed(4)} rad（${deg.toFixed(1)}°，绝对角） · scale=${t.scale.toFixed(4)} · x=${t.x.toFixed(2)} · y=${t.y.toFixed(2)}`;
+}
+
+function renderReadouts() {
+  readoutQueued = false;
+  for (const kind of ['dom', 'svg']) {
+    const view = window.views[kind];
+    if (view && readoutEls[kind]) readoutEls[kind].textContent = formatCamera(kind, view);
+  }
+}
+
+function scheduleReadouts() {
+  if (readoutQueued) return;
+  readoutQueued = true;
+  requestAnimationFrame(renderReadouts);
+}
+
+// Re-mount one controller kind. The fixed acceptance consumer relies on the
+// window.views / window.remount surface and the rotate/fit/reset button ids.
+window.remount = (kind, affine = true) => {
+  window.views[kind]?.dispose();
+  const view = mountViewport(document.getElementById(kind), kind, drawing, affine);
+  window.views[kind] = view;
+  view.camera.on('transform', scheduleReadouts);
+  renderReadouts();
+  return view;
+};
+
+window.remount('dom');
+window.remount('svg');
+renderReadouts();
+
+document.getElementById('rotate').addEventListener('click', () => {
+  try {
+    for (const view of Object.values(window.views)) {
+      const pivot = view.screenPoint('anchor');
+      const current = view.camera.getTransform().angle || 0;
+      view.rotateClient(pivot.x, pivot.y, current + Math.PI / 6);
+    }
+    setStatus('已绕两个视口的 anchor 批注点顺时针旋转 30°（绝对角度累加 π/6）。');
+  } catch (error) {
+    setStatus('旋转失败：' + (error?.message || String(error)));
+  }
+  scheduleReadouts();
+});
+
+document.getElementById('fit').addEventListener('click', () => {
+  try {
+    for (const view of Object.values(window.views)) view.fit();
+    setStatus('已按 fixtures/drawing.json 的 fit 矩形与当前旋转角度取景（四角完整放入并居中）。');
+  } catch (error) {
+    setStatus('取景失败：' + (error?.message || String(error)));
+  }
+  scheduleReadouts();
+});
+
+document.getElementById('reset').addEventListener('click', () => {
+  window.remount('dom');
+  window.remount('svg');
+  setStatus('已重置两个视口：恢复初始外层仿射、viewBox/留白、滚动与单位相机。');
+});
+
+window.appReady = true;
+</script>
+</html>
