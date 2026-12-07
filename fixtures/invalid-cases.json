@@ -1,0 +1,47 @@
+{
+  "cases": [
+    {
+      "name": "same-shaft-contradiction",
+      "target_first_row": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "expected": "infeasible: warp 0 and 2 share shaft 0 but demand opposite bits"
+    },
+    {
+      "name": "wrong-dimension",
+      "target": [
+        [
+          1
+        ]
+      ],
+      "expected_status": 422
+    },
+    {
+      "name": "locked-impossible",
+      "target_first_row": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "locks": {
+        "tieup": [
+          {
+            "treadle": 0,
+            "shaft": 0,
+            "value": 0
+          },
+          {
+            "treadle": 1,
+            "shaft": 0,
+            "value": 0
+          }
+        ]
+      },
+      "expected": "infeasible: no treadle raises shaft 0"
+    }
+  ]
+}
