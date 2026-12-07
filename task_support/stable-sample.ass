@@ -1,0 +1,27 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 320
+PlayResY: 180
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Open Sans,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,12,12,12,1
+Style: Big,Open Sans,28,&H000000FF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,12,12,12,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,short one
+Dialogue: 0,0:00:01.00,0:00:05.00,Default,,0,0,0,,alpha beta\Ngamma delta
+Dialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,short two
+Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,short three
+Dialogue: 0,0:00:04.00,0:00:05.00,Default,,0,0,0,,short four
+Dialogue: 0,0:00:06.00,0:00:09.00,Big,,0,0,0,,a long big line that must wrap automatically because it exceeds the available script width here
+Dialogue: 1,0:00:01.00,0:00:04.00,Default,,0,0,0,,other layer line
+Dialogue: 0,0:00:10.00,0:00:11.00,Default,,0,0,0,,{\pos(50,50)}has position
+Dialogue: 0,0:00:10.00,0:00:11.00,Default,,0,0,0,,{\move(10,10,80,80)}has move
+Dialogue: 0,0:00:10.00,0:00:11.00,Default,,0,0,0,,{\frz30}has rotation
+Dialogue: 0,0:00:10.00,0:00:11.00,Default,,0,0,0,,{\t(0,1000,\fs40)}has transition
+Dialogue: 0,0:00:10.00,0:00:11.00,Default,,0,0,0,,{\an8}top aligned
+Dialogue: 0,0:00:10.00,0:00:11.00,Default,,0,0,0,,{\p1}m 0 0 l 40 0 l 40 40{\p0}
+Dialogue: 0,0:00:12.00,0:00:13.00,Default,,0,0,0,,{\k50}kara{\k50}oke

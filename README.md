@@ -211,6 +211,114 @@ Fetches a rendered frame of subtitles to a canvas.
 | canvas | <code>HTMLCanvasElement</code> \| <code>OffscreenCanvas</code> | the target canvas |
 | [contextType] | <code>string</code> | the context type to use (must be one of "bitmap" or "2d"), defaults to "bitmap" unless unsupported by the browser, in which case "2d" is the default. |
 
+### Stable bottom layout (`stableBottom`)
+
+By default SABRE.js uses the standard per-frame ASS collision behavior: when a
+new short dialogue appears, longer dialogues already on screen are pushed up
+toward the top, and seeking to a different time can produce a different
+arrangement for the same dialogue. The optional **stableBottom** mode instead
+reserves one fixed rectangle per whole dialogue for its entire display
+interval, so a dialogue never moves while it is visible.
+
+#### What is supported
+
+Stable placement applies only to **static, bottom-center, ordinary text
+dialogues** (numpad alignment 2). Color, bold/italic, font size and other
+static override fragments are fully measured, as are forced line breaks
+(`\N`) and automatic word wrapping. Karaoke and fade in/out keep their original
+timing; only placement is stabilized.
+
+A whole dialogue is excluded (and keeps the original rendering path) when any
+of its fragments uses:
+
+- explicit positioning or motion (`\pos`, `\move`),
+- drawing mode (`\p`),
+- rotation (`\frx`/`\fry`/`\frz`, `\org`),
+- a `\t` transition animation, or
+- any alignment other than bottom-center (`\an`/`\a`).
+
+Excluded dialogues neither reserve stable space nor avoid the reserved
+rectangles. Layers are laid out independently.
+
+#### How placement is computed
+
+Positions are assigned per whole Dialogue — override blocks, hard wraps and
+word-wrapped fragments are never treated as independent dialogues. Within a
+layer, dialogues are ordered by Start and then the original dialogue id, and
+each block is measured with the **real OpenType font metrics** and the existing
+wrap rules (heights are never estimated from a fixed font size or line count).
+The lowest band that can hold the whole block is chosen upward from the
+dialogue's own MarginV. Blocks only avoid dialogues whose display intervals
+intersect; edge contact is allowed, so a dialogue whose End equals another's
+Start reuses the same band. Each reserved block stays fixed for its whole
+half-open `[Start, End)` interval and layers are independent.
+
+The layout and font measurement run without creating any Canvas or WebGL
+context and do not depend on `window` or `document`, so the plan can be
+computed up front in a background/Node context.
+
+<dl>
+<dt><a href="#prepareLayout">prepareLayout(config, [options])</a> ⇒ <code>void</code></dt>
+<dd><p>Precomputes subtitle layout headlessly. Pass <code>{ stableBottom: true }</code> to build and retain a stable bottom plan. Throws <code>RangeError</code> (leaving the previous config and plan intact) when a block cannot fit.</p></dd>
+<dt><a href="#getLayoutAtTime">getLayoutAtTime(seconds)</a> ⇒ <code>Array&lt;{event,x,y,width,height}&gt;</code></dt>
+<dd><p>Returns the stable placement rectangles active at a time, ordered by layer, id and order. Coordinates are script pixels and x/y are the fragment rectangle's top-left.</p></dd>
+<dt><a href="#setStableBottom">setStableBottom(enabled)</a> ⇒ <code>void</code></dt>
+<dd><p>Toggles stable bottom placement for subsequent frames. Disabling it restores the original line breaking and collision behavior.</p></dd>
+</dl>
+
+<a name="prepareLayout"></a>
+
+#### prepareLayout(config, [options]) ⇒ <code>void</code>
+Precompute subtitle layout without any Canvas, WebGL, `window` or `document`
+access. `config` is the result produced by `Parser` together with its real
+fonts. When `options.stableBottom` is true a stable bottom plan is built and
+retained; otherwise only the config and fonts are retained. If the stable plan
+cannot fit a whole block in the available vertical space a `RangeError` is
+thrown and the previously retained config and plan are left unchanged.
+
+**Kind**: global function  
+**Access**: public  
+
+| Param | Type | Description |
+| --- | --- | --- |
+| config | <code>Object</code> | the parser result, including the real fonts. |
+| [options] | <code>{stableBottom:boolean}</code> | set `stableBottom` to true to reserve stable blocks. |
+
+<a name="getLayoutAtTime"></a>
+
+#### getLayoutAtTime(seconds) ⇒ <code>Array&lt;{event,x,y,width,height}&gt;</code>
+Return the stable placement rectangles active at the given time. Requires a
+stable plan prepared with `prepareLayout(config, {stableBottom:true})`. The
+array is sorted by layer, then dialogue id, then fragment order; `x` and `y`
+are each fragment rectangle's top-left corner in script pixels. Repeated or
+out-of-order (seek) queries return identical results and never mutate the
+parsed events, styles or earlier results.
+
+**Kind**: global function  
+**Access**: public  
+
+| Param | Type | Description |
+| --- | --- | --- |
+| seconds | <code>number</code> | the query time in seconds. |
+
+<a name="setStableBottom"></a>
+
+#### setStableBottom(enabled) ⇒ <code>void</code>
+Toggle stable bottom placement for subsequent frames. Enabling it requires a
+plan prepared with `prepareLayout`; calling it with no plan throws. Disabling
+it restores the original per-frame line breaking and collision behavior.
+Loading new subtitles invalidates the current plan, and after either loading
+new subtitles or toggling the mode, frames at the same playback time use the
+updated positions.
+
+**Kind**: global function  
+**Access**: public  
+
+| Param | Type | Description |
+| --- | --- | --- |
+| enabled | <code>boolean</code> | whether stable bottom placement is active. |
+
+
 
 ## Contributing
 

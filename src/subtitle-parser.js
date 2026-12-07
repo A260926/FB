@@ -1577,6 +1577,35 @@ external["SABRERenderer"] = function SABRERenderer (options) {
                 (typeof contextType === "undefined" || contextType !== "2d");
             renderer.frame(time);
             renderer.copyToCanvas(canvas, bitmapUsed);
+        },
+        /**
+         * Precompute subtitle layout headlessly. Pass {stableBottom:true} to
+         * build and retain a stable bottom placement plan.
+         * @public
+         * @param {Object} config the parser result including its real fonts.
+         * @param {{stableBottom:boolean}=} options layout options.
+         * @return {void}
+         */
+        "prepareLayout": function prepareLayout (config, options) {
+            renderer.prepareLayout(config, options);
+        },
+        /**
+         * Return the stable layout rectangles active at a time.
+         * @public
+         * @param {number} seconds the query time.
+         * @return {Array<{event:Object,x:number,y:number,width:number,height:number}>} active rectangles.
+         */
+        "getLayoutAtTime": function getLayoutAtTime (seconds) {
+            return renderer.getLayoutAtTime(seconds);
+        },
+        /**
+         * Toggle stable bottom placement for subsequent frames.
+         * @public
+         * @param {boolean} enabled whether stable bottom placement is active.
+         * @return {void}
+         */
+        "setStableBottom": function setStableBottom (enabled) {
+            renderer.setStableBottom(enabled);
         }
     });
     if(options){

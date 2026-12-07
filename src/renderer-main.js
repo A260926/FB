@@ -15,6 +15,7 @@
 //@include [scheduler]
 //@include [shader]
 //@include [font-server]
+//@include [stable-layout]
 //@include [canvas-2d-text-renderer]
 //@include [canvas-2d-shape-renderer]
 //@include [lib/BSpline]
@@ -119,6 +120,24 @@ const renderer_prototype = global.Object.create(Object, {
     _config: {
         /**
          * @type {?RendererData}
+         */
+        value: null,
+        writable: true
+    },
+
+    _stableBottom: {
+        /**
+         * Whether frames use the precomputed stable bottom layout.
+         * @type {boolean}
+         */
+        value: false,
+        writable: true
+    },
+
+    _stableLayout: {
+        /**
+         * The active stable bottom plan produced by computeStableLayout.
+         * @type {?{blocks:Map<number,Object>,eligible:Set<number>}}
          */
         value: null,
         writable: true
@@ -1808,6 +1827,40 @@ const renderer_prototype = global.Object.create(Object, {
         writable: false
     },
 
+    _applyStableLayout: {
+        /**
+         * Move eligible dialogues onto their precomputed stable bottom
+         * rectangles. Only the block location (x/y) is overwritten; the
+         * renderer's own width, height and internal alignment offsets are
+         * preserved, so in-block alignment and fragment offsets are untouched.
+         * Eligible blocks have no rotation or shear, so the location alone
+         * determines the composed position.
+         * @private
+         * @param {Array<SSASubtitleEvent>} events onscreen events for this frame.
+         * @param {Array<CollisionInfo>} positions the frame's position infos.
+         * @return {void}
+         */
+        value: function _applyStableLayout (events, positions) {
+            const blocks = this._stableLayout.blocks;
+            const ordinalById = new Map();
+            for (let i = 0; i < events.length; i++) {
+                const id = events[i].getId();
+                const block = blocks.get(id);
+                if (block === undefined) continue;
+                const ordinal = ordinalById.get(id) ?? 0;
+                ordinalById.set(id, ordinal + 1);
+                if (ordinal >= block.rects.length) continue;
+                const rect = block.rects[ordinal];
+                const position = positions[i];
+                position.x = rect.x;
+                position.y = rect.y;
+                position.originalX = rect.x;
+                position.originalY = rect.y;
+            }
+        },
+        writable: false
+    },
+
     _organizeEvents: {
         /**
          * Positions events onscreen and handles collisions.
@@ -1858,6 +1911,11 @@ const renderer_prototype = global.Object.create(Object, {
                 }
             }
 
+            const stableActive =
+                this._stableBottom && this._stableLayout !== null;
+            if (stableActive)
+                this._applyStableLayout(events, result);
+
             const normal_collisions = this._config.renderer["default_collision_mode"] === sabre.CollisionModes.NORMAL;
             const collisionMappings = new Array(result.length);
             for(let i = 0; i < collisionMappings.length; i++){
@@ -1889,6 +1947,13 @@ const renderer_prototype = global.Object.create(Object, {
                     events[index].getLineOverrides().hasMovement()
                 )
                     continue;
+                // Stable blocks keep their precomputed placement for their
+                // whole interval; neither they nor other dialogues move them.
+                if (
+                    stableActive &&
+                    this._stableLayout.eligible.has(events[index].getId())
+                )
+                    continue;
                 let id = events[index].getId();
                 this._collideEventWithViewport(
                     result[index],
@@ -1907,6 +1972,9 @@ const renderer_prototype = global.Object.create(Object, {
                         events[index2].getLineOverrides().hasPosition() ||
                         events[index2].getLineOverrides().hasMovement()
                     )
+                        continue;
+                    // Reserved stable blocks do not participate in collision.
+                    if (stableActive && this._stableLayout.eligible.has(id2))
                         continue;
                     if(this._collideEvent(
                         i,
@@ -4495,6 +4563,11 @@ const renderer_prototype = global.Object.create(Object, {
             this._textMaskRenderer.setRequestFont(requestFont);
             this._textMaskRenderer.setScaledOutlineAndShadowEnabled(config.renderer["scaled_border_and_shadow"]??false);
             this._config = config;
+            // A new subtitle script invalidates any prior stable plan: its
+            // rectangles reference the previous generation of events.
+            this._stableLayout = null;
+            this._lastHash = NaN;
+            this._lastTime = -1;
             this._scheduler.setEvents(
                 /** @type {Array<SSASubtitleEvent>} */ (
                     config.renderer["events"]
@@ -4593,6 +4666,113 @@ const renderer_prototype = global.Object.create(Object, {
             );
             this._glSetup();
             this._loaded = true;
+        },
+        writable: false
+    },
+
+    "prepareLayout": {
+        /**
+         * Precompute subtitle layout in the background without any Canvas,
+         * WebGL, window or document access. When stableBottom is true a stable
+         * bottom plan is built and retained; otherwise only the config and its
+         * fonts are retained. If the stable plan cannot fit, a RangeError is
+         * thrown and the previously retained config and plan are left intact.
+         * @public
+         * @param {RendererData} config the parser result, including real fonts.
+         * @param {{stableBottom:(boolean|undefined)}=} options layout options.
+         * @return {void}
+         */
+        value: function prepareLayout (config, options) {
+            const stableBottom = options?.stableBottom ?? false;
+            if (stableBottom) {
+                const fontServer = new sabre.FontServer(config);
+                // Compute first: a RangeError here must not replace the
+                // currently retained config or plan.
+                const plan = sabre.computeStableLayout(config, fontServer);
+                this._config = config;
+                this._fontServer = fontServer;
+                this._stableLayout = plan;
+                this._stableBottom = true;
+                this._scheduler.setEvents(config.renderer["events"]);
+                this._lastHash = NaN;
+                this._lastTime = -1;
+            } else {
+                this._config = config;
+                this._fontServer = new sabre.FontServer(config);
+                this._stableLayout = null;
+                this._stableBottom = false;
+                this._scheduler.setEvents(config.renderer["events"]);
+                this._lastHash = NaN;
+                this._lastTime = -1;
+            }
+        },
+        writable: false
+    },
+
+    "getLayoutAtTime": {
+        /**
+         * Return the stable layout rectangles active at a time. Each entry is
+         * sorted by layer, then dialogue id, then fragment order, and gives the
+         * fragment's placement rectangle in script pixels. Repeated or
+         * out-of-order queries never mutate parsed events or earlier results.
+         * @public
+         * @param {number} seconds the query time.
+         * @return {Array<{event:SSASubtitleEvent,x:number,y:number,width:number,height:number}>} active rectangles.
+         */
+        value: function getLayoutAtTime (seconds) {
+            if (this._stableLayout === null)
+                throw new Error(
+                    "getLayoutAtTime requires a stableBottom layout prepared via prepareLayout."
+                );
+            const blocks = this._stableLayout.blocks;
+            const active = [];
+            for (const block of blocks.values()) {
+                if (seconds >= block.start && seconds < block.end)
+                    active.push(block);
+            }
+            active.sort(function (a, b) {
+                const layerDiff = a.layer - b.layer;
+                if (layerDiff !== 0) return layerDiff;
+                const idDiff = a.id - b.id;
+                if (idDiff !== 0) return idDiff;
+                return a.order - b.order;
+            });
+            const result = [];
+            for (let i = 0; i < active.length; i++) {
+                const block = active[i];
+                for (let j = 0; j < block.rects.length; j++) {
+                    const rect = block.rects[j];
+                    result.push({
+                        "event": rect.event,
+                        "x": rect.x,
+                        "y": rect.y,
+                        "width": rect.width,
+                        "height": rect.height
+                    });
+                }
+            }
+            return result;
+        },
+        writable: false
+    },
+
+    "setStableBottom": {
+        /**
+         * Toggle stable bottom placement for subsequent frames. Enabling it
+         * requires a plan prepared with prepareLayout; disabling it restores the
+         * original line breaking and collision behaviour.
+         * @public
+         * @param {boolean} enabled whether stable bottom placement is active.
+         * @return {void}
+         */
+        value: function setStableBottom (enabled) {
+            if (enabled && this._stableLayout === null)
+                throw new Error(
+                    "setStableBottom(true) requires a stableBottom layout prepared via prepareLayout."
+                );
+            this._stableBottom = enabled === true;
+            this._lastHash = NaN;
+            this._lastTime = -1;
         },
         writable: false
     },

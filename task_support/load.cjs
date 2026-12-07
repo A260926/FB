@@ -4,7 +4,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 globalThis.sabre = {};
 globalThis.external = {};
-for (const name of ['util','global-constants','color','style','lib/codepage','text-server','style-override','subtitle-event','subtitle-tags','subtitle-parser','scheduler','shader','font-server','canvas-2d-text-renderer','canvas-2d-shape-renderer','lib/BSpline','lib/earcut','renderer-main']) {
+for (const name of ['util','global-constants','color','style','lib/codepage','text-server','style-override','subtitle-event','subtitle-tags','subtitle-parser','scheduler','shader','font-server','stable-layout','canvas-2d-text-renderer','canvas-2d-shape-renderer','lib/BSpline','lib/earcut','renderer-main']) {
   let source = fs.readFileSync(path.join(root,'src',name+'.js'),'utf8');
   if (name === 'util') {
     // Execute exact upstream CPU utilities; omit browser video/canvas polyfills.
