@@ -1798,6 +1798,102 @@ static void csi_dsr(struct tsm_vte *vte)
 	}
 }
 
+/*
+ * DECCRA - Copy Rectangular Area
+ * CSI Pts;Pl;Pbs;Prs;Pps;Ptd;Pld;Ppd $ v
+ *
+ * Parameters are 1-based and inclusive. Omitted or zero origins default to
+ * 1, the source bottom/right default to the last row/column of the effective
+ * area. Only the active buffer exists, so page parameters 0 and 1 both mean
+ * the active page and anything larger rejects the whole sequence. With
+ * DECOM set the row coordinates are relative to the top/bottom scroll
+ * margins, while columns always stay relative to the left screen edge.
+ */
+static void csi_copy_rectangle(struct tsm_vte *vte)
+{
+	struct tsm_screen *con = vte->con;
+	unsigned int argc, eff_y0, eff_y1, eff_x1, last_row;
+	unsigned int src_x, src_y, dst_x, dst_y, cols, rows;
+	unsigned int copy_cols, copy_rows;
+	int top, left, bottom, right, dst_top, dst_left;
+	int src_page, dst_page;
+
+	argc = vte->csi_argc;
+
+	/* only the eight documented parameters and '$' as intermediate */
+	if (argc > 8 || vte->csi_flags != CSI_CASH)
+		return;
+
+	src_page = argc >= 5 ? vte->csi_argv[4] : 0;
+	dst_page = argc >= 8 ? vte->csi_argv[7] : 0;
+	if (src_page > 1 || dst_page > 1)
+		return;
+
+	if (con->flags & TSM_SCREEN_REL_ORIGIN) {
+		eff_y0 = con->margin_top;
+		eff_y1 = con->margin_bottom;
+	} else {
+		eff_y0 = 0;
+		eff_y1 = con->size_y - 1;
+	}
+	eff_x1 = con->size_x - 1;
+	last_row = eff_y1 - eff_y0 + 1;
+
+	top = vte->csi_argv[0];
+	left = argc >= 2 ? vte->csi_argv[1] : -1;
+	bottom = argc >= 3 ? vte->csi_argv[2] : -1;
+	right = argc >= 4 ? vte->csi_argv[3] : -1;
+	dst_top = argc >= 6 ? vte->csi_argv[5] : -1;
+	dst_left = argc >= 7 ? vte->csi_argv[6] : -1;
+
+	if (top <= 0)
+		top = 1;
+	if (left <= 0)
+		left = 1;
+	if (bottom <= 0)
+		bottom = (int)last_row;
+	if (right <= 0)
+		right = (int)con->size_x;
+	if (dst_top <= 0)
+		dst_top = 1;
+	if (dst_left <= 0)
+		dst_left = 1;
+
+	/* an inverted source rectangle must not touch the screen */
+	if (bottom < top || right < left)
+		return;
+
+	src_y = eff_y0 + (unsigned int)(top - 1);
+	src_x = (unsigned int)(left - 1);
+	dst_y = eff_y0 + (unsigned int)(dst_top - 1);
+	dst_x = (unsigned int)(dst_left - 1);
+
+	/* both origins have to lie inside the effective area */
+	if (src_y > eff_y1 || src_x > eff_x1 ||
+	    dst_y > eff_y1 || dst_x > eff_x1)
+		return;
+
+	/* clamp the source rectangle to the effective area first */
+	if ((unsigned int)bottom > last_row)
+		bottom = (int)last_row;
+	if ((unsigned int)right > con->size_x)
+		right = (int)con->size_x;
+
+	rows = (unsigned int)(bottom - top + 1);
+	cols = (unsigned int)(right - left + 1);
+
+	/* then drop whatever does not fit at the destination */
+	copy_rows = eff_y1 - dst_y + 1;
+	if (rows < copy_rows)
+		copy_rows = rows;
+	copy_cols = con->size_x - dst_x;
+	if (cols < copy_cols)
+		copy_cols = cols;
+
+	tsm_screen_copy_rectangle(con, src_x, src_y, dst_x, dst_y,
+				  copy_cols, copy_rows);
+}
+
 static void do_csi(struct tsm_vte *vte, uint32_t data)
 {
 	int num, x, y, upper, lower;
@@ -2041,6 +2137,10 @@ static void do_csi(struct tsm_vte *vte, uint32_t data)
 		if (num <= 0)
 			num = 1;
 		tsm_screen_scroll_down(vte->con, num);
+		break;
+	case 'v': /* DECCRA */
+		/* copy rectangular area */
+		csi_copy_rectangle(vte);
 		break;
 	default:
 		llog_debug(vte, "unhandled CSI sequence %c", data);

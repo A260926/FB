@@ -20,6 +20,10 @@ Please submit new issues and PR there.
 + Support 24-bit true color
 + Support Ctrl + Arrow keys
 + Support custom title using OSC
++ Support DECCRA rectangular area copy:
+    `CSI Pt;Pl;Pb;Pr;Pps;Ptd;Pld;Ppd $ v` copies a rectangle of screen
+    cells (including wide characters and cell attributes) to another place
+    on the active buffer, exposed through `tsm_screen_copy_rectangle()`
 + Bug fixes:
     * [Response to 'CSI c' contains random bytes][91335]
     * [Fix invalid cpr values](https://github.com/Aetf/libtsm/pull/2)

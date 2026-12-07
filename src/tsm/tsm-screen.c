@@ -465,6 +465,121 @@ static inline unsigned int to_abs_x(struct tsm_screen *con, unsigned int x)
 	return x;
 }
 
+/* Turn a cell into a width-1 blank while keeping its current attributes.
+ * Used when wide characters are split apart by rectangle operations. */
+static void cell_make_blank(struct tsm_screen *con, struct cell *cell)
+{
+	cell->ch = 0;
+	cell->width = 1;
+	cell->age = con->age_cnt;
+}
+
+/*
+ * Rectangle copy (DECCRA) on the active buffer. All coordinates are
+ * zero-based cell positions and both rectangles are inclusive. The source
+ * rectangle is clamped to the screen first and whatever does not fit at the
+ * destination is dropped afterwards. The source is snapshotted before any
+ * cell is modified, so overlapping copies always use the pre-copy contents.
+ *
+ * Wide characters occupy two cells (a width-2 head and a width-0 companion).
+ * A wide character is only copied when both cells stay inside the final
+ * source region; a stranded half becomes a width-1 blank with its source
+ * attributes. Overwriting either half of a wide character at the destination
+ * also blanks its other half, even when that half lies outside the target
+ * region, preserving the overwritten cell's attributes.
+ *
+ * The cursor, the pending line-wrap state and the current attributes are not
+ * touched and protected cells do not block the overwrite.
+ */
+SHL_EXPORT
+void tsm_screen_copy_rectangle(struct tsm_screen *con,
+			       unsigned int src_x, unsigned int src_y,
+			       unsigned int dst_x, unsigned int dst_y,
+			       unsigned int cols, unsigned int rows)
+{
+	struct cell *grid, c;
+	struct line *line;
+	unsigned int copy_cols, copy_rows;
+	unsigned int i, j;
+
+	if (!con || !cols || !rows)
+		return;
+	if (src_x >= con->size_x || src_y >= con->size_y ||
+	    dst_x >= con->size_x || dst_y >= con->size_y)
+		return;
+
+	/* clamp the source rectangle to the active screen */
+	if (rows > con->size_y - src_y)
+		rows = con->size_y - src_y;
+	if (cols > con->size_x - src_x)
+		cols = con->size_x - src_x;
+
+	/* drop whatever cannot fit at the destination */
+	copy_rows = con->size_y - dst_y;
+	if (rows < copy_rows)
+		copy_rows = rows;
+	copy_cols = con->size_x - dst_x;
+	if (cols < copy_cols)
+		copy_cols = cols;
+
+	grid = malloc(sizeof(struct cell) * cols * rows);
+	if (!grid)
+		return;
+
+	screen_inc_age(con);
+
+	/* snapshot the clamped source region before any cell is modified */
+	for (i = 0; i < rows; ++i) {
+		line = con->lines[src_y + i];
+		for (j = 0; j < cols; ++j)
+			grid[i * cols + j] = line->cells[src_x + j];
+	}
+
+	/*
+	 * Blank the out-of-region partner of any wide character that is
+	 * about to be partially overwritten inside the target region. This
+	 * must run before the writes: partners inside the region are
+	 * overwritten below, only partners outside it need fixing here. The
+	 * existing attributes of the cleared cell are preserved.
+	 */
+	for (i = 0; i < copy_rows; ++i) {
+		line = con->lines[dst_y + i];
+		for (j = 0; j < copy_cols; ++j) {
+			unsigned int x = dst_x + j;
+
+			/* wide head inside, companion outside on the right */
+			if (line->cells[x].width == 2 &&
+			    j + 1 >= copy_cols && x + 1 < con->size_x)
+				cell_make_blank(con, &line->cells[x + 1]);
+
+			/* companion inside at the left edge, head outside */
+			if (line->cells[x].width == 0 && j == 0 && x > 0)
+				cell_make_blank(con, &line->cells[x - 1]);
+		}
+	}
+
+	/* write the snapshot into the target region */
+	for (i = 0; i < copy_rows; ++i) {
+		line = con->lines[dst_y + i];
+		for (j = 0; j < copy_cols; ++j) {
+			c = grid[i * cols + j];
+
+			/* split wide pairs stranded by the source or
+			 * destination boundaries */
+			if ((c.width == 2 && j + 1 >= copy_cols) ||
+			    (c.width == 0 && j == 0)) {
+				c.ch = 0;
+				c.width = 1;
+			}
+
+			c.age = con->age_cnt;
+			line->cells[dst_x + j] = c;
+		}
+	}
+
+	free(grid);
+}
+
 static inline unsigned int to_abs_y(struct tsm_screen *con, unsigned int y)
 {
 	if (!(con->flags & TSM_SCREEN_REL_ORIGIN))

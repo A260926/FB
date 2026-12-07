@@ -253,6 +253,24 @@ void tsm_screen_erase_cursor_to_screen(struct tsm_screen *con,
 				       bool protect);
 void tsm_screen_erase_screen(struct tsm_screen *con, bool protect);
 
+/*
+ * Copy a rectangular region of cells on the active buffer (DECCRA). All
+ * coordinates are zero-based cell positions, both rectangles are inclusive
+ * and have the given width/height. The source region is clamped to the
+ * screen first; whatever does not fit at the destination is dropped. The
+ * copy always uses the source contents as they were before the operation,
+ * so overlapping regions are handled correctly. Wide characters split by a
+ * region boundary become width-1 blanks with their source attributes, and
+ * the out-of-region half of a partially overwritten wide destination
+ * character is blanked the same way. The cursor, the pending line-wrap
+ * state and the current attributes are not modified and protected cells do
+ * not block the overwrite.
+ */
+void tsm_screen_copy_rectangle(struct tsm_screen *con,
+			       unsigned int src_x, unsigned int src_y,
+			       unsigned int dst_x, unsigned int dst_y,
+			       unsigned int cols, unsigned int rows);
+
 void tsm_screen_selection_reset(struct tsm_screen *con);
 void tsm_screen_selection_start(struct tsm_screen *con,
 				unsigned int posx,
