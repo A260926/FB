@@ -555,40 +555,298 @@ export default class ColumnManager extends CoreFeature {
 	_moveColumnInArray(columns, from, to, after, updateRows){
 		var	fromIndex = columns.indexOf(from),
 		toIndex, rows = [];
-		
+
 		if (fromIndex > -1) {
-			
+
 			columns.splice(fromIndex, 1);
-			
+
 			toIndex = columns.indexOf(to);
-			
+
 			if (toIndex > -1) {
-				
+
 				if(after){
 					toIndex = toIndex+1;
 				}
-				
+
 			}else{
 				toIndex = fromIndex;
 			}
-			
+
 			columns.splice(toIndex, 0, from);
-			
+
 			if(updateRows){
-				
+
 				rows = this.chain("column-moving-rows", [from, to, after], null, []) || [];
-				
+
 				rows = rows.concat(this.table.rowManager.rows);
-				
+
 				rows.forEach(function(row){
 					if(row.cells.length){
 						var cell = row.cells.splice(fromIndex, 1)[0];
 						row.cells.splice(toIndex, 0, cell);
 					}
 				});
-				
+
 			}
 		}
+	}
+
+	///////////// Column Tree Relocation /////////////
+
+	//check a column belongs to this table's column tree
+	_columnInTree(column){
+		var node = column;
+
+		while(node){
+			if(node === this){
+				return true;
+			}
+
+			node = node.parent;
+		}
+
+		return false;
+	}
+
+	//check a column subtree contains a node that blocks relocation (row headers or frozen columns)
+	_subtreeBlocksRelocation(column){
+		if(column.isRowHeader || (column.definition && column.definition.frozen)){
+			return true;
+		}
+
+		if(column.isGroup){
+			return column.columns.some((child) => {
+				return this._subtreeBlocksRelocation(child);
+			});
+		}
+
+		return !!column.modules.frozen;
+	}
+
+	//check a proposed relocation passes every structural rule without changing anything
+	canRelocateColumn(from, to, placement){
+		var siblings, fromIndex, toIndex, node;
+
+		//both endpoints must be columns of this table's column tree
+		if(!(from instanceof Column) || !(to instanceof Column)){
+			return false;
+		}
+
+		if(!this._columnInTree(from) || !this._columnInTree(to)){
+			return false;
+		}
+
+		//unknown placement
+		if(placement !== "before" && placement !== "after" && placement !== "inside"){
+			return false;
+		}
+
+		//cannot relocate a column relative to itself
+		if(from === to){
+			return false;
+		}
+
+		//cannot relocate an ancestor relative to one of its descendants
+		for(node = to.parent; node; node = node.parent){
+			if(node === from){
+				return false;
+			}
+		}
+
+		//inside drops only accept column groups
+		if(placement === "inside" && !to.isGroup){
+			return false;
+		}
+
+		//frozen leaves and row headers block relocation on either side
+		if(this._subtreeBlocksRelocation(from) || this._subtreeBlocksRelocation(to)){
+			return false;
+		}
+
+		//relocating to the position the column already holds is not a change
+		if(placement === "inside"){
+			if(from.parent === to && to.columns[to.columns.length - 1] === from){
+				return false;
+			}
+		}else if(from.parent === to.parent){
+			siblings = from.parent.isGroup ? from.parent.columns : this.columns;
+			fromIndex = siblings.indexOf(from);
+			toIndex = siblings.indexOf(to);
+
+			if(placement === "before" && toIndex === fromIndex + 1){
+				return false;
+			}
+
+			if(placement === "after" && fromIndex === toIndex + 1){
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	//relocate a column or column group to a new position in the column tree,
+	//keeping every existing column, row and cell object intact
+	relocateColumn(from, to, placement){
+		var oldParent, newParent, oldList, newList, index, fromEl, toEl;
+
+		if(!this.canRelocateColumn(from, to, placement)){
+			return false;
+		}
+
+		oldParent = from.parent;
+		newParent = placement === "inside" ? to : to.parent;
+
+		//remove from the current parent column list
+		oldList = oldParent.isGroup ? oldParent.columns : this.columns;
+		oldList.splice(oldList.indexOf(from), 1);
+
+		//insert into the new parent column list
+		newList = newParent.isGroup ? newParent.columns : this.columns;
+
+		if(placement === "inside"){
+			index = newList.length;
+		}else{
+			index = newList.indexOf(to);
+
+			if(placement === "after"){
+				index++;
+			}
+		}
+
+		newList.splice(index, 0, from);
+		from.parent = newParent;
+
+		//move the header element alongside its column
+		fromEl = from.getElement();
+
+		if(placement === "inside"){
+			to.getGroupElement().appendChild(fromEl);
+		}else{
+			toEl = to.getElement();
+			toEl.parentNode.insertBefore(fromEl, placement === "after" ? toEl.nextSibling : toEl);
+		}
+
+		//keep any resize handle attached to the moved header element
+		this._moveResizeHandleAfter(from, fromEl);
+
+		//refresh the nested definition branches of the affected parents
+		if(oldParent.isGroup){
+			oldParent.getDefinition(true);
+		}
+
+		if(newParent.isGroup && newParent !== oldParent){
+			newParent.getDefinition(true);
+		}
+
+		//rebuild the depth first leaf index
+		this._reIndexColumns();
+
+		//reorder existing row cells to match the new leaf order
+		this._relocateRowCells();
+
+		//reevaluate group visibility on both ancestry chains
+		if(oldParent.isGroup){
+			oldParent.checkColumnVisibility();
+		}
+
+		if(newParent.isGroup && newParent !== oldParent){
+			newParent.checkColumnVisibility();
+		}
+
+		this._refreshRelocationWidths(oldParent, newParent);
+
+		this.verticalAlignHeaders();
+
+		this.rerenderColumns(true);
+
+		this.dispatch("column-tree-moved", from, oldParent, newParent);
+
+		this.dispatchExternal("columnTreeMoved", from.getComponent(), oldParent.isGroup ? oldParent.getComponent() : null, newParent.isGroup ? newParent.getComponent() : null);
+
+		return true;
+	}
+
+	//reorder the cells of existing rows to match the current column leaf order
+	_relocateRowCells(){
+		var rows = this.chain("column-moving-rows", [], null, []) || [];
+
+		rows = rows.concat(this.table.rowManager.rows);
+
+		rows.forEach((row) => {
+			if(row.cells && row.cells.length){
+				var byColumn = new Map(),
+				ordered = [],
+				rowEl = row.element;
+
+				row.cells.forEach((cell) => {
+					byColumn.set(cell.column, cell);
+				});
+
+				this.columnsByIndex.forEach((column) => {
+					var cell = byColumn.get(column);
+
+					if(cell){
+						ordered.push(cell);
+						byColumn.delete(column);
+					}
+				});
+
+				//retain any cells not backed by a current column
+				byColumn.forEach((cell) => {
+					ordered.push(cell);
+				});
+
+				row.cells = ordered;
+
+				//reorder rendered cell elements to match
+				if(rowEl){
+					ordered.forEach((cell) => {
+						var cellEl = cell.element;
+
+						if(cellEl && cellEl.parentNode === rowEl){
+							rowEl.appendChild(cellEl);
+
+							//keep any resize handle attached to its cell
+							this._moveResizeHandleAfter(cell, cellEl);
+						}
+					});
+				}
+			}
+		});
+	}
+
+	//reinsert a column or cell resize handle directly after its element
+	_moveResizeHandleAfter(component, element){
+		var handleEl = component.modules && component.modules.resize && component.modules.resize.handleEl;
+
+		if(handleEl && handleEl.parentNode && element.parentNode){
+			element.parentNode.insertBefore(handleEl, element.nextSibling);
+		}
+	}
+
+	//recalculate group widths along both ancestry chains after a relocation
+	_refreshRelocationWidths(oldParent, newParent){
+		[oldParent, newParent].forEach((parent) => {
+			var node = parent;
+
+			while(node && node.isGroup){
+				if(node.columns.length){
+					node.matchChildWidths();
+				}else{
+					//empty groups collapse to zero width but stay in the column tree
+					if(node.contentElement){
+						node.contentElement.style.maxWidth = "0px";
+					}
+
+					if(this.table.initialized){
+						node.element.style.width = "0px";
+					}
+				}
+
+				node = node.parent && node.parent.isGroup ? node.parent : null;
+			}
+		});
 	}
 	
 	scrollToColumn(column, position, ifVisible){

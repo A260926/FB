@@ -823,9 +823,9 @@ class Tabulator extends ModuleBinder{
 	moveColumn(from, to, after){
 		var fromColumn = this.columnManager.findColumn(from),
 		toColumn = this.columnManager.findColumn(to);
-		
+
 		this.initGuard();
-		
+
 		if(fromColumn){
 			if(toColumn){
 				this.columnManager.moveColumn(fromColumn, toColumn, after);
@@ -835,6 +835,15 @@ class Tabulator extends ModuleBinder{
 		}else{
 			console.warn("Move Error - No matching column found:", from);
 		}
+	}
+
+	relocateColumn(source, target, placement){
+		var fromColumn = this.columnManager.findColumn(source),
+		toColumn = this.columnManager.findColumn(target);
+
+		this.initGuard();
+
+		return this.columnManager.relocateColumn(fromColumn, toColumn, placement);
 	}
 	
 	//scroll to column in DOM
