@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';import {createRequire} from 'node:module';import {setupDOM} from './dom.mjs';
+const env=setupDOM(),require=createRequire(import.meta.url);const Choices=require('../.task-build/cjs/index.js').default;
+document.body.innerHTML='<form><select name="picked" multiple></select></form>';
+const select=document.querySelector('select'),form=document.querySelector('form');let adds=0,removes=0;select.addEventListener('addItem',()=>adds++);select.addEventListener('removeItem',()=>removes++);
+const c=new Choices(select,{allowHTML:false,shouldSort:false,removeItemButton:true,choices:[{value:"a",label:"Apple",selected:true},{value:"b",label:"Banana"}]});env.flush();adds=0;
+assert.deepEqual(c.getValue(true),['a']);c.setChoiceByValue('b');env.flush();assert.deepEqual(c.getValue(true),['a','b']);assert.equal(adds,1);assert.deepEqual(new env.window.FormData(form).getAll('picked'),['a','b']);
+c.removeActiveItemsByValue('a');env.flush();assert.deepEqual(c.getValue(true),['b']);assert.equal(removes,1);assert.deepEqual(new env.window.FormData(form).getAll('picked'),['b']);
+console.log('BASELINE_NORMAL choice selection removal events and FormData agree');
+assert.equal(c._searchChoices('Ban'),1);env.flush();console.log('BASELINE_SEARCH full Fuse finds Banana');
+assert.equal(typeof c.setChoiceSource,'undefined');assert.equal(typeof c.removeChoiceSource,'undefined');console.log('BASELINE_GAP source ownership API absent');
+c.destroy();await env.close();

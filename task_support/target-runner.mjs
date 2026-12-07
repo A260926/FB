@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const file=new URL('./sources-target.mjs',import.meta.url);
+if(!fs.existsSync(file)||fs.statSync(file).size<30)throw Error('Add task_support/sources-target.mjs with real scenarios');
+const required=['merge','orphan','interaction','lifecycle','compatibility'];
+const done=new Set();let current=null;let count=0;
+const check=(condition,message)=>{assert.ok(current,'check must run inside scenario');assert.ok(condition,message);count++;};
+const scenario=async(name,run)=>{assert.ok(required.includes(name),'Unknown scenario '+name);assert.ok(!done.has(name),'Duplicate '+name);assert.equal(current,null,'Scenarios must be awaited sequentially');current=name;count=0;await run();assert.ok(count>=3,'At least 3 real assertions required for '+name);done.add(name);current=null;};
+const mod=await import(file);assert.equal(typeof mod.default,'function','Export default async ({scenario,check}) => ...');await mod.default({scenario,check});
+assert.deepEqual([...done].sort(),[...required].sort(),'Missing scenarios');console.log('TARGET_OK '+required.join(','));
