@@ -1,0 +1,4 @@
+# Fixed runtime dependencies must be tracked.
+!vendor/
+!vendor/node_modules/
+!vendor/node_modules/**

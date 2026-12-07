@@ -1,0 +1,5 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>WindowScroller 多宿主</title>
+<style>body{font:14px sans-serif;margin:20px}#hosts{display:flex;gap:20px}.host{height:200px;width:340px;overflow:auto;border:2px solid #777}.spacer{height:64px}section{border-bottom:1px solid #ccc}pre{white-space:pre-wrap}button{margin:5px}.row{border-bottom:1px solid #ddd;box-sizing:border-box}</style>
+<h1>滚动宿主与订阅状态</h1><p>左、右容器可分别滚动；页面自身也可以滚动。迁移控件保留同一 WindowScroller 实例。</p>
+<div id="hosts"><div id="host-a" class="host"><div class="spacer">宿主 A</div></div><div id="host-b" class="host"><div class="spacer">宿主 B</div></div></div>
+<div id="app"></div><div id="page-list"></div><div id="detached"></div><script src="/bundle.js" defer></script></html>
