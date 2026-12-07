@@ -1,0 +1,7 @@
+{
+  "encoded": "/tenant/console/files/a%2Fb?q=%2B#frag",
+  "flushes": 1,
+  "informational_count": 2,
+  "location": "/tenant/console/login?return=%2Fdocs#top",
+  "second_mount": "/embed/login?return=%2Fdocs#top"
+}

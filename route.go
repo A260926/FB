@@ -45,6 +45,9 @@ type Route struct {
 	Handler    http.Handler
 	mux        *Mux
 	validators map[string][]string
+	// mount is set only for SubRouteWithRedirects routes and describes the
+	// delegation boundary without storing anything on the shared child.
+	mount *mountRoute
 }
 
 // Token content all value of a spliting route path
@@ -108,6 +111,11 @@ func (r *Route) save() {
 
 // Match check if the request match the route Pattern
 func (r *Route) Match(req *http.Request) bool {
+	if r.Atts&mountAtt != 0 {
+		// For a mount route Match only reports whether the request falls
+		// inside the delegation boundary; the child handler never runs.
+		return r.mount.matches(req.URL.Path)
+	}
 	ok, _ := r.matchAndParse(req)
 	return ok
 }

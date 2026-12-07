@@ -22,6 +22,9 @@ type Mux struct {
 	Validators    map[string]Validator
 	Serve         func(rw http.ResponseWriter, req *http.Request)
 	CaseSensitive bool
+	// mounts holds SubRouteWithRedirects delegation boundaries, selected by
+	// longest full segment prefix after every parent route failed to match.
+	mounts []*mountRoute
 }
 
 var (
@@ -75,7 +78,11 @@ func (m *Mux) DefaultServe(rw http.ResponseWriter, req *http.Request) {
 			if !m.validate(rw, req) {
 				// Check if same route exists for another HTTP method
 				if !m.otherMethods(rw, req) {
-					m.HandleNotFound(rw, req)
+					// Parent level routes have priority; only then delegate to
+					// the longest matching mount. The child answer is terminal.
+					if !m.serveMount(rw, req) {
+						m.HandleNotFound(rw, req)
+					}
 				}
 			}
 		}

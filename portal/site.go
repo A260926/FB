@@ -10,6 +10,12 @@ import (
 type Mount func(*bone.Mux, string, bone.Router) *bone.Route
 
 func Legacy(m *bone.Mux, p string, r bone.Router) *bone.Route { return m.SubRoute(p, r) }
+
+// Mounted is the current mount strategy: the same shared child is delegated
+// through method-neutral boundaries that scope its root relative redirects.
+func Mounted(m *bone.Mux, p string, r bone.Router) *bone.Route {
+	return m.SubRouteWithRedirects(p, r)
+}
 func Child() *bone.Mux {
 	c := bone.New()
 	c.GetFunc("/login", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "login portal") })
@@ -34,4 +40,11 @@ func Host(mount Mount) *bone.Mux {
 	mount(root, "/embed", child)
 	root.GetFunc("/tenant-old/start", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "sibling") })
 	return root
+}
+
+// HostWithRedirects mounts the shared login child through
+// SubRouteWithRedirects: /tenant/console and /embed share one child mux
+// without the parent path being stored on that shared object.
+func HostWithRedirects() *bone.Mux {
+	return Host(Mounted)
 }
