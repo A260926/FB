@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Sitemap: https://hash-calendar.netlify.app/sitemap.xml
+Sitemap: https://hash-calendar.netlify.app/sitemap.txt

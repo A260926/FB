@@ -1,0 +1,27 @@
+﻿services:
+  hash-calendar:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hash-calendar
+    ports:
+      - "${HOST_PORT_HTTP:-80}:80"
+      - "${HOST_PORT_HTTPS:-443}:443"
+    environment:
+      TZ: UTC
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # Optional: Mount local directory for development
+    #volumes:
+      # - ./:/srv:ro  # Read-only mount for live development
+    networks:
+      - hash-calendar-network
+
+networks:
+  hash-calendar-network:
+    driver: bridge
