@@ -1,0 +1,9 @@
+{
+  "name": "@babel/standalone",
+  "version": "7.28.5",
+  "license": "MIT",
+  "url": "https://registry.npmjs.org/@babel/standalone/-/standalone-7.28.5.tgz",
+  "archive_sha256": "ab51d15b14f07b90a5814ab0060344b2a0ced71c34ec3c0fedda610d47066ed8",
+  "file": "babel.min.js copied byte-for-byte as standalone.cjs",
+  "used_transform": "transform-block-scoping"
+}

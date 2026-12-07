@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8">
+<style>
+html,body{margin:0}body{min-height:1400px}
+#outer{position:absolute;left:80px;top:90px;width:260px;height:150px;overflow:hidden;border:7px solid black}
+#inner{position:relative;margin:20px;width:400px;height:280px;overflow:auto;border:5px solid blue}
+#content{position:relative;width:600px;height:600px}
+#target{position:absolute;left:50px;top:50px;width:30px;height:20px}
+#float{position:absolute;width:90px;height:40px;background:red}
+</style>
+<div id="outer"><div id="inner"><div id="content"><button id="target">A</button></div></div></div><div id="float">panel</div>
+<pre id="result"></pre><script>window.sourceErrors=[];window.addEventListener('error',e=>sourceErrors.push(e.message));</script><script src="/bundle.js"></script>
+<script>
+const observations=[];
+const check=(ok,message)=>{if(!ok)throw new Error(message);};
+const rect=el=>{const r=el.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom};};
+const near=(a,b)=>Math.abs(a-b)<1.1;
+try {
+  const target=document.querySelector('#target'), floating=document.querySelector('#float');
+  const inner=document.querySelector('#inner'), outer=document.querySelector('#outer');
+  const opts={element:floating,target,attachment:'top left',targetAttachment:'bottom left',
+    optimizations:{gpu:false},constraints:[{to:'scrollParent',pin:true}]};
+  const tether=new Tether(opts);
+  let f=rect(floating),t=rect(target);
+  check(near(f.left,t.left)&&near(f.top,t.bottom),'ordinary attachment');
+  observations.push({name:'single-scrollParent-attachment',ok:true,floating:f,target:t});
+  inner.scrollTop=25; inner.dispatchEvent(new Event('scroll'));
+  f=rect(floating);t=rect(target);
+  check(near(f.top,t.bottom),'scroll event must reposition');
+  observations.push({name:'real-scroll-reposition',ok:true,scrollTop:inner.scrollTop,floating:f,target:t});
+  target.style.top='220px';tether.position();f=rect(floating);
+  const o=rect(outer);
+  check(f.bottom>o.bottom,'fixture must expose outer clipping not covered by old constraint');
+  observations.push({name:'legacy-mode-outer-overflow',ok:true,outer:o,floating:f,
+    discoveredScrollParents:tether.scrollParents.map(e=>e.id||e.tagName),
+    note:'This is an observation of legacy scrollParent, not a claimed upstream defect.'});
+  tether.destroy();
+  document.querySelector('#result').textContent=JSON.stringify({ok:true,observations});
+} catch(error) {
+  document.querySelector('#result').textContent=JSON.stringify({ok:false,observations,error:String(error.stack),sourceErrors});
+}
+</script>
