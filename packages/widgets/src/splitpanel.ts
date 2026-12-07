@@ -30,6 +30,46 @@ import { SplitLayout } from './splitlayout';
 import { Widget } from './widget';
 
 /**
+ * The integration link used by a {@link SplitHandleGroup} to drive a
+ * member panel's existing pointer drag and per-frame path.
+ *
+ * This is an internal seam: a group assigns itself to `SplitPanel._groupLink`
+ * when a panel joins and clears it on removal/disposal. The panel keeps
+ * ownership of its grab offset, document listeners and animation frame;
+ * the group only receives the desired shared client separator position for
+ * each frame and decides the common clamped position.
+ */
+export interface IGroupDragLink {
+  /**
+   * Accept a handle press as a group drag.
+   *
+   * @param panel - The pressed panel.
+   * @param handleIndex - The index of the pressed handle in the layout.
+   *
+   * @returns `true` if the press is routed to the group, `false` if the
+   *   panel should run its ordinary independent drag.
+   */
+  groupAcceptDrag(panel: SplitPanel, handleIndex: number): boolean;
+
+  /**
+   * Apply one drag frame at the requested shared separator client position
+   * (already adjusted for the press grab offset by the panel).
+   */
+  groupDragTo(panel: SplitPanel, clientPosition: number): void;
+
+  /**
+   * Notify the link that the grab finished after the final frame.
+   */
+  groupDragFinish(panel: SplitPanel): void;
+
+  /**
+   * Notify the link that a child widget was removed from the panel, which
+   * ends the two-child membership contract.
+   */
+  groupChildRemoved(panel: SplitPanel): void;
+}
+
+/**
  * A panel which arranges its widgets into resizable sections.
  *
  * #### Notes
@@ -236,6 +276,9 @@ export class SplitPanel extends Panel {
   protected onChildRemoved(msg: Widget.ChildMessage): void {
     msg.child.removeClass('lm-SplitPanel-child');
     this._releaseMouse();
+    // A member loses its two-child contract when a child is removed; let
+    // the group unbind and cancel any associated drag frame.
+    this._groupLink?.groupChildRemoved(this);
   }
 
   /**
@@ -317,8 +360,17 @@ export class SplitPanel extends Panel {
       innerIntersect: found ?? undefined,
       clientX: event.clientX,
       clientY: event.clientY,
-      frameId: -1
+      frameId: -1,
+      groupLinked: false
     };
+
+    // Route the shared separator of a grouped panel through the group's
+    // common-intersection solver. The grab offset (`delta`) stays measured
+    // here against the real handle rect and is applied per frame below.
+    const link = this._groupLink;
+    if (link && link.groupAcceptDrag(this, index)) {
+      this._pressData.groupLinked = true;
+    }
   }
 
   /**
@@ -393,6 +445,29 @@ export class SplitPanel extends Panel {
       }
     }
 
+    // A panel joined to a SplitHandleGroup routes its shared axis through
+    // the group's single common-intersection solve. The grab offset measured
+    // at pointerdown is preserved: the desired guide coordinate is the
+    // pressed handle's leading boundary, not the raw pointer position. The
+    // group commits the same clamped client position to every member and
+    // performs the synchronous layout pass for this panel itself.
+    if (pressData.groupLinked && this._groupLink) {
+      const clientPosition = horizontal
+        ? clientX - delta
+        : clientY - delta;
+      this._groupLink.groupDragTo(this, clientPosition);
+
+      // The orthogonal cross-axis intersection (if any) is independent of
+      // the linked guide axis and keeps its existing two-axis behavior.
+      if (inner) {
+        MessageLoop.sendMessage(
+          inner.panel,
+          new Widget.ResizeMessage(inner.width, inner.height)
+        );
+      }
+      return;
+    }
+
     // Adjust the pressed handle as close to the desired position as possible.
     const pos = horizontal
       ? clientX - rect.left - delta
@@ -454,6 +529,10 @@ export class SplitPanel extends Panel {
       return;
     }
 
+    // Remember the group routing before dropping the press data.
+    const linked = this._pressData.groupLinked === true;
+    const link = this._groupLink;
+
     // Discard any pending handle move.
     if (this._pressData.frameId !== -1) {
       cancelAnimationFrame(this._pressData.frameId);
@@ -478,6 +557,13 @@ export class SplitPanel extends Panel {
     document.removeEventListener('pointerup', this, true);
     document.removeEventListener('pointermove', this, true);
     document.removeEventListener('contextmenu', this, true);
+
+    // Tell the group the grab is over so it stops treating this panel as
+    // the active drag source. The final position was already committed by
+    // the pointer-up frame flush above.
+    if (linked && link) {
+      link.groupDragFinish(this);
+    }
   }
 
   /**
@@ -591,6 +677,29 @@ export class SplitPanel extends Panel {
   private _hoverTarget: EventTarget | null = null;
   private _hoverClientX = 0;
   private _hoverClientY = 0;
+
+  /**
+   * The linked split handle group driving this panel's shared separator,
+   * or `null` for an ordinary independent panel.
+   *
+   * @internal
+   */
+  _groupLink: IGroupDragLink | null = null;
+
+  /**
+   * Cancel an in-progress grab/frame when the panel leaves its group.
+   *
+   * Called by `SplitHandleGroup.remove` before the link is cleared. The
+   * normal release path cancels the pending animation frame and drops the
+   * press data, so a queued frame cannot write the departing panel.
+   *
+   * @internal
+   */
+  _cancelLinkedDrag(): void {
+    if (this._pressData) {
+      this._releaseMouse();
+    }
+  }
 }
 
 /**
@@ -751,6 +860,11 @@ namespace Private {
      * The id of the pending animation frame, or `-1` if none is pending.
      */
     frameId: number;
+
+    /**
+     * Whether this press is routed to a `SplitHandleGroup` common solve.
+     */
+    groupLinked: boolean;
   }
 
   /**

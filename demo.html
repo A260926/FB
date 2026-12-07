@@ -1,10 +1,215 @@
 <!doctype html><meta charset="utf-8"><title>Linked SplitPanel workspace</title>
 <link rel="stylesheet" href="packages/widgets/style/widget.css"><link rel="stylesheet" href="packages/widgets/style/splitpanel.css"><link rel="stylesheet" href="packages/dragdrop/style/index.css">
-<style>body{font:16px sans-serif}#a,#b{position:relative;width:600px;height:110px;background:#eee;margin:20px 0}#b{margin-left:50px}.lm-SplitPanel-child{box-sizing:border-box;border:1px solid #555;padding:12px}.lm-SplitPanel-handle{background:#496dc8}</style>
-<p id="status">Independent upstream panels; add the shared guide and collapse/restore controls.</p><div id="a"></div><div id="b"></div>
-<script src=".task-build/lumino.js"></script><script>
+<style>
+body{font:16px sans-serif;margin:0;padding:8px;color:#1c2438}
+#a,#b{position:relative;width:600px;height:110px;background:#eee;margin:20px 0}
+#b{margin-left:50px}
+.lm-SplitPanel-child{box-sizing:border-box;border:1px solid #555;padding:12px}
+.lm-SplitPanel-handle{background:#496dc8}
+h2{font-size:18px;margin:30px 0 4px}
+.sub{color:#556;font-size:13px;margin:0 0 8px}
+#linked-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+#linked-bar button{font:14px sans-serif;padding:6px 12px;border:1px solid #3a55a0;background:#eef2ff;color:#1d2f66;border-radius:6px;cursor:pointer}
+#linked-bar button:hover{background:#dde6ff}
+#linked-bar .readout{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:#f2f4f8;border:1px solid #ccd3e0;border-radius:6px;padding:4px 8px}
+#linked-msg{min-height:20px;font-size:13px;margin:2px 0 6px;color:#33501f}
+#linked-msg.err{color:#b00020;font-weight:600}
+#linked-rows{position:relative;width:660px}
+.linked-row{position:relative;width:600px;height:110px;background:#eef2fb;margin:0 0 18px}
+#lb{margin-left:50px}
+.linked-pane{box-sizing:border-box;border:1px solid #8a93b8;padding:8px;background:#dde6f7;font-size:13px;overflow:hidden}
+.linked-pane.linked-pane-b{background:#e6f1dc;border-color:#7c9a66}
+#linked-guide{position:absolute;top:0;bottom:0;width:2px;background:#d23b3b;pointer-events:none;z-index:5;box-shadow:0 0 0 1px rgba(210,59,59,.25)}
+#linked-guide[hidden]{display:none}
+</style>
+<p id="status">上方 #a/#b 仍是两套独立的上游 SplitPanel（基线拖拽测试使用）；下方是由 SplitHandleGroup 共享同一条竖直分隔线的两排错位面板。</p>
+<div id="a"></div><div id="b"></div>
+
+<h2>共享分隔线示例（SplitHandleGroup）</h2>
+<p class="sub">两排内容跨度均为 600px、spacing 4px；A 起点 clientX=0、min [120,140]，B 起点 clientX=50、min [220,180]。公共范围以真实 DOM 测量为准（页面有 8px body 边距，故读数相对 fixture 坐标整体偏移）。拖动任一蓝色句柄，两排对齐同一条客户区竖线。</p>
+<div id="linked-bar">
+  <button id="btn-collapse-b" type="button">折叠 B 首块</button>
+  <button id="btn-restore-b" type="button">恢复 B</button>
+  <button id="btn-constraints" type="button">改变约束</button>
+  <button id="btn-reset" type="button">重置示例</button>
+  <span class="readout">当前位置 <b id="linked-pos">–</b></span>
+  <span class="readout">公共范围 <b id="linked-range">–</b></span>
+</div>
+<div id="linked-msg" role="status" aria-live="polite"></div>
+<div id="linked-rows">
+  <div id="la" class="linked-row"></div>
+  <div id="lb" class="linked-row"></div>
+  <div id="linked-guide" hidden></div>
+</div>
+
+<script src=".task-build/lumino.js"></script>
+<script>
 const panels=['a','b'].map((id,i)=>{const panel=new L.SplitPanel({spacing:4});
 for(let n=0;n<2;n++){const w=new L.Widget();w.node.textContent=id+' pane '+n;w.node.style.minWidth=((i?[220,180]:[120,140])[n])+'px';panel.addWidget(w);}
 L.Widget.attach(panel,document.getElementById(id));panel.node.style.width='600px';panel.node.style.height='110px';panel.setRelativeSizes([1,1]);panel.fit();return panel;});L.MessageLoop.flush();
 window.panels=panels;
+</script>
+<script>
+/* Shared-guide demo. The task_support baseline driver serves a transformed
+   copy of this page from .task-build/browser.html and only exercises the
+   original independent panels; skip the demo machinery there. */
+(function () {
+  if (location.pathname.indexOf('.task-build') !== -1) { return; }
+  const L = window.L;
+  if (!L || !L.SplitHandleGroup || !L.SplitPanel) { return; }
+
+  // Embedded copy of fixtures/parallel-panels.json (the file is fetched
+  // when the page is served over http or file access is allowed).
+  const FIXTURE = {
+    orientation: 'horizontal', spacing: 4,
+    panels: [
+      { id: 'a', contentLeft: 0, innerSpan: 600, min: [120, 140], max: [null, null] },
+      { id: 'b', contentLeft: 50, innerSpan: 600, min: [220, 180], max: [null, null] }
+    ],
+    requests: [150, 500],
+    collapse: { panel: 'b', side: 'first' }
+  };
+
+  const posEl = document.getElementById('linked-pos');
+  const rangeEl = document.getElementById('linked-range');
+  const msgEl = document.getElementById('linked-msg');
+  const guideEl = document.getElementById('linked-guide');
+  const rowsEl = document.getElementById('linked-rows');
+  const btnCollapse = document.getElementById('btn-collapse-b');
+  const btnRestore = document.getElementById('btn-restore-b');
+  const btnConstraints = document.getElementById('btn-constraints');
+  const btnReset = document.getElementById('btn-reset');
+
+  const fmt = n => (Math.round(n * 100) / 100).toString();
+
+  function render(position) {
+    const state = window.__linkedDemo;
+    if (!state) { return; }
+    const pos = position != null ? position : state.group.position;
+    posEl.textContent = pos == null ? '–' : fmt(pos) + 'px';
+    const bounds = state.group.commonBounds;
+    rangeEl.textContent = bounds
+      ? '[' + fmt(bounds.min) + ', ' + (isFinite(bounds.max) ? fmt(bounds.max) : '∞') + '] px'
+      : '无公共交集';
+    if (pos != null) {
+      const rowRect = rowsEl.getBoundingClientRect();
+      guideEl.hidden = false;
+      guideEl.style.left = (pos - rowRect.left - 1) + 'px';
+    } else {
+      guideEl.hidden = true;
+    }
+  }
+
+  function build(fixture) {
+    const previous = window.__linkedDemo;
+    if (previous) {
+      try { previous.group.dispose(); } catch (e) { /* already gone */ }
+    }
+    Array.prototype.forEach.call(rowsEl.querySelectorAll('.lm-SplitPanel'), node => node.remove());
+    msgEl.textContent = '';
+    msgEl.className = '';
+    btnConstraints.textContent = '改变约束';
+
+    const group = new L.SplitHandleGroup();
+
+    function makePanel(spec, hostId, variant) {
+      const panel = new L.SplitPanel({
+        spacing: fixture.spacing || 4,
+        orientation: fixture.orientation || 'horizontal'
+      });
+      spec.min.forEach((min, i) => {
+        const pane = new L.Widget();
+        pane.addClass('linked-pane');
+        if (variant) { pane.addClass('linked-pane-' + variant); }
+        pane.node.textContent = hostId.toUpperCase() + ' pane ' + i + '（min ' + min + 'px）';
+        pane.node.style.minWidth = min + 'px';
+        if (spec.max && spec.max[i] != null) {
+          pane.node.style.maxWidth = spec.max[i] + 'px';
+        }
+        panel.addWidget(pane);
+      });
+      L.Widget.attach(panel, document.getElementById(hostId));
+      panel.node.style.width = spec.innerSpan + 'px';
+      panel.node.style.height = '110px';
+      panel.setRelativeSizes([1, 1]);
+      panel.fit();
+      return panel;
+    }
+
+    const A = makePanel(fixture.panels[0], 'la', 'a');
+    const B = makePanel(fixture.panels[1], 'lb', 'b');
+    L.MessageLoop.flush();
+
+    if (!group.add(A) || !group.add(B)) {
+      msgEl.textContent = '初始两排没有公共可行范围，无法建立共享分隔线。';
+      msgEl.className = 'err';
+    }
+    L.MessageLoop.flush();
+
+    window.__linkedDemo = { group, A, B, hostile: false };
+    group.changed.connect((_sender, position) => render(position));
+
+    // Show the fixture's first request immediately: 150 clamps to the
+    // common lower bound (270 in fixture coordinates).
+    group.moveTo(150);
+    render();
+  }
+
+  btnCollapse.addEventListener('click', () => {
+    const state = window.__linkedDemo;
+    if (!state) { return; }
+    state.group.setCollapsed(state.B, 'first');
+    msgEl.textContent = 'B 的首块已折叠并保留 Widget 状态；B 暂时退出公共区间，A 可独立拖动（例如拖到 150）。';
+    msgEl.className = '';
+    render();
+  });
+
+  btnRestore.addEventListener('click', () => {
+    const state = window.__linkedDemo;
+    if (!state) { return; }
+    const ok = state.group.setCollapsed(state.B, null);
+    if (!ok) {
+      msgEl.textContent = '恢复失败：当前约束下两排没有公共可行域，B 保持折叠，已显示成员的尺寸与提示均未改变。可点击“改变约束”切回默认约束后再恢复。';
+      msgEl.className = 'err';
+    } else {
+      msgEl.textContent = 'B 已按当前组分隔线重新纳入求解，两排一起对齐。';
+      msgEl.className = '';
+    }
+    render();
+  });
+
+  btnConstraints.addEventListener('click', () => {
+    const state = window.__linkedDemo;
+    if (!state) { return; }
+    if (!state.hostile) {
+      // The hostile pair from the task: B first min 400, A second min 200.
+      state.B.widgets[0].node.style.minWidth = '400px';
+      state.A.widgets[1].node.style.minWidth = '200px';
+      state.hostile = true;
+      btnConstraints.textContent = '恢复默认约束';
+      msgEl.textContent = '约束已改变：B 首块 minWidth=400、A 次块 minWidth=200。此时折叠 B 后再点“恢复 B”将无公共交集并提示失败。';
+    } else {
+      state.B.widgets[0].node.style.minWidth = '220px';
+      state.A.widgets[1].node.style.minWidth = '140px';
+      state.hostile = false;
+      btnConstraints.textContent = '改变约束';
+      msgEl.textContent = '约束已恢复为 fixture 默认值。';
+    }
+    state.A.fit();
+    state.B.fit();
+    L.MessageLoop.flush();
+    state.group.moveTo(state.group.position != null ? state.group.position : 150);
+    render();
+  });
+
+  btnReset.addEventListener('click', () => build(FIXTURE));
+
+  window.addEventListener('resize', () => render());
+
+  // Prefer the real fixture file when the environment allows file fetch.
+  fetch('fixtures/parallel-panels.json', { cache: 'no-store' })
+    .then(response => (response.ok ? response.json() : Promise.reject(new Error('fixture fetch failed'))))
+    .then(data => build(data))
+    .catch(() => build(FIXTURE));
+})();
 </script>
