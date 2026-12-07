@@ -28,6 +28,7 @@ can use one of the many wrappers available on npm, like
 - [Usage examples](#usage-examples)
   - [Sending and receiving text data](#sending-and-receiving-text-data)
   - [Sending binary data](#sending-binary-data)
+  - [Receiving binary data as a stream](#receiving-binary-data-as-a-stream)
   - [Simple server](#simple-server)
   - [External HTTP/S server](#external-https-server)
   - [Multiple servers sharing a single HTTP/S server](#multiple-servers-sharing-a-single-https-server)
@@ -183,6 +184,41 @@ ws.on('open', function open() {
   ws.send(array);
 });
 ```
+
+### Receiving binary data as a stream
+
+Set `binaryType` to `'stream'` to process a binary message while it is still
+being received. The `'message'` event then emits a
+[`Readable`](https://nodejs.org/api/stream.html#class-streamreadable) that yields
+the message bytes as they arrive, without waiting for the whole frame or the end
+of the message. Backpressure is acknowledged all the way to the underlying
+socket, so a slow consumer does not cause the whole message to be buffered in
+memory.
+
+```js
+import { pipeline } from 'stream/promises';
+import { createWriteStream } from 'fs';
+import WebSocket from 'ws';
+
+const ws = new WebSocket('ws://www.host.com/path');
+
+ws.on('error', console.error);
+
+ws.binaryType = 'stream';
+
+ws.on('message', async function message(data, isBinary) {
+  if (isBinary) {
+    // Stream the message to disk chunk by chunk.
+    await pipeline(data, createWriteStream('/tmp/message.bin'));
+  } else {
+    console.log('text message: %s', data);
+  }
+});
+```
+
+Destroying the stream before it ends aborts the connection. If the connection is
+closed or an error occurs before the message is complete, the stream emits an
+`'error'` event.
 
 ### Simple server
 

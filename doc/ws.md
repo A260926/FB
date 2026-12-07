@@ -430,11 +430,16 @@ of the string values defined below under [Error codes](#error-codes).
 
 ### Event: 'message'
 
-- `data` {ArrayBuffer|Blob|Buffer|Buffer[]}
+- `data` {ArrayBuffer|Blob|Buffer|Buffer[]|stream.Readable}
 - `isBinary` {Boolean}
 
 Emitted when a message is received. `data` is the message content. `isBinary`
 specifies whether the message is binary or not.
+
+If `websocket.binaryType` is "stream", `data` is a `stream.Readable` for binary
+messages. It is emitted as soon as the first frame of the message is received
+and before the message is complete, see
+[websocket.binaryType](#websocketbinarytype).
 
 ### Event: 'open'
 
@@ -501,11 +506,55 @@ does nothing if `type` is not one of `'close'`, `'error'`, `'message'`, or
 - {String}
 
 A string indicating the type of binary data being transmitted by the connection.
-This should be one of "nodebuffer", "arraybuffer", "blob", or "fragments".
-Defaults to "nodebuffer". Type "fragments" will emit the array of fragments as
-received from the sender, without copyfull concatenation, which is useful for
-the performance of binary protocols transferring large messages with multiple
-fragments.
+This should be one of "nodebuffer", "arraybuffer", "blob", "fragments", or
+"stream". Defaults to "nodebuffer". Type "fragments" will emit the array of
+fragments as received from the sender, without copyfull concatenation, which is
+useful for the performance of binary protocols transferring large messages with
+multiple fragments.
+
+Type "stream" emits a Node.js [`Readable`][readable] for every binary message
+instead of a `Buffer`. The stream is delivered by the `'message'` event as soon
+as the first frame of the message is received, before its payload is complete.
+In particular, a message carried by a single large frame is delivered while the
+payload of that frame is still arriving: the stream emits the bytes received so
+far instead of waiting for the frame or message to be complete. If the payload
+is masked, the masking is removed incrementally and the mask phase is kept
+across input chunks. A message split across continuation frames is delivered as
+a single stream that ends when a frame with the FIN bit is received. Each
+subsequent binary message gets a new stream.
+
+The stream is fed lazily and honors the `Readable` backpressure contract. If
+the application does not read fast enough, the receiver stops parsing and the
+underlying socket is paused, so a large message is neither buffered in its
+entirety nor decompressed in its entirety before being delivered. When
+permessage-deflate is negotiated, decompressed bytes are pushed to the same
+stream as zlib produces them. The `maxPayload` option is still enforced against
+the total size of the message, both for compressed and uncompressed payloads.
+
+Destroying the stream before it emits `'end'` aborts the connection: the rest
+of the message is discarded and no API is provided to skip it, because the
+connection is closed. If the connection is closed before the end of the message
+is received, or a protocol or decompression error occurs, the stream emits an
+`'error'` event and is destroyed instead of hanging. Reading the stream until
+its natural end does not close the connection, so further messages can be read.
+
+```js
+ws.binaryType = 'stream';
+
+ws.on('message', async function message(stream, isBinary) {
+  if (!isBinary) {
+    console.log(String(stream));
+    return;
+  }
+
+  for await (const chunk of stream) {
+    // Process the bytes of the message as they arrive.
+    console.log(chunk.length);
+  }
+});
+```
+
+[readable]: https://nodejs.org/api/stream.html#class-streamreadable
 
 ### websocket.bufferedAmount
 
