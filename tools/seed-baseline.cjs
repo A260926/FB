@@ -1,0 +1,28 @@
+'use strict';
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
+// math.js creates an SVG factory on load. These pure point operations do not use it.
+const context = vm.createContext({document:{createElementNS:()=>({})},console});
+for(const file of ['src/js/math.js','src/js/history.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
+const math=context.svgedit.math;
+let point=math.transformPoint(100,200,{a:1,b:0,c:0,d:1,e:300,f:400});
+assert.equal(point.x,400); assert.equal(point.y,600);
+point=math.transformPoint(100,200,{a:.5,b:.75,c:1.25,d:2,e:300,f:400});
+assert.equal(point.x,600); assert.equal(point.y,875);
+assert(math.isIdentity({a:1,b:0,c:0,d:1,e:0,f:0}));
+console.log('UPSTREAM_POINT_TRANSFORM_OK 5 assertions');
+const history=context.svgedit.history;
+const manager=new history.UndoManager();
+let value=1;
+const command={apply(){value=1;},unapply(){value=0;},getText(){return 'seed state';},elements(){return [];}};
+manager.addCommandToHistory(command);
+assert.equal(manager.getUndoStackSize(),1);
+manager.undo(); assert.equal(value,0);assert.equal(manager.getRedoStackSize(),1);
+manager.redo();assert.equal(value,1);assert.equal(manager.getUndoStackSize(),1);
+manager.undo();manager.addCommandToHistory(command);assert.equal(manager.getRedoStackSize(),0);
+console.log('UPSTREAM_UNDO_MANAGER_OK 6 assertions');
+for(const file of ['src/js/svgcanvas.js','src/js/editor.js','src/js/Menu.js','src/js/Modal.js']) execFileSync(process.execPath,['--check',file]);
+console.log('SOURCE_SYNTAX_OK 4 files');
+console.log('METHOD_DRAW_SEED_BASELINE_OK');
