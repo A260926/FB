@@ -517,7 +517,11 @@ type filter interface {
 	id() uint64
 	UnmarshalBinary(data []byte) error
 	MarshalBinary() (data []byte, err error)
-	reader(r io.Reader, c *ReaderConfig) (fr io.Reader, err error)
+	// reader builds the filter's decompression reader. The budget is
+	// the xz-reader ledger that the inner LZMA2 reader reserves its
+	// chunks against; it may be nil for standalone callers, in which
+	// case the reader uses a private ledger derived from c.
+	reader(r io.Reader, c *ReaderConfig, budget *lzma.ChunkBudget) (fr io.Reader, err error)
 	writeCloser(w io.WriteCloser, c *WriterConfig) (fw io.WriteCloser, err error)
 	// filter must be last filter
 	last() bool

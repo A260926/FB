@@ -59,8 +59,11 @@ func (f *lzmaFilter) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// reader creates a new reader for the LZMA2 filter.
-func (f lzmaFilter) reader(r io.Reader, c *ReaderConfig) (fr io.Reader,
+// reader creates a new reader for the LZMA2 filter. When budget is
+// non-nil the LZMA2 reader shares the surrounding xz reader's ledger,
+// so chunks of every block and every concatenated stream reserve
+// against the same MaxOutputSize and MaxChunks limits.
+func (f lzmaFilter) reader(r io.Reader, c *ReaderConfig, budget *lzma.ChunkBudget) (fr io.Reader,
 	err error) {
 
 	readerConfig := ReaderConfig{}
@@ -86,7 +89,7 @@ func (f lzmaFilter) reader(r io.Reader, c *ReaderConfig) (fr io.Reader,
 	}
 	config.DictCap = int(f.dictCap)
 
-	fr, err = config.NewReader2(r)
+	fr, err = config.NewReader2WithBudget(r, budget)
 	if err != nil {
 		return nil, err
 	}

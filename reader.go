@@ -29,6 +29,27 @@ type ReaderConfig struct {
 	// If a block exceeds the limit, Read returns an *lzma.ErrDictSize.
 	DictCap      int
 	SingleStream bool
+	// MaxOutputSize caps the cumulative number of decoded bytes the
+	// reader may reserve across every LZMA2 chunk of every block,
+	// including blocks of later concatenated streams and streams
+	// separated by padding. Zero means the output dimension is
+	// unlimited. A positive value is inclusive: using the full limit
+	// is allowed. The ledger is shared, so block, stream and padding
+	// boundaries never refresh the allowance. Each legal, non-EOS
+	// LZMA2 chunk reserves its full declared decoded length before
+	// its payload is consumed; a chunk that would exceed the limit is
+	// rejected as a whole and the already decoded prefix is kept.
+	MaxOutputSize uint64
+	// MaxChunks caps the number of legal, non-EOS LZMA2 chunks the
+	// reader may admit across all blocks and streams. Zero means the
+	// chunk dimension is unlimited. A positive value is inclusive:
+	// admitting exactly MaxChunks chunks is allowed. Each non-EOS
+	// chunk counts once, whether compressed or uncompressed and
+	// regardless of dictionary or property resets; the EOS chunk,
+	// stream headers and footers, block headers, Check values, Index
+	// records and padding neither consume chunks nor refresh the
+	// allowance.
+	MaxChunks uint64
 }
 
 func (c *ReaderConfig) fill() {
@@ -53,6 +74,14 @@ type Reader struct {
 
 	xz io.Reader
 	sr *streamReader
+	// budget is the ledger shared by every block and stream of this
+	// reader, including streams reached after padding.
+	budget *lzma.ChunkBudget
+	// err is the terminal error of the reader. A budget rejection is
+	// sticky: later Read calls repeat the same error object without
+	// touching the underlying input or advancing to the next block
+	// or stream.
+	err error
 }
 
 // streamReader decodes a single xz stream
@@ -64,6 +93,7 @@ type streamReader struct {
 	newHash func() hash.Hash
 	h       header
 	index   []record
+	budget  *lzma.ChunkBudget
 }
 
 // NewReader creates a new xz reader using the default parameters.
@@ -76,6 +106,13 @@ func NewReader(xz io.Reader) (r *Reader, err error) {
 // NewReader creates an xz stream reader. The created reader will be
 // able to process multiple streams and padding unless a SingleStream
 // has been set in the reader configuration c.
+//
+// The reader owns an independent resource ledger built from
+// MaxOutputSize and MaxChunks; readers created from the same
+// configuration value keep independent ledgers. The ledger spans all
+// blocks of the first stream and any later, padded streams. The outer
+// stream header is still read and checked before the reader is
+// returned, preserving the historical constructor staging.
 func (c ReaderConfig) NewReader(xz io.Reader) (r *Reader, err error) {
 	c.fill()
 	if err = c.Verify(); err != nil {
@@ -84,8 +121,12 @@ func (c ReaderConfig) NewReader(xz io.Reader) (r *Reader, err error) {
 	r = &Reader{
 		ReaderConfig: c,
 		xz:           xz,
+		budget: &lzma.ChunkBudget{
+			MaxOutputSize: c.MaxOutputSize,
+			MaxChunks:     c.MaxChunks,
+		},
 	}
-	if r.sr, err = c.newStreamReader(xz); err != nil {
+	if r.sr, err = c.newStreamReader(xz, r.budget); err != nil {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
@@ -98,23 +139,32 @@ var errUnexpectedData = errors.New("xz: unexpected data after stream")
 
 // Read reads uncompressed data from the stream.
 func (r *Reader) Read(p []byte) (n int, err error) {
+	if r.err != nil {
+		// A terminal error, in particular a budget rejection, is
+		// sticky: the same error object and zero bytes come back
+		// without consuming more input or skipping to another block
+		// or stream.
+		return 0, r.err
+	}
 	for n < len(p) {
 		if r.sr == nil {
 			if r.SingleStream {
 				data := make([]byte, 1)
 				_, err = io.ReadFull(r.xz, data)
 				if err != io.EOF {
-					return n, errUnexpectedData
+					r.err = errUnexpectedData
+					return n, r.err
 				}
 				return n, io.EOF
 			}
 			for {
-				r.sr, err = r.ReaderConfig.newStreamReader(r.xz)
+				r.sr, err = r.ReaderConfig.newStreamReader(r.xz, r.budget)
 				if err != errPadding {
 					break
 				}
 			}
 			if err != nil {
+				r.err = err
 				return n, err
 			}
 		}
@@ -125,6 +175,7 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 				r.sr = nil
 				continue
 			}
+			r.err = err
 			return n, err
 		}
 	}
@@ -134,8 +185,11 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 var errPadding = errors.New("xz: padding (4 zero bytes) encountered")
 
 // newStreamReader creates a new xz stream reader using the given configuration
-// parameters. NewReader reads and checks the header of the xz stream.
-func (c ReaderConfig) newStreamReader(xz io.Reader) (r *streamReader, err error) {
+// parameters. NewReader reads and checks the header of the xz stream. The
+// shared budget is the ledger used by all LZMA2 chunks inside the stream;
+// it is owned by the top-level Reader so padding and later streams keep
+// the same allowance.
+func (c ReaderConfig) newStreamReader(xz io.Reader, budget *lzma.ChunkBudget) (r *streamReader, err error) {
 	if err = c.Verify(); err != nil {
 		return nil, err
 	}
@@ -157,6 +211,7 @@ func (c ReaderConfig) newStreamReader(xz io.Reader) (r *streamReader, err error)
 		ReaderConfig: c,
 		xz:           xz,
 		index:        make([]record, 0, 4),
+		budget:       budget,
 	}
 	if err = r.h.UnmarshalBinary(data); err != nil {
 		return nil, err
@@ -222,7 +277,7 @@ func (r *streamReader) Read(p []byte) (n int, err error) {
 			}
 			xlog.Debugf("block %v", *bh)
 			r.br, err = r.ReaderConfig.newBlockReader(r.xz, bh,
-				hlen, r.newHash())
+				hlen, r.newHash(), r.budget)
 			if err != nil {
 				return n, err
 			}
@@ -264,9 +319,11 @@ type blockReader struct {
 	r         io.Reader
 }
 
-// newBlockReader creates a new block reader.
+// newBlockReader creates a new block reader. The budget is the shared
+// ledger of the surrounding xz reader; all LZMA2 chunks decoded from
+// this block reserve against it.
 func (c *ReaderConfig) newBlockReader(xz io.Reader, h *blockHeader,
-	hlen int, hash hash.Hash) (br *blockReader, err error) {
+	hlen int, hash hash.Hash, budget *lzma.ChunkBudget) (br *blockReader, err error) {
 
 	br = &blockReader{
 		lxz:       countingReader{r: xz},
@@ -275,7 +332,7 @@ func (c *ReaderConfig) newBlockReader(xz io.Reader, h *blockHeader,
 		hash:      hash,
 	}
 
-	fr, err := c.newFilterReader(&br.lxz, h.filters)
+	fr, err := c.newFilterReader(&br.lxz, h.filters, budget)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +408,7 @@ func (br *blockReader) Read(p []byte) (n int, err error) {
 	return n, io.EOF
 }
 
-func (c *ReaderConfig) newFilterReader(r io.Reader, f []filter) (fr io.Reader,
+func (c *ReaderConfig) newFilterReader(r io.Reader, f []filter, budget *lzma.ChunkBudget) (fr io.Reader,
 	err error) {
 
 	if err = verifyFilters(f); err != nil {
@@ -360,7 +417,7 @@ func (c *ReaderConfig) newFilterReader(r io.Reader, f []filter) (fr io.Reader,
 
 	fr = r
 	for i := len(f) - 1; i >= 0; i-- {
-		fr, err = f[i].reader(fr, c)
+		fr, err = f[i].reader(fr, c, budget)
 		if err != nil {
 			return nil, err
 		}

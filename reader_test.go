@@ -117,7 +117,7 @@ func TestReaderDefaultDictionaryLimit(t *testing.T) {
 func TestFilterReaderDefaultDictionaryLimit(t *testing.T) {
 	for _, cfg := range []*ReaderConfig{nil, {}} {
 		f := lzmaFilter{dictCap: 64 << 20}
-		r, err := f.reader(bytes.NewReader([]byte{0}), cfg)
+		r, err := f.reader(bytes.NewReader([]byte{0}), cfg, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +125,7 @@ func TestFilterReaderDefaultDictionaryLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.dictCap = 192 << 20
-		_, err = f.reader(bytes.NewReader([]byte{0}), cfg)
+		_, err = f.reader(bytes.NewReader([]byte{0}), cfg, nil)
 		var dictErr *lzma.ErrDictSize
 		if !errors.As(err, &dictErr) || dictErr.ConfigDictCap != 128<<20 {
 			t.Fatalf("filter error %v; want default dictionary limit error", err)

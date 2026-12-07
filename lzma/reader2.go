@@ -15,6 +15,23 @@ import (
 // format.
 type Reader2Config struct {
 	DictCap int
+	// MaxOutputSize caps the cumulative number of decoded bytes the
+	// reader may reserve across all chunks of its LZMA2 stream. Zero
+	// means the output dimension is unlimited. A positive value is
+	// inclusive: a chunk is admitted when it uses the limit exactly.
+	// Every legal, non-EOS chunk reserves its full declared decoded
+	// length before any of its payload is consumed, so a chunk that
+	// would exceed the limit is rejected as a whole and the decoded
+	// prefix is kept.
+	MaxOutputSize uint64
+	// MaxChunks caps the number of legal, non-EOS LZMA2 chunks the
+	// reader may admit. Zero means the chunk dimension is unlimited.
+	// A positive value is inclusive: admitting exactly MaxChunks
+	// chunks is allowed. Each non-EOS chunk reserves one slot,
+	// regardless of whether it is compressed or uncompressed and
+	// independent of dictionary or property resets; the EOS chunk and
+	// any outer container framing are not counted.
+	MaxChunks uint64
 }
 
 // fill converts the zero values of the configuration to the default values.
@@ -38,6 +55,12 @@ func (c *Reader2Config) Verify() error {
 // first chunk should have a dictionary reset and the first compressed
 // chunk a properties reset. The chunk sequence may not be terminated by
 // an end-of-stream chunk.
+//
+// Each reader owns an independent resource ledger unless it was created
+// through NewReader2WithBudget to share a container-level ledger. The
+// ledger admits chunks on the streaming read path before their payload
+// is decoded; there is no need to wrap the input in an io.LimitReader
+// or to decompress the whole attachment first.
 type Reader2 struct {
 	r   io.Reader
 	err error
@@ -48,6 +71,7 @@ type Reader2 struct {
 	chunkReader io.Reader
 
 	cstate chunkState
+	budget *ChunkBudget
 }
 
 // NewReader2 creates a reader for an LZMA2 chunk sequence.
@@ -55,12 +79,46 @@ func NewReader2(lzma2 io.Reader) (r *Reader2, err error) {
 	return Reader2Config{}.NewReader2(lzma2)
 }
 
-// NewReader2 creates an LZMA2 reader using the given configuration.
+// NewReader2 creates an LZMA2 reader using the given configuration. The
+// reader gets a private resource ledger initialized from
+// MaxOutputSize and MaxChunks; readers created from the same
+// configuration value keep independent ledgers and do not influence
+// each other.
+//
+// The first chunk header is parsed eagerly to preserve the historical
+// read staging. If that first legal chunk cannot be admitted, the
+// constructor still succeeds and the first Read call returns the
+// *BudgetError without having consumed the chunk payload.
 func (c Reader2Config) NewReader2(lzma2 io.Reader) (r *Reader2, err error) {
+	return c.newReader2(lzma2, &ChunkBudget{
+		MaxOutputSize: c.MaxOutputSize,
+		MaxChunks:     c.MaxChunks,
+	})
+}
+
+// NewReader2WithBudget creates an LZMA2 reader that reserves its chunks
+// against budget instead of a private ledger. Container formats use it
+// to share one ledger across all blocks and concatenated streams. The
+// configuration's own MaxOutputSize and MaxChunks fields are ignored in
+// that case. As with NewReader2, a rejected first chunk is reported by
+// the first Read, not by the constructor.
+func (c Reader2Config) NewReader2WithBudget(lzma2 io.Reader, budget *ChunkBudget) (r *Reader2, err error) {
+	if budget == nil {
+		budget = &ChunkBudget{
+			MaxOutputSize: c.MaxOutputSize,
+			MaxChunks:     c.MaxChunks,
+		}
+	}
+	return c.newReader2(lzma2, budget)
+}
+
+// newReader2 builds the reader and eagerly stages the first chunk. The
+// ledger is always non-nil.
+func (c Reader2Config) newReader2(lzma2 io.Reader, budget *ChunkBudget) (r *Reader2, err error) {
 	if err = c.Verify(); err != nil {
 		return nil, err
 	}
-	r = &Reader2{r: lzma2, cstate: start}
+	r = &Reader2{r: lzma2, cstate: start, budget: budget}
 	r.dict, err = newDecoderDict(c.DictCap)
 	if err != nil {
 		return nil, err
@@ -92,7 +150,18 @@ func (r *Reader2) startChunk() error {
 		return err
 	}
 	if r.cstate == stop {
+		// The EOS chunk and the stream end neither consume budget
+		// nor refresh any allowance.
 		return io.EOF
+	}
+	// The header and the chunk-state transition are legal now. Admit
+	// the whole chunk against both budget dimensions before touching
+	// its payload, creating a payload-consuming decoder or emitting
+	// any of its bytes. A failed reservation leaves the ledger
+	// untouched and the underlying input positioned after the header.
+	declared := uint64(header.uncompressed) + 1
+	if err = r.budget.reserve(declared); err != nil {
+		return err
 	}
 	if header.ctype == cUD || header.ctype == cLRND {
 		r.dict.Reset()
