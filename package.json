@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"test":"node --import ./support/runtime.mjs --test test/*.test.mjs"},"engines":{"node":">=24"}}

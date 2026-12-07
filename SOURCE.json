@@ -1,0 +1,19 @@
+{
+  "repo": "https://github.com/TanStack/query",
+  "commit": "e7916a9e2eb695531fe3aa7bc9983e3bc734889a",
+  "license": "MIT",
+  "unchanged_source": "packages/query-core/src/*.ts",
+  "upstream_tests": {
+    "upstream-tests/infiniteQueryBehavior.test.tsx": "packages/query-core/src/__tests__/infiniteQueryBehavior.test.tsx",
+    "upstream-tests/infiniteQueryObserver.test.tsx": "packages/query-core/src/__tests__/infiniteQueryObserver.test.tsx",
+    "upstream-tests/query.test.tsx": "packages/query-core/src/__tests__/query.test.tsx"
+  },
+  "compiler": {
+    "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+    "archive_sha256": "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3",
+    "license": "Apache-2.0",
+    "distribution_package": "vendor/typescript/package.json",
+    "compiler_sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+  },
+  "support": "package.json, README.md, SOURCE.json, support/runtime.mjs and test/baseline.test.mjs are offline execution support, not feature implementation"
+}
