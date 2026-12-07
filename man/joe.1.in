@@ -5792,6 +5792,29 @@ Split window into two
 
 .
 .IP "\(bu" 4
+diffpair
+.
+.br
+Pair this window with the next ordinary edit window showing a different
+buffer: common whole lines share the same screen row in both windows and
+lines missing on one side appear as blank virtual rows.  The alignment is a
+longest common subsequence compared byte for byte.  Fails for hex windows,
+two views of the same buffer, or when no suitable window exists.
+.
+.br
+
+.
+.IP "\(bu" 4
+diffunpair
+.
+.br
+End a diff window pair.  The surviving window returns to a normal view with
+its top on the nearest real line after the old shared top.
+.
+.br
+
+.
+.IP "\(bu" 4
 tw0
 .
 .br

@@ -583,6 +583,25 @@ mode,"syntax_debug",rtn,"3",rtn,retype	% % Syntax debug: full (3)
  \|\bEsc D\b   Dump   \|\bEsc Y\b Paste      \|\b^KZ\b Suspend  \bEsc !\b Append \|      \|             \| 
 }
 
+{DiffPair
+ \|\uDIFF WINDOW PAIRS\u                                                  \| 
+ \|                                                                              \| 
+ \|\bdiffpair\b (^K 1)  Pair this window with the next ordinary edit window     \| 
+ \|   showing a different buffer.  Common lines share the same screen row in     \| 
+ \|   both windows; lines missing on one side show as blank virtual rows and     \| 
+ \|   are never inserted into the buffer.  Tabs, spaces and UTF-8 bytes are       \| 
+ \|   compared exactly using a longest common subsequence of whole lines.        \| 
+ \|                                                                              \| 
+ \|\bdiffunpair\b (^K 2) End the pair: each window returns to its own normal     \| 
+ \|   view.  Closing either window also ends the pair; other windows are          \| 
+ \|   unaffected.  Hex windows and two views of the same buffer are refused.      \| 
+ \|                                                                              \| 
+ \| Each window keeps its own real cursor, selection and horizontal scroll.       \| 
+ \| Up/Down move by real lines (crossing placeholders); PgUp/PgDn and the         \| 
+ \| single-line scroll keys move the shared aligned top in both windows.          \| 
+ \| Edits and native undo/redo rebuild the alignment automatically.               \| 
+}
+
 {Programs
  \|\uCOMMANDS\u            \|\uCOMPILING\u                  \|\uQUICK\u                       \| 
  \|\bEsc X\b Command prompt\|\bEsc C\b Save modified compile\|\b^G\b  Find word under cursor  \| 
@@ -1161,6 +1180,8 @@ delch		^D
 deleol		^J		Delete to end of line
 dellin		^Y		Delete entire line
 delw		^W		Delete word to right
+diffpair	^K 1		Align with next window (diff pair)
+diffunpair	^K 2		End aligned diff window pair
 dnarw		.kd		Go down
 dnarw		^N
 dnarw		^[ O B

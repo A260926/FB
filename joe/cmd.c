@@ -71,6 +71,8 @@ const CMD cmds[] = {
 	{"deleol", TYPETW + TYPEPW + EKILL + EMOD, udelel, NULL, 1, "delbol"},
 	{"dellin", TYPETW + TYPEPW + EFIXXCOL + EKILL + EMOD, udelln, NULL, 1, NULL},
 	{"delw", TYPETW + TYPEPW + EFIXXCOL + ECHKXCOL + EKILL + EMOD, u_word_delete, NULL, 1, "backw"},
+	{"diffpair", TYPETW, udiffpair, NULL, 0, NULL},
+	{"diffunpair", TYPETW, udiffunpair, NULL, 0, NULL},
 	{"dnarw", TYPETW + TYPEPW + EMOVE, udnarw, NULL, 1, "uparw"},
 	{"dnarwmenu", TYPEMENU, umdnarw, NULL, 1, "uparwmenu"},
 	{"dnslide", TYPETW + TYPEPW + TYPEMENU + TYPEQW + EMOVE, udnslide, NULL, 1, "upslide"},
@@ -418,6 +420,11 @@ int execmd(const CMD *cmd, int k)
 	/* Complete selection for block commands */
 	if ((cmd->flag & EBLOCK) && nowmarking)
 		utoggle_marking(maint->curwin, 0);
+
+	/* A cursor movement in a diff-paired window makes it the window that
+	 * drives the shared aligned top (a plain focus switch does not). */
+	if ((maint->curwin->watom->what & (TYPETW | TYPEPW)) && (cmd->flag & (EMOVE | EPOS)))
+		diffpair_activate(bw);
 
 	/* We are about to modify the file */
 	if ((maint->curwin->watom->what & TYPETW) && (cmd->flag & EMOD)) {

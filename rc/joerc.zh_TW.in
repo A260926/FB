@@ -1099,6 +1099,8 @@ delch		^D
 deleol		^J		Delete to end of line
 dellin		^Y		Delete entire line
 delw		^W		Delete word to right
+diffpair	^K 1		Align with next window (diff pair)
+diffunpair	^K 2		End aligned diff window pair
 dnarw		.kd		Go down
 dnarw		^N
 dnarw		^[ O B

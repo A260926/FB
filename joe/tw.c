@@ -585,6 +585,9 @@ static void disptw(W *w, int flg)
 	if (bw->o.hex) {
 		w->cury = TO_DIFF_OK((bw->cursor->byte-bw->top->byte)/16 + bw->y - w->y);
 		w->curx = TO_DIFF_OK((bw->cursor->byte-bw->top->byte)%16 + 60 - bw->offset);
+	} else if (bwdiffpaired(bw)) {
+		w->cury = TO_DIFF_OK(bwdiff_cursor_row(bw) + bw->y - w->y);
+		w->curx = TO_DIFF_OK(bw->cursor->xcol - bw->offset + bw->lincols);
 	} else {
 		w->cury = TO_DIFF_OK(bw->cursor->line - bw->top->line + bw->y - w->y);
 		w->curx = TO_DIFF_OK(bw->cursor->xcol - bw->offset + bw->lincols);

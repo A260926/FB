@@ -7,7 +7,7 @@ bash task_support/build.sh
 if [[ $mode == target ]]; then
   rm -f .task-build/target
 cc -std=gnu2x -Ijoe -I. task_support/driver.c tests/task_diffpair.c .task-build/production.a -lm -o .task-build/target
-  output_log=$(mktemp)
+  output_log=$(mktemp -p "${TMPDIR:-/tmp}")
   trap 'rm -f "$output_log"' EXIT
   set +e
   .task-build/target >"$output_log" 2>&1

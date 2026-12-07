@@ -1353,6 +1353,15 @@ int upgup(W *w, int k)
 	}
 	bw = (BW *) bw->parent->main->object;
 
+	if (bwdiffpaired(bw)) {
+		/* Paging advances the common top by aligned visual rows; the real
+		 * cursors are not moved. */
+		ptrdiff_t amnt = pgamnt < 0 ? bw->h / 2 + bw->h % 2
+		                            : (pgamnt < bw->h ? bw->h - pgamnt : 1);
+		diffpair_scroll(bw, -amnt);
+		return 0;
+	}
+
 	if (bw->o.hex ? bw->cursor->byte < 16 : !bw->cursor->line)
 		return -1;
 	if (pgamnt < 0)
@@ -1380,6 +1389,14 @@ int upgdn(W *w, int k)
 		}
 	}
 	bw = (BW *)bw->parent->main->object;
+
+	if (bwdiffpaired(bw)) {
+		ptrdiff_t amnt = pgamnt < 0 ? bw->h / 2 + bw->h % 2
+		                            : (pgamnt < bw->h ? bw->h - pgamnt : 1);
+		diffpair_scroll(bw, amnt);
+		return 0;
+	}
+
 	if (bw->o.hex ? bw->cursor->byte/16 == bw->b->eof->byte/16 : bw->cursor->line == bw->b->eof->line)
 		return -1;
 	if (pgamnt < 0)
@@ -1397,6 +1414,11 @@ int uupslide(W *w, int k)
 {
 	BW *bw;
 	WIND_BW(bw, w);
+	if (bwdiffpaired(bw)) {
+		/* One aligned visual row; a side may start on a virtual blank. */
+		diffpair_scroll(bw, -1);
+		return 0;
+	}
 	if (bw->o.hex ? bw->top->byte/16 : bw->top->line) {
 		if (bw->o.hex ? bw->top->byte/16 + bw->h -1 != bw->cursor->byte/16 : bw->top->line + bw->h - 1 != bw->cursor->line)
 			udnarw(w, 0);
@@ -1411,6 +1433,11 @@ int udnslide(W *w, int k)
 {
 	BW *bw;
 	WIND_BW(bw, w);
+	if (bwdiffpaired(bw)) {
+		/* One aligned visual row; a side may start on a virtual blank. */
+		diffpair_scroll(bw, 1);
+		return 0;
+	}
 	if (bw->o.hex ? bw->top->line/16 + bw->h <= bw->top->b->eof->byte/16 : bw->top->line + bw->h <= bw->top->b->eof->line) {
 		if (bw->o.hex ? bw->top->byte/16 != bw->cursor->byte/16 : bw->top->line != bw->cursor->line)
 			uuparw(w, 0);

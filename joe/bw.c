@@ -129,40 +129,50 @@ void bwfllwt(W *thew)
 	BW *w = (BW *)thew->object;
 	P *newtop;
 
-	if (!pisbol(w->top)) {
-		p_goto_bol(w->top);
-	}
-
-	if (w->cursor->line < w->top->line) {
-		newtop = pdup(w->cursor, "bwfllwt");
-		p_goto_bol(newtop);
-		if (opt_mid) {
-			if (newtop->line >= w->h / 2)
-				pline(newtop, newtop->line - w->h / 2);
-			else
-				pset(newtop, newtop->b->bof);
-		}
-		if (w->top->line - newtop->line < w->h)
-			nscrldn(w->t->t, w->y, w->y + w->h, (int) (w->top->line - newtop->line));
-		else {
-			msetI(w->t->t->updtab + w->y, 1, w->h);
-		}
-		pset(w->top, newtop);
-		prm(newtop);
-	} else if (w->cursor->line >= w->top->line + w->h) {
-		/* newtop = pdup(w->top); */
-		/* getto() creates newtop */
-		if (opt_mid)
-			newtop = getto(NULL, w->cursor, w->top, w->cursor->line - w->h / 2);
+	if (bwdiffpaired(w)) {
+		/* In a diff pair the common top is an aligned visual row and is
+		 * shared with the other window.  Only the active window drives
+		 * it; the inactive window just follows the new common top. */
+		if (maint && maint->curwin == thew)
+			diffpair_follow(w);
 		else
-			newtop = getto(NULL, w->cursor, w->top, w->cursor->line - (w->h - 1));
-		if (newtop->line - w->top->line < w->h)
-			nscrlup(w->t->t, w->y, w->y + w->h, (int) (newtop->line - w->top->line));
-		else {
-			msetI(w->t->t->updtab + w->y, 1, w->h);
+			diffpair_refresh(bwdiffpair(w));
+	} else {
+		if (!pisbol(w->top)) {
+			p_goto_bol(w->top);
 		}
-		pset(w->top, newtop);
-		prm(newtop);
+
+		if (w->cursor->line < w->top->line) {
+			newtop = pdup(w->cursor, "bwfllwt");
+			p_goto_bol(newtop);
+			if (opt_mid) {
+				if (newtop->line >= w->h / 2)
+					pline(newtop, newtop->line - w->h / 2);
+				else
+					pset(newtop, newtop->b->bof);
+			}
+			if (w->top->line - newtop->line < w->h)
+				nscrldn(w->t->t, w->y, w->y + w->h, (int) (w->top->line - newtop->line));
+			else {
+				msetI(w->t->t->updtab + w->y, 1, w->h);
+			}
+			pset(w->top, newtop);
+			prm(newtop);
+		} else if (w->cursor->line >= w->top->line + w->h) {
+			/* newtop = pdup(w->top); */
+			/* getto() creates newtop */
+			if (opt_mid)
+				newtop = getto(NULL, w->cursor, w->top, w->cursor->line - w->h / 2);
+			else
+				newtop = getto(NULL, w->cursor, w->top, w->cursor->line - (w->h - 1));
+			if (newtop->line - w->top->line < w->h)
+				nscrlup(w->t->t, w->y, w->y + w->h, (int) (newtop->line - w->top->line));
+			else {
+				msetI(w->t->t->updtab + w->y, 1, w->h);
+			}
+			pset(w->top, newtop);
+			prm(newtop);
+		}
 	}
 
 /* Adjust column */
@@ -255,6 +265,11 @@ static HIGHLIGHT_STATE get_highlight_state(BW *w, P *p, off_t line)
 
 void bwins(BW *w, off_t l, off_t n, int flg)
 {
+	/* A paired window's text changed: realign before the next draw or
+	 * navigation (this also covers native undo/redo, which edits through
+	 * binsm/bdel). */
+	diffpair_notify(w->b);
+
 	/* If highlighting is enabled... */
 	if (w->o.highlight && w->o.syntax) {
 		/* Invalidate cache */
@@ -290,6 +305,11 @@ void bwins(BW *w, off_t l, off_t n, int flg)
 
 void bwdel(BW *w, off_t l, off_t n, int flg)
 {
+	/* A paired window's text changed: realign before the next draw or
+	 * navigation (this also covers native undo/redo, which edits through
+	 * binsm/bdel). */
+	diffpair_notify(w->b);
+
 	/* If highlighting is enabled... */
 	if (w->o.highlight && w->o.syntax) {
 		/* lattr_cut(w->db, l + 1); */
@@ -462,7 +482,7 @@ static int lgen(SCRN *t, ptrdiff_t y, int (*screen)[COMPOSE], int *attr, ptrdiff
 	struct state_debug_data old_atr_state = {};
         P *tmp;
         int idx=0;
-        int defatr = (bw->o.hiline && bw->cursor->line == y - bw->y + bw->top->line) ? (bg_text & curlinmask) | bg_curlin : bg_text;
+        int defatr = (bw->o.hiline && bw->cursor->line == p->line) ? (bg_text & curlinmask) | bg_curlin : bg_text;
         int atr = BG_COLOR(defatr);
         int ca = 0;		/* Additional attributes for current character */
         int cm = -1;		/* Attribute mask for current character */
@@ -839,20 +859,22 @@ static void gennum(BW *w, int (*screen)[COMPOSE], int *attr, SCRN *t, ptrdiff_t 
 {
 	char buf[24];
 	ptrdiff_t z, x;
-	off_t lin = w->top->line + y - w->y;
+	off_t lin = bwdiffpaired(w) ? bwdiff_screen_line(w, y - w->y)
+	                            : w->top->line + y - w->y;
 
-	if (lin <= w->b->eof->line)
+	if (lin >= 0 && lin <= w->b->eof->line)
 #ifdef HAVE_LONG_LONG
-		joe_snprintf_1(buf, SIZEOF(buf), " %21lld ", (long long)(w->top->line + y - w->y + 1));
+		joe_snprintf_1(buf, SIZEOF(buf), " %21lld ", (long long)(lin + 1));
 #else
-		joe_snprintf_1(buf, SIZEOF(buf), " %21ld ", (long)(w->top->line + y - w->y + 1));
+		joe_snprintf_1(buf, SIZEOF(buf), " %21ld ", (long)(lin + 1));
 #endif
 	else {
+		/* Virtual blank rows (and rows past end of file) have no line number */
 		for (x = 0; x != SIZEOF(buf) - 1; ++x)
 			buf[x] = ' ';
 		buf[x] = 0;
 	}
-	int atr = (w->o.hiline && lin == w->cursor->line) ? bg_curlinum : bg_linum;
+	int atr = (w->o.hiline && lin >= 0 && lin == w->cursor->line) ? bg_curlinum : bg_linum;
 	for (z = SIZEOF(buf) - w->lincols - 1, x = 0; buf[z]; ++z, ++x) {
 		outatr(w->b->o.charmap, t, screen + x, attr + x, x, y, buf[z], BG_COLOR(atr));
 		comp[x] = buf[z];
@@ -977,6 +999,53 @@ void bwgenh(BW *w)
 	prm(q);
 }
 
+/* Generate a paired window: each screen row follows the aligned visual row.
+ * Virtual blank rows are drawn as empty space and never touch the buffer. */
+static void bwgen_paired(BW *w, int linums, int linchg, off_t from, off_t to, int dosquare, off_t fromline, off_t toline)
+{
+	int (*screen)[COMPOSE];
+	int *attr;
+	P *p = NULL;
+	ptrdiff_t bot = w->h + w->y;
+	ptrdiff_t y;
+	SCRN *t = w->t->t;
+
+	for (y = w->y; y != bot; ++y) {
+		off_t line;
+		ptrdiff_t screen_row = y - w->y;
+
+		if (ifhave)
+			break;
+		attr = t->attr + y * w->t->w;
+		screen = t->scrn + y * w->t->w;
+		if (linums)
+			gennum(w, screen, attr, t, y, t->compose);
+		if (!(linchg || t->updtab[y]))
+			continue;
+		line = bwdiff_screen_line(w, screen_row);
+		if (line < 0 || line > w->b->eof->line) {
+			/* Virtual blank (or a row beyond the last aligned row): blank
+			 * the text area and never touch the buffer. */
+			eraeol(t, w->x, y, BG_COLOR(bg_text));
+			t->updtab[y] = 1;
+			continue;
+		}
+		if (!p)
+			p = pdup(w->b->bof, "bwgen_paired");
+		pline(p, line);
+		p_goto_bol(p);
+		if (dosquare)
+			if (line >= fromline && line <= toline)
+				t->updtab[y] = lgen(t, y, screen, attr, w->x, w->x + w->w, p, w->offset, from, to, get_highlight_state(w, p, line), w);
+			else
+				t->updtab[y] = lgen(t, y, screen, attr, w->x, w->x + w->w, p, w->offset, 0L, 0L, get_highlight_state(w, p, line), w);
+		else
+			t->updtab[y] = lgen(t, y, screen, attr, w->x, w->x + w->w, p, w->offset, from, to, get_highlight_state(w, p, line), w);
+	}
+	if (p)
+		prm(p);
+}
+
 void bwgen(BW *w, int linums, int linchg)
 {
 	int (*screen)[COMPOSE];
@@ -1029,6 +1098,12 @@ void bwgen(BW *w, int linums, int linchg)
 
 	if (marking && w == (BW *)maint->curwin->object)
 		msetI(t->updtab + w->y, 1, w->h);
+
+	if (bwdiffpaired(w)) {
+		diffpair_refresh(bwdiffpair(w));
+		bwgen_paired(w, linums, linchg, from, to, dosquare, fromline, toline);
+		return;
+	}
 
 	q = pdup(w->cursor, "bwgen");
 
@@ -1109,6 +1184,8 @@ void bwresz(BW *w, ptrdiff_t wi, ptrdiff_t he)
 	}
 	w->w = wi;
 	w->h = he;
+	if (bwdiffpaired(w))
+		diffpair_resize(bwdiffpair(w));
 	if (w->b->vt && w->b->pid && w == vtmaster(w->parent->t, w->b)) {
 		vt_resize(w->b->vt, w->top, he, wi);
 		ttstsz(w->b->out, wi, he);
@@ -1280,6 +1357,10 @@ BW *vtmaster(Screen *t, B *b)
 
 void bwrm(BW *w)
 {
+	/* Detach any diff pair first so the surviving window falls back to a
+	 * normal view and no dangling pair remains. */
+	if (bwdiffpaired(w))
+		diffpair_drop(w);
 	if (w->b == errbuf && w->b->count == 1) {
 		/* Do not lose message buffer */
 		orphit(w);

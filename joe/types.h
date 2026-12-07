@@ -346,6 +346,7 @@ struct highlight_state {
 #include "b.h"
 #include "blocks.h"
 #include "bw.h"
+#include "diffpair.h"
 #include "cmd.h"
 #include "hash.h"
 #include "help.h"
