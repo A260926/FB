@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>锁页修订客户端 · Locked Page Script Editor</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">🔒</span>
+      <div>
+        <h1>锁页修订客户端</h1>
+        <p class="brand-sub">基准页号锁定 · 溢出只进本窗 1A / 1B 续页 · 删空基准页保留 OMITTED</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="revision-badge" class="badge badge-rev">修订 #–</span>
+      <span id="dirty-badge" class="badge badge-clean">已与服务端一致</span>
+      <button id="btn-undo" class="btn" type="button" title="撤销 (Ctrl/⌘+Z)">↶ 撤销</button>
+      <button id="btn-redo" class="btn" type="button" title="重做 (Ctrl/⌘+Shift+Z)">↷ 重做</button>
+      <button id="btn-compare" class="btn" type="button">⇄ 对比未保存稿</button>
+      <button id="btn-reopen" class="btn" type="button">↻ 重新打开</button>
+      <button id="btn-print" class="btn btn-primary" type="button">🖨 打印 / 分页 HTML</button>
+      <button id="btn-save" class="btn btn-primary" type="button">💾 保存到服务</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 左：按锁定基准窗口编辑 -->
+    <section class="editor-pane" aria-label="基准窗口编辑器">
+      <div class="pane-head">
+        <h2>① 基准窗口编辑</h2>
+        <div class="settings-row">
+          <label class="setting">行宽 columns
+            <input id="inp-columns" type="number" min="16" max="40" step="1" inputmode="numeric">
+          </label>
+          <label class="setting">页行数 pageRows
+            <input id="inp-pagerows" type="number" min="5" max="20" step="1" inputmode="numeric">
+          </label>
+        </div>
+      </div>
+
+      <nav id="window-tabs" class="window-tabs" aria-label="锁定基准窗口"></nav>
+
+      <div class="editor-scroll">
+        <div id="error-panel" class="error-panel" hidden></div>
+        <div id="window-editor" class="window-editor"></div>
+        <div class="add-row">
+          <button id="btn-add-action" class="btn" type="button">＋ 新增动作段</button>
+          <button id="btn-add-dialogue" class="btn" type="button">＋ 新增人物台词</button>
+        </div>
+        <p class="hint">
+          每个 window 是已锁定的基准页窗口，只能在窗内增删段落、修改人物与台词；
+          动作段可用「逐行拆分」按 LF 逻辑行拆成多段。点右侧纸张任意一行可定位到本窗对应段落。
+        </p>
+      </div>
+    </section>
+
+    <!-- 右：同一份布局对象渲染的逐页纸张 -->
+    <section class="preview-pane" aria-label="逐页纸张预览">
+      <div class="pane-head preview-head">
+        <h2>② 逐页纸张（预览即打印行序）</h2>
+        <div id="layout-summary" class="layout-summary"></div>
+      </div>
+      <div id="preview-scroll" class="preview-scroll">
+        <div id="papers" class="papers"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 对比弹窗 -->
+  <div id="compare-modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="compare-title">
+      <div class="modal-head">
+        <h2 id="compare-title">未保存稿 vs 当前已保存稿</h2>
+        <button id="btn-compare-close" class="btn btn-ghost" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div id="compare-body" class="modal-body"></div>
+      <div class="modal-foot">
+        <button id="btn-compare-save" class="btn btn-primary" type="button">保存当前未保存稿</button>
+        <button id="btn-compare-close-2" class="btn" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <iframe id="print-frame" title="打印输出" class="print-frame" aria-hidden="true"></iframe>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
