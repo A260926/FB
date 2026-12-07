@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Sinuous existing component path</title>
+<button id="next">发布下个值</button><button id="remove">移除左侧</button><main></main>
+<script type="module">
+import {h,o} from '../src/index.js';import {root} from '../src/observable.js';import {map} from '../src/map.js';
+const tick=o(0),panels=o([{id:'left'},{id:'right'}]);
+root(()=>document.querySelector('main').append(map(panels,p=>h('p',()=>p.id+':'+tick()))));
+document.querySelector('#next').onclick=()=>tick(tick()+1);
+document.querySelector('#remove').onclick=()=>panels(panels().filter(p=>p.id!=='left'));
+</script>

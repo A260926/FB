@@ -1,0 +1,1 @@
+{"initialPanels":[{"id":"left","channel":"weather"},{"id":"right","channel":"weather"}],"publications":[{"channel":"weather","value":"晴"},{"channel":"weather","value":"雨"},{"channel":"traffic","value":"畅通"}],"actions":["rerun-left","switch-right-to-traffic","remove-left","remove-right","late-weather-publication"]}

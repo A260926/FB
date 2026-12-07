@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Sinuous browser checks</title>
+<div id="mount"></div><pre id="result" data-status="running">running</pre>
+<script type="module">
+const out=document.querySelector('#result');
+try {
+ const name=new URL(location.href).searchParams.get('mode')==='baseline'?'baseline.browser.mjs':'workbench.browser.mjs';
+ const suite=await import('../test/'+name);
+ const markers=await suite.run(document.querySelector('#mount'));
+ if(!Array.isArray(markers)||!markers.length) throw new Error('No assertion markers returned');
+ out.textContent=markers.join('\n');out.dataset.status='pass';
+} catch(e) {out.textContent=e.stack||String(e);out.dataset.status='fail';}
+</script>

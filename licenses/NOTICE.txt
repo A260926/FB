@@ -1,0 +1,4 @@
+Sinuous upstream package.json declares MIT; no upstream standalone LICENSE file exists at this commit.
+src/h.js: Adapted from Hyper DOM Expressions, MIT, Ryan Carniato.
+src/map.js: Adapted from Stage0, MIT, Pavel Martynov; DOM Expressions, MIT, Ryan Carniato.
+src/htm.js retains Google Inc. Apache-2.0 notice.
