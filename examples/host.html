@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeskDocs 宿主协调器</title>
+<style>
+  body{font:15px/1.5 system-ui,-apple-system,"PingFang SC",sans-serif;margin:1.5em;color:#1c2330}
+  h1{font-size:1.3em;margin:0 0 .2em}
+  h2{font-size:1.05em;margin:1.4em 0 .5em}
+  .muted{color:#667085;font-size:.9em}
+  .bar{display:flex;gap:.5em;flex-wrap:wrap;align-items:center;margin:.6em 0}
+  input[type=text],input{padding:.45em .6em;border:1px solid #c4cad6;border-radius:6px;font:inherit}
+  #link{width:34em;max-width:70vw}
+  button{padding:.45em .9em;border:1px solid #2f6fed;background:#2f6fed;color:#fff;border-radius:6px;font:inherit;cursor:pointer}
+  button.secondary{background:#fff;color:#2f6fed}
+  button.danger{background:#d92d20;border-color:#d92d20}
+  button:disabled{opacity:.45;cursor:default}
+  table{border-collapse:collapse;width:100%;max-width:980px;background:#fff}
+  th,td{border:1px solid #e2e6ee;padding:.35em .6em;text-align:left;font-size:.92em;vertical-align:top}
+  th{background:#f4f6fb}
+  code{background:#f4f6fb;padding:.1em .35em;border-radius:4px}
+  .tag{display:inline-block;padding:.05em .5em;border-radius:999px;font-size:.85em}
+  .tag.opened{background:#e7f6ec;color:#177245}
+  .tag.canceled{background:#fdecea;color:#b42318}
+  .tag.failed{background:#fdecea;color:#b42318}
+  .tag.queued{background:#fff4e0;color:#b54708}
+  .tag.loading,.tag.publishing{background:#e8f0fe;color:#1d4ed8}
+  #log{background:#101828;color:#d7e0f0;padding:.8em;border-radius:8px;height:220px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;max-width:980px}
+  a{color:#2f6fed}
+</style>
+</head>
+<body>
+<h1>DeskDocs 固定宿主协调器 <span class="muted">host / dispatcher</span></h1>
+<p class="muted">本页是这一轮打开期间唯一的协调宿主：所有 <code>deskdoc://</code> 链接都在这里统一调度，按「已打开目标文档 → 聚焦窗口 → id 升序」选择接收窗口，忙窗口排队，取消与关窗转派都在此可见。请先保持本页打开，再打开下面的 Alpha/Beta 窗口。</p>
+
+<div class="bar">
+  <button class="secondary" data-open="/?workspace=alpha&amp;id=alpha-1">打开 Alpha-1</button>
+  <button class="secondary" data-open="/?workspace=alpha&amp;id=alpha-2">打开 Alpha-2</button>
+  <button class="secondary" data-open="/?workspace=alpha&amp;id=alpha-slow&amp;slow=1">打开慢速 Alpha（取消/转派演示）</button>
+  <button class="secondary" data-open="/?workspace=beta&amp;id=beta-1">打开 Beta-1</button>
+  <a href="/examples/index.html" target="_blank">窗口页说明</a>
+</div>
+
+<h2>提交链接（host 入口 <code>dispatcher.submit</code>）</h2>
+<div class="bar">
+  <input id="link" value="deskdoc://open/alpha/intro?anchor=start" spellcheck="false">
+  <button id="submit">提交</button>
+  <button id="cancel-first" class="danger">取消最早未完成请求</button>
+  <span class="muted" id="host-id"></span>
+</div>
+
+<h2>已登记窗口</h2>
+<table id="windows-table">
+  <thead><tr><th>id</th><th>workspace</th><th>focused</th><th>当前文档</th><th>未结束任务</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>请求（<code>snapshot().requests</code>）</h2>
+<table id="requests-table">
+  <thead><tr><th>requestId</th><th>status</th><th>owner</th><th>attempt</th><th>链接</th><th>操作</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>事件日志</h2>
+<pre id="log"></pre>
+
+<script src="/vendor/sysend.js"></script>
+<script type="module" src="/examples/host.mjs"></script>
+</body>
+</html>

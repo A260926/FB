@@ -1,5 +1,55 @@
-<!doctype html><meta charset="utf-8"><title>DeskDocs windows</title>
-<style>body{font:16px system-ui;margin:2em}input{width:32em}textarea{width:90%;height:10em}</style>
-<p id="identity"></p><input id="link" value="deskdoc://open/alpha/intro?anchor=start"><button id="open">Open link</button>
-<p>另开同源页面：<a href="/?workspace=alpha" target="_blank">Alpha</a> · <a href="/?workspace=beta" target="_blank">Beta</a></p><main id="content"></main><pre id="status"></pre>
-<script src="/vendor/sysend.js"></script><script type="module" src="/examples/browser.mjs"></script>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeskDocs 窗口</title>
+<style>
+  body{font:16px system-ui,-apple-system,"PingFang SC",sans-serif;margin:2em;color:#1c2330}
+  code{background:#f4f6fb;padding:.1em .35em;border-radius:4px}
+  .bar{display:flex;gap:.6em;flex-wrap:wrap;align-items:center;margin:.8em 0}
+  input[type=text],input{padding:.45em .6em;border:1px solid #c4cad6;border-radius:6px;font:inherit}
+  #link{width:32em;max-width:68vw}
+  button{padding:.45em .9em;border:1px solid #2f6fed;background:#2f6fed;color:#fff;border-radius:6px;font:inherit;cursor:pointer}
+  button.secondary{background:#fff;color:#2f6fed}
+  .role-links a{margin-right:1em;white-space:nowrap}
+  #identity{font-weight:600;margin-bottom:.2em}
+  #focus-state{font-size:.9em;color:#667085}
+  #anchor-line{font-size:.95em;color:#1d4ed8;min-height:1.4em}
+  textarea{width:90%;height:10em;font:inherit;padding:.6em;border:1px solid #c4cad6;border-radius:6px}
+  #status{background:#f7f8fb;border:1px solid #e2e6ee;border-radius:8px;padding:.8em;max-width:900px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+  .hint{color:#667085;font-size:.9em;max-width:900px}
+  .slow-badge{background:#fff4e0;color:#b54708;border-radius:999px;padding:.05em .6em;font-size:.85em;margin-left:.5em}
+</style>
+</head>
+<body>
+<p id="identity"></p>
+<p id="focus-state"></p>
+
+<p class="role-links">
+  <a href="/examples/host.html" target="_blank">🖥 打开宿主协调器（先开它）</a>
+  <a href="/?workspace=alpha&amp;id=alpha-1" target="_blank">Alpha-1</a>
+  <a href="/?workspace=alpha&amp;id=alpha-2" target="_blank">Alpha-2</a>
+  <a href="/?workspace=alpha&amp;id=alpha-slow&amp;slow=1" target="_blank">慢速 Alpha（取消/转派）</a>
+  <a href="/?workspace=beta&amp;id=beta-1" target="_blank">Beta-1</a>
+</p>
+
+<div class="bar">
+  <input id="link" value="deskdoc://open/alpha/intro?anchor=start" spellcheck="false">
+  <button id="open">Open link（本窗口入口 submit）</button>
+  <button id="focus-toggle" class="secondary">切换聚焦标记</button>
+</div>
+<p class="hint">
+  本页是接收窗口角色：启动后自动向宿主登记 <code>id / workspace / focused=false / current</code>，并等待登记确认。
+  链接由宿主统一选择接收者；只有被选中的窗口会在「装载完成 → 宿主允许发布」后更新视图、渲染并按 <code>focus({anchor})</code> 聚焦。
+  带 <code>slow=1</code> 的窗口装载延迟 2.5 秒，可在宿主页取消请求，或直接关闭该窗口观察转派。
+</p>
+<p id="anchor-line"></p>
+<main id="content"></main>
+<h3>window.snapshot()</h3>
+<pre id="status"></pre>
+
+<script src="/vendor/sysend.js"></script>
+<script type="module" src="/examples/browser.mjs"></script>
+</body>
+</html>
