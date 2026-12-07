@@ -25,6 +25,13 @@ export {
   setPath
 } from './deep-map/index.js'
 export { effect } from './effect/index.js'
+export {
+  effectLatest,
+  EffectLatestCleanup,
+  EffectLatestContext,
+  EffectLatestController,
+  EffectLatestErrorDetail
+} from './effect-latest/index.js'
 export { keepMount } from './keep-mount/index.js'
 export {
   onMount,
