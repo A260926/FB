@@ -1,0 +1,4 @@
+{
+ "fields":[{"id":"approval","label":"Review (decision) \\ literal endobj xref","values":["Accept","Reject"]},{"id":"delivery","label":"Delivery format","values":["Email","Paper"]}],
+ "widgets":[{"id":"accept-front","fieldId":"approval","value":"Accept","page":1,"rect":[40,95,14,14]},{"id":"reject-front","fieldId":"approval","value":"Reject","page":1,"rect":[40,135,14,14]},{"id":"accept-back","fieldId":"approval","value":"Accept","page":2,"rect":[40,95,20,20]},{"id":"email","fieldId":"delivery","value":"Email","page":2,"rect":[40,150,14,14]},{"id":"paper","fieldId":"delivery","value":"Paper","page":2,"rect":[40,190,14,14]}]
+}

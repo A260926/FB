@@ -1,0 +1,1 @@
+{"name":"review-form-service","private":true,"type":"module","scripts":{"baseline":"node tools/baseline.mjs","start":"node app/server.mjs","verify":"node tools/verify.mjs"}}

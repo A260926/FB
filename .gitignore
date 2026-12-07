@@ -1,0 +1,4 @@
+
+# Fixed application runtime must be included in the initial snapshot.
+!node_modules/
+!node_modules/**
