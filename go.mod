@@ -7,6 +7,6 @@ require (
 	golang.org/x/sys v0.31.0
 )
 
-require github.com/clipperhouse/uax29/v2 v2.2.0 // indirect
+require github.com/clipperhouse/uax29/v2 v2.2.0
 
 retract v1.1.0 // panics on BSD

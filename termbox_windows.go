@@ -507,6 +507,7 @@ func update_size_maybe() {
 		back_buffer.resize(int(size.x), int(size.y))
 		front_buffer.resize(int(size.x), int(size.y))
 		front_buffer.clear()
+		graphemeHandleResize(int(size.x), int(size.y))
 		clear()
 
 		area := int(size.x) * int(size.y)

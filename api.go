@@ -123,6 +123,7 @@ func Init() error {
 	front_buffer.init(termw, termh)
 	back_buffer.clear()
 	front_buffer.clear()
+	resetGraphemeState()
 
 	go func() {
 		buf := make([]byte, 128)
@@ -201,12 +202,72 @@ func Flush() error {
 	lastx = coord_invalid
 	lasty = coord_invalid
 
-	update_size_maybe()
+	err := update_size_maybe()
+	if err != nil {
+		return err
+	}
 
-	for y := 0; y < front_buffer.height; y++ {
-		line_offset := y * front_buffer.width
-		for x := 0; x < front_buffer.width; {
+	renderGraphemeFrame()
+
+	if !is_cursor_hidden(cursor_x, cursor_y) {
+		write_cursor(cursor_x, cursor_y)
+	}
+	return flush()
+}
+
+// send_grapheme_text writes a complete cluster as its original UTF-8 bytes at
+// (x, y), reusing the same cursor-move optimization as send_char. The caller
+// advances the scan by the cluster's occupied columns.
+func send_grapheme_text(x, y int, text string) {
+	if x-1 != lastx || y != lasty {
+		write_cursor(x, y)
+	}
+	lastx, lasty = x, y
+	outbuf.WriteString(text)
+}
+
+// renderGraphemeFrame diffs the back buffer against the previous frame.
+// Tracked grapheme spans are compared by their complete text, width and
+// attributes; every other cell keeps the original rune rendering path.
+// Output is accumulated in outbuf; Flush flushes it.
+func renderGraphemeFrame() {
+	// Direct CellBuffer edits are reconciled before any comparison so a
+	// touched cluster is dissolved instead of rendering half of it.
+	reconcileGraphemeEdits()
+
+	width := front_buffer.width
+	height := front_buffer.height
+	live := make(map[[2]int]struct{})
+
+	for y := 0; y < height; y++ {
+		line_offset := y * width
+		for x := 0; x < width; {
 			cell_offset := line_offset + x
+
+			if sp := spanAtHead(x, y); sp != nil {
+				key := graphemeKey(x, y)
+				live[key] = struct{}{}
+				frame := graphemeFrame{
+					text:  sp.text,
+					width: sp.width,
+					fg:    sp.head.Fg,
+					bg:    sp.head.Bg,
+				}
+				prev, known := graphemeFront[key]
+				if !known || prev != frame {
+					send_attr(sp.head.Fg, sp.head.Bg)
+					send_grapheme_text(x, y, sp.text)
+
+					front_buffer.cells[cell_offset] = back_buffer.cells[cell_offset]
+					if sp.width == 2 {
+						front_buffer.cells[cell_offset+1] = back_buffer.cells[cell_offset+1]
+					}
+					graphemeFront[key] = frame
+				}
+				x += sp.width
+				continue
+			}
+
 			back := &back_buffer.cells[cell_offset]
 			front := &front_buffer.cells[cell_offset]
 			if back.Ch < ' ' {
@@ -241,10 +302,14 @@ func Flush() error {
 			x += w
 		}
 	}
-	if !is_cursor_hidden(cursor_x, cursor_y) {
-		write_cursor(cursor_x, cursor_y)
+
+	// Drop frame signatures for spans that no longer exist (dissolved,
+	// cleared or removed by a resize).
+	for key := range graphemeFront {
+		if _, ok := live[key]; !ok {
+			delete(graphemeFront, key)
+		}
 	}
-	return flush()
 }
 
 // Sets the position of the cursor. See also HideCursor().
@@ -271,14 +336,7 @@ func HideCursor() {
 // Changes cell's parameters in the internal back buffer at the specified
 // position.
 func SetCell(x, y int, ch rune, fg, bg Attribute) {
-	if x < 0 || x >= back_buffer.width {
-		return
-	}
-	if y < 0 || y >= back_buffer.height {
-		return
-	}
-
-	back_buffer.cells[y*back_buffer.width+x] = Cell{ch, fg, bg}
+	graphemeLegacySetCell(x, y, ch, fg, bg)
 }
 
 // Returns the specified cell from the internal back buffer.
@@ -293,40 +351,21 @@ func GetCell(x, y int) Cell {
 // Changes cell's character (rune) in the internal back buffer at the
 // specified position.
 func SetChar(x, y int, ch rune) {
-	if x < 0 || x >= back_buffer.width {
-		return
-	}
-	if y < 0 || y >= back_buffer.height {
-		return
-	}
-
-	back_buffer.cells[y*back_buffer.width+x].Ch = ch
+	graphemeLegacySetChar(x, y, ch)
 }
 
 // Changes cell's foreground attributes in the internal back buffer at
-// the specified position.
+// the specified position. When the cell belongs to a grapheme cluster the
+// whole cluster is updated.
 func SetFg(x, y int, fg Attribute) {
-	if x < 0 || x >= back_buffer.width {
-		return
-	}
-	if y < 0 || y >= back_buffer.height {
-		return
-	}
-
-	back_buffer.cells[y*back_buffer.width+x].Fg = fg
+	graphemeLegacySetFg(x, y, fg)
 }
 
 // Changes cell's background attributes in the internal back buffer at
-// the specified position.
+// the specified position. When the cell belongs to a grapheme cluster the
+// whole cluster is updated.
 func SetBg(x, y int, bg Attribute) {
-	if x < 0 || x >= back_buffer.width {
-		return
-	}
-	if y < 0 || y >= back_buffer.height {
-		return
-	}
-
-	back_buffer.cells[y*back_buffer.width+x].Bg = bg
+	graphemeLegacySetBg(x, y, bg)
 }
 
 // Returns a slice into the termbox's back buffer. You can get its dimensions
@@ -487,6 +526,7 @@ func Clear(fg, bg Attribute) error {
 	foreground, background = fg, bg
 	err := update_size_maybe()
 	back_buffer.clear()
+	clearGraphemeSpans()
 	return err
 }
 
@@ -577,6 +617,8 @@ func SetOutputMode(mode OutputMode) OutputMode {
 // visually pretty though.
 func Sync() error {
 	front_buffer.clear()
+	// Force every tracked cluster to be repainted with its complete text.
+	resetGraphemeFront()
 	err := send_clear()
 	if err != nil {
 		return err

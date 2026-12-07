@@ -351,6 +351,7 @@ func update_size_maybe() error {
 		back_buffer.resize(termw, termh)
 		front_buffer.resize(termw, termh)
 		front_buffer.clear()
+		graphemeHandleResize(termw, termh)
 		return send_clear()
 	}
 	return nil
