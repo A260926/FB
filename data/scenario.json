@@ -1,0 +1,143 @@
+{
+  "provenance": "人工构造的公开合成输入",
+  "abis": {
+    "ILP32": {
+      "pointerSize": 4,
+      "pointerAlign": 4,
+      "integerAlign": {
+        "u8": 1,
+        "u16": 2,
+        "u32": 4,
+        "u64": 4
+      },
+      "byteOrder": "little",
+      "bitOrder": "lsb0"
+    },
+    "LP64": {
+      "pointerSize": 8,
+      "pointerAlign": 8,
+      "integerAlign": {
+        "u8": 1,
+        "u16": 2,
+        "u32": 4,
+        "u64": 8
+      },
+      "byteOrder": "little",
+      "bitOrder": "lsb0"
+    }
+  },
+  "types": {
+    "Payload": {
+      "kind": "union",
+      "fields": [
+        {
+          "id": "lo",
+          "name": "lo",
+          "type": "u32"
+        },
+        {
+          "id": "wide",
+          "name": "wide",
+          "type": "u64"
+        }
+      ]
+    }
+  },
+  "versions": {
+    "v1": {
+      "Packet": {
+        "kind": "struct",
+        "fields": [
+          {
+            "id": "tag",
+            "name": "tag",
+            "type": "u8"
+          },
+          {
+            "id": "flags",
+            "name": "flags",
+            "type": "u16",
+            "bits": 3
+          },
+          {
+            "id": "mode",
+            "name": "mode",
+            "type": "u16",
+            "bits": 5
+          },
+          {
+            "id": "barrier",
+            "type": "u16",
+            "bits": 0
+          },
+          {
+            "id": "payload",
+            "name": "payload",
+            "type": "Payload"
+          },
+          {
+            "id": "ptr",
+            "name": "ptr",
+            "type": "pointer"
+          },
+          {
+            "id": "tail",
+            "name": "tail",
+            "type": "u8",
+            "flexible": true
+          }
+        ]
+      }
+    },
+    "v2": {
+      "Packet": {
+        "kind": "struct",
+        "fields": [
+          {
+            "id": "tag",
+            "name": "tag",
+            "type": "u8"
+          },
+          {
+            "id": "sequence",
+            "name": "sequence",
+            "type": "u16"
+          },
+          {
+            "id": "flags",
+            "name": "flags",
+            "type": "u16",
+            "bits": 3
+          },
+          {
+            "id": "mode",
+            "name": "mode",
+            "type": "u16",
+            "bits": 5
+          },
+          {
+            "id": "barrier",
+            "type": "u16",
+            "bits": 0
+          },
+          {
+            "id": "payload",
+            "name": "payload",
+            "type": "Payload"
+          },
+          {
+            "id": "ptr",
+            "name": "ptr",
+            "type": "pointer"
+          },
+          {
+            "id": "tail",
+            "name": "tail",
+            "type": "u8",
+            "flexible": true
+          }
+        ]
+      }
+    }
+  }
+}

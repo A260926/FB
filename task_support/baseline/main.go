@@ -1,0 +1,3 @@
+package main
+import("encoding/json";"fmt";"net/http/httptest";"os";"reflect";"taskapp/starter")
+func main(){b,e:=os.ReadFile("data/scenario.json");if e!=nil{panic(e)};var data map[string]any;if e=json.Unmarshal(b,&data);e!=nil{panic(e)};if data["provenance"]!="人工构造的公开合成输入"{panic("provenance")};if len(data["abis"].(map[string]any))!=2||len(data["versions"].(map[string]any))!=2{panic("layout fixture")};;w:=httptest.NewRecorder();starter.NewReader(b).ServeHTTP(w,httptest.NewRequest("GET","/input",nil));if w.Code!=200{panic(w.Code)};var got map[string]any;if e=json.Unmarshal(w.Body.Bytes(),&got);e!=nil||!reflect.DeepEqual(got,data){panic("read-only input roundtrip")};fmt.Println("BASELINE case_4a245003 OK")}
