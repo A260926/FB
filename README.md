@@ -18,6 +18,46 @@ Documentation and examples for the module are available here:
 
 - [Client docs]
 - [Server docs]
+- [CONTRIBUTING.md]
+
+## Atomic batch import (MULTIAPPEND)
+
+The optional `imapserver.SessionMultiAppend` interface lets a backend import
+several messages in one `APPEND` command (RFC 3502). The extension is only
+advertised when `imap.CapMultiAppend` is present in `Options.Caps` and the
+authenticated session implements the interface; existing sessions and the
+single-message `Append` path are unchanged.
+
+```go
+srv := imapserver.New(&imapserver.Options{
+    Caps: imap.CapSet{
+        imap.CapIMAP4rev1:   {},
+        imap.CapMultiAppend: {},
+    },
+    NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
+        return backend.NewSession(), nil, nil
+    },
+})
+```
+
+Staged messages stay invisible to other connections until `Commit`, which
+publishes the whole group atomically, assigns increasing UIDs in input order
+and queues a single `EXISTS`. `Abort` discards an uncommitted group and is
+idempotent. The application helper `app.ImportBatch` drives the transaction:
+
+```go
+data, err := app.ImportBatch(session, "INBOX", messages)
+// data.UIDValidity and data.UIDs describe the ordered batch.
+```
+
+A runnable loopback program that imports the bundled fixtures and writes the
+committed messages back as JSON lives in
+[`examples/import_batch`](./examples/import_batch):
+
+    go run ./examples/import_batch out/demo.json
+
+See [`app/CONTRACT.md`](./app/CONTRACT.md) for the full wire and recovery
+contract.
 
 ## Contributing
 

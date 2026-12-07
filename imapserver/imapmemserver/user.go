@@ -121,6 +121,20 @@ func (u *User) Append(mailbox string, r imap.LiteralReader, options *imap.Append
 	return mbox.appendLiteral(r, options)
 }
 
+// BeginAppend starts an atomic multi-message append transaction. Staged
+// messages remain invisible to other sessions until the transaction commits.
+func (u *User) BeginAppend(mailbox string) (imapserver.AppendTransaction, error) {
+	mbox, err := u.mailbox(mailbox)
+	if err != nil {
+		return nil, &imap.Error{
+			Type: imap.StatusResponseTypeNo,
+			Code: imap.ResponseCodeTryCreate,
+			Text: "No such mailbox",
+		}
+	}
+	return mbox.beginAppend(), nil
+}
+
 func (u *User) Create(name string, options *imap.CreateOptions) error {
 	u.mutex.Lock()
 	defer u.mutex.Unlock()

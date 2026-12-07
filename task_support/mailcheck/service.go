@@ -138,7 +138,12 @@ func (s *Service) ReadAll() []*imapclient.FetchMessageBuffer {
 	_, err = c.Select("INBOX", nil).Wait()
 	Must(err)
 	part := &imap.FetchItemBodySection{Peek: true}
-	data, err := c.Fetch(imap.SeqSetNum(1, 0), &imap.FetchOptions{UID: true, Flags: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{part}}).Collect()
+	// Fetch the whole mailbox with the dynamic range 1:*. SeqSetNum(1, 0)
+	// would encode the two singleton numbers "1,*" instead, which does not
+	// match the messages in between.
+	var seqSet imap.SeqSet
+	seqSet.AddRange(1, 0)
+	data, err := c.Fetch(seqSet, &imap.FetchOptions{UID: true, Flags: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{part}}).Collect()
 	Must(err)
 	return data
 }

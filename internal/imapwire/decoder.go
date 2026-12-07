@@ -185,6 +185,14 @@ func (dec *Decoder) ExpectCRLF() bool {
 	return dec.Expect(dec.CRLF(), "CRLF")
 }
 
+// MarkLineEnd marks the decoder as positioned just after a line end.
+//
+// It is used when a CRLF is consumed through Special/ExpectSpecial instead of
+// CRLF, so that a later DiscardLine becomes a no-op.
+func (dec *Decoder) MarkLineEnd() {
+	dec.crlf = true
+}
+
 func (dec *Decoder) Func(ptr *string, valid func(ch byte) bool) bool {
 	var sb strings.Builder
 	for {

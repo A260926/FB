@@ -264,7 +264,11 @@ func (c *Conn) readCommand(dec *imapwire.Decoder) error {
 	case "CLOSE", "UNSELECT":
 		err = c.handleUnselect(dec, name == "CLOSE")
 	case "APPEND":
-		err = c.handleAppend(tag, dec)
+		if c.multiAppendEnabled() {
+			err = c.handleMultiAppend(tag, dec)
+		} else {
+			err = c.handleAppend(tag, dec)
+		}
 		sendOK = false
 	case "FETCH", "UID FETCH":
 		err = c.handleFetch(dec, numKind)

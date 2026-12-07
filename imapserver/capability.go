@@ -101,6 +101,14 @@ func (c *Conn) availableCaps() []imap.Cap {
 		} else {
 			addAvailableCaps(&caps, available, []imap.Cap{imap.CapAppendLimit})
 		}
+
+		// MULTIAPPEND is only usable with a session implementing the optional
+		// transactional append interface.
+		if available.Has(imap.CapMultiAppend) {
+			if _, ok := c.session.(SessionMultiAppend); ok {
+				caps = append(caps, imap.CapMultiAppend)
+			}
+		}
 	}
 	return caps
 }
