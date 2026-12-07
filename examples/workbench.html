@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>文稿审阅工作台</title>
+<script type="importmap">{"imports":{"prosemirror-model":"/node_modules/prosemirror-model/dist/index.js","orderedmap":"/node_modules/orderedmap/dist/index.js"}}</script>
+<style>body{font:16px sans-serif;max-width:1000px;margin:2em auto}textarea{width:100%;height:6em}pre{white-space:pre-wrap}</style>
+<p>文档结构编辑与批注侧栏</p><button id="split">在第一段第8个字符后拆段</button><button id="undo">撤销</button><button id="redo">重做</button><button id="reload">重新载入</button>
+<textarea id="steps" aria-label="Step JSON">[]</textarea><button id="apply">应用步骤</button><p id="status"></p><div id="view"></div>
+<script type="module" src="../app/workbench.mjs"></script>

@@ -1,0 +1,4 @@
+{
+ "doc":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"red green blue"}]},{"type":"paragraph","content":[{"type":"text","text":"silver gold"}]},{"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"alpha bravo"}]}]},{"type":"paragraph","content":[{"type":"text","text":"red green blue"}]}]},
+ "annotations":[{"id":"color","body":"核对绿色的原始依据","from":5,"to":10},{"id":"cross","body":"跨段论据","from":11,"to":23},{"id":"quote","body":"引用里的证据","from":31,"to":36}]
+}

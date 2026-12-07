@@ -1,0 +1,1 @@
+{"name":"review-workbench","type":"module","private":true,"scripts":{"build":"node tools/build.mjs","baseline":"node tools/build.mjs && node tools/baseline.mjs","verify":"node tools/verify.mjs"}}
