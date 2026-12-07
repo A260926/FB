@@ -18,6 +18,7 @@ libIlmImfUtil_la_SOURCES = \
 	ImfImage.h ImfImage.cpp \
 	ImfFlatImage.h ImfFlatImage.cpp \
 	ImfDeepImage.h ImfDeepImage.cpp \
+	ImfDeepVolumeCompaction.h ImfDeepVolumeCompaction.cpp \
 	ImfImageIO.h ImfImageIO.cpp \
 	ImfFlatImageIO.h ImfFlatImageIO.cpp \
 	ImfDeepImageIO.h ImfDeepImageIO.cpp \

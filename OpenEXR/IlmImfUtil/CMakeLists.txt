@@ -15,6 +15,7 @@ openexr_define_library(IlmImfUtil
     ImfImage.cpp
     ImfFlatImage.cpp
     ImfDeepImage.cpp
+    ImfDeepVolumeCompaction.cpp
     ImfImageIO.cpp
     ImfFlatImageIO.cpp
     ImfDeepImageIO.cpp
@@ -30,6 +31,7 @@ openexr_define_library(IlmImfUtil
     ImfImage.h
     ImfFlatImage.h
     ImfDeepImage.h
+    ImfDeepVolumeCompaction.h
     ImfImageIO.h
     ImfFlatImageIO.h
     ImfDeepImageIO.h

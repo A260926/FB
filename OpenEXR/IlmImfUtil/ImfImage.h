@@ -289,6 +289,22 @@ class Image
                                            const Channel &channel);
 
     //
+    // Look up the configured sampling rates of a channel by name.
+    // Returns false if no channel with that name exists.
+    //
+    // Deep image channels store one sample list per pixel and the concrete
+    // DeepImageChannel objects always report sampling rate 1, but the
+    // sampling requested through insertChannel() is kept here in the
+    // image-level channel description; DeepImage::compactVolumes uses this
+    // accessor to validate the required sampling-rate-1 layout.
+    //
+
+    IMFUTIL_EXPORT
+    bool                    channelSampling (const std::string &name,
+                                             int &xSampling,
+                                             int &ySampling) const;
+
+    //
     // Erase channels from an image:
     //
     // eraseChannel(n) erases the channel with name n.

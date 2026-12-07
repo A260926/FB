@@ -473,6 +473,20 @@ Image::insertChannel (const string &name, const Channel &channel)
 }
 
 
+bool
+Image::channelSampling (const string &name, int &xSampling, int &ySampling) const
+{
+    ChannelMap::const_iterator i = _channels.find (name);
+
+    if (i == _channels.end ())
+        return false;
+
+    xSampling = i->second.xSampling;
+    ySampling = i->second.ySampling;
+    return true;
+}
+
+
 void                   
 Image::eraseChannel (const std::string &name)
 {
