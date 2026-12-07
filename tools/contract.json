@@ -1,0 +1,1 @@
+{"id":"CHECK","required":["app/boundaries.mjs","tests/boundaries.test.mjs","examples/boundaries.mjs"],"groups":["ownership","gestures","lifecycle","production-consumer","capture-hit","example"]}

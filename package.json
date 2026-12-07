@@ -1,0 +1,1 @@
+{"name":"portal-workbench","private":true,"type":"module","scripts":{"baseline":"node tools/baseline.mjs","target":"node tools/check.mjs target"}}

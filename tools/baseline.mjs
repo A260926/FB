@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {mkdir,rm,writeFile} from 'node:fs/promises';
+import {createLayerStore} from '../app/store.mjs';
+import {buildWorkbenchView} from '../app/view.mjs';
+await mkdir('out',{recursive:true});await rm('out/baseline.json',{force:true});
+const store=createLayerStore();let notifications=0;const off=store.subscribe(()=>notifications++);
+const parent=store.open({id:'tools',label:'工具'});store.open({id:'child',parentId:'tools',label:'子菜单'});store.open({id:'peer',label:'另一页面'});
+assert.deepEqual(store.snapshot().map(x=>x.parentId),[null,'tools',null]);assert.equal(notifications,3);
+const portalHost={name:'actual-target-reference'};
+const view=buildWorkbenchView({layers:store.snapshot(),portalHost,onOpen(){},onClose(){}});
+assert.equal(view.type,'section');assert.equal(view.props.children.length,4);
+const portal=view.props.children[2];assert.equal(typeof portal.type,'function');assert.equal(portal.containerInfo,portalHost);assert.equal(portal.props._container,portalHost);assert.equal(portal.props._vnode.props['data-layer'],'child');
+store.close('tools');assert.deepEqual(store.snapshot().map(x=>x.id),['peer']);assert.equal(notifications,4);
+const next=store.open({id:'tools'});assert.notEqual(next.serial,parent.serial);off();store.destroy();assert.equal(notifications,5);assert.equal(store.snapshot().length,0);
+const result={ok:true,suite:'CHECK:baseline',cases:3,assertions:13,actual:{portalChildren:3,remainingAfterParentClose:['peer'],notifications,instanceChanged:true},scope:'Real production store/view and original Preact createElement/createPortal; no DOM mock, no browser rendering or pointer claims'};
+await writeFile('out/baseline.json',JSON.stringify(result,null,2)+'\n');console.log('BASELINE '+JSON.stringify(result));
