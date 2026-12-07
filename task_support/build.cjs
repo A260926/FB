@@ -1,0 +1,4 @@
+const fs=require('node:fs'),path=require('node:path'),ts=require('./vendor/typescript/lib/typescript.js');
+const out=path.resolve('.task-build');fs.rmSync(out,{recursive:true,force:true});
+function compile(input,output){fs.mkdirSync(output,{recursive:true});for(const e of fs.readdirSync(input,{withFileTypes:true})){const p=path.join(input,e.name),q=path.join(output,e.name.replace(/\.ts$/,'.js'));if(e.isDirectory())compile(p,q);else if(/\.[tj]s$/.test(e.name)&&!e.name.endsWith('.d.ts'))fs.writeFileSync(q,ts.transpileModule(fs.readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText)}}
+compile('src',path.join(out,'src'));for(const name of ['prosemirror-model','orderedmap']){const root=path.join(out,'node_modules',name);compile(path.join('vendor',name,'src'),path.join(root,'src'));fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({main:'src/index.js'}))}console.log('SOURCE_BUILD_OK');
