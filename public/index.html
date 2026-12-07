@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>智能家居场景模拟器（本地模拟 · 不接真实设备）</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #182033; --panel2: #1f2a44; --line: #2c3a5c;
+    --text: #e7edf9; --muted: #8fa0c0; --ok: #46d39a; --warn: #f5b544;
+    --bad: #ff6b6b; --freeze: #7aa7ff; --accent: #6ea8ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 17px; margin: 0; }
+  .badge {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 999px;
+    padding: 3px 10px; color: var(--muted); font-size: 12px;
+  }
+  .badge b { color: var(--text); }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 14px; margin: 0 0 10px; color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+  label { color: var(--muted); min-width: 72px; }
+  input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
+  input[type=number], select {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; width: 90px;
+  }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #24406e; border-color: #3560a8; }
+  button.danger { border-color: #7a3535; }
+  .device {
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0;
+    background: var(--panel2);
+  }
+  .device .name { font-weight: 600; margin-bottom: 6px; }
+  .prop { display: flex; align-items: center; gap: 8px; margin: 4px 0; color: var(--muted); }
+  .prop code { color: var(--text); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .dot.on { background: var(--ok); } .dot.off { background: #445; }
+  .exp {
+    border-left: 3px solid var(--line); padding: 8px 10px; margin: 8px 0;
+    background: var(--panel2); border-radius: 0 8px 8px 0;
+  }
+  .exp.emitted { border-left-color: var(--ok); }
+  .exp.suppressed { border-left-color: var(--bad); }
+  .exp.unknown { border-left-color: var(--warn); }
+  .exp.frozen { border-left-color: var(--freeze); }
+  .exp.not-matched { border-left-color: #445; opacity: .8; }
+  .exp .meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .tag {
+    display: inline-block; font-size: 11px; border-radius: 6px; padding: 1px 7px;
+    margin-right: 6px; border: 1px solid var(--line);
+  }
+  .tag.ok { color: var(--ok); border-color: #1d5c46; }
+  .tag.bad { color: var(--bad); border-color: #6e2f2f; }
+  .tag.wait { color: var(--warn); border-color: #6e5a25; }
+  .tag.freeze { color: var(--freeze); border-color: #2f4a7e; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre {
+    background: #0b1020; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px; overflow: auto; max-height: 260px; font-size: 12px;
+  }
+  .muted { color: var(--muted); }
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; max-width: 420px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 14px; display: none;
+  }
+  .toast.show { display: block; }
+  .toast.err { border-color: #7a3535; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pill { font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏠 智能家居场景模拟器</h1>
+  <span class="badge">传感 revision：<b id="hRev">-</b></span>
+  <span class="badge">规则版本 rulesVersion：<b id="hRulesVer">-</b></span>
+  <span class="badge">模拟时间 at：<b id="hAt">-</b></span>
+  <span class="pill">仅本地模拟，命令写入模拟日志，不连接门锁/电机/真实家居</span>
+  <button class="danger" id="btnReset">重置模拟</button>
+</header>
+
+<div class="layout">
+  <!-- 左列：控制 -->
+  <div>
+    <section class="panel">
+      <h2>① 传感值（拖动即产生新 revision 并重评）</h2>
+      <div class="row">
+        <label>温度 temp</label>
+        <input type="range" id="rngTemp" min="-10" max="40" step="1" />
+        <input type="number" id="numTemp" min="-10" max="40" />
+      </div>
+      <div class="row">
+        <label>亮度 brightness</label>
+        <input type="range" id="rngBright" min="0" max="100" step="1" />
+        <input type="number" id="numBright" min="0" max="100" />
+      </div>
+      <div class="row">
+        <button id="btnMissing">把 temp 标记为缺失（unknown 演示）</button>
+        <button id="btnRestore">恢复 temp 数值</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>② 场景切换</h2>
+      <div class="row">
+        <select id="selScene">
+          <option value="cold">寒冷昏暗（temp=16, brightness=20）</option>
+          <option value="hot">炎热明亮（temp=32, brightness=90）</option>
+          <option value="conflict">同级冲突场景（两条同优先级规则写不同 level）</option>
+          <option value="interlock">互锁场景（heat/cool 对撞）</option>
+        </select>
+        <button class="primary" id="btnScene">切换场景</button>
+      </div>
+      <div class="row">
+        <button id="btnTick">时间推进 tick（at+1，处理接管租期）</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>③ 设备与手动接管</h2>
+      <div id="devices"></div>
+      <p class="muted" style="font-size:12px">
+        手动接管是最高优先级候选，但不能绕过设备互锁；与另一个在租接管互锁时会被拒绝并保留原接管。
+      </p>
+    </section>
+
+    <section class="panel">
+      <h2>④ 模拟命令日志</h2>
+      <table>
+        <thead><tr><th>#</th><th>at</th><th>设备</th><th>属性</th><th>值</th><th>来源</th><th>revision/rulesVer</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+      <p class="muted" id="dupHint" style="font-size:12px"></p>
+    </section>
+  </div>
+
+  <!-- 右列：解释 -->
+  <div>
+    <section class="panel">
+      <h2>⑤ 决议解释（每条绑定 revision 与 rulesVersion）</h2>
+      <div id="explanations"></div>
+    </section>
+
+    <section class="panel">
+      <h2>⑥ 冲突 / 冻结 / 互锁记录</h2>
+      <pre id="conflicts">[]</pre>
+    </section>
+
+    <section class="panel">
+      <h2>⑦ 评估时间线</h2>
+      <table>
+        <thead><tr><th>#</th><th>at</th><th>原因</th><th>身份 (rev/rulesVer)</th><th>重复?</th><th>命令数</th></tr></thead>
+        <tbody id="timelineBody"></tbody>
+      </table>
+    </section>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let view = null;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || 'GET',
+    headers: { 'content-type': 'application/json' },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) toast((json.message || json.error || '请求失败') + '（HTTP ' + res.status + '）', true);
+  return { ok: res.ok, status: res.status, body: json };
+}
+
+function toast(msg, isErr) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isErr ? ' err' : '');
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => (t.className = 'toast'), 3600);
+}
+
+const SCENES = {
+  cold: { snapshot: { values: { temp: 16, brightness: 20 } } },
+  hot: { snapshot: { values: { temp: 32, brightness: 90 } } },
+  conflict: {
+    snapshot: { values: { temp: 20, brightness: 10 } },
+    rules: [
+      { id: 'lamp-a', priority: 5, all: [{ sensor: 'brightness', op: 'lt', value: 30 }],
+        actions: [{ device: 'lamp', property: 'level', value: 60 }] },
+      { id: 'lamp-b', priority: 5, all: [{ sensor: 'brightness', op: 'lt', value: 30 }],
+        actions: [{ device: 'lamp', property: 'level', value: 90 }] },
+    ],
+  },
+  interlock: {
+    snapshot: { values: { temp: 24, brightness: 50 } },
+    rules: [
+      { id: 'want-heat', priority: 8, all: [{ sensor: 'temp', op: 'lte', value: 24 }],
+        actions: [{ device: 'hvac', property: 'heat', value: true }] },
+      { id: 'want-cool', priority: 8, all: [{ sensor: 'temp', op: 'gte', value: 24 }],
+        actions: [{ device: 'hvac', property: 'cool', value: true }] },
+    ],
+  },
+};
+
+async function refresh() {
+  const [stateR, logR, tlR] = await Promise.all([
+    api('/api/state'), api('/api/log'), api('/api/timeline'),
+  ]);
+  view = stateR.body;
+  renderHeader(view);
+  renderSensors(view);
+  renderDevices(view);
+  renderLog(logR.body.commands);
+  renderTimeline(tlR.body.timeline);
+  const lastEval = tlR.body.timeline.at(-1);
+  if (lastEval) renderExplanations(lastEval.result, lastEval.identity);
+  $('dupHint').textContent = lastEval?.duplicate
+    ? '上次评估与 (revision, rulesVersion, at) 身份相同，未重复发命令。'
+    : '每次新身份的评估才会写命令日志。';
+}
+
+function renderHeader(s) {
+  $('hRev').textContent = s.snapshot.revision;
+  $('hRulesVer').textContent = s.rulesVersion;
+  $('hAt').textContent = s.snapshot.at;
+}
+
+function renderSensors(s) {
+  const temp = s.snapshot.values.temp;
+  const bright = s.snapshot.values.brightness;
+  $('rngTemp').value = temp ?? 0; $('numTemp').value = temp ?? '';
+  $('rngBright').value = bright ?? 0; $('numBright').value = bright ?? '';
+}
+
+function renderDevices(s) {
+  const box = $('devices');
+  box.innerHTML = '';
+  for (const [device, props] of Object.entries(s.current)) {
+    const div = document.createElement('div');
+    div.className = 'device';
+    const interlocks = (s.devices[device]?.interlocks || [])
+      .map((g) => g.join(' ⇄ ')).join('；') || '无';
+    div.innerHTML = '<div class="name">' + device +
+      ' <span class="pill">互锁组：' + interlocks + '</span></div>';
+    for (const [property, value] of Object.entries(props)) {
+      const line = document.createElement('div');
+      line.className = 'prop';
+      const isBool = typeof value === 'boolean';
+      line.innerHTML = '<span class="dot ' + (value === true ? 'on' : 'off') + '"></span>' +
+        '<code>' + property + '</code> = <code>' + String(value) + '</code>';
+      const take = document.createElement('button');
+      if (isBool) {
+        take.textContent = value ? '接管：关闭(false)' : '接管：开启(true)';
+        take.onclick = () => api('/api/manual', { method: 'POST', body: {
+          device, property, value: !value, expiresAt: s.snapshot.at + 5,
+        } }).then((r) => r.ok && refresh());
+      } else {
+        take.textContent = '接管：设为 40';
+        take.onclick = () => api('/api/manual', { method: 'POST', body: {
+          device, property, value: 40, expiresAt: s.snapshot.at + 5,
+        } }).then((r) => r.ok && refresh());
+      }
+      const release = document.createElement('button');
+      release.textContent = '释放接管';
+      release.onclick = () => api('/api/override', { method: 'DELETE', body: { device, property } })
+        .then((r) => r.ok && refresh());
+      line.append(take, release);
+      div.appendChild(line);
+    }
+    const ov = s.overrides.filter((o) => o.device === device);
+    if (ov.length) {
+      const note = document.createElement('div');
+      note.className = 'pill';
+      note.textContent = '在租接管：' + ov.map((o) => `${o.property}=${String(o.value)} 至 at ${o.expiresAt}`).join('；');
+      div.appendChild(note);
+    }
+    box.appendChild(div);
+  }
+}
+
+function renderLog(commands) {
+  $('logBody').innerHTML = commands.map((c) =>
+    '<tr><td>' + c.seq + '</td><td>' + c.at + '</td><td>' + c.device + '</td><td>' +
+    c.property + '</td><td><code>' + JSON.stringify(c.value) + '</code></td><td>' +
+    c.ruleId + '</td><td>' + c.revision + '/' + c.rulesVersion + '</td></tr>').join('')
+    || '<tr><td colspan="7" class="muted">暂无命令</td></tr>';
+}
+
+function renderTimeline(timeline) {
+  $('timelineBody').innerHTML = timeline.slice(-12).map((e) =>
+    '<tr><td>' + e.id + '</td><td>' + e.at + '</td><td>' + e.reason + '</td><td>' +
+    e.identity.revision + '/' + e.identity.rulesVersion + '</td><td>' +
+    (e.duplicate ? '是（未发命令）' : '否') + '</td><td>' + e.result.commands.length +
+    '</td></tr>').join('') || '<tr><td colspan="6" class="muted">暂无评估</td></tr>';
+}
+
+function renderExplanations(result, identity) {
+  const box = $('explanations');
+  box.innerHTML = '';
+  const tag = (text, cls) => '<span class="tag ' + cls + '">' + text + '</span>';
+  for (const e of result.explanations) {
+    const div = document.createElement('div');
+    div.className = 'exp ' + e.status;
+    let head = '';
+    if (e.kind === 'rule') {
+      if (e.status === 'emitted') head = tag('命中并发布', 'ok');
+      else if (e.status === 'suppressed') head = tag('命中但被压制', 'bad');
+      else if (e.status === 'unknown') head = tag('unknown 等待', 'wait');
+      else head = tag('未命中', '');
+      head += '规则 ' + e.ruleId;
+    } else if (e.kind === 'override') {
+      head = tag('手动接管', e.status === 'emitted' ? 'ok' : 'bad') + e.ruleId;
+    } else if (e.kind === 'freeze') {
+      head = tag('属性冻结', 'freeze') + e.device + '.' + e.property;
+    } else {
+      head = tag('汇总', '');
+    }
+    div.innerHTML = '<div>' + head + '</div><div>' + e.message + '</div>' +
+      '<div class="meta">解释绑定身份：revision=' + e.revision + '，rulesVersion=' +
+      e.rulesVersion + '（当前评估身份 ' + identity.revision + '/' + identity.rulesVersion + '）</div>';
+    box.appendChild(div);
+  }
+  $('conflicts').textContent = JSON.stringify(result.conflicts, null, 2) || '[]';
+}
+
+// ---- 事件 ----
+async function pushSensor(values) {
+  const r = await api('/api/snapshot', { method: 'POST', body: { values } });
+  if (r.ok) refresh();
+}
+let slideTimer = null;
+function onSlide(getValues) {
+  clearTimeout(slideTimer);
+  slideTimer = setTimeout(() => pushSensor(getValues()), 180);
+}
+$('rngTemp').oninput = (e) => { $('numTemp').value = e.target.value; onSlide(() => ({ temp: Number(e.target.value) })); };
+$('numTemp').onchange = (e) => { $('rngTemp').value = e.target.value; pushSensor({ temp: Number(e.target.value) }); };
+$('rngBright').oninput = (e) => { $('numBright').value = e.target.value; onSlide(() => ({ brightness: Number(e.target.value) })); };
+$('numBright').onchange = (e) => { $('rngBright').value = e.target.value; pushSensor({ brightness: Number(e.target.value) }); };
+
+$('btnMissing').onclick = async () => {
+  const r = await api('/api/snapshot', { method: 'POST', body: { values: { temp: null } } });
+  if (r.ok) refresh();
+};
+$('btnRestore').onclick = async () => {
+  const r = await api('/api/snapshot', { method: 'POST', body: { values: { temp: 20 } } });
+  if (r.ok) refresh();
+};
+$('btnScene').onclick = async () => {
+  const scene = SCENES[$('selScene').value];
+  const r = await api('/api/scene', { method: 'POST', body: {
+    scene: $('selScene').value,
+    scenes: Object.fromEntries(Object.entries(SCENES).map(([k, v]) => [k, {
+      snapshot: { revision: 1, at: 0, values: v.snapshot.values },
+      rules: v.rules,
+      devices: view.devices,
+      current: { hvac: { heat: false, cool: false }, lamp: { level: 0 } },
+    }])),
+  } });
+  if (r.ok) refresh();
+};
+$('btnTick').onclick = async () => { const r = await api('/api/tick', { method: 'POST', body: {} }); if (r.ok) refresh(); };
+$('btnReset').onclick = async () => { const r = await api('/api/reset', { method: 'POST' }); if (r.ok) refresh(); };
+
+refresh();
+</script>
+</body>
+</html>
