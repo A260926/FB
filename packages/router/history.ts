@@ -89,6 +89,13 @@ export interface Update {
    * The delta between this location and the former location in the history stack
    */
   delta: number | null;
+
+  /**
+   * The index of the entry that was navigated to, if known.  `null` when the
+   * entry was not created by a router history instance (for example an entry
+   * produced by a direct `window.history.pushState` call).
+   */
+  index?: number | null;
 }
 
 /**
@@ -124,6 +131,13 @@ export interface History {
    * The current location. This value is mutable.
    */
   readonly location: Location;
+
+  /**
+   * The index of the current location in the history stack, when the backing
+   * implementation tracks one.  Router-created entries carry an index in their
+   * history state; entries created outside the router may not.
+   */
+  readonly index?: number | null;
 
   /**
    * Returns a valid href for the given `to` value that may be used as
@@ -303,7 +317,7 @@ export function createMemoryHistory(
       index += 1;
       entries.splice(index, entries.length, nextLocation);
       if (v5Compat && listener) {
-        listener({ action, location: nextLocation, delta: 1 });
+        listener({ action, location: nextLocation, delta: 1, index });
       }
     },
     replace(to, state) {
@@ -311,7 +325,7 @@ export function createMemoryHistory(
       let nextLocation = createMemoryLocation(to, state);
       entries[index] = nextLocation;
       if (v5Compat && listener) {
-        listener({ action, location: nextLocation, delta: 0 });
+        listener({ action, location: nextLocation, delta: 0, index });
       }
     },
     go(delta) {
@@ -320,7 +334,7 @@ export function createMemoryHistory(
       let nextLocation = entries[nextIndex];
       index = nextIndex;
       if (listener) {
-        listener({ action, location: nextLocation, delta });
+        listener({ action, location: nextLocation, delta, index: nextIndex });
       }
     },
     listen(fn: Listener) {
@@ -631,7 +645,12 @@ function getUrlBasedHistory(
     let delta = nextIndex == null ? null : nextIndex - index;
     index = nextIndex;
     if (listener) {
-      listener({ action, location: history.location, delta });
+      listener({
+        action,
+        location: history.location,
+        delta,
+        index: nextIndex == null ? null : nextIndex,
+      });
     }
   }
 

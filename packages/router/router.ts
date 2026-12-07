@@ -635,6 +635,39 @@ export type BlockerFunction = (args: {
   historyAction: HistoryAction;
 }) => boolean;
 
+/**
+ * A unit of history work that a blocked navigation may need to wait for before
+ * it is allowed to touch `window.history` again.  Browser `history.go()` (and
+ * its compensating call) resolve asynchronously, so we need to know whether
+ * the work has already settled before deciding whether an `await` is needed.
+ */
+interface HistoryWork {
+  promise: Promise<void>;
+  settled: boolean;
+  resolve(): void;
+}
+
+/**
+ * A single navigation intent that has been intercepted by one or more blockers.
+ * All blockers whose function returned `true` for the same target participate in
+ * exactly one round, and the navigation is only executed once all participants
+ * have agreed (or unmounted).
+ */
+interface BlockingRound {
+  action: HistoryAction;
+  location: Location;
+  blockerKeys: string[];
+  pendingKeys: Set<string>;
+  approved: boolean;
+  cancelled: boolean;
+  started: boolean;
+  // For POP navigations we need to restore the URL first and replay the POP
+  popDelta: number | null;
+  popWork: HistoryWork | null;
+  // For PUSH/REPLACE navigations, the deferred continuation
+  start: (() => void) | null;
+}
+
 interface ShortCircuitable {
   /**
    * startNavigation does not need to complete the navigation because we
@@ -1007,6 +1040,17 @@ export function createRouter(init: RouterInit): Router {
   // we don't need to update UI state if they change
   let blockerFunctions = new Map<string, BlockerFunction>();
 
+  // The set of blocker keys currently participating in a blocking round, and
+  // the round they are waiting on.  Kept internal so a panel that calls
+  // proceed()/reset() can only affect *its own* round.
+  let activeBlockingRound: BlockingRound | null = null;
+  let blockerRoundKeys = new Set<string>();
+
+  // Incremented every time a new navigation intent (including one that
+  // interrupts a blocking round) arrives.  Stale proceed()/reset() closures
+  // capture the generation that created them and become no-ops once superseded.
+  let navigationGeneration = 0;
+
   // Map of pending patchRoutesOnNavigation() promises (keyed by path/matches) so
   // that we only kick them off once for a given combo
   let pendingPatchRoutes = new Map<
@@ -1014,9 +1058,10 @@ export function createRouter(init: RouterInit): Router {
     ReturnType<AgnosticPatchRoutesOnNavigationFunction>
   >();
 
-  // Flag to ignore the next history update, so we can revert the URL change on
-  // a POP navigation that was blocked by the user without touching router state
-  let unblockBlockerHistoryUpdate: (() => void) | undefined = undefined;
+  // Resolver for the next history POP update we expect from our own history
+  // manipulation (URL restoration or a replay).  Used to sequence browser
+  // history work without ever hiding *external* POP events from the router.
+  let pendingHistoryPop: HistoryWork | null = null;
 
   // Initialize the router, all side effects should be kicked off from here.
   // Implemented as a Fluent API for ease of:
