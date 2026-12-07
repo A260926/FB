@@ -9,6 +9,8 @@ import type { FakeCursorHaveBeenSetPayload } from './FakeCursorHaveBeenSet';
 import { FakeCursorHaveBeenSet } from './FakeCursorHaveBeenSet';
 import type { EditorMobileLayoutToggledPayload } from './EditorMobileLayoutToggled';
 import { EditorMobileLayoutToggled } from './EditorMobileLayoutToggled';
+import type { PasteReferencesUnresolvedPayload } from './PasteReferencesUnresolved';
+import { PasteReferencesUnresolved } from './PasteReferencesUnresolved';
 
 /**
  * Events fired by Editor Event Dispatcher
@@ -18,7 +20,8 @@ export {
   BlockChanged,
   FakeCursorAboutToBeToggled,
   FakeCursorHaveBeenSet,
-  EditorMobileLayoutToggled
+  EditorMobileLayoutToggled,
+  PasteReferencesUnresolved,
 };
 
 /**
@@ -30,5 +33,6 @@ export interface EditorEventMap {
   [BlockChanged]: BlockChangedPayload;
   [FakeCursorAboutToBeToggled]: FakeCursorAboutToBeToggledPayload;
   [FakeCursorHaveBeenSet]: FakeCursorHaveBeenSetPayload;
-  [EditorMobileLayoutToggled]: EditorMobileLayoutToggledPayload
+  [EditorMobileLayoutToggled]: EditorMobileLayoutToggledPayload;
+  [PasteReferencesUnresolved]: PasteReferencesUnresolvedPayload;
 }

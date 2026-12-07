@@ -9,6 +9,7 @@ import { ToolboxConfigEntry } from '../tool-settings';
 import { ConversionConfig } from '../../configs/conversion-config';
 import { PasteConfig } from '../../configs/paste-config';
 import { SanitizerConfig } from '../../configs/sanitizer-config';
+import { NormalizedBlockReferenceConfig } from '../../configs/reference-config';
 import { BaseToolAdapter } from './base-tool-adapter';
 
 interface BlockToolAdapter extends BaseToolAdapter<ToolType.Block, BlockTool>{
@@ -64,6 +65,11 @@ interface BlockToolAdapter extends BaseToolAdapter<ToolType.Block, BlockTool>{
    * Returns Tool paste configuration
    */
   pasteConfig: PasteConfig;
+
+  /**
+   * Returns normalized Tool reference configuration (empty fields if not declared)
+   */
+  referenceConfig: NormalizedBlockReferenceConfig;
 
   /**
    * Returns sanitize configuration for Block Tool including configs from related Inline Tools and Block Tunes

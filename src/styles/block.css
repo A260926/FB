@@ -33,6 +33,25 @@
     }
   }
 
+  /**
+   * A pasted Block that references Blocks it could not be re-connected to.
+   * The state is explicit and does not try to guess a new target on the page.
+   */
+  &--references-unresolved &__content {
+    border-left: 3px solid var(--color-line-gray);
+    padding-left: 10px;
+
+    &::before {
+      content: '⚠';
+      position: absolute;
+      top: 0;
+      left: -16px;
+      color: var(--color-gray-border);
+      font-size: 12px;
+      line-height: 1;
+    }
+  }
+
   &--stretched &__content {
     max-width: none;
 

@@ -1,4 +1,6 @@
 import {BlockToolData} from '../tools';
+import {BlockTuneData} from '../block-tunes/block-tune-data';
+import { BlockReferenceResolution } from '../configs/reference-config';
 import { BlockId } from './block-id';
 
 /**
@@ -8,6 +10,8 @@ export interface SavedData {
   id: BlockId;
   tool: string;
   data: BlockToolData;
+  tunes?: {[name: string]: BlockTuneData};
+  references?: BlockReferenceResolution[];
   time: number;
 }
 
@@ -18,6 +22,8 @@ export interface ValidatedData {
   id?: BlockId;
   tool?: string;
   data?: BlockToolData;
+  tunes?: {[name: string]: BlockTuneData};
+  references?: BlockReferenceResolution[];
   time?: number;
   isValid: boolean;
 }

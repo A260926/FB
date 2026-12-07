@@ -21,6 +21,16 @@ export default class ModificationsObserver extends Module {
   private disabled = false;
 
   /**
+   * Flag shows onChange events are being buffered for an atomic operation
+   */
+  private atomicTransaction = false;
+
+  /**
+   * Events buffered during an atomic transaction
+   */
+  private atomicQueue: BlockMutationEvent[] = [];
+
+  /**
    * Blocks wrapper mutation observer instance
    */
   private readonly mutationObserver: MutationObserver;
@@ -100,12 +110,63 @@ export default class ModificationsObserver extends Module {
   }
 
   /**
+   * Starts buffering block mutation events so several operations are published as one batch.
+   * Events buffered during the transaction are dropped if {@link abortAtomic} is called.
+   */
+  public startAtomic(): void {
+    this.atomicTransaction = true;
+    this.atomicQueue = [];
+  }
+
+  /**
+   * Publishes buffered block mutation events as one batch
+   */
+  public commitAtomic(): void {
+    const events = this.atomicQueue;
+
+    this.atomicTransaction = false;
+    this.atomicQueue = [];
+
+    if (events.length === 0) {
+      return;
+    }
+
+    /**
+     * Deduplicate by block id and mutation type, like the regular batching does
+     */
+    const uniqueEvents = new Map<UniqueBlockMutationKey, BlockMutationEvent>();
+
+    events.forEach((event) => {
+      uniqueEvents.set(`block:${event.detail.target.id}:event:${event.type as BlockMutationType}`, event);
+    });
+
+    this.flushEvents(Array.from(uniqueEvents.values()));
+  }
+
+  /**
+   * Drops buffered block mutation events
+   */
+  public abortAtomic(): void {
+    this.atomicTransaction = false;
+    this.atomicQueue = [];
+  }
+
+  /**
    * Call onChange event passed to Editor.js configuration
    *
    * @param event - some of our custom change events
    */
   private particularBlockChanged(event: BlockMutationEvent): void {
     if (this.disabled || !_.isFunction(this.config.onChange)) {
+      return;
+    }
+
+    /**
+     * Buffer the event while an atomic operation is in progress
+     */
+    if (this.atomicTransaction) {
+      this.atomicQueue.push(event);
+
       return;
     }
 
@@ -116,23 +177,27 @@ export default class ModificationsObserver extends Module {
     }
 
     this.batchingTimeout = setTimeout(() => {
-      let eventsToEmit;
-
-      /**
-       * Ih we have only 1 event in a queue, unwrap it
-       */
-      if (this.batchingOnChangeQueue.size === 1) {
-        eventsToEmit = this.batchingOnChangeQueue.values().next().value;
-      } else {
-        eventsToEmit = Array.from(this.batchingOnChangeQueue.values());
-      }
-
-      if (this.config.onChange) {
-        this.config.onChange(this.Editor.API.methods, eventsToEmit);
-      }
-
+      this.flushEvents(Array.from(this.batchingOnChangeQueue.values()));
       this.batchingOnChangeQueue.clear();
     }, this.batchTime);
+  }
+
+  /**
+   * Publishes passed block mutation events as a single onChange call
+   *
+   * @param events - events to publish
+   */
+  private flushEvents(events: BlockMutationEvent[]): void {
+    if (!_.isFunction(this.config.onChange) || events.length === 0) {
+      return;
+    }
+
+    /**
+     * If we have only 1 event in a queue, unwrap it
+     */
+    const eventsToEmit = events.length === 1 ? events[0] : events;
+
+    this.config.onChange(this.Editor.API.methods, eventsToEmit);
   }
 
   /**

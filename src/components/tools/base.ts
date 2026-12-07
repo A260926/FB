@@ -71,7 +71,11 @@ export enum InternalBlockToolSettings {
   /**
    * Tool paste config
    */
-  PasteConfig = 'pasteConfig'
+  PasteConfig = 'pasteConfig',
+  /**
+   * Tool reference config for the structured clipboard protocol
+   */
+  ReferenceConfig = 'referenceConfig'
 }
 
 /**

@@ -13,6 +13,7 @@ import Shortcuts from '../utils/shortcuts';
 import SelectionUtils from '../selection';
 import type { SanitizerConfig } from '../../../types/configs';
 import { clean } from '../utils/sanitizer';
+import { composeClipboardBlock, extractPlainText, type ClipboardPayloadBlock } from '../utils/clipboard';
 
 /**
  *
@@ -280,6 +281,11 @@ export default class BlockSelection extends Module {
   /**
    * Reduce each Block and copy its content
    *
+   * Structured clipboard protocol:
+   *  - each entry keeps the stable source Block ID and the copy order
+   *  - Tools may declare reference fields; those are recorded per entry so
+   *    internal references can be rebound on paste
+   *
    * @param {ClipboardEvent} e - copy/cut event
    * @returns {Promise<void>}
    */
@@ -289,9 +295,10 @@ export default class BlockSelection extends Module {
      */
     e.preventDefault();
 
+    const selectedBlocks = this.selectedBlocks;
     const fakeClipboard = $.make('div');
 
-    this.selectedBlocks.forEach((block) => {
+    selectedBlocks.forEach((block) => {
       /**
        * Make <p> tag that holds clean HTML
        */
@@ -310,10 +317,27 @@ export default class BlockSelection extends Module {
     e.clipboardData.setData('text/html', textHTML);
 
     return Promise
-      .all(this.selectedBlocks.map((block) => block.save()))
-      .then(savedData => {
+      .all(selectedBlocks.map((block) => block.save()))
+      .then((savedData) => {
         try {
-          e.clipboardData.setData(this.Editor.Paste.MIME_TYPE, JSON.stringify(savedData));
+          const payload = savedData.reduce<ClipboardPayloadBlock[]>((result, saved, index) => {
+            if (saved === undefined) {
+              return result;
+            }
+
+            const block = selectedBlocks[index];
+            const referenceConfig = block.tool.referenceConfig;
+
+            result.push(composeClipboardBlock(
+              saved,
+              referenceConfig.fields,
+              extractPlainText(saved.data, referenceConfig, block.tool.conversionConfig?.export, block.holder.textContent ?? '')
+            ));
+
+            return result;
+          }, []);
+
+          e.clipboardData.setData(this.Editor.Paste.MIME_TYPE, JSON.stringify(payload));
         } catch (err) {
           // In Firefox we can't set data in async function
         }

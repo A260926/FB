@@ -1,6 +1,7 @@
 import {BlockToolData} from '../tools';
 import {BlockTuneData} from '../block-tunes/block-tune-data';
 import { BlockId } from './block-id';
+import { BlockReferenceResolution } from '../configs/reference-config';
 
 /**
  * Output of one Tool
@@ -26,6 +27,12 @@ export interface OutputBlockData<Type extends string = string, Data extends obje
    * Block Tunes data
    */
   tunes?: {[name: string]: BlockTuneData};
+
+  /**
+   * Reference resolutions performed when the Block was inserted from the structured clipboard.
+   * Present only for Blocks inserted by a structured paste.
+   */
+  references?: BlockReferenceResolution[];
 }
 
 export interface OutputData {

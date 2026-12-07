@@ -9,9 +9,17 @@ import type {
   SanitizerRule
 } from '../../../types';
 import type Block from '../block';
-import type { SavedData } from '../../../types/data-formats';
+import type { RenderResult } from '../block';
 import { clean, sanitizeBlocks } from '../utils/sanitizer';
 import type BlockToolAdapter from '../tools/block';
+import type { BlockReferenceResolution } from '../../../types/configs/reference-config';
+import {
+  areReferenceFieldsCompatible,
+  parseClipboardPayload,
+  rebindReferences
+} from '../utils/clipboard';
+import type { ClipboardPayload, ClipboardPayloadBlock } from '../utils/clipboard';
+import { PasteReferencesUnresolved } from '../events';
 
 /**
  * Tag substitute object.
@@ -109,6 +117,103 @@ interface PasteData {
 }
 
 /**
+ * Result of planning an insert of a structured clipboard batch.
+ */
+interface StructuredInsertionPlan {
+  /**
+   * Source Block ids in copy order.
+   * Every source id gets a freshly generated target id, even if the Block is degraded.
+   */
+  sourceIds: string[];
+
+  /**
+   * Newly generated ids mapped by source id
+   */
+  newIdBySourceId: Map<string, string>;
+
+  /**
+   * Source ids degraded to plain text because the Tool is unavailable or its payload is incompatible
+   */
+  degradedSourceIds: Set<string>;
+
+  /**
+   * Entries to be inserted, in copy order
+   */
+  entries: PlannedInsertionEntry[];
+}
+
+/**
+ * One Block of a planned structured insertion
+ */
+interface PlannedInsertionEntry {
+  /**
+   * Tool to insert
+   */
+  tool: string;
+
+  /**
+   * Data to insert
+   */
+  data: Record<string, unknown>;
+
+  /**
+   * Tunes data
+   */
+  tunes?: { [name: string]: unknown };
+
+  /**
+   * Source Block id
+   */
+  sourceId: string;
+
+  /**
+   * Target Block id
+   */
+  targetId: string;
+
+  /**
+   * True if the entry was degraded to plain text
+   */
+  degraded: boolean;
+
+  /**
+   * Reference resolutions for the entry's data
+   */
+  resolutions: BlockReferenceResolution[];
+
+  /**
+   * Plain-text representation for a degraded entry
+   */
+  plainText: string;
+}
+
+/**
+ * Captured insertion anchor.
+ *
+ * The anchor is defined by a Block instance rather than a numeric index,
+ * so concurrent edits between the paste event and the asynchronous insert
+ * cannot shift the target position.
+ */
+interface InsertionAnchor {
+  /**
+   * Block the insertion is anchored to.
+   * `null` means the beginning of the Editor.
+   */
+  block: Block | null;
+
+  /**
+   * True when the anchored Block is an empty default Block and should be replaced
+   * by the first pasted Block. Otherwise the batch is inserted after the anchored Block.
+   */
+  replace: boolean;
+
+  /**
+   * Saved DOM selection to restore when the insertion fails
+   */
+  savedSelectionRange: Range | null;
+}
+
+/**
  * @class Paste
  * @classdesc Contains methods to handle paste on editor
  * @module Paste
@@ -191,14 +296,19 @@ export default class Paste extends Module {
     let htmlData = dataTransfer.getData('text/html');
 
     /**
-     * If EditorJS json is passed, insert it
+     * If EditorJS data is passed, try to insert it using the structured clipboard protocol.
+     *
+     * The whole payload is validated first. If validation fails, we fall back to the
+     * regular text/HTML processing below.
      */
     if (editorJSData) {
-      try {
-        this.insertEditorJSData(JSON.parse(editorJSData));
+      const payload = parseClipboardPayload(editorJSData);
+
+      if (payload !== null) {
+        await this.insertStructuredData(payload);
 
         return;
-      } catch (e) { } // Do nothing and continue execution as usual if error appears
+      }
     }
 
     /**
@@ -902,33 +1012,492 @@ export default class Paste extends Module {
   }
 
   /**
-   * Insert data passed as application/x-editor-js JSON
+   * Insert data passed as application/x-editor-js JSON.
    *
-   * @param {Array} blocks — Blocks' data to insert
-   * @returns {void}
+   * This implements the structured clipboard protocol:
+   *
+   *  1. The whole batch is planned up-front: every Block gets a fresh target id,
+   *     and every Tool/payload pair is checked against the current Editor instance.
+   *  2. Blocks whose Tools are unavailable are degraded to the plain text provided
+   *     by the source Tool.
+   *  3. Internal references (targets inside the copied set) are rebound to the
+   *     freshly generated ids. External references are kept as is.
+   *  4. Every target Block is created and initialized before anything is inserted.
+   *     If any of them fails, the insertion is aborted and the previous selection
+   *     is restored.
+   *  5. Only a fully initialized batch is inserted and published to change listeners.
+   *
+   * @param payload - parsed clipboard payload
    */
-  private insertEditorJSData(blocks: Pick<SavedData, 'id' | 'data' | 'tool'>[]): void {
-    const { BlockManager, Caret, Tools } = this.Editor;
-    const sanitizedBlocks = sanitizeBlocks(blocks, (name) =>
-      Tools.blockTools.get(name).sanitizeConfig
-    );
+  private async insertStructuredData(payload: ClipboardPayload): Promise<void> {
+    const { BlockManager, Caret, ModificationsObserver } = this.Editor;
 
-    sanitizedBlocks.forEach(({ tool, data }, i) => {
-      let needToReplaceCurrentBlock = false;
+    const anchor = this.captureInsertionAnchor();
+    const preparedBlocks: Block[] = [];
 
-      if (i === 0) {
-        const isCurrentBlockDefault = BlockManager.currentBlock && BlockManager.currentBlock.tool.isDefault;
+    let plan: StructuredInsertionPlan;
 
-        needToReplaceCurrentBlock = isCurrentBlockDefault && BlockManager.currentBlock.isEmpty;
+    try {
+      plan = this.planStructuredInsertion(payload);
+    } catch (error) {
+      this.restoreInsertionAnchor(anchor);
+
+      _.log(`Paste was aborted because the clipboard payload could not be processed: %o`, 'warn', error);
+
+      return;
+    }
+
+    /**
+     * Initialize every Block first. Created Blocks are not attached to the Editor DOM,
+     * so no change events are published during this stage and user edits made while
+     * an asynchronous Tool is initializing are still delivered normally.
+     */
+    try {
+      await this.composeStructuredBlocks(plan, preparedBlocks);
+    } catch (error) {
+      this.destroyPreparedBlocks(preparedBlocks);
+      this.restoreInsertionAnchor(anchor);
+
+      _.log(`Paste was aborted because a Tool failed to initialize: %o`, 'warn', error);
+
+      return;
+    }
+
+    /**
+     * All Blocks were initialized successfully. Publish the insertion as one atomic batch:
+     * block mutation events are buffered during insertMany and flushed together, so a
+     * half-batch never reaches change listeners.
+     */
+    ModificationsObserver.startAtomic();
+
+    try {
+      /**
+       * Resolve the insertion point from the anchor Block.
+       *
+       * When the anchor is the empty default Block being replaced, its current index
+       * is used for the replacement. Otherwise the batch goes right after the anchor.
+       */
+      let insertionIndex: number;
+      let shouldReplace = false;
+
+      if (anchor.block === null) {
+        insertionIndex = 0;
+      } else {
+        const anchorIndex = BlockManager.getBlockIndex(anchor.block);
+
+        /**
+         * Re-evaluate the replacement decision at insertion time: the user could have typed
+         * into the empty default Block while the batch was initializing.
+         */
+        shouldReplace = anchor.replace && anchor.block.tool.isDefault && anchor.block.isEmpty;
+
+        if (anchorIndex === -1) {
+          /**
+           * The anchor Block was removed by a concurrent edit. Append the batch to the end of the Editor
+           * rather than silently inserting it at an unrelated numeric position.
+           */
+          insertionIndex = BlockManager.blocks.length;
+          shouldReplace = false;
+        } else {
+          insertionIndex = shouldReplace ? anchorIndex : anchorIndex + 1;
+        }
       }
 
-      const block = BlockManager.insert({
-        tool,
-        data,
-        replace: needToReplaceCurrentBlock,
+      const blockToReplace = shouldReplace
+        ? BlockManager.getBlockByIndex(insertionIndex)
+        : undefined;
+
+      /**
+       * The batch is only inserted after every Tool has been initialized successfully.
+       * Every block-added/block-removed event fired here is buffered.
+       */
+      BlockManager.insertMany(preparedBlocks, insertionIndex, blockToReplace);
+
+      this.applyStructuredBlockMetadata(preparedBlocks, plan);
+
+      /**
+       * Now the batch is fully inserted — publish its events as a single onChange call.
+       */
+      ModificationsObserver.commitAtomic();
+
+      const lastBlock = preparedBlocks[preparedBlocks.length - 1];
+
+      if (lastBlock) {
+        try {
+          Caret.setToBlock(lastBlock, Caret.positions.END);
+        } catch (e) {
+          _.log(`Unable to set caret to the last pasted Block: %o`, 'warn', e);
+        }
+      }
+    } catch (error) {
+      /**
+       * Roll back the Blocks that were already inserted. Removal events are still buffered,
+       * so listeners never observe the failed attempt.
+       */
+      BlockManager.removeInsertedBatch(preparedBlocks);
+      this.restoreInsertionAnchor(anchor);
+
+      ModificationsObserver.abortAtomic();
+
+      _.log(`Paste was aborted because a step of the insertion failed: %o`, 'warn', error);
+    }
+  }
+
+  /**
+   * Captures the insertion anchor from the current Editor state.
+   *
+   * The anchor is a Block reference (not a numeric index) so it stays valid
+   * while the user continues editing during an asynchronous paste.
+   */
+  private captureInsertionAnchor(): InsertionAnchor {
+    const { BlockManager } = this.Editor;
+    const currentBlock = BlockManager.currentBlock;
+    const savedSelectionRange = window.getSelection()?.rangeCount
+      ? window.getSelection().getRangeAt(0).cloneRange()
+      : null;
+
+    if (currentBlock === undefined) {
+      return {
+        block: null,
+        replace: false,
+        savedSelectionRange,
+      };
+    }
+
+    /**
+     * An empty default Block is replaced by the first pasted Block.
+     * Any other Block becomes the anchor the batch is inserted after.
+     *
+     * In both cases the anchor is a Block instance, so its live index is used
+     * when the insert actually happens.
+     */
+    return {
+      block: currentBlock,
+      replace: currentBlock.tool.isDefault && currentBlock.isEmpty,
+      savedSelectionRange,
+    };
+  }
+
+  /**
+   * Restores the selection captured before an insertion attempt
+   *
+   * @param anchor - captured insertion anchor
+   */
+  private restoreInsertionAnchor(anchor: InsertionAnchor): void {
+    const selection = window.getSelection();
+
+    if (!selection) {
+      return;
+    }
+
+    selection.removeAllRanges();
+
+    if (anchor.savedSelectionRange !== null && !(anchor.block !== null && anchor.block.destroyed)) {
+      try {
+        selection.addRange(anchor.savedSelectionRange);
+
+        return;
+      } catch (e) {
+        /**
+         * The saved range may point to a removed node. Fall through to the Block-based restore.
+         */
+      }
+    }
+
+    if (anchor.block !== null && !anchor.block.destroyed) {
+      this.Editor.Caret.setToBlock(anchor.block, this.Editor.Caret.positions.END);
+    }
+  }
+
+  /**
+   * Builds an insertion plan for the structured clipboard payload.
+   *
+   * The plan is computed before any Block is created, so the batch can be rejected
+   * as a whole.
+   *
+   * @param payload - parsed clipboard payload
+   */
+  private planStructuredInsertion(payload: ClipboardPayload): StructuredInsertionPlan {
+    const { Tools } = this.Editor;
+    const copiedSourceIds = new Set<string>();
+    const newIdBySourceId = new Map<string, string>();
+    const degradedSourceIds = new Set<string>();
+
+    /**
+     * First pass: allocate every target id and collect the whole copied set.
+     * Reference rebinding has to know the complete copied set, including Blocks
+     * declared later in the payload, so it can distinguish internal refs from external ones.
+     */
+    const sourceIdsByBlock: string[] = payload.blocks.map((blockData) => {
+      /**
+       * Legacy payloads may not carry source ids. Generate one for internal reference resolution only.
+       */
+      const sourceId = blockData.sourceId ?? _.generateBlockId();
+
+      if (!copiedSourceIds.has(sourceId)) {
+        copiedSourceIds.add(sourceId);
+      }
+
+      return sourceId;
+    });
+
+    sourceIdsByBlock.forEach((sourceId) => {
+      if (!newIdBySourceId.has(sourceId)) {
+        newIdBySourceId.set(sourceId, _.generateBlockId());
+      }
+    });
+
+    /**
+     * Second pass: decide which Blocks can be restored and degrade the rest.
+     */
+    payload.blocks.forEach((blockData, index) => {
+      const sourceId = sourceIdsByBlock[index];
+      const toolAdapter = Tools.available.blockTools.get(blockData.tool);
+
+      const isDegraded = toolAdapter === undefined || !this.isPayloadCompatibleWithTool(blockData, toolAdapter);
+
+      if (isDegraded) {
+        degradedSourceIds.add(sourceId);
+      }
+    });
+
+    /**
+     * Third pass: compose entries with references rebound to the freshly generated ids
+     */
+    const entries: PlannedInsertionEntry[] = payload.blocks.map((blockData, index) => {
+      const sourceId = sourceIdsByBlock[index];
+      const targetId = newIdBySourceId.get(sourceId) as string;
+      const toolAdapter = Tools.available.blockTools.get(blockData.tool);
+
+      if (degradedSourceIds.has(sourceId) || toolAdapter === undefined) {
+        return {
+          tool: this.getDegradedToolName(),
+          sourceId,
+          targetId,
+          degraded: true,
+          resolutions: [],
+          plainText: this.getDegradedPlainText(blockData),
+          data: this.composeDegradedData(this.getDegradedPlainText(blockData)),
+          /**
+           * Tunes of the original Tool are not applied to the degraded plain-text Block
+           */
+          tunes: undefined,
+        };
+      }
+
+      const sanitized = sanitizeBlocks([ {
+        tool: blockData.tool,
+        data: blockData.data,
+      } ], toolAdapter.sanitizeConfig)[0].data as Record<string, unknown>;
+
+      const { data: reboundData, resolutions } = rebindReferences(
+        sanitized,
+        toolAdapter.referenceConfig.fields,
+        {
+          newIdBySourceId,
+          copiedSourceIds,
+          degradedSourceIds,
+        }
+      );
+
+      return {
+        tool: blockData.tool,
+        sourceId,
+        targetId,
+        degraded: false,
+        resolutions,
+        plainText: blockData.plainText ?? '',
+        data: reboundData as Record<string, unknown>,
+        tunes: blockData.tunes,
+      };
+    });
+
+    return {
+      sourceIds: Array.from(copiedSourceIds),
+      newIdBySourceId,
+      degradedSourceIds,
+      entries,
+    };
+  }
+
+  /**
+   * Checks that the clipboard payload matches the current Tool declaration.
+   *
+   * Copy records reference field declarations. If the Tool version changed and the
+   * declarations no longer match, the Entry cannot be interpreted safely.
+   *
+   * @param blockData - clipboard entry
+   * @param toolAdapter - current Tool adapter
+   */
+  private isPayloadCompatibleWithTool(blockData: ClipboardPayloadBlock, toolAdapter: BlockToolAdapter): boolean {
+    if (blockData.references === undefined) {
+      /**
+       * Legacy payload without declarations — accept it as is
+       */
+      return true;
+    }
+
+    return areReferenceFieldsCompatible(
+      blockData.references.fields,
+      toolAdapter.referenceConfig.fields
+    );
+  }
+
+  /**
+   * Returns the Tool name used to insert degraded (plain-text) entries.
+   *
+   * The source Tool's data cannot be rendered in the target Editor, so it is inserted
+   * as plain text. The paragraph Tool is preferred as the canonical text container;
+   * otherwise the configured default Block Tool is used.
+   *
+   * @returns {string}
+   */
+  private getDegradedToolName(): string {
+    const { Tools } = this.Editor;
+
+    if (Tools.available.blockTools.has('paragraph')) {
+      return 'paragraph';
+    }
+
+    return this.config.defaultBlock;
+  }
+
+  /**
+   * Composes data for a degraded (plain-text) entry
+   *
+   * @param plainText - plain-text representation
+   */
+  private composeDegradedData(plainText: string): Record<string, unknown> {
+    return {
+      text: plainText,
+    };
+  }
+
+  /**
+   * Returns a plain-text fallback for a Block whose Tool is unavailable.
+   *
+   * The clipboard payload keeps the plain-text representation produced by the source Tool.
+   *
+   * @param blockData - clipboard entry
+   */
+  private getDegradedPlainText(blockData: ClipboardPayloadBlock): string {
+    let text: string;
+
+    if (_.isString(blockData.plainText) && blockData.plainText.trim() !== '') {
+      text = blockData.plainText as string;
+    } else {
+      const dataText = blockData.data?.text;
+
+      text = _.isString(dataText) ? dataText as string : '';
+    }
+
+    /**
+     * The degraded Block must contain plain text, so strip any markup the source Tool stored
+     */
+    if (text !== '' && $.isHTMLString(text)) {
+      const wrapper = $.make('div', undefined, {
+        innerHTML: text,
       });
 
-      Caret.setToBlock(block, Caret.positions.END);
+      return wrapper.textContent ?? '';
+    }
+
+    return text;
+  }
+
+  /**
+   * Creates and initializes every Block of the structured batch.
+   *
+   * Nothing is inserted into the Editor here: if any Tool throws or rejects during
+   * initialization (including asynchronous render), the whole batch fails.
+   *
+   * Created Blocks are pushed to the passed array as soon as they exist, so a failure
+   * in the middle of the batch can roll back everything that was already created.
+   *
+   * @param plan - insertion plan
+   * @param preparedBlocks - output array of created Blocks
+   */
+  private async composeStructuredBlocks(plan: StructuredInsertionPlan, preparedBlocks: Block[]): Promise<void> {
+    const { BlockManager } = this.Editor;
+    const initialization: Promise<unknown>[] = [];
+
+    /**
+     * Create and start rendering all Blocks first. Async Tools initialize in parallel and
+     * may settle out of order, but the resulting Blocks keep the payload order.
+     */
+    for (const entry of plan.entries) {
+      const block = BlockManager.composeBlock({
+        id: entry.targetId,
+        tool: entry.tool,
+        data: entry.data,
+        tunes: entry.tunes ?? {},
+      });
+
+      preparedBlocks.push(block);
+      initialization.push(block.ready);
+    }
+
+    const results = await Promise.all(initialization) as RenderResult[];
+    const failed = results.find((result) => !result.ok);
+
+    if (failed !== undefined) {
+      throw failed.error ?? new Error('A Tool failed to render during paste');
+    }
+  }
+
+  /**
+   * Destroys Blocks that were created for an insertion attempt but never inserted
+   *
+   * @param preparedBlocks - prepared Block instances
+   */
+  private destroyPreparedBlocks(preparedBlocks: Block[]): void {
+    preparedBlocks.forEach((block) => {
+      try {
+        block.holder?.remove();
+        block.destroy();
+      } catch (e) {
+        // Ignore cleanup errors
+      }
+    });
+
+    preparedBlocks.length = 0;
+  }
+
+  /**
+   * Applies reference metadata to the inserted Blocks.
+   *
+   * Blocks that reference unresolved targets get an explicit state, and the Editor emits
+   * a notification event so host applications can react.
+   *
+   * @param blocks - inserted Blocks in copy order
+   * @param plan - insertion plan
+   */
+  private applyStructuredBlockMetadata(blocks: Block[], plan: StructuredInsertionPlan): void {
+    blocks.forEach((block, index) => {
+      const entry = plan.entries[index];
+
+      if (entry === undefined) {
+        return;
+      }
+
+      if (entry.resolutions.length === 0) {
+        return;
+      }
+
+      block.setReferenceResolutions(entry.resolutions);
+
+      const hasUnresolved = entry.resolutions.some((resolution) =>
+        resolution.refs.some((ref) => ref.status === 'unresolved')
+      );
+
+      if (hasUnresolved) {
+        block.unresolvedReferences = true;
+
+        this.eventsDispatcher.emit(PasteReferencesUnresolved, {
+          blockId: block.id,
+          resolutions: entry.resolutions,
+        });
+      }
     });
   }
 

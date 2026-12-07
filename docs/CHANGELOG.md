@@ -3,6 +3,11 @@
 ### 2.32.0
 
 - `Improvement` - Removed "Narrow" ("Thin") mode. On non-mobile viewports, Plus and Block Tunes controls now use a responsive action rail beside the editor content.
+- `New` - Structured clipboard protocol for Block tools: copied Blocks keep their stable source IDs, copy order and Tool-declared reference fields; on paste every Block gets a new ID and internal references are rebound to it. References pointing outside the copied set stay external and are never re-connected to same-named Blocks on the page.
+- `New` - Tools can declare reference fields of their saved data via the static `referenceConfig` getter.
+- `Improvement` - Pasting a batch validates the whole payload and Tools first; unsupported Tools are degraded to plain text and referencing Blocks get an explicit unresolved state.
+- `Improvement` - Async Tool initialization is completed for the whole batch before anything is inserted; a failed initialization rolls the insertion back and restores the previous selection.
+- `Improvement` - Pasting during concurrent editing resolves the insertion point from an anchor Block instead of a stale numeric index.
 - `Improvement` - `paste` config supports filter functions for tag-based substitution
 - `Fix` - "Convert to" is not shown in the Inline Toolbar when there are no tools to convert to
 - `Fix` - Invoke tool `reset()` methods on `Tools.destroy()`, catching and logging any errors as warnings

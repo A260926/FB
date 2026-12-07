@@ -28,6 +28,7 @@ import { FakeCursorAboutToBeToggled, FakeCursorHaveBeenSet, RedactorDomChanged }
 import type { RedactorDomChangedPayload } from '../events/RedactorDomChanged';
 import { convertBlockDataToString, isSameBlockData } from '../utils/blocks';
 import { PopoverItemType } from '@/types/utils/popover/popover-item-type';
+import type { BlockReferenceResolution } from '../../../types/configs/reference-config';
 
 /**
  * Interface describes Block class constructor argument
@@ -97,6 +98,31 @@ interface BlockEvents {
 }
 
 /**
+ * Reference resolutions stored for a Block after structured paste
+ */
+export interface BlockReferenceState {
+  /**
+   * Per-field reference resolution reports
+   */
+  resolutions: BlockReferenceResolution[];
+}
+
+/**
+ * Outcome of the Tool's asynchronous render
+ */
+export interface RenderResult {
+  /**
+   * False when the Tool's render function threw or rejected
+   */
+  ok: boolean;
+
+  /**
+   * Error thrown by the Tool, if any
+   */
+  error?: unknown;
+}
+
+/**
  * @classdesc Abstract Block class that contains Block information, Tool name and Tool class instance
  * @property {BlockTool} tool - Tool instance
  * @property {HTMLElement} holder - Div element that wraps block content with Tool's content. Has `ce-block` CSS class
@@ -115,6 +141,7 @@ export default class Block extends EventsDispatcher<BlockEvents> {
       content: 'ce-block__content',
       selected: 'ce-block--selected',
       dropTarget: 'ce-block--drop-target',
+      referencesUnresolved: 'ce-block--references-unresolved',
     };
   }
 
@@ -202,6 +229,29 @@ export default class Block extends EventsDispatcher<BlockEvents> {
   private redactorDomChangedCallback: (payload: RedactorDomChangedPayload) => void;
 
   /**
+   * Promise that resolves when the Tool's render result (if asynchronous) is ready.
+   * Resolves with the initialization outcome instead of rejecting, so that flows
+   * which never await it do not produce unhandled rejections.
+   */
+  private renderReady: Promise<RenderResult> = Promise.resolve({ ok: true });
+
+  /**
+   * Reference resolutions stored on the Block after a structured paste
+   */
+  private referenceState: BlockReferenceState | null = null;
+
+  /**
+   * Flag set by Editor core for Blocks which reference missing internal targets.
+   * Reflects an unresolved state in the Block's DOM until the Tool is restored.
+   */
+  private unresolvedReference = false;
+
+  /**
+   * True when the Block is destroyed and should not touch the DOM anymore
+   */
+  private isDestroyed = false;
+
+  /**
    * Current block API interface
    */
   private readonly blockAPI: BlockAPIInterface;
@@ -253,6 +303,14 @@ export default class Block extends EventsDispatcher<BlockEvents> {
      * Bind block events in RIC for optimizing of constructing process time
      */
     window.requestIdleCallback(() => {
+      /**
+       * A Block may be destroyed (for example, when a paste batch is rolled back)
+       * before the callback fires
+       */
+      if (this.isDestroyed) {
+        return;
+      }
+
       /**
        * Start watching block mutations
        */
@@ -504,6 +562,82 @@ export default class Block extends EventsDispatcher<BlockEvents> {
   }
 
   /**
+   * True if the Block was destroyed and should not be mutated anymore
+   *
+   * @returns {boolean}
+   */
+  public get destroyed(): boolean {
+    return this.isDestroyed;
+  }
+
+  /**
+   * Resolves when the Tool's content is rendered.
+   *
+   * For synchronous render, resolves immediately.
+   * For asynchronous render, resolves when the render promise settles; the value
+   * reports whether the initialization succeeded.
+   *
+   * @returns {Promise<RenderResult>}
+   */
+  public get ready(): Promise<RenderResult> {
+    return this.renderReady;
+  }
+
+  /**
+   * Stores reference resolutions for the Block after a structured paste
+   *
+   * @param resolutions - per-field reference resolution reports
+   */
+  public setReferenceResolutions(resolutions: BlockReferenceResolution[]): void {
+    this.referenceState = {
+      resolutions,
+    };
+  }
+
+  /**
+   * Returns reference resolutions stored after a structured paste (null if the Block was not pasted structurally)
+   *
+   * @returns {BlockReferenceState | null}
+   */
+  public getReferenceResolutions(): BlockReferenceState | null {
+    return this.referenceState;
+  }
+  /**
+   * Marks the Block as containing unresolved references.
+   * Applies a visible state to the rendered Block so users can distinguish it.
+   *
+   * @param state - unresolved state
+   */
+  public set unresolvedReferences(state: boolean) {
+    if (this.unresolvedReference === state) {
+      return;
+    }
+
+    this.unresolvedReference = state;
+
+    if (!$.isElement(this.holder)) {
+      return;
+    }
+
+    if (state) {
+      this.holder.setAttribute('data-references-unresolved', 'true');
+      this.holder.classList.add(Block.CSS.referencesUnresolved);
+    } else {
+      this.holder.removeAttribute('data-references-unresolved');
+      this.holder.classList.remove(Block.CSS.referencesUnresolved);
+    }
+  }
+
+  /**
+   * True if the Block contains unresolved internal references
+   *
+   * @returns {boolean}
+   */
+  public get hasUnresolvedReferences(): boolean {
+    return this.unresolvedReference;
+  }
+
+  /**
    * Calls Tool's method
    *
    * Method checks tool property {MethodName}. Fires method with passes params If it is instance of Function
@@ -549,6 +683,11 @@ export default class Block extends EventsDispatcher<BlockEvents> {
    * @returns {object}
    */
   public async save(): Promise<undefined | SavedData> {
+    /**
+     * Wait for a possibly asynchronous Tool render so the content element exists
+     */
+    await this.renderReady;
+
     const extractedBlock = await this.toolInstance.save(this.pluginsContent as HTMLElement);
     const tunesData: { [name: string]: BlockTuneData } = this.unavailableTunesData;
 
@@ -577,13 +716,22 @@ export default class Block extends EventsDispatcher<BlockEvents> {
         /** measure promise execution */
         measuringEnd = window.performance.now();
 
-        return {
+        const savedData: SavedData = {
           id: this.id,
           tool: this.name,
           data: finishedExtraction,
           tunes: tunesData,
           time: measuringEnd - measuringStart,
         };
+
+        /**
+         * Expose reference resolutions for Blocks inserted by a structured paste
+         */
+        if (this.referenceState !== null && this.referenceState.resolutions.length > 0) {
+          savedData.references = this.referenceState.resolutions;
+        }
+
+        return savedData;
       })
       .catch((error) => {
         _.log(`Saving process for ${this.name} tool failed due to the ${error}`, 'log', 'red');
@@ -686,6 +834,7 @@ export default class Block extends EventsDispatcher<BlockEvents> {
    * Call Tool instance destroy method
    */
   public destroy(): void {
+    this.isDestroyed = true;
     this.holder.removeEventListener('change', this.handleSelectChange);
     this.unwatchBlockMutations();
     this.removeInputEvents();
@@ -752,8 +901,40 @@ export default class Block extends EventsDispatcher<BlockEvents> {
    */
   private compose(): HTMLDivElement {
     const wrapper = $.make('div', Block.CSS.wrapper) as HTMLDivElement,
-        contentNode = $.make('div', Block.CSS.content),
-        pluginsContent = this.toolInstance.render();
+        contentNode = $.make('div', Block.CSS.content);
+
+    /**
+     * Tool's render might be asynchronous. In this case the content placeholder
+     * is appended immediately and filled when the render result arrives.
+     * Block.ready resolves when the actual Tool content is in the DOM.
+     */
+    const renderResult = this.toolInstance.render();
+
+    if (_.isPromise(renderResult)) {
+      this.renderReady = renderResult
+        .then((pluginsContent) => {
+          if (this.isDestroyed) {
+            return { ok: true };
+          }
+
+          const element = pluginsContent as HTMLElement;
+
+          this.setToolRenderedElement(element);
+          contentNode.appendChild(element);
+
+          return { ok: true };
+        })
+        .catch((error) => {
+          _.log(`Render process for ${this.name} tool failed due to the ${error}`, 'error');
+
+          return { ok: false, error };
+        });
+    } else {
+      const element = renderResult as HTMLElement;
+
+      this.setToolRenderedElement(element);
+      contentNode.appendChild(element);
+    }
 
     if (import.meta.env.MODE === 'test') {
       wrapper.setAttribute('data-cy', 'block-wrapper');
@@ -764,13 +945,6 @@ export default class Block extends EventsDispatcher<BlockEvents> {
      * Useful for standalone modules development. For example, allows to identify Block by some child node. Or scroll to a particular Block by id.
      */
     wrapper.dataset.id = this.id;
-
-    /**
-     * Saving a reference to plugin's content element for guaranteed accessing it later
-     */
-    this.toolRenderedElement = pluginsContent;
-
-    contentNode.appendChild(this.toolRenderedElement);
 
     /**
      * Block Tunes might wrap Block's content node to provide any UI changes
@@ -797,6 +971,16 @@ export default class Block extends EventsDispatcher<BlockEvents> {
     wrapper.appendChild(wrappedContentNode);
 
     return wrapper;
+  }
+
+  /**
+   * Stores a reference to the Tool's rendered element.
+   * If the Tool root changes later, the Block instance keeps the latest element.
+   *
+   * @param element - Tool's rendered element
+   */
+  private setToolRenderedElement(element: HTMLElement): void {
+    this.toolRenderedElement = element;
   }
 
   /**
@@ -988,6 +1172,13 @@ export default class Block extends EventsDispatcher<BlockEvents> {
      */
     this.redactorDomChangedCallback = (payload) => {
       const { mutations } = payload;
+
+      /**
+       * Tool content may not be rendered yet when the Tool renders asynchronously
+       */
+      if (this.toolRenderedElement === null) {
+        return;
+      }
 
       const mutationBelongsToBlock = mutations.some(record => isMutationBelongsToElement(record, this.toolRenderedElement));
 

@@ -8,6 +8,8 @@ import type {
   PasteConfig, SanitizerConfig, ToolboxConfig,
   ToolboxConfigEntry
 } from '@/types';
+import type { NormalizedBlockReferenceConfig, BlockReferenceConfigInput } from '../../../types/configs/reference-config';
+import { normalizeReferenceConfig } from '../utils/clipboard';
 import * as _ from '../utils';
 import type InlineToolAdapter from './inline';
 import type BlockTuneAdapter from './tune';
@@ -161,6 +163,33 @@ export default class BlockToolAdapter extends BaseToolAdapter<ToolType.Block, IB
    */
   public get pasteConfig(): PasteConfig {
     return this.constructable[InternalBlockToolSettings.PasteConfig] ?? {};
+  }
+
+  /**
+   * Returns normalized Tool reference configuration.
+   *
+   * A Tool declares fields of its saved data that contain IDs of other Blocks
+   * via the static `referenceConfig` property.
+   */
+  public get referenceConfig(): NormalizedBlockReferenceConfig {
+    const rawConfig = this.constructable[InternalBlockToolSettings.ReferenceConfig] as BlockReferenceConfigInput | undefined;
+    const normalized = normalizeReferenceConfig(rawConfig);
+
+    /**
+     * `plainText` is available only in the object form of the config
+     */
+    const plainText = (_.isObject(rawConfig) && !Array.isArray(rawConfig))
+      ? (rawConfig as unknown as { plainText?: unknown }).plainText
+      : undefined;
+
+    const plainTextExtractor = (_.isString(plainText) || _.isFunction(plainText))
+      ? plainText as NormalizedBlockReferenceConfig['plainText']
+      : undefined;
+
+    return {
+      fields: normalized.fields,
+      plainText: plainTextExtractor,
+    };
   }
 
   /**

@@ -62,6 +62,7 @@ Options that Tool can specify. All settings should be passed as static propertie
 | `isTune` | _Boolean_ | `false` | Describes Tool as a [Block Tune](block-tunes.md) |
 | `sanitize` | _Object_ | `undefined` | Config for automatic sanitizing of saved data. See [Sanitize](#sanitize) section. |
 | `conversionConfig` | _Object_ | `undefined` | Config allows Tool to specify how it can be converted into/from another Tool. See [Conversion config](#conversion-config) section. |
+| `referenceConfig` | _Object/Array/String_ | `undefined` | Declares fields of the saved data that contain IDs of other Blocks. Used by the [structured clipboard protocol](#references-and-clipboard). |
 
 ## User configuration
 
@@ -514,6 +515,46 @@ class ListTool {
   }
 }
 ```
+
+## References and clipboard <a name="references-and-clipboard"></a>
+
+If a Tool stores IDs of other Blocks in its data (for example, "linked Block", "anchor", "mentioned in"), declare them
+via the static `referenceConfig` getter so Editor.js can keep those references consistent when Blocks are copied and pasted.
+
+```js
+class NoteTool {
+  static get referenceConfig() {
+    return {
+      /**
+       * Dot-notation paths to the fields that contain a Block ID or an array of Block IDs.
+       */
+      fields: ['anchorId', 'meta.linkedBlockIds'],
+
+      /**
+       * Optional plain-text fallback used when the Tool is not available in the target Editor.
+       * Can be a field name or a function that receives the saved data.
+       */
+      plainText: 'text',
+    };
+  }
+}
+```
+
+Short forms are also supported: `referenceConfig = ['anchorId']` or `referenceConfig = 'anchorId'`.
+
+When several Blocks are copied, Editor.js records each Block's stable source ID, the copy order, and the
+declared reference fields. On paste:
+
+* every Block gets a new ID;
+* references that point to a Block from the copied set are rebound to its new ID;
+* references to anything outside the copied set stay as external IDs — Editor.js never guesses a re-connection
+  to a Block rendered on the page that happens to have the same ID;
+* if the Tool is unavailable in the target Editor, or the clipboard payload was produced by a Tool version whose
+  reference declaration no longer matches, the Block is inserted as plain text and Blocks referring to it get an
+  explicit unresolved state.
+
+Reference resolutions performed during a paste are available as the `references` field of the corresponding entry in
+`editor.save()` output.
 
 ## Block Lifecycle hooks
 

@@ -78,6 +78,10 @@ export {
   Dictionary,
   DictValue,
   I18nConfig,
+  BlockReferenceConfig,
+  BlockReferenceConfigInput,
+  BlockReferenceResolution,
+  BlockReferenceResolutionRef,
 } from './configs';
 
 export * from './utils/popover';

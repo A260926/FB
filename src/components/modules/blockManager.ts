@@ -247,6 +247,14 @@ export default class BlockManager extends Module {
 
     if (!readOnly) {
       window.requestIdleCallback(() => {
+        /**
+         * A Block may be destroyed before the callback fires (for example, when
+         * a paste batch is rolled back)
+         */
+        if (block.destroyed) {
+          return;
+        }
+
         this.bindBlockEvents(block);
       }, { timeout: 2000 });
     }
@@ -329,8 +337,26 @@ export default class BlockManager extends Module {
    *
    * @param blocks - blocks to insert
    * @param index - index where to insert
+   * @param replacedBlock - block to remove in favour of the inserted batch (optional)
    */
-  public insertMany(blocks: Block[], index = 0): void {
+  public insertMany(blocks: Block[], index = 0, replacedBlock?: Block): void {
+    if (blocks.length === 0) {
+      return;
+    }
+
+    const shouldReplace = replacedBlock !== undefined && this.getBlockIndex(replacedBlock) === index;
+
+    if (shouldReplace) {
+      /**
+       * Remove the replaced Block atomically as part of the same batch
+       */
+      this._blocks.remove(index);
+      replacedBlock.destroy();
+      this.blockDidMutated(BlockRemovedMutationType, replacedBlock, {
+        index,
+      });
+    }
+
     this._blocks.insertMany(blocks, index);
 
     const firstBlockIndex = this.getBlockIndex(blocks[0]);
@@ -339,6 +365,36 @@ export default class BlockManager extends Module {
       this.blockDidMutated(BlockAddedMutationType, block, {
         index: firstBlockIndex + blockIndex,
       });
+    });
+  }
+
+  /**
+   * Removes a contiguous batch of Blocks that was inserted as a single operation.
+   * Used to roll back a partially applied insertion.
+   *
+   * @param blocks - Blocks to remove, in their current order
+   */
+  public removeInsertedBatch(blocks: Block[]): void {
+    /**
+     * Remove from the end so indices stay stable
+     */
+    [ ...blocks ].reverse().forEach((block) => {
+      const index = this.getBlockIndex(block);
+
+      if (index === -1) {
+        return;
+      }
+
+      this._blocks.remove(index);
+      block.destroy();
+
+      this.blockDidMutated(BlockRemovedMutationType, block, {
+        index,
+      });
+
+      if (this.currentBlockIndex >= index) {
+        this.currentBlockIndex--;
+      }
     });
   }
 
@@ -423,6 +479,10 @@ export default class BlockManager extends Module {
        * @todo make this.insert() awaitable and remove requestIdleCallback
        */
       window.requestIdleCallback(() => {
+        if (block.destroyed) {
+          return;
+        }
+
         block.call(BlockToolAPI.ON_PASTE, pasteEvent);
       });
     } catch (e) {

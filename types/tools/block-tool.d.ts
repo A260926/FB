@@ -6,6 +6,7 @@ import { API, BlockAPI, ToolboxConfig } from '../index';
 import { PasteEvent } from './paste-events';
 import { MoveEvent } from './hook-events';
 import { MenuConfig } from './menu-config';
+import type { BlockReferenceConfigInput } from '../configs/reference-config';
 
 /**
  * Describe Block Tool object
@@ -110,6 +111,14 @@ export interface BlockToolConstructable extends BaseToolConstructable {
    * Rules that specified how this Tool can be converted into/from another Tool
    */
   conversionConfig?: ConversionConfig;
+
+  /**
+   * Declares fields of the saved data that contain IDs of other Blocks.
+   * Used by the structured clipboard protocol to rebind internal references on paste.
+   *
+   * @example `static get referenceConfig() { return { fields: ['anchorId'] } }`
+   */
+  referenceConfig?: BlockReferenceConfigInput;
 
   /**
    * Is Tool supports read-only mode, this property should return true
