@@ -1,0 +1,18 @@
+{
+  "pathAfterMove": [
+    "Outer",
+    "B",
+    "a"
+  ],
+  "restoredNodes": 7,
+  "restoredEdges": 6,
+  "preservedOriginalEdges": 6,
+  "originalEdgeIds": [
+    "ab",
+    "ac",
+    "ao",
+    "bc",
+    "cd",
+    "loop"
+  ]
+}
