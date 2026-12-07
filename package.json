@@ -1,0 +1,1 @@
+{"name":"folio-publisher","private":true,"version":"1.0.0","scripts":{"start":"node app/main.js","test":"node tests/baseline.cjs"},"engines":{"node":">=22"}}

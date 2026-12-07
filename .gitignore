@@ -1,0 +1,5 @@
+/var/
+/task_support/output/
+!.gitignore
+!vendor/
+!vendor/**
