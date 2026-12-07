@@ -1,0 +1,1 @@
+{"groups":["passes","lighting","integration"],"target":"tests/observer.test.mjs","example":"examples/observer.mjs","outputKey":"frames","marker":"OBSERVER_OK"}
