@@ -1,0 +1,11 @@
+{
+ "people":[
+  {"id":"alice","zone":"America/New_York","work":[{"day":1,"start":"08:00","end":"18:00"},{"day":5,"start":"08:00","end":"18:00"}]},
+  {"id":"bob","zone":"Europe/London","work":[{"day":1,"start":"12:00","end":"23:00"},{"day":5,"start":"12:00","end":"23:00"}]}
+ ],
+ "meetings":[
+  {"id":"standup","people":["alice","bob"],"place":"A","minutes":30,"recurrence":["DTSTART;TZID=America/New_York:20250307T090000","RRULE:FREQ=DAILY;COUNT=5","EXDATE;TZID=America/New_York:20250309T090000","RDATE;TZID=America/New_York:20250310T150000"]},
+  {"id":"crossing","people":["alice"],"place":"B","minutes":120,"recurrence":["RDATE:20250307T233000Z"]}
+ ],
+ "transfers":{"A":{"B":20},"B":{"A":35}}
+}

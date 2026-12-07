@@ -1,0 +1,6 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>团队日程</title>
+<style>body{font:16px sans-serif;max-width:900px;margin:3em auto}label{display:block;margin:.7em}pre{white-space:pre-wrap}</style>
+<h1>团队日程</h1><form id="agenda"><label>参与者 <input name="person" value="alice"></label>
+<label>开始 <input name="from" value="2025-03-07T00:00:00Z"></label><label>结束 <input name="to" value="2025-03-12T00:00:00Z"></label>
+<button>查看循环会议</button></form><pre id="result" role="status"></pre>
+<script>document.querySelector('form').onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/agenda?'+new URLSearchParams(new FormData(e.target)));document.querySelector('#result').textContent=await r.text()};</script></html>
