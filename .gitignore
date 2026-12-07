@@ -1,0 +1,11 @@
+.tm_sync.config
+.idea
+.DS_Store
+.DS_Store?
+node_modules
+local_assets
+.tm_properties
+
+# Preserve the pinned jsdom test runtime bundled with this source package.
+!support/runtime/node_modules/
+!support/runtime/node_modules/**
