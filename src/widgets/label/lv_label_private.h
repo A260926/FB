@@ -31,6 +31,9 @@ extern "C" {
 struct _lv_label_t {
     lv_obj_t obj;
     char * text;
+    char * display_text;        /**< Owned projection shown instead of `text` while set.
+                                 *   Layout, drawing and letter positioning use it, but
+                                 *   `lv_label_get_text` keeps returning `text`. */
 #if LV_USE_TRANSLATION
     char * translation_tag;
 #endif /*LV_USE_TRANSLATION*/

@@ -340,6 +340,83 @@ void lv_textarea_cursor_down(lv_obj_t * obj);
  */
 void lv_textarea_cursor_up(lv_obj_t * obj);
 
+/*=====================
+ * Composition (input method preedit) functions
+ *====================*/
+
+/**
+ * Begin an input method composition session on a normal multi-line, non-password
+ * text area. While a composition is active the candidate text is shown inside the
+ * text area and wraps with it, but the committed text, the committed cursor and
+ * the text property stay untouched and no `LV_EVENT_INSERT` or
+ * `LV_EVENT_VALUE_CHANGED` is sent.
+ * The current committed cursor position and text selection are remembered and
+ * restored by `lv_textarea_composition_cancel`.
+ * @param obj       pointer to a text area object
+ * @param start     start of the committed-text range the composition replaces,
+ *                  as a Unicode codepoint index
+ * @param end       end of the replaced range (exclusive), as a Unicode codepoint
+ *                  index. `start == end` composes a pure insertion.
+ * @return          true: the session started; false: wrong object type, password
+ *                  or one-line mode, a session is already active on this object,
+ *                  invalid UTF-8 or an out-of-text range. The previous state is
+ *                  kept on failure.
+ */
+bool lv_textarea_composition_begin(lv_obj_t * obj, uint32_t start, uint32_t end);
+
+/**
+ * Replace the current composition candidate as a whole. The text area shows
+ * "committed text before the range + candidate + committed text after the range"
+ * and scrolls to keep the composition cursor visible, exactly like normal input.
+ * @param obj             pointer to a text area object
+ * @param text            the new candidate as valid UTF-8 (may be empty)
+ * @param selection_start start of the selected part of the candidate, in codepoints
+ * @param selection_end   end of the selected part (exclusive), in codepoints.
+ *                        This is also the composition cursor position.
+ * @return          true: the candidate was applied to the display; false: no
+ *                  active session, invalid UTF-8 or invalid selection range.
+ *                  The previous candidate is kept on failure.
+ */
+bool lv_textarea_composition_update(lv_obj_t * obj, const char * text, uint32_t selection_start,
+                                    uint32_t selection_end);
+
+/**
+ * Commit the composition: replace the committed-text range given to
+ * `lv_textarea_composition_begin` with the last candidate, move the cursor to the
+ * end of the inserted text and clear the text selection. Exactly one
+ * `LV_EVENT_INSERT` and one `LV_EVENT_VALUE_CHANGED` are sent on success.
+ * The whole resulting text is checked against `max_length` first and the whole
+ * candidate against `accepted_chars` second; an `LV_EVENT_INSERT` handler may
+ * still reject or rewrite the text via `lv_textarea_set_insert_replace`. On any
+ * failure nothing is truncated or dropped: the committed text, the candidate and
+ * the selection stay unchanged and no `LV_EVENT_VALUE_CHANGED` is sent.
+ * @param obj       pointer to a text area object
+ * @return          true: the candidate was committed; false: no active session,
+ *                  a limit rejected the text, the insert was rejected, or the
+ *                  insert handler edited this object itself (its edit is kept).
+ */
+bool lv_textarea_composition_commit(lv_obj_t * obj);
+
+/**
+ * Cancel the composition: drop the candidate, show the committed text again and
+ * restore the cursor position and text selection remembered on begin. No
+ * `LV_EVENT_INSERT` or `LV_EVENT_VALUE_CHANGED` is sent.
+ * @param obj       pointer to a text area object
+ * @return          true: a session was cancelled; false: no active session
+ */
+bool lv_textarea_composition_cancel(lv_obj_t * obj);
+
+/**
+ * Get the composition cursor rectangle in screen coordinates, taken from the
+ * text area's real cursor: the label's actual font, line spacing, wrap width and
+ * all ancestor scroll offsets are accounted for.
+ * @param obj       pointer to a text area object
+ * @param area      store the cursor rectangle here (screen coordinates)
+ * @return          true: a composition is active and `area` was set;
+ *                  false: no active session (`area` is left untouched)
+ */
+bool lv_textarea_composition_get_cursor_area(lv_obj_t * obj, lv_area_t * area);
+
 /**********************
  *      MACROS
  **********************/

@@ -36,6 +36,9 @@ struct _lv_textarea_t {
     char * pwd_tmp;              /**< Used to store the original text in password mode */
     char * pwd_bullet;           /**< Replacement characters displayed in password mode */
     char * accepted_chars;       /**< Only these characters will be accepted. NULL: accept all */
+    const char * insert_replace; /**< Text set from `LV_EVENT_INSERT` to replace the inserted text.
+                                  *   Kept per object so nested inserts on other text areas
+                                  *   cannot overwrite it. */
     uint32_t max_length;         /**< The max. number of characters. 0: no limit */
     uint32_t pwd_show_time;      /**< Time to show characters in password mode before change them to '*' */
     struct {
@@ -54,6 +57,20 @@ struct _lv_textarea_t {
     uint8_t text_sel_in_prog : 1; /**< User is in process of selecting */
     uint8_t text_sel_en : 1;      /**< Text can be selected on this text area */
 #endif
+    struct {
+        char * candidate;        /**< Current composition (preedit) text, owned by the text area */
+        uint32_t start;          /**< Codepoint range of the committed text the composition replaces */
+        uint32_t end;
+        uint32_t sel_start;      /**< Selection inside the candidate (codepoints) */
+        uint32_t sel_end;        /**< Selection end inside the candidate: the composition cursor */
+        uint32_t saved_cursor;   /**< Committed cursor position remembered on begin */
+#if LV_LABEL_TEXT_SELECTION
+        uint32_t saved_sel_start; /**< Text selection remembered on begin */
+        uint32_t saved_sel_end;
+#endif
+        uint32_t generation;     /**< Bumped on every composition state change */
+        uint8_t active : 1;      /**< A composition session is in progress */
+    } composition;
     uint8_t pwd_mode : 1;         /**< Replace characters with '*' */
     uint8_t one_line : 1;         /**< One line mode (ignore line breaks) */
     uint8_t static_accepted_chars : 1; /**<1: Only a pointer is saved in `accepted_chars` */

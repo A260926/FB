@@ -208,6 +208,27 @@ void lv_label_set_translation_tag(lv_obj_t * obj, const char * tag);
 char * lv_label_get_text(const lv_obj_t * obj);
 
 /**
+ * Set a display projection text for a label. While a projection is set the label
+ * measures, wraps, positions letters and draws this text instead of its own text,
+ * but `lv_label_get_text` (and the text property observers can read) keeps
+ * returning the label's own text. A copy of the projection is stored.
+ * Used e.g. by text areas to show an input method composition without touching
+ * the committed text.
+ * @param obj       pointer to a label object
+ * @param text      '\0' terminated projection string. @nullable When NULL the
+ *                  projection is removed and the label shows its own text again.
+ */
+void lv_label_set_display_text(lv_obj_t * obj, const char * text);
+
+/**
+ * Get the text the label currently lays out and draws: the display projection
+ * when one is set, otherwise the label's own text.
+ * @param obj       pointer to a label object
+ * @return          the displayed text
+ */
+const char * lv_label_get_display_text(const lv_obj_t * obj);
+
+/**
  * Get the long mode of a label
  * @param obj       pointer to a label object
  * @return          the current long mode

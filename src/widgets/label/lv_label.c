@@ -51,6 +51,7 @@ static void remove_translation_tag(lv_obj_t * obj);
 static void update_text_flow(lv_obj_t * obj);
 static void lv_label_revert_dots(lv_obj_t * label);
 static void lv_label_set_dots(lv_obj_t * label, uint32_t dot_begin);
+static const char * get_layout_text(const lv_label_t * label);
 
 static void set_ofs_x_anim(void * obj, int32_t v);
 static void set_ofs_y_anim(void * obj, int32_t v);
@@ -325,6 +326,40 @@ char * lv_label_get_text(const lv_obj_t * obj)
     return label->text;
 }
 
+void lv_label_set_display_text(lv_obj_t * obj, const char * text)
+{
+    LV_CHECK_OBJ(obj, MY_CLASS, return);
+    lv_label_t * label = (lv_label_t *)obj;
+
+    /*NULL removes the projection: the label shows its own text again*/
+    if(text == NULL) {
+        if(label->display_text != NULL) {
+            lv_free(label->display_text);
+            label->display_text = NULL;
+            request_text_flow_update(obj);
+        }
+        return;
+    }
+
+    size_t text_len = lv_strlen(text) + 1;
+    /*NOTE: Using special realloc behavior, malloc-like when data_p is NULL*/
+    char * new_display_text = lv_realloc(label->display_text, text_len);
+    LV_ASSERT_MALLOC(new_display_text);
+    if(new_display_text == NULL) return;
+
+    lv_memcpy(new_display_text, text, text_len);
+    label->display_text = new_display_text;
+
+    request_text_flow_update(obj);
+}
+
+const char * lv_label_get_display_text(const lv_obj_t * obj)
+{
+    LV_CHECK_OBJ(obj, MY_CLASS, return NULL);
+    const lv_label_t * label = (const lv_label_t *)obj;
+    return get_layout_text(label);
+}
+
 lv_label_long_mode_t lv_label_get_long_mode(const lv_obj_t * obj)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return 0);
@@ -345,7 +380,7 @@ void lv_label_get_letter_pos(const lv_obj_t * obj, uint32_t char_id, lv_point_t 
     LV_CHECK_ARG(pos != NULL, return);
 
     lv_label_t * label = (lv_label_t *)obj;
-    const char * txt = lv_label_get_text(obj);
+    const char * txt = get_layout_text(label);
     const lv_text_align_t align = lv_obj_calculate_style_text_align_internal(obj, LV_PART_MAIN, txt);
 
     if(txt[0] == '\0') {
@@ -469,7 +504,7 @@ uint32_t lv_label_get_letter_on(const lv_obj_t * obj, lv_point_t * pos_in, bool 
 
     lv_area_t txt_coords;
     lv_obj_get_content_coords(obj, &txt_coords);
-    const char * txt         = lv_label_get_text(obj);
+    const char * txt         = get_layout_text(label);
     uint32_t line_start      = 0;
     uint32_t new_line_start  = 0;
     int32_t max_h = lv_area_get_height(&txt_coords);
@@ -532,7 +567,7 @@ uint32_t lv_label_get_letter_on(const lv_obj_t * obj, lv_point_t * pos_in, bool 
 
     /*Calculate the x coordinate*/
     int32_t x = 0;
-    const lv_text_align_t align = lv_obj_calculate_style_text_align_internal(obj, LV_PART_MAIN, label->text);
+    const lv_text_align_t align = lv_obj_calculate_style_text_align_internal(obj, LV_PART_MAIN, txt);
     uint32_t length = new_line_start - line_start;
     calculate_x_coordinate(&x, align, bidi_txt, length, font, &txt_coords, &attributes);
 
@@ -601,8 +636,8 @@ bool lv_label_is_char_under_pos(const lv_obj_t * obj, lv_point_t * pos)
     lv_area_t txt_coords;
     lv_obj_get_content_coords(obj, &txt_coords);
     lv_text_attributes_t attributes = {0};
-    const char * txt         = lv_label_get_text(obj);
     lv_label_t * label     = (lv_label_t *)obj;
+    const char * txt         = get_layout_text(label);
     uint32_t line_start      = 0;
     uint32_t new_line_start  = 0;
     const lv_font_t * font   = lv_obj_get_style_text_font_internal(obj, LV_PART_MAIN);
@@ -629,7 +664,7 @@ bool lv_label_is_char_under_pos(const lv_obj_t * obj, lv_point_t * pos)
     }
 
     /*Calculate the x coordinate*/
-    const lv_text_align_t align = lv_obj_calculate_style_text_align_internal(obj, LV_PART_MAIN, label->text);
+    const lv_text_align_t align = lv_obj_calculate_style_text_align_internal(obj, LV_PART_MAIN, txt);
 
     int32_t x = 0;
     if(align == LV_TEXT_ALIGN_CENTER) {
@@ -824,6 +859,7 @@ static void lv_label_constructor(const lv_obj_class_t * class_p, lv_obj_t * obj)
     lv_label_t * label = (lv_label_t *)obj;
 
     label->text       = NULL;
+    label->display_text = NULL;
     label->text_flow_invalid = 0;
     label->self_size_invalid = 1;
     label->dot_begin  = LV_LABEL_DOT_BEGIN_INV;
@@ -856,6 +892,8 @@ static void lv_label_destructor(const lv_obj_class_t * class_p, lv_obj_t * obj)
 
     if(!label->static_txt) lv_free(label->text);
     label->text = NULL;
+    lv_free(label->display_text);
+    label->display_text = NULL;
 #if LV_USE_TRANSLATION
     if(label->translation_tag) lv_free(label->translation_tag);
     label->translation_tag = NULL;
@@ -890,7 +928,7 @@ static void update_self_size(lv_obj_t * obj)
     w = LV_MIN(w, lv_obj_calc_dynamic_width(obj, LV_STYLE_MAX_WIDTH));
 
     uint32_t dot_begin = label->dot_begin;
-    lv_label_revert_dots(obj);
+    if(label->display_text == NULL) lv_label_revert_dots(obj);
 
     lv_text_flag_t flag = LV_TEXT_FLAG_NONE;
     if(label->recolor != 0) flag |= LV_TEXT_FLAG_RECOLOR;
@@ -903,8 +941,8 @@ static void update_self_size(lv_obj_t * obj)
     attributes.max_width = w;
 
     const lv_font_t * font = lv_obj_get_style_text_font(obj, LV_PART_MAIN);
-    lv_text_get_size_attributes(&label->text_size, label->text, font, &attributes);
-    lv_label_set_dots(obj, dot_begin);
+    lv_text_get_size_attributes(&label->text_size, get_layout_text(label), font, &attributes);
+    if(label->display_text == NULL) lv_label_set_dots(obj, dot_begin);
 }
 
 /**
@@ -1013,10 +1051,12 @@ static void draw_main(lv_event_t * e)
 
     lv_text_flag_t flag = get_label_flags(label);
 
+    const char * layout_text = get_layout_text(label);
+
     lv_draw_label_dsc_t label_draw_dsc;
     lv_draw_label_dsc_init(&label_draw_dsc);
-    label_draw_dsc.text = label->text;
-    label_draw_dsc.text_static = label->static_txt;
+    label_draw_dsc.text = layout_text;
+    label_draw_dsc.text_static = label->display_text != NULL ? false : label->static_txt;
     label_draw_dsc.ofs_x = label->offset.x;
     label_draw_dsc.ofs_y = label->offset.y;
     label_draw_dsc.text_size = label->text_size;
@@ -1030,7 +1070,7 @@ static void draw_main(lv_event_t * e)
     label_draw_dsc.flag = flag;
     label_draw_dsc.base.layer = layer;
     lv_obj_init_draw_label_dsc(obj, LV_PART_MAIN, &label_draw_dsc);
-    lv_bidi_calculate_align_internal(&label_draw_dsc.align, &label_draw_dsc.bidi_dir, label->text);
+    lv_bidi_calculate_align_internal(&label_draw_dsc.align, &label_draw_dsc.bidi_dir, layout_text);
 
     label_draw_dsc.sel_start = lv_label_get_text_selection_start(obj);
     label_draw_dsc.sel_end = lv_label_get_text_selection_end(obj);
@@ -1258,7 +1298,7 @@ static void update_text_flow(lv_obj_t * obj)
             lv_base_dir_t base_dir = lv_obj_get_style_base_dir_internal(obj, LV_PART_MAIN);
 
             if(base_dir == LV_BASE_DIR_AUTO)
-                base_dir = lv_bidi_detect_base_dir(label->text);
+                base_dir = lv_bidi_detect_base_dir(get_layout_text(label));
 
             if(base_dir == LV_BASE_DIR_RTL) {
                 start = lv_area_get_width(&txt_coords) - size.x;
@@ -1370,7 +1410,7 @@ static void update_text_flow(lv_obj_t * obj)
             lv_base_dir_t base_dir = lv_obj_get_style_base_dir_internal(obj, LV_PART_MAIN);
 
             if(base_dir == LV_BASE_DIR_AUTO)
-                base_dir = lv_bidi_detect_base_dir(label->text);
+                base_dir = lv_bidi_detect_base_dir(get_layout_text(label));
 
             if(base_dir == LV_BASE_DIR_RTL) {
                 start = -size.x - lv_font_get_glyph_width(font, ' ', ' ') * LV_LABEL_WAIT_CHAR_COUNT;
@@ -1438,7 +1478,10 @@ static void update_text_flow(lv_obj_t * obj)
     }
     else if(label->long_mode == LV_LABEL_LONG_MODE_DOTS) {
 
-        if(size.y > lv_area_get_height(&txt_coords) && /*Text overflows available area*/
+        /*Dots rewrite the label's own text, so they only apply when no display
+         *projection is shown: the projection is already the exact text to draw*/
+        if(label->display_text == NULL &&
+           size.y > lv_area_get_height(&txt_coords) && /*Text overflows available area*/
            size.y > lv_font_get_line_height_internal(font) && /*No break requested, so no dots required*/
            lv_text_get_encoded_length(label->text) > LV_LABEL_DOT_NUM) { /*Do not turn all characters into dots*/
             lv_point_t p;
@@ -1560,6 +1603,18 @@ static void copy_text_to_label(lv_label_t * label, const char * text)
 #else
     lv_strcpy(label->text, text);
 #endif
+}
+
+/**
+ * The text the label lays out and draws: the display projection when one is
+ * set, otherwise the label's own text. Every measurement, drawing and letter
+ * positioning path uses this single projection so they never disagree.
+ */
+static const char * get_layout_text(const lv_label_t * label)
+{
+    LV_ASSERT(label != NULL);
+    if(label->display_text != NULL) return label->display_text;
+    return label->text;
 }
 
 static lv_text_flag_t get_label_flags(lv_label_t * label)

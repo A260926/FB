@@ -52,6 +52,9 @@ static void pwd_char_hider_anim(void * obj, int32_t x);
 static void pwd_char_hider_anim_completed(lv_anim_t * a);
 static void pwd_char_hider(lv_obj_t * obj);
 static bool char_is_accepted(lv_obj_t * obj, uint32_t c);
+static bool char_is_in_accepted_list(lv_obj_t * obj, uint32_t c);
+static bool text_is_accepted(lv_obj_t * obj, const char * txt);
+static bool utf8_is_valid(const char * txt);
 static void start_cursor_blink(lv_obj_t * obj);
 static void refr_cursor_area(lv_obj_t * obj);
 static void update_cursor_position_on_click(lv_event_t * e);
@@ -66,6 +69,11 @@ static lv_result_t add_char(lv_obj_t * obj, uint32_t c);
 static bool add_text(lv_obj_t * obj, const char * txt);
 static void set_cursor_pos_internal(lv_obj_t * obj, int32_t pos);
 static void calc_placeholder_text_size(lv_obj_t * obj);
+static void composition_refresh_projection(lv_obj_t * obj);
+static void composition_refresh_selection(lv_obj_t * obj);
+static void composition_end(lv_obj_t * obj);
+static bool composition_cancel_internal(lv_obj_t * obj);
+static uint32_t composition_display_cursor_pos(lv_obj_t * obj);
 
 /**********************
  *  STATIC VARIABLES
@@ -159,8 +167,6 @@ const lv_obj_class_t lv_textarea_class = {
     LV_PROPERTY_CLASS_FIELDS(textarea, TEXTAREA)
 };
 
-static const char * ta_insert_replace;
-
 /**********************
  *      MACROS
  **********************/
@@ -184,6 +190,7 @@ lv_obj_t * lv_textarea_create(lv_obj_t * parent)
 void lv_textarea_add_char(lv_obj_t * obj, uint32_t c)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return);
+    composition_cancel_internal(obj);
     lv_result_t res = add_char(obj, c);
     if(res != LV_RESULT_OK) {
         return;
@@ -198,6 +205,8 @@ void lv_textarea_add_text(lv_obj_t * obj, const char * txt)
     LV_CHECK_ARG(txt != NULL, return);
 
     lv_textarea_t * ta = (lv_textarea_t *)obj;
+
+    composition_cancel_internal(obj);
 
     if(ta->pwd_mode) pwd_char_hider(obj); /*Make sure all the current text contains only '*'*/
 
@@ -244,6 +253,8 @@ void lv_textarea_add_text(lv_obj_t * obj, const char * txt)
 void lv_textarea_delete_char(lv_obj_t * obj)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return);
+
+    composition_cancel_internal(obj);
 
     lv_textarea_t * ta = (lv_textarea_t *)obj;
     uint32_t cur_pos  = ta->cursor.pos;
@@ -305,6 +316,8 @@ void lv_textarea_set_text(lv_obj_t * obj, const char * txt)
     LV_CHECK_ARG(txt != NULL, return);
 
     lv_textarea_t * ta = (lv_textarea_t *)obj;
+
+    composition_cancel_internal(obj);
 
     /*Clear the existing selection*/
     lv_textarea_clear_selection(obj);
@@ -388,6 +401,8 @@ void lv_textarea_set_placeholder_text(lv_obj_t * obj, const char * txt)
 void lv_textarea_set_cursor_pos(lv_obj_t * obj, int32_t pos)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return);
+    /*Moving the committed cursor ends the composition first*/
+    composition_cancel_internal(obj);
     set_cursor_pos_internal(obj, pos);
 
     lv_textarea_scroll_to_cursor_pos(obj, pos);
@@ -407,6 +422,9 @@ void lv_textarea_set_password_mode(lv_obj_t * obj, bool en)
 
     lv_textarea_t * ta = (lv_textarea_t *)obj;
     if(ta->pwd_mode == en) return;
+
+    /*Composition is only available in normal mode*/
+    composition_cancel_internal(obj);
 
     /*Pwd mode is now enabled*/
     if(en) {
@@ -470,6 +488,9 @@ void lv_textarea_set_one_line(lv_obj_t * obj, bool en)
     lv_textarea_t * ta = (lv_textarea_t *)obj;
     if(ta->one_line == en) return;
 
+    /*Composition is only available in multi-line mode*/
+    composition_cancel_internal(obj);
+
     ta->one_line = en ? 1U : 0U;
     int32_t width = en ? LV_SIZE_CONTENT : lv_pct(100);
     int32_t min_width_value = en ? lv_pct(100) : 0;
@@ -532,8 +553,8 @@ void lv_textarea_set_insert_replace(lv_obj_t * obj, const char * txt)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return);
 
-    LV_UNUSED(obj);
-    ta_insert_replace = txt;
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    ta->insert_replace = txt;
 }
 
 void lv_textarea_set_text_selection(lv_obj_t * obj, bool en)
@@ -766,6 +787,9 @@ void lv_textarea_cursor_down(lv_obj_t * obj)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return);
 
+    /*Read the geometry from the committed text, not the composition projection*/
+    composition_cancel_internal(obj);
+
     lv_textarea_t * ta = (lv_textarea_t *)obj;
     lv_point_t pos;
 
@@ -795,6 +819,9 @@ void lv_textarea_cursor_up(lv_obj_t * obj)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return);
 
+    /*Read the geometry from the committed text, not the composition projection*/
+    composition_cancel_internal(obj);
+
     lv_textarea_t * ta = (lv_textarea_t *)obj;
     lv_point_t pos;
 
@@ -815,6 +842,210 @@ void lv_textarea_cursor_up(lv_obj_t * obj)
     ta->cursor.valid_x = cur_valid_x_tmp;
 }
 
+/*=====================
+ * Composition (input method preedit) functions
+ *====================*/
+
+bool lv_textarea_composition_begin(lv_obj_t * obj, uint32_t start, uint32_t end)
+{
+    LV_CHECK_OBJ(obj, MY_CLASS, return false);
+    if(!lv_obj_has_class(obj, MY_CLASS)) return false;
+
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+
+    /*Composition is only for normal multi-line, non-password text areas*/
+    if(ta->pwd_mode || ta->one_line) return false;
+    /*No nested sessions on the same object*/
+    if(ta->composition.active) return false;
+
+    const char * formal = lv_label_get_text(ta->label);
+    if(formal == NULL || !utf8_is_valid(formal)) return false;
+
+    uint32_t formal_len = lv_text_get_encoded_length(formal);
+    if(start > end || end > formal_len) return false;
+
+    /*Remember the committed cursor position and text selection*/
+    ta->composition.saved_cursor = ta->cursor.pos;
+#if LV_LABEL_TEXT_SELECTION
+    ta->composition.saved_sel_start = lv_label_get_text_selection_start(ta->label);
+    ta->composition.saved_sel_end = lv_label_get_text_selection_end(ta->label);
+#endif
+    ta->composition.start = start;
+    ta->composition.end = end;
+    ta->composition.sel_start = 0;
+    ta->composition.sel_end = 0;
+    ta->composition.candidate = lv_strdup("");
+    LV_ASSERT_MALLOC(ta->composition.candidate);
+    if(ta->composition.candidate == NULL) return false;
+    ta->composition.active = 1;
+    ta->composition.generation++;
+
+    /*The composed-over range leaves the display right away: the projection is
+     *prefix + (still empty) candidate + suffix*/
+    composition_refresh_projection(obj);
+    composition_refresh_selection(obj);
+    lv_textarea_scroll_to_cursor_pos(obj, (int32_t)composition_display_cursor_pos(obj));
+    return true;
+}
+
+bool lv_textarea_composition_update(lv_obj_t * obj, const char * text, uint32_t selection_start,
+                                    uint32_t selection_end)
+{
+    LV_CHECK_OBJ(obj, MY_CLASS, return false);
+    if(!lv_obj_has_class(obj, MY_CLASS)) return false;
+
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    if(!ta->composition.active) return false;
+    if(text == NULL || !utf8_is_valid(text)) return false;
+
+    uint32_t candidate_len = lv_text_get_encoded_length(text);
+    if(selection_start > selection_end || selection_end > candidate_len) return false;
+
+    /*The new candidate replaces the previous one as a whole*/
+    char * new_candidate = lv_strdup(text);
+    LV_ASSERT_MALLOC(new_candidate);
+    if(new_candidate == NULL) return false;
+
+    lv_free(ta->composition.candidate);
+    ta->composition.candidate = new_candidate;
+    ta->composition.sel_start = selection_start;
+    ta->composition.sel_end = selection_end;
+    ta->composition.generation++;
+
+    composition_refresh_projection(obj);
+    composition_refresh_selection(obj);
+    /*Scroll to the composition cursor like normal input would*/
+    lv_textarea_scroll_to_cursor_pos(obj, (int32_t)composition_display_cursor_pos(obj));
+    return true;
+}
+
+bool lv_textarea_composition_commit(lv_obj_t * obj)
+{
+    LV_CHECK_OBJ(obj, MY_CLASS, return false);
+    if(!lv_obj_has_class(obj, MY_CLASS)) return false;
+
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    if(!ta->composition.active) return false;
+
+    /*Snapshot the session: the insert handler below may reenter this object*/
+    uint32_t start = ta->composition.start;
+    uint32_t end = ta->composition.end;
+    uint32_t generation = ta->composition.generation;
+    char * candidate = lv_strdup(ta->composition.candidate);
+    LV_ASSERT_MALLOC(candidate);
+    if(candidate == NULL) return false;
+
+    /*One INSERT for the whole candidate; the handler may reject or rewrite it*/
+    ta->insert_replace = NULL;
+    lv_obj_send_event(obj, LV_EVENT_INSERT, candidate);
+
+    /*If the handler edited this very object (which ends the session) or
+     *otherwise restarted the composition, keep what it applied and stop*/
+    if(ta->composition.generation != generation) {
+        lv_free(candidate);
+        return false;
+    }
+
+    const char * ins = candidate;
+    if(ta->insert_replace != NULL) {
+        if(ta->insert_replace[0] == '\0') {
+            /*Rejected by the handler: the committed text, the candidate and
+             *the selection all stay unchanged*/
+            ta->insert_replace = NULL;
+            lv_free(candidate);
+            return false;
+        }
+        if(lv_strcmp(ta->insert_replace, candidate) != 0) ins = ta->insert_replace;
+    }
+    ta->insert_replace = NULL;
+
+    /*The (possibly rewritten) candidate is checked as a whole*/
+    if(!utf8_is_valid(ins)) {
+        lv_free(candidate);
+        return false;
+    }
+
+    const char * formal = lv_label_get_text(ta->label);
+    uint32_t ins_len = lv_text_get_encoded_length(ins);
+
+    /*First the length of the whole resulting text...*/
+    if(ta->max_length > 0 &&
+       lv_text_get_encoded_length(formal) - (end - start) + ins_len > ta->max_length) {
+        lv_free(candidate);
+        return false;
+    }
+
+    /*...then the whole candidate against the accepted characters*/
+    if(!text_is_accepted(obj, ins)) {
+        lv_free(candidate);
+        return false;
+    }
+
+    /*Build the new committed text: prefix + inserted text + suffix*/
+    uint32_t prefix_bytes = lv_text_encoded_get_byte_id(formal, start);
+    uint32_t end_bytes = lv_text_encoded_get_byte_id(formal, end);
+    size_t ins_bytes = lv_strlen(ins);
+    size_t suffix_bytes = lv_strlen(formal) - end_bytes;
+    char * new_text = lv_malloc(prefix_bytes + ins_bytes + suffix_bytes + 1);
+    LV_ASSERT_MALLOC(new_text);
+    if(new_text == NULL) {
+        lv_free(candidate);
+        return false;
+    }
+    lv_memcpy(new_text, formal, prefix_bytes);
+    lv_memcpy(new_text + prefix_bytes, ins, ins_bytes);
+    lv_memcpy(new_text + prefix_bytes + ins_bytes, formal + end_bytes, suffix_bytes + 1);
+
+    /*End the session without restoring the remembered cursor/selection*/
+    composition_end(obj);
+
+    lv_label_set_text(ta->label, new_text);
+    lv_free(new_text);
+
+    /*If the textarea became empty, invalidate it to show the placeholder*/
+    if(ta->placeholder_txt) {
+        const char * txt_act = lv_label_get_text(ta->label);
+        if(txt_act[0] == '\0') lv_obj_invalidate(obj);
+    }
+
+    lv_textarea_clear_selection(obj);
+    lv_textarea_set_cursor_pos(obj, (int32_t)(start + ins_len));
+
+    lv_obj_send_event(obj, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_free(candidate);
+    return true;
+}
+
+bool lv_textarea_composition_cancel(lv_obj_t * obj)
+{
+    LV_CHECK_OBJ(obj, MY_CLASS, return false);
+    if(!lv_obj_has_class(obj, MY_CLASS)) return false;
+
+    return composition_cancel_internal(obj);
+}
+
+bool lv_textarea_composition_get_cursor_area(lv_obj_t * obj, lv_area_t * area)
+{
+    LV_CHECK_OBJ(obj, MY_CLASS, return false);
+    if(!lv_obj_has_class(obj, MY_CLASS)) return false;
+    LV_CHECK_ARG(area != NULL, return false);
+
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    if(!ta->composition.active) return false;
+
+    /*Resolve pending layout so the rectangle comes from the actual font, line
+     *spacing, wrap width and ancestor scroll offsets, then reuse the real
+     *cursor area: the drawn cursor and the reported one cannot disagree*/
+    lv_obj_update_layout(obj);
+    refr_cursor_area(obj);
+
+    area->x1 = ta->cursor.area.x1 + ta->label->coords.x1;
+    area->y1 = ta->cursor.area.y1 + ta->label->coords.y1;
+    area->x2 = ta->cursor.area.x2 + ta->label->coords.x1;
+    area->y2 = ta->cursor.area.y2 + ta->label->coords.y1;
+    return true;
+}
+
 /**********************
  *   STATIC FUNCTIONS
  **********************/
@@ -831,8 +1062,21 @@ static void lv_textarea_constructor(const lv_obj_class_t * class_p, lv_obj_t * o
     ta->pwd_bullet        = NULL;
     ta->pwd_show_time     = LV_TEXTAREA_DEF_PWD_SHOW_TIME;
     ta->accepted_chars    = NULL;
+    ta->insert_replace    = NULL;
     ta->static_accepted_chars = 1;
     ta->max_length        = 0;
+    ta->composition.candidate   = NULL;
+    ta->composition.start       = 0;
+    ta->composition.end         = 0;
+    ta->composition.sel_start   = 0;
+    ta->composition.sel_end     = 0;
+    ta->composition.saved_cursor = 0;
+#if LV_LABEL_TEXT_SELECTION
+    ta->composition.saved_sel_start = LV_DRAW_LABEL_NO_TXT_SEL;
+    ta->composition.saved_sel_end   = LV_DRAW_LABEL_NO_TXT_SEL;
+#endif
+    ta->composition.generation  = 0;
+    ta->composition.active      = 0;
     ta->cursor.show      = 1;
     /*It will be set to zero later (with zero value lv_textarea_set_cursor_pos(obj, 0); wouldn't do anything as there is no difference)*/
     ta->cursor.pos        = 1;
@@ -877,6 +1121,10 @@ static void lv_textarea_destructor(const lv_obj_class_t * class_p, lv_obj_t * ob
     if(ta->placeholder_txt != NULL) {
         lv_free(ta->placeholder_txt);
         ta->placeholder_txt = NULL;
+    }
+    if(ta->composition.candidate != NULL) {
+        lv_free(ta->composition.candidate);
+        ta->composition.candidate = NULL;
     }
     if(!ta->static_accepted_chars) lv_free(ta->accepted_chars);
     ta->accepted_chars = NULL;
@@ -933,7 +1181,10 @@ static void lv_textarea_event(const lv_obj_class_t * class_p, lv_event_t * e)
     }
     else if(code == LV_EVENT_SIZE_CHANGED) {
         lv_textarea_t * ta = (lv_textarea_t *)obj;
-        lv_textarea_scroll_to_cursor_pos(obj, ta->cursor.pos);
+        /*Keep the composition cursor (not the committed one) in view while composing*/
+        int32_t pos = ta->composition.active ? (int32_t)composition_display_cursor_pos(obj)
+                                             : (int32_t)ta->cursor.pos;
+        lv_textarea_scroll_to_cursor_pos(obj, pos);
     }
     else if(code == LV_EVENT_STYLE_CHANGED) {
         refr_cursor_area(obj);
@@ -1050,6 +1301,19 @@ static bool char_is_accepted(lv_obj_t * obj, uint32_t c)
         return false;
     }
 
+    return char_is_in_accepted_list(obj, c);
+}
+
+/**
+ * Test a unicode character against the accepted char list only.
+ * @param obj pointer to a test area object
+ * @param c a unicode character
+ * @return true: accepted (or no list set); false: not in the list
+ */
+static bool char_is_in_accepted_list(lv_obj_t * obj, uint32_t c)
+{
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+
     if(ta->accepted_chars == NULL || ta->accepted_chars[0] == '\0') return true;
     /*Accepted character?*/
     uint32_t i = 0;
@@ -1060,6 +1324,63 @@ static bool char_is_accepted(lv_obj_t * obj, uint32_t c)
     }
 
     return false; /*The character wasn't in the list*/
+}
+
+/**
+ * Test a whole text against the accepted char list: every character of it must
+ * be accepted, nothing is dropped or truncated.
+ * @param obj pointer to a test area object
+ * @param txt a '\0' terminated valid UTF-8 string
+ * @return true: the whole text is accepted; false: at least one character isn't
+ */
+static bool text_is_accepted(lv_obj_t * obj, const char * txt)
+{
+    uint32_t i = 0;
+    while(txt[i] != '\0') {
+        uint32_t c = lv_text_encoded_next(txt, &i);
+        if(!char_is_in_accepted_list(obj, c)) return false;
+    }
+    return true;
+}
+
+/**
+ * Strictly validate a '\0' terminated UTF-8 string: well-formed sequences, no
+ * overlong encodings, no surrogates, nothing above U+10FFFF.
+ * @param txt the string to check
+ * @return true: valid UTF-8; false: invalid
+ */
+static bool utf8_is_valid(const char * txt)
+{
+    const uint8_t * p = (const uint8_t *)txt;
+    while(*p != '\0') {
+        uint8_t c = *p;
+        if(c < 0x80) {
+            p++;
+            continue;
+        }
+
+        uint32_t cp;
+        uint32_t min;
+        uint8_t len;
+        if((c & 0xE0) == 0xC0)      { cp = c & 0x1F; len = 2; min = 0x80; }
+        else if((c & 0xF0) == 0xE0) { cp = c & 0x0F; len = 3; min = 0x800; }
+        else if((c & 0xF8) == 0xF0) { cp = c & 0x07; len = 4; min = 0x10000; }
+        else return false;
+
+        uint8_t i;
+        for(i = 1; i < len; i++) {
+            /*A '\0' or a non-continuation byte ends the sequence: invalid*/
+            if((p[i] & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (uint32_t)(p[i] & 0x3F);
+        }
+
+        if(cp < min) return false;                        /*Overlong encoding*/
+        if(cp >= 0xD800 && cp <= 0xDFFF) return false;    /*Surrogate half*/
+        if(cp > 0x10FFFF) return false;                   /*Beyond Unicode*/
+
+        p += len;
+    }
+    return true;
 }
 
 static void start_cursor_blink(lv_obj_t * obj)
@@ -1091,8 +1412,18 @@ static void refr_cursor_area(lv_obj_t * obj)
     const lv_font_t * font = lv_obj_get_style_text_font_internal(obj, LV_PART_MAIN);
     int32_t line_space = lv_obj_get_style_text_line_space_internal(obj, LV_PART_MAIN);
 
-    uint32_t cur_pos = lv_textarea_get_cursor_pos(obj);
-    const char * txt = lv_label_get_text(ta->label);
+    /*While composing, the cursor follows the composition cursor inside the
+     *displayed projection; the committed cursor position stays untouched*/
+    uint32_t cur_pos;
+    const char * txt;
+    if(ta->composition.active) {
+        cur_pos = composition_display_cursor_pos(obj);
+        txt = lv_label_get_display_text(ta->label);
+    }
+    else {
+        cur_pos = lv_textarea_get_cursor_pos(obj);
+        txt = lv_label_get_text(ta->label);
+    }
 
     uint32_t byte_pos = lv_text_encoded_get_byte_id(txt, cur_pos);
     uint32_t letter = lv_text_encoded_next(&txt[byte_pos], NULL);
@@ -1109,8 +1440,7 @@ static void refr_cursor_area(lv_obj_t * obj)
     lv_point_t letter_pos;
     lv_label_get_letter_pos(ta->label, cur_pos, &letter_pos);
 
-    lv_text_align_t align = lv_obj_calculate_style_text_align_internal(ta->label, LV_PART_MAIN,
-                                                                       lv_label_get_text(ta->label));
+    lv_text_align_t align = lv_obj_calculate_style_text_align_internal(ta->label, LV_PART_MAIN, txt);
 
     /*If the cursor is out of the text (most right) draw it to the next line*/
     if(((letter_pos.x + ta->label->coords.x1) + letter_w > ta->label->coords.x2) &&
@@ -1181,6 +1511,9 @@ static void update_cursor_position_on_click(lv_event_t * e)
        lv_indev_get_type(click_source) == LV_INDEV_TYPE_ENCODER) {
         return;
     }
+
+    /*Click editing works on the committed text: end the composition first*/
+    composition_cancel_internal(obj);
 
     lv_area_t label_coords;
     lv_obj_get_coords(ta->label, &label_coords);
@@ -1288,17 +1621,21 @@ static void update_cursor_position_on_click(lv_event_t * e)
  * Returns LV_RESULT_INVALID when a user defined text was inserted */
 static lv_result_t insert_handler(lv_obj_t * obj, const char * txt)
 {
-    ta_insert_replace = NULL;
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+
+    /*The replace slot is per object: an insert handler editing another text
+     *area cannot clobber this object's pending replacement*/
+    ta->insert_replace = NULL;
     lv_obj_send_event(obj, LV_EVENT_INSERT, (char *)txt);
 
     /* Drop txt if insert replace is set to '\0' */
-    if(ta_insert_replace && ta_insert_replace[0] == '\0')
+    if(ta->insert_replace && ta->insert_replace[0] == '\0')
         return LV_RESULT_INVALID;
 
-    if(ta_insert_replace) {
+    if(ta->insert_replace) {
         /*Add the replaced text directly it's different from the original*/
-        if(lv_strcmp(ta_insert_replace, txt)) {
-            lv_textarea_add_text(obj, ta_insert_replace);
+        if(lv_strcmp(ta->insert_replace, txt)) {
+            lv_textarea_add_text(obj, ta->insert_replace);
             return LV_RESULT_INVALID;
         }
     }
@@ -1311,7 +1648,9 @@ static void draw_placeholder(lv_event_t * e)
     lv_obj_t * obj = lv_event_get_current_target(e);
     lv_textarea_t * ta = (lv_textarea_t *)obj;
     lv_layer_t * layer = lv_event_get_layer(e);
-    const char * txt = lv_label_get_text(ta->label);
+    /*The placeholder only shows when nothing is displayed, so a visible
+     *composition candidate hides it even if the committed text is empty*/
+    const char * txt = lv_label_get_display_text(ta->label);
 
     /*Draw the place holder*/
     if(txt[0] == '\0' && ta->placeholder_txt && ta->placeholder_txt[0] != 0) {
@@ -1340,7 +1679,8 @@ static void draw_cursor(lv_event_t * e)
     lv_obj_t * obj = lv_event_get_current_target(e);
     lv_textarea_t * ta = (lv_textarea_t *)obj;
     lv_layer_t * layer = lv_event_get_layer(e);
-    const char * txt = lv_label_get_text(ta->label);
+    /*`cursor.txt_byte_pos` indexes the displayed text (the projection while composing)*/
+    const char * txt = lv_label_get_display_text(ta->label);
 
     if(ta->cursor.show == 0) return;
 
@@ -1596,6 +1936,101 @@ static void calc_placeholder_text_size(lv_obj_t * obj)
     lv_text_get_size_internal(&ta->placeholder_txt_size, ph_dsc.text, ph_dsc.font, ph_dsc.letter_space, ph_dsc.line_space,
                               LV_COORD_MAX,
                               ph_dsc.flag);
+}
+
+/**
+ * The cursor position inside the displayed projection while composing:
+ * the committed prefix is `start` codepoints long, then comes the candidate
+ * whose selected part ends at the composition cursor.
+ */
+static uint32_t composition_display_cursor_pos(lv_obj_t * obj)
+{
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    return ta->composition.start + ta->composition.sel_end;
+}
+
+/**
+ * Rebuild the label's display projection from the committed text and the
+ * current candidate: "prefix + candidate + suffix". The label keeps its own
+ * committed text untouched; this only changes what it lays out and draws.
+ */
+static void composition_refresh_projection(lv_obj_t * obj)
+{
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    const char * formal = lv_label_get_text(ta->label);
+
+    uint32_t prefix_bytes = lv_text_encoded_get_byte_id(formal, ta->composition.start);
+    uint32_t end_bytes = lv_text_encoded_get_byte_id(formal, ta->composition.end);
+    size_t candidate_bytes = lv_strlen(ta->composition.candidate);
+    size_t suffix_bytes = lv_strlen(formal) - end_bytes;
+
+    char * projection = lv_malloc(prefix_bytes + candidate_bytes + suffix_bytes + 1);
+    LV_ASSERT_MALLOC(projection);
+    if(projection == NULL) return;
+
+    lv_memcpy(projection, formal, prefix_bytes);
+    lv_memcpy(projection + prefix_bytes, ta->composition.candidate, candidate_bytes);
+    lv_memcpy(projection + prefix_bytes + candidate_bytes, formal + end_bytes, suffix_bytes + 1);
+
+    lv_label_set_display_text(ta->label, projection);
+    lv_free(projection);
+}
+
+/**
+ * Map the candidate's selection into projection coordinates and show it on the
+ * label, so the composition selection is drawn with the same layout as the text.
+ */
+static void composition_refresh_selection(lv_obj_t * obj)
+{
+#if LV_LABEL_TEXT_SELECTION
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    uint32_t sel_start = LV_DRAW_LABEL_NO_TXT_SEL;
+    uint32_t sel_end = LV_DRAW_LABEL_NO_TXT_SEL;
+    if(ta->composition.sel_start < ta->composition.sel_end) {
+        sel_start = ta->composition.start + ta->composition.sel_start;
+        sel_end = ta->composition.start + ta->composition.sel_end;
+    }
+    lv_label_set_text_selection_start(ta->label, sel_start);
+    lv_label_set_text_selection_end(ta->label, sel_end);
+#else
+    LV_UNUSED(obj);
+#endif
+}
+
+/**
+ * End the composition session without touching the committed text, cursor or
+ * selection: drop the candidate and the display projection.
+ */
+static void composition_end(lv_obj_t * obj)
+{
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    if(!ta->composition.active) return;
+
+    ta->composition.active = 0;
+    ta->composition.generation++;
+    lv_free(ta->composition.candidate);
+    ta->composition.candidate = NULL;
+    lv_label_set_display_text(ta->label, NULL);
+}
+
+/**
+ * Cancel the composition (if any): drop the candidate and restore the committed
+ * cursor position and text selection remembered on begin. Sends no events.
+ */
+static bool composition_cancel_internal(lv_obj_t * obj)
+{
+    lv_textarea_t * ta = (lv_textarea_t *)obj;
+    if(!ta->composition.active) return false;
+
+    composition_end(obj);
+
+    ta->cursor.pos = ta->composition.saved_cursor;
+#if LV_LABEL_TEXT_SELECTION
+    lv_label_set_text_selection_start(ta->label, ta->composition.saved_sel_start);
+    lv_label_set_text_selection_end(ta->label, ta->composition.saved_sel_end);
+#endif
+    lv_textarea_scroll_to_cursor_pos(obj, (int32_t)ta->cursor.pos);
+    return true;
 }
 
 #endif
