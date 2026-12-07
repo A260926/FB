@@ -1,0 +1,3 @@
+{
+  "text": "head\nfunction alpha() {\n  const word = \"cat\";\n  function inner() {\n    return word;\n  }\n  return inner();\n}\nfunction beta() {\n  return \"dog\";\n}\ntail"
+}

@@ -1,0 +1,19 @@
+import {EditorState,EditorSelection,Transaction} from '@codemirror/state';import {EditorView} from '@codemirror/view';import {history,undo,redo,undoDepth} from '@codemirror/commands';import {codeFolding,foldGutter,foldEffect,unfoldEffect,foldedRanges,foldService} from '/src/fold.js';
+export async function main(mode){const lines=[];let count=0;const check=(c,label)=>{if(!c)throw Error(label);count++;lines.push('ASSERT '+label)};
+ try{
+ const fixture=await fetch('/fixtures/blocks.json').then(r=>r.json());const ranges=[],stack=[];for(let i=0;i<fixture.text.length;i++){if(fixture.text[i]==='{')stack.push(i+1);if(fixture.text[i]==='}')ranges.push({from:stack.pop(),to:i})}
+ const service=foldService.of((state,start,end)=>{const s=state.doc.toString(),open=s.indexOf('{',start);if(open<start||open>end)return null;let d=1;for(let i=open+1;i<s.length;i++){if(s[i]==='{')d++;if(s[i]==='}'&&!--d)return{from:open+1,to:i}}return null});
+ const makeHost=(text=fixture.text)=>new EditorView({parent:document.querySelector('#host'),state:EditorState.create({doc:text,extensions:[history(),codeFolding(),foldGutter(),service]})});
+ const readRanges=v=>{const a=[];foldedRanges(v.state).between(0,v.state.doc.length,(from,to)=>a.push({from,to}));return a.sort((a,b)=>a.from-b.from||b.to-a.to)};
+ const flush=()=>new Promise(r=>setTimeout(r,20));
+ const host=makeHost(),ordered=ranges.sort((a,b)=>a.from-b.from),outer=ordered[0],inner=ordered[1],beta=ordered[2];
+ host.dispatch({effects:[foldEffect.of(inner),foldEffect.of(outer),foldEffect.of(beta)]});await flush();
+ check(readRanges(host).length===3,'production nested fold ranges');check(host.dom.querySelectorAll('.cm-foldPlaceholder').length===2,'real DOM shows maximal fold placeholders');
+ host.dispatch({effects:unfoldEffect.of(outer)});await flush();check(readRanges(host).some(r=>r.from===inner.from),'unfold parent retains nested fold');host.dispatch({effects:foldEffect.of(outer)});
+ host.dispatch({changes:{from:0,insert:'PREFIX\n'},annotations:Transaction.addToHistory.of(false)});await flush();check(readRanges(host).some(r=>r.from===outer.from+7&&r.to===outer.to+7),'production fold positions map across prefix');
+ const pos=host.state.doc.toString().indexOf('cat');host.dispatch({changes:{from:pos,to:pos+3,insert:'kitten'}});check(host.state.doc.toString().includes('kitten'),'real host transaction edits hidden text');check(undoDepth(host.state)===1,'host history records exactly one edit');
+ check(undo(host)&&host.state.doc.toString().includes('cat'),'host undo restores hidden text');check(redo(host)&&host.state.doc.toString().includes('kitten'),'host redo reapplies hidden text');await flush();check(host.dom.querySelectorAll('.cm-foldPlaceholder').length===2,'fold DOM survives edit history');lines.push('FOLD_BASELINE_DOM_MAPPING_HISTORY_PASS');
+ if(mode==='target'){const m=await import('/test/fold-editor.mjs');if(typeof m.run!=='function')throw Error('test must export run');const before=count;await m.run({check,makeHost,readRanges,flush,EditorState,EditorSelection,EditorView,Transaction,undo,redo,undoDepth,fixture});if(count-before<6)throw Error('target needs at least six assertions');lines.push('FOLD_TARGET_PASS')}
+ if(mode==='demo'){const toolbar=document.querySelector('#toolbar');for(const [label,fn] of [['Undo',()=>undo(host)],['Redo',()=>redo(host)]]){const b=document.createElement('button');b.textContent=label;b.onclick=fn;toolbar.append(b)}document.querySelector('#result').textContent=lines.join('\n');return}
+ host.destroy();document.querySelector('#result').textContent=lines.join('\n');await fetch('/report',{method:'POST',body:JSON.stringify({ok:true,count,lines})});
+ }catch(e){document.querySelector('#result').textContent=e.stack;await fetch('/report',{method:'POST',body:JSON.stringify({ok:false,count,lines,error:e.stack})})}}

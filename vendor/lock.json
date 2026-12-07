@@ -1,0 +1,79 @@
+[
+  {
+    "name": "@codemirror/state",
+    "version": "6.5.2",
+    "entry": "dist/index.js",
+    "license": "MIT",
+    "sha256": "5fd3894867384f7ecd1c13148abd01c1347c9796555e3ad8dbe41369328f2f37"
+  },
+  {
+    "name": "@codemirror/view",
+    "version": "6.38.6",
+    "entry": "dist/index.js",
+    "license": "MIT",
+    "sha256": "7930b18bf9b09add3a6cb117affe4302ed08ca9f06a7c8ce3ce3baec5fdb587a"
+  },
+  {
+    "name": "@codemirror/commands",
+    "version": "6.10.0",
+    "entry": "dist/index.js",
+    "license": "MIT",
+    "sha256": "aa672cbc359a40548fdc41b4efe97f4a67de1149641717a1a516bdfc0b099d25"
+  },
+  {
+    "name": "@lezer/common",
+    "version": "1.5.1",
+    "entry": "dist/index.js",
+    "license": "MIT",
+    "sha256": "024113fdd0af6c3ef3d9bcba10870d0c90920525e623a52cc9ddad78842c8fd7"
+  },
+  {
+    "name": "@lezer/highlight",
+    "version": "1.2.3",
+    "entry": "dist/index.js",
+    "license": "MIT",
+    "sha256": "01969c7657e12fa125543d7bfd1d6591f411fa92e5cae468ef00222a1018322f"
+  },
+  {
+    "name": "@lezer/lr",
+    "version": "1.4.2",
+    "entry": "dist/index.js",
+    "license": "MIT",
+    "sha256": "e4ccd8cd48acddceda0392e1117f77b7dbb23cab03a197ee4f0f1f568f2bd038"
+  },
+  {
+    "name": "style-mod",
+    "version": "4.1.2",
+    "entry": "src/style-mod.js",
+    "license": "MIT",
+    "sha256": "43690e452046d6a355a1a9211c1b48aab605613ab63c0aff13f585e742e66c83"
+  },
+  {
+    "name": "w3c-keyname",
+    "version": "2.2.8",
+    "entry": "index.js",
+    "license": "MIT",
+    "sha256": "b649dec4f01c7c5eb05be4641b5b698c6938231ee50b38e17a2f0f822ca3df2e"
+  },
+  {
+    "name": "crelt",
+    "version": "1.0.7",
+    "entry": "index.js",
+    "license": "MIT",
+    "sha256": "924800defa2bf95a0bfd16dde589ecebbcd9e36b03635274da84968c77a3721e"
+  },
+  {
+    "name": "@marijn/find-cluster-break",
+    "version": "1.0.4",
+    "entry": "src/index.js",
+    "license": "MIT",
+    "sha256": "4e9e441fac9db54e09e4e3b1cb0b0393da207ebe943f2ff9efc577821fc03751"
+  },
+  {
+    "name": "typescript",
+    "version": "5.8.3",
+    "entry": "typescript.cjs",
+    "role": "offline compiler only",
+    "sha256": "dd17428736a07e1db1a138d8a14295ddb2699ba780ee15038acdd2c6da5373a0"
+  }
+]
