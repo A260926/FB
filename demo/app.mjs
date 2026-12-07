@@ -1,0 +1,11 @@
+import Driver from '/src/index.js';
+import {mount} from '/support/fixture.mjs';
+const rig=await mount(),log=t=>document.querySelector('#events').textContent+=t+'\n';
+const d=new Driver({liveAnchor:true,animate:false,allowClose:false,padding:10,onHighlightStarted:()=>log('start'),onHighlighted:()=>log('highlighted'),onDeselected:()=>log('deselected'),onReset:()=>log('reset')});
+const define=()=>d.defineSteps([{element:'#target',popover:{title:rig.input.title,description:rig.input.description,position:'right'}},{element:'#second',popover:{title:'History',position:'right'}}]);
+let detached;
+document.querySelector('#start').onclick=()=>{define();d.start()};document.querySelector('#replace').onclick=()=>{if(rig.target())rig.replace()};
+document.querySelector('#toggle').onclick=()=>{if(rig.target()){detached=rig.target();detached.remove()}else if(detached)rig.root.querySelector('form').append(detached)};
+document.querySelector('#scroll').onclick=()=>rig.inner.scrollTop=rig.inner.scrollTop===0?130:0;document.querySelector('#stop').onclick=()=>d.reset(true);
+window.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r')document.querySelector('#replace').onclick();if(e.key.toLowerCase()==='m')document.querySelector('#toggle').onclick();if(e.key.toLowerCase()==='s')document.querySelector('#scroll').onclick();});
+setInterval(()=>{document.querySelector('#counts').textContent=JSON.stringify(rig.count,null,2);document.querySelector('#events').dataset.counts=JSON.stringify(rig.count);document.querySelector('#events').title=JSON.stringify(rig.count)},250);

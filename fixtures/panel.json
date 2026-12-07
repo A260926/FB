@@ -1,0 +1,7 @@
+{
+  "title": "Publish action",
+  "description": "Confirm publication in the scrolling panel",
+  "padding": 10,
+  "button": "Publish draft",
+  "second": "View history"
+}
