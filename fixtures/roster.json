@@ -1,0 +1,17 @@
+{
+  "title": "Operations desk",
+  "people": [
+    {
+      "name": "Alice",
+      "status": "ready"
+    },
+    {
+      "name": "Bob",
+      "status": "busy"
+    },
+    {
+      "name": "陈",
+      "status": "ready"
+    }
+  ]
+}

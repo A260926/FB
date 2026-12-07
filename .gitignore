@@ -1,0 +1,4 @@
+/out/
+/zz_task_consumer_test.go
+!vendor/
+!vendor/**

@@ -1,0 +1,89 @@
+package termbox_test
+
+import (
+	"fmt"
+	tb "github.com/nsf/termbox-go"
+	"github.com/nsf/termbox-go/internal/desk"
+	"golang.org/x/sys/unix"
+	"testing"
+)
+
+// This fixed consumer uses public production APIs and the real application view.
+func TestProductionGrapheme(t *testing.T) {
+	if err := tb.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer tb.Close()
+	check := func(ok bool, msg string) {
+		t.Helper()
+		if !ok {
+			t.Fatal(msg)
+		}
+	}
+	get := func(x, y int, want string, width int) {
+		t.Helper()
+		s, w := tb.GetGrapheme(x, y)
+		if s != want || w != width {
+			t.Fatalf("(%d,%d): %q/%d want %q/%d", x, y, s, w, want, width)
+		}
+	}
+	set := func(x, y int, s string) {
+		t.Helper()
+		if err := tb.SetGrapheme(x, y, s, tb.ColorWhite, tb.ColorDefault); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := desk.Load("fixtures/graphemes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(desk.Draw(r, 0) == nil, "application draw")
+	get(2, 2, "e\u0301", 1)
+	get(20, 2, "👩‍💻", 2)
+	get(21, 2, "", 0)
+	check(tb.Clear(tb.ColorDefault, tb.ColorDefault) == nil, "clear")
+	set(0, 0, "e\u0301")
+	set(2, 0, "👩‍💻")
+	tb.SetCell(4, 0, 'Z', tb.ColorWhite, tb.ColorDefault)
+	fmt.Print("\x1b]777;first\x07")
+	check(tb.Flush() == nil, "first flush")
+	fmt.Print("\x1b]777;second\x07")
+	check(tb.Flush() == nil, "second flush")
+	fmt.Print("\x1b]777;replace\x07")
+	set(0, 0, "e\u0300")
+	check(tb.Flush() == nil, "replace flush")
+	fmt.Print("\x1b]777;finish\x07")
+	tb.SetFg(3, 0, tb.ColorRed)
+	get(2, 0, "👩‍💻", 2)
+	check(tb.GetCell(2, 0).Fg == tb.ColorRed && tb.GetCell(3, 0).Fg == tb.ColorRed, "tail style changes whole cluster")
+	tb.SetCell(3, 0, 'X', tb.ColorWhite, tb.ColorDefault)
+	get(2, 0, " ", 1)
+	get(3, 0, "X", 1)
+	check(tb.GetCell(4, 0).Ch == 'Z', "adjacent legacy cell survives")
+	set(2, 1, "👩‍💻")
+	buf := tb.CellBuffer()
+	w, _ := tb.Size()
+	buf[w+3].Ch = 'R'
+	get(2, 1, " ", 1)
+	get(3, 1, "R", 1)
+	set(10, 2, "e\u0301")
+	tb.SetChar(10, 2, 'e')
+	get(10, 2, "e", 1)
+	for _, s := range []string{"", "ab", "\x1b", "\n", "\u0301", string([]byte{0xff})} {
+		check(tb.SetGrapheme(0, 0, s, tb.ColorRed, tb.ColorBlue) != nil, "invalid cluster accepted")
+		get(0, 0, "e\u0300", 1)
+	}
+	check(tb.SetGrapheme(79, 1, "👩‍💻", tb.ColorWhite, tb.ColorDefault) != nil, "right edge must be atomic error")
+	set(78, 3, "👩‍💻")
+	check(unix.IoctlSetWinsize(1, unix.TIOCSWINSZ, &unix.Winsize{Row: 20, Col: 79}) == nil, "shrink PTY")
+	check(tb.Flush() == nil, "resize flush")
+	get(78, 3, " ", 1)
+	check(unix.IoctlSetWinsize(1, unix.TIOCSWINSZ, &unix.Winsize{Row: 20, Col: 80}) == nil, "grow PTY")
+	check(tb.Flush() == nil, "grow flush")
+	get(78, 3, " ", 1)
+	set(5, 4, "e\u0301")
+	check(tb.Clear(tb.ColorDefault, tb.ColorDefault) == nil, "clear clusters")
+	get(5, 4, " ", 1)
+	get(-1, 0, "", 0)
+	fmt.Println("PRODUCTION_GRAPHEME_DONE")
+}
