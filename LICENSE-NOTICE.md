@@ -1,0 +1,1 @@
+OGL upstream package.json declares the license as Unlicense. The included package.json is unmodified and records the project authorship and repository. Upstream at the pinned commit has no separate LICENSE file. Canonical license text: https://unlicense.org/ . Production source is retained verbatim. Added host, fixture, demo and test support are for this workspace.

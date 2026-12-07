@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Transparent instance segments</title>
+<p>红色在 z=-8，蓝色普通 Mesh 在 z=-5，绿色在 z=-2。红绿共用同一实例批。中央像素可区分整批排序与全局交错。</p>
+<label><input id="enable" type="checkbox">启用透明实例排序</label><button id="view">切换相机</button><pre id="state"></pre>
+<script type="module">
+import {world,batch,ordinary} from '/support/fixture.js';
+const w=world(),a=batch(w),b=ordinary(w);w.gl.canvas.style.width='320px';w.gl.canvas.style.height='320px';window.demo={w,a,b};
+let reverse=false;document.querySelector('#view').onclick=()=>{reverse=!reverse;w.camera.position.z=reverse?-10:0;w.camera.lookAt([0,0,-5]);draw()};
+document.querySelector('#enable').onchange=draw;
+function draw(){a.sortTransparentInstances=document.querySelector('#enable').checked;w.draws.length=0;w.renderer.render({scene:w.scene,camera:w.camera});document.querySelector('#state').textContent=JSON.stringify({enabled:a.sortTransparentInstances,pixel:w.read(),draws:w.draws,submission:w.renderer.lastTransparentSubmission},null,2)}draw();
+</script>
