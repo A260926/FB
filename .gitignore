@@ -1,0 +1,5 @@
+.superpowers/
+docs/superpowers/
+*.log
+.DS_Store
+Thumbs.db
