@@ -1245,14 +1245,27 @@ class EditSession {
             return;
 
         this.$fromUndo = true;
-        for (var i = deltas.length - 1; i != -1; i--) {
-            var delta = deltas[i];
-            if (delta.action == "insert" || delta.action == "remove") {
-                this.doc.revertDelta(delta);
-            } else if (delta.folds) {
-                this.addFolds(delta.folds);
+        var hasFoldTransform = deltas.some(function(delta) {
+            return delta.action == "foldTransform";
+        });
+        if (hasFoldTransform)
+            this.$suspendFoldUpdates = true;
+        try {
+            for (var i = deltas.length - 1; i != -1; i--) {
+                var delta = deltas[i];
+                if (delta.action == "insert" || delta.action == "remove") {
+                    this.doc.revertDelta(delta);
+                } else if (delta.action == "foldTransform") {
+                    this.$setFoldState(delta.before);
+                } else if (delta.folds) {
+                    this.addFolds(delta.folds);
+                }
             }
+        } finally {
+            this.$suspendFoldUpdates = false;
         }
+        if (hasFoldTransform)
+            this.$afterFoldStateChange();
         if (!dontSelect && this.$undoSelect) {
             //@ts-expect-error TODO: potential wrong property
             if (deltas.selectionBefore)
@@ -1274,12 +1287,25 @@ class EditSession {
             return;
 
         this.$fromUndo = true;
-        for (var i = 0; i < deltas.length; i++) {
-            var delta = deltas[i];
-            if (delta.action == "insert" || delta.action == "remove") {
-                this.doc.$safeApplyDelta(delta);
+        var hasFoldTransform = deltas.some(function(delta) {
+            return delta.action == "foldTransform";
+        });
+        if (hasFoldTransform)
+            this.$suspendFoldUpdates = true;
+        try {
+            for (var i = 0; i < deltas.length; i++) {
+                var delta = deltas[i];
+                if (delta.action == "insert" || delta.action == "remove") {
+                    this.doc.$safeApplyDelta(delta);
+                } else if (delta.action == "foldTransform") {
+                    this.$setFoldState(delta.after);
+                }
             }
+        } finally {
+            this.$suspendFoldUpdates = false;
         }
+        if (hasFoldTransform)
+            this.$afterFoldStateChange();
 
         if (!dontSelect && this.$undoSelect) {
             //@ts-expect-error TODO: potential wrong property
@@ -1737,6 +1763,27 @@ class EditSession {
         var removedFolds = null;
 
         this.$updating = true;
+        if (this.$suspendFoldUpdates) {
+            // Fold structures are updated explicitly by the caller (e.g.
+            // applyEditsPreservingFolds, or undo/redo of such a group), so
+            // they must not be touched here. Only the row caches are kept in
+            // sync with the document.
+            if (len != 0) {
+                if (action === "remove") {
+                    this[useWrapMode ? "$wrapData" : "$rowLengthCache"].splice(firstRow, len);
+                    lastRow = firstRow;
+                } else {
+                    var args = Array(len);
+                    args.unshift(firstRow, 0);
+                    var arr = useWrapMode ? this.$wrapData : this.$rowLengthCache;
+                    arr.splice.apply(arr, args);
+                }
+            }
+            this.$updating = false;
+            if (!useWrapMode)
+                this.$updateRowLengthCache(firstRow, lastRow);
+            return removedFolds;
+        }
         if (len != 0) {
             if (action === "remove") {
                 this[useWrapMode ? "$wrapData" : "$rowLengthCache"].splice(firstRow, len);
@@ -2578,6 +2625,7 @@ EditSession.prototype.$defaultUndoManager = {
     addSession: function() {}
 };
 EditSession.prototype.$overwrite = false;
+EditSession.prototype.$suspendFoldUpdates = false;
 
 EditSession.prototype.$mode = null;
 EditSession.prototype.$modeId = null;
@@ -2648,6 +2696,7 @@ function isFullWidth(c) {
 }
 require("./edit_session/folding").Folding.call(EditSession.prototype);
 require("./edit_session/bracket_match").BracketMatch.call(EditSession.prototype);
+require("./edit_session/fold_edits").FoldEdits.call(EditSession.prototype);
 
 
 config.defineOptions(EditSession.prototype, "session", {
