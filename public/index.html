@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>剧场提示控制台 · 排练原型</title>
+    <style>
+      :root {
+        --bg: #0d1014;
+        --panel: #151a21;
+        --panel-2: #1b222b;
+        --line: #2a3440;
+        --text: #e8edf3;
+        --muted: #93a0b0;
+        --accent: #7fd4ff;
+        --go: #46d28a;
+        --hold: #ffcc57;
+        --bad: #ff6b6b;
+        --standby: #9ba8ff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.45 "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+      header {
+        display: flex;
+        gap: 18px;
+        align-items: baseline;
+        padding: 18px 24px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      header h1 {
+        margin: 0;
+        font-size: 19px;
+        letter-spacing: 0.04em;
+      }
+      header .hint {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .statusbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 14px 24px;
+      }
+      .chip {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .chip b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .chip[data-tone="running"] b,
+      .chip[data-tone="running"] {
+        color: var(--accent);
+      }
+      .chip[data-tone="failed"] {
+        border-color: var(--bad);
+        color: var(--bad);
+      }
+      .chip[data-tone="hold"] {
+        border-color: var(--hold);
+        color: var(--hold);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(230px, 300px) minmax(0, 1fr);
+        gap: 18px;
+        padding: 0 24px 28px;
+        align-items: start;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .panel h2 {
+        margin: 0;
+        padding: 12px 14px;
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        color: var(--muted);
+        border-bottom: 1px solid var(--line);
+        font-weight: 600;
+      }
+      .panel .body {
+        padding: 14px;
+      }
+      .cues {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 46vh;
+        overflow: auto;
+      }
+      .cue {
+        display: grid;
+        grid-template-columns: 46px 1fr auto;
+        gap: 8px;
+        align-items: center;
+        padding: 9px 10px;
+        border-radius: 9px;
+        border: 1px solid transparent;
+        background: var(--panel-2);
+        cursor: pointer;
+        text-align: left;
+        color: var(--text);
+        font: inherit;
+      }
+      .cue:hover {
+        border-color: var(--line);
+      }
+      .cue.current {
+        border-color: var(--accent);
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+      .cue.standby {
+        border-color: var(--standby);
+        box-shadow: inset 3px 0 0 var(--standby);
+      }
+      .cue .id {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-weight: 600;
+        color: var(--accent);
+      }
+      .cue .desc {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .cue .tag {
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        padding: 2px 6px;
+        border-radius: 5px;
+        color: var(--muted);
+        border: 1px solid var(--line);
+      }
+      .cue.current .tag {
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      .cue.standby .tag {
+        color: var(--standby);
+        border-color: var(--standby);
+      }
+      .transport {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-top: 14px;
+      }
+      button {
+        background: var(--panel-2);
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 9px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: #3a4859;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      button.go {
+        background: linear-gradient(180deg, #2d7d55, #1f5c3e);
+        border-color: var(--go);
+        color: #eafff2;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        font-size: 16px;
+        grid-column: 1 / -1;
+        padding: 13px 10px;
+      }
+      button.hold {
+        border-color: var(--hold);
+        color: var(--hold);
+      }
+      button.hold.active {
+        background: #4a3d16;
+        color: #ffe9a8;
+      }
+      .transport .row2 {
+        display: contents;
+      }
+      .prevbox {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .prevbox button {
+        padding: 5px 10px;
+        font-size: 12px;
+      }
+      .clock {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      .clock .row {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .clock button {
+        padding: 6px 9px;
+        font-size: 12px;
+      }
+      .clock .mono {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+        color: var(--accent);
+      }
+      .followline {
+        margin-top: 8px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .followline b {
+        color: var(--hold);
+      }
+      .devices {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .device {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .device-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        background: var(--panel-2);
+      }
+      .device-head .name {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      .device-head .fail {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        cursor: pointer;
+        user-select: none;
+      }
+      .device-head .fail input {
+        accent-color: var(--bad);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 8px 12px;
+        text-align: left;
+        border-top: 1px solid var(--line);
+        vertical-align: middle;
+      }
+      th {
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+        font-weight: 600;
+        background: #131820;
+      }
+      td.prop {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        color: var(--muted);
+        width: 22%;
+      }
+      td.val {
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      td.actual .val {
+        color: var(--text);
+      }
+      td.tracking .val {
+        color: var(--accent);
+      }
+      td.override .val {
+        color: var(--hold);
+      }
+      td.override.empty {
+        color: var(--muted);
+      }
+      td.ctrl {
+        width: 26%;
+        white-space: nowrap;
+      }
+      td.ctrl input {
+        width: 62px;
+        background: #0f141a;
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 4px 6px;
+        font: inherit;
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      td.ctrl button {
+        padding: 4px 7px;
+        font-size: 11px;
+        margin-left: 4px;
+      }
+      .banner {
+        margin: 0 24px 16px;
+        padding: 11px 14px;
+        border-radius: 10px;
+        background: #3a1a1c;
+        border: 1px solid var(--bad);
+        color: #ffd3d3;
+        display: none;
+      }
+      .banner.show {
+        display: block;
+      }
+      .banner b {
+        color: var(--bad);
+      }
+      .logpanel {
+        margin: 0 24px 24px;
+      }
+      .logpanel .body {
+        max-height: 210px;
+        overflow: auto;
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.7;
+      }
+      .logpanel .line b {
+        color: var(--accent);
+      }
+      .footnote {
+        color: var(--muted);
+        font-size: 11px;
+        padding: 0 24px 22px;
+      }
+      @media (max-width: 880px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>剧场提示控制台</h1>
+      <span class="hint">排练原型 · 所有灯光/布景动作只发给 Node 模拟设备 · 无音频视频</span>
+    </header>
+
+    <div class="statusbar" id="statusbar"></div>
+    <div class="banner" id="banner"></div>
+
+    <div class="layout">
+      <section class="panel">
+        <h2>提示列表</h2>
+        <div class="body">
+          <div class="cues" id="cues"></div>
+          <div class="transport" id="transport">
+            <button class="go" id="btn-go">GO</button>
+            <button class="hold" id="btn-hold">HOLD</button>
+            <button id="btn-prev" title="跳到上一条（从剧本位置重建）">上一条</button>
+            <button id="btn-dup" title="用相同 eventId 重发上一次 GO">重复 GO</button>
+          </div>
+          <div class="prevbox">
+            <span>上一条：<b id="prev-id">—</b></span>
+            <button id="btn-prev-jump">跳到上一条</button>
+          </div>
+          <div class="clock">
+            <div class="row">
+              <span class="mono" id="clock-now">t = 0 ms</span>
+              <button data-step="100">+100 ms</button>
+              <button data-step="500">+500 ms</button>
+              <button data-step="2000">+2 s</button>
+              <button id="btn-run">▶ 实时</button>
+            </div>
+            <div class="followline" id="followline">无自动跟随</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>设备值：实际 / 剧本跟踪 / 人工接管</h2>
+        <div class="body">
+          <div class="devices" id="devices"></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel logpanel">
+      <h2>设备指令日志</h2>
+      <div class="body" id="log"></div>
+    </section>
+    <div class="footnote">
+      提示为增量：未写的属性继承左侧剧本位置最近一次写入；{release:true} 显式恢复设备默认值。回跳时从剧本前缀重建，
+      绝不继承“刚才演到后面”的运行时值。人工接管独立保留，释放后立即回到当前剧本跟踪值。
+    </div>
+
+    <script type="module">
+      const state = {
+        view: null,
+        commands: [],
+        show: null,
+        deviceReplies: [],
+        playTimer: null,
+        lastGo: null,
+        eventSeq: 0,
+        logs: [],
+        cueDescriptions: new Map(),
+        overrideDrafts: new Map(),
+      };
+
+      const el = (id) => document.getElementById(id);
+      const fmt = (value) => {
+        if (value === null || value === undefined) return "—";
+        return typeof value === "string" ? value : JSON.stringify(value);
+      };
+      const parseValue = (raw) => {
+        const text = String(raw).trim();
+        if (text === "") return "";
+        if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+        if (text === "true") return true;
+        if (text === "false") return false;
+        if (text === "null") return null;
+        return text;
+      };
+      const nextEventId = (prefix) => {
+        state.eventSeq += 1;
+        return `${prefix}-${state.eventSeq}-${Date.now()}`;
+      };
+      const nowMs = () => (state.view ? state.view.now : 0);
+
+      async function api(path, payload) {
+        const options = payload
+          ? {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(payload),
+            }
+          : {};
+        const response = await fetch(path, options);
+        const json = await response.json();
+        if (!response.ok) throw new Error(json.error || response.statusText);
+        return json;
+      }
+
+      function absorb(result, commands) {
+        state.view = result.view;
+        state.commands = result.commands ?? commands ?? state.commands;
+        if (result.pendingJobs) state.pendingJobs = result.pendingJobs;
+        render();
+      }
+
+      async function sendEvent(event, { silent = false } = {}) {
+        try {
+          const result = await api("/api/event", { event });
+          const eventCmds = result.eventCommands || [];
+          const advancedCmds = (result.commands || []).filter(
+            (command) => !eventCmds.includes(command),
+          );
+          if (!silent) {
+            for (const command of advancedCmds) logCommand(command, "时钟推进");
+            for (const command of eventCmds) logCommand(command, event.type);
+          }
+          absorb(result);
+          return result;
+        } catch (error) {
+          log(`错误：${error.message}`, "bad");
+          return null;
+        }
+      }
+
+      function logCommand(command, label) {
+        const props = Object.entries(command.properties)
+          .map(([key, value]) => `${key}=${fmt(value)}`)
+          .join(" ");
+        log(
+          `<b>${label}</b> gen ${command.generation} · ${command.cueId ?? "—"} · ${command.device} · {${props}}`,
+        );
+      }
+
+      function log(text, tone) {
+        const time = nowMs();
+        state.logs.unshift(`<span style="color:${tone === "bad" ? "var(--bad)" : "var(--muted)"}">[${time} ms]</span> ${text}`);
+        state.logs = state.logs.slice(0, 300);
+        el("log").innerHTML = state.logs.map((line) => `<div class="line">${line}</div>`).join("");
+      }
+
+      function cueSummary(changes) {
+        return Object.entries(changes || {})
+          .map(([device, props]) =>
+            Object.entries(props || {})
+              .map(([key, value]) => `${device}.${key}=${fmt(value)}`)
+              .join(" "),
+          )
+          .join(" · ");
+      }
+
+      function renderStatus() {
+        const view = state.view;
+        if (!view) return;
+        const chips = [
+          `<span class="chip" data-tone="${view.status}">状态 <b>${view.status.toUpperCase()}</b></span>`,
+          `<span class="chip">运行代次 <b>#${view.generation}</b></span>`,
+          `<span class="chip" data-tone="standby">待命 <b>${view.standbyCueId ?? "—"}</b></span>`,
+          `<span class="chip">当前 <b>${view.currentCueId ?? "—"}</b></span>`,
+          `<span class="chip">上一条 <b>${view.previousCueId ?? "—"}</b></span>`,
+          `<span class="chip">时钟 <b>${view.now} ms</b></span>`,
+        ];
+        if (view.hold) chips.push(`<span class="chip" data-tone="hold">HOLD 暂停 follow</span>`);
+        if (view.pendingCue) {
+          const p = view.pendingCue;
+          chips.push(
+            `<span class="chip" data-tone="running">等待设备 ${p.acked.length}/${p.devices.length} <b>${p.devices.join(", ")}</b></span>`,
+          );
+        }
+        if (view.failure) {
+          chips.push(
+            `<span class="chip" data-tone="failed">失败 <b>${view.failure.cueId}</b> · ${view.failure.device}</span>`,
+          );
+        }
+        if (view.overrideFailure) {
+          chips.push(`<span class="chip" data-tone="failed">override 失败 · ${view.overrideFailure.device}</span>`);
+        }
+        el("statusbar").innerHTML = chips.join("");
+
+        const banner = el("banner");
+        if (view.failure) {
+          banner.className = "banner show";
+          banner.innerHTML = `<b>设备失败，控制台停在失败状态。</b> cue <b>${view.failure.cueId}</b> 的设备 <b>${view.failure.device}</b> 回报：${view.failure.reason}。自动跟随不会假定完成；请检查设备后按 GO 重试（新代次）或跳到其它 cue。`;
+        } else if (view.overrideFailure) {
+          banner.className = "banner show";
+          banner.innerHTML = `<b>人工接管写入失败。</b> ${view.overrideFailure.device} 回报：${view.overrideFailure.reason}。接管值仍保留，修复设备后可再次设置或释放。`;
+        } else {
+          banner.className = "banner";
+          banner.innerHTML = "";
+        }
+      }
+
+      function renderCues() {
+        const view = state.view;
+        if (!view) return;
+        el("cues").innerHTML = view.cues
+          .map((id) => {
+            const classes = ["cue"];
+            if (id === view.currentCueId) classes.push("current");
+            if (id === view.standbyCueId) classes.push("standby");
+            const tag =
+              id === view.currentCueId ? "当前" : id === view.standbyCueId ? "待命" : "";
+            const desc = escapeHtml(state.cueDescriptions.get(id) || "");
+            return `<button class="${classes.join(" ")}" data-cue="${id}">
+              <span class="id">${id}</span>
+              <span class="desc">${desc}</span>
+              <span class="tag">${tag}</span>
+            </button>`;
+          })
+          .join("");
+        el("prev-id").textContent = view.previousCueId || "—";
+        el("clock-now").textContent = `t = ${view.now} ms`;
+        el("btn-hold").classList.toggle("active", view.hold);
+
+        let followText = "无自动跟随";
+        if (view.follow) {
+          const f = view.follow;
+          if (f.dueAt === null) {
+            followText = `follow 已暂停：${f.fromCueId} → ${f.nextCueId}，剩余 <b>${f.remainingMs} ms</b>（HOLD）`;
+          } else {
+            followText = `follow 计时：${f.fromCueId} → ${f.nextCueId}，<b>${Math.max(0, f.dueAt - view.now)} ms</b> 后（t=${f.dueAt}）`;
+          }
+        }
+        if (view.pendingCue) {
+          followText = `等待 ${view.pendingCue.cueId} 全部设备确认（${view.pendingCue.acked.length}/${view.pendingCue.devices.length}）后才开始 follow`;
+        }
+        el("followline").innerHTML = followText;
+      }
+
+      function renderDevices() {
+        const view = state.view;
+        if (!view) return;
+        el("devices").innerHTML = view.devices
+          .map((device) => {
+            const rows = device.rows
+              .map((row) => {
+                const key = `${device.device}/${row.property}`;
+                const draft = state.overrideDrafts.get(key) ?? "";
+                const overrideEmpty = row.override === null || row.override === undefined;
+                return `<tr>
+                  <td class="prop">${escapeHtml(row.property)}</td>
+                  <td class="actual"><span class="val">${escapeHtml(fmt(row.actual))}</span></td>
+                  <td class="tracking"><span class="val">${escapeHtml(fmt(row.tracking))}</span></td>
+                  <td class="override ${overrideEmpty ? "empty" : ""}"><span class="val">${escapeHtml(fmt(row.override))}</span></td>
+                  <td class="ctrl">
+                    <input data-draft="${escapeHtml(key)}" value="${escapeHtml(draft)}" placeholder="接管值" />
+                    <button data-set="${escapeHtml(key)}">设置</button>
+                    <button data-release="${escapeHtml(key)}" ${overrideEmpty ? "disabled" : ""}>释放</button>
+                  </td>
+                </tr>`;
+              })
+              .join("");
+            return `<div class="device">
+              <div class="device-head">
+                <span class="name">${escapeHtml(device.device)}</span>
+                <label class="fail">
+                  <input type="checkbox" data-fail="${escapeHtml(device.device)}" ${state.deviceReplies.find((d) => d.device === device.device)?.fail ? "checked" : ""} />
+                  模拟此设备失败
+                </label>
+              </div>
+              <table>
+                <thead>
+                  <tr><th>属性</th><th>实际值</th><th>剧本跟踪</th><th>人工接管</th><th>操作</th></tr>
+                </thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>`;
+          })
+          .join("");
+        for (const input of el("devices").querySelectorAll("input[data-draft]")) {
+          input.addEventListener("input", () => {
+            state.overrideDrafts.set(input.dataset.draft, input.value);
+          });
+        }
+      }
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, (char) => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[char]);
+      }
+
+      function render() {
+        renderStatus();
+        renderCues();
+        renderDevices();
+      }
+
+      async function bootstrap() {
+        const fixture = await api("/fixtures/cues.json");
+        state.show = fixture.show;
+        state.deviceReplies = fixture.deviceReplies || [];
+        for (const cue of fixture.show.cues) state.cueDescriptions.set(cue.id, cueSummary(cue.changes));
+        const initial = await api("/api/state");
+        absorb(initial, []);
+        log("载入排练 cue 表（" + fixture.show.cues.length + " 条）", "muted");
+      }
+
+      // --- transport -------------------------------------------------------
+      el("btn-go").addEventListener("click", async () => {
+        const view = state.view;
+        const event = {
+          type: "GO",
+          eventId: nextEventId("go"),
+          at: nowMs(),
+        };
+        state.lastGo = event;
+        await go(event);
+      });
+
+      async function go(event) {
+        const result = await sendEvent(event);
+        if (result) {
+          const cueCommands = (result.eventCommands || []).filter((c) => c.kind === "cue");
+          if (cueCommands.length === 0 && state.view.status === "ready" && state.view.follow?.dueAt != null) {
+            log(`GO（eventId ${event.eventId}）续跑 follow：剩余 ${state.view.follow.remainingMs} ms`);
+          } else {
+            log(
+              `GO（eventId ${event.eventId}）→ ${cueCommands.length ? cueCommands[0].cueId : (state.view.standbyCueId ?? "—")}，发出 ${cueCommands.length} 条设备指令`,
+            );
+          }
+        }
+      }
+
+      el("btn-dup").addEventListener("click", async () => {
+        if (!state.lastGo) {
+          log("还没有可重复的 GO", "bad");
+          return;
+        }
+        const replay = { ...state.lastGo };
+        log(`重复发送同一 eventId：${replay.eventId}`);
+        const result = await sendEvent(replay, { silent: true });
+        const cueCommands = (result?.eventCommands || []).filter((c) => c.kind === "cue");
+        log(`重复 GO 结果：发出 ${cueCommands.length} 条设备指令（应为 0，eventId 去重）`);
+      });
+
+      el("btn-hold").addEventListener("click", async () => {
+        await sendEvent({ type: "HOLD", eventId: nextEventId("hold"), at: nowMs() });
+        log(
+          state.view.follow
+            ? `HOLD：follow 剩余 ${state.view.follow.remainingMs} ms 已暂停；再按 GO 继续`
+            : "HOLD：当前没有待触发的 follow",
+        );
+      });
+
+      async function jumpTo(cueId) {
+        await sendEvent({ type: "JUMP", cueId, eventId: nextEventId("jump"), at: nowMs() });
+        log(`跳到 ${cueId}：新运行代次 #${state.view.generation}，按剧本前缀重建跟踪值`);
+      }
+
+      el("cues").addEventListener("click", (clickEvent) => {
+        const button = clickEvent.target.closest(".cue");
+        if (button) jumpTo(button.dataset.cue);
+      });
+
+      el("btn-prev").addEventListener("click", () => {
+        if (state.view?.previousCueId) jumpTo(state.view.previousCueId);
+      });
+      el("btn-prev-jump").addEventListener("click", () => {
+        if (state.view?.previousCueId) jumpTo(state.view.previousCueId);
+      });
+
+      for (const button of document.querySelectorAll(".clock button[data-step]")) {
+        button.addEventListener("click", async () => {
+          const step = Number(button.dataset.step);
+          await sendEvent({ type: "TICK", at: nowMs() + step, eventId: nextEventId("tick") });
+        });
+      }
+
+      el("btn-run").addEventListener("click", () => {
+        if (state.playTimer) {
+          clearInterval(state.playTimer);
+          state.playTimer = null;
+          el("btn-run").textContent = "▶ 实时";
+          el("btn-run").classList.remove("hold");
+          log("暂停实时推进");
+          return;
+        }
+        el("btn-run").textContent = "⏸ 停止";
+        el("btn-run").classList.add("hold");
+        log("开始实时推进（每 100 ms 显式推进虚拟时钟）");
+        state.playTimer = setInterval(async () => {
+          if (!state.view) return;
+          await sendEvent({ type: "TICK", at: nowMs() + 100, eventId: nextEventId("tick") }, { silent: true });
+        }, 100);
+      });
+
+      // --- manual overrides -------------------------------------------------
+      el("devices").addEventListener("click", async (clickEvent) => {
+        const setButton = clickEvent.target.closest("button[data-set]");
+        if (setButton) {
+          const [device, property] = setButton.dataset.set.split("/");
+          const raw = state.overrideDrafts.get(setButton.dataset.set);
+          if (raw === undefined || String(raw).trim() === "") {
+            log("请先填写接管值", "bad");
+            return;
+          }
+          const value = parseValue(raw);
+          await sendEvent({
+            type: "SET_OVERRIDE",
+            device,
+            property,
+            value,
+            eventId: nextEventId("override"),
+            at: nowMs(),
+          });
+          log(`人工接管 ${device}.${property} = ${fmt(value)}（跨 cue 保留，直到释放）`);
+          return;
+        }
+        const releaseButton = clickEvent.target.closest("button[data-release]");
+        if (releaseButton) {
+          const [device, property] = releaseButton.dataset.release.split("/");
+          await sendEvent({
+            type: "RELEASE_OVERRIDE",
+            device,
+            property,
+            eventId: nextEventId("release"),
+            at: nowMs(),
+          });
+          log(`释放接管 ${device}.${property}：立即回到当前剧本跟踪值（不恢复接管前旧值）`);
+        }
+      });
+
+      el("devices").addEventListener("change", async (changeEvent) => {
+        const checkbox = changeEvent.target.closest("input[data-fail]");
+        if (!checkbox) return;
+        await api("/api/device", { device: checkbox.dataset.fail, fail: checkbox.checked });
+        const entry = state.deviceReplies.find((d) => d.device === checkbox.dataset.fail);
+        if (entry) entry.fail = checkbox.checked;
+        else state.deviceReplies.push({ device: checkbox.dataset.fail, fail: checkbox.checked, delayMs: 0 });
+        log(`模拟设备 ${checkbox.dataset.fail} ${checkbox.checked ? "改为失败" : "恢复正常"}`);
+      });
+
+      bootstrap().catch((error) => {
+        el("log").innerHTML = `<div class="line" style="color:var(--bad)">启动失败：${escapeHtml(error.message)}</div>`;
+      });
+    </script>
+  </body>
+</html>
