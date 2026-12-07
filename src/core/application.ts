@@ -1,5 +1,5 @@
 import { Controller, ControllerConstructor } from "./controller"
-import { Definition } from "./definition"
+import { Definition, LazyLoader } from "./definition"
 import { Dispatcher } from "./dispatcher"
 import { ErrorHandler } from "./error_handler"
 import { Logger } from "./logger"
@@ -49,6 +49,10 @@ export class Application implements ErrorHandler {
     this.load({ identifier, controllerConstructor })
   }
 
+  lazyRegister(identifier: string, loader: LazyLoader) {
+    this.router.lazyRegister(identifier, loader)
+  }
+
   registerActionOption(name: string, filter: ActionDescriptorFilter) {
     this.actionDescriptorFilters[name] = filter
   }
@@ -63,6 +67,13 @@ export class Application implements ErrorHandler {
         this.router.loadDefinition(definition)
       }
     })
+  }
+
+  loadLazyDefinition(definition: Definition) {
+    if ((definition.controllerConstructor as any).shouldLoad) {
+      this.warnAboutOverriddenReservedProperties(definition)
+      this.router.loadLazyDefinition(definition)
+    }
   }
 
   unload(...identifiers: string[]): void

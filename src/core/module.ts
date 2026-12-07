@@ -30,9 +30,11 @@ export class Module {
   }
 
   connectContextForScope(scope: Scope) {
-    const context = this.fetchContextForScope(scope)
-    this.connectedContextsByElement.set(scope.element, context)
-    context.connect()
+    if (!this.connectedContextsByElement.has(scope.element)) {
+      const context = this.fetchContextForScope(scope)
+      this.connectedContextsByElement.set(scope.element, context)
+      context.connect()
+    }
   }
 
   disconnectContextForScope(scope: Scope) {
