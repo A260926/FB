@@ -1,0 +1,16 @@
+import {parseHTML} from '../vendor/node_modules/linkedom/esm/index.js';
+import assert from 'node:assert/strict';
+const {window}=parseHTML('<!doctype html><html><head></head><body></body></html>');
+globalThis.document=window.document;globalThis.HTMLElement=window.HTMLElement;
+const {default:morphdom}=await import('../src/index.js');
+let connected=0,disconnected=0;
+window.customElements.define('x-state',class extends window.HTMLElement{connectedCallback(){connected++}disconnectedCallback(){disconnected++}});
+const root=document.createElement('main');root.innerHTML='<section id="old"><x-state id="keep" data-count="1"><button id="button">old</button></x-state></section><section id="dest"></section>';document.body.append(root);
+const keep=root.querySelector('#keep'),button=root.querySelector('button');let clicks=0;button.addEventListener('click',()=>clicks++);
+connected=disconnected=0;
+const discarded=[];
+morphdom(root,'<main><section id="dest"><x-state id="keep" data-count="2"><button id="button">new</button></x-state></section></main>',{onNodeDiscarded:n=>discarded.push(n)});
+assert.equal(root.querySelector('#keep'),keep);assert.equal(keep.parentNode.id,'dest');assert.equal(keep.dataset.count,'2');assert.equal(keep.firstChild,button);assert.equal(button.textContent,'new');button.dispatchEvent(new window.Event('click'));assert.equal(clicks,1);assert.ok(discarded.some(n=>n.id==='old'));assert.ok(!discarded.includes(keep));assert.ok(connected>0&&disconnected>0);
+console.log('PASS existing keyed identity, attributes, listener and discard ownership');
+console.log('GAP emulated DOM reconnects despite identity: connected='+connected+' disconnected='+disconnected);
+console.log('LIMIT linkedom is a vendored DOM emulator; native moveBefore, focus and browser lifecycle unverified');

@@ -1,0 +1,9 @@
+{
+  "name": "workbench-seed",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "baseline": "node task_support/run.mjs baseline",
+    "demo": "node task_support/run.mjs target"
+  }
+}
