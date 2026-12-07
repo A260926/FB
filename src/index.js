@@ -15,6 +15,8 @@ const MicroModal = (() => {
     '[contenteditable]',
     '[tabindex]:not([tabindex^="-"])'
   ]
+  const FOCUSABLE_SELECTOR = FOCUSABLE_ELEMENTS.join(',')
+  const PORTAL_ATTR = 'data-micromodal-portal'
 
   // Keep references to the options, modals, and what are opened
   const options = { openTrigger: 'data-micromodal-trigger', identifier: 'data-micromodal-id' }
@@ -24,6 +26,285 @@ const MicroModal = (() => {
   // Code for generating unique modal ids
   let generatedIdCount = 0
   options.generateId = () => `micromodal-${ ++generatedIdCount }`
+
+  /**
+   * Portal focus support.
+   *
+   * External subtrees declare their logical owner with
+   * data-micromodal-portal="owner-id". Ownership is resolved through unique
+   * ids inside the same document. A portal only belongs to the top open modal
+   * whose logical tree can reach its owner; missing owners, cycles and
+   * foreign-owned subtrees are excluded.
+   */
+  const portalState = {
+    observer: null,
+    refreshQueued: false,
+    current: null, // { modal, sequence, roots }
+    inertRecords: new Map() // element -> true when it already had inert
+  }
+
+  const ensurePortalObserver = () => {
+    if (portalState.observer !== null) return
+    portalState.observer = new MutationObserver(() => schedulePortalRefresh()) // eslint-disable-line no-undef
+    portalState.observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: [PORTAL_ATTR, 'id', 'inert', 'hidden', 'disabled']
+    })
+  }
+
+  const schedulePortalRefresh = () => {
+    if (portalState.refreshQueued) return
+    portalState.refreshQueued = true
+    queueMicrotask(() => {
+      portalState.refreshQueued = false
+      rebuildActivePortal()
+    })
+  }
+
+  const getTopModal = () => {
+    const id = activeModals[activeModals.length - 1]
+    return id ? allModals[id] : null
+  }
+
+  const hasOriginalInert = (node) => {
+    if (!node.hasAttribute('inert') && node.inert !== true) return false
+    // inert the library itself added on a previous build is provisional and
+    // must not keep a re-owned subtree out of the rebuilt scope.
+    return portalState.inertRecords.get(node) !== false
+  }
+
+  const isPrunedNode = (node) => {
+    // Walk the ancestors too: a node inside an originally inert/hidden region
+    // must never join the scope even when it carries no attribute itself.
+    // Library-applied inert subtrees are never reached by the logical walk, so
+    // any inert seen here is necessarily pre-existing.
+    let current = node
+    while (current && current !== document.documentElement) {
+      if (current.nodeType === 1) {
+        if (current.hidden === true || hasOriginalInert(current)) return true
+        const style = getComputedStyle(current) // eslint-disable-line no-undef
+        if (style.display === 'none') return true
+      }
+      current = current.parentNode
+    }
+    const ownStyle = getComputedStyle(node) // eslint-disable-line no-undef
+    return ownStyle.visibility === 'hidden'
+  }
+
+  const isFocusableCandidate = (node) => {
+    if (node.disabled === true) return false
+    if (!node.matches || !node.matches(FOCUSABLE_SELECTOR)) return false
+    return !isPrunedNode(node)
+  }
+
+  /**
+   * Depth-first walk of the logical tree: an element's own ordinary DOM
+   * descendants first, then the portals it owns (document order among them).
+   * Portal roots are never traversed at their physical location.
+   */
+  const visitLogical = (node, byOwner, stack, visited, sequence, roots) => {
+    if (visited.has(node)) return
+    stack.add(node)
+
+    if (isFocusableCandidate(node)) sequence.push(node)
+
+    for (const child of node.children) {
+      if (child.hasAttribute(PORTAL_ATTR)) continue // reached only through its owner
+      if (isPrunedNode(child)) continue
+      visitLogical(child, byOwner, stack, visited, sequence, roots)
+    }
+
+    const owned = node.id ? byOwner.get(node.id) : null
+    if (owned) {
+      owned.forEach(portal => {
+        if (stack.has(portal) || visited.has(portal)) return // cycle or duplicate
+        if (isPrunedNode(portal)) return // original inert/hidden must not be forced open
+        roots.push(portal)
+        visitLogical(portal, byOwner, stack, visited, sequence, roots)
+      })
+    }
+
+    stack.delete(node)
+    visited.add(node)
+  }
+
+  const buildPortalScope = (modalInstance) => {
+    const modal = modalInstance.modal
+    const byOwner = new Map()
+    const portals = document.querySelectorAll(`[${ PORTAL_ATTR }]`) // eslint-disable-line template-curly-spacing
+    portals.forEach(portal => {
+      if (!portal.isConnected) return
+      const ownerId = portal.getAttribute(PORTAL_ATTR)
+      const owner = ownerId ? document.getElementById(ownerId) : null
+      if (!(owner instanceof HTMLElement) || !owner.isConnected) return // eslint-disable-line no-undef
+      if (!byOwner.has(ownerId)) byOwner.set(ownerId, [])
+      byOwner.get(ownerId).push(portal)
+    })
+
+    const sequence = []
+    const roots = [modal]
+    visitLogical(modal, byOwner, new Set(), new Set(), sequence, roots)
+    return { modal, sequence, roots }
+  }
+
+  const isWithinScope = (node, scope) => {
+    if (!node || node.nodeType !== 1 || !node.isConnected) return false
+    // Walk up to the first logical boundary: the dialog root or a portal root.
+    // A physically nested but logically excluded portal is detected this way.
+    let element = node
+    while (element) {
+      if (element === scope.modal) return true
+      if (element.hasAttribute && element.hasAttribute(PORTAL_ATTR)) {
+        return scope.roots.indexOf(element) > -1
+      }
+      element = element.parentElement
+    }
+    return false
+  }
+
+  /**
+   * Keeps the ancestor corridor of every scope root interactive while
+   * isolating every sibling subtree outside those corridors. Portal roots and
+   * the dialog root keep their whole subtree interactive; only off-path
+   * siblings of corridor nodes become inert, which also covers unreachable
+   * (missing-owner, cyclic or foreign) portals.
+   */
+  const applyInertIsolation = (roots) => {
+    const rootSet = new Set(roots)
+    const keep = new Set()
+    roots.forEach(root => {
+      let node = root
+      while (node && node !== document.documentElement) {
+        keep.add(node)
+        node = node.parentElement
+      }
+    })
+
+    const wanted = new Set()
+    const walk = (element) => {
+      for (const child of element.children) {
+        if (!keep.has(child)) {
+          wanted.add(child)
+        } else if (!rootSet.has(child)) {
+          walk(child) // corridor node: only its off-path siblings are isolated
+        }
+      }
+    }
+    walk(document.body)
+
+    wanted.forEach(element => {
+      if (!portalState.inertRecords.has(element)) {
+        portalState.inertRecords.set(element, element.hasAttribute('inert'))
+      }
+      if (!element.hasAttribute('inert')) element.setAttribute('inert', '')
+    })
+
+    for (const [element] of portalState.inertRecords) {
+      if (!wanted.has(element)) {
+        const originallyInert = portalState.inertRecords.get(element)
+        if (originallyInert) element.setAttribute('inert', '')
+        else element.removeAttribute('inert')
+        portalState.inertRecords.delete(element)
+      }
+    }
+  }
+
+  const restoreInertIsolation = () => {
+    portalState.inertRecords.forEach((originallyInert, element) => {
+      if (originallyInert) element.setAttribute('inert', '')
+      else element.removeAttribute('inert')
+    })
+    portalState.inertRecords.clear()
+  }
+
+  const focusScopeFallback = (scope) => {
+    if (scope.sequence.length > 0) {
+      scope.sequence[0].focus()
+      return
+    }
+    if (scope.modal.getAttribute('tabindex') === '-1') scope.modal.focus()
+  }
+
+  const rebuildActivePortal = () => {
+    const topModal = getTopModal()
+    if (!topModal || !topModal.config.portalFocus) {
+      portalState.current = null
+      restoreInertIsolation()
+      return
+    }
+
+    const scope = buildPortalScope(topModal)
+    portalState.current = scope
+    applyInertIsolation(scope.roots)
+
+    // Focus sitting in a portal that just became invalid falls back to the top layer.
+    if (!isWithinScope(document.activeElement, scope)) focusScopeFallback(scope)
+  }
+
+  const onDocumentKeydown = (event) => {
+    const topModal = getTopModal()
+    if (!topModal || !topModal.config.portalFocus) return
+
+    // close modal on esc key press unless the modal is an alertdialog
+    if ((event.key === 'Escape' || event.keyCode === 27) && topModal.modal.querySelector('[role="alertdialog"]') === null) {
+      event.stopPropagation() // the modal-level handler must not close a second time
+      topModal.closeModal(event)
+      return
+    }
+
+    if (event.key !== 'Tab' && event.keyCode !== 9) return
+
+    const scope = portalState.current
+    event.preventDefault()
+    event.stopPropagation()
+    if (!scope || scope.sequence.length === 0) {
+      if (scope) focusScopeFallback(scope)
+      return
+    }
+
+    const nodes = scope.sequence
+    const index = nodes.indexOf(document.activeElement)
+    if (event.shiftKey) {
+      const next = index <= 0 ? nodes.length - 1 : index - 1
+      nodes[next].focus()
+    } else {
+      const next = index === -1 || index === nodes.length - 1 ? 0 : index + 1
+      nodes[next].focus()
+    }
+  }
+
+  const onDocumentClick = (event) => {
+    const topModal = getTopModal()
+    if (!topModal || !topModal.config.portalFocus) return
+    const scope = portalState.current
+    if (!scope) return
+    if (topModal.modal.contains(event.target)) return // the modal's own click handler owns this
+    if (!isWithinScope(event.target, scope)) return
+    const closeElement = event.target.closest(`[${ topModal.config.closeTrigger }]`) // eslint-disable-line template-curly-spacing
+    if (closeElement !== null) {
+      event.preventDefault()
+      event.stopPropagation()
+      topModal.closeModal(event)
+    }
+  }
+
+  const onDocumentFocusIn = () => {
+    const topModal = getTopModal()
+    if (!topModal || !topModal.config.portalFocus || !portalState.current) return
+    if (!isWithinScope(document.activeElement, portalState.current)) {
+      focusScopeFallback(portalState.current)
+    }
+  }
+
+  const attachPortalDocumentListeners = () => {
+    if (portalState.listenersAttached) return
+    portalState.listenersAttached = true
+    document.addEventListener('keydown', onDocumentKeydown, true)
+    document.addEventListener('click', onDocumentClick, true)
+    document.addEventListener('focusin', onDocumentFocusIn)
+  }
 
   class Modal {
     constructor ({
@@ -38,7 +319,8 @@ const MicroModal = (() => {
       disableFocus = false,
       awaitCloseAnimation = false,
       awaitOpenAnimation = false,
-      debugMode = false
+      debugMode = false,
+      portalFocus = false
     }) {
       // Save a reference of the modal
       this.modal = typeof targetModal === 'string' ? document.getElementById(targetModal) : targetModal
@@ -50,9 +332,9 @@ const MicroModal = (() => {
       }
 
       // Save a reference to the passed config
-      this.config = { debugMode, disableScroll, openTrigger, closeTrigger, openClass, onShow, onClose, awaitCloseAnimation, awaitOpenAnimation, disableFocus }
+      this.config = { debugMode, disableScroll, openTrigger, closeTrigger, openClass, onShow, onClose, awaitCloseAnimation, awaitOpenAnimation, disableFocus, portalFocus }
 
-      // pre bind functions for event listeners
+      // pre bind functions for eventListeners
       this.showModal = this.showModal.bind(this)
       this.onClick = this.onClick.bind(this)
       this.onKeydown = this.onKeydown.bind(this)
@@ -100,6 +382,14 @@ const MicroModal = (() => {
       // stores reference to active modal
       if (this.modalId && activeModals.indexOf(this.modalId) === -1) activeModals.push(this.modalId)
 
+      if (this.config.portalFocus) {
+        ensurePortalObserver()
+        attachPortalDocumentListeners()
+      }
+      // also rebuilds when a non-portal layer opens or closes, so the portal
+      // layer underneath is recomputed as soon as it becomes the top again
+      rebuildActivePortal()
+
       if (this.config.awaitOpenAnimation) {
         this.modal.addEventListener('animationend', this.setFocusToFirstNode, { once: true })
       } else {
@@ -118,12 +408,22 @@ const MicroModal = (() => {
       const idx = activeModals.indexOf(this.modalId)
       if (idx > -1) activeModals.splice(idx, 1)
 
+      // recompute the scope of whatever layer is now on top (or restore inert)
+      rebuildActivePortal()
+
       this.modal.setAttribute('aria-hidden', 'true')
       this.removeEventListeners()
       this.toggleScrolling(true) // enable scrolling
 
+      const scope = portalState.current
       if (this.activeElement && this.activeElement.focus) {
-        this.activeElement.focus()
+        // return to the opener when it still belongs to the restored layer,
+        // otherwise land on the first focusable node of that layer
+        if (!this.config.portalFocus || !scope || isWithinScope(this.activeElement, scope)) {
+          this.activeElement.focus()
+        } else {
+          focusScopeFallback(scope)
+        }
       }
       this.config.onClose(this.modal, this.activeElement, event)
 
@@ -182,6 +482,9 @@ const MicroModal = (() => {
     }
 
     onKeydown (event) {
+      // portal mode handles all document-level keys in one place
+      if (this.config.portalFocus) return
+
       // close modal on esc key press unless the modal is an alertdialog
       if ((event.key === 'Escape' || event.keyCode === 27) && this.modal.querySelector('[role="alertdialog"]') === null) this.closeModal(event)
 
@@ -200,6 +503,23 @@ const MicroModal = (() => {
      */
     setFocusToFirstNode () {
       if (this.config.disableFocus) return
+
+      if (this.config.portalFocus) {
+        const scope = portalState.current
+        if (!scope || scope.sequence.length === 0) {
+          if (scope && this.modal.getAttribute('tabindex') === '-1') this.modal.focus()
+          return
+        }
+
+        // remove nodes on whose click, the modal closes
+        const nodesWhichAreNotCloseTargets = scope.sequence.filter(node => {
+          return !node.hasAttribute(this.config.closeTrigger)
+        })
+
+        if (nodesWhichAreNotCloseTargets.length > 0) nodesWhichAreNotCloseTargets[0].focus()
+        else scope.sequence[0].focus()
+        return
+      }
 
       const focusableNodes = this.getFocusableNodes()
 
@@ -283,6 +603,7 @@ const MicroModal = (() => {
 
   const globalKeydownHandler = (event) => {
     const topModal = allModals[activeModals[activeModals.length - 1]]
+    if (topModal.config.portalFocus) return // portal mode owns key handling at the document level
     if (topModal.modal.contains(document.activeElement)) return // prevent double handling of events
 
     // close modal on esc key press unless the modal is an alertdialog
@@ -333,7 +654,7 @@ const MicroModal = (() => {
     if (!modalExists) {
       if (debugMode) {
         console.warn(
-          `MicroModal: \u2757Seems like you have missed %c'${ modal }'%c ID somewhere in your code. Try the example below to resolve it.\n\n` +
+          `MicroModal: ❗Seems like you have missed %c'${ modal }'%c ID somewhere in your code. Try the example below to resolve it.\n\n` +
           `%cExample:%c <div class="modal" id="${ modal }"></div>`,
           'background-color: #f8f9fa;color: #50596c;font-weight: bold;', '', 'background-color: #f8f9fa;color: #50596c;font-weight: bold;', ''
         )
@@ -352,7 +673,7 @@ const MicroModal = (() => {
   const validateTriggerPresence = triggers => {
     if (triggers.length <= 0) {
       console.warn(
-        'MicroModal: \u2757Please specify at least one %c\'micromodal-trigger\'%c data attribute.\n\n' +
+        'MicroModal: ❗Please specify at least one %c\'micromodal-trigger\'%c data attribute.\n\n' +
         '%cExample:%c <a href="#" data-micromodal-trigger="my-modal">Open modal</a>',
         'background-color: #f8f9fa;color: #50596c;font-weight: bold;', '', 'background-color: #f8f9fa;color: #50596c;font-weight: bold;', ''
       )
@@ -429,7 +750,7 @@ const MicroModal = (() => {
     const targetId = getTargetId(targetModal)
 
     if (!allModals[targetId]) {
-      initModal(targetId, config)
+      initModal(targetModal, config)
     } else if (config) {
       configModal(targetModal, config)
     }
