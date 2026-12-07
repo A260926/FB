@@ -23,6 +23,7 @@ class Translator extends EventEmitter {
         'i18nFormat',
         'utils',
         'postProcessors',
+        'formatter',
       ],
       services,
       this,

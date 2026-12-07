@@ -129,6 +129,47 @@ class Formatter {
     this.formats[name.toLowerCase().trim()] = createCachedFormatter(fc);
   }
 
+  // Async counterpart of format(): a registered formatter may return a Promise. Each stage
+  // waits for the previous one, so the resolved raw value (not a Promise) reaches the next
+  // formatter. Unlike format(), errors are not swallowed: the caller (tAsync) rejects with
+  // the original error object.
+  async formatAsync(value, format, lng, options = {}) {
+    if (!format) return value;
+    if (value == null) return value;
+    const rawFormats = format.split(this.formatSeparator);
+    const formats = [];
+    for (let i = 0; i < rawFormats.length; i++) {
+      let f = rawFormats[i];
+      while (f.indexOf('(') > -1 && !f.includes(')') && i + 1 < rawFormats.length) {
+        f = `${f}${this.formatSeparator}${rawFormats[++i]}`;
+      }
+      formats.push(f);
+    }
+
+    let result = value;
+    for (const f of formats) {
+      const { formatName, formatOptions } = parseFormatStr(f);
+
+      if (this.formats[formatName]) {
+        // options passed explicit for that formatted value
+        const valOptions = options?.formatParams?.[options.interpolationkey] || {};
+
+        // language
+        const l = valOptions.locale || valOptions.lng || options.locale || options.lng || lng;
+
+        result = await this.formats[formatName](result, l, {
+          ...formatOptions,
+          ...options,
+          ...valOptions,
+        });
+      } else {
+        this.logger.warn(`there was no format function for ${formatName}`);
+      }
+    }
+
+    return result;
+  }
+
   format(value, format, lng, options = {}) {
     if (!format) return value;
     if (value == null) return value;

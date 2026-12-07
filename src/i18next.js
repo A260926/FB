@@ -10,6 +10,7 @@ import BackendConnector from './BackendConnector.js';
 import { get as getDefaults, transformOptions } from './defaults.js';
 import { defer, isString, callbackApiOf, isSafeLanguageCode } from './utils.js';
 import keysFromSelector from './selector.js';
+import { translateAsync } from './async.js';
 
 const noop = () => {}
 
@@ -587,6 +588,19 @@ class I18n extends EventEmitter {
       return '';
     }
     return this.translator.translate(...args);
+  }
+
+  // Promise-returning counterpart of t(): the same already-loaded language/namespace/fallback,
+  // count and context selection, but custom formatters (services.formatter.add) and nested $t()
+  // lookups may return Promises. The language and call options are captured when the call starts,
+  // so a changeLanguage() while it is pending does not affect it. Resolves to the completed
+  // string; rejects with the original formatter error, without running post-processors.
+  tAsync(...args) {
+    if (!this.translator) {
+      this.logger.warn('tAsync: called before init(); returning an empty string');
+      return Promise.resolve('');
+    }
+    return translateAsync(this.translator, ...args);
   }
 
   exists(...args) {
