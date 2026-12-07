@@ -1,0 +1,14 @@
+{
+    "compilerOptions": {
+        "strict": false,
+        "checkJs": true,
+        "allowJs": true,
+        "noEmit": true,
+        "lib": ["dom", "dom.iterable"],
+        "module": "es2022",
+        "moduleResolution": "bundler",
+        "target": "ES2022"
+    },
+    "include": ["src/**/*.js"],
+    "exclude": ["src/platform/deno-hyperscript.js"]
+}

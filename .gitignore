@@ -1,0 +1,16 @@
+.idea
+.DS_Store
+*~
+*.icloud
+node_modules/
+coverage/
+coverage-reports/
+tmp/
+test/.bundle/
+test-results/
+www/_site/
+tools/jetbrains/.gradle/
+tools/jetbrains/.intellijPlatform/
+tools/jetbrains/build/
+tools/common/tree-sitter-hyperscript/src/
+tools/common/tree-sitter-hyperscript/build/
