@@ -1,0 +1,6 @@
+# Author seed support
+Node 26 was used. Run `npm ci --cache .support-tools/.npm-cache --ignore-scripts --no-audit --no-fund`, then `npm ci --prefix .support-tools --cache .support-tools/.npm-cache --ignore-scripts --no-audit --no-fund`.
+Both commands need the public npm registry on a fresh machine. No installed dependencies or package cache are part of this seed. The root lockfile belongs to the upstream project; this directory locks Happy DOM for headless DOM behavior. Tests outside this directory can import `Window` from `../.support-tools/dom.mjs` and initialize DOM globals before dynamically importing Lit and the compiled library.
+`npm run build && node .support-tools/smoke.mjs` compiles the unchanged upstream and exercises its current Lit lifecycle, direct host language, function terms and number formatting. It does not check inherited locale scopes. No target implementation or target tests are supplied. Happy DOM does not replace a real browser check of the example.
+Upstream: https://github.com/shoelace-style/localize, commit 4b0c2d8d634ab0f3149623ec0477f5d14a69eb90, MIT, LICENSE.md.
+Happy DOM: npm happy-dom 20.8.4, MIT; versions and integrity of its dependencies are in package-lock.json. Lit and TypeScript versions and licenses are retained in the upstream package-lock.json and packages fetched by npm.
