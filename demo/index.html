@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>Numbered list editing</title><button id="paste">Paste fixture</button><button id="undo">Undo</button><button id="redo">Redo</button><pre id="state"></pre><script type="module">
+import {createEditor,pasteHTML} from '/task_support/editor.js';
+const app=await createEditor();const sample=await(await fetch('/fixtures/numbered.html')).text();
+paste.onclick=()=>pasteHTML(app.element,sample);undo.onclick=()=>app.editor.undo();redo.onclick=()=>app.editor.redo();
+app.element.addEventListener('trix-change',()=>state.textContent=JSON.stringify(app.editor,null,2));
+window.app=app;
+</script>

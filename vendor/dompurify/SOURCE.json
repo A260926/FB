@@ -1,0 +1,10 @@
+{
+  "repo": "https://github.com/cure53/DOMPurify",
+  "commit": "3067f774676975de12306effd6db6ad7a9a8c17f",
+  "version": "3.4.13",
+  "license": "Apache-2.0 OR MPL-2.0",
+  "files": {
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "purify.es.mjs": "1939de7b9b248a4ffdf7f8065af45116a1babb96362eaf84d8f9fc3756c26fad"
+  }
+}
