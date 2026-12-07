@@ -1,0 +1,14 @@
+{
+  "name": "relief-wall-parallax",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Height-field parallax with same-intersection self-occlusion, WebGL2, no engine",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test tests/",
+    "artifacts": "node tools/record-artifacts.mjs && node tools/render-panels.mjs",
+    "check": "node tools/check-materials.mjs && node tools/check-shaders.mjs && node tools/check-app.mjs && node --test tests/",
+    "preview": "node tools/preview.mjs"
+  }
+}
