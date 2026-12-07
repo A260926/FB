@@ -1,0 +1,20 @@
+{
+  "repo": "https://github.com/IjzerenHein/visualformat-editor",
+  "commit": "38e3c3630b75503ecd9d4bee79f8f4cf0f576341",
+  "license": "MIT; bundled dependencies retain upstream license notices, including MPL-2.0 famous",
+  "origin": "vendor/autolayout.kiwi.cjs is an unchanged copy of module 51 of the fixed dist/bundle.js; its module factory wrapper alone is removed. Rebuild reads current vendor source, while upstream libraries remain in the unmodified bundle.",
+  "files": [
+    {
+      "path": "dist/bundle.js",
+      "sha256": "c3d01cc5309e2da16082b6722d33d17db39e112744c9ce71f88d60c215305a13"
+    },
+    {
+      "path": "dist/bundle.js.map",
+      "sha256": "b6fe3b40ff5f880555f6f8d58ab8b69dbdb29e0a74878191a3f3d3aa22427cea"
+    },
+    {
+      "path": "vendor/autolayout.kiwi.cjs",
+      "sha256": "cf278609cb6a6462704a50a2d20d7f9e33fea30b9c6525961e5cc9adb8f92513"
+    }
+  ]
+}
