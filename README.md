@@ -1,0 +1,3 @@
+Requires Node.js >=24 and a Chrome/Chromium executable. Set CHROME_BIN if it is not in a standard location. No npm install is needed. Node strips TypeScript types when serving src; browser import maps resolve the bundled focusable-selectors source. Production files are unmodified upstream files.
+
+Run `node tools/serve.mjs 4178` and open http://127.0.0.1:4178 for the three body-level portal dialogs. Inspect window.snapshot(), window.dialogs, window.events. Existing baseline: `node tools/run.mjs tests/baseline.browser.mjs`. Browser tests export an async default function that throws on failure and returns assertion markers; window.press('Tab'|'Shift+Tab'|'Escape') sends native Chromium input. See tests/helpers.mjs. The requested new test file is not supplied.

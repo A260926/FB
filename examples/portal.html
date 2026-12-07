@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Portal dialog workbench</title>
+<style>body{font:16px system-ui} [aria-hidden="true"]{display:none} .dialog{border:3px solid #276;padding:16px;margin:12px;max-width:650px} button{margin:6px}</style>
+<script type="importmap">{"imports":{"focusable-selectors":"/vendor/focusable-selectors/index.js"}}</script>
+<h1>Portal dialog workbench</h1><button id="launcher" data-a11y-dialog-show="outer">Open editor</button><button id="outside">Page action</button>
+<section class="dialog" id="outer" aria-label="Editor"><button id="outer-first" autofocus>Editor start</button><button id="open-middle" data-a11y-dialog-show="middle">Open palette</button><button id="outer-last" data-a11y-dialog-hide="outer">Close editor</button></section>
+<section class="dialog" id="middle" aria-label="Palette"><button id="middle-first" autofocus>Palette start</button><button id="open-top" data-a11y-dialog-show="top">Open details</button><button id="middle-last" data-a11y-dialog-hide="middle">Close palette</button></section>
+<section class="dialog" id="top" aria-label="Details"><button id="top-first" autofocus>Details start</button><focus-card><button id="slotted">Slotted option</button></focus-card><button id="top-last" data-a11y-dialog-hide="top">Close details</button></section>
+<p><button id="remove-middle">Close middle programmatically</button><label><input id="veto-middle" type="checkbox">Prevent palette hide</label></p><pre id="state"></pre>
+<script type="module">
+import A11yDialog from '/src/a11y-dialog.js';
+class FocusCard extends HTMLElement {constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<button id="shadow-first">Shadow option</button><slot></slot><button id="shadow-last">Shadow end</button>';}}
+customElements.define('focus-card',FocusCard);
+const ids=['outer','middle','top'];window.dialogs=Object.fromEntries(ids.map(id=>[id,new A11yDialog(document.getElementById(id))]));
+window.events=[];
+for(const id of ids)for(const type of ['show','hide','destroy'])dialogs[id].on(type,e=>{events.push(id+':'+type);if(id==='middle'&&type==='hide'&&document.querySelector('#veto-middle').checked)e.preventDefault();queueMicrotask(()=>document.querySelector('#state').textContent=JSON.stringify(snapshot(),null,2));});
+window.snapshot=()=>({shown:Object.fromEntries(ids.map(id=>[id,dialogs[id].shown])),active:document.activeElement?.id,events});
+document.querySelector('#remove-middle').onclick=()=>dialogs.middle.hide();window.demoReady=true;
+</script>

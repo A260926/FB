@@ -1,0 +1,10 @@
+{
+  "url": "https://registry.npmjs.org/focusable-selectors/-/focusable-selectors-0.8.4.tgz",
+  "version": "0.8.4",
+  "archive_sha256": "a11a934e24baab25e41a7b36ed58882f0dc1c3149b8611a2031d8373160508c6",
+  "files": {
+    "index.js": "d3d469ca38ecab4bffac6092954fa1b6d0637903c230f93b069ef65ac52233b8",
+    "LICENSE": "fbcd624c8a7ecdf806a320ee49f08f72d51b65e568c0b9467454ab7444314c9d",
+    "package.json": "912c94917dec017b435716dbf3ee4a5617fc80b9359e4f6c6444cc746e77a177"
+  }
+}
