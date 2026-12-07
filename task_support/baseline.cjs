@@ -1,0 +1,21 @@
+'use strict';
+// Minimal host for state/render-string checks only; no browser interaction claims.
+const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const host=()=>({className:'',style:{},innerHTML:'',addEventListener(){},removeEventListener(){}});
+const document={createElement:host,addEventListener(){},removeEventListener(){}};
+const window={document,setTimeout,addEventListener(){}};
+const context=vm.createContext({window,console,Date,setTimeout});
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../pikaday.js'),'utf8'),context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/profiles.js'),'utf8'),context);
+const Pikaday=context.Pikaday,profiles=window.Profiles;let selected=0;
+const p=new Pikaday({bound:false,defaultDate:new Date(2024,3,9),setDefaultDate:true,numberOfMonths:2,toString:profiles.en.toString,parse:profiles.en.parse,onSelect(){selected++;}});
+const day=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].join('-');
+assert.equal(day(p.getDate()),'2024-4-9');assert.equal(p.toString(),'04/09/2024');assert.equal(selected,0);
+p.setDate(profiles.en.parse('04/05/2024'));assert.equal(day(p.getDate()),'2024-4-5');assert.equal(selected,1);
+const copy=p.getDate();copy.setDate(20);assert.equal(day(p.getDate()),'2024-4-5');
+p.gotoDate(new Date(2024,7,1));assert.equal(JSON.stringify(p.calendars.map(x=>x.month)),'[7,8]');
+p.config({i18n:profiles.fr.i18n,firstDay:1});p.draw();assert.ok(p.el.innerHTML.includes('Août'));assert.ok(p.el.innerHTML.includes('Lun'));assert.equal(p.toString(),'04/05/2024');assert.equal(day(p.getDate()),'2024-4-5');
+const html=p.render(2024,1,'fixed-title');assert.ok(html.includes('data-pika-day="29"'));assert.ok(!html.includes('data-pika-day="30"'));
+p.setMinDate(new Date(2024,3,8));p.setDate(new Date(2024,3,1));assert.equal(day(p.getDate()),'2024-4-8');p.clear();assert.equal(p.getDate(),null);p.destroy();
+console.log('PIKADAY_STATE_BASELINE_OK checks=15 date=2024-4-5 view=7,8 localized=Août leap=29 clamp=2024-4-8');
+console.log('HOST_LIMIT: render strings and date state only; focus/selection/IME not validated');

@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../css/pikaday.css"><input id="a"><input id="b"><button id="outside">outside</button><script src="../pikaday.js"></script><script src="../app/profiles.js"></script><script src="../app/booking.js"></script><script src="harness.js"></script><script>
+try {const {equal,check}=Checks;let selected=0;const [p,s]=Booking.mount([a,b],{onSelect(){selected++;}});
+equal(day(p.getDate()),'2024-4-9','defaultDate');equal(a.value,'04/09/2024','formatter');
+a.value='04/05/2024';emit(a,'change');equal(day(p.getDate()),'2024-4-5','current parser');equal(selected,1,'select callback');equal(day(s.getDate()),'2024-4-9','instance isolation');
+p.gotoDate(new Date(2024,7,1));equal(p.calendars.map(x=>x.month),[7,8],'two month view');
+p.config({i18n:Profiles.fr.i18n,firstDay:1});p.draw();check(p.el.textContent.includes('Août'),'localized month');equal(a.value,'04/05/2024','config draw does not reformat field');check(p.el.querySelector('thead abbr').textContent==='Lun','first weekday');
+p.setDate(new Date(2024,3,6));equal(a.value,'04/06/2024','old formatter remains');p.destroy();s.destroy();check(!document.querySelector('.pika-single'),'destroy removes calendars');finish(true,'PIKADAY_BASELINE_OK');}catch(e){finish(false,e.stack);}
+</script>

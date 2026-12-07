@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../css/pikaday.css">
+<input id="a"><input id="b"><button id="outside">outside</button>
+<script src="../pikaday.js"></script>
+<script src="../locale-channel.js"></script>
+<script src="../app/profiles.js"></script>
+<script src="../app/booking.js"></script>
+<script src="harness.js"></script>
+<script src="../tests/locale-switch.test.js"></script>
+<script>
+(async () => {
+    try {
+        const {equal, check} = Checks;
+        const a = document.getElementById('a');
+        const b = document.getElementById('b');
+        const outside = document.getElementById('outside');
+        const settle = () => new Promise(resolve => setTimeout(resolve, 80));
+        const selection = field => [field.selectionStart, field.selectionEnd, field.selectionDirection];
+        check(typeof Pikaday.LocaleChannel === 'function', 'production LocaleChannel');
+        const channel = new Pikaday.LocaleChannel(Profiles.en);
+        let n = 0;
+        const options = {localeChannel: channel, onSelect() { n++; }};
+        const [p] = Booking.mount([a], options);
+        const [s] = Booking.mount([b], {...options, bound: true});
+
+        // Drain constructor/show callbacks before giving the draft field focus.
+        await settle();
+        s.show();
+        await settle();
+        check(s.el.classList.contains('is-bound') && s.isVisible(), 'bound peer is open');
+        p.gotoDate(new Date(2024, 7, 1));
+        a.focus();
+        a.value = '04/05/2024';
+        emit(a, 'input');
+        a.setSelectionRange(1, 4, 'backward');
+        check(document.activeElement === a, 'draft owns focus before switching');
+        channel.set(Profiles.fr);
+        check(s.isVisible(), 'language publication leaves bound peer open synchronously');
+        check(s.el.textContent.includes('Avril'), 'visible bound peer receives French labels');
+        // Include both draw's 1ms focus and the ordinary blur/hide timer.
+        await settle();
+        equal(a.value, '04/05/2024', 'dirty literal');
+        equal(selection(a), [1, 4, 'backward'], 'draft selection');
+        check(document.activeElement === a, 'bound redraw must not steal draft focus');
+        check(p.el.textContent.includes('Août'), 'latest labels');
+        equal(p.calendars.map(x => x.month), [7, 8], 'view preserved');
+        equal(b.value, '09/04/2024', 'clean peer reformatted');
+        equal(day(p.getDate()), '2024-4-9', 'not committed');
+        equal(n, 0, 'switch no select');
+        emit(a, 'change');
+        equal(day(p.getDate()), '2024-4-5', 'old language parser');
+        equal(a.value, '05/04/2024', 'new language formatter');
+        equal(n, 1, 'one select');
+
+        emit(a, 'compositionstart');
+        a.value = '06/07/2024';
+        emit(a, 'input');
+        channel.set(Profiles.en);
+        emit(a, 'change');
+        equal(day(p.getDate()), '2024-4-5', 'no commit while composing');
+        emit(a, 'compositionend');
+        emit(a, 'change');
+        equal(day(p.getDate()), '2024-7-6', 'composition old fr parser');
+        equal(a.value, '07/06/2024', 'composition current en formatter');
+
+        // A page button is another focus owner; a calendar trigger is not a fallback.
+        await settle();
+        a.focus();
+        a.value = '08/09/2024';
+        emit(a, 'input');
+        a.setSelectionRange(2, 5, 'backward');
+        s.show();
+        await settle();
+        outside.focus();
+        check(document.activeElement === outside, 'button owns focus before switching');
+        check(s.isVisible(), 'bound peer is still open before publication');
+        const beforeA = selection(a);
+        channel.set(Profiles.fr);
+        check(s.isVisible(), 'publication itself does not close the popup');
+        check(s.el.textContent.includes('Avril'), 'bound popup redrawn while button focused');
+        await settle();
+        check(document.activeElement === outside, 'bound redraw must not steal button focus');
+        equal(a.value, '08/09/2024', 'uncommitted draft survives button-focused switch');
+        equal(selection(a), beforeA, 'other input selection preserved');
+        equal(n, 2, 'language redraw adds no selection callback');
+
+        check(window.LocaleSwitchTests && typeof LocaleSwitchTests === 'object', 'new test exports');
+        for (const group of ['draft', 'composition', 'lifecycle']) {
+            check(typeof LocaleSwitchTests[group] === 'function', group + ' exists');
+            const before = Checks.count();
+            await LocaleSwitchTests[group]({check, equal, Profiles, Booking, emit, day});
+            check(Checks.count() > before, group + ' real assertions');
+        }
+        p.destroy();
+        s.destroy();
+        finish(true, 'LOCALE_SWITCH_OK');
+    } catch (e) {
+        finish(false, e.stack);
+    }
+})();
+</script>
