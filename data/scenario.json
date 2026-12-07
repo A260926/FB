@@ -1,0 +1,89 @@
+{
+  "provenance": "人工构造的公开合成输入",
+  "voltage": 3.3,
+  "nodes": [
+    {
+      "id": "C1",
+      "kind": "drive"
+    },
+    {
+      "id": "C2",
+      "kind": "sense"
+    },
+    {
+      "id": "X",
+      "kind": "junction"
+    },
+    {
+      "id": "Y",
+      "kind": "junction"
+    },
+    {
+      "id": "D1",
+      "kind": "terminal"
+    },
+    {
+      "id": "D2",
+      "kind": "terminal"
+    }
+  ],
+  "edges": [
+    {
+      "id": "r1",
+      "from": "C1",
+      "to": "X",
+      "minV": 3.0,
+      "maxV": 3.6
+    },
+    {
+      "id": "r2",
+      "from": "X",
+      "to": "D1",
+      "minV": 3.0,
+      "maxV": 3.6
+    },
+    {
+      "id": "r3",
+      "from": "C2",
+      "to": "Y",
+      "minV": 3.0,
+      "maxV": 3.6
+    },
+    {
+      "id": "r4",
+      "from": "Y",
+      "to": "D1",
+      "minV": 3.0,
+      "maxV": 3.6
+    },
+    {
+      "id": "r5",
+      "from": "X",
+      "to": "D2",
+      "minV": 3.0,
+      "maxV": 3.6
+    },
+    {
+      "id": "r6",
+      "from": "Y",
+      "to": "D2",
+      "minV": 3.0,
+      "maxV": 3.6
+    }
+  ],
+  "exclusiveGroups": [],
+  "phases": [
+    {
+      "id": "p1",
+      "drive": "C1",
+      "sense": "C2",
+      "terminal": "D1"
+    },
+    {
+      "id": "p2",
+      "drive": "C1",
+      "sense": "C2",
+      "terminal": "D2"
+    }
+  ]
+}
