@@ -1,0 +1,1 @@
+{"cards":[{"id":"build","label":"编译组件"},{"id":"lint","label":"检查样式"},{"id":"unit","label":"组件回归"},{"id":"pack","label":"打包预览"},{"id":"review","label":"检查交互"},{"id":"publish","label":"发布预览"},{"id":"docs","label":"整理文档"},{"id":"notify","label":"更新记录"}]}
