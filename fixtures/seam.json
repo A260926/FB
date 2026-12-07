@@ -1,0 +1,113 @@
+{
+  "a": {
+    "id": "front",
+    "points": [
+      [
+        0,
+        0
+      ],
+      [
+        5,
+        0
+      ],
+      [
+        10,
+        0
+      ]
+    ],
+    "notches": [
+      {
+        "id": "a0",
+        "distance": 0
+      },
+      {
+        "id": "am",
+        "distance": 5
+      },
+      {
+        "id": "a1",
+        "distance": 10
+      }
+    ]
+  },
+  "b": {
+    "id": "sleeve",
+    "points": [
+      [
+        0,
+        0
+      ],
+      [
+        6,
+        0
+      ],
+      [
+        12,
+        0
+      ]
+    ],
+    "notches": [
+      {
+        "id": "b0",
+        "distance": 0
+      },
+      {
+        "id": "bm",
+        "distance": 6
+      },
+      {
+        "id": "b1",
+        "distance": 12
+      }
+    ],
+    "segments": [
+      {
+        "from": 0,
+        "to": 3,
+        "minRatio": 0.7,
+        "maxRatio": 1,
+        "preferredRatio": 1,
+        "weight": 1
+      },
+      {
+        "from": 3,
+        "to": 6,
+        "minRatio": 0.7,
+        "maxRatio": 1,
+        "preferredRatio": 1,
+        "weight": 1
+      },
+      {
+        "from": 6,
+        "to": 9,
+        "minRatio": 0.7,
+        "maxRatio": 1,
+        "preferredRatio": 1,
+        "weight": 1
+      },
+      {
+        "from": 9,
+        "to": 12,
+        "minRatio": 0.7,
+        "maxRatio": 1,
+        "preferredRatio": 1,
+        "weight": 1
+      }
+    ]
+  },
+  "direction": "reverse",
+  "matches": [
+    {
+      "a": "a0",
+      "b": "b1"
+    },
+    {
+      "a": "am",
+      "b": "bm"
+    },
+    {
+      "a": "a1",
+      "b": "b0"
+    }
+  ]
+}
