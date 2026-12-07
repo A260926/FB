@@ -1,0 +1,98 @@
+{
+  "config": {
+    "scanMs": 400,
+    "debounceMs": 40,
+    "root": {
+      "id": "root",
+      "children": [
+        {
+          "id": "daily",
+          "children": [
+            {
+              "id": "water",
+              "text": "请给我水",
+              "enabled": true
+            },
+            {
+              "id": "rest",
+              "text": "我想休息",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "id": "reply",
+          "children": [
+            {
+              "id": "yes",
+              "text": "是",
+              "enabled": true
+            },
+            {
+              "id": "no",
+              "text": "不是",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "id": "place",
+          "children": [
+            {
+              "id": "indoors",
+              "children": [
+                {
+                  "id": "desk",
+                  "text": "去桌边",
+                  "enabled": true
+                },
+                {
+                  "id": "door",
+                  "text": "去门边",
+                  "enabled": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "events": [
+    {
+      "type": "press",
+      "switch": "select",
+      "at": 0
+    },
+    {
+      "type": "release",
+      "switch": "select",
+      "at": 1
+    },
+    {
+      "type": "tick",
+      "at": 400
+    },
+    {
+      "type": "enable",
+      "id": "rest",
+      "enabled": false,
+      "at": 400
+    },
+    {
+      "type": "press",
+      "switch": "select",
+      "at": 450
+    },
+    {
+      "type": "release",
+      "switch": "select",
+      "at": 451
+    },
+    {
+      "type": "press",
+      "switch": "back",
+      "at": 500
+    }
+  ]
+}
