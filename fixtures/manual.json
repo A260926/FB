@@ -1,0 +1,42 @@
+{
+  "source": {
+    "options": [
+      "pro"
+    ],
+    "chapters": [
+      {
+        "id": "intro",
+        "title": "介绍",
+        "body": [
+          {
+            "type": "ref",
+            "target": "advanced",
+            "fallback": [
+              "basic"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "basic",
+        "title": "操作",
+        "when": "not pro",
+        "body": []
+      },
+      {
+        "id": "advanced",
+        "title": "操作",
+        "when": "pro",
+        "body": []
+      }
+    ]
+  },
+  "variants": [
+    {
+      "pro": false
+    },
+    {
+      "pro": true
+    }
+  ]
+}
