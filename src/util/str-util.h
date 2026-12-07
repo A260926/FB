@@ -1,0 +1,134 @@
+#ifndef UTIL_STR_UTIL_H
+#define UTIL_STR_UTIL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include "debug.h"
+#include "macros.h"
+#include "string-view.h"
+#include "xstring.h" // NOLINT(misc-include-cleaner)
+
+#define copyliteral(dest, lit) copystrn(dest, lit, STRLEN(lit))
+
+static inline size_t copystrn(char *dest, const char *src, size_t len)
+{
+    memcpy(dest, src, len);
+    return len;
+}
+
+// Like getenv(3), but also returning NULL for empty strings
+static inline const char *xgetenv(const char *name)
+{
+    const char *val = getenv(name);
+    return (!val || val[0] == '\0') ? NULL : val;
+}
+
+// Like setenv(3), but always using overwrite=1 and aborting on failure
+// (which can only mean errno=ENOMEM, if `name` is known to be valid)
+static inline void xsetenv(const char *name, const char *value)
+{
+    int r = setenv(name, value, 1);
+    FATAL_ERROR_ON(r != 0, errno);
+}
+
+PURE NONNULL_ARGS
+static inline bool str_has_sv_prefix(const char *str, StringView prefix)
+{
+    return strview_has_sv_prefix(strview(str), prefix);
+}
+
+PURE NONNULL_ARGS
+static inline bool str_has_prefix(const char *str, const char *prefix)
+{
+    return strview_has_sv_prefix(strview(str), strview(prefix));
+}
+
+NONNULL_ARGS
+static inline size_t str_common_prefix_length(const char *a, const char *b)
+{
+    size_t n = 0;
+    while (a[n] && a[n] == b[n]) {
+        n++;
+    }
+    return n;
+}
+
+static inline void strn_replace_byte(char *str, size_t n, char byte, char rep)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (str[i] == byte) {
+            str[i] = rep;
+        }
+    }
+}
+
+// Extract a substring between `sv.data + pos` and either the next `delim`
+// byte (if found) or `sv.data + size` (the remainder of the string). The
+// substring is returned as a StringView and the `posp` in-out param is
+// set to the offset one byte after the found delimiter (or to the end of
+// the size-bounded string, if no delimiter was found).
+NONNULL_ARGS READWRITE(2)
+static inline StringView get_delim(StringView sv, size_t *posp, int delim)
+{
+    size_t pos = *posp;
+    BUG_ON(pos >= sv.length);
+    size_t len = sv.length - pos;
+    const char *start = sv.data + pos;
+    const char *found = memchr(start, delim, len);
+    len = found ? (size_t)(found - start) : len;
+    size_t delim_len = found ? 1 : 0;
+    *posp += len + delim_len;
+    return string_view(start, len);
+}
+
+// Similar to get_delim(), but returning a null-terminated substring
+// instead of a StringView, by mutating the contents of `buf` (i.e.
+// replacing the delimiter with a NUL byte). Using get_delim() should
+// be preferred, unless the substring specifically needs to be
+// null-terminated (e.g. for passing to a library function).
+NONNULL_ARGS
+static inline char *get_delim_str(char *buf, size_t *posp, size_t size, int delim)
+{
+    char *substr = buf + *posp;
+    StringView sv = get_delim(string_view(buf, size), posp, delim);
+
+    // If no delimiter was found, this writes the null-terminator 1 byte
+    // beyond the `size` bound. Callers must ensure this is safe to do.
+    // Thus, when calling this function (perhaps repeatedly) to consume
+    // an entire string, either buf[size-1] must be a delim byte or
+    // buf[size] must be in-bounds, writable memory.
+    substr[sv.length] = '\0';
+    return substr;
+}
+
+NONNULL_ARGS
+static inline StringView buf_slice_next_line(const char *buf, size_t *posp, size_t size)
+{
+    return get_delim(string_view(buf, size), posp, '\n');
+}
+
+NONNULL_ARGS
+static inline char *buf_next_line(char *buf, size_t *posp, size_t size)
+{
+    return get_delim_str(buf, posp, size, '\n');
+}
+
+NONNULL_ARGS
+static inline size_t count_nl(const char *buf, size_t size)
+{
+    const char *end = buf + size;
+    size_t nl = 0;
+    while (buf < end) {
+        buf = memchr(buf, '\n', end - buf);
+        if (!buf) {
+            break;
+        }
+        buf++;
+        nl++;
+    }
+    return nl;
+}
+
+#endif

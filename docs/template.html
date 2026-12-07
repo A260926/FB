@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en">
+<head>
+  <meta charset="utf-8"/>
+$if(section)$
+  <title>$title$($section$)</title>
+$else$
+  <title>$title$</title>
+$endif$
+  <meta name="description" content="$description$"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <link rel="shortcut icon" type="image/x-icon" href="favicon.ico"/>
+  <link rel="icon" type="image/x-icon" href="favicon.ico"/>
+  <link href="style.css" rel="stylesheet"/>
+  <style>#top-nav a[href="$output_basename$"] {color: darkblue}</style>
+</head>
+<body>
+  <div id="main-grid">
+    <header>
+      <img id="logo" alt="dte logo" src="logo.svg" width="85px" height="85px"/>
+      <nav id="top-nav">
+        <a href="index.html">About</a>
+        <a href="releases.html">Releases</a>
+        <a href="dte.html">dte</a>
+        <a href="dterc.html">dterc</a>
+        <a href="dte-syntax.html">dte-syntax</a>
+      </nav>
+    </header>
+    <nav id="toc">
+      $toc$
+    </nav>
+    <main>
+$body$
+    </main>
+    <footer>
+      <p>&#xA9; Craig Barnes 2017-2021</p>
+    </footer>
+  </div>
+</body>
+</html>

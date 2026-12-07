@@ -1,0 +1,203 @@
+bind left left
+bind right right
+bind up up
+bind down down
+bind home bol
+bind end eol
+bind pgup pgup
+bind pgdown pgdown
+bind delete delete
+bind backspace erase
+bind escape unselect
+bind M-escape unselect
+
+bind C-left 'word-bwd -s'
+bind C-right 'word-fwd -s'
+bind C-up up
+bind C-down down
+bind C-home 'bol -t'
+bind C-end eol
+bind C-backspace 'erase-word -s'
+bind C-delete 'delete-word -s'
+
+bind M-left bol
+bind M-right eol
+bind M-up pgup
+bind M-down pgdown
+bind M-home 'bol -r'
+bind M-end eol
+bind M-backspace 'erase-word -s'
+bind M-delete 'delete-word -s'
+bind M-C-delete 'delete-line'
+
+bind S-left 'left -c'
+bind S-right 'right -c'
+bind S-up 'up -c'
+bind S-down 'down -c'
+bind S-home 'bol -c'
+bind S-end 'eol -c'
+bind S-pgup 'pgup -c'
+bind S-pgdown 'pgdown -c'
+bind S-delete delete
+bind S-backspace erase
+bind S-space 'insert -k " "'
+
+bind C-S-left 'word-bwd -cs'
+bind C-S-right 'word-fwd -cs'
+bind C-S-up 'up -l'
+bind C-S-down 'down -l'
+bind C-S-home 'bol -tc'
+bind C-S-end 'eol -c'
+bind C-S-pgup 'pgup -l'
+bind C-S-pgdown 'pgdown -l'
+bind C-S-delete 'delete-eol'
+
+bind M-S-left 'bol -c'
+bind M-S-right 'eol -c'
+bind M-S-up 'pgup -c'
+bind M-S-down 'pgdown -c'
+bind M-S-home 'bol -rc'
+bind M-S-end 'eol -c'
+bind M-S-delete 'delete-eol'
+
+bind C-M-S-left 'bol -c'
+bind C-M-S-right 'eol -c'
+bind C-M-S-up 'pgup -l'
+bind C-M-S-down 'pgdown -l'
+bind C-M-S-pgup 'pgup -l'
+bind C-M-S-pgdown 'pgdown -l'
+bind C-M-S-delete 'delete-eol'
+
+bind C-c 'copy -k'
+bind C-f search
+bind C-g 'search -n'
+bind C-h erase
+bind C-l 'command line\ '
+bind C-n open
+bind C-o 'command open\ '
+bind C-q 'quit -p'
+bind C-r 'command replace\ '
+bind C-s 'save -p'
+bind C-t open
+bind C-v 'paste -a'
+bind C-w 'close -pwq'
+bind C-x cut
+bind C-y redo
+bind C-z undo
+bind C-] tag
+
+# These only work in terminals that support the Kitty keyboard protocol
+# and/or XTerm's "modifyOtherKeys=2" protocol
+bind C-tab next
+bind C-S-tab prev
+bind C-S-g 'search -p'
+bind C-S-t reopen
+
+bind M-b bof
+bind M-c 'toggle -v case-sensitive-search'
+bind M-e eof
+bind M-f 'search -sw'
+bind M-S-f 'search -swr'
+bind M-j wrap-paragraph
+bind M-n 'msg -n'
+bind M-p 'msg -p'
+bind M-C-n 'msg -Bn'
+bind M-C-p 'msg -Bp'
+bind M-S-n 'msg -Cn'
+bind M-S-p 'msg -Cp'
+bind M-t 'insert -m "\t"'
+bind M-x command
+bind M-z suspend
+
+bind M-1 'view 1'
+bind M-2 'view 2'
+bind M-3 'view 3'
+bind M-4 'view 4'
+bind M-5 'view 5'
+bind M-6 'view 6'
+bind M-7 'view 7'
+bind M-8 'view 8'
+bind M-9 'view 9'
+bind M-0 'view last'
+
+bind M-, prev
+bind M-. next
+bind M-- 'indent -r'
+bind M-= 'indent'
+bind M-\; command
+bind M-/ search
+
+bind M-< wprev
+bind M-> wnext
+bind M-: command
+bind M-? 'search -r'
+bind M-! 'move-tab left'
+bind M-@ 'move-tab right'
+# Kitty Keyboard Protocol encodings of the above:
+bind M-S-, wprev
+bind M-S-. wnext
+bind M-S-\; command
+bind M-S-/ 'search -r'
+bind M-S-1 'move-tab left'
+bind M-S-2 'move-tab right'
+# Xterm "modifyOtherKeys" encodings of the above (see commit 923e4e3a3540):
+bind M-S-< wprev
+bind M-S-> wnext
+bind M-S-: command
+bind M-S-? 'search -r'
+bind M-S-! 'move-tab left'
+bind M-S-@ 'move-tab right'
+
+bind F1 'run man dterc'
+bind F3 'search -n'
+bind F4 'search -p'
+bind F5 refresh
+# In some terminals (e.g. the Linux console) Shift+F3 produces a sequence
+# corresponding to F15
+bind F15 'search -p'
+bind S-F3 'search -p'
+
+# Command/search mode bindings:
+bind -cs left left
+bind -cs right right
+bind -cs up history-prev
+bind -cs down history-next
+bind -cs home bol
+bind -cs end eol
+bind -cs delete delete
+bind -cs C-left word-bwd
+bind -cs C-right word-fwd
+bind -cs M-left bol
+bind -cs M-right eol
+bind -cs C-delete delete-word
+bind -cs M-delete delete-word
+bind -cs S-delete delete
+bind -cs C-backspace erase-word
+bind -cs M-backspace erase-word
+bind -cs S-backspace erase
+bind -cs S-space 'insert -m " "'
+bind -cs C-a bol
+bind -cs C-b left
+bind -cs C-c cancel
+bind -cs C-d delete
+bind -cs C-e eol
+bind -cs C-f right
+bind -cs C-g cancel
+bind -cs C-h erase
+bind -cs C-k delete-eol
+bind -cs C-n 'history-next -S'
+bind -cs C-p 'history-prev -S'
+bind -cs C-u erase-bol
+bind -cs C-w erase-word
+bind -cs M-b word-bwd
+bind -cs M-d delete-word
+bind -cs M-f word-fwd
+bind -cs enter accept
+bind -cs escape cancel
+bind -cs M-escape cancel
+bind -cs backspace erase
+bind -c tab complete-next
+bind -c S-tab complete-prev
+bind -s M-enter 'accept -e'
+bind -s M-c 'toggle case-sensitive-search'
+bind -s M-r direction

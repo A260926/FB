@@ -1,0 +1,85 @@
+run -s mkdir -p build/test/
+cd build/test/
+insert -k "1\n2\n3\n"
+bof
+bol
+bolsf
+case
+clear
+copy
+paste -c
+cut
+delete
+delete-eol
+delete-word
+down
+eof
+eol
+eolsf
+erase
+erase-bol
+erase-word
+filter sort -r
+ft ext filetype
+hi default red black bold
+hi default
+bof
+select
+eof
+#wrap-paragraph 72
+join
+left
+line 1000
+msg
+new-line
+next
+paste
+pgdown
+pgup
+prev
+refresh
+insert "hello world\n"
+repeat 2 replace l r
+right
+run -s true
+scroll-down
+scroll-pgdown
+scroll-pgup
+scroll-up
+search -H '^ *h'
+search -n
+search -p
+select
+repeat 5 right
+cut
+paste -c
+set syntax true
+set set-window-title true
+indent 2
+clear
+toggle set-window-title
+up
+view 1
+wflip
+wnext
+word-bwd
+word-fwd
+wprev
+wresize
+wsplit
+wswap
+save -f out
+select
+pgdown
+unselect
+repeat 1000 undo
+redo
+undo
+close
+wclose
+repeat 20 open
+repeat 6 move-tab left
+repeat 3 move-tab right
+move-tab 17
+open -g ../../docs/*
+cd -

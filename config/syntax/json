@@ -1,0 +1,29 @@
+require c-uchar
+require json-num
+
+# https://www.json.org
+syntax json
+
+state value code
+    char -b a-zA-Z_ ident
+    char '"' string
+    char -n 0-9 this
+    noeat .json-num:this
+
+state ident code
+    char -b a-zA-Z0-9_ this
+    inlist constant this
+    noeat value
+
+state string
+    char '"' value string
+    char "\\" string-escape
+    char "\n" value
+    eat this
+
+state string-escape special
+    char '"\/bfnrt' string special
+    char u .c-uchar4:string special
+    eat string error
+
+list constant true false null

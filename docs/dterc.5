@@ -1,0 +1,2497 @@
+.TH DTERC 5 "July 2026"
+.nh
+.ad l
+.
+.SH NAME
+dterc \- Command and configuration language used by \fBdte\fR(1)
+.SH SYNOPSIS
+.P
+Commands:
+.br
+.P
+Configuration Commands:
+.br
+   \fBalias\fR \fIname\fR [\fIcommand\fR]
+.br
+   \fBbind\fR [\fB\-cns\fR] \fIkey\fR [\fIcommand\fR]
+.br
+   \fBset\fR [\fB\-gl\fR] \fIoption\fR [\fIvalue\fR] ...
+.br
+   \fBsetenv\fR \fIname\fR [\fIvalue\fR]
+.br
+   \fBhi\fR [\fB\-c\fR] [\fIname\fR] [\fIfg\-color\fR [\fIbg\-color\fR]] [\fIattribute\fR]...
+.br
+   \fBft\fR [\fB\-b\fR|\fB\-c\fR|\fB\-f\fR|\fB\-i\fR] \fIfiletype\fR \fIstring\fR...
+.br
+   \fBoption\fR [\fB\-r\fR] \fIfiletype\fR \fIoption\fR \fIvalue\fR...
+.br
+   \fBinclude\fR [\fB\-bq\fR] \fIfile\fR
+.br
+   \fBerrorfmt\fR [\fB\-ci\fR] \fIcompiler\fR [\fIregexp\fR] [file|line|column|message|_]...
+.br
+.P
+Editor Commands:
+.br
+   \fBquit\fR [\fB\-f\fR|\fB\-p\fR] [\fB\-CSFH\fR] [\fIexitcode\fR]
+.br
+   \fBsuspend\fR
+.br
+   \fBcd\fR [\fB\-v\fR] \fIdirectory\fR
+.br
+   \fBcommand\fR [\fItext\fR]
+.br
+   \fBrefresh\fR
+.br
+.P
+Buffer Management Commands:
+.br
+   \fBopen\fR [\fB\-g\fR|\fB\-t\fR] [\fB\-e\fR \fIencoding\fR] [\fIfilename\fR]...
+.br
+   \fBsave\fR [\fB\-fp\fR] [\fB\-d\fR|\fB\-u\fR] [\fB\-b\fR|\fB\-B\fR] [\fB\-e\fR \fIencoding\fR] [\fIfilename\fR]
+.br
+   \fBclose\fR [\fB\-qw\fR] [\fB\-f\fR|\fB\-p\fR]
+.br
+   \fBnext\fR
+.br
+   \fBprev\fR
+.br
+   \fBview\fR \fIN\fR|\fBlast\fR
+.br
+   \fBmove\-tab\fR \fIN\fR|\fBleft\fR|\fBright\fR
+.br
+.P
+Window Management Commands:
+.br
+   \fBwsplit\fR [\fB\-bghr\fR] [\fB\-n\fR|\fB\-t\fR|\fIfilename\fR...]
+.br
+   \fBwclose\fR [\fB\-f\fR|\fB\-p\fR]
+.br
+   \fBwnext\fR
+.br
+   \fBwprev\fR
+.br
+   \fBwresize\fR [\fB\-h\fR|\fB\-v\fR] [\fIN\fR|+\fIN\fR|\-\- \-\fIN\fR]
+.br
+   \fBwflip\fR
+.br
+   \fBwswap\fR
+.br
+.P
+Movement Commands:
+.br
+   \fBleft\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBright\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBup\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBdown\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBpgup\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBpgdown\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBblkup\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBblkdown\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBword\-fwd\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-s\fR]
+.br
+   \fBword\-bwd\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-s\fR]
+.br
+   \fBbol\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-r\fR|\fB\-s\fR|\fB\-t\fR]
+.br
+   \fBeol\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBbof\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBeof\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBbolsf\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBeolsf\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBscroll\-up\fR [\fB\-M\fR]
+.br
+   \fBscroll\-down\fR [\fB\-M\fR]
+.br
+   \fBscroll\-pgup\fR [\fB\-Mh\fR]
+.br
+   \fBscroll\-pgdown\fR [\fB\-Mh\fR]
+.br
+   \fBcenter\-view\fR
+.br
+   \fBmatch\-bracket\fR [\fB\-c\fR|\fB\-l\fR]
+.br
+   \fBsearch\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-Her\fR] [\fB\-a\fR|\fB\-i\fR|\fB\-s\fR] [\fB\-n\fR|\fB\-p\fR|\fB\-w\fR|\fIpattern\fR]
+.br
+   \fBline\fR [\fB\-c\fR|\fB\-l\fR] \fIlineno\fR[\fB,\fR\fIcolno\fR]
+.br
+   \fBbookmark\fR [\fB\-rv\fR]
+.br
+   \fBtag\fR [\fB\-r\fR|\fItag\fR...]
+.br
+   \fBmsg\fR [\fB\-w\fR] [\fB\-n\fR|\fB\-p\fR|\fInumber\fR]
+.br
+.P
+Editing Commands:
+.br
+   \fBcut\fR
+.br
+   \fBcopy\fR [\fB\-bikp\fR] [\fItext\fR]
+.br
+   \fBpaste\fR [\fB\-m\fR] [\fB\-a\fR|\fB\-c\fR]
+.br
+   \fBundo\fR [\fB\-m\fR]
+.br
+   \fBredo\fR [\fIchoice\fR]
+.br
+   \fBclear\fR [\fB\-i\fR|\fB\-I\fR]
+.br
+   \fBjoin\fR [\fIdelimiter\fR]
+.br
+   \fBnew\-line\fR [\fB\-a\fR] [\fB\-i\fR|\fB\-I\fR]
+.br
+   \fBdelete\fR
+.br
+   \fBerase\fR
+.br
+   \fBdelete\-eol\fR [\fB\-n\fR]
+.br
+   \fBerase\-bol\fR
+.br
+   \fBdelete\-word\fR [\fB\-s\fR]
+.br
+   \fBerase\-word\fR [\fB\-s\fR]
+.br
+   \fBdelete\-line\fR [\fB\-S\fR]
+.br
+   \fBcase\fR [\fB\-l\fR|\fB\-u\fR]
+.br
+   \fBinsert\fR [\fB\-k\fR|\fB\-m\fR] \fItext\fR
+.br
+   \fBreplace\fR [\fB\-bcegi\fR] \fIpattern\fR [\fIreplacement\fR]
+.br
+   \fBindent\fR [\-r] [\fIcount\fR]
+.br
+   \fBwrap\-paragraph\fR [\fIwidth\fR]
+.br
+   \fBmacro\fR \fIaction\fR
+.br
+   \fBselect\fR [\fB\-kl\fR]
+.br
+   \fBunselect\fR
+.br
+.P
+External Commands:
+.br
+   \fBexec\fR [\fB\-pstmn\fR] [\fB\-ioe\fR \fIaction\fR]... \fIcommand\fR [\fIargument\fR]...
+.br
+   \fBcompile\fR [\fB\-1ps\fR] \fIerrorfmt\fR \fIcommand\fR [\fIargument\fR]...
+.br
+.P
+Other Commands:
+.br
+   \fBrepeat\fR \fIcount\fR \fIcommand\fR [\fIargument\fR]...
+.br
+   \fBtoggle\fR [\fB\-gv\fR] \fIoption\fR [\fIvalues\fR]...
+.br
+   \fBshow\fR [\fB\-c\fR] [\fItype\fR] [\fIkey\fR]
+.br
+.P
+Options:
+.br
+.P
+Global options:
+.br
+   \fBcase\-sensitive\-search\fR [true]
+.br
+   \fBdisplay\-special\fR [false]
+.br
+   \fBesc\-timeout\fR [100] 0...2000
+.br
+   \fBfilesize\-limit\fR [250MiB]
+.br
+   \fBlock\-files\fR [true]
+.br
+   \fBnewline\fR [unix]
+.br
+   \fBoptimize\-true\-color\fR [false]
+.br
+   \fBselect\-cursor\-char\fR [true]
+.br
+   \fBscroll\-margin\fR [0]
+.br
+   \fBset\-window\-title\fR [false]
+.br
+   \fBshow\-line\-numbers\fR [false]
+.br
+   \fBstatusline\-left\fR [" %f%s%m%s%r%s%M"]
+.br
+   \fBstatusline\-right\fR [" %y,%X %u %o %E%s%b%s%n %t %p "]
+.br
+   \fBsyntax\-line\-limit\fR [512KiB]
+.br
+   \fBsyntax\-size\-limit\fR [100MiB]
+.br
+   \fBtab\-bar\fR [true]
+.br
+   \fButf8\-bom\fR [false]
+.br
+.P
+Local options:
+.br
+   \fBbrace\-indent\fR [false]
+.br
+   \fBfiletype\fR [none]
+.br
+   \fBindent\-regex\fR [""]
+.br
+.P
+Local and global options:
+.br
+   \fBauto\-indent\fR [true]
+.br
+   \fBdetect\-indent\fR [""]
+.br
+   \fBemulate\-tab\fR [false]
+.br
+   \fBexpand\-tab\fR [false]
+.br
+   \fBfile\-history\fR [true]
+.br
+   \fBindent\-width\fR [8]
+.br
+   \fBoverwrite\fR [false]
+.br
+   \fBsyntax\fR [true]
+.br
+   \fBtab\-width\fR [8]
+.br
+   \fBtext\-width\fR [72]
+.br
+   \fBws\-error\fR [special]
+.br
+.SH DESCRIPTION
+dterc is the language used in \fBdte\fR(1) configuration files (\fB\[ti]/.dte/rc\fR)
+and also in the command mode of the editor (Alt+x). The syntax of the
+language is quite similar to shell, but much simpler.
+.P
+Commands are separated either by a newline or \fB;\fR character. To make a
+command span multiple lines in an rc file, escape the newline (put \fB\e\fR
+at the end of the line).
+.P
+Rc files can contain comments at the start of a line. Comments begin
+with a \fB#\fR character and can be indented, but they can't be put on the
+same line as a command.
+.P
+Commands can contain environment variables. Variables always expand into
+a single argument even if they contain whitespace. Variables inside
+single or double quotes are NOT expanded. This makes it possible to bind
+keys to commands that contain variables (inside single or double
+quotes), which will be expanded just before the command is executed.
+.P
+Example:
+.P
+.IP
+.nf
+\f[C]
+alias\ x\ "exec\ \-s\ chmod\ 755\ $FILE"
+\f[]
+.fi
+.PP
+\fB$FILE\fR is expanded when the alias \fIx\fR is executed. The command works even
+if \fB$FILE\fR contains whitespace.
+.P
+.SS Special variables
+These variables are always defined and override environment variables of
+the same name.
+.P
+\fB$FILE\fR
+.RS
+The absolute filename of the current buffer (or an empty string if unsaved).
+.P
+.RE
+\fB$RFILE\fR
+.RS
+The relative filename of the current buffer (or an empty string if unsaved).
+.P
+.RE
+\fB$FILEDIR\fR
+.RS
+The directory part of \fB$FILE\fR.
+.P
+.RE
+\fB$RFILEDIR\fR
+.RS
+The directory part of \fB$RFILE\fR, or just \fB.\fR if the file is in the current
+working directory.
+.P
+.RE
+\fB$FILETYPE\fR
+.RS
+The value of the \fBfiletype\fR option for the current buffer.
+.P
+.RE
+\fB$LINENO\fR
+.RS
+The line number of the cursor in the current buffer.
+.P
+.RE
+\fB$COLNO\fR
+.RS
+The column number of the cursor in the current buffer.
+.P
+.RE
+\fB$WORD\fR
+.RS
+The selected text or the word under the cursor.
+.P
+.RE
+\fB$DTE_HOME\fR
+.RS
+The user configuration directory. This is either the value of \fB$DTE_HOME\fR
+when the editor first started, or the default value (\fB$HOME/.dte\fR).
+.P
+.RE
+.SS Single quoted strings
+Single quoted strings can't contain single quotes or escaped characters.
+.P
+.SS Double quoted strings
+Double quoted strings may contain the following escapes:
+.P
+.TP
+\fB\ea\fR, \fB\eb\fR, \fB\et\fR, \fB\en\fR, \fB\ev\fR, \fB\ef\fR, \fB\er\fR
+Control characters (same as in C)
+.PP
+.TP
+\fB\ee\fR
+Escape character
+.PP
+.TP
+\fB\e\e\fR
+Backslash
+.PP
+.TP
+\fB\e"\fR
+Double quote
+.PP
+.TP
+\fB\ex0a\fR
+Hexadecimal byte value 0x0A (note that \fB\ex00\fR is not supported,
+because strings are null\-terminated)
+.PP
+.TP
+\fB\eu20ac\fR
+Four hex digit Unicode code point U+20AC
+.PP
+.TP
+\fB\eU000020ac\fR
+Eight hex digit Unicode code point U+20AC
+.PP
+.SH COMMANDS
+.SS Configuration Commands
+Configuration commands are used to customize certain aspects of the
+editor, for example adding key bindings, setting options, etc.
+These are the only commands allowed in user configuration files.
+.P
+\fBalias\fR \fIname\fR [\fIcommand\fR]
+.RS
+Create an alias \fIname\fR for \fIcommand\fR. If no \fIcommand\fR is given then any
+existing alias for \fIname\fR is removed.
+.P
+Aliases can be used in command mode or bound to keys, just
+as normal commands can. When aliases are used in place of commands, they
+are first recursively expanded (to allow aliases of aliases) and any
+additional arguments are then added to the end of the expanded command.
+.P
+For example, if the following alias is created:
+.P
+.IP
+.nf
+\f[C]
+alias\ read\ \[aq]pipe\-from\ cat\[aq]
+\f[]
+.fi
+.PP
+this can then be invoked as e.g. \fBread file.txt\fR, which will expand to
+\fBpipe\-from cat file.txt\fR and thus cause \fBfile.txt\fR to be inserted into
+the current buffer.
+.P
+.RE
+\fBbind\fR [\fB\-cns\fR] \fIkey\fR [\fIcommand\fR]
+.RS
+Bind \fIcommand\fR to \fIkey\fR. If no \fIcommand\fR is given then any existing
+binding for \fIkey\fR is removed.
+.P
+Special keys:
+.P
+\(bu \fBleft\fR
+.br
+\(bu \fBright\fR
+.br
+\(bu \fBup\fR
+.br
+\(bu \fBdown\fR
+.br
+\(bu \fBinsert\fR
+.br
+\(bu \fBdelete\fR
+.br
+\(bu \fBhome\fR
+.br
+\(bu \fBend\fR
+.br
+\(bu \fBpgup\fR
+.br
+\(bu \fBpgdown\fR
+.br
+\(bu \fBescape\fR
+.br
+\(bu \fBbackspace\fR
+.br
+\(bu \fBenter\fR
+.br
+\(bu \fBtab\fR
+.br
+\(bu \fBspace\fR
+.br
+\(bu \fBmenu\fR
+.br
+\(bu \fBprint\fR
+.br
+\(bu \fBscrlock\fR
+.br
+\(bu \fBpause\fR
+.br
+\(bu \fBbegin\fR (keypad "5" with Num Lock off)
+.br
+\(bu \fBF1\fR..\fBF35\fR
+.br
+.P
+Modifiers:
+.P
+.TP
+Ctrl:
+\fBC\-x\fR (or \fB\[ha]X\fR)
+.PP
+.TP
+Alt:
+\fBM\-x\fR
+.PP
+.TP
+Shift:
+\fBS\-left\fR
+.PP
+.TP
+Super:
+\fBs\-left\fR
+.PP
+.TP
+Hyper:
+\fBH\-left\fR
+.PP
+The \fIkey\fR is bound in normal mode by default, unless one or more of the
+following flags are used:
+.P
+.TP
+\fB\-c\fR
+Add binding for command mode
+.PP
+.TP
+\fB\-n\fR
+Add binding for normal mode
+.PP
+.TP
+\fB\-s\fR
+Add binding for search mode
+.PP
+The commands available in normal mode are the ones listed in the main
+sections of this manual.
+.P
+The commands available in command/search mode are as follows:
+.P
+\(bu \fBleft\fR
+.br
+\(bu \fBright\fR
+.br
+\(bu \fBword\-bwd\fR
+.br
+\(bu \fBword\-fwd\fR
+.br
+\(bu \fBbol\fR
+.br
+\(bu \fBeol\fR
+.br
+\(bu \fBdelete\fR
+.br
+\(bu \fBdelete\-word\fR
+.br
+\(bu \fBdelete\-eol\fR
+.br
+\(bu \fBerase\fR
+.br
+\(bu \fBerase\-word\fR
+.br
+\(bu \fBerase\-bol\fR
+.br
+\(bu \fBclear\fR
+.br
+\(bu \fBcopy\fR [\fB\-bip\fR]
+.br
+\(bu \fBpaste\fR [\fB\-m\fR]
+.br
+\(bu \fBtoggle\fR [\fB\-g\fR] \fIoption\fR [\fIvalues\fR]...
+.br
+\(bu \fBhistory\-next\fR [\fB\-S\fR] \- Find next history item matching current prefix
+.br
+\(bu \fBhistory\-prev\fR [\fB\-S\fR] \- Find previous history item matching current prefix
+.br
+\(bu \fBcomplete\-next\fR \- Select next auto\-completion (command mode)
+.br
+\(bu \fBcomplete\-prev\fR \- Select previous auto\-completion (command mode)
+.br
+\(bu \fBdirection\fR \- Toggle search direction (search mode)
+.br
+\(bu \fBaccept\fR [\fB\-H\fR] \- Execute command (command mode)
+.br
+\(bu \fBaccept\fR [\fB\-Hcel\fR] \- Perform search (search mode; flags correspond to the
+normal \fBsearch\fR command)
+.br
+\(bu \fBcancel\fR \- Return to normal mode
+.br
+.P
+Most of these commands behave in a similar fashion to the normal mode
+commands of the same name. The exceptions to this have been given a
+short description above. Most of the command flags also behave similarly
+to the normal mode equivalents, except for the following:
+.P
+\(bu \fBaccept \-H\fR \- Accept the current text without adding a history entry
+.br
+\(bu \fBhistory\-next \-S\fR \- Get next history item (without prefix matching)
+.br
+\(bu \fBhistory\-prev \-S\fR \- Get previous history item (without prefix matching)
+.br
+.P
+Note that, due to the use of several input protocols, some key
+combinations may correspond to slightly different \fIkey\fR strings,
+depending on which terminal is in use. To see the appropriate \fIkey\fR
+string for a specific key combination, start the editor in \fBdte \-K\fR
+mode. In some cases this may mean that the same key binding has to be
+added in 2 different forms (e.g. \fBC\-S\-1\fR and \fBC\-S\-!\fR) and in other cases
+it may mean certain keys cannot be bound at all. Terminals that support
+Kitty's keyboard protocol should be preferred (if possible), for
+maximum functionality.
+.P
+See also:
+.P
+\(bu The key bindings section in the \fBdte\fR(1) man page
+.br
+\(bu The \fB\-K\fR option in the \fBdte\fR(1) man page
+.br
+\(bu The \fBshow bind\fR command (below)
+.br
+\(bu The output of \fBdte \-b binding/default\fR
+.br
+\(bu Kitty's keyboard protocol documentation (if seeking technical details)
+.br
+.P
+.RE
+\fBset\fR [\fB\-gl\fR] \fIoption\fR [\fIvalue\fR] ...
+.RS
+Set \fIoption\fR to the specified \fIvalue\fR.
+.P
+For boolean options, an omitted \fIvalue\fR is equivalent to \fBtrue\fR. Multiple
+options can be set at once, but then a \fIvalue\fR must be given for every
+\fIoption\fR.
+.P
+There are three kinds of options:
+.P
+1. Global options.
+.P
+.
+.br
+2. Local options. These are file specific options.
+Each open file has its own copies of the option values.
+.P
+.
+.br
+3. Options that have both global and local values.
+The Global value is just a default local value for opened files
+and is never used for anything else. Changing the global value
+does not affect any already opened files.
+.P
+.
+.br
+.P
+Both global and local values are set by default (as applicable), except
+in configuration files, where only global values can be set (no need
+to specify the \fB\-g\fR flag).
+.P
+.TP
+\fB\-g\fR
+Change only global option values
+.PP
+.TP
+\fB\-l\fR
+Change only local option values (of the current file)
+.PP
+Examples:
+.P
+.IP
+.nf
+\f[C]
+set\ indent\-width\ 4
+set\ expand\-tab\ true
+set\ emulate\-tab\ true
+set\ ws\-error\ auto\-indent,trailing,special
+set\ set\-window\-title
+set\ editorconfig
+\f[]
+.fi
+.PP
+See also: \fBtoggle\fR, \fBoption\fR and \fBshow set\fR commands.
+.P
+.RE
+\fBsetenv\fR \fIname\fR [\fIvalue\fR]
+.RS
+Set (or unset) environment variable.
+.P
+.RE
+\fBhi\fR [\fB\-c\fR] [\fIname\fR] [\fIfg\-color\fR [\fIbg\-color\fR]] [\fIattribute\fR]...
+.RS
+Set highlight color.
+.P
+The \fIname\fR argument can be a token name defined by a \fBdte\-syntax\fR(5) file
+or one of the following, built\-in highlight names:
+.P
+\(bu \fBdefault\fR
+.br
+\(bu \fBnontext\fR
+.br
+\(bu \fBnoline\fR
+.br
+\(bu \fBwserror\fR
+.br
+\(bu \fBselection\fR
+.br
+\(bu \fBcurrentline\fR
+.br
+\(bu \fBlinenumber\fR
+.br
+\(bu \fBstatusline\fR
+.br
+\(bu \fBcommandline\fR
+.br
+\(bu \fBerrormsg\fR
+.br
+\(bu \fBinfomsg\fR
+.br
+\(bu \fBtabbar\fR
+.br
+\(bu \fBactivetab\fR
+.br
+\(bu \fBinactivetab\fR
+.br
+\(bu \fBdialog\fR
+.br
+.P
+The \fIfg\-color\fR and \fIbg\-color\fR arguments can be one of the following:
+.P
+\(bu No value (equivalent to \fBdefault\fR)
+.br
+\(bu A numeric value between \fB\-2\fR and \fB255\fR
+.br
+\(bu A 256\-color palette value in R/G/B notation (e.g. \fB0/3/5\fR)
+.br
+\(bu A true color value in #RRGGBB notation (e.g. \fB#ab90df\fR)
+.br
+\(bu A true color value in #RGB notation (e.g. \fB#1ef\fR)
+.br
+\(bu \fBkeep\fR (\fB\-2\fR)
+.br
+\(bu \fBdefault\fR (\fB\-1\fR)
+.br
+\(bu \fBblack\fR (\fB0\fR)
+.br
+\(bu \fBred\fR (\fB1\fR)
+.br
+\(bu \fBgreen\fR (\fB2\fR)
+.br
+\(bu \fByellow\fR (\fB3\fR)
+.br
+\(bu \fBblue\fR (\fB4\fR)
+.br
+\(bu \fBmagenta\fR (\fB5\fR)
+.br
+\(bu \fBcyan\fR (\fB6\fR)
+.br
+\(bu \fBgray\fR (\fB7\fR)
+.br
+\(bu \fBdarkgray\fR (\fB8\fR)
+.br
+\(bu \fBlightred\fR (\fB9\fR)
+.br
+\(bu \fBlightgreen\fR (\fB10\fR)
+.br
+\(bu \fBlightyellow\fR (\fB11\fR)
+.br
+\(bu \fBlightblue\fR (\fB12\fR)
+.br
+\(bu \fBlightmagenta\fR (\fB13\fR)
+.br
+\(bu \fBlightcyan\fR (\fB14\fR)
+.br
+\(bu \fBwhite\fR (\fB15\fR)
+.br
+.P
+Colors \fB16\fR to \fB231\fR correspond to R/G/B colors and \fB232\fR to \fB255\fR are
+grayscale values. For a quick color reference, see \fBdte \-P\fR.
+.P
+If the terminal has limited support for rendering colors, the \fIfg\-color\fR
+and \fIbg\-color\fR arguments will fall back to the nearest supported color
+(unless the \fB\-c\fR flag is used; see below).
+.P
+The \fIattribute\fR argument(s) can be any combination of the following:
+.P
+\(bu \fBbold\fR
+.br
+\(bu \fBdim\fR
+.br
+\(bu \fBitalic\fR
+.br
+\(bu \fBunderline\fR
+.br
+\(bu \fBstrikethrough\fR
+.br
+\(bu \fBblink\fR
+.br
+\(bu \fBreverse\fR
+.br
+\(bu \fBinvisible\fR
+.br
+\(bu \fBkeep\fR
+.br
+.P
+The color and attribute value \fBkeep\fR is useful in selected text
+to keep \fIfg\-color\fR and attributes and change only \fIbg\-color\fR.
+.P
+NOTE: Because \fBkeep\fR is both a color and an attribute you need to
+specify both \fIfg\-color\fR and \fIbg\-color\fR if you want to set the \fBkeep\fR
+\fIattribute\fR.
+.P
+Any omitted fg/bg colors are inherited from the highlight color
+\fBdefault\fR or (if unset) from the terminal's own default fg/bg colors.
+.P
+If \fBhi\fR is used without any arguments, all highlight colors are
+removed and a baseline set of defaults is then loaded (as if by
+running \fBinclude \-b\fR on the built\-in \fBcolor/reset\fR config).
+.P
+.TP
+\fB\-c\fR
+Do nothing at all if the terminal can't display \fIfg\-color\fR and/or
+\fIbg\-color\fR with full precision (this can be used to set up tiered
+color schemes that use the best supported colors automatically)
+.PP
+.RE
+\fBft\fR [\fB\-b\fR|\fB\-c\fR|\fB\-f\fR|\fB\-i\fR] \fIfiletype\fR \fIstring\fR...
+.RS
+Add a filetype association. Filetypes are used to determine which
+syntax highlighter and local options to use when opening files.
+.P
+By default \fIstring\fR is interpreted as one or more filename extensions.
+.P
+.TP
+\fB\-b\fR
+Interpret \fIstring\fR as a file basename
+.PP
+.TP
+\fB\-c\fR
+Interpret \fIstring\fR as a \fBregex\fR(7) pattern and match against the
+contents of the first line of the file
+.PP
+.TP
+\fB\-f\fR
+Interpret \fIstring\fR as a \fBregex\fR(7) pattern and match against the
+full (absolute) filename
+.PP
+.TP
+\fB\-i\fR
+Interpret \fIstring\fR as a command interpreter name and match against
+the Unix shebang line (after removing any path prefix and/or version
+suffix)
+.PP
+Examples:
+.P
+.IP
+.nf
+\f[C]
+ft\ c\ c\ h
+ft\ \-b\ make\ Makefile\ GNUmakefile
+ft\ \-c\ xml\ \[aq]<\e?xml\[aq]
+ft\ \-f\ mail\ \[aq]/tmpmsg\-.*\e.txt$\[aq]
+ft\ \-i\ lua\ lua\ luajit
+\f[]
+.fi
+.PP
+See also:
+.P
+\(bu The \fBoption\fR command (below)
+.br
+\(bu The \fBfiletype\fR option (below)
+.br
+\(bu The \fBdte\-syntax\fR(5) man page
+.br
+.P
+.RE
+\fBoption\fR [\fB\-r\fR] \fIfiletype\fR \fIoption\fR \fIvalue\fR...
+.RS
+Add automatic \fIoption\fR for \fIfiletype\fR (as previously registered
+with the \fBft\fR command). Automatic options are set when files are
+are opened.
+.P
+.TP
+\fB\-r\fR
+Interpret \fIfiletype\fR argument as a \fBregex\fR(7) pattern instead of a
+filetype and match against full filenames
+.PP
+.RE
+\fBinclude\fR [\fB\-bq\fR] \fIfile\fR
+.RS
+Read and execute commands from \fIfile\fR.
+.P
+.TP
+\fB\-b\fR
+Read built\-in \fIfile\fR instead of reading from the filesystem
+.PP
+.TP
+\fB\-q\fR
+Don't show an error message if \fIfile\fR doesn't exist
+.PP
+Note: "built\-in files" are config files bundled into the program binary.
+See the \fB\-B\fR and \fB\-b\fR flags in the \fBdte\fR(1) man page and the \fBshow include\fR
+command for more information.
+.P
+.RE
+\fBerrorfmt\fR [\fB\-ci\fR] \fIcompiler\fR [\fIregexp\fR] [file|line|column|message|_]...
+.RS
+Register a \fBregex\fR(7) pattern, for later use with the \fBcompile\fR command.
+.P
+When the \fBcompile\fR command is invoked with a specific \fIcompiler\fR name,
+the \fIregexp\fR pattern(s) previously registered with that name are used to
+parse messages from it's program output.
+.P
+The \fIregexp\fR pattern should contain as many capture groups as there are
+extra arguments. These capture groups are used to parse the file, line,
+message, etc. from the output and, if possible, jump to the corresponding
+file position. To use parentheses in \fIregexp\fR but ignore the capture, use
+\fB_\fR as the extra argument.
+.P
+Running \fBerrorfmt\fR multiple times with the same \fIcompiler\fR name appends
+each \fIregexp\fR to a list. When running \fBcompile\fR, the entries in the
+specified list are checked for a match in the same order they were added.
+.P
+If only 1 argument (i.e. \fIcompiler\fR) is given, all patterns previously
+added for that compiler name will be removed.
+.P
+For a basic example of usage, see the output of
+\fBdte \-b compiler/go\fR.
+.P
+.TP
+\fB\-c\fR
+Clear existing \fIregexp\fR patterns for \fIcompiler\fR, before appending
+a new one (equivalent to \fBerrorfmt c; errorfmt c regexp ...\fR, if
+a \fIregexp\fR argument is provided)
+.PP
+.TP
+\fB\-i\fR
+Ignore this error
+.PP
+.RE
+.SS Editor Commands
+\fBquit\fR [\fB\-f\fR|\fB\-p\fR] [\fB\-CSFH\fR] [\fIexitcode\fR]
+.RS
+Quit the editor.
+.P
+The exit status of the process is set to \fIexitcode\fR, which can be
+in the range \fB0\fR..\fB125\fR, or defaults to \fB0\fR if unspecified.
+.P
+.TP
+\fB\-f\fR
+Force quit, even if there are unsaved files
+.PP
+.TP
+\fB\-p\fR
+Prompt for confirmation if there are unsaved files
+.PP
+.TP
+\fB\-C\fR
+Don't write \fBcommand\fR history file
+.PP
+.TP
+\fB\-S\fR
+Don't write \fBsearch\fR history file
+.PP
+.TP
+\fB\-F\fR
+Don't write file history file
+.PP
+.TP
+\fB\-H\fR
+Don't write any history files (equivalent to \fB\-CSF\fR)
+.PP
+See also:
+.P
+\(bu The \fBdte\fR(1) \fB\-H\fR flag
+.br
+\(bu The \fBdte\fR(1) "exit status" section
+.br
+\(bu The \fBfile\-history\fR option
+.br
+.P
+.RE
+\fBsuspend\fR
+.RS
+Suspend the editor (run \fBfg\fR in the shell to resume).
+.P
+.RE
+\fBcd\fR [\fB\-v\fR] \fIdirectory\fR
+.RS
+Change the working directory and update \fB$PWD\fR and \fB$OLDPWD\fR. Running
+\fBcd \-\fR changes to the previous directory (\fB$OLDPWD\fR).
+.P
+.TP
+\fB\-v\fR
+Display new working directory
+.PP
+.RE
+\fBcommand\fR [\fItext\fR]
+.RS
+Enter command mode. If \fItext\fR is given then it is written to the command
+line (see the default \fB\[ha]L\fR key binding for why this is useful).
+.P
+.RE
+\fBrefresh\fR
+.RS
+Trigger a full redraw of the screen.
+.P
+.RE
+.SS Buffer Management Commands
+\fBopen\fR [\fB\-g\fR|\fB\-t\fR] [\fB\-e\fR \fIencoding\fR] [\fIfilename\fR]...
+.RS
+Open file. If \fIfilename\fR is omitted, a new file is opened.
+.P
+.TP
+\fB\-e\fR \fIencoding\fR
+Set file \fIencoding\fR (see \fBiconv \-l\fR for list of supported encodings)
+.PP
+.TP
+\fB\-g\fR
+Perform \fBglob\fR(7) expansion on \fIfilename\fR
+.PP
+.TP
+\fB\-t\fR
+Mark buffer as "temporary" (always closeable, without warnings for
+"unsaved changes")
+.PP
+.RE
+\fBsave\fR [\fB\-fp\fR] [\fB\-d\fR|\fB\-u\fR] [\fB\-b\fR|\fB\-B\fR] [\fB\-e\fR \fIencoding\fR] [\fIfilename\fR]
+.RS
+Save current buffer.
+.P
+.TP
+\fB\-b\fR
+Write byte order mark (BOM)
+.PP
+.TP
+\fB\-B\fR
+Don't write byte order mark
+.PP
+.TP
+\fB\-d\fR
+Save with DOS/CRLF line\-endings
+.PP
+.TP
+\fB\-f\fR
+Force saving read\-only file
+.PP
+.TP
+\fB\-u\fR
+Save with Unix/LF line\-endings
+.PP
+.TP
+\fB\-p\fR
+Open a command prompt if there's no specified or existing \fIfilename\fR
+.PP
+.TP
+\fB\-e\fR \fIencoding\fR
+Set file \fIencoding\fR (see \fBiconv \-l\fR for list of supported encodings)
+.PP
+See also: \fBnewline\fR and \fButf8\-bom\fR global options
+.P
+.RE
+\fBclose\fR [\fB\-qw\fR] [\fB\-f\fR|\fB\-p\fR]
+.RS
+Close file.
+.P
+.TP
+\fB\-f\fR
+Force close file, even if it has unsaved changes
+.PP
+.TP
+\fB\-p\fR
+Prompt for confirmation if the file has unsaved changes
+.PP
+.TP
+\fB\-q\fR
+Quit if closing the last open file
+.PP
+.TP
+\fB\-w\fR
+Close parent window if closing its last contained file
+.PP
+.RE
+\fBnext\fR
+.RS
+Display next file.
+.P
+.RE
+\fBprev\fR
+.RS
+Display previous file.
+.P
+.RE
+\fBview\fR \fIN\fR|\fBlast\fR
+.RS
+Display \fIN\fRth or last open file.
+.P
+.RE
+\fBmove\-tab\fR \fIN\fR|\fBleft\fR|\fBright\fR
+.RS
+Move current tab to position \fIN\fR or 1 position left or right.
+.P
+.RE
+.SS Window Management Commands
+\fBwsplit\fR [\fB\-bghr\fR] [\fB\-n\fR|\fB\-t\fR|\fIfilename\fR...]
+.RS
+Split the current window.
+.P
+\fIfilename\fR arguments will be opened in a manner similar to the \fBopen\fR
+command. If there are no \fIfilename\fR arguments, the contents of the new
+window will be an additional view of the current buffer.
+.P
+.TP
+\fB\-b\fR
+Insert the new window before (instead of after) the current window
+.PP
+.TP
+\fB\-g\fR
+Perform \fBglob\fR(7) expansion on \fIfilename\fR
+.PP
+.TP
+\fB\-h\fR
+Split horizontally instead of vertically
+.PP
+.TP
+\fB\-n\fR
+Create a new, empty buffer
+.PP
+.TP
+\fB\-r\fR
+Split the root window, instead of the current window
+.PP
+.TP
+\fB\-t\fR
+Create a new, empty buffer and mark it as "temporary" (always
+closeable, without warnings for "unsaved changes")
+.PP
+.RE
+\fBwclose\fR [\fB\-f\fR|\fB\-p\fR]
+.RS
+Close window.
+.P
+.TP
+\fB\-f\fR
+Force close window, even if it contains unsaved files
+.PP
+.TP
+\fB\-p\fR
+Prompt for confirmation if there are unsaved files in the window
+.PP
+.RE
+\fBwnext\fR
+.RS
+Focus next window.
+.P
+.RE
+\fBwprev\fR
+.RS
+Focus previous window.
+.P
+.RE
+\fBwresize\fR [\fB\-h\fR|\fB\-v\fR] [\fIN\fR|+\fIN\fR|\-\- \-\fIN\fR]
+.RS
+Resize the current window, in accordance with the arguments described
+below. If no arguments are given, window sizes in the current frame are
+equalized.
+.P
+.TP
+\fB\-h\fR
+Resize horizontally
+.PP
+.TP
+\fB\-v\fR
+Resize vertically
+.PP
+.TP
+\fIN\fR
+Set the size of the current window to \fIN\fR columns/rows
+.PP
+.TP
+\fB+\fR\fIN\fR
+Increase the size of the current window by \fIN\fR columns/rows
+.PP
+.TP
+\fB\-\fR\fIN\fR
+Decrease the size of the current window by \fIN\fR columns/rows
+(use \fB\-\-\fR to prevent the minus symbol being parsed as an option,
+e.g. \fBwresize \-\- \-5\fR)
+.PP
+.RE
+\fBwflip\fR
+.RS
+Change from vertical to horizontal layout and vice versa.
+.P
+.RE
+\fBwswap\fR
+.RS
+Swap positions of the current and next frame.
+.P
+.RE
+.SS Movement Commands
+Movement commands are used to move the cursor position.
+.P
+Several of these commands also have \fB\-c\fR and \fB\-l\fR flags, to allow
+creating character/line selections. These 2 flags are noted in the
+command summaries below, but are only described once, as follows:
+.P
+.TP
+\fB\-c\fR
+Select characters
+.PP
+.TP
+\fB\-l\fR
+Select whole lines
+.PP
+\fBleft\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one column left.
+.P
+.RE
+\fBright\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one column right.
+.P
+.RE
+\fBup\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one line up.
+.P
+.RE
+\fBdown\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one line down.
+.P
+.RE
+\fBpgup\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one page up.
+.P
+.RE
+\fBpgdown\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one page down.
+.P
+.RE
+\fBblkup\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one block up.
+.P
+Note: a "block", in this context, is somewhat akin to a paragraph.
+Blocks are delimited by one or more blank lines
+.P
+.RE
+\fBblkdown\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move one block down.
+.P
+.RE
+\fBword\-fwd\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-s\fR]
+.RS
+Move forward one word.
+.P
+.TP
+\fB\-s\fR
+Skip special characters
+.PP
+.RE
+\fBword\-bwd\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-s\fR]
+.RS
+Move backward one word.
+.P
+.TP
+\fB\-s\fR
+Skip special characters
+.PP
+.RE
+\fBbol\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-r\fR|\fB\-s\fR|\fB\-t\fR]
+.RS
+Move to beginning of current line.
+.P
+.TP
+\fB\-s\fR
+Move to beginning of indented text or beginning of line, depending
+on current cursor position
+.PP
+.TP
+\fB\-t\fR
+Like \fB\-s\fR, but with the additional behavior of moving back and forth
+between the two positions
+.PP
+.TP
+\fB\-r\fR
+Like \fB\-t\fR, but always moving to column 1 first, unless already there
+.PP
+.RE
+\fBeol\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move to end of current line.
+.P
+.RE
+\fBbof\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move to beginning of file.
+.P
+.RE
+\fBeof\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move to end of file.
+.P
+.RE
+\fBbolsf\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Incrementally move to beginning of line, then beginning of screen, then
+beginning of file.
+.P
+.RE
+\fBeolsf\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Incrementally move to end of line, then end of screen, then end of file.
+.P
+.RE
+\fBscroll\-up\fR [\fB\-M\fR]
+.RS
+Scroll the view up by one line and keep the cursor position unchanged,
+if possible.
+.P
+.TP
+\fB\-M\fR
+Never move the cursor, even at scroll margins
+.PP
+.RE
+\fBscroll\-down\fR [\fB\-M\fR]
+.RS
+Scroll the view down by one line and keep the cursor position unchanged,
+if possible.
+.P
+.TP
+\fB\-M\fR
+Never move the cursor, even at scroll margins
+.PP
+.RE
+\fBscroll\-pgup\fR [\fB\-Mh\fR]
+.RS
+Scroll one page up, while maintaining the cursor position relative to
+the top of the screen.
+.P
+.TP
+\fB\-M\fR
+Never move the cursor, even when the first line is already visible
+.PP
+.TP
+\fB\-h\fR
+Scroll half a page, instead of a full page
+.PP
+.RE
+\fBscroll\-pgdown\fR [\fB\-Mh\fR]
+.RS
+Scroll one page down, while maintaining the cursor position relative to
+the top of the screen.
+.P
+.TP
+\fB\-M\fR
+Never move the cursor, even when the last line is already visible
+.PP
+.TP
+\fB\-h\fR
+Scroll half a page, instead of a full page
+.PP
+.RE
+\fBcenter\-view\fR
+.RS
+Center the view on the cursor.
+.P
+.RE
+\fBmatch\-bracket\fR [\fB\-c\fR|\fB\-l\fR]
+.RS
+Move to the bracket character paired with the one under the cursor.
+The character under the cursor should be one of \fB{}[]()<>\fR.
+.P
+.RE
+\fBsearch\fR [\fB\-c\fR|\fB\-l\fR] [\fB\-Her\fR] [\fB\-a\fR|\fB\-i\fR|\fB\-s\fR] [\fB\-n\fR|\fB\-p\fR|\fB\-w\fR|\fIpattern\fR]
+.RS
+Perform a \fBregex\fR(7) search in the current buffer and move the cursor to
+the next match (if any).
+.P
+If no \fB\-npw\fR flag or \fIpattern\fR argument is provided, the editor will
+instead switch to search mode, where a pattern can be entered and some
+other conveniences (e.g. history navigation with up/down arrow keys) can
+be used. In this case, \fB\-clHeais\fR flags are ignored (but see the \fBbind\fR
+command, the \fBcase\-sensitive\-search\fR option and the search mode section
+in the \fBdte\fR(1) man page for equivalents).
+.P
+.TP
+\fB\-H\fR
+Don't add \fIpattern\fR to the search history
+.PP
+.TP
+\fB\-e\fR
+Escape \fBregex\fR(7) special characters in \fIpattern\fR, so that the search
+becomes effectively "plain text"
+.PP
+.TP
+\fB\-r\fR
+Start searching backwards
+.PP
+.TP
+\fB\-a\fR
+Behave as if the \fBcase\-sensitive\-search\fR option is set to \fBauto\fR
+.PP
+.TP
+\fB\-i\fR
+Behave as if the \fBcase\-sensitive\-search\fR option is set to \fBfalse\fR
+.PP
+.TP
+\fB\-s\fR
+Behave as if the \fBcase\-sensitive\-search\fR option is set to \fBtrue\fR
+.PP
+.TP
+\fB\-n\fR
+Search for the next occurrence of the most recent pattern
+.PP
+.TP
+\fB\-p\fR
+Search for the previous occurrence of the most recent pattern
+.PP
+.TP
+\fB\-w\fR
+Use the word under the cursor in place of \fIpattern\fR
+.PP
+.RE
+\fBline\fR [\fB\-c\fR|\fB\-l\fR] \fIlineno\fR[\fB,\fR\fIcolno\fR]
+.RS
+Move the cursor to the line number specified by \fIlineno\fR and
+(optionally) the column number specified by \fIcolno\fR. The delimiter
+between the two numbers can either be a comma (\fB,\fR) or a colon (\fB:\fR).
+.P
+Examples:
+.P
+.IP
+.nf
+\f[C]
+line\ 19
+line\ 20,15
+line\ 20:15
+\f[]
+.fi
+.PP
+.RE
+\fBbookmark\fR [\fB\-rv\fR]
+.RS
+Save the current file/cursor location to a stack.
+.P
+.TP
+\fB\-r\fR
+Jump back to the previous location (and pop it off the stack)
+.PP
+.TP
+\fB\-v\fR
+Verbose mode (show information about pushed/popped bookmarks)
+.PP
+.RE
+\fBtag\fR [\fB\-r\fR|\fItag\fR...]
+.RS
+Save the current file/cursor location to a stack and jump to the
+location of \fItag\fR. The location for \fItag\fR is determined by parsing a
+\fBtags\fR(5) file (as generated by \fBctags\fR(1)) from the current directory
+or any of its parent directories.
+.P
+If multiple tags are found, either because multiple tags exists with the
+same name or multiple \fItag\fR arguments are given, the first location will
+be jumped to and the rest can be navigated with the \fBmsg\fR command.
+.P
+If no \fItag\fR arguments are given, the word under the cursor is used
+instead (unless \fB\-r\fR is used).
+.P
+.TP
+\fB\-r\fR
+Jump back to the previous location (and pop it off the stack)
+.PP
+Note that the saving of the cursor location described above is much the
+same as running \fBbookmark\fR and \fBtag \-r\fR is identical to \fBbookmark \-r\fR.
+.P
+.RE
+\fBmsg\fR [\fB\-w\fR] [\fB\-n\fR|\fB\-p\fR|\fInumber\fR]
+.RS
+Display and/or navigate messages, as generated by the \fBcompile\fR
+and \fBtag\fR commands. If the activated message has an associated
+file location, the file will be opened and the cursor moved to
+the appropriate position.
+.P
+Messages are displayed in the bottom row of the screen (i.e. the
+\fBcommand\fR line) and thus truncated to the width of the terminal.
+The \fBshow msg\fR command can be used to display a numbered list of
+messages, without any truncation and with the cursor placed on the
+current message.
+.P
+If this command is used without flags or arguments (e.g. as \fBmsg\fR)
+the current message will be re\-displayed, which can be useful after
+other input clears it.
+.P
+.TP
+\fB\-n\fR
+Next message
+.PP
+.TP
+\fB\-p\fR
+Previous message
+.PP
+.TP
+\fB\-w\fR
+Make \fB\-n\fR and \fB\-p\fR wrap around when at the last/first message,
+instead of doing nothing
+.PP
+.RE
+.SS Editing Commands
+\fBcut\fR
+.RS
+Cut the current selection (if there is one) or the current line.
+.P
+.RE
+\fBcopy\fR [\fB\-bikp\fR] [\fItext\fR]
+.RS
+Copy \fItext\fR (if provided) or the current selection (if there is one)
+or the current line.
+.P
+.TP
+\fB\-b\fR
+Copy to system clipboard
+.PP
+.TP
+\fB\-i\fR
+Copy to internal copy buffer (this is the default, if no \fB\-bip\fR
+flags are used)
+.PP
+.TP
+\fB\-k\fR
+Keep selection (by default, selections are lost after copying)
+.PP
+.TP
+\fB\-p\fR
+Copy to system "primary selection"
+.PP
+Note that the \fB\-b\fR and \fB\-p\fR flags depend upon the terminal
+supporting OSC 52 escape sequences. If the terminal lacks this
+support, these flags will simply do nothing. OSC 52 sends data over
+the wire, so it can be used over SSH and still work as expected,
+unlike most other methods of copying to the system clipboard.
+.P
+The \fB\-i\fR, \fB\-b\fR and \fB\-p\fR flags can be used together, to allow
+copying to multiple targets in a single command. For example:
+.P
+.IP
+.nf
+\f[C]
+copy\ \-ib\ xyz
+\f[]
+.fi
+.PP
+.RE
+\fBpaste\fR [\fB\-m\fR] [\fB\-a\fR|\fB\-c\fR]
+.RS
+Insert text previously copied by the \fBcopy\fR or \fBcut\fR commands.
+.P
+If the text to be inserted was copied from a whole\-line selection
+(e.g. \fBdown \-l; copy\fR) or as a whole, single line (e.g. \fBunselect; copy\fR)
+the default behaviour is to insert the text at the start of the line
+below the cursor.
+.P
+.TP
+\fB\-a\fR
+Paste above the cursor (instead of below), if pasting whole lines
+.PP
+.TP
+\fB\-c\fR
+Always paste directly at the cursor position, even when pasting
+whole lines (instead of below/above the cursor)
+.PP
+.TP
+\fB\-m\fR
+Move after the pasted text
+.PP
+.RE
+\fBundo\fR [\fB\-m\fR]
+.RS
+Undo latest change.
+.P
+.TP
+\fB\-m\fR
+Move to the change location, without undoing it
+.PP
+.RE
+\fBredo\fR [\fIchoice\fR]
+.RS
+Redo changes done by the \fBundo\fR command. If there are multiple
+possibilities a message is displayed:
+.P
+.IP
+.nf
+\f[C]
+Redoing\ newest\ (2)\ of\ 2\ possible\ changes.
+\f[]
+.fi
+.PP
+If the change was not the one you wanted, just run \fBundo\fR and
+then, for example, \fBredo 1\fR.
+.P
+.RE
+\fBclear\fR [\fB\-i\fR|\fB\-I\fR]
+.RS
+Clear the current line (or selection), leaving just a newline and
+(optionally) an \fBauto\-indent\fR.
+.P
+.TP
+\fB\-i\fR
+Behave as if \fBauto\-indent\fR is set to \fBtrue\fR
+.PP
+.TP
+\fB\-I\fR
+Behave as if \fBauto\-indent\fR is set to \fBfalse\fR
+.PP
+.RE
+\fBjoin\fR [\fIdelimiter\fR]
+.RS
+Join selection or next line to current using \fIdelimiter\fR. If \fIdelimiter\fR
+is not provided, a space is used.
+.P
+.RE
+\fBnew\-line\fR [\fB\-a\fR] [\fB\-i\fR|\fB\-I\fR]
+.RS
+Insert an empty line and (optionally) an \fBauto\-indent\fR below the
+current line
+.P
+.TP
+\fB\-a\fR
+Insert above the current line, instead of below
+.PP
+.TP
+\fB\-i\fR
+Behave as if \fBauto\-indent\fR is set to \fBtrue\fR
+.PP
+.TP
+\fB\-I\fR
+Behave as if \fBauto\-indent\fR is set to \fBfalse\fR
+.PP
+.RE
+\fBdelete\fR
+.RS
+Delete character after cursor (or selection).
+.P
+.RE
+\fBerase\fR
+.RS
+Delete character before cursor (or selection).
+.P
+.RE
+\fBdelete\-eol\fR [\fB\-n\fR]
+.RS
+Delete to end of line.
+.P
+.TP
+\fB\-n\fR
+Delete newline if cursor is at end of line
+.PP
+.RE
+\fBerase\-bol\fR
+.RS
+Erase to beginning of line.
+.P
+.RE
+\fBdelete\-word\fR [\fB\-s\fR]
+.RS
+Delete word after cursor.
+.P
+.TP
+\fB\-s\fR
+Be more "aggressive"
+.PP
+.RE
+\fBerase\-word\fR [\fB\-s\fR]
+.RS
+Erase word before cursor.
+.P
+.TP
+\fB\-s\fR
+Be more "aggressive"
+.PP
+.RE
+\fBdelete\-line\fR [\fB\-S\fR]
+.RS
+Delete whole lines touched by the selection, or the current line.
+.P
+.TP
+\fB\-S\fR
+If there's a character\-wise selection, only delete the selected
+characters (instead of treating it like a line selection)
+.PP
+.RE
+\fBcase\fR [\fB\-l\fR|\fB\-u\fR]
+.RS
+Change text case. The default is to change lower case to upper case and
+vice versa.
+.P
+.TP
+\fB\-l\fR
+Lower case
+.PP
+.TP
+\fB\-u\fR
+Upper case
+.PP
+.RE
+\fBinsert\fR [\fB\-k\fR|\fB\-m\fR] \fItext\fR
+.RS
+Insert \fItext\fR into the buffer.
+.P
+.TP
+\fB\-k\fR
+Insert one character at a time, as if manually typed (normally
+\fItext\fR is inserted exactly as specified, but this option allows
+it to be affected by special input handling like \fBauto\-indent\fR,
+whitespace trimming, line\-by\-line undo, etc.)
+.PP
+.TP
+\fB\-m\fR
+Move after inserted text
+.PP
+.RE
+\fBreplace\fR [\fB\-bcegi\fR] \fIpattern\fR [\fIreplacement\fR]
+.RS
+Replace all instances of text matching \fIpattern\fR with the \fIreplacement\fR
+text. Matching is confined to the current selection, if there is one.
+.P
+The \fIpattern\fR argument is a POSIX extended \fBregex\fR(7).
+.P
+The \fIreplacement\fR argument is treated like a template and may contain
+several, special substitutions:
+.P
+\(bu Backslash sequences \fB\e1\fR through \fB\e9\fR are replaced by sub\-strings
+that were "captured" (via parentheses) in the \fIpattern\fR.
+.br
+\(bu The special character \fB&\fR is replaced by the full string that was
+matched by \fIpattern\fR.
+.br
+\(bu Literal \fB\e\fR and \fB&\fR characters can be inserted in \fIreplacement\fR
+by escaping them (as \fB\e\e\fR and \fB\e&\fR).
+.br
+\(bu All other characters in \fIreplacement\fR represent themselves.
+.br
+.P
+Note: extra care must be taken when using double quotes for the
+\fIpattern\fR argument, since double quoted arguments have their own
+(higher precedence) backslash sequences.
+.P
+.TP
+\fB\-b\fR
+Use basic (instead of extended) regex syntax
+.PP
+.TP
+\fB\-c\fR
+Ask for confirmation before each replacement
+.PP
+.TP
+\fB\-e\fR
+Escape \fBregex\fR(7) special characters in \fIpattern\fR, so that it's
+matched literally (i.e. as "plain text")
+.PP
+.TP
+\fB\-g\fR
+Replace all matches for each line (instead of just the first)
+.PP
+.TP
+\fB\-i\fR
+Ignore case
+.PP
+Examples:
+.P
+.IP
+.nf
+\f[C]
+replace\ \[ha]\ #
+replace\ \[aq]Hello\ World\[aq]\ \[aq]&\ (Hallo\ Welt)\[aq]
+replace\ "[\ \et]+$"\ \[aq]\[aq]
+replace\ \-cg\ \[aq]([\[ha]\ ]+)\ +([\[ha]\ ]+)\[aq]\ \[aq]\e2\ \e1\[aq]
+\f[]
+.fi
+.PP
+.RE
+\fBindent\fR [\-r] [\fIcount\fR]
+.RS
+Indent current or selected lines by \fIcount\fR indentation levels,
+or by 1 level if \fIcount\fR isn't specified.
+.P
+.TP
+\fB\-r\fR
+Reduce indentation level, instead of increasing it
+.PP
+.RE
+\fBwrap\-paragraph\fR [\fIwidth\fR]
+.RS
+Format the current selection or paragraph under the cursor. If
+paragraph \fIwidth\fR is not given then the \fBtext\-width\fR option is
+used.
+.P
+This command merges the selection into one paragraph. To format
+multiple paragraphs use the external \fBfmt\fR(1) program with the
+\fBfilter\fR command, e.g. \fBfilter fmt \-w 60\fR.
+.P
+.RE
+\fBmacro\fR \fIaction\fR
+.RS
+Record and replay command macros.
+.P
+The \fIaction\fR argument can be one of:
+.P
+.TP
+\fBrecord\fR
+Begin recording
+.PP
+.TP
+\fBstop\fR
+Stop recording
+.PP
+.TP
+\fBtoggle\fR
+Toggle recording on/off
+.PP
+.TP
+\fBcancel\fR
+Stop recording, without overwriting the previous macro
+.PP
+.TP
+\fBplay\fR
+Replay the previously recorded macro
+.PP
+Once a macro has been recorded, it can be viewed in text form
+by running \fBshow macro\fR.
+.P
+.RE
+\fBselect\fR [\fB\-kl\fR]
+.RS
+Enter selection mode. All basic movement commands while in this mode
+extend the selected area, until either the \fBunselect\fR command is used
+(e.g. by pressing \fBEsc\fR) or some other operation (e.g. \fBdelete\fR,
+\fBinsert\fR, etc.) clears the selection.
+.P
+Note: A better way to create selections is to hold the Shift key while
+moving the cursor. The \fBselect\fR command exists mostly as a fallback,
+for terminals with limited key binding support.
+.P
+.TP
+\fB\-k\fR
+Keep existing selections
+.PP
+.TP
+\fB\-l\fR
+Select whole lines
+.PP
+.RE
+\fBunselect\fR
+.RS
+Cancel selection.
+.P
+.RE
+.SS External Commands
+\fBexec\fR [\fB\-pstmn\fR] [\fB\-ioe\fR \fIaction\fR]... \fIcommand\fR [\fIargument\fR]...
+.RS
+Execute external \fIcommand\fR, with custom actions for standard streams.
+The \fB\-i\fR, \fB\-o\fR and \fB\-e\fR options represent standard input, output and
+error respectively and each one can be given a specific \fIaction\fR, as
+described below.
+.P
+The following \fIaction\fR arguments are supported by all \fB\-ioe\fR options:
+.P
+\(bu \fBnull\fR \- redirect to \fB/dev/null\fR
+.br
+\(bu \fBtty\fR \- redirect to controlling terminal (default action)
+.br
+.P
+Actions for stdin (\fB\-i\fR):
+.P
+\(bu \fBbuffer\fR \- pipe selected text or whole buffer (to \fIcommand\fR)
+.br
+\(bu \fBline\fR \- pipe selected text or current line
+.br
+\(bu \fBword\fR \- pipe selected text or current word
+.br
+\(bu \fBcommand\fR \- pipe command history
+.br
+\(bu \fBsearch\fR \- pipe search history
+.br
+\(bu \fBmsg\fR \- pipe list of numbered messages (see \fBmsg\fR command)
+.br
+.P
+Actions for stdout (\fB\-o\fR):
+.P
+\(bu \fBbuffer\fR \- \fBinsert\fR output (from \fIcommand\fR) into buffer
+.br
+\(bu \fBecho\fR \- display first line of output as a status message (shown
+in the command\-line)
+.br
+\(bu \fBeval\fR \- execute output as dterc commands
+.br
+\(bu \fBmsg\fR \- run \fBmsg\fR command with numerical argument parsed from first
+line of output
+.br
+\(bu \fBopen\fR \- run \fBopen\fR command with each line of output as an argument
+.br
+\(bu \fBtag\fR \- run \fBtag\fR command with each line of output as an argument
+.br
+.P
+Actions for stderr (\fB\-e\fR):
+.P
+\(bu \fBerrmsg\fR \- if \fIcommand\fR exits non\-zero, display first line of stderr
+output as an error message
+.br
+.P
+Other flags:
+.P
+.TP
+\fB\-p\fR
+Display "press any key to continue" prompt
+.PP
+.TP
+\fB\-s\fR
+Don't yield terminal control to child processes and transparently
+convert \fBtty\fR actions to \fBnull\fR (use this to avoid screen flicker
+when \fIcommand\fR doesn't need terminal access)
+.PP
+.TP
+\fB\-t\fR
+Cancel the effects of \fB\-s\fR (last one wins)
+.PP
+.TP
+\fB\-m\fR
+Move cursor after inserted text (if any)
+.PP
+.TP
+\fB\-n\fR
+Strip newline from end of inserted text (if any)
+.PP
+For convenience, there are several built\-in aliases to simplify common
+uses of \fBexec\fR:
+.P
+.IP
+.nf
+\f[C]
+alias\ filter\ \[aq]exec\ \-s\ \-i\ buffer\ \-o\ buffer\ \-e\ errmsg\[aq]
+alias\ pipe\-from\ \[aq]exec\ \-s\ \-o\ buffer\ \-e\ errmsg\[aq]
+alias\ pipe\-to\ \[aq]exec\ \-s\ \-i\ buffer\ \-e\ errmsg\[aq]
+alias\ run\ \[aq]exec\[aq]
+alias\ eval\ \[aq]exec\ \-o\ eval\[aq]
+alias\ exec\-open\ \[aq]exec\ \-o\ open\[aq]
+alias\ exec\-tag\ \[aq]exec\ \-o\ tag\[aq]
+alias\ exec\-msg\ \[aq]exec\ \-o\ msg\ \-i\ msg\[aq]
+\f[]
+.fi
+.PP
+Examples:
+.P
+.IP
+.nf
+\f[C]
+exec\ \-s\ \-o\ echo\ echo\ \[aq]Hello,\ World!\[aq]
+filter\ sort\ \-r
+filter\ sh\ \-c\ \[aq]tr\ a\-z\ A\-Z\ |\ sed\ s/foo/bar/\[aq]
+pipe\-to\ xsel\ \-b
+exec\-open\ \-s\ find\ .\ \-type\ f\ \-name\ *.h
+exec\-open\ \-s\ git\ ls\-files\ \-\-modified
+exec\-open\ fzf\ \-m\ \-\-reverse
+exec\-tag\ \-s\ echo\ main
+exec\-tag\ sh\ \-c\ \[aq]readtags\ \-l\ |\ cut\ \-f1\ |\ sort\ |\ uniq\ |\ fzf\ \-m\ \-\-reverse\[aq]
+\f[]
+.fi
+.PP
+When passing the buffer through a \fBfilter\fR command, the cursor is
+moved to line 1 and the whole contents is replaced with the output.
+It may be useful to save and restore the cursor position, in cases
+where line numbers remain mostly unchanged. This can be done by
+wrapping the command with \fBbookmark\fR and \fBbookmark \-r\fR, e.g.:
+.P
+.IP
+.nf
+\f[C]
+bookmark;\ filter\ expand\ \-\-tabs=4;\ bookmark\ \-r
+\f[]
+.fi
+.PP
+Note that \fIcommand\fR is executed directly using \fBexecvp\fR(3). To use shell
+features like pipes or redirection, use a shell interpreter as the
+\fIcommand\fR (e.g. \fBsh \-c \[aq]...\[aq]\fR, as in the examples above). If complex
+commands become difficult to read, due to the need for nested/escaped
+quotes, it's recommended to create external scripts and execute those
+instead (e.g. as \fBexec $DTE_HOME/scripts/example ...\fR).
+.P
+.RE
+\fBcompile\fR [\fB\-1ps\fR] \fIerrorfmt\fR \fIcommand\fR [\fIargument\fR]...
+.RS
+Run external \fIcommand\fR and collect output messages. This can be
+used to run e.g. compilers, build systems, code search utilities,
+etc. and then jump to a file/line position for each message.
+.P
+The \fIerrorfmt\fR argument corresponds to a regex capture pattern
+previously specified by the \fBerrorfmt\fR command. After \fIcommand\fR
+exits successfully, parsed messages can be navigated using the
+\fBmsg\fR command.
+.P
+.TP
+\fB\-1\fR
+Read error messages from stdout instead of stderr
+.PP
+.TP
+\fB\-p\fR
+Display "Press any key to continue" prompt
+.PP
+.TP
+\fB\-s\fR
+Don't echo command output to the terminal during execution;
+just silently collect messages (use this to avoid screen
+flicker, e.g. for commands that typically complete quickly)
+.PP
+.RE
+.SS Other Commands
+\fBrepeat\fR \fIcount\fR \fIcommand\fR [\fIargument\fR]...
+.RS
+Run \fIcommand\fR \fIcount\fR times.
+.P
+.RE
+\fBtoggle\fR [\fB\-gv\fR] \fIoption\fR [\fIvalues\fR]...
+.RS
+Toggle \fIoption\fR between several \fIvalues\fR.
+.P
+If no \fIvalues\fR are specified and the option is of enum or
+boolean type, toggle between all enumerated values. If \fIoption\fR has
+both local and global values then the local value
+is toggled, by default.
+.P
+.TP
+\fB\-g\fR
+Toggle global values, instead of local
+.PP
+.TP
+\fB\-v\fR
+Display new value
+.PP
+Examples:
+.P
+.IP
+.nf
+\f[C]
+toggle\ \-v\ show\-line\-numbers
+toggle\ \-v\ display\-special
+toggle\ \-v\ text\-width\ 60\ 70\ 80
+\f[]
+.fi
+.PP
+See also: \fBset\fR command.
+.P
+.RE
+\fBshow\fR [\fB\-c\fR] [\fItype\fR] [\fIkey\fR]
+.RS
+Display current values for various configurable types.
+.P
+The \fItype\fR argument can be one of:
+.P
+.TP
+\fBalias\fR
+Show command aliases
+.PP
+.TP
+\fBbind\fR
+Show key bindings
+.PP
+.TP
+\fBcolor\fR
+Show highlight colors
+.PP
+.TP
+\fBcommand\fR
+Show command history
+.PP
+.TP
+\fBenv\fR
+Show environment variables
+.PP
+.TP
+\fBerrorfmt\fR
+Show compiler error formats
+.PP
+.TP
+\fBft\fR
+Show filetype associations
+.PP
+.TP
+\fBhi\fR
+Show highlight colors
+.PP
+.TP
+\fBinclude\fR
+Show built\-in configs
+.PP
+.TP
+\fBmacro\fR
+Show last recorded macro
+.PP
+.TP
+\fBmsg\fR
+Show messages
+.PP
+.TP
+\fBoption\fR
+Show option values and automatic \fBoption\fR entries
+.PP
+.TP
+\fBpaste\fR
+Show internal \fBpaste\fR buffer (as created with e.g. \fBcopy \-i\fR)
+.PP
+.TP
+\fBsearch\fR
+Show search history
+.PP
+.TP
+\fBset\fR
+Show option values
+.PP
+.TP
+\fBsetenv\fR
+Show environment variables, in terms of the \fBsetenv\fR command
+.PP
+.TP
+\fBshow\fR
+Show available \fBshow\fR sub\-commands (i.e. this list)
+.PP
+.TP
+\fBwsplit\fR
+Show window dimensions
+.PP
+The \fIkey\fR argument is the name of the entry to look up (e.g. the alias
+name). If this argument is omitted, the full list of entries of the
+specified \fItype\fR will be displayed in a new, temporary buffer (created
+as if by \fBopen \-t\fR).
+.P
+Note that the majority of \fItype\fR arguments correspond to a command of
+the same name and some \fItype\fR arguments don't take any \fIkey\fR argument.
+If the \fItype\fR argument is omitted, it defaults to \fBshow\fR.
+.P
+.TP
+\fB\-c\fR
+write output to the command line (for most \fItype\fR arguments) or to
+the current buffer (when \fItype\fR is \fBerrorfmt\fR or \fBinclude\fR)
+.PP
+.RE
+.SH OPTIONS
+Options can be changed using the \fBset\fR command. Enumerated options can
+also be \fBtoggle\fRd. To see which options are enumerated, type "toggle "
+in command mode and press the tab key. You can also use the \fBoption\fR
+command to set default options for specific file types.
+.P
+.SS Global options
+\fBcase\-sensitive\-search\fR [true]
+.RS
+.TP
+\fBfalse\fR
+Search is case\-insensitive
+.PP
+.TP
+\fBtrue\fR
+Search is case\-sensitive
+.PP
+.TP
+\fBauto\fR
+If search string contains an uppercase letter search is
+case\-sensitive, otherwise it is case\-insensitive
+.PP
+.RE
+\fBdisplay\-special\fR [false]
+.RS
+Display special characters.
+.P
+.RE
+\fBesc\-timeout\fR [100] 0...2000
+.RS
+When a single ESC byte is read from a terminal that doesn't support the
+Kitty keyboard protocol, dte waits for this timeout (in milliseconds)
+before treating it as an Escape key press.
+.P
+Longer timeouts can make the Escape key feel slow to respond, but an
+overly short timeout can cause escape sequences (e.g. for arrow keys)
+to be split and treated as multiple key presses.
+.P
+This option is completely ignored when the terminal supports the Kitty
+keyboard protocol, since the encoding of the
+Escape key is unambiguous in that case and Escape key press events are
+thus processed immediately.
+.P
+.RE
+\fBfilesize\-limit\fR [250MiB]
+.RS
+Refuse to open any file with a size larger than this value, unless set
+to \fB0\fR (unlimited). The value must be an integer and may be followed
+by a suffix of \fBKiB\fR, \fBMiB\fR, \fBGiB\fR, etc.
+.P
+This can be useful to prevent accidentally opening large files, which
+may take a long time on some systems.
+.P
+.RE
+\fBlock\-files\fR [true]
+.RS
+Keep a record of open files, so that a warning can be shown if the
+same file is accidentally opened in multiple dte processes.
+.P
+See also: the \fBFILES\fR section in the \fBdte\fR(1) man page.
+.P
+.RE
+\fBnewline\fR [unix]
+.RS
+Whether to use LF (\fBunix\fR) or CRLF (\fBdos\fR) line\-endings in newly
+created files.
+.P
+Note: buffers opened from existing files will have their newline
+type detected automatically.
+.P
+.RE
+\fBoptimize\-true\-color\fR [false]
+.RS
+If set to \fBtrue\fR, this option will make the \fBhi\fR command automatically
+replace 24\-bit #RRGGBB colors with palette colors 16\-255, if there's an
+exact match in the default palette. The intended purpose of this is to
+allow defining color schemes in #RRGGBB notation while still sending the
+shortest escape sequence to the terminal.
+.P
+This option is \fBfalse\fR by default, because it only works as intended if
+the terminal hasn't been configured with custom palette colors 16\-255.
+.P
+See also: the \fBdte \-P\fR option in the \fBdte\fR(1) man page.
+.P
+.RE
+\fBselect\-cursor\-char\fR [true]
+.RS
+Whether to include the character under the cursor in selections.
+.P
+.RE
+\fBscroll\-margin\fR [0]
+.RS
+Minimum number of lines to keep visible above/below the cursor.
+.P
+Note that this minimum can only be honored if the window has enough
+lines to accommodate both margins (upper and lower), plus 1 non\-margin
+line. If this condition isn't satisfied, it will be adjusted down to
+the greatest value the window can accommodate.
+.P
+.RE
+\fBset\-window\-title\fR [false]
+.RS
+Set the window title to the filename of the current buffer (if the
+terminal supports it).
+.P
+.RE
+\fBshow\-line\-numbers\fR [false]
+.RS
+Show line numbers.
+.P
+.RE
+\fBstatusline\-left\fR [" %f%s%m%s%r%s%M"]
+.RS
+Format string for the left aligned part of status line.
+.P
+.TP
+\fB%f\fR
+Filename
+.PP
+.TP
+\fB%m\fR
+Prints \fB*\fR if file has been modified since last save
+.PP
+.TP
+\fB%r\fR
+Prints \fBRO\fR for read\-only buffers or \fBTMP\fR for temporary buffers
+.PP
+.TP
+\fB%y\fR
+Cursor row
+.PP
+.TP
+\fB%Y\fR
+Total rows in file
+.PP
+.TP
+\fB%x\fR
+Cursor display column
+.PP
+.TP
+\fB%X\fR
+Cursor column as characters (if this differs from cursor display
+column then both are shown, as e.g. \fB2\-9\fR)
+.PP
+.TP
+\fB%p\fR
+Position in percentage
+.PP
+.TP
+\fB%E\fR
+File encoding
+.PP
+.TP
+\fB%b\fR
+Prints \fBBOM\fR if file has a byte order mark
+.PP
+.TP
+\fB%M\fR
+Miscellaneous status information
+.PP
+.TP
+\fB%n\fR
+Line\-ending (\fBLF\fR or \fBCRLF\fR)
+.PP
+.TP
+\fB%N\fR
+Line\-ending (only if \fBCRLF\fR)
+.PP
+.TP
+\fB%s\fR
+Separator (a single space, unless the preceding format character
+expanded to an empty string)
+.PP
+.TP
+\fB%S\fR
+Like \fB%s\fR, but 3 spaces instead of 1
+.PP
+.TP
+\fB%t\fR
+File type
+.PP
+.TP
+\fB%u\fR
+Hexadecimal Unicode value value of character under cursor
+.PP
+.TP
+\fB%o\fR
+Prints \fBOVR\fR or \fBINS\fR for \fBoverwrite\fR mode on or off respectively
+.PP
+.TP
+\fB%%\fR
+Literal \fB%\fR
+.PP
+.RE
+\fBstatusline\-right\fR [" %y,%X %u %o %E%s%b%s%n %t %p "]
+.RS
+Format string for the right aligned part of status line.
+.P
+.RE
+\fBsyntax\-line\-limit\fR [512KiB]
+.RS
+Automatically disable syntax highlighting when opening files containing
+1 or more lines larger than this value. The value must be an integer and
+may be followed by a suffix of \fBKiB\fR, \fBMiB\fR, \fBGiB\fR, etc. The value \fB0\fR is
+interpreted as "unlimited".
+.P
+If this option is triggered, an error message will be displayed and the
+\fBsyntax\fR option will be set to \fBfalse\fR (as if by \fBset \-l syntax false\fR).
+.P
+.RE
+\fBsyntax\-size\-limit\fR [100MiB]
+.RS
+Like \fBsyntax\-line\-limit\fR, but triggered if the total file size exceeds
+the limit, instead of applying to individual lines.
+.P
+.RE
+\fBtab\-bar\fR [true]
+.RS
+Whether to show the tab\-bar at the top of each window.
+.P
+.RE
+\fButf8\-bom\fR [false]
+.RS
+Whether to write a byte order mark (BOM) in newly created UTF\-8
+files.
+.P
+Note: buffers opened from existing UTF\-8 files will have their BOM
+(or lack thereof) preserved as it was, unless overridden by the
+\fBsave\fR command.
+.P
+.RE
+.SS Local options
+\fBbrace\-indent\fR [false]
+.RS
+Scan for \fB{\fR and \fB}\fR characters when calculating \fBauto\-indent\fR sizes.
+.P
+.RE
+\fBfiletype\fR [none]
+.RS
+Type of file. Value must be previously registered using the \fBft\fR
+command.
+.P
+.RE
+\fBindent\-regex\fR [""]
+.RS
+If this \fBregex\fR(7) pattern matches the line when an \fBauto\-indent\fR is
+inserted, the indent size is increased by 1 level.
+.P
+Set to \fB""\fR to disable.
+.P
+.RE
+.SS Local and global options
+The global values for these options serve as the default values for
+local (per\-file) options.
+.P
+\fBauto\-indent\fR [true]
+.RS
+Automatically insert indentation when the Enter key is pressed or the
+\fBclear\fR or \fBnew\-line\fR commands are used. Indentation is copied from
+the first non\-blank line at or above the cursor and also increased by
+1 level if the \fBindent\-regex\fR or \fBbrace\-indent\fR options apply.
+.P
+.RE
+\fBdetect\-indent\fR [""]
+.RS
+Comma\-separated list of indent widths (\fB1\fR\-\fB8\fR) to detect automatically
+when a file is opened. Set to \fB""\fR to disable. Tab indentation is
+detected if the value is not \fB""\fR. Adjusts the following options if
+indentation style is detected: \fBemulate\-tab\fR, \fBexpand\-tab\fR,
+\fBindent\-width\fR.
+.P
+Example:
+.P
+.IP
+.nf
+\f[C]
+set\ detect\-indent\ 2,3,4,8
+\f[]
+.fi
+.PP
+.RE
+\fBemulate\-tab\fR [false]
+.RS
+Make \fBdelete\fR, \fBerase\fR and moving \fBleft\fR and \fBright\fR inside
+indentation feel as if there were tabs instead of spaces.
+.P
+.RE
+\fBexpand\-tab\fR [false]
+.RS
+Convert tab to spaces on insert.
+.P
+.RE
+\fBfile\-history\fR [true]
+.RS
+Save and restore cursor positions for previously opened files.
+.P
+See also: the \fBFILES\fR section in the \fBdte\fR(1) man page.
+.P
+.RE
+\fBindent\-width\fR [8]
+.RS
+Size of indentation in spaces.
+.P
+.RE
+\fBoverwrite\fR [false]
+.RS
+If set to \fBtrue\fR, typing will overwrite existing characters within current
+line instead of inserting before them.
+.P
+.RE
+\fBsyntax\fR [true]
+.RS
+Use syntax highlighting.
+.P
+.RE
+\fBtab\-width\fR [8]
+.RS
+Width of tab. Recommended value is \fB8\fR. If you use other
+indentation size than \fB8\fR you should use spaces to indent.
+.P
+.RE
+\fBtext\-width\fR [72]
+.RS
+Preferred width of text. Used as the default argument for the
+\fBwrap\-paragraph\fR command.
+.P
+.RE
+\fBws\-error\fR [special]
+.RS
+Comma\-separated list of flags that describe which whitespace
+errors should be highlighted. Set to \fB""\fR to disable.
+.P
+.TP
+\fBauto\-indent\fR
+If the \fBexpand\-tab\fR option is enabled then this is the
+same as \fBtab\-after\-indent,tab\-indent\fR. Otherwise it's
+the same as \fBspace\-indent\fR.
+.PP
+.TP
+\fBspace\-align\fR
+Highlight spaces used for alignment after tab indents as errors.
+.PP
+.TP
+\fBspace\-indent\fR
+Highlight space indents as errors. Note that this still allows
+using less than \fBtab\-width\fR spaces at the end of indentation
+for alignment.
+.PP
+.TP
+\fBtab\-after\-indent\fR
+Highlight tabs used anywhere other than indentation as errors.
+.PP
+.TP
+\fBtab\-indent\fR
+Highlight tabs in indentation as errors. If you set this you
+most likely want to set "tab\-after\-indent" too.
+.PP
+.TP
+\fBspecial\fR
+Display all characters that look like regular space as errors.
+One of these characters is no\-break space (U+00A0), which is often
+accidentally typed (AltGr+space in some keyboard layouts).
+.PP
+.TP
+\fBtrailing\fR
+Highlight trailing whitespace characters at the end of lines as
+errors.
+.PP
+.
+.SH SEE ALSO
+\fBdte\fR(1),
+\fBdte\-syntax\fR(5)
+.SH AUTHORS
+Craig Barnes
+.br
+Timo Hirvonen

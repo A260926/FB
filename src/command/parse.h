@@ -1,0 +1,23 @@
+#ifndef COMMAND_PARSE_H
+#define COMMAND_PARSE_H
+
+#include <stddef.h>
+#include "command/run.h"
+#include "util/macros.h"
+#include "util/ptr-array.h"
+#include "util/string-view.h"
+#include "util/string.h"
+
+typedef enum {
+    CMDERR_NONE,
+    CMDERR_UNCLOSED_SQUOTE,
+    CMDERR_UNCLOSED_DQUOTE,
+    CMDERR_UNEXPECTED_EOF,
+} CommandParseError;
+
+String parse_command_arg(const CommandRunner *runner, StringView cmd) NONNULL_ARGS WARN_UNUSED_RESULT;
+size_t find_end(const char *cmd, size_t pos, CommandParseError *err) NONNULL_ARGS;
+CommandParseError parse_commands(const CommandRunner *runner, PointerArray *array, const char *cmd) NONNULL_ARGS WARN_UNUSED_RESULT;
+const char *command_parse_error_to_string(CommandParseError err) RETURNS_NONNULL;
+
+#endif

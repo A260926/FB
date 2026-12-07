@@ -1,0 +1,10 @@
+# Note that `require` (without flags) loads built-in syntaxes with the
+# `syntax/inc/` prefix, so there's no circular reference here
+require diff
+
+syntax diff
+
+# Jump into the ".diff" sub-syntax and transition straight back to it,
+# whenever it returns here (see also: the comment in syntax/inc/diff)
+state subsyn-loop
+    noeat .diff:this

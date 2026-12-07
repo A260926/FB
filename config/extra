@@ -1,0 +1,45 @@
+# This config contains usage examples for dte's built-in scripts (i.e.
+# those listed by `dte -B | grep ^script/`) and can be included in a
+# user's `rc` file with the command `include -b extra`.
+
+# !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+# NOTE: built-in scripts are currently undocumented and thus may be
+# changed in backwards incompatible ways at any time.
+# !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+# Open the *.h file matching the current *.c file (or vice versa)
+alias header 'exec -s -o open sh -c ${script:open-c-header.sh} -- $FILE'
+
+# Jump to the locations of unstaged changes made to the git(1) working
+# tree
+errorfmt -c gitdiff '^([^:]+): [+-]([0-9]+).*' file line
+alias git-changes 'compile -1s gitdiff sh -c ${script:git-changes.sh} --'
+
+# Jump to the longest line in the current buffer
+alias longest-line 'unselect; exec -s -i buffer -o eval awk ${script:longest-line.awk}'
+
+# Run a customized fzf(1) file picker and open the selected files
+# (see the comments in the script for additional features)
+alias fzf-open 'exec -o eval sh -c ${script:fzf.sh} -- --reverse'
+
+# Run an fzf(1) message picker, with an `fzf --preview` window for the
+# selected item (example usage: `git-grep xyz; msgs`)
+alias msgs 'exec -i msg -o msg -e errmsg sh -c ${script:msgs.sh} -- $MSGPOS --reverse'
+
+# Open files with `ranger --choosefile` (see: https://ranger.fm/)
+alias ranger-open 'exec -o open sh -c ${script:ranger-wrapper.sh} --'
+
+# Open files with `lf -selection-path` (see https://github.com/gokcehan/lf)
+alias lf-open 'exec -o open sh -c ${script:lf-wrapper.sh} --'
+
+# Jump to the tag under the cursor, or open an fzf(1) menu if there
+# are multiple matching tags
+alias xtag 'exec -s -o eval -e errmsg sh -c ${script:xtag.sh} -- $WORD'
+
+# Run `man dterc` and jump directly to the part describing the specified
+# command (e.g. `help insert`, `help exec`, etc.)
+alias help 'exec sh -c ${script:help.sh} --'
+
+# Insert the contents of the system clipboard into the buffer (using
+# wl-paste(1), xclip(1), pbpaste(1), etc., so no SSH support)
+alias cbpaste 'exec -ms -o buffer -e errmsg sh -c ${script:paste.sh}'

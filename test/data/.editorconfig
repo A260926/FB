@@ -1,0 +1,16 @@
+﻿# Note: this file serves purely as input data for testing the
+# editorconfig implementation. Any real editorconfig properties
+# should be added to the file in the base directory.
+
+root = true
+
+[*.?{foo,bar}.[xyz]]
+    indent_style = space
+    indent_size = 3
+    max_line_length = 68
+    = property with no name
+
+a
+ b
+  c 
+  d=  

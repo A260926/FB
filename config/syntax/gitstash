@@ -1,0 +1,16 @@
+require diff
+
+# This is very similar to the `diff` syntax, but also allows
+# highlighting lines like e.g. "stash@{0}: WIP on master: ...".
+# Usage example: git stash list -p | dte -c 'set filetype gitstash'
+syntax gitstash
+
+state start
+    str 'stash@{' stash
+    noeat .diff:this
+
+state stash
+    char "\n" start
+    eat this
+
+default string stash

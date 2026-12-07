@@ -1,0 +1,11 @@
+/build/
+/.task-build/
+/dte
+!checks/
+!checks/**
+!task_support/
+!task_support/**
+!examples/
+!examples/**
+!vendor/
+!vendor/**
