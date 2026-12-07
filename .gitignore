@@ -1,0 +1,83 @@
+# Junk that could exist anywhere:
+.DS_Store
+*.swp
+*.tmp
+*~
+
+# Project files that should not be in the repo
+.*
+\#*
+!/.github
+!/.gitignore
+.*.gz
+*.tmTheme.js
+package-lock.json
+
+# A handy place to put stuff that git should ignore:
+/coverage
+/ignore/
+node_modules/
+jam/
+* *
+
+.git-ref
+npm-debug.log
+deps/
+dist
+
+lib/ace
+styles
+# Preserve enumerated upstream source, theme and site configuration paths.
+!/demo/
+!/demo/kitchen-sink/
+!/demo/kitchen-sink/docs/
+!/lib/
+!/lib/ace/
+!/lib/ace/mode/
+!/lib/ace/mode/_test/
+!/lib/ace/mode/coffee/
+!/lib/ace/mode/xquery/
+!/lib/ace/snippets/
+!/lib/ace/worker/
+!/tool/
+!/tool/tmthemes/
+!/.eslintrc
+!/.nojekyll
+!/.eslintignore
+!/tool/tmthemes/Kuroir Theme.tmTheme
+!/tool/tmthemes/All Hallows Eve.tmTheme
+!/tool/tmthemes/Chrome DevTools.tmTheme
+!/tool/tmthemes/Textmate (Mac Classic).tmTheme
+!/tool/tmthemes/Vibrant Ink.tmTheme
+!/tool/tmthemes/Slush and Poppies.tmTheme
+!/tool/tmthemes/Brilliance Dull.tmTheme
+!/tool/tmthemes/Clouds Midnight.tmTheme
+!/tool/tmthemes/Brilliance Black.tmTheme
+!/tool/tmthemes/Pastels on Dark.tmTheme
+!/tool/tmthemes/Merbivore Soft.tmTheme
+!/tool/tmthemes/Espresso Libre.tmTheme
+!/tool/tmthemes/MagicWB (Amiga).tmTheme
+!/lib/ace/loader_build.js
+!/lib/ace/snippets/xquery.js
+!/lib/ace/snippets/jsoniq.js
+!/lib/ace/snippets/jsoniq.snippets.js
+!/lib/ace/snippets/xquery.snippets.js
+!/lib/ace/mode/xquery_worker.js
+!/lib/ace/mode/coffee_worker.js
+!/lib/ace/mode/xquery.js
+!/lib/ace/mode/jsoniq.js
+!/lib/ace/worker/worker_client_v2.js
+!/lib/ace/worker/worker_v2.js
+!/lib/ace/worker/worker.js
+!/lib/ace/worker/mirror.js
+!/lib/ace/worker/worker_client.js
+!/lib/ace/worker/worker_test.js
+!/lib/ace/mode/_test/tokens_xquery.json
+!/lib/ace/mode/_test/tokens_jsoniq.json
+!/lib/ace/mode/xquery/xqlint.js
+!/lib/ace/mode/xquery/jsoniq_lexer.js
+!/lib/ace/mode/xquery/xquery_lexer.js
+!/lib/ace/mode/xquery/Readme.md
+!/lib/ace/mode/coffee/parser_test.js
+!/lib/ace/mode/coffee/coffee.js
+!/demo/kitchen-sink/docs/.gitignore
