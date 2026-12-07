@@ -1,0 +1,20 @@
+{
+  "parent": {
+    "name": "prepare",
+    "result": "prepared"
+  },
+  "children": [
+    {
+      "name": "index",
+      "result": "index-ready"
+    },
+    {
+      "name": "preview",
+      "error": "preview-unavailable"
+    }
+  ],
+  "context": {
+    "tenant": "north",
+    "project": "manual"
+  }
+}

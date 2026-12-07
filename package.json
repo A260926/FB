@@ -1,0 +1,10 @@
+{
+  "name": "solid-owned-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "baseline": "node support/run.mjs baseline",
+    "target": "node support/run.mjs target",
+    "demo": "node support/run.mjs demo"
+  }
+}
