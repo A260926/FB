@@ -1,0 +1,9 @@
+{
+  "name": "mp4-edited-timeline-source",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "baseline": "bash task_support/run.sh baseline",
+    "test": "bash task_support/run.sh target"
+  }
+}

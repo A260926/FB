@@ -1,0 +1,12 @@
+{
+  "video": [
+    { "durationUs": 20000, "mediaTimeUs": null },
+    { "durationUs": 80000, "mediaTimeUs": 80000 },
+    { "durationUs": 40000, "mediaTimeUs": 0 },
+    { "durationUs": 40000, "mediaTimeUs": 80000 }
+  ],
+  "audio": [
+    { "durationUs": 20000, "mediaTimeUs": null },
+    { "durationUs": 160000, "mediaTimeUs": 20000 }
+  ]
+}
