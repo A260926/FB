@@ -1,0 +1,5 @@
+`node tools/build.mjs` builds the checked-in production sources without build-time packages. `node tools/run-contracts.mjs` loads tests/highlight-owners.mjs (intentionally absent until the feature is developed).
+
+The test module must default-export an async function receiving `{caseOf}`. Register each of `overlap`, `identity`, `selection`, `persistence` exactly once with `caseOf(name, async assert => { ... })`. The supplied assert supports node:assert/strict's functions. Use these supplied assertions in every group. A skipped group, empty module, missing file, group without assertions or premature worker exit fails the runner. Tests should call the production API, inspect both logical annotations and resulting DOM, and await any asynchronous work.
+
+`tools/dom.mjs` provides an offline happy-dom Window and the production Rangy modules. The fixed happy-dom dependency closure is in runtime_modules; use `test -e node_modules || ln -s runtime_modules node_modules` to enable Node resolution. A real-browser example may use the built JavaScript files directly.
