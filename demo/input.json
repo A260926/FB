@@ -1,0 +1,6 @@
+{
+  "frames": [{"id": "A", "width": 420, "height": 240}, {"id": "B", "width": 320, "height": 200}],
+  "moveSequence": ["A", "B", "A"],
+  "panel": {"id": "inspector", "initialCount": 2},
+  "eventTypes": ["click", "keydown"]
+}
