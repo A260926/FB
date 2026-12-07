@@ -1,0 +1,13 @@
+{
+  "files.exclude": {
+    "**/build": true,
+    "**/dist": true,
+    "**/docs/api": true
+  },
+  "explorer.excludeGitIgnore": false,
+  "editor.formatOnSave": true,
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff"
+  },
+  "eslint.useFlatConfig": true
+}
