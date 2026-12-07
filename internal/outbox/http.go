@@ -12,6 +12,7 @@ func respond(w http.ResponseWriter, status int, value any) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(value)
 }
+
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" && r.URL.Path == "/jobs" {
 		var j Job
@@ -32,23 +33,38 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	var j Job
-	var err error
-	if r.Method == "GET" && len(parts) == 2 {
-		j, err = s.Get(parts[1])
-	} else if r.Method == "POST" && len(parts) == 3 && parts[2] == "attempt" {
-		j, err = s.Attempt(r.Context(), parts[1])
-	} else {
+
+	switch {
+	case r.Method == "GET" && len(parts) == 2:
+		j, err := s.Get(parts[1])
+		writeResult(w, j, err)
+	case r.Method == "POST" && len(parts) == 3 && parts[2] == "attempt":
+		j, err := s.Attempt(r.Context(), parts[1])
+		writeResult(w, j, err)
+	case r.Method == "POST" && len(parts) == 3 && parts[2] == "resolve":
+		var req ResolveRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			respond(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		j, err := s.Resolve(parts[1], req)
+		writeResult(w, j, err)
+	default:
 		http.NotFound(w, r)
-		return
 	}
-	if errors.Is(err, ErrNotFound) {
+}
+
+func writeResult(w http.ResponseWriter, j Job, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
 		respond(w, 404, map[string]string{"error": err.Error()})
-		return
-	}
-	if err != nil {
+	case errors.Is(err, ErrConflict), errors.Is(err, ErrStaleRevision):
+		respond(w, 409, map[string]any{"error": err.Error(), "job": j})
+	case errors.Is(err, ErrInvalidRequest):
+		respond(w, 400, map[string]any{"error": err.Error(), "job": j})
+	case err != nil:
 		respond(w, 500, map[string]any{"error": err.Error(), "job": j})
-		return
+	default:
+		respond(w, 200, j)
 	}
-	respond(w, 200, j)
 }

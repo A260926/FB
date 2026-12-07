@@ -9,7 +9,6 @@ import (
 )
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-var ErrNotFound = errors.New("job not found")
 
 type Store interface {
 	List() ([]Job, error)
@@ -38,7 +37,11 @@ func (s *FileStore) Load(id string) (Job, error) {
 		return j, err
 	}
 	err = json.Unmarshal(data, &j)
-	return j, err
+	if err != nil {
+		return j, err
+	}
+	normalize(&j)
+	return j, nil
 }
 func (s *FileStore) List() ([]Job, error) {
 	entries, err := os.ReadDir(s.Dir)
@@ -58,6 +61,25 @@ func (s *FileStore) List() ([]Job, error) {
 		jobs = append(jobs, j)
 	}
 	return jobs, nil
+}
+
+// normalize backfills recipient state for snapshots written by the earlier
+// whole-message version, which only stored the envelope list.
+func normalize(j *Job) {
+	if len(j.Recipients) > 0 {
+		return
+	}
+	initial := StatePending
+	switch j.State {
+	case jobSent:
+		initial = StateDelivered
+	case "failed":
+		initial = StateRetryable
+	}
+	j.Recipients = make([]Recipient, len(j.To))
+	for i, a := range j.To {
+		j.Recipients[i] = Recipient{Address: a, State: initial}
+	}
 }
 
 // Save replaces one complete snapshot. An error may leave either old or new
