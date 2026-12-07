@@ -1,0 +1,4 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const groups=["normal", "interaction", "failure"], target=path.resolve('tests/task-cases.cjs');
+if(!fs.existsSync(target)||fs.statSync(target).size===0)throw Error('Missing tests/task-cases.cjs');
+(async()=>{const suite=require(target);for(const name of groups){assert.equal(typeof suite[name],'function','Missing case '+name);let n=0;const c={check(v,m){n++;assert.ok(v,m)},equal(a,b,m){n++;assert.deepEqual(a,b,m)},same(a,b,m){n++;assert.strictEqual(a,b,m)},different(a,b,m){n++;assert.notStrictEqual(a,b,m)}};await suite[name](c);assert.ok(n>0,'No assertions '+name);console.log('PASS '+name+' assertions='+n)}await require('./contract.cjs')();console.log('TASK_CASES_COMPLETE '+groups.length)})().catch(e=>{console.error(e);process.exitCode=1});
