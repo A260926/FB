@@ -30,8 +30,20 @@ export class Mesh extends Transform {
         return this;
     }
 
+    offBeforeRender(f) {
+        const index = this.beforeRenderCallbacks.indexOf(f);
+        if (~index) this.beforeRenderCallbacks.splice(index, 1);
+        return this;
+    }
+
     onAfterRender(f) {
         this.afterRenderCallbacks.push(f);
+        return this;
+    }
+
+    offAfterRender(f) {
+        const index = this.afterRenderCallbacks.indexOf(f);
+        if (~index) this.afterRenderCallbacks.splice(index, 1);
         return this;
     }
 

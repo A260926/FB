@@ -9,6 +9,11 @@ export class Transform {
         this.children = [];
         this.visible = true;
 
+        // Local clip planes [nx, ny, nz, d]; the side satisfying
+        // nx*x + ny*y + nz*z + d >= 0 is kept. Planes move with this node's
+        // TRS, including non-uniform scale and reflection.
+        this.clipPlanes = [];
+
         this.matrix = new Mat4();
         this.worldMatrix = new Mat4();
         this.matrixAutoUpdate = true;
